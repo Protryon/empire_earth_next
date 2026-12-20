@@ -164,7 +164,7 @@ pub(crate) mod live {
         // Resolve both lists against the same database. String lookups can
         // enter the UI, so keep only numeric sort and label inputs here.
         let rows = {
-            let world = &*sim_world;
+            let world = sim_world;
             let store = world.tech();
             input
                 .iter()

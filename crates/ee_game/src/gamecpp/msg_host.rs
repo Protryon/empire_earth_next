@@ -53,7 +53,7 @@ impl MsgHost for Network<'_> {
     type Server = P;
     fn inspect<R>(&mut self, read: impl FnOnce(&mut dyn Simulation) -> R, sim_world: &ee_sim::World) -> R {
         {
-            let world = &*sim_world;
+            let world = sim_world;
             read(&mut View(world))
         }
     }

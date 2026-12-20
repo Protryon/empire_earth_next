@@ -99,7 +99,7 @@ impl ObjectHost for Host {
 
     fn object_classes(&mut self, sim_world: &ee_sim::World) -> Vec<(u32, Vec<u8>)> {
         let entries = {
-            let world = &*sim_world;
+            let world = sim_world;
             ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot(world.unit_classes()).objects()
         };
         crate::editor::editor_sorted::object_classes(entries, |id| {

@@ -632,10 +632,7 @@ fn auto_save() {
 /// Deliver game and network notices only between simulation borrows.
 fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: &mut ee_sim::World) {
     loop {
-        match {
-            let world = &mut *sim_world;
-            check.advance(world)
-        } {
+        match check.advance(sim_world) {
             VictoryEvent::Departed { slot, player } => {
                 gc::world::publish_departure(frame.owner, slot, player, sim_world)
             }
@@ -1270,7 +1267,7 @@ fn physics_log(
     let record = crate::lle::nemsg::is_game(message).then(|| gc::mrecord::fixed_fields(message));
     let bytes = record.as_ref().map_or(&[][..], |bytes| bytes.as_slice());
     let entry = {
-        let world = &*sim_world;
+        let world = sim_world;
         ee_sim::units::order_log::ee_units_order_log(world, player, kind, bytes, time as u32, select)
     };
     if let Some(line) = entry.and_then(|entry| entry.finish(log)) {

@@ -170,6 +170,7 @@ mod game {
     ///
     /// # Safety
     /// `unit` 0 or a live complex unit, `map` the live map.
+    #[allow(clippy::too_many_arguments)]
     pub fn find_bounded_path(
         owner: &dyn crate::world::game_hooks::GameWorld,
         unit: u64,

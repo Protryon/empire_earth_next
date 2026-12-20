@@ -102,6 +102,7 @@ pub(crate) fn is_corner_blocked_in(world: &crate::World, [x1, y1]: Tile, [x2, y2
 }
 
 /// `EEGetRingCorners` (24; `square`: `EEGetCornerTiles`, 25).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn ring_corners(
     owner: &dyn GameWorld,
     corners: i32,
@@ -1253,7 +1254,7 @@ pub fn compute_sound_in(volume: f32, at: [f32; 3], sim_world: &crate::World) -> 
     let camera = super::audio::sound_camera(sim_world, Some(at));
     let targets = &sim_world.shared.camera;
     let recording = &sim_world.shared.recording;
-    super::audio::project_audio(&targets, &recording, camera, volume, at)
+    super::audio::project_audio(targets, recording, camera, volume, at)
 }
 
 /// `EEEditorCanPlace` (72).

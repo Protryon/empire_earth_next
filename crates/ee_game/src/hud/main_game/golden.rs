@@ -72,6 +72,8 @@ impl World {
     }
 }
 
+// the replay's host answers `a` and `b` only for the ops that read them
+#[allow(clippy::only_used_in_recursion)]
 impl MainGameHost for World {
     fn call(&mut self, op: u32, a: u32, b: u32, sim_world: &mut ee_sim::World) -> u32 {
         match op {

@@ -207,6 +207,7 @@ pub(super) fn corners_in(
 }
 
 /// `EEGetRingCorners` (`square` false) and `EEGetCornerTiles` (true, a square of `width`).
+#[allow(clippy::too_many_arguments)]
 pub fn ring_corners(
     owner: &dyn GameWorld,
     corners: i32,

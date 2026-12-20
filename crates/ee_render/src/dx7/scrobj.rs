@@ -159,13 +159,19 @@ impl<D: DxObjects> EeDx7Screen<D> {
     /// macOS: GX renders and samples 32-bit everywhere, and a probe window took the key window from the full screen
     /// game window), registers the screen.
     pub fn start<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O) {
+        self.start_probing(gx, host, !cfg!(target_os = "macos"));
+    }
+
+    /// `start` with the probe chosen: the tests and the golden driver replay the original constructor (`probe`
+    /// true) on every platform.
+    pub(crate) fn start_probing<G: Gx, O: Host>(&mut self, gx: &mut G, host: &mut O, probe_32bit: bool) {
         let (dd, owner) = (self.display(), self.owner);
         let mut probe = Probe { screen: self };
         screen::initialize(gx, &mut probe, dd);
-        if cfg!(target_os = "macos") {
-            probe.set_32bit_support(true, true);
-        } else {
+        if probe_32bit {
             screen::test_32bit_support(gx, host, &mut probe, dd);
+        } else {
+            probe.set_32bit_support(true, true);
         }
         probe.screen.objects.list_screen(owner, true);
     }

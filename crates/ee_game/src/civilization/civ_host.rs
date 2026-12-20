@@ -311,6 +311,7 @@ mod tests {
     use super::*;
     use crate::ui_host::game_cpp::Fake;
 
+    #[allow(clippy::too_many_arguments)]
     fn run(
         fake: &mut Fake,
         op_: u32,

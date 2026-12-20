@@ -124,6 +124,8 @@ pub(crate) fn retain(id: usize) {
 
 // A destructor can run inside a world edit. Retire the handle immediately,
 // then finish payloads that require the simulation at the edit boundary.
+// the retired fields keep the boxes their handles were made from
+#[allow(clippy::vec_box)]
 static RETIRED: Mutex<Vec<Box<EeScreensGaFields>>> = Mutex::new(Vec::new());
 
 fn retire(fields: Box<EeScreensGaFields>) {

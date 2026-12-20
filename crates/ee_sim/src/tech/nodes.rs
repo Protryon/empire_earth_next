@@ -323,6 +323,7 @@ pub trait TechHost: TreeRecords {
     fn update_availability(&mut self, e: TechNodeId, sim_world: &mut crate::World);
     fn walk_begin(&mut self);
     fn walk_step(&mut self, id: i32, action: i32);
+    #[allow(clippy::too_many_arguments)]
     fn walk(
         &mut self,
         kind: i32,

@@ -282,6 +282,7 @@ pub trait ScenarioHost {
     }
 
     /// `EE_SCREENS_OP_*` / `EE_SCREENS_GAME_*` on `form` with up to four arguments and an answer.
+    #[allow(clippy::too_many_arguments)]
     fn call(&mut self, form: u32, op: u32, a: u32, b: u32, c: u32, d: u32, sim_world: &mut ee_sim::World) -> u32;
     fn text(&mut self, form: u32, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8>;
     /// A text into the game; the host's answer.

@@ -130,11 +130,13 @@ def grade(folder, record):
         raise ValueError("unknown decision")
     packet, = matches
     choice = jev.replay(packet, decision_log)
+    if decision_log["source"] not in ("jev", "scripted"):
+        raise ValueError("no decision to grade, only a fallback or a single legal action")
     metrics = ("result", "end_ms", "cutoff_ms", "citizens", "enemy_citizens", "lost_citizens",
                "enemy_lost_citizens", "strength", "enemy_strength", "economy", "income", "military_exchange",
                "net_advantage")
     writer = csv.writer(sys.stdout)
-    writer.writerow(["seed", "seat", "plan", "selected", "scripted", *metrics])
+    writer.writerow(["seed", "seat", "plan", "selected", "scripted", *metrics, "source", "model"])
     for key in keys:
         if key["id"] != packet["id"]:
             continue
@@ -142,7 +144,7 @@ def grade(folder, record):
             raise ValueError("play every offered branch before comparing outcomes")
         for action, data in key["outcomes"].items():
             writer.writerow([key["seed"], key["seat"], action, choice == action, key["scripted"] == action,
-                             *(data[k] for k in metrics)])
+                             *(data[k] for k in metrics), decision_log["source"], decision_log.get("model", "")])
 
 
 def main():

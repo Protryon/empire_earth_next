@@ -191,6 +191,7 @@ pub trait CalamityHost: GoalHost {
 }
 
 /// `EEUGCastCalamity(source, target, x, y, technology, arg)`: both units referenced.
+#[allow(clippy::too_many_arguments)]
 pub fn create(
     goal: u64,
     source: u64,

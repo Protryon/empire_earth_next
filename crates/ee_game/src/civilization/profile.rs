@@ -53,7 +53,7 @@ impl Change<'_> {
 #[cfg(not(test))]
 pub(crate) fn points(player: u64, sim_world: &ee_sim::World) -> (u32, u32) {
     {
-        let world = &*sim_world;
+        let world = sim_world;
         world
             .player_by_handle(player)
             .map(|p| (p.civilization.mAvailablePoints, p.civilization.mMaxPoints))

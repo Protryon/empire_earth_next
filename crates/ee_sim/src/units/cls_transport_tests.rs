@@ -229,6 +229,7 @@ impl TransportMap for Mock {
 fn can_load(m: &mut Mock, cls: Cls, t: u64, u: u64, sim_world: &mut crate::World) -> bool {
     Boarding::read(m, cls, t, u, sim_world).finish(m, sim_world)
 }
+#[allow(clippy::too_many_arguments)]
 fn can_unload_near(
     m: &mut Mock,
     cls: Cls,

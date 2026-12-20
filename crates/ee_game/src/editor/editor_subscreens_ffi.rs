@@ -40,7 +40,7 @@ impl DetailHost for LiveDetails<'_> {
     }
     fn scenario_unit_types(&mut self, sim_world: &ee_sim::World) -> Vec<ee_sim::units::uc_rest::ScenarioUnitType> {
         {
-            let world = &*sim_world;
+            let world = sim_world;
             ee_sim::units::uc_rest::ScenarioUnitCatalog::snapshot(world.unit_classes()).favorites()
         }
     }

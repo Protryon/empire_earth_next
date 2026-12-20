@@ -3,7 +3,7 @@ import argparse
 from collections import Counter
 import csv
 import json
-import os
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -29,7 +29,7 @@ def play(args, arm):
                    "--out", folder / domain, "--maps", name, "--engine", copper.ENGINES,
                    "--seconds", str(args.seconds), "--jobs", str(args.jobs), "--ai-trace",
                    "--seeds", *map(str, args.seeds), "--lobby", f"183=#{epoch}", "--lobby", "181=#4"]
-        subprocess.run(command, env=dict(os.environ, EE_AI_SCRIPTS=str(scripts.resolve())), check=True)
+        subprocess.run(command, env=copper.game_env(scripts.resolve()), check=True)
 
 
 def sample(folder, run, domain, seconds):
@@ -55,6 +55,29 @@ def sample(folder, run, domain, seconds):
     return counts, trips
 
 
+def idle_retries(trips):
+    """Count consecutive idle endings from one spot, even if the goal changes."""
+    active = {}
+    runs = retries = longest_ms = 0
+    for r in trips:
+        key = r["seed"], r["player"], r["unit"]
+        previous = active.pop(key, None)
+        if r["status"] != "ended" or r["next_activity"] != "Idle" or r["travel"] >= 0.25:
+            continue
+        pos = r["x"], r["y"]
+        if previous is None or math.dist(previous[0], pos) >= 0.25:
+            active[key] = pos, r["start_ms"], 1
+            continue
+        origin, start, count = previous
+        active[key] = origin, start, count + 1
+        runs += count == 1
+        retries += 1
+        # Includes gaps without an observed order. This measures the
+        # span of retries, not how long the ship was continuously idle.
+        longest_ms = max(longest_ms, r["start_ms"] + round(1000 * r["seconds"]) - start)
+    return dict(motionless_retry_runs=runs, motionless_retries=retries, longest_retry_span_s=longest_ms / 1000)
+
+
 def summarize(arm, domain, seed, counts, trips):
     tasks, reached = counts["naval_tasks"], counts["naval_reached"]
     if tasks != reached + sum(counts["naval_" + k] for k in ("replaced", "gone", "pending")):
@@ -71,7 +94,7 @@ def summarize(arm, domain, seed, counts, trips):
                 most_idle_endings_per_unit=max(idle.values(), default=0),
                 motionless_idle=len(motionless),
                 motionless_idle_units=len({(r["seed"], r["unit"]) for r in motionless}),
-                **path_bench.metrics(trips))
+                **idle_retries(trips), **path_bench.metrics(trips))
 
 
 def rows(args):

@@ -75,6 +75,21 @@ The collector requires a matching checkpoint, review time, observation and choic
 
 Only `positions.json` is for a blind review. `local-key.json` contains the seeds, seat, checkpoint identity, decision time, scripted choice and counterfactual outcomes. Keep this file local. See the [JEV review procedure](JEV.md#classic-decision-review) for offline replay and optional single requests.
 
+### First live reviews
+
+Both sides of seeds 35 and 38 were replayed from minute 120 with all four policies. Only the leaders reached a decision. Both neutral runs and every fallback reproduced the control, including accepted orders. The model saw the same numeric fields as the scripted reviewer. This is an exploratory comparison on selected positions.
+
+| Seed and seat | Decision minute | Script | Jev 1.16 | Classic | Reserve | Press | Sweep |
+|---|---:|---|---|---|---|---|---|
+| 35 p2 | 121.5 | Classic | Press (0.80) | Won at 140.7 | Capped at 140 | Won at 132.4 | Unavailable |
+| 38 p3 | 125.3 | Sweep | Sweep (0.66) | Won at 144.3 | Capped at 150 | Won at 147.5 | Capped at 150 |
+
+Parentheses give the probability assigned to the chosen action, separate from the confidence field. The two 1.16 requests used 1,530 input and 87 output tokens and took 84 and 103 ms. The initial alias check returned 1.14 on seed 35. It also chose Press. The [TypeSafe procedure](JEV.md#optional-service-check) now requests 1.16 explicitly.
+
+On seed 35 the unchanged win time comes from the longer verified control. The 20-minute branch ended with one priest still alive. The assault sent 39 troops, judged the fight unfavourable after 244 seconds and brought 31 home. It won 502 seconds sooner with the same 12 citizen losses at the common cutoff, 121 less income and a military exchange 350 worse. That trade can be worthwhile when it ends the game.
+
+On seed 38 the assault left just two reported citizens by minute 140 against 21 for Classic. Extending the window by ten minutes reversed the apparent advantage. Classic finished first with 11 fishing boats left on the losing side. The sweep still had six enemy citizens in the report at the cap. The longer trial reused the original decision record without a network call. One victory and one unresolved game for the model do not establish an advantage over Classic.
+
 ## Mature economies
 
 These are separate tests. Each plays Classic from a specified starting epoch on the ordinary Continental map with standard resources. The first hour belongs to the two AIs. Capture the game at minute 60, play another 15 minutes, reload and compare both Lua states, every normalized tick and accepted orders. A mature pair has at least 60 land workers on **each** side in the last AI view at capture. Keep early defeats and less developed economies in the report to expose failure to establish an economy. Higher starting technology alone cannot guarantee a mature position.

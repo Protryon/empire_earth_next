@@ -648,13 +648,10 @@ pub trait GroupHost: super::group_host::GroupWorld {
         let mut indices = 0..count;
         let mut released = None;
         loop {
-            match {
-                let world = &mut *sim_world;
-                if let Some(unit) = released.take() {
-                    super::step::UnitStep::for_tick(world, unit).change_membership(Membership::Clear);
-                }
-                unlink_active_in(world, group, &mut indices)
-            } {
+            if let Some(unit) = released.take() {
+                super::step::UnitStep::for_tick(sim_world, unit).change_membership(Membership::Clear);
+            }
+            match unlink_active_in(sim_world, group, &mut indices) {
                 Ok(next) => return next,
                 Err((unit, clear)) => {
                     destroy(self, clear, sim_world);
@@ -3250,7 +3247,6 @@ impl OrderEnd {
     }
 
     pub(super) fn publish(self, world: &mut World, group: GroupId) -> Option<u64> {
-        let group = group;
         if matches!(self, Self::Clear) {
             live_group(world, group).goal = 0;
             None
@@ -4002,9 +3998,9 @@ impl GroupRestore {
                             flags: r.flags.map(u8::from),
                             l30: r.l30,
                         };
-                        InstallRequest { group: group, key, request, restoring: true }.apply_in(world);
+                        InstallRequest { group, key, request, restoring: true }.apply_in(world);
                         if let Some(id) = pending {
-                            HoldGroup { group: group, finished: false }.apply_in(world);
+                            HoldGroup { group, finished: false }.apply_in(world);
                             if let Some(pause) =
                                 request::displace(world, id).and_then(|previous| previous.resolve_in(world, 0))
                             {

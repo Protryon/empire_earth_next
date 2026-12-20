@@ -2,6 +2,7 @@
 
 use super::*;
 
+#[allow(clippy::too_many_arguments)]
 fn op(
     m: &mut CivBuilderForms,
     op: u32,

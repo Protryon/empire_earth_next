@@ -770,16 +770,16 @@ fn short_search_keeps_pmsp_before_asrn_and_abandons_a_replacement() {
         tags: Arc<Mutex<Vec<u32>>>,
     }
     impl crate::app::capture::WorldWriter for Writer {
-        fn write(&mut self, bytes: &[u8], mut world: &mut crate::World) -> std::io::Result<usize> {
+        fn write(&mut self, bytes: &[u8], world: &mut crate::World) -> std::io::Result<usize> {
             let tag = u32::from_le_bytes(bytes[..4].try_into().unwrap());
             self.tags.lock().unwrap().push(tag);
             let _owner = self.owner.upgrade().unwrap();
 
             assert!(world.path_manager.as_ref().unwrap().queues().is_some());
-            assert_eq!(tile_info_in(&world, 1, false).machine_type == 0, tag == TAG_TILE_RUN);
+            assert_eq!(tile_info_in(world, 1, false).machine_type == 0, tag == TAG_TILE_RUN);
             if self.replace_at == Some(tag) {
                 world.path_manager = None;
-                install(&mut world);
+                install(world);
                 world.tile_searches = Default::default();
                 assert_eq!(world.tile_searches.insert(PathSearch::new(true, 77, 0)), 1);
             }
@@ -970,17 +970,17 @@ struct TileWriter {
     replace: bool,
 }
 impl crate::app::capture::WorldWriter for TileWriter {
-    fn write(&mut self, bytes: &[u8], mut world: &mut crate::World) -> std::io::Result<usize> {
+    fn write(&mut self, bytes: &[u8], world: &mut crate::World) -> std::io::Result<usize> {
         use crate::astar::path_search::{tile_info_in, PathSearch};
         use crate::astar::search_note::TAG_TILE_RUN;
         assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), TAG_TILE_RUN);
         let _owner = self.owner.upgrade().unwrap();
 
         assert!(world.path_manager.as_ref().unwrap().queues().is_some());
-        assert_eq!(tile_info_in(&world, 1, false).machine_type, 0);
+        assert_eq!(tile_info_in(world, 1, false).machine_type, 0);
         if self.replace {
             world.path_manager = None;
-            install(&mut world);
+            install(world);
             world.tile_searches = Default::default();
             assert_eq!(world.tile_searches.insert(PathSearch::new(false, 77, 0)), 1);
         }
@@ -1117,7 +1117,7 @@ fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement(
         replace: bool,
     }
     impl crate::app::capture::WorldWriter for Writer {
-        fn write(&mut self, bytes: &[u8], mut world: &mut crate::World) -> std::io::Result<usize> {
+        fn write(&mut self, bytes: &[u8], world: &mut crate::World) -> std::io::Result<usize> {
             assert_eq!(u32::from_le_bytes(bytes[..4].try_into().unwrap()), TAG_GRAPH_RUN);
             let _owner = self.owner.upgrade().unwrap();
 
@@ -1125,7 +1125,7 @@ fn first_graph_run_is_borrowed_until_capture_and_cannot_overwrite_a_replacement(
             assert!(world.graph_searches.get(1).is_none());
             if self.replace {
                 world.path_manager = None;
-                install(&mut world);
+                install(world);
                 world.graph_searches = Default::default();
                 assert_eq!(world.graph_searches.insert(GraphSearch::new(77, 5)), 1);
             }
@@ -3247,7 +3247,7 @@ fn opening_snapshot_retains_the_queue_until_the_writer_returns() {
             let _cell = self.cell.upgrade().unwrap();
 
             assert!(world.path_manager.as_ref().unwrap().queues().is_none());
-            let refs = request::get_in(&world, self.request).unwrap().references();
+            let refs = request::get_in(world, self.request).unwrap().references();
             self.counts.lock().unwrap().push(refs);
             Ok(bytes.len())
         }

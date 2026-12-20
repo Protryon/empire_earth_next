@@ -403,6 +403,7 @@ impl UnitTab {
     }
 
     /// Create the placement tools while preserving the form's logical control slots.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn new<H: SeplHost + ?Sized>(
         h: &mut H,
         shell: usize,

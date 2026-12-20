@@ -2613,7 +2613,8 @@ pub(crate) fn detach_native_strategies(world: &mut crate::World) -> Vec<super::u
     use super::units_state::Retirement;
     let seats: Vec<_> = world
         .players()
-        .filter_map(|(_, seat)| seat.computer()?.objects.has_strategy().then(|| CpHandle::from(seat.as_handle())))
+        .filter(|(_, seat)| seat.computer().is_some_and(|cp| cp.objects.has_strategy()))
+        .map(|(_, seat)| CpHandle::from(seat.as_handle()))
         .collect();
     seats.into_iter().filter_map(|seat| Retirement::Reset.detach(seat, world)).collect()
 }

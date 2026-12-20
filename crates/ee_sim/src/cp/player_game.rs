@@ -171,6 +171,8 @@ pub(super) fn controller(world: &crate::World, player: &crate::world::Player) ->
 
 /// A CPEV or PLCE scope (TEST ONLY), closed when dropped.
 struct Scope<'a> {
+    // held for the scope's length (no callback reads it any more)
+    #[allow(dead_code)]
     owner: &'a dyn crate::world::game_hooks::GameWorld,
     s: std::cell::RefCell<Option<EeCpPlaceScope>>,
     events: bool,

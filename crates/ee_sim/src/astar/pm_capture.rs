@@ -53,6 +53,8 @@ impl Entry {
 /// receive no record, even when the queues become temporarily available.
 pub(crate) struct Scope<'a> {
     installation: Weak<()>,
+    // held for the scope's length (no callback reads it any more)
+    #[allow(dead_code)]
     owner: &'a dyn GameWorld,
     active: Option<Arc<()>>,
     emit: bool,
@@ -82,10 +84,8 @@ impl Drop for Scope<'_> {
     fn drop(&mut self) {
         // Replacement worlds can reuse every arena index. Their requests
         // never held these references.
-        if self.installation.strong_count() != 0 {
-            if !self.before.is_empty() {
-                self.abandoned.lock().unwrap().extend(self.before.iter().map(|e| e.request).filter(|&id| id != 0));
-            }
+        if self.installation.strong_count() != 0 && !self.before.is_empty() {
+            self.abandoned.lock().unwrap().extend(self.before.iter().map(|e| e.request).filter(|&id| id != 0));
         }
     }
 }
@@ -337,6 +337,7 @@ pub(crate) fn open_call<'a>(
 }
 
 /// Keep the scope local while the manager remains available to callbacks.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn bounded<I, R>(
     owner: &dyn GameWorld,
     kind: u32,

@@ -641,7 +641,7 @@ fn dump_calamities(world: &ee_sim::World) -> String {
 /// (ee_combat regions.rs's saved order: the count, then each region's index, size and ids, -1 for none)
 fn dump_regions(o: &mut Out, _owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) {
     let order = {
-        let world = &*sim_world;
+        let world = sim_world;
         ee_sim::combat::regions::regions_order_in(world, world.map().and_then(|map| map.unit_regions_ref()))
     };
     let mut k = 1;

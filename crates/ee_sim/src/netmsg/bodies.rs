@@ -553,6 +553,7 @@ fn is_aircraft(category: u32) -> bool {
 /// Run callbacks on the caller's private copy of the record and list.
 /// A final simulation-only edit must complete before leaving the message frame.
 #[must_use = "commit the accepted edit before leaving the message frame"]
+#[allow(clippy::too_many_arguments)]
 pub fn execute<'r>(
     #[cfg(not(test))] owner: &dyn crate::world::game_hooks::GameWorld,
     h: &mut impl MsgHost,
