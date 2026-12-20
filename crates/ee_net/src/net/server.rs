@@ -660,6 +660,24 @@ struct S2aw {
     retries: u32,
 }
 
+#[derive(Default)]
+struct PlayerInputs {
+    queued: VecDeque<Msg>,
+    restored: Vec<OwnedMessage>,
+}
+
+impl PlayerInputs {
+    fn resume(&mut self, ticks: u8) -> Vec<OwnedMessage> {
+        // Startup uses 0xff and the save barrier and pause use zero.
+        // Those packets run before the first playable tick.
+        if ticks == 0 || ticks == 0xff {
+            Vec::new()
+        } else {
+            std::mem::take(&mut self.restored)
+        }
+    }
+}
+
 pub struct Server<H: ServerHost + 'static> {
     pub host: H,
     /// the base class's fields (NESynchronousCommunications, shared with the C++ base)
@@ -672,7 +690,7 @@ pub struct Server<H: ServerHost + 'static> {
     checks: Mutex<Checks>,
     is_oos: AtomicBool,
     inputs_lock: ReentrantMutex<()>,
-    inputs: Mutex<VecDeque<Msg>>,
+    inputs: Mutex<PlayerInputs>,
     s2aw_lock: ReentrantMutex<()>,
     s2aw: Mutex<Vec<S2aw>>,
     pause_lock: ReentrantMutex<()>,
@@ -732,7 +750,7 @@ impl<H: ServerHost> Server<H> {
             checks: Mutex::new(Checks::default()),
             is_oos: AtomicBool::new(false),
             inputs_lock: ReentrantMutex::new(()),
-            inputs: Mutex::new(VecDeque::new()),
+            inputs: Mutex::default(),
             s2aw_lock: ReentrantMutex::new(()),
             s2aw: Mutex::new(Vec::new()),
             pause_lock: ReentrantMutex::new(()),
@@ -887,7 +905,7 @@ impl<H: ServerHost> Server<H> {
             r.process(m);
         }
     }
-    fn with_inputs<R>(&self, f: impl FnOnce(&mut VecDeque<Msg>) -> R) -> R {
+    fn with_inputs<R>(&self, f: impl FnOnce(&mut PlayerInputs) -> R) -> R {
         f(&mut self.inputs.lock().unwrap_or_else(|e| e.into_inner()))
     }
     fn with_s2aw<R>(&self, f: impl FnOnce(&mut Vec<S2aw>) -> R) -> R {
@@ -1191,14 +1209,23 @@ impl<H: ServerHost> Server<H> {
         let _guard = self.inputs_lock.lock();
         // The outer lock keeps the references alive. Release the queue
         // borrow before inspecting records through the host.
-        let inputs = self.with_inputs(|q| q.iter().copied().collect::<Vec<_>>());
+        let inputs =
+            self.with_inputs(|q| q.queued.iter().copied().chain(q.restored.iter().map(|m| m.0)).collect::<Vec<_>>());
         inputs.into_iter().filter(|&m| self.host.msg_type(m) == kind).map(|m| self.host.msg_get(m, field)).collect()
+    }
+
+    /// Keep saved local orders away from the loading handshake. Replace any
+    /// abandoned launch, releasing its messages even if play never starts.
+    pub fn restore_local_inputs(&self, messages: Vec<OwnedMessage>) {
+        let _guard = self.inputs_lock.lock();
+        let previous = self.with_inputs(|q| std::mem::replace(&mut q.restored, messages));
+        drop(previous);
     }
 
     fn queue_input(&self, m: Msg) {
         if self.host.filter_player_input(m) {
             let _l = self.inputs_lock.lock();
-            self.with_inputs(|q| q.push_back(m));
+            self.with_inputs(|q| q.queued.push_back(m));
         }
     }
 
@@ -1401,12 +1428,18 @@ impl<H: ServerHost> Server<H> {
         let mut size = self.host.msg_export_size(tick);
         if !self.processing_s2aw.load(SeqCst) {
             let _i = self.inputs_lock.lock();
-            while let Some(input) = self.with_inputs(|q| q.front().copied()) {
+            let restored = self.with_inputs(|q| q.resume(pts));
+            if !restored.is_empty() && !self.multiplayer() {
+                for message in restored {
+                    self.process_local_user_input(QueuedMessage::Owned(message).into_host_reference(), SLOT_NONE);
+                }
+            }
+            while let Some(input) = self.with_inputs(|q| q.queued.front().copied()) {
                 let input_size = self.host.msg_export_size(input);
                 if input_size.wrapping_add(size).wrapping_add(0x1c) >= TICK_PACKET {
                     break;
                 }
-                self.with_inputs(|q| q.pop_front());
+                self.with_inputs(|q| q.queued.pop_front());
                 self.host.msg_add_input(tick, input);
                 size = size.wrapping_add(self.host.msg_export_size(input));
             }
@@ -1832,7 +1865,7 @@ impl<H: ServerHost> Server<H> {
     pub fn queue_lengths(&self) -> (usize, usize) {
         let i = {
             let _l = self.inputs_lock.lock();
-            self.with_inputs(|q| q.len())
+            self.with_inputs(|q| q.queued.len())
         };
         let s = {
             let _l = self.s2aw_lock.lock();
@@ -1866,5 +1899,22 @@ mod owned_message_tests {
         assert_eq!(queued.id(), 42);
         assert_eq!(queued.into_host_reference(), 42);
         assert_eq!(RELEASES.load(SeqCst), 2);
+    }
+}
+
+#[cfg(test)]
+mod restored_input_tests {
+    use super::*;
+
+    #[test]
+    fn restored_inputs_wait_for_physics_and_are_consumed_once_in_order() {
+        let mut q = PlayerInputs::default();
+        q.restored.extend([7, 3, 7].map(|id| OwnedMessage::new(id, |_| {})));
+        for ticks in [0xff, 0xff, 0] {
+            assert!(q.resume(ticks).is_empty());
+        }
+        let ids = q.resume(14).into_iter().map(|m| m.0).collect::<Vec<_>>();
+        assert_eq!(ids, [7, 3, 7]);
+        assert!(q.resume(14).is_empty());
     }
 }

@@ -83,18 +83,20 @@ pub(crate) enum FarmTransport {
     Client(Weak<ee_net::net::client::Client<ee_net::net::ffi_client::ClFfiHost>>),
 }
 
+fn replant_message(unit_id: ee_sim::ids::SavedUnitId) -> usize {
+    super::mrecord::new_record(
+        ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
+        &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id.raw()))],
+    )
+}
+
 impl FarmTransport {
     /// Keep playback filtering in RecPlay::process and the client send path.
     /// Skipping client admission here would also skip its input throttle.
     pub(crate) fn propose_replant(&self, unit_id: ee_sim::ids::SavedUnitId) {
         // Both transports consume the record, even on rejection. Allocate
         // only once the owning transport has been retained for the call.
-        let message = || {
-            super::mrecord::new_record(
-                ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8,
-                &[super::mrecord::EeGamecppMrValue::integer(i64::from(unit_id.raw()))],
-            )
-        };
+        let message = || replant_message(unit_id);
         match self {
             Self::Server(weak) => {
                 if let Some(server) = weak.upgrade() {
@@ -117,6 +119,16 @@ impl FarmTransport {
 pub(crate) struct FarmRoute(Mutex<Weak<FarmTransport>>);
 
 impl FarmRoute {
+    pub(super) fn restore_replants(&self, ids: Vec<u32>) {
+        use ee_net::net::server::OwnedMessage;
+        use ee_sim::ids::SavedUnitId;
+        let Some(FarmTransport::Server(weak)) = self.capture() else { return };
+        let Some(server) = weak.upgrade() else { return };
+        let messages =
+            ids.into_iter().map(|id| OwnedMessage::new(replant_message(SavedUnitId::new(id)), nemsg::release));
+        server.restore_local_inputs(messages.collect());
+    }
+
     pub(super) fn pending_replants(&self) -> Vec<u32> {
         let Some(FarmTransport::Server(weak)) = self.capture() else { return Vec::new() };
         let Some(server) = weak.upgrade() else { return Vec::new() };

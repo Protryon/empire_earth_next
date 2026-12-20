@@ -1152,15 +1152,16 @@ pub(crate) fn start_game(
         r.mLagStatus = 0;
     });
     super::str_free(civ_name);
-    // Submit once through the receiving server, after the loaded players
-    // and their granaries exist. Normal input admission and playback apply.
-    if matches!(launch.start, super::state::Start::Loaded(ee_sim::save_versions::LoadSource::SavedGame))
+    // The loading handshake also drains the normal input queue. Keep
+    // saved orders on this server until its first playable tick.
+    let pending = if matches!(launch.start, super::state::Start::Loaded(ee_sim::save_versions::LoadSource::SavedGame))
         && !super::cheats::multiplayer_session()
     {
-        for id in launch.pending_replants {
-            sim_world.request_replant(id);
-        }
-    }
+        launch.pending_replants
+    } else {
+        Vec::new()
+    };
+    owner.farms.restore_replants(pending);
 }
 
 /// `EEUpdateLandContinents()`.
