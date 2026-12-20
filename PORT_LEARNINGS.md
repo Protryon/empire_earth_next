@@ -48585,3 +48585,14 @@ first, its stack walk can fault again before ASan can resolve the original acces
   same camera and cursor the picker found the 1/100 plot, the game issued a build order, and after
   spending 50 wood the citizen finished it at 100/100 and started gathering food. Both picking modes
   found the plot and the resource scan found all five around the granary.
+
+## Giving orders in explored fog (2026-12-20)
+
+- The renderer checks the player who remembers an object (`base.mPlayer`). The right-click host
+  instead checked the owner of the original unit. A dock picking a fish outside line of sight could
+  therefore drop its target and save a water coordinate. A military unit could likewise move to the
+  ground under a remembered enemy building. Read the viewer and unit handles from the same stored
+  image. Keep the existing visibility and per-player memory checks.
+- On Small Islands a citizen built a dock and the dock rallied to a fish school outside its sight.
+  The new fishing raft inherited the gather goal, reached the school and took ten food. Open water
+  and unexplored terrain still gave location orders. A second school in explored fog also worked.

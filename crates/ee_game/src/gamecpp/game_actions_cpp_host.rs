@@ -502,11 +502,12 @@ pub(crate) fn ga(
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p, sim_world)[i[1] as usize];
-            rec::dop::image(sim_world, dop).owner as i64
+            // Fog orders match the viewer who remembers the unit. The fish itself belongs to Gaia.
+            sim_world.doppelganger(dop).map_or(0, |image| image.base.mPlayer.raw() as i64)
         }
         x if x == ga_k(EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => {
             let dop = crate::gamecpp::map::tile_doppelgangers(p, sim_world)[i[1] as usize];
-            rec::dop::image(sim_world, dop).object.base.mUnit.raw() as i64
+            sim_world.doppelganger(dop).map_or(0, |image| image.base.mUnit.raw() as i64)
         }
         EE_SCREENS_GAH_FD_CLEAR => {
             GA_FARMERS.with(|v| v.borrow_mut().clear());
@@ -969,6 +970,46 @@ pub(crate) fn ga(
 mod hud_action_tests {
     use super::GameAction;
     use crate::commands::game_actions::ActionKind;
+
+    #[test]
+    fn fog_target_identifies_each_viewer_of_the_same_resource() {
+        use crate::commands::game_actions::{
+            EeScreensGaFields, EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER, EE_SCREENS_GA_T_DOPPEL_UNIT,
+        };
+        use ee_sim::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
+
+        let mut world = ee_sim::World::new();
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        map.reserve_tiles(1);
+        let (index, key) = map.take_next_tile(0.0).unwrap();
+        let tile = map.tile_by_array_index_mut(index as usize).unwrap();
+        for viewer in [11, 22] {
+            let mut image = ee_sim::units::obj_fields::DoppelgangerObj::default();
+            image.base.mPlayer = HumanPlayerHandle::from_raw(viewer);
+            image.base.mUnit = UnitPtrHandle::from_raw(33);
+            tile.add_doppelganger(world.register_doppelganger(image));
+        }
+        world.install_map(map);
+
+        let mut fields = EeScreensGaFields::zeroed(ActionKind::MouseClick);
+        let mut read = |field, slot| {
+            let mut args = [0; 8];
+            args[1] = slot;
+            super::ga(
+                None,
+                super::ga_k(EE_SCREENS_GA_OP_TILE, field),
+                &mut fields,
+                key as usize,
+                &mut args,
+                &mut [0.; 8],
+                &mut world,
+            )
+        };
+        for (slot, viewer) in [(0, 11), (1, 22)] {
+            assert_eq!(read(EE_SCREENS_GA_T_DOPPEL_PLAYER, slot), viewer);
+            assert_eq!(read(EE_SCREENS_GA_T_DOPPEL_UNIT, slot), 33);
+        }
+    }
 
     #[test]
     fn quick_save_sets_the_destination_for_named_and_toolbar_actions() {
