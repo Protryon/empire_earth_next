@@ -48374,6 +48374,31 @@ size; `Rgba::tiles` brings tiles of mixed scales (a pack holding only some) to t
 are gone. Tests: `a_texture_pack_cuts_the_original_rectangles` (hud), `a_pack_picture_is_cut_in_logical_pixels`
 (ee_iced skin).
 
+## Every texture read past the texture manager, audited for the texture pack (2026-12-20)
+
+After the iced cuts and the pointer, the readers that take a `textures\` picture outside the texture manager's
+`texture_files` decision were listed one by one. Honouring the pack already: the GE manager and the renderer's
+`load_animated` (`texture_files`: models' skins, terrain, water, sky, effects, the db buttons), the iced screens
+and the HUD (`theme::texture`), the WON lobby's skin and the scenario backdrops (not `textures\`), the data
+pictures (palettes, volcano: never the pack's). Bypassing it, now fixed: the mini map's flare
+(`ro_models::texture_png("textures\Flare")`), the right drag's facing arrow (`use_pack: false`: the original's
+zeroed `sCUDescription`; it is a model drawn by UVs, so the pack only sharpens it), and the editor's terrain
+previews (halved while the file was 128 *pixels* or more, which threw the pack's detail away: now by the logical
+size). The pointer and the flare share `preferences::pack_texture_png` (exactly the pack's name: a reader that
+falls back to the bare stem would find the original under the pack's name). Kept on purpose: `DottedLine` and
+`AreaEffect` (not in the pack), the sky's and the name cache's fallbacks (after the pack's file was asked for).
+
+Two guards. `gamecpp/texture_pack_scan_tests.rs` scans every crate's game sources for the shapes of such a read
+(`Data/Textures/`, `png_to_texture(`, `find_texture_in_path(`, `texture_png(`, `use_pack: false`,
+`use_texture_pack: false`, a `textures\` literal given to `named`/`named_keyed`) and fails on any file and shape
+not listed, with its count, in `ALLOWED` (each with its reason). At run time `EE_TEXTURE_PACK_LOG=1`
+(`ee_render::renderer::texture_pack_log`) logs `texture pack: <loader> read textures\<name> although the pack has
+textures-4x\<name>` for a read of an original the pack holds while the pack is on: the search path reports every
+read (`find_texture_in_path`), and so do the renderer's and the sky's fallbacks and `theme::texture`; `=all` logs
+every read. The civilization builder's own pictures (`civbuilder_back_*`, `civ buttons_01/02`, `EEGenericBack`,
+`uicontrols`) and the HUD's civilization builder button (`topbuttons`, `MGBevels`) were already read through
+`theme::texture` from the pack: the log is the way to see what a screen really read.
+
 ## The screen-edge scroll on the graphics thread (2026-12-20)
 
 Moving the pointer to any window edge in a game never scrolled the camera (every platform, windowed or full
@@ -48388,3 +48413,22 @@ release the slot meanwhile. A thread-local registry silently answers None on the
 state in one, check every caller's thread (CopyData, the renderer's callbacks). Test:
 `graphics_thread_reaches_the_edge_scroll_made_on_the_ui_thread`; live: `posix_game.py --exercise random-game
 --scroll-check`.
+
+## A right click on a drop site left the group's empty gatherers idle there (2026-12-20)
+
+Playtest (macOS): citizens gathering a forage bush or a mine next to a town centre, selected and right-clicked onto
+it, did not "drop off and go back": several stood at the building until given a new gather order. The game log
+(`Logs/game-*.log`, `p1 order verb=dropoff ... target=...:b_town_center`) showed the click chose the right message
+(EEMDropoffResource), and the right-click path and the message's decoding were fine. The member plan
+(`ag.rs` `drop_off`, `EEActiveGroup::Plan` for kActionDropoffResource) sends a member that carries a load the
+building takes to the storage on its own gather goal (`SetStorage`, MoveToStorage; gather.tai then
+AddResourceToStorage -> CheckPreviousResource -> back to the same resource), but every other member, as the
+original did, to a plain Location goal beside the building, which replaces its gather goal. On a bush or mine with
+few places most of a gathering group is empty at any moment (waiting for a place, or just back from a trip), so
+most of the group walked to the building and idled. Port divergence: an empty member whose current goal gathers a
+resource now keeps that goal (`DropOff::Keep`). Tests: `plan_dropoff_keeps_empty_gatherers_on_their_resource`,
+`installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource` (standalone_ai), and the EE-SIM scenario
+`tests/ai_units/dropoff.lua` (`EE_AI_NEXT_SCRIPT=dropoff tools/sim.py --ai-scripts tests/ai_units -- --seed 4
+--engine next,next ...`: `dropoff verdict ... returned=3/3`; before the fix seed 3 gave 2/3 and seed 4 1/3).
+Without a gather goal (a carrier stopped by a move) the original behaviour stays: deposit, then
+`EEIsResourceOfKind` finds no food without a reference resource, so it idles.

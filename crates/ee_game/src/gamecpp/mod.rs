@@ -163,6 +163,8 @@ pub mod wstr;
 // ---- round 12, fork A: the Graphics Thread and the Map (EECore11OpA)
 #[cfg(test)]
 mod cpp_consts_tests;
+#[cfg(test)]
+mod texture_pack_scan_tests;
 //
 //
 

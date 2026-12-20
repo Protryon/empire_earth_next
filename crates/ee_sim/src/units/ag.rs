@@ -995,12 +995,22 @@ fn queue_held<H: AgHost + ?Sized>(
 #[derive(Debug, PartialEq)]
 enum DropOff {
     Queue,
-    Store { gathering: Option<u64> },
+    Store {
+        gathering: Option<u64>,
+    },
+    /// An empty gatherer keeps its gather goal (port divergence, below).
+    Keep,
     Move([f32; 3]),
 }
 
 /// Resolve the existing goal, the cargo type and a fallback destination in
 /// one read. Clearing gathered resources and assigning goals can reenter.
+///
+/// Port divergence: the original sent every member without a load it could deposit to a plain Location goal beside
+/// the storage, so a gatherer that was empty at the click (waiting for a place at a bush or mine, or just back from
+/// a trip) dropped its gather goal and stood idle at the building. A right click on a drop site with a gathering
+/// group then left most of the group idle there. Such a member now keeps its gather goal: it has nothing to drop
+/// off and goes on gathering, as the carriers do after their deposit.
 fn drop_off(records: &impl AgRecords, member: (u64, EeUnitsAgUnit), storage: u64, queued: bool) -> DropOff {
     let (unit, s) = member;
     if queued && s.goal_state != 0 {
@@ -1009,6 +1019,9 @@ fn drop_off(records: &impl AgRecords, member: (u64, EeUnitsAgUnit), storage: u64
     if s.resource_amount > 0 && records.can_take(storage, s.resource_type) {
         let gathering = records.gather_targets(s.goal_state).map(|_| s.goal_state);
         return DropOff::Store { gathering };
+    }
+    if s.resource_amount <= 0 && records.gather_targets(s.goal_state).is_some_and(|(resource, _)| resource != 0) {
+        return DropOff::Keep;
     }
     let st = records.unit(storage);
     let mut tile = (st.tile_x, st.tile_y);
@@ -1281,6 +1294,7 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                     }
                     h.act(u, ACTION_MOVE_TO_STORAGE, sim_world);
                 }
+                DropOff::Keep => {}
                 DropOff::Move(point) => {
                     let l = h.new_location(NewLocation::plain(point, true), sim_world);
                     h.set_goal(u, QueueEntry { goal: l, index: 0 }, sim_world);
