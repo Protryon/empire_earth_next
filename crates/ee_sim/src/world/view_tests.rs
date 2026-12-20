@@ -236,8 +236,8 @@ pub(crate) fn fixture_with_category(category: u32, sim_world: &mut crate::World)
     f.player.head.objects.mSelectedViewedUnit = crate::units::player_objects::RtsUnitHandle::from_raw(0x66);
     f.player.head.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree_addr);
     // the world: slot 1 and the map
-    f.world.rts.mPlayers[1] = f.player_addr as usize;
-    f.world.rts.mMap = f.map_addr as usize;
+    f.world.rts.mPlayers[1] = f.player_addr;
+    f.world.rts.mMap = f.map_addr;
     f.world.rts.mNumPlayers = 2;
     f.world.fields.mCurrentPlayer = 1;
     f.world.rts.mGameSpeed = 1.5;
