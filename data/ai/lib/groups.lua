@@ -29,7 +29,7 @@ M.BOAT_RANGE = 7       -- ranged units shoot at boats and ships this near the ce
 M.TOWER_AVOID = 9      -- a raid leaves targets this near a known tower alone
 M.SHIP_AVOID = 10      -- units that cannot shoot keep this far from a warship
 M.ARRIVE = 6           -- a group this near its place has arrived
-M.LEG = 14             -- a move goes this far ahead of the group's centre
+M.LEG = 14             -- a land move goes this far ahead of the group's centre
 M.FORM_MS = 20000      -- the longest a group forms
 M.MOVE_MS = 10000      -- a move is given again after this long
 M.SCOUT_STUCK_MS = 45000
@@ -217,6 +217,9 @@ function M.add(mem, g, ids)
                 end
             end
             if best ~= nil then
+                -- Assemble a fleet at the ship nearest its centre. The
+                -- default town rally can be inland, outside ship movement.
+                if g.sea and g.phase == "wait" then g.x, g.y = best.x, best.y end
                 g.way_x, g.way_y = best.x, best.y
                 ai.move(g.units, best.x, best.y, {forced = true})
             end
@@ -684,7 +687,9 @@ local function move(g, cx, cy, x, y, forced)
     end
     local dist = isqrt(d2(cx, cy, x, y))
     local lx, ly = x, y
-    if dist > M.LEG then
+    -- The straight leg can fall on land between two water or space
+    -- tiles. Give the engine the real destination so it can route around it.
+    if not g.sea and dist > M.LEG then
         lx = cx + (x - cx) * M.LEG // dist
         ly = cy + (y - cy) * M.LEG // dist
     end
@@ -981,7 +986,9 @@ local function group_step(g, view, mem)
             end
             return
         end
-        if g.state == "arrived" then
+        -- Resume a fleet patrol after a fight. Leaving it in "fighting"
+        -- resets its waypoint timer on every step and blocks task review.
+        if g.state == "arrived" or (g.sea and g.state == "fighting") then
             set_state(g, "moving")
         end
         move(g, cx, cy, g.x, g.y, false)
@@ -1006,7 +1013,9 @@ local function group_step(g, view, mem)
         if g.task == "push" then
             nx, ny = push_place(g, cx, cy)
         end
-        if nx == nil and g.task ~= "raid" and not (g.task == "push" and g.cover_max ~= nil) then
+        -- Ships and space fleets get their next patrol from the army.
+        -- Do not turn a completed naval attack into a walk to the enemy town.
+        if nx == nil and not g.sea and g.task ~= "raid" and not (g.task == "push" and g.cover_max ~= nil) then
             -- the target's nearest unit seen within 30 tiles, else its town as last seen
             local f = {enemy = true, near = {cx, cy, 30}}
             if g.target ~= 0 then

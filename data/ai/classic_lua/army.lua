@@ -1847,11 +1847,21 @@ end
 -- remembered (ai.memory)
 local function assign_sea_task(view, memory, g)
     local x, y = g.cx or g.x, g.cy or g.y
-    -- (GetMainContinent: the water body under the sub-group, else the largest; a spaceship sub-group's: its space
-    -- region, AssignSpaceTask)
+    -- A fleet straddling a headland or a planet can have its centre on
+    -- land. Use a member's region before falling back to the largest sea.
     local here = (x ~= nil and x >= 0) and ai.area(x, y) or nil
     local want = g.spaceship and 4 or 2
     local body = (here ~= nil and here.category == want) and here.id or 0
+    if body == 0 then
+        for _, id in ipairs(g.units) do
+            local u = R.unit(id)
+            local area = u and not u.inside and ai.area(u.x, u.y)
+            if area and area.category == want then
+                x, y, body = u.x, u.y, area.id
+                break
+            end
+        end
+    end
     if body == 0 and not g.spaceship then
         body = memory.t.largest_sea or 0
     end
@@ -1887,7 +1897,11 @@ local function assign_sea_task(view, memory, g)
             why = "sea"
         end
     end
-    if why == nil then
+    if why == nil and g.spaceship then
+        -- A water site near the town cannot be a space rally point.
+        set_place(g, "defend", x, y, GUARD_RADIUS, 0)
+        why = "return"
+    elseif why == nil then
         local rx, ry = rally_point(view)
         local sites = rx ~= nil and ai.water_sites(rx, ry, {max = 1}) or {}
         if #sites > 0 then
@@ -2393,6 +2407,7 @@ local function update_groups(view, memory)
                 end
             elseif g.phase == "gather" then
                 local rx, ry = rally_point(view)
+                if g.sea then rx, ry = g.x, g.y end
                 local all = true
                 for _, id in ipairs(g.units) do
                     local u = R.unit(id)
