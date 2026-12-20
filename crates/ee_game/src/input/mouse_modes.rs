@@ -688,7 +688,14 @@ impl Modes {
         }
         h.a(EE_SCREENS_MF_OP_MD_PREVIEW, 0, sim_world);
         self.pointer(h, EE_SCREENS_MM_PTR_NORMAL, sim_world);
-        let b = self.buttons(h, sim_world);
+        // A complete tap between frames sets both edges. Treat a single-button tap
+        // as its release. Keep the usual drag/cancel priority for mixed buttons.
+        let mut b = self.buttons(h, sim_world);
+        if b == EE_SCREENS_MF_BTN_L_PRESSED | EE_SCREENS_MF_BTN_L_RELEASED {
+            b = EE_SCREENS_MF_BTN_L_RELEASED;
+        } else if b == EE_SCREENS_MF_BTN_R_PRESSED | EE_SCREENS_MF_BTN_R_RELEASED {
+            b = EE_SCREENS_MF_BTN_R_RELEASED;
+        }
         if b & (EE_SCREENS_MF_BTN_L_PRESSED | EE_SCREENS_MF_BTN_L_HELD) != 0 {
             return;
         }

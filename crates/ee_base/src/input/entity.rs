@@ -71,6 +71,11 @@ impl Entity {
         self.read(|k, i| k.value(i), |m, i| m.value(i))
     }
 
+    /// Shift on either edge of the current mouse click, through its release frame.
+    pub fn shifted_click(self) -> bool {
+        self.read(|_, _| false, Mouse::shifted_click)
+    }
+
     /// `GetNormalizedValue`: a key or button 0x7fff held; an axis its motion over its granularity (the wheel in
     /// notches).
     pub fn normalized_value(self) -> i32 {

@@ -1531,7 +1531,9 @@ pub(crate) fn offer_mouse(event: Event) -> bool {
         let took = takes_mouse(top.passes_through(), &event, over_panel, &mut m.hud_mouse_captured);
         if took {
             update_focus_on_mouse(&event, point, &m.focusable_bounds, &mut m.text_focused);
-            m.events.push((event, None));
+            // The game pointer can already be back on the map when the next frame
+            // draws. Deliver each HUD click where it passed the panel hit test.
+            m.events.push((event, (top == ScreenId::Hud).then_some(point)));
         }
         took
     })

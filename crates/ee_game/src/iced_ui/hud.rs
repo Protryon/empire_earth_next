@@ -2274,6 +2274,7 @@ impl HudScreen {
         let text_clips: Vec<Rectangle> =
             self.snapshot.text_clip_rects.iter().map(|&r| frac_to_rect(r, viewport)).collect();
         let controls_start = items.len();
+        let mut command_keys = Vec::new();
         for live_ctl in self.controls() {
             let Some(&def_i) = self.ctl_by_index.get(&live_ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
@@ -2368,6 +2369,11 @@ impl HudScreen {
                     }
                     if ctl_font.shadow {
                         btn = btn.text_shadow(Some(ee_iced::shadow_offset_logical(self.fonts.render_scale())));
+                    }
+                    // The portrait's progress bar and cancel buttons can appear between
+                    // the next command's press and release. Keep the pressed slot by id.
+                    if let Some(slot) = super::hud_model::command_slot(FORM_MAIN_GAME, ctl_index) {
+                        command_keys.push((slot, items.len()));
                     }
                     items.push((rect, btn.into()));
                 }
@@ -2639,7 +2645,7 @@ impl HudScreen {
             }
         }
 
-        FixedCanvas::with_layer_split(items, controls_start).into()
+        FixedCanvas::with_layer_split(items, controls_start).keyed(command_keys).into()
     }
 }
 

@@ -218,6 +218,35 @@ fn a_captured_mouse_only_locks_the_cursor_in_the_flare_mode() {
 }
 
 #[test]
+fn a_quick_shift_placement_builds_once_and_keeps_the_ghost() {
+    let mut world = ee_sim::World::new();
+    let mut h = Script {
+        answers: vec![
+            (EE_SCREENS_MF_OP_MD_BUTTONS, 0, 0, EE_SCREENS_MF_BTN_L_PRESSED | EE_SCREENS_MF_BTN_L_RELEASED),
+            (EE_SCREENS_MF_OP_MD_SHIFT, 0, 0, 1),
+            (EE_SCREENS_MF_OP_MD_GHOST, -1, 0, 1),
+            (EE_SCREENS_MF_OP_MD_GHOST, 0, EE_SCREENS_MF_GHOST_CAN_PLACE, 1),
+        ],
+        ..Default::default()
+    };
+    run(&mut h, EE_SCREENS_MF_MODE_BUILD, &mut world);
+    let builds: Vec<_> = h.log.iter().copied().filter(|e| e.0 == EE_SCREENS_MF_OP_MD_BUILD).collect();
+    assert_eq!(builds, [(EE_SCREENS_MF_OP_MD_BUILD, 1, 0)]);
+    assert!(!h.log.iter().any(|e| e.0 == EE_SCREENS_MF_OP_CLEAR_GHOSTS));
+}
+
+#[test]
+fn a_quick_cancel_clears_the_ghost_without_building() {
+    let mut h = Script {
+        answers: vec![(EE_SCREENS_MF_OP_MD_BUTTONS, 0, 0, EE_SCREENS_MF_BTN_R_PRESSED | EE_SCREENS_MF_BTN_R_RELEASED)],
+        ..Default::default()
+    };
+    run(&mut h, EE_SCREENS_MF_MODE_BUILD, &mut ee_sim::World::new());
+    assert!(h.log.iter().any(|e| e.0 == EE_SCREENS_MF_OP_CLEAR_GHOSTS));
+    assert!(!h.log.iter().any(|e| e.0 == EE_SCREENS_MF_OP_MD_BUILD));
+}
+
+#[test]
 fn an_unplaceable_ghost_stops_the_build_unless_it_is_one_of_several_farms() {
     let sim_world = &mut ee_sim::World::new();
     for (count, ty, built) in [(2, EE_SCREENS_MF_TYPE_FARM, true), (1, EE_SCREENS_MF_TYPE_FARM, false), (2, 7, false)] {

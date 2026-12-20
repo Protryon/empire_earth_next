@@ -11,7 +11,7 @@ use ee_base::math::types::GeTransformation;
 
 use crate::app::capture::Recording;
 use crate::app::capture_record::Record;
-use crate::formations::capture::{replay_shape, shape_of, shape_words};
+use crate::formations::capture::{replay_shape, shape_of, shape_words, Shape};
 use crate::formations::{EeFormationFrame, EeFormationSlot, Vec3};
 use std::sync::Arc;
 
@@ -42,13 +42,13 @@ fn frame_of(orientation: &GeTransformation, center: Vec3, heading: f32) -> EeFor
 fn place_record(
     owner: Arc<Recording>,
     kind: i32,
-    min_radius: f32,
+    shape: Option<&Shape>,
     frame: &EeFormationFrame,
     radii: &[f32],
     slots: &[EeFormationSlot],
     same: &dyn Fn(usize, usize) -> bool,
 ) -> Record {
-    let (tag, words) = shape_of(kind, min_radius).map_or((0, Vec::new()), |s| shape_words(&s));
+    let (tag, words) = shape.map_or((0, Vec::new()), shape_words);
     let mut record = Record::for_recording(tag, owner);
     record.i32(kind);
     for row in &frame.orientation {
@@ -74,7 +74,7 @@ fn place_record(
 fn place(
     owner: &Arc<Recording>,
     kind: i32,
-    min_radius: f32,
+    shape: Option<&Shape>,
     frame: &EeFormationFrame,
     radii: &[f32],
     same: &dyn Fn(usize, usize) -> bool,
@@ -82,9 +82,9 @@ fn place(
     if is_circle(kind) && radii.is_empty() {
         return None;
     }
-    let slots = shape_of(kind, min_radius).map_or(Vec::new(), |shape| replay_shape(&shape, frame, radii));
+    let slots = shape.map_or_else(Vec::new, |shape| replay_shape(shape, frame, radii));
     if owner.active() {
-        place_record(owner.clone(), kind, min_radius, frame, radii, &slots, same).commit();
+        place_record(owner.clone(), kind, shape, frame, radii, &slots, same).commit();
     }
     Some(slots)
 }
@@ -99,14 +99,15 @@ fn outer_radius_in(world: &crate::World, unit: u64) -> f32 {
 /// Places `units` in `world` and writes one `EEFormationSlot` per unit into `out`.
 fn place_into_in(
     world: &crate::World,
-    kind: i32,
-    min_radius: f32,
+    formation: &EeFormationFields,
     frame: &EeFormationFrame,
     units: &[u64],
     out: &mut [EeFormationUnitSlot],
 ) {
     let radii: Vec<f32> = units.iter().map(|&u| outer_radius_in(world, u)).collect();
-    let Some(slots) = place(&world.shared.recording, kind, min_radius, frame, &radii, &|j, k| units[j] == units[k])
+    let shape = formation.movement_shape(world, units);
+    let Some(slots) =
+        place(&world.shared.recording, formation.mType, shape.as_ref(), frame, &radii, &|j, k| units[j] == units[k])
     else {
         return;
     };
@@ -146,6 +147,38 @@ impl Default for EeFormationFields {
             mB5C: true,
             mMinRadius: 0.5,
         }
+    }
+}
+
+impl EeFormationFields {
+    /// Short lines of human-controlled land units keep a continuous block of ranks.
+    /// Resolve the units' owner on every peer, independent of the local camera.
+    pub(crate) fn compact_land_line(&self, world: &crate::World, units: &[u64]) -> bool {
+        if self.mType != 0 || units.len() < 2 {
+            return false;
+        }
+        let Some(owner) = world.units().get_by_handle(units[0]).and_then(|u| u.rts.mPlayer) else { return false };
+        world.player(owner).is_some_and(|player| player.is_human())
+            && units.iter().all(|&unit| {
+                world
+                    .units()
+                    .get_by_handle(unit)
+                    .filter(|u| u.rts.mPlayer == Some(owner))
+                    .and_then(|u| u.unit.mUnitClass)
+                    .and_then(|id| world.class(id))
+                    .is_some_and(|c| c.fields.mDomains == crate::units::group::EE_MOVEMENT_LAND)
+            })
+    }
+
+    fn movement_shape(&self, world: &crate::World, units: &[u64]) -> Option<Shape> {
+        let mut shape = shape_of(self.mType, self.mMinRadius)?;
+        if let Shape::Line(line, _) = &mut shape {
+            if self.compact_land_line(world, units) {
+                // Keep the usual width and collision spacing but omit the blank rank every five rows.
+                line.rows = 0;
+            }
+        }
+        Some(shape)
     }
 }
 
@@ -341,7 +374,7 @@ pub fn formation_place_in(world: &crate::World, formation: u64, units: &[u64]) -
     let frame = frame_of(&GeTransformation { m: f.mOrientation }, f.mCenter, f.mHeading);
     let mut out =
         vec![EeFormationUnitSlot { position: [0.0; 3], unit: std::ptr::null_mut(), heading: 0.0 }; units.len()];
-    place_into_in(world, f.mType, f.mMinRadius, &frame, units, &mut out);
+    place_into_in(world, f, &frame, units, &mut out);
     out
 }
 
@@ -360,7 +393,7 @@ pub fn formation_arrange_in(
 pub struct PathFormation<'a> {
     recording: Arc<Recording>,
     kind: i32,
-    min_radius: f32,
+    shape: Option<Shape>,
     frame: EeFormationFrame,
     radii: Vec<f32>,
     units: &'a [u64],
@@ -372,7 +405,7 @@ impl<'a> PathFormation<'a> {
         Self {
             recording: w.shared.recording.clone(),
             kind: f.mType,
-            min_radius: f.mMinRadius,
+            shape: f.movement_shape(w, units),
             frame: frame_of(&GeTransformation { m: f.mOrientation }, f.mCenter, f.mHeading),
             radii: units.iter().map(|&unit| outer_radius_in(w, unit)).collect(),
             units,
@@ -387,7 +420,7 @@ impl crate::units::group_obj::PathLayout for PathFormation<'_> {
 
     fn positions(&self, center: Vec3) -> Vec<Vec3> {
         let frame = EeFormationFrame { center, ..self.frame };
-        let slots = place(&self.recording, self.kind, self.min_radius, &frame, &self.radii, &|j, k| {
+        let slots = place(&self.recording, self.kind, self.shape.as_ref(), &frame, &self.radii, &|j, k| {
             self.units[j] == self.units[k]
         })
         .unwrap_or_default();
@@ -493,7 +526,9 @@ pub fn capture_sweep(token: &crate::world::WorldRead) {
             let radii: Vec<f32> = units.iter().map(|u| u.2).collect();
             for kind in 0..8 {
                 let (frame, min_radius) = sweep_formation(kind, size, first, yaw);
-                place(&owner, kind, min_radius, &frame, &radii, &|j, k| units[j].0 == units[k].0);
+                place(&owner, kind, shape_of(kind, min_radius).as_ref(), &frame, &radii, &|j, k| {
+                    units[j].0 == units[k].0
+                });
             }
         }
     }
@@ -635,6 +670,51 @@ mod tests {
     }
 
     #[test]
+    fn human_short_lines_keep_even_spacing_on_the_path_and_at_the_goal() {
+        use crate::units::{group::EE_MOVEMENT_LAND, group_obj::PathLayout, player_kind::EeUnitsPlayerKindTag};
+        let mut w = crate::World::new();
+        let owner = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.kind.mKind = EeUnitsPlayerKindTag::Human;
+        w.set_player(owner, player);
+        let class_id = crate::ids::ClassId::new(25);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mOuterCollisionSphere = 0.625;
+        class.fields.mDomains = EE_MOVEMENT_LAND;
+        w.unit_classes_mut().insert(class_id, class);
+        let members: Vec<_> = (0..64)
+            .map(|_| {
+                let mut unit = Box::new(crate::world::Unit::new(true));
+                unit.rts.mPlayer = Some(owner);
+                unit.unit.mUnitClass = Some(class_id);
+                w.units_mut().insert(unit, false).1
+            })
+            .collect();
+        let center = [16., 28., 0.];
+        let f = formation_new_in(&mut w, 0);
+        let group =
+            w.groups_mut().alloc(crate::world::Group { formation: f, units: members.clone(), ..Default::default() });
+        let slots = place_at_in(&mut w, center, group, Some(0.75));
+        let path = PathFormation::new(&w, f, &members).positions(center);
+        assert_eq!(slots.iter().map(|s| s.position).collect::<Vec<_>>(), path);
+        let distance = |a: Vec3, b: Vec3| {
+            let dx = a[0] - b[0];
+            let dy = a[1] - b[1];
+            (dx * dx + dy * dy).sqrt()
+        };
+        for i in 5..members.len() {
+            assert!((distance(path[i], path[i - 5]) - 0.625).abs() < 1e-4, "slot {i}");
+        }
+        // Other formations still use their own spacing, as do non-human groups.
+        let loose = formation_new_in(&mut w, 2);
+        let wider = PathFormation::new(&w, loose, &members).positions(center);
+        assert!((distance(wider[0], wider[1]) - 1.25).abs() < 1e-4);
+        w.player_mut(owner).unwrap().kind.mKind = EeUnitsPlayerKindTag::Computer;
+        let original = PathFormation::new(&w, f, &members).positions(center);
+        assert!((distance(original[20], original[25]) - 1.25).abs() < 1e-4);
+    }
+
+    #[test]
     fn active_group_uses_its_own_formation_and_preserves_unset_yaw() {
         let mut w = crate::World::new();
         let f = formation_new_in(&mut w, 6);
@@ -668,16 +748,20 @@ mod tests {
 
     #[test]
     fn an_empty_circle_places_nothing_and_an_empty_line_places_no_slot() {
-        assert_eq!(place(&Arc::default(), 6, 0.5, &frame(), &[], &|_, _| false), None);
-        assert_eq!(place(&Arc::default(), 7, 0.5, &frame(), &[], &|_, _| false), None);
-        assert_eq!(place(&Arc::default(), 0, 0.5, &frame(), &[], &|_, _| false), Some(Vec::new()));
+        assert_eq!(place(&Arc::default(), 6, shape_of(6, 0.5).as_ref(), &frame(), &[], &|_, _| false), None);
+        assert_eq!(place(&Arc::default(), 7, shape_of(7, 0.5).as_ref(), &frame(), &[], &|_, _| false), None);
+        assert_eq!(
+            place(&Arc::default(), 0, shape_of(0, 0.5).as_ref(), &frame(), &[], &|_, _| false),
+            Some(Vec::new())
+        );
     }
 
     #[test]
     fn a_place_fills_one_slot_per_unit() {
         let radii = [0.7f32, 1.2, 0.4, 1.0, 0.9];
         for kind in 0..8 {
-            let slots = place(&Arc::default(), kind, 0.5, &frame(), &radii, &|j, k| j == k).unwrap();
+            let slots =
+                place(&Arc::default(), kind, shape_of(kind, 0.5).as_ref(), &frame(), &radii, &|j, k| j == k).unwrap();
             assert_eq!(slots.len(), radii.len(), "type {kind}");
             let mut seen: Vec<u32> = slots.iter().map(|s| s.unit).collect();
             seen.sort();
@@ -688,8 +772,8 @@ mod tests {
     #[test]
     fn the_record_is_the_cpp_layout() {
         let radii = [0.5f32, 0.75];
-        let slots = place(&Arc::default(), 1, 0.5, &frame(), &radii, &|j, k| j == k).unwrap();
-        let r = place_record(Arc::default(), 1, 0.5, &frame(), &radii, &slots, &|j, k| j == k);
+        let slots = place(&Arc::default(), 1, shape_of(1, 0.5).as_ref(), &frame(), &radii, &|j, k| j == k).unwrap();
+        let r = place_record(Arc::default(), 1, shape_of(1, 0.5).as_ref(), &frame(), &radii, &slots, &|j, k| j == k);
         assert_eq!(r.tag, TAG_LINE);
         // the type, 9 rotation floats, the center, the heading, a long line's 14 words, the radii, the slots
         assert_eq!(r.data.len(), 4 + 36 + 12 + 4 + 14 * 4 + 4 + 2 * 4 + 4 + 2 * 20);
@@ -698,9 +782,9 @@ mod tests {
         let slot0 = 4 + 36 + 12 + 4 + 56 + 4 + 8 + 4;
         assert_eq!(&r.data[slot0 + 16..slot0 + 20], &slots[0].unit.to_le_bytes());
         // a unit listed twice is found at its first place
-        let twice = place_record(Arc::default(), 1, 0.5, &frame(), &radii, &slots, &|_, _| true);
+        let twice = place_record(Arc::default(), 1, shape_of(1, 0.5).as_ref(), &frame(), &radii, &slots, &|_, _| true);
         assert_eq!(&twice.data[slot0 + 16..slot0 + 20], &0u32.to_le_bytes());
-        let none = place_record(Arc::default(), 6, 2.0, &frame(), &radii, &[], &|_, _| false);
+        let none = place_record(Arc::default(), 6, shape_of(6, 2.0).as_ref(), &frame(), &radii, &[], &|_, _| false);
         assert_eq!(none.tag, TAG_CIRCLE);
     }
 

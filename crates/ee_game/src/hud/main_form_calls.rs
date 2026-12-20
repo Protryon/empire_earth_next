@@ -75,7 +75,7 @@ pub(crate) fn call<C: Cpp + ?Sized>(
             ];
             bits.iter().enumerate().map(|(i, on)| (*on as i64) << i).sum()
         }
-        EE_SCREENS_MF_OP_MD_SHIFT => c.key_shift_value() as i64,
+        EE_SCREENS_MF_OP_MD_SHIFT => c.map_shift_value() as i64,
         EE_SCREENS_MF_OP_MD_VIEW => {
             if a != 0 {
                 c.rasterizer_view_contains(x, y) as i64

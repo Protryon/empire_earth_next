@@ -907,6 +907,7 @@ shims! {
     fn mouse_right_down() -> bool = input_direct::mouse_right_down;
     fn mouse_right_just_unpressed() -> bool = input_direct::mouse_right_just_unpressed;
     fn key_shift_value() -> i32 = input_direct::key_shift_value;
+    fn map_shift_value() -> i32 = input_direct::map_shift_value;
     fn key_exists(key: u32) -> bool = input_direct::key_exists;
     fn key_value(key: u32) -> bool = input_direct::key_value;
     fn key_just_pressed(key: u32) -> bool = input_direct::key_just_pressed;

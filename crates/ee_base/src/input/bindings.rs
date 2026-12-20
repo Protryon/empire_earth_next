@@ -146,6 +146,10 @@ impl UiKey {
     pub fn test(self, event: HotKeyEvent) -> bool {
         key(self).is_some_and(|e| e.test(event))
     }
+
+    pub fn shifted_click(self) -> bool {
+        key(self).is_some_and(Entity::shifted_click)
+    }
 }
 
 /// A screen may select a key or mouse axis in one call and query it in later calls.

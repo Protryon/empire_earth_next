@@ -26,7 +26,7 @@ fn system_keyboard_and_mouse_entities() {
     let left = Entity::mouse(3).unwrap();
     assert_eq!(Entity::mouse(7), None);
     m.resume();
-    system::handle_event(DeviceEvent::MouseButton { button: 1, down: true });
+    system::handle_event(DeviceEvent::MouseButton { button: 1, down: true, shift: false });
     m.refresh_at(10);
     assert!(left.test(JustPressed) && left.index().0 == 3);
     assert_eq!(left.name(None).unwrap(), b"Left button");
@@ -36,6 +36,37 @@ fn system_keyboard_and_mouse_entities() {
     assert!(!left.test(JustPressed));
     assert_eq!(Entity::key(ScanCode(0xe1)), Err(InputError::BeyondEnd));
     assert_eq!(Entity::mouse(3), None);
+}
+
+#[test]
+fn a_shift_click_survives_one_buffer_or_a_late_mouse_release() {
+    let _guard = test_system();
+    system::initialize(false, None, 250);
+    let mouse = system::mouse().unwrap();
+    mouse.resume();
+    let right = Entity::mouse(4).unwrap();
+    let button = |down, shift| system::handle_event(DeviceEvent::MouseButton { button: 3, down, shift });
+    for split in [false, true] {
+        button(true, true);
+        if split {
+            mouse.refresh_at(100);
+            assert!(right.shifted_click());
+        }
+        button(false, false);
+        mouse.refresh_at(110);
+        assert_eq!(right.test(JustPressed), !split);
+        assert!(right.test(HotKeyEvent::JustUnpressed));
+        assert_eq!(right.value(), 0);
+        assert!(right.shifted_click());
+        assert!(!Entity::mouse(3).unwrap().shifted_click());
+        mouse.refresh_at(120);
+        assert!(!right.shifted_click());
+        button(true, false);
+        button(false, false);
+        mouse.refresh_at(130);
+        assert!(!right.shifted_click());
+    }
+    system::shutdown();
 }
 
 #[test]

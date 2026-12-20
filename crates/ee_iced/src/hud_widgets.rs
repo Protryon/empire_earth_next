@@ -166,8 +166,8 @@ pub struct ButtonClick {
 #[derive(Default)]
 struct SpriteButtonState {
     last_click: Option<mouse::Click>,
-    pressed: bool,
-    right_pressed: bool,
+    pressed: Option<keyboard::Modifiers>,
+    right_pressed: Option<keyboard::Modifiers>,
     hovered: bool,
     modifiers: keyboard::Modifiers,
 }
@@ -377,20 +377,20 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         let over = cursor.is_over(layout.bounds());
         state.hovered = over;
         if self.disabled {
-            state.pressed = false;
+            state.pressed = None;
             if !self.allow_cancel {
-                state.right_pressed = false;
+                state.right_pressed = None;
                 return;
             }
         }
         let interactive = !self.disabled && (self.on_press.is_some() || self.on_click.is_some());
         match event {
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) if over && interactive => {
-                state.pressed = true;
+                state.pressed = Some(state.modifiers);
                 shell.capture_event();
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) if state.pressed => {
-                state.pressed = false;
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)) => {
+                let Some(start) = state.pressed.take() else { return };
                 if over {
                     if let Some(on_click) = &self.on_click {
                         let click = mouse::Click::new(
@@ -402,7 +402,8 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                         shell.publish(on_click(ButtonClick {
                             right_button: false,
                             double: click.kind() == mouse::click::Kind::Double,
-                            shift: state.modifiers.shift(),
+                            // Releasing Shift a moment before the mouse still batches this click.
+                            shift: start.shift() || state.modifiers.shift(),
                             ctrl: state.modifiers.control(),
                             alt: state.modifiers.alt(),
                         }));
@@ -413,18 +414,18 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
                 }
             }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) if over && self.on_click.is_some() => {
-                state.right_pressed = true;
+                state.right_pressed = Some(state.modifiers);
                 shell.capture_event();
             }
-            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)) if state.right_pressed => {
-                state.right_pressed = false;
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Right)) => {
+                let Some(start) = state.right_pressed.take() else { return };
                 if over {
                     if let Some(on_click) = &self.on_click {
                         state.last_click = None;
                         shell.publish(on_click(ButtonClick {
                             right_button: true,
                             double: false,
-                            shift: state.modifiers.shift(),
+                            shift: start.shift() || state.modifiers.shift(),
                             ctrl: state.modifiers.control(),
                             alt: state.modifiers.alt(),
                         }));
@@ -467,7 +468,7 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SpriteBu
         let bounds = layout.bounds();
         let Some(clip) = bounds.intersection(viewport) else { return };
         let state = tree.state.downcast_ref::<SpriteButtonState>();
-        let is_pressed = state.pressed && state.hovered;
+        let is_pressed = state.pressed.is_some() && state.hovered;
         let opacity = if is_pressed { 1.0 } else { self.face_opacity };
         let fade = |color: Color| Color { a: color.a * opacity, ..color };
 
@@ -1739,6 +1740,7 @@ impl<'a, M: 'a, R: crate::UiRenderer + 'a> From<HudUnitIconBar<'a, M>> for Eleme
 /// wrappers that would occlude sibling widgets from mouse hit-testing in a `Stack`.
 pub struct FixedCanvas<'a, M, R> {
     items: Vec<(Rectangle, Element<'a, M, iced_core::Theme, R>)>,
+    keys: CanvasKeys,
     /// Index where controls begin: items at `>= layer_split` are drawn in a fresh `renderer.with_layer` pass
     /// so `iced_wgpu` composites controls (text, buttons, minimap) ON TOP of any `LayeredQuad` backgrounds.
     layer_split: Option<usize>,
@@ -1746,17 +1748,35 @@ pub struct FixedCanvas<'a, M, R> {
     height: Length,
 }
 
+/// (Control id, child index) for controls whose position in the draw list can change mid-click.
+#[derive(Clone, Default, PartialEq)]
+struct CanvasKeys(Vec<(u32, usize)>);
+
 impl<'a, M, R: crate::UiRenderer> FixedCanvas<'a, M, R> {
     pub fn new(items: Vec<(Rectangle, Element<'a, M, iced_core::Theme, R>)>) -> Self {
-        Self { items, layer_split: None, width: Length::Fill, height: Length::Fill }
+        Self { items, keys: CanvasKeys::default(), layer_split: None, width: Length::Fill, height: Length::Fill }
     }
 
     pub fn with_layer_split(items: Vec<(Rectangle, Element<'a, M, iced_core::Theme, R>)>, split: usize) -> Self {
-        Self { items, layer_split: Some(split), width: Length::Fill, height: Length::Fill }
+        Self { layer_split: Some(split), ..Self::new(items) }
+    }
+
+    /// Keep each keyed control's input state across insertions and removals elsewhere on the canvas.
+    pub fn keyed(mut self, keys: Vec<(u32, usize)>) -> Self {
+        self.keys = CanvasKeys(keys);
+        self
     }
 }
 
 impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for FixedCanvas<'_, M, R> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<CanvasKeys>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(self.keys.clone())
+    }
+
     fn size(&self) -> Size<Length> {
         Size::new(self.width, self.height)
     }
@@ -1766,6 +1786,20 @@ impl<M, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for FixedCanvas<'_,
     }
 
     fn diff(&self, tree: &mut Tree) {
+        let previous = tree.state.downcast_mut::<CanvasKeys>();
+        if *previous != self.keys {
+            // Move all old keyed children out first. A removed control must never hand a
+            // pending press to a different button that now occupies the same index.
+            let mut saved = std::collections::BTreeMap::new();
+            for &(id, index) in &previous.0 {
+                saved.insert(id, std::mem::replace(&mut tree.children[index], Tree::empty()));
+            }
+            tree.children.resize_with(self.items.len(), Tree::empty);
+            for &(id, index) in &self.keys.0 {
+                tree.children[index] = saved.remove(&id).unwrap_or_else(Tree::empty);
+            }
+            previous.clone_from(&self.keys);
+        }
         let elements: Vec<&Element<'_, M, iced_core::Theme, R>> = self.items.iter().map(|(_, el)| el).collect();
         tree.diff_children(&elements);
     }
