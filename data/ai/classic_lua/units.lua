@@ -31,6 +31,7 @@ local sTree = {epoch = -1}
 
 function M.tree(view)
     if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= 30000 then
+        local before = ai.used()
         local byClass, byId, list = {}, {}, ai.techs{epoch = 14}
         for _, t in ipairs(list) do
             byId[t.id] = t
@@ -38,9 +39,16 @@ function M.tree(view)
                 byClass[t.makes] = t
             end
         end
-        sTree = {epoch = view.epoch, time = view.time, byClass = byClass, byId = byId, list = list}
+        sTree = {epoch = view.epoch, time = view.time, byClass = byClass, byId = byId, list = list,
+                 work = ai.used() - before}
     end
     return sTree
+end
+
+-- A reload rebuilds the tree in a different step. Charging those reads to
+-- the group scheduler can drop an order and change the next group cursor.
+function M.tree_work(view)
+    return sTree.time == view.time and sTree.work or 0
 end
 
 function M.class_tech(view, class)

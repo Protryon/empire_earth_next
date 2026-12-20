@@ -16,7 +16,7 @@
 +    end
      a.step_max = GROUPS_A_STEP
      a.step_used_k = GROUPS_USED_K
-     G.step(view, a)
+     G.step(view, a, U.tree_work(view))
 --- a/classic_lua/militia.lua
 +++ b/classic_lua/militia.lua
 @@ -162,18 +162,37 @@

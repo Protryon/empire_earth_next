@@ -1083,16 +1083,18 @@ end
 -- - mem.step_used_k: no further group once the call has used that share (in thousandths) of its instruction budget
 --   (ai.used; a large game's groups of 40-60 soldiers passed the budget with 8 groups a step). The first group of a
 --   step always steps
-local function over_share(k)
+local function over_share(k, setup)
     if k == nil or ai.used == nil then
         return false
     end
     local used, budget = ai.used()
-    return budget ~= nil and budget > 0 and used * 1000 > budget * k
+    return budget ~= nil and budget > 0 and (used - (setup or 0)) * 1000 > budget * k
 end
 M.over_share = over_share
 
-function M.step(view, mem)
+-- Exclude this call's one-off setup from the soft group cutoff. The Lua
+-- host still charges every instruction against the hard limit.
+function M.step(view, mem, setup)
     M.init(mem)
     M.note_spots(mem)
     local all = M.all(mem)
@@ -1108,7 +1110,7 @@ function M.step(view, mem)
         local first = (mem.step_next or 0) % #all
         local done = 0
         for k = 0, max - 1 do
-            if k > 0 and over_share(mem.step_used_k) then
+            if k > 0 and over_share(mem.step_used_k, setup) then
                 break
             end
             group_step(all[(first + k) % #all + 1], view, mem)
