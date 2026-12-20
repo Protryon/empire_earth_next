@@ -29,6 +29,16 @@ python3 -I tools/game_log.py --around 30 --every 0.5 --json build/playtest.json
 
 Use the [short paired trials](CLASSIC_SCREEN.md) for new ideas. Start with two seeds and both seats, then check promising policies on four openings. Reserve the 16-seed, 150-minute benchmark on unused openings for final verification.
 
+### Farm collision replay regression
+
+In Classic mirrors on Hard Small Continental, seed 54 reached Copper at 3,012,625 ms and Bronze at 4,368,000 ms. Reloading a 0.288 save taken one communication tick before Bronze at 4,367,125 ms reproduced the next 461 communication ticks. At 4,766,812 ms an arrow hit a farm in the continued game and missed after loading. The arrow, ground and field positions matched. The crop triangles differed. The first divergent communication checksum appeared at 4,771,375 ms.
+
+Version 0.289 adds eight bytes to each farm effect. It stores the fractional step and a frame index, with −1 for upright crops and 0 for the pose after a full revolution. Loading reconstructs the triangles and installs them on the unit before the next physics tick. Earlier saves still open with upright crops. Recreate late checkpoints from an earlier verified position if exact continuation matters.
+
+To reproduce the original case, start from the verified seed 54 Copper save with the same two Classic scripts and `EE_AI_EXP=deposits,spending`. Use `--save-at 4367125=bronze.sav` and `--game-seconds 6000`, then load that save in a new process. Record `--checksum-trace`, `--ai-trace` with `--trace`, and `--rng-trace 4750000=draws.txt` to separate files for each run. Compare checksums using `tools/sim_oracle.py`'s `load_difference`, which accounts for the session input counter resetting on load.
+
+With the fix, the 0.288 Copper save still matched all 3,415 remaining communication ticks. The new Bronze checkpoint matched all 1,867 remaining ticks, 3,829 accepted AI orders and the 50,000 recorded random draws. The effects block grew by 208 bytes for 26 farms. Removing those fields reproduced the old block byte for byte.
+
 ## Primary benchmark from a played opening
 
 For final verification, start 16 Classic mirrors from Prehistoric on Hard Small Continental with no cheat sets. Pick seeds unused in development before starting. Save on the first communications tick where either computer has completed Copper. Waiting for both can skip the leader's Bronze decision. Keep the lagging player's Stone economy intact. A candidate must preserve opening behavior until **its own** player reaches Copper and accept the saved Classic Lua memory layout.
