@@ -1595,7 +1595,15 @@ fn lay_out_formation<H: AgHost + ?Sized>(
         if !queued {
             super::ag_destinations::fit_fleet(sim_world, &mut slots, location);
         }
-        super::ag_destinations::adjust(sim_world, &mut slots);
+        let compact = sim_world.groups().get(g).is_some_and(|group| {
+            group.formation != 0
+                && crate::formations::units::compact_land_line(
+                    sim_world,
+                    super::group_obj::marker_formation(sim_world, g),
+                    &group.units,
+                )
+        });
+        super::ag_destinations::adjust(sim_world, &mut slots, compact);
         if !queued {
             super::ag_destinations::keep_berths(sim_world, &mut slots);
         }

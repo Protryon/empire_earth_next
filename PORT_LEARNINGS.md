@@ -48624,3 +48624,14 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - The keyboard and mouse have separate buffers. The Shift key can be up by the time either is
   read. Keep Shift from the actual mouse edges with the bound button through the release frame.
   A new click starts with its own modifiers. This applies to map commands, selection and placement.
+
+## Short-line orders for large groups (2026-12-20)
+
+- Forty phalanxes split into blocks of 25 and 15 even on open terrain. A short line had an
+  extra empty rank after every five rows. Human land groups now use continuous short lines for
+  both intermediate path points and final positions. The formation capture records the shape used.
+  Use the units' owner for this decision so all peers make the same choice.
+- Clicking back into the group widened it further. The congestion check treated stationary
+  members of the same move as obstacles and moved their slots to whole tiles outside the block.
+  Ignore those members for compact orders. Other stationary clusters, terrain and buildings
+  still constrain the slots. Other presets, fleets and computer orders keep their spacing.

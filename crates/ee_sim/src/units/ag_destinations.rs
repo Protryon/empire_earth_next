@@ -256,8 +256,11 @@ fn untangle(world: &crate::World, slots: &mut [Slot]) {
     }
 }
 
-pub(super) fn adjust(world: &crate::World, slots: &mut [Slot]) {
+pub(super) fn adjust(world: &crate::World, slots: &mut [Slot], compact: bool) {
     let Some(map) = world.map() else { return };
+    // A short move can overlap most of the previous formation. Members of
+    // this same order will vacate their tiles, even if they are idle now.
+    let moving = compact.then(|| slots.iter().map(|s| s.unit).collect::<BTreeSet<_>>());
     let mut taken = BTreeSet::new();
     for index in 0..slots.len() {
         let slot = &slots[index];
@@ -305,6 +308,7 @@ pub(super) fn adjust(world: &crate::World, slots: &mut [Slot]) {
             map.tile(x.into(), y.into()).is_some_and(|t| {
                 t.units().iter().any(|&id| {
                     id != slot.unit
+                        && moving.as_ref().is_none_or(|units| !units.contains(&id))
                         && world.units().get_by_handle(id).is_some_and(|other| {
                             other.complex.mIsCollidable != 0
                                 && other.unit.mHitPoints > 0
@@ -625,7 +629,7 @@ mod tests {
                 world.map_mut().unwrap().tile_mut(x.into(), y.into()).unwrap().set_terrain_type(0);
             }
             slots[0].position = [4.25, 7.25, 0.];
-            adjust(&world, &mut slots[..1]);
+            adjust(&world, &mut slots[..1], false);
             assert_eq!(slots[0].position, [4.25, 7.25, 0.]);
         }
     }
@@ -639,11 +643,11 @@ mod tests {
                 world.map_mut().unwrap().tile_mut(x, 6).unwrap().set_terrain_type(0);
             }
             slots[0].position = [2.5, 7.5, 0.];
-            adjust(&world, &mut slots[..1]);
+            adjust(&world, &mut slots[..1], false);
             assert!(tile(&slots[0])[1] < 6);
             world.map_mut().unwrap().tile_mut(4, 6).unwrap().set_terrain_type(terrain);
             slots[0].position = [2.5, 7.5, 0.];
-            adjust(&world, &mut slots[..1]);
+            adjust(&world, &mut slots[..1], false);
             assert_eq!(tile(&slots[0]), [2, 7]);
         }
     }
@@ -708,7 +712,7 @@ mod tests {
             let (world, mut slots) = coast(domain);
             slots[2].position = [5.25, 5.75, 0.0];
             let reserved = slots[2];
-            adjust(&world, &mut slots);
+            adjust(&world, &mut slots, false);
             assert_eq!(slots[2], reserved);
             assert_eq!(tile(&slots[0]), [5, 4]);
             assert_eq!(tile(&slots[1]), [5, 6]);
@@ -722,7 +726,7 @@ mod tests {
         slots[0].position = [4.5, 5.5, 0.0];
         slots[1].position = [-10.5, 5.5, 0.0];
         let original = slots;
-        adjust(&world, &mut slots);
+        adjust(&world, &mut slots, false);
         assert_eq!(slots[0].position, [6.5, 5.5, 0.0]);
         assert_eq!(&slots[1..], &original[1..]);
     }
@@ -742,7 +746,7 @@ mod tests {
         obstacle.unit.mHitPoints = 100;
         let (key, handle) = world.units_mut().insert(obstacle, true);
         world.map_mut().unwrap().tile_mut(7, 5).unwrap().add_unit_raw(handle);
-        adjust(&world, &mut slots);
+        adjust(&world, &mut slots, false);
         assert_eq!(slots[2], original[2]);
         assert_ne!(tile(&slots[0]), tile(&slots[1]));
         for slot in &slots[..2] {
@@ -752,7 +756,7 @@ mod tests {
         // A passable foundation on that same tile must not redirect a formation.
         world.units_mut().get_mut(key).unwrap().complex.mIsFoundation = true;
         slots = original;
-        adjust(&world, &mut slots);
+        adjust(&world, &mut slots, false);
         assert_eq!(slots, original);
     }
 
@@ -764,7 +768,7 @@ mod tests {
         }
         let mut group = slots;
         group[0].position = [0.5, 5.5, 0.];
-        adjust(&world, &mut group);
+        adjust(&world, &mut group, false);
         assert_eq!(tile(&group[0]), [7, 4]);
         assert_eq!(tile(&group[1]), [7, 5]);
     }
@@ -775,7 +779,7 @@ mod tests {
         for y in 0..12 {
             world.map_mut().unwrap().tile_mut(8, y).unwrap().set_terrain_type(1);
         }
-        adjust(&world, &mut slots);
+        adjust(&world, &mut slots, false);
         let assigned: BTreeSet<_> = slots.iter().map(tile).collect();
         assert_eq!(assigned.len(), 3);
         assert!(assigned.iter().all(|p| p[0] >= 9));
@@ -789,8 +793,35 @@ mod tests {
         }
         slots[0].position = [7.125, 5.25, 0.];
         let original = slots;
-        adjust(&world, &mut slots);
+        adjust(&world, &mut slots, false);
         assert_eq!(slots, original);
+    }
+
+    #[test]
+    fn moving_a_compact_group_over_itself_preserves_subtile_slots() {
+        let (mut world, mut slots) = coast(EE_MOVEMENT_LAND);
+        // One destination currently holds a different member. The members on
+        // either side are also in this order and will vacate their tiles.
+        let mut fourth = Box::new(crate::world::Unit::new(true));
+        fourth.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        fourth.unit.mUnitClass = Some(crate::ids::ClassId::new(4));
+        let extra = world.units_mut().insert(fourth, true).1;
+        slots[0].position = [7.25, 5.25, 0.];
+        slots[1].position = [7.875, 5.25, 0.];
+        slots[2].position = [8.5, 5.25, 0.];
+        let mut group = slots.to_vec();
+        group.push(Slot { unit: extra, position: [8.5, 4.625, 0.], heading: 1. });
+        for (slot, y) in group[1..].iter().zip([5, 4, 6]) {
+            let u = world.units_mut().get_by_handle_mut(slot.unit).unwrap();
+            u.rts.mTileX = 7;
+            u.rts.mTileY = y;
+            u.unit.mHitPoints = 10;
+            u.complex.mIsCollidable = 1;
+            world.map_mut().unwrap().tile_mut(7, y as i64).unwrap().add_unit_raw(slot.unit);
+        }
+        let planned = group.clone();
+        adjust(&world, &mut group, true);
+        assert_eq!(group, planned);
     }
 
     #[test]
@@ -806,10 +837,10 @@ mod tests {
             other.complex.mVelocity = 0.5;
             let (id, h) = world.units_mut().insert(other, true);
             world.map_mut().unwrap().tile_mut(x, y).unwrap().add_unit_raw(h);
-            adjust(&world, &mut slots);
+            adjust(&world, &mut slots, true);
             assert_eq!(slots, original);
             world.units_mut().get_mut(id).unwrap().complex.mVelocity = 0.;
-            adjust(&world, &mut slots);
+            adjust(&world, &mut slots, true);
             if i < 2 {
                 assert_eq!(slots, original);
             }
