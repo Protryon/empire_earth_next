@@ -591,34 +591,23 @@ pub(crate) fn sb_text_class_name(call: &mut BoxCallHead, sim_world: &ee_sim::Wor
 
 // ---- the unit hack (`EEUIFMGUnitHack`: the form's [`UnitHack`], Rust-made since UI round 14)
 
+use crate::hud::main_form_fields::with_unit_hack_slot;
 use crate::hud::unit_hack::UnitHack;
-use crate::hud::unit_hack_calls::{FormHost, UnitHackState, UnitLists};
+use crate::hud::unit_hack_calls::{with_hack, UnitHackState, UnitLists};
 use crate::ui_host::game_cpp::Ffi;
 
 pub(crate) fn mf_new_unit_hack(rec: &FormCallHead, sim_world: &ee_sim::World) {
-    let units = {
-        let world = sim_world;
-        UnitHack::new(world.unit_classes())
-    };
-    let lists = UnitLists::default();
-    with_objects(form(rec), |o| o.mUnitHack = Some(Box::new(UnitHackState { units, lists })));
+    let units = UnitHack::new(sim_world.unit_classes());
+    let state = Box::new(UnitHackState { units, lists: UnitLists::default() });
+    drop(with_unit_hack_slot(form(rec), |slot| slot.replace(state)));
 }
 
 pub(crate) fn mfb_unit_hack_delete(form: usize) {
-    drop(with_objects(form, |o| o.mUnitHack.take()));
+    drop(with_unit_hack_slot(form, Option::take));
 }
 
-/// A reentrant call finds no active tool, as with the original form host.
-fn with_hack(form: usize, f: impl FnOnce(&UnitHack, &mut FormHost<'_, Ffi>)) {
-    if let Some(mut state) = with_objects(form, |o| o.mUnitHack.take()).flatten() {
-        f(&state.units, &mut FormHost { player: 0, c: &mut Ffi, lists: &mut state.lists });
-        with_objects(form, |o| {
-            o.mUnitHack.get_or_insert(state);
-        });
-    }
-}
 pub(crate) fn hack_update(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) {
-    with_hack(form(rec), |hack, host| {
+    with_hack(form(rec), &mut Ffi, |hack, host| {
         host.player =
             crate::hud::hud_views::local_player_id(&crate::sim_world::WorldScope::borrowed(sim_world, rec.scope.owner));
         hack.update(host, [x, y], sim_world)
@@ -627,17 +616,17 @@ pub(crate) fn hack_update(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim
 /// (`EEUIFMGUnitHack::Fn157269`: an empty body)
 pub(crate) fn hack_point(_rec: &FormCallHead, _x: f32, _y: f32) {}
 pub(crate) fn hack_place(rec: &FormCallHead, x: f32, y: f32, sim_world: &ee_sim::World) {
-    with_hack(form(rec), |hack, host| {
+    with_hack(form(rec), &mut Ffi, |hack, host| {
         host.player =
             crate::hud::hud_views::local_player_id(&crate::sim_world::WorldScope::borrowed(sim_world, rec.scope.owner));
         hack.place_unit(host, [x, y], sim_world)
     })
 }
 pub(crate) fn mf_fill_hack(rec: &FormCallHead) {
-    with_hack(form(rec), |hack, host| hack.fill_combo_box(host))
+    with_hack(form(rec), &mut Ffi, |hack, host| hack.fill_combo_box(host))
 }
 pub(crate) fn ev_load_unit(form: usize) {
-    with_hack(form, |hack, host| hack.load_unit_data(host))
+    with_hack(form, &mut Ffi, |hack, host| hack.load_unit_data(host))
 }
 
 // ---- the session's and the local player's

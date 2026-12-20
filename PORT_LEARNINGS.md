@@ -48533,3 +48533,21 @@ first, its stack walk can fault again before ASan can resolve the original acces
   `ASAN_OPTIONS=verbosity=1` confirmed ASan initialization and had no sanitizer error or game fault.
   The instrumented EE-SIM also passed both drop-off cases on seed 3. Each group deposited and all three
   workers returned to gathering.
+
+## HUD activation and LAN staging on Windows (2026-12-20)
+
+- A trace of a random map start found another cross-thread HUD access. The UI thread registered the
+  developer unit tool. The thread activating the world called `mf_fill_hack` for that same form, missed the
+  thread-local entry and left the list empty. The registered HUD now owns the slot. Take the tool out
+  before calling the game so a nested callback can replace it. The repeat run filled 472 classes and
+  selected the first. Filling stays silent. Only a reload sends a class message. The other UI actions
+  had no observed cross-thread misses on this run.
+- The ordinary LAN gate does not change the multiplayer settings. The capture run with `--launch-holds`
+  does. Since `LobbyCombo`, a single click opens a list. Waiting for the value to change at that point
+  timed out on map size. Click a row using the widget bounds, allowing space above or below and the
+  scroll offset. Use the underlying form for that mouse event. In the 1024×768 run the unit limit and
+  end epoch lists opened upwards. Both clients acknowledged all six settings and reached the game.
+- On a fresh Rust checkout the old Windows harness self-test can stop at the EEPhysics probe. With no
+  C++ translation units, `layout_gen.py` writes an empty record table. Using a 5,870-record x64 cache from
+  `build/boot/selftest/x64/layout/layout.json` in the main checkout let all 46 Windows self-tests pass.
+  The Rust game fixtures and LAN captures do not use those C++ offsets.
