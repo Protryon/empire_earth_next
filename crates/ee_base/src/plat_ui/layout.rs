@@ -205,7 +205,13 @@ mod tests {
             let edge = [Edge::Left, Edge::Right, Edge::Top, Edge::Bottom][which as usize];
             l.offset(edge, amount, size);
             let after = [l.left_offset, l.right_offset, l.top_offset, l.bottom_offset][which as usize];
-            assert_eq!(after.to_bits(), f(t[6]).to_bits(), "case {}", t.join(" "));
+            let want = f(t[6]);
+            if want.is_nan() && !cfg!(any(target_arch = "x86", target_arch = "x86_64")) {
+                // the golden's NaN is x86's default (sign set); arm64's default NaN is positive
+                assert!(after.is_nan(), "case {}", t.join(" "));
+            } else {
+                assert_eq!(after.to_bits(), want.to_bits(), "case {}", t.join(" "));
+            }
             n += 1;
         }
         assert_eq!(n, 800);
