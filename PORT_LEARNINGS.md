@@ -48329,3 +48329,29 @@ The screens now get the pointer with the rest time each frame (`set_pointer_rest
 `help_popup_in` lay the tip out and place it with the ported function in the form's rectangle. When porting a
 toolkit control, check the form's virtuals that move it, not only its database row. Not yet checked against the
 toolkit: the scenario intro's help panel (`si_help_text`, its form also has `mUseToolTips`).
+
+## The Rust gate on macOS arm64: default NaNs, overcommit, the probe window (2026-12-20)
+
+`tools/rust_build.py gate` failed on the Mac in ten tests and in clippy. Sorted by whether the game itself behaves
+differently on arm64:
+
+- arm64's default NaN (the result of an invalid operation such as `0/0` or the square root of a negative) is
+  `0x7fc00000`; x86's is `0xffc00000`, sign set. The x86 goldens print float bits, so the icon bar, portrait, graph,
+  minimap and GE math (`umquadratic`) goldens differed only there. Off x86 the tests now print arm64's default NaN
+  as x86's (`x86_bits`); any other NaN still has to match. Rust's `as` conversions are the same on every target
+  (saturating, NaN to 0), and the x86-style helpers (`cvtt`, `float_to_long`, `ftol`) test `is_nan` first, so the
+  sign reaches no decision. What it does reach is anything that writes a NaN's bits: a saved or sent float, a
+  capture, a checksum. If a simulation float ever goes NaN, a Windows and a Mac player write different bytes for it.
+  None of the failing tests showed that; canonicalise the NaN at the write if one ever does.
+- The game did differ in one place: `ee_data` compiling a table with `#rows 4294967295`. Windows refuses the
+  reservation (a "bad allocation" error with the table's name); macOS and Linux overcommit, the reservation
+  succeeds, and writing the rows gets the process killed (SIGKILL, no message). `row_slots` now refuses more than
+  2^24 rows before allocating, on every platform. Any size read from a data file that becomes an allocation needs
+  such a limit: `try_reserve` is not a check on an overcommitting system.
+- The DX7 screen skips its 32-bit probe window on macOS (`start`); the scrobj tests and golden driver replay the
+  original constructor, so they call `start_probing(.., true)` on every platform.
+- The CJK font audit needs `toolchain/fonts-cjk` (`fetch_posix.py fonts-cjk`; in a worktree, `EE_TOOLCHAIN` names
+  the main checkout's toolchain).
+- clippy had not been clean for a while on the `rust` branch (not a macOS matter): test builds stub game paths
+  with `#[cfg(test)]`, leaving `sim_world` parameters and game-only helpers unused, so `ee_sim` and `ee_game` allow
+  `unused_variables` and `dead_code` in test builds only (`cfg_attr(test, ...)`); the game build keeps both.
