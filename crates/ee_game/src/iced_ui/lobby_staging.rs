@@ -2315,8 +2315,9 @@ impl LobbyStagingScreen {
             Message::GameSpeedSelected,
         );
 
-        // Column 3 checkboxes (`GameOptionsCtrl.cfg`: RevealMapCheck .. VictoryCheck; Victory hidden in Random Map);
-        // port: Lock Difficulty below Lock Speed while the slots offer the computer menu
+        // Column 3 checkboxes (`GameOptionsCtrl.cfg`: RevealMapCheck .. VictoryCheck). Victory shows in every mode:
+        // the room applies the saved option to a random map too, so a disabled one must be visible and reversible.
+        // Port: Lock Difficulty below Lock Speed while the slots offer the computer menu
         let cy0 = st.options_check_y0;
         let cstep = st.options_check_step;
         let mut checks = vec![
@@ -2334,15 +2335,13 @@ impl LobbyStagingScreen {
                 Message::ToggleLockDifficulty,
             ));
         }
-        if g.game_mode != GameMode::RandomMap {
-            checks.push((
-                cy0 + checks.len() as f32 * cstep,
-                "ws_victory",
-                &t.victory_allowed,
-                g.victory_allowed,
-                Message::ToggleVictory,
-            ));
-        }
+        checks.push((
+            cy0 + checks.len() as f32 * cstep,
+            "ws_victory",
+            &t.victory_allowed,
+            g.victory_allowed,
+            Message::ToggleVictory,
+        ));
         for (y0, key, label, checked, msg) in checks {
             let chk: Element<'a, Message, R> =
                 LobbyCheck::new(skin.checkbox.clone(), checked, label.clone(), lbl_px, sx, sy)
