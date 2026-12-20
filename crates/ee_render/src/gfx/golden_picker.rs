@@ -284,6 +284,7 @@ impl Case {
         let facts = EeGfxPickUnit {
             complex: unit.complex,
             gaia: unit.player == self.gaia,
+            armed: false,
             wall: class.wall,
             hit_points: unit.hit_points,
             family: class.family,

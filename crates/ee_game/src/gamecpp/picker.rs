@@ -191,6 +191,10 @@ impl PickHost for Walk {
                 let facts = EeGfxPickUnit {
                     complex: u.unit.mComplexUnit.is_some_and(|id| world.units().get(id).is_some()),
                     gaia: owner == gaia,
+                    armed: owner == gaia
+                        && ee_sim::world::UnitView::from_world_handle(world, u.as_handle())
+                            .and_then(|view| view.stats())
+                            .is_some_and(|stats| stats.upgrade().fields.mAttack > 0.0),
                     wall: class.mIsWall,
                     hit_points: u.unit.mHitPoints,
                     family: class.mFamily,

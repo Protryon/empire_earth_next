@@ -178,6 +178,8 @@ pub struct EeGfxPickUnit {
     pub complex: bool,
     /// `mPlayer == gWorld.mPlayers[0]`
     pub gaia: bool,
+    /// its stats' attack is positive (a wild animal that fights)
+    pub armed: bool,
     /// the class's `mIsWall`
     pub wall: bool,
     pub hit_points: i32,
@@ -199,9 +201,12 @@ pub enum EeGfxPickQuestion {
 
 /// `GetUnitPickPriority`: 1 land building or wall, 4 own or allied unit, 6 enemy unit or AA building, 2 wood, 3
 /// stone, gold or another resource, 5 any resource left when preferring resources (not for citizens).
+///
+/// A living gaia unit that can attack counts as an enemy. The C++ gave it 0, so a citizen it was fighting took
+/// the click and soldiers could not be sent against it.
 pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(EeGfxPickQuestion) -> bool) -> i32 {
     let mut result = 0;
-    if u.complex && u.hit_points > 0 && !u.gaia {
+    if u.complex && u.hit_points > 0 && (!u.gaia || u.armed) {
         if u.family == FAMILY_AA_BUILDING {
             result = 6;
         } else if ask(EeGfxPickQuestion::LandBuilding) || u.wall {
@@ -367,6 +372,34 @@ mod tests {
         let tree = EeGfxPickUnit { resource_type: RESOURCE_WOOD, resource_amount: 5, ..Default::default() };
         assert_eq!(priority(&tree, false, |_| false), 2);
         assert_eq!(priority(&tree, true, |_| false), 5);
+    }
+
+    /// An elephant trampling our citizen: both are under the mouse, and the citizen is a little nearer.
+    #[test]
+    fn a_fighting_animal_beats_the_citizen_next_to_it() {
+        let citizen = EeGfxPickUnit { complex: true, hit_points: 5, ..Default::default() };
+        let animal = EeGfxPickUnit {
+            complex: true,
+            gaia: true,
+            hit_points: 50,
+            resource_type: RESOURCE_FOOD,
+            resource_amount: 300,
+            ..Default::default()
+        };
+        let picked = |animal: &EeGfxPickUnit, prefer, citizen_exact| {
+            let of = |u: &EeGfxPickUnit, ally| priority(u, prefer, |q| q == EeGfxPickQuestion::Ally && ally) as u32;
+            let hits = [hit(5.0, of(&citizen, true), citizen_exact), hit(5.05, of(animal, false), true)];
+            let (f, s) = rank(&hits, 0.1, false);
+            choose(&hits, f, s, || true)
+        };
+        let elephant = EeGfxPickUnit { armed: true, ..animal };
+        for citizen_exact in [true, false] {
+            assert_eq!(picked(&elephant, false, citizen_exact), Some(1), "soldiers attack it");
+            assert_eq!(picked(&elephant, true, citizen_exact), Some(1), "citizens hunt it");
+            assert_eq!(picked(&animal, false, citizen_exact), Some(0), "a harmless animal yields as before");
+        }
+        let dead = EeGfxPickUnit { hit_points: 0, ..elephant };
+        assert_eq!(priority(&dead, false, |_| panic!("asked")), 0);
     }
 
     #[test]
