@@ -23,6 +23,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRANARY_PLAN = re.compile(
     r"EE-AI (\d+) p(\d+) \S+ next\.print classic_lua granary\.site x=(\d+) y=(\d+) plots=(\d+)(?:\s|$)"
 )
+GRANARY_DEFER = re.compile(
+    r"EE-AI (\d+) p(\d+) \S+ next\.print classic_lua granary\.defer plots=(\d+)(?:\s|$)"
+)
 CITIZEN_DEATH = re.compile(
     r"EE-AI (\d+) p(\d+) (?:next next|cp unit)\.death unit=citizen(?: \S+)*? killer=(\d+):([^:\s]+):[^:\s]+(?:\s|$)"
 )
@@ -106,6 +109,9 @@ def read(path, notes=None, fields=None, citizen_losses=None):
             if fields is not None and "granary.site" in line and (plan := GRANARY_PLAN.match(line)):
                 t, p, x, y, plots = map(int, plan.groups())
                 plans[p, x, y] = t, plots
+            elif fields is not None and "granary.defer" in line and (delay := GRANARY_DEFER.match(line)):
+                t, p, plots = map(int, delay.groups())
+                fields.append(dict(ms=t, player=p, event="granary.defer", plots=plots))
             if citizen_losses is not None and "death unit=citizen " in line and (loss := CITIZEN_DEATH.match(line)):
                 t, p, killer = map(int, loss.group(1, 2, 3))
                 if p and killer and killer != p:
@@ -182,12 +188,14 @@ def print_citizen_losses(summaries):
 def field_summary(events, player, until_ms=None):
     """Count the first planting at each location, and sum the periodic staffing observations."""
     first = {}
-    built = staffed = unfinished = 0
+    built = staffed = unfinished = deferred = 0
     for event in events:
         if event["player"] != player or (until_ms is not None and event["ms"] > until_ms):
             continue
         if event["event"] == "granary":
             first.setdefault((event["x"], event["y"]), event)
+        elif event["event"] == "granary.defer":
+            deferred += 1
         else:
             built += event["built"]
             staffed += event["staffed"]
@@ -197,6 +205,7 @@ def field_summary(events, player, until_ms=None):
     return dict(granary_sites=len(first), initial_plots=sum(plots),
                 sites_7_plus=sum(n >= 7 for n in plots), sites_3_or_less=sum(n <= 3 for n in plots),
                 granary_previews=len(previews), matching_previews=sum(e["preview"] == e["planted"] for e in previews),
+                granary_deferrals=deferred,
                 built_farm_samples=built, staffed_farm_samples=staffed, unfinished_farm_samples=unfinished)
 
 
@@ -206,6 +215,8 @@ def print_fields(events):
         if event["event"] == "granary":
             preview = f" (preview {event['preview']})" if "preview" in event else ""
             print(f"{label} Granary ({event['x']},{event['y']}) planted {event['planted']} new plots{preview}")
+        elif event["event"] == "granary.defer":
+            print(f"{label} deferred Granary (plots={event['plots']})")
         else:
             print(f"{label} granaries={event['granaries']} staffed={event['staffed']}/{event['built']} "
                   f"empty={event['built'] - event['staffed']} unfinished={event['unfinished']}")
@@ -218,6 +229,8 @@ def print_fields(events):
               f"Staffed {s['staffed_farm_samples']}/{s['built_farm_samples']} completed farm observations.")
         if s["granary_previews"]:
             print(f"p{player} {s['matching_previews']}/{s['granary_previews']} previews matched the first planting.")
+        if s["granary_deferrals"]:
+            print(f"p{player} Granary deferrals={s['granary_deferrals']}")
 
 
 def main():

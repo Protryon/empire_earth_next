@@ -180,22 +180,35 @@ class LocalBankTests(unittest.TestCase):
 
     def test_initial_fields_on_the_shared_interval_ignore_replants(self):
         with (self.trial / "game.log").open("a") as f:
-            f.write("EE-AI 4400 p1 next next.print classic_lua granary.site x=5 y=10 plots=2\n"
+            f.write("EE-AI 3000 p1 next next.print classic_lua granary.defer plots=3\n"
+                    "EE-AI 4400 p1 next next.print classic_lua granary.site x=5 y=10 plots=2\n"
                     "EE-GAME 5000 p1 granary x=5 y=10 planted=2\n"
                     "EE-GAME 6000 p1 granary x=5 y=10 planted=6\n"
                     "EE-GAME 8000 p2 granary x=5 y=10 planted=8\n"
                     "EE-GAME 30000 p1 fields granaries=1 built=7 unfinished=1 staffed=5\n"
+                    "EE-AI 30001 p2 next next.print classic_lua granary.defer plots=1\n"
                     "EE-GAME 30001 p1 granary x=8 y=3 planted=8\n")
         control, row = bank.paired(self.root, 7, self.prices)
         self.assertIsNone(control["granary_sites"])
         self.assertEqual((row["initial_plots"], row["granary_sites"], row["sites_3_or_less"]), (2, 1, 1))
         self.assertIsNone(control["granary_previews"])
+        self.assertIsNone(control["granary_deferrals"])
+        self.assertEqual((row["granary_deferrals"], row["enemy_granary_deferrals"]), (1, 0))
+        self.assertIn("Granary deferrals=1", bank.farm_report([row]))
         self.assertEqual((row["granary_previews"], row["matching_previews"]), (1, 1))
         self.assertEqual(row["enemy_granary_previews"], 0)
         self.assertIn("1/1 previews matched", bank.farm_report([row]))
         self.assertEqual((row["staffed_farm_samples"], row["built_farm_samples"], row["unfinished_farm_samples"]),
                          (5, 7, 1))
         self.assertEqual((row["enemy_initial_plots"], row["enemy_sites_7_plus"]), (8, 1))
+
+    def test_deferral_alone_does_not_imply_planting_or_staffing_instrumentation(self):
+        with (self.trial / "game.log").open("a") as f:
+            f.write("EE-AI 3000 p1 next next.print classic_lua granary.defer plots=3\n")
+        _, row = bank.paired(self.root, 7, self.prices)
+        self.assertEqual(row["granary_deferrals"], 1)
+        self.assertIsNone(row["granary_sites"])
+        self.assertIsNone(row["built_farm_samples"])
 
     def test_farm_report_pools_denominators_and_flags_missing_traces(self):
         empty = bank.duel.game_log.field_summary([], 1)

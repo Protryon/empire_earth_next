@@ -114,6 +114,12 @@ An order without a planting adds no site. Human placements and logs without the
 decision trace still report actual plantings. Moving units and changing terrain
 occupancy can affect how many fields appear.
 
+The Classic trace `granary.defer` records a decision to wait for a larger
+site. The `--fields` report shows the time, seat and available plots.
+`granary_deferrals` counts decisions up to the sample boundary. Repeated
+checks of one location can add several deferrals. A deferral contributes
+no site, preview, planted plots or staffing observations.
+
 The `fields` sample counts finished Granaries, completed farms, unfinished foundations and distinct
 completed farms with an active food gather order. A citizen carrying food back to storage can still
 staff a field. Two orders on one plot count once. Subtract `staffed` from `built` to find vacant

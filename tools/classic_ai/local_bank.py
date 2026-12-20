@@ -165,6 +165,7 @@ def row(folder, seed, policy, until, prices):
     # regular sample on timeouts without shifting the shared cutoff.
     cap = max(series[1]) if result["result"] == "cap" else None
     result["cap_sample_ms"] = series[1][cap]["ms"] if cap is not None else None
+    has_fields = any(e["event"] in ("granary", "fields") for e in fields)
     for player, prefix in ((1, ""), (2, "enemy_")):
         for key in ("workers", "boats", "buildings", "army", "strength"):
             result[prefix + "cap_" + key] = series[player][cap][key] if cap is not None else None
@@ -172,7 +173,8 @@ def row(folder, seed, policy, until, prices):
         # Leave these cells blank for logs without field instrumentation.
         counts = duel.game_log.field_summary(fields, player, series[player][until]["ms"])
         for key, value in counts.items():
-            result[prefix + key] = value if fields else None
+            observed = bool(fields) if key == "granary_deferrals" else has_fields
+            result[prefix + key] = value if observed else None
     return result
 
 
@@ -263,9 +265,11 @@ def farm_report(rows):
     percent = f"{staffed / built:.1%}" if built else "n/a"
     previews = total("granary_previews")
     comparison = f", {total('matching_previews')}/{previews} previews matched" if previews else ""
+    deferred = total("granary_deferrals")
+    delays = f", Granary deferrals={deferred}" if deferred else ""
     return (f"{plots} plots at {sites} sites ({mean} per site, {total('sites_7_plus')} with 7+, "
             f"{total('sites_3_or_less')} with 0-3), {staffed}/{built} staffed ({percent}), "
-            f"{total('unfinished_farm_samples')} unfinished observations{comparison}")
+            f"{total('unfinished_farm_samples')} unfinished observations{comparison}{delays}")
 
 
 def summarize(out, seeds, at_seconds=None):

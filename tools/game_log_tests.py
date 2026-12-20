@@ -89,6 +89,29 @@ class LogTests(unittest.TestCase):
             self.assertEqual((first["player"], sample["player"]), (1, 2))
             self.assertIn("staffed=4/5 empty=1 unfinished=3", stdout.getvalue())
 
+    def test_deferrals_have_a_separate_count_and_do_not_supply_previews(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "match.log"
+            path.write_text(
+                "EE-AI 100 p1 next next.print classic_lua granary.defer plots=2 | f=2200\n"
+                "EE-AI 200 p2 next next.print classic_lua granary.defer plots=1\n"
+                "EE-AI 300 p1 next next.print classic_lua granary.defer plots=2\n"
+                "EE-GAME 400 p1 granary x=5 y=7 planted=6\n"
+                "EE-AI 500 p2 next next.print classic_lua granary.defer plots="
+            )
+            events = []
+            game_log.read(path, fields=events)
+        self.assertEqual(len(events), 4)
+        self.assertEqual(game_log.field_summary(events, 1, 299)["granary_deferrals"], 1)
+        self.assertEqual(game_log.field_summary(events, 1, 300)["granary_deferrals"], 2)
+        self.assertEqual(game_log.field_summary(events, 2)["granary_sites"], 0)
+        summary = game_log.field_summary(events, 1)
+        self.assertEqual((summary["granary_sites"], summary["initial_plots"], summary["granary_previews"]), (1, 6, 0))
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            game_log.print_fields(events)
+        self.assertIn("p2 deferred Granary (plots=1)", stdout.getvalue())
+        self.assertIn("p1 Granary deferrals=2", stdout.getvalue())
+
     def test_previews_belong_to_the_next_planting_for_that_seat_and_tile(self):
         with tempfile.TemporaryDirectory() as root:
             path = Path(root) / "match.log"
