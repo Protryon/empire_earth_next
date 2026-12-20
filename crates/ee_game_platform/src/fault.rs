@@ -156,12 +156,15 @@ mod win {
         if PREFIX.set(prefix).is_err() {
             return;
         }
-        // SAFETY: a handler that lives as long as the process
-        unsafe { AddVectoredExceptionHandler(1, Some(handler)) };
+        // Give existing handlers the first chance to resolve a fault. In particular, ASan
+        // commits shadow pages on demand. Walking the stack before ASan handles that page
+        // fault can itself fault during COM initialization, before the game has started.
+        // SAFETY: the handler lives as long as the process.
+        unsafe { AddVectoredExceptionHandler(0, Some(handler)) };
     }
 }
 
-/// Installs the fault report (first in the handler chain) with the exe's name as its prefix (`EE-SIM`, `EE-AOC`).
+/// Installs the fault report after existing Windows handlers with the exe's name as its prefix (`EE-SIM`, `EE-AOC`).
 pub fn install(prefix: &'static str) {
     #[cfg(windows)]
     win::install(prefix);
