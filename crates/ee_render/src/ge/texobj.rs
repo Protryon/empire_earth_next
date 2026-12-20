@@ -216,6 +216,47 @@ pub struct EeGeTextureManager<H: ManagerHost> {
     pack: TexturePack,
 }
 
+/// The part of a cache miss that needs the graphics system. The borrow keeps the manager's
+/// pack and cache stable from the file lookup to the upload.
+pub struct TextureUpload<'a, H: ManagerHost> {
+    manager: &'a mut EeGeTextureManager<H>,
+    file: &'a H::File,
+    desc: &'a EeGeTextureDescription,
+    from_pack: bool,
+    stem: Vec<u8>,
+}
+
+impl<H: ManagerHost> TextureUpload<'_, H> {
+    pub fn upload(self, gx: &mut dyn Gx) -> Option<H::Texture> {
+        let Self { manager, file, desc, from_pack, stem } = self;
+        let host = manager.host;
+        let mut description = EeGeSurfaceDescription::default();
+        surface_description_for(desc, &mut description);
+        let made = host.texture_new(manager.owner());
+        let (pack_drop, drop, mipmaps) =
+            manager.pack.load_plan(desc.create_mipmaps, desc.num_mip_levels_to_drop, from_pack);
+        let load = TextureLoad {
+            file,
+            description: &mut description,
+            create_mipmaps: mipmaps,
+            num_mip_levels_to_drop: drop,
+            frame_format: desc.frame_format,
+        };
+        if manager.load_texture(gx, made, load) != OK {
+            host.texture_release(gx, made);
+            return None;
+        }
+        if from_pack {
+            manager.set_pack_sizes(made, pack_drop);
+            host.texture_pack_log(made, &stem, drop);
+        }
+        manager.textures.insert(stem, made);
+        manager.footprint = manager.footprint.wrapping_add(host.texture_allocated_size(made));
+        host.set_texture_managed(made);
+        Some(made)
+    }
+}
+
 /// The name the game's glue knows the manager by: the manager over the game's host.
 #[cfg(not(test))]
 pub type TextureManager = EeGeTextureManager<GameManagerHost>;
@@ -504,57 +545,36 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     /// `LoadTexture(name, description)`: the cached texture of `name`'s stem, or one loaded from its file (the
     /// texture pack's first when the description takes it); None without a file or for a failed load.
     pub fn load(&mut self, gx: &mut dyn Gx, name: &[u8], t: &EeGeTextureDescription) -> Option<H::Texture> {
+        self.load_with(name, t, |pending| pending.upload(gx))
+    }
+
+    /// Resolve the name and decode the file before asking for graphics access. Cached and missing
+    /// textures both skip the upload callback.
+    pub fn load_with(
+        &mut self,
+        name: &[u8],
+        desc: &EeGeTextureDescription,
+        upload: impl FnOnce(TextureUpload<'_, H>) -> Option<H::Texture>,
+    ) -> Option<H::Texture> {
         let host = self.host;
         let _guard = self.lock.lock_arc();
         let name = text(name);
-        let stem = name[..texture_stem(name)].to_vec();
-        let mut tex = self.textures.get(&stem).copied();
-        if tex.is_none() {
-            let mut file = None;
-            let mut from_pack = false;
-            if t.use_texture_pack {
-                if let Some(packed) = self.pack.enabled_pack_name(&stem) {
-                    file = host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)).ok();
-                    from_pack = file.is_some();
-                }
-            }
-            if !from_pack {
-                file = host.find_file(self.path.as_ref(), &stem).ok();
-            }
-            if let Some(file) = file {
-                let mut description = EeGeSurfaceDescription::default();
-                surface_description_for(t, &mut description);
-                let made = host.texture_new(self.owner());
-                let (pack_drop, drop, mipmaps) =
-                    self.pack.load_plan(t.create_mipmaps, t.num_mip_levels_to_drop, from_pack);
-                if self.load_texture(
-                    gx,
-                    made,
-                    TextureLoad {
-                        file: &file,
-                        description: &mut description,
-                        create_mipmaps: mipmaps,
-                        num_mip_levels_to_drop: drop,
-                        frame_format: t.frame_format,
-                    },
-                ) == OK
-                {
-                    if from_pack {
-                        self.set_pack_sizes(made, pack_drop);
-                        host.texture_pack_log(made, &stem, drop);
-                    }
-                    self.textures.insert(stem, made);
-                    let size = host.texture_allocated_size(made);
-                    self.footprint = self.footprint.wrapping_add(size);
-                    host.set_texture_managed(made);
-                    tex = Some(made);
-                } else {
-                    host.texture_release(gx, made);
-                }
-                host.free_file(file);
-            }
+        let stem = &name[..texture_stem(name)];
+        if let Some(&cached) = self.textures.get(stem) {
+            return Some(cached);
         }
-        tex
+        let packed = if desc.use_texture_pack {
+            self.pack
+                .enabled_pack_name(stem)
+                .and_then(|name| host.find_file(self.path.as_ref(), &buffered(name, PACK_NAME_CAPACITY)).ok())
+        } else {
+            None
+        };
+        let from_pack = packed.is_some();
+        let file = packed.or_else(|| host.find_file(self.path.as_ref(), stem).ok())?;
+        let result = upload(TextureUpload { manager: self, file: &file, desc, from_pack, stem: stem.to_vec() });
+        host.free_file(file);
+        result
     }
 
     /// `MakeTexture(surface)`: a texture over `surface`, cached under the next made name, modulating, point
