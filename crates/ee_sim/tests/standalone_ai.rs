@@ -1162,6 +1162,55 @@ fn installed_resource_queries_respect_exploration_and_read_gaia_from_slot_zero()
 }
 
 #[test]
+fn remembered_armed_filter_uses_known_types_before_applying_the_limit() {
+    use ee_sim::{
+        ids::ClassId,
+        world::{UnitClass, UnitClassUpgrade},
+    };
+    // The contacts have gone out of sight. There are no live enemy units
+    // to query, only the saved types and the observer's own class data.
+    let (store, player, _) = session_with_micro(
+        None,
+        Some(
+            r#"
+            local threats = ai.memory{enemy=true, armed=true, limit=1}
+            local quiet = ai.memory{armed=false}
+            memory.order = #threats == 1 and threats[1].id == 43
+                and #quiet == 1 and quiet[1].id == 42
+            memory.invalid = #ai.memory{} == 3 and #ai.seen{} == 0
+                and #ai.memory{armed=true} == 1
+                and #ai.memory{armed=true, buildings=true} == 0
+            "#,
+        ),
+        false,
+    );
+    store.update(|world| {
+        let mut upgrades = Vec::new();
+        for (id, attack) in [(0, 0.), (1, 6.)] {
+            let class = ClassId::new(id);
+            world.unit_classes_mut().insert(class, UnitClass::new());
+            let mut upgrade = UnitClassUpgrade::new(Some(class));
+            upgrade.fields.mAttack = attack;
+            upgrades.push(world.register_upgrade(upgrade));
+        }
+        world.player_by_handle_mut(player).unwrap().objects.upgrades = upgrades;
+        let contact = units_save::EeAiUnitsRemembered { id: 42, player: 2, hit_points: 10, ..Default::default() };
+        let initial = units_save::UnitsSave {
+            memory: vec![
+                units_save::EeAiUnitsRemembered { building: 1, ..contact },
+                units_save::EeAiUnitsRemembered { id: 43, unit_type: 1, ..contact },
+                units_save::EeAiUnitsRemembered { id: 44, unit_type: 2, ..contact },
+            ],
+            memory_ms: 2000,
+            ..Default::default()
+        };
+        assert!(units_bind::units_load(world, CpHandle::from(player), &units_save::encode(&initial)));
+    });
+    run_order_probe(&store, player, true);
+    retire(&store, player);
+}
+
+#[test]
 fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     use ee_sim::{
         ai::units_bind::checkpoint,

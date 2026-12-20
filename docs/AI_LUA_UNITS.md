@@ -200,7 +200,7 @@ Names are proposals. Every call takes integers, strings and tables of them.
 | `ai.unit(id)` | a record, or nil (dead, gone, or not seen) | own and allied units: every field; others: the fields of §2.3 that are marked seen |
 | `ai.get(ids, fields)` | a table of arrays, `{hp = {...}, x = {...}}`; nil where an id is invalid | the cheap way to read many units |
 | `ai.seen{...}` | ids of other players' units seen now | keys: `player`, `enemy = true`, `category`, `type`, `near`, `armed = true`, `limit` |
-| `ai.memory{...}` | the enemy memory's records (§2.5) | keys as `ai.seen`, plus `since` (ms) |
+| `ai.memory{...}` | remembered enemies (§2.5) | `player`, `category`, `type`, `near`, `armed`, `buildings`, `since` (ms), `limit` |
 | `ai.resources{...}` | ids of resource units (trees, mines, bushes, animals, fish) on explored tiles | `kind` (`food`, `wood`, `stone`, `gold`, `iron`), `source` (`bush`, `hunt`, `tree`, `mine`, `fish`, `farm`), `near`, `has_room = true` (the gatherers sent to it are fewer than its places: `EECPNextHasRoom`), `limit` |
 | `ai.resource(id)` | `id`, `kind`, `source`, `amount` (as last seen), `x`, `y`, `places` (the gatherers it holds), `workers` (sent: `EECPNextAssigned`), `drop` (the nearest own drop site id), `drop_distance` | |
 | `ai.tile(x, y)` | `explored`, `visible` and, on explored tiles, `terrain`, `continent` (land id) and `sea` (water id) | nil off the map |
@@ -271,6 +271,13 @@ C++ summary if its cost says so (§8, L4).
 - **Saved** in the next state (a new state block version).
 
 **Lua** reads it with `ai.memory{...}` and may keep any aggregate it likes in its own memory (an army estimate, say).
+
+The `armed` filter uses the remembered unit type and the observer's class
+attack value, before limiting the number of matches. A nonzero attack
+matches `armed=true` and zero matches `armed=false`. Both filters skip
+unknown types without attack data. Omitting the filter keeps all three.
+This lets a player distinguish a remembered tower from a farm without
+checking the current state of a hidden unit.
 
 ## 3. The command API
 

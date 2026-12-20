@@ -1597,7 +1597,7 @@ fn lua_get(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.memory(filter)`: the enemy memory
 fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
-    actor!(l, input, _me);
+    actor!(l, input, me);
     let s = StateRef::of(l, input.player);
     let f = read_filter(l, s, 1);
     let mut since: i32 = 0;
@@ -1612,6 +1612,9 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     }
     let (n, mem_len) = s.scan(|world, st| {
         st.sorted.clear();
+        // A contact can be hidden or dead. Use the saved type and the
+        // observer's ai.class data, never a live lookup behind the fog.
+        let observer = if f.armed >= 0 { me.view(world) } else { None };
         for (&id, r) in &st.memory {
             if (f.player >= 0 && r.player != f.player)
                 || !type_match(&f, r.unit_type)
@@ -1619,6 +1622,15 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                 || (buildings >= 0 && r.building != buildings as i32)
             {
                 continue;
+            }
+            if f.armed >= 0 {
+                let stats = observer
+                    .as_ref()
+                    .and_then(|p| p.player().objects.upgrades.get(r.unit_type as usize))
+                    .and_then(|&upgrade| StatsView::from_world_handle(world, upgrade));
+                if stats.is_none_or(|st| i32::from(attack_of(&st) != 0.0) != f.armed) {
+                    continue;
+                }
             }
             if let Some(cat) = f.category {
                 let class = class_at(world, r.unit_type);
