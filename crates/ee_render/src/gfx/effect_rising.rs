@@ -930,7 +930,7 @@ pub fn effect3d_file<H: Effect3DHost, F: EffectFile>(
         // the base's result is ignored
         EE_GFX_EFFECT_KIND_VOLCANO => volcano_file(load, r, f, h),
         // the base's result is ignored
-        EE_GFX_EFFECT_KIND_FARM => farm_file(load, r, f, h),
+        EE_GFX_EFFECT_KIND_FARM => farm_file(load, r, f, version, h),
         // the base's result is ignored
         EE_GFX_EFFECT_KIND_EARTHQUAKE => quake_file(load, r, f, h),
         // the base's result is ignored

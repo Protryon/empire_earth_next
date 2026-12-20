@@ -10,7 +10,7 @@ use ee_base::math::um;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
-use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile, SaveVersion};
 use crate::gfx::effect_volcano::{load_area, save_area};
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, Mesh};
@@ -443,7 +443,21 @@ pub fn farm_effect<H: Effect3DHost>(
             } else {
                 f(r).rebuild = true;
             }
-            f(r).sway.phase = 0.0;
+            // The next shot can reach this field before the next sway step.
+            // Restore the existing pose without advancing the clock.
+            let a = f(r);
+            if built && a.sway.frame.is_some() {
+                let crops = x.sub_model(a.ground, 0);
+                let field = field(a, &u);
+                let volumes = h.with_farm(|geometry, session| {
+                    let geometry = geometry.as_mut()?;
+                    let circle = session.farm_sway.get_or_init(|| farm::SwayCircle::new(size, g.param3));
+                    geometry.apply_sway(circle, &a.sway, &field, |i, point| x.set_vertex_point(crops, i, &point));
+                    x.model_bounds(crops);
+                    Some(geometry.volumes(&session.collision))
+                });
+                h.install_farm(volumes);
+            }
             result
         }
         // 0x4f02e7: the draw copies refreshed, queue 0, the draw's reads of the unit
@@ -569,10 +583,18 @@ pub fn farm_effect<H: Effect3DHost>(
 
 /// `Load` (0x4f0c71; the graphic reloaded, the area, centre and flags; one flag cleared) or `Save` (0x4f0fe9) after
 /// the base's, whose result both ignore.
-pub fn farm_file<H: Effect3DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffectRecord, f: &mut F, h: &mut H) -> i32 {
+pub fn farm_file<H: Effect3DHost, F: EffectFile>(
+    load: bool,
+    r: &mut EeGfxEffectRecord,
+    f: &mut F,
+    version: SaveVersion,
+    h: &mut H,
+) -> i32 {
     let a = &mut r.farm;
+    let has_sway = ee_sim::save_versions::EESaveHasFarmSway(version.major, version.minor);
     if load {
         h.load_media();
+        a.sway = farm::Sway::default();
         let mut res = load_area(f, &mut a.area);
         if res == OK {
             res = load_point(f, &mut a.area.center);
@@ -583,6 +605,19 @@ pub fn farm_file<H: Effect3DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffect
         if res == OK {
             res = f.read_bool(&mut a.bb4);
             a.bb4 = false;
+        }
+        if res == OK && has_sway {
+            res = f.read_f32(&mut a.sway.phase);
+            if res == OK {
+                let mut frame = -1;
+                res = f.read_i32(&mut frame);
+                if res == OK {
+                    if !a.sway.phase.is_finite() || a.sway.phase < 0.0 || !(-1..64).contains(&frame) {
+                        return ee_base::fs::Error::Failed.code();
+                    }
+                    a.sway.frame = u8::try_from(frame).ok();
+                }
+            }
         }
         res
     } else {
@@ -595,6 +630,12 @@ pub fn farm_file<H: Effect3DHost, F: EffectFile>(load: bool, r: &mut EeGfxEffect
         }
         if res == OK {
             res = f.write_bool(a.bb4);
+        }
+        if res == OK && has_sway {
+            res = f.write_f32(a.sway.phase);
+            if res == OK {
+                res = f.write_i32(a.sway.frame.map_or(-1, i32::from));
+            }
         }
         res
     }

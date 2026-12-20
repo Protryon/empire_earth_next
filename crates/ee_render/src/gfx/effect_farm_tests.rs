@@ -231,8 +231,7 @@ fn a_built_farm_grows_and_sways_its_crops() {
     assert_eq!(x.model(crops).points.len(), 24);
     let before = x.model(crops).points.clone();
     // 125 / 100 per tick: past 1 on the first step
-    assert_eq!(r.farm.sway.a, 0x3f);
-    assert_eq!(r.farm.sway.b, 1);
+    assert_eq!(r.farm.sway.frame, Some(1));
     let after = x.model(crops).points.clone();
     assert_eq!(before, after);
     call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
@@ -297,6 +296,70 @@ fn a_saved_farm_loads_and_repairs() {
     assert_eq!(call(EeGfxEffect3DOp::Repair, &mut l, &mut h, &mut x), 0);
     assert!(!l.farm.rebuild && l.farm.has_crops);
     assert!(!l.farm.ground.is_null() && !l.farm.crops_copy.is_null());
+}
+
+#[test]
+fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
+    fn step(r: &mut EeGfxEffectRecord, h: &mut Host, x: &mut LogRaster) {
+        let g = EeGfxGraphicFacts { tick_time: 62.5, ..facts() };
+        let op = EeGfxEffect3DOp::Step;
+        assert_eq!(x.drawn(op.draws(), |l| effect3d(op, r, &g, h, l)), OK);
+    }
+    fn points(r: &EeGfxEffectRecord, h: &mut Host, x: &LogRaster) -> Vec<Ge3DPoint> {
+        let store = &h.session.collision;
+        let root = h.farm.as_mut().unwrap().volumes(store).collision_model;
+        let child = store.with_model(root, |m| m.sub_models[0]).unwrap();
+        let collision = store.with_model(child, |m| m.vertex_arrays[0].clone()).unwrap();
+        assert_eq!(collision, x.model(x.sub(r.farm.ground, 0)).points);
+        collision
+    }
+    let version = SaveVersion::minor(289);
+    // Check an upright field, a partial cycle, and index zero after one full turn.
+    for (steps, frame) in [(1, None), (3, Some(1)), (103, Some(0))] {
+        let (mut r, mut h, mut x) = made();
+        h.unit.built = true;
+        for _ in 0..steps {
+            step(&mut r, &mut h, &mut x);
+        }
+        assert_eq!(r.farm.sway.frame, frame);
+        let mut f = Mem::default();
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, OK, &mut r, &mut f, version, &mut h), OK);
+        let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+        let mut other = Host::default();
+        other.unit.built = true;
+        let mut y = LogRaster::default();
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, OK, &mut back, &mut f, version, &mut other), OK);
+        assert_eq!(f.at, f.items.len());
+        assert_eq!(call(EeGfxEffect3DOp::Repair, &mut back, &mut other, &mut y), OK);
+        for _ in 0..5 {
+            assert_eq!(back.farm.sway, r.farm.sway);
+            assert_eq!(points(&r, &mut h, &x), points(&back, &mut other, &y));
+            step(&mut r, &mut h, &mut x);
+            step(&mut back, &mut other, &mut y);
+        }
+    }
+}
+
+#[test]
+fn farm_archive_keeps_legacy_boundaries_and_rejects_bad_motion_records() {
+    let (mut r, mut h, mut x) = made();
+    h.unit.built = true;
+    call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
+    let mut f = Mem::default();
+    let legacy = SaveVersion::minor(288);
+    assert_eq!(farm_file(false, &mut r, &mut f, legacy, &mut h), OK);
+    let fields = f.items.len();
+    f.items.push(0xdeadbeef);
+    assert_eq!(farm_file(true, &mut r, &mut f, legacy, &mut h), OK);
+    assert_eq!(f.at, fields);
+    assert_eq!(r.farm.sway, farm::Sway::default());
+    let current = SaveVersion::minor(289);
+    for extra in [&[][..], &[0], &[0, 64], &[0, (-2i32) as u32], &[f32::NAN.to_bits(), 0]] {
+        f.at = 0;
+        f.items.truncate(fields);
+        f.items.extend_from_slice(extra);
+        assert_ne!(farm_file(true, &mut r, &mut f, current, &mut h), OK);
+    }
 }
 
 #[test]

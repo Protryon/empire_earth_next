@@ -391,8 +391,9 @@ impl SwayCircle {
 #[derive(Default, Debug, Clone, Copy, PartialEq)]
 pub struct Sway {
     pub phase: f32,
-    pub a: i32,
-    pub b: i32,
+    /// Both sets of stalks start upright, then trace the same circle in opposite
+    /// directions. Frame zero after a complete revolution is a tilted pose.
+    pub frame: Option<u8>,
 }
 
 /// Simulation geometry retained for the field's lifetime. The ground keeps a stable
@@ -433,20 +434,28 @@ impl FarmGeometry {
         state: &mut Sway,
         delta: f32,
         field: &EeGfxFarmField,
-        mut moved: impl FnMut(u32, Ge3DPoint),
+        moved: impl FnMut(u32, Ge3DPoint),
     ) -> bool {
         state.phase += delta;
         if state.phase <= 1.0 || state.phase.is_nan() {
             return false;
         }
-        state.b = state.b.wrapping_add(1);
-        state.a = state.a.wrapping_sub(1);
         state.phase -= 1.0;
-        if state.a < 0 {
-            state.a = 0x3f;
-        }
-        state.a %= 64;
-        state.b %= 64;
+        state.frame = Some(state.frame.unwrap_or(0).wrapping_add(1) % 64);
+        self.apply_sway(circle, state, field, moved)
+    }
+
+    /// Rebuild the collision and draw vertices from the feet without ticking
+    /// the animation. A loaded farm needs this pose before the next shot.
+    pub fn apply_sway(
+        &mut self,
+        circle: &SwayCircle,
+        state: &Sway,
+        field: &EeGfxFarmField,
+        mut moved: impl FnMut(u32, Ge3DPoint),
+    ) -> bool {
+        let Some(frame) = state.frame else { return false };
+        let offsets = [circle.0[usize::from(frame % 64)], circle.0[usize::from(frame.wrapping_neg() % 64)]];
         let span = (field.row_length as u32).wrapping_mul(2);
         let points = &mut self.crops.points;
         for i in 0..points.len() as u32 {
@@ -454,8 +463,7 @@ impl FarmGeometry {
                 continue;
             }
             let base = points.get((field.row_length as u32).wrapping_add(i) as usize).copied().unwrap_or_default();
-            let index = if i & 1 == 1 { state.a } else { state.b };
-            let (cx, cy) = circle.0[index as usize];
+            let (cx, cy) = offsets[(i & 1) as usize];
             let p = &mut points[i as usize];
             p.x = base.x + cx;
             p.y = base.y + cy;
