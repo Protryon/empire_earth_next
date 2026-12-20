@@ -54,8 +54,10 @@ Every setting is an environment variable; only the database URL is required.
 A refused request carries a problem code; a rate limit is `rate_limited` (429) with `Retry-After` in seconds.
 Passwords and tokens are never logged. Chat is never stored.
 
-Tests only: `EE_LOBBY_TEST_DATABASE_URL` (a PostgreSQL server for the integration tests; `tools/lobby_test_db.sh
-start` runs one) and `EE_LOBBY_REQUIRE_DB=1` (fail instead of skipping without it).
+Integration tests use `EE_LOBBY_TEST_DATABASE_URL`. Set `EE_LOBBY_REQUIRE_DB=1` to fail if it is missing.
+`tools/lobby_test_db.sh start` runs PostgreSQL in Docker with an anonymous disk volume. Test databases
+accumulate while the container runs. Once all local tests and lobby harnesses have finished, run
+`tools/lobby_test_db.sh stop` to remove the container, volume and all test databases.
 
 ## The client address
 
