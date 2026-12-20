@@ -48413,3 +48413,22 @@ release the slot meanwhile. A thread-local registry silently answers None on the
 state in one, check every caller's thread (CopyData, the renderer's callbacks). Test:
 `graphics_thread_reaches_the_edge_scroll_made_on_the_ui_thread`; live: `posix_game.py --exercise random-game
 --scroll-check`.
+
+## A right click on a drop site left the group's empty gatherers idle there (2026-12-20)
+
+Playtest (macOS): citizens gathering a forage bush or a mine next to a town centre, selected and right-clicked onto
+it, did not "drop off and go back": several stood at the building until given a new gather order. The game log
+(`Logs/game-*.log`, `p1 order verb=dropoff ... target=...:b_town_center`) showed the click chose the right message
+(EEMDropoffResource), and the right-click path and the message's decoding were fine. The member plan
+(`ag.rs` `drop_off`, `EEActiveGroup::Plan` for kActionDropoffResource) sends a member that carries a load the
+building takes to the storage on its own gather goal (`SetStorage`, MoveToStorage; gather.tai then
+AddResourceToStorage -> CheckPreviousResource -> back to the same resource), but every other member, as the
+original did, to a plain Location goal beside the building, which replaces its gather goal. On a bush or mine with
+few places most of a gathering group is empty at any moment (waiting for a place, or just back from a trip), so
+most of the group walked to the building and idled. Port divergence: an empty member whose current goal gathers a
+resource now keeps that goal (`DropOff::Keep`). Tests: `plan_dropoff_keeps_empty_gatherers_on_their_resource`,
+`installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource` (standalone_ai), and the EE-SIM scenario
+`tests/ai_units/dropoff.lua` (`EE_AI_NEXT_SCRIPT=dropoff tools/sim.py --ai-scripts tests/ai_units -- --seed 4
+--engine next,next ...`: `dropoff verdict ... returned=3/3`; before the fix seed 3 gave 2/3 and seed 4 1/3).
+Without a gather goal (a carrier stopped by a move) the original behaviour stays: deposit, then
+`EEIsResourceOfKind` finds no food without a reference resource, so it idles.

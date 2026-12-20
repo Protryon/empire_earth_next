@@ -530,6 +530,37 @@ fn plan_dropoff_queues_takes_or_moves_beside_the_storage() {
     assert!(m.has(&format!("act {carrying} {ACTION_MOVE_TO_STORAGE}")));
 }
 
+/// A right click on a drop site with a gathering group: the carriers go to deposit and keep their gather goal (its
+/// storage the drop site), an empty gatherer keeps gathering (no Location goal, no new action), and only a member with
+/// no gather goal walks beside the storage.
+#[test]
+fn plan_dropoff_keeps_empty_gatherers_on_their_resource() {
+    let sim_world = &mut crate::World::new();
+    let mut m = Mock::new();
+    let storage = m.soldier(10.0, 10.0);
+    let resource = m.soldier(4.0, 4.0);
+    let goal = m.goal(MockGoal { kind: GOAL_GATHER, storage, ..Default::default() });
+    let carrying = m.soldier(1.0, 0.0);
+    let waiting = m.soldier(2.0, 0.0);
+    let idle = m.soldier(3.0, 0.0);
+    let carried = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    let waited = m.goal(MockGoal { kind: GOAL_GATHER, resource, ..Default::default() });
+    m.set(carrying, |u| (u.resource_amount, u.goal_state) = (5, carried));
+    m.set(waiting, |u| u.goal_state = waited);
+    m.can_take = true;
+    let g = m.group_of(&[carrying, waiting, idle], goal, ACTION_DROPOFF_RESOURCE);
+    plan(&mut m, g, sim_world);
+    assert!(m.has(&format!("storage {carried} {storage}")));
+    assert!(m.has(&format!("act {carrying} {ACTION_MOVE_TO_STORAGE}")));
+    assert!(
+        !m.log.iter().any(|l| l.contains(&format!(" {waiting} ")) || l.ends_with(&format!(" {waiting}"))),
+        "{:?}",
+        m.log
+    );
+    assert!(!m.has(&format!("storage {waited} {storage}")));
+    assert!(m.has(&format!("act {idle} {ACTION_PREPARE_TO_MOVE}")));
+}
+
 #[test]
 fn deferred_reachability_keeps_the_member_and_tile_selected_before_delivery() {
     let sim_world = &mut crate::World::new();
