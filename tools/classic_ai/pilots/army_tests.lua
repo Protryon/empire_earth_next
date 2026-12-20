@@ -79,6 +79,18 @@ assert(not party(10, nil, true))
 view.threat_strength, view.epoch = 0, 2
 assert(not party(10, nil, true))
 
+-- A large raid uses the usual town fallback. The pool may still
+-- be returning from an earlier raid when a stronger enemy arrives.
+view.enemies[1].town_x, view.enemies[1].town_y = 55, 48
+view.army_strength, view.threat_strength = 16000, 40000
+assert(not party(19, "moving", true), "keep the returning force available")
+view.threat_strength = 16000
+assert(not party(19, nil, true), "hold at equal strength")
+view.threat_strength = 1000
+assert(#assert(party(19, nil, true)).units == 17, "a lone visitor should not stop a raid")
+view.threat_strength = 0
+assert(#assert(party(19, nil, true)).units == 17, "resume as soon as the danger passes")
+
 local killed, citizens
 local kill = trial(assert(arg[2]), "local function kill_for_military(", "kill_for_military", {
     KILL_MS=1000, C={citizen=1, female_citizen=2}, U={state=function(m) return m end},

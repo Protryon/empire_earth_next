@@ -220,8 +220,10 @@ local SETTLE_MS, GUARD_MS = 20000, 30000
 -- some of the six gatherers walk between deliveries.
 local function drop_site(view, memory, class, target, radius)
     local align = B().patch_drop(memory, class)
+    local blocked = align and target.kind == "iron" and B().blocked_tiles(view, memory, class) or nil
     local function usable(x, y)
-        return x and (not align or not B().stalled_site(view, memory, class, x, y))
+        return x and not (blocked and blocked[x .. "," .. y])
+            and (not align or not B().stalled_site(view, memory, class, x, y))
     end
     if align then
         local tx, ty = R.town(view)
@@ -236,7 +238,7 @@ local function drop_site(view, memory, class, target, radius)
                     best, x, y = d, ax, ay
                 end
             end
-            if not x then x, y = require("lib.place").spot(class, {target.id}, tx, ty) end
+            if not x then x, y = require("lib.place").spot(class, {target.id}, tx, ty, blocked) end
             if usable(x, y) then return x, y end
         end
     end

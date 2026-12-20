@@ -94,6 +94,23 @@ m.spears = nil
 scout(m)
 assert(trained == 2)
 
+-- A poorer start may pay for a first scout late in Prehistoric.
+local saved_time, saved_stock = view.time, view.stock.food
+m = fresh()
+view.time, view.stock.food = 16 * 60000, 49
+scout(m)
+assert(trained == 2, "insufficient food")
+view.stock.food = 50
+scout(m)
+assert(trained == 3, "train the first affordable dog while still in Prehistoric")
+view.time = view.time + 180000
+scout(m)
+assert(trained == 3, "do not replace a dead dog")
+m, view.epoch = fresh(), 1
+scout(m)
+assert(trained == 3, "do not place a new opening scout order after Stone")
+view.time, view.stock.food, view.epoch = saved_time, saved_stock, 0
+
 local settle = helper(E.update, "settlement_for")
 function ai.get() return {gathers={"iron"}, target={90}} end
 function ai.can_place() return true end

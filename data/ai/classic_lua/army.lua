@@ -4165,6 +4165,10 @@ local function raid_step(view, memory)
     if e == nil then
         return
     end
+    -- A retreating group can rejoin the pool while the raiders are
+    -- still closing on town. Keep it available if the enemy inside
+    -- the claim already matches our entire army.
+    if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
     local ids = {}
     for k = 1, n do

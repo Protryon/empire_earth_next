@@ -619,6 +619,20 @@ local function stalled_site(view, memory, class, x, y)
 end
 M.stalled_site = stalled_site
 
+-- While miners unload, the closest tile can be occupied. Avoid that
+-- exact tile on the first retry. Nearby tiles stay available unless
+-- the site stalled twice. lib.place.spot accepts the same tile keys.
+function M.blocked_tiles(view, memory, class)
+    local blocked
+    for _, st in pairs(M.state(memory).stalls or {}) do
+        if st.class == class and (st.forever or view.time - st.t <= STALL_MEMORY_MS) then
+            blocked = blocked or {}
+            blocked[st.x .. "," .. st.y] = true
+        end
+    end
+    return blocked
+end
+
 -- A dock against the edge of the diamond can seal its own launch
 -- pocket. Prefer sites with room for the dock, exit and first turn.
 -- Probe the map boundary only, without reading unexplored terrain.

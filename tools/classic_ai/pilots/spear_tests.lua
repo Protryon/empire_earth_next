@@ -117,6 +117,34 @@ B.state(m).stalls.north.class = C.settlement
 assert(not drop(view, m, C.settlement, bush, 5))
 view.time = view.time + 600001
 assert(drop(view, m, C.settlement, bush, 5) == 79)
+
+-- Miners can occupy the preferred footprint. Try another edge of the
+-- iron patch after the first stall, and still honor the normal expiry.
+local iron = {id=8, type="res_iron", kind="iron", x=79, y=79}
+local jam = B.state(m).stalls.north
+jam.n, jam.t = 1, view.time
+x, y = drop(view, m, C.settlement, iron, 5)
+assert(x == 77 and y == 79, "skip a cancelled foundation on the next attempt")
+assert(drop(view, m, C.settlement, bush, 5) == 79, "berry placement keeps the ordinary retry")
+assert(drop(view, m, C.town_center, iron, 5) == 79, "the other building class did not stall")
+local old_spot = modules["lib.place"].spot
+allowed = false
+modules["lib.place"].spot = function(kind, targets, _, _, blocked)
+    assert(kind == C.settlement and targets[1] == 8 and blocked["79,77"])
+    return 78, 77
+end
+x, y = drop(view, m, C.settlement, iron, 5)
+assert(x == 78 and y == 77, "the corner fallback also skips the cancelled tile")
+local old_find = ai.find_site
+modules["lib.place"].spot = function() return nil end
+ai.find_site = function() return 79, 77 end
+assert(not drop(view, m, C.settlement, iron, 5), "reject that tile even in the wider search")
+ai.find_site = old_find
+x, y = drop(view, m, C.settlement, iron, 5)
+assert(x == 77 and y == 76, "a single failure leaves other nearby tiles usable")
+modules["lib.place"].spot, allowed = old_spot, true
+view.time = view.time + 600001
+assert(drop(view, m, C.settlement, iron, 5) == 79, "reconsider a clear tile after expiry")
 allowed = false
 x, y = drop(view, m, C.town_center, bush, 5)
 assert(x == 77 and y == 77)

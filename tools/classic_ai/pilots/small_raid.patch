@@ -1,6 +1,6 @@
 --- a/classic_lua/army.lua
 +++ b/classic_lua/army.lua
-@@ -4070,4 +4070,16 @@
+@@ -4097,4 +4097,16 @@
  end
 
 +-- Trial for a small army that would otherwise wait for sixteen members.
@@ -17,7 +17,7 @@
 +
  local function raid_step(view, memory)
      local a = army(memory)
-@@ -4131,12 +4143,16 @@
+@@ -4159,16 +4171,16 @@
          end
      end
 +    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
@@ -30,6 +30,10 @@
 -    if e == nil then
 -        return
 -    end
+-    -- A retreating group can rejoin the pool while the raiders are
+-    -- still closing on town. Keep it available if the enemy inside
+-    -- the claim already matches our entire army.
+-    if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
 -    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
 +        if not e then return end
 +        if small then
@@ -40,7 +44,7 @@
 +    end
      local ids = {}
      for k = 1, n do
-@@ -4146,5 +4162,5 @@
+@@ -4178,5 +4190,5 @@
                       home_y = view.town_y})
      G.add(a, g, ids)
 -    if x then
