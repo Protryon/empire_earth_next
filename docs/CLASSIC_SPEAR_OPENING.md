@@ -20,6 +20,28 @@ All Classic players can now build a Town Center at a resource or a nomad startin
 
 The log records the opening with `opening.spears`, followed as applicable by `home.scout`, `home.hunt`, `stone.spears`, `spear.party` and `bronze.university`. A request can wait for resources or a building. Check accepted train orders and subsequent population samples separately.
 
+## Full-price comparisons
+
+The [four-map screen](classic_opening_regular_pilot.positions.csv) used both seats’ ordinary premade civilization draws. None of the eight seats had Expansionism or a Spearman discount. Both games on each seed faced the same new Classic opponent. Slot one played the old Classic opening in the control and the new default in the candidate. Both seats used standard Classic permissions.
+
+All four candidates ordered a Spearman within 16 seconds of reaching Stone and a fishing boat within 82 seconds. Three dispatched the small raid. Every candidate gathered more and lost fewer workers than its control. Surviving economy was higher on two of the four maps.
+
+| Through minute 75 | Previous Classic | Fast Stone |
+|---|---:|---:|
+| Median Stone time in minutes | 33.4 | 21.8 |
+| Median Copper time in minutes | 57.8 | 50.6 |
+| Games reaching Bronze | 0 | 2 |
+| Income | 105,402 | 131,062 |
+| Surviving economy | 78,983 | 91,867 |
+| Land citizens lost | 83 | 34 |
+| Fishing boats lost | 14 | 0 |
+| Military units lost | 139 | 203 |
+| Enemy workers lost | 114 | 71 |
+| Military exchange | +1,780 | −2,950 |
+| Income advantage after unit losses | −21,578 | +6,770 |
+
+All eight games ran to the time limit. Three test maps came from earlier comparisons. Use this result to judge the opening and its costs. It gives no win rate. On the playtest seed both players drew Byzantine Rome. The new local AI reached Stone at 20:11, Copper at 50:48 and Bronze at 73:38. It lost six land workers and no boats, but only 30 opposing workers died compared with 95 in the control. That one map accounts for the overall decline in enemy worker losses.
+
 ## Playtest comparison
 
 The player used Expansionism and all six melee spear bonuses on Small Continental, seed 256558855, against Classic playing Byzantine Rome. The player supplied the purchases because the original log predates purchase tracing. The same map, starting resources, player slots and opponent give the AI a comparable start. The opponent responds to different decisions in each run. The AI receives no recorded player commands.
@@ -53,9 +75,49 @@ The closest result came with player limits and ordinary settlements. At minute 6
 
 Direct Town Centers make a substantial difference to mine returns. Across the first 80 minutes under player limits, 647 of 670 gold and iron deliveries earned a bonus with Expansionism, compared with 6 of 526 without it. Those bonuses added 2,588 and 24 resources respectively. The [drop-off fixture](CLASSIC_LOCAL_DUEL.md#isolate-the-berry-drop-off) measures a separate effect on walking time at berries.
 
-## Reproducing the comparison
+## Fixed civilizations on 16 maps
 
-Follow the [local duel setup](CLASSIC_LOCAL_DUEL.md) for the simulator, data and metric definitions. Each game starts in Prehistoric. A Copper save would skip the changes being tested. Use revision `af93ac8760` for the historical results above, or the current checkout for a new comparison against the updated opponent. Use the same local civilization in both arms.
+Each comparison used the same 16 seeds, 160 through 175, with a 150-minute game limit. Slot one used the old scripts from `e2c7735951` or the opening from `af93ac8760`. The opposing Classic used `af93ac8760` in both games on each seed. None of the opponents drew the discount, so they kept the old opening at that revision. Both slots used standard Classic permissions.
+
+| Local civilization and opening | Wins | Losses | Time limits | Stone by 30 min | Copper by 70 min | Bronze by 90 min | Bronze by end |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| [Six spear bonuses](classic_spears.positions.csv), previous | 5 | 5 | 6 | 3 | 11 | 7 | 8 |
+| Six spear bonuses, fast Stone | 2 | 1 | 13 | 15 | 14 | 8 | 13 |
+| [Also Expansionism](classic_expansion_spears.positions.csv), previous | 1 | 10 | 5 | 0 | 5 | 0 | 4 |
+| Also Expansionism, fast Stone | 4 | 3 | 9 | 16 | 14 | 10 | 12 |
+
+The following totals are changes from the previous scripts. On each map, stop counting at the earlier game's last complete 30-second sample or the stated limit, whichever comes first. This keeps both arms at equal exposure even when one game ends early. Age and outcome counts above use each whole game.
+
+| Local option and window | Income | Surviving economy | Workers lost | Military lost | Enemy workers lost | Military exchange | Net advantage |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Ordinary settlements, through 88:30 | +69,641 | +45,862 | −49 | +109 | −8 | +17,285 | +75,317 |
+| Ordinary settlements, shared end | +34,022 | −21,334 | +224 | +218 | −132 | +36,610 | −58,401 |
+| Expansionism, through 88:30 | +212,601 | +107,306 | −443 | +482 | +494 | −26,675 | +292,319 |
+| Expansionism, shared end | +427,763 | +227,375 | −635 | +645 | +1,446 | −45,660 | +700,971 |
+
+With ordinary settlements the median Stone time fell from 33.7 minutes among 14 arrivals to 24.2 minutes among all 16. The opening lost fewer games and won fewer inside the limit. The median change in surviving economy at the shared end was +4,013, with gains on 11 maps. Seed 167 alone contributed 213 of the 273 additional worker losses after 88:30 and a late swing of −66,817 in surviving economy. This is a priority for defense tests. Keep the economic lead, the fighting force and the outcome as separate checks.
+
+The Expansionism comparison includes a production fix. Across all 16 control games Classic never started construction of a direct Town Center. It started 147 in the new games, at least one on every map. That difference prevents attributing the whole gain to Spearmen or faster epoch timing.
+
+Worker totals include fishing boats and off-map removals. The per-map files separate these from land combat deaths. Military exchange uses listed replacement prices even when a player receives discounts. Net advantage compares income remaining after military, support and worker losses on both sides. See [measurement details](CLASSIC_LOCAL_DUEL.md#compare-two-openings-across-maps).
+
+## Reproducing the comparisons
+
+Follow the [local duel setup](CLASSIC_LOCAL_DUEL.md) for the simulator, data and metric definitions. Each game starts in Prehistoric. A Copper save would skip the changes being tested. Use the same local civilization in both arms.
+
+For the regular civilization draw, use revision `a0f87fd6cc` for both the simulator and scripts. Allow the simulation to select the opponent as well.
+
+```sh
+export EE_AI_EXP=deposits,spending
+out=build/sim/regular-comparison
+mkdir -p "$out/control"
+git archive e2c7735951 data/ai/classic_lua | tar -x -C "$out/control"
+python3 -I tools/classic_ai/local_bank.py "$out/pilot" \
+  --seeds 256558855 167 163 172 --seconds 4500 --jobs 2 \
+  --random-civ --control "$out/control/data/ai/classic_lua"
+```
+
+For the fixed local civilization comparisons and the original playtest setup, run at `af93ac8760`. To recover the extra civilization columns, regenerate the stored reports with the reporting tools at `a0f87fd6cc` using `--report-only`. A current checkout will give the opponent the new opening as well.
 
 ```sh
 export EE_AI_EXP=deposits,spending
