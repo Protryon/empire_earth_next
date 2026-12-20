@@ -293,16 +293,8 @@ local function check_building_counts(view, memory)
                 if max > 0 and wanted > max then
                     wanted = max
                 end
-                -- A larger population alone does not need a second Temple.
-                -- Allow another when existing Temples all have orders waiting.
-                if class == C.temple and not t.deathmatch and wanted > 1 then
-                    for _, id in ipairs(R.of_type(class)) do
-                        local u = R.unit(id)
-                        if not u or not u.built or not u.producing or not u.queued or #u.queued == 0 then
-                            wanted = 1
-                            break
-                        end
-                    end
+                if class == C.temple and wanted > 1 and not B.temple_needed(memory) then
+                    wanted = 1
                 end
                 if class == C.dock and wanted > 2 and t.personality.coast_fishing then
                     wanted = 2

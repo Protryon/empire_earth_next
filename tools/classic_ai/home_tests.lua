@@ -157,6 +157,44 @@ local counts = helper(V.update, "check_building_counts")
 tech[dog], tech[C.temple] = nil, {available=true, epoch=0}
 crew = {1,2,3}
 for _,id in ipairs(crew) do records[id] = {type=C.citizen} end
+-- A builder can be unavailable long enough for the Temple backlog to
+-- clear. Release exactly the stale order's share of the needs ledger.
+do
+    local ledger, saved_crew = U.ledger_cost, crew
+    crew = {}
+    function U.ledger_cost() return {wood=225, stone=50} end
+    tech[C.temple].producible = true
+    local busy = {built=true, producing=7, queued={8}}
+    local function pending(existing, deathmatch, expected)
+        local town = fresh()
+        town.t.deathmatch = deathmatch
+        local v = {epoch=2, time=1}
+        units[C.temple], records[5] = {5}, busy
+        R.begin_step(v)
+        R.add_costs(town, {wood=10, stone=5}, 1)
+        B.queue(v, town, C.temple, false, false)
+        B.update(v, town)
+        assert(B.is_queued(town, C.temple), "no builder is available yet")
+        v.time = 30001
+        units[C.temple] = {}
+        for i, record in ipairs(existing) do
+            units[C.temple][i], records[4+i] = 4+i, record
+        end
+        R.begin_step(v)
+        B.update(v, town)
+        assert(B.is_queued(town, C.temple) == expected)
+        assert(town.rm.needs.wood == (expected and 235 or 10))
+        assert(town.rm.needs.stone == (expected and 55 or 5))
+    end
+    pending({}, false, true) -- The only Temple fell.
+    pending({busy, busy}, false, true)
+    pending({busy, {built=true, producing=7, queued={}}}, false, false)
+    pending({{built=false}}, false, false)
+    pending({{built=true}}, true, true)
+    U.ledger_cost, crew = ledger, saved_crew
+    tech[C.temple].producible = nil
+end
+
 local orders = 0
 function B.queue(_, _, k)
     assert(k == C.temple)

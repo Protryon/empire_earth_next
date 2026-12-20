@@ -57,6 +57,19 @@ function M.has_later_requests(view, memory)
     return false
 end
 
+-- A Temple can wait behind more urgent construction. Check the training
+-- queues both when requesting another one and when we reach its order.
+function M.temple_needed(memory)
+    if memory.t.deathmatch then return true end
+    for _, id in ipairs(R.of_type(C.temple)) do
+        local u = R.unit(id)
+        if not u or not u.built or not u.producing or not u.queued or #u.queued == 0 then
+            return false
+        end
+    end
+    return true
+end
+
 -- QueueBuilding(class, append, front): in the class's epoch queue (append: always; else once, and not while one is
 -- unfinished, at the front or the back), its cost into the needs. The personality's vetoes (the C++ classic's, for
 -- the classic engine only): no houses in the Prehistoric with the claim range; before the Copper Age at most
@@ -906,6 +919,8 @@ function M.update(view, memory)
             local t = U().class_tech(view, req.class)
             if t ~= nil and t.obsolete then
                 -- dropped
+            elseif req.class == C.temple and not M.temple_needed(memory) then
+                R.remove_costs(memory, U().ledger_cost(req.class), 1)
             elseif M.patch_drop(memory, req.class) and (req.x ~= 0 or req.y ~= 0)
                 and (stalled_site(view, memory, req.class, req.x, req.y) or not ai.can_place(req.class, req.x, req.y)) then
                 -- A gatherer may have started a drop site while the order
