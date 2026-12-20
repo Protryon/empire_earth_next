@@ -91,3 +91,27 @@ The 16 new openings (48–63) matched over 104,473 communication ticks. Control 
 The scorecards include two separate breakdowns of citizen losses from the periodic loss counters. Near, middle and far mean under 15 tiles from the town center, 15 to under 30, and at least 30. A missing center leaves distance unclassified. Attacker categories use the last attacker available when the loss is recorded. Unknown includes attackers the simulator can no longer look up. Worker totals include fishing boats. Detailed deaths and the last periodic count can cover slightly different times near the cutoff. Do not add the two breakdowns together.
 
 **Solo 40** converted 52 p3 from a loss to a cap and 54 p2 from a cap to a win. There were 84 recoveries in 349 withdrawals and 81 instances of dealing damage again. The extra 201 citizen deaths break down as −4 near town, +202 in the middle band and +3 farther away. The attacker breakdown was +114 player, +12 Gaia and +75 unknown. On 63 p3 alone, deaths rose by 134, including 133 extra player-attributed deaths. Income there fell by 11,832 and the final worker count by 17. The deaths are concentrated outside the town center. These comparisons cannot show that a particular withdrawal caused them.
+
+**Reserve** saved 85 citizens in aggregate, with losses improving on eight seeds and worsening on eight. The 52 p2 win became a cap. Two additional positions ended without military strength. Bronze was 94.9 seconds later on average and the economic advantage fell by 10,814. On 63 p3 the reserve also suffered 96 extra citizen deaths. Holding back a fixed quarter of the raiders did not reliably protect these workers.
+
+**Drops** advanced 89.3 seconds earlier on the 27 paired Bronze arrivals and gained one arrival. Both sides of seed 52 went to caps. The military exchange improved by 31,135, while the broader balance fell by 92,611. Citizens suffered 125 extra deaths and building losses rose by 80. Seed 55 p2 alone had 243 extra citizen deaths attributed to player attacks. The extra Bronze arrivals in both banks merit a safer siting test, but the current distance rule loses too much.
+
+**Combo** reduced citizen losses on 11 seeds and raised income on ten. Relative economic advantage improved by 64,009, despite worsening on nine seeds. Seed 57 contributed 46,989. One more army ended with zero strength, and one fewer economy ended with zero workers. Both sides of seed 52 reached caps. The 46 recoveries from 323 orders leave room for better routes and selection.
+
+### Do the policies work together?
+
+For a direct comparison, run `scorecard.py verified solo40 reserve combo` from the fresh bank using the script's full path. Take the earliest finish across all four games for each seat. This shortens some windows compared with each separate trial. Below are changes from the same control across 32 seats.
+
+| Policy | Citizen deaths | Income | Strength | Economic advantage | Healed / sent |
+|---|---:|---:|---:|---:|---:|
+| Solo 40 | +201 | −5,582 | +1,025,675 | +33,330 | 84 / 349 |
+| Reserve | −72 | +5,112 | −219,114 | −2,811 | 0 / 0 |
+| Combo | −132 | +9,133 | −1,052,900 | +63,717 | 42 / 294 |
+
+The combination protected workers better in aggregate. Solo 40 alone earned two additional wins (5 versus 3). In both cases three seats lost. Treat the common-window strength gap cautiously because unit upgrades and a few very large armies can dominate the sum.
+
+### Data and reproducibility
+
+- [Fresh summary](classic_night_confirmation.csv) and [paired seat results](classic_night_confirmation.positions.csv) use each trial's own matched cutoff against the control.
+- Local archives under `build/sim/classic-night/` contain the control and trial folders. Extract the matching `main-verified` or `fresh-verified` and trial archives into the same directory. Use `scorecard.py ROOT/fresh/verified ROOT/fresh/solo40 --tree ROOT/tree.csv` for a fresh comparison after extracting `method.tar.gz`. The method archive includes the pinned AI, overlays, prices and repaired and rejected timber traces. The rejected trace is diagnostic only. The historical checkpoints are under `build/sim/screen150/`. The fresh capture archive includes its checkpoint bank. Large local replay archives are excluded from Git.
+- To reproduce the original policies from source, use the experiment tools from this report with the AI from `e2dde7942f`. For the repaired timber position use the AI from `4469f82969` on both sides before applying timber to p3. Recheck against the latest engine and scripts before enabling any new strategy.
