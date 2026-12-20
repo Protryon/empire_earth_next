@@ -101,11 +101,14 @@ fn hovering_button_displays_help_banner() {
     let mut s = GameTools::new(Assets::synthetic(), sample_texts());
     s.update(Message::Hover(0, true));
     // not before the pointer has rested the form's help delay (0.8 s)
-    s.set_pointer_rest(std::time::Duration::from_millis(799));
+    s.set_pointer_rest(std::time::Duration::from_millis(799), button_rect(0, SIZE).center());
     assert!(simulator(&s).find("Create or edit a custom civilization.").is_err(), "no help before the delay");
-    s.set_pointer_rest(std::time::Duration::from_millis(800));
+    s.set_pointer_rest(std::time::Duration::from_millis(800), button_rect(0, SIZE).center());
     let mut ui = simulator(&s);
-    ui.find("Create or edit a custom civilization.").expect("help banner");
+    let text = ui.find("Create or edit a custom civilization.").expect("help banner").bounds();
+    // at the pointer (the form's mUseToolTips): 32 px below it, the text inside the banner's padding
+    let at = button_rect(0, SIZE).center();
+    assert_eq!(text.y, at.y.floor() + 32.0 + 1.0, "{text:?}");
 }
 
 // ---- Level 3: Pixels
@@ -125,7 +128,7 @@ fn pixels_plain_and_hovered() {
     let hovered = {
         let mut s = GameTools::new(Assets::synthetic(), sample_texts());
         s.update(Message::Hover(1, true));
-        s.set_pointer_rest(std::time::Duration::from_secs(5));
+        s.set_pointer_rest(std::time::Duration::from_secs(5), button_rect(1, SIZE).center());
         let mut ui = simulator(&s);
         check(&mut ui, "game_tools_hovered")
     };

@@ -645,9 +645,9 @@ fn the_help_key_follows_the_hovered_help_and_the_banner_waits_its_delay() {
     assert_eq!(s.help_key(), Some(a), "the same control keeps its key");
     s.update(Message::Hover(Some("Help B".to_owned())));
     assert_ne!(s.help_key(), Some(a), "another control starts the wait again");
-    s.set_pointer_rest(std::time::Duration::from_millis(799));
+    s.set_pointer_rest(std::time::Duration::from_millis(799), iced_core::Point::new(512.0, 384.0));
     assert!(simulator(&s).find("Help B").is_err(), "no help before the delay");
-    s.set_pointer_rest(std::time::Duration::from_millis(800));
+    s.set_pointer_rest(std::time::Duration::from_millis(800), iced_core::Point::new(512.0, 384.0));
     simulator(&s).find("Help B").expect("the banner after the delay");
     s.update(Message::Hover(None));
     assert_eq!(s.help_key(), None);

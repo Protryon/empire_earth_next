@@ -1303,6 +1303,8 @@ pub struct CivBuilderScreen {
     help: Option<HelpTarget>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
     /// The four lists' first lines shown.
     scroll: ScrollOffsets,
     /// True while Form 15 (`DialogSnapshot::Name`) has its initial all-selected text (`UIEditBox` focus highlight).
@@ -1335,12 +1337,11 @@ fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Ele
 }
 
 impl CivBuilderScreen {
-    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
-    /// depends on it.
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered medallion whose help waits (the runtime's help delay).
@@ -1348,6 +1349,8 @@ impl CivBuilderScreen {
         self.help.map(|t| t as theme::HelpKey)
     }
 
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
     pub fn set_render_scale(&mut self, scale: f32) {
         self.fonts.set_render_scale(scale);
     }
@@ -1370,6 +1373,7 @@ impl CivBuilderScreen {
             snap,
             help: None,
             pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
             scroll,
             name_all_selected,
             fonts: FontCache::default(),
@@ -1990,16 +1994,11 @@ impl CivBuilderScreen {
             layers.push(theme::place(elem, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Control 20 (828): Tooltip banner
+        // Control 20 (828): the tool tip at the pointer (the form's mUseToolTips)
         if interactive {
-            if let Some(help) = HELP_DELAY.shown(self.help_text(), self.pointer_rest) {
-                layers.push(theme::place(
-                    theme::help_banner(help, sx, sy),
-                    0.0,
-                    750.0 * sy,
-                    Length::Shrink,
-                    Length::Shrink,
-                ));
+            let at = self.help_at.at(self.help_key());
+            if let (Some(help), Some(at)) = (HELP_DELAY.shown(self.help_text(), self.pointer_rest), at) {
+                layers.push(theme::help_popup(help, sx, sy, at));
             }
         }
     }
