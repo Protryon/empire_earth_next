@@ -101,6 +101,127 @@ the idle Temple rule had more than doubled combined military strength,
 from 82,425 to 213,907. At the comparison cutoff both towns had zero
 strength. Both experiments remain outside the default strategy.
 
+## The defense at 93 minutes on the playtest map
+
+In the [updated mirror game](CLASSIC_PLAYTEST_TRIALS.md#how-the-ai-used-the-human-seat)
+on 1627443, Classic held both seats. The human log had its last sample
+at 93:30. In the simulation seat two was still in Copper
+while seat one had reached Iron.
+
+Between the samples at 93:30.056 and 95:00.002 the militia issued
+**16 group moves** to workers. Across 1,211 individual orders, 836
+repeated a recent order to a moving worker. The goal stayed the same
+432 times. The other **404** were reversals affecting **133 workers**.
+The order at 94:36.176 turned all 93 recipients around. The next one,
+4.218 seconds later, reversed 84 of 100. All group orders went to
+either (24,52) or (51,64).
+
+Seat one killed 111 workers in the same interval. Phalanxes killed 109,
+including 107 moving at death. The action field `now` records the
+worker's last action. At first hit, `doing` records 106 moving.
+These are aggregate counts. A unit moving at death could have received
+other orders between an evacuation and the killing blow.
+
+## Rechecking the Temple queue
+
+At `2a8b35ede9` Classic checks for a backlog twice, at the request
+and again when construction reaches the front of the queue. In a
+regular game an additional Temple requires every existing Temple to be
+finished, producing and holding at least one waiting order. Classic
+drops a stale order and removes its cost from the resource plan. The
+first Temple, replacement of the last Temple and Deathmatch keep their
+existing rules.
+
+The [Temple pairs](classic_retreats.positions.csv) compare `215106b205`
+with this change. On four maps with an older opponent (`09e9c10871`),
+the first changed checksums came at 92:02 on 266, 80:39 on 274 and
+129:02 on 277. Map 267 stayed identical. Both sides of every pair
+ran for 150 minutes.
+
+| Across 266, 267, 274 and 277 | Before | Recheck |
+| --- | ---: | ---: |
+| Temple starts | 18 | 8 |
+| Towns reaching Bronze | 1 | 1 |
+| Resources gathered | 307,741 | 335,891 |
+| Citizen combat deaths | 1,146 | 1,061 |
+| Within 12 tiles of town | 598 | 355 |
+| Enemy citizens killed | 107 | 176 |
+| Buildings lost | 516 | 463 |
+| Military units lost | 551 | 633 |
+| Military exchange | +15,740 | +14,315 |
+| Net production advantage | −379,524 | −337,252 |
+| Land workers left | 293 | 289 |
+| Military strength left | 23,886 | 43,288 |
+
+On 274 Temple starts fell from nine to two. The town lost 100 fewer
+citizens but had only four workers left, down from nine. Map 266 lost
+the same number of workers, with 101 fewer deaths near town. Map 277
+lost 15 more. Its last six Granaries had only one to three plots each.
+All 57 previews matched the actual planting across the four games.
+Staffing rose from 59.3% to 61.2%, while plots per site fell from 6.31
+to 5.86.
+
+Against `12ce4966ac` all 16 pairs on 280–295 had **identical checksums**.
+All 156 first plantings matched their previews, averaging 6.98 plots.
+None had fewer than four. These pairs include the full games. The
+[earlier comparison](CLASSIC_IRON_STORAGE.md#the-four-changes-on-16-maps)
+against a different control stopped each pair at its own shared sample
+and counted 141 first plantings.
+
+A save on 274 at 79:01.376, just after the second request, reproduced
+all 420 checksums through minute 85. With spending and deposit traces
+off, all 5,983 checksums to that point matched the instrumented game.
+
+## Where the Bronze savings went
+
+The [three small trials](classic_retreats.positions.csv) used the same
+two maps, 267 and 274. The control was `215106b205` in seat one, playing
+against `09e9c10871`. Each trial changed one training rule in Copper on
+land while saving the full price of Bronze. Classic normally releases
+that reserve when a required resource is short and nobody is gathering
+it. A raid can trigger the exception.
+
+- **Training queues** (`bronze_training`) extended the Stone rule to
+  either metal in Copper. Idle producers could still train citizens or
+  soldiers from savings. Further orders needed a surplus. On 267 the
+  town bought one citizen instead of three at 81:26. It still spent
+  1,075 gold on a Prophet and seven Priests in the same update.
+- **Temple budget** (`temple_gold`) required a surplus for Priests,
+  Prophets and Emissaries only. On 267 four Galleys cost 1,000 gold
+  in that update. Protecting the savings from Temple orders alone
+  left most of the gold available for other purchases.
+- **Temple and fleet** (`land_reserve`) also kept warships from using
+  the savings. The town ordered three citizens, a Spearman, a Maceman
+  and a Horseman at 81:26. It lost the game at 117:30.
+
+Each column compares both towns at the last shared sample of each
+pair. Map 274 reached 150 minutes for every policy. On 267 the shorter
+runs reduce the comparison interval for both versions.
+
+| On 267 and 274, control → trial | Training queues | Temple budget | Temple and fleet |
+| --- | ---: | ---: | ---: |
+| Cutoff on 267 | 126:30 | 150:00 | 117:30 |
+| Temple starts | 13 → 7 | 13 → 4 | 13 → 9 |
+| Resources gathered | 157,971 → 173,041 | 158,267 → 198,568 | 157,291 → 147,938 |
+| Citizen combat deaths | 683 → 660 | 693 → 574 | 659 → 631 |
+| Within 12 tiles of town | 400 → 404 | 408 → 374 | 391 → 446 |
+| Buildings lost | 257 → 252 | 308 → 213 | 240 → 287 |
+| Military units lost | 252 → 264 | 259 → 322 | 242 → 290 |
+| Military exchange | +9,480 → +10,010 | +9,420 → +11,710 | +8,010 → +8,420 |
+| Net production advantage | −144,811 → −126,220 | −187,051 → −119,436 | −130,015 → −135,182 |
+
+None reached Bronze. The training queue rule lost 267 at 126:35.
+The Temple budget alone reduced worker and building losses on **both**
+maps. On 267, 156 land workers survived instead of zero. On 274 only
+five survived, down from nine. The Temple and fleet rule lost 47 more
+buildings and gathered 9,353 fewer resources. Only the Temple budget
+advanced to testing on top of the Temple construction fix.
+
+The loss events sometimes arrive after the sample that records the
+total. The CSV omits the breakdown for player one on 274 in the Temple
+budget trial and on 267 in the Temple and fleet control. The totals
+in the table include those losses.
+
 ## Reproduce the evacuation counts
 
 Use the [local duel setup](CLASSIC_LOCAL_DUEL.md) with a simulator
@@ -152,4 +273,54 @@ for trial in keep_heading idle_clergy; do
         --incumbent "$old" --control "$base" --candidate "$out/$trial/classic_lua" \
         --seconds 9000 --jobs 2 --seeds 267 274
 done
+```
+
+For the Temple recheck, use the two opponents separately.
+
+```sh
+mkdir "$out/recheck" "$out/defense"
+git archive 2a8b35ede9 data/ai/classic_lua | tar -x -C "$out/recheck"
+git archive 12ce4966ac data/ai/classic_lua | tar -x -C "$out/defense"
+recheck="$out/recheck/data/ai/classic_lua"
+defense="$out/defense/data/ai/classic_lua"
+python3 -I tools/classic_ai/local_bank.py "$out/recheck-original" --random-civ \
+    --incumbent "$old" --control "$base" --candidate "$recheck" \
+    --seconds 9000 --jobs 4 --seeds 266 267 274 277
+python3 -I tools/classic_ai/local_bank.py "$out/recheck-later" --random-civ \
+    --incumbent "$defense" --control "$base" --candidate "$recheck" \
+    --seconds 9000 --jobs 8 --seeds $(seq 280 295)
+```
+
+Use `215106b205` as the starting point for each Bronze trial.
+
+```sh
+for trial in bronze_training temple_gold land_reserve; do
+    mkdir "$out/$trial"
+    cp -R "$base" "$out/$trial/classic_lua"
+    (cd "$out/$trial" && git apply "$patches/$trial.patch")
+    python3 -I tools/classic_ai/local_bank.py "$out/results-$trial" --random-civ \
+        --incumbent "$old" --control "$base" --candidate "$out/$trial/classic_lua" \
+        --seconds 9000 --jobs 2 --seeds 267 274
+done
+```
+
+For the 90-second window on the playtest map, instrument seat two. The
+control and diagnostic games must save at the same time so their logs
+include matching save records. The boundaries below are the exact
+timestamps of the two economy samples. Earlier moves still establish
+the previous goal and all receipts are checked through the end of play.
+
+```sh
+mkdir "$out/seat-probe" "$out/map"
+cp -R "$recheck" "$out/seat-probe/classic_lua"
+(cd "$out/seat-probe" && git apply "$patches/turn_probe.patch" "$patches/temple_probe.patch")
+play_classic_map() {
+    python3 -I tools/classic_ai/local_duel.py "$@" --seed 1627443 --resources high \
+        --opponent-civ "Byzantine Rome" --local-player-limits --seconds 5700 \
+        --incumbent "$recheck" --verify-save-at-ms 3900000
+}
+play_classic_map "$out/map/control"
+play_classic_map "$out/map/candidate" --candidate-seat 2 --candidate "$out/seat-probe/classic_lua"
+python3 -I tools/classic_ai/retreat_audit.py "$out/map" --player 2 \
+    --after-ms 5610056 --until-ms 5700002 --details
 ```

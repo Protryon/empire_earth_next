@@ -76,6 +76,52 @@ The [earlier comparison](CLASSIC_HOME_DEFENSE.md#follow-up-on-the-playtest-openi
 used the old threat query for both runs. Mixing results across the two
 simulator versions would change the player-one economy too.
 
+### How the AI used the human seat
+
+The [four games](classic_playtest_seats.positions.csv) put the old
+(`09e9c10871`) and updated (`2a8b35ede9`) scripts in both seats. Each
+game started in Prehistoric on the same map. Seat one used Expansionism,
+all six spear bonuses, ordinary fog and real garrison costs. Seat two
+used Byzantine Rome. The original human game is a reference for the
+opening and the economy. The human made different decisions and played
+on an older simulator.
+
+| Seat one / seat two | Seat one Copper | Seat one Bronze | Gathered at 93:30, one / two | Land workers at 93:30, one / two | Army at 93:30, one / two |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Human / original AI | 41:17 | 76:50 | 57,465 / 26,696 | 146 / 4 | 60 / 0 |
+| Old / old | 50:23 | 78:34 | 33,084 / 52,170 | 77 / 186 | 59 / 55 |
+| Old / updated | 70:24 | — | 28,393 / 47,037 | 49 / 207 | 14 / 29 |
+| Updated / old | 45:48 | 66:09 | 60,909 / 25,549 | 221 / 57 | 60 / 35 |
+| Updated / updated | 56:13 | 71:55 | 54,336 / 43,876 | 174 / 175 | 140 / 8 |
+
+The human reached Copper first and had nearly wiped out the opponent by
+the last complete sample. In that seat Classic reached Bronze earlier
+against both opponents. It gathered 6.0% more than the human against
+the old scripts and 5.4% less against the updated scripts. It used many
+more workers. At 93:30 the human had gathered 10,778 iron, compared
+with 8,230 and 9,017 in the two updated runs.
+
+At minute 60 the iron gap had two sources. The human had put about 612
+worker-minutes into iron at 7.23 iron per worker-minute. Classic had
+462.7 at 5.36 and 582.2 at 6.25. These estimates average the assignments
+at the ends of each 30-second interval. The AI received the storage
+bonus on 129 of 131 and 190 of 192 iron deliveries. The human ordered
+Hafts at 18:54. Classic ordered it at 78:31 against the old opponent and
+never ordered it against the updated one. This comparison cannot separate
+the effects of technology, travel and interruptions.
+
+In the updated mirror game, seat one reached Iron at 92:07. Between the
+93:30 and 95:00 samples it killed 111 land citizens. Phalanxes killed
+109 of them, including 107 who were moving. Seat two fell from 175 to
+70 land workers. This happened after the human game's last shared sample.
+All four simulations reached the limit. The CSV includes both sample
+times. Epoch times, `result` and the `cap_*` fields refer to the whole
+game in either row.
+
+With the old scripts in seat one, the updated defender reproduced all
+6,685 checksums from the earlier defense comparison. Reloading the
+updated mirror game at 65:00.495 reproduced all 2,107 remaining checksums.
+
 ### Check the preview against actual plots
 
 The current `--fields` report pairs each prediction with the next
@@ -408,22 +454,26 @@ python3 -I tools/classic_ai/local_bank.py "$out/defense-check" \
     --report-only --at-seconds 5400 --seeds $(seq 264 279)
 ```
 
-To check the map from the playtest, use the original game log as
-the reference for its civilization bonuses. In the following example
-the latest scripts defend on the second run. The control uses the
-playtest scripts in both seats.
+To check the [four seat combinations](#how-the-ai-used-the-human-seat),
+continue with the same `out` and `old`. The reference log checks the
+starting positions and civilizations. Omit the `--reference` argument
+and its path if the private log is unavailable.
 
 ```sh
-python3 -I tools/classic_ai/local_duel.py "$out/replay-before" \
-    --seed 1627443 --reference "$HOME/game-2.log" --resources high \
-    --opponent-civ "Byzantine Rome" --local-player-limits --seconds 5700 \
-    --incumbent "$old"
-python3 -I tools/classic_ai/local_duel.py "$out/replay-after" \
-    --seed 1627443 --reference "$HOME/game-2.log" --resources high \
-    --opponent-civ "Byzantine Rome" --local-player-limits --seconds 5700 \
-    --incumbent "$old" --candidate-seat 2 --candidate data/ai/classic_lua \
+mkdir "$out/updated"
+git archive 2a8b35ede9 data/ai/classic_lua | tar -x -C "$out/updated"
+updated="$out/updated/data/ai/classic_lua"
+play_classic_seats() {
+    python3 -I tools/classic_ai/local_duel.py \
+        --seed 1627443 --reference "$HOME/game-2.log" --resources high \
+        --opponent-civ "Byzantine Rome" --local-player-limits --seconds 5700 "$@"
+}
+play_classic_seats "$out/old_old" --incumbent "$old"
+play_classic_seats "$out/old_new" --incumbent "$old" --candidate-seat 2 --candidate "$updated" \
     --verify-save-at-ms 2700000
-python3 -I tools/game_log.py "$out/replay-after/game.log" --fields
+play_classic_seats "$out/new_old" --incumbent "$updated" --candidate-seat 2 --candidate "$old"
+play_classic_seats "$out/new_new" --incumbent "$updated" --verify-save-at-ms 3900000
+python3 -I tools/game_log.py "$out/old_new/game.log" --fields
 ```
 
 For the siege checks, `--baseline` allows an incomplete defense and

@@ -399,6 +399,9 @@ than a citizen or fishing boat. The town lost 277 citizens within
 12 tiles during minutes 120–140. The [evacuation audit](CLASSIC_RETREATS.md)
 tracks which workers were repeatedly sent in opposite directions
 and checks the demand for Temples while these towns were under attack.
+On 274 a request for a second Temple stayed in the queue for 29 minutes.
+[Rechecking that request](CLASSIC_RETREATS.md#rechecking-the-temple-queue)
+cut starts from nine to two on this map.
 
 ## Paying for training while saving for Copper
 

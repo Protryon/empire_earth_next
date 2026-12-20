@@ -15,8 +15,10 @@ The [later trials](CLASSIC_PLAYTEST_TRIALS.md) cover the replay after
 correcting the threat filter, predicted and actual plantings, and
 defense against a wider range of siege attacks. The [iron and home defense
 follow-up](CLASSIC_IRON_STORAGE.md) checks how often Classic returns to
-a blocked mine and what survives under sustained pressure. Results below
-retain the simulator and scripts used for each comparison.
+a blocked mine and what survives under sustained pressure. The
+[evacuation and Temple tests](CLASSIC_RETREATS.md) trace worker orders
+and training expenses during large attacks. Results below retain the
+simulator and scripts used for each comparison.
 
 ## Results at a glance
 
@@ -34,12 +36,16 @@ uses other maps, random civilizations and Low resources.
 | 40:32 · Iron storage | Prefer an edge of the mine and change tiles after a stalled foundation. | The mean iron drop distance on the playtest map fell from 3.58 to 1.29 tiles. The retry alone had little effect on average distance across the new maps. |
 | 54:58 and 79:14 · Cramped and coastal farms | Check how many fields can grow at each site. | The first five Granaries on the playtest map went from 2, 3, 1, 5, 4 plots to 8, 7, 8, 7, 7. |
 | Vacant farms | Send workers back to safe, empty fields. | Staffing on that map rose from 74.8% to 95.1%. |
-| 58:47 · Excess Temples | Require a production backlog to justify a second Temple. | Starts fell from six to one in the comparison. The AI started two in the human game. |
+| 58:47 · Excess Temples | Require a production backlog when requesting and starting another Temple. | Starts fell from six to one in the comparison. The AI started two in the human game. |
 | 70:36 and 71:23 · Close and distant defense | Prioritize work sites near town. Delay new raids against an equal or stronger force at home. | Citizen combat deaths on that map fell from 54 to 17. The army still struggled under sustained pressure on other maps. |
 | 85:22 · Siege | Prefer cavalry, use ranged troops against screened guns and keep melee fighters on escorts. | Defenders destroyed 224 of 234 Catapults in [72 scripted attacks](CLASSIC_PLAYTEST_TRIALS.md#scripted-attacks). |
 
 Food income rose 7.2% and total resources gathered fell 9.4% on the
 playtest map. Bronze came 22 minutes earlier, at 70:13 compared with 92:47.
+In [four games on that map](CLASSIC_PLAYTEST_TRIALS.md#how-the-ai-used-the-human-seat),
+the AI in the human seat gathered 60,909 against the old opponent and
+54,336 against the updated one by 93:30. The human had gathered 57,465
+and left the opponent with four land workers.
 The older [95-minute](#follow-up-on-the-playtest-opening) and
 [150-minute](#both-releases-together-over-150-minutes) checks below
 predate the threat filter fix.
@@ -124,8 +130,11 @@ their usual priority. A gold shortage alone leaves this rule inactive.
 
 Outside Deathmatch, population growth alone stops asking for Temples
 after the first one. Additional capacity is possible when every existing
-Temple is built, producing and has another order queued. The usual
-building counts and affordability checks still apply.
+Temple is built, producing and has another order queued. Classic
+[checks again before construction](CLASSIC_RETREATS.md#rechecking-the-temple-queue).
+It removes an obsolete request and releases its cost from the budget.
+The first Temple and replacements for a lost last Temple remain
+eligible. The usual building counts and affordability checks still apply.
 
 ### Choose a Granary and finish its fields
 

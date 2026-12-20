@@ -83,10 +83,16 @@ def orders(lines, player):
         yield ms, (int(receipt["a"]), int(receipt["b"])), roster
 
 
-def summarize(moves, details=False):
+def summarize(moves, details=False, *, after_ms=None, until_ms=None):
+    """Count orders in (after_ms, until_ms], keeping prior movement history."""
     previous, affected, rows = {}, set(), []
     counts = Counter(orders=0, workers=0, repeated=0, moving=0, same_goal=0, reversals=0, max_reversals=0)
     for ms, goal, roster in moves:
+        if after_ms is not None and ms <= after_ms:
+            previous.update((unit, (ms, goal)) for unit in roster)
+            continue
+        if until_ms is not None and ms > until_ms:
+            continue  # Still validate every receipt through the end of the game.
         counts["orders"] += 1
         counts["workers"] += len(roster)
         turns = 0
@@ -122,7 +128,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pair", type=Path, help="seed folder with control and candidate games")
     parser.add_argument("--player", type=int, default=1)
+    parser.add_argument("--after-ms", type=int, help="count orders strictly after this game time")
+    parser.add_argument("--until-ms", type=int, help="count orders through this game time, inclusive")
     parser.add_argument("--details", action="store_true", help="include each confirmed retreat")
     args = parser.parse_args()
+    if args.after_ms is not None and args.until_ms is not None and args.after_ms >= args.until_ms:
+        parser.error("--after-ms must be earlier than --until-ms")
     log = check_pair(args.pair)
-    print(json.dumps(summarize(orders(game_log.path_lines(log), args.player), args.details)))
+    moves = orders(game_log.path_lines(log), args.player)
+    print(json.dumps(summarize(moves, args.details, after_ms=args.after_ms, until_ms=args.until_ms)))

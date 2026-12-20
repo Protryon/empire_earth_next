@@ -51,6 +51,21 @@ class RetreatAuditTests(unittest.TestCase):
         self.assertEqual(result, dict(orders=4, workers=12, repeated=6, moving=5, same_goal=1,
                                       reversals=2, max_reversals=1, workers_reversed=1))
 
+    def test_count_only_orders_between_samples_and_keep_the_previous_goal(self):
+        moves = [
+            (1000, (0, 2), {1: (3, 2, "move"), 2: (3, 3, "move")}),
+            (9000, (7, 2), {1: (2, 2, "move")}),
+            (9001, (0, 2), {1: (3, 2, "move")}),
+        ]
+        result = audit.summarize(moves, details=True, after_ms=1000, until_ms=9000)
+        self.assertEqual(result["moves"], [dict(ms=9000, goal=(7, 2), workers=1, reversals=1)])
+        self.assertEqual(result["workers_reversed"], 1)
+        self.assertEqual(audit.summarize(moves, after_ms=9001)["orders"], 0)
+
+    def test_window_still_checks_later_receipts(self):
+        with self.assertRaisesRegex(ValueError, "missing militia.path"):
+            audit.summarize(audit.orders(trace()[:-1], 1), until_ms=79)
+
     def test_only_extra_probe_lines_may_differ(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
