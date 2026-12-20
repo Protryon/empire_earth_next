@@ -130,6 +130,44 @@ the remaining game still fell from −2,188 to −6,472 in that isolated
 branch. Fixing the route establishes a movement improvement. The
 downstream economic impact needs a separate comparison.
 
+## Combined changes in full games
+
+Each of the 11 Small Continental seeds was played in both positions
+against the original AI. The [initial policy](classic_raid_initial.csv)
+added fleet rally and routing to the land changes. The
+[shipped policy](classic_raid_fixes.csv) also checked fleet destinations,
+preserved patrol progress and cleared the dock. The [initial positions](classic_raid_initial.positions.csv)
+and [shipped positions](classic_raid_fixes.positions.csv) share identical
+controls. These comparisons hold the simulator at `a6bfc4cdcd`.
+All 29,528 resumed control checksums matched, and the observer reproduced
+all 67,892 uninterrupted control ticks. Every position reached the
+90-minute cap.
+
+| Total across 22 positions | Original | Initial | Shipped |
+| --- | ---: | ---: | ---: |
+| Citizen deaths to towers | 124 | 40 | 27 |
+| Land soldier deaths to towers | 386 | 260 | 278 |
+| Rapid stops while still retreating | 75 | 0 | 0 |
+| Tower deaths within 30 seconds of fleeing | 62/75 | 20/82 | 30/91 |
+| Active raid worker kills | 271 | 377 | 338 |
+| Fleet tasks reached | 16/57 | 31/90 | 34/58 |
+| Fleet tasks replaced | 26 | 45 | 8 |
+| Fleet moves with an area mismatch | 2,464 | 4 | 6 |
+| Workers killed by ships | 51 | 38 | 113 |
+| Fishing boats killed by ships | 263 | 211 | 226 |
+| Buildings lost | 199 | 200 | 164 |
+
+The retreat denominators count complete 30-second windows. A window
+can contain multiple deaths. No mine warning triggered a response raid
+in this set. The separate seed 30 replay above tests direct assaults.
+
+The shipped policy improved the economic balance on seven seeds and
+lost ground on four. The median change was +2,437 per seed. The total
+of +6,144 falls to −15,071 without seed 30 and rises to +39,529 without
+seed 51. The initial policy gained +11,991 in total and +58 without
+its best seed. These games support a reduction in tower losses and
+more completed fleet tasks. The economic effect remains uncertain.
+
 ## Fleet orders in live games
 
 The [fleet report](classic_raid_fleets.csv) uses both Classic seats with
