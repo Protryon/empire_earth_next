@@ -291,6 +291,9 @@ do
     reachable, defended = true, true
     assert(not step() and not t.answered, "tower behind eight unarmed buildings")
     defended = false
+    view.army_strength, view.threat_strength = 9600, 12000
+    assert(not step() and not t.answered and #pool.units == 16, "keep the warning pending during a stronger home raid")
+    view.threat_strength = 0
     local raid = step()
     assert(raid.same_land and raid.target == 3 and #raid.units == 14 and #pool.units == 2 and t.answered)
     raid.state = "arrived"
