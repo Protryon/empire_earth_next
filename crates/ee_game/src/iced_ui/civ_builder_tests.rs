@@ -386,6 +386,40 @@ fn clicking_upgrades_emits_buy_and_return_messages() {
 }
 
 #[test]
+fn bonus_highlight_follows_the_pointer_in_the_game_overlay() {
+    use iced_core::renderer::Headless;
+
+    // Simulator::snapshot supplies its own redraw event. Exercise the game's frame loop instead.
+    let screen = screen_with(DialogSnapshot::None);
+    let mut session = ee_iced::overlay::Session::default();
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let available = control_rect(RECT_AVAILABLE_LIST, SIZE);
+    let purchased = control_rect(RECT_PURCHASED_LIST, SIZE);
+    // Both lists start with a category and one unselected bonus. Sample the indent before its label.
+    let bonus = |list: Rectangle| Point::new(list.center_x(), list.y + 24.0);
+    let mut draw = |pointer| {
+        let layer = ee_iced::Layer { key: FORM_CIV_BUILDER, initial_focus: None, element: screen.view::<Cpu>(SIZE) };
+        let messages =
+            session.run(&mut renderer, SIZE, pointer, vec![layer], &mut iced_core::clipboard::Null, |_, _| ());
+        assert!(messages.is_empty(), "hover must not buy or return a bonus");
+        let pixels = renderer.screenshot(Size::new(SIZE.width as u32, SIZE.height as u32), 1.0, Color::BLACK);
+        [available, purchased].map(|list| {
+            let i = (bonus(list).y as usize * SIZE.width as usize + list.x as usize + 5) * 4;
+            [pixels[i], pixels[i + 1], pixels[i + 2]]
+        })
+    };
+    let plain = draw(Point::ORIGIN);
+    let right = draw(bonus(available));
+    assert_ne!(right[0], plain[0], "the available bonus lights up");
+    assert_eq!(right[1], plain[1]);
+    assert_eq!(draw(bonus(available)), right, "the highlight survives a frame without input");
+    let left = draw(bonus(purchased));
+    assert_eq!(left[0], plain[0]);
+    assert_ne!(left[1], plain[1], "the purchased bonus lights up");
+    assert_eq!(draw(Point::new(purchased.center_x(), purchased.y + 8.0)), plain, "leaving for the header");
+}
+
+#[test]
 fn clicking_medallion_buttons_and_hovering_emit_expected_messages() {
     let s = screen_with(DialogSnapshot::None);
     let probed = probed_keys(&s);

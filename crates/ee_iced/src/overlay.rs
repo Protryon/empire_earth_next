@@ -197,7 +197,7 @@ impl<K: Copy + PartialEq> Session<K> {
             let cache = self.caches.iter().position(|(k, _)| *k == layer.key).map(|at| self.caches.swap_remove(at).1);
             let new_layer = cache.is_none();
             let mut ui = UserInterface::build(layer.element, logical, cache.unwrap_or_default(), renderer);
-            let cursor = if Some(index) == top {
+            let (cursor, composition) = if Some(index) == top {
                 if let Some(id) = layer.initial_focus.filter(|_| new_layer) {
                     ui.operate(renderer, &mut iced_core::widget::operation::focusable::focus::<()>(id.into()));
                 }
@@ -215,6 +215,12 @@ impl<K: Copy + PartialEq> Session<K> {
                     ui.update(&run, cursor, renderer, clipboard, &mut messages);
                     start = end;
                 }
+                // iced 0.14 buttons set their visual status only on RedrawRequested. The view is
+                // rebuilt every frame, even when the mouse is still. Keep a synthetic click at its
+                // own position until the next frame restores the game pointer.
+                let cursor = mouse::Cursor::Available(self.last_cursor.unwrap_or(pointer));
+                let redraw = Event::Window(iced_core::window::Event::RedrawRequested(iced_core::time::Instant::now()));
+                let (state, _) = ui.update(&[redraw], cursor, renderer, clipboard, &mut messages);
                 let mut probe = Probe::default();
                 ui.operate(renderer, &mut probe);
                 self.probed = probe.found;
@@ -222,18 +228,11 @@ impl<K: Copy + PartialEq> Session<K> {
                 ui.operate(renderer, &mut focus);
                 self.text_focused = focus.focused;
                 self.focusable_bounds = focus.focusable_bounds;
-                mouse::Cursor::Available(pointer)
+                // TextInput reports its pending composition and caret on the same redraw.
+                (cursor, self.composing.is_some().then_some(state))
             } else {
                 // under the top layer: no input, no hover
-                mouse::Cursor::Unavailable
-            };
-            // TextInput publishes its uncommitted text and caret only on a redraw request.
-            // Ask the focused layer while composing, including frames between keystrokes.
-            let composition = if Some(index) == top && self.composing.is_some() {
-                let redraw = Event::Window(iced_core::window::Event::RedrawRequested(iced_core::time::Instant::now()));
-                Some(ui.update(&[redraw], cursor, renderer, clipboard, &mut messages).0)
-            } else {
-                None
+                (mouse::Cursor::Unavailable, None)
             };
             let style = iced_core::renderer::Style { text_color: Color::WHITE };
             ui.draw(renderer, &Theme::Dark, &style, cursor);

@@ -48551,3 +48551,15 @@ first, its stack walk can fault again before ASan can resolve the original acces
   C++ translation units, `layout_gen.py` writes an empty record table. Using a 5,870-record x64 cache from
   `build/boot/selftest/x64/layout/layout.json` in the main checkout let all 46 Windows self-tests pass.
   The Rust game fixtures and LAN captures do not use those C++ offsets.
+
+## Civ Builder bonus hover on Windows (2026-12-20)
+
+- The custom medallions lit up, but neither bonus list did. The stock iced 0.14 button sets its visual
+  status on `RedrawRequested`. The game rebuilt the view every frame and sent that event only during
+  text composition. Send it to the top layer after the input batch, with the same cursor used for the
+  last event. A stationary pointer must keep lighting the row.
+- `iced_test::Simulator::snapshot` supplies its own redraw and hid this problem. The regression test
+  drives `ee_iced::overlay::Session` and checks pixels in both lists, on a stationary frame and after
+  leaving for a header. In a 1382×866 game with the 4× pack, the first bonus changed 0 of 744 sampled
+  pixels before the fix and 704 after it. All 744 matched the original row again on leaving. The menu
+  checks at both texture settings also bought and returned the bonus and recovered the same totals.
