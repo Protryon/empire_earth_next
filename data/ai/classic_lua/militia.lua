@@ -342,33 +342,44 @@ end
 local MOUNTED = {[14] = true, [15] = true, [19] = true, [41] = true}
 local SWORD_LINE = 4
 
+-- After repeated failed approaches, give other visible guns priority.
+-- If only the blocked one remains, try a shot from at least three tiles.
+local RANGED_REACH = 300
+
 local function siege_target(x, y, previous, blocked)
-    local target, best
+    local target, best, screened
     for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, SIEGE_RANGE}}) do
         local u = R.unit(id)
-        local skip = blocked and blocked.id == id and u and blocked.hp == u.hp
-        if not skip and u and not u.inside and siege_weapon(u) and ai.reach(x, y, u.x, u.y) then
-            if id == previous then return u end
-            local d = R.d2(x, y, u.x, u.y)
-            if not best or d < best or (d == best and id < target.id) then
-                target, best = u, d
+        if u and not u.inside and siege_weapon(u) and ai.reach(x, y, u.x, u.y) then
+            if blocked and blocked.id == id and blocked.hp == u.hp then
+                screened = u
+            elseif id == previous then
+                return u, false
+            else
+                local d = R.d2(x, y, u.x, u.y)
+                if not best or d < best or (d == best and id < target.id) then
+                    target, best = u, d
+                end
             end
         end
     end
-    return target
+    if target then return target, false end
+    return screened, true
 end
 
--- If the line collapses, use an idle local producer for at most one
--- pair per 90 seconds. Keep normal production and epoch reserves intact.
-local function reinforce(view, memory, target)
-    if view.time < (memory.siege_relief or 0) then return end
-    memory.siege_relief = view.time + 6000
+-- At most two ordinary replacements and one ranged specialist every
+-- 90 seconds, from idle producers, subject to normal epoch reserves.
+local function reinforce(view, memory, target, ranged)
+    local timer = ranged and "siege_ranged" or "siege_relief"
+    if view.time < (memory[timer] or 0) then return end
+    memory[timer] = view.time + 6000
     local U = require("classic_lua.units")
     local best, producer, priority, power
     for _, c in ipairs(view.costs or {}) do
         if c.military and not c.building then
             local k, tech = ai.class(c.type), U.class_tech(view, c.type)
             if k and k.domain == "land" and k.category == "soldier" and (k.speed or 0) > 0 and (k.attack or 0) > 0
+                and (not ranged or (k.range or 0) >= RANGED_REACH)
                 and not siege_weapon(k) and not k.converts and not k.medic and tech and tech.producible and not tech.obsolete
                 and ai.can_hurt(c.type, target.type) and U.can_afford(view, memory, U.cost(c.type), 1, c.type) then
                 local rank = MOUNTED[k.family] and 3 or k.ai_kind == SWORD_LINE and 2 or 1
@@ -386,10 +397,10 @@ local function reinforce(view, memory, target)
         end
     end
     if not best then return end
-    local count = U.can_afford(view, memory, U.cost(best), 2, best) and 2 or 1
+    local count = not ranged and U.can_afford(view, memory, U.cost(best), 2, best) and 2 or 1
     local code, _, n = ai.train(producer, best, count)
     if code == "ok" and (n or 0) > 0 then
-        memory.siege_relief = view.time + 90000
+        memory[timer] = view.time + 90000
         print(string.format("classic_lua siege.relief type=%s sent=%d", best, n))
     end
 end
@@ -402,16 +413,17 @@ function M.counter_siege(view, memory)
     memory.next_siege_check = view.time + 3000
     local blocked = memory.siege_blocked
     if blocked and view.time >= blocked.retry then memory.siege_blocked = nil end
-    local target = siege_target(x, y, memory.siege_target, memory.siege_blocked)
+    local target, ranged = siege_target(x, y, memory.siege_target, memory.siege_blocked)
     memory.siege_target = target and target.id or nil
     if not target then return end
 
     local troops = ai.units{category = "soldier", near = {target.x, target.y, SIEGE_RANGE}}
-    if #troops < 4 then reinforce(view, memory, target) end
+    if #troops < 4 and not ranged then reinforce(view, memory, target) end
     local available = {}
     for _, id in ipairs(troops) do
         local u = R.unit(id)
-        if u and not u.inside and (u.attack or 0) > 0 and (u.speed or 0) > 0 and not siege_weapon(u) then
+        if u and not u.inside and (u.attack or 0) > 0 and (u.speed or 0) > 0
+                and (not ranged or (u.range or 0) >= RANGED_REACH) and not siege_weapon(u) then
             local mounted = MOUNTED[R.class_of(u.type).family] == true
             local d = R.d2(u.x, u.y, target.x, target.y)
             local free = u.action ~= "attack" or u.target == target.id or mounted or (#troops >= 5 and d <= 9)
@@ -420,7 +432,10 @@ function M.counter_siege(view, memory)
             end
         end
     end
-    if #available == 0 then return end
+    if #available == 0 then
+        if ranged then reinforce(view, memory, target, true) end
+        return
+    end
     table.sort(available, function(a, b)
         if a.mounted ~= b.mounted then return a.mounted end
         if a.travel ~= b.travel then return a.travel < b.travel end

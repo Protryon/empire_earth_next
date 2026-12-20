@@ -952,7 +952,8 @@ function M.nearest_dock(unit)
     return best
 end
 
--- the farms: GetIdleFarms (built, nobody working) / GetUnfinishedFarms
+-- Count only fields that workers can return to safely. Use this same
+-- list to assign gatherers and builders when the raid has passed.
 function M.farms(memory, built, max)
     local out = {}
     local farm = memory.civ ~= nil and memory.civ.farm_type or C.farm
@@ -962,7 +963,8 @@ function M.farms(memory, built, max)
         end
         local u = M.unit(id)
         if u ~= nil and u.built == built then
-            if not built or M.gatherers(u.id) == 0 then
+            if (not built or M.gatherers(u.id) == 0) and not M.danger_at(memory, u.x, u.y)
+                    and not M.enemy_near(u.x, u.y) then
                 out[#out + 1] = u
             end
         end

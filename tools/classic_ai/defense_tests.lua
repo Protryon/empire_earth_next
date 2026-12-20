@@ -184,6 +184,36 @@ assert(#trained == 1)
 respond(m, 102000)
 assert(#trained == 2)
 
+-- Give the other guns priority when a rider has failed to make contact.
+-- For the last screened gun, switch to an archer instead of resending it.
+class("archer", 8, 6)
+classes.archer.range = 400
+add(13, "archer", 14, 10).range = 400
+troops, raiders, m = {5,13}, {11}, fresh(10)
+records[5].action, records[5].target = "idle", nil
+m.siege_relief = 90000
+m.siege_blocked = {id=11, hp=records[11].hp, retry=30000}
+assert(respond(m, 0) == "13>11" and #trained == 2)
+raiders, troops = {11,12}, {5}
+assert(respond(m, 3000) == "5>12")
+raiders = {}
+assert(respond(m, 6000) == "" and not m.siege_target)
+raiders = {11}
+view.costs[3] = {type="archer", military=true}
+local ranged = 0
+function ai.train(id, kind, n)
+    assert(id == 22 and kind == "archer" and n == 1)
+    ranged = ranged + n
+    return "ok", nil, n
+end
+affordable = false
+assert(respond(m, 9000) == "" and ranged == 0)
+affordable = true
+assert(respond(m, 15000) == "" and ranged == 1)
+assert(respond(m, 21000) == "" and ranged == 1)
+records[11].hp = 80
+assert(respond(m, 24000) == "5>11", "resume melee when the target takes damage")
+
 -- Look up the real local patrol function without exporting a test API.
 for _, name in ipairs({"lib.groups", "lib.navy", "classic_lua.ferry", "lib.tactics"}) do
     package.loaded[name] = {}
