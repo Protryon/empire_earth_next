@@ -1,0 +1,12 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -216,5 +216,8 @@
+         if resource and #lists[resource] > workers then
+             local t = tech(view, id)
+-            if t and not t.researched and t.producible and U().can_afford(view, memory, t.cost, 1, nil) then
++            if t and not t.researched and t.producible
++                and view.stock.wood >= (t.cost.wood or 0) + 100
++                and view.stock.food >= (t.cost.food or 0) + 150
++                and U().can_afford(view, memory, t.cost, 1, nil) then
+                 for _, p in ipairs(t.producers) do
+                     if U().count(p) > 0 then

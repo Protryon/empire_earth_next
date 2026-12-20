@@ -43,9 +43,10 @@ def snapshots(samples, start, end, seat):
     return result
 
 
-def position(folder, name, game, seat, end, prices):
+def position(folder, name, game, seat, end, prices, *, samples=None):
     path = folder / name
-    samples = json.loads((path / "report.json").read_text())["samples"]
+    if samples is None:
+        samples = json.loads((path / "report.json").read_text())["samples"]
     with (path / "trace").open(errors="replace") as lines:
         sides = exchange.inspect(lines, end, prices)
     score = exchange.balance(sides[seat], sides[5 - seat])

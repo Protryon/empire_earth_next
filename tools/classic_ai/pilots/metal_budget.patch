@@ -1,0 +1,11 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -393,5 +393,7 @@
+     end
+     update_pending(rs)
+-    if rs.enabled and view.epoch >= 3 and view.time >= (rs.next_mining or 0) then
++    -- Mining upgrades cost food and wood. Test that budget even if the
++    -- normal research manager is waiting for gold.
++    if view.epoch >= 3 and view.time >= (rs.next_mining or 0) then
+         -- Keep ordinary purchases on the existing timer. Recheck an unfilled
+         -- mining need at most once per tree refresh, then wait five minutes.

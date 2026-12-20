@@ -77,10 +77,47 @@ do
 end
 
 do
+    local mod,m,rs,v=init("queued")
+    local start=#orders
+    local production={producing={[2]=1307},queued={{4091,1308}}}
+    ai.get=function() return production end
+    rs.ids[1]={1307,1308}
+    mod.update(v,m)
+    assert(#orders==start and #rs.ids[1]==2)
+    production.queued[1][2]=nil
+    v.time=v.time+1000
+    mod.update(v,m)
+    assert(#orders==start+1 and orders[#orders]==1308)
+    production.producing[2]=nil
+    v.time=v.time+1000
+    mod.update(v,m)
+    assert(#orders==start+2 and orders[#orders]==1307 and #rs.ids[1]==0)
+end
+
+do
     local mod,m,rs,v=init("paid")
     rs.next_time,rs.candidates=0,{4091}
     mod.update(v,m)
     assert(rs.ids[4][1]==4091, "zero stock of a free ingredient should not block research")
+end
+
+do
+    local mod,m,rs,v=init("allowed")
+    local allowed=false
+    local start=#orders
+    ai.tech_allowed=function(id) assert(id==1307) return allowed end
+    rs.ids[1]={1307,4091}
+    mod.update(v,m)
+    assert(#orders==start+1 and orders[#orders]==4091 and rs.ids[1][1]==1307)
+    allowed=true
+    v.time=v.time+1000
+    mod.update(v,m)
+    assert(#orders==start+2 and orders[#orders]==1307 and #rs.ids[1]==0)
+    v.epoch,rs.epoch=1,1
+    ai.tech_allowed=function() error("opening should not touch the new binding") end
+    rs.ids[1]={1307}
+    mod.update(v,m)
+    assert(#orders==start+3)
 end
 
 do
@@ -89,6 +126,53 @@ do
     m.rm.lists.iron={1,2,3,4,5,6,7,8}
     mod.update(v,m)
     assert(rs.ids[4][1]==4092 and #rs.candidates==1 and rs.candidates[1]==4091)
+end
+
+do
+    local mod,m,rs,v=init("fast_metals")
+    rs.candidates={4091,4092}
+    m.rm.lists.gold={1,2,3,4,5,6,7}
+    mod.update(v,m)
+    assert(rs.next_mining==130000 and #rs.ids[4]==0)
+    m.rm.lists.gold[8]=8
+    v.time=129999
+    mod.update(v,m)
+    assert(#rs.ids[4]==0)
+    v.time=130000
+    mod.update(v,m)
+    assert(rs.ids[4][1]==4091 and rs.next_mining==430000 and rs.next_time==9000000)
+end
+
+for _, name in ipairs({"metal_budget","metal_surplus"}) do
+    local mod,m,rs,v=init(name)
+    rs.enabled,rs.candidates=false,{4091}
+    m.rm.lists.gold={1,2,3,4,5,6,7,8}
+    v.stock.food=300
+    mod.update(v,m)
+    if name=="metal_surplus" then
+        assert(#rs.ids[4]==0)
+        v.time,v.stock.wood=130000,150
+        mod.update(v,m)
+    end
+    assert(rs.ids[4][1]==4091 and rs.next_time==9000000)
+end
+
+do
+    local mod,m,rs,v=init("metal_hold")
+    local start=#orders
+    rs.enabled,rs.candidates=false,{4091}
+    m.rm.lists.gold={1,2,3,4,5,6,7,8}
+    v.stock.food,v.stock.wood=300,150
+    mod.update(v,m)
+    assert(rs.ids[4][1]==4091 and rs.mining_request[4091])
+    -- The building manager spent part of the surplus during the previous step.
+    v.time,v.stock.wood=101000,149
+    rs.ids[4][2]=4092
+    mod.update(v,m)
+    assert(#orders==start+1 and orders[#orders]==4092 and rs.ids[4][1]==4091)
+    v.time,v.stock.wood=102000,150
+    mod.update(v,m)
+    assert(#orders==start+2 and orders[#orders]==4091 and not rs.mining_request[4091])
 end
 
 do
@@ -103,6 +187,17 @@ do
     assert(site({epoch=2},{10,20},10)==10)
     units[30].px,units[30].amount=2500,0
     assert(site({epoch=2},{10,20},10)==10)
+end
+
+do
+    local site=block("safe_mine","civ","local function mine_site","local function choose_garrison",{R=R},"mine_site")
+    units[30].amount=100
+    R.danger_at=function(m,x,y) assert(x==21 and y==1) return m.exposed end
+    R.enemy_near=function() return false end
+    assert(site({epoch=2},{exposed=true},{10,20},10)==10)
+    assert(site({epoch=2},{exposed=false},{10,20},10)==20)
+    R.enemy_near=function() return true end
+    assert(site({epoch=2},{exposed=false},{10,20},10)==10)
 end
 
 do

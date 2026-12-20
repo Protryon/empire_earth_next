@@ -2,7 +2,6 @@
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
-import os
 from pathlib import Path
 import re
 import shutil
@@ -89,8 +88,6 @@ def check_bank(args):
 
 def extension(base, key, minutes, names):
     """Reuse a completed window only for the same bank, duration and exact scripts."""
-    if not key:
-        return None
     if not re.fullmatch(rf"{minutes}m-\d+(?:-\d+)*", key) or key == base.name:
         raise ValueError("--extend needs another window in this bank with the same duration")
     previous = base.parent / key
@@ -108,16 +105,18 @@ def extension(base, key, minutes, names):
     return previous
 
 
-def replay(args, base, job, stage, previous=None):
+def replay(args, base, job, stage, previous=()):
     row, policy, seat = job
     seed = row["seed"]
     source = args.root / str(seed)
     out = base / policy / (f"{seed}-p{seat}" if seat else str(seed))
     scripts = base / policy / f"p{seat}" if seat else args.root / "control"
-    if previous and not out.exists():
-        saved = previous / policy / out.name
-        if (saved / "score.json").is_file():
-            shutil.copytree(saved, out)
+    if not out.exists():
+        for prior in previous:
+            saved = prior / policy / out.name
+            if (saved / "score.json").is_file():
+                shutil.copytree(saved, out)
+                break
     cached = (out / "score.json").is_file()
     if cached:
         result = copper.read_result(out)
@@ -142,27 +141,65 @@ def replay(args, base, job, stage, previous=None):
             raise ValueError(f"inconsistent cached score in {out}")
     else:
         copper.write(out / "score.json", game)
-    print(policy, out.name, result["outcome"], ticks or "", "reused" if cached else "played", flush=True)
+    mode = "reused" if cached else "played"
+    checked = f" {ticks} ticks" if ticks else ""
+    sys.stdout.write(f"{policy} {out.name} {result['outcome']}{checked} {mode}\n")
+    sys.stdout.flush()
     return game
 
 
-def paired_report(base, name):
+def accepted_orders(lines):
+    """Compare times and commands from both players, omitting the stock snapshot."""
+    return [line.partition(b" | ")[0].rstrip() for line in lines
+            if b" next.cmd " in line and b" result=ok " in line]
+
+
+def matched_samples(reports, start, end):
+    """Keep the latest shared sample per minute, including a simultaneous time cap."""
+    series = [{s["game_ms"]: s for s in r["samples"] if start < s["game_ms"] <= end} for r in reports]
+    shared = set.intersection(*(set(s) for s in series))
+    if not shared:
+        raise ValueError("no common sample in matched window")
+    times = {ms // 60000: ms for ms in sorted(shared)}
+    return [[s[ms] for ms in times.values()] for s in series]
+
+
+def paired_report(base, name, *, bank=None):
     folders = [base / "verified", base / name]
     prices = scorecard.exchange.prices()
     tree = tech_audit.read_tree()
-    deposits = "deposits" in re.split("[,+]", os.environ.get("EE_AI_EXP", ""))
+    if bank is None:
+        bank = base if (base / "config.json").exists() else base.parent.parent
+    config = json.loads((bank / "config.json").read_text())
+    switches = config.get("switches", {}).get("EE_AI_EXP", "")
+    deposits = all("deposits" in re.split("[,+]", group) for group in switches.split("/"))
     rows = []
+    same_ticks = same_orders = 0
     for seed, seat, games, end in scorecard.exchange.matched(folders):
-        for folder, path, game in zip(folders, [str(seed), f"{seed}-p{seat}"], games):
-            row = scorecard.position(folder, path, game, seat, end, prices)
-            with (folder / path / "trace").open(errors="replace") as stream:
-                row.update(pilot_metrics.inspect(stream, seat, game["start_ms"], end, tree, deposits))
+        control, trial = base / "verified" / str(seed), base / name / f"{seed}-p{seat}"
+        same_ticks += (control / "ticks").read_bytes() == (trial / "ticks").read_bytes()
+        with (control / "trace").open("rb") as a, (trial / "trace").open("rb") as b:
+            same_orders += accepted_orders(a) == accepted_orders(b)
+        reports = [json.loads((d / "report.json").read_text()) for d in (control, trial)]
+        snapshots = matched_samples(reports, games[0]["start_ms"], end)
+        for folder, directory, game, data, samples in zip(folders, (control, trial), games, reports, snapshots):
+            row = scorecard.position(folder, directory.name, game, seat, end, prices, samples=samples)
+            epochs = data["epoch_ms"][str(seat)]
+            row["dark_ms"] = epochs[4] if len(epochs) > 4 else 0
+            own = pilot_metrics.own_copper(epochs, game["start_ms"])
+            with (directory / "trace").open(errors="replace") as stream:
+                row.update(pilot_metrics.inspect(stream, seat, game["start_ms"], end, tree, deposits, own))
             if game["candidate"] is None:
                 baseline = row["net_advantage"]
             row["change_vs_control"] = row["net_advantage"] - baseline
             rows.append(row)
     summary = report.summarize(rows)
-    for key in pilot_metrics.ORDERS + (pilot_metrics.DEPOSITS if deposits else ()):
+    times = [b["dark_ms"] - a["dark_ms"] for a, b in zip(rows[::2], rows[1::2]) if a["dark_ms"] and b["dark_ms"]]
+    summary.update(dark_control=sum(bool(r["dark_ms"]) for r in rows[::2]),
+                   dark=sum(bool(r["dark_ms"]) for r in rows[1::2]), paired_dark=len(times),
+                   dark_seconds_diff=round(sum(times) / (1000 * len(times)), 1) if times else "")
+    summary.update(identical_tick_traces=same_ticks, identical_accepted_orders=same_orders)
+    for key in pilot_metrics.MEASURES + (pilot_metrics.DEPOSITS if deposits else ()):
         summary[key + "_control"] = sum(r[key] for r in rows[::2])
         summary[key] = sum(r[key] for r in rows[1::2])
     report.write(base / name / "positions.csv", rows)
@@ -186,9 +223,9 @@ def screen(args):
     for name, path in trials.items():
         for seat, engine in zip(copper.SEATS, copper.duel.ENGINES):
             pair.prepare(base / name / f"p{seat}", path, engine)
-    previous = extension(base, args.extend, args.minutes, trials)
-    if previous:
-        print("Reusing matching games from", previous, flush=True)
+    previous = [extension(base, source, args.minutes, trials) for source in args.extend]
+    for prior in previous:
+        print("Reusing matching games from", prior, flush=True)
     # One writable data tree per worker, even when both seats of a seed run simultaneously.
     sim.STAGES.mkdir(parents=True, exist_ok=True)
     local = threading.local()
@@ -221,7 +258,8 @@ def main():
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--minutes", type=int, default=20, help="minutes after first Copper (default 20)")
     parser.add_argument("--seeds", type=int, nargs="+", help="default to the first two verified seeds")
-    parser.add_argument("--extend", metavar="WINDOW", help="reuse completed games at the same duration, e.g. 45m-54-57")
+    parser.add_argument("--extend", action="append", default=[], metavar="WINDOW",
+                        help="reuse games at the same duration, e.g. 45m-54-57, repeat for other sources")
     parser.add_argument("--jobs", type=int, default=16)
     args = parser.parse_args()
     if args.jobs <= 0:

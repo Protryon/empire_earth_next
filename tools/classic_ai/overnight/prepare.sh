@@ -40,7 +40,24 @@ for policy in "$@"; do
                 apply_policy "$patches/overnight/cover.patch"
             fi
             ;;
-        retry|garrison_only|paid|mine|metals|stats)
+        safe_mine)
+            apply_policy "$patches/pilots/mine.patch"
+            apply_policy "$patches/pilots/safe_mine.patch"
+            ;;
+        fast_metals|metal_budget|metal_surplus|metal_hold)
+            apply_policy "$patches/pilots/metals.patch"
+            apply_policy "$patches/pilots/fast_metals.patch"
+            if [[ "$policy" != fast_metals ]]; then
+                apply_policy "$patches/pilots/metal_budget.patch"
+            fi
+            if [[ "$policy" == metal_surplus || "$policy" == metal_hold ]]; then
+                apply_policy "$patches/pilots/metal_surplus.patch"
+            fi
+            if [[ "$policy" == metal_hold ]]; then
+                apply_policy "$patches/pilots/metal_hold.patch"
+            fi
+            ;;
+        retry|garrison_only|paid|mine|metals|stats|queued|probe|allowed)
             apply_policy "$patches/pilots/$policy.patch"
             ;;
         shortage|drops|budget|reserve|flank|timber|cohort|buffer)

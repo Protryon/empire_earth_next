@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import screen
+import screen_report
 import pilot_metrics
 
 
@@ -53,6 +54,48 @@ class ScreenTests(unittest.TestCase):
         for specs in [["verified=d"], ["../b=d"], ["a=d", "a=b"], ["invalid"], ["a="]]:
             with self.assertRaises(ValueError):
                 screen.candidates(specs)
+
+    def test_accepted_order_timing_is_separate_from_world_checksums(self):
+        first = b"debugstring EE-AI 140 p3 next next.cmd research n=1 a=1307 result=ok reason=none | f=3"
+        failed = first.replace(b"result=ok", b"result=refused")
+        orders = screen.accepted_orders([first])
+        self.assertEqual(orders, screen.accepted_orders([failed, first.replace(b"f=3", b"f=8")]))
+        self.assertNotEqual(orders, screen.accepted_orders([first.replace(b"140", b"180")]))
+
+    def test_last_common_snapshot_captures_purchases_in_the_final_minute(self):
+        def samples(*times):
+            return dict(samples=[dict(game_ms=t) for t in times])
+
+        data = [samples(0, 100, 110, 60000, 95000), samples(100, 110, 60000, 95000, 105000)]
+        for series in screen.matched_samples(data, 0, 95000):
+            self.assertEqual(series, samples(110, 95000)["samples"])
+        data[1] = samples(100, 110, 60000, 97000)
+        for series in screen.matched_samples(data, 0, 95000):
+            self.assertEqual(series, samples(110, 60000)["samples"])
+        with self.assertRaisesRegex(ValueError, "no common"):
+            screen.matched_samples(data, 60000, 95000)
+
+    def test_reports_keep_repeated_positions_in_their_own_windows(self):
+        (self.root / "config.json").write_text('{"seconds":9000}')
+        pilot = self.root / "screen/45m-54-57/mine"
+        final = self.root / "mine"
+        for p in (pilot, final):
+            (p.parent / "verified").mkdir(parents=True)
+            (p.parent / "verified/results.json").write_text("[]")
+            p.mkdir()
+            (p / "summary.csv").write_text("policy,positions\nmine,2\n")
+            (p / "positions.csv").write_text("seat,policy\n2,verified\n2,mine\n3,verified\n3,mine\n")
+        summaries, rows = screen_report.collect([pilot, final])
+        self.assertEqual([r["window"] for r in summaries], ["45m-54-57", "final-9000s"])
+        self.assertEqual(len(rows), 8)
+        self.assertTrue(all(row["trial"] == "mine" for row in rows))
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            screen_report.collect([pilot, pilot])
+        with self.assertRaisesRegex(ValueError, "candidate"):
+            screen_report.collect([pilot.parent / "verified"])
+        (pilot / "positions.csv").write_text("seat,policy\n2,mine\n")
+        with self.assertRaisesRegex(ValueError, "inconsistent"):
+            screen_report.collect([pilot])
 
     def test_extend_only_unchanged_scripts_in_this_bank_and_window(self):
         old, new = self.root / "45m-54-57", self.root / "45m-48-54-57-63"
@@ -116,17 +159,28 @@ class ScreenTests(unittest.TestCase):
     def test_deposits_are_distinct_from_accepted_orders_and_clipped(self):
         lines = [
             "debugstring EE-AI 123 p2 - deposit unit=5 cls=32 res=5 carried=15 amount=19 bonus=0.250 store=8",
+            "debugstring EE-AI 124 p2 cp trips settlements=3 towncenters=0 granaries=0",
+            "debugstring EE-AI 125 p2 cp income got=0/0/0/0/0 gatherers=47/5/3/12/7",
+            "debugstring EE-AI 145 p2 cp trips settlements=1 towncenters=2 granaries=0",
+            "debugstring EE-AI 148 p2 cp trips settlements=1 towncenters=1 granaries=0",
             "debugstring EE-AI 150 p2 - deposit unit=9 cls=32 res=6 carried=12 amount=12 bonus=0.000 store=3",
             "debugstring EE-AI 160 p3 - deposit unit=9 cls=32 res=6 carried=15 amount=15 bonus=0.000 store=3",
             "debugstring EE-AI 170 p2 next next.cmd research n=1 a=4091 b=1 result=ok reason=none",
+            "debugstring EE-AI 181 p2 next next.death unit=citizen x=-10000 y=-10000 d=14246",
             "debugstring EE-AI 190 p2 next next.cmd research n=0 a=1308 b=1 result=refused reason=cannot_afford",
             "debugstring EE-AI 191 p2 next next.print classic_lua army.improve bought=4",
         ]
         tree = {4091: ("metal_working_tech", "0"), 1308: ("town_center_garrison_upgrade_storage", "9")}
         result = pilot_metrics.inspect(lines, 2, 123, 190, tree, True)
         self.assertEqual([result[k] for k in pilot_metrics.DEPOSITS], [15, 12, 19, 12, 2, 1])
-        self.assertEqual([result[k] for k in pilot_metrics.ORDERS], [1, 1, 0, 1, 0, 0])
+        self.assertEqual([result[k] for k in pilot_metrics.MEASURES], [1, 1, 0, 1, 0, 0, 0, 1, 0, 1, 2, 19])
         self.assertNotIn("gold_credited", pilot_metrics.inspect(lines, 2, 124, 190, tree, False))
+        for epochs, expected in (([130, 130], None), ([130, 130, 130], 123), ([130, 130, 190], 190),
+                                 ([130, 130, 200], 200)):
+            own = pilot_metrics.own_copper(epochs, 123)
+            self.assertEqual(own, expected)
+            counts = pilot_metrics.inspect(lines, 2, 123, 190, tree, True, own)
+            self.assertEqual(counts["storage_refused_from_copper"], int(own is not None and own <= 190))
 
 
 if __name__ == "__main__":
