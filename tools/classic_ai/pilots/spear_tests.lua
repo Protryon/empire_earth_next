@@ -278,4 +278,46 @@ view.epoch = 2
 assert(mine().id == 7, "ordinary selection resumes in Copper")
 view.epoch, records[8].x, records[7].amount = 0, 103, 0
 assert(not mine())
+
+-- When the iron crew fled on 284, an order for nine citizens and
+-- two Barracks queues consumed the resources saved for Copper.
+local town = fresh()
+town.spears, town.t.personality.claim_needed = {}, true
+view.epoch, view.stock = 1, {food=1613, wood=12715, stone=80, gold=1785, iron=745}
+R.begin_step(view)
+local lists = R.state(town).lists
+lists.iron = {}
+R.class_of(spear).category = "soldier"
+local crew, share = 132, 1000
+local producers = {{queue=0}, {queue=0}}
+function U.workers() return crew end
+function U.reserve_share() return share, {food=1584, iron=844, gold=844} end
+function U.producers() return producers end
+local function train(class, n)
+    local price = class == spear and {food=30, iron=30} or {food=50}
+    return U.can_afford(view, town, price, n, class)
+end
+assert(not train(C.citizen, 9) and not train(spear, 3))
+assert(train(C.citizen, 2) and train(spear, 2), "two producers can train immediately")
+producers[1].queue = 1
+assert(not train(C.female_citizen, 2) and not train(spear, 2))
+producers[2].queue = 1
+assert(not train(spear, 1), "don't prepay another defender from the reserve")
+view.stock.food = 1700
+assert(train(C.citizen, 2) and not train(C.citizen, 3), "surplus food can still fund a queue")
+view.stock.food, crew = 1613, 74
+assert(train(C.citizen, 9), "the initial workforce comes first")
+crew, view.epoch = 132, 2
+assert(train(C.citizen, 9) and train(spear, 10), "keep the Copper exception")
+view.epoch, share = 1, 900
+assert(train(C.citizen, 9), "wait for the full advance request")
+share, lists.iron, producers[1].queue = 1000, {7}, 0
+assert(not train(spear, 1) and not train(C.citizen, 1), "restored mining protects the reserve")
+lists.gold, view.stock.gold = {}, 30
+assert(train(spear, 3) and train(C.citizen, 9), "a gold shortage alone should not interrupt production")
+lists.iron = {}
+assert(train(spear, 1) and not train(spear, 2), "still protect iron if both crews leave")
+view.stock.iron = 844
+assert(train(spear, 3), "the iron requirement is already covered")
+
 print("Classic spear opening checks passed")

@@ -376,9 +376,23 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
     if memory.t.personality.claim_needed then
         local rm = R.state(memory)
-        for _, r in ipairs(RES) do
-            if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
-                return true
+        -- If the iron crew leaves while saving for Copper, keep paying
+        -- for immediate defenders and workers. Only use the surplus to
+        -- prepay a line of recruits. Spearmen need both food and iron.
+        local hold = memory.spears and view.epoch == 1 and share == 1000
+            and (reserved.iron or 0) > view.stock.iron and #rm.lists.iron == 0
+            and (citizen or class and R.class_of(class).category == "soldier")
+        if hold then
+            local free = 0
+            for _, u in ipairs(M.producers(view, class, true)) do
+                if u.queue == 0 then free = free + 1 end
+            end
+            if n <= free then return true end
+        else
+            for _, r in ipairs(RES) do
+                if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
+                    return true
+                end
             end
         end
     end
