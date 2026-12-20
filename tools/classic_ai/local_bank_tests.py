@@ -24,6 +24,7 @@ class LocalBankTests(unittest.TestCase):
         for label in bank.POLICIES:
             d = self.root / "7" / label
             (d / "scripts").mkdir(parents=True)
+            (d / "scripts/ais.json").write_text('{"ais":[]}')
             (d / "scripts/sources.json").write_text(json.dumps(
                 dict(hashes={"classic_alt/main.lua": label, "classic_lua/main.lua": "stock"})))
             (d / "config.json").write_text(json.dumps(self.config))
@@ -51,6 +52,25 @@ class LocalBankTests(unittest.TestCase):
             self.assertEqual((row["lost_land"], row["lost_boats"], row["enemy_lost_boats"]), (2, 0, 2))
             self.assertEqual((row["worker_cost"], row["military_cost"], row["support_cost"]), (100, 92, 150))
             self.assertEqual((row["military_exchange"], row["net_advantage"]), (92, -38))
+
+    def test_split_combat_and_off_map_removals_without_discarding_costs(self):
+        log = self.trial / "game.log"
+        line = "next.death unit=citizen"
+        s = log.read_text().replace(line, line + " x=-10000 y=-10000 d=14246 killer=-1:-:-", 1)
+        log.write_text(s.replace(line + "\n", line + " x=4 y=6 killer=2:spear:s\n", 1))
+        _, row = bank.paired(self.root, 7, self.prices)
+        self.assertEqual((row["land_combat_deaths"], row["land_off_map"]), (1, 1))
+        self.assertEqual((row["lost_land"], row["worker_cost"]), (2, 100))
+
+    def test_reject_changed_permissions(self):
+        config = self.trial / "config.json"
+        config.write_text(json.dumps(dict(self.config, local_player_limits=True)))
+        with self.assertRaisesRegex(ValueError, "player limits"):
+            bank.paired(self.root, 7, self.prices)
+        config.write_text(json.dumps(self.config))
+        (self.trial / "scripts/ais.json").write_text('{"ais":[{"fills_garrison":true}]}')
+        with self.assertRaisesRegex(ValueError, "manifests"):
+            bank.paired(self.root, 7, self.prices)
 
     def test_reject_duplicate_trials_and_opponent_changes(self):
         for field, value in (("classic_alt/main.lua", "control"), ("classic_lua/main.lua", "changed")):

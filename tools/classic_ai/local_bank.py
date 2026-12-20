@@ -34,6 +34,13 @@ def losses(path, end, samples, prices):
             exchange.charge(side, name, prices)
             if name in ("citizen", "boat"):
                 side["lost_" + name] += 1
+                # Garrison upgrades consume citizens off the map and can
+                # appear as deaths. Preserve the full replacement cost.
+                if name == "citizen":
+                    if f" killer={3 - int(event[2])}:" in event[3]:
+                        side["land_combat_deaths"] += 1
+                    elif " x=-10000 y=-10000 " in event[3] and " killer=-1:" in event[3]:
+                        side["land_off_map"] += 1
             elif name != "pathpoint":
                 side["lost_army"] += 1
     for i, side in sides.items():
@@ -66,6 +73,8 @@ def row(folder, seed, policy, until, prices):
             data[prefix + label + "_ms"] = epochs[i].get(epoch)
         side = sides[i]
         data.update({prefix + "lost_land": side["lost_citizen"], prefix + "lost_boats": side["lost_boat"],
+                     prefix + "land_combat_deaths": side["land_combat_deaths"],
+                     prefix + "land_off_map": side["land_off_map"],
                      prefix + "worker_cost": side["worker"], prefix + "military_cost": side["military"],
                      prefix + "support_cost": side["support"], prefix + "net": side["net"]})
     data.update(exchange.balance(sides[1], sides[2]))
@@ -78,6 +87,10 @@ def paired(out, seed, prices, at_seconds=None):
     for key in ("exe", "overlay", "seconds", "switches", "seeds", "civ", "opponent_civ", "common"):
         if configs[0].get(key) != configs[1].get(key):
             raise ValueError(f"seed {seed} mismatched {key}")
+    if configs[0].get("local_player_limits", False) != configs[1].get("local_player_limits", False):
+        raise ValueError(f"seed {seed} mismatched local player limits")
+    if (folders[0] / "scripts/ais.json").read_bytes() != (folders[1] / "scripts/ais.json").read_bytes():
+        raise ValueError(f"seed {seed} mismatched AI manifests")
     # Compare what was actually staged, including inherited modules and
     # overlays with different paths but identical content.
     sources = [json.loads((folder / "scripts/sources.json").read_text())["hashes"] for folder in folders]
@@ -110,7 +123,8 @@ def summarize(out, seeds, at_seconds=None):
             writer.writerows(pair)
     for label, rows in zip(POLICIES, zip(*pairs, strict=True), strict=True):
         print(label, dict(Counter(row["result"] for row in rows)), "Bronze", sum(r["bronze_ms"] is not None for r in rows))
-    for key in (*KEYS, "lost_land", "lost_boats", "enemy_lost_citizens", "enemy_gathered", "enemy_strength",
+    for key in (*KEYS, "lost_land", "lost_boats", "land_combat_deaths", "land_off_map",
+                "enemy_lost_citizens", "enemy_land_combat_deaths", "enemy_gathered", "enemy_strength",
                 "military_exchange", "net_advantage"):
         delta = [candidate[key] - control[key] for control, candidate in pairs]
         print(f"{key:20s} total {sum(delta):+8d}  up {sum(x > 0 for x in delta)}  down {sum(x < 0 for x in delta)}")
@@ -125,6 +139,7 @@ def main():
     p.add_argument("--seconds", type=int, default=5310)
     p.add_argument("--civ", type=Path, default=duel.DEFAULT_CIV)
     p.add_argument("--opponent-civ")
+    duel.add_player_limits(p)
     p.add_argument("--control", type=Path)
     p.add_argument("--candidate", type=Path)
     p.add_argument("--jobs", type=int, default=2)

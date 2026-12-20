@@ -1,6 +1,7 @@
 """Local-seat coverage without an installed game or a private log."""
 from contextlib import redirect_stdout
 import io
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -85,6 +86,23 @@ class LocalDuelTests(unittest.TestCase):
         self.reference.write_text(example() + "EE-GAME 64600 p2 civ name=Rome upgrades=other\n")
         with self.assertRaisesRegex(ValueError, "p2 upgrades"):
             duel.compare(self.out, self.reference)
+
+    def test_player_limits_only_apply_to_local_clone(self):
+        dest = self.out / "scripts"
+        with redirect_stdout(io.StringIO()):
+            duel.pair.prepare(dest, None, restrict_alt=True)
+        manifest = json.loads((dest / "ais.json").read_text())
+        entries = {item["id"]: item for item in manifest["ais"]}
+        for field in ("sees_all", "fills_garrison"):
+            self.assertFalse(entries["classic_alt"][field])
+            self.assertTrue(entries["classic_lua"][field])
+        start = "EE-AI 56 p1 cp start engine=classic_alt"
+        self.log.write_text(start + "\nEE-AI 568 p2 cp start sees_all=1 fills_garrison=1\n")
+        duel.check_player_limits(self.log)
+        for line in ("", start + " sees_all=1", start + " fills_garrison=1"):
+            self.log.write_text(line + "\n")
+            with self.assertRaises(ValueError):
+                duel.check_player_limits(self.log)
 
 
 if __name__ == "__main__":

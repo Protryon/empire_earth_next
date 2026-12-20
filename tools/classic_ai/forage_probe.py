@@ -93,7 +93,8 @@ def main():
         (src / "main.lua").write_text(fixture.replace("ANCHOR", anchor))
         out = args.out / name
         trial = argparse.Namespace(out=out, seed=256558855, seconds=SECONDS, candidate=src, civ=duel.DEFAULT_CIV,
-                                   exe=args.exe, data=args.data, opponent_civ="Byzantine Rome", reference=None)
+                                   exe=args.exe, data=args.data, opponent_civ="Byzantine Rome", reference=None,
+                                   local_player_limits=False)
         duel.play(trial, common=idle)
         return measure(out / "game.log", anchor)
 

@@ -13,9 +13,19 @@ python3 -I tools/classic_ai/local_duel.py build/sim/local-control \
   --reference "$HOME/game-1.log"
 ```
 
-The default trial uses Small Continental, Medium, Standard Low resources, five citizens per player, Prehistoric through Space, Very Fast, physics rate 44 and balanced personalities with cheats disabled. Classic retains its usual visibility settings. Check the starting stock of 500 food, 400 wood, 630 stone and no metals in each seat. The first sample is at 56 ms. Matching a seed alone is insufficient when the player count or the resource preset changes.
+The default trial uses Small Continental, Medium, Standard Low resources, five citizens per player, Prehistoric through Space, Very Fast, physics rate 44 and balanced personalities. The first sample is at 56 ms. The runner checks for 500 food, 400 wood, 630 stone and no metals in each seat. Matching a seed alone is insufficient when the player count or the resource preset changes.
+
+Both controllers use `--cheats none`. Classic's manifest independently grants visibility through fog and the ability to fill the rest of a garrison after sending a citizen. Use `--local-player-limits` to disable both for slot one in either runner. The opponent keeps its normal settings. The runner checks the local controller's startup trace. This option changes the staged manifest for that game only.
 
 The [civilization file](../tools/classic_ai/pilots/expansion_spears.civ) buys Expansionism plus attack, hit points, armor, speed, build time and cost for melee spearmen. The game validates the list and charges the normal budget, leaving five points. Use `--civ PATH` for another keyed civilization and `--candidate DIR` for a directory of replacement Classic modules. Keep the simulator, game data, switches and seed identical within a pair.
+
+To isolate Expansionism, the [spears-only file](../tools/classic_ai/pilots/spears.civ) buys the same six bonuses and leaves 35 points. Both presets are checked against the purchased upgrade keys. Run the following comparison with ordinary settlements and player limits. For a playtest reference that bought Expansionism, compare the totals separately because a current game log records the difference in purchases.
+
+```sh
+python3 -I tools/classic_ai/local_duel.py build/sim/local-settlements \
+  --seed 256558855 --seconds 5310 --opponent-civ "Byzantine Rome" \
+  --local-player-limits --civ tools/classic_ai/pilots/spears.civ
+```
 
 The simulator flags are `--local-ai ENGINE` and optionally `--local-civ PATH` on a fresh random map. The ordinary `--ai` count excludes the local seat. For a duel, `--opponent-civ` selects a built-in computer civilization by file stem. This consumes the usual random draw and sends the selected file through the same purchase path. Switching the human to an AI can otherwise change the opponent’s civilization even with identical spawn positions. Use `--game-log PATH` to write playtest events for a single game. Player and civilization events now include purchased upgrade keys. Older logs can identify a custom civilization only by name. For the reference above the player supplied the perk selection. The old log itself cannot confirm whether the last five points went unused.
 
@@ -48,7 +58,7 @@ python3 -I tools/classic_ai/local_bank.py build/sim/openings \
 The runner checks the executable, data hashes, simulation switches, purchases, starting towns and opponent civilization within each pair. It compares the staged Lua hashes to reject changed opponents or identical local trials. Each game has its own staged data and output directory. Use `--jobs` to bound the number running at once. The unit prices come from the checkout’s `data/db/dbtechtree.csv`, so use the same database when regenerating reports.
 
 - `positions.csv` uses the last complete 30-second interval shared by both games on the seed. `--at-seconds 1800` caps the window at 30 minutes and writes `positions-1800.csv`. The `seconds` column gives the actual comparison window. Outcomes, end times and epoch timestamps always refer to the entire match.
-- `lost_land` and `lost_boats` split the worker count. The runner checks both worker and army death totals against the log samples. Building losses can include refunded, abandoned foundations. Use the build and death traces before attributing them to an attacker.
+- `lost_land` and `lost_boats` split the worker count. The runner checks both worker and army death totals against the log samples. `land_combat_deaths` counts land citizens killed by the opposing player. `land_off_map` counts land removals with both coordinates at −10000 and no killer. Upgrading a settlement can produce these entries. Animals and other causes also contribute to the total. All recorded removals still count toward replacement cost. Building losses can include refunded, abandoned foundations.
 - `military_exchange` is enemy military replacement cost less local military replacement cost. `net` subtracts worker, support and military replacement costs from income. `net_advantage` is the local net less the opponent’s net. These values use list prices, including for discounted spearmen. They exclude buildings, downtime and foregone production. Check remaining army, strength, income and worker losses as well.
 - `cap` means time ran out with the game still in progress. A resource or army lead at the cap does not award a win.
 

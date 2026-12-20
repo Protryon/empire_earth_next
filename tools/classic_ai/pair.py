@@ -15,10 +15,13 @@ def fingerprint(folder):
             for p in sorted(folder.rglob("*.lua"))}
 
 
-def prepare(out, candidate, candidate_engine="classic_alt", *, common=None):
+def prepare(out, candidate, candidate_engine="classic_alt", *, common=None, restrict_alt=False):
     manifest = json.loads((AI / "ais.json").read_text())
     entry, = [e for e in manifest["ais"] if e["id"] == "classic_lua"]
-    manifest["ais"].append(dict(entry, id="classic_alt", name="Classic candidate", script="classic_alt.main"))
+    alt = dict(entry, id="classic_alt", name="Classic candidate", script="classic_alt.main")
+    if restrict_alt:
+        alt.update(sees_all=False, fills_garrison=False)
+    manifest["ais"].append(alt)
     out.mkdir(parents=True)
     hashes = {}
     base = AI / "classic_lua"

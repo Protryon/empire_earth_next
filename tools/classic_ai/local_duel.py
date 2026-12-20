@@ -22,9 +22,25 @@ import sim
 
 RESOURCES = ("food", "wood", "stone", "gold", "iron")
 DEFAULT_CIV = HERE / "pilots/expansion_spears.civ"
-SPEARS = {"special_powers.expansionism"} | {
+PLAIN_CIV = HERE / "pilots/spears.civ"
+SPEAR_BONUSES = {
     f"infantry_spear_melee.{bonus}" for bonus in ("attack", "hit_points", "armor", "speed", "build_time", "cost")
 }
+SPEARS = {"special_powers.expansionism"} | SPEAR_BONUSES
+
+
+def add_player_limits(parser):
+    parser.add_argument("--local-player-limits", action="store_true",
+                        help="give only the local AI normal fog and require real citizens for garrison upgrades")
+
+
+def check_player_limits(path):
+    for line in game_log.path_lines(path):
+        if line.startswith("EE-AI ") and " p1 cp start " in line:
+            if "sees_all=1" in line or "fills_garrison=1" in line:
+                raise ValueError("local player limits were not applied")
+            return
+    raise ValueError("missing local AI settings")
 
 
 def timeline(samples):
@@ -158,10 +174,10 @@ def play(args, *, common=None):
     out = args.out.resolve()
     out.mkdir(parents=True)
     scripts = out / "scripts"
-    pair.prepare(scripts, args.candidate, common=common)
+    pair.prepare(scripts, args.candidate, common=common, restrict_alt=args.local_player_limits)
     config = copper.configuration(args.exe, args.data, args.seconds, [args.seed])
     config.update(candidate=pair.fingerprint(args.candidate), civ=copper.digest(args.civ),
-                  opponent_civ=args.opponent_civ)
+                  opponent_civ=args.opponent_civ, local_player_limits=args.local_player_limits)
     if common is not None:
         config["common"] = pair.fingerprint(common)
     copper.write(out / "config.json", config)
@@ -181,6 +197,8 @@ def play(args, *, common=None):
         subprocess.run(sim.command(args.exe.resolve(), stage, flags), env=copper.game_env(scripts),
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1900)
     report = copper.read_result(out)
+    if args.local_player_limits:
+        check_player_limits(out / "game.log")
     head, players, samples, _ = read(out / "game.log")
     if int(head["seed"]) != args.seed or int(head["difficulty"]) != 1 or int(head["size"]) != 1:
         raise ValueError("unexpected game setup")
@@ -192,7 +210,8 @@ def play(args, *, common=None):
             raise ValueError("unexpected resource preset")
     if not players[1].get("upgrades", "").strip("-"):
         raise ValueError("no civilization upgrades recorded")
-    if args.civ.resolve() == DEFAULT_CIV and set(players[1]["upgrades"].split(",")) != SPEARS:
+    expected = {DEFAULT_CIV: SPEARS, PLAIN_CIV: SPEAR_BONUSES}.get(args.civ.resolve())
+    if expected and set(players[1]["upgrades"].split(",")) != expected:
         raise ValueError(f"unexpected upgrades {players[1]['upgrades']}")
     if report["game_ms"] < 30000 or not (out / "opening").is_file():
         raise ValueError(f"game stopped during setup at {report['game_ms']}ms")
@@ -214,6 +233,7 @@ def main():
     parser.add_argument("--civ", type=Path, default=DEFAULT_CIV)
     parser.add_argument("--opponent-civ", help="premade opponent by file stem, e.g. 'Byzantine Rome'")
     parser.add_argument("--candidate", type=Path)
+    add_player_limits(parser)
     parser.add_argument("--reference", type=Path, help="compare to a two-player playtest log on the same map")
     args = parser.parse_args()
     if args.seconds < 30:
