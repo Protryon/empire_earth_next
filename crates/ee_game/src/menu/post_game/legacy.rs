@@ -324,11 +324,11 @@ fn build_graphs<H: PostGameHost + ?Sized>(h: &mut H, state: &mut PostGame, sim_w
             (PGS_GRAPH_TOTAL_COLLECTED, gathered),
             (PGS_GRAPH_TOTAL_SPENT, net.max(0) as u32),
             (PGS_GRAPH_SPEED_RATING, speed as u32),
-            (PGS_GRAPH_SCORE, record.score),
-            (PGS_GRAPH_ECONOMY_SCORE, record.economy_score),
-            (PGS_GRAPH_EPOCH_SCORE, record.epoch_score),
-            (PGS_GRAPH_MILITARY_SCORE, record.military_score),
-            (PGS_GRAPH_SOCIETY_SCORE, record.tech_score),
+            (PGS_GRAPH_SCORE, record.score as u32),
+            (PGS_GRAPH_ECONOMY_SCORE, record.economy_score as u32),
+            (PGS_GRAPH_EPOCH_SCORE, record.epoch_score as u32),
+            (PGS_GRAPH_MILITARY_SCORE, record.military_score as u32),
+            (PGS_GRAPH_SOCIETY_SCORE, record.tech_score as u32),
         ] {
             op(h, EE_SCREENS_OP_PGS_SERIES_CLEAR, 0, sim_world);
             op2(h, EE_SCREENS_OP_PGS_SERIES_POINT, 0, value, sim_world);

@@ -206,7 +206,7 @@ pub struct PlayerStats {
     pub team: u32,
     pub result: i32,
     /// Summary scores: `[military, economy, epoch, society]`.
-    pub summary: [u32; 4],
+    pub summary: [i32; 4],
     /// Military: `[units_killed, units_lost, buildings_razed, buildings_lost, conversions, largest_army]`.
     pub military: [u32; 6],
     /// Economy: `[food, wood, gold, stone, iron, total_collected, total_spent]`.
@@ -294,6 +294,21 @@ fn read_str(host: &mut impl PostGameHost, id: u32, sim_world: &mut ee_sim::World
     host.text(EE_SCREENS_TEXT_STRING, id, sim_world)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
         .unwrap_or_default()
+}
+
+#[derive(Clone, Copy)]
+struct BarColumnRange {
+    min: i64,
+    max: i64,
+    prefer_low: bool,
+}
+
+impl BarColumnRange {
+    fn metrics(self, val: i64) -> (f32, bool) {
+        let frac = if self.max > 0 && val > 0 { (val as f32 / self.max as f32).clamp(0.0, 1.0) } else { 0.0 };
+        let is_best = if self.prefer_low { val == self.min } else { val == self.max && val > 0 };
+        (frac, is_best)
+    }
 }
 
 fn format_epoch_time(ms: u32) -> String {
@@ -874,7 +889,7 @@ impl PostGameScreen {
         (header_controls, first_value): (&[u32], u32),
         col_bounds: &[(f32, f32)],
         bar_bounds: &[(f32, f32)],
-        values: &[Vec<u32>],
+        values: &[Vec<i64>],
         low_is_best: &[bool],
         suffix: &[&str],
     ) {
@@ -894,6 +909,7 @@ impl PostGameScreen {
             let max_val = (0..player_count).map(|p| values[p][c]).max().unwrap_or(0);
             let min_val = (0..player_count).map(|p| values[p][c]).min().unwrap_or(0);
             let prefer_low = low_is_best.get(c).copied().unwrap_or(false);
+            let range = BarColumnRange { min: min_val, max: max_val, prefer_low };
             let unit = suffix.get(c).copied().unwrap_or("");
             let (bx0, bx1) = bar_bounds.get(c).copied().unwrap_or((x0 + 0.0078, x1 - 0.0078));
 
@@ -901,9 +917,8 @@ impl PostGameScreen {
                 let val = values[p][c];
                 let (top, bottom) = player_row_y(p);
                 let br = theme::scale_frac_rect([bx0, top, bx1, bottom], size);
-                let frac = if max_val > 0 { (val as f32 / max_val as f32).clamp(0.0, 1.0) } else { 0.0 };
+                let (frac, is_best) = range.metrics(val);
                 let bar_color = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], BAR_OPACITY);
-                let is_best = if prefer_low { val == min_val } else { val == max_val && val > 0 };
 
                 // Bar background + proportional fill inside 1px sunken bevel (`UIBar`)
                 let bar_box = BevelBox {
@@ -1300,7 +1315,8 @@ impl PostGameScreen {
                 let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
                 let bars =
                     [(0.2521994, 0.4056696), (0.42130986, 0.57478005), (0.5904203, 0.7438905), (0.7595308, 0.913001)];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.summary.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.summary.iter().map(|&v| i64::from(v)).collect()).collect();
                 self.push_stat_columns(
                     &mut layers,
                     size,
@@ -1333,7 +1349,8 @@ impl PostGameScreen {
                     (0.70087975, 0.799609),
                     (0.81329423, 0.9120235),
                 ];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.military.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.military.iter().map(|&v| i64::from(v)).collect()).collect();
                 let low_best = [false, true, false, true, false, false];
                 self.push_stat_columns(
                     &mut layers,
@@ -1366,7 +1383,8 @@ impl PostGameScreen {
                     (0.7673509, 0.8621701),
                     (0.87194526, 0.9667644),
                 ];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.economy.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.economy.iter().map(|&v| i64::from(v)).collect()).collect();
                 self.push_stat_columns(
                     &mut layers,
                     size,
@@ -1399,7 +1417,8 @@ impl PostGameScreen {
                     (0.70087975, 0.799609),
                     (0.81329423, 0.9120235),
                 ];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.society.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.society.iter().map(|&v| i64::from(v)).collect()).collect();
                 self.push_stat_columns(
                     &mut layers,
                     size,
@@ -1416,7 +1435,8 @@ impl PostGameScreen {
                 let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
                 let bars =
                     [(0.2521994, 0.4056696), (0.42130986, 0.57478005), (0.5904203, 0.7438905), (0.7595308, 0.913001)];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.misc.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.misc.iter().map(|&v| i64::from(v)).collect()).collect();
                 self.push_stat_columns(
                     &mut layers,
                     size,

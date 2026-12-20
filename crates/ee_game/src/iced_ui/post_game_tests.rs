@@ -659,3 +659,106 @@ fn the_help_key_follows_the_hovered_help_and_the_banner_waits_its_delay() {
     s.update(Message::Hover(None));
     assert_eq!(s.help_key(), None);
 }
+
+#[test]
+fn negative_military_score_renders_signed_without_bar_or_gold_star() {
+    use ee_sim::app::statistics::{ArchiveSettings, ArchivedPlayer, ScoreSettings, ScoreSheet, StatsHistory};
+    use ee_sim::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+
+    let mut arena = ee_sim::World::new();
+    let random = arena.shared.random.clone();
+    random.set_seed(11);
+    arena.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 10_000,
+        ..arena.shared.clock.saved()
+    });
+    let players = [0, 1, 2].map(|id| {
+        let mut player = Box::new(ee_sim::world::Player::new());
+        player.rts.mPlayerID = id;
+        player.rts.mSlot = id as u8;
+        player.rts.mObserverMode = false;
+        player.saved.mGameResult = 0;
+        player.kind.mKind = if id == 1 { Human } else { Computer };
+        if id == 2 {
+            // One building lost, no kills or army -> military_score = -15.
+            player.names.mName = ee_sim::wide_text::WideText::from_bytes(b"Computer");
+            player.stats_store.set(1, 1, 100, 0);
+        }
+        arena.register_unplaced_player(player)
+    });
+    let settings = ScoreSettings {
+        current: 1,
+        is_scenario: false,
+        starting_resources: [0; 5],
+        default_name: Some(b"Computer"),
+        recording: Default::default(),
+    };
+    let sheet = ScoreSheet::capture(&arena, &players, settings, &random);
+    let scores = sheet.calculate();
+    let history =
+        scores.publish(&mut arena, &players, ArchiveSettings { teams: [0; 16], recording: Default::default() });
+    let stats_history = StatsHistory {
+        records: history
+            .records
+            .into_iter()
+            .map(|mut p| {
+                if p.tail.slot == 2 {
+                    p.tail.color = [1.0, 0.0, 0.0];
+                } else if p.tail.slot == 1 {
+                    p.tail.color = [0.0, 0.2, 1.0];
+                }
+                ArchivedPlayer {
+                    name: p.name,
+                    name_suffix: Vec::new(),
+                    statistics: p.statistics,
+                    statistics_end_time: p.statistics_end_time,
+                    tail: p.tail,
+                }
+            })
+            .collect(),
+        ..StatsHistory::default()
+    };
+
+    let records: Vec<EeScreensPgsRecord> =
+        (0..stats_history.records.len()).map(|i| crate::menu::post_game_calls::record(&stats_history, i)).collect();
+    let names: Vec<String> =
+        stats_history.records.iter().map(|r| String::from_utf8_lossy(&r.name).into_owned()).collect();
+    let mut host = FakePostGameHost {
+        history: EeScreensPgsHistory { records: records.len() as u32, current_record: 1, ..Default::default() },
+        records,
+        names,
+        ..Default::default()
+    };
+    let sim_world = &mut ee_sim::World::new();
+    let texts = Texts::read(&mut host, sim_world);
+    assert_eq!(texts.players.len(), 2);
+    // Human (score 0) sorts ahead of Computer (score -15).
+    let computer = &texts.players[1];
+    assert_eq!(format!("{}", computer.summary[0]), "-15", "negative military score must stay signed");
+    assert_eq!(format!("{}", texts.players[0].summary[0]), "0");
+
+    // Rendering the Summary tab must succeed with negative scores (bar fill/star rules verified below).
+    theme::load_test_fonts();
+    let screen = PostGameScreen::new(Assets::synthetic(), texts);
+    let mut ui = simulator(&screen);
+    ui.snapshot(&Theme::Dark).expect("post-game summary snapshot");
+}
+
+#[test]
+fn signed_summary_bar_metrics_never_fill_or_award_star_for_negative_scores() {
+    // Negative against zero: no fill, no gold star.
+    assert_eq!(BarColumnRange { min: -15, max: 0, prefer_low: false }.metrics(-15), (0.0, false));
+    // All negative: no fill, no gold star.
+    let all_neg = BarColumnRange { min: -15, max: -5, prefer_low: false };
+    assert_eq!(all_neg.metrics(-15), (0.0, false));
+    assert_eq!(all_neg.metrics(-5), (0.0, false));
+    // Negative against positive leader: negative gets 0 fill/no star, leader gets full bar + star.
+    let mixed = BarColumnRange { min: -15, max: 100, prefer_low: false };
+    assert_eq!(mixed.metrics(-15), (0.0, false));
+    assert_eq!(mixed.metrics(50), (0.5, false));
+    assert_eq!(mixed.metrics(100), (1.0, true));
+    // Prefer-low columns (losses) still reward the minimum.
+    let losses = BarColumnRange { min: 0, max: 10, prefer_low: true };
+    assert_eq!(losses.metrics(0), (0.0, true));
+    assert_eq!(losses.metrics(10), (1.0, false));
+}
