@@ -38,6 +38,7 @@ package.loaded["classic_lua.tune"] = T
 local orders = {}
 local refused = true
 ai = {
+    tech_allowed=function() return true end,
     resources=function(q) return q.kind=="gold" and {30} or {} end,
     research=function(_,id)
         orders[#orders+1] = id
@@ -47,7 +48,7 @@ ai = {
     random=function(_,n) return n end,
 }
 local function init(name)
-    local mod = dofile(file(name, "research"))
+    local mod = dofile(name and file(name, "research") or "data/ai/classic_lua/research.lua")
     local m = {rm={lists={gold={},iron={}}}}
     local rs=mod.state(m)
     rs.enabled,rs.started,rs.epoch,rs.next_time=true,true,3,9000000
@@ -102,7 +103,7 @@ do
 end
 
 do
-    local mod,m,rs,v=init("allowed")
+    local mod,m,rs,v=init()
     local allowed=false
     local start=#orders
     ai.tech_allowed=function(id) assert(id==1307) return allowed end
@@ -118,6 +119,7 @@ do
     rs.ids[1]={1307}
     mod.update(v,m)
     assert(#orders==start+3)
+    ai.tech_allowed=function() return true end
 end
 
 do

@@ -909,7 +909,10 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 continue;
             };
             for improvement in list {
-                self.queue_improvement(key, improvement, false, None, sim_world);
+                let order = Order { unit_type: key, index: improvement as i32 };
+                if self.offer(order).as_ref().is_some_and(Offer::can_resume) {
+                    self.queued_mut(|q| order.enqueue(q, false), sim_world);
+                }
             }
             self.queued_mut(
                 |q| {
