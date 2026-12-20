@@ -98,6 +98,8 @@ The scorecards include two separate breakdowns of citizen losses from the period
 
 **Combo** reduced citizen losses on 11 seeds and raised income on ten. Relative economic advantage improved by 64,009, despite worsening on nine seeds. Seed 57 contributed 46,989. One more army ended with zero strength, and one fewer economy ended with zero workers. Both sides of seed 52 reached caps. The 46 recoveries from 323 orders leave room for better routes and selection.
 
+**Cohort** improved military strength on 13 seeds, down on two and tied on one. Land military deaths fell by 228 and building losses by 75. But damage dealt fell by 118,040. Opponents lost 203 fewer citizens and earned 25,747 more. Own net resources improved by 13,369 while the opponent gained 51,582, a relative loss of 38,213. A win replaced a cap on 54 p2 and a cap replaced a win on 52 p2. Army preservation did not translate into more wins.
+
 ### Do the policies work together?
 
 For a direct comparison, run `scorecard.py verified solo40 reserve combo` from the fresh bank using the script's full path. Take the earliest finish across all four games for each seat. This shortens some windows compared with each separate trial. Below are changes from the same control across 32 seats.
@@ -115,3 +117,13 @@ The combination protected workers better in aggregate. Solo 40 alone earned two 
 - [Fresh summary](classic_night_confirmation.csv) and [paired seat results](classic_night_confirmation.positions.csv) use each trial's own matched cutoff against the control.
 - Local archives under `build/sim/classic-night/` contain the control and trial folders. Extract the matching `main-verified` or `fresh-verified` and trial archives into the same directory. Use `scorecard.py ROOT/fresh/verified ROOT/fresh/solo40 --tree ROOT/tree.csv` for a fresh comparison after extracting `method.tar.gz`. The method archive includes the pinned AI, overlays, prices and repaired and rejected timber traces. The rejected trace is diagnostic only. The historical checkpoints are under `build/sim/screen150/`. The fresh capture archive includes its checkpoint bank. Large local replay archives are excluded from Git.
 - To reproduce the original policies from source, use the experiment tools from this report with the AI from `e2dde7942f`. For the repaired timber position use the AI from `4469f82969` on both sides before applying timber to p3. Recheck against the latest engine and scripts before enabling any new strategy.
+
+## Decision and next experiments
+
+The campaign scored 384 development and 160 fresh candidate games. Each bank has 16 independent openings with both seats tested. Twenty-four of the 32 control seats in each bank hit the time cap. A cap can hide a decisive advantage, so keep the full scorecard and avoid treating caps as draws. The fresh comparisons are a screen for promising policies, with limited evidence about win rates. Keep existing Classic behavior with the militia roster fix. No trial policy is enabled by default.
+
+1. **Protect active work sites before withdrawing.** Start with Solo 40. On 63 p3 and 57 p2 log the attacked worker cluster, available defenders, incoming soldiers and the withdrawing unit's role. Block withdrawal when it would remove the last effective local cover. Compare against guards alone and Solo 40. Keep the existing obsolete and excess unit checks. Track repeated attacks after recovery and watch the 15–30 tile band.
+2. **Use reserves on demand.** Release held soldiers once a threatened cluster has cover or the threat has cleared. Check whether this recovers the lost attack on 52 p2 while retaining Combo's lower worker losses. Track time from threat to interception and time from clearance to next raid.
+3. **Make mine expansion pay for itself.** Estimate worker travel time saved and require recent safe access before construction. Cancel repeated rebuilding under attack. Inspect 55 p2 and keep Bronze timing, site losses and realized mining income together.
+4. **Test pressure after grouping.** Log first contact, nearby attackers at contact and time spent idle between raids. Compare a bounded regroup delay against Cohort. Require that enemy worker losses and resource denial survive the change.
+5. Use the named positions for diagnosis only. Recheck candidates from new Prehistoric openings, then extend capped pairs on the same game clock to test whether preserved armies convert into wins. Run on the current engine with newly verified controls before promotion.
