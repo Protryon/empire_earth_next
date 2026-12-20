@@ -147,6 +147,28 @@ class FixtureRoutes(unittest.TestCase):
             self.assertEqual(seen, [('game-tools', fg.EDITORS, (0, 0))])
             self.assertEqual(g.pointer_at, restored)
 
+    def test_civ_hover_needs_a_row_change_away_from_the_pointer(self):
+        g = game(verdict='pointer-moved')
+        g.pointer_at = (512, 384)
+        g.out = MagicMock()
+        g.raw.return_value = ''
+        listing = {1: dict(rect=(512.0, 186.0, 353.0, 416.0))}
+        def pixels(hover):
+            def at(x, y):
+                return int(hover and 202 <= y < 218 and (lit or 747 <= x < 775))
+            return 1024, 768, at
+        with patch.object(fg, 'widget', return_value=(1, listing)), \
+                patch.object(fg.fixture_driver, 'capture_frame', return_value=True), \
+                patch.object(fg, 'assert_civ_builder_list_not_blank'), patch.object(fg, 'bmp_pixels', pixels):
+            lit = False
+            ms = Mock(return_value=False)
+            with self.assertRaisesRegex(RuntimeError, 'did not highlight'):
+                fg.capture_civ_builder(g, ms)
+            lit = True
+            self.assertEqual(fg.capture_civ_builder(g, ms), (512, 384))
+        self.assertEqual([c.args[0] for c in g.command.call_args_list[-2:]],
+                         [f'pointer {fg.CIV_BUILDER} 747 210 0', f'pointer {fg.CIV_BUILDER} 0 0 0'])
+
     def test_capture_pointer_uses_the_probed_tab_or_leaves_the_tools(self):
         g = game(verdict='pointer-moved')
         with patch.object(fg, 'widget', return_value=(4, {4: dict(rect=(133, 260, 57, 88))})):

@@ -1366,6 +1366,30 @@ def capture_game_tools(g, ms):
     editor_pointer_back(g, EDITORS, 'game tools', previous)
 
 
+def capture_civ_builder(g, ms):
+    """Check a real bonus hover separately from the idle builder and file list captures."""
+    previous = capture_pointer_position(g)
+    index, listing = widget(g, CIV_BUILDER, 'available_list', 'hover a civilization bonus')
+    left, top, width, height = map(round, listing[index]['rect'])
+    # The first purchasable row is below the category header (center 24px down a 416px list at 768p).
+    x, y = left + 2 * width // 3, top + round(24 * height / 416)
+    fixture_driver._command(g, f'pointer {CIV_BUILDER} {x} {y} 0', ('pointer-moved',), 'hover first bonus')
+    wait_iced_synced(g, 'first bonus hovered')
+    (g.out / 'diagnostics').mkdir(exist_ok=True)
+    hovered = fixture_driver.capture_frame(g, 'diagnostics/civ-builder-hover')
+    capture_pointer(g, CIV_BUILDER)
+    idle = ms('civ-builder', CIV_BUILDER)
+    assert_civ_builder_list_not_blank(idle)
+    # Sample the opposite end of the row so the moving cursor alone cannot pass the check.
+    dy = max(1, round(4 * height / 416))
+    box = (left + width // 12, y - dy, left + width // 3, y + dy)
+    n, total = changed(idle, hovered, box, step=1)
+    if n <= total // 2:
+        raise RuntimeError(f'civ-builder: first bonus did not highlight on hover ({n}/{total} pixels changed)')
+    g.note(f'CIV BUILDER HOVER PASS: {n}/{total} pixels changed')
+    return previous
+
+
 def editor_pointer_back(g, form, what, at=None):
     """Restore the pointer used in the frozen capture so the same hover and help text appear."""
     at = at or getattr(g, 'pointer_at', None)
@@ -1661,7 +1685,7 @@ def iced_tour(g, a, summary):
     capture_game_tools(g, ms)
     press(g, cov, EDITORS, 'civ_builder', (CIV_BUILDER,), 'civilization builder', 120)
     time.sleep(2)
-    assert_civ_builder_list_not_blank(ms('civ-builder', CIV_BUILDER))
+    before_civ = capture_civ_builder(g, ms)
     seq_name = g.command(f'screenevent {CIV_BUILDER} {EV["cb_show_name"]}')
     g.wait(lambda s: s['command'] >= seq_name and s['form'] == CIV_NAME, 'civilization name dialog', 60)
     time.sleep(0.5)
@@ -1673,6 +1697,7 @@ def iced_tour(g, a, summary):
     press(g, cov, CIV_BUILDER, 'load_civ', (CIV_LOAD,), 'civilization load dialog')
     ms('civ-load', CIV_LOAD, differ='civ-save')
     press(g, cov, CIV_LOAD, 'load_cancel', (CIV_BUILDER,), 'load dialog cancelled')
+    editor_pointer_back(g, CIV_BUILDER, 'civilization builder', before_civ)
     press(g, cov, CIV_BUILDER, 'exit_civ', (EDITORS, MAIN), 'civilization builder closed', 120)
     time.sleep(0.5)
     if g.state()['form'] == MAIN:
