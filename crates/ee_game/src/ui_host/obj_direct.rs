@@ -67,9 +67,10 @@ pub(crate) fn screen_index() -> u32 {
 }
 
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:
-/// 16 or 32 bits with alpha and MIP maps, no texture pack; then its stage: the texture's colour and alpha, bilinear
-/// with point MIP filtering biased by -1, clamped): the renderer's texture's raw id (`AnimatedTextureId::to_raw`; 0
-/// when its file is not found).
+/// 16 or 32 bits with alpha and MIP maps; then its stage: the texture's colour and alpha, bilinear with point MIP
+/// filtering biased by -1, clamped): the renderer's texture's raw id (`AnimatedTextureId::to_raw`; 0 when its file is
+/// not found). It takes the texture pack like every other texture (the description's zeroed `mUseTexturePack` kept it
+/// out): the arrow is a model drawn with UVs, so the pack's bigger file only makes it sharper.
 pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLibrary) -> u64 {
     let pixel_depth = crate::gamecpp::global_objects::with_settings(|p| p.mTextureBitDepth as u32);
     let load = ee_render::gfx::raster::EeGfxTextureLoad {
@@ -77,7 +78,7 @@ pub(crate) fn cu_load_texture(library: &ee_render::renderer::textures::TextureLi
         mip_levels_to_drop: 0,
         frame_format: 0,
         volatility: 1,
-        use_pack: false,
+        use_pack: true,
         has_alpha: true,
         mip_maps: true,
         alpha_mode: ee_render::gestate::StageOperation::Texture,
