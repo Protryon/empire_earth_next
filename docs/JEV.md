@@ -21,12 +21,12 @@ These commands run locally. The observation contains only the acting AI's numeri
 
 ### Optional service check
 
-Make the key available to the reviewing process as `TYPESAFE_API_KEY` using the local shell or a secret manager. Leave it out of the checkout, command arguments and simulation environment. The [TypeSafe OpenAPI schema](https://api.typesafe.ai/openapi.json) describes model discovery, the named choice question, probabilities and usage. Review the preview and account costs first. These are the only two commands below that enable networking.
+Use a private, owner-readable file containing just the token. Pass the path with `--key-file`. Omit that option to use `TYPESAFE_API_KEY` from the reviewing process instead. Leave it out of the checkout, command arguments and simulation environment. The [TypeSafe OpenAPI schema](https://api.typesafe.ai/openapi.json) describes model discovery, the named choice question, probabilities and usage. Review the preview and account costs first. These are the only two commands below that enable networking.
 
 ```sh
-python3 -I "$tools/jev.py" models --live
+python3 -I "$tools/jev.py" models --live --key-file "$HOME/jev.txt"
 python3 -I "$tools/jev.py" choose "$examples/positions.json" --index 0 --model jev-latest \
-    --live --record "$examples/jev.json"
+    --live --key-file "$HOME/jev.txt" --record "$examples/jev.json"
 ```
 
 Use a model name available to the account. The adapter allows one HTTPS request to the documented host, with a ten-second socket timeout, no redirect following and no retries. A single available action skips the API. Missing credentials, invalid replies and service failures preserve Classic's original plan and record a fallback. A fallback carries no model evidence. The decision log records the request digest, requested and returned model names, selected choice, confidence, distribution, token usage and elapsed time when available. Use a fresh filename for each decision.

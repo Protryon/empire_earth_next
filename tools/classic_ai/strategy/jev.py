@@ -81,11 +81,18 @@ def request_body(packet, model):
                                          criteria={k: CHOICES[k] for k in packet["choices"]})))
 
 
-def call(body=None):
+class ServiceError(ValueError):
+    def __init__(self, status):
+        super().__init__(f"TypeSafe HTTP {status}")
+        self.status = status
+
+
+def call(body=None, *, key_file=None):
     """One bounded HTTPS request to the documented host. Never follow redirects or log a response body."""
-    key = os.environ.get("TYPESAFE_API_KEY", "").strip()
-    if not key:
-        raise ValueError("missing TYPESAFE_API_KEY")
+    key = (os.environ.get("TYPESAFE_API_KEY", "") if key_file is None else
+           key_file.expanduser().read_text(encoding="ascii")).strip()
+    if not key or not all("!" <= c <= "~" for c in key):
+        raise ValueError("missing or malformed TypeSafe credential")
     conn = http.client.HTTPSConnection(HOST, timeout=10)
     try:
         headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
@@ -95,7 +102,7 @@ def call(body=None):
             conn.request("POST", "/v1/systemone", body=json.dumps(body).encode(), headers=headers)
         response = conn.getresponse()
         if response.status != 200:
-            raise ValueError("unexpected TypeSafe HTTP status")
+            raise ServiceError(response.status)
         raw = response.read(65537)
         if len(raw) > 65536 or key.encode() in raw:
             raise ValueError("invalid TypeSafe response")
@@ -123,7 +130,7 @@ def decode(reply, actions):
                 confidence=confidence, probabilities=probs)
 
 
-def choose(packet, model=MODEL, *, live=False):
+def choose(packet, model=MODEL, *, live=False, key_file=None):
     body = request_body(packet, model)
     record = dict(id=packet["id"], schema=1, request_sha256=digest(body), requested_model=model)
     if not live:
@@ -132,10 +139,12 @@ def choose(packet, model=MODEL, *, live=False):
         return dict(record, source="only_choice", choice="classic")
     started = time.monotonic()
     try:
-        result = decode(call(body), packet["choices"])
+        result = decode(call(body, key_file=key_file), packet["choices"])
     except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError) as err:
         # A failed or absent service may only preserve the original plan.
         result = dict(choice="classic", error=type(err).__name__)
+        if isinstance(err, ServiceError):
+            result["http_status"] = err.status
     return dict(record, source="fallback" if "error" in result else "jev",
                 elapsed_ms=round((time.monotonic() - started) * 1000), **result)
 
@@ -166,16 +175,21 @@ def main():
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--record", type=Path, help="new file for choose, existing file for replay")
     parser.add_argument("--live", action="store_true", help="allow one API request for models or choose")
+    parser.add_argument("--key-file", type=Path, help="read a private file with a single token instead of TYPESAFE_API_KEY")
     args = parser.parse_args()
     if args.live and args.command not in ("models", "choose"):
         parser.error("only models and choose support --live")
+    if args.key_file and not args.live:
+        parser.error("--key-file requires --live")
     if args.command == "models":
         if not args.live:
             parser.error("model discovery requires --live")
         try:
-            result = [model_name(item["name"]) for item in call()["models"]]
+            result = [model_name(item["name"]) for item in call(key_file=args.key_file)["models"]]
+        except ServiceError as err:
+            parser.error(f"model discovery failed ({err})")
         except (OSError, http.client.HTTPException, ValueError, TypeError, KeyError) as err:
-            parser.error(f"model discovery failed ({type(err).__name__}), check TYPESAFE_API_KEY and connectivity")
+            parser.error(f"model discovery failed ({type(err).__name__}), check credentials and connectivity")
     else:
         if not args.positions or args.index < 0:
             parser.error("supply a positions file and a nonnegative index")
@@ -191,7 +205,7 @@ def main():
             validate(packet)
             model_name(args.model)
             with args.record.open("x") as stream:
-                result = choose(packet, args.model, live=args.live)
+                result = choose(packet, args.model, live=args.live, key_file=args.key_file)
                 stream.write(json.dumps(result, indent=2) + "\n")
         else:
             result = replay(packet, json.loads(args.record.read_text()))

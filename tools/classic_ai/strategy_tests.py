@@ -83,6 +83,27 @@ class StrategyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     jev.replay(self.packet, dict(record, **{field: "changed"}))
 
+    def test_file_key_stays_out_of_records_and_is_read_only_on_demand(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(jev.http.client, "HTTPSConnection") as client:
+            path = Path(tmp) / "token"
+            with patch.object(Path, "read_text", side_effect=AssertionError):
+                jev.choose(self.packet, key_file=path)
+                jev.choose(jev.position(self.state, ["classic"]), live=True, key_file=path)
+            path.write_text("first\nsecond")
+            self.assertEqual(jev.choose(self.packet, live=True, key_file=path)["source"], "fallback")
+            client.assert_not_called()
+            path.write_text("private-token\n")
+            response = client.return_value.getresponse.return_value
+            response.status = 402
+            record = jev.choose(self.packet, live=True, key_file=path)
+            self.assertEqual(record["http_status"], 402)
+            self.assertEqual(record["source"], "fallback")
+            self.assertNotIn("private-token", json.dumps(record))
+            _, kwargs = client.return_value.request.call_args
+            self.assertEqual(kwargs["headers"]["Authorization"], "Bearer private-token")
+            response.read.assert_not_called()
+            client.return_value.request.assert_called_once()
+
     def test_invalid_or_unavailable_model_can_only_preserve_classic(self):
         for patch_value in (dict(choice="retreat"), dict(confidence=float("nan")), dict(type="other"),
                             dict(probabilities={"classic": .2}), dict(probabilities={"classic": .6, "press": .4}),
