@@ -382,7 +382,7 @@ fn with_the_ai_menu_the_game_s_difficulty_is_not_offered() {
 
 #[test]
 fn with_the_ai_menu_lock_difficulty_sits_below_lock_speed() {
-    // (key, top) of each option checkbox, in a scenario game (Victory shown)
+    // (key, top) of each option checkbox, in a scenario game
     let tops = |computer_ais: Vec<ComputerAi>| {
         let screen =
             LobbyStagingScreen::new(Assets::synthetic(), Snapshot { computer_ais, ..sample_host_snapshot(true, true) });
@@ -1562,4 +1562,19 @@ fn arrow_key_moves_the_highlight_away_from_a_stationary_pointer() {
         &mut messages,
     );
     assert_eq!(messages, [Message::MapSizeSelected(1)]);
+}
+
+#[test]
+fn random_map_exposes_victory_when_a_saved_setting_disabled_it() {
+    let mut snapshot = sample_host_snapshot(false, true);
+    assert_eq!(snapshot.settings.game_mode, GameMode::RandomMap);
+    snapshot.settings.victory_allowed = false;
+    let mut screen = LobbyStagingScreen::new(Assets::synthetic(), snapshot);
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let probes = ee_iced::probe::probe(screen.view::<Cpu>(SIZE_1024), SIZE_1024, &mut renderer);
+    assert!(probes.iter().any(|p| p.key == "ws_victory"), "a saved disabled victory setting must be visible");
+    assert_eq!(screen.update(Message::ToggleVictory), vec![Action::SetFlag { name: "victory_allowed", value: true }]);
+    assert!(screen.snapshot().settings.victory_allowed);
+    assert_eq!(screen.update(Message::ToggleVictory), vec![Action::SetFlag { name: "victory_allowed", value: false }]);
+    assert!(!screen.snapshot().settings.victory_allowed);
 }
