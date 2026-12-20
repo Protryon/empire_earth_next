@@ -499,15 +499,30 @@ pub fn serif(weight: iced_core::font::Weight) -> Font {
 /// Resolves the PNG path for `name` under `root`, honouring `texture_resolution` (0 = original,
 /// 2 or 4 = prefer `Data/Textures-4x/<name>.png`, falling back cleanly to `Data/Textures/<name>.png`).
 /// Returns `(path, from_4x_pack)`.
+/// The pack's choice is the texture manager's ([`TexturePack::enabled_pack_name`]): the pictures read as data (the
+/// palettes, the volcano) are never the pack's. A read of an original the pack has is reported to
+/// `EE_TEXTURE_PACK_LOG` (docs/DATA_FORMATS.md "Texture packs").
+///
+/// [`TexturePack::enabled_pack_name`]: ee_render::renderer::texture_files::TexturePack::enabled_pack_name
 pub fn resolve_texture_path(root: &Path, name: &str, texture_resolution: i32) -> (PathBuf, bool) {
-    if matches!(texture_resolution, 2 | 4) {
+    let pack = crate::gamecpp::preferences::resolution_texture_pack(texture_resolution);
+    let game_name = format!("textures\\{name}");
+    let pack_file = |dir: &str| root.join(format!("{dir}/{name}.png"));
+    if pack.enabled_pack_name(game_name.as_bytes()).is_some() {
         for dir in ["Data/Textures-4x", "Data/textures-4x"] {
-            let candidate = root.join(format!("{dir}/{name}.png"));
+            let candidate = pack_file(dir);
             if candidate.is_file() {
+                ee_render::renderer::texture_pack_log::packed(
+                    "the iced screens",
+                    format!("textures-4x\\{name}").as_bytes(),
+                );
                 return (candidate, true);
             }
         }
     }
+    ee_render::renderer::texture_pack_log::original("the iced screens", game_name.as_bytes(), |_| {
+        ["Data/Textures-4x", "Data/textures-4x"].iter().any(|dir| pack_file(dir).is_file())
+    });
     (root.join(format!("Data/Textures/{name}.png")), false)
 }
 

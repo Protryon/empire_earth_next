@@ -52,7 +52,9 @@ impl Sprite {
 
 #[cfg(not(test))]
 pub(crate) fn load() {
-    let sprite = crate::gamecpp::ro_models::texture_png("textures\\Flare")
+    // the texture pack's flare while the pack is on (drawn at the same 16 logical pixels: only sharper)
+    let sprite = crate::gamecpp::preferences::pack_texture_png("textures\\Flare")
+        .or_else(|| crate::gamecpp::ro_models::texture_png("textures\\Flare"))
         .and_then(|texture| texture.frames.into_iter().next())
         .and_then(Sprite::new);
     *SPRITE.lock().unwrap_or_else(|e| e.into_inner()) = sprite;

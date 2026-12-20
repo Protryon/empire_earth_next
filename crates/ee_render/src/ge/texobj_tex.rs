@@ -536,7 +536,7 @@ impl EeGeTexture {
     /// The texture pack's log line of this texture named `name` with `dropped` MIP levels dropped
     /// (`EE_TEXTURE_PACK_LOG` set: the test's evidence, posix_game.py): its logical and pixel sizes.
     pub fn pack_log(&self, name: &[u8], dropped: i32) {
-        if std::env::var_os("EE_TEXTURE_PACK_LOG").is_none() {
+        if crate::renderer::texture_pack_log::level() == crate::renderer::texture_pack_log::Level::Off {
             return;
         }
         let (w, h) = self.host.surface_size(self.own_surface());
