@@ -21,19 +21,21 @@ v2.0.0.0, setup v1.7.2).
 
 | File | Language | Strings | English ids missing | Notes |
 |---|---|---|---|---|
-| `Language.de.rc` | German | 3,707 | 66 | |
-| `Language.es.rc` | Spanish | 3,707 | 66 | |
-| `Language.fr.rc` | French | 3,707 | 66 | |
-| `Language.it.rc` | Italian | 3,707 | 66 | |
-| `Language.ko.rc` | Korean | 3,398 | 421 | The installer's Art of Conquest DLL for Korean is the original game's. It lacks the Art of Conquest strings and has 46 ids of its own, in a last block. |
-| `Language.pl.rc` | Polish | 3,707 | 66 | |
-| `Language.pt-BR.rc` | Portuguese (Brazil) | 3,707 | 66 | |
-| `Language.ru.rc` | Russian | 3,707 | 66 | |
-| `Language.zh-CN.rc` | Chinese (Simplified) | 3,602 | 172 | String 32835 is corrupt in the source DLL (control characters and NULs), and rc.exe cuts it at the first NUL. |
-| `Language.zh-TW.rc` | Chinese (Traditional) | 3,707 | 66 | |
+| `Language.de.rc` | German | 3,708 | 70 | |
+| `Language.es.rc` | Spanish | 3,708 | 70 | |
+| `Language.fr.rc` | French | 3,708 | 70 | |
+| `Language.it.rc` | Italian | 3,708 | 70 | |
+| `Language.ko.rc` | Korean | 3,399 | 425 | The installer's Art of Conquest DLL for Korean is the original game's. It lacks the Art of Conquest strings and has 46 ids of its own, in a block before the port's. |
+| `Language.pl.rc` | Polish | 3,708 | 70 | |
+| `Language.pt-BR.rc` | Portuguese (Brazil) | 3,708 | 70 | |
+| `Language.ru.rc` | Russian | 3,708 | 70 | |
+| `Language.zh-CN.rc` | Chinese (Simplified) | 3,603 | 176 | String 32835 is corrupt in the source DLL (control characters and NULs), and rc.exe cuts it at the first NUL. |
+| `Language.zh-TW.rc` | Chinese (Traditional) | 3,708 | 70 | |
 
-The 66 ids every translation lacks are the strings this project added since: the graphics, sound and AI settings
-(33100 onwards).
+The 70 ids every translation lacks are the strings this project added since: the graphics, sound and AI settings
+and the lobby's computer players (33100 onwards). One string this project added is translated in every file, in a
+last block of its own: 33180 "Fastest", the fifth game speed (gameoptions.yaml speeds `fastest`), our wording
+beside each file's own Slow / Fast / Very Fast.
 
 ## Lobby texts: `WONLobby/<lang>/`
 

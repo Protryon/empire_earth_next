@@ -4895,3 +4895,9 @@ STRINGTABLE
 BEGIN
     30641, L"imfast\x0016mine your own business\x000216\x0000\x000217\x00010\x000218\x000219\x0005移动摄像机\n空闲居民 (Tab)\x0006空闲军事单位\t增加战斗机集合时间\t增加轰炸机集合时间\x000c增加原子弹轰炸机集合时间\x0005表面摄像机\x0002"
 END
+
+// port: the fifth game speed (gameoptions.yaml speeds `fastest`, 4x)
+STRINGTABLE
+BEGIN
+    33180, L"最快"
+END

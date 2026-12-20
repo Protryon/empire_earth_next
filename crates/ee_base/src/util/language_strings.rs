@@ -6,7 +6,7 @@ pub(crate) const LANGUAGE: u16 = 0x409;
 
 /// Every non-empty string by id, ascending.
 #[rustfmt::skip]
-pub static STRINGS: [(u16, &str); 3777] = [
+pub static STRINGS: [(u16, &str); 3778] = [
     (0, "FONTS\0"),
     (1, "Arial\0"),
     (2, "Times New Roman\0"),
@@ -3784,4 +3784,5 @@ pub static STRINGS: [(u16, &str); 3777] = [
     (33177, "%s (computer): difficulty changed to %s\0"),
     (33178, "%s (computer): AI changed to %s (%s)\0"),
     (33179, "Lock Difficulty\0"),
+    (33180, "Fastest\0"),
 ];
