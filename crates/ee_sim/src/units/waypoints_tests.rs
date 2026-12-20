@@ -740,7 +740,7 @@ fn near_fleet_waypoint_requires_a_clear_short_leg() {
 
 #[test]
 fn fleet_edge_escape_only_publishes_a_connected_route() {
-    let route = edge_route([6, 52], [41, 28], |[x, y]| x + y > 57).unwrap();
+    let route = edge_route([6, 52], [41, 28], 0, |[x, y]| x + y > 57).unwrap();
     let mut prev = [6, 52];
     for p in route {
         assert!(p[0] + p[1] > 57);
@@ -748,7 +748,8 @@ fn fleet_edge_escape_only_publishes_a_connected_route() {
         prev = p;
     }
     assert_eq!(prev, [41, 28]);
-    assert_eq!(edge_route([1, 58], [14, 50], |[x, _]| x != 4), None);
+    assert_eq!(edge_route([1, 58], [14, 50], 0, |[x, _]| x != 4), None);
+    assert_eq!(edge_route([1, 58], [14, 50], 1, |[x, _]| x != 4), None);
 }
 
 fn fleet_berth_fixture(domain: u8, terrain: i32) -> (crate::World, u64, [f32; 3]) {
@@ -823,6 +824,50 @@ fn fleet_finishes_across_a_waypoint_boundary_only_on_a_clear_forward_approach() 
         ship.physical_model.location.m[0][3] = 4.01;
         ship.complex.mActiveGroup = None;
         assert_eq!(tail(&mut world), None);
+    }
+}
+
+#[test]
+fn fleet_approaches_an_occupied_berth_without_crossing_another_hull() {
+    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+    use crate::units::location::EeUnitsLocationGoal;
+    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+        let (mut world, handle, _) = fleet_berth_fixture(domain, terrain);
+        let unit = world.units_mut().get_by_handle_mut(handle).unwrap();
+        unit.rts.mPlayer = crate::ids::PlayerId::new(1);
+        unit.rts.mTileY = 7;
+        unit.physical_model.location.m[0][3] = 3.7;
+        unit.physical_model.location.m[1][3] = 7.01;
+        unit.complex.mHasArrived = true;
+        let goal = unit.complex.mGoalState.unwrap();
+        let mut peer = Box::new(crate::world::Unit::new(true));
+        peer.unit.mUnitClass = unit.unit.mUnitClass;
+        peer.rts.mPlayer = unit.rts.mPlayer;
+        peer.complex.mIsCollidable = 1;
+        let (_, other) = world.units_mut().insert(peer, true);
+        let location = [21.5, 7.5, 0.];
+        world.goals_mut().set_kind_state(
+            goal.to_raw(),
+            crate::world::goal::GoalKind::Location(EeUnitsLocationGoal { location, ..Default::default() }),
+        );
+        let tail = |w: &mut crate::World| UnitStep::for_tick(w, handle).ship_continuation();
+        assert_eq!(tail(&mut world).unwrap().last(), Some(&location));
+        world.map_mut().unwrap().tile_mut(21, 7).unwrap().add_unit_raw(other);
+        let approach = tail(&mut world).unwrap();
+        assert_eq!(approach.last(), Some(&[20.5, 7.5, 0.]));
+        assert!(!approach.contains(&location));
+        // A collision retry closer to the berth can use the same approach.
+        world.units_mut().get_by_handle_mut(handle).unwrap().rts.mTileX = 10;
+        assert!(UnitStep::for_tick(&mut world, handle).fleet_escape());
+        let unit = world.units().get_by_handle(handle).unwrap();
+        assert_eq!(unit.complex.mGoalState, Some(goal));
+        assert_eq!(unit.waypoints.as_deref().unwrap().back().unwrap().location, [20.5, 7.5, 0.]);
+        // The existing short collision and enemy-blocker rules still apply.
+        world.units_mut().get_by_handle_mut(handle).unwrap().rts.mTileX = 18;
+        assert!(!UnitStep::for_tick(&mut world, handle).fleet_escape());
+        world.units_mut().get_by_handle_mut(handle).unwrap().rts.mTileX = 10;
+        world.units_mut().get_by_handle_mut(other).unwrap().rts.mPlayer = crate::ids::PlayerId::new(2);
+        assert!(!UnitStep::for_tick(&mut world, handle).fleet_escape());
     }
 }
 
