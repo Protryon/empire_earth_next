@@ -845,6 +845,7 @@ pub(crate) enum Start {
 pub(crate) struct Launch {
     pub(crate) start: Start,
     pub(crate) teams: ee_sim::app::teams::Teams,
+    pub(crate) pending_replants: Vec<u32>,
 }
 
 /// EEGameState::Create: a saved game, scenario or campaign scenario loaded (the error message set on failure), or
@@ -882,7 +883,7 @@ pub(crate) fn create(
         create_loaded(owner, state, opt, err, &mut file, &l, sim_world)
     } else {
         create_new(owner, st, opt, &l, sim_world);
-        Some(Launch { start: Start::New, teams: Vec::new() })
+        Some(Launch { start: Start::New, teams: Vec::new(), pending_replants: Vec::new() })
     };
     super::file_spec_delete(file);
     drop(l);

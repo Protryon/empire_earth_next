@@ -56,7 +56,7 @@ impl NativeChunks {
         }
         let world = take(7)?;
         let mut tail = world.as_slice();
-        let start = NativeStart::read(&mut tail)?;
+        let start = NativeStart::read(&mut tail, header.version)?;
         let roster = NativeRoster::read(&mut tail, header.version, seats)?;
         if tail.is_empty() {
             return Err("missing native terrain types");

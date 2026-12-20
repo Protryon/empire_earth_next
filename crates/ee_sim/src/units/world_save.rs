@@ -225,6 +225,42 @@ pub enum SavedOrder {
     Players(Vec<Vec<u32>>),
 }
 
+fn read_word<F: SaveIo + ?Sized>(file: &mut F) -> Result<u32, i32> {
+    let mut value = 0;
+    match file.read_ulong(&mut value) {
+        OK => Ok(value),
+        error => Err(error),
+    }
+}
+
+fn read_ids<F: SaveIo + ?Sized>(file: &mut F) -> Result<Vec<u32>, i32> {
+    let mut result = Vec::new();
+    for _ in 0..read_word(file)? {
+        result.push(read_word(file)?);
+    }
+    Ok(result)
+}
+
+/// Granary IDs in the order in which the local server admitted them.
+/// A selection-based order cannot be reconstructed from an ID.
+pub fn read_replants(file: &mut impl SaveIo, version: (u32, u32)) -> Result<Vec<u32>, i32> {
+    if !crate::save_versions::EESaveHasPendingReplants(version.0, version.1) {
+        return Ok(Vec::new());
+    }
+    let ids = read_ids(file)?;
+    if ids.contains(&u32::MAX) {
+        return Err(ee_base::fs::Error::Failed.code());
+    }
+    Ok(ids)
+}
+
+pub fn write_replants(file: &mut impl SaveIo, ids: &[u32]) -> i32 {
+    if ids.contains(&u32::MAX) {
+        return ee_base::fs::Error::Failed.code();
+    }
+    write_ids(file, ids)
+}
+
 impl OrderSection {
     pub fn capture(self, world: &crate::World) -> SavedOrder {
         match self {
@@ -259,33 +295,19 @@ impl OrderSection {
     /// Return an owned repair only after reading the complete section.
     /// Never size allocations directly from an untrusted file count.
     pub fn read<F: SaveIo + ?Sized>(self, file: &mut F) -> Result<Pending, i32> {
-        fn word<F: SaveIo + ?Sized>(file: &mut F) -> Result<u32, i32> {
-            let mut value = 0;
-            match file.read_ulong(&mut value) {
-                OK => Ok(value),
-                error => Err(error),
-            }
-        }
-        fn ids<F: SaveIo + ?Sized>(file: &mut F) -> Result<Vec<u32>, i32> {
-            let mut result = Vec::new();
-            for _ in 0..word(file)? {
-                result.push(word(file)?);
-            }
-            Ok(result)
-        }
         Ok(match self {
             Self::Units => {
-                let chain = ids(file)?;
+                let chain = read_ids(file)?;
                 let mut steps: [Vec<u32>; 3] = Default::default();
                 for list in &mut steps {
-                    *list = ids(file)?;
+                    *list = read_ids(file)?;
                 }
                 Pending::UnitOrder(chain, steps)
             }
             Self::Tiles | Self::Regions => {
                 let mut entries = Vec::new();
-                for _ in 0..word(file)? {
-                    entries.push((word(file)?, ids(file)?));
+                for _ in 0..read_word(file)? {
+                    entries.push((read_word(file)?, read_ids(file)?));
                 }
                 if self == Self::Tiles {
                     Pending::TileOrder(entries)
@@ -295,8 +317,8 @@ impl OrderSection {
             }
             Self::Players => {
                 let mut players = Vec::new();
-                for _ in 0..word(file)? {
-                    players.push(ids(file)?);
+                for _ in 0..read_word(file)? {
+                    players.push(read_ids(file)?);
                 }
                 Pending::PlayerUnitOrder(players)
             }
@@ -444,6 +466,9 @@ pub struct NativeStart {
     pub population_limit: u32,
     pub wonders_to_win: u32,
     pub victory_enabled: bool,
+    /// The recorded input tape already contains these orders in its next
+    /// batch. Only a live local server needs to requeue them on load.
+    pub pending_replants: Vec<u32>,
     pub units: Pending,
     pub forests: Vec<ForestRenewal>,
     pub schedule: SavedSchedule,
@@ -452,7 +477,7 @@ pub struct NativeStart {
 
 impl NativeStart {
     /// Read a current game save (0.283+), consuming nothing on failure.
-    pub fn read(bytes: &mut &[u8]) -> Result<Self, &'static str> {
+    pub fn read(bytes: &mut &[u8], version: (u32, u32)) -> Result<Self, &'static str> {
         let mut file = super::save_prim::NativeFields(bytes);
         let word = |file: &mut super::save_prim::NativeFields<'_>| {
             file.take().map(u32::from_le_bytes).ok_or("truncated native world")
@@ -479,6 +504,7 @@ impl NativeStart {
         if !speed.is_finite() || speed <= 0. || !time_of_day.is_finite() {
             return Err("invalid world clock");
         }
+        let pending_replants = read_replants(&mut file, version).map_err(|_| "invalid pending farm orders")?;
         let units = OrderSection::Units.read(&mut file).map_err(|_| "invalid world unit order")?;
         let forests = read_forests(&mut file).map_err(|_| "invalid forest timers")?;
         let schedule = SavedSchedule { next_player: word(&mut file)?, next_time: word(&mut file)? };
@@ -493,6 +519,7 @@ impl NativeStart {
             population_limit,
             wonders_to_win,
             victory_enabled: settings[21] != 0,
+            pending_replants,
             units,
             forests,
             schedule,

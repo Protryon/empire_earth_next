@@ -68,6 +68,31 @@ impl SaveIo for World {
         0
     }
 }
+
+#[test]
+fn pending_replants_keep_order_and_do_not_consume_legacy_world_data() {
+    let mut io = World::default();
+    let ids = [0x0300_0ab6, 0x8000_0002, 0x0300_0ab6];
+    assert_eq!(write_replants(&mut io, &ids), OK);
+    assert_eq!(read_replants(&mut io, (0, 289)), Ok(Vec::new()));
+    assert_eq!(io.reads, 0);
+    assert_eq!(read_replants(&mut io, (0, 290)), Ok(ids.to_vec()));
+    assert!(io.file.is_empty());
+    assert_eq!(write_replants(&mut io, &[]), OK);
+    assert_eq!(read_replants(&mut io, (0, 290)), Ok(Vec::new()));
+}
+
+#[test]
+fn a_truncated_or_selection_based_replant_list_never_restores_partial_orders() {
+    let mut io = World::default();
+    assert_ne!(write_replants(&mut io, &[u32::MAX]), OK);
+    assert!(io.file.is_empty());
+    io.file.extend([2, 17, -1]);
+    assert!(read_replants(&mut io, (0, 290)).is_err());
+    io.file.extend([2, 17]);
+    assert_eq!(read_replants(&mut io, (0, 290)), Err(2));
+}
+
 impl WorldHost for World {
     fn after_load(&mut self, pending: Pending, _sim_world: &mut crate::World) {
         self.after.push(pending);

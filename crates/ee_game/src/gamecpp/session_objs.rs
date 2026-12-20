@@ -117,6 +117,17 @@ impl FarmTransport {
 pub(crate) struct FarmRoute(Mutex<Weak<FarmTransport>>);
 
 impl FarmRoute {
+    pub(super) fn pending_replants(&self) -> Vec<u32> {
+        let Some(FarmTransport::Server(weak)) = self.capture() else { return Vec::new() };
+        let Some(server) = weak.upgrade() else { return Vec::new() };
+        let kind = ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8;
+        let mut ids = server.pending_local_values(kind, 1);
+        // All ones is the player's manual selection, not an automatic
+        // order tied to a saved granary.
+        ids.retain(|&id| id != u32::MAX);
+        ids
+    }
+
     fn publish(&self, transport: &Arc<FarmTransport>) {
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(transport);
     }

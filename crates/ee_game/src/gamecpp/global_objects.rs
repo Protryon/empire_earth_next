@@ -126,6 +126,7 @@ pub fn set_minimap_transformation(t: ee_base::math::types::GeTransformation) {
 /// difficulty (EESaveHasComputerDifficulty); port: 287 the game options' Lock Difficulty (EESaveHasLockDifficulty).
 /// Version 288 retains each complex unit’s push immunity deadline.
 /// Version 289 retains the moving crop geometry used in projectile collision.
+/// Version 290 retains pending automatic farm orders across single-player saves.
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
@@ -1238,7 +1239,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 289);
+        assert_eq!(kSaveGameMinorVersion, 290);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;

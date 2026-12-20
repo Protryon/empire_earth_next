@@ -808,7 +808,7 @@ pub(super) fn load_state(
     Pf(file).close();
     let result = load_game(owner, state, &mut memory, source, sim_world);
     Pf(memory.handle()).close();
-    result.map(|teams| super::state::Launch { start: super::state::Start::Loaded(source), teams })
+    result
 }
 
 fn load_game(
@@ -817,7 +817,7 @@ fn load_game(
     memory: &mut super::persistent::MemFile,
     source: LoadSource,
     sim_world: &mut ee_sim::World,
-) -> Option<ee_sim::app::teams::Teams> {
+) -> Option<super::state::Launch> {
     let st = state.address();
     let header = super::persist_parts::Header::new(sim_world);
     // The destination owns every restored chunk and, on a reload,
@@ -899,8 +899,12 @@ fn restore_persistents(
     file: FileHandle,
     source: LoadSource,
     sim_world: &mut ee_sim::World,
-) -> Result<ee_sim::app::teams::Teams, i64> {
-    let mut teams = Vec::new();
+) -> Result<super::state::Launch, i64> {
+    let mut launch = super::state::Launch {
+        start: super::state::Start::Loaded(source),
+        teams: Vec::new(),
+        pending_replants: Vec::new(),
+    };
     let st = state.address();
     // Keep the same destination for each chunk, including during partial
     // setup before the game has published any RTS records.
@@ -973,7 +977,9 @@ fn restore_persistents(
                 restore_players(state, c, sim_world);
             }
             Some(ChunkKind::World) => {
-                teams = super::persist_world::restore_world(super::persistent::take_world(c), state)
+                let mut world = super::persistent::take_world(c);
+                launch.pending_replants = std::mem::take(&mut world.pending_replants);
+                launch.teams = super::persist_world::restore_world(world, state);
             }
             Some(ChunkKind::Object(ObjectKind::Scenario)) => {
                 set_scenario(owner, state, super::persistent::chunk_object(c), sim_world);
@@ -1015,7 +1021,7 @@ fn restore_persistents(
     if r == PF_OK {
         let state = crate::gamecpp::records::state_record(st);
         super::weather::restore_geometry(owner, state.mEnvironmentManager as P, state.mEffectManager as P, sim_world);
-        Ok(teams)
+        Ok(launch)
     } else {
         Err(r)
     }

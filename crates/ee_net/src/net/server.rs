@@ -1181,6 +1181,20 @@ impl<H: ServerHost> Server<H> {
         }
     }
 
+    /// A single-player save can interrupt delivery between admission and
+    /// the next communications tick. Copy a scalar field from matching
+    /// records in delivery order. Never consume the running game's inputs.
+    pub fn pending_local_values(&self, kind: u8, field: u32) -> Vec<u32> {
+        if self.multiplayer() {
+            return Vec::new();
+        }
+        let _guard = self.inputs_lock.lock();
+        // The outer lock keeps the references alive. Release the queue
+        // borrow before inspecting records through the host.
+        let inputs = self.with_inputs(|q| q.iter().copied().collect::<Vec<_>>());
+        inputs.into_iter().filter(|&m| self.host.msg_type(m) == kind).map(|m| self.host.msg_get(m, field)).collect()
+    }
+
     fn queue_input(&self, m: Msg) {
         if self.host.filter_player_input(m) {
             let _l = self.inputs_lock.lock();

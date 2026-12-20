@@ -1058,6 +1058,7 @@ fn native_world_prefix_stops_before_effects_and_retains_ordered_repairs() {
     bytes.extend(19u32.to_le_bytes());
     bytes.extend(8u16.to_le_bytes());
     bytes.push(0);
+    let orders = bytes.len();
     for word in [
         2i32, 7, 5, 1, 5, 1, 7, 0, // chain and three step lists
         1, 300, 2, 5, 4, 8, 1, // forest renewal
@@ -1067,15 +1068,20 @@ fn native_world_prefix_stops_before_effects_and_retains_ordered_repairs() {
         bytes.extend(word.to_le_bytes());
     }
     bytes.push(1);
+    let legacy = NativeStart::read(&mut bytes.as_slice(), (0, 289)).unwrap();
+    assert!(legacy.pending_replants.is_empty());
+    let queued = [2u32, 0x0300_0ab6, 0x8000_0002];
+    bytes.splice(orders..orders, queued.into_iter().flat_map(u32::to_le_bytes));
     for cut in 0..bytes.len() {
         let mut input = &bytes[..cut];
-        assert!(NativeStart::read(&mut input).is_err());
+        assert!(NativeStart::read(&mut input, (0, 290)).is_err());
         assert_eq!(input.len(), cut);
     }
     bytes.extend([0xaa, 0x11, 0x22]);
     let mut input = &bytes[..];
-    let header = NativeStart::read(&mut input).unwrap();
+    let header = NativeStart::read(&mut input, (0, 290)).unwrap();
     assert_eq!(input, &[0xaa, 0x11, 0x22]);
+    assert_eq!(header.pending_replants, &queued[1..]);
     assert!(header.victory_enabled);
     assert_eq!((header.area_ids.town, header.area_ids.herd), (19, 8));
     assert_eq!(header.teams, [vec![1, 3], vec![2]]);

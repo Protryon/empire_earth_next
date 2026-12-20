@@ -71,6 +71,7 @@ fn world_unit(id: u32, sim_world: &ee_sim::World) -> P {
 pub(super) struct SavedWorld {
     pub(super) fields: EePWorldHelperFields,
     pub(super) teams: std::sync::Arc<ee_sim::app::teams::Teams>,
+    pub(super) pending_replants: Vec<u32>,
 }
 
 impl Default for SavedWorld {
@@ -83,6 +84,7 @@ impl Default for SavedWorld {
                 ..Default::default()
             },
             teams: Default::default(),
+            pending_replants: Vec::new(),
         }
     }
 }
@@ -94,6 +96,7 @@ impl SavedWorld {
         let rts = crate::gamecpp::records::world_rts(&sim_world.shared);
         Self {
             teams: snapshot.teams,
+            pending_replants: Vec::new(),
             fields: EePWorldHelperFields {
                 mTimeOfDay: world.mTimeOfDay,
                 mZoom: zoom,
@@ -128,6 +131,10 @@ pub(super) fn load(
     load_fields(&mut saved.fields, major, minor, file);
     if EESaveHasLiveState(major, minor) {
         let mut ctx = PwCtx::new(file.0, major, minor, destination.owner);
+        saved.pending_replants = match read_replants(&mut ctx, (major, minor)) {
+            Ok(ids) => ids,
+            Err(error) => return error,
+        };
         load_live(&mut ctx, sim_world);
     }
     chat_log_io(file, false);
@@ -225,6 +232,12 @@ pub(super) fn save(
             return super::persistent::PF_FAILED as i32;
         };
         let mut ctx = PwCtx::new(file.0, major, minor, source);
+        if EESaveHasPendingReplants(major, minor) {
+            let result = write_replants(&mut ctx, &source.farms.pending_replants());
+            if result != PF_OK as i32 {
+                return result;
+            }
+        }
         save_live(&mut ctx, sim_world);
     }
     chat_log_io(file, true);
