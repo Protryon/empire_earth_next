@@ -166,6 +166,26 @@ older playtests. With `--json`, `attacks` is keyed by seat, then
   no offensive order for that group. Neither record establishes that
   the units reached the target.
 
+For a regular land attack, the report also checks the [group
+samples](../tools/classic_ai/operations.py) taken about every 30 seconds.
+In the JSON, times ending in `ms` are game times in milliseconds.
+
+- `assembly` gives the last observation before the first order, or
+  the last one available while still waiting. Its peak includes the
+  initial members and subsequent samples. The group can lose its
+  last soldier and refill from open slots. Losses are cumulative.
+- `attack_samples` gives the first observed attack sample and
+  whether any such sample showed combat or a center within eight
+  tiles of the current target. A confirmed departure requires a
+  center first within 12 tiles of home and then outside that radius.
+- Damage counts traced hits by members of the latest attack roster
+  for at most 31 seconds, stopping at the next sample or removal.
+  Damage near the target uses the victim's location within eight
+  tiles. Missing rosters leave damage blank. Short fights can occur
+  entirely between samples.
+- `empty_ms` records the first time the group emptied after its
+  attack order. A group can empty before its first attack sample.
+
 The second human playtest recorded no raids or town pushes in seat two.
 The three land groups started empty. Each waited about ten minutes for
 recruits. Their naval counterparts requested nine, two and seven ships
@@ -176,6 +196,13 @@ and had no recorded attack task.
 | 7 | 53:01 | 35 | 63:02 | 4 |
 | 11 | 69:01 | 57 | 79:02 | 8 |
 | 15 | 83:01 | 79 | 93:02 | 1 |
+
+Groups 7 and 11 both left home. We traced 51 HP of damage near
+the objective by group 7 and 28 HP away from the objective by group
+11. Group 15 reached nine members on defense. By 93:00 it had lost
+eleven across successive reinforcements. The last soldier received
+an attack order two seconds later. The group emptied at 93:20,
+before another sample could confirm departure.
 
 ## Check where citizens died
 

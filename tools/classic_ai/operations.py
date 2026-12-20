@@ -8,16 +8,20 @@ import statistics
 PLAN = re.compile(r"army.attack id=(\d+) kind=\d+ mission=2 target=\d+ size=\d+ held=(\d+) slots=(\d+).* carriers=\d+ \|")
 GROUP = re.compile(r"group id=(\d+) task=(\w+) state=(\w+) units=(\d+) str=\d+ x=(-?\d+) y=(-?\d+) tx=(-?\d+) ty=(-?\d+)")
 RELEASE = re.compile(r"army.release id=(\d+) filled=(\d+) cancelled=(\d+)")
-ROSTER = re.compile(r"group.roster id=(\d+) home=(-?\d+),(-?\d+) units=([\d,]+)")
-HIT = re.compile(r"debugstring EE-AI (\d+) p([23]) combat hit source=(\d+) victim=\d+ owner=\d+ x=(-?\d+) y=(-?\d+) hp=(\d+)")
+ROSTER = re.compile(r"group\.roster id=(\d+) home=(-?\d+),(-?\d+) units=(\d+(?:,\d+)*)(?=\s|$)")
+PREFIX = r"(?:debugstring )?EE-AI (\d+) p(\d+) "
+EVENT = re.compile(PREFIX + r"next next\.print (.*)")
+HIT = re.compile(PREFIX + r"combat hit source=(\d+) victim=\d+ owner=\d+ x=(-?\d+) y=(-?\d+) hp=(\d+)")
 GONE = re.compile(r"group gone id=(\d+) ")
+LOST = re.compile(r" lost=(\d+)\b")
 
 
 def within(x, y, tx, ty, radius):
     return min(x, y, tx, ty) >= 0 and (x - tx)**2 + (y - ty)**2 <= radius**2
 
 
-def inspect(lines, end_ms):
+def inspect(lines, end_ms, first_orders=None):
+    """Optionally split the samples at the exact first order for each (player, group)."""
     plans = {}
     # Only the most recent attack sample can credit a hit. A roster can
     # span several lines. Replace it at the next group sample or disband.
@@ -30,6 +34,22 @@ def inspect(lines, end_ms):
                 if owners.get((key[0], unit)) == key:
                     del owners[key[0], unit]
 
+    def formation(key, at, msg, units, state):
+        if first_orders is None or key not in first_orders or key not in plans:
+            return
+        plan = plans[key]
+        order = first_orders[key]
+        lost = LOST.search(msg)
+        if order is None or at < order:
+            # A group can empty and refill several times while slots are open.
+            # The lost counter is cumulative, including those earlier waves.
+            before = plan.setdefault("assembly", dict(peak=plan["held"]))
+            before.update(ms=at, state=state, units=units, peak=max(before["peak"], units))
+            if lost:
+                before["lost"] = int(lost[1])
+        elif state == "empty":
+            plan.setdefault("empty_ms", at)
+
     for line in lines:
         hit = HIT.match(line)
         if hit:
@@ -41,7 +61,7 @@ def inspect(lines, end_ms):
                 if within(x, y, *samples[key]["goal"], 8):
                     plan["objective_damage"] += hp
             continue
-        event = re.match(r"debugstring EE-AI (\d+) p([23]) next next.print (.*)", line)
+        event = EVENT.match(line)
         if not event:
             continue
         at, player, msg = int(event[1]), int(event[2]), event[3]
@@ -63,7 +83,9 @@ def inspect(lines, end_ms):
             continue
         gone = GONE.match(msg)
         if gone:
-            clear((player, int(gone[1])))
+            key = player, int(gone[1])
+            clear(key)
+            formation(key, at, msg, 0, "empty")
             continue
         roster = ROSTER.match(msg)
         if roster:
@@ -92,6 +114,7 @@ def inspect(lines, end_ms):
         plan = plans.get(key)
         if plan is None:
             continue
+        formation(key, at, msg, int(sample[4]), sample[3])
         x, y, tx, ty = map(int, sample.groups()[4:])
         if int(sample[4]) > 0 and min(x, y) >= 0:
             positions[key].append((x, y))

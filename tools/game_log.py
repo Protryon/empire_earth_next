@@ -19,6 +19,8 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+from classic_ai import operations
 
 ARMY = re.compile(r"EE-AI (\d+) p(\d+) \S+ next\.print classic_lua army\.(\w+) ([^|\n]+)")
 GRANARY_PLAN = re.compile(
@@ -141,6 +143,31 @@ def record_attack(attacks, line):
         group["plan"] = dict(event, source=action)
 
 
+def attack_samples(path, attacks, end_ms):
+    """Match land attack decisions to the sampled groups and their combat rosters."""
+    land = {(p, n): group for p, seat in attacks.items() for n, group in seat["groups"].items()
+            if group["domain"] == "land" and group.get("plan", {}).get("source") == "attack"}
+    if not land:
+        return
+    orders = {key: group.get("first_task", {}).get("ms") for key, group in land.items()}
+    for row in operations.inspect(path_lines(path), end_ms, orders):
+        group = land.get((row["player"], row["group"]))
+        if not group or row["created"] != group["plan"]["ms"]:
+            continue
+        for key in ("assembly", "empty_ms"):
+            if key in row:
+                group[key] = row[key]
+        if row["attack_ms"] is None:
+            continue
+        sample = dict(ms=row["created"] + row["attack_ms"], units=row["first_force"],
+                      fighting=row["fighting"], near_goal=row["near_goal"])
+        if row["departure_ms"] is not None:
+            sample["departure_ms"] = row["created"] + row["departure_ms"]
+        if row["roster"]:
+            sample.update(damage=row["damage"], objective_damage=row["objective_damage"])
+        group["attack_samples"] = sample
+
+
 def print_attacks(attacks):
     if not attacks:
         print("No Classic attack decisions recorded.")
@@ -154,12 +181,27 @@ def print_attacks(attacks):
             if plan := group.get("plan"):
                 target = f" against p{plan['target']}" if plan["target"] else ""
                 parts.append(f"{clock(plan['ms'])} {plan['held']} held, {plan['slots']} requested{target}")
+            waiting = []
+            if before := group.get("assembly"):
+                lost = f", {before['lost']} lost" if "lost" in before else ""
+                waiting.append((before["ms"], f"assembling ({before['state']}), {before['units']} in group{lost}, "
+                                              f"peak observed {before['peak']}"))
             if release := group.get("release"):
-                parts.append(f"{clock(release['ms'])} released with {release['filled']}, {release['cancelled']} cancelled")
+                waiting.append((release["ms"], f"released with {release['filled']}, {release['cancelled']} cancelled"))
+            parts.extend(f"{clock(ms)} {msg}" for ms, msg in sorted(waiting))
             if task := group.get("first_task"):
                 parts.append(f"{clock(task['ms'])} first attack task with {task['units']}")
             else:
                 parts.append("no attack task recorded")
+            if sample := group.get("attack_samples"):
+                if "departure_ms" in sample:
+                    parts.append(f"{clock(sample['departure_ms'])} seen outside home")
+                if sample["near_goal"]:
+                    parts.append("seen within 8 tiles of target")
+                if "damage" in sample:
+                    parts.append(f"{sample['damage']} HP traced, {sample['objective_damage']} near target")
+            if "empty_ms" in group:
+                parts.append(f"{clock(group['empty_ms'])} group empty")
             print("  " + " · ".join(parts))
 
 
@@ -308,7 +350,7 @@ def main():
     ap.add_argument("--json", type=pathlib.Path)
     ap.add_argument("--fields", action="store_true", help="show Granary previews, actual plantings and farm staffing")
     ap.add_argument("--attacks", action="store_true",
-                    help="show Classic raids, town pushes, requested groups and first attack tasks")
+                    help="show Classic raids, town pushes, group assembly, attack tasks and sampled damage")
     ap.add_argument("--citizen-losses", action="store_true",
                     help="group land citizen kills in the AI trace by town distance, movement and killer")
     ap.add_argument("--around", type=int, metavar="SECONDS",
@@ -338,6 +380,7 @@ def main():
               f", {ai_lines} AI trace lines")
         record = dict(log=str(path), head=head, players={}, ai_lines=ai_lines)
         if attacks is not None:
+            attack_samples(path, attacks, end or last)
             record["attacks"] = attacks
             print_attacks(attacks)
         if losses is not None:

@@ -78,6 +78,63 @@ class LogTests(unittest.TestCase):
                 else:
                     self.assertNotIn("attacks", report)
 
+    def test_assembly_can_refill_and_only_attack_rosters_credit_damage(self):
+        def sample(t, msg):
+            return f"EE-AI {t} p1 next next.print {msg} | f=0\n"
+
+        plan = "classic_lua army.attack id=7 kind=0 mission=2 target=2 size=50 held=0 slots=50 str=2 carriers=0"
+        defending = "group id=7 task=defend state=fighting units={} str=10 x=4 y=4 tx=4 ty=4 lost={}"
+        attacking = "group id=7 task=attack state=fighting units=1 str=10 x=30 y=4 tx=33 ty=4 lost=11"
+        hit = "EE-AI {} p1 combat hit source=50 victim=71 owner=2 x=34 y=4 hp=25 | f=0\n"
+        with tempfile.TemporaryDirectory() as root:
+            path, out = Path(root) / "game.log", Path(root) / "report.json"
+            path.write_text(
+                sample(100, plan)
+                + sample(200, defending.format(9, 0))
+                + sample(250, "group gone id=7 task=defend lost=9")
+                + sample(300, "group gone id=7 task=defend lost=11")
+                + sample(350, defending.format(1, 11))
+                + hit.format(400)
+                + sample(500, "classic_lua army.task id=7 mission=2 territory at=33,4 units=1")
+                + sample(600, attacking)
+                + sample(600, "group.roster id=7 home=4,4 units=50")
+                + hit.format(625)
+                + sample(700, "group gone id=7 task=attack lost=12")
+                + hit.format(750)
+            )
+            args = ["game_log", str(path), "--attacks", "--json", str(out)]
+            with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(game_log.main(), 0)
+            report, = json.loads(out.read_text())
+        group = report["attacks"]["1"]["groups"]["7"]
+        self.assertEqual(group["assembly"], dict(ms=350, peak=9, units=1, lost=11, state="fighting"))
+        self.assertEqual(group["first_task"], dict(ms=500, units=1))
+        self.assertEqual(group["attack_samples"], dict(ms=600, units=1, fighting=True, near_goal=True,
+                                                      departure_ms=600, damage=25, objective_damage=25))
+        self.assertEqual(group["empty_ms"], 700)
+        self.assertIn("11 lost, peak observed 9", stdout.getvalue())
+        self.assertIn("25 HP traced, 25 near target", stdout.getvalue())
+
+    def test_attack_without_roster_does_not_report_zero_damage(self):
+        def event(t, msg):
+            return f"EE-AI {t} p4 next next.print {msg} | f=0\n"
+
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / "game.log"
+            log.write_text(
+                event(10, "classic_lua army.attack id=2 kind=0 mission=2 target=1 size=5 held=1 slots=4 carriers=0")
+                + event(20, "classic_lua army.task id=2 mission=2 territory at=50,40 units=1")
+                + event(30, "group id=2 task=attack state=moving units=1 str=5 x=5 y=6 tx=50 ty=40 lost=0")
+                + "EE-AI 30 p4 next next.print group.roster id=2 home=5,6 units=67,"
+            )
+            attacks = {}
+            game_log.read(log, attacks=attacks)
+            game_log.attack_samples(log, attacks, 30)
+        group = attacks[4]["groups"][2]
+        self.assertNotIn("assembly", group)
+        self.assertNotIn("empty_ms", group)
+        self.assertEqual(group["attack_samples"], dict(ms=30, units=1, fighting=False, near_goal=False))
+
     def test_citizen_losses_keep_killer_and_action_at_death_per_seat(self):
         with tempfile.TemporaryDirectory() as root:
             log, out = Path(root) / "game.log", Path(root) / "report.json"
