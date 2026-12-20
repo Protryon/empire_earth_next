@@ -330,4 +330,4 @@ function M.micro(info, memory)
     return nil
 end
 
-return require("lib.verbs").wrap(M)
+return require("lib.verbs").wrap(M, {remote_wood = true})

@@ -14,6 +14,7 @@
 local T = require("classic_lua.tune")
 
 local M = {}
+M.REMOTE_WOOD = false -- Only an AI that opts in may bootstrap wood outside the nearby drop radius.
 M.TRACE = false   -- TEST ONLY: print lines per economy order, build start and builder
 
 -- the bindings this library stands in front of (below: who holds a citizen)
@@ -758,6 +759,11 @@ local function wood_target(view, unit)
                     return u
                 end
             end
+        end
+        -- The actual gather goal can carry wood farther than this finder's preferred radius. Age of AI needs
+        -- that fallback before its 8-cutters/15-tiles drop-site optimization can ever become applicable.
+        if M.REMOTE_WOOD and #order > 0 and tree ~= nil then
+            return tree
         end
         return false
     end)
@@ -2379,7 +2385,8 @@ function M.run(view, memory, orders)
     return out
 end
 
-function M.wrap(A)
+function M.wrap(A, options)
+    M.REMOTE_WOOD = options ~= nil and options.remote_wood == true
     local W = {}
     for k, v in pairs(A) do
         W[k] = v
