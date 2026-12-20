@@ -36,6 +36,7 @@ pub struct Inputs {
     pub test_spawn: bool,
     pub save_check: bool,
     pub trace: bool,
+    pub path_trace: bool,
     pub binding_trace: Option<String>,
     pub personalities: Option<String>,
     pub demand: Option<String>,

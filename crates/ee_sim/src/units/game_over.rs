@@ -59,6 +59,24 @@ pub struct Resignation {
 }
 
 impl Resignation {
+    /// An AI resigns its own installed seat on every simulation peer. This
+    /// uses the ordinary departure and result phases without borrowing a
+    /// network slot or depending on the local player's identity.
+    #[cfg(not(test))]
+    pub(crate) fn computer(world: &mut World, sender: u64) -> Option<Self> {
+        world.player_by_handle(sender)?.computer()?;
+        let input = WorldView::header_of(world).map(VictoryInput::from).unwrap_or(VictoryInput {
+            enabled: false,
+            cinematic: false,
+            scenario: false,
+            num_players: 0,
+            local: None,
+            wonders: 0,
+            time_ms: world.saved_physics().mGameTime as u32,
+        });
+        Self::begin(world, sender, input)
+    }
+
     pub(crate) fn begin(world: &mut World, sender: u64, input: VictoryInput) -> Option<Self> {
         let source = world.player_by_handle(sender)?;
         if source.rts.mObserverMode {

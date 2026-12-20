@@ -819,6 +819,9 @@ impl WorldCell {
                 | Output::FinishFire(_)
                 | Output::DestroyEffect(_)
                 | Output::PlayerAlert(_) => {}
+                Output::PlayerDeparture { slot, player } => {
+                    crate::gamecpp::world::publish_departure(self, slot, player, sim_world);
+                }
                 Output::ResultAnnouncement { won, name } => self.announce_result(won, &name),
                 Output::Insurance { colour, resource, shown } => self.announce_insurance(colour, resource, shown),
                 Output::Adaptation { colour, name, acquired } => self.announce_adaptation(colour, &name, acquired),

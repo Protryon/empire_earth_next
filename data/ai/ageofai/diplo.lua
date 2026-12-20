@@ -14,7 +14,7 @@
 --     stance line announces). Until then a block is me and my direct allies (the chains are unknown);
 --   - the other AIs' opinions (their own memory): the block veto knows only my own grudges;
 --   - a tribute received (no event): no opinion for it, no thanks;
---   - a resign command: the surrender decides and says so, the player stays in (no ai.resign).
+--   - surrender uses ai.resign() to retire the calling computer on every simulation peer.
 -- Between two AIs upstream answered an offer at once with the other's opinion; here an offer to an AI stands as
 -- one to a human does (OFFER_AI_MS, 2 minutes, then "no answer"): the AI fights on until the other turns allied.
 -- Not applicable here: the human's diplomacy screen and chat lines (persona_say, sysf, block_line, stance_lines),
@@ -408,8 +408,9 @@ local function surrender_now(M, P, me, now, why)
         return
     end
     local v = victor_of(M, P, now)
+    if ai.resign() ~= "ok" then return end
     M.resigned = true
-    say("surrender me=%d to=%d t=%d why=%s kills=%d (no ai.resign: the player stays in)", me, v, now // 60000, why,
+    say("surrender me=%d to=%d t=%d why=%s kills=%d", me, v, now // 60000, why,
         v ~= 0 and kills_recent(M, v, now) or 0)
 end
 
