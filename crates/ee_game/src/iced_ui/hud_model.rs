@@ -34,6 +34,16 @@ pub(crate) struct BoxVisuals {
     pub(crate) attr_icons: BTreeMap<u32, (Option<usize>, Option<usize>)>,
 }
 
+/// The last complete command panel while `ShowCommands` hides, rebinds and shows the buttons one by one.
+/// Input uses the new bindings immediately. The next draw keeps the old panel until the faces are ready.
+#[derive(Clone, Debug, PartialEq)]
+struct PreviousCommands {
+    faces: BTreeMap<u32, CommandFace>,
+    sprites: BTreeMap<u32, u32>,
+    targets: BTreeMap<u32, CommandTarget>,
+    shown: BTreeMap<u32, bool>,
+}
+
 /// The HUD's model (see the module).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct HudModel {
@@ -55,6 +65,7 @@ pub(crate) struct HudModel {
     commands: BTreeMap<u32, CommandFace>,
     command_sprites: BTreeMap<u32, u32>,
     targets: BTreeMap<u32, CommandTarget>,
+    previous_commands: Option<Box<PreviousCommands>>,
     pressed_commands: std::collections::BTreeSet<u32>,
     command_refusals: BTreeMap<u32, u32>,
     /// The research buttons' queued counts as the group's `Update` recounts them (every count reset, then each run
@@ -348,7 +359,7 @@ pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>)
         for (slot, target, face) in commands {
             m.hud.publish_command(slot, target, face);
         }
-        m.hud.publish_counts();
+        m.hud.finish_commands();
     });
 }
 
@@ -503,15 +514,38 @@ impl HudModel {
     }
 
     fn clear_commands(&mut self) {
-        self.commands.clear();
-        self.command_sprites.clear();
-        self.targets.clear();
+        let faces = std::mem::take(&mut self.commands);
+        let sprites = std::mem::take(&mut self.command_sprites);
+        let targets = std::mem::take(&mut self.targets);
+        self.previous_commands.get_or_insert_with(|| {
+            let shown = self
+                .shown
+                .iter()
+                .filter_map(|(&index, &shown)| {
+                    command_slot(super::hud::FORM_MAIN_GAME, index).map(|slot| (slot, shown))
+                })
+                .collect();
+            Box::new(PreviousCommands { faces, sprites, targets, shown })
+        });
         self.pressed_commands.clear();
         self.staged_counts.clear();
     }
 
+    pub(super) fn draw_snapshot(&self) -> Self {
+        let mut model = self.clone();
+        if let Some(previous) = model.previous_commands.take() {
+            model.commands = previous.faces;
+            model.command_sprites = previous.sprites;
+            model.targets = previous.targets;
+            model.shown.retain(|&index, _| command_slot(super::hud::FORM_MAIN_GAME, index).is_none());
+            model.shown.extend(previous.shown);
+        }
+        model
+    }
+
     fn bind_command(&mut self, slot: u32, target: CommandTarget) {
         if let Some(slot) = command_slot(super::hud::FORM_MAIN_GAME, slot) {
+            self.staged_counts.remove(&slot);
             self.targets.insert(slot, target);
             self.commands.insert(slot, CommandFace::default());
         }
@@ -539,7 +573,7 @@ impl HudModel {
 
     fn publish_command(&mut self, slot: u32, target: CommandTarget, face: CommandFace) {
         if self.targets.get(&slot) == Some(&target) {
-            // the count is the group's (staged until `publish_counts`), never the copy's
+            // the count is the group's (staged until `finish_commands`), never the copy's
             let queue_count = self.commands.get(&slot).map_or(0, |face| face.queue_count);
             self.commands.insert(slot, CommandFace { queue_count, ..face });
         }
@@ -577,8 +611,9 @@ impl HudModel {
             .unwrap_or_else(|| self.commands.get(&slot).map_or(0, |face| face.queue_count))
     }
 
-    /// The staged counts made visible, all at once.
-    fn publish_counts(&mut self) {
+    /// The staged counts and any rebuilt command panel made visible together under the mailbox lock.
+    fn finish_commands(&mut self) {
+        self.previous_commands = None;
         for (slot, count) in std::mem::take(&mut self.staged_counts) {
             if let Some(face) = self.commands.get_mut(&slot) {
                 face.queue_count = count;
