@@ -20,6 +20,8 @@ pub(crate) struct RustMainGameForm {
     fields: Mutex<EeScreensMainFormFields>,
     // The UI starts the status timer. CopyData polls it from the graphics thread.
     poll: Mutex<Option<ee_base::time::TimePoll>>,
+    // The UI makes the edge scroll and sets its edges. CopyData updates it from the graphics thread.
+    scroll: Mutex<crate::gamecpp::game_actions_cpp_host::GameAction>,
     shortcuts: Mutex<Option<Box<crate::input::hud_shortcuts::Groups>>>,
     group: Mutex<Option<EEUIFMGMainGroup>>,
     pub(crate) group_key: AtomicUsize,
@@ -37,6 +39,7 @@ impl RustMainGameForm {
             gate: Placement::new(EeScreensBuildGateFields::new(false)),
             fields: Default::default(),
             poll: Default::default(),
+            scroll: Default::default(),
             shortcuts: Default::default(),
             group: Default::default(),
             group_key: Default::default(),
@@ -76,6 +79,17 @@ pub(crate) fn with_poll<R>(form: usize, f: impl FnOnce(&mut Option<ee_base::time
     let state = crate::ui_runtime::world_form::get_by_key(form)?;
     let mut poll = state.hud.as_ref()?.poll.lock().unwrap_or_else(|e| e.into_inner());
     Some(f(&mut poll))
+}
+
+/// The edge scroll's slot (`mScroll`), shared by the UI thread that makes it and the graphics thread whose CopyData
+/// updates it. Keep `f` short: it runs under the slot's lock.
+pub(crate) fn with_scroll<R>(
+    form: usize,
+    f: impl FnOnce(&mut crate::gamecpp::game_actions_cpp_host::GameAction) -> R,
+) -> Option<R> {
+    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+    let mut scroll = state.hud.as_ref()?.scroll.lock().unwrap_or_else(|e| e.into_inner());
+    Some(f(&mut scroll))
 }
 
 /// A local-player simulation update can rebuild command shortcuts.
@@ -172,8 +186,8 @@ pub struct EeScreensMainFormFields {
 pub struct EeScreensMainFormObjects {
     /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
     pub(crate) mUnitHack: Option<Box<crate::hud::unit_hack_calls::UnitHackState>>,
-    /// Each action slot holds the initial reference until released or replaced.
-    pub(crate) mScroll: crate::gamecpp::game_actions_cpp_host::GameAction,
+    /// Each action slot holds the initial reference until released or replaced (the edge scroll's is shared:
+    /// [`with_scroll`]).
     pub(crate) mMouseClick: crate::gamecpp::game_actions_cpp_host::GameAction,
     pub(crate) mLasso: crate::gamecpp::game_actions_cpp_host::GameAction,
     pub(crate) mBuild: crate::gamecpp::game_actions_cpp_host::GameAction,
@@ -355,6 +369,55 @@ mod tests {
         assert!(with_poll(address, |_| ()).is_none());
     }
 
+    /// The edge scroll is made and given its edges by the UI thread (the form's construction and activation) and
+    /// updated by CopyData on the graphics thread: when its slot was thread-local, the graphics thread never found it
+    /// and the camera never scrolled at the screen's edges.
+    #[test]
+    fn graphics_thread_reaches_the_edge_scroll_made_on_the_ui_thread() {
+        // ui14a_direct::mf_scroll_new, ui15a_direct::mf_scroll_set_edges (UI thread) and ui14a_direct::mf_scroll
+        // (graphics thread), without their FFI hosts
+        use crate::commands::game_actions::ActionKind;
+        use crate::gamecpp::game_actions_cpp_host::{with_fields as action, GameAction};
+        use ee_base::math::types::GeRectangle;
+        let set_edges = |address: usize, right: f32, bottom: f32| {
+            let handle = with_scroll(address, |slot| slot.handle()).unwrap();
+            action(handle, |r| r.data.edges = GeRectangle { bottom, left: 0.0, right, top: 0.0 }).unwrap();
+        };
+        let graphics_edges = |address: usize| {
+            std::thread::spawn(move || {
+                let scroll = with_scroll(address, |slot| slot.share()).expect("the HUD's scroll slot");
+                (scroll.handle(), action(scroll.handle(), |r| r.data.edges))
+            })
+            .join()
+            .unwrap()
+        };
+        let form = crate::ui_runtime::world_form::register_hud(
+            crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::sim_world::cell(),
+            Default::default(),
+        );
+        let address = form.get();
+        assert_eq!(with_scroll(address, |slot| slot.handle()), Some(0));
+        drop(with_scroll(address, |slot| core::mem::replace(slot, GameAction::new(ActionKind::Scroll))));
+        set_edges(address, 1023.0, 767.0);
+        let (handle, edges) = graphics_edges(address);
+        assert_ne!(handle, 0);
+        assert_eq!(edges, Some(GeRectangle { bottom: 767.0, left: 0.0, right: 1023.0, top: 0.0 }));
+        // the activation after a resize moves the edges the graphics thread sees
+        set_edges(address, 1439.0, 899.0);
+        assert_eq!(graphics_edges(address).1.map(|e| (e.right, e.bottom)), Some((1439.0, 899.0)));
+        // a shared reference outlives the slot's release, which empties the slot
+        let shared = with_scroll(address, |slot| slot.share()).unwrap();
+        crate::ui_host::obj_direct::mfb_scroll_dereference(address);
+        assert_eq!(with_scroll(address, |slot| slot.handle()), Some(0));
+        assert!(action(shared.handle(), |_| ()).is_some());
+        drop(shared);
+        assert!(action(handle, |_| ()).is_none());
+        crate::ui_runtime::world_form::get(form).unwrap().unregister();
+        remove_objects(address);
+        assert!(with_scroll(address, |_| ()).is_none());
+    }
+
     #[test]
     fn replaced_and_removed_groups_never_resolve_to_a_new_panel() {
         let sim_world = &mut ee_sim::World::new();
@@ -440,7 +503,7 @@ mod tests {
     fn hud_starts_without_registered_actions() {
         let hud = EeScreensMainFormObjects::default();
         assert!(hud.mUnitHack.is_none());
-        for action in [&hud.mScroll, &hud.mMouseClick, &hud.mLasso, &hud.mBuild, &hud.mCalamity] {
+        for action in [&hud.mMouseClick, &hud.mLasso, &hud.mBuild, &hud.mCalamity] {
             assert_eq!(action.handle(), 0);
         }
     }
