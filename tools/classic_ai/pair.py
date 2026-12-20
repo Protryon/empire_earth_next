@@ -8,7 +8,14 @@ ROOT = Path(__file__).resolve().parents[2]
 AI = ROOT / "data/ai"
 
 
-def prepare(out, candidate, candidate_engine="classic_alt"):
+def fingerprint(folder):
+    if folder is None:
+        return None
+    return {p.relative_to(folder).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(folder.rglob("*.lua"))}
+
+
+def prepare(out, candidate, candidate_engine="classic_alt", *, common=None):
     manifest = json.loads((AI / "ais.json").read_text())
     entry, = [e for e in manifest["ais"] if e["id"] == "classic_lua"]
     manifest["ais"].append(dict(entry, id="classic_alt", name="Classic candidate", script="classic_alt.main"))
@@ -16,20 +23,32 @@ def prepare(out, candidate, candidate_engine="classic_alt"):
     hashes = {}
     base = AI / "classic_lua"
     files = {p.name for p in base.glob("*.lua")}
-    if candidate and (not candidate.is_dir() or not any(candidate.glob("*.lua"))
-                      or any(p.name not in files for p in candidate.glob("*.lua"))):
-        raise ValueError("expected a directory of replacement Classic Lua modules")
+    # A change to Data/ai/lib would affect both seats. Load the candidate's
+    # groups module in its private Classic namespace instead.
+    for overlay in (common, candidate):
+        if overlay is not None:
+            modules = {p.relative_to(overlay).as_posix() for p in overlay.rglob("*.lua")}
+            if not modules or not modules <= files | {"lib/groups.lua"}:
+                raise ValueError("expected a directory of replacement Classic Lua modules")
     for seat in ("classic_lua", "classic_alt"):
         dest = out / seat
         dest.mkdir()
+        overlays = [p for p in (candidate if seat == candidate_engine else None, common) if p]
+        group_file = next((p / "lib/groups.lua" for p in overlays if (p / "lib/groups.lua").is_file()), None)
+        if group_file:
+            groups = group_file.read_bytes().replace(b"\r\n", b"\n")
+            (dest / "trial_groups.lua").write_bytes(groups)
+            hashes[f"{seat}/trial_groups.lua"] = hashlib.sha256(groups).hexdigest()
         for name in sorted(files):
-            src = base / name
-            if seat == candidate_engine and candidate and (candidate / name).exists():
-                src = candidate / name
+            src = next((p / name for p in overlays if (p / name).is_file()), base / name)
             data = src.read_bytes().replace(b"\r\n", b"\n")
+            if group_file:
+                data = data.replace(b'require("lib.groups")', b'require("classic_lua.trial_groups")')
             hashes[f"{seat}/{name}"] = hashlib.sha256(data).hexdigest()
             (dest / name).write_bytes(data.replace(b"classic_lua.", seat.encode() + b"."))
-    changed = sorted(name for name in files if hashes["classic_lua/" + name] != hashes["classic_alt/" + name])
+    modules = {path.split("/", 1)[1] for path in hashes}
+    changed = sorted(name for name in modules
+                     if hashes.get("classic_lua/" + name) != hashes.get("classic_alt/" + name))
     if candidate and not changed:
         raise ValueError("candidate is identical to Classic")
     (out / "ais.json").write_text(json.dumps(manifest, indent=2) + "\n")

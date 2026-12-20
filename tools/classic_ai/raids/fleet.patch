@@ -1,0 +1,85 @@
+--- a/army.lua
++++ b/army.lua
+@@ -1848,9 +1848,19 @@
+ local function assign_sea_task(view, memory, g)
+     local x, y = g.cx or g.x, g.cy or g.y
+-    -- (GetMainContinent: the water body under the sub-group, else the largest; a spaceship sub-group's: its space
+-    -- region, AssignSpaceTask)
++    -- A fleet straddling a headland or a planet can have its centre on
++    -- land. Use a member's region before falling back to the largest sea.
+     local here = (x ~= nil and x >= 0) and ai.area(x, y) or nil
+     local want = g.spaceship and 4 or 2
+     local body = (here ~= nil and here.category == want) and here.id or 0
++    if body == 0 then
++        for _, id in ipairs(g.units) do
++            local u = R.unit(id)
++            local area = u and not u.inside and ai.area(u.x, u.y)
++            if area and area.category == want then
++                x, y, body = u.x, u.y, area.id
++                break
++            end
++        end
++    end
+     if body == 0 and not g.spaceship then
+         body = memory.t.largest_sea or 0
+@@ -1888,5 +1898,9 @@
+         end
+     end
+-    if why == nil then
++    if why == nil and g.spaceship then
++        -- A water site near the town cannot be a space rally point.
++        set_place(g, "defend", x, y, GUARD_RADIUS, 0)
++        why = "return"
++    elseif why == nil then
+         local rx, ry = rally_point(view)
+         local sites = rx ~= nil and ai.water_sites(rx, ry, {max = 1}) or {}
+@@ -2394,4 +2408,5 @@
+             elseif g.phase == "gather" then
+                 local rx, ry = rally_point(view)
++                if g.sea then rx, ry = g.x, g.y end
+                 local all = true
+                 for _, id in ipairs(g.units) do
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -30,5 +30,5 @@
+ M.SHIP_AVOID = 10      -- units that cannot shoot keep this far from a warship
+ M.ARRIVE = 6           -- a group this near its place has arrived
+-M.LEG = 14             -- a move goes this far ahead of the group's centre
++M.LEG = 14             -- a land move goes this far ahead of the group's centre
+ M.FORM_MS = 20000      -- the longest a group forms
+ M.MOVE_MS = 10000      -- a move is given again after this long
+@@ -220,4 +220,7 @@
+             end
+             if best ~= nil then
++                -- Assemble a fleet at the ship nearest its centre. The
++                -- default town rally can be inland, outside ship movement.
++                if g.sea and g.phase == "wait" then g.x, g.y = best.x, best.y end
+                 g.way_x, g.way_y = best.x, best.y
+                 ai.move(g.units, best.x, best.y, {forced = true})
+@@ -727,5 +730,7 @@
+     local dist = isqrt(d2(cx, cy, x, y))
+     local lx, ly = x, y
+-    if dist > M.LEG then
++    -- The straight leg can fall on land between two water or space
++    -- tiles. Give the engine the real destination so it can route around it.
++    if not g.sea and dist > M.LEG then
+         lx = cx + (x - cx) * M.LEG // dist
+         ly = cy + (y - cy) * M.LEG // dist
+@@ -1059,5 +1064,7 @@
+             return
+         end
+-        if g.state == "arrived" then
++        -- Resume a fleet patrol after a fight. Leaving it in "fighting"
++        -- resets its waypoint timer on every step and blocks task review.
++        if g.state == "arrived" or (g.sea and g.state == "fighting") then
+             set_state(g, "moving")
+         end
+@@ -1087,5 +1094,7 @@
+             nx, ny = push_place(g, cx, cy)
+         end
+-        if nx == nil and g.task ~= "raid" and not (g.task == "push" and g.cover_max ~= nil) then
++        -- Ships and space fleets get their next patrol from the army.
++        -- Do not turn a completed naval attack into a walk to the enemy town.
++        if nx == nil and not g.sea and g.task ~= "raid" and not (g.task == "push" and g.cover_max ~= nil) then
+             -- the target's nearest unit seen within 30 tiles, else its town as last seen
+             local f = {enemy = true, near = {cx, cy, 30}}

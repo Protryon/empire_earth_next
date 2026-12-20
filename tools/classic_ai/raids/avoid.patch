@@ -1,0 +1,94 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -402,7 +402,7 @@
+ end
+
+ -- the candidates a group would fight now: records with kind and priority, nearest first
+-local function candidates(g, cx, cy, radius)
++local function candidates(g, cx, cy, radius, avoid)
+     local r = radius
+     local f = {enemy = true, near = {cx, cy, r}}
+     if g.task == "attack" or g.task == "raid" or g.task == "push" then
+@@ -429,6 +429,8 @@
+     if g.task == "push" and g.cover_max ~= nil then
+         pdefs = defences_near(cx, cy, M.LEASH_SCAN, M.PUSH_COVER)
+     end
++    local danger = avoid and defences_near(cx, cy, M.LEASH_SCAN, 2)
++    local skipped = 0
+     local fx, fy = g.focus_x or -1, g.focus_y or -1
+     for _, id in ipairs(ids) do
+         local u = ai.unit(id)
+@@ -437,7 +439,14 @@
+             if kind ~= nil then
+                 local dist = isqrt(d2(u.x, u.y, cx, cy))
+                 local p = priority(g.task, kind, dist, u.type)
+-                if p ~= nil and (g.task ~= "raid" or kind == "soldier" or not tower_near(u.x, u.y, M.TOWER_AVOID)) then
++                if p ~= nil and danger then
++                    -- Never chase into a guard tower. Still fight in immediate self-defense.
++                    if defended(danger, u.x, u.y) and not (kind == "soldier" and dist <= 2) then
++                        skipped, p = skipped + 1, nil
++                    elseif kind == "boat" and dist > M.BOAT_RANGE then
++                        p = nil
++                    end
++                elseif p ~= nil and (g.task ~= "raid" or kind == "soldier" or not tower_near(u.x, u.y, M.TOWER_AVOID)) then
+                     if (kind == "ship" or kind == "boat") and dist > M.BOAT_RANGE then
+                         p = nil
+                     end
+@@ -456,6 +465,10 @@
+                 end
+             end
+         end
++    end
++    if skipped > 0 and ai.time() >= (g.skip_trace or 0) then
++        g.skip_trace = ai.time() + 10000
++        print(string.format("trial.avoid id=%d protected=%d", g.id, skipped))
+     end
+     -- defend: the enemies within the radius of the place count too
+     if g.task == "defend" and g.x >= 0 and (g.x ~= cx or g.y ~= cy) then
+@@ -951,7 +964,8 @@
+             return
+         end
+     end
+-    local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
++    local avoid = g.role == "raid" and g.task == "raid" and view.epoch >= 2
++    local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE, avoid)
+     if g.role == "raid" and g.task == "raid" and g.state ~= "fighting" and cands[1] then
+         contact(g, recs, cands[1].u)
+     end
+@@ -1034,11 +1048,36 @@
+             print(string.format("group next id=%d task=%s to=%d,%d", g.id, g.task, nx, ny))
+         end
+     end
++    -- Recheck a destination when closing on it. If the fallback town is
++    -- covered, look for exposed gatherers on its perimeter instead.
++    if avoid and g.x >= 0 and near(cx, cy, g.x, g.y, 26) and ai.time() >= (g.flank_at or 0) then
++        g.flank_at = ai.time() + 5000
++        local defs = defences_near(g.x, g.y, M.LEASH_SCAN, 2)
++        if defended(defs, g.x, g.y) then
++            local best, bx, by
++            for _, v in ipairs({{14,0},{10,10},{0,14},{-10,10},{-14,0},{-10,-10},{0,-14},{10,-10}}) do
++                local x, y = g.x + v[1], g.y + v[2]
++                local d = d2(cx, cy, x, y)
++                if d > 64 and (not best or d < best) and not defended(defs, x, y)
++                    and x >= 0 and y >= 0 and ai.tile(x,y) and ai.reach(cx, cy, x, y) then
++                    bx, by, best = x, y, d
++                end
++            end
++            if best then
++                print(string.format("trial.flank id=%d from=%d,%d to=%d,%d", g.id, g.x, g.y, bx, by))
++                g.flank_x, g.flank_y = g.x, g.y
++                g.x, g.y, g.way_t = bx, by, 0
++            end
++        end
++    end
+     -- attack and raid
+     if g.x < 0 or near(cx, cy, g.x, g.y, M.ARRIVE) then
+         local nx, ny = nil, nil
+         if g.task == "raid" then
+             nx, ny = enemy_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
++            if avoid and nx and nx == g.flank_x and ny == g.flank_y then
++                nx, ny = nil, nil
++            end
+         end
+         if g.task == "push" then
+             nx, ny = push_place(g, cx, cy)

@@ -36,6 +36,55 @@ class DuelTests(unittest.TestCase):
             self.assertEqual((out / "classic_lua/main.lua").read_bytes(),
                              (pair.AI / "classic_lua/main.lua").read_bytes().replace(b"\r\n", b"\n"))
 
+    def test_private_groups_only_in_selected_seat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "candidate"
+            (src / "lib").mkdir(parents=True)
+            (src / "lib/groups.lua").write_text("return {}")
+            for candidate, incumbent in [("classic_lua", "classic_alt"), ("classic_alt", "classic_lua")]:
+                out = Path(tmp) / candidate
+                pair.prepare(out, src, candidate)
+                self.assertIn("trial_groups.lua", json.loads((out / "sources.json").read_text())["changed"])
+                self.assertFalse((out / incumbent / "trial_groups.lua").exists())
+                self.assertIn(b'require("lib.groups")', (out / incumbent / "army.lua").read_bytes())
+                self.assertEqual((out / candidate / "trial_groups.lua").read_text(), "return {}")
+                for name in ("army.lua", "sea.lua", "main.lua"):
+                    self.assertIn(f'require("{candidate}.trial_groups")'.encode(),
+                                  (out / candidate / name).read_bytes())
+
+    def test_observation_replay_has_same_groups_on_both_sides(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "pair"
+            common = Path(tmp) / "log"
+            groups = common / "lib/groups.lua"
+            groups.parent.mkdir(parents=True)
+            groups.write_text("return {}")
+            (common / "army.lua").write_text("return 8")
+            pair.prepare(out, None, common=common)
+            self.assertEqual(json.loads((out / "sources.json").read_text())["changed"], [])
+            for seat in ("classic_lua", "classic_alt"):
+                self.assertEqual((out / seat / "trial_groups.lua").read_bytes(), b"return {}")
+                self.assertEqual((out / seat / "army.lua").read_bytes(), b"return 8")
+
+    def test_candidate_overrides_only_its_own_baseline_modules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            common = Path(tmp) / "original"
+            candidate = Path(tmp) / "candidate"
+            for folder, number in ((common, 1), (candidate, 2)):
+                (folder / "lib").mkdir(parents=True)
+                (folder / "lib/groups.lua").write_text(f"return {number}")
+            (common / "army.lua").write_text('return require("lib.groups")')
+            fingerprint = pair.fingerprint(common)
+            out = Path(tmp) / "pair"
+            pair.prepare(out, candidate, "classic_lua", common=common)
+            for seat, number in (("classic_lua", 2), ("classic_alt", 1)):
+                self.assertEqual((out / seat / "trial_groups.lua").read_text(), f"return {number}")
+                self.assertEqual((out / seat / "army.lua").read_text(), f'return require("{seat}.trial_groups")')
+            self.assertEqual(json.loads((out / "sources.json").read_text())["changed"], ["trial_groups.lua"])
+            self.assertEqual(fingerprint, pair.fingerprint(common))
+            (common / "lib/groups.lua").write_text("return 0")
+            self.assertNotEqual(fingerprint, pair.fingerprint(common))
+
     def test_wrong_seats_and_unequal_privileges_fail(self):
         fields = dict(difficulty="2", personality="balanced", cheats="none", cheating="0",
                       cost100="100", sees_all="1", fills_garrison="1")
