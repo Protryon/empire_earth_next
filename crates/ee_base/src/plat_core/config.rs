@@ -594,6 +594,18 @@ pub fn set_string(block: &[u8], key: &[u8], value: &[u8]) -> bool {
     with_store(|store| store.set(block, key, as_c_text(value).to_vec(), false))
 }
 
+/// Preferences applied on the next launch must not appear saved in memory if the write failed.
+pub(crate) fn save_restart_preference(key: &[u8], value: &[u8]) -> bool {
+    with_store(|store| {
+        let previous = store.root.clone();
+        if store.set(b"", key, value.to_vec(), false) {
+            return true;
+        }
+        store.root = previous;
+        false
+    })
+}
+
 pub fn set_int(block: &[u8], key: &[u8], value: i32) -> bool {
     with_store(|store| store.set(block, key, value.to_string().into_bytes(), true))
 }

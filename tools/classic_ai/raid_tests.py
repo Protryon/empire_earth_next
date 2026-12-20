@@ -187,6 +187,17 @@ class RaidTests(unittest.TestCase):
         self.assertEqual(fleets.idle_retries(orders),
                          dict(motionless_retry_runs=1, motionless_retries=1, longest_retry_span_s=12.875))
 
+    def test_steering_rates_pool_observations_and_search_cost_requires_all_games(self):
+        counts = Counter(moving_samples=100, reverse=2, near_pairs=50, close_cross=1, steps=200)
+        counts.update(moving_samples=400, reverse=1, near_pairs=200, close_cross=1, steps=300)
+        row = fleets.summarize("candidate", "sea", "ALL", counts, [])
+        self.assertEqual((row["reverse_per_1000"], row["close_cross_per_1000_pairs"], row["match_steps"]),
+                         (6, 8, 500))
+        counts.update(missing_search_logs=1)
+        row = fleets.summarize("candidate", "sea", "ALL", counts, [])
+        self.assertIsNone(row["match_steps"])
+        self.assertEqual(row["reverse_per_1000"], 6)
+
     def test_first_contact_and_unfinished_raids(self):
         contact = "trial.contact id=4 front=1 rear=1 siege=1 front2=36 rear2=4"
         lines = [event(0, "trial.roster id=4 units=7,8"), event(0, "army.raid sent=2"),

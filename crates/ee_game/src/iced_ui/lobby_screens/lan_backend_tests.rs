@@ -125,8 +125,8 @@ fn snapshot(lobby: &mut ProtocolLobby<LanBackend>) -> Option<ws::Snapshot> {
 fn a_hosted_lan_game_joined_on_the_staging_screen_and_launched_direct() {
     let runtime = NetRuntime::new().unwrap();
     let lookup = |_: &str, _: &str| None;
-    let mut host = ProtocolLobby::new(backend(&runtime), "en", lookup);
-    let mut bob = ProtocolLobby::new(backend(&runtime), "en", lookup);
+    let mut host = ProtocolLobby::new(backend(&runtime), lookup);
+    let mut bob = ProtocolLobby::new(backend(&runtime), lookup);
     let mut launches = Vec::new();
 
     host.backend_mut().host(LanHostForm {
@@ -176,8 +176,8 @@ fn a_hosted_lan_game_joined_on_the_staging_screen_and_launched_direct() {
 fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() {
     let runtime = NetRuntime::new().unwrap();
     let lookup = |_: &str, _: &str| None;
-    let mut host = ProtocolLobby::new(backend(&runtime), "en", lookup);
-    let mut bob = ProtocolLobby::new(backend(&runtime), "en", lookup);
+    let mut host = ProtocolLobby::new(backend(&runtime), lookup);
+    let mut bob = ProtocolLobby::new(backend(&runtime), lookup);
     let mut launches = Vec::new();
     host.backend_mut().host(LanHostForm {
         game_name: "Locked".into(),
@@ -233,7 +233,7 @@ fn a_protected_game_asks_for_its_password_and_a_saved_game_reaches_the_joiner() 
     assert_eq!((plan.load_type, plan.file_name.as_deref()), (2, Some("Friday.ees")), "a saved game's launch");
 
     // a wrong password is still a message
-    let mut eve = ProtocolLobby::new(backend(&runtime), "en", lookup);
+    let mut eve = ProtocolLobby::new(backend(&runtime), lookup);
     eve.backend_mut().join(lobby, "Eve", "nope");
     let start = Instant::now();
     while eve.dialog().is_none() {

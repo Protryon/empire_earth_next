@@ -48373,3 +48373,18 @@ and every source rectangle is in logical pixels. `ee_iced::Rgba` now carries `sc
 size; `Rgba::tiles` brings tiles of mixed scales (a pack holding only some) to the largest. The per-screen guesses
 are gone. Tests: `a_texture_pack_cuts_the_original_rectangles` (hud), `a_pack_picture_is_cut_in_logical_pixels`
 (ee_iced skin).
+
+## The screen-edge scroll on the graphics thread (2026-12-20)
+
+Moving the pointer to any window edge in a game never scrolled the camera (every platform, windowed or full
+screen; key scrolling worked). `EEUIFMainGame::CopyData` runs `mScroll->Update(gMouse->mPosition)`, and CopyData
+runs on the graphics thread. Since the HUD's records were split (5447f21cb4, 2026-12-13) the action slots
+(`mScroll`, `mMouseClick`, ...) lived in a `thread_local!` map (`main_form_fields::OBJECTS`), registered by the
+"game" UI thread that builds the form; the graphics thread's lookup found nothing and `mf_scroll` returned
+silently. The edges and the pointer were right all along. The scroll now sits on the shared `RustMainGameForm`
+(`main_form_fields::with_scroll`, a mutex, like the status timer of 8d7b04003d); the graphics thread takes a
+reference of its own (`GameAction::share`) and updates through it, so the UI thread can still set the edges or
+release the slot meanwhile. A thread-local registry silently answers None on the wrong thread: before putting
+state in one, check every caller's thread (CopyData, the renderer's callbacks). Test:
+`graphics_thread_reaches_the_edge_scroll_made_on_the_ui_thread`; live: `posix_game.py --exercise random-game
+--scroll-check`.

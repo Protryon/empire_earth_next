@@ -27,7 +27,7 @@ use iced_widget::{button, column, container, image, mouse_area, row, scrollable,
 
 use super::scenario_editor::{self, EditorChromeAssets, ToolbarAction, ToolbarCommand};
 use super::theme;
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use crate::editor::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TRIGGERS, TAB_UNITS};
 use crate::editor::editor_players::{
     PlayerPage, TechArrow, TechFilter, EE_SCREENS_SEPL_IDS_ALL_PLAYERS, EE_SCREENS_SEPL_IDS_DISABLE_TECHNOLOGIES,
@@ -2284,7 +2284,7 @@ impl EditorSubscreensScreen {
                     ..container::Style::default()
                 });
                 let el: Element<'a, Message, R> = if let Some(placed) =
-                    text_layout.toggle(caption, rect, med_font, 0.0, false, gold)
+                    text_layout.toggle(caption, rect, med_font, 0.0, ToggleBox::column(sx), gold)
                 {
                     Stack::with_children(vec![bg_row.into(), placed.width(Length::Fill).height(Length::Fill).into()])
                         .width(Length::Fill)

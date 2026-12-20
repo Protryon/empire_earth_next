@@ -1250,6 +1250,7 @@ dependencies = [
  "arboard",
  "backtrace",
  "bytemuck",
+ "csv",
  "gethostname",
  "if-addrs",
  "libc",
@@ -1284,6 +1285,7 @@ dependencies = [
 name = "ee_game"
 version = "0.1.0"
 dependencies = [
+ "csv",
  "ee_audio",
  "ee_base",
  "ee_data",

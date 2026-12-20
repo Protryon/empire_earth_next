@@ -287,6 +287,12 @@ enum CollisionReset {
     Empty { refreshed: bool },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FleetRecovery {
+    BlockedRoute,
+    FailedStart,
+}
+
 /// A path adjustment finishes before its points are appended. No callbacks
 /// run between points, so distance accumulation uses one origin and one map.
 enum PathEdit<'a> {
@@ -530,7 +536,7 @@ impl UnitStep<'_> {
             }
         }
         if dx.max(dy) > 16 {
-            return self.escape_points();
+            return self.escape_points(FleetRecovery::BlockedRoute);
         }
         // Finish a short forward approach without turning back into the fleet.
         if dx.max(dy) < 2 || dx * dx + dy * dy == 4 {
@@ -575,7 +581,11 @@ impl UnitStep<'_> {
     // every exit. Recheck live occupancy along a short cardinal route
     // to the assigned berth. Never restart the same blocked first leg.
     pub(super) fn fleet_escape(&mut self) -> bool {
-        let Some(points) = self.escape_points() else { return false };
+        self.recover_fleet(FleetRecovery::BlockedRoute)
+    }
+
+    fn recover_fleet(&mut self, reason: FleetRecovery) -> bool {
+        let Some(points) = self.escape_points(reason) else { return false };
         self.drop_path();
         for point in points {
             self.append_waypoint(point, false);
@@ -587,7 +597,7 @@ impl UnitStep<'_> {
         true
     }
 
-    fn escape_points(&self) -> Option<Vec<[f32; 3]>> {
+    fn escape_points(&self, reason: FleetRecovery) -> Option<Vec<[f32; 3]>> {
         use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
         let u = self.world.units().get(self.key?)?;
         u.complex.mActiveGroup?;
@@ -610,13 +620,37 @@ impl UnitStep<'_> {
         // Recover a distant approach up to a free cardinal neighbour. Keep
         // the original goal and the exact berth check for close manoeuvres.
         let teammate = |&id: &u64| {
-            let Some(peer) = self.world.units().get_by_handle(id) else { return false };
-            peer.rts.mPlayer.is_some()
+            let peer = self.world.units().get_by_handle(id)?;
+            (peer.rts.mPlayer.is_some()
                 && peer.rts.mPlayer == u.rts.mPlayer
                 && peer.complex.mIsCollidable != 0
-                && peer.unit.mUnitClass.and_then(|c| self.world.class(c)).is_some_and(|c| c.fields.mDomains == domain)
+                && peer.unit.mUnitClass.and_then(|c| self.world.class(c)).is_some_and(|c| c.fields.mDomains == domain))
+            .then_some(peer)
         };
-        let occupied = distance > 3 && map.tile(tx.into(), ty.into()).is_some_and(|t| t.units().iter().any(teammate));
+        if reason == FleetRecovery::FailedStart {
+            // A failed nearest-tile search can return just the ship's own
+            // tile. Only restart a stopped ship near another friendly hull.
+            // A moving ship may still be clearing the previous obstruction.
+            let path = u.waypoints.as_deref()?;
+            let [x, y, _] = path.front()?.location.map(um::floor);
+            if !u.complex.mHasArrived
+                || u.complex.mVelocity != 0.0
+                || distance <= 3
+                || path.len() != 1
+                || [x, y] != start
+                || crate::astar::pm::pending_route(self)
+                || !u
+                    .contacts()
+                    .iter()
+                    .filter(|&&id| id != self.handle)
+                    .filter_map(teammate)
+                    .any(|p| p.rts.mTileX.abs_diff(x).max(p.rts.mTileY.abs_diff(y)) <= 3)
+            {
+                return None;
+            }
+        }
+        let occupied = distance > 3
+            && map.tile(tx.into(), ty.into()).is_some_and(|t| t.units().iter().any(|id| teammate(id).is_some()));
         let path = edge_route(start, [tx, ty], u32::from(occupied), |[x, y]| {
             !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
                 && map.tile(x.into(), y.into()).is_some_and(|t| {
@@ -970,6 +1004,9 @@ impl UnitStep<'_> {
         let found = matches!(delivery, PathDelivery::Found(_));
         if let Some((route, wait)) = self.take_route(&mut path, !found) {
             return Snap::Depth(route, wait);
+        }
+        if matches!(delivery, PathDelivery::Failed([_])) {
+            self.recover_fleet(FleetRecovery::FailedStart);
         }
         self.finish_delivery(delivery)
     }

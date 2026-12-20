@@ -265,7 +265,7 @@ u32   reserved = 0
   needs a global rewrite. Unit "types" (`mUnitType`, up to 0x366) are a separate id space: `gUnitClassTable` has 0x367
   slots and is indexed by `mUnitType`, not by dbobjects row.
 * **Language strings:** every `mNameID`/`mNameStringID`/`mStringTable*` field is a string id in `Language.dll`
-  (source: `src/Empire Earth/Language/Language.rc`). Example: CP behaviour row i is named by string 28000+i.
+  (runtime catalog: `data/lang/<tag>/strings.csv`). Example: CP behaviour row i is named by string 28000+i.
 
 ### 2.5 How the `0xCC` and index columns let a converter shrink the text
 
@@ -2063,7 +2063,7 @@ The models and textures are described in full, with their open forms (glTF, PNG)
 | `.wav` / `.mp3` | sounds, music, campaign voice | sound engine (this port: symphonia) | standard formats |
 | `.sgt` | DirectMusic segments named by `dbmusic.mFileName + ".sgt"` | `EEMusicObject` (this port: the Rust DirectMusic engine, `ee_audio::dmusic`) | DirectMusic RIFF; the styles' and bands' DLS collections are converted to SoundFonts (`.sf2`, `tools/dls2sf2.py`) |
 | `.jpg` scenario images, `.ttf` (movies: none, the game has no movie player since 2026-11-17) | scenarios | image loaders | standard formats |
-| `Language.dll` | install root | `UResourceFile` (`gResource->GetString`) | Win32 STRINGTABLE; the source is `src/Empire Earth/Language/Language.rc`. Every `*NameID` in the db points here. |
+| `Language.dll` | install root | `UResourceFile` (`gResource->GetString`) | Win32 STRINGTABLE; the runtime equivalent is `data/lang/<tag>/strings.csv`. Every `*NameID` in the db points here. |
 
 ---
 

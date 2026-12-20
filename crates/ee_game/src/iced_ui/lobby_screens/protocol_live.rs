@@ -20,7 +20,7 @@ fn session() -> MutexGuard<'static, Option<Session>> {
 /// The lobby service the screens talk to; without one the screens show no server.
 pub fn install_backend(backend: Box<dyn LobbyBackend + Send>) {
     let lookup = |r: &str, n: &str| strings::strings().get(r, n).map(str::to_owned);
-    *session() = Some(ProtocolLobby::new(backend, super::fonts::installed_language(), lookup));
+    *session() = Some(ProtocolLobby::new(backend, lookup));
 }
 
 /// Makes the lobby service (`config.yaml`'s `lobby` block; an empty `server`: LAN only, the screens show no
@@ -52,7 +52,7 @@ pub(in super::super) fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
     let mut guard = session();
     let lobby = guard.get_or_insert_with(|| {
         let lookup = |r: &str, n: &str| strings::strings().get(r, n).map(str::to_owned);
-        ProtocolLobby::new(Box::new(NoService::default()), super::fonts::installed_language(), lookup)
+        ProtocolLobby::new(Box::new(NoService::default()), lookup)
     });
     f(lobby)
 }

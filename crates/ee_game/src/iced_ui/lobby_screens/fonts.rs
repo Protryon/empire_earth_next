@@ -1,8 +1,4 @@
-//! The lobby's fonts for the iced lobby screens: the six named fonts of the lobby's resource file
-//! (`_LobbyResource.cfg`'s `Font: DefaultFont Tahoma,Plain,10` ... for each translation), taken out of the `.cfg`
-//! files once into this table (the game never parses a `.cfg` for its look; `lobby_fonts_match_the_resource_files`
-//! keeps the table equal to the files), and the pixel size the lobby's platform font makes of a point size
-//! (`ee_won_gui::platfont`: the point size as GDI's character height at 96 dpi, times the surface's pixel scale).
+//! Lobby fonts and pixel sizes for each runtime language at 96 dpi, scaled with the surface.
 //!
 //! Which control draws with which font is the lobby's screens': the game label and the column headings
 //! `BoldFont` (`RoomLabelCtrl.cfg`, `PlayerOptionsCtrl.cfg`, `GameOptionsCtrl.cfg`), the push and option buttons
@@ -144,10 +140,8 @@ impl LobbyFonts {
         self.fonts
     }
 
-    /// The fonts of the lobby translation `language` (the folder name, `en`, `pt-BR`, `zh-TW`); English for a
-    /// language without a lobby translation (`zh-CN` takes `zh-TW`'s, the one Chinese lobby).
+    /// Unknown languages use the English font sizes.
     pub fn for_language(language: &str) -> LobbyFonts {
-        let language = if language.eq_ignore_ascii_case("zh-CN") { "zh-TW" } else { language };
         LOBBY_FONTS.iter().find(|f| f.language.eq_ignore_ascii_case(language)).copied().unwrap_or(LOBBY_FONTS[0])
     }
 
@@ -209,9 +203,8 @@ const fn cjk(face: LobbyFace, large: i32) -> [LobbyFont; 6] {
     ]
 }
 
-/// Each translation's `Font:` entries (`src/Empire Earth/Language/WONLobby/<language>/_LobbyResource.cfg`), in
-/// the file's order (`DefaultFont` .. `HugeFont`); English first (the fallback).
-pub const LOBBY_FONTS: [LobbyFonts; 10] = [
+/// Six fonts per language, with the English fallback first.
+pub const LOBBY_FONTS: [LobbyFonts; 11] = [
     LobbyFonts { language: "en", fonts: tahoma(11, 16) },
     LobbyFonts { language: "de", fonts: tahoma(10, 13) },
     LobbyFonts { language: "es", fonts: tahoma(10, 13) },
@@ -221,6 +214,7 @@ pub const LOBBY_FONTS: [LobbyFonts; 10] = [
     LobbyFonts { language: "pl", fonts: tahoma(11, 14) },
     LobbyFonts { language: "pt-BR", fonts: tahoma(10, 14) },
     LobbyFonts { language: "ru", fonts: tahoma(10, 13) },
+    LobbyFonts { language: "zh-CN", fonts: cjk(LobbyFace::MicrosoftYaHei, 16) },
     LobbyFonts { language: "zh-TW", fonts: cjk(LobbyFace::MicrosoftYaHei, 16) },
 ];
 

@@ -153,10 +153,10 @@ def tree_hash(data):
         made = json.loads(meta.read_text()) if meta.exists() else {}
     except ValueError:
         made = {"raw": meta.read_bytes().hex()}
-    h.update(json.dumps({k: v for k, v in made.items() if k not in ("ai", "db")}, sort_keys=True).encode())
+    h.update(json.dumps({k: v for k, v in made.items() if k not in ("ai", "db", "lang")}, sort_keys=True).encode())
     h.update(sim.overlay_hash(tree).encode())   # the stage's Data/ai and Data/db: this checkout's (sim.stage_tree)
     for sub in sorted((tree / "Data").iterdir()):
-        if sub.is_dir() and sub.name.lower() in ("ai", "db"):
+        if sub.is_dir() and sub.name.lower() in ("ai", "db", "lang"):
             continue
         h.update(f"{sub.name.lower()}\0".encode())
         h.update((folder_hash(sub, False) if sub.is_dir() else file_hash(sub)).encode())

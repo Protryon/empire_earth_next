@@ -794,6 +794,73 @@ fn fleet_berth_fixture(domain: u8, terrain: i32) -> (crate::World, u64, [f32; 3]
 }
 
 #[test]
+fn a_failed_search_at_the_start_tile_can_leave_a_crowded_fleet() {
+    use crate::astar::path_splice::EePathPoint;
+    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+    use crate::units::location::EeUnitsLocationGoal;
+    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+        let (mut world, handle, _) = fleet_berth_fixture(domain, terrain);
+        let ship = world.units_mut().get_by_handle_mut(handle).unwrap();
+        ship.rts.mPlayer = crate::ids::PlayerId::new(1);
+        ship.physical_model.location.m[0][3] = 3.9;
+        ship.physical_model.location.m[1][3] = 4.1;
+        ship.complex.mHasArrived = true;
+        ship.complex.mIsPathDone = true;
+        let goal = ship.complex.mGoalState.unwrap();
+        let mut peer = Box::new(crate::world::Unit::new(true));
+        peer.rts.mPlayer = ship.rts.mPlayer;
+        peer.unit.mUnitClass = ship.unit.mUnitClass;
+        peer.complex.mIsCollidable = 1;
+        peer.rts.mTileX = 4;
+        peer.rts.mTileY = 4;
+        let (_, other) = world.units_mut().insert(peer, true);
+        world.map_mut().unwrap().tile_mut(4, 4).unwrap().add_unit_raw(other);
+        world.units_mut().get_by_handle_mut(handle).unwrap().add_contact_head(other);
+        let location = [15.5, 4.5, 0.];
+        let assign = |world: &mut crate::World, location, auto_waypoint| {
+            world.goals_mut().set_kind_state(
+                goal.to_raw(),
+                crate::world::goal::GoalKind::Location(EeUnitsLocationGoal {
+                    location,
+                    auto_waypoint,
+                    ..Default::default()
+                }),
+            );
+        };
+        let deliver = |world: &mut crate::World, point: [f32; 3]| {
+            let mut step = UnitStep::for_tick(world, handle);
+            step.drop_path();
+            let [x, y, z] = point;
+            assert!(matches!(
+                step.publish_path(PathDelivery::Failed(&[EePathPoint { x, y, z }])),
+                Snap::Ready(Some(_))
+            ));
+            world.units().get_by_handle(handle).unwrap().waypoints.as_deref().unwrap().back().unwrap().location
+        };
+        let start = [3.5, 4.5, 0.];
+        let partial = [3.5, 5.5, 0.];
+        assign(&mut world, location, true);
+        assert_eq!(deliver(&mut world, start), start, "automatic leg");
+        assign(&mut world, [6.5, 4.5, 0.], false);
+        assert_eq!(deliver(&mut world, start), start, "close approach");
+        assign(&mut world, location, false);
+        assert_eq!(deliver(&mut world, partial), partial, "usable fallback");
+        world.units_mut().get_by_handle_mut(other).unwrap().rts.mPlayer = crate::ids::PlayerId::new(2);
+        assert_eq!(deliver(&mut world, start), start, "enemy contact");
+        world.units_mut().get_by_handle_mut(other).unwrap().rts.mPlayer = crate::ids::PlayerId::new(1);
+        world.units_mut().get_by_handle_mut(handle).unwrap().complex.mVelocity = 0.01875;
+        assert_eq!(deliver(&mut world, start), start, "still moving through traffic");
+        world.units_mut().get_by_handle_mut(handle).unwrap().complex.mVelocity = 0.;
+        assert_eq!(deliver(&mut world, start), location);
+        let ship = world.units().get_by_handle(handle).unwrap();
+        let path = ship.waypoints.as_deref().unwrap();
+        assert_ne!(path.front().unwrap().location[1], 4.5);
+        assert_eq!(ship.complex.mGoalState, Some(goal));
+        assert!(!ship.complex.mHasArrived);
+    }
+}
+
+#[test]
 fn fleet_finishes_across_a_waypoint_boundary_only_on_a_clear_forward_approach() {
     use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
     for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {

@@ -12,7 +12,7 @@ Run this once after cloning. It:
   6. with --play-dir, makes a stand-alone play folder (tools/make_play_dir.py).
 
 `--check` only reports what is missing and exits 1 if anything is. The game itself needs no retail install:
-data/db and data/ai are in git and the media arrive from this repository's GitHub releases.
+data/db, data/lang and data/ai are in git and the media arrive from this repository's GitHub releases.
 
 To update later, use `python -I update.py`.
 """

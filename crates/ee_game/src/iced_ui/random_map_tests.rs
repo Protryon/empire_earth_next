@@ -655,3 +655,19 @@ fn layout_fits_viewport_at_800x600_and_1920x1080() {
     let s = screen();
     crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("random_map", |size| s.view::<Cpu>(size));
 }
+
+#[test]
+fn check_box_labels_start_past_the_box_at_every_window_width() {
+    // the playtest: in a window wider than 1024 the box grew with it while its label stayed 20 px in, over the box
+    let s = screen();
+    for size in [SIZE, Size::new(1512.0, 982.0), Size::new(1920.0, 1080.0), Size::new(2560.0, 1440.0)] {
+        let tk = s.text_layout(size);
+        let box_right = (CHECK_BOX_PX * size.width / DESIGN.width).round();
+        for (i, check) in s.snapshot.checks.iter().enumerate() {
+            let label = s.check_label(&tk, i, size).unwrap_or_else(|| panic!("{} has a label", check.label));
+            let first = label.glyphs().first().expect("a glyph").x;
+            assert!(first >= box_right, "{} at {size:?}: the text at {first}, the box to {box_right}", check.label);
+            assert!(first <= box_right + 1.0, "{} at {size:?}: the text at {first} leaves the box", check.label);
+        }
+    }
+}

@@ -571,6 +571,7 @@ pub fn gold_button_skin(button: &Rgba) -> ButtonSkin {
             cfg.gold_button_middle.clone(),
             cfg.gold_button_pressed_rows.clone(),
         ),
+        hovered: None,
         font: sans(iced_core::font::Weight::Bold),
         text_size: 22.0,
         text_color: cfg.button_text_color(),

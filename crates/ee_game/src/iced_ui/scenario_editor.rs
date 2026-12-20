@@ -29,7 +29,7 @@ use super::editor_subscreens::{self, help::HelpPopup, slider::EditorSliderInput,
 use super::editor_triggers::{DetailControl, DetailControlKind};
 use super::hud::{is_point_in_rects, MinimapSnapshot};
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use crate::editor::editor_form::{EDITOR_TABS, TOOLBAR_BUTTONS};
 use crate::editor::editor_map::MapMode;
 use crate::editor::editor_unit::{UnitFilter, UnitFilters, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
@@ -1821,36 +1821,37 @@ impl ScenarioEditorScreen {
                     ]
                     .width(Length::Fill)
                     .height(Length::Fill);
-                    let content: Element<'_, Message, R> =
-                        if let Some(placed) = text_layout.toggle(label, rect, small_font, 0.0, false, gold) {
-                            Stack::with_children(vec![
-                                bg_row.into(),
-                                placed.width(Length::Fill).height(Length::Fill).into(),
-                            ])
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .into()
-                        } else {
-                            row![
-                                image::Image::new(icon.clone())
-                                    .width(Length::Fixed(20.0 * sx))
-                                    .height(Length::Fixed(20.0 * sy))
-                                    .content_fit(ContentFit::Fill),
-                                container(text(label).font(font).size(text_sz).color(gold))
-                                    .width(Length::Fill)
-                                    .height(Length::Fill)
-                                    .align_y(alignment::Vertical::Center)
-                                    .padding([0.0, 3.0 * sx])
-                                    .style(move |_| container::Style {
-                                        background: Some(Background::Color(dark_bg)),
-                                        border: Border::default(),
-                                        ..container::Style::default()
-                                    }),
-                            ]
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .into()
-                        };
+                    let content: Element<'_, Message, R> = if let Some(placed) =
+                        text_layout.toggle(label, rect, small_font, 0.0, ToggleBox::column(sx), gold)
+                    {
+                        Stack::with_children(vec![
+                            bg_row.into(),
+                            placed.width(Length::Fill).height(Length::Fill).into(),
+                        ])
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into()
+                    } else {
+                        row![
+                            image::Image::new(icon.clone())
+                                .width(Length::Fixed(20.0 * sx))
+                                .height(Length::Fixed(20.0 * sy))
+                                .content_fit(ContentFit::Fill),
+                            container(text(label).font(font).size(text_sz).color(gold))
+                                .width(Length::Fill)
+                                .height(Length::Fill)
+                                .align_y(alignment::Vertical::Center)
+                                .padding([0.0, 3.0 * sx])
+                                .style(move |_| container::Style {
+                                    background: Some(Background::Color(dark_bg)),
+                                    border: Border::default(),
+                                    ..container::Style::default()
+                                }),
+                        ]
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into()
+                    };
                     let btn = button(content)
                         .padding(0)
                         .width(Length::Fill)
@@ -2175,36 +2176,37 @@ impl ScenarioEditorScreen {
                     ]
                     .width(Length::Fill)
                     .height(Length::Fill);
-                    let content: Element<'_, Message, R> =
-                        if let Some(placed) = text_layout.toggle(label, rect, med_font, 0.0, false, gold) {
-                            Stack::with_children(vec![
-                                bg_row.into(),
-                                placed.width(Length::Fill).height(Length::Fill).into(),
-                            ])
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .into()
-                        } else {
-                            row![
-                                image::Image::new(icon.clone())
-                                    .width(Length::Fixed(20.0 * sx))
-                                    .height(Length::Fixed(20.0 * sy))
-                                    .content_fit(ContentFit::Fill),
-                                container(text(label).font(font).size(text_sz).color(gold))
-                                    .width(Length::Fill)
-                                    .height(Length::Fill)
-                                    .align_y(alignment::Vertical::Center)
-                                    .padding([0.0, 3.0 * sx])
-                                    .style(move |_| container::Style {
-                                        background: Some(Background::Color(dark_bg)),
-                                        border: Border::default(),
-                                        ..container::Style::default()
-                                    }),
-                            ]
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .into()
-                        };
+                    let content: Element<'_, Message, R> = if let Some(placed) =
+                        text_layout.toggle(label, rect, med_font, 0.0, ToggleBox::column(sx), gold)
+                    {
+                        Stack::with_children(vec![
+                            bg_row.into(),
+                            placed.width(Length::Fill).height(Length::Fill).into(),
+                        ])
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into()
+                    } else {
+                        row![
+                            image::Image::new(icon.clone())
+                                .width(Length::Fixed(20.0 * sx))
+                                .height(Length::Fixed(20.0 * sy))
+                                .content_fit(ContentFit::Fill),
+                            container(text(label).font(font).size(text_sz).color(gold))
+                                .width(Length::Fill)
+                                .height(Length::Fill)
+                                .align_y(alignment::Vertical::Center)
+                                .padding([0.0, 3.0 * sx])
+                                .style(move |_| container::Style {
+                                    background: Some(Background::Color(dark_bg)),
+                                    border: Border::default(),
+                                    ..container::Style::default()
+                                }),
+                        ]
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into()
+                    };
                     let btn = button(content)
                         .padding(0)
                         .width(Length::Fill)
@@ -2516,7 +2518,9 @@ impl ScenarioEditorScreen {
                         border: Border::default(),
                         ..container::Style::default()
                     });
-                    if let Some(placed) = text_layout.toggle(caption, r_rect, med_font, 0.0, false, gold) {
+                    if let Some(placed) =
+                        text_layout.toggle(caption, r_rect, med_font, 0.0, ToggleBox::column(sx), gold)
+                    {
                         Stack::with_children(vec![
                             bg_row.into(),
                             placed.width(Length::Fill).height(Length::Fill).into(),
@@ -2821,7 +2825,7 @@ impl ScenarioEditorScreen {
                 ..container::Style::default()
             });
             let content: Element<'_, Message, R> =
-                if let Some(placed) = text_layout.toggle(label, r_rect, small_font, 0.0, false, gold) {
+                if let Some(placed) = text_layout.toggle(label, r_rect, small_font, 0.0, ToggleBox::column(sx), gold) {
                     Stack::with_children(vec![bg_row.into(), placed.width(Length::Fill).height(Length::Fill).into()])
                         .width(Length::Fill)
                         .height(Length::Fill)

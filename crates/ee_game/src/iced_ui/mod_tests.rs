@@ -2200,6 +2200,7 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
     let skin = ee_iced::ButtonSkin {
         normal: ee_iced::skin::Slices::cut(&btn_tex, 84..147, 0..84),
         pressed: ee_iced::skin::Slices::cut(&btn_tex, 84..147, 85..169),
+        hovered: None,
         font: iced_core::Font::DEFAULT,
         text_size: 20.0,
         text_color: iced_core::Color::WHITE,
