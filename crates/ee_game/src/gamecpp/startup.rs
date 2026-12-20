@@ -993,8 +993,9 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     let sm = ee_audio::sound::managerobj::SoundManagerId::create(sound_path(), mixer, 50, 0);
     super::globals::set!(gSoundManager, sm.raw() as *mut c_void);
     verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
+    // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them
     let channels =
-        sm.highest_timer_delay().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
+        sm.max_channels().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
     let maximum = ee_base::math::um::lrintf(channels) as u32;
     // (the C++ ignored these results)
     let _ = sm.set_max_channels(maximum.max(8));
