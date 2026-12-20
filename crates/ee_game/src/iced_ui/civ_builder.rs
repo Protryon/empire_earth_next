@@ -1171,17 +1171,21 @@ pub enum Action {
     },
 }
 
-/// Builds a single-image [`ButtonSkin`] from a 256 x 256 icon sheet row (`0..128` normal, `128..256` pressed).
+/// How much brighter a medallion is while the pointer is over it.
+pub(crate) const MEDALLION_HOVER_LIGHT: f32 = 1.5;
+
+/// Builds a single-image [`ButtonSkin`] from a 256 x 256 icon sheet row (`0..128` normal, `128..256` pressed). The
+/// medallions have no label and their sheets no focused frame, so the label's focus colour, the other menus' hover
+/// highlight, would show nothing: the normal frame lit ([`MEDALLION_HOVER_LIGHT`]) is their hover frame.
 fn icon_button_skin(sheet: &Rgba, row_y: u32) -> ButtonSkin {
     let normal_img = sheet.cut(0..128, row_y..row_y + 128);
     let pressed_img = sheet.cut(128..256, row_y..row_y + 128);
+    let lit_img = normal_img.brightened(MEDALLION_HOVER_LIGHT);
+    let whole = |img: &Rgba| ee_iced::skin::Slices::cut(img, 0..img.logical_width(), 0..img.logical_height());
     ButtonSkin {
-        normal: ee_iced::skin::Slices::cut(&normal_img, 0..normal_img.logical_width(), 0..normal_img.logical_height()),
-        pressed: ee_iced::skin::Slices::cut(
-            &pressed_img,
-            0..pressed_img.logical_width(),
-            0..pressed_img.logical_height(),
-        ),
+        normal: whole(&normal_img),
+        pressed: whole(&pressed_img),
+        hovered: Some(whole(&lit_img)),
         font: theme::sans(iced_core::font::Weight::Normal),
         text_size: 14.0,
         text_color: Color::WHITE,
@@ -1207,9 +1211,13 @@ pub struct Assets {
 
 impl Assets {
     /// The pictures the overlay uploads before the screen's first frame (the full-screen background: iced_wgpu
-    /// would upload it on a worker and draw nothing in its place for a few frames).
+    /// would upload it on a worker and draw nothing in its place for a few frames), and the medallions' hover
+    /// frames (so that a medallion does not blink out the first time the pointer comes over it).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
-        vec![self.background.clone()]
+        let lit = [&self.load_skin, &self.save_skin, &self.accept_skin, &self.exit_skin]
+            .into_iter()
+            .filter_map(|skin| skin.hovered.as_ref().map(|frame| frame.middle.clone()));
+        std::iter::once(self.background.clone()).chain(lit).collect()
     }
 
     #[cfg(test)]
