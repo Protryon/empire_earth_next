@@ -1,4 +1,4 @@
-"""Short paired Classic trials on a subset of a verified Prehistoric-to-Copper bank."""
+"""Paired Classic trials from Copper or a verified later decision in the same played opening."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -21,6 +21,13 @@ import sim_oracle
 from overnight import report
 
 
+def window_end(seed, start, minutes, seconds):
+    cap = (start + 999) // 1000 + minutes * 60
+    if cap > seconds:
+        raise ValueError(f"{seed} needs a bank of at least {cap} seconds for this window")
+    return cap
+
+
 def selection(bank, verified, seeds, minutes, seconds):
     """The bank limit is absolute. The requested exposure starts at each first Copper."""
     rows = {r["seed"]: r for r in bank}
@@ -36,9 +43,7 @@ def selection(bank, verified, seeds, minutes, seconds):
             raise ValueError(f"missing verified Copper save for {seed}")
         if (row["sha256"], row["copper_ms"]) != (v["sha256"], v["start_ms"]):
             raise ValueError(f"wrong control for {seed}")
-        cap = (row["copper_ms"] + 999) // 1000 + minutes * 60
-        if cap > seconds:
-            raise ValueError(f"{seed} needs a bank of at least {cap} seconds for this window")
+        cap = window_end(seed, row["copper_ms"], minutes, seconds)
         selected.append(dict(row, cap=cap, ticks=v["verified_ticks"]))
     return selected
 
@@ -50,15 +55,91 @@ def complete_ticks(folder, end):
     return ticks
 
 
-def check_prefix(original, short, expected, end):
-    """Both start from the same save. Require exact alignment, including the first tick."""
+def check_prefix(original, short, expected, end, *, after=None):
+    """A control must reproduce every tick after its checkpoint, starting at the very next one."""
     full = sim_oracle.tick_lines(original / "ticks")
     prefix = complete_ticks(short, end)
     if len(full) != expected or sim_oracle.tick_gap(original, full):
         raise ValueError(f"incomplete verified replay in {original}")
-    if prefix != full[:len(prefix)]:
+    if after is not None:
+        # The second load resets the session input counter. Use the save/load oracle
+        # and require the *expected* starting tick to prevent a shifted comparison.
+        index = next((i + 1 for i, (_, f) in enumerate(full) if f["ms"] == str(after)), None)
+        if index is None:
+            raise ValueError(f"missing checkpoint tick in {original}")
+        comparison = sim_oracle.load_difference(full[:index + len(prefix)], prefix)
+        if comparison != ("ok", (index, len(prefix))):
+            detail = str(comparison)
+            if comparison[0] == "differs":
+                _, offset, fields = comparison[1]
+                detail = f"at {prefix[offset][1]['ms']} ms after {offset} matched ticks in {fields}"
+            raise ValueError(f"resumed control differs from verified replay in {short} {detail}")
+        with (original / "trace").open("rb") as a, (short / "trace").open("rb") as b:
+            orders = [s for s in accepted_orders(a) if after < int(s.split()[2]) <= end]
+            if orders != accepted_orders(b):
+                raise ValueError(f"resumed control changed accepted orders in {short}")
+    elif prefix != full[:len(prefix)]:
         raise ValueError(f"short control differs from verified replay in {short}")
     return len(prefix)
+
+
+def before_bronze(game, ticks):
+    # Save before the first Bronze decision. Saving at epoch_ms can miss the
+    # order made in the same communication tick as the epoch transition.
+    first = min((p["bronze_ms"] for p in game["players"].values() if p["bronze_ms"]), default=None)
+    for i, (_, fields) in enumerate(ticks):
+        if i and int(fields["ms"]) == first:
+            return int(ticks[i - 1][1]["ms"])
+    raise ValueError(f"no verified tick before first Bronze for {game['seed']}")
+
+
+def before_minute(seed, ticks, minute):
+    """Take the immediately preceding communications tick, never a future decision."""
+    if minute <= 0:
+        raise ValueError("supply a positive game minute")
+    for i, (_, fields) in enumerate(ticks):
+        if int(fields["ms"]) >= minute * 60000:
+            if i:
+                return int(ticks[i - 1][1]["ms"])
+            break
+    raise ValueError(f"no verified tick before minute {minute} for {seed}")
+
+
+def phase(args):
+    if args.from_bronze:
+        return "bronze"
+    if args.from_minute is not None:
+        return f"at{args.from_minute}"
+    return ""
+
+
+def checkpoint(args, row, stage):
+    """Play unchanged Classic from Copper once. Preserve both saved Lua states."""
+    seed, start = row["seed"], row["checkpoint_ms"]
+    original = args.root / str(seed)
+    folder = args.root / phase(args) / str(seed)
+    folder.parent.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+        cached = folder.exists()
+        out = folder if cached else Path(tmp) / str(seed)
+        if cached:
+            data = copper.read_result(out)
+        else:
+            data = copper.play(args, seed, out, args.root / "control", start // 1000 + 8,
+                               original / "copper.sav", stage=stage(), save_at=start)
+        copper.check_load(original, out, row["copper_ms"])
+        check_prefix(args.root / "verified" / str(seed), out, row["ticks"], data["game_ms"])
+        if f"SAVE 0 requested at game ms {start} " not in (out / "log").read_text():
+            raise ValueError(f"missed {phase(args)} checkpoint for {seed}")
+        info = dict(seed=seed, parent=row["sha256"], start_ms=start, sha256=copper.digest(out / "checkpoint.sav"))
+        if cached:
+            if json.loads((out / "checkpoint.json").read_text()) != info:
+                raise ValueError(f"changed {phase(args)} checkpoint for {seed}")
+        else:
+            copper.write(out / "checkpoint.json", info)
+            out.rename(folder)
+    print(f"{phase(args)} checkpoint {seed} at {start} ms {'reused' if cached else 'created'}", flush=True)
+    return dict(row, sha256=info["sha256"])
 
 
 def candidates(specs):
@@ -81,15 +162,25 @@ def check_bank(args):
     verified = json.loads((args.root / "verified/results.json").read_text())
     seeds = args.seeds or config["seeds"][:2]
     rows = selection(bank, verified, seeds, args.minutes, config["seconds"])
+    control = {v["seed"]: v for v in verified}
     for row in rows:
-        if copper.digest(args.root / str(row["seed"]) / "copper.sav") != row["sha256"]:
-            raise ValueError(f"checkpoint changed for {row['seed']}")
+        seed = row["seed"]
+        if copper.digest(args.root / str(seed) / "copper.sav") != row["sha256"]:
+            raise ValueError(f"checkpoint changed for {seed}")
+        if phase(args):
+            if control[seed].get("uninterrupted_drift"):
+                raise ValueError(f"unverified continuation from Copper for {seed}")
+            ticks = sim_oracle.tick_lines(args.root / "verified" / str(seed) / "ticks")
+            row["checkpoint_ms"] = (before_bronze(control[seed], ticks) if args.from_bronze
+                                    else before_minute(seed, ticks, args.from_minute))
+            row["cap"] = window_end(seed, row["checkpoint_ms"], args.minutes, config["seconds"])
     return rows
 
 
 def extension(base, key, minutes, names):
     """Reuse a completed window only for the same bank, duration and exact scripts."""
-    if not re.fullmatch(rf"{minutes}m-\d+(?:-\d+)*", key) or key == base.name:
+    prefix = base.name.partition(f"{minutes}m-")[0]
+    if not re.fullmatch(rf"{re.escape(prefix)}{minutes}m-\d+(?:-\d+)*", key) or key == base.name:
         raise ValueError("--extend needs another window in this bank with the same duration")
     previous = base.parent / key
     if not (previous / "verified/results.json").is_file():
@@ -109,7 +200,10 @@ def extension(base, key, minutes, names):
 def replay(args, base, job, stage, previous=()):
     row, policy, seat = job
     seed = row["seed"]
-    source = args.root / str(seed)
+    after = row.get("checkpoint_ms")
+    start = after if after is not None else row["copper_ms"]
+    source = (args.root / phase(args) if after is not None else args.root) / str(seed)
+    save = source / ("checkpoint.sav" if after is not None else "copper.sav")
     out = base / policy / (f"{seed}-p{seat}" if seat else str(seed))
     scripts = base / policy / f"p{seat}" if seat else args.root / "control"
     if not out.exists():
@@ -122,8 +216,8 @@ def replay(args, base, job, stage, previous=()):
     if cached:
         result = copper.read_result(out)
     else:
-        result = copper.play(args, seed, out, scripts, row["cap"], source / "copper.sav", stage=stage())
-    copper.check_load(source, out, row["copper_ms"])
+        result = copper.play(args, seed, out, scripts, row["cap"], save, stage=stage())
+    copper.check_load(source, out, start)
     if result["outcome"] == "time-cap":
         if not 0 <= result["game_ms"] - row["cap"] * 1000 < 1000:
             raise ValueError(f"unexpected cap in {out}")
@@ -133,9 +227,9 @@ def replay(args, base, job, stage, previous=()):
         complete_ticks(out, result["game_ms"])
         ticks = None
     else:
-        ticks = check_prefix(args.root / "verified" / str(seed), out, row["ticks"], result["game_ms"])
-    players = copper.measures(result, out / "trace", row["copper_ms"])
-    game = dict(seed=seed, candidate=seat, start_ms=row["copper_ms"], end_ms=result["game_ms"],
+        ticks = check_prefix(args.root / "verified" / str(seed), out, row["ticks"], result["game_ms"], after=after)
+    players = copper.measures(result, out / "trace", start)
+    game = dict(seed=seed, candidate=seat, start_ms=start, end_ms=result["game_ms"],
                 verified_ticks=ticks, sha256=row["sha256"], players={str(p): v for p, v in players.items()})
     if cached:
         if json.loads((out / "score.json").read_text()) != game:
@@ -215,16 +309,15 @@ def screen(args):
     trials = candidates(args.candidate)
     rows = check_bank(args)
     key = f"{args.minutes}m-" + "-".join(str(r["seed"]) for r in rows)
+    if phase(args):
+        key = f"{phase(args)}-{key}"
     base = args.root / "screen" / key
     print(base, flush=True)
     (base / "verified").mkdir(parents=True, exist_ok=True)
     for name in trials:
         if (base / name).exists():
             raise ValueError(f"choose a fresh candidate name, {base / name} already exists")
-    for name, path in trials.items():
-        for seat, engine in zip(copper.SEATS, copper.duel.ENGINES):
-            pair.prepare(base / name / f"p{seat}", path, engine, common=args.incumbent)
-    previous = [extension(base, source, args.minutes, trials) for source in args.extend]
+    previous = [extension(base, source, args.minutes, ()) for source in args.extend]
     for prior in previous:
         print("Reusing matching games from", prior, flush=True)
     # One writable data tree per worker, even when both seats of a seed run simultaneously.
@@ -237,12 +330,27 @@ def screen(args):
                 local.path = sim.stage_tree(tree, Path(pool_root) / threading.current_thread().name)
             return local.path
 
-        jobs = [(r, "verified", None) for r in rows]
-        jobs.extend((r, name, seat) for r in rows for seat in copper.SEATS for name in trials)
         results = {"verified": [], **{name: [] for name in trials}}
         with ThreadPoolExecutor(args.jobs) as pool:
-            for (_, name, _), game in zip(jobs, pool.map(lambda job: replay(args, base, job, stage, previous), jobs)):
-                results[name].append(game)
+            def run(jobs):
+                games = pool.map(lambda job: replay(args, base, job, stage, previous), jobs)
+                for (_, name, _), game in zip(jobs, games):
+                    results[name].append(game)
+
+            if phase(args):
+                rows = list(pool.map(lambda r: checkpoint(args, r, stage), rows))
+            jobs = [(r, "verified", None) for r in rows]
+            if phase(args):
+                # Decline a drifting second load before starting any candidate.
+                run(jobs)
+                jobs.clear()
+            for name, path in trials.items():
+                for seat, engine in zip(copper.SEATS, copper.duel.ENGINES):
+                    pair.prepare(base / name / f"p{seat}", path, engine, common=args.incumbent)
+            for prior in previous:
+                extension(base, prior.name, args.minutes, trials)
+            jobs.extend((r, name, seat) for r in rows for seat in copper.SEATS for name in trials)
+            run(jobs)
     for name, games in results.items():
         copper.write(base / name / "results.json", games)
     for name in trials:
@@ -253,12 +361,19 @@ def screen(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path, help="verified copper.py bank")
-    parser.add_argument("--candidate", action="append", required=True, metavar="NAME=DIR",
+    policy = parser.add_mutually_exclusive_group(required=True)
+    policy.add_argument("--candidate", action="append", default=[], metavar="NAME=DIR",
                         help="replacement Lua modules, repeat for concurrent policies")
+    policy.add_argument("--controls-only", action="store_true", help="prepare and verify controls for later trials")
     parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--incumbent", type=Path, help="optional replacement baseline used by copper.py")
-    parser.add_argument("--minutes", type=int, default=20, help="minutes after first Copper (default 20)")
+    parser.add_argument("--minutes", type=int, default=20, help="minutes from the checkpoint (default 20)")
+    start = parser.add_mutually_exclusive_group()
+    start.add_argument("--from-bronze", action="store_true",
+                       help="start one tick before first Bronze, only for policies unchanged until Bronze")
+    start.add_argument("--from-minute", type=int, metavar="N",
+                       help="branch just before game minute N to test a decision from that point")
     parser.add_argument("--seeds", type=int, nargs="+", help="default to the first two verified seeds")
     parser.add_argument("--extend", action="append", default=[], metavar="WINDOW",
                         help="reuse games at the same duration, e.g. 45m-54-57, repeat for other sources")

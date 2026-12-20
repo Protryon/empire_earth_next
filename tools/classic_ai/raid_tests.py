@@ -56,6 +56,12 @@ class RaidTests(unittest.TestCase):
                 list(report.summarize(subset, pilot))
         legacy = [{k: v for k, v in row.items() if k not in metrics.HELM_FIELDS} for row in rows]
         self.assertNotIn("naval_reached", list(report.summarize(legacy, {30}))[0])
+        early = [{k: v for k, v in row.items() if k not in metrics.FLAG_FIELDS} for row in rows]
+        subtotal = list(report.summarize(early, {30}))[0]
+        self.assertIn("naval_reached", subtotal)
+        self.assertNotIn("naval_flagged_tasks", subtotal)
+        with self.assertRaises(ValueError):
+            list(report.summarize(early[:2] + rows[2:], {30}))
         with self.assertRaises(ValueError):
             list(report.summarize(legacy[:2] + rows[2:], {30}))
 
@@ -137,6 +143,15 @@ class RaidTests(unittest.TestCase):
         r = metrics.inspect(lines, 2, 4)
         self.assertEqual((r["naval_moves"], r["naval_wrong_rally"], r["naval_wrong_goal"],
                           r["naval_wrong_leg"]), (5, 2, 1, 1))
+
+    def test_flagged_move_can_arrive_and_replacement_drops_the_flag(self):
+        order = "classic_lua army.task id=6 mission=1 sea at=70,91 units=3 navy"
+        flag = "trial.sail id=6 phase=task goal=0 leg=0"
+        arrival = "trial.arrive id=6 at=70,91"
+        messages = [flag, order, flag, flag, arrival, arrival, order, flag, order, arrival]
+        result = metrics.inspect([event(i, m) for i, m in enumerate(messages)], 2, 10)
+        self.assertEqual((result["naval_wrong_goal"], result["naval_flagged_tasks"],
+                          result["naval_flagged_reached"], result["naval_reached"]), (4, 2, 1, 2))
 
     def test_fleet_assignments_and_repeated_idle_orders_have_separate_denominators(self):
         counts = Counter(naval_tasks=5, naval_reached=2, naval_replaced=1, naval_gone=1,

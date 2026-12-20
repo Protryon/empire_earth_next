@@ -93,6 +93,21 @@ class ScreeningTests(unittest.TestCase):
             self.assertEqual(stats["late_steps"], 5)
             self.assertEqual(stats["p95_us"], 9)
 
+    def test_stress_cutoff_uses_game_time_and_completion_uses_dispatch_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            trace = Path(folder) / "sea252.csv"
+            trace.with_suffix(".units").write_text("0,1,2,3,5000\n0,2,2,4,5000\norder,15000\n")
+            trace.with_suffix(".search").touch()
+            trace.write_text("@,410000\n1,4,3,5,10,3,sea,1,119,1\n2,4,4,6,10,4,sea,1,119,1\n")
+            short = path_orders.measure(trace, 2, (10, 3))
+            self.assertIsNone(short["arrived_by_420s"])
+            self.assertIsNone(short["completion_s"])
+            with trace.open("a") as stream:
+                stream.write("@,420000\n1,10,3,5,10,3,sea,1,119,1\n2,7,4,6,10,4,sea,1,119,1\n")
+                stream.write("@,421000\n2,10,4,6,10,4,sea,1,119,1\n")
+            result = path_orders.measure(trace, 2, (10, 3))
+            self.assertEqual((result["arrived_by_420s"], result["arrived"], result["completion_s"]), (1, 2, 406))
+
     def test_large_orders_flag_off_map_and_duplicate_assignments(self):
         with tempfile.TemporaryDirectory() as folder:
             trace = Path(folder) / "sea252.csv"

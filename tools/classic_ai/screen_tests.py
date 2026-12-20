@@ -49,6 +49,60 @@ class ScreenTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 screen.check_prefix(self.root, short, 3, 20)
 
+    def test_bronze_save_precedes_the_first_transition_and_uses_its_own_cap(self):
+        game = dict(seed=3, players={"2": {"bronze_ms": 19001}, "3": {"bronze_ms": 18012}})
+        ticks = [(i + 1, {"ms": str(t)}) for i, t in enumerate((17033, 18012, 19001))]
+        start = screen.before_bronze(game, ticks)
+        self.assertEqual(start, 17033)
+        self.assertEqual(screen.window_end(3, start, 1, 78), 78)
+        with self.assertRaisesRegex(ValueError, "at least 78"):
+            screen.window_end(3, start, 1, 77)
+        game["players"]["3"]["bronze_ms"] = None
+        self.assertEqual(screen.before_bronze(game, ticks), 18012)
+        for short in (ticks[:-1], ticks[2:]):
+            with self.assertRaisesRegex(ValueError, "no verified tick"):
+                screen.before_bronze(game, short)
+        game["players"]["2"]["bronze_ms"] = None
+        with self.assertRaisesRegex(ValueError, "no verified tick"):
+            screen.before_bronze(game, ticks)
+
+    def test_timed_checkpoint_requires_both_sides_of_the_boundary(self):
+        ticks = [(i, {"ms": str(t)}) for i, t in enumerate((59990, 60000, 119850, 120150))]
+        self.assertEqual(screen.before_minute(4, ticks, 1), 59990)
+        self.assertEqual(screen.before_minute(4, ticks, 2), 119850)
+        for minute in (0, 1, 3):
+            with self.assertRaises(ValueError):
+                screen.before_minute(4, ticks[1:], minute)
+
+    def test_cannot_extend_across_different_decision_times(self):
+        base = self.root / "at120-15m-1-2-3"
+        for key in ("15m-1-2", "at121-15m-1-2", "bronze-15m-1-2", "at120-15m-1-2"):
+            path = self.root / key / "verified"
+            path.mkdir(parents=True)
+            (path / "results.json").write_text("[]")
+            if key == "at120-15m-1-2":
+                self.assertEqual(screen.extension(base, key, 15, []), path.parent)
+            else:
+                with self.assertRaises(ValueError):
+                    screen.extension(base, key, 15, [])
+
+    def test_bronze_control_must_match_orders_and_every_tick_at_the_cut(self):
+        short = self.root / "short"
+        short.mkdir()
+        (self.root / "ticks").write_text("CT 1 ms=10\nCT 2 ms=20 inputs=2 oos=0000000a\nCT 3 ms=30\n")
+        (short / "ticks").write_text("CT 1 ms=20 inputs=0 oos=00000008\n")
+        cmd = "debugstring EE-AI {} p3 next next.cmd research result=ok reason=none | f=3\n"
+        (self.root / "trace").write_text("".join(cmd.format(t) for t in (10, 15, 29)))
+        (short / "trace").write_text(cmd.format(15))
+        self.assertEqual(screen.check_prefix(self.root, short, 3, 20, after=10), 1)
+        (short / "trace").write_text(cmd.format(16))
+        with self.assertRaisesRegex(ValueError, "accepted orders"):
+            screen.check_prefix(self.root, short, 3, 20, after=10)
+        for line, end in (("CT 1 ms=30", 30), ("CT 1 ms=20 inputs=0 oos=00000009", 20)):
+            (short / "ticks").write_text(line + "\n")
+            with self.assertRaisesRegex(ValueError, "differs"):
+                screen.check_prefix(self.root, short, 3, end, after=10)
+
     def test_multiple_policies_must_have_distinct_names(self):
         self.assertEqual(screen.candidates(["a=d", "b=e"]), {"a": Path("d"), "b": Path("e")})
         for specs in [["verified=d"], ["../b=d"], ["a=d", "a=b"], ["invalid"], ["a="]]:
@@ -107,6 +161,8 @@ class ScreenTests(unittest.TestCase):
                 (folder / "mine" / seat).mkdir()
                 (folder / "mine" / seat / "sources.json").write_text("same")
         self.assertEqual(screen.extension(new, old.name, 45, ["mine", "new"]), old)
+        with self.assertRaisesRegex(ValueError, "same duration"):
+            screen.extension(self.root / "bronze-45m-48-54", old.name, 45, ["mine"])
         for key in ("../45m-54-57", "20m-54-57", "45m-123", new.name):
             with self.assertRaises(ValueError):
                 screen.extension(new, key, 45, ["mine"])
@@ -146,7 +202,8 @@ class ScreenTests(unittest.TestCase):
         (root / "bank.json").write_text(json.dumps(self.bank))
         cfg = dict(seeds=[3, 8, 12], seconds=180, overlay="x", exe="abcd")
         (root / "config.json").write_text(json.dumps(cfg))
-        args = SimpleNamespace(root=root, seeds=None, minutes=1, exe=None, data=None, incumbent=None)
+        args = SimpleNamespace(root=root, seeds=None, minutes=1, exe=None, data=None, incumbent=None,
+                               from_bronze=False, from_minute=None)
         with patch.object(screen.copper, "configuration", return_value=cfg):
             self.assertEqual([r["seed"] for r in screen.check_bank(args)], [3, 8])
             (root / "8/copper.sav").write_bytes(b"changed")

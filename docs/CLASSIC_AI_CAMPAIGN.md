@@ -1,10 +1,17 @@
 # Classic AI campaign
 
+The [strategy experiments](CLASSIC_STRATEGY.md) trace how Classic converts a lead, compare decisions at verified checkpoints, and test economies in later epochs. The [offline reviewer](JEV.md#classic-decision-review) can compare a script or a single optional Jev choice with the recorded alternatives.
+
 The [five-tactic pilot](CLASSIC_TACTICS_PILOT.md) compares militia dispatch,
 focus fire, formation screening, withdrawal and naval regrouping. It includes
 the per-seat scorecards and commands to reproduce the experiments.
 The [follow-up](CLASSIC_TACTICS_REFINEMENT.md) tests the other four tactics
 against Classic with the new militia dispatch rule.
+The [tower and land raid screen](CLASSIC_RAID_SCREEN.md) follows actual
+raiders, tower hits and gold assignments on three played openings.
+The [full-game comparison](CLASSIC_RAID_FIXES.md) checks the fixes on both
+seats, separates the effect of fleet orders and replays a blocked mine
+with several military responses.
 
 **Classic versus Classic is the primary benchmark.** Compare a frozen incumbent with one change in a single game. Swap computer seats and average within each seed. Focus on Bronze and later play. Evaluate the ability to protect a productive economy, commit forces to a target, reinforce or defend and convert an advantage into a win. Epoch time is a diagnostic of spending and readiness.
 

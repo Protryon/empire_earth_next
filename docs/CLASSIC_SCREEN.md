@@ -2,6 +2,8 @@
 
 Start small. A screen answers whether a specific decision fires and moves the measures it should affect. Save the full benchmark for final verification.
 
+For a later choice, use a [verified decision checkpoint](#branch-after-copper). The [strategy experiments](CLASSIC_STRATEGY.md) include a lead audit, individual branches for a strategic choice and separate late-epoch economies.
+
 | Stage | Openings | Candidate games per idea | Exposure |
 |---|---:|---:|---|
 | First check | 2 | 4 | 20 game minutes from first Copper |
@@ -10,6 +12,22 @@ Start small. A screen answers whether a specific decision fires and moves the me
 | Final verification | 16 unused | 32 | 150 minutes from Prehistoric or game end |
 
 Keep both seats even in a small trial. A seed supplies a pair of related observations. Do not pool a second window of the same opening as another sample. When the policy never triggers, check the trace, the eligibility conditions and the game clock before drawing conclusions. Treat total collapses and large changes in worker deaths, army strength or income as warning signs even when the resource exchange improves.
+
+## Branch after Copper
+
+Start with an exactly verified Copper bank. For a policy that first acts on entry to Bronze, `--from-bronze` saves the preceding communication tick so that the first Bronze order is still available. For a specific decision, `--from-minute 120` saves the tick immediately preceding that game minute. These options are mutually exclusive. They preserve the played opening for **both** players. A trial is conditional on that position. A policy affecting earlier choices still needs a run from Copper.
+
+```sh
+export EE_AI_EXP=deposits,spending
+python3 -I tools/classic_ai/screen.py "$bank" --from-bronze --seeds 54 57 --minutes 10 --controls-only
+python3 -I tools/classic_ai/screen.py "$bank" --from-bronze --seeds 54 57 --minutes 10 \
+    --candidate metal_hold=build/sim/ideas/metal_hold/classic_lua
+python3 -I tools/classic_ai/screen.py "$bank" --from-minute 120 --seeds 35 38 --minutes 15 --controls-only
+```
+
+Use a bank long enough for the branch, including its observation window. Both examples in the [strategy experiment](CLASSIC_STRATEGY.md) use a 150-minute bank. Each second save is checked against the Copper replay through the capture, including its tick and the two Lua memory hashes. Then a second unchanged reload must reproduce the full window from the very next tick, including accepted orders and their timestamps. Only the session input counter is normalized in the simulation checksum. If this fails, the experiment stops before launching candidates.
+
+Use `--controls-only` to create reusable controls without a candidate. Omit this separate step to run the same checks inside the first trial. The cache separates `bronze-10m-54-57`, `at120-15m-35-38` and ordinary Copper windows. Use `--extend` only for the same starting rule, duration and candidate sources. Interpret epochs completed before the branch as already present. Do not use their restart timestamps as research times.
 
 ## Run a screen
 
