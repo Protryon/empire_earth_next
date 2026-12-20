@@ -211,8 +211,9 @@ python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/
   and then answers `GET /v1/info` on Retry so the host can open Login and Create Account. No account is submitted.
   The joiner still starts offline. The regular LAN exercise runs without this fixture.
   For `--launch-holds` the host chooses the original Small map, Tournament Low resources, 500 total units,
-  Space Age, Standard variant and three wonders through the staging controls. Each click waits for the lobby
-  service to acknowledge the change. Both ends must observe the requested settings before capture.
+  Space Age, Standard variant and three wonders through the staging controls. The host opens each dropdown,
+  clicks the row and waits for the lobby service to acknowledge that value. Both ends must observe the
+  requested settings before capture.
 
 ## The Internet game gate (`internet_game.py`)
 
