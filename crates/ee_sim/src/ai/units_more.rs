@@ -417,6 +417,23 @@ pub(super) fn lua_class(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     1
 }
 
+/// `ai.tech_allowed(id)` reads the same live permission as production queue admission.
+/// A queued technology can still appear available in the player's cached tech list.
+pub(super) fn lua_tech_allowed(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    let state = StateRef::charged(l, input.player, COST_RECORD);
+    let tech = is_int(l, 1).then(|| l.to_integer(1)).and_then(|v| i32::try_from(v).ok());
+    let allowed = tech.filter(|&id| id >= 0).is_some_and(|id| {
+        input.command_seat(l).and_then(|g| tree(&g)).is_some_and(|tr| {
+            state.read(|world, _| {
+                let store = world.tech();
+                store.tree_get(tr, id).is_some_and(|node| store.fields(node).mIsAllowed)
+            })
+        })
+    });
+    l.push_boolean(allowed);
+    1
+}
+
 /// `ai.techs{epoch = n, id = tech, name = data id}` -> the player's tech tree nodes of epochs n..0 (default: the
 /// current epoch) in the tree's order, or the one node
 pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {

@@ -945,6 +945,10 @@ from data, so that a script can make its decisions with the same numbers:
   is no citizen and whose own tech is no epoch: the classic research manager's IsWanted), `cost` (as the player pays
   it), `producible` (CanProduce without the cost), `affordable` (with it), `citizen_upgrade` (the researched event
   improves a citizen's gathering). Never fogged: a human reads the tech tree.
+- `ai.tech_allowed(id)` checks the computer player's current permission to queue this numeric technology ID.
+  It returns false for an unknown ID. A technology can still be listed as available while an existing
+  order holds its permission. Check this immediately before issuing the order. The producer, research
+  prerequisites, queue and purchase cost still matter.
 - `ai.epoch(n)` -> epoch n's node: `id`, `name`, `required_sol`, `current_sol`, `cost`, `available`, `researched`.
 - `ai.gatherers()` -> `{[resource id] = n}`: the own citizens and boats whose gather goal is that resource, whoever
   holds them (`ai.resource`'s `workers` counts the classic runners' lists, which never hold a script's units).
