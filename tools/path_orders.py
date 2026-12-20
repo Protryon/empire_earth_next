@@ -161,7 +161,12 @@ def measure(trace, count, target):
         dict(unit=i, start=p, goal=goals.get(i), final=last.get(i), arrival_s=arrivals.get(i),
              final_click_distance=round(math.dist(clicked, last[i]), 3) if i in last else None)
         for i, p in positions.items()])
+    # The regular stress cap is game time. Arrival durations start at
+    # dispatch, which can be several seconds into the simulation.
+    by_420 = sum(t <= (420000 - sent) / 1000 for t in arrivals.values()) if ms >= 420000 else None
     return dict(case=trace.stem, count=count, assigned=len(goals), arrived=len(arrivals),
+                order_ms=sent, last_sample_ms=ms, arrived_by_420s=by_420,
+                completion_s=max(arrivals.values()) if len(arrivals) == count else None,
                 off_map=outside, duplicate_tiles=len(goals)-len(set(assigned_tiles.values())),
                 completion_pct=round(100*len(arrivals)/count, 1),
                 median_progress_tiles_s=round(statistics.median(speeds), 3) if speeds else None,
