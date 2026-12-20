@@ -153,7 +153,7 @@ local function try_research(view, memory, id)
         -- The storage upgrade can stay available while the queue forbids
         -- another purchase. A garrison or lost building can release it now.
         if t == nil or not t.available
-            or (view.epoch >= 2 and t.kind == 9 and not ai.tech_allowed(id)) then
+            or (t.kind == 9 and not ai.tech_allowed(id)) then
             return false
         end
     end

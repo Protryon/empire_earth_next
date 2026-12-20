@@ -1,0 +1,44 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4070,4 +4070,16 @@
+ end
+
++-- Trial for a small army that would otherwise wait for sixteen members.
++-- Leave half at home and commit only to a reachable, exposed gather spot.
++local function small_raid(view, a, pool, enemy)
++    if pool.state ~= "arrived" or view.threat_strength ~= 0 then return end
++    for _, id in ipairs(ai.keys(a.hits)) do
++        if view.time - a.hits[id].t <= 45000 then return end
++    end
++    local x, y = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y})
++    if not x or (x == enemy.town_x and y == enemy.town_y) then return end
++    return math.min(6, #pool.units // 2), x, y
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+@@ -4116,5 +4128,5 @@
+     end
+     local pool = G.role(a, "pool")
+-    if pool == nil or #pool.units < o.min then
++    if pool == nil or #pool.units < math.min(8, o.min) then
+         return
+     end
+@@ -4123,10 +4135,15 @@
+         return
+     end
+-    local n = math.min(o.max, #pool.units - o.keep)
++    local n, x, y = math.min(o.max, #pool.units - o.keep), -1, -1
++    if #pool.units < o.min then
++        n, x, y = small_raid(view, a, pool, e)
++        if not n then return end
++        print(string.format("classic_lua trial.small_raid sent=%d keep=%d at=%d,%d", n, #pool.units - n, x, y))
++    end
+     local ids = {}
+     for k = 1, n do
+         ids[k] = pool.units[k]
+     end
+-    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = -1, y = -1, home_x = view.town_x,
++    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x, y = y, home_x = view.town_x,
+                      home_y = view.town_y})
+     G.add(a, g, ids)

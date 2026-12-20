@@ -1,0 +1,9 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -154,5 +154,5 @@
+         -- another purchase. A garrison or lost building can release it now.
+         if t == nil or not t.available
+-            or (t.kind == 9 and not ai.tech_allowed(id)) then
++            or (view.epoch >= 2 and t.kind == 9 and not ai.tech_allowed(id)) then
+             return false
+         end

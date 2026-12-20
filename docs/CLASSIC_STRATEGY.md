@@ -90,6 +90,21 @@ On seed 35 the unchanged win time comes from the longer verified control. The 20
 
 On seed 38 the assault left just two reported citizens by minute 140 against 21 for Classic. Extending the window by ten minutes reversed the apparent advantage. Classic finished first with 11 fishing boats left on the losing side. The sweep still had six enemy citizens in the report at the cap. The longer trial reused the original decision record without a network call. One victory and one unresolved game for the model do not establish an advantage over Classic.
 
+### Earlier decisions and a fixed alternative
+
+Two more decisions qualified in the minute 85–110 trials. Both came from p2. Neither p3 offered a choice. The script chose Sweep twice and Jev 1.16 chose Press twice. The control and branches matched up to the decision. Keep the samples separate from the earlier minute 120 cases.
+
+| Seat | Decision minute | Press probability | Cutoff | Citizen losses, Classic → Press | Enemy citizen losses | Income change | Military exchange change | Strength, Classic → Press |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 57 p2 | 87.33 | 0.66 | 110 | 14 → 12 | 66 → 66 | −543 | +1,220 | 226,317 → 121,942 |
+| 63 p2 | 106.67 | 0.83 | 150 | 30 → 28 | 389 → 446 | +1,115 | −6,735 | 2,599,146 → 1,468,459 |
+
+On 63 the unchanged extended control matched 4,464 ticks and 14,196 accepted orders. Classic, Press and Sweep all reached the cap. Press raised relative resources by 4,066 but lost 44% of the ending strength compared with Classic. Sweep left the enemy with no strength and 153 citizens. On 57 the unchanged extension failed after 2,109 matching ticks. The score stops at the last verified trial window. A matched prefix alone does not license scoring later outcomes.
+
+For the four distinct 1.16 requests the service reported 3,093 input and 181 output tokens. Latencies were 84, 103, 130 and 122 ms. Three choices matched a fixed Press policy. In the only disagreement, 38 p3, the fixed policy won and the model's choice timed out. No gain over that simple rule is established. Keep inference offline, reuse recorded decisions when extending the game and collect different positions before buying more reviews.
+
+The [edge push trial](../tools/classic_ai/strategy/edge_push.patch) relaxes the ordinary strength gate only in a quiet one-on-one game from Bronze. Count the troops that would leave, the known enemy soldiers and the two strongest local towers. It repeated the faster finish on 35 but launched twice and reached the cap on 38. Neither seat changed on 57 or 63 by minute 110. The [summary](classic_edge.csv) and [positions](classic_edge.positions.csv) include overlapping windows for 38. Keep it as a trial.
+
 ## Mature economies
 
 These are separate tests. Each plays Classic from a specified starting epoch on the ordinary Continental map with standard resources. The first hour belongs to the two AIs. Capture the game at minute 60, play another 15 minutes, reload and compare both Lua states, every normalized tick and accepted orders. A mature pair has at least 60 land workers on **each** side in the last AI view at capture. Keep early defeats and less developed economies in the report to expose failure to establish an economy. Higher starting technology alone cannot guarantee a mature position.
@@ -109,3 +124,11 @@ For a paired trial, repeat the command for that age with `--candidate NAME=DIR` 
 Digital seed 35 reached minute 60 with 15 land workers against 111. The first reload disagreed at 74 minutes 47 seconds. Player 3 had already paid for two improvements before saving. Reload checked the remaining resources against those costs again and dropped a queued attack level. The next fight exposed the difference when a guardian dealt nine damage in place of ten.
 
 The loader now checks the class, levels and upgrade points for prepaid orders without requiring that stock a second time. The 15-minute continuation matched all 1,028 communication ticks and accepted orders. The position is useful for regression testing. It still falls below the 60-worker threshold for a mature pair.
+
+The next round isolated three more continuation defects.
+
+* A granary can complete and queue its automatic farm placement immediately before the save. Version 0.290 keeps the pending single-player orders in the existing save stream. Replay uses the game message store and waits through loading packets for the first playable tick. On World War II seed 35 the restored 94-byte order brought back all five foundations.
+* Rounding the sum of base health and a civilization bonus made a worker's maximum health 129 or 130 depending on research order. The simulation now rounds the additive bonus separately. This can also change a live result at a half point.
+* A cold technology cache spent 239,600 instructions before the first group step. Group scheduling now excludes that setup work from its soft allowance. The interpreter's hard limit remains in force. The minute 120–130 controls on seeds 52 and 54 each matched 687 ticks, with 1,307 and 2,171 accepted orders respectively.
+
+On the frozen development data with simulator `755619279942`, both World War II and both Digital continuations matched all 1,028 ticks per game, saved Lua states and accepted commands. The land-worker counts at minute 60 were 41/136 and 76/50 for World War II and 15/111 and 113/49 for Digital. None met the two-sided 60-worker requirement. Both Space starts reached the checkpoint (121/123 and 139/16). Their first tick failed. During load, the stranded-unit cleanup killed ten units on 35 and one robotic farm on 38. The batch stayed out of strategy trials.

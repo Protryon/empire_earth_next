@@ -114,11 +114,19 @@ do
     v.time=v.time+1000
     mod.update(v,m)
     assert(#orders==start+2 and orders[#orders]==1307 and #rs.ids[1]==0)
-    v.epoch,rs.epoch=1,1
-    ai.tech_allowed=function() error("opening should not touch the new binding") end
-    rs.ids[1]={1307}
-    mod.update(v,m)
-    assert(#orders==start+3)
+    for epoch=0,1 do
+        v.epoch,rs.epoch=epoch,epoch
+        rs.ids[1]={1307}
+        allowed=false
+        local before=#orders
+        v.time=v.time+1000
+        mod.update(v,m)
+        assert(#orders==before and rs.ids[1][1]==1307)
+        allowed=true
+        v.time=v.time+1000
+        mod.update(v,m)
+        assert(#orders==before+1 and orders[#orders]==1307 and #rs.ids[1]==0)
+    end
     ai.tech_allowed=function() return true end
 end
 

@@ -1,0 +1,86 @@
+-- Exercise the actual functions installed by overnight/prepare.sh.
+local function trial(dir, first, name, env)
+    local f = assert(io.open(dir .. "/classic_lua/army.lua"))
+    local text = f:read("*a")
+    f:close()
+    local i = assert(text:find(first, 1, true))
+    local j = assert(text:find("local function " .. name .. "(", i, true))
+    local _, k = assert(text:find("\nend\n", j, true))
+    env.print = function() end
+    env.army = function(m) return m.army end
+    return assert(load(text:sub(i,k) .. "return " .. name, name, "t", setmetatable(env, {__index=_G})))()
+end
+
+local function list(n)
+    local ids = {}
+    for i=1,n do ids[i] = i end
+    return ids
+end
+
+local view = {time=1500000, epoch=1, town_x=4, town_y=8, threat_strength=0,
+              enemies={{town_x=60, town_y=40, player=2}}}
+local spot = {40, 30}
+local G = {
+    role = function(a, role) return a[role] end,
+    raid_place = function(_, _, player, _, _, from)
+        assert(player==2 and from[1]==4 and from[2]==8)
+        return table.unpack(spot)
+    end,
+    create = function(a, g) a.raid = g return g end,
+    add = function(a, g, ids) g.units = ids end,
+}
+local raid = trial(assert(arg[1]), "M.RAID = {", "raid_step", {
+    G=G, M={}, d2=function() return 100 end,
+    ai={keys=function(t) return t[1] and {1} or {} end, reach=function() return true end},
+})
+local function send(n, state, hit)
+    local a = {spots_t=view.time, pool={state=state or "arrived", units=list(n)}, hits={}}
+    if hit then a.hits[1] = {t=view.time-hit} end
+    raid(view,{army=a})
+    return a.raid
+end
+assert(not send(7))
+local small=assert(send(8))
+assert(#small.units==4 and small.x==40 and small.y==30 and small.target==2)
+assert(#send(11).units==5 and #send(15).units==6)
+assert(not send(8,"moving"))
+assert(not send(8,nil,45000) and send(8,nil,45001))
+view.threat_strength=1
+assert(not send(8))
+view.threat_strength=0
+view.epoch=0
+assert(not send(8))
+view.epoch=1
+spot={}
+assert(not send(8))
+spot={60,40}
+assert(not send(8), "the enemy town fallback is too risky for a small party")
+local large=assert(send(16))
+assert(#large.units==14 and large.x==-1 and large.y==-1, "regular raid changed")
+
+local killed, citizens
+local kill = trial(assert(arg[2]), "local function kill_for_military(", "kill_for_military", {
+    KILL_MS=1000, C={citizen=1, female_citizen=2}, U={state=function(m) return m end},
+    ai={
+        units=function(q) return q.category=="citizen" and list(citizens) or {} end,
+        get=function(ids)
+            local cols={action={},inside={}}
+            for i in ipairs(ids) do cols.action[i]="idle" end
+            return cols
+        end,
+        delete=function(ids) killed=#ids end,
+    },
+})
+local function deletions(epoch, population, count, requested)
+    killed, citizens = 0, count
+    kill({epoch=epoch,time=1000,population=population,population_cap=100},
+         {army={},waiting={requested},t={behavior={citizen_percentage_k=500}}})
+    return killed
+end
+assert(deletions(2,90,51,2)==3, "keep the existing opening")
+assert(deletions(3,100,50,3)==0, "requests are not workers")
+assert(deletions(3,100,51,3)==1)
+assert(deletions(3,95,62,0)==0)
+assert(deletions(3,98,62,0)==3)
+assert(deletions(3,100,62,0)==5)
+print("small raid and worker room checks passed")

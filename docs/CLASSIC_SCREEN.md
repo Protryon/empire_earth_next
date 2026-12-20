@@ -177,7 +177,7 @@ for p in 2 3; do
 done
 ```
 
-From Copper onward Classic checks the live permission before trying a storage upgrade. A busy node stays in the queue. The AI can try another technology immediately and buy the upgrade as soon as the node is available. Prehistoric and Stone keep their previous code path.
+Classic checks live permission before trying a storage upgrade. A busy node stays in the queue. The AI can try another technology immediately and buy the upgrade as soon as the node is available. The initial rollout covered Copper onward. The opening checks below extend it to all epochs.
 
 To compare the former behavior on a fresh bank, run `--candidate unfiltered=build/sim/ideas/unfiltered/classic_lua`. The historical experiments below used the opposite direction. To reproduce them, use the scripts and control from commit `903de14d10`, with the `allowed` and `metal_hold allowed` overlays.
 
@@ -187,6 +187,57 @@ The four-opening comparison reused 11 completed games and played nine in 307 sec
 
 On two fresh Bronze checkpoints (54 and 57, both seats), ten minutes of play matched all 2,748 ticks and all 8,562 accepted orders. The new check eliminated 7,915 refused orders in those four games.
 
-### Finalist
+### Metal Hold on unseen openings
 
-The 24 short comparisons cover 15 policies or combinations and 96 distinct candidate games. The position table includes 28 reused pairs. Treat each seed as one opening throughout. The only finalist is **Metal Hold with Allowed**. Test both seats on unused seeds 80–95 using the [150-minute procedure](CLASSIC_AI_CAMPAIGN.md#primary-benchmark-from-a-played-opening), the former `metal_hold allowed` overlay and `--name metal_hold_allowed`. Check wins, losses, complete collapses, citizen losses, military strength and economic production before the exchange score. Look for gains that survive dropping the best seed. A small short-run gain alone cannot justify changing the default.
+Of 15 short policies and combinations, only Metal Hold with the storage permission check advanced to final verification. The [summary](classic_metal_final.csv) and [positions](classic_metal_final.positions.csv) use commit `a7e2526b8a`, the [150-minute procedure](CLASSIC_AI_CAMPAIGN.md#primary-benchmark-from-a-played-opening), seeds 80–95 and both seats. The 16 unchanged continuations matched 101,847 communication ticks and accepted orders. The comparison is against the historical control without the permission check. The two policies together changed 12 of 32 seats.
+
+| Measure | Control | Trial |
+|---|---:|---:|
+| Won / lost / capped | 4 / 4 / 24 | 5 / 4 / 23 |
+| Bronze arrivals | 25 | 25 |
+| Finished with zero citizens | 4 | 4 |
+| Finished with zero strength | 9 | 8 |
+| Citizens lost | 5,480 | 5,445 |
+| Credited income | 2,234,684 | 2,255,636 |
+| Military exchange | +2,230 | +7,275 |
+
+Bronze timing held. At matched cutoffs strength rose 228,796, economy fell 5,817 and relative resources rose 15,063. Dropping seed 95 leaves +9,970 income and +2,448 relative resources but **37 more citizen losses**. Dropping seed 85 reverses the strength change to −239,522. Keep Metal Hold experimental.
+
+Count deliberate deletions separately when investigating citizen losses. At 82 p2 the trial lost 17 more citizens. The trace identified 19 extra deletions to make room for soldiers and five fewer deaths attributed to other players. At 88 p2 there were 42 extra deaths attributed to players and no surplus deletions in either branch. At 95 p2 player-attributed deaths fell by 76. The individual rows retain unattributed deaths, which can include deletions. Do not subtract deletions twice.
+
+### Reserving five population slots
+
+The `worker_room` pilot starts in Bronze. It protects working citizens from deletion based on unfilled requests and frees only enough space for five population slots. On seeds 57 and 63 at minutes 85–110, surplus deletions fell by 14. Deaths attributed to players rose by 75. Overall citizen losses rose from 193 to 255, income fell 1,830, economy fell 8,438, strength fell 174,365 and military exchange fell 2,245. Three seats changed and all four games reached the cap. Reject the change. See the [summary](classic_worker_room.csv) and [positions](classic_worker_room.positions.csv).
+
+### Timed opening controls
+
+A Medium playtest exposed a gap in the standard Hard benchmark. The defending player never assembled the 16 troops required for a dedicated raid. Repeated orders for unavailable storage upgrades continued throughout Stone. The following checks isolate the two issues. The computer opponents play both seats, so a repeated map seed cannot recreate the human's decisions or starting positions.
+
+Use a timed save when a player might never reach Copper. The runner verifies the starting epoch and difficulty in addition to the usual continuation checks. The default remains Hard. An existing bank without an explicit difficulty is Hard. For example, compare the previous permission rule with the current one as follows.
+
+```sh
+export EE_AI_EXP=deposits,spending
+bank=build/sim/early-medium
+trial=build/sim/early-policies
+tools/classic_ai/overnight/prepare.sh "$trial/old" copper_only
+tools/classic_ai/overnight/prepare.sh "$trial/small" small_raid
+tools/classic_ai/overnight/prepare.sh "$trial/workers" worker_room
+lua tools/classic_ai/pilots/army_tests.lua "$trial/small" "$trial/workers"
+set -- "$bank" --age prehistoric --difficulty Medium --minute 30 --minutes 35 --jobs 2 --seeds 256558855 48
+python3 -I tools/classic_ai/mature.py "$@"
+python3 -I tools/classic_ai/mature.py "$@" --candidate copper_only="$trial/old/classic_lua"
+python3 -I tools/classic_ai/mature.py "$@" --candidate small_raid="$trial/small/classic_lua"
+```
+
+The [opening summary](classic_early.csv) and [individual positions](classic_early.positions.csv) used simulator `755619279942`, AI `cc9eb6d771687486`, database `fcd1663309f30654` and the previous Copper-only rule as control. The historical `all_ages` candidate is the current default. The new `copper_only` comparison reverses that direction. The CSV window gives the total cap in seconds from game start.
+
+| Difficulty | Seeds | Game minutes | Seats | Matching ticks | Matching accepted orders, both players | Storage refusals in acting seat |
+|---|---|---|---:|---:|---:|---:|
+| Medium | 256558855, 48 | 30–65 | 4 | 9,600 | 15,478 | 9,138 → 0 |
+| Hard | 54, 57 | 1–55 | 4 | 14,812 | 10,286 | 5,874 → 0 |
+
+All nine accepted storage purchases survived. An unavailable node stays queued while Classic tries other research. The gate removes wasted requests. It did not accelerate advancement in these games.
+
+The separate `small_raid` trial used the Medium positions. At Stone or later an arrived pool of 8–15 could send four to six troops to a reachable gathering site, retaining at least half the pool. It required zero local threat and no worker hit within 45 seconds. It rejected a fallback to the enemy town. Ordinary raids at 16 or more remained available. Six small parties left across four games.
+
+The trial lost 122 citizens against 139 in control, but enemy losses fell from 139 to 93. Income fell 2,254 and relative resources fell 2,747 despite +2,420 military exchange and +28,058 strength. Only one seat reached Bronze in either branch and did so 106.8 seconds sooner. Seed 48 p2 alone accounted for 49 fewer enemy deaths. Sending too few troops can cost the next large raid. Keep this pilot out of the default and measure the next launch and target reached in follow-ups.

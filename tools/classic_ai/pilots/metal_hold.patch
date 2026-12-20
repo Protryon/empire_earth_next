@@ -2,7 +2,7 @@
 +++ b/classic_lua/research.lua
 @@ -155,4 +155,11 @@
          if t == nil or not t.available
-             or (view.epoch >= 2 and t.kind == 9 and not ai.tech_allowed(id)) then
+             or (t.kind == 9 and not ai.tech_allowed(id)) then
 +            return false
 +        end
 +        -- A building can consume the apparent surplus between selection and
