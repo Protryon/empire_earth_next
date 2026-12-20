@@ -136,6 +136,20 @@ local function scout(view, memory, idle)
     end
 end
 
+-- Hunters can follow the next animal after the first kill. A crew
+-- that can handle a hippo cannot afford to provoke nearby elephants.
+local HUNT_ATTACK = 8
+local function dangerous_herd(target)
+    for _, id in ipairs(ai.resources{kind = "food", near = {target.x, target.y, 6}}) do
+        local u = R.unit(id)
+        if u and (u.amount or 0) > 0 then
+            local c = R.class_of(u.type)
+            if c.family == 0x11 and (c.attack or 0) > HUNT_ATTACK then return true end
+        end
+    end
+    return false
+end
+
 -- The ordinary lone hunter skips animals that can fight back. Only send
 -- a full crew, near storage and within the home perimeter.
 local function game_near_home(view, memory)
@@ -147,10 +161,11 @@ local function game_near_home(view, memory)
         if u and u.type ~= C.forage_bush and u.type ~= C.fish and (u.amount or 0) >= 100 then
             local c = R.class_of(u.type)
             local d = R.d2(tx, ty, u.x, u.y)
-            if c.family == 0x11 and (c.attack or 0) > 0 and c.attack <= 8 and R.gatherers(id) == 0
+            if c.family == 0x11 and (c.attack or 0) > 0 and c.attack <= HUNT_ATTACK and R.gatherers(id) == 0
                 and d <= 144 and (not best or d < best or (d == best and id < target.id))
                 and R.drop_near(u.x, u.y, 8, false) and not R.danger_at(memory, u.x, u.y)
-                and not R.herd_banned(memory, u.x, u.y) and not R.enemy_near(u.x, u.y) then
+                and not R.herd_banned(memory, u.x, u.y) and not R.enemy_near(u.x, u.y)
+                and not dangerous_herd(u) then
                 target, best = u, d
             end
         end

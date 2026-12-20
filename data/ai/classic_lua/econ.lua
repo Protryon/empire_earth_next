@@ -586,6 +586,12 @@ local function split_by_demand(view, memory)
             total = total + weight[r]
         end
     end
+    -- An empty field has no farmer in food_outside yet. Give spare
+    -- woodcutters a path back to those fields after a raid.
+    local vacancies = 0
+    if food_short and gatherers > 0 and view.epoch >= 2 and not rm.uses_fishing then
+        vacancies = #R.farms(memory, true, 8)
+    end
     local wanted = {food = 0, wood = 0, stone = 0, gold = 0, iron = 0}
     if gatherers > 0 then
         local floor = memory.t.personality.floor_k
@@ -601,6 +607,7 @@ local function split_by_demand(view, memory)
         local room, left = {}, gatherers
         for _, r in ipairs(RES) do
             room[r] = M.gather_capacity(view, memory, r)
+            if r == "food" then room[r] = room[r] + vacancies end
             local base = (r == "food" and nofood) and 0 or floor[r] // 2
             local part = total > 0 and (1000 - floorsum) * weight[r] // total or 0
             local share = ((base + part) * gatherers + 500) // 1000
@@ -640,7 +647,8 @@ local function split_by_demand(view, memory)
         for _, r in ipairs(RES) do
             placed = placed + wanted[r]
         end
-        if gatherers - placed >= 10 and wanted.food >= M.gather_capacity(view, memory, "food")
+        if vacancies == 0 and gatherers - placed >= 10
+                and wanted.food >= M.gather_capacity(view, memory, "food")
                 and not B().is_queued(memory, C.granary) and not U().has_unfinished(C.granary)
                 and view.time - (rm.granary_more_t or -60000) >= 60000
                 and #ai.units{type = farm, built = false, limit = 4} < 4 then
@@ -653,8 +661,8 @@ local function split_by_demand(view, memory)
         local function row(t)
             return string.format("%d/%d/%d/%d/%d", t.food, t.wood, t.stone, t.gold, t.iron)
         end
-        print(string.format("classic_lua demand t1=%s t2=%s t3=%s wanted=%s of=%d", row(tiers[1]), row(tiers[2]), row(tiers[3]),
-            row(wanted), gatherers))
+        print(string.format("classic_lua demand t1=%s t2=%s t3=%s wanted=%s of=%d vacant=%d",
+            row(tiers[1]), row(tiers[2]), row(tiers[3]), row(wanted), gatherers, vacancies))
     end
 end
 

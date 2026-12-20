@@ -193,3 +193,73 @@ extra(0, {}, 1)
 view.time = view.time + 60000
 extra(0, {}, 2)
 print("Classic spare worker and farm capacity checks passed")
+
+-- Reassign idle plots after a raid without increasing the population cap
+-- or queuing another Granary for the spare woodcutters.
+local live = {101,102,103,104}
+for _, id in ipairs(live) do
+    records[id] = {id=id, type=C.farm, built=true, x=id, y=42}
+end
+records[104].built = false
+local normal_units = ai.units
+function ai.units(q)
+    if q.type == C.farm and q.built == false then return {104} end
+    return normal_units(q)
+end
+function R.gatherers(id) return id == 101 and 1 or 0 end
+function R.enemy_near(x) return x == 102 end
+units[C.farm] = live
+R.begin_step(view)
+local open = R.farms(m, true, 1)
+assert(#open == 1 and open[1].id == 103)
+rm.danger = {{x=103, y=42, t=view.time}}
+assert(#R.farms(m, true, 8) == 0 and #R.farms(m, false, 8) == 0)
+rm.danger = nil
+view.time = view.time + 60000
+for i = 21, 32 do rm.lists.idle[i] = i end
+extra(499, live, 2)
+assert(rm.wanted.food == 11, "one safe vacancy should raise the food target by one")
+extra(500, live, 2)
+assert(rm.wanted.food == 10, "full stores should not pull woodcutters back to farming")
+for id = 105, 114 do
+    records[id] = {id=id, type=C.farm, built=true, x=id, y=42}
+    live[#live+1] = id
+end
+extra(0, live, 2)
+assert(rm.wanted.food == 18, "offer at most one ring of additional jobs per pass")
+rm.uses_fishing = true
+extra(0, live, 2)
+assert(rm.wanted.food == 10)
+print("Classic safe farm reassignment checks passed")
+
+-- A hippo near town can lead the entire crew into a stronger herd.
+local S = load_classic("spears")
+local hunt = helper(S.home, "game_near_home")
+local classes = {hippo={family=0x11, attack=8}, elephant={family=0x11, attack=12}}
+function R.class_of(name) return classes[name] end
+function R.drop_near() return true end
+function R.gatherers() return 0 end
+function R.enemy_near() return false end
+view.epoch, view.town_x, view.town_y = 0, 20, 20
+m = fresh()
+records[201] = {id=201, type="hippo", x=21, y=20, amount=290}
+records[202] = {id=202, type="elephant", x=22, y=20, amount=290}
+records[203] = {id=203, type="hippo", x=10, y=20, amount=290}
+local herd = {201}
+function ai.resources(q)
+    local found = {}
+    for _, id in ipairs(herd) do
+        local u = records[id]
+        if R.d2(u.x, u.y, q.near[1], q.near[2]) <= q.near[3]^2 then found[#found+1] = id end
+    end
+    return found
+end
+R.begin_step(view)
+assert(hunt(view, m).id == 201)
+herd = {201,202}
+assert(hunt(view, m) == nil)
+herd = {201,202,203}
+assert(hunt(view, m).id == 203, "keep looking for a safer hunt")
+records[202].amount = 0
+assert(hunt(view, m).id == 201)
+print("Classic herd safety checks passed")

@@ -6,6 +6,11 @@ workers off completed farms. The AI now checks both the room for fields
 and whether it needs to expand. The simulator records actual plantings
 and staffing independently of the AI's prediction.
 
+The first release in this comparison is `06bed19f35`. It added placement,
+scouting and defense to the simulator changes at `09e9c10871`. The
+[follow-up](#returning-workers-to-farms) covers farm staffing, herd safety
+and a ranged response to inaccessible siege weapons.
+
 ## What the playtest showed
 
 - **Opening.** Four of the first five citizens received exploration orders.
@@ -38,6 +43,10 @@ exploration roster and respects a dog already in training. Idle citizens
 stop receiving open-ended exploration orders in Prehistoric. The opening
 can still send a citizen on a local check within 12 tiles of town.
 
+The six-person hunting crew skips prey within six tiles of a stronger
+animal than the crew would hunt directly. Hunters can move to another
+animal on their own. On seed 208 a hippo was one tile from three elephants.
+
 Three or more miners working safe iron in the claim can justify a
 Settlement directly beside it. Expansionism uses the buildable Town
 Center. Existing close storage, an unfinished or queued drop site, danger
@@ -68,6 +77,11 @@ ordinary placement request retains its original behavior.
 4. For an extra Granary above the ordinary building count, require a food
    shortfall, ten spare gatherers, full food assignments and fewer than four
    unfinished fields. Keep the one-minute spacing between extra requests.
+5. During a food shortage, count up to eight safe, empty fields in the
+   next food target. Fill those before requesting extra Granaries. Skip
+   dangerous fields when assigning builders and farmers. This rule leaves
+   the population target and the fishing economy unchanged. The demand
+   trace reports the added room as `vacant`.
 
 The first two and last two examples below compare a fixed location with
 Classic's choice after the same scouting walk. The old AI coordinates came
@@ -113,7 +127,10 @@ With fewer than four soldiers nearby, an idle local producer can train
 one or two affordable replacements. The preference is cavalry, then the
 sword line, then other mobile land fighters that can hurt the target.
 Regular production and epoch reserves apply. A successful order starts
-a 90-second cooldown. No units are spawned by the game AI.
+a 90-second cooldown. When repeated attacks fail and no other gun is
+available, Classic tries a soldier with at least three tiles of range.
+If none can respond, an idle producer can train one ranged unit on a
+separate 90-second cooldown. No units are spawned by the game AI.
 
 ## Siege tests
 
@@ -124,28 +141,33 @@ combat rules. The four fights use 5 Spearmen and 2 Horsemen, 7 Spearmen,
 4 Spearmen and 4 Horsemen, then 2 Spearmen and 2 Horsemen. The final fight
 has four Catapults and four escorts. The others have three Catapults each.
 
-| Map | Stock kills | New kills | Citizen losses, stock → new | Military losses | Buildings lost |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Playtest 1627443 | 4/13 | 13/13 | 16 → 13 | 22 → 24 | 0 → 0 |
-| 192 | 7/13 | 6/13 | 7 → 9 | 13 → 21 | 6 → 8 |
-| 194 | 10/13 | 10/13 | 6 → 7 | 10 → 18 | 6 → 3 |
-| Total | 21/39 | 29/39 | 29 → 29 | 45 → 63 | 12 → 11 |
+The [wave records](classic_siege.csv) include timings, direct attack
+orders, losses and replacement costs. The three labels are `control`
+(stock), `home_defense` (first release) and `field_staffing` (follow-up).
+The loss columns below compare stock with the follow-up.
+
+| Map | Stock kills | First release | Follow-up | Citizen losses | Military losses | Buildings lost |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Playtest 1627443 | 4/13 | 13/13 | 13/13 | 16 → 13 | 22 → 24 | 0 → 0 |
+| 192 | 7/13 | 6/13 | 8/13 | 7 → 9 | 13 → 21 | 6 → 8 |
+| 194 | 10/13 | 10/13 | 10/13 | 6 → 7 | 10 → 18 | 6 → 3 |
+| Total | 21/39 | 29/39 | 31/39 | 29 → 29 | 45 → 63 | 12 → 11 |
 
 The playtest waves cleared in 55, 85, 59 and 156 seconds after deployment.
-In the last fight the new defense lost six citizens against three for
-stock. On 192 all four fights left at least one live Catapult. Repeated
-orders brought riders close to a gun without landing a hit. The retry
-limit reduced losses there. On 194 only the last fight failed to clear.
-The all-clear check therefore passes on the playtest map and fails on
+The last fight cost six citizens against three for stock. On 192 riders
+reached a gun at (46,42) but could not hit it. The ranged response
+cleared the mixed and mounted fights. The infantry fight left one gun
+and the outnumbered fight left four. On 194 only the last fight failed
+to clear. The all-clear check passes on the playtest map and fails on
 both extra maps.
 
 Across all 12 fights the attacker's military losses at listed prices rose
-from 9,000 to 11,520. The defender's rose from 3,780 to 4,800. The difference
-improved by 1,500 resources. This includes the escorts, excludes buildings
+from 9,000 to 12,120. The defender's rose from 3,780 to 4,860. The exchange
+improved by 2,040 resources. This includes the escorts, excludes buildings
 and uses base prices before civilization discounts. It does not estimate
 lost worker production.
 
-## Repeat of the second playtest opening
+## First release on the second playtest map
 
 Seed 1627443 uses a Small Continental map, Standard High resources,
 Medium difficulty and 44 PT/s. Both seats run Classic. Player one uses
@@ -154,7 +176,7 @@ vision and the ordinary garrison limits. Player two uses Byzantine Rome.
 The comparison changes only player two's scripts. The reference log checks
 the opening. Both controllers choose their own orders after that.
 
-| Player two through 95 minutes | Stock at `09e9c10871` | New |
+| Player two through 95 minutes | Stock at `09e9c10871` | First release |
 | --- | ---: | ---: |
 | First five Granaries, initial plots | 3, 3, 4, 6, 2 | 8, 7, 8, 7, 7 |
 | All sites / initial plots | 18 / 69 | 12 / 70 |
@@ -197,9 +219,9 @@ The match reached its time limit. The save at 2,700,232 ms reproduced all
 3,517 remaining ticks through 5,700,686 ms. The production trace reproduced
 the same ticks. This checks repeatability on this map and seat.
 
-## Sixteen map pairs
+## First release across sixteen map pairs
 
-Seeds 200–215 start in Prehistoric with Standard Low resources and seeded
+[Seeds 200–215](classic_home_defense.positions.csv) start in Prehistoric with Standard Low resources and seeded
 premade civilizations. None of the 16 local draws had Expansionism or the
 melee Spearmen discount. Each seed runs twice with the same executable,
 map, civilizations and stock Classic opponent. The first game uses stock
@@ -207,7 +229,7 @@ in both seats. In the second, only player one runs the new Classic.
 The runner checks each pair's settings and staged scripts. All 32 matches
 ran to the 90-minute cap. These observations give no win rate.
 
-| Player one, totals over 16 games unless noted | Stock | New |
+| Player one, totals over 16 games unless noted | Stock | First release |
 | --- | ---: | ---: |
 | Initial plots per site | 3.79 | 6.72 |
 | Sites / initial plots | 238 / 902 | 132 / 887 |
@@ -252,6 +274,118 @@ limit. On seed 209 at 78:30, only two of 30 completed farms were staffed
 while 55 workers cut wood. Another failure was seed 208, where elephants
 killed 40 workers. These are separate problems from the placement itself.
 
+## Returning workers to farms
+
+The food planner counted farmers already working. A raid could empty
+the plots and reduce the target for food jobs at the same time. A
+larger pool of woodcutters then had no reason to return to the farms.
+At 78:30 on seed 209 there were 55 woodcutters and 106 land workers.
+
+The first test changed only farm assignments. On seeds 200, 201, 204,
+209, 210, 213 and 214 the fraction of completed fields in use rose from
+68.9% to 89.3%. Income improved on all seven maps, from 324,556 to
+340,771 in total. Buildings lost fell from 118 to 85 and land worker
+losses fell from 147 to 119. Military losses rose from 517 to 578 and
+boat losses from ten to 16. Net production advantage rose from 2,908
+to 29,024. These maps were selected to include the staffing failures.
+
+On 209 staffing rose from 5% to 63%. Accepting vacancies closer to
+visible enemies raised that to 79%, but cost 50 land workers after
+minute 55 against 32 for the first release. The wider safety check
+lost 30 over that interval. On 201 it raised staffing from 35% to 80%.
+
+In a separate test on 208 the hunt check prevented all 40 elephant
+deaths. Stone moved from 46.0 to 22.5 minutes, Copper from 81.8 to
+47.0 and Bronze from unreached to 67.2. The control and the hunting
+change produced identical ticks through 27 minutes on seeds 200 and
+210, including the decisions to hunt there.
+
+A different test restricted the favorite land unit to a cost of 30 or
+less in gold and iron from Bronze onward, with a fallback if none fit.
+It got a 12-unit attack moving on the playtest map. Across three more
+maps (204, 206 and 212) it lost 4,448 in income and 3,275 in net
+production advantage. Military exchange improved by 1,255. The
+follow-up keeps the original unit selection and age reserve.
+
+### Follow-up on the playtest opening
+
+With the same player-one opponent and no changes to the choice of army,
+player two sent ten raids. The largest used 25 soldiers. The first five
+Granaries retained the 8, 7, 8, 7 and 7 plots from the first release.
+The last sample had 61 farmers on 65 fields, with none still under
+construction. The match reached the 95-minute cap.
+
+| Player two | First release | Follow-up |
+| --- | ---: | ---: |
+| Initial plots / sites | 70 / 12 | 68 / 11 |
+| Staffed / completed observations | 2,617 / 2,872 (91.1%) | 2,728 / 2,867 (95.2%) |
+| Food income | 26,038 | 26,568 |
+| Own total gathered / enemy total gathered | 56,229 / 33,142 | 54,497 / 25,867 |
+| Own surviving value plus stock | 40,129 | 32,939 |
+| Own unspent stock | 13,898 | 6,517 |
+| Minutes to Bronze | 76.0 | 75.0 |
+| Own land workers lost / enemy land workers lost | 27 / 27 | 24 / 111 |
+| Own land workers killed by enemy / enemy land workers killed | 22 / 25 | 16 / 110 |
+| Own boats lost / enemy boats lost | 0 / 20 | 0 / 2 |
+| Own army lost / enemy army lost | 96 / 47 | 89 / 58 |
+| Own buildings lost / enemy buildings lost | 11 / 11 | 7 / 26 |
+| Own remaining strength / enemy strength | 51,956 / 186,315 | 105,380 / 6,974 |
+| Military exchange | −3,930 | −2,775 |
+| Net production advantage | +20,157 | +30,305 |
+
+The opponent gathered less and lost more land workers. Fewer boats were
+sunk and the AI also finished with a smaller stockpile. These runs show
+how a change in farming can affect a fight on this particular opening.
+They cannot predict the response to a human issuing different orders.
+The 45-minute save again reproduced all 3,517 remaining ticks, and the
+production run matched the trial through 95 minutes.
+
+### Follow-up across sixteen fresh map pairs
+
+[Seeds 216–231](classic_field_staffing.positions.csv) use the same setup
+as the first comparison. Both control seats and the candidate's opponent
+ran `06bed19f35`. Only player one changed in the second game. No player
+one had Expansionism or a Spearmen discount. All 32 games ran to the
+90-minute limit.
+
+| Player one, totals over 16 games unless noted | First release | Follow-up |
+| --- | ---: | ---: |
+| Initial plots per site | 6.63 | 7.00 |
+| Sites / initial plots | 123 / 816 | 89 / 623 |
+| Sites with 7–8 plots / 0–3 plots | 77 / 0 | 66 / 0 |
+| Staffed / completed farm observations | 20,170 / 28,309 (71.2%) | 20,653 / 22,814 (90.5%) |
+| Unfinished farm observations | 4,624 | 4,203 |
+| Food income | 265,113 | 273,711 |
+| Own total gathered / enemy total gathered | 685,982 / 751,849 | 721,473 / 759,277 |
+| Surviving asset value plus stock | 459,701 | 504,035 |
+| Remaining land workers | 2,239 | 2,495 |
+| Own land workers lost / enemy land workers lost | 629 / 295 | 454 / 276 |
+| Own land workers killed by enemy / enemy land workers killed | 582 / 235 | 410 / 224 |
+| Own boats lost / enemy boats lost | 127 / 27 | 114 / 25 |
+| Own buildings lost / enemy buildings lost | 339 / 219 | 306 / 219 |
+| Own military losses / enemy military losses | 1,115 / 1,065 | 1,046 / 1,093 |
+| Own military cost lost / enemy military cost lost | 77,945 / 74,325 | 72,960 / 79,905 |
+| Own army remaining / enemy army remaining | 285 / 783 | 399 / 710 |
+| Own strength / enemy strength | 1,492,919 / 2,685,346 | 1,942,547 / 2,578,519 |
+| Military exchange | −3,620 | +6,945 |
+| Net production advantage | −91,362 | −44,034 |
+| Reached Copper / Bronze | 14 / 6 | 14 / 7 |
+| Mean minutes to Bronze in the six pairs where both reached it | 75.3 | 74.0 |
+
+Classic built 34 fewer Granaries and recorded 483 more staffed plot
+observations. Gathering and net production advantage each improved on
+nine maps and fell on five. Citizen combat deaths fell on eight maps
+and rose on four. Stone and Copper timing were identical in every pair.
+Both versions still trailed their opponents in total income and army
+strength on this set. No game logged a Lua error or an instruction
+budget overrun. Two control games had a stalled Granary, one per seat.
+
+On seed 216 both versions lost 46 fishing boats and missed Copper.
+An experiment that avoided threatened fish lost 33 boats but finished
+with one land worker and 13,318 gathered, down from 67 and 21,593.
+Checking the dock as well left 28 land workers and 13,731 gathered.
+Both experimental rules remain out of the follow-up.
+
 ## Reproduce the checks
 
 Use the simulator and data tree described in the
@@ -271,6 +405,9 @@ export EE_AI_EXP=deposits,spending
 out=$(mktemp -d)
 git archive 09e9c10871 data/ai/classic_lua | tar -x -C "$out"
 old="$out/data/ai/classic_lua"
+mkdir "$out/first"
+git archive 06bed19f35 data/ai/classic_lua | tar -x -C "$out/first"
+first="$out/first/data/ai/classic_lua"
 python3 -I tools/classic_ai/fields_probe.py "$out/fields" --jobs 2
 python3 -I tools/classic_ai/siege_probe.py "$out/siege-before" --jobs 2 --defender "$old" --baseline
 python3 -I tools/classic_ai/siege_probe.py "$out/siege" --jobs 2
@@ -279,12 +416,16 @@ python3 -I tools/classic_ai/local_duel.py "$out/seat2" --seed 1627443 \
     --incumbent "$old" --candidate data/ai/classic_lua --candidate-seat 2 \
     --seconds 5700 --verify-save-at-ms 2700000
 python3 -I tools/game_log.py "$out/seat2/game.log" --fields
-python3 -I tools/classic_ai/local_bank.py "$out/bank" --random-civ \
-    --incumbent "$old" --candidate data/ai/classic_lua --jobs 3 --seconds 5400 \
+python3 -I tools/classic_ai/local_bank.py "$out/first-bank" --random-civ \
+    --incumbent "$old" --candidate "$first" --jobs 3 --seconds 5400 \
     --seeds 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215
+python3 -I tools/classic_ai/local_bank.py "$out/staffing" --random-civ \
+    --incumbent "$first" --candidate data/ai/classic_lua --jobs 3 --seconds 5400 \
+    --seeds 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231
 ```
 
-Omit `--candidate` for the stock seat-two run. Pass `--seed 192` or
+Omit `--candidate` for the stock seat-two run, or use `--candidate "$first"`
+to repeat the first release. Pass `--seed 192` or
 `--seed 194` to the siege probe to repeat the extra maps. The probe
 writes `siege.json` before checking that all weapons were engaged and
 destroyed. Use `--baseline` for a score without the all-clear assertion.
