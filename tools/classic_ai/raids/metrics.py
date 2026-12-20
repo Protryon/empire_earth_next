@@ -30,14 +30,16 @@ COUNTER = re.compile(r"trial\.counter id=(\d+) tower=(\d+) ")
 VOLLEY = re.compile(r"trial\.volley id=(\d+) tower=(\d+) n=(\d+) hp=(\d+) code=(\w+)")
 RESPONSE = re.compile(r"army\.raid response id=(\d+) tower=")
 TASK = re.compile(r"army\.task id=(\d+) .* at=(-?\d+,-?\d+) units=\d+( navy\b)?")
-SAIL = re.compile(r"trial\.sail id=\d+ phase=(\w+) goal=([01]) leg=([01])")
+SAIL = re.compile(r"trial\.sail id=(\d+) phase=(\w+) goal=([01]) leg=([01])")
 ARRIVE = re.compile(r"trial\.arrive id=(\d+) at=(-?\d+,-?\d+)")
 POSITION = re.compile(r"group id=(\d+) task=(\w+) state=(\w+) units=\d+ str=\d+ "
                       r"x=(-?\d+) y=(-?\d+) tx=(-?\d+) ty=(-?\d+)")
 STOP = re.compile(r"next next\.cmd stop n=(\d+) .* result=ok ")
 
+FLAG_FIELDS = ("naval_flagged_tasks", "naval_flagged_reached")
 HELM_FIELDS = ("naval_reached", "naval_replaced", "naval_gone", "naval_pending",
-               "naval_arrival_ms", "naval_moves", "naval_wrong_rally", "naval_wrong_goal", "naval_wrong_leg")
+               "naval_arrival_ms", "naval_moves", "naval_wrong_rally", "naval_wrong_goal", "naval_wrong_leg",
+               *FLAG_FIELDS)
 
 
 def low_progress(samples, at, sample):
@@ -157,7 +159,7 @@ def inspect(lines, seat, end):
             if order[3]:
                 counts["naval_tasks"] += 1
                 naval[gid] = []
-                awaiting[gid] = at, order[2]
+                awaiting[gid] = at, order[2], False
         if "group gone " in msg and (lost := GONE.search(msg)):
             gid = int(lost[1])
             counts["naval_gone"] += awaiting.pop(gid, None) is not None
@@ -167,13 +169,24 @@ def inspect(lines, seat, end):
             # the land attack fallback. Only count the original point once.
             gid = int(arrival[1])
             if gid in awaiting and awaiting[gid][1] == arrival[2]:
+                assigned, _, flagged = awaiting.pop(gid)
                 counts["naval_reached"] += 1
-                counts["naval_arrival_ms"] += at - awaiting.pop(gid)[0]
+                counts["naval_arrival_ms"] += at - assigned
+                counts["naval_flagged_reached"] += flagged
         if sail := SAIL.search(msg):
+            group_id, phase, goal_ok, leg_ok = sail.groups()
+            gid = int(group_id)
             counts["naval_moves"] += 1
-            if sail[2] == "0":
-                counts["naval_wrong_rally" if sail[1] in ("wait", "gather") else "naval_wrong_goal"] += 1
-            elif sail[3] == "0":
+            if goal_ok == "0":
+                rally = phase in ("wait", "gather")
+                counts["naval_wrong_rally" if rally else "naval_wrong_goal"] += 1
+                # A ship straddling two regions can flag every reissue
+                # and still arrive. Count each affected assignment once.
+                if phase == "task" and gid in awaiting and not awaiting[gid][2]:
+                    assigned, target, _ = awaiting[gid]
+                    awaiting[gid] = assigned, target, True
+                    counts["naval_flagged_tasks"] += 1
+            elif leg_ok == "0":
                 counts["naval_wrong_leg"] += 1
         if "group id=" in msg and (sample := POSITION.search(msg)):
             gid = int(sample[1])
