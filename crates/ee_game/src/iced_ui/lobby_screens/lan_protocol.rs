@@ -150,24 +150,21 @@ pub struct LanLobby<B> {
     found: Vec<FoundGame>,
     dialog: Option<LanDialog>,
     lookup: Box<Lookup>,
-    language: String,
 }
 
 impl<B: LobbyBackend + LanSession> LanLobby<B> {
     pub fn new(
         backend: B,
-        language: &str,
         lookup: impl Fn(&str, &str) -> Option<String> + Send + Clone + 'static,
         direct: Vec<DirectEntry>,
     ) -> Self {
         Self {
-            lobby: ProtocolLobby::new(backend, language, lookup.clone()),
+            lobby: ProtocolLobby::new(backend, lookup.clone()),
             direct,
             direct_changed: false,
             found: Vec::new(),
             dialog: None,
             lookup: Box::new(lookup),
-            language: language.to_owned(),
         }
     }
 
@@ -243,7 +240,7 @@ impl<B: LobbyBackend + LanSession> LanLobby<B> {
     }
 
     fn show_message(&mut self, code: ProblemCode, detail: Option<String>) {
-        let mut text = problem::text(code, &self.language, &self.lookup);
+        let mut text = problem::text(code, &self.lookup);
         if let Some(detail) = detail {
             text = format!("{text}\n{detail}");
         }

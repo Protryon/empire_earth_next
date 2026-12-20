@@ -2,8 +2,8 @@
 
   python -I tools/open_data.py build OUT [--game DIR] [--base DIR] [--force]
         OUT/Data: every file of both data.ssa archives and of both installs' loose Data, merged in the game's search
-        order; models as glTF (tools/eemodel), textures as PNG (tools/eemodel); Data/db and Data/ai copied from the
-        repository's data/db (the tables as text and the rules documents, committed) and data/ai (the computer
+        order; models as glTF (tools/eemodel), textures as PNG (tools/eemodel); Data/db, Data/lang and Data/ai copied from the
+        repository's data/db (tables and rules), data/lang (translations) and data/ai (the computer
         players' scripts): the retail db folder is not used; OUT/Users (the install's), OUT/WONLobby.cfg,
         OUT/zzWONVersion.cfg, OUT/open_data.json (what was built). (The game reads only the text db tables: there
         is no binary tree any more.)
@@ -11,12 +11,12 @@
         the bundle: the open tree (built into build/open_data/tree unless --tree names one), fonts/ (Liberation, with
         its LICENSE and AUTHORS) and README.txt. OUT must be under build/ or outside the repository.
         --part media: the media release part (tools/fetch_data.py unpacks it into the repository's data/):
-                 everything but Data/db, Data/ai and open_data.json (those are in git as data/db and data/ai):
+                 everything but Data/db, Data/ai, Data/lang and open_data.json (those are in git as data/db, data/lang and data/ai):
                  models, the original textures, sounds, music, scripts, fonts. The other part, Data/Textures-4x,
                  comes from tools/upscale.
   python -I tools/open_data.py sync TREE      (also: ai TREE)
-        refresh a built tree's Data/ai and Data/db from the repository's data/ai and data/db
-        in place (a copy; seconds, no rebuild) and record their hashes in its open_data.json ("ai", "db"). A build
+        refresh a built tree's Data/ai, Data/lang and Data/db from the repository's data/ai, data/lang and data/db
+        in place (a copy; seconds, no rebuild) and record their hashes in its open_data.json ("ai", "lang", "db"). A build
         copies them too; the harness and tools/sim.py never run a tree whose recorded hashes differ.
   python -I tools/open_data.py db-regen [OUT] [--game DIR] [--base DIR]
         convert the retail db tables (the same data path as a build) to text with tools/eedata, plus epochs.yaml and
@@ -59,6 +59,7 @@ import ssa       # noqa: E402
 
 TREE = ROOT / 'build' / 'open_data' / 'tree'
 AI_SCRIPTS = ROOT / 'data' / 'ai'   # the next engine's Lua scripts (docs/AI_LUA_PLAN.md 3.2): written here, not retail data
+LANG = ROOT / 'data' / 'lang'
 DB_TEXT = ROOT / 'data' / 'db'      # the db tables as text and the rules documents (committed; db-regen converts retail)
 
 
@@ -133,6 +134,37 @@ def refresh_scripts(tree):
     return digest
 
 
+def language_files():
+    return sorted([*LANG.glob('*/*.csv'), *LANG.glob('*/language.yaml')])
+
+
+def language_hash():
+    import hashlib
+    h = hashlib.sha256()
+    for p in language_files():
+        h.update(p.relative_to(LANG).as_posix().encode() + b'\0' + p.read_bytes())
+    return h.hexdigest()[:16]
+
+
+def refresh_languages(tree):
+    """Copy the checkout's packs without writing through a staged tree's hard links."""
+    tree = pathlib.Path(tree)
+    target = tree / 'Data' / 'lang'
+    if _is_repo(target, LANG):
+        return language_hash()
+    if not (LANG / 'en' / 'strings.csv').is_file():
+        sys.exit(f'{LANG}: missing English catalog')
+    if target.exists():
+        shutil.rmtree(target)
+    for p in language_files():
+        dst = target / p.relative_to(LANG)
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(p, dst)
+    digest = language_hash()
+    _record(tree, 'lang', digest)
+    return digest
+
+
 def db_files():
     """The repository's data/db files a data tree gets: the text tables (*.csv, *.yaml: the tables, epochs.yaml and
     the rules documents). Nothing else belongs there (eedata.py check)."""
@@ -178,11 +210,11 @@ def _record(tree, key, value):
 
 
 def tree_stale(tree):
-    """What of a built tree's Data/ai and Data/db differs from the repository (by the hashes its open_data.json
+    """What of a built tree's Data/ai, Data/lang and Data/db differs from the repository (by the hashes its open_data.json
     records) -> e.g. ['ai', 'db']; [] when current."""
     meta = pathlib.Path(tree) / 'open_data.json'
     report = json.loads(meta.read_text()) if meta.exists() else {}
-    return [k for k, h in (('ai', scripts_hash()), ('db', db_hash())) if report.get(k) != h]
+    return [k for k, h in (('ai', scripts_hash()), ('db', db_hash()), ('lang', language_hash())) if report.get(k) != h]
 
 
 def fetched_root(root=ROOT):
@@ -193,13 +225,15 @@ def fetched_root(root=ROOT):
 
 
 def sync(tree):
-    """Data/ai and (an open tree) Data/db of a built tree refreshed from the repository, and the CJK fonts put in
+    """Data/ai, Data/lang and Data/db of a built tree refreshed from the repository, and the CJK fonts put in
     its Data/Fonts -> what was refreshed."""
     stale = tree_stale(tree)
     if 'ai' in stale:
         refresh_scripts(tree)
     if 'db' in stale:
         refresh_db(tree)
+    if 'lang' in stale:
+        refresh_languages(tree)
     if install_cjk_fonts(tree):
         stale.append('fonts')
     return stale
@@ -319,8 +353,8 @@ Contents
 
 README_MEDIA = """
 This part
-  The media part: everything above but Data/db, Data/ai and open_data.json. Data/db (the tables and the rules
-  documents) and Data/ai (the computer players' scripts) are in the source repository as data/db and data/ai, and
+  The media part: everything above but Data/db, Data/ai, Data/lang and open_data.json. Data/db (the tables and the rules
+  documents), Data/lang (translations) and Data/ai (the computer players' scripts) are in the source repository and
   the game's release packages carry them. The 4x textures (ee_textures_4x-<sha>.zip, Data/Textures-4x) are the
   other, optional part. tools/fetch_data.py in the source repository unpacks the parts into its data/.
 """
@@ -546,6 +580,7 @@ def _build_into(a, out):
         if not any(e.name.lower() == d.lower() for e in data.iterdir() if e.is_dir()):
             (data / d).mkdir()
     report['ai'] = refresh_scripts(out)   # the next engine's scripts (the repository's, not retail data)
+    report['lang'] = refresh_languages(out)
     report['db'] = refresh_db(out)        # the tables (the repository's text, not converted here)
     report['fonts_cjk'] = install_cjk_fonts(out)   # the CJK fallback fonts (fetched, not retail data)
     report['copied'] = dict(sorted(copied.items()))
@@ -672,8 +707,8 @@ def pack_part(rel, part):
     """whether a tree file or folder (its path relative to the tree) belongs to the --part"""
     if part == 'all':
         return True
-    is_db = rel.parts[:2] in (('Data', 'db'), ('Data', 'ai')) or rel.as_posix() == 'open_data.json'
-    return not is_db   # media: data/db and data/ai are in git
+    is_db = rel.parts[:2] in (('Data', 'db'), ('Data', 'ai'), ('Data', 'lang')) or rel.as_posix() == 'open_data.json'
+    return not is_db   # media: data/db, data/lang and data/ai are in git
 
 
 def cmd_pack(a):
@@ -686,7 +721,7 @@ def cmd_pack(a):
         if not (tree / 'open_data.json').exists() or json.loads((tree / 'open_data.json').read_text()).get('binary'):
             a.force = True
             cmd_build(a, out=tree)
-    sync(tree)   # Data/db and Data/ai: the repository's data/db and data/ai, as committed
+    sync(tree)   # Data/db, Data/lang and Data/ai: the repository's data/db, data/lang and data/ai, as committed
     install_cjk_fonts(tree, required=True)   # Data/Fonts: the CJK fallback fonts the media part ships
     problems = check_tree(tree)
     if problems:
@@ -733,7 +768,7 @@ def main():
         else:
             p.add_argument('--tree')
             p.add_argument('--part', choices=('all', 'media'), default='all',
-                           help='media: all but Data/db, Data/ai and open_data.json (default all)')
+                           help='media: all but Data/db, Data/ai, Data/lang and open_data.json (default all)')
     p = sub.add_parser('check')
     p.add_argument('dir')
     for name in ('sync', 'ai'):
@@ -751,7 +786,7 @@ def main():
         if not (pathlib.Path(a.tree) / 'Data').is_dir():
             sys.exit(f'{a.tree}: no Data folder')
         done = sync(a.tree)
-        print(f'{a.tree}: ' + (', '.join(f'Data/{x} refreshed' for x in done) or 'Data/ai and Data/db current'))
+        print(f'{a.tree}: ' + (', '.join(f'Data/{x} refreshed' for x in done) or 'Data/ai, Data/lang and Data/db current'))
         return 0
     if a.cmd == 'db-regen':
         return cmd_db_regen(a)

@@ -239,6 +239,23 @@ within 0.25 tiles of the first start. `motionless_retries` counts
 orders after the first in each run. `longest_retry_span_s` includes
 the gaps between those orders. Movement during gaps is unobserved.
 
+The fleet report also uses the [path screen](path-bench.md) to
+measure steering and search work on the same runs. A close crossing
+requires intersecting tracks with an estimated simultaneous separation
+below 0.25 tiles. Rates use pooled nearby pairs and moving samples.
+
+| Domain | Close crossings per 1,000 nearby pairs | Reversals per 1,000 moving samples | A* steps across all units | Steps in repeated starts |
+| --- | ---: | ---: | ---: | ---: |
+| Sea | 6.41 → 2.67 | 37.35 → 18.94 | 1,813,208 → 1,254,915 | 22,100 → 27,686 |
+| Space | 1.57 → 1.06 | 51.02 → 42.08 | 1,518,389 → 1,494,496 | 46,459 → 55,256 |
+
+The sea comparison includes 52 close crossings in 8,116 nearby pairs
+and five in 1,870. The two policies generated different traffic.
+The `match_` columns cover the whole game. Repeated starts use the same
+unit, search type, start and destination within two seconds. The
+last quarter uses game time. When a search log is missing, the
+aggregate search columns stay blank.
+
 ## Reading the measurements
 
 Hard, Small Continental, two Classic Lua seats, Prehistoric start, no

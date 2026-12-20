@@ -7,7 +7,7 @@ OUT gets:
   - the game data: Data (one loose tree: db tables as text, models as glTF, textures as PNG, the rest as shipped),
     Users, WONLobby.cfg and zzWONVersion.cfg, from --data: a tree made by `tools/open_data.py build` or the bundle
     made by `tools/open_data.py pack` (default: build/open_data/tree, built from the two installs when missing);
-    Data/db and Data/ai always from this checkout's data/db and data/ai.
+    Data/db, Data/lang and Data/ai always from this checkout's data/db, data/lang and data/ai.
     --data repeats, each copied over the ones before: the media, 4x textures and db parts of the releases, or the
     folder tools/fetch_data.py unzipped them into. No
     data.ssa and nothing of the original Empire Earth's install is needed or referenced;
@@ -130,7 +130,9 @@ def main():
     # the exe's own tables and scripts: this checkout's, whatever the data brought (a release lags)
     open_data.refresh_scripts(out)
     open_data.refresh_db(out)
-    print("Data/db and Data/ai from this checkout's data/db and data/ai", flush=True)
+    open_data.refresh_languages(out)
+    open_data.install_cjk_fonts(out)
+    print("Data/db, Data/lang and Data/ai from this checkout's data/db, data/lang and data/ai", flush=True)
     # seed the AgeOfAI options file only if the tree did not already bring one
     opts_file = out / "Data" / "Random Map Scripts" / "AgeOfAI Options.txt"
     src_opts = ROOT / "tools" / "AgeOfAI Options.txt"

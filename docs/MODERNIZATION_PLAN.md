@@ -431,7 +431,7 @@ would add little (E3).
 quick balance iteration. Development builds only; never mid-multiplayer.
 
 **H10. Localization with Fluent (`fluent-rs`)** in place of the string tables (`ee_base/src/string_ids.rs`,
-`ee_base/src/util/language_strings.rs`). It handles plurals and gender, and mods can ship translations. iced's
+`data/lang/<tag>/strings.csv`). It handles plurals and gender, and mods can ship translations. iced's
 text stack (E3) handles complex scripts, so CJK and right-to-left languages become possible.
 
 ### Rendering, audio and input

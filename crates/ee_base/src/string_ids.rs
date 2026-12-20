@@ -1,5 +1,4 @@
-//! The named ids of the language's string table (Language.dll's, src/Empire Earth/Language/Language.rc): names
-//! from the English text (`IDS_<id>` where the text is not nameable), the keys of the planned YAML string file.
+//! Named IDs from the English game catalog in `data/lang/en/strings.csv`.
 #![allow(non_upper_case_globals)]
 
 macro_rules! string_ids {

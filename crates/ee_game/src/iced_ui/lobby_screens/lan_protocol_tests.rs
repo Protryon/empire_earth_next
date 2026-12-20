@@ -50,7 +50,7 @@ fn lookup(_: &str, _: &str) -> Option<String> {
 }
 
 fn lan(direct: Vec<DirectEntry>) -> LanLobby<FakeLan> {
-    LanLobby::new(FakeLan::default(), "en", lookup, direct)
+    LanLobby::new(FakeLan::default(), lookup, direct)
 }
 
 fn found(name: &str, lobby: &str, players: u8, status: GameStatus) -> FoundGame {
@@ -221,7 +221,7 @@ fn a_bad_address_says_so_in_the_lobby_strings() {
     let lookup = |resource: &str, name: &str| {
         (resource == "WONStatus" && name == "InvalidAddress").then(|| "The address is invalid.".to_owned())
     };
-    let mut lan = LanLobby::new(FakeLan::default(), "en", lookup, Vec::new());
+    let mut lan = LanLobby::new(FakeLan::default(), lookup, Vec::new());
     lan.action(lan_lobby::Action::AddDirectConnect, "Max");
     lan.dialogs_action(lobby_dialogs::Action::DirectConnect { name: "x".into(), address: "a b".into() });
     assert!(

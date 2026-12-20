@@ -6,7 +6,7 @@ name: release
 #   Windows x86_64: EE-AOC.exe (tools/build_game.py), its .pdb as a separate asset
 #   Linux x86_64:   ee-aoc (tools/build_game.py)
 #   macOS arm64:    Empire Earth AoC.app (tools/xbuild.py game), unsigned
-# Each package carries Data/db and Data/ai from the checkout (the tables, the rules documents and the computer
+# Each package carries Data/db, Data/lang and Data/ai from the checkout (the tables, the rules documents and the computer
 # players' scripts: they belong to this build); the player adds the media releases (README.txt).
 on:
   push:
@@ -51,8 +51,8 @@ jobs:
           path: toolchain
           key: ${{ runner.os }}-toolchain-${{ hashFiles('tools/fetch_posix.py') }}
 
-      - name: Fetch built-in fonts
-        run: python -I tools/fetch_posix.py fonts
+      - name: Fetch built-in and CJK fonts
+        run: python -I tools/fetch_posix.py fonts fonts-cjk
 
       - name: Build the x86_64 exe
         run: python -I tools/build_game.py --bin ee-aoc -j 4
@@ -63,7 +63,10 @@ jobs:
           mkdir -p dist/pkg
           cp build/game/EE-AOC.exe dist/pkg/
           cp .github/release/README.txt dist/pkg/
-          mkdir -p dist/pkg/Data && cp -R data/db data/ai dist/pkg/Data/
+          mkdir -p dist/pkg/Data && cp -R data/db data/ai data/lang dist/pkg/Data/
+          mkdir -p "dist/pkg/Data/Fonts"
+          cp toolchain/fonts-cjk/*.otf "dist/pkg/Data/Fonts/"
+          cp toolchain/fonts-cjk/LICENSE "dist/pkg/Data/Fonts/NotoSansCJK-LICENSE.txt"
           (cd dist/pkg && 7z a -tzip "../EE-AOC-$TAG-windows-x86_64.zip" .)
           (cd build/game && 7z a -tzip "../../dist/EE-AOC-$TAG-windows-x86_64-pdb.zip" EE-AOC.pdb)
 
@@ -98,8 +101,8 @@ jobs:
           path: toolchain
           key: ${{ runner.os }}-toolchain-${{ hashFiles('tools/fetch_posix.py') }}
 
-      - name: Fetch built-in fonts
-        run: python3 -I tools/fetch_posix.py fonts
+      - name: Fetch built-in and CJK fonts
+        run: python3 -I tools/fetch_posix.py fonts fonts-cjk
 
       - name: Game (linux-x86_64)
         run: python3 -I tools/build_game.py --bin ee-aoc -j 4
@@ -109,7 +112,10 @@ jobs:
           mkdir -p dist/ee-aoc
           cp build/game/ee-aoc dist/ee-aoc/
           cp .github/release/README.txt dist/ee-aoc/
-          mkdir -p dist/ee-aoc/Data && cp -R data/db data/ai dist/ee-aoc/Data/
+          mkdir -p dist/ee-aoc/Data && cp -R data/db data/ai data/lang dist/ee-aoc/Data/
+          mkdir -p "dist/ee-aoc/Data/Fonts"
+          cp toolchain/fonts-cjk/*.otf "dist/ee-aoc/Data/Fonts/"
+          cp toolchain/fonts-cjk/LICENSE "dist/ee-aoc/Data/Fonts/NotoSansCJK-LICENSE.txt"
           # the symbols as a separate asset (as Windows' .pdb), the shipped program stripped
           objcopy --only-keep-debug dist/ee-aoc/ee-aoc dist/ee-aoc.debug
           strip --strip-debug dist/ee-aoc/ee-aoc
@@ -142,8 +148,8 @@ jobs:
           path: toolchain
           key: ${{ runner.os }}-toolchain-${{ hashFiles('tools/fetch_posix.py') }}
 
-      - name: Fetch built-in fonts
-        run: python3 -I tools/fetch_posix.py fonts
+      - name: Fetch built-in and CJK fonts
+        run: python3 -I tools/fetch_posix.py fonts fonts-cjk
 
       - name: Game (macos-arm64)
         run: python3 -I tools/xbuild.py game --target macos-arm64 -j 4
@@ -154,7 +160,10 @@ jobs:
           cp -R "build/xbuild/macos-arm64/game/Empire Earth AoC.app" dist/pkg/
           cp .github/release/README.txt dist/pkg/
           mkdir -p "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data"
-          cp -R data/db data/ai "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/"
+          cp -R data/db data/ai data/lang "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/"
+          mkdir -p "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/Fonts"
+          cp toolchain/fonts-cjk/*.otf "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/Fonts/"
+          cp toolchain/fonts-cjk/LICENSE "dist/pkg/Empire Earth AoC.app/Contents/Resources/Data/Fonts/NotoSansCJK-LICENSE.txt"
           (cd dist/pkg && ditto -c -k --sequesterRsrc . "../EE-AOC-$TAG-macos-arm64.zip")
 
       - uses: actions/upload-artifact@v4
@@ -183,6 +192,6 @@ jobs:
           if ! gh release view "$TAG" -R "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             pre=""; case "$TAG" in *-*) pre="--prerelease";; esac   # v0.1.0-rc1: a pre-release
             gh release create "$TAG" -R "$GITHUB_REPOSITORY" --verify-tag $pre --title "$TAG" --notes \
-              "Empire Earth: The Art of Conquest, built from source: Windows x86_64, Linux x86_64 and macOS arm64 (Apple Silicon). Each package has the db tables and the AI scripts (Data/db, Data/ai); the media (models, textures, sounds) are not included: see README.txt in each package."
+              "Empire Earth: The Art of Conquest, built from source: Windows x86_64, Linux x86_64 and macOS arm64 (Apple Silicon). Each package has the db tables, translations and AI scripts (Data/db, Data/lang, Data/ai); the media (models, textures, sounds) are not included: see README.txt in each package."
           fi
           gh release upload "$TAG" -R "$GITHUB_REPOSITORY" --clobber dist/*
