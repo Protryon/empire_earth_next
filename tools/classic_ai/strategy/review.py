@@ -62,12 +62,22 @@ def decision(stream, seat, requested):
     return times.pop(), jev.position(state, choices), applied
 
 
-def check_control(control, observed):
-    if (control / "ticks").read_bytes() != (observed / "ticks").read_bytes():
+def check_control(control, observed, *, before=None):
+    """A branch can first change play at its decision. A fallback must stay identical throughout."""
+    def ticks(folder):
+        with (folder / "ticks").open("rb") as stream:
+            return [line for line in stream if before is None or
+                    int(re.search(rb"\bms=(\d+)", line)[1]) < before]
+
+    def orders(folder):
+        with (folder / "trace").open("rb") as stream:
+            return [line for line in screen.accepted_orders(stream)
+                    if before is None or int(line.split()[2]) < before]
+
+    if ticks(control) != ticks(observed):
         raise ValueError(f"observation changed simulation ticks in {observed}")
-    with (control / "trace").open("rb") as a, (observed / "trace").open("rb") as b:
-        if screen.accepted_orders(a) != screen.accepted_orders(b):
-            raise ValueError(f"observation changed accepted orders in {observed}")
+    if orders(control) != orders(observed):
+        raise ValueError(f"observation changed accepted orders in {observed}")
 
 
 def collect(window, out):
@@ -91,8 +101,7 @@ def collect(window, out):
                 first = event
             if (event is None) != (first is None) or (event and event[:2] != first[:2]):
                 raise ValueError(f"different pre-decision states for {name}")
-            if not event or event[2] == "classic":
-                check_control(control, folder)
+            check_control(control, folder, before=event[0] if event and event[2] != "classic" else None)
             if event and event[2] == action:
                 outcomes[action] = screen.scorecard.position(path, name, game, seat, end, prices, samples=samples)
         if first is None:

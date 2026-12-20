@@ -136,6 +136,22 @@ class StrategyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "ticks"):
                 review.check_control(a, b)
 
+    def test_alternative_may_change_orders_and_ticks_only_from_the_decision(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            a, b = Path(tmp), Path(tmp) / "observed"
+            b.mkdir()
+            for path, order in ((a, "patrol"), (b, "attack")):
+                (path / "ticks").write_text(f"LOADED ms=1\nCT 1 ms=3 same=1\nCT 2 ms=9 order={order}\n")
+                (path / "trace").write_text(f"debugstring EE-AI 9 p2 next next.cmd {order} result=ok reason=none\n")
+            review.check_control(a, b, before=9)
+            with (b / "trace").open("a") as stream:
+                stream.write("debugstring EE-AI 8 p3 next next.cmd build result=ok reason=none\n")
+            with self.assertRaisesRegex(ValueError, "orders"):
+                review.check_control(a, b, before=9)
+            (b / "ticks").write_text("LOADED ms=1\nCT 1 ms=3 same=0\n")
+            with self.assertRaisesRegex(ValueError, "ticks"):
+                review.check_control(a, b, before=9)
+
 
 if __name__ == "__main__":
     unittest.main()

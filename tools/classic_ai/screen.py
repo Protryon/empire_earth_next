@@ -69,8 +69,11 @@ def check_prefix(original, short, expected, end, *, after=None):
             raise ValueError(f"missing checkpoint tick in {original}")
         comparison = sim_oracle.load_difference(full[:index + len(prefix)], prefix)
         if comparison != ("ok", (index, len(prefix))):
-            raise ValueError(f"resumed control differs from verified replay in {short} {comparison}. "
-                             "Run from Copper instead.")
+            detail = str(comparison)
+            if comparison[0] == "differs":
+                _, offset, fields = comparison[1]
+                detail = f"at {prefix[offset][1]['ms']} ms after {offset} matched ticks in {fields}"
+            raise ValueError(f"resumed control differs from verified replay in {short} {detail}")
         with (original / "trace").open("rb") as a, (short / "trace").open("rb") as b:
             orders = [s for s in accepted_orders(a) if after < int(s.split()[2]) <= end]
             if orders != accepted_orders(b):

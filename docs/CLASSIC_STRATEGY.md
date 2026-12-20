@@ -71,7 +71,7 @@ window="$bank/screen/at120-20m-35-38"
 python3 -I tools/classic_ai/strategy/review.py collect "$window" "$window/decisions"
 ```
 
-The collector requires a matching checkpoint, review time, observation and choice list across all branches. Recording or declining a choice must leave the entire tick trace and both players' accepted orders unchanged. Compare actions over the common interval up to the earliest finish. Keep wins, losses, caps and finish times separately. Grade citizen losses and survival, strength, income, military replacement costs and the broader production and loss balance together. Report individual cases where a better exchange hides economic or military collapse.
+The collector requires a matching checkpoint, review time, observation and choice list across all branches. Every alternative must match the control on all ticks and both players' accepted orders before the decision. Recording or declining a choice must leave the entire tick trace and both players' accepted orders unchanged. Compare actions over the common interval up to the earliest finish. Keep wins, losses, caps and finish times separately. Grade citizen losses and survival, strength, income, military replacement costs and the broader production and loss balance together. Report individual cases where a better exchange hides economic or military collapse.
 
 Only `positions.json` is for a blind review. `local-key.json` contains the seeds, seat, checkpoint identity, decision time, scripted choice and counterfactual outcomes. Keep this file local. See the [JEV review procedure](JEV.md#classic-decision-review) for offline replay and optional single requests.
 
@@ -84,5 +84,7 @@ for age in industrial ww2 digital space; do
     python3 -I tools/classic_ai/mature.py "build/sim/strategy-$age" --age "$age" --seeds 35 38
 done
 ```
+
+Read `audit.json` for the census of every seed, including early defeats. A rejected continuation records the reason and retains the uninterrupted economy. Any rejection blocks the entire batch from candidate trials. A checksum mismatch reports the first differing game time and the number of matching ticks.
 
 For a paired trial, repeat the command for that age with `--candidate NAME=DIR` pointing at a prepared replacement module directory. The candidate starts from the verified save in both seats. Review the actual army, ship and aircraft counts. Ignore Bronze and Dark timing for these later starts. Separate [Space Age deathmatch tests](../tools/classic_ai/space.py) exercise the Planets map and fleet production.

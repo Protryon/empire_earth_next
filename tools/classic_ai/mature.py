@@ -51,20 +51,43 @@ def verify(args, seed, stage):
     path = src / "checkpoint.sav"
     out = args.root / "verified" / str(seed)
     data = copper.play(args, seed, out, args.root / "control", args.seconds, path, stage=stage)
-    copper.check_load(src, out, at)
-    ticks = len(screen.complete_ticks(src, original["game_ms"]))
-    if data["game_ms"] != original["game_ms"] or data["outcome"] != original["outcome"]:
-        raise ValueError(f"changed game end for {seed}")
-    verified = screen.check_prefix(src, out, ticks, data["game_ms"], after=at)
+    return assess(src, out, seed, original, data, at, sides)
+
+
+def assess(src, out, seed, original, data, at, sides):
+    """Retain the uninterrupted census even if we cannot use the save for trials."""
+    path = src / "checkpoint.sav"
     sha = copper.digest(path)
     # The label is descriptive. Keep weak and collapsed economies in the census.
     mature = all(p["land_workers"] >= 60 for p in sides.values())
     row = dict(seed=seed, start_ms=at, sha256=sha, players=sides, mature=mature)
+    try:
+        copper.check_load(src, out, at)
+        ticks = len(screen.complete_ticks(src, original["game_ms"]))
+        verified = screen.check_prefix(src, out, ticks, data["game_ms"], after=at)
+        if data["game_ms"] != original["game_ms"] or data["outcome"] != original["outcome"]:
+            raise ValueError(f"changed game end for {seed}")
+    except ValueError as error:
+        print(seed, "rejected", str(error), flush=True)
+        return dict(row, rejected=str(error)), None
     result = dict(seed=seed, start_ms=at, end_ms=data["game_ms"], sha256=sha, verified_ticks=verified,
                   candidate=None, players=copper.measures(data, out / "trace", at))
     copper.write(out / "score.json", result)
     print(seed, "verified", verified, "ticks", "mature" if mature else "underdeveloped", sides, flush=True)
     return row, result
+
+
+def publish(root, games):
+    """Keep every seed in the audit. Never publish a partially verified bank."""
+    audit = [dict(row, verified_ticks=result["verified_ticks"] if result else None)
+             for row, result in games]
+    copper.write(root / "audit.json", audit)
+    failed = [row["seed"] for row in audit if not row.get("ended") and not row["verified_ticks"]]
+    if failed:
+        raise ValueError(f"rejected continuations for seeds {failed}, see {root / 'audit.json'}")
+    copper.write(root / "bank.json", [r for r, _ in games])
+    (root / "verified").mkdir(exist_ok=True)
+    copper.write(root / "verified/results.json", [v for _, v in games if v])
 
 
 def trial(args, row, stage):
@@ -123,9 +146,7 @@ def run(args):
         copper.write(args.output / "results.json", [g for pair in games for g in pair])
         screen.paired_report(args.root, args.name)
     else:
-        copper.write(args.root / "bank.json", [r for r, _ in games])
-        (args.root / "verified").mkdir(exist_ok=True)
-        copper.write(args.root / "verified/results.json", [v for _, v in games if v])
+        publish(args.root, games)
 
 
 def main():
