@@ -9,9 +9,6 @@ use std::sync::{Arc, Mutex, Weak};
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
-#[cfg(target_os = "macos")]
-use winit::platform::macos::WindowExtMacOS;
-#[cfg(not(target_os = "macos"))]
 use winit::window::Fullscreen;
 use winit::window::{Icon, Window, WindowAttributes, WindowLevel};
 
@@ -155,7 +152,6 @@ fn attributes(
     if options.topmost {
         attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
     }
-    #[cfg(not(target_os = "macos"))]
     if options.fullscreen {
         attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
     }
@@ -248,10 +244,6 @@ impl GameWindow {
             }
             let window = el.create_window(attrs).map_err(|error| WindowError::new(error.to_string()))?;
             let window = Arc::new(window);
-            #[cfg(target_os = "macos")]
-            if options.fullscreen {
-                window.set_simple_fullscreen(true);
-            }
             #[cfg(windows)]
             super::native::attach(&window);
             let native = read_native(&window);
@@ -335,13 +327,9 @@ impl GameWindow {
             return false;
         }
         with_window(move |window| {
-            // Use a desktop-sized window without changing the display mode. On macOS
-            // simple fullscreen avoids switching Spaces while initializing the renderer.
-            #[cfg(target_os = "macos")]
-            if window.simple_fullscreen() != enabled && !window.set_simple_fullscreen(enabled) {
-                return false;
-            }
-            #[cfg(not(target_os = "macos"))]
+            // A desktop-sized window without changing the display mode. On macOS this is the
+            // native full screen in a Space of its own (swipeable); the transition is animated
+            // and its size arrives later as resize events.
             window.set_fullscreen(enabled.then_some(Fullscreen::Borderless(None)));
             if let Some(info) = snapshot().as_mut() {
                 info.fullscreen = enabled;
