@@ -426,6 +426,15 @@ impl EeGfxGoalMarkers {
                 }
             }
         }
+        {
+            static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+            let now = format!("units {} counts {:?}", p.unit_count, counts);
+            let mut last = LAST.lock().unwrap();
+            if *last != now {
+                eprintln!("TMP markers {now}");
+                *last = now;
+            }
+        }
         let players = h.player_count(sim_world);
         for other in 0..players {
             for t in MarkerType::ALL {

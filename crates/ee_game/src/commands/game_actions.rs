@@ -1196,6 +1196,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
         let mut tile_x: i64 = 0;
         let mut tile_y: i64 = 0;
         let mut move_to = false;
+        eprintln!("TMP click_execute count {count} force {force} kinds {kind_flags:#x}");
         if count <= 0 {
             return;
         }
@@ -1216,6 +1217,7 @@ impl<'a, H: GaHost> Ga<'a, H> {
                 }
                 target = self.pick(point, citizens_flag || town_halls, sim_world);
                 target = self.seen_target(target, player, &mut tile, sim_world);
+                eprintln!("TMP rally click count {count} target {target}");
                 let allow = self.group(EE_SCREENS_GA_G_TYPE_COUNT, EE_SCREENS_GA_TYPE_DOCK, 0, sim_world) > 0;
                 if self.point_tile(point, &mut tile, &mut tile_x, &mut tile_y, allow, sim_world)
                     && self.first_selected(&mut selected, sim_world)

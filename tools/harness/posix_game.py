@@ -184,7 +184,28 @@ def run(a):
         if a.box_select and a.exercise == 'random-game':
             summary['box_select'] = fixture_driver.box_select(g, GAME)
         if a.orders and a.exercise == 'random-game':
-            summary['orders'] = fixture_driver.orders(g, GAME)
+            import os as _os
+            if _os.environ.get('EE_TMP_RALLY'):
+                try:
+                    summary['orders'] = fixture_driver.orders(g, GAME, names=('move',))
+                except Exception as _e:
+                    g.note(f'rally order: {_e}')
+                for _i in range(8):
+                    if _i % 2 == 1:
+                        seq = g.command(f'lclick {GAME} 300 200')
+                        g.wait(lambda st: st['command'] >= seq, 'lclick', 30)
+                    elif _i:
+                        try:
+                            fixture_driver.orders(g, GAME, names=('move',))
+                        except Exception as _e:
+                            g.note(f'rally order: {_e}')
+                    time.sleep(2)
+                    try:
+                        fixture_driver.frame(g, f'rally{_i}')
+                    except Exception as _e:
+                        g.note(f'frame: {_e}')
+            else:
+                summary['orders'] = fixture_driver.orders(g, GAME)
         if a.scroll_check and a.exercise == 'random-game':
             summary['scroll_check'] = fixture_driver.scroll_check(g, GAME)
         summary.update(outcome=outcome, final=g.state()['telemetry'], wall_seconds=played['wall_seconds'])

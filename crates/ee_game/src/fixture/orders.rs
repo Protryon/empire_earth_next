@@ -846,6 +846,14 @@ fn choose(
         _ => (&citizens, 4),
     };
     plan.units.extend(group.iter().take(limit));
+    if kind == EE_FIXTURE_MOVE && std::env::var_os("EE_TMP_RALLY").is_some() {
+        let mut p2 = OrderPlan::default();
+        home_building(&player, &mut p2, sim_world);
+        diag(&format!("TMP rally home {}", p2.home));
+        if p2.home >= 0 {
+            plan.units = vec![p2.home];
+        }
+    }
     if plan.units.is_empty() {
         plan.refusal = Some("no-unit");
         return;

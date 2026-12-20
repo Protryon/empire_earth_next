@@ -368,10 +368,12 @@ pub(super) fn goal_create(
             r.player = player as i32;
         });
     }
+    eprintln!("TMP goal_create {} -> {handle}", marker);
     handle
 }
 
 pub(super) fn goal_destroy(handle: u32, world: &ee_sim::world::WorldRead<'_>) {
+    eprintln!("TMP goal_destroy {handle}");
     if let Some(m) = current(world) {
         m.destroy(handle);
     }
