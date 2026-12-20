@@ -48414,7 +48414,6 @@ state in one, check every caller's thread (CopyData, the renderer's callbacks). 
 `graphics_thread_reaches_the_edge_scroll_made_on_the_ui_thread`; live: `posix_game.py --exercise random-game
 --scroll-check`.
 
-<<<<<<< HEAD
 ## A right click on a drop site left the group's empty gatherers idle there (2026-12-20)
 
 Playtest (macOS): citizens gathering a forage bush or a mine next to a town centre, selected and right-clicked onto
@@ -48433,7 +48432,7 @@ resource now keeps that goal (`DropOff::Keep`). Tests: `plan_dropoff_keeps_empty
 --engine next,next ...`: `dropoff verdict ... returned=3/3`; before the fix seed 3 gave 2/3 and seed 4 1/3).
 Without a gather goal (a carrier stopped by a move) the original behaviour stays: deposit, then
 `EEIsResourceOfKind` finds no food without a reference resource, so it idles.
-=======
+
 ## Clipped and lost selection sounds under many working citizens (2026-12-20)
 
 With a few dozen citizens at work, the barracks' selection click and other unit voices were cut short or not heard
@@ -48459,4 +48458,3 @@ at all. Three causes, each found by reading the voice path end to end:
 channel, queued, dropped) from the scavenger, and the mixer's playing channels and peak levels before and after the
 limiter. Tests: `sound::categories::tests`, `mixer::mixer::tests::many_loud_voices_never_saturate_the_output` and
 the limiter's pass-through and recovery tests.
->>>>>>> worktree-agent-a6d34d803a6e6504e
