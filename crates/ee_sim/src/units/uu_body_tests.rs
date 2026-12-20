@@ -763,6 +763,21 @@ fn upgrade_uses_the_unrounded_ratio_and_skips_absent_base() {
 }
 
 #[test]
+fn citizen_health_is_independent_of_research_replay_order() {
+    // The 30% civilization upgrade and the 70% research effect on a
+    // 65 HP worker. In single precision the former gives 19.499998.
+    let mut bought = 65;
+    let mut restored = 65 + 45;
+    let factor = 30.0_f32 * 0.01;
+    let ratio = raise_max_hp(65, &mut bought, factor).unwrap();
+    bought += 45;
+    raise_max_hp(65, &mut restored, factor).unwrap();
+    assert_eq!(bought, 129);
+    assert_eq!(restored, bought);
+    assert_eq!(ratio, (65. + 65. * factor) / 65.);
+}
+
+#[test]
 fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_types() {
     use crate::ids::ClassId;
     use crate::units::player_lists::{EeUnitsPlayerLists, PlayerList};

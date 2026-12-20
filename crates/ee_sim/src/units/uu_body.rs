@@ -1564,7 +1564,10 @@ pub(super) fn raise_max_hp(base: i32, max: &mut i32, factor: f32) -> Option<f32>
     }
     let bonus = base as f32 * factor;
     let ratio = (bonus + *max as f32) / *max as f32;
-    *max = ee_base::math::um::lrintf(*max as f32 + bonus).max(1);
+    // Research adds whole points. Loading may apply it before a civilization
+    // bonus bought earlier. Rounding the combined total would let the parity
+    // of those points change a half-point bonus on replay.
+    *max = max.saturating_add(ee_base::math::um::lrintf(bonus)).max(1);
     Some(ratio)
 }
 
