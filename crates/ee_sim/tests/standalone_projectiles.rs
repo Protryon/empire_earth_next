@@ -732,21 +732,21 @@ fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
 
     let (mut world, [(a, from), (b, _)]) = fixture(true);
     for end in 0..bytes.len() {
-        assert!(world.restore_native_effects(&bytes[..end]).is_err());
+        assert!(world.restore_native_effects(&bytes[..end], (0, 288)).is_err());
     }
     assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, 1]);
     let mut unsupported = bytes.clone();
     unsupported[8..12].copy_from_slice(&0x41u32.to_le_bytes()); // never saved
-    assert_eq!(world.restore_native_effects(&unsupported).err(), Some("unsupported native effect kind"));
+    assert_eq!(world.restore_native_effects(&unsupported, (0, 288)).err(), Some("unsupported native effect kind"));
     // The beam and the shot both own the target. A final late overflow
     // must leave all holds and the saved handle counter uncommitted.
     assert!(world.units_mut().set_holders(b, u32::MAX - 1));
-    assert_eq!(world.restore_native_effects(&bytes).err(), Some("native effect holder overflow"));
+    assert_eq!(world.restore_native_effects(&bytes, (0, 288)).err(), Some("native effect holder overflow"));
     assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, u32::MAX - 1]);
     assert!(world.units_mut().set_holders(b, 1));
-    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    assert!(world.restore_native_effects(&bytes, (0, 288)).unwrap().is_empty());
     assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [3, 5]);
-    assert!(world.restore_native_effects(&bytes).is_err());
+    assert!(world.restore_native_effects(&bytes, (0, 288)).is_err());
     let graphic = world.shared.graphic_effects.get(3) as u64;
     queue_two_ticks(&mut world);
     let store = Arc::new(WorldStore::new(world));
@@ -768,6 +768,34 @@ fn native_flights_keep_saved_handles_and_hit_newest_first_after_repair() {
         assert_eq!([a, b].map(|key| world.units().holders(key).unwrap()), [1, 1]);
         assert_eq!(world.create_effect(icon(world, 4, from)).handle.0, 22);
     });
+}
+
+#[test]
+fn native_farms_consume_and_validate_the_pose_before_publishing() {
+    let mut bytes = Vec::new();
+    let words = |bytes: &mut Vec<u8>, values: &[u32]| bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    words(&mut bytes, &[2, 2]);
+    let mut poses = Vec::new();
+    // An orphan must still consume and validate its own complete record.
+    for (unit, handle, frame) in [(u32::MAX, 1, 3), (1, 2, 0)] {
+        words(&mut bytes, &[0x29, 7, 0, 0, unit, handle]);
+        bytes.extend([0; 99]); // keep flag, transform, radius, rectangle, center and flags
+        poses.push(bytes.len());
+        words(&mut bytes, &[0.625f32.to_bits(), frame]);
+    }
+    words(&mut bytes, &[0]);
+    let (mut world, [(source, _), _]) = fixture(false);
+    for &offset in &poses {
+        for (field, bad) in [(0, f32::NAN.to_bits()), (0, (-0.1f32).to_bits()), (4, 64), (4, (-2i32) as u32)] {
+            let mut broken = bytes.clone();
+            broken[offset + field..offset + field + 4].copy_from_slice(&bad.to_le_bytes());
+            assert_eq!(world.restore_native_effects(&broken, (0, 289)).err(), Some("invalid native farm sway"));
+        }
+        assert!(world.restore_native_effects(&bytes[..offset + 7], (0, 289)).is_err());
+    }
+    assert_eq!(world.units().holders(source), Some(1));
+    assert!(world.restore_native_effects(&bytes, (0, 289)).unwrap().is_empty());
+    assert_eq!(world.units().holders(source), Some(2));
 }
 
 #[test]
@@ -807,7 +835,7 @@ fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() 
     }
     words(&mut bytes, &[0]);
     let (mut world, [(source, _), _]) = fixture(false);
-    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    assert!(world.restore_native_effects(&bytes, (0, 288)).unwrap().is_empty());
     assert_eq!(world.units().holders(source), Some(5));
     let checkpoint = world.checkpoint_projectiles().unwrap();
     let (mut resumed, [(old, _), (new, _)]) = fixture(true);
@@ -852,7 +880,7 @@ fn healing_a_saved_damage_controller_drains_both_emitters_on_the_following_tick(
     words(&mut bytes, &[0]);
 
     let (mut world, _) = fixture(false);
-    assert!(world.restore_native_effects(&bytes).unwrap().is_empty());
+    assert!(world.restore_native_effects(&bytes, (0, 288)).unwrap().is_empty());
     let checkpoint = world.checkpoint_projectiles().unwrap();
     let (mut restored, [(id, _), _]) = fixture(true);
     restored.restore_projectiles(&checkpoint).unwrap();
@@ -916,7 +944,7 @@ fn native_beam_past_threshold_keeps_its_pending_impact_across_portable_restore()
     native.extend([10f32, 0., 1., 4., 5., 6.].into_iter().flat_map(f32::to_le_bytes));
     words(&mut native, &[0, 0]);
     let (mut source, [(a, _), _]) = fixture(false);
-    source.restore_native_effects(&native).unwrap();
+    source.restore_native_effects(&native, (0, 288)).unwrap();
     let bytes = source.checkpoint_projectiles().unwrap();
     let (mut target, [(b, _), _]) = fixture(true);
     assert_ne!(a, b);

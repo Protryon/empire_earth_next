@@ -89,7 +89,7 @@ impl NativeSetup {
         if self.phase != Phase::Units {
             return Err("native effects require installed units");
         }
-        self.footprints = self.world.restore_native_effects(bytes)?;
+        self.footprints = self.world.restore_native_effects(bytes, self.version)?;
         Ok(self)
     }
 

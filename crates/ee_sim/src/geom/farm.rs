@@ -396,6 +396,20 @@ pub struct Sway {
     pub frame: Option<u8>,
 }
 
+impl Sway {
+    /// Game saves distinguish upright (-1) from frame zero, reached after 64 steps.
+    pub fn from_saved(phase: f32, frame: i32) -> Option<Self> {
+        if !phase.is_finite() || phase < 0.0 || !(-1..64).contains(&frame) {
+            return None;
+        }
+        Some(Self { phase, frame: u8::try_from(frame).ok() })
+    }
+
+    pub fn saved_frame(self) -> i32 {
+        self.frame.map_or(-1, i32::from)
+    }
+}
+
 /// Simulation geometry retained for the field's lifetime. The ground keeps a stable
 /// handle while a crop replacement invalidates only the child's registration.
 pub struct FarmGeometry {

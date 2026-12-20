@@ -607,15 +607,16 @@ pub fn farm_file<H: Effect3DHost, F: EffectFile>(
             a.bb4 = false;
         }
         if res == OK && has_sway {
-            res = f.read_f32(&mut a.sway.phase);
+            let mut phase = 0.0;
+            res = f.read_f32(&mut phase);
             if res == OK {
                 let mut frame = -1;
                 res = f.read_i32(&mut frame);
                 if res == OK {
-                    if !a.sway.phase.is_finite() || a.sway.phase < 0.0 || !(-1..64).contains(&frame) {
+                    let Some(sway) = farm::Sway::from_saved(phase, frame) else {
                         return ee_base::fs::Error::Failed.code();
-                    }
-                    a.sway.frame = u8::try_from(frame).ok();
+                    };
+                    a.sway = sway;
                 }
             }
         }
@@ -634,7 +635,7 @@ pub fn farm_file<H: Effect3DHost, F: EffectFile>(
         if res == OK && has_sway {
             res = f.write_f32(a.sway.phase);
             if res == OK {
-                res = f.write_i32(a.sway.frame.map_or(-1, i32::from));
+                res = f.write_i32(a.sway.saved_frame());
             }
         }
         res
