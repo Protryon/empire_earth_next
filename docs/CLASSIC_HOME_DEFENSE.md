@@ -8,8 +8,8 @@ and staffing independently of the AI's prediction.
 
 The first release in this comparison is `06bed19f35`. It added placement,
 scouting and defense to the simulator changes at `09e9c10871`. The
-[follow-up](#returning-workers-to-farms) covers farm staffing, herd safety
-and a ranged response to inaccessible siege weapons.
+[follow-up](#returning-workers-to-farms) at `fdeef006cf` covers farm
+staffing, herd safety and a ranged response to inaccessible siege weapons.
 
 ## What the playtest showed
 
@@ -134,38 +134,70 @@ separate 90-second cooldown. No units are spawned by the game AI.
 
 ## Siege tests
 
-Each three-minute Bronze game sends escorted Catapults toward a real town
-after 20 seconds. The test script uses the simulator's test-only spawn
-switch. The defender runs Classic with its normal production, vision and
-combat rules. The four fights use 5 Spearmen and 2 Horsemen, 7 Spearmen,
-4 Spearmen and 4 Horsemen, then 2 Spearmen and 2 Horsemen. The final fight
-has four Catapults and four escorts. The others have three Catapults each.
+The test attacker sends escorted Catapults toward a Bronze Age town
+20 seconds into a three-minute window. The defender runs Classic with
+its normal production, vision and combat rules. The four fights add
+5 Spearmen and 2 Horsemen, 7 Spearmen, 4 Spearmen and 4 Horsemen, then
+2 Spearmen and 2 Horsemen. The last fight has four Catapults and four
+escorts. The others have three Catapults and four or five escorts.
 
-The [wave records](classic_siege.csv) include timings, direct attack
-orders, losses and replacement costs. The three labels are `control`
-(stock), `home_defense` (first release) and `field_staffing` (follow-up).
-The loss columns below compare stock with the follow-up.
+**Correction.** Discard the previous wave counts. The test spawn could
+put a Catapult in a forest on 192 or in deep water on 194. The fifth
+escort could also overlap another escort. The fixture now chooses a
+formation before either town develops, checks the exact land region
+and terrain for both armies, and checks again on deployment. It also
+verifies the Catapults' actual positions and an accepted attack order.
+Only the test attacker uses the fog-independent map query.
+
+All 60 runs used the same direction within each map and army combination.
+The playtest map uses the positive x direction, 192 uses positive y and
+194 uses positive y except for negative y in the outnumbered fight. The
+records include the direction, reflection, timings, attack orders, losses
+and replacement costs. The loss columns compare stock with the follow-up.
+
+### Attacking at 20 seconds
+
+[Immediate waves](classic_siege.csv) compare stock (`control`), the
+first release (`home_defense`) and the follow-up (`field_staffing`).
 
 | Map | Stock kills | First release | Follow-up | Citizen losses | Military losses | Buildings lost |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Playtest 1627443 | 4/13 | 13/13 | 13/13 | 16 → 13 | 22 → 24 | 0 → 0 |
-| 192 | 7/13 | 6/13 | 8/13 | 7 → 9 | 13 → 21 | 6 → 8 |
-| 194 | 10/13 | 10/13 | 10/13 | 6 → 7 | 10 → 18 | 6 → 3 |
-| Total | 21/39 | 29/39 | 31/39 | 29 → 29 | 45 → 63 | 12 → 11 |
+| Playtest 1627443 | 6/13 | 13/13 | 13/13 | 11 → 11 | 19 → 23 | 0 → 0 |
+| 192 | 9/13 | 13/13 | 13/13 | 9 → 16 | 12 → 15 | 6 → 7 |
+| 194 | 11/13 | 11/13 | 11/13 | 7 → 9 | 15 → 25 | 1 → 1 |
+| Total | 26/39 | 37/39 | 37/39 | 27 → 36 | 46 → 63 | 7 → 8 |
 
-The playtest waves cleared in 55, 85, 59 and 156 seconds after deployment.
-The last fight cost six citizens against three for stock. On 192 riders
-reached a gun at (46,42) but could not hit it. The ranged response
-cleared the mixed and mounted fights. The infantry fight left one gun
-and the outnumbered fight left four. On 194 only the last fight failed
-to clear. The all-clear check passes on the playtest map and fails on
-both extra maps.
+The follow-up cleared the playtest waves in 55, 85, 49 and 156 seconds
+after deployment. The last fight cost six citizens against three for
+stock. Across all 12 fights the attacker's military losses rose from
+10,500 to 13,560 resources. The defender's rose from 3,480 to 4,725.
+The first release already achieved the same kills and military exchange
+as the follow-up, but lost two more buildings.
 
-Across all 12 fights the attacker's military losses at listed prices rose
-from 9,000 to 12,120. The defender's rose from 3,780 to 4,860. The exchange
-improved by 2,040 resources. This includes the escorts, excludes buildings
-and uses base prices before civilization discounts. It does not estimate
-lost worker production.
+### Attacking at 200 seconds
+
+[Developed towns](classic_siege_developed.csv) get three minutes of
+ordinary play before the same test window. Losses start at that sample.
+The towns had ten workers, one soldier and, on 192, a tower.
+
+| Map | Stock kills | Follow-up | Citizen losses | Military losses | Buildings lost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Playtest 1627443 | 8/13 | 13/13 | 5 → 11 | 0 → 1 | 2 → 0 |
+| 192 | 9/13 | 13/13 | 1 → 0 | 14 → 28 | 5 → 4 |
+| 194 | 9/13 | 11/13 | 0 → 2 | 17 → 25 | 2 → 2 |
+| Total | 26/39 | 37/39 | 6 → 13 | 31 → 54 | 9 → 6 |
+
+The attacker's military losses rose from 10,680 to 14,040 and the
+defender's from 2,460 to 4,260. At both timings the follow-up destroyed
+11 more Catapults but lost more soldiers and citizens. Military exchange
+improved by 1,815 and 1,560 resources respectively at listed prices.
+This includes escorts and excludes civilization discounts, buildings,
+citizens and lost worker production.
+
+On both timings the follow-up cleared 11 of 12 waves. On 194 the
+infantry-only reinforcements left two of the three guns alive. All
+outnumbered fights cleared. These are scripted cases on three maps.
+Use the full games below to judge economy and worker survival.
 
 ## First release on the second playtest map
 
@@ -386,6 +418,101 @@ with one land worker and 13,318 gathered, down from 67 and 21,593.
 Checking the dock as well left 28 land workers and 13,731 gathered.
 Both experimental rules remain out of the follow-up.
 
+## Both releases together over 150 minutes
+
+[Seeds 232–247](classic_playtest_final.positions.csv) use a fresh set of
+Prehistoric starts. Player two always runs stock Classic at `09e9c10871`.
+Player one runs stock or `fdeef006cf`. The map, opposing scripts and
+seeded civilizations match within each pair. None of these player-one
+draws received Expansionism or the melee Spearmen discount. The simulator
+was frozen before the subsequent changes to human order handling.
+
+**The follow-up won four games and lost one. Stock won three and lost
+one.** Seed 240 went from a timeout to a win at 123.1 minutes. Both
+versions won 242, 243 and 244. Both lost 247, at 74.9 and 95.8 minutes
+respectively. Eleven pairs timed out in both games. This fixed-seat test
+gives little evidence about win rate.
+
+Positions and losses use the last complete 30-second sample shared
+by both games of a pair, including when one ended early. Outcomes and
+epoch times use each whole game. The two comparisons below share the
+same 32 logs. The first stops at minute 90 or the shared cutoff if earlier.
+
+| Player one through minute 90 | Stock | Follow-up |
+| --- | ---: | ---: |
+| Initial plots per site | 3.81 | 6.15 |
+| Sites with 7–8 plots / 0–3 plots | 5 / 102 | 59 / 0 |
+| Staffed / completed farm observations | 21,847 / 27,016 (80.9%) | 25,133 / 27,402 (91.7%) |
+| Unfinished farm observations | 11,027 | 4,832 |
+| Food income / total gathered | 296,009 / 767,080 | 318,457 / 795,576 |
+| Citizen combat deaths / boats lost | 351 / 65 | 302 / 77 |
+| Buildings lost / military losses | 274 / 1,192 | 185 / 1,151 |
+| Military exchange / net production advantage | −8,260 / +152,692 | +960 / +191,052 |
+
+| Player one, totals through the shared cutoff unless noted | Stock | Follow-up |
+| --- | ---: | ---: |
+| Initial plots per site | 3.52 | 5.62 |
+| Sites / initial plots | 375 / 1,319 | 169 / 949 |
+| Sites with 7–8 plots / 0–3 plots | 6 / 186 | 62 / 14 |
+| Staffed / completed farm observations | 83,289 / 104,370 (79.8%) | 81,059 / 96,124 (84.3%) |
+| Unfinished farm observations | 18,015 | 8,075 |
+| Temple starts / raids dispatched | 87 / 116 | 21 / 162 |
+| Iron income / mean iron drop distance | 161,444 / 2.57 tiles | 169,219 / 2.58 tiles |
+| Food income | 608,022 | 615,494 |
+| Own total gathered / enemy total gathered | 1,644,895 / 1,454,317 | 1,737,572 / 1,394,612 |
+| Surviving asset value plus stock | 973,138 | 1,093,974 |
+| Remaining land workers / enemy land workers | 2,878 / 2,505 | 3,254 / 1,955 |
+| Own land workers lost / enemy land workers lost | 2,039 / 1,770 | 1,764 / 1,770 |
+| Own land workers killed by enemy / enemy land workers killed | 1,813 / 1,513 | 1,418 / 1,583 |
+| Own boats lost / enemy boats lost | 161 / 93 | 116 / 279 |
+| Own buildings lost / enemy buildings lost | 1,044 / 917 | 704 / 975 |
+| Own military losses / enemy military losses | 2,511 / 2,479 | 2,473 / 2,434 |
+| Own military cost lost / enemy military cost lost | 189,730 / 194,690 | 191,090 / 190,165 |
+| Own army remaining / enemy army remaining | 764 / 641 | 699 / 605 |
+| Own strength / enemy strength | 3,929,036 / 4,742,415 | 5,742,247 / 5,044,310 |
+| Military exchange | +4,960 | −925 |
+| Net production advantage | +180,413 | +353,560 |
+| Reached Copper / Bronze in the full game | 15 / 15 | 15 / 14 |
+| Bronze by minute 90 | 12 | 13 |
+| Mean minutes to Copper in the 15 pairs reaching it | 54.9 | 51.4 |
+| Mean minutes to Bronze in the 14 pairs reaching it | 82.5 | 79.0 |
+
+Income rose in eight pairs and fell in eight. Net production advantage
+rose in nine. The AI lost fewer land workers to combat on ten maps and
+fewer buildings on eleven. Military exchange fell by 5,885 resources
+across the set. The remaining army had fewer units and higher strength.
+No game reported a Lua error or instruction budget overrun. Two stock
+games and no follow-up games reported a stalled Granary.
+
+### Where the remaining problems occurred
+
+The dog scouted in 14 games. Iron Settlement orders appeared in all 16.
+Iron income rose but the long-run drop distance barely changed. The
+share of iron observations beyond six tiles rose from 5.44% to 6.32%.
+The follow-up redirected 97 patrols in 11 games and sent 137 groups
+to cover withdrawals in 13 games. Three games recorded direct siege
+responses. Counts use the same paired cutoff as the positions.
+
+| Land workers killed by the opponent | 0–12 tiles | 13–24 | 25+ | Unknown |
+| --- | ---: | ---: | ---: | ---: |
+| Stock | 207 | 876 | 723 | 7 |
+| Follow-up | 298 | 677 | 425 | 18 |
+
+The [distance bands](CLASSIC_LOCAL_DUEL.md#compare-two-openings-across-maps)
+use the town and position at death. The increase closest to town was
+concentrated on 239. That seed went from 45 to 194 deaths within 12 tiles.
+Of the latter, 170 workers had been moving. At 121:44 the AI sent 142
+citizens to (74,30). Within 20 seconds it sent groups of 144 to (44,31)
+and 146 back to (74,30). The town had one soldier and 23 iron.
+
+The 14 sites with three plots or fewer all came after minute 90.
+There were three each on 235 and 241 and eight on 239. Some orders on
+235 and 241 came with over 3,000 food in stock. On 239 the last three-plot
+site started with 48 food. A blanket minimum plot count risks leaving
+that town without a way to recover. In the full games the follow-up had
+a higher fraction of completed farms in use, but 2,230 fewer staffed
+observations overall.
+
 ## Reproduce the checks
 
 Use the simulator and data tree described in the
@@ -398,6 +525,7 @@ and a staged game data tree. Each run writes a fresh directory.
 lua tools/classic_ai/fields_tests.lua
 lua tools/classic_ai/home_tests.lua
 lua tools/classic_ai/defense_tests.lua
+lua tools/classic_ai/siege_wave_tests.lua
 python3 -I tools/game_log_tests.py
 python3 -I -m unittest discover -s tools/classic_ai -p '*_tests.py'
 
@@ -408,27 +536,41 @@ old="$out/data/ai/classic_lua"
 mkdir "$out/first"
 git archive 06bed19f35 data/ai/classic_lua | tar -x -C "$out/first"
 first="$out/first/data/ai/classic_lua"
+mkdir "$out/followup"
+git archive fdeef006cf data/ai/classic_lua | tar -x -C "$out/followup"
+followup="$out/followup/data/ai/classic_lua"
 python3 -I tools/classic_ai/fields_probe.py "$out/fields" --jobs 2
 python3 -I tools/classic_ai/siege_probe.py "$out/siege-before" --jobs 2 --defender "$old" --baseline
-python3 -I tools/classic_ai/siege_probe.py "$out/siege" --jobs 2
+python3 -I tools/classic_ai/siege_probe.py "$out/siege-first" --jobs 2 --defender "$first" --baseline
+python3 -I tools/classic_ai/siege_probe.py "$out/siege" --jobs 2 --defender "$followup"
+python3 -I tools/classic_ai/siege_probe.py "$out/developed-before" --jobs 2 \
+    --warmup-seconds 180 --defender "$old" --baseline
+python3 -I tools/classic_ai/siege_probe.py "$out/developed" --jobs 2 \
+    --warmup-seconds 180 --defender "$followup"
 python3 -I tools/classic_ai/local_duel.py "$out/seat2" --seed 1627443 \
     --resources high --opponent-civ 'Byzantine Rome' --local-player-limits \
-    --incumbent "$old" --candidate data/ai/classic_lua --candidate-seat 2 \
+    --incumbent "$old" --candidate "$followup" --candidate-seat 2 \
     --seconds 5700 --verify-save-at-ms 2700000
 python3 -I tools/game_log.py "$out/seat2/game.log" --fields
 python3 -I tools/classic_ai/local_bank.py "$out/first-bank" --random-civ \
     --incumbent "$old" --candidate "$first" --jobs 3 --seconds 5400 \
     --seeds 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215
 python3 -I tools/classic_ai/local_bank.py "$out/staffing" --random-civ \
-    --incumbent "$first" --candidate data/ai/classic_lua --jobs 3 --seconds 5400 \
+    --incumbent "$first" --candidate "$followup" --jobs 3 --seconds 5400 \
     --seeds 216 217 218 219 220 221 222 223 224 225 226 227 228 229 230 231
+python3 -I tools/classic_ai/local_bank.py "$out/long" --random-civ \
+    --incumbent "$old" --candidate "$followup" --jobs 3 --seconds 9000 \
+    --seeds 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247
+python3 -I tools/classic_ai/local_bank.py "$out/long" --report-only --at-seconds 5400 \
+    --seeds 232 233 234 235 236 237 238 239 240 241 242 243 244 245 246 247
 ```
 
 Omit `--candidate` for the stock seat-two run, or use `--candidate "$first"`
 to repeat the first release. Pass `--seed 192` or
 `--seed 194` to the siege probe to repeat the extra maps. The probe
-writes `siege.json` before checking that all weapons were engaged and
-destroyed. Use `--baseline` for a score without the all-clear assertion.
+writes `siege.json` before checking that each wave was engaged and
+cleared. The all-clear check for the follow-up fails on 194. Use
+`--baseline` to score this case without requiring all the kills.
 The farm probe compares predicted and actual placement. The full games
 count only the first planting per coordinate, then measure staffing every
 30 seconds. A plot can appear in many staffing observations.

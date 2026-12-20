@@ -203,7 +203,7 @@ Names are proposals. Every call takes integers, strings and tables of them.
 | `ai.memory{...}` | the enemy memory's records (§2.5) | keys as `ai.seen`, plus `since` (ms) |
 | `ai.resources{...}` | ids of resource units (trees, mines, bushes, animals, fish) on explored tiles | `kind` (`food`, `wood`, `stone`, `gold`, `iron`), `source` (`bush`, `hunt`, `tree`, `mine`, `fish`, `farm`), `near`, `has_room = true` (the gatherers sent to it are fewer than its places: `EECPNextHasRoom`), `limit` |
 | `ai.resource(id)` | `id`, `kind`, `source`, `amount` (as last seen), `x`, `y`, `places` (the gatherers it holds), `workers` (sent: `EECPNextAssigned`), `drop` (the nearest own drop site id), `drop_distance` | |
-| `ai.tile(x, y)` | `explored`, `visible`, `land`, `water`, `shore`, `continent` (land id), `sea` (water id), `height`, `forest`, `danger` (§4.4) | nil off the map |
+| `ai.tile(x, y)` | `explored`, `visible` and, on explored tiles, `terrain`, `continent` (land id) and `sea` (water id) | nil off the map |
 | `ai.class(type)` | static class data: `category`, `cost` (per resource), `pop`, `hp`, `attack`, `range`, `sight`, `speed`, `armor`, `damage_kind`, `producer` (class ids), `epoch`, `capacity` (transport, garrison), `size` | from the db tables, never fogged; it may be cached per game |
 | `ai.damage(attacker_type, target_type)` | the hit factor (percent, an integer) | combat.yaml, which a human can read too |
 | `ai.stock()`, `ai.pop()` | the per-resource map; `{used, cap}` | also in the view |
@@ -456,7 +456,7 @@ Each helper is a C++ function behind one Lua call. Each has a fixed charge, and 
 |---|---|---|---|
 | `ai.find_site(type, near = {x, y} or a resource id, {rings, safe, adjacent})` | a buildable tile for the class: EECanPlaceOnTile over rings; `adjacent` = the free tile nearest a resource's units (EECPNextAdjacentSite); `safe` = not `EECPNextBuildUnsafe` | EECPNextTactics.cpp (build), EECPBuildManager `FindSite`, `FindShoreSite`, `FindTowerSite` | 5-30k |
 | `ai.can_place(type, x, y)` | bool + reason | EECanPlaceOnTile (EEAreaUtilities.h:20) | 300 |
-| `ai.reach(a, b, {kind})` | same land continent / sea; a unit's continent | `gContinentManager->GetContinentID` (EEAIContinentManager.h) | 100 |
+| `ai.reach(x1, y1, x2, y2)` | true when both points share a land region | Uses the nearest land region within three tiles when an endpoint has none | 100 |
 | `ai.path_len(a, b, {kind})` | path length in tiles, or nil when there is none | the sector A* (`EEAIAStarMachine` over path sectors): coarse, cached per step | 2-10k |
 | `ai.route(a, b, {avoid = "threat" or "lost", kind})` | waypoints (at most 16) on an 8-tile-cell A* with the danger costs (§4.3) | new; Age of AI `ar_route` (armies.c:595) is the model | 5k + 10 a cell |
 | `ai.danger(x, y)`, `ai.danger_box(x1, y1, x2, y2)` | the danger layers' values (§4.4) | new | 50 / 5 a cell |
@@ -785,8 +785,11 @@ Code:
 - **The enemy memory** is updated once a game second from `EECPUnitsMicroTick`, not from the strategy step.
 - **`ai.stance(ids, n)`** takes the behaviour table's row: 0 scout, 1 stand_ground, 2 guard, 3 harass, 4 cautious,
   5 aggressive (`dbunitbehavior.csv`).
-- **TEST ONLY, with `EE_AI_TEST_SPAWN=1`:** `ai.test_spawn(type, x, y, player)` (the cheat's `EEMHackANewUnit`) and
-  `ai.test_town(player)` (a town centre or capitol, fog ignored).
+- **Test fixtures with `EE_AI_TEST_SPAWN=1`** can call `ai.test_spawn(type, x, y, player)`
+  (the cheat's `EEMHackANewUnit`), `ai.test_town(player)` (a town centre or capitol)
+  and `ai.test_tile(x, y)` (the terrain and path regions at the exact tile).
+  The latter two queries ignore fog and return nil outside test sessions.
+  The fixture checks dry land before spawning units. Ordinary `ai.tile` still respects fog.
 
 **Built** (§2-§6): `me`, `time`, `players`, `map`, `units`, `unit`, `get`, `seen`, `memory`, `resources`, `tile`,
 `class`, `events`, `can_place`, `reach`, `strength`, `move`, `attack`, `attack_ground`, `gather`, `build` (returns the

@@ -76,6 +76,19 @@ class LocalBankTests(unittest.TestCase):
                          (5, 7, 1))
         self.assertEqual((row["enemy_initial_plots"], row["enemy_sites_7_plus"]), (8, 1))
 
+    def test_farm_report_pools_denominators_and_flags_missing_traces(self):
+        empty = bank.duel.game_log.field_summary([], 1)
+        self.assertIn("n/a per site", bank.farm_report([empty]))
+        self.assertIn("0/0 staffed (n/a)", bank.farm_report([empty]))
+        small = dict(empty, granary_sites=1, initial_plots=2, sites_3_or_less=1, built_farm_samples=1)
+        large = dict(empty, granary_sites=2, initial_plots=15, sites_7_plus=2, built_farm_samples=9,
+                     staffed_farm_samples=9, unfinished_farm_samples=3)
+        self.assertEqual(bank.farm_report([small, large]),
+                         "17 plots at 3 sites (5.67 per site, 2 with 7+, 1 with 0-3), "
+                         "9/10 staffed (90.0%), 3 unfinished observations")
+        self.assertEqual(bank.farm_report([small, dict(empty, granary_sites=None)]),
+                         "no field records in 1/2 games")
+
     def test_opening_orders_and_mine_bonuses_use_the_shared_interval(self):
         with (self.trial / "game.log").open("a") as f:
             f.write("EE-AI 110 p1 next next.cmd train n=1 a=2024 b=1 result=refused\n"
@@ -103,7 +116,16 @@ class LocalBankTests(unittest.TestCase):
         log.write_text(s.replace(line + "\n", line + " x=4 y=6 killer=2:spear:s\n", 1))
         _, row = bank.paired(self.root, 7, self.prices)
         self.assertEqual((row["land_combat_deaths"], row["land_off_map"]), (1, 1))
+        self.assertEqual(row["land_combat_unlocated"], 1)
         self.assertEqual((row["lost_land"], row["worker_cost"]), (2, 100))
+
+    def test_worker_combat_distances_use_town_distance_and_ignore_killer_distance(self):
+        for distance, key in ((-1, "unlocated"), (0, "0_12"), (12, "0_12"), (13, "13_24"),
+                              (24, "13_24"), (25, "25_plus")):
+            with self.subTest(distance=distance):
+                event = f"next next.death unit=citizen x=4 y=6 d={distance} epoch=2 killer=2:spear:s kd=2"
+                self.assertEqual(bank.death_distance(event), "land_combat_" + key)
+        self.assertEqual(bank.death_distance(" x=-10000 y=-10000 d=14246"), "land_combat_unlocated")
 
     def test_reject_changed_permissions(self):
         config = self.trial / "config.json"

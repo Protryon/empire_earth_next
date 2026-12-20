@@ -3854,6 +3854,29 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
 }
 
 #[test]
+fn installed_test_tile_requires_spawn_opt_in_and_leaves_normal_fog_intact() {
+    for enabled in [false, true] {
+        let (store, player, _) = citizen_fixture(
+            12,
+            false,
+            Some(
+                r#"
+            local terrain = ai.test_tile(6,6)
+            memory.order = terrain ~= nil and terrain.terrain == 0 and terrain.continent ~= nil
+            memory.invalid = ai.test_tile(-1,0) == nil and ai.test_tile(0,12) == nil
+                and ai.test_tile("x",0) == nil and ai.tile(6,6).terrain == nil
+                and (terrain == nil or memory.order)
+        "#,
+            ),
+            enabled,
+        );
+        store.update(|world| world.player_by_handle_mut(player).unwrap().rts.mSeesAll = false);
+        run_order_probe(&store, player, enabled);
+        retire(&store, player);
+    }
+}
+
+#[test]
 fn installed_test_spawn_enforces_opt_in_roster_and_terrain() {
     for enabled in [false, true] {
         let (store, player, _) = citizen_fixture(

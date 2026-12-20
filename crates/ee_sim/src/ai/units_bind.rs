@@ -1669,9 +1669,19 @@ fn lua_memory(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
 
 /// `ai.tile(x, y)`
 fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    tile_info(l, input, false)
+}
+
+/// Test fixtures need the exact terrain at the other town before either army appears.
+/// Like test_town, return nil outside a simulator session with test spawning enabled.
+fn lua_test_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    tile_info(l, input, true)
+}
+
+fn tile_info(l: LuaCtx<'_>, input: BindingWorld<'_>, test: bool) -> i32 {
     actor!(l, input, me);
     let s = StateRef::charged(l, input.player, COST_TILE);
-    if !is_int(l, 1) || !is_int(l, 2) {
+    if (test && !me.test_spawn) || !is_int(l, 1) || !is_int(l, 2) {
         l.push_nil();
         return 1;
     }
@@ -1684,7 +1694,7 @@ fn lua_tile(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             None => crate::world::MapView::from_world(world)?,
         };
         let tile = map.tile(i64::from(x), i64::from(y))?;
-        let explored = tile.visibility(me.id() as usize) > 0 || me.sees_all();
+        let explored = test || tile.visibility(me.id() as usize) > 0 || me.sees_all();
         let details = explored.then(|| {
             let regions =
                 Areas::in_world(world).map_or([0, 0], |a| [false, true].map(|sea| i32::from(a.region(x, y, sea))));
@@ -3661,7 +3671,7 @@ impl Binding {
     }
 }
 
-const UNITS_FUNCTION_COUNT: usize = 99;
+const UNITS_FUNCTION_COUNT: usize = 100;
 
 static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"me", Binding::World(lua_me)),
@@ -3763,6 +3773,7 @@ static UNITS_FUNCTIONS: [(&CStr, Binding); UNITS_FUNCTION_COUNT] = [
     (c"civ", Binding::Local(more::unsupported_identity)),
     (c"difficulty", Binding::World(more::lua_difficulty)), // port
     (c"tech_allowed", Binding::World(more::lua_tech_allowed)),
+    (c"test_tile", Binding::World(lua_test_tile)),
 ];
 
 struct Untraced<const K: usize>;
@@ -3811,7 +3822,7 @@ pub(crate) fn ee_ai_units_open(l: LuaCtx<'_>, player: CpHandle) {
         0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
         30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57,
         58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
-        86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98
+        86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99
     );
     for (k, &(name, _)) in UNITS_FUNCTIONS.iter().enumerate() {
         l.push_integer(player.0 as i64);

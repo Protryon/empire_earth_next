@@ -9,7 +9,8 @@ import siege_probe as probe
 from local_duel_tests import example
 
 
-TRACE = """EE-AI 21534 p1 next next.print siege.wave ids=42,43
+TRACE = """EE-AI 56 p1 next next.print siege.formation dx=1 dy=0 side=-1
+EE-AI 21534 p1 next next.print siege.wave ids=42,43
 EE-AI 21534 p1 next next.cmd attack n=2 a=20 b=0 ids=aaaa first=42 result=ok
 EE-AI 28181 p2 next next.cmd attack n=2 a=99 b=0 ids=bbbb first=20 result=ok
 EE-AI 28181 p2 next next.cmd attack n=2 a=42 b=0 ids=bbbb first=20 result=refused
@@ -24,7 +25,7 @@ EE-AI 60000 p1 next next.print siege.cleared ms=39500
 
 
 class SiegeProbeTests(unittest.TestCase):
-    def measure(self, trace=TRACE, cap=180):
+    def measure(self, trace=TRACE, cap=180, warmup=0):
         rows = example().splitlines()
         timeline = [line for line in rows if " sample " in line and line.startswith("EE-GAME 56 ")]
         header = [line for line in rows if " start " in line or " player " in line]
@@ -33,19 +34,37 @@ class SiegeProbeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "game.log"
             path.write_text("\n".join([*header, trace]))
-            return probe.measure(path, 2)
+            return probe.measure(path, 2, warmup)
+
+    def test_warmup_excludes_prior_losses_and_allows_native_cavalry(self):
+        late = ["EE-AI 59500 p2 cp unit.death unit=inf02_spearman x=32 y=54"]
+        for line in TRACE.splitlines():
+            tag, ms, event = line.split(" ", 2)
+            late.append(line if "siege.formation" in event else f"{tag} {int(ms) + 60000} {event}")
+        trace = "\n".join(late)
+        row = self.measure(trace, cap=240, warmup=60)
+        self.assertEqual(row["warmup_seconds"], 60)
+        self.assertEqual((row["lost_citizens"], row["lost_army"]), (6, 12))
+        self.assertEqual(row["defender_military_cost"], self.measure()["defender_military_cost"])
+        self.assertEqual((row["first_attack_ms"], row["cleared_ms"]), (91250, 39500))
+        probe.verify({"foot": row}, warmup=True)
+        with self.assertRaisesRegex(ValueError, "complete"):
+            self.measure(trace, cap=210, warmup=60)
+        with self.assertRaisesRegex(ValueError, "script failed"):
+            self.measure("EE-AI 55000 p2 next next.error failure\n" + trace, cap=240, warmup=60)
 
     def test_score_successful_orders_and_observed_losses(self):
         row = self.measure()
         self.assertEqual(row, dict(first_attack_ms=31250, responses=1, peak_cavalry=2, reinforcements=2,
                                    destroyed=2, cleared_ms=39500, lost_citizens=7, lost_army=14, lost_buildings=0,
-                                   attacker_military_cost=600, defender_military_cost=60))
+                                   attacker_military_cost=600, defender_military_cost=60, dx=1, dy=0, side=-1))
         probe.verify({"mixed": row})
         with self.assertRaisesRegex(ValueError, "wrong responders"):
             probe.verify({"foot": row})
 
     def test_wrong_wave_or_incomplete_trace(self):
         for bad in (TRACE.replace("42,43", "42,42"), TRACE.replace("target=42", "target=41"),
+                    TRACE.replace("siege.formation", "old.probe"), TRACE.replace("dy=0", "dy=1"),
                     TRACE.replace("first=42", "first=44"), TRACE.replace("p1 cp unit.death", "p1 cp unit.train", 1),
                     TRACE + "EE-AI 61234 p2 next next.error budget exceeded"):
             with self.subTest(trace=bad), self.assertRaises(ValueError):

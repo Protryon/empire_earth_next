@@ -22,6 +22,8 @@ import tech_audit
 
 POLICIES = ("control", "candidate")
 TRACE = re.compile(r"EE-AI (\d+) p([12]) (.*)")
+DEATH_LOCATION = re.compile(r" x=(-?\d+) y=(-?\d+) d=(-?\d+)\b")
+DISTANCE_BANDS = ("land_combat_0_12", "land_combat_13_24", "land_combat_25_plus", "land_combat_unlocated")
 TRAIN = re.compile(r"next next.cmd train n=\d+ a=(\d+) .*?\bresult=ok\b")
 FIRST_ORDER = {"inf02_spearman": "first_spear_ms", "s02_fishing_boat_stone": "first_boat_ms"}
 KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "army", "strength", "towers",
@@ -31,6 +33,17 @@ KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "
 @cache
 def opening_orders():
     return {tech: FIRST_ORDER[name] for tech, (name, _) in tech_audit.read_tree().items() if name in FIRST_ORDER}
+
+
+def death_distance(event):
+    """The trace rounds down distance to the current town. Keep missing locations separate."""
+    match = DEATH_LOCATION.search(event)
+    if not match:
+        return DISTANCE_BANDS[-1]
+    x, y, d = map(int, match.groups())
+    if min(x, y, d) < 0:
+        return DISTANCE_BANDS[-1]
+    return DISTANCE_BANDS[0 if d <= 12 else 1 if d <= 24 else 2]
 
 
 def events(path, end, samples, prices):
@@ -58,6 +71,7 @@ def events(path, end, samples, prices):
                 if name == "citizen":
                     if f" killer={3 - int(event[2])}:" in event[3]:
                         side["land_combat_deaths"] += 1
+                        side[death_distance(msg)] += 1
                     elif " x=-10000 y=-10000 " in event[3] and " killer=-1:" in event[3]:
                         side["land_off_map"] += 1
             elif name != "pathpoint":
@@ -111,6 +125,8 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
             data[prefix + key] = side.get(key)
         for key in pilot_metrics.DEPOSITS:
             data[prefix + key] = side[key] if side["deposits"] else None
+        for key in DISTANCE_BANDS:
+            data[prefix + key] = side[key]
         data.update({prefix + "lost_land": side["lost_citizen"], prefix + "lost_boats": side["lost_boat"],
                      prefix + "land_combat_deaths": side["land_combat_deaths"],
                      prefix + "land_off_map": side["land_off_map"],
@@ -151,6 +167,24 @@ def paired(out, seed, prices, at_seconds=None):
     return [row(folder, seed, label, until, prices) for folder, label in zip(folders, POLICIES, strict=True)]
 
 
+def farm_report(rows):
+    """Pool sites and observations so a small farm doesn't count as much as a large one."""
+    missing = sum(r["granary_sites"] is None for r in rows)
+    if missing:
+        return f"no field records in {missing}/{len(rows)} games"
+
+    def total(key):
+        return sum(r[key] for r in rows)
+
+    sites, plots = total("granary_sites"), total("initial_plots")
+    built, staffed = total("built_farm_samples"), total("staffed_farm_samples")
+    mean = f"{plots / sites:.2f}" if sites else "n/a"
+    percent = f"{staffed / built:.1%}" if built else "n/a"
+    return (f"{plots} plots at {sites} sites ({mean} per site, {total('sites_7_plus')} with 7+, "
+            f"{total('sites_3_or_less')} with 0-3), {staffed}/{built} staffed ({percent}), "
+            f"{total('unfinished_farm_samples')} unfinished observations")
+
+
 def summarize(out, seeds, at_seconds=None):
     prices = exchange.prices()
     pairs = [paired(out, seed, prices, at_seconds) for seed in seeds]
@@ -162,7 +196,8 @@ def summarize(out, seeds, at_seconds=None):
             writer.writerows(pair)
     for label, rows in zip(POLICIES, zip(*pairs, strict=True), strict=True):
         print(label, dict(Counter(row["result"] for row in rows)), "Bronze", sum(r["bronze_ms"] is not None for r in rows))
-    for key in (*KEYS, "lost_land", "lost_boats", "land_combat_deaths", "land_off_map",
+        print(label, "farms", farm_report(rows))
+    for key in (*KEYS, "lost_land", "lost_boats", "land_combat_deaths", *DISTANCE_BANDS, "land_off_map",
                 "enemy_lost_citizens", "enemy_land_combat_deaths", "enemy_gathered", "enemy_strength",
                 "military_exchange", "net_advantage"):
         delta = [candidate[key] - control[key] for control, candidate in pairs]
