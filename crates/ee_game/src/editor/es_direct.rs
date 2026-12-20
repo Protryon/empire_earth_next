@@ -1192,7 +1192,8 @@ pub fn gt_player(index: u32, sim_world: &ee_sim::World) -> usize {
 pub fn gt_player_name_of(player: usize, out: EeScreensShimOut, sim_world: &ee_sim::World) {
     let owner = crate::ui_runtime::ui_objects::ui().map(|ui| ui.owner);
     out.0.extend_from_slice(
-        &owner.map(|_o| crate::civilization::profile::Text::Name.read(player as u64, sim_world)).unwrap_or_default(),
+        // port: a computer without a name of its own by its AI (Diplomacy's rows); the stored name stays
+        &owner.map(|_o| crate::gamecpp::shown_player_name(player, sim_world)).unwrap_or_default(),
     );
 }
 

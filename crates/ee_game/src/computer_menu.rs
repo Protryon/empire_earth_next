@@ -3,8 +3,8 @@
 
 use crate::cp_engine;
 
-/// A computer player's AI and difficulty (a lobby slot's options 6 and 7; the default: the lobby's plain computer,
-/// the classic at the game's difficulty).
+/// A computer player's AI and difficulty (a lobby slot's options 6 and 7; the default: the classic at the game's
+/// difficulty).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ComputerChoice {
     /// the AI: the lobby's engine choice (`EEGameOptionsPlayer::mEngine`: 0 the classic, 1 random, 2 + k the AI
@@ -19,7 +19,7 @@ pub struct ComputerChoice {
 pub struct ComputerAi {
     /// its engine choice ([`ComputerChoice::engine`])
     pub engine: u8,
-    /// its name (None: the classic, named by the menu's owner: the lobby's Computer, Diplomacy's player name)
+    /// its name (None: the classic: [`CLASSIC_NAME`], or Diplomacy's player with a name of its own)
     pub name: Option<String>,
     /// its difficulties in the menu's order (indices into gameoptions.yaml `difficulties`)
     pub difficulties: Vec<u8>,
@@ -68,6 +68,30 @@ pub fn label(ais: &[ComputerAi], engine: u8, classic: &str, difficulty: &str) ->
     format!("{} ({difficulty})", ai.unwrap_or(classic))
 }
 
+/// The classic's name wherever computers are told apart by their AI.
+pub const CLASSIC_NAME: &str = "Classic";
+
+/// An AI's short name by its id (None: an AI the manifest does not list).
+pub fn ai_name(id: &[u8]) -> Option<String> {
+    if cp_engine::choice_of(id)? == cp_engine::CHOICE_CLASSIC {
+        return Some(CLASSIC_NAME.into());
+    }
+    cp_engine::entry_by_id(id).map(|ai| String::from_utf8_lossy(&ai.name).into_owned())
+}
+
+/// A computer's name in the game's texts ([`ee_sim::world::game_hooks::SharedWorld::shown_name`]): one still called
+/// "Computer" by its AI `ai`, None for one with a name of its own or an AI the manifest does not list. The stored name
+/// stays: it is in the saves, the checksums and the statistics' numbering.
+pub fn shown_name(stored: &[u8], ai: &[u8]) -> Option<Vec<u8>> {
+    named_by_ai(stored).then(|| ai_name(ai).map(String::into_bytes)).flatten()
+}
+
+/// A computer without a name of its own: still called "Computer" (in the game's language).
+fn named_by_ai(stored: &[u8]) -> bool {
+    ee_base::util::strings::resource_string(ee_base::string_ids::IDS_COMPUTER as u16)
+        .is_some_and(|default| stored == default.as_bytes())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -89,9 +113,19 @@ mod tests {
 
     #[test]
     fn the_classic_is_named_by_the_menu_s_owner() {
-        assert_eq!(label(&menu(), 0, "Computer", "Hard"), "Computer (Hard)");
+        assert_eq!(label(&menu(), 0, CLASSIC_NAME, "Hard"), "Classic (Hard)");
         assert_eq!(label(&menu(), 0, "Napoleon", "Easy"), "Napoleon (Easy)");
         assert_eq!(label(&menu(), 3, "Computer", "Hard"), "Age of AI (Hard)");
         assert_eq!(label(&menu(), 9, "Computer", "Medium"), "Computer (Medium)", "an AI the menu does not offer");
+    }
+
+    /// Only a computer still called "Computer" takes its AI's name in the texts.
+    #[test]
+    fn a_computer_with_a_name_of_its_own_keeps_it() {
+        assert!(named_by_ai(b"Computer"));
+        assert!(!named_by_ai(b"Computer #2"));
+        assert!(!named_by_ai(b"Napoleon"));
+        assert!(!named_by_ai(b""));
+        assert_eq!(shown_name(b"Napoleon", b"classic_lua"), None);
     }
 }

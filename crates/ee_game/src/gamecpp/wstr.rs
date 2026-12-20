@@ -220,7 +220,7 @@ pub(crate) fn add_chat_game_line(text: P, name: P) {
 pub(crate) fn add_chat_player_line(pl: P, text: &[u8], sim_world: &ee_sim::World) {
     add_chat_line(
         super::pcolor(pl, sim_world),
-        &super::player_name(pl, sim_world),
+        &super::shown_player_name(pl, sim_world),
         text,
         ChatDuration::DisplayTimes(1),
         0,

@@ -67,8 +67,6 @@ const IDS_MSG_GAME: i64 = 31813;
 const IDS_COMPUTER_DIFFICULTY: i64 = 33177;
 /// port: "%s (computer): AI changed to %s (%s)"
 const IDS_COMPUTER_AI: i64 = 33178;
-/// "Computer": the classic's name in the computer menu (the lobby's)
-const IDS_COMPUTER: i64 = 30241;
 /// `kNames`: the tribute's resource names (food, wood, stone, gold, iron by resource 2..6)
 const RESOURCE_NAMES: [i64; 7] = [0, 0, 30116, 30117, 30118, 30119, 30120];
 
@@ -387,7 +385,7 @@ fn migration_slot_info(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mu
             format_into(
                 text.0,
                 &wstr::bytes(format.0),
-                &[&crate::gamecpp::player_name(world_player(index, sim_world), sim_world)],
+                &[&crate::gamecpp::shown_player_name(world_player(index, sim_world), sim_world)],
             );
             chat(text.0, 1);
         }
@@ -483,7 +481,7 @@ pub(super) fn announce_stance(pl: P, m: P, sim_world: &ee_sim::World) {
     res(&is_now, IDS_CHANGES_DIPLOMATIC_STANCE_TO);
     let stance = if get_i32(m, 2) == 0 { enemy.0 } else { ally.0 };
     let (name, is_now, stance) =
-        (crate::gamecpp::player_name(pl, sim_world), wstr::bytes(is_now.0), wstr::bytes(stance));
+        (crate::gamecpp::shown_player_name(pl, sim_world), wstr::bytes(is_now.0), wstr::bytes(stance));
     format_into(text.0, b"%s %s %s", &[&name, &is_now, &stance]);
     wstr::add_chat_player_line(pl, &wstr::bytes(text.0), sim_world);
 }
@@ -562,11 +560,11 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
     };
     let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
     let player_name =
-        if civilization.is_empty() { crate::gamecpp::player_name(player as P, sim_world) } else { civilization };
+        if civilization.is_empty() { crate::gamecpp::shown_player_name(player as P, sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
     let text = WStr::with_characters(0x400);
     if switched {
-        let ai_name = if choice == crate::cp_engine::CHOICE_CLASSIC { string(IDS_COMPUTER) } else { ai.name.clone() };
+        let ai_name = crate::computer_menu::ai_name(&ai.id).unwrap_or_default().into_bytes();
         format_into(text.0, &string(IDS_COMPUTER_AI), &[&player_name, &ai_name, &difficulty_name]);
     } else {
         format_into(text.0, &string(IDS_COMPUTER_DIFFICULTY), &[&player_name, &difficulty_name]);
@@ -831,10 +829,10 @@ pub fn msg_world_act(
             let text = WStr::with_characters(0x400);
             res(&you, if viewer == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if viewer == 1 {
-                let (you, to) = (wstr::bytes(you.0), crate::gamecpp::player_name(to_player as P, sim_world));
+                let (you, to) = (wstr::bytes(you.0), crate::gamecpp::shown_player_name(to_player as P, sim_world));
                 format_into(text.0, b"%s %s ", &[&you, &to]);
             } else {
-                let (from, you) = (crate::gamecpp::player_name(from as P, sim_world), wstr::bytes(you.0));
+                let (from, you) = (crate::gamecpp::shown_player_name(from as P, sim_world), wstr::bytes(you.0));
                 format_into(text.0, b"%s %s ", &[&from, &you]);
             }
             for resource in order {
@@ -855,7 +853,7 @@ pub fn msg_world_act(
             let text = new_str();
             let format = new_str();
             res(&format, IDS_PLAYER_HAS_RESIGNED_FROM_GAME);
-            format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::player_name(player as P, sim_world)]);
+            format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::shown_player_name(player as P, sim_world)]);
             chat_game_line(text.0);
         }
     }

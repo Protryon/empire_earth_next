@@ -34,6 +34,9 @@ impl Drop for HostRegistration {
     }
 }
 
+/// port: (stored name, AI id) -> the name a computer is shown by.
+pub type ComputerLabel = fn(&[u8], &[u8]) -> Option<Vec<u8>>;
+
 /// Independently synchronized records shared with the presentation thread.
 /// Each World has its own allocation. Ordered teardown can access these
 /// records while the unit arena is already borrowed.
@@ -67,6 +70,9 @@ pub struct SharedWorld {
     /// Never wait on it while borrowing the arena.
     pub ghost_units: std::sync::LazyLock<Arc<crate::app::ghosts::GhostPreview>>,
     pub sounds: Arc<crate::units::audio::Sounds>,
+    /// port: the game's name for a computer by its stored name and AI id (None: its stored name). Only for texts: the
+    /// stored name is in the saves and the checksums.
+    pub computer_label: std::sync::OnceLock<ComputerLabel>,
 }
 
 /// A manager can outlive the worker while releasing media. Its resources
@@ -87,6 +93,16 @@ pub struct EffectResources {
 }
 
 impl SharedWorld {
+    /// port: `player`'s name as texts show it: a computer without a name of its own by its AI.
+    pub fn shown_name(&self, player: &super::player::Player) -> Vec<u8> {
+        let stored = player.names.mName.bytes_vec();
+        #[cfg(not(test))]
+        if let Some(label) = self.computer_label.get().filter(|_| player.computer().is_some()) {
+            return label(&stored, &crate::ai::next_game::engine_ai_of(player)).unwrap_or(stored);
+        }
+        stored
+    }
+
     pub fn bind_host(&self, create: fn() -> usize, retire: fn(usize)) -> usize {
         self.host_world.get_or_init(|| HostRegistration { key: create(), retire }).key
     }
@@ -169,6 +185,7 @@ impl Default for SharedWorld {
             camera: Default::default(),
             minimap: Default::default(),
             ghost_units: Default::default(),
+            computer_label: Default::default(),
         }
     }
 }

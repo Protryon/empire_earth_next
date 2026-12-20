@@ -140,7 +140,9 @@ fn sample_snapshot() -> Snapshot {
         player_type_options: vec!["Open".into(), "Computer".into(), "Closed".into()],
         team_options: vec!["-".into(), "1".into(), "2".into(), "3".into(), "4".into()],
         citizens_options: (1..=20).map(|n| n.to_string()).collect(),
+        // (the choice 2 is the classic AI's own entry, not offered twice)
         engine_options: vec!["Classic".into(), "Random".into(), "Boom".into()],
+        engine_choices: vec![0, 1, 3],
         slots,
         combos,
         checks,
@@ -334,7 +336,7 @@ fn combo_toggle_and_select_updates_state_and_emits_lobby_combo() {
 
     assert_eq!(
         s.update(Message::SelectCombo(ComboId::Engine(1), 2)),
-        Some(Action::Select { choice: Choice::Engine(Seat::new(1).unwrap()), line: 2 })
+        Some(Action::Select { choice: Choice::Engine(Seat::new(1).unwrap()), line: 3 })
     );
     assert_eq!(s.snapshot.slots[1].engine, 2);
 }

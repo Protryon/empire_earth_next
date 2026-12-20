@@ -527,6 +527,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             // directory)
             let _ = enter_data_root();
             crate::cp_engine::load_manifest(&session.shared.log);
+            let _ = session.shared.computer_label.set(crate::computer_menu::shown_name);
             session.ai.configure_modules(crate::cp_engine::lua_modules());
             let empty = ee_base::ustring::UString::with_capacity(0);
             let (mut volume, mut directory) = (startup_path(false), startup_path(true));

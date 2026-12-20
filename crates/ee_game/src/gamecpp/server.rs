@@ -676,7 +676,7 @@ impl SessHost for session_objs::Frame {
         // Format the lobby line using the player's name.
         let (text, format, name) = (WStr::new(), WStr::new(), WStr::new());
         wstr::resource(format.0, text_id);
-        sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&super::player_name(player as P, sim_world))]);
+        sd::sprintf(text.0, &wstr::bytes(format.0), &[Arg::Text(&super::shown_player_name(player as P, sim_world))]);
         wstr::resource(name.0, SS_IDS_MSG_GAME);
         wstr::add_chat_game_line(text.0, name.0);
     }

@@ -443,7 +443,7 @@ impl crate::World {
             return;
         };
         self.outputs.push(Output::WonderStarted {
-            player: player.names.mName.bytes_vec(),
+            player: self.shared.shown_name(player),
             name_id: class.fields.mNameStringID,
         });
     }

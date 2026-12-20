@@ -348,6 +348,8 @@ pub struct Snapshot {
     pub team_options: Vec<String>,
     pub citizens_options: Vec<String>,
     pub engine_options: Vec<String>,
+    /// port: the engine choice of each line of `engine_options`
+    pub engine_choices: Vec<u32>,
     pub slots: Vec<PlayerSlot>,
     pub combos: Vec<OptionCombo>,
     pub checks: Vec<OptionCheck>,
@@ -409,8 +411,11 @@ impl Snapshot {
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
 
         let engine_count = rule(host, EE_SCREENS_LE_RULE_ENGINES, 0, sim_world);
+        // the classic AI's own entry plays the same computer as the choice 0, Classic: one line for both
+        let alias = crate::cp_engine::classic_alias().and_then(|c| u32::try_from(c).ok());
+        let engine_choices: Vec<u32> = (0..engine_count).filter(|&i| Some(i) != alias).collect();
         let engine_options: Vec<String> =
-            (0..engine_count).map(|i| utf8(host.text(LE_FORM_LOBBY, LobbyText::Engine(i), sim_world))).collect();
+            engine_choices.iter().map(|&i| utf8(host.text(LE_FORM_LOBBY, LobbyText::Engine(i), sim_world))).collect();
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
         for slot in 0..VISIBLE_SLOTS {
@@ -432,7 +437,9 @@ impl Snapshot {
             } else {
                 player_type_options.get(type_selected).cloned().unwrap_or_default()
             };
-            let engine = crate::lobby::players::engine_choice(p.r.engine, engine_count) as usize;
+            let engine = crate::lobby::players::engine_choice(p.r.engine, engine_count);
+            // (the alias: Classic's line)
+            let engine = engine_choices.iter().position(|&c| c == engine).unwrap_or(0);
             slots.push(PlayerSlot {
                 slot,
                 kind,
@@ -573,6 +580,7 @@ impl Snapshot {
             team_options,
             citizens_options,
             engine_options,
+            engine_choices,
             slots,
             combos,
             checks,
@@ -768,7 +776,10 @@ impl RandomMap {
             Message::SelectCombo(id, index) => {
                 self.open_combo = None;
                 let choice = id.choice()?;
-                let line = u32::try_from(index).ok()?;
+                let line = match id {
+                    ComboId::Engine(_) => *self.snapshot.engine_choices.get(index)?,
+                    _ => u32::try_from(index).ok()?,
+                };
                 match id {
                     ComboId::PlayerType(s) => self.snapshot.slots.get_mut(s)?.type_selected = index,
                     ComboId::Team(s) => self.snapshot.slots.get_mut(s)?.team = index,

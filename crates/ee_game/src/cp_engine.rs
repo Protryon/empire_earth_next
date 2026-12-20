@@ -206,6 +206,12 @@ pub fn by_choice(choice: u64) -> Option<usize> {
     (k < ais().len()).then_some(k)
 }
 
+/// port: the classic AI's own entry as a choice (2 + its entry): the same computer as choice 0, so a menu offers it
+/// once.
+pub fn classic_alias() -> Option<u64> {
+    classic().map(|k| CHOICE_FIRST_AI + k as u64)
+}
+
 /// `EECPAIByID`
 pub fn by_id(id: &[u8]) -> Option<usize> {
     manifest::find_id(ais(), id)
@@ -242,8 +248,8 @@ pub fn lobby_ais() -> Vec<(u64, &'static Entry)> {
     lobby_menu(ais(), classic())
 }
 
-/// port: the entries with "lobby_difficulties", each with its lobby choice: the classic first (choice 0, the lobby's
-/// Computer), then the others by name. The menu's order is its own: the choices (2 + k, saved with the game options of
+/// port: the entries with "lobby_difficulties", each with its lobby choice: the classic first (choice 0), then the
+/// others by name. The menu's order is its own: the choices (2 + k, saved with the game options of
 /// saved games and scenarios) keep the manifest's.
 fn lobby_menu(entries: &[Entry], classic: Option<usize>) -> Vec<(u64, &Entry)> {
     let mut others: Vec<usize> = (0..entries.len()).filter(|&k| Some(k) != classic).collect();
@@ -258,6 +264,9 @@ fn lobby_menu(entries: &[Entry], classic: Option<usize>) -> Vec<(u64, &Entry)> {
 
 /// `EECPEngineChoiceText`'s AI branch: the manifest entry a choice names, its lobby text (the id when it has none).
 pub fn choice_name(choice: u64) -> Option<Vec<u8>> {
+    if classic_alias() == Some(choice) {
+        return Some(crate::computer_menu::CLASSIC_NAME.into());
+    }
     by_choice(choice).and_then(|k| ais().get(k)).map(|e| e.name.clone())
 }
 

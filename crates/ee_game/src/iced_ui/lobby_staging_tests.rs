@@ -332,15 +332,7 @@ fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
     let labels: Vec<String> = menu.iter().map(|k| host.snapshot().slot_label(k)).collect();
     assert_eq!(
         labels,
-        [
-            "Computer (Easy)",
-            "Computer (Medium)",
-            "Computer (Hard)",
-            "Age of AI (Hard)",
-            "Boom (Easy)",
-            "Closed",
-            "Open"
-        ]
+        ["Classic (Easy)", "Classic (Medium)", "Classic (Hard)", "Age of AI (Hard)", "Boom (Easy)", "Closed", "Open"]
     );
 }
 
@@ -348,7 +340,7 @@ fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
 fn a_computer_the_menu_does_not_offer_shows_the_game_s_difficulty_and_steps_to_its_first() {
     let snap = Snapshot { computer_ais: computer_ais(), ..sample_host_snapshot(false, true) };
     // the sample game's difficulty is Hard
-    assert_eq!(snap.slot_label(&computer(0, None)), "Computer (Hard)");
+    assert_eq!(snap.slot_label(&computer(0, None)), "Classic (Hard)");
     assert_eq!(snap.slot_label(&computer(3, Some(0))), "Age of AI (Easy)");
     assert_eq!(snap.next_slot_kind(&computer(0, None)), computer(0, Some(0)));
     assert_eq!(snap.next_slot_kind(&computer(3, Some(0))), computer(0, Some(0)));

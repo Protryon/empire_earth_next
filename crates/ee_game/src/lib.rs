@@ -115,6 +115,7 @@ pub fn init_with_owner(
     let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));
     let (owner, session) = init_game(owner, log);
     crate::cp_engine::load_manifest(&session.shared.log);
+    let _ = session.shared.computer_label.set(computer_menu::shown_name);
     session.ai.configure_modules(cp_engine::lua_modules());
     (owner, session)
 }

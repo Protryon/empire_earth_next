@@ -436,6 +436,12 @@ pub fn player_name(pl: P, sim_world: &ee_sim::World) -> Vec<u8> {
     crate::civilization::profile::Text::Name.read(pl as u64, sim_world)
 }
 
+/// port: the player's name as the chat and the HUD show it: a computer without a name of its own by its AI (Classic,
+/// Original, Age of AI). [`player_name`] is the stored one ("Computer"), which the saves and the checksums hold.
+pub fn shown_player_name(pl: P, sim_world: &ee_sim::World) -> Vec<u8> {
+    sim_world.player_by_handle(pl as u64).map(|p| sim_world.shared.shown_name(p)).unwrap_or_default()
+}
+
 pub fn hp(op: O, p: P, a: &[i64]) -> P {
     h(op, p, a) as P
 }

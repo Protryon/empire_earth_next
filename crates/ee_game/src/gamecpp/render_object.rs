@@ -866,7 +866,7 @@ impl FillHost for GameFill<'_> {
         let bytes = if !p.is_human() && !p.civilization.mUnchanged {
             p.civilization.mName.bytes_vec()
         } else {
-            p.names.mName.bytes_vec()
+            self.0.shared.shown_name(p)
         };
         self.1 = Some(bytes);
     }

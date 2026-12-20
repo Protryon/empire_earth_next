@@ -964,14 +964,16 @@ impl Snapshot {
     }
 
     /// port: a computer as the slot list names it: the lobby's plain Computer, or with an AI menu
-    /// "<AI> (<difficulty>)" (the classic's AI is the lobby's Computer; no own difficulty: the game's).
+    /// "<AI> (<difficulty>)" (no own difficulty: the game's).
     fn computer_label(&self, computer: ComputerChoice) -> String {
         let t = &self.texts;
         if self.computer_ais.is_empty() {
             return t.slot_computer.clone();
         }
         let difficulty = computer.difficulty.map_or(self.settings.difficulty_idx, usize::from);
-        computer_menu::label(&self.computer_ais, computer.engine, &t.slot_computer, entry(&t.difficulties, difficulty))
+        let classic = computer.engine == ComputerChoice::default().engine;
+        let unnamed = if classic { computer_menu::CLASSIC_NAME } else { t.slot_computer.as_str() };
+        computer_menu::label(&self.computer_ais, computer.engine, unnamed, entry(&t.difficulties, difficulty))
     }
 
     /// The kinds the host's slot menu steps through (`UserNameCombo`'s order): open, each computer the menu offers
