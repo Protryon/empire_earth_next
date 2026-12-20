@@ -1,6 +1,7 @@
 //! The developer unit tool keeps the hidden lists' selections beside the class table.
 //! The game still supplies the class data, key state, map queries and messages.
 
+use crate::hud::main_form_fields::with_unit_hack_slot;
 use crate::hud::unit_hack::{HackKey, HackList, UnitHack, UnitHackHost};
 use crate::ui_host::game_cpp::Cpp;
 
@@ -8,6 +9,16 @@ use crate::ui_host::game_cpp::Cpp;
 pub(crate) struct UnitHackState {
     pub(crate) units: UnitHack,
     pub(crate) lists: UnitLists,
+}
+
+/// A nested call sees no active tool. Keep any replacement installed by a callback.
+pub(crate) fn with_hack<C: Cpp + ?Sized>(form: usize, c: &mut C, f: impl FnOnce(&UnitHack, &mut FormHost<'_, C>)) {
+    if let Some(mut state) = with_unit_hack_slot(form, Option::take).flatten() {
+        f(&state.units, &mut FormHost { player: 0, c, lists: &mut state.lists });
+        with_unit_hack_slot(form, |slot| {
+            slot.get_or_insert(state);
+        });
+    }
 }
 
 /// Rows retain their order in UnitHack::names and class_ids. Only a selection and a count
@@ -109,6 +120,42 @@ mod tests {
         let hack = UnitHack::new(&table);
         assert_eq!(hack.class_ids, [3]);
         assert_eq!(hack.names, [b"Arch\xffr".to_vec()]);
+    }
+
+    #[test]
+    fn activation_fills_the_ui_threads_tool_without_holding_the_slot_lock() {
+        use crate::ui_runtime::world_form;
+        let form = world_form::register_hud(
+            world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+            crate::sim_world::cell(),
+            Default::default(),
+        );
+        let address = form.get();
+        let mut state = Box::<UnitHackState>::default();
+        state.units.names.push(b"Market".to_vec());
+        state.units.class_ids.push(11);
+        assert_eq!(with_unit_hack_slot(address, |slot| slot.replace(state)), Some(None));
+        std::thread::spawn(move || {
+            let mut fake = Fake::default();
+            with_hack(address, &mut fake, |units, host| {
+                assert_eq!(with_unit_hack_slot(address, |slot| slot.is_none()), Some(true));
+                units.fill_combo_box(host);
+            });
+            assert!(fake.calls().is_empty());
+        })
+        .join()
+        .unwrap();
+        let mut fake = Fake::default();
+        with_hack(address, &mut fake, |units, host| {
+            assert_eq!(host.combo_selection(), Some(0));
+            units.load_unit_data(host);
+            with_unit_hack_slot(address, |slot| *slot = Some(Default::default()));
+        });
+        assert_eq!(fake.calls(), "uh_send_load(11)");
+        assert_eq!(with_unit_hack_slot(address, Option::take), Some(Some(Default::default())));
+        world_form::get(form).unwrap().unregister();
+        crate::hud::main_form_fields::remove_objects(address);
+        assert!(with_unit_hack_slot(address, |_| ()).is_none());
     }
 
     #[test]

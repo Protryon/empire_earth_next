@@ -23,6 +23,8 @@ pub(crate) struct RustMainGameForm {
     // The UI makes the edge scroll and sets its edges. CopyData updates it from the graphics thread.
     scroll: Mutex<crate::gamecpp::game_actions_cpp_host::GameAction>,
     shortcuts: Mutex<Option<Box<crate::input::hud_shortcuts::Groups>>>,
+    // The UI creates the developer tool. World activation fills its lists on another thread.
+    unit_hack: Mutex<Option<Box<crate::hud::unit_hack_calls::UnitHackState>>>,
     group: Mutex<Option<EEUIFMGMainGroup>>,
     pub(crate) group_key: AtomicUsize,
 }
@@ -41,6 +43,7 @@ impl RustMainGameForm {
             poll: Default::default(),
             scroll: Default::default(),
             shortcuts: Default::default(),
+            unit_hack: Default::default(),
             group: Default::default(),
             group_key: Default::default(),
         }
@@ -102,9 +105,18 @@ pub(crate) fn with_shortcuts<R>(
     Some(f(&mut shortcuts))
 }
 
+/// Keep the lock only for the transfer. The tool's callbacks may reenter or replace the HUD.
+pub(crate) fn with_unit_hack_slot<R>(
+    form: usize,
+    f: impl FnOnce(&mut Option<Box<crate::hud::unit_hack_calls::UnitHackState>>) -> R,
+) -> Option<R> {
+    let state = crate::ui_runtime::world_form::get_by_key(form)?;
+    let mut slot = state.hud.as_ref()?.unit_hack.lock().unwrap_or_else(|e| e.into_inner());
+    Some(f(&mut slot))
+}
+
 thread_local! {
-    // Actions and the debug tool belong to the UI thread. Simulation
-    // and render callbacks access the shared fields and group above.
+    // Only UI-thread actions live here.
     static OBJECTS: RefCell<BTreeMap<usize, Rc<RefCell<EeScreensMainFormObjects>>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
@@ -184,8 +196,6 @@ pub struct EeScreensMainFormFields {
 /// Actions owned by the HUD's UI thread.
 #[derive(Debug, Default)]
 pub struct EeScreensMainFormObjects {
-    /// the unit hack (a `Box` the form owns: ui14a_direct.rs)
-    pub(crate) mUnitHack: Option<Box<crate::hud::unit_hack_calls::UnitHackState>>,
     /// Each action slot holds the initial reference until released or replaced (the edge scroll's is shared:
     /// [`with_scroll`]).
     pub(crate) mMouseClick: crate::gamecpp::game_actions_cpp_host::GameAction,
@@ -502,7 +512,6 @@ mod tests {
     #[test]
     fn hud_starts_without_registered_actions() {
         let hud = EeScreensMainFormObjects::default();
-        assert!(hud.mUnitHack.is_none());
         for action in [&hud.mMouseClick, &hud.mLasso, &hud.mBuild, &hud.mCalamity] {
             assert_eq!(action.handle(), 0);
         }
@@ -515,7 +524,7 @@ mod tests {
         with_objects(key, |o| {
             remove_objects(key);
             assert!(with_objects(key, |_| ()).is_none());
-            assert!(o.mUnitHack.is_none());
+            assert_eq!(o.mBuild.handle(), 0);
         })
         .unwrap();
     }

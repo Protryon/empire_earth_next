@@ -552,9 +552,10 @@ def net_add_direct(g, name, address):
     g.note(f'LOBBY Direct Connect entries: {st.get("direct")}')
 
 
-# Launch settings from the original two-player exercise. The staging screen cycles each
-# combo with one click. The service reports the game's variant (Standard is 2).
+# Launch settings from the original two-player exercise. Only unit limit and variant
+# are reported in the game's units instead of the staging list's zero-based index.
 MP_SETTINGS = dict(map_size=1, resources=0, unit_limit=500, epoch_end=14, variant=2, wonders=3)
+MP_ROWS = dict(map_size=6, resources=5, unit_limit=24, epoch_end=16, variant=2, wonders=7)
 
 
 def wait_mp_settings(g):
@@ -562,19 +563,47 @@ def wait_mp_settings(g):
     fixture_game.wait_iced_synced(g, 'the multiplayer settings drawn')
 
 
+def mp_row(key, value):
+    if key == 'unit_limit':
+        return value // 50 - 1
+    if key == 'variant':
+        return value - 1
+    return value
+
+
+def mp_row_center(rect, height, count, current, target):
+    """LobbyCombo puts the list below when it fits, else above or on the roomier side."""
+    left, top, width, h = rect
+    line = max(h, 12)
+    below = height - top - h
+    full = line * count + 2
+    down = full <= below or (full > top and below >= top)
+    visible = min(count, max(1, ((below if down else top) - 2) // line))
+    first = min(current - visible // 2, count - visible) if current >= visible else 0
+    if not first <= target < first + visible:
+        raise RuntimeError(f'staging row {target} outside visible rows {first}..{first + visible - 1}')
+    y = top + h if down else max(0, top - visible * line - 2)
+    return left + width // 2, y + 1 + (target - first) * line + line // 2
+
+
 def configure_mp_capture(g):
     """Choose the same match on any initial defaults, using the host's actual staging controls."""
     state = g.wait_net(lambda s: MP_SETTINGS.keys() <= s.keys(), 'the LAN launch settings', 30)
     for key, target in MP_SETTINGS.items():
-        seen = set()
-        while state[key] != target:
-            previous = state[key]
-            if previous in seen:
-                raise RuntimeError(f'{key} cycled without reaching {target}')
-            seen.add(previous)
-            g.iclick(f'ws_{key}', f'cycle {key} towards {target}')
-            state = g.wait_net(lambda s: key in s and s[key] != previous, f'{key} changed from {previous}', 30)
-            fixture_game.wait_iced_synced(g, f'{key} drawn')
+        if state[key] == target:
+            continue
+        widget = f'ws_{key}'
+        g.iclick(widget, f'open {key}')
+        fixture_game.wait_iced_synced(g, f'{key} list drawn')
+        st = g.state()
+        rect = next((w['rect'] for w in st['iced'].values() if w['key'] == widget), None)
+        window = fixture_driver.window_state(g)['window']
+        if not rect or not window:
+            raise RuntimeError(f'cannot locate {widget} in the staging window')
+        x, y = mp_row_center(rect, window[1], MP_ROWS[key], mp_row(key, state[key]), mp_row(key, target))
+        fixture_game.lclick(g, st['form'], x, y, f'select {key} {target}')
+        state = g.wait_net(lambda s: s.get(key) == target, f'{key} set to {target}', 30)
+        fixture_game.wait_iced_synced(g, f'{key} drawn')
     wait_mp_settings(g)
 
 
