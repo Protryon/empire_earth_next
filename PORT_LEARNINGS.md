@@ -48563,3 +48563,15 @@ first, its stack walk can fault again before ASan can resolve the original acces
   leaving for a header. In a 1382×866 game with the 4× pack, the first bonus changed 0 of 744 sampled
   pixels before the fix and 704 after it. All 744 matched the original row again on leaving. The menu
   checks at both texture settings also bought and returned the bonus and recovered the same totals.
+
+## Upgrade availability on the unit panel (2026-12-20)
+
+- Revealing labels 32–40 restored the numbers. The tint was still missing because the HUD suppressed the
+  backdrop on every dynamic icon and status bar. The old `UpdateCost` trace in `hud/upgrade/golden.rs`
+  gives the rule. Show the form's 15% white face and a one-pixel border at three times that opacity when
+  `GetDisabled` is false. The purchase path checks stock and can explain a shortage. A full queue can
+  still be cancelled by right-clicking after the last available level loses its tint.
+- Read availability for the bound improvement on each HUD snapshot, independent of the pointer and help
+  text. A Primitive Tower has a range step and zero attack and health steps. Only range lit at `4+0`.
+  Spending 175 stone removed its highlight during research and it stayed off at `4+1`. A Clubman's
+  health bar and attribute icons lit when selected, including attack after one level with more to buy.

@@ -81,6 +81,10 @@ impl hud::HudHost for LiveHudHost<'_> {
         self.model.attr_icons(control)
     }
 
+    fn upgrade_available(&mut self, control: u32, sim_world: &mut ee_sim::World) -> bool {
+        self.model.improvement(control).is_some_and(|i| crate::hud::upgrade::hud_available(i, sim_world))
+    }
+
     fn unit_icon_bar(&mut self) -> hud::UnitIconBarSnapshot {
         let mut bar = std::mem::take(&mut self.model.icon_bar);
         for &index in &self.model.icon_selection.select_icons {

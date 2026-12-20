@@ -1129,7 +1129,7 @@ pub struct StatusBarDetail {
     pub icon_index: Option<usize>,
     /// `1` blue, `2` yellow, `3` green.
     pub color_code: u8,
-    /// `mEnabled`: whether the upgradeable button backdrop/border is shown.
+    /// `mEnabled`: whether this bar handles improvement clicks (garrisons do not).
     pub enabled: bool,
 }
 
@@ -1191,6 +1191,9 @@ pub trait HudHost {
     fn attr_icon_indices(&mut self, _control: u32) -> (Option<usize>, Option<usize>) {
         (None, None)
     }
+    fn upgrade_available(&mut self, _control: u32, _sim_world: &mut ee_sim::World) -> bool {
+        false
+    }
     /// Live selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
     fn unit_icon_bar(&mut self) -> UnitIconBarSnapshot {
         UnitIconBarSnapshot::default()
@@ -1246,6 +1249,8 @@ pub struct LiveControl {
     pub sprite_source: Option<u32>,
     pub blink_start: Option<u64>,
     pub attr_icons: (Option<usize>, Option<usize>),
+    /// Show the upgrade tint independently of input so a queued upgrade can still be cancelled.
+    pub upgrade_available: bool,
     pub status: Option<(i32, i32)>,
     pub status_detail: Option<StatusBarDetail>,
     pub help: String,
@@ -1371,6 +1376,8 @@ impl Snapshot {
             } else {
                 (None, None)
             };
+            let upgrade_available = (attr_icons.0.is_some() || status_detail.as_ref().is_some_and(|bar| bar.enabled))
+                && host.upgrade_available(ctl.index, sim_world);
             let help_id = match host.control_help_id(ctl.index) {
                 0 => ctl.help_id,
                 id => id,
@@ -1394,6 +1401,7 @@ impl Snapshot {
                 sprite_source: host.command_sprite(ctl.index),
                 blink_start: host.blink_start(ctl.index),
                 attr_icons,
+                upgrade_available,
                 status,
                 status_detail,
                 help,
@@ -1590,6 +1598,11 @@ fn status_icons(raw_textures: &mut HashMap<String, Rgba>) -> HashMap<usize, imag
     status_icons
 }
 
+// EEUIBUpgrade::UpdateCost draws the border at three times the face opacity.
+fn upgrade_border(face: Color) -> Color {
+    Color { a: (face.a * 3.0).min(1.0), ..face }
+}
+
 impl StatusBarDetail {
     pub(crate) fn widget(
         &self,
@@ -1607,7 +1620,7 @@ impl StatusBarDetail {
         };
         let icon = self.icon_index.and_then(|i| icons.get(&i).cloned());
         let bar_text_size = (11.5 * scale_y).round().max(9.0);
-        HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
+        HudStatusBar::new(frac, fill_color, track_color, upgrade_border(track_color))
             .icon(icon)
             .show_backdrop(false)
             .values(self.value_top.clone(), self.value_bottom.clone(), font, bar_text_size, text_color)
@@ -2328,7 +2341,10 @@ impl HudScreen {
                     };
                     let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
                     let key = probe_key_for_control(live_ctl.index);
-                    let backdrop = if live_ctl.attr_icons.0.is_some() { None } else { def.backdrop.map(rgba_color) };
+                    let backdrop = def
+                        .backdrop
+                        .map(rgba_color)
+                        .filter(|_| live_ctl.attr_icons.0.is_none() || live_ctl.upgrade_available);
                     let ctl_index = live_ctl.index;
                     let mut btn = SpriteButton::new(key)
                         .face_opacity(self.button_opacity(live_ctl))
@@ -2340,6 +2356,9 @@ impl HudScreen {
                         .disabled(live_ctl.disabled)
                         .allow_cancel(live_ctl.queue_count > 0)
                         .on_click(move |click| Message::ControlClicked(ctl_index, click));
+                    if let Some(face) = backdrop.filter(|_| live_ctl.upgrade_available) {
+                        btn = btn.border(upgrade_border(face), def.border_width);
+                    }
                     if live_ctl.queue_count > 0 {
                         btn = btn.count_label(format!("{}", live_ctl.queue_count), font, text_size);
                     }
@@ -2355,13 +2374,15 @@ impl HudScreen {
                 ControlRole::StatusBar => {
                     let track_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(28, 28, 28, 0.8));
                     if let Some(d) = &live_ctl.status_detail {
-                        let mut bar = d.widget(
-                            &self.assets.status_icons,
-                            self.assets.font_regular,
-                            scale_y,
-                            track_color,
-                            text_color,
-                        );
+                        let mut bar = d
+                            .widget(
+                                &self.assets.status_icons,
+                                self.assets.font_regular,
+                                scale_y,
+                                track_color,
+                                text_color,
+                            )
+                            .show_backdrop(live_ctl.upgrade_available);
                         if !text_clips.is_empty() {
                             bar = bar.clip_text_outside(text_clips.clone());
                         }
