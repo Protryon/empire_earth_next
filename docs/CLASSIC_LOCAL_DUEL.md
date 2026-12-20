@@ -135,6 +135,30 @@ CSV retains the records available for the other games.
 See [the simulator checks](CLASSIC_HOME_DEFENSE.md#reproduce-the-checks)
 for fixed locations and a test of Classic's relocation decisions.
 
+## Check where citizens died
+
+```sh
+python3 -I tools/game_log.py ~/game-2.log --citizen-losses --json /tmp/defense.json
+```
+
+`--citizen-losses` groups land citizens killed by other players in the
+AI trace. It excludes boats, animals as killers, self-kills and removals
+without a killer. Only seats that write death traces can appear, so the
+human player's losses may only be available in the ordinary game samples.
+
+Each group shows the killing units and how many citizens had a move order
+at death. The trace records the current order in `now` and the order
+at the first hit in `doing`. A move could be an evacuation, a return to
+work or another trip. The distance is the integer tile distance from the
+current town. Missing or invalid locations stay in a separate group.
+
+The JSON keeps the individual events under `citizen_losses`, including
+game time in milliseconds, seats, killer class, current order and any
+valid coordinates. `citizen_loss_summary` gives the counts per seat and
+distance band. The bands match the `land_combat_*` columns below. The
+log report covers the whole file. The duel comparison stops at each
+pair's shared sample.
+
 ## Compare two openings across maps
 
 Use one control and one candidate per seed. Both play slot one from Prehistoric, since a Copper checkpoint would omit the choices under test. A specific seat and civilization are the subject of this comparison. For the ordinary two-seat tournament see [the screening protocol](CLASSIC_SCREEN.md).

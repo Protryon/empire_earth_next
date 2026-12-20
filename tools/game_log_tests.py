@@ -13,6 +13,57 @@ import game_log
 
 
 class LogTests(unittest.TestCase):
+    def test_citizen_losses_keep_killer_and_action_at_death_per_seat(self):
+        with tempfile.TemporaryDirectory() as root:
+            log, out = Path(root) / "game.log", Path(root) / "report.json"
+            log.write_text(
+                "EE-AI 10 p2 next next.death unit=citizen x=4 y=9 d=0 killer=1:spear:s doing=gold now=move\n"
+                "EE-AI 20 p2 next next.death unit=citizen x=0 y=8 d=12 killer=1:spear:s doing=move now=farm\n"
+                "EE-GAME 21 p1 note text=check defense\n"
+                "EE-AI 25 p11 cp unit.death unit=citizen x=2 y=2 d=24 killer=2:spear:s\n"
+                "EE-AI 30 p2 next next.death unit=citizen x=1 y=2 d=13 killer=11:galley:n now=move\n"
+                "EE-AI 40 p2 next next.death unit=citizen x=1 y=2 d=25 killer=11:galley:n now=idle\n"
+                "EE-AI 50 p2 next next.death unit=citizen x=-1 y=2 d=3 killer=1:citizen:c\n"
+                "EE-AI 60 p2 next next.death unit=citizen killer=1:citizen:c now=move\n"
+            )
+            args = ["game_log", str(log), "--citizen-losses", "--fields", "--json", str(out)]
+            with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(game_log.main(), 0)
+            report, = json.loads(out.read_text())
+        self.assertEqual(report["notes"][0]["text"], "check defense")
+        self.assertIn("p2 lost 6 land citizens", stdout.getvalue())
+        self.assertIn("0–12 tiles from town, 2 killed, 1 moving", stdout.getvalue())
+        self.assertIn("1 with unknown action", stdout.getvalue())
+        losses = report["citizen_losses"]
+        self.assertEqual([e["ms"] for e in losses], [10, 20, 25, 30, 40, 50, 60])
+        self.assertEqual((losses[3]["killer_player"], losses[3]["d"]), (11, 13))
+        self.assertNotIn("x", losses[5])
+        summary = report["citizen_loss_summary"]
+        self.assertEqual(summary["11"]["bands"]["land_combat_13_24"]["unknown_action"], 1)
+        self.assertEqual(summary["2"]["killers"], {"spear": 2, "galley": 2, "citizen": 2})
+        self.assertEqual([v["total"] for v in summary["2"]["bands"].values()], [2, 1, 1, 2])
+        early = game_log.citizen_loss_summary(losses, 2, 30)
+        self.assertEqual((early["total"], early["moving"]), (3, 2))
+
+    def test_only_complete_other_player_kills_in_ai_trace(self):
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / "game.log"
+            log.write_text(
+                "EE-GAME 10 p2 chat text=next.death unit=citizen killer=1:spear:s\n"
+                "EE-AI 11 p2 next next.print next.death unit=citizen killer=1:spear:s\n"
+                "EE-AI 12 p2 next next.death unit=boat killer=1:galley:n\n"
+                "EE-AI 13 p2 next next.death unit=citizen killer=0:wolf:o\n"
+                "EE-AI 14 p2 next next.death unit=citizen killer=2:spear:s\n"
+                "EE-AI 15 p2 next next.death unit=citizen x=-10000 y=-10000 d=14195 killer=-1:-:-\n"
+                "EE-AI 16 p2 next next.death unit=citizen killer=1:spear:"
+            )
+            losses = []
+            _, _, _, _, _, count, chat = game_log.read(log, citizen_losses=losses)
+        self.assertEqual((count, len(chat), losses), (6, 1, []))
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            game_log.print_citizen_losses({})
+        self.assertIn("No land citizen kills", stdout.getvalue())
+
     def test_replants_and_staffing_are_distinct_and_keep_both_seats(self):
         with tempfile.TemporaryDirectory() as root:
             log = Path(root) / "game.log"
@@ -87,6 +138,8 @@ class LogTests(unittest.TestCase):
                 self.assertEqual(game_log.main(), 0)
             report, = json.loads(out.read_text())
             self.assertIn("00:01.500", stdout.getvalue())
+            self.assertNotIn("citizen_loss_summary", report)
+            self.assertNotIn("citizen_losses", report)
             self.assertEqual(report["head"]["seed"], "888")
             self.assertEqual(report["notes"][0]["text"], "check mill → north")
             self.assertEqual(report["chat"][0]["ms"], 1234)

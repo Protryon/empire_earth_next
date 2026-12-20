@@ -1,7 +1,8 @@
 """Summarise a game log (ee/EEGameLog.h: <data root>/Logs/game-*.log, written by every game unless config.yaml's
 debug: game_log is false), for the human and the computer players alike.
 
-  python -I tools/game_log.py [LOG ...] [--every MIN] [--data ROOT] [--json OUT] [--around SECONDS] [--fields]
+  python -I tools/game_log.py [LOG ...] [--every MIN] [--data ROOT] [--json OUT]
+                             [--around SECONDS] [--fields] [--citizen-losses]
 
 With no LOG, the newest log under --data's Logs (default: data/, then build/boot/windowed_f) is read. Per player: who
 it is (human or computer, the AI's personality, cheats and engine), the minute it reached every epoch, and a timeline every
@@ -22,6 +23,11 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 GRANARY_PLAN = re.compile(
     r"EE-AI (\d+) p(\d+) \S+ next\.print classic_lua granary\.site x=(\d+) y=(\d+) plots=(\d+)(?:\s|$)"
 )
+CITIZEN_DEATH = re.compile(
+    r"EE-AI (\d+) p(\d+) (?:next next|cp unit)\.death unit=citizen(?: \S+)*? killer=(\d+):([^:\s]+):[^:\s]+(?:\s|$)"
+)
+DEATH_LOCATION = re.compile(r" x=(-?\d+) y=(-?\d+) d=(-?\d+)\b")
+DISTANCE_BANDS = ("land_combat_0_12", "land_combat_13_24", "land_combat_25_plus", "land_combat_unlocated")
 
 
 # the first player colours (Data/db/dbcolortable.csv labels; read from the data when it is at hand)
@@ -79,7 +85,18 @@ def path_lines(path):
         yield from stream
 
 
-def read(path, notes=None, fields=None):
+def death_location(event):
+    """The trace rounds down distance to the current town. Keep missing locations separate."""
+    match = DEATH_LOCATION.search(event)
+    if not match:
+        return dict(band=DISTANCE_BANDS[-1])
+    x, y, d = map(int, match.groups())
+    if min(x, y, d) < 0:
+        return dict(band=DISTANCE_BANDS[-1])
+    return dict(x=x, y=y, d=d, band=DISTANCE_BANDS[0 if d <= 12 else 1 if d <= 24 else 2])
+
+
+def read(path, notes=None, fields=None, citizen_losses=None):
     players, samples, epochs = {}, collections.defaultdict(list), collections.defaultdict(dict)
     head, end, ai_lines, chats = {}, None, 0, []
     plans = {}
@@ -89,6 +106,12 @@ def read(path, notes=None, fields=None):
             if fields is not None and "granary.site" in line and (plan := GRANARY_PLAN.match(line)):
                 t, p, x, y, plots = map(int, plan.groups())
                 plans[p, x, y] = t, plots
+            if citizen_losses is not None and "death unit=citizen " in line and (loss := CITIZEN_DEATH.match(line)):
+                t, p, killer = map(int, loss.group(1, 2, 3))
+                if p and killer and killer != p:
+                    # doing= describes the first hit. Only now= identifies the action at death.
+                    citizen_losses.append(dict(ms=t, player=p, killer_player=killer, killer_class=loss[4],
+                                               now=kv(line).get("now") or "unknown", **death_location(line)))
             continue
         m = re.match(r"EE-GAME (\d+) p(\d+) (\w+) ?(.*)", line)
         if not m:
@@ -129,6 +152,31 @@ def read(path, notes=None, fields=None):
         elif ev == "end":
             end = t
     return head, players, samples, epochs, end, ai_lines, chats
+
+
+def citizen_loss_summary(events, player, until_ms=None):
+    """Count land citizen kills by other players in the available AI trace."""
+    def counts(rows):
+        return dict(total=len(rows), moving=sum(e["now"] == "move" for e in rows),
+                    unknown_action=sum(e["now"] in ("?", "unknown") for e in rows),
+                    killers=dict(collections.Counter(e["killer_class"] for e in rows).most_common()))
+
+    losses = [e for e in events if e["player"] == player and (until_ms is None or e["ms"] <= until_ms)]
+    bands = {key: counts([e for e in losses if e["band"] == key]) for key in DISTANCE_BANDS}
+    return dict(**counts(losses), bands=bands)
+
+
+def print_citizen_losses(summaries):
+    if not summaries:
+        print("No land citizen kills by other players found in the AI trace.")
+    for player, summary in summaries.items():
+        print(f"p{player} lost {summary['total']} land citizens to other players in the AI trace.")
+        for band, label in zip(DISTANCE_BANDS, ("0–12 tiles", "13–24 tiles", "25+ tiles", "unknown distance")):
+            row = summary["bands"][band]
+            if row["total"]:
+                killers = ", ".join(f"{name} {n}" for name, n in row["killers"].items())
+                missing = f", {row['unknown_action']} with unknown action" if row["unknown_action"] else ""
+                print(f"  {label} from town, {row['total']} killed, {row['moving']} moving{missing}. Killed by {killers}.")
 
 
 def field_summary(events, player, until_ms=None):
@@ -180,6 +228,8 @@ def main():
     ap.add_argument("--data", type=pathlib.Path)
     ap.add_argument("--json", type=pathlib.Path)
     ap.add_argument("--fields", action="store_true", help="show Granary previews, actual plantings and farm staffing")
+    ap.add_argument("--citizen-losses", action="store_true",
+                    help="group land citizen kills in the AI trace by town distance, movement and killer")
     ap.add_argument("--around", type=int, metavar="SECONDS",
                     help="include raw AI decisions, orders and samples around chats and local notes")
     a = ap.parse_args()
@@ -197,12 +247,18 @@ def main():
     for path in logs:
         notes = []
         fields = []
-        head, players, samples, epochs, end, ai_lines, chats = read(path, notes, fields if a.fields else None)
+        losses = [] if a.citizen_losses else None
+        head, players, samples, epochs, end, ai_lines, chats = read(path, notes, fields if a.fields else None, losses)
         last = max((s[-1][0] for s in samples.values() if s), default=0)
         print(f"== {path.name}: map {head.get('map', '?')} size {head.get('size', '?')} difficulty {head.get('difficulty', '?')}, "
               f"{last / 60000:.1f} game minutes{'' if end is not None else ' (no end line: the game was still running or crashed)'}"
               f", {ai_lines} AI trace lines")
         record = dict(log=str(path), head=head, players={}, ai_lines=ai_lines)
+        if losses is not None:
+            record["citizen_losses"] = losses
+            record["citizen_loss_summary"] = {p: citizen_loss_summary(losses, p)
+                                              for p in sorted({e["player"] for e in losses})}
+            print_citizen_losses(record["citizen_loss_summary"])
         if a.fields:
             print_fields(fields)
             record["fields"] = fields

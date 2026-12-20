@@ -22,8 +22,7 @@ import tech_audit
 
 POLICIES = ("control", "candidate")
 TRACE = re.compile(r"EE-AI (\d+) p([12]) (.*)")
-DEATH_LOCATION = re.compile(r" x=(-?\d+) y=(-?\d+) d=(-?\d+)\b")
-DISTANCE_BANDS = ("land_combat_0_12", "land_combat_13_24", "land_combat_25_plus", "land_combat_unlocated")
+DISTANCE_BANDS = duel.game_log.DISTANCE_BANDS
 COPPER_COUNTS = ("copper_plus_samples", "no_strength_samples", "no_workers_samples",
                  "low_metal_samples", "no_strength_low_metal_samples")
 TRAIN = re.compile(r"next next.cmd train n=\d+ a=(\d+) .*?\bresult=ok\b")
@@ -45,14 +44,7 @@ def opening_orders():
 
 
 def death_distance(event):
-    """The trace rounds down distance to the current town. Keep missing locations separate."""
-    match = DEATH_LOCATION.search(event)
-    if not match:
-        return DISTANCE_BANDS[-1]
-    x, y, d = map(int, match.groups())
-    if min(x, y, d) < 0:
-        return DISTANCE_BANDS[-1]
-    return DISTANCE_BANDS[0 if d <= 12 else 1 if d <= 24 else 2]
+    return duel.game_log.death_location(event)["band"]
 
 
 def count_action(side, time, action, arg):
