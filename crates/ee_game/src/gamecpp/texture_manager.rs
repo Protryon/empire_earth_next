@@ -31,6 +31,7 @@ impl Manager {
         // GE holds its own reference to the startup path. It loads through the texture pack the settings ask for
         // (EESetTextureResolution's).
         let pack = super::preferences::settings_texture_pack();
+        ee_render::renderer::texture_pack_log::set_pack(&pack);
         let manager = OwnedManager::new(path.as_ref(), pack);
         Arc::new(Self { graphics, manager: Some(manager), access: Mutex::new(path) })
     }
