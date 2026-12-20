@@ -12,12 +12,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import copper
 import pair
 import path_bench
+import path_screen
 from raids import metrics
 
 
 MAPS = {"sea": ("Small Islands", 10), "space": ("Planets Earth", 14)}
 FIELDS = ("naval_tasks", *metrics.HELM_FIELDS, "low_progress_naval_tasks",
           "naval_worker_kills", "naval_boat_kills")
+STEERING = ("moving_samples", "inward", "reverse", "near_pairs", "close_cross", "split", "split_close_goals")
+SEARCH = ("calls", "steps", "repeat_steps", "late_steps")
 
 
 def play(args, arm):
@@ -52,6 +55,16 @@ def sample(folder, run, domain, seconds):
         counts.update({k: row[k] for k in FIELDS})
     trips = [dict(r, seed=run["seed"]) for r in path_bench.trips(base.with_suffix(".csv"))
              if r["domain"] == domain]
+    steering, _ = path_screen.fleets(path_bench.frames(base.with_suffix(".csv")))
+    counts.update(steering[domain])
+    # The search log covers the whole match, including the other domains.
+    # Keep old captures usable without reporting partial sums as totals.
+    search = base.with_suffix(".search")
+    if search.is_file():
+        profile = path_screen.profile(search, game["game_ms"] * .75)
+        counts.update({k: profile[k] for k in SEARCH})
+    else:
+        counts["missing_search_logs"] += 1
     return counts, trips
 
 
@@ -94,7 +107,9 @@ def summarize(arm, domain, seed, counts, trips):
                 most_idle_endings_per_unit=max(idle.values(), default=0),
                 motionless_idle=len(motionless),
                 motionless_idle_units=len({(r["seed"], r["unit"]) for r in motionless}),
-                **idle_retries(trips), **path_bench.metrics(trips))
+                **idle_retries(trips), **path_bench.metrics(trips),
+                **{k: counts[k] for k in STEERING}, **path_screen.steering_rates(counts),
+                **{"match_" + k: None if counts["missing_search_logs"] else counts[k] for k in SEARCH})
 
 
 def rows(args):
