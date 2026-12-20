@@ -8,6 +8,7 @@ import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import csv
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -16,21 +17,39 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import exchange
 import local_duel as duel
+import pilot_metrics
+import tech_audit
 
 POLICIES = ("control", "candidate")
 TRACE = re.compile(r"EE-AI (\d+) p([12]) (.*)")
+TRAIN = re.compile(r"next next.cmd train n=\d+ a=(\d+) .*?\bresult=ok\b")
+FIRST_ORDER = {"inf02_spearman": "first_spear_ms", "s02_fishing_boat_stone": "first_boat_ms"}
 KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "army", "strength", "towers",
         "buildings", "lost_citizens", "lost_army", "lost_buildings", "food", "wood", "stone", "gold", "iron")
 
 
-def losses(path, end, samples, prices):
-    """Use the exact EE-GAME sample time for both income and replacement costs."""
+@cache
+def opening_orders():
+    return {tech: FIRST_ORDER[name] for tech, (name, _) in tech_audit.read_tree().items() if name in FIRST_ORDER}
+
+
+def events(path, end, samples, prices):
+    """Use the exact EE-GAME sample time for orders, deposits and replacement costs."""
     sides = {1: Counter(), 2: Counter()}
     for line in duel.game_log.path_lines(path):
         if not (event := TRACE.match(line)) or int(event[1]) > end:
             continue
-        if death := exchange.DEATH.match(event[3]):
-            side, name = sides[int(event[2])], death[1]
+        side, msg = sides[int(event[2])], event[3]
+        if msg.startswith("- deposit "):
+            side["deposits"] += 1
+            pilot_metrics.count_metal_load(side, msg)
+        elif msg.startswith("next next.print classic_lua spear.party "):
+            side.setdefault("first_party_ms", int(event[1]))
+        elif train := TRAIN.match(msg):
+            if key := opening_orders().get(int(train[1])):
+                side.setdefault(key, int(event[1]))
+        elif death := exchange.DEATH.match(msg):
+            name = death[1]
             exchange.charge(side, name, prices)
             if name in ("citizen", "boat"):
                 side["lost_" + name] += 1
@@ -64,7 +83,7 @@ def row(folder, seed, policy, until, prices):
     report = duel.copper.read_result(folder)
     _, _, series, epochs = duel.read(folder / "game.log")
     samples = {i: series[i][until] for i in (1, 2)}
-    sides = losses(folder / "game.log", samples[1]["ms"], samples, prices)
+    sides = events(folder / "game.log", samples[1]["ms"], samples, prices)
     data = dict(seed=seed, policy=policy, seconds=until * 30, end_ms=report["game_ms"], result=outcome(report))
     for i, prefix in ((1, ""), (2, "enemy_")):
         for key in (*KEYS, "gatherer_minutes", "income_per_gatherer_minute"):
@@ -72,6 +91,10 @@ def row(folder, seed, policy, until, prices):
         for epoch, label in enumerate(("stone", "copper", "bronze"), 1):
             data[prefix + label + "_ms"] = epochs[i].get(epoch)
         side = sides[i]
+        for key in (*FIRST_ORDER.values(), "first_party_ms"):
+            data[prefix + key] = side.get(key)
+        for key in pilot_metrics.DEPOSITS:
+            data[prefix + key] = side[key] if side["deposits"] else None
         data.update({prefix + "lost_land": side["lost_citizen"], prefix + "lost_boats": side["lost_boat"],
                      prefix + "land_combat_deaths": side["land_combat_deaths"],
                      prefix + "land_off_map": side["land_off_map"],

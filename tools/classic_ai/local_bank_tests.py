@@ -53,6 +53,26 @@ class LocalBankTests(unittest.TestCase):
             self.assertEqual((row["worker_cost"], row["military_cost"], row["support_cost"]), (100, 92, 150))
             self.assertEqual((row["military_exchange"], row["net_advantage"]), (92, -38))
 
+    def test_opening_orders_and_mine_bonuses_use_the_shared_interval(self):
+        with (self.trial / "game.log").open("a") as f:
+            f.write("EE-AI 110 p1 next next.cmd train n=1 a=2024 b=1 result=refused\n"
+                    "EE-AI 120 p1 next next.cmd train n=1 a=2024 b=1 result=ok\n"
+                    "EE-AI 125 p1 next next.cmd train n=1 a=2024 b=1 result=ok\n"
+                    "EE-AI 160 p2 next next.cmd train n=1 a=2000 b=1 result=ok\n"
+                    "EE-AI 170 p1 next next.print classic_lua spear.party n=7 x=4 y=8\n"
+                    "EE-AI 180 p1 - deposit unit=1 res=6 carried=15 amount=19 bonus=0.250 store=2\n"
+                    "EE-AI 240 p1 - deposit unit=2 res=4 carried=15 amount=19 bonus=0.250 store=3\n"
+                    "EE-AI 30000 p1 - deposit unit=3 res=5 carried=15 amount=15 bonus=0.000 store=3\n"
+                    "EE-AI 31000 p1 - deposit unit=1 res=6 carried=15 amount=19 bonus=0.250 store=2\n"
+                    "EE-AI 32000 p1 next next.cmd train n=1 a=2000 b=1 result=ok\n")
+        base, row = bank.paired(self.root, 7, self.prices)
+        self.assertIsNone(base["metal_loads"])
+        self.assertIsNone(row["enemy_metal_loads"])
+        self.assertEqual((row["first_spear_ms"], row["first_boat_ms"], row["first_party_ms"]), (120, None, 170))
+        self.assertEqual(row["enemy_first_boat_ms"], 160)
+        self.assertEqual((row["metal_loads"], row["bonus_loads"]), (2, 1))
+        self.assertEqual((row["iron_carried"], row["iron_credited"], row["gold_credited"]), (15, 19, 15))
+
     def test_split_combat_and_off_map_removals_without_discarding_costs(self):
         log = self.trial / "game.log"
         line = "next.death unit=citizen"

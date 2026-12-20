@@ -23,6 +23,15 @@ def own_copper(epochs, start):
     return start if epochs[2] == epochs[0] else epochs[2]
 
 
+def count_metal_load(counts, msg):
+    if load := DEPOSIT.match(msg):
+        resource = "gold" if load[1] == "5" else "iron"
+        counts[resource + "_carried"] += int(load[2])
+        counts[resource + "_credited"] += int(load[3])
+        counts["metal_loads"] += 1
+        counts["bonus_loads"] += float(load[4]) > 0
+
+
 def inspect(lines, seat, start, end, tree, deposits, copper_ms=None):
     counts = Counter()
     for line in lines:
@@ -54,10 +63,6 @@ def inspect(lines, seat, start, end, tree, deposits, copper_ms=None):
             counts["towns_last"] = n
         elif income := hospital.INCOME.match(msg):
             counts["miner_samples"] += sum(map(int, income[2].split("/")[3:5]))
-        elif deposits and (load := DEPOSIT.match(msg)):
-            resource = "gold" if load[1] == "5" else "iron"
-            counts[resource + "_carried"] += int(load[2])
-            counts[resource + "_credited"] += int(load[3])
-            counts["metal_loads"] += 1
-            counts["bonus_loads"] += float(load[4]) > 0
+        elif deposits:
+            count_metal_load(counts, msg)
     return {k: counts[k] for k in (MEASURES + DEPOSITS if deposits else MEASURES)}
