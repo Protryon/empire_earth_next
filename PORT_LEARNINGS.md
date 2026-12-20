@@ -48596,3 +48596,11 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - On Small Islands a citizen built a dock and the dock rallied to a fish school outside its sight.
   The new fishing raft inherited the gather goal, reached the school and took ten food. Open water
   and unexplored terrain still gave location orders. A second school in explored fog also worked.
+
+## Gameplay shortcuts during chat (2026-12-20)
+
+- A comma has a physical scan code even when the iced adapter has no logical name for it. The text
+  event reached chat, but throwing away the physical event before routing let it reach idle-military
+  selection too. The same happened for period and follow. Emit `Key::Unidentified` for these physical
+  keys so the focused input or top dialog can consume them. The separate text event still carries
+  the character once. The HUD keeps its shortcuts in play.

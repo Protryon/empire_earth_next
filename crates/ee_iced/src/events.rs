@@ -37,9 +37,9 @@ pub fn modifiers(platform: platform::Modifiers) -> Modifiers {
 }
 
 /// A window event as iced's: mouse buttons and the wheel, keys, committed text and the input method's
-/// composition, and the window's keyboard focus (a focused text input stops blinking). `None` for every other
-/// event: pointer motion (the cursor is the game's), unmapped keys, empty commits, and a resize (the screens are
-/// laid out at the frame's size).
+/// composition, and the window's keyboard focus (a focused text input stops blinking). Ignores pointer motion
+/// (the cursor is the game's), keys without a scan code or recognized virtual key, empty commits, and a resize
+/// (the screens are laid out at the frame's size).
 pub fn to_iced(event: &platform::Event) -> Option<Event> {
     use platform::Event as E;
     Some(match event {
@@ -103,12 +103,17 @@ fn virtual_key(vk: u32) -> Option<Key> {
     Some(Key::Named(named))
 }
 
-/// A key press or release as iced's; `None` for an unmapped key.
+/// Route physical keys even when the logical key is unknown. Otherwise typing a comma in chat
+/// also selects an idle military unit on the HUD.
 ///
 /// `text` is left `None` on `KeyPressed` because the platform delivers typed characters separately as
 /// [`platform::Event::Text`].
 fn key_event(input: &KeyEvent, pressed: bool) -> Option<Event> {
-    let key = virtual_key(input.virtual_key)?;
+    let key = match virtual_key(input.virtual_key) {
+        Some(key) => key,
+        None if input.scan_code != 0 => Key::Unidentified,
+        None => return None,
+    };
     let mods = modifiers(input.modifiers);
     let modified_key = match &key {
         Key::Character(c) if mods.shift() => Key::Character(SmolStr::from(c.to_uppercase())),

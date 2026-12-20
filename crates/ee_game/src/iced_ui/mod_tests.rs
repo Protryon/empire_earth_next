@@ -305,6 +305,24 @@ fn cjk_host_fallback_fonts_are_explicitly_recorded_and_distinguishable_from_buil
 }
 
 #[test]
+fn punctuation_typed_in_chat_does_not_select_idle_military_or_follow_units() {
+    use ee_base::plat_ui::event::{Event as Platform, KeyEvent, Modifiers};
+
+    // Comma and period are also gameplay shortcuts. The platform sends their text separately.
+    for (scan_code, virtual_key, text) in [(0x33, 0xbc, ","), (0x34, 0xbe, ".")] {
+        let key = KeyEvent { scan_code, virtual_key, modifiers: Modifiers::empty(), repeat: false };
+        for physical in [Platform::KeyDown(key), Platform::KeyUp(key)] {
+            let event = ee_iced::events::to_iced(&physical).expect("route the physical key before its text");
+            assert!(key_route(true, false, ScreenId::ChatInput.is_model_backed(), &event).consume);
+            assert!(key_route(true, true, false, &event).consume);
+            assert!(!key_route(true, false, ScreenId::Hud.is_model_backed(), &event).consume);
+        }
+        let typed = ee_iced::events::to_iced(&Platform::Text(text.into())).unwrap();
+        assert_eq!(typed, Event::InputMethod(iced_core::input_method::Event::Commit(text.into())));
+    }
+}
+
+#[test]
 fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
     use iced_core::keyboard::{key::Named, Event as K, Key, Location, Modifiers};
     let key = |named| {
