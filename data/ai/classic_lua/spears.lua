@@ -1,4 +1,4 @@
--- A Prehistoric opening for discounted spearmen with either kind of drop site.
+-- Classic's Prehistoric land opening with either kind of drop site.
 -- Start on two nearby patches, pay for Stone and leave wood for fishing.
 -- Placement uses the seat's resource map. See docs/CLASSIC_SPEAR_OPENING.md.
 local T = require("classic_lua.tune")
@@ -16,10 +16,9 @@ function M.start(view, memory)
         or #R.of_type(C.capitol) == 0 then
         return
     end
-    -- The civilization name is editable. Check what this player can build
-    -- and pay, even though the spearman itself is locked until Stone.
-    local spear = U.class_tech(view, SPEAR)
-    if spear and spear.cost.iron < spear.data_cost.iron and spear.cost.food < spear.data_cost.food then
+    -- Stone unlocks the Spearman. The normal production queue charges the
+    -- player's actual price, with or without civilization bonuses.
+    if U.class_tech(view, SPEAR) then
         memory.spears = {}
         print("classic_lua opening.spears")
     end

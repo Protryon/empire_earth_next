@@ -1,12 +1,12 @@
 # Classic’s fast Stone spear opening
 
-Classic can now play a Prehistoric opening built around early Spearmen, fishing and small raids on workers. Both [ordinary settlements](../tools/classic_ai/pilots/spears.civ) and [Expansionism](../tools/classic_ai/pilots/expansion_spears.civ) use the same plan. Expansionism buys direct Town Centers and their mining bonus. The ordinary version earns its upgrades through garrisoning.
+Classic opens Prehistoric land games with early Spearmen, fishing and small raids on workers. Spearman discounts and Expansionism are optional. Expansionism buys direct Town Centers and their mining bonus. Ordinary settlements earn upgrades through garrisoning.
 
 ## When Classic selects it
 
-[The opening module](../data/ai/classic_lua/spears.lua) compares the player's actual Spearman price with the base price. It requires discounts on both food and iron. Both test civilizations buy all six melee spear bonuses. The strategy reads the cost, so renaming a civilization or spending the remaining points differently works.
+Select **Classic (Lua)** for the computer in a fresh Prehistoric land game. [The opening module](../data/ai/classic_lua/spears.lua) checks for Spearmen in the technology tree and the production queue pays the actual price. A standard Spearman costs 30 food and 30 iron. Both the [spears-only](../tools/classic_ai/pilots/spears.civ) and [Expansionism](../tools/classic_ai/pilots/expansion_spears.civ) comparison presets buy all six spear bonuses and pay 24 of each.
 
-The game must start in Prehistoric with a Capitol, allow Stone and use the demand-based worker split. Deathmatch, islands, planets, nomad starts and later starts keep their normal plans. The choice occurs once when the player starts. Loading a game already in progress preserves its decisions.
+The game must start in Prehistoric with a Capitol, allow Stone and use the demand-based worker split. Balanced, tall, wide and aggressive personalities all use this split. The legacy parity personality, deathmatch, islands, planets, nomad starts and later starts keep their normal plans. The choice occurs once when the player starts. Loading a game already in progress preserves its decisions.
 
 All Classic players can now build a Town Center at a resource or a nomad starting site when their civilization replaces the Settlement with a buildable Town Center. The ordinary Settlement remains the first choice when available.
 
@@ -22,7 +22,9 @@ The log records the opening with `opening.spears`, followed as applicable by `ho
 
 ## Playtest comparison
 
-The player used Expansionism and all six melee spear bonuses on Small Continental, seed 256558855, against Classic playing Byzantine Rome. The player supplied the purchases because the original log predates purchase tracing. The same map, starting resources, player slots and opponent give the AI a comparable start. The opponent responds to different decisions in each run. This comparison measures performance against a reference, with no recorded player commands supplied to the AI.
+The player used Expansionism and all six melee spear bonuses on Small Continental, seed 256558855, against Classic playing Byzantine Rome. The player supplied the purchases because the original log predates purchase tracing. The same map, starting resources, player slots and opponent give the AI a comparable start. The opponent responds to different decisions in each run. The AI receives no recorded player commands.
+
+These results use revision `af93ac8760`, where only the discounted local seat ran the opening. This kept Byzantine Rome on its prior plan. In the current default both sides can use the opening, so new duels can diverge immediately.
 
 Player limits give slot one normal fog and require all garrisoned citizens to be present. Standard Classic sees through fog and can fill the remaining garrison after sending a citizen. Both use the same opening. Times are game minutes and seconds, rounded to the nearest second.
 
@@ -53,7 +55,7 @@ Direct Town Centers make a substantial difference to mine returns. Across the fi
 
 ## Reproducing the comparison
 
-Follow the [local duel setup](CLASSIC_LOCAL_DUEL.md) for the simulator, data and metric definitions. Each game starts in Prehistoric. A Copper save would skip the changes being tested. Use the same local civilization for the old and new scripts, with ordinary Classic in the opposing seat throughout.
+Follow the [local duel setup](CLASSIC_LOCAL_DUEL.md) for the simulator, data and metric definitions. Each game starts in Prehistoric. A Copper save would skip the changes being tested. Use revision `af93ac8760` for the historical results above, or the current checkout for a new comparison against the updated opponent. Use the same local civilization in both arms.
 
 ```sh
 export EE_AI_EXP=deposits,spending

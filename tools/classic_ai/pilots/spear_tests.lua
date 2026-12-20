@@ -54,11 +54,13 @@ local plain = tech[spear]
 tech[spear] = nil
 assert(not start().spears)
 tech[spear] = plain
-for _, key in ipairs({"food", "iron"}) do
-    tech[spear].cost[key] = 30
-    assert(not start().spears)
-    tech[spear].cost[key] = 24
-end
+tech[spear].cost = {food=30, iron=30}
+assert(start().spears, "full-price Spearmen are the default opening")
+tech[spear].cost = {food=30, iron=24}
+assert(start().spears)
+tech[spear].cost = {food=24, iron=30}
+assert(start().spears)
+tech[spear].cost = {food=24, iron=24}
 for _, key in ipairs({"island", "planets", "deathmatch"}) do
     local m = fresh()
     m.t[key] = true
