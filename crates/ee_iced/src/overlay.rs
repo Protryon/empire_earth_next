@@ -404,9 +404,9 @@ mod preload_tests {
     #[test]
     fn sync_preload_deduplicates_and_replaces_changed_backdrop() {
         let mut overlay = Overlay::<()>::new(iced_core::Font::DEFAULT, 16.0);
-        let bg_a = crate::Rgba { width: 2, height: 2, pixels: vec![10; 16] }.handle();
-        let bg_b = crate::Rgba { width: 2, height: 2, pixels: vec![200; 16] }.handle();
-        let other = crate::Rgba { width: 2, height: 2, pixels: vec![99; 16] }.handle();
+        let bg_a = crate::Rgba { width: 2, height: 2, pixels: vec![10; 16], scale: 1 }.handle();
+        let bg_b = crate::Rgba { width: 2, height: 2, pixels: vec![200; 16], scale: 1 }.handle();
+        let other = crate::Rgba { width: 2, height: 2, pixels: vec![99; 16], scale: 1 }.handle();
 
         // Duplicate handles for the same layer are collapsed to a single pending upload.
         overlay.sync_preload(11, [bg_a.clone(), bg_a.clone()]);

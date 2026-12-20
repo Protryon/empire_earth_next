@@ -36,23 +36,23 @@ pub struct PanelSkin {
 }
 
 impl PanelSkin {
-    /// Cuts `EEGenericBack.png` (64 x 64, or 2x/4x upscaled multiples) into edges and corners matching `screens::frame`.
+    /// Cuts `EEGenericBack.png` (64 x 64 logical pixels, at any pack scale: [`Rgba::cut`]) into edges and corners
+    /// matching `screens::frame`.
     pub fn cut(texture: &Rgba) -> PanelSkin {
-        let s = if texture.width >= 64 && texture.width.is_multiple_of(64) { texture.width / 64 } else { 1 };
         // Cut `56..64` (8 texels wide, including the `x=56` transparent-white neighbor from the 64x64 `EEGenericBack`
         // texture) and clip to the 7-texel edge rect in `SkinnedPanel::draw`, so hardware linear filtering blends the
         // `x=57` border with `x=56` identically to the toolkit's full-texture draw at every scale.
-        let edge_l = texture.cut(56 * s..64 * s, 0..64 * s);
+        let edge_l = texture.cut(56..64, 0..64);
         let edge_r = edge_l.flip_h();
         let edge_t = edge_l.rotate_ccw();
         let edge_b = edge_t.flip_v();
 
-        let sc_tl = texture.cut(49 * s..56 * s, 0..7 * s);
+        let sc_tl = texture.cut(49..56, 0..7);
         let sc_bl = sc_tl.flip_v();
         let sc_br = sc_bl.flip_h();
         let sc_tr = sc_tl.flip_h();
 
-        let lc_tl = texture.cut(0..28 * s, 0..38 * s);
+        let lc_tl = texture.cut(0..28, 0..38);
         let lc_bl = lc_tl.flip_v();
         let lc_br = lc_bl.flip_h();
         let lc_tr = lc_tl.flip_h();

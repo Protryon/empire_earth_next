@@ -121,10 +121,10 @@ impl CampaignEditorUiHost for FakeCampaignEditorHost {
 }
 
 fn synthetic_assets() -> Assets {
-    let background = Rgba { width: 16, height: 16, pixels: [210, 195, 165, 255].repeat(16 * 16) }.handle();
-    let button_rgba = Rgba { width: 256, height: 256, pixels: [90, 110, 75, 255].repeat(256 * 256) };
+    let background = Rgba { width: 16, height: 16, pixels: [210, 195, 165, 255].repeat(16 * 16), scale: 1 }.handle();
+    let button_rgba = Rgba { width: 256, height: 256, pixels: [90, 110, 75, 255].repeat(256 * 256), scale: 1 };
     let button = theme::gold_button_skin(&button_rgba);
-    let sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128) };
+    let sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128), scale: 1 };
     let controls = theme::control_skins(&sheet);
     let fonts = super::fonts(&crate::iced_ui::ui_db::UiDb::repo()).expect("form 24's fonts");
     Assets { background, button, controls, fonts }

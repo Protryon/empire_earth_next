@@ -42,7 +42,13 @@ def configuration(exe, data, seconds, seeds, *, incumbent=None):
     return config
 
 
-def play(args, seed, out, scripts, cap, save=None, *, stage=None):
+def game_env(scripts):
+    env = dict(os.environ, EE_AI_SCRIPTS=str(scripts))
+    env.pop("TYPESAFE_API_KEY", None)
+    return env
+
+
+def play(args, seed, out, scripts, cap, save=None, *, stage=None, save_at=None, start_epoch=None):
     out.mkdir(parents=True)
     # Separate simultaneous experiments even if two banks have the same directory name.
     if stage is None:
@@ -52,9 +58,18 @@ def play(args, seed, out, scripts, cap, save=None, *, stage=None):
              "--difficulty", "Hard", "--cheats", "none", "--engine", ENGINES, "--game-seconds", str(cap),
              "--wall-timeout", "1800", "--sample-seconds", "60", "--ai-trace", "--trace", str(out / "trace"),
              "--checksum-trace", str(out / "ticks"), "--report", str(out / "report.json")]
-    flags += ["--load-save", str(save)] if save else ["--save-copper", str(out / "copper.sav")]
+    if save is not None:
+        flags += ["--load-save", str(save)]
+    elif start_epoch is not None:
+        flags += ["--lobby", f"183=#{start_epoch}"]
+    else:
+        flags += ["--save-copper", str(out / "copper.sav")]
+    if save_at is not None:
+        if save is None and start_epoch is None:
+            raise ValueError("a timed save requires a checkpoint or a designated starting age")
+        flags += ["--save-at", f"{save_at}={out / 'checkpoint.sav'}"]
     with (out / "log").open("w") as log:
-        subprocess.run(sim.command(args.exe, stage, flags), env=dict(os.environ, EE_AI_SCRIPTS=str(scripts)),
+        subprocess.run(sim.command(args.exe, stage, flags), env=game_env(scripts),
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1900)
     return read_result(out)
 

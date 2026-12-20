@@ -216,7 +216,8 @@ pub fn normalize_texture_stem(raw: &str) -> String {
     stem.to_ascii_lowercase()
 }
 
-/// Cuts a sprite out of `tex` using toolkit texel coordinates `[left, top, right, bottom]`.
+/// Cuts a sprite out of `tex` using toolkit texel coordinates `[left, top, right, bottom]`, in logical (original)
+/// pixels whatever the pack ([`Rgba::cut`]).
 /// When `left > right`, mirrors horizontally (matching `dbuiback.csv` inclusive reversed bounds e.g. `(199,70,-1,140)`
 /// which mirrors `0..200`, `(185,129,58,164)` which mirrors `59..186`).
 /// When `top > bottom`, mirrors vertically (matching `dbuicontrols.csv` e.g. `(40,40,0,0)`).
@@ -1475,16 +1476,18 @@ fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String
 /// Cuts one `EEButtonObject` face out of `tex` matching `ee_data::tables::button_cell`:
 /// 40x40 texels at `(col*41 + 1, row*41 + 1)` on atlases `>= 256` wide, or `[1..w, 1..h]` for standalone icons.
 fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
-    if tex.width >= 256 {
+    // logical pixels (`Rgba::cut`): a pack atlas is cut where the original is
+    let (w, h) = (tex.logical_width(), tex.logical_height());
+    if w >= 256 {
         let x0 = (col.saturating_mul(41) + 1).max(0) as u32;
         let y0 = (row.saturating_mul(41) + 1).max(0) as u32;
-        let x1 = (x0 + 40).min(tex.width);
-        let y1 = (y0 + 40).min(tex.height);
+        let x1 = (x0 + 40).min(w);
+        let y1 = (y0 + 40).min(h);
         if x1 > x0 && y1 > y0 {
             return tex.cut(x0..x1, y0..y1);
         }
-    } else if tex.width > 1 && tex.height > 1 {
-        return tex.cut(1..tex.width, 1..tex.height);
+    } else if w > 1 && h > 1 {
+        return tex.cut(1..w, 1..h);
     }
     tex.clone()
 }
@@ -1697,7 +1700,7 @@ impl Assets {
                     pixels.extend_from_slice(&c);
                 }
             }
-            Rgba { width: w, height: h, pixels }.handle()
+            Rgba { width: w, height: h, pixels, scale: 1 }.handle()
         };
 
         let stone = make_solid(16, 16, [132, 128, 118, 255]);

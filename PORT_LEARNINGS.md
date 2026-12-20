@@ -48355,3 +48355,21 @@ differently on arm64:
 - clippy had not been clean for a while on the `rust` branch (not a macOS matter): test builds stub game paths
   with `#[cfg(test)]`, leaving `sim_world` parameters and game-only helpers unused, so `ee_sim` and `ee_game` allow
   `unused_variables` and `dead_code` in test builds only (`cfg_attr(test, ...)`); the game build keeps both.
+
+## The iced screens cut texture-pack files in the pack's pixels (2026-12-20)
+
+With `graphics: texture_resolution: 4` the in-game HUD was drawn from the wrong pieces: the top bar a band of
+unrelated tiles, the resource bar without its icons, the command panel and minimap frame garbled. `theme::texture`
+loaded `Data/Textures-4x/<name>.png` at its 4x pixel size, and the HUD's `cut_sprite` and `cut_button_cell` cut the
+db's rectangles (`dbuiback`/`dbuicontrols` `mTexture*`, `dbbuttons` cells: original pixels) out of those pixels, so
+every piece came from the file's top-left quarter. The menus had escaped it by guessing a scale from the file's
+width (`width / 256`, `width / 128`), one guess per screen; the civilization builder's icon buttons, the campaign
+editor's background, the scenario editor's panel tiles and the button icons had no guess and were wrong too.
+
+The rule (docs/DATA_FORMATS.md "Texture packs") is the C++'s: a pack surface has a logical size, the original's,
+and every source rectangle is in logical pixels. `ee_iced::Rgba` now carries `scale` (pixels per logical pixel:
+4 from the pack, 2 at resolution 2 after `downsample_2x`, 1 otherwise), set by `theme::texture_from_root`;
+`Rgba::cut` takes logical pixels and keeps the pack's pixels; `logical_width`/`logical_height` give the original's
+size; `Rgba::tiles` brings tiles of mixed scales (a pack holding only some) to the largest. The per-screen guesses
+are gone. Tests: `a_texture_pack_cuts_the_original_rectangles` (hud), `a_pack_picture_is_cut_in_logical_pixels`
+(ee_iced skin).

@@ -246,10 +246,9 @@ impl Assets {
                 tiles.push(theme::texture(&format!("eebackground_{row}_{col}"))?);
             }
         }
-        let tile_scale = (tiles[0].width / 256).max(1);
         let stitched = ee_iced::Rgba::tiles(&tiles, 3);
-        let cw = (640 * tile_scale).min(stitched.width);
-        let ch = (480 * tile_scale).min(stitched.height);
+        let cw = 640.min(stitched.logical_width());
+        let ch = 480.min(stitched.logical_height());
         let background = stitched.cut(0..cw, 0..ch).handle();
         let panel = theme::load_gold_panel_skin()?;
         Ok(Assets { background, panel, fonts: fonts(db)? })

@@ -1,0 +1,7 @@
+seed,seat,policy,cutoff_ms,end_ms,result,raids,response_raids,counter_raids,counter_first_refused,counter_attackers,counter_hits,counter_damage,counter_cleared,raid_worker_kills,gold_tower_deaths,tower_citizen,land_tower_deaths,lost_citizens,enemy_lost_citizens,gold_income,income,enemy_income,military_exchange,net_advantage
+30,2,hold,5400500,5400500,cap,3,0,0,0,0,0,0,0,42,0,0,7,9,124,4646,21431,9188,-1680,16663
+30,2,initial,5400500,5400500,cap,3,0,0,0,0,0,0,0,42,0,0,7,9,124,4646,21431,9188,-1680,16663
+30,2,direct,5400500,5400500,cap,6,0,2,1,13,60,60,0,50,1,5,6,37,122,4591,18034,8674,1240,16175
+30,2,advance,5400500,5400500,cap,2,0,1,0,0,0,0,0,0,1,1,0,18,60,4636,17907,14023,2300,8634
+30,2,assault,5400500,5400500,cap,1,0,1,0,8,9,9,0,0,2,2,12,12,107,4331,20912,14659,50,11278
+30,2,siege,5400500,5400500,cap,3,0,0,0,0,0,0,0,42,0,0,7,9,124,4646,21431,9188,-1680,16663

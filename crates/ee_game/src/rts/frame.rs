@@ -182,8 +182,22 @@ pub fn draw_pointer(g: &mut System, pointer: Option<Pointer>) {
     run_pass(g, Pass::Pointer);
 }
 
+/// The pointer's picture: the texture pack's (`textures-4x\<name>`, drawn at the same 32 x 32 logical size, so only
+/// sharper) while the pack is on, as `RTSMouse::LoadPointer` took it (docs/DATA_FORMATS.md "Texture packs"), else
+/// the original.
 #[cfg(not(test))]
 fn pointer_png(name: &str) -> Option<ee_base::png::PngTexture> {
+    let pack = crate::gamecpp::preferences::settings_texture_pack();
+    if let Some(packed) = pack.enabled_pack_name(name.as_bytes()) {
+        if let Some(texture) = std::str::from_utf8(&packed).ok().and_then(original_pointer_png) {
+            return Some(texture);
+        }
+    }
+    original_pointer_png(name)
+}
+
+#[cfg(not(test))]
+fn original_pointer_png(name: &str) -> Option<ee_base::png::PngTexture> {
     let path = crate::gamecpp::startup::data_path();
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let no_ext = stem.strip_suffix(".png").or_else(|| stem.strip_suffix(".PNG")).unwrap_or(stem);

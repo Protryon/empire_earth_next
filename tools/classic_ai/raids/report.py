@@ -28,10 +28,15 @@ TOTALS = (
 def summarize(rows, pilot):
     # Validate seat coverage, matched cutoffs, unique positions and policy names.
     report.summarize(rows)
-    fields = sum(k in row for row in rows for k in metrics.HELM_FIELDS)
-    if fields not in (0, len(rows) * len(metrics.HELM_FIELDS)):
+    # Reports can predate the move observer or the later per-task flags.
+    # Never fill missing measurements with zero or mix observer versions.
+    complete = frozenset(metrics.HELM_FIELDS)
+    coverage = {complete.intersection(row) for row in rows}
+    supported = {frozenset(), complete, complete.difference(metrics.FLAG_FIELDS)}
+    if len(coverage) != 1 or not coverage <= supported:
         raise ValueError("inconsistent fleet observer coverage")
-    totals = TOTALS if fields else [k for k in TOTALS if k not in metrics.HELM_FIELDS]
+    missing = complete.difference(coverage.pop())
+    totals = [k for k in TOTALS if k not in missing]
     seeds = {r["seed"] for r in rows}
     if not pilot <= seeds:
         raise ValueError("pilot seeds missing from the scorecard")

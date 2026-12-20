@@ -610,7 +610,8 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         }
     }
 
-    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let solid =
+        |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize], scale: 1 };
     let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
     let size = Size::new(1024.0, 768.0);
     let mut renderer = iced_tiny_skia::Renderer::new(theme::sans(iced_core::font::Weight::Normal), Pixels(14.0));
@@ -710,7 +711,8 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         .expect("SinglePlayer must use only built-in font families");
     assert!(!sp_fonts.is_empty(), "SinglePlayer must render at least one text widget");
 
-    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let solid =
+        |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize], scale: 1 };
     let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
 
     struct StubHost;
@@ -2193,6 +2195,7 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
         width: 256,
         height: 170,
         pixels: vec![0, 0, 0, 140].into_iter().cycle().take(256 * 170 * 4).collect(),
+        scale: 1,
     };
     let skin = ee_iced::ButtonSkin {
         normal: ee_iced::skin::Slices::cut(&btn_tex, 84..147, 0..84),
@@ -2229,12 +2232,14 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
         width: 100,
         height: 100,
         pixels: vec![210, 200, 185, 255].into_iter().cycle().take(100 * 100 * 4).collect(),
+        scale: 1,
     };
     let marble_handle = marble.handle();
     let dlg_tex = ee_iced::Rgba {
         width: 292,
         height: 296,
         pixels: vec![26, 34, 56, 255].into_iter().cycle().take(292 * 296 * 4).collect(),
+        scale: 1,
     };
     let ns = lobby_screens::skin::LobbyNineSlice::cut_tiled(&dlg_tex, [18, 22, 18, 18], false, true, true);
     for phys in [(2560, 1440), (1920, 1080)] {
@@ -2288,6 +2293,7 @@ fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
         width: 88,
         height: 70,
         pixels: vec![120, 120, 115, 255].into_iter().cycle().take(88 * 70 * 4).collect(),
+        scale: 1,
     };
     let tile_handle = tile_tex.handle();
     let px_hud = render((2560, 1440), (2048, 1152), iced_core::Color::from_rgb8(255, 0, 255), &|size| {

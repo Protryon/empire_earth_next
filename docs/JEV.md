@@ -2,9 +2,45 @@
 
 See the [Classic AI campaign](CLASSIC_AI_CAMPAIGN.md) for the offline decision experiment.
 
-**Status — design proposal.** No JEV player, service adapter or training pipeline is implemented here. JEV refers to [TypeSafe's Jev](https://api.typesafe.ai/redoc).
+**Status** — [Classic decision review](#classic-decision-review) works offline with recorded game branches. An optional Python adapter supports a single [TypeSafe Jev](https://api.typesafe.ai/redoc) choice at a time. The live player and training pipeline below remain design proposals.
 
-Start with a fourth, opt-in computer player that asks JEV for a strategic decision and lets Lua carry it out. Record the choices so we can replay the match offline. Once the decisions are reproducible, try alternatives from the same position and use the results to improve an offline player.
+## Classic decision review
+
+First [play the decision branches](CLASSIC_STRATEGY.md#one-decision-several-futures) on development seeds. That procedure checks the observer against the unmodified simulation and matches each alternative at the same decision. Pick a decision index before inspecting outcomes. Keep confirmation games out of this workflow.
+
+```sh
+tools=tools/classic_ai/strategy
+examples="$window/decisions"
+python3 -I "$tools/jev.py" preview "$examples/positions.json" --index 0
+python3 -I "$tools/jev.py" choose "$examples/positions.json" --index 0 --record "$examples/scripted.json"
+python3 -I "$tools/jev.py" replay "$examples/positions.json" --index 0 --record "$examples/scripted.json"
+python3 -I "$tools/review.py" grade "$examples" "$examples/scripted.json"
+```
+
+These commands run locally. The observation contains only the acting AI's numeric fields and available actions. Classic has its ordinary visibility permissions. The local key associates a decision with its seed, seat, timestamp, checkpoint and outcomes. The request excludes that key, the decision hash, game logs, chat and notes. The baseline script reserves troops under home or worker pressure. Otherwise it considers the strength of an actual assault group, a sweep against an exposed unit and the ordinary Classic plan.
+
+### Optional service check
+
+Use a private, owner-readable file containing just a token issued by TypeSafe for `api.typesafe.ai`. Pass the path with `--key-file`. Omit that option to use `TYPESAFE_API_KEY` from the reviewing process instead. Leave it out of the checkout, command arguments and simulation environment. The [TypeSafe OpenAPI schema](https://api.typesafe.ai/openapi.json) describes model discovery, the named choice question, probabilities and usage. Review the preview and account costs first. These are the only two commands below that enable networking.
+
+```sh
+python3 -I "$tools/jev.py" models --live --key-file "$HOME/jev.txt"
+python3 -I "$tools/jev.py" choose "$examples/positions.json" --index 0 --model jev-1.16.0 \
+    --live --key-file "$HOME/jev.txt" --record "$examples/jev.json"
+```
+
+The default for this campaign is [Jev 1.16](https://typesafe.ai/blog/jev-1-16). On December 20 the account listed only `jev-latest` and `jev-preview`. The first alias returned `jev-1.14.0`, while explicitly requesting `jev-1.16.0` returned 1.16. Track the actual version in each grade. The adapter allows one HTTPS request to the documented host, with a ten-second socket timeout, no redirect following and no retries. A single available action skips the API. Missing credentials, invalid replies and service failures preserve Classic's original plan and record a fallback. Offline replay accepts a fallback. Grading rejects it and any automatic choice with only one legal action. The decision log records the request digest, requested and returned model names, selected choice, confidence, distribution, token usage and elapsed time when available. Use a fresh filename for each decision.
+
+```sh
+python3 -I "$tools/jev.py" replay "$examples/positions.json" --index 0 --record "$examples/jev.json"
+python3 -I "$tools/review.py" grade "$examples" "$examples/jev.json"
+```
+
+Replay validates the decision and the request, then returns the recorded action offline. Grading joins the selection to the already simulated branches. This avoids resubmitting a choice, spending tokens during a match or including a network response in the game clock. It also lets us compare a scripted choice against the model over exactly the same futures.
+
+## Proposed live player
+
+For live play, start with a fourth, opt-in computer player that asks JEV for a strategic decision and lets Lua carry it out. Record the choices so we can replay the match offline. Once the decisions are reproducible, try alternatives from the same position and use the results to improve an offline player.
 
 The first experiment should answer a narrow question. **When Boom can afford to advance, does JEV improve results by choosing whether to advance, keep growing or defend?** This gives us a working baseline, a small action space and a way to attribute any change in performance. It also tests the full path from observation to order before we put more of the game under model control.
 
