@@ -2,10 +2,12 @@ use super::*;
 macro_rules! lua_methods {
     ($this:ident,
         $(
+            $(#[$attr:meta])*
             fn $name:ident($($arg:ident : $ty:ty),* $(,)?) $(-> $ret:ty)? [$($guard:stmt;)*] => |$l:ident| $body:expr;
         )*
     ) => {
         $(
+            $(#[$attr])*
             #[inline(always)]
             pub fn $name($this, $($arg: $ty),*) $(-> $ret)? {
                 $($guard)*
@@ -112,6 +114,8 @@ impl<'a> Context<'a> {
             lua_pushstring(l, s.as_ptr());
         };
         fn push_cclosure(f: Function, n: i32) [assert!((0..=255).contains(&n) && n <= self.get_top()); self.room(1);] => |l| lua_pushcclosure(l, f.0, n);
+        // Lua stores a light userdata as an opaque value and never dereferences it, so the pointer is not read here
+        #[allow(clippy::not_unsafe_ptr_arg_deref)]
         fn push_lightuserdata(p: *mut c_void) [self.room(1);] => |l| lua_pushlightuserdata(l, p);
         fn create_table(narr: i32, nrec: i32) [assert!(narr >= 0 && nrec >= 0); self.room(1);] => |l| lua_createtable(l, narr, nrec);
         fn get_metatable(idx: i32) -> bool [self.index(idx); self.room(1);] => |l| lua_getmetatable(l, idx) != 0;
