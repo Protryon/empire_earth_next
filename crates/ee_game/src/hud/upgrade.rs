@@ -2,7 +2,7 @@
 //! Iced owns pointer capture and refreshes help on the next HUD snapshot.
 
 #[cfg(not(test))]
-pub(crate) use crate::hud::upgrade_ffi::{dispatch_hud, hud_help};
+pub(crate) use crate::hud::upgrade_ffi::{dispatch_hud, hud_available, hud_help};
 
 const HELP_ONLY: i32 = 0x10;
 const REPAIR: i32 = 12;
@@ -64,7 +64,7 @@ fn can_upgrade(h: &mut impl UpgradeHost) -> Option<Unit> {
     (h.allowed() && h.can_buy(unit)).then_some(unit)
 }
 
-fn disabled(h: &mut impl UpgradeHost) -> bool {
+pub(super) fn disabled(h: &mut impl UpgradeHost) -> bool {
     if h.editor() {
         return !h.editor_unit().is_some_and(|unit| h.can_raise(unit));
     }

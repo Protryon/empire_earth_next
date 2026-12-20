@@ -48551,3 +48551,56 @@ first, its stack walk can fault again before ASan can resolve the original acces
   C++ translation units, `layout_gen.py` writes an empty record table. Using a 5,870-record x64 cache from
   `build/boot/selftest/x64/layout/layout.json` in the main checkout let all 46 Windows self-tests pass.
   The Rust game fixtures and LAN captures do not use those C++ offsets.
+
+## Civ Builder bonus hover on Windows (2026-12-20)
+
+- The custom medallions lit up, but neither bonus list did. The stock iced 0.14 button sets its visual
+  status on `RedrawRequested`. The game rebuilt the view every frame and sent that event only during
+  text composition. Send it to the top layer after the input batch, with the same cursor used for the
+  last event. A stationary pointer must keep lighting the row.
+- `iced_test::Simulator::snapshot` supplies its own redraw and hid this problem. The regression test
+  drives `ee_iced::overlay::Session` and checks pixels in both lists, on a stationary frame and after
+  leaving for a header. In a 1382×866 game with the 4× pack, the first bonus changed 0 of 744 sampled
+  pixels before the fix and 704 after it. All 744 matched the original row again on leaving. The menu
+  checks at both texture settings also bought and returned the bonus and recovered the same totals.
+
+## Upgrade availability on the unit panel (2026-12-20)
+
+- Revealing labels 32–40 restored the numbers. The tint was still missing because the HUD suppressed the
+  backdrop on every dynamic icon and status bar. The old `UpdateCost` trace in `hud/upgrade/golden.rs`
+  gives the rule. Show the form's 15% white face and a one-pixel border at three times that opacity when
+  `GetDisabled` is false. The purchase path checks stock and can explain a shortage. A full queue can
+  still be cancelled by right-clicking after the last available level loses its tint.
+- Read availability for the bound improvement on each HUD snapshot, independent of the pointer and help
+  text. A Primitive Tower has a range step and zero attack and health steps. Only range lit at `4+0`.
+  Spending 175 stone removed its highlight during research and it stayed off at `4+1`. A Clubman's
+  health bar and attribute icons lit when selected, including attack after one level with more to buy.
+
+## Right-clicking a farm plot (2026-12-20)
+
+- A newly replanted plot draws with generated ground and crop geometry. Its ordinary model slot is
+  empty. The picker used the generated bounds for screen size but tested rays and selection planes
+  against the empty slot. Use the collision model in `built_volumes` at frame zero for both tests.
+- In a Copper Age match a citizen's right-click used to produce a move to bare terrain. With the
+  same camera and cursor the picker found the 1/100 plot, the game issued a build order, and after
+  spending 50 wood the citizen finished it at 100/100 and started gathering food. Both picking modes
+  found the plot and the resource scan found all five around the granary.
+
+## Giving orders in explored fog (2026-12-20)
+
+- The renderer checks the player who remembers an object (`base.mPlayer`). The right-click host
+  instead checked the owner of the original unit. A dock picking a fish outside line of sight could
+  therefore drop its target and save a water coordinate. A military unit could likewise move to the
+  ground under a remembered enemy building. Read the viewer and unit handles from the same stored
+  image. Keep the existing visibility and per-player memory checks.
+- On Small Islands a citizen built a dock and the dock rallied to a fish school outside its sight.
+  The new fishing raft inherited the gather goal, reached the school and took ten food. Open water
+  and unexplored terrain still gave location orders. A second school in explored fog also worked.
+
+## Gameplay shortcuts during chat (2026-12-20)
+
+- A comma has a physical scan code even when the iced adapter has no logical name for it. The text
+  event reached chat, but throwing away the physical event before routing let it reach idle-military
+  selection too. The same happened for period and follow. Emit `Key::Unidentified` for these physical
+  keys so the focused input or top dialog can consume them. The separate text event still carries
+  the character once. The HUD keeps its shortcuts in play.

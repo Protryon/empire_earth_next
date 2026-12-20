@@ -31,6 +31,13 @@ pub struct EeGfxPickEntry {
     pub unit_id: u32,
 }
 
+impl EeGfxPickEntry {
+    /// A farm's ground and crops share a generated, single-frame model. Its ordinary model slot is empty.
+    fn collision_frame(&self) -> (CollisionModelId, u32) {
+        self.volumes.map_or((self.collision_model, self.frame), |v| (v.collision_model, 0))
+    }
+}
+
 /// What `FindUnit` reads of an entry's unit.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EeGfxPickFindUnit {
@@ -106,19 +113,9 @@ impl PickModels for CollisionStore {
             entry.unit_id,
             entry.model
         );
+        let (model, frame) = entry.collision_frame();
         let mut distance = 0.0f32;
-        line_walk(
-            self,
-            entry.scale,
-            &entry.location,
-            entry.collision_model,
-            entry.frame,
-            line,
-            lod,
-            &mut distance,
-            false,
-        )
-        .then_some(distance)
+        line_walk(self, entry.scale, &entry.location, model, frame, line, lod, &mut distance, false).then_some(distance)
     }
     fn has_parent(&self, m: CollisionModelId) -> bool {
         Models::has_parent(self, m)
@@ -210,20 +207,20 @@ fn model_in_view<M: PickModels>(
 /// `GetIsEntryInView`: whether an entry's model lies inside the side planes 2..5 of a selection frustum: its bounding
 /// sphere's centre above them all, or the sphere reaching every plane it is below and a vertex inside.
 pub fn entry_in_view<M: PickModels>(a: &M, entry: &EeGfxPickEntry, planes: &[Ge3DPlane; 4]) -> bool {
-    let model = entry.collision_model;
-    let t = pick::entry_transform(&entry.location, &a.internal_transform(model, entry.frame), entry.scale);
+    let (model, frame) = entry.collision_frame();
+    let t = pick::entry_transform(&entry.location, &a.internal_transform(model, frame), entry.scale);
     let center = t.apply_point(a.center(model));
     let below = pick::sphere_below(center, planes);
     if !below.iter().any(|b| *b) {
         return true;
     }
-    let radius = a.radius(model, entry.frame) * entry.scale;
+    let radius = a.radius(model, frame) * entry.scale;
     if pick::sphere_outside(center, planes, &below, radius) != 0 {
         return false;
     }
     #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
     let lod = pick::view_lod(a.lod_count(model) as u32) as u32;
-    model_in_view(a, model, &t, entry.frame, lod, planes)
+    model_in_view(a, model, &t, frame, lod, planes)
 }
 
 /// The view's facts `FindUnit` reads (`mViewport`, `mOrthographic`, `mShowHiddenUnits`, `gFreeCamera`, the window).
@@ -496,6 +493,32 @@ mod tests {
             frame: 0,
             unit_id: model,
         }
+    }
+
+    #[test]
+    fn a_new_farm_plot_is_pickable_across_its_ground_without_a_loaded_model() {
+        use ee_sim::geom::farm::{EeGfxFarmField, FarmGeometry, Surface};
+        let store = CollisionStore::new();
+        let mut terrain = ee_sim::terrain::TerrainField::new(42);
+        terrain.create_flat_mesh(32, 32);
+        let mid = (terrain.tile_row_count() / 2) as f32;
+        let field =
+            EeGfxFarmField { left: mid, top: mid, right: mid + 1.0, bottom: mid + 1.0, row_length: 3, tile_size: 2.0 };
+        let (ground, _) = Surface::ground(&field, &terrain, None);
+        let mut farm = FarmGeometry::new(ground);
+        let mut plot = entry(42, 0.5);
+        plot.collision_model = CollisionModelId::NULL;
+        plot.volumes = Some(farm.volumes(&store));
+        plot.scale = field.tile_size;
+        let ray = |x| Ge3DLine { start: Ge3DPoint::new(x, 0.25, 4.0), direction: GeVector::new(0.0, 0.0, -8.0) };
+        for lod in [1, 2] {
+            assert!(store.intersects(&plot, &ray(1.25), lod).is_some(), "field hit at LOD {lod}");
+            assert!(store.intersects(&plot, &ray(2.25), lod).is_none());
+        }
+        // The plot's near edge crosses the selection plane even though the centre lies outside it.
+        assert!(store.entry_in_view(&plot, &planes()));
+        drop(farm);
+        assert!(store.intersects(&plot, &ray(1.25), 2).is_none());
     }
 
     #[test]

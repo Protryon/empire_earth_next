@@ -14,7 +14,11 @@ struct Call<'a> {
     help: String,
 }
 
-impl Call<'_> {
+impl<'a> Call<'a> {
+    fn new(improvement: &'a mut Improvement, world: &'a mut ee_sim::World) -> Self {
+        Self { owner: None, improvement, reason: UWideString::new(), world, help: String::new() }
+    }
+
     fn selected(&self) -> Unit {
         Unit(crate::hud::hud_views::selected_icon(0, self.world).0 as usize)
     }
@@ -131,27 +135,19 @@ pub(crate) fn dispatch_hud(
     right_button: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    upgrade::hud_click(
-        &mut Call {
-            owner: Some(owner),
-            improvement,
-            reason: UWideString::new(),
-            world: sim_world,
-            help: String::new(),
-        },
-        right_button,
-    );
+    let mut host = Call::new(improvement, sim_world);
+    host.owner = Some(owner);
+    upgrade::hud_click(&mut host, right_button);
+}
+
+/// `UpdateCost` lights a stat that has another level. Affordability is checked on purchase.
+pub(crate) fn hud_available(mut improvement: Improvement, sim_world: &mut ee_sim::World) -> bool {
+    !upgrade::disabled(&mut Call::new(&mut improvement, sim_world))
 }
 
 /// Empty help falls back to the database string on a help-only control.
 pub(crate) fn hud_help(mut improvement: Improvement, sim_world: &mut ee_sim::World) -> Option<String> {
-    let mut host = Call {
-        owner: None,
-        improvement: &mut improvement,
-        reason: UWideString::new(),
-        world: sim_world,
-        help: String::new(),
-    };
+    let mut host = Call::new(&mut improvement, sim_world);
     if !upgrade::help(&mut host) {
         return None;
     }

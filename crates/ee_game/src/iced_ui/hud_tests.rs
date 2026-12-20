@@ -932,6 +932,49 @@ fn form11_db_fails_loudly_on_missing_or_corrupt_csv_tables() {
 }
 
 #[test]
+fn upgrade_tint_and_border_follow_the_available_stat_without_hover() {
+    let mut assets = Assets::synthetic();
+    assets.db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    // Leave the art transparent to measure the button face and its one-pixel edge over black.
+    assets.status_icons.clear();
+    let mut snap = Snapshot::default();
+    let mut samples = Vec::new();
+    for index in [CTL_UPGRADE_FIRST, CTL_HP_BAR] {
+        let rect_frac = assets.db.controls.iter().find(|ctl| ctl.index == index).unwrap().rect_frac;
+        let rect = frac_to_rect(rect_frac, DESIGN);
+        samples.push((rect.x.round() as usize, rect.y.round() as usize + 5));
+        let mut ctl = LiveControl { index, rect_frac, ..Default::default() };
+        if index == CTL_HP_BAR {
+            ctl.status_detail =
+                Some(StatusBarDetail { enabled: true, value_bottom: "65/65".into(), ..Default::default() });
+        } else {
+            ctl.attr_icons = (Some(0), Some(1));
+        }
+        snap.controls.push(ctl);
+    }
+    for available in [Some(CTL_UPGRADE_FIRST), Some(CTL_HP_BAR), None] {
+        for ctl in &mut snap.controls {
+            ctl.upgrade_available = Some(ctl.index) == available;
+        }
+        let pixels = render_hud_rgba(assets.clone(), snap.clone());
+        for (ctl, &(x, y)) in snap.controls.iter().zip(&samples) {
+            let red = |dx: usize| pixels[4 * (y * DESIGN.width as usize + x + dx)];
+            if ctl.upgrade_available {
+                assert!((36..=40).contains(&red(3)), "tint on {}", ctl.index);
+                assert!(red(0) > red(3) * 2, "border on {}", ctl.index);
+                assert_eq!(red(1), red(3));
+            } else {
+                assert_eq!((red(0), red(3)), (0, 0), "plain stat {}", ctl.index);
+            }
+        }
+    }
+}
+
+#[test]
 fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_moves() {
     let sim_world = &mut ee_sim::World::new();
     let db = Form11Db::parse_bytes(

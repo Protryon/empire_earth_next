@@ -95,6 +95,43 @@ fn a_plain_click_on_nothing_unselects_all_and_a_modified_one_does_nothing() {
 }
 
 #[test]
+fn an_enemy_building_in_fog_is_an_attack_target_only_if_the_player_remembers_it() {
+    const PLAYER: i64 = 11;
+    const ENEMY: i64 = 22;
+    const BUILDING: i64 = 33;
+    for (explored, viewer, expected) in [
+        (true, PLAYER, EE_SCREENS_GA_MSG_ATTACK),
+        (true, ENEMY, EE_SCREENS_GA_MSG_PATH_TO),
+        (false, PLAYER, EE_SCREENS_GA_MSG_PATH_TO),
+    ] {
+        let mut fields = EeScreensGaFields::zeroed(ActionKind::MouseClick);
+        let mut host = script(|op, _, args, _| match (op, args[0]) {
+            (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_PTR) => PLAYER,
+            (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_ENEMY) => 1,
+            (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_COUNT) => 2,
+            (EE_SCREENS_GA_OP_PICK, _) => BUILDING,
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_PLAYER) => ENEMY,
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_PLAYER_ID) => 2,
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_ID) => 123,
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_HIT_POINTS) => 1500,
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_FOOTPRINT_VISIBLE) => i64::from(explored),
+            (EE_SCREENS_GA_OP_UNIT, EE_SCREENS_GA_U_TILE) => 44,
+            (EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_COUNT) => 1,
+            (EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_PLAYER) => viewer,
+            (EE_SCREENS_GA_OP_TILE, EE_SCREENS_GA_T_DOPPEL_UNIT) => BUILDING,
+            (EE_SCREENS_GA_OP_CLASS, EE_SCREENS_GA_C_TARGETABLE) => 1,
+            _ => 0,
+        });
+        Ga::new(&mut fields, &mut host).click_execute(32., 65., true, 0, false, 0., false, &mut ee_sim::World::new());
+        let record = host.log.iter().find(|l| l.starts_with("record ")).unwrap();
+        assert!(record.starts_with(&format!("record {expected:#x} ")), "{record}");
+        if expected == EE_SCREENS_GA_MSG_ATTACK {
+            assert!(record.contains("[123 "), "{record}");
+        }
+    }
+}
+
+#[test]
 fn the_lasso_picks_its_message_by_type_and_flags() {
     let sim_world = &mut ee_sim::World::new();
     assert_eq!(lasso_type(0xdf, 0xdf), None);
