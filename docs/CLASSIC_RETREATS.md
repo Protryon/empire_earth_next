@@ -106,7 +106,7 @@ strength. Both experiments remain outside the default strategy.
 In the [updated mirror game](CLASSIC_PLAYTEST_TRIALS.md#how-the-ai-used-the-human-seat)
 on 1627443, Classic held both seats. The human log had its last sample
 at 93:30. In the simulation seat two was still in Copper
-while seat one had reached Iron.
+while seat one had reached the Dark Age.
 
 Between the samples at 93:30.056 and 95:00.002 the militia issued
 **16 group moves** to workers. Across 1,211 individual orders, 836

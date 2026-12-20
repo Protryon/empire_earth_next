@@ -105,12 +105,15 @@ At minute 60 the iron gap had two sources. The human had put about 612
 worker-minutes into iron at 7.23 iron per worker-minute. Classic had
 462.7 at 5.36 and 582.2 at 6.25. These estimates average the assignments
 at the ends of each 30-second interval. The AI received the storage
-bonus on 129 of 131 and 190 of 192 iron deliveries. The human ordered
-Hafts at 18:54. Classic ordered it at 78:31 against the old opponent and
-never ordered it against the updated one. This comparison cannot separate
-the effects of technology, travel and interruptions.
+bonus on 129 of 131 and 190 of 192 iron deliveries.
 
-In the updated mirror game, seat one reached Iron at 92:07. Between the
+Neither player had the iron upgrade at minute 60. Hafts, which the
+human ordered at 18:54, improves stone gathering. The human ordered
+Hardened Chisel for iron at 77:07 and Metal Working for gold at 77:08.
+Classic in seat one ordered neither in either game. These upgrades
+cannot explain the early difference in iron per worker-minute.
+
+In the updated mirror game, seat one reached the Dark Age at 92:07. Between the
 93:30 and 95:00 samples it killed 111 land citizens. Phalanxes killed
 109 of them, including 107 who were moving. Seat two fell from 175 to
 70 land workers. This happened after the human game's last shared sample.

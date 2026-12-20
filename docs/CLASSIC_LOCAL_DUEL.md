@@ -197,6 +197,11 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
 
 - `civ`, `spear_discount` and `expansionism` record the actual local draw and purchases. The equivalent `enemy_` fields describe the opponent. Check these columns before attributing results to a particular price or bonus.
 - `positions.csv` uses the last complete 30-second interval shared by both games on the seed. `--at-seconds 1800` caps the window at 30 minutes and writes `positions-1800.csv`. The `seconds` column gives the actual comparison window. Outcomes, end times and epoch timestamps always refer to the entire match.
+- `epoch` gives the age at the shared cutoff, starting with Prehistoric at zero.
+  `stone_ms`, `copper_ms`, `bronze_ms`, `dark_ms` and `middle_ms` give the
+  time of each recorded advance, including any after the cutoff. A blank
+  means the log contains no such advance. The [epoch list](../data/db/epochs.yaml)
+  gives the order of the ages.
 - `first_spear_ms` and `first_boat_ms` record the first accepted orders for a Spearman and a Stone fishing boat within the shared window. Production can finish later. `first_party_ms` is the first dispatch of the seven-soldier Stone raid. A blank means no qualifying event was observed by the cutoff. Ordinary raids use a different decision and do not count here.
 - With `EE_AI_EXP=deposits,spending`, `metal_loads` counts gold and iron deliveries and `bonus_loads` counts those with a positive bonus. Compare `gold_credited` and `iron_credited` with their `_carried` columns for the amount gained. These fields stay blank when that seat has no deposit trace. The `enemy_` columns use the same rules for the opponent.
 - `lost_land` and `lost_boats` split the worker count. The runner checks both worker and army death totals against the log samples. `land_combat_deaths` counts land citizens killed by the opposing player. `land_off_map` counts land removals with both coordinates at −10000 and no killer. Upgrading a settlement can produce these entries. Animals and other causes also contribute to the total. All recorded removals still count toward replacement cost. Building losses can include refunded, abandoned foundations.
@@ -220,7 +225,8 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
   One threat can draw several orders. Zero means there were no matching
   trace messages, including on versions that lacked that trace.
 - When a game times out, `cap_sample_ms` gives the time of its last
-  regular sample. `cap_workers`, `cap_boats`, `cap_buildings`, `cap_army`
+  regular sample. `cap_epoch` gives the age at that point.
+  `cap_workers`, `cap_boats`, `cap_buildings`, `cap_army`
   and `cap_strength` describe what survived then. The opponent has the
   corresponding `enemy_cap_` fields. These stay blank for games that end
   before the limit. A lone survivor can keep a game going after the town

@@ -167,7 +167,7 @@ def row(folder, seed, policy, until, prices):
     result["cap_sample_ms"] = series[1][cap]["ms"] if cap is not None else None
     has_fields = any(e["event"] in ("granary", "fields") for e in fields)
     for player, prefix in ((1, ""), (2, "enemy_")):
-        for key in ("workers", "boats", "buildings", "army", "strength"):
+        for key in ("workers", "boats", "buildings", "army", "strength", "epoch"):
             result[prefix + "cap_" + key] = series[player][cap][key] if cap is not None else None
         # Only a full opening has the first planting at each site.
         # Leave these cells blank for logs without field instrumentation.
@@ -188,9 +188,9 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
         data[prefix + "civ"] = players[i]["civ"]
         data[prefix + "spear_discount"] = "infantry_spear_melee.cost" in bonuses
         data[prefix + "expansionism"] = "special_powers.expansionism" in bonuses
-        for key in (*KEYS, "gatherer_minutes", "income_per_gatherer_minute"):
+        for key in (*KEYS, "gatherer_minutes", "income_per_gatherer_minute", "epoch"):
             data[prefix + key] = samples[i][key]
-        for epoch, label in enumerate(("stone", "copper", "bronze"), 1):
+        for epoch, label in enumerate(("stone", "copper", "bronze", "dark", "middle"), 1):
             data[prefix + label + "_ms"] = epochs[i].get(epoch)
         side = sides[i]
         for key in (*FIRST_ORDER.values(), "first_party_ms"):
@@ -282,7 +282,10 @@ def summarize(out, seeds, at_seconds=None):
         for pair in pairs:
             writer.writerows(pair)
     for label, rows in zip(POLICIES, zip(*pairs, strict=True), strict=True):
-        print(label, dict(Counter(row["result"] for row in rows)), "Bronze", sum(r["bronze_ms"] is not None for r in rows))
+        print(label, dict(Counter(row["result"] for row in rows)),
+              "Bronze", sum(r["bronze_ms"] is not None for r in rows),
+              "Dark Age", sum(r["dark_ms"] is not None for r in rows),
+              "Middle Ages", sum(r["middle_ms"] is not None for r in rows))
         caps = [r for r in rows if r["result"] == "cap"]
         if caps:
             print(label, "at time limit", len(caps), "games, no land workers", sum(r["cap_workers"] == 0 for r in caps),

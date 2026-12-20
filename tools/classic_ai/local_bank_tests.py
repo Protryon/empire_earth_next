@@ -103,6 +103,26 @@ class LocalBankTests(unittest.TestCase):
             self.assertIsNone(trial[k])
             self.assertIsNone(trial["enemy_" + k])
 
+    def test_epoch_at_cutoff_is_separate_from_later_advances(self):
+        log = self.root / "7/control/game.log"
+        log.write_text(log.read_text()
+                       .replace("30000 p1 sample epoch=0", "30000 p1 sample epoch=3")
+                       .replace("30000 p2 sample epoch=0", "30000 p2 sample epoch=4")
+                       .replace("60032 p1 sample epoch=0", "60032 p1 sample epoch=4")
+                       .replace("60032 p2 sample epoch=0", "60032 p2 sample epoch=5")
+                       + "EE-GAME 27019 p2 epoch to=4\n"
+                         "EE-GAME 47001 p1 epoch to=4\n"
+                         "EE-GAME 52300 p2 epoch to=5\n")
+        control, trial = bank.paired(self.root, 7, self.prices, at_seconds=30)
+        self.assertEqual((control["epoch"], control["cap_epoch"], control["dark_ms"]), (3, 4, 47001))
+        self.assertIsNone(control["middle_ms"])
+        self.assertEqual((control["enemy_epoch"], control["enemy_cap_epoch"]), (4, 5))
+        self.assertEqual((control["enemy_dark_ms"], control["enemy_middle_ms"]), (27019, 52300))
+        self.assertEqual(trial["epoch"], 0)
+        for k in ("dark_ms", "middle_ms", "cap_epoch"):
+            self.assertIsNone(trial[k])
+            self.assertIsNone(trial["enemy_" + k])
+
     def test_iron_distances_weight_miners_and_distinguish_missing_traces(self):
         log = self.trial / "game.log"
         log.write_text(log.read_text()
