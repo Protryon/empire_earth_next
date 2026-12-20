@@ -48604,3 +48604,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   selection too. The same happened for period and follow. Emit `Key::Unidentified` for these physical
   keys so the focused input or top dialog can consume them. The separate text event still carries
   the character once. The HUD keeps its shortcuts in play.
+
+## Rapid training orders (2026-12-20)
+
+- At a Capitol, Shift-click Citizen and press it again before the first order reaches the portrait.
+  The progress bar and its two cancel targets insert three children before the command grid. Positional
+  widget reconciliation lost the pending press. Keep the command buttons keyed by slot through that
+  layout change in either direction, dropping the state of a slot that disappears.
+- Deliver a HUD button event at the position used for its hit test. Preserve Shift at the press as well
+  as the release so a quick key release still trains or cancels five. A plain click immediately after
+  that still orders one. The overlay regression exercises the queue changing between press and release.

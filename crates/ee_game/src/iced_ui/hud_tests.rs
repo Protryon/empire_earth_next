@@ -868,6 +868,75 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
 }
 
 #[test]
+fn the_next_train_click_survives_the_first_orders_progress_bar() {
+    let mut host = FakeHudHost::with_building_selected();
+    let snapshot = Snapshot::read(&mut host, &mut ee_sim::World::new());
+    let mut screen = HudScreen::new(Assets::synthetic(), snapshot.clone());
+    let probes = collect_probes(&screen, DESIGN);
+    let citizen = probes.iter().find(|p| p.key == "hud_cmd_1").unwrap().bounds.center();
+    let mut session = ee_iced::overlay::Session::default();
+    let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let mut frame = |screen: &mut HudScreen, input: Vec<Event>| {
+        session.push_at(input, citizen);
+        let layer = ee_iced::Layer { key: FORM_MAIN_GAME, initial_focus: None, element: screen.view(DESIGN) };
+        // At draw time the real pointer has moved off the panel.
+        let messages =
+            session.run(&mut renderer, DESIGN, Point::ORIGIN, vec![layer], &mut iced_core::clipboard::Null, |_, _| ());
+        messages.into_iter().filter_map(|m| screen.update(m)).collect::<Vec<_>>()
+    };
+    let shift = Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT));
+    let plain = Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::empty()));
+    let down = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let up = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let train = |shift| Action::Command { control: CTL_ACTION_FIRST, right_button: false, shift };
+
+    // Press again before the game publishes the new queue. Release after the portrait changed.
+    assert_eq!(frame(&mut screen, vec![shift, down.clone(), up.clone(), plain, down.clone()]), [train(true)]);
+    let mut training = snapshot.clone();
+    training.portrait_progress.training = Some(0.01);
+    training.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap().queue_count = 5;
+    screen.set_snapshot(training);
+    assert_eq!(frame(&mut screen, vec![up.clone()]), [train(false)]);
+
+    // The last item finishing while the next click is held must work in the other direction too.
+    assert!(frame(&mut screen, vec![down.clone()]).is_empty());
+    screen.set_snapshot(snapshot.clone());
+    assert_eq!(frame(&mut screen, vec![up.clone()]), [train(false)]);
+
+    // A different command in this position must never inherit the old button's press.
+    assert!(frame(&mut screen, vec![down]).is_empty());
+    let mut replaced = snapshot;
+    let slot = replaced.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap();
+    slot.index = CTL_ACTION_FIRST + 4;
+    screen.set_snapshot(replaced);
+    assert!(frame(&mut screen, vec![up]).is_empty());
+}
+
+#[test]
+fn releasing_shift_just_before_the_train_button_keeps_that_click_batched() {
+    let mut host = FakeHudHost::with_building_selected();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, &mut ee_sim::World::new()));
+    let probes = collect_probes(&screen, DESIGN);
+    let citizen = probes.iter().find(|p| p.key == "hud_cmd_1").unwrap().bounds.center();
+    for button in [mouse::Button::Left, mouse::Button::Right] {
+        let mut sim = sim_of(&screen, DESIGN);
+        sim.point_at(citizen);
+        sim.simulate([
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+            Event::Mouse(mouse::Event::ButtonPressed(button)),
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::empty())),
+            Event::Mouse(mouse::Event::ButtonReleased(button)),
+            Event::Mouse(mouse::Event::ButtonPressed(button)),
+            Event::Mouse(mouse::Event::ButtonReleased(button)),
+        ]);
+        let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+        let train =
+            |shift| Action::Command { control: CTL_ACTION_FIRST, right_button: button == mouse::Button::Right, shift };
+        assert_eq!(actions, [train(true), train(false)]);
+    }
+}
+
+#[test]
 fn simulator_sprite_button_right_click_and_shift_click_reach_toolkit_action() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
