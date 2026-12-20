@@ -81,11 +81,15 @@ def outcome(report):
 
 def row(folder, seed, policy, until, prices):
     report = duel.copper.read_result(folder)
-    _, _, series, epochs = duel.read(folder / "game.log")
+    _, players, series, epochs = duel.read(folder / "game.log")
     samples = {i: series[i][until] for i in (1, 2)}
     sides = events(folder / "game.log", samples[1]["ms"], samples, prices)
     data = dict(seed=seed, policy=policy, seconds=until * 30, end_ms=report["game_ms"], result=outcome(report))
     for i, prefix in ((1, ""), (2, "enemy_")):
+        bonuses = players[i].get("upgrades", "").split(",")
+        data[prefix + "civ"] = players[i]["civ"]
+        data[prefix + "spear_discount"] = "infantry_spear_melee.cost" in bonuses
+        data[prefix + "expansionism"] = "special_powers.expansionism" in bonuses
         for key in (*KEYS, "gatherer_minutes", "income_per_gatherer_minute"):
             data[prefix + key] = samples[i][key]
         for epoch, label in enumerate(("stone", "copper", "bronze"), 1):
@@ -122,7 +126,7 @@ def paired(out, seed, prices, at_seconds=None):
         if not control or not trial or (control == trial) != same:
             raise ValueError(f"seed {seed} expected unchanged opponent and distinct local scripts ({engine})")
     metadata = [json.loads((folder / "economy.json").read_text()) for folder in folders]
-    for key in ("map", "towns", "upgrades", "enemy_civ", "enemy_upgrades"):
+    for key in ("map", "towns", "local_civ", "upgrades", "enemy_civ", "enemy_upgrades"):
         if metadata[0].get(key) != metadata[1].get(key):
             raise ValueError(f"seed {seed} mismatched {key}")
     if configs[0]["seeds"] != [seed] or int(metadata[0]["map"]["seed"]) != seed:
@@ -160,7 +164,7 @@ def main():
     p.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
     p.add_argument("--data", default="build/data-root")
     p.add_argument("--seconds", type=int, default=5310)
-    p.add_argument("--civ", type=Path, default=duel.DEFAULT_CIV)
+    duel.add_civilization(p)
     p.add_argument("--opponent-civ")
     duel.add_player_limits(p)
     p.add_argument("--control", type=Path)

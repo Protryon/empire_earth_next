@@ -53,6 +53,15 @@ class LocalBankTests(unittest.TestCase):
             self.assertEqual((row["worker_cost"], row["military_cost"], row["support_cost"]), (100, 92, 150))
             self.assertEqual((row["military_exchange"], row["net_advantage"]), (92, -38))
 
+    def test_report_purchased_bonuses_for_each_seat(self):
+        log = self.trial / "game.log"
+        log.write_text(log.read_text().replace("upgrades=x,y", "upgrades=infantry_spear_melee.cost,other")
+                       + "EE-GAME 30000 p2 civ name=Rome upgrades=special_powers.expansionism\n")
+        row = bank.row(self.trial, 7, "candidate", 1, self.prices)
+        self.assertEqual((row["civ"], row["spear_discount"], row["expansionism"]), ("Custom", True, False))
+        self.assertEqual((row["enemy_civ"], row["enemy_spear_discount"], row["enemy_expansionism"]),
+                         ("Rome", False, True))
+
     def test_opening_orders_and_mine_bonuses_use_the_shared_interval(self):
         with (self.trial / "game.log").open("a") as f:
             f.write("EE-AI 110 p1 next next.cmd train n=1 a=2024 b=1 result=refused\n"
@@ -102,6 +111,7 @@ class LocalBankTests(unittest.TestCase):
 
     def test_reject_mismatched_inputs_and_openings(self):
         for name, data, key in (("config", self.config, "exe"), ("economy", self.meta, "enemy_civ"),
+                                ("economy", self.meta, "local_civ"),
                                 ("economy", self.meta, "towns"), ("economy", self.meta, "upgrades")):
             f = self.trial / (name + ".json")
             original = f.read_text()

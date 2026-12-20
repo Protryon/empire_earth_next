@@ -1,5 +1,6 @@
 """Local-seat coverage without an installed game or a private log."""
-from contextlib import redirect_stdout
+import argparse
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 from pathlib import Path
@@ -58,6 +59,7 @@ class LocalDuelTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             meta = duel.compare(self.out, self.reference)
         self.assertTrue(meta["checked_capital"] and meta["checked_sites"] and meta["same_enemy_civ"])
+        self.assertEqual((meta["local_civ"], meta["enemy_civ"]), ("Custom", "Rome"))
         self.assertFalse(meta["checked_upgrades"])
         self.assertEqual(meta["last_seconds"], 60)
         self.assertEqual(len((self.out / "economy.csv").read_text().splitlines()), 13)
@@ -87,6 +89,27 @@ class LocalDuelTests(unittest.TestCase):
         self.reference.write_text(example() + "EE-GAME 64600 p2 civ name=Rome upgrades=other\n")
         with self.assertRaisesRegex(ValueError, "p2 upgrades"):
             duel.compare(self.out, self.reference)
+
+    def test_default_custom_and_premade_local_civilizations(self):
+        parser = argparse.ArgumentParser()
+        duel.add_civilization(parser)
+        parser.set_defaults(seed=7, exe=self.out / "ee-sim", seconds=60, data="", opponent_civ="Rome")
+        with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
+            parser.parse_args(["--random-civ", "--civ", "foo.civ"])
+        for flags, path in (([], duel.DEFAULT_CIV), (["--civ", "other.civ"], Path("other.civ")),
+                            (["--random-civ"], None)):
+            with (self.subTest(flags=flags), patch.object(duel.sim, "STAGES", self.out),
+                  patch.object(duel.sim, "stage_tree"), patch.object(duel.sim, "data_tree"),
+                  patch.object(duel.sim, "command") as command, patch.object(duel.subprocess, "run"),
+                  patch.object(duel.copper, "read_result")):
+                duel.simulate(parser.parse_args(flags), self.out, self.out / "scripts")
+                argv = command.call_args.args[2]
+                self.assertEqual(argv[argv.index("--opponent-civ") + 1], "Rome")
+                self.assertEqual(argv[argv.index("--local-ai") + 1], "classic_alt")
+                if path is None:
+                    self.assertNotIn("--local-civ", argv)
+                else:
+                    self.assertEqual(argv[argv.index("--local-civ") + 1], str(path.resolve()))
 
     def test_player_limits_only_apply_to_local_clone(self):
         dest = self.out / "scripts"

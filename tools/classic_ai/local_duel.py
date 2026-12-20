@@ -30,6 +30,14 @@ SPEAR_BONUSES = {
 SPEARS = {"special_powers.expansionism"} | SPEAR_BONUSES
 
 
+def add_civilization(parser):
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--civ", type=Path, default=DEFAULT_CIV,
+                        help="local civilization file (default: Expansionism and six spear bonuses)")
+    choice.add_argument("--random-civ", dest="civ", action="store_const", const=None,
+                        help="let Classic draw a premade local civilization as it would for a regular opponent")
+
+
 def add_player_limits(parser):
     parser.add_argument("--local-player-limits", action="store_true",
                         help="give only the local AI normal fog and require real citizens for garrison upgrades")
@@ -118,7 +126,7 @@ def opening(path):
 def compare(out, reference=None):
     head, players, samples, epochs = read(out / "game.log")
     table = {"local": samples[1], "opponent": samples[2]}
-    meta = {"map": head, "local_epochs": epochs[1], "enemy_epochs": epochs[2],
+    meta = {"map": head, "local_civ": players[1]["civ"], "local_epochs": epochs[1], "enemy_epochs": epochs[2],
             "upgrades": players[1].get("upgrades"), "enemy_civ": players[2]["civ"],
             "enemy_upgrades": players[2].get("upgrades")}
     towns = dict(re.findall(r"^TOWN (\d+) .*?hull=(\d+,\d+)", (out / "opening").read_text(), re.M))
@@ -181,8 +189,9 @@ def simulate(args, out, scripts, *, checkpoints=(), load=None):
     if load:
         flags += ["--load-save", str(load)]
     else:
-        flags += ["--local-ai", ENGINES[0], "--local-civ", str(args.civ.resolve()),
-                  "--dump-at", f"1000={out / 'opening'}"]
+        flags += ["--local-ai", ENGINES[0], "--dump-at", f"1000={out / 'opening'}"]
+        if args.civ is not None:
+            flags += ["--local-civ", str(args.civ.resolve())]
         if args.opponent_civ:
             flags += ["--opponent-civ", args.opponent_civ]
         for ms, save in checkpoints:
@@ -220,7 +229,7 @@ def play(args, *, common=None, verify_at=()):
     scripts = out / "scripts"
     pair.prepare(scripts, args.candidate, common=common, restrict_alt=args.local_player_limits)
     config = copper.configuration(args.exe, args.data, args.seconds, [args.seed])
-    config.update(candidate=pair.fingerprint(args.candidate), civ=copper.digest(args.civ),
+    config.update(candidate=pair.fingerprint(args.candidate), civ=copper.digest(args.civ) if args.civ else None,
                   opponent_civ=args.opponent_civ, local_player_limits=args.local_player_limits)
     if common is not None:
         config["common"] = pair.fingerprint(common)
@@ -242,7 +251,7 @@ def play(args, *, common=None, verify_at=()):
             raise ValueError("unexpected resource preset")
     if not players[1].get("upgrades", "").strip("-"):
         raise ValueError("no civilization upgrades recorded")
-    expected = {DEFAULT_CIV: SPEARS, PLAIN_CIV: SPEAR_BONUSES}.get(args.civ.resolve())
+    expected = {DEFAULT_CIV: SPEARS, PLAIN_CIV: SPEAR_BONUSES}.get(args.civ.resolve()) if args.civ else None
     if expected and set(players[1]["upgrades"].split(",")) != expected:
         raise ValueError(f"unexpected upgrades {players[1]['upgrades']}")
     if report["game_ms"] < 30000 or not (out / "opening").is_file():
@@ -264,7 +273,7 @@ def main():
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--seed", type=int, required=True)
     parser.add_argument("--seconds", type=int, default=1800)
-    parser.add_argument("--civ", type=Path, default=DEFAULT_CIV)
+    add_civilization(parser)
     parser.add_argument("--opponent-civ", help="premade opponent by file stem, e.g. 'Byzantine Rome'")
     parser.add_argument("--candidate", type=Path)
     add_player_limits(parser)

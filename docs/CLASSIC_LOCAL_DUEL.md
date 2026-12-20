@@ -29,6 +29,13 @@ python3 -I tools/classic_ai/local_duel.py build/sim/local-settlements \
   --local-player-limits --civ tools/classic_ai/pilots/spears.civ
 ```
 
+For a regular Classic match, pass `--random-civ` to either `local_duel.py` or `local_bank.py`. The local AI draws a premade civilization using the game’s seeded selection. Leave out `--opponent-civ` to let the opponent draw as well. A draw can still include a spear discount or Expansionism. The default for these two **measurement tools** remains the fixed Expansionism and spear preset from the playtest. The in-game opening works at either price.
+
+```sh
+python3 -I tools/classic_ai/local_duel.py build/sim/local-premade \
+  --seed 256558855 --seconds 4500 --random-civ
+```
+
 The simulator flags are `--local-ai ENGINE` and optionally `--local-civ PATH` on a fresh random map. The ordinary `--ai` count excludes the local seat. For a duel, `--opponent-civ` selects a built-in computer civilization by file stem. This consumes the usual random draw and sends the selected file through the same purchase path. Switching the human to an AI can otherwise change the opponent’s civilization even with identical spawn positions. Use `--game-log PATH` to write playtest events for a single game. Player and civilization events now include purchased upgrade keys. Older logs can identify a custom civilization only by name. For the reference above the player supplied the perk selection. The old log itself cannot confirm whether the last five points went unused.
 
 ## Verify local-seat saves
@@ -72,8 +79,9 @@ python3 -I tools/classic_ai/local_bank.py build/sim/openings \
   --seeds 35 38 57 63 --report-only --at-seconds 1800
 ```
 
-The runner checks the executable, data hashes, simulation switches, purchases, starting towns and opponent civilization within each pair. It compares the staged Lua hashes to reject changed opponents or identical local trials. Each game has its own staged data and output directory. Use `--jobs` to bound the number running at once. The unit prices come from the checkout’s `data/db/dbtechtree.csv`, so use the same database when regenerating reports.
+The runner checks the executable, data hashes, simulation switches, purchases, starting towns and both civilizations within each pair. It compares the staged Lua hashes to reject changed opponents or identical local trials. Each game has its own staged data and output directory. Use `--jobs` to bound the number running at once. The unit prices come from the checkout’s `data/db/dbtechtree.csv`, so use the same database when regenerating reports.
 
+- `civ`, `spear_discount` and `expansionism` record the actual local draw and purchases. The equivalent `enemy_` fields describe the opponent. Check these columns before attributing results to a particular price or bonus.
 - `positions.csv` uses the last complete 30-second interval shared by both games on the seed. `--at-seconds 1800` caps the window at 30 minutes and writes `positions-1800.csv`. The `seconds` column gives the actual comparison window. Outcomes, end times and epoch timestamps always refer to the entire match.
 - `first_spear_ms` and `first_boat_ms` record the first accepted orders for a Spearman and a Stone fishing boat within the shared window. Production can finish later. `first_party_ms` is the first dispatch of the seven-soldier Stone raid. A blank means no qualifying event was observed by the cutoff. Ordinary raids use a different decision and do not count here.
 - With `EE_AI_EXP=deposits,spending`, `metal_loads` counts gold and iron deliveries and `bonus_loads` counts those with a positive bonus. Compare `gold_credited` and `iron_credited` with their `_carried` columns for the amount gained. These fields stay blank when that seat has no deposit trace. The `enemy_` columns use the same rules for the opponent.
