@@ -13,6 +13,71 @@ import game_log
 
 
 class LogTests(unittest.TestCase):
+    def test_attacks_separate_requests_and_first_orders_from_raids(self):
+        def event(ms, p, text):
+            return f"EE-AI {ms} p{p} next next.print classic_lua army.{text} | f=50 w=80 s=0 g=0 i=0\n"
+
+        with tempfile.TemporaryDirectory() as root:
+            log, out = Path(root) / "game.log", Path(root) / "report.json"
+            log.write_text(
+                "EE-GAME 5 p1 chat text=army.raid sent=70\n"
+                + event(10, 2, "attack id=7 kind=0 mission=2 target=1 size=44 held=2 slots=33 sea=215 air=0")
+                + event(10, 2, "attack id=8 kind=0 mission=2 target=1 size=44 held=0 slots=9 sea=215 air=0 navy")
+                + event(11, 2, "task id=3 mission=3 aid at=20,90 units=6")
+                + event(12, 2, "defend id=4 kind=1 mission=1 target=1 size=15 held=1 slots=14")
+                + event(13, 2, "release id=7 filled=13 cancelled=22")
+                + event(14, 2, "task id=7 mission=2 territory at=100,60 units=12")
+                + event(15, 2, "task id=7 mission=2 territory at=65,63 units=10")
+                + event(16, 1, "task id=7 mission=2 naval at=10,40 units=3 navy")
+                + event(17, 2, "raid sent=31 enemy=1 town=63,72 pool=2")
+                + event(18, 2, "raid escape id=14 units=30")
+                + event(19, 2, "raid done ms=2 sent=31 back=24 why=fled task=retreat")
+                + event(20, 2, "push sent=27 enemy=1 at=16,23")
+                + event(21, 2, "push back why=home ms=1 sent=27 alive=26")
+                + event(22, 2, "raid sent=")
+                + event(23, 2, "task id=8 mission=2 navy at=3,4 units=")
+            )
+            args = ["game_log", str(log), "--attacks", "--json", str(out)]
+            with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(game_log.main(), 0)
+            report, = json.loads(out.read_text())
+        self.assertEqual(report["chat"][0]["text"], "army.raid sent=70")
+        first, second = (report["attacks"][str(p)] for p in (1, 2))
+        self.assertEqual(first["groups"]["7"]["first_task"], {"ms": 16, "units": 3})
+        self.assertNotIn("plan", first["groups"]["7"])
+        self.assertEqual(first["raids"], [])
+        self.assertEqual(set(second["groups"]), {"7", "8"})
+        land, navy = second["groups"].values()
+        self.assertEqual(land["domain"], "land")
+        self.assertEqual(land["plan"], dict(ms=10, held=2, slots=33, target=1, source="attack"))
+        self.assertEqual(land["release"], dict(ms=13, filled=13, cancelled=22))
+        self.assertEqual(land["first_task"], dict(ms=14, units=12))
+        self.assertEqual(navy["domain"], "navy")
+        self.assertNotIn("first_task", navy)
+        self.assertEqual(second["raids"], [dict(ms=17, sent=31, enemy=1)])
+        self.assertEqual(second["pushes"], [dict(ms=20, sent=27, enemy=1)])
+        self.assertIn("p2 land group 7", stdout.getvalue())
+        self.assertIn("no attack task recorded", stdout.getvalue())
+
+    def test_attacks_are_opt_in_and_ignore_unrelated_or_incomplete_lines(self):
+        with tempfile.TemporaryDirectory() as root:
+            log, out = Path(root) / "game.log", Path(root) / "report.json"
+            log.write_text(
+                "EE-AI 0 p1 next next.print other army.raid sent=7 enemy=2\n"
+                "EE-AI 1 p2 next next.print classic_lua army.attack kind=0 target=1 none\n"
+                "EE-AI 2 p2 next next.print classic_lua army.push look n=35\n"
+                "EE-AI 3 p2 next next.print classic_lua army.attack id=9 kind=0 mission=2 target=1 held=4 slots="
+            )
+            for flags in ([], ["--attacks"]):
+                args = ["game_log", str(log), "--json", str(out), *flags]
+                with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(game_log.main(), 0)
+                report, = json.loads(out.read_text())
+                if flags:
+                    self.assertEqual(report["attacks"], {})
+                else:
+                    self.assertNotIn("attacks", report)
+
     def test_citizen_losses_keep_killer_and_action_at_death_per_seat(self):
         with tempfile.TemporaryDirectory() as root:
             log, out = Path(root) / "game.log", Path(root) / "report.json"

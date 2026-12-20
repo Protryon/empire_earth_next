@@ -2,7 +2,7 @@
 debug: game_log is false), for the human and the computer players alike.
 
   python -I tools/game_log.py [LOG ...] [--every MIN] [--data ROOT] [--json OUT]
-                             [--around SECONDS] [--fields] [--citizen-losses]
+                             [--around SECONDS] [--fields] [--citizen-losses] [--attacks]
 
 With no LOG, the newest log under --data's Logs (default: data/, then build/boot/windowed_f) is read. Per player: who
 it is (human or computer, the AI's personality, cheats and engine), the minute it reached every epoch, and a timeline every
@@ -20,6 +20,7 @@ import sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
+ARMY = re.compile(r"EE-AI (\d+) p(\d+) \S+ next\.print classic_lua army\.(\w+) ([^|\n]+)")
 GRANARY_PLAN = re.compile(
     r"EE-AI (\d+) p(\d+) \S+ next\.print classic_lua granary\.site x=(\d+) y=(\d+) plots=(\d+)(?:\s|$)"
 )
@@ -99,13 +100,78 @@ def death_location(event):
     return dict(x=x, y=y, d=d, band=DISTANCE_BANDS[0 if d <= 12 else 1 if d <= 24 else 2])
 
 
-def read(path, notes=None, fields=None, citizen_losses=None):
+def record_attack(attacks, line):
+    """Track first offensive orders separately from recruitment, retargeting and returns."""
+    match = ARMY.match(line)
+    if not match:
+        return
+    ms, player = int(match[1]), int(match[2])
+    action, details = match[3], match[4].rstrip()
+    fields = kv(details)
+    launch = action in ("raid", "push")
+    if launch:
+        if not details.startswith("sent="):
+            return  # A return can also report the original party size.
+        keys = ("sent", "enemy")
+    elif action == "release":
+        keys = ("filled", "cancelled")
+    elif fields.get("mission") == "2":
+        # size= is the whole selection, repeated on every land, naval and air subgroup.
+        keys = ("units",) if action == "task" else ("held", "slots", "target")
+    else:
+        return
+    try:
+        event = dict(ms=ms, **{key: int(fields[key]) for key in keys})
+        if not launch:
+            group_id = int(fields["id"])
+    except (KeyError, ValueError):
+        return  # Interrupted trace or an older format without the required fields.
+    seat = attacks.setdefault(player, dict(raids=[], pushes=[], groups={}))
+    if launch:
+        seat["raids" if action == "raid" else "pushes"].append(event)
+        return
+    suffix = details.split()[-1]
+    domain = suffix if suffix in ("navy", "sub", "air", "space", "spaceship") else "land"
+    group = seat["groups"].setdefault(group_id, dict(domain=domain))
+    if action == "task":
+        group.setdefault("first_task", event)
+    elif action == "release":
+        group["release"] = event
+    else:
+        group["plan"] = dict(event, source=action)
+
+
+def print_attacks(attacks):
+    if not attacks:
+        print("No Classic attack decisions recorded.")
+    for player, seat in sorted(attacks.items()):
+        print(f"p{player} Classic trace · raids sent {len(seat['raids'])} · town pushes {len(seat['pushes'])}")
+        for kind, name in (("raids", "raid"), ("pushes", "town push")):
+            for event in seat[kind]:
+                print(f"  {clock(event['ms'])} {name} sent {event['sent']} against p{event['enemy']}")
+        for number, group in seat["groups"].items():
+            parts = [f"p{player} {group['domain']} group {number}"]
+            if plan := group.get("plan"):
+                target = f" against p{plan['target']}" if plan["target"] else ""
+                parts.append(f"{clock(plan['ms'])} {plan['held']} held, {plan['slots']} requested{target}")
+            if release := group.get("release"):
+                parts.append(f"{clock(release['ms'])} released with {release['filled']}, {release['cancelled']} cancelled")
+            if task := group.get("first_task"):
+                parts.append(f"{clock(task['ms'])} first attack task with {task['units']}")
+            else:
+                parts.append("no attack task recorded")
+            print("  " + " · ".join(parts))
+
+
+def read(path, notes=None, fields=None, citizen_losses=None, attacks=None):
     players, samples, epochs = {}, collections.defaultdict(list), collections.defaultdict(dict)
     head, end, ai_lines, chats = {}, None, 0, []
     plans = {}
     for line in path_lines(path):
         if line.startswith("EE-AI "):
             ai_lines += 1
+            if attacks is not None and "army." in line:
+                record_attack(attacks, line)
             if fields is not None and "granary.site" in line and (plan := GRANARY_PLAN.match(line)):
                 t, p, x, y, plots = map(int, plan.groups())
                 plans[p, x, y] = t, plots
@@ -241,6 +307,8 @@ def main():
     ap.add_argument("--data", type=pathlib.Path)
     ap.add_argument("--json", type=pathlib.Path)
     ap.add_argument("--fields", action="store_true", help="show Granary previews, actual plantings and farm staffing")
+    ap.add_argument("--attacks", action="store_true",
+                    help="show Classic raids, town pushes, requested groups and first attack tasks")
     ap.add_argument("--citizen-losses", action="store_true",
                     help="group land citizen kills in the AI trace by town distance, movement and killer")
     ap.add_argument("--around", type=int, metavar="SECONDS",
@@ -261,12 +329,17 @@ def main():
         notes = []
         fields = []
         losses = [] if a.citizen_losses else None
-        head, players, samples, epochs, end, ai_lines, chats = read(path, notes, fields if a.fields else None, losses)
+        attacks = {} if a.attacks else None
+        head, players, samples, epochs, end, ai_lines, chats = read(
+            path, notes, fields if a.fields else None, losses, attacks)
         last = max((s[-1][0] for s in samples.values() if s), default=0)
         print(f"== {path.name}: map {head.get('map', '?')} size {head.get('size', '?')} difficulty {head.get('difficulty', '?')}, "
               f"{last / 60000:.1f} game minutes{'' if end is not None else ' (no end line: the game was still running or crashed)'}"
               f", {ai_lines} AI trace lines")
         record = dict(log=str(path), head=head, players={}, ai_lines=ai_lines)
+        if attacks is not None:
+            record["attacks"] = attacks
+            print_attacks(attacks)
         if losses is not None:
             record["citizen_losses"] = losses
             record["citizen_loss_summary"] = {p: citizen_loss_summary(losses, p)

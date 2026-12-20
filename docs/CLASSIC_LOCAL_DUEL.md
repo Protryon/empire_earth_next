@@ -141,6 +141,42 @@ CSV retains the records available for the other games.
 See [the simulator checks](CLASSIC_HOME_DEFENSE.md#reproduce-the-checks)
 for fixed locations and a test of Classic's relocation decisions.
 
+## Check whether Classic sent an attack
+
+```sh
+python3 -I tools/game_log.py ~/game-2.log --attacks --json /tmp/attacks.json
+```
+
+The report separates dedicated raids, town pushes and groups formed by
+the army manager. It reads the existing Classic trace and works on
+older playtests. With `--json`, `attacks` is keyed by seat, then
+`raids`, `pushes` and `groups`. Group IDs are local to each seat.
+
+- A raid or push counts once at the `sent` decision. The count is
+  the number selected. Some may die before they arrive.
+- Each planned attack lists units already held and open slots requested
+  in that subgroup. The same overall size can appear on both the land
+  and naval records. Adding those sizes would count the plan twice.
+- A partial group can leave early. Its release lists the membership
+  and cancelled slots at that time. The first offensive task lists
+  membership when the group got its order. Retargeting the same group
+  does not count as a second attack.
+- A task can appear without a plan if the group changed missions or
+  the trace is incomplete. A plan without a task means the log shows
+  no offensive order for that group. Neither record establishes that
+  the units reached the target.
+
+The second human playtest recorded no raids or town pushes in seat two.
+The three land groups started empty. Each waited about ten minutes for
+recruits. Their naval counterparts requested nine, two and seven ships
+and had no recorded attack task.
+
+| Land group | Plan time | Requested | First attack task | Units at task |
+| --- | ---: | ---: | ---: | ---: |
+| 7 | 53:01 | 35 | 63:02 | 4 |
+| 11 | 69:01 | 57 | 79:02 | 8 |
+| 15 | 83:01 | 79 | 93:02 | 1 |
+
 ## Check where citizens died
 
 ```sh
