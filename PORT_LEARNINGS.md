@@ -48414,6 +48414,7 @@ state in one, check every caller's thread (CopyData, the renderer's callbacks). 
 `graphics_thread_reaches_the_edge_scroll_made_on_the_ui_thread`; live: `posix_game.py --exercise random-game
 --scroll-check`.
 
+<<<<<<< HEAD
 ## A right click on a drop site left the group's empty gatherers idle there (2026-12-20)
 
 Playtest (macOS): citizens gathering a forage bush or a mine next to a town centre, selected and right-clicked onto
@@ -48432,3 +48433,30 @@ resource now keeps that goal (`DropOff::Keep`). Tests: `plan_dropoff_keeps_empty
 --engine next,next ...`: `dropoff verdict ... returned=3/3`; before the fix seed 3 gave 2/3 and seed 4 1/3).
 Without a gather goal (a carrier stopped by a move) the original behaviour stays: deposit, then
 `EEIsResourceOfKind` finds no food without a reference resource, so it idles.
+=======
+## Clipped and lost selection sounds under many working citizens (2026-12-20)
+
+With a few dozen citizens at work, the barracks' selection click and other unit voices were cut short or not heard
+at all. Three causes, each found by reading the voice path end to end:
+
+- **Eight channels whatever the setting.** `EEInitializeSounds` (`gamecpp/startup.rs`) multiplied the voices setting
+  (`audio: max_sounds`) by `SPIMGetHighestTimerDelay` (Miles' timer delay; our mixer answers 0) instead of
+  `GetMaxChannels` (the mixer's 32), so the floor of 8 always won. The settings screen used `GetMaxChannels`, so
+  applying the settings once gave 32 until the next start. Two calls of the same plug-in table that both answer a
+  number: check the original's call (`Empire Earth.cpp` 2253) rather than the name.
+- **Every unit sound had the same priority.** The original ranked category 0x31 alone. With the channels full, a
+  new mining or chopping sound (2 s) took the channel of a selection sound about to end (cut short), and a short
+  click found no equal-priority one-shot ending before it would (dropped: `DumpLowerPrioritySample`).
+  `ee_audio::sound::categories::GAME_CATEGORIES` now ranks the dbsounds categories (interface, unit voices,
+  weapons and impacts, movement and ambient, work) and caps the work sounds at a quarter of the channels; each work
+  sound keeps its own `mMaxInstances`. The manager's logic (and its C++ goldens) is unchanged: only its settings.
+- **A hard clip at the output.** The mixer summed the voices and clamped to [-1, 1]; many loud work sounds held the
+  output at full scale (distortion over everything). A limiter now follows the master volume
+  (`mixer::mixer::Limiter`: instant attack to a 0.98 peak, 150 ms release); a mix under the limit passes unchanged.
+  The C++ goldens run with it off.
+
+`EE_SOUND_STATS=1` logs once a second, to stderr, the busy channels and the plays' outcomes (started, on a taken
+channel, queued, dropped) from the scavenger, and the mixer's playing channels and peak levels before and after the
+limiter. Tests: `sound::categories::tests`, `mixer::mixer::tests::many_loud_voices_never_saturate_the_output` and
+the limiter's pass-through and recovery tests.
+>>>>>>> worktree-agent-a6d34d803a6e6504e
