@@ -16,6 +16,9 @@ LOSSES = re.compile(r"cp losses citizens=(\d+) buildings=(\d+) .* citizens_by_di
 COVER = re.compile(r"hospital\.cover group=\d+ troops=(\d+)")
 POST = re.compile(r"hospital\.post group=\d+ troops=(\d+)")
 DEATH = re.compile(r"cp unit\.death unit=(?:arch|inf|cav)\d")
+UNATTRIBUTED_WORKER = re.compile(r"next next\.death unit=(?:citizen|boat) .* killer=-1:")
+DELETE = re.compile(r"next next\.cmd delete n=(\d+) .* result=ok\b")
+RETIRE = re.compile(r"next next\.print classic_lua army\.kill (?:(naval|space) )?citizens=(\d+)\b")
 TOWER = re.compile(r"next next\.death unit=(citizen|boat) .* killer=([23]):\w+:t .* doing=(\w+)")
 HIT = re.compile(r"combat hit source=(\d+) .* hp=(\d+)")
 SEND = re.compile(r"hospital\.send id=(\d+) .* d2=(\d+)")
@@ -26,6 +29,7 @@ FINISH = re.compile(r"hospital\.finish id=(\d+) reason=(\w+) near=(\d+) ms=(\d+)
 def inspect(lines, seat, until_ms=None):
     counts = Counter()
     pending, recovered, last_hit = {}, set(), {}
+    retire_at, workers, deleted = None, 0, 0
     for line in lines:
         event = EVENT.match(line)
         if not event or int(event[2]) != seat:
@@ -33,9 +37,22 @@ def inspect(lines, seat, until_ms=None):
         at, msg = int(event[1]), event[3]
         if until_ms is not None and at > until_ms:
             continue
-        if workers := WORKERS.match(msg):
-            counts["citizen_samples"] += int(workers[1])
-            counts["idle_samples"] += int(workers[2])
+        # Deletion runs synchronously. Deaths precede the accepted command and
+        # Classic then logs the reason. A missing killer alone proves nothing.
+        if at != retire_at:
+            retire_at, workers, deleted = at, 0, 0
+        if UNATTRIBUTED_WORKER.match(msg):
+            workers += 1
+        elif command := DELETE.match(msg):
+            deleted = min(workers, int(command[1]))
+            workers = 0
+        elif reason := RETIRE.match(msg):
+            kind = "fleet" if reason[1] else "surplus"
+            counts["worker_deletions_" + kind] += min(deleted, int(reason[2]))
+            deleted = 0
+        elif stats := WORKERS.match(msg):
+            counts["citizen_samples"] += int(stats[1])
+            counts["idle_samples"] += int(stats[2])
         elif skip := SKIP.search(msg):
             counts["site_skips" if skip[1] == "1" else "crossing_skips"] += 1
         elif "tower.note x=" in msg:

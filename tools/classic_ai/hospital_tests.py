@@ -18,6 +18,25 @@ HIT = "combat hit source=12 victim=55 owner=3 x=1 y=1 hp=4"
 
 
 class HospitalTests(unittest.TestCase):
+    def test_worker_deletions_require_death_command_and_reason_together(self):
+        death = "next next.death unit=citizen x=1 killer=-1:-:- doing=wood"
+        delete = "next next.cmd delete n=2 a=0 result=ok reason=none"
+        reason = "next next.print classic_lua army.kill citizens=2 surplus=2"
+        lines = [
+            event(10, death), event(10, death.replace("citizen", "boat")),
+            event(10, delete), event(10, reason), event(10, reason),
+            event(20, death), event(20, death.replace("-1:", "3:")),
+            event(20, delete), event(20, reason.replace("kill ", "kill naval ")),
+            event(30, death), event(30, delete.replace("ok", "refused")), event(30, reason),
+            event(40, death), event(41, delete), event(41, reason),
+            event(50, death, 3), event(50, delete), event(50, reason),
+            event(60, death), event(60, delete), event(60, reason),
+        ]
+        result = hospital.inspect(lines, 2, until_ms=50)
+        self.assertEqual(result["worker_deletions_surplus"], 2)
+        self.assertEqual(result["worker_deletions_fleet"], 1)
+        self.assertEqual(result["lost_citizens"], 0)
+
     def test_same_unit_can_recover_twice(self):
         data = hospital.inspect([
             event(0, HIT), event(30000, SEND), event(35000, HEAL),

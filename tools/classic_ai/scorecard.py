@@ -12,7 +12,7 @@ import hospital
 CITIZEN_LOSSES = ("near_town", "mid_town", "far_town", "by_player", "by_gaia", "unknown")
 EVENTS = ("lost_citizens", "tower_citizen", "lost_buildings", "land_deaths", "damage",
           "idle_samples", "citizen_samples", "sent", "healed", "hit_again", "dead", "dead_in_5s",
-          "timeout", "pending", "intercepts", "guards")
+          "timeout", "pending", "intercepts", "guards", "worker_deletions_surplus", "worker_deletions_fleet")
 COSTS = ("income", "worker", "support", "military", "loss", "net")
 
 
