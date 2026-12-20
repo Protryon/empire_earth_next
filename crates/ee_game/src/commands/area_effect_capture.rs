@@ -60,7 +60,7 @@ fn reference<C: AreaCpp + ?Sized>(
     sim_world: &ee_sim::World,
 ) {
     let snapshot = {
-        let w = &*sim_world;
+        let w = sim_world;
         w.area_effects.snapshot(effect)
     };
     let owner = ee_sim::ids::AreaOwnerHandle::opt_raw(snapshot.fields.mUnit);
@@ -82,7 +82,7 @@ fn reference<C: AreaCpp + ?Sized>(
 /// An own effect's state.
 fn own(_world: &crate::sim_world::WorldCell, r: &mut Record, effect: usize, sim_world: &ee_sim::World) {
     ({
-        let w = &*sim_world;
+        let w = sim_world;
         let records = &w.area_effects;
         let snapshot = records.snapshot(effect);
         let e = snapshot.fields;
@@ -130,7 +130,7 @@ fn templates<C: AreaCpp + ?Sized>(
     sim_world: &ee_sim::World,
 ) {
     let slots = {
-        let w = &*sim_world;
+        let w = sim_world;
         w.area_templates
             .iter()
             .map(|slot| slot.as_ref().map(|template| w.shared.areas.capture_template(template)))
@@ -217,7 +217,7 @@ pub(crate) fn tick<C: AreaCpp + ?Sized>(
     // Capture and save share the same active list, including duplicates and
     // the last matching index in each owner's generated list.
     let state = {
-        let world = &*sim_world;
+        let world = sim_world;
         let state = world.shared.areas.running(world);
         r.u32(state.active.len() as u32);
         for (&handle, saved) in world.active_area_effects.items().iter().zip(&state.active) {

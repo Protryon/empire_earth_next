@@ -756,7 +756,7 @@ pub(super) fn rc_fill(
     });
     use ee_sim::units::group_obj::GroupRecords;
     let (picked, world_key, classes) = {
-        let world = &*sim_world;
+        let world = sim_world;
         let (player, group) = world.current_selection().expect("RFIL player");
         let picked = if info.picked_unit == 0 {
             -1

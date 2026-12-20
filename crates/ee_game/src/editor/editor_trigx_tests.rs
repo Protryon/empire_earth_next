@@ -255,6 +255,7 @@ fn the_object_fields_by_kind() {
                 )
             });
         }
+        #[allow(clippy::type_complexity)]
         let get = |x: &mut dyn FnMut(u32, &mut Statement, &mut [i32; 4], &mut [f32; 4], &mut ee_sim::World) -> i32,
                    field| {
             owner.command(|sim_world| {

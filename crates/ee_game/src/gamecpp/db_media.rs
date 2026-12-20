@@ -391,6 +391,8 @@ fn terrain_new(library: std::sync::Arc<ee_render::renderer::textures::TextureLib
 }
 
 static TERRAIN_ROWS: super::slots::Slots<EeGameTerrain> = super::slots::Slots::new();
+// the loaders build each terrain boxed; it moves into the slots here
+#[allow(clippy::boxed_local)]
 fn publish(t: Box<EeGameTerrain>) -> P {
     TERRAIN_ROWS.insert(*t)
 }

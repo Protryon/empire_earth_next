@@ -656,7 +656,7 @@ pub(crate) fn selected_unit(index: u32, sim_world: &ee_sim::World) -> usize {
     let Some(editor) = EDITORS.current() else { return 0 };
     let id = editor.selected_id(index as usize);
     {
-        let w = &*sim_world;
+        let w = sim_world;
         ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id)
     }
 }

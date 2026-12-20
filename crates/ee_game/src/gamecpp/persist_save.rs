@@ -124,7 +124,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
     if let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(scenario as u64) {
         // `header->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the seven strings)
         ({
-            let world = &*sim_world;
+            let world = sim_world;
             if let Some(mgr) = world.scenario().manager(mid) {
                 header.media(|to| {
                     for (dst, src) in to.iter_mut().zip(mgr.media_strings.as_array().iter()) {

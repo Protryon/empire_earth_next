@@ -29,7 +29,7 @@ pub fn capture_sweep(
             continue;
         }
         let Some((mut sweep, tech_sum)) = ({
-            let world = &*sim_world;
+            let world = sim_world;
             classes.get_or_insert_with(|| class_technologies(world.unit_classes()));
             Sweep::prepare(world, player, p as i32)
         }) else {

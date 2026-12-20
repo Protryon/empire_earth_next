@@ -796,6 +796,7 @@ pub fn set_location<H: CameraHost + ?Sized>(
 
 /// `Follow(unit, face, duration, yaw, pitch)`: follows a unit (and faces it), unless it is another player's unit the
 /// local player cannot see.
+#[allow(clippy::too_many_arguments)]
 pub fn follow<H: CameraHost + ?Sized>(
     c: &mut EeAppCameraFields,
     h: &mut H,

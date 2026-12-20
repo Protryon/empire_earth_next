@@ -51,9 +51,10 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            (|world: &mut ee_sim::World| {
+            {
+                let world: &mut ee_sim::World = sim_world;
                 i64::from(ee_sim::astar::cm_unit::can_get_to_unit(world, c.h, i[0] as i32, i[1] as i32))
-            })(sim_world)
+            }
         }
         Op::FxMessageType => {
             if c.h == 0 {
@@ -109,7 +110,10 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            (|world: &ee_sim::World| i64::from(ee_sim::units::cu_world::can_delete(world, c.h)))(sim_world)
+            {
+                let world: &ee_sim::World = sim_world;
+                i64::from(ee_sim::units::cu_world::can_delete(world, c.h))
+            }
         }
         Op::Distance => {
             if c.h == 0 {
@@ -173,10 +177,11 @@ pub fn fixture_direct(
             if c.h == 0 {
                 0
             } else {
-                (|world: &ee_sim::World| {
+                {
+                    let world: &ee_sim::World = sim_world;
                     ee_sim::units::player_units::player_unit_in(world, c.h, i[0] as u32)
                         .map_or(0, |record| record.as_handle() as i64)
-                })(sim_world)
+                }
             }
         }
         #[cfg(test)]

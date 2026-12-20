@@ -288,7 +288,8 @@ pub(super) enum SessionLock {
     Attempt,
 }
 
-static LOCKS: Mutex<BTreeMap<(P, SessionLock), Arc<ReentrantMutex<()>>>> = Mutex::new(BTreeMap::new());
+type SessionLocks = BTreeMap<(P, SessionLock), Arc<ReentrantMutex<()>>>;
+static LOCKS: Mutex<SessionLocks> = Mutex::new(BTreeMap::new());
 
 fn install_locks(key: P, kinds: &[SessionLock]) {
     for &kind in kinds {

@@ -535,6 +535,7 @@ impl<H: DetailHost + ?Sized, F> Fx<'_, H, F> {
 }
 
 /// A yellow label of the effect screen: `mLabels[k]` at (x, y), w by h, the string `id`, shown.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn label<H: DetailHost + ?Sized, F>(
     c: &mut Fx<H, F>,
     k: u32,

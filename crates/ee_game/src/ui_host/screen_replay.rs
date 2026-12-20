@@ -24,6 +24,7 @@ fn replay_chat_keys(c: &mut crate::ui_host::game_cpp::Fake, form: usize, a: u32)
     c.hot_key_delete(key);
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn call(
     c: &mut Fake,
     form: usize,
