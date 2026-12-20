@@ -569,6 +569,12 @@ fn push_screen(screen: ScreenId, modal: Option<Box<crate::menu::dialog::model::M
     // music (`UIManager::Push` opened the form, then activated it)
     #[cfg(not(test))]
     bridge::menus::nav_opened(screen, sim_world);
+    if screen == ScreenId::Splash {
+        // Graphics resumes before the window pump can run again during a long world load.
+        mailbox(mailbox::Mailbox::publish_splash);
+        debug_out("iced: stack [Splash] published\n");
+        crate::frame::request_redraw();
+    }
     activate_row_music(screen);
 }
 
@@ -1269,38 +1275,26 @@ fn pump_pass(sim_world: &mut ee_sim::World) {
         }
         (stack, ids, top_form, was, opened, modal_changed)
     });
-    let top_changed = was.last() != ids.last() || (modal_changed && ids.last() == Some(&ScreenId::ModalDialog));
     if ids != was {
         // the UI thread's half of a screen change (the graphics thread logs its layers as it draws them): a screen
         // that never shows has this line and not the other
         debug_out(&format!("iced: stack {ids:?} published\n"));
     }
-    if let Some(top) = mailbox(|m| m.uncovered_music(ids.last().copied())) {
-        // uncovered (a toolkit form over it closed): its form's activation, the row's music
+    let redraw = !opened.is_empty() || ids.len() < was.len();
+    let Some(music) = mailbox(|m| {
+        // A load can publish its splash after this poll read the previous screens.
+        if m.stack != was {
+            return None;
+        }
+        let music = m.uncovered_music(ids.last().copied());
+        m.publish_stack(ids, top_form, opened, modal_changed);
+        Some(music)
+    }) else {
+        return;
+    };
+    if let Some(top) = music {
         play_row_music(top);
     }
-    let redraw = !opened.is_empty() || ids.len() < was.len();
-    mailbox(|m| {
-        if top_changed {
-            // the input and the actions were the old top screen's
-            m.events.clear();
-            m.outbox.clear();
-            m.probed.clear();
-            m.hud_hit_rects.clear();
-            m.hud_mouse_captured = false;
-            m.text_focused = false;
-            m.focusable_bounds.clear();
-        }
-        if ids.is_empty() {
-            m.sound_cache.clear();
-        }
-        for texts in &opened {
-            m.remember_opened(texts);
-        }
-        m.opened.extend(opened);
-        m.stack = ids;
-        m.top_form = top_form;
-    });
     if redraw {
         crate::frame::request_redraw();
     }

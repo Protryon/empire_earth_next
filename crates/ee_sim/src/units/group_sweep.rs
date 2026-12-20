@@ -822,7 +822,7 @@ impl GroupSweep {
         use crate::units::host::GameHost;
         let inputs = std::mem::take(&mut self.inputs);
         self.visit(|player, index, c, units| {
-            let player = PlayerRef(player as u64);
+            let player = PlayerRef(player);
             let mut host = DryHost::new(GameHost::for_sweep(arena), units, &inputs);
             if c.body == SWEEP_RESEARCH_TECHNOLOGY {
                 host.research(player, c.target as u32, c.technology, c.queued, sim_world);

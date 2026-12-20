@@ -431,7 +431,7 @@ pub(crate) fn civf_chat() {
     use crate::ui_host::scratch::WideSlot as S;
     use ee_sim::message_ids::EEMessageID as M;
     let text = crate::ui_host::str_direct::scratch(S::kScratchCFText);
-    let m = new_record(M::kMessageInGameChat as u8, &[V::string(&crate::gamecpp::wstr::bytes(text as usize))]);
+    let m = new_record(M::kMessageInGameChat as u8, &[V::string(&crate::gamecpp::wstr::bytes(text))]);
     crate::editor::es_direct::send_local(m);
 }
 

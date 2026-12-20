@@ -5,9 +5,8 @@
 //! renderer decodes them ([`super::textures::Textures`]); the GE texture manager, while it lives, makes the same
 //! decisions through these functions.
 //!
-//! The renderer decodes a texture from its cache name's files (`<name>`, `<name>@1`, ...) whether or not the pack
-//! had it: the pack decides the file's frame count and the load (a pack file always gets a MIP chain), as the GE
-//! texture's facts did when the renderer read them.
+//! The game sees the original name and logical load. The renderer uses the selected file's frames
+//! (`<name>`, `<name>@1`, ...) at the pack's resolution when available.
 
 use super::textures::TextureLoad;
 

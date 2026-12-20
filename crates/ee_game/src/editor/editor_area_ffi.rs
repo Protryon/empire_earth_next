@@ -11,7 +11,7 @@ impl SeplHost for Host {
     fn op(&mut self, op: u32, p: [usize; 3], i: &mut [i32; 4], f: &mut [f32; 4], sim_world: &mut ee_sim::World) -> i32 {
         crate::editor::editor_trigx_ffi::sear(self.0, op, i, f, sim_world).unwrap_or_else(|| {
             crate::editor::editor_hosts::searx(
-                crate::gamecpp::records::world_rts(&self.0.shared()).mMap as usize,
+                crate::gamecpp::records::world_rts(&self.0.shared()).mMap,
                 op,
                 p,
                 i,

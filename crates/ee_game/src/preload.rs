@@ -100,6 +100,13 @@ fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Keep the batch open through the world command's output delivery. Both the edit itself and
+/// the queued upgrade and effect callbacks can request graphics.
+fn media_edit(dispatch: Dispatch<'_>, edit: impl FnOnce(&mut ee_sim::World)) {
+    let shared = dispatch.owner.shared();
+    crate::preload_media::with_graphic_loads_deferred(&shared.graphics, || dispatch.owner.command(edit));
+}
+
 /// `HandleMessage`: quit, queueing on and the flush, a unit class's or a technology's media (un)loaded, the game
 /// loaded, the queue's end reported.
 fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
@@ -107,7 +114,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
         MESSAGE_QUIT => state().quit = true,
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(dispatch),
-        MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => dispatch.owner.command(|sim_world| {
+        MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => media_edit(dispatch, |sim_world| {
             let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
             if player != 0 {
                 if let Ok(index) = u16::try_from(parameter2) {
@@ -121,7 +128,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
                 }
             }
         }),
-        MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => dispatch.owner.command(|sim_world| {
+        MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => media_edit(dispatch, |sim_world| {
             let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
             if player != 0 {
                 let node = crate::tech_tree::objects::get(

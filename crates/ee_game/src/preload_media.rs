@@ -48,17 +48,21 @@ pub(crate) struct EeGameMusicObject {
 
 use ee_sim::geom::collision::CollisionStore;
 
+fn load_graphic(row: &GraphicRow) -> Result<(), i32> {
+    let loader = row.media.as_ref().expect("game graphic without a media loader");
+    match loader.load(row) {
+        0 => Ok(()),
+        status => Err(status),
+    }
+}
+
 /// Media I/O lives entirely on the game side. The row is pinned through the
 /// entire operation, including callbacks which replace the active table.
 fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
-    let loader = row.media.as_ref().expect("game graphic without a media loader");
     if load {
-        let load = || match loader.load(row) {
-            0 => Ok(()),
-            status => Err(status),
-        };
-        ee_data::media::acquire(&row.usage, &MEDIA_LOCK, load, || {}, false).err().unwrap_or(0)
+        ee_data::media::acquire(&row.usage, &MEDIA_LOCK, || load_graphic(row), || {}, false).err().unwrap_or(0)
     } else {
+        let loader = row.media.as_ref().expect("game graphic without a media loader");
         ee_data::media::release(&row.usage, &MEDIA_LOCK, || loader.unload(row));
         0
     }
@@ -73,8 +77,75 @@ pub(crate) fn release_retired(graphics: &GraphicLibrary) {
     }
 }
 
+thread_local! {
+    // Only the preloader's edit and the output callbacks it invokes on this thread can add to this batch.
+    // Other threads use the ordinary acquire, including its wait for a first load in progress.
+    static PENDING_GRAPHICS: std::cell::RefCell<Option<Vec<Arc<GraphicRow>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Reserve graphic uses during a world edit, then load their models and textures in request order
+/// once the writer is released. Nested edits share the outer batch.
+pub(crate) fn with_graphic_loads_deferred<R>(graphics: &GraphicLibrary, edit: impl FnOnce() -> R) -> R {
+    if PENDING_GRAPHICS.with_borrow(Option::is_some) {
+        return edit();
+    }
+    // Complete the reservations even if the edit unwinds. Take the batch out before calling any loaders.
+    struct Finish<'a>(&'a GraphicLibrary);
+    impl Drop for Finish<'_> {
+        fn drop(&mut self) {
+            for row in PENDING_GRAPHICS.take().expect("active preload batch") {
+                finish_graphic(&row);
+            }
+            release_retired(self.0);
+        }
+    }
+    PENDING_GRAPHICS.set(Some(Vec::new()));
+    let _finish = Finish(graphics);
+    edit()
+}
+
+fn finish_graphic(row: &GraphicRow) {
+    // Preload requests have no synchronous error consumer. Like the ordinary graphic load, keep
+    // the counted use on failure so that the matching release still balances it.
+    let _ = ee_data::media::finish_acquire(&row.usage, &MEDIA_LOCK, load_graphic(row), || {}, false);
+}
+
+fn request_graphic(row: &Arc<GraphicRow>, load: bool) -> i32 {
+    use ee_data::media::{begin_acquire, wait_loaded, Acquired};
+    if !PENDING_GRAPHICS.with_borrow(Option::is_some) {
+        return use_graphic(row, load);
+    }
+    if !load {
+        // A replacement can release a row reserved earlier in this same edit. Finish that load
+        // first so release never waits on a reservation owned by this thread.
+        let pending = PENDING_GRAPHICS.with_borrow_mut(|batch| {
+            let rows = batch.as_mut()?;
+            let index = rows.iter().position(|r| Arc::ptr_eq(r, row))?;
+            Some(rows.remove(index))
+        });
+        if let Some(pending) = pending {
+            finish_graphic(&pending);
+        }
+        return use_graphic(row, false);
+    }
+    match begin_acquire(&row.usage, &MEDIA_LOCK) {
+        Acquired::First => PENDING_GRAPHICS.with_borrow_mut(|batch| {
+            batch.as_mut().expect("active preload batch").push(row.clone());
+        }),
+        Acquired::Later => {
+            let ours = row.usage.is_loading()
+                && PENDING_GRAPHICS
+                    .with_borrow(|batch| batch.as_ref().is_some_and(|rows| rows.iter().any(|r| Arc::ptr_eq(r, row))));
+            if !ours {
+                wait_loaded(&row.usage, &MEDIA_LOCK);
+            }
+        }
+    }
+    0
+}
+
 pub(crate) fn graphic_request(graphics: &GraphicLibrary, row: Arc<GraphicRow>, load: bool) -> i32 {
-    let result = use_graphic(&row, load);
+    let result = request_graphic(&row, load);
     drop(row);
     release_retired(graphics);
     result
@@ -1521,6 +1592,72 @@ mod tests {
         assert!(retained.upgrade().is_none());
         assert!(weak.upgrade().is_none());
         assert!(library.take_retired().is_empty());
+    }
+
+    #[test]
+    fn deferred_graphic_loads_are_counted_at_once_and_loaded_after_the_edit() {
+        #[derive(Default)]
+        struct Counting {
+            loads: AtomicU32,
+            unloads: AtomicU32,
+        }
+        impl GraphicMediaLoader for Counting {
+            fn load(&self, _: &GraphicRow) -> i32 {
+                self.loads.fetch_add(1, Ordering::Relaxed);
+                0
+            }
+            fn unload(&self, _: &GraphicRow) -> bool {
+                self.unloads.fetch_add(1, Ordering::Relaxed);
+                true
+            }
+        }
+        let counting = Arc::new(Counting::default());
+        let mut table = GraphicTable::with_media(counting.clone());
+        let registry = CollisionStore::new();
+        let mut handles = Vec::new();
+        for index in 1..=2 {
+            let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));
+            object.record.fields.mMediaIndex = index;
+            handles.push(table.push(object, &registry));
+        }
+        let library = GraphicLibrary::new();
+        drop(library.replace(table, |_| {}));
+        let (a, b) = (library.lookup(handles[0]).unwrap(), library.lookup(handles[1]).unwrap());
+        let loads = || counting.loads.load(Ordering::Relaxed);
+        let unloads = || counting.unloads.load(Ordering::Relaxed);
+        with_graphic_loads_deferred(&library, || {
+            assert_eq!(graphic_request(&library, a.clone(), true), 0);
+            assert_eq!((a.usage.count(), a.usage.is_loading(), loads()), (1, true, 0));
+            // a second use of a row still to load here neither loads nor waits for itself
+            assert_eq!(graphic_request(&library, a.clone(), true), 0);
+            assert_eq!((a.usage.count(), loads()), (2, 0));
+            // a nested scope is the outer one's
+            with_graphic_loads_deferred(&library, || graphic_request(&library, b.clone(), true));
+            assert_eq!((b.usage.count(), b.usage.is_loading(), loads()), (1, true, 0));
+            // a release of a row still to load here: loaded first, then released as at once
+            graphic_request(&library, b.clone(), false);
+            assert_eq!((b.usage.count(), b.usage.is_loading(), loads(), unloads()), (0, false, 1, 1));
+        });
+        assert_eq!((a.usage.count(), a.usage.is_loading(), loads(), unloads()), (2, false, 2, 1));
+        // outside a scope the first use loads at once
+        graphic_request(&library, b.clone(), true);
+        assert_eq!((b.usage.count(), b.usage.is_loading(), loads()), (1, false, 3));
+
+        // If the table changes before the first load finishes, the batch is the last reader.
+        graphic_request(&library, b.clone(), false);
+        let pinned = Arc::downgrade(&b);
+        with_graphic_loads_deferred(&library, || {
+            graphic_request(&library, b, true);
+            library.retire(library.replace(GraphicTable::default(), |_| {}));
+            release_retired(&library);
+            assert!(pinned.upgrade().is_some());
+            assert_eq!((loads(), unloads()), (3, 2));
+        });
+        assert!(pinned.upgrade().is_none());
+        assert_eq!((loads(), unloads()), (4, 3));
+        drop(a);
+        release_retired(&library);
+        assert_eq!(unloads(), 4);
     }
 
     #[test]

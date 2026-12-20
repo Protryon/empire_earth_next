@@ -291,6 +291,45 @@ pub(super) struct Mailbox {
 }
 
 impl Mailbox {
+    /// A loading screen covers every layer. Make it drawable as soon as its open event has filled
+    /// the model, before the first frame at the game resolution can reuse the setup screen.
+    pub(super) fn publish_splash(&mut self) {
+        let Some(model) = self.nav.model_of(splash::FORM_SPLASH) else { return };
+        let snapshot = OpenedTexts::Splash(splash::Snapshot::read(model));
+        self.opened.clear();
+        self.publish_stack(vec![ScreenId::Splash], splash::FORM_SPLASH, vec![snapshot], false);
+    }
+
+    pub(super) fn publish_stack(
+        &mut self,
+        ids: Vec<ScreenId>,
+        top_form: u32,
+        opened: Vec<OpenedTexts>,
+        modal_changed: bool,
+    ) {
+        let top_changed =
+            self.stack.last() != ids.last() || (modal_changed && ids.last() == Some(&ScreenId::ModalDialog));
+        if top_changed {
+            // the input and the actions were the old top screen's
+            self.events.clear();
+            self.outbox.clear();
+            self.probed.clear();
+            self.hud_hit_rects.clear();
+            self.hud_mouse_captured = false;
+            self.text_focused = false;
+            self.focusable_bounds.clear();
+        }
+        if ids.is_empty() {
+            self.sound_cache.clear();
+        }
+        for texts in &opened {
+            self.remember_opened(texts);
+        }
+        self.opened.extend(opened);
+        self.stack = ids;
+        self.top_form = top_form;
+    }
+
     /// A world form may disappear without an explicit pop on the model stack.
     /// Resume the uncovered screen, unless its activation already selected music.
     pub(super) fn uncovered_music(&mut self, top: Option<ScreenId>) -> Option<ScreenId> {

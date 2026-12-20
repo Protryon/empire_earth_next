@@ -425,9 +425,8 @@ pub(super) fn path_budget(w: &crate::World, unit: u64, [from, to]: [Tile; 2]) ->
     {
         let order = crate::units::location::get_in(w, u.goal_handle());
         if !order.auto_waypoint && (order.location[0].floor() as i64, order.location[1].floor() as i64) == to {
-            let blocked = |x, y| {
-                w.map().and_then(|m| m.tile(x, y)).is_none_or(|t| !can_move_on_terrain(w, &u, t.terrain_type() as i32))
-            };
+            let blocked =
+                |x, y| w.map().and_then(|m| m.tile(x, y)).is_none_or(|t| !can_move_on_terrain(w, &u, t.terrain_type()));
             if (blocked(to.0 - 1, to.1) || blocked(to.0 + 1, to.1))
                 && (blocked(to.0, to.1 - 1) || blocked(to.0, to.1 + 1))
             {

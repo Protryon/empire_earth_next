@@ -52,7 +52,7 @@ impl TriggerHost for Host<'_> {
             }
             EE_SCREENS_SETS_OP_DEBUG_IDS => {
                 return ee_sim::ids::ScenarioManagerId::from_raw(
-                    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
+                    crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as u64,
                 )
                 .and_then(|mid| {
                     let world = &*sim_world;

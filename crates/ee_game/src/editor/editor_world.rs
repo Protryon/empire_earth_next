@@ -25,7 +25,7 @@ const MOVEMENT_SPACE: u8 = 8;
 #[cfg(not(test))]
 pub(super) fn current_manager(sim_world: &ee_sim::World) -> Option<ee_sim::ids::ScenarioManagerId> {
     let view = ee_sim::world::WorldView::from_world(sim_world)?;
-    ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as usize as u64)
+    ee_sim::ids::ScenarioManagerId::from_raw(view.fields().get().mScenarioManager as u64)
 }
 
 /// The editor asks about one enemy at a time. Borrow the table only for that op.

@@ -1567,6 +1567,43 @@ fn cancel_mode_binds_both_button_releases_in_iced() {
 }
 
 #[test]
+fn small_alerts_use_the_whole_source_area_without_a_transparent_fringe() {
+    // Three texels to two: the shared middle texel contributes half to each result.
+    let source = [255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 255];
+    let image::Handle::Rgba { pixels, .. } = filter_alert([3, 1], &source, [2, 1]) else { unreachable!() };
+    assert_eq!(pixels.as_ref(), &[255, 0, 0, 170, 0, 0, 255, 170]);
+    let mut source = [[0, 0, 0, 255]; 16];
+    source[0] = [240, 128, 64, 255];
+    let image::Handle::Rgba { pixels, .. } = filter_alert([4, 4], source.as_flattened(), [1, 1]) else {
+        unreachable!()
+    };
+    assert_eq!(pixels.as_ref(), &[15, 8, 4, 255]);
+}
+
+#[test]
+fn minimap_alerts_cache_their_snapped_size_and_keep_native_faces_at_full_resolution() {
+    let mut assets = Assets::synthetic();
+    let rect = Rectangle { x: 1., y: 2., width: 42., height: 48. };
+    let index = CTL_LARGE_CIV_BUILDER_ALERT;
+    let cut = SpriteCut { texture: "mgbevels".into(), uv: [0, 158, 32, 190] };
+    let pack = image::Handle::from_rgba(128, 128, vec![255; 128 * 128 * 4]);
+    assets.sprites.insert(cut.clone(), pack.clone());
+    let face = |index, scale| assets.button_sprite(index, &cut, rect, scale).unwrap();
+    let small = face(index, 1.);
+    assert!(matches!(small, image::Handle::Rgba { width: 42, height: 48, .. }));
+    assert_eq!(small.id(), face(index, 1.).id());
+    let large = face(index, 2.);
+    assert!(matches!(large, image::Handle::Rgba { width: 84, height: 96, .. }));
+    assert_ne!(small.id(), large.id());
+    assert_eq!(assets.button_cache.lock().unwrap().alerts.len(), 1);
+    assert_eq!(pack.id(), face(index, 4.).id());
+    assert_eq!(pack.id(), face(CTL_CIV_BUILDER, 1.).id());
+    let original = image::Handle::from_rgba(32, 32, vec![255; 32 * 32 * 4]);
+    assets.sprites.insert(cut.clone(), original.clone());
+    assert_eq!(assets.button_sprite(index, &cut, rect, 0.5).unwrap().id(), original.id());
+}
+
+#[test]
 fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
     let assets = Assets::synthetic();
     let source = image::Handle::from_rgba(1, 1, vec![255, 192, 128, 177]);

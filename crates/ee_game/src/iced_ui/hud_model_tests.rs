@@ -141,20 +141,25 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
         CommandFace { icon_id: Some(7), disabled: false, queue_count: 0 },
     );
     assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
+    // the copy's count is not the group's: only the group's recount, published, changes it
     model.publish_command(
         111,
         CommandTarget::Button(7),
         CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 },
     );
-    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
+    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 0 };
     assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(111, 0);
-    expected.queue_count = 0;
-    assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(111, 2);
+    for count in [2, 0] {
+        model.staged_counts.insert(111, count);
+        model.finish_commands();
+        expected.queue_count = count;
+        assert_eq!(model.command(111), Some(expected));
+    }
+    model.staged_counts.insert(111, 2);
+    model.finish_commands();
     expected.queue_count = 2;
-    assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(112, 1);
+    model.staged_counts.insert(112, 1);
+    model.finish_commands();
     assert_eq!(model.command(112), None);
     model.bind_command(111, CommandTarget::Button(8));
     model.publish_command(111, CommandTarget::Button(7), expected);
@@ -476,8 +481,10 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     for amount in [1, 2] {
         panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, amount);
     }
+    panel.finish_commands();
     assert_eq!(panel.command(110).unwrap().queue_count, 3);
     panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+    panel.finish_commands();
     assert_eq!(panel.command(110).unwrap().queue_count, 0);
     assert!(!panel.command_key(110, true));
     assert!(panel.command_key(110, false));
@@ -513,4 +520,138 @@ fn world_gestures_keep_capture_across_panel_edges_until_release_or_cancel() {
     assert!(model.world_capture());
     model.command_drag.cancel();
     assert!(!model.world_capture());
+}
+
+/// The playtest's "Tower - Primitive" showed its attack and range icons without their numbers: `Fill` hides the
+/// nine attribute labels and shows only the buttons, whose `CopyData` draws the bound cost label.
+#[test]
+fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
+    use crate::hud::status_box::EE_SCREENS_BOX_CTL_LABEL;
+    use crate::iced_ui::hud::*;
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
+    let mut model = HudModel::default();
+    // `Fill`: every icon and label hidden, then attack (icon 0) and range (icon 1) shown and bound to labels 0, 1.
+    for i in 0..CTL_STAT_COUNT as i64 {
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::Visible(false));
+        model.write_box(FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_LABEL + i, BoxWrite::Visible(false));
+    }
+    for (i, text) in [(0, "12+0"), (1, "6+0")] {
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::Visible(true));
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::CostLabel(EE_SCREENS_BOX_CTL_LABEL + i));
+        // `Refresh`: "%ld+%ld" as the icon's cost.
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::Cost(text.into()));
+    }
+    let size = (1024.0, 768.0);
+    for (index, text) in [(CTL_STAT_FIRST, "12+0"), (CTL_STAT_FIRST + 1, "6+0")] {
+        assert!(model.visible(ctl(index)), "label {index}");
+        assert_eq!(model.label(index), Some(text));
+        let [l, t, r, b] = ctl(index).layout_pixels(size);
+        assert!(r - l > 10.0 && b - t > 5.0, "label {index}: {:?}", [l, t, r, b]);
+    }
+    // An unbound label stays hidden; one whose button is hidden again, or a new selection, hides it.
+    assert!(!model.visible(ctl(CTL_STAT_FIRST + 2)));
+    model.write_box(FORM_MAIN_GAME, 1, BoxWrite::Visible(false));
+    assert!(!model.visible(ctl(CTL_STAT_FIRST + 1)));
+    model.write_box(FORM_MAIN_GAME, 0, BoxWrite::Reset);
+    assert!(!model.visible(ctl(CTL_STAT_FIRST)));
+}
+
+/// A building's queued count ("1" on its unit's button) blinked out: the group's `Update` resets every research
+/// button's count and adds each queued run back, one model write at a time, while the HUD reads the model from the
+/// UI thread whenever it draws. The counts change only when `CopyData` publishes the command faces, and a face
+/// copied before a recount cannot put its old count back.
+#[test]
+fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
+    use crate::hud::{main_group::*, status_button::Research};
+    let mut panel = HudModel::default();
+    let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    panel.bind_command(110, target);
+    let count = |panel: &HudModel| panel.command(110).unwrap().queue_count;
+    let recount = |panel: &mut HudModel, queued: i32| {
+        panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+        if queued > 0 {
+            panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, queued);
+        }
+    };
+    recount(&mut panel, 1);
+    panel.finish_commands();
+    assert_eq!(count(&panel), 1);
+    for _ in 0..3 {
+        panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+        assert_eq!(count(&panel), 1, "between the reset and the add");
+        panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 1);
+        assert_eq!(count(&panel), 1);
+        // the copy's face, taken before the recount, carries a stale count
+        let stale = CommandFace { icon_id: Some(9), queue_count: 0, ..Default::default() };
+        panel.publish_command(110, target, stale);
+        assert_eq!(count(&panel), 1);
+        panel.finish_commands();
+        assert_eq!((count(&panel), panel.command(110).unwrap().icon_id), (1, Some(9)));
+    }
+    recount(&mut panel, 2);
+    assert_eq!(count(&panel), 1);
+    panel.finish_commands();
+    assert_eq!(count(&panel), 2);
+    recount(&mut panel, 0);
+    panel.finish_commands();
+    assert_eq!(count(&panel), 0);
+    // a new selection starts at zero, whatever was staged for the old one
+    recount(&mut panel, 4);
+    panel.clear_commands();
+    panel.bind_command(110, target);
+    panel.finish_commands();
+    assert_eq!(count(&panel), 0);
+}
+
+#[test]
+fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_ready() {
+    use crate::hud::{main_group::*, status_button::Research};
+    let mut panel = HudModel::default();
+    let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    panel.bind_command(110, target);
+    panel.shown.insert(110, true);
+    panel.copy_command_sprites(78, 228);
+    panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 1);
+    panel.publish_command(110, target, CommandFace { icon_id: Some(7), ..Default::default() });
+    panel.finish_commands();
+    let check_previous = |panel: &HudModel| {
+        let frame = panel.draw_snapshot();
+        assert_eq!(frame.shown.get(&110), Some(&true));
+        assert!(!frame.shown.contains_key(&111));
+        assert_eq!(frame.command_sprite(78), Some(228));
+        assert_eq!(frame.command_input(110), Some((target, 0)));
+        assert_eq!(frame.command(110), Some(CommandFace { icon_id: Some(7), disabled: false, queue_count: 1 }));
+    };
+    panel.clear_commands();
+    assert_eq!(panel.command_input(110), None);
+    panel.shown.insert(110, false);
+    panel.shown.insert(111, true);
+    panel.shown.insert(69, true);
+    check_previous(&panel);
+    assert_eq!(panel.draw_snapshot().shown.get(&69), Some(&true));
+    // A second reset in the same CopyData must not save a half-built panel.
+    panel.clear_commands();
+    panel.bind_command(110, target);
+    panel.shown.insert(110, true);
+    panel.copy_command_sprites(78, 233);
+    panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 2);
+    check_previous(&panel);
+    panel.publish_command(110, target, CommandFace { icon_id: Some(8), ..Default::default() });
+    panel.finish_commands();
+    let frame = panel.draw_snapshot();
+    assert_eq!(frame.command_sprite(78), Some(233));
+    assert_eq!(frame.command(110), Some(CommandFace { icon_id: Some(8), disabled: false, queue_count: 2 }));
+
+    panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 1);
+    panel.bind_command(110, CommandTarget::Button(8));
+    panel.finish_commands();
+    assert_eq!(panel.draw_snapshot().command(110), Some(CommandFace::default()));
+    panel.clear_commands();
+    panel.finish_commands();
+    assert_eq!(panel.draw_snapshot().command(110), None);
 }

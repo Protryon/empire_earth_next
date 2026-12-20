@@ -6,6 +6,30 @@ use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
 
 #[test]
+fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
+    let mut state = mailbox::Mailbox::default();
+    state.stack.push(ScreenId::RandomMap);
+    state.text_focused = true;
+    state.hud_mouse_captured = true;
+    state.nav.push(ScreenId::Splash, &[]);
+    let model = state.nav.model_of(splash::FORM_SPLASH).unwrap();
+    model.set_label(splash::CTL_LOAD_LABEL, b"Loading");
+    model.set_bar_value(splash::CTL_LOAD_STATUS, 15);
+    state.publish_splash();
+    assert_eq!(state.stack, [ScreenId::Splash]);
+    assert_eq!(state.top_form, splash::FORM_SPLASH);
+    assert!(!state.text_focused);
+    assert!(!state.hud_mouse_captured);
+    let [OpenedTexts::Splash(snapshot)] = &state.opened[..] else { panic!("expected the loading screen") };
+    assert_eq!(snapshot.load_label, "Loading");
+    assert_eq!(snapshot.load_current, 15);
+    assert_eq!(state.last_splash.as_ref(), Some(snapshot));
+    // A regular poll after an immediate opening must not discard the unconsumed screen.
+    state.publish_stack(vec![ScreenId::Splash], splash::FORM_SPLASH, vec![], false);
+    assert!(matches!(state.opened.as_slice(), [OpenedTexts::Splash(_)]));
+}
+
+#[test]
 fn scenario_picker_swap_uses_model_screens_before_any_form_is_allocated() {
     assert!(form_available(FORM_SCENARIO_INTRO));
     assert!(form_available(FORM_SCENARIO_LOAD));

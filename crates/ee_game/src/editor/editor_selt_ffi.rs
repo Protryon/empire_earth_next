@@ -188,7 +188,7 @@ fn world(
             .or_else(|| crate::editor::editor_form_ffi::editor_owner(0))
             .expect("live editor session")
             .terrain_views
-            .write(crate::gamecpp::records::world_rts(&sim_world.shared).mMap as usize)
+            .write(crate::gamecpp::records::world_rts(&sim_world.shared).mMap)
     };
     match op {
         EE_SCREENS_SELTX_LEAVE_EDITOR => UiSignal::CloseEditor.post(),
