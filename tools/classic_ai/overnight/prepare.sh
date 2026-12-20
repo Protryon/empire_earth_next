@@ -40,6 +40,9 @@ for policy in "$@"; do
                 apply_policy "$patches/overnight/cover.patch"
             fi
             ;;
+        retry|garrison_only|paid|mine|metals|stats)
+            apply_policy "$patches/pilots/$policy.patch"
+            ;;
         shortage|drops|budget|reserve|flank|timber|cohort|buffer)
             apply_policy "$patches/overnight/$policy.patch"
             ;;

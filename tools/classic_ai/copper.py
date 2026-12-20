@@ -29,11 +29,23 @@ def write(path, obj):
     path.write_text(json.dumps(obj, indent=2) + "\n")
 
 
-def play(args, seed, out, scripts, cap, save=None):
+def configuration(exe, data, seconds, seeds):
+    config = dict(exe=digest(exe), overlay=sim.overlay_hash(sim.data_tree(data)), seconds=seconds, seeds=seeds)
+    # Unlike the replacement script directory, these switches survive into every child.
+    names = ("EE_AI_EXP", "EE_AI_PERSONALITY", "EE_AI_CHEATS", "EE_AI_DEMAND", "EE_AI_TEST_SPAWN",
+             "EE_AI_NEXT_SCRIPT", "EE_AI_BINDING_TRACE", "EE_AI_SAVE_CHECK")
+    switches = {k: os.environ[k] for k in names if os.environ.get(k)}
+    if switches:
+        config["switches"] = switches
+    return config
+
+
+def play(args, seed, out, scripts, cap, save=None, *, stage=None):
     out.mkdir(parents=True)
     # Separate simultaneous experiments even if two banks have the same directory name.
-    slot = hashlib.sha256(str(out.parent).encode()).hexdigest()[:16]
-    stage = sim.prepare(args.data, f"copper-{slot}-{seed}")
+    if stage is None:
+        slot = hashlib.sha256(str(out.parent).encode()).hexdigest()[:16]
+        stage = sim.prepare(args.data, f"copper-{slot}-{seed}")
     flags = ["--seed", str(seed), "--ai", "2", "--map-size", "Small", "--map-type", "Continental",
              "--difficulty", "Hard", "--cheats", "none", "--engine", ENGINES, "--game-seconds", str(cap),
              "--wall-timeout", "1800", "--sample-seconds", "60", "--ai-trace", "--trace", str(out / "trace"),
@@ -244,8 +256,7 @@ def main():
     args.root = args.root.resolve()
     args.exe = args.exe.resolve()
     with ThreadPoolExecutor(args.jobs) as pool:
-        config = dict(exe=digest(args.exe), overlay=sim.overlay_hash(sim.data_tree(args.data)),
-                      seconds=args.seconds, seeds=args.seeds)
+        config = configuration(args.exe, args.data, args.seconds, args.seeds)
         if args.verify or args.candidate:
             return experiment(args, pool, config)
         args.root.mkdir(parents=True)

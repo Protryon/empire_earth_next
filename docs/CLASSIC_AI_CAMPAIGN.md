@@ -25,20 +25,27 @@ The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root.
 python3 -I tools/game_log.py --around 30 --every 0.5 --json build/playtest.json
 ```
 
+## Screen ideas first
+
+Use the [short paired trials](CLASSIC_SCREEN.md) for new ideas. Start with two seeds and both seats, then check promising policies on four openings. Reserve the 16-seed, 150-minute benchmark on unused openings for final verification.
+
 ## Primary benchmark from a played opening
 
-Start 16 Classic mirrors from Prehistoric on Hard Small Continental with no cheat sets. The default development seeds are 16 through 31. Save on the first communications tick where either computer has completed Copper. Waiting for both can skip the leader's Bronze decision. Keep the lagging player's Stone economy intact. A candidate must preserve opening behavior until **its own** player reaches Copper and accept the saved Classic Lua memory layout.
+For final verification, start 16 Classic mirrors from Prehistoric on Hard Small Continental with no cheat sets. Pick seeds unused in development before starting. Save on the first communications tick where either computer has completed Copper. Waiting for both can skip the leader's Bronze decision. Keep the lagging player's Stone economy intact. A candidate must preserve opening behavior until **its own** player reaches Copper and accept the saved Classic Lua memory layout.
 
-Run from the repository root with a fresh bank directory. Each command uses up to 16 workers. Repeat any overrides of `--data`, `--exe`, `--seeds` and `--seconds` across commands. The default cap is 90 minutes of total game time from Prehistoric. Allow the first command to finish before loading any saves.
+Run from the repository root with a fresh bank directory. Each command uses up to 16 workers. Keep the simulator, AI switches, data, cap and seeds fixed across commands. The older defaults use seeds 16–31 and a 90-minute cap. Explicitly set 9,000 seconds for final verification. Allow the first command to finish before loading any saves.
 
 ```sh
 cargo build --release -p ee_game --bin ee-sim
 python3 -I tools/classic_ai/copper_tests.py
-python3 -I tools/classic_ai/copper.py build/sim/copper16
-python3 -I tools/classic_ai/copper.py build/sim/copper16 --verify
-# Example with the experimental replacement module prepared below
-python3 -I tools/classic_ai/copper.py build/sim/copper16 \
-  --candidate build/sim/standing/classic_lua --name standing
+export EE_AI_EXP=deposits,spending
+bank=build/sim/final-copper
+set -- "$bank" --seconds 9000 --seeds $(seq 80 95)
+python3 -I tools/classic_ai/copper.py "$@"
+python3 -I tools/classic_ai/copper.py "$@" --verify
+# Prepare the selected finalist in build/sim/finalist/classic_lua first.
+python3 -I tools/classic_ai/copper.py "$@" \
+  --candidate build/sim/finalist/classic_lua --name finalist
 ```
 
 1. The collection run continues after the save to supply the uninterrupted reference. Each seed gets a report, log, trace, tick checksums and save. `bank.json` records first Copper in game milliseconds and a SHA-256 for the save. Missing Copper stays visible and blocks the experiment. Never silently substitute a different seed.
@@ -62,7 +69,7 @@ Ten seeds matched the uninterrupted game through the cap across 25,904 resumed t
 | 29 | 179 | unit and out-of-sync checksums |
 | 30 | 1,058 | unit and out-of-sync checksums |
 
-Both Lua memory hashes matched at load on every seed. These measurements predate the [reload fixes](#reload-fixes-and-120-minute-benchmark). On seed 22, p3 ended with seven citizens uninterrupted and 58 after loading. Use the verified 120-minute bank below for new experiments.
+Both Lua memory hashes matched at load on every seed. These measurements predate the [reload fixes](#reload-fixes-and-120-minute-benchmark). On seed 22, p3 ended with seven citizens uninterrupted and 58 after loading.
 
 The standing-army patch below remained rejected. All 32 duels reached the time cap. Bronze counts show candidate and opponent. Mean gaps are candidate minus opponent per game.
 

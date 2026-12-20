@@ -1,0 +1,10 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -241,5 +241,6 @@
+     end
+     for _, r in ipairs(R.RES) do
+-        if (found.cost[r] or 0) >= view.stock[r] then
++        local price = found.cost[r] or 0
++        if (view.epoch < 2 or price > 0) and price >= view.stock[r] then
+             return
+         end
