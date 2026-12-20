@@ -2,7 +2,6 @@
 //! lobby's English resource files, their logic, the widgets and their probe keys, the pixels.
 
 use super::*;
-use crate::lobby::strings::LobbyStrings;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -10,16 +9,8 @@ type Cpu = iced_tiny_skia::Renderer;
 
 const SIZE_800X600: Size = Size::new(800.0, 600.0);
 
-const EN_LOBBY: &str = include_str!("../../../../src/Empire Earth/Language/WONLobby/en/_LobbyResource.cfg");
-const EN_GAME: &str = include_str!("../../../../src/Empire Earth/Language/WONLobby/en/_GameResource.cfg");
-const EN_STATUS: &str = include_str!("../../../../src/Empire Earth/Language/WONLobby/en/_WONStatus.cfg");
-
-/// The English texts, from the committed resource files (the ids the old GUI uses).
 fn english() -> Texts {
-    let mut s = LobbyStrings::default();
-    s.parse(EN_LOBBY);
-    s.parse(EN_GAME);
-    s.parse(EN_STATUS);
+    let s = crate::lobby::strings::strings();
     Texts::read(|r, n| s.get(r, n).map(str::to_owned))
 }
 

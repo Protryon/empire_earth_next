@@ -1,5 +1,5 @@
 """Update an existing play directory (made by tools/make_play_dir.py, or by hand) with the current
-build: the exe (and its pdb) and the db/ai scripts, optionally the media. The play directory's own
+build: the exe (and its pdb) and the tables, translations, fonts and AI scripts, optionally the media. The play directory's own
 settings are preserved:
 
   - OUT\\config.yaml (scenario_engine, window size, ...)
@@ -7,7 +7,7 @@ settings are preserved:
 
 Everything else (Users, saves, logs, the media) is left alone unless --data refreshes it.
 
-  python -I tools/update_play_dir.py OUT [--exe PATH] [--data TREE|ZIP ...] [--no-db] [--no-ai]
+  python -I tools/update_play_dir.py OUT [--exe PATH] [--data TREE|ZIP ...] [--no-db] [--no-lang] [--no-ai]
 
 OUT must already contain a Data folder. The exe defaults to build\\game\\EE-AOC.exe.
 """
@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--data", type=pathlib.Path, action="append",
                     help="also refresh the media from a tree or bundle (repeatable, each over the ones before)")
     ap.add_argument("--no-db", action="store_true", help="do not refresh Data/db")
+    ap.add_argument("--no-lang", action="store_true", help="do not refresh Data/lang")
     ap.add_argument("--no-ai", action="store_true", help="do not refresh Data/ai")
     a = ap.parse_args()
 
@@ -115,6 +116,10 @@ def main():
                             shutil.copy2(item, out / item.name)
             print(f"media refreshed from {d}", flush=True)
         open_data.drop_binary_forms(out) if hasattr(open_data, "drop_binary_forms") else None
+
+    if not a.no_lang:
+        open_data.refresh_languages(out)
+    open_data.install_cjk_fonts(out)
 
     # --- restore the settings that must survive ---
     if "config" in backup:

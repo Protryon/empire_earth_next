@@ -6,12 +6,12 @@
 What it does, in order:
   1. pulls the current branch from its upstream (merge, never rebase; --remote/--branch override);
   2. refreshes the pinned Liberation and Noto CJK fonts (tools/fetch_posix.py fonts fonts-cjk);
-  3. if a converted data tree exists (build/open_data/tree), copies the checkout's data/db and data/ai into it;
+  3. if a converted data tree exists (build/open_data/tree), copies the checkout's data/db, data/lang and data/ai into it;
   4. rebuilds the game (tools/build_game.py on Windows, tools/xbuild.py game elsewhere);
   5. fetches only the media release parts that are newer than the ones already in data/
      (tools/fetch_data.py; --4x also takes the optional 1.3 GB textures).
 
-The db tables, rules documents and AI scripts come with the pull; nothing is copied for a run that uses data/
+The db tables, translations, rules documents and AI scripts come with the pull; nothing is copied for a run that uses data/
 directly. A dirty working tree stops the pull unless --force is given. `python -I setup.py` is the first-time
 install; this script assumes the tools are already there.
 """

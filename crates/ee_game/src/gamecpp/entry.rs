@@ -472,6 +472,10 @@ fn panic_line(line: &str, log: Option<std::sync::Arc<ee_sim::world::game_log::Ga
 /// first loads the harness's presentation bridge (`TestPresentation.dll`) when it is staged; the default exe has no
 /// such load.
 pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i32 {
+    if let Err(error) = ee_base::util::strings::initialize_language() {
+        panic_line(&format!("Cannot load game text: {error}"), None);
+        return 1;
+    }
     let command_line = CString::new(command_line).unwrap_or_default();
 
     // Install debugger and stderr output before initialization. The process hook

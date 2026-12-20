@@ -1202,8 +1202,6 @@ FIXUPS = [
     ("sim", "rust/crates/ee_units/src/header_consts.rs", 'let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");',
      'let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("units");'),
     # a tool that names a crate path by its parts
-    ("base", "tools/lang_strings.py", 'OUT = ROOT / "rust" / "crates" / "ee_util" / "src" / "language_strings.rs"',
-     'OUT = ROOT / "rust" / "crates" / "ee_base" / "src" / "util" / "language_strings.rs"'),
     # the tools that name a package or the static library
     ("game", "tools/rust_build.py", '"ee_rust.lib" if target.startswith("windows") else "libee_rust.a"',
      '"ee_game.lib" if target.startswith("windows") else "libee_game.a"'),

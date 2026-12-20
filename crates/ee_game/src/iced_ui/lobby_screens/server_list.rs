@@ -388,11 +388,9 @@ impl<M: Clone + 'static> Header<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lobby::strings::LobbyStrings;
 
     fn labels() -> Labels {
-        let mut en = LobbyStrings::default();
-        en.parse(include_str!("../../../../../src/Empire Earth/Language/WONLobby/en/_LobbyResource.cfg"));
+        let en = crate::lobby::strings::strings();
         Labels::read(|r, n| en.get(r, n).unwrap_or_default().to_owned())
     }
 

@@ -529,6 +529,21 @@ fn probe_lists_tabs_controls_and_bottom_buttons() {
     assert!(iface_keys.contains(&"side_scroll"));
     assert!(iface_keys.contains(&"zoom_out"));
     assert!(iface_keys.contains(&"autosave_freq"));
+    assert!(iface_keys.contains(&"language"));
+}
+
+#[test]
+fn language_selection_is_pending_until_ok_and_cancel_discards_it() {
+    let mut s = screen();
+    let initial = s.language;
+    let active = strings::active_language();
+    let other = (initial + 1) % strings::languages().len();
+    assert_eq!(s.update(Message::Language(other)), None);
+    assert_eq!(s.language, other);
+    assert_eq!(strings::active_language(), active);
+    s.update(Message::Cancel);
+    assert_eq!(s.language, initial);
+    assert_eq!(strings::preferred_language(), initial);
 }
 
 // ---- Level 3: CPU Pixel snapshots
@@ -559,6 +574,55 @@ fn pixels_all_three_tabs() {
 
 #[test]
 fn layout_fits_viewport_at_800x600_and_1920x1080() {
-    let s = screen();
-    crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("settings", |size| s.view::<Cpu>(size));
+    let mut s = screen();
+    for tab in [Tab::Video, Tab::Interface] {
+        s.update(Message::SelectTab(tab));
+        crate::iced_ui::golden::assert_layout_at_800x600_and_1920x1080("settings", |size| s.view::<Cpu>(size));
+    }
+}
+
+#[test]
+fn language_ok_takes_effect_on_next_launch() {
+    use std::{fs, process};
+    if let Ok(phase) = std::env::var("EE_TEST_LANGUAGE_PHASE") {
+        strings::initialize_language().unwrap();
+        let mut s = screen();
+        let german = strings::languages().iter().position(|l| l.tag == "de").unwrap();
+        if phase == "save" {
+            assert_eq!(strings::resource_strings_language(), 0x409);
+            s.update(Message::Language(german));
+            assert_eq!(s.update(Message::Ok), Some(Action::new(CTL_OK, SettingsAct::Click)));
+            assert_eq!(strings::resource_strings_language(), 0x409);
+            assert_eq!(screen().language, german);
+        } else {
+            assert_eq!(strings::resource_strings_language(), 0x407);
+            assert_eq!(strings::resource_string(33181), Some("Sprache"));
+            assert_eq!(strings::resource_string(33179), Some("Schwierigkeitsgrad sperren"));
+            assert_eq!(crate::lobby::strings::text("ServerListCtrl", "JoinGame"), "In Spiel einklinken");
+        }
+        return;
+    }
+
+    // Separate processes exercise both OnceLock caches without changing another test's config.
+    let root = std::env::temp_dir().join(format!("ee-language-{}", process::id()));
+    fs::create_dir(&root).unwrap();
+    for tag in ["en", "de"] {
+        let dst = root.join("Data/lang").join(tag);
+        fs::create_dir_all(&dst).unwrap();
+        for name in ["strings.csv", "language.yaml", "lobby.csv"] {
+            fs::copy(strings::language_root().join(tag).join(name), dst.join(name)).unwrap();
+        }
+    }
+    for phase in ["save", "restart"] {
+        let result = process::Command::new(std::env::current_exe().unwrap())
+            .arg("language_ok_takes_effect_on_next_launch")
+            .env("EE_TEST_LANGUAGE_PHASE", phase)
+            .env("EE_DATA_ROOT", &root)
+            .env("EE_CONFIG", root.join("config.yaml"))
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{result:?}");
+        assert!(root.join("config.yaml").exists());
+    }
+    fs::remove_dir_all(root).unwrap();
 }

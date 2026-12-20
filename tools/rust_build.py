@@ -1,7 +1,7 @@
 """The Rust workspace gates and cargo helpers.
 
   python -I tools/rust_build.py sim-deps               check ee_sim production dependencies
-  python -I tools/rust_build.py gate                   sim-deps, cargo test, clippy -D warnings, rustfmt --check
+  python -I tools/rust_build.py gate                   language catalogs, sim-deps, cargo test, clippy -D warnings, rustfmt --check
 
 Outputs stay under this checkout's build/rust, so worktrees do not share them.
 """
@@ -170,6 +170,8 @@ def sim_dependencies():
 
 
 def gate():
+    print("== language catalogs", flush=True)
+    subprocess.run([sys.executable, "-I", ROOT / "tools" / "lang_strings.py", "--check"], check=True)
     print("== sim-deps", flush=True)
     if sim_dependencies():
         sys.exit("rust gate: sim-deps failed")

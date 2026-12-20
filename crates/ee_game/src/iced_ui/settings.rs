@@ -4,6 +4,7 @@
 //! State changes are synced to the settings model and dispatched through `menu::settings_form`
 //! (`SettingsHost`), so OK/Cancel/Reset Defaults and live audio/video changes behave identically to the toolkit form.
 
+use ee_base::util::strings;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
 use iced_core::{Color, Length, Size};
 use iced_widget::{container, Space, Stack};
@@ -141,6 +142,7 @@ pub enum Message {
     MuteInBackground(bool),
     OutputDevice(usize),
     // Interface tab
+    Language(usize),
     SideScroll(i32),
     GrabScroll(i32),
     ZoomOut(usize),
@@ -634,6 +636,9 @@ pub struct SettingsScreen {
     texts: Texts,
     tab: Tab,
     state: InitialState,
+    language: usize,
+    saved_language: usize,
+    save_failed: bool,
     help: Option<String>,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
@@ -690,10 +695,24 @@ impl SettingsScreen {
 
     pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
         let state = texts.initial.clone();
-        SettingsScreen { assets, tab: texts.tab, texts, state, help: None, fonts: FontCache::default() }
+        let language = strings::preferred_language();
+        SettingsScreen {
+            language,
+            saved_language: language,
+            save_failed: false,
+            assets,
+            tab: texts.tab,
+            texts,
+            state,
+            help: None,
+            fonts: FontCache::default(),
+        }
     }
 
     pub fn set_texts(&mut self, texts: Texts) {
+        self.language = strings::preferred_language();
+        self.saved_language = self.language;
+        self.save_failed = false;
         self.state = texts.initial.clone();
         self.tab = texts.tab;
         self.texts = texts;
@@ -738,8 +757,27 @@ impl SettingsScreen {
                 };
                 Action::new(control, Click)
             }
-            Message::Ok => Action::new(CTL_OK, Click),
-            Message::Cancel => Action::new(CTL_CANCEL, Click),
+            Message::Language(index) => {
+                if index < strings::languages().len() {
+                    self.language = index;
+                    self.save_failed = false;
+                }
+                return None;
+            }
+            Message::Ok => {
+                if self.language != self.saved_language && !strings::save_language(self.language) {
+                    self.save_failed = true;
+                    self.tab = Tab::Interface;
+                    return None;
+                }
+                self.saved_language = self.language;
+                Action::new(CTL_OK, Click)
+            }
+            Message::Cancel => {
+                self.language = self.saved_language;
+                self.save_failed = false;
+                Action::new(CTL_CANCEL, Click)
+            }
             Message::RestoreDefaults => Action::new(CTL_RESTORE_DEFAULTS, Click),
             Message::Hover(h) => {
                 self.help = h.filter(|s| !s.is_empty());
@@ -1830,6 +1868,39 @@ impl SettingsScreen {
             num_box(self.state.autosave_count.to_string(), 95, [625.0, 420.0, 675.0, 440.0]),
             [625.0, 420.0, 675.0, 440.0],
         ));
+
+        // Only the active CJK region's fonts are loaded. Use the Latin name for other regions.
+        let active = strings::active_language();
+        let names: Vec<_> = strings::languages()
+            .iter()
+            .enumerate()
+            .map(|(i, lang)| {
+                if i != active {
+                    if let Some(name) = &lang.english_name {
+                        return name.clone();
+                    }
+                }
+                lang.name.clone()
+            })
+            .collect();
+        let title = [253.0, 465.0, 772.0, 491.0];
+        layers.push(place(
+            tk_label(strings::resource_string(33181).unwrap_or_default(), 90, Align::Center, title),
+            title,
+        ));
+        let rect = [382.0, 494.0, 642.0, 517.0];
+        let label = tk.combo(&names[self.language], px(rect), self.font(118), 2.0, Color::WHITE);
+        layers.push(place(
+            SkinnedCombo::new(combo_skin.clone(), "language", names, self.language, Message::Language)
+                .placed_label(label)
+                .into(),
+            rect,
+        ));
+        if self.save_failed || self.language != active {
+            let note = [173.0, 526.0, 851.0, 556.0];
+            let text = strings::resource_string(if self.save_failed { 33183 } else { 33182 }).unwrap_or_default();
+            layers.push(place(tk_label(text, 90, Align::Center, note), note));
+        }
     }
 }
 

@@ -52,7 +52,7 @@ pub fn start(handle: &NetHandle, version: &str) {
     super::lan_launch::install(Box::new(super::lobby_launch::DirectLaunches));
     let service = LobbyService::lan(version, handle, LanSetup::game());
     let backend = LanBackend::new(service, Some(crate::gamecpp::entry::lobby_identity()));
-    let lobby = LanLobby::new(backend, super::fonts::installed_language(), lookup, lan::read_direct());
+    let lobby = LanLobby::new(backend, lookup, lan::read_direct());
     *live() = Some(Live { lobby, net: handle.clone(), browser: None, browser_tried: None, pings: Pings::new(handle) });
 }
 
