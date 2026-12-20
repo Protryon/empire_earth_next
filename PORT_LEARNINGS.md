@@ -48624,6 +48624,10 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - The keyboard and mouse have separate buffers. The Shift key can be up by the time either is
   read. Keep Shift from the actual mouse edges with the bound button through the release frame.
   A new click starts with its own modifiers. This applies to map commands, selection and placement.
+- A release and next press can also arrive together. Keep the transitions in order for each
+  physical button, with each click's Shift state. Finish the old command at its original press
+  position before beginning the next. A pair of complete taps in one update produces two
+  commands. Clear the list on the next refresh so a later frame cannot repeat them.
 
 ## Short-line orders for large groups (2026-12-20)
 

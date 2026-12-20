@@ -338,11 +338,19 @@ const MOUSE_NAMES: [&str; MOUSE_ENTITY_COUNT] =
 /// The axes' granularity (DirectInput's: 1 for X and Y, `WHEEL_DELTA` for the wheel).
 const AXIS_GRANULARITY: [i32; 3] = [1, 1, 120];
 
+/// One physical button transition. On release, Shift includes the matching press.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ButtonChange {
+    pub down: bool,
+    pub shift: bool,
+}
+
 /// The system mouse (`ISMouse`).
 pub struct Mouse {
     pub(crate) buttons: [u8; 4],
     pub(crate) last_buttons: [u8; 4],
     shifted: [bool; 4],
+    changes: [Vec<ButtonChange>; 4],
     pub(crate) state: MouseState,
     pub(crate) last_state: MouseState,
     pub(crate) overflowed: bool,
@@ -359,6 +367,7 @@ impl Mouse {
             buttons: [0; 4],
             last_buttons: [0; 4],
             shifted: [false; 4],
+            changes: Default::default(),
             state: MouseState::default(),
             last_state: MouseState::default(),
             overflowed: false,
@@ -411,6 +420,7 @@ impl Mouse {
         self.buttons = [0; 4];
         self.last_buttons = [0; 4];
         self.shifted = [false; 4];
+        self.changes.iter_mut().for_each(Vec::clear);
         let Some(d) = dev else { return };
         match d.mouse_state() {
             Ok(state) => self.state = state,
@@ -433,6 +443,7 @@ impl Mouse {
     pub fn refresh(&mut self, dev: Option<&Device>, time: u32, window: u32) {
         self.last_state = self.state;
         self.last_buttons = self.buttons;
+        self.changes.iter_mut().for_each(Vec::clear);
         let mut data = [InputRecord::default(); 256];
         let read = read_records(dev, Some(&mut data), 256);
         self.state.x = 0;
@@ -459,6 +470,7 @@ impl Mouse {
                                 // Shift can be released before the mouse, even within this buffer.
                                 // A new press starts a fresh click for this physical button.
                                 self.shifted[b] = record.shift || (held && self.shifted[b]);
+                                self.changes[b].push(ButtonChange { down: !held, shift: self.shifted[b] });
                                 self.buttons[b] = self.buttons[b].wrapping_add(1);
                             }
                         }
@@ -553,6 +565,13 @@ impl Mouse {
         matches!(index, 3..=6)
             && self.shifted[index - 3]
             && (self.value(index) != 0 || self.unpressed_amount(index) != 0)
+    }
+
+    pub(super) fn button_changes(&self, index: usize) -> Vec<ButtonChange> {
+        match index {
+            3..=6 => self.changes[index - 3].clone(),
+            _ => Vec::new(),
+        }
     }
 }
 

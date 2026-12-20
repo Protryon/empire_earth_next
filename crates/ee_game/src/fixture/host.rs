@@ -284,9 +284,11 @@ pub fn input_event(kind: i64, code: i64, wheel: f32) {
         EE_FIXTURE_KEY_DOWN | EE_FIXTURE_KEY_UP => {
             DeviceEvent::Key { scan_code: code as u32, down: kind == EE_FIXTURE_KEY_DOWN }
         }
-        EE_FIXTURE_MOUSE_DOWN | EE_FIXTURE_MOUSE_UP => {
-            DeviceEvent::MouseButton { button: code as u32, down: kind == EE_FIXTURE_MOUSE_DOWN, shift: false }
-        }
+        EE_FIXTURE_MOUSE_DOWN | EE_FIXTURE_MOUSE_UP => DeviceEvent::MouseButton {
+            button: code as u32,
+            down: kind == EE_FIXTURE_MOUSE_DOWN,
+            shift: ee_base::input::system::keyboard_modifiers() & 1 != 0,
+        },
         EE_FIXTURE_MOUSE_WHEEL => DeviceEvent::MouseWheel(wheel),
         _ => panic!("fixture input event {kind}"),
     };

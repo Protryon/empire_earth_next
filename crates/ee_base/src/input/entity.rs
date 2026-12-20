@@ -1,7 +1,7 @@
 //! Input entities (`ISEntity`): a key of the system keyboard or an axis or button of the system mouse. An entity is
 //! a plain value; its state is the live device's, so an entity of a destroyed device reads as nothing held.
 
-use super::devices::{Keyboard, Mouse, MOUSE_ENTITY_COUNT};
+use super::devices::{ButtonChange, Keyboard, Mouse, MOUSE_ENTITY_COUNT};
 use super::hotkey::{HotKeyEvent, ScanCode};
 use super::system::{keyboard_lock, mouse_lock};
 use super::InputError;
@@ -74,6 +74,11 @@ impl Entity {
     /// Shift on either edge of the current mouse click, through its release frame.
     pub fn shifted_click(self) -> bool {
         self.read(|_, _| false, Mouse::shifted_click)
+    }
+
+    /// In order, even when a release and the next press share a single refresh.
+    pub fn button_changes(self) -> Vec<ButtonChange> {
+        self.read(|_, _| Vec::new(), Mouse::button_changes)
     }
 
     /// `GetNormalizedValue`: a key or button 0x7fff held; an axis its motion over its granularity (the wheel in

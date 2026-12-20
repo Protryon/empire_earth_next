@@ -70,6 +70,41 @@ fn a_shift_click_survives_one_buffer_or_a_late_mouse_release() {
 }
 
 #[test]
+fn release_and_repress_in_one_refresh_keep_their_own_modifiers() {
+    let _guard = test_system();
+    system::initialize(false, None, 250);
+    let mouse = system::mouse().unwrap();
+    mouse.resume();
+    let right = Entity::mouse(4).unwrap();
+    let button = |down, shift| system::handle_event(DeviceEvent::MouseButton { button: 3, down, shift });
+    button(true, true);
+    mouse.refresh_at(100);
+    button(false, false);
+    button(true, false);
+    mouse.refresh_at(120);
+    assert_eq!(
+        right.button_changes(),
+        [ButtonChange { down: false, shift: true }, ButtonChange { down: true, shift: false }]
+    );
+    assert!(Entity::mouse(3).unwrap().button_changes().is_empty());
+    button(false, false);
+    button(true, true);
+    button(false, false);
+    mouse.refresh_at(140);
+    assert_eq!(
+        right.button_changes(),
+        [
+            ButtonChange { down: false, shift: false },
+            ButtonChange { down: true, shift: true },
+            ButtonChange { down: false, shift: true },
+        ]
+    );
+    mouse.refresh_at(150);
+    assert!(right.button_changes().is_empty());
+    system::shutdown();
+}
+
+#[test]
 fn raw_integers_round_trip_and_reject_others() {
     for e in [Entity::Key(0), Entity::Key(0x1e), Entity::Key(0xff), Entity::Mouse(0), Entity::Mouse(6)] {
         assert_ne!(e.to_raw(), 0);

@@ -1236,44 +1236,54 @@ pub(crate) fn update_command(
     use crate::input::input_direct;
     use crate::input::{command_units::gesture::Gesture, cu_direct as cu};
     use crate::ui_host::obj_direct;
+    use ee_base::input::bindings::{key, UiKey};
     let at = crate::gamecpp::msg_direct::mouse_position();
     let mut drag = hud_model::command_drag();
-    let execute = |point, angle, dragged, sim_world: &mut ee_sim::World| {
+    let changes = key(UiKey::RightMouse).map(|button| button.button_changes()).unwrap_or_default();
+    if changes.is_empty() {
+        if !input_direct::mouse_right_down() {
+            drag.cancel();
+        } else if drag.can_face {
+            let Some(target) = drag.projected_target(at) else {
+                return;
+            };
+            drag.update(at, target, obj_direct::window_size(false) as f32);
+        }
+        hud_model::publish_drag(drag);
+        return;
+    }
+    // The keyboard may already reflect the next press. Use the Shift bit from each click.
+    let modifiers = ee_base::input::system::keyboard_modifiers() & !1;
+    let execute = |point, angle, dragged, shift: bool, sim_world: &mut ee_sim::World| {
         dispatch_action(
             form,
             |o| &mut o.mMouseClick,
-            |a| {
-                cu::execute_fields(
-                    owner,
-                    a,
-                    point,
-                    input_direct::map_modifiers(ee_base::input::bindings::UiKey::RightMouse),
-                    angle,
-                    dragged,
-                    sim_world,
-                )
-            },
+            |a| cu::execute_fields(owner, a, point, modifiers | u32::from(shift), angle, dragged, sim_world),
         );
     };
-    if let Some(camera) = begin {
-        let Some(point) = cu::point_at(at, sim_world) else {
-            execute(None, None, false, sim_world);
-            return;
-        };
-        if drag.slot.is_none() {
-            drag = Gesture::new(
-                CTL_COMMAND_UNITS,
-                obj_direct::view_rect(),
-                camera,
-                #[cfg(not(test))]
-                owner.graphics(),
-            );
+    // A single poll can close the previous gesture, start the next and even finish it.
+    // Keep each release paired with its press instead of coalescing them into two flags.
+    for change in changes {
+        if change.down {
+            let Some(point) = cu::point_at(at, sim_world) else {
+                execute(None, None, false, change.shift, sim_world);
+                continue;
+            };
+            if let Some(camera) = begin.filter(|_| drag.slot.is_none()) {
+                drag = Gesture::new(
+                    CTL_COMMAND_UNITS,
+                    obj_direct::view_rect(),
+                    camera,
+                    #[cfg(not(test))]
+                    owner.graphics(),
+                );
+            }
+            drag.begin(at, point, hud_views::selection_takes_facing(sim_world));
+            continue;
         }
-        drag.begin(at, point, hud_views::selection_takes_facing(sim_world));
-    }
-    // The device can report both edges in one poll. Finish that click now, before
-    // the next poll sees only a released button and cancels the captured order.
-    if input_direct::mouse_right_just_unpressed() {
+        if !drag.active {
+            continue;
+        }
         let point = cu::point_at(drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
         let dragged = drag.facing.is_some();
         let angle = drag.facing.or_else(|| {
@@ -1285,18 +1295,12 @@ pub(crate) fn update_command(
             })
         });
         drag.cancel();
-        hud_model::publish_drag(drag);
-        execute(point, angle, dragged, sim_world);
-        return;
-    } else if !input_direct::mouse_right_down() {
-        drag.cancel();
-    } else if begin.is_none() && drag.can_face {
-        let Some(target) = drag.projected_target(at) else {
-            return;
-        };
-        drag.update(at, target, obj_direct::window_size(false) as f32);
+        hud_model::publish_drag(drag.clone());
+        execute(point, angle, dragged, change.shift, sim_world);
     }
-    hud_model::publish_drag(drag);
+    if drag.active {
+        hud_model::publish_drag(drag);
+    }
 }
 
 fn release_bounds() {
