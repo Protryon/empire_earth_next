@@ -291,23 +291,44 @@ pub fn button_line(font: &ToolkitFont, text: &str, rect: Rectangle, border: f32)
     line_at(font, text, x, y)
 }
 
+/// The bitmap beside a check box's or radio button's label ([`toggle_line`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ToggleBox {
+    /// The bitmap scales to the control's height (`mScaleBitmap`: the radio tabs).
+    Scaled,
+    /// The bitmap column (`kScrollBarWidth`, 20 px in the toolkit's pixels) as wide as the screen draws the box, in
+    /// the control's pixels.
+    Column(f32),
+}
+
+impl ToggleBox {
+    /// The 20 px bitmap column scaled by `scale`: the factor the screen draws its 20 px box with (`20.0 * scale`).
+    pub fn column(scale: f32) -> ToggleBox {
+        ToggleBox::Column(SCROLL_BAR_WIDTH * scale)
+    }
+}
+
 /// The label of a check box or radio button (`UICheckBox::SetText`, `UIRadioButton::SetText`: a left-aligned
 /// one-line label beside the box), relative to the control's rectangle `rect`. The label starts the box's width
 /// right of the control's left edge: its height when the bitmap scales to it (`mScaleBitmap`: the radio tabs), else
-/// the 20 px bitmap column (`kScrollBarWidth`); it keeps the border from the other edges. Beside the column the text
-/// stands a pixel further left than the label's text rectangle (measured).
+/// the bitmap column (`kScrollBarWidth`: 20 px, as wide as the screen draws the box, so a box drawn larger than the
+/// toolkit's 20 px does not run under the label); it keeps the border from the other edges. Beside the column the
+/// text stands a pixel further left than the label's text rectangle (measured).
 pub fn toggle_line(
     font: &ToolkitFont,
     text: &str,
     rect: Rectangle,
     border: f32,
-    scale_bitmap: bool,
+    bitmap: ToggleBox,
 ) -> Vec<PlacedGlyph> {
     let (_, _, right, bottom) = ui_rect(rect);
     // measured at 1024 x 768 (the settings screen): beside the 20 px column the text starts at the label's own left
     // edge, a pixel left of where its text rectangle's inset puts it; beside a scaled bitmap (a radio tab) it starts
     // at the inset
-    let left = if scale_bitmap { bottom + border } else { border + SCROLL_BAR_WIDTH - 1.0 };
+    let left = match bitmap {
+        ToggleBox::Scaled => bottom + border,
+        ToggleBox::Column(column) => border + column.round() - 1.0,
+    };
     let label =
         Rectangle { x: left, y: border, width: right - border - left + 1.0, height: bottom - 3.0 * border + 1.0 };
     let mut glyphs = label_line(font, text, label, 0.0, Align::Left, false);
@@ -562,11 +583,11 @@ impl TextLayout<'_> {
         rect: Rectangle,
         font: ControlFont,
         border: f32,
-        scale_bitmap: bool,
+        bitmap: ToggleBox,
         color: Color,
     ) -> Option<PlacedText> {
         let f = self.font(font, rect, border).filter(|_| !text.is_empty())?;
-        Some(self.finish(&f, font, toggle_line(&f, text, rect, border, scale_bitmap), color))
+        Some(self.finish(&f, font, toggle_line(&f, text, rect, border, bitmap), color))
     }
 
     /// A combo box's selected line: its text box is a left-aligned one-line label with the combo box's border, as

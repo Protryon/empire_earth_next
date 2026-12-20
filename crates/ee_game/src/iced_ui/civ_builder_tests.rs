@@ -1023,3 +1023,18 @@ fn the_bottom_medallions_cover_their_controls() {
     let load = bitmap_rect(RECT_LOAD_BTN, size);
     assert_eq!((load.x, load.y), (312.0, 676.0));
 }
+
+#[test]
+fn snapshot_main_medallion_lights_under_the_pointer() {
+    // the playtest: the medallions (Load, Save, Exit, Accept) have no label, so the label's focus colour showed no hover
+    let s = screen_with(DialogSnapshot::None);
+    let mut plain = simulator(&s);
+    let plain = crate::iced_ui::golden::check(&mut plain, "civ_builder_main");
+    let probed = probed_keys(&s);
+    let center = probed.iter().find(|(k, _)| *k == "save_civ").expect("save_civ").1.center();
+    let mut sim = simulator(&s);
+    sim.point_at(center);
+    sim.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: center })]);
+    let hovered = crate::iced_ui::golden::check(&mut sim, "civ_builder_save_hovered");
+    assert_ne!(plain, hovered, "the Save medallion lights up under the pointer");
+}

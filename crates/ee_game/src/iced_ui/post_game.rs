@@ -14,7 +14,7 @@ use iced_core::{mouse, renderer, Background, Border, Color, ContentFit, Length, 
 use iced_widget::{container, image, Space, Stack};
 
 use super::theme::{self, ControlSkins, BEVEL_DARK, BEVEL_LIGHT, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::menus::EE_SCREENS_TEXT_STRING;
 use crate::menu::post_game::{
@@ -1302,7 +1302,8 @@ impl PostGameScreen {
             ));
             let label = self.texts.tab_labels[idx].clone();
             let help = self.texts.tab_helps[idx].clone();
-            let placed_tab = tk.toggle(&label, r, self.font(CTL_TAB_FIRST + idx as u32), 1.0, true, Color::WHITE);
+            let placed_tab =
+                tk.toggle(&label, r, self.font(CTL_TAB_FIRST + idx as u32), 1.0, ToggleBox::Scaled, Color::WHITE);
             let toggle = SkinnedToggle::new(tab_skin.clone(), def.key, label, selected)
                 .placed_label(placed_tab)
                 .on_press(Message::SelectTab(def.tab))
