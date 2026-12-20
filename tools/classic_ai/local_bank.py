@@ -31,7 +31,9 @@ TRIPS = re.compile(r"cp trips mean=(?:-?\d+/){4}(-?\d+) n=(?:\d+/){4}(\d+) far=(
 IRON_COUNTS = ("iron_distance_samples", "iron_distance_sum", "iron_far_samples")
 CLASSIC = re.compile(r"(?:next|-) next\.print classic_lua (\S+) (\S+)")
 ACTIVITY = {"scout.dog": "dog_scouts", "siege.respond": "siege_responses", "militia.screen": "retreat_covers"}
-ORDERS = {("build.start", "b_temple"): "temple_starts", ("settlement.order", "resource=iron"): "iron_storage_orders"}
+IRON_ORDER = ("settlement.order", "resource=iron")
+SITE = re.compile(r"\bx=(\d+) y=(\d+)\b")
+ORDERS = {("build.start", "b_temple"): "temple_starts", IRON_ORDER: "iron_storage_orders"}
 FIRST_ORDER = {"inf02_spearman": "first_spear_ms", "s02_fishing_boat_stone": "first_boat_ms"}
 KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "army", "strength", "towers",
         "buildings", "lost_citizens", "lost_army", "lost_buildings", "food", "wood", "stone", "gold", "iron")
@@ -67,10 +69,12 @@ def count_action(side, time, action, arg):
 def events(path, end, samples, prices):
     """Use the exact EE-GAME sample time for orders, deposits and replacement costs."""
     sides = {1: Counter(), 2: Counter()}
+    iron_sites = {1: Counter(), 2: Counter()}
     for line in duel.game_log.path_lines(path):
         if not (event := TRACE.match(line)) or int(event[1]) > end:
             continue
-        side, msg = sides[int(event[2])], event[3]
+        player, msg = int(event[2]), event[3]
+        side = sides[player]
         if msg.startswith("- deposit "):
             side["deposits"] += 1
             pilot_metrics.count_metal_load(side, msg)
@@ -81,7 +85,10 @@ def events(path, end, samples, prices):
             side["iron_distance_sum"] += distance * count
             side["iron_far_samples"] += far
         elif action := CLASSIC.match(msg):
-            count_action(side, int(event[1]), *action.groups())
+            command = action.groups()
+            count_action(side, int(event[1]), *command)
+            if command == IRON_ORDER and (site := SITE.search(msg)):
+                iron_sites[player][site.groups()] += 1
         elif train := TRAIN.match(msg):
             if key := opening_orders().get(int(train[1])):
                 side.setdefault(key, int(event[1]))
@@ -93,14 +100,19 @@ def events(path, end, samples, prices):
                 # Garrison upgrades consume citizens off the map and can
                 # appear as deaths. Preserve the full replacement cost.
                 if name == "citizen":
-                    if f" killer={3 - int(event[2])}:" in event[3]:
+                    if f" killer={3 - player}:" in msg:
                         side["land_combat_deaths"] += 1
                         side[death_distance(msg)] += 1
-                    elif " x=-10000 y=-10000 " in event[3] and " killer=-1:" in event[3]:
+                    elif " x=-10000 y=-10000 " in msg and " killer=-1:" in msg:
                         side["land_off_map"] += 1
             elif name != "pathpoint":
                 side["lost_army"] += 1
     for i, side in sides.items():
+        # Don't treat an order with missing coordinates as a unique site.
+        sites = iron_sites[i]
+        if sum(sites.values()) == side["iron_storage_orders"]:
+            side["iron_repeat_orders"] = side["iron_storage_orders"] - len(sites)
+            side["iron_max_site_orders"] = max(sites.values(), default=0)
         if side["lost_citizen"] + side["lost_boat"] != samples[i]["lost_citizens"]:
             raise ValueError(f"p{i} worker losses disagree with trace in {path}")
         if side["lost_army"] != samples[i]["lost_army"]:
@@ -167,7 +179,7 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
             data[prefix + key] = side.get(key)
         for key in pilot_metrics.DEPOSITS:
             data[prefix + key] = side[key] if side["deposits"] else None
-        for key in IRON_COUNTS:
+        for key in (*IRON_COUNTS, "iron_repeat_orders", "iron_max_site_orders"):
             data[prefix + key] = side.get(key)
         for key in (*ACTIVITY.values(), *ORDERS.values(), "raids_sent", "largest_raid"):
             data[prefix + key] = side[key]

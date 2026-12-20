@@ -82,8 +82,26 @@ class LocalBankTests(unittest.TestCase):
         _, row = bank.paired(self.root, 7, self.prices)
         for key in ("dog_scouts", "iron_storage_orders", "temple_starts", "siege_responses", "retreat_covers"):
             self.assertEqual((row[key], row["enemy_" + key]), (1, 0), key)
+        self.assertIsNone(row["iron_repeat_orders"])
+        self.assertIsNone(row["iron_max_site_orders"])
         self.assertEqual((row["raids_sent"], row["largest_raid"]), (2, 12))
         self.assertEqual((row["enemy_raids_sent"], row["enemy_largest_raid"]), (1, 19))
+
+    def test_repeated_iron_orders_use_the_building_tile_per_player(self):
+        log = self.trial / "game.log"
+        order = "next next.print classic_lua settlement.order resource=iron"
+        log.write_text(log.read_text()
+                       + f"EE-AI 100 p1 {order} x=38 y=79 patch=37,79 workers=1\n"
+                       + f"EE-AI 200 p1 {order} x=38 y=80 patch=37,79 workers=3\n"
+                       + f"EE-AI 300 p2 {order} x=38 y=79 patch=37,79 workers=1\n"
+                       + f"EE-AI 400 p1 {order} x=38 y=79 patch=37,79 workers=6\n"
+                       + f"EE-AI 30000 p1 {order} x=38 y=79 patch=37,79 workers=6\n"
+                       + f"EE-AI 60032 p1 {order} x=38 y=79 patch=37,79 workers=6\n")
+        before, after = bank.paired(self.root, 7, self.prices)
+        keys = ("iron_storage_orders", "iron_repeat_orders", "iron_max_site_orders")
+        self.assertEqual([before[k] for k in keys], [0, 0, 0])
+        self.assertEqual([after[k] for k in keys], [4, 2, 3])
+        self.assertEqual([after["enemy_" + k] for k in keys], [1, 0, 1])
 
     def test_copper_shortages_include_recoveries_and_stop_at_the_paired_sample(self):
         depleted = dict(epoch=2, workers=20, army=1, strength=0, gather_gold=0, gather_iron=0,

@@ -174,6 +174,12 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
   count orders against siege weapons and orders to cover fleeing workers.
   One threat can draw several orders. Zero means there were no matching
   trace messages, including on versions that lacked that trace.
+- `iron_repeat_orders` counts each iron storage order after the first on
+  the same building tile for that player. `iron_max_site_orders` is the
+  most orders for any one such tile, including its first order. Both
+  fields are blank if an order lacked coordinates. Rebuilding a destroyed
+  drop site also counts as a repeat. Check `build.stalled` at the same
+  coordinates in the game log before concluding that a site was blocked.
 - Divide the total `iron_distance_sum` by total `iron_distance_samples`
   for the approximate distance from a worked iron patch to its nearest
   drop site. The trace rounds the mean at each snapshot. The report
