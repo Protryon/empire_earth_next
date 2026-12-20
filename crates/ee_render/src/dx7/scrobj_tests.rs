@@ -336,7 +336,7 @@ fn a_screen_lists_its_modes_finds_the_current_one_and_registers() {
     let owner = 0x5150;
     let mut state = EeDx7Screen::create(&TestObjects, owner, GxDisplay::new(3).unwrap(), "primary", true, false);
     let before = listed_screens().len();
-    state.start(&mut gx, &mut h);
+    state.start_probing(&mut gx, &mut h, true);
     let s = &state;
     assert_eq!(s.mode_count(), 3);
     assert_eq!(s.current_mode, 2);
@@ -373,7 +373,7 @@ fn capture_and_release_count_and_track_full_screen() {
     gx.modes = vec![mode_desc(800, 600, 16)];
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
     let mut state = EeDx7Screen::create(&TestObjects, 0x6160, GxDisplay::new(4).unwrap(), "s", true, true);
-    state.start(&mut gx, &mut h);
+    state.start_probing(&mut gx, &mut h, true);
     let before = gx.capture.captured;
     // SAFETY: the test host's windows are numbers
     assert_eq!(state.capture(&mut gx, &mut h, 5, true), K_OK);
@@ -397,7 +397,7 @@ fn create_surface_builds_the_flip_chain_on_the_screen() {
     gx.modes = vec![mode_desc(800, 600, 16)];
     PROBE_FAILS.with(|f| *f.borrow_mut() = true);
     let mut state = EeDx7Screen::create(&TestObjects, 0x7170, GxDisplay::new(4).unwrap(), "s", true, true);
-    state.start(&mut gx, &mut h);
+    state.start_probing(&mut gx, &mut h, true);
     events();
     let before = (state.mode_count(), state.current_mode, state.full_screen);
     let mut d = desc(2, 7, 16, 0, 0);
@@ -424,7 +424,7 @@ fn the_probe_window_is_captured_released_and_deleted() {
     let (mut gx, mut h) = Recorder::pair();
     gx.modes = vec![mode_desc(800, 600, 16)];
     let mut state = EeDx7Screen::create(&TestObjects, 0x8180, GxDisplay::new(4).unwrap(), "s", true, true);
-    state.start(&mut gx, &mut h);
+    state.start_probing(&mut gx, &mut h, true);
     let e = events();
     assert_eq!(e.first().map(String::as_str), Some("probe window"));
     assert!(e.contains(&"delete window 77".to_string()));
@@ -432,6 +432,21 @@ fn the_probe_window_is_captured_released_and_deleted() {
     // the probe's 2 x 2 surface was made and dereferenced
     assert!(e.iter().any(|l| l.starts_with("new surface")) && e.iter().any(|l| l.starts_with("delete ")));
     let _ = VideoMode::default();
+    state.destroy(&mut gx);
+}
+
+/// `start` probes 32-bit support everywhere but macOS, where it takes 32-bit support without a probe window.
+#[test]
+fn start_probes_except_on_macos() {
+    let (mut gx, mut h) = Recorder::pair();
+    gx.modes = vec![mode_desc(800, 600, 16)];
+    let mut state = EeDx7Screen::create(&TestObjects, 0x9190, GxDisplay::new(4).unwrap(), "s", true, true);
+    state.start(&mut gx, &mut h);
+    let probed = events().iter().any(|l| l == "probe window");
+    assert_eq!(probed, !cfg!(target_os = "macos"));
+    if cfg!(target_os = "macos") {
+        assert!(state.device32 && state.texture32);
+    }
     state.destroy(&mut gx);
 }
 

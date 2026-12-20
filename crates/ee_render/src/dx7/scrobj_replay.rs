@@ -1079,7 +1079,7 @@ fn sequence(seed: u64) -> u64 {
             trace(format!("UString copy {name}"));
             let display = GxDisplay::of_nonzero(dd);
             let mut p = EeDx7Screen::create(&ReplayObjects, owner, display, &name, attached, shares);
-            p.start(&mut ReplayGx, &mut ReplayHost);
+            p.start_probing(&mut ReplayGx, &mut ReplayHost, true);
             trace(format!("UString dtor {name}"));
             screens.push((p, owner));
             w(|w| {
