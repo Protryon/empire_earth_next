@@ -76,6 +76,10 @@ impl Selection {
             let start = select::start_point(at);
             self.end = start;
             self.rect = select::drag_box(start, start);
+            let index = usize::from(button == Button::Right);
+            if input.released[index] && !input.held[index] {
+                return Some(Gesture::Click(button, at));
+            }
             self.press = Some(Press { button, start, dragging: false });
             return Some(Gesture::Begin);
         };
@@ -112,6 +116,17 @@ mod tests {
     }
     fn input() -> Pointer {
         Pointer { view: GeRectangle { left: 0., top: 25., right: 100., bottom: 200. }, ..Default::default() }
+    }
+
+    #[test]
+    fn a_complete_click_in_one_sample_does_not_capture_the_next_press() {
+        let mut state = Selection::default();
+        let tap = Pointer { press: Some(Button::Left), released: [true, false], ..input() };
+        let here = pos(42., 64.);
+        assert_eq!(state.update(here, tap), Some(Gesture::Click(Button::Left, here)));
+        assert!(!state.active());
+        assert_eq!(state.update(here, input()), None);
+        assert_eq!(state.update(here, Pointer { press: Some(Button::Left), ..input() }), Some(Gesture::Begin));
     }
 
     #[test]

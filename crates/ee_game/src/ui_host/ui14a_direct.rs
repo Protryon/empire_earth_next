@@ -1247,7 +1247,7 @@ pub(crate) fn update_command(
                     owner,
                     a,
                     point,
-                    ee_base::input::system::keyboard_modifiers(),
+                    input_direct::map_modifiers(ee_base::input::bindings::UiKey::RightMouse),
                     angle,
                     dragged,
                     sim_world,
@@ -1270,7 +1270,10 @@ pub(crate) fn update_command(
             );
         }
         drag.begin(at, point, hud_views::selection_takes_facing(sim_world));
-    } else if input_direct::mouse_right_just_unpressed() {
+    }
+    // The device can report both edges in one poll. Finish that click now, before
+    // the next poll sees only a released button and cancels the captured order.
+    if input_direct::mouse_right_just_unpressed() {
         let point = cu::point_at(drag.down, sim_world).map(|p| Ge2DPoint { x: p.x, y: p.y });
         let dragged = drag.facing.is_some();
         let angle = drag.facing.or_else(|| {
@@ -1287,7 +1290,7 @@ pub(crate) fn update_command(
         return;
     } else if !input_direct::mouse_right_down() {
         drag.cancel();
-    } else if drag.can_face {
+    } else if begin.is_none() && drag.can_face {
         let Some(target) = drag.projected_target(at) else {
             return;
         };
@@ -1330,7 +1333,7 @@ pub(crate) fn update_selection(
     let Some(gesture) = crate::iced_ui::hud_model::with_selection(|s| s.update(at, input)) else {
         return;
     };
-    let mode = ee_base::input::system::keyboard_modifiers();
+    let mode = input_direct::map_modifiers(ee_base::input::bindings::UiKey::LeftMouse);
     match gesture {
         Gesture::Begin => {
             tk_direct::mouse_set_bounds(view.left, view.top, view.right, view.bottom);

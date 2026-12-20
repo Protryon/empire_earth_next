@@ -48614,3 +48614,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - Deliver a HUD button event at the position used for its hit test. Preserve Shift at the press as well
   as the release so a quick key release still trains or cancels five. A plain click immediately after
   that still orders one. The overlay regression exercises the queue changing between press and release.
+
+## Fast map clicks and Shift orders (2026-12-20)
+
+- A buffered mouse refresh can report both pressed and released while the button is already up.
+  Waiting another tick for release lost the right-click, or captured the following selection.
+  Complete these clicks in their first update. During placement, handle a single-button tap as
+  a release and preserve the priority of mixed-button drag and cancel gestures.
+- The keyboard and mouse have separate buffers. The Shift key can be up by the time either is
+  read. Keep Shift from the actual mouse edges with the bound button through the release frame.
+  A new click starts with its own modifiers. This applies to map commands, selection and placement.

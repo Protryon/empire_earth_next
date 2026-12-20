@@ -47,6 +47,15 @@ pub(crate) fn mouse_right_just_unpressed() -> bool {
 pub(crate) fn key_shift_value() -> i32 {
     key(KEY_SHIFT).map_or(0, Entity::value)
 }
+
+/// A fast click can outlive the Shift key even within a single input poll.
+pub(crate) fn map_shift_value() -> i32 {
+    key_shift_value() | i32::from(UiKey::LeftMouse.shifted_click() || UiKey::RightMouse.shifted_click())
+}
+
+pub(crate) fn map_modifiers(button: UiKey) -> u32 {
+    system::keyboard_modifiers() | u32::from(button.shifted_click())
+}
 pub(crate) fn uh_control_value() -> i32 {
     key(KEY_CONTROL).map_or(0, Entity::value)
 }

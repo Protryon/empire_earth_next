@@ -342,6 +342,7 @@ const AXIS_GRANULARITY: [i32; 3] = [1, 1, 120];
 pub struct Mouse {
     pub(crate) buttons: [u8; 4],
     pub(crate) last_buttons: [u8; 4],
+    shifted: [bool; 4],
     pub(crate) state: MouseState,
     pub(crate) last_state: MouseState,
     pub(crate) overflowed: bool,
@@ -357,6 +358,7 @@ impl Mouse {
         let mut m = Mouse {
             buttons: [0; 4],
             last_buttons: [0; 4],
+            shifted: [false; 4],
             state: MouseState::default(),
             last_state: MouseState::default(),
             overflowed: false,
@@ -408,6 +410,7 @@ impl Mouse {
         self.last_state = MouseState::default();
         self.buttons = [0; 4];
         self.last_buttons = [0; 4];
+        self.shifted = [false; 4];
         let Some(d) = dev else { return };
         match d.mouse_state() {
             Ok(state) => self.state = state,
@@ -453,6 +456,9 @@ impl Mouse {
                             self.state.buttons[b] = value as u8;
                             let held = self.buttons[b] & 1 != 0;
                             if (value & 0x80 == 0x80 && !held) || (value == 0 && held) {
+                                // Shift can be released before the mouse, even within this buffer.
+                                // A new press starts a fresh click for this physical button.
+                                self.shifted[b] = record.shift || (held && self.shifted[b]);
                                 self.buttons[b] = self.buttons[b].wrapping_add(1);
                             }
                         }
@@ -541,6 +547,12 @@ impl Mouse {
 
     pub fn just_double_pressed(&self, index: usize) -> bool {
         matches!(index, 3..=6) && self.double[index - 3]
+    }
+
+    pub(super) fn shifted_click(&self, index: usize) -> bool {
+        matches!(index, 3..=6)
+            && self.shifted[index - 3]
+            && (self.value(index) != 0 || self.unpressed_amount(index) != 0)
     }
 }
 
