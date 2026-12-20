@@ -124,9 +124,9 @@ function M.step(view, memory)
         local far = R.unit(trip.far)
         local rm = R.state(memory)
         for _, id in ipairs(out) do
-            if far ~= nil and (far.amount or 0) > 0 then
-                R.send_to_gather(memory, id, far)
-            else
+            -- The route may have come under fire while the ship was at sea.
+            if far == nil or (far.amount or 0) <= 0 or R.tower_risk(memory, R.unit(id), far)
+                or not R.send_to_gather(memory, id, far) then
                 R.add_idle(rm, id)
             end
         end

@@ -4033,8 +4033,9 @@ end
 -- A raid is a lib.groups raid (the enemy's gatherers and fishing boats away from its known towers, soldiers only
 -- near, home when the seen soldiers and towers there are 1.5 times its strength) made of the pool's soldiers: from
 -- the Stone Age and RAID.start, when the pool holds RAID.min, all but RAID.keep of them (RAID.max at most) go at the
--- nearest enemy with a known town on its land, at its gather spots as last seen (lib.groups note_spots). The raid
--- is over when it fled, has nowhere left to go, is down to a third or has been out RAID.out_ms; its soldiers go
+-- nearest enemy with a known town on its land, at its gather spots as last seen (lib.groups note_spots). Without
+-- a known town, a threatened mine can prompt one raid on the tower owner's exposed gather spot. A raid ends
+-- after escaping, running out of places, losing two thirds of the party or reaching RAID.out_ms. The survivors go
 -- back to the engine and the pool takes them in again. The next raid after RAID.gap_ms. Unit-level commands only
 -- (lib.groups: ai.move, ai.attack).
 M.RAID = {start = 20 * 60000, min = 16, max = 40, keep = 2, gap_ms = 60000, out_ms = 420000, check_ms = 5000,
@@ -4043,7 +4044,7 @@ M.RAID = {start = 20 * 60000, min = 16, max = 40, keep = 2, gap_ms = 60000, out_
 local RAID_ROUTE_AVOID = 8   -- (lib.raid's)
 local SPOTS_MS = 2000   -- the gather spots noted every 2 s (one ai.seen over the enemies' citizens and boats)
 
-local function raid_target(view)
+local function raid_target(view, memory, a)
     local best, bd
     for _, e in ipairs(view.enemies or {}) do
         -- (on its land only: the raid walks)
@@ -4054,7 +4055,18 @@ local function raid_target(view)
             end
         end
     end
-    return best
+    if best then return best end
+    -- A worker can discover a hostile tower before anyone sees the town.
+    -- Allow one raid on that player's exposed gatherers per mine warning.
+    for _, t in ipairs(memory.worker_towers or {}) do
+        if not t.answered and view.time < (t.mine_until or 0) then
+            for _, e in ipairs(view.enemies or {}) do
+                if e.player == t.player and G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y}) then
+                    return e, t
+                end
+            end
+        end
+    end
 end
 
 local function raid_step(view, memory)
@@ -4073,15 +4085,29 @@ local function raid_step(view, memory)
     a.raid_t = view.time
     local g = G.role(a, "raid")
     if g ~= nil then
+        -- Fleeing changes the task immediately. Give the forced move a
+        -- full leg to clear the fight before returning control to the pool.
+        if g.task == "retreat" and #g.units > 0 then
+            if not g.escape_t then
+                g.escape_t = view.time
+                a.next_raid = view.time + o.gap_ms
+                print(string.format("classic_lua army.raid escape id=%d units=%d", g.id, #g.units))
+            end
+            local elapsed = view.time - g.escape_t
+            if elapsed < G.MOVE_MS or (elapsed < o.gap_ms and g.cx and
+                #ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, G.ENGAGE}, limit = 1} > 0) then
+                return
+            end
+        end
         local alive = #g.units
         local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
             or view.time - (g.raid_sent or 0) >= o.out_ms
         if over then
-            print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s", view.time - (g.raid_sent or 0),
+            print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
-                or (alive * 3 < (g.raid_n or 0) and "spent" or "time"))))
-            G.disband(a, g)
-            a.next_raid = view.time + o.gap_ms
+                or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
+            G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
+            if not g.escape_t then a.next_raid = view.time + o.gap_ms end
         end
         return
     end
@@ -4092,7 +4118,7 @@ local function raid_step(view, memory)
     if pool == nil or #pool.units < o.min then
         return
     end
-    local e = raid_target(view)
+    local e, warning = raid_target(view, memory, a)
     if e == nil then
         return
     end
@@ -4106,8 +4132,12 @@ local function raid_step(view, memory)
     G.add(a, g, ids)
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
     g.raid_n, g.raid_sent = #ids, view.time
-    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", #ids, e.player, e.town_x,
-        e.town_y, #pool.units))
+    if warning then
+        warning.answered, g.same_land = true, true
+        print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
+    end
+    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", #ids, e.player, e.town_x or -1,
+        e.town_y or -1, #pool.units))
 end
 
 -- New (AI_RESEARCH 8.94): the push. The raids kill gatherers but never take a town, and close games ran to the time

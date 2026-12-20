@@ -6,7 +6,7 @@
 --
 -- Memory (memory.rm): needs / wanted (by resource name), lists (the gatherers by resource and "idle", ids in order),
 -- centres (the resource centres: {u = resource ids, active, x, y}), grouped (resource id -> centre index), mines (the
--- huntable animals), fish, the timers.
+-- huntable animals), mine_orders (worker id -> accepted mineral target), fish, the timers.
 local T = require("classic_lua.tune")
 local C = T.C
 
@@ -225,6 +225,7 @@ end
 -- the gatherer lists (AddGatherer / RemoveGatherer / AddIdleGatherer / CitizenLost)
 
 function M.remove_gatherer(rm, id)
+    if rm.mine_orders then rm.mine_orders[id] = nil end
     for _, list in pairs(rm.lists) do
         remove_value(list, id)
     end
@@ -237,6 +238,8 @@ function M.add_gatherer(rm, id, r)
             return
         end
     end
+    -- The economy can also discover a change of job during its list scan.
+    if rm.mine_orders then rm.mine_orders[id] = nil end
     list[#list + 1] = id
 end
 
@@ -251,7 +254,10 @@ function M.add_idle_batch(rm, ids)
     if #ids == 0 then return end
     if #ids == 1 then return M.add_idle(rm, ids[1]) end
     local last = {}
-    for i, id in ipairs(ids) do last[id] = i end
+    for i, id in ipairs(ids) do
+        last[id] = i
+        if rm.mine_orders then rm.mine_orders[id] = nil end
+    end
     for _, list in pairs(rm.lists) do
         local kept = 0
         for _, id in ipairs(list) do
@@ -283,6 +289,7 @@ function M.refresh_lists(memory)
     for key, list in pairs(rm.lists) do
         for k = #list, 1, -1 do
             if not alive[list[k]] then
+                if rm.mine_orders then rm.mine_orders[list[k]] = nil end
                 table.remove(list, k)
             else
                 known[list[k]] = true
@@ -567,26 +574,70 @@ end
 -- Remember guard towers that actually fired on an own citizen. Only public
 -- attack events with a visible attacker call this. Expire stale sightings.
 local CHECK_CROSSING = true
-function M.note_tower(memory, tower, time)
+local TOWER_MS, MINE_BAN_MS = 120000, 600000
+
+-- The real route can cross tower fire even when the straight line is
+-- clear. Pause that mine for ten minutes or until the tower is seen gone.
+function M.note_mine(memory, tower, time, worker, live)
+    local orders = memory.rm and memory.rm.mine_orders
+    local mine = orders and orders[worker]
+    if not mine then return end
+    if live and live.action ~= "move" and (live.action ~= "gather" or live.target ~= mine) then
+        orders[worker] = nil
+        return
+    end
+    tower.mines = tower.mines or {}
+    if time >= (tower.mines[mine] or 0) then
+        print(string.format("classic_lua tower.mine id=%d tower=%d,%d", mine, tower.x, tower.y))
+    end
+    if time >= (tower.mine_until or 0) then tower.answered = nil end
+    tower.mine_until = time + MINE_BAN_MS
+    tower.mines[mine] = tower.mine_until
+    tower.until_ms = math.max(tower.until_ms, tower.mine_until)
+end
+
+function M.tower_radius(tower)
+    return math.max(1, ((tower.range or 0) + 99) // 100) + 1
+end
+
+function M.note_tower(memory, tower, time, worker, live)
     local list = memory.worker_towers or {}
     memory.worker_towers = list
-    local radius = math.max(1, ((tower.range or 0) + 99) // 100) + 1
+    local radius = M.tower_radius(tower)
+    local seen
     for k = #list, 1, -1 do
         local t = list[k]
-        if t.x == tower.x and t.y == tower.y then
-            t.until_ms, t.radius = time + 120000, radius
-            return
+        if t.until_ms <= time then
+            table.remove(list, k)
+        elseif t.x == tower.x and t.y == tower.y then
+            seen = t
         end
-        if t.until_ms <= time then table.remove(list, k) end
     end
-    list[#list + 1] = {x = tower.x, y = tower.y, radius = radius, until_ms = time + 120000}
-    print(string.format("classic_lua tower.note x=%d y=%d radius=%d", tower.x, tower.y, radius))
+    if not seen then
+        seen = {x = tower.x, y = tower.y}
+        list[#list + 1] = seen
+        print(string.format("classic_lua tower.note x=%d y=%d radius=%d", tower.x, tower.y, radius))
+    end
+    seen.until_ms, seen.radius = math.max(seen.until_ms or 0, time + TOWER_MS), radius
+    seen.id, seen.player = tower.id, tower.player
+    M.note_mine(memory, seen, time, worker, live)
+end
+
+local function mine_blocked(t, id)
+    local expires = t.mines and t.mines[id]
+    return expires and sStep.time < expires
 end
 
 -- The direct segment is an estimate. Let workers already under fire move
 -- toward safety if their distance from the tower increases throughout.
 function M.tower_risk(memory, unit, target)
-    if not memory.worker_towers or not unit or not target then return false end
+    if not memory.worker_towers or not target then return false end
+    if not unit then
+        for _, t in ipairs(memory.worker_towers) do
+            if mine_blocked(t, target.id) then return true end
+        end
+        return false
+    end
     local dx, dy = target.x - unit.x, target.y - unit.y
     local len2 = dx * dx + dy * dy
     for _, t in ipairs(memory.worker_towers) do
@@ -596,7 +647,8 @@ function M.tower_risk(memory, unit, target)
             local along = x * dx + y * dy
             local cross = x * dy - y * dx
             local at_site = d2(target.x, target.y, t.x, t.y) <= r2
-            if at_site or (CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2) then
+            if at_site or mine_blocked(t, target.id)
+                or (CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2) then
                 if memory.tower_log ~= sStep.time then
                     memory.tower_log = sStep.time
                     print(string.format("classic_lua tower.skip kind=%s site=%d from=%d,%d to=%d,%d tower=%d,%d",
@@ -943,6 +995,12 @@ function M.send_to_gather(memory, id, res)
     M.add_gatherers(res.id, 1)
     M.remove_gatherer(rm, id)
     M.add_gatherer(rm, id, res.kind)
+    -- On the approach the citizen can report move with no target. Keep
+    -- the accepted assignment until another job or a recall replaces it.
+    if MINERALS[res.kind] then
+        rm.mine_orders = rm.mine_orders or {}
+        rm.mine_orders[id] = res.id
+    end
     return true
 end
 
