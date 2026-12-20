@@ -111,6 +111,9 @@ pub use trace::{DrawTrace, PublishedTime, UnitTrace};
 
 #[cfg(any(test, feature = "test-rng"))]
 type Observer = Arc<dyn Fn(&RandomStream, u32, &mut dyn std::any::Any) + Send + Sync>;
+/// A test observer of every draw: the stream and the seed it drew.
+#[cfg(any(test, feature = "test-rng"))]
+pub type TraceObserver = Arc<dyn Fn(&RandomStream, u32) + Send + Sync>;
 
 #[derive(Default)]
 struct StreamState {
@@ -151,7 +154,7 @@ impl RandomStream {
     }
 
     #[cfg(any(test, feature = "test-rng"))]
-    pub fn set_trace(&self, observer: Option<Arc<dyn Fn(&RandomStream, u32) + Send + Sync>>) {
+    pub fn set_trace(&self, observer: Option<TraceObserver>) {
         self.replace_observer(
             observer.map(|f| Arc::new(move |s: &RandomStream, seed, _: &mut dyn std::any::Any| f(s, seed)) as Observer),
         );

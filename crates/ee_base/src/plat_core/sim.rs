@@ -69,6 +69,27 @@ pub fn debug_handler() -> DebugHandler {
     *DEBUG_HANDLER.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Process-local paths supplied by the headless driver. All other clients
+/// retain their environment and executable-directory fallbacks.
+static DRIVER_PATHS: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+
+pub fn set_driver_paths(data: &str, config: &str) {
+    DRIVER_PATHS.set((data.to_owned(), config.to_owned())).expect("single driver installation");
+}
+
+pub(super) fn data_root_override() -> Option<std::ffi::OsString> {
+    DRIVER_PATHS
+        .get()
+        .map(|p| &p.0)
+        .filter(|s| !s.is_empty())
+        .map(Into::into)
+        .or_else(|| std::env::var_os("EE_DATA_ROOT"))
+}
+
+pub(super) fn config_override() -> Option<Vec<u8>> {
+    DRIVER_PATHS.get().map(|p| &p.1).filter(|s| !s.is_empty()).map(|s| s.as_bytes().to_vec())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -115,25 +136,4 @@ mod tests {
         set_debug_handler(None);
         assert!(debug_handler().is_none());
     }
-}
-
-/// Process-local paths supplied by the headless driver. All other clients
-/// retain their environment and executable-directory fallbacks.
-static DRIVER_PATHS: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
-
-pub fn set_driver_paths(data: &str, config: &str) {
-    DRIVER_PATHS.set((data.to_owned(), config.to_owned())).expect("single driver installation");
-}
-
-pub(super) fn data_root_override() -> Option<std::ffi::OsString> {
-    DRIVER_PATHS
-        .get()
-        .map(|p| &p.0)
-        .filter(|s| !s.is_empty())
-        .map(Into::into)
-        .or_else(|| std::env::var_os("EE_DATA_ROOT"))
-}
-
-pub(super) fn config_override() -> Option<Vec<u8>> {
-    DRIVER_PATHS.get().map(|p| &p.1).filter(|s| !s.is_empty()).map(|s| s.as_bytes().to_vec())
 }
