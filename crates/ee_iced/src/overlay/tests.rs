@@ -171,7 +171,7 @@ fn backdrops_give_the_render_pass_its_clear() {
 #[test]
 fn preloads_wait_for_the_next_frame_and_a_reset_drops_them() {
     let mut overlay = Overlay::<()>::new(iced_core::Font::DEFAULT, 16.0);
-    let picture = crate::Rgba { width: 2, height: 2, pixels: vec![255; 16] }.handle();
+    let picture = crate::Rgba { width: 2, height: 2, pixels: vec![255; 16], scale: 1 }.handle();
     overlay.preload(11, [picture.clone()]);
     overlay.preload(28, [picture.clone(), picture]);
     assert_eq!(overlay.pending_preloads().len(), 3);

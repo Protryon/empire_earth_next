@@ -615,8 +615,9 @@ impl Assets {
 
     #[cfg(test)]
     pub(crate) fn synthetic() -> Assets {
-        let solid =
-            |r: u8, g: u8, b: u8| ee_iced::Rgba { width: 20, height: 20, pixels: [r, g, b, 255].repeat(400) }.handle();
+        let solid = |r: u8, g: u8, b: u8| {
+            ee_iced::Rgba { width: 20, height: 20, pixels: [r, g, b, 255].repeat(400), scale: 1 }.handle()
+        };
         Assets {
             background: theme::synthetic_background(60),
             panel: Box::new(theme::synthetic_panel_skin()),
@@ -631,10 +632,9 @@ impl Assets {
         let background = theme::tiled_background("bkg_caesar_battle", 4, 3)?;
         let panel = Box::new(theme::load_panel_skin()?);
         let controls = theme::texture("uicontrols")?;
-        let s = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
-        let check_on = controls.cut(0..20 * s, 0..20 * s).handle();
-        let check_off = controls.cut(40 * s..60 * s, 0..20 * s).handle();
-        let combo_arrow = controls.cut(100 * s..120 * s, 20 * s..40 * s).handle();
+        let check_on = controls.cut(0..20, 0..20).handle();
+        let check_off = controls.cut(40..60, 0..20).handle();
+        let combo_arrow = controls.cut(100..120, 20..40).handle();
         Ok(Assets { background, panel, check_on, check_off, combo_arrow, fonts: fonts(db)? })
     }
 }

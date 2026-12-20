@@ -73,7 +73,7 @@ fn palette_publishes_tinted_selection_and_keeps_the_preview_on_leave() {
     let mut h = Rec::new();
     let mut tab = tab(&mut h);
     tab.load_palette(|_| Default::default(), |id| vec![[id as f32 / 48.; 3]; 8]);
-    tab.load_previews(|_| Some(ee_iced::Rgba { width: 1, height: 1, pixels: vec![255; 4] }));
+    tab.load_previews(|_| Some(ee_iced::Rgba { width: 1, height: 1, pixels: vec![255; 4], scale: 1 }));
     assert!(tab.model.lock().terrain_preview.is_none());
     tab.enter(&mut h);
     let initial = tab.model.lock().terrain_preview.clone().unwrap();

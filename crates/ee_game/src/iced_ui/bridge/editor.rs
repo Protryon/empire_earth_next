@@ -1027,7 +1027,7 @@ mod tests {
     #[test]
     fn both_panels_issue_the_same_toolbar_commands() {
         let mut ui_host = DummyUiHost;
-        let blank = ee_iced::Rgba { width: 1, height: 1, pixels: vec![0, 0, 0, 255] };
+        let blank = ee_iced::Rgba { width: 1, height: 1, pixels: vec![0, 0, 0, 255], scale: 1 };
         let chrome = scenario_editor::EditorChromeAssets::from_textures(&blank, &blank, &blank);
         let mut se = scenario_editor::ScenarioEditorScreen::new(
             scenario_editor::Assets { chrome: chrome.clone() },

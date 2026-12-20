@@ -609,7 +609,8 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         }
     }
 
-    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let solid =
+        |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize], scale: 1 };
     let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
     let size = Size::new(1024.0, 768.0);
     let mut renderer = iced_tiny_skia::Renderer::new(theme::sans(iced_core::font::Weight::Normal), Pixels(14.0));
@@ -708,7 +709,8 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         .expect("SinglePlayer must use only built-in font families");
     assert!(!sp_fonts.is_empty(), "SinglePlayer must render at least one text widget");
 
-    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let solid =
+        |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize], scale: 1 };
     let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
 
     struct StubHost;

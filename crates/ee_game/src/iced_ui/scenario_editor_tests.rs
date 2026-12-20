@@ -225,9 +225,9 @@ fn synthetic_assets() -> Assets {
 }
 
 fn synthetic_assets_with_panel(unit: Option<&Rgba>) -> Assets {
-    let panel_rgba = Rgba { width: 16, height: 16, pixels: [225, 210, 175, 255].repeat(16 * 16) };
-    let buttons_rgba = Rgba { width: 256, height: 256, pixels: [120, 105, 80, 255].repeat(256 * 256) };
-    let controls_sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128) };
+    let panel_rgba = Rgba { width: 16, height: 16, pixels: [225, 210, 175, 255].repeat(16 * 16), scale: 1 };
+    let buttons_rgba = Rgba { width: 256, height: 256, pixels: [120, 105, 80, 255].repeat(256 * 256), scale: 1 };
+    let controls_sheet = Rgba { width: 128, height: 128, pixels: [180, 185, 190, 255].repeat(128 * 128), scale: 1 };
     Assets { chrome: EditorChromeAssets::from_textures_with_unit_bg(&panel_rgba, unit, &buttons_rgba, &controls_sheet) }
 }
 
@@ -687,7 +687,7 @@ fn render_rgba(s: &ScenarioEditorScreen) -> Vec<u8> {
 fn units_panel_tiles_its_own_art_and_leaves_the_world_clear() {
     theme::load_test_fonts();
     let marker = [19, 211, 97, 255];
-    let mut unit = Rgba { width: 256, height: 256, pixels: [90, 78, 130, 255].repeat(256 * 256) };
+    let mut unit = Rgba { width: 256, height: 256, pixels: [90, 78, 130, 255].repeat(256 * 256), scale: 1 };
     unit.pixels[40 * 256 * 4..41 * 256 * 4].copy_from_slice(&marker.repeat(256));
     let assets = synthetic_assets_with_panel(Some(&unit));
     let mut host = units_host();

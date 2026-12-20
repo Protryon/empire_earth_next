@@ -323,7 +323,7 @@ impl Assets {
             for _ in 0..(16 * 16) {
                 pixels.extend_from_slice(&[r, g, b, 255]);
             }
-            ee_iced::Rgba { width: 16, height: 16, pixels }.handle()
+            ee_iced::Rgba { width: 16, height: 16, pixels, scale: 1 }.handle()
         };
         Assets {
             panel: theme::synthetic_panel_skin(),
@@ -344,14 +344,12 @@ impl Assets {
         let panel = theme::load_panel_skin()?;
         let checkbox = theme::load_control_skins()?.checkbox;
         let hud_sheet = theme::texture("ingamebackground_01a")?;
-        let hs = (hud_sheet.width / 256).max(1);
         let resource_icons = std::array::from_fn(|k| {
             let [l, t, r, b] = RES_ICON_UVS[k];
-            hud_sheet.cut(l * hs..r * hs, t * hs..b * hs).handle()
+            hud_sheet.cut(l..r, t..b).handle()
         });
         let net_sheet = theme::texture("network")?;
-        let ns = (net_sheet.width / 128).max(1);
-        let status_icon = net_sheet.cut(0..24 * ns, 0..24 * ns).handle();
+        let status_icon = net_sheet.cut(0..24, 0..24).handle();
         Ok(Assets { panel, checkbox, resource_icons, status_icon, fonts: fonts(db)? })
     }
 }

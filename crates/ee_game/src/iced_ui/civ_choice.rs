@@ -199,10 +199,9 @@ impl Assets {
                 tiles.push(theme::texture(&format!("camped_{row}_{col}"))?);
             }
         }
-        let tile_scale = (tiles[0].width / 256).max(1);
         let stitched = ee_iced::Rgba::tiles(&tiles, 4);
-        let cw = (800 * tile_scale).min(stitched.width);
-        let ch = (600 * tile_scale).min(stitched.height);
+        let cw = 800.min(stitched.logical_width());
+        let ch = 600.min(stitched.logical_height());
         let background = stitched.cut(0..cw, 0..ch).handle();
         let panel = theme::load_gold_panel_skin()?;
         Ok(Assets { background, panel, fonts: fonts(db)? })

@@ -27,7 +27,7 @@ fn texture() -> Rgba {
             pixels.extend_from_slice(&[r / k, g / k, b / k, 255]);
         }
     }
-    Rgba { width, height, pixels }
+    Rgba { width, height, pixels, scale: 1 }
 }
 
 fn skin() -> ButtonSkin {

@@ -269,7 +269,7 @@ fn sprite_cut_handles_normal_and_flipped_uv_rects() {
             pixels.extend_from_slice(&[x * 60, y * 120, 0, 255]);
         }
     }
-    let tex = Rgba { width: 4, height: 2, pixels };
+    let tex = Rgba { width: 4, height: 2, pixels, scale: 1 };
 
     let normal = cut_sprite(&tex, [0, 0, 4, 2]);
     assert_eq!((normal.width, normal.height), (4, 2));
@@ -286,6 +286,49 @@ fn sprite_cut_handles_normal_and_flipped_uv_rects() {
     let flipped_hv = cut_sprite(&tex, [4, 2, 0, 0]);
     assert_eq!((flipped_hv.width, flipped_hv.height), (4, 2));
     assert_eq!((flipped_hv.pixels[0], flipped_hv.pixels[1]), (180, 120));
+}
+
+/// `picture` as a texture pack file: each pixel `k` x `k` times, `k` pixels to a logical one.
+fn pack_file(picture: &Rgba, k: u32) -> Rgba {
+    let mut pixels = Vec::new();
+    for y in 0..picture.height * k {
+        for x in 0..picture.width * k {
+            let i = (((y / k) * picture.width + x / k) * 4) as usize;
+            pixels.extend_from_slice(&picture.pixels[i..i + 4]);
+        }
+    }
+    Rgba { width: picture.width * k, height: picture.height * k, pixels, scale: k }
+}
+
+/// A 256 x 192 atlas whose every pixel is distinct: (x, y, x ^ y).
+fn atlas_256() -> Rgba {
+    let pixels = (0..192u32).flat_map(|y| (0..256u32).flat_map(move |x| [x as u8, y as u8, (x ^ y) as u8, 255]));
+    Rgba { width: 256, height: 192, pixels: pixels.collect(), scale: 1 }
+}
+
+#[test]
+fn a_texture_pack_cuts_the_original_rectangles() {
+    // The playtest: with `texture_resolution: 4` the HUD cut its db rectangles (`dbuiback` `mTexture*`, original
+    // pixels) out of the 4x pack file's pixels, so every piece was a part of the file's top-left quarter. A cut is in
+    // logical pixels: the pack's piece is the original's piece, 4x (or 2x) as fine.
+    let original = atlas_256();
+    for k in [2, 4] {
+        let pack = pack_file(&original, k);
+        assert_eq!((pack.logical_width(), pack.logical_height()), (256, 192));
+        // the top bar's mirrored cut (`(199, 70, -1, 140)`), a plain one, a vertical flip
+        for uv in [[199, 70, -1, 140], [0, 70, 200, 140], [59, 129, 186, 164], [40, 40, 0, 0]] {
+            let want = pack_file(&cut_sprite(&original, uv), k);
+            let got = cut_sprite(&pack, uv);
+            assert_eq!(got, want, "uv {uv:?} at {k}x");
+        }
+        // `EEButtonObject` cells (`dbbuttons`): 40 x 40 at (col * 41 + 1, row * 41 + 1)
+        for (col, row) in [(0, 0), (3, 2), (5, 3)] {
+            assert_eq!(cut_button_cell(&pack, col, row), pack_file(&cut_button_cell(&original, col, row), k));
+        }
+    }
+    // a standalone icon under 256 logical pixels wide stays one (its 1-pixel border cut off), at any scale
+    let icon = original.cut(0..64, 0..64);
+    assert_eq!(cut_button_cell(&pack_file(&icon, 4), 0, 0), pack_file(&cut_button_cell(&icon, 0, 0), 4));
 }
 
 #[test]
@@ -1140,9 +1183,11 @@ fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
     // The opaque resource bar covers the first pass of the bottom frame corners.
     let bar = assets.db.backgrounds.iter().find(|b| b.id == BG_RESOURCE_BAR).unwrap();
     let BgFillSpec::Tiled { cut, .. } = &bar.fill else { panic!("expected a tiled resource bar") };
-    assets.sprites.insert(cut.clone(), Rgba { width: 8, height: 8, pixels: [0, 0, 0, 255].repeat(64) }.handle());
+    assets
+        .sprites
+        .insert(cut.clone(), Rgba { width: 8, height: 8, pixels: [0, 0, 0, 255].repeat(64), scale: 1 }.handle());
     snapshot.backgrounds.push(LiveBackground { id: BG_RESOURCE_BAR, rect_frac: [0.25, 0.55, 0.5, 0.65] });
-    let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64) }.handle();
+    let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64), scale: 1 }.handle();
     for (i, id) in frames.into_iter().chain([BG_EPOCH_LEFT_BOOKEND]).enumerate() {
         let bg = assets.db.backgrounds.iter().find(|b| b.id == id).unwrap();
         let BgFillSpec::Bitmap(cut) = &bg.fill else { panic!("expected a frame sprite") };
