@@ -498,6 +498,13 @@ end
 -- Prefer a full ring near town. Search farther only when the inner ring
 -- cannot fit seven fields. The engine checks the actual planting sites.
 local function find_granary_site(view, memory)
+    local retry = memory.bm and memory.bm.granary_retry
+    if retry then
+        if view.time < retry and require("classic_lua.econ").can_wait_for_fields(view, memory) then
+            return nil
+        end
+        memory.bm.granary_retry = nil
+    end
     local tx, ty = R.town(view)
     if not tx then
         local centre = R.state(memory).centres[1]
@@ -526,7 +533,14 @@ local function find_granary_site(view, memory)
         -- On a cramped coast try the exact footprints without an extra
         -- border. A miss lets start_building expand a small claim.
         search(4, limit, false)
-        if plots and plots < 4 and claim < R.CLAIM_MAX then return nil end
+        if plots and plots < 4 then
+            if claim < R.CLAIM_MAX then return nil end
+            if require("classic_lua.econ").can_wait_for_fields(view, memory) then
+                M.state(memory).granary_retry = view.time + 60000
+                print(string.format("classic_lua granary.defer plots=%d", plots))
+                return nil
+            end
+        end
     end
     if plots then
         print(string.format("classic_lua granary.site x=%d y=%d plots=%d", x, y, plots))

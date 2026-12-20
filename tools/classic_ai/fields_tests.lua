@@ -1,4 +1,5 @@
--- Run with Lua from the repo root. Only engine queries are stubbed.
+-- Run with Lua from the repo root. Exercise the real site search
+-- and food demand with fixed map, unit and price data.
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
@@ -53,8 +54,74 @@ assert(choose({55,50,6}, {50,65,6}) == 55, "prefer home on ties")
 assert(choose({}, {}) == nil)
 assert(choose(coast, {}, {60,55,6}) == 60 and #calls == 3)
 assert(choose(coast, {}) == nil, "let the claim expand before taking a poor site")
+
+-- Run the economy manager's demand calculation with eight completed
+-- fields. A full batch of new workers costs 750 food.
 rm.claim_steps = 4
+local share, reserve, farmers = 0, nil, {}
+local wanted, farm = 100, C.farm
+local U = dofile(root .. "units.lua")
+package.loaded["classic_lua.units"] = U
+package.loaded["classic_lua.build"] = B
+package.loaded["classic_lua.econ"] = dofile(root .. "econ.lua")
+memory.cp = {}
+function U.workers() return 100 end
+function U.wanted_citizens() return wanted end
+function U.military() return 0 end
+function U.cost(class)
+    if class == C.barracks then return {food=100} end
+    assert(class == C.citizen or class == "guard")
+    return {food=class == C.citizen and 50 or 60}
+end
+function U.reserve_share() return share, reserve end
+local finished = {}
+function ai.units(q)
+    assert(q.type == farm and q.built == true)
+    return finished
+end
+function ai.gatherers() return farmers end
+view.stock = {food=5000}
 assert(choose(coast, {}) == 55, "a cramped island can still grow food at the claim limit")
+for i = 1, 8 do finished[i] = i end
+farmers[1] = 1
+assert(choose(coast, {}) == 55, "working fields do not count as vacant")
+farmers[1] = nil
+share, reserve = 1000, {food=2640}
+view.stock.food = 3389
+assert(choose(coast, {}) == 55, "protect the advance and food for replacement workers")
+view.stock.food = 3390
+memory.cp.favorite_land, memory.t.personality.standing_army_k = "guard", 150
+assert(choose(coast, {}) == 55, "allow for a shortage of defenders")
+memory.cp.favorite_land = nil
+wanted = 135
+local queue = B.state(memory).q[1]
+queue[1] = {class=C.barracks}
+assert(choose(coast, {}) == 55, "keep enough for the next workers and urgent construction")
+queue[1] = nil
+assert(choose(full) == 55, "allow a full ring as usual")
+assert(choose({55,50,4}, {}) == 55, "a half ring is enough")
+assert(choose(coast, {}) == nil and #calls == 3, "wait if eight fields are already empty")
+view.time = view.time + 5000
+assert(choose(coast, {}) == nil and #calls == 0, "do not scan again while waiting")
+farmers[1] = 1
+assert(choose(coast, {}) == 55 and not memory.bm.granary_retry, "resume if farmers return")
+farmers[1] = nil
+assert(choose(coast, {}) == nil)
+view.stock.food = 600
+assert(choose(coast, {}) == 55, "resume if food runs low")
+view.stock.food = 3390
+assert(choose(coast, {}) == nil)
+view.time = view.time + 60000
+assert(choose(full) == 55 and #calls == 1, "check for cleared land after the wait")
+farm, share = C.robotic_farm, 500
+memory.civ = {farm_type=farm}
+view.stock.food = 2070
+assert(choose(coast, {}) == nil, "use the current farm type and reserve only the pending share")
+view.stock.food = 2069
+assert(choose(coast, {}) == 55, "resume if the partial reserve is at risk")
+memory.civ = nil
+memory.bm = nil
+
 rm.claim_steps = 0
 rm.danger = {{x=55,y=50}}
 assert(choose(full, inland) == 50)

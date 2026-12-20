@@ -503,6 +503,8 @@ end
 -- EECPRMGetDemand: tier 1 the next citizens (15 at most), the standing army's shortfall, the first two buildings of
 -- each build queue; tier 2 the pending epoch by its pressure; tier 3 the other unit requests, the research, the rest
 -- of the build queues
+local PRIORITY_CITIZENS = 15
+
 local function demand(view, memory)
     local tiers = {{}, {}, {}}
     for t = 1, 3 do
@@ -520,10 +522,7 @@ local function demand(view, memory)
     end
     local um = U().state(memory)
     local missing = U().wanted_citizens(view, memory) - U().workers(view, memory)
-    if missing > 15 then
-        missing = 15
-    end
-    add(1, U().cost(C.citizen), missing)
+    add(1, U().cost(C.citizen), math.min(missing, PRIORITY_CITIZENS))
     local fav = memory.cp.favorite_land
     if fav ~= nil then
         local target = memory.t.personality.standing_army_k * U().workers(view, memory) // 1000
@@ -567,6 +566,25 @@ local function demand(view, memory)
         end
     end
     return tiers
+end
+
+-- A raid can leave an entire ring of finished fields unstaffed.
+-- Wait for a better site only if we can feed the next batch of
+-- citizens, supply immediate orders and still afford the advance.
+function M.can_wait_for_fields(view, memory)
+    local farm = memory.civ and memory.civ.farm_type or C.farm
+    local empty = 0
+    for _, id in ipairs(ai.units{type = farm, built = true}) do
+        if R.gatherers(id) == 0 then
+            empty = empty + 1
+            if empty >= 8 then
+                local tiers = demand(view, memory)
+                local batch = PRIORITY_CITIZENS * (U().cost(C.citizen).food or 0)
+                return view.stock.food >= math.max(batch, tiers[1].food) + tiers[2].food
+            end
+        end
+    end
+    return false
 end
 
 -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a
