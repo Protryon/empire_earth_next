@@ -3723,6 +3723,7 @@ string_ids! {
     IDS_RECOVER_GOLD = 33003,                                           // gold
     IDS_RECOVER_FOOD = 33004,                                           // food
     IDS_USING_INSURANCE = 33005,                                        // using insurance.
+    IDS_FASTEST = 33180,                                                // Fastest (port: the fifth game speed, 4x)
     // ranges indexed by the code: _FIRST + i (_FIRST is the block's first string), _BASE + i (_BASE
     // itself is not a string: the code's index starts above 0), _COUNT strings in the block
     IDS_ACTION_BUTTON_HELP_FIRST = 6001,                                // theButton + FIRST (EEUIFMGStatusButton tooltip; 6000 is the block title)

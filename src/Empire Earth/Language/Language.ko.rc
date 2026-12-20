@@ -4563,3 +4563,9 @@ BEGIN
     32112, L"RPS 플레이스홀더7"
     32113, L"RPS 플레이스홀더8"
 END
+
+// port: the fifth game speed (gameoptions.yaml speeds `fastest`, 4x)
+STRINGTABLE
+BEGIN
+    33180, L"가장 빠름"
+END

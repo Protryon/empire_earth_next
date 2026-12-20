@@ -5007,3 +5007,9 @@ BEGIN
     4192, L"Генерал Бхута Квай"
     4193, L"Гидропоническая лаборатория"
 END
+
+// port: the fifth game speed (gameoptions.yaml speeds `fastest`, 4x)
+STRINGTABLE
+BEGIN
+    33180, L"Самая быстрая"
+END

@@ -5007,3 +5007,9 @@ BEGIN
     4192, L"Général Bhuta Kwai"
     4193, L"Labo hydroponiques"
 END
+
+// port: the fifth game speed (gameoptions.yaml speeds `fastest`, 4x)
+STRINGTABLE
+BEGIN
+    33180, L"Ultra rapide"
+END
