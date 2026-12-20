@@ -216,6 +216,34 @@ end
 
 local SETTLE_MS, GUARD_MS = 20000, 30000
 
+-- Place storage against the resource. A diagonal corner still makes
+-- some of the six gatherers walk between deliveries.
+local function drop_site(view, memory, class, target, radius)
+    local align = B().patch_drop(memory, class)
+    local function usable(x, y)
+        return x and (not align or not B().stalled_site(view, memory, class, x, y))
+    end
+    if align then
+        local tx, ty = R.town(view)
+        if tx then
+            local s = math.max(1, R.class_of(class).size or 1)
+            local r = math.max(1, R.class_of(target.type).size or 1)
+            local best, x, y
+            for _, off in ipairs({{-s, 0}, {0, -s}, {r, 0}, {0, r}}) do
+                local ax, ay = target.x + off[1], target.y + off[2]
+                local d = R.d2(ax, ay, tx, ty)
+                if ax >= 0 and ay >= 0 and (not best or d < best) and usable(ax, ay) and ai.can_place(class, ax, ay) then
+                    best, x, y = d, ax, ay
+                end
+            end
+            if not x then x, y = require("lib.place").spot(class, {target.id}, tx, ty) end
+            if usable(x, y) then return x, y end
+        end
+    end
+    local x, y = R.find_site(class, target.x, target.y, {min = 2, max = radius, margin = true})
+    if usable(x, y) then return x, y end
+end
+
 -- EECPRMSettlePatches: a settlement by the forage patch (and the worked mines) of an active centre in the claim range
 -- with no drop site within 3 tiles, nearest the town first, one every 20 s
 local function settle_patches(view, memory)
@@ -223,24 +251,25 @@ local function settle_patches(view, memory)
     if not rm.settle_enabled then
         return
     end
-    local t = U().class_tech(view, C.settlement)
+    local storage, t = U().drop_class(view)
     if t == nil or not t.producible then
         return
     end
     if rm.settle_last ~= nil and view.time - rm.settle_last < SETTLE_MS then
         return
     end
-    if B().is_queued(memory, C.settlement) or U().has_unfinished(C.settlement) then
+    if B().is_queued(memory, storage) or U().has_unfinished(storage) then
         return
     end
     local tx, ty = R.town(view)
     if tx == nil then
         return
     end
+    local kinds = memory.spears and view.epoch == 0 and {"food"} or {"food", "stone", "gold", "iron"}
     local best, bd
     for _, c in ipairs(rm.centres) do
         if c.active then
-            for _, r in ipairs({"food", "stone", "gold", "iron"}) do
+            for _, r in ipairs(kinds) do
                 local u = R.find_resource_unit(c, r)
                 if u ~= nil and (r ~= "food" or u.type == C.forage_bush) and (r == "food" or R.gatherers(u.id) > 0)
                     and R.in_claim(view, memory, u.x, u.y) and not R.drop_near(u.x, u.y, 3, r == "food")
@@ -256,14 +285,13 @@ local function settle_patches(view, memory)
     if best == nil then
         return
     end
-    -- EECPRMPatchSite: rings 2 .. 5 round the patch, with a margin
-    local x, y = R.find_site(C.settlement, best.x, best.y, {min = 2, max = 5, margin = true})
+    local x, y = drop_site(view, memory, storage, best, 5)
     if x == nil then
         R.claim_expand(view, memory)
         return
     end
     rm.settle_last = view.time
-    B().queue(view, memory, C.settlement, false, false, x, y)
+    B().queue(view, memory, storage, false, false, x, y)
 end
 
 -- EECPRMGuardSites: a tower for each worked site of an active centre in the claim range with none within 8 tiles, one
@@ -315,8 +343,8 @@ local function settlement_for(view, memory)
             rm.settle_for[k] = nil
         end
     end
-    local t = U().class_tech(view, C.settlement)
-    if t == nil or not t.producible or not U().can_afford(view, memory, U().cost(C.settlement), 1, C.settlement) then
+    local storage, t = U().drop_class(view)
+    if t == nil or not t.producible or not U().can_afford(view, memory, U().cost(storage), 1, storage) then
         return
     end
     local r = T.b(memory, 'drop_off_distance')
@@ -325,22 +353,26 @@ local function settlement_for(view, memory)
         return
     end
     local cols = ai.get(ids, {'gathers', 'target'})
+    local first_food = memory.spears and view.epoch == 0
+    local check_target = B().patch_drop(memory, storage)
     local tried = {}   -- (a resource tested once a call: its gatherers share the answer; the late game's 120 gatherers
                        -- tested each blew the step's budget)
     for k = 1, #ids do
         local kind, target = cols.gathers[k], cols.target[k]
-        if kind ~= nil and target ~= nil and rm.settle_for[kind] == nil and not tried[target] then
+        if kind ~= nil and target ~= nil and (not first_food or kind == "food")
+            and rm.settle_for[kind] == nil and not tried[target] then
             tried[target] = true
             local res = R.unit(target)
             local c = res ~= nil and R.class_of(res.type) or nil
-            if res ~= nil and c.family ~= 0x11 and res.type ~= C.farm and res.type ~= C.robotic_farm
+            if res ~= nil and (not check_target or res.kind == kind)
+                    and c.family ~= 0x11 and res.type ~= C.farm and res.type ~= C.robotic_farm
                     and not R.drop_near(res.x, res.y, r, kind == 'food') then
                 local ok = true
                 if kind == 'wood' then
                     ok = #ai.resources{kind = 'wood', near = {res.x, res.y, 3}, limit = 5} >= 5
                 end
                 if ok then
-                    local x, y = R.find_site(C.settlement, res.x, res.y, {min = 2, max = r, margin = true})
+                    local x, y = drop_site(view, memory, storage, res, r)
                     if x ~= nil and R.d2(x, y, res.x, res.y) <= r * r then
                         local near = false
                         for _, d in ipairs(R.drops(false)) do
@@ -349,7 +381,7 @@ local function settlement_for(view, memory)
                             end
                         end
                         if not near then
-                            local code = ai.build({ids[k]}, C.settlement, x, y)
+                            local code = ai.build({ids[k]}, storage, x, y)
                             if code == 0 or code == true or code == 'ok' then
                                 rm.settle_for[kind] = {x = x, y = y, t = view.time}
                                 print(string.format('classic_lua settlement.order resource=%s x=%d y=%d', kind, x, y))
@@ -572,6 +604,9 @@ local function split_by_demand(view, memory)
             left = left - 1
         end
     end
+    if memory.spears and view.epoch == 0 then
+        wanted = require("classic_lua.spears").wanted(gatherers)
+    end
     rm.wanted = wanted
     -- New (AI_RESEARCH 8.99): the gatherers past every resource's room (60-90 of 150-180 citizens on wood, a wood
     -- stock of 5,000-11,000) go to farms: with 10 or more spare and food at its room, one more granary (whose
@@ -727,7 +762,8 @@ local function rebalance(view, memory, records)
     end
     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
     for _, r in ipairs(RES) do
-        while moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
+        local keep_food = memory.spears and view.epoch == 0 and r == "food"
+        while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
             local id = rm.lists[r][#rm.lists[r]]
             local u = records[id]
             if u == nil or u.category == "boat" or u.action == "build" then
@@ -750,7 +786,7 @@ local function assign_idle_gatherers(view, memory, idle)
         if k > IDLE_A_PASS then
             break
         end
-        local order = {"gold", "iron", "stone", "wood"}
+        local order = memory.spears and view.epoch == 0 and {"wood"} or {"gold", "iron", "stone", "wood"}
         table.sort(order, function(a, b)
             local da, db = rm.wanted[a] - #rm.lists[a], rm.wanted[b] - #rm.lists[b]
             if da ~= db then
@@ -836,6 +872,9 @@ local function assign_gatherers(view, memory)
                 end
             end
         end
+    end
+    if memory.spears and view.epoch == 0 then
+        require("classic_lua.spears").home(view, memory, ids, records, idle)
     end
     local function take()
         return table.remove(idle, 1)
@@ -1270,6 +1309,9 @@ function M.update(view, memory)
     end
     R.spend_income(view, memory)
     dock_check(view, memory)
+    if memory.spears and view.epoch == 1 then
+        require("classic_lua.spears").boats(view, memory, M.coast_boats_wanted, fishing_boats)
+    end
     island_food(view, memory)
     F().step(view, memory)
     settlement_for(view, memory)

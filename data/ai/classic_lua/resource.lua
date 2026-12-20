@@ -818,10 +818,16 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             return near
         end
     end
+    -- During the spear opening keep the first miners near a working drop
+    -- site. Prefer the shortest delivery trip among safe, claimed mines.
+    local prefer_drop = memory.spears and view.epoch <= 1 and r == "iron" and unit and claim_pass
+    local closest, distance
     local n = #rm.centres
     for k = 1, n do
         local c = rm.centres[backwards and n - k + 1 or k]
-        if c.active then
+        -- A mine found by the home scout may still be inactive. Only
+        -- relax that requirement inside the claim, before Stone.
+        if c.active or (prefer_drop and view.epoch == 0) then
             local u
             -- a unit with room (the first with room, else the first)
             for _, id in ipairs(c.u) do
@@ -836,11 +842,17 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             if u ~= nil and not M.enemy_near(u.x, u.y) and not M.danger_at(memory, u.x, u.y)
                 and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
                 and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
-                return u
+                if not prefer_drop then return u end
+                for _, d in ipairs(M.drops(false)) do
+                    local dd = d2(d.x, d.y, u.x, u.y)
+                    if d.built and (not distance or dd < distance) then
+                        closest, distance = u, dd
+                    end
+                end
             end
         end
     end
-    return nil
+    return closest
 end
 
 -- FindForestTarget: a tree of the forest nearest the town centre on the unit's land. DEVIATION: the port takes the
@@ -872,14 +884,29 @@ local function docks()
     return out
 end
 
--- FindNearestDock / FindFish: the fish nearest the dock with room and no dock within 8 tiles of it first, else any
--- with room
+-- Do not send an idle boat to fish near a known enemy warship.
+local function exposed_fish(u)
+    local ships = M.memo("fishing_threats", function()
+        local result = {}
+        for _, m in ipairs(ai.memory{enemy = true, armed = true}) do
+            if class_of(m.type).category == "ship" then result[#result + 1] = m end
+        end
+        return result
+    end)
+    for _, m in ipairs(ships) do
+        if d2(u.x, u.y, m.x, m.y) <= 100 then return true end
+    end
+    return false
+end
+
+-- The spear opening minimizes the return trip. Other openings prefer
+-- fish outside the eight-tile radius of all docks, then any with room.
 function M.find_fish(memory, dock)
     local rm = M.state(memory)
     local list = {}
     for _, id in ipairs(rm.fish) do
         local u = M.unit(id)
-        if u ~= nil and (u.amount or 0) > 0 then
+        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and exposed_fish(u)) then
             list[#list + 1] = u
         end
     end
@@ -890,9 +917,10 @@ function M.find_fish(memory, dock)
         end
         return a.id < b.id
     end)
-    local ds = docks()
+    local ds = not memory.spears and docks()
     for _, u in ipairs(list) do
         if has_room(memory, u) then
+            if memory.spears then return u end
             local free = true
             for _, d in ipairs(ds) do
                 if d2(d.x, d.y, u.x, u.y) <= 64 then

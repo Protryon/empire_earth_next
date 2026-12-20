@@ -60,6 +60,17 @@ function M.class_tech(view, class)
     return tree.byClass[class]
 end
 
+-- Expansionism replaces the settlement with a directly buildable Town
+-- Center. Only switch when the replacement really is available.
+function M.drop_class(view)
+    local settlement = M.class_tech(view, C.settlement)
+    if not settlement or not settlement.producible then
+        local center = M.class_tech(view, C.town_center)
+        if center and center.producible then return C.town_center, center end
+    end
+    return C.settlement, settlement
+end
+
 -- the scaled cost of a class (as the player pays it now)
 function M.cost(class)
     local c = R.class_of(class)
@@ -318,9 +329,23 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch or T.cheat(memory, "epochs") then
         return true
     end
+    local threshold = RESERVE_FREE_WORKERS
+    if memory.spears then
+        -- Bank food for Stone earlier, then grow while saving for Copper.
+        local opening = require("classic_lua.spears")
+        if view.epoch == 0 then
+            threshold = opening.free_workers(view, memory)
+        elseif view.epoch == 1 then
+            if opening.save_wood(view, memory, class) then return false end
+            if opening.first_boats(view, class) then return true end
+            threshold = 75
+        elseif view.epoch == 2 and opening.save_materials(view, memory, class, cost, n) then
+            return false
+        end
+    end
     local citizen = class == C.citizen or class == C.female_citizen
     local few = M.workers(view, memory) < RECOVERY
-    if citizen and (few or M.workers(view, memory) < RESERVE_FREE_WORKERS) then
+    if citizen and (few or M.workers(view, memory) < threshold) then
         return true
     end
     -- New (AI_RESEARCH 8.97): on island and planets maps the fishing boats, then the granary and its farms, are the

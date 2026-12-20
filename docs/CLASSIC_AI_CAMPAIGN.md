@@ -1,5 +1,7 @@
 # Classic AI campaign
 
+The [fast Stone spear opening](CLASSIC_SPEAR_OPENING.md) compares an early raid and fishing economy with a recorded playtest. The [local duel runner](CLASSIC_LOCAL_DUEL.md) replays the starting conditions and tests ordinary settlements and Expansionism separately.
+
 The [strategy experiments](CLASSIC_STRATEGY.md) trace how Classic converts a lead, compare decisions at verified checkpoints, and test economies in later epochs. The [offline reviewer](JEV.md#classic-decision-review) can compare a script or a single optional Jev choice with the recorded alternatives.
 
 The [five-tactic pilot](CLASSIC_TACTICS_PILOT.md) compares militia dispatch,

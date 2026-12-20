@@ -58,6 +58,27 @@ assert(not send(8), "the enemy town fallback is too risky for a small party")
 local large=assert(send(16))
 assert(#large.units==14 and large.x==-1 and large.y==-1, "regular raid changed")
 
+-- The production opening can use a remembered worker spot before the
+-- enemy town is known. Keep the legacy trial above separate.
+local production = trial("data/ai", "M.RAID = {", "raid_step", {
+    G=G, M={}, d2=function() return 100 end, ai={reach=function() return true end},
+})
+local function party(n, state, opening)
+    local a = {spots_t=view.time, pool={state=state or "arrived", units=list(n)}}
+    production(view, {army=a, spears=opening and {} or nil})
+    return a.raid
+end
+assert(not party(10, nil, true), "don't send seven straight at the town")
+spot = {40, 30}
+view.enemies[1].town_x, view.enemies[1].town_y = -1, -1
+assert(not party(10, nil, false) and not party(9, nil, true) and not party(10, "moving", true))
+local first = assert(party(10, nil, true))
+assert(#first.units == 7 and first.x == 40 and first.y == 30 and first.same_land)
+view.threat_strength = 1
+assert(not party(10, nil, true))
+view.threat_strength, view.epoch = 0, 2
+assert(not party(10, nil, true))
+
 local killed, citizens
 local kill = trial(assert(arg[2]), "local function kill_for_military(", "kill_for_military", {
     KILL_MS=1000, C={citizen=1, female_citizen=2}, U={state=function(m) return m end},

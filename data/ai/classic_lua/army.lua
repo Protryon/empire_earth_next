@@ -4115,21 +4115,41 @@ local function raid_step(view, memory)
         return   -- (a push out, or one about to go: AI_RESEARCH 8.94)
     end
     local pool = G.role(a, "pool")
-    if pool == nil or #pool.units < o.min then
-        return
+    if not pool then return end
+    -- A scout may find exposed workers long before it finds their town.
+    -- In the spear opening send seven to a reachable gathering spot
+    -- away from known towers and leave at least three at home. Skip
+    -- the town fallback when dispatching this smaller party.
+    local e, warning, x, y
+    if memory.spears and view.epoch == 1 and view.threat_strength == 0
+        and #pool.units >= 10 and pool.state == "arrived" then
+        for _, enemy in ipairs(view.enemies or {}) do
+            local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y})
+            if gx and (gx ~= enemy.town_x or gy ~= enemy.town_y) then
+                e, x, y = enemy, gx, gy
+                break
+            end
+        end
     end
-    local e, warning = raid_target(view, memory, a)
+    if not e then
+        if #pool.units < o.min then return end
+        e, warning = raid_target(view, memory, a)
+    end
     if e == nil then
         return
     end
-    local n = math.min(o.max, #pool.units - o.keep)
+    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
     local ids = {}
     for k = 1, n do
         ids[k] = pool.units[k]
     end
-    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = -1, y = -1, home_x = view.town_x,
+    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)
+    if x then
+        g.same_land = true
+        print(string.format("classic_lua spear.party n=%d x=%d y=%d", n, x, y))
+    end
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
     g.raid_n, g.raid_sent = #ids, view.time
     if warning then

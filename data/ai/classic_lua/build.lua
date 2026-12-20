@@ -12,6 +12,12 @@ local M = {}
 
 local d2 = R.d2
 
+-- Direct Town Centers use the patch placement rules. In the spear
+-- opening, ordinary settlements use the same sites and retry rules.
+function M.patch_drop(memory, class)
+    return class == C.town_center or (class == C.settlement and memory.spears ~= nil)
+end
+
 function M.state(memory)
     local bm = memory.bm
     if bm == nil then
@@ -57,6 +63,9 @@ end
 -- early_trainers barracks and archery ranges
 function M.queue(view, memory, class, append, front, x, y)
     local p = memory.t.personality
+    if memory.spears and view.epoch == 0 and require("classic_lua.spears").defer(view, memory, class) then
+        return
+    end
     if class == C.house and p.claim_range and view.epoch <= 0 then
         return
     end
@@ -806,10 +815,14 @@ local function cancel_stalled(view, memory)
             done[target] = true
             local b = R.unit(target)
             if b ~= nil then
-                local t = U().class_tech(view, b.type)
-                local e = t ~= nil and (t.epoch or 0) + 1 or 1
-                bm.q[e] = bm.q[e] or {}
-                table.insert(bm.q[e], 1, {class = b.type, x = 0, y = 0})
+                -- Patch orders need a fresh site. A generic request
+                -- would build the replacement back in town.
+                if not M.patch_drop(memory, b.type) then
+                    local t = U().class_tech(view, b.type)
+                    local e = t ~= nil and (t.epoch or 0) + 1 or 1
+                    bm.q[e] = bm.q[e] or {}
+                    table.insert(bm.q[e], 1, {class = b.type, x = 0, y = 0})
+                end
                 ai.delete({target})
                 local tx, ty = R.town(view)
                 if tx ~= nil then
@@ -869,6 +882,11 @@ function M.update(view, memory)
             local t = U().class_tech(view, req.class)
             if t ~= nil and t.obsolete then
                 -- dropped
+            elseif M.patch_drop(memory, req.class) and (req.x ~= 0 or req.y ~= 0)
+                and (stalled_site(view, memory, req.class, req.x, req.y) or not ai.can_place(req.class, req.x, req.y)) then
+                -- A gatherer may have started a drop site while the order
+                -- waited. Let the economy choose again on the next pass.
+                R.remove_costs(memory, U().ledger_cost(req.class), 1)
             elseif t == nil or not t.producible
                 or not U().can_afford(view, memory, U().cost(req.class), 1, req.class) then
                 -- (CanProduceUnitType: producible and affordable, the classic's CanAfford)

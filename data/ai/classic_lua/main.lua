@@ -448,9 +448,10 @@ local function nomad_bootstrap(view, memory)
             end
         end
     end
+    local storage = U.drop_class(view)
     for _, site in ipairs(sites) do
         if site[1] ~= nil and site[1] >= 0 then
-            local x, y = ai.find_site(C.settlement, site[1], site[2], {min = 0, max = 8, margin = true})
+            local x, y = ai.find_site(storage, site[1], site[2], {min = 0, max = 8, margin = true})
             if x ~= nil then
                 local builder = nil
                 for _, id in ipairs(avail) do
@@ -461,7 +462,7 @@ local function nomad_bootstrap(view, memory)
                     end
                 end
                 if builder ~= nil then
-                    ai.build({builder}, C.settlement, x, y)
+                    ai.build({builder}, storage, x, y)
                 end
                 return
             end
@@ -488,6 +489,9 @@ function M.step(view, memory)
         cp.next_expansion = view.time + T.expansion_timer(memory) * 1000
         R.update_groups(view, memory)
         choose_favorite_land(view, memory)
+        if view.epoch == 0 then
+            require("classic_lua.spears").start(view, memory)
+        end
         cp.started = true
     end
     -- a settlement can stand while the transport that brought the citizens is still loaded: with no Town Center or
@@ -544,6 +548,9 @@ function M.step(view, memory)
         CIV.epoch_reached(view, memory)
         ARMY.epoch_reached(view, memory)   -- (EECPCombatManager::EpochReached: the WW1 groups)
         choose_favorite_land(view, memory)
+        if memory.spears and view.epoch == 1 then
+            require("classic_lua.spears").stone(view, memory)
+        end
     end
     CIV.update(view, memory)
     EXPLORE.step(view, memory)   -- (ExplorationManager: before the combat's defence takes the free soldiers)

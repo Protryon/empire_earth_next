@@ -159,6 +159,9 @@ local function attempt_advance(view, memory)
     end
     local missing = e.required_sol - e.current_sol
     if missing > 0 then
+        if memory.spears and view.epoch == 2 then
+            require("classic_lua.spears").prepare_bronze(view, memory)
+        end
         if not civ.sol_requested and civ.enabled_advance then
             RS.research_cheapest(view, memory, missing)
             civ.sol_requested = true
@@ -491,6 +494,9 @@ local function choose_garrison(view, memory)
     -- a nomad/no-capitol start's only town is a settlement: fill it even while citizens are queued and without the
     -- workers a second centre would need (the settlement becomes the seat's town centre)
     local no_town = #ai.units{type = C.town_center, built = true} + #ai.units{type = C.capitol, built = true} == 0
+    -- A paid promotion takes five workers off food just as we start
+    -- saving for Stone. Never delay a townless player's only center.
+    if memory.spears and not no_town and not memory.t.fills_garrison and view.epoch == 0 then return end
     if not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)) then
         return
     end

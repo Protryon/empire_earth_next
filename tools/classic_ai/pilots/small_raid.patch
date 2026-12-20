@@ -17,28 +17,33 @@
 +
  local function raid_step(view, memory)
      local a = army(memory)
-@@ -4116,5 +4128,5 @@
+@@ -4131,12 +4143,16 @@
+         end
      end
-     local pool = G.role(a, "pool")
--    if pool == nil or #pool.units < o.min then
-+    if pool == nil or #pool.units < math.min(8, o.min) then
-         return
-     end
-@@ -4123,10 +4135,15 @@
-         return
-     end
--    local n = math.min(o.max, #pool.units - o.keep)
-+    local n, x, y = math.min(o.max, #pool.units - o.keep), -1, -1
-+    if #pool.units < o.min then
-+        n, x, y = small_raid(view, a, pool, e)
-+        if not n then return end
-+        print(string.format("classic_lua trial.small_raid sent=%d keep=%d at=%d,%d", n, #pool.units - n, x, y))
++    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++    local small = not e and #pool.units < o.min
+     if not e then
+-        if #pool.units < o.min then return end
++        if #pool.units < math.min(8, o.min) then return end
+         e, warning = raid_target(view, memory, a)
+-    end
+-    if e == nil then
+-        return
+-    end
+-    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++        if not e then return end
++        if small then
++            n, x, y = small_raid(view, a, pool, e)
++            if not n then return end
++            print(string.format("classic_lua trial.small_raid sent=%d keep=%d at=%d,%d", n, #pool.units - n, x, y))
++        end
 +    end
      local ids = {}
      for k = 1, n do
-         ids[k] = pool.units[k]
-     end
--    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = -1, y = -1, home_x = view.town_x,
-+    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x, y = y, home_x = view.town_x,
+@@ -4146,5 +4162,5 @@
                       home_y = view.town_y})
      G.add(a, g, ids)
+-    if x then
++    if x and not small then
+         g.same_land = true
+         print(string.format("classic_lua spear.party n=%d x=%d y=%d", n, x, y))
