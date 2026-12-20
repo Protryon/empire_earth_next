@@ -48,14 +48,15 @@ def game_env(scripts):
     return env
 
 
-def play(args, seed, out, scripts, cap, save=None, *, stage=None, save_at=None, start_epoch=None):
+def play(args, seed, out, scripts, cap, save=None, *, stage=None, save_at=None, start_epoch=None,
+         difficulty="Hard"):
     out.mkdir(parents=True)
     # Separate simultaneous experiments even if two banks have the same directory name.
     if stage is None:
         slot = hashlib.sha256(str(out.parent).encode()).hexdigest()[:16]
         stage = sim.prepare(args.data, f"copper-{slot}-{seed}")
     flags = ["--seed", str(seed), "--ai", "2", "--map-size", "Small", "--map-type", "Continental",
-             "--difficulty", "Hard", "--cheats", "none", "--engine", ENGINES, "--game-seconds", str(cap),
+             "--difficulty", difficulty, "--cheats", "none", "--engine", ENGINES, "--game-seconds", str(cap),
              "--wall-timeout", "1800", "--sample-seconds", "60", "--ai-trace", "--trace", str(out / "trace"),
              "--checksum-trace", str(out / "ticks"), "--report", str(out / "report.json")]
     if save is not None:

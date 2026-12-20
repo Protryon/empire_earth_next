@@ -1,9 +1,11 @@
-"""Timed late-epoch games retain weak economies and distinguish land workers from boats."""
+"""Timed games check the opening settings, replay and both players' land economies."""
 import json
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mature
@@ -30,6 +32,43 @@ class LateEconomyTests(unittest.TestCase):
         self.assertEqual(sides[3]["fishing_boats"], 10)
         self.assertEqual(sides[3]["view_ms"], 30400)
         self.assertEqual(sides[3]["economy"], 201)
+
+    def test_equal_seats_can_still_have_the_wrong_difficulty(self):
+        trace = self.folder / "trace"
+        trace.write_text("".join(
+            f"debugstring EE-AI 62 p{p} cp start difficulty=1 personality=balanced cheats=none "
+            f"cheating=0 cost100=100 sees_all=1 fills_garrison=1 engine={engine} | f=1\n"
+            for p, engine in zip((2, 3), mature.copper.duel.ENGINES)))
+        mature.check_start(trace, "Medium")
+        with self.assertRaisesRegex(ValueError, "expected Hard"):
+            mature.check_start(trace, "Hard")
+
+    def test_legacy_hard_bank_cannot_be_reused_for_medium(self):
+        args = SimpleNamespace(root=self.folder, exe=None, data=None, seconds=300, seeds=[1],
+                               age="space", minute=2, candidate="trial", difficulty="Medium")
+        (self.folder / "config.json").write_text(json.dumps(dict(age="space", minute=2)))
+        (self.folder / "bank.json").write_text("[]")
+        (self.folder / "verified").mkdir()
+        (self.folder / "verified/results.json").write_text("[]")
+        with patch.object(mature.copper, "configuration", return_value={}):
+            with self.assertRaisesRegex(ValueError, "difficulty"):
+                mature.run(args)
+            args.difficulty = "Hard"
+            with self.assertRaisesRegex(ValueError, "incomplete verified"):
+                mature.run(args)
+
+    def test_prehistoric_uses_zero_and_a_timed_save_instead_of_first_copper(self):
+        out = self.folder / "early"
+        with patch.object(mature.copper.sim, "command", side_effect=lambda _, __, flags: flags), \
+                patch.object(mature.copper.subprocess, "run") as run, \
+                patch.object(mature.copper, "read_result", return_value={}):
+            mature.copper.play(SimpleNamespace(exe=None), 1, out, self.folder, 120, stage=self.folder,
+                               save_at=60000, start_epoch=mature.AGES["prehistoric"], difficulty="Medium")
+        flags = run.call_args.args[0]
+        self.assertEqual(flags[flags.index("--difficulty") + 1], "Medium")
+        self.assertEqual(flags[flags.index("--lobby") + 1], "183=#0")
+        self.assertEqual(flags[flags.index("--save-at") + 1], f"60000={out / 'checkpoint.sav'}")
+        self.assertNotIn("--save-copper", flags)
 
     def test_reject_wrong_epoch_missing_clock_or_missing_worker_sample(self):
         with self.assertRaisesRegex(ValueError, "starting epoch"):

@@ -1,4 +1,4 @@
-"""Build separate, played late-epoch economies and verify the saved continuation in both seats."""
+"""Build timed checkpoints for a chosen difficulty and starting epoch, then verify both seats."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import json
@@ -12,7 +12,15 @@ import conversion
 import screen
 import copper
 
-AGES = {"industrial": 8, "ww2": 10, "digital": 12, "space": 14}
+AGES = {"prehistoric": 0, "industrial": 8, "ww2": 10, "digital": 12, "space": 14}
+DIFFICULTIES = {"Easy": "0", "Medium": "1", "Hard": "2"}
+
+
+def check_start(trace, difficulty):
+    starts = copper.duel.ai_scorecard.start_fields(trace)
+    copper.duel.check_seats(starts, copper.ENGINES)
+    if starts["2"]["difficulty"] != DIFFICULTIES[difficulty]:
+        raise ValueError(f"expected {difficulty} difficulty in {trace}")
 
 
 def census(folder, report, epoch, requested):
@@ -42,15 +50,16 @@ def verify(args, seed, stage):
     """Require an exact continuation, including the sequence of successful orders."""
     src = args.root / str(seed)
     original = copper.play(args, seed, src, args.root / "control", args.seconds, stage=stage,
-                           start_epoch=AGES[args.age], save_at=args.minute * 60000)
-    copper.duel.check_seats(copper.duel.ai_scorecard.start_fields(src / "trace"), copper.ENGINES)
+                           start_epoch=AGES[args.age], save_at=args.minute * 60000, difficulty=args.difficulty)
+    check_start(src / "trace", args.difficulty)
     if original["outcome"] == "game-end" and original["game_ms"] < args.minute * 60000:
         print(f"{seed} ended before the checkpoint", flush=True)
         return dict(seed=seed, ended=True), None
     at, sides = census(src, original, AGES[args.age], args.minute * 60000)
     path = src / "checkpoint.sav"
     out = args.root / "verified" / str(seed)
-    data = copper.play(args, seed, out, args.root / "control", args.seconds, path, stage=stage)
+    data = copper.play(args, seed, out, args.root / "control", args.seconds, path, stage=stage,
+                       difficulty=args.difficulty)
     return assess(src, out, seed, original, data, at, sides)
 
 
@@ -99,7 +108,8 @@ def trial(args, row, stage):
     results = []
     for seat in copper.SEATS:
         out = args.output / f"{seed}-p{seat}"
-        data = copper.play(args, seed, out, args.output / f"p{seat}", args.seconds, save, stage=stage)
+        data = copper.play(args, seed, out, args.output / f"p{seat}", args.seconds, save, stage=stage,
+                           difficulty=args.difficulty)
         copper.check_load(src, out, at)
         screen.complete_ticks(out, data["game_ms"])
         result = dict(seed=seed, start_ms=at, end_ms=data["game_ms"], sha256=row["sha256"], verified_ticks=None,
@@ -112,9 +122,12 @@ def trial(args, row, stage):
 def run(args):
     config = dict(copper.configuration(args.exe, args.data, args.seconds, args.seeds),
                   age=args.age, minute=args.minute)
+    # Existing banks always used Hard. Retain their original configuration.
+    if args.difficulty != "Hard":
+        config["difficulty"] = args.difficulty
     if args.candidate:
         if config != json.loads((args.root / "config.json").read_text()):
-            raise ValueError("different era, seeds, window, executable or game data")
+            raise ValueError("different era, difficulty, seeds, window, executable or game data")
         bank = json.loads((args.root / "bank.json").read_text())
         rows = [r for r in bank if not r.get("ended")]
         checks = json.loads((args.root / "verified/results.json").read_text())
@@ -155,6 +168,7 @@ def main():
     parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
     parser.add_argument("--data", default="build/data-root")
     parser.add_argument("--age", choices=AGES, required=True)
+    parser.add_argument("--difficulty", choices=DIFFICULTIES, default="Hard")
     parser.add_argument("--minute", type=int, default=60)
     parser.add_argument("--minutes", type=int, default=15, help="game minutes after the save")
     parser.add_argument("--seeds", type=int, nargs="+", default=[35, 38])
