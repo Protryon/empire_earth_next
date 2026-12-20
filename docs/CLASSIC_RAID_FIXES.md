@@ -256,6 +256,69 @@ unit, search type, start and destination within two seconds. The
 last quarter uses game time. When a search log is missing, the
 aggregate search columns stay blank.
 
+### Recovering a stopped fleet member
+
+In Small Islands 4 a battleship at (66,102) was ordered to (63.5,86.5).
+Its failed search returned a single waypoint on (66,102). The same
+thing happened at (45,59) in seed 8. An empty-path check missed both.
+Moving a friendly ship away had freed the first battleship in the
+earlier replay. Reducing clearance across the fleet let both ships out
+but also stranded a ship in the 252-ship stress test.
+
+The [waypoint fix](../crates/ee_sim/src/units/waypoints.rs) checks a
+failed search that returns only the starting tile. The fleet member
+must be stopped, marked arrived and within three tiles of a collidable
+friendly ship in its movement domain. Sea and space ships can use the
+existing bounded escape search for an assigned berth four to 48 tiles
+away. The ship keeps its assigned destination. A pending route, useful
+partial path, automatic waypoint or moving ship stays on its old path.
+The [regression test](../crates/ee_sim/src/units/waypoints_tests.rs)
+covers both movement domains.
+
+The [paired release runs](classic_raid_departures.csv) kept all 30 AI
+scripts identical across builds. The control used simulator `2733102251`.
+The candidate applied the waypoint changes from `d0a0b78fca` to
+`2d451fea09`. Both problem seeds also reproduced the same movement
+traces on the merged release with its newer Classic research script.
+
+| Small Islands 3, 4, 6, 8 and 9 | Control | Recovery |
+| --- | ---: | ---: |
+| Individual arrivals | 555 | 564 |
+| Orders ending idle | 54 | 22 |
+| Ships with an idle ending | 18 | 19 |
+| Idle after travelling less than 0.25 tiles | 37 | 3 |
+| Repeated motionless orders | 31 | 0 |
+| Individual navigation | 91.13% | 96.25% |
+| Fleet tasks reached | 89/190 | 90/192 |
+| All progress, tiles/s | 0.477 | 0.480 |
+| Close crossings per 1,000 nearby pairs | 2.67 | 2.66 |
+| Reversals per 1,000 moving samples | 18.94 | 18.96 |
+| A* steps across all units | 1,254,915 | 1,243,287 |
+
+The improvement came from ending repeated failures. The seed 4 ship
+resumed moving toward its original berth and engaged an enemy. The
+seed 8 ship moved almost 13 tiles before receiving a different target.
+Two of the three remaining short idle orders were on one ship in
+seed 3, going to different targets. It moved over 15 tiles on its
+next observed order. The third was followed by a move into combat in
+seed 9. In four additional Small Islands games (10–13), all movement
+traces matched the control. Both runs had 374 arrivals, one idle
+ending and 62 of 154 fleet tasks reached.
+
+Pooling all nine sea games, individual navigation rose from 94.41%
+(929 arrivals, 55 idle) to 97.61% (938 arrivals, 23 idle). Fleet task
+completion barely changed, from 151/344 to 152/346. The two battleships
+account for all 31 avoided retries.
+
+The movement traces also matched in all nine Planets Earth games.
+The original five had 150 arrivals and no idle endings. Seeds 10–13
+had 190 arrivals and four idle endings, all on seed 10. Three ships
+received the same attack order at 1,177.562 seconds. One of them
+then had another location order end idle after 0.875 seconds, with
+ten waypoints left. The trace does not identify the cause. It resumed
+the same destination at 1,189.125 seconds before switching to attack.
+Neither build had a motionless retry in space.
+
 ## Reading the measurements
 
 Hard, Small Continental, two Classic Lua seats, Prehistoric start, no
@@ -323,6 +386,16 @@ python -I tools/classic_ai/raids/response.py build/sim/raid-shipping-response $v
 python -I tools/classic_ai/raids/timing.py build/sim/raid-timing "$bank/51" "$suite/land/51-p3" --variants $variants --exe $exe
 python -I tools/classic_ai/raids/fleets.py build/raid-pilot --exe $exe --variants $variants --seeds 2 5 7 --arms probe initial patrol fixes fleet
 python -I tools/classic_ai/raids/fleets.py build/raid-fresh --exe $exe --variants $variants --seeds 3 4 6 8 9 --arms probe initial patrol fixes
+```
+
+To compare fleet recovery across two simulator builds, prepare the AI
+variants once. Run the following commands from the same checkout for
+each build, changing `$exe` and `$tag`. Each output includes both maps.
+
+```powershell
+$tag = "recovery"
+python -I tools/classic_ai/raids/fleets.py "build/raid-$tag-original" --exe $exe --variants $variants --seeds 3 4 6 8 9 --arms fixes
+python -I tools/classic_ai/raids/fleets.py "build/raid-$tag-additional" --exe $exe --variants $variants --seeds 10 11 12 13 --arms fixes
 ```
 
 `probe` observes the original AI. `land` applies the mine and raid

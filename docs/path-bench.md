@@ -1118,3 +1118,19 @@ The other three stress orders retained 84/100 sea, 84/100 space and
 900-second cutoff. No order had duplicate or off-map assignments.
 Run `python -I tools/path_orders.py --stress --seconds 900 --exe <ee-sim>`
 or use `--analyze --stress --out <folder>` to rescore a captured run.
+
+#### Recovering a stopped ship
+
+The [live fleet replays](CLASSIC_RAID_FIXES.md#recovering-a-stopped-fleet-member)
+exposed two battleships repeatedly getting a failed path back to their
+own tile. An early version also redirected a ship still moving
+slowly (`mVelocity = 0.01875`). Only 250 of 252 ships finished the sea
+stress order. Requiring zero velocity in `d0a0b78fca` kept the moving
+ship on course and let both stopped battleships leave.
+
+On the merged release, all 704 stress units arrived by 900 seconds
+and all 743 regular units arrived by 360 seconds. Movement traces
+matched `2733102251` byte for byte in all 12 cases. Search traces also
+matched after excluding wall-clock timings. The 252-ship sea order
+still took 713.125 seconds to finish after dispatch. The recovery
+keeps the existing clearance and arrival radius.

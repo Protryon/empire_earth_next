@@ -216,6 +216,21 @@ pub struct SoundManager {
     pub available_channels: u32,
     pub sound_count: u32,
     pub next_instance_id: u32,
+    /// What became of the plays since the last [`SoundManager::take_stats`] (`EE_SOUND_STATS`).
+    pub stats: PlayStats,
+}
+
+/// The outcomes of [`SoundManager::play`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayStats {
+    /// Started on a channel.
+    pub started: u32,
+    /// Of those, on a channel taken from a sound of lower or equal priority.
+    pub took_channel: u32,
+    /// Looping sounds that wait paused for a channel.
+    pub queued: u32,
+    /// One-shots that found no channel (or were over their instance limit) and did not play.
+    pub dropped: u32,
 }
 
 fn sample_of(h: &impl Host, n: Node) -> Sample {
@@ -244,6 +259,7 @@ impl SoundManager {
             available_channels,
             sound_count: 0,
             next_instance_id: 0,
+            stats: PlayStats::default(),
         };
         for i in 0..category_count {
             m.set_category_percentage(i, 1.0);
@@ -715,6 +731,9 @@ impl SoundManager {
             }
             if channel == NONE {
                 channel = self.dump_lower_priority_sample(h, sample_id, looping);
+                if channel != NONE {
+                    self.stats.took_channel += 1;
+                }
             }
             if channel == NONE {
                 if looping {
@@ -735,7 +754,22 @@ impl SoundManager {
                 node = self.really_play_it(h, channel, sample_id, volume, pan, pitch, looping).1;
             }
         }
+        match node {
+            Some(n) if h.node(n).channel == PAUSED => self.stats.queued += 1,
+            Some(_) => self.stats.started += 1,
+            None => self.stats.dropped += 1,
+        }
         node
+    }
+
+    /// The play outcomes since the last call, and a fresh count.
+    pub fn take_stats(&mut self) -> PlayStats {
+        std::mem::take(&mut self.stats)
+    }
+
+    /// The channels holding an instance.
+    pub fn busy_channels(&self) -> u32 {
+        self.channels.iter().filter(|c| c.is_some()).count() as u32
     }
 
     /// `ReallyPlayIt`: the sample's first instance not on a channel goes on `channel` and starts (a looping one
