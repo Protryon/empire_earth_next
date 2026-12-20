@@ -259,6 +259,15 @@ pub(super) fn resolve(world: &crate::World, id: u32) -> u64 {
     crate::units::ffi::UnitLookup::Held.resolve_in(world, id) as u64
 }
 
+/// The walker of a node: by its ID, or by the handle it was held with before it got one.
+pub(super) fn resolve_walker(world: &crate::World, id: u32, unnamed: u64) -> u64 {
+    if unnamed != 0 {
+        unnamed
+    } else {
+        resolve(world, id)
+    }
+}
+
 fn reference(owner: &dyn GameWorld, unit: u64, add: bool, sim_world: &mut crate::World) {
     use crate::units::group_obj::GroupHost;
     let mut groups = crate::units::group_host::GameGroups::for_owner(owner);

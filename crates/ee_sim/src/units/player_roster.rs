@@ -365,7 +365,11 @@ impl Action {
             pl.mNextUniqueID = (pl.mNextUniqueID + 1) & 0xff_ffff;
             let u = &mut w.units_mut().get_by_handle_mut(unit).expect("new unit").rts;
             u.mUnitID = id;
-            if u.mTileNode.is_some() {
+            let placed = u.mTileNode.is_some();
+            if let Some(paths) = w.path_manager.as_mut() {
+                paths.name_walker(unit, id);
+            }
+            if placed {
                 return Action::SightOn { unit, complex };
             }
         }

@@ -3488,6 +3488,69 @@ fn retired_queues_cannot_acquire_a_walker_in_a_replacement_manager() {
     });
 }
 
+/// A trained unit asks for its first path before its player gives it an ID. A search that does not finish at once
+/// must still deliver to it, be found by its ID, and release it when it is cancelled first.
+#[test]
+fn a_search_started_before_the_unit_has_an_id_still_belongs_to_it() {
+    let cell = install_for_test();
+    let owner: &dyn GameWorld = cell.as_ref();
+    let (key, handle) = owner.update(|world| {
+        let mut row = Box::new(crate::world::Unit::new(true));
+        row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        row.rts.mUnitID = EE_PATH_NO_UNIT;
+        world.units_mut().insert(row, false)
+    });
+    let search = |named: bool| {
+        owner
+            .update(|sim_world| {
+                with_manager(
+                    owner,
+                    |m, host, sim_world| {
+                        let n = m.new_node(host, 0, handle, sim_world);
+                        m.auto_paths.push_back(n);
+                        assert!(m.has_auto_path(handle, EE_PATH_NO_UNIT));
+                        assert!(!m.has_auto_path(0, EE_PATH_NO_UNIT), "a group's search has no walker");
+                        if !named {
+                            m.auto_paths.clear();
+                            m.release_node(host, n, sim_world);
+                        }
+                        n
+                    },
+                    sim_world,
+                )
+            })
+            .unwrap()
+    };
+    search(false);
+    assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+
+    let n = search(true);
+    owner.update(|world| {
+        assert_eq!(world.units().holders(key), Some(2));
+        world.units_mut().get_mut(key).unwrap().rts.mUnitID = 7;
+        world.unit_ids.register(7, handle as usize);
+        world.path_manager.as_mut().unwrap().name_walker(handle, 7);
+    });
+    owner
+        .update(|sim_world| {
+            with_manager(
+                owner,
+                |m, host, sim_world| {
+                    assert!(m.has_auto_path(handle, 7));
+                    let held = m.node(n).unit;
+                    let (end, unit) = m.finish_graph(host, 0, GraphTarget { unit: 0, request: 0 }, held, sim_world);
+                    assert!(matches!(end, MachineEnd::Release(Queue::Graph)));
+                    assert_eq!(unit, handle);
+                    m.auto_paths.clear();
+                    m.release_node(host, n, sim_world);
+                },
+                sim_world,
+            )
+        })
+        .unwrap();
+    assert_eq!(owner.inspect(|world| world.units().holders(key)), Some(1));
+}
+
 #[test]
 fn queued_paths_keep_a_deferred_unit_that_new_searches_cannot_bind() {
     let sim_world = &mut crate::World::new();

@@ -1412,10 +1412,11 @@ impl PathSearch {
 }
 
 impl TileResult {
-    pub(super) fn held(world: &mut crate::World, machine: u64, id: u32) -> Option<Self> {
+    pub(super) fn held(world: &mut crate::World, machine: u64, id: u32, unnamed: u64) -> Option<Self> {
         let search = world.tile_searches.machines.get_mut(machine).expect("live path search handle");
         let points = search.delivery_points();
-        Self::complete(world, TileWalker::Held(id), points)
+        let walker = if unnamed != 0 { TileWalker::Short(unnamed) } else { TileWalker::Held(id) };
+        Self::complete(world, walker, points)
     }
 
     fn complete(
