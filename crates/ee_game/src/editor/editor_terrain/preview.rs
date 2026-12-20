@@ -63,7 +63,7 @@ impl TerrainTab {
 
 #[test]
 fn tints_match_the_bitmap_corners_and_keep_alpha() {
-    let source = Rgba { width: 2, height: 2, pixels: [210, 180, 150, 32].repeat(4) };
+    let source = Rgba { width: 2, height: 2, pixels: [210, 180, 150, 32].repeat(4), scale: 1 };
     let ramp = std::array::from_fn::<_, 8, _>(|i| [i as f32 / 7.; 3]);
     let colors = corners(&ramp);
     assert_eq!(colors, [ramp[0], ramp[2], ramp[5], ramp[7]]);

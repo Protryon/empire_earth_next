@@ -759,17 +759,12 @@ impl EditorChromeAssets {
         buttons_rgba: &Rgba,
         controls_sheet: &Rgba,
     ) -> Self {
-        let s = if buttons_rgba.width >= 256 && buttons_rgba.width.is_multiple_of(256) {
-            buttons_rgba.width / 256
-        } else {
-            1
-        };
+        // logical pixels (`Rgba::cut`), at any pack scale
+        let (bw, bh) = (buttons_rgba.logical_width(), buttons_rgba.logical_height());
         let cut_wh = |x: u32, y: u32, w: u32, h: u32| {
-            let x0 = (x * s).min(buttons_rgba.width.saturating_sub(1));
-            let y0 = (y * s).min(buttons_rgba.height.saturating_sub(1));
-            let x1 = ((x + w) * s).min(buttons_rgba.width);
-            let y1 = ((y + h) * s).min(buttons_rgba.height);
-            buttons_rgba.cut(x0..x1, y0..y1).handle()
+            let x0 = x.min(bw.saturating_sub(1));
+            let y0 = y.min(bh.saturating_sub(1));
+            buttons_rgba.cut(x0..(x + w).min(bw), y0..(y + h).min(bh)).handle()
         };
         let cut32 = |x: u32, y: u32| cut_wh(x, y, 32, 32);
         let mut tab_icons: Vec<(iced_core::image::Handle, iced_core::image::Handle)> = Vec::with_capacity(8);
@@ -801,7 +796,7 @@ impl EditorChromeAssets {
         let diplomacy =
             core::array::from_fn(|i| (cut_wh(46 * i as u32, 230, 23, 23), cut_wh(46 * i as u32 + 23, 230, 23, 23)));
 
-        let panel_bg = if panel_rgba.width >= 256 && panel_rgba.height >= 162 {
+        let panel_bg = if panel_rgba.logical_width() >= 256 && panel_rgba.logical_height() >= 162 {
             let tiled =
                 Rgba::tiles(&[panel_rgba.clone(), panel_rgba.clone(), panel_rgba.clone(), panel_rgba.clone()], 4);
             tiled.cut(0..1024, 0..162).handle()
@@ -809,26 +804,21 @@ impl EditorChromeAssets {
             panel_rgba.handle()
         };
         let unit_panel_bg = match unit_panel_rgba {
-            Some(u) if u.width >= 224 && u.height >= 256 => {
+            Some(u) if u.logical_width() >= 224 && u.logical_height() >= 256 => {
                 // `scenunit.png` is 256x256 tiled vertically at 255px stride to cover 224x606.
                 let tile = u.cut(0..224, 0..255);
                 let tiled = Rgba::tiles(&[tile.clone(), tile.clone(), tile], 1);
-                tiled.cut(0..224, 0..606.min(tiled.height)).handle()
+                tiled.cut(0..224, 0..606.min(tiled.logical_height())).handle()
             }
             Some(u) => u.handle(),
             None => panel_bg.clone(),
         };
-        let cs = if controls_sheet.width >= 128 && controls_sheet.width.is_multiple_of(128) {
-            controls_sheet.width / 128
-        } else {
-            1
-        };
-        let scroll_up = controls_sheet.cut(60 * cs..80 * cs, 20 * cs..40 * cs).handle();
-        let scroll_up_normal = controls_sheet.cut(40 * cs..60 * cs, 20 * cs..40 * cs).handle();
-        let scroll_down = controls_sheet.cut(100 * cs..120 * cs, 20 * cs..40 * cs).handle();
-        let scroll_down_normal = controls_sheet.cut(80 * cs..100 * cs, 20 * cs..40 * cs).handle();
-        let scroll_thumb = controls_sheet.cut(80 * cs..100 * cs, 40 * cs..60 * cs).handle();
-        let alpha_sort = controls_sheet.cut(40 * cs..60 * cs, 60 * cs..80 * cs).handle();
+        let scroll_up = controls_sheet.cut(60..80, 20..40).handle();
+        let scroll_up_normal = controls_sheet.cut(40..60, 20..40).handle();
+        let scroll_down = controls_sheet.cut(100..120, 20..40).handle();
+        let scroll_down_normal = controls_sheet.cut(80..100, 20..40).handle();
+        let scroll_thumb = controls_sheet.cut(80..100, 40..60).handle();
+        let alpha_sort = controls_sheet.cut(40..60, 60..80).handle();
         Self {
             panel_bg,
             unit_panel_bg,

@@ -24,7 +24,7 @@ fn make_inner() -> iced_tiny_skia::Renderer {
 }
 
 fn solid(w: u32, h: u32) -> Rgba {
-    Rgba { width: w, height: h, pixels: [128, 128, 128, 255].repeat((w * h) as usize) }
+    Rgba { width: w, height: h, pixels: [128, 128, 128, 255].repeat((w * h) as usize), scale: 1 }
 }
 
 fn english_str(id: u32) -> String {

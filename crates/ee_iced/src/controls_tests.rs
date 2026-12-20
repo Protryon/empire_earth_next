@@ -17,7 +17,7 @@ enum Msg {
 }
 
 fn solid(w: u32, h: u32, rgba: [u8; 4]) -> Rgba {
-    Rgba { width: w, height: h, pixels: (0..w * h).flat_map(|_| rgba).collect() }
+    Rgba { width: w, height: h, pixels: (0..w * h).flat_map(|_| rgba).collect(), scale: 1 }
 }
 
 fn synthetic_panel_texture() -> Rgba {
@@ -36,7 +36,7 @@ fn synthetic_panel_texture() -> Rgba {
             pixels.extend_from_slice(&color);
         }
     }
-    Rgba { width: 64, height: 64, pixels }
+    Rgba { width: 64, height: 64, pixels, scale: 1 }
 }
 
 fn toggle_skin() -> ToggleSkin {
@@ -323,7 +323,7 @@ fn panel_clip_to_matches_toolkit_edge_cropping() {
             pixels.extend_from_slice(&color);
         }
     }
-    let skin = PanelSkin::cut(&Rgba { width: 64, height: 64, pixels });
+    let skin = PanelSkin::cut(&Rgba { width: 64, height: 64, pixels, scale: 1 });
     let (w, h) = (100u32, 80u32);
     let size = Size::new(w as f32, h as f32);
     // Clip 2px off left, top, and right (matching diplomacy's 2px form-clip overhang), 0px off bottom.

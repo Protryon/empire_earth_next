@@ -225,7 +225,7 @@ fn stretch_9slice_floor(src: &Rgba, borders: [u32; 4], dw: u32, dh: u32) -> Rgba
             pixels[di..di + 4].copy_from_slice(&src.pixels[si..si + 4]);
         }
     }
-    Rgba { width: dw, height: dh, pixels }
+    Rgba { width: dw, height: dh, pixels, scale: 1 }
 }
 
 /// 4-state simple button strip (`CloseButton.png`, `ComboButton.png`, 80x20 -> 4 frames of 20x20).
@@ -345,7 +345,7 @@ pub(super) fn decode_png(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
         .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
     let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
     Ok(match frame.channels {
-        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone() },
+        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
         _ => Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
     })
 }
@@ -367,7 +367,7 @@ pub(super) fn decode_jpg(path: &Path, bytes: &[u8]) -> Result<Rgba, String> {
         let b = (argb & 0xFF) as u8;
         pixels.extend_from_slice(&[r, g, b, 255]);
     }
-    Ok(Rgba { width: w, height: h, pixels })
+    Ok(Rgba { width: w, height: h, pixels, scale: 1 })
 }
 
 fn load_lobby_handle(rel: &str) -> Result<image::Handle, String> {
@@ -383,7 +383,7 @@ fn solid_rgba(w: u32, h: u32, rgba: [u8; 4]) -> Rgba {
     for _ in 0..(w * h) {
         pixels.extend_from_slice(&rgba);
     }
-    Rgba { width: w, height: h, pixels }
+    Rgba { width: w, height: h, pixels, scale: 1 }
 }
 
 #[cfg(test)]
@@ -395,7 +395,7 @@ fn framed_rgba(w: u32, h: u32, fill: [u8; 4], border: [u8; 4]) -> Rgba {
             pixels.extend_from_slice(if edge { &border } else { &fill });
         }
     }
-    Rgba { width: w, height: h, pixels }
+    Rgba { width: w, height: h, pixels, scale: 1 }
 }
 
 impl LobbySkinAssets {
@@ -432,7 +432,7 @@ impl LobbySkinAssets {
                     }
                 }
             }
-            Rgba { width: 160, height: 24, pixels }
+            Rgba { width: 160, height: 24, pixels, scale: 1 }
         };
         let strip8 = || {
             let mut pixels = vec![0u8; 160 * 20 * 4];
@@ -457,7 +457,7 @@ impl LobbySkinAssets {
                     }
                 }
             }
-            Rgba { width: 160, height: 20, pixels }
+            Rgba { width: 160, height: 20, pixels, scale: 1 }
         };
         let strip4 = |fill: [u8; 4]| {
             let mut pixels = vec![0u8; 80 * 20 * 4];
@@ -472,7 +472,7 @@ impl LobbySkinAssets {
                     }
                 }
             }
-            Rgba { width: 80, height: 20, pixels }
+            Rgba { width: 80, height: 20, pixels, scale: 1 }
         };
         LobbySkinAssets {
             layout: LobbyLayout::new(),
