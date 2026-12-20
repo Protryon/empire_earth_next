@@ -40,6 +40,9 @@ the time limit. No human orders were replayed.
 | Sites with three plots or fewer | 13 | 0 |
 | Staffed / completed farm observations | 1,818 / 2,430 (74.8%) | 1,950 / 2,051 (95.1%) |
 | Temple starts | 6 | 1 |
+| Iron storage orders | 1 | 3 |
+| Mean iron drop distance, tiles | 3.58 | 1.29 |
+| Iron gathered | 4,122 | 5,674 |
 | Time to Bronze | 92:47 | 70:13 |
 | Food gathered | 20,583 | 22,061 |
 | All resources gathered | 54,094 | 49,004 |
@@ -61,8 +64,15 @@ net production figures were close. The updated AI still trailed the
 opponent in military strength despite reaching Bronze over 22 minutes
 earlier than the old AI.
 
-The updated run reloaded at 2,700,232 ms and matched all 3,517 remaining
-tick samples through 5,700,686 ms. The [earlier comparison](CLASSIC_HOME_DEFENSE.md#follow-up-on-the-playtest-opening)
+The dog began scouting at 0:31. Classic issued seven orders to cover
+workers retreating under attack. Neither run issued a direct siege
+response, so the siege test below uses a separate set of attacks.
+All 11 planting previews matched the actual fields.
+
+Repeating this comparison with the siege change at `12ce4966ac` gave
+the same tick checksums. The updated run reloaded at 2,700,232 ms and
+matched all 3,517 remaining tick samples through 5,700,686 ms.
+The [earlier comparison](CLASSIC_HOME_DEFENSE.md#follow-up-on-the-playtest-opening)
 used the old threat query for both runs. Mixing results across the two
 simulator versions would change the player-one economy too.
 
@@ -252,6 +262,83 @@ from 58 to 51. Income rose by 8,328 and net production advantage by
 from 619,422 to 479,049. Both games reached the 150-minute limit.
 The three games cannot establish a change in win rate.
 
+## Fresh maps after the playtest fixes
+
+The [16 paired games](classic_playtest_validation.positions.csv) compare
+the playtest scripts at `09e9c10871` with the full set of changes through
+`12ce4966ac` in seat one. Seat two kept the playtest scripts. Both use
+the same simulator with the armed filter fix. These are fresh Prehistoric
+starts on Small Continental with random civilizations, Standard Low
+resources and a 150-minute limit. The [90-minute positions](classic_playtest_validation_90.positions.csv)
+use the same games. On each map the counts stop at the last common
+30-second sample up to the stated limit. Wins, losses and epoch times
+are always for the complete game.
+
+The earlier AI had no wins, five losses and eleven timeouts. The updated
+AI won 272 and 275, lost five games and timed out in nine. Games 269,
+274 and 277 went from losses to timeouts. Games 266, 267 and 268 went
+from timeouts to losses. Neither version drew a spear discount or
+Expansionism in seat one. Both reached Bronze nine times. On the eight
+maps where both reached it, the updated AI got there first on seven,
+averaging 71.6 minutes compared with 82.7.
+
+| Seat one | Earlier, 90 min | Updated, 90 min | Earlier, 150 min | Updated, 150 min |
+| --- | ---: | ---: | ---: | ---: |
+| Distinct Granary sites | 217 | 76 | 329 | 136 |
+| Initial plots per site | 3.80 | 7.14 | 3.68 | 6.57 |
+| Sites with at most three plots | 97 | 0 | 153 | 0 |
+| Sites with at least seven plots | 8 | 60 | 10 | 86 |
+| Staffed share of completed plots | 61.4% | 85.9% | 61.7% | 81.3% |
+| Temple starts | 69 | 17 | 89 | 24 |
+| Iron storage orders | 44 | 69 | 57 | 94 |
+| Mean iron drop distance, tiles | 2.59 | 2.72 | 2.35 | 2.57 |
+| Iron observations beyond six tiles | 9.84% | 8.20% | 6.23% | 7.29% |
+| Iron gathered | 70,931 | 73,428 | 129,576 | 131,060 |
+| Food gathered | 246,265 | 262,798 | 424,107 | 470,675 |
+| All resources gathered | 632,395 | 674,059 | 1,154,431 | 1,300,826 |
+| Land workers left | 1,991 | 1,961 | 1,649 | 1,949 |
+| Citizen combat deaths | 781 | 729 | 2,008 | 1,899 |
+| Within 12 tiles of town | 154 | 269 | 539 | 1,056 |
+| Fishing boats lost | 134 | 81 | 277 | 187 |
+| Buildings lost | 397 | 334 | 1,093 | 820 |
+| Military units lost | 1,142 | 1,100 | 2,183 | 2,193 |
+| Enemy military units lost | 1,294 | 1,024 | 2,249 | 2,091 |
+| Military strength left | 1,547,288 | 2,388,338 | 7,392,213 | 6,407,707 |
+| Enemy military strength left | 1,590,718 | 2,186,013 | 7,871,863 | 5,304,501 |
+| Military exchange | +12,030 | -3,015 | +3,130 | -2,845 |
+| Net production advantage | -116,627 | -36,075 | -361,003 | -79,180 |
+
+All 136 Granary previews matched the first plantings, including the
+smaller sites later in the game. Fewer Granaries supplied fewer initial
+plots overall, 893 compared with 1,210. Observations of an actively
+staffed farm rose from 49,639 to 59,390. The dog scouted on 12 maps.
+Raid dispatches rose from 88 to 98. Classic ordered covering fire or
+melee support 118 times on 12 maps and direct siege responses 102 times
+on six maps. These are orders. Multiple orders can concern one attack.
+
+Income rose 12.7% in total, driven by large gains on a few maps. It
+improved on seven maps and fell on nine. The median change was −3,527.
+Military exchange worsened on eleven. Net production advantage improved
+on nine and remained negative in total. The two wins and reduced building
+losses alone would give an incomplete picture.
+
+**Home protection remains inconsistent.** Citizen combat deaths fell
+5.4% overall. Deaths within 12 tiles of town fell on nine maps, yet the
+total nearly doubled. On 267 the local count rose from 0 to 184 and
+on 274 from 69 to 344. These two maps accounted for 459 of the 517
+additional local deaths. On both, the town ran out of fighting strength
+with neither metal being mined and less than 30 of each in stock. The
+updated AI spent 80 half-minute samples in that state across those two
+maps, compared with zero across all 16 controls. On 274 both versions
+had been overrun at the comparison point. A few survivors held the
+updated town through the time limit.
+
+**Iron storage still needs attention.** The new AI ordered storage
+near iron on all 16 maps. On 276 alone it issued 23 orders for the same
+blocked spot at (38,79) beside the mine at (37,79). The longer average
+drop distance and that repetition show why counting orders alone
+overstates the benefit. Iron income rose 1.1% in total.
+
 ## Reproduce the trials
 
 The [paired positions](classic_playtest_trials.positions.csv) use the
@@ -298,6 +385,21 @@ python3 -I tools/classic_ai/local_bank.py "$out/pilot" --random-civ \
 python3 -I tools/classic_ai/local_bank.py "$out/check" --random-civ \
     --incumbent "$base" --candidate "$test_ai" --jobs 3 --seconds 9000 \
     --seeds 248 249 250 251 252 253 254 255 256 257 258 259 260 261 262 263
+```
+
+To repeat the 16-map comparison with the same two script versions, use
+the `out` and `old` directories from the first example. Use the simulator
+built with the armed filter fix at `b3dcf8d45e`. The second command reads
+the same games and limits the economic and loss counts to 90 minutes.
+
+```sh
+mkdir "$out/defense"
+git archive 12ce4966ac data/ai/classic_lua | tar -x -C "$out/defense"
+defense="$out/defense/data/ai/classic_lua"
+python3 -I tools/classic_ai/local_bank.py "$out/defense-check" --random-civ \
+    --incumbent "$old" --candidate "$defense" --jobs 8 --seconds 9000 --seeds $(seq 264 279)
+python3 -I tools/classic_ai/local_bank.py "$out/defense-check" \
+    --report-only --at-seconds 5400 --seeds $(seq 264 279)
 ```
 
 To check the map from the playtest, use the original game log as
