@@ -189,6 +189,16 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
 - `first_spear_ms` and `first_boat_ms` record the first accepted orders for a Spearman and a Stone fishing boat within the shared window. Production can finish later. `first_party_ms` is the first dispatch of the seven-soldier Stone raid. A blank means no qualifying event was observed by the cutoff. Ordinary raids use a different decision and do not count here.
 - With `EE_AI_EXP=deposits,spending`, `metal_loads` counts gold and iron deliveries and `bonus_loads` counts those with a positive bonus. Compare `gold_credited` and `iron_credited` with their `_carried` columns for the amount gained. These fields stay blank when that seat has no deposit trace. The `enemy_` columns use the same rules for the opponent.
 - `lost_land` and `lost_boats` split the worker count. The runner checks both worker and army death totals against the log samples. `land_combat_deaths` counts land citizens killed by the opposing player. `land_off_map` counts land removals with both coordinates at −10000 and no killer. Upgrading a settlement can produce these entries. Animals and other causes also contribute to the total. All recorded removals still count toward replacement cost. Building losses can include refunded, abandoned foundations.
+- `lost_farms` (including robotic farms), `lost_granaries`, `lost_settlements`,
+  `lost_temples` and `lost_other_buildings` split `lost_buildings` using
+  the AI's `unit_lost` notifications. The runner resolves class numbers
+  using `data/db/dbobjects.csv`. It leaves all five fields blank for a
+  seat if the total disagrees with the game samples. An AI update can
+  deliver an event just after the sample cutoff. Farms can account for
+  many losses when one Granary and its surrounding fields fall. The
+  notifications do not distinguish completed buildings from foundations
+  or establish the net cost, so these counts do not change the exchange
+  or production figures.
 - `military_exchange` is enemy military replacement cost less local military replacement cost. `net` subtracts worker, support and military replacement costs from income. `net_advantage` is the local net less the opponent’s net. These values use list prices, including for discounted spearmen. They exclude buildings, downtime and foregone production. Check remaining army, strength, income and worker losses as well.
 - `dog_scouts` counts dogs assigned to exploration, including any supplied
   at the start. `iron_storage_orders` counts orders for a drop site at an

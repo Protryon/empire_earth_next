@@ -23,6 +23,8 @@ import tech_audit
 POLICIES = ("control", "candidate")
 TRACE = re.compile(r"EE-AI (\d+) p([12]) (.*)")
 DISTANCE_BANDS = duel.game_log.DISTANCE_BANDS
+UNIT_LOST = re.compile(r"(?:next|-) next\.event kind=unit_lost cls=(\d+) n=(\d+)\b")
+BUILDING_LOSSES = ("lost_farms", "lost_granaries", "lost_settlements", "lost_temples", "lost_other_buildings")
 COPPER_COUNTS = ("copper_plus_samples", "no_strength_samples", "no_workers_samples",
                  "low_metal_samples", "no_strength_low_metal_samples")
 TRAIN = re.compile(r"next next.cmd train n=\d+ a=(\d+) .*?\bresult=ok\b")
@@ -41,6 +43,19 @@ KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "
 @cache
 def opening_orders():
     return {tech: FIRST_ORDER[name] for tech, (name, _) in tech_audit.read_tree().items() if name in FIRST_ORDER}
+
+
+@cache
+def building_classes():
+    """Map the trace's object row to a loss column, including unfinished foundations."""
+    # ee_sim::world::game_log::Kind::building and units::kinds (land buildings and fortresses).
+    categories = {2, 0x13, 0x15, 0x18, 0x19, 0x1d, 0x1e, 0x20}
+    names = {"b_farm": "lost_farms", "b_robotic_farm": "lost_farms", "b_granary": "lost_granaries",
+             "b_settlement": "lost_settlements", "b_temple": "lost_temples"}
+    with exchange.TREE.with_name("dbobjects.csv").open() as stream:
+        rows = csv.DictReader(line for line in stream if not line.startswith("#"))
+        return {int(row["row"]): names.get(row["id"], "lost_other_buildings")
+                for row in rows if int(row["mCategory"]) in categories}
 
 
 def death_distance(event):
@@ -84,6 +99,9 @@ def events(path, end, samples, prices):
         elif train := TRAIN.match(msg):
             if key := opening_orders().get(int(train[1])):
                 side.setdefault(key, int(event[1]))
+        elif lost := UNIT_LOST.match(msg):
+            if key := building_classes().get(int(lost[1])):
+                side[key] += int(lost[2])
         elif death := exchange.DEATH.match(msg):
             name = death[1]
             exchange.charge(side, name, prices)
@@ -183,6 +201,11 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
             data[prefix + key] = side[key]
         for key in DISTANCE_BANDS:
             data[prefix + key] = side[key]
+        # The AI receives loss notifications on its next update, which can
+        # fall outside this window. Never turn a partial breakdown into zeros.
+        complete = sum(side[key] for key in BUILDING_LOSSES) == samples[i]["lost_buildings"]
+        for key in BUILDING_LOSSES:
+            data[prefix + key] = side[key] if complete else None
         for key, value in copper_counts(series[i], until).items():
             data[prefix + key] = value
         data.update({prefix + "lost_land": side["lost_citizen"], prefix + "lost_boats": side["lost_boat"],

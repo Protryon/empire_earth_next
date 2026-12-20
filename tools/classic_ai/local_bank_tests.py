@@ -55,6 +55,35 @@ class LocalBankTests(unittest.TestCase):
             for name in bank.COPPER_COUNTS:
                 self.assertEqual((row[name], row["enemy_" + name]), (0, 0))
 
+    def test_building_losses_reconcile_with_each_seat_at_the_shared_sample(self):
+        log = self.trial / "game.log"
+        rows = log.read_text().splitlines(keepends=True)
+        for i, line in enumerate(rows):
+            if line.startswith("EE-GAME 30000 p1 sample "):
+                rows[i] = line.replace("lost=1/2/0", "lost=1/2/7")
+            if line.startswith("EE-GAME 30000 p2 sample "):
+                rows[i] = line.replace("lost=1/2/0", "lost=1/2/1")
+        log.write_text("".join(rows)
+                       + "EE-AI 500 p1 next next.event kind=unit_lost cls=32 n=2\n"  # citizens
+                       + "EE-AI 600 p1 next next.event kind=unit_lost cls=42 n=2\n"  # two fields
+                       + "EE-AI 700 p1 next next.event kind=unit_lost cls=826 n=1\n"  # robotic farm
+                       + "EE-AI 800 p1 next next.event kind=unit_lost cls=52 n=1\n"  # Granary
+                       + "EE-AI 900 p1 next next.event kind=unit_lost cls=43 n=1\n"  # Settlement
+                       + "EE-AI 900 p1 next next.event kind=unit_lost cls=39 n=1\n"  # Temple
+                       + "EE-AI 30000 p1 - next.event kind=unit_lost cls=473 n=1\n"  # gate
+                       + "EE-AI 30000 p2 next next.event kind=unit_lost cls=36 n=1\n"  # dock
+                       + "EE-AI 30001 p1 next next.event kind=unit_lost cls=39 n=1\n")
+        control, row = bank.paired(self.root, 7, self.prices)
+        self.assertEqual([control[k] for k in bank.BUILDING_LOSSES], [0] * 5)
+        self.assertEqual([row[k] for k in bank.BUILDING_LOSSES], [3, 1, 1, 1, 1])
+        self.assertEqual([row["enemy_" + k] for k in bank.BUILDING_LOSSES], [0, 0, 0, 0, 1])
+        self.assertEqual(row["net_advantage"], control["net_advantage"])
+        log.write_text(log.read_text().replace("30000 p2 next next.event", "30001 p2 next next.event"))
+        _, incomplete = bank.paired(self.root, 7, self.prices)
+        self.assertEqual(incomplete["enemy_lost_buildings"], 1)
+        self.assertEqual(incomplete["lost_farms"], 3)
+        self.assertTrue(all(incomplete["enemy_" + k] is None for k in bank.BUILDING_LOSSES))
+
     def test_time_cap_army_and_economy_are_separate_from_the_common_cutoff(self):
         log = self.root / "7/control/game.log"
         rows = log.read_text().splitlines(keepends=True)
