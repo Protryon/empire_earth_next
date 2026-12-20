@@ -39,6 +39,13 @@ The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root.
 python3 -I tools/game_log.py --around 30 --every 0.5 --json build/playtest.json
 ```
 
+Use [`--fields`](CLASSIC_LOCAL_DUEL.md#check-granary-placement-and-staffing)
+for predicted plots, actual plantings and farm staffing. Add
+[`--citizen-losses`](CLASSIC_LOCAL_DUEL.md#check-where-citizens-died)
+to identify killing units and see how far from town the AI lost its workers.
+The [second playtest results](CLASSIC_HOME_DEFENSE.md#results-at-a-glance)
+connect the in-game observations to the tests.
+
 Use the [local-seat benchmark](CLASSIC_LOCAL_DUEL.md) to play Classic from the human slot with the same civilization purchases. The player and civilization events include the purchased upgrade keys for future comparisons.
 
 ## Screen ideas first

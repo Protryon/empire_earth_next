@@ -333,7 +333,7 @@ maps, compared with zero across all 16 controls. On 274 both versions
 had been overrun at the comparison point. A few survivors held the
 updated town through the time limit.
 
-**Iron storage still needs attention.** The new AI ordered storage
+**Repeated iron storage orders.** The new AI ordered storage
 near iron on all 16 maps. On 276 alone it issued 23 orders for the same
 blocked spot at (38,79) beside the mine at (37,79). The longer average
 drop distance and that repetition show why counting orders alone
@@ -341,7 +341,9 @@ overstates the benefit. Iron income rose 1.1% in total.
 
 The [follow-up trials](CLASSIC_RESOURCE_DEFENSE.md) cover worker
 evacuations, military spending when the miners flee, the late
-scout and an attack by Trebuchets on 264.
+scout and an attack by Trebuchets on 264. The [iron and home defense
+comparison](CLASSIC_IRON_STORAGE.md) returns to the blocked site on
+276 and tests the changes on a second set of 16 maps.
 
 ## Reproduce the trials
 

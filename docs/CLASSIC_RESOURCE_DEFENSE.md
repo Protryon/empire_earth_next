@@ -10,6 +10,11 @@ armed-contact fix. The two rows for each map use the last common
 half-minute sample, with a 150-minute limit. Outcomes and epoch times
 come from the complete games.
 
+The [next comparison](CLASSIC_IRON_STORAGE.md) checks a first retry
+at another edge of a mine, a later dog on poorer starts, a delay
+before sending troops away from home and limits on advance spending
+when the miners flee.
+
 ## What happens when the last miner flees
 
 On 266 the iron crew left during an attack in Stone. Classic normally

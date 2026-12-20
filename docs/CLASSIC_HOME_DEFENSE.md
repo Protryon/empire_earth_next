@@ -13,25 +13,36 @@ staffing, herd safety and a ranged response to inaccessible siege weapons.
 
 The [later trials](CLASSIC_PLAYTEST_TRIALS.md) cover the replay after
 correcting the threat filter, predicted and actual plantings, and
-defense against a wider range of siege attacks. The original results
-below retain the simulator and scripts used for each comparison.
+defense against a wider range of siege attacks. The [iron and home defense
+follow-up](CLASSIC_IRON_STORAGE.md) checks how often Classic returns to
+a blocked mine and what survives under sustained pressure. Results below
+retain the simulator and scripts used for each comparison.
 
 ## Results at a glance
 
-The [95-minute check](#follow-up-on-the-playtest-opening) uses the map,
-starting positions and civilizations from the second playtest. Classic
-controls both sides. The [longer comparison](#both-releases-together-over-150-minutes)
-uses 16 other seeds and an identical Classic opponent within each pair.
+The [95-minute check](CLASSIC_PLAYTEST_TRIALS.md#same-map-with-the-filter-fixed-for-both-runs)
+uses the second playtest map, resources, civilizations and seats.
+Classic controlled both sides. The numbers compare those two runs.
+Times in the first column mark the original chat reports, rounded
+to the nearest second.
+The [16-map comparison](CLASSIC_IRON_STORAGE.md)
+uses other maps, random civilizations and Low resources.
 
-| Playtest issue | What changed | What the tests showed |
+| Playtest concern | What Classic does | Evidence |
 | --- | --- | --- |
-| Scouting dog | Train one dog early and keep citizens working locally. | The dog scouted in 14 of the 16 long games. |
-| Iron storage | Look for a close drop site at a working iron mine. | All 16 ordered one. Average iron drop distance barely changed across those maps. |
-| Coastal and cramped Granaries | Check real planting footprints before building. | The first five sites on the playtest map grew from 3, 3, 4, 6, 2 plots to 8, 7, 8, 7, 7. |
-| Vacant farms | Reassign workers to safe, empty plots. | Occupancy on the playtest map rose from 81.3% to 95.2%. |
-| Excess Temples | Require a backlog to justify a second Temple. | Starts fell from 87 to 21 in the long comparison. |
-| Local and distant defense | Keep patrols near workers and send fewer defenders to remote raids. | Total citizen combat deaths fell 22%. Deaths closest to town rose on aggregate. |
-| Siege | Send a small detachment, preferring riders, and train replacements. | The [scripted attacks](#siege-tests) lost 37 of 39 Catapults at each timing. They also killed more citizens. |
+| 03:42 · Scouting dog | Train one dog in Prehistoric and keep early citizen scouting local. | The dog started scouting at 00:31 on the playtest map. |
+| 40:32 · Iron storage | Prefer an edge of the mine and change tiles after a stalled foundation. | The mean iron drop distance on the playtest map fell from 3.58 to 1.29 tiles. The retry alone had little effect on average distance across the new maps. |
+| 54:58 and 79:14 · Cramped and coastal farms | Check how many fields can grow at each site. | The first five Granaries on the playtest map went from 2, 3, 1, 5, 4 plots to 8, 7, 8, 7, 7. |
+| Vacant farms | Send workers back to safe, empty fields. | Staffing on that map rose from 74.8% to 95.1%. |
+| 58:47 · Excess Temples | Require a production backlog to justify a second Temple. | Starts fell from six to one in the comparison. The AI started two in the human game. |
+| 70:36 and 71:23 · Close and distant defense | Prioritize work sites near town. Delay new raids against an equal or stronger force at home. | Citizen combat deaths on that map fell from 54 to 17. The army still struggled under sustained pressure on other maps. |
+| 85:22 · Siege | Prefer cavalry, use ranged troops against screened guns and keep melee fighters on escorts. | Defenders destroyed 224 of 234 Catapults in [72 scripted attacks](CLASSIC_PLAYTEST_TRIALS.md#scripted-attacks). |
+
+Food income rose 7.2% and total resources gathered fell 9.4% on the
+playtest map. Bronze came 22 minutes earlier, at 70:13 compared with 92:47.
+The older [95-minute](#follow-up-on-the-playtest-opening) and
+[150-minute](#both-releases-together-over-150-minutes) checks below
+predate the threat filter fix.
 
 ## What the playtest showed
 
@@ -53,15 +64,39 @@ uses 16 other seeds and an identical Classic opponent within each pair.
   fought, and the farmer count recovered to 19 a minute later. The old
   log cannot tell us exactly how many finished plots were vacant.
 
+### Who killed the workers
+
+The AI recorded 213 land citizen deaths or removals during the human
+game. Five had no recorded killer. The [citizen loss report](CLASSIC_LOCAL_DUEL.md#check-where-citizens-died)
+groups the 208 kills by player one.
+
+| Distance from the AI town at death | Killed | Moving | Killing units |
+| --- | ---: | ---: | --- |
+| 0–12 tiles | 85 | 65 | 63 Phalanx, 18 Catapult, 4 Galley |
+| 13–24 tiles | 119 | 23 | 98 Spearman, 16 Phalanx, 5 Catapult |
+| 25+ tiles | 4 | 1 | 2 Spearman, 2 Citizen |
+
+Spearmen killed 100 citizens. Of these, 82 were fighting, including
+67 after the town reached Copper at 52:08. From 79:00 through the end
+of the log, Phalanxes and Catapults killed the last 102 land citizens.
+Of those citizens, 78 were moving, 13 were cutting wood and 11 were
+building. None were fighting. The trace describes the worker's action
+at death. It cannot establish the purpose of every move.
+
+The human game had no accepted group move by player two with 50 or
+more units. The [large evacuations](CLASSIC_IRON_STORAGE.md#what-survived-on-the-difficult-maps)
+seen in some long simulations happened under different conditions.
+
 ## What Classic does now
 
 ### Scout and support the opening
 
 The [land opening](CLASSIC_SPEAR_OPENING.md) can train one Canine Scout
-before the usual metal-dependent explorer activation. During the first
-14 minutes it reserves food for ten citizens and a replacement until
-there are at least 15 citizens. It absorbs an existing dog into its
-exploration roster and respects a dog already in training. Idle citizens
+before the usual metal-dependent explorer activation. Until the town
+has 15 citizens, it keeps food for ten citizens and a replacement before
+buying the dog. A slower start can still train the first dog later in
+Prehistoric. It accepts an existing dog or one in training. Once the
+opening pays for a dog it will not replace it. Idle citizens
 stop receiving open-ended exploration orders in Prehistoric. The opening
 can still send a citizen on a local check within 12 tiles of town.
 
@@ -74,8 +109,18 @@ Settlement directly beside it. Expansionism uses the buildable Town
 Center. Existing close storage, an unfinished or queued drop site, danger
 and the ordinary affordability checks all matter. In Prehistoric the
 opening keeps 400 wood after the purchase. Only close placement gets
-the spacing exception. A blocked mine retains the ordinary distance
-rule after the opening.
+the spacing exception. If building at iron stalls, Classic tries a
+different tile on its next attempt. The exact tile stays blocked for
+that building type for ten minutes from the first failure. Other edges
+remain available until the usual rule for two stalls applies. A blocked
+mine retains the ordinary distance rule after the opening.
+
+During the land opening in Stone, a town saving the full price of
+Copper may be short of iron with nobody gathering it. Classic
+can still use those savings for a citizen or soldier at an idle
+producer. It needs surplus resources to pay for orders that would wait
+in line. The first 75 workers, including fishing boats, retain
+their usual priority. A gold shortage alone leaves this rule inactive.
 
 Outside Deathmatch, population growth alone stops asking for Temples
 after the first one. Additional capacity is possible when every existing
@@ -129,6 +174,10 @@ citizens within eight tiles. A visible threat gets first priority, then
 the larger workforce. This preserves nearby patrols, explicit attacks,
 aid missions and ships. Sending every idle group to work sites performed
 worse on the playtest map.
+
+Classic delays sending a new raiding party while enemy troops visible
+inside the claim match or exceed the strength of its entire army. This
+keeps returning soldiers available for defense. Existing raids continue.
 
 A remote raid can call soldiers within 12 tiles. Home can still call
 soldiers within 30. Against three or more raiders, tower health no longer
@@ -601,7 +650,7 @@ python3 -I tools/classic_ai/local_duel.py "$out/seat2" --seed 1627443 \
     --resources high --opponent-civ 'Byzantine Rome' --local-player-limits \
     --incumbent "$old" --candidate "$followup" --candidate-seat 2 \
     --seconds 5700 --verify-save-at-ms 2700000
-python3 -I tools/game_log.py "$out/seat2/game.log" --fields
+python3 -I tools/game_log.py "$out/seat2/game.log" --fields --citizen-losses
 python3 -I tools/classic_ai/local_bank.py "$out/first-bank" --random-civ \
     --incumbent "$old" --candidate "$first" --jobs 3 --seconds 5400 \
     --seeds 200 201 202 203 204 205 206 207 208 209 210 211 212 213 214 215
