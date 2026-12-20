@@ -174,6 +174,13 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
   count orders against siege weapons and orders to cover fleeing workers.
   One threat can draw several orders. Zero means there were no matching
   trace messages, including on versions that lacked that trace.
+- When a game times out, `cap_sample_ms` gives the time of its last
+  regular sample. `cap_workers`, `cap_boats`, `cap_buildings`, `cap_army`
+  and `cap_strength` describe what survived then. The opponent has the
+  corresponding `enemy_cap_` fields. These stay blank for games that end
+  before the limit. A lone survivor can keep a game going after the town
+  is gone. Use these counts to interpret timeouts, even in a report with
+  `--at-seconds`. The ordinary columns still use the shared cutoff.
 - `iron_repeat_orders` counts each iron storage order after the first on
   the same building tile for that player. `iron_max_site_orders` is the
   most orders for any one such tile, including its first order. Both

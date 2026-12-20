@@ -151,9 +151,15 @@ def row(folder, seed, policy, until, prices):
     fields = []
     _, players, series, epochs = duel.read(folder / "game.log", fields=fields)
     result = position(folder, seed, policy, until, prices, players, series, epochs)
-    # Only a full opening has the initial planting for each site. Leave
-    # old logs without any field instrumentation blank in the CSV.
+    # A town can collapse after its paired game ends. Record the last
+    # regular sample on timeouts without shifting the shared cutoff.
+    cap = max(series[1]) if result["result"] == "cap" else None
+    result["cap_sample_ms"] = series[1][cap]["ms"] if cap is not None else None
     for player, prefix in ((1, ""), (2, "enemy_")):
+        for key in ("workers", "boats", "buildings", "army", "strength"):
+            result[prefix + "cap_" + key] = series[player][cap][key] if cap is not None else None
+        # Only a full opening has the first planting at each site.
+        # Leave these cells blank for logs without field instrumentation.
         counts = duel.game_log.field_summary(fields, player, series[player][until]["ms"])
         for key, value in counts.items():
             result[prefix + key] = value if fields else None
@@ -258,6 +264,11 @@ def summarize(out, seeds, at_seconds=None):
             writer.writerows(pair)
     for label, rows in zip(POLICIES, zip(*pairs, strict=True), strict=True):
         print(label, dict(Counter(row["result"] for row in rows)), "Bronze", sum(r["bronze_ms"] is not None for r in rows))
+        caps = [r for r in rows if r["result"] == "cap"]
+        if caps:
+            print(label, "at time limit", len(caps), "games, no land workers", sum(r["cap_workers"] == 0 for r in caps),
+                  "no buildings", sum(r["cap_buildings"] == 0 for r in caps),
+                  "no military strength", sum(r["cap_strength"] == 0 for r in caps))
         print(label, "farms", farm_report(rows))
     for key in (*KEYS, "lost_land", "lost_boats", "land_combat_deaths", *DISTANCE_BANDS, "land_off_map", *COPPER_COUNTS,
                 "enemy_lost_citizens", "enemy_land_combat_deaths", "enemy_gathered", "enemy_strength",

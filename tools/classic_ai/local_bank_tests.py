@@ -55,6 +55,25 @@ class LocalBankTests(unittest.TestCase):
             for name in bank.COPPER_COUNTS:
                 self.assertEqual((row[name], row["enemy_" + name]), (0, 0))
 
+    def test_time_cap_army_and_economy_are_separate_from_the_common_cutoff(self):
+        log = self.root / "7/control/game.log"
+        rows = log.read_text().splitlines(keepends=True)
+        for i, line in enumerate(rows):
+            if line.startswith("EE-GAME 60032 p1 sample "):
+                rows[i] = (line.replace("citizens=7 boats=1", "citizens=0 boats=0")
+                           .replace("buildings=3", "buildings=0").replace("strength=7", "strength=0"))
+        log.write_text("".join(rows))
+        control, trial = bank.paired(self.root, 7, self.prices, at_seconds=30)
+        self.assertEqual((control["seconds"], control["workers"], control["strength"]), (30, 6, 7))
+        self.assertEqual(control["cap_sample_ms"], 60032)
+        keys = ("cap_workers", "cap_boats", "cap_buildings", "cap_army", "cap_strength")
+        self.assertEqual([control[k] for k in keys], [0, 0, 0, 1, 0])
+        self.assertEqual([control["enemy_" + k] for k in keys], [6, 1, 3, 1, 7])
+        self.assertIsNone(trial["cap_sample_ms"])
+        for k in keys:
+            self.assertIsNone(trial[k])
+            self.assertIsNone(trial["enemy_" + k])
+
     def test_iron_distances_weight_miners_and_distinguish_missing_traces(self):
         log = self.trial / "game.log"
         log.write_text(log.read_text()
