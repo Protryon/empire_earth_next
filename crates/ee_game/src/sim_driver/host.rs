@@ -50,6 +50,13 @@ pub trait Game: Send + Sync {
     fn control_with_event(&self, form: u32, code: u32, sim_world: &mut ee_sim::World) -> i32;
     fn physics(&self, owner: &crate::sim_world::WorldCell) -> EeSimDriverPhysics;
     fn editor_up(&self, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool;
+    fn prepare_local_ai(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        view: ee_sim::world::WorldView<'_>,
+        options: &super::options::Options,
+        sim_world: &mut ee_sim::World,
+    ) -> Result<String, String>;
     fn prepare_human(
         &self,
         owner: &dyn ee_sim::world::game_hooks::GameWorld,
@@ -171,6 +178,15 @@ impl Game for CppGame {
     }
     fn editor_up(&self, shared: &ee_sim::world::game_hooks::SharedWorld) -> bool {
         super::sim_host::editor_up(shared)
+    }
+    fn prepare_local_ai(
+        &self,
+        owner: &dyn ee_sim::world::game_hooks::GameWorld,
+        view: ee_sim::world::WorldView<'_>,
+        options: &super::options::Options,
+        sim_world: &mut ee_sim::World,
+    ) -> Result<String, String> {
+        super::sim_host::prepare_local_ai(owner, view, options, sim_world)
     }
     fn prepare_human(
         &self,

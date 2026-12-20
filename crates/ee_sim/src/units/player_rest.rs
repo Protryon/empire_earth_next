@@ -67,6 +67,9 @@ pub trait TownSearch {
 #[derive(Debug, Default)]
 pub struct DefeatGuard {
     enabled: bool,
+    /// EE-SIM can put a computer in the local seat. The match then ends
+    /// by the normal victory rules even when no human is playing.
+    pub computer_match: bool,
     hits: i32,
     report: std::sync::Weak<std::sync::atomic::AtomicI32>,
 }
@@ -89,6 +92,7 @@ impl DefeatGuard {
 
     pub fn begin_report(&mut self, report: &DefeatReport) {
         self.hits = 0;
+        self.computer_match = false;
         self.report = std::sync::Arc::downgrade(&report.0);
         self.publish();
     }

@@ -74,7 +74,8 @@ pub struct LogState {
     pub ended: bool,
     pub next_sample: u64,
     pub epoch: [i64; MAX_PLAYERS],
-    pub civ: Vec<String>,
+    /// Two custom civilizations can share a name with different purchases.
+    pub civ: Vec<(String, Vec<u32>)>,
 }
 
 impl Default for LogState {

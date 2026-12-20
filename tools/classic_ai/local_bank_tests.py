@@ -1,0 +1,118 @@
+"""Reject misleading duels and harvests without needing a game installation."""
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import forage_probe as forage
+import local_bank as bank
+from local_duel_tests import example
+
+
+class LocalBankTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.config = dict(exe="sim", seeds=[7], seconds=60, civ="spear")
+        self.meta = dict(map=dict(seed="7"), towns={"1": "12,34", "2": "55,66"}, upgrades="a,b",
+                         enemy_civ="Rome", enemy_upgrades="c,d", last_seconds=60)
+        self.prices = dict(citizen=50, boat=60, spear=46, priest=75)
+        for label in bank.POLICIES:
+            d = self.root / "7" / label
+            (d / "scripts").mkdir(parents=True)
+            (d / "scripts/sources.json").write_text(json.dumps(
+                dict(hashes={"classic_alt/main.lua": label, "classic_lua/main.lua": "stock"})))
+            (d / "config.json").write_text(json.dumps(self.config))
+            report = dict(exit_code=0, outcome="time-cap", game_ms=64600)
+            meta = self.meta.copy()
+            if label == "candidate":
+                report.update(outcome="game-end", winners=[1], game_ms=44500)
+                meta["last_seconds"] = 30
+            (d / "report.json").write_text(json.dumps(report))
+            (d / "economy.json").write_text(json.dumps(meta))
+            (d / "log").write_text("")
+            deaths = ["EE-AI 56 p1 cp unit.death unit=pathpoint"]
+            for t in (56, 30000, 60032):
+                for seat in (1, 2):
+                    for name in ("citizen" if seat == 1 else "boat", "spear", "priest" if seat == 1 else "spear"):
+                        deaths.append(f"EE-AI {t} p{seat} next next.death unit={name}")
+            (d / "game.log").write_text(example() + "\n".join(deaths) + "\n")
+        self.trial = self.root / "7/candidate"
+
+    def test_compare_through_last_shared_sample_including_exact_boundary(self):
+        control, candidate = bank.paired(self.root, 7, self.prices)
+        self.assertEqual((control["result"], candidate["result"]), ("cap", "win"))
+        for row in (control, candidate):
+            self.assertEqual((row["seconds"], row["gathered"]), (30, 30))
+            self.assertEqual((row["lost_land"], row["lost_boats"], row["enemy_lost_boats"]), (2, 0, 2))
+            self.assertEqual((row["worker_cost"], row["military_cost"], row["support_cost"]), (100, 92, 150))
+            self.assertEqual((row["military_exchange"], row["net_advantage"]), (92, -38))
+
+    def test_reject_duplicate_trials_and_opponent_changes(self):
+        for field, value in (("classic_alt/main.lua", "control"), ("classic_lua/main.lua", "changed")):
+            f = self.trial / "scripts/sources.json"
+            src = {"classic_alt/main.lua": "candidate", "classic_lua/main.lua": "stock", field: value}
+            f.write_text(json.dumps(dict(hashes=src)))
+            with self.assertRaisesRegex(ValueError, "scripts"):
+                bank.paired(self.root, 7, self.prices)
+
+    def test_reject_mismatched_inputs_and_openings(self):
+        for name, data, key in (("config", self.config, "exe"), ("economy", self.meta, "enemy_civ"),
+                                ("economy", self.meta, "towns"), ("economy", self.meta, "upgrades")):
+            f = self.trial / (name + ".json")
+            original = f.read_text()
+            f.write_text(json.dumps({**data, key: "different"}))
+            with self.assertRaisesRegex(ValueError, key):
+                bank.paired(self.root, 7, self.prices)
+            f.write_text(original)
+
+    def test_reject_incomplete_death_trace(self):
+        f = self.trial / "game.log"
+        original = f.read_text()
+        for unit, reason in (("citizen", "worker"), ("spear", "army")):
+            f.write_text(original.replace("unit=" + unit, "unit=pathpoint", 1))
+            with self.assertRaisesRegex(ValueError, reason):
+                bank.paired(self.root, 7, self.prices)
+
+
+class ForageTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.log = Path(tmp.name) / "probe"
+        self.rows = {i: dict(ms=30000*i, workers=6, gather_food=6, lost_citizens=0, buildings=2,
+                             food=180 if i == 80 else 0) for i in range(81)}
+        stub = patch.object(forage.duel, "read", return_value=(None, None, {1: self.rows}, None))
+        stub.start()
+        self.addCleanup(stub.stop)
+        lines = ["EE-AI 180053 p1 next next.print forage start store=7 bush=8 at=77,79"]
+        lines += [f"EE-AI {t} p1 next next.print forage moved=1 workers=6"
+                  for t in range(301000, 2301000, 1000)]
+        lines += [f"EE-AI {t} p1 - deposit unit={i} res=2 amount=15 store=7"
+                  for t in (300000, 2302000, 2400000, 2400001) for i in range(6)]
+        self.trace = "\n".join(lines)
+        self.log.write_text(self.trace)
+
+    def test_exclude_setup_and_events_outside_sample_window(self):
+        data = forage.measure(self.log, "77,79")
+        self.assertEqual((data["observations"], data["changed_tiles"]), (12000, 2000))
+        self.assertEqual((data["complete_cycles"], data["mean_seconds"], data["credited_food"]), (6, 98, 180))
+
+    def test_reject_invalid_comparisons(self):
+        for before, after, reason in (("at=77,79", "at=77,80", "setup"), ("workers=6", "workers=5", "workforce"),
+                                      ("2400000 p1", "2302000 p1", "repeated"), ("store=7", "store=8", "deposit")):
+            self.log.write_text(self.trace.replace(before, after, 1))
+            with self.assertRaisesRegex(ValueError, reason):
+                forage.measure(self.log, "77,79")
+        self.log.write_text(self.trace)
+        self.rows[80]["food"] = 181
+        with self.assertRaisesRegex(ValueError, "credited"):
+            forage.measure(self.log, "77,79")
+
+
+if __name__ == "__main__":
+    unittest.main()

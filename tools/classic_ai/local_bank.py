@@ -1,0 +1,158 @@
+"""Paired Classic duels in the local seat. Compare the same interval on each seed.
+
+The control and candidate each play one full opening as player one against the
+same ordinary Classic opponent. Either side of the comparison can use an overlay.
+Run again with --report-only to regenerate the CSV from the saved games.
+"""
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+import csv
+import json
+from pathlib import Path
+import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import exchange
+import local_duel as duel
+
+POLICIES = ("control", "candidate")
+TRACE = re.compile(r"EE-AI (\d+) p([12]) (.*)")
+KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "army", "strength", "towers",
+        "buildings", "lost_citizens", "lost_army", "lost_buildings", "food", "wood", "stone", "gold", "iron")
+
+
+def losses(path, end, samples, prices):
+    """Use the exact EE-GAME sample time for both income and replacement costs."""
+    sides = {1: Counter(), 2: Counter()}
+    for line in duel.game_log.path_lines(path):
+        if not (event := TRACE.match(line)) or int(event[1]) > end:
+            continue
+        if death := exchange.DEATH.match(event[3]):
+            side, name = sides[int(event[2])], death[1]
+            exchange.charge(side, name, prices)
+            if name in ("citizen", "boat"):
+                side["lost_" + name] += 1
+            elif name != "pathpoint":
+                side["lost_army"] += 1
+    for i, side in sides.items():
+        if side["lost_citizen"] + side["lost_boat"] != samples[i]["lost_citizens"]:
+            raise ValueError(f"p{i} worker losses disagree with trace in {path}")
+        if side["lost_army"] != samples[i]["lost_army"]:
+            raise ValueError(f"p{i} army losses disagree with trace in {path}")
+        side["net"] = samples[i]["gathered"] - side["military"] - side["worker"] - side["support"]
+    return sides
+
+
+def outcome(report):
+    if report["outcome"] == "time-cap":
+        return "cap"
+    if report["outcome"] != "game-end":
+        raise ValueError(f"unexpected outcome {report['outcome']}")
+    return {(1,): "win", (2,): "loss"}.get(tuple(report["winners"]), "draw")
+
+
+def row(folder, seed, policy, until, prices):
+    report = duel.copper.read_result(folder)
+    _, _, series, epochs = duel.read(folder / "game.log")
+    samples = {i: series[i][until] for i in (1, 2)}
+    sides = losses(folder / "game.log", samples[1]["ms"], samples, prices)
+    data = dict(seed=seed, policy=policy, seconds=until * 30, end_ms=report["game_ms"], result=outcome(report))
+    for i, prefix in ((1, ""), (2, "enemy_")):
+        for key in (*KEYS, "gatherer_minutes", "income_per_gatherer_minute"):
+            data[prefix + key] = samples[i][key]
+        for epoch, label in enumerate(("stone", "copper", "bronze"), 1):
+            data[prefix + label + "_ms"] = epochs[i].get(epoch)
+        side = sides[i]
+        data.update({prefix + "lost_land": side["lost_citizen"], prefix + "lost_boats": side["lost_boat"],
+                     prefix + "worker_cost": side["worker"], prefix + "military_cost": side["military"],
+                     prefix + "support_cost": side["support"], prefix + "net": side["net"]})
+    data.update(exchange.balance(sides[1], sides[2]))
+    return data
+
+
+def paired(out, seed, prices, at_seconds=None):
+    folders = [out / str(seed) / label for label in POLICIES]
+    configs = [json.loads((folder / "config.json").read_text()) for folder in folders]
+    for key in ("exe", "overlay", "seconds", "switches", "seeds", "civ", "opponent_civ", "common"):
+        if configs[0].get(key) != configs[1].get(key):
+            raise ValueError(f"seed {seed} mismatched {key}")
+    # Compare what was actually staged, including inherited modules and
+    # overlays with different paths but identical content.
+    sources = [json.loads((folder / "scripts/sources.json").read_text())["hashes"] for folder in folders]
+    for engine, same in (("classic_lua", True), ("classic_alt", False)):
+        control, trial = [{k: v for k, v in s.items() if k.startswith(engine + "/")} for s in sources]
+        if not control or not trial or (control == trial) != same:
+            raise ValueError(f"seed {seed} expected unchanged opponent and distinct local scripts ({engine})")
+    metadata = [json.loads((folder / "economy.json").read_text()) for folder in folders]
+    for key in ("map", "towns", "upgrades", "enemy_civ", "enemy_upgrades"):
+        if metadata[0].get(key) != metadata[1].get(key):
+            raise ValueError(f"seed {seed} mismatched {key}")
+    if configs[0]["seeds"] != [seed] or int(metadata[0]["map"]["seed"]) != seed:
+        raise ValueError(f"wrong seed in {folders}")
+    until = min(meta["last_seconds"] for meta in metadata) // 30
+    if at_seconds is not None:
+        until = min(until, at_seconds // 30)
+    if until < 1:
+        raise ValueError(f"seed {seed} has no common interval")
+    return [row(folder, seed, label, until, prices) for folder, label in zip(folders, POLICIES, strict=True)]
+
+
+def summarize(out, seeds, at_seconds=None):
+    prices = exchange.prices()
+    pairs = [paired(out, seed, prices, at_seconds) for seed in seeds]
+    name = f"positions-{at_seconds}.csv" if at_seconds else "positions.csv"
+    with (out / name).open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=pairs[0][0], lineterminator="\n")
+        writer.writeheader()
+        for pair in pairs:
+            writer.writerows(pair)
+    for label, rows in zip(POLICIES, zip(*pairs, strict=True), strict=True):
+        print(label, dict(Counter(row["result"] for row in rows)), "Bronze", sum(r["bronze_ms"] is not None for r in rows))
+    for key in (*KEYS, "lost_land", "lost_boats", "enemy_lost_citizens", "enemy_gathered", "enemy_strength",
+                "military_exchange", "net_advantage"):
+        delta = [candidate[key] - control[key] for control, candidate in pairs]
+        print(f"{key:20s} total {sum(delta):+8d}  up {sum(x > 0 for x in delta)}  down {sum(x < 0 for x in delta)}")
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("out", type=Path)
+    p.add_argument("--seeds", type=int, nargs="+", required=True)
+    p.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
+    p.add_argument("--data", default="build/data-root")
+    p.add_argument("--seconds", type=int, default=5310)
+    p.add_argument("--civ", type=Path, default=duel.DEFAULT_CIV)
+    p.add_argument("--opponent-civ")
+    p.add_argument("--control", type=Path)
+    p.add_argument("--candidate", type=Path)
+    p.add_argument("--jobs", type=int, default=2)
+    p.add_argument("--report-only", action="store_true")
+    p.add_argument("--at-seconds", type=int, help="cap paired samples at this 30-second boundary, retaining final "
+                   "outcomes and epoch times, and write positions-SECONDS.csv")
+    args = p.parse_args()
+    if len(set(args.seeds)) != len(args.seeds) or args.seconds < 30 or args.jobs < 1:
+        p.error("use distinct seeds, a positive job count and at least 30 game seconds")
+    if args.at_seconds is not None and (args.at_seconds < 30 or args.at_seconds % 30):
+        p.error("--at-seconds must be a positive multiple of 30")
+    if not args.report_only:
+        if args.control == args.candidate:
+            p.error("supply a distinct --control or --candidate overlay")
+        args.out.mkdir(parents=True)
+
+        def play(task):
+            seed, label = task
+            trial = argparse.Namespace(**vars(args))
+            trial.out = args.out / str(seed) / label
+            trial.seed, trial.candidate, trial.reference = seed, getattr(args, label), None
+            duel.play(trial)
+            print(seed, label, "complete", flush=True)
+
+        with ThreadPoolExecutor(max_workers=args.jobs) as pool:
+            list(pool.map(play, ((seed, label) for seed in args.seeds for label in POLICIES)))
+    summarize(args.out, args.seeds, args.at_seconds)
+
+
+if __name__ == "__main__":
+    main()

@@ -309,6 +309,11 @@ impl CivilizationMap {
             }
         };
         let player = world.player_by_handle(player).expect("registered player");
+        // A preselected civilization has already paid for its upgrades. Do
+        // not replace it with a random premade on the first computer turn.
+        if player.saved.mCivUpgradesPurchased && player.saved.mCivilizationLocked {
+            return None;
+        }
         let epoch = player
             .objects
             .mTechnologies
@@ -803,6 +808,18 @@ mod tests {
         assert_eq!(damage_steps(CATEGORY_LAND_CITIZEN, 0).collect::<Vec<_>>(), [Citizen]);
         assert_eq!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 1).collect::<Vec<_>>(), [Naval]);
         assert!(damage_steps(CATEGORY_NAVAL_TRANSPORT, 0).next().is_none());
+    }
+
+    #[test]
+    fn a_paid_and_locked_civilization_survives_the_first_computer_turn() {
+        let mut world = crate::World::new();
+        let id = crate::ids::PlayerId::new(1).unwrap();
+        world.set_player(id, Box::new(crate::world::Player::new_computer()));
+        let p = world.player_handle(id);
+        world.player_by_handle_mut(p).unwrap().saved.mCivilizationLocked = true;
+        assert!(CivilizationMap::for_new_game(&world, p).is_some());
+        world.player_by_handle_mut(p).unwrap().saved.mCivUpgradesPurchased = true;
+        assert!(CivilizationMap::for_new_game(&world, p).is_none());
     }
 
     #[test]

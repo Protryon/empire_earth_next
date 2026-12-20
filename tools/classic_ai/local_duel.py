@@ -1,0 +1,225 @@
+"""Play Classic in the local seat on a two-player map and compare EE-GAME samples.
+
+The default civilization buys Expansionism and all six melee spear upgrades.
+Only the local player sees the optional candidate scripts. Income is cumulative
+credited income for the two players. A reference supplies two additional series.
+"""
+import argparse
+import csv
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE), str(HERE.parent)]
+import copper
+import game_log
+import pair
+import sim
+
+RESOURCES = ("food", "wood", "stone", "gold", "iron")
+DEFAULT_CIV = HERE / "pilots/expansion_spears.civ"
+SPEARS = {"special_powers.expansionism"} | {
+    f"infantry_spear_melee.{bonus}" for bonus in ("attack", "hit_points", "armor", "speed", "build_time", "cost")
+}
+
+
+def timeline(samples):
+    """Income and deaths are increments. Everything else describes the sampled instant."""
+    income, losses = [0] * 5, [0] * 3
+    rows = {}
+    working_ms = 0
+    for ms, sample in samples:
+        index = ms // 30000
+        if index != len(rows):
+            raise ValueError(f"missing or repeated 30-second sample at {ms} ms")
+        income = list(map(sum, zip(income, game_log.five(sample["got"]), strict=True)))
+        losses = list(map(sum, zip(losses, game_log.five(sample["lost"]), strict=True)))
+        stock = game_log.five(sample["stock"])
+        row = dict(ms=ms, gathered=sum(income), **dict(zip(RESOURCES, income)))
+        row.update(stock=sum(stock), **dict(zip(("stock_" + r for r in RESOURCES), stock, strict=True)),
+                   workers=int(sample["citizens"]) - int(sample["boats"]),
+                   working=sum(game_log.five(sample["gather"])),
+                   lost_citizens=losses[0], lost_army=losses[1], lost_buildings=losses[2])
+        for key in ("epoch", "boats", "idle", "army", "strength", "towers", "buildings", "value", "result"):
+            row[key] = int(sample[key])
+        row["economy"] = row["value"] + row["stock"]
+        row.update(zip(("gather_" + r for r in RESOURCES), game_log.five(sample["gather"]), strict=True))
+        # Approximate time on gathering orders from the two ends of each
+        # interval. Keep simulation timestamps, including a short first tick.
+        if index:
+            prev = rows[index - 1]
+            working_ms += (row["working"] + prev["working"]) * (ms - prev["ms"]) / 2
+        minutes = working_ms / 60000
+        row["gatherer_minutes"] = round(minutes, 3)
+        row["income_per_gatherer_minute"] = round(row["gathered"] / minutes, 3) if minutes else None
+        rows[index] = row
+    if not rows:
+        raise ValueError("no samples")
+    return rows
+
+
+def initial(row):
+    return tuple(row["stock_" + r] for r in RESOURCES)
+
+
+def read(path):
+    head, players, samples, epochs, end, *_ = game_log.read(path)
+    if set(players) != {1, 2} or head["local"] != "1":
+        raise ValueError(f"expected two players with local seat 1 in {path}")
+    for i in players:
+        # Game over can add one partial interval immediately before the end marker.
+        if (len(samples[i]) >= 2 and samples[i][-1][0] == end
+                and samples[i][-1][0] // 30000 == samples[i][-2][0] // 30000):
+            samples[i].pop()
+    if [ms for ms, _ in samples[1]] != [ms for ms, _ in samples[2]]:
+        raise ValueError(f"unequal seat sample times in {path}")
+    return head, players, {i: timeline(samples[i]) for i in players}, epochs
+
+
+def opening(path):
+    """Look for the original capital and the first scan of the opponent's resource sites."""
+    town = sites = None
+    for line in game_log.path_lines(path):
+        if line.startswith("EE-GAME "):
+            if int(line.split()[1]) > 300000:
+                break
+            if not town and " p1 order " in line:
+                m = re.search(r":b_capitol:p1@(\d+,\d+)", line)
+                if m:
+                    town = m[1]
+        if not sites and " p2 next next.sites " in line:
+            sites = line.partition(" next.sites ")[2].partition(" |")[0].strip()
+        if town and sites:
+            break
+    return town, sites
+
+
+def compare(out, reference=None):
+    head, players, samples, epochs = read(out / "game.log")
+    table = {"local": samples[1], "opponent": samples[2]}
+    meta = {"map": head, "local_epochs": epochs[1], "enemy_epochs": epochs[2],
+            "upgrades": players[1].get("upgrades"), "enemy_civ": players[2]["civ"],
+            "enemy_upgrades": players[2].get("upgrades")}
+    towns = dict(re.findall(r"^TOWN (\d+) .*?hull=(\d+,\d+)", (out / "opening").read_text(), re.M))
+    if set(towns) != {"1", "2"}:
+        raise ValueError("expected both starting towns")
+    meta["towns"] = towns
+    if reference:
+        expected, others, recorded, times = read(reference)
+        keys = ("seed", "map", "difficulty", "size", "players", "local")
+        if any(head[k] != expected[k] for k in keys):
+            raise ValueError("reference and trial map settings differ")
+        for i in (1, 2):
+            if initial(recorded[i][0]) != initial(samples[i][0]):
+                raise ValueError(f"p{i} starting stock differs")
+            if recorded[i][0]["ms"] != samples[i][0]["ms"]:
+                raise ValueError(f"p{i} opening tick differs")
+        for key in ("engine", "cheats", "personality"):
+            if others[2][key] != players[2][key]:
+                raise ValueError(f"opponent {key} differs")
+        for i in (1, 2):
+            required = others[i].get("upgrades", "-")
+            if required != "-" and set(required.split(",")) != set(players[i].get("upgrades", "-").split(",")):
+                raise ValueError(f"p{i} upgrades differ from reference")
+        town, sites = opening(reference)
+        if town and towns["1"] != town:
+            raise ValueError("local starting town differs")
+        if sites and opening(out / "game.log")[1] != sites:
+            raise ValueError("opponent starting resource sites differ")
+        table["reference"], table["reference_opponent"] = recorded[1], recorded[2]
+        meta.update(reference_epochs=times[1], reference_enemy_civ=others[2]["civ"],
+                    same_enemy_civ=others[2]["civ"] == players[2]["civ"],
+                    checked_capital=bool(town), checked_sites=bool(sites),
+                    checked_upgrades=others[1].get("upgrades", "-") != "-",
+                    checked_enemy_upgrades=others[2].get("upgrades", "-") != "-")
+    last = min(max(rows) for rows in table.values())
+    meta["last_seconds"] = last * 30
+    with (out / "economy.csv").open("w", newline="") as f:
+        writer = csv.DictWriter(f, ("seconds", "seat", *samples[1][0]), lineterminator="\n")
+        writer.writeheader()
+        for index in range(last + 1):
+            for label, rows in table.items():
+                writer.writerow(dict(seconds=index * 30, seat=label, **rows[index]))
+    copper.write(out / "economy.json", meta)
+    print(json.dumps(meta))
+    for index in sorted({last, *range(20, last + 1, 20)}):
+        row = samples[1][index]
+        delta = row["gathered"] - table["reference"][index]["gathered"] if reference else None
+        print(f"{index * 30:4d}s collected={row['gathered']} delta={delta} workers={row['workers']} "
+              f"lost={row['lost_citizens']} army={row['army']} stock={row['stock']} strength={row['strength']}")
+    return meta
+
+
+def play(args, *, common=None):
+    out = args.out.resolve()
+    out.mkdir(parents=True)
+    scripts = out / "scripts"
+    pair.prepare(scripts, args.candidate, common=common)
+    config = copper.configuration(args.exe, args.data, args.seconds, [args.seed])
+    config.update(candidate=pair.fingerprint(args.candidate), civ=copper.digest(args.civ),
+                  opponent_civ=args.opponent_civ)
+    if common is not None:
+        config["common"] = pair.fingerprint(common)
+    copper.write(out / "config.json", config)
+    flags = ["--seed", str(args.seed), "--ai", "1", "--map-size", "Small", "--map-type", "Continental",
+             "--difficulty", "Medium", "--lobby", "181=Standard - Low", "--pt-rate", "44",
+             "--cheats", "none", "--personality", "balanced", "--engine", "classic_lua",
+             "--local-ai", "classic_alt", "--local-civ", str(args.civ.resolve()),
+             "--game-seconds", str(args.seconds), "--wall-timeout", "1800", "--sample-seconds", "30",
+             "--ai-trace", "--trace", str(out / "trace"), "--game-log", str(out / "game.log"),
+             "--report", str(out / "report.json"), "--checksum-trace", str(out / "ticks"),
+             "--dump-at", f"1000={out / 'opening'}"]
+    if args.opponent_civ:
+        flags += ["--opponent-civ", args.opponent_civ]
+    sim.STAGES.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=sim.STAGES, prefix="local-") as tmp, (out / "log").open("w") as log:
+        stage = sim.stage_tree(sim.data_tree(args.data), Path(tmp) / "stage")
+        subprocess.run(sim.command(args.exe.resolve(), stage, flags), env=copper.game_env(scripts),
+                       stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1900)
+    report = copper.read_result(out)
+    head, players, samples, _ = read(out / "game.log")
+    if int(head["seed"]) != args.seed or int(head["difficulty"]) != 1 or int(head["size"]) != 1:
+        raise ValueError("unexpected game setup")
+    for seat, expected in enumerate(("classic_alt", "classic_lua"), 1):
+        p = players[seat]
+        if (p["kind"], p["engine"], p["cheats"], p["personality"]) != ("computer", expected, "none", "balanced"):
+            raise ValueError(f"unexpected p{seat} controller {p}")
+        if initial(samples[seat][0]) != (500, 400, 630, 0, 0):
+            raise ValueError("unexpected resource preset")
+    if not players[1].get("upgrades", "").strip("-"):
+        raise ValueError("no civilization upgrades recorded")
+    if args.civ.resolve() == DEFAULT_CIV and set(players[1]["upgrades"].split(",")) != SPEARS:
+        raise ValueError(f"unexpected upgrades {players[1]['upgrades']}")
+    if report["game_ms"] < 30000 or not (out / "opening").is_file():
+        raise ValueError(f"game stopped during setup at {report['game_ms']}ms")
+    print(f"duration {report['game_ms']}ms")
+    meta = compare(out, args.reference)
+    if args.reference and not meta["same_enemy_civ"]:
+        raise ValueError(f"opponent drew {meta['enemy_civ']} instead of {meta['reference_enemy_civ']}, "
+                         "use --opponent-civ with the premade file name")
+    return meta
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
+    parser.add_argument("--data", default="build/data-root")
+    parser.add_argument("--seed", type=int, required=True)
+    parser.add_argument("--seconds", type=int, default=1800)
+    parser.add_argument("--civ", type=Path, default=DEFAULT_CIV)
+    parser.add_argument("--opponent-civ", help="premade opponent by file stem, e.g. 'Byzantine Rome'")
+    parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--reference", type=Path, help="compare to a two-player playtest log on the same map")
+    args = parser.parse_args()
+    if args.seconds < 30:
+        parser.error("choose at least 30 seconds")
+    play(args)
+
+
+if __name__ == "__main__":
+    main()

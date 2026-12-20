@@ -97,7 +97,11 @@ def read(path, notes=None):
         elif ev == "sample":
             samples[p].append((t, kv(rest)))
         elif ev == "civ":
-            players.setdefault(p, {})["civ"] = kv(rest).get("name", "-")
+            details = kv(rest)
+            player = players.setdefault(p, {})
+            player["civ"] = details.get("name", "-")
+            if "upgrades" in details:
+                player["upgrades"] = details["upgrades"]
         elif ev == "epoch":
             epochs[p][int(kv(rest)["to"])] = t
         elif ev == "end":
@@ -155,6 +159,8 @@ def main():
             reached = ", ".join(f"e{e} {t / 60000:.1f}m" for e, t in sorted(epochs[p].items())) or "none"
             color = colors.get(int(info["color"]), f"color {info['color']}") if info.get("color", "").isdigit() else "?"
             print(f"\np{p} {color} {who} civ={info.get('civ', '-')}: epochs {reached}")
+            if info.get("upgrades", "-") != "-":
+                print(f"  upgrades {info['upgrades']}")
             print("   min ep  cit boat idle  gather f/w/s/g/i  bld  army  bldg tow  stock f/w/s/g/i           income/min f/w/s/g/i  lost c/a/b by h/c")
             step = a.every * 60000
             next_t, window = 0.0, collections.Counter()

@@ -32,6 +32,8 @@ The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root.
 python3 -I tools/game_log.py --around 30 --every 0.5 --json build/playtest.json
 ```
 
+Use the [local-seat benchmark](CLASSIC_LOCAL_DUEL.md) to play Classic from the human slot with the same civilization purchases. The player and civilization events include the purchased upgrade keys for future comparisons.
+
 ## Screen ideas first
 
 Use the [short paired trials](CLASSIC_SCREEN.md) for new ideas. Start with two seeds and both seats, then check promising policies on four openings. Reserve the 16-seed, 150-minute benchmark on unused openings for final verification.

@@ -545,25 +545,34 @@ fn create_new(owner: &'static crate::sim_world::WorldCell, st: P, opt: P, l: &Lo
             continue;
         }
         let pl;
-        if kind == 0 {
-            while used.get(color as usize).copied().unwrap_or(false) {
+        let local_engine = if kind == 1 && super::records::options_player(l.slot.0).mIsLocal {
+            crate::sim_driver::driver::driver().and_then(|driver| driver.local_engine())
+        } else {
+            None
+        };
+        if kind == 0 || local_engine.is_some() {
+            // EE-SIM may run the local seat with an AI. Its name, color,
+            // map-generation slot and local player index stay the same.
+            let name = if local_engine.is_some() {
+                super::records::edit_state(st, |r| r.mLocalPlayer = player_id as i32);
+                super::global_objects::opt_player_name(l.slot.0)
+            } else {
+                while used.get(color as usize).copied().unwrap_or(false) {
+                    color += 1;
+                }
+                super::records::edit_options_player(l.slot.0, |r| r.mColor = color);
                 color += 1;
-            }
-            crate::gamecpp::records::edit_options_player(l.slot.0, |r| r.mColor = color);
-            color += 1;
-            super::wstr::resource(l.computer_name.0, IDS_COMPUTER as i32 as i64);
-            let computer = super::player_alloc::new(
-                owner,
-                super::player_alloc::NewKind::Computer,
-                l.computer_name.0,
-                player_id as u32,
-                sim_world,
-            );
+                super::wstr::resource(l.computer_name.0, IDS_COMPUTER as i32 as i64);
+                l.computer_name.0
+            };
+            let computer =
+                super::player_alloc::new(owner, super::player_alloc::NewKind::Computer, name, player_id, sim_world);
             let seed = super::records::user_interface().seed() as i64;
             // (the C++'s `unsigned long` arguments and result)
             let seat = crate::gamecpp::records::options_player(l.slot.0);
             let [engine, seed, slot, id] =
-                [seat.mEngine as i64, seed, i as i64, player_id as i64].map(|v| v as u32 as u64);
+                [local_engine.map_or(seat.mEngine as i64, i64::from), seed, i as i64, player_id as i64]
+                    .map(|v| v as u32 as u64);
             let choice =
                 crate::cp_engine::ee_cp_engine_resolve(&sim_world.shared.log, engine, seed, slot, id) as u32 as i64;
             let cp = ee_sim::ai::CpHandle::resolve(sim_world, computer as u64).expect("new computer player");

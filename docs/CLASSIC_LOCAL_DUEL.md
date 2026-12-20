@@ -1,0 +1,73 @@
+# Classic in a playtest seat
+
+This comparison answers how Classic would use the same start as a player. The simulator keeps the local slot, color, starting units and map generation order. Its controller is a second copy of Classic. Only that copy sees a supplied overlay. One ordinary Classic opponent plays from slot two. Both can lose. The usual simulator setup with an idle allied human remains available for other benchmarks.
+
+## Reproduce the opening
+
+Build the release simulator and run the following from the checkout root. Use a fresh output directory for each run. A playtest log is optional. Keep it private because chat and local notes can appear in it.
+
+```sh
+cargo build --release --locked -p ee_game --bin ee-sim -j 1
+python3 -I tools/classic_ai/local_duel.py build/sim/local-control \
+  --seed 256558855 --seconds 5310 --opponent-civ "Byzantine Rome" \
+  --reference "$HOME/game-1.log"
+```
+
+The default trial uses Small Continental, Medium, Standard Low resources, five citizens per player, Prehistoric through Space, Very Fast, physics rate 44 and balanced personalities with cheats disabled. Classic retains its usual visibility settings. Check the starting stock of 500 food, 400 wood, 630 stone and no metals in each seat. The first sample is at 56 ms. Matching a seed alone is insufficient when the player count or the resource preset changes.
+
+The [civilization file](../tools/classic_ai/pilots/expansion_spears.civ) buys Expansionism plus attack, hit points, armor, speed, build time and cost for melee spearmen. The game validates the list and charges the normal budget, leaving five points. Use `--civ PATH` for another keyed civilization and `--candidate DIR` for a directory of replacement Classic modules. Keep the simulator, game data, switches and seed identical within a pair.
+
+The simulator flags are `--local-ai ENGINE` and optionally `--local-civ PATH` on a fresh random map. The ordinary `--ai` count excludes the local seat. For a duel, `--opponent-civ` selects a built-in computer civilization by file stem. This consumes the usual random draw and sends the selected file through the same purchase path. Switching the human to an AI can otherwise change the opponent’s civilization even with identical spawn positions. Use `--game-log PATH` to write playtest events for a single game. Player and civilization events now include purchased upgrade keys. Older logs can identify a custom civilization only by name. For the reference above the player supplied the perk selection. The old log itself cannot confirm whether the last five points went unused.
+
+## Read a trial
+
+- `economy.csv` aligns the local seat, opponent and both reference players every 30 seconds up to the last common sample. Each row retains the actual millisecond timestamp. A partial final interval at game end is excluded.
+- `gathered` sums credited income across the five resources. Starting stock and unspent balances are separate. `economy` adds current stock to the game’s class value of surviving assets. Check both. Repeatedly spending on replacements can leave little of a high income.
+- `workers` counts land citizens. Boats have their own column. `working` counts units with gathering orders. Compare the resource split, losses, towers, army, strength and enemy progress along with Bronze timing.
+- `gatherer_minutes` estimates time spent on gathering orders. Multiply each interval by the average of its two sampled counts and sum those products. `income_per_gatherer_minute` divides credited income by that estimate. Walking, deposit trips and waiting can all count as having a gathering order. Short intervals can include income carried over from an earlier trip.
+- `economy.json` records the town locations, civilizations and epoch times. The comparator checks the map, seed, controller settings of the opponent, opening tick, resource split and any available first capital, opponent site scan and purchased upgrades for both seats. An opponent civilization mismatch fails the command.
+- `config.json`, `scripts/`, `opening`, `game.log`, `report.json`, `ticks` and `trace` keep the evidence needed to reproduce and diagnose the run. The playtest's chat is excluded from the comparison files.
+
+This is a new match. The opponent can react differently as soon as the AI chooses its own orders. The human game is a performance target. Use same-seed comparisons against unchanged Classic to measure the effect of a policy, then try other maps before changing the general default.
+
+## Compare two openings across maps
+
+Use one control and one candidate per seed. Both play slot one from Prehistoric, since a Copper checkpoint would omit the choices under test. A specific seat and civilization are the subject of this comparison. For the ordinary two-seat tournament see [the screening protocol](CLASSIC_SCREEN.md).
+
+Use a fresh output directory. The following example tests an experimental Classic directory against the working tree. After an opening ships, pass the old modules with `--control` and omit `--candidate` to use the new default as the candidate. Either way the opponent uses the working tree throughout.
+
+```sh
+export EE_AI_EXP=deposits,spending
+python3 -I tools/classic_ai/local_bank.py build/sim/openings \
+  --seeds 35 38 57 63 --candidate build/sim/experiment/classic_lua \
+  --seconds 2700 --jobs 2
+python3 -I tools/classic_ai/local_bank.py build/sim/openings \
+  --seeds 35 38 57 63 --report-only --at-seconds 1800
+```
+
+The runner checks the executable, data hashes, simulation switches, purchases, starting towns and opponent civilization within each pair. It compares the staged Lua hashes to reject changed opponents or identical local trials. Each game has its own staged data and output directory. Use `--jobs` to bound the number running at once. The unit prices come from the checkout’s `data/db/dbtechtree.csv`, so use the same database when regenerating reports.
+
+- `positions.csv` uses the last complete 30-second interval shared by both games on the seed. `--at-seconds 1800` caps the window at 30 minutes and writes `positions-1800.csv`. The `seconds` column gives the actual comparison window. Outcomes, end times and epoch timestamps always refer to the entire match.
+- `lost_land` and `lost_boats` split the worker count. The runner checks both worker and army death totals against the log samples. Building losses can include refunded, abandoned foundations. Use the build and death traces before attributing them to an attacker.
+- `military_exchange` is enemy military replacement cost less local military replacement cost. `net` subtracts worker, support and military replacement costs from income. `net_advantage` is the local net less the opponent’s net. These values use list prices, including for discounted spearmen. They exclude buildings, downtime and foregone production. Check remaining army, strength, income and worker losses as well.
+- `cap` means time ran out with the game still in progress. A resource or army lead at the cap does not award a win.
+
+## Isolate the berry drop-off
+
+```sh
+python3 -I tools/classic_ai/forage_probe.py build/sim/berry-placements --jobs 2
+```
+
+The [fixture](../tools/classic_ai/pilots/forage.lua) holds the other player idle. Six workers start on the same bush at (79,79) at three minutes, after constructing one Town Center. Only its location varies. The probe checks six gatherers, two buildings, the destination of each 15-food deposit, worker losses and total credited food. Movement counts changes in sampled tile position about once a second. Per-minute output comes from complete intervals between deposits by the same worker. The credit totals also include partial cycles at the boundaries.
+
+The five placements produced these results between minutes 5 and 40. The two edge placements had no observed tile changes across 12,318 worker samples each.
+
+| Town Center | Tile | Tile changes | Mean cycle, seconds | Food/min for six | Food credited |
+|---|---|---:|---:|---:|---:|
+| By the iron | 80,75 | 324 | 142.24 | 37.96 | 1,350 |
+| One-tile gap | 77,76 | 93 | 133.68 | 40.40 | 1,470 |
+| Corner | 77,77 | 81 | 133.26 | 40.52 | 1,470 |
+| North edge | 79,77 | 0 | 129.47 | 41.71 | 1,530 |
+| West edge | 77,79 | 0 | 129.47 | 41.71 | 1,530 |
+
+At the west edge, the player’s placement, the six gatherers delivered food 9.9% faster than at the iron site and 2.9% faster than at the corner. A full game also changes crew size, food sources, enemy activity and technological improvements. This experiment isolates only the effect of that drop-off.

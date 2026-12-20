@@ -1,0 +1,91 @@
+"""Local-seat coverage without an installed game or a private log."""
+from contextlib import redirect_stdout
+import io
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_duel as duel
+
+
+def example():
+    rows = [
+        "EE-GAME 0 p0 start map=Continental size=1 difficulty=1 players=3 seed=7 local=1",
+        "EE-GAME 0 p1 player kind=computer civ=- engine=classic_alt",
+        "EE-GAME 0 p2 player kind=computer civ=Rome engine=classic_lua personality=balanced cheats=none",
+        "EE-AI 56 p2 next next.sites claimed=2 0:4:1:6:0:5:0:0:0 | f=500",
+        "EE-GAME 1200 p1 order verb=train target=33:b_capitol:p1@12,34 class=citizen",
+        "EE-GAME 30000 p1 civ name=Custom upgrades=x,y",
+        "EE-GAME 30000 p1 epoch to=1",
+    ]
+    for ms in (56, 30000, 60032, 64600):
+        for seat in (1, 2):
+            rows.append(f"EE-GAME {ms} p{seat} sample epoch=0 citizens=7 boats=1 idle=0 gather=3/1/1/0/1 "
+                        "army=1 buildings=3 towers=2 stock=500/400/630/0/0 got=5/4/3/2/1 lost=1/2/0 "
+                        "value=42 strength=7 result=0")
+    return "\n".join([*rows, "EE-GAME 64600 p0 end", ""])
+
+
+class LocalDuelTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.out = Path(tmp.name)
+        self.reference = self.out / "old.log"
+        self.reference.write_text(example().replace(" upgrades=x,y", ""))
+        self.log = self.out / "game.log"
+        self.log.write_text(example())
+        (self.out / "opening").write_text("TOWN 1 1 units=1 hull=12,34 \nTOWN 2 2 units=1 hull=55,66 \n")
+
+    def test_cumulative_deposits_exclude_starting_stock_and_final_partial_interval(self):
+        _, players, samples, epochs = duel.read(self.log)
+        self.assertEqual(players[1]["upgrades"], "x,y")
+        self.assertEqual(epochs[1][1], 30000)
+        self.assertEqual(len(samples[1]), 3)
+        row = samples[1][2]
+        self.assertEqual([row[r] for r in duel.RESOURCES], [15, 12, 9, 6, 3])
+        self.assertEqual((row["gathered"], row["stock"], row["workers"], row["working"]), (45, 1530, 6, 6))
+        self.assertEqual((row["economy"], row["gather_food"]), (1572, 3))
+        self.assertEqual((row["lost_citizens"], row["lost_army"]), (3, 6))
+        self.assertIsNone(samples[1][0]["income_per_gatherer_minute"])
+        self.assertEqual((row["gatherer_minutes"], row["income_per_gatherer_minute"]), (5.998, 7.503))
+
+    def test_legacy_reference_checks_sites_without_fabricating_perks(self):
+        with redirect_stdout(io.StringIO()):
+            meta = duel.compare(self.out, self.reference)
+        self.assertTrue(meta["checked_capital"] and meta["checked_sites"] and meta["same_enemy_civ"])
+        self.assertFalse(meta["checked_upgrades"])
+        self.assertEqual(meta["last_seconds"], 60)
+        self.assertEqual(len((self.out / "economy.csv").read_text().splitlines()), 13)
+
+    def test_reject_unmatched_reference(self):
+        for before, after, why in [
+                ("seed=7", "seed=8", "settings"),
+                ("500/400/630", "400/500/630", "stock"),
+                ("p1@12,34", "p1@34,12", "town"),
+                ("claimed=2", "claimed=1", "sites"),
+                ("upgrades=x,y", "upgrades=x,z", "upgrades"),
+                ("personality=balanced", "personality=other", "personality"),
+                ("EE-GAME 56", "EE-GAME 62", "tick")]:
+            with self.subTest(why=why):
+                self.reference.write_text(example().replace(before, after))
+                with self.assertRaisesRegex(ValueError, why):
+                    duel.compare(self.out, self.reference)
+
+    def test_incomplete_samples_break_comparison(self):
+        for broken in (example().replace("30000 p1 sample", "30000 p1 missing"),
+                       example().replace("60032", "90032").replace("64600", "94600")):
+            self.log.write_text(broken)
+            with self.assertRaisesRegex(ValueError, "sample"):
+                duel.read(self.log)
+
+    def test_reject_same_enemy_name_with_a_different_purchase(self):
+        self.reference.write_text(example() + "EE-GAME 64600 p2 civ name=Rome upgrades=other\n")
+        with self.assertRaisesRegex(ValueError, "p2 upgrades"):
+            duel.compare(self.out, self.reference)
+
+
+if __name__ == "__main__":
+    unittest.main()

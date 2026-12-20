@@ -493,7 +493,7 @@ impl VictoryCheck {
                 }
                 Phase::Check(_) => {
                     if self.result == 0 {
-                        if !self.human {
+                        if !self.human && !world.defeat_guard.computer_match {
                             self.result = 1;
                         } else if self.input.enabled && teams_ffi::count_in(world) == 1 {
                             self.result = 2;

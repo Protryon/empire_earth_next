@@ -35,6 +35,21 @@ def prices(tree=TREE):
     return costs
 
 
+def charge(side, name, costs):
+    """Charge one traced loss at the tech tree's listed replacement price."""
+    if name == "pathpoint":
+        return
+    if not costs.get(name):
+        raise ValueError(f"missing or ambiguous replacement cost for {name}")
+    if name in ("citizen", "boat"):
+        kind = "worker"
+    elif name in ("priest", "prophet", "emissary"):
+        kind = "support"
+    else:
+        kind = "military"
+    side[kind] += costs[name]
+
+
 def inspect(lines, end, costs):
     sides = {2: Counter(), 3: Counter()}
     for line in lines:
@@ -47,18 +62,7 @@ def inspect(lines, end, costs):
             side["income"] += sum(map(int, income[1].split("/")))
             side["samples"] += 1
         elif death := DEATH.match(msg):
-            name = death[1]
-            if name == "pathpoint":
-                continue
-            if not costs.get(name):
-                raise ValueError(f"missing or ambiguous replacement cost for {name}")
-            if name in ("citizen", "boat"):
-                kind = "worker"
-            elif name in ("priest", "prophet", "emissary"):
-                kind = "support"
-            else:
-                kind = "military"
-            side[kind] += costs[name]
+            charge(side, death[1], costs)
     for side in sides.values():
         if not side["samples"]:
             raise ValueError("missing income samples")

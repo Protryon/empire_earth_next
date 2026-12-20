@@ -20,6 +20,9 @@ use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUni
 pub struct ComputerPlayer {
     pub fields: EeCpFields,
     pub objects: EeCpObjects,
+    /// Lobby choice consumed on the first AI turn. Saves already carry
+    /// the resulting civilization and purchased upgrades.
+    pub starting_civilization: Option<&'static [u8]>,
 }
 
 impl ComputerPlayer {

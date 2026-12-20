@@ -87,6 +87,36 @@ fn a_games_line() {
 }
 
 #[test]
+fn a_local_ai_keeps_real_opponents_and_requires_a_new_game() {
+    let parse = |args: &[&str]| {
+        let (mut o, mut p) = (Options::default(), Process::default());
+        let result = parse_command_line(&s(args), &mut o, &mut p, &mut |_| Ok(()), &mut |_| {});
+        (result, o, p)
+    };
+    let (result, game, process) =
+        parse(&["--ai", "1", "--local-civ", "spears.civ", "--local-ai", "classic", "--game-log", "trial.log"]);
+    assert_eq!(result, Command::Run);
+    assert_eq!(game.computers, 1);
+    assert!(!game.human_out && !game.no_human_defeat);
+    assert_eq!(game.local_ai, "classic");
+    assert_eq!(game.local_civ, absolute("spears.civ"));
+    assert_eq!(process.game_log, absolute("trial.log"));
+    let (result, game, _) = parse(&["--opponent-civ", "Byzantine Rome", "--local-ai", "classic", "--ai", "1"]);
+    assert_eq!(result, Command::Run);
+    assert_eq!(game.opponent_civ, "Byzantine Rome");
+    for bad in [
+        &["--opponent-civ", "Byzantine Rome", "--ai", "1"][..],
+        &["--opponent-civ", "Byzantine Rome", "--local-ai", "classic", "--ai", "2"],
+        &["--opponent-civ", "unlisted", "--local-ai", "classic", "--ai", "1"],
+    ] {
+        assert!(matches!(parse(bad).0, Command::Bad(_, 64)));
+    }
+    assert!(matches!(parse(&["--local-civ", "a.civ"]).0, Command::Bad(_, 64)));
+    assert!(matches!(parse(&["--local-ai", "classic", "--load-save", "a.sav"]).0, Command::Bad(_, 64)));
+    assert!(matches!(parse(&["--games", "list", "--game-log", "one.log"]).0, Command::Bad(_, 64)));
+}
+
+#[test]
 fn the_command_line() {
     let mut o = Options::default();
     let mut p = Process::default();

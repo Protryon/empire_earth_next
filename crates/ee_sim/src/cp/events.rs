@@ -427,6 +427,15 @@ pub fn civilizations(epoch: i32, waterless: bool, space: bool) -> Vec<usize> {
     out
 }
 
+/// Resolve only built-in computer choices, never an arbitrary file name.
+pub fn named_civilization(name: &str) -> Option<&'static [u8]> {
+    CP_CIVILIZATIONS
+        .iter()
+        .map(|file| file.trim_end_matches('\0'))
+        .find(|file| file.eq_ignore_ascii_case(name))
+        .map(str::as_bytes)
+}
+
 /// `ChooseCivilization`'s pick: a random fitting civilization (None: none, or no epoch).
 pub fn choose_civilization(
     random: &ee_base::random::RandomStream,

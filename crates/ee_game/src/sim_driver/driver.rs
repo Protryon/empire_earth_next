@@ -478,10 +478,9 @@ impl Driver {
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
         let Some(w) = ee_sim::world::WorldView::from_world(sim_world) else { return s };
         let count = w.num_players() as usize;
-        let current = w.current_player_index();
         for (i, epoch) in crate::game_log::player_epochs(&w, count, sim_world).into_iter().enumerate().skip(1) {
             let Some(player) = w.player(i) else { continue };
-            s.players.push(sample_player(&*self.game, &player, i, i as i64 == current, epoch, sim_world));
+            s.players.push(sample_player(&*self.game, &player, i, player.player().is_human(), epoch, sim_world));
         }
         s
     }
@@ -933,6 +932,16 @@ impl Driver {
         self.note(&format!("LOBBY {label}: control {control} = {index} '{}'", lines[index]));
     }
 
+    pub(crate) fn game_log(&self) -> Option<&str> {
+        (!self.process.game_log.is_empty()).then_some(&self.process.game_log)
+    }
+
+    /// Keep the local slot in the lobby and in map generation. Only its controller changes.
+    pub(crate) fn local_engine(&self) -> Option<i32> {
+        let name = self.opt().local_ai.clone();
+        (!name.is_empty()).then(|| self.game.engine_choice(&name))
+    }
+
     fn set_up_lobby(&self, session_cell: &crate::sim_world::WorldCell) {
         let options = self.opt().clone();
         let n = options.computers;
@@ -955,6 +964,11 @@ impl Driver {
             }
             Err(format!("--engine: '{name}' is no engine ({known}{})", if ids.is_empty() { "" } else { ", next" }))
         };
+        if !options.local_ai.is_empty() {
+            if let Err(e) = choice(&options.local_ai) {
+                self.fail(&e);
+            }
+        }
         let list = match lobby::lobby_options(&options, &mut choice) {
             Ok(l) => l,
             Err(e) => self.fail(&e),
@@ -1420,7 +1434,16 @@ impl Driver {
             // the idle human as the harness's civilization pre-empt leaves it, out of the fighting unless
             // --keep-human
             if let Some((owner, view)) = scope.owner.zip(scope.view()) {
-                session_cell.command(|sim_world| self.game.prepare_human(owner, view, options.human_out, sim_world));
+                if !options.local_ai.is_empty() {
+                    let result = session_cell.command(|world| self.game.prepare_local_ai(owner, view, &options, world));
+                    match result {
+                        Ok(description) => self.note(&description),
+                        Err(error) => self.fail(&error),
+                    }
+                } else {
+                    session_cell
+                        .command(|sim_world| self.game.prepare_human(owner, view, options.human_out, sim_world));
+                }
             }
             lock(&self.run).results = vec![0; count];
         }

@@ -130,6 +130,21 @@ fn alone_and_victory_disabled_follow_different_paths() {
 }
 
 #[test]
+fn computer_match_uses_team_victory_and_allows_local_defeat() {
+    let mut world = game();
+    seat(&mut world, 1).kind.mKind = EeUnitsPlayerKindTag::Computer;
+    world.defeat_guard.computer_match = true;
+    let settings = VictoryInput { local: PlayerId::new(1), ..input() };
+    assert_eq!(finish(&mut VictoryCheck::new(settings), &mut world), (0, vec![]));
+    seat(&mut world, 1).saved.mEndOfGameCount = 0;
+    assert_eq!(finish(&mut VictoryCheck::new(settings), &mut world), (2, vec![1, 2]));
+    assert_eq!(seat(&mut world, 1).saved.mGameResult, 2);
+    assert_eq!(seat(&mut world, 2).saved.mGameResult, 1);
+    world.defeat_guard.begin_report(&Default::default());
+    assert!(!world.defeat_guard.computer_match);
+}
+
+#[test]
 fn local_defeat_guard_preserves_the_seat_and_the_result() {
     let mut world = game();
     world.defeat_guard.configure(true);

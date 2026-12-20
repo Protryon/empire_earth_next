@@ -88,8 +88,36 @@ fn civilization(owner: &dyn ee_sim::world::game_hooks::GameWorld, p: &PlayerView
     narrow(&civ_name(owner, p.handle() as P, sim_world))
 }
 
+/// The custom civilization's display name alone cannot reproduce a playtest.
+fn upgrades(p: &PlayerView, world: &ee_sim::World) -> String {
+    let table = world.tech().civ_tables();
+    let rules = &world.data().rules;
+    let keys: Vec<_> = p
+        .player()
+        .civilization
+        .mPurchasedUpgrades
+        .as_slice()
+        .iter()
+        .map(|&id| {
+            table.upgrade_key(rules, id).map_or_else(|| id.to_string(), |key| narrow(&String::from_utf8_lossy(&key)))
+        })
+        .collect();
+    if keys.is_empty() {
+        "-".into()
+    } else {
+        keys.join(",")
+    }
+}
+
 fn open(l: &mut Writer<'_>) {
     close(l);
+    if let Some(driver) = crate::sim_driver::driver::driver() {
+        if let Some(path) = driver.game_log() {
+            let file = std::fs::File::create(path).unwrap_or_else(|e| driver.fail(&format!("--game-log {path}: {e}")));
+            l.open(file);
+        }
+        return;
+    }
     let Some(root) = wanted() else {
         return; // off, or the headless simulation (its own report and trace)
     };
@@ -131,7 +159,7 @@ fn write_header(
         sim_world.ai_game_seed(),
         world.current_player_index()
     ));
-    l.state.civ = vec![String::new(); EE_GAME_LOG_MAX_PLAYERS];
+    l.state.civ = vec![Default::default(); EE_GAME_LOG_MAX_PLAYERS];
     for i in 1..world.num_players() as usize {
         let Some(p) = world.in_arena(sim_world).player(i) else { continue };
         let pl = p.handle() as P;
@@ -160,9 +188,10 @@ fn write_header(
             ("-".to_string(), "-".to_string())
         };
         let civ = civ_name(owner, pl, sim_world);
+        let perks = upgrades(&p, sim_world);
         // color: the dbcolortable row (tools/game_log.py names it from the data); rgb its colour
         l.write(&format!(
-            "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={}\n",
+            "EE-GAME 0 p{i} player kind={kind} name={} color={} rgb={:.2}/{:.2}/{:.2} civ={} personality={} cheats={} engine={} upgrades={perks}\n",
             narrow(&String::from_utf8_lossy(&crate::gamecpp::player_name(pl, sim_world))),
             ee_data::tables::find_player_color(
                 crate::gamecpp::pcolor(pl, sim_world)[0],
@@ -178,7 +207,7 @@ fn write_header(
             engine
         ));
         if i < EE_GAME_LOG_MAX_PLAYERS {
-            l.state.civ[i] = narrow(&civ);
+            l.state.civ[i] = (narrow(&civ), p.player().civilization.mPurchasedUpgrades.as_slice().to_vec());
         }
     }
 }
@@ -267,10 +296,11 @@ fn sample(
     for (i, &epoch) in epochs.iter().enumerate().skip(1) {
         let Some(p) = world.in_arena(sim_world).player(i) else { continue };
         let civ = civilization(owner, &p, sim_world);
-        if civ != l.state.civ[i] {
+        let purchases = p.player().civilization.mPurchasedUpgrades.as_slice();
+        if civ != l.state.civ[i].0 || purchases != l.state.civ[i].1 {
             // chosen after the start (the civilization screen opens in the game)
-            l.write(&format!("EE-GAME {time} p{i} civ name={civ}\n"));
-            l.state.civ[i] = civ;
+            l.write(&format!("EE-GAME {time} p{i} civ name={civ} upgrades={}\n", upgrades(&p, sim_world)));
+            l.state.civ[i] = (civ, purchases.to_vec());
         }
         let mut c = Counts::default();
         let mut strength = 0i32;

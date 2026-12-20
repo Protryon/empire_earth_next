@@ -1559,7 +1559,14 @@ impl<'t> Update<'t> {
             self.start = ops::Start::Bonus;
             if let Some(map) = ops::CivilizationMap::for_new_game(world, player) {
                 let scope = Scope::event(world, &self.cp, cpev::CHOOSE_CIVILIZATION);
-                let file = super::events::choose_civilization(&self.cp.ctx.random, map.epoch, map.waterless, map.space);
+                // Keep the normal random draw even when the lobby names
+                // a premade opponent for a playtest comparison.
+                let draw = super::events::choose_civilization(&self.cp.ctx.random, map.epoch, map.waterless, map.space);
+                let file = world
+                    .player_by_handle_mut(player)
+                    .and_then(|p| p.computer_mut())
+                    .and_then(|cp| cp.starting_civilization.take())
+                    .or(draw);
                 self.choice = Some(CivilizationChoice { scope, file });
                 if let Some(path) = file {
                     return Some(ops::TurnAction::Civilization(path));

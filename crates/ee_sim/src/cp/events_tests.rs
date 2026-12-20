@@ -198,6 +198,9 @@ fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
 
 #[test]
 fn civilizations_by_epoch() {
+    assert_eq!(named_civilization("Byzantine Rome"), Some(b"Byzantine Rome".as_slice()));
+    assert_eq!(named_civilization("byzantine rome"), Some(b"Byzantine Rome".as_slice()));
+    assert_eq!(named_civilization("../Rome"), None);
     assert_eq!(civilizations(0, false, false), vec![0, 1, 2, 3, 4, 5]);
     assert_eq!(civilizations(0, true, false), vec![0, 3, 4, 5]);
     assert_eq!(civilizations(8, false, false), vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
