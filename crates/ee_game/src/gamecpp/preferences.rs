@@ -225,18 +225,37 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
     }
 }
 
-/// `EESetTextureResolution`: the texture manager's pack.
+/// `EESetTextureResolution`: the texture manager's pack (and the pack log's, `EE_TEXTURE_PACK_LOG`).
 pub fn apply_texture_resolution(resolution: i32) {
     let (directory, shift, drop) = texture_pack(resolution);
     super::texture_manager::set_pack(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
+    ee_render::renderer::texture_pack_log::set_pack(&resolution_texture_pack(resolution));
+}
+
+/// The texture pack of a texture resolution (0, 2 or 4: [`texture_pack`]).
+pub(crate) fn resolution_texture_pack(resolution: i32) -> ee_render::renderer::texture_files::TexturePack {
+    let (directory, shift, drop) = texture_pack(resolution);
+    let mut pack = ee_render::renderer::texture_files::TexturePack::default();
+    pack.set(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
+    pack
 }
 
 /// The texture pack the settings' resolution asks for: the one a texture manager starts with.
 pub(crate) fn settings_texture_pack() -> ee_render::renderer::texture_files::TexturePack {
-    let (directory, shift, drop) = texture_pack(gobj::with_settings(|live| live.mTextureResolution));
-    let mut pack = ee_render::renderer::texture_files::TexturePack::default();
-    pack.set(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
-    pack
+    resolution_texture_pack(gobj::with_settings(|live| live.mTextureResolution))
+}
+
+/// A `textures\<name>` picture read outside the texture manager (the mouse pointer, the mini map's flare): the pack's
+/// file (`textures-4x\<name>`, exactly that name on the data path) while the settings' pack is on and has it. None
+/// otherwise: the caller reads the original. The picture's logical size is the original's (docs/DATA_FORMATS.md
+/// "Texture packs"): a caller that measures it must measure in logical pixels, not the file's.
+#[cfg(not(test))]
+pub(crate) fn pack_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
+    let packed = settings_texture_pack().enabled_pack_name(name.as_bytes())?;
+    let packed = std::str::from_utf8(&packed).ok()?;
+    let packed = packed.strip_suffix(".png").or_else(|| packed.strip_suffix(".PNG")).unwrap_or(packed);
+    let path = super::startup::data_path();
+    ee_render::openformats::find::find_texture_in_path(path.as_deref(), packed.as_bytes()).ok()
 }
 
 /// `EEApplyPortSettings`: the port's settings to the camera, the renderer and the mixer.

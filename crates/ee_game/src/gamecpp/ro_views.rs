@@ -316,7 +316,13 @@ pub(crate) fn pass_texture_png(name: &str, packed: bool) -> Option<ee_base::png:
 pub(crate) fn sky_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
     let stem = name.rsplit(['\\', '/']).next().unwrap_or(name);
     let bytes = std::fs::read(format!("Data/Textures/{stem}.png")).ok()?;
-    ee_base::png::png_to_texture(&[&bytes]).ok()
+    let png = ee_base::png::png_to_texture(&[&bytes]).ok()?;
+    ee_render::renderer::texture_pack_log::original(
+        "the sky's fallback",
+        format!("textures\\{stem}").as_bytes(),
+        ee_render::renderer::texture_pack_log::pack_file_on_disk,
+    );
+    Some(png)
 }
 
 /// The wgpu renderer's sky this frame (docs/progress/renderer-simplification-plan.md R3.1): the

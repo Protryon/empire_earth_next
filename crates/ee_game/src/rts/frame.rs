@@ -187,13 +187,7 @@ pub fn draw_pointer(g: &mut System, pointer: Option<Pointer>) {
 /// the original.
 #[cfg(not(test))]
 fn pointer_png(name: &str) -> Option<ee_base::png::PngTexture> {
-    let pack = crate::gamecpp::preferences::settings_texture_pack();
-    if let Some(packed) = pack.enabled_pack_name(name.as_bytes()) {
-        if let Some(texture) = std::str::from_utf8(&packed).ok().and_then(original_pointer_png) {
-            return Some(texture);
-        }
-    }
-    original_pointer_png(name)
+    crate::gamecpp::preferences::pack_texture_png(name).or_else(|| original_pointer_png(name))
 }
 
 #[cfg(not(test))]

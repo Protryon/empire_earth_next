@@ -185,7 +185,13 @@ fn read_texture_fallback(name: &str) -> Option<ee_base::png::PngTexture> {
     let lower = stem.to_ascii_lowercase();
     let base = lower.strip_suffix(".png").unwrap_or(&lower);
     let bytes = std::fs::read(format!("Data/Textures/{base}.png")).ok()?;
-    ee_base::png::png_to_texture(&[&bytes]).ok()
+    let png = ee_base::png::png_to_texture(&[&bytes]).ok()?;
+    super::texture_pack_log::original(
+        "the renderer's fallback",
+        format!("textures\\{base}").as_bytes(),
+        super::texture_pack_log::pack_file_on_disk,
+    );
+    Some(png)
 }
 
 impl Textures {

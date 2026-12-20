@@ -48,6 +48,7 @@ mod terrain_visible_golden;
 pub mod terrain_volume;
 pub mod terrain_water;
 pub mod texture_files;
+pub mod texture_pack_log;
 pub mod textures;
 pub mod water;
 pub mod world2d;
