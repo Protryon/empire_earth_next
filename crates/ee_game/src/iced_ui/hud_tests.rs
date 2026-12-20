@@ -511,6 +511,53 @@ fn simulator_hover_renders_and_clears_the_help_strip() {
     assert!(render_screen_rgba(&screen) == initial);
 }
 
+/// The portraits of a large selection reach under the help strip: its backdrop must darken them too.
+#[test]
+fn the_help_strip_covers_the_portraits_of_a_large_selection() {
+    let sim_world = &mut ee_sim::World::new();
+    theme::load_test_fonts();
+    let mut host = FakeHudHost::with_unit_selected();
+    host.visible_ctls.insert(CTL_UNIT_ICON_BAR);
+    let mut assets = Assets::synthetic();
+    let tables = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let bar = tables.controls.into_iter().find(|c| c.index == CTL_UNIT_ICON_BAR).unwrap();
+    assets.sprites.insert(bar.normal.clone().expect("the portrait frame"), image::Handle::from_rgba(1, 1, vec![0; 4]));
+    assets.db.controls.push(bar);
+    let mut snap = Snapshot::read_with_db(&mut host, &assets.db, sim_world);
+    let white = image::Handle::from_rgba(1, 1, vec![255; 4]);
+    assets.button_cache.lock().unwrap().handles.insert(0, Some(white));
+    snap.unit_icon_bar = UnitIconBarSnapshot {
+        icon_w: 36.0,
+        icon_h: 36.0,
+        spacing: 1.0,
+        slots: (0..20).map(|_| LiveUnitIcon { button_id: 0, health: 1.0, marked: false }).collect(),
+    };
+    let mut screen = HudScreen::new(assets, snap);
+    let p = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
+    let plain = render_screen_rgba(&screen);
+    screen.set_pointer(p, true, DESIGN, 10);
+    screen.set_pointer(p, true, DESIGN, 11);
+    let help = screen.button_help.clone().unwrap();
+    let def = &screen.assets.db.controls[screen.ctl_by_index[&CTL_HELP_INFO]];
+    let strip = screen.control_rect(def, &help, DESIGN);
+    let hovered = render_screen_rgba(&screen);
+    // the portraits' lower part, to the right of the short text
+    let y = strip.y as usize + 4;
+    let mut portraits = 0;
+    for x in (strip.x + 100.0) as usize..(strip.x + strip.width) as usize - 1 {
+        let at = (y * DESIGN.width as usize + x) * 4;
+        if plain[at] > 200 {
+            portraits += 1;
+            assert!(hovered[at] < 100, "x {x}: {} stayed {}", plain[at], hovered[at]);
+        }
+    }
+    assert!(portraits > 0, "no bright portrait under the strip {strip:?}");
+}
+
 // =====================================================================================================================
 // Level 3: Deterministic iced_tiny_skia Pixel Goldens
 // =====================================================================================================================
