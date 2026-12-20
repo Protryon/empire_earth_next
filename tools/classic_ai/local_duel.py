@@ -9,6 +9,7 @@ import csv
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -223,7 +224,33 @@ def verify_checkpoints(args, src, report, checkpoints):
         print(f"checkpoint {at}ms matched {ticks} ticks through {report['game_ms']}ms")
 
 
-def play(args, *, common=None, verify_at=()):
+def reuse_game(out, config, previous):
+    """Copy a completed match with the same inputs and regenerate its measurements."""
+    files = ("game.log", "log", "opening", "report.json", "ticks", "trace")
+    for folder in previous:
+        if not (folder / "economy.json").is_file() or not all((folder / f).is_file() for f in files):
+            continue
+        if json.loads((folder / "config.json").read_text()) != config:
+            continue
+        old, new = folder / "scripts", out / "scripts"
+        if any((old / f).read_bytes() != (new / f).read_bytes() for f in ("ais.json", "sources.json")):
+            continue
+        if pair.fingerprint(old) != pair.fingerprint(new):
+            continue
+        report = copper.read_result(folder)
+        if report["outcome"] == "time-cap":
+            if not 0 <= report["game_ms"] - config["seconds"] * 1000 < 1000:
+                raise ValueError(f"unexpected time cap in {folder}")
+        elif report["outcome"] != "game-end":
+            raise ValueError(f"unexpected outcome in {folder}")
+        for f in files:
+            shutil.copyfile(folder / f, out / f)
+        print(f"Reused {folder} for {out}", flush=True)
+        return report
+    return None
+
+
+def play(args, *, common=None, verify_at=(), reuse=()):
     out = args.out.resolve()
     out.mkdir(parents=True)
     scripts = out / "scripts"
@@ -237,7 +264,9 @@ def play(args, *, common=None, verify_at=()):
     if checkpoints:
         config["verify_at_ms"] = verify_at
     copper.write(out / "config.json", config)
-    report = simulate(args, out, scripts, checkpoints=checkpoints)
+    report = None if checkpoints else reuse_game(out, config, reuse)
+    if report is None:
+        report = simulate(args, out, scripts, checkpoints=checkpoints)
     if args.local_player_limits:
         check_player_limits(out / "game.log")
     head, players, samples, _ = read(out / "game.log")

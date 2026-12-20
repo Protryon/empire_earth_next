@@ -128,6 +128,41 @@ class LocalDuelTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 duel.check_player_limits(self.log)
 
+    def test_reuse_requires_a_complete_match_with_identical_inputs(self):
+        previous = self.out / "old"
+        config = dict(seconds=60, seeds=[7], exe="sim", civ=None)
+        report = dict(game_ms=60056, outcome="time-cap", exit_code=0)
+        for folder in (previous, self.out):
+            (folder / "scripts").mkdir(parents=True)
+            for name in ("ais.json", "sources.json", "main.lua"):
+                (folder / "scripts" / name).write_text(name)
+        (previous / "config.json").write_text(json.dumps(config))
+        (previous / "report.json").write_text(json.dumps(report))
+        for name in ("log", "trace", "opening", "game.log", "ticks"):
+            (previous / name).write_text("from prior match")
+        self.assertIsNone(duel.reuse_game(self.out, config, [previous]))
+        (previous / "economy.json").write_text("{}")
+        for key, change in (("seeds", [8]), ("exe", "other"), ("civ", "spears"), ("seconds", 90),
+                            ("local_player_limits", True), ("switches", {"EE_AI_EXP": "deposits"})):
+            with self.subTest(field=key):
+                self.assertIsNone(duel.reuse_game(self.out, {**config, key: change}, [previous]))
+        for name in ("ais.json", "sources.json", "main.lua"):
+            file = self.out / "scripts" / name
+            file.write_text("changed")
+            self.assertIsNone(duel.reuse_game(self.out, config, [previous]))
+            file.write_text(name)
+        (previous / "report.json").write_text(json.dumps(dict(report, game_ms=30000)))
+        with self.assertRaisesRegex(ValueError, "time cap"):
+            duel.reuse_game(self.out, config, [previous])
+        (previous / "report.json").write_text(json.dumps(report))
+        with redirect_stdout(io.StringIO()):
+            reused = duel.reuse_game(self.out, config, [self.out / "unavailable", previous])
+        self.assertEqual(reused, report)
+        self.assertEqual(self.log.read_text(), "from prior match")
+        self.assertFalse((self.out / "economy.json").exists())
+        self.log.write_text("independent")
+        self.assertEqual((previous / "game.log").read_text(), "from prior match")
+
     def test_replay_uses_actual_tick_and_checks_both_local_duel_seats(self):
         (self.out / "log").write_text("SAVE 0 requested at game ms 101 PT 15\n")
         (self.out / "ticks").write_text("CT 1 ms=101\nCT 2 ms=202 rng=a\n")

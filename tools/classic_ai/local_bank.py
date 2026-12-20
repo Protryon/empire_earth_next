@@ -170,6 +170,8 @@ def main():
     p.add_argument("--control", type=Path)
     p.add_argument("--candidate", type=Path)
     p.add_argument("--jobs", type=int, default=2)
+    p.add_argument("--reuse", type=Path, action="append", default=[], metavar="BANK",
+                   help="reuse matching games from either side of a previous local bank, repeat for more banks")
     p.add_argument("--report-only", action="store_true")
     p.add_argument("--at-seconds", type=int, help="cap paired samples at this 30-second boundary, retaining final "
                    "outcomes and epoch times, and write positions-SECONDS.csv")
@@ -188,7 +190,8 @@ def main():
             trial = argparse.Namespace(**vars(args))
             trial.out = args.out / str(seed) / label
             trial.seed, trial.candidate, trial.reference = seed, getattr(args, label), None
-            duel.play(trial)
+            previous = (root / str(seed) / side for root in args.reuse for side in POLICIES)
+            duel.play(trial, reuse=previous)
             print(seed, label, "complete", flush=True)
 
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:

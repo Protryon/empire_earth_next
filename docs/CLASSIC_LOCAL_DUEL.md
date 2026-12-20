@@ -89,6 +89,19 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
 - `military_exchange` is enemy military replacement cost less local military replacement cost. `net` subtracts worker, support and military replacement costs from income. `net_advantage` is the local net less the opponent’s net. These values use list prices, including for discounted spearmen. They exclude buildings, downtime and foregone production. Check remaining army, strength, income and worker losses as well.
 - `cap` means time ran out with the game still in progress. A resource or army lead at the cap does not award a win.
 
+### Reuse completed games
+
+When testing another opening on the same maps, pass `--reuse` with the earlier bank directory. Give the new experiment a fresh output path. A previous candidate can serve as the new control if its inputs match. Repeat `--reuse` to search multiple banks.
+
+```sh
+export EE_AI_EXP=deposits,spending
+python3 -I tools/classic_ai/local_bank.py build/sim/openings-followup \
+  --seeds 35 38 57 63 --candidate build/sim/followup/classic_lua \
+  --seconds 2700 --jobs 2 --reuse build/sim/openings
+```
+
+The runner checks both sides of each previous pair for the same seed, executable, game data, settings, purchases file, time limit, manifest and staged Lua files. It copies the raw match files and recalculates measurements in the new directory. An unmatched game runs normally. A short pilot cannot supply the control for a longer game. The usual paired checks still compare the map, actual purchases and opponent before scoring. The console identifies every reused match.
+
 ## Isolate the berry drop-off
 
 ```sh
