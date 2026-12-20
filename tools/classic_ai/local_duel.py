@@ -21,6 +21,7 @@ import pair
 import sim
 
 RESOURCES = ("food", "wood", "stone", "gold", "iron")
+ENGINES = ("classic_alt", "classic_lua")
 DEFAULT_CIV = HERE / "pilots/expansion_spears.civ"
 PLAIN_CIV = HERE / "pilots/spears.civ"
 SPEAR_BONUSES = {
@@ -170,7 +171,50 @@ def compare(out, reference=None):
     return meta
 
 
-def play(args, *, common=None):
+def simulate(args, out, scripts, *, checkpoints=(), load=None):
+    flags = ["--seed", str(args.seed), "--ai", "1", "--map-size", "Small", "--map-type", "Continental",
+             "--difficulty", "Medium", "--lobby", "181=Standard - Low", "--pt-rate", "44",
+             "--cheats", "none", "--personality", "balanced", "--engine", ENGINES[1],
+             "--game-seconds", str(args.seconds), "--wall-timeout", "1800", "--sample-seconds", "30",
+             "--ai-trace", "--trace", str(out / "trace"), "--game-log", str(out / "game.log"),
+             "--report", str(out / "report.json"), "--checksum-trace", str(out / "ticks")]
+    if load:
+        flags += ["--load-save", str(load)]
+    else:
+        flags += ["--local-ai", ENGINES[0], "--local-civ", str(args.civ.resolve()),
+                  "--dump-at", f"1000={out / 'opening'}"]
+        if args.opponent_civ:
+            flags += ["--opponent-civ", args.opponent_civ]
+        for ms, save in checkpoints:
+            flags += ["--save-at", f"{ms}={save}"]
+    sim.STAGES.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=sim.STAGES, prefix="local-") as tmp, (out / "log").open("w") as log:
+        stage = sim.stage_tree(sim.data_tree(args.data), Path(tmp) / "stage")
+        subprocess.run(sim.command(args.exe.resolve(), stage, flags), env=copper.game_env(scripts),
+                       stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1900)
+    return copper.read_result(out)
+
+
+def verify_checkpoints(args, src, report, checkpoints):
+    log = (src / "log").read_text(errors="replace")
+    for index, (requested, save) in enumerate(checkpoints):
+        # The save occurs at a tick boundary, usually after the requested millisecond.
+        stamp = re.search(rf"SAVE {index} requested at game ms (\d+) ", log)
+        if not stamp or int(stamp[1]) < requested or not save.is_file():
+            raise ValueError(f"missing checkpoint at {requested} ms")
+        at = int(stamp[1])
+        out = src / f"resume-{requested}"
+        out.mkdir()
+        resumed = simulate(args, out, src / "scripts", load=save)
+        copper.check_load(src, out, at, seats=(1, 2), engines=ENGINES)
+        ticks = copper.compare(src, out)
+        for key in ("game_ms", "outcome", "winners"):
+            if resumed[key] != report[key]:
+                raise ValueError(f"replay {out} changed {key}")
+        print(f"checkpoint {at}ms matched {ticks} ticks through {report['game_ms']}ms")
+
+
+def play(args, *, common=None, verify_at=()):
     out = args.out.resolve()
     out.mkdir(parents=True)
     scripts = out / "scripts"
@@ -180,29 +224,17 @@ def play(args, *, common=None):
                   opponent_civ=args.opponent_civ, local_player_limits=args.local_player_limits)
     if common is not None:
         config["common"] = pair.fingerprint(common)
+    checkpoints = [(ms, out / f"checkpoint-{ms}.sav") for ms in verify_at]
+    if checkpoints:
+        config["verify_at_ms"] = verify_at
     copper.write(out / "config.json", config)
-    flags = ["--seed", str(args.seed), "--ai", "1", "--map-size", "Small", "--map-type", "Continental",
-             "--difficulty", "Medium", "--lobby", "181=Standard - Low", "--pt-rate", "44",
-             "--cheats", "none", "--personality", "balanced", "--engine", "classic_lua",
-             "--local-ai", "classic_alt", "--local-civ", str(args.civ.resolve()),
-             "--game-seconds", str(args.seconds), "--wall-timeout", "1800", "--sample-seconds", "30",
-             "--ai-trace", "--trace", str(out / "trace"), "--game-log", str(out / "game.log"),
-             "--report", str(out / "report.json"), "--checksum-trace", str(out / "ticks"),
-             "--dump-at", f"1000={out / 'opening'}"]
-    if args.opponent_civ:
-        flags += ["--opponent-civ", args.opponent_civ]
-    sim.STAGES.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=sim.STAGES, prefix="local-") as tmp, (out / "log").open("w") as log:
-        stage = sim.stage_tree(sim.data_tree(args.data), Path(tmp) / "stage")
-        subprocess.run(sim.command(args.exe.resolve(), stage, flags), env=copper.game_env(scripts),
-                       stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1900)
-    report = copper.read_result(out)
+    report = simulate(args, out, scripts, checkpoints=checkpoints)
     if args.local_player_limits:
         check_player_limits(out / "game.log")
     head, players, samples, _ = read(out / "game.log")
     if int(head["seed"]) != args.seed or int(head["difficulty"]) != 1 or int(head["size"]) != 1:
         raise ValueError("unexpected game setup")
-    for seat, expected in enumerate(("classic_alt", "classic_lua"), 1):
+    for seat, expected in enumerate(ENGINES, 1):
         p = players[seat]
         if (p["kind"], p["engine"], p["cheats"], p["personality"]) != ("computer", expected, "none", "balanced"):
             raise ValueError(f"unexpected p{seat} controller {p}")
@@ -220,6 +252,8 @@ def play(args, *, common=None):
     if args.reference and not meta["same_enemy_civ"]:
         raise ValueError(f"opponent drew {meta['enemy_civ']} instead of {meta['reference_enemy_civ']}, "
                          "use --opponent-civ with the premade file name")
+    if checkpoints:
+        verify_checkpoints(args, out, report, checkpoints)
     return meta
 
 
@@ -235,10 +269,15 @@ def main():
     parser.add_argument("--candidate", type=Path)
     add_player_limits(parser)
     parser.add_argument("--reference", type=Path, help="compare to a two-player playtest log on the same map")
+    parser.add_argument("--verify-save-at-ms", type=int, nargs="+", default=[], metavar="MS",
+                        help="save at these game times, reload each and verify the remaining simulation ticks")
     args = parser.parse_args()
     if args.seconds < 30:
         parser.error("choose at least 30 seconds")
-    play(args)
+    times = args.verify_save_at_ms
+    if times != sorted(set(times)) or any(ms <= 0 or ms >= args.seconds * 1000 for ms in times):
+        parser.error("use increasing checkpoint times between the start and the game cap")
+    play(args, verify_at=times)
 
 
 if __name__ == "__main__":

@@ -222,6 +222,18 @@ pub fn prepare_local_ai(
     Ok(description)
 }
 
+/// The save restores the controllers and their purchases. The simulator's
+/// victory policy lives outside the archive. With an AI in the local seat,
+/// both the no-human shortcut and the idle-human protection must stay off.
+pub(super) fn restore_local_seat(local: u64, options: &mut super::options::Options, world: &mut ee_sim::World) {
+    if world.player_by_handle(local).is_some_and(|p| p.is_computer()) {
+        options.no_human_defeat = false;
+        options.human_out = false;
+        world.defeat_guard.configure(false);
+        world.defeat_guard.computer_match = true;
+    }
+}
+
 /// The idle human as the harness's civilization pre-empt leaves it (ai_game.py: the civilization builder opened and
 /// cancelled): the civilization timer sends its messages but opens no form, and the computers' civilizations are not
 /// locked at its expiry. With `human_out`, allied both ways with every computer from the start: the computers'
@@ -946,6 +958,31 @@ pub(super) fn end_sweep(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reloaded_computer_seat_resumes_competitive_victory_rules() {
+        use ee_sim::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+        let mut world = ee_sim::World::new();
+        let mut options = super::super::options::Options::default();
+        let id = ee_sim::ids::PlayerId::new(1).unwrap();
+        let mut player = ee_sim::world::Player::new();
+        player.kind.mKind = Human;
+        world.set_player(id, Box::new(player));
+        let local = world.player_handle(id);
+        world.defeat_guard.configure(true);
+        restore_local_seat(local, &mut options, &mut world);
+        assert!(options.no_human_defeat && options.human_out);
+        assert!(!world.defeat_guard.computer_match);
+        assert!(world.defeat_guard.prevent_local_defeat());
+
+        let mut computer = ee_sim::world::Player::new_computer();
+        computer.kind.mKind = Computer;
+        world.set_player(id, Box::new(computer));
+        restore_local_seat(world.player_handle(id), &mut options, &mut world);
+        assert!(!options.no_human_defeat && !options.human_out);
+        assert!(world.defeat_guard.computer_match);
+        assert!(!world.defeat_guard.prevent_local_defeat());
+    }
 
     #[test]
     fn only_a_new_game_resets_the_driver_defeat_count() {

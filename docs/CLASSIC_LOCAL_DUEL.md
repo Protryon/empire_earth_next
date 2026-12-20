@@ -1,5 +1,7 @@
 # Classic in a playtest seat
 
+See [the fast Stone opening](CLASSIC_SPEAR_OPENING.md) for the default Classic strategy, how to select it and the playtest comparison.
+
 This comparison answers how Classic would use the same start as a player. The simulator keeps the local slot, color, starting units and map generation order. Its controller is a second copy of Classic. Only that copy sees a supplied overlay. One ordinary Classic opponent plays from slot two. Both can lose. The usual simulator setup with an idle allied human remains available for other benchmarks.
 
 ## Reproduce the opening
@@ -28,6 +30,21 @@ python3 -I tools/classic_ai/local_duel.py build/sim/local-settlements \
 ```
 
 The simulator flags are `--local-ai ENGINE` and optionally `--local-civ PATH` on a fresh random map. The ordinary `--ai` count excludes the local seat. For a duel, `--opponent-civ` selects a built-in computer civilization by file stem. This consumes the usual random draw and sends the selected file through the same purchase path. Switching the human to an AI can otherwise change the opponent’s civilization even with identical spawn positions. Use `--game-log PATH` to write playtest events for a single game. Player and civilization events now include purchased upgrade keys. Older logs can identify a custom civilization only by name. For the reference above the player supplied the perk selection. The old log itself cannot confirm whether the last five points went unused.
+
+## Verify local-seat saves
+
+Run a short game, take two snapshots and play forward from each with the same executable, scripts and data. Supply increasing game times in milliseconds. The actual save happens at the next simulation tick.
+
+```sh
+python3 -I tools/classic_ai/local_duel.py build/sim/local-replay \
+  --seed 256558855 --seconds 2060 --opponent-civ "Byzantine Rome" \
+  --local-player-limits --civ tools/classic_ai/pilots/spears.civ \
+  --verify-save-at-ms 1000000 1500000
+```
+
+The runner saves `checkpoint-MS.sav` and writes each replay in `resume-MS/`. It checks the actual checkpoint time, both restored scripts and AI memory hashes, every remaining communications tick with the standard [load comparison](../tools/sim_oracle.py), the end time, outcome and winners. That comparison accounts for the session input counter resetting on load.
+
+The simulator restores the local AI and its purchases from the save. When running EE-SIM directly, keep the same scripts and simulation settings and pass `--load-save PATH`. Omit `--local-ai`, `--local-civ` and `--opponent-civ` on load. A restored local computer can win or lose like any other player. The idle-human defeat guard and the shortcut that ends a match with a single surviving computer stay off in this mode.
 
 ## Read a trial
 

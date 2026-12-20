@@ -99,18 +99,19 @@ def capture(args, seed):
     return row
 
 
-def check_load(src, out, copper):
+def check_load(src, out, copper, *, seats=SEATS, engines=duel.ENGINES):
+    expected = {str(p): e for p, e in zip(seats, engines, strict=True)}
     with (out / "ticks").open() as stream:
         header = stream.readline()
     if not header.startswith("LOADED ") or f" ms={copper} " not in header:
         raise ValueError(f"wrong checkpoint time in {out}")
     with (src / "trace").open(errors="replace") as stream:
         saved = {p: state for line in stream for p, state in re.findall(
-            rf" {copper} p([23]) next next.save (bytes=\d+ memory=\d+ hash=\w+)", line)}
+            rf" {copper} p(\d+) next next.save (bytes=\d+ memory=\d+ hash=\w+)", line)}
     with (out / "trace").open(errors="replace") as stream:
         loaded = {p: (state, script) for line in stream for p, state, script in re.findall(
-            r" p([23]) next next.load (bytes=\d+ memory=\d+ hash=\w+) script=(\w+)\.main ", line)}
-    if set(saved) != {"2", "3"} or loaded != {str(p): (saved[str(p)], e) for p, e in zip(SEATS, duel.ENGINES)}:
+            r" p(\d+) next next.load (bytes=\d+ memory=\d+ hash=\w+) script=(\w+)\.main ", line)}
+    if saved.keys() != expected.keys() or loaded != {p: (saved[p], e) for p, e in expected.items()}:
         raise ValueError(f"wrong scripts or AI memory in {out}")
 
 

@@ -1402,6 +1402,11 @@ impl Driver {
             (count, current)
         };
         if loaded {
+            if !options.load_save.is_empty() {
+                if let Some(local) = scope.view().and_then(|v| v.current_player_handle()) {
+                    session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
+                }
+            }
             let p = self.game.physics(session_cell);
             let what = if !options.campaign.is_empty() {
                 &options.campaign

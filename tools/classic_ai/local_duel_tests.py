@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import local_duel as duel
@@ -103,6 +104,34 @@ class LocalDuelTests(unittest.TestCase):
             self.log.write_text(line + "\n")
             with self.assertRaises(ValueError):
                 duel.check_player_limits(self.log)
+
+    def test_replay_uses_actual_tick_and_checks_both_local_duel_seats(self):
+        (self.out / "log").write_text("SAVE 0 requested at game ms 101 PT 15\n")
+        (self.out / "ticks").write_text("CT 1 ms=101\nCT 2 ms=202 rng=a\n")
+        (self.out / "trace").write_text(
+            "EE-AI 101 p1 next next.save bytes=20 memory=8 hash=xx |\n"
+            "EE-AI 101 p2 next next.save bytes=40 memory=9 hash=yy |\n")
+        save = self.out / "100.sav"
+        save.touch()
+        original = dict(game_ms=202, outcome="time-cap", winners=[])
+
+        def resume(args, folder, scripts, *, load):
+            self.assertEqual((scripts, load), (self.out / "scripts", save))
+            (folder / "ticks").write_text("LOADED ms=101 pt=15\nCT 1 ms=202 rng=a\n")
+            (folder / "trace").write_text(
+                "EE-AI 0 p1 next next.load bytes=20 memory=8 hash=xx script=classic_alt.main |\n"
+                "EE-AI 0 p2 next next.load bytes=40 memory=9 hash=yy script=classic_lua.main |\n")
+            return original
+
+        with patch.object(duel, "simulate", side_effect=resume), redirect_stdout(io.StringIO()):
+            duel.verify_checkpoints(None, self.out, original, [(100, save)])
+            with self.assertRaisesRegex(ValueError, "changed winners"):
+                duel.verify_checkpoints(None, self.out, dict(original, winners=[1, 2]), [(99, save)])
+            with self.assertRaisesRegex(ValueError, "missing checkpoint"):
+                duel.verify_checkpoints(None, self.out, original, [(102, save)])
+            (self.out / "trace").write_text((self.out / "trace").read_text().replace("hash=xx", "hash=zz"))
+            with self.assertRaisesRegex(ValueError, "wrong scripts or AI memory"):
+                duel.verify_checkpoints(None, self.out, original, [(98, save)])
 
 
 if __name__ == "__main__":
