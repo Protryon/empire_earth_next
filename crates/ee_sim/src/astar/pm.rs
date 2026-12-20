@@ -183,6 +183,9 @@ pub struct Node {
     pub request: u64,
     /// referenced; [`EE_PATH_NO_UNIT`] for none
     pub unit: u32,
+    /// The handle of a referenced walker that has no ID yet: a trained unit asks for its first path before
+    /// its player registers it ([`Installed::name_walker`]). Otherwise 0.
+    pub(super) unnamed: u64,
     pub l20: i32,
     pub l24: i32,
     pub l28: i32,
@@ -193,7 +196,30 @@ pub struct Node {
 
 impl Node {
     fn reset_search(&mut self) {
-        *self = Self { l04: self.l04, l34: self.l34, request: self.request, unit: self.unit, ..Default::default() };
+        *self = Self {
+            l04: self.l04,
+            l34: self.l34,
+            request: self.request,
+            unit: self.unit,
+            unnamed: self.unnamed,
+            ..Default::default()
+        };
+    }
+
+    fn graph_target(&self) -> GraphTarget {
+        GraphTarget { unit: self.unnamed, request: self.request }
+    }
+
+    /// Hold `unit`, by its handle as long as it has no ID.
+    fn attach(&mut self, unit: u64, id: u32) {
+        self.unit = id;
+        self.unnamed = if id == EE_PATH_NO_UNIT { unit } else { 0 };
+    }
+
+    /// The walker this node stops holding: its ID and, without one, its handle.
+    fn detach(&mut self) -> Option<(u32, u64)> {
+        let held = (std::mem::replace(&mut self.unit, EE_PATH_NO_UNIT), std::mem::take(&mut self.unnamed));
+        (held != (EE_PATH_NO_UNIT, 0)).then_some(held)
     }
 }
 
@@ -427,7 +453,7 @@ impl Expansion {
         let mut end = MachineEnd::Release(self.queue);
         if !rotate && self.queued(m) {
             if self.queue == Queue::Graph {
-                let target = GraphTarget { unit: 0, request: m.node(n).request };
+                let target = m.node(n).graph_target();
                 let (retirement, unit) = m.finish_graph(host, self.machine, target, m.node(n).unit, sim_world);
                 end = retirement;
                 if unit != 0 && self.queued(m) {
@@ -602,8 +628,8 @@ impl PathManager {
 
     /// Whether node `n` holds `unit` (whose id is `id`): `(*it)->mUnit == inUnit`.
     fn holds(&self, n: u32, unit: u64, id: u32) -> bool {
-        let u = self.node(n).unit;
-        u == id && (u != EE_PATH_NO_UNIT || unit == 0)
+        let node = self.node(n);
+        node.unit == id && (id != EE_PATH_NO_UNIT || unit == node.unnamed)
     }
 
     fn live_generation(&self, _host: &dyn PathHost) -> Option<Weak<()>> {
@@ -615,13 +641,10 @@ impl PathManager {
     }
 
     fn release_unit(&mut self, host: &mut dyn PathHost, n: u32, sim_world: &mut crate::World) {
-        let id = std::mem::replace(&mut self.node_mut(n).unit, EE_PATH_NO_UNIT);
-        if id == EE_PATH_NO_UNIT {
-            return;
-        }
+        let Some((id, unnamed)) = self.node_mut(n).detach() else { return };
         #[cfg(test)]
         if host.uses_fixture_units() {
-            let unit = host.held_unit(id);
+            let unit = if unnamed != 0 { unnamed } else { host.held_unit(id) };
             if unit != 0 {
                 host.unit_reference(unit, false, sim_world);
             }
@@ -636,7 +659,7 @@ impl PathManager {
             host.session(),
             destination,
             |world, _| {
-                let unit = super::pm_host::resolve(world, id);
+                let unit = super::pm_host::resolve_walker(world, id, unnamed);
                 crate::units::FinalRelease::take(world, unit)
             },
             sim_world,
@@ -660,7 +683,7 @@ impl PathManager {
     fn cancel_node_auto_path(&mut self, host: &mut dyn PathHost, node: u32, sim_world: &mut crate::World) {
         let held = self.node(node).unit;
         if held == EE_PATH_NO_UNIT {
-            return self.cancel_auto_paths(host, 0, sim_world);
+            return self.cancel_auto_paths(host, self.node(node).unnamed, sim_world);
         }
         #[cfg(test)]
         if host.uses_fixture_units() {
@@ -715,7 +738,7 @@ impl PathManager {
             let binding = request::NodeRequests { previous, next: request };
             let id = self.path_unit_id(host, unit, Some(binding), sim_world);
             let node = self.node_mut(n);
-            node.unit = id;
+            node.attach(unit, id);
             node.request = request;
         }
         self.node_mut(n).reset_search();
@@ -754,8 +777,11 @@ impl PathManager {
             return;
         }
         let pool = self.pool;
-        let mut end =
-            self.nodes.iter().rposition(|node| node.unit != EE_PATH_NO_UNIT || node.request != 0).map_or(0, |i| i + 1);
+        let mut end = self
+            .nodes
+            .iter()
+            .rposition(|node| node.unit != EE_PATH_NO_UNIT || node.unnamed != 0 || node.request != 0)
+            .map_or(0, |i| i + 1);
         let mut spares = !self.spare_paths.is_empty() || !self.spare_graphs.is_empty();
         while spares || end != 0 {
             let generation = self.installation.clone().expect("installed path manager");
@@ -770,9 +796,8 @@ impl PathManager {
                     }
                     while end != 0 {
                         let node = &mut manager.nodes[end - 1];
-                        let id = std::mem::replace(&mut node.unit, EE_PATH_NO_UNIT);
-                        if id != EE_PATH_NO_UNIT {
-                            let unit = super::pm_host::resolve(world, id);
+                        if let Some((id, unnamed)) = node.detach() {
+                            let unit = super::pm_host::resolve_walker(world, id, unnamed);
                             if let Some(last) = crate::units::FinalRelease::take(world, unit) {
                                 return Some(last);
                             }
@@ -839,9 +864,8 @@ impl PathManager {
             queue.cache(self, machine);
         }
         let n = node?;
-        let id = std::mem::replace(&mut self.node_mut(n).unit, EE_PATH_NO_UNIT);
-        if id != EE_PATH_NO_UNIT {
-            let unit = super::pm_host::resolve(world, id);
+        if let Some((id, unnamed)) = self.node_mut(n).detach() {
+            let unit = super::pm_host::resolve_walker(world, id, unnamed);
             if let Some(last) = crate::units::FinalRelease::take(world, unit) {
                 return Some(Retirement::Node(n, last));
             }
@@ -1104,11 +1128,12 @@ impl PathManager {
     fn finish_path(&mut self, host: &mut dyn PathHost, n: u32, sim_world: &mut crate::World) {
         use super::path_search::{TileResult, TileWalker};
         let machine = self.node(n).path_machine;
-        let id = self.node(n).unit;
+        let Node { unit: id, unnamed, .. } = *self.node(n);
+        let walker = if unnamed != 0 { TileWalker::Short(unnamed) } else { TileWalker::Held(id) };
         let Some(generation) = self.live_generation(host) else {
             self.during_callback(
                 host,
-                |host, sim_world| super::pm_bounded::finish_path(host, machine, TileWalker::Held(id), sim_world),
+                |host, sim_world| super::pm_bounded::finish_path(host, machine, walker, sim_world),
                 sim_world,
             );
             return;
@@ -1118,7 +1143,7 @@ impl PathManager {
         // A missing walker consumes the path cursor without yielding the queues.
         // A failed search marks the path complete before any detour can reenter.
         if let Some(result) =
-            self.publish(host.session(), destination, |world, _| TileResult::held(world, machine, id), sim_world)
+            self.publish(host.session(), destination, |world, _| TileResult::held(world, machine, walker), sim_world)
         {
             self.resume_after(
                 host,
@@ -1470,7 +1495,7 @@ impl PathManager {
             self.release_unit(host, n, sim_world);
             if unit != 0 {
                 let id = self.path_unit_id(host, unit, Some(request::NodeRequests::default()), sim_world);
-                self.node_mut(n).unit = id;
+                self.node_mut(n).attach(unit, id);
             }
             let node = self.node_mut(n);
             node.path_machine = machine;
@@ -2493,6 +2518,15 @@ impl Installed {
         self.manager.as_mut()
     }
 
+    /// The player registered `unit` as `id`: the searches it started before that deliver to it by ID from now on.
+    pub(crate) fn name_walker(&mut self, unit: u64, id: u32) {
+        if let Some(manager) = self.queues_mut() {
+            for node in manager.nodes.iter_mut().filter(|node| node.unnamed == unit) {
+                node.attach(unit, id);
+            }
+        }
+    }
+
     /// Unit files precede the global tile and graph sections. Keep their
     /// file order here so the normal search loaders can suppress retries.
     pub(crate) fn stage_walkers(&mut self, walkers: impl Iterator<Item = Pending>) -> Result<(), &'static str> {
@@ -2561,7 +2595,7 @@ impl Installed {
             .iter()
             .map(|&n| {
                 let node = *m.node(n);
-                (node.unit == EE_PATH_NO_UNIT && node.request != 0).then_some(node)
+                (node.unit == EE_PATH_NO_UNIT && node.unnamed == 0 && node.request != 0).then_some(node)
             })
             .collect()
     }
@@ -2593,6 +2627,7 @@ impl PathManager {
     fn group_only(&self, world: &crate::World, node: u32) -> bool {
         let entry = self.node(node);
         entry.unit == EE_PATH_NO_UNIT
+            && entry.unnamed == 0
             && world.graph_searches.get(entry.graph_machine).is_some_and(|search| search.goal().unit == 0)
     }
 

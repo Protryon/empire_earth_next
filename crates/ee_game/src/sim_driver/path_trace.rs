@@ -51,7 +51,7 @@ impl Trace {
     }
 
     fn write_frame(&mut self, ms: i32, world: &ee_sim::World) -> io::Result<()> {
-        for s in ee_sim::astar::path_search::take_search_samples() {
+        for s in ee_sim::astar::path_search::take_search_samples(world, std::time::Instant::now) {
             writeln!(
                 self.searches,
                 "{ms},{},{},{},{},{},{},{},{},{},{}",

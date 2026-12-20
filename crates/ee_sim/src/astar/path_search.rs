@@ -523,7 +523,7 @@ impl PathSearch {
     }
 
     fn expand(&mut self, sim: &crate::World, (fresh, mut cap): (bool, CaptureRun)) -> CaptureRun {
-        let timer = PROFILE.with(|samples| samples.borrow().as_ref().map(|_| std::time::Instant::now()));
+        let timer = sim.tile_searches.profile.get().map(|profile| (profile, (profile.now)()));
         let view = self.search_view.as_mut().expect("the goal's view");
         {
             let mut host = PathHost {
@@ -538,23 +538,19 @@ impl PathSearch {
             }
             machine::expand(&mut self.st, &mut host);
         }
-        if let Some(timer) = timer {
-            let nanos = timer.elapsed().as_nanos() as u64;
+        if let Some((profile, start)) = timer {
+            let nanos = (profile.now)().duration_since(start).as_nanos() as u64;
             let goal = self.goal();
             let id = crate::world::UnitView::from_world_handle(sim, goal.unit).map_or(0, |u| u.id());
-            PROFILE.with(|samples| {
-                if let Some(out) = samples.borrow_mut().as_mut() {
-                    out.push(SearchSample {
-                        id,
-                        bounded: self.bounded,
-                        fresh,
-                        from: goal.start,
-                        to: goal.goal,
-                        steps: self.m.steps,
-                        nanos,
-                        nearest: goal.flags[TOOK_NEAREST],
-                    });
-                }
+            profile.samples.lock().unwrap().push(SearchSample {
+                id,
+                bounded: self.bounded,
+                fresh,
+                from: goal.start,
+                to: goal.goal,
+                steps: self.m.steps,
+                nanos,
+                nearest: goal.flags[TOOK_NEAREST],
             });
         }
         if cap.on() {
@@ -789,6 +785,7 @@ pub(crate) fn capture_storage(cap: &mut CaptureRun, st: &Storage) {
 
 #[derive(Debug, Default)]
 pub(crate) struct Searches {
+    profile: std::sync::OnceLock<SearchProfile>,
     pub(super) bounded: u64,
     // A reset can retire a bounded search even while ASRN owns its
     // machine. The installation remains live across that reset.
@@ -1389,7 +1386,7 @@ impl PathSearch {
     }
 }
 
-/// A short search has no queue node. An ordinary search retains its walker by ID.
+/// Short searches and unregistered walkers use a handle. Registered queued walkers use their ID.
 #[derive(Clone, Copy)]
 pub enum TileWalker {
     Short(u64),
@@ -1412,10 +1409,10 @@ impl PathSearch {
 }
 
 impl TileResult {
-    pub(super) fn held(world: &mut crate::World, machine: u64, id: u32) -> Option<Self> {
+    pub(super) fn held(world: &mut crate::World, machine: u64, walker: TileWalker) -> Option<Self> {
         let search = world.tile_searches.machines.get_mut(machine).expect("live path search handle");
         let points = search.delivery_points();
-        Self::complete(world, TileWalker::Held(id), points)
+        Self::complete(world, walker, points)
     }
 
     fn complete(
@@ -1845,6 +1842,7 @@ pub(super) fn tile_info_in(world: &crate::World, search: u64, storage: bool) -> 
 }
 
 /// Optional EE-SIM measurements for one expansion call, excluding trace I/O.
+#[derive(Debug)]
 pub struct SearchSample {
     pub id: u32,
     pub bounded: bool,
@@ -1856,13 +1854,16 @@ pub struct SearchSample {
     pub nearest: bool,
 }
 
-thread_local! {
-    static PROFILE: std::cell::RefCell<Option<Vec<SearchSample>>> = const { std::cell::RefCell::new(None) };
+#[derive(Debug)]
+struct SearchProfile {
+    now: fn() -> std::time::Instant,
+    samples: std::sync::Mutex<Vec<SearchSample>>,
 }
 
-/// Enable collection on the physics thread and drain the previous frame.
-pub fn take_search_samples() -> Vec<SearchSample> {
-    PROFILE.with(|samples| samples.replace(Some(Vec::new())).unwrap_or_default())
+/// Enable profiling for this world using the driver's clock and drain the previous frame.
+pub fn take_search_samples(world: &crate::World, now: fn() -> std::time::Instant) -> Vec<SearchSample> {
+    let profile = world.tile_searches.profile.get_or_init(|| SearchProfile { now, samples: Default::default() });
+    std::mem::take(&mut *profile.samples.lock().unwrap())
 }
 
 #[cfg(test)]
@@ -2349,12 +2350,19 @@ mod tests {
     fn a_path_search_goes_around_a_wall() {
         let sim_world = &mut crate::World::new();
         let mut fake = Fake { map_size: 8, walls: (1..=5).map(|y| (3, y)).collect(), ..Default::default() };
+        assert!(take_search_samples(sim_world, std::time::Instant::now).is_empty());
         let h = fake.new_tile(TileSpec { map: 0x5000, kind: 1 }, sim_world);
         assert!(!fake.start_tile(
             h,
             TileStart { unit: 0x900, tiles: [(1, 3), (6, 3)], limit: -1, max_revs: Some(-1) },
             sim_world
         ));
+        let other = crate::World::new();
+        assert!(take_search_samples(&other, std::time::Instant::now).is_empty());
+        let samples = take_search_samples(sim_world, std::time::Instant::now);
+        assert_eq!(samples.len(), 1);
+        assert_eq!((samples[0].from, samples[0].to), (point((1, 3)), point((6, 3))));
+        assert!(take_search_samples(sim_world, std::time::Instant::now).is_empty());
         configure(
             fake.session(),
             Some(h),
