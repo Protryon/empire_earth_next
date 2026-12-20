@@ -7,10 +7,10 @@
 //! The game answers through [`GoalQueries`]: the player's and the selected units' facts, the goals' locations and
 //! targets, the map's ground and the effects (a marker's effect made, moved and destroyed through `gEffectManager`).
 //! Every marker effect is local only and unsaved, so this is the player's view, not the simulation's state; it runs
-//! in the simulation tick (`EEEffectManager::Update`), and the effects it makes take handles in the original's order.
+//! in the simulation tick (`EEEffectManager::Update`). Selected buildings with a common rally point share its flag.
 
 use crate::gfx::effect_reads::EffectScope;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ee_base::math::types::Ge3DPoint;
 use ee_sim::ids::UnitId;
@@ -33,6 +33,10 @@ impl MarkerType {
     /// its place among [`MarkerType::ALL`]
     pub fn index(self) -> usize {
         usize::from(self.0)
+    }
+
+    fn is_rally_flag(self) -> bool {
+        matches!(self.0, 2..=6)
     }
 }
 
@@ -259,6 +263,8 @@ fn unit_kind(u: &EeGfxGoalUnit) -> UnitKind {
 #[derive(Debug, Default)]
 pub struct EeGfxGoalMarkers {
     pub goals: BTreeMap<u32, BTreeMap<MarkerType, Vec<GoalMarker>>>,
+    /// The player who had more than one building rally order on the last rebuild, even if they shared a flag.
+    multiple_rallies: Option<u32>,
 }
 
 impl EeGfxGoalMarkers {
@@ -305,6 +311,8 @@ impl EeGfxGoalMarkers {
     fn rebuild<H: GoalHost>(&mut self, h: &mut H, sim_world: &mut ee_sim::World) {
         let (player, p) = h.player(sim_world);
         let mut counts = [0u32; MarkerType::ALL.len()];
+        let mut flags = BTreeSet::new();
+        let mut building_rallies = 0u32;
         let mut target: Option<UnitId> = None;
         for u in 0..p.unit_count {
             let unit = h.unit(u, sim_world);
@@ -349,7 +357,9 @@ impl EeGfxGoalMarkers {
                             0 => {
                                 if !(other && q == 0)
                                     && !(special && q != 0 && ((q != 3 && q != 4) || p.late_epoch))
-                                    && !(citizen && q == 1 && self.count(player, MarkerType(2)) > q)
+                                    // The original checked the untrimmed list here. It included both the
+                                    // previous tick's orders and any extra ones already visited this tick.
+                                    && !(citizen && q == 1 && (self.multiple_rallies == Some(player) || building_rallies > 1))
                                     && !aircraft
                                     && !(carrier && p.shift_mode)
                                 {
@@ -368,6 +378,7 @@ impl EeGfxGoalMarkers {
                                 if !citizen || q != 1 {
                                     continue;
                                 }
+                                building_rallies += 1;
                             }
                             3 => {
                                 if !special && !aircraft && !carrier {
@@ -399,6 +410,14 @@ impl EeGfxGoalMarkers {
                                 offset.x = EE_GFX_MARKER_GOAL_SPACING + EE_GFX_MARKER_GOAL_SPACING;
                             }
                         }
+                        // SetRallyGoal clones the order into each building's queue. Draw only one flag
+                        // at that exact map point. Keep line and waypoint effects separate, and retain
+                        // the different flags for each kind of aircraft.
+                        if t.is_rally_flag()
+                            && !flags.insert((t, (to.x + offset.x).to_bits(), (to.y + offset.y).to_bits()))
+                        {
+                            continue;
+                        }
                         let index = counts[t.index()];
                         self.add(h, player, index, t, sim_world);
                         let mut from_point = match h.ground(&from, sim_world) {
@@ -426,6 +445,7 @@ impl EeGfxGoalMarkers {
                 }
             }
         }
+        self.multiple_rallies = (building_rallies > 1).then_some(player);
         let players = h.player_count(sim_world);
         for other in 0..players {
             for t in MarkerType::ALL {
@@ -469,6 +489,7 @@ impl EeGfxGoalMarkers {
             }
         }
         self.goals.clear();
+        self.multiple_rallies = None;
     }
 }
 
@@ -606,6 +627,51 @@ mod tests {
     }
 
     #[test]
+    fn selected_buildings_share_one_flag_per_rally_point() {
+        let sim_world = &mut ee_sim::World::new();
+        let mut w = World { players: 2, ..Default::default() };
+        let building = EeGfxGoalUnit {
+            category: EE_GFX_MARKER_CATEGORY_BUILDING,
+            on_tile: true,
+            queue_count: 2,
+            ..Default::default()
+        };
+        let rally = goal(GoalKind::Location, pt(5.0, 6.0, 0.0));
+        w.units = vec![(building, vec![vec![], vec![rally]]); 3];
+        w.player.unit_count = 3;
+        let mut markers = EeGfxGoalMarkers::new();
+        let flag = MarkerType(2);
+        markers.update(&mut w, sim_world);
+        assert_eq!(markers.count(1, MarkerType::LINE), 1);
+        markers.update(&mut w, sim_world);
+        assert_eq!(markers.count(1, MarkerType::LINE), 3);
+        assert_eq!(markers.count(1, flag), 1);
+        assert_eq!(w.log.iter().filter(|entry| entry.starts_with("create 2 ")).count(), 1);
+        assert_eq!(w.log.iter().filter(|entry| *entry == "icon 1 (5.0, 6.0, 0.0)").count(), 2);
+
+        // Distinct destinations even within the same tile. A new shared order retires the extra effect.
+        w.units[1].1[1][0].to.x += 0.25;
+        markers.update(&mut w, sim_world);
+        assert_eq!(markers.count(1, flag), 2);
+        assert_eq!(markers.goals[&1][&flag][1].to.x, 5.25);
+        let second = markers.goals[&1][&flag][1].effect;
+        w.units[1].1[1][0] = rally;
+        markers.update(&mut w, sim_world);
+        assert_eq!(markers.count(1, flag), 1);
+        assert!(w.log.contains(&format!("destroy {second}")));
+
+        w.player.unit_count = 0;
+        markers.update(&mut w, sim_world);
+        assert_eq!(markers.count(1, flag), 0);
+        assert_eq!(markers.count(1, MarkerType::LINE), 0);
+        assert!(w.log.contains(&"destroy 1".to_string()));
+        w.player.unit_count = 1;
+        markers.update(&mut w, sim_world);
+        assert_eq!(markers.count(1, flag), 1);
+        assert_eq!(markers.count(1, MarkerType::LINE), 0);
+    }
+
+    #[test]
     fn an_airports_queues_spread_its_flags_and_targets_carry_over() {
         let sim_world = &mut ee_sim::World::new();
         let mut w = World { players: 2, ..Default::default() };
@@ -637,6 +703,26 @@ mod tests {
         assert_eq!(m.goals[&1][&MarkerType(3)][0].to, pt(101.0 - 0.4, 1.0, 0.0));
         assert_eq!(m.goals[&1][&MarkerType(6)].len(), 1);
         assert_eq!(m.goals[&1][&MarkerType(6)][0].to, pt(3.0 + 0.8, 3.0, 0.0));
+    }
+
+    #[test]
+    fn airports_share_matching_flags_but_keep_their_lines_and_distinct_aircraft_flags() {
+        let sim_world = &mut ee_sim::World::new();
+        let mut w = World { players: 2, ..Default::default() };
+        let airport = EeGfxGoalUnit {
+            unit_type: EE_GFX_MARKER_TYPE_AIRPORT,
+            on_tile: true,
+            queue_count: 3,
+            ..Default::default()
+        };
+        let rally = goal(GoalKind::Location, pt(4.0, 4.0, 0.0));
+        w.units = vec![(airport, vec![vec![], vec![rally], vec![rally]]); 2];
+        w.player.unit_count = 2;
+        let mut markers = EeGfxGoalMarkers::new();
+        markers.update(&mut w, sim_world);
+        assert_eq!(markers.count(1, MarkerType::LINE), 4);
+        assert_eq!(markers.count(1, MarkerType(3)), 1);
+        assert_eq!(markers.count(1, MarkerType(4)), 1);
     }
 
     #[test]
