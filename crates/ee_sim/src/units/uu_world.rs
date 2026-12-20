@@ -114,6 +114,7 @@ pub trait UuWorld: UnitEdits {
     fn wall_rise(&mut self, wall: u64, sim_world: &crate::World) -> f32;
     /// `gWorld.GetMap()->mSize`; `gPathManager.FindPath(unit, map, from, to, bounds, path, 0xb, limit, walls ?
     /// new EEAIBPGModifierWallsDoNotBlock : NULL, NULL)`: the path's first tile (None: an empty path)
+    #[allow(clippy::too_many_arguments)]
     fn find_path(
         &mut self,
         unit: u64,
@@ -126,6 +127,7 @@ pub trait UuWorld: UnitEdits {
     ) -> Option<Tile>;
     /// `EEPlanWall`'s new piece at (x, y): `CreateUnit`, `EEShapeWall` with the tile's raised corners, then a paid
     /// foundation of one hit point (`foundation`) or a finished piece (with a space wall's energy wall); paid for
+    #[allow(clippy::too_many_arguments)]
     fn make_wall_piece(
         &mut self,
         class: u64,
@@ -1353,6 +1355,7 @@ fn scan_line(
 /// `EEGetPathLengthTo` (0x24b8ac): the straight distance from the unit's tile to `tile` when a path search (bounded
 /// by the two tiles grown by half the larger side, at least one, at most `0x32` steps) reaches it, `tile` then its
 /// first path tile; else 10000 and `tile` (-1, -1).
+#[allow(clippy::too_many_arguments)]
 pub fn path_length_to<H: UuWorld + ?Sized>(
     h: &mut H,
     unit: u64,

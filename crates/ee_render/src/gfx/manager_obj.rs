@@ -519,6 +519,7 @@ impl EeGfxEffectManager {
         );
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn register(
         &self,
         token: EffectScope<'_>,

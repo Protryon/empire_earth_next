@@ -444,6 +444,7 @@ pub(super) fn object_end<W: CaptureWorld>(
 }
 
 /// SMCP distinguishes no player list from an explicitly empty list.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn players<W: CaptureWorld>(
     w: &mut W,
     scope: CaptureScope,
@@ -860,6 +861,7 @@ pub(super) fn round_in(
 }
 
 /// SMPA: a Set Player Attribute (`player` an index into `mPlayers`).
+#[allow(clippy::too_many_arguments)]
 pub(super) fn player_attribute<W: CaptureWorld>(
     w: &mut W,
     player: i32,
@@ -917,6 +919,7 @@ pub(super) fn tokens<W: CaptureWorld>(w: &mut W, text: &[u8], result: &[u8], see
 }
 
 /// SMFP: a placement.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn placement<W: CaptureWorld>(
     w: &mut W,
     object: ScenarioElementId,

@@ -503,10 +503,7 @@ impl SessHost for session_objs::Frame {
         let Some(owner) = self.owner() else { return };
         // Unregistering a peer can retire this transport before we get here.
         let Some(_session) = self.message_world(&owner.shared()) else { return };
-        if {
-            let world = &mut *sim_world;
-            Departure::disconnect_in(world, index)
-        } {
+        if Departure::disconnect_in(sim_world, index) {
             super::world::mark_options_out(index, sim_world);
         }
     }

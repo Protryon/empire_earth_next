@@ -357,6 +357,7 @@ pub(crate) mod game {
         Projectile,
     }
     impl ShotAction {
+        #[allow(clippy::too_many_arguments)]
         pub(crate) fn run(
             self,
             owner: &dyn GameWorld,

@@ -52,11 +52,9 @@ impl Snapshot {
         record.object_kind = u.rts.mObjectKind.mValue;
         record.on_map = u8::from(tile_link(world.units(), u).is_some_and(|l| l.prev != 0));
         record.source = world.units().id_of_handle(record.object);
-        if record.object_kind >= EE_OBJECT_UNIT {
-            if list.is_none() {
-                record.player = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
-                record.owner = world.player_by_handle(record.player).map_or(0, |p| p.rts.mPlayerID);
-            }
+        if record.object_kind >= EE_OBJECT_UNIT && list.is_none() {
+            record.player = u.rts.mPlayer.map_or(0, |id| world.player_handle(id));
+            record.owner = world.player_by_handle(record.player).map_or(0, |p| p.rts.mPlayerID);
         }
         if record.object_kind == EE_OBJECT_COMPLEX_UNIT {
             record.location = std::array::from_fn(|i| u.physical_model.location.m[i][3].to_bits());

@@ -704,6 +704,7 @@ pub(super) fn collision_action<H: MoveHost + ?Sized>(h: &mut H, unit: u64, actio
 }
 
 /// `FindPath`'s melee sidestep: retarget, else step to the side with fewer units beside the unit and its goal.
+#[allow(clippy::too_many_arguments)]
 fn sidestep<H: MoveHost + ?Sized>(
     h: &mut H,
     class: u64,

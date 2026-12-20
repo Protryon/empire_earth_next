@@ -15,6 +15,16 @@ use crate::gfx::mouse::*;
 
 const GOLDEN: &str = include_str!("golden_mouse.txt");
 
+/// A float's bits as the golden's x86 build printed them: x86's default NaN has the sign set (0xffc00000), arm64's
+/// does not (0x7fc00000). The sign of a NaN changes no comparison or conversion, only these bits.
+pub(crate) fn x86_bits(v: f32) -> u32 {
+    if !cfg!(any(target_arch = "x86", target_arch = "x86_64")) && v.to_bits() == 0x7fc0_0000 {
+        0xffc0_0000
+    } else {
+        v.to_bits()
+    }
+}
+
 pub(crate) struct Rng(pub u32);
 impl Rng {
     pub fn r(&mut self) -> u32 {
@@ -36,7 +46,7 @@ impl Rng {
 pub(crate) struct Log(pub String);
 impl Log {
     pub fn h(&mut self, f: f32) {
-        write!(self.0, " {:08x}", f.to_bits()).unwrap();
+        write!(self.0, " {:08x}", x86_bits(f)).unwrap();
     }
     pub fn i(&mut self, v: i64) {
         write!(self.0, " {v}").unwrap();

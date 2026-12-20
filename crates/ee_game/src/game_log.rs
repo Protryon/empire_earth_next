@@ -70,7 +70,7 @@ pub(crate) fn player_epochs(view: &WorldView, count: usize, sim_world: &ee_sim::
     let mut epochs = vec![-1; count];
     if count > 1 {
         {
-            let world = &*sim_world;
+            let world = sim_world;
             for (i, epoch) in epochs.iter_mut().enumerate().skip(1) {
                 *epoch = view.in_arena(world).player(i).and_then(|p| p.epoch_in(world)).unwrap_or(-1);
             }

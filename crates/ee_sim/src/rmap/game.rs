@@ -1008,6 +1008,7 @@ impl<'a> Game<'a> {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn create_feature_unit(
         &self,
         host: &mut impl GameHost,

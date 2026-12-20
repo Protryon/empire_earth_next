@@ -121,7 +121,7 @@ pub(crate) fn wonder_countdowns(owner: &crate::sim_world::WorldCell, sim_world: 
     }
     let time_ms = crate::gamecpp::records::PhysicsStatus::sample(&owner.shared().clock).game_ms as u32;
     {
-        let world = &*sim_world;
+        let world = sim_world;
         ee_sim::units::game_over::wonder_countdowns(world, needed, time_ms)
             .into_iter()
             .filter_map(|(_, slot, seconds)| {

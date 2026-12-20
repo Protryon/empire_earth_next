@@ -474,6 +474,7 @@ impl SightChange {
 
 impl<'a, H: PlayerHost + Diplomacy + ?Sized> Player<'a, H> {
     /// Recheck the reciprocal stance after sight and selection notifications.
+    #[allow(clippy::too_many_arguments)]
     fn change_stance(
         &mut self,
         owner: &dyn crate::world::game_hooks::GameWorld,

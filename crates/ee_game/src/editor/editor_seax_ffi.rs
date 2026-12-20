@@ -21,6 +21,7 @@ mod sys {
 }
 
 /// Dispatch a remaining action, placement or selection statement.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn host(
     owner: Option<&crate::sim_world::WorldCell>,
     op: u32,
@@ -151,7 +152,7 @@ pub(crate) struct Seax<'a>(pub Option<&'a crate::sim_world::WorldCell>);
 impl SeaxHost for Seax<'_> {
     fn pending_unit(&mut self, player: usize, index: usize, sim_world: &ee_sim::World) -> Option<usize> {
         ({
-            let world = &*sim_world;
+            let world = sim_world;
             ee_sim::units::player_units::pending_unit(world, player as u64, index)
         })
         .map(|unit| unit as usize)

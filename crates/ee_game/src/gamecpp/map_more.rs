@@ -429,7 +429,7 @@ impl ee_sim::units::save_prim::SaveIo for MapTransfer {
 impl MapIo for MapTransfer {
     fn records(&self, sim_world: &ee_sim::World) -> MapRecords {
         {
-            let world = &*sim_world;
+            let world = sim_world;
             let map = world.map_by_handle(self.map as u64).expect("map save requires its installed map");
             MapRecords::capture(&map.rts, &map.fields)
         }

@@ -602,6 +602,7 @@ fn target_bounds((x, y): (i32, i32), radius: i32) -> [i32; 4] {
 }
 
 /// Retarget the first eligible enemy, then capture the resulting order.
+#[allow(clippy::too_many_arguments)]
 pub fn find_new_target<H: SrHost + ?Sized>(
     h: &mut H,
     screen: TargetScreen,

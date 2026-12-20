@@ -123,7 +123,8 @@ fn statement(
             use crate::editor::editor_world::current_manager;
             let _world = crate::gamecpp::WorldReadGuard::acquire();
             let mid = current_manager(sim_world).expect("live manager");
-            (|world: &ee_sim::World| {
+            {
+                let world: &ee_sim::World = sim_world;
                 world.scenario().manager(mid).map(|mgr| {
                     let errors = &mgr.data.mImportErrors;
                     if op == EE_SCREENS_SELTX_ERROR_COUNT {
@@ -135,7 +136,7 @@ fn statement(
                     }
                     out.len() as i64
                 })
-            })(sim_world)
+            }
             .unwrap_or(0)
         }
         // the spec p1's file name against the manager's export file name (`UWideString(GetFile())`), or stored there

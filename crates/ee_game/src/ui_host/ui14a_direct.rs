@@ -495,7 +495,7 @@ fn player_economy<R>(
     sim_world: &ee_sim::World,
 ) -> R {
     {
-        let world = &*sim_world;
+        let world = sim_world;
         read(ee_sim::units::player_econ::game::EconomyView { world, player: player as u64 })
     }
 }
@@ -597,7 +597,7 @@ use crate::ui_host::game_cpp::Ffi;
 
 pub(crate) fn mf_new_unit_hack(rec: &FormCallHead, sim_world: &ee_sim::World) {
     let units = {
-        let world = &*sim_world;
+        let world = sim_world;
         UnitHack::new(world.unit_classes())
     };
     let lists = UnitLists::default();
@@ -913,7 +913,7 @@ pub(crate) fn mf_node_load(rec: &mut FormCallHead, technology: i64, sim_world: &
 /// `node->Contains(unit)`.
 pub(crate) fn sbt_node_contains(node: usize, unit: i64, sim_world: &ee_sim::World) -> bool {
     {
-        let world = &*sim_world;
+        let world = sim_world;
         world.tech().node_data(tt::live(node)).expect("a loaded tech node's data").contains_class(unit as i32)
     }
 }

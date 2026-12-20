@@ -141,6 +141,8 @@ enum Start<'s, 'store: 's> {
 
 #[must_use]
 pub struct Decisions<'w, 's> {
+    // held for the decisions' length (no callback reads it any more)
+    #[allow(dead_code)]
     owner: &'w dyn GameWorld,
     run: Option<Run<'s>>,
 }

@@ -1532,6 +1532,7 @@ impl super::goal_obj::GoalMutation for AsideTiles<'_> {
 
 /// `StepAside(player, class, x, y, force)`: an idle or gathering unit sent to a random free tile around a
 /// footprint being placed (a waiting gatherer looks for another spot); true if it was sent away.
+#[allow(clippy::too_many_arguments)]
 pub fn step_aside<H: CuHost + ?Sized>(
     h: &mut H,
     unit: u64,

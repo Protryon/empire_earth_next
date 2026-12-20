@@ -391,6 +391,7 @@ pub fn create_at_point<H: PlacementHost + ?Sized>(
 /// The caller resolved this class together with its placement profile.
 /// Profile reads following game callbacks still use the current class.
 /// The caller must release the creator reference after the pending list takes its holder.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn place_pending_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     (class, kind): (u64, ClassProfile),
@@ -560,6 +561,7 @@ pub(super) fn create_placed<H: PlacementHost + ?Sized>(
 
 /// `BaseCreateUnit(x, y, player, foundation, creator)`: a unit of the class at a tile for a player (yaw pi), added
 /// to the world (an airport gets its runways).
+#[allow(clippy::too_many_arguments)]
 pub fn base_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
@@ -1080,6 +1082,7 @@ fn position_shot_in(
 }
 
 /// Both launch paths install the effect before setting the launcher and attack goal.
+#[allow(clippy::too_many_arguments)]
 fn arm_shot<H: UcCreateRust + ?Sized>(
     h: &mut H,
     UnitQueries { class, unit }: UnitQueries,

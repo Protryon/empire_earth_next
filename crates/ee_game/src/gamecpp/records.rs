@@ -38,7 +38,7 @@ pub(crate) fn try_with_player<R>(pl: P, read: impl FnOnce(&Player) -> R, sim_wor
         return None;
     }
     {
-        let world = &*sim_world;
+        let world = sim_world;
         world.player_by_handle(pl as u64).map(read)
     }
 }

@@ -31,9 +31,7 @@ impl StartScreen {
     /// In full screen only: starts the splash thread and waits until it has painted (or ended: no bitmap, no
     /// window; the original waited forever then).
     pub fn start(&mut self) {
-        if !cfg!(windows) || !super::global_objects::with_settings(|p| p.mFullScreen) {
-            return;
-        }
+        if !cfg!(windows) || !super::global_objects::with_settings(|p| p.mFullScreen) {}
         #[cfg(windows)]
         {
             use ee_game_platform::splash;

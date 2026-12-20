@@ -67,7 +67,8 @@ const CNTR: u32 = 0x5254_4e43;
 
 /// Only town and herd edits still hold the owner across callbacks.
 #[derive(Clone, Copy)]
-pub(super) struct RegionOwner<'a>(pub(super) &'a dyn crate::world::game_hooks::GameWorld);
+// The game build only borrows the owner for the edit's length; the tests read it.
+pub(super) struct RegionOwner<'a>(#[allow(dead_code)] pub(super) &'a dyn crate::world::game_hooks::GameWorld);
 
 impl RegionOwner<'_> {
     #[track_caller]

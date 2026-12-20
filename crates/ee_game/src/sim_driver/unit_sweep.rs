@@ -128,8 +128,7 @@ fn make_producers(
     // The anchor is chosen once. A placement may change its position or
     // remove it, so revalidate it before planning another producer.
     let mut pending = ProducerPlans::default();
-    loop {
-        let Some(view) = PlayerView::from_world_handle(sim_world, player) else { break };
+    while let Some(view) = PlayerView::from_world_handle(sim_world, player) {
         let plan = pending.next(sim_world, view, producers);
         let Some((i, ty, class, origin)) = plan else { break };
         let Some((x, y)) = find_spot(owner, world, player, ty, origin, sim_world) else { continue };

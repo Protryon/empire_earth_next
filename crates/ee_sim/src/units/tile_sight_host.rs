@@ -444,7 +444,7 @@ impl crate::app::map::SightMap for Nearby<'_, '_> {
         sim_world: &crate::World,
     ) -> Option<(u64, [i32; 2])> {
         {
-            let world = &*sim_world;
+            let world = sim_world;
             WaterSearch { scan, source: &mut self.source, view: self.game.token.view() }.read(world, self.player)
         }
     }

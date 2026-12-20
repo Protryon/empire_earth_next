@@ -122,6 +122,7 @@ impl CombatRead {
         })
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn deliver(
         self,
         op: GoalAction,
@@ -171,6 +172,7 @@ impl CombatRead {
         }
         0
     }
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn run(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,

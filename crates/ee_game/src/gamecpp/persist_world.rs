@@ -500,7 +500,7 @@ impl WorldHost for PwCtx<'_> {
     }
     fn order(&self, section: OrderSection, sim_world: &ee_sim::World) -> SavedOrder {
         {
-            let world = &*sim_world;
+            let world = sim_world;
             section.capture(world)
         }
     }
@@ -710,7 +710,7 @@ fn load_tech_allowed(file: Pf, _owner: &crate::sim_world::WorldCell, sim_world: 
 fn save_tile_types(_owner: &crate::sim_world::WorldCell, file: Pf, sim_world: &ee_sim::World) -> i64 {
     let map = super::map::map_in(sim_world) as u64;
     let (size, runs) = {
-        let world = &*sim_world;
+        let world = sim_world;
         terrain_runs(world, map)
     };
     let mut r = file.write_long(size);

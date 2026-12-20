@@ -44,6 +44,7 @@ pub(crate) fn cargo_row(
 
 /// The unit tab's statements answered here (p1 the object, p2 a second one); None for
 /// the C++ host's.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn seunx(
     owner: &crate::sim_world::WorldCell,
     session: &ee_sim::world::game_hooks::SharedWorld,

@@ -889,7 +889,7 @@ pub fn pch_save(source: P, major: u32, minor: u32, file: Pf, sim_world: &ee_sim:
     // Contagion helpers refer to the indices of the same ordered cast list.
     // Capture both before entering the legacy file writer.
     let (list, contagions) = {
-        let world = &*sim_world;
+        let world = sim_world;
         (world.active_casts.active_handles(), world.contagions.archive(world.units()))
     };
     save_active_calamities(&owner.calamities, &list, file, sim_world);

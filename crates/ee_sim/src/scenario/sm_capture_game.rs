@@ -137,6 +137,7 @@ pub(crate) fn ee_scenario_cap_effect(
 }
 
 /// SMPA.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn ee_scenario_cap_player_attribute(
     scene: ScenarioContext<'_>,
     player: i32,
@@ -156,6 +157,7 @@ pub(crate) fn ee_scenario_cap_tokens(scene: ScenarioContext<'_>, text: &[u8], re
 }
 
 /// SMFP.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn ee_scenario_cap_placement(
     scene: ScenarioContext<'_>,
     object: crate::ids::ScenarioElementId,

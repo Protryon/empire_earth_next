@@ -9,6 +9,8 @@ use crate::net::qhost::{FileAccess, Msg as QMsg, QHost, Wait};
 /// Shared operations for the lock-step client, server, and playback queues.
 /// A received packet is decoded by the session that owns the network queue.
 pub type MessageImporter = dyn Fn(&[u8]) -> Msg + Send + Sync;
+/// Makes the received transfer's file, open for writing (None: none made).
+pub type TransferFileMaker = dyn Fn(&[u8], u32) -> Option<FileHandle> + Send + Sync;
 
 /// Message and file handles are opaque. The caller owns all buffers, including
 /// the returned transfer block, so callbacks never retain temporary addresses.
@@ -22,7 +24,7 @@ pub struct MessageIo {
     pub transfer_data: fn(Msg) -> Vec<u8>,
     pub set_transfer_data: fn(Msg, &[u8]),
     /// The received transfer's file, made and open for writing (None: none made).
-    pub create_transfer_file: Box<dyn Fn(&[u8], u32) -> Option<FileHandle> + Send + Sync>,
+    pub create_transfer_file: Box<TransferFileMaker>,
     pub file_name: fn(FileHandle) -> Vec<u8>,
     /// How many bytes were written.
     pub file_write: fn(FileHandle, &[u8]) -> fs::Result<usize>,

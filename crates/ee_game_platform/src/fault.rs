@@ -215,6 +215,16 @@ pub fn install_posix() {
     posix::install();
 }
 
+/// A sanitizer's runtime is in the process (an `--sanitize address` or `thread` build: its own fault report).
+#[cfg(unix)]
+pub fn sanitized() -> bool {
+    // SAFETY: lookups of the runtimes' entry symbols in the process
+    unsafe {
+        !libc::dlsym(libc::RTLD_DEFAULT, c"__asan_init".as_ptr()).is_null()
+            || !libc::dlsym(libc::RTLD_DEFAULT, c"__tsan_init".as_ptr()).is_null()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -260,15 +270,5 @@ mod tests {
                 || text.contains("resolved_backtrace_includes_readable_symbol_without_map"),
             "missing resolved symbol name in:\n{text}"
         );
-    }
-}
-
-/// A sanitizer's runtime is in the process (an `--sanitize address` or `thread` build: its own fault report).
-#[cfg(unix)]
-pub fn sanitized() -> bool {
-    // SAFETY: lookups of the runtimes' entry symbols in the process
-    unsafe {
-        !libc::dlsym(libc::RTLD_DEFAULT, c"__asan_init".as_ptr()).is_null()
-            || !libc::dlsym(libc::RTLD_DEFAULT, c"__tsan_init".as_ptr()).is_null()
     }
 }

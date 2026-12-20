@@ -295,11 +295,11 @@ pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
 pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
     use super::global_objects as g;
     let (saved, scenario, campaign) = (g::gSavedGameExtension, g::gScenarioExtension, g::gCampaignExtension);
-    if mbs_iequal(extension, &saved) {
+    if mbs_iequal(extension, saved) {
         Some(b"Saved Games\\")
-    } else if mbs_iequal(extension, &scenario) {
+    } else if mbs_iequal(extension, scenario) {
         Some(b"Scenarios\\")
-    } else if mbs_iequal(extension, &campaign) {
+    } else if mbs_iequal(extension, campaign) {
         Some(b"Campaigns\\")
     } else {
         None

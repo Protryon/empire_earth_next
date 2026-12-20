@@ -97,7 +97,7 @@ pub(crate) fn scenario_element(
     sim_world: &ee_sim::World,
 ) -> Option<ee_sim::ids::ScenarioElementId> {
     {
-        let world = &*sim_world;
+        let world = sim_world;
         ee_sim::scenario::store::ScenarioLists::current(world).list(list).get(index as usize).copied()
     }
 }

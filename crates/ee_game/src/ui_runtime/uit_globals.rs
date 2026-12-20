@@ -45,7 +45,7 @@ pub(crate) fn ghost_count(rec: &crate::hud::hud_direct::FormCallHead, sim_world:
 pub(crate) fn pt_node_build_time(node: usize, sim_world: &ee_sim::World) -> i64 {
     let node = crate::tech_tree::objects::live(node);
     ({
-        let world = &*sim_world;
+        let world = sim_world;
         ee_sim::tech::tree_objects::build_time(world, node)
     }) as i64
 }

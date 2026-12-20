@@ -87,14 +87,15 @@ impl MiniMapHost for MiniMapIoHost<'_> {
             return;
         }
         // Resolve palette colours with each dot, keeping remembered buildings first.
-        (|world: &ee_sim::World| {
+        {
+            let world: &ee_sim::World = sim_world;
             let buildings = images.into_iter().filter_map(|id| {
                 let unit = DoppelgangerView::new(world, id)?.minimap_unit(tile as u64, player)?;
                 item(world, unit, Dot::Building(None), player, [x, y])
             });
             let live = units.filter_map(|unit| item(world, unit, Dot::Unit, player, [x, y]));
             out.extend(buildings.chain(live));
-        })(sim_world);
+        };
     }
     fn terrain_color(&mut self, id: u32) -> [f32; 3] {
         let c = super::db_media::terrain_color(id as i32);
@@ -225,7 +226,7 @@ fn redraw_pixels(rect: [i32; 4], sim_world: &ee_sim::World) {
         minimap.visit(|map| {
             let mut host = MiniMapIoHost::new(&world, camera, sim_world);
             map.layers.redraw_pixels(&mut host, *LIGHT, rect, |bits, pitch| {
-                ee_app_capture_minimap_pixels(&recording, rect, bits, pitch);
+                ee_app_capture_minimap_pixels(recording, rect, bits, pitch);
             });
         });
     }

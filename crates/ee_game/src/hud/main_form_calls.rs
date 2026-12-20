@@ -26,6 +26,7 @@ pub(crate) fn preview_wall(c: &mut impl Cpp, rec: &FormCallHead, tiles: &[[i32; 
 }
 
 /// The case `op` (its arguments a, b and the io record), `None` for one that is not here.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn call<C: Cpp + ?Sized>(
     c: &mut C,
     rec: &mut FormCallHead,
