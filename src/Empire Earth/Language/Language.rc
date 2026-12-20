@@ -5084,4 +5084,5 @@ BEGIN
     33177, L"%s (computer): difficulty changed to %s"
     33178, L"%s (computer): AI changed to %s (%s)"
     33179, L"Lock Difficulty"
+    33180, L"Fastest"
 END

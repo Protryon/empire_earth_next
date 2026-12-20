@@ -35,7 +35,8 @@ mod tests {
     /// (`LanguageStrings.cpp` at 307aea23, decoded from its C literals: 3,773 strings), plus the strings added since
     /// in Language.rc: 33176 "Filter..." (the trigger editor's effect palette), 33177 "%s (computer): difficulty
     /// changed to %s" and 33178 "%s (computer): AI changed to %s (%s)" (port: a computer's difficulty or AI changed in
-    /// the game, %s its civilization), 33179 "Lock Difficulty" (port: the LAN lobby's option).
+    /// the game, %s its civilization), 33179 "Lock Difficulty" (port: the LAN lobby's option), 33180 "Fastest"
+    /// (port: the fifth game speed).
     #[test]
     fn table_equals_the_cpp_table() {
         let mut h: u64 = 0xcbf2_9ce4_8422_2325;
@@ -44,8 +45,8 @@ mod tests {
                 h = (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3);
             }
         }
-        assert_eq!(STRINGS.len(), 3777);
-        assert_eq!(h, 0x202a_bc2e_bc5d_6b97);
+        assert_eq!(STRINGS.len(), 3778);
+        assert_eq!(h, 0x01e7_0e77_a32c_ccd2);
     }
 
     #[test]

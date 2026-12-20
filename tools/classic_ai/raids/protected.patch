@@ -1,0 +1,10 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -510,6 +510,7 @@
+     -- Only cancel the raid's own pursuit, using the soldier's current id.
+     local protected = cands.protected
+     if protected then
++        print(string.format("trial.avoid id=%d protected=%d", g.id, #ai.keys(protected)))
+         local stop = {}
+         for _, u in ipairs(recs) do
+             local aim = g.aims[u.id]

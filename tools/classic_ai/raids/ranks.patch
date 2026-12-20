@@ -1,0 +1,53 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -691,7 +691,7 @@
+ end
+
+ -- a leg of LEG tiles from the centre towards (x, y), given again when the leg moved 4 tiles or after MOVE_MS
+-local function move(g, cx, cy, x, y, forced)
++local function move(g, cx, cy, x, y, forced, march)
+     local now = ai.time()
+     if g.route then
+         x, y = routed(g, cx, cy, x, y)
+@@ -710,6 +710,31 @@
+     for _, id in ipairs(g.units) do
+         if not M.committed[id] then
+             idle[#idle + 1] = id
++        end
++    end
++    if march and #idle >= 2 then
++        local ranks = {{}, {}, {}}
++        for _, u in ipairs(march) do
++            if not M.committed[u.id] then
++                local row = ranks[raid_rank(u)]
++                row[#row + 1] = u.id
++            end
++        end
++        local length = isqrt(d2(cx, cy, lx, ly))
++        if #ranks[1] > 0 and #ranks[2] + #ranks[3] > 0 and length >= 5 then
++            local function send(row, gap)
++                if #row == 0 then return end
++                local x = lx - (lx - cx) * gap // length
++                local y = ly - (ly - cy) * gap // length
++                if gap > 0 and not ai.reach(cx, cy, x, y) then x, y = lx, ly end
++                ai.move(row, x, y, {forced = false, formation = true})
++            end
++            send(ranks[1], 0)
++            send(ranks[2], 3)
++            send(ranks[3], math.min(5, length - 1))
++            print(string.format("trial.ranks id=%d front=%d ranged=%d siege=%d",
++                g.id, #ranks[1], #ranks[2], #ranks[3]))
++            return
+         end
+     end
+     if #idle > 0 then
+@@ -1075,7 +1100,8 @@
+         print(string.format("group next id=%d task=%s to=%d,%d", g.id, g.task, nx, ny))
+     end
+     set_state(g, "moving")
+-    move(g, cx, cy, g.x, g.y, false)
++    local march = g.role == "raid" and g.task == "raid" and view.epoch >= 2 and recs or nil
++    move(g, cx, cy, g.x, g.y, false, march)
+ end
+
+ -- every group's step: call once a strategy step, after the economy's orders. Both bounds are opt-in (nil: every

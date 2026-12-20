@@ -5007,3 +5007,9 @@ BEGIN
     4192, L"奎布丹將軍"
     4193, L"水耕實驗室"
 END
+
+// port: the fifth game speed (gameoptions.yaml speeds `fastest`, 4x)
+STRINGTABLE
+BEGIN
+    33180, L"最快"
+END

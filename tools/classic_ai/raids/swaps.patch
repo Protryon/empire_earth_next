@@ -1,0 +1,13 @@
+--- a/army.lua
++++ b/army.lua
+@@ -3826,7 +3826,9 @@
+ function M.on_events(view, memory, events)
+     note_deaths(view, memory, events)
+     for _, e in ipairs(events) do
+-        if e.kind == "flare" then
++        if e.kind == "swapped" then
++            print(string.format("trial.swap old=%d new=%d", e.unit, e.new))
++        elseif e.kind == "flare" then
+             -- FlareReceived: an ally's flare, CombatManager::Attack at its tile with every kind and a new group
+             M.attack_at(view, memory, e.x, e.y, {land = true, air = true, sea = true, space = true, allow_new = true,
+                                                  why = "flare"})
