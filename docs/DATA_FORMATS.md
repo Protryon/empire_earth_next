@@ -124,9 +124,17 @@ Not loaded although they are present or referenced:
   level dropped, so the GPU surface is half its size (a 2x2 box filter, `DX7Surface::CopyWithFilter`). The texture
   quality setting ("MIP Levels to Drop") stacks on top. Every texture the texture manager loads may come from the
   pack: world skins, terrain and effects, UI pieces, buttons and background tiles
-  (`GETextureDescription::mUseTexturePack`, true by default). The mouse pointers come from it too
-  (`RTSMouse::LoadPointer`). Pictures read as data (`textures\ColorPalette`, `WaterPalette`, `Volcano`) never do.
-  They are read around the texture manager, and the pack lookup also refuses them by name.
+  (`GETextureDescription::mUseTexturePack`, true by default; the right drag's facing arrow too, whose zeroed
+  description had kept it out). So do the pictures read around the manager: the mouse pointers
+  (`RTSMouse::LoadPointer`) and the mini map's flare (`preferences::pack_texture_png`), every iced screen's and the
+  HUD's pieces (`theme::texture`), and the editor's terrain previews (halved by their logical size, so the pack's
+  file keeps its detail). Pictures read as data (`textures\ColorPalette`, `WaterPalette`, `Volcano`) never do.
+  They are read around the texture manager, and the pack lookup also refuses them by name. The few `textures\`
+  pictures the pack does not hold on purpose (the palettes, `white_*` fills, `dither`, `DottedLine`, `AreaEffect`,
+  `CircleAreaEffect`, `UnitSelection`, `sfx_black`, a few `fx_*`) load the original. A test keeps it so
+  (`gamecpp/texture_pack_scan_tests.rs`): every source line that can read a `textures\` file past the manager (a
+  `Data/Textures/` path, a PNG decode, a search-path read, a `textures\` literal given to the renderer's name cache,
+  a load with the pack off) is listed there with its reason, and a new one fails until it goes through the pack.
   A pack surface has two sizes. Its **logical** size is the original's (`GESurface::GetWidth`/`GetHeight`,
   `GETexture::GetWidth`, ...), and every layout, source rectangle, sprite cell, hot spot and UV the game computes uses
   it, so the 2D code is unchanged. Its **pixel** size is 4x (2x at resolution 2): `GESurface::GetPixelWidth`/
@@ -139,7 +147,11 @@ Not loaded although they are present or referenced:
   The cache is keyed by name, so a texture's first load decides the file for every user of that name.
   The setting applies to textures loaded after it changes. Textures already cached keep theirs until they are
   released, so the settings screen says to restart. `GETextureManager::SetTexturePack`, `EESetTextureResolution`
-  (EEPreferences.cpp); `EE_TEXTURE_PACK_LOG=1` prints every pack texture and pointer loaded with both sizes.
+  (EEPreferences.cpp). `EE_TEXTURE_PACK_LOG=1` prints every pack texture the GE manager loads with both sizes, and
+  every texture read that bypassed the pack: `texture pack: <loader> read textures\<name> although the pack has
+  textures-4x\<name>` (a read of an original the pack holds while the pack is on: the search path's reads, the
+  renderer's and the sky's fallbacks, the iced screens' `theme::texture`; `renderer::texture_pack_log`, once per
+  line). `EE_TEXTURE_PACK_LOG=all` also logs every such read, pack or original. The lines go to the game's log.
 
 ### 2.1a The settings file `config.yaml` (port)
 

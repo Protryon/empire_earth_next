@@ -48373,3 +48373,28 @@ and every source rectangle is in logical pixels. `ee_iced::Rgba` now carries `sc
 size; `Rgba::tiles` brings tiles of mixed scales (a pack holding only some) to the largest. The per-screen guesses
 are gone. Tests: `a_texture_pack_cuts_the_original_rectangles` (hud), `a_pack_picture_is_cut_in_logical_pixels`
 (ee_iced skin).
+
+## Every texture read past the texture manager, audited for the texture pack (2026-12-20)
+
+After the iced cuts and the pointer, the readers that take a `textures\` picture outside the texture manager's
+`texture_files` decision were listed one by one. Honouring the pack already: the GE manager and the renderer's
+`load_animated` (`texture_files`: models' skins, terrain, water, sky, effects, the db buttons), the iced screens
+and the HUD (`theme::texture`), the WON lobby's skin and the scenario backdrops (not `textures\`), the data
+pictures (palettes, volcano: never the pack's). Bypassing it, now fixed: the mini map's flare
+(`ro_models::texture_png("textures\Flare")`), the right drag's facing arrow (`use_pack: false`: the original's
+zeroed `sCUDescription`; it is a model drawn by UVs, so the pack only sharpens it), and the editor's terrain
+previews (halved while the file was 128 *pixels* or more, which threw the pack's detail away: now by the logical
+size). The pointer and the flare share `preferences::pack_texture_png` (exactly the pack's name: a reader that
+falls back to the bare stem would find the original under the pack's name). Kept on purpose: `DottedLine` and
+`AreaEffect` (not in the pack), the sky's and the name cache's fallbacks (after the pack's file was asked for).
+
+Two guards. `gamecpp/texture_pack_scan_tests.rs` scans every crate's game sources for the shapes of such a read
+(`Data/Textures/`, `png_to_texture(`, `find_texture_in_path(`, `texture_png(`, `use_pack: false`,
+`use_texture_pack: false`, a `textures\` literal given to `named`/`named_keyed`) and fails on any file and shape
+not listed, with its count, in `ALLOWED` (each with its reason). At run time `EE_TEXTURE_PACK_LOG=1`
+(`ee_render::renderer::texture_pack_log`) logs `texture pack: <loader> read textures\<name> although the pack has
+textures-4x\<name>` for a read of an original the pack holds while the pack is on: the search path reports every
+read (`find_texture_in_path`), and so do the renderer's and the sky's fallbacks and `theme::texture`; `=all` logs
+every read. The civilization builder's own pictures (`civbuilder_back_*`, `civ buttons_01/02`, `EEGenericBack`,
+`uicontrols`) and the HUD's civilization builder button (`topbuttons`, `MGBevels`) were already read through
+`theme::texture` from the pack: the log is the way to see what a screen really read.
