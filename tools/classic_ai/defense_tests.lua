@@ -81,6 +81,33 @@ assert(hit(fresh(10), 0) == "4,5,6>10 run 1,2@4,8", "skip an isolated outpost")
 records[3].x = 21
 assert(radius == 30 and m.militia.fight[6] == 12000 and not m.militia.fight[1])
 assert(hit(m, 4000):match("^run "), "cover has its own cooldown")
+
+local home = fresh(10)
+hit(home, 0)
+assert(not home.militia.home_evacuation, "the covering party can handle a small raid")
+for i = 15, 16 do add(i, "sword", i + 3, 10, 2) end
+raiders = {12, 11, 10, 15, 16}
+hit(home, 4000)
+assert(not home.militia.home_evacuation, "two fleeing workers need no extra cover")
+for i=17,19 do add(i, "citizen", 14, 10, 1, "citizen") end
+residents = {1, 2, 17, 18, 19}
+troops = {4, 5, 6, 7, 8}
+hit(home, 8000)
+assert(not home.militia.home_evacuation, "soldiers are already present in equal numbers")
+troops = {6, 5, 4}
+hit(home, 12000)
+assert(home.militia.home_evacuation == 12000, "remember an outnumbered withdrawal near town")
+hit(home, 16000)
+assert(home.militia.home_evacuation == 16000, "cover the latest evacuation")
+local distant = fresh(46)
+hit(distant, 0)
+assert(not distant.militia.home_evacuation, "a distant mine should not hold the entire pool")
+local early = fresh(10)
+early.cp.epoch = 1
+hit(early, 0)
+assert(not early.militia.home_evacuation, "Stone has its own scouting party")
+raiders = {12, 11, 10}
+residents = {1, 2}
 assert(hit(m, 8000):match("^4,5,6>10 run "))
 troops = {9, 8, 7, 6, 5, 4}
 for i = 10, 12 do records[i].hp = 1000 end

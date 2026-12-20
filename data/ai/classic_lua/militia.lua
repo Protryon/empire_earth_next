@@ -281,6 +281,13 @@ local function militia(memory, victim, attacker_player, time)
             R.add_idle_batch(rm, ids)
             retreat(memory, ids, hx, hy, time)
             add_zone(memory, x, y, time)
+            -- A raid on the town edge can disappear from the town
+            -- threat estimate while workers are still withdrawing.
+            if army_only and not remote and #ids > DEFENDERS and #raiders > DEFENDERS and #raiders > #soldiers then
+                mi.home_evacuation = time
+                print(string.format("classic_lua militia.evacuate at=%d,%d workers=%d soldiers=%d raiders=%d",
+                    x, y, #ids, #soldiers, #raiders))
+            end
         end
     end
 end
