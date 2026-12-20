@@ -933,10 +933,12 @@ local function group_step(g, view, mem)
             end
         end
         if others then
-            if land ~= nil then
-                move(g, cx, cy, land.u.x, land.u.y, false)
-            else
+            -- A fleet can fire at a shore target. Sending its members
+            -- to the target's land tile cancels their attacks.
+            if land == nil then
                 avoid_ships(g, recs, cands)
+            elseif not g.sea then
+                move(g, cx, cy, land.u.x, land.u.y, false)
             end
         end
         return

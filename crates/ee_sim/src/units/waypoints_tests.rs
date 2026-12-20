@@ -793,6 +793,40 @@ fn fleet_berth_fixture(domain: u8, terrain: i32) -> (crate::World, u64, [f32; 3]
 }
 
 #[test]
+fn fleet_finishes_across_a_waypoint_boundary_only_on_a_clear_forward_approach() {
+    use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+    for (domain, terrain) in [(EE_MOVEMENT_SEA, 1), (EE_MOVEMENT_SPACE, 12)] {
+        let (mut world, handle, goal) = fleet_berth_fixture(domain, terrain);
+        // Physics accepted (3.5, 6.5) just after the bow crossed into tile 4.
+        // The assigned berth is one tile ahead, still over 1.5 units away.
+        let ship = world.units_mut().get_by_handle_mut(handle).unwrap();
+        ship.rts.mTileX = 4;
+        ship.rts.mTileY = 6;
+        ship.complex.mHasArrived = true;
+        let m = &mut ship.physical_model.location.m;
+        m[0][3] = 4.01;
+        m[1][3] = 6.08;
+        m[0][1] = 1.0;
+        m[1][1] = 0.0;
+        let tail = |w: &mut crate::World| UnitStep::for_tick(w, handle).ship_continuation();
+        assert_eq!(tail(&mut world), Some(vec![goal]));
+        world.map_mut().unwrap().tile_mut(5, 6).unwrap().set_terrain_type(0);
+        assert_eq!(tail(&mut world), None);
+        world.map_mut().unwrap().tile_mut(5, 6).unwrap().set_terrain_type(terrain);
+        world.units_mut().get_by_handle_mut(handle).unwrap().physical_model.location.m[0][1] = -1.0;
+        assert_eq!(tail(&mut world), None);
+        let m = &mut world.units_mut().get_by_handle_mut(handle).unwrap().physical_model.location.m;
+        m[0][1] = 1.0;
+        m[0][3] = 4.2;
+        assert_eq!(tail(&mut world), None, "already within the berth");
+        let ship = world.units_mut().get_by_handle_mut(handle).unwrap();
+        ship.physical_model.location.m[0][3] = 4.01;
+        ship.complex.mActiveGroup = None;
+        assert_eq!(tail(&mut world), None);
+    }
+}
+
+#[test]
 fn long_fallback_continues_only_after_arrival_and_only_to_a_reachable_berth() {
     use crate::units::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
     use crate::units::location::EeUnitsLocationGoal;

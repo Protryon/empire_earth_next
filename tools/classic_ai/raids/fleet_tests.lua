@@ -105,3 +105,85 @@ do
     G.step(view, mem)
     assert(g.x == 61 and g.y == 52, "land attacks continue to town")
 end
+
+-- A random patrol gets one more check while making progress. A stopped
+-- patrol still hands control back to the fleet planner.
+for _, kind in ipairs({"ship", "spaceship"}) do
+    local mem, g = group(kind)
+    local memory = {army=mem, t={largest_sea=8}}
+    R.begin_step{time=view.time}
+    G.step(view, mem)
+    update(view, memory)
+    update(view, memory)
+    assert(g.phase == "task" and g.patrol_left == 36)
+    local started = g.task_t
+    view.time = g.task_check
+    g.state, g.cx, g.cy = "moving", 24, 54
+    update(view, memory)
+    assert(g.task_t == started and g.task_check == view.time + 30000 and g.patrol_left == 28)
+    view.time = g.task_check
+    update(view, memory)
+    assert(g.task_t == view.time, "a stalled patrol must still be reviewed")
+end
+
+-- A landing has separate positions for troops and transports. The
+-- escort heads to the water, and cannot be diverted inland by a flare.
+do
+    local mem, g = group("ship")
+    g.phase = "task"
+    local memory = {army=mem, t={behavior={citizen_percentage_k=500}}}
+    R.begin_step{time=view.time}
+    view.population_cap = 100
+    ai.players = function() return {{id=3, enemy=true}} end
+    A.attack_at(view, memory, 40, 40, {sea=true, water_x=39, water_y=40, why="cover"})
+    assert(g.x == 39 and g.y == 40 and g.task == "attack")
+    A.attack_at(view, memory, 40, 40, {sea=true, why="flare"})
+    assert(g.x == 39 and g.y == 40)
+    view.population_cap = 1
+    g.cx, g.cy = 39, 40
+    A.attack_at(view, memory, 40, 40, {sea=true, why="flare"})
+    assert(g.x == 39 and g.y == 40, "a busy fleet must also reject an inland diversion")
+end
+
+-- A second member may already be busy. Its lack of a group target
+-- must not cancel the first ship's same-step attack on a shore unit.
+do
+    local mem, g = group("ship")
+    g.units[2], g.state, g.phase, g.task = 2, "moving", "task", "attack"
+    local peer = {id=2, type="ship", category="ship", x=25, y=46, hp=250, action="idle"}
+    local foe = {id=3, type="archer", category="soldier", x=26, y=46, hp=100, attack=12}
+    local unit, seen = ai.unit, ai.seen
+    ai.unit = function(id) return ({ship, peer, foe})[id] end
+    ai.seen = function(filter) return filter.near and {foe.id} or {} end
+    local attacked
+    ai.attack = function(ids, target)
+        assert(#ids == 1 and ids[1] == ship.id and target == foe.id)
+        attacked = true
+    end
+    moved, G.committed[peer.id] = nil, true
+    G.step(view, mem)
+    assert(attacked and not moved, "shore fire was overwritten with a move onto land")
+    G.committed[peer.id], ai.unit, ai.seen = nil, unit, seen
+end
+
+-- A group waiting for reinforcements should leave room to launch them.
+for _, kind in ipairs({"ship", "spaceship"}) do
+    local mem, g = group(kind)
+    local memory = {army=mem, t={}}
+    local dock = {id=2, type=g.spaceship and "b_space_dock" or "b_dock", x=27, y=46}
+    local unit, area = ai.unit, ai.area
+    ai.units = function(filter) assert(filter.category == "building") return {2} end
+    ai.unit = function(id) return id == 2 and dock or unit(id) end
+    ai.area = function(x, y)
+        if x == ship.x and y <= ship.y then return area(x, y) end
+        return {id=8, category=category}
+    end
+    R.begin_step{time=view.time}
+    g.slots = {"ship"}
+    G.step(view, mem)
+    moved = nil
+    update(view, memory)
+    G.step(view, mem)
+    assert(g.phase == "wait" and moved and moved.x == 24 and moved.y == 38)
+    ai.unit, ai.area = unit, area
+end

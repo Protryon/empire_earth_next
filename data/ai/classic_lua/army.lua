@@ -1409,6 +1409,7 @@ end
 -- The sub-groups
 
 local function set_place(g, task, x, y, radius, target)
+    g.patrol_left = nil
     g.task = task
     g.x, g.y = x, y
     g.radius = radius or 0
@@ -1841,6 +1842,10 @@ local function sea_point(body)
     return ai.area_point(body, ai.random(1, 0x7fffffff))
 end
 
+local function patrol_distance(g, x, y)
+    return math.max(math.abs(x - g.x), math.abs(y - g.y))
+end
+
 -- AssignSeaTask: FindSeaTarget finds nothing (the original's); a quarter of the time a known unit of the target
 -- player on the sub-group's water (its main continent); else a random point of that water (the defend tasks of
 -- ChooseTask: scenario only, none); else the water by the town. DEVIATION (fog): the known units are those
@@ -1894,6 +1899,7 @@ local function assign_sea_task(view, memory, g)
         local px, py = sea_point(body)
         if px ~= nil then
             set_place(g, "defend", px, py, GUARD_RADIUS, 0)
+            g.patrol_left = patrol_distance(g, x, y)
             why = "sea"
         end
     end
@@ -1916,9 +1922,22 @@ local function assign_sea_task(view, memory, g)
         g.y, #g.units))
 end
 
+-- A landing's beach and a flare may be inland. Only commit a fleet to
+-- a point in the same water or space region as its lead ship.
+local function fleet_can_reach(g, x, y)
+    local target = ai.area(x, y)
+    if not target or target.category ~= (g.spaceship and 4 or 2) then return false end
+    local ship = R.unit(g.units[1])
+    local here = ship and ai.area(ship.x, ship.y)
+    return here and here.id == target.id
+end
+
 -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
 -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
 local function assign_task(view, memory, g)
+    if g.sea and g.goto_x ~= nil and not fleet_can_reach(g, g.goto_x, g.goto_y) then
+        g.goto_x, g.goto_y = nil, nil
+    end
     if g.goto_x ~= nil then
         -- (an attack-location task: CombatManager::Attack's, the flare's or the landing's cover)
         g.mission = 2
@@ -2064,7 +2083,8 @@ local function cross_step(view, memory, g)
             print(string.format("classic_lua army.cross id=%d board ships=%d units=%d", g.id, #ships, #g.units))
             -- CoverLanding: the air, sea and space groups sent to cover the beach
             if L.site_x ~= nil then
-                M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover"})
+                M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover",
+                    water_x = L.water_x, water_y = L.water_y})
             end
             return
         end
@@ -2386,6 +2406,41 @@ local function air_update(view, memory, g)
     air_step(view, memory, g)
 end
 
+-- A ship waiting at a dock can block the only exit for the next hull.
+-- Pick a nearby assembly point once, along an open ray in the same area.
+local function clear_dock(g)
+    local u = R.unit(g.units[1])
+    if not u or u.inside or u.action ~= "idle" then return end
+    g.dock_checked = true
+    for _, id in ipairs(ai.units{category = "building", near = {u.x, u.y, 6}}) do
+        local dock = R.unit(id)
+        if dock and (dock.type == T.C.dock or dock.type == T.C.navy_yard or dock.type == T.C.space_dock) then
+            local area = ai.area(u.x, u.y)
+            if not area or area.category ~= (g.spaceship and 4 or 2) then return end
+            local best, bx, by = 0
+            for _, dir in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) do
+                local dx, dy = dir[1], dir[2]
+                local steps = (dx == 0 or dy == 0) and 8 or 6
+                local x, y = u.x + dx * steps, u.y + dy * steps
+                local dist = d2(x, y, dock.x, dock.y)
+                if dist > best and dist >= 64 then
+                    local open = true
+                    for i = steps, 1, -1 do
+                        local t = ai.area(u.x + dx * i, u.y + dy * i)
+                        if not t or t.id ~= area.id then
+                            open = false
+                            break
+                        end
+                    end
+                    if open then best, bx, by = dist, x, y end
+                end
+            end
+            if bx then set_place(g, "defend", bx, by, g.radius, 0) end
+            return
+        end
+    end
+end
+
 local function update_groups(view, memory)
     local mem = army(memory)
     -- (the transports the crossings hold, for the ferries)
@@ -2404,6 +2459,8 @@ local function update_groups(view, memory)
             if g.phase == "wait" then
                 if #g.slots == 0 then
                     g.phase, g.phase_t = "gather", view.time
+                elseif g.sea and not g.dock_checked and g.state == "arrived" and #g.units > 0 then
+                    clear_dock(g)
                 end
             elseif g.phase == "gather" then
                 local rx, ry = rally_point(view)
@@ -2431,9 +2488,12 @@ local function update_groups(view, memory)
                     assign_task(view, memory, g)
                 elseif g.task == "defend" and g.mission ~= 3 and g.state ~= "fighting"
                         and (g.sea or g.state == "arrived") and view.time >= (g.task_check or 0) then
-                    -- IsLocationTaskValid: at its place (and its check time past) a defence task is dropped half
-                    -- the time, else looked at again in 10-120 s (a sea sub-group's place: done once looked at)
-                    if g.sea or ai.random(0, 1) == 0 then
+                    -- A random patrol can take longer than its check timer.
+                    -- Keep the destination while the fleet is closing on it.
+                    local left = g.sea and g.patrol_left and g.cx and patrol_distance(g, g.cx, g.cy)
+                    if left and g.state == "moving" and left <= g.patrol_left - 3 then
+                        g.patrol_left, g.task_check = left, view.time + 30000
+                    elseif g.sea or ai.random(0, 1) == 0 then
                         assign_task(view, memory, g)
                     else
                         g.task_check = view.time + ai.random(10, 120) * 1000
@@ -3538,7 +3598,7 @@ end
 -- share of the unit limit (Easy all, Medium 75%, Hard 50%); while under it, the nearest groups of the wanted kinds
 -- (land, air, sea, space) up to the first that is not attacking already are sent at the tile; else the nearest
 -- attacking group with no active task or within ~17 tiles; none sent and the share not reached: a new attack group
--- (when allowed). DEVIATIONS: the space map's transport rule and the near-water filter are not ported
+-- (when allowed). Fleets cover the water beside a landing. The space map's transport rule is not ported.
 function M.attack_at(view, memory, x, y, opts)
     local a = army(memory)
     local needed = unit_limit(view, memory)
@@ -3555,7 +3615,12 @@ function M.attack_at(view, memory, x, y, opts)
             end
         end
     end
+    local function destination(g)
+        if g.sea and opts.water_x ~= nil then return opts.water_x, opts.water_y end
+        return x, y
+    end
     local function kind_ok(g)
+        if g.sea and not fleet_can_reach(g, destination(g)) then return false end
         if g.space or g.spaceship then
             return opts.space
         elseif g.air then
@@ -3592,7 +3657,7 @@ function M.attack_at(view, memory, x, y, opts)
         end
     else
         for _, g in ipairs(by_distance(attacking)) do
-            if g.x < 0 or d2(g.cx or g.x, g.cy or g.y, x, y) <= 300 then
+            if kind_ok(g) and (g.x < 0 or d2(g.cx or g.x, g.cy or g.y, x, y) <= 300) then
                 selected[#selected + 1] = g
                 break
             end
@@ -3606,7 +3671,8 @@ function M.attack_at(view, memory, x, y, opts)
             g.goto_x, g.goto_y = x, y
             assign_air_task(view, memory, g)
         else
-            set_place(g, "attack", x, y, 0, enemy)
+            local tx, ty = destination(g)
+            set_place(g, "attack", tx, ty, 0, enemy)
         end
     end
     if #selected == 0 and ok and opts.allow_new then
