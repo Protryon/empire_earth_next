@@ -510,25 +510,28 @@ impl UnitStep<'_> {
         let (sx, sy) = (u.rts.mTileX, u.rts.mTileY);
         let [wx, wy, _] = path.front()?.location;
         let (dx, dy) = (sx.abs_diff(tx), sy.abs_diff(ty));
-        if goal.auto_waypoint
-            || (sx, sy) != (um::floor(wx), um::floor(wy))
-            || dx.max(dy) > 48
-            || dx.max(dy) < 2
-            || crate::astar::pm::pending_route(self)
-        {
+        if goal.auto_waypoint || dx.max(dy) > 48 || crate::astar::pm::pending_route(self) {
             return None;
+        }
+        // Physics can finish a fallback just across a tile boundary. Only
+        // recover a close miss of that waypoint, outside the berth radius.
+        if (sx, sy) != (um::floor(wx), um::floor(wy)) || dx.max(dy) < 2 {
+            u.complex.mActiveGroup?;
+            let m = &u.physical_model.location.m;
+            let (px, py) = (m[0][3], m[1][3]);
+            let distance_sq = |a: f32, b: f32| (px - a) * (px - a) + (py - b) * (py - b);
+            if distance_sq(wx, wy) > 1.0 || distance_sq(x, y) <= 1.5 * 1.5 {
+                return None;
+            }
         }
         if dx.max(dy) > 16 {
             return self.escape_points();
         }
-        // A two-tile fallback can stop a ship just outside its berth.
-        // Finish a forward approach, but never turn back into the fleet.
-        if dx * dx + dy * dy == 4 {
+        // Finish a short forward approach without turning back into the fleet.
+        if dx.max(dy) < 2 || dx * dx + dy * dy == 4 {
             let heading = super::pm::forward(&u.physical_model.location);
             let ahead = heading.x * (tx - sx) as f32 + heading.y * (ty - sy) as f32;
-            // A diagonal approach still points toward an axial berth.
-            // Require at least half of the two-tile leg to be forward.
-            if ahead < 1.0 {
+            if ahead < 0.5 * dx.max(dy) as f32 {
                 return None;
             }
         }
