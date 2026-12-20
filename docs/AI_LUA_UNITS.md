@@ -1082,7 +1082,7 @@ frigates asks the reserve for it (`memory.priority_spend`, AI_RESEARCH §8.50).
 **Not built yet:**
 - the engine pathfinder overlay (§4.3, step 2);
 - what the port's modules asked for (UPSTREAM's interface gaps): a tribute-received event, an offer channel between
-  AIs, `ai.resign`, `ai.class`'s damage class / hit factors, aircraft launched from their
+  AIs, `ai.class`'s damage class / hit factors, aircraft launched from their
   airport by `ai.attack`, `ai.resource(id)` (documented, not bound), `ai.tile`'s continent under the fog;
 - the per-step command limits are counted per game ms, so a step and a micro in the same tick share them;
 - the deletion of `EECPNextArmy.cpp` once rush and balanced run on lib.groups; the engine's unload fixes (L6's
@@ -1110,3 +1110,5 @@ frigates asks the reserve for it (`memory.priority_spend`, AI_RESEARCH §8.50).
     killing for safety: bowmen out-shoot clubmen anyway, and the 1.5 s flee leaves them too little time to shoot. It
     shows the API, not a tuned tactic.
 - **Builds:** `build.py --sim` and `--test-profile windowed-software` link 0/0; luatest 136 checks, 0 failed.
+
+`ai.resign()` returns the ordinary command result (`ok` on the first resignation), removes only the calling computer from its team, and announces its defeat. It works independently of automatic victory being enabled, like a human resignation. The script runs the transition deterministically on every simulation peer; it does not send an extra network command.

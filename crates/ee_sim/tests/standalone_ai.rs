@@ -4208,3 +4208,31 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     source.update(|w| w.computer_player_mut(computer).unwrap().fields.lists_mut().centers[1].units.push(193));
     assert!(AiCheckpoint::save(&source).is_err());
 }
+
+#[test]
+fn ai_resignation_removes_only_its_seat_and_announces_once() {
+    let script = "memory.resigned = ai.resign() == \"ok\"; ai.resign()";
+    let catalog = [Entry { id: b"probe".to_vec(), script: b"probe".to_vec(), ..Default::default() }];
+    for published in [false, true] {
+        let mut header = Box::<Header>::default();
+        let (store, player, _) = session_with_micro(published.then_some(header.as_mut()), Some(script), false);
+        store.update(|world| {
+            world.player_mut(PlayerId::new(1).unwrap()).unwrap().rts.mSlot = 7;
+            ee_sim::app::teams_ffi::set_team_in(world, 0, &[1]);
+            ee_sim::app::teams_ffi::set_team_in(world, 1, &[2]);
+        });
+        let (end, ai) = turn(&store, 1000);
+        ai.replay(&store, &catalog, &Default::default(), &mut ReplyReplay::default()).unwrap();
+        store.update(|world| end.finish(1001, world));
+        store.inspect(|world| {
+            let seat = world.player(PlayerId::new(1).unwrap()).unwrap();
+            assert_eq!(seat.saved.mGameResult, 2, "published={published}");
+            assert!(seat.rts.mObserverMode);
+            assert_eq!(seat.rts.mSlot, 7);
+            assert_eq!(ee_sim::app::teams_ffi::all_in(world), &[vec![2]]);
+        });
+        let outputs = store.update(World::take_outputs).unwrap_or_default();
+        assert_eq!(outputs.iter().filter(|o| matches!(o, Output::ResultAnnouncement { won: false, .. })).count(), 1);
+        retire(&store, player);
+    }
+}

@@ -126,6 +126,12 @@ pub enum Output {
     Audio(crate::units::audio::Audio),
     Llm(crate::ai::llm::LlmRequest),
     PlayerAlert(PlayerAlert),
+    /// The simulation removed this seat; mirror the departure before its
+    /// result announcement. This is presentation only, never a network order.
+    PlayerDeparture {
+        slot: u32,
+        player: u64,
+    },
     /// Deliver before the corresponding saved result is committed.
     ResultAnnouncement {
         won: bool,
@@ -330,6 +336,11 @@ impl crate::World {
 
     pub(crate) fn announce_adaptation(&mut self, colour: [f32; 3], name: Vec<u8>, acquired: Acquired) {
         self.outputs.push(Output::Adaptation { colour, name, acquired });
+    }
+
+    #[cfg(not(test))]
+    pub(crate) fn announce_departure(&mut self, slot: u32, player: u64) {
+        self.outputs.push(Output::PlayerDeparture { slot, player });
     }
 
     pub(crate) fn announce_result(&mut self, won: bool, name: Vec<u8>) {

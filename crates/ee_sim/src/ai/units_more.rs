@@ -1284,6 +1284,32 @@ impl crate::units::player::PlayerMutation for DiplomacyOrder<'_> {
     }
 }
 
+/// `ai.resign()`: surrender only the computer running this script.
+pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
+    let s = StateRef::direct_command(l, input.player);
+    let command = s.command();
+    let pending = command.execute(|world| {
+        let pending = crate::units::game_over::Resignation::computer(world, input.player.0)?;
+        if let Some((slot, player)) = pending.departed {
+            world.announce_departure(slot, player);
+        }
+        command.state().owner.flush_outputs_in(world);
+        Some(pending)
+    });
+    let Some(pending) = pending else { return result(l, BAD_ARGUMENT, 0, 0) };
+    let (_, mut change) = pending.result();
+    loop {
+        let next = command.execute(|world| {
+            let next = change.advance(world);
+            command.state().owner.flush_outputs_in(world);
+            next
+        });
+        let Some(next) = next else { break };
+        change = next;
+    }
+    result(l, OK, 1, 0)
+}
+
 /// `ai.diplomacy(player, "ally" or "enemy")`: the stance towards another player
 pub(super) fn lua_diplomacy(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::direct_command(l, input.player);
