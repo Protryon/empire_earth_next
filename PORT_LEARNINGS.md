@@ -48514,3 +48514,22 @@ diagnostic probes and timed research hook were removed before the regular builds
   scenario the first delivery was just one food. In a 360-second trace the bush lost 115 food and storage
   gained 91 (one plus six full loads of 15). Use resource depletion to measure work and stock changes to
   measure deliveries. A short stock sample can miss a whole carrying cycle.
+
+## Windows AddressSanitizer and the fixture's fault reporter (2026-12-20)
+
+The test game and EE-SIM install a Windows vectored exception handler for the fault log. Register it **after**
+existing handlers. ASan can fault while committing shadow pages on first access. If the game's reporter runs
+first, its stack walk can fault again before ASan can resolve the original access. The game exited with
+`0xc0000005` in `_asan_wrap_wcslen` during COM startup, before the main menu.
+
+- A standalone thread calling `CoInitialize` under ASan passed without the reporter, failed with it first,
+  and passed with it last. A private continuable exception consumed by an earlier handler now produces no
+  report. The same exception left for a later handler still produces the game's fault line and backtrace.
+- For the Windows run, build with nightly Rust, an explicit `--target x86_64-pc-windows-msvc`,
+  `-Zsanitizer=address` and the game's static CRT. The linker needs the x64 MSVC `libvcasan.lib` and the LLVM
+  ASan import libraries. Put the matching LLVM runtime DLL on the test process's PATH. Using a different
+  runtime here failed at process startup with a missing `__asan_wrap_atoi` export.
+- The fixed 4× test-profile AI game reached 198 game seconds with both Classic AIs alive. The log with
+  `ASAN_OPTIONS=verbosity=1` confirmed ASan initialization and had no sanitizer error or game fault.
+  The instrumented EE-SIM also passed both drop-off cases on seed 3. Each group deposited and all three
+  workers returned to gathering.
