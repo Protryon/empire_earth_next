@@ -264,10 +264,8 @@ mod live {
     use ee_render::renderer::model_store::{MaterialDrawOverride, ModelDrawState, ModelView};
     use ee_render::renderer::system::System;
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
-    use ee_render::renderer::texture_files::{self, TextureRequest};
-    use ee_render::renderer::textures::{
-        AnimatedTextureId, TextureId, TextureLoad, TextureStage, TextureTables, Textures,
-    };
+    use ee_render::renderer::texture_files::TextureRequest;
+    use ee_render::renderer::textures::{AnimatedTextureId, TextureStage};
     use ee_render::renderer::{Pass, RecordTarget};
 
     use crate::gamecpp::{global_objects, rast, render_object, ro_views};
@@ -355,19 +353,6 @@ mod live {
         frame.effects.push_quad_batch(batch, verts, tex_id, state, mip_map_bias, address_mode, color_mode, alpha_mode);
     }
 
-    /// A model's texture as the classic loads it: `<name>.png` (and its frames) on the data path, as named or by its
-    /// file name alone; logged once when not found (it is then drawn untextured).
-    /// A texture's frames decoded by file name (each with its load); None when none of them is found (the texture is
-    /// not kept, so it is looked for again at its next use).
-    pub(super) fn decode_frames(
-        textures: &mut Textures,
-        frames: &[(String, TextureLoad)],
-    ) -> Option<Vec<Option<TextureId>>> {
-        let decoded: Vec<_> =
-            frames.iter().map(|(name, load)| textures.named(name, *load, || model_texture_png(name))).collect();
-        decoded.iter().any(Option::is_some).then_some(decoded)
-    }
-
     /// [`super::load_animated`].
     pub(super) fn load_animated(
         library: &ee_render::renderer::textures::TextureLibrary,
@@ -376,38 +361,18 @@ mod live {
     ) -> Option<AnimatedTextureId> {
         let stage =
             TextureStage::from_ge(load.color_mode as u32, load.alpha_mode as u32, load.addressing, load.mip_bias);
-        let cache_name = &name[..texture_files::texture_stem(name.as_bytes())];
-        let used = library.animated().use_loaded(cache_name);
-        if let Some(id) = used {
-            library.animated().set_stage(id, stage);
-            return Some(id);
-        }
-        {
-            let request = TextureRequest {
-                pixel_depth: load.pixel_depth,
-                has_alpha: load.has_alpha,
-                mip_maps: load.mip_maps,
-                drop_levels: load.mip_levels_to_drop as i32,
-                frame_format: load.frame_format,
-                use_pack: load.use_pack,
-            };
-            let pack = crate::gamecpp::texture_manager::pack();
+        let request = TextureRequest {
+            pixel_depth: load.pixel_depth,
+            has_alpha: load.has_alpha,
+            mip_maps: load.mip_maps,
+            drop_levels: load.mip_levels_to_drop as i32,
+            frame_format: load.frame_format,
+            use_pack: load.use_pack,
+        };
+        library.load_animated(name, stage, &request, crate::gamecpp::texture_manager::pack, |file| {
             let path = crate::gamecpp::startup::data_path();
-            let files = texture_files::texture_files(name, &request, &pack, |file| {
-                let found = ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok();
-                found.map(|png| png.frames.len() as u32)
-            })?;
-            let (_, first) = files.frames[0];
-            let mut tables = library.lock();
-            let TextureTables { textures, animated } = &mut *tables;
-            let frames = decode_frames(textures, &files.decode)?;
-            let id = animated.insert_loaded(&files.name, first, frames, stage);
-            if files.from_pack {
-                let (file, load) = &files.decode[0];
-                animated.set_packed(id, file, *load);
-            }
-            Some(id)
-        }
+            ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok()
+        })
     }
 
     pub(crate) fn model_texture_png(name: &str) -> Option<ee_base::png::PngTexture> {
