@@ -35,16 +35,25 @@ fn tinted(source: &Handle, corners: [[f32; 3]; 4]) -> Handle {
     Handle::from_rgba(width, height, pixels)
 }
 
+/// A terrain texture as its preview: halved until its logical (original) size is under 128 pixels, with a texture
+/// pack's file keeping its extra pixels (docs/DATA_FORMATS.md "Texture packs": the size is measured in logical pixels;
+/// the preview is drawn to its box, so the pack's file only makes it sharper).
+fn preview_pixels(mut image: Rgba) -> Rgba {
+    let (mut width, mut height) = (image.logical_width(), image.logical_height());
+    while width >= 128 && height >= 128 {
+        image = image.downsample_2x();
+        (width, height) = (width / 2, height / 2);
+    }
+    image
+}
+
 impl TerrainTab {
     pub(crate) fn load_previews(&mut self, mut load: impl FnMut(usize) -> Option<Rgba>) {
         self.previews = self
             .terrains
             .iter()
             .map(|t| {
-                let mut image = load(t.table)?;
-                while image.width >= 128 && image.height >= 128 {
-                    image = image.downsample_2x();
-                }
+                let image = preview_pixels(load(t.table)?);
                 Some(Handle::from_rgba(image.width, image.height, image.pixels))
             })
             .collect();
@@ -72,4 +81,14 @@ fn tints_match_the_bitmap_corners_and_keep_alpha() {
     assert!(pixels.as_chunks::<4>().0.iter().all(|p| p[3] == 32));
     assert_eq!(corners(&[]), [[1.; 3]; 4]);
     assert_eq!(corners(&ramp[..2]), [ramp[0], ramp[0], ramp[1], ramp[1]]);
+}
+
+#[test]
+fn previews_halve_by_the_logical_size_and_keep_a_packs_pixels() {
+    let picture =
+        |side: u32, scale: u32| Rgba { width: side, height: side, pixels: vec![9; (side * side * 4) as usize], scale };
+    assert_eq!(preview_pixels(picture(256, 1)).width, 64, "the original's 256 pixels: 64");
+    assert_eq!(preview_pixels(picture(1024, 4)).width, 256, "the pack's file of it: 4 x 64");
+    assert_eq!(preview_pixels(picture(512, 2)).width, 128, "resolution 2: 2 x 64");
+    assert_eq!(preview_pixels(picture(64, 1)).width, 64);
 }

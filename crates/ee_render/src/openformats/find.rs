@@ -212,8 +212,29 @@ pub fn find_model_in_path(
 pub use ee_sim::geom::model_library::cem_to_collision_model;
 
 /// A texture on the game's search path (`FSPath`); no path finds nothing.
+/// Every read is reported to the texture pack's log (`renderer::texture_pack_log`): a `textures\<name>` the pack holds,
+/// read while the pack is on, is a load that bypassed the pack.
 pub fn find_texture_in_path(path: Option<&Mutex<FsPath>>, name: &[u8]) -> Result<PngTexture, FindError> {
-    verified(find_texture(&FsPathHost(path), name))
+    let found = verified(find_texture(&FsPathHost(path), name));
+    if found.is_ok() {
+        report_texture_read(path, name);
+    }
+    found
+}
+
+/// [`find_texture_in_path`]'s report to the texture pack's log.
+fn report_texture_read(path: Option<&Mutex<FsPath>>, name: &[u8]) {
+    use crate::renderer::texture_pack_log as log;
+    const PACK: &[u8] = b"textures-4x\\";
+    if name.len() > PACK.len() && name[..PACK.len()].eq_ignore_ascii_case(PACK) {
+        log::packed("the search path", name);
+    } else {
+        log::original("the search path", name, |packed| {
+            let mut file = packed.to_vec();
+            file.extend_from_slice(b".png");
+            FsPathHost(path).read(&file).is_some()
+        });
+    }
 }
 
 #[cfg(test)]
