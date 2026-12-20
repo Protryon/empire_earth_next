@@ -396,7 +396,9 @@ was gathering either metal. One of 53 completed fields had a farmer.
 Classic ordered a Simple Bowman at 101:50, followed by a gap of
 19 minutes and 39 seconds before the next order for a unit other
 than a citizen or fishing boat. The town lost 277 citizens within
-12 tiles during minutes 120–140.
+12 tiles during minutes 120–140. The [evacuation audit](CLASSIC_RETREATS.md)
+tracks which workers were repeatedly sent in opposite directions
+and checks the demand for Temples while these towns were under attack.
 
 ## Paying for training while saving for Copper
 

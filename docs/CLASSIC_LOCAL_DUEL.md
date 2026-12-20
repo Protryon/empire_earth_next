@@ -159,6 +159,11 @@ distance band. The bands match the `land_combat_*` columns below. The
 log report covers the whole file. The duel comparison stops at each
 pair's shared sample.
 
+For exact changes in group orders, the [retreat audit](CLASSIC_RETREATS.md#reproduce-the-evacuation-counts)
+uses paired runs with and without a worker roster trace. It verifies that
+the extra logging leaves the game unchanged. A regular playtest log lacks
+the worker IDs needed for that audit.
+
 ## Compare two openings across maps
 
 Use one control and one candidate per seed. Both play slot one from Prehistoric, since a Copper checkpoint would omit the choices under test. A specific seat and civilization are the subject of this comparison. For the ordinary two-seat tournament see [the screening protocol](CLASSIC_SCREEN.md).

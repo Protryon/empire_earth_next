@@ -1,0 +1,18 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -281,4 +281,15 @@
+             R.add_idle_batch(rm, ids)
+             retreat(memory, ids, hx, hy, time)
++            -- Diagnostic overlay. Log recipients in pieces shorter than the
++            -- trace limit. Use the observations that led to this order.
++            for i = 1, #citizens, 8 do
++                local part = {}
++                for j = i, math.min(i + 7, #citizens) do
++                    local c = citizens[j]
++                    part[#part + 1] = string.format("%d:%d:%d:%s", c.id, c.x, c.y, c.action)
++                end
++                print(string.format("classic_lua militia.path victim=%d vx=%d vy=%d x=%d y=%d count=%d start=%d units=%s",
++                    victim.id, x, y, hx, hy, #citizens, i, table.concat(part, ",")))
++            end
+             add_zone(memory, x, y, time)
+         end
