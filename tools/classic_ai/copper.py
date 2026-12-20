@@ -29,8 +29,10 @@ def write(path, obj):
     path.write_text(json.dumps(obj, indent=2) + "\n")
 
 
-def configuration(exe, data, seconds, seeds):
+def configuration(exe, data, seconds, seeds, *, incumbent=None):
     config = dict(exe=digest(exe), overlay=sim.overlay_hash(sim.data_tree(data)), seconds=seconds, seeds=seeds)
+    if incumbent is not None:
+        config["incumbent"] = pair.fingerprint(incumbent)
     # Unlike the replacement script directory, these switches survive into every child.
     names = ("EE_AI_EXP", "EE_AI_PERSONALITY", "EE_AI_CHEATS", "EE_AI_DEMAND", "EE_AI_TEST_SPAWN",
              "EE_AI_NEXT_SCRIPT", "EE_AI_BINDING_TRACE", "EE_AI_SAVE_CHECK")
@@ -224,7 +226,7 @@ def experiment(args, pool, config):
     args.output.mkdir()
     if args.candidate:
         for seat, engine in zip(SEATS, duel.ENGINES):
-            pair.prepare(args.output / f"p{seat}", args.candidate, engine)
+            pair.prepare(args.output / f"p{seat}", args.candidate, engine, common=args.incumbent)
 
     # A worker owns the seed's writable stage through both seat assignments.
     def run_seed(row):
@@ -263,6 +265,7 @@ def main():
     mode.add_argument("--verify", action="store_true")
     mode.add_argument("--candidate", type=Path)
     parser.add_argument("--name")
+    parser.add_argument("--incumbent", type=Path, help="optional baseline modules for both seats")
     args = parser.parse_args()
     if args.candidate and (not args.name or Path(args.name).name != args.name or args.name == ".."):
         parser.error("--candidate requires --name and a fresh directory name")
@@ -271,11 +274,11 @@ def main():
     args.root = args.root.resolve()
     args.exe = args.exe.resolve()
     with ThreadPoolExecutor(args.jobs) as pool:
-        config = configuration(args.exe, args.data, args.seconds, args.seeds)
+        config = configuration(args.exe, args.data, args.seconds, args.seeds, incumbent=args.incumbent)
         if args.verify or args.candidate:
             return experiment(args, pool, config)
         args.root.mkdir(parents=True)
-        pair.prepare(args.root / "control", None)
+        pair.prepare(args.root / "control", None, common=args.incumbent)
         write(args.root / "config.json", config)
         rows = list(pool.map(lambda seed: capture(args, seed), args.seeds))
         write(args.root / "bank.json", rows)

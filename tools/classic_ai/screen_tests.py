@@ -202,7 +202,8 @@ class ScreenTests(unittest.TestCase):
         (root / "bank.json").write_text(json.dumps(self.bank))
         cfg = dict(seeds=[3, 8, 12], seconds=180, overlay="x", exe="abcd")
         (root / "config.json").write_text(json.dumps(cfg))
-        args = SimpleNamespace(root=root, seeds=None, minutes=1, exe=None, data=None, from_bronze=False, from_minute=None)
+        args = SimpleNamespace(root=root, seeds=None, minutes=1, exe=None, data=None, incumbent=None,
+                               from_bronze=False, from_minute=None)
         with patch.object(screen.copper, "configuration", return_value=cfg):
             self.assertEqual([r["seed"] for r in screen.check_bank(args)], [3, 8])
             (root / "8/copper.sav").write_bytes(b"changed")

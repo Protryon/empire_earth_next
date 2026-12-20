@@ -1088,3 +1088,33 @@ tiles/s. Of the 42 land idles, 32 matched attack orders, including
 three on Planets Earth 1. Across all domains, A* steps fell from
 4,937,444 to 4,910,350. Steps in repeat starts rose from 187,338
 to 187,780.
+
+#### Finishing a clipped approach
+
+Replayed the 252-ship sea order with a 900-second cap. The move starts
+at 15.75 game seconds. `arrived_by_420s` preserves the standard stress
+checkpoint in longer traces. `completion_s` is elapsed time from
+dispatch until every unit has reached its own assigned berth. An
+incomplete order leaves this field empty.
+
+| Simulator | At 420 s | At 900 s | Median progress, tiles/s | A* steps | Last-quarter steps |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Earlier release `a6bfc4cdcd` | 209 | 249 | 0.232 | 373,944 | 3,308 |
+| Waypoint boundary fix through `a7e2526b8a` | 211 | 251 | 0.231 | 384,509 | 264 |
+| Occupied berth fix `2733102251` | 211 | 252 | 0.231 | 393,666 | 192 |
+
+The first fix lets a fleet member continue after physics finishes a
+fallback just across a tile boundary. The second lets a distant ship
+approach a free cardinal neighbour when another ship of the same owner
+and movement domain occupies its berth. The original assignment and
+1.5-tile arrival test stay in force. The last ship arrived 713.125
+seconds after dispatch. The cost was 5.3% more total A* steps over
+the earlier release. Close crossings went from 683 to 688 (6.37 to
+6.41 per 1,000 nearby pairs) and reversals from 43.46 to 43.44 per
+1,000 moving samples.
+
+The other three stress orders retained 84/100 sea, 84/100 space and
+251/252 space arrivals at 420 seconds. All 704 units arrived by the
+900-second cutoff. No order had duplicate or off-map assignments.
+Run `python -I tools/path_orders.py --stress --seconds 900 --exe <ee-sim>`
+or use `--analyze --stress --out <folder>` to rescore a captured run.

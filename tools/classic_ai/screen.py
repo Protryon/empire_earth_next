@@ -156,7 +156,8 @@ def candidates(specs):
 def check_bank(args):
     config = json.loads((args.root / "config.json").read_text())
     bank = json.loads((args.root / "bank.json").read_text())
-    if config != copper.configuration(args.exe, args.data, config["seconds"], [row["seed"] for row in bank]):
+    if config != copper.configuration(args.exe, args.data, config["seconds"], [row["seed"] for row in bank],
+                                      incumbent=args.incumbent):
         raise ValueError("bank settings, executable or checkout changed")
     verified = json.loads((args.root / "verified/results.json").read_text())
     seeds = args.seeds or config["seeds"][:2]
@@ -345,7 +346,7 @@ def screen(args):
                 jobs.clear()
             for name, path in trials.items():
                 for seat, engine in zip(copper.SEATS, copper.duel.ENGINES):
-                    pair.prepare(base / name / f"p{seat}", path, engine)
+                    pair.prepare(base / name / f"p{seat}", path, engine, common=args.incumbent)
             for prior in previous:
                 extension(base, prior.name, args.minutes, trials)
             jobs.extend((r, name, seat) for r in rows for seat in copper.SEATS for name in trials)
@@ -366,6 +367,7 @@ def main():
     policy.add_argument("--controls-only", action="store_true", help="prepare and verify controls for later trials")
     parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
     parser.add_argument("--data", default="build/data-root")
+    parser.add_argument("--incumbent", type=Path, help="optional replacement baseline used by copper.py")
     parser.add_argument("--minutes", type=int, default=20, help="minutes from the checkpoint (default 20)")
     start = parser.add_mutually_exclusive_group()
     start.add_argument("--from-bronze", action="store_true",

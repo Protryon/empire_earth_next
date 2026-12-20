@@ -1,0 +1,28 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3992,6 +3992,16 @@
+     a.raid_t = view.time
+     local g = G.role(a, "raid")
+     if g ~= nil then
++        -- Disband sends stop before release. Keep the forced retreat
++        -- until the group reaches home or for at most 30 more seconds.
++        if view.epoch >= 2 and g.task == "retreat" and #g.units > 0 then
++            if not g.escape_until then
++                g.escape_until = view.time + 30000
++                a.next_raid = view.time + o.gap_ms
++                print(string.format("trial.escape id=%d units=%d", g.id, #g.units))
++            end
++            if view.time < g.escape_until then return end
++        end
+         local alive = #g.units
+         local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
+             or view.time - (g.raid_sent or 0) >= o.out_ms
+@@ -4000,7 +4010,7 @@
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
+                 or (alive * 3 < (g.raid_n or 0) and "spent" or "time"))))
+             G.disband(a, g)
+-            a.next_raid = view.time + o.gap_ms
++            if not g.escape_until then a.next_raid = view.time + o.gap_ms end
+         end
+         return
+     end
