@@ -44,6 +44,7 @@ for policy in "$@"; do
             apply_policy "$patches/pilots/mine.patch"
             apply_policy "$patches/pilots/safe_mine.patch"
             ;;
+        edge_push) apply_policy "$patches/strategy/edge_push.patch" ;;
         fast_metals|metal_budget|metal_surplus|metal_hold)
             apply_policy "$patches/pilots/metals.patch"
             apply_policy "$patches/pilots/fast_metals.patch"
