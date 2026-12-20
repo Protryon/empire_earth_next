@@ -39,6 +39,8 @@ To reproduce the original case, start from the verified seed 54 Copper save with
 
 With the fix, the 0.288 Copper save still matched all 3,415 remaining communication ticks. The new Bronze checkpoint matched all 1,867 remaining ticks, 3,829 accepted AI orders and the 50,000 recorded random draws. The effects block grew by 208 bytes for 26 farms. Removing those fields reproduced the old block byte for byte.
 
+The 100-minute tests used Classic scripts from `c8642dcab4`. Fresh Prehistoric starts on seeds 54 and 57 each matched their original 6,858 communication ticks. Loading at first Copper and one tick before first Bronze on each seed matched all 10,587 ticks and 27,872 accepted orders across the four replays, including both players' final results. The windows overlap within each seed. A separate seed 54 reload at 4,750,375 ms with the fleet changes from `05c3019ba6` also matched all 114 ticks through 4,850,125 ms.
+
 ## Primary benchmark from a played opening
 
 For final verification, start 16 Classic mirrors from Prehistoric on Hard Small Continental with no cheat sets. Pick seeds unused in development before starting. Save on the first communications tick where either computer has completed Copper. Waiting for both can skip the leader's Bronze decision. Keep the lagging player's Stone economy intact. A candidate must preserve opening behavior until **its own** player reaches Copper and accept the saved Classic Lua memory layout.
