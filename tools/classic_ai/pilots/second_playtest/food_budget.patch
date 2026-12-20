@@ -1,0 +1,10 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -648,5 +648,6 @@
+             placed = placed + wanted[r]
+         end
+-        if vacancies == 0 and gatherers - placed >= 10
++        local need = math.max(tiers[1].food, tiers[2].food // 2)
++        if view.stock.food < need and vacancies == 0 and gatherers - placed >= 10
+                 and wanted.food >= M.gather_capacity(view, memory, "food")
+                 and not B().is_queued(memory, C.granary) and not U().has_unfinished(C.granary)

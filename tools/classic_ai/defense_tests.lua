@@ -140,6 +140,23 @@ blocked[18], raiders, troops = nil, {11}, {4}
 assert(respond(fresh(10), 0) == "4>11")
 records[4].action, records[4].target = "attack", 10
 assert(respond(fresh(10), 0) == "", "leave the only foot soldier fighting the escort")
+
+-- Sampson and Catapult share the siege line. Only the Catapult can
+-- keep shooting over its escort from a distance.
+troops = {4, 7, 8, 9, 13}
+add(13, "infantry", 16, 10).action = "attack"
+records[13].target = 10
+class("sampson", 10, 20)
+records[11].type, records[11].range = "sampson", 130
+assert(respond(fresh(10), 0) == "4,13>11", "turn on a melee siege unit in the line")
+records[11].type, records[11].range = "catapult", 700
+assert(respond(fresh(10), 0) == "", "keep melee fighters on the escort even in a large group")
+records[13].range = 300
+assert(respond(fresh(10), 0) == "13>11", "allow an engaged shooter to fire on the gun")
+records[13].x = 14
+assert(respond(fresh(10), 0) == "", "a shooter out of range stays on the escort")
+
+troops = {4}
 records[4].action, rejected, m = "idle", true, fresh(10)
 assert(respond(m, 0) == "4>11" and not m.militia, "no lock for a refused order")
 rejected = false

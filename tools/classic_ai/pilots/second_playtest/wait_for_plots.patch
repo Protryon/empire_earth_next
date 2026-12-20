@@ -1,0 +1,27 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -486,4 +486,8 @@
+ -- cannot fit seven fields. The engine checks the actual planting sites.
+ local function find_granary_site(view, memory)
++    local bm = M.state(memory)
++    -- Match the food planner's reserve for 15 full-price citizens.
++    local stocked = view.stock.food >= 750
++    if stocked and view.time < (bm.granary_retry or 0) then return nil end
+     local tx, ty = R.town(view)
+     if not tx then
+@@ -514,5 +518,14 @@
+         -- border. A miss lets start_building expand a small claim.
+         search(4, limit, false)
+-        if plots and plots < 4 and claim < R.CLAIM_MAX then return nil end
++        if plots and plots < 4 then
++            if claim < R.CLAIM_MAX then return nil end
++            local farm = memory.civ and memory.civ.farm_type or C.farm
++            if stocked and #ai.units{type = farm, built = true, limit = 4} >= 4 then
++                -- Recheck when the ground clears or food runs short.
++                bm.granary_retry = view.time + 60000
++                print(string.format("classic_lua granary.defer plots=%d", plots))
++                return nil
++            end
++        end
+     end
+     if plots then

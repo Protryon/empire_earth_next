@@ -1,0 +1,57 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -150,5 +150,5 @@
+                     local u = R.unit(id)
+                     if u ~= nil and u.kind ~= nil and (not untapped or u.untapped ~= false)
+-                        and not R.enemy_near(u.x, u.y) then
++                        and R.working_site(view, memory, u) then
+                         sites[u.kind] = sites[u.kind] + 1
+                     end
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -808,4 +808,38 @@
+ end
+
++-- Region boundaries can put an entire mine in the same area as a
++-- distant patrol. Recheck a staffed settlement when both metals run out.
++function M.working_site(view, memory, u)
++    if not M.enemy_near(u.x, u.y) then return true end
++    if (u.kind ~= "iron" and u.kind ~= "gold") or view.epoch < 2 or memory.t.deathmatch
++            or view.stock.gold >= 60 or view.stock.iron >= 60 then return false end
++    return M.memo("recheck_mine_" .. u.id, function()
++        local tx, ty = town(view)
++        if not tx or d2(tx, ty, u.x, u.y) > 20 * 20 or M.danger_at(memory, u.x, u.y) then return false end
++        local tile = ai.tile(u.x, u.y)
++        if not tile or not tile.visible then return false end
++        local store
++        for _, d in ipairs(M.drops(false)) do
++            local margin = 3 + d.size // 2
++            if d.built and d2(d.x, d.y, u.x, u.y) <= margin * margin and not M.danger_at(memory, d.x, d.y) then
++                store = d
++                break
++            end
++        end
++        if not store then return false end
++        for _, id in ipairs(ai.seen{enemy=true, armed=true, near={u.x,u.y,24}}) do
++            local r = M.unit(id)
++            if r then
++                local radius = math.max(7, ((r.range or 0) + 99) // 100 + 3)
++                if d2(u.x,u.y,r.x,r.y) <= radius * radius or d2(store.x,store.y,r.x,r.y) <= radius * radius then
++                    return false
++                end
++            end
++        end
++        print(string.format("classic_lua mine.recheck kind=%s x=%d y=%d store=%d", u.kind, u.x, u.y, store.id))
++        return true
++    end)
++end
++
+ -- FindResourceTarget(r, unit, backwards): the active centres' first unit of the resource with room (from the last
+ -- centre with backwards), explored, not by enemies or in a danger zone, not within 10 tiles of another player's land
+@@ -841,5 +875,5 @@
+                 end
+             end
+-            if u ~= nil and not M.enemy_near(u.x, u.y) and not M.danger_at(memory, u.x, u.y)
++            if u ~= nil and M.working_site(view, memory, u) and not M.danger_at(memory, u.x, u.y)
+                 and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
+                 and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then

@@ -405,8 +405,7 @@ local function reinforce(view, memory, target, ranged)
     end
 end
 
--- Use a small detachment so the rest can hold off the escort. When
--- troops are scarce, leave infantry already fighting the escort in place.
+-- Send a small detachment while the rest hold off the escort.
 function M.counter_siege(view, memory)
     local x, y = R.town(view)
     if not x or view.time < (memory.next_siege_check or 0) then return end
@@ -426,7 +425,11 @@ function M.counter_siege(view, memory)
                 and (not ranged or (u.range or 0) >= RANGED_REACH) and not siege_weapon(u) then
             local mounted = MOUNTED[R.class_of(u.type).family] == true
             local d = R.d2(u.x, u.y, target.x, target.y)
-            local free = u.action ~= "attack" or u.target == target.id or mounted or (#troops >= 5 and d <= 9)
+            -- A melee fighter can turn on a short-range siege unit in the line.
+            -- Leave guns behind the escort to riders and shooters.
+            local close = #troops >= 5 and d <= 9
+                and ((target.range or 0) < RANGED_REACH or (u.range or 0) >= RANGED_REACH)
+            local free = u.action ~= "attack" or u.target == target.id or mounted or close
             if free and ai.can_hurt(u.type, target.type) and ai.reach(u.x, u.y, target.x, target.y) then
                 available[#available + 1] = {unit = u, mounted = mounted, travel = d * 1000 // (u.speed * u.speed)}
             end

@@ -11,6 +11,11 @@ scouting and defense to the simulator changes at `09e9c10871`. The
 [follow-up](#returning-workers-to-farms) at `fdeef006cf` covers farm
 staffing, herd safety and a ranged response to inaccessible siege weapons.
 
+The [later trials](CLASSIC_PLAYTEST_TRIALS.md) cover the replay after
+correcting the threat filter, predicted and actual plantings, and
+defense against a wider range of siege attacks. The original results
+below retain the simulator and scripts used for each comparison.
+
 ## Results at a glance
 
 The [95-minute check](#follow-up-on-the-playtest-opening) uses the map,
@@ -137,7 +142,9 @@ within 22 tiles of town. It keeps a reachable target and dispatches up
 to two soldiers, preferring mounted families and then short travel time.
 The game's sword line covers both mounted and foot units. Family IDs
 distinguish them. With fewer than five soldiers near the weapon, infantry
-already fighting its escort stay engaged. Three accepted orders without
+already fighting its escort stay engaged. The [later siege rule](CLASSIC_PLAYTEST_TRIALS.md#when-to-switch-targets-during-a-siege)
+also keeps engaged melee infantry on the escort of a long-range weapon
+when more soldiers are present. Three accepted orders without
 damage give that target a 30-second break, lifted early if it takes damage.
 
 With fewer than four soldiers nearby, an idle local producer can train
