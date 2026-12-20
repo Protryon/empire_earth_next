@@ -48575,3 +48575,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
   text. A Primitive Tower has a range step and zero attack and health steps. Only range lit at `4+0`.
   Spending 175 stone removed its highlight during research and it stayed off at `4+1`. A Clubman's
   health bar and attribute icons lit when selected, including attack after one level with more to buy.
+
+## Right-clicking a farm plot (2026-12-20)
+
+- A newly replanted plot draws with generated ground and crop geometry. Its ordinary model slot is
+  empty. The picker used the generated bounds for screen size but tested rays and selection planes
+  against the empty slot. Use the collision model in `built_volumes` at frame zero for both tests.
+- In a Copper Age match a citizen's right-click used to produce a move to bare terrain. With the
+  same camera and cursor the picker found the 1/100 plot, the game issued a build order, and after
+  spending 50 wood the citizen finished it at 100/100 and started gathering food. Both picking modes
+  found the plot and the resource scan found all five around the granary.
