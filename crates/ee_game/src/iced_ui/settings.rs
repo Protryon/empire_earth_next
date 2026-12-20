@@ -9,7 +9,7 @@ use iced_core::{Color, Length, Size};
 use iced_widget::{container, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
 use crate::menu::settings_form::SettingsHost;
@@ -975,7 +975,7 @@ impl SettingsScreen {
                     px(RECT_VIDEO_TAB),
                     self.font(1),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Video))
@@ -990,7 +990,7 @@ impl SettingsScreen {
                     px(RECT_AUDIO_TAB),
                     self.font(2),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Audio))
@@ -1005,7 +1005,7 @@ impl SettingsScreen {
                     px(RECT_INTERFACE_TAB),
                     self.font(3),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Interface))
@@ -1070,6 +1070,8 @@ impl SettingsScreen {
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
         let tk = self.text_layout(size);
+        // the check boxes and radio buttons draw their 20 px column at the window's height scale
+        let sy = size.height / DESIGN.height;
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
         let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
             match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
@@ -1238,7 +1240,7 @@ impl SettingsScreen {
                         px([590.0, 341.0, 800.0, 361.0]),
                         self.font(13),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::ShowBlood(!self.state.show_blood))
@@ -1284,7 +1286,7 @@ impl SettingsScreen {
                         px([320.0, y0, 500.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::ModelDetail(lvl))
@@ -1311,7 +1313,7 @@ impl SettingsScreen {
                         px([590.0, y0, 780.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::EffectDetail(lvl))
@@ -1329,7 +1331,7 @@ impl SettingsScreen {
                     px([590.0, 590.0, 780.0, 610.0]),
                     self.font(86),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::Shadows(!self.state.shadows))
@@ -1344,7 +1346,7 @@ impl SettingsScreen {
                     px([590.0, 620.0, 780.0, 640.0]),
                     self.font(87),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::Clouds(!self.state.clouds))
@@ -1364,7 +1366,7 @@ impl SettingsScreen {
                 px([590.0, 650.0, 780.0, 670.0]),
                 self.font(110),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::BattlefieldAmbients(!self.state.battlefield_ambients))
@@ -1448,7 +1450,7 @@ impl SettingsScreen {
                         px([552.0, y0, 772.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::MusicQuality(q))
@@ -1560,7 +1562,7 @@ impl SettingsScreen {
                 px([552.0, 383.0, 772.0, 403.0]),
                 self.font(66),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::AmbientSounds(!self.state.ambient_sounds))
@@ -1580,7 +1582,7 @@ impl SettingsScreen {
                 px([552.0, 410.0, 772.0, 430.0]),
                 self.font(122),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::MuteInBackground(!self.state.mute_in_background))
@@ -1622,6 +1624,8 @@ impl SettingsScreen {
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
         let tk = self.text_layout(size);
+        // the check boxes and radio buttons draw their 20 px column at the window's height scale
+        let sy = size.height / DESIGN.height;
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
         let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
             match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
@@ -1758,7 +1762,7 @@ impl SettingsScreen {
                     px([552.0, 210.0, 772.0, 230.0]),
                     self.font(53),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::RightHanded(true))
@@ -1773,7 +1777,7 @@ impl SettingsScreen {
                     px([552.0, 240.0, 772.0, 260.0]),
                     self.font(54),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::RightHanded(false))
