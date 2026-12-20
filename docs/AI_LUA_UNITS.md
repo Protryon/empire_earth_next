@@ -811,6 +811,12 @@ foundation's id, which the script holds), `repair`, `garrison`, `load`, `unload`
   - `lib.units.move_route(ids, x, y, opts)` gives the waypoints as queued moves.
 - **`ai.find_site(type, x, y, {min = 0, max = 12, safe = false})`** -> the nearest explored tile, ring by ring, where
   `EECanPlaceOnTile` takes the class. With `safe`, only a tile where the threat is 0.
+  `far = true` reverses the rings. `margin = true` requires a clear tile around the footprint.
+  For a Granary or Improved Granary, `farms = true` returns `x, y, plots` for the reachable site with the most
+  plantable fields, breaking ties in ring order. The origin must be explored. The whole granary footprint,
+  requested margin and each counted field must be explored. The preview uses the current farm type and
+  checks occupancy as planting does. It skips zero-plot sites. Other building types keep their usual return
+  values. Moving workers and later replants can change the final count.
 - **Commands:** `heal`, `rally` (a tile or a unit), `cancel`, `improve(unit, n)`, `formation`, `pack`, `dropoff`,
   `farm` and `cast`, each through its human message.
 - **`data/ai/lib/units.lua`:** `STANCE`, `d2`, `alive`, `centre`, `nearest`, `move_route`.

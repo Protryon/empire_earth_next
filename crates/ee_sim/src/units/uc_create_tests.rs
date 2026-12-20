@@ -122,6 +122,44 @@ fn replant_farm_plants_the_eight_plots_around_the_unit() {
 }
 
 #[test]
+fn preview_counts_the_plots_the_granary_can_plant() {
+    let plot = FarmPlot { kind: 42, class: 0, center: [10, 20], size: 2, owner: 1, technology: 0 };
+    let all = |_, _| true;
+    let mut tested = Vec::new();
+    assert_eq!(
+        plot.count_available(all, |at| {
+            tested.push(at);
+            true
+        }),
+        8
+    );
+    let mut host = Mock::default().tile_size(2).with_coords(10, 20);
+    host.farm = Some(42);
+    host.takes = true;
+    replant_farm(&mut host, 2, 3, &mut crate::World::new());
+    assert_eq!(tested, host.spawn_tiles.iter().map(|s| s.2).collect::<Vec<_>>());
+    assert_eq!(plot.count_available(all, |[x, _]| x < 10), 3);
+    assert_eq!(plot.count_available(all, |[x, y]| x < 10 && y < 22), 2);
+    assert_eq!(plot.count_available(all, |_| false), 0);
+}
+
+#[test]
+fn preview_skips_occupancy_checks_for_any_partly_unexplored_plot() {
+    for kind in [42, UNIT_TYPE_ROBOTIC_FARM] {
+        let plot = FarmPlot { kind, class: 0, center: [10, 20], size: 2, owner: 1, technology: 0 };
+        let count = plot.count_available(
+            |x, y| (x, y) != (13, 23),
+            |at| {
+                assert_ne!(at, [12, 22]);
+                true
+            },
+        );
+        assert_eq!(count, 7);
+        assert_eq!(plot.count_available(|_, _| false, |_| panic!("unexplored")), 0);
+    }
+}
+
+#[test]
 fn size_five_replant_preserves_the_double_offset_and_original_piece_indices() {
     let plot = FarmPlot { kind: 42, class: 0, center: [10, 20], size: 5, owner: 0, technology: 0 };
     assert_eq!(

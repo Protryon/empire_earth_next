@@ -702,8 +702,12 @@ impl FarmPlot {
     }
 
     fn read(world: &crate::World, (unit, player): (u64, u64), kind: u32) -> Option<Self> {
-        let class = super::rec::ClassRef::at(kind as usize)?.resolve(world)?;
         let center = super::rec::unit_in(world, unit).map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+        Self::at(world, player, kind, center)
+    }
+
+    fn at(world: &crate::World, player: u64, kind: u32, center: [i32; 2]) -> Option<Self> {
+        let class = super::rec::ClassRef::at(kind as usize)?.resolve(world)?;
         let owner = crate::world::PlayerView::from_world_handle(world, player).map_or(0, |p| p.id());
         Some(Self {
             kind,
@@ -713,6 +717,36 @@ impl FarmPlot {
             owner,
             technology: class.fields.mTechnology,
         })
+    }
+
+    /// Preview the same farm footprints and occupancy checks as plant_grid.
+    /// Never probe an unexplored plot to infer whether it is clear.
+    #[cfg(not(test))]
+    pub(crate) fn available(
+        world: &crate::World,
+        player: u64,
+        center: [i32; 2],
+        explored: impl Fn(i32, i32) -> bool,
+    ) -> usize {
+        let kind = farm_type_in(world, player);
+        if kind == 0 {
+            return 0;
+        }
+        let Some(plot) = Self::at(world, player, kind, center) else { return 0 };
+        plot.count_available(explored, |at| {
+            super::uu_ffi::block_takes_at(world, player, kind as i32, at, [plot.size; 2])
+        })
+    }
+
+    fn count_available(&self, explored: impl Fn(i32, i32) -> bool, mut clear: impl FnMut([i32; 2]) -> bool) -> usize {
+        if !(1..=5).contains(&self.size) {
+            return 0;
+        }
+        self.positions()
+            .filter(|&(_, [x, y])| {
+                (0..self.size).all(|dy| (0..self.size).all(|dx| explored(x + dx, y + dy))) && clear([x, y])
+            })
+            .count()
     }
 }
 
@@ -736,11 +770,13 @@ fn replant_farm<H: FarmHost + ?Sized>(h: &mut H, unit: u64, player: u64, sim_wor
 }
 
 fn plant_grid<H: FarmHost + ?Sized>(h: &mut H, player: u64, plot: FarmPlot, sim_world: &mut crate::World) {
+    let mut planted = 0;
     for (index, at) in plot.positions() {
         if !h.block_takes(player, plot.kind as i32, at, plot.size, sim_world) {
             continue;
         }
         let wall = h.spawn_on_tile(plot.class, None, at, plot.owner as i32, sim_world);
+        planted += 1;
         h.set_unit_hit_points(wall, 1, sim_world);
         h.move_unit_to(wall, at, sim_world);
         if plot.kind == UNIT_TYPE_ROBOTIC_FARM {
@@ -761,6 +797,15 @@ fn plant_grid<H: FarmHost + ?Sized>(h: &mut H, player: u64, plot: FarmPlot, sim_
                 h.edit_unit(complex, UnitEdit::Transform(t.m), sim_world);
             }
         }
+    }
+    if sim_world.shared.log.is_open() {
+        let time = sim_world.game_time_ms();
+        let [x, y] = plot.center;
+        let owner = plot.owner;
+        sim_world
+            .shared
+            .log
+            .line(format!("EE-GAME {time} p{owner} granary x={x} y={y} planted={planted}\n").as_bytes());
     }
 }
 

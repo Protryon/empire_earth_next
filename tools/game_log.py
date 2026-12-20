@@ -75,7 +75,7 @@ def path_lines(path):
         yield from stream
 
 
-def read(path, notes=None):
+def read(path, notes=None, fields=None):
     players, samples, epochs = {}, collections.defaultdict(list), collections.defaultdict(dict)
     head, end, ai_lines, chats = {}, None, 0, []
     for line in path_lines(path):
@@ -96,6 +96,14 @@ def read(path, notes=None):
             players[p] = kv(rest)
         elif ev == "sample":
             samples[p].append((t, kv(rest)))
+        elif fields is not None and ev in ("granary", "fields"):
+            names = ("x", "y", "planted") if ev == "granary" else ("granaries", "built", "unfinished", "staffed")
+            values = kv(rest)
+            try:
+                counts = {key: int(values[key]) for key in names}
+            except (KeyError, ValueError):
+                continue  # A live or interrupted log may end mid-sample.
+            fields.append(dict(ms=t, player=p, event=ev, **counts))
         elif ev == "civ":
             details = kv(rest)
             player = players.setdefault(p, {})
@@ -109,6 +117,18 @@ def read(path, notes=None):
     return head, players, samples, epochs, end, ai_lines, chats
 
 
+def print_fields(events):
+    for event in events:
+        label = f"{clock(event['ms'])} p{event['player']}"
+        if event["event"] == "granary":
+            print(f"{label} Granary ({event['x']},{event['y']}) planted {event['planted']} new plots")
+        else:
+            print(f"{label} granaries={event['granaries']} staffed={event['staffed']}/{event['built']} "
+                  f"empty={event['built'] - event['staffed']} unfinished={event['unfinished']}")
+    if not events:
+        print("No farm planting or staffing records in this log.")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], epilog=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -116,6 +136,7 @@ def main():
     ap.add_argument("--every", type=float, default=2.0)
     ap.add_argument("--data", type=pathlib.Path)
     ap.add_argument("--json", type=pathlib.Path)
+    ap.add_argument("--fields", action="store_true", help="show each planting pass and farm staffing sample")
     ap.add_argument("--around", type=int, metavar="SECONDS",
                     help="include raw AI decisions, orders and samples around chats and local notes")
     a = ap.parse_args()
@@ -132,12 +153,16 @@ def main():
     colors = color_names([a.data or ROOT / "build" / "data-root", ROOT / "build" / "open_data" / "tree"])
     for path in logs:
         notes = []
-        head, players, samples, epochs, end, ai_lines, chats = read(path, notes)
+        fields = []
+        head, players, samples, epochs, end, ai_lines, chats = read(path, notes, fields if a.fields else None)
         last = max((s[-1][0] for s in samples.values() if s), default=0)
         print(f"== {path.name}: map {head.get('map', '?')} size {head.get('size', '?')} difficulty {head.get('difficulty', '?')}, "
               f"{last / 60000:.1f} game minutes{'' if end is not None else ' (no end line: the game was still running or crashed)'}"
               f", {ai_lines} AI trace lines")
         record = dict(log=str(path), head=head, players={}, ai_lines=ai_lines)
+        if a.fields:
+            print_fields(fields)
+            record["fields"] = fields
         for kind, entries in (("chat", chats), ("notes", notes)):
             record[kind] = [dict(ms=t, min=round(t / 60000, 1), player=p, text=x) for t, p, x in entries]
             if entries:

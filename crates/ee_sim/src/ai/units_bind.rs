@@ -3487,8 +3487,8 @@ fn lua_test_town(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     0
 }
 
-/// `ai.find_site(type, x, y, {min, max, safe, margin, far})` -> x, y: the nearest explored tile where the class
-/// can be placed, ring by ring; nil: none
+/// `ai.find_site(type, x, y, {min, max, safe, margin, far, farms})` searches explored rings.
+/// Granaries can prefer the site with the most usable plots, breaking ties in search order.
 fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let me_handle = input.player;
     let (s, map) = StateRef::on_order_map(l, input);
@@ -3505,14 +3505,44 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     opt_int(l, 4, c"max", &mut max);
     let min = min.max(0);
     let max = max.min(30);
+    if min > max {
+        charge(l, s, COST_CALL);
+        return 0;
+    }
     let safe = opt_bool(l, 4, c"safe", false);
     // margin: the footprint grown by a tile on every side is free as well; far: the rings from max inward
     let margin = opt_bool(l, 4, c"margin", false);
     let far = opt_bool(l, 4, c"far", false);
-    charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * if margin { 6 } else { 4 });
+    let farms = matches!(unit_type as u64, TYPE_GRANARY | TYPE_GRANARY_IMPROVED) && opt_bool(l, 4, c"farms", false);
+    let cost = if farms {
+        48
+    } else if margin {
+        6
+    } else {
+        4
+    };
+    charge(l, s, COST_CALL + ((2 * max + 1) * (2 * max + 1)) as i64 * cost);
     let found = s.read(|world, state| {
         use crate::units::uu_ffi::{block_takes_at, can_place_unit_on_tile_in, PlaceTileCheck};
         let map = crate::world::MapView::from_world_handle(world, handle)?;
+        let explored = |x, y| map.tile(i64::from(x), i64::from(y)).is_some_and(|t| g.tile_explored(&t));
+        // Reject disconnected islands during ranking. Otherwise a single
+        // perfect site across water can hide every reachable alternative.
+        let land = if farms {
+            if !explored(x, y) {
+                return None;
+            }
+            let areas = Areas::in_world(world)?;
+            let start = areas.area_near(x, y, false);
+            if start == 0 {
+                return None;
+            }
+            Some((areas, start))
+        } else {
+            None
+        };
+        let mut best = None;
+        let mut most = 0;
         for k in min..=max {
             let r = if far { max - (k - min) } else { k };
             for dy in -r..=r {
@@ -3521,12 +3551,17 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                         continue;
                     }
                     let (tx, ty) = (x.wrapping_add(dx), y.wrapping_add(dy));
-                    if tx < 0
-                        || ty < 0
-                        || !map.tile(i64::from(tx), i64::from(ty)).is_some_and(|t| g.tile_explored(&t))
-                        || (safe && state.layer_at(Layer::Threat, tx, ty) > 0)
-                    {
+                    if tx < 0 || ty < 0 || !explored(tx, ty) || (safe && state.layer_at(Layer::Threat, tx, ty) > 0) {
                         continue;
+                    }
+                    if let Some((areas, start)) = &land {
+                        let pad = i32::from(margin);
+                        let extent = -pad..size + pad;
+                        if areas.area_near(tx, ty, false) != *start
+                            || !extent.clone().all(|dy| extent.clone().all(|dx| explored(tx + dx, ty + dy)))
+                        {
+                            continue;
+                        }
                     }
                     let req = PlaceTileCheck {
                         player: me_handle.0,
@@ -3544,26 +3579,39 @@ fn lua_find_site(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
                     {
                         continue;
                     }
-                    if can_place_unit_on_tile_in(world, req).0
-                        && (!margin
-                            || block_takes_at(
-                                world,
-                                me_handle.0,
-                                unit_type,
-                                [tx - 1, ty - 1],
-                                [size.wrapping_add(2); 2],
-                            ))
-                    {
-                        return Some((tx, ty));
+                    if !can_place_unit_on_tile_in(world, req).0 {
+                        continue;
+                    }
+                    if margin || farms {
+                        let pad = i32::from(margin);
+                        let at = [tx - pad, ty - pad];
+                        if !block_takes_at(world, me_handle.0, unit_type, at, [size + 2 * pad; 2]) {
+                            continue;
+                        }
+                    }
+                    if !farms {
+                        return Some((tx, ty, 0));
+                    }
+                    let count = crate::units::uc_create::FarmPlot::available(world, me_handle.0, [tx, ty], explored);
+                    if count > most {
+                        most = count;
+                        best = Some((tx, ty, count));
+                        if count == 8 {
+                            return best;
+                        }
                     }
                 }
             }
         }
-        None
+        best
     });
-    let Some((fx, fy)) = found else { return 0 };
+    let Some((fx, fy, plots)) = found else { return 0 };
     l.push_integer(fx as i64);
     l.push_integer(fy as i64);
+    if farms {
+        l.push_integer(plots as i64);
+        return 3;
+    }
     2
 }
 

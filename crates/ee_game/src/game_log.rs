@@ -285,6 +285,35 @@ pub fn unit_value(player: u64, technology: i32, unit_type: u32, sim_world: &ee_s
     value
 }
 
+/// Count distinct finished fields with a gather order. A citizen can be
+/// walking to the field or returning a load. A builder is not a farmer yet.
+#[derive(Default)]
+struct Fields {
+    granaries: usize,
+    unfinished: usize,
+    farms: Vec<u64>,
+    food_targets: std::collections::BTreeSet<u64>,
+}
+
+impl Fields {
+    fn observe(&mut self, kind: u64, handle: u64, built: bool) {
+        use ee_sim::unit_ids::EEUnitTypeID::*;
+        if kind == kUnitTypeFarm as u64 || kind == kUnitTypeRoboticFarm as u64 {
+            if built {
+                self.farms.push(handle);
+            } else {
+                self.unfinished += 1;
+            }
+        } else if built && (kind == kUnitTypeGranary as u64 || kind == kUnitTypeGranaryImproved as u64) {
+            self.granaries += 1;
+        }
+    }
+
+    fn staffed(&self) -> usize {
+        self.farms.iter().filter(|handle| self.food_targets.contains(*handle)).count()
+    }
+}
+
 fn sample(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     l: &mut Writer<'_>,
@@ -303,6 +332,7 @@ fn sample(
             l.state.civ[i] = (civ, purchases.to_vec());
         }
         let mut c = Counts::default();
+        let mut fields = Fields::default();
         let mut strength = 0i32;
         let mut classes = std::collections::BTreeMap::<(i32, u32), i32>::new();
         crate::gamecpp::records::visit_player_units(
@@ -313,6 +343,9 @@ fn sample(
                     return;
                 }
                 let Some(kind) = Kind::of(&u) else { return };
+                if let Some(class) = u.class() {
+                    fields.observe(class.unit_type(), u.handle(), x.is_built());
+                }
                 if kind.counted() {
                     if let Some(class) = u.class() {
                         *classes.entry((class.technology() as i32, class.unit_type() as u32)).or_default() += 1;
@@ -329,7 +362,11 @@ fn sample(
                 let goal_kind = x.active_goal().map(|g| g.0);
                 let goal_kind = if goal == 0 { None } else { goal_kind.or(Some(0xff)) };
                 count(&mut c, kind, x.is_built(), tower, goal_kind, || {
-                    ee_sim::units::gather::resource_type_in(world, goal)
+                    let resource = ee_sim::units::gather::resource_type_in(world, goal);
+                    if resource == 2 {
+                        fields.food_targets.insert(ee_sim::units::gather::gather_units_in(world, goal).0);
+                    }
+                    resource
                 });
             },
             sim_world,
@@ -377,6 +414,15 @@ fn sample(
             by[1],
             by[2]
         ));
+        if fields.granaries + fields.unfinished + fields.farms.len() > 0 {
+            l.write(&format!(
+                "EE-GAME {time} p{i} fields granaries={} built={} unfinished={} staffed={}\n",
+                fields.granaries,
+                fields.farms.len(),
+                fields.unfinished,
+                fields.staffed()
+            ));
+        }
     }
 }
 
@@ -461,6 +507,19 @@ fn message(shared: &ee_sim::world::game_hooks::SharedWorld, player: u32, kind: &
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn field_counts_separate_empty_farms_from_foundations_and_other_food() {
+        use ee_sim::unit_ids::EEUnitTypeID::*;
+        let mut fields = Fields::default();
+        fields.observe(kUnitTypeGranary as u64, 1, true);
+        fields.observe(kUnitTypeGranaryImproved as u64, 2, false);
+        fields.observe(kUnitTypeFarm as u64, 3, true);
+        fields.observe(kUnitTypeFarm as u64, 4, false);
+        fields.observe(kUnitTypeRoboticFarm as u64, 5, true);
+        fields.food_targets.extend([3, 3, 4, 8]);
+        assert_eq!((fields.granaries, fields.farms.len(), fields.unfinished, fields.staffed()), (1, 2, 1, 1));
+    }
 
     #[test]
     fn chat_uses_the_clock_of_the_session_writing_the_line() {

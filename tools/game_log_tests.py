@@ -13,6 +13,27 @@ import game_log
 
 
 class LogTests(unittest.TestCase):
+    def test_replants_and_staffing_are_distinct_and_keep_both_seats(self):
+        with tempfile.TemporaryDirectory() as root:
+            log = Path(root) / "game.log"
+            out = Path(root) / "report.json"
+            log.write_text(
+                "EE-GAME 0 p0 start seed=888 local=1\n"
+                "EE-GAME 100 p1 granary x=90 y=57 planted=7\n"
+                "EE-GAME 12000 p1 granary x=90 y=57 planted=1\n"
+                "EE-AI 13000 p2 next next.print classic_lua granary.site x=30 y=40 plots=8\n"
+                "EE-GAME 30000 p2 fields granaries=1 built=5 unfinished=3 staffed=4\n"
+                "EE-GAME 60000 p2 fields granaries=1 built=6 unfinished=2 staffed="
+            )
+            args = ["game_log", str(log), "--fields", "--json", str(out)]
+            with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(game_log.main(), 0)
+            report, = json.loads(out.read_text())
+            first, second, sample = report["fields"]
+            self.assertEqual([first["planted"], second["planted"]], [7, 1])
+            self.assertEqual((first["player"], sample["player"]), (1, 2))
+            self.assertIn("staffed=4/5 empty=1 unfinished=3", stdout.getvalue())
+
     def test_around_local_notes_and_normal_chat(self):
         with tempfile.TemporaryDirectory() as root:
             log = Path(root) / "game.log"

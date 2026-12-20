@@ -98,6 +98,24 @@ Both sides are computer controlled. A reference log checks the opening and suppl
 
 This is a new match. The opponent can react differently as soon as the AI chooses its own orders. The human game is a performance target. Use same-seed comparisons against unchanged Classic to measure the effect of a policy, then try other maps before changing the general default.
 
+### Check Granary placement and staffing
+
+```sh
+python3 -I tools/game_log.py build/sim/fields-control/game.log --fields --json /tmp/fields.json
+```
+
+Each `granary` event gives the building's tile and the number of new plots planted on that pass.
+Placing the foundation and finishing construction can both add plots. A later replant or a new
+Granary at the same coordinates can add more. Check the timestamps before attributing multiple
+passes to a single building. The Classic trace `granary.site` records a prediction at site selection.
+Moving units and changing terrain occupancy can affect how many fields appear.
+
+The `fields` sample counts finished Granaries, completed farms, unfinished foundations and distinct
+completed farms with an active food gather order. A citizen carrying food back to storage can still
+staff a field. Two orders on one plot count once. Subtract `staffed` from `built` to find vacant
+finished farms. The logger skips this sample when all four counts are zero. Older logs lack these
+records, so worker losses and farmer totals alone cannot establish how many plots were empty.
+
 ## Compare two openings across maps
 
 Use one control and one candidate per seed. Both play slot one from Prehistoric, since a Copper checkpoint would omit the choices under test. A specific seat and civilization are the subject of this comparison. For the ordinary two-seat tournament see [the screening protocol](CLASSIC_SCREEN.md).
