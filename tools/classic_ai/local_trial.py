@@ -1,0 +1,98 @@
+"""Test one local Classic tactic from a verified local_duel.py checkpoint."""
+import argparse
+import csv
+import json
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_bank as bank
+import local_duel as duel
+
+
+def checkpoint(src, requested, exe, data):
+    config = json.loads((src / "config.json").read_text())
+    if requested not in config.get("verify_at_ms", []):
+        raise ValueError(f"no checkpoint requested at {requested} ms")
+    if config.get("candidate") or config.get("common"):
+        raise ValueError("capture the checkpoint with stock Classic in both seats")
+    current = duel.copper.configuration(exe, data, config["seconds"], config["seeds"])
+    for key in sorted(current.keys() | {"switches"}):
+        if current.get(key) != config.get(key):
+            raise ValueError(f"checkpoint mismatch in {key}")
+    save = src / f"checkpoint-{requested}.sav"
+    control = src / f"resume-{requested}"
+    if not (control / "verified.json").is_file():
+        raise ValueError("capture a verified checkpoint with local_duel.py --verify-save-at-ms")
+    record = json.loads((control / "verified.json").read_text())
+    at = record["at_ms"]
+    duel.copper.check_load(src, control, at, seats=(1, 2), engines=duel.ENGINES)
+    ticks = duel.copper.compare(src, control)
+    if record != duel.checkpoint_record(src, control, save, at, ticks):
+        raise ValueError("checkpoint or control changed since verification")
+    reports = [duel.copper.read_result(folder) for folder in (src, control)]
+    for key in ("game_ms", "outcome", "winners"):
+        if reports[0][key] != reports[1][key]:
+            raise ValueError(f"control replay changed {key}")
+    return config, control, save, record
+
+
+def stage(src, scripts, candidate, limits):
+    duel.pair.prepare(scripts, candidate, restrict_alt=limits)
+    if (scripts / "ais.json").read_bytes() != (src / "ais.json").read_bytes():
+        raise ValueError("AI manifest changed")
+    for who in duel.ENGINES:
+        changed = duel.pair.fingerprint(src / who) != duel.pair.fingerprint(scripts / who)
+        if changed != (who == "classic_alt"):
+            raise ValueError(f"expected only a local script change, check {who}")
+
+
+def score(control, trial, seed, prices):
+    folders = control, trial
+    logs = [duel.read(folder / "game.log", resumed=True) for folder in folders]
+    if logs[0][:2] != logs[1][:2] or int(logs[0][0]["seed"]) != seed:
+        raise ValueError("mismatched replay map or players")
+    until = min(max(series[1]) for _, _, series, _ in logs)
+    stamps = [[row["ms"] for i, row in series[1].items() if i <= until] for _, _, series, _ in logs]
+    if stamps[0] != stamps[1] or len(stamps[0]) < 2:
+        raise ValueError("need a common replay interval with matching sample times")
+    for folder, label, (_, players, series, epochs) in zip(folders, bank.POLICIES, logs, strict=True):
+        row = bank.position(folder, seed, label, until, prices, players, series, epochs)
+        row.update(first_sample_ms=stamps[0][0], last_sample_ms=stamps[0][-1])
+        yield row
+
+
+def run(args):
+    src, out = args.source, args.out.resolve()
+    config, control, save, record = checkpoint(src, args.at_ms, args.exe, args.data)
+    args.seed, = config["seeds"]
+    args.seconds = config["seconds"]
+    scripts = out / "scripts"
+    out.mkdir(parents=True)
+    stage(src / "scripts", scripts, args.candidate, config["local_player_limits"])
+    duel.copper.write(out / "config.json", dict(source=str(src.resolve()), checkpoint=record,
+                                                candidate=duel.pair.fingerprint(args.candidate)))
+    duel.simulate(args, out, scripts, load=save)
+    duel.copper.check_load(src, out, record["at_ms"], seats=(1, 2), engines=duel.ENGINES)
+    comparison = duel.copper.compare(src, out, allow_drift=True)
+    print("Trial ticks", comparison)
+    rows = list(score(control, out, args.seed, bank.exchange.prices()))
+    with (out / "positions.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=rows[0], lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(rows)
+    for row in rows:
+        print(row["policy"], row["result"], *(f"{k}={row[k]}" for k in (
+            "gathered", "economy", "lost_land", "lost_boats", "lost_army", "enemy_lost_citizens",
+            "strength", "military_exchange", "net_advantage")))
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--source", type=Path, required=True, help="verified local duel directory")
+    parser.add_argument("--at-ms", type=int, required=True, help="requested checkpoint time")
+    parser.add_argument("--candidate", type=Path, required=True, help="replacement modules for slot one")
+    parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
+    parser.add_argument("--data", default="build/data-root")
+    run(parser.parse_args())

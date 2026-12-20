@@ -1,0 +1,105 @@
+"""Check the save, opponent, elapsed window and score of a local tactic trial."""
+from contextlib import redirect_stdout
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_trial as trial
+from local_duel_tests import example
+
+
+class TrialTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.src = Path(tmp.name)
+        self.control = self.src / "resume-90000"
+        self.candidate = self.src / "candidate"
+        self.config = dict(seeds=[7], seconds=150, verify_at_ms=[90000], exe="sim", overlay="data")
+        (self.src / "config.json").write_text(json.dumps(self.config))
+        (self.src / "checkpoint-90000.sav").write_text("save")
+        (self.src / "scripts").mkdir()
+        (self.src / "scripts/ais.json").write_text("{}")
+        for out in (self.src, self.control, self.candidate):
+            out.mkdir(exist_ok=True)
+            (out / "report.json").write_text(json.dumps(dict(
+                exit_code=0, outcome="time-cap", game_ms=154600, winners=[])))
+            (out / "log").touch()
+            game = example().replace("lost=1/2/0", "lost=0/0/0")
+            for ms in (64600, 60032, 30000, 56):
+                game = game.replace(f"EE-GAME {ms} ", f"EE-GAME {ms+90000} ")
+            (out / "game.log").write_text(game)
+
+    def test_restart_position_counts_replay_income_and_uses_game_time(self):
+        with self.assertRaisesRegex(ValueError, "missing"):
+            trial.duel.read(self.control / "game.log")
+        rows = list(trial.score(self.control, self.candidate, 7, {}))
+        self.assertEqual([row["policy"] for row in rows], ["control", "candidate"])
+        for row in rows:
+            self.assertEqual((row["first_sample_ms"], row["last_sample_ms"]), (90056, 150032))
+            self.assertEqual((row["gathered"], row["seconds"]), (45, 150))
+        log = self.candidate / "game.log"
+        with self.assertRaisesRegex(ValueError, "matching sample"):
+            log.write_text(log.read_text().replace("150032", "150033"))
+            list(trial.score(self.control, self.candidate, 7, {}))
+        with self.assertRaisesRegex(ValueError, "map or players"):
+            log.write_text(log.read_text().replace("Rome", "other"))
+            list(trial.score(self.control, self.candidate, 7, {}))
+
+    def test_checkpoint_requires_verified_unmodified_source(self):
+        def load():
+            return trial.checkpoint(self.src, 90000, "sim", "data")
+
+        save = self.src / "checkpoint-90000.sav"
+        env = dict(exe="sim", overlay="data", seeds=[7], seconds=150)
+        with (patch.object(trial.duel.copper, "configuration", return_value=env),
+              patch.object(trial.duel.copper, "check_load"), patch.object(trial.duel.copper, "compare", return_value=42)):
+            with self.assertRaisesRegex(ValueError, "verified checkpoint"):
+                load()
+            record = trial.duel.checkpoint_record(self.src, self.control, save, 90001, 42)
+            (self.control / "verified.json").write_text(json.dumps(record))
+            self.assertEqual(load()[3], record)
+            env["switches"] = {"EE_AI_EXP": "other"}
+            with self.assertRaisesRegex(ValueError, "switches"):
+                load()
+            del env["switches"]
+            for path in (save, self.control / "game.log", self.src / "scripts/ais.json"):
+                old = path.read_bytes()
+                path.write_text("changed")
+                with self.assertRaisesRegex(ValueError, "changed since verification"):
+                    load()
+                path.write_bytes(old)
+
+    def test_shorter_trial_uses_common_samples_and_keeps_the_winner(self):
+        log = self.candidate / "game.log"
+        log.write_text("\n".join(line for line in log.read_text().splitlines() if " 150032 " not in line)
+                       .replace("154600", "124600"))
+        (self.candidate / "report.json").write_text(json.dumps(dict(
+            exit_code=0, outcome="game-end", game_ms=124600, winners=[1])))
+        rows = list(trial.score(self.control, self.candidate, 7, {}))
+        self.assertEqual([row["result"] for row in rows], ["cap", "win"])
+        for row in rows:
+            self.assertEqual((row["last_sample_ms"], row["gathered"]), (120000, 30))
+
+    def test_staging_only_changes_local_scripts(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
+        original = self.src / "baseline"
+        trial.duel.pair.prepare(original, None, restrict_alt=True)
+        (self.candidate / "army.lua").write_text("return {}")
+        trial.stage(original, self.src / "staged", self.candidate, True)
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            trial.stage(original, self.src / "different-limits", self.candidate, False)
+        with self.assertRaisesRegex(ValueError, "identical"):
+            trial.stage(original, self.src / "unchanged", trial.duel.pair.AI / "classic_lua", True)
+        (original / "classic_lua/army.lua").write_text("changed")
+        with self.assertRaisesRegex(ValueError, "classic_lua"):
+            trial.stage(original, self.src / "other-opponent", self.candidate, True)
+
+
+if __name__ == "__main__":
+    unittest.main()

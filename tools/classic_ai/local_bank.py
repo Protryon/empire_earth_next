@@ -80,8 +80,12 @@ def outcome(report):
 
 
 def row(folder, seed, policy, until, prices):
-    report = duel.copper.read_result(folder)
     _, players, series, epochs = duel.read(folder / "game.log")
+    return position(folder, seed, policy, until, prices, players, series, epochs)
+
+
+def position(folder, seed, policy, until, prices, players, series, epochs):
+    report = duel.copper.read_result(folder)
     samples = {i: series[i][until] for i in (1, 2)}
     sides = events(folder / "game.log", samples[1]["ms"], samples, prices)
     data = dict(seed=seed, policy=policy, seconds=until * 30, end_ms=report["game_ms"], result=outcome(report))

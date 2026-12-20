@@ -53,6 +53,24 @@ The runner saves `checkpoint-MS.sav` and writes each replay in `resume-MS/`. It 
 
 The simulator restores the local AI and its purchases from the save. When running EE-SIM directly, keep the same scripts and simulation settings and pass `--load-save PATH`. Omit `--local-ai`, `--local-civ` and `--opponent-civ` on load. A restored local computer can win or lose like any other player. The idle-human defeat guard and the shortcut that ends a match with a single surviving computer stay off in this mode.
 
+### Test a tactic from a verified position
+
+Save once just before a decision. Wait for the unchanged replay to finish and write `resume-MS/verified.json`. Each subsequent trial plays only the remaining time and changes the scripts for the local seat. Both players start with their saved decisions, orders and AI memory. Use a fresh Prehistoric start for changes that affect the opening.
+
+```sh
+export EE_AI_EXP=deposits,spending
+python3 -I tools/classic_ai/local_duel.py build/sim/position-186 \
+  --seed 186 --random-civ --seconds 5400 --verify-save-at-ms 3540000
+tools/classic_ai/overnight/prepare.sh build/sim/edge-trial edge_push
+python3 -I tools/classic_ai/local_trial.py build/sim/edge-186 \
+  --source build/sim/position-186 --at-ms 3540000 \
+  --candidate build/sim/edge-trial/classic_lua
+```
+
+Use the requested time for `--at-ms`. The runner checks the actual save tick, both restored AI memory hashes, the simulator, data, experiment switches, scripts and controller permissions. The source must have stock Classic on both sides. You can use player limits or custom civilization purchases when capturing it. Leave the checkout and the source directory intact while trying overlays in separate directories.
+
+In the trial’s `positions.csv`, the control comes from the unchanged **replay**. Both rows count income and losses since load, up to the last shared sample. `first_sample_ms`, `last_sample_ms` and `seconds` use the game clock. Remaining economy, workers and forces describe the position at that sample. The outcome is for the full run. The console reports how many ticks matched before a change. An identical replay is a useful sign to check whether the proposed tactic ever fired.
+
 ## Read a trial
 
 - `economy.csv` aligns the local seat, opponent and both reference players every 30 seconds up to the last common sample. Each row retains the actual millisecond timestamp. A partial final interval at game end is excluded.

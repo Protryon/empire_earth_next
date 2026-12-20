@@ -171,10 +171,14 @@ class LocalDuelTests(unittest.TestCase):
             "EE-AI 101 p2 next next.save bytes=40 memory=9 hash=yy |\n")
         save = self.out / "100.sav"
         save.touch()
+        (self.out / "scripts").mkdir()
+        (self.out / "scripts/ais.json").write_text("{}")
+        (self.out / "config.json").write_text("{}")
         original = dict(game_ms=202, outcome="time-cap", winners=[])
 
         def resume(args, folder, scripts, *, load):
             self.assertEqual((scripts, load), (self.out / "scripts", save))
+            (folder / "game.log").touch()
             (folder / "ticks").write_text("LOADED ms=101 pt=15\nCT 1 ms=202 rng=a\n")
             (folder / "trace").write_text(
                 "EE-AI 0 p1 next next.load bytes=20 memory=8 hash=xx script=classic_alt.main |\n"
@@ -183,6 +187,8 @@ class LocalDuelTests(unittest.TestCase):
 
         with patch.object(duel, "simulate", side_effect=resume), redirect_stdout(io.StringIO()):
             duel.verify_checkpoints(None, self.out, original, [(100, save)])
+            record = json.loads((self.out / "resume-100/verified.json").read_text())
+            self.assertEqual((record["at_ms"], record["ticks"], record["save"]), (101, 1, duel.copper.digest(save)))
             with self.assertRaisesRegex(ValueError, "changed winners"):
                 duel.verify_checkpoints(None, self.out, dict(original, winners=[1, 2]), [(99, save)])
             with self.assertRaisesRegex(ValueError, "missing checkpoint"):

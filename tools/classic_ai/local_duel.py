@@ -53,14 +53,14 @@ def check_player_limits(path):
     raise ValueError("missing local AI settings")
 
 
-def timeline(samples):
+def timeline(samples, *, first=0):
     """Income and deaths are increments. Everything else describes the sampled instant."""
     income, losses = [0] * 5, [0] * 3
     rows = {}
     working_ms = 0
     for ms, sample in samples:
         index = ms // 30000
-        if index != len(rows):
+        if index != first + len(rows):
             raise ValueError(f"missing or repeated 30-second sample at {ms} ms")
         income = list(map(sum, zip(income, game_log.five(sample["got"]), strict=True)))
         losses = list(map(sum, zip(losses, game_log.five(sample["lost"]), strict=True)))
@@ -76,7 +76,7 @@ def timeline(samples):
         row.update(zip(("gather_" + r for r in RESOURCES), game_log.five(sample["gather"]), strict=True))
         # Approximate time on gathering orders from the two ends of each
         # interval. Keep simulation timestamps, including a short first tick.
-        if index:
+        if rows:
             prev = rows[index - 1]
             working_ms += (row["working"] + prev["working"]) * (ms - prev["ms"]) / 2
         minutes = working_ms / 60000
@@ -92,7 +92,7 @@ def initial(row):
     return tuple(row["stock_" + r] for r in RESOURCES)
 
 
-def read(path):
+def read(path, *, resumed=False):
     head, players, samples, epochs, end, *_ = game_log.read(path)
     if set(players) != {1, 2} or head["local"] != "1":
         raise ValueError(f"expected two players with local seat 1 in {path}")
@@ -103,7 +103,8 @@ def read(path):
             samples[i].pop()
     if [ms for ms, _ in samples[1]] != [ms for ms, _ in samples[2]]:
         raise ValueError(f"unequal seat sample times in {path}")
-    return head, players, {i: timeline(samples[i]) for i in players}, epochs
+    first = samples[1][0][0] // 30000 if resumed and samples[1] else 0
+    return head, players, {i: timeline(samples[i], first=first) for i in players}, epochs
 
 
 def opening(path):
@@ -205,6 +206,12 @@ def simulate(args, out, scripts, *, checkpoints=(), load=None):
     return copper.read_result(out)
 
 
+def checkpoint_record(src, control, save, at, ticks):
+    return dict(at_ms=at, ticks=ticks, save=copper.digest(save), config=copper.digest(src / "config.json"),
+                scripts=pair.fingerprint(src / "scripts"), manifest=copper.digest(src / "scripts/ais.json"),
+                game_log=copper.digest(control / "game.log"))
+
+
 def verify_checkpoints(args, src, report, checkpoints):
     log = (src / "log").read_text(errors="replace")
     for index, (requested, save) in enumerate(checkpoints):
@@ -221,6 +228,7 @@ def verify_checkpoints(args, src, report, checkpoints):
         for key in ("game_ms", "outcome", "winners"):
             if resumed[key] != report[key]:
                 raise ValueError(f"replay {out} changed {key}")
+        copper.write(out / "verified.json", checkpoint_record(src, out, save, at, ticks))
         print(f"checkpoint {at}ms matched {ticks} ticks through {report['game_ms']}ms")
 
 
