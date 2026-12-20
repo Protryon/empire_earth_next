@@ -254,7 +254,7 @@ impl Session {
             let sender = world.player(PlayerId::new(1).unwrap()).unwrap();
             assert!(!sender.fields.mJITManufacturing);
             let active = sender.objects.mActiveGroup.map_or(0, ee_sim::ids::GroupId::to_raw);
-            let group = world.groups().get_raw(active as u64).unwrap();
+            let group = world.groups().get_raw(active).unwrap();
             let actual: Vec<_> =
                 group.units.iter().map(|&member| world.units().get_by_handle(member).unwrap().rts.mUnitID).collect();
             assert_eq!(actual, ids);

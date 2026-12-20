@@ -162,7 +162,7 @@ impl UpgradeRequest<'_> {
         let name_id = if unrestricted || game.allow_custom {
             0
         } else {
-            let file = ee_base::ustring::until_nul(&self.name);
+            let file = ee_base::ustring::until_nul(self.name);
             let characters = ee_base::plat_core::utf8::char_len(self.name) as u32;
             let (matches, id) = tables.match_file(file, self.name, characters, self.upgrades);
             if !matches {

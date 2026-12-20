@@ -1404,6 +1404,7 @@ impl ManifestRead {
 }
 
 /// The goal's body `op` (rust_goal.rs `GoalAction`).
+#[allow(clippy::too_many_arguments)]
 pub fn body(
     op: GoalAction,
     kind: u8,

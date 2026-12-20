@@ -379,7 +379,7 @@ fn ghost_text(
 ) -> String {
     let _guard = session.ghost_units.section.lock();
     {
-        let world = &*sim_world;
+        let world = sim_world;
         use ee_sim::units::obj_fields::GhostKey;
         let mut s = "  ghosts".to_string();
         for i in 0..ee_sim::app::ghosts::count_in(world) {

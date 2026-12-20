@@ -118,6 +118,7 @@ impl Projection {
 }
 
 /// `NavalCitizenCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`) on the water plane.
+#[allow(clippy::too_many_arguments)]
 pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
     class: u64,

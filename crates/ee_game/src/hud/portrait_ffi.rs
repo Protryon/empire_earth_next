@@ -160,7 +160,7 @@ pub(crate) fn hud_portrait(unit: usize, sim_world: &ee_sim::World) -> crate::ice
 
 pub(crate) fn cancel_hud(_owner: &crate::sim_world::WorldCell, id: u32, top: bool, sim_world: &ee_sim::World) {
     let unit = {
-        let w = &*sim_world;
+        let w = sim_world;
         ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id)
     };
     if unit == 0 {

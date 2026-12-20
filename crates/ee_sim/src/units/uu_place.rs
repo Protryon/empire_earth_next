@@ -71,6 +71,7 @@ pub fn can_place_unit_on_tile<H: SearchHost + ?Sized>(
 
 /// Reachability, visibility, terrain and both blocker passes read the same
 /// tile. No gameplay callback occurs between them.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn check_site(
     h: &mut dyn SearchTerrain,
     player: u64,

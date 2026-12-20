@@ -1165,7 +1165,7 @@ fn dialog_portrait(
 ) -> Option<ee_sim::world::unit_class_fields::ButtonHandle> {
     let kind = call.o.mMessage.as_ref().map_or(0, |m| m.mFields.mUnitType);
     {
-        let w = &*sim_world;
+        let w = sim_world;
         ee_sim::scenario::store::dialog_portrait_in(w, kind)
     }
 }
@@ -1645,7 +1645,7 @@ fn class_upgrade_name(
     sim_world: &ee_sim::World,
 ) -> Option<Vec<u8>> {
     {
-        let world = &*sim_world;
+        let world = sim_world;
         ee_sim::units::player::current_upgrade_name(world, key)
     }
 }
@@ -1893,7 +1893,7 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
         return;
     };
     let media = {
-        let world = &*sim_world;
+        let world = sim_world;
         world.scenario().manager(mid).map(|mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()))
     };
     if let Some(media) = media {

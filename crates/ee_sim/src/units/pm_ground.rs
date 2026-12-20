@@ -41,6 +41,7 @@ pub(crate) fn step1_target(
 
 /// The ground under the land unit's new point (its class's cruise altitude when it swims), the heading's
 /// orientation kept or tilted with the terrain, the step's tail of every land step.
+#[allow(clippy::too_many_arguments)]
 fn land_place(
     c: &mut Ctx,
     u: EeUnitsPmUnit,

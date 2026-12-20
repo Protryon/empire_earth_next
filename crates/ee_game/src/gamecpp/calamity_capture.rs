@@ -900,7 +900,7 @@ fn helper_state(
     r.f32(fields.map_or(0., |f| f.mDiscreteUpdateTime));
     r.u32(helper.units.len() as u32);
     ({
-        let world = &*sim_world;
+        let world = sim_world;
         let units = world.units();
         for &handle in &helper.units {
             let unit = units.get_by_handle(handle).expect("a contagion helper holds its units");

@@ -437,10 +437,7 @@ pub(super) fn apply_selection(
     });
     input.apply(owner, sim_world);
     let Some((pl, main_group, center_camera)) = local else { return };
-    if {
-        let world = &*sim_world;
-        world.executing_local_selection
-    } {
+    if sim_world.executing_local_selection {
         crate::rts::mouse::with(|m| m.set_pointer(0));
         md::game_ui_show_commands(main_group, sim_world);
         md::main_group_reset(main_group);

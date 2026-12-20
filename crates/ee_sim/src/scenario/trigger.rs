@@ -75,6 +75,7 @@ fn combine(e: &EeScenarioConditionEntry, mut result: bool, next: &mut bool) -> b
 
 /// `EESMTrigger::Evaluate(inTime)`: the new state, and the effects to schedule in order.
 #[cfg(test)]
+#[allow(clippy::too_many_arguments)]
 pub fn evaluate<H: Host>(
     host: &mut H,
     state: &mut EeScenarioTriggerState,

@@ -11,10 +11,7 @@ use std::ops::ControlFlow::{Break, Continue};
 
 fn construct(owner: &crate::sim_world::WorldCell, mut step: Construction, sim_world: &mut ee_sim::World) -> P {
     loop {
-        step = match {
-            let world = &mut *sim_world;
-            step.advance(world)
-        } {
+        step = match step.advance(sim_world) {
             Break(player) => return player.report() as P,
             Continue(pause) => pause.resume(owner, sim_world),
         };
@@ -27,10 +24,7 @@ fn retire(
     sim_world: &mut ee_sim::World,
 ) -> Option<Box<ee_sim::world::Player>> {
     loop {
-        step = match {
-            let world = &mut *sim_world;
-            step.advance(world)
-        } {
+        step = match step.advance(sim_world) {
             Break(player) => return player,
             Continue(pause) => pause.resume(owner, sim_world)?,
         };

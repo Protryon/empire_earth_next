@@ -818,6 +818,7 @@ pub(super) fn building_site(
 
 /// `BuildingCreateUnit(x, y, ...)`: a building on a tile's centre (docks and navy yards at water level, off-map
 /// tiles at the -10000 sentinel).
+#[allow(clippy::too_many_arguments)]
 pub fn create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
     class: u64,
@@ -902,6 +903,7 @@ fn create_mine<H: PlacementHost + BuildingActions + ?Sized>(
 }
 
 /// `MiningBuildingCreateUnit(x, y, ...)`: a mine on a tile, at the tile's height (0 off the map).
+#[allow(clippy::too_many_arguments)]
 pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
     class: u64,

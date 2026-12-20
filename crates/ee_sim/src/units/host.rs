@@ -1380,7 +1380,7 @@ pub mod game {
             sim_world: &crate::World,
         ) -> Option<Eligibility> {
             {
-                let world = &*sim_world;
+                let world = sim_world;
                 crate::units::commands::Caster { unit, technology, check }.read(world, player.raw())
             }
         }
@@ -1425,7 +1425,7 @@ pub mod game {
         }
         fn player_selection(&mut self, player: PlayerRef, sim_world: &crate::World) -> GroupRef {
             {
-                let world = &*sim_world;
+                let world = sim_world;
                 crate::world::PlayerView::from_world_handle(world, player.raw()).map_or(GroupRef::default(), |p| {
                     p.player().objects.mActiveGroup.map_or(GroupRef::Missing, GroupRef::Live)
                 })
@@ -1467,17 +1467,15 @@ pub mod game {
             if units.len() == 0 {
                 return None;
             }
-            (|world: &crate::World| {
-                units.find_map(|unit| {
-                    let category = world.rally_member_category(unit, building_type)?;
-                    if crate::units::rally::needs_rally_queue(building_type, category)
-                        && world.command_member(unit)?.goal_queues().len() < 2
-                    {
-                        return None;
-                    }
-                    Some((unit, category))
-                })
-            })(sim_world)
+            units.find_map(|unit| {
+                let category = sim_world.rally_member_category(unit, building_type)?;
+                if crate::units::rally::needs_rally_queue(building_type, category)
+                    && sim_world.command_member(unit)?.goal_queues().len() < 2
+                {
+                    return None;
+                }
+                Some((unit, category))
+            })
         }
         fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World) {
             let index = queue as u32;

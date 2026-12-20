@@ -1871,6 +1871,7 @@ pub(super) fn standing_of(
 
 /// `EEGetBlockingUnits` (0x23e530; `standing` 2) and `EEGetMovableTileUnits` (0x23e598; 1): the tile's units of that
 /// standing (`out` cleared); whether there are any. A tile off the map holds none.
+#[allow(clippy::too_many_arguments)]
 pub fn tile_units_standing<H: UuHost + ?Sized>(
     h: &mut H,
     player: u64,
@@ -2024,6 +2025,7 @@ pub fn find_place_on_tile<H: SearchHost + ?Sized>(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn place_on_tile(
     h: &mut dyn SearchTerrain,
     actor: PlacementActor,
@@ -2204,6 +2206,7 @@ pub fn pick_tile_near<H: SearchHost + ?Sized>(
     pick_near(h, tiles, obj, container, actors, ignore_blocked_line, out, sim_world)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn pick_near<H: SearchHost + ?Sized>(
     h: &mut H,
     tiles: &[Tile],

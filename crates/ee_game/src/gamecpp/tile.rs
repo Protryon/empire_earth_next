@@ -48,7 +48,7 @@ fn image_unit_ids(_owner: &dyn GameWorld, tile: P, sim_world: &ee_sim::World) ->
         return Vec::new();
     }
     {
-        let world = &*sim_world;
+        let world = sim_world;
         images
             .into_iter()
             .map(|id| {
@@ -104,7 +104,7 @@ pub(super) fn tile_save(
             Vec::new()
         } else {
             {
-                let world = &*sim_world;
+                let world = sim_world;
                 ids.into_iter().filter_map(|id| dop_calls::ImageSave::capture(world, id, t as u64)).collect()
             }
         };

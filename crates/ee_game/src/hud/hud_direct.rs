@@ -92,7 +92,7 @@ impl<'a> FormCallHead<'a> {
         self.owner?;
         let slot = ee_sim::ids::ClassId::new(u16::try_from(index).ok()?);
         {
-            let world = &*sim_world;
+            let world = sim_world;
             world.class(slot).map(read)
         }
     }

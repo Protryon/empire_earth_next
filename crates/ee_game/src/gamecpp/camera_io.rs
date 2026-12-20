@@ -53,9 +53,7 @@ pub(super) struct ScenarioCamera<'a> {
 /// The camera is unavailable until its game record has been constructed.
 #[cfg(not(test))]
 pub(super) fn scenario_controls(session: ee_sim::scenario::entry::ScenarioSession<'_>) -> Option<ScenarioCamera<'_>> {
-    if session.shared.camera.snapshot().is_none() {
-        return None;
-    }
+    session.shared.camera.snapshot()?;
     Some(ScenarioCamera { session })
 }
 
@@ -171,7 +169,7 @@ pub(crate) fn unit(
         return 0;
     }
     {
-        let w = &*sim_world;
+        let w = sim_world;
         ee_sim::units::ffi::UnitLookup::Live.resolve_in(w, id)
     }
 }
@@ -380,6 +378,7 @@ pub(crate) struct CameraIoHost<'a> {
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
     targets: &'a CameraTargets,
     #[cfg(test)]
+    #[allow(clippy::type_complexity)]
     refs: Option<&'a dyn Fn(bool, u32, usize, &mut ee_sim::World)>,
 }
 
