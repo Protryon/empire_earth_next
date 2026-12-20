@@ -539,7 +539,7 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
     let preload = shared.preload.clone();
-    register_shutdown(move |_| owner.command(|sim_world| stop_workers(owner, &preload, physics, sim_world)));
+    register_shutdown(move |_| shut_down_workers(owner, &preload, physics));
     crate::sim_world::set_enforce_guard(owner, true);
 }
 
@@ -719,11 +719,13 @@ fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: 
 /// EEShutdownThreads: the physics stopped, the communications and the WON connection deleted, then the physics,
 /// data preloading and graphics threads shut down and deleted, the music manager and the user
 /// interface deleted.
-pub fn stop_workers(
-    owner: &crate::sim_world::WorldCell,
+///
+/// The physics thread takes the world writer to read its quit message, so the wait for it runs before this thread
+/// takes the writer (holding it there deadlocked Quit Game); the deletions then run under the writer.
+pub fn shut_down_workers(
+    owner: &'static crate::sim_world::WorldCell,
     preload: &ee_sim::world::preload::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
-    sim_world: &mut ee_sim::World,
 ) {
     stop_physics_timer(owner);
     super::comm_delete(false);
@@ -737,8 +739,18 @@ pub fn stop_workers(
             done.wait();
         },
         || owner.detach_physics(&retiring),
-        || physics.destroy(sim_world),
+        move || owner.command(move |sim_world| stop_workers(owner, preload, physics, sim_world)),
     );
+}
+
+/// [`shut_down_workers`]' deletions under the world writer, after the physics thread has quit.
+fn stop_workers(
+    owner: &crate::sim_world::WorldCell,
+    preload: &ee_sim::world::preload::PreloadQueue,
+    physics: std::sync::Arc<crate::physics::EePhysicsObject>,
+    sim_world: &mut ee_sim::World,
+) {
+    physics.destroy(sim_world);
     super::preload_shutdown(preload);
     super::app_direct_ops::preload_delete(preload, sim_world);
     #[cfg(not(test))]
