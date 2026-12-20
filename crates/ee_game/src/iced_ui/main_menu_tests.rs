@@ -172,23 +172,8 @@ fn pixels_plain_and_hovered() {
 }
 
 #[test]
-fn single_player_keeps_its_focus_colour_while_another_button_is_hovered() {
-    let mut m = menu();
-    assert!(m.shows_focus(0));
-    assert!(!(1..BUTTONS.len()).any(|n| m.shows_focus(n)));
-    // Multiplayer hovered, its help up: Single Player still in its focus colour (the toolkit's form)
-    m.update(Message::Hover(1, true));
-    assert!(m.shows_focus(0));
-    assert!(!m.shows_focus(1));
-    // Single Player hovered: drawn hovered
-    m.update(Message::Hover(1, false));
-    m.update(Message::Hover(0, true));
-    assert!(!m.shows_focus(0));
-}
-
-#[test]
 fn pixels_another_button_hovered() {
-    // Multiplayer hovered with its help line, Single Player in its focus colour
+    // Multiplayer hovered with its help line
     let mut m = menu();
     let centre: Point = button_rect(&BUTTONS[1], SIZE).center();
     m.update(Message::Hover(1, true));
