@@ -48309,3 +48309,23 @@ reset came before the joiner's connection). The reset now empties each slot and 
   - Callers outside a pass pass `None` and keep the locking way.
 - When converting a pass, follow its clear and release steps as well as its draws, and run a test of it inside
   `no_system::held`.
+
+## The menus' tool tips at the pointer again (2026-12-20)
+
+The iced menus drew their hover help at a fixed spot: the main menu at its `main_menu_screen_tool_tips` row
+(y 721), the single player, game tools, post-game and civilization builder screens at y 750, the pause menu in a
+full-width strip below its panel (`igo_tool_tips`, shown with no delay). The toolkit never drew them there. A
+form with `mUseToolTips` (`dbuiforms.csv`; all six have it) places its help label through the virtual
+`SetHelpTextPopupLocation`, whose base body puts it 32 px below the pointer, above it near the form's bottom,
+kept a pixel inside the form's right edge (`label_fit::help_popup_location`). The pause menu's form is its
+panel, so its tip goes above the pointer over the lower buttons. Only MainGame overrides the virtual with an
+empty body, so the HUD's help strip stays on its row (`hud.rs`). Every `*_tool_tips` label has `mFitRectToText`:
+the tip is as large as its text, and the database rectangle is only where the label starts. `UpdateHelpText`
+calls the virtual once, when the help poll fires, so the tip stays where it appeared while the pointer moves
+within the control. The iced port copied the rectangles and lost the virtual.
+
+The screens now get the pointer with the rest time each frame (`set_pointer_rest(rested, pointer)`);
+`theme::HelpAnchor` keeps the pointer from the frame the help matured, and `theme::help_popup` /
+`help_popup_in` lay the tip out and place it with the ported function in the form's rectangle. When porting a
+toolkit control, check the form's virtuals that move it, not only its database row. Not yet checked against the
+toolkit: the scenario intro's help panel (`si_help_text`, its form also has `mUseToolTips`).

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use ee_iced::{ButtonSkin, ComboSkin, Element, FlatButtonSkin, PanelSkin, Rgba, SliderSkin, ToggleSkin, UiRenderer};
-use iced_core::{Color, Font, Length, Rectangle, Size};
+use iced_core::{Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{column, container, row, text, Space};
 use serde::Deserialize;
 
@@ -834,6 +834,125 @@ pub fn help_banner<'a, M: 'a, R: UiRenderer + 'a>(help: &str, sx: f32, sy: f32) 
         .padding([1.0 * sy, 4.0 * sx])
         .style(|_| container::Style { background: Some(HELP_BG_COLOR.into()), ..Default::default() })
         .into()
+}
+
+/// Where a tool-tip form's (`mUseToolTips`) help shows: the pointer at the frame its hovered control's help
+/// matured. The toolkit's `UpdateHelpText` calls `SetHelpTextPopupLocation` once, when the help poll fires, so the
+/// tip stays put while the pointer moves within the control; another control (another key) takes it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HelpAnchor(Option<(HelpKey, Point)>);
+
+impl HelpAnchor {
+    /// The frame's help on show (`shown`: the hovered control's key once the delay passed) and the game's pointer.
+    pub fn frame(&mut self, shown: Option<HelpKey>, pointer: Point) {
+        self.0 = shown.map(|key| match self.0 {
+            Some((k, at)) if k == key => (k, at),
+            _ => (key, pointer),
+        });
+    }
+
+    /// The pointer the help of control `key` was taken at, if it is the one showing.
+    pub fn at(&self, key: Option<HelpKey>) -> Option<Point> {
+        self.0.filter(|(k, _)| Some(*k) == key).map(|(_, at)| at)
+    }
+}
+
+/// A full-size layer (the form) with the [`help_banner`] where the toolkit's base `SetHelpTextPopupLocation` puts a
+/// tool tip for the `mouse` (the layer's coordinates): `label_fit::help_popup_location`, 32 px below the pointer,
+/// above it near the bottom, kept inside the right edge. (MainGame's empty override is the HUD's fixed strip.)
+pub fn help_popup<'a, M: 'a, R: UiRenderer + 'a>(help: &str, sx: f32, sy: f32, mouse: Point) -> Element<'a, M, R> {
+    help_popup_in(help_banner(help, sx, sy), mouse, None)
+}
+
+/// A full-size layer with the tool tip `content` placed as [`help_popup`] places its banner, in the form `form`
+/// (the layer's coordinates; `None`: the whole layer, a full-screen form).
+pub fn help_popup_in<'a, M: 'a, R: UiRenderer + 'a>(
+    content: impl Into<Element<'a, M, R>>,
+    mouse: Point,
+    form: Option<Rectangle>,
+) -> Element<'a, M, R> {
+    Element::new(HelpPopupAt { content: content.into(), mouse, form })
+}
+
+struct HelpPopupAt<'a, M, R> {
+    content: Element<'a, M, R>,
+    mouse: Point,
+    form: Option<Rectangle>,
+}
+
+/// The tool tip's rectangle in the form `form`, its size `label`, at `mouse`.
+pub(crate) fn help_popup_rect(mouse: Point, label: Size, form: Rectangle) -> Rectangle {
+    use ee_base::plat_ui::label_fit::help_popup_location;
+    use ee_base::plat_ui::rect::{UiPoint, UiRect};
+    let at = help_popup_location(
+        UiPoint { x: mouse.x, y: mouse.y },
+        UiRect::new(0.0, 0.0, label.width, label.height),
+        UiRect::new(form.x, form.y, form.x + form.width, form.y + form.height),
+    );
+    Rectangle::new(Point::new(at.x, at.y), label)
+}
+
+impl<M, R: UiRenderer> iced_core::Widget<M, iced_core::Theme, R> for HelpPopupAt<'_, M, R> {
+    fn tag(&self) -> iced_core::widget::tree::Tag {
+        self.content.as_widget().tag()
+    }
+
+    fn state(&self) -> iced_core::widget::tree::State {
+        self.content.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<iced_core::widget::Tree> {
+        self.content.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut iced_core::widget::Tree) {
+        self.content.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced_core::widget::Tree,
+        renderer: &R,
+        limits: &iced_core::layout::Limits,
+    ) -> iced_core::layout::Node {
+        let layer = limits.max();
+        let form = self.form.unwrap_or(Rectangle::with_size(layer));
+        let node =
+            self.content.as_widget_mut().layout(tree, renderer, &iced_core::layout::Limits::new(Size::ZERO, layer));
+        let at = help_popup_rect(self.mouse, node.size(), form);
+        iced_core::layout::Node::with_children(layer, vec![node.move_to(at.position())])
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut iced_core::widget::Tree,
+        layout: iced_core::Layout<'_>,
+        renderer: &R,
+        operation: &mut dyn iced_core::widget::Operation,
+    ) {
+        if let Some(banner) = layout.children().next() {
+            self.content.as_widget_mut().operate(tree, banner, renderer, operation);
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &iced_core::widget::Tree,
+        renderer: &mut R,
+        theme: &iced_core::Theme,
+        style: &iced_core::renderer::Style,
+        layout: iced_core::Layout<'_>,
+        cursor: iced_core::mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if let Some(banner) = layout.children().next() {
+            self.content.as_widget().draw(tree, renderer, theme, style, banner, cursor, viewport);
+        }
+    }
 }
 
 /// Use the same eight-bit values as the original iced skins.

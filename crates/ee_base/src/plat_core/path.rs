@@ -513,7 +513,10 @@ mod tests {
             std::fs::create_dir(dir.join("Data")).unwrap();
             let expected = dir.join("Data").join("new");
             set_volume_root(b'q', root).unwrap();
-            assert_eq!(native_path(b"Q:\\DATA\\new").unwrap(), expected);
+            // a case-insensitive file system (macOS's default) finds DATA as spelled; a case-sensitive one gets the
+            // folder's own spelling
+            let spelled = if dir.join("DATA").is_dir() { dir.join("DATA").join("new") } else { expected.clone() };
+            assert_eq!(native_path(b"Q:\\DATA\\new").unwrap(), spelled);
             assert_eq!(game_path(&expected).unwrap(), b"Q:\\Data\\new");
             assert_eq!(native_path(b"").unwrap_err().kind(), io::ErrorKind::NotFound);
             set_volume_root(b'q', b"").unwrap();

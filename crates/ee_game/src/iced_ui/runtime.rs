@@ -196,14 +196,16 @@ impl Screen {
         }
     }
 
-    /// How long the game's pointer has rested, for the screens whose help banners wait for it.
-    fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is, for the screens whose tool tips wait for it and
+    /// show at it.
+    fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: Point) {
         match self {
-            Screen::MainMenu(s) => s.set_pointer_rest(rested),
-            Screen::SinglePlayer(s) => s.set_pointer_rest(rested),
-            Screen::GameTools(s) => s.set_pointer_rest(rested),
-            Screen::PostGame(s) => s.set_pointer_rest(rested),
-            Screen::CivBuilder(s) => s.set_pointer_rest(rested),
+            Screen::MainMenu(s) => s.set_pointer_rest(rested, pointer),
+            Screen::SinglePlayer(s) => s.set_pointer_rest(rested, pointer),
+            Screen::GameTools(s) => s.set_pointer_rest(rested, pointer),
+            Screen::PostGame(s) => s.set_pointer_rest(rested, pointer),
+            Screen::CivBuilder(s) => s.set_pointer_rest(rested, pointer),
+            Screen::PauseMenu(s) => s.set_pointer_rest(rested, pointer),
             _ => {}
         }
     }
@@ -216,6 +218,7 @@ impl Screen {
             Screen::GameTools(_) => Some(game_tools::HELP_DELAY),
             Screen::PostGame(_) => Some(post_game::HELP_DELAY),
             Screen::CivBuilder(_) => Some(civ_builder::HELP_DELAY),
+            Screen::PauseMenu(_) => Some(pause_menu::HELP_DELAY),
             _ => None,
         }
     }
@@ -233,6 +236,7 @@ impl Screen {
             Screen::GameTools(s) => s.help_key(),
             Screen::PostGame(s) => s.help_key(),
             Screen::CivBuilder(s) => s.help_key(),
+            Screen::PauseMenu(s) => s.help_key(),
             _ => None,
         }
     }
@@ -1329,7 +1333,7 @@ fn draw_frame_into(
                     editor.cancel_tech_repeat();
                 }
             }
-            screen.set_pointer_rest(rested);
+            screen.set_pointer_rest(rested, Point::new(pointer.x, pointer.y));
         }
         let help_shown = rt.layers.last().is_some_and(|s| s.help_shown(rested));
         let mut cancel_tech_repeat = false;

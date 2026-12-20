@@ -9,9 +9,6 @@ use std::sync::{Arc, Mutex, Weak};
 
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use winit::dpi::{LogicalPosition, LogicalSize, PhysicalSize};
-#[cfg(target_os = "macos")]
-use winit::platform::macos::WindowExtMacOS;
-#[cfg(not(target_os = "macos"))]
 use winit::window::Fullscreen;
 use winit::window::{Icon, Window, WindowAttributes, WindowLevel};
 
@@ -121,6 +118,41 @@ fn game_icon() -> Option<Icon> {
     Icon::from_rgba(pixels, size, size).ok()
 }
 
+/// The Dock icon of a game started without its app bundle (a bare `ee-aoc` shows the generic executable icon; winit
+/// has no window icon on macOS): the game icon enlarged nearest-neighbour, as the bundle's AppIcon.icns
+/// (tools/xbuild.py). Main thread only.
+#[cfg(target_os = "macos")]
+fn set_dock_icon() {
+    use objc2::AllocAnyThread;
+    use objc2_app_kit::{NSApplication, NSImage};
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+    let Some(png) = game_icon_png(512) else { return };
+    let data = objc2_foundation::NSData::with_bytes(&png);
+    let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) else { return };
+    // SAFETY: on the main thread (the marker), with a live image.
+    unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
+}
+
+/// The game icon as an `n` x `n` RGBA PNG, enlarged nearest-neighbour.
+#[cfg(target_os = "macos")]
+fn game_icon_png(n: u32) -> Option<Vec<u8>> {
+    let size = u32::try_from(GAME_ICON_SIZE).ok()?;
+    let mut rgba = Vec::with_capacity((n * n * 4) as usize);
+    for y in 0..n {
+        for x in 0..n {
+            let at = (((y * size / n) * size + x * size / n) * 4) as usize;
+            let [b, g, r, a] = *GAME_ICON_BGRA.get(at..at + 4)?.as_array::<4>()?;
+            rgba.extend_from_slice(&[r, g, b, a]);
+        }
+    }
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, n, n);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.write_header().ok()?.write_image_data(&rgba).ok()?;
+    Some(out)
+}
+
 #[cfg(windows)]
 fn game_icon() -> Option<Icon> {
     use winit::platform::windows::IconExtWindows;
@@ -155,7 +187,6 @@ fn attributes(
     if options.topmost {
         attrs = attrs.with_window_level(WindowLevel::AlwaysOnTop);
     }
-    #[cfg(not(target_os = "macos"))]
     if options.fullscreen {
         attrs = attrs.with_fullscreen(Some(Fullscreen::Borderless(None)));
     }
@@ -249,8 +280,8 @@ impl GameWindow {
             let window = el.create_window(attrs).map_err(|error| WindowError::new(error.to_string()))?;
             let window = Arc::new(window);
             #[cfg(target_os = "macos")]
-            if options.fullscreen {
-                window.set_simple_fullscreen(true);
+            if !options.hidden {
+                set_dock_icon();
             }
             #[cfg(windows)]
             super::native::attach(&window);
@@ -335,13 +366,9 @@ impl GameWindow {
             return false;
         }
         with_window(move |window| {
-            // Use a desktop-sized window without changing the display mode. On macOS
-            // simple fullscreen avoids switching Spaces while initializing the renderer.
-            #[cfg(target_os = "macos")]
-            if window.simple_fullscreen() != enabled && !window.set_simple_fullscreen(enabled) {
-                return false;
-            }
-            #[cfg(not(target_os = "macos"))]
+            // A desktop-sized window without changing the display mode. On macOS this is the
+            // native full screen in a Space of its own (swipeable); the transition is animated
+            // and its size arrives later as resize events.
             window.set_fullscreen(enabled.then_some(Fullscreen::Borderless(None)));
             if let Some(info) = snapshot().as_mut() {
                 info.fullscreen = enabled;

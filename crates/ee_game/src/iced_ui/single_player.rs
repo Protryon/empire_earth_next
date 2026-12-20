@@ -164,6 +164,8 @@ pub struct SinglePlayer {
     help: Option<usize>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
 }
 
 /// Button `b`'s rectangle in a screen of `size`.
@@ -177,10 +179,11 @@ impl SinglePlayer {
         self.assets.preload_images()
     }
 
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered button whose help waits (the runtime's help delay).
@@ -190,7 +193,14 @@ impl SinglePlayer {
 
     pub fn new(assets: Assets, texts: Texts) -> SinglePlayer {
         let player_name = texts.player_name.clone();
-        SinglePlayer { assets, texts, player_name, help: None, pointer_rest: std::time::Duration::ZERO }
+        SinglePlayer {
+            assets,
+            texts,
+            player_name,
+            help: None,
+            pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
+        }
     }
 
     /// Refreshes texts when the screen (re)opens.
@@ -254,11 +264,8 @@ impl SinglePlayer {
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
-            let mut btn_skin = skin.clone();
-            if n == 0 && self.help.is_none() {
-                btn_skin.text_color = btn_skin.focus_color;
-            }
-            let button = SkinnedButton::new(btn_skin, b.key, label)
+            // no button keeps a focus colour (the original's first, focused control did): only the hovered one
+            let button = SkinnedButton::new(skin.clone(), b.key, label)
                 .on_press(Message::Press(b.command))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
@@ -318,16 +325,12 @@ impl SinglePlayer {
             Length::Fixed(edit_rect.height),
         ));
 
-        // Tooltip banner (`single_player_menu_tool_tips`, control 9)
+        // The tool tip (`single_player_menu_tool_tips`, control 9) at the pointer (the form's mUseToolTips)
         let help = HELP_DELAY.shown(self.help, self.pointer_rest);
         if let Some(help) = help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
-            layers.push(theme::place(
-                theme::help_banner(help, sx, sy),
-                0.0,
-                750.0 * sy,
-                Length::Shrink,
-                Length::Shrink,
-            ));
+            if let Some(at) = self.help_at.at(self.help_key()) {
+                layers.push(theme::help_popup(help, sx, sy, at));
+            }
         }
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

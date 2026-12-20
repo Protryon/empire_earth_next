@@ -272,11 +272,8 @@ impl CampaignPicker {
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
-            let mut btn_skin = skin.clone();
-            if n == 0 && self.hovered_campaign.is_none() {
-                btn_skin.text_color = btn_skin.focus_color;
-            }
-            let button = SkinnedButton::new(btn_skin, b.key, label)
+            // no button keeps a focus colour (the original's first, focused control did): only the hovered one
+            let button = SkinnedButton::new(skin.clone(), b.key, label)
                 .on_press(Message::Press(b.command))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));

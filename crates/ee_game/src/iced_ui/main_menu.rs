@@ -1,7 +1,7 @@
 //! The main menu (form 12) in iced: the title background, the five gold buttons, the build and copyright labels
-//! and the button help line. Its buttons send typed menu commands (`menu::menus`), so what they do is
-//! unchanged; the layout follows the form's db rows (`dbuicontrols.csv`, `main_menu_screen`), made at 1024 x 768
-//! and scaled to the menu's size as the toolkit scales its fraction offsets.
+//! and the buttons' tool tips (at the pointer). Its buttons send typed menu commands (`menu::menus`), so what they
+//! do is unchanged; the layout follows the form's db rows (`dbuicontrols.csv`, `main_menu_screen`), made at
+//! 1024 x 768 and scaled to the menu's size as the toolkit scales its fraction offsets.
 //!
 //! The menu is model-backed (iced_ui::nav): form 12 is never created. What its form and open event held is here: the
 //! buttons by their toolkit control index ([`control_event`], the fixture's and EE-SIM's clicks), the copyright and
@@ -179,6 +179,8 @@ pub struct MainMenu {
     help: Option<usize>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
 }
 
 /// Button `b`'s rectangle in a menu of `size` (the toolkit's fraction offsets: x with the width, y with the height).
@@ -192,10 +194,11 @@ impl MainMenu {
         self.assets.preload_images()
     }
 
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered button whose help waits (the runtime's help delay).
@@ -204,7 +207,13 @@ impl MainMenu {
     }
 
     pub fn new(assets: Assets, texts: Texts) -> MainMenu {
-        MainMenu { assets, texts, help: None, pointer_rest: std::time::Duration::ZERO }
+        MainMenu {
+            assets,
+            texts,
+            help: None,
+            pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
+        }
     }
 
     /// The texts again (the menu opened again; the language or version may differ).
@@ -230,13 +239,6 @@ impl MainMenu {
         }
     }
 
-    /// Whether button `n` is drawn in its focus colour: the form's focused control, Single Player (control 0), keeps
-    /// it while another button is hovered with its help showing, as the toolkit's focus does; the hovered button
-    /// itself is drawn hovered.
-    pub(crate) fn shows_focus(&self, n: usize) -> bool {
-        n == 0 && self.help != Some(0)
-    }
-
     /// The menu laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
@@ -250,11 +252,9 @@ impl MainMenu {
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
-            let mut btn_skin = skin.clone();
-            if self.shows_focus(n) {
-                btn_skin.text_color = btn_skin.focus_color;
-            }
-            let button = SkinnedButton::new(btn_skin, b.key, label)
+            // No button keeps a focus colour: the original drew Single Player, the form's focused control, in it at
+            // all times, which read as stuck; only the hovered button is highlighted.
+            let button = SkinnedButton::new(skin.clone(), b.key, label)
                 .on_press(Message::Press(b.command))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
@@ -276,15 +276,12 @@ impl MainMenu {
             Length::Fill,
             Length::Shrink,
         ));
+        // the tool tip (`main_menu_screen_tool_tips`) at the pointer, the form's mUseToolTips
         let help = HELP_DELAY.shown(self.help, self.pointer_rest);
         if let Some(help) = help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
-            layers.push(theme::place(
-                theme::help_banner(help, sx, sy),
-                0.0,
-                721.0 * sy,
-                Length::Shrink,
-                Length::Shrink,
-            ));
+            if let Some(at) = self.help_at.at(self.help_key()) {
+                layers.push(theme::help_popup(help, sx, sy, at));
+            }
         }
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }

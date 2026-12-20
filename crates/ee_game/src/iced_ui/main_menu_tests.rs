@@ -127,9 +127,9 @@ fn hovering_a_button_shows_its_help_line() {
         m.update(message);
     }
     // not before the pointer has rested the form's help delay (2 s, as the toolkit's form)
-    m.set_pointer_rest(HELP_DELAY_JUST_SHORT);
+    m.set_pointer_rest(HELP_DELAY_JUST_SHORT, centre);
     assert!(simulator(&m).find("Help 1").is_err(), "no help before the delay");
-    m.set_pointer_rest(std::time::Duration::from_millis(2000));
+    m.set_pointer_rest(std::time::Duration::from_millis(2000), centre);
     let mut ui = simulator(&m);
     ui.find("Help 1").expect("the multiplayer button's help line");
     assert!(ui.find("Help 0").is_err());
@@ -163,7 +163,7 @@ fn pixels_plain_and_hovered() {
     };
     let centre: Point = button_rect(&BUTTONS[0], SIZE).center();
     m.update(Message::Hover(0, true));
-    m.set_pointer_rest(std::time::Duration::from_secs(5));
+    m.set_pointer_rest(std::time::Duration::from_secs(5), centre);
     let mut ui = simulator(&m);
     ui.point_at(centre);
     ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: centre })]);
@@ -172,27 +172,12 @@ fn pixels_plain_and_hovered() {
 }
 
 #[test]
-fn single_player_keeps_its_focus_colour_while_another_button_is_hovered() {
-    let mut m = menu();
-    assert!(m.shows_focus(0));
-    assert!(!(1..BUTTONS.len()).any(|n| m.shows_focus(n)));
-    // Multiplayer hovered, its help up: Single Player still in its focus colour (the toolkit's form)
-    m.update(Message::Hover(1, true));
-    assert!(m.shows_focus(0));
-    assert!(!m.shows_focus(1));
-    // Single Player hovered: drawn hovered
-    m.update(Message::Hover(1, false));
-    m.update(Message::Hover(0, true));
-    assert!(!m.shows_focus(0));
-}
-
-#[test]
 fn pixels_another_button_hovered() {
-    // Multiplayer hovered with its help line, Single Player in its focus colour
+    // Multiplayer hovered with its help line
     let mut m = menu();
     let centre: Point = button_rect(&BUTTONS[1], SIZE).center();
     m.update(Message::Hover(1, true));
-    m.set_pointer_rest(HELP_DELAY_JUST_SHORT + std::time::Duration::from_millis(1)); // its help line: the delay passed
+    m.set_pointer_rest(HELP_DELAY_JUST_SHORT + std::time::Duration::from_millis(1), centre); // its help line: the delay passed
     let mut ui = simulator(&m);
     ui.point_at(centre);
     ui.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: centre })]);
@@ -214,10 +199,11 @@ fn the_help_waits_for_the_pointer_to_rest_the_forms_delay() {
     assert_eq!(HELP_DELAY.shown(None::<usize>, std::time::Duration::from_secs(9)), None);
     // hovered but not yet at rest long enough: the button lights, no banner
     let mut m = menu();
+    let centre = button_rect(&BUTTONS[2], SIZE).center();
     m.update(Message::Hover(2, true));
-    m.set_pointer_rest(std::time::Duration::from_millis(500));
+    m.set_pointer_rest(std::time::Duration::from_millis(500), centre);
     assert!(simulator(&m).find("Help 2").is_err());
-    m.set_pointer_rest(std::time::Duration::from_millis(2500));
+    m.set_pointer_rest(std::time::Duration::from_millis(2500), centre);
     simulator(&m).find("Help 2").expect("the banner after the delay");
 }
 
@@ -232,4 +218,59 @@ fn the_help_key_names_the_hovered_button() {
     assert_eq!(m.help_key(), Some(3));
     m.update(Message::Hover(3, false));
     assert_eq!(m.help_key(), None);
+}
+
+// ---- the tool tip's place (the form's mUseToolTips: the base `SetHelpTextPopupLocation`)
+
+#[test]
+fn the_help_shows_below_the_pointer_where_it_matured_and_stays_there() {
+    let mut m = menu();
+    let at = Point::new(500.3, 400.7);
+    m.update(Message::Hover(1, true));
+    m.set_pointer_rest(std::time::Duration::from_millis(2000), at);
+    let text = simulator(&m).find("Help 1").expect("the help").bounds();
+    // the banner 32 px below the pointer on whole pixels, its text inside the banner's padding (4 x 1 at 1024 x 768)
+    assert_eq!((text.x, text.y), (500.0 + 4.0, 400.0 + 32.0 + 1.0), "{text:?}");
+    // the pointer moves within the button: the tip stays where it was taken (`UpdateHelpText` places it once)
+    m.set_pointer_rest(std::time::Duration::from_millis(2500), Point::new(560.0, 410.0));
+    assert_eq!(simulator(&m).find("Help 1").expect("the help").bounds(), text);
+    // another button's help is taken at the pointer again
+    m.update(Message::Hover(2, true));
+    m.set_pointer_rest(std::time::Duration::ZERO, Point::new(560.0, 500.0));
+    assert!(simulator(&m).find("Help 2").is_err(), "the new button's wait starts again");
+    m.set_pointer_rest(std::time::Duration::from_millis(2000), Point::new(600.0, 520.0));
+    let text = simulator(&m).find("Help 2").expect("the help").bounds();
+    assert_eq!((text.x, text.y), (600.0 + 4.0, 520.0 + 32.0 + 1.0), "{text:?}");
+}
+
+#[test]
+fn the_help_stays_inside_the_form_at_its_right_and_bottom_edges() {
+    let label = Size::new(120.0, 15.0);
+    // near the right edge: moved left to end a pixel inside the form
+    let r = theme::help_popup_rect(Point::new(1000.0, 300.0), label, Rectangle::with_size(SIZE));
+    assert_eq!((r.x + r.width, r.y), (1023.0, 332.0));
+    // near the bottom: above the pointer
+    let r = theme::help_popup_rect(Point::new(200.0, 740.0), label, Rectangle::with_size(SIZE));
+    assert_eq!((r.x, r.y + r.height), (200.0, 740.0));
+    // and on the menu: the exit button's help near the right edge
+    let mut m = menu();
+    m.update(Message::Hover(4, true));
+    m.set_pointer_rest(std::time::Duration::from_millis(2000), Point::new(1020.0, 700.0));
+    let text = simulator(&m).find("Help 4").expect("the help").bounds();
+    assert!(text.x + text.width <= 1023.0 - 4.0 + 0.5, "{text:?}");
+    assert_eq!(text.y, 732.0 + 1.0, "{text:?}");
+}
+
+#[test]
+fn the_help_anchor_is_taken_once_per_shown_help() {
+    let mut a = theme::HelpAnchor::default();
+    a.frame(None, Point::new(1.0, 1.0));
+    assert_eq!(a.at(Some(3)), None, "no help shown: no place");
+    a.frame(Some(3), Point::new(10.0, 20.0));
+    a.frame(Some(3), Point::new(30.0, 40.0));
+    assert_eq!(a.at(Some(3)), Some(Point::new(10.0, 20.0)));
+    assert_eq!(a.at(Some(4)), None, "another control's help is not placed at this one's pointer");
+    a.frame(None, Point::new(50.0, 60.0));
+    a.frame(Some(3), Point::new(70.0, 80.0));
+    assert_eq!(a.at(Some(3)), Some(Point::new(70.0, 80.0)), "shown again: taken again");
 }
