@@ -55,6 +55,36 @@ class LocalBankTests(unittest.TestCase):
             for name in bank.COPPER_COUNTS:
                 self.assertEqual((row[name], row["enemy_" + name]), (0, 0))
 
+    def test_iron_distances_weight_miners_and_distinguish_missing_traces(self):
+        log = self.trial / "game.log"
+        log.write_text(log.read_text()
+                       + "EE-AI 56 p1 cp trips mean=-1/-1/-1/-1/-1 n=0/0/0/0/0 far=0/0/0/0/0 dropoff=6\n"
+                       + "EE-AI 57 p1 cp trips mean=1/2/3/4/5 n=1/1/1/1/4 far=0/0/0/0/1 dropoff=6\n"
+                       + "EE-AI 30000 p1 cp trips mean=1/2/3/4/2 n=1/1/1/1/1 far=0/0/0/0/0 dropoff=6\n"
+                       + "EE-AI 60032 p1 cp trips mean=1/2/3/4/8 n=1/1/1/1/1 far=0/0/0/0/1 dropoff=6\n"
+                       + "EE-AI 56 p2 cp trips mean=1/-1/-1/-1/-1 n=1/0/0/0/0 far=0/0/0/0/0 dropoff=6\n")
+        before, after = bank.paired(self.root, 7, self.prices)
+        self.assertEqual([before[k] for k in bank.IRON_COUNTS], [None, None, None])
+        self.assertEqual([after[k] for k in bank.IRON_COUNTS], [5, 22, 1])
+        self.assertEqual([after["enemy_" + k] for k in bank.IRON_COUNTS], [0, 0, 0])
+
+    def test_classic_actions_count_dispatches_once_through_the_shared_sample(self):
+        log = self.trial / "game.log"
+        lines = ["scout.dog id=4", "scout.train domestic_wolf", "settlement.order resource=iron workers=3",
+                 "settlement.order resource=gold workers=6", "build.start b_temple", "build.queue b_temple",
+                 "build.start b_temple_other", "army.raid sent=12 enemy=2", "army.raid done ms=1 sent=12 back=4",
+                 "army.raid sent=7 enemy=2", "siege.respond target=83 sent=2", "siege.relief sent=1"]
+        log.write_text(log.read_text()
+                       + "".join(f"EE-AI 115 p1 next next.print classic_lua {line}\n" for line in lines)
+                       + "EE-AI 30000 p1 - next.print classic_lua militia.screen sent=4\n"
+                       + "EE-AI 30000 p2 next next.print classic_lua army.raid sent=19 enemy=1\n"
+                       + "EE-AI 60032 p1 next next.print classic_lua army.raid sent=24 enemy=2\n")
+        _, row = bank.paired(self.root, 7, self.prices)
+        for key in ("dog_scouts", "iron_storage_orders", "temple_starts", "siege_responses", "retreat_covers"):
+            self.assertEqual((row[key], row["enemy_" + key]), (1, 0), key)
+        self.assertEqual((row["raids_sent"], row["largest_raid"]), (2, 12))
+        self.assertEqual((row["enemy_raids_sent"], row["enemy_largest_raid"]), (1, 19))
+
     def test_copper_shortages_include_recoveries_and_stop_at_the_paired_sample(self):
         depleted = dict(epoch=2, workers=20, army=1, strength=0, gather_gold=0, gather_iron=0,
                         stock_gold=29, stock_iron=29)

@@ -166,6 +166,21 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
 - With `EE_AI_EXP=deposits,spending`, `metal_loads` counts gold and iron deliveries and `bonus_loads` counts those with a positive bonus. Compare `gold_credited` and `iron_credited` with their `_carried` columns for the amount gained. These fields stay blank when that seat has no deposit trace. The `enemy_` columns use the same rules for the opponent.
 - `lost_land` and `lost_boats` split the worker count. The runner checks both worker and army death totals against the log samples. `land_combat_deaths` counts land citizens killed by the opposing player. `land_off_map` counts land removals with both coordinates at −10000 and no killer. Upgrading a settlement can produce these entries. Animals and other causes also contribute to the total. All recorded removals still count toward replacement cost. Building losses can include refunded, abandoned foundations.
 - `military_exchange` is enemy military replacement cost less local military replacement cost. `net` subtracts worker, support and military replacement costs from income. `net_advantage` is the local net less the opponent’s net. These values use list prices, including for discounted spearmen. They exclude buildings, downtime and foregone production. Check remaining army, strength, income and worker losses as well.
+- `dog_scouts` counts dogs assigned to exploration, including any supplied
+  at the start. `iron_storage_orders` counts orders for a drop site at an
+  iron patch. Some orders can be interrupted. `temple_starts` counts
+  construction starts. `raids_sent` and `largest_raid` count dispatches
+  and the size of the largest group. `siege_responses` and `retreat_covers`
+  count orders against siege weapons and orders to cover fleeing workers.
+  One threat can draw several orders. Zero means there were no matching
+  trace messages, including on versions that lacked that trace.
+- Divide the total `iron_distance_sum` by total `iron_distance_samples`
+  for the approximate distance from a worked iron patch to its nearest
+  drop site. The trace rounds the mean at each snapshot. The report
+  weights it by the number of miners sampled. `iron_far_samples` counts
+  individual observations beyond the configured drop distance, normally
+  six tiles. Actual walking routes can be longer. These columns are blank
+  for logs without distance snapshots.
 - The four `land_combat_*` distance columns split `land_combat_deaths` by the distance
   printed in the trace. The first three cover 0–12, 13–24 and 25 or more tiles
   from the AI's town at the time of death. The distance rounds down. The actual

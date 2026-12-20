@@ -27,6 +27,11 @@ DISTANCE_BANDS = ("land_combat_0_12", "land_combat_13_24", "land_combat_25_plus"
 COPPER_COUNTS = ("copper_plus_samples", "no_strength_samples", "no_workers_samples",
                  "low_metal_samples", "no_strength_low_metal_samples")
 TRAIN = re.compile(r"next next.cmd train n=\d+ a=(\d+) .*?\bresult=ok\b")
+TRIPS = re.compile(r"cp trips mean=(?:-?\d+/){4}(-?\d+) n=(?:\d+/){4}(\d+) far=(?:\d+/){4}(\d+)\b")
+IRON_COUNTS = ("iron_distance_samples", "iron_distance_sum", "iron_far_samples")
+CLASSIC = re.compile(r"(?:next|-) next\.print classic_lua (\S+) (\S+)")
+ACTIVITY = {"scout.dog": "dog_scouts", "siege.respond": "siege_responses", "militia.screen": "retreat_covers"}
+ORDERS = {("build.start", "b_temple"): "temple_starts", ("settlement.order", "resource=iron"): "iron_storage_orders"}
 FIRST_ORDER = {"inf02_spearman": "first_spear_ms", "s02_fishing_boat_stone": "first_boat_ms"}
 KEYS = ("gathered", "economy", "stock", "workers", "boats", "working", "idle", "army", "strength", "towers",
         "buildings", "lost_citizens", "lost_army", "lost_buildings", "food", "wood", "stone", "gold", "iron")
@@ -48,6 +53,17 @@ def death_distance(event):
     return DISTANCE_BANDS[0 if d <= 12 else 1 if d <= 24 else 2]
 
 
+def count_action(side, time, action, arg):
+    """Count dispatches once, excluding later progress and completion messages."""
+    if key := ACTIVITY.get(action) or ORDERS.get((action, arg)):
+        side[key] += 1
+    elif action == "spear.party":
+        side.setdefault("first_party_ms", time)
+    elif action == "army.raid" and arg.startswith("sent=") and arg[5:].isdigit():
+        side["raids_sent"] += 1
+        side["largest_raid"] = max(side["largest_raid"], int(arg[5:]))
+
+
 def events(path, end, samples, prices):
     """Use the exact EE-GAME sample time for orders, deposits and replacement costs."""
     sides = {1: Counter(), 2: Counter()}
@@ -58,8 +74,14 @@ def events(path, end, samples, prices):
         if msg.startswith("- deposit "):
             side["deposits"] += 1
             pilot_metrics.count_metal_load(side, msg)
-        elif msg.startswith("next next.print classic_lua spear.party "):
-            side.setdefault("first_party_ms", int(event[1]))
+        elif trips := TRIPS.match(msg):
+            # The fifth entry is iron. The trace rounds each snapshot's mean.
+            distance, count, far = map(int, trips.groups())
+            side["iron_distance_samples"] += count
+            side["iron_distance_sum"] += distance * count
+            side["iron_far_samples"] += far
+        elif action := CLASSIC.match(msg):
+            count_action(side, int(event[1]), *action.groups())
         elif train := TRAIN.match(msg):
             if key := opening_orders().get(int(train[1])):
                 side.setdefault(key, int(event[1]))
@@ -145,6 +167,10 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
             data[prefix + key] = side.get(key)
         for key in pilot_metrics.DEPOSITS:
             data[prefix + key] = side[key] if side["deposits"] else None
+        for key in IRON_COUNTS:
+            data[prefix + key] = side.get(key)
+        for key in (*ACTIVITY.values(), *ORDERS.values(), "raids_sent", "largest_raid"):
+            data[prefix + key] = side[key]
         for key in DISTANCE_BANDS:
             data[prefix + key] = side[key]
         for key, value in copper_counts(series[i], until).items():
