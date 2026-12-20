@@ -19,11 +19,14 @@ apply_policy() {
 }
 for policy in "$@"; do
     case "$policy" in
-        solo40|solo50|cover|watch|responsive)
+        solo40|solo50|cover|watch|responsive|solo_plain)
             for part in guard screen press; do
                 apply_policy "$patches/hospital_$part.patch"
             done
-            sed -i 's/^M.intercept = false/M.intercept = true/;s/^M.escort = true/M.escort = false/' "$out/classic_lua/army.lua"
+            sed -i 's/^M.escort = true/M.escort = false/' "$out/classic_lua/army.lua"
+            if [[ "$policy" != solo_plain ]]; then
+                sed -i 's/^M.intercept = false/M.intercept = true/' "$out/classic_lua/army.lua"
+            fi
             if [[ "$policy" == solo50 || "$policy" == cover ]]; then
                 apply_policy "$patches/hospital_early.patch"
             fi
