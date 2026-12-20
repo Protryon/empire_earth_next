@@ -482,33 +482,43 @@ local function find_tower_site(view, memory, class)
     return choke_tower_site(view, memory, class)
 end
 
--- FindGranarySite: just beyond a centre's drop-off distance (within the claim range with the personality's claim
--- range, nearest home first). DEVIATION: the room for the farms round it is not tested
+-- Prefer a full ring near town. Search farther only when the inner ring
+-- cannot fit seven fields. The engine checks the actual planting sites.
 local function find_granary_site(view, memory)
-    local rm = R.state(memory)
-    local r = radius(memory)
-    local claim = memory.t.personality.claim_range
-    local list = {}
     local tx, ty = R.town(view)
-    for _, c in ipairs(rm.centres) do
-        if not claim or tx == nil or d2(c.x, c.y, tx, ty) <= R.claim_range(memory) * R.claim_range(memory) then
-            list[#list + 1] = c
+    if not tx then
+        local centre = R.state(memory).centres[1]
+        if not centre then return nil end
+        tx, ty = centre.x, centre.y
+    end
+    -- Even the corners of the square search must fit inside the claim.
+    local claim = memory.t.personality.claim_range and R.claim_range(memory) or R.CLAIM_MAX
+    local limit = math.min(30, claim * 7 // 10)
+    local x, y, plots
+    local function search(lo, hi, margin)
+        local sx, sy, n = R.find_site(C.granary, tx, ty, {
+            min = lo, max = hi, margin = margin, safe = true, farms = true,
+        })
+        -- An older executable can accept the options and return only x,y.
+        -- Keep its first valid site without reporting a made-up plot count.
+        if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+                and not M.stalled_site(view, memory, C.granary, sx, sy) then
+            x, y, plots = sx, sy, n
         end
     end
-    if claim then
-        nearest_home_first(view, list)
+    local near = math.min(13, limit)
+    search(4, near, true)
+    if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
+    if (plots or 0) < 4 then
+        -- On a cramped coast try the exact footprints without an extra
+        -- border. A miss lets start_building expand a small claim.
+        search(4, limit, false)
+        if plots and plots < 4 and claim < R.CLAIM_MAX then return nil end
     end
-    local gx, gy = R.scan_sites(memory, "granary", list, function(c)
-        local x, y = R.find_site(C.granary, c.x, c.y, {min = r + 1, max = math.min(30, r + 29), margin = true})
-        if x ~= nil and (not claim or tx == nil or d2(x, y, tx, ty) <= R.claim_range(memory) * R.claim_range(memory)) then
-            return x, y
-        end
-        return nil
-    end)
-    if gx ~= nil then
-        return gx, gy
+    if plots then
+        print(string.format("classic_lua granary.site x=%d y=%d plots=%d", x, y, plots))
     end
-    return nil
+    return x, y   -- the third return slot is reserved for an existing foundation id
 end
 
 -- FindCenterSite: a settlement at a centre without a drop site; a temple, university or hospital at one with a drop

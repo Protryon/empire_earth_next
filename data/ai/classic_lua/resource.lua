@@ -539,6 +539,7 @@ end
 -- the claim range (economy.forage_patches with the claim range: EECPClaimRange / EECPClaimExpand)
 
 local CLAIM, CLAIM_STEP, CLAIM_MAX = 25, 5, 45
+M.CLAIM_MAX = CLAIM_MAX
 
 function M.claim_range(memory)
     local rm = M.state(memory)

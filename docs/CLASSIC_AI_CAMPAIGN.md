@@ -1,5 +1,10 @@
 # Classic AI campaign
 
+The [home economy and defense trials](CLASSIC_HOME_DEFENSE.md) cover the second
+playtest's scouting, mine storage, Granaries, Temples, patrols and response to
+escorted siege weapons. The Granary checks separate first plantings from
+replants and count which completed fields actually have workers.
+
 The [fast Stone spear opening](CLASSIC_SPEAR_OPENING.md) compares an early raid and fishing economy with a recorded playtest. The [local duel runner](CLASSIC_LOCAL_DUEL.md) replays the starting conditions and tests ordinary settlements and Expansionism separately.
 
 The [strategy experiments](CLASSIC_STRATEGY.md) trace how Classic converts a lead, compare decisions at verified checkpoints, and test economies in later epochs. The [offline reviewer](JEV.md#classic-decision-review) can compare a script or a single optional Jev choice with the recorded alternatives.

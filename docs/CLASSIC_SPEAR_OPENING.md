@@ -12,6 +12,12 @@ All Classic players can now build a Town Center at a resource or a nomad startin
 
 ## Decisions in play
 
+The [home economy and defense update](CLASSIC_HOME_DEFENSE.md) gives long
+exploration orders to a Canine Scout. The opening can still send a citizen
+up to 12 tiles from town to check a local patch. A crew of three iron miners
+can now justify storage at the mine even inside the ordinary drop-off radius.
+Look for `scout.train`, `scout.dog` and `settlement.order resource=iron` in the log.
+
 1. **Open on food.** Scout near home for berries and a safe iron mine. Place storage flush with the edge of the patch when possible. Keep the first seven gatherers on food, then add up to six woodcutters and four miners. At 30 gatherers the target split is 20 food, six wood and four iron. A nearby animal that fights back needs a crew of six and a drop site. Keep the first tower and barracks in the plan, postponing them until ten and twelve workers respectively.
 2. **Save for Stone.** Start protecting the epoch budget from citizen purchases at 30 workers. Start at 20 when the food crews are small and wood has reached 400. When upgrading a Settlement requires five actual citizens, wait until Stone unless this is the only potential town.
 3. **Train and fish together.** Request at least three Spearmen on reaching Stone. Convert outstanding Clubman requests for the standing army, preserving named group requests and units already in training. For up to five minutes, protect wood for the dock and boats. Aim for up to nine early boats in batches of three when fish are available. Prefer the nearest patch with room, excluding fish within ten tiles of a known armed enemy ship. The ordinary fleet controller can add more boats.

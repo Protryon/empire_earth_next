@@ -554,6 +554,7 @@ function M.step(view, memory)
     end
     CIV.update(view, memory)
     EXPLORE.step(view, memory)   -- (ExplorationManager: before the combat's defence takes the free soldiers)
+    MIL.counter_siege(view, memory)
     ARMY.step(view, memory)   -- (EECPCombatManager::Tick: army.lua)
     SEA.step(view, memory)   -- (New: the sea raids and the fleet, after the army's pool)
     -- (the standing army's check at the next 30 s when the step has used most of its instruction budget: a large

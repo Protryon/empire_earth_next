@@ -1,8 +1,8 @@
 --- a/classic_lua/militia.lua
 +++ b/classic_lua/militia.lua
-@@ -106,5 +106,6 @@
+@@ -150,5 +150,6 @@
              if u ~= nil and (u.attack or 0) > 0 and u.type:find("tower") ~= nil then
-                 if near(u, x, y, MILITIA_TOWER_RANGE) then
+                 if #raiders <= MAX_RAIDERS and near(u, x, y, MILITIA_TOWER_RANGE) then
 -                    hp, at = hp + (u.hp or 0), at + u.attack
 +                    -- Raiders can kill workers beneath a tower without damaging it.
 +                    at = at + u.attack

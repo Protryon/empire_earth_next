@@ -62,6 +62,20 @@ class LocalBankTests(unittest.TestCase):
         self.assertEqual((row["enemy_civ"], row["enemy_spear_discount"], row["enemy_expansionism"]),
                          ("Rome", False, True))
 
+    def test_initial_fields_on_the_shared_interval_ignore_replants(self):
+        with (self.trial / "game.log").open("a") as f:
+            f.write("EE-GAME 5000 p1 granary x=5 y=10 planted=2\n"
+                    "EE-GAME 6000 p1 granary x=5 y=10 planted=6\n"
+                    "EE-GAME 8000 p2 granary x=5 y=10 planted=8\n"
+                    "EE-GAME 30000 p1 fields granaries=1 built=7 unfinished=1 staffed=5\n"
+                    "EE-GAME 30001 p1 granary x=8 y=3 planted=8\n")
+        control, row = bank.paired(self.root, 7, self.prices)
+        self.assertIsNone(control["granary_sites"])
+        self.assertEqual((row["initial_plots"], row["granary_sites"], row["sites_3_or_less"]), (2, 1, 1))
+        self.assertEqual((row["staffed_farm_samples"], row["built_farm_samples"], row["unfinished_farm_samples"]),
+                         (5, 7, 1))
+        self.assertEqual((row["enemy_initial_plots"], row["enemy_sites_7_plus"]), (8, 1))
+
     def test_opening_orders_and_mine_bonuses_use_the_shared_interval(self):
         with (self.trial / "game.log").open("a") as f:
             f.write("EE-AI 110 p1 next next.cmd train n=1 a=2024 b=1 result=refused\n"

@@ -47,6 +47,11 @@ def add_candidate_seat(parser):
                         help="install the candidate in the local (1) or opposing (2) seat")
 
 
+def add_incumbent(parser):
+    parser.add_argument("--incumbent", type=Path,
+                        help="baseline Classic modules for both seats before applying any seat-specific overlay")
+
+
 def add_player_limits(parser):
     parser.add_argument("--local-player-limits", action="store_true",
                         help="give only the local AI normal fog and require real citizens for garrison upgrades")
@@ -100,8 +105,8 @@ def initial(row):
     return tuple(row["stock_" + r] for r in RESOURCES)
 
 
-def read(path, *, resumed=False):
-    head, players, samples, epochs, end, *_ = game_log.read(path)
+def read(path, *, resumed=False, fields=None):
+    head, players, samples, epochs, end, *_ = game_log.read(path, fields=fields)
     if set(players) != {1, 2} or head["local"] != "1":
         raise ValueError(f"expected two players with local seat 1 in {path}")
     for i in players:
@@ -189,7 +194,7 @@ def compare(out, reference=None):
     return meta
 
 
-def simulate(args, out, scripts, *, checkpoints=(), load=None):
+def simulate(args, out, scripts, *, checkpoints=(), load=None, start_epoch=None, test_spawn=False):
     preset = getattr(args, "resources", "low")
     flags = ["--seed", str(args.seed), "--ai", "1", "--map-size", "Small", "--map-type", "Continental",
              "--difficulty", "Medium", "--lobby", f"181=Standard - {preset.title()}", "--pt-rate", "44",
@@ -201,6 +206,8 @@ def simulate(args, out, scripts, *, checkpoints=(), load=None):
         flags += ["--load-save", str(load)]
     else:
         flags += ["--local-ai", ENGINES[0], "--dump-at", f"1000={out / 'opening'}"]
+        if start_epoch is not None:
+            flags += ["--lobby", f"183=#{start_epoch}"]
         if args.civ is not None:
             flags += ["--local-civ", str(args.civ.resolve())]
         if args.opponent_civ:
@@ -210,7 +217,10 @@ def simulate(args, out, scripts, *, checkpoints=(), load=None):
     sim.STAGES.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=sim.STAGES, prefix="local-") as tmp, (out / "log").open("w") as log:
         stage = sim.stage_tree(sim.data_tree(args.data), Path(tmp) / "stage")
-        subprocess.run(sim.command(args.exe.resolve(), stage, flags), env=copper.game_env(scripts),
+        env = copper.game_env(scripts)
+        if test_spawn:
+            env["EE_AI_TEST_SPAWN"] = "1"
+        subprocess.run(sim.command(args.exe.resolve(), stage, flags), env=env,
                        stdout=log, stderr=subprocess.STDOUT, check=True, timeout=1900)
     return copper.read_result(out)
 
@@ -329,6 +339,7 @@ def main():
     add_civilization(parser)
     parser.add_argument("--opponent-civ", help="premade opponent by file stem, e.g. 'Byzantine Rome'")
     parser.add_argument("--candidate", type=Path)
+    add_incumbent(parser)
     add_candidate_seat(parser)
     add_player_limits(parser)
     parser.add_argument("--reference", type=Path, help="compare to a two-player playtest log on the same map")
@@ -342,7 +353,7 @@ def main():
     times = args.verify_save_at_ms
     if times != sorted(set(times)) or any(ms <= 0 or ms >= args.seconds * 1000 for ms in times):
         parser.error("use increasing checkpoint times between the start and the game cap")
-    play(args, verify_at=times)
+    play(args, common=args.incumbent, verify_at=times)
 
 
 if __name__ == "__main__":
