@@ -174,6 +174,12 @@ In the JSON, times ending in `ms` are game times in milliseconds.
   the last one available while still waiting. Its peak includes the
   initial members and subsequent samples. The group can lose its
   last soldier and refill from open slots. Losses are cumulative.
+- `on_order` uses the `army.roster` lines written when a land group
+  finishes gathering and gets an attack task. It records the unit IDs,
+  losses so far and target coordinates. The report requires a complete
+  roster. Damage here covers the first order until the next task,
+  sample or removal, for at most 31 seconds. Older logs lack this
+  record. A soldier can receive an attack task and still fight at home.
 - `attack_samples` gives the first observed attack sample and
   whether any such sample showed combat or a center within eight
   tiles of the current target. A confirmed departure requires a
@@ -200,9 +206,11 @@ and had no recorded attack task.
 Groups 7 and 11 both left home. We traced 51 HP of damage near
 the objective by group 7 and 28 HP away from the objective by group
 11. Group 15 reached nine members on defense. By 93:00 it had lost
-eleven across successive reinforcements. The last soldier received
-an attack order two seconds later. The group emptied at 93:20,
-before another sample could confirm departure.
+eleven across successive reinforcements. The group emptied at 93:20,
+before another sample could confirm departure. The individual orders
+and hits show what happened. At 93:00 and again at 93:02, the time of
+the group's attack task, Bowman 33556692 targeted unit 16777835.
+He landed five hits for 60 HP and died six tiles from town.
 
 ## Check where citizens died
 

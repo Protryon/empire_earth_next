@@ -6,7 +6,7 @@ local function trial(dir, first, name, env)
     local i = assert(text:find(first, 1, true))
     local j = assert(text:find("local function " .. name .. "(", i, true))
     local _, k = assert(text:find("\nend\n", j, true))
-    env.print = function() end
+    env.print = env.print or function() end
     env.army = function(m) return m.army end
     return assert(load(text:sub(i,k) .. "return " .. name, name, "t", setmetatable(env, {__index=_G})))()
 end
@@ -90,6 +90,29 @@ view.threat_strength = 1000
 assert(#assert(party(19, nil, true)).units == 17, "a lone visitor should not stop a raid")
 view.threat_strength = 0
 assert(#assert(party(19, nil, true)).units == 17, "resume as soon as the danger passes")
+
+-- The opening land order can be the last one a group receives.
+-- Exercise the trace limit with the widest possible unit IDs.
+local lines = {}
+local update = trial("data/ai", "local function update_groups(", "update_groups", {
+    G={all=function(groups) return groups end},
+    R={unit=function() end},
+    rally_point=function() return 1, 2 end,
+    assign_task=function(_, _, g) g.task = g.mission == 2 and "attack" or "defend" end,
+    print=function(line)
+        assert(#line <= 400)
+        lines[#lines + 1] = assert(line:match("^classic_lua army%.roster id=7 lost=11 at=90,70 units=([%d,]+)$"))
+    end,
+})
+local members = {}
+for i = 1, 49 do members[i] = 4294967295 - i end
+local function gathering(goal, navy)
+    return {id=7, role="army", phase="gather", mission=goal, units=members, lost=11, x=90, y=70, sea=navy}
+end
+update(view, {army={gathering(1), gathering(2, true)}})
+assert(#lines == 0)
+update(view, {army={gathering(2)}})
+assert(#lines == 3 and table.concat(lines, ",") == table.concat(members, ","))
 
 local killed, citizens
 local kill = trial(assert(arg[2]), "local function kill_for_military(", "kill_for_military", {

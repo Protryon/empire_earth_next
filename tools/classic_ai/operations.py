@@ -8,7 +8,10 @@ import statistics
 PLAN = re.compile(r"army.attack id=(\d+) kind=\d+ mission=2 target=\d+ size=\d+ held=(\d+) slots=(\d+).* carriers=\d+ \|")
 GROUP = re.compile(r"group id=(\d+) task=(\w+) state=(\w+) units=(\d+) str=\d+ x=(-?\d+) y=(-?\d+) tx=(-?\d+) ty=(-?\d+)")
 RELEASE = re.compile(r"army.release id=(\d+) filled=(\d+) cancelled=(\d+)")
-ROSTER = re.compile(r"group\.roster id=(\d+) home=(-?\d+),(-?\d+) units=(\d+(?:,\d+)*)(?=\s|$)")
+MEMBERS = r" units=(\d+(?:,\d+)*)(?=\s|$)"
+ROSTER = re.compile(r"group\.roster id=(\d+) home=(-?\d+),(-?\d+)" + MEMBERS)
+ORDER = re.compile(r"classic_lua army\.task id=(\d+) ")
+ORDER_ROSTER = re.compile(r"classic_lua army\.roster id=(\d+) lost=(\d+) at=(-?\d+),(-?\d+)" + MEMBERS)
 PREFIX = r"(?:debugstring )?EE-AI (\d+) p(\d+) "
 EVENT = re.compile(PREFIX + r"next next\.print (.*)")
 HIT = re.compile(PREFIX + r"combat hit source=(\d+) victim=\d+ owner=\d+ x=(-?\d+) y=(-?\d+) hp=(\d+)")
@@ -34,6 +37,11 @@ def inspect(lines, end_ms, first_orders=None):
                 if owners.get((key[0], unit)) == key:
                     del owners[key[0], unit]
 
+    def add_members(key, ids):
+        for unit in map(int, ids.split(",")):
+            owners[key[0], unit] = key
+            samples[key]["units"].append(unit)
+
     def formation(key, at, msg, units, state):
         if first_orders is None or key not in first_orders or key not in plans:
             return
@@ -56,10 +64,10 @@ def inspect(lines, end_ms, first_orders=None):
             at, player, source, x, y, hp = map(int, hit.groups())
             key = owners.get((player, source))
             if key and 0 <= at - samples[key]["at"] <= 31000:
-                plan = plans[key]
-                plan["damage"] += hp
+                credit = samples[key].get("on_order", plans[key])
+                credit["damage"] += hp
                 if within(x, y, *samples[key]["goal"], 8):
-                    plan["objective_damage"] += hp
+                    credit["objective_damage"] += hp
             continue
         event = EVENT.match(line)
         if not event:
@@ -87,17 +95,35 @@ def inspect(lines, end_ms, first_orders=None):
             clear(key)
             formation(key, at, msg, 0, "empty")
             continue
+        # Keep damage immediately after the order separate from the historical
+        # 30-second observations. A retarget can precede even the first sample.
+        if first_orders is not None and (order := ORDER.match(msg)):
+            key = player, int(order[1])
+            if "on_order" in samples.get(key, {}):
+                clear(key)
+            continue
+        if first_orders is not None and (order := ORDER_ROSTER.match(msg)):
+            key = player, int(order[1])
+            if key not in plans or first_orders.get(key) != at:
+                continue
+            if "on_order" not in plans[key]:
+                clear(key)
+                target = int(order[3]), int(order[4])
+                credit = dict(lost=int(order[2]), target=target, members=[], damage=0, objective_damage=0)
+                plans[key]["on_order"] = credit
+                samples[key] = dict(at=at, goal=target, units=credit["members"], on_order=credit)
+            if "on_order" in samples.get(key, {}):
+                add_members(key, order[5])
+            continue
         roster = ROSTER.match(msg)
         if roster:
             key = player, int(roster[1])
             sample = samples.get(key)
-            if not sample or sample["at"] != at:
+            if not sample or sample["at"] != at or "on_order" in sample:
                 continue
             plan = plans[key]
             plan["roster"] = True
-            for unit in map(int, roster[4].split(",")):
-                owners[player, unit] = key
-                sample["units"].append(unit)
+            add_members(key, roster[4])
             hx, hy = int(roster[2]), int(roster[3])
             x, y = sample["center"]
             if min(x, y, hx, hy) >= 0 and not within(x, y, hx, hy, 12):

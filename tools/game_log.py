@@ -157,6 +157,10 @@ def attack_samples(path, attacks, end_ms):
         for key in ("assembly", "empty_ms"):
             if key in row:
                 group[key] = row[key]
+        if initial := row.get("on_order"):
+            expected = group["first_task"]["units"]
+            if len(initial["members"]) == len(set(initial["members"])) == expected:
+                group["on_order"] = initial
         if row["attack_ms"] is None:
             continue
         sample = dict(ms=row["created"] + row["attack_ms"], units=row["first_force"],
@@ -193,13 +197,16 @@ def print_attacks(attacks):
                 parts.append(f"{clock(task['ms'])} first attack task with {task['units']}")
             else:
                 parts.append("no attack task recorded")
+            if initial := group.get("on_order"):
+                parts.append(f"{initial['lost']} lost by order, {initial['damage']} HP before next sample or task "
+                             f"({initial['objective_damage']} near target)")
             if sample := group.get("attack_samples"):
                 if "departure_ms" in sample:
                     parts.append(f"{clock(sample['departure_ms'])} seen outside home")
                 if sample["near_goal"]:
                     parts.append("seen within 8 tiles of target")
                 if "damage" in sample:
-                    parts.append(f"{sample['damage']} HP traced, {sample['objective_damage']} near target")
+                    parts.append(f"{sample['damage']} HP traced from samples, {sample['objective_damage']} near target")
             if "empty_ms" in group:
                 parts.append(f"{clock(group['empty_ms'])} group empty")
             print("  " + " · ".join(parts))

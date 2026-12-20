@@ -2502,6 +2502,15 @@ local function update_groups(view, memory)
                 if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
                     g.phase = "task"
                     assign_task(view, memory, g)
+                    -- A small force can die defending home before its first
+                    -- 30-second attack sample. Keep each line under 400 bytes.
+                    if not g.sea and g.task == "attack" then
+                        for first = 1, #g.units, 24 do
+                            print(string.format("classic_lua army.roster id=%d lost=%d at=%d,%d units=%s",
+                                g.id, g.lost or 0, g.x, g.y,
+                                table.concat(g.units, ",", first, math.min(first + 23, #g.units))))
+                        end
+                    end
                 end
             elseif g.phase == "task" and #g.units > 0 and (g.crossing ~= nil or needs_crossing(view, memory, g)) then
                 cross_step(view, memory, g)

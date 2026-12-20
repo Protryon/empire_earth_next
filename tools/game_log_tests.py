@@ -113,7 +113,52 @@ class LogTests(unittest.TestCase):
                                                       departure_ms=600, damage=25, objective_damage=25))
         self.assertEqual(group["empty_ms"], 700)
         self.assertIn("11 lost, peak observed 9", stdout.getvalue())
-        self.assertIn("25 HP traced, 25 near target", stdout.getvalue())
+        self.assertIn("25 HP traced from samples, 25 near target", stdout.getvalue())
+
+    def test_first_order_roster_covers_a_short_fight_and_stops_at_next_task_or_sample(self):
+        def event(t, msg):
+            return f"EE-AI {t} p2 next next.print {msg} | f=0\n"
+
+        def hit(t, source, x=8):
+            return f"EE-AI {t} p2 combat hit source={source} victim=302 owner=1 x={x} y=9 hp=12 | f=0\n"
+
+        for stop in ("group gone id=3 task=attack lost=5",
+                     "classic_lua army.task id=3 mission=2 territory at=15,10 units=1",
+                     "group id=3 task=attack state=fighting units=1 str=6 x=4 y=5 tx=8 ty=9 lost=4"):
+            with self.subTest(stop=stop), tempfile.TemporaryDirectory() as root:
+                log = Path(root) / "game.log"
+                log.write_text(
+                    event(0, "classic_lua army.attack id=3 kind=0 mission=2 target=1 size=12 held=0 slots=12 carriers=0")
+                    + hit(10, 101)
+                    + event(100, "classic_lua army.task id=3 mission=2 territory at=8,9 units=2")
+                    + event(100, "classic_lua army.roster id=3 lost=3 at=8,9 units=101")
+                    + event(100, "classic_lua army.roster id=3 lost=3 at=8,9 units=102")
+                    + hit(110, 101) + hit(120, 102, 35) + hit(125, 103)
+                    + event(200, stop)
+                    + hit(210, 101)
+                )
+                attacks = {}
+                game_log.read(log, attacks=attacks)
+                game_log.attack_samples(log, attacks, 210)
+                group = attacks[2]["groups"][3]
+                self.assertEqual(group["on_order"], dict(lost=3, target=(8, 9), members=[101, 102],
+                                                         damage=24, objective_damage=12))
+                self.assertEqual("attack_samples" in group, stop.startswith("group id="))
+
+    def test_short_or_duplicate_order_rosters_do_not_claim_full_coverage(self):
+        for members in ("8", "8,8", "8,"):
+            with self.subTest(members=members), tempfile.TemporaryDirectory() as root:
+                log = Path(root) / "game.log"
+                log.write_text(
+                    "EE-AI 1 p1 next next.print classic_lua army.attack id=4 kind=0 mission=2 target=2 "
+                    "size=12 held=0 slots=12 carriers=0 | f=0\n"
+                    "EE-AI 2 p1 next next.print classic_lua army.task id=4 mission=2 territory at=8,9 units=2 | f=0\n"
+                    f"EE-AI 2 p1 next next.print classic_lua army.roster id=4 lost=9 at=8,9 units={members}"
+                )
+                attacks = {}
+                game_log.read(log, attacks=attacks)
+                game_log.attack_samples(log, attacks, 2)
+                self.assertNotIn("on_order", attacks[1]["groups"][4])
 
     def test_attack_without_roster_does_not_report_zero_damage(self):
         def event(t, msg):
