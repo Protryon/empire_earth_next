@@ -156,9 +156,10 @@ class RaidTests(unittest.TestCase):
     def test_fleet_assignments_and_repeated_idle_orders_have_separate_denominators(self):
         counts = Counter(naval_tasks=5, naval_reached=2, naval_replaced=1, naval_gone=1,
                          naval_pending=1, naval_arrival_ms=51000)
-        trips = [dict(seed=seed, unit=42, status="ended", next_activity="Idle", seconds=1,
+        trips = [dict(seed=seed, player=2, unit=42, start_ms=i * 10000, x=3, y=5,
+                      status="ended", next_activity="Idle", seconds=1,
                       distance=9, remaining=8, travel=1, longest_stop_s=0, repeat_attack=False, peak_wait_rate=0)
-                 for seed in (2, 2, 2, 3)]
+                 for i, seed in enumerate((2, 2, 2, 3))]
         result = fleets.summarize("sample", "sea", "ALL", counts, trips)
         self.assertEqual((result["task_arrival_pct"], result["mean_task_seconds"]), (40, 25.5))
         self.assertEqual((result["idle"], result["idle_units"], result["most_idle_endings_per_unit"]),
@@ -169,9 +170,22 @@ class RaidTests(unittest.TestCase):
         repeated = fleets.summarize("sample", "sea", "ALL", counts, trips)
         self.assertEqual((repeated["units"], repeated["motionless_idle"], repeated["motionless_idle_units"]),
                          (2, 3, 1))
+        self.assertEqual((repeated["motionless_retry_runs"], repeated["motionless_retries"],
+                          repeated["longest_retry_span_s"]), (1, 2, 21))
         counts["naval_tasks"] += 1
         with self.assertRaisesRegex(ValueError, "unaccounted fleet task"):
             fleets.summarize("sample", "sea", 2, counts, [])
+
+    def test_idle_retries_require_one_ship_at_one_spot_and_no_intervening_trip(self):
+        def order(ms, **changes):
+            return dict(dict(seed=4, player=2, unit=42, status="ended", next_activity="Idle",
+                             x=4, y=9, travel=0, start_ms=ms, seconds=0.875), **changes)
+
+        orders = [order(0), order(9000, seed=8), order(10000, player=3), order(11000, unit=43),
+                  order(12000, x=4.15), order(15000, x=4.3), order(16000, status="arrived"),
+                  order(18000, x=4.3), order(20000, x=4.3, travel=0.25), order(21000, x=4.3)]
+        self.assertEqual(fleets.idle_retries(orders),
+                         dict(motionless_retry_runs=1, motionless_retries=1, longest_retry_span_s=12.875))
 
     def test_first_contact_and_unfinished_raids(self):
         contact = "trial.contact id=4 front=1 rear=1 siege=1 front2=36 rear2=4"

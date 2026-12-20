@@ -130,6 +130,44 @@ the remaining game still fell from −2,188 to −6,472 in that isolated
 branch. Fixing the route establishes a movement improvement. The
 downstream economic impact needs a separate comparison.
 
+## Combined changes in full games
+
+Each of the 11 Small Continental seeds was played in both positions
+against the original AI. The [initial policy](classic_raid_initial.csv)
+added fleet rally and routing to the land changes. The
+[shipped policy](classic_raid_fixes.csv) also checked fleet destinations,
+preserved patrol progress and cleared the dock. The [initial positions](classic_raid_initial.positions.csv)
+and [shipped positions](classic_raid_fixes.positions.csv) share identical
+controls. These comparisons hold the simulator at `a6bfc4cdcd`.
+All 29,528 resumed control checksums matched, and the observer reproduced
+all 67,892 uninterrupted control ticks. Every position reached the
+90-minute cap.
+
+| Total across 22 positions | Original | Initial | Shipped |
+| --- | ---: | ---: | ---: |
+| Citizen deaths to towers | 124 | 40 | 27 |
+| Land soldier deaths to towers | 386 | 260 | 278 |
+| Rapid stops while still retreating | 75 | 0 | 0 |
+| Tower deaths within 30 seconds of fleeing | 62/75 | 20/82 | 30/91 |
+| Active raid worker kills | 271 | 377 | 338 |
+| Fleet tasks reached | 16/57 | 31/90 | 34/58 |
+| Fleet tasks replaced | 26 | 45 | 8 |
+| Fleet moves with an area mismatch | 2,464 | 4 | 6 |
+| Workers killed by ships | 51 | 38 | 113 |
+| Fishing boats killed by ships | 263 | 211 | 226 |
+| Buildings lost | 199 | 200 | 164 |
+
+The retreat denominators count complete 30-second windows. A window
+can contain multiple deaths. No mine warning triggered a response raid
+in this set. The separate seed 30 replay above tests direct assaults.
+
+The shipped policy improved the economic balance on seven seeds and
+lost ground on four. The median change was +2,437 per seed. The total
+of +6,144 falls to −15,071 without seed 30 and rises to +39,529 without
+seed 51. The initial policy gained +11,991 in total and +58 without
+its best seed. These games support a reduction in tower losses and
+more completed fleet tasks. The economic effect remains uncertain.
+
 ## Fleet orders in live games
 
 The [fleet report](classic_raid_fleets.csv) uses both Classic seats with
@@ -175,6 +213,31 @@ In another replay, two idle battleships flanked the seed 4 ship at
 samples. The blocked ship reached its original fleet target (62,87)
 104 seconds later. Its idle endings dropped from 19 to three.
 This was a diagnostic order in the simulator at `2733102251`.
+
+### Repeated orders at the same spot
+
+The [release replay](classic_raid_release_fleets.csv) uses the same five
+seeds (3, 4, 6, 8 and 9) and both AI policies on simulator `2733102251`.
+Each column compares the original AI with the shipped AI on that build.
+
+| Domain | Fleet tasks reached | Individual navigation | All progress, tiles/s | Idle endings | Motionless retries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sea | 66/222 → 89/190 | 96.36% → 91.13% | 0.294 → 0.477 | 31 → 54 | 2 → 31 |
+| Space | 13/30 → 5/13 | 100% → 100% | 0.695 → 0.535 | 0 → 0 | 0 → 0 |
+
+In sea games the AI replaced 28 of its 190 tasks, lost the fleet on
+38 and had 35 still open at the cap. All 31 motionless retries came
+from two ships. The seed 4 battleship had 18 consecutive idle endings
+over 392.875 seconds. The seed 8 ship had 15 over 78.75 seconds, even
+as its destination changed. Neither ship registered an idle order with
+a five-second stop. The short orders hid the repeated failures.
+
+A run starts with two consecutive observed orders for one ship that
+both end idle with less than 0.25 tiles of travel. Every subsequent
+order in the run must also meet that condition. Starts must stay
+within 0.25 tiles of the first start. `motionless_retries` counts
+orders after the first in each run. `longest_retry_span_s` includes
+the gaps between those orders. Movement during gaps is unobserved.
 
 ## Reading the measurements
 
