@@ -115,7 +115,7 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
 def paired(out, seed, prices, at_seconds=None):
     folders = [out / str(seed) / label for label in POLICIES]
     configs = [json.loads((folder / "config.json").read_text()) for folder in folders]
-    for key in ("exe", "overlay", "seconds", "switches", "seeds", "civ", "opponent_civ", "common"):
+    for key in ("exe", "overlay", "seconds", "switches", "seeds", "civ", "opponent_civ", "common", "resources"):
         if configs[0].get(key) != configs[1].get(key):
             raise ValueError(f"seed {seed} mismatched {key}")
     if configs[0].get("local_player_limits", False) != configs[1].get("local_player_limits", False):

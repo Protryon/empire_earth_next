@@ -1,7 +1,7 @@
 """Play Classic in the local seat on a two-player map and compare EE-GAME samples.
 
 The default civilization buys Expansionism and all six melee spear upgrades.
-Only the local player sees the optional candidate scripts. Income is cumulative
+Only the selected seat sees the optional candidate scripts. Income is cumulative
 credited income for the two players. A reference supplies two additional series.
 """
 import argparse
@@ -22,6 +22,7 @@ import pair
 import sim
 
 RESOURCES = ("food", "wood", "stone", "gold", "iron")
+STARTING_STOCK = {"low": (500, 400, 630, 0, 0), "high": (800, 750, 800, 100, 100)}
 ENGINES = ("classic_alt", "classic_lua")
 DEFAULT_CIV = HERE / "pilots/expansion_spears.civ"
 PLAIN_CIV = HERE / "pilots/spears.civ"
@@ -32,11 +33,18 @@ SPEARS = {"special_powers.expansionism"} | SPEAR_BONUSES
 
 
 def add_civilization(parser):
+    parser.add_argument("--resources", choices=STARTING_STOCK, default="low",
+                        help="Standard starting resources (default: low)")
     choice = parser.add_mutually_exclusive_group()
     choice.add_argument("--civ", type=Path, default=DEFAULT_CIV,
                         help="local civilization file (default: Expansionism and six spear bonuses)")
     choice.add_argument("--random-civ", dest="civ", action="store_const", const=None,
                         help="let Classic draw a premade local civilization as it would for a regular opponent")
+
+
+def add_candidate_seat(parser):
+    parser.add_argument("--candidate-seat", type=int, choices=(1, 2), default=1,
+                        help="install the candidate in the local (1) or opposing (2) seat")
 
 
 def add_player_limits(parser):
@@ -182,8 +190,9 @@ def compare(out, reference=None):
 
 
 def simulate(args, out, scripts, *, checkpoints=(), load=None):
+    preset = getattr(args, "resources", "low")
     flags = ["--seed", str(args.seed), "--ai", "1", "--map-size", "Small", "--map-type", "Continental",
-             "--difficulty", "Medium", "--lobby", "181=Standard - Low", "--pt-rate", "44",
+             "--difficulty", "Medium", "--lobby", f"181=Standard - {preset.title()}", "--pt-rate", "44",
              "--cheats", "none", "--personality", "balanced", "--engine", ENGINES[1],
              "--game-seconds", str(args.seconds), "--wall-timeout", "1800", "--sample-seconds", "30",
              "--ai-trace", "--trace", str(out / "trace"), "--game-log", str(out / "game.log"),
@@ -262,8 +271,15 @@ def play(args, *, common=None, verify_at=(), reuse=()):
     out = args.out.resolve()
     out.mkdir(parents=True)
     scripts = out / "scripts"
-    pair.prepare(scripts, args.candidate, common=common, restrict_alt=args.local_player_limits)
+    seat = getattr(args, "candidate_seat", 1)
+    pair.prepare(scripts, args.candidate, candidate_engine=ENGINES[seat - 1], common=common,
+                 restrict_alt=args.local_player_limits)
     config = copper.configuration(args.exe, args.data, args.seconds, [args.seed])
+    if seat != 1:
+        config["candidate_seat"] = seat
+    preset = getattr(args, "resources", "low")
+    if preset != "low":
+        config["resources"] = preset
     config.update(candidate=pair.fingerprint(args.candidate), civ=copper.digest(args.civ) if args.civ else None,
                   opponent_civ=args.opponent_civ, local_player_limits=args.local_player_limits)
     if common is not None:
@@ -284,7 +300,7 @@ def play(args, *, common=None, verify_at=(), reuse=()):
         p = players[seat]
         if (p["kind"], p["engine"], p["cheats"], p["personality"]) != ("computer", expected, "none", "balanced"):
             raise ValueError(f"unexpected p{seat} controller {p}")
-        if initial(samples[seat][0]) != (500, 400, 630, 0, 0):
+        if initial(samples[seat][0]) != STARTING_STOCK[preset]:
             raise ValueError("unexpected resource preset")
     if not players[1].get("upgrades", "").strip("-"):
         raise ValueError("no civilization upgrades recorded")
@@ -313,11 +329,14 @@ def main():
     add_civilization(parser)
     parser.add_argument("--opponent-civ", help="premade opponent by file stem, e.g. 'Byzantine Rome'")
     parser.add_argument("--candidate", type=Path)
+    add_candidate_seat(parser)
     add_player_limits(parser)
     parser.add_argument("--reference", type=Path, help="compare to a two-player playtest log on the same map")
     parser.add_argument("--verify-save-at-ms", type=int, nargs="+", default=[], metavar="MS",
                         help="save at these game times, reload each and verify the remaining simulation ticks")
     args = parser.parse_args()
+    if args.candidate_seat != 1 and args.candidate is None:
+        parser.error("--candidate-seat 2 requires --candidate")
     if args.seconds < 30:
         parser.error("choose at least 30 seconds")
     times = args.verify_save_at_ms

@@ -86,12 +86,16 @@ class TrialTests(unittest.TestCase):
         for row in rows:
             self.assertEqual((row["last_sample_ms"], row["gathered"]), (120000, 30))
 
-    def test_staging_only_changes_local_scripts(self):
+    def test_staging_only_changes_the_selected_seat(self):
         self.enterContext(redirect_stdout(io.StringIO()))
         original = self.src / "baseline"
         trial.duel.pair.prepare(original, None, restrict_alt=True)
         (self.candidate / "army.lua").write_text("return {}")
         trial.stage(original, self.src / "staged", self.candidate, True)
+        other = self.src / "p2"
+        trial.stage(original, other, self.candidate, True, seat=2)
+        self.assertEqual((other / "classic_lua/army.lua").read_text(), "return {}")
+        self.assertEqual((other / "classic_alt/army.lua").read_bytes(), (original / "classic_alt/army.lua").read_bytes())
         with self.assertRaisesRegex(ValueError, "manifest"):
             trial.stage(original, self.src / "different-limits", self.candidate, False)
         with self.assertRaisesRegex(ValueError, "identical"):

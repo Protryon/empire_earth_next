@@ -42,6 +42,30 @@ All four candidates ordered a Spearman within 16 seconds of reaching Stone and a
 
 All eight games ran to the time limit. Three test maps came from earlier comparisons. Use this result to judge the opening and its costs. It gives no win rate. On the playtest seed both players drew Byzantine Rome. The new local AI reached Stone at 20:11, Copper at 50:48 and Bronze at 73:38. It lost six land workers and no boats, but only 30 opposing workers died compared with 95 in the control. That one map accounts for the overall decline in enemy worker losses.
 
+### Sixteen fresh maps with ordinary civilizations
+
+The [full-price verification](classic_opening_regular.positions.csv) uses seeds 176 through 191 and a 150-minute cap. Both seats drew premade civilizations. None of the 32 draws had Expansionism or a Spearman discount. The opponent ran the new opening in both games on each map. Totals use the last shared 30-second sample in each pair. Outcomes and epoch milestones use each game’s own clock.
+
+| Local seat | Previous Classic | Fast Stone |
+|---|---:|---:|
+| Wins / losses / timed out | 3 / 4 / 9 | 3 / 0 / 13 |
+| Stone by 30 minutes | 5 | 16 |
+| Copper by 70 minutes | 10 | 14 |
+| Bronze by 90 minutes | 4 | 10 |
+| Ever reached Bronze | 8 | 14 |
+| Income | 1,047,004 | 1,547,191 |
+| Surviving economy | 582,189 | 967,544 |
+| Land citizens lost | 1,555 | 1,531 |
+| Fishing boats lost | 384 | 155 |
+| Military units lost | 2,255 | 2,311 |
+| Enemy workers lost | 1,566 | 1,893 |
+| Military exchange | −270 | −27,230 |
+| Income advantage after unit losses | −561,738 | +166,839 |
+
+Income rose on 13 maps and by 47.8% in aggregate. Boat survival explains 229 of the 253 fewer worker losses. The military exchange got worse on 12 maps. The same number of wins and many timeouts leave the effect on finishing games open.
+
+The [Stone replacement experiment](classic_replacement_trial.positions.csv) used the new opening as its control. It allowed paid replacement Spearmen during the Copper reserve up to seven living and queued soldiers combined. Nine pairs played identically. Land combat deaths fell from 1,565 to 1,424 but boat losses rose by 142 and military losses rose by 134. Bronze was reached in 13 games instead of 14. Results moved from three wins, zero losses and 13 timeouts to four wins, one loss and 11 timeouts. The [experimental patch](../tools/classic_ai/pilots/stone_replacements.patch) remains outside the default strategy. Each experiment has its own shared time horizon per seed.
+
 ## Playtest comparison
 
 The player used Expansionism and all six melee spear bonuses on Small Continental, seed 256558855, against Classic playing Byzantine Rome. The player supplied the purchases because the original log predates purchase tracing. The same map, starting resources, player slots and opponent give the AI a comparable start. The opponent responds to different decisions in each run. The AI receives no recorded player commands.
@@ -115,6 +139,20 @@ git archive e2c7735951 data/ai/classic_lua | tar -x -C "$out/control"
 python3 -I tools/classic_ai/local_bank.py "$out/pilot" \
   --seeds 256558855 167 163 172 --seconds 4500 --jobs 2 \
   --random-civ --control "$out/control/data/ai/classic_lua"
+```
+
+To repeat the 16-map verification, use the simulator and scripts at `9e96967021` and the same control archive and environment as the pilot. Keep a copy of the experimental patch from this checkout.
+
+```sh
+python3 -I tools/classic_ai/local_bank.py "$out/regular" \
+  --seeds $(seq 176 191) --seconds 9000 --jobs 3 \
+  --random-civ --control "$out/control/data/ai/classic_lua"
+mkdir -p "$out/replacements"
+cp -r data/ai/classic_lua "$out/replacements/"
+git apply --directory="$out/replacements" tools/classic_ai/pilots/stone_replacements.patch
+python3 -I tools/classic_ai/local_bank.py "$out/replacement-trial" \
+  --seeds $(seq 176 191) --seconds 9000 --jobs 3 --random-civ \
+  --candidate "$out/replacements/classic_lua" --reuse "$out/regular"
 ```
 
 For the fixed local civilization comparisons and the original playtest setup, run at `af93ac8760`. To recover the extra civilization columns, regenerate the stored reports with the reporting tools at `a0f87fd6cc` using `--report-only`. A current checkout will give the opponent the new opening as well.

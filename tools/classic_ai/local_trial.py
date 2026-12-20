@@ -37,14 +37,15 @@ def checkpoint(src, requested, exe, data):
     return config, control, save, record
 
 
-def stage(src, scripts, candidate, limits):
-    duel.pair.prepare(scripts, candidate, restrict_alt=limits)
+def stage(src, scripts, candidate, limits, seat=1):
+    engine = duel.ENGINES[seat - 1]
+    duel.pair.prepare(scripts, candidate, candidate_engine=engine, restrict_alt=limits)
     if (scripts / "ais.json").read_bytes() != (src / "ais.json").read_bytes():
         raise ValueError("AI manifest changed")
     for who in duel.ENGINES:
         changed = duel.pair.fingerprint(src / who) != duel.pair.fingerprint(scripts / who)
-        if changed != (who == "classic_alt"):
-            raise ValueError(f"expected only a local script change, check {who}")
+        if changed != (who == engine):
+            raise ValueError(f"expected only a seat {seat} script change, check {who}")
 
 
 def score(control, trial, seed, prices):
@@ -67,10 +68,12 @@ def run(args):
     config, control, save, record = checkpoint(src, args.at_ms, args.exe, args.data)
     args.seed, = config["seeds"]
     args.seconds = config["seconds"]
+    args.resources = config.get("resources", "low")
     scripts = out / "scripts"
     out.mkdir(parents=True)
-    stage(src / "scripts", scripts, args.candidate, config["local_player_limits"])
+    stage(src / "scripts", scripts, args.candidate, config["local_player_limits"], args.candidate_seat)
     duel.copper.write(out / "config.json", dict(source=str(src.resolve()), checkpoint=record,
+                                                candidate_seat=args.candidate_seat,
                                                 candidate=duel.pair.fingerprint(args.candidate)))
     duel.simulate(args, out, scripts, load=save)
     duel.copper.check_load(src, out, record["at_ms"], seats=(1, 2), engines=duel.ENGINES)
@@ -82,9 +85,11 @@ def run(args):
         writer.writeheader()
         writer.writerows(rows)
     for row in rows:
-        print(row["policy"], row["result"], *(f"{k}={row[k]}" for k in (
-            "gathered", "economy", "lost_land", "lost_boats", "lost_army", "enemy_lost_citizens",
-            "strength", "military_exchange", "net_advantage")))
+        print(row["policy"], "p1", row["result"], *(f"{k}={row[k]}" for k in (
+            "gathered", "economy", "lost_land", "lost_boats", "lost_army", "strength",
+            "military_exchange", "net_advantage")))
+        print(row["policy"], "p2", *(f"{k}={row['enemy_' + k]}" for k in (
+            "gathered", "economy", "lost_land", "lost_boats", "lost_army", "strength")))
 
 
 if __name__ == "__main__":
@@ -92,7 +97,8 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--source", type=Path, required=True, help="verified local duel directory")
     parser.add_argument("--at-ms", type=int, required=True, help="requested checkpoint time")
-    parser.add_argument("--candidate", type=Path, required=True, help="replacement modules for slot one")
+    parser.add_argument("--candidate", type=Path, required=True, help="replacement Classic modules")
+    duel.add_candidate_seat(parser)
     parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
     parser.add_argument("--data", default="build/data-root")
     run(parser.parse_args())

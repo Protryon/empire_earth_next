@@ -17,6 +17,8 @@ python3 -I tools/classic_ai/local_duel.py build/sim/local-control \
 
 The default trial uses Small Continental, Medium, Standard Low resources, five citizens per player, Prehistoric through Space, Very Fast, physics rate 44 and balanced personalities. The first sample is at 56 ms. The runner checks for 500 food, 400 wood, 630 stone and no metals in each seat. Matching a seed alone is insufficient when the player count or the resource preset changes.
 
+Use `--resources high` with `local_duel.py` or `local_bank.py` for Standard High. The runner checks both players start with 800 food, 750 wood, 800 stone, 100 gold and 100 iron. A replay inherits its source preset. A bank refuses to pair different presets.
+
 Both controllers use `--cheats none`. Classic's manifest independently grants visibility through fog and the ability to fill the rest of a garrison after sending a citizen. Use `--local-player-limits` to disable both for slot one in either runner. The opponent keeps its normal settings. The runner checks the local controller's startup trace. This option changes the staged manifest for that game only.
 
 The [civilization file](../tools/classic_ai/pilots/expansion_spears.civ) buys Expansionism plus attack, hit points, armor, speed, build time and cost for melee spearmen. The game validates the list and charges the normal budget, leaving five points. Use `--civ PATH` for another keyed civilization and `--candidate DIR` for a directory of replacement Classic modules. Keep the simulator, game data, switches and seed identical within a pair.
@@ -55,7 +57,7 @@ The simulator restores the local AI and its purchases from the save. When runnin
 
 ### Test a tactic from a verified position
 
-Save once just before a decision. Wait for the unchanged replay to finish and write `resume-MS/verified.json`. Each subsequent trial plays only the remaining time and changes the scripts for the local seat. Both players start with their saved decisions, orders and AI memory. Use a fresh Prehistoric start for changes that affect the opening.
+Save once just before a decision. Wait for the unchanged replay to finish and write `resume-MS/verified.json`. Each subsequent trial plays only the remaining time and changes the scripts for one seat. Both players start with their saved decisions, orders and AI memory. Use a fresh Prehistoric start for changes that affect the opening.
 
 ```sh
 export EE_AI_EXP=deposits,spending
@@ -70,6 +72,20 @@ python3 -I tools/classic_ai/local_trial.py build/sim/edge-186 \
 Use the requested time for `--at-ms`. The runner checks the actual save tick, both restored AI memory hashes, the simulator, data, experiment switches, scripts and controller permissions. The source must have stock Classic on both sides. You can use player limits or custom civilization purchases when capturing it. Leave the checkout and the source directory intact while trying overlays in separate directories.
 
 In the trial’s `positions.csv`, the control comes from the unchanged **replay**. Both rows count income and losses since load, up to the last shared sample. `first_sample_ms`, `last_sample_ms` and `seconds` use the game clock. Remaining economy, workers and forces describe the position at that sample. The outcome is for the full run. The console reports how many ticks matched before a change. An identical replay is a useful sign to check whether the proposed tactic ever fired.
+
+To change only the opponent, use `--candidate-seat 2` with `--candidate` in `local_duel.py` or `local_trial.py`. The default remains seat one. Player limits always apply to seat one. CSV results, exchanges and advantages still describe seat one, and the `enemy_` columns describe seat two. The following capture fixes the opening on the second playtest map and makes seat two the subject of an experiment.
+
+```sh
+export EE_AI_EXP=deposits,spending
+python3 -I tools/classic_ai/local_duel.py build/sim/fields-control \
+  --seed 1627443 --resources high --seconds 5700 --opponent-civ "Byzantine Rome" \
+  --local-player-limits --verify-save-at-ms 2700000
+python3 -I tools/classic_ai/local_trial.py build/sim/fields-trial \
+  --source build/sim/fields-control --at-ms 2700000 --candidate-seat 2 \
+  --candidate build/sim/experiment/classic_lua
+```
+
+Both sides are computer controlled. A reference log checks the opening and supplies comparison samples. It cannot recreate the player's subsequent actions.
 
 ## Read a trial
 

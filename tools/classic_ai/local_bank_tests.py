@@ -110,7 +110,8 @@ class LocalBankTests(unittest.TestCase):
                 bank.paired(self.root, 7, self.prices)
 
     def test_reject_mismatched_inputs_and_openings(self):
-        for name, data, key in (("config", self.config, "exe"), ("economy", self.meta, "enemy_civ"),
+        for name, data, key in (("config", self.config, "exe"), ("config", self.config, "resources"),
+                                ("economy", self.meta, "enemy_civ"),
                                 ("economy", self.meta, "local_civ"),
                                 ("economy", self.meta, "towns"), ("economy", self.meta, "upgrades")):
             f = self.trial / (name + ".json")

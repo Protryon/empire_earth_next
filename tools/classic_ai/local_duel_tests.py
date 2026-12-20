@@ -97,13 +97,15 @@ class LocalDuelTests(unittest.TestCase):
         with self.assertRaises(SystemExit), redirect_stderr(io.StringIO()):
             parser.parse_args(["--random-civ", "--civ", "foo.civ"])
         for flags, path in (([], duel.DEFAULT_CIV), (["--civ", "other.civ"], Path("other.civ")),
-                            (["--random-civ"], None)):
+                            (["--random-civ"], None), (["--resources", "high"], duel.DEFAULT_CIV)):
             with (self.subTest(flags=flags), patch.object(duel.sim, "STAGES", self.out),
                   patch.object(duel.sim, "stage_tree"), patch.object(duel.sim, "data_tree"),
                   patch.object(duel.sim, "command") as command, patch.object(duel.subprocess, "run"),
                   patch.object(duel.copper, "read_result")):
                 duel.simulate(parser.parse_args(flags), self.out, self.out / "scripts")
                 argv = command.call_args.args[2]
+                expected = "High" if "high" in flags else "Low"
+                self.assertEqual(argv[argv.index("--lobby") + 1], f"181=Standard - {expected}")
                 self.assertEqual(argv[argv.index("--opponent-civ") + 1], "Rome")
                 self.assertEqual(argv[argv.index("--local-ai") + 1], "classic_alt")
                 if path is None:
