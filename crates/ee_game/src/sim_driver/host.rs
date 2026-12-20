@@ -259,7 +259,7 @@ impl Game for CppGame {
         sim_world: &mut ee_sim::World,
     ) {
         if let Some(env) =
-            world.and_then(|w| crate::gamecpp::persist_parts::calamity_owner(w.fields().get().mCalamityHelper as usize))
+            world.and_then(|w| crate::gamecpp::persist_parts::calamity_owner(w.fields().get().mCalamityHelper))
         {
             crate::gamecpp::calamity_capture::ee_gamecpp_capture_cast_calamities(owner, &env, n, sim_world);
         }

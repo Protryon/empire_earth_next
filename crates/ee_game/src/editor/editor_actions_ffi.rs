@@ -13,7 +13,7 @@ struct Host<'a> {
 }
 
 fn map(world: &ee_sim::World) -> usize {
-    crate::gamecpp::records::world_rts(&world.shared).mMap as usize
+    crate::gamecpp::records::world_rts(&world.shared).mMap
 }
 impl SeaHost for Host<'_> {
     fn has_tile(&self, [x, y]: [i32; 2], world: &ee_sim::World) -> bool {
@@ -26,7 +26,7 @@ impl SeaHost for Host<'_> {
         editor_seax::ambient(&mut Seax(self.owner), terrain, world)
     }
     fn ambient_class(&self, terrain: i32, index: i32) -> i32 {
-        crate::gamecpp::db_media::editor_terrain(terrain).and_then(|t| t.class(index)).unwrap_or(0) as i32
+        crate::gamecpp::db_media::editor_terrain(terrain).and_then(|t| t.class(index)).unwrap_or(0)
     }
     fn seed(&self) -> u32 {
         ee_base::time::current_time() as u32

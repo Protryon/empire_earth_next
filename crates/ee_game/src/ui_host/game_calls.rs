@@ -241,8 +241,8 @@ pub(crate) fn si_play_sound<C: Cpp + ?Sized>(c: &mut C, sound: u32) -> u32 {
     c.sound_set_latency(500);
     let (mut sample, mut id): (u32, u32) = (0, sound);
     c.load_sound(Text::of(&file), OutUL::of(&mut sample), OutUL::of(&mut id));
-    c.sound_register_one_shot(sample as u32, id as u32);
-    id as u32
+    c.sound_register_one_shot(sample, id);
+    id
 }
 
 pub(crate) fn si_start_game<C: Cpp + ?Sized>(
@@ -357,7 +357,7 @@ pub(crate) fn le_find_generator<C: Cpp + ?Sized>(c: &mut C, index: u32, sim_worl
     let mut line: u32 = 0;
     let options = crate::lobby::lobby_calls::options_of(c, index, sim_world);
     let found = c.find_generator(options, OutUL::of(&mut line)) == 0;
-    (line as u32 & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
+    (line & 0x7fff_ffff) | if found { 0 } else { 0x8000_0000 }
 }
 
 pub(crate) fn le_xfer<C: Cpp + ?Sized>(c: &mut C, slot: u8, previous: u32) -> u32 {
@@ -368,7 +368,7 @@ pub(crate) fn le_xfer<C: Cpp + ?Sized>(c: &mut C, slot: u8, previous: u32) -> u3
     c.server_abort_xfer(previous);
     let mut id: u32 = 0;
     c.server_xfer_lobby_file(slot, OutUL::of(&mut id));
-    id as u32
+    id
 }
 
 pub(crate) fn go_to_editor<C: Cpp + ?Sized>(c: &mut C, world_cell: &crate::sim_world::WorldCell) {

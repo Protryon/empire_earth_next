@@ -49,7 +49,7 @@ pub(crate) fn pick_tile_xy(
 pub(crate) fn pick_map_location(x: f32, y: f32, sim_world: &ee_sim::World) {
     let at = Ge2DPoint { x, y };
     let map = crate::sim_driver::sim_host::world_map_and_lock(sim_world).0;
-    let (tile, point) = crate::gamecpp::map_more::location_at(map as usize, at, false, sim_world);
+    let (tile, point) = crate::gamecpp::map_more::location_at(map, at, false, sim_world);
     if let Some(point) = point {
         PICK_POINT.set(point);
     }

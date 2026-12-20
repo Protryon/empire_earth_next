@@ -44,7 +44,7 @@ fn from_current(mode: ee_render::dx7::screen::VideoMode) -> EeScreensVideoMode {
 /// `GXGameSize(percent, windowed)` -> (width, height).
 pub(crate) fn game_size<C: Cpp + ?Sized>(c: &mut C, percent: u32, windowed: bool) -> (u32, u32) {
     let (mut w, mut h): (u32, u32) = (0, 0);
-    c.disp_game_size(percent as u32, windowed, EeScreensShimULongOut::of(&mut w), EeScreensShimULongOut::of(&mut h));
+    c.disp_game_size(percent, windowed, EeScreensShimULongOut::of(&mut w), EeScreensShimULongOut::of(&mut h));
     (w, h)
 }
 

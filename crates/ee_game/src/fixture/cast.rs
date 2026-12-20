@@ -68,8 +68,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset:
     owner.command(|sim_world| {
         let scope = crate::sim_world::WorldScope::outputs(sim_world);
         let Some(world) = scope.view() else { return };
-        let Some(env) = crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper as usize)
-        else {
+        let Some(env) = crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper) else {
             return;
         };
         let db = &env.calamities;
