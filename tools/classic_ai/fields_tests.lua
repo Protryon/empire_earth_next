@@ -81,14 +81,19 @@ function ai.units(q)
 end
 function ai.gatherers() return farmers end
 view.stock = {food=5000}
+local report, original_print = {}, print
+print = function(message) report[#report + 1] = message end
 assert(choose(coast, {}) == 55, "a cramped island can still grow food at the claim limit")
+assert(report[#report] == "classic_lua granary.site x=55 y=50 plots=2 empty=0")
 for i = 1, 8 do finished[i] = i end
 farmers[1] = 1
 assert(choose(coast, {}) == 55, "working fields do not count as vacant")
+assert(report[#report]:match(" empty=7$"))
 farmers[1] = nil
 share, reserve = 1000, {food=2640}
 view.stock.food = 3389
 assert(choose(coast, {}) == 55, "protect the advance and food for replacement workers")
+assert(report[#report]:match("plots=2 food=3389 need=3390 orders=0 batch=750 advance=2640$"))
 view.stock.food = 3390
 memory.cp.favorite_land, memory.t.personality.standing_army_k = "guard", 150
 assert(choose(coast, {}) == 55, "allow for a shortage of defenders")
@@ -97,12 +102,17 @@ wanted = 135
 local queue = B.state(memory).q[1]
 queue[1] = {class=C.barracks}
 assert(choose(coast, {}) == 55, "keep enough for the next workers and urgent construction")
+assert(report[#report]:match("plots=2 food=3390 need=3490 orders=850 batch=750 advance=2640$"))
 queue[1] = nil
 assert(choose(full) == 55, "allow a full ring as usual")
 assert(choose({55,50,4}, {}) == 55, "a half ring is enough")
 assert(choose(coast, {}) == nil and #calls == 3, "wait if eight fields are already empty")
+assert(report[#report] == "classic_lua granary.defer plots=2 food=3390 need=3390 orders=750 batch=750 advance=2640")
+local reports = #report
 view.time = view.time + 5000
 assert(choose(coast, {}) == nil and #calls == 0, "do not scan again while waiting")
+assert(#report == reports, "retry polling should not produce new orders")
+print = original_print
 farmers[1] = 1
 assert(choose(coast, {}) == 55 and not memory.bm.granary_retry, "resume if farmers return")
 farmers[1] = nil

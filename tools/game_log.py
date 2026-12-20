@@ -212,6 +212,18 @@ def print_attacks(attacks):
             print("  " + " · ".join(parts))
 
 
+def granary_decision(line):
+    """Only cramped sites carry a vacancy count or the full food check."""
+    info = kv(line.partition("|")[0])
+    try:
+        if "empty" in info:
+            return {"empty_at_order": int(info["empty"])}
+        keys = ("food", "need", "orders", "batch", "advance")
+        return {"budget": {key: int(info[key]) for key in keys}}
+    except (KeyError, ValueError):
+        return {}  # Older logs and incomplete decisions still give a plot count.
+
+
 def read(path, notes=None, fields=None, citizen_losses=None, attacks=None):
     players, samples, epochs = {}, collections.defaultdict(list), collections.defaultdict(dict)
     head, end, ai_lines, chats = {}, None, 0, []
@@ -223,10 +235,10 @@ def read(path, notes=None, fields=None, citizen_losses=None, attacks=None):
                 record_attack(attacks, line)
             if fields is not None and "granary.site" in line and (plan := GRANARY_PLAN.match(line)):
                 t, p, x, y, plots = map(int, plan.groups())
-                plans[p, x, y] = t, plots
+                plans[p, x, y] = t, plots, granary_decision(line)
             elif fields is not None and "granary.defer" in line and (delay := GRANARY_DEFER.match(line)):
                 t, p, plots = map(int, delay.groups())
-                fields.append(dict(ms=t, player=p, event="granary.defer", plots=plots))
+                fields.append(dict(ms=t, player=p, event="granary.defer", plots=plots, **granary_decision(line)))
             if citizen_losses is not None and "death unit=citizen " in line and (loss := CITIZEN_DEATH.match(line)):
                 t, p, killer = map(int, loss.group(1, 2, 3))
                 if p and killer and killer != p:
@@ -261,6 +273,7 @@ def read(path, notes=None, fields=None, citizen_losses=None, attacks=None):
                 plan = plans.pop((p, counts["x"], counts["y"]), None)
                 if plan is not None and 0 <= t - plan[0] <= 1000:
                     counts["preview"] = plan[1]
+                    counts.update(plan[2])
             fields.append(dict(ms=t, player=p, event=ev, **counts))
         elif ev == "civ":
             details = kv(rest)
@@ -327,11 +340,17 @@ def field_summary(events, player, until_ms=None):
 def print_fields(events):
     for event in events:
         label = f"{clock(event['ms'])} p{event['player']}"
+        detail = ""
+        if "empty_at_order" in event:
+            detail = f", {event['empty_at_order']} empty fields at order"
+        elif budget := event.get("budget"):
+            detail = (f", 8+ empty fields, food {budget['food']}/{budget['need']} needed to wait "
+                      f"(orders {budget['orders']}, batch {budget['batch']}, advance {budget['advance']})")
         if event["event"] == "granary":
             preview = f" (preview {event['preview']})" if "preview" in event else ""
-            print(f"{label} Granary ({event['x']},{event['y']}) planted {event['planted']} new plots{preview}")
+            print(f"{label} Granary ({event['x']},{event['y']}) planted {event['planted']} new plots{preview}{detail}")
         elif event["event"] == "granary.defer":
-            print(f"{label} deferred Granary (plots={event['plots']})")
+            print(f"{label} deferred Granary (plots={event['plots']}){detail}")
         else:
             print(f"{label} granaries={event['granaries']} staffed={event['staffed']}/{event['built']} "
                   f"empty={event['built'] - event['staffed']} unfinished={event['unfinished']}")

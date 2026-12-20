@@ -310,6 +310,37 @@ class LogTests(unittest.TestCase):
         self.assertIn("planted 6 new plots (preview 7)", stdout.getvalue())
         self.assertIn("1/2 previews matched", stdout.getvalue())
 
+    def test_cramped_sites_explain_when_the_town_can_wait(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = Path(root) / "match.log"
+            path.write_text(
+                "EE-AI 100 p1 next next.print classic_lua granary.defer plots=2 "
+                "food=3390 need=3390 orders=750 batch=750 advance=2640 | f=3390\n"
+                "EE-AI 200 p2 next next.print classic_lua granary.site x=37 y=46 plots=3 "
+                "food=3706 need=3768 orders=520 batch=600 advance=3168 | f=3706\n"
+                "EE-AI 300 p1 next next.print classic_lua granary.site x=37 y=46 plots=3 empty=0\n"
+                "EE-GAME 500 p1 granary x=37 y=46 planted=3\n"
+                "EE-GAME 600 p2 granary x=37 y=46 planted=2\n"
+                "EE-GAME 700 p2 granary x=37 y=46 planted=1\n"
+                "EE-AI 800 p1 next next.print classic_lua granary.defer plots=1 food=3300 need=\n"
+            )
+            events = []
+            game_log.read(path, fields=events)
+        delay, full, short, replant, partial = events
+        self.assertEqual(delay["budget"]["need"], 3390)
+        self.assertEqual(full["empty_at_order"], 0)
+        self.assertNotIn("budget", full)
+        self.assertEqual(short["budget"], dict(food=3706, need=3768, orders=520, batch=600, advance=3168))
+        self.assertEqual((short["preview"], short["planted"]), (3, 2))
+        self.assertNotIn("budget", replant)
+        self.assertNotIn("budget", partial)
+        self.assertEqual(game_log.field_summary(events, 2)["initial_plots"], 2)
+        with contextlib.redirect_stdout(io.StringIO()) as stdout:
+            game_log.print_fields(events)
+        self.assertIn("0 empty fields at order", stdout.getvalue())
+        self.assertIn("8+ empty fields, food 3706/3768 needed to wait", stdout.getvalue())
+        self.assertIn("orders 750, batch 750, advance 2640", stdout.getvalue())
+
     def test_around_local_notes_and_normal_chat(self):
         with tempfile.TemporaryDirectory() as root:
             log = Path(root) / "game.log"

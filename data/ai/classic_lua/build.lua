@@ -529,21 +529,24 @@ local function find_granary_site(view, memory)
     local near = math.min(13, limit)
     search(4, near, true)
     if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
+    local detail = ""
     if (plots or 0) < 4 then
         -- On a cramped coast try the exact footprints without an extra
         -- border. A miss lets start_building expand a small claim.
         search(4, limit, false)
         if plots and plots < 4 then
             if claim < R.CLAIM_MAX then return nil end
-            if require("classic_lua.econ").can_wait_for_fields(view, memory) then
+            local wait
+            wait, detail = require("classic_lua.econ").can_wait_for_fields(view, memory)
+            if wait then
                 M.state(memory).granary_retry = view.time + 60000
-                print(string.format("classic_lua granary.defer plots=%d", plots))
+                print(string.format("classic_lua granary.defer plots=%d%s", plots, detail))
                 return nil
             end
         end
     end
     if plots then
-        print(string.format("classic_lua granary.site x=%d y=%d plots=%d", x, y, plots))
+        print(string.format("classic_lua granary.site x=%d y=%d plots=%d%s", x, y, plots, detail))
     end
     return x, y   -- the third return slot is reserved for an existing foundation id
 end

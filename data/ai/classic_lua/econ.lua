@@ -571,6 +571,8 @@ end
 -- A raid can leave an entire ring of finished fields unstaffed.
 -- Wait for a better site only if we can feed the next batch of
 -- citizens, supply immediate orders and still afford the advance.
+-- Return the figures at decision time. The periodic demand sample
+-- can be nearly 30 seconds old when the builder chooses a site.
 function M.can_wait_for_fields(view, memory)
     local farm = memory.civ and memory.civ.farm_type or C.farm
     local empty = 0
@@ -580,11 +582,13 @@ function M.can_wait_for_fields(view, memory)
             if empty >= 8 then
                 local tiers = demand(view, memory)
                 local batch = PRIORITY_CITIZENS * (U().cost(C.citizen).food or 0)
-                return view.stock.food >= math.max(batch, tiers[1].food) + tiers[2].food
+                local need = math.max(batch, tiers[1].food) + tiers[2].food
+                return view.stock.food >= need, string.format(" food=%d need=%d orders=%d batch=%d advance=%d",
+                    view.stock.food, need, tiers[1].food, batch, tiers[2].food)
             end
         end
     end
-    return false
+    return false, string.format(" empty=%d", empty)
 end
 
 -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a

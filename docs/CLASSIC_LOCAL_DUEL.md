@@ -120,6 +120,16 @@ site. The `--fields` report shows the time, seat and available plots.
 checks of one location can add several deferrals. A deferral contributes
 no site, preview, planted plots or staffing observations.
 
+For a site with at most three plots at the claim limit, the builder
+checks completed, unstaffed fields. A count below eight appears as
+`empty_at_order` on the matched planting. With eight or more empty
+fields, the decision carries a `budget` instead. It records the food
+on hand and the amount needed to wait. Classic sets aside the larger
+of immediate orders and a batch of 15 citizens, plus the food reserved
+for an advance. At the exact threshold Classic waits. These figures
+come from the decision itself. The nearest staffing or demand sample
+can be up to 30 seconds away. Older logs omit the extra detail.
+
 The `fields` sample counts finished Granaries, completed farms, unfinished foundations and distinct
 completed farms with an active food gather order. A citizen carrying food back to storage can still
 staff a field. Two orders on one plot count once. Subtract `staffed` from `built` to find vacant
