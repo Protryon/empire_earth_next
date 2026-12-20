@@ -57,6 +57,10 @@ pub(crate) struct HudModel {
     targets: BTreeMap<u32, CommandTarget>,
     pressed_commands: std::collections::BTreeSet<u32>,
     command_refusals: BTreeMap<u32, u32>,
+    /// The research buttons' queued counts as the group's `Update` recounts them (every count reset, then each run
+    /// added), published with the command faces at the end of the same `CopyData`: the HUD, which reads the model
+    /// at any time from the UI thread, never sees the counts between the reset and the adds.
+    staged_counts: BTreeMap<u32, i32>,
     /// Occupancy as of the latest refresh, hotkey or HUD click.
     pub(crate) saved_groups: [crate::menu::shells_saved::SavedGroup; super::hud::CTL_CONTROL_GROUP_COUNT],
     pub(crate) chat: chat::Chat,
@@ -332,7 +336,9 @@ pub(crate) fn bind_command(slot: u32, target: CommandTarget) {
 #[cfg(not(test))]
 pub(crate) fn command_snapshot() -> Vec<(u32, CommandTarget, CommandFace)> {
     super::mailbox::mailbox(|m| {
-        m.hud.targets.iter().map(|(&slot, &target)| (slot, target, m.hud.command(slot).unwrap_or_default())).collect()
+        let face =
+            |slot| CommandFace { queue_count: m.hud.queue_count(slot), ..m.hud.command(slot).unwrap_or_default() };
+        m.hud.targets.iter().map(|(&slot, &target)| (slot, target, face(slot))).collect()
     })
 }
 
@@ -342,6 +348,7 @@ pub(crate) fn publish_commands(commands: Vec<(u32, CommandTarget, CommandFace)>)
         for (slot, target, face) in commands {
             m.hud.publish_command(slot, target, face);
         }
+        m.hud.publish_counts();
     });
 }
 
@@ -500,6 +507,7 @@ impl HudModel {
         self.command_sprites.clear();
         self.targets.clear();
         self.pressed_commands.clear();
+        self.staged_counts.clear();
     }
 
     fn bind_command(&mut self, slot: u32, target: CommandTarget) {
@@ -531,7 +539,9 @@ impl HudModel {
 
     fn publish_command(&mut self, slot: u32, target: CommandTarget, face: CommandFace) {
         if self.targets.get(&slot) == Some(&target) {
-            self.commands.insert(slot, face);
+            // the count is the group's (staged until `publish_counts`), never the copy's
+            let queue_count = self.commands.get(&slot).map_or(0, |face| face.queue_count);
+            self.commands.insert(slot, CommandFace { queue_count, ..face });
         }
     }
 
@@ -554,18 +564,25 @@ impl HudModel {
         if op == EE_SCREENS_MGR_OP_BUTTON_TECH {
             return i64::from(research.technology);
         }
-        let count = if op == EE_SCREENS_MGR_OP_ADD_COUNT {
-            self.command(slot).unwrap_or_default().queue_count.wrapping_add(amount)
-        } else {
-            0
-        };
-        self.set_queue_count(slot, count);
+        let count = if op == EE_SCREENS_MGR_OP_ADD_COUNT { self.queue_count(slot).wrapping_add(amount) } else { 0 };
+        self.staged_counts.insert(slot, count);
         0
     }
 
-    fn set_queue_count(&mut self, slot: u32, count: i32) {
-        if let Some(face) = self.commands.get_mut(&slot) {
-            face.queue_count = count;
+    /// A command's queued count as the group last counted it, staged or published.
+    fn queue_count(&self, slot: u32) -> i32 {
+        self.staged_counts
+            .get(&slot)
+            .copied()
+            .unwrap_or_else(|| self.commands.get(&slot).map_or(0, |face| face.queue_count))
+    }
+
+    /// The staged counts made visible, all at once.
+    fn publish_counts(&mut self) {
+        for (slot, count) in std::mem::take(&mut self.staged_counts) {
+            if let Some(face) = self.commands.get_mut(&slot) {
+                face.queue_count = count;
+            }
         }
     }
 

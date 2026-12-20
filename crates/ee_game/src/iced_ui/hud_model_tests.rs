@@ -141,20 +141,25 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
         CommandFace { icon_id: Some(7), disabled: false, queue_count: 0 },
     );
     assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
+    // the copy's count is not the group's: only the group's recount, published, changes it
     model.publish_command(
         111,
         CommandTarget::Button(7),
         CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 },
     );
-    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
+    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 0 };
     assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(111, 0);
-    expected.queue_count = 0;
-    assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(111, 2);
+    for count in [2, 0] {
+        model.staged_counts.insert(111, count);
+        model.publish_counts();
+        expected.queue_count = count;
+        assert_eq!(model.command(111), Some(expected));
+    }
+    model.staged_counts.insert(111, 2);
+    model.publish_counts();
     expected.queue_count = 2;
-    assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(112, 1);
+    model.staged_counts.insert(112, 1);
+    model.publish_counts();
     assert_eq!(model.command(112), None);
     model.bind_command(111, CommandTarget::Button(8));
     model.publish_command(111, CommandTarget::Button(7), expected);
@@ -476,8 +481,10 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     for amount in [1, 2] {
         panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, amount);
     }
+    panel.publish_counts();
     assert_eq!(panel.command(110).unwrap().queue_count, 3);
     panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+    panel.publish_counts();
     assert_eq!(panel.command(110).unwrap().queue_count, 0);
     assert!(!panel.command_key(110, true));
     assert!(panel.command_key(110, false));
@@ -552,4 +559,51 @@ fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
     assert!(!model.visible(ctl(CTL_STAT_FIRST + 1)));
     model.write_box(FORM_MAIN_GAME, 0, BoxWrite::Reset);
     assert!(!model.visible(ctl(CTL_STAT_FIRST)));
+}
+
+/// A building's queued count ("1" on its unit's button) blinked out: the group's `Update` resets every research
+/// button's count and adds each queued run back, one model write at a time, while the HUD reads the model from the
+/// UI thread whenever it draws. The counts change only when `CopyData` publishes the command faces, and a face
+/// copied before a recount cannot put its old count back.
+#[test]
+fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
+    use crate::hud::{main_group::*, status_button::Research};
+    let mut panel = HudModel::default();
+    let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    panel.bind_command(110, target);
+    let count = |panel: &HudModel| panel.command(110).unwrap().queue_count;
+    let recount = |panel: &mut HudModel, queued: i32| {
+        panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+        if queued > 0 {
+            panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, queued);
+        }
+    };
+    recount(&mut panel, 1);
+    panel.publish_counts();
+    assert_eq!(count(&panel), 1);
+    for _ in 0..3 {
+        panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+        assert_eq!(count(&panel), 1, "between the reset and the add");
+        panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, 1);
+        assert_eq!(count(&panel), 1);
+        // the copy's face, taken before the recount, carries a stale count
+        let stale = CommandFace { icon_id: Some(9), queue_count: 0, ..Default::default() };
+        panel.publish_command(110, target, stale);
+        assert_eq!(count(&panel), 1);
+        panel.publish_counts();
+        assert_eq!((count(&panel), panel.command(110).unwrap().icon_id), (1, Some(9)));
+    }
+    recount(&mut panel, 2);
+    assert_eq!(count(&panel), 1);
+    panel.publish_counts();
+    assert_eq!(count(&panel), 2);
+    recount(&mut panel, 0);
+    panel.publish_counts();
+    assert_eq!(count(&panel), 0);
+    // a new selection starts at zero, whatever was staged for the old one
+    recount(&mut panel, 4);
+    panel.clear_commands();
+    panel.bind_command(110, target);
+    panel.publish_counts();
+    assert_eq!(count(&panel), 0);
 }
