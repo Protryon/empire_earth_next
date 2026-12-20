@@ -256,9 +256,32 @@ fn hovering_button_shows_tooltip() {
     for msg in messages {
         s.update(msg);
     }
+    // not before the pointer has rested the form's help delay (1 s)
+    s.set_pointer_rest(std::time::Duration::from_millis(999), centre);
+    assert!(simulator(&s).find("Pause Help 0").is_err(), "no help before the delay");
+    s.set_pointer_rest(std::time::Duration::from_millis(1000), centre);
     let mut ui = simulator(&s);
-    ui.find("Pause Help 0").expect("tooltip for Return to Game");
+    let text = ui.find("Pause Help 0").expect("tooltip for Return to Game").bounds();
     assert!(ui.find("Pause Help 1").is_err());
+    // at the pointer (the form's mUseToolTips), the text inside the tip's padding (6 x 2); Return to Game is the
+    // panel's lowest button, too near the form's bottom for 32 px below: the tip ends at the pointer
+    assert_eq!(text.x, (centre.x + 0.5).floor() + 6.0, "{text:?}");
+    let bottom = text.y + text.height + 2.0;
+    assert!((bottom - centre.y.floor()).abs() <= 1.0, "{text:?} ends at {}", centre.y);
+}
+
+#[test]
+fn the_tooltip_stays_inside_the_panel_form() {
+    // the form is the panel (in_game_options_form's offsets): near its right edge the tip ends a pixel inside it,
+    // near its bottom the tip goes above the pointer
+    let mut s = screen_sp();
+    let panel = theme::scale_frac_rect(PANEL_RECT, SIZE);
+    let at = Point::new(panel.x + panel.width - 5.0, panel.y + panel.height - 10.0);
+    s.update(Message::Hover(0, true));
+    s.set_pointer_rest(std::time::Duration::from_secs(2), at);
+    let text = simulator(&s).find("Pause Help 0").expect("the tool tip").bounds();
+    assert!(text.x + text.width <= panel.x + panel.width - 1.0 - 6.0 + 0.5, "{text:?} in {panel:?}");
+    assert!(text.y + text.height <= at.y, "{text:?} above {at:?}");
 }
 
 #[test]
@@ -304,6 +327,7 @@ fn pixels_plain_hovered_and_multiplayer() {
 
     let centre: Point = button_rect(&BUTTONS[0], SIZE).center();
     s.update(Message::Hover(0, true));
+    s.set_pointer_rest(std::time::Duration::from_secs(5), centre);
     let hovered = {
         let mut ui = simulator(&s);
         ui.point_at(centre);

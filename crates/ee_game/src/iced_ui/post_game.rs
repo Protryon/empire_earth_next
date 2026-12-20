@@ -477,6 +477,8 @@ pub struct PostGameScreen {
     help: Option<String>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
 }
@@ -783,12 +785,11 @@ pub(crate) fn player_checkbox_rect(i: usize, size: Size) -> Rectangle {
 }
 
 impl PostGameScreen {
-    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
-    /// depends on it.
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered control whose help waits (the runtime's help delay): its help text names it.
@@ -801,6 +802,8 @@ impl PostGameScreen {
         })
     }
 
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
     pub fn set_render_scale(&mut self, scale: f32) {
         self.fonts.set_render_scale(scale);
     }
@@ -820,6 +823,7 @@ impl PostGameScreen {
             graph_index: 0,
             help: None,
             pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
             fonts: FontCache::default(),
         }
     }
@@ -1451,15 +1455,11 @@ impl PostGameScreen {
             }
         }
 
-        // Hover tooltip banner
+        // The hovered control's tool tip at the pointer (the form's mUseToolTips)
         if let Some(help) = HELP_DELAY.shown(self.help.as_deref(), self.pointer_rest).filter(|h| !h.is_empty()) {
-            layers.push(theme::place(
-                theme::help_banner(help, sx, sy),
-                0.0,
-                750.0 * sy,
-                Length::Shrink,
-                Length::Shrink,
-            ));
+            if let Some(at) = self.help_at.at(self.help_key()) {
+                layers.push(theme::help_popup(help, sx, sy, at));
+            }
         }
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

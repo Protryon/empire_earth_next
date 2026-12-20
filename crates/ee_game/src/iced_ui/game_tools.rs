@@ -126,6 +126,8 @@ pub struct GameTools {
     help: Option<usize>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
 }
 
 #[cfg(test)]
@@ -139,10 +141,11 @@ impl GameTools {
         self.assets.preload_images()
     }
 
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered button whose help waits (the runtime's help delay).
@@ -151,7 +154,13 @@ impl GameTools {
     }
 
     pub fn new(assets: Assets, texts: Texts) -> GameTools {
-        GameTools { assets, texts, help: None, pointer_rest: std::time::Duration::ZERO }
+        GameTools {
+            assets,
+            texts,
+            help: None,
+            pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
+        }
     }
 
     /// Refreshes localized texts when form 9 (re)opens.
@@ -216,16 +225,12 @@ impl GameTools {
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Tooltip banner (`game_tools_menu_tool_tips`, control 5)
+        // The tool tip (`game_tools_menu_tool_tips`, control 5) at the pointer (the form's mUseToolTips)
         let help = HELP_DELAY.shown(self.help, self.pointer_rest);
         if let Some(help) = help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
-            layers.push(theme::place(
-                theme::help_banner(help, sx, sy),
-                0.0,
-                750.0 * sy,
-                Length::Shrink,
-                Length::Shrink,
-            ));
+            if let Some(at) = self.help_at.at(self.help_key()) {
+                layers.push(theme::help_popup(help, sx, sy, at));
+            }
         }
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
