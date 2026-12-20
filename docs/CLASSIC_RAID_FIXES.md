@@ -176,6 +176,31 @@ samples. The blocked ship reached its original fleet target (62,87)
 104 seconds later. Its idle endings dropped from 19 to three.
 This was a diagnostic order in the simulator at `2733102251`.
 
+### Repeated orders at the same spot
+
+The [release replay](classic_raid_release_fleets.csv) uses the same five
+seeds (3, 4, 6, 8 and 9) and both AI policies on simulator `2733102251`.
+Each column compares the original AI with the shipped AI on that build.
+
+| Domain | Fleet tasks reached | Individual navigation | All progress, tiles/s | Idle endings | Motionless retries |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Sea | 66/222 → 89/190 | 96.36% → 91.13% | 0.294 → 0.477 | 31 → 54 | 2 → 31 |
+| Space | 13/30 → 5/13 | 100% → 100% | 0.695 → 0.535 | 0 → 0 | 0 → 0 |
+
+In sea games the AI replaced 28 of its 190 tasks, lost the fleet on
+38 and had 35 still open at the cap. All 31 motionless retries came
+from two ships. The seed 4 battleship had 18 consecutive idle endings
+over 392.875 seconds. The seed 8 ship had 15 over 78.75 seconds, even
+as its destination changed. Neither ship registered an idle order with
+a five-second stop. The short orders hid the repeated failures.
+
+A run starts with two consecutive observed orders for one ship that
+both end idle with less than 0.25 tiles of travel. Every subsequent
+order in the run must also meet that condition. Starts must stay
+within 0.25 tiles of the first start. `motionless_retries` counts
+orders after the first in each run. `longest_retry_span_s` includes
+the gaps between those orders. Movement during gaps is unobserved.
+
 ## Reading the measurements
 
 Hard, Small Continental, two Classic Lua seats, Prehistoric start, no
