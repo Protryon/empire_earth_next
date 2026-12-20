@@ -1000,8 +1000,11 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     // (the C++ ignored these results)
     let _ = sm.set_max_channels(maximum.max(8));
     let _ = sm.set_master_volume(super::global_objects::with_settings(|p| p.mSoundVolume));
-    let _ = sm.set_category_priority(0x31, 0);
-    sm.set_category_percentage(0x31, 1.0);
+    // the original ranked 0x31 alone; the unit voices now come before the work sounds, which keep to a share
+    for p in ee_audio::sound::categories::GAME_CATEGORIES {
+        let _ = sm.set_category_priority(p.category, p.priority);
+        sm.set_category_percentage(p.category, p.share);
+    }
     let _ = sm.set_latency(200);
     let voices = cell.voices.clone();
     register_shutdown(move |_| delete_sound_manager(&voices));
