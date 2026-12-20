@@ -676,6 +676,16 @@ pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool
 /// and logic, the messages and the transfer files.
 struct GameServer(P, &'static crate::sim_world::WorldCell);
 
+fn server_field(message: usize, index: u32) -> u32 {
+    // Orders and transport records share a header, but their fields live in
+    // separate stores. A pending granary order is a game record.
+    if nemsg::is_game(message) {
+        super::mrecord::word(message, index)
+    } else {
+        nemsg::value(message, index) as u32
+    }
+}
+
 impl ee_net::net::ffi_server::ServerServices for GameServer {
     fn msg_type(&self, m: usize) -> u8 {
         nemsg::message_type(m)
@@ -694,7 +704,7 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
         nemsg::originating_slot(m)
     }
     fn msg_get(&self, m: usize, i: u32) -> u32 {
-        nemsg::value(m, i) as u32
+        server_field(m, i)
     }
     fn msg_add_input(&self, tick: usize, input: usize) -> i32 {
         nemsg::add_input(tick, input)
@@ -993,6 +1003,16 @@ mod tests {
         (owner.as_ref() as &dyn ee_sim::world::game_hooks::GameWorld)
             .update(|sim_world| frame.start_draw(&owner, sim_world));
         assert_eq!(random.seed(), expected.seed);
+    }
+
+    #[test]
+    fn server_reads_pending_granary_ids_from_the_game_record() {
+        use crate::gamecpp::mrecord::{new_record, EeGamecppMrValue};
+        let kind = ee_sim::message_ids::EEMessageID::kMessageReplantFarms as u8;
+        let m = new_record(kind, &[EeGamecppMrValue::integer(0x8000_0002)]);
+        let id = server_field(m, 1);
+        nemsg::release(m);
+        assert_eq!(id, 0x8000_0002);
     }
 
     #[test]
