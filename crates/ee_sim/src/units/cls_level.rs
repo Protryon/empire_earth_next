@@ -154,6 +154,7 @@ fn level_runway(world: &mut World, [x, y]: [i64; 2], size: i64, heading: u64) {
 
 pub trait RunwayHost {
     /// `class->CreateUnit(x, y, player, foundation, creator)->mComplexUnit`
+    #[allow(clippy::too_many_arguments)]
     fn create_unit(
         &mut self,
         class: u64,

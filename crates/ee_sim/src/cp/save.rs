@@ -352,6 +352,7 @@ pub(crate) fn overlay_current(snapshot: &mut EeCpFields, saved: &EeCpFields) {
 
 /// `EEComputerPlayer::Load` after `EEPlayer::Load` (whose result is `r`): the refusals, the managers' blocks (or a
 /// retail file's legacy blocks), the fields, the centres, the history; `out` gets the running state.
+#[allow(clippy::too_many_arguments)]
 pub fn load(
     sections: &mut impl Sections,
     f: &mut SaveFile<'_>,
@@ -470,6 +471,7 @@ pub fn load(
 /// `EEComputerPlayer::Save` after `EEPlayer::Save` (whose result is `r`): the managers' blocks, the fields (the
 /// enable-time flag as false, the next attack and expansion times relative to `game_time`), the centres, the
 /// history and the running state.
+#[allow(clippy::too_many_arguments)]
 pub fn save(
     sections: &mut impl Sections,
     f: &mut SaveFile<'_>,

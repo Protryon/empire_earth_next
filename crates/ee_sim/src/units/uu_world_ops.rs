@@ -144,6 +144,7 @@ pub(super) fn needs_energy_wall(r: &mut dyn Records, unit: u64, player: u64) -> 
 }
 
 /// `EEPlanWall`'s new piece (its CreateUnit, shape, health, payment and paid flag, in the C++'s order)
+#[allow(clippy::too_many_arguments)]
 pub fn make_wall_piece<H: UuOps + ?Sized>(
     h: &mut H,
     class: u64,

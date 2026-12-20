@@ -282,6 +282,7 @@ impl BuildJob<'_> {
 /// shift-queued; a unit with another goal than a build goes idle), else is ordered to build it (`OrderRepair`); for a
 /// granary it also takes the farm at its place in the order, or past the farms a farm drawn by `GetRandom`. A unit
 /// the order moved out of the group is added back after the loop, and one unit, drawn, acknowledges.
+#[allow(clippy::too_many_arguments)]
 pub fn build_unit(
     host: &mut impl crate::units::host::ConstructionHost,
     player: PlayerRef,

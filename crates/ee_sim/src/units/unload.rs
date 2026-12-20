@@ -670,6 +670,7 @@ pub(super) fn body_in(
 }
 
 impl Unload {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn run_in(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,

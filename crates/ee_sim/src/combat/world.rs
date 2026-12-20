@@ -171,6 +171,7 @@ pub trait WorldHost: QueryHost {
     }
     /// TEST ONLY: an area-damage capture record (`CBAD` + `CBXA`).
     #[cfg(test)]
+    #[allow(clippy::too_many_arguments)]
     fn capture_area(
         &mut self,
         _unit: EeCombatHandle,

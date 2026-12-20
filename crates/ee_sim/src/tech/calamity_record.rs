@@ -1278,6 +1278,8 @@ impl ActiveCasts {
         self.publish = Some(publish);
     }
 
+    // the callers hold the record boxed; the hand-off stays one pointer until it moves into the Arc
+    #[allow(clippy::boxed_local)]
     fn stage(&self, head: Box<CalamityHead>) -> CastRecord {
         let data = Arc::new(parking_lot::RwLock::new(*head));
         if let Some(publish) = self.publish {

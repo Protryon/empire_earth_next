@@ -6,6 +6,10 @@
 // model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
+// The unit tests replace game paths with `#[cfg(test)]` stubs, so a parameter the game path passes on (most often
+// `sim_world`), or a helper only the game path calls, is unused in the test build only. The game build (`--lib`)
+// keeps both lints.
+#![cfg_attr(test, allow(unused_variables, dead_code))]
 
 // the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
 mod graphics_owner;

@@ -736,6 +736,7 @@ pub mod game {
     /// requests leave the presentation state alone and never gate gameplay.
     /// Return the visible match result after scenario effects, or zero
     /// when play continues or a cinematic hides the outcome.
+    #[allow(clippy::too_many_arguments)]
     pub fn run_offline_round<'w>(
         manager: crate::ids::ScenarioManagerId,
         difficulty: i32,

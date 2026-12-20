@@ -251,6 +251,7 @@ pub fn sweep(world: &ee_sim::world::WorldRead, sim_world: &mut ee_sim::World) {
 }
 
 /// One case's creation, steps, save, copy, destruction and record.
+#[allow(clippy::too_many_arguments)]
 fn sweep_case(
     token: EffectScope<'_>,
     m: &EeGfxEffectManager,

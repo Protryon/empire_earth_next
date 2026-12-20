@@ -1284,6 +1284,7 @@ fn initialize_site(
 
 /// `EEMakeBuilding(player, type, x, y)`: a paid building site (one hit point) of the type for the player at the
 /// tile; the new `EEUnit*`.
+#[allow(clippy::too_many_arguments)]
 pub fn make_building<H: ConstructionHost + ?Sized>(
     h: &mut H,
     player: u64,

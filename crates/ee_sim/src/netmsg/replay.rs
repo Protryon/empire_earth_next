@@ -114,6 +114,7 @@ impl Cursor {
         store.update(|world| self.play_at_speed(store, rules, header, messages, local, None, world))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn play_at_speed(
         &mut self,
         store: &WorldStore,
