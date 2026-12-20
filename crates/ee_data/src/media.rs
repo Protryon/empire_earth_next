@@ -78,20 +78,53 @@ pub fn acquire<E>(
     after: impl FnOnce(),
     reset_on_failure: bool,
 ) -> Result<(), E> {
-    {
-        let guard = lock.hold();
-        if usage.count() != 0 {
-            usage.set_count(usage.count().wrapping_add(1));
-            drop(guard);
-            usage.wait(lock);
-            // Synchronize with the loader's final unlock before returning.
-            drop(lock.hold());
-            return Ok(());
+    match begin_acquire(usage, lock) {
+        Acquired::Later => {
+            wait_loaded(usage, lock);
+            Ok(())
         }
-        usage.set_count(1);
-        usage.set_loading(true);
+        Acquired::First => finish_acquire(usage, lock, load(), after, reset_on_failure),
     }
-    let result = load();
+}
+
+/// Who [`begin_acquire`] counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Acquired {
+    /// The first user: the count is 1 and the loading flag set; it loads, then calls [`finish_acquire`].
+    First,
+    /// A later user, counted: [`wait_loaded`] waits for the first user's load.
+    Later,
+}
+
+/// [`acquire`]'s count, under the lock (the first user also sets the loading flag). A loader that loads later (the
+/// pre-loader, outside the world) counts its use at once, as [`acquire`] would.
+pub fn begin_acquire(usage: &MediaUse, lock: &impl MediaLock) -> Acquired {
+    let _guard = lock.hold();
+    if usage.count() != 0 {
+        usage.set_count(usage.count().wrapping_add(1));
+        return Acquired::Later;
+    }
+    usage.set_count(1);
+    usage.set_loading(true);
+    Acquired::First
+}
+
+/// A later user's wait for the first user's load, then one pass through the lock.
+pub fn wait_loaded(usage: &MediaUse, lock: &impl MediaLock) {
+    usage.wait(lock);
+    // Synchronize with the loader's final unlock before returning.
+    drop(lock.hold());
+}
+
+/// The first user's end of [`acquire`] with its load's `result`: a failure may reset the count, then under the lock
+/// the `after` step runs and the loading flag clears.
+pub fn finish_acquire<E>(
+    usage: &MediaUse,
+    lock: &impl MediaLock,
+    result: Result<(), E>,
+    after: impl FnOnce(),
+    reset_on_failure: bool,
+) -> Result<(), E> {
     if result.is_err() && reset_on_failure {
         let _guard = lock.hold();
         usage.set_count(0);
@@ -239,6 +272,29 @@ mod tests {
         take();
         release(&u, &l, keep);
         assert_eq!((take().as_str(), u.count()), ("enter keep leave", 1));
+    }
+
+    #[test]
+    fn a_split_acquire_counts_at_once_and_loads_later() {
+        let _g = GUARD.lock().unwrap();
+        take();
+        let u = MediaUse::default();
+        let l = lock();
+        assert_eq!(begin_acquire(&u, &l), Acquired::First);
+        assert_eq!((take().as_str(), u.count(), u.is_loading()), ("enter leave", 1, true));
+        // a later use while the load is still to come: counted, no load of its own
+        assert_eq!(begin_acquire(&u, &l), Acquired::Later);
+        assert_eq!((take().as_str(), u.count(), u.is_loading()), ("enter leave", 2, true));
+        assert_eq!(finish_acquire(&u, &l, ok(), after, false), Ok(()));
+        assert_eq!((take().as_str(), u.count(), u.is_loading()), ("load enter after leave", 2, false));
+        wait_loaded(&u, &l);
+        assert_eq!(take(), "enter leave");
+        // a failed deferred load resets the count when asked, as acquire's
+        let u = MediaUse::default();
+        begin_acquire(&u, &l);
+        assert_eq!(finish_acquire(&u, &l, fail(), || {}, true), Err(9));
+        assert_eq!((u.count(), u.is_loading()), (0, false));
+        take();
     }
 
     #[test]

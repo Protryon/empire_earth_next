@@ -383,6 +383,13 @@ fn status(code: i32) -> Result<(), i32> {
     }
 }
 
+/// A texture's file found (and decoded) by [`EeGeTextureManager::find_uncached`]: for `stem`, from the pack or not.
+pub struct FoundTexture<F> {
+    stem: Vec<u8>,
+    file: F,
+    from_pack: bool,
+}
+
 impl<H: ManagerHost> EeGeTextureManager<H> {
     /// `GETextureManager(path)`: the manager the textures know as `owner`, the path referenced, its lock made,
     /// loading through `pack`.
@@ -504,23 +511,62 @@ impl<H: ManagerHost> EeGeTextureManager<H> {
     /// `LoadTexture(name, description)`: the cached texture of `name`'s stem, or one loaded from its file (the
     /// texture pack's first when the description takes it); None without a file or for a failed load.
     pub fn load(&mut self, gx: &mut dyn Gx, name: &[u8], t: &EeGeTextureDescription) -> Option<H::Texture> {
+        self.load_found(gx, name, t, None)
+    }
+
+    /// `LoadTexture`'s file search and decode, without the graphics system: the file `load_found` would read for
+    /// `name` (the pack's first when the description takes it), None when the texture is cached or has no file.
+    /// The caller keeps the manager's calls serialized until `load_found` takes the file.
+    pub fn find_uncached(&self, name: &[u8], t: &EeGeTextureDescription) -> Option<FoundTexture<H::File>> {
+        let _guard = self.lock.lock_arc();
+        let name = text(name);
+        let stem = &name[..texture_stem(name)];
+        if self.textures.contains_key(stem) {
+            return None;
+        }
+        self.find_stem(stem, t)
+    }
+
+    fn find_stem(&self, stem: &[u8], t: &EeGeTextureDescription) -> Option<FoundTexture<H::File>> {
+        let host = self.host;
+        if t.use_texture_pack {
+            if let Some(packed) = self.pack.enabled_pack_name(stem) {
+                if let Ok(file) = host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)) {
+                    return Some(FoundTexture { stem: stem.to_vec(), file, from_pack: true });
+                }
+            }
+        }
+        let file = host.find_file(self.path.as_ref(), stem).ok()?;
+        Some(FoundTexture { stem: stem.to_vec(), file, from_pack: false })
+    }
+
+    /// [`Self::load`] with the file [`Self::find_uncached`] found (and decoded) before the graphics system was
+    /// taken: a file found for another name, or one the cache no longer needs, is freed and the search made here.
+    pub fn load_found(
+        &mut self,
+        gx: &mut dyn Gx,
+        name: &[u8],
+        t: &EeGeTextureDescription,
+        found: Option<FoundTexture<H::File>>,
+    ) -> Option<H::Texture> {
         let host = self.host;
         let _guard = self.lock.lock_arc();
         let name = text(name);
         let stem = name[..texture_stem(name)].to_vec();
         let mut tex = self.textures.get(&stem).copied();
+        let found = match found {
+            Some(found) if tex.is_none() && found.stem == stem => Some(found),
+            Some(found) => {
+                host.free_file(found.file);
+                None
+            }
+            None => None,
+        };
         if tex.is_none() {
-            let mut file = None;
-            let mut from_pack = false;
-            if t.use_texture_pack {
-                if let Some(packed) = self.pack.enabled_pack_name(&stem) {
-                    file = host.find_file(self.path.as_ref(), &buffered(packed, PACK_NAME_CAPACITY)).ok();
-                    from_pack = file.is_some();
-                }
-            }
-            if !from_pack {
-                file = host.find_file(self.path.as_ref(), &stem).ok();
-            }
+            let (file, from_pack) = match found.or_else(|| self.find_stem(&stem, t)) {
+                Some(FoundTexture { file, from_pack, .. }) => (Some(file), from_pack),
+                None => (None, false),
+            };
             if let Some(file) = file {
                 let mut description = EeGeSurfaceDescription::default();
                 surface_description_for(t, &mut description);

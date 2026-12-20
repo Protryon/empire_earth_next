@@ -53,11 +53,7 @@ use ee_sim::geom::collision::CollisionStore;
 fn use_graphic(row: &GraphicRow, load: bool) -> i32 {
     let loader = row.media.as_ref().expect("game graphic without a media loader");
     if load {
-        let load = || match loader.load(row) {
-            0 => Ok(()),
-            status => Err(status),
-        };
-        ee_data::media::acquire(&row.usage, &MEDIA_LOCK, load, || {}, false).err().unwrap_or(0)
+        ee_data::media::acquire(&row.usage, &MEDIA_LOCK, || load_graphic(row), || {}, false).err().unwrap_or(0)
     } else {
         ee_data::media::release(&row.usage, &MEDIA_LOCK, || loader.unload(row));
         0
@@ -73,8 +69,100 @@ pub(crate) fn release_retired(graphics: &GraphicLibrary) {
     }
 }
 
+thread_local! {
+    /// The rows this thread counted as their first user inside [`with_graphic_loads_deferred`], in order, to load
+    /// once its edit is done.
+    static DEFERRED: std::cell::RefCell<Option<Vec<Arc<GraphicRow>>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// `edit`, with the graphic loads it asks for counted at once and loaded after it returns, in order: the
+/// pre-loader's media messages edit the world under its write lock, which every frame and simulation step waits
+/// for, while the loads (models, textures: a 4x pack's PNG decodes) need none of it. A later user of a row that
+/// waits here meanwhile waits on its loading flag, as for any load in progress.
+pub(crate) fn with_graphic_loads_deferred<R>(edit: impl FnOnce() -> R) -> R {
+    let outer = DEFERRED.with(|d| {
+        let mut d = d.borrow_mut();
+        d.is_none().then(|| *d = Some(Vec::new())).is_some()
+    });
+    if !outer || std::env::var_os("EE_PRELOAD_OLD").is_some() /* TIMING-TEMP */ {
+        if outer { DEFERRED.with(|d| *d.borrow_mut() = None); }
+        return edit();
+    }
+    /// Loads the rows also on an unwind: none is left counted with its loading flag set.
+    struct Finish;
+    impl Drop for Finish {
+        fn drop(&mut self) {
+            let rows = DEFERRED.with(|d| d.borrow_mut().take()).unwrap_or_default();
+            for row in rows {
+                finish_deferred(&row);
+            }
+        }
+    }
+    let _finish = Finish;
+    edit()
+}
+
+fn load_graphic(row: &GraphicRow) -> Result<(), i32> {
+    let loader = row.media.as_ref().expect("game graphic without a media loader");
+    let t0 = std::time::Instant::now(); // TIMING-TEMP
+    let r = loader.load(row);
+    ee_render::renderer::system::log_line(&format!(
+        "TIMING-TEMP graphic load ms={:.1} deferred={}",
+        t0.elapsed().as_secs_f64() * 1000.0,
+        DEFERRED.with(|d| d.borrow().is_some())
+    ));
+    match r {
+        0 => Ok(()),
+        status => Err(status),
+    }
+}
+
+/// A deferred first use's load and the end of its acquire.
+fn finish_deferred(row: &GraphicRow) {
+    let _ = ee_data::media::finish_acquire(&row.usage, &MEDIA_LOCK, load_graphic(row), || {}, false);
+}
+
+/// The request inside [`with_graphic_loads_deferred`]: a load counted (the first use's load deferred, a later use
+/// of a row deferred here not waiting for it); a release of a row still to load here loads it first. `None`: not
+/// deferring, or a release to make now.
+fn defer_graphic(row: &Arc<GraphicRow>, load: bool) -> Option<i32> {
+    enum Step {
+        Done,
+        Wait,
+        LoadFirst(Arc<GraphicRow>),
+    }
+    let step = DEFERRED.with(|d| {
+        let mut slot = d.borrow_mut();
+        let rows = slot.as_mut()?;
+        let pending = rows.iter().position(|r| Arc::ptr_eq(r, row));
+        Some(if load {
+            match ee_data::media::begin_acquire(&row.usage, &MEDIA_LOCK) {
+                ee_data::media::Acquired::First => {
+                    rows.push(row.clone());
+                    Step::Done
+                }
+                ee_data::media::Acquired::Later if pending.is_some() => Step::Done,
+                ee_data::media::Acquired::Later => Step::Wait,
+            }
+        } else {
+            Step::LoadFirst(rows.remove(pending?))
+        })
+    })?;
+    match step {
+        Step::Done => Some(0),
+        Step::Wait => {
+            ee_data::media::wait_loaded(&row.usage, &MEDIA_LOCK);
+            Some(0)
+        }
+        Step::LoadFirst(pending) => {
+            finish_deferred(&pending);
+            None
+        }
+    }
+}
+
 pub(crate) fn graphic_request(graphics: &GraphicLibrary, row: Arc<GraphicRow>, load: bool) -> i32 {
-    let result = use_graphic(&row, load);
+    let result = defer_graphic(&row, load).unwrap_or_else(|| use_graphic(&row, load));
     drop(row);
     release_retired(graphics);
     result
@@ -1521,6 +1609,56 @@ mod tests {
         assert!(retained.upgrade().is_none());
         assert!(weak.upgrade().is_none());
         assert!(library.take_retired().is_empty());
+    }
+
+    #[test]
+    fn deferred_graphic_loads_are_counted_at_once_and_loaded_after_the_edit() {
+        #[derive(Default)]
+        struct Counting {
+            loads: AtomicU32,
+            unloads: AtomicU32,
+        }
+        impl GraphicMediaLoader for Counting {
+            fn load(&self, _: &GraphicRow) -> i32 {
+                self.loads.fetch_add(1, Ordering::Relaxed);
+                0
+            }
+            fn unload(&self, _: &GraphicRow) -> bool {
+                self.unloads.fetch_add(1, Ordering::Relaxed);
+                true
+            }
+        }
+        let counting = Arc::new(Counting::default());
+        let mut table = GraphicTable::with_media(counting.clone());
+        let registry = CollisionStore::new();
+        let mut handles = Vec::new();
+        for index in 1..=2 {
+            let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));
+            object.record.fields.mMediaIndex = index;
+            handles.push(table.push(object, &registry));
+        }
+        let library = GraphicLibrary::new();
+        drop(library.replace(table, |_| {}));
+        let (a, b) = (library.lookup(handles[0]).unwrap(), library.lookup(handles[1]).unwrap());
+        let loads = || counting.loads.load(Ordering::Relaxed);
+        let unloads = || counting.unloads.load(Ordering::Relaxed);
+        with_graphic_loads_deferred(|| {
+            assert_eq!(graphic_request(&library, a.clone(), true), 0);
+            assert_eq!((a.usage.count(), a.usage.is_loading(), loads()), (1, true, 0));
+            // a second use of a row still to load here neither loads nor waits for itself
+            assert_eq!(graphic_request(&library, a.clone(), true), 0);
+            assert_eq!((a.usage.count(), loads()), (2, 0));
+            // a nested scope is the outer one's
+            with_graphic_loads_deferred(|| graphic_request(&library, b.clone(), true));
+            assert_eq!((b.usage.count(), b.usage.is_loading(), loads()), (1, true, 0));
+            // a release of a row still to load here: loaded first, then released as at once
+            graphic_request(&library, b.clone(), false);
+            assert_eq!((b.usage.count(), b.usage.is_loading(), loads(), unloads()), (0, false, 1, 1));
+        });
+        assert_eq!((a.usage.count(), a.usage.is_loading(), loads(), unloads()), (2, false, 2, 1));
+        // outside a scope the first use loads at once
+        graphic_request(&library, b.clone(), true);
+        assert_eq!((b.usage.count(), b.usage.is_loading(), loads()), (1, false, 3));
     }
 
     #[test]

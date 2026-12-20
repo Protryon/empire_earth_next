@@ -194,6 +194,22 @@ fn read_texture_fallback(name: &str) -> Option<ee_base::png::PngTexture> {
     Some(png)
 }
 
+/// A texture [`Textures::named`] would decode, decoded (with its levels) without the library: None levels when it
+/// has no file, as `named` keeps it.
+pub struct DecodedTexture {
+    key: (String, TextureLoad),
+    levels: Option<Vec<Image>>,
+}
+
+impl DecodedTexture {
+    /// `name` loaded as `load` from `read`'s PNG (the fallback's as [`Textures::named`]'s).
+    pub fn decode(name: &str, load: TextureLoad, read: impl FnOnce() -> Option<ee_base::png::PngTexture>) -> Self {
+        let png = read().or_else(|| read_texture_fallback(name));
+        let levels = png.as_ref().and_then(Image::from_png).map(|image| levels(image, load));
+        Self { key: (name.to_ascii_lowercase(), load), levels }
+    }
+}
+
 impl Textures {
     /// The texture `name` (a game texture name, as `textures\fx_cloudtexture`) loaded as `load`: found again when
     /// asked before (None when it was missing then), else decoded from `read`'s PNG.
@@ -210,6 +226,22 @@ impl Textures {
         let png = read().or_else(|| read_texture_fallback(name));
         let id = png.as_ref().and_then(Image::from_png).map(|image| self.insert(image, load));
         self.by_name.insert(key, id);
+        id
+    }
+
+    /// Whether [`Textures::named`] would find `name` loaded as `load` without reading it.
+    pub fn holds_named(&self, name: &str, load: TextureLoad) -> bool {
+        self.by_name.contains_key(&(name.to_ascii_lowercase(), load))
+    }
+
+    /// [`Textures::named`] with what [`DecodedTexture::decode`] made before the library was locked: the decode and
+    /// the MIP chain (a 4x pack texture's take tens of milliseconds) never hold the library a frame draws from.
+    pub fn named_decoded(&mut self, decoded: DecodedTexture) -> Option<TextureId> {
+        if let Some(id) = self.by_name.get(&decoded.key) {
+            return *id;
+        }
+        let id = decoded.levels.map(|levels| self.table.insert(Texture { levels, view: None }));
+        self.by_name.insert(decoded.key, id);
         id
     }
 

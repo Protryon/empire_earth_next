@@ -78,7 +78,16 @@ impl Manager {
                 0
             }
             Update::Load(name, desc, texture) => {
-                *texture = self.graphics.with_gx(|gx| manager.load(gx, name.to_bytes(), desc));
+                let t0 = std::time::Instant::now(); // TIMING-TEMP
+                let cached = manager.holds(name.to_bytes());
+                // The file is read and decoded before the graphics system is taken: a 4x pack texture's decode
+                // would hold the render thread's frame for as long. `access` keeps the cache as found.
+                let found = if std::env::var_os("EE_PRELOAD_OLD").is_some() { None } else { manager.find_uncached(name.to_bytes(), desc) }; // TIMING-TEMP
+                *texture = self.graphics.with_gx(|gx| manager.load_found(gx, name.to_bytes(), desc, found));
+                let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                if !cached {
+                    ee_render::renderer::system::log_line(&format!("TIMING-TEMP texload {:?} ms={ms:.2} thread={:?}", name, std::thread::current().name()));
+                }
                 0
             }
             Update::Reload(name, desc) => code(self.graphics.with_gx(|gx| manager.reload(gx, name.to_bytes(), desc))),

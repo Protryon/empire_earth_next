@@ -103,11 +103,19 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 /// `HandleMessage`: quit, queueing on and the flush, a unit class's or a technology's media (un)loaded, the game
 /// loaded, the queue's end reported.
 fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
+    let t0 = std::time::Instant::now(); // TIMING-TEMP
+    handle_message_t(dispatch, message, parameter1, parameter2);
+    let ms = t0.elapsed().as_secs_f64() * 1000.0;
+    if ms > 2.0 {
+        ee_render::renderer::system::log_line(&format!("TIMING-TEMP preload msg={message:#x} p1={} p2={} ms={ms:.1}", parameter1 as isize, parameter2 as isize));
+    }
+}
+fn handle_message_t(dispatch: Dispatch<'_>, message: u32, parameter1: usize, parameter2: usize) {
     match message {
         MESSAGE_QUIT => state().quit = true,
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(dispatch),
-        MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => dispatch.owner.command(|sim_world| {
+        MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => media_edit(dispatch, |sim_world| {
             let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
             if player != 0 {
                 if let Ok(index) = u16::try_from(parameter2) {
@@ -121,7 +129,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
                 }
             }
         }),
-        MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => dispatch.owner.command(|sim_world| {
+        MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => media_edit(dispatch, |sim_world| {
             let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
             if player != 0 {
                 let node = crate::tech_tree::objects::get(
@@ -143,6 +151,20 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
         MESSAGE_LOAD_GAME => {
             if let Some(loader) = dispatch.queue.current() {
                 load_game(dispatch.owner, &loader.thread, parameter1 != 0, parameter2 != 0);
+                // TIMING-TEMP: EE_TMP_EPOCH="secs:player:tech,tech..." posts technology media loads after the game loads
+                if let Ok(spec) = std::env::var("EE_TMP_EPOCH") {
+                    let queue = dispatch.owner.shared().preload.clone();
+                    std::thread::spawn(move || {
+                        let parts: Vec<&str> = spec.split(':').collect();
+                        let secs: u64 = parts[0].parse().unwrap();
+                        let player: i32 = parts[1].parse().unwrap();
+                        for tech in parts[2].split(',') {
+                            std::thread::sleep(std::time::Duration::from_secs(secs));
+                            ee_render::renderer::system::log_line(&format!("TIMING-TEMP posting tech {tech}"));
+                            queue.post_media(MediaPost::LoadTechnology, player, tech.parse().unwrap());
+                        }
+                    });
+                }
             }
         }
         MESSAGE_QUEUE_DONE => {
@@ -152,6 +174,12 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
         }
         _ => {}
     }
+}
+
+/// A media message's world edit. Its graphic loads run after the edit has released the world: a frame never waits
+/// for the pre-loader's model and texture reads (see `preload_media::with_graphic_loads_deferred`).
+fn media_edit(dispatch: Dispatch<'_>, edit: impl FnOnce(&mut ee_sim::World)) {
+    crate::preload_media::with_graphic_loads_deferred(|| { let t0 = std::time::Instant::now(); dispatch.owner.command(edit); ee_render::renderer::system::log_line(&format!("TIMING-TEMP world-locked part ms={:.1}", t0.elapsed().as_secs_f64()*1000.0)); });
 }
 
 /// `LoadGame`: the game world built from the current game options with the load progress, then loaded reported to

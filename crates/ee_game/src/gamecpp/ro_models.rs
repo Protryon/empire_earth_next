@@ -266,7 +266,7 @@ mod live {
     use ee_render::renderer::terrain::{scene_matrices, TerrainSampler};
     use ee_render::renderer::texture_files::{self, TextureRequest};
     use ee_render::renderer::textures::{
-        AnimatedTextureId, TextureId, TextureLoad, TextureStage, TextureTables, Textures,
+        AnimatedTextureId, DecodedTexture, TextureId, TextureLoad, TextureStage, TextureTables, TexturesHeld,
     };
     use ee_render::renderer::{Pass, RecordTarget};
 
@@ -359,13 +359,33 @@ mod live {
     /// file name alone; logged once when not found (it is then drawn untextured).
     /// A texture's frames decoded by file name (each with its load); None when none of them is found (the texture is
     /// not kept, so it is looked for again at its next use).
-    pub(super) fn decode_frames(
-        textures: &mut Textures,
+    /// The frames the library does not hold yet are decoded (with their MIP chains) before it is locked: a frame
+    /// draws from it, and a 4x pack texture's decode takes tens of milliseconds.
+    pub(super) fn decode_frames<'a>(
+        library: &'a ee_render::renderer::textures::TextureLibrary,
         frames: &[(String, TextureLoad)],
-    ) -> Option<Vec<Option<TextureId>>> {
-        let decoded: Vec<_> =
-            frames.iter().map(|(name, load)| textures.named(name, *load, || model_texture_png(name))).collect();
-        decoded.iter().any(Option::is_some).then_some(decoded)
+    ) -> (TexturesHeld<'a, TextureTables>, Option<Vec<Option<TextureId>>>) {
+        let held: Vec<bool> = {
+            let textures = library.textures();
+            frames.iter().map(|(name, load)| textures.holds_named(name, *load)).collect()
+        };
+        let mut decoded: Vec<Option<DecodedTexture>> = frames
+            .iter()
+            .zip(held)
+            .map(|((name, load), held)| (!held).then(|| DecodedTexture::decode(name, *load, || model_texture_png(name))))
+            .collect();
+        let mut tables = library.lock();
+        let ids: Vec<_> = frames
+            .iter()
+            .zip(decoded.iter_mut())
+            .map(|((name, load), decoded)| match decoded.take() {
+                Some(decoded) => tables.textures.named_decoded(decoded),
+                // held when looked at: found again (or read now, were it dropped meanwhile)
+                None => tables.textures.named(name, *load, || model_texture_png(name)),
+            })
+            .collect();
+        let found = ids.iter().any(Option::is_some).then_some(ids);
+        (tables, found)
     }
 
     /// [`super::load_animated`].
@@ -398,13 +418,12 @@ mod live {
                 found.map(|png| png.frames.len() as u32)
             })?;
             let (_, first) = files.frames[0];
-            let mut tables = library.lock();
-            let TextureTables { textures, animated } = &mut *tables;
-            let frames = decode_frames(textures, &files.decode)?;
-            let id = animated.insert_loaded(&files.name, first, frames, stage);
+            let (mut tables, frames) = decode_frames(library, &files.decode);
+            let frames = frames?;
+            let id = tables.animated.insert_loaded(&files.name, first, frames, stage);
             if files.from_pack {
                 let (file, load) = &files.decode[0];
-                animated.set_packed(id, file, *load);
+                tables.animated.set_packed(id, file, *load);
             }
             Some(id)
         }

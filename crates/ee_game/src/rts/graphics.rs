@@ -792,6 +792,20 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
         super::frame::end(system);
         result
     });
+    // TIMING-TEMP
+    #[cfg(not(test))]
+    {
+        static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+        let now = std::time::Instant::now();
+        let mut last = LAST.lock().unwrap();
+        if let Some(prev) = *last {
+            let gap = now.duration_since(prev).as_millis();
+            if gap > 40 {
+                ee_render::renderer::system::log_line(&format!("TIMING-TEMP render gap_ms={gap}"));
+            }
+        }
+        *last = Some(now);
+    }
     // Gesture destruction and surface restoration may both acquire the system.
     #[cfg(not(test))]
     drop(leftovers);

@@ -772,7 +772,7 @@ impl ee_data::db_tables::Button for EeGameButton {
 
     fn load_media(&self, load: bool) -> i32 {
         if load {
-            media::acquire(&self.usage, &TABLES_LOCK, || button_load_texture(self), || {}, true)
+            media::acquire(&self.usage, &TABLES_LOCK, || { let t0 = std::time::Instant::now(); let r = button_load_texture(self); ee_render::renderer::system::log_line(&format!("TIMING-TEMP button load ms={:.2}", t0.elapsed().as_secs_f64()*1000.0)); r }, || {}, true)
                 .map_or(DB_NO_TEXTURE, |()| 0)
         } else {
             media::release(&self.usage, &TABLES_LOCK, || {
