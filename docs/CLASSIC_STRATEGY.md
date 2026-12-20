@@ -103,3 +103,9 @@ done
 Read `audit.json` for the census of every seed, including early defeats. A rejected continuation records the reason and retains the uninterrupted economy. Any rejection blocks the entire batch from candidate trials. A checksum mismatch reports the first differing game time and the number of matching ticks.
 
 For a paired trial, repeat the command for that age with `--candidate NAME=DIR` pointing at a prepared replacement module directory. The candidate starts from the verified save in both seats. Review the actual army, ship and aircraft counts. Ignore Bronze and Dark timing for these later starts. Separate [Space Age deathmatch tests](../tools/classic_ai/space.py) exercise the Planets map and fleet production.
+
+### Continuation checks
+
+Digital seed 35 reached minute 60 with 15 land workers against 111. The first reload disagreed at 74 minutes 47 seconds. Player 3 had already paid for two improvements before saving. Reload checked the remaining resources against those costs again and dropped a queued attack level. The next fight exposed the difference when a guardian dealt nine damage in place of ten.
+
+The loader now checks the class, levels and upgrade points for prepaid orders without requiring that stock a second time. The 15-minute continuation matched all 1,028 communication ticks and accepted orders. The position is useful for regression testing. It still falls below the 60-worker threshold for a mature pair.

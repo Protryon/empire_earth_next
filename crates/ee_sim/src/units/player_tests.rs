@@ -426,10 +426,13 @@ fn advance_starts_the_first_improvement_for_its_level_and_reports_an_empty_queue
 }
 
 #[test]
-fn the_requeue_keeps_what_can_be_bought() {
+fn repair_keeps_already_paid_levels_and_progress_without_enough_resources_to_buy_again() {
     let sim_world = &mut crate::World::new();
     let mut r = improving();
-    r.caps([0, 0, 1000, 0, 0, 0, 0]);
+    r.caps([0; 7]);
+    let mut reason = None;
+    assert!(!r.p(|p| p.can_buy(40, 3, &mut reason)));
+    assert_eq!(reason, Some(Rejection::Construction));
     r.fields.mQueued.map.insert(40, (7.0, vec![3, 3, 3]));
     r.fields.mQueued.map.insert(41, (0.0, vec![3]));
     r.w.max_level = 2;

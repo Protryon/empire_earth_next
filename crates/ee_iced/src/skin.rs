@@ -210,6 +210,21 @@ impl Rgba {
         Rgba { width: nw, height: nh, pixels, scale: (self.scale / 2).max(1) }
     }
 
+    /// The picture with its colour times `factor` (each channel clamped, alpha kept): a lit copy of a frame.
+    pub fn brightened(&self, factor: f32) -> Rgba {
+        let pixels = self
+            .pixels
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b, a]| {
+                let lit = |c: u8| (f32::from(c) * factor).round().clamp(0.0, 255.0) as u8;
+                [lit(r), lit(g), lit(b), a]
+            })
+            .collect();
+        Rgba { pixels, ..self.clone() }
+    }
+
     /// The picture as an iced image.
     pub fn handle(&self) -> image::Handle {
         image::Handle::from_rgba(self.width, self.height, self.pixels.clone())
@@ -273,6 +288,9 @@ impl Slices {
 pub struct ButtonSkin {
     pub normal: Slices,
     pub pressed: Slices,
+    /// the frame while the pointer is over the button (the toolkit's focused bitmap, `mFocusedFileName`); `None`
+    /// keeps the normal frame (the label's colour is then the only highlight)
+    pub hovered: Option<Slices>,
     pub font: iced_core::Font,
     /// the label's size in the layout's pixels
     pub text_size: f32,
@@ -440,7 +458,12 @@ impl<M: Clone, R: crate::UiRenderer> Widget<M, iced_core::Theme, R> for SkinnedB
         let state = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
         let pressed = state.pressed && state.hovered;
-        let slices = if pressed { &self.skin.pressed } else { &self.skin.normal };
+        let hovered = state.hovered && self.on_press.is_some();
+        let slices = match &self.skin.hovered {
+            _ if pressed => &self.skin.pressed,
+            Some(lit) if hovered => lit,
+            _ => &self.skin.normal,
+        };
         slices.draw(renderer, bounds, *viewport);
         if self.focused {
             renderer.fill_quad(

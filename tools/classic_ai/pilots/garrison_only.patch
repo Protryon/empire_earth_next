@@ -7,8 +7,8 @@
 +            -- Leave promotions to garrisoning. Discard old requests from the save.
 +            return true
 +        end
-         if t == nil or not t.available then
-             return false
+         -- The storage upgrade can stay available while the queue forbids
+         -- another purchase. A garrison or lost building can release it now.
 @@ -193,5 +197,5 @@
      rs.candidates = {}
      for _, t in ipairs(ai.techs{epoch = view.epoch}) do

@@ -78,6 +78,12 @@ impl Offer {
         i.cost.wrapping_add(self.points) > i.points_max || self.level > i.max_level
     }
 
+    /// Saved orders have already spent their resources. Recheck the class,
+    /// levels and upgrade points against the current rules, even at zero stock.
+    pub(super) fn can_resume(&self) -> bool {
+        matches!(self.can_buy(|_, _| true), Ok(Some(_)))
+    }
+
     pub fn can_buy(&self, affordable: impl FnOnce(i32, f32) -> bool) -> Result<Option<u64>, Rejection> {
         let i = self.improvement;
         if !(i.step > 0. && i.can_upgrade) {
@@ -210,6 +216,7 @@ impl PlayerEdit<'_> {
         &mut self.world.player_by_handle_mut(self.player).expect("improvement owner").fields.mQueued
     }
 
+    #[cfg(test)]
     pub(super) fn enqueue_if_available(&mut self, order: Order, front: bool) {
         if matches!(CheckBuy(order).read(self.world, self.player), Ok(Some(_))) {
             order.enqueue(self.queue(), front);
@@ -233,7 +240,9 @@ impl PlayerEdit<'_> {
             let list = std::mem::take(&mut self.queue().entry(unit_type).1);
             for item in list {
                 let order = Order { unit_type, index: item as i32 };
-                self.enqueue_if_available(order, false);
+                if order.read(self.world, self.player).as_ref().is_some_and(Offer::can_resume) {
+                    order.enqueue(self.queue(), false);
+                }
             }
             if self.queue().entry(unit_type).1.is_empty() {
                 self.queue().map.remove(&unit_type);

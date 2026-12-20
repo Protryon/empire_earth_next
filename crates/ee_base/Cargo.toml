@@ -20,7 +20,8 @@ ttf-parser = { version = "0.25.1", default-features = false, features = ["std"] 
 png = "0.18.1"
 # yaml.rs: every YAML document (config.yaml, the db's YAML tables and rules documents), one set of options
 # (docs/MODERNIZATION_PLAN.md A5). 2.2: 3.0 is still a release candidate (3.0.0-rc.1, 2026-11-18)
-serde = "1.0.229"
+csv = "1.4.0"
+serde = { version = "1.0.229", features = ["derive"] }
 serde-saphyr = { version = "2.2.0", default-features = false, features = ["serialize", "deserialize"] }
 # net_info.rs: local host name
 gethostname = "1.1.0"

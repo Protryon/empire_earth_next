@@ -229,6 +229,13 @@ impl GameAction {
         self.0
     }
 
+    /// Another reference to the same action (an empty slot stays empty): the slot can be released or replaced
+    /// meanwhile, the action lives until both are gone.
+    pub(crate) fn share(&self) -> Self {
+        retain(self.0);
+        Self(self.0)
+    }
+
     pub(crate) fn fields(&self) -> ActionBorrow {
         ActionBorrow::take(self.0).expect("HUD action must be available")
     }

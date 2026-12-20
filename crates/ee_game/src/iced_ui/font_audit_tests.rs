@@ -48,7 +48,7 @@ fn lobby_lookup(res: &str, name: &str) -> Option<String> {
     Some(format!("{res} {name}"))
 }
 
-/// The screens' host: the game's (English) strings, or a translation's (`Language.<lang>.rc`), falling back to
+/// The screens' host: the game's (English) strings, or a translation's (`data/lang/<tag>`), falling back to
 /// English where the translation lacks an id.
 struct RealAuditHost {
     strings: Option<std::collections::HashMap<u32, String>>,
@@ -995,24 +995,6 @@ fn cjk_font_dir() -> std::path::PathBuf {
     std::path::Path::new(main).join("toolchain/fonts-cjk")
 }
 
-/// A translation's string table (`Language.<lang>.rc`: each STRINGTABLE line `id, L"text"`, `""` an escaped quote).
-fn rc_strings(path: &std::path::Path) -> std::collections::HashMap<u32, String> {
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut out = std::collections::HashMap::new();
-    for line in text.lines() {
-        let line = line.trim();
-        let Some((id, rest)) = line.split_once(|c: char| c.is_whitespace() || c == ',') else { continue };
-        let rest = rest.trim_start_matches([',', ' ', '\t']);
-        let (Ok(id), Some(quoted)) = (id.parse::<u32>(), rest.strip_prefix('L').unwrap_or(rest).strip_prefix('"'))
-        else {
-            continue;
-        };
-        let Some(body) = quoted.strip_suffix('"') else { continue };
-        out.insert(id, body.replace("\"\"", "\"").replace("\\n", "\n"));
-    }
-    out
-}
-
 #[test]
 fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
     let sim_world = &mut ee_sim::World::new();
@@ -1021,12 +1003,10 @@ fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
     let _guard = super::super::mod_tests::font_test_lock();
     theme::load_test_fonts();
     let dir = cjk_font_dir();
-    let language = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/Empire Earth/Language");
-    for (locale, rc, lobby_dir) in [
-        (CjkLocale::Korean, "Language.ko.rc", "ko"),
-        (CjkLocale::SimplifiedChinese, "Language.zh-CN.rc", "zh-TW"),
-        (CjkLocale::TraditionalChinese, "Language.zh-TW.rc", "zh-TW"),
-    ] {
+    let language = ee_base::util::strings::language_root();
+    for (locale, tag) in
+        [(CjkLocale::Korean, "ko"), (CjkLocale::SimplifiedChinese, "zh-CN"), (CjkLocale::TraditionalChinese, "zh-TW")]
+    {
         let config = theme::ThemeConfig {
             cjk_fallback_fonts: theme::CJK_FONT_FILES.iter().map(|f| dir.join(f).display().to_string()).collect(),
             ..theme::ThemeConfig::default()
@@ -1036,13 +1016,9 @@ fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
         let cjk_families: Vec<String> = host_fonts.iter().flat_map(|f| f.families.clone()).collect();
 
         // the translation's game strings and lobby texts
-        let mut host = RealAuditHost { strings: Some(rc_strings(&language.join(rc))) };
-        let mut lobby_texts = crate::lobby::strings::LobbyStrings::default();
-        for file in ["_LobbyResource.cfg", "_GameResource.cfg", "_WONStatus.cfg"] {
-            if let Ok(bytes) = std::fs::read(language.join("WONLobby").join(lobby_dir).join(file)) {
-                lobby_texts.parse(&crate::lobby::strings::decode(&bytes));
-            }
-        }
+        let rows = ee_base::util::strings::read_language_strings(&language.join(tag)).unwrap();
+        let mut host = RealAuditHost { strings: Some(rows.into_iter().map(|(id, text)| (id as u32, text)).collect()) };
+        let lobby_texts = crate::lobby::strings::load_lobby(language, tag);
         let lobby = |r: &str, n: &str| lobby_texts.get(r, n).map(str::to_owned).or_else(|| lobby_lookup(r, n));
         let mut a = Auditor::new(&host_fonts);
         audit_every_screen(&mut host, &lobby, &mut a, sim_world);
@@ -1057,7 +1033,13 @@ fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
                 chars.insert(ch);
             }
         }
-        assert!(screens.len() >= 20, "{locale:?}: CJK text on only {} screens: {screens:?}", screens.len());
+        // Check lobby coverage independently of the game strings.
+        let lobby_screens = ["lan_lobby", "lobby_dialogs", "lobby_internet", "lobby_staging"];
+        for screen in lobby_screens {
+            assert!(screens.contains(screen), "{locale:?}: {screen}");
+        }
+        let game_count = screens.iter().filter(|s| !lobby_screens.contains(&s.as_str())).count();
+        assert!(game_count >= 19, "{locale:?}: CJK text on only {game_count} game screens: {screens:?}");
         for ch in &chars {
             let face = ee_iced::face_covering(*ch);
             assert!(

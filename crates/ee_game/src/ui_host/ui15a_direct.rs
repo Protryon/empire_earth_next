@@ -22,7 +22,6 @@ use crate::gamecpp::global_objects::{self as gobj};
 use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, net, options, persist_save, records as r, server_direct, startup, wstr};
 use crate::hud::main_form_ffi;
-use crate::hud::main_form_fields::with_objects;
 use crate::menu::form_managers::with_sci;
 use crate::preload_media;
 use crate::ui_host::fs_direct;
@@ -1189,7 +1188,7 @@ pub(crate) fn mf_info_load_sound(call: &FormCallHead, sample: EeScreensShimULong
 
 pub(crate) fn mf_scroll_set_edges(call: &FormCallHead, left: f32, top: f32, right: f32, bottom: f32) {
     let form = call.o.mForm;
-    let Some(scroll) = with_objects(form, |o| o.mScroll.handle()) else { return };
+    let Some(scroll) = crate::hud::main_form_fields::with_scroll(form, |slot| slot.handle()) else { return };
     if scroll != 0 {
         ga_set_edges(scroll, left, top, right, bottom);
     }

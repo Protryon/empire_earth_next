@@ -44,7 +44,7 @@ python3 -I tools/classic_ai/copper.py "$bank" --seconds 6000 --seeds 48 54 57 63
 Prepare overlays from the checkout root. Only replacement modules are copied. To test changes together, pass their names in order after the output path. Use a new output directory for each overlay.
 
 ```sh
-for p in retry queued allowed garrison_only paid mine safe_mine metals fast_metals probe metal_budget metal_surplus metal_hold stats; do
+for p in retry queued unfiltered garrison_only paid mine safe_mine metals fast_metals probe metal_budget metal_surplus metal_hold stats; do
     tools/classic_ai/overnight/prepare.sh "build/sim/ideas/$p" "$p"
 done
 lua tools/classic_ai/pilots/check.lua build/sim/ideas
@@ -177,24 +177,16 @@ for p in 2 3; do
 done
 ```
 
-To repeat the joint trial, prepare the mining overlay first and then apply the permission patch. Use the same bank for both short trials and their extension.
+From Copper onward Classic checks the live permission before trying a storage upgrade. A busy node stays in the queue. The AI can try another technology immediately and buy the upgrade as soon as the node is available. Prehistoric and Stone keep their previous code path.
 
-```sh
-tools/classic_ai/overnight/prepare.sh build/sim/ideas/both metal_hold allowed
-python3 -I tools/classic_ai/screen.py "$bank" --minutes 45 --seeds 54 57 \
-    --candidate allowed=build/sim/ideas/allowed/classic_lua
-python3 -I tools/classic_ai/screen.py "$bank" --minutes 45 --seeds 54 63 \
-    --candidate metal_hold_allowed=build/sim/ideas/both/classic_lua
-python3 -I tools/classic_ai/screen.py "$bank" --minutes 45 --seeds 48 54 57 63 \
-    --extend 45m-54-57 --extend 45m-54-63 \
-    --candidate allowed=build/sim/ideas/allowed/classic_lua \
-    --candidate metal_hold_allowed=build/sim/ideas/both/classic_lua
-```
+To compare the former behavior on a fresh bank, run `--candidate unfiltered=build/sim/ideas/unfiltered/classic_lua`. The historical experiments below used the opposite direction. To reproduce them, use the scripts and control from commit `903de14d10`, with the `allowed` and `metal_hold allowed` overlays.
 
 With only the permission check, the first four games went from 27,316 refused storage orders after the acting player's Copper to zero. All 31,532 accepted commands, including times, and 12,348 communication ticks matched the controls. The combined trial on 54 and 63 gave the same economic and military results as Metal Hold.
 
 The four-opening comparison reused 11 completed games and played nine in 307 seconds. In the eight permission-only games, all 64,840 accepted orders and 24,694 ticks matched. Refusals from the seat's recorded Copper time fell from 36,106 to zero. Total refusals fell from 41,960 to 5,851. Three extra skipped orders on 54 p3 and 57 p2 fall just before the recorded epoch timestamp. Lua already saw Copper during that communication tick. In the eight combined games every accepted command and tick matched Metal Hold alone.
 
+On two fresh Bronze checkpoints (54 and 57, both seats), ten minutes of play matched all 2,748 ticks and all 8,562 accepted orders. The new check eliminated 7,915 refused orders in those four games.
+
 ### Finalist
 
-The 24 short comparisons cover 15 policies or combinations and 96 distinct candidate games. The position table includes 28 reused pairs. Treat each seed as one opening throughout. The only finalist is **Metal Hold with Allowed**. Test both seats on unused seeds 80–95 using the [150-minute procedure](CLASSIC_AI_CAMPAIGN.md#primary-benchmark-from-a-played-opening), the `both/classic_lua` overlay above and `--name metal_hold_allowed`. Check wins, losses, complete collapses, citizen losses, military strength and economic production before the exchange score. Look for gains that survive dropping the best seed. A small short-run gain alone cannot justify changing the default.
+The 24 short comparisons cover 15 policies or combinations and 96 distinct candidate games. The position table includes 28 reused pairs. Treat each seed as one opening throughout. The only finalist is **Metal Hold with Allowed**. Test both seats on unused seeds 80–95 using the [150-minute procedure](CLASSIC_AI_CAMPAIGN.md#primary-benchmark-from-a-played-opening), the former `metal_hold allowed` overlay and `--name metal_hold_allowed`. Check wins, losses, complete collapses, citizen losses, military strength and economic production before the exchange score. Look for gains that survive dropping the best seed. A small short-run gain alone cannot justify changing the default.

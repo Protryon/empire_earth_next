@@ -11,7 +11,7 @@ use iced_core::{alignment, Border, Color, ContentFit, Length, Rectangle, Size};
 use iced_widget::{button, image, mouse_area, row, Space, Stack};
 
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::lobby::lobby_form::{
     LobbyCall, LobbyHost, LobbyText, EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME,
@@ -188,6 +188,9 @@ pub const OPTION_COMBOS: [ComboSpec; 10] = [
         box_rect: [785.0, 220.0, 994.0, 240.0],
     },
 ];
+
+/// The Game Options check box's bitmap (`Checkbox`: the toolkit's 20 px column) on the 1024 x 768 form.
+pub(crate) const CHECK_BOX_PX: f32 = 20.0;
 
 /// Metadata for one Game Options checkbox (in toolkit control order).
 #[derive(Clone, Copy, Debug)]
@@ -879,6 +882,15 @@ impl RandomMap {
         self.assets.fonts.of(FORM_RANDOM_MAP, control)
     }
 
+    /// Game Options check box `i`'s label at `size`: beside the box as the screen draws it (`CHECK_BOX_PX` scaled by
+    /// the window's width), so a window wider than the form's 1024 px does not draw the box under the label.
+    pub(crate) fn check_label(&self, tk: &TextLayout<'_>, i: usize, size: Size) -> Option<ee_iced::PlacedText> {
+        let (spec, check) = (OPTION_CHECKS.get(i)?, self.snapshot.checks.get(i)?);
+        let sx = size.width / DESIGN.width;
+        let rect = theme::scale_rect(spec.rect, size);
+        tk.toggle(&check.label, rect, self.font(spec.control), 0.0, ToggleBox::column(sx), Color::WHITE)
+    }
+
     /// The screen laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
@@ -1114,11 +1126,11 @@ impl RandomMap {
             let content = Stack::new()
                 .push(
                     image(icon)
-                        .width(Length::Fixed(20.0 * sx))
-                        .height(Length::Fixed(20.0 * sy))
+                        .width(Length::Fixed(CHECK_BOX_PX * sx))
+                        .height(Length::Fixed(CHECK_BOX_PX * sy))
                         .content_fit(ContentFit::Fill),
                 )
-                .push(placed(tk.toggle(&check.label, r, self.font(spec.control), 0.0, false, Color::WHITE)));
+                .push(placed(self.check_label(&tk, i, size)));
             let btn = button(content)
                 .on_press(Message::ToggleCheck(i))
                 .padding(0)

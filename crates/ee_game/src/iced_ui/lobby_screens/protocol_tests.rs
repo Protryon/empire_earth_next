@@ -88,7 +88,8 @@ fn signed_in() -> FakeBackend {
 }
 
 fn lobby(b: FakeBackend) -> ProtocolLobby<FakeBackend> {
-    let mut l = ProtocolLobby::new(b, "en", |r: &str, n: &str| match (r, n) {
+    let mut l = ProtocolLobby::new(b, |r: &str, n: &str| match (r, n) {
+        ("Service", _) => crate::lobby::strings::strings().get(r, n).map(str::to_owned),
         ("RoutingLogic", "Error") => Some("Error.".to_owned()),
         ("LobbyGameStatus", "GameFull") => Some("The game is full.".to_owned()),
         _ => None,

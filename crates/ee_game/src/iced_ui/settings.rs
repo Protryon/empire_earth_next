@@ -4,12 +4,13 @@
 //! State changes are synced to the settings model and dispatched through `menu::settings_form`
 //! (`SettingsHost`), so OK/Cancel/Reset Defaults and live audio/video changes behave identically to the toolkit form.
 
+use ee_base::util::strings;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
 use iced_core::{Color, Length, Size};
 use iced_widget::{container, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
 use crate::menu::settings_form::SettingsHost;
@@ -141,6 +142,7 @@ pub enum Message {
     MuteInBackground(bool),
     OutputDevice(usize),
     // Interface tab
+    Language(usize),
     SideScroll(i32),
     GrabScroll(i32),
     ZoomOut(usize),
@@ -634,6 +636,9 @@ pub struct SettingsScreen {
     texts: Texts,
     tab: Tab,
     state: InitialState,
+    language: usize,
+    saved_language: usize,
+    save_failed: bool,
     help: Option<String>,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
@@ -690,10 +695,24 @@ impl SettingsScreen {
 
     pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
         let state = texts.initial.clone();
-        SettingsScreen { assets, tab: texts.tab, texts, state, help: None, fonts: FontCache::default() }
+        let language = strings::preferred_language();
+        SettingsScreen {
+            language,
+            saved_language: language,
+            save_failed: false,
+            assets,
+            tab: texts.tab,
+            texts,
+            state,
+            help: None,
+            fonts: FontCache::default(),
+        }
     }
 
     pub fn set_texts(&mut self, texts: Texts) {
+        self.language = strings::preferred_language();
+        self.saved_language = self.language;
+        self.save_failed = false;
         self.state = texts.initial.clone();
         self.tab = texts.tab;
         self.texts = texts;
@@ -738,8 +757,27 @@ impl SettingsScreen {
                 };
                 Action::new(control, Click)
             }
-            Message::Ok => Action::new(CTL_OK, Click),
-            Message::Cancel => Action::new(CTL_CANCEL, Click),
+            Message::Language(index) => {
+                if index < strings::languages().len() {
+                    self.language = index;
+                    self.save_failed = false;
+                }
+                return None;
+            }
+            Message::Ok => {
+                if self.language != self.saved_language && !strings::save_language(self.language) {
+                    self.save_failed = true;
+                    self.tab = Tab::Interface;
+                    return None;
+                }
+                self.saved_language = self.language;
+                Action::new(CTL_OK, Click)
+            }
+            Message::Cancel => {
+                self.language = self.saved_language;
+                self.save_failed = false;
+                Action::new(CTL_CANCEL, Click)
+            }
             Message::RestoreDefaults => Action::new(CTL_RESTORE_DEFAULTS, Click),
             Message::Hover(h) => {
                 self.help = h.filter(|s| !s.is_empty());
@@ -975,7 +1013,7 @@ impl SettingsScreen {
                     px(RECT_VIDEO_TAB),
                     self.font(1),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Video))
@@ -990,7 +1028,7 @@ impl SettingsScreen {
                     px(RECT_AUDIO_TAB),
                     self.font(2),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Audio))
@@ -1005,7 +1043,7 @@ impl SettingsScreen {
                     px(RECT_INTERFACE_TAB),
                     self.font(3),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Interface))
@@ -1070,6 +1108,8 @@ impl SettingsScreen {
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
         let tk = self.text_layout(size);
+        // the check boxes and radio buttons draw their 20 px column at the window's height scale
+        let sy = size.height / DESIGN.height;
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
         let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
             match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
@@ -1238,7 +1278,7 @@ impl SettingsScreen {
                         px([590.0, 341.0, 800.0, 361.0]),
                         self.font(13),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::ShowBlood(!self.state.show_blood))
@@ -1284,7 +1324,7 @@ impl SettingsScreen {
                         px([320.0, y0, 500.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::ModelDetail(lvl))
@@ -1311,7 +1351,7 @@ impl SettingsScreen {
                         px([590.0, y0, 780.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::EffectDetail(lvl))
@@ -1329,7 +1369,7 @@ impl SettingsScreen {
                     px([590.0, 590.0, 780.0, 610.0]),
                     self.font(86),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::Shadows(!self.state.shadows))
@@ -1344,7 +1384,7 @@ impl SettingsScreen {
                     px([590.0, 620.0, 780.0, 640.0]),
                     self.font(87),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::Clouds(!self.state.clouds))
@@ -1364,7 +1404,7 @@ impl SettingsScreen {
                 px([590.0, 650.0, 780.0, 670.0]),
                 self.font(110),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::BattlefieldAmbients(!self.state.battlefield_ambients))
@@ -1448,7 +1488,7 @@ impl SettingsScreen {
                         px([552.0, y0, 772.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::MusicQuality(q))
@@ -1560,7 +1600,7 @@ impl SettingsScreen {
                 px([552.0, 383.0, 772.0, 403.0]),
                 self.font(66),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::AmbientSounds(!self.state.ambient_sounds))
@@ -1580,7 +1620,7 @@ impl SettingsScreen {
                 px([552.0, 410.0, 772.0, 430.0]),
                 self.font(122),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::MuteInBackground(!self.state.mute_in_background))
@@ -1622,6 +1662,8 @@ impl SettingsScreen {
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
         let tk = self.text_layout(size);
+        // the check boxes and radio buttons draw their 20 px column at the window's height scale
+        let sy = size.height / DESIGN.height;
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
         let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
             match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
@@ -1758,7 +1800,7 @@ impl SettingsScreen {
                     px([552.0, 210.0, 772.0, 230.0]),
                     self.font(53),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::RightHanded(true))
@@ -1773,7 +1815,7 @@ impl SettingsScreen {
                     px([552.0, 240.0, 772.0, 260.0]),
                     self.font(54),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::RightHanded(false))
@@ -1830,6 +1872,39 @@ impl SettingsScreen {
             num_box(self.state.autosave_count.to_string(), 95, [625.0, 420.0, 675.0, 440.0]),
             [625.0, 420.0, 675.0, 440.0],
         ));
+
+        // Only the active CJK region's fonts are loaded. Use the Latin name for other regions.
+        let active = strings::active_language();
+        let names: Vec<_> = strings::languages()
+            .iter()
+            .enumerate()
+            .map(|(i, lang)| {
+                if i != active {
+                    if let Some(name) = &lang.english_name {
+                        return name.clone();
+                    }
+                }
+                lang.name.clone()
+            })
+            .collect();
+        let title = [253.0, 465.0, 772.0, 491.0];
+        layers.push(place(
+            tk_label(strings::resource_string(33181).unwrap_or_default(), 90, Align::Center, title),
+            title,
+        ));
+        let rect = [382.0, 494.0, 642.0, 517.0];
+        let label = tk.combo(&names[self.language], px(rect), self.font(118), 2.0, Color::WHITE);
+        layers.push(place(
+            SkinnedCombo::new(combo_skin.clone(), "language", names, self.language, Message::Language)
+                .placed_label(label)
+                .into(),
+            rect,
+        ));
+        if self.save_failed || self.language != active {
+            let note = [173.0, 526.0, 851.0, 556.0];
+            let text = strings::resource_string(if self.save_failed { 33183 } else { 33182 }).unwrap_or_default();
+            layers.push(place(tk_label(text, 90, Align::Center, note), note));
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use iced_core::{Border, Color, Length, Size};
 use iced_widget::{container, text_input, Space, Stack};
 
 use super::theme::{self, DESIGN};
-use super::toolkit_text::{Align, FontCache, TextLayout};
+use super::toolkit_text::{Align, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::menu::chat::{
     ChatHost, ChatOp, ChatText, EE_SCREENS_CH_ESCAPE, EE_SCREENS_CH_SEND, EE_SCREENS_CH_SEND_TYPE_ALL,
@@ -330,8 +330,14 @@ impl ChatInputDialog {
                 let rr = theme::scale_frac_rect(RECT_RADIOS[recipient.index()], size);
                 let checked = self.snapshot.recipient == recipient;
                 let label = self.snapshot.radio_labels[recipient.index()].clone();
-                let placed_label =
-                    tk.toggle(&label, rr, fonts.of(FORM_CHAT_INPUT, recipient.control()), 0.0, false, Color::WHITE);
+                let placed_label = tk.toggle(
+                    &label,
+                    rr,
+                    fonts.of(FORM_CHAT_INPUT, recipient.control()),
+                    0.0,
+                    ToggleBox::Column(20.0),
+                    Color::WHITE,
+                );
                 let toggle = SkinnedToggle::new(radio_skin.clone(), recipient.key(), label, checked)
                     .placed_label(placed_label)
                     .on_press(Message::SelectRecipient(recipient));

@@ -22,7 +22,7 @@ use super::super::{lobby_dialogs, lobby_internet as wi, lobby_staging as ws};
 use super::backend::{Chat, Connection, HostGame, LobbyAction, LobbyBackend, LobbyNotice, LobbyState, ShareRefusal};
 use super::problem;
 
-/// port: "Lock Difficulty" (Language.rc; the lobby's resources name no such option).
+/// port: "Lock Difficulty" (game catalog; the lobby has no such option).
 const IDS_LOCK_DIFFICULTY: u16 = 33179;
 
 /// The service's ids as the screens' numbers: index + 1 (0 is no one).
@@ -105,7 +105,6 @@ pub struct ProtocolLobby<B> {
     dialog: Option<Dialog>,
     /// the lobby strings (resource, name) and the translation's folder name, for the problem texts
     lookup: Box<Lookup>,
-    language: String,
     users: Ids,
     rooms: Ids,
     games: Ids,
@@ -120,14 +119,13 @@ pub struct ProtocolLobby<B> {
 }
 
 impl<B: LobbyBackend> ProtocolLobby<B> {
-    pub fn new(backend: B, language: &str, lookup: impl Fn(&str, &str) -> Option<String> + Send + 'static) -> Self {
+    pub fn new(backend: B, lookup: impl Fn(&str, &str) -> Option<String> + Send + 'static) -> Self {
         ProtocolLobby {
             backend,
             view: wi::LobbySubView::Login,
             pending: None,
             dialog: None,
             lookup: Box::new(lookup),
-            language: language.to_owned(),
             users: Ids::default(),
             rooms: Ids::default(),
             games: Ids::default(),
@@ -170,7 +168,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
 
     /// The text of `code`.
     pub fn problem_text(&self, code: ProblemCode) -> String {
-        problem::text(code, &self.language, &self.lookup)
+        problem::text(code, &self.lookup)
     }
 
     fn show_problem(&mut self, code: ProblemCode) {
@@ -219,7 +217,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
 
     /// The Internet screen's model, its texts the lobby's (`texts`).
     pub fn internet_snapshot(&mut self, mut texts: wi::Texts) -> wi::Snapshot {
-        problem::service_hints(&self.language, &mut texts);
+        problem::service_hints(&self.lookup, &mut texts);
         let view = self.view;
         let state = self.backend.state().clone();
         let me = state.me().cloned();
@@ -618,14 +616,10 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
                 strings::fill(&get("EELobbyInterface", "PlayerNotInGame"), &[&player]),
             ),
             ShareRefusal::Seats(game_files::SeatError::TooMany(count)) => {
-                (strings::SCENARIO_TOO_SMALL.get(&self.language), game_files::too_many_players_text(count))
+                (get("Service", "TooManyPlayers"), game_files::too_many_players_text(count))
             }
-            ShareRefusal::RoomChanged => {
-                (strings::FILE_NOT_SHARED.get(&self.language), strings::ROOM_CHANGED_WHILE_SHARING.get(&self.language))
-            }
-            ShareRefusal::Problem { code, .. } => {
-                (strings::FILE_NOT_SHARED.get(&self.language), self.problem_text(code))
-            }
+            ShareRefusal::RoomChanged => (get("Service", "FileNotShared"), get("Service", "RoomChanged")),
+            ShareRefusal::Problem { code, .. } => (get("Service", "FileNotShared"), self.problem_text(code)),
         };
         self.dialog = Some(Dialog::Message { title, text });
     }
@@ -767,7 +761,7 @@ impl<B: LobbyBackend> ProtocolLobby<B> {
             .collect();
         let me_number = me.as_ref().map_or(0, |id| client_number(self.users.number(id)));
         let file_transfer = self.file_transfer(staging, me.as_ref(), &state);
-        // port: "Lock Difficulty" (Language.rc; the lobby's resources name no such option)
+        // port: "Lock Difficulty" (game catalog; the lobby has no such option)
         let mut texts = texts;
         if texts.lock_difficulty.is_empty() {
             texts.lock_difficulty =
