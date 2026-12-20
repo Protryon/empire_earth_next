@@ -10,6 +10,7 @@ use crate::gfx::raster::{EeGfxTexture, LogRaster};
 struct Host {
     calls: Vec<String>,
     farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
+    installed: Option<ee_sim::world::unit::ModelVolumes>,
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     unit: EeGfxFarmUnit,
     drop_site: Option<(i32, i32)>,
@@ -22,6 +23,7 @@ impl Default for Host {
         Host {
             calls: Vec::new(),
             farm: None,
+            installed: None,
             session: ee_sim::world::game_hooks::SharedWorld::default().effect_resources().clone(),
             unit: EeGfxFarmUnit { tile_x: 10, tile_y: 20, tile_size: 2, built: false, cloaked: 0 },
             drop_site: None,
@@ -101,6 +103,7 @@ impl Effect3DHost for Host {
         f(&mut self.farm, &self.session)
     }
     fn install_farm(&mut self, volumes: Option<ee_sim::world::unit::ModelVolumes>) {
+        self.installed = volumes;
         self.calls.push(format!("scaled {:?}", volumes.map(|v| v.radius)));
     }
 }
@@ -305,9 +308,9 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         let op = EeGfxEffect3DOp::Step;
         assert_eq!(x.drawn(op.draws(), |l| effect3d(op, r, &g, h, l)), OK);
     }
-    fn points(r: &EeGfxEffectRecord, h: &mut Host, x: &LogRaster) -> Vec<Ge3DPoint> {
+    fn points(r: &EeGfxEffectRecord, h: &Host, x: &LogRaster) -> Vec<Ge3DPoint> {
         let store = &h.session.collision;
-        let root = h.farm.as_mut().unwrap().volumes(store).collision_model;
+        let root = h.installed.expect("collision must be installed before the first tick").collision_model;
         let child = store.with_model(root, |m| m.sub_models[0]).unwrap();
         let collision = store.with_model(child, |m| m.vertex_arrays[0].clone()).unwrap();
         assert_eq!(collision, x.model(x.sub(r.farm.ground, 0)).points);
@@ -333,7 +336,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         assert_eq!(call(EeGfxEffect3DOp::Repair, &mut back, &mut other, &mut y), OK);
         for _ in 0..5 {
             assert_eq!(back.farm.sway, r.farm.sway);
-            assert_eq!(points(&r, &mut h, &x), points(&back, &mut other, &y));
+            assert_eq!(points(&r, &h, &x), points(&back, &other, &y));
             step(&mut r, &mut h, &mut x);
             step(&mut back, &mut other, &mut y);
         }

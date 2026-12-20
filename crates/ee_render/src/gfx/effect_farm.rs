@@ -446,18 +446,18 @@ pub fn farm_effect<H: Effect3DHost>(
             // The next shot can reach this field before the next sway step.
             // Restore the existing pose without advancing the clock.
             let a = f(r);
-            if built && a.sway.frame.is_some() {
-                let crops = x.sub_model(a.ground, 0);
-                let field = field(a, &u);
-                let volumes = h.with_farm(|geometry, session| {
-                    let geometry = geometry.as_mut()?;
+            let volumes = h.with_farm(|geometry, session| {
+                let geometry = geometry.as_mut()?;
+                if built && a.sway.frame.is_some() {
+                    let crops = x.sub_model(a.ground, 0);
+                    let field = field(a, &u);
                     let circle = session.farm_sway.get_or_init(|| farm::SwayCircle::new(size, g.param3));
                     geometry.apply_sway(circle, &a.sway, &field, |i, point| x.set_vertex_point(crops, i, &point));
                     x.model_bounds(crops);
-                    Some(geometry.volumes(&session.collision))
-                });
-                h.install_farm(volumes);
-            }
+                }
+                Some(geometry.volumes(&session.collision))
+            });
+            h.install_farm(volumes);
             result
         }
         // 0x4f02e7: the draw copies refreshed, queue 0, the draw's reads of the unit
