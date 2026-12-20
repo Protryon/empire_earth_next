@@ -58,7 +58,7 @@ for policy in "$@"; do
                 apply_policy "$patches/pilots/metal_hold.patch"
             fi
             ;;
-        retry|garrison_only|paid|mine|metals|stats|queued|probe|unfiltered|copper_only|worker_room|small_raid)
+        retry|garrison_only|paid|mine|metals|stats|queued|probe|unfiltered|copper_only|worker_room|small_raid|recheck_site|tower_fire)
             apply_policy "$patches/pilots/$policy.patch"
             ;;
         shortage|drops|budget|reserve|flank|timber|cohort|buffer)

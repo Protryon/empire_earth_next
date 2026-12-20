@@ -241,3 +241,27 @@ All nine accepted storage purchases survived. An unavailable node stays queued w
 The separate `small_raid` trial used the Medium positions. At Stone or later an arrived pool of 8–15 could send four to six troops to a reachable gathering site, retaining at least half the pool. It required zero local threat and no worker hit within 45 seconds. It rejected a fallback to the enemy town. Ordinary raids at 16 or more remained available. Six small parties left across four games.
 
 The trial lost 122 citizens against 139 in control, but enemy losses fell from 139 to 93. Income fell 2,254 and relative resources fell 2,747 despite +2,420 military exchange and +28,058 strength. Only one seat reached Bronze in either branch and did so 106.8 seconds sooner. Seed 48 p2 alone accounted for 49 fewer enemy deaths. Sending too few troops can cost the next large raid. Keep this pilot out of the default and measure the next launch and target reached in follow-ups.
+
+### Worker safety before Bronze
+
+A playtest showed repeated rejected settlement orders and workers fighting raiders under towers. I tested these separately in the two timing windows above, changing one seat at a time. The Medium bank used the updated storage check at `3954019100`. The Hard bank used `8be53381c7`. The release simulator was `755619279942`. Each row sums four candidate seats minus their controls. A negative value in the deaths column means more surviving workers, all else equal.
+
+| Policy | Window | Worker deaths | Income | Economy | Army strength | Military exchange | Net advantage |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Drop stale sites | Medium 30–65 | −23 | +891 | −3,613 | −13,140 | −2,530 | −4,444 |
+| Count tower fire only | Medium 30–65 | −65 | +5,124 | +5,292 | +7,635 | −2,190 | +10,491 |
+| Count tower fire only | Hard 1–55 | −23 | +1,591 | +5,502 | +5,021 | +960 | +4,717 |
+
+* `recheck_site` retires a fixed settlement order and reverses its resource demand when the game refuses the tile. On the playtest seed this cost another 19 and 3 workers in the two seats. The benefit came from a single other position. Leave this out.
+* `tower_fire` counts the tower's attack when deciding whether nearby workers should fight, excluding tower health from the health available to absorb hits on workers. Both Medium seeds lost fewer workers. Opponent army strength was up 88,636 in total. On Hard only two seats changed. Keep this as an experiment pending more positions and longer survival checks.
+
+All twelve games reached the time limit. The [summary](classic_militia.csv) and [seat data](classic_militia.positions.csv) include both sides. These are standard AI seats with a simulated observer. For the player's actual slot, civilization and low-resource start see [Classic in a playtest seat](CLASSIC_LOCAL_DUEL.md).
+
+```sh
+tools/classic_ai/overnight/prepare.sh "$trial/site" recheck_site
+tools/classic_ai/overnight/prepare.sh "$trial/fire" tower_fire
+lua tools/classic_ai/pilots/site_tests.lua "$trial/site"
+lua tools/classic_ai/pilots/tower_fire_tests.lua "$trial/fire"
+```
+
+Use the corresponding bank settings above with the prepared `classic_lua` folders as candidates. Use a fresh bank for each baseline revision.
