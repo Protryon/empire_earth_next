@@ -114,15 +114,21 @@ pub(super) fn near_fleet_waypoint(world: &crate::World, handle: u64, unit: &crat
 
 // A clipped search can end on the last navigable row. Look for a
 // complete, short escape around the edge. Never install a partial route.
-fn edge_route(start: [i32; 2], end: [i32; 2], mut open: impl FnMut([i32; 2]) -> bool) -> Option<Vec<[i32; 2]>> {
+fn edge_route(
+    start: [i32; 2],
+    end: [i32; 2],
+    tolerance: u32,
+    mut open: impl FnMut([i32; 2]) -> bool,
+) -> Option<Vec<[i32; 2]>> {
     use std::cmp::Reverse;
     use std::collections::{BTreeMap, BinaryHeap};
+    let gap = |[x, y]: [i32; 2]| x.abs_diff(end[0]) + y.abs_diff(end[1]);
     let mut parents = BTreeMap::from([(start, start)]);
-    let mut queue = BinaryHeap::from([Reverse((0, start))]);
-    while let Some(Reverse((_, [x, y]))) = queue.pop() {
-        if [x, y] == end {
+    let mut queue = BinaryHeap::from([Reverse((gap(start), start))]);
+    while let Some(Reverse((remaining, [x, y]))) = queue.pop() {
+        if remaining <= tolerance {
             let mut path = vec![];
-            let mut cur = end;
+            let mut cur = [x, y];
             while cur != start {
                 path.push(cur);
                 cur = parents[&cur];
@@ -136,8 +142,7 @@ fn edge_route(start: [i32; 2], end: [i32; 2], mut open: impl FnMut([i32; 2]) -> 
         for next in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
             if !parents.contains_key(&next) && open(next) {
                 parents.insert(next, [x, y]);
-                let d = next[0].abs_diff(end[0]) + next[1].abs_diff(end[1]);
-                queue.push(Reverse((d, next)));
+                queue.push(Reverse((gap(next), next)));
             }
         }
     }
@@ -587,7 +592,8 @@ impl UnitStep<'_> {
         let u = self.world.units().get(self.key?)?;
         u.complex.mActiveGroup?;
         let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
-        if !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+        let domain = view.class_in(self.world)?.domains();
+        if !matches!(domain, EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
             || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
         {
             return None;
@@ -600,7 +606,18 @@ impl UnitStep<'_> {
             return None;
         }
         let map = self.world.map()?;
-        let path = edge_route(start, [tx, ty], |[x, y]| {
+        // A ship already at rest can drift into a teammate's assigned tile.
+        // Recover a distant approach up to a free cardinal neighbour. Keep
+        // the original goal and the exact berth check for close manoeuvres.
+        let teammate = |&id: &u64| {
+            let Some(peer) = self.world.units().get_by_handle(id) else { return false };
+            peer.rts.mPlayer.is_some()
+                && peer.rts.mPlayer == u.rts.mPlayer
+                && peer.complex.mIsCollidable != 0
+                && peer.unit.mUnitClass.and_then(|c| self.world.class(c)).is_some_and(|c| c.fields.mDomains == domain)
+        };
+        let occupied = distance > 3 && map.tile(tx.into(), ty.into()).is_some_and(|t| t.units().iter().any(teammate));
+        let path = edge_route(start, [tx, ty], u32::from(occupied), |[x, y]| {
             !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
                 && map.tile(x.into(), y.into()).is_some_and(|t| {
                     t.units().iter().all(|&id| {
@@ -618,7 +635,9 @@ impl UnitStep<'_> {
         }
         let mut points: Vec<_> =
             path.into_iter().map(|[x, y]| [x as f32 + 0.5, y as f32 + 0.5, goal.location[2]]).collect();
-        *points.last_mut()? = goal.location;
+        if !occupied {
+            *points.last_mut()? = goal.location;
+        }
         Some(thin_path(&points, 4))
     }
 
@@ -698,7 +717,7 @@ impl UnitStep<'_> {
         // Preserve the approach up to the last navigable tile. The
         // remainder of a group path can be clipped before the ship
         // reaches that tile, so do not wait for a second order.
-        let route = edge_route([wx, wy], [tx, ty], open)?;
+        let route = edge_route([wx, wy], [tx, ty], 0, open)?;
         let mut points: Vec<_> = route.into_iter().map(|[x, y]| [x as f32 + 0.5, y as f32 + 0.5, at[2]]).collect();
         *points.last_mut()? = at;
         let mut tail = thin_path(&points, 4);
