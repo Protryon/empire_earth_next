@@ -85,7 +85,25 @@ pub fn activate_mixer() -> i32 {
     } else {
         crate::mixer::device::Output::Device
     };
-    let rate = crate::mixer::device::open(&name, output, |buf| mixer().mix(buf));
+    let stats = crate::sound::managerobj::sound_stats();
+    let mut frames = 0usize;
+    let rate = crate::mixer::device::open(&name, output, move |buf| {
+        mixer().mix(buf);
+        if stats {
+            frames += buf.len() / 2;
+            if frames >= mixer().output_rate().max(1) as usize {
+                frames = 0;
+                let s = mixer().take_stats();
+                eprintln!(
+                    "mixer: {} playing at most, peak {:.2} -> {:.2}, {:.0}% of frames limited",
+                    s.most_playing,
+                    s.peak_in,
+                    s.peak_out,
+                    100.0 * s.limited_frames as f64 / s.frames.max(1) as f64
+                );
+            }
+        }
+    });
     mixer().activated(rate);
     plugin::SPIM_OK
 }

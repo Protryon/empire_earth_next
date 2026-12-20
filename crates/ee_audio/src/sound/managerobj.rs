@@ -358,6 +358,13 @@ fn destroy(m: SoundManagerId) {
     }
 }
 
+/// `EE_SOUND_STATS` set: the scavenger and the mixer log the channels, the plays and the output levels once a
+/// second.
+pub fn sound_stats() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("EE_SOUND_STATS").is_some_and(|v| !v.is_empty() && v != "0"))
+}
+
 /// The scavenger thread: every second retires finished or silent channels, detaches the samples of silent paused
 /// instances and restarts the loudest paused instances on free channels; the one-shot sounds are updated every turn.
 fn scavenger(m: &Arc<EeSoundManager>) {
@@ -380,7 +387,23 @@ fn scavenger(m: &Arc<EeSoundManager>) {
             }
             sys::WaitAny::TimedOut => {
                 let muted = m.muted.load(Ordering::SeqCst);
-                m.locked(|s, h| s.scavenge(h, muted));
+                m.locked(|s, h| {
+                    s.scavenge(h, muted);
+                    if sound_stats() {
+                        let p = s.take_stats();
+                        eprintln!(
+                            "sound: {}/{} channels busy, {} paused; plays: {} started ({} on a taken channel), {} \
+                             queued, {} dropped",
+                            s.busy_channels(),
+                            s.available_channels,
+                            s.paused.len(),
+                            p.started,
+                            p.took_channel,
+                            p.queued,
+                            p.dropped
+                        );
+                    }
+                });
                 sys::sleep(1);
             }
             sys::WaitAny::Failed => {}
