@@ -514,3 +514,42 @@ fn world_gestures_keep_capture_across_panel_edges_until_release_or_cancel() {
     model.command_drag.cancel();
     assert!(!model.world_capture());
 }
+
+/// The playtest's "Tower - Primitive" showed its attack and range icons without their numbers: `Fill` hides the
+/// nine attribute labels and shows only the buttons, whose `CopyData` draws the bound cost label.
+#[test]
+fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
+    use crate::hud::status_box::EE_SCREENS_BOX_CTL_LABEL;
+    use crate::iced_ui::hud::*;
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
+    let mut model = HudModel::default();
+    // `Fill`: every icon and label hidden, then attack (icon 0) and range (icon 1) shown and bound to labels 0, 1.
+    for i in 0..CTL_STAT_COUNT as i64 {
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::Visible(false));
+        model.write_box(FORM_MAIN_GAME, EE_SCREENS_BOX_CTL_LABEL + i, BoxWrite::Visible(false));
+    }
+    for (i, text) in [(0, "12+0"), (1, "6+0")] {
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::Visible(true));
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::CostLabel(EE_SCREENS_BOX_CTL_LABEL + i));
+        // `Refresh`: "%ld+%ld" as the icon's cost.
+        model.write_box(FORM_MAIN_GAME, i, BoxWrite::Cost(text.into()));
+    }
+    let size = (1024.0, 768.0);
+    for (index, text) in [(CTL_STAT_FIRST, "12+0"), (CTL_STAT_FIRST + 1, "6+0")] {
+        assert!(model.visible(ctl(index)), "label {index}");
+        assert_eq!(model.label(index), Some(text));
+        let [l, t, r, b] = ctl(index).layout_pixels(size);
+        assert!(r - l > 10.0 && b - t > 5.0, "label {index}: {:?}", [l, t, r, b]);
+    }
+    // An unbound label stays hidden; one whose button is hidden again, or a new selection, hides it.
+    assert!(!model.visible(ctl(CTL_STAT_FIRST + 2)));
+    model.write_box(FORM_MAIN_GAME, 1, BoxWrite::Visible(false));
+    assert!(!model.visible(ctl(CTL_STAT_FIRST + 1)));
+    model.write_box(FORM_MAIN_GAME, 0, BoxWrite::Reset);
+    assert!(!model.visible(ctl(CTL_STAT_FIRST)));
+}

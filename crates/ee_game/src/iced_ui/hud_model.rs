@@ -464,7 +464,18 @@ impl HudModel {
             // The hover strip is inserted by HudScreen only while resting on a button.
             return false;
         }
-        self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible) && self.group_enabled(ctl.group)
+        let own = self.shown.get(&ctl.index).copied().unwrap_or(ctl.default_visible);
+        (own || self.drawn_by_its_button(ctl.index)) && self.group_enabled(ctl.group)
+    }
+
+    /// An improvement button draws its cost label with itself (`EEUICUpgradeButton::CopyData`), whatever the
+    /// label's own mode: `Fill` hides the nine attribute labels and shows only the buttons, so a bound label is
+    /// shown while its button is.
+    fn drawn_by_its_button(&self, label: u32) -> bool {
+        self.box_visuals
+            .cost_labels
+            .iter()
+            .any(|(button, &bound)| bound == label && self.shown.get(button).copied().unwrap_or(false))
     }
 
     pub(crate) fn background_visible(&self, bg: &super::hud::BgDef) -> bool {
