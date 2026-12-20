@@ -21,15 +21,15 @@ These commands run locally. The observation contains only the acting AI's numeri
 
 ### Optional service check
 
-Use a private, owner-readable file containing just the token. Pass the path with `--key-file`. Omit that option to use `TYPESAFE_API_KEY` from the reviewing process instead. Leave it out of the checkout, command arguments and simulation environment. The [TypeSafe OpenAPI schema](https://api.typesafe.ai/openapi.json) describes model discovery, the named choice question, probabilities and usage. Review the preview and account costs first. These are the only two commands below that enable networking.
+Use a private, owner-readable file containing just a token issued by TypeSafe for `api.typesafe.ai`. Pass the path with `--key-file`. Omit that option to use `TYPESAFE_API_KEY` from the reviewing process instead. Leave it out of the checkout, command arguments and simulation environment. The [TypeSafe OpenAPI schema](https://api.typesafe.ai/openapi.json) describes model discovery, the named choice question, probabilities and usage. Review the preview and account costs first. These are the only two commands below that enable networking.
 
 ```sh
 python3 -I "$tools/jev.py" models --live --key-file "$HOME/jev.txt"
-python3 -I "$tools/jev.py" choose "$examples/positions.json" --index 0 --model jev-latest \
+python3 -I "$tools/jev.py" choose "$examples/positions.json" --index 0 --model jev-1.16.0 \
     --live --key-file "$HOME/jev.txt" --record "$examples/jev.json"
 ```
 
-Use a model name available to the account. The adapter allows one HTTPS request to the documented host, with a ten-second socket timeout, no redirect following and no retries. A single available action skips the API. Missing credentials, invalid replies and service failures preserve Classic's original plan and record a fallback. A fallback carries no model evidence. The decision log records the request digest, requested and returned model names, selected choice, confidence, distribution, token usage and elapsed time when available. Use a fresh filename for each decision.
+The default for this campaign is [Jev 1.16](https://typesafe.ai/blog/jev-1-16). On December 20 the account listed only `jev-latest` and `jev-preview`. The first alias returned `jev-1.14.0`, while explicitly requesting `jev-1.16.0` returned 1.16. Track the actual version in each grade. The adapter allows one HTTPS request to the documented host, with a ten-second socket timeout, no redirect following and no retries. A single available action skips the API. Missing credentials, invalid replies and service failures preserve Classic's original plan and record a fallback. Offline replay accepts a fallback. Grading rejects it and any automatic choice with only one legal action. The decision log records the request digest, requested and returned model names, selected choice, confidence, distribution, token usage and elapsed time when available. Use a fresh filename for each decision.
 
 ```sh
 python3 -I "$tools/jev.py" replay "$examples/positions.json" --index 0 --record "$examples/jev.json"

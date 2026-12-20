@@ -130,6 +130,19 @@ class StrategyTests(unittest.TestCase):
             self.assertEqual(jev.choose(self.packet, live=True)["source"], "fallback")
             client.return_value.request.assert_called_once()
 
+    def test_pin_concrete_model_and_keep_failed_requests_out_of_grades(self):
+        with patch.object(jev, "call", side_effect=TimeoutError):
+            record = jev.choose(self.packet, live=True)
+        self.assertEqual(record["requested_model"], "jev-1.16.0")
+        self.assertEqual(jev.replay(self.packet, record), "classic")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "positions.json").write_text(json.dumps([self.packet]))
+            (root / "local-key.json").write_text("[]")
+            (root / "result.json").write_text(json.dumps(record))
+            with self.assertRaisesRegex(ValueError, "no decision"):
+                review.grade(root, root / "result.json")
+
     def test_observations_and_applied_action_share_the_decision_tick(self):
         def line(t, text):
             return f"debugstring EE-AI {t} p3 next next.print classic_lua review.{text} | f=0"
