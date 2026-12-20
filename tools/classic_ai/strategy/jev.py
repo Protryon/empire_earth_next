@@ -10,7 +10,8 @@ import re
 import time
 
 HOST = "api.typesafe.ai"
-MODEL = "jev-latest"
+# The alias returned 1.14 during the 1.16 campaign. Keep trials reproducible.
+MODEL = "jev-1.16.0"
 FIELDS = frozenset("""epoch citizens food wood gold iron stone army strength ready ready_strength raid
     press_count press_strength sweep_count sweep_strength threat hurt enemy_epoch seen_army seen_strength seen_workers town_distance town_defense
     exposed_distance exposed_worker""".split())
@@ -175,7 +176,7 @@ def main():
     parser.add_argument("--model", default=MODEL)
     parser.add_argument("--record", type=Path, help="new file for choose, existing file for replay")
     parser.add_argument("--live", action="store_true", help="allow one API request for models or choose")
-    parser.add_argument("--key-file", type=Path, help="read a private file with a single token instead of TYPESAFE_API_KEY")
+    parser.add_argument("--key-file", type=Path, help="private token file issued by TypeSafe for api.typesafe.ai")
     args = parser.parse_args()
     if args.live and args.command not in ("models", "choose"):
         parser.error("only models and choose support --live")
