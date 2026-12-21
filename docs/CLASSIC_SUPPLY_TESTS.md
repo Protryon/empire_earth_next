@@ -47,6 +47,10 @@ Nine trials covered 10,527 simulation ticks. The four observation
 runs (`treeprofile`, `watchroad` and `watchjobs` twice) matched
 all 4,562 checks against the corresponding control.
 
+Use `suite=reserve` for the [emergency recruitment tests](classic_reserve_income.csv).
+They use the same save on 467 as `roads`, through 10,800 seconds.
+`watchpay` only logs opportunities. It matched all 3,158 checks.
+
 ## Compare the right rows
 
 * Join on `seed`, `seat`, `first_sample_ms` and `last_sample_ms`.
@@ -85,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 88 reconstructions matched the original script
+All 91 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -103,6 +107,7 @@ case "$suite" in
     followup) flags=(--supply --fishing); expected=docs/classic_placement_followup.csv ;;
     pursuit) flags=(--supply --fishing); expected=docs/classic_pursuit_trials.csv ;;
     roads) flags=(--supply --fishing); expected=docs/classic_outpost_crews.csv ;;
+    reserve) flags=(--supply --fishing); expected=docs/classic_reserve_income.csv ;;
     *) exit 1 ;;
 esac
 mkdir -p "$replay"/{template,all,normal}
@@ -122,8 +127,9 @@ Each [initial](../tools/classic_ai/pilots/recovery/windows.txt),
 [field](../tools/classic_ai/pilots/recovery/fields.txt),
 [placement](../tools/classic_ai/pilots/recovery/placement.txt),
 [follow-up](../tools/classic_ai/pilots/recovery/followup.txt),
-[pursuit](../tools/classic_ai/pilots/recovery/pursuit.txt)
-or [outpost](../tools/classic_ai/pilots/recovery/roads.txt) row
+[pursuit](../tools/classic_ai/pilots/recovery/pursuit.txt),
+[outpost](../tools/classic_ai/pilots/recovery/roads.txt)
+or [reserve](../tools/classic_ai/pilots/recovery/reserve.txt) row
 specifies the name, script setup, seed, changed seat, save second,
 score limit, capture limit and variants. `original` and `building`
 are the earlier opponents against the opening from `cb46d6fe47`.
@@ -518,3 +524,64 @@ python3 -I tools/classic_ai/land_forces.py "$check/results.csv" --bank "$check/b
     --swap "$check/reverse" > "$check/land.csv"
 cmp docs/classic_militia_land.csv "$check/land.csv"
 ```
+
+## Updating one seat at a time in game three
+
+Use `current_sim` from [Four fresh maps](#four-fresh-maps).
+All four games use the same engine and tables. Seat one uses
+the local player's limits and the default Expansionism and spear
+preset. The second seat has Byzantine Rome. Compare each
+challenger with the old pair before examining the game with
+both players updated. See the [results](CLASSIC_GAME_3.md#replaying-with-the-farm-and-militia-changes).
+
+```bash
+export EE_AI_EXP=deposits,spending
+test3=$(mktemp -d "$PWD/build/sim/playtest3.XXXXXX")
+git archive 41f896ce67 data/ai data/db data/lang tools | tar -x -C "$test3"
+mkdir "$test3/old" "$test3/current"
+git archive 6f249e5364 data/ai/classic_lua | tar -x -C "$test3/old" --strip-components=3
+git archive 6d348ef447 data/ai/classic_lua | tar -x -C "$test3/current" --strip-components=3
+runner3="$test3/tools/classic_ai"
+seed=1323416794
+common3=(--exe "$current_sim" --seed "$seed" --resources high --local-player-limits
+         --opponent-civ "Byzantine Rome")
+old3=("${common3[@]}" --incumbent "$test3/old" --seconds 5460)
+mix3=("${old3[@]}" --candidate "$test3/current")
+python3 -I "$runner3/local_duel.py" "$test3/bank/$seed/control" "${old3[@]}"
+python3 -I "$runner3/local_duel.py" "$test3/bank/$seed/candidate" "${mix3[@]}" --candidate-seat 1
+python3 -I "$runner3/local_duel.py" "$test3/reverse/$seed" "${mix3[@]}" --candidate-seat 2
+python3 -I "$runner3/local_duel.py" "$test3/duel" "${common3[@]}" --incumbent "$test3/current" --seconds 5460
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+    --bank current "$test3/bank" --swap current "$test3/reverse" --seeds "$seed" > "$test3/changes.csv"
+cmp docs/classic_game3_updated.csv "$test3/changes.csv"
+python3 -I - "$test3" > "$test3/samples.csv" <<'PY'
+import csv, sys
+from pathlib import Path
+sys.path.insert(0, "tools/classic_ai")
+import supply
+
+root = Path(sys.argv[1])
+bank = root / "bank/1323416794"
+folders = [bank / "control", bank / "candidate", root / "reverse/1323416794", root / "duel"]
+rows = []
+for test, folder in zip(("old", "first", "second", "both"), folders):
+    for seat, label in enumerate(("local", "opponent"), 1):
+        events = supply.records(supply.game_log.path_lines(folder / "game.log"), seat)
+        sites = {ms: d for ms, event, d in events if event == "fields"}
+        with (folder / "economy.csv").open(newline="") as stream:
+            for r in csv.DictReader(stream):
+                if r["seat"] == label and int(r["seconds"]) in (3930, 4320, 4800, 5460):
+                    rows.append(dict(test=test, **r, **sites[int(r["ms"])]))
+assert len(rows) == 32
+writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
+writer.writeheader()
+writer.writerows(rows)
+PY
+cmp docs/classic_game3_samples.csv "$test3/samples.csv"
+```
+
+For the spending comparison, sum the five entries of `soldiers`
+on the `p1 cp spend` lines with timestamps 2976094 through 3926089
+inclusive. For the two job changes search the game logs for the
+worker IDs 16777405, 33555302 and 33555294 and follow the accepted
+orders to their `deposit` records.

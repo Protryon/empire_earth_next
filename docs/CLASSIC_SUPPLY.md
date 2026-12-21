@@ -913,3 +913,53 @@ eligible. With this change alone (`quietwood`) land losses rose from
 32 to 62 despite 522 more resources gathered. Combining it with the
 mine change (`quietroad`) cost 13 more citizens and 19 resources.
 Waiting for a better wood job did not reliably protect workers.
+
+### Can Classic train defenders while waiting for iron?
+
+The second seat on 467 still had working mines and no armed
+land force late in the game. We tried paying for one requested
+soldier at an idle producer during a threat. In the
+[replay from minute 135](classic_reserve_income.csv), `guardpay`
+can do this from Bronze with fewer than six armed land units
+when the local threat is at least as strong as the remaining army.
+`bareguard` waits until there are none. Both are experiments.
+
+Both use the last 60 AI steps of income, separately for each
+resource. For an advance with the full cost reserved, estimate
+how long the greatest shortage would take to fill. Ignore a
+resource with no recent income when estimating that wait. For
+each resource used by the soldier, require it to reach the epoch
+reserve at least one income interval sooner after the purchase.
+Reject any resulting shortfall with no recent income. Check
+current affordability and allow at most one exception per
+30 seconds. The test assumes the recent deliveries will continue.
+
+At 149:23.081 the first version bought a ballista for 160 wood
+and 160 gold. It would have taken about 3.1 income intervals
+to restore the gold, against 11.75 to collect enough iron. In
+the next sample after the control paid for the advance, the trial
+had 2,249 gold and 2,013 iron against a cost of 2,178 each.
+It paid at 157:42.743 and reached epoch 6 at 158:57.812, **142.614
+seconds later** than the control. The estimated gold recovery
+was adequate. Iron deliveries changed as the fight played out.
+
+| Through minute 180 | Control | Fewer than six | None left |
+| --- | ---: | ---: | ---: |
+| Extra accepted training orders | 0 | 8 | 4 |
+| Late readings without armed land units | 22 | 6 | 2 |
+| Land citizen losses | 157 | 156 | 171 |
+| On-map citizen combat deaths | 143 | 144 | 157 |
+| Military losses | 81 | 83 | 85 |
+| Building losses | 40 | 63 | 38 |
+| Resources gathered | 38,899 | 35,386 | 37,766 |
+| Military exchange | +2,705 | +5,465 | +3,605 |
+| Net advantage | −56,727 | −58,940 | −57,475 |
+
+Losses and production are from the save onward. The late
+readings use the 28 `next.view` reports per version from minute
+166. The second version first diverged when it bought a knight
+at 166:08.561. It kept the control's epoch time and reduced
+the number of samples with no troops but lost another 14
+citizens. Neither version justified spending the reserve.
+The empty readings show a problem with military recovery.
+They are a poor measure of whether the town is defended.

@@ -459,6 +459,87 @@ actual opponent. The game ended at the test limit with both players
 alive. This is one example of the same map supporting a navy. It
 does not prove the reserve was the only obstacle in the playtest.
 
+## Replaying with the farm and militia changes
+
+We repeated the 91-minute AI comparison four ways on the
+same executable, with the same starting stock, civilizations and
+vision rules. `old` means `6f249e5364`. The updated scripts are
+`6d348ef447`, including [the job changes](CLASSIC_FARM_JOBS.md)
+and [the militia fixes](CLASSIC_MILITIA.md). Each game ran for
+6,404 ticks without a script error. The old pair reproduced every
+tick of the earlier AI comparison. With both sides updated every
+tick also matched the previous `41f896ce67` pair. Neither
+militia fix changed play in that comparison.
+
+| Updated seat | Player's seat to Bronze | Opponent to Bronze | Player's seat, gathered by 91 min | Opponent, gathered by 91 min |
+| --- | ---: | ---: | ---: | ---: |
+| Neither | 73:06 | 85:43 | 49,379 | 42,235 |
+| First only | 66:59 | 78:24 | 52,832 | 40,042 |
+| Second only | 73:06 | 81:07 | 50,677 | 44,741 |
+| Both | 66:59 | 78:41 | 52,583 | 38,448 |
+
+Read the [matched comparisons](classic_game3_updated.csv) against
+the unchanged opponent. The [four timelines](classic_game3_samples.csv)
+show how much the result depends on both players. For example,
+updating only seat two gained 2,506 resources against the old
+opponent. Against the updated opponent, the same change cost it
+1,594 resources and delayed Bronze by 17 seconds. One map cannot
+establish a general advantage.
+
+### What changed for the first seat
+
+The two openings matched for 3,492 ticks. At 49:05.449 both
+sent citizen 16777405 to farm 16777550 at (54,76). The old AI
+stopped that worker 30.645 seconds later and sent it to tree
+376. The new AI kept the farmer and released 16777399 instead.
+Through 55:36 that farmer delivered 45 food to Granary 16777549
+against 15 wood delivered by the same citizen in the control.
+
+At 72 minutes Classic in the player's seat staffed 24 of 26
+completed fields against 15 of 22. Its total of 32,453 was 95.7%
+of the human player's 33,902. Food was 14,803 against 13,501
+for the human. Gold and iron together were only 8,618 against
+11,358. Army strength was 98,035 against the human's 229,690.
+
+The earlier Bronze advance also involved spending less before the
+advance. Over the same 32 `cp spend` reports starting at the first
+different order through 65:26.089, the soldiers category cost
+3,260 resources instead of 5,760. That freed 700 food, 525 wood,
+370 gold and 905 iron. At 65:30 there were 30 military units
+against 81 in the control. At 91 minutes the first seat had reached
+epoch 4, with six more land citizens lost and seven fewer military
+units lost. Its military exchange fell from +220 to −465 and net
+advantage rose from +8,714 to +13,875.
+
+### What changed for the second seat
+
+The first 4,800 ticks matched. At 68:10.040 the new AI sent
+33555302 to gold patch 235 instead of farm 33554670. The site
+trace already showed that field as free, with six gold workers
+against a target of 24. Citizen 33555294 got the farm 10.215
+seconds later. By 75:00 the pair had delivered 30 gold and
+60 food. At minute 80 the gold crew was 24 against 12 in the
+control. There were 25 of 28 completed fields staffed against
+22 of 30. The advance was already paid for.
+
+The second seat later lost 48 land citizens against 45 and 104
+military units against 74. Military exchange fell from −220 to
+−2,660 and net advantage from −8,714 to −9,996. Of the 22
+additional building losses, 18 were farm plots and three were
+Granaries. The 24 lost plots included 21 unfinished foundations.
+Two of the three lost Granaries were also unfinished.
+
+At 85:53.543 Classic chose (38,52) for seven plots. Enemy fire
+had hit the existing Granary at (43,45) just 228 milliseconds
+earlier. The new foundation fell at 87:50.564. Classic ordered
+another six plots at (39,50) 15.333 seconds later. That foundation
+fell after 25.080 seconds. Both went down before receiving food.
+This is a different failure from sending a worker to the wrong
+resource. It calls for checking the site before building.
+
+[Reproduction instructions](CLASSIC_SUPPLY_TESTS.md#updating-one-seat-at-a-time-in-game-three)
+cover the four runs and their common checkpoints.
+
 ## Checks and next tests
 
 Use a local copy of the playtest. Raw chat and player commands
