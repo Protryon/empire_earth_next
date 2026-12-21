@@ -11,6 +11,37 @@ The [recruitment tests](CLASSIC_REPLACEMENT.md) compare army replacement
 time, deaths near town and the ability to attack across seven pilots
 and sixteen new maps. They also cover a militia correction for shore fights.
 
+## Citizen survival worklist
+
+1. **Mine staffing.** Count miners already on their way when deciding
+   whether a patch has room. Trace where the next worker goes if that
+   patch is full. Check actual deliveries, waiting, danger on the trip
+   and losses before deciding how to handle overflow.
+2. **Replacing losses.** Measure how long a town stays below the land
+   workforce it had before a raid. Count paid replacements separately.
+   Try refilling a previously worked home mine with an idle citizen
+   after a confirmed loss. Keep track of which job the worker leaves.
+3. **When to return to a raided resource.** Track each attack, the
+   nearby military response, tower coverage and deliveries between
+   attacks. After a loss, give replacements safe work until the patch
+   can be defended. Check for builders returning to the same fight as
+   well as miners. For exposed outposts, compare what they delivered
+   before being overrun with the cost of workers and construction,
+   the time spent travelling and the jobs forgone elsewhere.
+4. **Citizen movement under attack.** Treat mass casualties as a
+   separate problem. Count deaths in the worst 30 and 60 seconds and
+   in each local raid. Trace the orders before first contact and death.
+   Look for workers sent across the battle, reversals while fleeing,
+   unnecessary evacuations of safe crews and early returns to danger.
+   Compare with the human playtests, where losing more than a handful
+   at once was unusual. Test movement alone with recruitment and mine
+   assignment held fixed. Report deliveries, idle time, remaining workers,
+   buildings and military outcomes alongside deaths. The earlier
+   [retreat trials](CLASSIC_RETREATS.md) include a case where simply
+   keeping the same heading increased losses.
+
+## Previous experiments
+
 The [fast Stone spear opening](CLASSIC_SPEAR_OPENING.md) compares an early raid and fishing economy with a recorded playtest. The [local duel runner](CLASSIC_LOCAL_DUEL.md) replays the starting conditions and tests ordinary settlements and Expansionism separately.
 
 The [strategy experiments](CLASSIC_STRATEGY.md) trace how Classic converts a lead, compare decisions at verified checkpoints, and test economies in later epochs. The [offline reviewer](JEV.md#classic-decision-review) can compare a script or a single optional Jev choice with the recorded alternatives.
