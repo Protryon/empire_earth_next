@@ -223,6 +223,49 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(result["casualties"][0]["before_contact"]["withdrawal"], "militia")
         self.assertEqual(result["casualties"][0]["before_death"]["withdrawal"], "danger_zone")
 
+    def test_evacuations_preserve_the_eligible_count_and_link_only_the_last_move(self):
+        lines = [
+            event(10, "- next.print classic_lua militia.focus at=2,4 nearby=32 pulled=0"),
+            event(10, "- next.print classic_lua militia run citizens=0 soldiers=3 raiders=8"),
+            event(20, "- next.print classic_lua militia.focus at=2,4 nearby=30 pulled=2"),
+            event(20, "- next.print classic_lua militia run citizens=2 soldiers=3 raiders=9"),
+            event(20, "next next.members move ids=dd units=3,8"),
+            command(20, "move", 3, 47, 2),
+            event(66000, "- next.print classic_lua militia run citizens=1 soldiers=0 raiders=20"),
+            command(66000, "move", 3, 52),
+            DEATH.replace("hit=5000", "hit=5000 id=3"),
+        ]
+        self.assertNotIn("evacuations", order_summary(lines, 1))
+        report = order_summary(lines, 1, include_evacuations=True, per_death=True)
+        safe, group, last = report["evacuations"]
+        self.assertEqual((safe["nearby"], safe["pulled"], safe["result"]), (32, 0, None))
+        self.assertEqual((group["nearby"], group["pulled"], group["x"], group["y"]), (30, 2, 47, 9))
+        self.assertTrue(group["identified"])
+        self.assertEqual((group["before_contact"], group["before_death"]), (1, 0))
+        self.assertIsNone(last["nearby"])
+        self.assertEqual((last["before_contact"], last["before_death"]), (0, 1))
+        death, = report["casualties"]
+        self.assertEqual((death["before_contact"]["evacuation"], death["before_death"]["evacuation"]), (1, 2))
+
+    def test_evacuations_do_not_credit_unknown_members_or_unrelated_moves(self):
+        lines = [
+            event(10, "- next.print classic_lua militia.focus at=2,4 nearby=32 pulled=3"),
+            event(10, "- next.print other"),
+            event(10, "- next.print classic_lua militia run citizens=3"),
+            command(10, "move", 3, 21, 3),
+            event(12, "- next.print classic_lua militia run citizens=1"),
+            command(12, "move", 3, 22, result="refused"),
+            command(12, "move", 3, 23),
+            DEATH.replace("hit=5000", "hit=5000 id=3"),
+        ]
+        report = order_summary(lines, 1, include_evacuations=True, per_death=True)
+        group, refused = report["evacuations"]
+        self.assertFalse(group["identified"])
+        self.assertIsNone(group["nearby"])
+        self.assertEqual((refused["result"], refused["x"]), ("refused", 22))
+        self.assertEqual((group["before_contact"], refused["before_contact"]), (0, 0))
+        self.assertNotIn("evacuation", report["casualties"][0]["before_contact"])
+
     def test_quick_recalls_include_survivors_and_check_hits_and_deliveries_by_worker(self):
         events = [
             command(100, "gather", 1, 7), command(100, "gather", 3, 8), hit(100, 3),

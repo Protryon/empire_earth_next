@@ -30,11 +30,14 @@ class Command:
     b: int
     n: int
     withdrawal: str | None = None
+    evacuation: int | None = None
 
     def record(self):
         result = dict(ms=self.ms, action=self.action, a=self.a, b=self.b, n=self.n)
         if self.withdrawal:
             result["withdrawal"] = self.withdrawal
+        if self.evacuation is not None:
+            result["evacuation"] = self.evacuation
         return result
 
 
@@ -131,7 +134,8 @@ def interruptions(commands, struck, deliveries, unknown):
                       no_delivery=r["no_delivery"] if deliveries else None) for key, r in counts.items()}
 
 
-def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False):
+def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False,
+                  include_evacuations=False):
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     requests, building_losses = defaultdict(list), {}
@@ -142,7 +146,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     batch, parts = [], []
     deliveries, unknown = defaultdict(list), []
     traced = deposits = False
-    militia = last_move = None
+    militia = last_move = focus = None
+    evacuations = []
 
     def job(t, worker, kind):
         jobs[worker].append((t, kind))
@@ -169,11 +174,23 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         # player and the same accepted count, even within one update.
         if verb != "next.members":
             announced, militia = militia, None
+            previous_focus, focus = focus, None
             if last_move and last_move.ms == t and verb == "next.print" and not last_move.withdrawal:
                 last_move.withdrawal = recall_reason(body, last_move.n)
             last_move = None
-            if verb == "next.print" and body.startswith("classic_lua militia run "):
-                militia = t, game_log.kv(body).get("citizens")
+            if include_evacuations and verb == "next.print" and body.startswith("classic_lua militia.focus "):
+                fields = game_log.kv(body)
+                focus = (t, fields["pulled"]), int(fields["nearby"])
+            elif verb == "next.print" and body.startswith("classic_lua militia run "):
+                fields = game_log.kv(body)
+                militia = t, fields.get("citizens")
+                if include_evacuations:
+                    # A partial withdrawal can leave nobody exposed.
+                    # Preserve that decision even though no order follows.
+                    nearby = previous_focus[1] if previous_focus and previous_focus[0] == militia else None
+                    evacuations.append(dict(ms=t, nearby=nearby, pulled=int(fields["citizens"]),
+                                            soldiers=int(fields.get("soldiers", 0)), raiders=int(fields.get("raiders", 0)),
+                                            result=None, before_contact=0, before_death=0))
         if per_death and (manager, verb) == ("cp", "building.lost"):
             fields = game_log.kv(body)
             if all(k in fields for k in ("id", "unit", "built", "x", "y")):
@@ -191,6 +208,11 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             action = body.partition(" ")[0]
             members = selection(parts, t, action, receipt) if parts else []
             parts.clear()
+            evacuation = None
+            if include_evacuations and action == "move" and announced == (t, receipt.get("n")):
+                evacuation = len(evacuations) - 1
+                evacuations[evacuation].update(result=receipt.get("result"), x=int(receipt["a"]), y=int(receipt["b"]),
+                                               identified=bool(members) or receipt["n"] == "1")
             if receipt.get("result") != "ok":
                 if batch and action in ("attack", "move"):
                     batch.clear()
@@ -219,6 +241,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                         unknown.append(order)
                     if announced == (t, str(order.n)):
                         order.withdrawal = "militia"
+                        order.evacuation = evacuation
                 for worker in members:
                     commands[worker].append((t, order))
                     if action == "repair" and struck[order.a] and 0 <= t - struck[order.a][-1] < 30000:
@@ -307,6 +330,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             possible = [victim]
             initial = last_before(commands[victim], t - age) if age >= 0 else None
             final = last_before(commands[victim], t)
+            if initial and initial.evacuation is not None:
+                evacuations[initial.evacuation]["before_contact"] += 1
+            if final and final.evacuation is not None:
+                evacuations[final.evacuation]["before_death"] += 1
             before_death[command_name(final)] += 1
             if final and final.withdrawal:
                 retreats["before_death"][final.withdrawal] += 1
@@ -354,6 +381,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                   died_after_repair_order=lost["after_repair"], contact_within_minute=lost["within_minute"])
     if include_interruptions:
         result["interruptions"] = interruptions(commands, struck, deliveries, unknown)
+    if include_evacuations:
+        result["evacuations"] = evacuations
     if before_death:
         result["accepted_commands"] = dict(identified=sum(before_death.values()), before_contact=dict(before_hit),
                                            before_death=dict(before_death), moving_at_death=dict(moving))
@@ -441,8 +470,10 @@ if __name__ == "__main__":
     parser.add_argument("--per-mine", action="store_true", help="group orders by patch, current cover and recent losses")
     parser.add_argument("--per-death", action="store_true", help="include orders and building targets for each identified casualty")
     parser.add_argument("--interruptions", action="store_true", help="count recalls within three seconds of a gather order")
+    parser.add_argument("--evacuations", action="store_true",
+                        help="include militia decisions, filtered sizes, destinations and linked combat deaths")
     args = parser.parse_args()
     report = order_summary(game_log.path_lines(args.log), args.player,
                            capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death,
-                           include_interruptions=args.interruptions)
+                           include_interruptions=args.interruptions, include_evacuations=args.evacuations)
     print(json.dumps(report, indent=2))
