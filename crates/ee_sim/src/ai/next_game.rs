@@ -1983,7 +1983,7 @@ fn citizen_death(
     format!(
         "unit={} x={x} y={y} d={distance} epoch={epoch} killer={kp}:{kname}:{kind} kd={kd} doing={} now={} \
              hit={hit_ms} inc={inc_id} inc_ms={inc_ms} foes={foes}/{st} animals={animals} own={own} guard=-1:-:0 \
-             tower={tower} drop={drop}",
+             tower={tower} drop={drop} id={unit_id}",
         if boat { "boat" } else { "citizen" },
         DOING.get(what as usize).unwrap_or(&"?"),
         DOING.get(now_doing as usize).unwrap_or(&"?"),

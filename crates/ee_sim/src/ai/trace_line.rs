@@ -57,6 +57,12 @@ pub fn line(time: u32, player: u32, manager: &[u8], event: &[u8], text: &[u8], c
     l
 }
 
+/// Keep the selection in receipt order. Even 48 signed decimal IDs
+/// leave room for the command and selection hash in a 639-byte trace.
+pub(super) fn member_lists(ids: &[i32]) -> impl Iterator<Item = String> + '_ {
+    ids.chunks(48).map(|chunk| chunk.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
+}
+
 /// Error diagnostics also need the player and timestamp when tracing is off.
 /// Sample them alongside the trace resources, then release the token before I/O.
 #[cfg(not(test))]
@@ -139,6 +145,20 @@ mod tests {
         assert_eq!(l.len(), 15 + 639 + 23);
         let long = line(1, 1, &[b'm'; 300], b"e", &text, [0; 5]);
         assert_eq!(long.len(), 799);
+    }
+
+    #[test]
+    fn worker_selections_fit_in_the_trace_and_keep_their_order() {
+        let ids = (0..101).map(|i| i32::MIN + i).collect::<Vec<_>>();
+        let parts = member_lists(&ids).collect::<Vec<_>>();
+        assert_eq!(parts.len(), 3);
+        for part in &parts {
+            let text = format!("garrison ids=ffffffff units={part}");
+            let output = line(100, 1, b"next", b"next.members", text.as_bytes(), [0; 5]);
+            assert!(String::from_utf8(output).unwrap().contains(&text));
+        }
+        assert_eq!(parts.join(",").split(',').map(|s| s.parse::<i32>().unwrap()).collect::<Vec<_>>(), ids);
+        assert_eq!(member_lists(&[]).count(), 0);
     }
 
     #[test]

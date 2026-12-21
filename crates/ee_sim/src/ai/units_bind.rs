@@ -2238,13 +2238,24 @@ fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, verb: &str, reason: i32, count: i
     if !s.read(|w, _| g.me.view(w).is_some_and(|p| crate::ai::personality::trace_on(p.player().ai_session()))) {
         return;
     }
-    let (hash, first, now) = s.read(|world, st| {
+    let (hash, first, now, members) = s.read(|world, st| {
         let mut hash: u32 = 2166136261;
         for &id in &st.ids2 {
             hash = (hash ^ id as u32).wrapping_mul(16777619);
         }
         let now = if g.t.view().is_none() { world.saved_physics().mGameTime as u32 } else { 0 };
-        (hash, st.ids2.first().copied().unwrap_or(0), now)
+        // A receipt alone identifies only the first worker. Capture the
+        // admitted group (which can be smaller than the Lua request).
+        let group = reason == OK
+            && count > 1
+            && count as usize == st.ids2.len()
+            && matches!(verb, "move" | "attack" | "stop" | "gather" | "build" | "repair" | "wall" | "garrison")
+            && st.ids2.iter().any(|&id| {
+                g.own_in(world, st, id)
+                    .and_then(|u| u.class_in(world))
+                    .is_some_and(|c| c.category() == CAT_LAND_CITIZEN)
+            });
+        (hash, st.ids2.first().copied().unwrap_or(0), now, group.then(|| st.ids2.clone()))
     });
     let text = format!(
         "{verb} n={count} a={a} b={b} ids={:08x} first={} result={} reason={}",
@@ -2253,10 +2264,18 @@ fn trace_cmd(g: &CommandSeat<'_>, s: StateRef, verb: &str, reason: i32, count: i
         if reason == OK { "ok" } else { "refused" },
         REASON_TEXT[reason as usize]
     );
-    s.read(|w, _| {
-        super::trace_line::TraceSample::from_player(g.t.view().map_or(now, |v| v.game_time() as u32), g.me.view(w))
-    })
-    .write(Some("next"), b"next.cmd", text.as_bytes());
+    let sample = || {
+        s.read(|w, _| {
+            super::trace_line::TraceSample::from_player(g.t.view().map_or(now, |v| v.game_time() as u32), g.me.view(w))
+        })
+    };
+    if let Some(ids) = members {
+        for list in super::trace_line::member_lists(&ids) {
+            let part = format!("{verb} ids={hash:08x} units={list}");
+            sample().write(Some("next"), b"next.members", part.as_bytes());
+        }
+    }
+    sample().write(Some("next"), b"next.cmd", text.as_bytes());
 }
 
 /// `EECPUnitsRun`: the message run for the player on the units of `ids2` (the selection), which it takes
@@ -2421,8 +2440,7 @@ fn lua_attack(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
             (super::personality::trace_on(session) && session.inputs().path_trace).then(|| st.ids2.clone())
         });
         if let Some(ids) = ids {
-            for chunk in ids.chunks(48) {
-                let members = chunk.iter().map(ToString::to_string).collect::<Vec<_>>().join(",");
+            for members in super::trace_line::member_lists(&ids) {
                 s.read(|world, _| {
                     super::trace_line::TraceSample::from_player(
                         g.t.view().map_or(world.saved_physics().mGameTime as u32, |v| v.game_time() as u32),
