@@ -371,3 +371,70 @@ departing strength. It saved 28 workers on 350, but cost 11 on
 the earlier High window and did nothing on the late one. Final
 army strength fell by 25,245 and 32,685 on the affected maps.
 A timer extension alone stays out.
+
+## Full games with the two-to-one rule
+
+The [complete results](classic_supply_validation.csv) use 16
+new maps on seeds 424–439. See the [commands](CLASSIC_SUPPLY_TESTS.md#full-games)
+for the 48 games. Of the 32 comparisons, 23 had identical tick
+streams through the end. The first difference in each of the
+other nine came after Copper. The audit checked 443,875 ticks
+including 137,022 matching opening ticks. No local mine return
+was logged. These maps do not measure the effect of that fix.
+
+The game outcomes went from **seven wins, seven defeats and 18
+timeouts** to **seven wins, six defeats and 19 timeouts**. The
+following counts are sums over the same cutoff for each map.
+Each side is scored in its own seat. There are 16 independent
+starting maps, not 32.
+
+| Measure | Control | `recover` |
+| --- | ---: | ---: |
+| Reached Bronze / Dark / Middle | 25 / 23 / 14 | 26 / 21 / 12 |
+| Land citizens lost | 2,845 | 2,842 |
+| Fishing boats lost | 358 | 369 |
+| Military units lost | 4,812 | 4,862 |
+| Buildings lost | 1,444 | 1,398 |
+| Food gathered | 1,087,823 | 1,074,992 |
+| Food from fishing | 211,726 | 205,939 |
+| Metal gathered | 620,983 | 616,909 |
+| Total gathered | 3,205,914 | 3,193,243 |
+| Opponent gathered | 3,205,914 | 3,284,745 |
+| Military exchange | 0 | −19,585 |
+| Net advantage | 0 | −123,787 |
+
+Of 25 paired Bronze advances, one was faster, two were slower
+and 22 were unchanged. Food below 50 fell from 689 to 638
+half-minute samples. The broader lumber imbalance grew from
+142 to 153 samples. The stricter imbalance stayed at 18.
+The [human game](CLASSIC_GAME_3.md#why-there-were-79-woodcutters)
+alone had 18 such samples in its ten-minute crisis.
+
+Of 128 returns to reopened fields, 61 saw a food deposit before
+the next order or cutoff. They accounted for 13,515 food.
+Five orders had at least one hit on the worker and 66 ended in
+a recall. On 432 in seat one, 12 of 13 assignments accounted for
+5,805 food and none had a hit. Despite that, total collection
+fell by 4,975 and net advantage by 29,833. A successful farm
+trip alone is weak evidence about the rest of the economy.
+
+On 428 in seat two, a defeat became a timeout and land deaths
+fell by 142. The rest of the maps lost 139 additional land
+workers. On 434 in seat one alone, deaths rose from 70 to 140,
+food fell by 6,773 and the army at cutoff went from 66 to 28.
+The rule lost net advantage on seven of nine changed maps.
+We dropped the two-to-one version.
+
+### Testing the higher threshold
+
+The [short tests](CLASSIC_SUPPLY_PILOTS.md#reserving-the-field-check-for-larger-shortages)
+and two rechecks on 428 and 434 informed the four-to-one test.
+On 434 the whole tick stream matched the original control.
+On 428 Classic reached the time limit with ten fewer land
+deaths, 2,666 more food, 1,967 more metal and 46 additional
+buildings lost at the common cutoff. Net advantage improved
+by 20,978. The first worker sent to a reopened field withdrew
+after 13 seconds without a food delivery. Eight of 11 orders
+had a food deposit and two ended in death. The two selected
+games cannot establish that the rule improves survival on
+average.

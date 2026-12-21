@@ -142,3 +142,64 @@ simulation ticks after loading. The start records are excluded.
 Use [the supply reader](CLASSIC_SUPPLY.md) on a replay's `game.log`
 to compare requested workers, actual staffing, site checks and
 job durations.
+
+## Full games
+
+Use the setup above once. Each field has 16 new seeds, a
+Classic control per seed and two separate challenges against
+the same opponent. The scripts run from Prehistoric with a
+150-minute game clock limit. The 16-module template preserves
+the original 500 population setting. The scorer takes the last
+common 30-second sample of all three games on a map. The
+outcome column separately records defeat, victory or time limit.
+
+```bash
+supply_field() {
+    local policy=$1 label=$2
+    shift 2
+    local dir="$replay/full/$policy"
+    local runner="$replay/template/tools/classic_ai"
+    local variant="$replay/variants/$policy/classic_lua"
+    local seed
+    local -a args
+    for seed in "$@"
+    do
+        args=(--exe "$members" --incumbent "$replay/normal" --seconds 9000 --seed "$seed" --random-civ)
+        python3 -I "$runner/local_duel.py" "$dir/bank/$seed/control" "${args[@]}"
+        python3 -I "$runner/local_duel.py" "$dir/bank/$seed/candidate" "${args[@]}" \
+            --candidate "$variant" --candidate-seat 1
+        python3 -I "$runner/local_duel.py" "$dir/reverse/$seed" "${args[@]}" \
+            --candidate "$variant" --candidate-seat 2
+    done
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+        --bank "$policy" "$dir/bank" --swap "$policy" "$dir/reverse" --seeds "$@" > "$dir/results.csv"
+    cmp "$dir/results.csv" "docs/classic_supply_$label.csv"
+}
+supply_field recover validation {424..439}
+```
+
+Two development rechecks used the four-to-one rule at the two
+extremes of the earlier test. Compare the indicated seat to
+the same seed's control above through 8,610 seconds on 428 and
+9,000 seconds on 434. The rechecks are excluded from the fresh
+comparison. They used the same complete opening as the control.
+
+```bash
+for seat in 1 2
+do
+    if [[ $seat == 1 ]]
+    then seed=434
+    else seed=428
+    fi
+    python3 -I "$replay/template/tools/classic_ai/local_duel.py" "$replay/recheck/$seed" \
+        --exe "$members" --incumbent "$replay/normal" --seconds 9000 --seed "$seed" --random-civ \
+        --candidate "$replay/variants/severe/classic_lua" --candidate-seat "$seat"
+done
+```
+
+The scripts check for the same game data and opponent. The
+separate audit checked logs for script, budget, storage and
+memory failures. It verified script fingerprints for both seats,
+complete tick streams and identical Stone and Copper times for
+each tested pair. It compared every tick before the tested
+seat's Copper advance, or all ticks if that seat never advanced.
