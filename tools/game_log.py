@@ -110,6 +110,31 @@ def record_attack(attacks, line):
     ms, player = int(match[1]), int(match[2])
     action, details = match[3], match[4].rstrip()
     fields = kv(details)
+    if action == "guard":
+        try:
+            unit, wait = fields["type"], int(fields["wait_s"])
+        except (KeyError, ValueError):
+            return
+        if not unit or wait <= 0:
+            return
+        seat = attacks.setdefault(player, dict(raids=[], pushes=[], groups={}))
+        seat.setdefault("guard_orders", []).append(dict(ms=ms, unit=unit, wait_s=wait))
+        return
+    if action == "limit":
+        try:
+            allowed, requested = map(int, fields["order"].split("/"))
+            unit, resource = fields["type"], fields["resource"]
+            value, rate, minutes = (int(fields[k]) for k in ("value", "per_min", "minutes"))
+        except (KeyError, ValueError):
+            return
+        if not unit or resource not in ("food", "wood", "stone", "gold", "iron"):
+            return
+        if not 0 <= allowed < requested or min(value, rate) < 0 or minutes <= 0:
+            return
+        seat = attacks.setdefault(player, dict(raids=[], pushes=[], groups={}))
+        seat.setdefault("limits", []).append(dict(ms=ms, unit=unit, resource=resource, allowed=allowed,
+                                                  requested=requested, value=value, per_min=rate, minutes=minutes))
+        return
     launch = action in ("raid", "push")
     if launch:
         if not details.startswith("sent="):
@@ -177,6 +202,17 @@ def print_attacks(attacks):
         print("No Classic attack decisions recorded.")
     for player, seat in sorted(attacks.items()):
         print(f"p{player} Classic trace · raids sent {len(seat['raids'])} · town pushes {len(seat['pushes'])}")
+        if guards := seat.get("guard_orders"):
+            print(f"  {len(guards)} guard order{'s' if len(guards) != 1 else ''} while saving for an age "
+                  f"· first at {clock(guards[0]['ms'])} · last at {clock(guards[-1]['ms'])}")
+        limits = seat.get("limits", [])
+        for resource, count in collections.Counter(e["resource"] for e in limits).most_common():
+            first = next(e for e in limits if e["resource"] == resource)
+            rate = first["per_min"]
+            time = f"{first['value'] / rate:.1f} min" if rate else "no recent income"
+            print(f"  {resource} limited training in {count} sample{'s' if count != 1 else ''} · first at {clock(first['ms'])} "
+                  f"· {first['value']} committed at {rate}/min ({time}) · budget {first['minutes']} min "
+                  f"· allowed {first['allowed']}/{first['requested']} {first['unit']}")
         for kind, name in (("raids", "raid"), ("pushes", "town push")):
             for event in seat[kind]:
                 print(f"  {clock(event['ms'])} {name} sent {event['sent']} against p{event['enemy']}")
@@ -376,7 +412,7 @@ def main():
     ap.add_argument("--json", type=pathlib.Path)
     ap.add_argument("--fields", action="store_true", help="show Granary previews, actual plantings and farm staffing")
     ap.add_argument("--attacks", action="store_true",
-                    help="show Classic raids, town pushes, group assembly, attack tasks and sampled damage")
+                    help="show Classic training limits, guard orders, raids, town pushes, group assembly and damage")
     ap.add_argument("--citizen-losses", action="store_true",
                     help="group land citizen kills in the AI trace by town distance, movement and killer")
     ap.add_argument("--around", type=int, metavar="SECONDS",

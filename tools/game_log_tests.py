@@ -13,6 +13,33 @@ import game_log
 
 
 class LogTests(unittest.TestCase):
+    def test_training_limit_samples_do_not_count_as_attacks(self):
+        attacks = {}
+
+        def add(ms, rate, order="0/1", resource="iron"):
+            game_log.record_attack(attacks, f"EE-AI {ms} p2 next next.print classic_lua army.limit "
+                                   f"type=spear order={order} resource={resource} value=570 per_min={rate} minutes=8 | f=9")
+
+        for order in ("0", "1/1", "0/2/3", "x/2"):
+            add(1, 30, order)
+        add(2, -1)
+        self.assertEqual(attacks, {})
+        add(3651816, 64)
+        add(3682461, 78, "1/2")
+        add(4000000, 0, resource="food")
+        for details in ("type=spear", "type=spear wait_s=-1", "type=spear wait_s=89"):
+            game_log.record_attack(attacks, f"EE-AI 4281443 p2 next next.print classic_lua army.guard {details}")
+        self.assertEqual(attacks[2]["groups"], {})
+        self.assertEqual(attacks[2]["raids"], [])
+        self.assertEqual(attacks[2]["guard_orders"], [dict(ms=4281443, unit="spear", wait_s=89)])
+        self.assertEqual(attacks[2]["limits"][1], dict(ms=3682461, unit="spear", resource="iron",
+                                                        allowed=1, requested=2, value=570, per_min=78, minutes=8))
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            game_log.print_attacks(attacks)
+        self.assertIn("iron limited training in 2 samples", out.getvalue())
+        self.assertIn("570 committed at 64/min (8.9 min)", out.getvalue())
+        self.assertIn("no recent income", out.getvalue())
+
     def test_attacks_separate_requests_and_first_orders_from_raids(self):
         def event(ms, p, text):
             return f"EE-AI {ms} p{p} next next.print classic_lua army.{text} | f=50 w=80 s=0 g=0 i=0\n"
