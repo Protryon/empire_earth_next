@@ -239,3 +239,71 @@ end
 assert(naval_zone(28, 2) == 16)
 assert(not naval_zone(27, 2) and not naval_zone(28, 1) and not naval_zone(28, 2, true))
 print("Classic targeted withdrawals passed")
+
+-- The fallback for a raid in town is the farthest completed drop.
+-- Attackers approach from the west. Test the real withdrawal order,
+-- including the choice of the group before picking its destination.
+local function escape(sites, opts)
+    opts = opts or {}
+    local memory = start()
+    memory.town_x, memory.town_y = 40, 40
+    memory.cp, memory.t.deathmatch = {epoch=opts.epoch or 2}, opts.deathmatch
+    memory.t.personality.militia_towers = opts.tower
+    memory.rm = nil
+    resources.state(memory).danger = opts.danger
+    residents, attackers = {}, {}
+    for i = 1, 22 do
+        residents[i] = i
+        units[i] = {id=i, player=2, x=40, y=40, category="citizen", action="gather", hp=100, attack=1}
+    end
+    units[21].action, units[22].inside = "build", 991
+    if opts.safe then units[20].x = 45 end
+    for i = 501, 505 do
+        attackers[#attackers + 1] = i
+        units[i] = {id=i, player=3, x=37, y=40, category="soldier", hp=1000, attack=100}
+    end
+    units[901] = {id=901, player=2, x=40, y=50, category="building", type="tower", hp=500, attack=10}
+    ai.units = function(q)
+        if q.category == "citizen" then return residents end
+        if q.category == "building" then return {901} end
+        return {}
+    end
+    ai.seen = function(q)
+        if q.player == 3 then return attackers end
+        assert(q.enemy and q.armed and q.near[3] == 8 and q.limit == 1)
+        return q.near[1] == opts.enemy and {999} or {}
+    end
+    ai.reach = function(x, y, a)
+        assert(x == 40 and y == 40)
+        return a ~= opts.island
+    end
+    resources.drops = function(food)
+        assert(not food and not opts.tower)
+        return sites
+    end
+    local destination
+    ai.move = function(ids, x, y, options)
+        assert(not destination and options.forced and #ids == (opts.safe and 19 or 20))
+        for i, id in ipairs(ids) do assert(id == i) end
+        destination = x .. "," .. y
+    end
+    M.on_events(memory, {{kind="attacked", unit=1, attacker=501}}, 1000)
+    return destination
+end
+local west, east = {x=10, y=40, built=true}, {x=52, y=40, built=true}
+local far = {x=65, y=40, built=true}
+assert(escape({west, east}) == "52,40")
+assert(escape({west, east}, {safe=true}) == "10,40")
+assert(escape({west, east}, {epoch=1}) == "10,40")
+assert(escape({west, east}, {deathmatch=true}) == "10,40")
+assert(escape({west, east}, {tower=true}) == "40,50")
+assert(escape({east, far}) == "65,40")
+assert(escape({east, far}, {island=65}) == "52,40")
+assert(escape({west, east}, {island=52}) == "10,40")
+assert(escape({west, east}, {enemy=52}) == "10,40")
+assert(escape({west, east}, {danger={{x=52, y=49, t=900}}}) == "10,40")
+assert(escape({west, far, {x=50, y=40, built=true}, {x=51, y=40, built=false}}) == "10,40")
+assert(escape({west, far, {x=64, y=40, built=true}}) == "64,40")
+assert(escape({west, {x=55,y=40,built=true}, east, {x=51,y=45,built=true}}) == "52,40")
+assert(escape({west, {x=45,y=52,built=true}, {x=52,y=45,built=true}}) == "45,52")
+print("Classic withdrawal destinations passed")
