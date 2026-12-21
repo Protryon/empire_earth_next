@@ -1,11 +1,13 @@
--- Pass the policy and its build.lua. Add econ.lua to exercise actual
--- resource requests, construction orders and fallback sites together.
+-- With no arguments, exercise the current queue and placement together.
+-- For archived pilots, pass the policy, build.lua and optionally econ.lua.
 local root = "data/ai/classic_lua/"
+local policy = arg[1] or "crew_guard"
+local economy = arg[3] or (not arg[1] and root .. "econ.lua")
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
 local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
-local B = dofile(assert(arg[2]))
+local B = dofile(arg[2] or root .. "build.lua")
 local function helper(fn, name)
     local seen = {}
     local function search(f)
@@ -29,7 +31,7 @@ local class = T.tower_class(2)
 local mine = {id=2,type="ore",kind="gold",amount=100,x=22,y=20}
 local tower = {id=1,type=class,attack=5,built=true,x=18,y=20,range=400}
 local records = {tower,mine}
-local crew,allowed,danger,connected = 6,true,false,true
+local crew,allowed,danger,connected,claimed = 6,true,false,true,true
 ai = {}
 function ai.class() return {size=1,range=400} end
 function ai.unit(id) return records[id] end
@@ -42,25 +44,32 @@ end
 function ai.can_place() return allowed end
 function ai.find_site(c,x,y,opts)
     assert(c==class and opts.margin)
+    if policy == "crew_guard" then assert(opts.max == 0) end
     if allowed then return x,y end
 end
 function R.enemy_near() return danger end
-function R.in_claim() return true end
+function R.in_claim() return claimed end
 local function site(f)
     view.time=view.time+1000
     R.begin_step(view)
     return f(view,memory,class,mine.id)
 end
 local fn
-if arg[1]=="crew_guard" then
+if policy == "crew_guard" then
     fn = helper(B.update,"crew_tower_site")
     mine.x=31
     memory.rm.danger={{x=31,y=20}}
     assert(not site(fn))
     memory.rm.danger=nil
     local x,y=site(fn)
-    assert(x and R.d2(x,y,mine.x,mine.y)<=16 and x<mine.x)
+    assert(x == 28 and y == 20)
     assert(not fn(view,memory,class,1234))
+    claimed = false
+    assert(not site(fn))
+    claimed = true
+    tower.x = mine.x
+    assert(not site(fn))
+    tower.x = 18
 else
     fn = helper(B.find_site,"close_gap")
     local x,y=site(fn)
@@ -82,14 +91,14 @@ connected,memory.t.deathmatch=true,true
 assert(not site(fn))
 memory.t.deathmatch,view.epoch=false,1
 assert(not site(fn))
-if arg[1] == "crew_guard" and arg[3] then
+if policy == "crew_guard" and economy then
     package.loaded["classic_lua.build"] = B
     local U = {}
     package.loaded["classic_lua.units"] = U
     function U.class_tech() return {epoch = 2, producible = true} end
     function U.has_unfinished() return false end
     function U.ledger_cost() return {stone = 75} end
-    local E = dofile(arg[3])
+    local E = dofile(economy)
     local request = helper(E.update, "guard_sites")
     local start = helper(B.update, "start_building")
     local function order(epoch, deathmatch)
@@ -126,5 +135,10 @@ if arg[1] == "crew_guard" and arg[3] then
     R.begin_step(view)
     assert(start(view, memory, req))
     assert(placed[1] == 40 and placed[2] == 40)
+    -- Requests read from an older save have no target field.
+    crew, req.guard = 6, nil
+    R.begin_step(view)
+    assert(start(view, memory, req))
+    assert(placed[1] == 40 and placed[2] == 40)
 end
-print("Classic tower tests passed for "..arg[1])
+print("Classic tower tests passed for "..policy)

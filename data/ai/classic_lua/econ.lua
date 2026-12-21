@@ -315,7 +315,8 @@ local function guard_sites(view, memory)
                 if u ~= nil and R.gatherers(u.id) > 0 and R.in_claim(view, memory, u.x, u.y)
                     and not B().tower_near(view, u.x, u.y, 64) then
                     rm.guard_last = view.time
-                    B().queue(view, memory, tower, false, true)
+                    local req = B().queue(view, memory, tower, false, true)
+                    if req and view.epoch >= 2 and not memory.t.deathmatch then req.guard = u.id end
                     return
                 end
             end
