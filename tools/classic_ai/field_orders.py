@@ -80,10 +80,47 @@ def field_report(path, player, at):
                 unidentified_groups=report["unidentified_groups"])
 
 
+def assignment_report(path, player):
+    """Find farm-to-farm switches and repeated construction orders in a whole game."""
+    fields, candidates = set(), set()
+    for line in game_log.path_lines(path):
+        event = EVENT.match(line)
+        if not event or int(event[2]) != player:
+            continue
+        manager, verb, body = event.group(3, 4, 5)
+        if (manager, verb) == ("cp", "building.lost"):
+            f = game_log.kv(body)
+            if f.get("unit") in FARMS and "id" in f:
+                fields.add(int(f["id"]))
+        elif verb == "next.print" and body.startswith("classic_lua food.return "):
+            fields.add(int(game_log.kv(body)["id"]))
+        elif (manager, verb) == ("next", "next.cmd") and body.startswith("repair "):
+            candidates.add(int(game_log.kv(body)["a"]))
+    if not fields and not candidates:
+        raise ValueError("no farm locations or repair orders in log")
+    orders = order_summary(game_log.path_lines(path), player, targets=fields | candidates)
+    queue = Counter(t["patch"] for t in orders["target_repairs"] if t["build_start"] in FARMS)
+    fields.update(queue)
+    trips = [t for t in orders["target_trips"] if t["patch"] in fields]
+    switches = []
+    for trip in trips:
+        new = trip.get("after_stop")
+        if new and new["action"] == "gather" and new["a"] in fields and new["a"] != trip["patch"]:
+            switches.append(dict(worker=trip["worker"], start=trip["start"], end=trip["end"],
+                                 elapsed_ms=trip["end"] - trip["start"], old=trip["patch"], new=new["a"]))
+    return dict(player=player, known_fields=len(fields), unidentified_groups=orders["unidentified_groups"],
+                queue_orders=sum(queue.values()), repeated_orders={p: n for p, n in queue.most_common() if n > 1},
+                gathers=len(trips), after_gather=dict(Counter(t["reason"] for t in trips)),
+                switches=switches)
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--player", type=int, required=True)
-    parser.add_argument("--at-ms", type=int, required=True, help="time of the demand calculation")
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--at-ms", type=int, help="time of the demand calculation")
+    mode.add_argument("--orders", action="store_true", help="show switches and repeated queue orders across the log")
     args = parser.parse_args()
-    print(json.dumps(field_report(args.log, args.player, args.at_ms), indent=2))
+    result = assignment_report(args.log, args.player) if args.orders else field_report(args.log, args.player, args.at_ms)
+    print(json.dumps(result, indent=2))

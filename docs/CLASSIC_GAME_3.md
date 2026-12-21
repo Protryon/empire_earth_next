@@ -197,6 +197,34 @@ six gold and two iron. At 78:00 and 78:30 iron was unstaffed.
 At 79:00 five workers were on iron. The job targets, current
 gatherers and accepted orders have different update times.
 
+### Why did workers keep changing farms?
+
+Before the Bronze payment the AI sometimes reassigned a new
+farmer as soon as the economy had run twice. Across this game,
+62 accepted gathers targeted 21 of the 33 known farms. Of those orders,
+33 ended in militia withdrawals, 22 in explicit stops, four in
+construction, two in other danger recalls and one in another
+gather. Fifteen of the stops moved 11 different workers directly
+to another farm. **All 15 came exactly 20 seconds after the
+assignment.** At 61:51.747 worker 33554686 was sent to (57,39).
+Twenty seconds later it was sent to (55,39), then (61,39) and
+then (65,37), all within a minute.
+
+We reproduced this timing on a [saved position](CLASSIC_SUPPLY_PILOTS.md).
+The engine reports the [worker's resource type](../crates/ee_sim/src/ai/units_host.rs),
+which can still describe the previous cargo. Classic normally
+corrects that value using the target's `kind`. Only [neutral
+resources](../crates/ee_sim/src/ai/units_bind.rs) have that field.
+A player-owned farm has a building type instead. As a result,
+the economy could put a farmer back on the wood list during
+the next ten-second assignment pass. A second pass would see
+too many woodcutters and remove the new farmer.
+
+The human log lacks the internal job lists. The order pattern is
+consistent with this bug. It ended before the critical shortage.
+After the Bronze payment, five farm assignments ended in militia
+withdrawals and one in construction.
+
 ### Which farms were unsafe?
 
 At 79:57.129 the militia sent one soldier to `(62,38)` and ran
@@ -358,6 +386,7 @@ python3 -I tools/classic_ai/fisheries.py ~/game-3.log --player 2
 python3 -I tools/classic_ai/worker_orders.py ~/game-3.log --player 2 \
     --per-death --evacuations --targets 228 301 307 308 309 445 447 33555016 > /tmp/classic-game3-orders.json
 python3 -I tools/classic_ai/field_orders.py ~/game-3.log --player 2 --at-ms 4802329
+python3 -I tools/classic_ai/field_orders.py ~/game-3.log --player 2 --orders
 ```
 
 In `evacuations`, `nearby` is present as a number when the
@@ -387,6 +416,12 @@ mean the queue discarded a request. Check `previous` and `next`
 for displaced jobs and interruptions. The field reader pairs the
 reported militia center with a withdrawal of at least one citizen.
 It misses retreats whose center was never logged.
+
+`--orders` uses farm IDs from losses, `food.return` events and
+accepted repairs followed by a farm queue message. The log may
+lack some surviving plots. A switch needs a stop and a gather
+on a different known field in the same update. Neither the
+switch count nor a gather order proves arrival or a delivery.
 
 For the AI comparison, use the [frozen scripts and executable](CLASSIC_TARGETED_RETREATS.md#reproducing-the-comparisons)
 with `EE_AI_EXP=deposits,spending`. Use a fresh output directory.

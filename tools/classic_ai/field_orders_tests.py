@@ -5,7 +5,7 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from field_orders import field_report, locations
+from field_orders import assignment_report, field_report, locations
 from worker_orders_tests import command, event, hit
 
 
@@ -22,6 +22,26 @@ def screen(ms, seat=1):
 
 
 class FieldTests(unittest.TestCase):
+    def test_switches_require_an_immediate_new_plot_and_known_farm_ids(self):
+        start = "next next.print classic_lua build.start b_farm"
+        rows = [
+            command(5, "repair", 1, 80), event(5, start),
+            command(6, "repair", 2, 80), event(6, start),
+            command(7, "repair", 3, 81, result="refused"), event(7, start),
+            command(8, "gather", 4, 80), command(10, "stop", 4, 0), command(10, "gather", 4, 82),
+            command(15, "stop", 4, 0), command(15, "gather", 4, 82),
+            command(16, "stop", 4, 0), command(16, "gather", 4, 81),
+            command(18, "gather", 4, 80), command(25, "stop", 4, 0), command(26, "gather", 4, 82),
+            loss(100, 82, 15, 15),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "game.log"
+            path.write_text("\n".join(rows))
+            report = assignment_report(path, 1)
+        self.assertEqual(report["known_fields"], 2)
+        self.assertEqual(report["repeated_orders"], {80: 2})
+        self.assertEqual(report["switches"], [dict(worker=4, start=8, end=10, elapsed_ms=2, old=80, new=82)])
+
     def test_only_identifiable_recent_withdrawals_mark_zones(self):
         rows = [
             screen(9), run(9), hit(9, 2),
