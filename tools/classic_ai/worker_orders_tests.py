@@ -37,7 +37,10 @@ class OrderTests(unittest.TestCase):
             ms=10, worker=2, mine=307, tree=447, kind="gold", crew=3, want=0,
             wood=52, wantwood=15, tail="build", stopped=True, f=1, w=2, g=4, i=5)])
         self.assertFalse(order_summary(rows[1:], 1, include_transfers=True)["mine_fallbacks"][0]["stopped"])
-        with self.assertRaisesRegex(ValueError, "fallback without matching"):
+        direct = order_summary(rows[:2] + [note.replace("crew.fallback", "crew.demand")], 1, include_transfers=True)
+        self.assertEqual(direct["mine_wood_demand"], report["mine_fallbacks"])
+        self.assertEqual((report["mine_wood_demand"], direct["mine_fallbacks"]), ([], []))
+        with self.assertRaisesRegex(ValueError, "wood order without matching"):
             order_summary([command(10, "gather", 2, 448), note], 1, include_transfers=True)
 
     def test_mine_changes_require_repeated_deposits_and_same_update_stop(self):

@@ -831,8 +831,8 @@ local function rebalance(view, memory, records)
             if u == nil or u.category == "boat" or u.action == "build" then
                 break
             end
-            -- Keep this only on the current scan's worker record. A
-            -- miner freed for a shortage can end up on fallback wood.
+            -- Keep this only on the current scan's worker record.
+            -- A miner can move to wood in either assignment pass.
             if (r == "gold" or r == "iron") and u.action == "gather" and u.target then
                 local site = R.unit(u.target)
                 if site and site.kind == r then
@@ -847,6 +847,12 @@ local function rebalance(view, memory, records)
             moves = moves + 1
         end
     end
+end
+
+local function log_wood_order(rm, u, tree, pass)
+    local old = u.released
+    print(string.format("classic_lua crew.%s worker=%d kind=%s mine=%d tree=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
+        pass, u.id, old.kind, u.target, tree.id, old.crew, rm.wanted[old.kind], old.wood, rm.wanted.wood, old.tail))
 end
 
 -- AssignIdleGatherers: each idle citizen to the most under-served of gold, iron, stone, wood (the C++ port's order)
@@ -873,9 +879,7 @@ local function assign_idle_gatherers(view, memory, idle)
                 or R.find_resource_target(view, memory, r, u, false)
             if res ~= nil then
                 if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
-                    local old = u.released
-                    print(string.format("classic_lua crew.fallback worker=%d kind=%s mine=%d tree=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
-                        u.id, old.kind, u.target, res.id, old.crew, rm.wanted[old.kind], old.wood, rm.wanted.wood, old.tail))
+                    log_wood_order(rm, u, res, "fallback")
                 end
                 sent = true
                 break
@@ -1065,7 +1069,9 @@ local function assign_gatherers(view, memory)
                         while n > 0 and #idle > 0 do
                             if R.tower_risk(memory, idle[1], target) then break end
                             local u = take()
-                            R.send_to_gather(memory, u.id, target)
+                            if R.send_to_gather(memory, u.id, target) and u.released then
+                                log_wood_order(rm, u, target, "demand")
+                            end
                             n = n - 1
                         end
                     end

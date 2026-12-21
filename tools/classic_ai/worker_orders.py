@@ -169,6 +169,7 @@ class MineTransfers:
         self.resources = defaultdict(set)
         self.changes = []
         self.fallbacks = []
+        self.demand = []
 
     def deposit(self, load, history):
         if not history or history[-1][1].action != "gather":
@@ -188,16 +189,17 @@ class MineTransfers:
         if old.action == "gather" and stop.action == "stop" and stop.ms == t and old.a != new.a:
             self.changes.append((t, worker, old.a, new.a, self.wanted, receipt))
 
-    def fallback(self, t, fields, history):
+    def wood_order(self, t, fields, history, fallback):
         # A save can start mid-job. The old target comes from the
         # rebalancer, the new target from an accepted gather receipt.
         tree = int(fields["tree"])
         if not history or (history[-1][0], history[-1][1].action, history[-1][1].a) != (t, "gather", tree):
-            raise ValueError(f"fallback without matching gather receipt at {t}")
+            raise ValueError(f"wood order without matching gather receipt at {t}")
         stopped = len(history) >= 2 and history[-2][0] == t and history[-2][1].action == "stop"
         numbers = ("worker", "mine", "crew", "want", "wood", "wantwood", "f", "w", "g", "i")
-        self.fallbacks.append(dict(ms=t, tree=tree, kind=fields["kind"], tail=fields["tail"], stopped=stopped,
-                                   **{k: int(fields[k]) for k in numbers if k in fields}))
+        rows = self.fallbacks if fallback else self.demand
+        rows.append(dict(ms=t, tree=tree, kind=fields["kind"], tail=fields["tail"], stopped=stopped,
+                         **{k: int(fields[k]) for k in numbers if k in fields}))
 
     def confirmed(self):
         for t, worker, source, target, wanted, receipt in self.changes:
@@ -262,9 +264,9 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             if "wanted" in fields:
                 transfers.wanted = dict(zip(("food", "wood", "stone", "gold", "iron"),
                                             game_log.five(fields["wanted"]), strict=True))
-        elif transfers and verb == "next.print" and body.startswith("classic_lua crew.fallback "):
+        elif transfers and verb == "next.print" and body.startswith(("classic_lua crew.fallback ", "classic_lua crew.demand ")):
             fields = game_log.kv(body)
-            transfers.fallback(t, fields, commands[int(fields["worker"])])
+            transfers.wood_order(t, fields, commands[int(fields["worker"])], body.startswith("classic_lua crew.fallback "))
         # The militia announces a retreat before the order. Recalls
         # announce it afterward. Require adjacent events from this
         # player and the same accepted count, even within one update.
@@ -517,6 +519,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     if transfers:
         result["mine_to_wood"] = list(transfers.confirmed()) if deposits else None
         result["mine_fallbacks"] = transfers.fallbacks
+        result["mine_wood_demand"] = transfers.demand
     if include_returns:
         for trip in returning.values():
             trip.update(end=through, reason="cutoff")
@@ -615,7 +618,7 @@ if __name__ == "__main__":
     parser.add_argument("--interruptions", action="store_true", help="count recalls within three seconds of a gather order")
     parser.add_argument("--returns", action="store_true", help="trace reopened farms and local mine trips to the next order")
     parser.add_argument("--targets", nargs="+", type=int, help="trace gathers and repairs on these IDs to the next known order")
-    parser.add_argument("--transfers", action="store_true", help="report fallback wood orders and check changes against repeated deposits")
+    parser.add_argument("--transfers", action="store_true", help="report miners sent to wood and check changes against repeated deposits")
     parser.add_argument("--evacuations", action="store_true",
                         help="include militia decisions, filtered sizes, destinations and linked combat deaths")
     args = parser.parse_args()

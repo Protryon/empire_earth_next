@@ -403,3 +403,33 @@ do
     assert(jobs.lists.wood[5] == 7)
 end
 print("Classic fallback trace checks passed")
+
+-- Seed 433 lost most of its wood list to a naval recall. The next
+-- batch of miners went to a tree during the wood demand pass.
+do
+    local assign = helper(E.update, "assign_gatherers")
+    local now, state = {time=3711574, epoch=2}, fresh()
+    R.begin_step(now)
+    state.t.personality.moves_per_cycle = 3
+    local jobs = R.state(state)
+    jobs.lists.iron, jobs.wanted.wood = {1,2,3,4,5}, 15
+    records[294] = {kind="iron"}
+    function ai.units(q) return q.category == "citizen" and {1,2,3,4,5} or {} end
+    function ai.gatherers() return {} end
+    function ai.get()
+        return {action={"gather","gather","gather","gather","gather"},
+            gathers={"iron","iron","iron","iron","iron"}, target={294,294,294,294,294},
+            category={}, x={}, y={}, inside={}, waiting={}}
+    end
+    function ai.stop() end
+    function ai.gather(_, target) assert(target == 350) return "ok" end
+    function R.find_forest_target() return {id=350, kind="wood"} end
+    package.loaded["classic_lua.ferry"] = {busy=function() return false end, due=function() return false end}
+    local original_print, trace = print, {}
+    print = function(s) trace[#trace+1] = s end
+    assign(now, state)
+    print = original_print
+    assert(#trace == 3 and trace[1]:find("crew.demand worker=5 kind=iron mine=294 tree=350", 1, true))
+    assert(table.concat(jobs.lists.wood, ",") == "5,4,3")
+end
+print("Classic wood demand trace checks passed")

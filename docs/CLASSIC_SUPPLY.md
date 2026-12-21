@@ -229,10 +229,12 @@ gather orders can be far apart. `wanted` is the latest reported
 target for that metal. `f`, `w`, `g` and `i` give the stock of
 food, wood, gold and iron at the second order.
 
-In new playtests `mine_fallbacks` also works without deposit
-events. Classic prints `crew.fallback` if it frees a worker
-gathering on a known gold or iron target and places that worker
-on wood in the fallback pass of the same update. The reader
+In new playtests `mine_wood_demand` and `mine_fallbacks` also
+work without deposit events. They trace a worker gathering on a
+known gold or iron target whom Classic stops and assigns to wood
+in the same update. `crew.demand` fills a wood job the economy
+asked for. `crew.fallback` uses the later pass that tries to place
+workers left without jobs. The reader
 checks the accepted tree order and records whether a matching
 stop was accepted. `crew` and `wood` are the sizes of the two
 resource lists just before the stop. `want` and `wantwood` are
@@ -241,8 +243,8 @@ action, or `none` when the record is missing. A builder at the
 end of the wood list can keep the rebalancer from considering
 any woodcutters. This is one possible explanation for the
 [iron transfers in game three](CLASSIC_GAME_3.md#where-the-miners-went).
-That log lacks this detail. The trace excludes orders to fill
-actual wood demand, ordinary idle workers and failed tree orders.
+That log lacks this detail. The trace excludes ordinary idle
+workers and failed tree orders.
 
 The [unit facts](../crates/ee_sim/src/ai/units_host.rs) can still
 show the previous cargo on the way to a new resource. Skip the
