@@ -1,0 +1,41 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -376,6 +376,29 @@
+ end
+
+ -- ---------------------------------------------------------------------------------------------------------------
++local function current_builders()
++    local occupied = {}
++    for _, id in ipairs(ai.units{category = "citizen"}) do
++        local worker = R.unit(id)
++        if worker and worker.action == "build" and worker.target ~= nil then
++            occupied[worker.target] = true
++        end
++    end
++    return occupied
++end
++
++-- The regular builder check still takes care of abandoned foundations.
++local function defer_crew(view, memory, b)
++    if b.built or view.epoch < 2 or memory.t.deathmatch or not view.town_x or view.town_x < 0 then
++        return false
++    end
++    local offset = (R.class_of(b.type).size or 0) // 2
++    if R.d2(view.town_x, view.town_y, b.x + offset, b.y + offset) <= 24 * 24 then return false end
++    if not (R.memo("current_builders", current_builders)[b.id]) then return false end
++    print(string.format("classic_lua foundation.wait id=%d type=%s x=%d y=%d", b.id, b.type, b.x, b.y))
++    return true
++end
++
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
+ local function repair_buildings(view, memory)
+@@ -408,7 +431,7 @@
+                 best, bd, bk = w, dd, k
+             end
+         end
+-        if best ~= nil then
++        if best ~= nil and not defer_crew(view, memory, b) then
+             table.remove(workers, bk)
+             ai.repair({best.id}, b.id)
+         end
