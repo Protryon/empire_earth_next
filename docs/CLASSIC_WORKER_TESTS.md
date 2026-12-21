@@ -16,6 +16,7 @@ player number to the AI seat in the log.
 python3 -I tools/game_log.py ~/game-2.log --citizen-losses --every 5
 python3 -I tools/classic_ai/worker_orders.py ~/game-2.log --player 2
 python3 -I tools/classic_ai/recovery.py ~/game-2.log --player 2
+python3 -I tools/classic_ai/territory.py ~/game-2.log --player 2
 ```
 
 The rolling windows include kills at the end and exclude those exactly
@@ -36,6 +37,24 @@ sample for a shorter log. `n` records the actual increase, while `b`
 records the requested batch. Units can be cancelled or killed. The
 default technology ID is 1074. Supply `--citizen-tech` for another
 database. Only AI seats with command logging provide order evidence.
+
+The territory report reads the decisions present in that version
+of the AI. Set `--through-ms` for a common cutoff. Missing sections
+mean no matching events were recorded.
+
+- `repair_waits` counts decisions, distinct buildings and the
+  reasons for postponing. An exposed trip has no threat at the
+  destination. The other two categories require a local threat and
+  distinguish absent guards from insufficient guards. With building
+  loss events, `later_losses` counts subsequent losses of those
+  exact buildings, regardless of cause.
+- `tower_sites` counts choices for a particular crew, distinct
+  resource targets and choices followed by a guard tower start in
+  the same update. A start does not establish completion.
+- `response` comes from the two militia range probes. It separates
+  attacks 12 to 24 tiles from town from more distant attacks. Here
+  a covered site has a tower in range of the victim. A covered road
+  also has a tower in range at each sample back to town.
 
 On the second human playtest the AI lost 40 land citizens to combat
 from 92:02.617 to 93:00.692. The land count fell from 42 to four.

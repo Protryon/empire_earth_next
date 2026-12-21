@@ -1,4 +1,4 @@
-"""Count building losses and nearby hits in AI game logs.
+"""Count building losses, deferred repairs and tower site choices in AI game logs.
 
 Optional tower_orders and measure_repairs patches in pilots/territory
 add orders and estimated coverage at placement time. The probes cannot
@@ -17,7 +17,8 @@ import game_log
 
 EVENT = re.compile(
     r"EE-AI (\d+) p(\d+) (?:\S+ next\.print )?"
-    r"(G\.request|G\.start|G\.crew|J\.maintain|cp building\.lost|combat hit) (.*)"
+    r"(G\.request|G\.start|G\.crew|G\.response|J\.maintain|cp building\.lost|combat hit"
+    r"|classic_lua (?:repair\.wait|tower\.guard|build\.start)) (.*)"
 )
 
 
@@ -62,6 +63,10 @@ def territory_summary(lines, player, through_ms=None):
     pending = site = None
     towers, crews, repairs = Counter(), Counter(), Counter()
     held, targets = Counter(), set()
+    waits, deferred = Counter(), {}
+    choices, mines = Counter(), set()
+    chosen_at = None
+    response = defaultdict(Counter)
     losses, hits = [], defaultdict(list)
     for line in lines:
         match = EVENT.match(line)
@@ -83,6 +88,29 @@ def territory_summary(lines, player, through_ms=None):
         fields = game_log.kv(match[4])
         if kind == "cp building.lost":
             losses.append((ms, fields))
+        elif kind == "classic_lua repair.wait":
+            # The guard total already includes up to two towers.
+            foes, guard = int(fields["foes"]), int(fields["guard"])
+            waits["attempts"] += 1
+            waits["exposed_trip"] += foes == 0
+            waits["unguarded_site"] += foes > 0 and guard == 0
+            waits["outnumbered_site"] += foes > guard > 0
+            deferred.setdefault(fields["id"], ms)
+        elif kind == "classic_lua tower.guard":
+            choices["selections"] += 1
+            mines.add(fields["target"])
+            chosen_at = ms
+        elif kind == "classic_lua build.start":
+            # Site selection may fail to find a builder. Count a start
+            # only when the next start in this update is a guard tower.
+            if chosen_at == ms and match[4].startswith("b_guard_tower_"):
+                choices["starts"] += 1
+            chosen_at = None
+        elif kind == "G.response":
+            band = response["remote" if int(fields["remote"]) else "near"]
+            band["calls"] += 1
+            band["covered_site"] += int(fields["towers"]) > 0
+            band["covered_road"] += int(fields["road"])
         elif kind == "G.request":
             requests += 1
             pending = fields
@@ -113,7 +141,7 @@ def territory_summary(lines, player, through_ms=None):
             crews["protected_road"] += before == 0
             crews["improved_road"] += before > after >= 0
             crews["new_road"] += before > 0 and after == 0
-        else:
+        elif kind == "J.maintain":
             towers_here, soldiers, foes = numbers(fields["guard"])
             repairs["considered"] += 1
             if int(fields["hold"]):
@@ -126,6 +154,16 @@ def territory_summary(lines, player, through_ms=None):
     result = dict(player=player)
     if losses:
         result["building_losses"] = building_losses(losses, hits)
+    if waits:
+        result["repair_waits"] = dict(waits, buildings=len(deferred))
+        if losses:
+            lost = Counter(fields["unit"] for ms, fields in losses
+                           if fields["id"] in deferred and ms >= deferred[fields["id"]])
+            result["repair_waits"]["later_losses"] = dict(lost)
+    if choices:
+        result["tower_sites"] = dict(selections=choices["selections"], targets=len(mines), starts=choices["starts"])
+    if response:
+        result["response"] = {band: dict(counts) for band, counts in response.items()}
     if towers or requests:
         result["towers"] = dict(towers, requests=requests)
         result["crews"] = dict(crews)

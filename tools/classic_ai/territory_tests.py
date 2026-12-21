@@ -75,6 +75,42 @@ class TerritoryTests(unittest.TestCase):
                                                 held_targets=1, long_overrun=3, long_overrun_covered=1))
         self.assertEqual(territory_summary([held], 2), dict(player=2))
 
+    def test_deferred_sites_use_unique_ids_and_only_later_losses(self):
+        def wait(building, foes, guard, ms=10, seat=1):
+            return log(f"classic_lua repair.wait id={building} at=4,4 foes={foes} guard={guard} towers=0", ms, seat)
+
+        def loss(building, ms):
+            return f"EE-AI {ms} p1 cp building.lost unit=wall id={building} built=1 hp=1 last_owner=-1"
+
+        events = [
+            loss(17, 1), wait(16, 0, 0), wait(16, 4, 0), wait(17, 3, 2), wait(19, 8, 0, seat=2),
+            loss(16, 12), wait(21, 1, 0, ms=16), loss(17, 20),
+        ]
+        result = territory_summary(events, 1, 15)
+        self.assertEqual(result["repair_waits"], dict(attempts=3, exposed_trip=1, unguarded_site=1,
+                                                     outnumbered_site=1, buildings=2, later_losses={"wall": 1}))
+        self.assertNotIn("later_losses", territory_summary([wait(16, 5, 0)], 1)["repair_waits"])
+
+    def test_site_selections_and_construction_are_different_events(self):
+        choice = log("classic_lua tower.guard target=10 site=2,3 workers=4")
+        start = "classic_lua build.start b_guard_tower_copper"
+        events = [
+            choice, log(start, seat=2), log(start), log(start),
+            choice, log("classic_lua build.start b_farm"), log(start),
+            log("classic_lua tower.guard target=11 site=4,5 workers=1"), log(start, ms=11),
+        ]
+        self.assertEqual(territory_summary(events, 1), dict(player=1, tower_sites=dict(selections=3, targets=2, starts=1)))
+        self.assertEqual(territory_summary(events, 2), dict(player=2))
+
+    def test_militia_probe_separates_the_road_from_the_site(self):
+        result = territory_summary([
+            log("G.response remote=0 towers=2 road=1"),
+            log("G.response remote=0 towers=1 road=0"),
+            log("G.response remote=1 towers=0 road=0"),
+        ], 1)
+        self.assertEqual(result["response"], dict(near=dict(calls=2, covered_site=2, covered_road=1),
+                                                  remote=dict(calls=1, covered_site=0, covered_road=0)))
+
 
 if __name__ == "__main__":
     unittest.main()
