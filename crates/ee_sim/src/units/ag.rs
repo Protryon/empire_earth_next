@@ -1269,6 +1269,17 @@ pub fn plan<H: AgHost + ?Sized>(h: &mut H, g: crate::ids::GroupId, sim_world: &m
     plan_from(h, cursor, sim_world);
 }
 
+/// A hunt puts a temporary attack in front of its gather order. SetGoal alone
+/// replaces only the attack, so finishing a different job (or just walking to
+/// an unreachable resource) would resume the hunt. Only a Shift order should
+/// leave the worker's pending orders in place.
+fn replace_work<H: AgHost + ?Sized>(h: &mut H, unit: u64, goal: u64, world: &mut crate::World) {
+    if super::goals::queue_len(unit, 0, world).is_some_and(|len| len > 1) {
+        h.clear_goal_queue(unit, 0, world);
+    }
+    h.set_goal(unit, QueueEntry { goal, index: 0 }, world);
+}
+
 pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_world: &mut crate::World) {
     let mut healing = false;
     let g = cursor.group;
@@ -1290,14 +1301,14 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                         h.set_gather_storage(current, storage, sim_world);
                     } else {
                         let c = h.clone_goal(goal, sim_world);
-                        h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
+                        replace_work(h, u, c, sim_world);
                     }
                     h.act(u, ACTION_MOVE_TO_STORAGE, sim_world);
                 }
                 DropOff::Keep => {}
                 DropOff::Move(point) => {
                     let l = h.new_location(NewLocation::plain(point, true), sim_world);
-                    h.set_goal(u, QueueEntry { goal: l, index: 0 }, sim_world);
+                    replace_work(h, u, l, sim_world);
                     h.act(u, ACTION_PREPARE_TO_MOVE, sim_world);
                 }
             },
@@ -1315,7 +1326,7 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                     if queued && current_goal != 0 {
                         h.queue_goal(u, QueueEntry { goal: l, index: 0 }, sim_world);
                     } else {
-                        h.set_goal(u, QueueEntry { goal: l, index: 0 }, sim_world);
+                        replace_work(h, u, l, sim_world);
                         h.act(u, ACTION_PREPARE_TO_MOVE, sim_world);
                     }
                 }
@@ -1328,7 +1339,7 @@ pub(super) fn plan_from<H: AgHost + ?Sized>(h: &mut H, mut cursor: Plan, sim_wor
                 if behind {
                     h.queue_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
                 } else {
-                    h.set_goal(u, QueueEntry { goal: c, index: 0 }, sim_world);
+                    replace_work(h, u, c, sim_world);
                     h.act(u, ACTION_MOVE_TO_WAITING_AREA, sim_world);
                 }
             }
