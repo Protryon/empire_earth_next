@@ -171,7 +171,8 @@ class LocalBankTests(unittest.TestCase):
         lines = log.read_text().splitlines(keepends=True)
         for i, line in enumerate(lines):
             if line.startswith("EE-GAME 30000 p1 sample "):
-                lines[i] = line.replace("lost=1/2/0", "lost=1/2/3")
+                lines[i] = ("EE-AI 30000 p1 cp building.lost unit=b_farm id=31 cls=42 built=1\n"
+                            + line.replace("lost=1/2/0", "lost=1/2/3"))
         # A pre-save Granary loss arrives after loading. A farm lost at
         # the cutoff reaches Lua late. Even the notification total agrees.
         log.write_text("".join(lines)
@@ -181,7 +182,6 @@ class LocalBankTests(unittest.TestCase):
                        + "EE-AI 400 p1 next next.event kind=unit_lost cls=42 n=1\n"
                        + "EE-AI 500 p1 cp building.lost unit=b_granary_improved id=35 cls=698 built=1\n"
                        + "EE-AI 600 p1 next next.event kind=unit_lost cls=698 n=1\n"
-                       + "EE-AI 30000 p1 cp building.lost unit=b_farm id=31 cls=42 built=1\n"
                        + "EE-AI 30001 p1 cp building.lost unit=b_temple id=32 cls=39 built=1\n"
                        + "EE-AI 30001 p1 next next.event kind=unit_lost cls=42 n=1\n")
         _, row = bank.paired(self.root, 7, self.prices)
@@ -190,6 +190,18 @@ class LocalBankTests(unittest.TestCase):
         log.write_text(log.read_text().replace("30000 p1 cp building.lost", "30001 p1 cp building.lost"))
         _, incomplete = bank.paired(self.root, 7, self.prices)
         self.assertTrue(all(incomplete[k] is None for k in bank.BUILDING_LOSSES))
+
+    def test_removal_after_sample_at_same_time_belongs_to_next_interval(self):
+        log = self.trial / "game.log"
+        lines = log.read_text().splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if line.startswith("EE-GAME 30000 p1 sample "):
+                lines[i] = ("EE-AI 30000 p1 cp building.lost unit=b_farm id=31 cls=42 built=1\n"
+                            + line.replace("lost=1/2/0", "lost=1/2/1")
+                            + "EE-AI 30000 p1 cp building.lost unit=b_town_center id=32 cls=35 built=0\n")
+        log.write_text("".join(lines))
+        _, row = bank.paired(self.root, 7, self.prices)
+        self.assertEqual([row[k] for k in bank.BUILDING_LOSSES], [1, 0, 0, 0, 0])
 
     def test_time_cap_army_and_economy_are_separate_from_the_common_cutoff(self):
         log = self.root / "7/control/game.log"

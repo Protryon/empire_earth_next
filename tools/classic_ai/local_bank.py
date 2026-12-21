@@ -89,7 +89,12 @@ def events(path, end, samples, prices):
     iron_sites = {1: Counter(), 2: Counter()}
     removed = {1: Counter(), 2: Counter()}
     notified = {1: Counter(), 2: Counter()}
+    sampled = set()
+    cutoff = re.compile(rf"EE-GAME {end} p([12]) sample ")
     for line in duel.game_log.path_lines(path):
+        if line.startswith("EE-GAME ") and (sample := cutoff.match(line)):
+            sampled.add(int(sample[1]))
+            continue
         if not (event := TRACE.match(line)) or int(event[1]) > end:
             continue
         player, msg = int(event[2]), event[3]
@@ -118,6 +123,10 @@ def events(path, end, samples, prices):
             if key := opening_orders().get(int(train[1])):
                 side.setdefault(key, int(event[1]))
         elif building := BUILDING_LOST.match(msg):
+            # A delete command can remove a foundation after the sample
+            # without advancing the game clock. It belongs to the next sample.
+            if player in sampled and int(event[1]) == end:
+                continue
             if key := building_classes().get(int(building[1])):
                 removed[player][key] += 1
         elif lost := UNIT_LOST.match(msg):

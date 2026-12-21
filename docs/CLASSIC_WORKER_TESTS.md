@@ -508,6 +508,12 @@ existing armed tower and the candidate class radius for the new one.
 For new position reports, [local_bank.py](../tools/classic_ai/local_bank.py)
 counts `cp building.lost` at the actual removal time, including
 unfinished structures, both farm types and both Granary types.
+When an order and the final sample share a timestamp, the order
+in the log matters. In the High rematch, seat one had lost seven
+buildings at 5,430.050 seconds. Classic then deleted an unfinished
+Town Center before the clock advanced. The eighth removal belongs
+to the next interval.
+
 Older logs have only `next.event kind=unit_lost`. These arrive
 in batches at the next AI update. A notification may arrive after
 a save for a loss before the save, or after a cutoff for a loss
