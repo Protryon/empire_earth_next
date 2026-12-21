@@ -1,0 +1,22 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -543,6 +543,19 @@
+                 print(string.format("classic_lua granary.defer plots=%d%s", plots, detail))
+                 return nil
+             end
++        end
++    end
++    -- The farm plots themselves need room. A second search can use a
++    -- tighter margin for the Granary while still checking every plot.
++    if view.epoch >= 2 and not memory.t.deathmatch and plots and plots >= 4
++        and d2(tx, ty, x, y) > 18 * 18 then
++        local sx, sy, n = R.find_site(C.granary, tx, ty, {
++            min = 4, max = math.min(13, limit), margin = false, safe = true, farms = true,
++        })
++        if n and n >= math.min(plots, 7) and not R.danger_at(memory, sx, sy)
++            and not M.stalled_site(view, memory, C.granary, sx, sy) then
++            print(string.format("G.inner far=%d,%d,%d home=%d,%d,%d", x, y, plots, sx, sy, n))
++            x, y, plots = sx, sy, n
+         end
+     end
+     if plots then

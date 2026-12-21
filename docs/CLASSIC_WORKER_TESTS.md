@@ -8,12 +8,14 @@ See the [findings](CLASSIC_WORKERS.md), [positions](classic_worker_trials.csv),
 
 The first command groups kills by distance, counts moving victims, and
 locates the worst 30 and 60 seconds. The second identifies individual
-repair orders just after the building took damage. Set the player number
-to the AI seat in the log.
+repair orders just after the building took damage. The third measures
+recruitment and workforce recovery after the worst minute. Set the
+player number to the AI seat in the log.
 
 ```bash
 python3 -I tools/game_log.py ~/game-2.log --citizen-losses --every 5
 python3 -I tools/classic_ai/worker_orders.py ~/game-2.log --player 2
+python3 -I tools/classic_ai/recovery.py ~/game-2.log --player 2
 ```
 
 The rolling windows include kills at the end and exclude those exactly
@@ -21,6 +23,26 @@ one window earlier. Equal counts retain the first maximum. The largest
 incident uses the simulator's positive `inc` identifiers for that player.
 A long battle can span more than one incident. `doing` describes the first
 hit in the trace's record for the victim, `now` its action at death.
+
+The recovery report excludes boats. It compares the last sample
+strictly before the first kill with the first sample at or after the
+last kill of the worst minute. `restored_ms` is the first subsequent
+sample back at the previous head count. A missing value means the
+threshold was never observed by the cutoff. A five-minute reading
+requires five full minutes after the last kill, and uses the sample
+nearest that boundary. Orders include all increases to the citizen
+queue from the first kill through that reading, or the last available
+sample for a shorter log. `n` records the actual increase, while `b`
+records the requested batch. Units can be cancelled or killed. The
+default technology ID is 1074. Supply `--citizen-tech` for another
+database. Only AI seats with command logging provide order evidence.
+
+On the second human playtest the AI lost 40 land citizens to combat
+from 92:02.617 to 93:00.692. The land count fell from 42 to four.
+Ten citizen orders were accepted at 93:16.642, all at building
+33554563. That building had already been hit and was still taking
+damage afterward. The last sample was only 29.325 seconds after
+the last kill in the window. There is no five-minute observation.
 
 The order audit counts a single-worker repair receipt if the building
 took a hit from another player less than 30 seconds earlier. The last
@@ -36,16 +58,21 @@ probes log attempts. The individual repair tally uses accepted receipts.
 ## Rebuilding a trial
 
 Use the [army test setup](CLASSIC_REPLACEMENT_TESTS.md#software-and-starting-positions)
-to prepare `exe`, `trial`, `scripts` and `opponent`. The original simulator
-in those notes had a load race. Use the release of `9f5b64d4df` with
-revision metadata for new comparisons. Keep `EE_AI_EXP=deposits,spending`
+to prepare `exe`, `trial`, `scripts` and `opponent`. The short trials
+here use the release of `9f5b64d4df` with revision metadata. Use
+`105baf42b0` or later when making new saves so they retain the blocker
+on a moving unit. Keep `EE_AI_EXP=deposits,spending`
 set. Copy the later trial runner into the scratch tool tree for shorter
 windows. Run the Bash examples from the repository root.
 
 | Seed | Changed seat | End, seconds | Requested save, ms |
 | --- | ---: | ---: | ---: |
+| 304 | 1 | 6000 | 3540000 |
 | 305 | 1 | 6240 | 3400000 |
+| 309 | 1 | 5700 | 3050000 |
+| 311 | 1 | 5520 | 3050000 |
 | 320 | 1 | 6000 | 3167420 |
+| 324 | 1 | 6000 | 3046542 |
 | 325 | 1 | 6000 | 3406621 |
 | 1627443 | 2 | 6000 | 3150000 |
 
@@ -165,7 +192,224 @@ In `classic_mine_orders.csv`, `checks` excludes the load record.
 cover estimated paths that come within eight tiles of a visible armed
 enemy, including at either endpoint. A trip with no returned path is
 counted separately. A blank value means the instrument was absent.
-The per-order log matches deposits only for the worker and mineral
+The per-order log matches deposits only for the worker and resource
 assigned. Working jobs carried over from a save and future deliveries
 after the cutoff are outside these observations. Keep player income
 from the game samples separate from these partial assignment totals.
+
+## Reproducing the territory tests
+
+Use the setup and `run_worker_trial` above. The [pilot CSV](classic_territory_trials.csv)
+includes one control per distinct seed and last sample. Pair on both
+columns as an early defeat shortens the interval. The common cutoff
+applies to scores, casualties and surviving units. The outcome and end
+time are for the entire game. The four main maps are 305, 320, 325
+and 1627443. The two repair finalists and the tower request also
+ran on the other four short maps.
+
+| Label | Patches in order | Maps |
+| --- | --- | --- |
+| `long_walk` | `measure_repairs long_walk` | All eight |
+| `outpost` | `measure_repairs outpost` | All eight |
+| `protection` | `protection` | Four main |
+| `counted_protection` | `protection counted_protection` | Four main |
+| `road_risk` | `protection road_risk` | 325 and 1627443 |
+| `first_return` | `protection two_returns first_return` | 320, 325 and 1627443 |
+| `two_returns` | `protection two_returns` | 320, 325 and 1627443 |
+| `wood` | `orders wood` | Four main |
+| `keep_going` | `keep_going` | Four main |
+| `detour` | `detour` | Four main |
+| `guard_request` | `guard_request` | All eight |
+| `compact_farms` | `tower_orders crew_guard compact_farms` | 305 and 325 |
+| `sectors` | `tower_orders crew_guard sectors` | 305 and 325 |
+| `threatened_fields` | `tower_orders crew_guard threatened_fields` | 305 and 325 |
+| `assembly` | `assembly` | 309 and 1627443 |
+| `land_patrol` | `land_patrol` | 305 and 325 |
+
+For example, compare the `wood` patch with the instrumented control.
+
+```bash
+run_worker_trial wood "$end" orders wood
+python3 -I tools/classic_ai/worker_orders.py "$trial/wood-$seed/game.log" --player "$seat"
+```
+
+The [wood ledger](classic_wood_orders.csv) uses `orders roads`
+for the control and `orders wood` for the candidate. The `recent_`
+columns come from `wood_near_withdrawal`. The two repair probes log
+`J.maintain` for each available worker and building pair considered.
+The three `guard` fields give towers, nearby reachable troops and
+visible threats. `home` and `travel` give the counts of unprotected
+samples, samples near a threat, total samples and samples outside
+tower coverage. `home` starts at town, `travel` at the worker.
+`hold=1` leaves the worker available.
+
+Use the standalone patches `long_walk_trial` and `outpost_trial` to
+run the same decisions without the diagnostic work. They skip route
+lookups that cannot affect the decision. On 325 the optimized and
+instrumented versions matched all 3,038 communication ticks for each
+rule. Exercise the actual repair function from each copy of `civ.lua`
+in Lua 5.4 using the following commands after setting the seed to 325
+and preparing its control.
+
+```bash
+for name in long_walk outpost
+do
+    run_worker_trial "$name" "$end" measure_repairs "$name"
+    run_worker_trial "${name}_trial" "$end" "${name}_trial"
+    cmp "$trial/$name-$seed/ticks" "$trial/${name}_trial-$seed/ticks"
+    for policy in "$name" "${name}_trial"
+    do
+        lua "$patches/repair_tests.lua" "$name" "$trial/scripts-$policy-$seed/classic_lua/civ.lua"
+    done
+done
+```
+
+To read `military_exchange`, subtract own military losses from
+enemy military losses at the units' resource costs. For
+`net_advantage` subtract the other player's net from the changed
+player's net. Net is recorded gathering minus military, worker and
+support losses. Check the actual building count separately. Sum
+each map's worst 30-second or 60-second combat losses only after
+finding the maximum in that game. `moving` counts combat deaths
+with a move order at death.
+
+Use `territory_rows.py` on the resulting trial folders while their
+source duels are available. The program finds the verified control
+matching the checkpoint in each trial configuration. Supply one
+`--trial` per folder, including when collecting several maps.
+The example uses two policies from seed 325.
+
+```bash
+python3 -I tools/classic_ai/territory_rows.py \
+    --trial long_walk "$trial/long_walk-$seed" \
+    --trial outpost "$trial/outpost-$seed" > "$trial/repairs.csv"
+```
+
+The CSV gives the changed player's result, both economies and
+armies, losses, fields and the recovery report through the shared
+sample. `first_ms` and `last_ms` bound the worst minute's kills.
+`tail_gathered` sums the complete sample intervals in the last
+roughly five minutes, with actual duration in `tail_ms`. The first
+sample at the boundary supplies the starting time. Income in that
+sample belongs to the previous interval. A blank building breakdown
+means its notifications did not reconcile with the sampled total.
+The same game can have different control windows across policies.
+
+## Tower placement and construction losses
+
+Run the four tower comparisons on 304, 305, 311 and 325 with the
+same `src` and `at` as the short repair pilots. Check that the
+observer alone preserves the control. The queue tests include a
+crew leaving while it waits, duplicate requests, the fallback site
+and the pre-Copper and Deathmatch exceptions.
+
+```bash
+run_worker_trial tower_orders "$end" tower_orders
+cmp "$trial/tower_orders-$seed/ticks" "$src/resume-$at/ticks"
+run_worker_trial crew_guard "$end" tower_orders crew_guard
+run_worker_trial crew_site "$end" tower_orders crew_guard crew_site
+cmp "$trial/crew_guard-$seed/ticks" "$trial/crew_site-$seed/ticks"
+run_worker_trial guard_request "$end" guard_request
+cmp "$trial/crew_guard-$seed/ticks" "$trial/guard_request-$seed/ticks"
+run_worker_trial route_site "$end" tower_orders close_gap route_site
+for name in tower_orders crew_guard crew_site route_site
+do
+    python3 -I tools/classic_ai/territory.py "$trial/$name-$seed/game.log" --player "$seat"
+done
+for name in crew_guard crew_site guard_request
+do
+    dir="$trial/scripts-$name-$seed/classic_lua"
+    lua "$patches/tower_tests.lua" crew_guard "$dir/build.lua" "$dir/econ.lua"
+done
+lua "$patches/tower_tests.lua" close_gap "$trial/scripts-route_site-$seed/classic_lua/build.lua"
+```
+
+The earlier `close_gap` pilot on 304, 311 and 325 omits the last
+patch from `route_site`. Its single-tile clearance tests shared the
+16-call budget with wide searches. `crew_site` and `route_site` check
+their fixed shortlist of individual tiles directly with `max = 0`.
+The standalone `guard_request` keeps the direct tests and drops the
+extra instrumentation. On 325 use the additional checks below.
+
+```bash
+run_worker_trial compact_farms "$end" tower_orders crew_guard compact_farms
+lua "$patches/compact_farms_tests.lua" "$trial/scripts-compact_farms-$seed/classic_lua/build.lua"
+run_worker_trial land_patrol "$end" land_patrol
+lua "$patches/patrol_tests.lua" "$trial/scripts-land_patrol-$seed/classic_lua/army.lua"
+```
+
+For the assembly test use 309 or 1627443.
+
+```bash
+run_worker_trial assembly "$end" assembly
+lua "$patches/assembly_tests.lua" "$trial/scripts-assembly-$seed/classic_lua/army.lua"
+```
+
+`G.request` logs the worker count and resource. `G.start` requires
+an accepted tower order. `labor` gives gatherers, gatherers in range
+and those outside existing tower coverage in range of the proposed
+tower. `G.crew` checks the first staffed resource of each kind found
+in an active centre inside the claim, once per ID per start. `guarded`
+means a built tower covers the patch. The two `gap` values are
+uncovered samples from town before and after the placement, with
+−1 for an unknown path. The observer uses the actual radius of each
+existing armed tower and the candidate class radius for the new one.
+
+For the [farm damage table](classic_farm_damage.csv), rerun both
+policies using a build that includes `33962617ba` and pass
+`--through-ms` with the common `last_sample_ms` to `territory.py`.
+Group `b_farm` and `b_robotic_farm`, the two Granary types, and
+all other buildings. Check totals against `lost_buildings` in
+`positions.csv`. The historical audit also replayed all eight old
+saves with the added logging and checked that their entire tick
+files matched. The [location table](classic_farm_locations.csv) uses
+`game_log.field_summary` for first plantings and staffing. Compare
+each plot's `d` at loss with the distance from the recorded `base`
+to each new Granary, rounded down. The town tile stayed fixed in
+the tower observations of each game.
+
+## Sixteen independent positions before Copper
+
+The [replay list](classic_territory_replays.csv) gives the actual
+save times and first Copper times for seats one and two. An empty
+Copper field means that player never reached the epoch. Every game
+counts. The initial uninterrupted run of each seed supplied the
+earlier Copper time. Request a save 1,000 game ms ahead of it.
+The save takes effect on the next communication boundary. In all
+16 cases this was one communication tick before Copper.
+
+Use the `105baf42b0` release for this comparison. Recreate the
+result with a new set of folders for each simulator build, starting
+with the setup above. Keep the scripts from `80fcb09bd5` in seat
+one as the control and `2a8b35ede9` in seat two throughout.
+For one row in the CSV, set `seed` and `at` to the first two fields.
+The historical control on 336 also saved the earlier fight.
+
+```bash
+seat=1
+end=9000
+src="$trial/copper-$seed"
+times=("$at")
+if [[ "$seed" == 336 ]]
+then
+    times=(2580000 "$at")
+fi
+python3 -I "$scripts/local_duel.py" "$src" --exe "$exe" --seed "$seed" \
+    --incumbent "$opponent" --candidate "$base" --candidate-seat 1 \
+    --random-civ --seconds "$end" --verify-save-at-ms "${times[@]}"
+for name in long_walk outpost
+do
+    run_worker_trial "copper-$name" "$end" "${name}_trial"
+done
+run_worker_trial copper-guard_request "$end" guard_request
+if [[ "$seed" == 335 || "$seed" == 339 || "$seed" == 340 ]]
+then
+    run_worker_trial copper-land_patrol "$end" land_patrol
+fi
+```
+
+The verified branch is at `resume-$at`. Do not use the shorter
+fight diagnostic on 336 for scoring. The same-endpoint rule for
+the short trials applies here. The archive digest identifies each
+original checkpoint. The verification checks the game itself against
+the uninterrupted run made with the same software.
