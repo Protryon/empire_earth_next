@@ -435,6 +435,7 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
         }
         if let Some(row) = crate::editor::editor_players::engine::EngineChoice::row(control) {
             return crate::editor::editor_form_ffi::player_engine(self.0, row).labels(
+                crate::cp_engine::engine_menu(),
                 |id| <Self as scenario_editor::ScenarioEditorHost>::string(self, id),
                 crate::cp_engine::choice_name,
             );
@@ -465,7 +466,9 @@ impl editor_subscreens::EditorSubscreensHost for LiveScenarioEditorHost {
             return Some(crate::editor::editor_form_ffi::player_civ(self.0, row).index());
         }
         if let Some(row) = crate::editor::editor_players::engine::EngineChoice::row(control) {
-            return Some(crate::editor::editor_form_ffi::player_engine(self.0, row).index());
+            return Some(
+                crate::editor::editor_form_ffi::player_engine(self.0, row).index(crate::cp_engine::engine_menu()),
+            );
         }
         if let Some(field) = crate::editor::editor_players::epochs::EpochField::by_id(control) {
             let row = crate::editor::editor_form_ffi::player_epochs(self.0, field.row);
@@ -663,7 +666,7 @@ pub(crate) fn dispatch_editor_subscreens_action(action: editor_subscreens::Actio
             }
             if let Some(row) = crate::editor::editor_players::engine::EngineChoice::row(control) {
                 return crate::editor::editor_form_ffi::update_model(form, |m| {
-                    m.player_engines[row].select(line as u32)
+                    m.player_engines[row].select_line(line, crate::cp_engine::engine_menu())
                 });
             }
             if let Some(i) = crate::editor::editor_instructions::media_index(control) {

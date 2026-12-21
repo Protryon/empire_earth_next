@@ -266,13 +266,9 @@ pub fn player_plan(p: &EeScreensLobbySlot, c: &EeScreensLobbyContext) -> EeScree
     EeScreensLobbyPlayer { ready, colour, team, citizens, engine }
 }
 
-/// `LobbyShowEngine`'s choice: the slot's engine, or Classic (0) past the choices.
-pub fn engine_choice(engine: u32, count: u32) -> u32 {
-    if engine < count {
-        engine
-    } else {
-        0
-    }
+/// A saved choice's menu line. A legacy Classic alias or an unavailable engine shows Classic.
+pub fn engine_line(engine: u32, choices: &[u32]) -> u32 {
+    choices.iter().position(|&c| c == engine).unwrap_or(0) as u32
 }
 
 #[cfg(test)]

@@ -157,6 +157,7 @@ impl ReplyCheckpoint {
                 fills_garrison: bits & 4 != 0,
                 classic: bits & 8 != 0,
                 // port: the lobby's menu only (not in a checkpoint)
+                hidden: false,
                 lobby_difficulties: Vec::new(),
             });
         }
@@ -199,6 +200,7 @@ mod tests {
                 sees_all: false,
                 fills_garrison: true,
                 classic: false,
+                hidden: false,
                 lobby_difficulties: Vec::new(),
             }]),
         };

@@ -1751,7 +1751,7 @@ mod tests {
         assert_eq!(h.engines[2], 3);
         assert!(h.log.contains(&(EE_SCREENS_SEPL_OP_APPLY_ENGINE, [0; 3], [2, 3, 0, 0])));
         row.load(&mut h, &tab.model, sim_world);
-        assert_eq!(tab.model.lock().player_engines[2].index(), 3);
+        assert_eq!(tab.model.lock().player_engines[2].to_save(), Some(3));
 
         h.log.clear();
         h.engines[2] = 99;

@@ -1,5 +1,7 @@
 //! Scenario player AI engines. The saved index includes Classic and Random ahead of manifest entries.
 
+use crate::cp_engine::EngineMenu;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct EngineChoice {
     pub shown: bool,
@@ -32,20 +34,32 @@ impl EngineChoice {
         (self.choice < self.count).then_some(self.choice)
     }
 
-    pub(crate) fn index(self) -> usize {
-        self.choice.min(self.count) as usize
+    pub(crate) fn select_line(&mut self, line: usize, menu: &EngineMenu) {
+        if let Some(&choice) = menu.choices.get(line) {
+            self.select(choice);
+        }
+    }
+
+    pub(crate) fn index(self, menu: &EngineMenu) -> usize {
+        if self.count == 0 {
+            return 0;
+        }
+        menu.index(self.choice).unwrap_or(menu.choices.len())
     }
 
     pub(crate) fn labels(
         self,
+        menu: &EngineMenu,
         mut string: impl FnMut(u32) -> String,
         mut ai_name: impl FnMut(u64) -> Option<Vec<u8>>,
     ) -> Vec<String> {
         if self.count == 0 {
             return Vec::new();
         }
-        let mut labels: Vec<_> = (0..self.count)
-            .map(|index| match index {
+        let mut labels: Vec<_> = menu
+            .choices
+            .iter()
+            .map(|&index| match index {
                 0 | 1 => {
                     let text = string(33170 + index);
                     if !text.is_empty() {
@@ -62,7 +76,7 @@ impl EngineChoice {
                     .unwrap_or_else(|| format!("AI #{index}")),
             })
             .collect();
-        if self.choice >= self.count {
+        if menu.index(self.choice).is_none() {
             // Opening a scenario with a different manifest must not silently change an AI.
             labels.push(format!("AI #{} (unavailable)", self.choice));
         }
@@ -76,18 +90,37 @@ mod tests {
 
     #[test]
     fn localized_and_manifest_choices_retain_their_saved_indices() {
+        use ee_sim::ai::manifest::Entry;
+        let menu = EngineMenu::new(&[
+            Entry { hidden: true, ..Entry::default() },
+            Entry::default(),
+            Entry { classic: true, ..Entry::default() },
+        ]);
         let mut engine = EngineChoice::default();
-        engine.load(3, 4);
+        engine.load(3, 5);
         let labels = engine.labels(
+            &menu,
             |id| if id == 33170 { "Klassisch".into() } else { "Zufall".into() },
-            |index| Some(if index == 2 { b"Boom".to_vec() } else { b"Classic Lua".to_vec() }),
+            |index| (index == 3).then(|| b"Age of AI".to_vec()),
         );
-        assert_eq!(labels, ["Klassisch", "Zufall", "Boom", "Classic Lua"]);
-        assert_eq!(labels[engine.index()], "Classic Lua");
-        engine.select(1);
+        assert_eq!(labels, ["Klassisch", "Zufall", "Age of AI"]);
+        assert_eq!(labels[engine.index(&menu)], "Age of AI");
+        engine.select_line(1, &menu);
         assert_eq!(engine.to_save(), Some(1));
-        engine.select(4);
+        engine.select_line(3, &menu);
         assert_eq!(engine.to_save(), Some(1));
+        engine.select_line(2, &menu);
+        assert_eq!(engine.to_save(), Some(3));
+        engine.load(4, 5);
+        assert_eq!(labels[engine.index(&menu)], "Klassisch");
+        assert_eq!(engine.to_save(), Some(4), "opening a scenario preserves its old Classic alias");
+        engine.load(2, 5);
+        let legacy = engine.labels(&menu, |_| String::new(), |_| None);
+        assert_eq!(legacy[engine.index(&menu)], "AI #2 (unavailable)");
+        engine.select_line(3, &menu);
+        assert_eq!(engine.to_save(), Some(2));
+        engine.select_line(2, &menu);
+        assert_eq!(engine.to_save(), Some(3));
         assert_eq!(EngineChoice::row(431), Some(1));
         assert_eq!(EngineChoice::row(431 + 15 * 24), Some(16));
         assert_eq!(EngineChoice::row(431 + 16 * 24), None);
@@ -96,13 +129,14 @@ mod tests {
 
     #[test]
     fn missing_manifest_entry_is_preserved_until_a_valid_replacement_is_picked() {
+        let menu = EngineMenu::new(&[]);
         let mut engine = EngineChoice::default();
         engine.load(5, 2);
-        let labels = engine.labels(|_| String::new(), |_| None);
-        assert_eq!(labels[engine.index()], "AI #5 (unavailable)");
-        engine.select(2);
+        let labels = engine.labels(&menu, |_| String::new(), |_| None);
+        assert_eq!(labels[engine.index(&menu)], "AI #5 (unavailable)");
+        engine.select_line(2, &menu);
         assert_eq!(engine.to_save(), None);
-        engine.select(0);
+        engine.select_line(0, &menu);
         assert_eq!(engine.to_save(), Some(0));
     }
 }

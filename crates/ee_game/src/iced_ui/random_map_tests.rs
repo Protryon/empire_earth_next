@@ -140,7 +140,7 @@ fn sample_snapshot() -> Snapshot {
         player_type_options: vec!["Open".into(), "Computer".into(), "Closed".into()],
         team_options: vec!["-".into(), "1".into(), "2".into(), "3".into(), "4".into()],
         citizens_options: (1..=20).map(|n| n.to_string()).collect(),
-        engine_options: vec!["Classic".into(), "Random".into(), "Boom".into()],
+        engine_options: vec!["Classic".into(), "Random".into(), "Age of AI".into()],
         slots,
         combos,
         checks,
@@ -166,6 +166,10 @@ struct FakeLobbyHost {
 }
 
 impl LobbyHost for FakeLobbyHost {
+    fn engine_choices(&self) -> &'static [u32] {
+        &[0, 1, 3]
+    }
+
     fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
         ee_sim::tech::tech_ids::EpochTitles::sequential(3, 300)
     }
@@ -182,7 +186,6 @@ impl LobbyHost for FakeLobbyHost {
             _ => return 0,
         };
         let rules: &[(u32, u32)] = &[
-            (EE_SCREENS_LE_RULE_ENGINES, 2),
             (EE_SCREENS_LE_RULE_MAP_SIZES, 3),
             (EE_SCREENS_LE_RULE_MAP_SIZE_NAME, 100 + b),
             (EE_SCREENS_LE_RULE_GENERATORS, 2),
@@ -399,8 +402,12 @@ fn unavailable_computer_engine_falls_back_to_classic_like_the_lobby() {
     let sim_world = &mut ee_sim::World::new();
     let mut host = FakeLobbyHost { engine: 2, ..Default::default() };
     let snap = Snapshot::read(&mut host, sim_world);
-    assert_eq!(snap.engine_options.len(), 2);
+    assert_eq!(snap.engine_options, ["Eng0", "Eng1", "Eng3"]);
     assert_eq!(snap.slots[1].engine, 0);
+    host.engine = 3;
+    assert_eq!(Snapshot::read(&mut host, sim_world).slots[1].engine, 2);
+    host.engine = 4;
+    assert_eq!(Snapshot::read(&mut host, sim_world).slots[1].engine, 0);
 }
 
 #[test]

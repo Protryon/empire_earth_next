@@ -4,7 +4,7 @@ Classic opens Prehistoric land games with early Spearmen, fishing and small raid
 
 ## When Classic selects it
 
-Select **Classic (Lua)** for the computer in a fresh Prehistoric land game. [The opening module](../data/ai/classic_lua/spears.lua) checks for Spearmen in the technology tree and the production queue pays the actual price. A standard Spearman costs 30 food and 30 iron. Both the [spears-only](../tools/classic_ai/pilots/spears.civ) and [Expansionism](../tools/classic_ai/pilots/expansion_spears.civ) comparison presets buy all six spear bonuses and pay 24 of each.
+Select **Classic** for the computer in a fresh Prehistoric land game. [The opening module](../data/ai/classic_lua/spears.lua) checks for Spearmen in the technology tree and the production queue pays the actual price. A standard Spearman costs 30 food and 30 iron. Both the [spears-only](../tools/classic_ai/pilots/spears.civ) and [Expansionism](../tools/classic_ai/pilots/expansion_spears.civ) comparison presets buy all six spear bonuses and pay 24 of each.
 
 The game must start in Prehistoric with a Capitol, allow Stone and use the demand-based worker split. Balanced, tall, wide and aggressive personalities all use this split. The legacy parity personality, deathmatch, islands, planets, nomad starts and later starts keep their normal plans. The choice occurs once when the player starts. Loading a game already in progress preserves its decisions.
 

@@ -106,5 +106,5 @@ fn a_clients_rows() {
 #[test]
 fn pairs_and_engines() {
     assert_eq!([row_pair(0), row_pair(1), row_pair(2), row_pair(u32::MAX)], [[1, 0], [0, 1], [0, 0], [0, 0]]);
-    assert_eq!([engine_choice(1, 4), engine_choice(4, 4), engine_choice(9, 2)], [1, 0, 0]);
+    assert_eq!([0, 1, 2, 3, 4, 9].map(|c| engine_line(c, &[0, 1, 3])), [0, 1, 0, 2, 0, 0]);
 }

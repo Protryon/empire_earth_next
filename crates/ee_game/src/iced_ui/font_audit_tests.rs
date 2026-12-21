@@ -103,6 +103,10 @@ impl crate::menu::menus::MenuHost for RealAuditHost {
 }
 
 impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
+    fn engine_choices(&self) -> &'static [u32] {
+        &[0, 1]
+    }
+
     fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
         ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![30145, 30145], 30145)
     }
@@ -118,7 +122,6 @@ impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
         use crate::lobby::lobby_form::*;
         if op == EE_SCREENS_GAME_LE_RULE {
             match a {
-                EE_SCREENS_LE_RULE_ENGINES => 2,
                 EE_SCREENS_LE_RULE_MAP_SIZES => 2,
                 EE_SCREENS_LE_RULE_MAP_SIZE_NAME => 20501,
                 EE_SCREENS_LE_RULE_GENERATORS => 2,

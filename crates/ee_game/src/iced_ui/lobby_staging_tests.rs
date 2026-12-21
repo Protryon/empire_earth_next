@@ -295,12 +295,11 @@ fn snapshot_read_pads_slots_and_keeps_the_hosts_observers() {
     assert_eq!(snap.launch_readiness(), Err(LaunchBlockReason::NotEnoughPlayers));
 }
 
-/// port: a slot menu as the shipped AI manifest makes it: the classic at three difficulties, Age of AI and Boom at one.
+/// The shipped AI menu offers Classic at three difficulties and Age of AI at Hard.
 fn computer_ais() -> Vec<ComputerAi> {
     vec![
         ComputerAi { engine: 0, name: None, difficulties: vec![0, 1, 2] },
         ComputerAi { engine: 3, name: Some("Age of AI".into()), difficulties: vec![2] },
-        ComputerAi { engine: 2, name: Some("Boom".into()), difficulties: vec![0] },
     ]
 }
 
@@ -314,7 +313,7 @@ fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
     let snap = Snapshot { computer_ais: computer_ais(), ..sample_host_snapshot(false, true) };
     let mut host = LobbyStagingScreen::new(Assets::synthetic(), snap);
     let mut kinds = Vec::new();
-    for _ in 0..7 {
+    for _ in 0..6 {
         let actions = host.update(Message::CycleSlotKind(3));
         let [Action::SetSlotKind { slot: 3, kind }] = actions.as_slice() else { panic!("{actions:?}") };
         kinds.push(kind.clone());
@@ -324,7 +323,6 @@ fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
         computer(0, Some(1)),
         computer(0, Some(2)),
         computer(3, Some(2)),
-        computer(2, Some(0)),
         SlotKind::Closed,
         SlotKind::Open,
     ];
@@ -332,15 +330,7 @@ fn the_slot_menu_steps_through_each_ai_at_each_of_its_difficulties() {
     let labels: Vec<String> = menu.iter().map(|k| host.snapshot().slot_label(k)).collect();
     assert_eq!(
         labels,
-        [
-            "Computer (Easy)",
-            "Computer (Medium)",
-            "Computer (Hard)",
-            "Age of AI (Hard)",
-            "Boom (Easy)",
-            "Closed",
-            "Open"
-        ]
+        ["Computer (Easy)", "Computer (Medium)", "Computer (Hard)", "Age of AI (Hard)", "Closed", "Open"]
     );
 }
 
