@@ -1,0 +1,16 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -963,5 +963,5 @@
+     if not M.enemy_near(u.x, u.y) then return true end
+     if not memory.rm or not memory.rm.recover_until or sStep.time >= memory.rm.recover_until
+-            or not memory.town_x or memory.town_x < 0 or d2(memory.town_x, memory.town_y, u.x, u.y) > 18^2 then return false end
++            or not memory.town_x or memory.town_x < 0 or d2(memory.town_x, memory.town_y, u.x, u.y) > 24^2 then return false end
+     return M.memo("usable_" .. u.id, function()
+         if #ai.memory{enemy=true, buildings=true, armed=true, near={u.x, u.y, 15}, limit=1} > 0 then return false end
+@@ -970,5 +970,5 @@
+         for _, id in ipairs(ids) do
+             local e = M.unit(id)
+-            if e and d2(e.x, e.y, u.x, u.y) <= math.max(8, 3 + (e.range or 0) / 100)^2 then return false end
++            if e and d2(e.x, e.y, u.x, u.y) <= math.max(6, 3 + (e.range or 0) / 100)^2 then return false end
+         end
+         return ai.reach(memory.town_x, memory.town_y, u.x, u.y)

@@ -1,0 +1,25 @@
+core - militia@95d8d3d15d
+rally core +
+ashore rally +
+anycore core +
+small core +
+twice core +
+pocket core +
+sentry - army@95d8d3d15d +
+cohort - army@cad371b29f econ@cad371b29f metal@cad371b29f +
+harvest - econ@95d8d3d15d +
+reseed - econ@95d8d3d15d +
+replant reseed +
+finishfields - econ@95d8d3d15d +
+pantry - econ@95d8d3d15d main@2f46f40b9b resource@2f46f40b9b +
+supplytest - main@2f46f40b9b resource@95d8d3d15d +
+nearore - resource@0eb50c2b99
+circuit - resource@95d8d3d15d +
+tend - econ@95d8d3d15d resource@95d8d3d15d +
+tendall tend +
+tendbuild tendall +
+garden tendall +
+farmwalk tend +
+freshwalk farmwalk +
+shortwalk farmwalk +
+recover pantry resource@b42e985dd7 +

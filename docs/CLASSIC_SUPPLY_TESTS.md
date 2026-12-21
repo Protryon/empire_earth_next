@@ -1,0 +1,132 @@
+# Replaying the third playtest experiments
+
+These are accelerated Classic duels started in Prehistoric. The
+[91 short comparisons](classic_supply_trials.csv) start from
+24 verified saves on 20 map seeds. The save for each scored
+window passed a reload check against the uninterrupted game.
+Only the indicated seat changes after the save. The benchmark
+uses simulated orders for both seats throughout. The private
+human game log is unnecessary.
+
+## Compare the right rows
+
+* Join on `seed`, `seat`, `first_sample_ms` and `last_sample_ms`.
+  On 406 either seat can change. On 1627443 two different saves
+  run to 5,100 seconds. On 362 one policy lost before the others.
+  A pair with a different end time has its own control row.
+* Compare the farm and mining experiments against `control` at the
+  same cutoff. The six `recover` replays include both changes and
+  the trace. The separate attack experiment is absent.
+* For the small evacuations, compare `rally` and `ashore` to
+  **`core`**. It contains the most recent destination check.
+  The older controls for those saves predate that check. The
+  `small` loss on 362 ends at 7,320 seconds. Do not subtract the
+  later `core` counts from it.
+* `net_advantage` and `military_exchange` are already differences
+  between the two sides of a game. Subtract the control value to
+  measure a change. Compare collection, survivors, pressure, timing
+  and outcomes separately. `end_ms` is the end of the underlying
+  game, which can be later than the cutoff used for the score.
+
+## Setup
+
+Run the [targeted retreat setup](CLASSIC_TARGETED_RETREATS.md#reproducing-the-comparisons)
+in Bash at the repository root. This defines `work`, `base`,
+`original`, `target`, `scripts`, `members` and `buildings`. Keep
+the same data and environment for a save and every trial against
+it. Give the frozen scripts a temporary directory on the same
+filesystem as the game assets so staging can use hard links.
+
+The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
+give the variant, its parent or `-`, and the steps in order.
+`module@revision` reads the committed file. `+` applies the
+named patch. All 25 reconstructions matched the original script
+bytes. The tested seat inherits unchanged files from its control.
+The `game` saves use the 16-module template. The added module in
+the incumbent is inert, with no calls in its army or economy code.
+
+```bash
+export EE_AI_EXP=deposits,spending
+replay="$work/recovery"
+recipes="$PWD/tools/classic_ai/pilots/recovery"
+mkdir -p "$replay"/{template,all,normal}
+python3 -I "$recipes/prepare.py" "$replay/variants"
+cp "$original"/*.lua "$replay/all/"
+cp "$target/militia.lua" "$replay/all/"
+git archive 48145a4dbe data/ai data/db data/lang tools | tar -x -C "$replay/template"
+git archive 95d8d3d15d data/ai/classic_lua | tar -x -C "$replay/normal" --strip-components=3
+git show cad371b29f:data/ai/classic_lua/metal.lua > "$replay/normal/metal.lua"
+cp "$replay/normal/metal.lua" "$replay/template/data/ai/classic_lua/"
+```
+
+## Saved positions and replays
+
+Each [schedule row](../tools/classic_ai/pilots/recovery/windows.txt)
+specifies the name, script setup, seed, changed seat, save second,
+score limit, capture limit and variants. `original` and `building`
+are the earlier opponents against the opening from `cb46d6fe47`.
+`early` uses the targeted evacuation in the second seat on High.
+`opening` tests a first or second seat with that evacuation on Low.
+`target` has it on both sides. `game` uses the later destination
+check on both sides.
+
+```bash
+reports=()
+while read -r key setup seed seat start stop limit names
+do
+    runner="$scripts"
+    common="$base"
+    control="$original"
+    exe="$members"
+    settings=(--random-civ)
+    saves=("$start"000)
+    if [[ $seed == 1627443 ]]
+    then settings=(--local-player-limits --resources high --opponent-civ "Byzantine Rome")
+    fi
+    case "$setup" in
+        building) exe="$buildings" ;;
+        early) control="$replay/all" ;;
+        opening) common="$original"; control="$target" ;;
+        target) common="$replay/all"; control= ;;
+        game) runner="$replay/template/tools/classic_ai"; common="$replay/normal"; control= ;;
+        original) ;;
+        *) exit 1 ;;
+    esac
+    source_game="$replay/source/$setup-$seed-$start"
+    if [[ $key == town || $key == town0 ]]
+    then
+        source_game="$replay/source/town"
+        saves=(5280000 6900000)
+    fi
+    initial=()
+    previous=()
+    if [[ -n $control ]]
+    then
+        initial=(--candidate "$control" --candidate-seat "$seat")
+        previous=(--control "$control")
+    fi
+    if [[ ! -d $source_game ]]
+    then
+        python3 -I "$runner/local_duel.py" "$source_game" --exe "$exe" --incumbent "$common" \
+            --seconds "$limit" --seed "$seed" "${settings[@]}" "${initial[@]}" --verify-save-at-ms "${saves[@]}"
+    fi
+    for name in $names
+    do
+        out="$replay/run/$name/$key"
+        python3 -I "$runner/local_trial.py" "$out" --exe "$exe" --source "$source_game" \
+            --at-ms "$start"000 --until-seconds "$stop" --incumbent "$common" "${previous[@]}" \
+            --candidate-seat "$seat" --candidate "$replay/variants/$name/classic_lua"
+        reports+=(--trial "$name" "$out")
+    done
+done < "$recipes/windows.txt"
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal "${reports[@]}" > "$replay/trials.csv"
+cmp docs/classic_supply_trials.csv "$replay/trials.csv"
+```
+
+The audit checked the save and configuration fingerprints, tested
+modules, unchanged opposing seat, executable, logging switches,
+resource limit logs and script errors. The trials contain 112,843
+simulation ticks after loading. The start records are excluded.
+Use [the supply reader](CLASSIC_SUPPLY.md) on a replay's `game.log`
+to compare requested workers, actual staffing, site checks and
+job durations.

@@ -1,0 +1,8 @@
+--- a/classic_lua/metal.lua
++++ b/classic_lua/metal.lua
+@@ -184,4 +184,4 @@
+         end
+     end
+-    if exposed and view.time >= (a.next_camp or 0) then return exposed end
++    if exposed and #ids >= 19 and view.time >= (a.next_camp or 0) then return exposed end
+ end

@@ -1,0 +1,32 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -972,10 +972,23 @@
+                         -- the idle farms
+                         for _, f in ipairs(R.farms(memory, true, math.min(wanted, #idle))) do
+-                            local u = idle[1]
+-                            if u == nil then break end
+-                            if not R.tower_risk(memory, u, f) then
+-                                take()
+-                                if R.send_to_gather(memory, u.id, {id = f.id, kind = "food"}) and R.enemy_near(f.x,f.y) then
+-                                    print(string.format("classic_lua food.return worker=%d id=%d pos=%d,%d",u.id,f.id,f.x,f.y))
++                            local chosen = 1
++                            local reopened = rm.recover_until and view.time < rm.recover_until and R.enemy_near(f.x, f.y)
++                            if reopened then
++                                local low = 24 ^ 2 + 1
++                                chosen = nil
++                                for j = 1, math.min(12, #idle) do
++                                    local v = idle[j]
++                                    local d = R.d2(v.x, v.y, f.x, f.y)
++                                    if d < low  and not R.danger_at(memory, v.x, v.y) and not R.danger_at(memory, (v.x + f.x) // 2, (v.y + f.y) // 2) and ai.reach(v.x, v.y, f.x, f.y)
++                                            and not R.tower_risk(memory, v, f) then
++                                        low, chosen = d, j
++                                    end
++                                end
++                            end
++                            local u = idle[chosen]
++                            if u and not R.tower_risk(memory, u, f) then
++                                table.remove(idle, chosen)
++                                if R.send_to_gather(memory, u.id, {id = f.id, kind = "food"}) and reopened then
++                                    print(string.format("classic_lua food.return worker=%d id=%d pos=%d,%d origin=%d,%d",u.id,f.id,f.x,f.y,u.x,u.y))
+                                 end
+                                 wanted = wanted - 1
