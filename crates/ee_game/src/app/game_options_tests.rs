@@ -3,6 +3,15 @@
 use crate::app::game_options::*;
 use crate::app::save_io::*;
 
+#[test]
+fn stock_population_limits_match_the_pre_game_defaults() {
+    let rows = include_str!("../../../../data/db/dbworld.csv");
+    let range = format!("26,unit_limit_range,,,50,{MAX_UNIT_LIMIT}");
+    let default = format!("27,unit_limit_default,,,{DEFAULT_UNIT_LIMIT},");
+    assert!(rows.lines().any(|line| line == range));
+    assert!(rows.lines().any(|line| line == default));
+}
+
 /// A file as FSFile writes it (4-byte longs and floats, 1-byte bools) with the strings as length-prefixed bytes; the
 /// unknown variants and the operations seen.
 #[derive(Default)]

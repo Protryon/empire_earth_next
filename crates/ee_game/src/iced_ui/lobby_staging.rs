@@ -33,13 +33,13 @@ pub const FORM_LOBBY_STAGING: u32 = 0xEE00_24D0;
 pub const MAX_PLAYER_SLOTS: usize = 8;
 /// Number of dedicated observer slots shown below the player matrix (when the lobby reports any).
 pub const MAX_OBSERVER_SLOTS: usize = 2;
-/// Unit limit choices in `EELobbyGameOptionsCtrl` (`50..=1200` in steps of 50).
+/// The network lobby uses the stock game-wide unit limits.
 pub const UNIT_LIMIT_STEP: u32 = 50;
-pub const UNIT_LIMIT_COUNT: usize = 24;
+pub const UNIT_LIMIT_COUNT: usize = (crate::app::game_options::MAX_UNIT_LIMIT / UNIT_LIMIT_STEP) as usize;
 /// Number of Wonders choices (`WondersOff`, `"1"`..=`"6"`).
 pub const WONDERS_COUNT: usize = 7;
 
-/// Unit limit option labels (`"50"`, `"100"`, ..., `"1200"`).
+/// Unit limit option labels in ascending order.
 pub fn unit_limit_options() -> Vec<String> {
     (1..=UNIT_LIMIT_COUNT).map(|i| (i as u32 * UNIT_LIMIT_STEP).to_string()).collect()
 }
@@ -637,7 +637,7 @@ pub struct GameSettings {
     pub variant_idx: usize,
     pub difficulty_idx: usize,
     pub game_speed_idx: usize,
-    /// option 9, a number (`50..=1200` in steps of 50)
+    /// Option 9, the total population shared by active players.
     pub unit_limit: u32,
     /// option 10 (`0` = Off, `1..=6` = number of wonders)
     pub wonders_idx: usize,
@@ -665,7 +665,7 @@ impl Default for GameSettings {
             variant_idx: 0,
             difficulty_idx: 1,
             game_speed_idx: 1,
-            unit_limit: 400,
+            unit_limit: crate::app::game_options::DEFAULT_UNIT_LIMIT,
             wonders_idx: 0,
             reveal_map: false,
             lock_teams: false,

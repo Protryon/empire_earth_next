@@ -14,6 +14,11 @@ use crate::app::save_io::{SaveHost, Text};
 /// The records (ee_sim app options_fields.rs: the world's views read them too).
 pub use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
+/// Stock game-wide population limits for settings and network lobbies that run
+/// before the world's rules are loaded. Keep in sync with dbworld rows 26 and 27.
+pub const DEFAULT_UNIT_LIMIT: u32 = 2_000;
+pub const MAX_UNIT_LIMIT: u32 = 5_000;
+
 /// The limits and defaults the bodies check against (gameoptions.yaml's lists and numbers, the tables' sizes).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppOptionsLimits {

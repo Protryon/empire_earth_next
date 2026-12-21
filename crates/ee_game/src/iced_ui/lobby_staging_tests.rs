@@ -551,10 +551,15 @@ fn launch_starts_directly_and_unit_limit_and_wonders_update() {
     let mut host = LobbyStagingScreen::new(Assets::synthetic(), sample_host_snapshot(false, true));
     assert_eq!(host.update(Message::LaunchGame), vec![Action::LaunchGame]);
 
-    // Unit limit picker: 50..=1200 in steps of 50 (`EELobbyGameOptionsCtrl` option 9)
+    // Keep existing choices at their original indices when extending the limit.
     assert_eq!(unit_limit_options().len(), UNIT_LIMIT_COUNT);
     assert_eq!(unit_limit_options().first().map(String::as_str), Some("50"));
-    assert_eq!(unit_limit_options().last().map(String::as_str), Some("1200"));
+    assert_eq!(unit_limit_options().last().map(String::as_str), Some("5000"));
+    assert_eq!(unit_limit_from_index(23), 1200);
+    assert_eq!(unit_limit_index(2000), 39);
+    assert_eq!(unit_limit_index(u32::MAX), 99);
+    assert_eq!(host.update(Message::UnitLimitSelected(99)), vec![Action::SetUnitLimit(5000)]);
+    assert_eq!(host.snapshot().settings.unit_limit, 5000);
     assert_eq!(host.update(Message::UnitLimitSelected(15)), vec![Action::SetUnitLimit(800)]);
     assert_eq!(host.snapshot().settings.unit_limit, 800);
     assert_eq!(unit_limit_index(800), 15);
