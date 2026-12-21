@@ -252,6 +252,22 @@ and cleanup. The hit counts include any friendly victim and
 overlap between plots. They are neither casualty counts nor
 proof that every other field was safe.
 
+The fifth field, 33554952 at (56,29), had a second possible
+reason to stay empty. The playtest ran with `sees_all=1`. The
+[armed enemy check](../crates/ee_sim/src/ai/units_world.rs) on
+Continental searches a **square** extending nine tiles each way.
+The player's catapult 16778193 was at (59,38) at 80:01.029,
+1.300 seconds before the check. Its offset of three by nine puts
+it on the boundary. It hit a target at (57,31) at 80:05.879 and
+was hit at (59,38) again at 80:19.254. The AI reported no available
+completed fields. The log has neither the weapon's exact position
+at 80:02.329 nor the per-field rejection reason. The weapon is
+a plausible explanation, separate from the confirmed retreat zone.
+
+```bash
+rg '^EE-AI (4796329 p2 .*siege.respond target=16778193|4802329 p2 .*demand t1|48[01][0-9]{4} p[12] combat .*\b16778193\b)' ~/game-3.log
+```
+
 The construction queue had a different problem. From 74:46.180
 through 84:18.410 it sent **17 citizens on 19 accepted orders**
 to the same foundation, 33555016 at `(41,47)`. It was still on
@@ -320,6 +336,40 @@ target. It did this before finding a replacement job. A blocked food
 trip could send them through the fallback to wood. Danger and
 reassignment both depleted the crews. A less restrictive tower
 warning by itself cannot solve this.
+
+For iron, the accepted orders and the next economy report let
+us identify the fallback pass even in this older log. The
+[balanced personality](../data/db/aipersonalities.yaml) caps
+wood demand at 15. The three tree orders at 81:52.410 were
+the only accepted gather orders in that assignment pass. There
+were **68 wood workers** at 82:00.410, eight seconds later and
+before the next assignment pass. No other tree orders intervened.
+The list scan that can move workers between resources runs
+before these orders. Even allowing for the three additions leaves
+at least 65 on the list when the wood demand check ran. The
+three assignments could only have used fallback. At 84:00.410
+the list was down to 15 and a 14-person retreat had intervened.
+This argument cannot establish which pass assigned the two
+gold miners.
+
+There is a likely reason the rebalancer chose iron in the
+first place. It checks wood before metal. If the **last**
+worker on the wood list is building, it skips that entire
+list. At 81:32.410 the last four wood orders were for 33555215,
+33554958, 33554635 and 33554433 in that order. At 81:38.410
+the first worker got two repair orders in one update, first for
+the unfinished field and then for Dock 33554521 at (46,32).
+The other three were stopped in reverse order at 81:42.410.
+The next order for 33555215 was a retreat at 82:07.410. A
+galley killed the worker at 82:11.810. The death record shows
+`doing=build now=move`. Neither the list order after automatic
+job changes nor the last worker's action at 81:52.410 is logged.
+The [new transfer trace](CLASSIC_SUPPLY.md#which-miners-switched-to-wood)
+records both the wood count and the last worker's action.
+
+```bash
+rg '^EE-AI (4892410|4898410|4902410|4912410|4920410|4927410|4931810) p2 .*([.]cmd (gather|stop|repair)|classic_lua t=|33555215)' ~/game-3.log
+```
 
 At 81:52.410 there were no identifiable militia centers from the
 previous 30 seconds covering these mines. One withdrawal in that
