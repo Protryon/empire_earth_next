@@ -159,6 +159,32 @@ CSV retains the records available for the other games.
 See [the simulator checks](CLASSIC_HOME_DEFENSE.md#reproduce-the-checks)
 for fixed locations and a test of Classic's relocation decisions.
 
+## Compare staffing and deliveries
+
+```sh
+python3 -I tools/game_log.py ~/game-2.log --workforce 60 80 --json /tmp/crews.json
+```
+
+This uses the ordinary game log for both humans and computers. The two
+numbers are game minutes. For each seat the report starts at the first
+sample on or after the lower bound. It runs through the first sample on
+or after the upper bound, or the last available sample. It prints the
+actual boundaries. A window with fewer than two samples has no result.
+
+The first sample sets the starting workforce. Each subsequent sample
+credits the deliveries since the preceding one. The five rows show the
+initial and final gathering counts, the sum of increases and decreases
+between observations, the time-weighted mean and the resources delivered.
+The JSON `workforce` section preserves these results independently of
+`--every`. A fall can reflect a build, a retreat, a death or a change of
+job. Two miners can swap places between samples with no change in the
+count. Use [citizen deaths](#check-where-citizens-died) to check for raids.
+
+The report estimates worker time by averaging the count at each end of
+an interval. It includes travel, waiting and fishing boats. If no
+gatherers were observed, yield per gatherer is unknown. `no_metal_samples`
+counts interval ends when both gold and iron had zero gatherers.
+
 ## Check whether Classic sent an attack
 
 ```sh
@@ -169,6 +195,11 @@ The report separates dedicated raids, town pushes and groups formed by
 the army manager. It reads the existing Classic trace and works on
 older playtests. With `--json`, `attacks` is keyed by seat, then
 `raids`, `pushes` and `groups`. Group IDs are local to each seat.
+For versions with replacement budgets, `limits` records sampled reductions
+to recruitment with the limiting resource, current army value in that
+resource and recent income per minute. One line can stand for many attempts
+over 30 seconds. Each `guard_orders` entry is a successful training order
+while saving for an age. It says nothing about where the recruit later fought.
 
 - A raid or push counts once at the `sent` decision. The count is
   the number selected. Some may die before they arrive.

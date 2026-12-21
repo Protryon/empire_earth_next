@@ -3,6 +3,7 @@ debug: game_log is false), for the human and the computer players alike.
 
   python -I tools/game_log.py [LOG ...] [--every MIN] [--data ROOT] [--json OUT]
                              [--around SECONDS] [--fields] [--citizen-losses] [--attacks]
+                             [--workforce FROM_MIN TO_MIN]
 
 With no LOG, the newest log under --data's Logs (default: data/, then build/boot/windowed_f) is read. Per player: who
 it is (human or computer, the AI's personality, cheats and engine), the minute it reached every epoch, and a timeline every
@@ -13,7 +14,9 @@ computer players' decision trace (the "EE-AI" lines) is in the same file for too
 """
 import argparse
 import collections
+from itertools import pairwise
 import json
+import math
 import pathlib
 import re
 import sys
@@ -67,6 +70,52 @@ def five(text):
 def clock(ms):
     minutes, rest = divmod(ms, 60000)
     return f"{minutes:02d}:{rest // 1000:02d}.{rest % 1000:03d}"
+
+
+def workforce_summary(samples, start_ms, stop_ms):
+    """Measure staffing and credited income between two game samples."""
+    rows = []
+    for t, sample in samples:
+        if t < start_ms:
+            continue
+        if rows and t <= rows[-1][0]:
+            raise ValueError("workforce samples must be in game-time order")
+        rows.append((t, five(sample["gather"]), five(sample["got"])))
+        if t >= stop_ms:
+            break
+    if len(rows) < 2:
+        return None
+    start, stop = rows[0][0], rows[-1][0]
+    # Each 'got' ends at its sample. The first sample is our baseline.
+    summary = dict(start_ms=start, end_ms=stop, intervals=len(rows) - 1,
+                   no_metal_samples=sum(g[3] == g[4] == 0 for _, g, _ in rows[1:]), resources={})
+    for i, resource in enumerate(("food", "wood", "stone", "gold", "iron")):
+        labor_ms = rises = falls = income = 0
+        for (a, before, _), (b, after, got) in pairwise(rows):
+            labor_ms += (b - a) * (before[i] + after[i]) / 2
+            rises += max(0, after[i] - before[i])
+            falls += max(0, before[i] - after[i])
+            income += got[i]
+        summary["resources"][resource] = dict(
+            first=rows[0][1][i], last=rows[-1][1][i], rises=rises, falls=falls,
+            mean_gatherers=round(labor_ms / (stop - start), 2),
+            empty_samples=sum(g[i] == 0 for _, g, _ in rows[1:]),
+            gathered=income, per_min=round(income * 60000 / (stop - start), 2),
+            per_gatherer_min=round(income * 60000 / labor_ms, 2) if labor_ms else None)
+    return summary
+
+
+def print_workforce(player, summary):
+    if summary is None:
+        print(f"p{player} fewer than two workforce samples in this window")
+        return
+    print(f"p{player} workforce {clock(summary['start_ms'])} to {clock(summary['end_ms'])} "
+          f"· neither metal staffed for {summary['no_metal_samples']}/{summary['intervals']} samples")
+    for resource, row in summary["resources"].items():
+        rate = row["per_gatherer_min"]
+        print(f"  {resource:5} {row['first']} to {row['last']} (+{row['rises']} −{row['falls']}) "
+              f"· mean {row['mean_gatherers']} · gathered {row['gathered']} "
+              f"· {row['per_min']}/min · {rate if rate is not None else 'n/a'} per gatherer per minute")
 
 
 def nearby(path, markers, seconds):
@@ -410,6 +459,8 @@ def main():
     ap.add_argument("--every", type=float, default=2.0)
     ap.add_argument("--data", type=pathlib.Path)
     ap.add_argument("--json", type=pathlib.Path)
+    ap.add_argument("--workforce", nargs=2, type=float, metavar=("FROM_MIN", "TO_MIN"),
+                    help="compare staffing and deliveries during a game-time window in minutes")
     ap.add_argument("--fields", action="store_true", help="show Granary previews, actual plantings and farm staffing")
     ap.add_argument("--attacks", action="store_true",
                     help="show Classic training limits, guard orders, raids, town pushes, group assembly and damage")
@@ -418,6 +469,8 @@ def main():
     ap.add_argument("--around", type=int, metavar="SECONDS",
                     help="include raw AI decisions, orders and samples around chats and local notes")
     a = ap.parse_args()
+    if a.workforce and not (0 <= a.workforce[0] < a.workforce[1] and math.isfinite(a.workforce[1])):
+        ap.error("--workforce needs two increasing, nonnegative game minutes")
     if a.every <= 0 or (a.around is not None and a.around < 0):
         ap.error("--every must be positive and --around must be nonnegative")
     logs = a.log
@@ -441,6 +494,11 @@ def main():
               f"{last / 60000:.1f} game minutes{'' if end is not None else ' (no end line: the game was still running or crashed)'}"
               f", {ai_lines} AI trace lines")
         record = dict(log=str(path), head=head, players={}, ai_lines=ai_lines)
+        if a.workforce:
+            start, stop = (v * 60000 for v in a.workforce)
+            record["workforce"] = {p: workforce_summary(samples[p], start, stop) for p in sorted(samples)}
+            for p, summary in record["workforce"].items():
+                print_workforce(p, summary)
         if attacks is not None:
             attack_samples(path, attacks, end or last)
             record["attacks"] = attacks

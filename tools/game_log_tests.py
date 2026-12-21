@@ -13,6 +13,38 @@ import game_log
 
 
 class LogTests(unittest.TestCase):
+    def test_workforce_uses_full_samples_and_elapsed_time(self):
+        def sample(ms, iron, income):
+            return ms, dict(gather=f"3/0/0/0/{iron}", got=f"1/0/0/0/{income}")
+
+        samples = [sample(20, 12, 99), sample(30010, 6, 77), sample(60010, 0, 9),
+                   sample(120010, 4, 5), sample(150010, 9, 63)]
+        window = game_log.workforce_summary(samples, 30000, 120000)
+        self.assertEqual((window["start_ms"], window["end_ms"]), (30010, 120010))
+        self.assertEqual((window["intervals"], window["no_metal_samples"]), (2, 1))
+        self.assertEqual(window["resources"]["iron"],
+                         dict(first=6, last=4, rises=4, falls=6, mean_gatherers=2.33,
+                              empty_samples=1, gathered=14, per_min=9.33, per_gatherer_min=4.0))
+        self.assertIsNone(window["resources"]["gold"]["per_gatherer_min"])
+        self.assertIsNone(game_log.workforce_summary(samples, 150000, 180000))
+        self.assertIsNone(game_log.workforce_summary(samples, 200000, 250000))
+
+    def test_workforce_command_reports_seats_independently_of_timeline(self):
+        with tempfile.TemporaryDirectory() as root:
+            log, out = Path(root) / "game.log", Path(root) / "report.json"
+            fields = ("epoch=2 citizens=12 idle=0 build=0 army=1 buildings=3 towers=0 "
+                      "stock=0/0/0/0/3000 lost=0/0/0 lost_by=0/0/0")
+            log.write_text("".join(
+                f"EE-GAME {ms} p{p} sample {fields} gather=0/0/0/0/6 got=0/0/0/0/{p * 15}\n"
+                for ms in (30015, 60015, 90015) for p in (1, 2)))
+            args = ["game_log", str(log), "--workforce", "0.5", "1.5", "--every", "10", "--json", str(out)]
+            with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                self.assertEqual(game_log.main(), 0)
+            result = json.loads(out.read_text())[0]["workforce"]
+        self.assertEqual(result["1"]["resources"]["iron"]["gathered"], 30)
+        self.assertEqual(result["2"]["resources"]["iron"]["gathered"], 60)
+        self.assertIn("neither metal staffed for 0/2 samples", stdout.getvalue())
+
     def test_training_limit_samples_do_not_count_as_attacks(self):
         attacks = {}
 
