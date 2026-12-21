@@ -216,3 +216,47 @@ memory failures. It verified script fingerprints for both seats,
 complete tick streams and identical Stone and Copper times for
 each tested pair. It compared every tick before the tested
 seat's Copper advance, or all ticks if that seat never advanced.
+## Three pressure rechecks
+
+Keep the control games on 440, 452 and 455 from the `severe`
+comparison. These particular seats were chosen for the
+[farm and mine follow-up](CLASSIC_FARM_JOBS.md#three-full-games-under-pressure).
+Run each change against that same opponent.
+
+```bash
+for ticket in 440.2 452.1 455.2
+do
+    seed=${ticket%.*}
+    seat=${ticket#*.}
+    for policy in homejobs markedguard
+    do
+        python3 -I "$replay/template/tools/classic_ai/local_duel.py" "$replay/recheck/$policy/$seed" \
+            --exe "$members" --incumbent "$replay/normal" --seconds 9000 --seed "$seed" --random-civ \
+            --candidate "$replay/variants/$policy/classic_lua" --candidate-seat "$seat"
+    done
+done
+python3 -I - "$replay" > "$replay/recheck/jobs.csv" <<'PY'
+import csv, json, sys
+from pathlib import Path
+sys.path.insert(0, "tools/classic_ai")
+import territory_rows as tr
+root = Path(sys.argv[1])
+prices = tr.local_bank.exchange.prices()
+rows = []
+labels = ["control", "homejobs", "markedguard"]
+for seed, seat in [(440, 2), (452, 1), (455, 2)]:
+    games = [root / "full/severe/bank" / str(seed) / "control"]
+    games.extend(root / "recheck" / tag / str(seed) for tag in labels[1:])
+    end = min(json.loads((p / "economy.json").read_text())["last_seconds"] for p in games)
+    a, b = tr.local_bank.paired_folders(*games[:2], seed, prices, end, candidate_seat=seat)
+    same, c = tr.local_bank.paired_folders(games[0], games[2], seed, prices, end, candidate_seat=seat)
+    assert a == same
+    for row, game, tag in zip((a, b, c), games, labels):
+        rows.append(tr.describe(row, game / "game.log", seat, tag, withdrawals=True,
+                                metal=True, supply=True, fishing=True))
+writer = csv.DictWriter(sys.stdout, fieldnames=rows[0].keys(), lineterminator="\n")
+writer.writeheader()
+writer.writerows(rows)
+PY
+cmp docs/classic_job_rechecks.csv "$replay/recheck/jobs.csv"
+```

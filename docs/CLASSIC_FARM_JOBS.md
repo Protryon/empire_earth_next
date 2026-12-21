@@ -166,6 +166,46 @@ four windows. `homejobs` adds logging of miners sent directly
 to fill wood demand. It matched all 2,459 simulation ticks of
 `homecargo` across the two windows on 433.
 
+## Three full games under pressure
+
+We replayed 440 seat two, 452 seat one and 455 seat two from
+Prehistoric, with the [same three-way cutoff](CLASSIC_SUPPLY_TESTS.md#three-pressure-rechecks)
+in each comparison. These were selected for difficult farm recovery.
+They are separate from the fresh 16-map validation. The
+[results by seat](classic_job_rechecks.csv) count land citizens
+under workers and include fishing boats under working.
+
+| Tested seats combined | Control | `homejobs` | `markedguard` |
+| --- | ---: | ---: | ---: |
+| Bronze reached | 2 | 2 | 1 |
+| Land workers lost | 664 | 725 | 619 |
+| Boats lost | 19 | 21 | 37 |
+| Land workers remaining | 189 | 420 | 432 |
+| Assigned to gather | 164 | 288 | 149 |
+| Food gathered | 72,094 | 96,329 | 87,891 |
+| Gold and iron gathered | 29,994 | 37,100 | 33,696 |
+| Military lost | 375 | 497 | 479 |
+| Army strength remaining | 212,968 | 153,370 | 8,860 |
+| Buildings lost | 350 | 316 | 290 |
+| Military exchange | +14,160 | +9,295 | +8,185 |
+| Net advantage | −217,611 | −156,606 | −180,489 |
+| Samples with the four-to-one imbalance | 27 | 12 | 11 |
+
+`homejobs` gained 24,235 food, but lost 61 more land workers
+and 122 more military units. On 452 it reached Bronze about
+12 minutes earlier and had 114 gathering at the cutoff rather
+than 87. On 440 it ended a full epoch behind the control.
+On 455 it lost about 220 seconds earlier. All policies lost
+455 and ran to the time limit on the other two maps.
+
+`markedguard` combined the job fix with the four-to-one field
+exception and the corresponding construction check. It finished
+with more workers and about half as many gathering as `homejobs`.
+On 452 it reached the time limit in Copper with one military
+unit and zero army strength. Comparing these two variants cannot
+separate construction from field access. The result is another
+reason to keep the ordinary field exclusions.
+
 ## How the rebalancer emptied a mine
 
 Across the controls on seeds 424–455 the [transfer reader](CLASSIC_SUPPLY.md#which-miners-switched-to-wood)
