@@ -462,6 +462,10 @@ to 38 tiles from town. Fourteen had the attack as their last
 accepted order before contact and five had a later retreat.
 No such citizen attack occurred in the third human playtest.
 
+[Limiting pursuit](CLASSIC_MILITIA.md) kept the original site,
+hit and attack roster fixed. All 19 citizens survived this attack
+and made deliveries within 309 seconds of standing down.
+
 To check the roster after the longer replay, run the following
 with `replay` pointing at the `followup` directory.
 
@@ -483,3 +487,41 @@ assert sum(o["action"] == "attack" and o["ms"] == 4602638 for o in orders) == 14
 assert sum(o.get("withdrawal") == "militia" for o in orders) == 5
 PY
 ```
+
+## Testing placement on four new maps
+
+The [fresh test](classic_placement_screen.csv) used the release
+engine at `e94c1bfb57` and the published economy at `41f896ce67`.
+The `sheltered` variant applies the five-position trigger from
+`settledplot` and logs the old site, the number of blocked
+positions and the drop site. It skips the search when more
+than 70% of the step's instruction budget is already spent.
+The [setup](CLASSIC_SUPPLY_TESTS.md#four-fresh-maps) includes
+both starting seats on seeds 472–475 through 110 minutes.
+
+The extra search changed four of eight games. There were seven
+alternative site proposals. In the second seat on 475 both
+choices were refused at 4,882.679 seconds with seven wood and
+`reason=cannot_afford`. The complete tick records in that pair
+matched. In the table, compare the first changed planting with
+the control planting at the same time. The last three columns
+measure the whole tested economy.
+
+| Map and seat | Original plots → replacement | Food delivered to that Granary | Change in all food | Change in metal | Extra land deaths |
+| --- | --- | --- | ---: | ---: | ---: |
+| 472 p2 | 8 → 6 | 615 → 765 | +738 | −144 | +1 |
+| 473 p1 | 8 → 5 | 0 → 480 | +1,160 | −165 | −26 |
+| 474 p1 | 8 → 7 | 840 → 1,485 | −392 | −1,242 | +60 |
+| 475 p1 | 8 → 6 | 1,125 → 1,110 | −43 | −359 | +11 |
+
+The twelve simulations matched through Copper in every pair.
+Six of eight seats reached Bronze in both versions at identical
+times. All hit the time limit. Overall food rose by 1,463 but
+metal fell by 2,049. Military exchange worsened on all four
+changed maps, down 3,400 in total. The AI had 49 more workers
+gathering at the end and 49,155 more army strength, but lost 46
+more land workers and 57 more buildings. On 474 alone, 155 of
+the recorded land deaths showed movement at first contact,
+against 107 in the control. Three of the four original sites
+eventually received food despite the initial danger. **Keep the
+existing placement rule.**

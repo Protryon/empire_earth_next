@@ -66,3 +66,23 @@ innerplot - build@95d8d3d15d +
 farplot innerplot +
 flexplot farplot +
 settledplot flexplot +
+sheltered - build@41f896ce67 +
+citizenback - militia@41f896ce67 +
+shortchase settledplot militia@41f896ce67 +citizenback
+widechase shortchase +
+localfight settledplot militia@41f896ce67 +
+localdefense - militia@41f896ce67 +
+defendplots settledplot militia@41f896ce67 +localdefense
+citizenwide citizenback +widechase
+batchcheck - militia@113380b130
+pursuitcheck batchcheck +localdefense
+rangecheck core +
+localguard - militia@6d348ef447
+guardplots settledplot militia@6d348ef447
+countroad - econ@7fc2f0fbbd +
+watchroad countroad +
+quietwood - econ@7fc2f0fbbd +
+quietroad countroad +quietwood
+treeprofile - resource@0eb50c2b99 +
+roadjobs - econ@09ca948cca +countroad
+watchjobs roadjobs +watchroad

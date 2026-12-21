@@ -750,3 +750,166 @@ The current release build on `e94c1bfb57` with the scripts at
 4,470 and 4,920 seconds through 5,460 seconds. Classic played
 both sides. The human's orders were absent. Seat two had no
 four-to-one imbalance in its 88 eligible samples.
+
+### How much fighting strength was on land?
+
+The [game sample](../crates/ee_game/src/game_log.rs) includes
+warships and support in its military count. The
+[Classic view](../crates/ee_sim/src/ai/next_game.rs) counts armed
+land and hero classes. Both estimate strength from current health
+and attack, with different rounding. Subtracting the two scores
+does not give an exact naval score.
+
+The [matched land readings](classic_supply_land.csv) use the
+last identical Classic view time in each pair at or before the
+score cutoff. We paired each view with the game sample in the
+same 30-second interval. The largest difference between the two
+clocks was 969 ms. Fourteen pairs use the final game sample.
+Eighteen use the preceding one, at most 30.039 seconds earlier.
+This is why the broader totals below differ slightly from the
+final numbers above.
+
+| Paired observations | Control | Farm and mine changes |
+| --- | ---: | ---: |
+| All military units | 1,415 | 1,626 |
+| All military strength | 15,688,492 | 12,258,019 |
+| Armed land units | 1,146 | 1,338 |
+| Armed land strength | 9,793,320 | 9,405,639 |
+| Seats with fewer than five armed land units | 9 | 7 |
+
+Land strength declined 4.0% while the broader score declined
+21.9% at those readings. On 467 in the second seat at exactly
+9,000.017 seconds, Classic reported 58 armed land units and
+895,184 strength in the control against six and 37,950 in the
+challenger. Removing both seats on that map changes the land
+comparison to 8,689,536 against 9,359,569. That does not erase
+the loss on 467. It shows how much one map and the composition
+of an army can affect the totals.
+
+### What happened after minute 150 on 467?
+
+We [extended both seats](classic_supply_467.csv) of the trial
+separately. All three games matched their earlier 10,544 ticks.
+The control stops at 177 minutes because an attempt to run it
+longer hit a [script error on the first side](CLASSIC_MILITIA.md#crowded-raids-and-the-instruction-budget).
+The two challengers ran to 180 minutes. The table and linked CSV
+compare **the second seat** through the common 177-minute sample.
+
+| Minute | Control epoch | Trial epoch | Control army | Trial army | Control iron workers | Trial iron workers | Trial idle | Trial iron in stock |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 135 | 5 | 5 | 39 | 35 | 18 | 18 | 0 | 664 |
+| 140 | 5 | 5 | 18 | 16 | 24 | 30 | 37 | 1,177 |
+| 150 | 6 | 5 | 66 | 8 | 24 | 13 | 100 | 1,705 |
+| 155 | 6 | 5 | 73 | 6 | 24 | 12 | 4 | 2,106 |
+| 157 | 6 | 6 | 73 | 9 | 24 | 10 | 77 | 108 |
+| 161 | 6 | 6 | 71 | 28 | 24 | 12 | 42 | 38 |
+| 165 | 7 | 6 | 90 | 10 | 24 | 12 | 9 | 104 |
+| 177 | 7 | 6 | 150 | 2 | 24 | 12 | 37 | 803 |
+
+The trial paid for epoch 6 at 9,320.129 seconds and reached it
+at 9,395.198, 706.914 seconds behind the control. By 161 minutes
+it had rebuilt to 28 units. Most of that army was gone four
+minutes later. At minute 177 the trial had 5,183 food, 45,531
+wood, 2,202 gold and 803 iron while saving 2,244 of each metal
+for epoch 7. Both remaining iron patches at (91,53) and (71,56)
+had six workers. All four other known sites were marked `enemy`.
+Iron collected from minute 135 through 177 was 2,977 against
+8,759 in the control. There was already a large strength gap at
+135 minutes. The later raids and epoch timing cannot explain it all.
+
+The trial's spike to 30 iron workers at minute 140 included
+crews ordered to the **same** distant patch. The following
+[tests](CLASSIC_SUPPLY_TESTS.md#following-the-second-seat-on-467)
+use a verified save made at 8,100.671 seconds, before the raid.
+
+### Why Classic sent 24 workers to a six-worker mine
+
+Iron patch 283 on 467 was at (69,86), about 42 tiles from town.
+The last two nearby warnings came at 8,302.907 and 8,307.410
+seconds. The thirty-second ban expired. Classic sent six workers
+at 8,347.481 seconds. At the next check, all six still had a move
+order and no visible target. The economy remembered which mine
+they were sent to, but the live count used for admission was zero.
+
+| Decision in seconds | Gather goals | Still moving to this mine | New orders |
+| ---: | ---: | ---: | ---: |
+| 8,357.741 | 0 | 6 | 6 |
+| 8,368.001 | 0 | 12 | 0 |
+| 8,378.261 | 0 | 12 | 6 |
+| 8,388.521 | 0 | 18 | 6 |
+| 8,398.781 | 5 | 19 | 0 |
+| 8,409.041 | 12 | 12 | 0 |
+
+A new warning at 8,451.905 preceded 20 recalls. Three others
+garrisoned and one got a different gather order. None of the 24
+delivered iron before their next known order or within five
+minutes of dispatch. This was a symptom of trying to reclaim a
+mine under pressure. It does not explain the initial military gap.
+
+Across [the original field](classic_supply_outposts.csv), 30 seats
+reached Copper. A distant site is more than 24 tiles from the town
+used in its trace. Of 35,085 observed gold and iron site counts,
+392 exceeded the six-worker limit. Only 15 of those observations
+were more than 30 and at most 120 seconds after the latest warning
+within ten tiles. These checks are thirty seconds apart and can
+miss a whole wave of miners still walking. The log records up to
+eight sites per metal in a check.
+
+Looking at the actual orders in that same warning window, 13 seats
+sent more than six different workers to one distant mine on 26
+occasions. Count the first accepted gather receipt for each worker
+per mine and warning, in receipt order. Count deliveries by that
+worker even after a new job. The worker could bring in old cargo or
+reach a different mine. The same worker can appear in later windows.
+
+| Returned within | First six, 156 assignments | Later workers, 194 assignments |
+| --- | ---: | ---: |
+| Any resource by five minutes | 76 | 84 |
+| Requested metal by five minutes | 59 | 30 |
+| Amount of that metal by five minutes | 1,006 | 532 |
+| On-map combat deaths by five minutes | 6 | 0 |
+| Requested metal by ten minutes | 79 | 60 |
+| On-map combat deaths by ten minutes | 12 | 3 |
+
+Every assignment had the full ten minutes of follow-up. The later
+group delivered the requested metal less frequently. The death
+counts give little reason to expect a big survival benefit from
+stopping these trips. Workers were selected for different jobs
+at different times, so this comparison cannot tell us what would
+have happened had the later groups stayed home.
+
+### Counting the miners already on their way
+
+In [three saved positions](classic_outpost_crews.csv) we counted
+the movers toward the limit only on gold and iron outposts in that
+short period after a raid. This is narrower than the previous
+[global limit](CLASSIC_WORKERS.md#when-a-seventh-miner-is-sent).
+The trial requires a remembered mine order and a live citizen
+moving with no target. This still gives only an estimate. A new
+move can end the trip, and the pilot stops reserving places after
+the warning window.
+
+| Seed and seat | Distinct workers sent to the site in the window | Land citizens lost | Military lost | Buildings lost | Gathered | Military exchange |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 452 p1, iron 287 | 35 → 21 | 26 → 20 | 46 → 46 | 11 → 11 | 27,271 → 28,391 | +1,550 → +1,310 |
+| 469 p1, gold 194 | 8 → 6 | 20 → 28 | 55 → 55 | 5 → 2 | 17,895 → 17,220 | −2,205 → −1,735 |
+| 467 p2, iron 283 | 24 → 6 | 32 → 30 | 36 → 31 | 17 → 15 | 15,161 → 13,455 | −325 → +790 |
+
+Use `roadjobs` for the first two and `countroad` for the third.
+The warning times in milliseconds were 4691900, 6828374 and
+8307410. The last five columns measure the whole seat from each
+save through its own shared cutoff. The intervention saved five
+buildings and five military units overall, with 78 land citizen
+losses each way. Collection fell by 1,261 including 241 less gold
+and iron. Net advantage fell by 102. Keep this out of the default.
+
+On 467 the first 36 wood candidates within 60 tiles at 8,378.261
+seconds all failed the nearby-enemy check, which includes remembered
+enemies. In a separate test we skipped a risky fallback tree beyond
+12 tiles for an idle citizen near town when a danger zone was active,
+at least 24 workers were idle and the town already had at least
+300 wood and twice the requested wood crew. Other resources remained
+eligible. With this change alone (`quietwood`) land losses rose from
+32 to 62 despite 522 more resources gathered. Combining it with the
+mine change (`quietroad`) cost 13 more citizens and 19 resources.
+Waiting for a better wood job did not reliably protect workers.

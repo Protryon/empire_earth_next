@@ -17,8 +17,9 @@ def prepare(root):
         else:
             shutil.copytree(root / parent, target)
         for step in steps:
-            if step == "+":
-                patch = HERE / f"{name}.patch"
+            if step.startswith("+"):
+                # Reuse a tested policy with and without a separate site change.
+                patch = HERE / f"{step[1:] or name}.patch"
                 subprocess.run(["git", "apply", "--no-index", "--whitespace=error", str(patch)],
                                cwd=target, check=True)
             else:

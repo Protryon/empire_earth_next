@@ -31,6 +31,22 @@ start of its longer counterpart, covering 4,681 control ticks
 and 8,130 experimental ticks. Count each position once when
 drawing conclusions about a policy.
 
+Use `suite=pursuit` for the [citizen militia trials](classic_pursuit_trials.csv).
+The five saves passed 12,789 reload checks. The 13 trials ran for
+36,129 ticks after loading. On 456 use `settledplot` as the
+reference for variants that also move the Granary. On the other
+maps and for `citizenback` on 456, use `control`. The [militia
+report](CLASSIC_MILITIA.md) lists the variants and how to follow
+the original workers after each order.
+
+Use `suite=roads` for the [outpost crew tests](classic_outpost_crews.csv).
+Compare each trial to the control for the same clock interval.
+The short tree census on 467 ends before the four longer trials.
+The three saves reproduced all 9,300 checks after loading.
+Nine trials covered 10,527 simulation ticks. The four observation
+runs (`treeprofile`, `watchroad` and `watchjobs` twice) matched
+all 4,562 checks against the corresponding control.
+
 ## Compare the right rows
 
 * Join on `seed`, `seat`, `first_sample_ms` and `last_sample_ms`.
@@ -68,7 +84,8 @@ filesystem as the game assets so staging can use hard links.
 The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
-named patch. All 68 reconstructions matched the original script
+patch for this variant and `+name` reuses another variant's patch.
+All 88 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -84,6 +101,8 @@ case "$suite" in
     fields) flags=(--supply --fishing); expected=docs/classic_field_trials.csv ;;
     placement) flags=(--supply --fishing); expected=docs/classic_placement_trials.csv ;;
     followup) flags=(--supply --fishing); expected=docs/classic_placement_followup.csv ;;
+    pursuit) flags=(--supply --fishing); expected=docs/classic_pursuit_trials.csv ;;
+    roads) flags=(--supply --fishing); expected=docs/classic_outpost_crews.csv ;;
     *) exit 1 ;;
 esac
 mkdir -p "$replay"/{template,all,normal}
@@ -101,8 +120,10 @@ cp "$replay/normal/metal.lua" "$replay/template/data/ai/classic_lua/"
 Each [initial](../tools/classic_ai/pilots/recovery/windows.txt),
 [coastal](../tools/classic_ai/pilots/recovery/coast.txt),
 [field](../tools/classic_ai/pilots/recovery/fields.txt),
-[placement](../tools/classic_ai/pilots/recovery/placement.txt)
-or [follow-up](../tools/classic_ai/pilots/recovery/followup.txt) row
+[placement](../tools/classic_ai/pilots/recovery/placement.txt),
+[follow-up](../tools/classic_ai/pilots/recovery/followup.txt),
+[pursuit](../tools/classic_ai/pilots/recovery/pursuit.txt)
+or [outpost](../tools/classic_ai/pilots/recovery/roads.txt) row
 specifies the name, script setup, seed, changed seat, save second,
 score limit, capture limit and variants. `original` and `building`
 are the earlier opponents against the opening from `cb46d6fe47`.
@@ -111,6 +132,8 @@ are the earlier opponents against the opening from `cb46d6fe47`.
 `target` has it on both sides. `game` uses the later destination
 check on both sides. `jobs` starts the tested seat with the
 farm and mine changes against the older Classic opponent.
+`cargo` uses that economy with the earlier tracing from the
+16-map validation instead of the extra job diagnostics.
 
 ```bash
 reports=()
@@ -133,6 +156,8 @@ do
         game) runner="$replay/template/tools/classic_ai"; common="$replay/normal"; control= ;;
         jobs) runner="$replay/template/tools/classic_ai"; common="$replay/normal"
               control="$replay/variants/homejobs/classic_lua" ;;
+        cargo) runner="$replay/template/tools/classic_ai"; common="$replay/normal"
+               control="$replay/variants/homecargo/classic_lua" ;;
         original) ;;
         *) exit 1 ;;
     esac
@@ -215,6 +240,12 @@ python3 -I "$recipes/assignments.py" "$dir" > "$dir/assignments.csv"
 python3 -I "$recipes/assignments.py" "$dir" --decisions homecargo > "$dir/decisions.csv"
 cmp docs/classic_supply_assignments.csv "$dir/assignments.csv"
 cmp docs/classic_supply_decisions.csv "$dir/decisions.csv"
+python3 -I tools/classic_ai/land_forces.py "$dir/results.csv" --bank "$dir/bank" \
+    --swap "$dir/reverse" > "$dir/land.csv"
+cmp docs/classic_supply_land.csv "$dir/land.csv"
+python3 -I "$recipes/outposts.py" "$dir/results.csv" --bank "$dir/bank" \
+    --swap "$dir/reverse" --policy homecargo > "$dir/outposts.csv"
+cmp docs/classic_supply_outposts.csv "$dir/outposts.csv"
 ```
 
 Two development rechecks used the four-to-one rule at the two
@@ -242,6 +273,7 @@ memory failures. It verified script fingerprints for both seats,
 complete tick streams and identical Stone and Copper times for
 each tested pair. It compared every tick before the tested
 seat's Copper advance, or all ticks if that seat never advanced.
+
 ## Three pressure rechecks
 
 Keep the control games on 440, 452 and 455 from the `severe`
@@ -285,4 +317,204 @@ writer.writeheader()
 writer.writerows(rows)
 PY
 cmp docs/classic_job_rechecks.csv "$replay/recheck/jobs.csv"
+```
+
+## Four fresh maps
+
+Use a release `ee-sim` at `e94c1bfb57` with the `41f896ce67`
+checkout's scripts, tables and Python runner. This is a separate
+experiment from the saves above. The executable here had SHA-256
+`15800332139db91a3fbfbf489dea18fc8a59a7ade2c6ba22d5e0e03de990ffd0`.
+Keep the runner on the same filesystem as the installed assets.
+The ordinary 15-module Classic is both the control and the
+unchanged opponent. Only the indicated seat changes.
+
+Run after Setup. Use `current_sim` for the full path to the
+release executable. Build it with `cargo build --release --locked
+--bin ee-sim` at that revision. Each seed has a single control
+and two games per policy. The twelve [placement runs](classic_placement_screen.csv)
+through 6,600 seconds contain 92,844 simulation ticks in all,
+including 30,009 matched tick comparisons before Copper.
+
+```bash
+screen=$(mktemp -d "$PWD/build/sim/placement.XXXXXX")
+git archive 41f896ce67 data/ai data/db data/lang tools | tar -x -C "$screen"
+current_runner="$screen/tools/classic_ai"
+field_test() {
+    local policy=$1 label=$2 seed seat path
+    local test="$screen/$policy"
+    local -a args
+    for seed in {472..475}
+    do
+        args=(--exe "$current_sim" --incumbent "$screen/data/ai/classic_lua"
+              --seconds 6600 --random-civ --seed "$seed")
+        if [[ ! -f "$screen/control/$seed/economy.json" ]]
+        then
+            python3 -I "$current_runner/local_duel.py" "$screen/control/$seed" "${args[@]}"
+        fi
+        mkdir -p "$test/bank/$seed"
+        ln -s "$screen/control/$seed" "$test/bank/$seed/control"
+        for seat in 1 2
+        do
+            path="$test/bank/$seed/candidate"
+            if [[ $seat == 2 ]]
+            then path="$test/reverse/$seed"
+            fi
+            python3 -I "$current_runner/local_duel.py" "$path" "${args[@]}" --candidate-seat "$seat" \
+                --candidate "$replay/variants/$policy/classic_lua"
+        done
+    done
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+        --bank "$policy" "$test/bank" --swap "$policy" "$test/reverse" --seeds {472..475} > "$test/results.csv"
+    cmp "$test/results.csv" "docs/classic_${label}_screen.csv"
+}
+field_test sheltered placement
+field_test localdefense pursuit
+```
+
+The [pursuit screen](classic_pursuit_screen.csv) reuses the four
+controls. All 61,896 tick comparisons matched after enabling the
+10-tile limit without the placement experiment. For the selection
+cost check alone, use the same settings with `batchcheck` in seat
+one and compare the four `ticks` files to the controls.
+
+## Saving during a fight
+
+Run after Setup with `suite=pursuit`. The placement experiment
+began at the loaded time of 3,480.829 seconds. Starting that site
+search in Prehistoric already moves a different Granary before
+the save. The two time checks below reproduce the switch before
+making a second save **during** the attack.
+
+```bash
+runner="$replay/template/tools/classic_ai"
+check="$replay/fight"
+for name in defendplots guardplots
+do
+    ai="$check/$name"
+    out="$check/run-$name"
+    mkdir -p "$ai"
+    cp "$replay/variants/homejobs/classic_lua/"*.lua "$ai/"
+    cp "$replay/variants/$name/classic_lua/"*.lua "$ai/"
+    sed -i 's/if view.epoch >= 2 and view.epoch <= 13/if view.time >= 3480829 and view.epoch >= 2 and view.epoch <= 13/' "$ai/build.lua"
+    sed -i 's/if #mobilized > 0 and targeted_retreat(memory)/if time >= 3480829 and #mobilized > 0 and targeted_retreat(memory)/' "$ai/militia.lua"
+    python3 -I "$runner/local_duel.py" "$out" --exe "$members" --incumbent "$replay/normal" \
+        --seed 456 --random-civ --seconds 4960 --candidate-seat 2 --candidate "$ai" --verify-save-at-ms 4610000
+    rg 'militia.pursuit' "$out/game.log" "$out/resume-4610000/game.log"
+done
+```
+
+In each version the attack occurred at 4,602.638 seconds. The
+save at 4,610.561 held the active order. Both versions matched
+their uninterrupted games over 409 checks, including the stop
+for 19 workers at 4,625.153 or 4,638.491 seconds respectively.
+
+### Reproducing the crowded raid
+
+Use the same Setup. Keep a clean copy of the earlier script and
+an optimized version with the original logging. In both cases
+the late raid is on the first seat. The standard runner rejects
+script failures. Here we expect that rejection only for the two
+original versions and check the precise failure times.
+
+```bash
+runner="$replay/template/tools/classic_ai"
+raid="$replay/raid"
+mkdir -p "$raid/live"
+git show 41f896ce67:data/ai/classic_lua/militia.lua > "$raid/live/militia.lua"
+ref="$replay/variants/rangecheck/classic_lua"
+python3 -I "$runner/local_duel.py" "$raid/source" --exe "$members" --incumbent "$replay/normal" \
+    --seed 467 --random-civ --seconds 10800 --candidate-seat 1 --candidate "$ref" --verify-save-at-ms 10590000
+for name in core live batchcheck localguard
+do
+    change="$replay/variants/$name/classic_lua"
+    if [[ $name == live ]]
+    then change="$raid/live"
+    fi
+    trial="$raid/$name-run"
+    if python3 -I "$runner/local_trial.py" "$trial" --exe "$members" --incumbent "$replay/normal" \
+        --source "$raid/source" --at-ms 10590000 --control "$ref" --candidate-seat 1 --candidate "$change"
+    then
+        [[ $name == batchcheck || $name == localguard ]] || exit 1
+        cmp "$trial/ticks" "$raid/source/resume-10590000/ticks" || exit 1
+    else
+        [[ $name == core || $name == live ]] || exit 1
+        for t in 10664873 10669376 10674620
+        do
+            grep -q "SIM next.error p1 t=$t in=micro status=budget_exceeded" "$trial/log" || exit 1
+        done
+    fi
+done
+```
+
+For the instruction estimates, copy `core` and `rangecheck` to
+separate directories. In each `militia.lua` print `ai.used()` at
+the start of `if targeted then` and immediately before `if fallback
+and #` in the same block. Use those copies in the same trials.
+The uninstrumented replays establish whether the failure occurs.
+The meter readings only locate the cost.
+
+## Following the second seat on 467
+
+Use the [setup](#setup) with `suite=roads`. The control here stops
+at 177 minutes, before the first budget error. See [the separate
+reproduction](#reproducing-the-crowded-raid) for the error and fix.
+Both trials matched the complete 150-minute prefixes of their
+respective games. Only seat two is in [the timeline](classic_supply_467.csv).
+
+```bash
+runner="$replay/template/tools/classic_ai"
+extended="$replay/extended467"
+args=(--exe "$members" --incumbent "$replay/normal" --seed 467 --random-civ)
+python3 -I "$runner/local_duel.py" "$extended/control" "${args[@]}" \
+    --seconds 10620 --verify-save-at-ms 10590000
+args+=(--seconds 10800 --candidate "$replay/variants/homecargo/classic_lua")
+python3 -I "$runner/local_duel.py" "$extended/first" "${args[@]}" --candidate-seat 1
+python3 -I "$runner/local_duel.py" "$extended/homecargo" "${args[@]}" \
+    --candidate-seat 2 --verify-save-at-ms 8100000
+python3 -I - "$extended" > "$extended/timeline.csv" <<'PY'
+import csv, sys
+from pathlib import Path
+rows = []
+for policy in ("control", "homecargo"):
+    with (Path(sys.argv[1]) / policy / "economy.csv").open(newline="") as source:
+        for row in csv.DictReader(source):
+            if row["seat"] == "opponent" and int(row["seconds"]) in (
+                    8100, 8280, 8400, 8550, 9000, 9300, 9420, 9540, 9660, 9900, 10200, 10620):
+                rows.append(dict(seed=467, policy=policy, **row))
+writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
+writer.writeheader()
+writer.writerows(sorted(rows, key=lambda r: int(r["seconds"])))
+PY
+cmp docs/classic_supply_467.csv "$extended/timeline.csv"
+```
+
+## Full validation of the militia
+
+Use [Setup](#setup) and the `current_sim` executable from
+[Four fresh maps](#four-fresh-maps). Keep the normal 15-module
+scripts. Both sides get the budget correction. Only the tested
+seat gets the 15-tile pursuit limit. Run the three games for a
+seed in separate directories, even if they finish identically.
+
+```bash
+check=$(mktemp -d "$PWD/build/sim/militia.XXXXXX")
+git archive 41f896ce67 data/ai data/db data/lang tools | tar -x -C "$check"
+mkdir "$check/fixed"
+git archive 113380b130 data/ai/classic_lua | tar -x -C "$check/fixed" --strip-components=3
+runner="$check/tools/classic_ai"
+for seed in {476..491}
+do
+    args=(--exe "$current_sim" --incumbent "$check/fixed" --seed "$seed" --seconds 9000 --random-civ)
+    python3 -I "$runner/local_duel.py" "$check/bank/$seed/control" "${args[@]}"
+    args+=(--candidate "$replay/variants/localguard/classic_lua")
+    python3 -I "$runner/local_duel.py" "$check/bank/$seed/candidate" "${args[@]}" --candidate-seat 1
+    python3 -I "$runner/local_duel.py" "$check/reverse/$seed" "${args[@]}" --candidate-seat 2
+done
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+    --bank guarded "$check/bank" --swap guarded "$check/reverse" --seeds {476..491} > "$check/results.csv"
+cmp docs/classic_militia_final.csv "$check/results.csv"
+python3 -I tools/classic_ai/land_forces.py "$check/results.csv" --bank "$check/bank" \
+    --swap "$check/reverse" > "$check/land.csv"
+cmp docs/classic_militia_land.csv "$check/land.csv"
 ```

@@ -20,6 +20,11 @@ The [farm assignment study](CLASSIC_FARM_JOBS.md) follows the
 the fix for counting a farmer who still carries wood, and the
 separate tests of the building queue during raids.
 
+The [citizen militia trials](CLASSIC_MILITIA.md) follow 19
+workers who pursued one raider into tower fire. They also
+reproduce a crowded raid that exceeded the script budget
+before Classic could give the withdrawal order.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete
