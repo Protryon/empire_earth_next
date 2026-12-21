@@ -15,12 +15,12 @@ use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
 use crate::lobby::lobby_form::{
     LobbyCall, LobbyHost, LobbyText, EE_SCREENS_LE_RULE_DIFFICULTIES, EE_SCREENS_LE_RULE_DIFFICULTY_NAME,
-    EE_SCREENS_LE_RULE_ENGINES, EE_SCREENS_LE_RULE_GENERATORS, EE_SCREENS_LE_RULE_MAP_SIZES,
-    EE_SCREENS_LE_RULE_MAP_SIZE_NAME, EE_SCREENS_LE_RULE_RESOURCE_LEVELS, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME,
-    EE_SCREENS_LE_RULE_SPEEDS, EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_UNIT_MAXIMUM,
-    EE_SCREENS_LE_RULE_UNIT_MINIMUM, EE_SCREENS_LE_RULE_UNIT_STEP, EE_SCREENS_LE_RULE_VARIANTS,
-    EE_SCREENS_LE_RULE_VARIANT_NAME, EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM,
-    EE_SCREENS_LE_SOURCE_LOBBY, LE_FORM_LOBBY,
+    EE_SCREENS_LE_RULE_GENERATORS, EE_SCREENS_LE_RULE_MAP_SIZES, EE_SCREENS_LE_RULE_MAP_SIZE_NAME,
+    EE_SCREENS_LE_RULE_RESOURCE_LEVELS, EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME, EE_SCREENS_LE_RULE_SPEEDS,
+    EE_SCREENS_LE_RULE_SPEED_NAME, EE_SCREENS_LE_RULE_UNIT_MAXIMUM, EE_SCREENS_LE_RULE_UNIT_MINIMUM,
+    EE_SCREENS_LE_RULE_UNIT_STEP, EE_SCREENS_LE_RULE_VARIANTS, EE_SCREENS_LE_RULE_VARIANT_NAME,
+    EE_SCREENS_LE_RULE_VARIANT_SELECTABLE, EE_SCREENS_LE_RULE_WONDERS_MAXIMUM, EE_SCREENS_LE_SOURCE_LOBBY,
+    LE_FORM_LOBBY,
 };
 pub use crate::lobby::setup::Command as Action;
 use crate::lobby::setup::{Choice, Flag, Seat};
@@ -408,9 +408,11 @@ impl Snapshot {
         let team_options: Vec<String> = ["-".to_string(), "1".into(), "2".into(), "3".into(), "4".into()].into();
         let citizens_options: Vec<String> = (1..=20).map(|n| n.to_string()).collect();
 
-        let engine_count = rule(host, EE_SCREENS_LE_RULE_ENGINES, 0, sim_world);
-        let engine_options: Vec<String> =
-            (0..engine_count).map(|i| utf8(host.text(LE_FORM_LOBBY, LobbyText::Engine(i), sim_world))).collect();
+        let engines = host.engine_choices();
+        let engine_options: Vec<String> = engines
+            .iter()
+            .map(|&choice| utf8(host.text(LE_FORM_LOBBY, LobbyText::Engine(choice), sim_world)))
+            .collect();
 
         let mut slots = Vec::with_capacity(VISIBLE_SLOTS);
         for slot in 0..VISIBLE_SLOTS {
@@ -432,7 +434,7 @@ impl Snapshot {
             } else {
                 player_type_options.get(type_selected).cloned().unwrap_or_default()
             };
-            let engine = crate::lobby::players::engine_choice(p.r.engine, engine_count) as usize;
+            let engine = crate::lobby::players::engine_line(p.r.engine, engines) as usize;
             slots.push(PlayerSlot {
                 slot,
                 kind,

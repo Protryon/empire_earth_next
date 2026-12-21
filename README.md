@@ -49,9 +49,9 @@ There is no aim to stay compatible with the original's data files, saved games o
   (`ee_open_media-38dc66f1e.zip`); the optional 4x textures (1.3 GB) from
   [open-textures-4x-cb74e27](https://github.com/Protryon/empire_earth_next/releases/tag/open-textures-4x-cb74e27)
   (`ee_textures_4x-cb74e27.zip`).
-- **Computer players:** three, all in Lua (`data/ai`). They are "Classic", a port of the original game's computer
-  player; "Boom", an economic opener; and "Age of AI", a port of Grille's
-  [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI).
+- **Computer players** include Classic, a Lua port of the original game's computer player, and Age of AI,
+  a port of Grille's [Empire Earth: Age of AI](https://github.com/Grille/Empire-Earth-Age-of-AI).
+  Random picks between the two.
 - **Movies:** none. The game skips them, as the original did when a movie file was missing.
 - **Online:** the original online services are long gone. Internet games run through our own lobby server
   (`ee_lobby_server`) and its relay; LAN and Direct Connect games through a lobby the host runs in the game.

@@ -654,7 +654,10 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
     }
 
     fn goal_count(&self, group: ee_sim::ids::GroupId, index: u32, queue: u32, world: &ee_sim::World) -> u32 {
-        selected_unit(world, group, index).owned_goal_queue(queue as usize).expect("live goal queue").len() as u32
+        let unit = selected_unit(world, group, index);
+        let goals = unit.owned_goal_queue(queue as usize).expect("live goal queue");
+        let sites = if queue == 0 { queued_build_sites(world, unit).count() } else { 0 };
+        (goals.len() + sites) as u32
     }
 
     fn goal(&self, group: ee_sim::ids::GroupId, segment: GoalSegment, world: &ee_sim::World) -> EeGfxGoalStep {
@@ -665,6 +668,24 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
     fn ground(&self, world: &ee_sim::World, at: &Ge3DPoint) -> Option<Ge3DPoint> {
         ground_at(world, at)
     }
+}
+
+/// Shift builds become goals only when a worker starts the next site. Project
+/// the remaining sites after the primary queue, in the same order as PopBuildTarget.
+/// The renderer already gates a citizen's waypoints on Shift.
+fn queued_build_sites<'a>(
+    world: &'a ee_sim::World,
+    unit: &'a ee_sim::world::Unit,
+) -> impl Iterator<Item = Ge3DPoint> + 'a {
+    unit.complex.mCitizenBuildQueue.iter().flatten().filter_map(|&id| {
+        let site = world.units().get(id)?;
+        if !site.rts.mIsValid || site.rts.mIsQueuedForDelete {
+            return None;
+        }
+        let mut at = position(&site.physical_model.location);
+        goal_target(world, id, &mut at)?;
+        Some(at)
+    })
 }
 
 /// Project the entire segment before creating any marker effects.
@@ -678,18 +699,21 @@ fn goal_step(world: &ee_sim::World, unit: &ee_sim::world::Unit, segment: GoalSeg
         step.auto_waypoint = true;
         return Some(step);
     }
-    let location = |g| {
-        let [x, y, z] = goal_calls::visual_location_in(world, g);
-        Ge3DPoint { x, y, z }
+    let location = |index: u32| {
+        let index = index as usize;
+        if let Some(g) = queue.goal(index) {
+            let [x, y, z] = goal_calls::visual_location_in(world, g);
+            return Some(Ge3DPoint { x, y, z });
+        }
+        queued_build_sites(world, unit).nth(index.checked_sub(queue.len())?)
     };
-    step.to = location(goal);
+    step.to = location(segment.goal)?;
     if matches!(step.kind, GoalKind::LoadGarrison | GoalKind::AttackUnit) {
         step.has_target = true;
         step.target = goal_calls::visual_target_in(world, goal);
     }
-    let previous = segment.previous.and_then(|index| queue.goal(index as usize));
-    step.from = match previous {
-        Some(g) if g != 0 => location(g),
+    step.from = match segment.previous {
+        Some(index) if queue.goal(index as usize) != Some(0) => location(index)?,
         _ => {
             let at = if segment.on_tile { unit } else { world.units().get(unit.complex.mContainer?)? };
             position(&at.physical_model.location)
@@ -779,6 +803,64 @@ pub(super) fn doppelganger(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn queued_builds_extend_only_the_primary_path_and_skip_dead_sites() {
+        use ee_render::gfx::goal_markers::GoalQueries;
+        use ee_sim::units::{goals::EeUnitsGoalQueue, location::EeUnitsLocationGoal};
+        let mut world = ee_sim::World::new();
+        let class_id = ee_sim::ids::ClassId::new(1);
+        let mut class = ee_sim::world::UnitClass::new();
+        class.fields.mCategory = 2;
+        class.fields.mTileSize = 2;
+        world.unit_classes_mut().insert(class_id, class);
+        let [first, dead, last] = [6., 8., 10.].map(|x| {
+            let mut site = Box::new(ee_sim::world::Unit::new(true));
+            site.rts.mIsValid = true;
+            site.unit.mUnitClass = Some(class_id);
+            set_position(&mut site.physical_model.location, x, 5., 0.);
+            world.units_mut().insert(site, false).0
+        });
+        world.units_mut().get_mut(dead).unwrap().rts.mIsValid = false;
+        let active = world.goals_mut().alloc(1, false, 0).to_raw();
+        world.goals_mut().set_kind_state(
+            active,
+            ee_sim::world::GoalKind::Location(EeUnitsLocationGoal { location: [3., 4., 0.], ..Default::default() }),
+        );
+        let mut worker = Box::new(ee_sim::world::Unit::new(true));
+        set_position(&mut worker.physical_model.location, 1., 2., 0.);
+        worker.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![active], ..Default::default() }));
+        worker.push_owned_goal_queue(Box::default());
+        worker.complex.mCitizenBuildQueue = vec![Some(first), None, Some(dead), Some(last)];
+        let (key, handle) = world.units_mut().insert(worker, false);
+        let group = world.groups_mut().alloc(ee_sim::world::Group { units: vec![handle], ..Default::default() });
+        let segment = |world: &ee_sim::World, goal: u32| {
+            let step = Markers.goal(
+                group,
+                GoalSegment {
+                    unit: 0,
+                    queue: 0,
+                    goal,
+                    previous: goal.checked_sub(1),
+                    on_tile: true,
+                    previous_target: None,
+                },
+                world,
+            );
+            [step.from.x, step.from.y, step.to.x, step.to.y]
+        };
+        assert_eq!(Markers.goal_count(group, 0, 0, &world), 3);
+        assert_eq!(Markers.goal_count(group, 0, 1, &world), 0);
+        assert_eq!(segment(&world, 0), [1., 2., 3., 4.]);
+        assert_eq!(segment(&world, 1), [3., 4., 6.75, 4.25]);
+        assert_eq!(segment(&world, 2), [6.75, 4.25, 10.75, 4.25]);
+        let worker = world.units_mut().get_mut(key).unwrap();
+        assert_eq!(worker.complex.mCitizenBuildQueue.len(), 4);
+        worker.owned_goal_queue_mut(0).unwrap().goals.clear();
+        world.units_mut().get_mut(first).unwrap().rts.mIsQueuedForDelete = true;
+        assert_eq!(Markers.goal_count(group, 0, 0, &world), 1);
+        assert_eq!(segment(&world, 0), [1., 2., 10.75, 4.25]);
+    }
 
     #[test]
     fn markers_resolve_the_current_selection_after_a_reorder() {

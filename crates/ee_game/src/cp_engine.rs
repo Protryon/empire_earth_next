@@ -22,8 +22,8 @@ pub enum EECPEngineKind {
     kEECPEngineNext = 1,
 }
 
-/// The lobby's choices (`EEGameOptionsPlayer::mEngine`; the engine box's lines, in this order): 0 classic, 1 random,
-/// 2 + k the manifest's entry k.
+/// Stored choices (`EEGameOptionsPlayer::mEngine`): 0 classic, 1 random, 2 + k the manifest's entry k.
+/// Menu positions can differ when an entry is hidden or backs Classic.
 /// cbindgen:enum-class=false
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[allow(non_camel_case_types, clippy::enum_variant_names)]
@@ -237,6 +237,51 @@ pub fn classic_entry() -> Option<&'static Entry> {
     classic().and_then(entry_at)
 }
 
+/// Single-player and scenario menus share a list of stored choices. Keep the manifest order
+/// intact so removing an option from the menu never changes the AI in a saved game.
+pub(crate) struct EngineMenu {
+    pub(crate) choices: Vec<u32>,
+    classic_alias: Option<u32>,
+}
+
+impl EngineMenu {
+    pub(crate) fn new(entries: &[Entry]) -> Self {
+        let classic = entries.iter().position(|a| a.classic);
+        let stored = |k: usize| (CHOICE_FIRST_AI + k as u64) as u32;
+        let mut choices = vec![CHOICE_CLASSIC as u32, CHOICE_RANDOM as u32];
+        for (k, ai) in entries.iter().enumerate() {
+            if Some(k) != classic && !ai.hidden {
+                choices.push(stored(k));
+            }
+        }
+        Self { choices, classic_alias: classic.map(stored) }
+    }
+
+    /// EE-SIM drives the setup controls by stored number, including explicitly requested
+    /// benchmark AIs. Its headless lobby must keep those numbers as line indices.
+    fn simulator(entries: &[Entry]) -> Self {
+        Self { choices: (0..CHOICE_FIRST_AI as u32 + entries.len() as u32).collect(), classic_alias: None }
+    }
+
+    pub(crate) fn index(&self, choice: u32) -> Option<usize> {
+        if Some(choice) == self.classic_alias {
+            return Some(0);
+        }
+        self.choices.iter().position(|&c| c == choice)
+    }
+}
+
+pub(crate) fn engine_menu() -> &'static EngineMenu {
+    static MENU: OnceLock<EngineMenu> = OnceLock::new();
+    MENU.get_or_init(|| {
+        if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+            EngineMenu::simulator(ais())
+        } else {
+            EngineMenu::new(ais())
+        }
+    })
+}
+
 /// port: the AIs the LAN lobby's player menu offers ([`lobby_menu`] of the manifest).
 pub fn lobby_ais() -> Vec<(u64, &'static Entry)> {
     lobby_menu(ais(), classic())
@@ -252,7 +297,7 @@ fn lobby_menu(entries: &[Entry], classic: Option<usize>) -> Vec<(u64, &Entry)> {
         .into_iter()
         .chain(others)
         .map(|k| (if Some(k) == classic { CHOICE_CLASSIC } else { CHOICE_FIRST_AI + k as u64 }, &entries[k]))
-        .filter(|(_, ai)| !ai.lobby_difficulties.is_empty())
+        .filter(|(_, ai)| !ai.hidden && !ai.lobby_difficulties.is_empty())
         .collect()
 }
 
@@ -450,6 +495,44 @@ mod tests {
         let keys: Vec<&[u8]> = order.iter().map(|(k, _)| k.as_slice()).collect();
         assert_eq!(keys, [&b"ais.json"[..], b"b.lua", b"lib/a.lua"]);
         assert_eq!(order[2].1, b"Lib\\A.lua");
+    }
+
+    #[test]
+    fn shipped_ai_choices_keep_saved_ids_and_random_uses_both_visible_ais() {
+        let bytes = include_bytes!("../../../data/ai/ais.json");
+        let m = manifest::read(json::parse(bytes, serde_json::from_slice), b"ais.json", &mut |_| true);
+        assert!(m.log.is_empty(), "{:?}", m.log);
+        let menu = EngineMenu::new(&m.entries);
+        assert_eq!(menu.choices, [0, 1, 3]);
+        let simulator = EngineMenu::simulator(&m.entries);
+        assert_eq!(simulator.choices, [0, 1, 2, 3, 4]);
+        assert_eq!(simulator.index(4), Some(4));
+        assert_eq!(menu.index(4), Some(0));
+        assert_eq!(menu.index(2), None);
+        assert_eq!(manifest::find_id(&m.entries, b"boom"), Some(0));
+        let classic = m.entries.iter().position(|ai| ai.classic);
+        let lobby = lobby_menu(&m.entries, classic);
+        let names: Vec<_> = lobby.iter().map(|(choice, ai)| (*choice, ai.id.as_slice())).collect();
+        assert_eq!(names, [(0, &b"classic_lua"[..]), (3, b"ageofai")]);
+        let random: Vec<_> = m.entries.iter().map(|ai| ai.random).collect();
+        let picked: std::collections::BTreeSet<_> =
+            (0..64).map(|seed| seat::resolve(CHOICE_RANDOM, seed, 1, 1, &[], &random)).collect();
+        assert_eq!(picked, [0, 3].into_iter().collect());
+        for choice in 2..=4 {
+            assert_eq!(seat::resolve(choice, 1, 1, 1, &[], &random), choice);
+        }
+    }
+
+    #[test]
+    fn a_hidden_entry_keeps_its_slot_even_between_modded_ais() {
+        let bytes = br#"{"ais":[{"id":"a","script":"a"},
+                     {"id":"old","script":"old","hidden":true,"random":true,"lobby_difficulties":["hard"]},
+                     {"id":"b","script":"b"}]}"#;
+        let m = manifest::read(json::parse(bytes, serde_json::from_slice), b"ais.json", &mut |_| true);
+        assert!(m.log.is_empty());
+        assert_eq!(EngineMenu::new(&m.entries).choices, [0, 1, 2, 4]);
+        assert!(!m.entries[1].random);
+        assert!(lobby_menu(&m.entries, None).is_empty());
     }
 
     #[test]

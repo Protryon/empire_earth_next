@@ -449,7 +449,11 @@ pub fn find_gather_point(r: &mut impl CitizenRecords, u: u64, x: u32, y: u32, si
     filter_tiles(r, &mut tiles, false);
     let center = r.tile(origin[0], origin[1]);
     let water = center != 0 && is_water(r.tile_terrain(center));
-    if s.goal_state != 0 && s.goal_kind != GOAL_GATHER && (water || tiles.is_empty()) {
+    // A fishing boat still has an Explore goal while checking a newly
+    // revealed school. The shore-building fallback would reject every water tile.
+    let scouting_boat = s.category == super::world::CATEGORY_NAVAL_CITIZEN as u32
+        && s.goal_kind == i32::from(super::rust_goal::GOAL_EXPLORE);
+    if s.goal_state != 0 && s.goal_kind != GOAL_GATHER && !scouting_boat && (water || tiles.is_empty()) {
         r.ring_corners(0, origin[0], origin[1], size_x, size_y, &mut tiles);
         filter_tiles(r, &mut tiles, water);
     }

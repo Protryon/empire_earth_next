@@ -193,7 +193,7 @@ fn show_player(r: &mut Row, c: &Case, flags: i32) {
         r.text(142, &c.citizens.to_string());
     }
     if flags == 0 || flags == 6 || flags == 8 {
-        let engine = engine_choice(c.engine, ENGINE_COUNT);
+        let engine = engine_line(c.engine, &[0, 1, 2, 3]);
         let name = |k: u32| format!("S{}", ENGINE_STRINGS + (k == 1) as u32);
         for k in 0..ENGINE_COUNT {
             r.push(format!("  append {} {}", 275 + r.s, name(k)));

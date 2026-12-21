@@ -101,7 +101,7 @@ fn each_config_pass_updates_only_its_own_scalar_record() {
     read(&mut file, &mut strings, &mut current, &defaults, true);
     assert_eq!(current.settings, settings);
     assert_eq!(current.options.mUnitLimit, 600);
-    assert_eq!(defaults.options.mUnitLimit, 500);
+    assert_eq!(defaults.options.mUnitLimit, 2_000);
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn an_empty_file_gets_every_default_in_the_rows_order() {
     assert!(f.get("render", "engine").is_none());
     assert!(f.get("ui_iced", "hud").is_none());
 
-    assert_eq!(f.get("game_options", "unit_limit").unwrap(), "500");
+    assert_eq!(f.get("game_options", "unit_limit").unwrap(), "2000");
     assert_eq!(f.get("game_options.epochs", "end").unwrap(), "14");
 }
 

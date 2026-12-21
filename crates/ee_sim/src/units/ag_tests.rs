@@ -597,6 +597,40 @@ fn deferred_gather_resumes_even_when_the_runner_retains_outputs() {
 }
 
 #[test]
+fn changing_jobs_abandons_a_suspended_hunt_unless_queued() {
+    for (action, reachable) in
+        [(ACTION_GATHER_RESOURCE, true), (ACTION_GATHER_RESOURCE, false), (ACTION_DROPOFF_RESOURCE, true)]
+    {
+        for queued in [false, true] {
+            let mut world = crate::World::new();
+            let mut m = Mock::new();
+            let prey = m.soldier(3., 4.);
+            let attack = m.goal(MockGoal { kind: 2, target: prey, ..Default::default() });
+            let hunt = m.goal(MockGoal { kind: GOAL_GATHER, resource: prey, ..Default::default() });
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.push_owned_goal_queue(Box::new(super::super::goals::EeUnitsGoalQueue {
+                goals: vec![attack, hunt],
+                ..Default::default()
+            }));
+            let (_, worker) = world.units_mut().insert(unit, false);
+            m.units.insert(
+                worker,
+                EeUnitsAgUnit { obj: worker, goal_state: attack, commandable: 1, ..Default::default() },
+            );
+            let site = m.soldier(7., 8.);
+            let goal = m.goal(MockGoal { kind: GOAL_GATHER, resource: site, storage: site, ..Default::default() });
+            let g = m.group_of(&[worker], goal, action);
+            m.can_get_to = reachable;
+            m.groups.get_mut(&g).unwrap().queued = queued;
+            plan(&mut m, g, &mut world);
+            assert_eq!(m.has(&format!("clear queue {worker} 0")), !queued, "{:?}", m.log);
+            let expected = if queued { "queue" } else { "set goal" };
+            assert!(m.log.iter().any(|line| line.starts_with(&format!("{expected} {worker} "))), "{:?}", m.log);
+        }
+    }
+}
+
+#[test]
 fn unchanged_gather_goal_continues_to_the_next_member_in_the_same_read() {
     let sim_world = &mut crate::World::new();
     let mut m = Mock::new();

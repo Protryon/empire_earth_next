@@ -557,6 +557,12 @@ with the rest of `Data/ai`). Code: `include/ee/EECPEngine.h`, `src/Empire Earth/
 - `id`: 1-64 of `a-z`, `0-9`, `_`; unique; `classic`, `random` and `next` are reserved. The save and the traces name
   the AI by it (`engine=boom` in the trace's `cp start` line and the game log's player line).
 - `name`: the lobby's text (UTF-8; the id when missing).
+- The first AI marked `classic` fills the localized Classic entry in Random Map and the scenario editor.
+  These menus translate each visible row back to its saved engine number. The original manifest slot for
+  Classic still loads as Classic.
+- Set `hidden` to true to remove an AI from the player menus and Random while keeping its manifest slot
+  for saved games, scenarios and explicit simulator commands. Boom uses this setting. The stock Random
+  pool contains Classic and Age of AI.
 - `script`: the Lua module the seat runs, as `require` takes it (below).
 - `random`: whether the lobby's Random may pick it (default false). `description` is free text (not shown yet).
 - `lobby_difficulties` (port): the LAN lobby's player menu offers the AI once per difficulty, in this order, as

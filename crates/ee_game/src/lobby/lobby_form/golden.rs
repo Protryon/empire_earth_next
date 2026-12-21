@@ -219,6 +219,7 @@ fn print_options(what: &str, o: &Options) -> String {
 /// The driver's world.
 #[derive(Default)]
 struct World {
+    engine_choices: Option<&'static [u32]>,
     out: Vec<String>,
     players: Vec<LobbyPlayer>,
     options: Options,
@@ -336,7 +337,7 @@ impl World {
             EE_SCREENS_LE_RULE_VARIANT_NAME => 400 + arg,
             EE_SCREENS_LE_RULE_RESOURCE_LEVELS => 6,
             EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME | EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME => 500 + arg,
-            EE_SCREENS_LE_RULE_GENERATORS | EE_SCREENS_LE_RULE_ENGINES => 4,
+            EE_SCREENS_LE_RULE_GENERATORS => 4,
             EE_SCREENS_LE_RULE_DEFAULT_COLOUR => [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15][arg as usize],
             EE_SCREENS_LE_RULE_STARTING_CITIZENS => 3,
             _ => panic!("rule {which}"),
@@ -368,6 +369,10 @@ impl World {
 }
 
 impl LobbyHost for World {
+    fn engine_choices(&self) -> &'static [u32] {
+        self.engine_choices.unwrap_or(&[0, 1, 2, 3])
+    }
+
     fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
         ee_sim::tech::tech_ids::EpochTitles::sequential(6, 600)
     }
@@ -834,6 +839,28 @@ fn golden_lobby_form() {
 
 /// Compare the real setup effects to the recorded form adapter, including
 /// message order, option values and per-seat mutations.
+#[test]
+fn a_filtered_engine_line_sets_the_stored_choice() {
+    let mut world = ee_sim::World::new();
+    let state = Mutex::new(LobbyForm::new());
+    let mut host = World {
+        engine_choices: Some(&[0, 1, 3]),
+        server: true,
+        forms: vec![LE_FORM_LOBBY],
+        players: vec![LobbyPlayer::default(); 16],
+        ..Default::default()
+    };
+    host.players[0].r.kind = LE_HUMAN;
+    host.players[1].r.slot = 1;
+    host.players[1].r.kind = LE_COMPUTER;
+    let choice = Choice::Engine(crate::lobby::setup::Seat::new(1).unwrap());
+    for (line, saved) in [(2, 3), (0, 0), (3, 0), (1, 1)] {
+        host.selections.insert(choice.control(), line);
+        apply_setup(&mut host, &state, Command::Select { choice, line }, &mut world);
+        assert_eq!(host.players[1].r.engine, saved);
+    }
+}
+
 #[test]
 fn typed_setup_commands_match_legacy_lobby_effects() {
     use crate::lobby::setup::Seat;

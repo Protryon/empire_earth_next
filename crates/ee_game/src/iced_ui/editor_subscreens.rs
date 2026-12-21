@@ -423,6 +423,7 @@ pub struct GameOptionsPageSnapshot {
     pub player_names: Vec<String>,
     pub unit_limit_label: String,
     pub unit_limit_value: i32,
+    pub unit_limit_range: (i32, i32),
     pub unit_limit_text: String,
     pub per_player_label: String,
     pub per_player_text: String,
@@ -779,7 +780,10 @@ impl Snapshot {
             opt_player_names.push(if lbl.is_empty() && i == 0 { human_str.clone() } else { lbl });
         }
         let options = host.game_options();
-        let unit_limit_value = options.map_or(500, |o| o.population.value);
+        let unit_limit_value =
+            options.map_or(crate::app::game_options::DEFAULT_UNIT_LIMIT as i32, |o| o.population.value);
+        let unit_limit_range = options
+            .map_or((50, crate::app::game_options::MAX_UNIT_LIMIT as i32), |o| (o.population.min, o.population.max));
         let unit_limit_thumb = options.map(|o| o.population.thumb());
         let unit_limit_text = unit_limit_value.to_string();
         let per_player_text = (unit_limit_value / opt_player_count.max(1) as i32).to_string();
@@ -808,6 +812,7 @@ impl Snapshot {
             player_names: opt_player_names,
             unit_limit_label: opt_ctl_or_str(host, 30448, "Game Unit Limit"),
             unit_limit_value,
+            unit_limit_range,
             unit_limit_text,
             per_player_label: opt_ctl_or_str(host, 30449, "Per Player"),
             per_player_text,
@@ -2249,8 +2254,14 @@ impl EditorSubscreensScreen {
                     .into()
             };
             layers.push(place(600.0, 100.0, 175.0, 14.0, med_label(opt.unit_limit_label.as_str(), 175.0, 14.0)));
-            let unit_limit =
-                horiz_slider(CTL_OPT_UNIT_LIMIT, 600.0, 125.0, opt.unit_limit_value, (100, 1200), opt.unit_limit_thumb);
+            let unit_limit = horiz_slider(
+                CTL_OPT_UNIT_LIMIT,
+                600.0,
+                125.0,
+                opt.unit_limit_value,
+                opt.unit_limit_range,
+                opt.unit_limit_thumb,
+            );
             layers.push(place(600.0, 114.0, 125.0, 20.0, unit_limit));
             layers.push(place(725.0, 114.0, 50.0, 14.0, med_label(opt.unit_limit_text.as_str(), 50.0, 14.0)));
             layers.push(place(600.0, 134.0, 125.0, 14.0, med_label(opt.per_player_label.as_str(), 125.0, 14.0)));

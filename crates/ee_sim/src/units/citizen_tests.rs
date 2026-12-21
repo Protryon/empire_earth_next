@@ -196,6 +196,25 @@ fn gather_point_is_the_nearest_free_ring_tile_else_the_corner() {
 }
 
 #[test]
+fn a_scouting_fishing_boat_can_use_a_school_surrounded_by_water() {
+    let mut m = Mock::default();
+    m.put(1, 6, 10, |u| {
+        u.goal_state = 77;
+        u.goal_kind = i32::from(crate::units::rust_goal::GOAL_EXPLORE);
+        u.category = crate::units::world::CATEGORY_NAVAL_CITIZEN as u32;
+    });
+    m.put(2, 10, 10, |u| (u.family, u.category) = (FAMILY_FISH, CATEGORY_NAVAL));
+    for x in 9..=11 {
+        for y in 9..=11 {
+            m.terrain.insert((x, y), TERRAIN_DEEP_WATER);
+        }
+    }
+    assert!(has_gather_point(&mut m, 1, 2));
+    m.units.get_mut(&1).unwrap().goal_kind = GOAL_BUILD_REPAIR;
+    assert!(!has_gather_point(&mut m, 1, 2));
+}
+
+#[test]
 fn gather_point_adds_the_corners_for_a_non_gather_goal_on_water() {
     let mut m = Mock::default();
     m.put(1, 0, 0, |u| (u.goal_state, u.goal_kind) = (77, GOAL_BUILD_REPAIR));

@@ -1129,6 +1129,24 @@ impl CalamityHost for OpHost<'_> {
 }
 
 impl ExploreHost for OpHost<'_> {
+    fn nearby_fish(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
+        #[cfg(not(test))]
+        {
+            // The normal gather search checks ownership of vision, the
+            // resource type, remaining stock, space and reachability.
+            let range =
+                read_unit_for(self.owner, unit, |_, u| super::unit_geom::line_of_sight(u).ceil() as i32 + 2, sim_world);
+            ResourceSearch { unit, resource: 0, kind: super::world::RESOURCE_FOOD as u32, taken: &[], farms: false }
+                .around(self.owner, unit, range, sim_world)
+                .0
+        }
+        #[cfg(test)]
+        {
+            let _ = (unit, sim_world);
+            0
+        }
+    }
+
     fn finish_search(
         &mut self,
         goal: u64,

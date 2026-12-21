@@ -29,6 +29,8 @@ fn defaults_are_the_staging_screens() {
     assert_eq!(o.variant, d.variant_idx as u32 + 1);
     assert_eq!(o.speed, Some(d.game_speed_idx as u32));
     assert_eq!(o.unit_limit, d.unit_limit);
+    assert_eq!(o.unit_limit, 2_000);
+    assert_eq!(options(&serde_json::from_str(r#"{"unitLimit":5000}"#).unwrap()).unit_limit, 5_000);
     assert_eq!((o.custom_civs, o.reveal_map), (d.custom_civs_allowed, d.reveal_map));
 }
 

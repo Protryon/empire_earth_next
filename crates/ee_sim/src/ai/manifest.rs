@@ -33,6 +33,8 @@ pub struct Entry {
     pub fills_garrison: bool,
     /// "classic": the lobby's Classic plays the first AI so marked (main 2b23546eb; docs/AI_LUA_UNITS.md section 11)
     pub classic: bool,
+    /// Keep a saved choice and its script available without offering it for new games.
+    pub hidden: bool,
     /// port: "lobby_difficulties": the LAN lobby's player menu offers this AI at these difficulties (gameoptions.yaml
     /// `difficulties` ids, in this order); none: the menu does not offer it
     pub lobby_difficulties: Vec<Vec<u8>>,
@@ -53,6 +55,7 @@ pub(super) fn same_replay_catalog(saved: &[Entry], supplied: &[Entry]) -> bool {
                 sees_all,
                 fills_garrison,
                 classic,
+                hidden: _,
                 lobby_difficulties: _,
             } = entry;
             *id == other.id
@@ -183,7 +186,7 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
                     };
                     *slot = s.clone();
                 }
-                b"random" | b"sees_all" | b"fills_garrison" | b"classic" => {
+                b"random" | b"sees_all" | b"fills_garrison" | b"classic" | b"hidden" => {
                     let Value::Bool(b) = v else {
                         problem = cat(&[key, b" must be true or false"]);
                         break;
@@ -192,6 +195,7 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
                         b"random" => ai.random = *b,
                         b"sees_all" => ai.sees_all = *b,
                         b"fills_garrison" => ai.fills_garrison = *b,
+                        b"hidden" => ai.hidden = *b,
                         _ => ai.classic = *b,
                     }
                 }
@@ -242,6 +246,9 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
             continue;
         }
         ai.name = to_game_text(if ai.name.is_empty() { &ai.id } else { &ai.name });
+        if ai.hidden {
+            ai.random = false;
+        }
         m.entries.push(ai);
     }
     m

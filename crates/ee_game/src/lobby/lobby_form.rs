@@ -180,7 +180,6 @@ pub const EE_SCREENS_LE_RULE_RESOURCE_LEVELS: u32 = 14;
 pub const EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME: u32 = 15;
 pub const EE_SCREENS_LE_RULE_STARTING_RESOURCES_NAME: u32 = 16;
 pub const EE_SCREENS_LE_RULE_GENERATORS: u32 = 18;
-pub const EE_SCREENS_LE_RULE_ENGINES: u32 = 19;
 pub const EE_SCREENS_LE_RULE_DEFAULT_COLOUR: u32 = 20;
 pub const EE_SCREENS_LE_RULE_STARTING_CITIZENS: u32 = 21;
 
@@ -190,7 +189,6 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
     use ee_data::tables::{game_variant, starting_resources, world_entry_or_default, EeDataList};
     let rules = crate::gamecpp::options::option_rules();
     match which {
-        EE_SCREENS_LE_RULE_ENGINES => crate::cp_engine::ee_cp_engine_choice_count() as u32,
         EE_SCREENS_LE_RULE_UNIT_MINIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_minimum) as u32,
         EE_SCREENS_LE_RULE_UNIT_MAXIMUM => crate::gamecpp::options::rule_long(&rules.unit_limit_maximum) as u32,
         EE_SCREENS_LE_RULE_UNIT_STEP => rules.unit_limit_step as u32,
@@ -587,6 +585,10 @@ impl TextTarget {
 /// The toolkit's and the game's calls of the lobby. `form` names the form a call acts on ([`LE_FORM_EVENT`]: the
 /// event's). Texts are the game's UTF-8 bytes.
 pub trait LobbyHost {
+    /// Saved AI choices in display order, including Classic and Random.
+    fn engine_choices(&self) -> &'static [u32] {
+        &crate::cp_engine::engine_menu().choices
+    }
     fn epoch_titles(&self, sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles;
     /// Execute a controller request on the specified form.
     fn call(&mut self, form: u32, request: LobbyCall, sim_world: &mut ee_sim::World) -> u32;
@@ -905,12 +907,10 @@ fn show_name<H: LobbyHost + ?Sized>(h: &mut H, p: &LobbyPlayer, host: &LobbyPlay
 
 /// `LobbyFillEngineBox`: the engines past the box's lines appended.
 fn fill_engine_box<H: LobbyHost + ?Sized>(h: &mut H, control: u32, sim_world: &mut ee_sim::World) {
-    let count = rule(h, EE_SCREENS_LE_RULE_ENGINES, 0, sim_world);
-    let mut k = h.call(LE_FORM_LOBBY, LobbyCall::ComboLines(control), sim_world);
-    while k < count {
-        let text = h.text(LE_FORM_LOBBY, LobbyText::Engine(k), sim_world);
+    let lines = h.call(LE_FORM_LOBBY, LobbyCall::ComboLines(control), sim_world);
+    for &choice in h.engine_choices().iter().skip(lines as usize) {
+        let text = h.text(LE_FORM_LOBBY, LobbyText::Engine(choice), sim_world);
         append(h, LE_FORM_LOBBY, control, &text, sim_world);
-        k += 1;
     }
 }
 
@@ -921,18 +921,18 @@ fn show_engine<H: LobbyHost + ?Sized>(h: &mut H, p: &LobbyPlayer, host: &LobbyPl
         return;
     }
     let slot = p.r.slot as u32;
-    let count = rule(h, EE_SCREENS_LE_RULE_ENGINES, 0, sim_world);
-    let engine = players::engine_choice(p.r.engine, count as u32) as u32;
+    let choices = h.engine_choices();
+    let line = players::engine_line(p.r.engine, choices);
     fill_engine_box(h, slot + LE_ENGINE, sim_world);
     let c = context_view(h, host, sim_world);
     let plan = players::player_plan(&slot_view(p), &c);
     show(h, F, slot + LE_ENGINE, plan.engine[0] as u32, sim_world);
     show(h, F, slot + LE_ENGINE_LABEL, plan.engine[1] as u32, sim_world);
     let (ok, selection) = h.selection(F, slot + LE_ENGINE);
-    if !ok || selection != engine {
-        select(h, F, slot + LE_ENGINE, engine, sim_world);
+    if !ok || selection != line {
+        select(h, F, slot + LE_ENGINE, line, sim_world);
     }
-    let text = h.text(F, LobbyText::Engine(engine), sim_world);
+    let text = h.text(F, LobbyText::Engine(choices[line as usize]), sim_world);
     label(h, F, slot + LE_ENGINE_LABEL, &text, sim_world);
 }
 
@@ -2114,10 +2114,10 @@ fn change_engine<H: LobbyHost + ?Sized>(
             let control = entity(h, sim_world);
             if is_server(h, sim_world) {
                 let (ok, selection) = h.selection(LE_FORM_EVENT, control);
-                if ok && selection < rule(h, EE_SCREENS_LE_RULE_ENGINES, 0, sim_world) {
+                if let Some(&choice) = h.engine_choices().get(selection as usize).filter(|_| ok) {
                     let mut p = lobby_player(h, control.wrapping_sub(LE_ENGINE) as u32, sim_world);
-                    if p.r.kind == LE_COMPUTER && p.r.engine != selection as u32 {
-                        p.r.engine = selection as u32;
+                    if p.r.kind == LE_COMPUTER && p.r.engine != choice {
+                        p.r.engine = choice;
                         player_info(h, LE_INFO_ENGINE, p.r.slot, p.r.engine as u32, sim_world);
                         put_lobby_player(h, p.r.slot, &p, sim_world);
                     }

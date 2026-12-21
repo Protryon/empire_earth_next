@@ -670,14 +670,13 @@ pub fn write(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &Records, gam
 /// `kErrorNotFound`: UConfig's failed read or write.
 pub const EE_APP_SETTINGS_ERROR_NOT_FOUND: i32 = 3;
 
-/// The last game options' defaults (`EEDefaultSettings`, the original's literals; the map type "Continental" is the
-/// C++'s).
+/// The last game options' defaults, used until a player's preferences have been saved.
 pub fn last_options_default(o: &mut EeAppOptionsFields, epochs: i32) {
     o.mMapSize = 1;
     o.mResources = 0;
     o.mEpochStart = 0;
     o.mEpochEnd = epochs.wrapping_sub(1);
-    o.mUnitLimit = 500;
+    o.mUnitLimit = crate::app::game_options::DEFAULT_UNIT_LIMIT;
     o.mWondersForVictory = 3;
     o.mVariant = 2;
     o.mDifficulty = 1;

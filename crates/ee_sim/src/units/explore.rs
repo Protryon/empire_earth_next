@@ -17,7 +17,8 @@ use std::sync::Arc;
 mod checkpoint;
 
 /// `kActionFindUnexploredArea`; the triggers the goal answers
-const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
+pub(super) const ACTION_FIND_UNEXPLORED_AREA: i64 = 11002;
+const ACTION_IDLE: i64 = 5000;
 const TRIGGER_NO_UNEXPLORED_AREAS_LEFT: i64 = 8009;
 const TRIGGER_SEARCHING_FOR_AREA_TO_EXPLORE: i64 = 11003;
 /// `kUnitFamilyShip`
@@ -38,9 +39,29 @@ pub struct Explore {
     radius: u32,
     no_unexplored: bool,
     no_nonvisible: bool,
+    /// Continue a fishing job when a new school is discovered. A player's
+    /// explicit Explore command never sets this flag.
+    pub(super) fishing: bool,
+}
+
+/// A boat with cargo still has a delivery to make. A queued order takes
+/// precedence over automatic exploration, even during a search callback.
+pub(super) fn can_scout_fish(world: &crate::World, worker: u64, goal: u64) -> bool {
+    let Some(u) = crate::world::UnitView::from_world_handle(world, worker) else { return false };
+    u.is_complex()
+        && u.valid()
+        && u.resource_amount() == 0
+        && u.container_id().is_none()
+        && u.class_in(world).is_some_and(|c| c.category() == super::world::CATEGORY_NAVAL_CITIZEN as u64)
+        && u.player_in(world).is_some_and(|p| p.player().is_human() && !p.sees_all())
+        && super::goals::with_queue_in(world, worker, 0, |q| q.len() == 1 && q.goal(0) == Some(goal)) == Some(true)
 }
 
 impl Explore {
+    pub(super) fn for_fish() -> Self {
+        Self { fishing: true, ..Self::default() }
+    }
+
     /// Resolve the command, current search and ship owner together. Looking
     /// up a lighthouse records a utility call, so leave it to the caller.
     pub(super) fn start_in(
@@ -235,6 +256,7 @@ pub(super) fn screened(world: &crate::World, unit: u64, (x, y): (i32, i32), reje
 
 /// The map's, the paths' and the players' calls (the FFI adapter; the tests' mock).
 pub trait ExploreHost: GoalHost {
+    fn nearby_fish(&mut self, unit: u64, sim_world: &mut crate::World) -> u64;
     /// Read the current search state before probing rings or continents.
     fn search_state(&mut self, goal: u64, sim_world: &crate::World) -> Explore {
         state_for(self.world_owner(), goal, sim_world)
@@ -336,30 +358,43 @@ impl RingSearch {
     }
 }
 
-/// `FindNextTile`: an unseen, reachable tile on rings round the unit that widen by 5 per call up to the path area's
-/// size (false while rings remain), else a random continent point; a nearby foreigner noticed, the group told.
-fn find_next_tile(e: &mut Explore, unit: u64, host: &mut dyn ExploreHost, sim_world: &mut crate::World) -> bool {
-    match host.scan_rings(unit, e, sim_world) {
-        RingOutcome::Widen => return false,
-        RingOutcome::Found => {}
-        RingOutcome::Fallback => {
-            if let Some(point) = host.fallback(unit, e, sim_world) {
-                (e.x, e.y) = point;
-            }
-        }
-    }
-    e.radius = 0;
-    true
-}
-
 /// `Step`: on find-unexplored-area, the next tile and the path attempts reset; a ship whose player owns the
 /// Lighthouse at Alexandria skips the ring search.
 pub fn step(goal: u64, unit: u64, host: &mut dyn ExploreHost, sim_world: &mut crate::World) {
     let Some(mut e) = host.begin_search(goal, unit, sim_world) else {
         return;
     };
-    let claim = find_next_tile(&mut e, unit, host, sim_world).then_some(unit);
-    host.finish_search(goal, e, claim, sim_world);
+    if e.fishing {
+        if !can_scout_fish(sim_world, unit, goal) {
+            host.start_action(unit, ACTION_IDLE, sim_world);
+            return;
+        }
+        // Search once per arrival, not once per widening ring.
+        if e.radius == 0 {
+            let resource = host.nearby_fish(unit, sim_world);
+            if resource != 0 && can_scout_fish(sim_world, unit, goal) {
+                let order = super::goals::WorkerOrder::Gather { worker: unit, resource, storage: 0 };
+                if order.assign(host.world_owner(), sim_world) {
+                    host.start_action(unit, super::gather::ACTION_MOVE_TO_WAITING_AREA, sim_world);
+                    return;
+                }
+            }
+        }
+    }
+    // Widen by five rings per step. Only an explicit exploration order
+    // continues to random destinations after exhausting the reachable fog.
+    match host.scan_rings(unit, &mut e, sim_world) {
+        RingOutcome::Widen => return host.finish_search(goal, e, None, sim_world),
+        RingOutcome::Found => {}
+        RingOutcome::Fallback if e.fishing => return host.start_action(unit, ACTION_IDLE, sim_world),
+        RingOutcome::Fallback => {
+            if let Some(point) = host.fallback(unit, &mut e, sim_world) {
+                (e.x, e.y) = point;
+            }
+        }
+    }
+    e.radius = 0;
+    host.finish_search(goal, e, Some(unit), sim_world);
 }
 
 pub(super) enum ExploreRead {
@@ -377,7 +412,8 @@ impl Explore {
             .wrapping_add(self.y as u32)
             .wrapping_add(self.radius)
             .wrapping_add(u32::from(self.no_unexplored))
-            .wrapping_add(u32::from(self.no_nonvisible));
+            .wrapping_add(u32::from(self.no_nonvisible))
+            .wrapping_add(u32::from(self.fishing) << 31);
         i64::from(sum as i32)
     }
 
@@ -491,7 +527,7 @@ fn load_point(x: &mut i32, y: &mut i32, host: &mut dyn ExploreHost) -> i32 {
 /// `Save`'s part after the base goal's: the bad tiles (count and points), the tile, the flags, the radius; the first
 /// failing status.
 pub fn save(goal: u64, host: &mut dyn ExploreHost, sim_world: &crate::World) -> i32 {
-    let Explore { bad, x, y, no_unexplored, no_nonvisible, radius } = host.search_state(goal, sim_world);
+    let Explore { bad, x, y, no_unexplored, no_nonvisible, radius, fishing } = host.search_state(goal, sim_world);
     let mut points = Vec::new();
     bad.points(PointList::All(1), &mut points);
     drop(bad);
@@ -509,7 +545,7 @@ pub fn save(goal: u64, host: &mut dyn ExploreHost, sim_world: &crate::World) -> 
             if result == 0 {
                 result = host.write_bool(no_nonvisible);
                 if result == 0 {
-                    result = host.write_u32(radius);
+                    result = host.write_u32(radius | (u32::from(fishing) << 31));
                 }
             }
         }
@@ -545,6 +581,7 @@ pub(super) fn load_state(mut e: Explore, goal: u64, host: &mut dyn ExploreHost, 
                 result = host.read_bool(&mut e.no_nonvisible);
                 if result == 0 {
                     result = host.read_u32(&mut e.radius);
+                    e.unpack_radius();
                 }
             }
         }
@@ -715,6 +752,7 @@ mod tests {
     #[derive(Default)]
     struct World {
         log: Vec<String>,
+        fish: Option<u64>,
         text: String,
         human: bool,
         sees_all: bool,
@@ -823,6 +861,9 @@ mod tests {
     }
 
     impl ExploreHost for World {
+        fn nearby_fish(&mut self, _unit: u64, _sim_world: &mut crate::World) -> u64 {
+            self.fish.take().expect("only a fishing boat arriving at a new tile should check for fish")
+        }
         fn scan_rings(&mut self, unit: u64, search: &mut Explore, sim_world: &mut crate::World) -> RingOutcome {
             if !search.needs_rings(self.human, || self.sees_all) {
                 return RingOutcome::Fallback;
@@ -902,6 +943,92 @@ mod tests {
             open: true,
             ..Default::default()
         }
+    }
+
+    fn fishing_boat() -> (crate::World, crate::ids::PlayerId, crate::ids::UnitId, u64, u64) {
+        use crate::units::goals::EeUnitsGoalQueue;
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let id = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(crate::world::Player::new());
+        player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+        world.set_player(id, player);
+        let class = crate::ids::ClassId::new(1);
+        let mut boat = crate::world::UnitClass::new();
+        boat.fields.mCategory = super::super::world::CATEGORY_NAVAL_CITIZEN as u32;
+        world.unit_classes_mut().insert(class, boat);
+        let goal = super::super::goal_obj::GoalSeed::ScoutFish.insert_in(&mut world, false).unwrap();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.rts.mIsValid = true;
+        unit.rts.mPlayer = Some(id);
+        unit.unit.mUnitClass = Some(class);
+        unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { goals: vec![goal], ..Default::default() }));
+        let (key, worker) = world.units_mut().insert(unit, false);
+        (world, id, key, worker, goal)
+    }
+
+    #[test]
+    fn a_new_school_replaces_the_search_with_a_single_fishing_order() {
+        let (mut world, _, key, worker, goal) = fishing_boat();
+        let mut fish = Box::new(crate::world::Unit::new(false));
+        fish.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        fish.rts.mIsValid = true;
+        let (_, fish) = world.units_mut().insert(fish, false);
+        let mut h = human();
+        h.fish = Some(fish);
+        step(goal, worker, &mut h, &mut world);
+        let q = world.units().get(key).unwrap().owned_goal_queue(0).unwrap();
+        assert_eq!(q.len(), 1);
+        let order = world.goals().get_raw(q.goal(0).unwrap()).unwrap();
+        let GoalKind::Gather(gather) = &order.state else { panic!("expected a fishing order") };
+        assert_eq!(gather.handles(), (fish, 0));
+        assert_eq!(h.log, [format!("start {worker:x} {}", crate::units::gather::ACTION_MOVE_TO_WAITING_AREA)]);
+    }
+
+    #[test]
+    fn fishing_search_yields_to_cargo_and_follow_up_orders() {
+        let (mut world, id, key, worker, goal) = fishing_boat();
+        assert!(can_scout_fish(&world, worker, goal));
+        assert!(!can_scout_fish(&world, worker, 0));
+        world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 2;
+        assert!(!can_scout_fish(&world, worker, goal));
+        world.units_mut().get_mut(key).unwrap().unit.mResourceAmount = 0;
+        world.player_mut(id).unwrap().rts.mSeesAll = true;
+        assert!(!can_scout_fish(&world, worker, goal));
+        world.player_mut(id).unwrap().rts.mSeesAll = false;
+        let mut h = human();
+        h.fish = Some(0);
+        h.sees_all = true;
+        step(goal, worker, &mut h, &mut world);
+        assert_eq!(h.log, [format!("start {worker:x} {ACTION_IDLE}")], "no random fallback after exhausting fog");
+        h.log.clear();
+        h.sees_all = false;
+        world.units_mut().get_mut(key).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(73);
+        assert!(!can_scout_fish(&world, worker, goal));
+        step(goal, worker, &mut h, &mut world);
+        assert_eq!(h.log, [format!("start {worker:x} {ACTION_IDLE}")]);
+        let unit = world.units_mut().get_mut(key).unwrap();
+        assert_eq!(unit.owned_goal_queue_mut(0).unwrap().goals.pop(), Some(73));
+        world.set_player(id, Box::new(crate::world::Player::new_computer()));
+        assert!(!can_scout_fish(&world, worker, goal));
+    }
+
+    #[test]
+    fn fishing_and_manual_searches_remain_distinct_after_save_load() {
+        let world = &mut crate::World::new();
+        let mut h = human();
+        let goal = 0xe0_0101;
+        create(goal, world);
+        let mut search = Explore::for_fish();
+        search.radius = 15;
+        put(goal, search.clone(), world);
+        assert_eq!(save(goal, &mut h, world), 0);
+        h.reads = h.file.clone();
+        put(goal, Explore::default(), world);
+        assert_eq!(load(goal, &mut h, world), 0);
+        assert_eq!(get(goal, world), search);
+        destroy(goal, world);
     }
 
     #[test]

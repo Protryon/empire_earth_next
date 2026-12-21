@@ -125,7 +125,7 @@ fn count<C: WorldRecord>(c: &mut C, world: usize) -> u32 {
     record(c, world).mNumPlayers
 }
 
-/// `RTSWorld::RTSWorld`: the lock, no players or map, normal game speed and view, a population limit of 800.
+/// `RTSWorld::RTSWorld` initializes an empty world with the default population limit.
 pub fn construct<C: WorldRecord>(
     c: &mut C,
     world: usize,
@@ -145,7 +145,7 @@ pub fn construct<C: WorldRecord>(
         r.mMap = 0;
         r.mCameraPitch = 0.0;
         r.mNumPlayers = 0;
-        r.mPopulationLimit = 800;
+        r.mPopulationLimit = crate::app::game_options::DEFAULT_UNIT_LIMIT as i32;
     });
 }
 
@@ -565,7 +565,7 @@ mod tests {
         let mut c = host(Box::default());
         construct(&mut c, 1, &mut || Ok(0x40 as *mut _), &mut |ok| assert!(ok));
         let r = **c.w.borrow();
-        assert_eq!((r.mLock as usize, r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (0x40, 1.0, 0, 800));
+        assert_eq!((r.mLock as usize, r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (0x40, 1.0, 0, 2000));
         assert!(r.mMap == 0 && r.mPlayers.iter().all(|p| *p == 0));
         let mut freed = 1;
         destruct(&mut c, 1, &mut |lock| freed = lock as usize, sim_world);

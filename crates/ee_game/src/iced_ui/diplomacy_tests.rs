@@ -210,14 +210,13 @@ fn update_actions_dispatch_valid_diplomacy_events() {
 }
 
 /// port: the sample with Napoleon the classic computer at Medium, the menu's AIs (the classic at each difficulty, Age
-/// of AI at Hard, Boom at Easy), the changes allowed or not.
+/// of AI at Hard), the changes allowed or not.
 fn computer_snapshot(computer_changes: bool) -> Snapshot {
     let mut snap = sample_snapshot(false);
     snap.difficulties = ["Easy", "Medium", "Hard"].map(String::from).to_vec();
     snap.computer_ais = vec![
         ComputerAi { engine: 0, name: None, difficulties: vec![0, 1, 2] },
         ComputerAi { engine: 3, name: Some("Age of AI".into()), difficulties: vec![2] },
-        ComputerAi { engine: 2, name: Some("Boom".into()), difficulties: vec![0] },
     ];
     snap.computer_changes = computer_changes;
     snap.rows[1].computer = Some(ComputerChoice { engine: 0, difficulty: Some(1) });
@@ -258,9 +257,10 @@ fn a_computer_s_name_cell_opens_its_menu_for_a_player_who_may_change_it() {
     d.update(Message::ToggleComputerMenu(1));
     {
         let mut ui = simulator(&d);
-        for line in ["Napoleon (Easy)", "Napoleon (Hard)", "Boom (Easy)"] {
+        for line in ["Napoleon (Easy)", "Napoleon (Hard)"] {
             ui.find(line).expect(line);
         }
+        assert!(ui.find("Boom (Easy)").is_err());
         ui.click("Age of AI (Hard)").expect("the menu's line");
         assert_eq!(ui.into_messages().collect::<Vec<_>>(), vec![Message::ChooseComputer(1, 3)]);
     }
