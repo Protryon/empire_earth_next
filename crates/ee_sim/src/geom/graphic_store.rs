@@ -119,6 +119,8 @@ impl Default for EeGameGraphicObject {
 pub trait GraphicMediaLoader: Send + Sync {
     fn load(&self, row: &GraphicRow) -> i32;
     fn unload(&self, row: &GraphicRow) -> bool;
+    /// Finish an existing reservation without taking another media reference.
+    fn wait_loaded(&self, row: &Arc<GraphicRow>);
 }
 
 pub struct GraphicRow {
@@ -133,6 +135,19 @@ pub struct GraphicRow {
 }
 
 impl GraphicRow {
+    /// An upgrade can already own the graphic while its first load is still
+    /// queued. A placement that reads an empty slot now would keep missing
+    /// collision geometry for the lifetime of the unit. Wait before locking
+    /// storage, which the loader needs to publish the models.
+    fn loaded(self: &Arc<Self>) -> std::sync::MutexGuard<'_, GraphicAllocation> {
+        if self.usage.is_loading() {
+            if let Some(media) = &self.media {
+                media.wait_loaded(self);
+            }
+        }
+        self.storage.lock().unwrap()
+    }
+
     /// Mounts are immutable for this row even if the active catalog changes.
     pub(crate) fn turret_mounts(&self) -> &[TurretPart] {
         self.geometry.layout.mounts()
@@ -331,13 +346,13 @@ impl GraphicLibrary {
 
     pub fn model(&self, handle: u64, animation: usize) -> Option<ModelHandle> {
         let row = self.lookup(handle as usize)?;
-        let storage = row.storage.lock().unwrap();
+        let storage = row.loaded();
         storage.record.mModels.get(animation).copied().flatten()
     }
 
     pub fn main(&self, handle: u64) -> Option<ModelHandle> {
         let row = self.lookup(handle as usize)?;
-        let storage = row.storage.lock().unwrap();
+        let storage = row.loaded();
         storage.record.mModel
     }
 
@@ -375,7 +390,7 @@ impl GraphicLibrary {
 
     pub fn components(&self, handle: u64) -> crate::units::cu_life::GraphicComponents {
         let Some(row) = self.lookup(handle as usize) else { return Default::default() };
-        let storage = row.storage.lock().unwrap();
+        let storage = row.loaded();
         let parts = &storage.parts;
         crate::units::cu_life::GraphicComponents {
             turrets: row.turret_mounts().len(),
@@ -399,7 +414,7 @@ impl GraphicLibrary {
 
     pub fn part(&self, handle: u64, animation: usize, tags: Tags) -> GraphicPart {
         let Some(row) = self.lookup(handle as usize) else { return GraphicPart::default() };
-        let storage = row.storage.lock().unwrap();
+        let storage = row.loaded();
         part_snapshot(&storage, animation, tags, &row.geometry)
     }
 }

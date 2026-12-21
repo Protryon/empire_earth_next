@@ -110,22 +110,31 @@ fn finish_graphic(row: &GraphicRow) {
     let _ = ee_data::media::finish_acquire(&row.usage, &MEDIA_LOCK, load_graphic(row), || {}, false);
 }
 
+// A release or a model read in the edit that reserved this row must
+// complete its own load. Never run the loader inside the batch borrow.
+fn finish_pending(row: &Arc<GraphicRow>) {
+    let pending = PENDING_GRAPHICS.with_borrow_mut(|batch| {
+        let rows = batch.as_mut()?;
+        let index = rows.iter().position(|r| Arc::ptr_eq(r, row))?;
+        Some(rows.remove(index))
+    });
+    if let Some(pending) = pending {
+        finish_graphic(&pending);
+    }
+}
+
+fn wait_for_graphic(row: &Arc<GraphicRow>) {
+    finish_pending(row);
+    ee_data::media::wait_loaded(&row.usage, &MEDIA_LOCK);
+}
+
 fn request_graphic(row: &Arc<GraphicRow>, load: bool) -> i32 {
     use ee_data::media::{begin_acquire, wait_loaded, Acquired};
     if !PENDING_GRAPHICS.with_borrow(Option::is_some) {
         return use_graphic(row, load);
     }
     if !load {
-        // A replacement can release a row reserved earlier in this same edit. Finish that load
-        // first so release never waits on a reservation owned by this thread.
-        let pending = PENDING_GRAPHICS.with_borrow_mut(|batch| {
-            let rows = batch.as_mut()?;
-            let index = rows.iter().position(|r| Arc::ptr_eq(r, row))?;
-            Some(rows.remove(index))
-        });
-        if let Some(pending) = pending {
-            finish_graphic(&pending);
-        }
+        finish_pending(row);
         return use_graphic(row, false);
     }
     match begin_acquire(&row.usage, &MEDIA_LOCK) {
@@ -360,6 +369,10 @@ impl Loader {
 }
 
 impl GraphicMediaLoader for Loader {
+    fn wait_loaded(&self, row: &Arc<GraphicRow>) {
+        wait_for_graphic(row);
+    }
+
     fn load(&self, object: &GraphicRow) -> i32 {
         #[cfg(not(test))]
         {
@@ -1595,6 +1608,70 @@ mod tests {
     }
 
     #[test]
+    fn placement_waits_for_a_reserved_model_without_acquiring_another_use() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        struct Deferred {
+            reading: mpsc::Sender<()>,
+            model: ModelHandle,
+        }
+        impl GraphicMediaLoader for Deferred {
+            fn wait_loaded(&self, row: &Arc<GraphicRow>) {
+                self.reading.send(()).unwrap();
+                wait_for_graphic(row);
+            }
+            fn load(&self, row: &GraphicRow) -> i32 {
+                let mut storage = row.storage.lock().unwrap();
+                storage.record.mModel = Some(self.model);
+                storage.record.mModels[7] = Some(self.model);
+                0
+            }
+            fn unload(&self, row: &GraphicRow) -> bool {
+                let mut storage = row.storage.lock().unwrap();
+                storage.record.mModel = None;
+                storage.record.mModels[7] = None;
+                true
+            }
+        }
+        let model = ModelHandle::new(2, std::num::NonZeroU32::MIN);
+        let (reading, started) = mpsc::channel();
+        let mut table = GraphicTable::with_media(Arc::new(Deferred { reading, model }));
+        let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));
+        object.record.fields.mMediaIndex = 1;
+        let handle = table.push(object, &CollisionStore::new());
+        let library = GraphicLibrary::new();
+        drop(library.replace(table, |_| {}));
+        let row = library.lookup(handle).unwrap();
+
+        // Simulate the window after the epoch preload releases the world
+        // but before it publishes the replacement tower's animation.
+        std::thread::scope(|scope| {
+            let reader = with_graphic_loads_deferred(&library, || {
+                graphic_request(&library, row.clone(), true);
+                let reader = scope.spawn(|| library.model(handle as u64, 7));
+                started.recv_timeout(Duration::from_secs(5)).expect("reader encountered the pending load");
+                assert!(row.usage.is_loading());
+                reader
+            });
+            assert_eq!(reader.join().unwrap(), Some(model));
+        });
+        assert_eq!(row.usage.count(), 1);
+        graphic_request(&library, row.clone(), false);
+        assert_eq!(library.main(handle as u64), None);
+
+        // A nested read by the preloader itself must not wait on its own batch.
+        with_graphic_loads_deferred(&library, || {
+            graphic_request(&library, row.clone(), true);
+            assert_eq!(library.main(handle as u64), Some(model));
+            assert!(!row.usage.is_loading());
+        });
+        assert_eq!(row.usage.count(), 1);
+        graphic_request(&library, row.clone(), false);
+        assert_eq!(row.usage.count(), 0);
+    }
+
+    #[test]
     fn deferred_graphic_loads_are_counted_at_once_and_loaded_after_the_edit() {
         #[derive(Default)]
         struct Counting {
@@ -1602,6 +1679,10 @@ mod tests {
             unloads: AtomicU32,
         }
         impl GraphicMediaLoader for Counting {
+            fn wait_loaded(&self, row: &Arc<GraphicRow>) {
+                wait_for_graphic(row);
+            }
+
             fn load(&self, _: &GraphicRow) -> i32 {
                 self.loads.fetch_add(1, Ordering::Relaxed);
                 0
