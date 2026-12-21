@@ -137,8 +137,7 @@ function M.military_in_production(view)
     end)
 end
 
--- Optionally collect the paid units by class for replacement pricing.
-function M.military_in_production_now(view, mix)
+function M.military_in_production_now(view)
     local n = 0
     local ids = ai.units{category = "building", built = true}
     if #ids == 0 then
@@ -150,7 +149,6 @@ function M.military_in_production_now(view, mix)
         local t = tid ~= nil and tree.byId ~= nil and tree.byId[tid] or nil
         if t ~= nil and t.makes ~= nil and M.is_military_class(t.makes) then
             n = n + 1
-            if mix then mix[t.makes] = (mix[t.makes] or 0) + 1 end
         end
     end
     for k = 1, #ids do
@@ -555,99 +553,10 @@ function M.has_later_requests(view, memory)
     return false
 end
 
--- A field army should be replaceable from recent deliveries. Keep
--- requests on the resource manager's ledger. Limit the order only
--- when a producer could actually start it, after the epoch reserve.
-local REPLACEMENT_MINUTES, GUARD_MINUTES = 8, 4
-local INCOME_WINDOW = 3 * 60000
-
-local function note_income(view, um)
-    local history = um.deliveries or {}
-    if #history > 0 then
-        local gap = view.time - history[#history].at
-        if gap < 30000 then return end
-        if gap >= INCOME_WINDOW then history = {} end
-    end
-    while #history > 1 and view.time - history[2].at >= INCOME_WINDOW do
-        table.remove(history, 1)
-    end
-    local sample = {at = view.time}
-    for _, r in ipairs(RES) do sample[r] = view.income_total[r] end
-    history[#history + 1] = sample
-    um.deliveries = history
-end
-
-local function field_unit(class)
-    local c = R.class_of(class)
-    -- The engine groups land siege weapons with soldiers.
-    return c.category == "soldier" and c.domain == "land" and (c.attack or 0) > 0
-end
-
--- Price the live army and units already bought, including the active
--- recruit and the queue behind it. Use the player's current prices.
-local function count_field_costs(view, um)
-    local first = um.deliveries[1]
-    local elapsed = view.time - first.at
-    local budget = {room = {}, rate = {}}
-    for _, r in ipairs(RES) do
-        -- The engine's last minute covers the first sample and older saves.
-        local rate = elapsed >= 60000 and (view.income_total[r] - first[r]) * 60000 // elapsed or view.income[r]
-        budget.rate[r] = math.max(0, rate)
-        budget.room[r] = budget.rate[r] * REPLACEMENT_MINUTES
-    end
-    local mix = {}
-    M.military_in_production_now(view, mix)
-    local ids = ai.units{category = "soldier"}
-    if #ids > 0 then
-        local classes = ai.get(ids, {"type"}).type
-        for i = 1, #ids do
-            local c = classes[i]
-            if c then mix[c] = (mix[c] or 0) + 1 end
-        end
-    end
-    for _, c in ipairs(ai.keys(mix)) do
-        if field_unit(c) then
-            local price = M.cost(c)
-            for _, r in ipairs(RES) do
-                budget.room[r] = budget.room[r] - (price[r] or 0) * mix[c]
-            end
-        end
-    end
-    return budget
-end
-
-local function field_budget(view, um)
-    return R.memo("field_budget", function() return count_field_costs(view, um) end)
-end
-
-local function fit_recruits(view, um, class, price, count)
-    local budget = field_budget(view, um)
-    local n, limit = count
-    for _, r in ipairs(RES) do
-        local cost = price[r] or 0
-        if cost > 0 and budget.room[r] < cost * n then
-            n, limit = math.max(0, budget.room[r] // cost), r
-        end
-    end
-    if limit and view.time >= (um.report_limit or 0) then
-        um.report_limit = view.time + 30000
-        local income = budget.rate[limit]
-        print(string.format("classic_lua army.limit type=%s order=%d/%d resource=%s value=%d per_min=%d minutes=%d",
-            class, n, count, limit, income * REPLACEMENT_MINUTES - budget.room[limit], income, REPLACEMENT_MINUTES))
-    end
-    return n, budget
-end
-
 -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
 -- -> how many were started
-local function start_production(view, memory, q, count, price, producer)
-    local um = M.state(memory)
-    local budget
-    if view.epoch >= 2 and not memory.t.deathmatch and field_unit(q.class) then
-        count, budget = fit_recruits(view, um, q.class, price, count)
-        if count == 0 then return 0 end
-    end
-    local units = producer and {producer} or M.producers(view, q.class, true)
+local function start_production(view, memory, q, count)
+    local units = M.producers(view, q.class, true)
     if #units == 0 then
         return 0
     end
@@ -669,12 +578,7 @@ local function start_production(view, memory, q, count, price, producer)
             j = 1
         end
     end
-    -- Other orders in this step share the same deliveries.
-    if budget and made > 0 then
-        for _, r in ipairs(RES) do
-            budget.room[r] = budget.room[r] - (price[r] or 0) * made
-        end
-    end
+    local um = M.state(memory)
     um.waiting[q.class] = math.max(0, (um.waiting[q.class] or 0) - made)
     return made
 end
@@ -691,59 +595,10 @@ local function in_production_count()
     return n
 end
 
--- During a full epoch reserve the army can be wiped out before the
--- last resource arrives. Rebuild a smaller force at idle local buildings,
--- spacing guard orders three replacement times apart.
-local function replace_guard(view, memory, q, price)
-    local um = M.state(memory)
-    if view.epoch < 2 or memory.t.deathmatch or not um.enabled or view.town_x < 0
-        or view.time < (um.next_guard or 0) or not field_unit(q.class) then return false end
-    local share, need = M.reserve_share(view, memory)
-    if share < 1000 or not need then return false end
-
-    -- Keep food for two citizens. Never interrupt a fully funded
-    -- advance or spend the materials saved for the first university.
-    local stock, saving = view.stock, false
-    if stock.food - (price.food or 0) < 2 * (M.cost(C.citizen).food or 0) then return false end
-    for _, r in ipairs(RES) do
-        if stock[r] < (price[r] or 0) then return false end
-        if stock[r] < (need[r] or 0) then saving = true end
-    end
-    if not saving then return false end
-    if view.epoch == 2 and memory.spears
-        and require("classic_lua.spears").save_materials(view, memory, q.class, price, 1) then return false end
-
-    local budget = field_budget(view, um)
-    local wait = 1
-    for _, r in ipairs(RES) do
-        local cost, rate = price[r] or 0, budget.rate[r]
-        if cost > 0 then
-            local value = rate * REPLACEMENT_MINUTES - budget.room[r]
-            if rate <= 0 or value + cost > rate * GUARD_MINUTES then return false end
-            wait = math.max(wait, (cost * 3 * 60 + rate - 1) // rate)
-        end
-    end
-    for _, u in ipairs(M.producers(view, q.class, true)) do
-        if u.queue == 0 and R.d2(view.town_x, view.town_y, u.x, u.y) <= 24 * 24 then
-            local tech = M.class_tech(view, q.class)
-            local live = tech and ai.techs{id = tech.id}[1]
-            if live and live.affordable and live.producible
-                and start_production(view, memory, q, 1, price, u) == 1 then
-                R.touch(u.id)
-                um.next_guard = view.time + wait * 1000
-                print(string.format("classic_lua army.guard type=%s wait_s=%d", q.class, wait))
-                return true
-            end
-        end
-    end
-    return false
-end
-
 -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
 -- requests of each epoch to the current one while there is room
 function M.update(view, memory)
     local um = M.state(memory)
-    if view.epoch >= 2 and not memory.t.deathmatch then note_income(view, um) end
     local inprod = in_production_count()
     local room = view.population_cap - inprod - view.population
     local requested = M.is_requested(memory, C.citizen) or M.is_requested(memory, C.female_citizen)
@@ -792,7 +647,7 @@ function M.update(view, memory)
                 local all = room >= q.n * size
                 if not all then
                     if size < room and M.can_afford(view, memory, cost, 1, q.class) then
-                        local made = start_production(view, memory, q, 1, cost)
+                        local made = start_production(view, memory, q, 1)
                         room = room - size * made
                         q.n = q.n - made
                     end
@@ -806,16 +661,14 @@ function M.update(view, memory)
                             end
                         end
                         if not skip then
-                            local made = start_production(view, memory, q, 1, cost)
+                            local made = start_production(view, memory, q, 1)
                             room = room - size * made
                             q.n = q.n - made
                         end
-                    elseif replace_guard(view, memory, q, cost) then
-                        q.n, room = q.n - 1, room - size
                     end
                     k = k + 1
                 else
-                    local made = start_production(view, memory, q, q.n, cost)
+                    local made = start_production(view, memory, q, q.n)
                     if made == 0 then
                         k = k + 1
                     else

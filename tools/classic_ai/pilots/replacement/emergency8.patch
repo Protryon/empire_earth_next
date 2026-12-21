@@ -1,0 +1,13 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -653,5 +653,9 @@
+     local units = M.producers(view, q.class, true)
+     if budget and allowed < count and view.town_x >= 0 and R.class_of(q.class).category == "soldier" then
+-        local alarm = true
++        local last = memory.militia and memory.militia.home_evacuation
++        local alarm = last and view.time - last < 60000
++        if not alarm and view.threat_strength >= view.army_strength and view.threat_strength > 0 then
++            alarm = #ai.seen{enemy=true,armed=true,near={view.town_x,view.town_y,20},limit=1} > 0
++        end
+         if alarm then
+             local free = {}

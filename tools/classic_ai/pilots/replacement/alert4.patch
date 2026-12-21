@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -706,4 +706,6 @@
+     if not um.enabled or view.epoch < 2 or memory.t.deathmatch or view.town_x < 0
+             or view.time < (um.next_guard or 0) then return false end
++    local last = memory.militia and memory.militia.home_evacuation
++    if (not last or view.time - last >= 120000) and view.threat_strength <= 0 then return false end
+     local class = q.class
+     if not field_unit(class) or R.class_of(class).category ~= "soldier" then return false end

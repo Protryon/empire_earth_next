@@ -1,0 +1,66 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -698,4 +698,56 @@
+     end
+     return n
++end
++
++-- Full epoch reserve. Can a paid soldier finish at an idle local
++-- building using resources that will be back before the limiting one?
++local function recruit_now(view, memory, q, cost)
++    local um = M.state(memory)
++    if not um.enabled or view.epoch < 2 or memory.t.deathmatch or view.town_x < 0
++            or view.time < (um.next_guard or 0) then return false end
++    local class = q.class
++    if not field_unit(class) or R.class_of(class).category ~= "soldier" then return false end
++    local share, need = M.reserve_share(view, memory)
++    if share < 1000 or not need then return false end
++    local stock = view.stock
++    if stock.food < 2 * (M.cost(C.citizen).food or 0) + (cost.food or 0) then return false end
++    for _, r in ipairs(RES) do
++        if (cost[r] or 0) > stock[r] then return false end
++    end
++    if view.epoch == 2 and memory.spears and require("classic_lua.spears").save_materials(view, memory, class, cost, 1) then
++        return false
++    end
++    local n, budget = field_room(view, memory, q, 1)
++    if n < 1 then return false end
++    local delay, wait = 0, 1
++    local saving = false
++    for _, r in ipairs(RES) do
++        if stock[r] < (need[r] or 0) then saving = true end
++        local unit, rate = cost[r] or 0, budget.income[r]
++        if unit > 0 then
++            if rate <= 0 or budget.value[r] + unit > rate * 4 then return false end
++            wait = math.max(wait, (unit * 180 + rate - 1) // rate)
++        end
++    end
++    if not saving then return false end
++    for _, u in ipairs(M.producers(view, class, true)) do
++        if u.queue == 0 and R.d2(view.town_x, view.town_y, u.x, u.y) <= 576 then
++            local tech = M.class_tech(view, class)
++            local live = tech and ai.techs{id=tech.id}[1]
++            if live and live.affordable and live.producible and ai.train(u.id, class, 1) == "ok" then
++                R.touch(u.id)
++                um.waiting[class] = math.max(0, (um.waiting[class] or 0) - 1)
++                for _, r in ipairs(RES) do
++                    budget.room[r] = budget.room[r] - (cost[r] or 0)
++                    budget.value[r] = budget.value[r] + (cost[r] or 0)
++                end
++                budget.count = budget.count + 1
++                um.next_guard = view.time + wait * 1000
++                print(string.format("classic_lua relief.guard type=%s delay=%d wait=%d", q.class, delay, wait))
++                return true
++            end
++        end
++    end
++    return false
+ end
+
+@@ -771,4 +823,6 @@
+                             q.n = q.n - made
+                         end
++                    elseif recruit_now(view, memory, q, cost) then
++                        q.n, room = q.n - 1, room - size
+                     end
+                     k = k + 1

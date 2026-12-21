@@ -1,0 +1,30 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -720,15 +720,19 @@
+     local n, budget = field_room(view, memory, q, 1)
+     if n < 1 then return false end
+-    local delay, wait = 0, 1
+-    local saving = false
++    local delay = 0
+     for _, r in ipairs(RES) do
+-        if stock[r] < (need[r] or 0) then saving = true end
++        local gap, rate = (need[r] or 0) - stock[r], budget.income[r]
++        if gap > 0 then
++            delay = math.max(delay, rate == 0 and 120 or math.min(120, gap * 60 // rate))
++        end
++    end
++    local wait = 1
++    for _, r in ipairs(RES) do
+         local unit, rate = cost[r] or 0, budget.income[r]
+         if unit > 0 then
+-            if rate <= 0 or budget.value[r] + unit > rate * 4 then return false end
+-            wait = math.max(wait, (unit * 180 + rate - 1) // rate)
+-        end
+-    end
+-    if not saving then return false end
++            if rate == 0 or stock[r] - unit + rate * delay // 60 < (need[r] or 0) then return false end
++            wait = math.max(wait, (unit * 120 + rate - 1) // rate)
++        end
++    end
+     for _, u in ipairs(M.producers(view, class, true)) do
+         if u.queue == 0 and R.d2(view.town_x, view.town_y, u.x, u.y) <= 576 then

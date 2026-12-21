@@ -7,6 +7,9 @@ replants and count which completed fields actually have workers.
 The [recovery trials](CLASSIC_RECOVERY.md) follow those towns through
 another attack. The [attack timing tests](CLASSIC_ATTACK_TIMING.md)
 explain when Classic keeps soldiers home after a large evacuation.
+The [recruitment tests](CLASSIC_REPLACEMENT.md) compare army replacement
+time, deaths near town and the ability to attack across seven pilots
+and sixteen new maps. They also cover a militia correction for shore fights.
 
 The [fast Stone spear opening](CLASSIC_SPEAR_OPENING.md) compares an early raid and fishing economy with a recorded playtest. The [local duel runner](CLASSIC_LOCAL_DUEL.md) replays the starting conditions and tests ordinary settlements and Expansionism separately.
 

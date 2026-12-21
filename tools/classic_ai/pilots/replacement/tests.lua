@@ -1,12 +1,12 @@
 -- Drive the real Classic request queues with a small barracks and a
--- controllable stream of deposits. Run from the repository root.
+-- controllable stream of deposits. Pass the archived units.lua from 98b696100d.
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
 local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 package.loaded["classic_lua.civ"] = {}
-local U = dofile(arg[1] or root .. "units.lua")
+local U = dofile(assert(arg[1], "pass the candidate units.lua (docs/CLASSIC_REPLACEMENT_TESTS.md)"))
 local MINUTES = 8
 
 local function resources(food, iron, gold)

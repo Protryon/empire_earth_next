@@ -26,6 +26,11 @@ keeps free soldiers home after a large evacuation near town. Only
 new raids wait. On 16 maps this saved 55 citizens and cost 30 more
 buildings, with the same two wins, one loss and 13 time limits.
 
+The [army replacement tests](CLASSIC_REPLACEMENT.md) explain why the
+eight-minute production limit stayed experimental. They also trace
+the correction that keeps citizens out of militia orders against
+visible warships in `80fcb09bd5`.
+
 For new playtests, run `python3 -I tools/game_log.py GAME.log --fields --attacks`.
 Starting with `6dc263659a` the [field report](CLASSIC_RECOVERY.md#reading-the-granary-decision)
 shows why Classic accepted or delayed a cramped site. The
