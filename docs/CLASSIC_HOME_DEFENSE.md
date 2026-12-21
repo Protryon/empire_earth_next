@@ -38,6 +38,23 @@ shows why Classic accepted or delayed a cramped site. The
 tracks soldiers at their first attack order, including groups lost
 before the next sample. Older logs can lack these details.
 
+To see which buildings a computer player lost, run
+`python3 -I tools/classic_ai/territory.py GAME.log --player 2`
+with its seat number. Starting with `33962617ba`, the AI trace includes
+`cp building.lost` with the building ID, position, completion state,
+HP, resource amount and last attacker if available. It records a
+departure from that player's control. Captures and removals can also
+generate this event. An older log with no such events has no breakdown.
+
+The tool checks incoming enemy damage by victim ID. The four groups
+are a hit at the same game millisecond, a hit in the preceding 250 ms,
+only a recorded last attacker, or neither. The last attacker can be
+stale. Within the first group, `same_ms_hp_match` counts cases where
+the final damage equaled the recorded HP. The combat code dispatches
+a kill before writing the new HP and excludes overkill from damage.
+An unfinished plot with one HP can be destroyed by one hit. Compare
+`unfinished` with `lost` before counting lost food production.
+
 Results below retain the simulator and scripts used for each comparison.
 
 ## Results at a glance

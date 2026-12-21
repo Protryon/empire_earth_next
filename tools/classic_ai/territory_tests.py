@@ -1,0 +1,80 @@
+"""Check the interpretation and scope of Classic territory observations."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from territory import territory_summary
+
+
+def log(payload, ms=10, seat=1):
+    return f"EE-AI {ms} p{seat} next next.print {payload} | f=10"
+
+
+class TerritoryTests(unittest.TestCase):
+    def test_loss_evidence_uses_victim_owner_and_game_time(self):
+        def loss(unit, owner=-1, seat=1, hp=0):
+            return f"EE-AI 500 p{seat} cp building.lost unit=b_farm id={unit} built=1 hp={hp} last_owner={owner}"
+
+        def hit(unit, ms, owner=1):
+            return f"EE-AI {ms} p2 combat hit source=52 victim={unit} owner={owner} hp=5"
+
+        result = territory_summary([
+            hit(1, 249), hit(2, 250), hit(2, 250), loss(3, hp=5), loss(2), loss(1, 2, hp=15),
+            loss(4, seat=2), loss(5), loss(6), hit(5, 501), hit(6, 500, owner=3), hit(3, 500),
+        ], 1)
+        self.assertEqual(result["building_losses"], {"b_farm": {
+            "lost": 5, "same_ms_hp_match": 1, "unfinished": 0, "same_ms_hit": 1,
+            "prior_250ms_hit": 1, "last_attacker_only": 1, "unattributed": 2,
+        }})
+
+    def test_cutoff_and_logs_without_building_traces(self):
+        event = "EE-AI 20 p1 cp building.lost unit=b_tower id=15 built=0 hp=5 last_owner=-1"
+        hit = "EE-AI 14 p2 combat hit source=2 victim=15 owner=1 hp=3"
+        self.assertEqual(territory_summary([hit, event], 1, 19), dict(player=1))
+        self.assertEqual(territory_summary([hit], 1), dict(player=1))
+        self.assertEqual(territory_summary([hit, event], 1, 20)["building_losses"]["b_tower"],
+                         dict(lost=1, unfinished=1, prior_250ms_hit=1))
+
+    def test_last_damage_in_same_tick_excludes_earlier_hits(self):
+        result = territory_summary([
+            "EE-AI 500 p1 cp building.lost unit=b_tower id=15 built=1 hp=3 last_owner=2",
+            "EE-AI 500 p2 combat hit source=2 victim=15 owner=1 hp=3",
+            "EE-AI 500 p2 combat hit source=3 victim=15 owner=1 hp=2",
+        ], 1)
+        self.assertEqual(result["building_losses"]["b_tower"],
+                         dict(lost=1, unfinished=0, same_ms_hit=1, same_ms_hp_match=0))
+
+    def test_only_pair_the_next_start_of_the_same_class(self):
+        request = log("G.request class=t pos=7,8")
+        start = log("G.start class=t site=4,4 range=5 labor=30,4,2")
+        result = territory_summary([
+            request, log("G.request class=t pos=5,5", seat=2), start,
+            log("G.crew pos=7,8 guarded=0 gap=2,0"),
+            log("G.crew pos=7,9 guarded=1 gap=0,0"),
+            log("G.crew pos=1,1 guarded=1 gap=-1,-1"),
+            start, request, log("G.start class=other site=1,1 range=5 labor=10,0,0"), start,
+        ], 1)
+        self.assertEqual(result["towers"], dict(starts=4, requests=2, paired=1, request_in_range=1,
+                                               without_gatherers=1, gatherers_in_range=12, newly_covered_gatherers=6))
+        self.assertEqual(result["crews"], dict(observations=3, protected_site=2, new_site=1, missing_route=1,
+                                              protected_road=1, improved_road=1, new_road=1))
+
+    def test_orphan_observations_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "without a matching tower"):
+            territory_summary([log("G.crew pos=7,8 guarded=0 gap=2,0")], 1)
+
+    def test_repeated_holds_and_local_support(self):
+        held = log("J.maintain b=40 type=wall guard=0,1,2 hold=1 dist=169 home=2,3,7,4")
+        result = territory_summary([
+            held, held, log("J.maintain b=42 type=tower guard=4,1,4 hold=0 dist=145 home=0,1,4,0"),
+            log("J.maintain b=45 type=tower guard=1,2,3 hold=0 dist=225 home=0,0,4,0"),
+            log("J.maintain b=42 type=tower guard=0,0,4 hold=0 dist=144 home=1,3,7,1"),
+        ], 1)
+        self.assertEqual(result["repairs"], dict(considered=5, held=2, held_by_type={"wall": 2},
+                                                held_targets=1, long_overrun=3, long_overrun_covered=1))
+        self.assertEqual(territory_summary([held], 2), dict(player=2))
+
+
+if __name__ == "__main__":
+    unittest.main()

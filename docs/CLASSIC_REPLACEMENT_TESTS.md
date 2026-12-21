@@ -286,3 +286,59 @@ files were byte-identical to the corresponding uninterrupted and
 corrected replay files. The comparison across builds is specific to
 testing compatibility with existing saves. Use a single build for a
 new strategy comparison.
+
+## A spearman lost its blocker on map 336
+
+The [territory comparison](CLASSIC_TERRITORY.md) exposed a separate
+load discrepancy after the tower fix. Run the same Low Classic
+duel with `80fcb09bd5` in seat one, `2a8b35ede9` in seat two,
+`--random-civ --seed 336 --seconds 9000 --verify-save-at-ms 2580000 3183594`.
+The first save catches a fight, the second is just before Copper.
+
+At 2,580,206 ms (physics tick 45,405), spearman 16777282 was
+blocked by citizen 33554669. Version 0.290 omitted that link. The
+initial unit and random checks still matched. On physics tick 45,408
+the uninterrupted spearman picked a new target and path. The loaded
+one took an extra random draw. The next communication tick at
+2,581,057 ms already differed in units, random state and the
+simulation checksum.
+
+To inspect it, add the following options to the simulator command
+from `local_duel.simulate` in a diagnostic copy of the runner. Use a
+different output directory for each run. Only set `--dump-load` when
+loading a save.
+
+```text
+--dump-tick 2580206=at-save --dump-tick 2580263=first
+--dump-tick 2580320=second --dump-tick 2580376=third
+--rng-trace 2578206=draws
+```
+
+Compare the uninterrupted `at-save` with the output of
+`--dump-load loaded`.
+Check the `blocked` field in the line starting with `U 16777282`.
+Align the random traces at the first physics tick after loading.
+1,037 draws agreed before the original mismatch. The next draw
+went to 16777280 in the uninterrupted game and 16777282 after
+reloading. Ignore the local input counter when comparing checksums,
+as in `sim_oracle.load_difference`.
+
+Commit `105baf42b0` adds a saved unit ID after the push-immunity
+deadline in each complex unit record, starting with version 0.291.
+The loader resolves the ID after the players' unit lists are available
+and takes one reference if the blocker is still there. Earlier files
+remain readable. Missing information in an old file cannot be
+recovered from it. Generate new checkpoints to repeat the test.
+
+The corrected release reproduced the uninterrupted run's 7,436
+communication records byte for byte. The short diagnostic matched
+all 3,186 random draws through 2,583,611 ms. The full replay from
+the fight matched all 4,409 remaining communication checks. Player
+one won at 6,342,791 ms in both games. The older save from 316
+also reproduced all 5,625 checks and ended at 7,920,266 ms.
+
+A second checkpoint requested at 3,183,594 ms on 336, just before
+the first player reached Copper, also matched all 3,700 checks
+through the end of the game. The two replays overlap. The release
+executable used for the fresh saves had SHA-256
+`fd272df183eee8b4730b554db1f98ddbcf47f68b166ea7b47bd3c0e4877804c1`.
