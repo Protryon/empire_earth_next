@@ -172,9 +172,8 @@ function M.gather_capacity_now(view, memory, which, untapped)
             end
             local boats = M.coast_boats_wanted(view, memory)
             if boats > 0 then
-                local have = #ai.units{type = T.fishing_boat_class(view.epoch)}
-                if boats > have then
-                    cap = cap + boats - have
+                if boats > view.boats then
+                    cap = cap + boats - view.boats
                 end
             end
         end
@@ -194,7 +193,7 @@ local function request_boats(view, memory)
     local boat = T.fishing_boat_class(view.epoch)
     if wanted == 0 then
         -- RequestFishingBoats(1): unless one exists or is requested
-        if #ai.units{type = boat} == 0 and not U().is_requested(memory, boat) and not U().in_production(view, boat) then
+        if view.boats == 0 and not U().is_requested(memory, boat) and not U().in_production(view, boat) then
             U().request(view, memory, boat, 1)
         end
         return
@@ -206,7 +205,7 @@ local function request_boats(view, memory)
     end
     -- (EECPRMRequestBoats' count: the boats it has, requested or being made; fixed in the C++ too, AI_RESEARCH 8.56)
     local um = U().state(memory)
-    if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and #ai.units{type = boat} < wanted then
+    if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and view.boats < wanted then
         U().request(view, memory, boat, 1)
     end
 end
@@ -1143,7 +1142,7 @@ local function dock_check(view, memory)
         return
     end
     local boat = T.fishing_boat_class(view.epoch)
-    if #ai.units{type = boat} == 0 and not U().is_requested(memory, boat) and not U().in_production(view, boat) then
+    if view.boats == 0 and not U().is_requested(memory, boat) and not U().in_production(view, boat) then
         U().request(view, memory, boat, 1)
         print("classic_lua dock.stone scout")
     end
@@ -1170,14 +1169,6 @@ end
 local ISLAND_FOOD_MS = 30000
 local FISH_NEAR, FISH_LOW, FISH_RICH, DOCKS_MAX, BUSH_LOW = 12, 1500, 1800, 3, 3000
 
-local function fishing_boats()
-    local n = 0
-    for _, c in ipairs({"s02_fishing_boat_stone", "s04_fishing_boat_bronze", "s11_fishing_boat_modern"}) do
-        n = n + #ai.units{type = c}
-    end
-    return n
-end
-
 local function island_boats(view, memory)
     if #ai.units{type = C.dock, built = true} == 0 or not fishes(view, memory) then
         return
@@ -1185,7 +1176,7 @@ local function island_boats(view, memory)
     local boat = T.fishing_boat_class(view.epoch)
     local um = U().state(memory)
     local wanted = M.coast_boats_wanted(view, memory)
-    if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and fishing_boats() < wanted then
+    if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and view.boats < wanted then
         U().request(view, memory, boat, 1)
     end
 end
@@ -1368,7 +1359,7 @@ function M.update(view, memory)
     R.spend_income(view, memory)
     dock_check(view, memory)
     if memory.spears and view.epoch == 1 then
-        require("classic_lua.spears").boats(view, memory, M.coast_boats_wanted, fishing_boats)
+        require("classic_lua.spears").boats(view, memory, M.coast_boats_wanted)
     end
     island_food(view, memory)
     F().step(view, memory)

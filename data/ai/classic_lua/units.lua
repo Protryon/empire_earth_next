@@ -101,7 +101,9 @@ function M.count(class)
 end
 
 function M.workers(view, memory)
-    return #R.of_type(C.citizen) + #R.of_type(C.female_citizen) + #R.of_type(T.fishing_boat_class(view.epoch))
+    -- The army counts every fishing boat against the worker limit.
+    -- Missing a class here makes us train citizens just to delete them.
+    return #R.of_type(C.citizen) + #R.of_type(C.female_citizen) + view.boats
 end
 
 function M.is_military_class(class)
@@ -313,9 +315,6 @@ function M.reserve_share(view, memory)
     return share, e ~= nil and e.cost or nil
 end
 
-local ISLAND_FOOD = {s02_fishing_boat_stone = true, s04_fishing_boat_bronze = true, s11_fishing_boat_modern = true,
-                     b_granary = true, b_farm = true}
-
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
 function M.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch and T.cheat(memory, "epochs") then
@@ -351,7 +350,8 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     -- New (AI_RESEARCH 8.97): on island and planets maps the fishing boats, then the granary and its farms, are the
     -- food: the stock pays them whatever the epoch's reserve holds (with the whole advance kept once it is ordered, a
     -- Large Islands town with a dock had no boat all game)
-    if ISLAND_FOOD[class] and (memory.t.island or memory.t.planets) then
+    if (memory.t.island or memory.t.planets)
+        and (class == C.granary or class == C.farm or class == T.fishing_boat_class(view.epoch)) then
         return true
     end
     -- military.prehistoric_army: the Prehistoric army cap unless a stronger enemy army is near

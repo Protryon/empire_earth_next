@@ -216,21 +216,21 @@ end
 
 -- Coast demand is two boats per known fish. Allow a third in the first
 -- fleet, in batches of three even if there are no idle land workers.
-function M.boats(view, memory, coast, have)
+function M.boats(view, memory, coast)
     local plan = memory.spears
     if view.time < (plan.next_boats or 0) then return end
     plan.next_boats = view.time + 10000
     local wanted = math.min(BOATS, coast(view, memory) * 3 // 2)
     if wanted == 0 or #ai.units{type = C.dock, built = true} == 0 then return end
     local boat = T.fishing_boat_class(view.epoch)
-    local n = wanted - have()
+    local n = wanted - view.boats
     if n > 0 and not U.is_requested(memory, boat) and not U.in_production(view, boat) then
         U.request(view, memory, boat, math.min(3, n))
     end
 end
 
 function M.first_boats(view, class)
-    return class == T.fishing_boat_class(view.epoch) and #ai.units{type = class} < BOATS
+    return class == T.fishing_boat_class(view.epoch) and view.boats < BOATS
 end
 
 return M

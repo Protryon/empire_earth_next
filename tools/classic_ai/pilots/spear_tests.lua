@@ -30,7 +30,7 @@ local function fresh()
     return {cp = {}, t = {epoch_end = 14, personality = {demand_split = true}, cheats = {},
                           behavior = {mining_limit = 6}}}
 end
-local view = {epoch = 0, time = 56, town_x = 76, town_y = 72, threat_strength = 0,
+local view = {epoch = 0, time = 56, town_x = 76, town_y = 72, threat_strength = 0, boats = 0,
               stock = {wood=400, stone=630}, civ="A renamed custom civilization"}
 tech[C.town_center] = {producible=true, epoch=0}
 tech[C.settlement] = {producible=true, epoch=0}
@@ -188,13 +188,42 @@ units[C.dock] = {2}
 function U.in_production() return false end
 local function fleet(have, coast)
     view.time = view.time + 10000
-    S.boats(view, m, function() return coast end, function() return have end)
+    view.boats = have
+    S.boats(view, m, function() return coast end)
 end
 fleet(0, 0)
 fleet(0, 6)
 fleet(8, 10)
 fleet(9, 10)
 assert(#orders == 3 and orders[2][1] == boat and orders[2][2] == 3 and orders[3][2] == 1)
+
+-- On 345 the fleet changed class at Imperial. All 17 boats still
+-- counted toward the limit of 243 workers used by the army.
+do
+    local changes = {[0]=boat, [3]="s04_fishing_boat_bronze", [7]="s08_fishing_boat_imperial",
+                     [10]="s11_fishing_boat_modern", [12]="s13_digital_fishing_boat"}
+    local expected
+    local old = units[C.citizen]
+    units[C.citizen] = {}
+    for i = 1, 226 do units[C.citizen][i] = i end
+    for epoch = 0, 14 do
+        view.epoch, view.boats = epoch, 17
+        expected = changes[epoch] or expected
+        assert(T.fishing_boat_class(epoch) == expected)
+        R.begin_step(view)
+        assert(U.workers(view, m) == 243)
+        if epoch > 0 then
+            local before = #orders
+            fleet(17, 6)
+            assert(#orders == before)
+            fleet(8, 6)
+            assert(#orders == before + 1 and orders[#orders][1] == expected and orders[#orders][2] == 1)
+            orders[#orders] = nil
+        end
+    end
+    units[C.citizen], view.epoch, view.boats = old, 1, 0
+    R.begin_step(view)
+end
 
 -- No return to a recently attacked fishing spot when another is safe.
 local dock = {id=2, built=true, x=0, y=0}

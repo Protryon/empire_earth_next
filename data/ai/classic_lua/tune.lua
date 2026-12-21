@@ -51,14 +51,14 @@ function M.tower_class(epoch)
     return TOWERS[epoch]
 end
 
--- EECPCivilizationManager::GetFishingBoatClass
+-- Class to order at the dock. The automatic fishing boat upgrades
+-- in dbtechtree.csv start in Bronze, Imperial, WWII and Digital.
 function M.fishing_boat_class(epoch)
-    if epoch <= 2 then
-        return "s02_fishing_boat_stone"
-    elseif epoch <= 8 then
-        return "s04_fishing_boat_bronze"
-    end
-    return "s11_fishing_boat_modern"
+    if epoch < 3 then return "s02_fishing_boat_stone" end
+    if epoch < 7 then return "s04_fishing_boat_bronze" end
+    if epoch < 10 then return "s08_fishing_boat_imperial" end
+    if epoch < 12 then return "s11_fishing_boat_modern" end
+    return "s13_digital_fishing_boat"
 end
 
 -- EECPCivilizationManager::GetAntiAirClass (0 before WW1)
