@@ -471,6 +471,7 @@ local function nomad_bootstrap(view, memory)
 end
 
 function M.step(view, memory)
+    R.bind_classes(memory)
     R.begin_step(view)
     local cp = memory.cp
     local before = memory.t
@@ -581,6 +582,7 @@ function M.micro(info, memory)
     if memory.t == nil then
         return nil
     end
+    R.bind_classes(memory)
     memory.hits = memory.hits or {}
     local list = ai.events()
     local now = ai.time()

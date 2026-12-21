@@ -141,8 +141,14 @@ function M.add_gatherers(id, n)
     map[id] = (map[id] or 0) + n
 end
 
--- the class record cache of this game (the family, the attack): not saved, rebuilt on demand
+-- Class lookups count against the group scheduler's work limit. Keep
+-- exactly the records already read by this player across a reload.
 local sClass = {}
+function M.bind_classes(memory)
+    memory.class_cache = memory.class_cache or {}
+    sClass = memory.class_cache
+end
+
 local function class_of(name)
     local c = sClass[name]
     if c == nil then

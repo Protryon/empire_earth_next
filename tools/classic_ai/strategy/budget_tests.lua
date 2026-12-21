@@ -43,4 +43,44 @@ assert(step(16000, 3, 0) == "1,2")
 assert(step(45000, 3, 239600) == "1,2")
 assert(step(46000, 4, 239600) == "1,2")
 assert(step(47000, 5, 239600, true) == "1", "old cutoff drops the second group")
+
+-- A fresh VM must charge for the same classes as the uninterrupted VM.
+-- One unnecessary class read takes the first group just over the cutoff.
+local reads = 0
+ai.class = function(name)
+    used, reads = used + 300, reads + 1
+    if name == "citizen" then return {family=1, cost={food=50}} end
+end
+local function resume(memory)
+    local R = dofile("data/ai/classic_lua/resource.lua")
+    R.bind_classes(memory)
+    return R
+end
+local function schedule(R)
+    local mem = {groups={}, step_used_k=550, step_max=8}
+    for id = 1, 3 do
+        mem.groups[id] = {id=id, manual=true, units={id}, aims={}}
+    end
+    used, visits = 1050000, {}
+    assert(R.class_of("citizen").cost.food == 50)
+    G.step({time=16000}, mem)
+    return table.concat(visits, ",")
+end
+local memory = {}
+local R = resume(memory)
+assert(schedule(R) == "1" and reads == 1)
+assert(next(R.class_of("missing")) == nil and reads == 2)
+assert(schedule(R) == "1,2" and reads == 2)
+local restored = resume({class_cache=memory.class_cache})
+assert(next(restored.class_of("missing")) == nil and reads == 2)
+assert(schedule(restored) == "1,2" and reads == 2)
+restored.bind_classes({}) -- another player, or an older save without the cache
+assert(schedule(restored) == "1" and reads == 3)
+restored.bind_classes(memory)
+assert(schedule(restored) == "1,2" and reads == 3)
+restored.begin_step({time=17000})
+local unit = restored.unit(9)
+assert(restored.unit(9) == unit)
+restored.begin_step({time=18000})
+assert(restored.unit(9) ~= unit, "live unit records still expire each step")
 print("Classic group scheduling checks passed")
