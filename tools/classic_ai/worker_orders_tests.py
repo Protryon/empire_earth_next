@@ -74,6 +74,52 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(order_summary(lines + [event(12000, "- deposit unit=2 res=4 amount=19")], 1)
                          ["mining"]["credited"], 19)
 
+    def test_returns_use_previous_departures_at_same_patch_and_exclude_first_load(self):
+        lines = [
+            probe(0, "gather id=1 target=10 res=gold seen=0 x=22 y=10"),
+            probe(0, "cover id=1 target=10 base=10,10 guard=1,0,0 home=0,0,4 trip=0,0,2"),
+            probe(1000, "flee ids=1"), command(1000, "move", 1, 5),
+            probe(1000, "gather id=2 target=10 res=gold seen=0 x=22 y=10"),
+            probe(1000, "cover id=2 target=10 base=10,10 guard=1,0,0 home=0,0,4 trip=0,0,2"),
+            probe(2000, "gather id=3 target=20 res=iron seen=0 x=34 y=10"),
+            probe(2000, "cover id=3 target=20 base=10,10 guard=0,2,0 home=1,0,8 trip=1,1,2"),
+            probe(91000, "gather id=1 target=10 res=gold seen=3 x=22 y=10"),
+            probe(91000, "cover id=1 target=10 base=10,10 guard=0,0,0 home=3,0,4 trip=1,2,3"),
+            event(92000, "- deposit unit=1 res=5 amount=9"),
+            event(94000, "- deposit unit=1 res=5 amount=15"),
+            probe(95000, "gather id=4 target=10 res=gold seen=4 x=22 y=10"),
+            probe(95000, "cover id=4 target=10 base=10,10 guard=0,0,0 home=-1,-1,-1 trip=-1,-1,-1"),
+        ]
+        self.assertNotIn("mine_sites", order_summary(lines, 1))
+        rows = order_summary(lines, 1, per_mine=True)["mine_sites"]
+        self.assertEqual(len(rows), 4)
+        groups = {r["cover"]: r for r in rows}
+        early = groups["route"]
+        self.assertEqual((early["orders"], early["workers"], early["distance"]), (2, 2, "0_12"))
+        self.assertEqual((early["returning"], early["open_orders"], early["route_threat"]), (False, 1, "none"))
+        self.assertEqual((groups["site"]["distance"], groups["site"]["returning"]), ("13_24", False))
+        self.assertEqual((groups["unknown"]["route_threat"], groups["unknown"]["returning"]), ("unknown", False))
+        back = groups["exposed"]
+        self.assertTrue(back["returning"])
+        self.assertEqual((back["route_threat"], back["credited"], back["later_credited"]), ("seen", 24, 15))
+
+    def test_death_after_flee_counts_once_for_the_most_recent_assignment(self):
+        lines = [
+            probe(0, "gather id=1 target=10 res=gold seen=0"),
+            probe(2000, "gather id=1 target=20 res=iron seen=0 x=35 y=10"),
+            probe(2000, "cover id=1 target=20 base=10,10 guard=1,0,0 home=1,0,6 trip=0,0,2"),
+            probe(3000, "flee ids=1"), command(3000, "move", 1, 5),
+            probe(62000, "death id=1 killer=9"),
+            probe(63000, "gather id=2 target=30 res=stone seen=0"),
+            probe(123001, "death id=2 killer=9"),
+        ]
+        first, second, third = order_summary(lines, 1, per_mine=True)["mine_sites"]
+        self.assertIsNone(first["later_credited"])
+        self.assertEqual(first["death_within_minute"], 0)
+        self.assertEqual((second["cover"], second["distance"]), ("site", "25_plus"))
+        self.assertEqual((second["died"], second["death_within_minute"]), (0, 1))
+        self.assertEqual((third["died"], third["death_within_minute"]), (1, 0))
+
     def test_wood_uses_victim_tile_and_counts_only_matching_deliveries_before_a_new_job(self):
         lines = [
             probe(0, "run x=20 y=10 dest=40,20 raiders=7 citizens=3"),

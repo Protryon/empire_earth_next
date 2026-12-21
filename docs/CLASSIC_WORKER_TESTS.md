@@ -118,7 +118,7 @@ run_worker_trial() {
 }
 run_worker_trial audit "$end" orders roads
 cmp "$trial/audit-$seed/ticks" "$src/resume-$at/ticks"
-python3 -I tools/classic_ai/worker_orders.py "$trial/audit-$seed/game.log" --player "$seat"
+python3 -I tools/classic_ai/worker_orders.py "$trial/audit-$seed/game.log" --player "$seat" --per-mine
 run_worker_trial exposed "$end" measure_repairs exposed
 run_worker_trial hire 5400 hire
 ```
@@ -196,6 +196,30 @@ The per-order log matches deposits only for the worker and resource
 assigned. Working jobs carried over from a save and future deliveries
 after the cutoff are outside these observations. Keep player income
 from the game samples separate from these partial assignment totals.
+
+The [site rows](classic_mine_sites.csv) use the `mine_sites` array
+from `--per-mine` on the four control logs with `orders roads`.
+Keep seed and seat with every row. A target ID has meaning within
+one game. Distance bands compare squared tile distances to 12 and
+24 tiles. The `route` label means every sampled point from town had
+one tower in range or at least two reachable armed land soldiers
+within eight tiles. This includes temporary protection. The `site`
+label means the destination met that condition but the route had a
+gap. `exposed` means the destination lacked that support. The
+`route_threat` column checks visible armed enemies within eight
+tiles of the trip from the citizen's own position, including both
+ends. Missing routes remain unknown.
+
+`returning` requires an earlier recorded flight or death during
+an assignment to that patch, within 90 seconds. The count of
+different workers is local to each row. Workers can occur in
+several rows. `later_credited` removes the first load of each
+assignment. `open_orders` counts jobs still open at the end of
+the log. `died` counts deaths that ended the job. Independently,
+`death_within_minute` associates each recorded death with the last
+mineral dispatch within 60 seconds, even if another order intervened.
+The time is the notification time, which can trail the hit by one
+AI update. Never add the two death columns together.
 
 ## Reproducing the territory tests
 

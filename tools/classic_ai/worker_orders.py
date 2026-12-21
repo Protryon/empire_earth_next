@@ -5,6 +5,7 @@ patches under pilots/territory add worker identities and route estimates.
 Only single-worker receipts identify individuals in an unpatched log.
 """
 import argparse
+from bisect import bisect_left
 from collections import Counter, defaultdict
 import json
 from pathlib import Path
@@ -23,12 +24,12 @@ def last_before(history, ms):
     return next((item for item in reversed(history) if item[0] < ms), None)
 
 
-def order_summary(lines, player, *, capacity_patch=False):
+def order_summary(lines, player, *, capacity_patch=False, per_mine=False):
     hits = defaultdict(dict)
     struck, individuals, jobs, witnesses = (defaultdict(list) for _ in range(4))
     deaths, repairs, dispatches = [], [], []
     arrivals = Counter()
-    active = {}
+    active, last_mine = {}, {}
     wood, withdrawals = [], []
     batch = []
     traced = deposits = False
@@ -102,9 +103,10 @@ def order_summary(lines, player, *, capacity_patch=False):
                     count = int(fields["seen"])
                     if not capacity_patch:
                         count += arrivals[t, fields["target"]]
-                    trip = dict(start=t, target=fields["target"], resource=resource, reserved=count + 1,
-                                credited=0, reason="cutoff")
+                    trip = dict(start=t, worker=worker, target=fields["target"], resource=resource, reserved=count + 1,
+                                credited=0, reason="cutoff", x=fields.get("x"), y=fields.get("y"))
                     active[worker] = trip
+                    last_mine[worker] = trip
                     dispatches.append(trip)
                 elif resource == "wood":
                     x, y = int(fields["x"]), int(fields["y"])
@@ -119,9 +121,16 @@ def order_summary(lines, player, *, capacity_patch=False):
                     raise ValueError(f"route and assignment disagree at {t}")
                 for key in ("guard", "home", "trip"):
                     trip[key] = tuple(map(int, fields[key].split(",")))
+                if "base" in fields:
+                    trip["base"] = tuple(map(int, fields["base"].split(",")))
             elif kind == "J.death":
                 worker = int(fields["id"])
                 witnesses[worker].append((t, int(fields["killer"])))
+                # Include subsequent evacuations and reassignments, but
+                # count a death only against the latest mineral dispatch.
+                mine = last_mine.pop(worker, None)
+                if mine and 0 <= t - mine["start"] <= 60_000:
+                    mine["recent_death"] = True
                 job(t, worker, "death")
             elif kind in ("J.stop", "J.build", "J.repair", "J.move"):
                 # These diagnostic records are attempts. Gather is logged
@@ -132,7 +141,9 @@ def order_summary(lines, player, *, capacity_patch=False):
             load = game_log.kv(body)
             trip = active.get(int(load["unit"]))
             if trip and trip["resource"] == LOADS.get(load["res"]):
-                trip["credited"] += int(load["amount"])
+                amount = int(load["amount"])
+                trip.setdefault("first_load", amount)
+                trip["credited"] += amount
 
     if batch:
         raise ValueError("incomplete group order at end of log")
@@ -179,6 +190,8 @@ def order_summary(lines, player, *, capacity_patch=False):
         if covered:
             result["enemy_near_route"] = mine_totals([a for a in covered if a["trip"][1] > 0], deposits)
             result["unobserved_route"] = sum(a["trip"][1] < 0 for a in covered)
+        if per_mine:
+            result["mine_sites"] = mine_sites(dispatches, deposits)
     return result
 
 
@@ -195,11 +208,58 @@ def mine_totals(trips, deposits):
                 most_reserved=max((a["reserved"] for a in trips), default=0))
 
 
+def cover_at_order(order):
+    """The roads probe counts both towers and nearby soldiers at each sample."""
+    if "home" not in order or order["home"][0] < 0:
+        return "unknown"
+    if order["home"][0] == 0:
+        return "route"
+    towers, soldiers, _ = order["guard"]
+    return "site" if towers or soldiers >= 2 else "exposed"
+
+
+def mine_sites(orders, deposits):
+    """Group accepted assignments by patch and cover at dispatch, keeping return attempts separate."""
+    incidents, groups = defaultdict(list), defaultdict(list)
+    for order in orders:
+        if order["reason"] in ("death", "flee"):
+            incidents[order["target"]].append(order["end"])
+    for times in incidents.values():
+        times.sort()
+    for order in orders:
+        times = incidents[order["target"]]
+        # A drop site or an entire crew can be lost in a single update.
+        # Only count new assignments strictly after that interruption.
+        i = bisect_left(times, order["start"])
+        returning = i > 0 and order["start"] - times[i - 1] <= 90_000
+        band = "unknown"
+        if "base" in order and order["base"][0] >= 0 and order["x"] is not None and order["y"] is not None:
+            x, y = order["base"]
+            d2 = (int(order["x"]) - x) ** 2 + (int(order["y"]) - y) ** 2
+            band = "0_12" if d2 <= 12**2 else "13_24" if d2 <= 24**2 else "25_plus"
+        enemies = order["trip"][1] if "trip" in order else -1
+        threat = "unknown" if enemies < 0 else "seen" if enemies else "none"
+        key = order["target"], order["resource"], band, cover_at_order(order), returning, threat
+        groups[key].append(order)
+    rows = []
+    for (target, resource, band, cover, returning, threat), trips in sorted(groups.items()):
+        # The worker can still be carrying the previous job's load.
+        later = sum(t["credited"] - t.get("first_load", 0) for t in trips) if deposits else None
+        rows.append(dict(target=target, resource=resource, distance=band, cover=cover, returning=returning,
+                         route_threat=threat, workers=len({t["worker"] for t in trips}), **mine_totals(trips, deposits),
+                         later_credited=later, died=sum(t["reason"] == "death" for t in trips),
+                         death_within_minute=sum(t.get("recent_death", False) for t in trips),
+                         open_orders=sum(t["reason"] == "cutoff" for t in trips)))
+    return rows
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--player", type=int, required=True)
     parser.add_argument("--capacity-patch", action="store_true", help="the pilot already counted arrivals in J.gather")
+    parser.add_argument("--per-mine", action="store_true", help="group orders by patch, current cover and recent losses")
     args = parser.parse_args()
-    report = order_summary(game_log.path_lines(args.log), args.player, capacity_patch=args.capacity_patch)
+    report = order_summary(game_log.path_lines(args.log), args.player,
+                           capacity_patch=args.capacity_patch, per_mine=args.per_mine)
     print(json.dumps(report, indent=2))

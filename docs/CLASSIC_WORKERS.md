@@ -88,6 +88,35 @@ be in hand and a later delivery can fall outside this window. Existing
 jobs from before the checkpoint have no new dispatch in this table.
 These are observations of assignments, not a profit estimate.
 
+### Did the next crew make a delivery?
+
+The [individual patches](classic_mine_sites.csv) group orders by
+resource ID, distance from town, defenders, interrupted work and
+threats on the assigned worker's route. Here a return is any new
+order to a patch in the 90 seconds after a miner there fled or died.
+It can be the same citizen or a replacement. All four instrumented
+games matched the uninterrupted simulation after loading.
+
+| Return trip | Orders | Fled | Fled in 3 s | Delivered | Credited | After first loads |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| No enemy seen on trip | 322 | 186 | 11 | 113 | 7,939 | 6,240 |
+| Enemy seen on trip | 92 | 82 | 69 | 5 | 180 | 105 |
+
+Visible danger along the worker's own trip was informative even
+when the patch was near home. A long trip alone was a poor reason
+to close a mine. At distances over 24 tiles there were 46 return
+orders, 12 with deliveries totaling 1,219. Removing the first
+load of each order left 1,035. One exposed stone patch on 325
+accounted for 1,200 of the 1,219. Individual outposts vary widely.
+
+Of all 1,014 mineral orders, two ended with a recorded death while
+still on the assignment. Eight had a death notification within a
+minute, including deaths after a retreat or another job. Only one
+of those eight followed a return order. These counts associate a
+death with the most recent mineral order. They do not establish
+where the miner died or how much of the crew's travel was wasted.
+The larger immediate cost in these four games was disrupted work.
+
 ### Did the cap send miners to their deaths?
 
 In the two initial pilots, counting miners on the way eliminated all
