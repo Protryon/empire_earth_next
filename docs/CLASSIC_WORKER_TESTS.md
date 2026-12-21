@@ -254,6 +254,7 @@ ran on the other four short maps.
 | --- | --- | --- |
 | `long_walk` | `measure_repairs long_walk` | All eight |
 | `outpost` | `measure_repairs outpost` | All eight |
+| `wall_step` | `wall_step` | 304, 305 and 325 |
 | `protection` | `protection` | Four main |
 | `counted_protection` | `protection counted_protection` | Four main |
 | `road_risk` | `protection road_risk` | 325 and 1627443 |
@@ -280,6 +281,13 @@ For example, compare the `wood` patch with the instrumented control.
 run_worker_trial wood "$end" orders wood
 python3 -I tools/classic_ai/worker_orders.py "$trial/wood-$seed/game.log" --player "$seat"
 ```
+
+For the Copper wall check use `run_worker_trial wall_step "$end" wall_step`.
+Run `lua "$patches/wall_step_tests.lua" "$trial/scripts-wall_step-$seed/classic_lua/walls.lua"`
+on one of the three patched copies. Compare the first `player=1`
+combat death from `game_log.read` with `d` in 0 through 12 on
+each side. `wall.exposed` counts rejected stretches. The planner
+can reconsider a stretch.
 
 The [wood ledger](classic_wood_orders.csv) uses `orders roads`
 for the control and `orders wood` for the candidate. The `recent_`

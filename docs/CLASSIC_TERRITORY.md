@@ -89,6 +89,34 @@ building improvements. On 325 the two tests saved 46 and 50 land
 citizens. On 309 both lost more citizens and gathered less.
 The short tests justify a longer independent comparison.
 
+### Building a wall outside town
+
+The [first wall test](CLASSIC_WORKERS.md) checked for any tower of
+the current class within ten tiles of the midpoint. `wall_step`
+tried a different restriction. In Copper outside Deathmatch, it
+required a completed armed tower with the proposed midpoint in
+range if that midpoint was beyond 24 tiles from home. The planner
+could still try the next affordable stretch or build there in Bronze.
+
+| Map | Land losses | Worst minute | Buildings lost | Soldiers left | Gathered |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 304 | 44 → 45 | 24 → 8 | 13 → 20 | 26 → 11 | 28,101 → 25,507 |
+| 305 | 39 → 85 | 10 → 26 | 23 → 29 | 7 → 2 | 21,728 → 11,902 |
+| 325 | 100 → 55 | 12 → 13 | 17 → 21 | 0 → 2 | 26,381 → 35,818 |
+
+On 305 the control put a gate at (63,57). The first land worker
+killed within 12 tiles of town died at 85:52 with the wall in play
+and 75:36 in the trial. All communication ticks in the trial matched
+the earlier `wall_location` experiment. The two rules differed on
+325, where the older rule allowed the wall from (31,53) to (53,53).
+Across three games the stricter rule saved 30 boats but left 97
+fewer units gathering. No game reached Bronze by its cutoff.
+
+A distant barrier can still delay an attack. These observations
+do not tell us that the path from town to the gate is safe for
+repairers, or how much of the difference the wall itself caused.
+Keep ordinary wall construction.
+
 ## When to return to a mine
 
 The mine tests record a withdrawal or death while a worker has a
