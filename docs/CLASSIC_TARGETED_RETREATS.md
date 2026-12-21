@@ -9,6 +9,11 @@ with the playtest civilizations did worse overall. The experiments
 below separate who should move, where they go and how quickly
 soldiers can respond.
 
+The [follow-up on destinations](CLASSIC_RETREAT_DESTINATIONS.md)
+keeps these rules for selecting citizens. It redirects a large
+group if the fallback sends it toward the raiders or across water
+and a suitable drop site near town is available.
+
 ## Results on 16 fresh maps
 
 The [64 rows](classic_retreat_validation.csv) compare the original

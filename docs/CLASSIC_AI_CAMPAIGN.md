@@ -2,7 +2,16 @@
 
 ## Citizen defense and territory
 
-The [latest tests](CLASSIC_TARGETED_RETREATS.md) limit large
+The [destination check](CLASSIC_RETREAT_DESTINATIONS.md#sixteen-new-low-maps)
+gives large groups a second choice when the fallback would send
+them toward raiders or across water. On the next 16 Low maps from
+both sides, it saved 426 land citizens and 104 buildings. Military
+losses rose by 93 units. Bronze times and outcomes were unchanged.
+The [test instructions](CLASSIC_DESTINATION_TESTS.md) also cover
+the decisions to leave emergency recruitment and smaller withdrawals
+under troop cover out of the default.
+
+The [targeted withdrawal tests](CLASSIC_TARGETED_RETREATS.md) limit large
 withdrawals from Copper onward to citizens in immediate danger.
 Across 16 new Low maps played from both sides, land losses fell
 28.6% and collection rose 13.2%. The AI reached Bronze in 25 of

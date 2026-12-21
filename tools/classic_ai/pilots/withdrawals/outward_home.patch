@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -737,7 +737,7 @@
+             if u ~= nil and u.category == "citizen" and u.inside == nil then
+                 for _, z in ipairs(rm.danger) do
+                     if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+-                        if leaving(memory, u) then
++                        if leaving(memory, u) and R.danger_at(memory, view.town_x, view.town_y) then
+                             away = away + 1
+                         else
+                             run[#run + 1] = id
