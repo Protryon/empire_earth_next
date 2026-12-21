@@ -1,5 +1,9 @@
 # Classic defense after Copper
 
+For the final comparison including upgraded fishing boats, see
+[both starting positions after the fix](CLASSIC_TERRITORY_RELEASE.md).
+The trials below retain their original policies.
+
 ## Test design
 
 The [short trials](CLASSIC_TERRITORY.md) identified two ways to

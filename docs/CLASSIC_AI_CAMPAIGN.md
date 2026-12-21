@@ -2,13 +2,16 @@
 
 ## Citizen defense and territory
 
-Start with the [two-seat results](CLASSIC_TERRITORY_VALIDATION.md#testing-both-starting-positions)
-and the [fishing fix](CLASSIC_FISHING_UPGRADES.md).
-The first seat alone overstated the improvement. Across both
-positions fewer citizens died near town and the AI lost fewer
-buildings. Farther out losses rose. One town
-ordered 179 worker deletions after upgrading its fishing boats.
-Counting all fishing classes eliminated that cycle on the same map.
+Start with the [current results](CLASSIC_TERRITORY_RELEASE.md).
+Across 16 maps played from both sides, Classic lost 110 fewer
+land workers and 101 fewer buildings. Army strength rose 17.1%.
+Both versions had six wins, six losses and 20 time limits.
+Total collection fell 1.9% and enemy-attributed deaths beyond
+24 tiles rose by 123. One map accounted for the overall saving
+in land workers. The [earlier results](CLASSIC_TERRITORY_VALIDATION.md#testing-both-starting-positions)
+led to the [fishing fix](CLASSIC_FISHING_UPGRADES.md), which
+stopped one town deleting 179 workers after its boats upgraded.
+
 The [playtest comparison](CLASSIC_TERRITORY_VALIDATION.md#returning-to-the-second-playtest)
 also shows how 62 surviving land workers could leave only one
 gatherer. Watch the number working as well as the headcount.
@@ -37,8 +40,9 @@ ideas so they can be checked against new playtests.
 | Do the improvements survive longer games? | Tower placement and selective repairs each reduced 150-minute defeats from four to three. The repair rule bought two towns another 22 to 25 minutes before defeat. | [16 verified saves](classic_territory_replays.csv) · [71 paired comparisons](classic_territory_validation.csv) · [Extensions](classic_territory_extended.csv) |
 | Do they work on fresh starts with the same Classic opponent? | Targeted towers and the patrol fix saved 375 land citizens and 157 buildings across 16 starts in seat one. Four maps account for the gain. Outcomes at 150 minutes were unchanged. | [Analysis](CLASSIC_TERRITORY_VALIDATION.md#sixteen-fresh-starts) · [48 games](classic_territory_holdout.csv) |
 | What happened in the next 30 minutes? | On five selected maps, towers and patrols won one and timed out on four. Adding the repair rule gave one win, two defeats and two time limits. | [Analysis](CLASSIC_TERRITORY_VALIDATION.md#beyond-150-minutes-on-the-five-disputed-maps) · [15 extended games](classic_territory_followup.csv) |
-| Did the improvement hold from both seats? | The worst minutes cost 100 fewer citizens in total. Buildings lost fell by 102, income fell 2% and total land losses rose by 69. | [Both seats](classic_territory_both_seats.csv) · [Foundations](classic_territory_towers.csv) |
+| Did the improvement hold from both seats before the fishing fix? | The worst minutes cost 100 fewer citizens in total. Buildings lost fell by 102, income fell 2% and total land losses rose by 69. | [Both seats](classic_territory_both_seats.csv) · [Foundations](classic_territory_towers.csv) |
 | Why did a full town keep training citizens in Imperial? | Hiring missed 17 upgraded boats. Fixing the count cut orders from 188 to three and deletions from 179 to zero. | [Imperial](classic_fishing_upgrade.csv) · [15 starting epochs](classic_fishing_epochs.csv) |
+| What held up after correcting the count? | The same 32 starts saved 100 citizens in their worst minutes. Land losses fell by 110 in total. Distant deaths rose on two especially costly maps. | [Current comparison](classic_territory_release.csv) · [Sensitivity to individual maps](CLASSIC_TERRITORY_RELEASE.md#which-maps-carried-the-result) |
 | Could the town buy Bronze in the second playtest setup? | Both Classic defenders stayed in Copper. The live price was 1,320 of each metal. Neither accumulated both. | [Two AI games](classic_territory_playtest.csv) · [Price checks](CLASSIC_WORKER_TESTS.md#checking-live-bronze-costs) |
 
 Counts in these files refer to comparisons. The same seed and

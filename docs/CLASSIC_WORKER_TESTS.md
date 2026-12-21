@@ -88,6 +88,17 @@ including command time, size and arguments. For moves, `a` and `b`
 are the destination tile. For repair, gather and attack, `a` is the
 target ID. A later command can supersede an earlier order.
 
+For a repair or construction order before contact, `site.id`
+identifies the building. A build receipt carries the foundation
+in `b`. The site record counts earlier accepted orders to that
+ID and gives the age of the last observed hit strictly before
+dispatch. A later loss with the same ID supplies the class,
+coordinates and completion state at loss. When that ID never
+appears in a loss record, the building's fate is unknown.
+`own` counts friendly soldiers within ten tiles at death and
+`tower` is the distance to the nearest completed armed tower.
+Both can change while a worker travels.
+
 `withdrawals` counts a subset of those same orders. The reader checks
 the seat, time and accepted size and requires adjacent log events for
 that player. In `militia.lua` the decision `militia run` comes just
