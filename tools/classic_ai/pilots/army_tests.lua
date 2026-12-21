@@ -61,11 +61,12 @@ assert(#large.units==14 and large.x==-1 and large.y==-1, "regular raid changed")
 -- The production opening can use a remembered worker spot before the
 -- enemy town is known. Keep the legacy trial above separate.
 local production = trial("data/ai", "M.RAID = {", "raid_step", {
+    Metal={prepare=function() end, plan=function() end},
     G=G, M={}, d2=function() return 100 end, ai={reach=function() return true end},
 })
 local function party(n, state, opening, evacuation)
     local a = {spots_t=view.time, pool={state=state or "arrived", units=list(n)}}
-    production(view, {army=a, spears=opening and {} or nil, militia=evacuation and {home_evacuation=evacuation}})
+    production(view, {army=a, t={}, spears=opening and {} or nil, militia=evacuation and {home_evacuation=evacuation}})
     return a.raid
 end
 assert(not party(10, nil, true), "don't send seven straight at the town")
@@ -97,7 +98,7 @@ assert(not party(33, nil, false, view.time - 59999))
 assert(#assert(party(33, nil, true, view.time - 60000)).units == 31, "resume after one raid interval")
 G.MOVE_MS = 1000
 local returning = {id=15, task="retreat", units=list(12)}
-production(view, {army={spots_t=view.time, raid=returning}, militia={home_evacuation=view.time}})
+production(view, {army={spots_t=view.time, raid=returning}, t={}, militia={home_evacuation=view.time}})
 assert(returning.escape_t == view.time, "keep handling the retreat of a party already in the field")
 
 -- The opening land order can be the last one a group receives.

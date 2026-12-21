@@ -871,6 +871,53 @@ local function assign_idle_gatherers(view, memory, idle)
     end
 end
 
+-- Use the first open mining job, once. Leave existing crews where
+-- they are. A distant expedition needs defenders on the patch and
+-- a short, clear walk with time left before the guard moves on.
+local function work_mine(view, memory, idle, kind, wanted)
+    local a = memory.army
+    local h = a and a.mine_guard and a.groups[a.mine_guard]
+    if not h or h.role ~= "mine" or h.staffed or wanted <= 0 or #idle == 0 or view.threat_strength > 0
+        or view.time - h.created < 20000 or h.release - view.time < 60000 then return 0 end
+    local fled = memory.militia and memory.militia.home_evacuation
+    if fled and view.time - fled < 60000 then return 0 end
+    local site = R.unit(h.mine)
+    if not site or site.kind ~= kind or (site.amount or 0) < 300 or R.gatherers(site.id) > 0 then return 0 end
+    local x, y = site.x, site.y
+    for _, id in pairs(R.state(memory).mine_orders or {}) do
+        if id == site.id then return 0 end
+    end
+    local cover = 0
+    for _, id in ipairs(h.units) do
+        local u = R.unit(id)
+        if u and not u.inside and R.d2(u.x, u.y, x, y) <= 36 then cover = cover + 1 end
+    end
+    if cover < 4 then return 0 end
+    local function clear(sx, sy)
+        return not R.danger_at(memory, sx, sy)
+            and #ai.seen{enemy = true, armed = true, near = {sx, sy, 8}, limit = 1} == 0
+            and #ai.memory{enemy = true, buildings = true, armed = true, near = {sx, sy, 9}, limit = 1} == 0
+    end
+    if not clear(x, y) then return 0 end
+    local k, distance
+    for i, worker in ipairs(idle) do
+        local d = R.d2(worker.x, worker.y, x, y)
+        if d <= 24 * 24 and (not k or d < distance) and not R.tower_risk(memory, worker, site)
+                and ai.reach(worker.x, worker.y, x, y) then k, distance = i, d end
+    end
+    if not k then return 0 end
+    local worker = idle[k]
+    for i = 0, 3 do
+        if not clear(worker.x + (x - worker.x) * i // 4, worker.y + (y - worker.y) * i // 4) then return 0 end
+    end
+    if not R.send_to_gather(memory, worker.id, site) then return 0 end
+    table.remove(idle, k)
+    h.staffed = true
+    print(string.format("classic_lua metal.work group=%d patch=%d kind=%s id=%d d2=%d cover=%d",
+        h.id, site.id, kind, worker.id, distance, cover))
+    return 1
+end
+
 -- AssignGatherers: every 10 s
 local function assign_gatherers(view, memory)
     local rm = R.state(memory)
@@ -1047,6 +1094,9 @@ local function assign_gatherers(view, memory)
                         end
                     end
                 else
+                    if r == "gold" or r == "iron" then
+                        wanted = wanted - work_mine(view, memory, idle, r, wanted)
+                    end
                     local target = R.find_resource_target(view, memory, r, idle[1], true)
                     local n = math.min(wanted, #idle)
                     while target ~= nil and n > 0 and #idle > 0 do

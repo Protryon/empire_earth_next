@@ -271,7 +271,7 @@ records[11].hp = 80
 assert(respond(m, 24000) == "5>11", "resume melee when the target takes damage")
 
 -- Look up the real local patrol function without exporting a test API.
-for _, name in ipairs({"lib.groups", "lib.navy", "classic_lua.ferry", "lib.tactics"}) do
+for _, name in ipairs({"lib.groups", "lib.navy", "classic_lua.ferry", "classic_lua.metal", "lib.tactics"}) do
     package.loaded[name] = {}
 end
 local army = dofile(root .. "army.lua")
