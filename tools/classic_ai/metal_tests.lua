@@ -253,11 +253,14 @@ end
 
 -- With no tower, only a fresh cluster and a quiet approach justify
 -- changing the route. Split the guard out of this party exactly once.
-local function exposed()
-    start()
+local function exposed(n)
+    start(n or A.RAID.min + 5)
     units[100] = nil
     for id = 3, 5 do workers[id] = {id=200+id, x=34, y=11, player=2, seen=view.time, type="citizen"} end
 end
+exposed(A.RAID.min + 4)
+g = launch()
+assert(not g.mine and #g.units == 18, "leave the smaller party on its regular route")
 exposed()
 workers[5], workers[4] = nil, nil
 assert(not launch().mine)
@@ -275,7 +278,7 @@ g.cx, g.cy = 27, 10
 G.committed[1] = true
 metal.guard(view, m, a, g, A.RAID.gap_ms)
 local h = assert(G.get(a, a.mine_guard))
-assert(#h.units == 5 and #g.units == 11 and g.raid_n == 11 and not g.mine)
+assert(#h.units == 5 and #g.units == 14 and g.raid_n == 14 and not g.mine)
 local busy = {}
 for _, id in ipairs(h.units) do
     busy[id] = true

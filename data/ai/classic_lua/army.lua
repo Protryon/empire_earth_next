@@ -4195,7 +4195,7 @@ local function raid_step(view, memory)
         ids[k] = pool.units[k]
     end
     local metal, breach
-    if mines then metal, breach = Metal.plan(view, a, e.player, ids, o.max) end
+    if mines then metal, breach = Metal.plan(view, a, e.player, ids, o) end
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)

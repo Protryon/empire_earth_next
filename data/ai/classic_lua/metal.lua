@@ -10,6 +10,7 @@ local C = T.C
 local d2 = R.d2
 
 local M = {}
+local GUARD_MAX = 5
 
 -- A miner has a melee attack too. Count a citizen as a defender
 -- only while fighting. A new party wants a clear site, a guard
@@ -175,15 +176,18 @@ local function bombardment(b)
     end
 end
 
-function M.plan(view, a, player, ids, max)
+function M.plan(view, a, player, ids, raid)
     local site, b, exposed = objective(view, player)
     if site then
-        local n = escorts(view, a, ids, max)
+        local n = escorts(view, a, ids, raid.max)
         if n > 0 or bombardment(b) or (#ids >= 24 and b.hp <= 400) then
             return site, {id = b.id, x = b.x, y = b.y, siege = n, patch = site.id}
         end
     end
-    if exposed and view.time >= (a.next_camp or 0) then return exposed end
+    -- A diversion to an exposed mine should leave a normal raiding
+    -- party even if five soldiers stay behind to hold the patch.
+    if exposed and #ids - GUARD_MAX >= raid.min - raid.keep
+            and view.time >= (a.next_camp or 0) then return exposed end
 end
 
 -- Epoch upgrades can replace the building in place. Only follow
@@ -343,7 +347,7 @@ function M.guard(view, memory, a, raid, gap)
             if v and not v.inside and v.category == "soldier" and (v.attack or 0) > 0 and not G.committed[id]
                     and d2(u.x, u.y, v.x, v.y) <= 49 then
                 guard[#guard + 1] = id
-                if #guard == 5 then break end
+                if #guard == GUARD_MAX then break end
             end
         end
         if #guard < 4 then return end
