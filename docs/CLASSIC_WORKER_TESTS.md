@@ -15,7 +15,7 @@ player number to the AI seat in the log.
 ```bash
 python3 -I tools/game_log.py ~/game-2.log --citizen-losses --every 5
 python3 -I tools/classic_ai/worker_orders.py ~/game-2.log --player 2 --per-death
-python3 -I tools/classic_ai/recovery.py ~/game-2.log --player 2
+python3 -I tools/classic_ai/recovery.py ~/game-2.log --player 2 --low-gathering 10
 python3 -I tools/classic_ai/territory.py ~/game-2.log --player 2
 ```
 
@@ -27,7 +27,13 @@ hit in the trace's record for the victim, `now` its action at death.
 For each worker the simulator starts a new record when the gap between
 hits exceeds 30 seconds. This is the contact time in the order report.
 
-The recovery report excludes boats. It compares the last sample
+The optional [low gathering report](CLASSIC_OUTPOST_REPAIRS.md#when-the-surviving-workers-stop-gathering)
+finds Copper and later samples at or below the given percentage
+of workers on gathering orders. It includes fishing boats in both
+counts. A worker moving under a retreat order can leave a job
+without showing up as idle.
+
+Headcount recovery excludes boats. It compares the last sample
 strictly before the first kill with the first sample at or after the
 last kill of the worst minute. `restored_ms` is the first subsequent
 sample back at the previous head count. A missing value means the
@@ -97,7 +103,9 @@ coordinates and completion state at loss. When that ID never
 appears in a loss record, the building's fate is unknown.
 `own` counts friendly soldiers within ten tiles at death and
 `tower` is the distance to the nearest completed armed tower.
-Both can change while a worker travels.
+Both can change while a worker travels. The [outpost investigation](CLASSIC_OUTPOST_REPAIRS.md#how-we-identified-the-buildings)
+shows how to cross-check the IDs against a saved position when
+the loss log leaves the building type unknown.
 
 `withdrawals` counts a subset of those same orders. The reader checks
 the seat, time and accepted size and requires adjacent log events for

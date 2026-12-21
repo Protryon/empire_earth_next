@@ -6,6 +6,11 @@ also show where Classic still fails to protect its citizens.
 Buildings lost fell on 12 of 16 maps. Losses in the worst minute
 fell by 21% in aggregate. Total collection fell by 1.9% and there
 was no gain in wins. Repair policy is still the original one.
+The [follow-up tests](CLASSIC_OUTPOST_REPAIRS.md#checking-the-rule-on-two-more-maps)
+show what could go wrong when workers stopped repairing distant
+walls. The [reload fix](CLASSIC_SAVE_SCHEDULING.md#uninterrupted-games)
+preserved all 305,976 checks and the 64 rows below on a repeat
+of the 32 changed starts.
 
 ## Results from both starting positions
 
@@ -99,6 +104,9 @@ more on 352. Across both seats on those maps the increase was 159.
 The other 14 maps together saved 36 distant citizens. Before trying
 a general policy on when to replace miners, it matters whether the
 victim was working a mine, repairing a wall or already withdrawing.
+The [order investigation](CLASSIC_OUTPOST_REPAIRS.md) traced 76
+distant deaths on these two maps to workers last sent to a small
+set of walls and gates.
 
 ## Isolating the fishing change
 
@@ -123,6 +131,11 @@ was after the comparison cutoff at 106:30. On 355 and 359 combined
 the changes saved one land worker. On 345 alone seat two lost 178
 fewer land workers than before the fix. This accounts for the move
 from 2,997 to 2,818 total land losses.
+
+The [scheduling investigation](CLASSIC_SAVE_SCHEDULING.md) located
+the first differences in the number of military groups processed
+per update. It also found and fixed a separate reload failure on
+359 with identical scripts.
 
 ## Reproduction
 

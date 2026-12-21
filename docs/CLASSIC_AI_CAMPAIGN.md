@@ -12,6 +12,18 @@ in land workers. The [earlier results](CLASSIC_TERRITORY_VALIDATION.md#testing-b
 led to the [fishing fix](CLASSIC_FISHING_UPGRADES.md), which
 stopped one town deleting 179 workers after its boats upgraded.
 
+The [outpost investigation](CLASSIC_OUTPOST_REPAIRS.md) traces
+individual deaths back to the worker's last job before contact.
+On 349, five wall sections and a gate accounted for 56 of 99
+distant victims. On 352, a single order to start a wall prompted
+ten extra repair orders on the next pass. Skipping help at
+threatened walls saved 120 citizens in those two replays but cost
+123 in [two follow-ups](CLASSIC_OUTPOST_REPAIRS.md#checking-the-rule-on-two-more-maps).
+One gate fell almost three minutes sooner. Repair rules stay
+unchanged. The [save investigation](CLASSIC_SAVE_SCHEDULING.md)
+explains why an army could act differently after loading and how
+the same replay was checked after fixing it.
+
 The [playtest comparison](CLASSIC_TERRITORY_VALIDATION.md#returning-to-the-second-playtest)
 also shows how 62 surviving land workers could leave only one
 gatherer. Watch the number working as well as the headcount.
@@ -43,6 +55,9 @@ ideas so they can be checked against new playtests.
 | Did the improvement hold from both seats before the fishing fix? | The worst minutes cost 100 fewer citizens in total. Buildings lost fell by 102, income fell 2% and total land losses rose by 69. | [Both seats](classic_territory_both_seats.csv) · [Foundations](classic_territory_towers.csv) |
 | Why did a full town keep training citizens in Imperial? | Hiring missed 17 upgraded boats. Fixing the count cut orders from 188 to three and deletions from 179 to zero. | [Imperial](classic_fishing_upgrade.csv) · [15 starting epochs](classic_fishing_epochs.csv) |
 | What held up after correcting the count? | The same 32 starts saved 100 citizens in their worst minutes. Land losses fell by 110 in total. Distant deaths rose on two especially costly maps. | [Current comparison](classic_territory_release.csv) · [Sensitivity to individual maps](CLASSIC_TERRITORY_RELEASE.md#which-maps-carried-the-result) |
+| Which jobs drew the workers into danger? | Repairing the same 16 wall sections and gates preceded 76 distant deaths on 349 and 352. Delaying extra help to threatened walls saved workers on both maps, but collection slowed in the final five minutes. | [Dispatches](CLASSIC_OUTPOST_REPAIRS.md#what-changed-on-the-two-walls) · [Eight trials](classic_outpost_repairs.csv) |
+| Did delayed wall repairs hold up on other maps? | On 350 and 355 combined, home deaths rose from 20 to 154. One evacuation moved 195 citizens, leaving only one gatherer at the next sample. | [Follow-ups](classic_wall_repairs.csv) · [Measuring lost production](CLASSIC_OUTPOST_REPAIRS.md#when-the-surviving-workers-stop-gathering) |
+| Why did a late save change the next attack? | Reloading forced the AI to look up classes again. On 359 that left time for four groups instead of six. Saving the class table restored the original order. | [Cause and replay checks](CLASSIC_SAVE_SCHEDULING.md) |
 | Could the town buy Bronze in the second playtest setup? | Both Classic defenders stayed in Copper. The live price was 1,320 of each metal. Neither accumulated both. | [Two AI games](classic_territory_playtest.csv) · [Price checks](CLASSIC_WORKER_TESTS.md#checking-live-bronze-costs) |
 
 Counts in these files refer to comparisons. The same seed and

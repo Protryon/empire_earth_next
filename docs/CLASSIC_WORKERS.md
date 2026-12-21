@@ -299,3 +299,8 @@ cut losses from 100 to 32 on 325 and raised them from 39 to 124 on 305.
 Skipping construction of distant walls without a nearby tower also
 hurt 305. A wall can buy useful time even far from town. None of these
 short comparisons establishes a general rule for abandoning a site.
+
+The [later investigation](CLASSIC_OUTPOST_REPAIRS.md) follows
+the victims back to individual wall sections on two more maps.
+It separates repeated repairs under fire from the rush to finish
+a new wall before anyone has hit it.
