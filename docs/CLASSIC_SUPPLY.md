@@ -76,8 +76,11 @@ one land citizen. `food_under_50` and `no_food_jobs` are separate
 counts. `gold_gap` and `iron_gap` require both stock below 200 and
 zero workers gathering that resource. `wood_heavy` requires food
 below 150, wood at least 300, at least 20 wood gatherers and at
-least twice as many on wood as on food. These thresholds describe
-a symptom. A new epoch or an expensive order can also empty the
+least twice as many on wood as on food. `four_to_one` counts
+the subset with at least four times as many wood gatherers.
+The samples report actual gathering. The AI uses its assignment
+lists when making the decision. These can differ while workers
+are moving. A new epoch or an expensive order can also empty the
 store.
 
 Of those intervals, `wood_heavy_fields` have a field report.
@@ -231,8 +234,11 @@ The farm change applies during ordinary food demand from Copper
 through epoch 13. Skip Deathmatch and the island economy that
 relies on at least ten known fish.
 Trigger it below 150 food with at least 300 wood, at least 20 on
-wood and at least twice as many workers on wood as on food. Let the
-next ten seconds of assignments use the same field test.
+wood and at least four times as many workers on wood as on food.
+Let the next ten seconds of assignments use the same field test.
+The original `recover` experiment below used twice as many. That
+also triggered in a town with 40 food workers and 84 on wood.
+In game three, 18 of 19 wood-heavy samples met the stricter test.
 
 1. Retain the occupied-field and recent-hit exclusions. Keep
    ordinary safe plots eligible.

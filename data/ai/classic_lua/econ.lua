@@ -617,7 +617,7 @@ local function split_by_demand(view, memory)
         -- Give the next assignment pass ten seconds to use the same
         -- local fields as this demand calculation.
         if not memory.t.deathmatch and not nofood and view.stock.food < 150 and view.stock.wood >= 300
-                and #rm.lists.wood >= 20 and #rm.lists.wood >= 2 * #rm.lists.food then
+                and #rm.lists.wood >= 20 and #rm.lists.wood >= 4 * #rm.lists.food then
             rm.recover_until = view.time + 10000
         end
         vacancies = #R.farms(memory, true, 8)

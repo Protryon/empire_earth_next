@@ -90,6 +90,7 @@ def pressure(rows):
                 gold_gap=sum(r["stock_gold"] < 200 and r["gather_gold"] == 0 for r in eligible),
                 iron_gap=sum(r["stock_iron"] < 200 and r["gather_iron"] == 0 for r in eligible),
                 wood_heavy=len(short),
+                four_to_one=sum(r["gather_wood"] >= 4 * r["gather_food"] for r in short),
                 wood_heavy_fields=len(plots),
                 empty_fields=sum(r["built"] > r["staffed"] for r in plots) if plots else None,
                 waiting_fields=sum(r["unfinished"] >= 4 for r in plots) if plots else None,
