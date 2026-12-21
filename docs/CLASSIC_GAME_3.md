@@ -96,6 +96,12 @@ while moving. A militia withdrawal was the last accepted command
 before contact for 124 and before death for 146. A command can
 precede a fatal hit without causing it.
 
+The [tower deaths after a militia attack](CLASSIC_FARM_JOBS.md#a-pursuit-after-a-single-hit)
+on map 456 in self-play have a different explanation. In this
+playtest all seven `militia fight` announcements listed zero
+citizens. None of the 157 combat victims was fighting at the
+start of the recorded contact.
+
 From 81:40 onward, 109 citizens died in combat. For 79, the last
 command before contact was a militia move toward `(47,52)`, the
 drop point of the Settlement at `(46,51)`. This site is outside the
@@ -255,7 +261,11 @@ proof that every other field was safe.
 The fifth field, 33554952 at (56,29), had a second possible
 reason to stay empty. The playtest ran with `sees_all=1`. The
 [armed enemy check](../crates/ee_sim/src/ai/units_world.rs) on
-Continental searches a **square** extending nine tiles each way.
+Continental first requires positive enemy influence. It asks for
+nine tiles each way, then tests units from **all intersecting
+[three-tile regions](../crates/ee_sim/src/combat/regions.rs)**.
+The [map](../crates/ee_game/src/gamecpp/map.rs) puts this field's
+query at x=45–65 and y=18–38. There is no final distance test.
 The player's catapult 16778193 was at (59,38) at 80:01.029,
 1.300 seconds before the check. Its offset of three by nine puts
 it on the boundary. It hit a target at (57,31) at 80:05.879 and

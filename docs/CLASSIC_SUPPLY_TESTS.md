@@ -23,6 +23,14 @@ of the wood list and Granary locations. The [schedule](../tools/classic_ai/pilot
 starts with the regular `homejobs` economy in the tested seat.
 The audit checked 43,496 simulation ticks from nine verified saves.
 
+Use `suite=followup` in a new directory for the [longer
+comparisons](classic_placement_followup.csv). The four saves
+passed 12,718 reload checks in total. The seven trials ran for
+22,765 ticks after loading. Every shorter run matched the
+start of its longer counterpart, covering 4,681 control ticks
+and 8,130 experimental ticks. Count each position once when
+drawing conclusions about a policy.
+
 ## Compare the right rows
 
 * Join on `seed`, `seat`, `first_sample_ms` and `last_sample_ms`.
@@ -75,6 +83,7 @@ case "$suite" in
     coast) flags=(--supply --fishing); expected=docs/classic_coast_trials.csv ;;
     fields) flags=(--supply --fishing); expected=docs/classic_field_trials.csv ;;
     placement) flags=(--supply --fishing); expected=docs/classic_placement_trials.csv ;;
+    followup) flags=(--supply --fishing); expected=docs/classic_placement_followup.csv ;;
     *) exit 1 ;;
 esac
 mkdir -p "$replay"/{template,all,normal}
@@ -90,15 +99,18 @@ cp "$replay/normal/metal.lua" "$replay/template/data/ai/classic_lua/"
 ## Saved positions and replays
 
 Each [initial](../tools/classic_ai/pilots/recovery/windows.txt),
-[coastal](../tools/classic_ai/pilots/recovery/coast.txt)
-or [field](../tools/classic_ai/pilots/recovery/fields.txt) row
+[coastal](../tools/classic_ai/pilots/recovery/coast.txt),
+[field](../tools/classic_ai/pilots/recovery/fields.txt),
+[placement](../tools/classic_ai/pilots/recovery/placement.txt)
+or [follow-up](../tools/classic_ai/pilots/recovery/followup.txt) row
 specifies the name, script setup, seed, changed seat, save second,
 score limit, capture limit and variants. `original` and `building`
 are the earlier opponents against the opening from `cb46d6fe47`.
 `early` uses the targeted evacuation in the second seat on High.
 `opening` tests a first or second seat with that evacuation on Low.
 `target` has it on both sides. `game` uses the later destination
-check on both sides.
+check on both sides. `jobs` starts the tested seat with the
+farm and mine changes against the older Classic opponent.
 
 ```bash
 reports=()

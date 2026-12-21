@@ -400,3 +400,86 @@ The changes in food with `settledplot` were +216 on 452, +60 on
 456, +290 on 457 and +951 on 462. On 457 overall collection
 fell by 1,915 and army strength fell by 10,023 despite 11 fewer
 military losses. More food alone is an incomplete test.
+
+## Following the same four sites through later attacks
+
+We extended the four saves where `settledplot` changed the
+game. **Every replacement received more food**, even as two of
+the overall results got worse. The first two food columns count
+deliveries to the first Granary that moved. They include food
+from any source delivered to it. The remaining changes compare
+the entire tested economy against its own control at the last
+common sample. The [full rows](classic_placement_followup.csv)
+come from [the longer schedule](CLASSIC_SUPPLY_TESTS.md).
+These are selected examples with overlapping time windows.
+
+| Map | End in minutes | Plots before → after | Food to original | Food to replacement | Change in total food | Change in land deaths | Change in metal | Change in military exchange |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 452 | 110 | 8 → 7 | 2,175 | 2,355 | −1,647 | +14 | +747 | +5,500 |
+| 456 | 110 | 7 → 6 | 0 | 1,860 | +3,895 | +40 | −84 | −990 |
+| 457 | 95 | 8 → 6 | 165 | 1,890 | +455 | −3 | −236 | +2,230 |
+| 462 | 90 | 8 → 6 | 1,785 | 4,038 | +2,805 | −4 | −140 | −105 |
+
+On 462 the original site finally received food 939 seconds after
+the order, past the end of the short test. The replacement took
+211 seconds. On 456 the AI proposed the original (66,45) again
+243 seconds later. Neither game delivered food to it. Read both
+records with `supply.py --stores` on each `game.log`, specifying
+`--player 2` on 456 and 457 and `--player 1` on the others.
+
+Across these runs, land deaths rose by 47, military losses fell
+by 20 and 130 more workers including boats were gathering at the
+cutoff. Food rose by 5,508, metal by 287 and stone by 69. Wood
+fell by 15,074, mostly on 452 where the AI already held 11,280
+wood at the first site decision. Exchange improved by 6,635 but
+net advantage fell by 12,225. On 452 Bronze came 672 seconds
+earlier. On 456 the control reached Bronze at 6,131 seconds and
+the alternative was still in Copper at 6,600. Keep the location
+change experimental.
+
+The other searches also had costs. On 452 `flexplot` lost 46
+more land workers. On 462 `farplot` changed from a gain of 969
+food to a loss of 1,190. On 456 `woodquota` saved nine land
+workers but left 60 fewer workers gathering. It lost another
+30 military units and still had not reached Bronze.
+
+### A pursuit after a single hit
+
+On 456 the new site at (47,25) received 124 deliveries. No land
+worker died in combat within six tiles of it after the change.
+Of the 40 additional combat deaths, 20 were at most 12 tiles
+from town and 20 were at least 25 tiles away. Near town 22 of
+23 victims were moving after a militia withdrawal when first
+hit. The distant losses included a complete group of workers
+sent to fight.
+
+At 4,602.638 seconds a single raider hit a citizen at (44,46).
+The AI sent a soldier and **19 citizens** to attack 16778350.
+The target was hit at (42,47) at 4,604.918 and was still alive
+at 4,734.422. Every one of those 19 citizens died to Copper
+tower fire between 4,658.669 and 4,707.746, at distances of 28
+to 38 tiles from town. Fourteen had the attack as their last
+accepted order before contact and five had a later retreat.
+No such citizen attack occurred in the third human playtest.
+
+To check the roster after the longer replay, run the following
+with `replay` pointing at the `followup` directory.
+
+```bash
+log="$replay/run/settledplot/456.2.3480/game.log"
+rg '^EE-AI 4602638 p2 .* (militia fight|next.members attack|next.cmd attack)' "$log"
+python3 -I tools/classic_ai/worker_orders.py "$log" --player 2 --per-death > "$replay/chase.json"
+python3 -I - "$log" "$replay/chase.json" <<'PY'
+import json, sys
+with open(sys.argv[1]) as logs:
+    order, = (l for l in logs if l.startswith("EE-AI 4602638 p2 next next.members attack "))
+group = set(map(int, order.split("units=")[1].split()[0].split(",")))
+with open(sys.argv[2]) as data:
+    deaths = [d for d in json.load(data)["casualties"] if d["worker"] in group]
+assert len(group) == 20 and len({d["worker"] for d in deaths}) == 19
+assert all(d["killer"] == "1:b_guard_tower_copper:t" for d in deaths)
+orders = [d["before_contact"] for d in deaths]
+assert sum(o["action"] == "attack" and o["ms"] == 4602638 for o in orders) == 14
+assert sum(o.get("withdrawal") == "militia" for o in orders) == 5
+PY
+```
