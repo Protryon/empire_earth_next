@@ -94,3 +94,13 @@ delayfield witnessfield +
 tightfield delayfield +
 homefield witnessfield +
 compactfield homefield +
+watchmove - militia@6d348ef447 +
+samemove watchmove +
+nearmove watchmove +
+issuedmove samemove +
+holdcourse watchmove +
+holdturn holdcourse +
+earlywatchmove - militia@113380b130 +watchmove
+earlysamemove earlywatchmove +samemove
+earlynearmove earlywatchmove +nearmove
+earlyissuedmove earlysamemove +issuedmove

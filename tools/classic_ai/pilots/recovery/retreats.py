@@ -8,7 +8,7 @@ import sys
 
 sys.path[:0] = [str(Path(__file__).resolve().parents[i]) for i in (2, 3)]
 import game_log
-from territory_rows import control_folder
+from territory_rows import control_folder, paired_positions
 import worker_orders
 
 
@@ -76,24 +76,15 @@ def follow(report, loads, workers, start, end):
                 later_selections=sum(len(workers.intersection(r["workers"])) for r in later))
 
 
-def compare(tag, folder):
-    config = json.loads((folder / "config.json").read_text())
-    seat = config["candidate_seat"]
-    with (folder / "positions.csv").open(newline="") as stream:
-        a, b = csv.DictReader(stream)
-    source = json.loads((Path(config["source"]) / "config.json").read_text())
-    if ((a["policy"], b["policy"]) != ("control", "candidate")
-            or source["seeds"] != [int(a["seed"])]
-            or any(a[k] != b[k] for k in ("seed", "first_sample_ms", "last_sample_ms"))):
-        raise ValueError(f"unpaired positions in {folder}")
-    end = int(a["last_sample_ms"])
+def compare_positions(tag, seat, position, base, folder):
+    end = int(position["last_sample_ms"])
     trial, changes, trial_loads = observe(folder, seat, end)
     if not changes:
         return None
-    control, _, base_loads = observe(control_folder(config), seat, end)
+    control, _, base_loads = observe(base, seat, end)
     start, change = changes[0]
     workers = cohort(control, trial, start, change)
-    row = dict(seed=a["seed"], seat=seat, policy=tag, first_sample_ms=a["first_sample_ms"], last_sample_ms=end,
+    row = dict(seed=position["seed"], seat=seat, policy=tag, first_sample_ms=position["first_sample_ms"], last_sample_ms=end,
                kept=sum(int(c["kept"]) for _, c in changes), first_ms=start, selected=int(change["n"]),
                first_kept=len(workers), followed_ms=min(300_000, end - start))
     for prefix, report, loads in (("control_", control, base_loads), ("", trial, trial_loads)):
@@ -102,11 +93,40 @@ def compare(tag, folder):
     return row
 
 
+def compare(tag, folder):
+    config = json.loads((folder / "config.json").read_text())
+    with (folder / "positions.csv").open(newline="") as stream:
+        a, b = csv.DictReader(stream)
+    source = json.loads((Path(config["source"]) / "config.json").read_text())
+    if ((a["policy"], b["policy"]) != ("control", "candidate")
+            or source["seeds"] != [int(a["seed"])]
+            or any(a[k] != b[k] for k in ("seed", "first_sample_ms", "last_sample_ms"))):
+        raise ValueError(f"unpaired positions in {folder}")
+    return compare_positions(tag, config["candidate_seat"], a, control_folder(config), folder)
+
+
+def compare_games(banks, seeds, swaps):
+    for seat, pairs in paired_positions(banks, seeds, swaps):
+        position, base = pairs["control"]
+        for tag, (_, folder) in pairs.items():
+            if tag != "control" and (row := compare_positions(tag, seat, position, base, folder)):
+                yield row
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--trial", nargs=2, action="append", required=True, metavar=("LABEL", "FOLDER"))
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--trial", nargs=2, action="append", metavar=("LABEL", "FOLDER"))
+    source.add_argument("--bank", nargs=2, action="append", metavar=("LABEL", "FOLDER"))
+    parser.add_argument("--swap", nargs=2, action="append", default=[], metavar=("LABEL", "FOLDER"))
+    parser.add_argument("--seeds", type=int, nargs="+")
     args = parser.parse_args()
-    rows = [r for label, folder in args.trial if (r := compare(label, Path(folder)))]
+    if bool(args.bank) != bool(args.seeds) or (args.swap and not args.bank):
+        parser.error("use --bank and --seeds together, optionally with --swap")
+    if args.trial:
+        rows = [r for label, folder in args.trial if (r := compare(label, Path(folder)))]
+    else:
+        rows = list(compare_games(args.bank, args.seeds, args.swap))
     if rows:
         writer = csv.DictWriter(sys.stdout, fieldnames=rows[0], lineterminator="\n")
         writer.writeheader()

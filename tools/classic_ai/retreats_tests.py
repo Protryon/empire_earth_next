@@ -2,6 +2,7 @@
 from pathlib import Path
 import sys
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pilots.recovery import retreats
@@ -12,6 +13,19 @@ def order(ms, *workers):
 
 
 class RetreatsTests(unittest.TestCase):
+    def test_full_games_follow_only_the_changed_seat_to_the_shared_cutoff(self):
+        position = dict(seed=8, first_sample_ms=1, last_sample_ms=1900)
+        pairs = dict(control=(position, "base"), trial=(position, "second"))
+        kept = dict(n="2", kept="1", x="8", y="7")
+        reports = [(dict(evacuations=[order(20, 2)]), [(20, kept)], [(50, 3, 15)]),
+                   (dict(evacuations=[order(20, 2, 3)]), [], [(50, 2, 15)])]
+        with patch.object(retreats, "paired_positions", return_value=[(2, pairs)]), \
+                patch.object(retreats, "observe", side_effect=reports) as observe:
+            row, = retreats.compare_games([], [8], [])
+        self.assertEqual([c.args for c in observe.call_args_list], [("second", 2, 1900), ("base", 2, 1900)])
+        self.assertEqual((row["seat"], row["policy"], row["followed_ms"]), (2, "trial", 1880))
+        self.assertEqual((row["control_delivered"], row["delivered"]), (0, 15))
+
     def test_cohort_requires_the_same_decisions_before_the_first_change(self):
         control = dict(evacuations=[dict(order(10, 2, 3), before_death=0), order(20, 2, 3, 5)])
         trial = dict(evacuations=[dict(order(10, 2, 3), before_death=1), order(20, 5)])

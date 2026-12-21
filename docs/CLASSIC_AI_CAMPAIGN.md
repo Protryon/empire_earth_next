@@ -20,6 +20,13 @@ The [farm assignment study](CLASSIC_FARM_JOBS.md) follows the
 the fix for counting a farmer who still carries wood, and the
 separate tests of the building queue during raids.
 
+[Repeated retreat orders](CLASSIC_RETREAT_ORDERS.md#orders-back-to-the-original-destination)
+sent 32 workers back toward their original destination after a
+brief reversal in game three. All died to Phalanxes within 26
+seconds of the third order. The [paired replays](CLASSIC_RETREAT_ORDERS.md#letting-a-worker-finish-a-move)
+follow the same citizens through the first changed order and
+track their deliveries alongside losses across the town.
+
 The [citizen militia trials](CLASSIC_MILITIA.md) follow 19
 workers who pursued one raider into tower fire. They also
 reproduce a crowded raid that exceeded the script budget

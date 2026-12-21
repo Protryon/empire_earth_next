@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 96 reconstructions matched the original script
+All 106 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -636,4 +636,109 @@ do
     rg ' p2 .* (granary\.(raid|site)|next[.]cmd build .*b=33558448|next[.]cmd gather .*first=(33555275|33558428))' "$log"
     python3 -I tools/classic_ai/supply.py "$log" --player 2 --stores
 done
+```
+
+## Repeating and reversing a retreat
+
+Follow the [save setup](CLASSIC_DANGER_SAVES.md#reproducing-the-five-positions)
+through the five verified positions. Use Bash and the same executable,
+assets and switches. Use a new directory for `policies` if you have
+already run the Granary comparison. The [schedule](../tools/classic_ai/pilots/recovery/moves.txt)
+gives the source group, seed, changed seat, requested save, time
+limit in seconds and policies. `grid` reuses three of the earlier
+saves. Two Low saves in that group predate the pursuit limit. Their
+`early` scripts preserve this difference. High always pairs the
+playtest opponent with the current second seat.
+
+```bash
+recipes=tools/classic_ai/pilots/recovery
+git show a1e5b3f441:tools/classic_ai/local_bank.py > "$runner/local_bank.py"
+python3 -I "$recipes/prepare.py" "$danger/move-policies"
+args=()
+while read -r src seed seat at end tags
+do
+    root="$danger/$src"
+    if [[ "$src" == grid ]]; then
+        root="$danger/current-saves"
+    elif [[ "$seed" == 1323416794 ]]; then
+        run_danger_save "$sim292" "$root" "$seed" "$at" "$end" || exit 1
+    else
+        python3 -I "$runner/local_duel.py" "$root/$seed" --exe "$sim292" \
+            --incumbent "$danger/current" --random-civ --seed "$seed" \
+            --seconds "$end" --verify-save-at-ms "${at}000" || exit 1
+    fi
+    prefix=
+    common=(--incumbent "$danger/current")
+    if [[ "$seed" == 1323416794 ]]; then
+        common=(--incumbent "$danger/old" --control "$danger/current")
+    elif [[ "$src" == grid ]]; then
+        prefix=early
+        common=(--incumbent "$danger/fixed")
+    fi
+    for tag in $tags
+    do
+        out="$danger/moves/$tag/$seed.$seat.$at"
+        python3 -I "$runner/local_trial.py" "$out" --source "$root/$seed" \
+            --exe "$sim292" "${common[@]}" --candidate-seat "$seat" \
+            --candidate "$danger/move-policies/$prefix$tag/classic_lua" \
+            --at-ms "${at}000" --until-seconds "$end" || exit 1
+        if [[ "$tag" == watchmove ]]; then
+            cmp "$out/ticks" "$root/$seed/resume-${at}000/ticks" || exit 1
+        fi
+        args+=(--trial "$tag" "$out")
+    done
+done < "$recipes/moves.txt"
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+    "${args[@]}" > "$danger/moves.csv"
+python3 -I "$recipes/retreats.py" "${args[@]}" > "$danger/cohorts.csv"
+cmp docs/classic_retreat_moves.csv "$danger/moves.csv"
+cmp docs/classic_retreat_cohorts.csv "$danger/cohorts.csv"
+```
+
+To extend the early 491 comparison through the later raid,
+repeat the loop with this single line as input. Give the new trials
+their own output directory. Compare the tick prefixes including
+`LOADED` with the original 6,000-second save and its two trials.
+
+```text
+extended 491 1 6000 7980 nearmove issuedmove
+```
+
+## Starting the retreat tests from Prehistoric
+
+Use the same shell and reconstructed policies as the
+[short replays](#repeating-and-reversing-a-retreat). The two
+banks share one control per seed. Keep the argument order to
+compare the [positions](classic_retreat_openings.csv) and the
+[first affected workers](classic_retreat_groups.csv) byte for byte.
+
+```bash
+root="$danger/openings"
+policies=(nearmove holdcourse)
+for n in {492..495}
+do
+    common=(--exe "$sim292" --incumbent "$danger/current" --random-civ --seed "$n" --seconds 6600)
+    python3 -I "$runner/local_duel.py" "$root/base/$n" "${common[@]}" || exit 1
+    for tag in "${policies[@]}"
+    do
+        bank="$root/bank-$tag/$n"
+        mkdir -p "$bank"
+        ln -s "$root/base/$n" "$bank/control"
+        candidate=(--candidate "$danger/move-policies/$tag/classic_lua")
+        python3 -I "$runner/local_duel.py" "$bank/candidate" "${common[@]}" \
+            "${candidate[@]}" --candidate-seat 1 || exit 1
+        python3 -I "$runner/local_duel.py" "$root/swap-$tag/$n" "${common[@]}" \
+            "${candidate[@]}" --candidate-seat 2 || exit 1
+    done
+done
+args=()
+for tag in "${policies[@]}"
+do
+    args+=(--bank "$tag" "$root/bank-$tag" --swap "$tag" "$root/swap-$tag")
+done
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+    "${args[@]}" --seeds {492..495} > "$root/positions.csv"
+python3 -I "$recipes/retreats.py" "${args[@]}" --seeds {492..495} > "$root/groups.csv"
+cmp docs/classic_retreat_openings.csv "$root/positions.csv"
+cmp docs/classic_retreat_groups.csv "$root/groups.csv"
 ```

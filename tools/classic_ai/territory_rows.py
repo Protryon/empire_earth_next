@@ -262,9 +262,8 @@ def modules(folder, seat):
     return {k.removeprefix(prefix): v for k, v in hashes.items() if k.startswith(prefix)}
 
 
-def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishing=False, supply=False):
-    """Use one cutoff per seed across all policies, even if one loses early."""
-    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing, supply=supply)
+def paired_positions(banks, seeds, swaps=()):
+    """Yield a seat and its matched positions, using one cutoff per seed across all policies."""
     roots = {label: Path(root) for label, root in banks}
     other = {label: Path(root) for label, root in swaps}
     if not roots or len(roots) != len(banks) or "" in roots or "control" in roots:
@@ -274,7 +273,6 @@ def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishin
     if len(set(seeds)) != len(seeds):
         raise ValueError("duplicate seed")
     prices = local_bank.exchange.prices()
-    rows = []
     for seed in seeds:
         games = [root / str(seed) / side for root in roots.values() for side in local_bank.POLICIES]
         games.extend(root / str(seed) for root in other.values())
@@ -308,9 +306,16 @@ def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishin
                     raise ValueError(f"mismatched return sample times on seed {seed}")
                 positions[2][label] = (reverse, second)
         for seat, pairs in positions.items():
-            for name, (row, folder) in pairs.items():
-                rows.append(describe(row, folder / "game.log", seat, name, **options))
-    return rows
+            if pairs:
+                yield seat, pairs
+
+
+def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishing=False, supply=False):
+    """Use one cutoff per seed across all policies, even if one loses early."""
+    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing, supply=supply)
+    return [describe(row, folder / "game.log", seat, name, **options)
+            for seat, pairs in paired_positions(banks, seeds, swaps)
+            for name, (row, folder) in pairs.items()]
 
 
 if __name__ == "__main__":
