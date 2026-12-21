@@ -13,6 +13,10 @@ The [instructions](CLASSIC_WORKER_TESTS.md) describe the checkpoints,
 the test patches and the resource accounting. No change to unit
 pathfinding is involved.
 
+The [validation report](CLASSIC_TERRITORY_VALIDATION.md) follows the
+shortlist across 16 separate openings and returns to six of those
+games for another 30 minutes.
+
 ## Repairs during an attack
 
 Classic considers repairs every 31 seconds. It chooses the nearest

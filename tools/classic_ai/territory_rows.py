@@ -97,20 +97,35 @@ def collect(trials):
     return [records[key] for key in sorted(records)]
 
 
-def full_games(label, root, seeds):
-    """Score the local player through the common cutoff and retain both actual outcomes."""
-    if not label or label == "control":
-        raise ValueError("choose a distinct name for the changed policy")
+def full_games(banks, seeds):
+    """Use one cutoff per seed across all policies, even if one loses early."""
+    roots = {label: Path(root) for label, root in banks}
+    if not roots or len(roots) != len(banks) or "" in roots or "control" in roots:
+        raise ValueError("choose distinct names for the changed policies")
     if len(set(seeds)) != len(seeds):
         raise ValueError("duplicate seed")
     prices = local_bank.exchange.prices()
     rows = []
     for seed in seeds:
-        base, trial = local_bank.paired(root, seed, prices)
-        if any(base[key] != trial[key] for key in ("first_sample_ms", "last_sample_ms")):
-            raise ValueError(f"mismatched sample times on seed {seed}")
-        for row, name in ((base, "control"), (trial, label)):
-            log = root / str(seed) / row["policy"] / "game.log"
+        end = min(json.loads((root / str(seed) / side / "economy.json").read_text())["last_seconds"]
+                  for root in roots.values() for side in local_bank.POLICIES)
+        reference = None
+        positions = {}
+        for label, root in roots.items():
+            base, trial = local_bank.paired(root, seed, prices, at_seconds=end)
+            if any(base[key] != trial[key] for key in ("first_sample_ms", "last_sample_ms")):
+                raise ValueError(f"mismatched sample times on seed {seed}")
+            control = root / str(seed) / "control"
+            identity = (base, json.loads((control / "config.json").read_text()),
+                        json.loads((control / "scripts/sources.json").read_text())["hashes"])
+            if reference is None:
+                reference = identity
+                positions["control"] = (base, control)
+            elif identity != reference:
+                raise ValueError(f"different controls for seed {seed}")
+            positions[label] = (trial, root / str(seed) / "candidate")
+        for name, (row, folder) in positions.items():
+            log = folder / "game.log"
             record = describe(row, log, 1, name)
             # The other game can continue long after the first defeat.
             # Keep its final state separate from the matched sample.
@@ -129,13 +144,13 @@ if __name__ == "__main__":
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--trial", action="append", nargs=2, metavar=("LABEL", "FOLDER"),
                         help="label and local_trial.py result directory, repeat for each comparison")
-    source.add_argument("--bank", nargs=2, metavar=("LABEL", "FOLDER"),
-                        help="label and local_bank.py directory containing full paired games")
+    source.add_argument("--bank", action="append", nargs=2, metavar=("LABEL", "FOLDER"),
+                        help="local_bank.py results, repeat for policies sharing the same control")
     parser.add_argument("--seeds", type=int, nargs="+", help="seeds to score with --bank")
     args = parser.parse_args()
     if bool(args.bank) != bool(args.seeds):
         parser.error("use --bank and --seeds together")
-    rows = full_games(args.bank[0], Path(args.bank[1]), args.seeds) if args.bank else collect(args.trial)
+    rows = full_games(args.bank, args.seeds) if args.bank else collect(args.trial)
     writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

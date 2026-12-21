@@ -1,0 +1,220 @@
+# Classic defense after Copper
+
+## Test design
+
+The [short trials](CLASSIC_TERRITORY.md) identified two ways to
+avoid repeated long repairs under fire and one way to place a tower
+for the miners who prompted the order. We tested each change
+separately on sixteen fresh Prehistoric starts, seeds 328 through
+343. Both players ran Classic with random civilizations, low resources
+and no cheats on Small Continental at Medium difficulty. The player
+under test started with `80fcb09bd5` and the opponent with
+`2a8b35ede9`.
+
+For each [save](classic_territory_replays.csv), one communication
+tick before the first player reached Copper, we compared a control
+reload with the uninterrupted game. All 98,101 post-save checks
+matched. The previous divergence on 336 is included. The
+[reproduction notes](CLASSIC_WORKER_TESTS.md#sixteen-independent-positions-before-copper)
+give the exact versions, commands and patches.
+
+The [positions](classic_territory_validation.csv) compare each change
+with its own control through the earlier last sample. A policy that
+ends a game sooner shortens that comparison. Results and end times
+always refer to the completed games. A time limit counts separately
+from a win or defeat. The control is on the left of each arrow.
+These sixteen pairs per change measure play from the verified save
+onward. The opening costs are outside the comparison.
+
+## Which decisions helped?
+
+| Measure through 150 minutes or defeat | Long walk | Outpost | Tower for the requesting crew |
+| --- | ---: | ---: | ---: |
+| Wins / defeats / limits | 3/4/9 → 2/4/10 | 3/4/9 → 3/3/10 | 3/4/9 → 3/3/10 |
+| Reached Bronze by the common sample | 11 → 12 | 11 → 13 | 11 → 13 |
+| Land losses | 2,339 → 2,134 | 2,364 → 1,952 | 2,365 → 1,668 |
+| Land deaths in combat | 2,093 → 1,834 | 2,118 → 1,706 | 2,119 → 1,354 |
+| Killed within 12 tiles of home | 976 → 781 | 988 → 700 | 989 → 551 |
+| Killed while moving | 1,619 → 1,433 | 1,639 → 1,366 | 1,640 → 1,072 |
+| Sum of each game's worst minute | 400 → 323 | 400 → 308 | 400 → 342 |
+| Boat losses | 250 → 221 | 255 → 262 | 256 → 252 |
+| Buildings lost | 1,005 → 934 | 1,018 → 799 | 1,036 → 833 |
+| Military losses | 2,120 → 2,229 | 2,122 → 2,202 | 2,122 → 2,241 |
+| Military exchange at resource cost | +18,535 → +27,030 | +18,535 → +28,940 | +20,725 → +12,935 |
+| Land workers left | 2,250 → 2,413 | 2,294 → 2,640 | 2,293 → 2,806 |
+| Gathering at cutoff including boats | 2,061 → 2,038 | 2,101 → 2,203 | 2,100 → 2,376 |
+| Soldiers left | 602 → 652 | 600 → 589 | 600 → 681 |
+| Raids sent | 133 → 136 | 133 → 142 | 133 → 141 |
+| Resources gathered | 1,317,123 → 1,402,455 | 1,332,122 → 1,429,232 | 1,332,136 → 1,476,765 |
+| Gathering in the last five minutes | 70,493 → 75,212 | 73,713 → 78,278 | 73,610 → 80,957 |
+| Net resource advantage | −197,404 → −101,865 | −229,245 → −97,518 | −246,337 → −77,551 |
+
+Military exchange subtracts own troop costs from the opponent's
+losses. Net advantage compares the two sides' gross collection less
+worker, military and support casualties. Remaining forces, buildings,
+resource mix and the opponent's progress matter separately.
+
+### Outpost repairs
+
+Classic skipped 611 individual repair attempts across 96 buildings.
+Of those, 448 had local threats and no local defense, 39 were
+outnumbered despite some local cover and 124 had a clear destination
+but a visible threat on the trip with nobody defending the building.
+A single wall can trigger repeated checks. Map 343 alone accounted
+for 423 postponements.
+
+Land losses fell on seven maps, stayed level on five and rose on
+four. Income rose on ten, tied on four and fell on two. Removing
+the two largest drops in land losses, 342 and 343, still leaves
+47 fewer land losses and 33,479 additional resources. Wood accounts
+for 81,049 of the full 97,110 increase. Gold fell by 973. The
+median difference in time to Bronze was zero among the eleven
+pairs that both got there. 334 and 337 reached Bronze 29 and
+36 minutes later. 333 and 343 reached it only with the rule.
+
+On 333 the control had one land worker and no army left. With
+the rule there were 142 workers and 19 soldiers. Income in the last
+five minutes went from 150 to 3,774. On 334 the remaining force
+fell from 115 to 42 and income fell by 29,267. Adding the number
+of soldiers across games hides that reversal.
+
+### The long walk alone
+
+This wider rule also applied to exposed trips to buildings within
+24 tiles of town. The win on 335 turned into a time limit. 337 fell
+before the cutoff and 343 lasted until the limit. Ten games had
+higher military losses. Its economic advantages did not justify
+extending the restriction toward town.
+
+### Tower placement
+
+Targeting the original patch cut land losses on seven maps,
+left seven unchanged and increased losses on two. The largest
+gains came from 333, 342 and 343. Excluding all three leaves
+57 additional land losses and just 3,276 more resources across
+the other 13 maps. On 331 alone, 114 additional land citizens died.
+The reduction on the collapse maps is valuable, but the average
+overstates the benefit in a typical game.
+
+There were 128 fewer lost farms and 14 fewer lost Granaries. Unlike
+the short pilots, the longer comparisons favored the new sites on
+this measure. Troop costs rose from 165,970 to 188,145. The enemy
+also spent more on lost troops, from 186,695 to 201,080. A stronger
+army at the cutoff came with a worse military exchange.
+
+The 21 targeted site selections on nine maps were each followed
+by a tower start. This measures the builder's decision. A start
+can still leave a foundation without a completed tower.
+
+On 333 we also saved during the wait for a tower. The order entered
+the queue at 2,776,902 ms. After a reload at 3,000,724 ms the
+builder still chose tile (34,71) to cover the six workers on
+resource 302. Construction started at 3,080,287 ms in both games.
+All 704 remaining communication ticks matched.
+
+### Combining the decisions
+
+`combined` applies the outpost rule, the targeted tower and the
+[land patrol correction](CLASSIC_TERRITORY.md#a-patrol-that-could-never-select-land).
+The same three wins remained. Three losses and ten limits replaced
+four losses and nine limits. Bronze was reached by the common sample
+in 13 games, up from 11. Ten reached the Dark Age, up from nine.
+
+| Sixteen Copper replays | Control | Combined |
+| --- | ---: | ---: |
+| Land losses | 2,364 | 2,030 |
+| Land deaths in combat | 2,118 | 1,747 |
+| Killed within 12 tiles of town | 988 | 607 |
+| Killed at 13 to 24 tiles | 829 | 689 |
+| Killed at 25 tiles or farther | 287 | 422 |
+| Killed while moving | 1,639 | 1,370 |
+| Sum of each game's worst minute | 400 | 342 |
+| Boat losses | 255 | 295 |
+| Buildings lost | 1,018 | 831 |
+| Military losses | 2,122 | 2,218 |
+| Military exchange at resource cost | +18,535 | +20,710 |
+| Land workers left | 2,294 | 2,829 |
+| Gathering at cutoff including boats | 2,101 | 2,459 |
+| Soldiers left | 600 | 725 |
+| Army strength | 5,777,792 | 5,172,947 |
+| Raids sent | 133 | 115 |
+| Resources gathered | 1,332,122 | 1,440,224 |
+| Gathering in the last five minutes | 73,713 | 78,788 |
+| Net resource advantage | −229,245 | −108,304 |
+
+Distance uses the rounded-down town distance at death. The log
+lacks a distance for some combat deaths. Classic postponed 471
+repairs at 150 distinct buildings. All 21 targeted tower selections
+on ten maps had a corresponding start.
+
+The combined policy kept more people alive at home while more
+died in the field. Eight maps had fewer lost land workers, three
+tied and five got worse. More soldiers remained, yet the sum of
+current hit points times attack fell by 10.5%. The AI launched
+18 fewer raids. Leaving out 333, 342 and 343 gives 132 **more**
+land losses and 8,387 fewer resources.
+Those three maps are part of the result. They explain why an
+independent comparison against the latest Classic is important.
+
+## What happened after the cutoff?
+
+The [extended games](classic_territory_extended.csv) revisit six
+maps with large changes in the state of either town. They are a
+diagnostic sample. Each run starts in Prehistoric, follows the same
+game through the original endpoint and continues to 180 minutes or
+defeat. `verified_ticks` counts the communication ticks checked
+against the first run, starting at the checkpoint for a changed
+policy. Values in this file describe each side at its own last
+observation. Use the earlier paired table for equal-time scores.
+
+On 333 the control fell at 152:02. The repair rule alone kept it
+alive until 176:43. On 343 the corresponding defeats came at
+149:55 and 172:20. Both towns reached the Dark Age and survived
+to 180 minutes with targeted towers alone. On 333 the AI had 238
+land workers and 38 soldiers against 235 and 64. On 343 it had
+159 land workers and five soldiers against 230 and 68. These
+extra 30 minutes show how misleading a town's worker count can be.
+
+| Seed | Control | Outpost repairs | Targeted towers | Combined |
+| --- | ---: | ---: | ---: | ---: |
+| 331 | 123 / 20 | 232 / 44 | 236 / 15 | 200 / 8 |
+| 333 | Lost 152:02 | Lost 176:43 | 238 / 38 | 236 / 43 |
+| 334 | 242 / 73 | 232 / 48 | 242 / 73 | 241 / 66 |
+| 340 | 240 / 53 | 242 / 28 | 239 / 34 | 241 / 48 |
+| 342 | 72 / 11 | 235 / 1 | 101 / 3 | 103 / 3 |
+| 343 | Lost 149:55 | Lost 172:20 | 159 / 5 | 201 / 16 |
+
+Each pair gives remaining land workers and soldiers at 180 minutes.
+On 340 the combined policy left 48 soldiers facing 19. On 342 only
+three remained against 97. On 333 and 343 the combined policy held
+on in Bronze. Both towns gathered fewer than 1,500 resources in
+the last five minutes. The towers alone worked better there on both
+epoch progress and late income.
+
+## Selecting the finalists
+
+The targeted tower had the best land survival, total gathering and
+net resource advantage of the three individual changes. The
+combination had more workers gathering and more soldiers at the
+cutoff, with lower army strength and fewer raids. It postponed
+471 repairs compared with 611 for the repair rule alone. We kept
+both tower strategies for the final comparison and held the
+corrected patrol code constant.
+
+A separate check of `tower_patrol` on 339 caught the one return
+order logged with targeted towers after Copper. Four soldiers went
+to (70,75) to guard workers. Across that game losses rose from 23
+to 29 land workers and fell from 181 to 177 soldiers compared with
+the tower change alone. On 329 the [full opening](classic_patrol_openings.csv)
+with the tower and patrol changes reached epoch six with 227 workers
+and 73 soldiers. The original control finished in epoch five with
+229 workers and 38 soldiers.
+
+The fresh test uses seeds 344 through 359 and starts all three games
+on each seed in Prehistoric. Both control players run the same
+Classic scripts as `80fcb09bd5`. The opponent in the second seat
+keeps those scripts throughout. Compare targeted towers and the
+corrected patrol with and without the repair rule. First check
+defeats and collapses, then worker losses, the remaining economy
+and the ability to fight. Inspect changes per map, including the
+cost of losses and raids, before choosing the default.

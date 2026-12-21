@@ -1,5 +1,30 @@
 # Classic AI campaign
 
+## Citizen defense and territory
+
+The [validation report](CLASSIC_TERRITORY_VALIDATION.md) compares
+the two decisions that helped most in the short games. One changes
+where the builder puts a requested tower. The other changes whether
+to send a repairer across exposed ground. The
+[replay instructions](CLASSIC_WORKER_TESTS.md) and
+[patches](../tools/classic_ai/pilots/territory/) include the rejected
+ideas so they can be checked against new playtests.
+
+| Question | Finding | Evidence |
+| --- | --- | --- |
+| Are excess miners the main source of deaths? | Counting arrivals eliminated 87 orders above six in two pilots. Land losses rose and most of the extra victims were withdrawing. | [Orders](CLASSIC_WORKERS.md#did-the-cap-send-miners-to-their-deaths) · [36 short comparisons](classic_worker_trials.csv) |
+| Should Classic immediately replace a lost crew? | Of 92 return orders near a visible fight, 69 ended in flight within three seconds. Blanket delays and switching workers both hurt. | [Mine observations](classic_mine_sites.csv) · [Return tests](CLASSIC_TERRITORY.md#when-to-return-to-a-mine) |
+| Does the tower reach the crew that requested it? | Two of 18 paired starts covered the resource in the control. Keeping its ID with the order raised that to ten of 11. | [Tower orders](classic_tower_orders.csv) · [Placement](CLASSIC_TERRITORY.md#following-the-crew) |
+| Should walls wait for tower coverage? | Delaying exposed Copper walls saved 45 land workers on one map and cost 46 on another. | [Wall tests](CLASSIC_TERRITORY.md#building-a-wall-outside-town) |
+| Can the next raid guard an outpost while it assembles? | Moving the reserve away from home cost 42 land citizens on the playtest setup and one raid on each pilot. | [Assembly](CLASSIC_TERRITORY.md#where-the-army-assembles) · [96 short comparisons](classic_territory_trials.csv) |
+| Do the improvements survive longer games? | Tower placement and selective repairs each reduced 150-minute defeats from four to three. The repair rule bought two towns another 22 to 25 minutes before defeat. | [16 verified saves](classic_territory_replays.csv) · [71 paired comparisons](classic_territory_validation.csv) · [Extensions](classic_territory_extended.csv) |
+
+Counts in these files refer to comparisons. The same seed and
+control appear in multiple tests. Read the cases where a rule
+hurt as well as its total before reusing it.
+
+## Earlier changes after the second playtest
+
 The [home economy and defense trials](CLASSIC_HOME_DEFENSE.md) cover the second
 playtest's scouting, mine storage, Granaries, Temples, patrols and response to
 escorted siege weapons. The Granary checks separate first plantings from
@@ -21,14 +46,13 @@ The [territory tests](CLASSIC_TERRITORY.md) compare long repair trips,
 temporary cover at mines, orders to gather wood after a withdrawal,
 and changes to evacuation routes.
 
-1. **Mine staffing.** Count miners already on their way when deciding
-   whether a patch has room. Trace where the next worker goes if that
-   patch is full. Check actual deliveries, waiting, danger on the trip
-   and losses before deciding how to handle overflow.
-2. **Replacing losses.** Measure how long a town stays below the land
-   workforce it had before a raid. Count paid replacements separately.
-   Try refilling a previously worked home mine with an idle citizen
-   after a confirmed loss. Keep track of which job the worker leaves.
+1. **Mine staffing.** The arrival cap alone failed. Follow the next
+   assignment of the displaced worker. Compare a productive local
+   alternative with travel and waiting at the original site.
+2. **Replacing losses.** The tests of priority hiring split by map.
+   A local refill after a confirmed death made no change in four
+   traces. Check the production building, its queue, a safe job at
+   the exit and the time to the replacement's first delivery.
 3. **When to return to a raided resource.** Track each attack, the
    nearby military response, tower coverage and deliveries between
    attacks. After a loss, give replacements safe work until the patch

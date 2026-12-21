@@ -1,6 +1,7 @@
 """Reject misleading duels and harvests without needing a game installation."""
 import json
 from pathlib import Path
+import shutil
 import sys
 import tempfile
 import unittest
@@ -58,7 +59,7 @@ class LocalBankTests(unittest.TestCase):
 
     def test_worker_report_preserves_common_sample_and_end_of_longer_game(self):
         with patch.object(bank.exchange, "prices", return_value=self.prices):
-            base, trial = territory_rows.full_games("new", self.root, [7])
+            base, trial = territory_rows.full_games([("new", self.root)], [7])
         self.assertEqual((base["policy"], trial["policy"]), ("control", "new"))
         self.assertEqual((base["result"], trial["result"]), ("cap", "win"))
         self.assertEqual((base["cap_sample_ms"], trial["cap_sample_ms"]), (60032, None))
@@ -71,9 +72,30 @@ class LocalBankTests(unittest.TestCase):
         log.write_text(log.read_text().replace("EE-GAME 30000 ", "EE-GAME 30010 "))
         with patch.object(bank.exchange, "prices", return_value=self.prices):
             with self.assertRaisesRegex(ValueError, "sample times"):
-                territory_rows.full_games("new", self.root, [7])
+                territory_rows.full_games([("new", self.root)], [7])
             with self.assertRaisesRegex(ValueError, "duplicate seed"):
-                territory_rows.full_games("new", self.root, [7, 7])
+                territory_rows.full_games([("new", self.root)], [7, 7])
+
+    def test_worker_report_shares_one_horizon_across_multiple_finalists(self):
+        other = self.root / "other"
+        shutil.copytree(self.root / "7", other / "7")
+        second = other / "7/candidate"
+        (second / "economy.json").write_text(json.dumps(self.meta))
+        shutil.copyfile(self.root / "7/control/report.json", second / "report.json")
+        (second / "scripts/sources.json").write_text(json.dumps(
+            dict(hashes={"classic_alt/main.lua": "another", "classic_lua/main.lua": "stock"})))
+        banks = [("second", other), ("first", self.root)]
+        with patch.object(bank.exchange, "prices", return_value=self.prices):
+            rows = territory_rows.full_games(banks, [7])
+            self.assertEqual([r["policy"] for r in rows], ["control", "second", "first"])
+            self.assertEqual({r["last_sample_ms"] for r in rows}, {30000})
+            self.assertEqual([r["cap_sample_ms"] for r in rows], [60032, 60032, None])
+            with self.assertRaisesRegex(ValueError, "distinct"):
+                territory_rows.full_games(banks * 2, [7])
+            (other / "7/control/scripts/sources.json").write_text(json.dumps(
+                dict(hashes={"classic_alt/main.lua": "changed", "classic_lua/main.lua": "stock"})))
+            with self.assertRaisesRegex(ValueError, "different controls"):
+                territory_rows.full_games(banks, [7])
 
     def test_building_losses_reconcile_with_each_seat_at_the_shared_sample(self):
         log = self.trial / "game.log"

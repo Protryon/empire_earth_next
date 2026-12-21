@@ -484,6 +484,10 @@ if [[ "$seed" == 329 || "$seed" == 340 || "$seed" == 341 ]]
 then
     run_worker_trial copper-outpost_patrol "$end" outpost_trial land_patrol
 fi
+if [[ "$seed" == 339 ]]
+then
+    run_worker_trial copper-tower_patrol "$end" guard_request land_patrol
+fi
 ```
 
 The verified branch is at `resume-$at`. Do not use the shorter
@@ -497,7 +501,8 @@ the uninterrupted run made with the same software.
 For [the patrol openings](classic_patrol_openings.csv) use 329 and
 332 with the setup above. Keep `105baf42b0` and change the overlay
 before starting. Use `land_patrol` on its own, then with
-`outpost_trial`, and play to 9,000 seconds. The `equal_ticks`
+`outpost_trial`, and play to 9,000 seconds. On 329 also try
+`guard_request land_patrol`. The `equal_ticks`
 column counts consecutive matching communication ticks against the
 original uninterrupted control. The control column gives the number
 of ticks available. When comparing to an uninterrupted game with a
@@ -530,3 +535,79 @@ of any game reaching its own time limit. They stay empty on a win
 or loss. The final result and epoch timestamps cover the complete
 game, so use `epoch` at the shared sample to count towns reaching
 Bronze by the cutoff.
+
+### Longer games and independent openings
+
+Prepare fresh overlays from the same `base`. Use the extracted
+`scripts` for all the runs and the reporting tools from the current
+checkout to read the results. Reduce `--jobs` to fit local resources.
+
+```bash
+prepare_classic_variant() {
+    local dir="$trial/$1" patch
+    shift
+    mkdir "$dir"
+    cp -R "$base" "$dir/classic_lua"
+    for patch in "$@"
+    do
+        (cd "$dir" && git apply --whitespace=error "$patches/$patch.patch")
+    done
+}
+prepare_classic_variant outpost outpost_trial
+prepare_classic_variant guard_request guard_request
+prepare_classic_variant tower_patrol guard_request land_patrol
+prepare_classic_variant combined outpost_trial guard_request land_patrol
+```
+
+For the [six extended games](classic_territory_extended.csv) keep
+the `105baf42b0` build and the original opponent in seat two. The
+campaign ran the control once per seed and reused it across pairs.
+The following equivalent commands repeat it for each pair.
+
+```bash
+for name in outpost guard_request combined
+do
+    python3 -I "$scripts/local_bank.py" "$trial/extended-$name" \
+        --exe "$exe" --incumbent "$opponent" --control "$base" \
+        --candidate "$trial/$name/classic_lua" --random-civ \
+        --seconds 10800 --seeds 331 333 334 340 342 343 --jobs 6
+done
+```
+
+Compare the original 150-minute control's ticks with the extended
+control. For each changed policy compare from the original checkpoint
+through the last tick of its 150-minute trial. Use `copper.compare`
+to skip the input counter. The extension table uses the last regular
+sample in each player's `game.log`, including any game that ended
+early. Subtract `boats` from `citizens` for workers. The final five
+minutes sum the `got` entries after the sample nearest that boundary.
+
+For the following two checks set `exe` to the `33962617ba` release.
+Our Linux binary had SHA-256
+`a19d871c1594c8e66af60fa8949e5688fe8323eddf21e0c4bcf2442e539e8ed4`.
+First, save between the tower request and construction on 333.
+
+```bash
+python3 -I "$scripts/local_duel.py" "$trial/queued-tower" \
+    --exe "$exe" --incumbent "$opponent" --candidate "$trial/combined/classic_lua" \
+    --seed 333 --random-civ --seconds 3600 --verify-save-at-ms 3000000
+grep 'p1 .*tower.guard target=302 ' "$trial/queued-tower"/{,resume-3000000/}game.log
+```
+
+Then give **both** control players the `80fcb09bd5` scripts and
+change seat one only. Every game starts in Prehistoric. The three
+policies share a cutoff on each seed. The report rejects mismatched
+controls and checks the settings, opponents and civilizations.
+
+```bash
+for name in tower_patrol combined
+do
+    python3 -I "$scripts/local_bank.py" "$trial/holdout-$name" \
+        --exe "$exe" --incumbent "$base" --candidate "$trial/$name/classic_lua" \
+        --seeds {344..359} --seconds 9000 --jobs 16 --random-civ
+done
+python3 -I tools/classic_ai/territory_rows.py \
+    --bank tower_patrol "$trial/holdout-tower_patrol" \
+    --bank combined "$trial/holdout-combined" --seeds {344..359} \
+    > "$trial/holdout.csv"
+```
