@@ -1,0 +1,89 @@
+"""Verify the joins between the combat log, command receipts and order probes."""
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from worker_orders import order_summary
+
+
+def event(ms, text, seat=1):
+    return f"EE-AI {ms} p{seat} {text} | f=1 w=2 s=3 g=4 i=5"
+
+
+def command(ms, action, worker, target, n=1, result="ok"):
+    return event(ms, f"next next.cmd {action} n={n} a={target} b=9 ids=dd first={worker} result={result}")
+
+
+def hit(ms, victim):
+    return event(ms, f"combat hit source=91 victim={victim} owner=1 x=3 y=4 hp=4", 2)
+
+
+def probe(ms, record):
+    return event(ms, "- next.print J." + record)
+
+
+DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2:spear:s now=move hit=5000")
+
+
+class OrderTests(unittest.TestCase):
+    def test_normal_log_counts_each_accepted_repair_inside_the_window(self):
+        report = order_summary([
+            hit(0, 123), command(5, "repair", 2, 123), command(12345, "repair", 2, 123),
+            command(9999, "repair", 3, 123, result="failed"), command(30000, "repair", 4, 123),
+            hit(70000, 2), DEATH,
+        ], 1)
+        self.assertEqual(report["repairs_by_target"], {123: 2})
+        self.assertEqual((report["workers_sent"], report["linked"]), (1, 1))
+        self.assertEqual(report["died_after_repair_order"], 1)
+        self.assertEqual(report["contact_within_minute"], 1)
+        self.assertNotIn("mining", report)
+
+    def test_ambiguous_tile_needs_victim_and_killer_evidence(self):
+        lines = [hit(70000, 2), hit(70000, 3), DEATH]
+        self.assertEqual(order_summary(lines, 1)["linked"], 0)
+        self.assertEqual(order_summary(lines + [probe(70228, "death id=3 killer=0")], 1)["linked"], 0)
+        self.assertEqual(order_summary(lines + [probe(70228, "death id=3 killer=91")], 1)["linked"], 1)
+        self.assertEqual(order_summary(lines + [probe(70251, "death id=3 killer=91")], 1)["linked"], 0)
+
+    def test_first_hit_and_last_order_can_be_different(self):
+        lines = [
+            probe(63000, "walk id=1 target=99"),
+            probe(63000, "gather id=3 target=99 res=gold seen=5"),
+            probe(63000, "cover id=3 target=99 guard=0,2,0 home=0,0,5 trip=1,1,6"),
+            event(64000, "- deposit unit=3 cls=32 res=6 carried=15 amount=15"),
+            probe(66000, "flee x=5 y=9 ids=6,3"), command(66000, "move", 6, 5, n=2),
+            event(66500, "- deposit unit=3 cls=32 res=5 carried=15 amount=19"),
+            hit(70000, 3), DEATH, probe(70228, "death id=3 killer=91"),
+        ]
+        result = order_summary(lines, 1)
+        self.assertEqual(result["before_contact"], {"gold": 1})
+        self.assertEqual(result["moving_after_flee"], 1)
+        mining = result["mining"]
+        self.assertEqual((mining["orders"], mining["fled_within_3s"], mining["credited"]), (1, 1, 0))
+        self.assertEqual((mining["most_reserved"], mining["above_six"]), (7, 1))
+        self.assertEqual(result["enemy_near_route"], mining)
+        self.assertEqual(order_summary(lines, 1, capacity_patch=True)["mining"]["above_six"], 0)
+
+    def test_ordinary_assignment_displaces_repair_and_unknown_credit_stays_unknown(self):
+        lines = [hit(0, 123), command(5, "repair", 2, 123), command(6000, "gather", 2, 12),
+                 probe(6000, "gather id=2 target=12 res=stone seen=1"), hit(70000, 2), DEATH]
+        summary = order_summary(lines, 1)
+        self.assertEqual(summary["died_after_repair_order"], 0)
+        self.assertIsNone(summary["mining"]["without_delivery"])
+        self.assertEqual(order_summary(lines + [event(12000, "- deposit unit=2 res=4 amount=19")], 1)
+                         ["mining"]["credited"], 19)
+
+    def test_group_must_be_complete_and_accepted(self):
+        group = probe(7, "flee x=5 y=9 ids=1,3")
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            order_summary([group], 1)
+        with self.assertRaisesRegex(ValueError, "disagree"):
+            order_summary([group, command(7, "move", 1, 5)], 1)
+        ignored = command(7, "move", 1, 5, 2, result="refused")
+        result = order_summary([group, ignored, hit(70000, 3), DEATH], 1)
+        self.assertEqual(result["moving_after_flee"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,28 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -378,6 +378,16 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
++local function wait_at_wall(view,memory,b,distance)
++    if view.epoch<2 or memory.t.deathmatch or not view.town_x or view.town_x<0
++        or not (b.type:find("^b_wall_") or b.type:find("^b_gate_")) then return false end
++    if R.d2(view.town_x,view.town_y,b.x,b.y) > 24*24 and distance > 8*8 then
++        print(string.format("classic_lua wall.wait b=%d type=%s at=%d,%d dist2=%d",b.id,b.type,b.x,b.y,distance))
++        return true
++    end
++    return false
++end
++
+ local function repair_buildings(view, memory)
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -408,7 +418,7 @@
+                 best, bd, bk = w, dd, k
+             end
+         end
+-        if best ~= nil then
++        if best ~= nil and not wait_at_wall(view,memory,b,bd) then
+             table.remove(workers, bk)
+             ai.repair({best.id}, b.id)
+         end

@@ -1,0 +1,11 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -621,7 +621,7 @@
+         end
+     end
+     local deficit = um.restore - land - paid
+-    if deficit <= 0 or paid > 0 or free < 1 or M.can_afford(view,memory,price,1,class) then
++    if deficit < 6 or paid > 0 or free < 1 or M.can_afford(view,memory,price,1,class) then
+         um.stalled = nil
+         return 0
+     end
