@@ -455,6 +455,27 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(after_unknown["same_destination"], 0)
         self.assertEqual((known["same_destination"], known["same_before_death"]), (1, 1))
 
+    def test_turnback_needs_three_consecutive_withdrawals_to_alternating_tiles(self):
+        def moves(first=1000, middle=13000, end=25000, y=9, gap=()):
+            lines = [
+                event(first, "- next.print classic_lua militia run citizens=1"),
+                command(first, "move", 3, 21),
+                *gap,
+                command(middle, "move", 3, 42),
+                event(middle, "- next.print classic_lua flee n=1 zones=1"),
+                event(end, "- next.print classic_lua militia run citizens=1"),
+                command(end, "move", 3, 21).replace("b=9", f"b={y}"),
+            ]
+            return order_summary(lines, 1, include_evacuations=True)["evacuations"][-1]
+
+        self.assertEqual(moves()["turnbacks"], [
+            dict(worker=3, first_ms=1000, first_reason="militia", via_ms=13000,
+                 via_reason="danger_zone", via_x=42, via_y=9)
+        ])
+        for invalid in (moves(first=999), moves(end=25001), moves(y=10),
+                        moves(gap=[command(4000, "gather", 3, 21)])):
+            self.assertEqual(invalid["turnbacks"], [])
+
     def test_quick_recalls_include_survivors_and_check_hits_and_deliveries_by_worker(self):
         events = [
             command(100, "gather", 1, 7), command(100, "gather", 3, 8), hit(100, 3),

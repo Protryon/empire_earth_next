@@ -56,6 +56,75 @@ An intervening militia move with a missing roster breaks the chain.
   move can give each worker a different individual goal. The
   receipt alone cannot tell us who was still following that goal.
 
+## Orders back to the original destination
+
+In `turnbacks` the same worker has three consecutive accepted
+withdrawals to A, B, then A, with no more than 12 seconds between
+each pair. A and B must differ. The third is a militia order. Use
+`first_ms`, `via_ms`, `via_x` and `via_y` with the final order's
+timestamp and coordinates. The intermediate move might come from
+a danger or tower recall.
+
+There were 34 such sequences from Copper in game three.
+All alternated between the distant drop at (47,52) and home at
+(52,24). The first and third orders were at most 14 seconds apart.
+Two workers did this twice. Count each citizen at the first
+occurrence.
+
+| Third order | First occurrence for | Raiders | Soldiers available to militia | Contact after order | Last death within |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 83:14.635 | 5 | 22 | 0 | 3 | 23.450 s |
+| 83:30.135 | 10 | 20 | 0 | 9 | 24.025 s |
+| 84:32.385 | 7 | 36 | 1 | 6 | 21.500 s |
+| 84:57.385 | 10 | 35 | 0 | 9 | 25.075 s |
+
+All 32 died while moving. All 32 kills went to the player's
+Phalanxes. Twenty of them appear in the [79 casualties](CLASSIC_GAME_3.md#who-actually-withdrew)
+linked to the outpost as the last order before contact. Another
+order could follow the third one. The first recorded contact for
+four workers was earlier and one was simultaneous. The AI had
+at most one available soldier in each of these four decisions.
+
+The [militia](../data/ai/classic_lua/militia.lua) can switch between
+these destinations as successive hits fall on different sides of
+the twelve-tile home boundary. In the absence of a suitable tower,
+it tries town after a hit outside that boundary and the farthest
+completed drop after a hit inside. The playtest log lacks some hit
+coordinates, so the exact reason for each switch is uncertain.
+
+Run this against the player's log only. It keeps the deaths and
+orders in memory and prints the total for each group.
+
+```bash
+python3 -I - ~/game-3.log <<'PY'
+import sys
+from collections import Counter
+sys.path.insert(0, "tools/classic_ai")
+import worker_orders as w
+
+report = w.order_summary(w.game_log.path_lines(sys.argv[1]), 2, include_evacuations=True, per_death=True)
+dead = {r["worker"]: r for r in report["casualties"]}
+first, counts = set(), Counter()
+for row in report["evacuations"]:
+    t = row["ms"]
+    if t < 2880009:
+        continue
+    for change in row.get("turnbacks", []):
+        counts["sequences"] += 1
+        worker = change["worker"]
+        assert (row["x"], row["y"], change["via_x"], change["via_y"]) == (47, 52, 52, 24)
+        if worker in first:
+            continue
+        first.add(worker)
+        loss = dead[worker]
+        assert loss["killer"] == "1:inf04_phalanx:s" and loss["now"] == "move"
+        assert 0 <= loss["ms"] - t <= 25075 and t - change["first_ms"] <= 14000
+        counts[t] += 1
+        counts["later_contact"] += loss["contact_ms"] > t
+print(len(first), counts)
+PY
+```
+
 ## Counting from Copper onward
 
 Use the [16 controls](CLASSIC_SUPPLY_TESTS.md#full-validation-of-the-militia)

@@ -126,6 +126,12 @@ within 12 seconds and 178 changed it. Among the 146 on-map combat
 deaths from that sample onward, 73 workers had a repeat as their
 last recorded command before contact.
 
+The [order history](CLASSIC_RETREAT_ORDERS.md#orders-back-to-the-original-destination)
+also identifies 32 workers sent to the outpost, home and back
+toward the outpost in at most 14 seconds. All 32 died to Phalanxes
+while moving. At the time there were 20 to 36 raiders in range and
+at most one soldier available for a militia response.
+
 ## Why the economy failed before the last evacuation
 
 Classic committed to the Bronze reserve at 54:15, paid at 74:24

@@ -106,20 +106,31 @@ def command_name(order):
 def repeat_destinations(row, commands, order, members, last_unknown):
     """Compare each worker's last accepted order, even if the new group differs."""
     same = []
+    turnbacks = []
     redirected = 0
     for worker in members:
-        if not commands[worker]:
+        history = commands[worker]
+        if not history:
             continue
-        previous = commands[worker][-1][1]
+        previous = history[-1][1]
         # An intervening militia move without a roster could include this worker.
         if previous.ms <= last_unknown or not previous.withdrawal or order.ms - previous.ms > REPEAT_MS:
             continue
         if (previous.a, previous.b) == (order.a, order.b):
             same.append(worker)
-        else:
-            redirected += 1
+            continue
+        redirected += 1
+        # Three consecutive withdrawals to A, B, A establish a change
+        # in requested destinations. They don't show the path travelled.
+        if len(history) > 1:
+            first = history[-2][1]
+            if (first.ms > last_unknown and first.withdrawal and previous.ms - first.ms <= REPEAT_MS
+                    and (first.a, first.b) == (order.a, order.b)):
+                turnbacks.append(dict(worker=worker, first_ms=first.ms, first_reason=first.withdrawal,
+                                      via_ms=previous.ms, via_reason=previous.withdrawal,
+                                      via_x=previous.a, via_y=previous.b))
     row.update(workers=members, same_destination=len(same), redirected=redirected,
-               same_before_contact=0, same_before_death=0)
+               turnbacks=turnbacks, same_before_contact=0, same_before_death=0)
     return same
 
 
