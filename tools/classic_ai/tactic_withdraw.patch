@@ -1,6 +1,6 @@
 --- a/classic_lua/army.lua
 +++ b/classic_lua/army.lua
-@@ -4374,6 +4374,70 @@
+@@ -4374,5 +4374,69 @@
      end
      -- (at most GROUPS_A_STEP groups a step, in turn: lib.groups' step_max; a deathmatch's groups passed the step's
      -- instruction budget)
@@ -70,4 +70,3 @@
 +    end
      a.step_max = GROUPS_A_STEP
      a.step_used_k = GROUPS_USED_K
-     G.step(view, a, U.tree_work(view))
