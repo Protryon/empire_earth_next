@@ -144,3 +144,98 @@ for _, ids in ipairs({{}, {2}, {2, 5, 3, 9, 2}, {1, 2, 3, 4, 5, 6}}) do
         assert(table.concat(actual.lists[key], ",") == table.concat(list, ","))
     end
 end
+
+-- A dense town under attack. Use the real resource lists so an untouched
+-- worker must keep both the job and the reservation on its patch.
+package.loaded["classic_lua.resource"] = resources
+resources.unit = ai.unit
+M = dofile("data/ai/classic_lua/militia.lua")
+local attackers, moves, screen
+ai.seen = function() return attackers end
+ai.units = function(q)
+    if q.category == "citizen" then return residents end
+    if q.category == "soldier" then return {900} end
+    return {901}
+end
+ai.can_hurt = function() return true end
+ai.reach = function() return true end
+ai.attack = function(ids, target)
+    assert(#ids == 1 and ids[1] == 900 and target == 501)
+    screen = screen + 1
+    return "ok", nil, 1
+end
+ai.move = function(ids, x, y, options)
+    assert(#ids > 0 and options.forced and x == 36 and y == 20)
+    moves[#moves + 1] = table.concat(ids, ",")
+end
+
+local function raid(count, epoch, deathmatch, builder, foes)
+    local memory = start()
+    memory.town_x, memory.town_y = 36, 20
+    memory.cp, memory.t.deathmatch = {epoch=epoch}, deathmatch
+    memory.rm = nil
+    local rm = resources.state(memory)
+    rm.mine_orders = {}
+    residents, attackers, moves, screen = {}, {}, {}, 0
+    for id = 1, count do
+        units[id] = {id=id, player=2, x=26, y=20, category="citizen", action="gather", hp=100, attack=1}
+        residents[id], rm.lists.iron[id], rm.mine_orders[id] = id, id, true
+    end
+    units[1].x = 20
+    units[2].x = 17                         -- three tiles from melee
+    units[3].x, units[3].y = 20, 18         -- seven from a five-tile bow
+    units[4].x = 24                         -- four from the hit, outside weapon reach
+    units[5].x = 25
+    if builder then
+        units[1].action = "build"
+        units[2].inside, units[3].inside = 99, 99
+    end
+    for i = 1, foes or 5 do
+        local id = 500 + i
+        attackers[i] = id
+        units[id] = {id=id, player=3, x=14, y=20, category="soldier", hp=1000, attack=100}
+    end
+    units[502].x, units[502].y, units[502].range = 20, 11, 500
+    units[900] = {id=900, player=2, x=30, y=20, category="soldier", hp=100, attack=1}
+    M.on_events(memory, {{kind="attacked", unit=1, attacker=501}}, 1000)
+    assert(screen == 1 and memory.militia.fight[900] == 13000)
+    return memory
+end
+
+local dense = raid(20, 2)
+assert(#moves == 1 and moves[1] == "1,2,3")
+assert(dense.militia.home_evacuation == 1000 and not dense.militia.retreat[4])
+assert(table.concat(dense.rm.lists.idle, ",") == "1,2,3")
+assert(not dense.rm.mine_orders[3] and dense.rm.mine_orders[4])
+assert(resources.danger_at(dense, 30, 20) and not resources.danger_at(dense, 31, 20))
+M.flee({time=2000, town_x=36, town_y=20}, dense)
+assert(#moves == 2 and moves[2] == "4")
+assert(not dense.rm.mine_orders[4] and dense.rm.mine_orders[5])
+-- Old saves have no explicit radius. Overlapping zones still apply.
+table.insert(dense.rm.danger, {x=17, y=20, t=1000})
+M.flee({time=3000, town_x=36, town_y=20}, dense)
+assert(#moves == 3 and moves[3] == "5")
+
+local empty = raid(23, 2, false, true)
+assert(#moves == 0 and not empty.militia.retreat)
+assert(empty.militia.home_evacuation == 1000 and resources.danger_at(empty, 20, 20))
+for _, args in ipairs({{19, 2}, {20, 1}, {20, 2, true}, {201, 2, false, false, 60}}) do
+    local all = raid(table.unpack(args))
+    assert(#moves == 1 and moves[1] == table.concat(residents, ","))
+    assert(not all.rm.danger[1].flee_radius2)
+end
+
+-- A boat hit near town can recall land gatherers even without a militia order.
+local function naval_zone(x, epoch, deathmatch)
+    local memory = start()
+    memory.town_x, memory.town_y = 36, 20
+    memory.cp, memory.t.deathmatch = {epoch=epoch}, deathmatch
+    memory.t.personality.naval_flee = true
+    units[901] = {id=901, player=2, x=x, y=20, category="boat"}
+    units[902] = {id=902, player=3, x=x, y=15, category="ship"}
+    M.on_events(memory, {{kind="attacked", unit=901, attacker=902}}, 1000)
+    return memory.rm.danger[1].flee_radius2
+end
+assert(naval_zone(28, 2) == 16)
+assert(not naval_zone(27, 2) and not naval_zone(28, 1) and not naval_zone(28, 2, true))
+print("Classic targeted withdrawals passed")

@@ -14,6 +14,7 @@ local MILITIA_MS = 4000
 -- only recall them if the defenders have a decisive advantage.
 local HOLD_MS, RECALL_MS, RECALL_K = 2 * MILITIA_MS, 3 * MILITIA_MS, 2250
 local FLEE_RANGE, DANGER_RANGE, HOME_RANGE, MAX_RAIDERS, DEFENDERS = 8, 10, 12, 2, 4
+local LARGE_GROUP, LOCAL_FLEE_RANGE, MAX_RANGE_CHECKS = 20, 4, 12000
 local NAVAL_RANGE = 12   -- kNavalFleeRange
 
 local function near(u, x, y, r)
@@ -44,10 +45,13 @@ local function retreat(memory, ids, x, y, time)
     ai.move(ids, x, y, {forced = true})
 end
 
-local function add_zone(memory, x, y, time)
+-- The economy still avoids new jobs within ten tiles. A smaller recall
+-- radius lets nearby workers continue jobs outside the immediate fight.
+local function add_zone(memory, x, y, time, local_only)
     local rm = R.state(memory)
     rm.danger = rm.danger or {}
-    rm.danger[#rm.danger + 1] = {x = x, y = y, t = time}
+    rm.danger[#rm.danger + 1] = {x = x, y = y, t = time,
+        flee_radius2 = local_only and LOCAL_FLEE_RANGE * LOCAL_FLEE_RANGE or nil}
 end
 
 local function remote_raid(memory, victim)
@@ -99,6 +103,20 @@ local function cover_retreat(mi, time, soldiers, raiders, x, y)
     mi.fight = mi.fight or {}
     for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
     print(string.format("classic_lua militia.screen sent=%d at=%d,%d raiders=%d", n, x, y, #raiders))
+end
+
+-- Allow two tiles beyond weapon range for movement and unit footprints,
+-- with at least three tiles for melee. Range is in hundredths of a tile.
+local function exposed(c, raiders)
+    for _, r in ipairs(raiders) do
+        local reach = math.max(3, 2 + (r.range or 0) / 100)
+        if near(c, r.x, r.y, reach) then return true end
+    end
+    return false
+end
+
+local function targeted_retreat(memory)
+    return memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch
 end
 
 -- EECPRMMilitia: the citizens within 10 tiles and the soldiers within 30 not attacking (and the built towers within
@@ -280,6 +298,21 @@ local function militia(memory, victim, attacker_player, time)
                 hx = nil
             end
         end
+        -- If a raid reaches a busy town, the ten-tile search can include
+        -- most of the economy. Keep the original count for the army alert.
+        -- Fall back to the group order in battles too large to check each
+        -- worker against each raider within the script instruction budget.
+        local nearby = #citizens
+        local targeted = hx ~= nil and nearby >= LARGE_GROUP and nearby * #raiders <= MAX_RANGE_CHECKS
+            and targeted_retreat(memory)
+        if targeted then
+            local pull = {}
+            for _, c in ipairs(citizens) do
+                if c.id == victim.id or exposed(c, raiders) then pull[#pull + 1] = c end
+            end
+            citizens = pull
+            print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #pull))
+        end
         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,
             #soldiers, #raiders, rhp * rat > 0 and full_strength / (1000 * rhp * rat) or 0, tower ~= nil and 1 or 0))
         if hx ~= nil and #citizens > 0 then
@@ -289,13 +322,15 @@ local function militia(memory, victim, attacker_player, time)
             end
             R.add_idle_batch(rm, ids)
             retreat(memory, ids, hx, hy, time)
-            add_zone(memory, x, y, time)
+        end
+        if hx ~= nil and nearby > 0 then
+            add_zone(memory, x, y, time, targeted)
             -- A raid on the town edge can disappear from the town
             -- threat estimate while workers are still withdrawing.
-            if army_only and not remote and #ids > DEFENDERS and #raiders > DEFENDERS and #raiders > #soldiers then
+            if army_only and not remote and nearby > DEFENDERS and #raiders > DEFENDERS and #raiders > #soldiers then
                 mi.home_evacuation = time
                 print(string.format("classic_lua militia.evacuate at=%d,%d workers=%d soldiers=%d raiders=%d",
-                    x, y, #ids, #soldiers, #raiders))
+                    x, y, #citizens, #soldiers, #raiders))
             end
         end
     end
@@ -575,7 +610,11 @@ function M.on_events(memory, events, time)
                     end
                 end
                 if left then
-                    add_zone(memory, v.x, v.y, time)
+                    -- If home itself is in the danger zone, the wider
+                    -- recall can repeatedly send the whole town back.
+                    local at_home = targeted_retreat(memory) and memory.town_x and memory.town_x >= 0
+                        and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
+                    add_zone(memory, v.x, v.y, time, at_home)
                 end
             end
             if v ~= nil and a ~= nil and v.category == "citizen" and a.player ~= nil and a.player > 0
@@ -607,7 +646,8 @@ local function tower_gone(memory, t)
     return true
 end
 
--- EECPRMFleeRaids: the gatherers within 8 tiles of a danger zone (30 s) go home and onto the idle list
+-- EECPRMFleeRaids: recall gatherers for 30 s. Older saves and ordinary
+-- raids use the original eight tiles. Local recalls use four.
 function M.flee(view, memory)
     local rm = R.state(memory)
     -- Apply the same tower memory to existing work orders. A safe destination
@@ -681,7 +721,7 @@ function M.flee(view, memory)
             local u = ai.unit(id)
             if u ~= nil and u.category == "citizen" and u.inside == nil then
                 for _, z in ipairs(rm.danger) do
-                    if R.d2(u.x, u.y, z.x, z.y) <= FLEE_RANGE * FLEE_RANGE then
+                    if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
                         run[#run + 1] = id
                         break
                     end
