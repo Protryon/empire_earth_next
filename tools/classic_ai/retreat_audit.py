@@ -83,6 +83,20 @@ def orders(lines, player):
         yield ms, (int(receipt["a"]), int(receipt["b"])), roster
 
 
+def repeat_kind(last, ms, goal, x, y, action):
+    """Compare issued directions from the current tile, not the path walked."""
+    if last is None or ms - last[0] > WINDOW_MS:
+        return None
+    if action != "move":
+        return "other_action"
+    old = last[1]
+    if old == goal:
+        return "same_goal"
+    if (old[0] - x) * (goal[0] - x) + (old[1] - y) * (goal[1] - y) < 0:
+        return "reversal"
+    return "redirected"
+
+
 def summarize(moves, details=False, *, after_ms=None, until_ms=None):
     """Count orders in (after_ms, until_ms], keeping prior movement history."""
     previous, affected, rows = {}, set(), []
@@ -97,20 +111,17 @@ def summarize(moves, details=False, *, after_ms=None, until_ms=None):
         counts["workers"] += len(roster)
         turns = 0
         for unit, (x, y, action) in roster.items():
-            last = previous.get(unit)
+            change = repeat_kind(previous.get(unit), ms, goal, x, y, action)
             previous[unit] = ms, goal
-            if last is None or ms - last[0] > WINDOW_MS:
+            if change is None:
                 continue
             counts["repeated"] += 1
-            if action != "move":
+            if change == "other_action":
                 continue
             counts["moving"] += 1
-            old = last[1]
-            if old == goal:
+            if change == "same_goal":
                 counts["same_goal"] += 1
-            # Compare directions from the worker's current tile. We only
-            # know issued goals, not the actual route between two orders.
-            elif (old[0] - x) * (goal[0] - x) + (old[1] - y) * (goal[1] - y) < 0:
+            elif change == "reversal":
                 turns += 1
                 affected.add(unit)
         counts["reversals"] += turns

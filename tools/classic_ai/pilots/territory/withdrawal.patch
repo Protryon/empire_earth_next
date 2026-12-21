@@ -1,0 +1,29 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -289,6 +289,26 @@
+             end
+             R.add_idle_batch(rm, ids)
+             retreat(memory, ids, hx, hy, time)
++            -- Observe only the units already selected by the militia.
++            -- Keep each fragment within the game's print limit.
++            for i = 1, #citizens, 8 do
++                local part = {}
++                for j = i, math.min(i + 7, #citizens) do
++                    local c = citizens[j]
++                    part[#part + 1] = string.format("%d:%d:%d:%s", c.id, c.x, c.y, c.action)
++                end
++                print(string.format("classic_lua militia.path victim=%d vx=%d vy=%d x=%d y=%d count=%d start=%d units=%s",
++                    victim.id, x, y, hx, hy, #citizens, i, table.concat(part, ",")))
++            end
++            for i = 1, #raiders, 8 do
++                local part = {}
++                for j = i, math.min(i + 7, #raiders) do
++                    local r = raiders[j]
++                    part[#part + 1] = string.format("%d:%d:%d:%d", r.id, r.x, r.y, r.range or 0)
++                end
++                print(string.format("classic_lua militia.foes count=%d start=%d units=%s",
++                    #raiders, i, table.concat(part, ",")))
++            end
+             add_zone(memory, x, y, time)
+             -- A raid on the town edge can disappear from the town
+             -- threat estimate while workers are still withdrawing.

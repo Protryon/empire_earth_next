@@ -118,6 +118,46 @@ attacker can survive in that record. We count all off-map removals
 separately. They still cost a replacement. A missing town distance
 alone does not indicate a garrison.
 
+### Were workers sent through the raiders?
+
+On the four short controls, **180 of 187** moving workers with
+a final militia retreat were already close to a raider when that
+order went out. We checked the [worker and raider positions](classic_withdrawal_routes.csv)
+at the time of the decision. We drew a circle around each raider
+using its attack range plus one tile, with a minimum radius of two
+tiles. We checked the worker's tile first, then the destination,
+then the straight line between them.
+
+| Militia orders in the four controls | Already close | Only destination close | Crossed a circle with both ends clear | Clear | Reversed direction |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| All 13,427 worker assignments | 4,646 | 67 | 907 | 7,807 | 1,281 |
+| Last order before the first recorded hit, 120 victims | 92 | 0 | 11 | 17 | 13 |
+| Last order for 187 victims moving at death | 180 | 0 | 1 | 6 | 21 |
+| Of those 187, order preceded the first hit | 12 | 0 | 1 | 5 | 1 |
+
+Each withdrawal can move many workers. The 338 group orders include
+7,128 repeat assignments within eight seconds. The last column
+overlaps the others and uses the [earlier definition of a reversal](CLASSIC_RETREATS.md#when-classic-sent-the-same-workers-back).
+Of the 21 final reversals, 13 occurred on 320 and six on 1627443.
+On the separate longer test on 333, 169 of 172 moving victims
+with a final militia retreat were already close to a raider. Thirteen
+of those 172 orders reversed direction.
+
+The earlier order matters. Of the **11 possible crossings before
+contact** on 320 and 325, eight workers received a later militia
+withdrawal and two died fighting. On 320 worker 16777416 was
+gathering at (46,63) when a group of 51 was sent to (41,79).
+Five raiders stood between rows 66 and 69. The worker took its
+first hit 4.2 seconds later, received the same destination again
+and died at (45,64) less than two seconds later.
+
+The remaining worker on 325 got the order **52 seconds** before
+the first hit. The probe sees only the raiders that triggered the
+militia decision. It cannot reconstruct the actual walk, advancing
+enemies, congestion or the effect of staying put. In both
+[evacuation trials](CLASSIC_TERRITORY.md#withdrawing-large-groups)
+the sum of the four worst minutes increased.
+
 ## When a seventh miner is sent
 
 The engine reports a worker's current gather goal. A worker on the way

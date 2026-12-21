@@ -675,6 +675,49 @@ The [pilot](classic_territory_trials.csv) and
 campaign can still include these removals among unlocated kills.
 Worker losses and resource costs use the full number of removals.
 
+### Checking militia destinations
+
+With the same five setups and `log` from above, apply the
+`withdrawal` probe last. It prints the ordered group, its goal
+and the positions and ranges of raiders seen by the militia.
+
+```bash
+if [[ "$seed" == 333 ]]
+then
+    run_worker_trial exposed_moves "$end" outpost_trial guard_request land_patrol withdrawal
+else
+    run_worker_trial exposed_moves "$end" withdrawal
+fi
+probe="$trial/exposed_moves-$seed"
+cmp "$probe/ticks" "$(dirname "$log")/ticks"
+python3 -I tools/classic_ai/withdrawal_routes.py "$probe/game.log" \
+    --player "$seat" > "$trial/routes-$seed.json"
+```
+
+For the [archived counts](classic_withdrawal_routes.csv) we ran
+the probe on the original builds alongside the replay with victim
+IDs. To do that, add `--receipts "$log"` to read those IDs and the
+accepted commands from the second log. The tool requires identical
+tick files. We also compared the original `EE-AI` events in order
+with the probe, omitting profile timings and the probe's
+`militia.path` and `militia.foes` lines. All 20,311 ticks and
+186,833 events matched.
+
+Each `assignments` entry counts one worker in one group order.
+For each death, `before_contact` uses the last accepted order
+strictly before the first hit in that fight. `moving_at_death`
+uses the last order before death for workers still moving.
+`before_hit_still_moving` restricts that set to orders that
+predate contact. Only militia withdrawals count in these groups.
+The [exposure categories](CLASSIC_WORKERS.md#were-workers-sent-through-the-raiders)
+partition each group. Missing categories count as zero.
+
+Sum all `repeats` values for the group to count orders within
+eight seconds of the worker's previous militia retreat. Take the
+`reversal` and `same_goal` entries directly. Use the individual
+`crossings_before_contact` records to check each worker's later
+orders and how much time passed between the order and first hit.
+
 ### Testing replacement fishing boats
 
 Use the `105baf42b0` release with the verified Copper setup for
