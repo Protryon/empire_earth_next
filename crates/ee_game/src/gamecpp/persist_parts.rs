@@ -223,7 +223,7 @@ impl Roster {
             ({
                 let world = &mut *sim_world;
                 if let Some((player, (computer, bytes))) = script {
-                    if ee_sim::ai::units_bind::units_load(world, computer, &bytes) {
+                    if ee_sim::ai::units_bind::checkpoint::restore_player(world, computer, &bytes) {
                         self.players.push(player);
                     } else {
                         status = PF_FAILED;
@@ -424,9 +424,17 @@ pub(super) fn save_players(helper: P, major: u32, minor: u32, file: FileHandle, 
             r = write_block(file, &bytes);
         }
         if r == PF_OK {
-            // port: the per-unit Lua interface's state (Load: from 0.280)
-            let mut bytes = Vec::new();
-            ee_sim::ai::units_bind::units_save(owner, cp, &mut bytes, sim_world);
+            // The per-unit state also retains the last scan from 0.292.
+            let bytes = if ee_sim::save_versions::EESaveHasDangerLayers(major, minor) {
+                let Some(bytes) = ee_sim::ai::units_bind::checkpoint::save_player(owner, sim_world, cp) else {
+                    return PF_FAILED as i32;
+                };
+                bytes
+            } else {
+                let mut bytes = Vec::new();
+                ee_sim::ai::units_bind::units_save(owner, cp, &mut bytes, sim_world);
+                bytes
+            };
             r = write_block(file, &bytes);
         }
         if r == PF_OK {

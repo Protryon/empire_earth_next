@@ -761,7 +761,10 @@ fn installed_extent(world: &crate::World) -> (i32, i32) {
 /// Allocate only grids supported by installed terrain. The scalar dimensions
 /// are also visible to Lua during map setup, before the tiles are installed.
 fn installed_danger_size(world: &crate::World) -> (i32, i32) {
-    let (w, h) = installed_extent(world);
+    checked_danger_size(world, installed_extent(world))
+}
+
+fn checked_danger_size(world: &crate::World, (w, h): (i32, i32)) -> (i32, i32) {
     let Some(map) = world.map() else { return (0, 0) };
     if w <= 0
         || h <= 0
@@ -3921,7 +3924,7 @@ pub fn units_load(world: &mut crate::World, me: CpHandle, bytes: &[u8]) -> bool 
     LoadUnits(me, bytes).apply_in(world)
 }
 
-/// Portable replay also preserves the last sampled danger layers.
+/// Persist the last sampled danger layers alongside the per-unit state.
 #[path = "units_checkpoint.rs"]
 pub mod checkpoint;
 

@@ -1,26 +1,45 @@
-//! The game save block captures remembered enemies and the next scan time,
-//! but the AI can act between scans. Save the sampled layers themselves:
-//! enemies can move or change upgrades before the next sample.
+//! Shared by match checkpoints and game saves. EENU holds remembered enemies
+//! and the next scan time. Save the current layers too, since enemies can
+//! move or change upgrades between a scan and the next strategy step.
 
 use super::{installed_danger_size, CpHandle, DANGER_CELL};
 use crate::{ids::PlayerId, World};
 
 const MAGIC: &[u8] = b"EADG\x01";
 
-fn dimensions(world: &World) -> (i32, i32) {
-    let (w, h) = installed_danger_size(world);
+fn dimensions((w, h): (i32, i32)) -> (i32, i32) {
     ((w + DANGER_CELL - 1) / DANGER_CELL, (h + DANGER_CELL - 1) / DANGER_CELL)
+}
+
+// The regular game samples the square tile grid. While restoring players,
+// the path manager may still be missing or refer to the previous match.
+// Mesh width and height describe the playable diamond inside that grid.
+fn game_dimensions(world: &World) -> (i32, i32) {
+    let side = world.map().map_or(0, |map| map.rts.mSize);
+    dimensions(super::checked_danger_size(world, (side, side)))
 }
 
 /// Empty layers retain the ordinary EENU encoding, including no-map matches.
 pub fn save(world: &World, slot: PlayerId) -> Option<Vec<u8>> {
     let player = world.player(slot).filter(|p| p.raw_id() == u32::from(slot.raw()))?;
     let state = player.computer()?.objects.units_state(world)?;
-    let units = state.save();
+    with_layers(dimensions(installed_danger_size(world)), state, state.save())
+}
+
+/// A game can save a computer with no Lua state. Keep its block empty.
+pub fn save_player(owner: &dyn crate::world::game_hooks::GameWorld, world: &World, me: CpHandle) -> Option<Vec<u8>> {
+    let mut units = Vec::new();
+    super::units_save(owner, me, &mut units, world);
+    if units.is_empty() {
+        return Some(units);
+    }
+    with_layers(game_dimensions(world), me.units_in(world)?, units)
+}
+
+fn with_layers((width, height): (i32, i32), state: &super::UnitsState, units: Vec<u8>) -> Option<Vec<u8>> {
     if state.danger_w == 0 && state.danger_h == 0 {
         return Some(units);
     }
-    let (width, height) = dimensions(world);
     if (state.danger_w, state.danger_h) != (width, height) {
         return None;
     }
@@ -46,11 +65,22 @@ pub fn restore(world: &mut World, slot: PlayerId, bytes: &[u8]) -> bool {
     else {
         return false;
     };
-    let me = CpHandle::from(player.as_handle());
+    restore_layers(world, CpHandle::from(player.as_handle()), bytes, dimensions(installed_danger_size(world)))
+}
+
+/// The game restores computer players before assigning their slots.
+/// Older saves and unsampled seats have just the EENU block.
+pub fn restore_player(world: &mut World, me: CpHandle, bytes: &[u8]) -> bool {
+    if world.player_by_handle(me.player_handle()).and_then(|p| p.computer()).is_none() {
+        return false;
+    }
+    restore_layers(world, me, bytes, game_dimensions(world))
+}
+
+fn restore_layers(world: &mut World, me: CpHandle, bytes: &[u8], (w, h): (i32, i32)) -> bool {
     let Some(payload) = bytes.strip_prefix(MAGIC) else {
         return !bytes.is_empty() && super::units_load(world, me, bytes);
     };
-    let (w, h) = dimensions(world);
     if w <= 0 || h <= 0 {
         return false;
     }

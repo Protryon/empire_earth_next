@@ -1271,7 +1271,22 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
     assert_layers(&original, player, 6);
     assert_layers(&parallel, other, 12);
     let bytes = original.inspect(|w| checkpoint::save(w, slot)).unwrap();
+    let game = original.inspect(|w| checkpoint::save_player(original.as_ref(), w, CpHandle::from(player))).unwrap();
+    assert_eq!(game, bytes);
     let saved = script_save(&original, player);
+    assert_ne!(game, saved.units);
+
+    // A 3 by 5 mesh occupies an 8 by 8 tile grid. During game load the
+    // path manager has not yet been installed for that grid.
+    let (staged, pending) = match_with_attack(8.);
+    let seat = CpHandle::from(pending);
+    staged.update(|world| {
+        world.map_mut().unwrap().configure_dimensions(3, 5, 3);
+        assert!(checkpoint::restore_player(world, seat, &game));
+    });
+    assert_eq!(staged.inspect(|w| checkpoint::save_player(staged.as_ref(), w, seat)).unwrap(), game);
+    retire(&staged, pending);
+
     let replies = original.inspect(ReplyCheckpoint::save).unwrap();
     let (resumed, restored) = match_with_attack(8.);
     let cp = CpHandle::from(restored);
@@ -1284,7 +1299,20 @@ fn portable_danger_grid_survives_between_scans_and_is_local_to_the_match() {
             assert!(!checkpoint::restore(world, slot, &bytes[..end]));
             assert_eq!(checkpoint::save(world, slot).unwrap(), before);
         }
+        // The game loads through a player handle before publishing the roster.
+        // Restoring a pre-0.292 block still clears any previous sample.
         assert!(checkpoint::restore(world, slot, &bytes));
+        assert!(checkpoint::restore_player(world, cp, &saved.units));
+        assert_eq!(checkpoint::save(world, slot).unwrap(), saved.units);
+        let mut wrong_width = game.clone();
+        wrong_width[5..9].copy_from_slice(&3_i32.to_le_bytes());
+        let mut bad_threat = game.clone();
+        bad_threat[13..17].copy_from_slice(&30_001_i32.to_le_bytes());
+        for invalid in [&wrong_width, &bad_threat] {
+            assert!(!checkpoint::restore_player(world, cp, invalid));
+            assert_eq!(checkpoint::save(world, slot).unwrap(), saved.units);
+        }
+        assert!(checkpoint::restore_player(world, cp, &game));
         replies.restore(world, config(true)).unwrap();
         assert_eq!(checkpoint::save(world, slot).unwrap(), bytes);
     });

@@ -127,6 +127,7 @@ pub fn set_minimap_transformation(t: ee_base::math::types::GeTransformation) {
 /// Version 288 retains each complex unit’s push immunity deadline.
 /// Version 289 retains the moving crop geometry used in projectile collision.
 /// Version 291 retains the unit blocking a moving unit at save time.
+/// Version 292 preserves the sampled AI danger layers between scans.
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
@@ -1239,7 +1240,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 291);
+        assert_eq!(kSaveGameMinorVersion, 292);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;
