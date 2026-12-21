@@ -130,3 +130,23 @@ The final logging variant matched all 704 pilot ticks. In the other
 four pressure windows on 346, 360, 388 and 401 the local exception
 did not change results. The single gain is evidence that this can
 help, with too few examples for a reliable average.
+
+## Trace one return to work
+
+```bash
+python3 -I tools/classic_ai/worker_orders.py ~/game.log --player 2 --returns
+```
+
+The `returns` array includes new `food.return` and `tower.local`
+orders. A record requires a matching accepted gather order from
+the same worker to the same target at that time. It ends at the
+next identified accepted order, recorded death or last AI event.
+A retreat can be labeled by the message immediately before or after
+its receipt. The count of hits covers just that interval.
+
+A benchmark with `EE_AI_EXP=deposits,spending` can credit
+deposits by worker and resource. The program reports `null`
+for these amounts if no deposit events were logged for that
+player. The game samples still give the total deliveries by
+resource. The first delivery can include cargo from an earlier
+job and some orders will remain open at the end of the log.

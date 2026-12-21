@@ -135,7 +135,7 @@ def interruptions(commands, struck, deliveries, unknown):
 
 
 def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False,
-                  include_evacuations=False):
+                  include_evacuations=False, include_returns=False):
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     requests, building_losses = defaultdict(list), {}
@@ -148,6 +148,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     traced = deposits = False
     militia = last_move = focus = None
     evacuations = []
+    returns, returning, through = [], {}, 0
 
     def job(t, worker, kind):
         jobs[worker].append((t, kind))
@@ -159,12 +160,15 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         if not event:
             continue
         t, seat = int(event[1]), int(event[2])
+        through = t
         manager, verb, body = event.group(3, 4, 5)
         if (manager, verb) == ("combat", "hit") and seat != player:
             hit = game_log.kv(body)
             if hit.get("owner") == str(player):
                 victim = int(hit["victim"])
                 struck[victim].append(t)
+                if victim in returning:
+                    returning[victim]["hits"] += 1
                 hits[t, seat, hit["x"], hit["y"]][victim] = int(hit["source"])
             continue
         if seat != player:
@@ -191,12 +195,28 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                     evacuations.append(dict(ms=t, nearby=nearby, pulled=int(fields["citizens"]),
                                             soldiers=int(fields.get("soldiers", 0)), raiders=int(fields.get("raiders", 0)),
                                             result=None, before_contact=0, before_death=0))
+        if include_returns and verb == "next.print" and body.startswith(("classic_lua food.return ", "classic_lua tower.local ")):
+            fields = game_log.kv(body)
+            food = body.startswith("classic_lua food.return ")
+            worker = int(fields["worker"])
+            target = int(fields["id" if food else "patch"])
+            history = commands[worker]
+            if not history or (history[-1][0], history[-1][1].action, history[-1][1].a) != (t, "gather", target):
+                raise ValueError(f"return without matching gather receipt at {t}")
+            trip = dict(start=t, worker=worker, patch=target, resource="food" if food else fields["kind"],
+                        hits=0, loads=0, credited=0)
+            returns.append(trip)
+            returning[worker] = trip
         if per_death and (manager, verb) == ("cp", "building.lost"):
             fields = game_log.kv(body)
             if all(k in fields for k in ("id", "unit", "built", "x", "y")):
                 building_losses[int(fields["id"])] = t, fields
         elif match := game_log.CITIZEN_DEATH.match(line):
             killer = int(match[3])
+            if returning:
+                worker = int(game_log.kv(body).get("id", -1))
+                if worker in returning:
+                    returning.pop(worker).update(end=t, reason="death")
             if killer > 0 and killer != player and not game_log.off_map_citizen(line):
                 death = game_log.kv(body)
                 deaths.append((t, killer, death))
@@ -244,6 +264,9 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                         order.evacuation = evacuation
                 for worker in members:
                     commands[worker].append((t, order))
+                    if worker in returning:
+                        # A recall can be identified after the receipt.
+                        returning.pop(worker).update(end=t, command=order)
                     if action == "repair" and struck[order.a] and 0 <= t - struck[order.a][-1] < 30000:
                         repairs.append((t, worker, order.a))
         elif verb == "next.print" and body.startswith("J.") and not body.startswith("J.maintain "):
@@ -303,6 +326,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         elif verb == "deposit":
             deposits = True
             load = game_log.kv(body)
+            returned = returning.get(int(load["unit"]))
+            if returned and returned["resource"] == ("food" if load["res"] == "2" else MINERALS.get(load["res"])):
+                returned["loads"] += 1
+                returned["credited"] += int(load["amount"])
             if include_interruptions:
                 deliveries[int(load["unit"])].append(t)
             trip = active.get(int(load["unit"]))
@@ -383,6 +410,15 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         result["interruptions"] = interruptions(commands, struck, deliveries, unknown)
     if include_evacuations:
         result["evacuations"] = evacuations
+    if include_returns:
+        for trip in returning.values():
+            trip.update(end=through, reason="cutoff")
+        for trip in returns:
+            if order := trip.pop("command", None):
+                trip["reason"] = order.withdrawal or order.action
+            if not deposits:
+                trip["loads"] = trip["credited"] = None
+        result["returns"] = returns
     if before_death:
         result["accepted_commands"] = dict(identified=sum(before_death.values()), before_contact=dict(before_hit),
                                            before_death=dict(before_death), moving_at_death=dict(moving))
@@ -470,10 +506,12 @@ if __name__ == "__main__":
     parser.add_argument("--per-mine", action="store_true", help="group orders by patch, current cover and recent losses")
     parser.add_argument("--per-death", action="store_true", help="include orders and building targets for each identified casualty")
     parser.add_argument("--interruptions", action="store_true", help="count recalls within three seconds of a gather order")
+    parser.add_argument("--returns", action="store_true", help="trace reopened farms and local mine trips to the next order")
     parser.add_argument("--evacuations", action="store_true",
                         help="include militia decisions, filtered sizes, destinations and linked combat deaths")
     args = parser.parse_args()
     report = order_summary(game_log.path_lines(args.log), args.player,
                            capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death,
-                           include_interruptions=args.interruptions, include_evacuations=args.evacuations)
+                           include_interruptions=args.interruptions, include_evacuations=args.evacuations,
+                           include_returns=args.returns)
     print(json.dumps(report, indent=2))

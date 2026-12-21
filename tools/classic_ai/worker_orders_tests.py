@@ -27,6 +27,31 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_reopened_jobs_stop_at_the_next_accepted_command(self):
+        events = [
+            command(10, "gather", 5, 77), event(10, "next next.print classic_lua food.return worker=5 id=77 pos=2,3"),
+            command(10, "gather", 6, 301), event(10, "next next.print classic_lua tower.local worker=6 patch=301 kind=iron"),
+            event(12, "- deposit unit=6 res=2 amount=10"), event(13, "- deposit unit=5 res=2 amount=15"),
+            hit(15, 6), command(16, "stop", 6, 0, result="failed"), event(17, "- deposit unit=6 res=6 amount=20"),
+            command(20, "move", 5, 10), event(20, "- next.print classic_lua flee n=1 zones=2"),
+            hit(25, 5), event(25, "- deposit unit=5 res=2 amount=50"), DEATH.replace("hit=5000", "hit=5000 id=6"),
+        ]
+        farm, mine = order_summary(events, 1, include_returns=True)["returns"]
+        self.assertEqual(farm, dict(start=10, end=20, worker=5, patch=77, resource="food",
+                                    credited=15, loads=1, hits=0, reason="danger_zone"))
+        self.assertEqual(mine, dict(start=10, end=70000, worker=6, patch=301, resource="iron",
+                                    credited=20, loads=1, hits=1, reason="death"))
+        self.assertNotIn("returns", order_summary(events, 1))
+
+    def test_return_requires_receipt_and_keeps_missing_deposits_unknown(self):
+        marker = event(15, "- next.print classic_lua food.return worker=8 id=52 pos=2,3")
+        with self.assertRaisesRegex(ValueError, "matching gather"):
+            order_summary([command(15, "gather", 8, 55), marker], 1, include_returns=True)
+        events = [command(15, "gather", 8, 52), marker, hit(20, 8)]
+        row, = order_summary(events, 1, include_returns=True)["returns"]
+        self.assertEqual((row["end"], row["reason"], row["hits"], row["loads"], row["credited"]),
+                         (20, "cutoff", 1, None, None))
+
     def test_repair_history_uses_the_original_id_and_only_earlier_hits(self):
         events = [
             command(10, "build", 5, 62),  # building class 62, foundation 9
