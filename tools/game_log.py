@@ -328,8 +328,12 @@ def read(path, notes=None, fields=None, citizen_losses=None, attacks=None):
                 t, p, killer = map(int, loss.group(1, 2, 3))
                 if p and killer and killer != p:
                     # doing= describes the first hit. Only now= identifies the action at death.
+                    fields_at_death = kv(line)
+                    incident = fields_at_death.get("inc", "")
+                    incident_id = int(incident) if incident.isdecimal() else 0
                     citizen_losses.append(dict(ms=t, player=p, killer_player=killer, killer_class=loss[4],
-                                               now=kv(line).get("now") or "unknown", **death_location(line)))
+                                               incident=incident_id or None,
+                                               now=fields_at_death.get("now") or "unknown", **death_location(line)))
             continue
         m = re.match(r"EE-GAME (\d+) p(\d+) (\w+) ?(.*)", line)
         if not m:
@@ -373,6 +377,19 @@ def read(path, notes=None, fields=None, citizen_losses=None, attacks=None):
     return head, players, samples, epochs, end, ai_lines, chats
 
 
+def worst_loss_window(losses, duration_ms):
+    """Earliest maximum over (end - duration, end], with losses sorted by time."""
+    if duration_ms <= 0:
+        raise ValueError("loss window duration must be positive")
+    start = first = stop = 0
+    for i, event in enumerate(losses):
+        while event["ms"] - losses[start]["ms"] >= duration_ms:
+            start += 1
+        if i + 1 - start > stop - first:
+            first, stop = start, i + 1
+    return losses[first:stop]
+
+
 def citizen_loss_summary(events, player, until_ms=None):
     """Count land citizen kills by other players in the available AI trace."""
     def counts(rows):
@@ -380,9 +397,21 @@ def citizen_loss_summary(events, player, until_ms=None):
                     unknown_action=sum(e["now"] in ("?", "unknown") for e in rows),
                     killers=dict(collections.Counter(e["killer_class"] for e in rows).most_common()))
 
-    losses = [e for e in events if e["player"] == player and (until_ms is None or e["ms"] <= until_ms)]
+    def span(rows):
+        return dict(total=len(rows), moving=sum(e["now"] == "move" for e in rows),
+                    first_ms=rows[0]["ms"] if rows else None, last_ms=rows[-1]["ms"] if rows else None)
+
+    losses = sorted((e for e in events if e["player"] == player and (until_ms is None or e["ms"] <= until_ms)),
+                    key=lambda e: e["ms"])
     bands = {key: counts([e for e in losses if e["band"] == key]) for key in DISTANCE_BANDS}
-    return dict(**counts(losses), bands=bands)
+    peaks = {f"{seconds}s": span(worst_loss_window(losses, seconds * 1000)) for seconds in (30, 60)}
+    incidents = collections.defaultdict(list)
+    for event in losses:
+        if event.get("incident"):
+            incidents[event["incident"]].append(event)
+    largest = max(incidents, key=lambda k: len(incidents[k]), default=None)
+    return dict(**counts(losses), bands=bands, peaks=peaks,
+                largest_incident=dict(id=largest, **span(incidents[largest])) if largest is not None else None)
 
 
 def print_citizen_losses(summaries):
@@ -390,6 +419,14 @@ def print_citizen_losses(summaries):
         print("No land citizen kills by other players found in the AI trace.")
     for player, summary in summaries.items():
         print(f"p{player} lost {summary['total']} land citizens to other players in the AI trace.")
+        for duration, peak in summary["peaks"].items():
+            if peak["total"]:
+                print(f"  Worst {duration} ending at {clock(peak['last_ms'])}, "
+                      f"{peak['total']} killed, {peak['moving']} moving.")
+        incident = summary["largest_incident"]
+        if incident:
+            print(f"  Largest recorded incident #{incident['id']} lost {incident['total']} citizens, "
+                  f"{incident['moving']} moving, from {clock(incident['first_ms'])} to {clock(incident['last_ms'])}.")
         for band, label in zip(DISTANCE_BANDS, ("0–12 tiles", "13–24 tiles", "25+ tiles", "unknown distance")):
             row = summary["bands"][band]
             if row["total"]:
@@ -465,7 +502,7 @@ def main():
     ap.add_argument("--attacks", action="store_true",
                     help="show Classic training limits, guard orders, raids, town pushes, group assembly and damage")
     ap.add_argument("--citizen-losses", action="store_true",
-                    help="group land citizen kills in the AI trace by town distance, movement and killer")
+                    help="show land citizen kills by location and action, peak losses and the largest recorded incident")
     ap.add_argument("--around", type=int, metavar="SECONDS",
                     help="include raw AI decisions, orders and samples around chats and local notes")
     a = ap.parse_args()

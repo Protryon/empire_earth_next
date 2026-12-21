@@ -13,6 +13,29 @@ import game_log
 
 
 class LogTests(unittest.TestCase):
+    def test_peak_losses_use_rolling_windows_and_recorded_incidents(self):
+        def event(t, inc, now="move", player=2):
+            return (f"EE-AI {t} p{player} next next.death unit=citizen x=1 y=2 d=3 epoch=2 "
+                    f"killer=1:spear:s doing=wood now={now} hit=400 {inc}\n")
+
+        with tempfile.TemporaryDirectory() as d:
+            log = Path(d) / "game.log"
+            log.write_text(event(29000, "inc=3") + event(59000, "inc=0") + event(31000, "inc=3", "build")
+                           + event(31000, "") + event(32000, "inc=3", player=4) + event(91000, "inc=3"))
+            losses = []
+            game_log.read(log, citizen_losses=losses)
+        result = game_log.citizen_loss_summary(losses, 2)
+        self.assertEqual(result["peaks"]["30s"], dict(total=3, moving=2, first_ms=29000, last_ms=31000))
+        self.assertEqual(result["peaks"]["60s"], dict(total=4, moving=3, first_ms=29000, last_ms=59000))
+        self.assertEqual(result["largest_incident"], dict(id=3, total=3, moving=2, first_ms=29000, last_ms=91000))
+        self.assertEqual(game_log.citizen_loss_summary(losses, 2, 31000)["largest_incident"]["total"], 2)
+        unknown = [e for e in losses if e["incident"] is None]
+        self.assertIsNone(game_log.citizen_loss_summary(unknown, 2)["largest_incident"])
+        empty = game_log.citizen_loss_summary(losses, 2, 100)
+        self.assertEqual(empty["peaks"]["30s"], dict(total=0, moving=0, first_ms=None, last_ms=None))
+        with self.assertRaises(ValueError):
+            game_log.worst_loss_window(losses, 0)
+
     def test_workforce_uses_full_samples_and_elapsed_time(self):
         def sample(ms, iron, income):
             return ms, dict(gather=f"3/0/0/0/{iron}", got=f"1/0/0/0/{income}")
