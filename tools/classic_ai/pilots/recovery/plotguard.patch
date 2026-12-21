@@ -1,0 +1,22 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -792,7 +792,9 @@
+     elseif class == C.farm or class == C.robotic_farm then
+         -- an unbuilt farm foundation of the granary
++        local regular = view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch and not R.state(memory).uses_fishing
+         for _, id in ipairs(ai.units{type = class}) do
+             local u = R.unit(id)
+-            if u ~= nil and not u.built and u.hp == 1 then
++            if u ~= nil and not u.built and u.hp == 1
++                    and (not regular or R.field_status(memory, u) == "free") then
+                 return u.x, u.y, id
+             end
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1011,4 +1011,6 @@
+ end
+
++M.field_status = field_status
++
+ -- Count only fields that workers can return to safely. Use this same
+ -- list to assign gatherers and builders when the raid has passed.

@@ -13,6 +13,11 @@ add 73 runs from 17 saves, totaling 85,754 loaded simulation
 ticks. Use the same commands with `suite=coast` in a fresh
 directory. Different seats or cutoffs can share a save.
 
+Use `suite=fields` for the [farm and mine job tests](CLASSIC_FARM_JOBS.md).
+The [field schedule](../tools/classic_ai/pilots/recovery/fields.txt)
+also contains short diagnostic runs that end before the scored
+experiments on the same save.
+
 ## Compare the right rows
 
 * Join on `seed`, `seat`, `first_sample_ms` and `last_sample_ms`.
@@ -27,6 +32,11 @@ directory. Different seats or cutoffs can share a save.
   The older controls for those saves predate that check. The
   `small` loss on 362 ends at 7,320 seconds. Do not subtract the
   later `core` counts from it.
+* In `fields`, compare `farmcargo` against `severe` for the job
+  correction alone and `safecargo` against `farmcargo` for the
+  extra check on builders. Compare the metal job tests against
+  `homecargo`. For runs of different lengths, compare only the
+  shared tick prefix when checking that extra logging is neutral.
 * `net_advantage` and `military_exchange` are already differences
   between the two sides of a game. Subtract the control value to
   measure a change. Compare collection, survivors, pressure, timing
@@ -45,7 +55,7 @@ filesystem as the game assets so staging can use hard links.
 The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
-named patch. All 43 reconstructions matched the original script
+named patch. All 59 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -58,6 +68,7 @@ recipes="$PWD/tools/classic_ai/pilots/recovery"
 case "$suite" in
     windows) flags=(); expected=docs/classic_supply_trials.csv ;;
     coast) flags=(--supply --fishing); expected=docs/classic_coast_trials.csv ;;
+    fields) flags=(--supply --fishing); expected=docs/classic_field_trials.csv ;;
     *) exit 1 ;;
 esac
 mkdir -p "$replay"/{template,all,normal}
@@ -72,8 +83,9 @@ cp "$replay/normal/metal.lua" "$replay/template/data/ai/classic_lua/"
 
 ## Saved positions and replays
 
-Each [initial](../tools/classic_ai/pilots/recovery/windows.txt)
-or [follow-up](../tools/classic_ai/pilots/recovery/coast.txt) row
+Each [initial](../tools/classic_ai/pilots/recovery/windows.txt),
+[coastal](../tools/classic_ai/pilots/recovery/coast.txt)
+or [field](../tools/classic_ai/pilots/recovery/fields.txt) row
 specifies the name, script setup, seed, changed seat, save second,
 score limit, capture limit and variants. `original` and `building`
 are the earlier opponents against the opening from `cb46d6fe47`.

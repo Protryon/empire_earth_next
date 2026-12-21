@@ -124,3 +124,113 @@ other two rows are just 440.
 * `shortguard` limits the shared status check to the
   four-to-one food recovery interval. `safecargo` combines it
   with the job correction.
+
+## Short comparisons
+
+The [45 runs](classic_field_trials.csv) use 11 verified saves
+on ten maps. The [schedule](../tools/classic_ai/pilots/recovery/fields.txt)
+includes the diagnostics. Use `suite=fields` with the
+[replay instructions](CLASSIC_SUPPLY_TESTS.md#saved-positions-and-replays).
+The audit checked 57,579 simulation ticks after loading.
+
+| Change relative to reference | Saves | Land deaths | Boats lost | Military deaths | Buildings lost | Food | Metal | Military exchange | Net advantage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `plaincargo` vs control | 3 | +7 | +4 | +19 | −46 | +555 | +1,105 | +2,480 | +2,034 |
+| `farmcargo` vs `severe` | 7 | −67 | +14 | +23 | −13 | +206 | +728 | +1,850 | +9,204 |
+| `safecargo` vs `farmcargo` | 5 | +22 | +2 | −9 | −3 | +1,155 | +255 | −375 | −1,039 |
+| `homecargo` vs control | 4 | −34 | −3 | −4 | −19 | +897 | +1,107 | −235 | +5,100 |
+
+The first two comparisons isolate the job correction on different
+backgrounds. The first uses only that change. The second has the
+[four-to-one test](CLASSIC_SUPPLY.md#full-games-with-the-four-to-one-rule)
+on both sides. On those seven saves the number of identifiable
+farm gather orders fell from 170 to 112. Stops fell from 61 to
+three and switches directly to a different field from 19 to zero.
+Known fields totaled 134 on each side, but the set of identified
+plots changed. The worker outcome is sensitive to 455 alone,
+which accounted for 50 of the 67 fewer land deaths. The same
+orders can have very different consequences once an attack
+arrives. These are pressure tests, and the rows share some saves.
+
+Checking queued construction in `safecargo` changed only 440 and
+455. On 440 it saved four land workers and gained 820 food but
+lost 11 additional buildings. On 455 it protected 14 buildings
+and gained 335 food but lost 26 more land workers and finished
+with 18 fewer military units. The extra queue rule stayed out.
+
+`homecargo` keeps the normal field exclusions. It combines the
+job fix with the [local mine exception](CLASSIC_SUPPLY.md#return-to-a-home-mine),
+supply reports, zone tracing and a report on miners sent to
+fallback wood. The local mine exception never fired in these
+four windows. `homejobs` adds logging of miners sent directly
+to fill wood demand. It matched all 2,459 simulation ticks of
+`homecargo` across the two windows on 433.
+
+## How the rebalancer emptied a mine
+
+Across the controls on seeds 424–455 the [transfer reader](CLASSIC_SUPPLY.md#which-miners-switched-to-wood)
+identified 330 switches from metal to wood after reaching Copper
+on 26 maps. The count runs from the first Copper or later sample
+through each game's end, including the last partial sample.
+Of these, 41 came with at least 300 wood and less than 200 of
+the metal. Requiring the last reported target to be zero left
+12 switches, all in the first seat on 433. Eight of the 12
+occurred below 150 food. We checked two of these shortages,
+starting at 3,660 and 4,800 seconds. The new traces tell us which
+pass placed a miner even without a deposit record.
+
+* The sample at 3,690.009 showed 57 wood gatherers. A naval
+  hit marked (84,45). At 3,703.402 the AI recalled 57 workers
+  to (89,52). At 3,711.574 the rebalancer had seven workers on
+  its wood list, with a target of 15. It had five on iron with
+  a target of zero. The last wood worker was building. Classic
+  stopped three active miners on 294 and assigned all three
+  to tree 350 to fill direct demand. The trace of each stop in
+  `auditjobs` matched the original replay through 141 ticks.
+* At 4,832.918 the target was zero for both metals. From
+  4,839.131 through 4,844.888 two groups of 11 and 17 were
+  told to retreat. At 4,848.308 the AI had 12 wood workers
+  against a target of 15. It stopped three miners on 294.
+  Other workers covered the demand. All three miners got
+  fallback orders to tree 349. Another retreat pulled 20
+  workers. At 4,858.568 the count was 11 against 15, and
+  two more miners went to tree 349 to meet demand. At
+  4,860.620 there was one miner on 294 and the site was
+  open. At 4,863.698 the requested iron crew was six again.
+* Across both `homejobs` windows 28 miners moved to wood
+  to fill demand and 17 went through the fallback pass. All
+  45 had a matching accepted stop and tree order. The
+  45 observations include repeated assignments. A transfer
+  based on the worker's current target uses different evidence
+  from one based on two consecutive deposits.
+
+On 414, the supply list had seven workers on wood and a target
+of 15. At 3,804.020 it assigned 18 workers to tree 629. The last
+three were gold miners, two from 218 and one from 142. By the
+time their turn came, they were assigned in the fallback pass.
+
+## Should the miners stay?
+
+`available` preserved active miners with under 200 of that metal
+and at least 300 wood if the list of idle citizens could already
+meet all reported shortages. It excluded garrisoned workers
+and ferry passengers. On 414 and 421 combined it gained 2,780
+in military exchange but lost 437 food, 1,022 metal and 2,094
+in total collection. Six more land workers died.
+
+`zerocrew` left active miners alone when their resource target
+dropped to zero, again with under 200 of that metal and at least
+300 wood. It excluded waiting workers and mines inside a danger
+zone. `returning` added a requirement for at least a full batch
+of recently withdrawn workers on the idle list, using a 20-second
+lookback. Neither changed retreat orders. They produced identical
+tick streams to each other on both saves from 433.
+
+At the first transfer on 433 all three retained miners made
+another iron delivery, 45 in total. But by the end of that window
+the town collected 270 less iron and lost seven more land workers.
+In the second window it collected 165 more iron and lost 14 fewer
+land workers. It lost food in both windows, by 108 and 486. We
+kept the existing reassignment policy. For the next human game,
+use `worker_orders.py --transfers` to distinguish these mechanisms
+from [active warnings on the mines](CLASSIC_GAME_3.md#where-the-miners-went).
