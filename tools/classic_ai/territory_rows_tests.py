@@ -134,6 +134,33 @@ class TerritoryRowTests(unittest.TestCase):
         self.assertIsNone(records[0]["restored_ms"])
         self.assertEqual(records[0]["lost_farms"], "")
 
+    def test_different_starts_and_seats_at_one_cutoff(self):
+        log = (self.folder / "game.log").read_text()
+        with (self.folder / "positions.csv").open() as stream:
+            source = list(csv.DictReader(stream))
+        trials = []
+        for start, seat in [(500, 2), (500, 1), (100, 1)]:
+            folder = self.folder / f"trial-{start}-{seat}"
+            folder.mkdir()
+            text = log.replace("500 p1", f"{start} p1")
+            text += (f"EE-GAME {start} p2 sample citizens=8 boats=2 army=3 got=9/0/0/0/0\n"
+                     "EE-GAME 30000 p2 sample citizens=9 boats=2 army=8 got=0/5/2/0/0\n")
+            (self.folder / f"resume-{start}" / "game.log").write_text(text)
+            (folder / "game.log").write_text(text)
+            (folder / "config.json").write_text(json.dumps(dict(
+                source=str(self.folder), checkpoint={"at_ms": start}, candidate_seat=seat)))
+            with (folder / "positions.csv").open("w", newline="") as stream:
+                w = csv.DictWriter(stream, fieldnames=list(report.COLUMNS))
+                w.writeheader()
+                for row in source:
+                    w.writerow(dict(row, first_sample_ms=start, military_exchange=0, net_advantage=0,
+                                    enemy_workers=7, enemy_army=8))
+            trials.append(("a", folder))
+        rows = report.collect(trials)
+        self.assertEqual([r["policy"] for r in rows], ["control", "a"] * 3)
+        self.assertEqual([(r["first_sample_ms"], r["seat"], r["workers"]) for r in rows[::2]],
+                         [("100", 1, "5"), ("500", 1, "5"), ("500", 2, "7")])
+
     def test_reject_wrong_checkpoint_and_duplicate_comparisons(self):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             report.collect([("a", self.folder), ("a", self.folder)])

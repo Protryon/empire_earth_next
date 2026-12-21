@@ -211,7 +211,9 @@ def collect(trials, *, withdrawals=False, metal=False):
         if (base["policy"], trial["policy"]) != ("control", "candidate") or any(
                 base[key] != trial[key] for key in ("seed", "first_sample_ms", "last_sample_ms")):
             raise ValueError(f"unpaired positions in {folder}")
-        pair = int(base["seed"]), int(base["last_sample_ms"])
+        # Two saves can end at the same time. Each seat also needs its
+        # own control, even when both trials start from the same save.
+        pair = int(base["seed"]), int(base["last_sample_ms"]), int(base["first_sample_ms"]), seat
         original = describe(base, control_folder(config) / "game.log", seat, "control", withdrawals=withdrawals, metal=metal)
         if records.setdefault((*pair, ""), original) != original:
             raise ValueError(f"different controls for {pair}")
