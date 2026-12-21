@@ -37,7 +37,24 @@ def land(sample):
     return int(sample["citizens"]) - int(sample["boats"])
 
 
-def summary(samples, deaths, player, orders, through_ms=None):
+def gathering_lows(rows, percent):
+    """Find low activity from Copper on, even when few workers have died."""
+    if not 0 <= percent <= 100:
+        raise ValueError("expected a percentage from 0 to 100")
+    lows = []
+    for t, sample in rows:
+        total = int(sample["citizens"])
+        if int(sample["epoch"]) < 2 or not total:
+            continue
+        # Both the headcount and the gathering orders include fishing boats.
+        working = sum(game_log.five(sample["gather"]))
+        if working * 100 <= percent * total:
+            lows.append(dict(ms=t, land=land(sample), boats=int(sample["boats"]),
+                             gathering=working, idle=int(sample["idle"]), army=int(sample["army"])))
+    return lows
+
+
+def summary(samples, deaths, player, orders, through_ms=None, *, low_gathering=None):
     """Use the last common sample as the endpoint, including in clipped comparisons."""
     rows = [(t, s) for t, s in samples if through_ms is None or t <= through_ms]
     if not rows:
@@ -53,6 +70,8 @@ def summary(samples, deaths, player, orders, through_ms=None):
     result = dict(through_ms=end, tail_ms=end - times[start],
                   tail_gathered=sum(sum(game_log.five(s["got"])) for _, s in tail) if tail else None,
                   land_left=land(rows[-1][1]), army_left=int(rows[-1][1]["army"]))
+    if low_gathering is not None:
+        result["low_gathering"] = gathering_lows(rows, low_gathering)
     peak = game_log.citizen_loss_summary(deaths, player, end)["peaks"]["60s"]
     result["peak"] = peak
     if not peak["total"]:
@@ -81,11 +100,11 @@ def summary(samples, deaths, player, orders, through_ms=None):
     return result
 
 
-def report(path, player, through_ms=None, citizen_tech=1074):
+def report(path, player, through_ms=None, citizen_tech=1074, *, low_gathering=None):
     deaths = []
     _, _, samples, *_ = game_log.read(path, citizen_losses=deaths)
     orders = citizen_orders(game_log.path_lines(path), player, citizen_tech)
-    return summary(samples.get(player, []), deaths, player, orders, through_ms)
+    return summary(samples.get(player, []), deaths, player, orders, through_ms, low_gathering=low_gathering)
 
 
 if __name__ == "__main__":
@@ -94,5 +113,10 @@ if __name__ == "__main__":
     parser.add_argument("--player", type=int, required=True)
     parser.add_argument("--through-ms", type=int, help="last game millisecond to consider, inclusive")
     parser.add_argument("--citizen-tech", type=int, default=1074, help="training ID from dbtechtree.csv")
+    parser.add_argument("--low-gathering", type=int, metavar="PERCENT",
+                        help="show Copper and later samples at or below this share gathering, including boats")
     args = parser.parse_args()
-    print(json.dumps(report(args.log, args.player, args.through_ms, args.citizen_tech), indent=2))
+    if args.low_gathering is not None and not 0 <= args.low_gathering <= 100:
+        parser.error("--low-gathering expects a percentage from 0 to 100")
+    print(json.dumps(report(args.log, args.player, args.through_ms, args.citizen_tech,
+                            low_gathering=args.low_gathering), indent=2))

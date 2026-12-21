@@ -16,6 +16,25 @@ def death(ms, seat=1):
 
 
 class RecoveryTests(unittest.TestCase):
+    def test_gathering_includes_boats_and_checks_the_cutoff_even_without_deaths(self):
+        def row(ms, epoch, workers, boats, gathering):
+            _, fields = sample(ms, workers, boats)
+            return ms, dict(fields, epoch=str(epoch), gather=gathering, idle="1")
+
+        rows = [row(0, 1, 20, 0, "0/0/0/0/0"),
+                row(30_000, 2, 18, 2, "1/0/0/0/1"),
+                row(60_000, 2, 17, 2, "1/0/0/0/1"),
+                row(90_000, 3, 0, 0, "0/0/0/0/0"),
+                row(120_000, 3, 20, 0, "0/0/0/0/0")]
+        self.assertNotIn("low_gathering", summary(rows, [], 1, []))
+        report = summary(rows, [], 1, [], through_ms=90_000, low_gathering=10)
+        self.assertEqual(report["low_gathering"], [
+            dict(ms=30_000, land=18, boats=2, gathering=2, idle=1, army=3)])
+        zero = summary(rows, [], 1, [], low_gathering=0)
+        self.assertEqual([r["ms"] for r in zero["low_gathering"]], [120_000])
+        with self.assertRaises(ValueError):
+            summary(rows, [], 1, [], low_gathering=101)
+
     def test_accepted_citizens_use_queue_increase_and_preserve_same_tick_orders(self):
         lines = [
             "EE-AI 11 p1 next next.cmd train n=2 a=1074 b=5 result=ok reason=none | f=42",
