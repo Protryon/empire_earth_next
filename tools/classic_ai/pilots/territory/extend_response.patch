@@ -1,0 +1,64 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -53,6 +53,45 @@
+ local function remote_raid(memory, victim)
+     return memory.cp and memory.cp.epoch >= 2 and memory.town_x and memory.town_x >= 0
+         and not near(victim, memory.town_x, memory.town_y, 2 * HOME_RANGE)
++end
++
++-- Count permanent cover separately. Troops waiting to march can
++-- protect the site for now without making the road safe to use later.
++local function response_towers()
++    local towers = {}
++    for _, id in ipairs(ai.units{category = "building", built = true, armed = true}) do
++        local u = ai.unit(id)
++        if u and (u.attack or 0) > 0 and u.type:find("tower") then
++            local offset = (R.class_of(u.type).size or 0) // 2
++            local radius = math.max(1, (u.range or 0) // 100)
++            towers[#towers + 1] = {x = u.x + offset, y = u.y + offset, reach = radius * radius}
++        end
++    end
++    return towers
++end
++
++local function tower_cover(towers, x, y)
++    local n = 0
++    for _, t in ipairs(towers) do
++        if R.d2(t.x, t.y, x, y) <= t.reach then n = n + 1 end
++    end
++    return n
++end
++
++-- A single tower at an outpost leaves gaps on the way from town.
++-- Sample the explored route at most four tiles apart on each axis.
++local function protected_road(towers, x, y, bx, by)
++    local path = ai.route(x, y, bx, by, {avoid = 0, avoid_lost = 0})
++    if not path then return false end
++    for _, p in ipairs(path) do
++        local dx, dy = p[1] - x, p[2] - y
++        local n = math.max(1, (math.max(math.abs(dx), math.abs(dy)) + 3) // 4)
++        for k = 0, n - 1 do
++            if tower_cover(towers, x + dx * k // n, y + dy * k // n) == 0 then return false end
++        end
++        x, y = p[1], p[2]
++    end
++    return true
+ end
+
+ -- A nearby tower can be the centre of the raid itself. Don't send
+@@ -137,6 +176,15 @@
+     -- From Copper onward, leave large raids to the army. A tower's hit
+     -- points cannot absorb the damage being dealt to field workers.
+     local remote = remote_raid(memory, victim)
++    if memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch and memory.town_x and memory.town_x >= 0
++        and not near(victim, memory.town_x, memory.town_y, HOME_RANGE) then
++        local towers = response_towers()
++        local local_cover = tower_cover(towers, x, y)
++        local covered = local_cover > 0 and protected_road(towers, memory.town_x, memory.town_y, x, y)
++        print(string.format("G.response at=%d,%d raiders=%d remote=%d towers=%d road=%d", x, y, #raiders,
++            remote and 1 or 0, local_cover, covered and 1 or 0))
++        if covered then remote = false end
++    end
+     local army_only = memory.cp and memory.cp.epoch >= 2 and #raiders > MAX_RAIDERS
+     -- A lone warship can bombard the shore. Citizens sent to fight
+     -- it bunch up at the water's edge. Keep them out of the attack

@@ -122,6 +122,30 @@ The route-only variant had opposite effects on its two maps.
 325 went from 100 to 40 land losses. The playtest setup went
 from 72 to 122. None of these rules earned a change to defaults.
 
+The [individual mine orders](CLASSIC_WORKERS.md) suggested two more
+tests. After a withdrawal or death at the mine, 69 of 92 orders
+with a visible enemy along the trip ended in another flight within
+three seconds. Just five of the 92 recorded a delivery. Workers
+on trips without a visible threat delivered on 113 of 322 orders.
+
+For 90 seconds after an interruption, `crossing` deferred the job
+if an enemy was visible near the worker's route, even where there
+was cover. In the same window, `change_worker` tried the next five
+idle workers when assigning a batch to a mine. It used the first
+reachable alternative whose route looked clear, otherwise the
+original worker. The budget was 24 route checks per AI step.
+
+| Seeds 325 and 1627443 | Land losses | Working at cutoff | Army left | Gathered |
+| --- | ---: | ---: | ---: | ---: |
+| Control | 172 | 314 | 27 | 62,131 |
+| Defer on contact | 241 | 82 | 5 | 58,742 |
+| Try another worker | 373 | 178 | 14 | 43,652 |
+
+The batch rule switched 16 workers on 325 and one on 1627443.
+Land losses rose on both maps with either rule. A trip with poor
+odds of paying off is easy to identify. That observation tells us
+little about the alternative work or the new risk to the town.
+
 ## Wood orders into recent evacuation areas
 
 Mineral targeting consults Classic's danger zones. The nearest-tree
@@ -377,3 +401,48 @@ limits remained. In total, land losses changed from 126 to 128,
 army losses from 408 to 415 and gathering from 348,753 to 349,475.
 These three selected cases exercise the correction and give no
 evidence of a general improvement in combat.
+
+Two [replays from Prehistoric](classic_patrol_openings.csv) check
+the cases where this could change a decision before Copper.
+On 329 a pair in Stone received a patrol target at (43,46) in
+place of a return to (69,78) at 28:40.865. The first 2,018 ticks
+matched. The patrol alone ended with 169 land losses and no army,
+against 74 and 38 soldiers in the control. Adding outpost repairs
+gave 55 losses and 23 soldiers. On 332 all 7,342 ticks matched and
+all three games ended in defeat at 104:22.421.
+
+After the Copper checkpoint, three outpost trials had a return
+order. With the land correction on these maps (329, 340 and 341),
+land losses went from 191 to 200, army losses from 524 to 515 and
+building losses from 121 to 177. All six games reached the cutoff.
+
+## How far should soldiers travel to help?
+
+From Copper onward, an attack on a worker beyond 24 tiles of town
+can call soldiers within 12 tiles. Nearer home, soldiers can come
+from up to 30 tiles away. The following tests left the choice of
+shelter alone. Both include outpost repairs.
+
+On the four main maps, `extend_response` let a chain of towers
+extend the wider call beyond 24 tiles. Of 280 calls outside the
+inner 12 tiles, 60 were beyond 24. None of those 60 had a tower
+covering the victim. Within the intermediate band, towers covered
+the victim on 20 calls, and the whole route from town on three.
+All four tick files matched the outpost trials exactly.
+
+`local_response` required continuous coverage even in that
+intermediate band. Land losses rose from 268 to 329. The increase
+was entirely in the count of combat deaths within 12 tiles of
+town (85 to 146). Boats lost rose from 43 to 95. Buildings lost
+fell from 166 to 114 and income increased from 113,096 to 125,444,
+but 101 fewer workers survived. Keep the wider call near home.
+
+## Putting the three changes together
+
+`combined` includes outpost repairs, targeted towers and the
+patrol correction. On the four main maps it reduced land losses
+from 323 to 222 and increased gathering from 99,609 to 126,438.
+At the cutoff 706 workers remained, up from 537, and 35 soldiers,
+down from 48. Casualties increased from 30 to 49 boats, 262 to
+297 soldiers and 126 to 183 buildings. All eight games reached
+their time limit. These tradeoffs warranted longer games.

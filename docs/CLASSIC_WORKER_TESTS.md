@@ -238,6 +238,8 @@ ran on the other four short maps.
 | `protection` | `protection` | Four main |
 | `counted_protection` | `protection counted_protection` | Four main |
 | `road_risk` | `protection road_risk` | 325 and 1627443 |
+| `crossing` | `protection road_risk crossing` | 325 and 1627443 |
+| `change_worker` | `protection road_risk change_worker` | 325 and 1627443 |
 | `first_return` | `protection two_returns first_return` | 320, 325 and 1627443 |
 | `two_returns` | `protection two_returns` | 320, 325 and 1627443 |
 | `wood` | `orders wood` | Four main |
@@ -249,6 +251,9 @@ ran on the other four short maps.
 | `threatened_fields` | `tower_orders crew_guard threatened_fields` | 305 and 325 |
 | `assembly` | `assembly` | 309 and 1627443 |
 | `land_patrol` | `land_patrol` | 305 and 325 |
+| `extend_response` | `outpost_trial extend_response` | Four main |
+| `local_response` | `outpost_trial extend_response local_response` | Four main |
+| `combined` | `outpost_trial guard_request land_patrol` | Four main |
 
 For example, compare the `wood` patch with the instrumented control.
 
@@ -426,9 +431,14 @@ do
     run_worker_trial "copper-$name" "$end" "${name}_trial"
 done
 run_worker_trial copper-guard_request "$end" guard_request
+run_worker_trial copper-combined "$end" outpost_trial guard_request land_patrol
 if [[ "$seed" == 335 || "$seed" == 339 || "$seed" == 340 ]]
 then
     run_worker_trial copper-land_patrol "$end" land_patrol
+fi
+if [[ "$seed" == 329 || "$seed" == 340 || "$seed" == 341 ]]
+then
+    run_worker_trial copper-outpost_patrol "$end" outpost_trial land_patrol
 fi
 ```
 
