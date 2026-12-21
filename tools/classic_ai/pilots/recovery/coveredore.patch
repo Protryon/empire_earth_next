@@ -1,0 +1,9 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -864,5 +864,5 @@
+                             and R.d2(u.x,u.y,tx,ty) <= 12^2 and R.gatherers(id) < T.b(memory,"mining_limit")
+                             and not R.danger_at(memory,u.x,u.y) and R.enemy_near(u.x,u.y)
+-                            and R.drop_near(u.x,u.y,6,false) and R.check_home_mine(memory,u) then
++                            and (#ai.units{category="soldier", near={u.x,u.y,10},limit=3}>=3 or #ai.units{category="building",armed=true, built=true, near={u.x,u.y,8},limit=1}>0) and R.drop_near(u.x,u.y,6,false) and R.check_home_mine(memory,u) then
+                         found[#found+1] = u
+                     end

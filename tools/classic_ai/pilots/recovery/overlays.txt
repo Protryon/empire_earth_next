@@ -23,3 +23,21 @@ farmwalk tend +
 freshwalk farmwalk +
 shortwalk farmwalk +
 recover pantry resource@b42e985dd7 +
+shoal - sea@95d8d3d15d +
+bay shoal +
+cove bay econ@95d8d3d15d +
+anchovy cove +
+escort - main@95d8d3d15d sea@95d8d3d15d +
+frigate escort +
+homeminer recover +
+coveredore homeminer +
+steward recover +
+offer recover +
+orchard recover +
+crossing orchard +
+homecrew recover militia@95d8d3d15d
+homewalk crossing militia@95d8d3d15d
+homeoffer offer militia@95d8d3d15d
+steady offer +
+severe recover +
+backstop core +

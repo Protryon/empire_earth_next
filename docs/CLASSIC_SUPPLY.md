@@ -222,8 +222,9 @@ Both counts stay blank when there is no deposit trace.
 
 ## Which fields reopen?
 
-The two main checks answer different questions. A civilian hit
-marks an area for 30 seconds. Classic also checks whole regions
+The two main checks answer different questions. A militia
+withdrawal marks an area for 30 seconds. Other attacks can
+also mark an area. Classic checks whole regions separately
 for enemy influence. The standard Classic configuration in game
 three checks live influence through fog. Its limited-vision
 counterpart can use remembered mobile contacts for up to three
@@ -327,6 +328,10 @@ in the table.
   logged its accepted assignments. `cohort` tested a minimum
   group of 19 in the separate [mine raid study](CLASSIC_METAL_RAIDS.md).
   Its two windows matched the control for worker losses and income.
+
+The [follow-up trials](CLASSIC_SUPPLY_PILOTS.md) cover fishing
+boats, walking to bushes, holding existing mine crews, outpost
+retreats and a stricter trigger for reopening fields.
 
 ## Do smaller groups need partial retreats?
 

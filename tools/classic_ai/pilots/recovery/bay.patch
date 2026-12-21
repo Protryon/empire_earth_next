@@ -1,0 +1,23 @@
+--- a/classic_lua/sea.lua
++++ b/classic_lua/sea.lua
+@@ -444,5 +444,5 @@
+         return dist,nearest
+     end
+-    local headings = {{8,0},{-8,0},{0,8},{0,-8},{6,6},{6,-6},{-6,6},{-6,-6}}
++    local headings = {{4,0},{-4,0},{0,4},{0,-4},{3,3},{3,-3},{-3,3},{-3,-3},{8,0},{-8,0},{0,8},{0,-8},{6,6},{6,-6},{-6,6},{-6,-6}}
+     local evaded = 0
+     s.adrift = s.adrift or {}
+@@ -455,5 +455,5 @@
+                 local here = ai.tile(u.x,u.y)
+                 local best, bx, by = dd + 3^2
+-                if on_water(here) then
++                if here and (here.sea or 0) ~= 0 then
+                     for _, dir in ipairs(headings) do
+                         local x,y = u.x+dir[1],u.y+dir[2]
+@@ -462,5 +462,5 @@
+                             local t = ai.tile(x,y)
+                             local h = ai.tile((x+u.x)//2,(y+u.y)//2)
+-                            if on_water(t) and on_water(h) and t.sea == here.sea and h.sea == here.sea then
++                            if t and h and t.sea == here.sea and h.sea == here.sea then
+                                 bx, by, best = x, y, score
+                             end

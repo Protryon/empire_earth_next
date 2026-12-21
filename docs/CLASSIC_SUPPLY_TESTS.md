@@ -8,6 +8,11 @@ Only the indicated seat changes after the save. The benchmark
 uses simulated orders for both seats throughout. The private
 human game log is unnecessary.
 
+The [fishing, transfer and withdrawal trials](CLASSIC_SUPPLY_PILOTS.md)
+add 73 runs from 17 saves, totaling 85,754 loaded simulation
+ticks. Use the same commands with `suite=coast` in a fresh
+directory. Different seats or cutoffs can share a save.
+
 ## Compare the right rows
 
 * Join on `seed`, `seat`, `first_sample_ms` and `last_sample_ms`.
@@ -40,15 +45,21 @@ filesystem as the game assets so staging can use hard links.
 The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
-named patch. All 25 reconstructions matched the original script
+named patch. All 43 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
 
 ```bash
 export EE_AI_EXP=deposits,spending
-replay="$work/recovery"
+suite=${suite:-windows}
+replay="$work/recovery-$suite"
 recipes="$PWD/tools/classic_ai/pilots/recovery"
+case "$suite" in
+    windows) flags=(); expected=docs/classic_supply_trials.csv ;;
+    coast) flags=(--supply --fishing); expected=docs/classic_coast_trials.csv ;;
+    *) exit 1 ;;
+esac
 mkdir -p "$replay"/{template,all,normal}
 python3 -I "$recipes/prepare.py" "$replay/variants"
 cp "$original"/*.lua "$replay/all/"
@@ -61,7 +72,8 @@ cp "$replay/normal/metal.lua" "$replay/template/data/ai/classic_lua/"
 
 ## Saved positions and replays
 
-Each [schedule row](../tools/classic_ai/pilots/recovery/windows.txt)
+Each [initial](../tools/classic_ai/pilots/recovery/windows.txt)
+or [follow-up](../tools/classic_ai/pilots/recovery/coast.txt) row
 specifies the name, script setup, seed, changed seat, save second,
 score limit, capture limit and variants. `original` and `building`
 are the earlier opponents against the opening from `cb46d6fe47`.
@@ -118,14 +130,14 @@ do
             --candidate-seat "$seat" --candidate "$replay/variants/$name/classic_lua"
         reports+=(--trial "$name" "$out")
     done
-done < "$recipes/windows.txt"
-python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal "${reports[@]}" > "$replay/trials.csv"
-cmp docs/classic_supply_trials.csv "$replay/trials.csv"
+done < "$recipes/$suite.txt"
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal "${flags[@]}" "${reports[@]}" > "$replay/trials.csv"
+cmp "$expected" "$replay/trials.csv"
 ```
 
 The audit checked the save and configuration fingerprints, tested
 modules, unchanged opposing seat, executable, logging switches,
-resource limit logs and script errors. The trials contain 112,843
+resource limit logs and script errors. The initial trials contain 112,843
 simulation ticks after loading. The start records are excluded.
 Use [the supply reader](CLASSIC_SUPPLY.md) on a replay's `game.log`
 to compare requested workers, actual staffing, site checks and
