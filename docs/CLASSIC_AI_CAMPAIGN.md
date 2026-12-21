@@ -9,6 +9,11 @@ the town. The report traces the partial retreats, links 79 deaths
 to a common destination and compares the two economies with
 Classic playing the same map from both sides.
 
+The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
+with actual jobs and shows which fields and mines were available.
+Use it to distinguish a shortage of workers from a shortage of
+safe places to work.
+
 ## Citizen defense and territory
 
 The [destination check](CLASSIC_RETREAT_DESTINATIONS.md#sixteen-new-low-maps)

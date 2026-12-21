@@ -573,6 +573,7 @@ function M.step(view, memory)
             view.stock.gold, view.stock.iron, #rm.centres, rm.needs.food, rm.needs.wood, rm.needs.stone, rm.needs.gold,
             rm.needs.iron, tostring(CIV.state(memory).advancing)))
     end
+    if view.time % 30000 < 1000 then R.supply(view, memory) end
     return {}
 end
 

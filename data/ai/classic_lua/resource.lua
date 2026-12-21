@@ -637,7 +637,7 @@ end
 
 -- The direct segment is an estimate. Let workers already under fire move
 -- toward safety if their distance from the tower increases throughout.
-function M.tower_risk(memory, unit, target)
+function M.tower_risk(memory, unit, target, inspect)
     if not memory.worker_towers or not target then return false end
     if not unit then
         for _, t in ipairs(memory.worker_towers) do
@@ -656,6 +656,9 @@ function M.tower_risk(memory, unit, target)
             local at_site = d2(target.x, target.y, t.x, t.y) <= r2
             if at_site or mine_blocked(t, target.id)
                 or (CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2) then
+                if inspect then
+                    return true, at_site and "tower" or mine_blocked(t, target.id) and "warning" or "crossing"
+                end
                 if memory.tower_log ~= sStep.time then
                     memory.tower_log = sStep.time
                     print(string.format("classic_lua tower.skip kind=%s site=%d from=%d,%d to=%d,%d tower=%d,%d",
@@ -958,6 +961,13 @@ function M.nearest_dock(unit)
     return best
 end
 
+local function field_status(memory, u)
+    if u.built and M.gatherers(u.id) > 0 then return "staffed" end
+    if M.danger_at(memory, u.x, u.y) then return "recent" end
+    if M.enemy_near(u.x, u.y) then return "enemy" end
+    return "free"
+end
+
 -- Count only fields that workers can return to safely. Use this same
 -- list to assign gatherers and builders when the raid has passed.
 function M.farms(memory, built, max)
@@ -968,11 +978,8 @@ function M.farms(memory, built, max)
             break
         end
         local u = M.unit(id)
-        if u ~= nil and u.built == built then
-            if (not built or M.gatherers(u.id) == 0) and not M.danger_at(memory, u.x, u.y)
-                    and not M.enemy_near(u.x, u.y) then
-                out[#out + 1] = u
-            end
+        if u ~= nil and u.built == built and field_status(memory, u) == "free" then
+            out[#out + 1] = u
         end
     end
     return out
@@ -1039,6 +1046,68 @@ function M.send_to_gather(memory, id, res)
         rm.mine_orders[id] = res.id
     end
     return true
+end
+
+-- End-of-step snapshot. Read the same field exclusions and tower
+-- warnings the job search uses, without queuing work or consuming its
+-- rate-limited tower log. A route from town is a reference point only.
+function M.supply(view, memory)
+    if view.epoch < 2 or view.epoch > 13 or memory.t.deathmatch or view.town_x < 0 then return end
+    local over = require("lib.groups").over_share
+    if over(750) then return end
+    local rm = memory.rm
+    local spare = M.total_gatherers(rm)
+    for _, r in ipairs(RES) do spare = spare - rm.wanted[r] end
+    local farm = memory.civ and memory.civ.farm_type or C.farm
+    local finished = {staffed = 0, free = 0, recent = 0, enemy = 0}
+    local plots = {free = 0, recent = 0, enemy = 0}
+    for i, id in ipairs(ai.units{type = farm}) do
+        if i % 8 == 0 and over(850) then return end
+        local u = M.unit(id)
+        if u then
+            local counts = u.built and finished or plots
+            local status = field_status(memory, u)
+            counts[status] = counts[status] + 1
+        end
+    end
+    print(string.format("classic_lua supply.fields staffed=%d free=%d recent=%d enemy=%d unfinished=%d open=%d hit=%d unsafe=%d spare=%d",
+        finished.staffed, finished.free, finished.recent, finished.enemy,
+        plots.free + plots.recent + plots.enemy, plots.free, plots.recent, plots.enemy, spare))
+
+    local origin = {x = view.town_x, y = view.town_y}
+    local limit = T.b(memory, "mining_limit")
+    local function status(c, u, n)
+        if (u.amount or 0) <= 0 then return "empty" end
+        if not c.active then return "inactive" end
+        if n >= limit then return "full" end
+        local blocked, why = M.tower_risk(memory, origin, u, true)
+        if blocked then return why end
+        if M.danger_at(memory, u.x, u.y) then return "recent" end
+        if M.enemy_near(u.x, u.y) then return "enemy" end
+        if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
+        return "open"
+    end
+    -- Centres are ordered by distance to town. Limit each line to
+    -- eight sites and indicate when there are more beyond the sample.
+    local sites = {gold = {}, iron = {}}
+    local omitted = {gold = 0, iron = 0}
+    for _, c in ipairs(rm.centres) do
+        if over(850) then return end
+        for _, id in ipairs(c.u) do
+            local u = M.unit(id)
+            local out = u and sites[u.kind]
+            if out and #out >= 8 then
+                omitted[u.kind] = omitted[u.kind] + 1
+            elseif out then
+                local n = M.gatherers(id)
+                out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n, status(c, u, n))
+            end
+        end
+    end
+    for _, r in ipairs({"gold", "iron"}) do
+        print(string.format("classic_lua supply.mines kind=%s want=%d assigned=%d limit=%d from=%d,%d omitted=%d sites=%s",
+            r, rm.wanted[r], #rm.lists[r], limit, origin.x, origin.y, omitted[r], table.concat(sites[r], "/")))
+    end
 end
 
 return M

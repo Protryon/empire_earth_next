@@ -1,0 +1,99 @@
+"""Show actual gathering, desired jobs, field availability and metal sites in a playtest."""
+import argparse
+import csv
+from pathlib import Path
+import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import game_log
+
+SAMPLE_MS = 30_000
+RESOURCES = ("food", "wood", "stone", "gold", "iron")
+PLOTS = ("staffed", "free", "recent", "enemy", "unfinished", "open", "hit", "unsafe", "spare")
+TIMELINE = (["sample_ms", "epoch", "citizens", "boats", "army"]
+            + [f"{key}_{kind}" for key in ("gather", "stock", "got") for kind in RESOURCES]
+            + ["fields_ms", "granaries", "built", "staffed", "unfinished", "demand_ms", "pool", "unallocated"]
+            + ["want_" + kind for kind in RESOURCES]
+            + ["vacant", "granary", "check_ms"] + ["check_" + key for key in PLOTS])
+EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ next\.print classic_lua )?"
+                   r"(sample|fields|demand|supply\.fields|supply\.mines) (.*)")
+
+
+def records(lines, player, start=0, stop=None):
+    for line in lines:
+        if not (m := EVENT.match(line)) or int(m[2]) != player:
+            continue
+        ms = int(m[1])
+        if start <= ms and (stop is None or ms <= stop):
+            yield ms, m[3], game_log.kv(m[4].partition(" | ")[0])
+
+
+def timeline(events):
+    """Join only within one 30-second interval. Keep each observation's own timestamp."""
+    slots = {}
+    for ms, event, data in events:
+        if event == "supply.mines":
+            continue
+        row = slots.setdefault(ms // SAMPLE_MS, {})
+        if event == "sample":
+            row.update(sample_ms=ms, epoch=int(data["epoch"]), citizens=int(data["citizens"]),
+                       boats=int(data["boats"]), army=int(data["army"]))
+            for key in ("gather", "stock", "got"):
+                for kind, n in zip(RESOURCES, game_log.five(data[key]), strict=True):
+                    row[f"{key}_{kind}"] = n
+        elif event == "fields":
+            row["fields_ms"] = ms
+            for key in ("granaries", "built", "staffed", "unfinished"):
+                row[key] = int(data[key])
+        elif event == "demand":
+            wanted = game_log.five(data["wanted"])
+            row.update(demand_ms=ms, pool=int(data["of"]), unallocated=int(data["of"]) - sum(wanted))
+            for kind, n in zip(RESOURCES, wanted, strict=True):
+                row["want_" + kind] = n
+            if "vacant" in data:
+                row["vacant"] = int(data["vacant"])
+            if "granary" in data:
+                row["granary"] = data["granary"]
+        elif event == "supply.fields":
+            row["check_ms"] = ms
+            row.update(("check_" + key, int(data[key])) for key in PLOTS)
+    for slot in sorted(slots):
+        if "sample_ms" in slots[slot]:
+            yield slots[slot]
+
+
+def mines(events):
+    """One line per observed patch, including assignments already in progress."""
+    for ms, event, data in events:
+        if event != "supply.mines" or not data["sites"]:
+            continue
+        for site in data["sites"].split("/"):
+            patch, xy, n, state = site.split(":")
+            x, y = map(int, xy.split(","))
+            yield dict(ms=ms, kind=data["kind"], patch=int(patch), x=x, y=y, workers=int(n),
+                       limit=int(data["limit"]), status=state, origin=data["from"],
+                       wanted=int(data["want"]), assigned=int(data["assigned"]),
+                       omitted=int(data.get("omitted", 0)))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--player", type=int, required=True)
+    parser.add_argument("--from-ms", type=int, default=0)
+    parser.add_argument("--through-ms", type=int)
+    parser.add_argument("--mines", action="store_true", help="read per-patch supply.mines diagnostics")
+    args = parser.parse_args()
+    events = records(game_log.path_lines(args.log), args.player, args.from_ms, args.through_ms)
+    rows = list(mines(events) if args.mines else timeline(events))
+    if not rows:
+        parser.error("no matching supply.mines diagnostics" if args.mines else "no matching game samples")
+    columns = rows[0].keys() if args.mines else TIMELINE
+    writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(rows)
+
+
+if __name__ == "__main__":
+    main()
