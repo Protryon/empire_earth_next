@@ -1,0 +1,49 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4197,6 +4197,7 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
++    if view.epoch >= 2 and not memory.t.deathmatch then g.metal_range = 2 end
+     if warning then
+         warning.answered, g.same_land = true, true
+         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
+--- a/classic_lua/lib/groups.lua
++++ b/classic_lua/lib/groups.lua
+@@ -487,6 +487,28 @@
+             end
+         end
+     end
++    -- With several reachable citizens to choose from, give those
++    -- standing at a mine a short head start over the nearest worker.
++    if g.metal_range and g.task == "raid" then
++        local count = 0
++        for _, c in ipairs(out) do
++            if c.kind == "citizen" then count = count + 1 end
++        end
++        if count >= 2 then
++            for _, kind in ipairs({"iron", "gold"}) do
++                for _, id in ipairs(ai.resources{kind = kind, near = {cx, cy, radius + g.metal_range}, limit = 6}) do
++                    local u = ai.unit(id)
++                    if u and (u.amount or 0) > 0 then
++                        for _, c in ipairs(out) do
++                            if c.kind == "citizen" and d2(c.u.x, c.u.y, u.x, u.y) <= g.metal_range ^ 2 then
++                                c.metal = true
++                            end
++                        end
++                    end
++                end
++            end
++        end
++    end
+     table.sort(out, function(a, b)
+         if a.p ~= b.p then
+             return a.p < b.p
+@@ -583,6 +605,7 @@
+                 end
+                 if not skip and (ranged or (c.kind ~= "ship" and c.kind ~= "boat")) then
+                     local s = c.p * 10000 + isqrt(d2(u.x, u.y, c.u.x, c.u.y)) * 10
++                    if c.metal then s = s - 40 end
+                     if g.focus then
+                         -- [lib.tactics FOCUS] a target the group already fires at, while that fire is short of
+                         -- FOCUS_HITS x its hit points, first (FOCUS_PULL tiles' worth); then the most hurt

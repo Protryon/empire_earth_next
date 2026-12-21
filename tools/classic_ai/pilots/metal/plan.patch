@@ -1,0 +1,57 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4148,17 +4148,27 @@
+     return true
+ end
+
+-function Metal.order(view, memory)
+-    local a = army(memory)
+-    if view.time < (a.ore_train or 0) or view.threat_strength > 0 then return end
++function Metal.train(view, memory, a)
++    if not a.ore_until or view.time >= a.ore_until or view.threat_strength > 0
++        or view.population_cap - view.population < 4 or view.time < (a.ore_again or 0) then return end
++    a.ore_again = view.time + 5000
+     for _, name in ipairs({"siege06_heavy_ram", "siege04_ram", "inf02_sampson"}) do
+         local t = U.class_tech(view, name)
+         if t and t.producible and not t.obsolete and #U.producers(view, name, true) > 0 then
+-            if #ai.units{type = name} + (U.state(memory).waiting[name] or 0) < 3
+-                and not U.in_production(view, name) and U.can_afford(view, memory, U.cost(name), 1, name) then
+-                U.request(view, memory, name, 1)
+-                a.ore_train = view.time + 120000
+-                print(string.format("classic_lua metal.order class=%s", name))
++            if #ai.units{type = name} + (U.state(memory).waiting[name] or 0) >= 2 or U.in_production(view, name) then
++                a.ore_until = nil
++                return
++            end
++            if not U.can_afford(view, memory, U.cost(name), 1, name) then return end
++            for _, u in ipairs(U.producers(view, name, true)) do
++                if u.queue == 0 then
++                    if ai.train(u.id, name, 1) == "ok" then
++                        a.ore_until = nil
++                        a.ore_again = view.time + 120000
++                        print(string.format("classic_lua metal.order class=%s", name))
++                    end
++                    return
++                end
+             end
+             return
+         end
+@@ -4193,8 +4203,8 @@
+     if not best then return end
+     local siege, extra = Metal.escorts(view, memory, ids)
+     if siege == 0 then
+-
+-        if not (false) then return end
++        army(memory).ore_until = view.time + 90000
++        return
+     end
+     for _, id in ipairs(extra) do ids[#ids + 1] = id end
+     return best, {id = tower.id, x = tower.x, y = tower.y, type = tower.type, hp = tower.hp,
+@@ -4426,6 +4436,7 @@
+         return
+     end
+     a.raid_t = view.time
++    Metal.train(view, memory, a)
+     local g = G.role(a, "raid")
+     hold_metal(view, memory, g)
+     if g ~= nil then

@@ -1,0 +1,18 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4398,6 +4398,15 @@
+     local patch = (h or raid).mine
+     local u = R.unit(patch)
+     if not h and (not u or d2(raid.cx, raid.cy, u.x, u.y) > 100) then return end
++    if u then
++        for _,id in ipairs(ai.seen{enemy=true,armed=true,near={u.x,u.y,9},limit=8}) do
++            local v=R.unit(id)
++            if v then print(string.format("classic_lua metal.contact class=%s cat=%s attack=%d where=%d,%d",v.type,v.category,v.attack,v.x,v.y)) end
++        end
++        for _,b in ipairs(ai.memory{enemy=true,armed=true,buildings=true,near={u.x,u.y,9},limit=4}) do
++            print(string.format("classic_lua metal.cover class=%s pos=%d,%d",b.type,b.x,b.y))
++        end
++    end
+     local fled = memory.militia and memory.militia.home_evacuation
+     if not u or (u.amount or 0) <= 0 or (h and (#h.units < 3 or view.time >= h.release))
+             or (fled and view.time - fled < M.RAID.gap_ms)

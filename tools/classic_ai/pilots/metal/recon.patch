@@ -1,0 +1,50 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4112,6 +4112,26 @@
+ local function ore_goal(view, memory, e)
+     if view.epoch < 2 or memory.t.deathmatch then return end
+     local best, priority
++    local a=army(memory)
++    local roles={}
++    for _,g in ipairs(G.all(a)) do for _,id in ipairs(g.units) do roles[id]=(g.role or "?").."."..(g.phase or "-").."."..g.task end end
++    local n=0
++    for _,u in ipairs(own_military()) do
++        if u.type=="inf02_sampson" or TAC.SIEGE[u.type] or u.type=="siege04_ram" or u.type=="siege06_heavy_ram" then
++            local j = ai.unit(u.id)
++            n = n+1
++            if n<=8 then print(string.format("classic_lua metal.support id=%d class=%s cat=%s held=%s role=%s pos=%d,%d action=%s",
++                u.id,u.type,j.category,tostring(j.held),roles[u.id] or "-",u.x,u.y,j.action)) end
++        end
++    end
++    local sam=U.class_tech(view,"inf02_sampson")
++    local ra=U.class_tech(view,"siege04_ram")
++    print(string.format("classic_lua metal.force n=%d ships=%d sam=%s ram=%s pool=%d",n,#ai.units{category="ship"},tostring(sam and sam.producible),tostring(ra and ra.producible),#G.role(a,"pool").units))
++    for _,b in ipairs(ai.memory{enemy=true,buildings=true,armed=true})do
++        local c=ai.class(b.type)
++        print(string.format("classic_lua metal.tower id=%d type=%s pos=%d,%d hp=%d atk=%d range=%d age=%d",
++            b.id,b.type,b.x,b.y,b.hp,c.attack or 0,c.range or 0,view.time-b.seen))
++    end
+     for _, r in ipairs({"gold", "iron"}) do
+         for _, id in ipairs(ai.resources{kind = r}) do
+             local u = R.unit(id)
+@@ -4129,6 +4149,10 @@
+                     near = {u.x, u.y, 3}, since = view.time - 120000, limit = 6}
+                 local home = d2(view.town_x, view.town_y, u.x, u.y)
+                 local troops = #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 8}, limit = 12}
++                local other = (e.town_x or -1) >= 0 and d2(e.town_x, e.town_y, u.x, u.y) or -1
++                local workers = #ai.seen{player = e.player, category = "citizen", near = {u.x, u.y, 3}, limit = 10}
++                print(string.format("classic_lua metal.site id=%d kind=%s pos=%d,%d home=%d other=%d workers=%d known=%d towers=%d troops=%d storage=%d assigned=%d own=%s",
++                    id, r, u.x, u.y, home, other, workers, known, towers, troops, storage, R.gatherers(id), tostring(R.drop_near(u.x,u.y,4,false))))
+                 if towers == 0 and (known >= 2 or storage > 0) then
+                     local score = 420 * known - 240 * troops - home
+                     if not best or score > priority or (score == priority and id < best.id) then
+@@ -4235,8 +4259,7 @@
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
+     if metal then
+-        g.x, g.y, g.same_land = metal.x, metal.y, true
+-        print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
++        print(string.format("classic_lua metal.option group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
+             g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids))
+     end
+     if warning then

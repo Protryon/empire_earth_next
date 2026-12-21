@@ -1,0 +1,52 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4185,13 +4185,9 @@
+             local u = R.unit(id)
+             if u and (u.amount or 0) > 0 and R.gatherers(id) == 0
+                 and ai.reach(view.town_x, view.town_y, u.x, u.y) then
+-                local camp = false
+-                for _, b in ipairs(ai.memory{player = e.player, buildings = true, near = {u.x, u.y, 5}}) do
+-                    if b.type == C.settlement or b.type == C.town_center or b.type == C.capitol then camp = true end
+-                end
+                 local known = #ai.memory{player = e.player, category = "citizen",
+                     near = {u.x, u.y, 3}, since = view.time - 120000, limit = 6}
+-                if known >= 2 or (camp and not R.drop_near(u.x, u.y, 4, false)) then
++                if known >= 2 then
+                     for _, b in ipairs(towers) do
+                         if b.player == e.player and d2(b.x, b.y, u.x, u.y) <= G.TOWER_AVOID ^ 2
+                             and Metal.isolated(b, u, towers) and ai.reach(view.town_x, view.town_y, b.x, b.y) then
+@@ -4205,11 +4201,9 @@
+         end
+     end
+     if not best then return end
++    if not ids then return best end
+     local siege, extra = Metal.escorts(view, memory, ids)
+-    if siege == 0 then
+-        army(memory).ore_until = view.time + 90000
+-        return
+-    end
++    if siege == 0 then return end
+     for _, id in ipairs(extra) do ids[#ids + 1] = id end
+     return best, {id = tower.id, x = tower.x, y = tower.y, type = tower.type, hp = tower.hp,
+                   siege = siege, patch = best.id, px = best.x, py = best.y}
+@@ -4339,6 +4333,20 @@
+         return
+     end
+     a.raid_t = view.time
++    if view.epoch >= 2 and not memory.t.deathmatch and view.threat_strength == 0 and
++        view.time >= (a.ore_check or 0) and view.time >= (a.ore_again or 0) then
++        a.ore_check = view.time + 20000
++        local ready = G.role(a, "pool")
++        local raid = G.role(a, "raid")
++        if (ready and #ready.units >= 9) or (raid and #raid.units >= 10) then
++            for _, enemy in ipairs(view.enemies or {}) do
++                if Metal.plan(view, memory, enemy) then
++                    a.ore_until = view.time + 30000
++                    break
++                end
++            end
++        end
++    end
+     Metal.train(view, memory, a)
+     local g = G.role(a, "raid")
+     if g ~= nil then

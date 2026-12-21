@@ -1,0 +1,78 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4139,7 +4139,8 @@
+         local contacts = ai.memory{player = player, category = "citizen", since = view.time - 120000, limit = 96}
+         if #contacts < 2 then return end
+         local towers = ai.memory{enemy = true, buildings = true, armed = true, limit = 65}
+-        if #towers > 64 or #towers == 0 then return end
++        if #towers > 64 then return end
++        local exposed, priority
+         local best, score, target
+         for _, kind in ipairs({"gold", "iron"}) do
+             for _, id in ipairs(ai.resources{kind = kind, limit = 16}) do
+@@ -4151,20 +4152,26 @@
+                         if n >= 6 then break end
+                     end
+                     if n >= 2 and ai.reach(view.town_x, view.town_y, u.x, u.y) then
++                        local defended = false
+                         for _, b in ipairs(towers) do
+                             local distance = d2(u.x, u.y, b.x, b.y)
++                            if distance <= G.TOWER_AVOID ^ 2 then defended = true end
+                             if b.player == player and tower(b) and distance <= G.TOWER_AVOID ^ 2
+                                     and isolated(u, b, towers) and ai.reach(view.town_x, view.town_y, b.x, b.y) then
+                                 local value = n * 600 - d2(view.town_x, view.town_y, b.x, b.y) - b.hp - 10 * distance
+                                 if not score or value > score then best, score, target = u, value, b end
+                             end
+                         end
++                        if n >= 4 and not defended and #ai.seen{enemy = true, armed = true, near = {u.x, u.y, 8}, limit = 1} == 0 then
++                            local value = n * 1200 - d2(view.town_x, view.town_y, u.x, u.y)
++                            if not priority or value > priority then exposed, priority = u, value end
++                        end
+                     end
+                 end
+                 if G.over_share(650) then return end
+             end
+         end
+-        return best, target
++        return best, target, exposed
+     end
+
+     -- Train a single counter while the raiders are forming, or for
+@@ -4245,11 +4252,14 @@
+     end
+
+     function Metal.plan(view, a, player, ids)
+-        local site, b = objective(view, player)
+-        if not site then return end
+-        local n = escorts(view, a, ids)
+-        if n == 0 and not bombardment(b) and not (#ids >= 24 and b.hp <= 400) then return end
+-        return site, {id = b.id, x = b.x, y = b.y, siege = n, patch = site.id}
++        local site, b, exposed = objective(view, player)
++        if site then
++            local n = escorts(view, a, ids)
++            if n > 0 or bombardment(b) or (#ids >= 24 and b.hp <= 400) then
++                return site, {id = b.id, x = b.x, y = b.y, siege = n, patch = site.id}
++            end
++        end
++        if exposed and view.time >= (a.next_camp or 0) then return exposed end
+     end
+
+     -- Epoch upgrades can replace the building in place. Only follow
+@@ -4470,11 +4480,16 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
+-    if metal then
++    if breach then
+         a.ore_raid, g.breach = g.id, breach
+         g.x, g.y, g.same_land = breach.x, breach.y, true
+         print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d tower=%d where=%d,%d siege=%d",
+             g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids, breach.id, breach.x, breach.y, breach.siege))
++    elseif metal then
++        a.next_camp = view.time + 240000
++        g.x, g.y, g.same_land = metal.x, metal.y, true
++        print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
++            g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids))
+     end
+     if warning then
+         warning.answered, g.same_land = true, true

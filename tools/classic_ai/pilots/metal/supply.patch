@@ -1,0 +1,41 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4120,6 +4120,38 @@
+         return
+     end
+     a.raid_t = view.time
++    if view.epoch >= 2 and not memory.t.deathmatch then
++        for _, name in ipairs({"inf02_sampson", "siege04_ram", "siege06_heavy_ram"}) do
++            local t = U.class_tech(view, name)
++            if t and t.producible and not t.obsolete then
++                local q, free = "", 0
++                for _, u in ipairs(U.producers(view, name, true)) do
++                    q = q .. tostring(u.producing) .. "/" .. tostring(u.queue) .. ","
++                    if u.queue == 0 then free = free + 1 end
++                end
++                local c = U.cost(name)
++                print(string.format("classic_lua metal.stock class=%s spare=%d free=%d wood=%d gold=%d can=%s have=%d waiting=%d making=%s threat=%d q=%s cost=%d,%d",
++                    name, view.population_cap - view.population, free, view.stock.wood or 0, view.stock.gold or 0,
++                    tostring(U.can_afford(view, memory, c, 1, name)), #ai.units{type=name}, U.state(memory).waiting[name] or 0,
++                    tostring(U.in_production(view, name)), view.threat_strength, q, c.wood or 0, c.gold or 0))
++            end
++        end
++        if (a.shipcheck or 0) <= view.time then
++            a.shipcheck = view.time + 30000
++            local towers = ai.memory{enemy = true, buildings = true, armed = true}
++            for _, id in ipairs(ai.units{category = "ship"}) do
++                local u, sel, dist = R.unit(id)
++                for _, b in ipairs(towers) do
++                    local d = d2(u.x,u.y,b.x,b.y)
++                    if not dist or d < dist then dist,sel=d,b end
++                end
++                if sel and dist < 1024 then
++                    print(string.format("classic_lua metal.ship id=%d type=%s action=%s pos=%d,%d d=%d range=%d atk=%d enemy=%d enemy_range=%d hurt=%s held=%s",
++                        id,u.type,u.action,u.x,u.y,dist,u.range or 0,u.attack or 0,sel.id,R.tower_radius(cls(sel.type)),tostring(ai.can_hurt(u.type,sel.type)),tostring(u.held)))
++                end
++            end
++        end
++    end
+     local g = G.role(a, "raid")
+     if g ~= nil then
+         -- Fleeing changes the task immediately. Give the forced move a

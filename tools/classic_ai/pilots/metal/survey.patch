@@ -1,0 +1,69 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4106,6 +4106,47 @@
+     end
+ end
+
++-- Infer mining activity from visible citizens. A rival's job target
++-- and its deposits are private. Miners, builders and other workers
++-- all show up as busy when we can see them working.
++local function ore_goal(view, memory, e)
++    if view.epoch < 2 or memory.t.deathmatch then return end
++    local best, priority
++    for _, r in ipairs({"gold", "iron"}) do
++        for _, id in ipairs(ai.resources{kind = r}) do
++            local u = ai.unit(id)
++            if u and (u.amount or 0) > 0 and ai.reach(view.town_x, view.town_y, u.x, u.y) then
++                local ids = ai.seen{player = e.player, category = "citizen", near = {u.x, u.y, 3}, limit = 10}
++                local busy = 0
++                for _, worker in ipairs(ids) do
++                    local w = ai.unit(worker)
++                    if w and w.action == "busy" then busy = busy + 1 end
++                end
++                local towers, storage = 0, 0
++                for _, b in ipairs(ai.memory{enemy = true, buildings = true, near = {u.x, u.y, G.TOWER_AVOID}}) do
++                    local k = ai.class(b.type)
++                    if k and (k.attack or 0) > 0 then towers = towers + 1 end
++                    if b.player == e.player and (b.type == C.settlement or b.type == C.town_center
++                            or b.type == C.capitol) then storage = storage + 1 end
++                end
++                local home = d2(view.town_x, view.town_y, u.x, u.y)
++                local other = (e.town_x or -1) >= 0 and d2(e.town_x, e.town_y, u.x, u.y) or -1
++                local troops = #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 8}, limit = 12}
++                print(string.format("classic_lua metal.site id=%d kind=%s pos=%d,%d home=%d other=%d workers=%d busy=%d towers=%d troops=%d storage=%d",
++                    id, r, u.x, u.y, home, other, #ids, busy, towers, troops, storage))
++                if towers == 0 and #ids >= 2 and busy > 0 then
++                    local score = 450 * math.min(6, busy) + 150 * math.min(6, #ids) - 240 * troops - home
++                    if not best or score > priority or (score == priority and id < best.id) then
++                        best, priority = u, score
++                    end
++                end
++            end
++        end
++    end
++    return best
++end
++
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+     local o = M.RAID
+@@ -4184,6 +4225,7 @@
+     -- the claim already matches our entire army.
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++    local metal = ore_goal(view, memory, e)
+     local ids = {}
+     for k = 1, n do
+         ids[k] = pool.units[k]
+@@ -4197,6 +4239,10 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
++    if metal then
++        print(string.format("classic_lua metal.option group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
++            g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids))
++    end
+     if warning then
+         warning.answered, g.same_land = true, true
+         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))

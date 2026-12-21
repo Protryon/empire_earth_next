@@ -1,0 +1,20 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4155,7 +4155,7 @@
+         local t = U.class_tech(view, name)
+         if t and t.producible and not t.obsolete and #U.producers(view, name, true) > 0 then
+             if #ai.units{type = name} + (U.state(memory).waiting[name] or 0) < 3
+-                and not U.in_production(view, name) and U.can_afford(view, memory, U.cost(name), 1, name) then
++                and not U.in_production(view, name) then
+                 U.request(view, memory, name, 1)
+                 a.ore_train = view.time + 120000
+                 print(string.format("classic_lua metal.order class=%s", name))
+@@ -4197,7 +4197,7 @@
+     if not best then return end
+     local siege, extra = Metal.escorts(view, memory, ids)
+     if siege == 0 then
+-
++        Metal.order(view, memory)
+         if not (false) then return end
+     end
+     for _, id in ipairs(extra) do ids[#ids + 1] = id end

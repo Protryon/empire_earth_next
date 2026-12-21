@@ -1,0 +1,11 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4130,7 +4130,7 @@
+                 local home = d2(view.town_x, view.town_y, u.x, u.y)
+                 local troops = #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 8}, limit = 12}
+                 local recent = army(memory).last_mine
+-                if towers == 0 and (known >= 2 or (false))
++                if towers == 0 and (known >= 2 or (storage > 0 and not R.drop_near(u.x, u.y, 4, false)))
+                     and (not recent or recent.id ~= u.id or view.time - recent.t >= 180000 or known >= 2) then
+                     local score = 1200 * known - 360 * troops - home
+                     if not best or score > priority or (score == priority and id < best.id) then

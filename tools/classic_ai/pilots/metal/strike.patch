@@ -1,0 +1,17 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4175,13 +4175,9 @@
+             local u = R.unit(id)
+             if u and (u.amount or 0) > 0 and R.gatherers(id) == 0
+                 and ai.reach(view.town_x, view.town_y, u.x, u.y) then
+-                local camp = false
+-                for _, b in ipairs(ai.memory{player = e.player, buildings = true, near = {u.x, u.y, 5}}) do
+-                    if b.type == C.settlement or b.type == C.town_center or b.type == C.capitol then camp = true end
+-                end
+                 local known = #ai.memory{player = e.player, category = "citizen",
+                     near = {u.x, u.y, 3}, since = view.time - 120000, limit = 6}
+-                if known >= 2 or (camp and not R.drop_near(u.x, u.y, 4, false)) then
++                if known >= 2 then
+                     for _, b in ipairs(towers) do
+                         if b.player == e.player and d2(b.x, b.y, u.x, u.y) <= G.TOWER_AVOID ^ 2
+                             and Metal.isolated(b, u, towers) and ai.reach(view.town_x, view.town_y, b.x, b.y) then
