@@ -14,7 +14,7 @@ player number to the AI seat in the log.
 
 ```bash
 python3 -I tools/game_log.py ~/game-2.log --citizen-losses --every 5
-python3 -I tools/classic_ai/worker_orders.py ~/game-2.log --player 2 --per-death
+python3 -I tools/classic_ai/worker_orders.py ~/game-2.log --player 2 --per-death --interruptions
 python3 -I tools/classic_ai/recovery.py ~/game-2.log --player 2 --low-gathering 10
 python3 -I tools/classic_ai/territory.py ~/game-2.log --player 2
 ```
@@ -115,6 +115,30 @@ check (`tower.recall`) print immediately afterward. The corresponding
 values of `withdrawal` on an individual receipt are `militia`,
 `danger_zone` and `enemy_tower`. A failed order or a different count
 does not label a withdrawal. An unmarked move has unknown purpose.
+
+`--interruptions` includes workers who survived. Each section counts
+distinct workers and individual selections in confirmed withdrawals.
+A worker in three moves counts once in `workers` and three times in
+`identified`. A move with no group roster adds its size to
+`unidentified`. Only identified selections enter the other counts.
+The same worker can appear in more than one section.
+
+* `repeat` counts selections within 12 seconds of the last identified
+  withdrawal of that worker for any reason, even with intervening jobs.
+* `quick_recall` counts those whose most recent identified command was
+  to gather, at most three seconds earlier. Both orders were accepted.
+  This does not establish how far a worker actually walked.
+* Of those quick recalls, `recent_hit` counts those with a logged
+  hit on that worker in the preceding three seconds, including the
+  recall time. `no_delivery` counts those with no deposit by the worker
+  from the gather order through the recall, including both endpoints.
+  It is null if the player has no deposit records. Enable
+  `EE_AI_EXP=deposits,spending` to collect them. A delivery could
+  include resources the worker was already carrying.
+
+History begins at the first record in the log. Earlier orders, including
+orders before a load, are unknown. For older logs, check `unidentified`
+before interpreting the counts.
 
 Older logs can link a death by time, tile, victim's owner and attacking
 player. Ambiguous matches are skipped. With the orders patch the killer

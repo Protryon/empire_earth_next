@@ -223,6 +223,43 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(result["casualties"][0]["before_contact"]["withdrawal"], "militia")
         self.assertEqual(result["casualties"][0]["before_death"]["withdrawal"], "danger_zone")
 
+    def test_quick_recalls_include_survivors_and_check_hits_and_deliveries_by_worker(self):
+        events = [
+            command(100, "gather", 1, 7), command(100, "gather", 3, 8), hit(100, 3),
+            command(101, "gather", 5, 9), command(200, "build", 5, 53),
+            command(200, "move", 3, 6, result="refused"),
+            event(300, "- deposit unit=1 res=3 amount=15"),
+            event(301, "- deposit unit=3 res=3 amount=15", 2),
+            event(3100, "next next.members move ids=78d1abc8 units=1,3,5"),
+            command(3100, "move", 1, 42, 3).replace("ids=dd", "ids=78d1abc8"),
+            event(3100, "next next.print classic_lua flee n=3 zones=2"),
+            command(12099, "gather", 1, 7),
+            event(15100, "- next.print classic_lua militia run citizens=1"),
+            command(15100, "move", 1, 42),
+        ]
+        self.assertNotIn("interruptions", order_summary(events, 1))
+        rows = order_summary(events, 1, include_interruptions=True)["interruptions"]
+        self.assertEqual(rows["danger_zone"], dict(workers=3, identified=3, unidentified=0, repeat=0,
+                                                   quick_recall=2, recent_hit=1, no_delivery=1))
+        self.assertEqual(rows["militia"], dict(workers=1, identified=1, unidentified=0, repeat=1,
+                                               quick_recall=0, recent_hit=0, no_delivery=0))
+
+    def test_old_groups_do_not_manufacture_repeats_or_missing_deliveries(self):
+        events = [
+            command(100, "gather", 1, 8),
+            event(200, "- next.print classic_lua militia run citizens=4"),
+            command(200, "move", 1, 42, 4),
+            command(300, "move", 1, 42, 3),
+            event(300, "next next.print classic_lua flee n=3 zones=1"),
+            command(400, "move", 1, 42),
+            event(400, "next next.print classic_lua flee n=1 zones=1"),
+        ]
+        rows = order_summary(events, 1, include_interruptions=True)["interruptions"]
+        self.assertEqual(rows["militia"]["unidentified"], 4)
+        self.assertEqual(rows["militia"]["identified"], 0)
+        self.assertEqual(rows["danger_zone"], dict(workers=1, identified=1, unidentified=3, repeat=0,
+                                                   quick_recall=1, recent_hit=0, no_delivery=None))
+
     def test_only_the_adjacent_accepted_move_of_the_right_size_counts(self):
         run = event(2, "- next.print classic_lua militia run citizens=1")
         recall = event(2, "next next.print classic_lua tower.recall gather=0 build=1 other=0")

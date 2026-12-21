@@ -98,7 +98,40 @@ def command_name(order):
     return ("group_" if order.n > 1 else "") + order.action
 
 
-def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False):
+def interruptions(commands, struck, deliveries, unknown):
+    """Count worker selections, including recalls of workers who survive."""
+    counts = defaultdict(Counter)
+    workers = defaultdict(set)
+    for move in unknown:
+        if move.withdrawal:
+            counts[move.withdrawal]["unidentified"] += move.n
+    for worker, history in commands.items():
+        previous = last_retreat = None
+        for t, order in history:
+            if reason := order.withdrawal:
+                row = counts[reason]
+                workers[reason].add(worker)
+                row["identified"] += 1
+                if last_retreat is not None and t - last_retreat <= 12_000:
+                    row["repeat"] += 1
+                last_retreat = t
+                if previous and previous.action == "gather" and t - previous.ms <= 3_000:
+                    row["quick_recall"] += 1
+                    hits = struck.get(worker, ())
+                    if bisect_left(hits, t - 3_000) < bisect_left(hits, t + 1):
+                        row["recent_hit"] += 1
+                    # A load at either timestamp could be from an older job.
+                    # Count only intervals with no delivery at all.
+                    loads = deliveries.get(worker, ())
+                    if bisect_left(loads, previous.ms) == bisect_left(loads, t + 1):
+                        row["no_delivery"] += 1
+            previous = order
+    return {key: dict(workers=len(workers[key]), identified=r["identified"], unidentified=r["unidentified"],
+                      repeat=r["repeat"], quick_recall=r["quick_recall"], recent_hit=r["recent_hit"],
+                      no_delivery=r["no_delivery"] if deliveries else None) for key, r in counts.items()}
+
+
+def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False):
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     requests, building_losses = defaultdict(list), {}
@@ -107,6 +140,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     active, last_mine = {}, {}
     wood, withdrawals = [], []
     batch, parts = [], []
+    deliveries, unknown = defaultdict(list), []
     traced = deposits = False
     militia = last_move = None
 
@@ -173,12 +207,16 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 batch.clear()
             if receipt.get("n") == "1" and action in COMMANDS:
                 members = [int(receipt["first"])]
-            if members:
-                order = Command(t, action, int(receipt["a"]), int(receipt["b"]), len(members))
+            if members or (include_interruptions and action == "move" and int(receipt["n"]) > 1):
+                order = Command(t, action, int(receipt["a"]), int(receipt["b"]), int(receipt["n"]))
                 if per_death and action in ("repair", "build"):
                     requests[order.a if action == "repair" else order.b].append(t)
                 if action == "move":
                     last_move = order
+                    if not members:
+                        # Older traces omit the group. Preserve its size
+                        # without attributing the move to the first worker.
+                        unknown.append(order)
                     if announced == (t, str(order.n)):
                         order.withdrawal = "militia"
                 for worker in members:
@@ -242,6 +280,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         elif verb == "deposit":
             deposits = True
             load = game_log.kv(body)
+            if include_interruptions:
+                deliveries[int(load["unit"])].append(t)
             trip = active.get(int(load["unit"]))
             if trip and trip["resource"] == LOADS.get(load["res"]):
                 amount = int(load["amount"])
@@ -312,6 +352,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                   repairs_under_fire=len(repairs), workers_sent=len({r[1] for r in repairs}),
                   repairs_by_target=dict(Counter(r[2] for r in repairs).most_common()),
                   died_after_repair_order=lost["after_repair"], contact_within_minute=lost["within_minute"])
+    if include_interruptions:
+        result["interruptions"] = interruptions(commands, struck, deliveries, unknown)
     if before_death:
         result["accepted_commands"] = dict(identified=sum(before_death.values()), before_contact=dict(before_hit),
                                            before_death=dict(before_death), moving_at_death=dict(moving))
@@ -398,7 +440,9 @@ if __name__ == "__main__":
     parser.add_argument("--capacity-patch", action="store_true", help="the pilot already counted arrivals in J.gather")
     parser.add_argument("--per-mine", action="store_true", help="group orders by patch, current cover and recent losses")
     parser.add_argument("--per-death", action="store_true", help="include orders and building targets for each identified casualty")
+    parser.add_argument("--interruptions", action="store_true", help="count recalls within three seconds of a gather order")
     args = parser.parse_args()
     report = order_summary(game_log.path_lines(args.log), args.player,
-                           capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death)
+                           capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death,
+                           include_interruptions=args.interruptions)
     print(json.dumps(report, indent=2))
