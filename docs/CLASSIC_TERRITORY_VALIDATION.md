@@ -504,6 +504,8 @@ Two other workers went off map during the period after Imperial.
 The AI ordered 188 citizens after the transition. The older
 [worker target investigation](AI_RESEARCH.md) found a different
 cause of the same train-and-delete cycle in earlier games.
+The [fishing fix and retest](CLASSIC_FISHING_UPGRADES.md) cover
+this town and paired starts in all 15 epochs.
 
 ## Returning to the second playtest
 
