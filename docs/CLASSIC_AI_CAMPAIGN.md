@@ -13,6 +13,11 @@ and sixteen new maps. They also cover a militia correction for shore fights.
 
 ## Citizen survival worklist
 
+The [worker trials](CLASSIC_WORKERS.md) cover overfilled mines, repairs
+under fire and the difference between a defended site and a protected
+walk to it. The [order audit](CLASSIC_WORKER_TESTS.md) links the
+playtest reports to individual repair orders and evacuation decisions.
+
 1. **Mine staffing.** Count miners already on their way when deciding
    whether a patch has room. Trace where the next worker goes if that
    patch is full. Check actual deliveries, waiting, danger on the trip

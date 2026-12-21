@@ -1,0 +1,7 @@
+seed,policy,checks,player,combat_deaths,linked,repairs_under_fire,workers_sent,died_after_repair_order,contact_within_minute,moving_after_flee,unobserved_route,before_flee,before_mine,orders,above_six,most_reserved,fled,fled_within_3s,without_delivery,credited,route_orders,route_above_six,route_most_reserved,route_fled,route_fled_within_3s,route_without_delivery,route_credited
+305,control,3325,1,39,39,32,29,17,15,23,0,15,0,223,43,15,134,0,155,3330,8,3,9,6,0,8,0
+305,capacity,3325,1,88,88,45,40,21,14,57,,40,2,260,0,6,154,1,220,1470,,,,,,,
+1627443,control,3339,2,63,63,31,27,7,5,40,0,26,4,302,44,16,185,27,194,3556,26,1,11,22,17,24,75
+1627443,capacity,3339,2,121,121,32,32,12,9,89,,68,2,272,0,6,177,1,179,2591,,,,,,,
+320,control,3319,1,112,112,40,37,22,17,66,0,48,7,194,45,14,79,2,155,1770,21,12,12,12,2,19,105
+325,control,3038,1,100,100,137,104,47,29,66,1,42,1,295,61,16,201,77,214,6450,100,15,13,86,67,97,90

@@ -1,0 +1,165 @@
+# Classic workers, outposts and the route home
+
+The [paired positions](classic_worker_trials.csv) and
+[worker orders](classic_mine_orders.csv) cover short Classic versus Classic
+experiments on four selected maps. The [reproduction notes](CLASSIC_WORKER_TESTS.md)
+explain how to replay them and read a playtest log.
+
+## Where the core ends
+
+In `80fcb09bd5` the economy's claim starts at 25 tiles and can grow by
+five at a time to 45. From Copper onward, militia calls for a worker
+more than 24 tiles from town can reach soldiers within 12 tiles.
+Nearer workers can call soldiers within 30. A land patrol that would
+head far away can instead protect an occupied local drop site.
+These rules use different boundaries. A claim can include a mine
+on the other side of an exposed crossing.
+
+The working distinction for the experiments is how the citizen can
+reach the site and return.
+
+- **Core.** A continuous line of protection connects the workplace
+  to town even when the attacking army leaves. Fill shortages here
+  first. Extend that protection with towers and, later, barriers
+  defending the approaches.
+- **Outpost.** A tower may protect the crew at the other end of an
+  exposed walk. Soldiers gathering there for an attack provide temporary
+  cover. After a raid, check the approach and local support again
+  before spending more workers on it. A replacement can work elsewhere.
+- **Payback.** Count resources credited while the assignment lasts,
+  travel and idle time, worker losses, construction and repair costs.
+  An isolated patch can still be productive. A long-lived outpost
+  building tells us little about what its crews brought home.
+
+The repair trials sampled a coarse land route from town at intervals
+of at most four tiles on each axis. A core site had built tower coverage
+at every sample including both ends. The separate trip estimate started
+at the actual worker. Mobile cover meant two or more armed land soldiers
+within eight tiles on connected land. Buildings at the far end and
+troops in passing do not establish permanent control of the intervening
+ground. This first estimate cannot tell whether walls close a chokepoint
+or predict the exact path a crowded citizen will walk.
+
+## What the player saw
+
+In the second human playtest, 208 land citizens belonging to the AI
+were killed by the other player. In the worst 30 seconds, ending at
+92:40.592, **30 of 31** were moving when killed. The worst minute cost
+40, including 39 moving. In the first playtest all 21 killed in the
+worst 30 seconds were moving. These totals describe the AI seats.
+A moving worker may be leaving a raid, returning to work or approaching
+a construction site.
+
+In game two the AI sent 21 distinct workers on 23 individual repairs
+within 30 seconds after the target took damage. For six deaths such a
+repair was the last recorded individual action before first contact.
+The ordinary log lacks the membership of most group moves. This link
+alone cannot show whether the worker continued toward that building.
+
+## When a seventh miner is sent
+
+The engine reports a worker's current gather goal. A worker on the way
+to a mineral deposit can have an accepted gather order while reporting
+a move with no target. Classic knows the order in `mine_orders` but the
+capacity check only counts gather goals and sends made in the current
+update. At 62:22.730 on the playtest map, one gatherer and five workers
+still walking already accounted for six places on gold patch 205.
+Another five were sent to the same patch.
+
+The estimate below adds moving citizens with an outstanding mineral
+order once, after rebalancing. It measures assignments, including
+workers who might never arrive. It does not measure simultaneous use
+of a patch. Each map starts in Prehistoric and branches near Copper.
+
+| Map | Mineral orders | Sent above six | Highest reserved count | Evacuation within 3 s | No matching delivery |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 305 | 223 | 43 | 15 | 0 | 155 |
+| 320 | 194 | 45 | 14 | 2 | 155 |
+| 325 | 295 | 61 | 16 | 77 | 214 |
+| 1627443 | 302 | 44 | 16 | 27 | 194 |
+| Total | 1,014 | 193 | 16 | 106 | 718 |
+
+Of the 155 orders whose estimated trip came within eight tiles of a
+visible armed enemy, 148 had no matching delivery and 126 ended with
+an evacuation. An enemy near the starting point counts too. One trip
+returned no route. The log matches a worker's credited loads of the
+same mineral until another order, death or cutoff. A load can already
+be in hand and a later delivery can fall outside this window. Existing
+jobs from before the checkpoint have no new dispatch in this table.
+These are observations of assignments, not a profit estimate.
+
+### Did the cap send miners to their deaths?
+
+In the two initial pilots, counting miners on the way eliminated all
+87 estimated orders above six. The number of land workers lost rose
+from 111 to 217. Early reporting used a control from before the
+shoreline fix on 305. That older control lost 47 instead of 39.
+The table uses the corrected control throughout.
+
+| Post-load observation on 305 and 1627443 | Control | Count arrivals |
+| --- | ---: | ---: |
+| Accepted mineral orders | 525 | 532 |
+| Killed by the opponent | 102 | 209 |
+| Latest identified job before first hit was mining | 4 | 4 |
+| Latest identified order before first hit was to flee | 41 | 108 |
+| Moving at death with a retreat as the last recorded job | 63 | 146 |
+| Credited income from all sources | 57,478 | 47,131 |
+
+The instrumentation matched the uninstrumented replay checksums for
+both versions on both maps. The first redirected worker on each map
+survived to take another job. A separate diagnostic returned to ordinary
+counts immediately after the first changed assignment cycle. That alone
+changed final losses from 39 to 132 on 305 and from 72 to 87 on 1627443.
+The order change shifted later fights. The extra deaths are concentrated
+around withdrawals. An order to flee can also be a response to danger
+that was already present.
+
+## Can the town rebuild while it is still under attack?
+
+On 320 and 325 we reserved idle training slots for confirmed citizen
+losses when age savings had prevented hiring for a minute. Through
+minute 90, 320 lost 107 workers instead of 81 and 325 lost 32 instead
+of 58. Requiring a persistent shortage of six changed those results to
+96 and 39. The two maps respond differently even though their combined
+totals look similar. Refilling only the former patch of a confirmed
+casualty with a nearby idle worker made no change to any of four traces.
+
+Holding recent evacuees back from new work while they were in a danger
+zone saved 12 land workers on the playtest map, but on 325 losses rose
+from 100 to 269 and only nine land workers remained. Holding all idle
+citizens there increased deaths on both maps. Both versions were rejected.
+
+## Repairing the same building under fire
+
+Classic sends an idle citizen to each damaged building below 80% health,
+including unfinished construction. It considers the nearest worker on
+connected land. On 325 this included a Copper wall more than 42 tiles
+from town. Between minutes 80 and 100, 21 different workers received a
+repair order for segment 16778146 within 30 seconds of a hit on that
+segment. For 11 deaths that job was the last individual order before
+contact. On 305 the gate at (63,57) received 18 such orders involving
+17 workers. It was 32 tiles from town.
+
+The four-map sums run from the checkpoint to 100 minutes, or 104 on
+305. The towns still in play at the cutoff may collapse later. Counts
+of gathering orders include fishing boats.
+
+| Policy | Land losses | Killed within 12 | Boats lost | Military losses | Buildings lost | Land left | Gathering | Income |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Control | 323 | 116 | 30 | 262 | 126 | 537 | 475 | 99,609 |
+| Outnumbered outside the core | 199 | 75 | 73 | 346 | 226 | 646 | 535 | 122,130 |
+| Outnumbered and walk over 12 tiles | 252 | 87 | 65 | 305 | 180 | 639 | 483 | 115,152 |
+| Previous repairer lost | 252 | 63 | 75 | 251 | 154 | 594 | 227 | 106,333 |
+
+In the first variant, the extra building losses included 58 farms, ten
+settlements and ten gates. The last notification on 320 fell outside the
+sample, so one loss could not be classified. Refusing an unsupported
+repair saved some workers at the price of more rebuilding. In the last
+variant the 227 gathering orders at the cutoff and 24 additional land
+losses on the playtest map were concerns.
+
+Limiting extra help at distant walls to workers within eight tiles
+cut losses from 100 to 32 on 325 and raised them from 39 to 124 on 305.
+Skipping construction of distant walls without a nearby tower also
+hurt 305. A wall can buy useful time even far from town. None of these
+short comparisons establishes a general rule for abandoning a site.
