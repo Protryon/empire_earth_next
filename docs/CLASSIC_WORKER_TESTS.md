@@ -140,6 +140,15 @@ History begins at the first record in the log. Earlier orders, including
 orders before a load, are unknown. For older logs, check `unidentified`
 before interpreting the counts.
 
+Add `--withdrawals` to `territory_rows.py` for the same measures
+through the last common sample of each comparison. The three
+`_selections` columns for militia, danger zones and towers include the
+unidentified selections. The CSV leaves `repeat`, `quick_recall` and
+`recent_hit` blank if any withdrawal group lacked its roster.
+`activity_samples` counts samples from Copper onward with a positive
+worker count, including boats. `low_10`, `low_25` and `low_50` count
+the samples at or below each percentage gathering. They overlap.
+
 Older logs can link a death by time, tile, victim's owner and attacking
 player. Ambiguous matches are skipped. With the orders patch the killer
 and victim IDs must also agree with a notification in the following

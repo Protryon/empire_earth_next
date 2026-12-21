@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import recovery
 import game_log
 import local_bank
+import worker_orders
 
 
 COLUMNS = """
@@ -41,7 +42,33 @@ def orient(row, seat):
     return result
 
 
-def describe(row, log, seat, label):
+def withdrawal_counts(log, seat, samples, end):
+    """Count accepted selections through the paired cutoff, including older unlabelled groups."""
+    def through():
+        for line in game_log.path_lines(log):
+            event = worker_orders.EVENT.match(line)
+            if event and int(event[1]) <= end:
+                yield line
+
+    counts = worker_orders.order_summary(through(), seat, include_interruptions=True)["interruptions"]
+    result = {}
+    for kind in ("militia", "danger_zone", "enemy_tower"):
+        group = counts.get(kind, {})
+        result[kind + "_selections"] = group.get("identified", 0) + group.get("unidentified", 0)
+    result["unidentified_selections"] = sum(group["unidentified"] for group in counts.values())
+    # A missing group can hide an intervening order. Leave associations
+    # blank in the CSV rather than comparing incomplete histories.
+    for key in ("repeat", "quick_recall", "recent_hit"):
+        result[key] = None if result["unidentified_selections"] else sum(group[key] for group in counts.values())
+    # Restrict activity fractions to post-Copper samples with a workforce.
+    rows = [(t, s) for t, s in samples if t <= end and int(s["epoch"]) >= 2 and int(s["citizens"]) > 0]
+    result["activity_samples"] = len(rows)
+    for percent in (10, 25, 50):
+        result[f"low_{percent}"] = len(recovery.gathering_lows(rows, percent))
+    return result
+
+
+def describe(row, log, seat, label, *, withdrawals=False):
     values = orient(row, seat)
     record = {key: values[key] for key in COLUMNS}
     record["policy"] = label
@@ -72,6 +99,8 @@ def describe(row, log, seat, label):
                   first_ms=follow["peak"]["first_ms"], last_ms=follow["peak"]["last_ms"])
     record.update({key: follow.get("recovery", {}).get(key) for key in RECOVERY})
     record.update(peak30=losses["peaks"]["30s"]["total"], peak60=follow["peak"]["total"], moving=losses["moving"])
+    if withdrawals:
+        record.update(withdrawal_counts(log, seat, samples[seat], end))
     if "cap_sample_ms" in values:
         # Full games can continue long after the first defeat. Keep the
         # final state separate from the matched sample, in the same seat.
@@ -94,7 +123,7 @@ def control_folder(config):
     return matches[0]
 
 
-def collect(trials):
+def collect(trials, *, withdrawals=False):
     records = {}
     for label, folder in trials:
         if not label or label == "control":
@@ -108,12 +137,12 @@ def collect(trials):
                 base[key] != trial[key] for key in ("seed", "first_sample_ms", "last_sample_ms")):
             raise ValueError(f"unpaired positions in {folder}")
         pair = int(base["seed"]), int(base["last_sample_ms"])
-        original = describe(base, control_folder(config) / "game.log", seat, "control")
+        original = describe(base, control_folder(config) / "game.log", seat, "control", withdrawals=withdrawals)
         if records.setdefault((*pair, ""), original) != original:
             raise ValueError(f"different controls for {pair}")
         if (*pair, label) in records:
             raise ValueError(f"duplicate {label} for {pair}")
-        records[(*pair, label)] = describe(trial, folder / "game.log", seat, label)
+        records[(*pair, label)] = describe(trial, folder / "game.log", seat, label, withdrawals=withdrawals)
     return [records[key] for key in sorted(records)]
 
 
@@ -124,7 +153,7 @@ def modules(folder, seat):
     return {k.removeprefix(prefix): v for k, v in hashes.items() if k.startswith(prefix)}
 
 
-def full_games(banks, seeds, swaps=()):
+def full_games(banks, seeds, swaps=(), *, withdrawals=False):
     """Use one cutoff per seed across all policies, even if one loses early."""
     roots = {label: Path(root) for label, root in banks}
     other = {label: Path(root) for label, root in swaps}
@@ -170,7 +199,7 @@ def full_games(banks, seeds, swaps=()):
                 positions[2][label] = (reverse, second)
         for seat, pairs in positions.items():
             for name, (row, folder) in pairs.items():
-                rows.append(describe(row, folder / "game.log", seat, name))
+                rows.append(describe(row, folder / "game.log", seat, name, withdrawals=withdrawals))
     return rows
 
 
@@ -184,10 +213,14 @@ if __name__ == "__main__":
     parser.add_argument("--swap", action="append", nargs=2, metavar=("LABEL", "FOLDER"), default=[],
                         help="one folder of local_duel.py --candidate-seat 2 games by seed for each bank")
     parser.add_argument("--seeds", type=int, nargs="+", help="seeds to score with --bank")
+    parser.add_argument("--withdrawals", action="store_true", help="include worker recalls and low gathering samples")
     args = parser.parse_args()
     if bool(args.bank) != bool(args.seeds) or (args.swap and not args.bank):
         parser.error("use --bank and --seeds together, optionally with --swap")
-    rows = full_games(args.bank, args.seeds, args.swap) if args.bank else collect(args.trial)
+    if args.bank:
+        rows = full_games(args.bank, args.seeds, args.swap, withdrawals=args.withdrawals)
+    else:
+        rows = collect(args.trial, withdrawals=args.withdrawals)
     writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

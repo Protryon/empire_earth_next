@@ -37,6 +37,31 @@ class TerritoryRowTests(unittest.TestCase):
             w.writeheader()
             w.writerows([record, dict(record, policy="candidate", **changes)])
 
+    def test_withdrawals_use_the_scored_seat_and_cutoff(self):
+        path = self.folder / "game.log"
+        path.write_text("\n".join([
+            "EE-AI 50 p2 next next.cmd gather n=1 a=20 b=0 first=7 result=ok",
+            "EE-AI 100 p2 next next.cmd move n=1 a=1 b=2 first=7 result=ok",
+            "EE-AI 100 p2 next next.print classic_lua flee n=1 zones=2",
+            "EE-AI 100 p1 - next.print classic_lua militia run citizens=4",
+            "EE-AI 100 p1 next next.cmd move n=4 a=1 b=2 first=8 result=ok",
+            "EE-AI 200 p2 - next.print classic_lua militia run citizens=5",
+            "EE-AI 200 p2 next next.cmd move n=5 a=1 b=2 first=7 result=ok",
+            "EE-AI 201 p2 next next.cmd move n=1 a=1 b=2 first=7 result=ok",
+            "EE-AI 201 p2 next next.print classic_lua flee n=1 zones=1",
+        ]))
+
+        def sample(epoch, working):
+            return dict(epoch=epoch, gather=f"{working}/0/0/0/0", citizens=8, boats=1, idle=0, army=1)
+
+        samples = [(1, sample(1, 0)), (100, sample(2, 2)), (200, sample(3, 4)), (201, sample(4, 0))]
+        row = report.withdrawal_counts(path, 2, samples, 200)
+        self.assertEqual(row, dict(militia_selections=5, danger_zone_selections=1, enemy_tower_selections=0,
+                                   unidentified_selections=5, repeat=None, quick_recall=None, recent_hit=None,
+                                   activity_samples=2, low_10=0, low_25=1, low_50=2))
+        early = report.withdrawal_counts(path, 2, samples, 100)
+        self.assertEqual((early["quick_recall"], early["recent_hit"], early["unidentified_selections"]), (1, 0, 0))
+
     def test_reversed_seat_inverts_exchange_and_outcome(self):
         row = dict(result="win", workers="30", enemy_workers="45", military_exchange="10", net_advantage="-20")
         changed = report.orient(row, 2)
