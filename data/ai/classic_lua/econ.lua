@@ -613,8 +613,9 @@ local function split_by_demand(view, memory)
     -- An empty field has no farmer in food_outside yet. Give spare
     -- woodcutters a path back to those fields after a raid.
     local vacancies = 0
+    local log_demand = view.time % 30000 < 5000
     if food_short and gatherers > 0 and view.epoch >= 2 and not rm.uses_fishing then
-        vacancies = #R.farms(memory, true, 8)
+        vacancies = #R.farms(memory, true, 8, log_demand)
     end
     local wanted = {food = 0, wood = 0, stone = 0, gold = 0, iron = 0}
     if gatherers > 0 then
@@ -686,7 +687,7 @@ local function split_by_demand(view, memory)
             print(string.format("classic_lua granary.more spare=%d", gatherers - placed))
         end
     end
-    if view.time % 30000 < 5000 then
+    if log_demand then
         local function row(t)
             return string.format("%d/%d/%d/%d/%d", t.food, t.wood, t.stone, t.gold, t.iron)
         end

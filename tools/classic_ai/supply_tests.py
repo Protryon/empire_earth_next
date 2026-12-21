@@ -17,6 +17,17 @@ def decision(ms, body):
 
 
 class SupplyTests(unittest.TestCase):
+    def test_vacancy_decision_is_separate_from_the_end_of_step_census(self):
+        line = "supply.plots vacant=2 partial=1 omitted=3 sites=27:56,29:enemy/29:57,31:recent/31:50,27:free"
+        lines = [decision(49000, line), sample(60000), decision(62000, line),
+                 decision(62000, line).replace("p2 ", "p1 "), decision(62001, line)]
+        events = list(supply.records(lines, 2, 60000, 62000))
+        rows = list(supply.plots(events))
+        self.assertEqual([r["status"] for r in rows], ["enemy", "recent", "free"])
+        self.assertEqual(rows[0], dict(ms=62000, plot=27, x=56, y=29, status="enemy", vacant=2,
+                                       partial=1, omitted=3))
+        self.assertEqual(list(supply.timeline(events)), list(supply.timeline(events[:1])))
+
     def test_old_log(self):
         rows = list(supply.timeline(supply.records([
             sample(4800004), "EE-GAME 4800004 p2 fields granaries=4 built=9 staffed=4 unfinished=5",

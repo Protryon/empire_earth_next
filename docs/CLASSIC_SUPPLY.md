@@ -5,8 +5,9 @@ as a diagnostic example. At 80 minutes the plan left 70 of 97
 gatherers outside its targets. The fallback keeps putting people
 on wood when it cannot find mines. There were four staffed fields,
 five more complete and five unfinished. No fields passed the
-vacancy check. That older log cannot tell us which of the empty
-fields had just been hit or had an enemy in the surrounding area.
+vacancy check. Four empty plots [lay in a confirmed danger
+zone](CLASSIC_GAME_3.md#which-farms-were-unsafe). The fifth
+was near a catapult. The older log lacks the per-plot decision.
 
 ## Reading a playtest
 
@@ -14,9 +15,10 @@ fields had just been hit or had an enemy in the surrounding area.
 python3 -I tools/classic_ai/supply.py ~/game-3.log --player 2 \
     --from-ms 4200000 --through-ms 5100000 > /tmp/classic-food.csv
 python3 -I tools/classic_ai/supply.py ~/game.log --player 2 --mines > /tmp/classic-mines.csv
+python3 -I tools/classic_ai/supply.py ~/game.log --player 2 --plots > /tmp/classic-plots.csv
 ```
 
-Use the second command on a new playtest. The reader accepts a
+Use the last two commands on a new playtest. The reader accepts a
 plain game log. The first table groups observations
 by 30-second intervals, using the last of each kind and keeping
 its own timestamp. It includes only intervals with a game sample.
@@ -35,6 +37,18 @@ change the counts.
   `unfinished` distinguish the reasons for waiting. `request`
   means a request reached the queueing code. Check the subsequent
   build orders for an actual site.
+* `supply.plots` gives the **actual vacancy decision** when
+  calculating demand. The third command lists the ID, location and
+  first applicable result for up to eight unstaffed, finished
+  fields. `recent` means a militia danger zone, `enemy` an armed
+  enemy nearby and `free` an available plot. Classic stops looking
+  once it has found eight free fields. `partial=1` indicates it
+  stopped early. `omitted` counts additional empty plots **examined**
+  but left out to fit the log. The search runs whether or not
+  these details are recorded. Expect this line on a logged demand
+  pass only if the AI checked at least one empty, completed field.
+  A free field may still be inaccessible to a particular worker.
+
 * `supply.fields` counts the end-of-step field checks, using the
   civilization's farm type. Among complete fields, first count
   gather orders (`staffed`), then the recent hit area (`recent`),
@@ -142,6 +156,15 @@ saved positions and the same opponent for each comparison.
 lua5.5 tools/classic_ai/supply_tests.lua
 python3 -I tools/classic_ai/supply_tests.py
 ```
+
+On 462 in the first seat, at 2,884.159 seconds, only plot
+16777651 at (79,50) came up for consideration. It was near
+an armed enemy. At 2,914.804 the same plot was still excluded,
+but 16777652 at (81,50) was free. Demand reported one vacancy.
+The log can now distinguish two fields of the same Granary.
+Adding `supply.plots` to `homejobs` left all 1,092 ticks identical
+from the save at 2,880 seconds through 3,810. The 1,163 ticks of
+a Stone control on 461 from 2,460 through 3,450 matched too.
 
 ## Return to a home mine
 

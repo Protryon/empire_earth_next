@@ -65,4 +65,21 @@ assert(out[3] == "classic_lua supply.mines kind=iron want=1 assigned=1 limit=6 f
 assert(R.farms(memory, true, 8)[1].id == 2 and R.farms(memory, false, 8)[1].id == 5)
 assert(R.tower_risk(memory, {x=30,y=30}, units[13]))
 assert(memory.tower_log == view.time and #out == 4 and out[4]:find("tower.skip",1,true))
+assert(#R.farms(memory, true, 8, true) == 1)
+assert(out[5] == "classic_lua supply.plots vacant=1 partial=0 omitted=0 sites=2:33,30:free/3:51,79:recent/4:95,90:enemy", out[5])
+assert(#R.farms(memory, true, 1, true) == 1)
+assert(out[6] == "classic_lua supply.plots vacant=1 partial=1 omitted=0 sites=2:33,30:free", out[6])
+-- Nine unsafe fields before an open one. Cap the diagnostic without
+-- capping the search, and do not log another scan from an assignment.
+local ids = {}
+for id = 30, 38 do
+    add(id, 95, 90)
+    units[id].built = true
+    ids[#ids+1] = id
+end
+ids[#ids+1] = 2
+ai.units = function() return ids end
+assert(R.farms(memory, true, 8, true)[1].id == 2)
+assert(out[7]:find("vacant=1 partial=0 omitted=2", 1, true) and not out[7]:find("38:", 1, true))
+assert(R.farms(memory, true, 8)[1].id == 2 and #out == 7)
 write("Classic supply snapshot tests passed")

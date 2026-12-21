@@ -17,7 +17,7 @@ TIMELINE = (["sample_ms", "epoch", "citizens", "boats", "army"]
             + ["want_" + kind for kind in RESOURCES]
             + ["vacant", "granary", "check_ms"] + ["check_" + key for key in PLOTS])
 EVENT = re.compile(r"EE-(?:GAME|AI) (\d+) p(\d+) (?:\S+ next\.print classic_lua )?"
-                   r"(sample|fields|demand|supply\.fields|supply\.mines) (.*)")
+                   r"(sample|fields|demand|supply\.fields|supply\.mines|supply\.plots) (.*)")
 
 
 def records(lines, player, start=0, stop=None):
@@ -33,7 +33,7 @@ def timeline(events):
     """Join only within one 30-second interval. Keep each observation's own timestamp."""
     slots = {}
     for ms, event, data in events:
-        if event == "supply.mines":
+        if event in ("supply.mines", "supply.plots"):
             continue
         row = slots.setdefault(ms // SAMPLE_MS, {})
         if event == "sample":
@@ -77,6 +77,18 @@ def mines(events):
                        omitted=int(data.get("omitted", 0)))
 
 
+def plots(events):
+    """Yield the completed, unstaffed fields checked when computing food demand."""
+    for ms, event, data in events:
+        if event != "supply.plots":
+            continue
+        for site in data["sites"].split("/"):
+            plot, xy, state = site.split(":")
+            x, y = map(int, xy.split(","))
+            yield dict(ms=ms, plot=int(plot), x=x, y=y, status=state, vacant=int(data["vacant"]),
+                       partial=int(data["partial"]), omitted=int(data["omitted"]))
+
+
 def pressure(rows):
     """Count comparable stock and workforce samples, including on older logs."""
     eligible = [r for r in rows if 2 <= r["epoch"] <= 13 and r["citizens"] > r["boats"]]
@@ -106,15 +118,21 @@ def main():
     parser.add_argument("--through-ms", type=int)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--mines", action="store_true", help="read per-patch supply.mines diagnostics")
+    mode.add_argument("--plots", action="store_true", help="show empty fields checked in each logged demand pass")
     mode.add_argument("--summary", action="store_true", help="count post-Copper shortages and unstaffed sites")
     args = parser.parse_args()
     events = records(game_log.path_lines(args.log), args.player, args.from_ms, args.through_ms)
-    rows = list(mines(events) if args.mines else timeline(events))
+    if args.mines:
+        rows, kind = list(mines(events)), "supply.mines diagnostics"
+    elif args.plots:
+        rows, kind = list(plots(events)), "supply.plots diagnostics"
+    else:
+        rows, kind = list(timeline(events)), "game samples"
     if not rows:
-        parser.error("no matching supply.mines diagnostics" if args.mines else "no matching game samples")
+        parser.error(f"no matching {kind}")
     if args.summary:
         rows = [pressure(rows)]
-    columns = rows[0].keys() if args.mines or args.summary else TIMELINE
+    columns = rows[0].keys() if args.mines or args.plots or args.summary else TIMELINE
     writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

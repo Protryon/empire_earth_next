@@ -986,17 +986,34 @@ end
 
 -- Count only fields that workers can return to safely. Use this same
 -- list to assign gatherers and builders when the raid has passed.
-function M.farms(memory, built, max)
+function M.farms(memory, built, max, trace)
     local out = {}
+    local sites = trace and built and {}
+    local omitted, partial = 0, 0
     local farm = memory.civ ~= nil and memory.civ.farm_type or C.farm
     for _, id in ipairs(ai.units{type = farm}) do
         if #out >= max then
+            partial = 1
             break
         end
         local u = M.unit(id)
-        if u ~= nil and u.built == built and field_status(memory, u) == "free" then
-            out[#out + 1] = u
+        if u ~= nil and u.built == built then
+            local status = field_status(memory, u)
+            if status == "free" then out[#out + 1] = u end
+            -- Capture the actual vacancy decision, before orders change
+            -- the crew counts. Never extend the search for the trace.
+            if sites and status ~= "staffed" then
+                if #sites < 8 then
+                    sites[#sites + 1] = string.format("%d:%d,%d:%s", id, u.x, u.y, status)
+                else
+                    omitted = omitted + 1
+                end
+            end
         end
+    end
+    if sites and #sites > 0 then
+        print(string.format("classic_lua supply.plots vacant=%d partial=%d omitted=%d sites=%s",
+            #out, partial, omitted, table.concat(sites, "/")))
     end
     return out
 end
