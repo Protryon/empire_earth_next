@@ -1259,15 +1259,10 @@ impl PostGameScreen {
             }
             let display_name =
                 if player.team > 0 { format!("{} (T{})", player.name, player.team) } else { player.name.clone() };
-            let name_el = placed(tk.label(
-                &display_name,
-                nr,
-                self.font(CTL_PLAYER_NAME_FIRST + i as u32),
-                0.0,
-                Align::Left,
-                false,
-                Color::WHITE,
-            ));
+            let font = self.font(CTL_PLAYER_NAME_FIRST + i as u32);
+            // port: a name too long for the column ends in "..." (it ran into the column beside it)
+            let display_name = tk.ellipsized_name(&display_name, nr, font);
+            let name_el = placed(tk.label(&display_name, nr, font, 0.0, Align::Left, false, Color::WHITE));
             layers.push(theme::place(name_el, nr.x, nr.y, Length::Fixed(nr.width), Length::Fixed(nr.height)));
         }
 

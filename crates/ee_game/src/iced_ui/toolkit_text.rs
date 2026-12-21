@@ -533,6 +533,51 @@ impl TextLayout<'_> {
         }
     }
 
+    /// port: one font for a table's name column: `font` when every name of `names` fits `rect` in it, else the
+    /// largest smaller size (as [`FontScale::Table`], at least 10 px) in which the longest does. The rows' names keep
+    /// one size instead of each row shrinking on its own.
+    pub(crate) fn table_name_font<'b>(
+        &self,
+        names: impl IntoIterator<Item = &'b str>,
+        rect: Rectangle,
+        mut font: ControlFont,
+    ) -> ControlFont {
+        let Some(face) = self.font(font, rect, 0.0) else { return font };
+        let width = (rect.width - 4.0).max(0.0);
+        let Some(longest) = names.into_iter().max_by_key(|name| face.measure(name)) else { return font };
+        if face.measure(longest) as f32 <= width {
+            return font;
+        }
+        let Some(mut px) = self.fonts.control_px(font, rect, 0.0, self.window_height, self.designed_height) else {
+            return font;
+        };
+        // the window's or the control's scale resolved once, then each smaller physical size measured
+        font.scale = FontScale::Table;
+        while px > 10 {
+            px -= 1;
+            font.px = px;
+            if self.font(font, rect, 0.0).is_none_or(|f| f.measure(longest) as f32 <= width) {
+                break;
+            }
+        }
+        font.px = px;
+        font
+    }
+
+    /// port: `name` as it fits `rect` in `font`: whole, or cut where "..." after it still fits.
+    pub(crate) fn ellipsized_name(&self, name: &str, rect: Rectangle, font: ControlFont) -> String {
+        let Some(face) = self.font(font, rect, 0.0) else { return name.to_owned() };
+        let width = (rect.width - 4.0).max(0.0);
+        if face.measure(name) as f32 <= width {
+            return name.to_owned();
+        }
+        let mut short = name.to_owned();
+        while !short.is_empty() && face.measure(&format!("{short}...")) as f32 > width {
+            short.pop();
+        }
+        format!("{}...", short.trim_end())
+    }
+
     /// A one-line text label ([`label_line`]).
     #[allow(clippy::too_many_arguments)]
     pub fn label(

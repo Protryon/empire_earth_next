@@ -60,6 +60,11 @@ impl DiplomacyHost for Form {
         }
         r
     }
+    fn player_color(&mut self, index: u32, sim_world: &ee_sim::World) -> Option<[f32; 3]> {
+        let player = sim_world.player(ee_sim::ids::PlayerId::new(u8::try_from(index).ok()?)?)?;
+        let c = player.objects.mColor;
+        Some([c.red, c.green, c.blue])
+    }
     fn text(&mut self, which: u32, arg: u32, sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.get(which, arg, sim_world)
     }
