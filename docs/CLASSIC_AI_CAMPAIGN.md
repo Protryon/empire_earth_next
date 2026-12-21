@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Third playtest
+
+[The third game against the player](CLASSIC_GAME_3.md) reached
+Bronze in both seats. Classic trailed by 171 seconds. By then it had
+lost most of its food production and had too few defenders to cover
+the town. The report traces the partial retreats, links 79 deaths
+to a common destination and compares the two economies with
+Classic playing the same map from both sides.
+
 ## Citizen defense and territory
 
 The [destination check](CLASSIC_RETREAT_DESTINATIONS.md#sixteen-new-low-maps)
