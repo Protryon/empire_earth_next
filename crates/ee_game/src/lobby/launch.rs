@@ -415,7 +415,12 @@ pub(crate) mod session {
         set_player_name(&plan.name);
         default_adapter();
         delete_communications();
-        crate::gamecpp::session_objs::server_new(b"TestGame", 0, 0, 0, false, false, world_cell);
+        // `true`: publish without first searching the LAN for an announced game of the same name. The search
+        // listens for a whole second before the game port is bound, and a LAN client sends its first request about
+        // one second after the launch: that request was usually lost and sent again only ten seconds later. The
+        // lobby's games are not announced and the clients already know the host's address, so there is nothing to
+        // find.
+        crate::gamecpp::session_objs::server_new(b"TestGame", 0, 0, 0, true, false, world_cell);
         write_options(
             || {
                 fill_options(&plan.options, sim_world);
