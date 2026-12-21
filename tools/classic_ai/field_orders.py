@@ -1,0 +1,89 @@
+"""Relate known farm locations to worker orders and observed militia danger zones.
+
+The coordinates and build state come from subsequent building losses,
+including cleanup at defeat. Check them against the field census. A plot
+can be built after the requested time, and surviving plots can be absent.
+"""
+import argparse
+from collections import Counter
+import json
+from pathlib import Path
+import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from worker_orders import EVENT, game_log, order_summary
+
+FIELDS = re.compile(r"EE-GAME (\d+) p(\d+) fields (.*)")
+FARMS = {"b_farm", "b_robotic_farm"}
+
+
+def locations(lines, player, at):
+    plots, hits, zones = {}, [], []
+    census = center = None
+    for line in lines:
+        if match := FIELDS.match(line):
+            if int(match[2]) == player and int(match[1]) <= at:
+                fields = game_log.kv(match[3])
+                census = dict(ms=int(match[1]), **{k: int(fields[k]) for k in ("built", "unfinished", "staffed")})
+            continue
+        event = EVENT.match(line)
+        if not event:
+            continue
+        t, seat = int(event[1]), int(event[2])
+        manager, verb, body = event.group(3, 4, 5)
+        if seat == player and (manager, verb) == ("cp", "building.lost") and t > at:
+            f = game_log.kv(body)
+            if f.get("unit") in FARMS and all(k in f for k in ("id", "built", "x", "y")):
+                plots[int(f["id"])] = dict(x=int(f["x"]), y=int(f["y"]), lost_ms=t,
+                                           built_at_loss=int(f["built"]), hp_at_loss=int(f.get("hp", -1)))
+        if not at - 30_000 <= t <= at:
+            continue
+        if seat != player and (manager, verb) == ("combat", "hit"):
+            f = game_log.kv(body)
+            if f.get("owner") == str(player):
+                hits.append((int(f["x"]), int(f["y"])))
+        if seat != player or verb != "next.print":
+            continue
+        # A hit alone does not create a zone. screen and focus print
+        # the victim's position before this seat announces the retreat.
+        if body.startswith(("classic_lua militia.screen ", "classic_lua militia.focus ")):
+            x, y = map(int, game_log.kv(body)["at"].split(","))
+            center = dict(ms=t, x=x, y=y)
+        elif body.startswith("classic_lua militia run "):
+            if center and center["ms"] == t and int(game_log.kv(body)["citizens"]) > 0:
+                zones.append(center)
+            center = None
+    for plot in plots.values():
+        def near(x, y):
+            return (x - plot["x"]) ** 2 + (y - plot["y"]) ** 2 <= 100
+
+        plot["nearby_hits"] = sum(near(x, y) for x, y in hits)
+        plot["known_zones"] = [z for z in zones if near(z["x"], z["y"])]
+    return plots, census
+
+
+def field_report(path, player, at):
+    plots, census = locations(game_log.path_lines(path), player, at)
+    if not plots:
+        raise ValueError("no farm coordinates in later loss records")
+    report = order_summary(game_log.path_lines(path), player, targets=plots)
+    for patch, row in plots.items():
+        trips = [t for t in report["target_trips"] if t["patch"] == patch]
+        row["gather_orders_at_ms"] = [t["worker"] for t in trips if t["start"] <= at and
+                                      (at < t["end"] or at == t["end"] and t["reason"] == "cutoff")]
+        jobs = [t for t in report["target_repairs"] if t["patch"] == patch and t["build_start"] in FARMS]
+        row["queue_orders_all_game"] = len(jobs)
+        row["builders"] = len({t["worker"] for t in jobs})
+        row["after_order"] = dict(Counter(t["reason"] for t in jobs))
+    return dict(player=player, ms=at, census=census, later_losses=plots,
+                unidentified_groups=report["unidentified_groups"])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--player", type=int, required=True)
+    parser.add_argument("--at-ms", type=int, required=True, help="time of the demand calculation")
+    args = parser.parse_args()
+    print(json.dumps(field_report(args.log, args.player, args.at_ms), indent=2))

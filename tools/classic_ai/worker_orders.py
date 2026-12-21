@@ -31,6 +31,7 @@ class Command:
     n: int
     withdrawal: str | None = None
     evacuation: int | None = None
+    build_start: str | None = None
 
     def record(self):
         result = dict(ms=self.ms, action=self.action, a=self.a, b=self.b, n=self.n)
@@ -134,16 +135,19 @@ def interruptions(commands, struck, deliveries, unknown):
                       no_delivery=r["no_delivery"] if deliveries else None) for key, r in counts.items()}
 
 
-def target_trips(commands, targets, deaths, through):
-    """Follow each admitted gather selection to its next known order, even on older logs."""
+def target_trips(commands, targets, deaths, through, action="gather"):
+    """Follow each admitted selection to its next known order, even on older logs."""
     killed = {int(row["id"]): t for t, _, row in deaths if "id" in row}
     rows = []
     for worker, history in commands.items():
-        for i, (start, gather) in enumerate(history):
-            if gather.action != "gather" or gather.a not in targets:
+        for i, (start, job) in enumerate(history):
+            if job.action != action or job.a not in targets:
                 continue
             death = killed.get(worker)
-            row = dict(worker=worker, patch=gather.a, start=start, end=through, reason="cutoff")
+            row = dict(worker=worker, patch=job.a, start=start, end=through, reason="cutoff")
+            if action == "repair":
+                row["previous"] = history[i - 1][1].record() if i else None
+                row["build_start"] = job.build_start
             if death is not None and death >= start:
                 row.update(end=death, reason="death")
             if i + 1 < len(history) and history[i + 1][0] <= row["end"]:
@@ -208,7 +212,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     missing_groups = 0
     transfers = MineTransfers() if include_transfers else None
     traced = deposits = False
-    militia = last_move = focus = None
+    militia = last_move = focus = last_repair = None
     evacuations = []
     returns, returning, through = [], {}, 0
 
@@ -235,6 +239,12 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             continue
         if seat != player:
             continue
+        if last_repair is not None:
+            # An empty queue request can also print build.start. Only
+            # associate it with an adjacent accepted repair from this seat.
+            if last_repair.ms == t and verb == "next.print" and body.startswith("classic_lua build.start "):
+                last_repair.build_start = body.split()[2]
+            last_repair = None
         if transfers and verb == "next.print" and body.startswith("classic_lua demand "):
             fields = game_log.kv(body)
             if "wanted" in fields:
@@ -320,6 +330,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 missing_groups += 1
             if members or (include_interruptions and action == "move" and int(receipt["n"]) > 1):
                 order = Command(t, action, int(receipt["a"]), int(receipt["b"]), int(receipt["n"]))
+                if targets and action == "repair" and order.n == 1:
+                    last_repair = order
                 if per_death and action in ("repair", "build"):
                     requests[order.a if action == "repair" else order.b].append(t)
                 if action == "move":
@@ -486,6 +498,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     if targets:
         result["unidentified_groups"] = missing_groups
         result["target_trips"] = target_trips(commands, set(targets), deaths, through)
+        result["target_repairs"] = target_trips(commands, set(targets), deaths, through, "repair")
     if transfers:
         result["mine_to_wood"] = list(transfers.confirmed()) if deposits else None
     if include_returns:
@@ -585,7 +598,7 @@ if __name__ == "__main__":
     parser.add_argument("--per-death", action="store_true", help="include orders and building targets for each identified casualty")
     parser.add_argument("--interruptions", action="store_true", help="count recalls within three seconds of a gather order")
     parser.add_argument("--returns", action="store_true", help="trace reopened farms and local mine trips to the next order")
-    parser.add_argument("--targets", nargs="+", type=int, help="trace gathers on these resource IDs to the next known order")
+    parser.add_argument("--targets", nargs="+", type=int, help="trace gathers and repairs on these IDs to the next known order")
     parser.add_argument("--transfers", action="store_true", help="check mine to wood changes against repeated deposits")
     parser.add_argument("--evacuations", action="store_true",
                         help="include militia decisions, filtered sizes, destinations and linked combat deaths")

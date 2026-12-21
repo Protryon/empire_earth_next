@@ -1,0 +1,63 @@
+"""Exercise farm reconstruction at a recorded demand update."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from field_orders import field_report, locations
+from worker_orders_tests import command, event, hit
+
+
+def loss(ms, patch, x, y, seat=1):
+    return event(ms, f"cp building.lost unit=b_farm id={patch} x={x} y={y} built=1 hp=7", seat)
+
+
+def run(ms, n=1, seat=1):
+    return event(ms, f"- next.print classic_lua militia run citizens={n} soldiers=0", seat)
+
+
+def screen(ms, seat=1):
+    return event(ms, "- next.print classic_lua militia.screen sent=1 at=3,4 raiders=7", seat)
+
+
+class FieldTests(unittest.TestCase):
+    def test_only_identifiable_recent_withdrawals_mark_zones(self):
+        rows = [
+            screen(9), run(9), hit(9, 2),
+            screen(10), event(10, "- next.print classic_lua militia.focus at=3,4 nearby=22 pulled=1"), run(10),
+            screen(11), run(11, 0), screen(12), run(13), screen(14, 2), run(14),
+            hit(30010, 9), hit(30011, 9), screen(30011), run(30011),
+            loss(30010, 4, 3, 4), loss(30011, 5, 3, 4, 2), loss(31000, 6, 9, 12), loss(31000, 7, 10, 12),
+        ]
+        plots, census = locations(rows, 1, 30010)
+        self.assertIsNone(census)
+        self.assertEqual(set(plots), {6, 7})
+        self.assertEqual(plots[6]["known_zones"], [dict(ms=10, x=3, y=4)])
+        self.assertEqual(plots[6]["nearby_hits"], 1)
+        self.assertEqual(plots[7]["known_zones"], [])
+        self.assertEqual(plots[7]["nearby_hits"], 0)
+
+    def test_capture_gatherers_at_update_but_count_queue_traffic_for_whole_log(self):
+        rows = [
+            "EE-GAME 99 p1 fields granaries=1 built=1 unfinished=0 staffed=1",
+            command(99, "gather", 1, 88), command(100, "stop", 1, 0), command(100, "gather", 2, 88),
+            command(102, "repair", 1, 88), event(102, "next next.print classic_lua build.start b_farm"),
+            run(106), command(106, "move", 1, 14), loss(150, 88, 9, 4),
+            "EE-GAME 150 p1 fields granaries=1 built=0 unfinished=0 staffed=0",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "game.log"
+            path.write_text("\n".join(rows))
+            report = field_report(path, 1, 100)
+            with self.assertRaisesRegex(ValueError, "no farm coordinates"):
+                field_report(path, 1, 150)
+        self.assertEqual(report["census"]["ms"], 99)
+        plot = report["later_losses"][88]
+        self.assertEqual(plot["gather_orders_at_ms"], [2])
+        self.assertEqual(plot["queue_orders_all_game"], 1)
+        self.assertEqual(plot["after_order"], {"militia": 1})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -63,6 +63,23 @@ class OrderTests(unittest.TestCase):
         self.assertEqual((b["worker"], b["reason"], b["next"]["a"]), (3, "militia", 42))
         self.assertEqual((c["worker"], c["patch"], c["end"], c["reason"]), (5, 307, 15, "militia"))
 
+    def test_plot_repairs_link_adjacent_queue_records_and_displaced_jobs(self):
+        start = "next next.print classic_lua build.start b_farm"
+        rows = [
+            command(10, "gather", 1, 308), command(15, "repair", 1, 99),
+            event(15, start, 2), event(15, start),
+            command(17, "move", 1, 44), event(17, "next next.print classic_lua flee n=1"),
+            command(20, "repair", 2, 99, result="refused"), event(20, start),
+            command(21, "repair", 3, 99), command(21, "repair", 3, 90), event(21, start),
+            command(30, "repair", 4, 99), event(31, start),
+        ]
+        report = order_summary(rows, 1, targets=[99])
+        self.assertEqual(report["target_trips"], [])
+        a, b, c = report["target_repairs"]
+        self.assertEqual((a["previous"]["a"], a["build_start"], a["reason"]), (308, "b_farm", "danger_zone"))
+        self.assertEqual((b["previous"], b["build_start"], b["next"]["a"]), (None, None, 90))
+        self.assertEqual((c["build_start"], c["reason"]), (None, "cutoff"))
+
     def test_target_trips_do_not_guess_unlogged_group_members_or_deaths(self):
         rows = [
             command(9, "gather", 2, 33), command(10, "gather", 3, 33),

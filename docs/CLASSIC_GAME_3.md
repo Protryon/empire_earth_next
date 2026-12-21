@@ -197,6 +197,51 @@ six gold and two iron. At 78:00 and 78:30 iron was unstaffed.
 At 79:00 five workers were on iron. The job targets, current
 gatherers and accepted orders have different update times.
 
+### Which farms were unsafe?
+
+At 79:57.129 the militia sent one soldier to `(62,38)` and ran
+two citizens home. At the next demand calculation, only 5.2
+seconds had passed. In the [playtest code](../data/ai/classic_lua/militia.lua)
+a retreat like this creates a zone for 30 seconds. Even when
+the order to flee is selective, the economy excludes new jobs
+within ten tiles. This confirms an exclusion for **four of the
+five empty complete plots**. The fifth, at `(56,29)`, is more
+than ten tiles away. It also saw nearby fighting, but a hit by
+itself does not establish a zone.
+
+| Granary | Plots at the 80-minute check | Hits within ten tiles per plot in the last 30 seconds | Plots inside the known zone |
+| --- | --- | --- | ---: |
+| (59,15) | 4 complete, 4 staffed | 0 each | 0 |
+| (69,36) | 1 complete, empty | 2 | 1 |
+| (58,31) | 4 complete, empty | 14–16 | 3 |
+| (43,45) | 5 unfinished | 0 each | 0 |
+
+Positions come from later farm loss records, including the
+defeat cleanup. Their counts and build states agree with the
+80:00.004 census. The four matching gather orders were still
+open at 80:02.329. No new Granary appeared between this sample
+and cleanup. The hit counts include any friendly victim and
+overlap between plots. They are neither casualty counts nor
+proof that every other field was safe.
+
+The construction queue had a different problem. From 74:46.180
+through 84:18.410 it sent **17 citizens on 19 accepted orders**
+to the same foundation, 33555016 at `(41,47)`. It was still on
+one hit point at cleanup. None of the adjacent four plots got
+a repair order. In this build the [queue](../data/ai/classic_lua/build.lua)
+took the first untouched plot without the economy's field check.
+The economy had a separate path for idle builders.
+
+The next event was a militia withdrawal 11 times, another
+danger recall six times, a different repair once and death once.
+15 of the 19 assignments ended within 30 seconds. Two builders
+had been assigned to iron. One left 301 at 74:46.180. The other
+left 308 at 78:54.329, just two seconds after the gather order.
+A worker assigned to bush 309 was redirected in the same update.
+Fourteen builders died within a minute of at least one order.
+These deaths happened during a sustained attack. They cannot
+all be attributed to the trip.
+
 ### A distant tower stopped local mining
 
 The player denied gold near `(61,43)` with a tower at `(58,45)`.
@@ -311,7 +356,8 @@ are not included in the repository.
 python3 -I tools/game_log.py ~/game-3.log --citizen-losses --fields --attacks --around 15
 python3 -I tools/classic_ai/fisheries.py ~/game-3.log --player 2
 python3 -I tools/classic_ai/worker_orders.py ~/game-3.log --player 2 \
-    --per-death --evacuations --targets 228 301 307 308 309 445 447 > /tmp/classic-game3-orders.json
+    --per-death --evacuations --targets 228 301 307 308 309 445 447 33555016 > /tmp/classic-game3-orders.json
+python3 -I tools/classic_ai/field_orders.py ~/game-3.log --player 2 --at-ms 4802329
 ```
 
 In `evacuations`, `nearby` is present as a number when the
@@ -333,6 +379,14 @@ The last accepted gather does not prove continuous production.
 At this revision [the logger](../crates/ee_sim/src/ai/units_bind.rs)
 reports member IDs only for groups containing land citizens.
 Earlier versions may have no group IDs at all.
+
+For the foundation, filter `target_repairs` to patch 33555016.
+`build_start` identifies a log message immediately following an
+accepted repair in that update. An unpaired message can also
+mean the queue discarded a request. Check `previous` and `next`
+for displaced jobs and interruptions. The field reader pairs the
+reported militia center with a withdrawal of at least one citizen.
+It misses retreats whose center was never logged.
 
 For the AI comparison, use the [frozen scripts and executable](CLASSIC_TARGETED_RETREATS.md#reproducing-the-comparisons)
 with `EE_AI_EXP=deposits,spending`. Use a fresh output directory.
