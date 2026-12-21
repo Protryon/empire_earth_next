@@ -37,18 +37,25 @@
  end
 
  -- EECPRMMilitia: the citizens within 10 tiles and the soldiers within 30 not attacking (and the built towers within
-@@ -320,8 +350,9 @@
-             for _, c in ipairs(citizens) do
+@@ -313,6 +343,8 @@
+             citizens = pull
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #pull))
+         end
++        local rx, ry
++        if hx ~= nil and #citizens > 0 then rx, ry = inland(memory, hx, hy) end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,
+             #soldiers, #raiders, rhp * rat > 0 and full_strength / (1000 * rhp * rat) or 0, tower ~= nil and 1 or 0))
+         if hx ~= nil and #citizens > 0 then
+@@ -321,7 +353,7 @@
                  ids[#ids + 1] = c.id
              end
-+            local rx, ry = inland(memory, hx, hy)
              R.add_idle_batch(rm, ids)
 -            retreat(memory, ids, hx, hy, time)
 +            retreat(memory, ids, rx or hx, ry or hy, time)
          end
          if hx ~= nil and nearby > 0 then
              add_zone(memory, x, y, time, targeted)
-@@ -730,10 +761,10 @@
+@@ -730,10 +762,10 @@
          end
      end
      if #run > 0 then
