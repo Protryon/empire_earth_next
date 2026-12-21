@@ -399,3 +399,37 @@ assert(hunt(view, m).id == 203, "keep looking for a safer hunt")
 records[202].amount = 0
 assert(hunt(view, m).id == 201)
 print("Classic herd safety checks passed")
+
+-- Reproduce the two assignment passes after switching a woodcutter
+-- to a field. Cargo can still describe the last job on the way there.
+do
+    local assign = helper(E.update, "assign_gatherers")
+    package.loaded["classic_lua.ferry"] = {busy=function() return false end}
+    local state = fresh()
+    state.t.personality.moves_per_cycle = 3
+    local jobs = R.state(state)
+    jobs.lists.food = {1,2}
+    jobs.lists.wood = {3,4}
+    jobs.lists.gold = {5}
+    jobs.wanted.food, jobs.wanted.wood, jobs.wanted.gold, jobs.wanted.iron = 2, 1, 1, 1
+    records[501] = {type=C.farm}
+    records[502] = {type=C.robotic_farm}
+    records[503] = {type="tree", kind="wood"}
+    records[504] = {type="mine", kind="gold"}
+    function ai.units(q) return q.category == "citizen" and {1,2,3,4,5} or {} end
+    function ai.get()
+        return {action={"gather","gather","gather","gather","gather"},
+            gathers={"wood","gold","food","wood","wood"}, target={501,502,503,503,504},
+            category={}, x={}, y={}, inside={}, waiting={}}
+    end
+    function ai.stop() error("a farmer was stopped to cover the iron shortage") end
+    for _, time in ipairs({4602581, 4612841}) do
+        local now = {time=time, epoch=2, town_x=35, town_y=70}
+        R.begin_step(now)
+        assign(now, state)
+    end
+    assert(table.concat(jobs.lists.food, ",") == "1,2")
+    assert(table.concat(jobs.lists.wood, ",") == "3,4")
+    assert(table.concat(jobs.lists.gold, ",") == "5")
+end
+print("Classic farm cargo checks passed")

@@ -908,7 +908,11 @@ local function assign_gatherers(view, memory)
             if kind ~= nil and u.target ~= nil then
                 local t = R.unit(u.target)
                 if t ~= nil and t.kind ~= nil then
-                    kind = t.kind   -- (the resource's own kind: a farm's or a bush's food)
+                    kind = t.kind
+                elseif t ~= nil and (t.type == C.farm or t.type == C.robotic_farm) then
+                    -- A farm is a player building, so it lacks a neutral
+                    -- resource's kind. The worker may still carry wood.
+                    kind = "food"
                 end
             end
             if kind ~= nil and kind ~= key then
