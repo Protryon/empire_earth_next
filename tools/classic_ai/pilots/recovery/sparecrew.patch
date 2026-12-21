@@ -1,0 +1,25 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -963,7 +963,6 @@
+     end
+     if view.epoch >= 2 and not memory.t.deathmatch and #idle > 1 and rm.danger and #rm.danger > 0 then
+         local safe, exposed = {}, {}
+-        local diff = false
+         for _, u in ipairs(idle) do
+             local nearby = false
+             for _, z in ipairs(rm.danger) do
+@@ -975,13 +974,11 @@
+             if nearby then
+                 exposed[#exposed + 1] = u
+             else
+-                if #exposed > 0 then diff = true end
+                 safe[#safe + 1] = u
+             end
+         end
+-        if diff then
++        if #safe >= IDLE_A_PASS and #exposed > 0 then
+             print(string.format("classic_lua recall.idle ready=%d exposed=%d", #safe, #exposed))
+-            for _, u in ipairs(exposed) do safe[#safe + 1] = u end
+             idle = safe
+         end
+     end

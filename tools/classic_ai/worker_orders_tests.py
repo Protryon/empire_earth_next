@@ -491,7 +491,14 @@ class OrderTests(unittest.TestCase):
             command(15100, "move", 1, 42),
         ]
         self.assertNotIn("interruptions", order_summary(events, 1))
-        rows = order_summary(events, 1, include_interruptions=True)["interruptions"]
+        report = order_summary(events, 1, include_interruptions=True)
+        rows = report["interruptions"]
+        self.assertEqual(report["quick_recalls"], [
+            dict(ms=3100, worker=1, reason="danger_zone", x=42, y=9, gather_ms=100,
+                 target=7, recent_hit=False, no_delivery=False),
+            dict(ms=3100, worker=3, reason="danger_zone", x=42, y=9, gather_ms=100,
+                 target=8, recent_hit=True, no_delivery=True),
+        ])
         self.assertEqual(rows["danger_zone"], dict(workers=3, identified=3, unidentified=0, repeat=0,
                                                    quick_recall=2, recent_hit=1, no_delivery=1))
         self.assertEqual(rows["militia"], dict(workers=1, identified=1, unidentified=0, repeat=1,
@@ -507,7 +514,9 @@ class OrderTests(unittest.TestCase):
             command(400, "move", 1, 42),
             event(400, "next next.print classic_lua flee n=1 zones=1"),
         ]
-        rows = order_summary(events, 1, include_interruptions=True)["interruptions"]
+        report = order_summary(events, 1, include_interruptions=True)
+        rows = report["interruptions"]
+        self.assertIsNone(report["quick_recalls"][0]["no_delivery"])
         self.assertEqual(rows["militia"]["unidentified"], 4)
         self.assertEqual(rows["militia"]["identified"], 0)
         self.assertEqual(rows["danger_zone"], dict(workers=1, identified=1, unidentified=3, repeat=0,

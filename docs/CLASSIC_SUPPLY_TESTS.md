@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 106 reconstructions matched the original script
+All 111 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -741,4 +741,119 @@ python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --f
 python3 -I "$recipes/retreats.py" "${args[@]}" --seeds {492..495} > "$root/groups.csv"
 cmp docs/classic_retreat_openings.csv "$root/positions.csv"
 cmp docs/classic_retreat_groups.csv "$root/groups.csv"
+```
+
+## Checking the worker's position at assignment
+
+Reuse the verified sources and `move-policies` from the
+[retreat replays](#repeating-and-reversing-a-retreat), prepared
+with the current overlay list. The [schedule](../tools/classic_ai/pilots/recovery/recalls.txt)
+uses the same source group, seed, changed seat, requested
+save, time limit and policy columns. All Low positions here use
+the pursuit limit. The position probes run in `watchzone` alone.
+
+```bash
+recall_trials() {
+    local schedule=$1 output=$2
+    local src seed seat at end tags tag out
+    local -a args=() common
+    while read -r src seed seat at end tags
+    do
+        common=(--incumbent "$danger/current")
+        if [[ "$seed" == 1323416794 ]]; then
+            common=(--incumbent "$danger/old" --control "$danger/current")
+        fi
+        for tag in $tags
+        do
+            out="$output/$tag/$seed.$seat.$at"
+            python3 -I "$runner/local_trial.py" "$out" --source "$danger/$src/$seed" \
+                --exe "$sim292" "${common[@]}" --candidate-seat "$seat" \
+                --candidate "$danger/move-policies/$tag/classic_lua" \
+                --at-ms "${at}000" --until-seconds "$end" || return 1
+            if [[ "$tag" == watchzone ]]; then
+                cmp "$out/ticks" "$danger/$src/$seed/resume-${at}000/ticks" || return 1
+            fi
+            args+=(--trial "$tag" "$out")
+        done
+    done < "$schedule"
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+        "${args[@]}" > "$output/positions.csv"
+}
+recall_trials "$recipes/recalls.txt" "$danger/recalls" || exit 1
+python3 -I "$recipes/recalls.py" "$danger/recalls" > "$danger/recalls/orders.csv"
+cmp docs/classic_recall_sites.csv "$danger/recalls/positions.csv"
+cmp docs/classic_recall_orders.csv "$danger/recalls/orders.csv"
+```
+
+The first receipt on a loaded timeline can concern a worker who
+was assigned a job or withdrew before the save. The reader uses
+only the orders in the loaded log. A zone carried across the save
+can still cause a recall. Its origin is unknown if the corresponding
+`militia.zone` line is missing.
+
+To check recall frequency across the 16 [militia control
+maps](#full-validation-of-the-militia), start with `check` from
+that comparison. The following uses the first Copper or later
+sample per seat and the same final times as the published rows.
+
+```bash
+python3 -I - "$check/bank" <<'PY'
+from collections import Counter
+import csv, sys
+from pathlib import Path
+sys.path.insert(0, "tools/classic_ai")
+from worker_orders import game_log, order_summary
+counts = Counter()
+with open("docs/classic_militia_final.csv") as f:
+    controls = [row for row in csv.DictReader(f) if row["policy"] == "control"]
+for row in controls:
+    seat = int(row["seat"])
+    log = Path(sys.argv[1]) / row["seed"] / "control/game.log"
+    samples = game_log.read(log)[2][seat]
+    end = int(row["last_sample_ms"])
+    start = next((t for t, s in samples if int(s["epoch"]) >= 2), end + 1)
+    data = order_summary(game_log.path_lines(log), seat, include_interruptions=True)
+    quick = [q for q in data["quick_recalls"] if q["ms"] <= end]
+    assert len(quick) == int(row["quick_recall"])
+    after = [q for q in quick if q["ms"] >= start]
+    danger = [q for q in after if q["reason"] == "danger_zone"]
+    counts.update(all_epochs=len(quick), copper=len(after), danger=len(danger),
+                  hit=sum(q["recent_hit"] for q in danger))
+print(counts)
+PY
+```
+
+## Fresh assignments after Copper
+
+Keep the [four opening controls](#starting-the-retreat-tests-from-prehistoric).
+Only the two changed seats need to play again for each policy.
+The same function also works for a single alternative policy.
+
+```bash
+opening_jobs() {
+    local output=$1 n tag bank
+    local -a args=() common
+    shift
+    for tag in "$@"
+    do
+        for n in {492..495}
+        do
+            bank="$root/bank-$tag/$n"
+            mkdir -p "$bank"
+            ln -s "$root/base/$n" "$bank/control"
+            common=(--exe "$sim292" --incumbent "$danger/current" --random-civ --seed "$n"
+                    --seconds 6600 --candidate "$danger/move-policies/$tag/classic_lua")
+            python3 -I "$runner/local_duel.py" "$bank/candidate" "${common[@]}" \
+                --candidate-seat 1 || return 1
+            python3 -I "$runner/local_duel.py" "$root/swap-$tag/$n" "${common[@]}" \
+                --candidate-seat 2 || return 1
+        done
+        args+=(--bank "$tag" "$root/bank-$tag" --swap "$tag" "$root/swap-$tag")
+    done
+    python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+        "${args[@]}" --seeds {492..495} > "$output"
+}
+root="$danger/openings"
+opening_jobs "$root/jobs.csv" sparecrew sparebatch || exit 1
+cmp docs/classic_recall_openings.csv "$root/jobs.csv"
 ```

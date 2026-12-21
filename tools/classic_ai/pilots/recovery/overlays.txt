@@ -104,3 +104,8 @@ earlywatchmove - militia@113380b130 +watchmove
 earlysamemove earlywatchmove +samemove
 earlynearmove earlywatchmove +nearmove
 earlyissuedmove earlysamemove +issuedmove
+watchzone - militia@6d348ef447 resource@6d348ef447 +
+crewfirst - econ@6d348ef447 +
+sparecrew crewfirst +
+walkclear - militia@6d348ef447 +
+sparebatch - econ@6d348ef447 +

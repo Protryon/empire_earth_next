@@ -139,6 +139,14 @@ The same worker can appear in more than one section.
   `EE_AI_EXP=deposits,spending` to collect them. A delivery could
   include resources the worker was already carrying.
 
+`quick_recalls` lists the individual selections in time order
+when `--interruptions` is on. `gather_ms` and `target` identify
+the earlier gather order. `ms`, `reason` and the requested tile
+`x`, `y` refer to the withdrawal. Use the worker ID to match
+the two receipts. `recent_hit` and `no_delivery` use the intervals
+above. The [job and recall probes](CLASSIC_RECALLS.md) add the
+worker's position at each step to a replay.
+
 History begins at the first record in the log. Earlier orders, including
 orders before a load, are unknown. For older logs, check `unidentified`
 before interpreting the counts.

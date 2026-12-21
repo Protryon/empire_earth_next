@@ -181,6 +181,68 @@ were removed at cleanup with no killer recorded. The normal log
 does not have per-boat deposit events, so the exact food income
 from the fleet is unknown.
 
+### What the town could buy after the last guard left
+
+Group 14 got its attack order at 67:02.929 during the Bronze
+reserve. The payment went through at 74:24.180. Sum the accepted
+quantity `n` on the [training receipts](../tools/classic_ai/recovery.py)
+for seat two. These counts represent additions to a queue.
+They cannot establish how many soldiers finished or fought at home.
+
+| Accepted orders and half-minute observations | After departure until payment | After payment through the fight |
+| --- | ---: | ---: |
+| Citizen / fishing boat orders | 23 / 1 | 23 / 2 |
+| Soldiers queued | 2 | 16 |
+| Samples with zero army | 9 of 14 | 13 of 25 |
+| Stock covers a Spearman at base price | 14 of 14 | 2 of 25 |
+| Stock covers a Simple Bowman at base price | 14 of 14 | 6 of 25 |
+
+A Spearman costs 30 food and 30 iron, a Simple Bowman 40 wood
+and 30 gold at [base prices](../data/db/dbtechtree.csv). None
+of the 14 earlier samples had the price of either unit *above*
+the reserve for the resources it uses. The 14 samples are
+snapshots. The AI did pay for two Simple Bowmen between samples,
+at 73:27.180 and 73:29.180. Gold stood at 1,323 after the second
+order. The [budget check](../data/ai/classic_lua/units.lua) also
+has exceptions for missing gatherers. This does not prove that
+the reserve blocked a specific request.
+
+After payment Classic queued seven Simple Bowmen, three Chariot
+Archers, two Javelin Throwers, two Spearmen and two Short Swords.
+Twelve of the 16 used wood and gold at list prices. The town's
+large wood stock could not cover a shortage of gold. Even with
+23 citizen orders during that interval, 13 of the 25 samples
+showed no army.
+
+The first interval starts at 4,022,929 ms. Both exclude their
+upper bound. Use the player's original log and run from the
+repository root.
+
+```bash
+python3 -I - <<'PY'
+from collections import Counter
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+from recovery import accepted_train, game_log
+p = Path.home() / "game-3.log"
+samples = game_log.read(p)[2][2]
+for start, stop in ((4022929, 4464180), (4464180, 5211010)):
+    orders = Counter()
+    for line in game_log.path_lines(p):
+        entry = accepted_train(line, 2)
+        if entry and start <= entry[0] < stop:
+            orders[entry[1]] += entry[2]
+    interval = [s for t, s in samples if start <= t < stop]
+    stocks = [tuple(map(int, s["stock"].split("/"))) for s in interval]
+    print(orders, sum(int(s["army"]) == 0 for s in interval))
+    for bank in ((0, 1320) if start == 4022929 else (0,)):
+        spear = sum(f >= 30 + 2 * bank and i >= 30 + bank for f, w, s, g, i in stocks)
+        bow = sum(w >= 40 and g >= 30 + bank for f, w, s, g, i in stocks)
+        print(start, bank, len(stocks), spear, bow)
+PY
+```
+
 ### Why there were 79 woodcutters
 
 At 80:00, Classic reported nine complete farms, four staffed
@@ -416,6 +478,22 @@ These circles block **new** gathering orders. They do not by
 themselves set the desired crew size or explain an explicit stop.
 The [economy](../data/ai/classic_lua/econ.lua) checks potential
 capacity separately from the safety of a specific new job.
+
+### Did a new job trigger an immediate recall?
+
+From the first Copper sample, 14 selections involved an accepted
+gather order followed within three seconds by a withdrawal. These
+involved 13 workers, 11 danger-zone selections and three militia
+selections. None of those workers had a hit logged within three
+seconds of the recall. Eight of the 14 selections came after minute
+70. The original log lacks per-worker deliveries. We cannot tell
+whether any of those jobs produced a deposit.
+
+Use [the interruption report](CLASSIC_WORKER_TESTS.md#reading-a-playtest)
+with `--interruptions` and filter `quick_recalls` at `ms >= 2880009`.
+This is a much smaller effect than on [a town under naval
+fire](CLASSIC_RECALLS.md). The 30-second interruptions below cover
+a longer interval and can include some of these same recalls.
 
 ### Why the food assignment count overstated production
 

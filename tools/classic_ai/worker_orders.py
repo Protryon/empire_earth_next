@@ -138,6 +138,7 @@ def interruptions(commands, struck, deliveries, unknown):
     """Count worker selections, including recalls of workers who survive."""
     counts = defaultdict(Counter)
     workers = defaultdict(set)
+    quick = []
     for move in unknown:
         if move.withdrawal:
             counts[move.withdrawal]["unidentified"] += move.n
@@ -154,17 +155,21 @@ def interruptions(commands, struck, deliveries, unknown):
                 if previous and previous.action == "gather" and t - previous.ms <= 3_000:
                     row["quick_recall"] += 1
                     hits = struck.get(worker, ())
-                    if bisect_left(hits, t - 3_000) < bisect_left(hits, t + 1):
-                        row["recent_hit"] += 1
+                    hit = bisect_left(hits, t - 3_000) < bisect_left(hits, t + 1)
+                    row["recent_hit"] += hit
                     # A load at either timestamp could be from an older job.
                     # Count only intervals with no delivery at all.
                     loads = deliveries.get(worker, ())
-                    if bisect_left(loads, previous.ms) == bisect_left(loads, t + 1):
-                        row["no_delivery"] += 1
+                    empty = bisect_left(loads, previous.ms) == bisect_left(loads, t + 1)
+                    row["no_delivery"] += empty
+                    quick.append(dict(ms=t, worker=worker, reason=reason, x=order.a, y=order.b,
+                                      gather_ms=previous.ms, target=previous.a, recent_hit=hit,
+                                      no_delivery=empty if deliveries else None))
             previous = order
-    return {key: dict(workers=len(workers[key]), identified=r["identified"], unidentified=r["unidentified"],
-                      repeat=r["repeat"], quick_recall=r["quick_recall"], recent_hit=r["recent_hit"],
-                      no_delivery=r["no_delivery"] if deliveries else None) for key, r in counts.items()}
+    totals = {key: dict(workers=len(workers[key]), identified=r["identified"], unidentified=r["unidentified"],
+                        repeat=r["repeat"], quick_recall=r["quick_recall"], recent_hit=r["recent_hit"],
+                        no_delivery=r["no_delivery"] if deliveries else None) for key, r in counts.items()}
+    return totals, sorted(quick, key=lambda r: (r["ms"], r["worker"]))
 
 
 def target_trips(commands, targets, deaths, through, action="gather"):
@@ -626,7 +631,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                   repairs_by_target=dict(Counter(r[2] for r in repairs).most_common()),
                   died_after_repair_order=lost["after_repair"], contact_within_minute=lost["within_minute"])
     if include_interruptions:
-        result["interruptions"] = interruptions(commands, struck, deliveries, unknown)
+        result["interruptions"], result["quick_recalls"] = interruptions(commands, struck, deliveries, unknown)
     if include_evacuations:
         result["evacuations"] = evacuations
     if pursuits:
@@ -734,7 +739,7 @@ if __name__ == "__main__":
     parser.add_argument("--capacity-patch", action="store_true", help="the pilot already counted arrivals in J.gather")
     parser.add_argument("--per-mine", action="store_true", help="group orders by patch, current cover and recent losses")
     parser.add_argument("--per-death", action="store_true", help="include orders and building targets for each identified casualty")
-    parser.add_argument("--interruptions", action="store_true", help="count recalls within three seconds of a gather order")
+    parser.add_argument("--interruptions", action="store_true", help="count withdrawals and list recalls within three seconds of a gather order")
     parser.add_argument("--returns", action="store_true", help="trace reopened farms and local mine trips to the next order")
     parser.add_argument("--targets", nargs="+", type=int, help="trace gathers and repairs on these IDs to the next known order")
     parser.add_argument("--transfers", action="store_true", help="report miners sent to wood and check changes against repeated deposits")

@@ -39,6 +39,14 @@ up from 161. Both opponents also gained income by the end.
 Results and Bronze counts held steady. The other 30 comparisons
 matched through the final tick.
 
+The [recall study](CLASSIC_RECALLS.md) checks how often the AI
+assigns a new job to a worker it will call back within three
+seconds. In seven selected positions, on 478 of 548 fast
+danger-zone recalls the worker was already standing inside a
+recall radius when given the job. The [third playtest](CLASSIC_GAME_3.md#what-the-town-could-buy-after-the-last-guard-left)
+also shows how long the home force took to rebuild while
+Classic was saving for Bronze.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete

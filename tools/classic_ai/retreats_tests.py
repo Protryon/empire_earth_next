@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pilots.recovery import retreats
+from pilots.recovery import recalls, retreats
 
 
 def order(ms, *workers):
@@ -13,6 +13,27 @@ def order(ms, *workers):
 
 
 class RetreatsTests(unittest.TestCase):
+    def test_recall_uses_matching_radius_and_worker_at_both_ends(self):
+        lines = [
+            "EE-AI 10 p1 - next.print classic_lua militia.zone at=2,7 source=naval flee=8",
+            "EE-AI 10 p1 - next.print classic_lua militia.zone at=2,7 source=militia flee=4",
+            "EE-AI 20 p1 next next.cmd gather n=1 a=12 b=0 ids=dc first=3 result=ok",
+            "EE-AI 20 p1 next next.print classic_lua recall.job worker=3 job=wood at=6,7 target=12 from=1 dest=0",
+            "EE-AI 30 p1 next next.print classic_lua recall.site worker=3 at=6,7 town=8,7 zone=2,7 since=10 r2=16",
+            "EE-AI 30 p1 next next.cmd move n=1 a=8 b=7 ids=dc first=3 result=ok",
+            "EE-AI 30 p1 next next.print classic_lua flee n=1 zones=2",
+        ]
+        row = recalls.measure(lines, 1)
+        self.assertEqual((row["quick"], row["wood"], row["same_tile"], row["militia"]), (1, 1, 1, 1))
+        self.assertEqual((row["worker_inside"], row["job_inside"], row["home_inside"]), (1, 0, 0))
+        self.assertIsNone(row["no_delivery"])
+        self.assertEqual(recalls.measure(lines[2:], 1)["unknown"], 1)
+        self.assertEqual(recalls.measure(lines[:3] + lines[4:], 1)["no_job_probe"], 1)
+        with self.assertRaisesRegex(ValueError, "accepted moves differ"):
+            recalls.measure(lines[:4] + lines[5:], 1)
+        with self.assertRaisesRegex(ValueError, "recall location"):
+            recalls.measure([line.replace("town=8,7", "town=5,7") for line in lines], 1)
+
     def test_full_games_follow_only_the_changed_seat_to_the_shared_cutoff(self):
         position = dict(seed=8, first_sample_ms=1, last_sample_ms=1900)
         pairs = dict(control=(position, "base"), trial=(position, "second"))

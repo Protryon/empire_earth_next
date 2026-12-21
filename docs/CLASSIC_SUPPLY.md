@@ -19,6 +19,12 @@ experiments. The [full comparison](#fresh-validation-on-456471)
 reduced citizen losses and interruptions. It also showed weaker
 armies at the cutoff on some maps.
 
+The [worker recall checks](CLASSIC_RECALLS.md) separate the
+worker's starting position from the safety of the job itself.
+Use the [order reader](CLASSIC_WORKER_TESTS.md#reading-a-playtest)
+to see individual withdrawals within three seconds of an
+accepted gather order.
+
 ## Reading a playtest
 
 ```bash
