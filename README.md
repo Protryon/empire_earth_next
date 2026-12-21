@@ -201,6 +201,7 @@ them. Keep one concern per change. History is merged, never rebased.
 | [docs/RUST_PLAN.md](docs/RUST_PLAN.md), [docs/progress/](docs/progress/) | the move to Rust, area by area |
 | [docs/MODDING_PLAN.md](docs/MODDING_PLAN.md), [docs/DATA_FORMATS.md](docs/DATA_FORMATS.md), [docs/MODEL_FORMATS.md](docs/MODEL_FORMATS.md) | rules as data, the file formats |
 | [docs/AI_RESEARCH.md](docs/AI_RESEARCH.md), [docs/AI_LUA_PLAN.md](docs/AI_LUA_PLAN.md) | the computer players |
+| [Classic AI campaign](docs/CLASSIC_AI_CAMPAIGN.md) | playtest notes, experiment results, rejected changes and replay instructions |
 | [tools/harness/README.md](tools/harness/README.md) | the live-game test harness |
 
 ## License
