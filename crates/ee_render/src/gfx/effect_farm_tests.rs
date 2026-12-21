@@ -7,6 +7,21 @@ use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
 
+#[derive(Default)]
+struct Slope(f32);
+
+impl farm::FarmTerrain for Slope {
+    fn z(&self, x: u32, y: u32) -> f32 {
+        self.mesh_z(x as f32, y as f32)
+    }
+    fn mesh_z(&self, x: f32, y: f32) -> f32 {
+        self.0 * (x + y * 0.5)
+    }
+    fn normal(&self, _: u32, _: u32) -> GeVector {
+        GeVector { x: 0.0, y: 0.0, z: 1.0 }
+    }
+}
+
 struct Host {
     calls: Vec<String>,
     farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
@@ -16,6 +31,7 @@ struct Host {
     drop_site: Option<(i32, i32)>,
     doppelganger: i32,
     loops: bool,
+    terrain: Slope,
 }
 
 impl Default for Host {
@@ -29,6 +45,7 @@ impl Default for Host {
             drop_site: None,
             doppelganger: -1,
             loops: false,
+            terrain: Slope::default(),
         }
     }
 }
@@ -80,6 +97,9 @@ impl Effect3DHost for Host {
     }
     fn farm_unit(&mut self) -> EeGfxFarmUnit {
         self.unit
+    }
+    fn farm_terrain(&mut self) -> &dyn farm::FarmTerrain {
+        &self.terrain
     }
     fn farm_drop_site(&mut self) -> Option<(i32, i32)> {
         self.drop_site
@@ -357,6 +377,93 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
             step(&mut back, &mut other, &mut y);
         }
     }
+}
+
+#[test]
+fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
+    fn models(h: &Host) -> [Vec<Ge3DPoint>; 2] {
+        let store = &h.session.collision;
+        let ground = h.installed.unwrap().collision_model;
+        let crops = store.with_model(ground, |m| m.sub_models[0]).unwrap();
+        [ground, crops].map(|id| store.with_model(id, |m| m.vertex_arrays[0].clone()).unwrap())
+    }
+    for built in [false, true] {
+        let (mut r, mut h, mut x) = made();
+        h.terrain.0 = 0.125;
+        assert_eq!(call(EeGfxEffect3DOp::Rebuild, &mut r, &mut h, &mut x), OK);
+        // Ground and crops can be built at different times.
+        h.terrain.0 = 0.25;
+        h.unit.built = built;
+        assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x), OK);
+        h.terrain.0 = 0.0;
+        let before = models(&h);
+        assert_ne!(before[0][0].z, before[0][1].z);
+        for minor in [292, 293] {
+            let version = SaveVersion::minor(minor);
+            let mut f = Mem::default();
+            assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), OK);
+            let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+            let mut other = Host::default();
+            other.unit = h.unit;
+            let mut y = LogRaster::default();
+            assert_eq!(farm_file(true, &mut back, &mut f, version, &mut other), OK);
+            assert_eq!(f.at, f.items.len());
+            assert_eq!(call(EeGfxEffect3DOp::Repair, &mut back, &mut other, &mut y), OK);
+            assert!(back.farm.pending_heights.is_none());
+            if minor == 292 {
+                assert_ne!(before, models(&other));
+                continue;
+            }
+            assert_eq!(before, models(&other));
+            assert_eq!(before[0], y.model(back.farm.ground).points);
+            assert_eq!(before[0], y.model(back.farm.ground_copy).points);
+            if built {
+                assert_eq!(before[1], y.model(y.sub(back.farm.ground, 0)).points);
+            }
+            // Finishing the field after a reload must use the new terrain.
+            h.unit.built = true;
+            other.unit.built = true;
+            for _ in 0..4 {
+                assert_eq!(call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x), OK);
+                assert_eq!(call(EeGfxEffect3DOp::Step, &mut back, &mut other, &mut y), OK);
+                assert_eq!(models(&h), models(&other));
+            }
+            // A real terrain rebuild must discard the old elevation.
+            assert_eq!(call(EeGfxEffect3DOp::Rebuild, &mut back, &mut other, &mut y), OK);
+            assert_eq!(call(EeGfxEffect3DOp::Step, &mut back, &mut other, &mut y), OK);
+            let flat = models(&other);
+            assert_eq!(flat[0][0].z, flat[0][1].z);
+        }
+    }
+}
+
+#[test]
+fn farm_height_records_reject_truncation_nonfinite_data_and_wrong_layouts() {
+    let version = SaveVersion::minor(293);
+    let (mut r, mut h, mut x) = made();
+    h.unit.built = true;
+    call(EeGfxEffect3DOp::Step, &mut r, &mut h, &mut x);
+    let mut old = Mem::default();
+    assert_eq!(farm_file(false, &mut r, &mut old, SaveVersion::minor(292), &mut h), OK);
+    let mut f = Mem::default();
+    assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), OK);
+    let start = old.items.len();
+    assert_eq!(old.items, f.items[..start]);
+    for end in start..f.items.len() {
+        let mut short = Mem { items: f.items[..end].to_vec(), at: 0 };
+        assert_ne!(farm_file(true, &mut r, &mut short, version, &mut h), OK);
+    }
+    for (index, value) in
+        [(start, u32::MAX), (start + 1, f32::INFINITY.to_bits()), (f.items.len() - 1, f32::NAN.to_bits())]
+    {
+        let mut broken = Mem { items: f.items.clone(), at: 0 };
+        broken.items[index] = value;
+        assert_ne!(farm_file(true, &mut r, &mut broken, version, &mut h), OK);
+    }
+    let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
+    assert_eq!(farm_file(true, &mut back, &mut f, version, &mut h), OK);
+    h.unit.tile_size = 3;
+    assert_ne!(call(EeGfxEffect3DOp::Repair, &mut back, &mut h, &mut x), OK);
 }
 
 #[test]

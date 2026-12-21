@@ -237,11 +237,29 @@ impl Drop for Registration {
 
 /// One generated mesh. Its collision handle is valid until it is replaced or dropped.
 pub struct Surface {
+    base_z: f32,
     points: Vec<Ge3DPoint>,
     indices: Vec<u16>,
     live: Option<Registration>,
     dirty: bool,
     placeholder: bool,
+}
+
+/// A farm samples the terrain when each mesh is built. Later changes
+/// to the terrain need not move the existing field. Sway changes only x/y.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SurfaceHeights {
+    pub base_z: f32,
+    pub vertices: Box<[f32]>,
+}
+
+/// Triangle indices in a generated mesh are 16-bit.
+pub const MAX_SURFACE_VERTICES: u32 = u16::MAX as u32 + 1;
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FarmHeights {
+    pub ground: SurfaceHeights,
+    pub crops: Option<SurfaceHeights>,
 }
 
 struct Builder<'a> {
@@ -252,6 +270,7 @@ impl<'a> Builder<'a> {
     fn new((polygons, vertices): (u32, u32), output: Option<&'a mut dyn FarmMesh>) -> Self {
         Self {
             surface: Surface {
+                base_z: 0.0,
                 points: vec![Ge3DPoint::default(); vertices as usize],
                 indices: vec![0; polygons as usize * 3],
                 live: None,
@@ -304,6 +323,7 @@ impl Surface {
     ) -> (Self, Ge3DPoint) {
         let mut builder = Builder::new(field.ground_counts(), output);
         let place = ground(field, terrain, &mut builder);
+        builder.surface.base_z = place.z;
         (builder.surface, place)
     }
     pub fn crops(
@@ -315,8 +335,27 @@ impl Surface {
     ) -> (Self, Ge3DPoint) {
         let mut builder = Builder::new(field.crop_counts(rows), output);
         let place = crops(field, rows, height, terrain, &mut builder);
+        builder.surface.base_z = place.z;
         (builder.surface, place)
     }
+
+    fn heights(&self) -> SurfaceHeights {
+        SurfaceHeights { base_z: self.base_z, vertices: self.points.iter().map(|p| p.z).collect() }
+    }
+
+    /// Apply the saved local heights to both collision and presentation
+    /// before computing bounds, attaching the child or restoring sway.
+    pub fn restore_heights(&mut self, heights: &SurfaceHeights, place: &mut Ge3DPoint, mesh: &mut dyn FarmMesh) {
+        assert_eq!(heights.vertices.len(), self.points.len());
+        self.base_z = heights.base_z;
+        place.z = heights.base_z;
+        for (i, (point, &z)) in self.points.iter_mut().zip(&heights.vertices).enumerate() {
+            point.z = z;
+            mesh.point(i as i64, *point);
+        }
+        self.dirty = true;
+    }
+
     pub fn radius(&self) -> f32 {
         bounds::radius(bounds::center(&[bounds::frame_box(&self.points)]), &self.points)
     }
@@ -421,6 +460,7 @@ impl FarmGeometry {
     pub fn new(ground: Surface) -> Self {
         // Before completion the child is a single invisible placeholder triangle.
         let crops = Surface {
+            base_z: 0.0,
             points: vec![
                 Ge3DPoint::default(),
                 Ge3DPoint { x: 0.0001, y: 0.0, z: 0.0 },
@@ -432,6 +472,9 @@ impl FarmGeometry {
             placeholder: true,
         };
         Self { ground, crops }
+    }
+    pub fn heights(&self) -> FarmHeights {
+        FarmHeights { ground: self.ground.heights(), crops: (!self.crops.placeholder).then(|| self.crops.heights()) }
     }
     pub fn replace_crops(&mut self, crops: Surface) {
         self.crops = crops;

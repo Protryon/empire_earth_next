@@ -48,7 +48,24 @@ fn transform(input: &mut NativeFields<'_>) -> Result<Ge3DPoint> {
     Ok(at)
 }
 
-fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, has_farm_sway: bool) -> Result<()> {
+fn farm_surface(input: &mut NativeFields<'_>) -> Result<bool> {
+    let vertices = input.number()?;
+    if vertices == 0 {
+        return Ok(false);
+    }
+    if vertices > crate::geom::farm::MAX_SURFACE_VERTICES {
+        return Err("invalid native farm vertex count");
+    }
+    // The first value is the elevation of the local origin.
+    for _ in 0..=vertices {
+        if !f32::from_bits(input.number()?).is_finite() {
+            return Err("invalid native farm height");
+        }
+    }
+    Ok(true)
+}
+
+fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, version: (u32, u32)) -> Result<()> {
     match kind.0 {
         2 | 0x3c => {
             // icon or goal
@@ -95,10 +112,13 @@ fn visual(input: &mut NativeFields<'_>, kind: GraphicKind, has_farm_sway: bool) 
             skip(input, 28)?; // rectangle and center
             input.flag()?;
             input.flag()?;
-            if has_farm_sway {
+            if crate::save_versions::EESaveHasFarmSway(version.0, version.1) {
                 let phase = f32::from_bits(input.number()?);
                 let frame = input.number()? as i32;
                 crate::geom::farm::Sway::from_saved(phase, frame).ok_or("invalid native farm sway")?;
+            }
+            if crate::save_versions::EESaveHasFarmHeights(version.0, version.1) && farm_surface(input)? {
+                farm_surface(input)?; // Only the ground exists during construction.
             }
         }
         0x2b | 0x2c => skip(input, 8)?, // smoke generators
@@ -174,7 +194,7 @@ fn admission(
     world: &World,
     input: &mut NativeFields<'_>,
     saved: SavedEffect,
-    has_farm_sway: bool,
+    version: (u32, u32),
 ) -> Result<Option<Admission>> {
     let SavedEffect { kind, graphic, unit, handle, at, keeps_unit } = saved;
     let mut binding = Binding { keeps_unit, attachment: None };
@@ -184,7 +204,7 @@ fn admission(
     let mut beam = Tracer::default();
     match kind.0 {
         0xd | 0x29 => {
-            visual(input, kind, has_farm_sway)?;
+            visual(input, kind, version)?;
             binding.attachment = Some(if kind.0 == 0xd { Attachment::Glow } else { Attachment::Farm });
         }
         0x2e => {
@@ -268,7 +288,6 @@ impl World {
     /// Read the complete native manager before publishing holders. The
     /// returned footprints are paired with the environment chunk separately.
     pub fn restore_native_effects(&mut self, bytes: &[u8], version: (u32, u32)) -> Result<Vec<SavedFootprint>> {
-        let has_farm_sway = crate::save_versions::EESaveHasFarmSway(version.0, version.1);
         if self.offline_projectiles.is_some() || self.shared.effect_handles.last_reserved() != 0 {
             return Err("native effects require a fresh manager");
         }
@@ -315,16 +334,16 @@ impl World {
                 0x2a | 0x3d => footprints.push(SavedFootprint::read(&mut input.0, handle, kind)?),
                 0x21 | 0x26 | 0x40 | 0xf | 0x10 | 0xd | 0x29 | 0x2e | 0x3a | 0x3e => {
                     if unit == u32::MAX && matches!(kind.0, 0x2e | 0xd | 0x29 | 0x3a | 0x3e) {
-                        visual(&mut input, kind, has_farm_sway)?;
+                        visual(&mut input, kind, version)?;
                         continue;
                     }
                     let graphic = self.shared.graphic_effects.id(index).ok_or("missing native effect definition")?;
                     let saved = SavedEffect { keeps_unit, kind, graphic, unit, handle: EffectHandle(handle), at };
-                    if let Some(effect) = admission(self, &mut input, saved, has_farm_sway)? {
+                    if let Some(effect) = admission(self, &mut input, saved, version)? {
                         pending.push(effect);
                     }
                 }
-                _ => visual(&mut input, kind, has_farm_sway)?,
+                _ => visual(&mut input, kind, version)?,
             }
         }
         let mut manager = Projectiles::default();

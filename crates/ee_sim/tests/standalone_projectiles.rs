@@ -799,6 +799,46 @@ fn native_farms_consume_and_validate_the_pose_before_publishing() {
 }
 
 #[test]
+fn native_farms_validate_saved_heights_before_publishing_holders() {
+    let mut bytes = Vec::new();
+    let words = |bytes: &mut Vec<u8>, values: &[u32]| bytes.extend(values.iter().flat_map(|v| v.to_le_bytes()));
+    words(&mut bytes, &[3, 3]);
+    let mut surfaces = Vec::new();
+    // A complete field, a ground-only record and an orphan with no mesh.
+    for (handle, unit, counts) in [(1, 1, &[9, 36][..]), (2, u32::MAX, &[9, 0]), (3, u32::MAX, &[0])] {
+        words(&mut bytes, &[0x29, 7, 0, 0, unit, handle]);
+        bytes.extend([0; 99]);
+        words(&mut bytes, &[0.625f32.to_bits(), 3]);
+        for &count in counts {
+            words(&mut bytes, &[count]);
+            if count > 0 {
+                surfaces.push((bytes.len(), count as usize));
+                words(&mut bytes, &[0.25f32.to_bits()]);
+                words(&mut bytes, &vec![(-0.125f32).to_bits(); count as usize]);
+            }
+        }
+    }
+    words(&mut bytes, &[0]);
+    let (mut world, [(source, _), _]) = fixture(false);
+    for (start, count) in surfaces {
+        let last = start + 4 * count;
+        for (offset, value, error) in [
+            (start - 4, u32::MAX, "invalid native farm vertex count"),
+            (start, f32::NAN.to_bits(), "invalid native farm height"),
+            (last, f32::INFINITY.to_bits(), "invalid native farm height"),
+        ] {
+            let mut broken = bytes.clone();
+            broken[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
+            assert_eq!(world.restore_native_effects(&broken, (0, 293)).err(), Some(error));
+        }
+        assert!(world.restore_native_effects(&bytes[..last + 3], (0, 293)).is_err());
+    }
+    assert_eq!(world.units().holders(source), Some(1));
+    assert!(world.restore_native_effects(&bytes, (0, 293)).unwrap().is_empty());
+    assert_eq!(world.units().holders(source), Some(2));
+}
+
+#[test]
 fn saved_attachments_follow_swaps_and_release_on_death_expiry_or_cancellation() {
     use ee_sim::{
         app::active::flush_world,

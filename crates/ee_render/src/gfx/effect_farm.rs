@@ -34,7 +34,7 @@ const CROP_KIND: [u32; 5] = [0, 10, 6, 3, 1];
 const CROP_FRAME: [u32; 5] = [13, 7, 8, 11, 9];
 
 /// The farm's state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectFarm {
     /// `mArea` (the farm's tiles) and `mCenter` (saved)
     pub area: EeGfxVolcanoArea,
@@ -44,6 +44,8 @@ pub struct EeGfxEffectFarm {
     pub ground_copy: EeGfxModel,
     pub crops_copy: EeGfxModel,
     pub sway: farm::Sway,
+    /// Retained only between file loading and attachment to the unit.
+    pub pending_heights: Option<Box<farm::FarmHeights>>,
     /// `mRowLength`: the farm's tile size + 1
     pub row_length: i32,
     /// `mBB4` (saved; cleared by Load)
@@ -70,6 +72,7 @@ impl Default for EeGfxEffectFarm {
             ground_copy: EeGfxModel::NULL,
             crops_copy: EeGfxModel::NULL,
             sway: Default::default(),
+            pending_heights: None,
             row_length: 0,
             bb4: false,
             rebuild: false,
@@ -256,7 +259,11 @@ fn build_ground<H: Effect3DHost>(
     x.material_ranges(a.ground_copy, polygons, vertices);
     let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
     let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
-    let (surface, place) = farm::Surface::ground(&field(a, &u), h.farm_terrain(), Some(&mut Mesh::new(&mut v, &mut t)));
+    let mut mesh = Mesh::new(&mut v, &mut t);
+    let (mut surface, mut place) = farm::Surface::ground(&field(a, &u), h.farm_terrain(), Some(&mut mesh));
+    if let Some(heights) = &a.pending_heights {
+        surface.restore_heights(&heights.ground, &mut place, &mut mesh);
+    }
     let radius = surface.radius() * size;
     h.with_farm(|farm, _| *farm = Some(Box::new(farm::FarmGeometry::new(surface))));
     x.store_mesh(a.ground, &v, &t);
@@ -301,8 +308,11 @@ fn build_crops<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     x.material_ranges(a.crops_copy, polygons, vertices);
     let mut v = vec![EeGfxMeshVertex::default(); vertices as usize];
     let mut t = vec![EeGfxMeshTriangle::default(); polygons as usize];
-    let (surface, place) =
-        farm::Surface::crops(&field(a, &u), rows, g.size, h.farm_terrain(), Some(&mut Mesh::new(&mut v, &mut t)));
+    let mut mesh = Mesh::new(&mut v, &mut t);
+    let (mut surface, mut place) = farm::Surface::crops(&field(a, &u), rows, g.size, h.farm_terrain(), Some(&mut mesh));
+    if let Some(heights) = a.pending_heights.as_ref().and_then(|h| h.crops.as_ref()) {
+        surface.restore_heights(heights, &mut place, &mut mesh);
+    }
     // A failed media setup can leave no ground to attach this child to.
     h.with_farm(|farm, _| {
         if let Some(farm) = farm {
@@ -351,7 +361,7 @@ fn preview_move(
     if a.preview == Some(tile) {
         return;
     }
-    let mut moved = *a;
+    let mut moved = EeGfxEffectFarm::default();
     place_area(&mut moved, u);
     let field = field(&moved, u);
     let (polygons, vertices) = field.ground_counts();
@@ -420,6 +430,7 @@ pub fn farm_effect<H: Effect3DHost>(
             a.draw_opacity = 1.0;
             a.draw_shown = false;
             a.preview = None;
+            a.pending_heights = None;
             build_copies(a, g, x);
             OK
         }
@@ -438,6 +449,17 @@ pub fn farm_effect<H: Effect3DHost>(
                 a.area.right = a.area.left + size - 1.0;
                 a.area.top = a.area.bottom - size + 1.0;
             }
+            if let Some(heights) = &a.pending_heights {
+                let layout = field(a, &u);
+                if heights.ground.vertices.len() != layout.ground_counts().1 as usize
+                    || heights
+                        .crops
+                        .as_ref()
+                        .is_some_and(|c| c.vertices.len() != layout.crop_counts(g.int_param1 as u32).1 as usize)
+                {
+                    return ee_base::fs::Error::Failed.code();
+                }
+            }
             build_copies(a, g, x);
             // The first drop site can change after construction. Its current
             // tile can select a different crop animation and freeze a moving
@@ -454,6 +476,7 @@ pub fn farm_effect<H: Effect3DHost>(
             // The next shot can reach this field before the next sway step.
             // Restore the existing pose without advancing the clock.
             let a = f(r);
+            a.pending_heights = None;
             let volumes = h.with_farm(|geometry, session| {
                 let geometry = geometry.as_mut()?;
                 if built && a.sway.frame.is_some() {
@@ -510,7 +533,7 @@ pub fn farm_effect<H: Effect3DHost>(
         }
         // 0x4f0ce2: the ground and the crops at the unit's opacity
         EeGfxEffect3DOp::DrawPass2 => {
-            let a = *f(r);
+            let a = &r.farm;
             if !a.draw_shown {
                 return 0;
             }
@@ -589,6 +612,51 @@ pub fn farm_effect<H: Effect3DHost>(
     }
 }
 
+// A zero count denotes an absent mesh. Each present surface has a
+// world-space origin followed by one local height per vertex.
+fn read_surface(f: &mut impl EffectFile) -> Result<Option<farm::SurfaceHeights>, i32> {
+    let mut count = 0;
+    let status = f.read_u32(&mut count);
+    if status != OK {
+        return Err(status);
+    }
+    if count == 0 {
+        return Ok(None);
+    }
+    if count > farm::MAX_SURFACE_VERTICES {
+        return Err(ee_base::fs::Error::Failed.code());
+    }
+    let mut read = || {
+        let mut value = 0.0;
+        let status = f.read_f32(&mut value);
+        if status != OK {
+            return Err(status);
+        }
+        value.is_finite().then_some(value).ok_or(ee_base::fs::Error::Failed.code())
+    };
+    let base_z = read()?;
+    let vertices = (0..count).map(|_| read()).collect::<Result<_, _>>()?;
+    Ok(Some(farm::SurfaceHeights { base_z, vertices }))
+}
+
+fn write_surface(f: &mut impl EffectFile, surface: Option<&farm::SurfaceHeights>) -> i32 {
+    let Some(surface) = surface else { return f.write_u32(0) };
+    if surface.vertices.is_empty() || surface.vertices.len() > farm::MAX_SURFACE_VERTICES as usize {
+        return ee_base::fs::Error::Failed.code();
+    }
+    let mut status = f.write_u32(surface.vertices.len() as u32);
+    for z in std::iter::once(&surface.base_z).chain(&surface.vertices) {
+        if status != OK {
+            break;
+        }
+        if !z.is_finite() {
+            return ee_base::fs::Error::Failed.code();
+        }
+        status = f.write_f32(*z);
+    }
+    status
+}
+
 /// `Load` (0x4f0c71; the graphic reloaded, the area, centre and flags; one flag cleared) or `Save` (0x4f0fe9) after
 /// the base's, whose result both ignore.
 pub fn farm_file<H: Effect3DHost, F: EffectFile>(
@@ -600,9 +668,11 @@ pub fn farm_file<H: Effect3DHost, F: EffectFile>(
 ) -> i32 {
     let a = &mut r.farm;
     let has_sway = ee_sim::save_versions::EESaveHasFarmSway(version.major, version.minor);
+    let has_heights = ee_sim::save_versions::EESaveHasFarmHeights(version.major, version.minor);
     if load {
         h.load_media();
         a.sway = farm::Sway::default();
+        a.pending_heights = None;
         let mut res = load_area(f, &mut a.area);
         if res == OK {
             res = load_point(f, &mut a.area.center);
@@ -628,6 +698,16 @@ pub fn farm_file<H: Effect3DHost, F: EffectFile>(
                 }
             }
         }
+        if res == OK && has_heights {
+            match read_surface(f) {
+                Ok(Some(ground)) => match read_surface(f) {
+                    Ok(crops) => a.pending_heights = Some(Box::new(farm::FarmHeights { ground, crops })),
+                    Err(code) => return code,
+                },
+                Ok(None) => {}
+                Err(code) => return code,
+            }
+        }
         res
     } else {
         let mut res = save_area(f, &a.area);
@@ -644,6 +724,14 @@ pub fn farm_file<H: Effect3DHost, F: EffectFile>(
             res = f.write_f32(a.sway.phase);
             if res == OK {
                 res = f.write_i32(a.sway.saved_frame());
+            }
+        }
+        if res == OK && has_heights {
+            let heights = h.with_farm(|geometry, _| geometry.as_ref().map(|g| g.heights()));
+            let heights = a.pending_heights.as_deref().or(heights.as_ref());
+            res = write_surface(f, heights.map(|h| &h.ground));
+            if let Some(h) = heights.filter(|_| res == OK) {
+                res = write_surface(f, h.crops.as_ref());
             }
         }
         res
