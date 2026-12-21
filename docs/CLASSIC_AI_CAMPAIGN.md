@@ -25,6 +25,13 @@ workers who pursued one raider into tower fire. They also
 reproduce a crowded raid that exceeded the script budget
 before Classic could give the withdrawal order.
 
+In [48 fresh games](CLASSIC_MILITIA.md#results-on-16-new-maps)
+the pursuit limit released nine citizens across two maps.
+They delivered 240 resources in the following five minutes,
+up from 161. Both opponents also gained income by the end.
+Results and Bronze counts held steady. The other 30 comparisons
+matched through the final tick.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete

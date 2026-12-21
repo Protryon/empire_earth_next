@@ -91,6 +91,64 @@ continues. Soldiers keep their original orders. The
 [tests](../tools/classic_ai/defense_tests.lua) cover losing sight
 of the enemy, two targets in one fight and new jobs or withdrawals.
 
+## Results on 16 new maps
+
+We kept the 15-tile limit because it ends a dangerous chase while
+allowing nearby defense. The 19-worker tower fight above shows the
+risk. On the new maps the clearest benefit was how quickly the
+citizens went back to work.
+
+For each Low map from 476 to 491 we played Classic against itself
+from Prehistoric, then changed only seat one and only seat two.
+The [48 games](CLASSIC_SUPPLY_TESTS.md#full-validation-of-the-militia)
+ran to a decision or 150 minutes with no Lua errors in 474,090
+communication ticks. The 32 comparisons matched for all 136,089
+ticks before the tested seat reached Copper or the game ended.
+Three seats never reached Copper. **30 comparisons matched
+throughout**. In both others the first difference came on the
+first communication tick containing a pursuit stop.
+
+| Seat | Citizens released | First gather orders after release | Same workers in control | Resources delivered in the next five minutes, control → limit |
+| --- | ---: | ---: | ---: | ---: |
+| 479, second | 7 | Immediately | 30.780–133.380 s | 161 → 195 |
+| 490, first | 2 | 4.086–5.107 s | 96.021–97.042 s | 0 → 45 |
+
+We followed the same worker IDs, measuring from each stop time
+in both runs. The seven on 479 got garrison orders before
+returning to work in the control. On 490 the two workers had
+joined two soldiers near (33,53). In the control the citizens
+continued toward (53,66), took two hits and got a move order.
+With the limit they took no hits and delivered 30 wood and 15
+iron. All nine survived to the end in both versions.
+
+### What changed later
+
+These are changes from the [paired control](classic_militia_final.csv)
+at the common cutoff. Positive losses mean more deaths or
+destroyed buildings. Net advantage compares income after worker,
+military and support unit losses with the same account for the
+opponent. The building count is separate.
+
+| Seat | Land citizens lost | Boats lost | Military lost | Buildings lost | Gathered | Enemy gathered | Military exchange | Net advantage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 479, second | −6 | 0 | +4 | −1 | −774 | +3,363 | −2,850 | −9,337 |
+| 490, first | +1 | −13 | +39 | −30 | +6,374 | +27,744 | +1,350 | −17,695 |
+
+490 accounts for the overall income gain. It collected 17,146
+more wood and 9,487 less food, reached Bronze 34.391 seconds
+later and finished one epoch earlier in the tech tree. The
+[armed land forces](classic_militia_land.csv) gained 689,193
+strength on 490 and lost 116,927 on 479. These are the last
+paired army samples, up to 30 seconds before the cutoff on
+these two maps. Ten of 32 seats had fewer than five armed land
+units in either version.
+
+Both versions had four wins, four losses, 24 games at the time
+limit and 26 seats reaching Bronze. Neither changed game reached
+a decision. The later changes are mixed and come from only two
+maps. The results support the limit as protection against a
+specific pursuit failure. They show no improvement in win rate.
+
 ## Checking a playtest
 
 Run from the repository root with the Classic seat number.
@@ -195,3 +253,9 @@ use the corrected control throughout. To reproduce the old error
 use the unchanged `41f896ce67` scripts on 486 in a new directory.
 The runner rejects the result even though the engine reaches
 the time limit.
+
+On the other 15 maps, all 147,486 ticks of the new controls
+matched their original counterparts. Across the 32 tested seats
+the engine logged 850 large-group decisions. The counts sum to
+47,193 nearby citizens and 19,392 selections, with repeat
+selections possible. Eight decisions sent nobody.
