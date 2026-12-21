@@ -1,6 +1,7 @@
 """Estimate exposure along militia moves recorded with the withdrawal probe."""
 import argparse
-from collections import Counter
+from bisect import bisect_right
+from collections import Counter, defaultdict
 import json
 from pathlib import Path
 import re
@@ -61,6 +62,73 @@ def exposure(start, goal, enemies):
         if 0 < u * dx + v * dy < length2 and (u * dy - v * dx) ** 2 <= radius * radius * length2:
             crosses = True
     return "destination" if destination else "crossing" if crosses else "clear"
+
+
+def group_response(log, player, minimum):
+    """Estimate whom two withdrawal rules would select and check fire on those raiders."""
+    if minimum < 1:
+        raise ValueError("minimum group size must be positive")
+    groups = raiders(game_log.path_lines(log), player)
+    if not groups:
+        raise ValueError("no militia withdrawals recorded with the probe")
+    victims, hits, screens = {}, defaultdict(list), set()
+    end = 0
+    for line in game_log.path_lines(log):
+        event = worker_orders.EVENT.match(line)
+        if not event:
+            continue
+        ms = int(event[1])
+        end = max(end, ms)
+        if int(event[2]) != player:
+            continue
+        manager, verb, body = event.group(3, 4, 5)
+        if (manager, verb) == ("combat", "hit"):
+            f = game_log.kv(body)
+            if int(f["owner"]) != player:
+                hits[int(f["victim"])].append(ms)
+        elif verb == "next.print" and body.startswith("classic_lua militia.screen "):
+            screens.add(ms)
+        elif verb == "next.print" and body.startswith("classic_lua militia.path "):
+            f = game_log.kv(body)
+            victim = int(f["victim"]), int(f["vx"]), int(f["vy"])
+            if victims.setdefault(ms, victim) != victim:
+                raise ValueError(f"inconsistent victim positions at {ms}")
+    if victims.keys() != groups.keys():
+        raise ValueError("unmatched withdrawal positions")
+
+    counts = Counter(orders=0, selections=0, gathering=0, moving=0, within_four=0, exposed=0,
+                     outside_both=0, gathering_outside_both=0, repeat=0, observed=0,
+                     hit_in_4s=0, hit_in_12s=0, screen=0, screen_and_hit=0)
+    previous = {}
+    for ms, _, roster in retreat_audit.orders(game_log.path_lines(log), player):
+        victim, vx, vy = victims[ms]
+        enemies = groups[ms]
+        if len(roster) < minimum:
+            previous.update(dict.fromkeys(roster, ms))
+            continue
+        counts["orders"] += 1
+        for worker, (x, y, action) in roster.items():
+            close = (x - vx)**2 + (y - vy)**2 <= 16
+            # The targeted policy allows one more tile than the route probe.
+            exposed = worker == victim or any((x - a)**2 + (y - b)**2 <= (r + 1)**2
+                                               for a, b, r in enemies.values())
+            clear = not (close or exposed)
+            counts.update(selections=1, gathering=action == "gather", moving=action == "move",
+                          within_four=close, exposed=exposed, outside_both=clear,
+                          gathering_outside_both=clear and action == "gather",
+                          repeat=worker in previous and ms - previous[worker] <= 12_000)
+            previous[worker] = ms
+        if end < ms + 12_000:
+            continue
+        # Include towers and units already fighting. A hit establishes
+        # contact with the original raiders, not which defender arrived.
+        def hit_in(window):
+            return any(bisect_right(hits[u], ms + window) > bisect_right(hits[u], ms) for u in enemies)
+
+        hit = hit_in(12_000)
+        counts.update(observed=1, hit_in_4s=hit_in(4_000), hit_in_12s=hit,
+                      screen=ms in screens, screen_and_hit=ms in screens and hit)
+    return dict(counts)
 
 
 def classify(moves, groups, deaths):
@@ -129,6 +197,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path, help="game.log with the withdrawal.patch trace")
     parser.add_argument("--player", type=int, required=True)
-    parser.add_argument("--receipts", type=Path, help="for older probes, a matching game.log with group and victim IDs")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--receipts", type=Path, help="for older probes, a matching game.log with group and victim IDs")
+    mode.add_argument("--group-response", type=int, metavar="MINIMUM",
+                      help="check exposure and return fire for retreats of at least this many workers")
     args = parser.parse_args()
-    print(json.dumps(report(args.log, args.player, args.receipts), indent=2))
+    if args.group_response is not None:
+        result = group_response(args.log, args.player, args.group_response)
+    else:
+        result = report(args.log, args.player, args.receipts)
+    print(json.dumps(result, indent=2))

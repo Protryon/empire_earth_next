@@ -23,6 +23,45 @@ def events():
 
 
 class WithdrawalTests(unittest.TestCase):
+    def test_group_exposure_and_fire_only_on_the_original_raiders(self):
+        lines = [line.replace("militia.path ", "militia.path victim=2 vx=5 vy=0 ")
+                 .replace("1:0:0:move", "1:0:0:gather") for line in events()]
+        lines.insert(0, "EE-AI 100 p1 - next.print classic_lua militia.screen sent=2")
+        lines.extend([
+            "EE-AI 400 p2 combat hit source=91 victim=30 owner=1",
+            "EE-AI 500 p1 combat hit source=1 victim=31 owner=2",
+            "EE-AI 600 p1 combat hit source=1 victim=40 owner=1",
+            "EE-AI 12100 p1 combat hit source=1 victim=30 owner=2",
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "game.log"
+            log.write_text("\n".join(lines))
+            self.assertEqual(routes.group_response(log, 1, 2), dict(
+                orders=1, selections=2, gathering=2, moving=0, within_four=1, exposed=1, outside_both=1,
+                gathering_outside_both=1, repeat=0, observed=1, hit_in_4s=0, hit_in_12s=1, screen=1,
+                screen_and_hit=1))
+            self.assertEqual(routes.group_response(log, 1, 3)["orders"], 0)
+            log.write_text("\n".join(lines[:-1]))
+            self.assertEqual(routes.group_response(log, 1, 2)["observed"], 0)
+            log.write_text("\n".join(lines + [lines[4].replace("vx=5", "vx=6")]))
+            with self.assertRaisesRegex(ValueError, "inconsistent victim"):
+                routes.group_response(log, 1, 2)
+
+    def test_range_allowance_and_repeat_at_the_boundary(self):
+        lines = [line.replace("militia.path ", "militia.path victim=2 vx=4 vy=0 ")
+                 .replace("30:5:0:0", "30:3:0:0") for line in events()[:7]]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "game.log"
+            log.write_text("\n".join(lines + [line.replace("EE-AI 100 ", "EE-AI 12100 ") for line in lines]))
+            result = routes.group_response(log, 1, 2)
+            self.assertEqual(result["orders"], 2)
+            self.assertEqual(result["observed"], 1)
+            self.assertEqual(result["exposed"], 4)
+            self.assertEqual(result["within_four"], 4)
+            self.assertEqual(result["repeat"], 2)
+            with self.assertRaisesRegex(ValueError, "positive"):
+                routes.group_response(log, 1, 0)
+
     def test_finite_segment_and_multiple_raiders(self):
         def risk(*enemies):
             return routes.exposure((0, 1), (10, 1), enemies)

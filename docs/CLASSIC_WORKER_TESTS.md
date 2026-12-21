@@ -877,6 +877,34 @@ eight seconds of the worker's previous militia retreat. Take the
 `crossings_before_contact` records to check each worker's later
 orders and how much time passed between the order and first hit.
 
+### Checking the response to a large withdrawal
+
+On a probe with the victim coordinates, the following command works
+even if the executable predates group IDs. It verifies the ordered
+worker IDs against the move checksum and checks the raider fragments.
+
+```bash
+python3 -I tools/classic_ai/withdrawal_routes.py "$probe/game.log" \
+    --player "$seat" --group-response 20
+```
+
+`orders` counts decisions with at least 20 workers. `selections`
+counts one worker per order. `repeat` uses the 12-second militia
+recall window and includes a preceding smaller withdrawal.
+`within_four` measures distance from the hit. `exposed` includes
+the victim and anyone within a raider's weapon range plus two tiles,
+with a three-tile minimum. `outside_both` counts selections that
+neither rule would make. `gathering_outside_both` limits that count
+to workers whose current action was gathering.
+
+`observed` requires a further 12 seconds of AI log. Count an order
+once if the defending player hit any of those raiders in the next
+four or 12 seconds. The windows exclude the order time and include
+the end. `screen` counts a successful dispatch of covering troops at
+the decision time. `screen_and_hit` requires both a dispatch and a
+hit within 12 seconds. A tower or a unit already fighting could have
+scored that hit. Windows for successive orders can overlap.
+
 ### Testing replacement fishing boats
 
 Use the `105baf42b0` release with the verified Copper setup for
