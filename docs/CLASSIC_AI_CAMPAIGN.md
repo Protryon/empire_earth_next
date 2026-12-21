@@ -39,6 +39,10 @@ games, taking a detour for an exposed mine could leave the
 attacker's own economy undefended. Both full tests increased enemy metal
 collection. Keep the existing raids.
 
+A Granary order in a replay exposed a [save discrepancy](CLASSIC_DANGER_SAVES.md).
+Version 0.292 keeps the AI’s sampled danger grid until its next scan.
+Five new saves matched uninterrupted play for all 6,809 resumed ticks.
+
 ## Citizen defense and territory
 
 The [destination check](CLASSIC_RETREAT_DESTINATIONS.md#sixteen-new-low-maps)
