@@ -1014,6 +1014,63 @@ function M.is_animal(id)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- the far search
+
+-- The far search (New): a resource still wanted after the finders above found nothing, because its known units are by
+-- enemies, outside the claim or past the centres' range, is looked for among every explored unit of that kind, nearest
+-- the town first, within a radius that grows by FAR_STEP tiles each pass that finds nothing (up to the whole explored
+-- map). Food is forage bushes and game that does not fight back, not fish. A worked target with no drop site near
+-- gets its settlement from econ's settlement_for; with nothing safe known, econ sends one citizen exploring
+M.FAR_START, M.FAR_STEP, M.FAR_MAX = 36, 12, 1024
+local FAR_LIMIT, FAR_WOOD_LIMIT = 200, 48
+
+local function far_usable(memory, r, u, unit)
+    if u.kind ~= r or (u.amount or 0) <= 0 then
+        return false
+    end
+    if r == "food" and u.type ~= C.forage_bush then
+        local c = class_of(u.type)
+        if u.type == C.fish or c.family ~= FAMILY_ANIMAL or (c.attack or 0) > 0 or M.herd_banned(memory, u.x, u.y) then
+            return false
+        end
+    end
+    return has_room(memory, u) and not M.enemy_near(u.x, u.y) and not M.danger_at(memory, u.x, u.y)
+        and not M.tower_risk(memory, unit, u) and ai.reach(unit.x, unit.y, u.x, u.y)
+end
+
+function M.find_far_target(view, memory, r, unit)
+    local tx, ty = town(view)
+    if tx == nil or unit == nil then
+        return nil
+    end
+    local rm = M.state(memory)
+    rm.far = rm.far or {}
+    local radius = rm.far[r] or M.FAR_START
+    -- (the trees are many: the nearest ones only, more of them as the radius grows)
+    local limit = r == "wood" and math.min(FAR_WOOD_LIMIT * (1 + (radius - M.FAR_START) // M.FAR_STEP), FAR_LIMIT)
+        or FAR_LIMIT
+    for _, id in ipairs(ai.resources{kind = r, near = {tx, ty, radius}, limit = limit}) do
+        local u = M.unit(id)
+        if u ~= nil and far_usable(memory, r, u, unit) then
+            return u
+        end
+    end
+    if radius < M.FAR_MAX then
+        rm.far[r] = math.min(radius + M.FAR_STEP, M.FAR_MAX)
+        print(string.format("classic_lua far.grow resource=%s radius=%d", r, rm.far[r]))
+    end
+    return nil
+end
+
+-- the finders above serve the resource again: the next far search starts near the town
+function M.far_reset(memory, r)
+    local rm = M.state(memory)
+    if rm.far ~= nil then
+        rm.far[r] = nil
+    end
+end
+
+-- ---------------------------------------------------------------------------------------------------------------
 -- SendToGather: an idle citizen (or one already gathering) to a resource; on the lists under its resource
 
 function M.send_to_gather(memory, id, res)

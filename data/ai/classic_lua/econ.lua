@@ -871,6 +871,22 @@ local function assign_idle_gatherers(view, memory, idle)
     end
 end
 
+-- New: a resource is wanted and no safe unit of it is known (the far search found none): one citizen explores until it
+-- finds some, the spear opening's too (its dog is paid with food, so a start with no safe food has no scout); a
+-- citizen already exploring keeps at it rather than being sent to the wood
+local function explore_for(view, memory, idle)
+    for k = #idle, 1, -1 do
+        if idle[k].action == "explore" then
+            table.remove(idle, k)
+            return
+        end
+    end
+    local u = table.remove(idle)
+    ai.explore({u.id})
+    R.touch(u.id)
+    print(string.format("classic_lua far.explore id=%d", u.id))
+end
+
 -- AssignGatherers: every 10 s
 local function assign_gatherers(view, memory)
     local rm = R.state(memory)
@@ -935,6 +951,21 @@ local function assign_gatherers(view, memory)
     end
     local function take()
         return table.remove(idle, 1)
+    end
+    -- New: what the finders below leave wanted goes to the far search (R.find_far_target); with nothing safe known for
+    -- a resource, one idle citizen explores (explore_for)
+    local unmet = false
+    local function far(r, n)
+        while n > 0 and #idle > 0 do
+            local target = R.find_far_target(view, memory, r, idle[1])
+            if target == nil then
+                unmet = true
+                break
+            end
+            R.send_to_gather(memory, take().id, target)
+            n = n - 1
+        end
+        return n
     end
     if #idle > 0 then
         for _, r in ipairs(RES) do
@@ -1035,16 +1066,26 @@ local function assign_gatherers(view, memory)
                         end
                         boats = left
                     end
+                    if wanted > 0 then
+                        far(r, wanted)
+                    else
+                        R.far_reset(memory, r)
+                    end
                 elseif r == "wood" then
                     local target = R.find_forest_target(view, memory, wanted, idle[1])
+                    local n = math.min(wanted, #idle)
                     if target ~= nil then
-                        local n = math.min(wanted, #idle)
                         while n > 0 and #idle > 0 do
                             if R.tower_risk(memory, idle[1], target) then break end
                             local u = take()
                             R.send_to_gather(memory, u.id, target)
                             n = n - 1
                         end
+                    end
+                    if n > 0 then
+                        far(r, n)
+                    elseif wanted > 0 then
+                        R.far_reset(memory, r)
                     end
                 else
                     local target = R.find_resource_target(view, memory, r, idle[1], true)
@@ -1058,6 +1099,11 @@ local function assign_gatherers(view, memory)
                         else
                             target = R.find_resource_target(view, memory, r, idle[1], true)
                         end
+                    end
+                    if wanted > 0 and n > 0 then
+                        far(r, n)
+                    elseif wanted > 0 then
+                        R.far_reset(memory, r)
                     end
                     -- RequestFerry: wanted (or the island expansion due) on a water map, the resource's first target with
                     -- no unit's reach test; the idle citizens of the town's land that cannot walk to it are ferried
@@ -1084,6 +1130,9 @@ local function assign_gatherers(view, memory)
                     end
                 end
             end
+        end
+        if unmet and #idle > 0 then
+            explore_for(view, memory, idle)
         end
         if #idle > 0 then
             assign_idle_gatherers(view, memory, idle)
