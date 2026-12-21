@@ -1,0 +1,25 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -312,4 +312,13 @@
+     local e = ai.epoch(memory.rs.pending)
+     return share, e ~= nil and e.cost or nil
++end
++
++-- A full Temple has one unit in training and another waiting.
++-- Do not use a mining interruption to prepay a larger backlog.
++local function temple_backlog(view, memory, class)
++    if class ~= "priest" and class ~= "prophet" and class ~= "emissary" then return false end
++    local q = M.state(memory).waiting
++    local wanted = (q.priest or 0) + (q.prophet or 0) + (q.emissary or 0)
++    return wanted > 2 * #M.producers(view, class, true)
+ end
+
+@@ -375,5 +384,7 @@
+     end
+     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
+-    if memory.t.personality.claim_needed then
++    local support = memory.spears and view.epoch == 2 and share == 1000
++        and temple_backlog(view, memory, class)
++    if memory.t.personality.claim_needed and not support then
+         local rm = R.state(memory)
+         -- If the iron crew leaves while saving for Copper, keep paying

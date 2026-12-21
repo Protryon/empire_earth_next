@@ -1,0 +1,24 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -540,4 +540,21 @@
+                 print(string.format("classic_lua granary.defer plots=%d", plots))
+                 return nil
++            end
++            -- A nearby settlement may have fields just outside the
++            -- central search. Only check sites where people still work.
++            for _, drop in ipairs(R.drops(false)) do
++                if drop.built and math.max(math.abs(drop.x - tx), math.abs(drop.y - ty)) + 12 > limit
++                        and ai.reach(tx, ty, drop.x, drop.y) and not R.danger_at(memory, drop.x, drop.y)
++                        and #ai.units{category="citizen", near={drop.x, drop.y, 10}, limit=1} > 0 then
++                    local sx, sy, n = R.find_site(C.granary, drop.x, drop.y, {
++                        min=3, max=12, margin=false, safe=true, farms=true,
++                    })
++                    if n and n >= 4 and n > plots and d2(sx, sy, tx, ty) <= claim * claim
++                            and not R.danger_at(memory, sx, sy) and not R.enemy_near(sx, sy)
++                            and not M.stalled_site(view, memory, C.granary, sx, sy) then
++                        x, y, plots = sx, sy, n
++                        if plots >= 7 then break end
++                    end
++                end
+             end
+         end

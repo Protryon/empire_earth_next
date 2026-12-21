@@ -11,6 +11,11 @@ These tests explain a failure in the simulations. The human player's
 late attack killed 78 workers while they were moving, but that log
 cannot establish where each of those workers was going.
 
+The [recovery trials](CLASSIC_RECOVERY.md) continue the playtest map
+through minute 110 and measure how many workers, buildings and
+defenders survive the next attack. The [longer games](CLASSIC_ATTACK_TIMING.md#surviving-the-next-attack)
+show how many of those survivors were still there by minute 150.
+
 ## When Classic sent the same workers back
 
 A hit on a citizen can trigger a militia decision every four seconds.

@@ -1,0 +1,23 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2499,7 +2499,19 @@
+                         all = false
+                     end
+                 end
+-                if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
++                -- A personnel timeout can leave just a few defenders. Let
++                -- them finish the fight at the rally point before marching.
++                if view.epoch >= 2 and not g.sea and g.mission == 2 and g.task == "defend"
++                        and g.deadline and g.phase_t >= g.deadline and g.state == "fighting"
++                        and g.goto_x == nil and g.wonder_id == nil and #g.units > 0 and #g.units < 12
++                        and g.cx and view.town_x >= 0 and d2(g.cx, g.cy, view.town_x, view.town_y) <= GUARD_RADIUS * GUARD_RADIUS
++                        and #ai.keys(g.aims) > 0 then
++                    if not g.held_back then
++                        print(string.format("classic_lua army.hold id=%d units=%d lost=%d at=%d,%d home=%d,%d",
++                            g.id, #g.units, g.lost or 0, g.cx, g.cy, view.town_x, view.town_y))
++                        g.held_back = true
++                    end
++                elseif #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
+                     g.phase = "task"
+                     assign_task(view, memory, g)
+                 end

@@ -4,6 +4,9 @@ The [home economy and defense trials](CLASSIC_HOME_DEFENSE.md) cover the second
 playtest's scouting, mine storage, Granaries, Temples, patrols and response to
 escorted siege weapons. The Granary checks separate first plantings from
 replants and count which completed fields actually have workers.
+The [recovery trials](CLASSIC_RECOVERY.md) follow those towns through
+another attack. The [attack timing tests](CLASSIC_ATTACK_TIMING.md)
+explain when Classic keeps soldiers home after a large evacuation.
 
 The [fast Stone spear opening](CLASSIC_SPEAR_OPENING.md) compares an early raid and fishing economy with a recorded playtest. The [local duel runner](CLASSIC_LOCAL_DUEL.md) replays the starting conditions and tests ordinary settlements and Expansionism separately.
 
@@ -39,10 +42,17 @@ The interactive game writes `Logs/game-YYYYMMDD-HHMMSS.log` under its data root.
 python3 -I tools/game_log.py --around 30 --every 0.5 --json build/playtest.json
 ```
 
-Use [`--fields`](CLASSIC_LOCAL_DUEL.md#check-granary-placement-and-staffing)
-for predicted plots, actual plantings and farm staffing. Add
-[`--citizen-losses`](CLASSIC_LOCAL_DUEL.md#check-where-citizens-died)
-to identify killing units and see how far from town the AI lost its workers.
+Choose the reports that match your playtest notes. You can combine them.
+
+- [`--fields`](CLASSIC_LOCAL_DUEL.md#check-granary-placement-and-staffing)
+  compares predicted and actual plantings, counts staffed farms and
+  explains the food budget for cramped sites.
+- [`--attacks`](CLASSIC_LOCAL_DUEL.md#check-whether-classic-sent-an-attack)
+  distinguishes a planned attack from a group that received orders,
+  left home or dealt damage near the objective.
+- [`--citizen-losses`](CLASSIC_LOCAL_DUEL.md#check-where-citizens-died)
+  identifies the attackers and how far from town the AI lost its workers.
+
 The [second playtest results](CLASSIC_HOME_DEFENSE.md#results-at-a-glance)
 connect the in-game observations to the tests.
 

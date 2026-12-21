@@ -1,0 +1,12 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -524,4 +524,9 @@
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
++            -- A clear center can put a field on the edge of a melee.
++            if view.epoch >= 2 and #ai.seen{enemy = true, armed = true, near = {sx, sy, 6}, limit = 1} > 0 then
++                print(string.format("classic_lua granary.exposed x=%d y=%d plots=%d", sx, sy, n or 0))
++                return
++            end
+             x, y, plots = sx, sy, n
+         end

@@ -17,8 +17,23 @@ defense against a wider range of siege attacks. The [iron and home defense
 follow-up](CLASSIC_IRON_STORAGE.md) checks how often Classic returns to
 a blocked mine and what survives under sustained pressure. The
 [evacuation and Temple tests](CLASSIC_RETREATS.md) trace worker orders
-and training expenses during large attacks. Results below retain the
-simulator and scripts used for each comparison.
+and training expenses during large attacks. The [recovery trials](CLASSIC_RECOVERY.md)
+test when a town can wait for better farmland. The [attack timing
+tests](CLASSIC_ATTACK_TIMING.md) follow the playtest map to 150 minutes
+and distinguish a plan to attack from soldiers actually leaving town.
+In `5645fad958` [a one-minute pause](CLASSIC_ATTACK_TIMING.md#the-default-after-the-trials)
+keeps free soldiers home after a large evacuation near town. Only
+new raids wait. On 16 maps this saved 55 citizens and cost 30 more
+buildings, with the same two wins, one loss and 13 time limits.
+
+For new playtests, run `python3 -I tools/game_log.py GAME.log --fields --attacks`.
+Starting with `6dc263659a` the [field report](CLASSIC_RECOVERY.md#reading-the-granary-decision)
+shows why Classic accepted or delayed a cramped site. The
+[army report](CLASSIC_ATTACK_TIMING.md#combat-before-the-first-sample)
+tracks soldiers at their first attack order, including groups lost
+before the next sample. Older logs can lack these details.
+
+Results below retain the simulator and scripts used for each comparison.
 
 ## Results at a glance
 
@@ -60,6 +75,11 @@ predate the threat filter fix.
   the normal six-tile allowance while paying for several tiles of travel.
 - **Temples.** Classic queued the second Temple 32 seconds after queuing
   the first. Starting the second at 48:46 left three wood.
+- **Attacks.** There were no dedicated raids in the human game.
+  [Three land groups](CLASSIC_LOCAL_DUEL.md#check-whether-classic-sent-an-attack)
+  requested 35, 57 and 79 soldiers. Their first attack orders went
+  to groups of four, eight and one after about ten minutes each.
+  The first two left home. The last soldier kept fighting near town.
 - **Defense.** At 60:25 a tower raised the estimated odds to 9.31. Classic
   sent 28 citizens and no soldiers to fight 17 raiders. At 81:21 a group
   of four went to guard a choke at (74,66), over 50 tiles from the town at
@@ -148,12 +168,16 @@ ordinary placement request retains its original behavior.
 2. Prefer the higher plot count, keeping the closer search on ties. Skip
    recorded danger and sites that repeatedly stalled.
 3. If fewer than four fit, try without the extra building margin. Expand
-   a small claim before accepting a cramped site at the limit. This keeps
-   island economies viable.
-4. For an extra Granary above the ordinary building count, require a food
+   a small claim before accepting a cramped site at the limit.
+4. At the limit, [wait up to a minute](CLASSIC_RECOVERY.md#when-to-wait-for-better-farmland)
+   before searching again if eight finished fields are vacant and the
+   town can feed urgent orders while saving for its next advance.
+   A shortage or returning farmers can end the wait early. This keeps
+   the small-site fallback available on cramped islands.
+5. For an extra Granary above the ordinary building count, require a food
    shortfall, ten spare gatherers, full food assignments and fewer than four
    unfinished fields. Keep the one-minute spacing between extra requests.
-5. During a food shortage, count up to eight safe, empty fields in the
+6. During a food shortage, count up to eight safe, empty fields in the
    next food target. Fill those before requesting extra Granaries. Skip
    dangerous fields when assigning builders and farmers. This rule leaves
    the population target and the fishing economy unchanged. The demand
