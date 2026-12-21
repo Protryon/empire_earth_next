@@ -26,11 +26,11 @@ use crate::world::goal::GoalKind;
 pub const GOAL_GATHER: u8 = 6;
 
 const ACTION_ADD_RESOURCE_TO_STORAGE: i64 = 4005;
-const ACTION_FIND_NEW_RESOURCE: i64 = 4006;
+pub(super) const ACTION_FIND_NEW_RESOURCE: i64 = 4006;
 const ACTION_FIND_NEW_STORAGE: i64 = 4007;
 const ACTION_FIND_STORAGE: i64 = 4021;
 const ACTION_GATHER_RESOURCE: i64 = 4004;
-const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
+pub(super) const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
 const ACTION_NOTIFY_WAITING_CITIZEN: i64 = 4024;
 const ACTION_WAIT_FOR_OPEN_POSITION: i64 = 4026;
 const ACTION_FIND_FARM: i64 = 4029;
@@ -702,10 +702,22 @@ pub fn step(goal: u64, unit: u64, host: &mut dyn GatherHost, sim_world: &mut cra
             let kind = if r != 0 {
                 host.build_unit(r, sim_world).resource_type
             } else {
-                host.build_unit(unit, sim_world).resource_type
+                let worker = host.build_unit(unit, sim_world);
+                // A newly launched fishing boat has never carried a resource.
+                if worker.category == CATEGORY_NAVAL_CITIZEN && worker.human {
+                    super::world::RESOURCE_FOOD
+                } else {
+                    worker.resource_type
+                }
             };
             let next = host.next_resource(unit, r, kind, &[], sim_world);
             set_resource(goal, next, host, sim_world);
+            if next == 0 && kind == super::world::RESOURCE_FOOD {
+                let scout = super::goals::WorkerOrder::ScoutFish { worker: unit, goal };
+                if scout.assign(host.world_owner(), sim_world) {
+                    host.start_action(unit, super::explore::ACTION_FIND_UNEXPLORED_AREA, sim_world);
+                }
+            }
         }
         ACTION_ADD_RESOURCE_TO_STORAGE => {
             let s = state(host, goal, sim_world).storage.object();

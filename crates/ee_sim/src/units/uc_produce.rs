@@ -10,9 +10,7 @@ const UNIT_TYPE_AIRPORT: i64 = 0x42;
 const UNIT_TYPE_NAVY_YARD: u32 = 0x41;
 const CATEGORY_MISSILE: i64 = 0xc;
 const CATEGORY_PROJECTILE: i64 = 9;
-#[cfg(not(test))]
 const CATEGORY_LAND_CITIZEN: i64 = 6;
-#[cfg(not(test))]
 const CATEGORY_NAVAL_CITIZEN: i64 = 0x16;
 const FAMILY_HELICOPTER: i64 = 0x10;
 const MOVEMENT_SEA: i64 = 4;
@@ -547,12 +545,31 @@ pub fn produce_unit<H: Production + ?Sized>(
             }
             h.queue_goal(created, goal, sim_world);
         }
+    } else if matches!(route, ProductionRoute::Place { .. }) {
+        if let Some(goal) = default_fishing_order(sim_world, created) {
+            h.queue_goal(created, goal, sim_world);
+            h.start_unit_action(created, super::gather::ACTION_FIND_NEW_RESOURCE as u32, sim_world);
+            h.unit_action_changed(created, sim_world);
+        }
     }
     h.creation_sound(unit, created, sim_world);
     if arg {
         h.stop_unit_effect(unit, sim_world);
     }
     true
+}
+
+/// Give a new human fishing boat one initial job when its dock has no
+/// rally orders. This is a launch decision, so Stop and move remain final.
+fn default_fishing_order(world: &mut crate::World, created: u64) -> Option<u64> {
+    let (boat, class) = rec::unit_and_class_in(world, created)?;
+    if i64::from(class?.fields.mCategory) != CATEGORY_NAVAL_CITIZEN
+        || !world.player(boat.rts.mPlayer?)?.is_human()
+        || !boat.owned_goal_queue(0)?.is_empty()
+    {
+        return None;
+    }
+    goal_obj::GoalSeed::Gather { resource: 0, storage: 0 }.insert_in(world, false)
 }
 
 use crate::units::{goal_obj, rec, rust_goal::GoalAction};

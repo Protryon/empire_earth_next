@@ -446,6 +446,39 @@ fn a_citizens_attack_becomes_gathering() {
 }
 
 #[test]
+fn only_an_unassigned_human_fishing_boat_gets_an_initial_search() {
+    use crate::world::{Player, Unit, UnitClass};
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let player_id = crate::ids::PlayerId::new(1).unwrap();
+    let mut player = Box::new(Player::new());
+    player.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
+    world.set_player(player_id, player);
+    let mut launch = |category: u32| {
+        let class = crate::ids::ClassId::new(category as u16);
+        let mut record = UnitClass::new();
+        record.fields.mCategory = category;
+        world.unit_classes_mut().insert(class, record);
+        let mut boat = Box::new(Unit::new(true));
+        boat.rts.mPlayer = Some(player_id);
+        boat.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        boat.unit.mUnitClass = Some(class);
+        boat.push_owned_goal_queue(Box::default());
+        world.units_mut().insert(boat, false)
+    };
+    let (_, land) = launch(CATEGORY_LAND_CITIZEN as u32);
+    let (id, boat) = launch(CATEGORY_NAVAL_CITIZEN as u32);
+    assert_eq!(default_fishing_order(&mut world, land), None);
+    let order = default_fishing_order(&mut world, boat).unwrap();
+    assert!(matches!(world.goals().get_raw(order).unwrap().state, crate::world::GoalKind::Gather(_)));
+    world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.push(order);
+    assert_eq!(default_fishing_order(&mut world, boat), None);
+    world.units_mut().get_mut(id).unwrap().owned_goal_queue_mut(0).unwrap().goals.clear();
+    world.set_player(player_id, Box::new(Player::new_computer()));
+    assert_eq!(default_fishing_order(&mut world, boat), None);
+}
+
+#[test]
 fn suitable_order_uses_the_current_class_and_goal_generation() {
     use crate::{
         ids::ClassId,

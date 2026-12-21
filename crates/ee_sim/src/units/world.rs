@@ -399,12 +399,12 @@ mod tests {
 /// `kUnitCategoryLand`, `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
 const CATEGORY_LAND: i32 = 5;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
-const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
+pub(super) const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// `kUnitTypeFarm`, `kUnitTypeResFish`
 const UNIT_TYPE_FARM: i32 = 0x2a;
 const UNIT_TYPE_RES_FISH: i32 = 0x13b;
 /// `kResourceFood`, `kResourceWood`, `kResourceStone`, `kResourceGold`, `kResourceIron`
-const RESOURCE_FOOD: i32 = 2;
+pub(super) const RESOURCE_FOOD: i32 = 2;
 const RESOURCE_WOOD: i32 = 3;
 const RESOURCE_STONE: i32 = 4;
 const RESOURCE_GOLD: i32 = 5;

@@ -385,6 +385,7 @@ pub(crate) enum GoalSeed {
     Ground([f32; 3]),
     Location(crate::units::location::EeUnitsLocationGoal),
     Explore,
+    ScoutFish,
     Patrol,
     PatrolRoute { group: u64, target: u64 },
     TownPatrol(u64),
@@ -476,6 +477,7 @@ impl GoalSeed {
             ),
             Self::Location(record) => (GOAL_LOCATION, GoalKind::Location(record)),
             Self::Explore => (GOAL_EXPLORE, GoalKind::Explore(Default::default())),
+            Self::ScoutFish => (GOAL_EXPLORE, GoalKind::Explore(super::explore::Explore::for_fish())),
             #[cfg(test)]
             Self::Patrol | Self::Saved(GOAL_PATROL) if !world.goals().executes_orders() => {
                 (GOAL_PATROL, GoalKind::Empty)
@@ -1296,6 +1298,9 @@ fn copy_seed(record: &crate::world::Goal) -> Option<GoalSeed> {
     use crate::world::GoalKind;
     match (record.kind, &record.state) {
         (GOAL_LOCATION, GoalKind::Location(l)) => Some(GoalSeed::Location(*l)),
+        (crate::units::rust_goal::GOAL_EXPLORE, GoalKind::Explore(search)) if search.fishing => {
+            Some(GoalSeed::ScoutFish)
+        }
         (crate::units::rust_goal::GOAL_EXPLORE, _) => Some(GoalSeed::Explore),
         (crate::units::rust_goal::GOAL_PATROL, GoalKind::Patrol(p)) => Some(GoalSeed::CopyPatrol(*p)),
         _ => None,

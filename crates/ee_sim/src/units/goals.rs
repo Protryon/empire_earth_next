@@ -952,6 +952,7 @@ pub(super) enum WorkerOrder<'a> {
     Hunt { worker: u64, goal: u64, resource: u64 },
     Mine { search: &'a mut super::gather_world::MineSearch, resource: u64 },
     Gather { worker: u64, resource: u64, storage: u64 },
+    ScoutFish { worker: u64, goal: u64 },
 }
 
 impl goal_obj::GoalMutation for WorkerOrder<'_> {
@@ -980,6 +981,12 @@ impl goal_obj::GoalMutation for WorkerOrder<'_> {
             }
             Self::Gather { worker, resource, storage } => {
                 (worker, GoalSeed::Gather { resource, storage }.insert_in(world, false)?, false)
+            }
+            Self::ScoutFish { worker, goal } => {
+                if !super::explore::can_scout_fish(world, worker, goal) {
+                    return None;
+                }
+                (worker, GoalSeed::ScoutFish.insert_in(world, false)?, false)
             }
         };
         let mut pass = QueuePass::new(0, Phase::Set { goal, keep });

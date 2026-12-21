@@ -12,6 +12,14 @@ fn valid(x: i32, y: i32) -> bool {
 }
 
 impl Explore {
+    /// Native saves have two one-byte booleans followed by a 32-bit radius.
+    /// The radius is bounded by the map diagonal, so its high bit is available
+    /// without shifting later fields. Leave old searches unchanged.
+    pub(super) fn unpack_radius(&mut self) {
+        self.fishing = self.radius & (1 << 31) != 0;
+        self.radius &= !(1 << 31);
+    }
+
     /// Native streams keep the sparse traversal order and store two
     /// separate flags before the radius. Rebuild in the live load order.
     pub(in crate::units) fn read_native(
@@ -31,6 +39,7 @@ impl Explore {
         search.no_unexplored = file.flag()?;
         search.no_nonvisible = file.flag()?;
         search.radius = file.number()?;
+        search.unpack_radius();
         Ok(search)
     }
 
@@ -49,7 +58,7 @@ impl Explore {
         file.write_i32(self.x)?;
         file.write_i32(self.y)?;
         file.write_u32(self.radius)?;
-        file.write_u8(u8::from(self.no_unexplored) | u8::from(self.no_nonvisible) << 1)
+        file.write_u8(u8::from(self.no_unexplored) | u8::from(self.no_nonvisible) << 1 | u8::from(self.fishing) << 2)
     }
 
     pub(in crate::units) fn read_checkpoint(file: &mut MemoryBuffer) -> Result<Self> {
@@ -68,13 +77,23 @@ impl Explore {
         search.y = file.read_i32()?;
         search.radius = file.read_u32()?;
         let flags = file.read_u8()?;
-        if flags > 3 {
+        if flags > 7 {
             return Err(Error::Failed);
         }
         search.no_unexplored = flags & 1 != 0;
         search.no_nonvisible = flags & 2 != 0;
+        search.fishing = flags & 4 != 0;
         Ok(search)
     }
+}
+
+#[test]
+fn searching_for_fish_survives_a_checkpoint() {
+    let search = Explore { radius: 5, ..Explore::for_fish() };
+    let mut file = MemoryBuffer::new(64, true, 1);
+    search.write_checkpoint(&mut file).unwrap();
+    file.rewind();
+    assert_eq!(Explore::read_checkpoint(&mut file).unwrap(), search);
 }
 
 #[test]
