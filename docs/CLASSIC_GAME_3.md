@@ -134,6 +134,18 @@ Protecting food production and keeping enough defenders to hold it
 are separate problems from the final repeated flight.
 
 
+I repeated the map initialization with the same seed, size and
+resources and printed `ai.tuning()` for both seats. The result
+was `island=false planets=false water=3634`. The [dedicated
+fleet](../data/ai/classic_lua/sea.lua) guards fisheries only on
+island or planet maps. On Continental the [ordinary ship
+maintenance check](../data/ai/classic_lua/army.lua) still runs
+because there are more than 50 water tiles. Its two requests,
+at 69:54 and 86:02, each had two slots and no ships. The first
+came almost eight game minutes after the tenth boat was sunk.
+The map rule helps explain the lack of a dedicated response.
+It does not prevent a Continental AI from producing warships.
+
 ### Why there were 79 woodcutters
 
 At 80:00, Classic reported nine complete farms, four staffed

@@ -150,3 +150,147 @@ for these amounts if no deposit events were logged for that
 player. The game samples still give the total deliveries by
 resource. The first delivery can include cargo from an earlier
 job and some orders will remain open at the end of the log.
+
+## Which fields reopen?
+
+The two main checks answer different questions. A civilian hit
+marks an area for 30 seconds. Classic also checks whole regions
+for enemy influence. The standard Classic configuration in game
+three checks live influence through fog. Its limited-vision
+counterpart can use remembered mobile contacts for up to three
+minutes. An archer or ship can affect several plots even if
+the plots are outside its weapon range.
+
+The farm change applies during ordinary food demand from Copper
+through epoch 13. Skip Deathmatch and the island economy that
+relies on at least ten known fish.
+Trigger it below 150 food with at least 300 wood, at least 20 on
+wood and at least twice as many workers on wood as on food. Let the
+next ten seconds of assignments use the same field test.
+
+1. Retain the occupied-field and recent-hit exclusions. Keep
+   ordinary safe plots eligible.
+2. Recheck an otherwise excluded plot within 18 tiles of town.
+   Reject it if disconnected, if an armed building is known within
+   15 tiles, or if a visible armed unit is within eight tiles or
+   within three tiles of its weapon range. Reject uncertain results
+   on reaching the 32-contact limit, a missing unit or a tight
+   instruction budget.
+3. Apply the test to completed and unfinished plots. Keep the
+   ordinary checks on the worker's trip. A `food.return` line
+   identifies a successful gather order to a previously excluded
+   field. It never clears the hit area or cancels an evacuation.
+
+The main food target includes up to eight free completed plots.
+More places can change work on other food sources because a
+nearby bush with a drop site comes first. On 353, for example,
+the new test found four vacancies instead of three at 4,233.221
+seconds. The food target went from 38 to 39, and the second
+worker joined the first at resource 229. The first logged return
+to an affected field came 133 seconds later.
+
+## Short replays
+
+The [schedule and commands](CLASSIC_SUPPLY_TESTS.md) reproduce
+the [paired results](classic_supply_trials.csv). All tests below
+use the same start and end sample for both sides of each comparison.
+Counts are changes from the appropriate control. Positive losses
+are worse for the player under test. These are targeted examples,
+with overlapping starts and opposing seats. Do not project their
+average onto a new map.
+
+| Farm recheck (`tend`) | Land workers lost | Military lost | Buildings lost | Food | Total gathered | Enemy gathered | Military exchange | Net advantage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 345 first | −14 | +2 | 0 | +931 | +1,294 | +25 | +40 | +2,334 |
+| 394 first | −83 | +20 | −35 | +1,177 | +6,442 | +428 | −2,320 | +8,094 |
+| 396 second | 0 | −7 | +11 | +1,262 | +2,686 | +130 | +1,870 | +4,326 |
+| 397 second | −7 | +11 | +6 | +946 | +312 | +178 | +745 | +1,329 |
+| 406 first | +2 | −6 | 0 | −105 | −345 | +30 | +1,830 | +1,255 |
+| 382 second, 401 first, 406 second | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| **Eight windows** | **−102** | **+20** | **−18** | **+4,211** | **+10,389** | **+791** | **+2,165** | **+17,338** |
+
+Of 99 orders to reopened fields, 36 had a food deposit before
+the next identified command, death or end of the test. These
+deliveries totaled 2,355 food. No hit on those workers was logged
+during the jobs. The general danger check recalled 31 and militia
+orders interrupted 24. On 394 the two workers sent back were
+interrupted by a repair and a militia order without delivering.
+The swing in survival there came later in the game. Excluding
+394 leaves 19 fewer land losses and 3,034 more food.
+
+The combined `recover` script reproduced all ticks on the five
+changed farm windows. We also tried it on the gold-mine save 353,
+where it gained 181 food, 213 gold and 201 iron and saved 14 land
+workers relative to that save's original control. Across these
+six overlapping tests it gained 4,392 food, 1,856 metal, 11,762
+total gathered and 1,165 military exchange. Land losses fell by
+116, boat losses by nine and building losses by 20. Military
+losses rose by 13. The combined result reuses the five examples
+in the table.
+
+### What else we tried
+
+* `harvest` counted the old exclusions, `supplytest` prototyped
+  the trace and `pantry` checked the version described above.
+  `finishfields` counted up to four safe unfinished plots toward
+  food capacity. It did nothing on 345. `reseed` allowed another
+  Granary after three minutes if fewer than 16 plots were waiting
+  and none was safe to finish. It gained 1,505 food on 391 but
+  lost 184 food and 885 overall on 345. `replant` allowed the
+  same request while some plots could be finished. It gave the
+  same result on 345.
+* `tendall` dropped the wood-to-food worker ratio and `garden`
+  also widened the home area and used a six-tile minimum buffer.
+  They gained 1,402 and 791 food on 345. `tendbuild` counted
+  incomplete plots with the broader condition. It gained 894 on
+  345 and 835 on 406 but lost 1,327 food and four additional
+  workers on 396.
+* `shortwalk` chose a nearby idle worker. `farmwalk` also checked
+  for a recent hit at the starting point and halfway along the
+  trip. `freshwalk` excluded workers recalled within 30 seconds.
+  They changed food on 345 by +284, +300 and −60. `farmwalk` cut
+  the danger recalls from 28 to five but delivered 615 food
+  during tracked assignments against 1,125 with `tend`.
+* `circuit` tested the local mining exception, and `nearore`
+  logged its accepted assignments. `cohort` tested a minimum
+  group of 19 in the separate [mine raid study](CLASSIC_METAL_RAIDS.md).
+  Its two windows matched the control for worker losses and income.
+
+## Do smaller groups need partial retreats?
+
+The first filter still starts at 20 nearby workers from Copper
+onward. See the [individual tests and retreat route](CLASSIC_RETREAT_DESTINATIONS.md).
+We retested smaller groups on 11 pressure windows, keeping the
+destination check and all current behavior for groups of 20 or
+more. Compare with `core` in the replay table. Five windows
+start from the same High map, two of those overlapping.
+
+| Change | Land losses | Boat losses | Military losses | Buildings lost | Food | Collection | Enemy collection | Net advantage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `rally`, six to 19 if workers at least match attackers | 0 | +6 | −13 | −12 | −482 | +1,644 | +4,325 | −2,266 |
+| `ashore`, same with no visible armed ship within 18 tiles | −15 | +6 | −14 | −4 | −885 | +1,001 | +4,526 | −2,430 |
+
+Both saved 48 workers on the last High window but cost another
+14 on 344. In the High window starting at 6,900 seconds the
+first cost 44 lives and the second 20. These trades do not
+support lowering the cutoff generally. The standard rules for
+larger groups stay in place.
+
+The initial three-window screen also tested `pocket` for any
+group, `small` starting at six, `twice` allowing up to twice
+as many attackers as workers, and `anycore` checking destinations
+for all sizes. On 362, `small` lost before the control reached
+its cap. None consistently prevented losses while preserving the
+food supply and enough troops to respond.
+
+## Keeping the last guard home
+
+The [last attack in the playtest](CLASSIC_GAME_3.md#the-ten-minute-timer-sent-the-last-guard-out)
+suggested delaying an underfilled formation while saving for the
+next epoch. `sentry` held a group of fewer than 12 near town for
+up to two additional minutes after the gathering deadline if it
+would leave fewer than six other soldiers and fewer than the
+departing strength. It saved 28 workers on 350, but cost 11 on
+the earlier High window and did nothing on the late one. Final
+army strength fell by 25,245 and 32,685 on the affected maps.
+A timer extension alone stays out.

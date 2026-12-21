@@ -14,6 +14,12 @@ with actual jobs and shows which fields and mines were available.
 Use it to distinguish a shortage of workers from a shortage of
 safe places to work.
 
+[Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
+attacker's income and the defender's deliveries. Several short
+tests favored sending siege against a lone tower. In complete
+games, taking a detour for an exposed mine could leave the
+attacker's own economy undefended.
+
 ## Citizen defense and territory
 
 The [destination check](CLASSIC_RETREAT_DESTINATIONS.md#sixteen-new-low-maps)
