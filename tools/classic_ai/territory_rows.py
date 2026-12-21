@@ -7,6 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import recovery
+import fisheries
 import game_log
 import local_bank
 import worker_orders
@@ -141,7 +142,7 @@ def metal_summary(values, log, seat, end):
     return result
 
 
-def describe(row, log, seat, label, *, withdrawals=False, metal=False):
+def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=False):
     values = orient(row, seat)
     record = {key: values[key] for key in COLUMNS}
     record["policy"] = label
@@ -174,6 +175,8 @@ def describe(row, log, seat, label, *, withdrawals=False, metal=False):
     record.update(peak30=losses["peaks"]["30s"]["total"], peak60=follow["peak"]["total"], moving=losses["moving"])
     if metal:
         record.update(metal_summary(values, log, seat, end))
+    if fishing:
+        record.update(fisheries.summary(game_log.path_lines(log), seat, end))
     if withdrawals:
         record.update(withdrawal_counts(log, seat, samples[seat], end))
     if "cap_sample_ms" in values:
@@ -198,7 +201,8 @@ def control_folder(config):
     return matches[0]
 
 
-def collect(trials, *, withdrawals=False, metal=False):
+def collect(trials, *, withdrawals=False, metal=False, fishing=False):
+    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing)
     records = {}
     for label, folder in trials:
         if not label or label == "control":
@@ -214,12 +218,12 @@ def collect(trials, *, withdrawals=False, metal=False):
         # Two saves can end at the same time. Each seat also needs its
         # own control, even when both trials start from the same save.
         pair = int(base["seed"]), int(base["last_sample_ms"]), int(base["first_sample_ms"]), seat
-        original = describe(base, control_folder(config) / "game.log", seat, "control", withdrawals=withdrawals, metal=metal)
+        original = describe(base, control_folder(config) / "game.log", seat, "control", **options)
         if records.setdefault((*pair, ""), original) != original:
             raise ValueError(f"different controls for {pair}")
         if (*pair, label) in records:
             raise ValueError(f"duplicate {label} for {pair}")
-        records[(*pair, label)] = describe(trial, folder / "game.log", seat, label, withdrawals=withdrawals, metal=metal)
+        records[(*pair, label)] = describe(trial, folder / "game.log", seat, label, **options)
     return [records[key] for key in sorted(records)]
 
 
@@ -230,8 +234,9 @@ def modules(folder, seat):
     return {k.removeprefix(prefix): v for k, v in hashes.items() if k.startswith(prefix)}
 
 
-def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False):
+def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishing=False):
     """Use one cutoff per seed across all policies, even if one loses early."""
+    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing)
     roots = {label: Path(root) for label, root in banks}
     other = {label: Path(root) for label, root in swaps}
     if not roots or len(roots) != len(banks) or "" in roots or "control" in roots:
@@ -276,7 +281,7 @@ def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False):
                 positions[2][label] = (reverse, second)
         for seat, pairs in positions.items():
             for name, (row, folder) in pairs.items():
-                rows.append(describe(row, folder / "game.log", seat, name, withdrawals=withdrawals, metal=metal))
+                rows.append(describe(row, folder / "game.log", seat, name, **options))
     return rows
 
 
@@ -292,13 +297,15 @@ if __name__ == "__main__":
     parser.add_argument("--seeds", type=int, nargs="+", help="seeds to score with --bank")
     parser.add_argument("--withdrawals", action="store_true", help="include worker recalls and low gathering samples")
     parser.add_argument("--metal", action="store_true", help="include mining losses, metal income and tower attacks")
+    parser.add_argument("--fishing", action="store_true", help="include ship orders, fishing losses and returns")
     args = parser.parse_args()
     if bool(args.bank) != bool(args.seeds) or (args.swap and not args.bank):
         parser.error("use --bank and --seeds together, optionally with --swap")
+    options = dict(withdrawals=args.withdrawals, metal=args.metal, fishing=args.fishing)
     if args.bank:
-        rows = full_games(args.bank, args.seeds, args.swap, withdrawals=args.withdrawals, metal=args.metal)
+        rows = full_games(args.bank, args.seeds, args.swap, **options)
     else:
-        rows = collect(args.trial, withdrawals=args.withdrawals, metal=args.metal)
+        rows = collect(args.trial, **options)
     writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

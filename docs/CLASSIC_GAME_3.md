@@ -146,6 +146,23 @@ came almost eight game minutes after the tenth boat was sunk.
 The map rule helps explain the lack of a dedicated response.
 It does not prevent a Continental AI from producing warships.
 
+The [exploration manager](../data/ai/classic_lua/explore.lua)
+also asked for a War Raft at 21:12 and a Copper Frigate at
+48:02. Neither request became a paid training order. There was a
+short window to react before the attack. Six consecutive stock
+samples from 56:00 through 58:30 covered the raw wood and iron
+price of a Fire Galley, which takes 72 seconds at the listed
+rate. All five samples from 59:00 through 61:00 were below 125
+wood. That would make a response starting with the first boat
+loss at 60:41 particularly difficult.
+
+The [fishing audit](../tools/classic_ai/fisheries.py) finds 13
+Stone fishing boats and two Bronze fishing boats ordered. Twelve
+boats were sunk by the player's galleys, one by a tower and two
+were removed at cleanup with no killer recorded. The normal log
+does not have per-boat deposit events, so the exact food income
+from the fleet is unknown.
+
 ### Why there were 79 woodcutters
 
 At 80:00, Classic reported nine complete farms, four staffed
@@ -240,6 +257,7 @@ are not included in the repository.
 
 ```bash
 python3 -I tools/game_log.py ~/game-3.log --citizen-losses --fields --attacks --around 15
+python3 -I tools/classic_ai/fisheries.py ~/game-3.log --player 2
 python3 -I tools/classic_ai/worker_orders.py ~/game-3.log --player 2 \
     --per-death --evacuations > /tmp/classic-game3-orders.json
 ```

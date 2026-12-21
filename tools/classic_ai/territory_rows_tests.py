@@ -37,6 +37,56 @@ class TerritoryRowTests(unittest.TestCase):
             w.writeheader()
             w.writerows([record, dict(record, policy="candidate", **changes)])
 
+    def test_fishing_orders_count_the_queue_increase_and_ship_kills(self):
+        lines = [
+            "EE-AI 1 p2 next next.print classic_lua explore.request s03_copper_frigate",
+            "EE-AI 3 p1 next next.cmd train n=2 a=3041 b=2 result=ok",
+            "EE-AI 4 p2 next next.cmd train n=1 a=3041 b=1 result=refused",
+            "EE-AI 5 p2 next next.cmd train n=2 a=4005 b=4 result=ok",
+            "EE-AI 6 p2 next next.cmd train n=1 a=3040 b=3 result=ok",
+            "EE-AI 7 p2 next next.death unit=boat killer=1:b_guard_tower_copper:t",
+            "EE-AI 8 p2 next next.death unit=boat killer=1:s03_copper_battleship_galley:n",
+            "EE-AI 9 p2 next next.death unit=boat x=-10000 y=-10000 killer=1:s03_copper_frigate:n",
+            "EE-AI 10 p2 next next.death unit=boat killer=-1:-:-",
+            "EE-AI 11 p2 next next.death unit=boat killer=1:s03_copper_frigate:n",
+        ]
+        r = report.fisheries.summary(lines, 2, 10)
+        self.assertEqual((r["boats_ordered"], r["warships_ordered"], r["first_warship_ms"]), (2, 1, 6))
+        self.assertEqual((r["sunk_by_ship"], r["first_sunk_ms"], r["last_sunk_ms"]), (1, 8, 8))
+        self.assertIsNone(r["fishing_food"])
+        self.assertEqual(report.fisheries.summary(lines, 2, 11, start=7)["warships_ordered"], 0)
+
+    def test_short_returns_to_fishing_and_actual_delivery(self):
+        flee = "p3 next next.print classic_lua sea.withdraw boat=11"
+        fish = "p3 next next.cmd gather n=1 a=283 first=11 result=ok"
+        lines = [
+            f"EE-AI 1000 {flee}",
+            f"EE-AI 1100 {fish.replace('ok', 'refused')}",
+            f"EE-AI 16000 {fish}",
+            f"EE-AI 17000 {flee}",
+            f"EE-AI 18000 {fish}",
+            "EE-AI 19000 p3 - deposit unit=11 cls=109 res=2 carried=20 amount=23",
+            "EE-AI 20000 p3 - deposit unit=14 cls=32 res=2 carried=15 amount=15",
+            f"EE-AI 21000 {flee}",
+            f"EE-AI 36001 {fish}",
+        ]
+        r = report.fisheries.summary(lines, 3)
+        self.assertEqual((r["boats_moved"], r["boat_withdrawals"]), (1, 3))
+        self.assertEqual((r["sent_back_15s"], r["moved_again_15s"], r["fishing_food"]), (2, 1, 23))
+        lines.append("EE-AI 37000 p3 - deposit unit=34 res=2 carried=15 amount=15")
+        self.assertIsNone(report.fisheries.summary(lines, 3)["fishing_food"])
+
+    def test_fishing_counts_in_short_trials_are_optional(self):
+        with (self.folder / "game.log").open("a") as f:
+            f.write("EE-AI 1000 p1 next next.print classic_lua sea.fund reserve=1\n"
+                    "EE-AI 2000 p1 - deposit unit=55 cls=108 res=2 amount=20\n"
+                    "EE-AI 30001 p1 - deposit unit=56 cls=108 res=2 amount=25\n")
+        trial = [("boat", self.folder)]
+        self.assertNotIn("boat_withdrawals", report.collect(trial)[1])
+        base, change = report.collect(trial, fishing=True)
+        self.assertIsNone(base["fishing_food"])
+        self.assertEqual((change["escort_orders"], change["escort_reserve"], change["fishing_food"]), (1, 1, 20))
+
     def test_withdrawals_use_the_scored_seat_and_cutoff(self):
         path = self.folder / "game.log"
         path.write_text("\n".join([
