@@ -3,6 +3,9 @@
 See the [findings](CLASSIC_WORKERS.md), [positions](classic_worker_trials.csv),
 [order counts](classic_mine_orders.csv) and
 [experimental patches](../tools/classic_ai/pilots/territory/).
+The [targeted withdrawal trials](CLASSIC_TARGETED_RETREATS.md)
+use the same order history to measure interrupted gathering and
+compare the response of the whole group to a raid.
 
 ## Reading a playtest
 

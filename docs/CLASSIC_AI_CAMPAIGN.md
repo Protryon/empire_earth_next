@@ -2,7 +2,16 @@
 
 ## Citizen defense and territory
 
-Start with the [current results](CLASSIC_TERRITORY_RELEASE.md).
+The [latest tests](CLASSIC_TARGETED_RETREATS.md) limit large
+withdrawals from Copper onward to citizens in immediate danger.
+Across 16 new Low maps played from both sides, land losses fell
+28.6% and collection rose 13.2%. The AI reached Bronze in 25 of
+32 positions, up from 22. Two losses and one win turned into time
+limits. The four High maps with the playtest civilizations still
+show serious weaknesses under pressure.
+
+The [earlier territory changes](CLASSIC_TERRITORY_RELEASE.md)
+addressed remote defenses and the fishing count.
 Across 16 maps played from both sides, Classic lost 110 fewer
 land workers and 101 fewer buildings. Army strength rose 17.1%.
 Both versions had six wins, six losses and 20 time limits.
