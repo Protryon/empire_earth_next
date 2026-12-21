@@ -58,6 +58,11 @@ A Granary order in a replay exposed a [save discrepancy](CLASSIC_DANGER_SAVES.md
 Version 0.292 keeps the AI’s sampled danger grid until its next scan.
 Five new saves matched uninterrupted play for all 6,809 resumed ticks.
 
+Two [early impacts on the same farm](CLASSIC_FARM_HEIGHTS.md)
+exposed a second save issue. Version 0.293 retains the heights of
+the farm's collision surfaces when construction changes nearby
+terrain. Six saves matched all 6,630 resumed ticks.
+
 ## Citizen defense and territory
 
 The [destination check](CLASSIC_RETREAT_DESTINATIONS.md#sixteen-new-low-maps)

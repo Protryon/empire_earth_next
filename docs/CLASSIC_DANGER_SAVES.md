@@ -12,6 +12,10 @@ Those came from regular play. This test isolated an error in the
 simulator’s save and reload, using the same map with Classic in
 both seats.
 
+For a divergence several minutes after loading, compare the
+[separate farm collision case](CLASSIC_FARM_HEIGHTS.md). There the
+AI state still agreed at the first different checksum.
+
 ## Reading a site before the next scan
 
 At the first decision after the save, both games had a queued
