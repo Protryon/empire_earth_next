@@ -323,8 +323,12 @@ warning by itself cannot solve this.
 
 At 81:52.410 there were no identifiable militia centers from the
 previous 30 seconds covering these mines. One withdrawal in that
-window lacks coordinates, so this does not prove the mines were
-clear. By 83:52.410 all four were inside repeated warnings.
+window lacks coordinates. The first worker in that order,
+33555003, was hit at (60,36) 150 ms before it and again there
+675 ms afterward. That is a plausible center. It would cover
+iron 301 but miss iron 308 and gold 307. Treat it as an inference
+and leave it out of the counts. By 83:52.410 all four were
+inside repeated warnings.
 
 | Site | Hits within ten tiles in 30 s | Known warning updates in range | Distinct centers |
 | --- | ---: | ---: | ---: |

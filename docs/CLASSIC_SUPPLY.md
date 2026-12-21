@@ -64,6 +64,31 @@ from Copper through epoch 13 in standard play, with a known town.
 They can stop early when the decision budget is tight. Probing a
 route does not consume the normal tower warning for the step.
 
+### Did a raid close this site?
+
+Use a sample time in milliseconds and repeat `--site X Y` for
+the tiles of interest. Omit the sites to inspect farms whose
+positions can be reconstructed from later loss reports.
+
+```bash
+python3 -I tools/classic_ai/field_orders.py ~/game.log --player 2 \
+    --at-ms 5032410 --site 61 28 --site 67 28 --site 66 23
+```
+
+New logs include `militia.zone` at creation, including a ship
+hit without a militia call and targeted decisions that leave
+everyone at work. The center excludes new jobs within ten tiles.
+`flee` gives the separate follow-up recall radius, four or
+eight tiles. `source` distinguishes a militia decision, the
+separate small-raid response and a naval hit. The reader keeps
+the widest recall if zones coincide at the same instant.
+
+The report looks back 30 seconds. A warning can last until the
+next cleanup. Hits alone do not prove a warning, and the absence
+of a warning does not rule out other reasons to refuse a job.
+[Older logs](CLASSIC_GAME_3.md#where-the-miners-went) can lack
+the center, especially for small withdrawals.
+
 ## Counting shortages
 
 ```bash

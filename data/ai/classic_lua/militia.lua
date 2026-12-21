@@ -47,11 +47,14 @@ end
 
 -- The economy still avoids new jobs within ten tiles. A smaller recall
 -- radius lets nearby workers continue jobs outside the immediate fight.
-local function add_zone(memory, x, y, time, local_only)
+local function add_zone(memory, x, y, time, source, local_only)
     local rm = R.state(memory)
     rm.danger = rm.danger or {}
     rm.danger[#rm.danger + 1] = {x = x, y = y, t = time,
         flee_radius2 = local_only and LOCAL_FLEE_RANGE * LOCAL_FLEE_RANGE or nil}
+    -- A naval hit or an empty retreat can still exclude new jobs.
+    print(string.format("classic_lua militia.zone at=%d,%d source=%s flee=%d",
+        x, y, source, local_only and LOCAL_FLEE_RANGE or FLEE_RANGE))
 end
 
 local function remote_raid(memory, victim)
@@ -358,7 +361,7 @@ local function militia(memory, victim, attacker_player, time)
             retreat(memory, ids, hx, hy, time)
         end
         if hx ~= nil and nearby > 0 then
-            add_zone(memory, x, y, time, targeted)
+            add_zone(memory, x, y, time, "militia", targeted)
             -- A raid on the town edge can disappear from the town
             -- threat estimate while workers are still withdrawing.
             if army_only and not remote and nearby > DEFENDERS and #raiders > DEFENDERS and #raiders > #soldiers then
@@ -392,7 +395,7 @@ local function note_danger(memory, victim, attacker, time)
         return
     end
     local new = not R.danger_at(memory, victim.x, victim.y)
-    add_zone(memory, victim.x, victim.y, time)
+    add_zone(memory, victim.x, victim.y, time, "raid")
     if not new then
         return
     end
@@ -648,7 +651,7 @@ function M.on_events(memory, events, time)
                     -- recall can repeatedly send the whole town back.
                     local at_home = targeted_retreat(memory) and memory.town_x and memory.town_x >= 0
                         and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
-                    add_zone(memory, v.x, v.y, time, at_home)
+                    add_zone(memory, v.x, v.y, time, "naval", at_home)
                 end
             end
             if v ~= nil and a ~= nil and v.category == "citizen" and a.player ~= nil and a.player > 0

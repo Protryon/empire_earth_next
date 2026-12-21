@@ -47,13 +47,19 @@ def locations(lines, player, at, sites=()):
                 hits.append((int(f["x"]), int(f["y"])))
         if seat != player or verb != "next.print":
             continue
-        # A hit alone does not create a zone. screen and focus print
-        # the victim's position before this seat announces the retreat.
-        if body.startswith("classic_lua militia.evacuate "):
-            # This message follows add_zone. It can also confirm a
-            # withdrawal already identified by a focus/run pair.
+        # Keep the widest recall when two zones coincide. They all
+        # have the same ten-tile exclusion for new gathering orders.
+        if body.startswith("classic_lua militia.zone "):
+            f = game_log.kv(body)
+            x, y = map(int, f["at"].split(","))
+            radius = int(f["flee"])
+            if radius > zones.get((t, x, y), {}).get("flee", 0):
+                zones[t, x, y] = dict(ms=t, x=x, y=y, source=f["source"], flee=radius)
+        # Older logs may only have the post-order evacuation message,
+        # or the position followed by a retreat decision.
+        elif body.startswith("classic_lua militia.evacuate "):
             x, y = map(int, game_log.kv(body)["at"].split(","))
-            zones[t, x, y] = dict(ms=t, x=x, y=y)
+            zones.setdefault((t, x, y), dict(ms=t, x=x, y=y))
         elif body.startswith(("classic_lua militia.screen ", "classic_lua militia.focus ")):
             x, y = map(int, game_log.kv(body)["at"].split(","))
             center = dict(ms=t, x=x, y=y)
@@ -62,7 +68,7 @@ def locations(lines, player, at, sites=()):
             # A targeted check always has a refuge and nearby workers.
             # It marks the area even if no worker needs to move.
             if center and center["ms"] == t and (focused or int(game_log.kv(body)["citizens"]) > 0):
-                zones[t, center["x"], center["y"]] = center
+                zones.setdefault((t, center["x"], center["y"]), center)
             center = None
     for plot in plots.values():
         def near(x, y):

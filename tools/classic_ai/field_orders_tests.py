@@ -22,6 +22,21 @@ def screen(ms, seat=1):
 
 
 class FieldTests(unittest.TestCase):
+    def test_direct_zone_needs_no_retreat_and_retains_recall_radius(self):
+        rows = [
+            screen(10), run(10),
+            event(10, "- next.print classic_lua militia.zone at=3,4 source=militia flee=4"),
+            event(10, "- next.print classic_lua militia.evacuate at=3,4 workers=1"),
+            event(11, "- next.print classic_lua militia.zone at=6,8 source=naval flee=8"),
+            event(11, "- next.print classic_lua militia.zone at=6,8 source=militia flee=4"),
+            event(12, "- next.print classic_lua militia.zone at=6,8 source=raid flee=8", 2),
+        ]
+        sites, _ = locations(rows, 1, 12, [(0, 0)])
+        self.assertEqual(sites["0,0"]["known_zones"], [
+            dict(ms=10, x=3, y=4, source="militia", flee=4),
+            dict(ms=11, x=6, y=8, source="naval", flee=8),
+        ])
+
     def test_custom_sites_count_each_retreat_once_and_keep_overlapping_zones(self):
         def evacuation(t):
             return event(t, "- next.print classic_lua militia.evacuate at=60,31 workers=3")

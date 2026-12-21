@@ -216,7 +216,12 @@ table.insert(dense.rm.danger, {x=17, y=20, t=1000})
 M.flee({time=3000, town_x=36, town_y=20}, dense)
 assert(#moves == 3 and moves[3] == "5")
 
+local original_print, zone = print
+print = function(line)
+    if line:find("classic_lua militia.zone ", 1, true) == 1 then zone = line end
+end
 local empty = raid(23, 2, false, true)
+assert(zone == "classic_lua militia.zone at=20,20 source=militia flee=4")
 assert(#moves == 0 and not empty.militia.retreat)
 assert(empty.militia.home_evacuation == 1000 and resources.danger_at(empty, 20, 20))
 for _, args in ipairs({{19, 2}, {20, 1}, {20, 2, true}, {201, 2, false, false, 60}}) do
@@ -237,7 +242,10 @@ local function naval_zone(x, epoch, deathmatch)
     return memory.rm.danger[1].flee_radius2
 end
 assert(naval_zone(28, 2) == 16)
+assert(zone == "classic_lua militia.zone at=28,20 source=naval flee=4")
 assert(not naval_zone(27, 2) and not naval_zone(28, 1) and not naval_zone(28, 2, true))
+assert(zone == "classic_lua militia.zone at=28,20 source=naval flee=8")
+print = original_print
 print("Classic targeted withdrawals passed")
 
 -- The fallback for a raid in town is the farthest completed drop.
