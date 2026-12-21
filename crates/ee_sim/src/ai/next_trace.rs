@@ -156,19 +156,33 @@ fn tiles(ax: i32, ay: i32, bx: i32, by: i32) -> i32 {
     (dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) as f64).sqrt() as i32
 }
 
+enum LossKind {
+    Citizen,
+    Building,
+    Unit,
+}
+
 /// Keep the output owned, so file and debugger writes occur after the
 /// unit removal has released its borrow of the player's script memory.
 pub(crate) struct DeathTrace {
     sample: crate::ai::trace_line::TraceSample,
     text: String,
-    citizen: bool,
+    kind: LossKind,
 }
 
 impl DeathTrace {
     pub(crate) fn write(self) {
-        let (manager, event) = if self.citizen { (NEXT, "next.death") } else { (Some("cp"), "unit.death") };
+        let (manager, event) = match self.kind {
+            LossKind::Citizen => (NEXT, "next.death"),
+            LossKind::Building => (Some("cp"), "building.lost"),
+            LossKind::Unit => (Some("cp"), "unit.death"),
+        };
         self.sample.write(manager, event.as_bytes(), cstr(self.text.as_bytes()).as_bytes());
     }
+}
+
+fn distance_from_town(town: Option<(i32, i32)>, x: i32, y: i32) -> i32 {
+    town.filter(|_| x != NO_TILE).map_or(-1, |(tx, ty)| tiles(x, y, tx, ty))
 }
 
 fn soldier_lost(
@@ -180,12 +194,7 @@ fn soldier_lost(
     killer: Option<UnitView<'_>>,
 ) -> String {
     let (x, y) = xy(u);
-    let mut from_town = -1;
-    if let Some((tx, ty)) = town {
-        if x != NO_TILE {
-            from_town = tiles(x, y, tx, ty);
-        }
-    }
+    let from_town = distance_from_town(town, x, y);
     let goal = unit_goal_name(world, c);
     let (mut kp, mut kc, mut kd, mut kind) = (-1 as i32, -1 as i32, -1 as i32, '-');
     let (mut kgoal, mut ktarget) = ("-", '-');
@@ -292,19 +301,39 @@ pub(crate) fn unit_lost(world: &crate::World, me: CpHandle, unit: u64) -> Option
             return Some(DeathTrace {
                 sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
                 text,
-                citizen: true,
+                kind: LossKind::Citizen,
             });
         }
     } else if building_category(category) {
         counters(session, id, |n| n.lost[1] += 1);
-        return None;
+        // A departure can also be a capture or a removal. Keep the last
+        // attacker separate from evidence of damage in the combat log.
+        let (x, y) = xy(&u);
+        let cls = k.unit_type();
+        let name = class_name(session, cls as i32);
+        let last = killer.as_ref().map_or(0, |a| a.id());
+        let last_owner = killer.as_ref().and_then(|a| a.player_in(world)).map_or(-1, |p| p.id() as i32);
+        let text = format!(
+            "unit={} id={} cls={cls} x={x} y={y} d={} built={} hp={} amount={} last={last} last_owner={last_owner}",
+            String::from_utf8_lossy(&name),
+            u.id(),
+            distance_from_town(town, x, y),
+            i32::from(c.is_built()),
+            u.hit_points(),
+            u.resource_amount()
+        );
+        return Some(DeathTrace {
+            sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
+            text,
+            kind: LossKind::Building,
+        });
     } else if category == CAT_PROJECTILE {
         return None;
     } else {
         counters(session, id, |n| n.lost[2] += 1);
     }
     Some(DeathTrace {
-        citizen: false,
+        kind: LossKind::Unit,
         sample: crate::ai::trace_line::TraceSample::from_player(time, Some(view)),
         text: soldier_lost(world, session, town, &u, &c, killer),
     })
