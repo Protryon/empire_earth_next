@@ -16,6 +16,7 @@ import game_log
 
 EVENT = re.compile(r"EE-AI (\d+) p(\d+) (\S+) (\S+) (.*)")
 MINERALS = {"4": "stone", "5": "gold", "6": "iron"}
+LOADS = {"3": "wood", **MINERALS}
 
 
 def last_before(history, ms):
@@ -28,6 +29,7 @@ def order_summary(lines, player, *, capacity_patch=False):
     deaths, repairs, dispatches = [], [], []
     arrivals = Counter()
     active = {}
+    wood, withdrawals = [], []
     batch = []
     traced = deposits = False
 
@@ -83,7 +85,13 @@ def order_summary(lines, player, *, capacity_patch=False):
             traced = True
             kind, _, args = body.partition(" ")
             fields = game_log.kv(args)
-            if kind in ("J.flee", "J.fight"):
+            if kind == "J.run":
+                # The militia marks the area around the victim even if
+                # the move to the refuge fails. Other sources of danger
+                # (and zones active at the checkpoint) aren't in J.run.
+                withdrawals = [w for w in withdrawals if t - w[0] <= 30000]
+                withdrawals.append((t, int(fields["x"]), int(fields["y"])))
+            elif kind in ("J.flee", "J.fight"):
                 batch.extend((t, kind[2:], int(w)) for w in fields["ids"].split(","))
             elif kind == "J.walk":
                 arrivals[t, fields["target"]] += 1
@@ -98,6 +106,13 @@ def order_summary(lines, player, *, capacity_patch=False):
                                 credited=0, reason="cutoff")
                     active[worker] = trip
                     dispatches.append(trip)
+                elif resource == "wood":
+                    x, y = int(fields["x"]), int(fields["y"])
+                    recent = any(0 <= t - ms <= 30000 and (x - a) ** 2 + (y - b) ** 2 <= 100
+                                 for ms, a, b in withdrawals)
+                    trip = dict(start=t, resource=resource, recent=recent, credited=0, reason="cutoff")
+                    active[worker] = trip
+                    wood.append(trip)
             elif kind == "J.cover":
                 trip = active[int(fields["id"])]
                 if trip["start"] != t or trip["target"] != fields["target"]:
@@ -116,7 +131,7 @@ def order_summary(lines, player, *, capacity_patch=False):
             deposits = True
             load = game_log.kv(body)
             trip = active.get(int(load["unit"]))
-            if trip and trip["resource"] == MINERALS.get(load["res"]):
+            if trip and trip["resource"] == LOADS.get(load["res"]):
                 trip["credited"] += int(load["amount"])
 
     if batch:
@@ -157,6 +172,9 @@ def order_summary(lines, player, *, capacity_patch=False):
     if traced:
         result.update(before_contact=dict(last_jobs), moving_after_flee=lost["moving_after_flee"],
                       mining=mine_totals(dispatches, deposits))
+        if wood:
+            result.update(wood=work_totals(wood, deposits),
+                          wood_near_withdrawal=work_totals([a for a in wood if a["recent"]], deposits))
         covered = [a for a in dispatches if "trip" in a]
         if covered:
             result["enemy_near_route"] = mine_totals([a for a in covered if a["trip"][1] > 0], deposits)
@@ -164,13 +182,17 @@ def order_summary(lines, player, *, capacity_patch=False):
     return result
 
 
-def mine_totals(trips, deposits):
-    return dict(orders=len(trips), above_six=sum(a["reserved"] > 6 for a in trips),
-                most_reserved=max((a["reserved"] for a in trips), default=0),
+def work_totals(trips, deposits):
+    return dict(orders=len(trips),
                 fled=sum(a["reason"] == "flee" for a in trips),
                 fled_within_3s=sum(a["reason"] == "flee" and a["end"] - a["start"] <= 3000 for a in trips),
                 without_delivery=sum(not a["credited"] for a in trips) if deposits else None,
                 credited=sum(a["credited"] for a in trips) if deposits else None)
+
+
+def mine_totals(trips, deposits):
+    return dict(**work_totals(trips, deposits), above_six=sum(a["reserved"] > 6 for a in trips),
+                most_reserved=max((a["reserved"] for a in trips), default=0))
 
 
 if __name__ == "__main__":

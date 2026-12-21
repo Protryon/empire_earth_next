@@ -96,6 +96,16 @@ run_worker_trial exposed "$end" measure_repairs exposed
 run_worker_trial hire 5400 hire
 ```
 
+The `orders` probe also reports `wood` and `wood_near_withdrawal`.
+The second group includes accepted orders to trees within ten tiles of
+a militia evacuation's origin in the preceding 30 seconds. The script
+adds a danger zone there even if the move fails. The log cannot recover
+zones created before the save or by other triggers. These are orders,
+so a worker can appear more than once. Count matching wood deposits
+until the next recorded job, death or cutoff. The first load may have
+been in hand already. If the seat has no deposit trace, the delivery
+counts are unknown.
+
 The capacity pilots predated the corrected build. The original pilots
 used the previously verified `6dc263659a` checkpoints, with the shoreline
 fix present in the changed seat. The comparison here uses `80fcb09bd5`

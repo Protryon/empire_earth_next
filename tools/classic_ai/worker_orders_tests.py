@@ -74,6 +74,28 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(order_summary(lines + [event(12000, "- deposit unit=2 res=4 amount=19")], 1)
                          ["mining"]["credited"], 19)
 
+    def test_wood_uses_victim_tile_and_counts_only_matching_deliveries_before_a_new_job(self):
+        lines = [
+            probe(0, "run x=20 y=10 dest=40,20 raiders=7 citizens=3"),
+            probe(29999, "gather id=1 target=88 res=wood x=40 y=20 seen=20"),
+            probe(30000, "gather id=2 target=89 res=wood x=14 y=18 seen=2"),
+            probe(30001, "gather id=3 target=90 res=wood x=20 y=10 seen=0"),
+            event(31000, "- deposit unit=2 res=4 amount=30"),
+            event(32000, "- deposit unit=2 res=3 amount=15"),
+            probe(33000, "flee x=50 y=11 ids=2"), command(33000, "move", 2, 50),
+            event(34000, "- deposit unit=2 res=3 amount=42"),
+            probe(35000, "gather id=3 target=95 res=gold seen=1"),
+            event(36000, "- deposit unit=3 res=3 amount=12"),
+        ]
+        result = order_summary(lines, 1)
+        self.assertEqual(result["wood_near_withdrawal"],
+                         dict(orders=1, fled=1, fled_within_3s=1, without_delivery=0, credited=15))
+        self.assertEqual(result["wood"]["orders"], 3)
+        self.assertEqual(result["wood"]["without_delivery"], 2)
+        self.assertEqual(result["wood"]["credited"], 15)
+        self.assertEqual(result["mining"]["credited"], 0)
+        self.assertIsNone(order_summary(lines[:4], 1)["wood"]["credited"])
+
     def test_group_must_be_complete_and_accepted(self):
         group = probe(7, "flee x=5 y=9 ids=1,3")
         with self.assertRaisesRegex(ValueError, "incomplete"):
