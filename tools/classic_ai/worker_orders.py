@@ -156,8 +156,46 @@ def target_trips(commands, targets, deaths, through):
     return sorted(rows, key=lambda r: (r["start"], r["worker"]))
 
 
+class MineTransfers:
+    """Look for a stop and a new gather in the same update, using confirmed resource types."""
+
+    def __init__(self):
+        self.wanted = {}
+        self.last_load = {}
+        self.resources = defaultdict(set)
+        self.changes = []
+
+    def deposit(self, load, history):
+        if not history or history[-1][1].action != "gather":
+            return
+        worker = int(load["unit"])
+        order = history[-1][1]
+        # The first deposit on a new job can still be the old cargo.
+        # Infer the patch type from subsequent loads under the same order.
+        if self.last_load.get(worker) is order:
+            self.resources[order.a].add(load["res"])
+        self.last_load[worker] = order
+
+    def gather(self, worker, history, receipt):
+        if len(history) < 3:
+            return
+        (_, old), (_, stop), (t, new) = history[-3:]
+        if old.action == "gather" and stop.action == "stop" and stop.ms == t and old.a != new.a:
+            self.changes.append((t, worker, old.a, new.a, self.wanted, receipt))
+
+    def confirmed(self):
+        for t, worker, source, target, wanted, receipt in self.changes:
+            if self.resources.get(target) != {"3"}:
+                continue
+            for resource, kind in (("5", "gold"), ("6", "iron")):
+                if self.resources.get(source) != {resource}:
+                    continue
+                yield dict(ms=t, worker=worker, mine=source, tree=target, kind=kind,
+                           wanted=wanted.get(kind), **{k: int(receipt[k]) for k in ("f", "w", "g", "i") if k in receipt})
+
+
 def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False,
-                  include_evacuations=False, include_returns=False, targets=None):
+                  include_evacuations=False, include_returns=False, targets=None, include_transfers=False):
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     requests, building_losses = defaultdict(list), {}
@@ -168,6 +206,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     batch, parts = [], []
     deliveries, unknown = defaultdict(list), []
     missing_groups = 0
+    transfers = MineTransfers() if include_transfers else None
     traced = deposits = False
     militia = last_move = focus = None
     evacuations = []
@@ -196,6 +235,11 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             continue
         if seat != player:
             continue
+        if transfers and verb == "next.print" and body.startswith("classic_lua demand "):
+            fields = game_log.kv(body)
+            if "wanted" in fields:
+                transfers.wanted = dict(zip(("food", "wood", "stone", "gold", "iron"),
+                                            game_log.five(fields["wanted"]), strict=True))
         # The militia announces a retreat before the order. Recalls
         # announce it afterward. Require adjacent events from this
         # player and the same accepted count, even within one update.
@@ -289,6 +333,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                         order.evacuation = evacuation
                 for worker in members:
                     commands[worker].append((t, order))
+                    if transfers and action == "gather":
+                        transfers.gather(worker, commands[worker], receipt)
                     if worker in returning:
                         # A recall can be identified after the receipt.
                         returning.pop(worker).update(end=t, command=order)
@@ -351,6 +397,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         elif verb == "deposit":
             deposits = True
             load = game_log.kv(body)
+            if transfers:
+                transfers.deposit(load, commands.get(int(load["unit"])))
             returned = returning.get(int(load["unit"]))
             if returned and returned["resource"] == ("food" if load["res"] == "2" else MINERALS.get(load["res"])):
                 returned["loads"] += 1
@@ -438,6 +486,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     if targets:
         result["unidentified_groups"] = missing_groups
         result["target_trips"] = target_trips(commands, set(targets), deaths, through)
+    if transfers:
+        result["mine_to_wood"] = list(transfers.confirmed()) if deposits else None
     if include_returns:
         for trip in returning.values():
             trip.update(end=through, reason="cutoff")
@@ -536,11 +586,12 @@ if __name__ == "__main__":
     parser.add_argument("--interruptions", action="store_true", help="count recalls within three seconds of a gather order")
     parser.add_argument("--returns", action="store_true", help="trace reopened farms and local mine trips to the next order")
     parser.add_argument("--targets", nargs="+", type=int, help="trace gathers on these resource IDs to the next known order")
+    parser.add_argument("--transfers", action="store_true", help="check mine to wood changes against repeated deposits")
     parser.add_argument("--evacuations", action="store_true",
                         help="include militia decisions, filtered sizes, destinations and linked combat deaths")
     args = parser.parse_args()
     report = order_summary(game_log.path_lines(args.log), args.player,
                            capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death,
                            include_interruptions=args.interruptions, include_evacuations=args.evacuations,
-                           include_returns=args.returns, targets=args.targets)
+                           include_returns=args.returns, targets=args.targets, include_transfers=args.transfers)
     print(json.dumps(report, indent=2))

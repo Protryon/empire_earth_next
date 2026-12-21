@@ -52,13 +52,21 @@ def worker_counts(log, seat, samples, end, *, withdrawals, supply):
             if event and int(event[1]) <= end:
                 yield line
 
-    report = worker_orders.order_summary(through(), seat, include_interruptions=withdrawals, include_returns=supply)
+    report = worker_orders.order_summary(through(), seat, include_interruptions=withdrawals, include_returns=supply,
+                                         include_transfers=supply)
     result = {}
     if withdrawals:
         result.update(withdrawal_counts(report["interruptions"], samples, end))
     if supply:
         events = food_supply.records(game_log.path_lines(log), seat, stop=end)
         result.update(food_supply.pressure(food_supply.timeline(events)))
+        changes = report["mine_to_wood"]
+        result["mine_to_wood"] = result["scarce_to_wood"] = None
+        if changes is not None:
+            copper = next((t for t, s in samples if int(s["epoch"]) >= 2), end + 1)
+            moves = [t for t in changes if copper <= t["ms"]]
+            result["mine_to_wood"] = len(moves)
+            result["scarce_to_wood"] = sum(t.get("w", 0) >= 300 and t.get(t["kind"][0], 200) < 200 for t in moves)
         for key, kinds in (("field", {"food"}), ("mine", {"gold", "iron"})):
             trips = [t for t in report["returns"] if t["resource"] in kinds]
             observed = all(t["loads"] is not None for t in trips)

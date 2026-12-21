@@ -188,6 +188,35 @@ use the common cutoff. If there are returns without any deposit
 trace, the delivery columns are blank. Costs, army strength and
 enemy income remain separate measures.
 
+### Which miners switched to wood?
+
+```bash
+python3 -I tools/classic_ai/worker_orders.py "$game/game.log" --player 2 --transfers
+```
+
+On benchmarks with deposits enabled, `mine_to_wood` lists
+accepted gather orders on a metal patch, followed by a stop
+and a new gather order on a tree in the same update. The two
+gather orders can be far apart. `wanted` is the latest reported
+target for that metal. `f`, `w`, `g` and `i` give the stock of
+food, wood, gold and iron at the second order.
+
+The [unit facts](../crates/ee_sim/src/ai/units_host.rs) can still
+show the previous cargo on the way to a new resource. Skip the
+first deposit after each accepted order. Classify an object ID
+only if the remaining deposits attributed to that target agree.
+Another worker can supply the evidence. The log can miss automatic
+changes of target, or contain too few loads to identify one. Use
+these counts to find cases to inspect. A switch does not establish
+a loss of production. For the human playtest without deposit events,
+use [the map lookup and order IDs](CLASSIC_GAME_3.md#checks-and-next-tests).
+
+`territory_rows.py --supply` counts such changes from the first
+Copper or later sample through the shared cutoff, using only
+evidence available by that cutoff. `scarce_to_wood` counts the
+subset with at least 300 wood and less than 200 of that metal.
+Both counts stay blank when there is no deposit trace.
+
 ## Which fields reopen?
 
 The two main checks answer different questions. A civilian hit

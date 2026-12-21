@@ -27,6 +27,26 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_mine_changes_require_repeated_deposits_and_same_update_stop(self):
+        def load(ms, worker, kind):
+            return event(ms, f"- deposit unit={worker} res={kind} amount=15")
+
+        rows = [
+            event(8, "next next.print classic_lua demand wanted=5/15/1/0/6"),
+            command(10, "gather", 1, 307), load(11, 1, 3), load(12, 1, 5),
+            command(14, "gather", 2, 307), command(16, "stop", 2, 0), command(16, "gather", 2, 447),
+            command(16, "stop", 1, 0), command(17, "gather", 1, 447),
+            event(18, "next next.print classic_lua demand wanted=5/15/1/6/6"),
+            load(20, 1, 5), load(21, 2, 3),
+        ]
+        changes = lambda lines: order_summary(lines, 1, include_transfers=True)["mine_to_wood"]
+        self.assertIsNone(changes(rows[:2]))
+        self.assertEqual(changes(rows), [])
+        rows.append(load(22, 2, 3))
+        self.assertEqual(changes(rows), [dict(ms=16, worker=2, mine=307, tree=447, kind="gold",
+                                              wanted=0, f=1, w=2, g=4, i=5)])
+        self.assertEqual(changes(rows + [load(23, 1, 2)]), [])
+
     def test_target_trips_follow_individual_selections_through_a_retreat_and_a_job_change(self):
         rows = [
             command(10, "gather", 1, 308), command(10, "gather", 3, 308), command(10, "gather", 5, 307),

@@ -124,6 +124,28 @@ class TerritoryRowTests(unittest.TestCase):
         self.assertEqual(row["field_returns"], 1)
         self.assertIsNone(row["field_delivered"])
         self.assertIsNone(row["field_credited"])
+        self.assertIsNone(row["mine_to_wood"])
+
+    def test_wood_transfer_needs_copper_and_confirmation_before_the_score_cutoff(self):
+        log = self.folder / "game.log"
+        log.write_text("\n".join([
+            "EE-AI 5 p1 next next.cmd gather n=1 a=308 b=0 first=4 result=ok",
+            "EE-AI 6 p1 - deposit unit=4 res=6 amount=15",
+            "EE-AI 7 p1 - deposit unit=4 res=6 amount=15",
+            "EE-AI 8 p1 next next.cmd stop n=1 a=0 b=0 first=4 result=ok",
+            "EE-AI 8 p1 next next.cmd gather n=1 a=447 b=0 first=4 result=ok | f=5 w=300 g=600 i=199",
+            "EE-AI 9 p1 - deposit unit=4 res=3 amount=15",
+            "EE-AI 10 p1 - deposit unit=4 res=3 amount=15",
+        ]))
+
+        def counted(copper, end):
+            samples = [(0, dict(epoch=1)), (copper, dict(epoch=2))]
+            row = report.worker_counts(log, 1, samples, end, withdrawals=False, supply=True)
+            return row["mine_to_wood"], row["scarce_to_wood"]
+
+        self.assertEqual(counted(8, 9), (0, 0))
+        self.assertEqual(counted(9, 10), (0, 0))
+        self.assertEqual(counted(8, 10), (1, 1))
 
     def test_withdrawals_use_the_scored_seat_and_cutoff(self):
         path = self.folder / "game.log"
