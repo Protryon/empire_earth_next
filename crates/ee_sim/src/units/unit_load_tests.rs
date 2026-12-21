@@ -126,6 +126,7 @@ impl Writer for File {
         match key {
             SavedId::PatrolGroup => 502,
             SavedId::LastResource => 515,
+            SavedId::BlockingUnit => 0x0200_00ed,
             SavedId::Herd => 512,
             SavedId::ConversionEffect => 9,
             SavedId::HealEffect => 10,
@@ -300,6 +301,24 @@ fn collision_push_deadline_round_trips_only_in_new_saves() {
         let mut world = crate::World::new();
         assert_eq!(complex_load_rest(&mut file, &mut loaded, &input, 0, None, &mut world), 0);
         assert_eq!(loaded.mPushImmuneUntil, expected);
+        assert!(file.data.is_empty());
+    }
+}
+
+#[test]
+fn a_blocking_unit_is_deferred_until_rosters_are_available() {
+    for minor in [290, 291] {
+        let input = EeUnitsUnitSaveIn { minor, ..NOW };
+        let (_, _, cx) = records();
+        let mut file = File::default();
+        assert_eq!(complex_save_rest(&mut file, &cx, &input), 0);
+        let mut loaded = EeUnitsComplexUnitFields::default();
+        let mut world = crate::World::new();
+        assert_eq!(complex_load_rest(&mut file, &mut loaded, &input, 0, None, &mut world), 0);
+        let unit = file.loaded.unwrap();
+        assert_eq!(unit.complex.mBlockingUnit, None);
+        let saved = unit.pending_load_refs().unwrap().blocking_unit;
+        assert_eq!(saved.map(crate::ids::SavedUnitId::raw), (minor == 291).then_some(0x0200_00ed));
         assert!(file.data.is_empty());
     }
 }

@@ -47,6 +47,9 @@ fn ids_from_pointer_members() {
         assert_eq!(v.id(), 5);
     }
     assert_eq!(id_of(&world, u_id, SavedId::HomeBase), 9);
+    assert_eq!(id_of(&world, u_id, SavedId::BlockingUnit), NONE_ID);
+    world.units_mut().get_mut(u_id).unwrap().complex.mBlockingUnit = Some(transport_id);
+    assert_eq!(id_of(&world, u_id, SavedId::BlockingUnit), 11);
     assert_eq!(id_of(&world, u_id, SavedId::Owner), NONE_ID);
     assert_eq!(id_of(&world, u_id, SavedId::Container), 11);
     world.class_mut(tclass_id).unwrap().fields.mTransportCapacity = 0;

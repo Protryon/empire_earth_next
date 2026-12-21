@@ -12,7 +12,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 290);
+pub const CURRENT: (u32, u32) = (0, 291);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -198,6 +198,11 @@ pub fn EESaveHasPendingReplants(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 290
 }
 
+/// A moving unit can still use its last blocker when it next chooses a target.
+pub fn EESaveHasBlockingUnit(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 291
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -243,6 +248,7 @@ mod tests {
         );
         assert!(!EESaveHasPushImmunity(0, 287) && EESaveHasPushImmunity(0, 288) && EESaveHasPushImmunity(1, 0));
         assert!(!EESaveHasFarmSway(0, 288) && EESaveHasFarmSway(0, 289) && EESaveHasFarmSway(1, 0));
+        assert!(!EESaveHasBlockingUnit(0, 290) && EESaveHasBlockingUnit(0, 291) && EESaveHasBlockingUnit(1, 0));
         assert!(
             !EESaveHasPendingReplants(0, 289) && EESaveHasPendingReplants(0, 290) && EESaveHasPendingReplants(1, 0)
         );

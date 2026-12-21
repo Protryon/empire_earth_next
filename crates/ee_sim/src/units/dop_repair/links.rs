@@ -232,10 +232,17 @@ fn owner_and_mine(world: &mut World, target: u64) -> bool {
         })
         .flatten();
     let mine = if mine == u32::MAX || unit.unit.mUnitClass.is_none() { None } else { ee_unit(world, mine) };
+    // A collision can be with a resource or another player. Resolve it
+    // after the rosters have loaded, before the first target check.
+    let blocker = unit
+        .pending_load_refs()
+        .and_then(|p| p.blocking_unit)
+        .and_then(|saved| ee_unit(world, saved.raw()))
+        .filter(|&id| Some(id) != world.units().id_of_handle(target));
     let units = world.units_mut();
     let c = &mut units.get_by_handle_mut(target).unwrap().complex;
-    (c.mOwner, c.mMine) = (owner, mine);
-    for id in [owner, mine].into_iter().flatten() {
+    (c.mOwner, c.mMine, c.mBlockingUnit) = (owner, mine, blocker);
+    for id in [owner, mine, blocker].into_iter().flatten() {
         units.add_holder(id);
     }
     expected && owner.is_none()
@@ -513,6 +520,30 @@ mod tests {
         assert_eq!(world.units().holders(resource), Some(4));
         assert_eq!(world.units().holders(building), Some(2));
         assert_eq!(world.units().active_resource_users().collect::<Vec<_>>(), [(0, 1)]);
+    }
+
+    #[test]
+    fn a_blocker_is_retained_once_if_it_survived_the_save() {
+        use crate::units::unit_load::Link;
+        for saved in [0x0200_00ed, 0x0200_00ee, u32::MAX, 0x0100_0042] {
+            let mut world = World::new();
+            let mut actor = Box::new(Unit::new(true));
+            actor.rts.mUnitID = 0x0100_0042;
+            actor.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+            Link::BlockingUnit.save_id(&mut actor, saved);
+            let (id, target) = world.units_mut().insert(actor, true);
+            world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0x0100_0042), id);
+            let mut other = Box::new(Unit::new(true));
+            other.rts.mUnitID = 0x0200_00ed;
+            other.rts.mObjectKind.mValue = kinds::EE_OBJECT_COMPLEX_UNIT;
+            let (peer, _) = world.units_mut().insert(other, true);
+            world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(0x0200_00ed), peer);
+            let count = world.units().holders(peer).unwrap();
+            assert!(!owner_and_mine(&mut world, target));
+            let found = saved == 0x0200_00ed;
+            assert_eq!(world.units().get(id).unwrap().complex.mBlockingUnit, found.then_some(peer));
+            assert_eq!(world.units().holders(peer), Some(count + u32::from(found)));
+        }
     }
 
     #[test]

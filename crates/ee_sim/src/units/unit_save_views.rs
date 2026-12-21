@@ -100,6 +100,7 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
         SavedId::Command => u.command_type(),
         SavedId::GatheredResource => saved_unit_id(world, u.gathered_resource_id()),
         SavedId::LastAttacker => saved_unit_id(world, u.last_attacker_id()),
+        SavedId::BlockingUnit => saved_unit_id(world, u.complex_fields().mBlockingUnit),
         SavedId::Owner => saved_unit_id(world, u.owner_id()),
         SavedId::Mine => saved_unit_id(world, u.mine_id()),
         SavedId::Herd => world.areas().herd_fields(u.herd_handle()).map_or(0, |f| u32::from(f.mID)),

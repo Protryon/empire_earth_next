@@ -34,6 +34,7 @@ pub(super) enum SavedId {
     LastResource,
     ConversionEffect,
     HealEffect,
+    BlockingUnit,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Maximum {
@@ -331,6 +332,10 @@ fn save_final_fields<H: Writer>(w: &mut W<'_, H>, cx: &EeUnitsComplexUnitFields,
     );
     if r == 0 && crate::save_versions::EESaveHasPushImmunity(inp.major, inp.minor) {
         r = w.ulong(get!(cx, mPushImmuneUntil) as i64);
+    }
+    if r == 0 && crate::save_versions::EESaveHasBlockingUnit(inp.major, inp.minor) {
+        let blocker = w.host.id(SavedId::BlockingUnit);
+        r = w.ulong(blocker);
     }
     if r == 0 && inp.live_state != 0 {
         r = chain!(

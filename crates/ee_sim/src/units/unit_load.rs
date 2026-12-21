@@ -84,6 +84,7 @@ pub(super) enum Link {
     Container,
     GatheredResource,
     LastAttacker,
+    BlockingUnit,
     Owner,
     Mine,
     Holder,
@@ -120,6 +121,10 @@ impl Link {
             Self::LastAttacker => {
                 u.complex.mLastAttacker = None;
                 u.pending_load_refs_mut().last_attacker = id;
+            }
+            Self::BlockingUnit => {
+                u.complex.mBlockingUnit = None;
+                u.pending_load_refs_mut().blocking_unit = (id != u32::MAX).then(|| crate::ids::SavedUnitId::new(id));
             }
             Self::Owner => {
                 u.complex.mOwner = None;
@@ -449,7 +454,14 @@ pub(super) fn complex_load_rest<H: Loader, C: RecordAccess<EeUnitsComplexUnitFie
     if r != 0 && minor >= 0xf3 && (major != 0 || minor >= 0xf4) {
         return r;
     }
-    cx.set_with(|fields| load_versions(&mut rd, fields, major, minor, r), sim_world)
+    r = cx.set_with(|fields| load_versions(&mut rd, fields, major, minor, r), sim_world);
+    if r == 0 && crate::save_versions::EESaveHasBlockingUnit(major, minor) {
+        r = rd.value();
+        if r == 0 {
+            rd.host.link(Link::BlockingUnit, rd.value as u32, sim_world);
+        }
+    }
+    r
 }
 
 fn load_versions(

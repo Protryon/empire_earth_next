@@ -192,6 +192,7 @@ pub struct PendingComplexUnitRefs {
     pub container: u32,
     pub gathered_resource: u32,
     pub last_attacker: u32,
+    pub blocking_unit: Option<crate::ids::SavedUnitId>,
     pub owner: u32,
     pub mine: u32,
     pub holder: u32,
