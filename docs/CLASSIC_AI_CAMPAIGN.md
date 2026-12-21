@@ -21,6 +21,7 @@ ideas so they can be checked against new playtests.
 | Can the next raid guard an outpost while it assembles? | Moving the reserve away from home cost 42 land citizens on the playtest setup and one raid on each pilot. | [Assembly](CLASSIC_TERRITORY.md#where-the-army-assembles) · [96 short comparisons](classic_territory_trials.csv) |
 | Should Classic stop replacing boats near warships? | Waiting for more unexposed fish saved three boats and cost 24 more land citizens across two tests. | [Fishing](CLASSIC_TERRITORY.md#when-fishing-boats-keep-dying) · [Orders](classic_fishing_orders.csv) |
 | Do the improvements survive longer games? | Tower placement and selective repairs each reduced 150-minute defeats from four to three. The repair rule bought two towns another 22 to 25 minutes before defeat. | [16 verified saves](classic_territory_replays.csv) · [71 paired comparisons](classic_territory_validation.csv) · [Extensions](classic_territory_extended.csv) |
+| Do they work on fresh starts with the same Classic opponent? | Targeted towers and the patrol fix saved 375 land citizens and 157 buildings across 16 starts in seat one. Four maps account for the gain. Outcomes at 150 minutes were unchanged. | [Analysis](CLASSIC_TERRITORY_VALIDATION.md#sixteen-fresh-starts) · [48 games](classic_territory_holdout.csv) |
 
 Counts in these files refer to comparisons. The same seed and
 control appear in multiple tests. Read the cases where a rule
@@ -28,7 +29,8 @@ hurt as well as its total before reusing it.
 
 These tests use the [local-seat setup](CLASSIC_LOCAL_DUEL.md).
 Each pair changes the same seat against an unchanged opponent.
-The long comparisons change player one. The short tests on
+The Copper trials and the initial fresh openings change player one.
+The short tests on
 1627443 change player two to reproduce the AI's side of the
 playtest. The older two-seat experiments below report their own
 benchmarks separately.

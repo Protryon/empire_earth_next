@@ -396,6 +396,15 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
   since earlier advances can give a player more time in Copper and later ages.
 - `cap` means time ran out with the game still in progress. A resource or army lead at the cap does not award a win.
 
+### Checking a change in both seats
+
+Use the [two-seat comparison](CLASSIC_WORKER_TESTS.md#changing-the-other-seat)
+when both control players use the same Classic scripts. Supply
+one additional game per seed with `--candidate-seat 2` to
+`territory_rows.py --swap` alongside the original bank. It
+reports the changed player first, pairs the samples across all
+three games and keeps the outcome of each full game.
+
 ### Reuse completed games
 
 When testing another opening on the same maps, pass `--reuse` with the earlier bank directory. Give the new experiment a fresh output path. A previous candidate can serve as the new control if its inputs match. Repeat `--reuse` to search multiple banks.

@@ -237,8 +237,16 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
 
 
 def paired(out, seed, prices, at_seconds=None):
-    folders = [out / str(seed) / label for label in POLICIES]
+    control, candidate = (out / str(seed) / label for label in POLICIES)
+    return paired_folders(control, candidate, seed, prices, at_seconds)
+
+
+def paired_folders(control, candidate, seed, prices, at_seconds=None, *, candidate_seat=1):
+    """Check which seat changed. Both rows still report player one first."""
+    folders = (control, candidate)
     configs = [json.loads((folder / "config.json").read_text()) for folder in folders]
+    if candidate_seat not in (1, 2) or configs[1].get("candidate_seat", 1) != candidate_seat:
+        raise ValueError(f"seed {seed} mismatched candidate seat")
     for key in ("exe", "overlay", "seconds", "switches", "seeds", "civ", "opponent_civ", "common", "resources"):
         if configs[0].get(key) != configs[1].get(key):
             raise ValueError(f"seed {seed} mismatched {key}")
@@ -249,10 +257,11 @@ def paired(out, seed, prices, at_seconds=None):
     # Compare what was actually staged, including inherited modules and
     # overlays with different paths but identical content.
     sources = [json.loads((folder / "scripts/sources.json").read_text())["hashes"] for folder in folders]
-    for engine, same in (("classic_lua", True), ("classic_alt", False)):
-        control, trial = [{k: v for k, v in s.items() if k.startswith(engine + "/")} for s in sources]
-        if not control or not trial or (control == trial) != same:
-            raise ValueError(f"seed {seed} expected unchanged opponent and distinct local scripts ({engine})")
+    for seat, engine in enumerate(duel.ENGINES, 1):
+        base, trial = [{k: v for k, v in s.items() if k.startswith(engine + "/")} for s in sources]
+        changed = base != trial
+        if not base or not trial or changed != (seat == candidate_seat):
+            raise ValueError(f"seed {seed} expected unchanged opponent and distinct candidate scripts ({engine})")
     metadata = [json.loads((folder / "economy.json").read_text()) for folder in folders]
     for key in ("map", "towns", "local_civ", "upgrades", "enemy_civ", "enemy_upgrades"):
         if metadata[0].get(key) != metadata[1].get(key):

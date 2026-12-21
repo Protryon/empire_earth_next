@@ -72,6 +72,16 @@ def describe(row, log, seat, label):
                   first_ms=follow["peak"]["first_ms"], last_ms=follow["peak"]["last_ms"])
     record.update({key: follow.get("recovery", {}).get(key) for key in RECOVERY})
     record.update(peak30=losses["peaks"]["30s"]["total"], peak60=follow["peak"]["total"], moving=losses["moving"])
+    if "cap_sample_ms" in values:
+        # Full games can continue long after the first defeat. Keep the
+        # final state separate from the matched sample, in the same seat.
+        for key, value in values.items():
+            if key.startswith(("cap_", "enemy_cap_")) or key in (
+                "civ", "enemy_civ", "enemy_epoch", "copper_ms", "dark_ms", "middle_ms",
+                "fishing_food", "enemy_fishing_food", "enemy_lost_boats",
+                "enemy_bronze_ms", "enemy_dark_ms", "enemy_middle_ms",
+            ):
+                record[key] = value
     return record
 
 
@@ -107,20 +117,31 @@ def collect(trials):
     return [records[key] for key in sorted(records)]
 
 
-def full_games(banks, seeds):
+def modules(folder, seat):
+    """Staged hashes are recorded before the seat-specific module rename."""
+    prefix = local_bank.duel.ENGINES[seat - 1] + "/"
+    hashes = json.loads((folder / "scripts/sources.json").read_text())["hashes"]
+    return {k.removeprefix(prefix): v for k, v in hashes.items() if k.startswith(prefix)}
+
+
+def full_games(banks, seeds, swaps=()):
     """Use one cutoff per seed across all policies, even if one loses early."""
     roots = {label: Path(root) for label, root in banks}
+    other = {label: Path(root) for label, root in swaps}
     if not roots or len(roots) != len(banks) or "" in roots or "control" in roots:
         raise ValueError("choose distinct names for the changed policies")
+    if len(other) != len(swaps) or (other and other.keys() != roots.keys()):
+        raise ValueError("supply one return game for every policy")
     if len(set(seeds)) != len(seeds):
         raise ValueError("duplicate seed")
     prices = local_bank.exchange.prices()
     rows = []
     for seed in seeds:
-        end = min(json.loads((root / str(seed) / side / "economy.json").read_text())["last_seconds"]
-                  for root in roots.values() for side in local_bank.POLICIES)
+        games = [root / str(seed) / side for root in roots.values() for side in local_bank.POLICIES]
+        games.extend(root / str(seed) for root in other.values())
+        end = min(json.loads((game / "economy.json").read_text())["last_seconds"] for game in games)
         reference = None
-        positions = {}
+        positions = {1: {}, 2: {}}
         for label, root in roots.items():
             base, trial = local_bank.paired(root, seed, prices, at_seconds=end)
             if any(base[key] != trial[key] for key in ("first_sample_ms", "last_sample_ms")):
@@ -130,23 +151,26 @@ def full_games(banks, seeds):
                         json.loads((control / "scripts/sources.json").read_text())["hashes"])
             if reference is None:
                 reference = identity
-                positions["control"] = (base, control)
+                positions[1]["control"] = (base, control)
+                if other:
+                    if modules(control, 1) != modules(control, 2):
+                        raise ValueError(f"different control scripts across seats for seed {seed}")
+                    positions[2]["control"] = (base, control)
             elif identity != reference:
                 raise ValueError(f"different controls for seed {seed}")
-            positions[label] = (trial, root / str(seed) / "candidate")
-        for name, (row, folder) in positions.items():
-            log = folder / "game.log"
-            record = describe(row, log, 1, name)
-            # The other game can continue long after the first defeat.
-            # Keep its final state separate from the matched sample.
-            for key, value in row.items():
-                if key.startswith(("cap_", "enemy_cap_")) or key in (
-                    "civ", "enemy_civ", "enemy_epoch", "copper_ms", "dark_ms", "middle_ms",
-                    "fishing_food", "enemy_fishing_food", "enemy_lost_boats",
-                    "enemy_bronze_ms", "enemy_dark_ms", "enemy_middle_ms",
-                ):
-                    record[key] = value
-            rows.append(record)
+            first = root / str(seed) / "candidate"
+            positions[1][label] = (trial, first)
+            if other:
+                second = other[label] / str(seed)
+                if modules(first, 1) != modules(second, 2):
+                    raise ValueError(f"different {label} scripts across seats for seed {seed}")
+                _, reverse = local_bank.paired_folders(control, second, seed, prices, end, candidate_seat=2)
+                if any(base[key] != reverse[key] for key in ("first_sample_ms", "last_sample_ms")):
+                    raise ValueError(f"mismatched return sample times on seed {seed}")
+                positions[2][label] = (reverse, second)
+        for seat, pairs in positions.items():
+            for name, (row, folder) in pairs.items():
+                rows.append(describe(row, folder / "game.log", seat, name))
     return rows
 
 
@@ -157,11 +181,13 @@ if __name__ == "__main__":
                         help="label and local_trial.py result directory, repeat for each comparison")
     source.add_argument("--bank", action="append", nargs=2, metavar=("LABEL", "FOLDER"),
                         help="local_bank.py results, repeat for policies sharing the same control")
+    parser.add_argument("--swap", action="append", nargs=2, metavar=("LABEL", "FOLDER"), default=[],
+                        help="one folder of local_duel.py --candidate-seat 2 games by seed for each bank")
     parser.add_argument("--seeds", type=int, nargs="+", help="seeds to score with --bank")
     args = parser.parse_args()
-    if bool(args.bank) != bool(args.seeds):
-        parser.error("use --bank and --seeds together")
-    rows = full_games(args.bank, args.seeds) if args.bank else collect(args.trial)
+    if bool(args.bank) != bool(args.seeds) or (args.swap and not args.bank):
+        parser.error("use --bank and --seeds together, optionally with --swap")
+    rows = full_games(args.bank, args.seeds, args.swap) if args.bank else collect(args.trial)
     writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

@@ -228,3 +228,100 @@ corrected patrol with and without the repair rule. First check
 defeats and collapses, then worker losses, the remaining economy
 and the ability to fight. Inspect changes per map, including the
 cost of losses and raids, before choosing the default.
+
+## Sixteen fresh starts
+
+The [48 games](classic_territory_holdout.csv) used the same Small
+Continental setup and random civilizations. Every run started in
+Prehistoric and ended in a win, a loss or at 150 minutes. We
+compared each seed at the **earliest last sample across all three
+games**. This includes the opening economy. The win and loss
+columns refer to the completed games. Time limits remain unresolved
+even when a player has lost the entire land economy.
+
+| Player one, totals across 16 starts | Control | Towers and patrols | With outpost repairs too |
+| --- | ---: | ---: | ---: |
+| Wins / losses / time limits | 3 / 3 / 10 | 3 / 3 / 10 | 3 / 3 / 10 |
+| Reached Bronze by the shared sample | 13 | 13 | 12 |
+| Reached Dark by the shared sample | 8 | 11 | 11 |
+| Land losses | 1,786 | 1,411 | 1,660 |
+| Land removals off the map | 243 | 225 | 243 |
+| Land deaths in combat | 1,508 | 1,130 | 1,349 |
+| Killed within 12 tiles of town | 551 | 408 | 630 |
+| Killed at 13 to 24 tiles | 700 | 456 | 493 |
+| Killed at 25 tiles or farther | 257 | 266 | 226 |
+| Killed while moving | 1,184 | 817 | 1,095 |
+| Sum of each game's worst 30 seconds | 219 | 131 | 164 |
+| Sum of each game's worst minute | 293 | 179 | 243 |
+| Fishing boats lost | 256 | 295 | 271 |
+| Food credited from fishing | 120,793 | 115,513 | 118,931 |
+| Buildings lost | 649 | 492 | 531 |
+| Farms lost | 258 | 137 | 167 |
+| Granaries lost | 21 | 8 | 14 |
+| Military losses | 2,541 | 2,484 | 2,443 |
+| Cost of lost workers and boats | 102,100 | 85,300 | 96,550 |
+| Cost of lost military | 207,375 | 193,830 | 186,755 |
+| Cost of enemy military losses | 182,525 | 175,385 | 163,195 |
+| Military exchange | −24,850 | −18,445 | −23,560 |
+| Land workers left | 2,661 | 2,689 | 2,648 |
+| Gathering at cutoff including boats | 2,352 | 2,613 | 2,477 |
+| Soldiers left | 853 | 998 | 1,004 |
+| Army strength | 5,187,846 | 5,466,367 | 6,706,523 |
+| Raids sent | 149 | 181 | 198 |
+| Resources gathered | 1,507,550 | 1,543,238 | 1,539,871 |
+| Gathering in the last five minutes | 80,015 | 89,493 | 88,880 |
+| Net resource advantage | −135,848 | +48,837 | +56,598 |
+
+### How much depends on the map?
+
+With towers and patrols the same 13 towns reached Bronze.
+Eight got there sooner, four at the same time and one later.
+The median improvement was 69 seconds. The same three games
+ended in victory and the same three in defeat. On 357 the town
+won at 107:15 instead of 126:54. On 344 it lost at 101:25
+instead of 119:27.
+
+Five entire tick files matched the control. In ten of the other
+eleven games the first different decision was a tower for an
+active crew. The 26 recorded choices led to 26 construction starts
+for 25 distinct targets. On 344 the first change was a patrol
+of two soldiers. Treat all later differences as results of
+playing out that game, including the opponent's response.
+
+Land losses fell on eight maps and rose on three. Four maps
+accounted for **379 fewer losses**. Across the remaining twelve,
+the AI lost four more land citizens, lost four more buildings
+and gathered 48,796 fewer resources (4.2%). The improvement is
+concentrated in large fights. Income rose on just four of the
+sixteen maps and fell on seven.
+
+| Seed | Land losses | Workers left | Soldiers left | Resources gathered | What to check |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 345 | 294 → 184 | 101 → 55 | 27 → 11 | 76,961 → 61,056 | A smaller economy can lose fewer workers. |
+| 346 | 112 → 44 | 237 → 232 | 14 → 70 | 117,060 → 144,871 | The other army shrank from 44 to 11. |
+| 352 | 156 → 29 | 241 → 227 | 28 → 143 | 106,140 → 150,308 | The enemy had one worker left, down from 229. |
+| 356 | 160 → 86 | 0 → 111 | 3 → 21 | 41,204 → 69,614 | The surviving town still faced 63 soldiers. |
+
+On 345 alone the AI lost 73 boats, up from 21. Food from fishing
+fell from 10,210 to 4,630. Across the other fifteen games, boat
+losses fell by 13 and fishing food rose by 300. The
+[replacement tests](CLASSIC_TERRITORY.md#when-fishing-boats-keep-dying)
+explore a different approach to this weakness on earlier saves.
+
+### What did the repair rule add?
+
+The extra rule postponed 802 orders for 132 buildings on 15 maps.
+Of these, 450 were for danger along the approach, 265 for an
+unguarded building and 87 for an outnumbered defense. In these
+games 24 targeted towers started. The larger army, extra 17 raids
+and lower cost of lost troops are real benefits in the totals.
+The military exchange still worsened by 5,115 compared with
+towers and patrols alone.
+
+With the rule the AI lost **249 more land workers** and 39 more
+buildings. It suffered 222 more combat deaths within 12 tiles
+of town and 40 fewer beyond 24. The town on 344 lasted until
+148:12 with the rule. On 356 it had only two land workers left
+at 150 minutes, down from 111. Even a rule restricted to distant
+buildings can change which troops and workers are available later
+at home.

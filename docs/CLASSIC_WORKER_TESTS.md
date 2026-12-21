@@ -623,6 +623,43 @@ python3 -I tools/classic_ai/territory_rows.py \
     > "$trial/holdout.csv"
 ```
 
+The [full openings](classic_territory_holdout.csv) keep results
+and epoch times through the end of the individual games. Count
+`epoch >= 3` at the shared sample for Bronze, `epoch >= 4` for
+Dark. For each seed look for the first different tick, then compare
+the first changed orders and tower or repair events for player one.
+Ignore profile timings, initialization and script loading.
+
+### Changing the other seat
+
+Start the same maps again with the new tower and patrol code in
+seat two. Leave the map, starting towns, civilizations, player
+slots and permissions as they were. The original control with
+identical Classic scripts on both sides can be reused.
+
+```bash
+for seed in {344..359}
+do
+    python3 -I "$scripts/local_duel.py" "$trial/seat-two/$seed" \
+        --exe "$exe" --incumbent "$base" --candidate "$trial/tower_patrol/classic_lua" \
+        --candidate-seat 2 --random-civ --seed "$seed" --seconds 9000
+done
+python3 -I tools/classic_ai/territory_rows.py \
+    --bank tower_patrol "$trial/holdout-tower_patrol" \
+    --swap tower_patrol "$trial/seat-two" --seeds {344..359} \
+    > "$trial/both-seats.csv"
+```
+
+`--swap` checks the control and candidate module hashes across
+seats and the unchanged opponent in each game. It needs one
+matching folder per policy. Each seed gives four rows for the
+three games. The two control rows describe the **same match**
+from each player's perspective. The earliest last sample now
+depends on the control and the two tower games, so it can differ
+from `holdout.csv`. Win, loss, net advantage and military exchange
+always refer to the seat in that row. Average the two differences
+within a seed before comparing maps.
+
 ### Checking the withdrawal orders
 
 Use the `584845b47a` release and the same `EE_AI_EXP` switches to

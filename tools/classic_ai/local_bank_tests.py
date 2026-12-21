@@ -76,6 +76,46 @@ class LocalBankTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "duplicate seed"):
                 territory_rows.full_games([("new", self.root)], [7, 7])
 
+    def swapped_games(self):
+        control = self.root / "7/control"
+        (control / "scripts/sources.json").write_text(json.dumps(
+            dict(hashes={"classic_alt/main.lua": "stock", "classic_lua/main.lua": "stock"})))
+        other = self.root / "return/7"
+        shutil.copytree(self.trial, other)
+        (other / "config.json").write_text(json.dumps(dict(self.config, candidate_seat=2)))
+        (other / "scripts/sources.json").write_text(json.dumps(
+            dict(hashes={"classic_alt/main.lua": "stock", "classic_lua/main.lua": "candidate"})))
+        for name in ("economy.json", "report.json"):
+            shutil.copyfile(control / name, self.trial / name)
+        return [("new", self.root)], [("new", other.parent)]
+
+    def test_swapped_return_sets_one_cutoff_and_reports_the_changed_seat(self):
+        banks, other = self.swapped_games()
+        with (other[0][1] / "7/game.log").open("a") as stream:
+            stream.write("EE-AI 90 p2 - deposit unit=3 cls=108 res=2 amount=10\n")
+        with patch.object(bank.exchange, "prices", return_value=self.prices):
+            first, trial, second, reverse = territory_rows.full_games(banks, [7], other)
+        self.assertEqual([r["seat"] for r in (first, trial, second, reverse)], [1, 1, 2, 2])
+        self.assertEqual({r["last_sample_ms"] for r in (first, trial, second, reverse)}, {30000})
+        self.assertEqual((first["policy"], second["policy"], reverse["policy"]), ("control", "control", "new"))
+        self.assertEqual((trial["result"], second["result"], reverse["result"]), ("cap", "cap", "loss"))
+        self.assertEqual((reverse["lost_land"], reverse["lost_boats"], reverse["enemy_lost_boats"]), (0, 2, 0))
+        self.assertEqual((reverse["fishing_food"], reverse["enemy_fishing_food"]), (10, None))
+        self.assertEqual((reverse["civ"], reverse["military_exchange"], reverse["net_advantage"]), ("Rome", -92, 38))
+
+    def test_swapped_return_rejects_different_scripts_and_incomplete_sets(self):
+        banks, other = self.swapped_games()
+        folder = other[0][1] / "7"
+        with patch.object(bank.exchange, "prices", return_value=self.prices):
+            with self.assertRaisesRegex(ValueError, "every policy"):
+                territory_rows.full_games(banks, [7], [("wrong", folder.parent)])
+            for first, second, message in (("changed", "candidate", "unchanged opponent"),
+                                           ("stock", "changed", "across seats")):
+                (folder / "scripts/sources.json").write_text(json.dumps(
+                    dict(hashes={"classic_alt/main.lua": first, "classic_lua/main.lua": second})))
+                with self.assertRaisesRegex(ValueError, message):
+                    territory_rows.full_games(banks, [7], other)
+
     def test_worker_report_shares_one_horizon_across_multiple_finalists(self):
         other = self.root / "other"
         shutil.copytree(self.root / "7", other / "7")
