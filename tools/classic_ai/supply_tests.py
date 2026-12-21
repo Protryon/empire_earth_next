@@ -17,6 +17,46 @@ def decision(ms, body):
 
 
 class SupplyTests(unittest.TestCase):
+    def test_deliveries_require_an_accepted_build_and_matching_planting(self):
+        def site(ms, x, store, result="ok", delay=400):
+            return [decision(ms, f"granary.site x={x} y=25 plots=8"),
+                    f"EE-AI {ms} p2 next next.cmd build n=1 a=52 b={store} result={result}",
+                    f"EE-GAME {ms + delay} p2 granary x={x} y=25 planted=7"]
+
+        def deposit(ms, worker=12, store=23, res=2):
+            return f"EE-AI {ms} p2 - deposit unit={worker} store={store} res={res} amount=15 carried=20"
+
+        lines = [*site(200, 1, 21, "refused"), *site(1000, 2, 22, delay=1001),
+                 *site(2200, 3, 23), *site(3000, 4, 24), "EE-GAME 3500 p2 granary x=3 y=25 planted=0",
+                 deposit(4000, store=21), deposit(5000, res=3), deposit(6000).replace("p2 ", "p1 "),
+                 deposit(6100), deposit(302200), deposit(302201, worker=13), sample(400000)]
+        a, b = supply.stores(lines, 2)
+        self.assertEqual(a, dict(ms=2200, store=23, x=3, y=25, planted=7, through_ms=400000,
+                                 first_ms=6100, carriers=2, deliveries=3, food=45, food_5m=30))
+        self.assertEqual((b["store"], b["deliveries"], b["food_5m"]), (24, 0, 0))
+        a, b = supply.stores(lines, 2, stop=6100)
+        self.assertEqual((a["deliveries"], a["food_5m"]), (1, None))
+        untraced, = supply.stores(lines, 2, start=3000, stop=3500)
+        self.assertIsNone(untraced["food"])
+
+    def test_separate_new_plantings_from_old_unfinished_fields_and_missed_checks(self):
+        def census(ms, n):
+            return decision(ms, f"supply.fields unfinished={n} open=0 hit=0 unsafe={n}")
+
+        def plant(ms, n=8):
+            return f"EE-GAME {ms} p2 granary x=69 y=54 planted={n}"
+
+        events = supply.records([
+            census(3000610, 0), plant(3007534), plant(3020000, 0), census(3030234, 8),
+            plant(3035000), census(3060400, 8),  # Old fields outstanding
+            census(3090200, 0), plant(3100000), census(3150000, 8),  # Missing check
+            census(3180000, 0), plant(3180500), plant(3190000), census(3210000, 16),
+            census(3240000, 0), plant(3250000), census(3270000, 7),  # One finished or lost
+        ], 2)
+        self.assertEqual(list(supply.granaries(events)), [
+            dict(ms=3007534, x=69, y=54, planted=8, before_ms=3000610, check_ms=3030234,
+                 open=0, recent=0, enemy=8)])
+
     def test_vacancy_decision_is_separate_from_the_end_of_step_census(self):
         line = "supply.plots vacant=2 partial=1 omitted=3 sites=27:56,29:enemy/29:57,31:recent/31:50,27:free"
         lines = [decision(49000, line), sample(60000), decision(62000, line),

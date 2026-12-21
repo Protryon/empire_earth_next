@@ -57,3 +57,12 @@ auditjobs homecargo +
 zerocrew homecargo +
 returning homecargo +
 homejobs homecargo econ@09ca948cca
+plotjobs - econ@9fce4d05ec resource@9fce4d05ec
+woodsearch - econ@09ca948cca +
+woodstay - econ@09ca948cca +
+woodquota woodsearch +
+plotrisk - build@95d8d3d15d +
+innerplot - build@95d8d3d15d +
+farplot innerplot +
+flexplot farplot +
+settledplot flexplot +

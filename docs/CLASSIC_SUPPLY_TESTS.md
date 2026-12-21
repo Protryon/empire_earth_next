@@ -18,6 +18,11 @@ The [field schedule](../tools/classic_ai/pilots/recovery/fields.txt)
 also contains short diagnostic runs that end before the scored
 experiments on the same save.
 
+Use `suite=placement` for [these 37 trials](classic_placement_trials.csv)
+of the wood list and Granary locations. The [schedule](../tools/classic_ai/pilots/recovery/placement.txt)
+starts with the regular `homejobs` economy in the tested seat.
+The audit checked 43,496 simulation ticks from nine verified saves.
+
 ## Compare the right rows
 
 * Join on `seed`, `seat`, `first_sample_ms` and `last_sample_ms`.
@@ -55,7 +60,7 @@ filesystem as the game assets so staging can use hard links.
 The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
-named patch. All 59 reconstructions matched the original script
+named patch. All 68 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -69,6 +74,7 @@ case "$suite" in
     windows) flags=(); expected=docs/classic_supply_trials.csv ;;
     coast) flags=(--supply --fishing); expected=docs/classic_coast_trials.csv ;;
     fields) flags=(--supply --fishing); expected=docs/classic_field_trials.csv ;;
+    placement) flags=(--supply --fishing); expected=docs/classic_placement_trials.csv ;;
     *) exit 1 ;;
 esac
 mkdir -p "$replay"/{template,all,normal}
@@ -113,6 +119,8 @@ do
         opening) common="$original"; control="$target" ;;
         target) common="$replay/all"; control= ;;
         game) runner="$replay/template/tools/classic_ai"; common="$replay/normal"; control= ;;
+        jobs) runner="$replay/template/tools/classic_ai"; common="$replay/normal"
+              control="$replay/variants/homejobs/classic_lua" ;;
         original) ;;
         *) exit 1 ;;
     esac
@@ -189,6 +197,12 @@ supply_field() {
 }
 supply_field recover validation {424..439}
 supply_field severe holdout {440..455}
+supply_field homecargo final {456..471}
+dir="$replay/full/homecargo"
+python3 -I "$recipes/assignments.py" "$dir" > "$dir/assignments.csv"
+python3 -I "$recipes/assignments.py" "$dir" --decisions homecargo > "$dir/decisions.csv"
+cmp docs/classic_supply_assignments.csv "$dir/assignments.csv"
+cmp docs/classic_supply_decisions.csv "$dir/decisions.csv"
 ```
 
 Two development rechecks used the four-to-one rule at the two

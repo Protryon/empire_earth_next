@@ -1,0 +1,9 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -606,5 +606,5 @@
+                 return count
+             end
+-            if size > 0 and size <= 4 and blocked(x, y) == 8 then
++            if size > 0 and size <= 4 and blocked(x, y) >= 5 then
+                 local function check(name, lo, hi, margin, far)
+                     if hi < lo or require("lib.groups").over_share(700) then return false end

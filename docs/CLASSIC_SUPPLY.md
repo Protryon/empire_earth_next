@@ -9,6 +9,16 @@ vacancy check. Four empty plots [lay in a confirmed danger
 zone](CLASSIC_GAME_3.md#which-farms-were-unsafe). The fifth
 was near a catapult. The older log lacks the per-plot decision.
 
+## Default after the comparisons
+
+Keep the [farm job correction](CLASSIC_FARM_JOBS.md#why-the-next-job-looked-like-wood)
+and [local mining exception](#return-to-a-home-mine). Keep both
+ordinary field safety checks. The alternative wood lists, changes
+to the construction queue and alternative Granary locations remain
+experiments. The [full comparison](#fresh-validation-on-456471)
+reduced citizen losses and interruptions. It also showed weaker
+armies at the cutoff on some maps.
+
 ## Reading a playtest
 
 ```bash
@@ -77,6 +87,56 @@ Only the first applicable reason is shown. New snapshots run
 from Copper through epoch 13 in standard play, with a known town.
 They can stop early when the decision budget is tight. Probing a
 route does not consume the normal tower warning for the step.
+
+### Did a new Granary open usable fields?
+
+```bash
+python3 -I tools/classic_ai/supply.py ~/game.log --player 2 --granaries
+```
+
+This view isolates plantings that can be tied to a single
+field census. It requires consecutive checks no more than
+31 seconds apart, no old unfinished plots, one positive planting,
+and exactly that many plots still unfinished at the next check.
+It excludes cases where a field may have been completed or lost
+first. The result therefore favors slower construction. Treat it
+as evidence about specific sites. Use `--plots` to check the
+later decision on **finished** fields.
+
+On 462 in seat one, the census at 3,000.610 seconds had no
+unfinished fields. At 3,007.534 a Granary at (69,54) planted
+eight. At 3,030.234 all eight were unfinished and near an
+armed enemy. In the `farplot` replay the Granary at (59,43)
+planted eight. Five passed at the first check. In `settledplot`
+all six positions near an existing drop site were clear at the site
+decision but blocked at the first check. The two observations
+answer different questions.
+
+### Did anyone deliver food to it?
+
+```bash
+python3 -I tools/classic_ai/supply.py ~/game.log --player 2 --stores
+```
+
+The [build receipt](../crates/ee_sim/src/ai/units_bind.rs)
+identifies the new Granary. The reader requires a planting at
+the selected location within one second of an accepted order.
+In a benchmark with `EE_AI_EXP=deposits,spending`, the
+[delivery log](../crates/ee_sim/src/units/uu_ffi.rs) identifies
+the receiving building and credited amount. The carrier can come
+from a different patch. A Granary with zero deliveries can still
+have fields that workers deliver to a nearby Town Center.
+In a regular human game the reader leaves delivery columns blank
+when there are no deposit events. It leaves `food_5m` blank for
+sites with less than five minutes of observation.
+
+On 462 the three placements were ordered at 3,006.739 seconds.
+The order returned ID 16777691 in each game. Through 3,810 seconds
+the original site received no food. The outer site received 495
+in 33 loads from five workers. The site by a drop-off received
+1,170 in 78 loads from 15 workers. Only 90 and 135 respectively
+arrived in the first five minutes. Read these counts alongside
+the whole economy to account for displaced work.
 
 ### Did a raid close this site?
 
@@ -566,3 +626,127 @@ changed maps lost more citizens. The gain in net advantage
 was concentrated on 440. We dropped the four-to-one rule.
 The [farm job correction](CLASSIC_FARM_JOBS.md) is separate
 and was absent from both sides in this comparison.
+
+## Fresh validation on 456–471
+
+The [final 16 maps](classic_supply_final.csv) each have one control
+and two separate challenges from Prehistoric with Classic in both
+seats. Each challenge changes one side. Compare the tested seat with
+the corresponding side in the control. Economy, casualties and armies
+use the last common 30-second sample of all three games on that map.
+Outcomes use each actual finish, including the 150-minute time limit.
+[Replay commands](CLASSIC_SUPPLY_TESTS.md#full-games) reproduce the
+data. Both seat comparisons on each map share a control, giving
+16 independent maps.
+
+The audit checked all 479,970 simulation ticks, the staged scripts
+and the resource and error logs. The 119,939 opening ticks matched
+through the start of Copper or through the end for seats that never
+reached it. Both seats on 463 stayed in Stone and matched completely.
+The 30 other comparisons all changed after the opening.
+
+The challenger `homecargo` includes the correction for workers still
+carrying an old load, the short local trip to a home mine despite a
+distant tower warning, and supply, fallback and militia traces. Both
+subsequent changes add diagnostics. The direct wood trace matched
+2,459 ticks across two saves on 433, and the plot trace matched
+3,416 ticks on 452, 461 and 462. The 48 games use the single frozen
+challenger throughout. They do not separate the effects of its two
+behavior changes.
+
+| Tested seats | Control | `homecargo` | Change |
+| --- | ---: | ---: | ---: |
+| Wins / losses / time limits | 3 / 3 / 26 | 1 / 1 / 30 | |
+| Reached Bronze | 28 | 28 | 0 |
+| Reached Dark | 23 | 26 | +3 |
+| Reached Middle | 17 | 16 | −1 |
+| Land citizens lost | 3,645 | 2,726 | −919 |
+| Land combat deaths within 12 tiles of town | 828 | 436 | −392 |
+| Boats lost | 371 | 283 | −88 |
+| Buildings lost | 1,965 | 1,565 | −400 |
+| Military lost | 6,021 | 6,261 | +240 |
+| Land citizens remaining | 6,145 | 6,822 | +677 |
+| Assigned to gather, including boats | 5,656 | 5,964 | +308 |
+| Military units remaining | 1,414 | 1,634 | +220 |
+| Army strength remaining | 15,698,817 | 12,355,527 | −3,343,290 |
+| Food gathered | 1,338,832 | 1,326,896 | −11,936 |
+| Wood gathered | 1,540,341 | 1,588,281 | +47,940 |
+| Gold and iron gathered | 682,747 | 716,119 | +33,372 |
+| Total gathered | 3,745,142 | 3,819,438 | +74,296 |
+| Military losses at resource cost | 467,120 | 484,175 | +17,055 |
+| Worker losses at resource cost | 200,800 | 150,450 | −50,350 |
+| Military exchange | 0 | −5,625 | −5,625 |
+| Net advantage | 0 | +70,820 | +70,820 |
+
+On the 26 seats reaching Bronze in both versions, 15 advanced
+earlier, ten later and one at the same time. The median change
+was 12.1 seconds earlier. The time limit replaced a control win
+and a control loss on both 466 and 468. The only remaining
+decided games were on 463. There is no evidence here for an
+improved win rate.
+
+Land losses fell on nine maps and rose on six, combining both
+seats. Removing the largest improvement, 462, still leaves 655
+fewer deaths. Across the 30 changed comparisons combat deaths
+had fallen by 78 after 40 minutes from the first different tick
+and by 932 at the common cutoffs. The late difference cannot
+be credited directly to individual worker orders. Fewer than
+30 land workers remained in four control seats and one test
+seat. Four seats in each version finished with fewer than five
+military units.
+
+The army-strength decline concentrates on 467. In seat two the
+control ended in epoch 6 with 66 military units and 2,289,740
+strength. The challenger ended in epoch 5 with eight units and
+37,950 strength. It was holding an epoch reserve of 2,178 iron
+with 1,705 in stock. It had 100 idle workers, and 14 of 36
+workers near a fight had just withdrawn at 8,950.142 seconds.
+Removing both seats on 467 reduces the overall strength decline
+from 21.3% to 7.3%. Removing the largest gain in net advantage,
+461, changes the total from +70,820 to −4,533. Keep the job
+correction for its direct effect on farm orders and watch army
+recovery independently.
+
+### Shortages and actual orders
+
+* [Farm assignments](classic_supply_assignments.csv) use
+  [the same rule for surviving fields](CLASSIC_FARM_JOBS.md#counting-surviving-farms)
+  in every seat. Orders to gather fell from 6,622 to 5,162,
+  explicit stops from 1,286 to 72, and switches to another
+  field in the same update from 500 to zero. The controls had
+  312 switches after 19.5–21.5 seconds. Militia interruptions
+  fell from 1,378 to 1,199. Later danger recalls fell from
+  905 to 808.
+* [Low-food samples](#counting-shortages) below 50 fell from
+  910 to 714, improving on 12 maps, worsening on three. The
+  two-to-one wood imbalance fell from 230 to 156 and the
+  four-to-one imbalance from 59 to 33. Removing 462 leaves
+  only four fewer four-to-one observations. Samples include
+  consecutive observations of the same shortage.
+* The [decision counts](classic_supply_decisions.csv) cover
+  the challenger only. Of 359 positive plantings, 109 could be
+  [isolated](#did-a-new-granary-open-usable-fields). At the next
+  check 26 of these had no open plots, including 23 attributed
+  entirely to enemy proximity. This excludes fields completed
+  or destroyed before the next check.
+* Both logged local mine exceptions led to delivery, with 90
+  credited before the next order and no recorded hits on those
+  trips. The deposit-based count of switches from metal to wood
+  from the first Copper sample increased from 179 to 189. With
+  at least 300 wood and less than 200 of the relevant metal it
+  rose from 37 to 44. This remains an open problem.
+* The challenger logged 231 [fallback tree orders](#which-miners-switched-to-wood)
+  with an accepted stop on a metal miner. In 41 cases wood was
+  more than one over target. A builder was last on the wood
+  list in all 41. Only three of those also had 300 or more
+  wood, under 150 food and under 200 of the metal. Two occurred
+  in Stone on 461 and one in Copper on 462. The marker works
+  without waiting for a deposit and includes the early game.
+
+The current release build on `e94c1bfb57` with the scripts at
+`9fce4d05ec` repeated both 900-second Medium openings on seeds
+2 and 3 with identical traces. With the player settings on
+1323416794 it reproduced 1,158 and 632 ticks after saves near
+4,470 and 4,920 seconds through 5,460 seconds. Classic played
+both sides. The human's orders were absent. Seat two had no
+four-to-one imbalance in its 88 eligible samples.

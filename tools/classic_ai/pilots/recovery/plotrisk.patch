@@ -1,0 +1,28 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -591,4 +591,25 @@
+     end
+     if plots then
++        if view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch then
++            local farm = memory.civ and memory.civ.farm_type or C.farm
++            local size = (ai.class(farm) or {}).size or 0
++            local recent, enemy = 0, 0
++            if size > 0 and size <= 4 then
++                for i = -1, 1 do
++                    for j = -1, 1 do
++                        if i ~= 0 or j ~= 0 then
++                            local px, py = x + i * size, y + j * size
++                            if R.danger_at(memory, px, py) then
++                                recent = recent + 1
++                            elseif R.enemy_near(px, py) then
++                                enemy = enemy + 1
++                            end
++                        end
++                    end
++                end
++                print(string.format("classic_lua granary.check x=%d y=%d plots=%d size=%d center=%d recent=%d enemy=%d",
++                    x,y,plots,size,R.enemy_near(x,y) and 1 or 0,recent,enemy))
++            end
++        end
+         print(string.format("classic_lua granary.site x=%d y=%d plots=%d%s", x, y, plots, detail))
+     end

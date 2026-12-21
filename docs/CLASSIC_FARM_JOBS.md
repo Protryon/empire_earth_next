@@ -312,3 +312,91 @@ land workers. It lost food in both windows, by 108 and 486. We
 kept the existing reassignment policy. For the next human game,
 use `worker_orders.py --transfers` to distinguish these mechanisms
 from [active warnings on the mines](CLASSIC_GAME_3.md#where-the-miners-went).
+
+## When a builder is last on the wood list
+
+The [placement trials](classic_placement_trials.csv) used the
+[placement schedule](../tools/classic_ai/pilots/recovery/placement.txt)
+and [verified replays](CLASSIC_SUPPLY_TESTS.md#saved-positions-and-replays).
+All start with `homejobs` in the tested seat and the regular
+opponent. Changes below are relative to those controls, from
+the same four Copper or later saves on 452, 456, 462 and 465.
+
+* `woodsearch` steps past builders at the end of an overfull
+  wood list before considering a switch from a mine. It can
+  still interrupt three woodcutters for a single opening.
+* `woodquota` limits that pass to the total unmet job count.
+  On 462 at 2,955.664 seconds there were 28 workers on food
+  against a target of 29. `woodsearch` stopped three workers,
+  sending two straight back to a tree. `woodquota` stopped one.
+* `woodstay` rechecked `steward` on 452 and 462. It keeps active
+  miners under 200 metal with at least 20 on wood and ten over
+  the target. Only 452 changed, losing 573 food and 75 metal.
+  The 22 wood workers on 462 were only seven over target.
+* The 461 window ended in Stone. It matched the original game
+  through all 1,163 loaded ticks with `woodsearch` and `woodstay`.
+  `plotjobs` adds the field trace to `homejobs`. It matched
+  all 3,416 ticks over 461, 462 and 452.
+
+| Policy | Land workers lost | Military lost | Land workers remaining | Food | Metal | Total gathered | Military exchange | Net advantage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `woodsearch` | −6 | −3 | −28 | +854 | −213 | +320 | −1,675 | −12 |
+| `woodquota` | −8 | +1 | −35 | +388 | +285 | +1,789 | −1,360 | 0 |
+
+On 456 both changes left 67 land workers against 106 in the
+control. That gap included only one additional death. The
+[epoch reserve](../data/ai/classic_lua/units.lua) took effect.
+At 4,440 seconds the changed AI had 2,669 food, 641 gold,
+1,111 iron and `adv=true`. The control had 59 food and
+`adv=false`. Through 4,500 seconds, 43 citizen training orders
+were accepted in the control and six with `woodsearch`. The
+number of orders need not equal the number of citizens trained.
+
+## Looking for farmland the workers will use
+
+The current [placement search](../crates/ee_sim/src/ai/units_bind.rs)
+checks the threat layer **at the Granary center** and counts
+physical plots. The [economy](../data/ai/classic_lua/resource.lua)
+checks danger zones and the armed enemy search at each field.
+The two decisions can disagree before anyone starts construction.
+
+The `plotrisk` diagnostic checked the eight positions in a
+[Granary ring](../crates/ee_sim/src/units/uc_create.rs) at the
+time of the decision. On seven selected saves it matched every
+control tick. Of 26 checks with a matching accepted order and
+planting, ten had enemies or recent warnings at **all eight
+positions**. Ten had none. Six had two to five such positions.
+A count over all eight positions includes physically blocked
+slots when fewer than eight fields will fit. The seven saves
+were selected for likely problems. These counts do not estimate
+the fraction of bad Granaries in ordinary play.
+
+All changes below leave the original site in place when no
+better option is found. Each alternative requires a clear
+center and at least four usable plots even if every dangerous
+position would otherwise have been buildable. The programs
+try replacements only if the center itself is near an enemy.
+
+* On 462, `innerplot` tried a closer, tighter layout and then
+  searched the inner area in reverse. Both options still had
+  eight positions under threat. `farplot` tried beyond the
+  inner area, first with the normal margin, then from the
+  outside in without the extra margin. It gained 969 food and
+  lost 171 metal. Both changes required eight blocked positions.
+  See the [actual food deliveries](CLASSIC_SUPPLY.md#did-anyone-deliver-food-to-it).
+* `flexplot` tried the same outer search with five or more
+  positions blocked. It changed two of the other six windows.
+  `settledplot` tried up to three existing built drop sites
+  outside the immediate town center, on the same land, within
+  the claim and clear of current danger. It changed four of
+  the seven windows.
+
+| Policy | Saves | Land workers lost | Military lost | Food | Metal | Total gathered | Military exchange | Net advantage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `flexplot` | 6 | −1 | −1 | +345 | −501 | −719 | +180 | −279 |
+| `settledplot` | 7 | −10 | −10 | +1,517 | −279 | −2,575 | +780 | −1,406 |
+
+The changes in food with `settledplot` were +216 on 452, +60 on
+456, +290 on 457 and +951 on 462. On 457 overall collection
+fell by 1,915 and army strength fell by 10,023 despite 11 fewer
+military losses. More food alone is an incomplete test.

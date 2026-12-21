@@ -1,0 +1,43 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -607,7 +607,7 @@
+             end
+             if size > 0 and size <= 4 and blocked(x, y) >= 5 then
+-                local function check(name, lo, hi, margin, far)
++                local function check(ox, oy, name, lo, hi, margin, far)
+                     if hi < lo or require("lib.groups").over_share(700) then return false end
+-                    local sx, sy, n = R.find_site(C.granary, tx, ty, {
++                    local sx, sy, n = R.find_site(C.granary, ox, oy, {
+                         min=lo, max=hi, margin=margin, safe=true, farms=true, far=far,
+                     })
+@@ -616,5 +616,6 @@
+                     print(string.format("classic_lua granary.option old=%d,%d plots=%d mode=%s alt=%d,%d n=%d unsafe=%d",
+                         x, y, plots, name, sx, sy, n, unsafe))
+-                    if n - unsafe >= 4 and not R.danger_at(memory, sx, sy) and not R.enemy_near(sx, sy)
++                    if n - unsafe >= 4 and d2(tx,ty,sx,sy) <= claim*claim and ai.reach(tx,ty,sx,sy)
++                            and not R.danger_at(memory, sx, sy) and not R.enemy_near(sx, sy)
+                             and not M.stalled_site(view, memory, C.granary, sx, sy) then
+                         x, y, plots = sx, sy, n
+@@ -623,7 +624,19 @@
+                     return false
+                 end
+-                local dist = math.max(math.abs(tx - x), math.abs(ty - y))
+-                if not check("outer", near + 1, limit, true, false) then
+-                    check("edge", near + 1, limit, false, true)
++                local centres = {}
++                for _, d in ipairs(R.drops(false)) do
++                    local dist = d2(tx,ty,d.x,d.y)
++                    if d.built and dist >= 36 and dist <= claim*claim and not R.danger_at(memory,d.x,d.y)
++                            and not R.enemy_near(d.x,d.y) and ai.reach(tx,ty,d.x,d.y) then
++                        centres[#centres + 1] = {x=d.x,y=d.y,id=d.id,dist=dist}
++                    end
++                end
++                table.sort(centres, function(a,b)
++                    if a.dist ~= b.dist then return a.dist < b.dist end
++                    return a.id < b.id
++                end)
++                for i = 1, math.min(#centres, 3) do
++                    local p = centres[i]
++                    if check(p.x,p.y,"settled",3,9,true,false) then break end
+                 end
+             end
