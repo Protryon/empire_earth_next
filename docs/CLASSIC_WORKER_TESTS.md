@@ -497,6 +497,16 @@ uncovered samples from town before and after the placement, with
 −1 for an unknown path. The observer uses the actual radius of each
 existing armed tower and the candidate class radius for the new one.
 
+For new position reports, [local_bank.py](../tools/classic_ai/local_bank.py)
+counts `cp building.lost` at the actual removal time, including
+unfinished structures, both farm types and both Granary types.
+Older logs have only `next.event kind=unit_lost`. These arrive
+in batches at the next AI update. A notification may arrive after
+a save for a loss before the save, or after a cutoff for a loss
+inside the window. Use one source per seat. Leave the breakdown
+blank if it disagrees with the game's total. An explicit zero
+total means there were no losses to classify.
+
 For the [farm damage table](classic_farm_damage.csv), rerun both
 policies using a build that includes `33962617ba` and pass
 `--through-ms` with the common `last_sample_ms` to `territory.py`.

@@ -24,6 +24,7 @@ POLICIES = ("control", "candidate")
 TRACE = re.compile(r"EE-AI (\d+) p([12]) (.*)")
 DISTANCE_BANDS = duel.game_log.DISTANCE_BANDS
 UNIT_LOST = re.compile(r"(?:next|-) next\.event kind=unit_lost cls=(\d+) n=(\d+)\b")
+BUILDING_LOST = re.compile(r"cp building\.lost .*?\bcls=(\d+)\b")
 BUILDING_LOSSES = ("lost_farms", "lost_granaries", "lost_settlements", "lost_temples", "lost_other_buildings")
 COPPER_COUNTS = ("copper_plus_samples", "no_strength_samples", "no_workers_samples",
                  "low_metal_samples", "no_strength_low_metal_samples")
@@ -58,7 +59,8 @@ def building_classes():
     """Map the trace's object row to a loss column, including unfinished foundations."""
     # ee_sim::world::game_log::Kind::building and units::kinds (land buildings and fortresses).
     categories = {2, 0x13, 0x15, 0x18, 0x19, 0x1d, 0x1e, 0x20}
-    names = {"b_farm": "lost_farms", "b_robotic_farm": "lost_farms", "b_granary": "lost_granaries",
+    names = {"b_farm": "lost_farms", "b_robotic_farm": "lost_farms",
+             "b_granary": "lost_granaries", "b_granary_improved": "lost_granaries",
              "b_settlement": "lost_settlements", "b_temple": "lost_temples"}
     with exchange.TREE.with_name("dbobjects.csv").open() as stream:
         rows = csv.DictReader(line for line in stream if not line.startswith("#"))
@@ -85,6 +87,8 @@ def events(path, end, samples, prices):
     """Use the exact EE-GAME sample time for orders, deposits and replacement costs."""
     sides = {1: Counter(), 2: Counter()}
     iron_sites = {1: Counter(), 2: Counter()}
+    removed = {1: Counter(), 2: Counter()}
+    notified = {1: Counter(), 2: Counter()}
     for line in duel.game_log.path_lines(path):
         if not (event := TRACE.match(line)) or int(event[1]) > end:
             continue
@@ -113,9 +117,12 @@ def events(path, end, samples, prices):
         elif train := TRAIN.match(msg):
             if key := opening_orders().get(int(train[1])):
                 side.setdefault(key, int(event[1]))
+        elif building := BUILDING_LOST.match(msg):
+            if key := building_classes().get(int(building[1])):
+                removed[player][key] += 1
         elif lost := UNIT_LOST.match(msg):
             if key := building_classes().get(int(lost[1])):
-                side[key] += int(lost[2])
+                notified[player][key] += int(lost[2])
         elif death := exchange.DEATH.match(msg):
             name = death[1]
             exchange.charge(side, name, prices)
@@ -132,6 +139,11 @@ def events(path, end, samples, prices):
             elif name != "pathpoint":
                 side["lost_army"] += 1
     for i, side in sides.items():
+        # Lua can receive a pre-save loss after loading, or hear about a
+        # removal after the scoring cutoff. Prefer the removal timestamp.
+        # Older logs have only the batched notifications.
+        if samples[i]["lost_buildings"]:
+            side.update(removed[i] or notified[i])
         # Don't treat an order with missing coordinates as a unique site.
         sites = iron_sites[i]
         if sum(sites.values()) == side["iron_storage_orders"]:
@@ -220,8 +232,7 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
             data[prefix + key] = side[key]
         for key in DISTANCE_BANDS:
             data[prefix + key] = side[key]
-        # The AI receives loss notifications on its next update, which can
-        # fall outside this window. Never turn a partial breakdown into zeros.
+        # Never turn a partial breakdown into zeros.
         complete = sum(side[key] for key in BUILDING_LOSSES) == samples[i]["lost_buildings"]
         for key in BUILDING_LOSSES:
             data[prefix + key] = side[key] if complete else None
