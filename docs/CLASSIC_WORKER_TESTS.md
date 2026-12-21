@@ -466,3 +466,42 @@ fight diagnostic on 336 for scoring. The same-endpoint rule for
 the short trials applies here. The archive digest identifies each
 original checkpoint. The verification checks the game itself against
 the uninterrupted run made with the same software.
+
+## Starting both sides from Prehistoric
+
+For [the patrol openings](classic_patrol_openings.csv) use 329 and
+332 with the setup above. Keep `105baf42b0` and change the overlay
+before starting. Use `land_patrol` on its own, then with
+`outpost_trial`, and play to 9,000 seconds. The `equal_ticks`
+column counts consecutive matching communication ticks against the
+original uninterrupted control. The control column gives the number
+of ticks available. When comparing to an uninterrupted game with a
+save request, remove the input counter from the checksum as in
+`copper.compare`.
+
+To score a full bank, let `variant` point to a directory of Classic
+modules built in the same way as in `run_worker_trial`. In a fresh
+shell after the setup, the following example applies both patches.
+Keep each comparison in its own directory. The runner validates the
+opponent, both civilizations, starting towns and map settings.
+
+```bash
+mkdir "$trial/patrol"
+cp -R "$base" "$trial/patrol/classic_lua"
+(cd "$trial/patrol" && git apply "$patches/outpost_trial.patch" "$patches/land_patrol.patch")
+variant="$trial/patrol/classic_lua"
+bank="$trial/opening-patrol"
+python3 -I "$scripts/local_bank.py" "$bank" --exe "$exe" --seeds 329 332 \
+    --seconds 9000 --random-civ --incumbent "$opponent" --control "$base" \
+    --candidate "$variant"
+python3 -I tools/classic_ai/territory_rows.py --bank outpost_patrol "$bank" \
+    --seeds 329 332 > "$trial/opening-patrol.csv"
+```
+
+This last command uses the current reporting code. It checks the
+actual sample times and recalculates the two players' scores at the
+common cutoff. `cap_` and `enemy_cap_` give the last regular sample
+of any game reaching its own time limit. They stay empty on a win
+or loss. The final result and epoch timestamps cover the complete
+game, so use `epoch` at the shared sample to count towns reaching
+Bronze by the cutoff.

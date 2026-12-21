@@ -1,4 +1,4 @@
-"""Collect matched local_trial.py games from the perspective of the changed Classic seat."""
+"""Compare Classic territory and worker losses in matched replays or full local duels."""
 import argparse
 import csv
 import json
@@ -8,6 +8,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import recovery
 import game_log
+import local_bank
 
 
 COLUMNS = """
@@ -96,12 +97,45 @@ def collect(trials):
     return [records[key] for key in sorted(records)]
 
 
+def full_games(label, root, seeds):
+    """Score the local player through the common cutoff and retain both actual outcomes."""
+    if not label or label == "control":
+        raise ValueError("choose a distinct name for the changed policy")
+    if len(set(seeds)) != len(seeds):
+        raise ValueError("duplicate seed")
+    prices = local_bank.exchange.prices()
+    rows = []
+    for seed in seeds:
+        base, trial = local_bank.paired(root, seed, prices)
+        if any(base[key] != trial[key] for key in ("first_sample_ms", "last_sample_ms")):
+            raise ValueError(f"mismatched sample times on seed {seed}")
+        for row, name in ((base, "control"), (trial, label)):
+            log = root / str(seed) / row["policy"] / "game.log"
+            record = describe(row, log, 1, name)
+            # The other game can continue long after the first defeat.
+            # Keep its final state separate from the matched sample.
+            for key, value in row.items():
+                if key.startswith(("cap_", "enemy_cap_")) or key in (
+                    "civ", "enemy_civ", "enemy_epoch", "land_off_map", "copper_ms", "dark_ms", "middle_ms",
+                    "enemy_bronze_ms", "enemy_dark_ms", "enemy_middle_ms",
+                ):
+                    record[key] = value
+            rows.append(record)
+    return rows
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--trial", action="append", nargs=2, metavar=("LABEL", "FOLDER"), required=True,
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--trial", action="append", nargs=2, metavar=("LABEL", "FOLDER"),
                         help="label and local_trial.py result directory, repeat for each comparison")
+    source.add_argument("--bank", nargs=2, metavar=("LABEL", "FOLDER"),
+                        help="label and local_bank.py directory containing full paired games")
+    parser.add_argument("--seeds", type=int, nargs="+", help="seeds to score with --bank")
     args = parser.parse_args()
-    rows = collect(args.trial)
+    if bool(args.bank) != bool(args.seeds):
+        parser.error("use --bank and --seeds together")
+    rows = full_games(args.bank[0], Path(args.bank[1]), args.seeds) if args.bank else collect(args.trial)
     writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

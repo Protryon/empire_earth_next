@@ -161,6 +161,7 @@ def row(folder, seed, policy, until, prices):
     fields = []
     _, players, series, epochs = duel.read(folder / "game.log", fields=fields)
     result = position(folder, seed, policy, until, prices, players, series, epochs)
+    result.update(first_sample_ms=series[1][0]["ms"], last_sample_ms=series[1][until]["ms"])
     # A town can collapse after its paired game ends. Record the last
     # regular sample on timeouts without shifting the shared cutoff.
     cap = max(series[1]) if result["result"] == "cap" else None

@@ -9,6 +9,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import forage_probe as forage
 import local_bank as bank
+import territory_rows
 from local_duel_tests import example
 
 
@@ -54,6 +55,25 @@ class LocalBankTests(unittest.TestCase):
             self.assertEqual((row["military_exchange"], row["net_advantage"]), (92, -38))
             for name in bank.COPPER_COUNTS:
                 self.assertEqual((row[name], row["enemy_" + name]), (0, 0))
+
+    def test_worker_report_preserves_common_sample_and_end_of_longer_game(self):
+        with patch.object(bank.exchange, "prices", return_value=self.prices):
+            base, trial = territory_rows.full_games("new", self.root, [7])
+        self.assertEqual((base["policy"], trial["policy"]), ("control", "new"))
+        self.assertEqual((base["result"], trial["result"]), ("cap", "win"))
+        self.assertEqual((base["cap_sample_ms"], trial["cap_sample_ms"]), (60032, None))
+        for row in (base, trial):
+            self.assertEqual((row["first_sample_ms"], row["last_sample_ms"]), (56, 30000))
+            self.assertEqual((row["lost_land"], row["peak60"], row["gathered"]), (2, 0, 30))
+
+    def test_worker_report_rejects_different_ticks_in_same_interval(self):
+        log = self.trial / "game.log"
+        log.write_text(log.read_text().replace("EE-GAME 30000 ", "EE-GAME 30010 "))
+        with patch.object(bank.exchange, "prices", return_value=self.prices):
+            with self.assertRaisesRegex(ValueError, "sample times"):
+                territory_rows.full_games("new", self.root, [7])
+            with self.assertRaisesRegex(ValueError, "duplicate seed"):
+                territory_rows.full_games("new", self.root, [7, 7])
 
     def test_building_losses_reconcile_with_each_seat_at_the_shared_sample(self):
         log = self.trial / "game.log"
