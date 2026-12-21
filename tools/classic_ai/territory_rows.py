@@ -68,7 +68,80 @@ def withdrawal_counts(log, seat, samples, end):
     return result
 
 
-def describe(row, log, seat, label, *, withdrawals=False):
+def metal_counts(lines, seat, end):
+    """Track raid objectives and confirmed tower losses through the common sample."""
+    targets, destroyed = {}, set()
+    raids = guarded = orders = holds = crew = 0
+    attacks = siege = ships = retreats = losses = 0
+    first = None
+    miners = {seat: 0, 3 - seat: 0}
+    for line in lines:
+        if not ("classic_lua metal." in line or "death unit=citizen " in line
+                or "building.lost unit=b_guard_tower_" in line):
+            continue
+        event = worker_orders.EVENT.match(line)
+        if not event:
+            continue
+        ms, player, verb, body = int(event[1]), int(event[2]), event[4], event[5]
+        if ms > end or player not in miners:
+            continue
+        if match := game_log.CITIZEN_DEATH.match(line):
+            # The job at contact can differ from the last order before death.
+            if (int(match[3]) == 3 - player and not game_log.off_map_citizen(line)
+                    and game_log.kv(body).get("doing") in ("gold", "iron")):
+                miners[player] += 1
+        elif player == seat and verb == "next.print" and body.startswith("classic_lua metal."):
+            action = body.split()[1]
+            fields = game_log.kv(body)
+            if action == "metal.send":
+                raids += 1
+                if first is None:
+                    first = ms
+                guarded += int(fields.get("tower", 0)) > 0
+            elif action == "metal.engage":
+                attacks += 1
+                siege += int(fields.get("siege", 0)) > 0
+                ships += int(fields.get("ship", 0)) > 0
+                tower = int(fields["tower"])
+                targets.setdefault(tower, tower)
+            elif action == "metal.replace":
+                # An epoch upgrade may give an engaged tower a new ID.
+                old = int(fields["old"])
+                if old in targets:
+                    targets[int(fields["new"])] = targets[old]
+            elif action in ("metal.abort", "metal.lost"):
+                retreats += 1
+            elif action == "metal.order":
+                orders += 1
+            elif action == "metal.hold":
+                holds += 1
+            elif action == "metal.work":
+                crew += 1
+        elif player != seat and verb == "building.lost" and body.startswith("unit=b_guard_tower_"):
+            # Lost sight, an upgrade and a demolished foundation do not count.
+            f = game_log.kv(body)
+            if f.get("built") == "1" and f.get("last_owner") == str(seat):
+                losses += 1
+                tower = int(f["id"])
+                if tower in targets:
+                    destroyed.add(targets[tower])
+    return dict(metal_raids=raids, first_metal_ms=first, guarded_raids=guarded, siege_orders=orders,
+                tower_attacks=attacks, with_siege=siege, with_ship=ships, assaults_abandoned=retreats,
+                distinct_targets=len(set(targets.values())), targets_destroyed=len(destroyed),
+                enemy_towers_destroyed=losses, mine_guards=holds, crew_orders=crew,
+                lost_miners=miners[seat], enemy_lost_miners=miners[3 - seat])
+
+
+def metal_summary(values, log, seat, end):
+    result = metal_counts(game_log.path_lines(log), seat, end)
+    for prefix in ("", "enemy_"):
+        for key in ("gold", "iron", "low_metal_samples", "copper_plus_samples"):
+            result[prefix + key] = values[prefix + key]
+        result[prefix + "metal"] = sum(int(values[prefix + key]) for key in ("gold", "iron"))
+    return result
+
+
+def describe(row, log, seat, label, *, withdrawals=False, metal=False):
     values = orient(row, seat)
     record = {key: values[key] for key in COLUMNS}
     record["policy"] = label
@@ -99,6 +172,8 @@ def describe(row, log, seat, label, *, withdrawals=False):
                   first_ms=follow["peak"]["first_ms"], last_ms=follow["peak"]["last_ms"])
     record.update({key: follow.get("recovery", {}).get(key) for key in RECOVERY})
     record.update(peak30=losses["peaks"]["30s"]["total"], peak60=follow["peak"]["total"], moving=losses["moving"])
+    if metal:
+        record.update(metal_summary(values, log, seat, end))
     if withdrawals:
         record.update(withdrawal_counts(log, seat, samples[seat], end))
     if "cap_sample_ms" in values:
@@ -123,7 +198,7 @@ def control_folder(config):
     return matches[0]
 
 
-def collect(trials, *, withdrawals=False):
+def collect(trials, *, withdrawals=False, metal=False):
     records = {}
     for label, folder in trials:
         if not label or label == "control":
@@ -137,12 +212,12 @@ def collect(trials, *, withdrawals=False):
                 base[key] != trial[key] for key in ("seed", "first_sample_ms", "last_sample_ms")):
             raise ValueError(f"unpaired positions in {folder}")
         pair = int(base["seed"]), int(base["last_sample_ms"])
-        original = describe(base, control_folder(config) / "game.log", seat, "control", withdrawals=withdrawals)
+        original = describe(base, control_folder(config) / "game.log", seat, "control", withdrawals=withdrawals, metal=metal)
         if records.setdefault((*pair, ""), original) != original:
             raise ValueError(f"different controls for {pair}")
         if (*pair, label) in records:
             raise ValueError(f"duplicate {label} for {pair}")
-        records[(*pair, label)] = describe(trial, folder / "game.log", seat, label, withdrawals=withdrawals)
+        records[(*pair, label)] = describe(trial, folder / "game.log", seat, label, withdrawals=withdrawals, metal=metal)
     return [records[key] for key in sorted(records)]
 
 
@@ -153,7 +228,7 @@ def modules(folder, seat):
     return {k.removeprefix(prefix): v for k, v in hashes.items() if k.startswith(prefix)}
 
 
-def full_games(banks, seeds, swaps=(), *, withdrawals=False):
+def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False):
     """Use one cutoff per seed across all policies, even if one loses early."""
     roots = {label: Path(root) for label, root in banks}
     other = {label: Path(root) for label, root in swaps}
@@ -199,7 +274,7 @@ def full_games(banks, seeds, swaps=(), *, withdrawals=False):
                 positions[2][label] = (reverse, second)
         for seat, pairs in positions.items():
             for name, (row, folder) in pairs.items():
-                rows.append(describe(row, folder / "game.log", seat, name, withdrawals=withdrawals))
+                rows.append(describe(row, folder / "game.log", seat, name, withdrawals=withdrawals, metal=metal))
     return rows
 
 
@@ -214,13 +289,14 @@ if __name__ == "__main__":
                         help="one folder of local_duel.py --candidate-seat 2 games by seed for each bank")
     parser.add_argument("--seeds", type=int, nargs="+", help="seeds to score with --bank")
     parser.add_argument("--withdrawals", action="store_true", help="include worker recalls and low gathering samples")
+    parser.add_argument("--metal", action="store_true", help="include mining losses, metal income and tower attacks")
     args = parser.parse_args()
     if bool(args.bank) != bool(args.seeds) or (args.swap and not args.bank):
         parser.error("use --bank and --seeds together, optionally with --swap")
     if args.bank:
-        rows = full_games(args.bank, args.seeds, args.swap, withdrawals=args.withdrawals)
+        rows = full_games(args.bank, args.seeds, args.swap, withdrawals=args.withdrawals, metal=args.metal)
     else:
-        rows = collect(args.trial, withdrawals=args.withdrawals)
+        rows = collect(args.trial, withdrawals=args.withdrawals, metal=args.metal)
     writer = csv.DictWriter(sys.stdout, fieldnames=list(rows[0]), lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

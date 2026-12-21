@@ -62,6 +62,63 @@ class TerritoryRowTests(unittest.TestCase):
         early = report.withdrawal_counts(path, 2, samples, 100)
         self.assertEqual((early["quick_recall"], early["recent_hit"], early["unidentified_selections"]), (1, 0, 0))
 
+    def test_tower_must_be_engaged_and_destroyed_by_the_tested_side(self):
+        events = [
+            "EE-AI 1 p2 next next.print classic_lua metal.send patch=33 tower=15",
+            "EE-AI 2 p2 next next.print classic_lua metal.order class=inf02_sampson",
+            "EE-AI 3 p2 next next.print classic_lua metal.engage patch=33 tower=15 siege=1",
+            "EE-AI 4 p2 next next.print classic_lua metal.replace old=15 new=16",
+            "EE-AI 5 p2 next next.print classic_lua metal.lost patch=33 tower=16",
+            "EE-AI 6 p2 next next.print classic_lua metal.clear patch=33 tower=16",
+            "EE-AI 7 p1 cp building.lost unit=b_guard_tower_copper id=15 built=1 last_owner=0",
+            "EE-AI 8 p1 cp building.lost unit=b_guard_tower_copper id=18 built=0 last_owner=2",
+            "EE-AI 9 p2 next next.print classic_lua metal.engage patch=33 tower=16 siege=0 ship=21",
+            "EE-AI 10 p1 cp building.lost unit=b_guard_tower_copper id=16 built=1 last_owner=2",
+            "EE-AI 11 p1 cp building.lost unit=b_guard_tower_paleo id=19 built=1 last_owner=2",
+            "EE-AI 12 p1 next next.print classic_lua metal.send patch=44",
+            "EE-AI 13 p2 cp building.lost unit=b_guard_tower_copper id=22 built=1 last_owner=1",
+        ]
+        early = report.metal_counts(events, 2, 9)
+        self.assertEqual((early["targets_destroyed"], early["enemy_towers_destroyed"]), (0, 0))
+        result = report.metal_counts(events, 2, 13)
+        self.assertEqual((result["metal_raids"], result["guarded_raids"], result["first_metal_ms"]), (1, 1, 1))
+        self.assertEqual((result["tower_attacks"], result["with_siege"], result["with_ship"]), (2, 1, 1))
+        self.assertEqual((result["siege_orders"], result["assaults_abandoned"]), (1, 1))
+        self.assertEqual((result["distinct_targets"], result["targets_destroyed"]), (1, 1))
+        self.assertEqual(result["enemy_towers_destroyed"], 2)
+        other = report.metal_counts(events, 1, 13)
+        self.assertEqual((other["metal_raids"], other["guarded_raids"], other["enemy_towers_destroyed"]), (1, 0, 1))
+        self.assertEqual((other["tower_attacks"], other["targets_destroyed"]), (0, 0))
+
+    def test_miner_jobs_at_contact_and_crew_orders(self):
+        events = [
+            "EE-AI 1 p2 next next.death unit=citizen x=4 y=7 killer=1:archer:s doing=gold now=move",
+            "EE-AI 2 p1 cp unit.death unit=citizen x=8 y=7 killer=2:spear:s doing=iron now=move",
+            "EE-AI 3 p1 next next.death unit=citizen x=-10000 y=-10000 killer=2:spear:s doing=iron",
+            "EE-AI 4 p1 cp unit.death unit=citizen x=4 y=7 killer=2:spear:s doing=stone",
+            "EE-AI 5 p1 cp unit.death unit=citizen x=4 y=7 killer=0:wolf:a doing=gold",
+            "EE-AI 6 p2 - next.print classic_lua metal.hold patch=22 n=5",
+            "EE-AI 7 p2 - next.print classic_lua metal.work patch=22 id=52",
+            "EE-AI 8 p2 - next.print classic_lua metal.work patch=22 id=53",
+            "EE-AI 9 p1 cp unit.death unit=citizen x=8 y=7 killer=2:spear:s doing=iron",
+        ]
+        result = report.metal_counts(events, 2, 7)
+        self.assertEqual((result["lost_miners"], result["enemy_lost_miners"]), (1, 1))
+        self.assertEqual((result["mine_guards"], result["crew_orders"]), (1, 1))
+        self.assertIsNone(result["first_metal_ms"])
+        result = report.metal_counts(events, 1, 9)
+        self.assertEqual((result["lost_miners"], result["enemy_lost_miners"]), (2, 1))
+        self.assertEqual((result["mine_guards"], result["crew_orders"]), (0, 0))
+
+    def test_metal_totals_follow_seat_and_are_opt_in(self):
+        values = dict(gold="30", iron="4", low_metal_samples=0, copper_plus_samples=4,
+                      enemy_gold="9", enemy_iron="13", enemy_low_metal_samples=1, enemy_copper_plus_samples=6,
+                      result="cap", military_exchange=0, net_advantage=0)
+        result = report.metal_summary(report.orient(values, 2), self.folder / "game.log", 2, 30000)
+        self.assertEqual((result["metal"], result["enemy_metal"]), (22, 34))
+        self.assertEqual((result["low_metal_samples"], result["enemy_copper_plus_samples"]), (1, 4))
+        self.assertNotIn("metal", report.collect([("a", self.folder)])[0])
+
     def test_reversed_seat_inverts_exchange_and_outcome(self):
         row = dict(result="win", workers="30", enemy_workers="45", military_exchange="10", net_advantage="-20")
         changed = report.orient(row, 2)
