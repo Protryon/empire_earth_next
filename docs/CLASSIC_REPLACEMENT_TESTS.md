@@ -196,3 +196,93 @@ outcome and age timestamps still describe the complete game.
 Use `epoch` to count advances achieved inside each comparison window.
 The two uninterrupted traces should first diverge after the original
 checkpoint. Check the original epoch timestamps through Copper as well.
+
+## A reload during the Copper transition
+
+In the original sixteen games, fifteen unchanged replays matched all
+85,281 remaining communication ticks. On seed 316 we requested a save at
+3,115,494 ms. It loaded at 3,115,642 ms, one communication tick before
+the first player reached Copper at 3,116,494 ms. The first 1,416 resumed
+ticks matched. The checks for random state, units and the simulation
+checksum first differed at 4,322,426 ms.
+
+The failing replay finished at 7,226,006 ms, while the uninterrupted
+game ran to 7,920,266 ms. Both declared the same winner. Reloading
+saves taken at 3,800,000, 4,200,000 or 4,319,000 ms reproduced the shot
+and all 3,892 random draws recorded around it.
+
+### Why a shot changed twenty minutes later
+
+The five upgraded guard towers of the first player had no placed
+collision models immediately after the early reload and age change.
+At 4,321,685 ms a citizen hunting an animal fired a projectile. The
+shot hit one of the towers at 4,322,312 ms in the uninterrupted game. It
+had the same path in the failing replay up to that point. Without
+the collision it kept flying. Subsequent draws went to different units.
+
+The preload thread had already reserved the graphic for the new class.
+It finishes loading the batch after releasing the simulation writer.
+In that interval a second use of the class could proceed immediately.
+The unit read an empty animation slot and kept it for the rest of
+that placement. Adding stack traces at the load site was enough to
+change the result.
+
+In `9f5b64d4df` the reader waits for the pending row before locking
+its model data. A reader inside its own preload batch completes just
+that row. Neither path adds a media reference. The original save,
+save version, and serialized unit data are unchanged.
+
+### Focused checks
+
+Run the following test to force a read between reservation and
+publication. It also tries a read by the owner of the pending batch.
+
+```bash
+cargo test --locked -p ee_game --lib placement_waits_for_a_reserved_model
+```
+
+To replay the original situation, run the independent-games example
+for seed 316 with `--verify-save-at-ms 3115494`. On a diagnostic run
+add `--dump-tick 3116800=towers.txt` and inspect the model and
+collision fields of all five type 461 units belonging to player one.
+Use `--dump-tick 4322255=before.txt --dump-tick 4322312=after.txt`
+and `--rng-trace 4319571=draws.txt` to see projectile 16778126 disappear
+at tower 16777416 on tile (90,52). These flags are for the simulator.
+The raw model handles are process-local. Compare whether geometry
+exists, and which objects collide.
+
+Without stack tracing, three of four diagnostic reloads on the
+original code had missing models. Four out of four fixed reloads had
+models on all five towers. The fixed release also reproduced all 9,281
+uninterrupted checks on the map. Replaying the original save matched
+all 5,625 subsequent checks including both AI states and the original
+finish time.
+
+### Replaying the sixteen archived saves
+
+We reloaded every original candidate save using the corrected simulator
+and each map's original pair of scripts. **All 16 matched**, covering
+90,906 communication ticks after the saves. The uninterrupted runs
+contained 150,873 ticks including the openings. We checked the saved
+time, both AI loads, the remaining tick records, winners, outcome, finish
+time and age transitions. The resumed report dates ages already reached
+to its first post-load observation. Later ages must still match exactly.
+
+The [per-map replay ledger](classic_army_replay.csv) gives the actual
+save time (`at_ms`) and the common prefix of the two uninterrupted
+policies from the start of the game (`shared_start_ticks` and
+`shared_start_ms`). The rest of the columns concern the candidate.
+`old_matched` records whether the original executable completed a
+matching replay. `replay_ticks` counts the verified checks after the
+save with the fix. `end_ms` is the original finish time.
+
+The archived saves were read with a release build of `9f5b64d4df`
+with commit metadata set to `unknown`, SHA-256
+`ab6ba949fe0f0a9320f29b4a8020d346204b1ea74bd2308c15998ce8c221b7ae`.
+A second release with the revision embedded, SHA-256
+`f50952469cdcb8d83ab8aa9d3b5fe9589ba578fe606d7d485fefca17d577949a`,
+ran seed 316 again from Prehistoric and from its new save. Both tick
+files were byte-identical to the corresponding uninterrupted and
+corrected replay files. The comparison across builds is specific to
+testing compatibility with existing saves. Use a single build for a
+new strategy comparison.
