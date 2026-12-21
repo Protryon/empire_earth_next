@@ -181,7 +181,7 @@ assert(not launch().breach, "never count a recalled breaker as support")
 -- Transfer a ready ram, leave one on duty and one already fighting.
 start()
 for i = 60, 62 do
-    units[i] = {id=i, type="siege04_ram", player=1, x=6, y=4, category="soldier", attack=12, action="idle"}
+    units[i] = {id=i, type="siege04_ram", player=1, x=6, y=4, category="soldier", hp=175, attack=12, action="idle"}
 end
 local waiting = G.create(a, {role="army", task="defend", units={60,61,62}})
 waiting.phase, units[61].action, G.committed[62] = "wait", "attack", true
