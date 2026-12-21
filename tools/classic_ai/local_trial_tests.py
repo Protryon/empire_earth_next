@@ -86,6 +86,33 @@ class TrialTests(unittest.TestCase):
         for row in rows:
             self.assertEqual((row["last_sample_ms"], row["gathered"]), (120000, 30))
 
+    def test_short_pilot_limit_uses_game_time_and_the_actual_load_time(self):
+        loaded = {"at_ms": 91010}
+        self.assertEqual(trial.trial_seconds(self.config, loaded, None), 150)
+        self.assertEqual(trial.trial_seconds(self.config, loaded, 121), 121)
+        self.assertEqual(trial.trial_seconds(self.config, loaded, 150), 150)
+        for seconds in (0, 90, 91, 151):
+            with self.assertRaisesRegex(ValueError, "--until-seconds"):
+                trial.trial_seconds(self.config, loaded, seconds)
+
+    def test_short_pilot_matches_through_the_cap_and_keeps_full_verification_strict(self):
+        (self.src / "ticks").write_text(
+            "CT 1 ms=90000 ai=0\nCT 2 ms=91000 ai=a\nCT 3 ms=92000 ai=b\nCT 4 ms=93000 ai=c\n")
+        ticks = self.candidate / "ticks"
+        ticks.write_text("CT 1 ms=91000 ai=a\nCT 2 ms=92000 ai=b\n")
+        compare = trial.duel.copper.compare
+        self.assertEqual(compare(self.src, self.candidate, allow_drift=True, trial_end_ms=92000), 2)
+        with self.assertRaisesRegex(ValueError, "complete trace"):
+            compare(self.src, self.candidate, trial_end_ms=92000)
+        with self.assertRaisesRegex(ValueError, "ends"):
+            compare(self.src, self.candidate)
+        ticks.write_text("CT 1 ms=91000 ai=a\nCT 2 ms=92000 ai=x\n")
+        self.assertEqual(compare(self.src, self.candidate, allow_drift=True, trial_end_ms=92000),
+                         {"equal_ticks": 1, "fields": ["ai"]})
+        ticks.write_text("CT 1 ms=91000 ai=a\n")
+        with self.assertRaisesRegex(ValueError, "ends"):
+            compare(self.src, self.candidate, allow_drift=True, trial_end_ms=92000)
+
     def test_pinned_checkpoint_requires_the_original_layers_and_seat(self):
         common, base = self.src / "common", self.src / "seat-two"
         common.mkdir()

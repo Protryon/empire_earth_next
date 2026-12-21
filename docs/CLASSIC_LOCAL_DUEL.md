@@ -71,6 +71,14 @@ python3 -I tools/classic_ai/local_trial.py build/sim/edge-186 \
 
 Use the requested time for `--at-ms`. The runner checks the actual save tick, both restored AI memory hashes, the simulator, data, experiment switches, scripts and controller permissions. You can use player limits or custom civilization purchases when capturing it. Leave the checkout and the source directory intact while trying overlays in separate directories.
 
+For a quick screen, add `--until-seconds 4200` to the trial above.
+It will stop at game minute 70, about eleven minutes after the save.
+The cutoff is an absolute game time and must leave room for two shared
+samples. The original save still requires a complete verified replay.
+Use the last shared sample for comparisons. The control's outcome and
+epoch timestamps can extend beyond the shorter trial, so use full games
+to compare wins and losses.
+
 To keep a fixed opponent, pass the original `--incumbent` directory
 again on the trial. If the original duel also used `--candidate`,
 pass **that directory** as `--control` and keep the same

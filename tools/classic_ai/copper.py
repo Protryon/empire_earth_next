@@ -115,13 +115,19 @@ def check_load(src, out, copper, *, seats=SEATS, engines=duel.ENGINES):
         raise ValueError(f"wrong scripts or AI memory in {out}")
 
 
-def compare(src, out, *, allow_drift=False):
+def compare(src, out, *, allow_drift=False, trial_end_ms=None):
     traces = []
     for path in (src / "ticks", out / "ticks"):
         lines = sim_oracle.tick_lines(path)
         if not lines or sim_oracle.tick_gap(path, lines):
             raise ValueError(f"incomplete ticks in {path}")
         traces.append(lines)
+    if trial_end_ms is not None:
+        if not allow_drift:
+            raise ValueError("checkpoint verification requires the complete trace")
+        # A short experiment can match every tick it plays. Keep checking
+        # the last one against the control, even if the trial trace is short.
+        traces[0] = [line for line in traces[0] if int(line[1]["ms"]) <= trial_end_ms]
     status, detail = sim_oracle.load_difference(*traces)
     if status == "differs" and allow_drift:
         _, index, fields = detail

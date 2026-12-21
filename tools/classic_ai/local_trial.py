@@ -68,23 +68,36 @@ def score(control, trial, seed, prices):
         yield row
 
 
+def trial_seconds(config, record, until):
+    if until is None:
+        return config["seconds"]
+    if until * 1000 <= record["at_ms"] or until > config["seconds"]:
+        raise ValueError("--until-seconds must be after the actual checkpoint and within the original time limit")
+    return until
+
+
 def run(args):
     src, out = args.source, args.out.resolve()
     config, control, save, record = checkpoint(src, args.at_ms, args.exe, args.data,
                                                incumbent=args.incumbent, baseline=args.control, seat=args.candidate_seat)
     args.seed, = config["seeds"]
-    args.seconds = config["seconds"]
+    args.seconds = trial_seconds(config, record, args.until_seconds)
     args.resources = config.get("resources", "low")
     scripts = out / "scripts"
     out.mkdir(parents=True)
     stage(src / "scripts", scripts, args.candidate, config["local_player_limits"], args.candidate_seat,
           incumbent=args.incumbent, baseline=args.control)
-    duel.copper.write(out / "config.json", dict(source=str(src.resolve()), checkpoint=record,
+    duel.copper.write(out / "config.json", dict(source=str(src.resolve()), checkpoint=record, seconds=args.seconds,
                                                 candidate_seat=args.candidate_seat,
                                                 candidate=duel.pair.fingerprint(args.candidate)))
-    duel.simulate(args, out, scripts, load=save)
+    report = duel.simulate(args, out, scripts, load=save)
     duel.copper.check_load(src, out, record["at_ms"], seats=(1, 2), engines=duel.ENGINES)
-    comparison = duel.copper.compare(src, out, allow_drift=True)
+    end = None
+    if args.seconds < config["seconds"] and report["outcome"] == "time-cap":
+        end = report["game_ms"]
+        if end < args.seconds * 1000:
+            raise ValueError("trial stopped before the requested time limit")
+    comparison = duel.copper.compare(src, out, allow_drift=True, trial_end_ms=end)
     print("Trial ticks", comparison)
     rows = list(score(control, out, args.seed, bank.exchange.prices()))
     with (out / "positions.csv").open("w", newline="") as stream:
@@ -104,6 +117,7 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--source", type=Path, required=True, help="verified local duel directory")
     parser.add_argument("--at-ms", type=int, required=True, help="requested checkpoint time")
+    parser.add_argument("--until-seconds", type=int, help="stop at this absolute game second for a shorter trial")
     parser.add_argument("--candidate", type=Path, required=True, help="replacement Classic modules")
     parser.add_argument("--control", type=Path, help="the original --candidate directory used to make the save")
     duel.add_incumbent(parser)
