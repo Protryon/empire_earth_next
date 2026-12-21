@@ -27,6 +27,44 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_orders_after_a_militia_pursuit(self):
+        note = "next next.print classic_lua militia.pursuit selected=3 stopped=3 code=ok first=1 target=90 at=8,7 elapsed=10"
+        lines = [
+            command(10, "attack", 1, 90), command(10, "attack", 3, 91),
+            event(20, "next next.members stop ids=78d1abc8 units=1,3,5"),
+            command(20, "stop", 1, 0, n=3).replace("ids=dd", "ids=78d1abc8"),
+            command(20, "stop", 7, 0).replace("p1 ", "p2 "), event(20, note),
+            command(21, "gather", 1, 9, result="failed"), command(22, "gather", 1, 9),
+            command(24, "gather", 1, 12), DEATH.replace("hit=5000", "hit=5000 id=3"),
+            event(300020, "- deposit unit=1 res=2 amount=15"),
+            event(300021, "- deposit unit=5 res=6 amount=12"),
+        ]
+        self.assertNotIn("pursuits", order_summary(lines, 1))
+        result, = order_summary(lines, 1, include_pursuits=True)["pursuits"]
+        self.assertEqual(result["first"], dict(worker=1, target=90, at=(8, 7), elapsed_ms=10))
+        a, b, c = result["workers"]
+        self.assertEqual([x["worker"] for x in (a, b, c)], [1, 3, 5])
+        self.assertEqual((a["previous"]["a"], b["previous"]["a"], c["previous"]), (90, 91, None))
+        self.assertEqual((a["gather_ms"], a["deposit_ms"], a["credited_5m"]), (22, 300020, 15))
+        self.assertEqual((b["combat_death_ms"], b["until_ms"]), (70000, 70000))
+        self.assertEqual((c["deposit_ms"], c["credited_5m"]), (300021, 0))
+
+    def test_pursuit_receipts_and_partial_observations(self):
+        note = "next next.print classic_lua militia.pursuit selected=1 stopped=1 code=ok"
+        lines = [command(10, "stop", 7, 0), event(10, note), command(20, "stop", 7, 0), event(20, note),
+                 command(21, "gather", 7, 2), command(22, "stop", 8, 0, n=2),
+                 event(22, note.replace("=1", "=2")),
+                 event(23, "next next.print classic_lua militia.pursuit selected=1 stopped=0 code=refused")]
+        a, b, c, d = order_summary(lines, 1, include_pursuits=True)["pursuits"]
+        self.assertEqual(a["workers"][0]["until_ms"], 20)
+        self.assertIsNone(a["workers"][0]["gather_ms"])
+        self.assertEqual(b["workers"][0]["gather_ms"], 21)
+        self.assertIsNone(b["workers"][0]["credited_5m"])
+        self.assertIsNone(c["workers"])
+        self.assertEqual(d["workers"], [])
+        with self.assertRaisesRegex(ValueError, "matching stop"):
+            order_summary([command(9, "stop", 1, 0), event(10, note)], 1, include_pursuits=True)
+
     def test_fallback_needs_accepted_gather_but_no_deposit_trace(self):
         note = event(10, "next next.print classic_lua crew.fallback worker=2 kind=gold mine=307 tree=447 "
                          "crew=3 want=0 wood=52 wantwood=15 tail=build")

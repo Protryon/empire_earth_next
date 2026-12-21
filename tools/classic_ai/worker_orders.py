@@ -212,8 +212,65 @@ class MineTransfers:
                            wanted=wanted.get(kind), **{k: int(receipt[k]) for k in ("f", "w", "g", "i") if k in receipt})
 
 
+class Pursuits:
+    """Follow citizens released from a fight until death, a later release or the end of the log."""
+
+    def __init__(self):
+        self.last_stop = None
+        self.decisions = []
+        self.workers = {}
+
+    def note(self, t, verb, body, commands):
+        stop, self.last_stop = self.last_stop, None
+        if verb != "next.print" or not body.startswith("classic_lua militia.pursuit "):
+            return
+        fields = game_log.kv(body)
+        n = int(fields["stopped"])
+        row = dict(ms=t, selected=int(fields["selected"]), stopped=n, code=fields["code"], workers=[])
+        # A stop can cover several targets. Keep the diagnostic for
+        # the first selection separate from individual order histories.
+        if "first" in fields:
+            row["first"] = dict(worker=int(fields["first"]), target=int(fields["target"]),
+                                at=tuple(map(int, fields["at"].split(","))), elapsed_ms=int(fields["elapsed"]))
+        self.decisions.append(row)
+        if fields["code"] != "ok":
+            return
+        if not stop or stop[:2] != (t, n):
+            raise ValueError(f"pursuit without matching stop receipt at {t}")
+        # A count and a first ID do not identify the rest of the group.
+        if not stop[2]:
+            row["workers"] = None
+            return
+        for worker in stop[2]:
+            history = commands[worker]
+            prior = history[-2][1] if len(history) >= 2 else None
+            if worker in self.workers:
+                self.workers[worker]["until_ms"] = t
+            trip = dict(worker=worker, stop_ms=t, previous=prior.record() if prior else None,
+                        gather_ms=None, deposit_ms=None, credited_5m=0, combat_death_ms=None)
+            self.workers[worker] = trip
+            row["workers"].append(trip)
+
+    def deposit(self, t, load):
+        trip = self.workers.get(int(load["unit"]))
+        if trip and int(load["amount"]) > 0:
+            if trip["deposit_ms"] is None:
+                trip["deposit_ms"] = t
+            if t - trip["stop_ms"] <= 300_000:
+                trip["credited_5m"] += int(load["amount"])
+
+    def finish(self, through, deposits):
+        for row in self.decisions:
+            for trip in row["workers"] or ():
+                trip.setdefault("until_ms", through)
+                if not deposits:
+                    trip["credited_5m"] = None
+        return self.decisions
+
+
 def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False,
-                  include_evacuations=False, include_returns=False, targets=None, include_transfers=False):
+                  include_evacuations=False, include_returns=False, targets=None, include_transfers=False,
+                  include_pursuits=False):
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     requests, building_losses = defaultdict(list), {}
@@ -225,6 +282,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     deliveries, unknown = defaultdict(list), []
     missing_groups = 0
     transfers = MineTransfers() if include_transfers else None
+    pursuits = Pursuits() if include_pursuits else None
     traced = deposits = False
     militia = last_move = focus = last_repair = None
     evacuations = []
@@ -253,6 +311,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             continue
         if seat != player:
             continue
+        if pursuits:
+            pursuits.note(t, verb, body, commands)
         if last_repair is not None:
             # An empty queue request can also print build.start. Only
             # associate it with an adjacent accepted repair from this seat.
@@ -307,13 +367,17 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 building_losses[int(fields["id"])] = t, fields
         elif match := game_log.CITIZEN_DEATH.match(line):
             killer = int(match[3])
-            if returning:
-                worker = int(game_log.kv(body).get("id", -1))
-                if worker in returning:
-                    returning.pop(worker).update(end=t, reason="death")
+            death = game_log.kv(body)
+            worker = int(death.get("id", -1))
+            if worker in returning:
+                returning.pop(worker).update(end=t, reason="death")
+            released = pursuits.workers.pop(worker, None) if pursuits else None
+            if released:
+                released["until_ms"] = t
             if killer > 0 and killer != player and not game_log.off_map_citizen(line):
-                death = game_log.kv(body)
                 deaths.append((t, killer, death))
+                if released:
+                    released["combat_death_ms"] = t
         elif (manager, verb) == ("next", "next.members"):
             fields = game_log.kv(body)
             parts.append((t, body.partition(" ")[0], fields["ids"], tuple(map(int, fields["units"].split(",")))))
@@ -343,6 +407,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 batch.clear()
             if receipt.get("n") == "1" and action in COMMANDS:
                 members = [int(receipt["first"])]
+            if pursuits and action == "stop":
+                pursuits.last_stop = t, int(receipt["n"]), members
             if targets and not members and action in COMMANDS and int(receipt["n"]) > 1:
                 missing_groups += 1
             if members or (include_interruptions and action == "move" and int(receipt["n"]) > 1):
@@ -362,6 +428,9 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                         order.evacuation = evacuation
                 for worker in members:
                     commands[worker].append((t, order))
+                    if pursuits and action == "gather" and (trip := pursuits.workers.get(worker)):
+                        if trip["gather_ms"] is None:
+                            trip["gather_ms"] = t
                     if transfers and action == "gather":
                         transfers.gather(worker, commands[worker], receipt)
                     if worker in returning:
@@ -426,6 +495,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         elif verb == "deposit":
             deposits = True
             load = game_log.kv(body)
+            if pursuits:
+                pursuits.deposit(t, load)
             if transfers:
                 transfers.deposit(load, commands.get(int(load["unit"])))
             returned = returning.get(int(load["unit"]))
@@ -512,6 +583,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         result["interruptions"] = interruptions(commands, struck, deliveries, unknown)
     if include_evacuations:
         result["evacuations"] = evacuations
+    if pursuits:
+        result["pursuits"] = pursuits.finish(through, deposits)
     if targets:
         result["unidentified_groups"] = missing_groups
         result["target_trips"] = target_trips(commands, set(targets), deaths, through)
@@ -621,9 +694,12 @@ if __name__ == "__main__":
     parser.add_argument("--transfers", action="store_true", help="report miners sent to wood and check changes against repeated deposits")
     parser.add_argument("--evacuations", action="store_true",
                         help="include militia decisions, filtered sizes, destinations and linked combat deaths")
+    parser.add_argument("--pursuits", action="store_true",
+                        help="follow citizens released from militia attacks to new jobs, deliveries and combat deaths")
     args = parser.parse_args()
     report = order_summary(game_log.path_lines(args.log), args.player,
                            capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death,
                            include_interruptions=args.interruptions, include_evacuations=args.evacuations,
-                           include_returns=args.returns, targets=args.targets, include_transfers=args.transfers)
+                           include_returns=args.returns, targets=args.targets, include_transfers=args.transfers,
+                           include_pursuits=args.pursuits)
     print(json.dumps(report, indent=2))
