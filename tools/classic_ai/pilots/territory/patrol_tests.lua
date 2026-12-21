@@ -5,7 +5,7 @@ for _, name in ipairs({"classic_lua.units", "classic_lua.ferry", "lib.navy", "li
 end
 package.loaded["classic_lua.tune"] = dofile(root .. "tune.lua")
 package.loaded["classic_lua.resource"] = dofile(root .. "resource.lua")
-local A = dofile(assert(arg[1]))
+local A = dofile(arg[1] or root .. "army.lua")
 local visited = {}
 local function find(fn, name)
     if visited[fn] then return end
@@ -48,5 +48,7 @@ assert(not point({}, 1, 1) and draws == 16)
 draws, here = 0, {explored = false}
 assert(not point({}, 1, 1) and draws == 0)
 here = {explored = true, continent = 0}
+assert(not point({}, 1, 1) and draws == 0)
+here = nil
 assert(not point({}, 1, 1) and draws == 0)
 print("Classic patrol region tests passed")
