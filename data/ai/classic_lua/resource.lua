@@ -635,6 +635,22 @@ local function mine_blocked(t, id)
     return expires and sStep.time < expires
 end
 
+-- A worker sent home from an outpost can pass a distant tower on
+-- the way to a mine next to town. Keep the warning for long trips.
+-- Only allow a short local approach, with the tower's entire reach
+-- at least six tiles outside the twelve-tile home area.
+local function local_mine_trip(memory, unit, target, tower)
+    if not memory.cp or (memory.cp.epoch or 0) < 2 or memory.t.deathmatch
+            or (target.kind ~= "iron" and target.kind ~= "gold") then return false end
+    local x, y = memory.town_x, memory.town_y
+    return x and x >= 0 and d2(x, y, unit.x, unit.y) <= 12 ^ 2
+        and d2(x, y, target.x, target.y) <= 12 ^ 2
+        and d2(unit.x, unit.y, target.x, target.y) <= 12 ^ 2
+        and d2(x, y, tower.x, tower.y) > (18 + tower.radius) ^ 2
+        and ai.reach(unit.x, unit.y, target.x, target.y)
+        and ai.reach(x, y, target.x, target.y)
+end
+
 -- The direct segment is an estimate. Let workers already under fire move
 -- toward safety if their distance from the tower increases throughout.
 function M.tower_risk(memory, unit, target, inspect)
@@ -654,10 +670,10 @@ function M.tower_risk(memory, unit, target, inspect)
             local along = x * dx + y * dy
             local cross = x * dy - y * dx
             local at_site = d2(target.x, target.y, t.x, t.y) <= r2
-            if at_site or mine_blocked(t, target.id)
-                or (CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2) then
+            local crosses = CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2
+            if at_site or crosses or (mine_blocked(t, target.id) and not local_mine_trip(memory, unit, target, t)) then
                 if inspect then
-                    return true, at_site and "tower" or mine_blocked(t, target.id) and "warning" or "crossing"
+                    return true, at_site and "tower" or crosses and "crossing" or "warning"
                 end
                 if memory.tower_log ~= sStep.time then
                     memory.tower_log = sStep.time
@@ -1044,6 +1060,13 @@ function M.send_to_gather(memory, id, res)
     if MINERALS[res.kind] then
         rm.mine_orders = rm.mine_orders or {}
         rm.mine_orders[id] = res.id
+        for _, t in ipairs(memory.worker_towers or {}) do
+            if mine_blocked(t, res.id) then
+                print(string.format("classic_lua tower.local worker=%d patch=%d kind=%s tower=%d,%d",
+                    id, res.id, res.kind, t.x, t.y))
+                break
+            end
+        end
     end
     return true
 end

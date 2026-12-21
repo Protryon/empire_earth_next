@@ -90,3 +90,43 @@ saved positions and the same opponent for each comparison.
 lua5.5 tools/classic_ai/supply_tests.lua
 python3 -I tools/classic_ai/supply_tests.py
 ```
+
+## Return to a home mine
+
+A warning normally stops *every* new assignment to a mine for ten
+minutes, including one from the far side of town. From Copper in
+standard play, an iron or gold trip can now pass **that warning**
+when all three distances from worker to town, town to patch and
+worker to patch are at most 12 tiles. Both the worker and the town
+must have a land connection to the patch. The tower that issued
+the warning must be more than 18 tiles plus its danger radius from
+town. This leaves a six-tile buffer outside the home area.
+
+The usual range and crossing tests still apply to every tower.
+Keep the warning for subsequent long trips, probes without a
+specific worker, and stone. Keep the normal room, recent hit and
+enemy checks. `tower.local` identifies an accepted worker, patch,
+metal and warning tower. `tower.skip` identifies a rejected trip.
+A connection and distance check cannot guarantee the actual path
+a worker will take.
+
+The [route tests](../tools/classic_ai/tower_tests.lua) include all
+three [game three departures](CLASSIC_GAME_3.md#a-distant-tower-stopped-local-mining)
+from around `(52,24)` to `(61,28)`. They pass with the warning from
+`(58,53)` and fail with an additional crossing, recent hit, enemy
+influence, missing connection or full patch. The [long detour on
+seed 30](../tools/classic_ai/raids/fix_tests.lua) still blocks.
+
+In a ten-minute pressure test from 3,810 seconds on 353, second
+seat, collection rose by 1,335, including 213 gold and 192 iron.
+Land deaths fell from 31 to 13 and military exchange worsened
+by 460. Of 18 assignments to the two warned gold patches, 12 had
+a gold delivery before the next identified command or test limit.
+They delivered 255 gold in those intervals with no recorded hits.
+Deposits belong to a worker and resource type. A worker may already
+have been carrying some metal.
+
+The final logging variant matched all 704 pilot ticks. In the other
+four pressure windows on 346, 360, 388 and 401 the local exception
+did not change results. The single gain is evidence that this can
+help, with too few examples for a reliable average.
