@@ -60,6 +60,30 @@ The maps and play differ. That comparison does not isolate a code change.
   There is no recorded victory-check reason. The state is consistent
   with defeat for lack of recovery. No victory rules were changed.
 
+## The ten-minute timer sent the last guard out
+
+At 57:01.747 Classic requested a regular attack with 52 places in
+the land group. It assembled ten soldiers. The [early departure
+rule](CLASSIC_ATTACK_TIMING.md#what-the-attack-groups-actually-did)
+needs 12, so it waited until the ordinary ten-minute deadline.
+At 67:00.929 group 14 was at `(51,24)` defending home at `(52,24)`.
+The three remaining units in group 12 were at `(45,49)`.
+
+At 67:02.929 group 14 received an attack order targeting `(70,67)`.
+At 68:00.945 the log puts it in combat at `(61,50)` with nine men
+left. From 67:59.406 through 68:14.995 the player's Spearmen killed
+ten Spearmen in that area. The player's 30-second samples show no
+military losses in that exchange. The three Simple Bowmen died at
+`(61,50)` or `(61,51)` by 69:46.666. The defense deployments at
+68:18, 68:42, 69:06 and 69:30 did not restore a guard at home.
+
+This was a regular attack. The pause on new raiding parties after
+an evacuation does not apply here. The [earlier test of delaying
+an attack](CLASSIC_ATTACK_TIMING.md#finishing-a-fight-at-the-deadline)
+required a group to be in combat. Group 14 was waiting at home
+when the order went out. Test whether to hold such a group when
+saving for an epoch and very few defenders will remain.
+
 ## Who actually withdrew?
 
 [Partial evacuations](CLASSIC_TARGETED_RETREATS.md#which-workers-leave)
@@ -109,6 +133,51 @@ and held 2,951 wood and 46 food. Most workers were still gathering.
 Protecting food production and keeping enough defenders to hold it
 are separate problems from the final repeated flight.
 
+
+### Why there were 79 woodcutters
+
+At 80:00, Classic reported nine complete farms, four staffed
+and five unfinished. Its demand calculation 2.329 seconds later
+asked for **six food, 15 wood, zero stone, six gold and zero iron**
+out of 97 gatherers. That leaves 70 outside the targets. The
+[assignment fallback](../data/ai/classic_lua/econ.lua) tries the
+minerals and wood, and excludes food. Wood can therefore take far
+more than the 15 places in the plan. The 80-minute sample had 77
+people on wood, six on food, six on gold and five on iron.
+
+The demand check reported zero available fields. A worker with
+a gather order counts as staffing a field even when walking.
+The available-field check skips occupied plots, recent hits and
+nearby enemy influence. Five unfinished fields also exceed the
+cap of three for requesting an extra Granary. The log does not
+separate those checks for individual plots or say whether a
+new site would have been viable.
+
+### A distant tower stopped local mining
+
+The player denied gold near `(61,43)` with a tower at `(58,45)`.
+The earlier tower at `(58,53)` also prevented a trip from town
+to gold at `(63,74)`. Its effect on iron was harder to see.
+
+| Time | Recorded decision or event |
+| --- | --- |
+| 74:42.180 | Worker 33554619 received a gather order for patch 301. |
+| 74:56.180 | A recall near the tower at (58,53) marked patch 301 dangerous for ten minutes. The worker was sent to (52,24). |
+| 75:04.880 | The tower killed the worker on the move at (53,54). |
+| 76:42.329 | The AI rejected a trip to iron at (61,28) from (52,27) because of the same tower. |
+| 77:02 and 77:12 | It rejected two more local trips. The tower was over 25 tiles from the mine. |
+
+The [mine warning](../data/ai/classic_lua/resource.lua) applied to
+every origin. A warning can expire early if the tower is observed
+gone. Even without a warning the direct route can be dangerous.
+The [seed 30 regression](../tools/classic_ai/raids/fix_tests.lua)
+covers a distant mine whose actual route passes through fire.
+That protection is still important.
+
+Gold had six gatherers throughout the samples from 76:00 through
+81:00. Iron had none at 78:00 and 78:30, then five at 79:00.
+The warnings explain individual rejected trips. The trace does
+not establish that the whole crew left for that reason.
 
 ## Classic in the player's place
 
