@@ -540,6 +540,31 @@ resource. It calls for checking the site before building.
 [Reproduction instructions](CLASSIC_SUPPLY_TESTS.md#updating-one-seat-at-a-time-in-game-three)
 cover the four runs and their common checkpoints.
 
+### What happened to the replacement Granaries?
+
+In the **AI rematch**, we replayed 85:00 to 102:00 with a
+[verified save](CLASSIC_DANGER_SAVES.md). None of the five
+Granaries ordered in that interval received a delivery. Four
+were destroyed before completion. Delaying the build near a
+recent attack saved 33 structures but left the AI with 1,222
+less food delivered and 15 more fishing boats lost.
+
+One [alternative](CLASSIC_FARM_JOBS.md#rebuilding-under-fire)
+put the first replacement at (53,16) with three plots, in place
+of seven at (38,52). Both orders went through at 85:53.543. In
+the control, worker 33555275 got a new gather order 126 seconds
+after starting the job. With three plots, worker 33558428 got
+one after 44 seconds. Neither builder died during the construction
+attempt. The new Granary took its first 15 food at 87:55.694
+and received 255 in 17 deliveries. Three of the four new
+Granaries took 420 food combined. Total food from all sources
+fell from 6,323 to 5,886. Land losses rose from eight to 11.
+
+This is why we track the whole economy as well as the individual
+sites. The [human game](#which-farms-were-unsafe) shows how danger
+excluded existing fields. The rematch tests the separate decision
+of where to build after a raid.
+
 ## Checks and next tests
 
 Use a local copy of the playtest. Raw chat and player commands

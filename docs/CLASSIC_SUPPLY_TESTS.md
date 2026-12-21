@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 91 reconstructions matched the original script
+All 96 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -585,3 +585,55 @@ on the `p1 cp spend` lines with timestamps 2976094 through 3926089
 inclusive. For the two job changes search the game logs for the
 worker IDs 16777405, 33555302 and 33555294 and follow the accepted
 orders to their `deposit` records.
+
+## Rebuild near a recently attacked Granary
+
+First [verify the five positions](CLASSIC_DANGER_SAVES.md#reproducing-the-five-positions)
+using game save 0.292. Continue in the same Bash shell. Four Low
+starts use the same script on both sides. The High start changes
+the second seat of the game three replay. The [list](../tools/classic_ai/pilots/recovery/retry.txt)
+gives the key, opponent setup, seed, seat, requested save, stop,
+source limit in seconds and pilot names. Use the scorer from
+`a1e5b3f441` in the temporary runner for [accurate loss times](CLASSIC_WORKER_TESTS.md#tower-placement-and-construction-losses).
+
+```bash
+recipes=tools/classic_ai/pilots/recovery
+git show a1e5b3f441:tools/classic_ai/local_bank.py > "$runner/local_bank.py"
+python3 -I "$recipes/prepare.py" "$danger/policies"
+args=()
+while read -r key role seed seat at end cap tags
+do
+    common=(--incumbent "$danger/fixed")
+    if [[ "$role" == pair ]]; then
+        common=(--incumbent "$danger/old" --control "$danger/current")
+    fi
+    for tag in $tags
+    do
+        out="$danger/trial/$tag/$key"
+        python3 -I "$runner/local_trial.py" "$out" --source "$danger/current-saves/$seed" \
+            --exe "$sim292" "${common[@]}" --candidate-seat "$seat" \
+            --candidate "$danger/policies/$tag/classic_lua" \
+            --at-ms "${at}000" --until-seconds "$end" || exit 1
+        if [[ "$tag" == witnessfield ]]; then
+            cmp "$out/ticks" "$danger/current-saves/$seed/resume-${at}000/ticks" || exit 1
+        fi
+        args+=(--trial "$tag" "$out")
+    done
+done < "$recipes/retry.txt"
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal --supply --fishing \
+    "${args[@]}" > "$danger/retry.csv"
+cmp docs/classic_granary_retry.csv "$danger/retry.csv"
+```
+
+For a single comparison, check each proposal against the build
+receipt. Look up the foundation ID and the worker in the unit
+logs. Count direct food deliveries using the store ID.
+
+```bash
+for tag in witnessfield compactfield
+do
+    log="$danger/trial/$tag/1323416794.2.5100/game.log"
+    rg ' p2 .* (granary\.(raid|site)|next[.]cmd build .*b=33558448|next[.]cmd gather .*first=(33555275|33558428))' "$log"
+    python3 -I tools/classic_ai/supply.py "$log" --player 2 --stores
+done
+```

@@ -525,3 +525,69 @@ the recorded land deaths showed movement at first contact,
 against 107 in the control. Three of the four original sites
 eventually received food despite the initial danger. **Keep the
 existing placement rule.**
+
+## Rebuilding under fire
+
+**Keep the current placement rule.** In the [game three rematch](CLASSIC_GAME_3.md#what-happened-to-the-replacement-granaries),
+a smaller Granary near home actually received food. In the same
+game the town lost more workers and delivered less food overall.
+Across the other four positions, even the best food gain came with
+13 more land workers and 64 more soldiers lost.
+
+We picked five saves near attacks on Granaries. The
+[25 trials](classic_granary_retry.csv) cover 34,045 ticks. Each
+changes only the second seat. The four Low positions use the
+published economy and militia at `113380b130`. The High game
+uses the playtest scripts in seat one and the updated AI at
+`6d348ef447` in seat two. All start with a [verified save](CLASSIC_DANGER_SAVES.md).
+We measured each change against the same seat over the same
+interval. These are short tests under pressure.
+
+* `witnessfield` recorded proposed sites within ten tiles of
+  the last Granary hit in the preceding 120 seconds. We used
+  only hits on an identifiable Granary from Copper on, outside
+  Deathmatch. All five logging runs matched their controls for
+  every tick.
+* `delayfield` rejected those sites, then retried after 30 seconds
+  if it had no site. `tightfield` reduced the radius to five tiles.
+* `homefield` kept the original site as a fallback. If it was
+  within ten tiles of a recent hit, try the town and up to two
+  nearby drop sites for a safer alternative within 20 tiles of
+  town. Require at least four plots after subtracting positions
+  with nearby enemies or danger. `compactfield` allowed three.
+  The extra searches stop at 70% of the step's instruction budget.
+
+The table shows changes from the control. Positive loss columns
+mean more losses. Buildings include unfinished structures. Army
+strength is measured at the common cutoff. The Low rows sum
+seeds 477, 486, 488 and 491. The High game is shown separately.
+
+| Starts | Change | Land lost | Boats lost | Soldiers lost | Buildings lost | Food | Total gathered | Army strength | Military exchange | Net advantage |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Low | Ten-tile delay | +6 | 0 | +35 | −27 | −320 | −3,119 | −36,625 | −685 | +477 |
+| Low | Five-tile delay | +10 | 0 | −8 | +13 | −300 | −1,098 | +33,355 | −490 | −1,587 |
+| Low | Four plots | +7 | 0 | +57 | 0 | +1,684 | +1,195 | −392,831 | −2,925 | −390 |
+| Low | Three plots | +13 | 0 | +64 | −19 | +2,461 | +3,953 | −361,865 | −4,565 | +168 |
+| High | Ten-tile delay | +2 | +15 | +10 | −33 | −1,222 | −5,183 | −27,555 | +720 | −5,396 |
+| High | Five-tile delay | +18 | 0 | +6 | +1 | −376 | −687 | −36,904 | +1,135 | −499 |
+| High | Four plots | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| High | Three plots | +3 | +6 | 0 | −20 | −437 | −5,040 | +5,716 | +1,580 | −4,015 |
+
+On 477, replacing six plots with three led to 2,059 more resources
+and land losses of 50 instead of 40. On 488 both searches took
+five plots in place of eight. Food rose by 720 and five more
+land workers died. On 491 the same two policies replaced seven
+plots with five. Food rose by 679, while soldier losses rose
+from four to 61 and strength fell from 579,488 to 287,882.
+Those totals include later decisions by both players. They do
+not show that the choice of plots directly killed those soldiers.
+
+On 486 none of the five policies changed a tick. A Granary
+foundation with one hit point fell at 4,050.372 seconds before
+the script could inspect it. Its loss notification arrived at
+4,051.223, inside the resumed interval. Using the [removal time](CLASSIC_WORKER_TESTS.md#tower-placement-and-construction-losses)
+instead of the notification, the second seat lost nine farms
+and one Granary among 30 building losses during that interval.
+
+The [reproduction steps](CLASSIC_SUPPLY_TESTS.md#rebuild-near-a-recently-attacked-granary)
+include the scripts, tick comparison and delivery check.
