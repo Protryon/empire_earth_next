@@ -1,6 +1,6 @@
 -- From the repository root with Lua 5.5. Use the real Classic group,
 -- raid and targeting routines. Only observations and orders are simulated.
-local root = arg[1] or "data/ai"
+local root = assert(arg[1], "pass the directory containing the mine raid variant of classic_lua")
 package.path = root .. "/?.lua;data/ai/?.lua;" .. package.path
 local R = require("classic_lua.resource")
 local G = require("lib.groups")

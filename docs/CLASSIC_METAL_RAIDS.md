@@ -6,6 +6,8 @@ A fleeing crew can move to another patch. A destroyed tower can
 belong to a mine the opponent has already abandoned. Either can
 leave the enemy richer.
 
+Both 16-map tests left the other side with more metal in total. Classic keeps its previous raid targets. The [larger party results](#independent-test-of-the-larger-party) separate the cost of recruiting siege from games where a party actually went out.
+
 ## Small tests
 
 [161 saved-game comparisons](classic_metal_trials.csv) cover 45
@@ -199,3 +201,51 @@ the guard. The count at departure is 19. Losses in transit can
 still shrink that group. Supported attacks on a single tower
 keep their own requirements. The Lua test checks the boundary
 with 18 and 19 departing soldiers.
+
+## Independent test of the larger party
+
+The [second 16 maps](classic_metal_holdout.csv) used fresh Prehistoric
+starts, seeds 408–423 and the same two seats per map. All 119,941
+pre-Copper comparisons matched, as did all ticks on 19 of the 32
+pairs. The 48 games covered 496,204 simulation ticks. The control
+won once, lost once and ran out of time in 30 games. The challenger
+lost once with 31 time limits. Of 30 common Bronze times, four
+improved, one slipped and 25 matched. The median change was zero.
+
+| Change against control through the shared cutoff | Seat 1 | Seat 2 | Combined |
+|---|---:|---:|---:|
+| Land workers lost | +70 | −52 | +18 |
+| Opposing land workers lost | +131 | −84 | +47 |
+| Fishing boats lost | −9 | −1 | −10 |
+| Military units lost | +126 | +63 | +189 |
+| Military exchange | −3,710 | −8,415 | −12,125 |
+| Buildings lost | −37 | +1 | −36 |
+| Own collection | −40,112 | +9,245 | −30,867 |
+| Own food | −929 | −11,832 | −12,761 |
+| Own metal | −5,568 | +1,298 | −4,270 |
+| Opponent collection | +15,445 | +32,725 | +48,170 |
+| Opponent metal | +699 | +2,493 | +3,192 |
+| Net advantage | −57,717 | −34,520 | −92,237 |
+| Final army size | −86 | +36 | −50 |
+| Final army strength | +162,481 | +316,503 | +478,984 |
+
+Eleven of the 12 mine assignments targeted a guarded patch. Six
+attacked a tower, all with ground siege. Four broke off. Two of
+five distinct targets fell before the cutoff. One party left a
+guard and none sent a miner. On 418 in seat two, Classic ordered
+two Sampsons and sent 32 soldiers to gold. It broke off after
+4.086 seconds of engagement with the tower at full health. The
+control won at 4,764 seconds. The challenger played all 9,000.
+The comparison of resources ends at 4,740 seconds for both.
+
+In six pairs Classic ordered siege without launching a mine raid
+before the shared cutoff. Together they accounted for −79,354
+net advantage and +4,976 enemy metal. Seven pairs with actual
+raids accounted for −12,883 net advantage and −1,784 opponent
+metal at a cost of 3,317 own metal. This split is descriptive.
+The decision to attack itself depends on what happened in the
+game. It suggests testing prepared forces before financing
+special siege. Keep the original target selection and army
+production in play. Neither trial improved denial across the
+whole field. The variants and their Lua fixture remain available
+in the [replay instructions](CLASSIC_METAL_TESTS.md).

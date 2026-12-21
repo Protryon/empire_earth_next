@@ -112,7 +112,7 @@ cmp docs/classic_metal_access.csv "$metal/access.csv"
 
 ## Packaged candidate
 
-The [Lua fixture](../tools/classic_ai/metal_tests.lua) runs from
+The [Lua fixture](../tools/classic_ai/pilots/metal/tests.lua) runs from
 the repository root with Lua 5.5. It drives the real raid manager,
 group transfers, tower orders, guard, and single worker assignment.
 It supplies the observations and checks orders and receipts.
@@ -212,4 +212,5 @@ do
 done
 python3 -I tools/classic_ai/territory_rows.py --withdrawals --metal \
     --bank tight "$metal/holdout" --swap tight "$metal/second" --seeds {408..423} > "$metal/tight.csv"
+cmp "$metal/tight.csv" docs/classic_metal_holdout.csv
 ```

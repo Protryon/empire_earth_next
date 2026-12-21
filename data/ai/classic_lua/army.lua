@@ -14,7 +14,6 @@ local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
 local G = require("lib.groups")
-local Metal = require("classic_lua.metal")
 local NAVY = require("lib.navy")
 local FERRY = require("classic_lua.ferry")
 local TAC = require("lib.tactics")   -- Age of AI's combat tactics, each off unless a variant turns it on (main.configure)
@@ -4074,9 +4073,8 @@ end
 -- nearest enemy with a known town on its land, at its gather spots as last seen (lib.groups note_spots). Without
 -- a known town, a threatened mine can prompt one raid on the tower owner's exposed gather spot. A raid ends
 -- after escaping, running out of places, losing two thirds of the party or reaching RAID.out_ms. The survivors go
--- back to the engine and the pool takes them in again. The next raid after RAID.gap_ms.
--- From Copper, classic_lua.metal can choose an occupied mine for that same party and direct a short assault
--- on an isolated tower. The normal raid still handles the approach, unprotected workers and retreat.
+-- back to the engine and the pool takes them in again. The next raid after RAID.gap_ms. Unit-level commands only
+-- (lib.groups: ai.move, ai.attack).
 M.RAID = {start = 20 * 60000, min = 16, max = 40, keep = 2, gap_ms = 60000, out_ms = 420000, check_ms = 5000,
           task = "raid"}
 
@@ -4123,11 +4121,6 @@ local function raid_step(view, memory)
     end
     a.raid_t = view.time
     local g = G.role(a, "raid")
-    if a.mine_guard or (g and g.mine) then Metal.guard(view, memory, a, g, o.gap_ms) end
-    local fled = memory.militia and memory.militia.home_evacuation
-    local mines = view.epoch >= 2 and not memory.t.deathmatch and view.threat_strength == 0
-        and not a.push_hold and view.time >= o.start - 90000 and (not fled or view.time - fled >= o.gap_ms)
-    if mines then Metal.prepare(view, memory, a, g) end
     if g ~= nil then
         -- Fleeing changes the task immediately. Give the forced move a
         -- full leg to clear the fight before returning control to the pool.
@@ -4162,6 +4155,7 @@ local function raid_step(view, memory)
     if not pool then return end
     -- After an outnumbered evacuation, give the pool one raid interval
     -- to cover the workers. An existing party still gets its orders.
+    local fled = memory.militia and memory.militia.home_evacuation
     if fled and view.time - fled < o.gap_ms then return end
     -- A scout may find exposed workers long before it finds their town.
     -- In the spear opening send seven to a reachable gathering spot
@@ -4194,8 +4188,6 @@ local function raid_step(view, memory)
     for k = 1, n do
         ids[k] = pool.units[k]
     end
-    local metal, breach
-    if mines then metal, breach = Metal.plan(view, a, e.player, ids, o) end
     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)
@@ -4205,17 +4197,6 @@ local function raid_step(view, memory)
     end
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
     g.raid_n, g.raid_sent = #ids, view.time
-    if breach then
-        a.mine_raid, g.breach, g.mine = g.id, breach, metal.id
-        g.x, g.y, g.same_land = breach.x, breach.y, true
-        print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d tower=%d where=%d,%d siege=%d",
-            g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids, breach.id, breach.x, breach.y, breach.siege))
-    elseif metal then
-        a.next_camp, g.mine = view.time + 240000, metal.id
-        g.x, g.y, g.same_land = metal.x, metal.y, true
-        print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
-            g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids))
-    end
     if warning then
         warning.answered, g.same_land = true, true
         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
@@ -4516,21 +4497,6 @@ function M.step(view, memory)
     G.init(a)
     pool_step(view, memory)
     push_step(view, memory)
-    -- A mine guard may give orders during raid_step. Use current
-    -- commitments even on the first step after reloading a game.
-    G.committed = {}
-    local mi = memory.militia
-    if mi ~= nil and mi.fight ~= nil then
-        for _, id in ipairs(ai.keys(mi.fight)) do
-            if view.time < mi.fight[id] then
-                G.committed[id] = true
-            else
-                mi.fight[id] = nil
-            end
-        end
-    end
-    local tactics = TAC.any()
-    if tactics then TAC.commit(memory, G.committed, view.time) end
     raid_step(view, memory)
     if memory.t.deathmatch and not a.built_up then
         a.built_up = true
@@ -4559,10 +4525,25 @@ function M.step(view, memory)
             end
         end
     end
+    -- (the soldiers the militia sent to fight are left to it)
+    G.committed = {}
+    local mi = memory.militia
+    if mi ~= nil and mi.fight ~= nil then
+        for _, id in ipairs(ai.keys(mi.fight)) do
+            if view.time < mi.fight[id] then
+                G.committed[id] = true
+            else
+                mi.fight[id] = nil
+            end
+        end
+    end
+    -- (lib.tactics: the units its tactics hold, and the leash and focus flags of the groups)
+    local tactics = TAC.any()
     local function home()
         return rally_point(view)
     end
     if tactics then
+        TAC.commit(memory, G.committed, view.time)
         for _, g in ipairs(G.all(a)) do
             TAC.flags(g, memory, home)
         end
@@ -4571,7 +4552,6 @@ function M.step(view, memory)
     -- instruction budget)
     a.step_max = GROUPS_A_STEP
     a.step_used_k = GROUPS_USED_K
-    if a.mine_raid then Metal.assault(view, a) end
     G.step(view, a, U.tree_work(view))
     if tactics then
         local all = G.all(a)
