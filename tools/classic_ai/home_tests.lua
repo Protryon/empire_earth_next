@@ -287,6 +287,78 @@ extra(0, live, 2)
 assert(rm.wanted.food == 10)
 print("Classic safe farm reassignment checks passed")
 
+-- The only empty field is in a remembered enemy region. Check the
+-- actual range of the threat only during a severe food shortfall.
+do
+    local busy, building, linked, seen = false, false, true, {}
+    package.loaded["lib.groups"] = {over_share=function() return busy end}
+    function ai.memory(q)
+        assert(q.enemy and q.armed and q.buildings and q.near[3]==15)
+        return building and {{x=100,y=42}} or {}
+    end
+    function ai.seen(q)
+        assert(q.enemy and q.armed and q.near[3]==18 and q.limit==32)
+        return seen
+    end
+    function ai.reach() return linked end
+    local function available()
+        R.begin_step(view)
+        return #R.farms(m, true, 8) == 1
+    end
+    m.town_x, m.town_y = 92, 42
+    rm.granary_more_t = view.time
+    for id=1,20 do rm.lists.wood[id] = 150+id end
+    for id=1,10 do rm.lists.food[id] = 170+id end
+    local function check(food, wood, expected)
+        view.stock.wood, rm.recover_until = wood, nil
+        extra(food, {102}, 2)
+        assert(available()==expected and rm.wanted.food==(expected and 11 or 10))
+    end
+    check(149, 300, false) -- fishing
+    rm.uses_fishing = false
+    check(150, 300, false)
+    check(149, 299, false)
+    rm.lists.food[11] = 181
+    check(149, 300, false)
+    rm.lists.food[11], rm.lists.food[10], rm.lists.wood[20] = nil, nil, nil
+    check(149, 300, false)
+    rm.lists.wood[20], rm.lists.food[10], m.t.deathmatch = 170, 180, true
+    check(149, 300, false)
+    m.t.deathmatch = false
+    check(149, 300, true)
+    assert(rm.recover_until==view.time+10000)
+    m.town_x = 83
+    assert(not available(), "outside home")
+    m.town_x, linked = 84, false
+    assert(not available(), "water crossing")
+    linked, building = true, true
+    assert(not available(), "remembered defense")
+    building, busy = false, true
+    assert(not available(), "insufficient budget")
+    busy, rm.danger = false, {{x=102,y=52}}
+    assert(not available(), "recent hit")
+    rm.danger, seen = nil, {201}
+    assert(not available(), "unresolved attacker")
+    records[201] = {id=201,x=110,y=42,range=100}
+    assert(not available(), "within eight tiles")
+    records[201].x = 111
+    assert(available())
+    records[201].range = 600
+    assert(not available(), "within three tiles of weapon range")
+    records[201].x = 112
+    assert(available())
+    for id=1,32 do seen[id]=201 end
+    assert(not available(), "truncated threat list")
+    seen = {}
+    records[102].built = false
+    R.begin_step(view)
+    assert(#R.farms(m, false, 8)==1, "unfinished plot uses the same checks")
+    records[102].built = true
+    view.time = rm.recover_until
+    assert(not available(), "recheck expires")
+end
+print("Classic local food recovery checks passed")
+
 -- A hippo near town can lead the entire crew into a stronger herd.
 local S = load_classic("spears")
 local hunt = helper(S.home, "game_near_home")
