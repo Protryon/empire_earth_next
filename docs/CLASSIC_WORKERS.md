@@ -40,6 +40,11 @@ troops in passing do not establish permanent control of the intervening
 ground. This first estimate cannot tell whether walls close a chokepoint
 or predict the exact path a crowded citizen will walk.
 
+That distinction still guides the experiments. The current AI
+uses local tests for patrols, towers and dispatch. It keeps no
+permanent map of the core. The [long games](CLASSIC_TERRITORY_VALIDATION.md#why-the-extra-repair-rule-stays-experimental)
+show why we left the continuous road test out of repair orders.
+
 ## What the player saw
 
 In the second human playtest, 208 land citizens belonging to the AI

@@ -1,6 +1,5 @@
--- With no arguments exercise the shipping policy. Historical trials
--- pass the policy (long_walk or outpost) and the patched civ.lua.
-local policy = arg[1] or "outpost"
+-- Pass the repair pilot (long_walk or outpost) and its patched civ.lua.
+local policy = assert(arg[1])
 assert(policy == "outpost" or policy == "long_walk")
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
@@ -8,7 +7,7 @@ package.loaded["classic_lua.tune"] = T
 local R = dofile(root .. "resource.lua")
 package.loaded["classic_lua.resource"] = R
 for _, name in ipairs({"build","units","research"}) do package.loaded["classic_lua." .. name] = {} end
-local V = dofile(arg[2] or root .. "civ.lua")
+local V = dofile(assert(arg[2]))
 local function helper(fn, name)
     for i = 1, math.huge do
         local key, v = debug.getupvalue(fn, i)

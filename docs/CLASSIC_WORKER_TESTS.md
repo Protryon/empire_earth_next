@@ -630,6 +630,40 @@ Dark. For each seed look for the first different tick, then compare
 the first changed orders and tower or repair events for player one.
 Ignore profile timings, initialization and script loading.
 
+### Following a time limit to 180 minutes
+
+Keep the original openings and scripts. Start again from
+Prehistoric with the same build, changing only the time limit.
+These are the five seeds on which all three runs reached the
+limit and either of these conditions held in the control or
+tower and patrol game.
+
+- Either player had fewer than 60 land workers.
+- The answer to “Does player one have more military strength
+  than player two?” changed between the two games.
+
+```bash
+seeds=(345 346 349 352 356)
+banks=()
+for name in tower_patrol combined
+do
+    python3 -I "$scripts/local_bank.py" "$trial/long-$name" \
+        --exe "$exe" --incumbent "$base" --candidate "$trial/$name/classic_lua" \
+        --seeds "${seeds[@]}" --seconds 10800 --jobs 8 --random-civ
+    banks+=(--bank "$name" "$trial/holdout-$name" "$trial/long-$name")
+done
+python3 -I tools/classic_ai/extension_rows.py "${banks[@]}" \
+    --seeds "${seeds[@]}" > "$trial/followup.csv"
+```
+
+The report checks game inputs, staged scripts and communication
+ticks. All `EE-GAME` and `EE-AI` events through the original run
+must match in order after excluding profile timings. Time, workers,
+army and the last five minutes of income in the
+[follow-up file](classic_territory_followup.csv) describe
+each game at its own last sample. Use the earlier shared cutoff
+for economy and loss comparisons.
+
 ### Changing the other seat
 
 Start the same maps again with the new tower and patrol code in

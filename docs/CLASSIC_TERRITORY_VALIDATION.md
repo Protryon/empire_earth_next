@@ -325,3 +325,52 @@ of town and 40 fewer beyond 24. The town on 344 lasted until
 at 150 minutes, down from 111. Even a rule restricted to distant
 buildings can change which troops and workers are available later
 at home.
+
+## Beyond 150 minutes on the five disputed maps
+
+The [15 longer games](classic_territory_followup.csv) cover the
+five seeds where all three games timed out and at least one
+town had fewer than 60 land workers or the stronger army changed
+sides between control and `tower_patrol`. Both selection criteria
+use just those two policies. This is a diagnostic sample chosen
+after seeing the first results. It cannot estimate the win rate
+across maps. Each replay started in Prehistoric and matched the
+original through 150 minutes. The [verification](CLASSIC_WORKER_TESTS.md#following-a-time-limit-to-180-minutes)
+covered 158,160 communication ticks and 1,106,904 game and AI
+events across the fifteen reruns.
+
+| Seed | Control | Towers and patrols | With outpost repairs too |
+| --- | ---: | ---: | ---: |
+| 345 | 70 / 6 | 4 / 1 | Lost 175:21 |
+| 346 | 197 / 29 | 232 / 95 | 234 / 112 |
+| 349 | 241 / 71 | 243 / 22 | 242 / 53 |
+| 352 | 153 / 6 | Won 153:27 | Won 171:45 |
+| 356 | Lost 161:47 | 97 / 12 | Lost 169:05 |
+
+Unfinished games show land workers / soldiers at 180 minutes.
+Each result refers to player one. On 345 both surviving towns
+were badly behind. The tower and patrol version collected only
+404 resources in its last five minutes against 8,545 for the
+opponent. On 346 the opposing army went from 120 soldiers to
+two. On 349 the tower and patrol version went from having the
+larger army in the control to facing 54 soldiers with only 22.
+
+On 352 the original player still had 153 workers at 180 minutes,
+yet gathered just 632 resources against 9,825 over the last five
+minutes. Both tower policies won. On 356 the town that survived
+had 97 land workers at the limit and gathered 2,910 in those
+five minutes. The opponent had 228 and gathered 11,396. That is
+a rescue from immediate defeat with a long way left to recover.
+
+### Why the extra repair rule stays experimental
+
+The extra repair rule looked promising in the short trials and
+helped a few weak towns hold out longer. It also saved troops and
+sent more raids in the fresh games. Against that, it cost 249
+land citizens over the tower and patrol version in the fresh
+comparison, lost 345 and 356 in the extensions and took 18 more
+minutes to win 352. Keep the existing repair behavior. The
+[repair patch](../tools/classic_ai/pilots/territory/outpost_trial.patch)
+and [tests](../tools/classic_ai/pilots/territory/repair_tests.lua)
+remain available. A future test can isolate a single exposed
+building and follow the next job of each worker spared the trip.

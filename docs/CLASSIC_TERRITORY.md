@@ -13,9 +13,10 @@ The [instructions](CLASSIC_WORKER_TESTS.md) describe the checkpoints,
 the test patches and the resource accounting. No change to unit
 pathfinding is involved.
 
-The [validation report](CLASSIC_TERRITORY_VALIDATION.md) follows the
-shortlist across 16 separate openings and returns to six of those
-games for another 30 minutes.
+The [validation report](CLASSIC_TERRITORY_VALIDATION.md) follows
+the shortlist across 16 Copper saves, then 16 fresh starts. The
+[extensions](CLASSIC_TERRITORY_VALIDATION.md#beyond-150-minutes-on-the-five-disputed-maps)
+helped rule out the additional restrictions on repairs at outposts.
 
 ## Repairs during an attack
 

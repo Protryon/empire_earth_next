@@ -2,10 +2,13 @@
 
 ## Citizen defense and territory
 
-The [validation report](CLASSIC_TERRITORY_VALIDATION.md) compares
-the two decisions that helped most in the short games. One changes
-where the builder puts a requested tower. The other changes whether
-to send a repairer across exposed ground. The
+The [validation report](CLASSIC_TERRITORY_VALIDATION.md) follows
+the strongest short trials through Copper replays, fresh starts
+and longer games. The builder can now keep the resource that
+prompted a tower order and try sites on the town side. The patrol
+fallback can choose a point on the group's landmass again.
+Restrictions on sending repairers across exposed ground remain
+experimental. The
 [replay instructions](CLASSIC_WORKER_TESTS.md) and
 [patches](../tools/classic_ai/pilots/territory/) include the rejected
 ideas so they can be checked against new playtests.
@@ -22,6 +25,7 @@ ideas so they can be checked against new playtests.
 | Should Classic stop replacing boats near warships? | Waiting for more unexposed fish saved three boats and cost 24 more land citizens across two tests. | [Fishing](CLASSIC_TERRITORY.md#when-fishing-boats-keep-dying) · [Orders](classic_fishing_orders.csv) |
 | Do the improvements survive longer games? | Tower placement and selective repairs each reduced 150-minute defeats from four to three. The repair rule bought two towns another 22 to 25 minutes before defeat. | [16 verified saves](classic_territory_replays.csv) · [71 paired comparisons](classic_territory_validation.csv) · [Extensions](classic_territory_extended.csv) |
 | Do they work on fresh starts with the same Classic opponent? | Targeted towers and the patrol fix saved 375 land citizens and 157 buildings across 16 starts in seat one. Four maps account for the gain. Outcomes at 150 minutes were unchanged. | [Analysis](CLASSIC_TERRITORY_VALIDATION.md#sixteen-fresh-starts) · [48 games](classic_territory_holdout.csv) |
+| What happened in the next 30 minutes? | On five selected maps, towers and patrols won one and timed out on four. Adding the repair rule gave one win, two defeats and two time limits. | [Analysis](CLASSIC_TERRITORY_VALIDATION.md#beyond-150-minutes-on-the-five-disputed-maps) · [15 extended games](classic_territory_followup.csv) |
 
 Counts in these files refer to comparisons. The same seed and
 control appear in multiple tests. Read the cases where a rule
