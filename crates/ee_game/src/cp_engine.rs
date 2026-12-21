@@ -257,6 +257,12 @@ impl EngineMenu {
         Self { choices, classic_alias: classic.map(stored) }
     }
 
+    /// EE-SIM drives the setup controls by stored number, including explicitly requested
+    /// benchmark AIs. Its headless lobby must keep those numbers as line indices.
+    fn simulator(entries: &[Entry]) -> Self {
+        Self { choices: (0..CHOICE_FIRST_AI as u32 + entries.len() as u32).collect(), classic_alias: None }
+    }
+
     pub(crate) fn index(&self, choice: u32) -> Option<usize> {
         if Some(choice) == self.classic_alias {
             return Some(0);
@@ -267,7 +273,13 @@ impl EngineMenu {
 
 pub(crate) fn engine_menu() -> &'static EngineMenu {
     static MENU: OnceLock<EngineMenu> = OnceLock::new();
-    MENU.get_or_init(|| EngineMenu::new(ais()))
+    MENU.get_or_init(|| {
+        if ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+            EngineMenu::simulator(ais())
+        } else {
+            EngineMenu::new(ais())
+        }
+    })
 }
 
 /// port: the AIs the LAN lobby's player menu offers ([`lobby_menu`] of the manifest).
@@ -492,6 +504,9 @@ mod tests {
         assert!(m.log.is_empty(), "{:?}", m.log);
         let menu = EngineMenu::new(&m.entries);
         assert_eq!(menu.choices, [0, 1, 3]);
+        let simulator = EngineMenu::simulator(&m.entries);
+        assert_eq!(simulator.choices, [0, 1, 2, 3, 4]);
+        assert_eq!(simulator.index(4), Some(4));
         assert_eq!(menu.index(4), Some(0));
         assert_eq!(menu.index(2), None);
         assert_eq!(manifest::find_id(&m.entries, b"boom"), Some(0));
