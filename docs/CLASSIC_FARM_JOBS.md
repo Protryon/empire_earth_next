@@ -49,6 +49,44 @@ the time filter, inclusive. The count of repeats is the sum of
 each value in `repeated_orders` less one. An empty log of farm
 and repair orders contributes zero.
 
+## Counting surviving farms
+
+The default reader keeps the historical identification rules so
+the table above can be reproduced. For a stock Classic seat, the
+[script](../data/ai/classic_lua/resource.lua) gets trees, herds,
+fish and mineral deposits from [Gaia](../crates/ee_sim/src/ai/units_bind.rs).
+The only gather target created by the seat itself is a field.
+A [saved unit ID](../crates/ee_sim/src/ids.rs) carries its creating
+player in the upper byte. Use this extra information explicitly on
+ordinary Classic games. Other scripts or custom maps could have
+other food sources owned by the player.
+
+```bash
+python3 -I tools/classic_ai/field_orders.py ~/game-3.log --orders --player 2 \
+    --classic-targets --through-ms 4802329
+```
+
+With these options, the reader uses accepted orders through the
+specified timestamp and ignores later evidence, including defeat
+cleanup. `inferred_fields` counts the extra targets, included
+in `known_fields`. Neither number is a census. A surviving farm
+with no recorded job can be missing from both. In the complete
+third playtest the extra check added zero fields to the 33 known
+ones. On the 16 controls from 440–455 at the common cutoffs in
+[classic_supply_holdout.csv](classic_supply_holdout.csv) it added
+1,390 of 2,181 identified fields. Across both seats we found
+6,166 gather orders, 1,297 stops and 577 switches. Of the switches,
+322 were after 19.5–21.5 seconds.
+
+The [batch reader](../tools/classic_ai/pilots/recovery/assignments.py)
+uses the `results.csv` from a [complete field of games](CLASSIC_SUPPLY_TESTS.md#full-games).
+It applies the same inference and end time to both sides of each pair.
+
+```bash
+python3 -I tools/classic_ai/pilots/recovery/assignments.py "$replay/full/severe" \
+    > "$replay/full/severe/assignments.csv"
+```
+
 ## Why the next job looked like wood
 
 [Classic](../data/ai/classic_lua/econ.lua) tracks a list per

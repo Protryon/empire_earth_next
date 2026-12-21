@@ -96,13 +96,24 @@ def field_report(path, player, at):
                 unidentified_groups=report["unidentified_groups"])
 
 
-def assignment_report(path, player):
-    """Find farm-to-farm switches and repeated construction orders in a whole game."""
-    fields, candidates = set(), set()
-    for line in game_log.path_lines(path):
+def assignment_report(path, player, *, classic_targets=False, through_ms=None):
+    """Find switches and queue retries, optionally through a paired game cutoff."""
+
+    def lines():
+        for line in game_log.path_lines(path):
+            if through_ms is not None:
+                match = EVENT.match(line)
+                if not match or int(match[1]) > through_ms:
+                    continue
+            yield line
+
+    fields, candidates, own = set(), set(), set()
+    observed = False
+    for line in lines():
         event = EVENT.match(line)
         if not event or int(event[2]) != player:
             continue
+        observed = True
         manager, verb, body = event.group(3, 4, 5)
         if (manager, verb) == ("cp", "building.lost"):
             f = game_log.kv(body)
@@ -112,22 +123,35 @@ def assignment_report(path, player):
             fields.add(int(game_log.kv(body)["id"]))
         elif (manager, verb) == ("next", "next.cmd") and body.startswith("repair "):
             candidates.add(int(game_log.kv(body)["a"]))
-    if not fields and not candidates:
+        elif classic_targets and (manager, verb) == ("next", "next.cmd") and body.startswith("gather "):
+            # In stock Classic a farm is the only gather target the seat
+            # creates. The rest come from Gaia via ai.resources. SavedUnitId
+            # encodes the creating player in its top byte.
+            order = game_log.kv(body)
+            if order.get("result") == "ok" and player > 0 and (int(order["a"]) >> 24) == player:
+                own.add(int(order["a"]))
+    targets = fields | candidates | own
+    if not targets and not (observed and classic_targets):
         raise ValueError("no farm locations or repair orders in log")
-    orders = order_summary(game_log.path_lines(path), player, targets=fields | candidates)
-    queue = Counter(t["patch"] for t in orders["target_repairs"] if t["build_start"] in FARMS)
+    orders = order_summary(lines(), player, targets=targets) if targets else {}
+    queue = Counter(t["patch"] for t in orders.get("target_repairs", ()) if t["build_start"] in FARMS)
     fields.update(queue)
-    trips = [t for t in orders["target_trips"] if t["patch"] in fields]
+    inferred = len(own - fields)
+    fields.update(own)
+    trips = [t for t in orders.get("target_trips", ()) if t["patch"] in fields]
     switches = []
     for trip in trips:
         new = trip.get("after_stop")
         if new and new["action"] == "gather" and new["a"] in fields and new["a"] != trip["patch"]:
             switches.append(dict(worker=trip["worker"], start=trip["start"], end=trip["end"],
                                  elapsed_ms=trip["end"] - trip["start"], old=trip["patch"], new=new["a"]))
-    return dict(player=player, known_fields=len(fields), unidentified_groups=orders["unidentified_groups"],
-                queue_orders=sum(queue.values()), repeated_orders={p: n for p, n in queue.most_common() if n > 1},
-                gathers=len(trips), after_gather=dict(Counter(t["reason"] for t in trips)),
-                switches=switches)
+    report = dict(player=player, known_fields=len(fields), unidentified_groups=orders.get("unidentified_groups", 0),
+                  queue_orders=sum(queue.values()), repeated_orders={p: n for p, n in queue.most_common() if n > 1},
+                  gathers=len(trips), after_gather=dict(Counter(t["reason"] for t in trips)),
+                  switches=switches)
+    if classic_targets:
+        report["inferred_fields"] = inferred
+    return report
 
 
 if __name__ == "__main__":
@@ -137,16 +161,21 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--at-ms", type=int, help="time of the demand calculation")
     mode.add_argument("--orders", action="store_true", help="show switches and repeated queue orders across the log")
+    parser.add_argument("--classic-targets", action="store_true",
+                        help="with --orders, infer surviving farms from the stock Classic seat's own gather targets")
+    parser.add_argument("--through-ms", type=int, help="with --orders, include events up to this timestamp")
     parser.add_argument("--site", type=int, nargs=2, action="append", metavar=("X", "Y"),
                         help="check an explicit tile at --at-ms, repeat for additional locations")
     args = parser.parse_args()
+    if not args.orders and (args.classic_targets or args.through_ms is not None):
+        parser.error("--classic-targets and --through-ms require --orders")
     if args.site:
         if args.at_ms is None:
             parser.error("--site requires --at-ms")
         sites, _ = locations(game_log.path_lines(args.log), args.player, args.at_ms, args.site)
         result = dict(player=args.player, ms=args.at_ms, sites=sites)
     elif args.orders:
-        result = assignment_report(args.log, args.player)
+        result = assignment_report(args.log, args.player, classic_targets=args.classic_targets, through_ms=args.through_ms)
     else:
         result = field_report(args.log, args.player, args.at_ms)
     print(json.dumps(result, indent=2))

@@ -71,6 +71,28 @@ class FieldTests(unittest.TestCase):
         self.assertEqual(report["repeated_orders"], {80: 2})
         self.assertEqual(report["switches"], [dict(worker=4, start=8, end=10, elapsed_ms=2, old=80, new=82)])
 
+    def test_classic_finds_surviving_plots_without_looking_past_the_cutoff(self):
+        first, second = (1 << 24) + 54, (1 << 24) + 55
+        rows = [
+            command(2, "gather", 1, 123), command(3, "gather", 2, (2 << 24) + 1),
+            command(4, "gather", 3, first - 1, result="refused"),
+            command(5, "gather", 4, first), command(6, "stop", 4, 0), command(6, "gather", 4, second),
+            command(9, "stop", 4, 0), command(9, "gather", 4, first), loss(10, first, 10, 10),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "game.log"
+            path.write_text("\n".join(rows))
+            with self.assertRaises(ValueError):
+                assignment_report(path, 2, classic_targets=True)
+            stone = assignment_report(path, 1, classic_targets=True, through_ms=4)
+            short = assignment_report(path, 1, classic_targets=True, through_ms=6)
+            full = assignment_report(path, 1, classic_targets=True)
+            known = assignment_report(path, 1)
+        self.assertEqual((stone["inferred_fields"], stone["gathers"], stone["switches"]), (0, 0, []))
+        self.assertEqual((short["inferred_fields"], short["gathers"], len(short["switches"])), (2, 2, 1))
+        self.assertEqual((full["inferred_fields"], full["gathers"], len(full["switches"])), (1, 3, 2))
+        self.assertEqual((known["known_fields"], known["gathers"], known["switches"]), (1, 2, []))
+
     def test_only_identifiable_recent_withdrawals_mark_zones(self):
         rows = [
             screen(9), run(9), hit(9, 2),
