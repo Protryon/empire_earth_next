@@ -977,9 +977,10 @@ function M.nearest_dock(unit)
     return best
 end
 
--- Enemy influence includes mobile contacts up to three minutes old
--- across several regions. During a food shortage, recheck nearby
--- fields against remembered buildings and the weapons visible now.
+-- Classic tests whole regions for enemy influence. A fog-limited
+-- seat can also remember mobile contacts for three minutes. During
+-- a food shortage, recheck nearby fields against known defenses
+-- and the weapons visible now.
 local function recheck_field(memory, u)
     local until_ms = memory.rm and memory.rm.recover_until
     local x, y = memory.town_x, memory.town_y

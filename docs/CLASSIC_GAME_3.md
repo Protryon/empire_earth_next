@@ -153,6 +153,21 @@ cap of three for requesting an extra Granary. The log does not
 separate those checks for individual plots or say whether a
 new site would have been viable.
 
+The start line for seat two records `sees_all=1`. Classic uses
+[live enemy influence](../crates/ee_sim/src/ai/units_world.rs)
+through fog in this mode. An armed unit in the surrounding
+regions can block a field it cannot actually hit. The Lua
+fallback that remembers mobile threats for three minutes is for
+limited vision. The recent-hit areas and the mine warning below
+can still outlast an attack with either setting.
+
+The capacity calculation also skips mines in enemy influence.
+At 76:32 and 77:02 Classic had enough demand to use gold but
+requested **zero** gold and iron jobs. By 77:32 it requested
+six gold and two iron. At 78:00 and 78:30 iron was unstaffed.
+At 79:00 five workers were on iron. The job targets, current
+gatherers and accepted orders have different update times.
+
 ### A distant tower stopped local mining
 
 The player denied gold near `(61,43)` with a tower at `(58,45)`.
@@ -175,9 +190,11 @@ covers a distant mine whose actual route passes through fire.
 That protection is still important.
 
 Gold had six gatherers throughout the samples from 76:00 through
-81:00. Iron had none at 78:00 and 78:30, then five at 79:00.
+81:00.
 The warnings explain individual rejected trips. The trace does
 not establish that the whole crew left for that reason.
+The [supply trace](CLASSIC_SUPPLY.md) now records a breakdown
+of fields and a reference route to each of the closest mines.
 
 ## Classic in the player's place
 
