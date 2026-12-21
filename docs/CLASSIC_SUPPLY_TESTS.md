@@ -176,6 +176,7 @@ supply_field() {
     cmp "$dir/results.csv" "docs/classic_supply_$label.csv"
 }
 supply_field recover validation {424..439}
+supply_field severe holdout {440..455}
 ```
 
 Two development rechecks used the four-to-one rule at the two

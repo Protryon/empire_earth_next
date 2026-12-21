@@ -287,86 +287,22 @@ extra(0, live, 2)
 assert(rm.wanted.food == 10)
 print("Classic safe farm reassignment checks passed")
 
--- The only empty field is in a region with enemy influence. Check the
--- actual range of the threat only during a severe food shortfall.
-do
-    local busy, building, linked, seen = false, false, true, {}
-    package.loaded["lib.groups"] = {over_share=function() return busy end}
-    function ai.memory(q)
-        assert(q.enemy and q.armed and q.buildings and q.near[3]==15)
-        return building and {{x=100,y=42}} or {}
-    end
-    function ai.seen(q)
-        assert(q.enemy and q.armed and q.near[3]==18 and q.limit==32)
-        return seen
-    end
-    function ai.reach() return linked end
-    local function available()
-        R.begin_step(view)
-        return #R.farms(m, true, 8) == 1
-    end
-    m.town_x, m.town_y = 92, 42
-    rm.granary_more_t = view.time
-    for id=1,20 do rm.lists.wood[id] = 150+id end
-    for id=1,5 do rm.lists.food[id] = 170+id end
-    local function check(food, wood, expected)
-        view.stock.wood, rm.recover_until = wood, nil
-        extra(food, {102}, 2)
-        assert(available()==expected and rm.wanted.food==(expected and 11 or 10))
-    end
-    check(149, 300, false) -- fishing
-    rm.uses_fishing = false
-    check(150, 300, false)
-    check(149, 299, false)
-    rm.lists.food[6] = 176
-    check(149, 300, false)
-    rm.lists.food[6], rm.lists.food[5], rm.lists.wood[20] = nil, nil, nil
-    check(149, 300, false)
-    rm.lists.wood[20], rm.lists.food[5], m.t.deathmatch = 170, 175, true
-    check(149, 300, false)
-    m.t.deathmatch = false
-    check(149, 300, true)
-    assert(rm.recover_until==view.time+10000)
-    -- The two-to-one split on 434 already had 40 food workers. The
-    -- 81-minute playtest was down to six, despite 79 cutting wood.
-    rm.lists.wood, rm.lists.food = {}, {}
-    for id=1,84 do rm.lists.wood[id] = 200+id end
-    for id=1,40 do rm.lists.food[id] = 300+id end
-    check(38, 1513, false)
-    for id=80,84 do rm.lists.wood[id] = nil end
-    for id=7,40 do rm.lists.food[id] = nil end
-    check(46, 2951, true)
-    m.town_x = 83
-    assert(not available(), "outside home")
-    m.town_x, linked = 84, false
-    assert(not available(), "water crossing")
-    linked, building = true, true
-    assert(not available(), "remembered defense")
-    building, busy = false, true
-    assert(not available(), "insufficient budget")
-    busy, rm.danger = false, {{x=102,y=52}}
-    assert(not available(), "recent hit")
-    rm.danger, seen = nil, {201}
-    assert(not available(), "unresolved attacker")
-    records[201] = {id=201,x=110,y=42,range=100}
-    assert(not available(), "within eight tiles")
-    records[201].x = 111
-    assert(available())
-    records[201].range = 600
-    assert(not available(), "within three tiles of weapon range")
-    records[201].x = 112
-    assert(available())
-    for id=1,32 do seen[id]=201 end
-    assert(not available(), "truncated threat list")
-    seen = {}
-    records[102].built = false
-    R.begin_step(view)
-    assert(#R.farms(m, false, 8)==1, "unfinished plot uses the same checks")
-    records[102].built = true
-    view.time = rm.recover_until
-    assert(not available(), "recheck expires")
-end
-print("Classic local food recovery checks passed")
+-- Reproduce the playtest's shortage. Keep the safety check on
+-- both complete fields and unfinished plots even with spare workers.
+m.town_x, m.town_y = 92, 42
+rm.granary_more_t, rm.uses_fishing = view.time, false
+for id=1,79 do rm.lists.wood[id] = 200+id end
+for id=1,6 do rm.lists.food[id] = 300+id end
+view.stock.wood = 2951
+extra(46, {102}, 2)
+assert(rm.wanted.food == 10 and #R.farms(m, true, 8) == 0)
+records[102].built = false
+R.begin_step(view)
+assert(#R.farms(m, false, 8) == 0)
+records[102].built = true
+extra(46, {103}, 2)
+assert(rm.wanted.food == 11 and #R.farms(m, true, 8) == 1)
+print("Classic field shortage checks passed")
 
 -- A hippo near town can lead the entire crew into a stronger herd.
 local S = load_classic("spears")

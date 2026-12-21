@@ -189,8 +189,8 @@ help, with too few examples for a reliable average.
 python3 -I tools/classic_ai/worker_orders.py ~/game.log --player 2 --returns
 ```
 
-The `returns` array includes new `food.return` and `tower.local`
-orders. A record requires a matching accepted gather order from
+The `returns` array includes `tower.local` orders and the
+`food.return` orders in the farm experiments. A record requires a matching accepted gather order from
 the same worker to the same target at that time. It ends at the
 next identified accepted order, recorded death or last AI event.
 A retreat can be labeled by the message immediately before or after
@@ -271,12 +271,14 @@ counterpart can use remembered mobile contacts for up to three
 minutes. An archer or ship can affect several plots even if
 the plots are outside its weapon range.
 
-The farm change applies during ordinary food demand from Copper
-through epoch 13. Skip Deathmatch and the island economy that
-relies on at least ten known fish.
-Trigger it below 150 food with at least 300 wood, at least 20 on
-wood and at least four times as many workers on wood as on food.
-Let the next ten seconds of assignments use the same field test.
+The default keeps both exclusions even during a severe food
+shortage. The following two experiments relaxed the influence
+check during ordinary food demand from Copper through epoch 13.
+They excluded Deathmatch and the island economy that relies on
+at least ten known fish. The stricter `severe` variant required
+under 150 food, at least 300 wood, at least 20 workers on wood
+and at least four times as many workers on wood as on food.
+It used the same field test for the next ten seconds of assignments.
 The original `recover` experiment below used twice as many. That
 also triggered in a town with 40 food workers and 84 on wood.
 In game three, 18 of 19 wood-heavy samples met the stricter test.
@@ -480,3 +482,62 @@ after 13 seconds without a food delivery. Eight of 11 orders
 had a food deposit and two ended in death. The two selected
 games cannot establish that the rule improves survival on
 average.
+
+## Full games with the four-to-one rule
+
+The [fresh comparison](classic_supply_holdout.csv) uses seeds
+440–455. The 48 games passed the log, script and tick audit
+with 486,899 ticks, including 132,230 matching opening ticks
+in the 32 challenges. Of these, 27 had the same tick stream
+as the control through the end. All five differences came
+after Copper. The three wins, three defeats and 26 timeouts
+were unchanged. No local mine exception fired.
+
+| Measure | Control | `severe` |
+| --- | ---: | ---: |
+| Reached Bronze / Dark / Middle | 28 / 24 / 17 | 27 / 25 / 17 |
+| Land citizens lost | 2,839 | 3,080 |
+| Land citizens killed in combat | 2,228 | 2,467 |
+| Fishing boats lost | 334 | 340 |
+| Military units lost | 5,224 | 5,320 |
+| Buildings lost | 1,702 | 1,735 |
+| Workers / working | 6,043 / 5,489 | 6,069 / 5,480 |
+| Army at cutoff | 1,638 | 1,597 |
+| Food gathered | 1,280,993 | 1,300,637 |
+| Metal gathered | 671,435 | 674,334 |
+| Total gathered | 3,734,561 | 3,770,159 |
+| Opponent gathered | 3,734,561 | 3,736,738 |
+| Military exchange | 0 | +5,375 |
+| Net advantage | 0 | +19,321 |
+| Half-minute samples with food below 50 | 828 | 806 |
+| Wood-heavy / four-to-one samples | 225 / 41 | 232 / 27 |
+
+Of 70 gather orders on fields that reopened, 43 had a food
+delivery before interruption or cutoff, totaling 6,165 food.
+Two orders had a hit and 43 ended in a recall. These trips
+do not directly account for the extra casualties.
+
+The table below uses the first different tick of each pair
+as time zero. Count land combat deaths at that time plus the
+indicated delay, capped at the common cutoff. The results
+are differences from control. Use `game_log.citizen_loss_summary`
+on each seat's log at those times.
+
+| Seed and seat | First different tick (ms) | +5 min | +10 min | +20 min | +40 min | Cutoff |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 440, 2 | 4,377,146 | −1 | +1 | +5 | −26 | +52 |
+| 447, 2 | 5,044,046 | 0 | 0 | +8 | +6 | +17 |
+| 452, 1 | 3,661,294 | +1 | +2 | +19 | +16 | +142 |
+| 453, 2 | 6,090,566 | 0 | 0 | +13 | −11 | −9 |
+| 455, 2 | 5,044,046 | +10 | −86 | −25 | +37 | +37 |
+| Total | | +10 | −83 | +20 | +22 | +239 |
+
+The ten-minute improvement came entirely from 455, which still
+ended in defeat. On 440 Bronze came 517.9 seconds earlier, but
+land losses increased by 70. On 452 the control reached Bronze
+and the challenger stayed in Copper. It lost 127 more land
+citizens and ended with 42 fewer workers. Four of the five
+changed maps lost more citizens. The gain in net advantage
+was concentrated on 440. We dropped the four-to-one rule.
+The [farm job correction](CLASSIC_FARM_JOBS.md) is separate
+and was absent from both sides in this comparison.

@@ -977,37 +977,10 @@ function M.nearest_dock(unit)
     return best
 end
 
--- Classic tests whole regions for enemy influence. A fog-limited
--- seat can also remember mobile contacts for three minutes. During
--- a food shortage, recheck nearby fields against known defenses
--- and the weapons visible now.
-local function recheck_field(memory, u)
-    local until_ms = memory.rm and memory.rm.recover_until
-    local x, y = memory.town_x, memory.town_y
-    if not until_ms or sStep.time >= until_ms or not x or x < 0 or d2(x, y, u.x, u.y) > 18 ^ 2 then
-        return false
-    end
-    return M.memo("recheck_field_" .. u.id, function()
-        if require("lib.groups").over_share(700) then return false end
-        if #ai.memory{enemy = true, buildings = true, armed = true, near = {u.x, u.y, 15}, limit = 1} > 0 then
-            return false
-        end
-        local ids = ai.seen{enemy = true, armed = true, near = {u.x, u.y, 18}, limit = 32}
-        if #ids >= 32 then return false end
-        for _, id in ipairs(ids) do
-            local e = M.unit(id)
-            if not e or d2(e.x, e.y, u.x, u.y) <= math.max(8, 3 + (e.range or 0) / 100) ^ 2 then
-                return false
-            end
-        end
-        return ai.reach(x, y, u.x, u.y)
-    end)
-end
-
 local function field_status(memory, u)
     if u.built and M.gatherers(u.id) > 0 then return "staffed" end
     if M.danger_at(memory, u.x, u.y) then return "recent" end
-    if M.enemy_near(u.x, u.y) and not recheck_field(memory, u) then return "enemy" end
+    if M.enemy_near(u.x, u.y) then return "enemy" end
     return "free"
 end
 
