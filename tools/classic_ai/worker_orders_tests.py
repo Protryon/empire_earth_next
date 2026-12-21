@@ -27,6 +27,28 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_repair_history_uses_the_original_id_and_only_earlier_hits(self):
+        events = [
+            command(10, "build", 5, 62),  # building class 62, foundation 9
+            hit(1700, 9), command(1800, "repair", 4, 9, result="failed"),
+            command(2000, "repair", 3, 9), hit(2000, 9), hit(3000, 9),
+            command(4500, "repair", 2, 9), command(66000, "move", 3, 14),
+            DEATH.replace("hit=5000", "hit=5000 id=3 doing=build own=0 tower=12 inc=7"),
+            event(75000, "cp building.lost unit=b_hospital id=9 x=4 y=5 built=0"),
+            event(76000, "cp building.lost unit=b_university id=11 x=4 y=5 built=1"),
+        ]
+        row, = order_summary(events, 1, per_death=True)["casualties"]
+        self.assertEqual((row["inc"], row["doing"], row["own"], row["tower"]), (7, "build", 0, 12))
+        self.assertEqual(row["before_death"]["action"], "move")
+        self.assertEqual(row["site"], dict(id=9, prior_orders=1, previous_hit_age_ms=300,
+                                           lost_ms=75000, unit="b_hospital", built_at_loss=0, x=4, y=5))
+
+    def test_build_receipt_identifies_a_foundation_even_when_completion_is_unknown(self):
+        events = [event(1, "cp building.lost unit=b_house id=9 x=8 y=9 built=1"),
+                  command(10, "build", 3, 62), hit(11, 9), DEATH.replace("hit=5000", "hit=5000 id=3")]
+        row, = order_summary(events, 1, per_death=True)["casualties"]
+        self.assertEqual(row["site"], dict(id=9, prior_orders=0, previous_hit_age_ms=None))
+
     def test_normal_log_counts_each_accepted_repair_inside_the_window(self):
         report = order_summary([
             hit(0, 123), command(5, "repair", 2, 123), command(12345, "repair", 2, 123),

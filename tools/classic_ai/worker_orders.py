@@ -42,6 +42,27 @@ def last_before(history, ms):
     return next((item for time, item in reversed(history) if time < ms), None)
 
 
+def job_site(order, struck, requests, losses):
+    """Match the last construction job before contact to its original building ID."""
+    if order is None or order.action not in ("repair", "build"):
+        return None
+    target = order.a if order.action == "repair" else order.b
+    if target <= 0:
+        return None
+    hits = struck.get(target, ())
+    i = bisect_left(hits, order.ms)
+    site = dict(id=target, prior_orders=bisect_left(requests.get(target, ()), order.ms),
+                previous_hit_age_ms=order.ms - hits[i - 1] if i else None)
+    # A replacement can occupy the same tile, and an upgrade can change IDs.
+    # Missing loss records leave the original building's fate unknown.
+    if target in losses:
+        ms, fields = losses[target]
+        if ms >= order.ms:
+            site.update(lost_ms=ms, unit=fields["unit"], built_at_loss=int(fields["built"]),
+                        x=int(fields["x"]), y=int(fields["y"]))
+    return site
+
+
 def recall_reason(body, size):
     """Two Classic recalls print immediately after their move."""
     if body.startswith("classic_lua flee "):
@@ -80,6 +101,7 @@ def command_name(order):
 def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False):
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
+    requests, building_losses = defaultdict(list), {}
     deaths, repairs, dispatches = [], [], []
     arrivals = Counter()
     active, last_mine = {}, {}
@@ -118,7 +140,11 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             last_move = None
             if verb == "next.print" and body.startswith("classic_lua militia run "):
                 militia = t, game_log.kv(body).get("citizens")
-        if match := game_log.CITIZEN_DEATH.match(line):
+        if per_death and (manager, verb) == ("cp", "building.lost"):
+            fields = game_log.kv(body)
+            if all(k in fields for k in ("id", "unit", "built", "x", "y")):
+                building_losses[int(fields["id"])] = t, fields
+        elif match := game_log.CITIZEN_DEATH.match(line):
             killer = int(match[3])
             if killer > 0 and killer != player and not game_log.off_map_citizen(line):
                 death = game_log.kv(body)
@@ -149,6 +175,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 members = [int(receipt["first"])]
             if members:
                 order = Command(t, action, int(receipt["a"]), int(receipt["b"]), len(members))
+                if per_death and action in ("repair", "build"):
+                    requests[order.a if action == "repair" else order.b].append(t)
                 if action == "move":
                     last_move = order
                     if announced == (t, str(order.n)):
@@ -252,8 +280,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                     retreats["before_contact"][initial.withdrawal] += 1
             if per_death:
                 casualties.append(dict(ms=t, worker=victim, killer=death.get("killer"), now=now,
-                                       **{k: int(death[k]) for k in ("x", "y", "d") if k in death},
+                                       doing=death.get("doing"),
+                                       **{k: int(death[k]) for k in ("x", "y", "d", "inc", "tower", "own") if k in death},
                                        contact_ms=t - age if age >= 0 else None,
+                                       site=job_site(initial, struck, requests, building_losses),
                                        before_contact=initial.record() if initial else None,
                                        before_death=final.record() if final else None))
         elif witnesses:
@@ -367,7 +397,7 @@ if __name__ == "__main__":
     parser.add_argument("--player", type=int, required=True)
     parser.add_argument("--capacity-patch", action="store_true", help="the pilot already counted arrivals in J.gather")
     parser.add_argument("--per-mine", action="store_true", help="group orders by patch, current cover and recent losses")
-    parser.add_argument("--per-death", action="store_true", help="include order receipts for each identified casualty")
+    parser.add_argument("--per-death", action="store_true", help="include orders and building targets for each identified casualty")
     args = parser.parse_args()
     report = order_summary(game_log.path_lines(args.log), args.player,
                            capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death)
