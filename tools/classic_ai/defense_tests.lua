@@ -70,6 +70,49 @@ local function hit(m, ms)
     return table.concat(orders, " ")
 end
 
+-- A crowded raid at the 12,000-pair limit must finish in one
+-- micro step. Most workers are on distinct, out-of-range tiles.
+do
+    local old_residents, old_troops, old_raiders = residents, troops, raiders
+    local old_x = records[10].x
+    records[10].x = 25
+    residents, troops, raiders = {1}, {}, {10}
+    local function resident(x, y)
+        local id = 100 + #residents
+        add(id, "citizen", x, y, 1, "citizen")
+        residents[#residents + 1] = id
+    end
+    resident(15, 10)   -- same tile as the victim, but safe
+    resident(20, 10)   -- five tiles from the last archer
+    resident(20, 11)   -- just outside
+    resident(21, 13)   -- exact diagonal boundary
+    resident(21, 13)
+    resident(22, 10)   -- three tiles from the melee units
+    for x = 5, 19 do
+        for y = 0, 20 do
+            if #residents < 200 and (x - 15)^2 + (y - 10)^2 <= 100 then resident(x, y) end
+        end
+    end
+    for id = 501, 559 do
+        add(id, "sword", 25, 10, 2)
+        raiders[#raiders + 1] = id
+    end
+    records[559].range = 300
+    assert(#residents == 200)
+    local crowded = fresh(10)
+    local instructions = 0
+    debug.sethook(function() instructions = instructions + 1000 end, "", 1000)
+    local selected = hit(crowded, 0)
+    debug.sethook()
+    assert(selected:match("^run 1,102,104,105,106@"), "keep individual exposure and worker order")
+    assert(instructions < 300000, "partial evacuation exceeded the micro budget")
+    resident(15, 10)
+    local all = hit(fresh(10), 0)
+    assert(all:find("run " .. table.concat(residents, ",") .. "@", 1, true), "group fallback above the cap")
+    records[10].x = old_x
+    residents, troops, raiders = old_residents, old_troops, old_raiders
+end
+
 -- A tower can make the odds look good even when the workers would
 -- have to crowd onto one shoreline tile to reach the attacker.
 raiders, troops = {10}, {4}
