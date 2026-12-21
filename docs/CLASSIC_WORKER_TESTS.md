@@ -24,6 +24,8 @@ one window earlier. Equal counts retain the first maximum. The largest
 incident uses the simulator's positive `inc` identifiers for that player.
 A long battle can span more than one incident. `doing` describes the first
 hit in the trace's record for the victim, `now` its action at death.
+For each worker the simulator starts a new record when the gap between
+hits exceeds 30 seconds. This is the contact time in the order report.
 
 The recovery report excludes boats. It compares the last sample
 strictly before the first kill with the first sample at or after the
@@ -82,6 +84,15 @@ An unknown first hit time excludes a death from `before_contact`.
 including command time, size and arguments. For moves, `a` and `b`
 are the destination tile. For repair, gather and attack, `a` is the
 target ID. A later command can supersede an earlier order.
+
+`withdrawals` counts a subset of those same orders. The reader checks
+the seat, time and accepted size and requires adjacent log events for
+that player. In `militia.lua` the decision `militia run` comes just
+before the move. The danger zone check (`flee`) and the enemy tower
+check (`tower.recall`) print immediately afterward. The corresponding
+values of `withdrawal` on an individual receipt are `militia`,
+`danger_zone` and `enemy_tower`. A failed order or a different count
+does not label a withdrawal. An unmarked move has unknown purpose.
 
 Older logs can link a death by time, tile, victim's owner and attacking
 player. Ambiguous matches are skipped. With the orders patch the killer
@@ -611,3 +622,55 @@ python3 -I tools/classic_ai/territory_rows.py \
     --bank combined "$trial/holdout-combined" --seeds {344..359} \
     > "$trial/holdout.csv"
 ```
+
+### Checking the withdrawal orders
+
+Use the `584845b47a` release and the same `EE_AI_EXP` switches to
+recreate each short control from Prehistoric with its verified
+save. Use the **unmodified** control on 305, 320, 325 and 1627443.
+For 333 run the combined Copper trial with this release as well.
+Read only the post-save part of the trace. The control for 1627443
+uses player two. All the others use player one.
+
+```bash
+log="$src/resume-$at/game.log"
+if [[ "$seed" == 333 ]]
+then
+    log="$trial/copper-combined-333/game.log"
+fi
+python3 -I tools/classic_ai/worker_orders.py "$log" --player "$seat" \
+    --per-death > "$trial/receipts-$seed.json"
+python3 -I tools/game_log.py "$log" --citizen-losses \
+    --json "$trial/kills-$seed.json"
+```
+
+The [five checks](classic_withdrawals.csv) also tested the logging
+change directly. For this diagnostic we loaded the original verified
+saves and scripts in the instrumented build, then compared its output
+with the original build. Each complete tick file matched byte for
+byte. Across the five comparisons the counts exclude the initial
+`LOADED` line. We also matched the order and contents of the old
+`EE-AI` events after removing profile timings, new building and
+group events and the new victim field. That gave 20,311 matching
+ticks and 186,833 matching events across both seats.
+
+`deaths` counts the selected seat's land combat losses in the
+replay. The three `before_contact` counts cover those deaths.
+The columns from `militia` through `unknown` partition the victims
+whose action at death was `move`, using the last accepted order
+strictly before death. For a confirmed withdrawal compare its
+`ms` to `contact_ms`. Equality counts as `retreat_since_contact`.
+`retreat_20_plus` counts those whose final withdrawal order had
+`n >= 20`. Several workers can share one order.
+
+A citizen used to populate a building can have an earlier enemy
+attacker recorded even when the removal was voluntary. The reports
+now exclude both coordinates equal to −10000 from combat counts,
+regardless of that attacker. `territory_rows.py` also recognizes
+the old score when the excess in both the combat and unlocated
+columns exactly matches such entries in the selected log window.
+The [pilot](classic_territory_trials.csv) and
+[Copper](classic_territory_validation.csv) rows include
+`land_off_map`. Older published experiments elsewhere in this
+campaign can still include these removals among unlocated kills.
+Worker losses and resource costs use the full number of removals.

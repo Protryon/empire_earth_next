@@ -274,6 +274,7 @@ class LogTests(unittest.TestCase):
                 "EE-AI 40 p2 next next.death unit=citizen x=1 y=2 d=25 killer=11:galley:n now=idle\n"
                 "EE-AI 50 p2 next next.death unit=citizen x=-1 y=2 d=3 killer=1:citizen:c\n"
                 "EE-AI 60 p2 next next.death unit=citizen killer=1:citizen:c now=move\n"
+                "EE-AI 70 p2 next next.death unit=citizen x=-10000 y=-10000 d=14199 killer=1:spear:s now=idle\n"
             )
             args = ["game_log", str(log), "--citizen-losses", "--fields", "--json", str(out)]
             with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()) as stdout:
@@ -281,6 +282,8 @@ class LogTests(unittest.TestCase):
             report, = json.loads(out.read_text())
         self.assertEqual(report["notes"][0]["text"], "check defense")
         self.assertIn("p2 lost 6 land citizens", stdout.getvalue())
+        self.assertIn("p2 had 1 off-map citizen", stdout.getvalue())
+        self.assertEqual(report["off_map_citizens"], [dict(player=2, ms=70, last_attacker=1)])
         self.assertIn("0–12 tiles from town, 2 killed, 1 moving", stdout.getvalue())
         self.assertIn("1 with unknown action", stdout.getvalue())
         losses = report["citizen_losses"]
@@ -304,11 +307,13 @@ class LogTests(unittest.TestCase):
                 "EE-AI 13 p2 next next.death unit=citizen killer=0:wolf:o\n"
                 "EE-AI 14 p2 next next.death unit=citizen killer=2:spear:s\n"
                 "EE-AI 15 p2 next next.death unit=citizen x=-10000 y=-10000 d=14195 killer=-1:-:-\n"
+                "EE-AI 15 p2 next next.death unit=citizen x=-10000 y=-10000 d=14195 killer=1:spear:s hit=500\n"
                 "EE-AI 16 p2 next next.death unit=citizen killer=1:spear:"
             )
-            losses = []
-            _, _, _, _, _, count, chat = game_log.read(log, citizen_losses=losses)
-        self.assertEqual((count, len(chat), losses), (6, 1, []))
+            losses, removed = [], []
+            _, _, _, _, _, count, chat = game_log.read(log, citizen_losses=losses, off_map=removed)
+        self.assertEqual((count, len(chat), losses), (7, 1, []))
+        self.assertEqual(removed, [dict(ms=15, player=2, last_attacker=k) for k in (-1, 1)])
         with contextlib.redirect_stdout(io.StringIO()) as stdout:
             game_log.print_citizen_losses({})
         self.assertIn("No land citizen kills", stdout.getvalue())

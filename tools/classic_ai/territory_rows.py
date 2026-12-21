@@ -14,7 +14,7 @@ import local_bank
 COLUMNS = """
 seed policy seat first_sample_ms last_sample_ms result end_ms epoch bronze_ms
 lost_land lost_boats land_combat_deaths land_combat_0_12 land_combat_13_24 land_combat_25_plus
-land_combat_unlocated lost_army lost_buildings lost_farms lost_granaries workers working idle
+land_combat_unlocated land_off_map lost_army lost_buildings lost_farms lost_granaries workers working idle
 gatherer_minutes army buildings raids_sent strength towers boats gathered wood food stone gold iron
 enemy_lost_land enemy_lost_army enemy_lost_buildings enemy_gathered enemy_workers enemy_working
 enemy_army enemy_strength worker_cost military_cost support_cost enemy_worker_cost enemy_military_cost
@@ -46,12 +46,22 @@ def describe(row, log, seat, label):
     record = {key: values[key] for key in COLUMNS}
     record["policy"] = label
     end = int(record["last_sample_ms"])
-    deaths, fields = [], []
-    head, _, samples, *_ = game_log.read(log, citizen_losses=deaths, fields=fields)
+    deaths, fields, off_map = [], [], []
+    head, _, samples, *_ = game_log.read(log, citizen_losses=deaths, fields=fields, off_map=off_map)
     if (not samples.get(seat) or int(head["seed"]) != int(record["seed"])
             or samples[seat][0][0] != int(record["first_sample_ms"])):
         raise ValueError(f"wrong map or start time in {log}")
     losses = game_log.citizen_loss_summary(deaths, seat, end)
+    # The original trial runner counted a removal off the map as an
+    # unlocated kill when an old attacker was still on the unit. Accept
+    # that exact discrepancy against the log when reading old trials.
+    removed = [r for r in off_map if r["player"] == seat and r["ms"] <= end]
+    record["land_off_map"] = len(removed)
+    extra = sum(r["last_attacker"] == 3 - seat for r in removed)
+    unknown = losses["bands"]["land_combat_unlocated"]["total"]
+    if (extra and int(record["land_combat_deaths"]) == losses["total"] + extra
+            and int(record["land_combat_unlocated"]) == unknown + extra):
+        record.update(land_combat_deaths=losses["total"], land_combat_unlocated=unknown)
     orders = recovery.citizen_orders(game_log.path_lines(log), seat, 1074)
     follow = recovery.summary(samples[seat], deaths, seat, orders, end)
     if (follow["through_ms"] != end or follow["land_left"] != int(record["workers"])

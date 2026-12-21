@@ -7,11 +7,11 @@ orders and roads patches add job context and route estimates.
 import argparse
 from bisect import bisect_left
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
 import sys
-from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import game_log
@@ -22,16 +22,37 @@ LOADS = {"3": "wood", **MINERALS}
 COMMANDS = {"repair", "build", "stop", "move", "attack", "gather", "wall", "garrison"}
 
 
-class Command(NamedTuple):
+@dataclass(slots=True)
+class Command:
     ms: int
     action: str
     a: int
     b: int
     n: int
+    withdrawal: str | None = None
+
+    def record(self):
+        result = dict(ms=self.ms, action=self.action, a=self.a, b=self.b, n=self.n)
+        if self.withdrawal:
+            result["withdrawal"] = self.withdrawal
+        return result
 
 
 def last_before(history, ms):
-    return next((item for item in reversed(history) if item[0] < ms), None)
+    return next((item for time, item in reversed(history) if time < ms), None)
+
+
+def recall_reason(body, size):
+    """Two Classic recalls print immediately after their move."""
+    if body.startswith("classic_lua flee "):
+        if game_log.kv(body).get("n") == str(size):
+            return "danger_zone"
+    elif body.startswith("classic_lua tower.recall "):
+        fields = game_log.kv(body)
+        counts = [fields.get(k, "") for k in ("gather", "build", "other")]
+        if all(n.isdecimal() for n in counts) and sum(map(int, counts)) == size:
+            return "enemy_tower"
+    return None
 
 
 def selection(parts, ms, action, receipt):
@@ -65,6 +86,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     wood, withdrawals = [], []
     batch, parts = [], []
     traced = deposits = False
+    militia = last_move = None
 
     def job(t, worker, kind):
         jobs[worker].append((t, kind))
@@ -86,9 +108,19 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             continue
         if seat != player:
             continue
+        # The militia announces a retreat before the order. Recalls
+        # announce it afterward. Require adjacent events from this
+        # player and the same accepted count, even within one update.
+        if verb != "next.members":
+            announced, militia = militia, None
+            if last_move and last_move.ms == t and verb == "next.print" and not last_move.withdrawal:
+                last_move.withdrawal = recall_reason(body, last_move.n)
+            last_move = None
+            if verb == "next.print" and body.startswith("classic_lua militia run "):
+                militia = t, game_log.kv(body).get("citizens")
         if match := game_log.CITIZEN_DEATH.match(line):
             killer = int(match[3])
-            if killer and killer != player:
+            if killer > 0 and killer != player and not game_log.off_map_citizen(line):
                 death = game_log.kv(body)
                 deaths.append((t, killer, death))
         elif (manager, verb) == ("next", "next.members"):
@@ -117,8 +149,12 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 members = [int(receipt["first"])]
             if members:
                 order = Command(t, action, int(receipt["a"]), int(receipt["b"]), len(members))
+                if action == "move":
+                    last_move = order
+                    if announced == (t, str(order.n)):
+                        order.withdrawal = "militia"
                 for worker in members:
-                    commands[worker].append(order)
+                    commands[worker].append((t, order))
                     if action == "repair" and struck[order.a] and 0 <= t - struck[order.a][-1] < 30000:
                         repairs.append((t, worker, order.a))
         elif verb == "next.print" and body.startswith("J.") and not body.startswith("J.maintain "):
@@ -191,6 +227,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     lost = Counter()
     last_jobs = Counter()
     before_hit, before_death, moving = Counter(), Counter(), Counter()
+    retreats = {k: Counter() for k in ("before_contact", "before_death", "moving_at_death")}
     casualties = []
     for t, killer, death in deaths:
         age, now = int(death.get("hit", -1)), death.get("now")
@@ -203,16 +240,22 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             initial = last_before(commands[victim], t - age) if age >= 0 else None
             final = last_before(commands[victim], t)
             before_death[command_name(final)] += 1
+            if final and final.withdrawal:
+                retreats["before_death"][final.withdrawal] += 1
+                if now == "move":
+                    retreats["moving_at_death"][final.withdrawal] += 1
             if now == "move":
                 moving[command_name(final)] += 1
             if age >= 0:
                 before_hit[command_name(initial)] += 1
+                if initial and initial.withdrawal:
+                    retreats["before_contact"][initial.withdrawal] += 1
             if per_death:
                 casualties.append(dict(ms=t, worker=victim, killer=death.get("killer"), now=now,
                                        **{k: int(death[k]) for k in ("x", "y", "d") if k in death},
                                        contact_ms=t - age if age >= 0 else None,
-                                       before_contact=initial._asdict() if initial else None,
-                                       before_death=final._asdict() if final else None))
+                                       before_contact=initial.record() if initial else None,
+                                       before_death=final.record() if final else None))
         elif witnesses:
             # Older instrumented replays have an attacker/victim pair
             # in the script event received a few ticks after the hit.
@@ -230,9 +273,9 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 lost["within_minute"] += 1
         if traced:
             before = last_before(jobs[worker], contact)
-            last_jobs[before[1] if before else "unknown"] += 1
+            last_jobs[before or "unknown"] += 1
             final = last_before(jobs[worker], t)
-            if final and final[1] == "flee" and now == "move":
+            if final == "flee" and now == "move":
                 lost["moving_after_flee"] += 1
 
     result = dict(player=player, combat_deaths=len(deaths), linked=lost["matched"],
@@ -242,6 +285,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     if before_death:
         result["accepted_commands"] = dict(identified=sum(before_death.values()), before_contact=dict(before_hit),
                                            before_death=dict(before_death), moving_at_death=dict(moving))
+        result["withdrawals"] = {key: dict(counts) for key, counts in retreats.items()}
         if per_death:
             result["casualties"] = casualties
     if traced:

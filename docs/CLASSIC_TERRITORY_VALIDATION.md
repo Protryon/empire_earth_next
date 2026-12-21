@@ -33,10 +33,11 @@ onward. The opening costs are outside the comparison.
 | Wins / defeats / limits | 3/4/9 → 2/4/10 | 3/4/9 → 3/3/10 | 3/4/9 → 3/3/10 |
 | Reached Bronze by the common sample | 11 → 12 | 11 → 13 | 11 → 13 |
 | Land losses | 2,339 → 2,134 | 2,364 → 1,952 | 2,365 → 1,668 |
-| Land deaths in combat | 2,093 → 1,834 | 2,118 → 1,706 | 2,119 → 1,354 |
+| Land removals off the map | 227 → 280 | 228 → 234 | 228 → 311 |
+| Land deaths in combat | 2,080 → 1,804 | 2,104 → 1,692 | 2,105 → 1,322 |
 | Killed within 12 tiles of home | 976 → 781 | 988 → 700 | 989 → 551 |
 | Killed while moving | 1,619 → 1,433 | 1,639 → 1,366 | 1,640 → 1,072 |
-| Sum of each game's worst minute | 400 → 323 | 400 → 308 | 400 → 342 |
+| Sum of each game's worst minute | 400 → 323 | 400 → 307 | 400 → 338 |
 | Boat losses | 250 → 221 | 255 → 262 | 256 → 252 |
 | Buildings lost | 1,005 → 934 | 1,018 → 799 | 1,036 → 833 |
 | Military losses | 2,120 → 2,229 | 2,122 → 2,202 | 2,122 → 2,241 |
@@ -53,6 +54,12 @@ Military exchange subtracts own troop costs from the opponent's
 losses. Net advantage compares the two sides' gross collection less
 worker, military and support casualties. Remaining forces, buildings,
 resource mix and the opponent's progress matter separately.
+
+Land losses include citizens consumed by garrison upgrades. The
+combat rows exclude removals off the map, including those with
+[an old attacker on record](CLASSIC_WORKERS.md#which-orders-preceded-the-losses).
+Animals and other causes can also take workers out of the workforce.
+Every lost worker still counts toward replacement cost.
 
 ### Outpost repairs
 
@@ -123,7 +130,8 @@ in 13 games, up from 11. Ten reached the Dark Age, up from nine.
 | Sixteen Copper replays | Control | Combined |
 | --- | ---: | ---: |
 | Land losses | 2,364 | 2,030 |
-| Land deaths in combat | 2,118 | 1,747 |
+| Land removals off the map | 228 | 284 |
+| Land deaths in combat | 2,104 | 1,718 |
 | Killed within 12 tiles of town | 988 | 607 |
 | Killed at 13 to 24 tiles | 829 | 689 |
 | Killed at 25 tiles or farther | 287 | 422 |
@@ -142,8 +150,8 @@ in 13 games, up from 11. Ten reached the Dark Age, up from nine.
 | Gathering in the last five minutes | 73,713 | 78,788 |
 | Net resource advantage | −229,245 | −108,304 |
 
-Distance uses the rounded-down town distance at death. The log
-lacks a distance for some combat deaths. Classic postponed 471
+Distance uses the rounded-down town distance at death. All combat
+deaths in these games had a location. Classic postponed 471
 repairs at 150 distinct buildings. All 21 targeted tower selections
 on ten maps had a corresponding start.
 

@@ -74,6 +74,50 @@ policies, their combination and the two sets of three patrol checks.
 The last resort did not account for the moving casualties here.
 Militia calls, evacuations and individual jobs are separate decisions.
 
+### Which orders preceded the losses?
+
+We replayed the four short control games with individual victim IDs
+and recorded the accepted membership of each group. These are
+selected fights against Classic. Seed 1627443 recreates the playtest
+setup with an AI in the human seat. The original playtest cannot
+identify the last group move for each victim.
+
+| [Replays](classic_withdrawals.csv) | Killed in combat | Moving when killed | Last order a militia retreat | Last order a danger zone recall | Last order an attack |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 305 | 39 | 26 | 23 | 0 | 0 |
+| 320 | 112 | 73 | 64 | 2 | 0 |
+| 325 | 100 | 69 | 61 | 5 | 0 |
+| 1627443 | 63 | 42 | 39 | 1 | 1 |
+| Total | 314 | 210 | 187 | 8 | 1 |
+
+The last three columns refer only to workers moving at death.
+**195 of 210** had a confirmed withdrawal as their last accepted
+order. The other 15 had 11 repairs, one attack, one gathering job,
+one move without a known purpose and one unknown order.
+
+Timing changes the interpretation. Of those 195 final withdrawals,
+171 came at or after the worker's first recorded hit in the fight.
+Across all 314 casualties, the last order **before** the first hit
+was a withdrawal for 131, a repair for 121 and an attack for 13.
+These counts answer different questions. The receipts show where
+the player sent the worker. They cannot show whether staying put
+would have saved them.
+
+For comparison, the combined strategy on 333 had 195 land combat
+deaths. Of 176 moving at death, 172 had a militia retreat as their
+last order. Of those, 141 were in orders for at least 20 workers.
+This longer game covers a different time interval.
+
+Seven other workers on 333 had an enemy recorded against them but
+were removed at coordinates (−10000,−10000) after a garrison order.
+For example, worker 16777365 took its last hit at 4,307,093 ms,
+deposited eight wood at 5,410,670 ms and left the map in the same
+tick. The [garrison code](../crates/ee_sim/src/units/cu_cargo.rs)
+removes a worker from the map before recording its loss. An old
+attacker can survive in that record. We count all off-map removals
+separately. They still cost a replacement. A missing town distance
+alone does not indicate a garrison.
+
 ## When a seventh miner is sent
 
 The engine reports a worker's current gather goal. A worker on the way

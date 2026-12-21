@@ -33,7 +33,7 @@ GRANARY_DEFER = re.compile(
     r"EE-AI (\d+) p(\d+) \S+ next\.print classic_lua granary\.defer plots=(\d+)(?:\s|$)"
 )
 CITIZEN_DEATH = re.compile(
-    r"EE-AI (\d+) p(\d+) (?:next next|cp unit)\.death unit=citizen(?: \S+)*? killer=(\d+):([^:\s]+):[^:\s]+(?:\s|$)"
+    r"EE-AI (\d+) p(\d+) (?:next next|cp unit)\.death unit=citizen(?: \S+)*? killer=(-?\d+):([^:\s]+):[^:\s]+(?:\s|$)"
 )
 DEATH_LOCATION = re.compile(r" x=(-?\d+) y=(-?\d+) d=(-?\d+)\b")
 DISTANCE_BANDS = ("land_combat_0_12", "land_combat_13_24", "land_combat_25_plus", "land_combat_unlocated")
@@ -138,6 +138,15 @@ def nearby(path, markers, seconds):
 def path_lines(path):
     with open(path, encoding="utf-8", errors="replace") as stream:
         yield from stream
+
+
+def off_map_citizen(event):
+    """A garrison takes the worker off the map before recording its loss.
+
+    The last attacker can still be present. A missing town or an older
+    log without coordinates does not have this pair of sentinel values.
+    """
+    return " x=-10000 y=-10000 " in event
 
 
 def death_location(event):
@@ -309,7 +318,7 @@ def granary_decision(line):
         return {}  # Older logs and incomplete decisions still give a plot count.
 
 
-def read(path, notes=None, fields=None, citizen_losses=None, attacks=None):
+def read(path, notes=None, fields=None, citizen_losses=None, attacks=None, off_map=None):
     players, samples, epochs = {}, collections.defaultdict(list), collections.defaultdict(dict)
     head, end, ai_lines, chats = {}, None, 0, []
     plans = {}
@@ -324,9 +333,13 @@ def read(path, notes=None, fields=None, citizen_losses=None, attacks=None):
             elif fields is not None and "granary.defer" in line and (delay := GRANARY_DEFER.match(line)):
                 t, p, plots = map(int, delay.groups())
                 fields.append(dict(ms=t, player=p, event="granary.defer", plots=plots, **granary_decision(line)))
-            if citizen_losses is not None and "death unit=citizen " in line and (loss := CITIZEN_DEATH.match(line)):
+            if ((citizen_losses is not None or off_map is not None) and "death unit=citizen " in line
+                    and (loss := CITIZEN_DEATH.match(line))):
                 t, p, killer = map(int, loss.group(1, 2, 3))
-                if p and killer and killer != p:
+                if off_map_citizen(line):
+                    if off_map is not None:
+                        off_map.append(dict(ms=t, player=p, last_attacker=killer))
+                elif citizen_losses is not None and p and killer > 0 and killer != p:
                     # doing= describes the first hit. Only now= identifies the action at death.
                     fields_at_death = kv(line)
                     incident = fields_at_death.get("inc", "")
@@ -523,9 +536,10 @@ def main():
         notes = []
         fields = []
         losses = [] if a.citizen_losses else None
+        off_map = [] if a.citizen_losses else None
         attacks = {} if a.attacks else None
         head, players, samples, epochs, end, ai_lines, chats = read(
-            path, notes, fields if a.fields else None, losses, attacks)
+            path, notes, fields if a.fields else None, losses, attacks, off_map=off_map)
         last = max((s[-1][0] for s in samples.values() if s), default=0)
         print(f"== {path.name}: map {head.get('map', '?')} size {head.get('size', '?')} difficulty {head.get('difficulty', '?')}, "
               f"{last / 60000:.1f} game minutes{'' if end is not None else ' (no end line: the game was still running or crashed)'}"
@@ -545,6 +559,9 @@ def main():
             record["citizen_loss_summary"] = {p: citizen_loss_summary(losses, p)
                                               for p in sorted({e["player"] for e in losses})}
             print_citizen_losses(record["citizen_loss_summary"])
+            record["off_map_citizens"] = off_map
+            for player, total in sorted(collections.Counter(e["player"] for e in off_map).items()):
+                print(f"p{player} had {total} off-map citizen removal{'s' if total != 1 else ''} excluded from combat counts.")
         if a.fields:
             print_fields(fields)
             record["fields"] = fields

@@ -59,6 +59,18 @@ class TerritoryRowTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "checkpoint"):
             report.collect([("a", self.folder)])
 
+    def test_old_trial_only_corrects_a_matching_off_map_loss_before_cutoff(self):
+        with (self.folder / "game.log").open("a") as stream:
+            for ms in (5000, 30001):
+                stream.write(f"EE-AI {ms} p1 next next.death unit=citizen x=-10000 y=-10000 d=14200 killer=2:spear:s\n")
+            stream.write("EE-AI 5000 p2 next next.death unit=citizen x=-10000 y=-10000 d=14200 killer=1:spear:s\n")
+        self.write(land_combat_deaths=1, land_combat_unlocated=1)
+        _, row = report.collect([("old", self.folder)])
+        self.assertEqual((row["land_combat_deaths"], row["land_combat_unlocated"], row["land_off_map"]), (0, 0, 1))
+        self.write(land_combat_deaths=1, land_combat_unlocated=0)
+        with self.assertRaisesRegex(ValueError, "mismatched"):
+            report.collect([("wrong", self.folder)])
+
     def test_reject_different_cutoffs_and_inconsistent_scores(self):
         self.write(last_sample_ms=500)
         with self.assertRaisesRegex(ValueError, "unpaired"):

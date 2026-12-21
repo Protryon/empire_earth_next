@@ -276,9 +276,10 @@ python3 -I tools/game_log.py ~/game-2.log --citizen-losses --json /tmp/defense.j
 ```
 
 `--citizen-losses` groups land citizens killed by other players in the
-AI trace. It excludes boats, animals as killers, self-kills and removals
-without a killer. Only seats that write death traces can appear, so the
-human player's losses may only be available in the ordinary game samples.
+AI trace. It excludes boats, animals as killers, self-kills, removals
+off the map and removals without a killer. Only seats that write death
+traces can appear, so the human player's losses may only be available
+in the ordinary game samples.
 
 Each group shows the killing units and how many citizens had a move order
 at death. The trace records the current order in `now` and the order
@@ -288,15 +289,18 @@ current town. Missing or invalid locations stay in a separate group.
 
 The JSON keeps the individual events under `citizen_losses`, including
 game time in milliseconds, seats, killer class, current order and any
-valid coordinates. `citizen_loss_summary` gives the counts per seat and
+valid coordinates. `off_map_citizens` lists excluded removals and
+their recorded last attackers. `citizen_loss_summary` gives the counts per seat and
 distance band. The bands match the `land_combat_*` columns below. The
 log report covers the whole file. The duel comparison stops at each
 pair's shared sample.
 
 For exact changes in group orders, the [retreat audit](CLASSIC_RETREATS.md#reproduce-the-evacuation-counts)
 uses paired runs with and without a worker roster trace. It verifies that
-the extra logging leaves the game unchanged. A regular playtest log lacks
-the worker IDs needed for that audit.
+the extra logging leaves the game unchanged. Starting with `584845b47a`,
+the [worker order report](CLASSIC_WORKER_TESTS.md#reading-a-playtest)
+can identify the last accepted AI move and its destination in an
+ordinary log. The extra probe still supplies the worker's starting tile.
 
 ## Compare two openings across maps
 
@@ -332,7 +336,7 @@ The runner checks the executable, data hashes, simulation switches, purchases, s
   gives the order of the ages.
 - `first_spear_ms` and `first_boat_ms` record the first accepted orders for a Spearman and a Stone fishing boat within the shared window. Production can finish later. `first_party_ms` is the first dispatch of the seven-soldier Stone raid. A blank means no qualifying event was observed by the cutoff. Ordinary raids use a different decision and do not count here.
 - With `EE_AI_EXP=deposits,spending`, `metal_loads` counts gold and iron deliveries and `bonus_loads` counts those with a positive bonus. Compare `gold_credited` and `iron_credited` with their `_carried` columns for the amount gained. These fields stay blank when that seat has no deposit trace. The `enemy_` columns use the same rules for the opponent.
-- `lost_land` and `lost_boats` split the worker count. The runner checks both worker and army death totals against the log samples. `land_combat_deaths` counts land citizens killed by the opposing player. `land_off_map` counts land removals with both coordinates at −10000 and no killer. Upgrading a settlement can produce these entries. Animals and other causes also contribute to the total. All recorded removals still count toward replacement cost. Building losses can include refunded, abandoned foundations.
+- `lost_land` and `lost_boats` split the worker count. The runner checks both worker and army death totals against the log samples. `land_off_map` counts land removals with both coordinates at −10000. Upgrading a settlement can produce these entries even when the worker still has a previous attacker on record. `land_combat_deaths` counts land citizens attributed to the opposing player after excluding those removals. Animals and other causes also contribute to total losses. All recorded removals still count toward replacement cost. Building losses can include refunded, abandoned foundations.
 - `lost_farms` (including robotic farms), `lost_granaries`, `lost_settlements`,
   `lost_temples` and `lost_other_buildings` split `lost_buildings` using
   the AI's `unit_lost` notifications. The runner resolves class numbers

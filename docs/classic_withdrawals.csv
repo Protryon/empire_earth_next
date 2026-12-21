@@ -1,0 +1,6 @@
+seed,policy,seat,ticks,events,deaths,retreat_before_contact,repair_before_contact,attack_before_contact,moving,militia,danger_zone,enemy_tower,other_move,repair,gather,attack,garrison,unknown,retreat_since_contact,retreat_pre_contact,retreat_20_plus
+305,control,1,3325,32512,39,15,18,1,26,23,0,0,0,3,0,0,0,0,19,4,12
+320,control,1,3319,25851,112,48,44,4,73,64,2,0,1,5,1,0,0,0,59,7,37
+325,control,1,3038,40960,100,42,43,4,69,61,5,0,0,3,0,0,0,0,56,10,37
+1627443,control,2,3339,25598,63,26,16,4,42,39,1,0,0,0,0,1,0,1,37,3,22
+333,combined,1,7290,61912,195,160,8,6,176,172,0,0,0,1,1,0,1,1,156,16,141

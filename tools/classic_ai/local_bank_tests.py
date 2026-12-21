@@ -323,6 +323,14 @@ class LocalBankTests(unittest.TestCase):
                 self.assertEqual(bank.death_distance(event), "land_combat_" + key)
         self.assertEqual(bank.death_distance(" x=-10000 y=-10000 d=14246"), "land_combat_unlocated")
 
+    def test_old_attacker_on_garrison_removal_keeps_cost_but_no_kill(self):
+        log = self.trial / "game.log"
+        line = "next.death unit=citizen"
+        log.write_text(log.read_text().replace(line, line + " x=-10000 y=-10000 d=14200 killer=2:spear:s"))
+        _, row = bank.paired(self.root, 7, self.prices)
+        self.assertEqual((row["land_combat_deaths"], row["land_off_map"]), (0, 2))
+        self.assertEqual((row["lost_land"], row["worker_cost"]), (2, 100))
+
     def test_reject_changed_permissions(self):
         config = self.trial / "config.json"
         config.write_text(json.dumps(dict(self.config, local_player_limits=True)))

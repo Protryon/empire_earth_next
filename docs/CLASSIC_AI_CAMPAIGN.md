@@ -13,6 +13,7 @@ ideas so they can be checked against new playtests.
 | Question | Finding | Evidence |
 | --- | --- | --- |
 | Are excess miners the main source of deaths? | Counting arrivals eliminated 87 orders above six in two pilots. Land losses rose and most of the extra victims were withdrawing. | [Orders](CLASSIC_WORKERS.md#did-the-cap-send-miners-to-their-deaths) · [36 short comparisons](classic_worker_trials.csv) |
+| Were moving workers ordered into a fight? | In four selected replays, 195 of 210 moving victims last received a withdrawal and one an attack. For 171 the final withdrawal came after contact had begun. | [Order timing](CLASSIC_WORKERS.md#which-orders-preceded-the-losses) · [Counts](classic_withdrawals.csv) |
 | Should Classic immediately replace a lost crew? | Of 92 return orders near a visible fight, 69 ended in flight within three seconds. Blanket delays and switching workers both hurt. | [Mine observations](classic_mine_sites.csv) · [Return tests](CLASSIC_TERRITORY.md#when-to-return-to-a-mine) |
 | Does the tower reach the crew that requested it? | Two of 18 paired starts covered the resource in the control. Keeping its ID with the order raised that to ten of 11. | [Tower orders](classic_tower_orders.csv) · [Placement](CLASSIC_TERRITORY.md#following-the-crew) |
 | Should walls wait for tower coverage? | Delaying exposed Copper walls saved 45 land workers on one map and cost 46 on another. | [Wall tests](CLASSIC_TERRITORY.md#building-a-wall-outside-town) |

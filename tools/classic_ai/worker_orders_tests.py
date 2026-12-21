@@ -184,6 +184,40 @@ class OrderTests(unittest.TestCase):
         self.assertNotIn("casualties", result)
         self.assertNotIn("accepted_commands", order_summary([DEATH], 1, per_death=True))
 
+    def test_split_militia_move_and_subsequent_danger_recall(self):
+        result = order_summary([
+            event(100, "- next.print classic_lua militia run citizens=3 soldiers=1 raiders=10"),
+            event(100, "next next.members move ids=78d1abc8 units=1,3"),
+            event(100, "next next.members move ids=78d1abc8 units=5"),
+            command(100, "move", 1, 42, 3).replace("ids=dd", "ids=78d1abc8"),
+            command(66000, "move", 3, 30),
+            event(66000, "next next.print classic_lua flee n=1 zones=3"),
+            DEATH.replace("hit=5000", "hit=5000 id=3"),
+            DEATH.replace("hit=5000", "hit=5000 id=1").replace("now=move", "now=idle")
+        ], 1, per_death=True)
+        self.assertEqual(result["withdrawals"], dict(
+            before_contact={"militia": 2}, before_death={"militia": 1, "danger_zone": 1},
+            moving_at_death={"danger_zone": 1}))
+        self.assertEqual(result["casualties"][0]["before_contact"]["withdrawal"], "militia")
+        self.assertEqual(result["casualties"][0]["before_death"]["withdrawal"], "danger_zone")
+
+    def test_only_the_adjacent_accepted_move_of_the_right_size_counts(self):
+        run = event(2, "- next.print classic_lua militia run citizens=1")
+        recall = event(2, "next next.print classic_lua tower.recall gather=0 build=1 other=0")
+        move = command(2, "move", 3, 10)
+        death = DEATH.replace("hit=5000", "hit=5000 id=3")
+        result = order_summary([move, recall, death], 1)
+        self.assertEqual(result["withdrawals"]["before_death"], {"enemy_tower": 1})
+        for events in ([run.replace("p1", "p2"), move], [run.replace("=1", "=2"), move],
+                       [run, command(2, "attack", 4, 42), move], [run, move.replace(" 2 ", " 3 ")],
+                       [run, move.replace("result=ok", "result=failed"), move], [run, move, move],
+                       [move, recall.replace("build=1", "build=2")], [move, recall.replace(" other=0", "")],
+                       [move, recall.replace(" 2 ", " 3 ")], [move, command(2, "gather", 5, 9), recall]):
+            with self.subTest(events=events):
+                result = order_summary([*events, death], 1, per_death=True)
+                self.assertEqual(result["withdrawals"]["before_death"], {})
+                self.assertNotIn("withdrawal", result["casualties"][0]["before_death"])
+
     def test_corrupt_or_interrupted_receipt_never_assigns_partial_group(self):
         group = event(7, "next next.members move ids=78d1abc8 units=1,3,5")
         order = command(7, "move", 1, 42, 3).replace("ids=dd", "ids=78d1abc8")
@@ -193,6 +227,12 @@ class OrderTests(unittest.TestCase):
                       [group, order.replace("result=ok", "result=refused")]):
             with self.subTest(trace=trace), self.assertRaisesRegex(ValueError, "incomplete|disagrees"):
                 order_summary(trace, 1)
+
+    def test_garrison_removal_does_not_implicate_a_prior_order(self):
+        death = DEATH.replace("x=3 y=4 d=10", "x=-10000 y=-10000 d=14200").replace("hit=5000", "hit=5000 id=3")
+        result = order_summary([command(100, "move", 3, 9), command(69000, "garrison", 3, 5), death], 1)
+        self.assertEqual(result["combat_deaths"], 0)
+        self.assertNotIn("accepted_commands", result)
 
 
 if __name__ == "__main__":

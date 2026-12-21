@@ -110,11 +110,11 @@ def events(path, end, samples, prices):
                 # Garrison upgrades consume citizens off the map and can
                 # appear as deaths. Preserve the full replacement cost.
                 if name == "citizen":
-                    if f" killer={3 - player}:" in msg:
+                    if duel.game_log.off_map_citizen(msg):
+                        side["land_off_map"] += 1
+                    elif f" killer={3 - player}:" in msg:
                         side["land_combat_deaths"] += 1
                         side[death_distance(msg)] += 1
-                    elif " x=-10000 y=-10000 " in msg and " killer=-1:" in msg:
-                        side["land_off_map"] += 1
             elif name != "pathpoint":
                 side["lost_army"] += 1
     for i, side in sides.items():
