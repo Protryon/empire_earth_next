@@ -53,6 +53,9 @@ mean no matching events were recorded.
 - `tower_sites` counts choices for a particular crew, distinct
   resource targets and choices followed by a guard tower start in
   the same update. A start does not establish completion.
+- `guard_towers` follows each [confirmed foundation](#what-happened-to-the-tower-foundations)
+  into combat. The first hit taken and the first damage inflicted
+  are separate observations.
 - `response` comes from the two militia range probes. It separates
   attacks 12 to 24 tiles from town from more distant attacks. Here
   a covered site has a tower in range of the victim. A covered road
@@ -694,6 +697,48 @@ from `holdout.csv`. Win, loss, net advantage and military exchange
 always refer to the seat in that row. Average the two differences
 within a seed before comparing maps.
 
+To check the [two-seat results](classic_territory_both_seats.csv)
+without running the games, run this from the repository root.
+The first two numbers on each line are totals over 32 positions.
+The next three count maps with a decrease, a tie or an increase.
+The last number is the median change per starting position after
+averaging within each map.
+
+```bash
+python3 -I - docs/classic_territory_both_seats.csv <<'PY'
+from collections import defaultdict
+import csv
+from statistics import median
+import sys
+
+maps = defaultdict(dict)
+with open(sys.argv[1], newline="") as stream:
+    for row in csv.DictReader(stream):
+        pair = maps[int(row["seed"])]
+        key = row["policy"], int(row["seat"])
+        assert key not in pair
+        pair[key] = row
+assert sorted(maps) == list(range(344, 360))
+for pair in maps.values():
+    assert len(pair) == 4 and len({r["last_sample_ms"] for r in pair.values()}) == 1
+for metric in ("lost_land", "land_combat_deaths", "peak60", "lost_boats", "lost_buildings",
+               "lost_army", "military_exchange", "workers", "working", "army", "raids_sent",
+               "gathered", "tail_gathered", "net_advantage"):
+    old, new = ([sum(int(pair[name, seat][metric]) for seat in (1, 2)) for pair in maps.values()]
+                for name in ("control", "tower_patrol"))
+    delta = [(b - a) / 2 for a, b in zip(old, new, strict=True)]
+    print(metric, sum(old), sum(new), sum(d < 0 for d in delta), delta.count(0),
+          sum(d > 0 for d in delta), median(delta))
+PY
+```
+
+For earlier cutoffs, use the same three games per seed with
+`local_bank.paired_folders`. Set `at_seconds` to the smaller of
+the desired duration and the shared cutoff in seconds, rounded
+down to a 30-second boundary. Set `candidate_seat` to the seat
+that changed. Call `territory_rows.orient` with that seat on
+each returned row before adding the totals.
+
 ### Checking the withdrawal orders
 
 Use the `584845b47a` release and the same `EE_AI_EXP` switches to
@@ -837,3 +882,147 @@ for row in local_trial.score(Path(control), Path(trial), int(seed), local_trial.
     print(row["policy"], row["last_sample_ms"], row["fishing_food"], row["lost_boats"])
 PY
 ```
+
+## The second playtest setup with the selected scripts
+
+Use the same `base` and `tower_patrol` directories prepared above,
+and the `584845b47a` release with worker IDs. Its Linux executable
+here had SHA-256
+`7681c216060c5ba4020e8fd99f6b4658a35c646e1cab21c79b5133e7ba0542c1`.
+The local computer plays the human civilization with Expansionism
+and all six Spearman bonuses. It starts on High resources with
+normal fog and garrison rules. Seat two plays Byzantine Rome with
+ordinary Classic permissions. Change only seat two. The player's
+original log is optional and stays local.
+
+```bash
+town="$trial/town-check"
+args=(--exe "$exe" --incumbent "$base" --seed 1627443 --seconds 9000
+      --opponent-civ "Byzantine Rome" --resources high --local-player-limits)
+python3 -I "$scripts/local_duel.py" "$town/control" "${args[@]}"
+python3 -I "$scripts/local_duel.py" "$town/tower" "${args[@]}" \
+    --candidate-seat 2 --candidate "$trial/tower_patrol/classic_lua"
+```
+
+Read the results through the last complete playtest interval
+(93:30) and again through the last sample common to both full
+games. This gives two views of each run. On either view use
+`result` and `end_ms` only for the outcome of the full game.
+
+```bash
+python3 -I - "$town" > "$trial/town.csv" <<'PY'
+import csv
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+import local_bank as bank
+import territory_rows
+
+control, tower = (Path(sys.argv[1]) / name for name in ("control", "tower"))
+rows = []
+for window, stop in (("playtest", 5610), ("paired", None)):
+    pair = bank.paired_folders(control, tower, 1627443, bank.exchange.prices(), stop, candidate_seat=2)
+    for folder, row, label in zip((control, tower), pair, ("control", "tower_patrol"), strict=True):
+        for seat in (2, 1):
+            position = territory_rows.describe(row, folder / "game.log", seat, label)
+            rows.append(dict(window=window, **position))
+out = csv.DictWriter(sys.stdout, list(rows[0]), lineterminator="\n")
+out.writeheader()
+out.writerows(rows)
+PY
+```
+
+To check the original setup with `local_duel.compare`, copy
+`opening` and `game.log` from each run into a separate temporary
+directory. Run `compare` on each copy with the playtest log as
+the second argument. Check `same_enemy_civ`, `checked_capital`,
+`checked_sites`, `checked_upgrades` and `checked_enemy_upgrades`.
+The comparator also checks both starting stocks and the opening
+tick. It writes measurements through the end of the shorter log,
+so keep the full games' `economy.json` files separate.
+
+## What happened to the tower foundations?
+
+Use the finished games above. The [tower records](classic_territory_towers.csv)
+cover the whole of each tower and patrol game. The last seed is
+the separate playtest setup. Keep that case out of the totals
+for seeds 344 through 359.
+
+```bash
+python3 -I - "$trial/holdout-tower_patrol" "$trial/seat-two" "$town/tower" \
+    > "$trial/tower-results.csv" <<'PY'
+import csv
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+import territory
+
+first, second, town = map(Path, sys.argv[1:])
+columns = ("seed seat start_ms target x y workers id first_hit_ms first_damage_ms "
+           "damage lost_ms built_at_loss").split()
+out = csv.DictWriter(sys.stdout, columns, lineterminator="\n")
+out.writeheader()
+def towers(seed, seat, folder):
+    report = territory.territory_summary(territory.game_log.path_lines(folder / "game.log"), seat)
+    records = report.get("guard_towers", [])
+    assert len(records) == report.get("tower_sites", {}).get("starts", 0)
+    for record in records:
+        out.writerow(dict(seed=seed, seat=seat, **record))
+
+for seed in range(344, 360):
+    towers(seed, 1, first / str(seed) / "candidate")
+    towers(seed, 2, second / str(seed))
+towers(1627443, 2, town)
+PY
+```
+
+`tower.guard` identifies the target resource and the site selected.
+The next accepted `build` command in that update supplies the
+foundation ID in `b`. A corresponding `build.start` must name
+a guard tower. An unsuccessful command can put a coordinate in
+`b`, so the parser discards it.
+
+`first_hit_ms` records the first damage taken by this ID.
+`first_damage_ms` and `damage` give the time of its first hit on
+an enemy and the sum of enemy HP removed. Projectiles can credit
+the launcher. `lost_ms` and `built_at_loss` come from the owner's
+loss report. Empty cells mean the event was absent. A lack of
+recorded damage leaves open whether the tower was finished,
+whether an enemy ever came within range and whether an upgrade
+changed its ID. Do not join on location alone. On 345 in seat one,
+the log shows two foundations at (67,54) and a Bronze tower lost
+there under a third ID.
+
+## Checking live Bronze costs
+
+Use the playtest configuration above, the same executable and
+`prepare_classic_variant` from the fresh openings section. The
+[observer](../tools/classic_ai/pilots/territory/bronze_queue.patch)
+logs the price returned by `ai.epoch(3)`, the stock in the AI view
+and the availability of the advance. Once during each ten-second
+interval it logs the queue if an update falls in the first second.
+It also logs any funded attempt and the producers considered.
+
+```bash
+prepare_classic_variant price_control bronze_queue
+prepare_classic_variant price_tower guard_request land_patrol bronze_queue
+price_run() {
+    local name="$1" seconds="$2" at="$3"
+    python3 -I "$scripts/local_duel.py" "$trial/trace-$name" \
+        --exe "$exe" --incumbent "$base" --seed 1627443 --seconds "$seconds" \
+        --opponent-civ "Byzantine Rome" --resources high --local-player-limits \
+        --candidate-seat 2 --candidate "$trial/price_$name/classic_lua" \
+        --verify-save-at-ms "$at"
+}
+price_run tower 4620 4080000
+price_run control 5880 5430000
+```
+
+We compared the full tick files to the start of each 150-minute
+game. All 12,317 ticks matched. We checked all 55,674 original
+game and AI events through the probe windows in order. Exclude
+profile times, the additional `next.save` messages and the new
+`bronze.*` prints. Reload also matched the last 633 ticks with
+the tower changes and 526 in the control. The observed prices
+apply to this setup. Use the live cost for other rules and
+civilizations.

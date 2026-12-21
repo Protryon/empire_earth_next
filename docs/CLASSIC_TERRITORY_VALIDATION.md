@@ -374,3 +374,195 @@ minutes to win 352. Keep the existing repair behavior. The
 and [tests](../tools/classic_ai/pilots/territory/repair_tests.lua)
 remain available. A future test can isolate a single exposed
 building and follow the next job of each worker spared the trip.
+
+## Testing both starting positions
+
+**The first seat overstated the benefit.** Fewer citizens died in
+large attacks near town, but losses at distant sites increased.
+The second seat lost more land workers and gathered less. A
+separate bug in how hiring counted upgraded fishing boats inflated
+the loss total on 345. These results retain that bug so that the
+effect of a correction can be measured separately.
+
+The [two-seat table](classic_territory_both_seats.csv) uses the
+same 16 maps, towns and civilizations as the first fresh test.
+We reused the original 16 control games and 16 tower and patrol
+games, then played 16 new games with the change in seat two.
+The opponent always ran `80fcb09bd5`. The [instructions](CLASSIC_WORKER_TESTS.md#changing-the-other-seat)
+give the commands and a short calculation that works with just
+the CSV. These are **16 maps and 48 games**. Both control rows
+for a map come from the same match. Exchange and net advantage
+sum to zero in the control for that reason.
+
+Compare all three games through the earliest last sample on
+the map. The return game takes the place of the repair trial in
+setting that cutoff, so some seat-one totals have changed. Each
+cell below gives control → towers and patrols. Outcomes use
+the full games.
+
+| Measure | Seat one | Seat two | Both positions |
+| --- | ---: | ---: | ---: |
+| Wins / losses / time limits | 3/3/10 → 3/3/10 | 3/3/10 → 3/3/10 | 6/6/20 → 6/6/20 |
+| Reached Bronze | 13 → 13 | 13 → 13 | 26 → 26 |
+| Reached Dark | 9 → 11 | 10 → 10 | 19 → 21 |
+| Land citizen losses, all causes | 1,743 → 1,379 | 1,185 → 1,618 | 2,928 → 2,997 |
+| Land deaths credited to enemy, on map | 1,476 → 1,108 | 849 → 1,133 | 2,325 → 2,241 |
+| Within 12 tiles of town | 522 → 396 | 281 → 325 | 803 → 721 |
+| 13 to 24 tiles | 698 → 446 | 393 → 514 | 1,091 → 960 |
+| 25 tiles or farther | 256 → 266 | 175 → 294 | 431 → 560 |
+| Killed on the move | 1,158 → 797 | 632 → 801 | 1,790 → 1,598 |
+| Sum of each position's worst minute | 293 → 178 | 181 → 196 | 474 → 374 |
+| Fishing boats lost | 242 → 288 | 336 → 243 | 578 → 531 |
+| Buildings lost | 616 → 465 | 637 → 686 | 1,253 → 1,151 |
+| Soldiers lost | 2,498 → 2,466 | 2,256 → 2,409 | 4,754 → 4,875 |
+| Military replacement cost | 203,035 → 190,195 | 178,815 → 177,550 | 381,850 → 367,745 |
+| Military exchange | −24,220 → −19,910 | +24,220 → +15,115 | 0 → −4,795 |
+| Land workers left | 2,682 → 2,694 | 2,903 → 2,844 | 5,585 → 5,538 |
+| Gathering, including boats | 2,373 → 2,674 | 2,779 → 2,541 | 5,152 → 5,215 |
+| Soldiers left | 875 → 994 | 788 → 767 | 1,663 → 1,761 |
+| Raids | 148 → 180 | 162 → 128 | 310 → 308 |
+| Resources gathered | 1,486,987 → 1,514,035 | 1,559,466 → 1,471,641 | 3,046,453 → 2,985,676 |
+| Last five minutes | 81,557 → 89,831 | 87,610 → 81,663 | 169,167 → 171,494 |
+| Net resource advantage | −121,699 → +47,973 | +121,699 → −31,130 | 0 → +16,843 |
+
+### When the results changed
+
+At each checkpoint we stopped at the earlier of the indicated
+minute and the shared cutoff. These are differences summed over
+both positions, with positive numbers indicating more of the
+named quantity. At 90 minutes the new version had a larger army
+and **425 fewer gatherers**. At 120 minutes land losses were down
+77 and the number gathering was nearly even. By 150 minutes,
+combined army strength was up 14.2%. Higher gold and iron
+production together added 18,422 resources, while wood fell
+63,407. Net advantage rose on eight maps and fell on eight.
+
+| Through minute | Land losses | Buildings lost | Gathering | Soldiers left | Gathered | Net advantage |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 90 | +34 | −24 | −425 | +99 | −28,157 | −56,602 |
+| 120 | −77 | −80 | −14 | +237 | −42,560 | −36,243 |
+| 150 | +69 | −102 | +63 | +98 | −60,777 | +16,843 |
+
+On the 13 paired Bronze arrivals per seat the median change was
+69 seconds earlier for seat one and 162 seconds later for seat
+two. Building losses fell on eleven maps, rose on four and held
+steady on one. Enemy-attributed losses in the worst minute fell
+on eight, rose on four and tied on four. Each comparison averages
+both positions within the same map.
+
+- On **344** the second seat won the control at 119:27. With the
+  changes it ran out of time despite facing no remaining enemy
+  workers or soldiers. On **356** it won at 133:09. In the control
+  it had already reduced the other player to zero workers and
+  soldiers by the time limit. The scoreboard alone hides both
+  problems finishing a game.
+- On **349** the second seat lost 99 citizens to enemies beyond
+  24 tiles, up from 17. It gathered 34,357 fewer resources and
+  had 18 soldiers against 106 at the limit.
+- On **352** the second seat lost 192 citizens to enemy action,
+  up from 19. It still had 234 workers but only two soldiers
+  facing 54. Its last five minutes brought in 6,861 resources,
+  down from 9,766.
+- Excluding the four maps that supplied the large gains for seat
+  one (345, 346, 352 and 356), combined land losses rose by 98,
+  building losses rose by 17 and net advantage fell by 97,064.
+  This sensitivity check uses the first test's results to choose
+  maps. It shows the need to keep checking both positions.
+
+### What the towers actually did
+
+Nine of the 32 changed-seat games matched the control tick for
+tick. In 21 the first different decision concerned protection
+of a resource crew. In two it concerned a land patrol. In the
+[construction records](classic_territory_towers.csv), 53 targeted
+tower choices led to 53 starts for 51 distinct targets counted
+within games. Thirteen original foundations later dealt a total
+of 10,174 damage to enemies. Two of those towers were later lost.
+On 347 one foundation was lost unfinished. For the other 39
+there was no direct evidence of damage dealt or a loss under the
+original ID. The [ID checks](CLASSIC_WORKER_TESTS.md#what-happened-to-the-tower-foundations)
+explain why a quiet tower can be hard to follow after an upgrade.
+
+### Why the land total rose
+
+On 345 the second seat reached Imperial at 138:58.874. It had
+226 land workers and 17 boats, exactly the target of 243.
+The boats upgraded from class 109 to 365. Hiring still looked
+for Bronze boats, while the army counted every fishing boat.
+Classic kept training replacement citizens and deleting
+workers to get back to 243 even with roughly 180 population
+slots free.
+
+From 139:48.521 to 149:33.341 the army requested **179 deletions
+in 20 batches**. All 20 had successful delete receipts and the
+same number of on-map citizen losses at that time. In those
+batches 176 workers were cutting wood. Nine victims still had a
+player as the last attacker and one had an animal. These ten
+show why the last attacker alone is imperfect evidence of cause.
+The table retains all losses, including the nine enemy credits.
+Two other workers went off map during the period after Imperial.
+The AI ordered 188 citizens after the transition. The older
+[worker target investigation](AI_RESEARCH.md) found a different
+cause of the same train-and-delete cycle in earlier games.
+
+## Returning to the second playtest
+
+The [paired games](classic_territory_playtest.csv) use seed
+1627443, High resources, the player's custom civilization and
+its bonuses, and Byzantine Rome as the opposing AI. The local
+AI has normal fog and pays for garrison upgrades. Both games
+matched the map, initial stocks, capital, resource scan and
+both players' civilization upgrades in the original log.
+The [reproduction steps](CLASSIC_WORKER_TESTS.md#the-second-playtest-setup-with-the-selected-scripts)
+use Classic to play the human seat. The human's orders and raids
+are absent. Treat this as one additional setup.
+
+At **93:30** in the actual playtest, the human had 146 land
+workers and 60 soldiers and had gathered 57,465 resources.
+The AI had four workers and no soldiers and had gathered
+26,696. In the two AI games the defender still had a large
+workforce at this point. It was under less pressure from the
+other Classic player than it had been from the human.
+
+| Defender, seat two | Control at 93:30 | Towers at 93:30 | Control at 150:00 | Towers at 150:00 |
+| --- | ---: | ---: | ---: | ---: |
+| Land workers left | 179 | 184 | 4 | 62 |
+| Gathering, including boats | 138 | 72 | 2 | 1 |
+| Soldiers left | 3 | 12 | 0 | 4 |
+| Land losses | 88 | 77 | 502 | 451 |
+| Buildings lost | 15 | 33 | 157 | 130 |
+| Resources gathered | 44,770 | 46,883 | 70,436 | 77,079 |
+| Last five minutes | 5,642 | 5,409 | 443 | 1,212 |
+
+The first different decision at 60:59.988 assigned a tower to
+four workers at resource 201. The foundation at (47,52) took
+its first damage 44.776 seconds later and fell unfinished at
+61:52.766. By 115 minutes the defender had 195 land workers
+against 34 in the control. Both games ended at the time limit
+with the defender still in Copper facing a Renaissance economy.
+The tower and patrol version lost 49 fewer workers to enemy
+action, including 90 fewer deaths while moving. One gatherer
+at the limit is a collapse even with 62 workers still alive.
+
+### Checking the price of Bronze
+
+Both defenders requested Bronze around minute 62. Neither
+paid. The base database lists 1,000 food and 500 of each
+metal. A [queue trace](CLASSIC_WORKER_TESTS.md#checking-live-bronze-costs)
+showed the actual price here was **2,640 food, 1,320 gold and
+1,320 iron**. The technology was available. No funded attempt
+appeared in either traced window. At 74:30 in the tower game
+the stock was 3,752 food, 1,140 gold and 964 iron. In all 177
+half-minute samples from 62:00 through 150:00 the two metals
+were never both sufficient in either game. For this position
+the next question concerns metal income and spending under
+pressure.
+
+### Integrity of the final comparisons
+
+We checked 822,889 communication ticks across the 48 fresh
+games, 15 extensions, 16 return games and two playtest setups.
+A temporary storage quota had interrupted trace writes in ten
+runs. Each affected run was repeated from the start with the
+same executable, settings and scripts. All 89,185 intact earlier
+ticks matched. Only complete runs enter the tables.

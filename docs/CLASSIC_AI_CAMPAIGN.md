@@ -2,6 +2,15 @@
 
 ## Citizen defense and territory
 
+Start with the [two-seat results](CLASSIC_TERRITORY_VALIDATION.md#testing-both-starting-positions).
+The first seat alone overstated the improvement. Across both
+positions fewer citizens died near town and the AI lost fewer
+buildings. Farther out losses rose. One town
+ordered 179 worker deletions after upgrading its fishing boats.
+The [playtest comparison](CLASSIC_TERRITORY_VALIDATION.md#returning-to-the-second-playtest)
+also shows how 62 surviving land workers could leave only one
+gatherer. Watch the number working as well as the headcount.
+
 The [validation report](CLASSIC_TERRITORY_VALIDATION.md) follows
 the strongest short trials through Copper replays, fresh starts
 and longer games. The builder can now keep the resource that
@@ -26,6 +35,8 @@ ideas so they can be checked against new playtests.
 | Do the improvements survive longer games? | Tower placement and selective repairs each reduced 150-minute defeats from four to three. The repair rule bought two towns another 22 to 25 minutes before defeat. | [16 verified saves](classic_territory_replays.csv) · [71 paired comparisons](classic_territory_validation.csv) · [Extensions](classic_territory_extended.csv) |
 | Do they work on fresh starts with the same Classic opponent? | Targeted towers and the patrol fix saved 375 land citizens and 157 buildings across 16 starts in seat one. Four maps account for the gain. Outcomes at 150 minutes were unchanged. | [Analysis](CLASSIC_TERRITORY_VALIDATION.md#sixteen-fresh-starts) · [48 games](classic_territory_holdout.csv) |
 | What happened in the next 30 minutes? | On five selected maps, towers and patrols won one and timed out on four. Adding the repair rule gave one win, two defeats and two time limits. | [Analysis](CLASSIC_TERRITORY_VALIDATION.md#beyond-150-minutes-on-the-five-disputed-maps) · [15 extended games](classic_territory_followup.csv) |
+| Did the improvement hold from both seats? | The worst minutes cost 100 fewer citizens in total. Buildings lost fell by 102, income fell 2% and total land losses rose by 69. | [Both seats](classic_territory_both_seats.csv) · [Foundations](classic_territory_towers.csv) |
+| Could the town buy Bronze in the second playtest setup? | Both Classic defenders stayed in Copper. The live price was 1,320 of each metal. Neither accumulated both. | [Two AI games](classic_territory_playtest.csv) · [Price checks](CLASSIC_WORKER_TESTS.md#checking-live-bronze-costs) |
 
 Counts in these files refer to comparisons. The same seed and
 control appear in multiple tests. Read the cases where a rule
@@ -34,8 +45,8 @@ hurt as well as its total before reusing it.
 These tests use the [local-seat setup](CLASSIC_LOCAL_DUEL.md).
 Each pair changes the same seat against an unchanged opponent.
 The Copper trials and the initial fresh openings change player one.
-The short tests on
-1627443 change player two to reproduce the AI's side of the
+The return games change player two. The tests on 1627443
+change player two to reproduce the AI's side of the
 playtest. The older two-seat experiments below report their own
 benchmarks separately.
 
