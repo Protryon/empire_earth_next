@@ -1,8 +1,10 @@
 """Count building losses, deferred repairs and tower site choices in AI game logs.
 
 Optional tower_orders and measure_repairs patches in pilots/territory
-add orders and estimated coverage at placement time. The probes cannot
-tell whether a tower was completed or actually fired.
+add orders and estimated coverage at placement time. For targeted towers,
+join the original foundation ID to recorded damage and losses. Upgrades
+can change IDs and builders can reuse a site. A quiet tower with no
+loss record has unknown completion status.
 """
 import argparse
 from bisect import bisect_right
@@ -16,8 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import game_log
 
 EVENT = re.compile(
-    r"EE-AI (\d+) p(\d+) (?:\S+ next\.print )?"
-    r"(G\.request|G\.start|G\.crew|G\.response|J\.maintain|cp building\.lost|combat hit"
+    r"EE-AI (\d+) p(\d+) (?:\S+ next\.(?:print|cmd) )?"
+    r"(G\.request|G\.start|G\.crew|G\.response|J\.maintain|cp building\.lost|combat hit|build"
     r"|classic_lua (?:repair\.wait|tower\.guard|build\.start)) (.*)"
 )
 
@@ -65,7 +67,8 @@ def territory_summary(lines, player, through_ms=None):
     held, targets = Counter(), set()
     waits, deferred = Counter(), {}
     choices, mines = Counter(), set()
-    chosen_at = None
+    chosen_at = choice = foundation = None
+    guards = {}
     response = defaultdict(Counter)
     losses, hits = [], defaultdict(list)
     for line in lines:
@@ -82,12 +85,18 @@ def territory_summary(lines, player, through_ms=None):
             fields = game_log.kv(match[4])
             if seat != player and int(fields["owner"]) == player:
                 hits[fields["victim"]].append((ms, int(fields["hp"])))
+            elif seat == player and fields.get("source") in guards:
+                guard = guards[fields["source"]]
+                guard.setdefault("first_damage_ms", ms)
+                guard["damage"] += int(fields["hp"])
             continue
         if seat != player:
             continue
         fields = game_log.kv(match[4])
         if kind == "cp building.lost":
             losses.append((ms, fields))
+            if fields["id"] in guards:
+                guards[fields["id"]].update(lost_ms=ms, built_at_loss=int(fields["built"]))
         elif kind == "classic_lua repair.wait":
             # The guard total already includes up to two towers.
             foes, guard = int(fields["foes"]), int(fields["guard"])
@@ -99,12 +108,23 @@ def territory_summary(lines, player, through_ms=None):
         elif kind == "classic_lua tower.guard":
             choices["selections"] += 1
             mines.add(fields["target"])
-            chosen_at = ms
+            chosen_at, choice, foundation = ms, fields, None
+        elif kind == "build" and chosen_at == ms:
+            # Only an accepted build receipt uses b for the new foundation.
+            # Do not associate a second order with the same site.
+            if fields.get("result") == "ok" and foundation is None:
+                foundation = fields["b"]
+            else:
+                chosen_at = None
         elif kind == "classic_lua build.start":
             # Site selection may fail to find a builder. Count a start
             # only when the next start in this update is a guard tower.
             if chosen_at == ms and match[4].startswith("b_guard_tower_"):
                 choices["starts"] += 1
+                if foundation is not None:
+                    x, y = numbers(choice["site"])
+                    guards[foundation] = dict(start_ms=ms, target=int(choice["target"]), x=x, y=y,
+                                              workers=int(choice["workers"]), id=int(foundation), damage=0)
             chosen_at = None
         elif kind == "G.response":
             band = response["remote" if int(fields["remote"]) else "near"]
@@ -162,6 +182,12 @@ def territory_summary(lines, player, through_ms=None):
             result["repair_waits"]["later_losses"] = dict(lost)
     if choices:
         result["tower_sites"] = dict(selections=choices["selections"], targets=len(mines), starts=choices["starts"])
+    if guards:
+        for uid, guard in guards.items():
+            incoming = [ms for ms, _ in hits.get(uid, ()) if ms >= guard["start_ms"]]
+            if incoming:
+                guard["first_hit_ms"] = min(incoming)
+        result["guard_towers"] = list(guards.values())
     if response:
         result["response"] = {band: dict(counts) for band, counts in response.items()}
     if towers or requests:

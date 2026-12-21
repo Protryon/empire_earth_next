@@ -102,6 +102,36 @@ class TerritoryTests(unittest.TestCase):
         self.assertEqual(territory_summary(events, 1), dict(player=1, tower_sites=dict(selections=3, targets=2, starts=1)))
         self.assertEqual(territory_summary(events, 2), dict(player=2))
 
+    def test_targeted_foundations_follow_hits_and_losses_by_id(self):
+        choice = log("classic_lua tower.guard target=17 site=4,5 workers=6")
+        start = log("classic_lua build.start b_guard_tower_copper")
+        events = [
+            choice, "EE-AI 10 p2 next next.cmd build b=9 result=ok",
+            "EE-AI 10 p1 next next.cmd build b=42 result=ok", start,
+            choice, "EE-AI 10 p1 next next.cmd build b=43 result=ok", start,
+            "EE-AI 11 p1 combat hit source=42 victim=9 owner=2 hp=20",
+            "EE-AI 12 p1 combat hit source=42 victim=8 owner=2 hp=15",
+            "EE-AI 13 p2 combat hit source=9 victim=43 owner=1 hp=5",
+            "EE-AI 14 p1 cp building.lost unit=b_guard_tower_copper id=43 built=0 hp=3 last_owner=2",
+            "EE-AI 14 p2 combat hit source=9 victim=43 owner=1 hp=3",
+            "EE-AI 20 p1 cp building.lost unit=b_guard_tower_bronze id=55 x=4 y=5 built=1 hp=0 last_owner=2",
+        ]
+        base = dict(start_ms=10, target=17, x=4, y=5, workers=6)
+        self.assertEqual(territory_summary(events, 1)["guard_towers"], [
+            dict(base, id=42, first_damage_ms=11, damage=35),
+            dict(base, id=43, damage=0, first_hit_ms=13, lost_ms=14, built_at_loss=0),
+        ])
+        self.assertEqual(territory_summary(events, 1, 12)["guard_towers"][1], dict(base, id=43, damage=0))
+
+    def test_unconfirmed_tower_has_no_damage_or_completion_evidence(self):
+        choice = log("classic_lua tower.guard target=11 site=4,5 workers=1")
+        start = log("classic_lua build.start b_guard_tower_copper")
+        build = "EE-AI 10 p1 next next.cmd build b=6 result=ok"
+        for events in ([choice, start], [choice, build, build, start],
+                       [choice, build.replace("ok", "refused"), build, start],
+                       [choice, build, log("classic_lua build.start b_farm"), start]):
+            self.assertNotIn("guard_towers", territory_summary(events, 1))
+
     def test_militia_probe_separates_the_road_from_the_site(self):
         result = territory_summary([
             log("G.response remote=0 towers=2 road=1"),
