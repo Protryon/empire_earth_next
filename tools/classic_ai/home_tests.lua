@@ -433,3 +433,37 @@ do
     assert(table.concat(jobs.lists.gold, ",") == "5")
 end
 print("Classic farm cargo checks passed")
+
+-- A builder at the end of the wood list blocks that list. The
+-- economy can stop a miner next, then send them to a tree when
+-- the requested food job cannot be filled.
+do
+    local assign = helper(E.update, "assign_gatherers")
+    local release = helper(assign, "rebalance")
+    local fallback = helper(assign, "assign_idle_gatherers")
+    local now, state = {time=4912410, epoch=3}, fresh()
+    R.begin_step(now)
+    state.t.personality.moves_per_cycle = 1
+    local jobs = R.state(state)
+    jobs.lists.wood, jobs.lists.iron = {1,2,3,4}, {5,6,7}
+    jobs.wanted.food, jobs.wanted.wood = 1, 1
+    records[301], records[308] = {built=false}, {kind="iron"}
+    local miner = {id=7, action="gather", target=308}
+    function ai.stop(ids) assert(ids[1] == 7) end
+    release(now, state, {[4]={id=4, action="build", target=301}, [7]=miner})
+    assert(jobs.lists.idle[1] == 7)
+    function R.find_resource_target() return nil end
+    function R.find_forest_target() return {id=447, kind="wood"} end
+    function ai.gatherers() return {} end
+    local original_print, line = print
+    print = function(s) line = s end
+    function ai.gather() return "refused" end
+    fallback(now, state, {miner})
+    assert(line == nil)
+    function ai.gather(ids, target) assert(ids[1] == 7 and target == 447) return "ok" end
+    fallback(now, state, {miner})
+    print = original_print
+    assert(line == "classic_lua crew.fallback worker=7 kind=iron mine=308 tree=447 crew=3 want=0 wood=4 wantwood=1 tail=build")
+    assert(jobs.lists.wood[5] == 7)
+end
+print("Classic fallback trace checks passed")

@@ -27,6 +27,19 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_fallback_needs_accepted_gather_but_no_deposit_trace(self):
+        note = event(10, "next next.print classic_lua crew.fallback worker=2 kind=gold mine=307 tree=447 "
+                         "crew=3 want=0 wood=52 wantwood=15 tail=build")
+        rows = [command(10, "stop", 2, 0), command(10, "gather", 2, 447), note]
+        report = order_summary(rows, 1, include_transfers=True)
+        self.assertIsNone(report["mine_to_wood"])
+        self.assertEqual(report["mine_fallbacks"], [dict(
+            ms=10, worker=2, mine=307, tree=447, kind="gold", crew=3, want=0,
+            wood=52, wantwood=15, tail="build", stopped=True, f=1, w=2, g=4, i=5)])
+        self.assertFalse(order_summary(rows[1:], 1, include_transfers=True)["mine_fallbacks"][0]["stopped"])
+        with self.assertRaisesRegex(ValueError, "fallback without matching"):
+            order_summary([command(10, "gather", 2, 448), note], 1, include_transfers=True)
+
     def test_mine_changes_require_repeated_deposits_and_same_update_stop(self):
         def load(ms, worker, kind):
             return event(ms, f"- deposit unit={worker} res={kind} amount=15")

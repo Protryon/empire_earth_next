@@ -837,6 +837,16 @@ local function rebalance(view, memory, records)
             if u == nil or u.category == "boat" or u.action == "build" then
                 break
             end
+            -- Keep this only on the current scan's worker record. A
+            -- miner freed for a shortage can end up on fallback wood.
+            if (r == "gold" or r == "iron") and u.action == "gather" and u.target then
+                local site = R.unit(u.target)
+                if site and site.kind == r then
+                    local wood = rm.lists.wood
+                    local last = records[wood[#wood]]
+                    u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+                end
+            end
             ai.stop({id})
             R.add_idle(rm, id)
             u.action = "idle"
@@ -868,7 +878,11 @@ local function assign_idle_gatherers(view, memory, idle)
             local res = r == "wood" and R.find_forest_target(view, memory, 1, u)
                 or R.find_resource_target(view, memory, r, u, false)
             if res ~= nil then
-                R.send_to_gather(memory, u.id, res)
+                if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
+                    local old = u.released
+                    print(string.format("classic_lua crew.fallback worker=%d kind=%s mine=%d tree=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
+                        u.id, old.kind, u.target, res.id, old.crew, rm.wanted[old.kind], old.wood, rm.wanted.wood, old.tail))
+                end
                 sent = true
                 break
             end
