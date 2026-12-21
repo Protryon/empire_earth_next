@@ -117,6 +117,109 @@ end
 -- have to crowd onto one shoreline tile to reach the attacker.
 raiders, troops = {10}, {4}
 assert(hit(fresh(10), 0) == "4,1>10", "workers can still help against a single land raider")
+
+-- Militia fights are local. Only stop citizens still following the
+-- accepted attack, even when the enemy runs out of sight.
+do
+    local mstops, stopped = 0, {}
+    function ai.stop(list)
+        mstops = mstops + 1
+        if rejected then return "refused", nil, 0 end
+        for _, id in ipairs(list) do stopped[id] = true end
+        return "ok", nil, #list
+    end
+    local function step(m, time)
+        local view = {time=time, town_x=10, town_y=10}
+        R.begin_step(view)
+        M.flee(view, m)
+    end
+    local function start()
+        local test = fresh(10)
+        records[10].x, records[1].x = 16, 15
+        records[1].action, records[1].target = "gather", 12
+        assert(hit(test, 0) == "4,1>10")
+        return test
+    end
+    local test = start()
+    step(test, 0)
+    records[1].action, records[1].target = "attack", 10
+    records[10].x = 30
+    step(test, 1000)
+    assert(mstops == 0, "keep fighting at fifteen tiles")
+    records[10].x = 31
+    step(test, 2000)
+    assert(stopped[1] and not stopped[4] and not stopped[2], "leave the soldier and other residents alone")
+    step(test, 3000)
+    assert(mstops == 1, "stop the pursuit once")
+
+    test = start()
+    records[1].action, records[1].target = "attack", 10
+    local raider = records[10]
+    records[10] = nil
+    step(test, 1000)
+    assert(mstops == 1, "losing sight of a target is not evidence of pursuit")
+    records[1].x = 31
+    rejected = true
+    step(test, 2000)
+    rejected = false
+    step(test, 3000)
+    assert(mstops == 3, "retry if the order was refused and the pursuit continues")
+    records[10] = raider
+
+    for _, action in ipairs({"attack", "move", "gather", "build", "idle"}) do
+        test = start()
+        records[1].action, records[1].target = action, 12
+        records[10].x = 31
+        step(test, 1000)
+        assert(mstops == 3, "never cancel a newer order")
+    end
+    test = start()
+    records[1].action, records[1].target = "attack", 10
+    records[10].x = 31
+    test.militia.retreat = {[1]=500}
+    step(test, 1000)
+    assert(mstops == 3, "a fresh withdrawal takes precedence")
+    test = start()
+    records[1].action, records[1].target = "attack", 10
+    records[10].x, records[1].player = 31, 2
+    step(test, 1000)
+    assert(mstops == 3, "never order a converted worker")
+    records[1].player, records[10].x = 1, 16
+    records[1].action, records[1].target = nil, nil
+
+    -- Two targets in one defense. One raider leaves, the other
+    -- stays to fight. Its pursuer then takes shelter.
+    test = fresh(10)
+    raiders, records[10].x, records[2].x = {10, 11}, 15, 18
+    assert(hit(test, 0) == "4,1>10 2>11")
+    records[1].action, records[1].target = "attack", 10
+    records[2].action, records[2].target = "attack", 11
+    records[10].x = 31
+    stopped = {}
+    step(test, 1000)
+    assert(stopped[1] and not stopped[2] and not stopped[4], "only stop pursuit of the fleeing target")
+    records[11].x, records[2].inside = 31, 3
+    step(test, 2000)
+    assert(mstops == 4 and not stopped[2], "ignore a garrisoned citizen")
+    step(test, 3000)
+    assert(not test.militia.pursuit, "discard completed orders")
+    raiders, records[10].x, records[11].x = {10}, 16, 17
+    records[2].x, records[2].inside = 16, nil
+    records[1].action, records[1].target = nil, nil
+    records[2].action, records[2].target = nil, nil
+
+    for _, why in ipairs({"stone", "deathmatch", "rejected"}) do
+        test = fresh(10)
+        if why == "stone" then test.cp.epoch = 1 end
+        test.t.deathmatch = why == "deathmatch"
+        rejected = why == "rejected"
+        hit(test, 0)
+        assert(not test.militia.pursuit, why)
+    end
+    rejected = false
+    ai.stop = nil
+end
+
 records[10].category = "ship"
 assert(hit(fresh(10), 0) == "4>10", "only the soldier engages the ship")
 local coast = fresh(10)

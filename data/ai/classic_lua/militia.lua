@@ -8,6 +8,8 @@ local R = require("classic_lua.resource")
 local M = {}
 
 local MILITIA_RANGE, MILITIA_TOWER_RANGE, DEFEND_RANGE = 10, 12, 30
+-- Give citizens room to finish a local fight, but no long pursuit.
+local PURSUIT_RANGE = 15
 local ODDS_K = 1500
 local MILITIA_MS = 4000
 -- Give evacuees two full decision intervals to withdraw. In the third,
@@ -328,8 +330,24 @@ local function militia(memory, victim, attacker_player, time)
             by[t.id] = by[t.id] or {}
             by[t.id][#by[t.id] + 1] = u.id
         end
+        -- Soldiers can pursue a fleeing raider. A citizen is here
+        -- only to defend the site of this hit. Remember the order
+        -- so a later change of job takes precedence.
+        local militia_ids
+        if #mobilized > 0 and targeted_retreat(memory) then
+            militia_ids = {}
+            for _, id in ipairs(mobilized) do militia_ids[id] = true end
+        end
         for _, rid in ipairs(ai.keys(by)) do
-            ai.attack(by[rid], rid)
+            local code = ai.attack(by[rid], rid)
+            if militia_ids and code == "ok" then
+                mi.pursuit = mi.pursuit or {}
+                for _, id in ipairs(by[rid]) do
+                    if militia_ids[id] then
+                        mi.pursuit[id] = {x = x, y = y, time = time, target = rid}
+                    end
+                end
+            end
         end
         -- (the soldiers sent stay in the fight: their groups give them no orders for the militia's period - in the
         -- classic the militia's goal outlasts the sub-group's next order, which the port's groups would give at once)
@@ -704,9 +722,53 @@ local function tower_gone(memory, t)
     return true
 end
 
+-- End the citizen's attack if either party leaves the area that
+-- triggered it. A target lost in fog gives us only our own position.
+-- Mobilization already put these workers on the idle list. Stopping
+-- the chase lets the economy assign work without forcing a retreat.
+local function end_pursuit(view, memory)
+    local mi = memory.militia
+    local active = mi and mi.pursuit
+    if not active then return end
+    local ids = ai.keys(active)
+    if #ids == 0 then
+        mi.pursuit = nil
+        return
+    end
+    local stop, first = {}
+    for _, id in ipairs(ids) do
+        local task = active[id]
+        -- Allow the engine to apply this tick's orders first.
+        if view.time > task.time then
+            local u = ai.unit(id)
+            if not u or u.player ~= memory.me or u.inside ~= nil or u.category ~= "citizen"
+                    or u.action ~= "attack" or u.target ~= task.target
+                    or (mi.retreat and mi.retreat[id]) then
+                active[id] = nil
+            else
+                local enemy = R.unit(task.target)
+                if not near(u, task.x, task.y, PURSUIT_RANGE)
+                        or (enemy and not near(enemy, task.x, task.y, PURSUIT_RANGE)) then
+                    first = first or task
+                    stop[#stop + 1] = id
+                end
+            end
+        end
+    end
+    if first then
+        local code, _, n = ai.stop(stop)
+        if code == "ok" and n == #stop then
+            for _, id in ipairs(stop) do active[id] = nil end
+        end
+        print(string.format("classic_lua militia.pursuit selected=%d stopped=%d code=%s first=%d target=%d at=%d,%d elapsed=%d",
+            #stop, n or 0, tostring(code), stop[1], first.target, first.x, first.y, view.time - first.time))
+    end
+end
+
 -- EECPRMFleeRaids: recall gatherers for 30 s. Older saves and ordinary
 -- raids use the original eight tiles. Local recalls use four.
 function M.flee(view, memory)
+    end_pursuit(view, memory)
     local rm = R.state(memory)
     -- Apply the same tower memory to existing work orders. A safe destination
     -- does not guarantee a safe path or a safe return to the drop site.
