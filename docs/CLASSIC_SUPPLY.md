@@ -372,6 +372,8 @@ in the table.
 The [follow-up trials](CLASSIC_SUPPLY_PILOTS.md) cover fishing
 boats, walking to bushes, holding existing mine crews, outpost
 retreats and a stricter trigger for reopening fields.
+The [farm study](CLASSIC_FARM_JOBS.md) follows farmers carrying
+an old load and the workers sent to finish construction.
 
 ## Do smaller groups need partial retreats?
 

@@ -15,6 +15,11 @@ with actual jobs and shows which fields and mines were available.
 Use it to distinguish a shortage of workers from a shortage of
 safe places to work.
 
+The [farm assignment study](CLASSIC_FARM_JOBS.md) follows the
+20-second job changes through two assignment passes. It documents
+the fix for counting a farmer who still carries wood, and the
+separate tests of the building queue during raids.
+
 [Raids on metal mines](CLASSIC_METAL_RAIDS.md) measure both the
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete

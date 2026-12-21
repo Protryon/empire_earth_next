@@ -210,7 +210,7 @@ assignment.** At 61:51.747 worker 33554686 was sent to (57,39).
 Twenty seconds later it was sent to (55,39), then (61,39) and
 then (65,37), all within a minute.
 
-We reproduced this timing on a [saved position](CLASSIC_SUPPLY_PILOTS.md).
+We reproduced this timing on a [saved position](CLASSIC_FARM_JOBS.md#why-the-next-job-looked-like-wood).
 The engine reports the [worker's resource type](../crates/ee_sim/src/ai/units_host.rs),
 which can still describe the previous cargo. Classic normally
 corrects that value using the target's `kind`. Only [neutral
