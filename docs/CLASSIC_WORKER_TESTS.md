@@ -674,3 +674,52 @@ The [pilot](classic_territory_trials.csv) and
 `land_off_map`. Older published experiments elsewhere in this
 campaign can still include these removals among unlocated kills.
 Worker losses and resource costs use the full number of removals.
+
+### Testing replacement fishing boats
+
+Use the `105baf42b0` release with the verified Copper setup for
+328 and 338. Set `seed`, `src`, `at` and `seat` for that row. Run
+the observer and each of its two variations separately.
+
+```bash
+stop=6000
+if [[ "$seed" == 328 ]]
+then
+    stop=6960
+fi
+run_worker_trial coast_orders "$stop" coast_orders
+for name in clear_dock fish_slots
+do
+    run_worker_trial "$name" "$stop" coast_orders "$name"
+done
+for name in coast_orders clear_dock fish_slots
+do
+    lua "$patches/fishing_tests.lua" "$name" "$trial/scripts-$name-$seed/classic_lua"
+done
+```
+
+In the [results](classic_fishing_orders.csv) compare the first
+`full_ticks` communication ticks of the original replay with each
+short run, omitting the initial `LOADED` record. `equal_ticks` is
+the length of the matching prefix. Use the matched positions at
+the earlier sample time. The original games continued after the
+short trials ended, so outcomes are omitted here.
+
+Count player one's `classic_lua fish.request` events through the end
+of each test. `already_enough` counts `have >= safe`,
+`all_docks_exposed` counts `clear=0` and `waits` counts `wait=1`.
+For the fishing deliveries use the current `local_trial.score`
+on each pair of logs. This reads the upgraded classes from the
+game database. For example, from the repository root in Bash,
+
+```bash
+python3 -I - "$src/resume-$at" "$trial/fish_slots-$seed" "$seed" <<'PY'
+from pathlib import Path
+import sys
+sys.path.insert(0, "tools/classic_ai")
+import local_trial
+control, trial, seed = sys.argv[1:]
+for row in local_trial.score(Path(control), Path(trial), int(seed), local_trial.bank.exchange.prices()):
+    print(row["policy"], row["last_sample_ms"], row["fishing_food"], row["lost_boats"])
+PY
+```

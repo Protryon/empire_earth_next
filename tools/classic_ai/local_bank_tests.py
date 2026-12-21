@@ -315,6 +315,19 @@ class LocalBankTests(unittest.TestCase):
         self.assertEqual(row["land_combat_unlocated"], 1)
         self.assertEqual((row["lost_land"], row["worker_cost"]), (2, 100))
 
+    def test_fishing_counts_credited_food_from_any_boat_through_the_paired_cutoff(self):
+        log = self.trial / "game.log"
+        with log.open("a") as stream:
+            stream.write("EE-AI 50 p1 - deposit unit=1 cls=108 res=2 carried=20 amount=25\n"
+                         "EE-AI 80 p1 - deposit unit=2 cls=32 res=2 carried=10 amount=10\n"
+                         "EE-AI 90 p2 - deposit unit=3 res=2 amount=15\n"
+                         "EE-AI 30000 p1 - deposit unit=4 cls=109 res=2 carried=20 amount=20\n"
+                         "EE-AI 30001 p1 - deposit unit=5 cls=365 res=2 carried=20 amount=20\n")
+        base, row = bank.paired(self.root, 7, self.prices)
+        self.assertIsNone(base["fishing_food"])
+        self.assertIsNone(row["enemy_fishing_food"])
+        self.assertEqual(row["fishing_food"], 45)
+
     def test_worker_combat_distances_use_town_distance_and_ignore_killer_distance(self):
         for distance, key in ((-1, "unlocated"), (0, "0_12"), (12, "0_12"), (13, "13_24"),
                               (24, "13_24"), (25, "25_plus")):

@@ -478,3 +478,47 @@ At the cutoff 706 workers remained, up from 537, and 35 soldiers,
 down from 48. Casualties increased from 30 to 49 boats, 262 to
 297 soldiers and 126 to 183 buildings. All eight games reached
 their time limit. These tradeoffs warranted longer games.
+
+## When fishing boats keep dying
+
+The fresh tests raised a question about replacing a crew on an
+exposed coast. The [earlier fishing tests](CLASSIC_PLAYTEST_TRIALS.md#fishing-under-attack)
+changed which fish an idle boat would work. This pilot changed the
+decision to order another boat. We chose two earlier saves with large
+boat losses relative to the food delivered. The observation through
+116 minutes on 328 and 100 minutes on 338 starts just before the
+first player reaches Copper. Player one on 328 reached Copper only
+at 90:20.246. The earlier Stone losses there are included in both rows.
+
+The ordinary target is two boats per known fish within 30 tiles,
+up to the existing limit. The AI already avoids assigning boats
+to fish within ten tiles of a known enemy warship in its usual
+opening. The [orders](classic_fishing_orders.csv) record each
+ordinary replacement decision after the player's own Copper age.
+They exclude the opening fleet, scout, island food rules and Deathmatch.
+
+- `coast_orders` observed 18 requests. On seven of them the
+  existing fleet was large enough for all the unexposed fish.
+- `clear_dock` postponed a boat when every completed dock was within
+  ten tiles of a known warship. At least one dock passed on every
+  request. Both this rule and the observer matched the 7,378 original
+  ticks. The experiment does not tell us if the safer dock built
+  the boat.
+- `fish_slots` waited when the existing fleet could cover all
+  unexposed fish. The AI reconsidered on later passes. In the changed
+  games it waited 22 times across 38 decisions.
+
+| Both games at matched cutoffs | Original | Wait for unexposed fish |
+| --- | ---: | ---: |
+| Boats lost | 57 | 54 |
+| Fishing food credited | 3,510 | 3,590 |
+| Land losses | 275 | 299 |
+| Lost buildings | 81 | 108 |
+| Land workers left | 47 | 24 |
+| Soldiers left | 9 | 3 |
+| Total gathered | 48,107 | 46,216 |
+
+On 328 the surviving workforce grew from ten to 24 but the last
+three soldiers disappeared. On 338 it fell from 37 to zero. Five
+boats were still fishing on 338. The modest gain at sea came with
+worse losses on land. Keep the ordinary order rule.

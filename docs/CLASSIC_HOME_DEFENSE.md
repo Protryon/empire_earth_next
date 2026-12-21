@@ -31,6 +31,13 @@ eight-minute production limit stayed experimental. They also trace
 the correction that keeps citizens out of militia orders against
 visible warships in `80fcb09bd5`.
 
+The [worker investigation](CLASSIC_WORKERS.md#which-orders-preceded-the-losses)
+matches moving casualties to accepted moves, repairs and attacks.
+The [territory trials](CLASSIC_TERRITORY.md) distinguish continuous
+protection from a tower guarding just the mine. The
+[longer comparisons](CLASSIC_TERRITORY_VALIDATION.md) check both
+workers and the army after the next attacks.
+
 For new playtests, run `python3 -I tools/game_log.py GAME.log --fields --attacks`.
 Starting with `6dc263659a` the [field report](CLASSIC_RECOVERY.md#reading-the-granary-decision)
 shows why Classic accepted or delayed a cramped site. The

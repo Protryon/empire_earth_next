@@ -141,7 +141,8 @@ def full_games(banks, seeds):
             # Keep its final state separate from the matched sample.
             for key, value in row.items():
                 if key.startswith(("cap_", "enemy_cap_")) or key in (
-                    "civ", "enemy_civ", "enemy_epoch", "land_off_map", "copper_ms", "dark_ms", "middle_ms",
+                    "civ", "enemy_civ", "enemy_epoch", "copper_ms", "dark_ms", "middle_ms",
+                    "fishing_food", "enemy_fishing_food", "enemy_lost_boats",
                     "enemy_bronze_ms", "enemy_dark_ms", "enemy_middle_ms",
                 ):
                     record[key] = value

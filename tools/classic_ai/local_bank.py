@@ -46,6 +46,14 @@ def opening_orders():
 
 
 @cache
+def fishing_classes():
+    # CAT_NAVAL_CITIZEN in the simulator includes all fishing boat upgrades.
+    with exchange.TREE.with_name("dbobjects.csv").open() as stream:
+        rows = csv.DictReader(line for line in stream if not line.startswith("#"))
+        return {row["row"] for row in rows if int(row["mCategory"]) == 0x16}
+
+
+@cache
 def building_classes():
     """Map the trace's object row to a loss column, including unfinished foundations."""
     # ee_sim::world::game_log::Kind::building and units::kinds (land buildings and fortresses).
@@ -85,6 +93,12 @@ def events(path, end, samples, prices):
         if msg.startswith("- deposit "):
             side["deposits"] += 1
             pilot_metrics.count_metal_load(side, msg)
+            if " res=2 " in msg:
+                load = duel.game_log.kv(msg)
+                if "cls" not in load:
+                    side["unknown_food_source"] += 1
+                elif load["cls"] in fishing_classes():
+                    side["fishing_food"] += int(load["amount"])
         elif trips := TRIPS.match(msg):
             # The fifth entry is iron. The trace rounds each snapshot's mean.
             distance, count, far = map(int, trips.groups())
@@ -198,6 +212,8 @@ def position(folder, seed, policy, until, prices, players, series, epochs):
             data[prefix + key] = side.get(key)
         for key in pilot_metrics.DEPOSITS:
             data[prefix + key] = side[key] if side["deposits"] else None
+        known = side["deposits"] and not side["unknown_food_source"]
+        data[prefix + "fishing_food"] = side["fishing_food"] if known else None
         for key in (*IRON_COUNTS, "iron_repeat_orders", "iron_max_site_orders"):
             data[prefix + key] = side.get(key)
         for key in (*ACTIVITY.values(), *ORDERS.values(), "raids_sent", "largest_raid"):

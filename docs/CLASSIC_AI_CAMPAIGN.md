@@ -24,6 +24,13 @@ Counts in these files refer to comparisons. The same seed and
 control appear in multiple tests. Read the cases where a rule
 hurt as well as its total before reusing it.
 
+These tests use the [local-seat setup](CLASSIC_LOCAL_DUEL.md).
+Each pair changes the same seat against an unchanged opponent.
+The long comparisons change player one. The short tests on
+1627443 change player two to reproduce the AI's side of the
+playtest. The older two-seat experiments below report their own
+benchmarks separately.
+
 ## Earlier changes after the second playtest
 
 The [home economy and defense trials](CLASSIC_HOME_DEFENSE.md) cover the second

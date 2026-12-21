@@ -9,7 +9,9 @@ separately on sixteen fresh Prehistoric starts, seeds 328 through
 343. Both players ran Classic with random civilizations, low resources
 and no cheats on Small Continental at Medium difficulty. The player
 under test started with `80fcb09bd5` and the opponent with
-`2a8b35ede9`.
+`2a8b35ede9`. The ordinary Classic manifest still grants both
+players full map knowledge and the garrison fill ability. These
+duels measure two AI players under the same rules.
 
 For each [save](classic_territory_replays.csv), one communication
 tick before the first player reached Copper, we compared a control
