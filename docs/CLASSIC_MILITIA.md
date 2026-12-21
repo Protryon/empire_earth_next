@@ -188,6 +188,10 @@ assert sum(w["combat_death_ms"] is not None for w in crew) == 1
 PY
 ```
 
+The [retreat audit](CLASSIC_RETREAT_ORDERS.md) distinguishes
+a second move to the same place from an order to change direction.
+See the individual worker IDs and linked casualties in `evacuations`.
+
 ## Crowded raids and the instruction budget
 
 While extending map 467 to three hours, we found a failure in

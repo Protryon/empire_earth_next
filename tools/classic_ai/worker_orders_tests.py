@@ -382,11 +382,38 @@ class OrderTests(unittest.TestCase):
         self.assertEqual((safe["nearby"], safe["pulled"], safe["result"]), (32, 0, None))
         self.assertEqual((group["nearby"], group["pulled"], group["x"], group["y"]), (30, 2, 47, 9))
         self.assertTrue(group["identified"])
+        self.assertEqual(group["workers"], [3, 8])
+        self.assertEqual(last["workers"], [3])
         self.assertEqual((group["before_contact"], group["before_death"]), (1, 0))
         self.assertIsNone(last["nearby"])
         self.assertEqual((last["before_contact"], last["before_death"]), (0, 1))
         death, = report["casualties"]
         self.assertEqual((death["before_contact"]["evacuation"], death["before_death"]["evacuation"]), (1, 2))
+
+    def test_repeated_destinations_follow_workers_across_different_selections(self):
+        def flee(t, worker, x):
+            return [event(t, "- next.print classic_lua militia run citizens=1"),
+                    command(t, "move", worker, x)]
+
+        lines = [
+            *flee(52000, 3, 47),
+            command(55000, "move", 8, 48),
+            event(55000, "next next.print classic_lua flee n=1 zones=1"),
+            event(64000, "- next.print classic_lua militia run citizens=2"),
+            event(64000, "next next.members move ids=3f791ece units=3,8"),
+            command(64000, "move", 3, 47, 2).replace("ids=dd", "ids=3f791ece"),
+            command(65500, "gather", 8, 20),
+            *flee(66000, 8, 47),
+            *flee(67000, 3, 49),
+            DEATH.replace("hit=5000", "hit=5000 id=3"),
+            *flee(78001, 8, 47),
+        ]
+        first, group, working, diverted, expired = order_summary(lines, 1, include_evacuations=True)["evacuations"]
+        self.assertEqual((group["same_destination"], group["redirected"]), (1, 1))
+        self.assertEqual((group["same_before_contact"], group["same_before_death"]), (1, 0))
+        self.assertEqual((diverted["redirected"], diverted["before_death"], diverted["same_before_death"]), (1, 1, 0))
+        for move in (first, working, expired):
+            self.assertEqual((move["same_destination"], move["redirected"]), (0, 0))
 
     def test_evacuations_do_not_credit_unknown_members_or_unrelated_moves(self):
         lines = [
@@ -402,10 +429,31 @@ class OrderTests(unittest.TestCase):
         report = order_summary(lines, 1, include_evacuations=True, per_death=True)
         group, refused = report["evacuations"]
         self.assertFalse(group["identified"])
+        self.assertNotIn("workers", group)
+        self.assertNotIn("workers", refused)
+        self.assertNotIn("same_destination", group)
+        self.assertNotIn("same_destination", refused)
         self.assertIsNone(group["nearby"])
         self.assertEqual((refused["result"], refused["x"]), ("refused", 22))
         self.assertEqual((group["before_contact"], refused["before_contact"]), (0, 0))
         self.assertNotIn("evacuation", report["casualties"][0]["before_contact"])
+
+    def test_unidentified_militia_group_breaks_the_repeat_chain(self):
+        lines = [
+            event(100, "- next.print classic_lua militia run citizens=1"),
+            command(100, "move", 3, 21),
+            event(200, "- next.print classic_lua militia run citizens=5"),
+            command(200, "move", 4, 8, 5),
+            event(300, "- next.print classic_lua militia run citizens=1"),
+            command(300, "move", 3, 21),
+            command(350, "move", 90, 15, 4),
+            event(400, "- next.print classic_lua militia run citizens=1"),
+            command(400, "move", 3, 21),
+            DEATH.replace("hit=5000", "hit=5000 id=3"),
+        ]
+        _, _, after_unknown, known = order_summary(lines, 1, include_evacuations=True)["evacuations"]
+        self.assertEqual(after_unknown["same_destination"], 0)
+        self.assertEqual((known["same_destination"], known["same_before_death"]), (1, 1))
 
     def test_quick_recalls_include_survivors_and_check_hits_and_deliveries_by_worker(self):
         events = [

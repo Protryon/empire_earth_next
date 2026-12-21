@@ -20,6 +20,7 @@ EVENT = re.compile(r"EE-AI (\d+) p(\d+) (\S+) (\S+) (.*)")
 MINERALS = {"4": "stone", "5": "gold", "6": "iron"}
 LOADS = {"3": "wood", **MINERALS}
 COMMANDS = {"repair", "build", "stop", "move", "attack", "gather", "wall", "garrison"}
+REPEAT_MS = 12_000
 
 
 @dataclass(slots=True)
@@ -102,6 +103,26 @@ def command_name(order):
     return ("group_" if order.n > 1 else "") + order.action
 
 
+def repeat_destinations(row, commands, order, members, last_unknown):
+    """Compare each worker's last accepted order, even if the new group differs."""
+    same = []
+    redirected = 0
+    for worker in members:
+        if not commands[worker]:
+            continue
+        previous = commands[worker][-1][1]
+        # An intervening militia move without a roster could include this worker.
+        if previous.ms <= last_unknown or not previous.withdrawal or order.ms - previous.ms > REPEAT_MS:
+            continue
+        if (previous.a, previous.b) == (order.a, order.b):
+            same.append(worker)
+        else:
+            redirected += 1
+    row.update(workers=members, same_destination=len(same), redirected=redirected,
+               same_before_contact=0, same_before_death=0)
+    return same
+
+
 def interruptions(commands, struck, deliveries, unknown):
     """Count worker selections, including recalls of workers who survive."""
     counts = defaultdict(Counter)
@@ -116,7 +137,7 @@ def interruptions(commands, struck, deliveries, unknown):
                 row = counts[reason]
                 workers[reason].add(worker)
                 row["identified"] += 1
-                if last_retreat is not None and t - last_retreat <= 12_000:
+                if last_retreat is not None and t - last_retreat <= REPEAT_MS:
                     row["repeat"] += 1
                 last_retreat = t
                 if previous and previous.action == "gather" and t - previous.ms <= 3_000:
@@ -286,6 +307,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     traced = deposits = False
     militia = last_move = focus = last_repair = None
     evacuations = []
+    repeated = set()
+    last_unknown = -1
     returns, returning, through = [], {}, 0
 
     def job(t, worker, kind):
@@ -411,6 +434,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 pursuits.last_stop = t, int(receipt["n"]), members
             if targets and not members and action in COMMANDS and int(receipt["n"]) > 1:
                 missing_groups += 1
+            # Current traces omit group membership for orders involving
+            # only soldiers. An unlisted militia evacuation is ambiguous.
+            if evacuation is not None and not members:
+                last_unknown = t
             if members or (include_interruptions and action == "move" and int(receipt["n"]) > 1):
                 order = Command(t, action, int(receipt["a"]), int(receipt["b"]), int(receipt["n"]))
                 if targets and action == "repair" and order.n == 1:
@@ -426,6 +453,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                     if announced == (t, str(order.n)):
                         order.withdrawal = "militia"
                         order.evacuation = evacuation
+                if evacuation is not None and members:
+                    row = evacuations[evacuation]
+                    for worker in repeat_destinations(row, commands, order, members, last_unknown):
+                        repeated.add((evacuation, worker))
                 for worker in members:
                     commands[worker].append((t, order))
                     if pursuits and action == "gather" and (trip := pursuits.workers.get(worker)):
@@ -532,8 +563,12 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
             final = last_before(commands[victim], t)
             if initial and initial.evacuation is not None:
                 evacuations[initial.evacuation]["before_contact"] += 1
+                if (initial.evacuation, victim) in repeated:
+                    evacuations[initial.evacuation]["same_before_contact"] += 1
             if final and final.evacuation is not None:
                 evacuations[final.evacuation]["before_death"] += 1
+                if (final.evacuation, victim) in repeated:
+                    evacuations[final.evacuation]["same_before_death"] += 1
             before_death[command_name(final)] += 1
             if final and final.withdrawal:
                 retreats["before_death"][final.withdrawal] += 1
@@ -693,7 +728,7 @@ if __name__ == "__main__":
     parser.add_argument("--targets", nargs="+", type=int, help="trace gathers and repairs on these IDs to the next known order")
     parser.add_argument("--transfers", action="store_true", help="report miners sent to wood and check changes against repeated deposits")
     parser.add_argument("--evacuations", action="store_true",
-                        help="include militia decisions, filtered sizes, destinations and linked combat deaths")
+                        help="include militia selections, repeated destinations within 12 seconds and linked combat deaths")
     parser.add_argument("--pursuits", action="store_true",
                         help="follow citizens released from militia attacks to new jobs, deliveries and combat deaths")
     args = parser.parse_args()

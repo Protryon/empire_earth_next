@@ -120,6 +120,12 @@ They might have had an alternative. We cannot tell how many would
 have been redirected from these logs. Even that check keeps the old
 destination if it points away from the raiders and is reachable.
 
+From the first Copper sample at 48:00.009, 349 of 788 worker
+selections [repeated the same destination](CLASSIC_RETREAT_ORDERS.md)
+within 12 seconds and 178 changed it. Among the 146 on-map combat
+deaths from that sample onward, 73 workers had a repeat as their
+last recorded command before contact.
+
 ## Why the economy failed before the last evacuation
 
 Classic committed to the Bronze reserve at 54:15, paid at 74:24
