@@ -87,6 +87,44 @@ class TerritoryRowTests(unittest.TestCase):
         self.assertIsNone(base["fishing_food"])
         self.assertEqual((change["escort_orders"], change["escort_reserve"], change["fishing_food"]), (1, 1, 20))
 
+    def test_supply_uses_the_same_cutoff_for_stock_deliveries_and_recalls(self):
+        for folder in (self.folder, self.folder / "resume-500"):
+            path = folder / "game.log"
+            path.write_text(path.read_text().replace("sample ", "sample epoch=2 idle=0 gather=1/2/0/0/0 stock=20/500/0/0/5 "))
+        with (self.folder / "game.log").open("a") as log:
+            log.write("\n".join([
+                "EE-AI 1000 p1 next next.cmd gather n=1 a=30 b=0 first=4 result=ok",
+                "EE-AI 1000 p1 next next.print classic_lua food.return worker=4 id=30",
+                "EE-AI 1800 p1 next next.cmd gather n=1 a=313 b=0 first=5 result=ok",
+                "EE-AI 1800 p1 next next.print classic_lua tower.local worker=5 patch=313 kind=gold",
+                "EE-AI 2000 p2 combat hit source=19 victim=5 owner=1 x=7 y=2",
+                "EE-AI 2100 p1 next next.cmd move n=1 a=1 b=2 first=5 result=ok",
+                "EE-AI 2100 p1 next next.print classic_lua flee n=1 zones=1",
+                "EE-AI 2900 p1 - deposit unit=5 res=5 amount=8",
+                "EE-AI 30000 p1 - deposit unit=4 res=2 amount=10",
+                "EE-AI 30001 p1 - deposit unit=4 res=2 amount=20",
+                "EE-AI 30500 p1 next next.print classic_lua food.return worker=8 id=10",
+            ]) + "\n")
+        trial = [("supply", self.folder)]
+        self.assertNotIn("supply_samples", report.collect(trial)[0])
+        base, row = report.collect(trial, supply=True)
+        self.assertEqual((base["supply_samples"], base["food_under_50"], base["field_returns"]), (2, 2, 0))
+        self.assertEqual((row["field_returns"], row["field_delivered"], row["field_credited"]), (1, 1, 10))
+        self.assertEqual((row["mine_hit"], row["mine_recalled"], row["mine_delivered"]), (1, 1, 0))
+        self.assertNotIn("quick_recall", row)
+        both = report.collect(trial, supply=True, withdrawals=True)[1]
+        self.assertEqual(both["quick_recall"], 1)
+        self.assertEqual(row, {k: both[k] for k in row})
+
+    def test_supply_keeps_absent_deposit_trace_distinct_from_an_empty_return(self):
+        log = self.folder / "game.log"
+        log.write_text("EE-AI 15 p1 next next.cmd gather n=1 a=30 b=0 first=4 result=ok\n"
+                       "EE-AI 15 p1 next next.print classic_lua food.return worker=4 id=30\n")
+        row = report.worker_counts(log, 1, [], 15, withdrawals=False, supply=True)
+        self.assertEqual(row["field_returns"], 1)
+        self.assertIsNone(row["field_delivered"])
+        self.assertIsNone(row["field_credited"])
+
     def test_withdrawals_use_the_scored_seat_and_cutoff(self):
         path = self.folder / "game.log"
         path.write_text("\n".join([
@@ -105,11 +143,11 @@ class TerritoryRowTests(unittest.TestCase):
             return dict(epoch=epoch, gather=f"{working}/0/0/0/0", citizens=8, boats=1, idle=0, army=1)
 
         samples = [(1, sample(1, 0)), (100, sample(2, 2)), (200, sample(3, 4)), (201, sample(4, 0))]
-        row = report.withdrawal_counts(path, 2, samples, 200)
+        row = report.worker_counts(path, 2, samples, 200, withdrawals=True, supply=False)
         self.assertEqual(row, dict(militia_selections=5, danger_zone_selections=1, enemy_tower_selections=0,
                                    unidentified_selections=5, repeat=None, quick_recall=None, recent_hit=None,
                                    activity_samples=2, low_10=0, low_25=1, low_50=2))
-        early = report.withdrawal_counts(path, 2, samples, 100)
+        early = report.worker_counts(path, 2, samples, 100, withdrawals=True, supply=False)
         self.assertEqual((early["quick_recall"], early["recent_hit"], early["unidentified_selections"]), (1, 0, 0))
 
     def test_tower_must_be_engaged_and_destroyed_by_the_tested_side(self):

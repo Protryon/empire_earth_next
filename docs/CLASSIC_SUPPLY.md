@@ -175,6 +175,19 @@ player. The game samples still give the total deliveries by
 resource. The first delivery can include cargo from an earlier
 job and some orders will remain open at the end of the log.
 
+The `--supply` option of [territory_rows.py](../tools/classic_ai/territory_rows.py)
+adds the [shortage counts](#counting-shortages) and two sets of
+return counts to each paired row. `field_returns` counts accepted
+farm orders marked `food.return`. `mine_returns` counts local
+exceptions marked `tower.local`. A zero in an older log without
+these markers says nothing about ordinary job changes. The
+`_delivered` suffix counts assignments with at least one load,
+`_credited` totals delivered units, `_hit` counts assignments
+with at least one hit and `_recalled` counts withdrawals. All
+use the common cutoff. If there are returns without any deposit
+trace, the delivery columns are blank. Costs, army strength and
+enemy income remain separate measures.
+
 ## Which fields reopen?
 
 The two main checks answer different questions. A civilian hit

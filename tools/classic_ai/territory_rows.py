@@ -10,6 +10,7 @@ import recovery
 import fisheries
 import game_log
 import local_bank
+import supply as food_supply
 import worker_orders
 
 
@@ -43,15 +44,34 @@ def orient(row, seat):
     return result
 
 
-def withdrawal_counts(log, seat, samples, end):
-    """Count accepted selections through the paired cutoff, including older unlabelled groups."""
+def worker_counts(log, seat, samples, end, *, withdrawals, supply):
+    """Audit orders once for both reports, ending at the paired cutoff."""
     def through():
         for line in game_log.path_lines(log):
             event = worker_orders.EVENT.match(line)
             if event and int(event[1]) <= end:
                 yield line
 
-    counts = worker_orders.order_summary(through(), seat, include_interruptions=True)["interruptions"]
+    report = worker_orders.order_summary(through(), seat, include_interruptions=withdrawals, include_returns=supply)
+    result = {}
+    if withdrawals:
+        result.update(withdrawal_counts(report["interruptions"], samples, end))
+    if supply:
+        events = food_supply.records(game_log.path_lines(log), seat, stop=end)
+        result.update(food_supply.pressure(food_supply.timeline(events)))
+        for key, kinds in (("field", {"food"}), ("mine", {"gold", "iron"})):
+            trips = [t for t in report["returns"] if t["resource"] in kinds]
+            observed = all(t["loads"] is not None for t in trips)
+            result[key + "_returns"] = len(trips)
+            result[key + "_delivered"] = sum(t["loads"] > 0 for t in trips) if observed else None
+            result[key + "_credited"] = sum(t["credited"] for t in trips) if observed else None
+            result[key + "_hit"] = sum(t["hits"] > 0 for t in trips)
+            result[key + "_recalled"] = sum(t["reason"] in ("militia", "danger_zone", "enemy_tower") for t in trips)
+    return result
+
+
+def withdrawal_counts(counts, samples, end):
+    """Count accepted selections, including older unlabelled groups."""
     result = {}
     for kind in ("militia", "danger_zone", "enemy_tower"):
         group = counts.get(kind, {})
@@ -142,7 +162,7 @@ def metal_summary(values, log, seat, end):
     return result
 
 
-def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=False):
+def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=False, supply=False):
     values = orient(row, seat)
     record = {key: values[key] for key in COLUMNS}
     record["policy"] = label
@@ -177,8 +197,8 @@ def describe(row, log, seat, label, *, withdrawals=False, metal=False, fishing=F
         record.update(metal_summary(values, log, seat, end))
     if fishing:
         record.update(fisheries.summary(game_log.path_lines(log), seat, end))
-    if withdrawals:
-        record.update(withdrawal_counts(log, seat, samples[seat], end))
+    if withdrawals or supply:
+        record.update(worker_counts(log, seat, samples[seat], end, withdrawals=withdrawals, supply=supply))
     if "cap_sample_ms" in values:
         # Full games can continue long after the first defeat. Keep the
         # final state separate from the matched sample, in the same seat.
@@ -201,8 +221,8 @@ def control_folder(config):
     return matches[0]
 
 
-def collect(trials, *, withdrawals=False, metal=False, fishing=False):
-    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing)
+def collect(trials, *, withdrawals=False, metal=False, fishing=False, supply=False):
+    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing, supply=supply)
     records = {}
     for label, folder in trials:
         if not label or label == "control":
@@ -234,9 +254,9 @@ def modules(folder, seat):
     return {k.removeprefix(prefix): v for k, v in hashes.items() if k.startswith(prefix)}
 
 
-def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishing=False):
+def full_games(banks, seeds, swaps=(), *, withdrawals=False, metal=False, fishing=False, supply=False):
     """Use one cutoff per seed across all policies, even if one loses early."""
-    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing)
+    options = dict(withdrawals=withdrawals, metal=metal, fishing=fishing, supply=supply)
     roots = {label: Path(root) for label, root in banks}
     other = {label: Path(root) for label, root in swaps}
     if not roots or len(roots) != len(banks) or "" in roots or "control" in roots:
@@ -298,10 +318,11 @@ if __name__ == "__main__":
     parser.add_argument("--withdrawals", action="store_true", help="include worker recalls and low gathering samples")
     parser.add_argument("--metal", action="store_true", help="include mining losses, metal income and tower attacks")
     parser.add_argument("--fishing", action="store_true", help="include ship orders, fishing losses and returns")
+    parser.add_argument("--supply", action="store_true", help="include resource shortages, field and mine returns")
     args = parser.parse_args()
     if bool(args.bank) != bool(args.seeds) or (args.swap and not args.bank):
         parser.error("use --bank and --seeds together, optionally with --swap")
-    options = dict(withdrawals=args.withdrawals, metal=args.metal, fishing=args.fishing)
+    options = dict(withdrawals=args.withdrawals, metal=args.metal, fishing=args.fishing, supply=args.supply)
     if args.bank:
         rows = full_games(args.bank, args.seeds, args.swap, **options)
     else:
