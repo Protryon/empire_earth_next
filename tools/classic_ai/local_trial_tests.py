@@ -86,6 +86,54 @@ class TrialTests(unittest.TestCase):
         for row in rows:
             self.assertEqual((row["last_sample_ms"], row["gathered"]), (120000, 30))
 
+    def test_pinned_checkpoint_requires_the_original_layers_and_seat(self):
+        common, base = self.src / "common", self.src / "seat-two"
+        common.mkdir()
+        base.mkdir()
+        (common / "main.lua").write_text("return 1")
+        (base / "army.lua").write_text("return 2")
+        self.config.update(common=trial.duel.pair.fingerprint(common), candidate=trial.duel.pair.fingerprint(base),
+                           candidate_seat=2)
+        (self.src / "config.json").write_text(json.dumps(self.config))
+        save = self.src / "checkpoint-90000.sav"
+        record = trial.duel.checkpoint_record(self.src, self.control, save, 90001, 42)
+        (self.control / "verified.json").write_text(json.dumps(record))
+
+        def load(incumbent=common, baseline=base, seat=2):
+            return trial.checkpoint(self.src, 90000, "sim", "data", incumbent=incumbent, baseline=baseline, seat=seat)
+
+        with (patch.object(trial.duel.copper, "configuration", return_value=dict(exe="sim", overlay="data")),
+              patch.object(trial.duel.copper, "check_load"), patch.object(trial.duel.copper, "compare", return_value=42)):
+            self.assertEqual(load()[3], record)
+            with self.assertRaisesRegex(ValueError, "--incumbent"):
+                load(incumbent=None)
+            with self.assertRaisesRegex(ValueError, "--control"):
+                load(baseline=None)
+            with self.assertRaisesRegex(ValueError, "seat"):
+                load(seat=1)
+            (base / "army.lua").write_text("return 3")
+            with self.assertRaisesRegex(ValueError, "--control"):
+                load()
+
+    def test_partial_trial_keeps_original_seat_modules_and_opponent(self):
+        self.enterContext(redirect_stdout(io.StringIO()))
+        common, base = self.src / "common", self.src / "seat-two"
+        common.mkdir()
+        base.mkdir()
+        (common / "main.lua").write_text("return 1")
+        (base / "army.lua").write_text("return 2")
+        (base / "main.lua").write_text("return 3")
+        (self.candidate / "main.lua").write_text("return 4")
+        src, out = self.src / "pinned", self.src / "trial"
+        trial.duel.pair.prepare(src, base, candidate_engine="classic_lua", common=common, restrict_alt=True)
+        trial.stage(src, out, self.candidate, True, 2, incumbent=common, baseline=base)
+        self.assertEqual((out / "classic_lua/main.lua").read_text(), "return 4")
+        self.assertEqual((out / "classic_lua/army.lua").read_text(), "return 2")
+        self.assertEqual((out / "classic_alt/main.lua").read_text(), "return 1")
+        (self.candidate / "main.lua").write_text("return 3")
+        with self.assertRaisesRegex(ValueError, "only a seat 2"):
+            trial.stage(src, self.src / "same", self.candidate, True, 2, incumbent=common, baseline=base)
+
     def test_staging_only_changes_the_selected_seat(self):
         self.enterContext(redirect_stdout(io.StringIO()))
         original = self.src / "baseline"

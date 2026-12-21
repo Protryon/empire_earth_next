@@ -69,7 +69,15 @@ python3 -I tools/classic_ai/local_trial.py build/sim/edge-186 \
   --candidate build/sim/edge-trial/classic_lua
 ```
 
-Use the requested time for `--at-ms`. The runner checks the actual save tick, both restored AI memory hashes, the simulator, data, experiment switches, scripts and controller permissions. The source must have stock Classic on both sides. You can use player limits or custom civilization purchases when capturing it. Leave the checkout and the source directory intact while trying overlays in separate directories.
+Use the requested time for `--at-ms`. The runner checks the actual save tick, both restored AI memory hashes, the simulator, data, experiment switches, scripts and controller permissions. You can use player limits or custom civilization purchases when capturing it. Leave the checkout and the source directory intact while trying overlays in separate directories.
+
+To keep a fixed opponent, pass the original `--incumbent` directory
+again on the trial. If the original duel also used `--candidate`,
+pass **that directory** as `--control` and keep the same
+`--candidate-seat`. The trial checks both directories against their
+recorded file hashes. Its new `--candidate` can contain just one
+module. The selected seat keeps all the control modules it does
+not replace. The opponent must match the saved scripts byte for byte.
 
 In the trial’s `positions.csv`, the control comes from the unchanged **replay**. Both rows count income and losses since load, up to the last shared sample. `first_sample_ms`, `last_sample_ms` and `seconds` use the game clock. Remaining economy, workers and forces describe the position at that sample. The outcome is for the full run. The console reports how many ticks matched before a change. An identical replay is a useful sign to check whether the proposed tactic ever fired.
 
@@ -262,8 +270,8 @@ To keep the previous release as the opponent, pass its Classic modules with
 control or candidate modules to the selected seat. For example, use
 `--incumbent old/classic_lua --candidate data/ai/classic_lua` to compare the
 current opening with the previous one against that same previous release.
-Verified saves with overlays can check replay consistency. Capture stock
-Classic in both seats for `local_trial.py`.
+Use the [verified position instructions](#test-a-tactic-from-a-verified-position)
+to test another change against that opponent after the opening.
 
 ```sh
 export EE_AI_EXP=deposits,spending

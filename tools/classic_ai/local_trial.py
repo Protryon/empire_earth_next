@@ -10,12 +10,16 @@ import local_bank as bank
 import local_duel as duel
 
 
-def checkpoint(src, requested, exe, data):
+def checkpoint(src, requested, exe, data, *, incumbent=None, baseline=None, seat=1):
     config = json.loads((src / "config.json").read_text())
     if requested not in config.get("verify_at_ms", []):
         raise ValueError(f"no checkpoint requested at {requested} ms")
-    if config.get("candidate") or config.get("common"):
-        raise ValueError("capture the checkpoint with stock Classic in both seats")
+    if config.get("common") != duel.pair.fingerprint(incumbent):
+        raise ValueError("use the same --incumbent as the checkpoint")
+    if config.get("candidate") != duel.pair.fingerprint(baseline):
+        raise ValueError("use the checkpoint's original --candidate as --control")
+    if baseline is not None and config.get("candidate_seat", 1) != seat:
+        raise ValueError("change the seat that used --candidate in the checkpoint")
     current = duel.copper.configuration(exe, data, config["seconds"], config["seeds"])
     for key in sorted(current.keys() | {"switches"}):
         if current.get(key) != config.get(key):
@@ -37,9 +41,10 @@ def checkpoint(src, requested, exe, data):
     return config, control, save, record
 
 
-def stage(src, scripts, candidate, limits, seat=1):
+def stage(src, scripts, candidate, limits, seat=1, *, incumbent=None, baseline=None):
     engine = duel.ENGINES[seat - 1]
-    duel.pair.prepare(scripts, candidate, candidate_engine=engine, restrict_alt=limits)
+    duel.pair.prepare(scripts, candidate, candidate_engine=engine, restrict_alt=limits,
+                      common=incumbent, control=baseline)
     if (scripts / "ais.json").read_bytes() != (src / "ais.json").read_bytes():
         raise ValueError("AI manifest changed")
     for who in duel.ENGINES:
@@ -65,13 +70,15 @@ def score(control, trial, seed, prices):
 
 def run(args):
     src, out = args.source, args.out.resolve()
-    config, control, save, record = checkpoint(src, args.at_ms, args.exe, args.data)
+    config, control, save, record = checkpoint(src, args.at_ms, args.exe, args.data,
+                                               incumbent=args.incumbent, baseline=args.control, seat=args.candidate_seat)
     args.seed, = config["seeds"]
     args.seconds = config["seconds"]
     args.resources = config.get("resources", "low")
     scripts = out / "scripts"
     out.mkdir(parents=True)
-    stage(src / "scripts", scripts, args.candidate, config["local_player_limits"], args.candidate_seat)
+    stage(src / "scripts", scripts, args.candidate, config["local_player_limits"], args.candidate_seat,
+          incumbent=args.incumbent, baseline=args.control)
     duel.copper.write(out / "config.json", dict(source=str(src.resolve()), checkpoint=record,
                                                 candidate_seat=args.candidate_seat,
                                                 candidate=duel.pair.fingerprint(args.candidate)))
@@ -98,6 +105,8 @@ if __name__ == "__main__":
     parser.add_argument("--source", type=Path, required=True, help="verified local duel directory")
     parser.add_argument("--at-ms", type=int, required=True, help="requested checkpoint time")
     parser.add_argument("--candidate", type=Path, required=True, help="replacement Classic modules")
+    parser.add_argument("--control", type=Path, help="the original --candidate directory used to make the save")
+    duel.add_incumbent(parser)
     duel.add_candidate_seat(parser)
     parser.add_argument("--exe", type=Path, default=Path("build/rust/release/ee-sim"))
     parser.add_argument("--data", default="build/data-root")
