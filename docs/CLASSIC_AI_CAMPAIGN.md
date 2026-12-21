@@ -5,9 +5,10 @@
 [The third game against the player](CLASSIC_GAME_3.md) reached
 Bronze in both seats. Classic trailed by 171 seconds. By then it had
 lost most of its food production and had too few defenders to cover
-the town. The report traces the partial retreats, links 79 deaths
+the town. The report traces the partial retreats, links the last orders of 79 casualties
 to a common destination and compares the two economies with
-Classic playing the same map from both sides.
+Classic playing the same map from both sides. The [assignment history](CLASSIC_GAME_3.md#where-the-miners-went)
+shows how the economy dismantled working mine crews while trying to restore food.
 
 The [supply trace](CLASSIC_SUPPLY.md) compares the resource plan
 with actual jobs and shows which fields and mines were available.
@@ -18,7 +19,8 @@ safe places to work.
 attacker's income and the defender's deliveries. Several short
 tests favored sending siege against a lone tower. In complete
 games, taking a detour for an exposed mine could leave the
-attacker's own economy undefended.
+attacker's own economy undefended. Both full tests increased enemy metal
+collection. Keep the existing raids.
 
 ## Citizen defense and territory
 

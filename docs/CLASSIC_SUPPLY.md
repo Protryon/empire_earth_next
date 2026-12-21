@@ -64,6 +64,30 @@ from Copper through epoch 13 in standard play, with a known town.
 They can stop early when the decision budget is tight. Probing a
 route does not consume the normal tower warning for the step.
 
+## Counting shortages
+
+```bash
+python3 -I tools/classic_ai/supply.py ~/game-3.log --player 2 \
+    --from-ms 4464180 --through-ms 5211010 --summary
+```
+
+The summary considers Copper through epoch 13 with at least
+one land citizen. `food_under_50` and `no_food_jobs` are separate
+counts. `gold_gap` and `iron_gap` require both stock below 200 and
+zero workers gathering that resource. `wood_heavy` requires food
+below 150, wood at least 300, at least 20 wood gatherers and at
+least twice as many on wood as on food. These thresholds describe
+a symptom. A new epoch or an expensive order can also empty the
+store.
+
+Of those intervals, `wood_heavy_fields` have a field report.
+`empty_fields` counts intervals with any completed field unstaffed
+and `waiting_fields` those with four or more unfinished. Of the
+`wood_heavy_plans` with a demand report, `spare_ten` have ten
+or more workers outside the plan. The conditional counts stay
+blank when their denominator is zero. Compare the same duration
+and sample boundaries for both policies.
+
 ## Checking the trace
 
 On map 345 at 5,580.872 seconds, 12 of 26 complete fields were

@@ -40,6 +40,19 @@ class SupplyTests(unittest.TestCase):
         self.assertNotIn("vacant", row)
         self.assertFalse(set(row) - set(supply.TIMELINE))
 
+    def test_pressure_uses_live_land_workforce_and_keeps_observation_counts(self):
+        first, = supply.timeline(supply.records([sample(30000)], 2))
+        short = dict(first, stock_food=49, stock_wood=300, gather_wood=20, gather_food=10,
+                     gather_gold=0, gather_iron=0, stock_gold=200, stock_iron=199)
+        observed = dict(short, built=9, staffed=4, unfinished=5, unallocated=70)
+        rows = [short, observed, dict(short, epoch=1), dict(short, epoch=14), dict(short, citizens=2),
+                dict(short, stock_food=150), dict(short, gather_food=11), dict(short, stock_wood=299)]
+        self.assertEqual(supply.pressure(rows), dict(
+            supply_samples=5, food_under_50=4, no_food_jobs=0, gold_gap=0, iron_gap=5, wood_heavy=2,
+            wood_heavy_fields=1, empty_fields=1, waiting_fields=1, wood_heavy_plans=1, spare_ten=1))
+        for key in ("empty_fields", "waiting_fields", "spare_ten"):
+            self.assertIsNone(supply.pressure([short])[key])
+
     def test_warning_may_coexist_with_current_miners(self):
         header = "supply.mines kind=gold want=12 assigned=4 limit=6 from=79,69 sites="
         lines = [decision(60000, header), decision(90000, header + "222:76,64:1:warning/223:59,46:6:full")]

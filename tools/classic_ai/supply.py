@@ -77,19 +77,43 @@ def mines(events):
                        omitted=int(data.get("omitted", 0)))
 
 
+def pressure(rows):
+    """Count comparable stock and workforce samples, including on older logs."""
+    eligible = [r for r in rows if 2 <= r["epoch"] <= 13 and r["citizens"] > r["boats"]]
+    short = [r for r in eligible if r["stock_food"] < 150 and r["stock_wood"] >= 300
+             and r["gather_wood"] >= 20 and r["gather_wood"] >= 2 * r["gather_food"]]
+    plots = [r for r in short if "built" in r]
+    plan = [r for r in short if "unallocated" in r]
+    return dict(supply_samples=len(eligible),
+                food_under_50=sum(r["stock_food"] < 50 for r in eligible),
+                no_food_jobs=sum(r["gather_food"] == 0 for r in eligible),
+                gold_gap=sum(r["stock_gold"] < 200 and r["gather_gold"] == 0 for r in eligible),
+                iron_gap=sum(r["stock_iron"] < 200 and r["gather_iron"] == 0 for r in eligible),
+                wood_heavy=len(short),
+                wood_heavy_fields=len(plots),
+                empty_fields=sum(r["built"] > r["staffed"] for r in plots) if plots else None,
+                waiting_fields=sum(r["unfinished"] >= 4 for r in plots) if plots else None,
+                wood_heavy_plans=len(plan),
+                spare_ten=sum(r["unallocated"] >= 10 for r in plan) if plan else None)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("log", type=Path)
     parser.add_argument("--player", type=int, required=True)
     parser.add_argument("--from-ms", type=int, default=0)
     parser.add_argument("--through-ms", type=int)
-    parser.add_argument("--mines", action="store_true", help="read per-patch supply.mines diagnostics")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--mines", action="store_true", help="read per-patch supply.mines diagnostics")
+    mode.add_argument("--summary", action="store_true", help="count post-Copper shortages and unstaffed sites")
     args = parser.parse_args()
     events = records(game_log.path_lines(args.log), args.player, args.from_ms, args.through_ms)
     rows = list(mines(events) if args.mines else timeline(events))
     if not rows:
         parser.error("no matching supply.mines diagnostics" if args.mines else "no matching game samples")
-    columns = rows[0].keys() if args.mines else TIMELINE
+    if args.summary:
+        rows = [pressure(rows)]
+    columns = rows[0].keys() if args.mines or args.summary else TIMELINE
     writer = csv.DictWriter(sys.stdout, fieldnames=columns, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)

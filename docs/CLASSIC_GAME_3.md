@@ -218,11 +218,63 @@ The [seed 30 regression](../tools/classic_ai/raids/fix_tests.lua)
 covers a distant mine whose actual route passes through fire.
 That protection is still important.
 
+
+### Where the miners went
+
 Gold had six gatherers throughout the samples from 76:00 through
-81:00.
-The warnings explain individual rejected trips. The trace does
-not establish that the whole crew left for that reason.
-The [supply trace](CLASSIC_SUPPLY.md) now records a breakdown
+81:00. The distant warning on iron 301 explains three rejected
+orders. Worker IDs tell a different story at iron 308 at `(67,28)`
+and gold 307 at `(66,23)`. Each mine had a crew of six. A nearby
+stone mine, 228 at `(65,27)`, also lost workers.
+
+| Time | Orders accepted by the game |
+| --- | --- |
+| 77:22 | Two workers joined the four already assigned to iron 308. |
+| 77:54 | All six iron workers and five stone workers left for (63,27) with a group of 17 facing six raiders. The group was below the threshold of 20 for selecting just the exposed workers. |
+| 78:12 | All six former iron workers had orders to gather wood. |
+| 78:32 and 78:52 | Six new assignments went to iron 308. One changed to repair two seconds later. Five remained. |
+| 81:52 | Classic stopped three of the five. It logged a rejected food route from (67,27) to (46,53) past the tower at (58,45). All three received orders for spruce 447 at (59,20) in the same update with 21 food and 3,223 wood in stock. |
+| 82:02 | It stopped those three and assigned them the same tree again. |
+| 82:17 | A partial withdrawal took 21 of 31 workers, including the two left on iron, to (52,24). |
+| 82:57 and 83:46 | Two gold workers withdrew, then a third. |
+| 83:52 | Classic stopped two more, rejected a trip from (67,23) to the same food patch and assigned both the same spruce. Stock was 21 food and 3,563 wood. |
+| 84:04 | The last gold worker withdrew. No one was working gold at 84:30. |
+
+The workers were alive at each change of orders. The
+[rebalancer](../data/ai/classic_lua/econ.lua) stopped up to three
+workers when any resource was short and their current job was over
+target. It did this before finding a replacement job. A blocked food
+trip could send them through the fallback to wood. Danger and
+reassignment both depleted the crews. A less restrictive tower
+warning by itself cannot solve this.
+
+### Why the food assignment count overstated production
+
+In the eight minutes ending at 82:00, Classic received 567 food
+and 3,764 wood. The player received 2,550 food and 1,140 wood.
+Of 25 half-minute samples from the Bronze payment to the end of
+combat, Classic held under 50 food in 23. None had zero food jobs.
+With under 200 in stock, five samples showed no gold workers and
+11 no iron workers. The player had none of those shortages.
+
+From 74:30 through 83:30, 19 consecutive samples met the
+[wood and food imbalance test](CLASSIC_SUPPLY.md#counting-shortages).
+In all 19 Classic had spare completed fields, at least five unfinished
+plots and at least 27 more people in the work pool than the sum of
+its targets. An empty plot can still be unsafe or unreachable.
+
+After paying for Bronze, Classic made 42 accepted gather assignments
+to the forage bush at `(46,53)`, resource 309. They involved 34
+different workers. The next accepted orders were 27 militia
+withdrawals, 14 danger recalls and one repair. Of these, 37 recalls
+and the repair followed within 30 seconds. A gather assignment
+alone tells us little about actual deliveries.
+
+All 34 died later, 30 within a minute of at least one assignment.
+None died within ten tiles of the bush. The final order for 28 was
+a militia retreat toward `(47,52)`. The trace cannot establish who
+reached the bush, what they carried or whether going there caused
+a death. The [supply trace](CLASSIC_SUPPLY.md) now records a breakdown
 of fields and a reference route to each of the closest mines.
 
 ## Classic in the player's place
@@ -259,7 +311,7 @@ are not included in the repository.
 python3 -I tools/game_log.py ~/game-3.log --citizen-losses --fields --attacks --around 15
 python3 -I tools/classic_ai/fisheries.py ~/game-3.log --player 2
 python3 -I tools/classic_ai/worker_orders.py ~/game-3.log --player 2 \
-    --per-death --evacuations > /tmp/classic-game3-orders.json
+    --per-death --evacuations --targets 228 301 307 308 309 445 447 > /tmp/classic-game3-orders.json
 ```
 
 In `evacuations`, `nearby` is present as a number when the
@@ -269,6 +321,18 @@ movement receipt. A casualty's `before_contact.evacuation` and
 `before_death.evacuation` give zero-based indexes into this array
 when the command can be linked. A linked order is not proof of
 arrival. Count a group just once for each destination decision.
+
+Read `target_trips` in order, including pre-Bronze assignments
+that ended during the fighting. For the bush, select patch 309
+with `start` from 4,464,180 to 5,211,010 ms. Compare `end` with
+`start` and inspect `reason`. For the mine crews use `end` from
+4,650,000 ms and check `after_stop` for a job change in the same
+update. Match `worker` to `casualties` to check death locations.
+The last accepted gather does not prove continuous production.
+`unidentified_groups` includes orders without a membership list.
+At this revision [the logger](../crates/ee_sim/src/ai/units_bind.rs)
+reports member IDs only for groups containing land citizens.
+Earlier versions may have no group IDs at all.
 
 For the AI comparison, use the [frozen scripts and executable](CLASSIC_TARGETED_RETREATS.md#reproducing-the-comparisons)
 with `EE_AI_EXP=deposits,spending`. Use a fresh output directory.
@@ -280,6 +344,25 @@ python3 -I "$scripts/local_duel.py" "$work/play3/duel" --exe "$members" \
     --incumbent "$work/play3/classic_lua" --seed 1323416794 --seconds 5460 \
     --resources high --opponent-civ "Byzantine Rome" --local-player-limits
 ```
+
+To look up the resource IDs, repeat map generation and report
+the resources as they become known. The check uses static map
+objects only. The new AI opponent and the diagnostic logging can
+both change later decisions. The original player log still supplies
+all worker orders, income and casualty counts above.
+
+```bash
+mkdir -p "$work/play3/map"
+cp -r "$work/play3/classic_lua" "$work/play3/map/"
+sed -i '/^function M.step(view, memory)/r tools/classic_ai/pilots/recovery/locations.lua' \
+    "$work/play3/map/classic_lua/main.lua"
+python3 -I "$scripts/local_duel.py" "$work/play3/sites" --exe "$members" \
+    --incumbent "$work/play3/map/classic_lua" --seed 1323416794 --seconds 1700 \
+    --resources high --opponent-civ "Byzantine Rome" --local-player-limits
+grep 'p2 .*mapsites ' "$work/play3/sites/game.log"
+```
+
+### Follow-up tests
 
 1. Test partial retreats for smaller groups, accounting for the
    raiding force. Test the destination separately when a small group

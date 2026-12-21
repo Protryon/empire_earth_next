@@ -27,6 +27,31 @@ DEATH = event(70000, "next next.death unit=citizen x=3 y=4 d=10 epoch=2 killer=2
 
 
 class OrderTests(unittest.TestCase):
+    def test_target_trips_follow_individual_selections_through_a_retreat_and_a_job_change(self):
+        rows = [
+            command(10, "gather", 1, 308), command(10, "gather", 3, 308), command(10, "gather", 5, 307),
+            command(11, "gather", 5, 308, result="refused"),
+            command(12, "stop", 1, 0), command(12, "gather", 1, 447),
+            event(15, "- next.print classic_lua militia run citizens=3"),
+            event(15, "next next.members move ids=78d1abc8 units=1,3,5"),
+            command(15, "move", 1, 42, 3).replace("ids=dd", "ids=78d1abc8"),
+        ]
+        report = order_summary(rows, 1, targets=[307, 308])
+        self.assertEqual(report["unidentified_groups"], 0)
+        a, b, c = report["target_trips"]
+        self.assertEqual((a["worker"], a["reason"], a["after_stop"]["a"]), (1, "stop", 447))
+        self.assertEqual((b["worker"], b["reason"], b["next"]["a"]), (3, "militia", 42))
+        self.assertEqual((c["worker"], c["patch"], c["end"], c["reason"]), (5, 307, 15, "militia"))
+
+    def test_target_trips_do_not_guess_unlogged_group_members_or_deaths(self):
+        rows = [
+            command(9, "gather", 2, 33), command(10, "gather", 3, 33),
+            command(11, "move", 2, 42, 3), DEATH + " id=3",
+        ]
+        report = order_summary(rows, 1, targets=[33])
+        self.assertEqual(report["unidentified_groups"], 1)
+        self.assertEqual([t["reason"] for t in report["target_trips"]], ["cutoff", "death"])
+
     def test_reopened_jobs_stop_at_the_next_accepted_command(self):
         events = [
             command(10, "gather", 5, 77), event(10, "next next.print classic_lua food.return worker=5 id=77 pos=2,3"),

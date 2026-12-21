@@ -134,8 +134,30 @@ def interruptions(commands, struck, deliveries, unknown):
                       no_delivery=r["no_delivery"] if deliveries else None) for key, r in counts.items()}
 
 
+def target_trips(commands, targets, deaths, through):
+    """Follow each admitted gather selection to its next known order, even on older logs."""
+    killed = {int(row["id"]): t for t, _, row in deaths if "id" in row}
+    rows = []
+    for worker, history in commands.items():
+        for i, (start, gather) in enumerate(history):
+            if gather.action != "gather" or gather.a not in targets:
+                continue
+            death = killed.get(worker)
+            row = dict(worker=worker, patch=gather.a, start=start, end=through, reason="cutoff")
+            if death is not None and death >= start:
+                row.update(end=death, reason="death")
+            if i + 1 < len(history) and history[i + 1][0] <= row["end"]:
+                end, order = history[i + 1]
+                row.update(end=end, reason=order.withdrawal or order.action, next=order.record())
+                # Rebalancing can stop a worker and immediately send it elsewhere.
+                if order.action == "stop" and i + 2 < len(history) and history[i + 2][0] == end:
+                    row["after_stop"] = history[i + 2][1].record()
+            rows.append(row)
+    return sorted(rows, key=lambda r: (r["start"], r["worker"]))
+
+
 def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False, include_interruptions=False,
-                  include_evacuations=False, include_returns=False):
+                  include_evacuations=False, include_returns=False, targets=None):
     hits = defaultdict(dict)
     struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     requests, building_losses = defaultdict(list), {}
@@ -145,6 +167,7 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
     wood, withdrawals = [], []
     batch, parts = [], []
     deliveries, unknown = defaultdict(list), []
+    missing_groups = 0
     traced = deposits = False
     militia = last_move = focus = None
     evacuations = []
@@ -249,6 +272,8 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
                 batch.clear()
             if receipt.get("n") == "1" and action in COMMANDS:
                 members = [int(receipt["first"])]
+            if targets and not members and action in COMMANDS and int(receipt["n"]) > 1:
+                missing_groups += 1
             if members or (include_interruptions and action == "move" and int(receipt["n"]) > 1):
                 order = Command(t, action, int(receipt["a"]), int(receipt["b"]), int(receipt["n"]))
                 if per_death and action in ("repair", "build"):
@@ -410,6 +435,9 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_de
         result["interruptions"] = interruptions(commands, struck, deliveries, unknown)
     if include_evacuations:
         result["evacuations"] = evacuations
+    if targets:
+        result["unidentified_groups"] = missing_groups
+        result["target_trips"] = target_trips(commands, set(targets), deaths, through)
     if include_returns:
         for trip in returning.values():
             trip.update(end=through, reason="cutoff")
@@ -507,11 +535,12 @@ if __name__ == "__main__":
     parser.add_argument("--per-death", action="store_true", help="include orders and building targets for each identified casualty")
     parser.add_argument("--interruptions", action="store_true", help="count recalls within three seconds of a gather order")
     parser.add_argument("--returns", action="store_true", help="trace reopened farms and local mine trips to the next order")
+    parser.add_argument("--targets", nargs="+", type=int, help="trace gathers on these resource IDs to the next known order")
     parser.add_argument("--evacuations", action="store_true",
                         help="include militia decisions, filtered sizes, destinations and linked combat deaths")
     args = parser.parse_args()
     report = order_summary(game_log.path_lines(args.log), args.player,
                            capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death,
                            include_interruptions=args.interruptions, include_evacuations=args.evacuations,
-                           include_returns=args.returns)
+                           include_returns=args.returns, targets=args.targets)
     print(json.dumps(report, indent=2))
