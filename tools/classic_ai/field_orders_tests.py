@@ -22,6 +22,20 @@ def screen(ms, seat=1):
 
 
 class FieldTests(unittest.TestCase):
+    def test_custom_sites_count_each_retreat_once_and_keep_overlapping_zones(self):
+        def evacuation(t):
+            return event(t, "- next.print classic_lua militia.evacuate at=60,31 workers=3")
+
+        rows = [
+            event(5, "- next.print classic_lua militia.focus at=58,29 nearby=20 pulled=0"), run(5, 0),
+            event(9, "- next.print classic_lua militia.focus at=60,31 nearby=22 pulled=3"), run(9, 3),
+            evacuation(9), evacuation(15), loss(25, 84, 62, 31),
+        ]
+        sites, _ = locations(rows, 1, 21, [(66, 23), (67, 23)])
+        self.assertEqual(set(sites), {"66,23", "67,23"})
+        self.assertEqual([z["ms"] for z in sites["66,23"]["known_zones"]], [5, 9, 15])
+        self.assertEqual(sites["67,23"]["known_zones"], [])
+
     def test_switches_require_an_immediate_new_plot_and_known_farm_ids(self):
         start = "next next.print classic_lua build.start b_farm"
         rows = [

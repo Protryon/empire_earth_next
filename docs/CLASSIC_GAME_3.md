@@ -321,6 +321,26 @@ trip could send them through the fallback to wood. Danger and
 reassignment both depleted the crews. A less restrictive tower
 warning by itself cannot solve this.
 
+At 81:52.410 there were no identifiable militia centers from the
+previous 30 seconds covering these mines. One withdrawal in that
+window lacks coordinates, so this does not prove the mines were
+clear. By 83:52.410 all four were inside repeated warnings.
+
+| Site | Hits within ten tiles in 30 s | Known warning updates in range | Distinct centers |
+| --- | ---: | ---: | ---: |
+| Iron 301 (61,28) | 61 | 6 | 5 |
+| Iron 308 (67,28) | 53 | 6 | 5 |
+| Gold 307 (66,23) | 38 | 4 | 3 |
+| Stone 228 (65,27) | 53 | 6 | 5 |
+
+Gold was just inside the warning at (59,30) and exactly ten
+tiles from both (58,29) and (60,31). The last center was marked
+twice. Even (60,33) from 83:24.385 still covered both iron mines.
+These circles block **new** gathering orders. They do not by
+themselves set the desired crew size or explain an explicit stop.
+The [economy](../data/ai/classic_lua/econ.lua) checks potential
+capacity separately from the safety of a specific new job.
+
 ### Why the food assignment count overstated production
 
 In the eight minutes ending at 82:00, Classic received 567 food
@@ -387,6 +407,10 @@ python3 -I tools/classic_ai/worker_orders.py ~/game-3.log --player 2 \
     --per-death --evacuations --targets 228 301 307 308 309 445 447 33555016 > /tmp/classic-game3-orders.json
 python3 -I tools/classic_ai/field_orders.py ~/game-3.log --player 2 --at-ms 4802329
 python3 -I tools/classic_ai/field_orders.py ~/game-3.log --player 2 --orders
+for ms in 4912410 5032410; do
+    python3 -I tools/classic_ai/field_orders.py ~/game-3.log --player 2 --at-ms "$ms" \
+        --site 61 28 --site 67 28 --site 66 23 --site 65 27
+done
 ```
 
 In `evacuations`, `nearby` is present as a number when the
@@ -413,9 +437,13 @@ For the foundation, filter `target_repairs` to patch 33555016.
 `build_start` identifies a log message immediately following an
 accepted repair in that update. An unpaired message can also
 mean the queue discarded a request. Check `previous` and `next`
-for displaced jobs and interruptions. The field reader pairs the
-reported militia center with a withdrawal of at least one citizen.
-It misses retreats whose center was never logged.
+for displaced jobs and interruptions. The field reader uses
+`militia.evacuate` directly and pairs a screen or focus report
+with the withdrawal decision in the same update. A focus check
+also marks the center when the individual filter pulls nobody.
+It counts the same timestamp and center only once. It misses
+retreats whose center was never logged. The time window is a
+lower bound on active warnings as cleanup runs periodically.
 
 `--orders` uses farm IDs from losses, `food.return` events and
 accepted repairs followed by a farm queue message. The log may

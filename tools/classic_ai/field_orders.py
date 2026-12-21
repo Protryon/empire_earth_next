@@ -1,4 +1,4 @@
-"""Relate known farm locations to worker orders and observed militia danger zones.
+"""Relate farms or specified tiles to worker orders and observed militia danger zones.
 
 The coordinates and build state come from subsequent building losses,
 including cleanup at defeat. Check them against the field census. A plot
@@ -18,9 +18,11 @@ FIELDS = re.compile(r"EE-GAME (\d+) p(\d+) fields (.*)")
 FARMS = {"b_farm", "b_robotic_farm"}
 
 
-def locations(lines, player, at):
-    plots, hits, zones = {}, [], []
+def locations(lines, player, at, sites=()):
+    plots = {f"{x},{y}": dict(x=x, y=y) for x, y in sites}
+    hits, zones = [], {}
     census = center = None
+    focused = False
     for line in lines:
         if match := FIELDS.match(line):
             if int(match[2]) == player and int(match[1]) <= at:
@@ -32,7 +34,7 @@ def locations(lines, player, at):
             continue
         t, seat = int(event[1]), int(event[2])
         manager, verb, body = event.group(3, 4, 5)
-        if seat == player and (manager, verb) == ("cp", "building.lost") and t > at:
+        if not sites and seat == player and (manager, verb) == ("cp", "building.lost") and t > at:
             f = game_log.kv(body)
             if f.get("unit") in FARMS and all(k in f for k in ("id", "built", "x", "y")):
                 plots[int(f["id"])] = dict(x=int(f["x"]), y=int(f["y"]), lost_ms=t,
@@ -47,19 +49,27 @@ def locations(lines, player, at):
             continue
         # A hit alone does not create a zone. screen and focus print
         # the victim's position before this seat announces the retreat.
-        if body.startswith(("classic_lua militia.screen ", "classic_lua militia.focus ")):
+        if body.startswith("classic_lua militia.evacuate "):
+            # This message follows add_zone. It can also confirm a
+            # withdrawal already identified by a focus/run pair.
+            x, y = map(int, game_log.kv(body)["at"].split(","))
+            zones[t, x, y] = dict(ms=t, x=x, y=y)
+        elif body.startswith(("classic_lua militia.screen ", "classic_lua militia.focus ")):
             x, y = map(int, game_log.kv(body)["at"].split(","))
             center = dict(ms=t, x=x, y=y)
+            focused = body.startswith("classic_lua militia.focus ")
         elif body.startswith("classic_lua militia run "):
-            if center and center["ms"] == t and int(game_log.kv(body)["citizens"]) > 0:
-                zones.append(center)
+            # A targeted check always has a refuge and nearby workers.
+            # It marks the area even if no worker needs to move.
+            if center and center["ms"] == t and (focused or int(game_log.kv(body)["citizens"]) > 0):
+                zones[t, center["x"], center["y"]] = center
             center = None
     for plot in plots.values():
         def near(x, y):
             return (x - plot["x"]) ** 2 + (y - plot["y"]) ** 2 <= 100
 
         plot["nearby_hits"] = sum(near(x, y) for x, y in hits)
-        plot["known_zones"] = [z for z in zones if near(z["x"], z["y"])]
+        plot["known_zones"] = [z for z in zones.values() if near(z["x"], z["y"])]
     return plots, census
 
 
@@ -121,6 +131,16 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--at-ms", type=int, help="time of the demand calculation")
     mode.add_argument("--orders", action="store_true", help="show switches and repeated queue orders across the log")
+    parser.add_argument("--site", type=int, nargs=2, action="append", metavar=("X", "Y"),
+                        help="check an explicit tile at --at-ms, repeat for additional locations")
     args = parser.parse_args()
-    result = assignment_report(args.log, args.player) if args.orders else field_report(args.log, args.player, args.at_ms)
+    if args.site:
+        if args.at_ms is None:
+            parser.error("--site requires --at-ms")
+        sites, _ = locations(game_log.path_lines(args.log), args.player, args.at_ms, args.site)
+        result = dict(player=args.player, ms=args.at_ms, sites=sites)
+    elif args.orders:
+        result = assignment_report(args.log, args.player)
+    else:
+        result = field_report(args.log, args.player, args.at_ms)
     print(json.dumps(result, indent=2))
