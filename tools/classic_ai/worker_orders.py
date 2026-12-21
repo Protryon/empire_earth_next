@@ -1,8 +1,8 @@
 """Audit citizen orders in one seat of a Classic game log.
 
-The repair counts use normal game logs. The optional orders and roads
-patches under pilots/territory add worker identities and route estimates.
-Only single-worker receipts identify individuals in an unpatched log.
+New logs include victim IDs and accepted group selections. Old logs
+can still link individual orders to an unambiguous hit. The optional
+orders and roads patches add job context and route estimates.
 """
 import argparse
 from bisect import bisect_left
@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 import re
 import sys
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import game_log
@@ -18,20 +19,51 @@ import game_log
 EVENT = re.compile(r"EE-AI (\d+) p(\d+) (\S+) (\S+) (.*)")
 MINERALS = {"4": "stone", "5": "gold", "6": "iron"}
 LOADS = {"3": "wood", **MINERALS}
+COMMANDS = {"repair", "build", "stop", "move", "attack", "gather", "wall", "garrison"}
+
+
+class Command(NamedTuple):
+    ms: int
+    action: str
+    a: int
+    b: int
+    n: int
 
 
 def last_before(history, ms):
     return next((item for item in reversed(history) if item[0] < ms), None)
 
 
-def order_summary(lines, player, *, capacity_patch=False, per_mine=False):
+def selection(parts, ms, action, receipt):
+    """Check the ordered, admitted selection against the next command receipt."""
+    members = [unit for _, _, _, ids in parts for unit in ids]
+    # EECPUnitsTraceCmd folds each whole ID into the selection checksum.
+    checksum = 2166136261
+    for unit in members:
+        checksum = ((checksum ^ unit) * 16777619) & 0xffffffff
+    key = f"{checksum:08x}"
+    if (receipt.get("result") != "ok" or action not in COMMANDS or len(members) < 2
+            or len(members) != int(receipt["n"]) or len(set(members)) != len(members)
+            or members[0] != int(receipt["first"]) or receipt["ids"] != key
+            or any((time, verb, digest) != (ms, action, key) for time, verb, digest, _ in parts)):
+        raise ValueError(f"selection disagrees with command receipt at {ms}")
+    return members
+
+
+def command_name(order):
+    if not order:
+        return "unknown"
+    return ("group_" if order.n > 1 else "") + order.action
+
+
+def order_summary(lines, player, *, capacity_patch=False, per_mine=False, per_death=False):
     hits = defaultdict(dict)
-    struck, individuals, jobs, witnesses = (defaultdict(list) for _ in range(4))
+    struck, commands, jobs, witnesses = (defaultdict(list) for _ in range(4))
     deaths, repairs, dispatches = [], [], []
     arrivals = Counter()
     active, last_mine = {}, {}
     wood, withdrawals = [], []
-    batch = []
+    batch, parts = [], []
     traced = deposits = False
 
     def job(t, worker, kind):
@@ -58,11 +90,15 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False):
             killer = int(match[3])
             if killer and killer != player:
                 death = game_log.kv(body)
-                age = int(death.get("hit", -1))
-                deaths.append((t, killer, death.get("x"), death.get("y"), age, death.get("now")))
+                deaths.append((t, killer, death))
+        elif (manager, verb) == ("next", "next.members"):
+            fields = game_log.kv(body)
+            parts.append((t, body.partition(" ")[0], fields["ids"], tuple(map(int, fields["units"].split(",")))))
         elif (manager, verb) == ("next", "next.cmd"):
             receipt = game_log.kv(body)
             action = body.partition(" ")[0]
+            members = selection(parts, t, action, receipt) if parts else []
+            parts.clear()
             if receipt.get("result") != "ok":
                 if batch and action in ("attack", "move"):
                     batch.clear()
@@ -77,11 +113,14 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False):
                 for _, kind, worker in batch:
                     job(t, worker, kind)
                 batch.clear()
-            if receipt.get("n") == "1" and action in ("repair", "build", "stop", "move", "attack", "gather"):
-                worker, target = int(receipt["first"]), int(receipt["a"])
-                individuals[worker].append((t, action, target))
-                if action == "repair" and struck[target] and 0 <= t - struck[target][-1] < 30000:
-                    repairs.append((t, worker, target))
+            if receipt.get("n") == "1" and action in COMMANDS:
+                members = [int(receipt["first"])]
+            if members:
+                order = Command(t, action, int(receipt["a"]), int(receipt["b"]), len(members))
+                for worker in members:
+                    commands[worker].append(order)
+                    if action == "repair" and struck[order.a] and 0 <= t - struck[order.a][-1] < 30000:
+                        repairs.append((t, worker, order.a))
         elif verb == "next.print" and body.startswith("J.") and not body.startswith("J.maintain "):
             traced = True
             kind, _, args = body.partition(" ")
@@ -145,18 +184,38 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False):
                 trip.setdefault("first_load", amount)
                 trip["credited"] += amount
 
-    if batch:
+    if batch or parts:
         raise ValueError("incomplete group order at end of log")
 
     hot = set(repairs)
     lost = Counter()
     last_jobs = Counter()
-    for t, killer, x, y, age, now in deaths:
-        possible = hits[t, killer, x, y]
-        # A worker can share the tile and game tick of another death.
-        # Require the same attacker/victim pair in the script event when
-        # that information exists. The AI receives it a few ticks later.
-        if witnesses:
+    before_hit, before_death, moving = Counter(), Counter(), Counter()
+    casualties = []
+    for t, killer, death in deaths:
+        age, now = int(death.get("hit", -1)), death.get("now")
+        possible = hits[t, killer, death.get("x"), death.get("y")]
+        if "id" in death:
+            # The simulation identifies the casualty directly, even if a
+            # second unit died on the same tile in the same millisecond.
+            victim = int(death["id"])
+            possible = [victim]
+            initial = last_before(commands[victim], t - age) if age >= 0 else None
+            final = last_before(commands[victim], t)
+            before_death[command_name(final)] += 1
+            if now == "move":
+                moving[command_name(final)] += 1
+            if age >= 0:
+                before_hit[command_name(initial)] += 1
+            if per_death:
+                casualties.append(dict(ms=t, worker=victim, killer=death.get("killer"), now=now,
+                                       **{k: int(death[k]) for k in ("x", "y", "d") if k in death},
+                                       contact_ms=t - age if age >= 0 else None,
+                                       before_contact=initial._asdict() if initial else None,
+                                       before_death=final._asdict() if final else None))
+        elif witnesses:
+            # Older instrumented replays have an attacker/victim pair
+            # in the script event received a few ticks after the hit.
             possible = [w for w, source in possible.items() if any(
                 0 <= ms - t <= 250 and source == k for ms, k in witnesses[w])]
         if len(possible) != 1 or age < 0:
@@ -164,10 +223,10 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False):
         worker = next(iter(possible))
         contact = t - age
         lost["matched"] += 1
-        previous = last_before(individuals[worker], contact)
-        if previous and previous[1] == "repair" and (previous[0], worker, previous[2]) in hot:
+        previous = last_before(commands[worker], contact)
+        if previous and previous.action == "repair" and (previous.ms, worker, previous.a) in hot:
             lost["after_repair"] += 1
-            if contact - previous[0] <= 60000:
+            if contact - previous.ms <= 60000:
                 lost["within_minute"] += 1
         if traced:
             before = last_before(jobs[worker], contact)
@@ -180,6 +239,11 @@ def order_summary(lines, player, *, capacity_patch=False, per_mine=False):
                   repairs_under_fire=len(repairs), workers_sent=len({r[1] for r in repairs}),
                   repairs_by_target=dict(Counter(r[2] for r in repairs).most_common()),
                   died_after_repair_order=lost["after_repair"], contact_within_minute=lost["within_minute"])
+    if before_death:
+        result["accepted_commands"] = dict(identified=sum(before_death.values()), before_contact=dict(before_hit),
+                                           before_death=dict(before_death), moving_at_death=dict(moving))
+        if per_death:
+            result["casualties"] = casualties
     if traced:
         result.update(before_contact=dict(last_jobs), moving_after_flee=lost["moving_after_flee"],
                       mining=mine_totals(dispatches, deposits))
@@ -259,7 +323,8 @@ if __name__ == "__main__":
     parser.add_argument("--player", type=int, required=True)
     parser.add_argument("--capacity-patch", action="store_true", help="the pilot already counted arrivals in J.gather")
     parser.add_argument("--per-mine", action="store_true", help="group orders by patch, current cover and recent losses")
+    parser.add_argument("--per-death", action="store_true", help="include order receipts for each identified casualty")
     args = parser.parse_args()
     report = order_summary(game_log.path_lines(args.log), args.player,
-                           capacity_patch=args.capacity_patch, per_mine=args.per_mine)
+                           capacity_patch=args.capacity_patch, per_mine=args.per_mine, per_death=args.per_death)
     print(json.dumps(report, indent=2))

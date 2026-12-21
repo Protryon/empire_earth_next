@@ -14,7 +14,7 @@ player number to the AI seat in the log.
 
 ```bash
 python3 -I tools/game_log.py ~/game-2.log --citizen-losses --every 5
-python3 -I tools/classic_ai/worker_orders.py ~/game-2.log --player 2
+python3 -I tools/classic_ai/worker_orders.py ~/game-2.log --player 2 --per-death
 python3 -I tools/classic_ai/recovery.py ~/game-2.log --player 2
 python3 -I tools/classic_ai/territory.py ~/game-2.log --player 2
 ```
@@ -63,16 +63,33 @@ Ten citizen orders were accepted at 93:16.642, all at building
 damage afterward. The last sample was only 29.325 seconds after
 the last kill in the window. There is no five-minute observation.
 
-The order audit counts a single-worker repair receipt if the building
-took a hit from another player less than 30 seconds earlier. The last
-individual action is the most recent recorded repair, build, stop, move,
-attack or gather strictly before first contact. A death is linked by time,
-tile, victim's owner and attacking player. Ambiguous matches are skipped.
-When the orders patch is present, the killer and victim IDs must also
-agree with a notification in the following 250 ms. The extra group
-members have to match the time, first ID, count and command type of the
-accepted group order. Construction, repair, stop and individual move
-probes log attempts. The individual repair tally uses accepted receipts.
+The order audit counts a repair assignment per worker if the building
+took a hit from another player less than 30 seconds earlier. Starting
+with `584845b47a` the simulation writes a victim ID on citizen deaths.
+For accepted group orders involving a land citizen it records the
+actual selection on one or more `next.members` lines. The reader checks
+the player, time, command, count, first member and checksum of the
+ordered IDs against `next.cmd`. A partial or mismatched group is an
+error. It never assigns everyone on an incomplete list to the job.
+
+`accepted_commands` summarizes the last move, attack, stop, gathering,
+build, repair, wall or garrison order strictly before first contact
+and before death. `moving_at_death` restricts the latter to victims
+whose action at death was movement. `group_move` says only that the
+move involved multiple units. An evacuation is one possible reason.
+An unknown first hit time excludes a death from `before_contact`.
+`--per-death` adds individual casualties with the two receipts, each
+including command time, size and arguments. For moves, `a` and `b`
+are the destination tile. For repair, gather and attack, `a` is the
+target ID. A later command can supersede an earlier order.
+
+Older logs can link a death by time, tile, victim's owner and attacking
+player. Ambiguous matches are skipped. With the orders patch the killer
+and victim IDs must also agree with a notification in the following
+250 ms. The patch records the intended militia groups. Individual
+construction, repair, stop and move probes log attempts. The repair
+tally uses accepted receipts. Only logs with explicit victim IDs
+provide the `accepted_commands` and `casualties` sections.
 
 ## Rebuilding a trial
 

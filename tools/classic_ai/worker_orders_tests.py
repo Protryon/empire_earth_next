@@ -152,6 +152,48 @@ class OrderTests(unittest.TestCase):
         result = order_summary([group, ignored, hit(70000, 3), DEATH], 1)
         self.assertEqual(result["moving_after_flee"], 0)
 
+    def test_direct_id_and_split_receipt_disambiguate_two_deaths_on_one_tile(self):
+        events = [
+            hit(0, 123), command(1, "repair", 3, 123), command(2, "attack", 4, 91),
+            event(66000, "next next.members move ids=78d1abc8 units=1,3"),
+            event(66000, "next next.members move ids=other units=4,7", seat=2),
+            event(66000, "next next.members move ids=78d1abc8 units=5"),
+            command(66000, "move", 1, 42, 3).replace("ids=dd", "ids=78d1abc8"),
+            command(66001, "attack", 3, 93, result="refused"),
+            hit(70000, 3), hit(70000, 4),
+            DEATH.replace("hit=5000", "hit=5000 id=3"),
+            DEATH.replace("hit=5000", "hit=5000 id=4").replace("now=move", "now=attack"),
+        ]
+        result = order_summary(events, 1, per_death=True)
+        self.assertEqual(result["linked"], 2)
+        self.assertEqual(result["died_after_repair_order"], 1)
+        self.assertEqual(result["accepted_commands"], dict(
+            identified=2, before_contact={"repair": 1, "attack": 1},
+            before_death={"group_move": 1, "attack": 1}, moving_at_death={"group_move": 1}))
+        worker = result["casualties"][0]
+        self.assertEqual((worker["worker"], worker["contact_ms"]), (3, 65000))
+        self.assertEqual(worker["before_death"], dict(action="move", ms=66000, n=3, a=42, b=9))
+
+    def test_unknown_hit_time_does_not_hide_last_command_or_invent_a_first_hit(self):
+        events = [command(200, "gather", 3, 22), command(70000, "stop", 3, 0),
+                  DEATH.replace("hit=5000", "hit=-1 id=3")]
+        result = order_summary(events, 1)
+        self.assertEqual(result["accepted_commands"]["before_contact"], {})
+        self.assertEqual(result["accepted_commands"]["before_death"], {"gather": 1})
+        self.assertEqual(result["linked"], 0)
+        self.assertNotIn("casualties", result)
+        self.assertNotIn("accepted_commands", order_summary([DEATH], 1, per_death=True))
+
+    def test_corrupt_or_interrupted_receipt_never_assigns_partial_group(self):
+        group = event(7, "next next.members move ids=78d1abc8 units=1,3,5")
+        order = command(7, "move", 1, 42, 3).replace("ids=dd", "ids=78d1abc8")
+        for trace in ([group], [group.replace("1,3,5", "1,5,3"), order],
+                      [group, order.replace("n=3", "n=4")], [group, order.replace("first=1", "first=3")],
+                      [group, order.replace(" 7 ", " 8 ")], [group, order.replace("move", "attack")],
+                      [group, order.replace("result=ok", "result=refused")]):
+            with self.subTest(trace=trace), self.assertRaisesRegex(ValueError, "incomplete|disagrees"):
+                order_summary(trace, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

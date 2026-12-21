@@ -53,8 +53,26 @@ a construction site.
 In game two the AI sent 21 distinct workers on 23 individual repairs
 within 30 seconds after the target took damage. For six deaths such a
 repair was the last recorded individual action before first contact.
-The ordinary log lacks the membership of most group moves. This link
-alone cannot show whether the worker continued toward that building.
+This playtest predates the [group receipts](CLASSIC_WORKER_TESTS.md#reading-a-playtest)
+in `584845b47a`. It cannot tell us whether a subsequent group move
+redirected the worker.
+
+### Did the army send the whole town into combat?
+
+Classic has an explicit last resort. After its attack phase begins,
+`check_raids` in `army.lua` can send every citizen outside a
+building toward an enemy building. Unarmed citizens get a forced
+move. It requires fewer than nine buildings with the default
+`bonzai_attack_level` (row 120 of `dbcpbehavior.csv`). The count
+excludes existing walls and farms but includes queued buildings
+other than walls. A scenario can change the threshold.
+
+Look for `classic_lua army.retaliate` on the AI seat. There were
+no such orders in either playtest, the 16 uninterrupted controls
+on 328 through 343 or the 70 branches testing the three main
+policies, their combination and the two sets of three patrol checks.
+The last resort did not account for the moving casualties here.
+Militia calls, evacuations and individual jobs are separate decisions.
 
 ## When a seventh miner is sent
 

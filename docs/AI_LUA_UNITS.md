@@ -449,10 +449,12 @@ These are today's reasons (AI_LUA_PLAN §3.2), plus the per-unit ones.
   - in the micro step (§5), 100 commands and 800 unit-orders;
   - past either, the command is refused `limit`;
   - the charges (§2.1) bound the cost before the limits do.
-- **The trace:** one line per command while the trace is on, e.g.
-  `next.cmd attack n=12 target=50331702 result=ok`, with the ids hashed (FNV) and the first 4 listed. The 30 s
-  `next.view` line gets the counts of commands, unit-orders, queries and charges. Lines are written only when the
-  trace is on, as today.
+- **Command traces** record the result, arguments, count, first ID and a checksum of the selection in `next.cmd`.
+  In `584845b47a` an accepted group containing a land citizen also emits `next.members` before that receipt
+  for moves, attacks, stops, gathering, building, repairs, walls and garrison orders. Each line holds at most
+  48 admitted unit IDs in order. Mixed groups include the soldiers. Match the player, time, verb and checksum,
+  then verify the count and first ID. `next.death` includes the citizen or fishing boat ID. See the
+  [worker log reader](CLASSIC_WORKER_TESTS.md#reading-a-playtest) for the checks.
 - **Today's verbs:** they keep `results[]` until they are deleted. The primitives never use it.
 
 ## 4. Helpers
