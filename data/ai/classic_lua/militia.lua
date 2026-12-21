@@ -138,6 +138,15 @@ local function militia(memory, victim, attacker_player, time)
     -- points cannot absorb the damage being dealt to field workers.
     local remote = remote_raid(memory, victim)
     local army_only = memory.cp and memory.cp.epoch >= 2 and #raiders > MAX_RAIDERS
+    -- A lone warship can bombard the shore. Citizens sent to fight
+    -- it bunch up at the water's edge. Keep them out of the attack
+    -- and out of the strength estimate, even with a tower in range.
+    for _, raider in ipairs(raiders) do
+        if raider.category == "ship" then
+            army_only = true
+            break
+        end
+    end
     local citizens, soldiers = {}, {}
     local hp, at = 0, 0
     for _, id in ipairs(ai.units{category = "citizen", near = {x, y, MILITIA_RANGE}}) do

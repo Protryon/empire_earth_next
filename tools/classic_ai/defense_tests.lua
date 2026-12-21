@@ -70,6 +70,18 @@ local function hit(m, ms)
     return table.concat(orders, " ")
 end
 
+-- A tower can make the odds look good even when the workers would
+-- have to crowd onto one shoreline tile to reach the attacker.
+raiders, troops = {10}, {4}
+assert(hit(fresh(10), 0) == "4,1>10", "workers can still help against a single land raider")
+records[10].category = "ship"
+assert(hit(fresh(10), 0) == "4>10", "only the soldier engages the ship")
+local coast = fresh(10)
+coast.t.personality.militia_towers = false
+assert(hit(coast, 0):find("run 1,2@", 1, true), "exclude workers from the strength estimate too")
+records[10].category = "soldier"
+raiders, troops = {12, 11, 10}, {6, 5, 4}
+
 -- A tower must not cause a mass worker charge into an army.
 local m = fresh(10)
 local result = hit(m, 0)
