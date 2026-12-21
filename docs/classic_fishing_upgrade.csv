@@ -1,0 +1,3 @@
+seed,seat,policy,imperial_ms,last_sample_ms,tech,ordered,citizens_ordered,batches,deleted,on_map_loss,on_wood,enemy_credit,off_map,food_left,lost_land,land_combat_deaths,lost_boats,lost_buildings,lost_army,workers,boats,army,strength,gathered,food,wood,military_exchange,net_advantage,enemy_workers,enemy_army
+345,2,control,8338874,9000017,,0,188,20,179,179,176,9,2,8009,220,13,0,16,189,226,17,97,1236724,146916,59922,41264,-1495,78512,24,7
+345,2,fleet,8338874,9000017,,0,3,0,0,0,0,0,3,17244,42,4,0,19,190,226,17,98,1493550,148900,59807,43454,-1780,88285,62,5

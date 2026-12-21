@@ -13,18 +13,24 @@ FIVE_MINUTES = 300_000
 TRAIN = re.compile(r"EE-AI (\d+) p(\d+) next next\.cmd train (.*)")
 
 
-def citizen_orders(lines, player, tech):
-    """Count accepted training requests. A queued citizen can still be cancelled."""
-    for line in lines:
-        if "next.cmd train " not in line:
-            continue
+def accepted_train(line, player):
+    """Return the time, technology and actual queue increase for an accepted order."""
+    if "next.cmd train " in line:
         m = TRAIN.match(line)
         if m and int(m[2]) == player:
             cmd = game_log.kv(m[3].partition(" | ")[0])
-            if cmd.get("result") == "ok" and cmd.get("a") == str(tech):
-                # queue() logs the actual queue increase in n. The requested
-                # batch size b can be larger when resources run out.
-                yield int(m[1]), int(cmd["n"])
+            if cmd.get("result") == "ok":
+                # The requested batch size b can exceed n when resources run out.
+                return int(m[1]), int(cmd["a"]), int(cmd["n"])
+    return None
+
+
+def citizen_orders(lines, player, tech):
+    """Count accepted training requests. A queued citizen can still be cancelled."""
+    for line in lines:
+        order = accepted_train(line, player)
+        if order and order[1] == tech:
+            yield order[0], order[2]
 
 
 def land(sample):
