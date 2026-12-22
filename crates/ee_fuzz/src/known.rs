@@ -38,7 +38,6 @@ pub const FIXED: &[Fixed] = &[
         // an engine type, a game type, and a tick whose nested input is one
         inputs: || vec![b"\0\x2c".to_vec(), b"\0\xc2".to_vec(), tick_of(b"\0\xc2\0\0", 1)],
     },
-    Fixed { id: "transfer-stream-closed", target: "client_receive", inputs: || vec![closed_transfer()] },
     Fixed {
         id: "chunk-declared-size",
         target: "chunk",
@@ -136,17 +135,6 @@ fn tick_of(inputs: &[u8], count: u8) -> Vec<u8> {
             return data;
         }
     }
-}
-
-/// Seven bytes of a transfer record, then a closed socket read until their count passes the record's size.
-fn closed_transfer() -> Vec<u8> {
-    let class = ffi::ee_netmsg_class_of_type(crate::targets::network::TRANSFER);
-    let size = ffi::ee_netmsg_fixed_size(class) as usize;
-    let piece = size / 2 + 1;
-    let mut data = (piece as u16).to_le_bytes().to_vec();
-    data.resize(2 + piece, 0);
-    data.extend([0, 0]);
-    data
 }
 
 fn archives() -> Vec<Vec<u8>> {

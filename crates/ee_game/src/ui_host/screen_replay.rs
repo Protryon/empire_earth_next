@@ -116,7 +116,6 @@ pub(crate) fn call(
             0
         }
         EE_SCREENS_GAME_LE_FIND_GENERATOR => le_find_generator(c, a, sim_world),
-        EE_SCREENS_GAME_LE_XFER => le_xfer(c, a as u8, b),
         EE_SCREENS_GAME_GO_TO_EDITOR => {
             go_to_editor(c, world_cell);
             0

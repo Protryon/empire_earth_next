@@ -22,7 +22,7 @@ The Internet lobby is tools/harness/internet_game.py's (--with-game drives its s
 Evidence: --out (default build/lan_game/<time>[-s<K>]): host/ and joiner/ (game.log, ui/, the frames), summary.json.
 Exit 0 on PASS.
 Slot: --slot K (else EE_HARNESS_SLOT; tools/harness/slot.py run) holds both ends: they share the stage
-build/fixture_game/stage-s<K> and one port offset 16 * (K + 1) (the TCP protocol's 33334/33335, the LAN discovery
+build/fixture_game/stage-s<K> and one port offset 16 * (K + 1) (the game's port 33334, the LAN discovery
 broadcast 8585 and the lobby port 8888: the joiner reaches the host's game port by its own offset, and another slot's
 games broadcast on another port, so its LAN list shows only this slot's game); the mutexes are s<K>-host and
 s<K>-joiner. Unslotted, the ends use the default ports: then no other LAN game may run.
@@ -943,26 +943,23 @@ def exercise_lobby(a, host, joiner, ends, out, summary, password, saves=None):
 
 
 def wait_lobby_port_free(slot_num, timeout=75):
-    """Wait for the slot's TCP ports (33334, 33335, 8888 + offset) to leave TIME_WAIT after an earlier run."""
+    """Wait for the slot's lobby port (TCP 8888 + offset) to leave TIME_WAIT after an earlier run."""
     import slot as harness_slot
     offset = harness_slot.port_offset(slot_num)
-    ports = [33334 + offset, 33335 + offset, 33336 + offset, 8888 + offset]
+    port = 8888 + offset
     end = time.monotonic() + timeout
     announced = False
     while True:
-        busy = []
-        for port in ports:
-            s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
                 s.bind(('0.0.0.0', port))
+                return
             except OSError:
-                busy.append(port)
-            finally:
-                s.close()
-        if not busy or time.monotonic() >= end:
+                pass
+        if time.monotonic() >= end:
             return
         if not announced:
-            print(f'waiting for TCP port(s) {busy} to leave TIME_WAIT...', flush=True)
+            print(f'waiting for TCP port {port} to leave TIME_WAIT...', flush=True)
             announced = True
         time.sleep(2)
 

@@ -390,13 +390,6 @@ pub fn server_set_game_state(state: u32) {
     net::global().sv_set(ee_net::net::ffi_server::EeNetSvSet::GameState, state as u8 as u32)
 }
 
-/// `->AbortXfer(id)`.
-pub fn server_abort_xfer(id: u32) {
-    if let Some(s) = server() {
-        s.abort_xfer(id).ok();
-    }
-}
-
 // ---- the scenario intro's manager (`EEUISCIFormManager::Get()`: its record's flags and Rust members)
 
 use crate::hud::hud_fields::EeScreensSciFormFields as SciF;

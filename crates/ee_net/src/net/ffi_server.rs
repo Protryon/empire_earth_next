@@ -9,7 +9,6 @@ use ee_net_tcp::plugin::{self, ProtocolError, Publication};
 use crate::net::comms::Comms;
 use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
 use crate::net::handles::{NetError, Slot};
-use crate::net::msgmgr::BLOCK;
 use crate::net::native;
 use crate::net::protocol::Plugin;
 use crate::net::qhost::*;
@@ -72,7 +71,7 @@ pub enum EeNetSvEvent {
 }
 
 /// What the game serves the lock-step server and its message manager: its messages' members, flags and responses,
-/// the transfer files, and the game's `EEServer` members. The protocol, the clock, the events and the threads are
+/// and the game's `EEServer` members. The protocol, the clock, the events and the threads are
 /// the engine's own; the messages' reference counts are the queues' ([`QueueServices`]).
 pub trait ServerServices: Send + Sync {
     /// `GetType()`
@@ -93,15 +92,6 @@ pub trait ServerServices: Send + Sync {
     fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool;
     /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot (one reference)
     fn new_response(&self, kind: u8, sent: Msg) -> Msg;
-    /// A copy of the transfer's `FSFileSpec` (the names, closed, read)
-    fn file_clone(&self, spec: FileHandle) -> FileHandle;
-    /// The copy deleted
-    fn file_free(&self, f: FileHandle);
-    fn file_is_open(&self, f: FileHandle) -> bool;
-    /// `Open(kFileAccessRead) == kErrorOK`
-    fn file_open(&self, f: FileHandle) -> bool;
-    fn file_close(&self, f: FileHandle);
-    fn file_length(&self, f: FileHandle) -> u32;
 
     // the game's EEServer
     /// `BootPlayer(slot, booted, exiting)`
@@ -129,8 +119,6 @@ pub trait ServerServices: Send + Sync {
     fn report_laggers(&self, slots: &[u8], warning: bool);
     /// `ProcessSystemMessage(m)`
     fn process_system_message(&self, m: Msg);
-    /// `HandleXferStatus(slot, percent, id, status)`
-    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8);
 }
 
 /// The constructor's arguments (NESynchronousServer's).
@@ -162,8 +150,6 @@ pub struct NetworkGame {
 
 /// The service the game publishes and searches for
 const SERVICE: &[u8] = b"EEService";
-/// `kMessageXferMessage` (NEMessage.h)
-const MSG_XFER_MESSAGE: u8 = 0x10;
 
 /// The game's server: the game's [`ServerServices`], its session's network plug-in (with the constructor's publish
 /// arguments and the published server), the engine's clock, events and threads.
@@ -290,50 +276,31 @@ impl ServerHost for SvFfiHost {
     fn sleep(&self, ms: u32) {
         native::sleep(ms)
     }
-    fn sleep_real(&self, ms: u32) {
-        native::sleep_real(ms)
-    }
     fn sim_mode(&self) -> bool {
         ee_base::plat_core::sim::SIM_MODE.get()
     }
-    fn manager(&self) -> &dyn ManagerHost<File = FileHandle> {
+    fn manager(&self) -> &dyn ManagerHost {
         self
     }
-    fn publish(&self, [data_event, listen_event, accept_event]: [&native::Event; 3]) -> Result<(), ProtocolError> {
+    fn publish(&self, data_event: &native::Event) -> Result<(), ProtocolError> {
         let Some(NetworkGame { announce, adapter }) = self.network else {
             // nobody joins a local game: its player's input does not come through a socket, and a server without
-            // one cannot fail because another program has the game's ports
+            // one cannot fail because another program has the game's port
             let server = plugin::Server::new(SERVICE, &self.name, false, false);
             return self.published.set(server).map_err(|_| ProtocolError::Unavailable);
         };
-        let game = Publication {
-            name: SERVICE,
-            address: &self.name,
-            listening: false,
-            xfer: true,
-            data_event,
-            listen_event,
-            accept_event,
-            allow_duplicates: false,
-            announce,
-            adapter,
-        };
+        let game =
+            Publication { name: SERVICE, address: &self.name, data_event, allow_duplicates: false, announce, adapter };
         let server = self
             .plugin
             .publish(&game)
-            .inspect_err(|error| eprintln!("network: the game's server could not take its ports: {error}"))?;
+            .inspect_err(|error| eprintln!("network: the game's server could not take its port: {error}"))?;
         // (the constructor publishes once)
         self.published.set(server).map_err(|_| ProtocolError::Unavailable)
     }
     fn allow_new_connections(&self, allow: bool) {
         if let Some(server) = self.published.get() {
             server.allow_new_connections(allow);
-        }
-    }
-    fn accept_for_xfer(&self) {
-        if let Some(server) = self.published.get() {
-            // (the server keeps the connection with its client)
-            let _ = self.plugin.accept_for_xfer(server);
         }
     }
     fn search_for_game(&self, start: bool) -> Result<(), ProtocolError> {
@@ -420,10 +387,8 @@ impl ServerHost for SvFfiHost {
     }
 }
 
-/// The message manager's calls out: the protocol server's sends and resets, the transfer message and the file
-/// reads here, the reference counts the queues', the rest the game's.
+/// The message manager's calls out: the protocol server's sends and resets here, the reference counts the queues', the rest the game's.
 impl ManagerHost for SvFfiHost {
-    type File = FileHandle;
     fn msg_reference(&self, m: Msg) {
         self.q.msg_reference(m)
     }
@@ -456,44 +421,6 @@ impl ManagerHost for SvFfiHost {
         if let Some(server) = self.published.get() {
             server.reset_client_connection(u32::from(slot));
         }
-    }
-    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
-        self.services.xfer_status(slot, percent, id, status)
-    }
-    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        let x = (self.q.io.make_fixed)(MSG_XFER_MESSAGE, &[status as u32, data.len() as u32]);
-        if !data.is_empty() {
-            (self.q.io.set_transfer_data)(x, data);
-        }
-        let exported = (self.q.io.export)(x);
-        self.q.msg_dereference(x);
-        self.published().and_then(|server| self.plugin.xfer_send_to(server, u32::from(slot), &exported)).is_ok()
-    }
-    fn file_clone(&self, spec: FileHandle) -> FileHandle {
-        self.services.file_clone(spec)
-    }
-    fn file_free(&self, f: FileHandle) {
-        self.services.file_free(f)
-    }
-    fn file_is_open(&self, f: FileHandle) -> bool {
-        self.services.file_is_open(f)
-    }
-    fn file_open(&self, f: FileHandle) -> bool {
-        self.services.file_open(f)
-    }
-    fn file_close(&self, f: FileHandle) {
-        self.services.file_close(f)
-    }
-    fn file_length(&self, f: FileHandle) -> u32 {
-        self.services.file_length(f)
-    }
-    fn file_read(&self, f: FileHandle, buf: &mut [u8; BLOCK]) -> Option<u32> {
-        (self.q.io.file_read)(f, buf).ok().map(|n| n as u32)
-    }
-    fn file_name(&self, f: FileHandle) -> Vec<u8> {
-        let mut name = (self.q.io.file_name)(f);
-        name.truncate(512);
-        name
     }
 }
 
@@ -664,9 +591,6 @@ impl ServerHandle {
     pub fn record_playback_mode(&self) -> Option<u8> {
         self.live().map(|srv| srv.record_playback_mode())
     }
-    pub fn abort_xfer(&self, id: u32) -> Result<(), NetError> {
-        self.op(|srv| srv.abort_xfer(id))
-    }
     /// `BroadcastMessage`: the first failed send's status as [`NetError::Protocol`].
     pub fn broadcast_message(&self, msg: usize) -> Result<(), NetError> {
         Ok(self.live().ok_or(NetError::Gone)?.broadcast_message(msg)?)
@@ -730,21 +654,8 @@ impl ServerHandle {
     ) -> Result<(), NetError> {
         self.op(|server| server.enqueue_owned(message, timeout, retries))
     }
-    /// `ResetXfer`: every client's file transfer connection forgotten.
-    pub fn reset_xfer(&self) -> Result<(), NetError> {
-        self.op(|srv| {
-            if let Some(server) = srv.host.published.get() {
-                server.reset_xfer();
-            }
-        })
-    }
     pub fn tune_server(&self) -> Option<bool> {
         self.live().map(|srv| srv.tune_server())
-    }
-    /// `XferFileToClient`: the transfer's id, or [`NetError::XferRefused`] when the slot takes no transfer.
-    pub fn xfer_file_to_client(&self, spec: FileHandle, user_data: u32, slot: u8) -> Result<u32, NetError> {
-        let srv = self.live().ok_or(NetError::Gone)?;
-        srv.xfer_file_to_client(spec, user_data, slot).ok_or(NetError::XferRefused)
     }
     pub fn queue_lengths(&self) -> Option<(u32, u32)> {
         self.live().map(|srv| {
@@ -775,12 +686,6 @@ mod tests {
         SetS2awId(Msg, u32),
         IsResponse(Msg, Msg),
         NewResponse(u8, Msg),
-        Clone(FileHandle),
-        Free(FileHandle),
-        IsOpen(FileHandle),
-        Open(FileHandle),
-        Close(FileHandle),
-        Length(FileHandle),
         Boot(u8, bool, bool),
         Slot28,
         Hold(u32),
@@ -793,7 +698,6 @@ mod tests {
         Present(u8),
         Laggers(Vec<u8>, bool),
         System(Msg),
-        XferStatus(u8, u8, u32, u8),
     }
 
     /// Logs every call in order; each answer is derived from the call so a wrong forward shows.
@@ -843,28 +747,6 @@ mod tests {
             self.push(Call::NewResponse(kind, sent));
             sent + 1000
         }
-        fn file_clone(&self, spec: FileHandle) -> FileHandle {
-            self.push(Call::Clone(spec));
-            crate::net::ffi::tests::file()
-        }
-        fn file_free(&self, f: FileHandle) {
-            self.push(Call::Free(f));
-        }
-        fn file_is_open(&self, f: FileHandle) -> bool {
-            self.push(Call::IsOpen(f));
-            false
-        }
-        fn file_open(&self, f: FileHandle) -> bool {
-            self.push(Call::Open(f));
-            true
-        }
-        fn file_close(&self, f: FileHandle) {
-            self.push(Call::Close(f));
-        }
-        fn file_length(&self, f: FileHandle) -> u32 {
-            self.push(Call::Length(f));
-            0x1234
-        }
         fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
             self.push(Call::Boot(slot, was_booted, game_is_exiting));
         }
@@ -906,9 +788,6 @@ mod tests {
         }
         fn process_system_message(&self, m: Msg) {
             self.push(Call::System(m));
-        }
-        fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
-            self.push(Call::XferStatus(slot, percent, id, status));
         }
     }
 
@@ -999,13 +878,11 @@ mod tests {
         assert_eq!(gone.send_message_to(1, 5, true), Err(NetError::Gone));
         assert_eq!(gone.send_message_to_all(5, true), Err(NetError::Gone));
         assert_eq!(gone.send_to_all_and_wait(5, 1, 1), Err(NetError::Gone));
-        assert_eq!(gone.xfer_file_to_client(FileHandle::NULL, 2, 3), Err(NetError::Gone));
         assert!(gone.downgrade().upgrade().is_none());
         assert_eq!(gone.pause_game(true), Err(NetError::Gone));
         assert_eq!(gone.start_threads(), Err(NetError::Gone));
         assert_eq!(gone.register_slot(1), Err(NetError::Gone));
         assert_eq!(gone.log_response(5), Err(NetError::Gone));
-        assert_eq!(gone.reset_xfer(), Err(NetError::Gone));
         assert_eq!(gone.sim_communications_tick(), Err(NetError::Gone));
         gone.free();
     }
@@ -1078,7 +955,7 @@ mod tests {
     }
 
     /// The message manager's calls: reference counts go to the queues' services, the tick is the message's first
-    /// member, the file reads and names are the message I/O's, the rest the game's, all in the manager's order.
+    /// member, the rest the game's, all in the manager's order.
     #[test]
     fn manager_calls_keep_their_order_arguments_and_answers() {
         let (h, log, queue) = host();
@@ -1090,40 +967,12 @@ mod tests {
         assert_eq!(m.msg_tick(4), 400);
         assert_eq!(m.new_response(0x26, 4), 1004);
         m.process_system_message(4);
-        m.xfer_status(1, 50, 9, 2);
-        let spec = crate::net::ffi::tests::file();
-        let copy = m.file_clone(spec);
-        assert_ne!(copy, spec);
-        assert!(!m.file_is_open(copy));
-        assert!(m.file_open(copy));
-        assert_eq!(m.file_length(copy), 0x1234);
-        let mut block = [0; BLOCK];
-        assert_eq!(m.file_read(copy, &mut block), Some(0));
-        assert!(m.file_name(copy).is_empty());
-        m.file_close(copy);
-        m.file_free(copy);
         m.msg_dereference(4);
         use Call::*;
         assert_eq!(
             *log.0.lock().unwrap(),
-            [
-                Type(4),
-                IsResponse(4, 5),
-                Slot(4),
-                Get(4, 0),
-                NewResponse(0x26, 4),
-                System(4),
-                XferStatus(1, 50, 9, 2),
-                Clone(spec),
-                IsOpen(copy),
-                Open(copy),
-                Length(copy),
-                Close(copy),
-                Free(copy),
-            ]
+            [Type(4), IsResponse(4, 5), Slot(4), Get(4, 0), NewResponse(0x26, 4), System(4),]
         );
-        spec.free();
-        copy.free();
         assert_eq!(*queue.calls.lock().unwrap(), [QueueCall::Reference(4), QueueCall::Dereference(4)]);
     }
 }

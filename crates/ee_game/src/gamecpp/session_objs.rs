@@ -1,14 +1,13 @@
 //! The game's lock-step server and client objects' own bodies (were EEServer.cpp's and EEClient.cpp's members): the
 //! constructors' members and locks, the destructors, the fast selection's reset, the session's frame
 //! (`EESession`), a client's connection request, the connection response sent to a slot, a refused client, a slot's
-//! full player information, a ping statistic, the first free player slot, the warning sounds, a transfer's progress.
+//! full player information, a ping statistic, the first free player slot, the warning sounds.
 //! The C++ calls and members were one-statement cases of EEServer.cpp's `EECore11OpC2` (the file went in game core
 //! round 24: they are server_direct.rs').
 //!
 //! Network code: a single-player game makes a server (the constructor, the destructor) but sends nothing; the rest
 //! only a LAN game (the lead's gates) runs.
 
-use ee_base::fs::FileHandle;
 use std::collections::BTreeMap;
 use std::num::NonZeroUsize;
 use std::sync::{Mutex, MutexGuard};
@@ -47,11 +46,6 @@ impl Seats {
     /// EEServer::GetSendToSlot: a lobby slot's network slot, 0xff when none.
     pub(super) fn send_to(&self, lobby: u8) -> u8 {
         self.send_to.get(&lobby).copied().unwrap_or(0xff)
-    }
-
-    /// EEServer::GetLobbySlot: the first lobby slot (in slot order) that uses a network slot, 0 when none.
-    fn lobby_slot(&self, send_to: u8) -> u8 {
-        self.send_to.iter().find(|(_, &v)| v == send_to).map_or(0, |(&k, _)| k)
     }
 
     /// The host's own connection request empties the lobby's slots; the firewall flags stay.
@@ -495,7 +489,7 @@ pub fn server_new(
         plugin,
         Box::new(GameServer(id, owner)),
         Box::new(nemsg::GameQueue),
-        nemsg::message_io(owner, recording),
+        nemsg::message_io(recording),
         comms,
         16,
         0x15e,
@@ -530,7 +524,7 @@ pub fn client_new(world_cell: &'static crate::sim_world::WorldCell) {
         plugin,
         Box::new(GameClient(id, owner)),
         Box::new(nemsg::GameQueue),
-        nemsg::message_io(owner, recording),
+        nemsg::message_io(recording),
         comms,
     );
     let farms = FarmTransport::Client(client.downgrade());
@@ -612,7 +606,7 @@ impl Frame {
 /// A client's connection request (firewall flag, version, name, binary checksum) on the server: its player (team 0,
 /// human, the default citizens, no ping, not ready), its firewall flag, then the request checked and answered
 /// (ProcessConnectionRequest); the request released.
-pub(super) fn take_connection_request(server: SessionId, request: P, sim_world: &ee_sim::World) {
+pub(super) fn take_connection_request(server: SessionId, request: P) {
     let mut frame = Frame::new(server, true);
     let incoming = &mut frame.incoming;
     incoming.name = crate::lle::netrecord::string(request, 2);
@@ -626,7 +620,7 @@ pub(super) fn take_connection_request(server: SessionId, request: P, sim_world: 
     with_seats(server, |seats| seats.set_firewalled(origin, behind_firewall));
     frame.version = crate::lle::netrecord::string(request, 1);
     let checksum = crate::lle::netrecord::value(request, 3) as u32;
-    logic::connection_request(&mut frame.session(), i64::from(origin), i64::from(checksum), sim_world);
+    logic::connection_request(&mut frame.session(), i64::from(origin), i64::from(checksum));
     crate::lle::nemsg::release(request);
 }
 
@@ -650,7 +644,7 @@ pub(super) fn send_connection_response(
 }
 
 /// A lobby slot's player options sent to everyone (a copy of the plain members and the name; the loaded type, the
-/// local flag and the transfer id as a new player has them), then the slot's line refreshed.
+/// local flag as a new player has them), then the slot's line refreshed.
 pub(crate) fn send_full_player_information(server: SessionId, options: P) {
     let from = crate::gamecpp::records::options_player(options);
     let player = EeAppOptionsPlayerFields {
@@ -716,15 +710,6 @@ pub(super) fn send_ping_stat(
     lock.read_unlock();
 }
 
-/// EEServer::HandleXferStatus: a file transfer's progress sent for the lobby slot of the network slot.
-fn server_xfer_status(server: SessionId, slot: u8, percent: u8, xfer_id: u32, status: u8) {
-    let player = with_seats(server, |seats| seats.lobby_slot(slot)).unwrap_or(0) as i64;
-    // ProcessLocalUserInput(new NEMRecord(kNetMessageXferStatus, {player, percent, id, status}), kSlotNone)
-    let values = [player as u8 as u32, percent as u32, xfer_id, status as u32];
-    let message = crate::lle::nemsg::make_fixed(ee_net::msgid::NEMessageID::kNetMessageXferStatus as u8, &values);
-    handles(server).local_input(message, 0xff).ok();
-}
-
 // ---- the engine's calls out to the game (were NESynchronousServer::GameHost<EEServer>,
 // GameMessageManagerHost<EEServer> and EEClient::Host over EEServer's and EEClient's one-line members)
 
@@ -778,7 +763,7 @@ pub fn remove_player(player: u8, booted: bool, out_of_synch: bool, exiting: bool
 }
 
 /// The server's and its message manager's calls out to the game (were `EEServer`'s members): the session's members
-/// and logic, the messages and the transfer files.
+/// and logic, the messages.
 struct GameServer(SessionId, &'static crate::sim_world::WorldCell);
 
 fn server_field(message: usize, index: u32) -> u32 {
@@ -822,25 +807,6 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
     }
     fn new_response(&self, kind: u8, sent: usize) -> usize {
         nemsg::new_response(self.0, kind, sent)
-    }
-    /// a transfer's file spec, the manager's own copy (FSFileSpec's copy constructor: the names, closed, read)
-    fn file_clone(&self, spec: FileHandle) -> FileHandle {
-        sd::file_clone(spec)
-    }
-    fn file_free(&self, f: FileHandle) {
-        sd::file_free(f);
-    }
-    fn file_is_open(&self, f: FileHandle) -> bool {
-        f.is_open()
-    }
-    fn file_open(&self, f: FileHandle) -> bool {
-        f.open(1).is_ok()
-    }
-    fn file_close(&self, f: FileHandle) {
-        let _ = f.close();
-    }
-    fn file_length(&self, f: FileHandle) -> u32 {
-        f.length().unwrap_or(0)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
         boot(self.0, i64::from(slot), was_booted, game_is_exiting);
@@ -907,19 +873,12 @@ impl ee_net::net::ffi_server::ServerServices for GameServer {
             logic::system_message(&mut Frame::new(self.0, true).session(), m as u64, sim_world);
         })
     }
-    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
-        server_xfer_status(self.0, slot, percent, id, status);
-    }
 }
 
-/// The client's calls out to the game (were `EEClient`'s members): the session's members and logic, the messages
-/// and the received transfer file.
+/// The client's calls out to the game (were `EEClient`'s members): the session's members and logic, the messages.
 struct GameClient(SessionId, &'static crate::sim_world::WorldCell);
 
 impl ee_net::net::ffi_client::ClientServices for GameClient {
-    fn xfer_export_size(&self) -> u32 {
-        nemsg::xfer_export_size()
-    }
     fn msg_type(&self, m: usize) -> u8 {
         nemsg::message_type(m)
     }
@@ -940,16 +899,6 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
     fn msg_add_input(&self, response: usize, input: usize) -> bool {
         nemsg::add_input(response, input)
     }
-    fn file_close(&self, f: FileHandle) {
-        let _ = f.close();
-    }
-    fn file_delete(&self, f: FileHandle) {
-        let _ = f.delete();
-    }
-    /// the transfer's file spec (CreateXferFile's)
-    fn file_free(&self, f: FileHandle) {
-        sd::file_free(f);
-    }
     /// a server migration in progress
     fn is_playback_recording_session(&self) -> bool {
         with_client_tail(self.0, |t| t.mIsMigrating)
@@ -957,9 +906,6 @@ impl ee_net::net::ffi_client::ClientServices for GameClient {
     /// the network adapter preference (gNetworkAdapter)
     fn connect_timeout(&self) -> u32 {
         super::global_objects::with_settings(|p| p.mNetworkAdapter as u32)
-    }
-    fn client_slot(&self) -> u8 {
-        with_client_tail(self.0, |t| t.mUISlotNumber)
     }
     fn ignore_connection_timeout(&self) -> bool {
         with_client_tail(self.0, |t| t.mIgnoreConnectionTimeout)
@@ -1033,17 +979,16 @@ mod tests {
     }
 
     #[test]
-    fn the_send_to_slots_keep_the_maps_order_and_first_insert() {
+    fn the_send_to_slots_keep_the_first_insert() {
         let mut seats = Seats::default();
         assert_eq!(seats.send_to(3), 0xff);
-        assert_eq!(seats.lobby_slot(7), 0);
         seats.insert(5, 7);
         seats.insert(2, 7);
         seats.insert(5, 9);
         assert_eq!(seats.send_to(5), 7);
-        assert_eq!(seats.lobby_slot(7), 2);
+        assert_eq!(seats.send_to(2), 7);
         seats.erase(2);
-        assert_eq!(seats.lobby_slot(7), 5);
+        assert_eq!((seats.send_to(2), seats.send_to(5)), (0xff, 7));
         seats.set_firewalled(7, true);
         seats.clear_slots();
         assert_eq!(seats.send_to(5), 0xff);

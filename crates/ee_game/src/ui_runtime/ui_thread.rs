@@ -134,7 +134,7 @@ pub const EE_SCREENS_UI_OP_SELECT_TAB: u32 = 69;
 /// The main game form's control a (an `EEUIBSavedGroup`): `Refresh()`.
 pub const EE_SCREENS_UI_OP_SAVED_GROUP: u32 = 71;
 /// The lobby's updates: a = 0 `ee_screens_lobby_update_player(b, c)`, 1 `..._update_game_options()`,
-/// 2 `..._show_transfer_progress(b, c)`, 3 `..._update_form()`.
+/// 3 `..._update_form()`.
 pub const EE_SCREENS_UI_OP_LOBBY: u32 = 75;
 /// `this->ShowLagStatus(a, b != 0)`.
 pub const EE_SCREENS_UI_OP_LAG: u32 = 76;
@@ -463,11 +463,10 @@ pub fn handle_message(host: &mut impl UiHost, message: u32, p1: i64, p2: i64, si
         0x41f => {
             h.0.op(EE_SCREENS_UI_OP_CIV_BUILDER, 0, 0, 1, sim_world);
         }
-        0x436..=0x439 => {
+        0x436..=0x438 => {
             let (kind, a, b) = match message {
                 0x436 => (0, p1, p2),
                 0x437 => (1, 0, 0),
-                0x439 => (2, p1 as u8 as i64, p2 as u8 as i64),
                 _ => (3, 0, 0),
             };
             h.lock(SCREENS_UI_LOCK_UI, sim_world);

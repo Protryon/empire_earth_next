@@ -10,11 +10,8 @@ use crate::net::qhost::{Delivery, FileAccess, Msg as QMsg, QHost, ThreadBody, Wa
 /// Shared operations for the lock-step client, server, and playback queues.
 /// A received packet is decoded by the session that owns the network queue.
 pub type MessageImporter = dyn Fn(&[u8]) -> Msg + Send + Sync;
-/// Makes the received transfer's file, open for writing (None: none made).
-pub type TransferFileMaker = dyn Fn(&[u8], u32) -> Option<FileHandle> + Send + Sync;
 
-/// Message and file handles are opaque. The caller owns all buffers, including
-/// the returned transfer block, so callbacks never retain temporary addresses.
+/// Message and file handles are opaque.
 pub struct MessageIo {
     pub export: fn(Msg) -> Vec<u8>,
     pub import: Box<MessageImporter>,
@@ -23,12 +20,6 @@ pub struct MessageIo {
     pub wait_id: fn(Msg) -> Option<u32>,
     /// A tick's or its response's input by number.
     pub player_input: fn(Msg, u32) -> Option<Msg>,
-    pub import_transfer: fn(&[u8]) -> Msg,
-    pub transfer_data: fn(Msg) -> Vec<u8>,
-    pub set_transfer_data: fn(Msg, &[u8]),
-    /// The received transfer's file, made and open for writing (None: none made).
-    pub create_transfer_file: Box<TransferFileMaker>,
-    pub file_name: fn(FileHandle) -> Vec<u8>,
     /// How many bytes were written.
     pub file_write: fn(FileHandle, &[u8]) -> fs::Result<usize>,
     /// How many bytes were read.
@@ -223,11 +214,6 @@ pub(crate) mod tests {
             make_fixed: |_, _| 0,
             wait_id: |_| None,
             player_input: |_, _| None,
-            import_transfer: |_| 0,
-            transfer_data: |_| Vec::new(),
-            set_transfer_data: |_, _| {},
-            create_transfer_file: Box::new(|_, _| None),
-            file_name: |_| Vec::new(),
             file_write: |_, data| Ok(data.len()),
             file_read: |_, _| Ok(0),
             file_read_u32: |_| Ok(0),

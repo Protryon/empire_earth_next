@@ -137,9 +137,6 @@ pub(crate) fn lp_team(p: usize) -> u64 {
 pub(crate) fn lp_citizens(p: usize) -> u64 {
     with_player(p, 0, |p| p.mStartingCitizens as u64)
 }
-pub(crate) fn lp_transfer(p: usize) -> u64 {
-    with_player(p, 0, |p| p.mTransferID as u64)
-}
 pub(crate) fn lp_is_local(p: usize) -> bool {
     with_player(p, false, |p| p.mIsLocal)
 }
@@ -170,9 +167,6 @@ pub(crate) fn lp_set_team(p: usize, v: u64) {
 }
 pub(crate) fn lp_set_citizens(p: usize, v: u64) {
     with_player(p, (), |p| p.mStartingCitizens = v as u32)
-}
-pub(crate) fn lp_set_transfer(p: usize, v: u64) {
-    with_player(p, (), |p| p.mTransferID = v as u32)
 }
 pub(crate) fn lp_set_engine(p: usize, v: u64) {
     with_player(p, (), |p| p.mEngine = v as u32)

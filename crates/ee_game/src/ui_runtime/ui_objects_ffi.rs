@@ -208,7 +208,6 @@ pub(crate) fn ui_message(
             match a {
                 0 => lobby::ee_screens_lobby_update_player(b as _, c as _, sim_world),
                 1 => lobby::ee_screens_lobby_update_game_options(sim_world),
-                2 => lobby::ee_screens_lobby_show_transfer_progress(b as u8, c as u8, sim_world),
                 _ => lobby::ee_screens_lobby_update_form(sim_world),
             }
             0

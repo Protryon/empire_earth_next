@@ -86,10 +86,6 @@ pub enum NEMessageID {
     kNetMessageClientRequestPause = 0x39,
     /// RTTI .?AVNEMServerIsAlive@@; NEMServerIsAlive ctor passes 0x3a / NEMessage::BuildNEMessage case 0x3a -> new NEMServerIsAlive
     kNetMessageServerIsAlive = 0x3a,
-    /// RTTI .?AVNEMXferMessage@@; NEMXferMessage ctor passes 0x3b / NEMessage::BuildNEMessage case 0x3b -> new NEMXferMessage
-    kNetMessageXferMessage = 0x3b,
-    /// RTTI .?AVNEMXferStatus@@; NEMXferStatus ctor passes 0x3c / NEMessage::BuildNEMessage case 0x3c -> new NEMXferStatus
-    kNetMessageXferStatus = 0x3c,
 }
 
 /// Special send-to slot ids (NEMessage originating / for-specific slot, RTSPlayer::mSlot, NEMessageManager slots).
@@ -137,7 +133,7 @@ mod tests {
     fn the_values_are_the_originals() {
         for (value, original) in [
             (NEMessageID::kNetMessageAddPlayer as u32, 0x20),
-            (NEMessageID::kNetMessageXferStatus as u32, 0x3c),
+            (NEMessageID::kNetMessageServerIsAlive as u32, 0x3a),
             (NEConnectionResult::kConnectionGameInProgressAsSent as u32, 0x2751),
             (NESlot::kSlotServer as u32, 0xfe),
             (NESlot::kSlotNone as u32, 0xff),

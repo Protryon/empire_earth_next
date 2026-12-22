@@ -4,7 +4,6 @@
 #![cfg_attr(test, allow(dead_code))]
 
 use ee_base::fs::FileHandle;
-use ee_base::ustring::startup_path;
 
 use super::wstr;
 use super::P;
@@ -102,11 +101,6 @@ pub(crate) fn ui_host_migrated() {
 /// `gUserInterface->PostLobbyUpdateForm()` (0x438).
 pub(crate) fn ui_lobby_form() {
     UiSignal::LobbyForm.post();
-}
-
-/// `gUserInterface->PostLobbyShowTransferProgress(x, y)` (0x439).
-pub(crate) fn ui_transfer(x: i64, y: i64) {
-    UiSignal::TransferProgress(x as i32, y as i32).post();
 }
 
 /// `gUserInterface->OpenForm(gUIManager->GetFormByID(id))` (0x40d).
@@ -235,95 +229,9 @@ pub(crate) fn load_session_sound(out_of_synch: bool) {
 
 // ---- the files (FSFileSpec: its Rust record FileSpec at the object's address)
 
-/// `name.GetIndexedSubstring(length - 4, length)`'s text: the last four characters.
-pub(crate) fn last_characters(name: P, length: i64) -> Vec<u8> {
-    wstr::indexed_bytes(name, (length - 4) as u32, length as u32)
-}
-
-/// The data folder of a transfer's file by its extension (gSavedGameExtension, gScenarioExtension,
-/// gCampaignExtension, compared ignoring case); None for another.
-pub(crate) fn extension_kind(extension: &[u8]) -> Option<&'static [u8]> {
-    use super::global_objects as g;
-    let (saved, scenario, campaign) = (g::gSavedGameExtension, g::gScenarioExtension, g::gCampaignExtension);
-    if mbs_iequal(extension, saved) {
-        Some(b"Saved Games\\")
-    } else if mbs_iequal(extension, scenario) {
-        Some(b"Scenarios\\")
-    } else if mbs_iequal(extension, campaign) {
-        Some(b"Campaigns\\")
-    } else {
-        None
-    }
-}
-
-/// `file->SetVolume(gStartupVolume)`.
-pub(crate) fn file_set_volume_startup(file: FileHandle) {
-    file.with(|f| f.as_file_mut().as_spec_mut().volume = startup_path(false).clone());
-}
-
-/// `file->SetDirectory(gStartupDirectory + "data\\" + folder)`.
-pub(crate) fn file_set_data_directory(file: FileHandle, folder: &[u8]) {
-    let mut d = b"data\\".to_vec();
-    d.extend_from_slice(folder);
-    file.with(|f| {
-        let dir = &mut f.spec_mut().directory;
-        *dir = startup_path(true).clone();
-        dir.append_bytes(&d);
-    });
-}
-
 /// `file->SetFile(name)`.
 pub(crate) fn file_set_file(file: FileHandle, name: &[u8]) {
     file.with(|f| f.as_file_mut().as_spec_mut().file.assign_bytes(name));
-}
-
-/// `file->Open(access) == kErrorOK` (1 read, 2 write).
-pub(crate) fn file_open(file: FileHandle, access: u32) -> bool {
-    file.with(|f| f.as_file_mut().as_spec_mut().open(access)) == Ok(())
-}
-
-/// `file->Close()`.
-pub(crate) fn file_close(file: FileHandle) {
-    let _ = file.with(|f| f.as_file_mut().as_spec_mut().close());
-}
-
-/// `file->Delete()`.
-pub(crate) fn file_delete_on_disk(file: FileHandle) {
-    let _ = file.with(|f| f.as_file_mut().as_spec_mut().basic_delete());
-}
-
-/// `file->Create() == kErrorOK && file->Open(kFileAccessWrite) == kErrorOK`.
-pub(crate) fn file_create_write(file: FileHandle) -> bool {
-    file.with(|f| f.as_file_mut().as_spec_mut().create()) == Ok(()) && file_open(file, 2)
-}
-
-/// `new FSFileSpec(*file)`: a new spec, then the path copied (closed, no handle).
-pub(crate) fn file_clone(source: FileHandle) -> FileHandle {
-    let copy = super::file_spec_new();
-    copy.with(|f| source.with(|s| f.spec_mut().assign(s.spec())));
-    copy
-}
-
-/// `delete file`.
-pub(crate) fn file_free(file: FileHandle) {
-    super::file_spec_delete(file);
-}
-
-/// `EEOpenSaveGameFile(gWorld.mLobbyOptions.mMapType, saved ? "Saved Games\\" : "Scenarios\\", *out) == kErrorOK`:
-/// the file found, else None.
-pub(crate) fn open_lobby_game_file(saved: bool, sim_world: &ee_sim::World) -> Option<FileHandle> {
-    #[cfg(not(test))]
-    {
-        let name =
-            wstr::bytes(super::records::lobby_options_ptr(&sim_world.shared) + super::global_objects::OPT_MAP_TYPE);
-        let directory: &[u8] = if saved { b"Saved Games\\" } else { b"Scenarios\\" };
-        crate::ui_host::ui15a_direct::find_save_game_file(&name, directory).ok()
-    }
-    #[cfg(test)]
-    {
-        let _ = saved;
-        None
-    }
 }
 
 #[cfg(test)]

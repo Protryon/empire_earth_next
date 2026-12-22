@@ -59,7 +59,6 @@ const IDS_SERVER_HAS_REMOVED_YOU_FROM_GAME: i64 = 10007;
 const IDS_TO_JOIN_THIS_GAME_YOU: i64 = 10008;
 const IDS_HOST_OF_THIS_GAME_HAS_GONE: i64 = 10011;
 const IDS_COULD_NOT_CONNECT_TO_SELECTED: i64 = 10012;
-const IDS_FILE_TRANSFER_FAILED: i64 = 10064;
 const IDS_GAME_IS_IN_PROGRESS: i64 = 10065;
 const IDS_ONE_OR_MORE_OF_YOUR_FILES: i64 = 30445;
 const IDS_PLAYER_HAS_DROPPED_OUT_OF_GAME: i64 = 30612;
@@ -99,7 +98,6 @@ const NE_START_GAME: u8 = 0x2d;
 const NE_RECONNECTION_REQUEST: u8 = 0x37;
 const NE_RECONNECTION_RESPONSE: u8 = 0x38;
 const NE_REQUEST_PAUSE: u8 = 0x39;
-const NE_XFER_STATUS: u8 = 0x3c;
 const MSG_EDICT_PROPOSAL: u8 = 0x41;
 const MSG_EDICT_VOTE: u8 = 0x42;
 const MSG_NEW_EDICT_ENACTED: u8 = 0x43;
@@ -230,7 +228,7 @@ pub trait SessHost {
     fn set_fast_id(&mut self, m: u64, id: u8);
     fn is_game(&mut self, m: u64) -> bool;
     fn local_input(&mut self, m: u64, slot: u8);
-    fn take_request(&mut self, m: u64, sim_world: &crate::World);
+    fn take_request(&mut self, m: u64);
 
     // Player lookups and world updates
 
@@ -260,9 +258,7 @@ pub trait SessHost {
     fn clear_slots(&mut self);
     fn insert_slot(&mut self, lobby: u8, slot: u8);
     fn erase_slot(&mut self, lobby: u8);
-    fn abort_transfer(&mut self, id: u32);
     fn remove_in_progress(&mut self, slot: u8, booted: bool, exiting: bool);
-    fn transfer_game_file(&mut self, load_type: u32, slot: i64, sim_world: &crate::World);
     fn start_game(&mut self);
     fn pause_game(&mut self);
     fn become_client(&mut self);
@@ -290,7 +286,6 @@ pub trait SessHost {
     fn cancel_game(&mut self);
     fn lobby_form(&mut self);
     fn host_migrated(&mut self);
-    fn transfer_progress(&mut self, slot: i64, percent: i64);
     fn connect_status(&mut self, connected: bool);
     fn retry(&mut self, text: i64);
     fn leave(&mut self, text_id: i64, how: Leave, message: u64, sim_world: &mut crate::World);
@@ -400,14 +395,9 @@ impl Record {
 // ---- the server (EEServer.cpp) ----
 
 /// `EEServer::ProcessConnectionRequest`: refuses a wrong version or checksum, a closed game, a name in use or a full
-/// game; else gives the client a slot, sends it the options and players and starts the saved game's or scenario's
-/// transfer (the join request's player is `SessHost::incoming`).
-pub fn connection_request<H: SessHost + ?Sized>(
-    s: &mut Session<H>,
-    slot: i64,
-    checksum: i64,
-    sim_world: &crate::World,
-) {
+/// game; else gives the client a slot and sends it the options and players (the join request's player is
+/// `SessHost::incoming`).
+pub fn connection_request<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, checksum: i64) {
     let mut ok = true;
     let send_tick = s.h.acquire(Lock::CommunicationsTick);
     let options_write = s.h.acquire(Lock::WriteOptions);
@@ -604,11 +594,6 @@ pub fn connection_request<H: SessHost + ?Sized>(
         let send_slot = s.send_to(player_slot);
         s.h.register(send_slot);
         s.h.local_response(CONNECTION_PLAYER_JOINED, ResponseSlots { send_to: slot, lobby: index, origin: slot as u8 });
-        let load_type = s.h.load_type();
-        if load_type == 2 || load_type == 1 {
-            s.h.transfer_game_file(load_type, player_slot, sim_world);
-        }
-        let player_slot = i64::from(s.player.fields.mSlot);
         s.h.store_slot(player_slot as usize, &s.player);
     }
     drop(slot_search);
@@ -648,11 +633,8 @@ pub fn boot<H: SessHost + ?Sized>(s: &mut Session<H>, slot: i64, booted: bool, e
             if s.game_state() == 0 {
                 let options_write = s.h.acquire(Lock::WriteOptions);
                 s.player = s.h.load_slot(i as usize);
-                let xfer = s.player.fields.mTransferID;
-                s.h.abort_transfer(xfer);
                 s.player.fields.mIsReady = false;
                 s.player.fields.mIsLocal = false;
-                s.player.fields.mTransferID = 0;
                 s.player.fields.mType = 3;
                 if s.h.load_type() == 0 {
                     s.player.fields.mLoadedType = 3;
@@ -848,7 +830,7 @@ pub fn system_message<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_worl
         }
         NE_COMMUNICATIONS_TICK => communications_tick(s, m, sim_world),
         NE_CONNECTION_REQUEST => {
-            s.h.take_request(m, sim_world);
+            s.h.take_request(m);
         }
         NE_DISCONNECTION => {
             let origin = s.h.origin(m);
@@ -920,8 +902,8 @@ pub fn filter_input<H: SessHost + ?Sized>(
                 false
             }
         }
-        NE_CONNECTION_REQUEST => run_edit(&mut |sim_world| {
-            s.h.take_request(m, sim_world);
+        NE_CONNECTION_REQUEST => run_edit(&mut |_| {
+            s.h.take_request(m);
             false
         }),
         _ => true,
@@ -1023,7 +1005,7 @@ fn slot_info<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut c
 }
 
 /// `EEServer::HandleLobbyInput`, `EEClient::HandleLobbyInput`: player info (the server also refreshes WON's game
-/// info), transfer status, the game start, a connection check (the client answers), a joined player, a player's slot
+/// info), the game start, a connection check (the client answers), a joined player, a player's slot
 /// info; the options and player info from others and the rest execute.
 fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut crate::World) {
     let message_type = s.h.message_type(m);
@@ -1044,8 +1026,6 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut
                     s.player.fields.mSlot = r.i32(1) as u32;
                     let slot = i64::from(s.player.fields.mSlot);
                     s.other = s.h.load_slot(slot as usize);
-                    let xfer = i64::from(s.other.fields.mTransferID);
-                    s.player.fields.mTransferID = xfer as u32;
                     let engine = i64::from(s.other.fields.mEngine); // port: the host's choice
                     s.player.fields.mEngine = engine as u32;
                     s.player.fields.mComputerDifficulty = s.other.fields.mComputerDifficulty; // port: the host's
@@ -1077,36 +1057,6 @@ fn lobby_input<H: SessHost + ?Sized>(s: &mut Session<H>, m: u64, sim_world: &mut
                 s.h.store_slot(slot as usize, &s.player);
                 drop(options_write);
                 s.h.slot_update(r.i32(1) as u8, &s.player.fields, sim_world);
-            }
-        }
-        NE_XFER_STATUS => {
-            let slot = s.h.value(m, 0) as u8;
-            if s.server {
-                let origin = s.h.origin(m);
-                if origin != SLOT_SERVER && s.h.value(m, 3) & 0xff == 3 {
-                    let options_write = s.h.acquire(Lock::WriteOptions);
-                    s.player = s.h.load_slot(slot as usize);
-                    let mut xfer = s.h.value(m, 2) as u32;
-                    if xfer == 0xffff {
-                        xfer = s.player.fields.mTransferID;
-                    }
-                    s.h.abort_transfer(xfer);
-                    s.player.fields.mTransferID = 0;
-                    let player_slot = i64::from(s.player.fields.mSlot);
-                    s.h.store_slot(player_slot as usize, &s.player);
-                    drop(options_write);
-                }
-                if s.h.value(m, 3) & 0xff == 4 {
-                    s.h.display(IDS_FILE_TRANSFER_FAILED, false, true);
-                }
-                let percent = s.h.value(m, 1) as u8;
-                s.h.transfer_progress(i64::from(slot), i64::from(percent));
-            } else {
-                let percent = s.h.value(m, 1) as u8;
-                s.h.transfer_progress(i64::from(slot), i64::from(percent));
-                if s.h.value(m, 3) & 0xff == 4 {
-                    s.h.display(IDS_FILE_TRANSFER_FAILED, false, true);
-                }
             }
         }
         NE_START_GAME => start_game(s, m, sim_world),
@@ -1692,7 +1642,7 @@ mod tests {
             false
         }
         fn local_input(&mut self, _: u64, _: u8) {}
-        fn take_request(&mut self, _: u64, _sim_world: &crate::World) {}
+        fn take_request(&mut self, _: u64) {}
 
         fn player(&mut self, _: usize, _: &crate::World) -> Option<PlayerHandle> {
             None
@@ -1740,9 +1690,7 @@ mod tests {
             self.slots[lobby as usize] = slot;
         }
         fn erase_slot(&mut self, _: u8) {}
-        fn abort_transfer(&mut self, _: u32) {}
         fn remove_in_progress(&mut self, _: u8, _: bool, _: bool) {}
-        fn transfer_game_file(&mut self, _: u32, _: i64, _sim_world: &crate::World) {}
         fn start_game(&mut self) {}
         fn pause_game(&mut self) {}
         fn become_client(&mut self) {
@@ -1770,7 +1718,6 @@ mod tests {
         fn cancel_game(&mut self) {}
         fn lobby_form(&mut self) {}
         fn host_migrated(&mut self) {}
-        fn transfer_progress(&mut self, _: i64, _: i64) {}
         fn connect_status(&mut self, _: bool) {}
         fn retry(&mut self, _: i64) {}
         fn leave(&mut self, text_id: i64, how: Leave, message: u64, _sim_world: &mut crate::World) {
@@ -1852,11 +1799,10 @@ mod tests {
 
     #[test]
     fn a_wrong_version_is_refused_and_unregistered() {
-        let sim_world = &mut crate::World::new();
         // multiplayer, the version different: one response, the slot unregistered, the locks left in reverse
         let mut h = script();
         h.multiplayer = true;
-        connection_request(&mut Session::new(&mut h, true), 3, 0x1234, sim_world);
+        connection_request(&mut Session::new(&mut h, true), 3, 0x1234);
         assert_eq!(
             h.responses,
             [ConnectionReply {
@@ -1884,7 +1830,6 @@ mod tests {
 
     #[test]
     fn a_join_sends_the_complete_lobby_in_order_before_publishing_the_new_player() {
-        let sim_world = &mut crate::World::new();
         let mut h = script();
         h.version_match = true;
         h.open_slot = Some(4);
@@ -1893,7 +1838,7 @@ mod tests {
         h.incoming.fields.mTeam = 3;
         h.incoming.fields.mPing = 0.25;
         h.incoming.fields.mIsReady = true;
-        connection_request(&mut Session::new(&mut h, true), 7, 0, sim_world);
+        connection_request(&mut Session::new(&mut h, true), 7, 0);
         assert_eq!(
             h.responses,
             [ConnectionReply {
@@ -1919,12 +1864,11 @@ mod tests {
 
     #[test]
     fn a_full_game_is_refused() {
-        let sim_world = &mut crate::World::new();
         // a single player lobby, every slot a human with another name: no name in use, no open slot
         let mut h = script();
         h.version_match = true;
         h.checksum = 0x1234;
-        connection_request(&mut Session::new(&mut h, true), 2, 0x1234, sim_world);
+        connection_request(&mut Session::new(&mut h, true), 2, 0x1234);
         assert_eq!(
             h.responses,
             [ConnectionReply {

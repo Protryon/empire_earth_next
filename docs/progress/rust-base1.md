@@ -65,12 +65,10 @@ it.
 What changed beside the statics:
 
 - **No table lock across a wait.** A file transfer's send waited for room in the socket's buffer while it held the
-  process's table of servers, so every other send and receive waited with it. The plug-in's own lock went too: a slow client's file transfer kept the
-  host's network thread from accepting the next one.
+  process's table of servers, so every other send and receive waited with it. The plug-in's own lock went too.
 - **Statuses are `Result`s.** The plug-in answers `ProtocolError`, which carries the socket's error, the client's and
   server's calls `NetError`; the numbers of the original engine are only made where a screen or a record wants one.
-- **No numbers for "none".** A server's sockets, the transfer listener and the transfer connection are `Option`s where
-  they were -1 and two flags; a socket's kind is an enum. A client's `disconnect` closed socket -1 and always reported a
+- **No numbers for "none".** A server's socket is an `Option` where it was -1 and a flag. A client's `disconnect` closed socket -1 and always reported a
   failure, which every caller ignored; without a listener it now succeeds.
 - **Out parameters and numbered states are gone from the calls out.** A message's number, a tick's input, a file's
   number come back as `Option` or `Result`; a client's connection has a `ConnectionState`; a sent message's number no
@@ -81,22 +79,30 @@ What changed beside the statics:
 - **Threads run closures.** A thread was started with a kind and a number, and looked its object up in a table; now it
   is given its body, which holds the object. The replays run the same bodies.
 - **A failed `Connect` keeps the connection there was**, as the recorded original does.
-- **A failed `publish` closes what it opened.** When the transfer listener did not open, the game's sockets stayed open
-  and the port stayed busy until the program ended.
 - A closed port is free when `close` returns (`a_closed_port_is_free_at_once`).
-- **Nobody can start the engine's file transfer any more: a candidate for deletion.** A lobby's saved game or scenario
-  goes through the lobby (uploaded to the host's pocket lobby or the Internet's, fetched by each joiner) before the
-  engine's server exists. Found by reading the callers. `NESynchronousServer::xfer_file_to_client` has two:
-  - `gamecpp::server::xfer_game_file`, when a client joins (`ee_sim::netmsg::session`): it sends only if the options are
-    not multiplayer, and every server with sockets (`lobby/launch.rs`, the command line's `hostgame`, the host
-    migration) belongs to a multiplayer game;
-  - `ui15a_direct::server_xfer_lobby_file`, from the lobby form's Load (`LobbyCall::Xfer`): the form is the single
-    player Random Map screen now, whose other slots hold no human.
+- **The engine's file transfer is deleted.** Nothing could start it: a lobby's saved game or scenario goes through the
+  lobby (uploaded to the host's pocket lobby or the Internet's, fetched by each joiner) before the engine's server
+  exists. Its two callers were `gamecpp::server::xfer_game_file`, which sent only in a game that is not multiplayer,
+  and the Load of the old lobby form, now the single player Random Map screen, whose other slots hold no human.
+  - With it went everything only it used: the client's and the server's transfer threads and events, the message
+    manager's transfer state, the messages `NEMXferMessage` (0x3b) and `NEMXferStatus` (0x3c), the options' transfer id
+    (never saved or sent), the lobby form's progress column and its start check, and all stream sockets: `Host` has
+    datagrams only.
+  - **The game uses one port now, 33334.** 33335 is neither opened nor connected to.
+  - The lobby's protocol is unchanged: a direct launch still names a `transferPort`, and the relay still has its transfer
+    channel. The game reads neither. They can go with the next version of the protocol.
+  - A 0x3b or 0x3c from another machine is dropped, as any type that names no message is.
 
-  With them would go `create_transfer_file`, `abort_xfer`, `reset_xfer`, the transfer threads and their state in the
-  message manager, the plug-in's transfer listener and connection (the game's second port), and the transfer replays.
+The bytes of the messages left are unchanged. The goldens lost only what the transfer did, by script:
 
-The goldens and the bytes sent are unchanged.
+| Golden | Taken out |
+|---|---|
+| `golden_msgmgr.txt` | the 1,462 calls of the transfer, and 150 file operations inside others |
+| `golden_server.txt` | the transfer thread, its two events and its calls; the events are numbered again (18) |
+| `golden_client.txt` | the transfer's connection and reads; 100 wakes for its data became waits that timed out, so the times stay |
+| `golden_lobby_form.txt` | 41 of 1,917 cases (38 progress updates, 3 starts a running transfer refused), the transfer column and lines |
+| `golden_lobby2.txt` | 52 of 3,000 start checks, refused for a running transfer, and the column |
+| `golden_ui_thread.txt` | the 41 posts of the progress |
 
 ## ee_data
 

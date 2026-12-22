@@ -784,14 +784,10 @@ shims! {
     fn lobby_info_players() -> u8 = es_direct::lobby_info_players;
     fn lobby_info_humans() -> u8 = es_direct::lobby_info_humans;
     fn lobby_info_store() = es_direct::lobby_info_store;
-    fn server_reset_xfer() = ui15a_direct::server_reset_xfer;
     @sim_world: &ee_sim::World; fn send_full_player(index: u32) = es_direct::send_full_player;
     fn find_generator(options: usize, line: EeScreensShimULongOut) -> i32 = es_direct::find_generator;
     fn server_refuse_boot(server: usize, player: &crate::lobby::lobby_form::LobbyPlayer) = es_direct::server_refuse_boot;
-    fn lobby_has_file() -> bool = fs_direct::lobby_has_file;
-    fn lobby_keep_save(header: SaveHeader, file: FileHandle) = fs_direct::lobby_keep_save;
-    fn server_abort_xfer(id: u32) = es_direct::server_abort_xfer;
-    fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) = ui15a_direct::server_xfer_lobby_file;
+    fn lobby_keep_save(header: SaveHeader) = fs_direct::lobby_keep_save;
     @world_cell: &crate::sim_world::WorldCell; fn physics_post(message: u32) = es_direct::physics_post;
     fn post_enter_scenario_editor() -> i32 = es_direct::post_enter_scenario_editor;
     fn user_pause_new() -> usize = ui15a_direct::user_pause_new;
@@ -1417,7 +1413,6 @@ shims! {
     fn lp_color(p: usize) -> u64 = scr_rec::lp_color;
     fn lp_team(p: usize) -> u64 = scr_rec::lp_team;
     fn lp_citizens(p: usize) -> u64 = scr_rec::lp_citizens;
-    fn lp_transfer(p: usize) -> u64 = scr_rec::lp_transfer;
     fn lp_is_local(p: usize) -> bool = scr_rec::lp_is_local;
     fn lp_is_ready(p: usize) -> bool = scr_rec::lp_is_ready;
     fn lp_b36(p: usize) -> bool = scr_rec::lp_b36;
@@ -1431,7 +1426,6 @@ shims! {
     fn lp_set_color(p: usize, v: u64) = scr_rec::lp_set_color;
     fn lp_set_team(p: usize, v: u64) = scr_rec::lp_set_team;
     fn lp_set_citizens(p: usize, v: u64) = scr_rec::lp_set_citizens;
-    fn lp_set_transfer(p: usize, v: u64) = scr_rec::lp_set_transfer;
     fn lp_set_is_local(p: usize, v: bool) = scr_rec::lp_set_is_local;
     fn lp_set_is_ready(p: usize, v: bool) = scr_rec::lp_set_is_ready;
     fn lp_set_b36(p: usize, v: bool) = scr_rec::lp_set_b36;

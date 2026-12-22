@@ -1,23 +1,19 @@
 //! `NEMessageManager` whole (the original NEMessageManager.cpp, LLE 0x100411fb..0x100424c7, and the server's
 //! `GetSlowestClientCPU` over its clients): the server's ring of the last 50 sent messages, each with the slots that
 //! still owe it an answer; the registered clients' last ten response times, their CPU loads (the last 240) and the
-//! lowest communications tick each has reached; and one queue of file transfers per slot, which the server's transfer
-//! thread advances one step per pass.
+//! lowest communications tick each has reached. (The original's file transfers are gone: no game can start one, and a
+//! saved game reaches the other players through the lobby.)
 //!
-//! Every call on a C++ object (a message, the server, the protocol, a file) is a `Host` call. The original's two
-//! critical sections are two re-entrant locks, held where it held them (`LogResponse` and `StoreSentMessage` across
-//! their message calls, the transfer pass across its sends and status reports, which may queue another transfer on
-//! the same thread). The state the original read and wrote without a lock is read and written under its lock here,
-//! never across a call out: no Rust reference lives across a host call.
+//! Every call on a C++ object (a message, the server, the protocol) is a `Host` call. The original's critical section
+//! is a re-entrant lock, held where it held it (`LogResponse` and `StoreSentMessage` across their message calls). The
+//! state the original read and wrote without a lock is read and written under its lock here, never across a call out:
+//! no Rust reference lives across a host call.
 //!
 //! Behaviour kept on the original's undefined paths: `WhoHasNotRespondedNext` from a slot that is not registered
-//! answers none (the original stepped past `end()`); a transfer pass whose status report removed the slot's queue or
-//! its first transfer stops that slot's step (the original used the freed objects); a transfer's start block holds
-//! any file name (the original copied it into a 1 KB stack buffer); a resend of a ring entry that never held a
-//! message (the number was set past the stored ones) sends nothing (the original sent NULL). Transfers still queued when the manager is freed
-//! release their file specs (the original leaked them).
+//! answers none (the original stepped past `end()`); a resend of a ring entry that never held a message (the number
+//! was set past the stored ones) sends nothing (the original sent NULL).
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Mutex;
 
@@ -33,7 +29,6 @@ pub const SLOT_SERVER: u8 = 0xfe;
 pub const SLOT_NONE: u8 = 0xff;
 pub const NONE32: u32 = 0xffff_ffff;
 const RING: usize = 50;
-pub const BLOCK: usize = 0x400;
 
 pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
 pub const MSG_PAUSE_GAME: u8 = 0x33;
@@ -42,8 +37,6 @@ pub const MSG_SERVER_IS_ALIVE: u8 = 0x3a;
 
 /// The manager's calls out, in the original's terms.
 pub trait Host {
-    /// A file (`FSFileSpec*`): the transfer's own copy (`Host::file_clone`) or the spec it copies.
-    type File: Copy;
     fn msg_reference(&self, m: Msg);
     fn msg_dereference(&self, m: Msg);
     fn msg_type(&self, m: Msg) -> u8;
@@ -69,21 +62,6 @@ pub trait Host {
     /// `TMGetTime`
     fn time(&self) -> u32;
     fn reset_client_connection(&self, slot: u8);
-    /// `HandleXferStatus(slot, percent, id, status)`
-    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8);
-    /// An `NEMXferMessage(status, data)` exported and sent by the protocol's `XferSendTo`: true when it went
-    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool;
-    fn file_clone(&self, spec: Self::File) -> Self::File;
-    fn file_free(&self, f: Self::File);
-    fn file_is_open(&self, f: Self::File) -> bool;
-    /// `Open(kFileAccessRead) == kErrorOK`
-    fn file_open(&self, f: Self::File) -> bool;
-    fn file_close(&self, f: Self::File);
-    fn file_length(&self, f: Self::File) -> u32;
-    /// `Read(buf, 0x400, size) == kErrorOK`, the size read
-    fn file_read(&self, f: Self::File, buf: &mut [u8; BLOCK]) -> Option<u32>;
-    /// `GetFile()` without its terminating zero
-    fn file_name(&self, f: Self::File) -> Vec<u8>;
 }
 
 #[derive(Default, Clone)]
@@ -104,20 +82,6 @@ struct Client {
     cpu_cursor: usize,
 }
 
-#[derive(Clone, Copy)]
-struct Xfer<F> {
-    file: F,
-    bytes_sent: u32,
-    length: u32,
-    state: u32,
-    id: u32,
-    last_status: u32,
-    user_data: u32,
-    retries: u32,
-    slot: u8,
-    abort: bool,
-}
-
 struct SState {
     sent: Vec<Sent>,
     current: usize,
@@ -127,17 +91,10 @@ struct SState {
     force_ct: bool,
 }
 
-struct XState<F> {
-    xfers: BTreeMap<u8, VecDeque<Xfer<F>>>,
-    next_id: u32,
-}
-
 pub struct MsgMgr<H: Host> {
     pub host: H,
     s_lock: ReentrantMutex<()>,
-    x_lock: ReentrantMutex<()>,
     s: Mutex<SState>,
-    x: Mutex<XState<H::File>>,
 }
 
 impl SState {
@@ -156,7 +113,6 @@ impl<H: Host> MsgMgr<H> {
         MsgMgr {
             host,
             s_lock: ReentrantMutex::new(()),
-            x_lock: ReentrantMutex::new(()),
             s: Mutex::new(SState {
                 sent: vec![Sent::default(); RING],
                 current: 0,
@@ -165,7 +121,6 @@ impl<H: Host> MsgMgr<H> {
                 num_clients: 0,
                 force_ct: false,
             }),
-            x: Mutex::new(XState { xfers: BTreeMap::new(), next_id: 1 }),
         }
     }
 
@@ -175,12 +130,7 @@ impl<H: Host> MsgMgr<H> {
         f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
-    fn with_x<R>(&self, f: impl FnOnce(&mut XState<H::File>) -> R) -> R {
-        let _g = self.x_lock.lock();
-        f(&mut self.x.lock().unwrap_or_else(|e| e.into_inner()))
-    }
-
-    /// The destructor: the stored messages released, the queued transfers' file specs freed.
+    /// The destructor: the stored messages released.
     pub fn release(&self) {
         for i in 0..RING {
             let m = self.with_s(|s| std::mem::take(&mut s.sent[i].msg));
@@ -188,52 +138,7 @@ impl<H: Host> MsgMgr<H> {
                 self.host.msg_dereference(m);
             }
         }
-        let files: Vec<H::File> =
-            self.with_x(|x| std::mem::take(&mut x.xfers).into_values().flatten().map(|t| t.file).collect());
-        for f in files {
-            self.host.file_free(f);
-        }
         self.with_s(|s| s.clients.clear());
-    }
-
-    pub fn abort_xfer(&self, id: u32) {
-        self.with_x(|x| {
-            if let Some(t) = x.xfers.values_mut().flat_map(|q| q.iter_mut()).find(|t| t.id == id) {
-                t.abort = true;
-            }
-        });
-    }
-
-    /// `AddXfer`: the new transfer's id, or None for a slot with no queue (kErrorNotFound)
-    pub fn add_xfer(&self, spec: H::File, user_data: u32, slot: u8) -> Option<u32> {
-        let _g = self.x_lock.lock();
-        if !self.with_x(|x| x.xfers.contains_key(&slot)) {
-            return None;
-        }
-        let file = self.host.file_clone(spec);
-        self.with_x(|x| {
-            let id = x.next_id;
-            x.next_id = id.wrapping_add(1);
-            let t = Xfer {
-                file,
-                bytes_sent: 0,
-                length: 0,
-                state: 0,
-                id,
-                last_status: 0,
-                user_data,
-                retries: 0,
-                slot,
-                abort: false,
-            };
-            match x.xfers.get_mut(&slot) {
-                Some(q) => {
-                    q.push_back(t);
-                    Some(id)
-                }
-                None => None, // the file clone's call removed the queue
-            }
-        })
     }
 
     pub fn highest_cpu(&self) -> u16 {
@@ -382,142 +287,8 @@ impl<H: Host> MsgMgr<H> {
         })
     }
 
-    /// The first transfer of a slot's queue when it is still the one with `id`
-    fn front_is(&self, slot: u8, id: u32) -> bool {
-        self.with_x(|x| x.xfers.get(&slot).and_then(|q| q.front()).is_some_and(|t| t.id == id))
-    }
-
-    fn update_front(&self, slot: u8, id: u32, f: impl FnOnce(&mut Xfer<H::File>)) {
-        self.with_x(|x| {
-            if let Some(t) = x.xfers.get_mut(&slot).and_then(|q| q.front_mut()).filter(|t| t.id == id) {
-                f(t);
-            }
-        });
-    }
-
-    /// The transfer `id` leaves its queue and its file spec is freed (`delete theXfer`); closed first if `close`
-    fn finish(&self, slot: u8, id: u32, close: bool) {
-        let t = self.with_x(|x| {
-            let q = x.xfers.get_mut(&slot)?;
-            let at = q.iter().position(|t| t.id == id)?;
-            q.remove(at)
-        });
-        if let Some(t) = t {
-            if close {
-                self.host.file_close(t.file);
-            }
-            self.host.file_free(t.file);
-        }
-    }
-
-    /// The end block after a failed or short read: the end sent, the status reported, the transfer done
-    fn end_xfer(&self, t: &Xfer<H::File>, status: u8) {
-        self.host.xfer_send(t.slot, 2, &[]);
-        self.host.xfer_status(t.slot, 100, t.id, status);
-        if self.front_is(t.slot, t.id) {
-            self.finish(t.slot, t.id, true);
-        }
-    }
-
-    /// `ProcessXfers`: each slot's first transfer one step (abort, start, a 1 KB block, end); true if any was queued
-    pub fn process_xfers(&self) -> bool {
-        let _g = self.x_lock.lock();
-        let mut work = false;
-        let mut after: Option<u8> = None;
-        loop {
-            let next = self.with_x(|x| {
-                let mut r = match after {
-                    None => x.xfers.range(..),
-                    Some(k) => x.xfers.range((Excluded(k), Unbounded)),
-                };
-                r.next().map(|(k, q)| (*k, q.front().copied()))
-            });
-            let Some((slot, front)) = next else { break };
-            after = Some(slot);
-            let Some(t) = front else { continue };
-            work = true;
-            if t.abort {
-                self.host.xfer_send(slot, 3, &[]);
-                self.host.xfer_status(slot, 100, t.id, 3);
-                if self.front_is(slot, t.id) {
-                    self.finish(slot, t.id, true);
-                }
-                continue;
-            }
-            match t.state {
-                0 => self.start_xfer(t),
-                1 => self.send_block(t),
-                _ => {}
-            }
-        }
-        work
-    }
-
-    fn start_xfer(&self, t: Xfer<H::File>) {
-        if self.host.file_is_open(t.file) {
-            self.host.file_close(t.file);
-        }
-        if !self.host.file_open(t.file) {
-            self.finish(t.slot, t.id, false);
-            return;
-        }
-        let length = self.host.file_length(t.file);
-        self.update_front(t.slot, t.id, |x| {
-            x.state = 1;
-            x.bytes_sent = 0;
-            x.length = length;
-        });
-        let mut block = Vec::with_capacity(BLOCK);
-        block.extend_from_slice(&t.id.to_le_bytes());
-        block.extend_from_slice(&t.user_data.to_le_bytes());
-        block.extend_from_slice(&self.host.file_name(t.file));
-        block.push(0);
-        if self.host.xfer_send(t.slot, 0, &block) {
-            self.host.xfer_status(t.slot, 0, t.id, 0);
-        } else {
-            self.update_front(t.slot, t.id, |x| {
-                let tries = x.retries;
-                x.retries = tries.wrapping_add(1);
-                if tries >= 1000 {
-                    x.abort = true;
-                }
-                x.state = 0;
-            });
-        }
-    }
-
-    fn send_block(&self, t: Xfer<H::File>) {
-        let mut buf = [0u8; BLOCK];
-        let Some(read) = self.host.file_read(t.file, &mut buf) else {
-            self.end_xfer(&t, 4);
-            return;
-        };
-        let read = read.min(BLOCK as u32);
-        let sent = t.bytes_sent.wrapping_add(read);
-        self.update_front(t.slot, t.id, |x| x.bytes_sent = sent);
-        if !self.host.xfer_send(t.slot, 1, &buf[..read as usize]) {
-            self.end_xfer(&t, 4);
-            return;
-        }
-        if (read as usize) < BLOCK {
-            self.end_xfer(&t, 2);
-            return;
-        }
-        let now = self.host.time();
-        if now.wrapping_sub(t.last_status) > 2000 {
-            let now = self.host.time();
-            self.update_front(t.slot, t.id, |x| x.last_status = now);
-            // (unsigned char)((float)sent / length * 100.0f), clamped to 100
-            let mut percent = ((sent as f32 / t.length as f32 * 100.0f32) as i32) as u8;
-            if percent > 100 {
-                percent = 100;
-            }
-            self.host.xfer_status(t.slot, percent, t.id, 1);
-        }
-    }
-
-    /// `RegisterSlot`: the slot added to every sent message (as owing nothing), a client record and a transfer
-    /// queue; false when it was registered already
+    /// `RegisterSlot`: the slot added to every sent message (as owing nothing) and a client record;
+    /// false when it was registered already
     pub fn register_slot(&self, slot: u8) -> bool {
         let added = self.with_s(|s| {
             if s.sent[0].responded.contains_key(&slot) {
@@ -542,9 +313,6 @@ impl<H: Host> MsgMgr<H> {
         if !added {
             return false;
         }
-        self.with_x(|x| {
-            x.xfers.entry(slot).or_default();
-        });
         self.with_s(|s| s.num_clients = s.num_clients.wrapping_add(1));
         true
     }
@@ -676,8 +444,8 @@ impl<H: Host> MsgMgr<H> {
         })
     }
 
-    /// `UnregisterSlot`: the slot leaves the sent messages (an answer it owed no longer counted), the clients and
-    /// the transfers (its queued transfers closed and dropped), and its connection is reset. A slot is taken out once,
+    /// `UnregisterSlot`: the slot leaves the sent messages (an answer it owed no longer counted), and the
+    /// clients, and its connection is reset. A slot is taken out once,
     /// whoever asks first. The caller need not hold the server's tick lock: a tick being sent goes to the slots that
     /// are left, and at most once more to the reset one, whose index the transport never gives to another client
     pub fn unregister_slot(&self, slot: u8) {
@@ -699,16 +467,6 @@ impl<H: Host> MsgMgr<H> {
         });
         if !known {
             return;
-        }
-        {
-            let _g = self.x_lock.lock();
-            loop {
-                let t = self.with_x(|x| x.xfers.get_mut(&slot).and_then(|q| q.pop_front()));
-                let Some(t) = t else { break };
-                self.host.file_close(t.file);
-                self.host.file_free(t.file);
-            }
-            self.with_x(|x| x.xfers.remove(&slot));
         }
         self.host.reset_client_connection(slot);
     }

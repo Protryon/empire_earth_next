@@ -7,7 +7,7 @@ time) and the command; a slot whose process is gone is stale and is taken over. 
 other slot's resources (fixture_game.py, lan_game.py, game_session.py read EE_HARNESS_SLOT or --slot):
 
   - the single-instance mutex: EE_TEST_INSTANCE=s<K> (s<K>-host / s<K>-joiner for lan_game.py);
-  - the TCP protocol's ports 33334/33335 and the WON lobby's ports (LAN broadcast 8585, lobby 8888): moved by
+  - the game's port 33334 and the WON lobby's ports (LAN broadcast 8585, lobby 8888): moved by
     port_offset(K) = 16 * (K + 1) through EE_TEST_PORT_OFFSET (the game reads it under EE_TEST_UI); the legacy harness
     uses --instance K + 1 (exe_boot.c --port-offset, the same 16 * (K + 1)); offset 0 stays for unslotted runs;
   - the stage build/fixture_game/stage-s<K> and evidence directories named ...-s<K>.

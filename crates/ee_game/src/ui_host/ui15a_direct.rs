@@ -20,7 +20,7 @@ use crate::commands::game_actions::ActionKind;
 use crate::editor::es_direct;
 use crate::gamecpp::global_objects::{self as gobj};
 use crate::gamecpp::map::tile_height;
-use crate::gamecpp::{cheats, net, options, persist_save, records as r, server_direct, startup, wstr};
+use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct, startup, wstr};
 use crate::hud::main_form_ffi;
 use crate::menu::form_managers::with_sci;
 use crate::preload_media;
@@ -194,26 +194,6 @@ pub(crate) fn load_sound(file: EeScreensShimText, sample: EeScreensShimULongOut,
 /// `EEDeleteCommunications(gCommunications)`.
 pub(crate) fn delete_communications() {
     crate::gamecpp::comm_delete(false);
-}
-
-/// `static_cast<EEServer*>(gCommunications)->ResetXfer()`.
-pub(crate) fn server_reset_xfer() {
-    if let Some(s) = net::global().server {
-        // (a freed server has no transfer to reset)
-        s.reset_xfer().ok();
-    }
-}
-
-/// `static_cast<NESynchronousServer*>(gCommunications)->XferFileToClient(*lobby_file, lobby_header->mChecksum, send_to, *id, false)`.
-pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
-    let Some(sv) = net::global().server else { return };
-    let save = fs_direct::with_lobby_save(|header, file| (file, header.read(|f| f.mChecksum)));
-    let Some((file, checksum)) = save else { return };
-    let send_to = crate::gamecpp::session_objs::current_send_to_slot(slot);
-    // (a slot that takes no transfer leaves the id as it was)
-    if let Ok(out_id) = sv.xfer_file_to_client(file, checksum, send_to) {
-        *id.0 = out_id;
-    }
 }
 
 /// `static_cast<EEAction*>(new EEAUserPauseGame)`.

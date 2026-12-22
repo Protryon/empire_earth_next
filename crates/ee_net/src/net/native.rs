@@ -147,7 +147,6 @@ pub fn thread_new(body: ThreadBody) -> Option<Thread> {
 mod tests {
     #[test]
     fn every_thread_kind_has_its_entry() {
-        assert_eq!(crate::net::server::THREAD_SV_XFER, 9);
         assert_eq!(crate::net::server::THREAD_SV_PLAYBACK, 6);
     }
 }
