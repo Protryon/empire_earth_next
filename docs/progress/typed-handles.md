@@ -112,9 +112,9 @@ To repeat a comparison, use `tools/sim_oracle.py run` with `--exe`, `--seeds 2` 
 
 ```
 git grep -nP '\*(mut|const) ' <commit> -- 'crates/ee_game/src/*.rs'
-git grep -nP '(as_ptr\(|from_ref\(|from_mut\(|as \*const).*as usize|(Arc|Rc)::as_ptr\(' <commit> -- 'crates/ee_game/src/*.rs'
+git grep -nP '(as_ptr\(|from_ref\(|from_mut\(|as \*const).*as usize|\b(Arc|Rc)::as_ptr\(' <commit> -- 'crates/ee_game/src/*.rs'
 git grep -nP '^\s*(pub(\(\w+\))? )?type \w+ = usize;' <commit> -- 'crates/ee_game/src/*.rs'
-git grep -nP '(:\s*|-> |<|as )P' <commit> -- crates/ee_game/src/gamecpp
+git grep -nP '(:\s*|-> |<|\bas )P\b' <commit> -- crates/ee_game/src/gamecpp
 ```
 
 The line left in `ee_sim` is `open` in `ai/lua_host.rs`. It holds the identities Lua gives its tables (`lua_topointer`), to stop at a table that contains itself. The values are compared and never followed.
