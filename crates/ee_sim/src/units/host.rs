@@ -980,11 +980,11 @@ pub mod game {
             let player = crate::ids::PlayerHandle::from_u64(player.raw())?;
             let (group, resource) =
                 go::form_group(&mut GameGroups::for_owner(self.owner), player, selection, formation, sim_world)?;
-            if let Some(target) = resource {
+            if resource.is_some() {
                 crate::units::ag::spread_around_resource(
                     &mut AgGame { owner: self.owner, markers: self.markers },
                     group,
-                    target.raw_u64(),
+                    resource,
                     sim_world,
                 );
             }
@@ -1055,11 +1055,12 @@ pub mod game {
             sim_world: &mut crate::World,
         ) {
             if self.markers {
-                crate::units::ag_host::MarkerSource::Player { player: player.raw(), target, queue }.send(
-                    group.id(),
-                    command,
-                    sim_world,
-                );
+                crate::units::ag_host::MarkerSource::Player {
+                    player: crate::ids::PlayerHandle::from_u64(player.raw()),
+                    target,
+                    queue,
+                }
+                .send(group.id(), command, sim_world);
             }
         }
         fn acknowledge_unit(&mut self, player: PlayerRef, unit: u32, sim_world: &mut crate::World) {
@@ -1445,7 +1446,12 @@ pub mod game {
             crate::units::ag::split_calamity_casters(
                 &mut AgGame { owner: self.owner, markers: self.markers },
                 group.id(),
-                crate::units::ag::CastOrder { player: player.raw(), class: class.raw(), technology, target },
+                crate::units::ag::CastOrder {
+                    player: crate::ids::PlayerHandle::from_u64(player.raw()),
+                    class: class.raw(),
+                    technology,
+                    target,
+                },
                 sim_world,
             );
         }

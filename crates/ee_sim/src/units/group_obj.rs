@@ -1554,7 +1554,7 @@ impl<'a> RemovePass<'a> {
                 Scan { walk, groups, result } => {
                     use super::ag::Departure;
                     let (unit, call) = walk.next(world, groups)?;
-                    let unit = UnitHandle::from_u64(unit)?;
+                    let unit = UnitHandle::from_u64(unit.raw_u64())?;
                     // The walk can switch to the split group while scanning.
                     self.group = walk.group;
                     match call {
@@ -1837,7 +1837,11 @@ impl PlayerMutation for Arrange {
         };
         let slots = formations::place_at_in(world, center, group, yaw)
             .into_iter()
-            .map(|s| Slot { position: s.position, unit: world.units().handle_of_opt(s.unit), heading: s.heading })
+            .map(|s| Slot {
+                position: s.position,
+                unit: s.unit.and_then(|id| world.units().key_of(id)),
+                heading: s.heading,
+            })
             .collect();
         let active = world.groups().get(group).expect("live group");
         let members = active
@@ -1847,7 +1851,7 @@ impl PlayerMutation for Arrange {
                 let view = crate::world::UnitView::from_world_handle(world, unit).expect("live group member");
                 let class = view.class_in(world);
                 FormationMember {
-                    unit: unit.raw_u64(),
+                    unit,
                     location: view.complex_unit_in(world).map_or([0.0; 3], |x| x.location()),
                     position: super::unit_geom::position(&view),
                     max_velocity: class.map_or(0.0, |c| c.unit_class().fields.mMaxVelocity),
@@ -3152,7 +3156,7 @@ impl AdmissionPass<'_> {
             }
             Self::Split { groups, unit, route } => {
                 let parent = groups.parent;
-                let split = groups.destination(world, unit.raw_u64(), route)?;
+                let split = groups.destination(world, unit, route)?;
                 let (group, pending) = join_split(world, (parent, *split), unit);
                 *split = Some(group);
                 return Some((group, unit, pending?));
@@ -4579,7 +4583,7 @@ fn placement_tracks_each_member_and_keeps_the_virtual_position_separate() {
         .apply_in(&mut w)
         .unwrap();
     assert_eq!(layout.slots.len(), 3);
-    assert_eq!(layout.members.iter().map(|m| m.unit).collect::<Vec<_>>(), [c, s, c]);
+    assert_eq!(layout.members.iter().map(|m| m.unit).collect::<Vec<_>>(), UnitHandle::known([c, s, c]));
     assert_eq!(layout.members[0].position[0], 6.25);
     assert_eq!(layout.members[1].position, [3.5, 4.5, 0.0]);
     assert_eq!(layout.members[1].location[0], 6.25);

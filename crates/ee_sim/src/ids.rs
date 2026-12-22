@@ -272,6 +272,14 @@ define_generational_id! {
     GhostId;
 }
 
+/// The number alone, for the logs of the tests' hosts.
+#[cfg(test)]
+impl fmt::Display for UnitHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.raw().fmt(f)
+    }
+}
+
 impl UnitHandle {
     /// The handles of units a test made, none of them 0.
     #[cfg(test)]

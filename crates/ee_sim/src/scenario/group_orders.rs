@@ -622,7 +622,7 @@ impl GroupOrders for crate::scenario::host::EeScenarioHost<'_> {
     fn group_attack(&mut self, target: u32, sim_world: &mut crate::World) {
         let state = self.ctx.run_state_mut().expect("effect run");
         let (unit, [x, y]) = target_tile(self.scene, target, sim_world).unwrap_or_default();
-        ag::GroupAction::AroundUnit { target: unit, tile: [x, y] }.apply(
+        ag::GroupAction::AroundUnit { target: UnitHandle::from_u64(unit), tile: [x, y] }.apply(
             self.scene.owner(),
             state.task_group(),
             sim_world,
