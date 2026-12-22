@@ -12,7 +12,11 @@ const TABLES: [&str; 3] = ["epochs", "dbobjects", "dbtechtree"];
 
 /// The ids of those tables' rows, by table and number.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Rows(BTreeMap<String, BTreeMap<i64, String>>);
+pub struct Rows {
+    /// The mods the simulation ran with, `Id Version` each.
+    pub mods: Vec<String>,
+    tables: BTreeMap<String, BTreeMap<i64, String>>,
+}
 
 impl Rows {
     /// The rows of the loaded tables.
@@ -26,13 +30,13 @@ impl Rows {
 
     fn insert(&mut self, table: &str, index: &Index) {
         let ids = index.ids.iter().map(|(number, id)| (*number, String::from_utf8_lossy(id).into_owned()));
-        self.0.insert(table.to_string(), ids.collect());
+        self.tables.insert(table.to_string(), ids.collect());
     }
 
-    /// One line a row, under its table's name: `dbobjects`, then ` 32 citizen`.
+    /// The mods (`+Id Version`), then one line a row under its table's name: `dbobjects`, then ` 32 citizen`.
     pub fn to_text(&self) -> String {
-        let mut text = String::new();
-        for (table, rows) in &self.0 {
+        let mut text: String = self.mods.iter().map(|name| format!("+{name}\n")).collect();
+        for (table, rows) in &self.tables {
             text += &format!("{table}\n");
             for (number, id) in rows {
                 text += &format!(" {number} {id}\n");
@@ -48,9 +52,11 @@ impl Rows {
         for line in text.lines() {
             if let Some(row) = line.strip_prefix(' ') {
                 let (number, id) = row.split_once(' ')?;
-                rows.0.get_mut(table?)?.insert(number.parse().ok()?, id.to_string());
+                rows.tables.get_mut(table?)?.insert(number.parse().ok()?, id.to_string());
+            } else if let Some(name) = line.strip_prefix('+') {
+                rows.mods.push(name.to_string());
             } else {
-                rows.0.insert(line.to_string(), BTreeMap::new());
+                rows.tables.insert(line.to_string(), BTreeMap::new());
                 table = Some(line);
             }
         }
@@ -60,8 +66,8 @@ impl Rows {
     /// The ids of a file's rows that have another number in the tables `now`, or are not there. Rows the tables have
     /// besides are no obstacle.
     pub fn misplaced<'a>(&'a self, now: &Self) -> Vec<&'a str> {
-        let rows = self.0.iter().flat_map(|(table, rows)| {
-            let there = now.0.get(table);
+        let rows = self.tables.iter().flat_map(|(table, rows)| {
+            let there = now.tables.get(table);
             rows.iter().filter(move |(number, id)| there.and_then(|there| there.get(*number)) != Some(*id))
         });
         rows.map(|(_, id)| &id[..]).collect()
@@ -74,7 +80,8 @@ mod tests {
 
     fn rows(tables: &[(&str, &[(i64, &str)])]) -> Rows {
         let ids = |rows: &[(i64, &str)]| rows.iter().map(|(number, id)| (*number, id.to_string())).collect();
-        Rows(tables.iter().map(|(table, rows)| (table.to_string(), ids(rows))).collect())
+        let tables = tables.iter().map(|(table, rows)| (table.to_string(), ids(rows))).collect();
+        Rows { mods: Vec::new(), tables }
     }
 
     #[test]
@@ -83,10 +90,12 @@ mod tests {
         let read =
             move |name: &str| ["csv", "yaml"].iter().find_map(|e| std::fs::read(db.join(format!("{name}.{e}"))).ok());
         let own = Rows::of(&mut Content::new(Box::new(read))).unwrap_or_else(|e| panic!("{:?}", e.text));
-        assert_eq!(own.0["epochs"][&14], "space_age");
-        assert_eq!(own.0["dbobjects"][&32], "citizen");
+        assert_eq!(own.tables["epochs"][&14], "space_age");
+        assert_eq!(own.tables["dbobjects"][&32], "citizen");
         assert_eq!(Rows::from_text(&own.to_text()), Some(own.clone()));
         assert!(own.misplaced(&own).is_empty());
+        let modded = Rows { mods: vec!["extended.ages 0.3".into(), "other".into()], ..own.clone() };
+        assert_eq!(Rows::from_text(&modded.to_text()), Some(modded));
     }
 
     #[test]

@@ -107,11 +107,16 @@ const DX_FILE: &CStr = c"C:\\EEX\\Empire Earth\\Database\\EEDataTextFile.cpp";
 /// The verification's line (the C++ case's `__LINE__`).
 const DX_LINE: u32 = 96;
 
-/// The content's reader: a table's text through the current path and folder.
+/// The content's reader: a table's text as the mods left it, else the game's own.
 fn read_text_table(table: &str) -> Option<Vec<u8>> {
+    crate::mods::table(table).or_else(|| read_own_table(&TEXT_DIRECTORY.with_borrow(Clone::clone), table))
+}
+
+/// A table's text through the current path, in `directory`, without the mods.
+pub(crate) fn read_own_table(directory: &[u8], table: &str) -> Option<Vec<u8>> {
     let table = table.as_bytes();
     let extension = text_extension(table)?;
-    let mut name = TEXT_DIRECTORY.with_borrow(Clone::clone);
+    let mut name = directory.to_vec();
     name.extend_from_slice(table);
     name.extend_from_slice(extension.as_bytes());
     let found = super::startup::with_data_path(|path| path.find_owned(&name))?.ok()?;
@@ -239,7 +244,9 @@ pub(crate) fn eras() -> ee_data::era::Eras {
 
 /// The rows whose numbers saved games and scenarios hold.
 pub(crate) fn saved_rows() -> ee_data::saved_rows::Rows {
-    with_content(br"db\", |content| ee_data::saved_rows::Rows::of(content).unwrap_or_default())
+    let mut rows = with_content(br"db\", |content| ee_data::saved_rows::Rows::of(content).unwrap_or_default());
+    rows.mods.clone_from(&crate::mods::active().simulation);
+    rows
 }
 
 /// Both tables have now been compiled on this thread. Use the same Content
@@ -289,6 +296,18 @@ pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Resul
     };
     dump_content(&stem, &data);
     Ok(data)
+}
+
+/// Tells the player which mods are on and do not run: the game goes on without them.
+pub(crate) fn report_mod_problems(sim_world: &mut ee_sim::World) {
+    let mods = crate::mods::active();
+    if !mods.simulation.is_empty() {
+        ee_base::error::debug_out(format!("mods: {}\n", mods.simulation.join(", ")).as_bytes());
+    }
+    if !mods.problems.is_empty() {
+        let text = mods.problems.join("\n");
+        super::message_show(c"Empire Earth: mods", &c_text(text.as_bytes()), DX_MESSAGE_ERROR, sim_world);
+    }
 }
 
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through

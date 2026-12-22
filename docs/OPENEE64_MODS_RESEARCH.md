@@ -18,7 +18,7 @@ commits behind it, and file references below are to `rust`. Related: [MODDING_PL
   version that runs them needs no hooks in the simulation, except what traits need.
 - **Out of reach or not wanted:** native modules and function overrides, joining retail games, `ee.ui` as it stands.
 - **Epochs were positions** in our code and the AIs' scripts, which a mod that adds one broke. They go by id now
-  (section 5.1); saves and scenarios do not yet.
+  (section 5.1).
 
 ## 2. What the framework is
 
@@ -67,7 +67,7 @@ runs, and that the rows, fields, epochs and string keys it names exist.
 **Since then, with `ee_mods` itself (stage 1):** all four run, and their merged tables compile to the rows the scripts
 left and load with the rules documents. `--skip-unsupported` was on: Extended Ages and Extra Animals need nothing it
 skips, NeoEE skips `ee.store` and `ee.on`, Civilization Units its civilizations and traits. Extended Ages gives 17
-epochs, two of them in the middle. None of this was played: the game does not load mods yet.
+epochs, two of them in the middle.
 
 ## 4. Proposed design
 
@@ -110,8 +110,8 @@ Each stage is useful alone. Stop after any of them.
 | Stage | Delivers | Runs | Done when |
 |---|---|---|---|
 | 1 (done) | `ee_mods`: `mod.ini`, order, table scripts, epochs, texts; a command-line tool, no game | Extended Ages, Extra Animals, NeoEE's tables (offline) | Merged tables compile; every table written again gives the same bytes |
-| 2a | Epochs by id in the code, the data and the AIs' scripts (5.1) | - | No behaviour changes without mods; an AI game with an epoch added at the front plays like one without |
-| 2b | Stage 1 in the game; a hash of the merged data in the join check; the mod list in saves | Extended Ages | Gates pass with no mods; EE-SIM is reproducible with the mod; a LAN join with other mods is refused |
+| 2a (done) | Epochs by id in the code, the data and the AIs' scripts (5.1) | - | No behaviour changes without mods; an AI game with an epoch added at the front plays like one without |
+| 2b (done) | Stage 1 in the game; a hash of the merged data in the join check; the mod list in saves | Extended Ages | Gates pass with no mods; EE-SIM is reproducible with the mod; a LAN join with other mods is refused |
 | 3 | Media overlay and import | Extra Animals | The new animals appear in the editor and behave |
 | 4 | Tags, traits, upgrade lines, added civilizations | Civilization Units | Units are replaced, also after save and load |
 | 5 | The 31 simulation events and `ee.properties` | Script mods | The same seed gives the same trace on Windows, Linux and macOS |
@@ -129,7 +129,8 @@ place in the loaded list, so no rule may compare it with a fixed one:
   place, for the next epoch, the last one and lists with an entry an epoch (`view.epoch_count`).
 - **`mEpoch` in `dbobjects.csv`** names the unit's own epoch, or `none`. It named the epoch after until 2026-12-22.
 - **`dbmusic`'s 14 flags** are not read; the songs come from `epochs.yaml`'s `music` lists.
-- **Saves and scenarios** still hold an epoch's number. They need an id table before mods load (the next step).
+- **Saves and scenarios** hold numbers, and the id of each (`ee_data::saved_rows`, save version 294): one that names a
+  row the game lacks, or has at another number, is refused.
 
 Units and technologies the code names are in one list, `ee_data::known`, checked against the tables at load.
 

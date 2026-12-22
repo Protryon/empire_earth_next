@@ -295,7 +295,7 @@ fn executable_directory() -> io::Result<PathBuf> {
 }
 
 /// The data root as a native path: `EE_DATA_ROOT` when set (POSIX: made canonical), else the executable's directory.
-pub(crate) fn native_data_root() -> io::Result<PathBuf> {
+pub fn native_data_root() -> io::Result<PathBuf> {
     match super::sim::data_root_override() {
         Some(env) if !env.is_empty() => {
             let env = PathBuf::from(env);

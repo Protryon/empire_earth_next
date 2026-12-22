@@ -175,7 +175,7 @@ impl BuildIdentity {
 
 /// EEInitializeNetwork: the network engine started (with the game's tokio runtime handle) and its message types
 /// registered, then the lobby checksum (the build's commit, the db tables, the unit AI scripts, the models, the
-/// computer players' AIs and the archives' timestamps), its low 13 bits appended to the game version. The executable
+/// computer players' AIs, the mods and the archives' timestamps), its low 13 bits appended to the game version. The executable
 /// is not summed. The session keeps the result (`WorldCell::build_identity`).
 pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandle, cell: &crate::sim_world::WorldCell) {
     let result = i64::from(ee_net::net::ffi_protocol::initialize_with_runtime(net_handle));
@@ -197,6 +197,8 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
     // port: the computer players' AIs (Data\ai: the manifest ais.json and every Lua script), so a joiner whose AI
     // folder differs from the host's is refused like any other data mismatch (kConnectionBadChecksum)
     checksum = checksum.wrapping_add(crate::cp_engine::ee_cp_engine_folder_hash());
+    // the mods the simulation depends on and what they made of the tables (0 without mods)
+    checksum = checksum.wrapping_add(crate::mods::active().checksum);
     let mut timestamp: i32 = 0;
     super::startup::with_data_path(|path| {
         for i in 0..path.archive_count() {
@@ -215,7 +217,8 @@ pub fn ee_gamecpp_entry_initialize_network(net_handle: ee_net::runtime::NetHandl
 /// the LAN compares (the commit, the db, the AI scripts, the models), as eight hex digits.
 pub fn lobby_identity(build: &BuildIdentity) -> ee_lobby_api::Identity {
     let checksum = build.checksum;
-    ee_lobby_api::Identity { build: ENTRY_COMMIT.to_owned(), data: format!("{checksum:08x}"), mods: None }
+    let mods = Some(crate::mods::active().checksum).filter(|&sum| sum != 0).map(|sum| format!("{sum:08x}"));
+    ee_lobby_api::Identity { build: ENTRY_COMMIT.to_owned(), data: format!("{checksum:08x}"), mods }
 }
 
 /// A command line's command: the first argument token (lowered) starts with it (EEIsCommand).

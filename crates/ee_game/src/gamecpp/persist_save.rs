@@ -700,7 +700,8 @@ pub(crate) fn check_saved_options(saved: Roster, current: Roster, mut all_found:
 #[derive(Clone, Debug, Eq, PartialEq)]
 enum SaveError {
     Open,
-    /// The rows the file names that this game does not have, or has at another number.
+    /// The mods the file was made with that do not run now; without any, the rows it names that this game does not
+    /// have, or has at another number.
     OtherContent(Vec<String>),
     Incompatible,
     InvalidTag,
@@ -770,7 +771,10 @@ fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), Save
     }
     let misplaced = misplaced_rows(&header, sim_world);
     if !misplaced.is_empty() {
-        return Err(SaveError::OtherContent(misplaced));
+        let running = &sim_world.tech().rows().mods;
+        let mods: Vec<String> =
+            header.read(|f| f.mRows.mods.iter().filter(|m| !running.contains(m)).cloned().collect());
+        return Err(SaveError::OtherContent(if mods.is_empty() { misplaced } else { mods }));
     }
     let tags = header.tags();
     validate_tags(&tags)?;
@@ -1213,7 +1217,6 @@ mod tests {
     #[test]
     fn a_file_with_rows_the_game_lacks_names_them() {
         use super::super::persist_parts::{load_save_header, save_header, Header};
-        use ee_base::fs::FsFile;
         let rows = |text| ee_data::saved_rows::Rows::from_text(text).unwrap();
         let mut world = ee_sim::World::new();
         world.tech_mut().set_rows(rows("dbobjects\n 32 citizen\n 900 bear\n"));
