@@ -149,9 +149,9 @@ impl Pixels {
                 let cx =
                     (((x as f32 + 0.5) * (1.0 / 128.0)) * cell_extent).floor().clamp(0.0, (SIDE - 1) as f32) as usize;
                 let t565 = terrain[y * 128 + x];
-                let tr = (((t565 >> 11) & 0x1f) as u32 * 255 / 31) as u32;
-                let tg = (((t565 >> 5) & 0x3f) as u32 * 255 / 63) as u32;
-                let tb = ((t565 & 0x1f) as u32 * 255 / 31) as u32;
+                let tr = ((t565 >> 11) & 0x1f) as u32 * 255 / 31;
+                let tg = ((t565 >> 5) & 0x3f) as u32 * 255 / 63;
+                let tb = (t565 & 0x1f) as u32 * 255 / 31;
 
                 let cell = self.cells[cx * SIDE as usize + cy];
                 let ca = ((cell >> 12) & 0xf) as u32 * 17;

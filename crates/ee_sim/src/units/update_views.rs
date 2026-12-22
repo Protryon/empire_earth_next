@@ -195,7 +195,7 @@ impl PendingStore {
         // An attempted store was recorded even if an earlier callback removed
         // its unit or class. Avoid reacquiring World just for that fallback.
         if let Some((code, a, b)) = note {
-            let mut notes = world.shared.recording.unit_notes();
+            let mut notes = world.unit_notes();
             if code >= ActionNote::ReleaseHealEffect as i32 {
                 notes.action(code, a, b);
             } else {
@@ -261,7 +261,7 @@ mod tests {
 
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(47);
-        world.shared.recording.unit_notes().action_begin(47);
+        world.unit_notes().action_begin(47);
         for (edit, code, a, b) in [
             (UnitStore::LastHitPoints, 20, 0, 1),
             (UnitStore::WorkTimer(-3), ActionNote::SetWorkTimer as i32, -3, 0),
@@ -291,7 +291,7 @@ mod tests {
             Some((ActionNote::ResetHealSearch as i32, 0, 0)),
         );
         expected.action(ActionNote::ResetHealSearch as i32, 0, 0);
-        let mut actual = world.shared.recording.unit_notes();
+        let mut actual = world.unit_notes();
         actual.action_end();
         actual.update_commit(47);
         expected.action_end();
@@ -453,18 +453,17 @@ mod tests {
             world.units_mut().register_saved_id(SavedUnitId::new(77), id);
             world.unit_ids.register(77, handle as usize);
             world.shared.recording.attach(std::io::sink(), &[]).unwrap();
-            let recording = world.shared.recording.clone();
-            (Owner(std::sync::Mutex::new(world)), recording, id, handle, class_handle)
+            (Owner(std::sync::Mutex::new(world)), id, handle, class_handle)
         };
 
-        let (first, rec_a, id_a, handle_a, class_a) = setup(12, 3.5, 40);
-        let (second, rec_b, id_b, handle_b, class_b) = setup(99, 8.25, 85);
+        let (first, id_a, handle_a, class_a) = setup(12, 3.5, 40);
+        let (second, id_b, handle_b, class_b) = setup(99, 8.25, 85);
         assert_eq!(id_a, id_b);
         let owner_a: &dyn GameWorld = &first;
         let owner_b: &dyn GameWorld = &second;
 
-        rec_a.unit_notes().action_begin(77);
-        rec_b.unit_notes().action_begin(77);
+        owner_a.inspect(|world| world.unit_notes().action_begin(77));
+        owner_b.inspect(|world| world.unit_notes().action_begin(77));
 
         // Interleave commits across both owners, including cross-world commits while borrowing `first`.
         owner_a.inspect(|w_a| {
@@ -543,18 +542,18 @@ mod tests {
         expected_b.action_end();
         expected_b.update_commit(77);
 
-        let digest_a = {
-            let mut notes = rec_a.unit_notes();
+        let digest_a = owner_a.inspect(|world| {
+            let mut notes = world.unit_notes();
             notes.action_end();
             notes.update_commit(77);
             notes.commit(5)
-        };
-        let digest_b = {
-            let mut notes = rec_b.unit_notes();
+        });
+        let digest_b = owner_b.inspect(|world| {
+            let mut notes = world.unit_notes();
             notes.action_end();
             notes.update_commit(77);
             notes.commit(5)
-        };
+        });
         assert_eq!(digest_a, expected_a.commit(5));
         assert_eq!(digest_b, expected_b.commit(5));
         assert_ne!(digest_a, digest_b);
@@ -597,18 +596,17 @@ mod tests {
             unit.complex.mIsCommandable = true;
             let (id, handle) = world.units_mut().insert(unit, true);
             world.shared.recording.attach(std::io::sink(), &[]).unwrap();
-            let rec = world.shared.recording.clone();
-            (StandaloneOwner(std::sync::Mutex::new(world)), rec, id, handle, class_handle)
+            (StandaloneOwner(std::sync::Mutex::new(world)), id, handle, class_handle)
         };
 
-        let (first, rec_a, id_a, handle_a, class_a) = build((120, 4.5), (15, 7.0));
-        let (second, rec_b, id_b, handle_b, class_b) = build((340, 9.25), (42, 13.0));
+        let (first, id_a, handle_a, class_a) = build((120, 4.5), (15, 7.0));
+        let (second, id_b, handle_b, class_b) = build((340, 9.25), (42, 13.0));
         assert_eq!(id_a, id_b);
         let owner_a: &dyn GameWorld = &first;
         let owner_b: &dyn GameWorld = &second;
 
-        rec_a.unit_notes().action_begin(101);
-        rec_b.unit_notes().action_begin(101);
+        owner_a.inspect(|world| world.unit_notes().action_begin(101));
+        owner_b.inspect(|world| world.unit_notes().action_begin(101));
 
         // One action phase can resolve several consecutive writes without
         // releasing its owner's borrow between capture notes.
@@ -678,18 +676,18 @@ mod tests {
         expected_b.action_end();
         expected_b.update_commit(101);
 
-        let digest_a = {
-            let mut notes = rec_a.unit_notes();
+        let digest_a = owner_a.inspect(|world| {
+            let mut notes = world.unit_notes();
             notes.action_end();
             notes.update_commit(101);
             notes.commit(3)
-        };
-        let digest_b = {
-            let mut notes = rec_b.unit_notes();
+        });
+        let digest_b = owner_b.inspect(|world| {
+            let mut notes = world.unit_notes();
             notes.action_end();
             notes.update_commit(101);
             notes.commit(3)
-        };
+        });
         assert_eq!(digest_a, expected_a.commit(3));
         assert_eq!(digest_b, expected_b.commit(3));
         assert_ne!(digest_a, digest_b);

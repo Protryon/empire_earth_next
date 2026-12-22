@@ -80,15 +80,20 @@ impl<'w> Target<'w> {
     #[cfg(not(test))]
     pub(super) fn inspect_class<R>(
         &self,
-        f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
+        f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>) -> Option<R>,
     ) -> Option<R> {
         let unit = self.view()?;
         if !unit.is_complex() {
             return None;
         }
         let class = unit.class_in(self.world)?;
-        let host = ClassView::from_world_handle(self.world, self.dispatch);
-        f(self.world, unit, class, host)
+        f(self.world, unit, class)
+    }
+
+    /// The dispatching class for a unit that has a class of its own.
+    #[cfg(not(test))]
+    pub(super) fn inspect_dispatch<R>(&self, f: impl FnOnce(ClassView<'_>) -> R) -> Option<R> {
+        self.inspect_class(|world, _, _| ClassView::from_world_handle(world, self.dispatch).map(f))
     }
 
     /// Actions without an explicit dispatch class use the unit's current
@@ -221,7 +226,7 @@ pub(crate) struct ActionQueries<'a> {
 #[cfg(not(test))]
 impl Target<'_> {
     pub(super) fn animation(&self) -> u32 {
-        self.inspect_class(|_, u, _, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
+        self.inspect_class(|_, u, _| Some(u.complex_fields().mAnimation)).unwrap_or_default()
     }
     pub(super) fn outside_attack_animation(&self) -> bool {
         self.animation() != super::uc_anim::UnitGraphic::attack_set(self.world, self.unit())
@@ -230,20 +235,16 @@ impl Target<'_> {
         self.unit().and_then(|unit| super::pm_host::swim_state(self.world, unit)).unwrap_or(false)
     }
     pub(crate) fn aircraft_carrier(&self) -> bool {
-        self.inspect_class(|_, _, class, _| Some(class.ai_kind() == 0xf)).unwrap_or_default()
+        self.inspect_class(|_, _, class| Some(class.ai_kind() == 0xf)).unwrap_or_default()
     }
     pub(super) fn can_idle_armed(&self) -> bool {
-        self.inspect_class(|_, _, _, host| {
-            let host = host?;
-            Some(!host.land_building() || host.unit_class().fields.mAttack > 0)
-        })
-        .unwrap_or(true)
+        self.inspect_dispatch(|host| !host.land_building() || host.unit_class().fields.mAttack > 0).unwrap_or(true)
     }
     pub(super) fn world_clearing(&self) -> bool {
-        self.inspect_class(|w, _, _, _| Some(WorldView::from_world(w)?.clearing())).unwrap_or_default()
+        self.inspect_class(|w, _, _| Some(WorldView::from_world(w)?.clearing())).unwrap_or_default()
     }
     pub(super) fn is_human(&self) -> bool {
-        self.inspect_class(|w, u, _, _| {
+        self.inspect_class(|w, u, _| {
             Some(u.player_in(w)?.player().kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
         })
         .unwrap_or_default()
@@ -267,7 +268,7 @@ impl ActionQueries<'_> {
     }
     fn inspect<R>(
         &self,
-        f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>, Option<ClassView<'_>>) -> Option<R>,
+        f: impl FnOnce(&crate::World, UnitView<'_>, ClassView<'_>) -> Option<R>,
         sim_world: &crate::World,
     ) -> Option<R> {
         self.inspect_target(|target| target.inspect_class(f), sim_world)
@@ -282,15 +283,16 @@ impl ActionQueries<'_> {
         apply(super::step::UnitStep::for_tick(sim_world, self.unit))
     }
     pub(crate) fn is_wall(&self, sim_world: &crate::World) -> bool {
-        self.inspect(|_, _, class, _| Some(class.wall()), sim_world).unwrap_or_default()
+        self.inspect(|_, _, class| Some(class.wall()), sim_world).unwrap_or_default()
     }
     pub(crate) fn rotting_time(&self, sim_world: &crate::World) -> i32 {
-        self.inspect(|_, _, _, host| Some(host?.unit_class().fields.mRottingTime), sim_world).unwrap_or_default()
+        self.inspect_target(|target| target.inspect_dispatch(|host| host.unit_class().fields.mRottingTime), sim_world)
+            .unwrap_or_default()
     }
     pub(crate) fn path_attempts_exceeded(&self, sim_world: &mut crate::World) -> bool {
         let Some((attempts, call)) = self.inspect_target(
             |target| {
-                target.inspect_class(|w, u, _, _| {
+                target.inspect_class(|w, u, _| {
                     let goal = crate::units::goal_obj::GoalLink::read(w, u.goal_id());
                     let call = goal.prepare(crate::units::rust_goal::GoalAction::MaxPathAttempts);
                     Some((goal.record.map_or(0, |g| g.path_attempts), call))
@@ -303,15 +305,15 @@ impl ActionQueries<'_> {
         attempts as u32 > call.invoke_in(self.owner, (0, 0), sim_world) as i32 as u32
     }
     pub(crate) fn no_heading(&self, sim_world: &crate::World) -> bool {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mInitialContactHeading == -10000.0), sim_world)
+        self.inspect(|_, u, _| Some(u.complex_fields().mInitialContactHeading == -10000.0), sim_world)
             .unwrap_or_default()
     }
     pub(crate) fn build_queue_empty(&self, sim_world: &crate::World) -> bool {
-        self.inspect(|_, u, _, _| Some(u.complex_fields().mCitizenBuildQueue.is_empty()), sim_world).unwrap_or_default()
+        self.inspect(|_, u, _| Some(u.complex_fields().mCitizenBuildQueue.is_empty()), sim_world).unwrap_or_default()
     }
     pub(crate) fn carrier_traffic(&self, require_clearance: bool, sim_world: &crate::World) -> bool {
         self.inspect(
-            |_, u, class, _| {
+            |_, u, class| {
                 Some(
                     matches!(class.unit_class().fields.mAirTrafficType, 2 | 4)
                         && (!require_clearance || u.complex_fields().mIsClearanceGranted),
@@ -339,7 +341,7 @@ impl ActionQueries<'_> {
     }
     pub(crate) fn pending_conversion_time(&self, sim_world: &crate::World) -> Option<i32> {
         self.inspect(
-            |world, u, _, _| Some((u.complex_fields().mConversionStartTime == 0).then(|| world.game_time_ms() as i32)),
+            |world, u, _| Some((u.complex_fields().mConversionStartTime == 0).then(|| world.game_time_ms() as i32)),
             sim_world,
         )
         .unwrap_or(Some(0))

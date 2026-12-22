@@ -195,18 +195,17 @@ impl Altitude {
 /// Keep the heading and jitter UUTL records in order around the draw.
 fn heading(
     owner: &dyn GameWorld,
-    recording: &crate::app::capture::Recording,
     wait: PendingDraw,
     from: [f32; 3],
     to: [f32; 3],
     sim_world: &mut crate::World,
 ) -> Option<f32> {
-    use super::uu_note::{Note, Session};
-    let angle = super::uu_note::heading_between(recording, from, to);
-    let note = Note::for_session(48, Some(Session::borrowed(recording)));
+    let angle = super::uu_note::heading_between(sim_world, from, to);
+    let note = super::uu_note::Note::begin(sim_world, 48);
     note.f(angle).f(-20.).f(20.);
+    let note = note.pause();
     let angle = super::uu::jitter(owner, wait, angle, -20., 20., sim_world)?;
-    note.f(angle);
+    note.resume(sim_world).f(angle);
     Some(angle)
 }
 
@@ -219,7 +218,7 @@ pub fn random_point_ahead_in(
     sim_world: &mut crate::World,
 ) -> bool {
     *out = [0.; 2];
-    let Some((goal, position, tile, recording, wait)) = crate::units::unit_geom::geometry_for(
+    let Some((goal, position, tile, wait)) = crate::units::unit_geom::geometry_for(
         owner,
         unit,
         |world, u| {
@@ -228,20 +227,14 @@ pub fn random_point_ahead_in(
                 .prepare(Some(handle), super::rust_goal::GoalAction::Location)
                 .2;
             let (x, y) = u.tile_xy();
-            Some((
-                goal,
-                crate::units::unit_geom::position(u),
-                (x as i32, y as i32),
-                world.shared.recording.clone(),
-                world.defer_gameplay_draw(),
-            ))
+            Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.defer_gameplay_draw()))
         },
         sim_world,
     ) else {
         return false;
     };
     let location = goal.point_for_owner(owner, [0.; 3], sim_world);
-    let Some(angle) = heading(owner, &recording, wait, location, position, sim_world) else { return false };
+    let Some(angle) = heading(owner, wait, location, position, sim_world) else { return false };
     let Some((found, point)) = Search::new(angle, position, tile).run(owner, sim_world) else { return false };
     *out = point;
     found

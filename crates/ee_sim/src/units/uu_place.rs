@@ -168,10 +168,8 @@ pub(super) fn naval_occupied([x, y]: [i32; 2], size: i32, mut count: impl FnMut(
 /// UUTL 1 encloses the entire smoothing walk, including every CBTL
 /// line. Close the note before publishing the adjusted waypoints.
 pub(super) fn adjust_naval_path(world: &crate::World, unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-    use super::uu_note::{Note, Session};
-    let session = Session::from_world(world);
-    let id = session.unit_id(world, unit);
-    let n = Note::for_session(1, Some(session));
+    let id = super::uu_note::noted_unit(world, unit);
+    let n = super::uu_note::Note::begin(world, 1);
     n.i(id).ps(path).i(i64::from(smooth));
     if smooth {
         let kept = naval_path(&mut super::uu_cases::View(world), unit, path);

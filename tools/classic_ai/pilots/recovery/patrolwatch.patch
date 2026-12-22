@@ -1,0 +1,50 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -708,4 +708,39 @@
+ end
+
++-- Let nearby idle land troops intercept an attacker at a building.
++-- Keep the normal response to a hit on a citizen independent.
++local function aid_building(memory, site, enemy, time)
++    if time < (memory.next_relief or 0) or not memory.cp or memory.cp.era < ERA.copper
++        or enemy.category ~= "soldier" or not enemy.player or enemy.player <= 0 or enemy.player == memory.me
++        or (memory.allies or {})[enemy.player] or enemy.inside or (enemy.hp or 0) <= 0 then return end
++    if require("lib.groups").over_share(400) then return end
++    memory.next_relief = time + 8000
++    local radius = remote_raid(memory, site) and HOME_RANGE or 16
++    local soldiers = soldiers_of(ai.units{category = "soldier", near = {site.x, site.y, radius}})
++    if #soldiers == 0 then return end
++    local protected = {}
++    if memory.army then
++        for _, g in ipairs(require("lib.groups").all(memory.army)) do
++            if g.mission == 2 or g.mission == 3 or g.task == "attack" or g.manual then
++                for _, id in ipairs(g.units) do protected[id] = true end
++            end
++        end
++    end
++    nearest_first(soldiers, enemy.x, enemy.y)
++    local ids = {}
++    for _, u in ipairs(soldiers) do
++        if not u.inside and not protected[u.id] and (u.action == "move" or u.action == "idle")
++            and ai.can_hurt(u.type, enemy.type) and ai.reach(u.x, u.y, enemy.x, enemy.y) then
++            ids[#ids + 1] = u.id
++            if #ids == DEFENDERS then break end
++        end
++    end
++    if #ids == 0 then return end
++    local code, _, n = "watch", nil, 0
++    print(string.format("classic_lua militia.relief id=%d class=%s pos=%d,%d attacker=%d enemy=%s"
++        .. " first=%d picked=%d sent=%d result=%s", site.id, site.type, site.x, site.y,
++        enemy.id, enemy.type, ids[1], #ids, n or 0, code))
++end
++
+ -- The micro step answers hits on citizens and fishing boats.
+ function M.on_events(memory, events, time)
+@@ -757,4 +792,7 @@
+             local v = ai.unit(e.unit)
+             local a = ai.unit(e.attacker)
++            if v and a and v.category == "building" and personality.militia then
++                aid_building(memory, v, a, time)
++            end
+             -- Keep the engine's four-second naval flight interval for
+             -- the script's own boats and land gatherer danger zones.

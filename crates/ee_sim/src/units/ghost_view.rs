@@ -122,7 +122,7 @@ mod live {
 
     impl GhostRecords for World {
         fn farm_slot(&self, tile: [i32; 2], direction: i32) -> [i32; 2] {
-            crate::units::uu_ffi::slot_tile(&self.shared.recording, tile, direction)
+            crate::units::uu_ffi::slot_tile(self, tile, direction)
         }
         fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]) {
             let (count, parts) = ghosts::parts::<N>(self, i);

@@ -117,7 +117,7 @@ impl ConstructionHost for Mock {
     ) -> Conversion {
         let plan = self.read_site(|site| ConversionPlan::read(site, unit, player_index), sim_world);
         let needs_draw = plan.needs_draw();
-        plan.begin(player_index, conversion, |upgrades| {
+        plan.begin(player_index, conversion, sim_world, |upgrades, _| {
             assert_eq!(needs_draw, upgrades.len() > 1);
             self.shuffled.push(upgrades.to_vec());
             upgrades.reverse();
@@ -195,10 +195,7 @@ impl SiteData for Mock {
         Some(AdaptationSource { purchases: self.purchases(self.placement(unit).player), power_count: 3, category: 5 })
     }
     fn utility_input(&self, unit: u64) -> UtilityInput {
-        UtilityInput {
-            session: crate::units::uu_note::Session::from_world(&self.world),
-            id: if unit == 0 { -2 } else { unit as i64 },
-        }
+        UtilityInput { id: if unit == 0 { -2 } else { unit as i64 } }
     }
     fn class_summary(&self, handle: Option<UnitClassHandle>) -> ClassSummary {
         self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
@@ -691,7 +688,6 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     world.class_mut(class).unwrap().fields.mDomains = 0;
     assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
     update.capture_result(&world, unit);
-    drop(update);
 
     // The nearest tile is already occupied by this unit. The pose still
     // changes, but no second movement or collision callbacks are needed.

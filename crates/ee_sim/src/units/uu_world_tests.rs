@@ -367,7 +367,11 @@ impl WorldSearch for World {
         self.position(unit)
     }
     fn wall_crew(&mut self, group: u64, _: &[u64]) -> WallCrew {
-        WallCrew { group, count: self.group.len() as i32, _note: None }
+        WallCrew {
+            group,
+            count: self.group.len() as i32,
+            note: crate::units::uu_note::Note::begin(&crate::World::new(), 73).pause(),
+        }
     }
     fn record_assignment(&mut self, unit: u64, piece: u64) {
         self.assignments.push((unit, piece));
@@ -397,7 +401,7 @@ impl WorldSearch for World {
 
 impl DepositReader for World {
     fn deposit_site(&mut self, container: u64, sim_world: &crate::World) -> DepositSite {
-        DepositSite { factor: 1.5, unit: self.unit(container, sim_world), stream: None }
+        DepositSite { factor: 1.5, unit: self.unit(container, sim_world) }
     }
     type Target = u64;
     fn last_resource(&mut self, unit: u64) -> (u64, u64) {
@@ -949,7 +953,7 @@ fn a_deposit_near_a_garrisoned_town_gains_its_bonus() {
     let deposit = deposit_load(&mut w, miner, town, load, sim_world);
     assert!(w.acts.is_empty());
     assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 10);
-    apply_deposit(&mut w, miner, town, deposit);
+    apply_deposit(&mut w, miner, town, deposit, sim_world);
     // 15 carried after the factor; levels 2 (settlement) and 2 (town centre): bonus 0.3, 15 * 1.3 = 19.5 -> 20
     assert_eq!(w.acts, vec!["effect 3", "resource 20 10 true 0.3", "statistic 9 20"]);
     assert_eq!(w.units[h_of(miner)].unit.mResourceAmount, 0);

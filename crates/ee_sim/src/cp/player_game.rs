@@ -428,7 +428,7 @@ fn group_resources_in(world: &mut crate::World, ctx: &EeCpPlaceCtx, rebuild: boo
     let recording = &ctx.session.recording;
     let event = pc::event_in(world, recording, ctx.player, method);
     let player = world.player_by_handle(ctx.player).expect("registered player");
-    if let Some(resources) = pg::group_resources(world, player, recording, ctx.capture) {
+    if let Some(resources) = pg::group_resources(world, player, ctx.capture) {
         pg::apply_groups(world, ctx, resources, rebuild);
     }
     if let Some(scope) = event {
@@ -1245,10 +1245,9 @@ fn nearest_base(world: &mut crate::World, slot: i32, uid: crate::ids::UnitId) ->
     };
     let mut sorted = ops::base_tiles(world, slot as usize, base);
     let tile = (u.rts_fields().mTileX, u.rts_fields().mTileY);
-    let session = crate::units::uu_note::Session::from_world(world);
     // PlayerUnitsOfType records the unsorted ids, including an empty result.
     {
-        let note = crate::units::uu_note::Note::for_session(40, Some(session));
+        let note = crate::units::uu_note::Note::begin(world, 40);
         note.i(base.into()).i(slot.into()).ids(std::iter::empty());
         note.i(i64::from(sorted.len() as i32)).ids(sorted.iter().map(|u| u.id));
     }

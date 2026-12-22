@@ -273,7 +273,6 @@ impl AgHost for Mock {
             })
             .collect();
         Some(FormationStep::Ready(Arrangement {
-            recording: Default::default(),
             slots: self.slots.clone(),
             members,
             speed: group.values[0],

@@ -223,11 +223,23 @@ struct Index {
 
 /// The db is loaded once. The shutdown adds an empty index.
 #[derive(Default, Debug)]
-pub struct Sounds(Appended<Index>);
+pub struct Sounds {
+    index: Appended<Index>,
+    unheard: std::sync::atomic::AtomicBool,
+}
 
 impl Sounds {
     fn index(&self) -> Option<&Index> {
-        self.0.iter().last()
+        self.index.iter().last()
+    }
+
+    /// Nobody hears this game: its voices are kept, but not moved along with their units.
+    pub fn set_unheard(&self, unheard: bool) {
+        self.unheard.store(unheard, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    pub fn unheard(&self) -> bool {
+        self.unheard.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// The sound manager groups samples by exact filename. Assign the
@@ -250,7 +262,7 @@ impl Sounds {
         for (_, sample) in next.rows.values_mut() {
             *sample += used;
         }
-        self.0.push(next);
+        self.index.push(next);
     }
 
     fn lookup(&self, key: usize) -> Option<(Arc<SoundRecord>, u32)> {
@@ -436,17 +448,12 @@ pub(super) fn sound_camera(world: &crate::World, source: Option<[f32; 3]>) -> Op
 
 pub(super) fn project_audio(
     view: &crate::world::camera_targets::CameraView,
-    recording: &crate::app::capture::Recording,
     camera: Option<[f32; 3]>,
     volume: f32,
     at: [f32; 3],
 ) -> [f32; 3] {
-    use super::{
-        uu_note::{Note, Session},
-        uu_world,
-    };
+    use super::uu_world;
     let view = uu_world::sound_view(camera, || uu_world::project_sound(view, at));
-    let _n = Note::for_session(82, Some(Session::borrowed(recording)));
     uu_world::sound_parameters(&view, volume, at)
 }
 

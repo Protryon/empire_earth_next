@@ -227,9 +227,6 @@ impl Records for View<'_> {
         Visibility(unit).read(self.0, player)
     }
 
-    fn utility_stream(&self) -> Option<super::notes::NoteStream<128>> {
-        self.0.shared.recording.utilities.existing()
-    }
     fn gate_positions(&mut self, gate: u64) -> [[f32; 3]; 2] {
         let Some(unit) = self.0.units().get_by_handle(gate) else { return [[0.; 3]; 2] };
         let tail = gate_tail(self.0, unit);
@@ -503,11 +500,7 @@ impl super::uu_world::DepositReader for View<'_> {
     type Target = Attachment;
     fn deposit_site(&mut self, container: u64, _sim_world: &crate::World) -> super::uu_world::DepositSite {
         let factor = crate::world::view::game_variant(self.0).unwrap_or_default().mDepositFactor;
-        super::uu_world::DepositSite {
-            factor,
-            unit: super::uu::unit_record(self.0, container),
-            stream: self.0.shared.recording.utilities.existing(),
-        }
+        super::uu_world::DepositSite { factor, unit: super::uu::unit_record(self.0, container) }
     }
     fn last_resource(&mut self, unit: u64) -> (u64, Self::Target) {
         let resource = unit_in(self.0, unit).map_or(0, |u| self.0.units().handle_of_opt(u.complex.mLastResource));

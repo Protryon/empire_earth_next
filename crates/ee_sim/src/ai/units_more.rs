@@ -1606,8 +1606,8 @@ use crate::ai::units_area::{Feature, Selection};
 
 /// Wall geometry only records the line and its tiles. Publish the result
 /// and used flag together before Lua checks the work budget.
-fn wall_line(l: LuaCtx<'_>, s: StateRef, ends: [[i32; 2]; 2]) -> i64 {
-    let tiles = host_ops::wall_line(s.owner, ends, &crate::ai::lua_host::session(l).recording);
+fn wall_line(s: StateRef, ends: [[i32; 2]; 2]) -> i64 {
+    let tiles = s.command().query(|world| host_ops::wall_line(s.owner, ends, world));
     s.with_mut(|st| {
         st.used = true;
         st.tiles = tiles;
@@ -1884,7 +1884,7 @@ pub(super) fn lua_wall_line(l: LuaCtx<'_>) -> i32 {
         return 1;
     }
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
-    let n = wall_line(l, s, ends);
+    let n = wall_line(s, ends);
     l.charge(COST_CALL + n * COST_FIELD * 2);
     push_tiles(l, s);
     1
@@ -1902,7 +1902,7 @@ pub(super) fn lua_wall_stretches(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 
         return 2;
     };
     let ends = [[int_at(l, 1), int_at(l, 2)], [int_at(l, 3), int_at(l, 4)]];
-    let n = wall_line(l, s, ends);
+    let n = wall_line(s, ends);
     l.charge(COST_CALL + n * 25 * COST_SCAN);
     let blocked = s.command().query(|sim_world| host_ops::wall_blocked(me_handle, s, published, sim_world));
     l.push_boolean(blocked);

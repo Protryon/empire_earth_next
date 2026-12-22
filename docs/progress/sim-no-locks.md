@@ -6,7 +6,7 @@ an alias, a trait, `arc_swap` or an atomic used as a lock.
 
 `tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
 still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-9 files, 38 names, and none through a type of a lower crate (it was three).
+6 files, 30 names, and none through a type of a lower crate (it was three).
 
 ## Done
 
@@ -34,6 +34,7 @@ still name a lock, and its numbers only go down. `--list` prints every site. At 
 | `app/minimap_state.rs`, `app/minimap.rs` | the minimap's layers, taken out by one visitor at a time | published snapshots, decided by the user: "The minimap" below |
 | `tech/calamity_record.rs` cast heads | one cast's record, published to `ee_game` under an opaque key | `World::active_casts` owns the active and the starting casts. A handle names one cast in its World, and `ee_game` finds the record in the World it is passed. A load's repaired casts stay in `RepairedCasts` until they are installed |
 | `ee_base::random::RandomStream` (`SharedWorld::random`) | the gameplay random state, and the callback of its trace | `World::random`: "The random stream" below |
+| `app/capture.rs` `unit_notes`, `units/notes/stream.rs`, `units/uu_note.rs` | the unit step's digests, and the outermost utility call of each thread | `World::unit_diagnostics`: "The unit notes" below |
 
 The effect seeds are atomics because `SharedWorld` is behind an `Arc`. Each is one value stepped in one operation and
 nothing waits on it. They should become fields of `World` when the effect host takes the World.
@@ -61,17 +62,27 @@ The random stream:
   did that with draws pending.
 - The draw observers of the tests are behind `ee_sim`'s `test-rng` feature, which only dev-dependencies enable.
 
+The unit notes (records `USTM`, `USST`, `UUTL` and `UCBD` of a simulation capture):
+
+- `World::unit_diagnostics` holds the digests and the open call, in `RefCell`s, because most noted functions only read
+  the World. No borrow of them outlives one word or one record.
+- One World runs one utility call at a time, so the outermost call is found per World and no longer per thread. A call
+  (`notes::Call`) is a token: it borrows nothing, and one that is dropped without its end is left out of the digest.
+- `uu_note::Note` borrows the World and ends when dropped. A noted call that edits the World pauses its note
+  (`Note::pause`) and resumes it for its results. `ucbd_note::Note::commit` takes the World.
+- Functions that took a `Recording` only to note themselves take the World.
+- The sound parameters' note (kind 82) never recorded anything and is gone.
+
 ## Remaining
 
 Ordered by what to take next. "Threads" is who really touches it.
 
 | Where | What it guards | Threads | Replacement |
 |---|---|---|---|
-| `app/capture.rs` `unit_notes`, `units/notes/stream.rs`, `units/uu_note.rs` | the unit step's digests, and the outermost utility call of each thread | simulation | `Notes` and the open utility call in the World, the utility digest on the capture's writer. The callers are all over `units/` |
 | `world/game_hooks.rs` `WorldStore::arena` | the World between its host's threads | all | below |
 | `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick: "The world records and the clock" below |
 | `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | with the records, below. The daylight input arrives with the tick |
-| `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now |
+| `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now. The lane `sim-models-no-locks` has these three files |
 
 Defaults for the shared state in this table (the coordinator's suggestion, not a decision of the user's; a lock that
 needs a real trade-off is reported first):

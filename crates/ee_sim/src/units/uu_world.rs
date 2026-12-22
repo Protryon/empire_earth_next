@@ -827,7 +827,7 @@ impl SiteClearance {
 pub struct WallCrew {
     pub(super) group: u64,
     pub(super) count: i32,
-    pub(super) _note: Option<super::uu_note::Note<'static>>,
+    pub(super) note: super::uu_note::OpenNote,
 }
 
 impl WallCrew {
@@ -868,6 +868,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64], si
     );
     let units = crew.count;
     if units <= 0 || n == 0 {
+        drop(crew.note.resume(sim_world));
         return;
     }
     let spacing = if units > 1 { ceil((n - 2) as f32 / (units - 1) as f32) } else { 0 };
@@ -926,6 +927,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64], si
     for (_, u) in restart {
         h.restart_idle(u, sim_world);
     }
+    drop(crew.note.resume(sim_world));
 }
 
 /// `EEShapeWall` (0x24e647): the piece's frame set and facing for its corner (`EEOrientWallPiece`).
@@ -1523,13 +1525,12 @@ pub trait DepositReader: PlacementReader {
 pub struct Deposit<T> {
     pub(super) effect: Option<T>,
     credit: DepositCredit,
-    stream: Option<super::notes::NoteStream<128>>,
 }
 
 impl<T> Deposit<T> {
     /// Record the credit after the bonus effect, before changing player stock.
-    pub(super) fn record(self) -> DepositCredit {
-        super::uu_note::event(self.stream, [self.credit.amount, i32::from(self.credit.near), 3]);
+    pub(super) fn record(self, world: &crate::World) -> DepositCredit {
+        super::uu_note::event(world, [self.credit.amount, i32::from(self.credit.near), 3]);
         self.credit
     }
 }
@@ -1537,7 +1538,6 @@ impl<T> Deposit<T> {
 pub struct DepositSite {
     pub factor: f32,
     pub unit: super::uu::EeUnitsUuUnit,
-    pub stream: Option<super::notes::NoteStream<128>>,
 }
 
 #[derive(Clone, Copy)]
@@ -1581,7 +1581,7 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     let kind = load.resource_type();
     // The original CanTake query was pure and its answer was discarded.
     let carried = load.resource_amount();
-    let DepositSite { factor, unit: c, stream } = h.deposit_site(container, sim_world);
+    let DepositSite { factor, unit: c } = h.deposit_site(container, sim_world);
     let mut amount = lrintf(factor * carried as f32);
     let mut near = false;
     let mut bonus = 0.0f32;
@@ -1650,14 +1650,20 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         UU_RESOURCE_IRON => 0xb,
         _ => 0,
     };
-    Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect, stream }
+    Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect }
 }
 
 #[cfg(test)]
-pub fn apply_deposit<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, deposit: Deposit<H::DepositTarget>) {
+pub fn apply_deposit<H: UuWorld + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    container: u64,
+    deposit: Deposit<H::DepositTarget>,
+    sim_world: &crate::World,
+) {
     let mut deposit = deposit;
     if let Some(target) = deposit.effect.take() {
         h.deposit_effect(target);
     }
-    h.credit_deposit(container, unit, deposit.record());
+    h.credit_deposit(container, unit, deposit.record(sim_world));
 }
