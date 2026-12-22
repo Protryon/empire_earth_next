@@ -1551,12 +1551,12 @@ impl<'t> Update<'t> {
     pub(crate) fn prepare(
         seat: ScheduledPlayer,
         scripts: crate::ai::next_game::ScriptInputs<'t>,
-        store: &crate::world::game_hooks::WorldStore,
+        host: &dyn crate::world::game_hooks::TickHost,
     ) -> Self {
         let ScheduledPlayer { mut ctx, starting, .. } = seat;
         ctx.capture = ctx.session.recording.active();
         let cp = Cp { owner: scripts.owner, ctx };
-        let saved = store.inspect(|world| {
+        let saved = host.edit(|world| {
             pc::ee_cp_capture_thread(world);
             scope(world, "cp")
         });
@@ -1661,7 +1661,7 @@ impl<'t> Update<'t> {
         &mut self,
         action: ops::TurnAction,
         scripts: crate::ai::next_game::ScriptInputs<'_>,
-        store: &crate::world::game_hooks::WorldStore,
+        host: &dyn crate::world::game_hooks::TickHost,
     ) -> Option<TurnPause> {
         let cp = &self.cp;
         match action {
@@ -1669,22 +1669,21 @@ impl<'t> Update<'t> {
             ops::TurnAction::Regroup => unreachable!("grouping finishes in the current world edit"),
             ops::TurnAction::Engine { .. } => {
                 if let Some(strategy) = &mut self.strategy {
-                    if !store.update(|world| strategy.issue(cp, world)) {
+                    if !host.edit(|world| strategy.issue(cp, world)) {
                         return None;
                     }
-                    let saved = self.strategy.take().expect("completed strategy").finish(cp.session(), scripts, store);
+                    let saved = self.strategy.take().expect("completed strategy").finish(cp.session(), scripts, host);
                     if crate::ai::personality::trace_on(cp.session()) {
                         return Some(TurnPause::Activity { saved });
                     }
-                    store.inspect(|world| scope(world, saved));
+                    host.edit(|world| scope(world, saved));
                 }
-                store.inspect(|world| self.finish_engine(world));
+                host.edit(|world| self.finish_engine(world));
             }
-            ops::TurnAction::Kill(unit) => store.update(|world| {
-                crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false, world)
-            }),
+            ops::TurnAction::Kill(unit) => host
+                .edit(|world| crate::units::unit_calls::game::kill_for(scripts.owner, unit, true, false, false, world)),
             ops::TurnAction::Release(unit) => {
-                store.update(|world| crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit, world))
+                host.edit(|world| crate::units::cu_fwd_view::release_unit_ref_in(scripts.owner, unit, world))
             }
         }
         None

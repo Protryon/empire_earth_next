@@ -74,19 +74,18 @@ pub fn status_name(s: u32) -> &'static CStr {
     }
 }
 
-/// A line of script output (print).
-pub type WriteFn = std::sync::Arc<dyn Fn(&CStr) + Send + Sync>;
+/// A line of script output (print), with the owner of the call that printed it.
+pub(crate) type WriteFn = std::sync::Arc<dyn Fn(Option<&BindingOwner>, &CStr) + Send + Sync>;
 /// The extension's setup (`EECPLuaConfig::mOpen`): called with the `ai` table on top; may raise a Lua error.
 pub(crate) type OpenFn = fn(l: LuaCtx<'_>, player: super::CpHandle);
 /// Script file reader: given a game-relative path, returns the file bytes if present.
 pub type ReadFn = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
 
-/// A script can retain the game's permanent cell or a weak link to the
-/// standalone store that owns it. A VM must never keep its own arena alive.
+/// The World's owner, lent to a VM for one call. The VM belongs to the World and keeps no owner between calls.
 #[derive(Clone)]
 pub(crate) enum BindingOwner {
     Game(&'static dyn crate::world::game_hooks::GameWorld),
-    Standalone(std::sync::Weak<crate::world::game_hooks::WorldStore>),
+    Standalone(std::rc::Weak<crate::world::game_hooks::WorldStore>),
 }
 
 impl BindingOwner {
@@ -106,12 +105,12 @@ pub struct Config {
     pub memory_limit: usize,
     pub budget: i64,
     pub read: Option<ReadFn>,
-    pub write: Option<WriteFn>,
+    pub(crate) write: Option<WriteFn>,
     /// Fail an entry that leaves more than plain data in the memory; `micro` leaves that to the next step.
     pub check_memory: bool,
     /// Only gameplay scripts install world bindings. Save checks and
     /// standalone replay interpreters never inherit another state's world.
-    pub(crate) world: Option<(crate::world::view::WorldPublication, BindingOwner)>,
+    pub(crate) world: Option<crate::world::view::WorldPublication>,
     /// The seat's own bindings, and the seat they act for.
     pub(crate) open: Option<(OpenFn, super::CpHandle)>,
 }
@@ -121,7 +120,7 @@ pub(super) type VmBinding = (crate::world::WorldRead<'static>, BindingOwner);
 
 /// Keep the transferable publication in the VM. Read tokens belong to the executing thread.
 struct AllocState {
-    world: Option<(crate::world::view::WorldPublication, BindingOwner)>,
+    world: Option<crate::world::view::WorldPublication>,
     host: RefCell<Host>,
 }
 
@@ -173,6 +172,7 @@ enum JobKind {
     Setup,
     Require,
     Entry,
+    #[cfg(test)]
     Run,
     Restore,
 }
@@ -182,7 +182,9 @@ enum JobKind {
 struct Job {
     kind: JobKind,
     text: CString,
+    #[cfg(test)]
     source: Vec<u8>,
+    #[cfg(test)]
     chunk: CString,
     value: Option<Rc<Value>>,
     reset: bool,
@@ -195,7 +197,9 @@ impl Job {
         Job {
             kind,
             text: CString::default(),
+            #[cfg(test)]
             source: Vec::new(),
+            #[cfg(test)]
             chunk: CString::default(),
             value: None,
             reset: false,
@@ -498,7 +502,7 @@ fn lua_print(ctx: LuaCtx<'_>) -> i32 {
     // Release the host borrow before calling it, so a writer can run another script.
     let Some(text) = ctx.to_cstr(-1) else { return 0 };
     if let Some(write) = with_host(ctx, |h| h.config.write.clone()) {
-        write(text);
+        ctx.with_job_data::<Job, _>(|job| write(job.binding.as_ref().map(|(_, owner)| owner), text));
     }
     0
 }
@@ -1012,6 +1016,7 @@ fn perform(ctx: LuaCtx<'_>, job: &Job) -> i32 {
             ctx.call(2, 1);
             1
         }
+        #[cfg(test)]
         JobKind::Run => {
             let status = ctx.load_buffer_text(&job.source, &job.chunk);
             if status != LUA_OK {
@@ -1066,31 +1071,25 @@ impl LuaHost {
         self.host_mut().installed_time = time;
     }
 
-    /// The player, store and publication must still be the ones that
+    /// The player, session and publication must still be the ones that
     /// installed the closures. Never inspect a stale Lua player upvalue.
     #[cfg(not(test))]
-    pub(super) fn replay_matches(
-        &self,
-        store: &std::sync::Arc<crate::world::game_hooks::WorldStore>,
-        world: &crate::World,
-        player: super::CpHandle,
-    ) -> bool {
-        let Some((token, BindingOwner::Standalone(original))) = &self.alloc.world else { return false };
+    pub(super) fn replay_matches(&self, world: &crate::World, player: super::CpHandle) -> bool {
+        let Some(token) = &self.alloc.world else { return false };
         let host = self.host();
-        std::sync::Weak::ptr_eq(original, &std::sync::Arc::downgrade(store))
-            && std::sync::Arc::ptr_eq(&host.config.session, world.ai_session())
+        std::sync::Arc::ptr_eq(&host.config.session, world.ai_session())
             && host.config.open.is_some_and(|(_, seat)| seat == player)
             && token.matches_world(world)
     }
 
     /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
-    pub fn new(config: Config) -> LuaHost {
+    pub(crate) fn new(config: Config, owner: Option<&BindingOwner>) -> LuaHost {
         let mut host = Self::allocate(config);
         if !host.is_open() {
             return host;
         }
         host.ctx().at_panic(Function::new::<HostCb<CB_PANIC>>());
-        if !host.call(Job::new(JobKind::Setup), None, b"setup") {
+        if !host.call(owner, Job::new(JobKind::Setup), None, b"setup") {
             let e = std::mem::take(&mut host.error);
             host.close();
             host.fail(Status::NoState, e);
@@ -1158,23 +1157,23 @@ impl LuaHost {
         self.fail(Status::NoState, b"no Lua state".to_vec())
     }
 
-    fn binding(&self) -> Option<VmBinding> {
-        self.alloc.world.as_ref().map(|(publication, owner)| {
-            let token = match owner {
-                BindingOwner::Game(cell) => publication.clone().read_for(*cell),
-                BindingOwner::Standalone(store) => publication.clone().read_for_vm(store),
-            };
-            (token, owner.clone())
-        })
+    fn binding(&self, owner: Option<&BindingOwner>) -> Option<VmBinding> {
+        let publication = self.alloc.world.clone()?;
+        let owner = owner.expect("a gameplay script is called for its World");
+        let token = match owner {
+            BindingOwner::Game(cell) => publication.read_for(*cell),
+            BindingOwner::Standalone(store) => publication.read_for_vm(store),
+        };
+        Some((token, owner.clone()))
     }
 
     /// Runs a job in lua_pcall with the budget; with `result`, converts the job's result into it.
-    fn call(&mut self, mut job: Job, result: Option<&mut Value>, what: &[u8]) -> bool {
+    fn call(&mut self, owner: Option<&BindingOwner>, mut job: Job, result: Option<&mut Value>, what: &[u8]) -> bool {
         // A callback may release the driver's last store reference. Pin the
         // original arena above lua_pcall, never on a binding stack that a Lua
-        // error can skip. The VM itself retains only the weak command owner.
-        let _session = match &self.alloc.world {
-            Some((_, BindingOwner::Standalone(store))) => {
+        // error can skip.
+        let _session = match owner {
+            Some(BindingOwner::Standalone(store)) => {
                 let Some(store) = store.upgrade() else {
                     return self.fail(Status::NoState, b"closed Lua session".to_vec());
                 };
@@ -1193,7 +1192,7 @@ impl LuaHost {
             h.syntax = false;
         }
         self.alloc.start_job();
-        job.binding = self.binding();
+        job.binding = self.binding(owner);
         let ctx = self.ctx();
         let base = ctx.get_top();
         ctx.push_cfunction(Function::new::<HostCb<CB_MESSAGE>>());
@@ -1264,7 +1263,7 @@ impl LuaHost {
 
     /// `LoadPersonality` (`reload` false) / `Reload` (true): require(module), which must return a table with a step
     /// function.
-    pub fn load(&mut self, module: Option<&CStr>, reload: bool) -> bool {
+    pub(crate) fn load(&mut self, owner: Option<&BindingOwner>, module: Option<&CStr>, reload: bool) -> bool {
         if !self.is_open() {
             return self.no_state();
         }
@@ -1283,13 +1282,15 @@ impl LuaHost {
         let mut j = Job::new(JobKind::Require);
         j.text = CStr::from_bytes_with_nul(&text).unwrap_or(c"").to_owned();
         j.reset = reload;
-        self.call(j, None, &text[..text.len() - 1])
+        self.call(owner, j, None, &text[..text.len() - 1])
     }
 
     /// `Init`/`Step`/`CallOptional`: personality[name](view, memory) with `budget` (0: the config's) -> its result
     /// converted into `out` (nil when there is no such function: `found` false, an error unless `optional`).
-    pub fn entry(
+    #[expect(clippy::too_many_arguments, reason = "the entry's inputs and its two results")]
+    pub(crate) fn entry(
         &mut self,
+        owner: Option<&BindingOwner>,
         name: &CStr,
         optional: bool,
         view: &Rc<Value>,
@@ -1322,7 +1323,7 @@ impl LuaHost {
         j.value = Some(view.clone());
         what.push(b'.');
         what.extend_from_slice(name.to_bytes());
-        let ok = self.call(j, Some(out), &what);
+        let ok = self.call(owner, j, Some(out), &what);
         self.host_mut().config.budget = saved;
         if !ok {
             return false;
@@ -1337,7 +1338,8 @@ impl LuaHost {
     }
 
     /// `Run`: a chunk of source text (mode "t") with the budget -> its first result.
-    pub fn run(&mut self, source: &[u8], name: &CStr, out: &mut Value) -> bool {
+    #[cfg(test)]
+    pub(crate) fn run(&mut self, owner: Option<&BindingOwner>, source: &[u8], name: &CStr, out: &mut Value) -> bool {
         *out = Value::Nil;
         if !self.is_open() {
             return self.no_state();
@@ -1347,7 +1349,7 @@ impl LuaHost {
         let mut j = Job::new(JobKind::Run);
         j.source = source.to_vec();
         j.chunk = CStr::from_bytes_with_nul(&chunk).unwrap_or(c"").to_owned();
-        self.call(j, Some(out), name.to_bytes())
+        self.call(owner, j, Some(out), name.to_bytes())
     }
 
     #[inline(always)]
@@ -1412,7 +1414,7 @@ impl LuaHost {
 
     /// `RestoreMemory`: the memory and the RNG state back from [`save_memory`]'s bytes (a loaded game: after the
     /// personality's load, instead of its init).
-    pub fn restore_memory(&mut self, b: &[u8]) -> bool {
+    pub(crate) fn restore_memory(&mut self, owner: Option<&BindingOwner>, b: &[u8]) -> bool {
         if !self.is_open() {
             return self.no_state();
         }
@@ -1437,7 +1439,7 @@ impl LuaHost {
         }
         let mut j = Job::new(JobKind::Restore);
         j.value = Some(Rc::new(memory));
-        if !self.call(j, None, b"restore memory") {
+        if !self.call(owner, j, None, b"restore memory") {
             return false;
         }
         self.host_mut().rng = rng;
@@ -1485,7 +1487,7 @@ mod tests {
     impl Printed {
         fn writer(&self) -> WriteFn {
             let lines = Arc::clone(&self.0);
-            Arc::new(move |text| lines.lock().unwrap().push(text.to_bytes().to_vec()))
+            Arc::new(move |_, text| lines.lock().unwrap().push(text.to_bytes().to_vec()))
         }
 
         fn take(&self) -> Vec<Vec<u8>> {
@@ -1549,7 +1551,7 @@ mod tests {
 
     #[test]
     fn binding_debit_admits_the_limit_but_never_an_already_revoked_call() {
-        let script = LuaHost::new(config(7));
+        let script = LuaHost::new(config(7), None);
         let l = script.ctx();
         with_host(l, |h| {
             h.used = h.config.budget - 4;
@@ -1578,11 +1580,12 @@ mod tests {
             }
         }
         let mut gameplay = config(10);
-        gameplay.world = Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Game(&TestOwner)));
-        let script = LuaHost::new(gameplay);
-        let replay = LuaHost::new(config(11));
+        gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
+        let owner = Some(&BindingOwner::Game(&TestOwner));
+        let script = LuaHost::new(gameplay, owner);
+        let replay = LuaHost::new(config(11), None);
         {
-            let binding = script.binding().unwrap();
+            let binding = script.binding(owner).unwrap();
             let l = script.ctx().bind(&binding);
             let token = l.token();
             with_alloc(replay.ctx(), |other| assert!(other.world.is_none()));
@@ -1593,39 +1596,38 @@ mod tests {
                 l.owner().inspect(|_| visited = true);
             });
             assert!(visited);
-            assert!(token.view().is_none());
+            assert!(token.header().is_none());
         }
     }
 
     #[test]
     fn standalone_vm_releases_its_original_store_after_a_budget_error() {
         use crate::world::game_hooks::WorldStore;
-        use std::sync::Arc;
 
-        let store = Arc::new(WorldStore::default());
-        let weak = Arc::downgrade(&store);
+        let store = Rc::new(WorldStore::default());
+        let weak = Rc::downgrade(&store);
         let mut gameplay = config(12);
         gameplay.open = opened(|l, _| {
             l.push_cfunction(Function::new::<TestCb<2>>());
             l.set_field(-2, c"seed");
         });
-        gameplay.world =
-            Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Standalone(weak.clone())));
-        let mut script = LuaHost::new(gameplay);
+        gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
+        let owner = BindingOwner::Standalone(weak.clone());
+        let mut script = LuaHost::new(gameplay, Some(&owner));
         // The error jumps out of a live binding, after the edit has committed.
-        assert!(!script.run(b"ai.seed(17, 500000)", c"fail", &mut Value::Nil));
+        assert!(!script.run(Some(&owner), b"ai.seed(17, 500000)", c"fail", &mut Value::Nil));
         assert_eq!(script.status(), Status::Budget);
         {
-            let (token, _) = script.binding().unwrap();
+            let (token, _) = script.binding(Some(&owner)).unwrap();
             assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), Some(17));
         }
-        assert_eq!(Arc::strong_count(&store), 1);
+        assert_eq!(Rc::strong_count(&store), 1);
         drop(store);
-        let replacement = Arc::new(WorldStore::default());
+        let replacement = Rc::new(WorldStore::default());
         replacement.update(|world| world.set_ai_seed(43));
         assert!(weak.upgrade().is_none());
         {
-            let (token, _) = script.binding().unwrap();
+            let (token, _) = script.binding(Some(&owner)).unwrap();
             assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), None);
         }
     }
@@ -1635,27 +1637,30 @@ mod tests {
         use crate::world::game_hooks::WorldStore;
         use std::sync::Arc;
 
-        let store = Arc::new(WorldStore::default());
-        let weak = Arc::downgrade(&store);
+        let store = Rc::new(WorldStore::default());
+        let weak = Rc::downgrade(&store);
         let mut gameplay = config(12);
         gameplay.session = store.inspect(|world| world.ai_session().clone());
-        gameplay.world =
-            Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Standalone(weak.clone())));
-        let driver = Mutex::new(Some(store));
+        gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
+        let owner = BindingOwner::Standalone(weak.clone());
+        thread_local! {
+            static DRIVER: RefCell<Option<Rc<WorldStore>>> = const { RefCell::new(None) };
+        }
+        DRIVER.set(Some(store));
         let alive = Arc::new(Mutex::new(false));
         let during_print = alive.clone();
-        let original = weak.clone();
-        gameplay.write = Some(Arc::new(move |_| {
-            drop(driver.lock().unwrap().take());
+        gameplay.write = Some(Arc::new(move |owner, _| {
+            drop(DRIVER.take());
+            let Some(BindingOwner::Standalone(original)) = owner else { panic!("missing owner") };
             *during_print.lock().unwrap() = original.upgrade().is_some();
         }));
-        let mut script = LuaHost::new(gameplay);
+        let mut script = LuaHost::new(gameplay, Some(&owner));
         assert_eq!(weak.strong_count(), 1);
-        assert!(script.run(b"print('release')", c"run", &mut Value::Nil));
+        assert!(script.run(Some(&owner), b"print('release')", c"run", &mut Value::Nil));
         assert!(*alive.lock().unwrap());
         assert!(weak.upgrade().is_none());
         let rng = script.rng_state();
-        assert!(!script.run(b"return ai.random(10)", c"closed", &mut Value::Nil));
+        assert!(!script.run(Some(&owner), b"return ai.random(10)", c"closed", &mut Value::Nil));
         assert_eq!(script.status(), Status::NoState);
         assert_eq!(script.error(), b"closed Lua session");
         assert_eq!(script.rng_state(), rng);
@@ -1672,14 +1677,14 @@ mod tests {
         let mut settings = config(9);
         settings.check_memory = true;
         settings.read = Some(Box::new(move |_: &str| Some(source.clone().into_bytes())));
-        let mut host = LuaHost::new(settings);
-        assert!(host.load(Some(c"remembering"), false), "{}", String::from_utf8_lossy(host.error()));
+        let mut host = LuaHost::new(settings, None);
+        assert!(host.load(None, Some(c"remembering"), false), "{}", String::from_utf8_lossy(host.error()));
         host
     }
 
     fn step(host: &mut LuaHost) -> bool {
         let mut orders = Value::Nil;
-        host.entry(c"step", false, &Rc::new(Value::Nil), 0, &mut orders, &mut false)
+        host.entry(None, c"step", false, &Rc::new(Value::Nil), 0, &mut orders, &mut false)
     }
 
     #[test]
@@ -1723,11 +1728,11 @@ mod tests {
         let mut settings = config(9);
         settings.check_memory = true;
         settings.read = Some(Box::new(move |_: &str| Some(source.to_vec())));
-        let mut host = LuaHost::new(settings);
-        assert!(host.load(Some(c"micro"), false), "{}", c_text(host.error()));
+        let mut host = LuaHost::new(settings, None);
+        assert!(host.load(None, Some(c"micro"), false), "{}", c_text(host.error()));
         let micro = |host: &mut LuaHost| {
             let (mut result, mut found) = (Value::Nil, false);
-            host.entry(c"micro", true, &Rc::new(Value::Nil), 0, &mut result, &mut found) && found
+            host.entry(None, c"micro", true, &Rc::new(Value::Nil), 0, &mut result, &mut found) && found
         };
         let bad = "memory.plan: a function (only integers, strings, booleans and tables)";
         let mut saved = Vec::new();
@@ -1761,7 +1766,7 @@ mod tests {
             let mut saved = Vec::new();
             assert!(host.save_memory(&mut saved));
             let mut loaded = remembering(&["", ""]);
-            assert!(loaded.restore_memory(&saved) && step(&mut loaded), "{chunk}");
+            assert!(loaded.restore_memory(None, &saved) && step(&mut loaded), "{chunk}");
             assert!(lua_value::equal(&memory, &loaded.get_memory().unwrap()), "{chunk}");
         }
     }
@@ -1777,7 +1782,7 @@ mod tests {
             };
             let mut settings = config(seed);
             settings.session = world.ai_session().clone();
-            LuaHost::new(settings)
+            LuaHost::new(settings, None)
         }
 
         let mut first = crate::World::new();
@@ -1801,7 +1806,7 @@ mod tests {
         let mut restored = script(&first, 2);
         assert_eq!(restored.random(), initial);
         restored.random();
-        assert!(restored.restore_memory(&memory));
+        assert!(restored.restore_memory(None, &memory));
         assert_eq!(restored.random(), expected);
     }
 
@@ -1809,8 +1814,8 @@ mod tests {
     fn state_and_callbacks_share_only_the_configured_session() {
         let first = config(10);
         first.session.configure(crate::ai::Inputs { test_spawn: true, ..Default::default() });
-        let host = LuaHost::new(first);
-        let other = LuaHost::new(config(11));
+        let host = LuaHost::new(first, None);
+        let other = LuaHost::new(config(11), None);
         let owner = host.session();
         assert!(std::sync::Arc::ptr_eq(&owner, &session(host.ctx())));
         assert!(!std::sync::Arc::ptr_eq(&owner, &session(other.ctx())));
@@ -1823,18 +1828,18 @@ mod tests {
         let inner = Printed::default();
         let mut settings = config(15);
         settings.write = Some(inner.writer());
-        let nested = Mutex::new(LuaHost::new(settings));
+        let nested = Mutex::new(LuaHost::new(settings, None));
 
         let outer = Printed::default();
         let writer = outer.writer();
         let mut settings = config(11);
-        settings.write = Some(Arc::new(move |text| {
-            if nested.lock().unwrap().run(b"print('inside')", c"inner", &mut Value::Nil) {
-                writer(text);
+        settings.write = Some(Arc::new(move |owner, text| {
+            if nested.lock().unwrap().run(None, b"print('inside')", c"inner", &mut Value::Nil) {
+                writer(owner, text);
             }
         }));
-        let mut host = LuaHost::new(settings);
-        assert!(host.run(b"print('first'); print('second')", c"outer", &mut Value::Nil));
+        let mut host = LuaHost::new(settings, None);
+        assert!(host.run(None, b"print('first'); print('second')", c"outer", &mut Value::Nil));
         assert_eq!(outer.take(), [b"first".to_vec(), b"second".to_vec()]);
         assert_eq!(inner.take(), [b"inside".to_vec(), b"inside".to_vec()]);
         drop(host);
@@ -1844,13 +1849,13 @@ mod tests {
 
     #[test]
     fn a_reader_can_run_and_close_a_different_state() {
-        let mut nested = Some(LuaHost::new(config(15)));
+        let mut nested = Some(LuaHost::new(config(15), None));
         let closed = Arc::clone(nested.as_ref().unwrap().alloc.memory());
         let mut settings = config(11);
         settings.read = Some(Box::new(move |_| {
             let mut host = nested.take()?;
             let mut value = Value::Nil;
-            if host.run(b"ai.cost(123); return ai.random(2, 2)", c"nested", &mut value)
+            if host.run(None, b"ai.cost(123); return ai.random(2, 2)", c"nested", &mut value)
                 && value == Value::Int(2)
                 && host.used() == 123
             {
@@ -1859,9 +1864,9 @@ mod tests {
                 None
             }
         }));
-        let mut host = LuaHost::new(settings);
+        let mut host = LuaHost::new(settings, None);
         let mut value = Value::Nil;
-        assert!(host.run(b"return require('inner')", c"outer", &mut value));
+        assert!(host.run(None, b"return require('inner')", c"outer", &mut value));
         assert_eq!(value, Value::Int(3));
         assert_eq!(host.used(), 61);
         assert_eq!(closed.used(), 0);
@@ -1877,7 +1882,7 @@ mod tests {
         settings.open = opened(|ctx, _| {
             ctx.error_msg(c"setup failed");
         });
-        let host = LuaHost::new(settings);
+        let host = LuaHost::new(settings, None);
         assert!(!host.is_open());
         assert_eq!(host.status(), Status::NoState);
         assert!(contains(host.error(), b"setup failed"));
@@ -2000,7 +2005,7 @@ mod tests {
                         write: if flags & 4 != 0 { None } else { Some(printed.writer()) },
                         open: if flags & 1 != 0 { opened(open_test) } else { None },
                     };
-                    let host = LuaHost::new(config);
+                    let host = LuaHost::new(config, None);
                     out.push(format!("new {} open={}", &l[4..], host.is_open() as i32));
                     report(&printed, &mut out, &host, "new", host.is_open(), None);
                     h = Some(host);
@@ -2018,18 +2023,18 @@ mod tests {
                     let mut r = Value::Nil;
                     // EECPLuaState::Run takes a C string (strlen)
                     let len = src.bytes().position(|c| c == 0).unwrap_or(src.len());
-                    let ok = host.run(&src.as_bytes()[..len], &name, &mut r);
+                    let ok = host.run(None, &src.as_bytes()[..len], &name, &mut r);
                     report(&printed, &mut out, host, &format!("run {}", words[1]), ok, Some(&r));
                 }
                 "load" => {
                     let host = h.as_mut().unwrap();
                     let m = std::ffi::CString::new(words[1]).unwrap();
-                    let ok = host.load(Some(&m), false);
+                    let ok = host.load(None, Some(&m), false);
                     report(&printed, &mut out, host, l, ok, None);
                 }
                 "reload" => {
                     let host = h.as_mut().unwrap();
-                    let ok = host.load(None, true);
+                    let ok = host.load(None, None, true);
                     report(&printed, &mut out, host, l, ok, None);
                 }
                 "init" | "step" => {
@@ -2038,7 +2043,7 @@ mod tests {
                     let mut o = Value::Nil;
                     let mut found = false;
                     let name = if words[0] == "init" { c"init" } else { c"step" };
-                    let ok = host.entry(name, words[0] == "init", &v, 0, &mut o, &mut found);
+                    let ok = host.entry(None, name, words[0] == "init", &v, 0, &mut o, &mut found);
                     report(&printed, &mut out, host, l, ok, Some(&o));
                 }
                 "opt" => {
@@ -2047,7 +2052,7 @@ mod tests {
                     let name = std::ffi::CString::new(words[1]).unwrap();
                     let mut o = Value::Nil;
                     let mut found = true;
-                    let ok = host.entry(&name, true, &v, num(3), &mut o, &mut found);
+                    let ok = host.entry(None, &name, true, &v, num(3), &mut o, &mut found);
                     report(
                         &printed,
                         &mut out,
@@ -2081,7 +2086,7 @@ mod tests {
                     } else if k == 3 && n < b.len() {
                         b[n] ^= 0x41;
                     }
-                    let ok = host.restore_memory(&b);
+                    let ok = host.restore_memory(None, &b);
                     report(&printed, &mut out, host, l, ok, None);
                 }
                 "getmem" => {

@@ -1044,7 +1044,6 @@ mod tests {
     #[test]
     fn recoil_stops_if_either_observer_replaces_the_world_with_matching_unit_ids() {
         use crate::world::game_hooks::WorldStore;
-        use std::sync::Arc;
         for replace_at in [1, 2] {
             let (mut world, complex, victim) = moving_space_unit();
             let mut expected = ee_base::random::LcgRandom::default();
@@ -1060,7 +1059,7 @@ mod tests {
                     *world = replacement;
                 }
             });
-            let store = Arc::new(WorldStore::new(world));
+            let store = std::rc::Rc::new(WorldStore::new(world));
             (store.as_ref() as &dyn crate::world::game_hooks::GameWorld)
                 .update(|sim_world| notify_damage(store.as_ref(), victim, sim_world));
             store.inspect(|world| {

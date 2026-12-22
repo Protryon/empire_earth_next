@@ -1206,7 +1206,7 @@ fn now() -> V<'static> {
 }
 
 fn game_time_value(world: &ee_sim::World) -> V<'static> {
-    V::integer(i64::from(records::PhysicsStatus::sample(&world.shared.clock).game_ms))
+    V::integer(i64::from(records::PhysicsStatus::of(world).game_ms))
 }
 
 /// A `(long)` of a 64-bit argument (32 bits on Windows).
