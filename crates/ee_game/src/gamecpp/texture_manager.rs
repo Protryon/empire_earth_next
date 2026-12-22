@@ -23,6 +23,9 @@ pub(super) struct Manager {
     /// The search path the renderer's manager was given (it holds its own reference): the texture
     /// searches use it from here. Locked for every call, mutating ones serialized.
     access: Mutex<Option<SharedPath>>,
+    /// The texture pack the next loads use, for [`pack`]. A frame reads it while it holds the renderer, which a load
+    /// takes under `access`, so it has a lock of its own, held only for the copy.
+    pack: Mutex<TexturePack>,
 }
 
 impl Manager {
@@ -32,8 +35,8 @@ impl Manager {
         // (EESetTextureResolution's).
         let pack = super::preferences::settings_texture_pack();
         ee_render::renderer::texture_pack_log::set_pack(&pack);
-        let manager = OwnedManager::new(path.as_ref(), pack);
-        Arc::new(Self { graphics, manager: Some(manager), access: Mutex::new(path) })
+        let manager = OwnedManager::new(path.as_ref(), pack.clone());
+        Arc::new(Self { graphics, manager: Some(manager), access: Mutex::new(path), pack: Mutex::new(pack) })
     }
 
     /// The `GETextureManager*` the screen and the textures hold.
@@ -43,6 +46,10 @@ impl Manager {
 
     fn owned(&self) -> &OwnedManager {
         self.manager.as_ref().expect("a live texture manager")
+    }
+
+    fn current_pack(&self) -> TexturePack {
+        self.pack.lock().unwrap().clone()
     }
 
     /// A screen can only search its own live manager.
@@ -86,10 +93,7 @@ impl Manager {
             Update::Reload(name, desc) => code(self.graphics.with_gx(|gx| manager.reload(gx, name.to_bytes(), desc))),
             Update::SetPack(directory, shift, drop) => {
                 manager.pack_mut().set(directory, shift, drop);
-                0
-            }
-            Update::ReadPack(pack) => {
-                pack.clone_from(manager.pack());
+                self.pack.lock().unwrap().clone_from(manager.pack());
                 0
             }
             Update::Find(name, spec) => {
@@ -183,7 +187,6 @@ enum Update<'a> {
     Load(&'a CStr, &'a EeGeTextureDescription, &'a mut Option<TextureShell>),
     Reload(&'a CStr, &'a EeGeTextureDescription),
     SetPack(&'a [u8], i32, i32),
-    ReadPack(&'a mut TexturePack),
     Find(&'a CStr, &'a mut FileHandle),
 }
 
@@ -231,11 +234,7 @@ pub(super) fn set_pack(directory: &[u8], scale_shift: i32, mip_levels_to_drop: i
 #[cfg(not(test))]
 pub(super) fn pack() -> TexturePack {
     match current() {
-        Some(manager) => {
-            let mut pack = TexturePack::default();
-            manager.apply(Update::ReadPack(&mut pack));
-            pack
-        }
+        Some(manager) => manager.current_pack(),
         None => super::preferences::settings_texture_pack(),
     }
 }
@@ -284,8 +283,10 @@ mod tests {
     fn the_manager_loads_through_its_own_pack() {
         let manager = Manager::new(crate::graphics_owner::start());
         let read = |manager: &Manager| {
-            let mut pack = TexturePack::default();
-            manager.apply(Update::ReadPack(&mut pack));
+            // A frame reads the pack while another thread's load holds the manager and waits for the renderer.
+            let _load = manager.access.lock().unwrap();
+            let pack = manager.current_pack();
+            manager.owned().with(|m| assert_eq!(&pack, m.pack()));
             pack
         };
         assert_eq!(read(&manager).enabled_pack_name(b"textures\\x"), None, "the settings' resolution 0: no pack");
