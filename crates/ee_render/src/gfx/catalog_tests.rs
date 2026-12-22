@@ -2,6 +2,7 @@
 //! row by row. Each row loads into a cache of its own, so that every one gets the frame list it asks for.
 
 use super::*;
+use crate::gfx::tags::EeGfxTagList;
 use crate::openformats::find::{find_model, FsPathHost, GraphicDefinitions};
 use ee_base::fs::path_obj::FsPath;
 use ee_sim::geom::catalog::{ModelCatalog, ModelId};
@@ -106,7 +107,7 @@ fn same_row(live: &Live<'_>, catalog: &ModelCatalog, index: usize) {
             same_model(live, catalog, handle, id, &mut pairs);
         }
     }
-    let same_list = |a: Option<&tags::EeGfxTagList>, b: Option<&tags::EeGfxTagList<ModelId>>| {
+    let same_list = |a: Option<&EeGfxTagList>, b: Option<&EeGfxTagList<ModelId>>| {
         let a = a.map(|list| list.points().iter().map(|p| (pairs[&p.model], p.index)).collect::<Vec<_>>());
         assert_eq!(a, b.map(|list| list.points().iter().map(|p| (p.model, p.index)).collect()));
         a.map_or(0, |list| list.len())
