@@ -48813,3 +48813,16 @@ first, its stack walk can fault again before ASan can resolve the original acces
   "address in use", a server without threads, and nobody to answer the loaded game.
 - The socket now lies in a slot shared with the task (`Watcher` in `tokio_host.rs`). Closing takes it out and drops it
   on the caller's own thread, so no worker is waited for.
+
+## A screen over the HUD is not on the HUD's stack (2026-12-22)
+
+- **Seen:** a restart whose load failed stopped the game: first in the terrain pass (no map), then in the HUD's refresh
+  ("player handle not in World").
+- **Why:** the original had one stack of forms. Here the HUD and the editor are on the world stack, and the menus, boxes
+  and the loading screen on the screen stack over it. "Is the current form the game's?" (`NOT_MAIN`) looks at the world
+  stack alone, so with the pause menu open the swap replaced the menu, and the HUD stayed below the loading screen
+  after its game was gone. A load that works hid it.
+- **Fix:** a swap that leaves the game first closes the screens over the HUD without activating it
+  (`nav_pop_swapped`), then swaps the HUD itself. And a frame without a map draws only the user interface.
+- **How to find the next one:** make the load fail (another process on the game's port) and read the log's
+  `pushed (screen stack, over forms [..])` lines: a screen that replaces the game must name no form 11.
