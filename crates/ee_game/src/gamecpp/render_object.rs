@@ -316,9 +316,9 @@ pub fn initialise_scene(camera: &ee_sim::world::camera_targets::CameraTargets) {
     super::gfxops_direct::light_set_style(1);
     super::gfxops_direct::light_set_attenuation(2, 0.0);
     ee_render::gfx::effect_obj::reset_scene_queues();
-    super::globals::set!(gB529066, false);
+    camera.set_scene_current(false);
     camera.set_following(false);
-    super::globals::set!(gB529068, false);
+    camera.set_lists_current(false);
     super::globals::set!(gF4BE374, 1.0);
     with_pools(|p| {
         for u in p.units.iter_mut() {
@@ -426,7 +426,7 @@ pub fn restart_frame_clocks(system: &mut ee_render::renderer::system::System, no
 
 /// EERenderObject::Fn10C036: the grid, water and cloud clocks, the light fade, the letterbox and the view zoom (the
 /// bars cleared, the view band set, the UI's backgrounds shown or hidden), the camera and viewport, and the light
-/// colours on a time-of-day change; once per frame (gB529066).
+/// colours on a time-of-day change; once per frame.
 pub fn frame_clocks_and_camera(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
@@ -438,7 +438,7 @@ pub fn frame_clocks_and_camera(
         let mut s = SCENE_LAST.lock().unwrap();
         *s.get_or_insert_with(now)
     };
-    if super::globals::get!(gB529066) {
+    if camera.scene_current() {
         return;
     }
     let now = now();
@@ -550,7 +550,7 @@ pub fn frame_clocks_and_camera(
     }
     let hidden = super::global_objects::with_settings(|p| p.mL5BC);
     with_env(|e| e.env.show_hidden_units = hidden);
-    super::globals::set!(gB529066, true);
+    camera.set_scene_current(true);
 }
 
 /// EERenderObject::Fn10E8D1: the terrain pass's set-up: the frame's scene state, the space-cliff textures, the
@@ -1469,7 +1469,7 @@ pub fn fill_render_lists(
     let mut info = FrameInfo { picked_unit: 0, yaw: 0.0, fighting: 0.0, frame: 0, ambient: false };
     let mut count = 0.0f32;
     let time = now();
-    if super::globals::get!(gB529068) {
+    if session.camera.lists_current() {
         return;
     }
     {
@@ -1523,8 +1523,7 @@ pub fn fill_render_lists(
     let direction = camera_direction(sim_world);
     info.yaw = um::um_arctan2(-direction.x, direction.y) - RO_YAW_OFFSET;
     {
-        let ticks =
-            if super::globals::get!(gB529065) { None } else { Some(owner.physics().worker().rts.mTicksRun.get()) };
+        let ticks = if camera.counts_own_frames() { None } else { Some(owner.physics().worker().rts.mTicksRun.get()) };
         let mut counter = FRAME_COUNTER.lock().unwrap();
         *counter = ticks.unwrap_or(*counter).wrapping_add(1);
         info.frame = *counter;
@@ -1612,7 +1611,7 @@ pub fn fill_render_lists(
     }
     // RFIL (TEST ONLY)
     super::ro_views::rc_fill(owner, camera, &info, SWAY_CLOCK.load(Relaxed), count, sim_world);
-    super::globals::set!(gB529068, true);
+    camera.set_lists_current(true);
     let music_due = {
         let last = *MUSIC_LAST.lock().unwrap();
         music_follows_battle() && time.wrapping_sub(last) >= RO_MUSIC_PERIOD

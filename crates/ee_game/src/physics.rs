@@ -641,7 +641,7 @@ fn present_outcome(frame: PhysicsFrame<'_>, mut check: VictoryCheck, sim_world: 
                 frame.owner.announce_result(won, name);
             }
             VictoryEvent::BeginEnd => {
-                gc::globals::set!(gB529065, true);
+                sim_world.shared.camera.set_counts_own_frames(true);
             }
             VictoryEvent::LocalResult => show_local_result(frame, sim_world),
             VictoryEvent::PauseServer => {

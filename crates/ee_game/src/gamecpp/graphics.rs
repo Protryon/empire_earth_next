@@ -56,8 +56,9 @@ pub fn try_lock_frame(g: GraphicsId) -> bool {
 }
 
 pub fn ee_gamecpp_gfx_frame_starting(owner: &'static crate::sim_world::WorldCell, system: &mut System, g: GraphicsId) {
-    super::globals::set!(gB529066, false);
-    super::globals::set!(gB529068, false);
+    let camera = owner.shared().camera.clone();
+    camera.set_scene_current(false);
+    camera.set_lists_current(false);
     owner.inspect(std::panic::Location::caller(), |sim_world| {
         super::ro_views::take_render_snapshot(
             crate::sim_world::WorldScope::session(owner).view().expect("graphics world"),

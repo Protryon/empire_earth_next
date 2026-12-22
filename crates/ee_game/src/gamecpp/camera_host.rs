@@ -147,9 +147,9 @@ pub(crate) fn update(
         if sim_world.shared.minimap.installed() {
             super::minimap::refresh_view(sim_world);
         }
-        super::globals::set!(gB529066, false);
+        targets.set_scene_current(false);
         targets.set_following(false);
-        super::globals::set!(gB529068, false);
+        targets.set_lists_current(false);
     }
     capture(session, &host, 1, elapsed);
 }

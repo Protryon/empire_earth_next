@@ -361,11 +361,11 @@ pub(crate) fn native(
         }
         DEFAULT_TERRAIN => crate::gamecpp::globals::get!(gDefaultTerrain) as isize,
         EE_SCREENS_SEAX_FOLLOW_529066 => {
-            crate::gamecpp::globals::set!(gB529066, false);
+            sim_world.shared.camera.set_scene_current(false);
             0
         }
         EE_SCREENS_SEAX_FOLLOW_529068 => {
-            crate::gamecpp::globals::set!(gB529068, false);
+            sim_world.shared.camera.set_lists_current(false);
             0
         }
         // `SetResourceAmount(0)` (it writes only a changed value: the same)

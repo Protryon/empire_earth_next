@@ -176,9 +176,6 @@ ee_globals! {
     val gLocalPlayerOut: bool = false => "?gLocalPlayerOut@@3_NA";
     // TEST ONLY: EE-SIM shows the scenario dialogs (the fixture sets it; was EEScenarioManager.cpp's)
     val gScenarioSimDialogs: bool = false => "?gScenarioSimDialogs@@3_NA";
-    val gB529065: bool = false => "?gB529065@@3_NA";
-    val gB529066: bool = false => "?gB529066@@3_NA";
-    val gB529068: bool = false => "?gB529068@@3_NA";
     // the trigger tab's storing flag (.data = 1; was EEUIFScenarioEditor.cpp's: EE_SCREENS_SETS_OP_STORING)
     val gB4C3220: bool = true => "?gB4C3220@@3_NA";
     val gU4E9330: f32 = 0.0 => "?gU4E9330@@3MA";
@@ -268,7 +265,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 27);
+        assert_eq!(NAMES.len(), 24);
         for retired in [
             "gDataPath",
             "gPhysics",

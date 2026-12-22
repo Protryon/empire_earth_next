@@ -514,10 +514,9 @@ pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTarget
         )
     };
     super::viewport_set_view_rect(camera, &r);
-    // gB529066 = false, gCameraFollowing = false, gB529068 = false
-    crate::gamecpp::globals::set!(gB529066, false);
+    camera.set_scene_current(false);
     camera.set_following(false);
-    crate::gamecpp::globals::set!(gB529068, false);
+    camera.set_lists_current(false);
 }
 
 /// EEInitializeThreads: the music manager, graphics, data preloading and physics threads; their
