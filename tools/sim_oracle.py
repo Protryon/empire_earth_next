@@ -7,6 +7,8 @@
   python -I tools/sim_oracle.py saveload NAME [--exe EXE] [--seeds 2-7] [--at 600,1350,2100] [--jobs 3] [--data open]
                                         [--compare-only] [--settings oracle,islands,...|all] [--clean] [--input-tape]
                                         [--expect FILE] [--write-expect FILE] [--play N]
+  python -I tools/sim_oracle.py reload NAME [--exe EXE] [--seeds 2-7] [--engines classic_lua,boom,ageofai]
+                                       [--game-seconds 2700] [--jobs 3] [--data open]
   python -I tools/sim_oracle.py native NAME [--root DIR] [--data-root DIR] [--batches N | --through-end] [--require-tape] [--release]
                                       [--setting oracle|late|space|next] [--at 1000|1900]
   python -I tools/sim_oracle.py selftest
@@ -40,6 +42,10 @@ game gets the same options as the continued one. Every game's stage slot is dele
 the saves, AI traces and reports once compared (the checksum lines, logs and saveload.txt stay).
 
 Many saves of one game find most for the time: --at 300-2600:50 --play 60 loads each of its 47 saves for 60 game seconds.
+
+`reload` finds what the computer players' scripts keep outside their memory, without a save: per engine and seed it
+plays the game twice, the second time with EE_AI_RELOAD=1 (a new script host at every turn, restored from the memory a
+save would hold), and compares the checksum lines. The two must be identical.
 
 --write-expect FILE writes each save's outcome (SETTING SEED T, then END when it continues identically or the ticks it
 ran equal); --expect FILE makes the exit code that of a gate: it fails only when a save does worse than its line (fewer
@@ -99,10 +105,10 @@ def save_times(text):
 
 
 def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix="", settings=(), unstage=False,
-        game_seconds=GAME_SECONDS, out=None, input_tape=False):
+        game_seconds=GAME_SECONDS, out=None, input_tape=False, env=None):
     """One EE-SIM game -> (seed, exit code, trace size). suffix names a variant's files (e.g. "-load-600"); settings
     are EE-SIM options after the oracle's (SETTINGS); unstage deletes the game's stage slot when it ends. out (default
-    OUT/name) is the folder of its files (tools/sim_xplat.py's); game_seconds the cap (the oracle's: 2700)."""
+    OUT/name) is the folder of its files (tools/sim_xplat.py's); game_seconds the cap (the oracle's: 2700); env adds variables."""
     d = pathlib.Path(out) if out else OUT / name
     d.mkdir(parents=True, exist_ok=True)
     tag = f"{seed}{suffix}"
@@ -119,7 +125,8 @@ def one(name, exe, seed, data, checksums=False, autosave_ms=0, extra=(), suffix=
     r = subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "sim.py"), "--data", data, "--slot",
                         slot, "--exe", str(exe), "--", "--seed", str(seed), "--difficulty", "Hard",
                         "--game-seconds", str(game_seconds), "--cheats", "none", *settings, "--report", str(report), "--ai-trace",
-                        "--trace", str(trace), *extra], cwd=ROOT, capture_output=True, text=True)
+                        "--trace", str(trace), *extra], cwd=ROOT, capture_output=True, text=True,
+                       env={**os.environ, **(env or {})})
     (d / f"log-{tag}.txt").write_text(r.stdout + r.stderr)
     if unstage:
         shutil.rmtree(STAGES / slot, ignore_errors=True)
@@ -542,6 +549,29 @@ def saveload(a):
     return 1 if any(results.values()) else 0
 
 
+def reload(a):
+    """reload: each engine's games with the script host kept and with a new one every turn. -> the exit code."""
+    engines, seed_list = [e for e in a.engines.split(",") if e], seeds(a.seeds)
+    kinds = {"kept": {"EE_AI_RELOAD": "0"}, "new": {"EE_AI_RELOAD": "1"}}
+
+    def play(job):
+        engine, kind, seed = job
+        return engine, kind, *one(f"{a.name}-{engine}-{kind}", a.exe, seed, a.data, True, settings=["--engine", engine],
+                                  unstage=True, game_seconds=a.game_seconds, env=kinds[kind])
+
+    failed = 0
+    with concurrent.futures.ThreadPoolExecutor(a.jobs) as ex:
+        for engine, kind, seed, code, _ in ex.map(play, [(e, k, s) for e in engines for s in seed_list for k in kinds]):
+            if code != 0:
+                print(f"{engine} seed {seed} ({kind} host): exit {code}", flush=True)
+                failed += 1
+    for engine in engines:
+        print(f"== {engine}: the script host kept, and a new one every turn")
+        failed += compare_ticks(*(OUT / f"{a.name}-{engine}-{kind}" for kind in kinds), seed_list)
+    print(f"reload: {'FAIL' if failed else 'PASS'}")
+    return 1 if failed else 0
+
+
 def expect_check(path, outcomes, out=sys.stdout):
     """A saveload run's outcomes against an expectation file (SETTING SEED T TICKS|END per line, # comments): a save
     that ran fewer equal ticks than expected, or that was expected to END and did not, fails. -> the failure count."""
@@ -716,6 +746,14 @@ def main():
     s.add_argument("--write-expect", help="write this run's outcomes to that file")
     s.add_argument("--clean", action="store_true",
                    help="after the comparison delete the saves, AI traces and reports (the checksum lines stay)")
+    e = sub.add_parser("reload", help="play with a new script host every turn; must equal the usual game")
+    e.add_argument("name")
+    e.add_argument("--exe", default=r.get_default("exe"))
+    e.add_argument("--seeds", default="2-7")
+    e.add_argument("--engines", default="classic_lua,boom,ageofai", help="the computer players' AI ids, one matrix each")
+    e.add_argument("--game-seconds", type=int, default=GAME_SECONDS)
+    e.add_argument("--jobs", type=int, default=3)
+    e.add_argument("--data", default="open")
     sub.add_parser("selftest")
     a = ap.parse_args()
     if a.cmd == "selftest":
@@ -729,6 +767,8 @@ def main():
         return 0
     if a.cmd == "native":
         return native(a)
+    if a.cmd == "reload":
+        return reload(a)
     if a.cmd == "saveload":
         return saveload(a)
     if a.cmd == "run":
