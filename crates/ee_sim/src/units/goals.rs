@@ -12,7 +12,7 @@ use crate::units::rust_goal::GoalAction;
 use crate::units::unit_queries::{UnitAddress, UnitQueries};
 use ee_base::fs::ResultCode as _;
 
-/// One goal queue: its unit (`mUnit`'s address), its goals' objects in queue order (`None`: a null entry) and its timer.
+/// One goal queue: its unit's handle, its goals' objects in queue order (`None`: a null entry) and its timer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsGoalQueue {
     pub unit: u64,
@@ -150,7 +150,7 @@ impl EeUnitsGoalQueue {
 
 /// A unit's current number of queues without copying the queue pointers.
 pub fn queue_count(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &crate::World) -> usize {
-    crate::units::rec::with_unit_in(owner, unit, |u| u.goal_queues().len(), sim_world).unwrap_or_default()
+    crate::units::rec::with_unit_in(owner, unit, |u| u.goal_queue_count(), sim_world).unwrap_or_default()
 }
 
 /// A missing queue differs from a queue whose requested entry is absent.
@@ -366,7 +366,7 @@ pub fn add_goal_in(
 /// in QueueCleanup so destructors can safely reenter the world.
 pub fn grow_unit_goal_queues(u: &mut crate::world::unit::Unit, new_len: usize) {
     let unit = u.as_handle();
-    for _ in u.goal_queues().len()..new_len {
+    for _ in u.goal_queue_count()..new_len {
         u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit, ..Default::default() }));
     }
 }
@@ -443,7 +443,7 @@ impl MarkerQueue {
         }
         let back = |index: usize| unit.owned_goal_queue(index).and_then(|q| q.goals.last().copied()).flatten();
         if scan {
-            for i in 0..unit.goal_queues().len() {
+            for i in 0..unit.goal_queue_count() {
                 let Some(goal) = back(i) else { continue };
                 let created = goal_obj::goal_creation_time_in(world, goal);
                 if self.latest <= created {
@@ -1167,7 +1167,7 @@ impl QueuePass {
                     let present = match required {
                         Phase::RequireListed { complex_only } => world.units().get_by_handle(unit).is_some_and(|u| {
                             (!complex_only || u.rts.mObjectKind.mValue == super::kinds::EE_OBJECT_COMPLEX_UNIT)
-                                && index < u.goal_queues().len()
+                                && index < u.goal_queue_count()
                         }),
                         _ => queue.is_some(),
                     };
@@ -1738,18 +1738,19 @@ mod tests {
     }
 
     #[test]
-    fn cleanup_rechecks_kind_and_list_length_even_for_unowned_slots() {
+    fn cleanup_rechecks_kind_and_list_length() {
         let mut world = crate::World::new();
         let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let row = world.units_mut().get_mut(id).unwrap();
         row.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        row.push_goal_queue(1);
+        row.push_owned_goal_queue(Box::default());
         let present = |world: &mut crate::World, index, phase| {
             let mut pass = QueuePass::new(index, phase);
             assert!(pass.apply(world, unit).is_none());
             !matches!(pass.phase, Phase::Missing)
         };
-        assert!(!present(&mut world, 0, Phase::RequireQueue));
+        assert!(present(&mut world, 0, Phase::RequireQueue));
+        assert!(!present(&mut world, 1, Phase::RequireQueue));
         assert!(present(&mut world, 0, Phase::RequireListed { complex_only: true }));
         assert!(!present(&mut world, 1, Phase::RequireListed { complex_only: true }));
         world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = 0;
@@ -1811,6 +1812,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut make_unit = || {
             let mut unit = Box::new(crate::world::Unit::new(true));
+            world.units_mut().name(&mut unit);
             grow_unit_goal_queues(&mut unit, 1);
             world.units_mut().insert(unit, false).1
         };
@@ -1890,6 +1892,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut carrier = crate::world::Unit::new(true);
         carrier.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().name(&mut carrier);
         grow_unit_goal_queues(&mut carrier, 3);
         let older = world.goals_mut().alloc(1, false, 7);
         let first = world.goals_mut().alloc(4, false, 9);

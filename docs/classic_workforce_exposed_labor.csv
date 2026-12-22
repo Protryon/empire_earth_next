@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target
+506,1,backupgrain,0,,6600000,,279,10,0,6,9,0,0,0,0,38,22,243
+506,1,jobplan,0,,6600000,,162,0,0,0,0,5,0,0,0,38,0,87
+514,1,backupgrain,0,,6600000,,9,0,0,0,0,0,0,0,0,38,38,243
+514,1,jobplan,0,,6600000,,91,24,0,0,0,3,0,0,0,22,0,49
+518,1,backupgrain,0,,6600000,,141,55,0,18,19,0,0,0,0,38,38,243
+518,1,jobplan,0,,6600000,,188,0,0,0,0,14,0,0,0,38,14,69

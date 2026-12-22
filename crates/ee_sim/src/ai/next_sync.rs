@@ -114,7 +114,7 @@ fn installed_checksum_follows_owned_computer_records_without_live_links() {
     let mut p = Box::new(crate::world::Player::new_computer());
     p.rts.mPlayerID = 2;
     p.saved.mResourceCaps[6] = 5;
-    let mut place = crate::cp::placement::EeCpPlacementObj::new(p.as_handle());
+    let mut place = crate::cp::placement::EeCpPlacementObj::new(w.name_player(&mut p));
     place.town = [2, 3];
     p.computer_mut().unwrap().fields.mPopulationCap = 12;
     w.set_player(id, p);
@@ -147,7 +147,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     center.active = true;
     cp.fields.lists_mut().centers.push(center);
     cp.fields.mIsStarted = true;
-    let a = ai.as_handle();
+    let a = world.name_player(&mut ai);
     ai.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(a as usize);
     world.set_player(crate::ids::PlayerId::new(3).unwrap(), ai);
     let mut human = Box::new(Player::new());

@@ -197,6 +197,8 @@ mod eu_world_tests {
 
         let mut world_a = crate::World::new();
         let mut world_b = crate::World::new();
+        // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+        world_b.skip_handles(9);
 
         let slot = ClassId::new(1);
         let proj_slot = ClassId::new(2);
@@ -219,12 +221,12 @@ mod eu_world_tests {
         let pid = PlayerId::new(1).unwrap();
         let mut player_a = Box::new(crate::world::Player::new());
         player_a.rts.mPlayerID = 1;
-        let player_handle_a = player_a.as_handle();
+        let player_handle_a = world_a.name_player(&mut player_a);
         world_a.set_player(pid, player_a);
 
         let mut player_b = Box::new(crate::world::Player::new());
         player_b.rts.mPlayerID = 1;
-        let player_handle_b = player_b.as_handle();
+        let player_handle_b = world_b.name_player(&mut player_b);
         world_b.set_player(pid, player_b);
 
         let (id_a, unit_a) = world_a.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);

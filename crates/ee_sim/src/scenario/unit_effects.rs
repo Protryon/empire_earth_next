@@ -891,7 +891,7 @@ fn member_callbacks_recheck_live_ids_for_freeze_and_the_held_unit_for_kill() {
         owner.buckets[7].first = held as usize;
         owner.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(owner.as_mut()).addr();
+        header.rts.mPlayers[1] = world.name_player(&mut owner) as usize;
         world.set_player(slot, owner);
         let store = world.scenario_mut();
         let manager = store.new_manager();
@@ -1005,7 +1005,7 @@ fn names_graphics_and_casts_resolve_only_current_members() {
         player.buckets[7].first = handle as usize;
         player.buckets[7].count = 1;
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
+        header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
 
         let store = world.scenario_mut();

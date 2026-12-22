@@ -1,5 +1,4 @@
-//! UI thread registration, posting, and dispatch. The legacy pointer is
-//! compared with the live owner and never dereferenced by the queue.
+//! UI thread registration, posting, and dispatch.
 use std::sync::atomic::Ordering;
 
 use crate::ui_runtime::world_stack;
@@ -11,17 +10,16 @@ pub fn ee_screens_ui_construct(
     owner: &'static crate::sim_world::WorldCell,
     generators: ee_sim::rmap::object::GeneratorCatalog,
     session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
-) -> *mut EeScreensUserInterfaceFields {
+) {
     let thread = SCHEDULER.current();
     let mut rec = ui_objects::construct(owner, thread, ee_base::time::current_time(), generators, session.clone());
     rec.mMessageQueueDone = Some(Box::new(Event::new(true)));
     let posts = rec.posts.clone();
-    let ptr = UI.register(rec);
+    UI.register(rec);
     session.ui.register(&posts);
-    ptr
 }
 
-pub fn ee_screens_ui_destroy(rec: *mut EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
+pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
     for queue in 0..3 {
         crate::commands::runtime::clear(queue, sim_world);
     }

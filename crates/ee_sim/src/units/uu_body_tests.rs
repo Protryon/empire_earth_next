@@ -634,6 +634,7 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     let mut map = Box::new(crate::world::Map::new(1.));
     map.rts.mSize = 8;
     map.terrain.create_flat_mesh(4, 4);
+    world.name_map(&mut map);
     map.reserve_tiles(64);
     map.reset_grid(64);
     for x in 0..8 {
@@ -710,9 +711,7 @@ fn recompute_area_effects_skips_the_pending_list() {
         template: None,
         fields: EeAreaEffectFields { mKind: EE_AREA_EFFECT_MORALE_FROM_BUILDINGS, ..Default::default() },
     });
-    crate::units::uc_body::UnitEdit::AddGeneratedEffect(crate::ids::AreaEffectHandle::from_raw(effect).unwrap())
-        .apply_in(&mut world, handle)
-        .unwrap();
+    crate::units::uc_body::UnitEdit::AddGeneratedEffect(effect).apply_in(&mut world, handle).unwrap();
     let mut owner = Box::new(crate::world::Player::new());
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Pending].push(handle);
@@ -1183,7 +1182,7 @@ fn adaptation_restores_the_recipient_even_if_the_source_loses_its_owner() {
     let mut player = Box::new(crate::world::Player::new());
     player.names.mName = crate::wide_text::WideText::from_bytes(b"after");
     player.objects.mColor.red = 0.25;
-    let recipient = player.as_handle();
+    let recipient = world.name_player(&mut player);
     world.set_player(owner, player);
     let mut unit = Box::new(crate::world::Unit::new(true));
     unit.rts.mPlayer = Some(owner);

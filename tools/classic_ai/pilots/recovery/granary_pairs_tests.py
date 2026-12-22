@@ -13,6 +13,32 @@ def build(ms, verb="queue", seat=2):
 
 
 class Granaries(unittest.TestCase):
+    def test_only_accept_complete_extra_skip_with_strict_event_order(self):
+        queued = build(10).replace(" |", " e=2 |")
+        second = queued.replace("build.queue b_granary e=2", "granary.second id=9 age=181000")
+        skip = second.replace("second id=9 age=181000", "skip id=9 reason=no_home_site")
+        done = build(15, "start")
+        other = build(11, seat=1)
+        events = [queued, second, other, skip, done]
+        self.assertEqual(gp.skipped_orders([other], [other]), 0)
+        self.assertEqual(gp.skipped_orders([other], events, 2), 1)
+        for seat, changed in ((None, events), (1, events), (2, events[:-1]), (2, events[1:]),
+                              (2, [queued, second, other, skip.replace("id=9", "id=10"), done]),
+                              (2, [queued, second, skip, done]), (2, [other, *events]),
+                              (2, [queued, second, other, "EE-AI 15 p2 next next.cmd build", skip, done])):
+            with self.assertRaises(ValueError):
+                gp.skipped_orders([other], changed, seat)
+
+    def test_module_list_requires_every_change_and_excludes_unrelated_edits(self):
+        old = {"civ.lua": "old", "build.lua": "same"}
+        new = {"civ.lua": "new", "build.lua": "same"}
+        gp.check_modules(old, new, ["civ.lua"])
+        for expected in (["build.lua"], ["build.lua", "civ.lua"]):
+            with self.assertRaisesRegex(ValueError, "expected changes"):
+                gp.check_modules(old, new, expected)
+        with self.assertRaisesRegex(ValueError, "expected changes"):
+            gp.check_modules(old, dict(new, extra="added"), ["civ.lua"])
+
     def test_at_cutoff(self):
         lines = [build(10, seat=1), build(12), build(15, "start"), build(18), build(30, "start")]
         self.assertEqual(list(gp.orders(lines, 2, 25)), [(12, 15), (18, None)])
@@ -20,6 +46,10 @@ class Granaries(unittest.TestCase):
     def test_overlap(self):
         with self.assertRaisesRegex(ValueError, "overlapping"):
             list(gp.orders([build(10), build(12)], 2, 25))
+
+    def test_stall_requeues_a_replacement_in_front(self):
+        lines = [build(10), build(12, "stalled"), build(12, "start"), build(15, "start")]
+        self.assertEqual(list(gp.orders(lines, 2, 25)), [(12, 12), (10, 15)])
 
     def test_missing_request(self):
         with self.assertRaisesRegex(ValueError, "missing"):

@@ -29,6 +29,7 @@ pub mod spec;
 pub use archive::{tokenize_star, Archive, FatEntry, ARCHIVE_IDENTIFIER, ARCHIVE_RESERVED, ARCHIVE_VERSION};
 pub use chunk::Chunk;
 pub use error::{status_and_count, status_code, Error, Result, ResultCode};
+pub(crate) use file::read_claimed;
 pub use file::{FileIo, FsFile, FsWrite, TextDecoding};
 pub use game_file::GameFile;
 pub use handle::FileHandle;

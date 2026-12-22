@@ -34,7 +34,7 @@ impl UnitStep<'_> {
         let Some(unit) = self.key.and_then(|key| crate::world::UnitView::from_world_id(self.world, key)) else {
             return (0, 0);
         };
-        let model = unit.stats().map_or(0, |s| s.links().mModel.as_ptr() as u64);
+        let model = unit.stats().map_or(0, |s| s.links().mModel.raw() as u64);
         (model, unit.complex_fields().mAnimation as usize)
     }
 

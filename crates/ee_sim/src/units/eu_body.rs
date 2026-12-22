@@ -24,7 +24,7 @@ const TERRAIN_DEEP_WATER: i64 = 1;
 pub struct MoveOrigin {
     release: Option<super::cu_records::FinalRelease>,
     pub coords: (i64, i64),
-    pub regions: u64,
+    pub regions: Option<crate::world::map::UnitRegionsId>,
     pub on_tile: bool,
     pub complex: bool,
     pub owner: u64,
@@ -59,7 +59,7 @@ impl MoveOrigin {
             release: None,
             visibility: MoveVisibility::default(),
             coords: (i64::from(unit.rts.mTileX), i64::from(unit.rts.mTileY)),
-            regions: map.map_or(0, |m| m.unit_regions_handle() as u64),
+            regions: map.and_then(|m| m.unit_regions_id()),
             on_tile: unit.rts.mTile.and_then(|pos| map?.tile_at_pos(pos)).is_some(),
             complex: world.units().handle_of_opt(unit.unit.mComplexUnit) != 0,
             owner: crate::units::rec::player_handle_in(world, unit.rts.mPlayer),

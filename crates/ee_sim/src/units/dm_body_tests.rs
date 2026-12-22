@@ -406,6 +406,7 @@ fn one_tile_load_registers_both_images_on_the_supplied_world() {
     let mut file = MemoryFile::new(MemoryBuffer::over(Box::new(data), 64, false));
     let mut world = crate::World::new();
     let mut map = Box::new(crate::world::Map::new(1.0));
+    world.name_map(&mut map);
     map.reserve_tiles(1);
     let (index, tile) = map.take_next_tile(0.).unwrap();
     world.install_map(map);

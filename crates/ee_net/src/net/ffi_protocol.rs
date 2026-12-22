@@ -252,7 +252,7 @@ pub type DetectedGameInfo = (Vec<u8>, Vec<u8>, Vec<u8>);
 pub fn pr_detected_game(_p: usize, index: u32) -> (i32, Option<DetectedGameInfo>) {
     match sys::get_detected_game(index) {
         Some(g) => (ERROR_OK, Some((g.name, g.host, g.address))),
-        None => (ee_net_tcp::plugin::BAD_INDEX, None),
+        None => (ee_net_tcp::plugin::ProtocolError::BadIndex.code(), None),
     }
 }
 

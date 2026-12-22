@@ -47,7 +47,7 @@ impl Drop for SoundM {
 }
 
 fn sound_manager() -> Option<SoundManagerId> {
-    super::globals::sound_manager()
+    ee_audio::sound::managerobj::current()
 }
 
 /// The manager and a playing instance's node (`None` without either).

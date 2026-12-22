@@ -1,0 +1,38 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -591,6 +591,27 @@
+     return false, string.format(" empty=%d", empty)
+ end
+
++-- Is this the same untouched Granary that blocked an expansion earlier?
++local function blocked_granary(view, memory, rm, log)
++    if memory.t.deathmatch then return end
++    local list = ai.units{type = C.granary, built = false, limit = 2}
++    if #list ~= 1 then return end
++    local id, b = list[1], R.unit(list[1])
++    if not b or b.pending then return end
++    local wait = rm.wait_granary
++    if not wait or wait.id ~= id then
++        wait = {id = id, since = view.time}
++        rm.wait_granary = wait
++    end
++    local age = view.time - wait.since
++    local danger = R.danger_at(memory, b.x, b.y)
++    local enemy = R.enemy_near(b.x, b.y)
++    if log then
++        print(string.format("classic_lua granary.wait id=%d at=%d,%d hp=%d age=%d danger=%s enemy=%s",
++            id, b.x, b.y, b.hp, age, tostring(danger), tostring(enemy)))
++    end
++end
++
+ -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a
+ -- quarter of the demand, capped by the capacity; what the caps leave goes to the heaviest with room
+ local function split_by_demand(view, memory)
+@@ -678,6 +699,7 @@
+         elseif wanted.food < M.gather_capacity(view, memory, "food") then more = "capacity"
+         elseif B().is_queued(memory, C.granary) then more = "queued"
+         elseif U().has_unfinished(C.granary) then more = "building"
++            blocked_granary(view, memory, rm, log_demand)
+         elseif view.time - (rm.granary_more_t or -60000) < 60000 then more = "cooldown"
+         elseif #ai.units{type = farm, built = false, limit = 4} >= 4 then more = "unfinished"
+         else

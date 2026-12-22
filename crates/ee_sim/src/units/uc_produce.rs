@@ -890,8 +890,9 @@ pub(crate) mod game {
                         crate::units::player_views::TotalPopulation { pending: true, garrisoned: false },
                     );
                     ProductionRoute::read(world, producer, made, (population, limit), |control| {
+                        let airport = world.units().id_of_handle(producer.unit);
                         control.map_or(0, |id| {
-                            crate::units::atc::airport_room(world, id, crate::units::host_fwd::p(producer.unit))
+                            airport.map_or(-1, |airport| crate::units::atc::airport_room(world, id, airport))
                         })
                     })
                 },

@@ -241,8 +241,8 @@ The [longer test](classic_remote_full.csv) shows the limit of
 a snapshot taken during a fight. Immediate local help ended
 with the most workers gathering and reached Dark. Delayed local
 help had the best military exchange but lost more than a
-hundred workers. The immediate rule deserves another test from
-Prehistoric. Its opponent still had 198 military units against
-seven. It is a separate decision from the Granary retry.
+hundred workers. The immediate rule still faced 198 military
+units with seven. It did worse [from Prehistoric](CLASSIC_REMOTE_HELPERS.md#starting-from-prehistoric)
+and remains a separate experiment from the Granary retry.
 
 [Reproduce the helper tests](CLASSIC_SUPPLY_TESTS.md#extra-helpers-at-distant-buildings).

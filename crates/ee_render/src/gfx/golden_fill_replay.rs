@@ -401,7 +401,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         p.rts.mPlayerID = i as u32;
         p.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
-        let h = p.as_handle();
+        let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
         w.players.push(h);
     }

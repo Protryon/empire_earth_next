@@ -6,7 +6,7 @@
 //! `mIsInitialized` in the original); the two volatile busy flags stay C++ members (a Rust field cannot be volatile).
 //!
 //! The readers (the combat reads through ee_rust's bridge, the update and `ActionChanged` hosts) read the record in
-//! place by the stats object's address ([`stats_of`]): the fourteenth round's table of reported copies (its
+//! place by the stats object's handle ([`stats_of`]): the fourteenth round's table of reported copies (its
 //! `EEUnitStatsScope` at every writer, its versions, its USCK check) is gone. `Init`'s copies from the class's record
 //! ([`init`], [`init_finish`]) and `SetMaxVelocity` ([`set_max_velocity`]) are Rust.
 

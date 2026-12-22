@@ -106,7 +106,7 @@ impl ProductionTick<super::tech_cases::CompletionPlan> {
 
 impl UnitTick {
     fn physics(self, world: &crate::World, class: u64) -> bool {
-        self.on_map && world.unit_classes().by_handle(class).is_some_and(|c| !c.links.mPhysicsModel.is_null())
+        self.on_map && world.unit_classes().by_handle(class).is_some_and(|c| c.links.mPhysicsModel.is_some())
     }
 
     pub(super) fn read(u: &crate::world::Unit) -> Self {

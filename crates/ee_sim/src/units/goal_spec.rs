@@ -7,8 +7,6 @@
 
 use crate::ids::GoalId;
 use crate::units::rust_goal::GoalAction;
-#[cfg(test)]
-use std::ffi::c_void;
 
 use crate::units::build::GOAL_BUILD_REPAIR;
 use crate::units::gather::GOAL_GATHER;
@@ -270,9 +268,8 @@ pub(crate) fn finish(
 
 /// Resolve all handles and allocate before any constructor can re-enter the World.
 #[cfg(test)]
-pub fn new_goal(spec: &EeGoalSpec, sim_world: &mut crate::World) -> *mut c_void {
-    make_from(crate::units::rust_goal::TEST_GOAL_OWNER, Order::Spec(spec), sim_world).map_or(0, GoalId::to_raw) as usize
-        as *mut c_void
+pub fn new_goal(spec: &EeGoalSpec, sim_world: &mut crate::World) -> Option<GoalId> {
+    make_from(crate::units::rust_goal::TEST_GOAL_OWNER, Order::Spec(spec), sim_world)
 }
 
 /// Resolve all handles in `owner` and allocate before any constructor can re-enter the World.

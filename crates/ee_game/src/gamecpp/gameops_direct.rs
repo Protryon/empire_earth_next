@@ -128,7 +128,7 @@ mod imp {
     }
 
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
-        super::super::globals::sound_manager()
+        ee_audio::sound::managerobj::current()
     }
 
     /// The manager and the node `p` (`None` without either).
@@ -174,7 +174,7 @@ mod imp {
             p,
             |unit| {
                 if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                    unit.goal_queues().len()
+                    unit.goal_queue_count()
                 } else {
                     0
                 }

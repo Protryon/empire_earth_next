@@ -57,8 +57,8 @@ struct Game<'a> {
     ctx: &'a EeCpPlaceCtx,
     random: &'a ee_base::random::RandomStream,
     scopes: Vec<Option<pc::EeCpPlaceScope>>,
-    #[allow(clippy::vec_box)]
-    pending_centers: Vec<Box<lists::CpCenter>>,
+    /// The centres under construction, by the key each will be listed under.
+    pending_centers: Vec<(crate::ids::CenterHandle, lists::CpCenter)>,
 }
 
 /// A region lookup is valid only during the matching world read.
@@ -92,10 +92,10 @@ impl crate::units::player::PlayerMutation for RecountMorale {
         let effect = unit.and_then(|u| pw::morale_effect(u, &world.area_effects));
         let radius = effect.map_or(0., |e| world.area_effects.radius_in(world, e));
         let morale = effect.map(|effect| {
-            world.area_effects.mark_dirty(effect.raw());
+            world.area_effects.mark_dirty(effect);
             crate::tech::area_records::AreaEffects::recount_in(world, effect);
             let records = &world.area_effects;
-            (records.level_in(world, effect), records.max_level(effect.raw()), records.radius_in(world, effect))
+            (records.level_in(world, effect), records.max_level(effect), records.radius_in(world, effect))
         });
         super::resource_center::Housing::collect(
             main,
@@ -290,7 +290,7 @@ impl PlaceHost for Game<'_> {
         });
     }
     fn with_center_mut(&mut self, center: u64, f: &mut dyn FnMut(&mut lists::CpCenter)) {
-        if let Some(c) = self.pending_centers.iter_mut().find(|cc| lists::center_addr(cc) == center) {
+        if let Some((_, c)) = self.pending_centers.iter_mut().find(|(key, _)| key.raw_u64() == center) {
             f(c);
             return;
         }
@@ -368,10 +368,9 @@ impl PlaceHost for Game<'_> {
                 let record = self
                     .pending_centers
                     .iter()
-                    .find(|c| lists::center_addr(c) == center)
-                    .or_else(|| {
-                        player.computer()?.fields.lists().centers.iter().find(|c| lists::center_addr(c) == center)
-                    })
+                    .find(|(key, _)| key.raw_u64() == center)
+                    .map(|(_, c)| c)
+                    .or_else(|| player.computer()?.fields.lists().center(center))
                     .expect("live resource centre");
                 center_tile(world, record, self.capture().then_some(self.ctx.session.recording.as_ref()))
             })
@@ -583,18 +582,18 @@ impl PlayerHost for Game<'_> {
     }
     fn center_create(&mut self, unit: u64) -> u64 {
         let c = lists::create(self, unit);
-        let addr = lists::center_addr(&c);
-        self.pending_centers.push(c);
-        addr
+        let key = self.with_fields(|r| r.lists_mut().centers.reserve());
+        self.pending_centers.push((key, c));
+        key.raw_u64()
     }
     fn center_list(&mut self, center: u64, front: bool) {
         let idx = self
             .pending_centers
             .iter()
-            .position(|c| lists::center_addr(c) == center)
+            .position(|(key, _)| key.raw_u64() == center)
             .expect("ee_sim::cp: centre made by center_create");
-        let c = self.pending_centers.remove(idx);
-        self.with_fields(|r| r.lists_mut().list_center(c, front));
+        let (key, c) = self.pending_centers.remove(idx);
+        self.with_fields(|r| r.lists_mut().centers.list(key, c, front));
     }
     fn center_is_within(&mut self, center: u64, unit: u64) -> bool {
         lists::is_within_radius(self, center, unit)
@@ -620,7 +619,7 @@ impl PlayerHost for Game<'_> {
     fn centers_sort(&mut self, from: Tile) {
         let centers = self.centers();
         // the original's std::sort by the centres' GetCenter (each with its PLCE record): MSVC's, the same order of ties
-        let mut order = centers.clone();
+        let mut order = centers;
         let mut key = |c: u64| {
             let mut t = [0i32; 2];
             lists::get_center(self, c, &mut t);
@@ -629,21 +628,14 @@ impl PlayerHost for Game<'_> {
         };
         crate::units::msvc_sort::sort_by(&mut order, |&a, &b| key(a) < key(b));
         // the sort only read the centres
-        self.with_fields(|r| {
-            let l = r.lists_mut();
-            let mut boxes: Vec<Option<Box<lists::CpCenter>>> =
-                std::mem::take(&mut l.centers).into_iter().map(Some).collect();
-            for c in order {
-                let i = centers.iter().position(|&h| h == c).expect("a sorted centre");
-                l.centers.push(boxes[i].take().expect("each centre once"));
-            }
-        });
+        let order = order.into_iter().filter_map(crate::ids::CenterHandle::from_u64).collect();
+        self.with_fields(|r| r.lists_mut().centers.reorder(order));
     }
 }
 
 impl Game<'_> {
     fn with_center<R>(&mut self, center: u64, f: impl FnOnce(&mut lists::CpCenter) -> R) -> R {
-        if let Some(c) = self.pending_centers.iter_mut().find(|cc| lists::center_addr(cc) == center) {
+        if let Some((_, c)) = self.pending_centers.iter_mut().find(|(key, _)| key.raw_u64() == center) {
             return f(c);
         }
         self.with_fields(|r| f(r.lists_mut().center_mut(center).expect("live resource centre")))
@@ -776,8 +768,7 @@ pub(super) fn clear_centers_and_placement(cp: &Cp<'_>, sim_world: &mut crate::Wo
     let mut index = 0;
     while let Some(last) = (|world: &mut crate::World| {
         let mut game = game_in(world, &cp.ctx);
-        let remaining =
-            centers.get_or_insert_with(|| game.with_fields(|r| std::mem::take(&mut r.lists_mut().centers)).into_iter());
+        let remaining = centers.get_or_insert_with(|| game.with_fields(|r| r.lists_mut().centers.take()).into_iter());
         while let Some(center) = remaining.as_slice().first() {
             while let Some(&id) = center.units.get(index) {
                 index += 1;

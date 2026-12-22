@@ -338,6 +338,8 @@ states for a diff.
 platform. Run EE-SIM with the same seeds on Windows, macOS arm64 and Linux, and compare the per-tick checksums and
 the final state. Use CI (PORT.md already runs `macos-latest` arm64). This shows the current state before any of
 the fixes above, and is the gate for all of them.
+*Status (2026-12-21):* `tools/sim_xplat.py` does the run and the comparison. `.github/workflows/sim-xplat.yml` runs it on
+the three platforms, started by hand; it has not run yet, so whether the platforms agree is still unknown.
 
 **G11. Integer widths.** All current targets are 64-bit. If a web build (wasm32) ever comes (E1 makes it
 possible), `usize`/`isize` become 32-bit: sim state and arithmetic use fixed widths (`i32`/`i64`), never `usize`,

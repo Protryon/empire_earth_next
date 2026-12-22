@@ -69,7 +69,7 @@ impl ClassProfile {
             cruise: k.mCruiseAltitude,
             horse: k.mIsHorse,
             special_attack: k.mHasSpecialAttack,
-            physics: !record.links.mPhysicsModel.is_null(),
+            physics: record.links.mPhysicsModel.is_some(),
             unit_type: i64::from(k.mUnitType),
             domains: k.mDomains,
             pitch: k.mPitchesWithTerrain,

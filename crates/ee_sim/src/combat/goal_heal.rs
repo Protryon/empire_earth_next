@@ -11,7 +11,7 @@
 //! base read, EECombatGoals.cpp). Its `Save` and `Load` write and read no base goal data (EEUGRust.cpp skips the base
 //! goal's for this kind), its `Start` does nothing, its `DumpOutOfSynch` and checksum add the base goal's only.
 //!
-//! Units are handles (the `EEUnit*`'s address; the healee an `EEComplexUnit*`, the same address). Between `Load` and
+//! Units are handles (the healee's names a complex unit). Between `Load` and
 //! `RepairPointers` the target holds the saved id. Determinism: plain copies; the work's arithmetic is shots.rs's
 //! `heal_work` (the original's `Work` already called it).
 

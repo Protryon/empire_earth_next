@@ -1111,8 +1111,8 @@ fn two_worlds_keep_staged_players_reloaded_catalogs_tree_walks_and_tech_costs_is
         };
 
         let slot = PlayerId::new(1).unwrap();
-        let (live_box, live_tree) = make_player(world, live_scale, 40);
-        let live_handle = live_box.as_handle();
+        let (mut live_box, live_tree) = make_player(world, live_scale, 40);
+        let live_handle = world.name_player(&mut live_box);
         world.set_player(slot, live_box);
         world.tech_mut().tree_fields_mut(live_tree).mPlayerIndex = 1;
 
@@ -1332,7 +1332,7 @@ fn bound_walks_scenario_tech_mutations_tech_ids_and_civ_tables_stay_isolated_acr
         let mut pl = Box::new(Player::new());
         pl.rts.mPlayerID = 1;
         pl.objects.mTechnologies = Some(tree);
-        let player_handle = pl.as_handle();
+        let player_handle = world.name_player(&mut pl);
         world.set_player(slot, pl);
         world.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
 

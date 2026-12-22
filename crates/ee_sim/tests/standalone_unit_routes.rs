@@ -2,8 +2,11 @@
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, UnitId},
     units::{
-        goals::grow_unit_goal_queues, kinds::EE_OBJECT_COMPLEX_UNIT, player_objects::UnitPtrHandle,
-        tick_driver::offline::UnitArchive, waypoints::EeUnitsWaypoint,
+        goals::{grow_unit_goal_queues, EeUnitsGoalQueue},
+        kinds::EE_OBJECT_COMPLEX_UNIT,
+        player_objects::UnitPtrHandle,
+        tick_driver::offline::UnitArchive,
+        waypoints::EeUnitsWaypoint,
     },
     world::{Player, Unit, UnitClass},
     World,
@@ -16,8 +19,15 @@ fn saved() -> SavedUnitId {
     SavedUnitId::from_parts(owner(), 3)
 }
 
+/// A destination without the actor. Two worlds number their records alike, so it leaves out the first serials: a handle
+/// of the source is then foreign to it.
 fn prepared() -> World {
+    prepared_after(9)
+}
+
+fn prepared_after(serial: u32) -> World {
     let mut world = World::new();
+    world.skip_handles(serial);
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 1;
     world.set_player(owner(), player);
@@ -29,7 +39,7 @@ fn prepared() -> World {
 }
 
 fn actor() -> (World, UnitId) {
-    let mut world = prepared();
+    let mut world = prepared_after(0);
     let mut unit = Box::new(Unit::new(true));
     unit.rts.mPlayer = Some(owner());
     unit.rts.mUnitID = saved().raw();
@@ -71,7 +81,7 @@ fn completed_route_and_queue_clocks_rebind_on_install_and_restore() {
     archive.install(&mut world).unwrap();
     let key = world.units().id_by_saved(saved()).unwrap();
     let actor = world.units().get(key).unwrap();
-    assert_ne!(actor.goal_queues(), source.units().get_by_saved(saved()).unwrap().goal_queues());
+    assert_ne!(actor.as_handle(), source.units().get_by_saved(saved()).unwrap().as_handle());
     let queue = actor.owned_goal_queue(1).unwrap();
     assert_eq!(queue.unit, actor.as_handle());
     assert_eq!(queue.time_left(7), 18);
@@ -79,12 +89,13 @@ fn completed_route_and_queue_clocks_rebind_on_install_and_restore() {
     let path = actor.waypoints.as_ref().unwrap();
     assert_eq!(path.path_start(), Some(([6., 8., 0.], 7.)));
     assert_eq!(path.front().unwrap().start_distance, 5.);
-    let handles = actor.goal_queues().to_vec();
+    let handle = actor.as_handle();
     let actor = world.units_mut().get_mut(key).unwrap();
     actor.waypoints.as_mut().unwrap().pop_front();
     actor.owned_goal_queue_mut(1).unwrap().reset_timer();
     archive.restore(&mut world).unwrap();
-    assert_eq!(world.units().get(key).unwrap().goal_queues(), handles);
+    let actor = world.units().get(key).unwrap();
+    assert_eq!((actor.as_handle(), actor.goal_queue_count()), (handle, 2));
     assert_eq!(UnitArchive::capture(&world).unwrap().encode().unwrap(), bytes);
 }
 
@@ -105,7 +116,7 @@ fn live_goals_and_external_queues_never_get_overwritten() {
     assert!(UnitArchive::capture(&world).is_err());
     let unit = world.units_mut().get_mut(key).unwrap();
     unit.owned_goal_queue_mut(1).unwrap().unit = unit.as_handle();
-    unit.push_goal_queue(1);
+    unit.push_owned_goal_queue(Box::new(EeUnitsGoalQueue { unit: 1, ..Default::default() }));
     assert!(UnitArchive::capture(&world).is_err());
 }
 
@@ -128,7 +139,6 @@ fn worker_content(world: &mut World, arrival: bool) {
     use ee_sim::{
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_LAND, pm, script},
-        world::unit_class_fields::PhysicsModelHandle,
     };
     let mut script = Box::<script::Script>::default();
     let mut transition = |from: &[u8], event: &[u8], to: &[u8]| {
@@ -169,7 +179,7 @@ fn worker_content(world: &mut World, arrival: bool) {
     class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
     class.fields.mDomains = EE_MOVEMENT_LAND;
     class.links.mAIScript = installed;
-    class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    class.links.mPhysicsModel = Some(pm::Kind::Land);
 }
 
 #[test]
@@ -895,13 +905,12 @@ fn fishing_boat_rebinds_resource_and_goal_reacquisition_commands() {
         ids::ActionHandle,
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_SEA, pm, script},
-        world::unit_class_fields::PhysicsModelHandle,
     };
     fn fishing_boat(w: &mut World) {
         let class = w.class_mut(ClassId::new(18)).unwrap();
         class.fields.mCategory = EEUnitCategory::kUnitCategoryNavalCitizen as u32;
         class.fields.mDomains = EE_MOVEMENT_SEA;
-        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Naval as i32).cast());
+        class.links.mPhysicsModel = Some(pm::Kind::Naval);
     }
     for name in [b"CheckPreviousResource".as_slice(), b"ReacquireGoal", b"LookForEnemies"] {
         let source = gather_order(true);
@@ -1439,7 +1448,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
             rust_goal::{EeUnitsGoalIo, GoalAction},
             script,
         },
-        world::{game_hooks::WorldStore, unit_class_fields::PhysicsModelHandle},
+        world::game_hooks::WorldStore,
     };
     const CLASS: ClassId = ClassId::new(19);
     fn configure(w: &mut World) {
@@ -1453,7 +1462,7 @@ fn active_unload_restores_its_carrier_command_and_picked_tiles_without_repeating
         carrier.fields.mUnloadRange = 3.5;
         carrier.fields.mDomains = EE_MOVEMENT_LAND;
         carrier.links.mAIScript = installed;
-        carrier.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        carrier.links.mPhysicsModel = Some(pm::Kind::Land);
     }
     let (mut world, [carrier, _, _]) = loaded_fortress();
     configure(&mut world);
@@ -1558,7 +1567,6 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         use ee_sim::{
             unit_ids::EEUnitCategory,
             units::{group::EE_MOVEMENT_LAND, pm},
-            world::unit_class_fields::PhysicsModelHandle,
         };
         w.initialize_player_groups(owner());
         let transport = w.unit_classes_mut().get_mut(ClassId::new(19)).unwrap();
@@ -1566,11 +1574,10 @@ fn loaded_transport_can_move_and_release_its_own_passengers_after_riding_another
         transport.fields.mIsInactive = false;
         transport.fields.mCategory = EEUnitCategory::kUnitCategoryLandTransport as u32;
         transport.fields.mDomains = EE_MOVEMENT_LAND;
-        transport.links.mPhysicsModel =
-            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        transport.links.mPhysicsModel = Some(pm::Kind::Land);
     }
     use ee_sim::units::player::{refs_of, with_ref};
-    let mut world = prepared();
+    let mut world = prepared_after(0);
     boarding_content(&mut world, false);
     configure(&mut world);
     let tree = world.tech_mut().new_tree();
@@ -1749,7 +1756,6 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
             pm, script,
             uu_ffi::can_stand_on_in,
         },
-        world::unit_class_fields::PhysicsModelHandle,
     };
     let configure = |world: &mut World| {
         world.set_standalone_rate(2, 1.);
@@ -1771,7 +1777,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         class.fields.mCategory = EEUnitCategory::kUnitCategoryNaval as u32;
         class.fields.mDomains = EE_MOVEMENT_SEA;
         class.fields.mTerrainTypes[1] = true;
-        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Naval as i32).cast());
+        class.links.mPhysicsModel = Some(pm::Kind::Naval);
     };
     for initialized in [false, true] {
         let (mut source, key) = issued_route();
@@ -1830,8 +1836,7 @@ fn surface_ship_rebinds_movement_and_keeps_water_state_and_bob_phase() {
         assert!(UnitArchive::capture(&source).is_err());
         let mut wrong = prepared();
         configure(&mut wrong);
-        wrong.unit_classes_mut().get_mut(ClassId::new(18)).unwrap().links.mPhysicsModel =
-            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        wrong.unit_classes_mut().get_mut(ClassId::new(18)).unwrap().links.mPhysicsModel = Some(pm::Kind::Land);
         assert!(archive.install(&mut wrong).is_err());
         assert!(wrong.units().get_by_saved(saved()).is_none());
     }

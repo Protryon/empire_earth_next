@@ -372,7 +372,6 @@ mod game {
 
     use super::{lobby_lock, lobby_unlock, prefs, reset, shell, take_end, Dialog, End, Run, OPEN, SHOWN};
     use crate::commands::queue::LobbyTransition;
-    use crate::gamecpp::globals::{get, have};
     use ee_base::input::system as input;
     use ee_base::plat_winit::{self as plat, GameWindow};
 
@@ -381,7 +380,7 @@ mod game {
     static HEIGHT: AtomicI32 = AtomicI32::new(0);
 
     fn music_volume(volume: f32) {
-        if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+        if let Some(manager) = ee_audio::sound::managerobj::current() {
             ee_audio::sound::menu_music::set_volume(manager, volume);
         }
     }
@@ -396,7 +395,7 @@ mod game {
     }
 
     fn game_window() -> usize {
-        crate::ui_host::obj_direct::game_window_os(get!(gGameWindow) as usize)
+        crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window())
     }
 
     fn client_size() -> [i32; 2] {
@@ -418,7 +417,7 @@ mod game {
             return;
         }
         let window = game_window();
-        let mouse = have!(gMouse);
+        let mouse = crate::rts::mouse::present();
         let mut cursor = [0.0f32; 2];
         if mouse {
             let at = crate::rts::mouse::position();
@@ -451,7 +450,7 @@ mod game {
     /// port: the system pointer at `x`, `y` (client pixels) over the shown lobby: the game's pointer there, in back
     /// buffer pixels (the scaling of [`hide`]).
     pub(super) fn pointer_moved(x: i32, y: i32) {
-        if !SHOWN.load(Ordering::Acquire) || !have!(gMouse) {
+        if !SHOWN.load(Ordering::Acquire) || !crate::rts::mouse::present() {
             return;
         }
         update_pointer([x, y], client_size());
@@ -480,7 +479,7 @@ mod game {
         input::mouse().inspect(|m| m.resume());
         plat::reset_cursor();
         plat::show_cursor(false);
-        if have!(gMouse) {
+        if crate::rts::mouse::present() {
             update_pointer(pointer, size);
             set_pointer(0);
         }

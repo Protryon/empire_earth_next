@@ -26,10 +26,12 @@ fn creation_and_sound_match_each_category() {
         SoundKind::Moving,
         SoundKind::Air,
     ];
-    let mut class = crate::world::UnitClass::new();
+    let mut table = crate::world::UnitClassTable::new();
+    let handle = table.alloc_pending();
+    let class = table.by_handle_mut(handle).unwrap();
     for (category, &kinds) in EE_UNIT_CLASS_KINDS.iter().enumerate() {
         class.fields.mCategory = category as _;
-        assert_eq!(creation_for_class(&class), (class.as_handle(), creation(kinds)));
+        assert_eq!(creation_for_class(class), (handle, creation(kinds)));
         assert_eq!(
             creation(kinds),
             creation_rows[[
@@ -285,7 +287,7 @@ fn wall_placement_uses_the_player_gameplay_id_and_missing_player_fallback() {
     let mut world = crate::World::new();
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 7;
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     world.set_player(crate::ids::PlayerId::new(2).unwrap(), player);
     assert_eq!(CreationPlayer::Handle(handle).resolve(&world, 0), Some(7));
     assert_eq!(CreationPlayer::Handle(0).resolve(&world, 0), Some(0));

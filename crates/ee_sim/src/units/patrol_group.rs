@@ -2,7 +2,7 @@
 //! save repair run on borrowed records up to the next unit creation,
 //! destruction or reference release that can reenter the simulation.
 //!
-//! Points are handles (the units' addresses). Between `Load` and `RepairPointers` a point is the saved id in the
+//! Points are the units' handles. Between `Load` and `RepairPointers` a point is the saved id in the
 //! pointer's place, as the original kept it (`USavedID` reads it back as its low 32 bits).
 
 use super::goal_obj::GoalMutation;

@@ -714,7 +714,7 @@ mod tests {
                     let cleared = op == Trace::ClearModel;
                     assert_eq!(u.waypoints.is_none(), cleared);
                     assert_eq!(u.contacts(), &[2]);
-                    assert_eq!(u.goal_queues().len(), 1);
+                    assert_eq!(u.goal_queue_count(), 1);
                 })
                 .unwrap();
             }
@@ -949,7 +949,7 @@ mod tests {
         assert!(matches!(detach(&mut world, id, &mut effects, cleared()),Some(Detached::Queues(q)) if q.len()==1));
         let u = world.units().get(id).unwrap();
         assert!(u.contacts().is_empty());
-        assert!(u.goal_queues().is_empty());
+        assert_eq!(u.goal_queue_count(), 0);
         assert!(u.physical_model.model.is_none());
         assert!(world.units().get(id).unwrap().complex.mBuildQueue.is_empty());
         world.units_mut().remove(id).unwrap();

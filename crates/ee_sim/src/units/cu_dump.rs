@@ -94,7 +94,7 @@ impl QueueCursor {
             let length = if let Some(len) = self.length {
                 len
             } else {
-                let Some(u) = target.unit().filter(|u| self.queue < u.goal_queues().len()) else {
+                let Some(u) = target.unit().filter(|u| self.queue < u.goal_queue_count()) else {
                     self.phase = GoalPhase::Waypoints;
                     if let Some(goal) = goal {
                         let kind = goal_obj::goal_kind_at_in(target.world, goal);
@@ -407,7 +407,7 @@ mod tests {
             action: 0,
             group_action: Some(77),
             goal: None,
-            affecting: vec![AreaEffectHandle::from_raw(effect).unwrap()],
+            affecting: vec![effect],
             generated: Vec::new(),
         };
         let calls = std::cell::RefCell::new(Vec::new());

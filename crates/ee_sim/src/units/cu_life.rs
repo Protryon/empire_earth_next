@@ -338,8 +338,8 @@ impl CopyPair<'_> {
     fn shared_queue(&self, queue: usize) -> bool {
         let dst = &self.destination;
         let units = dst.world.units();
-        units.get_by_handle(self.source).is_some_and(|u| queue < u.goal_queues().len())
-            && dst.key.and_then(|id| units.get(id)).is_some_and(|u| queue < u.goal_queues().len())
+        units.get_by_handle(self.source).is_some_and(|u| queue < u.goal_queue_count())
+            && dst.key.and_then(|id| units.get(id)).is_some_and(|u| queue < u.goal_queue_count())
     }
 
     fn goal(&self, queue: usize, index: usize) -> Option<(Option<GoalId>, Option<super::goal_obj::GoalCall>)> {
@@ -1756,7 +1756,7 @@ pub(super) fn diagnostic_checksum(world: &crate::World, source: &crate::world::U
     }
     let mut sum = 0u32;
     if flags & 0x20 != 0 {
-        for index in 0..source.goal_queues().len() {
+        for index in 0..source.goal_queue_count() {
             let Some(queue) = source.owned_goal_queue(index) else { continue };
             for &goal in &queue.goals {
                 sum = sum.wrapping_add(super::goal_obj::GoalRecord::in_world(world, goal).checksum() as u32);
@@ -1963,7 +1963,7 @@ impl LifeUpdate {
         };
         self.apply(&mut unit.complex);
         if let Some(len) = queues {
-            let current = unit.goal_queues().len();
+            let current = unit.goal_queue_count();
             if len < current {
                 return QueueCleanup::pop(unit, current - len);
             }

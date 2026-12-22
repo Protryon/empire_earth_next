@@ -9,9 +9,10 @@ use crate::astar::area_goals::{AreaView, EeAStarBlocker, EeAStarContinentInfo, E
 use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::goals::View;
 use crate::astar::modifier_obj;
-use crate::astar::modifiers::{ModView, Skip, Unit};
+use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
+use crate::ids::UnitId;
 use crate::world::{Map, TileView, UnitView, WorldView};
 
 // ---- the C++ facts
@@ -416,9 +417,18 @@ pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::Un
     crate::scenario::world_views::unit_id_in(w, handle)
 }
 
-impl SearchView<'_> {
-    fn unit<R>(&self, handle: u64, read: impl FnOnce(&crate::world::Unit) -> R) -> Option<R> {
-        self.world.units().get_by_handle(handle).map(read)
+impl<'a> SearchView<'a> {
+    fn unit(&self, walker: Option<UnitId>) -> Option<&'a crate::world::Unit> {
+        self.world.units().get(walker?)
+    }
+
+    fn walker(&self, walker: Option<UnitId>) -> Option<UnitView<'a>> {
+        UnitView::from_world_id(self.world, walker?)
+    }
+
+    /// The walker as the movers and the units' passability test name it.
+    fn walker_handle(&self, walker: Option<UnitId>) -> u64 {
+        self.world.units().handle_of_opt(walker)
     }
 }
 
@@ -606,23 +616,24 @@ impl ModView for SearchView<'_> {
         note(self, Q_TILE_FLAG, x, y, answer, 0, 0)
     }
 
-    fn can_move_on(&mut self, walker: Unit, terrain: i32) -> bool {
+    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: i32) -> bool {
         #[cfg(test)]
         if !self.terrain_rows.is_empty() {
             return terrain == 0;
         }
         let world = self.world;
-        let (a, id) = UnitView::from_world_handle(world, walker as u64)
-            .map_or((false, 0), |w| (can_move_on_terrain(world, &w, terrain), w.id() as i32));
+        let (a, id) =
+            self.walker(walker).map_or((false, 0), |w| (can_move_on_terrain(world, &w, terrain), w.id() as i32));
         note_bool(self, Q_CAN_MOVE_ON, terrain, 0, a, id, 0)
     }
 
-    fn are_passable(&mut self, walker: Unit, x: i32, y: i32, skip: Skip) -> bool {
+    fn are_passable(&mut self, walker: Option<UnitId>, x: i32, y: i32, skip: Skip) -> bool {
         #[cfg(test)]
         if !self.terrain_rows.is_empty() {
             return true;
         }
         let world = self.world;
+        let other = self.walker_handle(walker);
         let a = self.selected_map.and_then(|m| m.tile(i64::from(x), i64::from(y))).is_none_or(|tile| {
             let tile = TileView::from_tile(tile);
             let mut occupants = tile.units_in(world).flatten().filter_map(|u| {
@@ -633,32 +644,32 @@ impl ModView for SearchView<'_> {
                 };
                 (!skipped).then(|| u.handle())
             });
-            occupants.all(|unit| passable_by(world, unit, walker as u64))
+            occupants.all(|unit| passable_by(world, unit, other))
         });
         if skip != Skip::None {
             // `ArePassableExcept` is a modifier's read: not noted
             return a;
         }
-        let id = self.unit(walker as u64, |u| u.rts.mUnitID as i32).unwrap_or(0);
+        let id = self.unit(walker).map_or(0, |u| u.rts.mUnitID as i32);
         note_bool(self, Q_ARE_PASSABLE, x, y, a, id, 0)
     }
 
-    fn formation_rank(&mut self, walker: Unit) -> i32 {
+    fn formation_rank(&mut self, walker: Option<UnitId>) -> i32 {
         let (rank, id) =
-            self.unit(walker as u64, |u| (u.complex.mFormationRank, u.rts.mUnitID as i32)).unwrap_or_default();
+            self.unit(walker).map(|u| (u.complex.mFormationRank, u.rts.mUnitID as i32)).unwrap_or_default();
         note(self, Q_FORMATION_RANK, 0, 0, rank, id, 0)
     }
 
-    fn step_blocker(&mut self, walker: Unit, sea: bool, x: i32, y: i32) -> bool {
+    fn step_blocker(&mut self, walker: Option<UnitId>, sea: bool, x: i32, y: i32) -> bool {
         let world = self.world;
-        let Some(w) = UnitView::from_world_handle(world, walker as u64) else { return false };
-        let group = w.active_group_handle();
+        let Some(w) = self.walker(walker) else { return false };
+        let (handle, group) = (w.handle(), w.active_group_handle());
         let category = w.class_in(world).map_or(0, |c| c.category());
         tile_movers(world, self, x, y).any(|m| {
             if sea {
-                sea_blocker(&m, walker as u64, group, category)
+                sea_blocker(&m, handle, group, category)
             } else {
-                land_blocker(&m, walker as u64, group)
+                land_blocker(&m, handle, group)
             }
         })
     }
@@ -677,11 +688,10 @@ impl ModView for SearchView<'_> {
         }
     }
 
-    fn epoch(&mut self, walker: Unit) -> i32 {
+    fn epoch(&mut self, walker: Option<UnitId>) -> i32 {
         let world = self.world;
-        let Some(tech) = world
-            .units()
-            .get_by_handle(walker as u64)
+        let Some(tech) = self
+            .unit(walker)
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| world.player(id))
             .and_then(|p| p.objects.mTechnologies)
@@ -691,20 +701,20 @@ impl ModView for SearchView<'_> {
         world.tech().tree_fields(tech).mCurrentEpoch as i32
     }
 
-    fn is_alone(&mut self, walker: Unit) -> bool {
+    fn is_alone(&mut self, walker: Option<UnitId>) -> bool {
         let world = self.world;
-        let Some(w) = UnitView::from_world_handle(world, walker as u64) else { return true };
+        let Some(w) = self.walker(walker) else { return true };
         let g = w.active_group_handle();
         g == 0 || world.groups().get_raw(g).is_none_or(|g| g.units.len() <= 1)
     }
 
-    fn water_state(&mut self, walker: Unit) -> i32 {
-        self.unit(walker as u64, |u| u.complex.mWaterState).unwrap_or_default()
+    fn water_state(&mut self, walker: Option<UnitId>) -> i32 {
+        self.unit(walker).map_or(0, |u| u.complex.mWaterState)
     }
 
-    fn is_sea_going(&mut self, walker: Unit) -> bool {
+    fn is_sea_going(&mut self, walker: Option<UnitId>) -> bool {
         let world = self.world;
-        UnitView::from_world_handle(world, walker as u64)
+        self.walker(walker)
             .and_then(|w| w.class_in(world))
             .is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0)
     }
@@ -719,40 +729,39 @@ impl ModView for SearchView<'_> {
 }
 
 impl PathView for SearchView<'_> {
-    fn crowd_cost(&mut self, walker: Unit, x: i32, y: i32) -> i32 {
+    fn crowd_cost(&mut self, walker: Option<UnitId>, x: i32, y: i32) -> i32 {
         #[cfg(test)]
         if !self.terrain_rows.is_empty() {
             return 0;
         }
         let world = self.world;
-        let (group, small, id) = UnitView::from_world_handle(world, walker as u64)
+        let (group, small, id) = self
+            .walker(walker)
             .map_or((0, false, 0), |w| (w.active_group_handle(), walker_sphere(world, &w) < FULL, w.id() as i32));
+        let handle = self.walker_handle(walker);
         let cost = tile_movers(world, self, x, y)
-            .fold(0i32, |total, m| total.wrapping_add(crowd_step(&m, walker as u64, group, small)));
+            .fold(0i32, |total, m| total.wrapping_add(crowd_step(&m, handle, group, small)));
         note(self, Q_CROWD_COST, x, y, cost, id, 0)
     }
 
-    fn is_wide(&mut self, walker: Unit) -> bool {
+    fn is_wide(&mut self, walker: Option<UnitId>) -> bool {
         #[cfg(test)]
         if !self.terrain_rows.is_empty() {
             return false;
         }
         let world = self.world;
-        let (wide, id) = UnitView::from_world_handle(world, walker as u64)
-            .map_or((false, 0), |w| (walker_sphere(world, &w) >= FULL, w.id() as i32));
+        let (wide, id) = self.walker(walker).map_or((false, 0), |w| (walker_sphere(world, &w) >= FULL, w.id() as i32));
         note_bool(self, Q_IS_WIDE, 0, 0, wide, id, 0)
     }
 
-    fn ignores_formation(&mut self, walker: Unit) -> bool {
-        let world = self.world;
-        let (a, id) = UnitView::from_world_handle(world, walker as u64)
-            .map_or((false, 0), |w| (terrain_mask_bit14(&w), w.id() as i32));
+    fn ignores_formation(&mut self, walker: Option<UnitId>) -> bool {
+        let (a, id) = self.walker(walker).map_or((false, 0), |w| (terrain_mask_bit14(&w), w.id() as i32));
         note_bool(self, Q_IGNORES_FORMATION, 0, 0, a, id, 0)
     }
 
-    fn rank_probe_blocked(&mut self, walker: Unit, continent: u16, x: i32, y: i32) -> bool {
+    fn rank_probe_blocked(&mut self, walker: Option<UnitId>, continent: u16, x: i32, y: i32) -> bool {
         let world = self.world;
-        let unit = UnitView::from_world_handle(world, walker as u64);
+        let unit = self.walker(walker);
         let blocked = world.map().and_then(|m| m.tile(i64::from(x), i64::from(y))).is_some_and(|tile| {
             tile.ai_value() != 0
                 || !unit.as_ref().is_some_and(|w| can_move_on_terrain(world, w, tile.terrain_type()))

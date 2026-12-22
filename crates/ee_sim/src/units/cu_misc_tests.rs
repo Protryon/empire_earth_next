@@ -337,9 +337,10 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
     for kind in [ACTION_WAIT_FOR_OPEN_POSITION, ACTION_IDLE as u32] {
         script.actions.insert(kind as i32, Box::new(Action::new(kind)));
     }
-    let script = world.scripts.get_or_publish(b"worker", Some(script)).unwrap();
+    let mut class = crate::world::UnitClass::new();
+    class.links.mAIScript = script.install(&mut world, b"worker");
     let [wait, idle] = [ACTION_WAIT_FOR_OPEN_POSITION as i32, ACTION_IDLE as i32]
-        .map(|kind| crate::ids::ActionHandle::from_raw(std::ptr::from_ref(script.actions[&kind].as_ref()) as usize));
+        .map(|kind| crate::ids::ActionHandle::from_u64(crate::units::script::class_action(&world, &class, kind)));
     let mut resource = Box::new(Unit::new(false));
     resource.rts.mUnitID = 24;
     resource.rts.mIsValid = true;

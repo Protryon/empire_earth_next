@@ -182,7 +182,7 @@ impl Extra {
         if kind == Kind::kMessageChat as u8 || kind == Kind::kMessageInGameChat as u8 {
             Self::Chat(text.expect("chat string"))
         } else if kind == Kind::kMessageChangeSelectedUnitCollisionSphere as u8 {
-            Self::Collision(crate::gamecpp::globals::get!(gCollisionSphereMode))
+            Self::Collision(crate::gamecpp::message::COLLISION_SPHERE_MODE)
         } else if kind == Kind::kMessageCivUpgradesPurchased as u8 {
             let resource = ee_sim::netmsg::bodies::Record::new(kind, fields).i32(2);
             // Match WStr::resource's fallback without posting an extra native error.

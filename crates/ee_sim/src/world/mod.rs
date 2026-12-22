@@ -9,7 +9,6 @@
 pub mod camera_targets;
 pub mod check;
 /// The C++ classes the game core's records point to (opaque).
-pub mod cxx;
 /// cbindgen:ignore
 pub mod effect_store;
 pub mod effects;
@@ -20,6 +19,7 @@ pub mod game_log;
 pub mod goal;
 pub mod graphic_effects;
 pub mod group;
+pub(crate) mod handle_map;
 pub mod heads;
 pub mod map;
 pub mod map_fields;

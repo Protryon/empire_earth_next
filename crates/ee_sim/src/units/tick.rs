@@ -130,20 +130,20 @@ fn disabled_units_skip_ai_but_still_receive_their_class_update() {
 }
 
 /// Resolve one slot and its current registration together. Callbacks can replace the
-/// registration of a later unit, so only the current step may use this address.
+/// registration of a later unit, so only the current step may use this handle.
 fn step_target(world: &mut World, index: usize) -> (u32, usize, UnitTurn) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
-    let address = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
-    let turn = match world.units().get_by_handle(address as u64) {
-        Some(unit) if !unit.complex.mIsDisabled => UnitTurn::Ai,
-        Some(_) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, address as u64)),
+    let unit = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
+    let turn = match world.units().get_by_handle(unit as u64) {
+        Some(row) if !row.complex.mIsDisabled => UnitTurn::Ai,
+        Some(_) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, unit as u64)),
         None => UnitTurn::Class(None),
     };
-    (id, address, turn)
+    (id, unit, turn)
 }
 
 /// The player sweep supplies the first borrow after its last callback. Only
-/// the remaining count crosses a unit callback, never a cached address.
+/// the remaining count crosses a unit callback, never a cached handle.
 #[derive(Default)]
 pub(super) struct UnitSweep {
     remaining: Option<usize>,

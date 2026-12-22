@@ -260,7 +260,7 @@ impl WorldForm {
 
     pub(crate) fn activate(&self) {
         #[cfg(not(test))]
-        if let Some(m) = crate::gamecpp::globals::sound_manager() {
+        if let Some(m) = ee_audio::sound::managerobj::current() {
             ee_audio::sound::menu_music::select(m, &self.activation_music());
         }
     }

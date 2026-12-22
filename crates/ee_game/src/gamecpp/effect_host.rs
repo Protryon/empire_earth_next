@@ -148,7 +148,7 @@ fn rain_sound_level(r: &EeGfxEffectRecord, sound: u64, volume: f32, sim_world: &
     if r.storm.elapsed < EE_GFX_RAIN_FADE_TIME {
         v = EE_GFX_RAIN_FADE_SHARE * v;
     }
-    if let (Some(sm), Some(n)) = (super::globals::sound_manager(), Node::from_raw(sound as usize)) {
+    if let (Some(sm), Some(n)) = (ee_audio::sound::managerobj::current(), Node::from_raw(sound as usize)) {
         let _ = sm.node_set_parameters(n, v, pan, pitch);
     }
 }
@@ -417,8 +417,8 @@ fn storm_sample(id: u32) -> Option<u64> {
     let row = crate::preload_media::sound_obj(crate::preload_media::sound_get(id))?;
     let sample = row.sample();
     let fields = row.fields();
-    let node =
-        super::globals::sound_manager().and_then(|sm| sm.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
+    let node = ee_audio::sound::managerobj::current()
+        .and_then(|sm| sm.play_node(sample, fields.mVolume, 0.0, 1.0, fields.mLooping));
     Some(node.map_or(0, |node| node.0 as u64))
 }
 
@@ -646,7 +646,7 @@ impl ee_render::gfx::goal_markers::GoalQueries for Markers {
             on_tile,
             held: unit.complex.mContainer.is_some(),
             queue_count: if unit.rts.mObjectKind.mValue == ee_sim::units::kinds::EE_OBJECT_COMPLEX_UNIT {
-                unit.goal_queues().len() as u32
+                unit.goal_queue_count() as u32
             } else {
                 0
             },
@@ -762,7 +762,7 @@ fn ground_at(world: &ee_sim::World, at: &Ge3DPoint) -> Option<Ge3DPoint> {
 
 /// A sound node stopped and dereferenced.
 pub(super) fn sound_release(node: u64) {
-    if let (Some(sm), Some(n)) = (super::globals::sound_manager(), Node::from_raw(node as usize)) {
+    if let (Some(sm), Some(n)) = (ee_audio::sound::managerobj::current(), Node::from_raw(node as usize)) {
         sm.stop_node(n, false);
     }
     node_dereference(node as P);

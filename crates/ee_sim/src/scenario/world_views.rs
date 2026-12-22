@@ -2184,7 +2184,7 @@ pub(super) fn capture_unit(w: &crate::World, unit: u64) -> CaptureUnit {
             location: data.physical_model.location.m,
             command: c.command_type() as u32,
             goal_kind: capture_goal_kind(w, c.goal_id()),
-            queues: (0..data.goal_queues().len())
+            queues: (0..data.goal_queue_count())
                 .map(|index| {
                     data.owned_goal_queue(index).map_or_else(Vec::new, |queue| {
                         queue.goals.iter().map(|&goal| capture_goal_kind(w, goal)).collect()

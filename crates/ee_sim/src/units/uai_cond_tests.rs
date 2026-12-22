@@ -449,7 +449,7 @@ fn the_build_queue_starts_the_next_site() {
 
 #[test]
 fn a_launch_drops_a_vanished_exiting_unit() {
-    use crate::units::{atc, player_objects::UnitPtrHandle, step::UnitStep};
+    use crate::units::{atc, step::UnitStep};
     use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
     let mut world = crate::World::new();
     let pid = crate::ids::PlayerId::new(1).unwrap();
@@ -467,11 +467,7 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     plane.rts.mUnitID = 0x0100_0001;
     let (id, plane) = world.units_mut().insert(plane, true);
     world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-    let slot = atc::Slot {
-        airport: UnitPtrHandle::from_raw(unit as usize),
-        landing: Default::default(),
-        takeoff: [atc::Item { unit: UnitPtrHandle::from_raw(plane as usize), kind: 0 }].into(),
-    };
+    let slot = atc::Slot { airport: key.into(), landing: Default::default(), takeoff: [atc::Item::new(id, 0)].into() };
     let controller = world.atcs_mut().insert(atc::EeUnitsAtc { slots: vec![slot], ..Default::default() });
     let mut player = Box::new(crate::world::Player::new());
     player.rts.mPlayerID = 1;
@@ -480,13 +476,13 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     player.buckets[1].count = 1;
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(player.as_mut()).addr();
+    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(pid, player);
     assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(false));
     assert_eq!(UnitStep::new(&mut world, unit, false).departure(true), Departure::Remove { controller, plane });
     assert_eq!(world.units().get(key).unwrap().complex.mExitingUnitID, -1);
-    assert_eq!(world.atcs().get(controller).unwrap().queue_length(unit), 1);
+    assert_eq!(world.atcs().get(controller).unwrap().queue_length(key), 1);
     assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(true));
 }
 

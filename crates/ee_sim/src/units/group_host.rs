@@ -614,7 +614,7 @@ mod tests {
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
             pl.group_lists = Some(Default::default());
-            let player = pl.as_handle();
+            let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
             (player, group_obj::new_in(world, GroupKind::Selected, player, 0))
         });
@@ -725,7 +725,7 @@ mod tests {
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
             pl.group_lists = Some(Default::default());
-            let player = pl.as_handle();
+            let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
             (player, group_obj::new_in(world, GroupKind::Active, player, 0))
         });
@@ -751,7 +751,7 @@ mod tests {
             let mut pl = Box::new(Player::new());
             pl.rts.mPlayerID = 1;
             pl.group_lists = Some(Default::default());
-            let player = pl.as_handle();
+            let player = world.name_player(&mut pl);
             world.set_player(PlayerId::new(1).unwrap(), pl);
             let group = group_obj::new_in(world, GroupKind::Active, player, 0);
             world.goals_mut().enable_fixture_orders();
@@ -842,7 +842,7 @@ mod tests {
                 let mut pl = Box::new(Player::new());
                 pl.rts.mPlayerID = 1;
                 pl.group_lists = Some(Default::default());
-                let player = pl.as_handle();
+                let player = w.name_player(&mut pl);
                 w.set_player(slot, pl);
 
                 let mut make_unit = |uid: u32| {

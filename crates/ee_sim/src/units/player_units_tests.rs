@@ -691,11 +691,11 @@ fn the_slavery_power_makes_a_citizen_every_interval() {
     let mut pl = Box::new(crate::world::Player::new());
     pl.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(center.1 as usize);
     pl.saved.mFreeUnitInterval = 2;
-    let player = pl.as_handle();
+    let player = world.name_player(&mut pl);
     let mut header = FakeWorld::default();
     header.fields.mCurrentPlayer = 1;
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = std::ptr::from_mut(pl.as_mut()).addr();
+    header.rts.mPlayers[1] = world.name_player(&mut pl) as usize;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(crate::ids::PlayerId::new(1).unwrap(), pl);
     assert!(FreeUnitPower::Tick.advance(&mut world, player).is_none());

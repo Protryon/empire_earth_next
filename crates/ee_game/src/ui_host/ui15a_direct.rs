@@ -133,7 +133,7 @@ pub(crate) fn sound_load_media(sound: usize) {
 
 /// `gSoundManager->Play(sound->GetSampleID(), 1.0f, 0.0f, 1.0f, false, NULL)`.
 pub(crate) fn sound_play(sound: usize) {
-    let sm = crate::gamecpp::globals::sound_manager();
+    let sm = ee_audio::sound::managerobj::current();
     let sample = preload_media::sound_sample_id(sound);
     if let Some(sm) = sm {
         sm.play(sample, 1.0, 0.0, 1.0, false);
@@ -214,7 +214,7 @@ pub(crate) fn server_xfer_lobby_file(slot: u8, id: EeScreensShimULongOut) {
     let file = es_direct::lobby_file();
     let header = es_direct::lobby_header();
     let checksum = super::fs_direct::with_header(header, |h| h.read(|f| f.mChecksum));
-    let send_to = crate::gamecpp::session_objs::ee_gamecpp_server_send_to_slot(slot);
+    let send_to = crate::gamecpp::session_objs::current_send_to_slot(slot);
     // (a slot that takes no transfer leaves the id as it was)
     if let Ok(out_id) = sv.xfer_file_to_client(file, checksum, send_to) {
         *id.0 = out_id;
@@ -567,9 +567,8 @@ pub(crate) fn sc_unit_next(unit: usize, sim_world: &ee_sim::World) -> usize {
 
 fn dsu_model_sound(second: bool, index: usize, sim_world: &ee_sim::World) {
     let unit = slots::DSU_UNIT.get();
-    let model =
-        r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.as_ptr() as usize, sim_world)
-            .unwrap_or(0);
+    let model = r::try_with_unit_class(r::complex_of(unit, sim_world), |class| class.links.mModel.raw(), sim_world)
+        .unwrap_or(0);
     slots::DEBUG_SOUND.set(preload_media::graphic_sound(model, second, index));
 }
 

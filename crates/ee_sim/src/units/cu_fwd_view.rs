@@ -9,17 +9,12 @@
 use crate::units::cu_body::CuHost;
 use crate::units::cu_records::RecordQuery;
 use crate::units::cu_small::game::release_checked;
-use std::os::raw::c_void;
 
 use crate::units::eu_body::*;
 use crate::units::eu_more::{self, game::Game as Simple};
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::rec;
 use crate::units::step::UnitStep;
-
-pub(crate) fn p(h: u64) -> *mut c_void {
-    h as usize as *mut c_void
-}
 
 /// `UReferenceCounter::Reference()` on a unit (increments arena holder count).
 pub(crate) fn add_unit_ref_in(
@@ -248,7 +243,7 @@ impl Relocation for OwnedLiveUnit<'_> {
                 }
                 let size = map
                     .unit_regions_ref()
-                    .filter(|_| map.unit_regions_handle() == origin.regions as usize)
+                    .filter(|_| map.unit_regions_id() == origin.regions)
                     .map_or(0, |r| r.size() as i32);
                 Some((
                     within_region(origin.coords, to, size)

@@ -2731,6 +2731,7 @@ mod work_site_tests {
             (vec![Some(current), Some(auto), Some(another)], true),
         ] {
             let mut unit = Box::new(crate::world::Unit::new(true));
+            world.units_mut().name(&mut unit);
             goals::grow_unit_goal_queues(&mut unit, 1);
             unit.owned_goal_queue_mut(0).unwrap().goals.clone_from(&queue);
             let (_, handle) = world.units_mut().insert(unit, true);
@@ -2770,6 +2771,7 @@ mod work_site_tests {
             (vec![Some(another), Some(garrison)], i64::from(GOAL_BUILD_REPAIR)),
         ] {
             let mut unit = Box::new(crate::world::Unit::new(true));
+            world.units_mut().name(&mut unit);
             goals::grow_unit_goal_queues(&mut unit, 2);
             unit.owned_goal_queue_mut(0).unwrap().goals.push(Some(another));
             unit.owned_goal_queue_mut(1).unwrap().goals.clone_from(&queue);
@@ -3047,7 +3049,7 @@ mod work_site_tests {
         cp.objects.mActiveGroup = Some(group);
         let mut player = Box::new(crate::world::Player::new());
         player.kind.mKind = EeUnitsPlayerKindTag::Computer;
-        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(cp.as_handle() as usize);
+        player.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(world.name_player(&mut cp) as usize);
         world.set_player(owner, player);
         world.set_player(cp_id, cp);
         let mut worker = Box::new(crate::world::Unit::new(true));
@@ -3295,7 +3297,8 @@ mod work_site_tests {
         let owner = crate::ids::PlayerId::new(1).unwrap();
         let mut human = Box::new(crate::world::Player::new());
         human.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Human;
-        world.stage_player(owner, human.as_handle() as usize);
+        let owner_handle = world.name_player(&mut human);
+        world.stage_player(owner, owner_handle as usize);
         let (first, first_handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         let (second, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         for id in [first, second] {

@@ -141,7 +141,12 @@ pub struct WorldCell {
     // Map only the current UI queue entry to the session's logical dialog.
     // The physics thread publishes this after the camera callbacks finish.
     dialog: Mutex<Option<(usize, ee_sim::scenario::round::DialogId)>>,
+    // Written once, by the network's start; the UI and network threads read it.
+    build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
+    pub(crate) cheats: crate::gamecpp::cheats::CheatCodes,
+    /// Made and stopped with the game objects; the physics worker holds a reference while it runs.
+    pub(crate) game_timer: Mutex<Option<std::sync::Arc<ee_base::time::Timer>>>,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
     pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
     #[cfg(not(test))]
@@ -187,6 +192,15 @@ impl WorldCell {
 
     pub(crate) fn physics(&self) -> crate::physics::Physics {
         self.try_physics().expect("live session physics worker")
+    }
+
+    /// The version and the checksum other machines are compared with.
+    pub(crate) fn build_identity(&self) -> &crate::gamecpp::entry::BuildIdentity {
+        self.build.get().unwrap_or(crate::gamecpp::entry::UNSUMMED_IDENTITY)
+    }
+
+    pub(crate) fn set_build_identity(&self, build: crate::gamecpp::entry::BuildIdentity) {
+        assert!(self.build.set(build).is_ok(), "the network starts once a session");
     }
 
     pub(crate) fn route_dialog(&self, key: Option<usize>, id: ee_sim::scenario::round::DialogId) {
@@ -238,7 +252,10 @@ impl WorldCell {
             voices: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
+            build: OnceLock::new(),
             farms: Default::default(),
+            cheats: Default::default(),
+            game_timer: Default::default(),
             order_capture: Default::default(),
             calamity_classes: Default::default(),
             #[cfg(not(test))]
@@ -269,7 +286,10 @@ impl WorldCell {
             voices: Default::default(),
             physics: Default::default(),
             dialog: Default::default(),
+            build: OnceLock::new(),
             farms: Default::default(),
+            cheats: Default::default(),
+            game_timer: Default::default(),
             order_capture: Default::default(),
             calamity_classes: Default::default(),
             terrain_views: Default::default(),
@@ -1487,6 +1507,8 @@ mod tests {
 
         let owner_a = WorldCell::isolated();
         let owner_b = WorldCell::isolated();
+        // Otherwise both worlds issue the same handles, and a foreign one names a record of its own.
+        owner_b.update(Location::caller(), |world| world.skip_handles(9));
         assert!(!Arc::ptr_eq(&owner_a.shared(), &owner_b.shared()));
 
         // Map installation and deletion stay strictly isolated per WorldCell owner.

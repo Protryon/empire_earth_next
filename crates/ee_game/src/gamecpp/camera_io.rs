@@ -778,8 +778,10 @@ mod reading_tests {
         use std::cell::RefCell;
         use std::collections::BTreeMap;
 
-        fn build_world(specs: &[(u32, i32, (i32, i32), f32)]) -> (TestOwner, Vec<usize>) {
+        fn build_world(serial: u32, specs: &[(u32, i32, (i32, i32), f32)]) -> (TestOwner, Vec<usize>) {
             let mut world = ee_sim::World::new();
+            // Two worlds number their records alike: the second one leaves out the first serials.
+            world.skip_handles(serial);
             let (player, handles) = {
                 let w = &mut world;
                 let tree = {
@@ -839,8 +841,9 @@ mod reading_tests {
 
         let shared_id = 0x0100_0007;
         let next_id = 0x0100_0008;
-        let (first_world, first_handles) = build_world(&[(shared_id, 50, (3, 4), 12.0), (next_id, 25, (6, 7), 34.0)]);
-        let (second_world, second_handles) = build_world(&[(shared_id, 0, (OFF_MAP, 4), 99.0)]);
+        let (first_world, first_handles) =
+            build_world(0, &[(shared_id, 50, (3, 4), 12.0), (next_id, 25, (6, 7), 34.0)]);
+        let (second_world, second_handles) = build_world(9, &[(shared_id, 0, (OFF_MAP, 4), 99.0)]);
         let first_shared = first_world.shared();
         let second_shared = second_world.shared();
 

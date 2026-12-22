@@ -4,7 +4,6 @@ use super::*;
 use crate::ids::{AtcId, GoalId};
 use crate::units::eu_more::UnitRecords;
 
-use crate::units::host_fwd::p;
 use crate::units::rust_goal::*;
 use crate::units::{atc, goal_calls, goal_obj, host_fwd, rec, ucn_noted};
 
@@ -154,8 +153,10 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         rec::with_unit_and_class_in(self.records.owner, unit, Airfield::read, sim_world).unwrap_or_default()
     }
     fn remove_plane(&mut self, field: Airfield, unit: u64, sim_world: &mut crate::World) {
-        if let Some(id) = field.control {
-            atc::host_remove_plane(self.records.owner, id, p(field.home), p(unit), sim_world);
+        let units = sim_world.units();
+        let listed = (units.id_of_handle(field.home), units.id_of_handle(unit));
+        if let (Some(id), (Some(home), Some(plane))) = (field.control, listed) {
+            atc::host_remove_plane(self.records.owner, id, home, plane, sim_world);
         }
     }
     fn load_at_home(&mut self, unit: u64, sim_world: &mut crate::World) {
@@ -182,9 +183,10 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
             self.records.owner,
             unit,
             |world, aircraft, class| {
-                Airfield::read(world, aircraft, class)
-                    .control
-                    .map_or(0, |id| atc::nearest_airport(world, id, p(unit)) as u64)
+                let units = world.units();
+                let control = Airfield::read(world, aircraft, class).control;
+                let airport = control.zip(units.id_of_handle(unit));
+                units.handle_of_opt(airport.and_then(|(id, plane)| atc::nearest_airport(world, id, plane)))
             },
             sim_world,
         )
@@ -306,9 +308,12 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         );
     }
     fn queue_landing(&mut self, field: Airfield, unit: u64, sim_world: &mut crate::World) -> i32 {
-        field
-            .control
-            .map_or(0, |id| atc::host_queue_request(self.records.owner, id, p(field.home), p(unit), 1, sim_world))
+        let Some(id) = field.control else { return 0 };
+        let units = sim_world.units();
+        let listed = units.id_of_handle(field.home).zip(units.id_of_handle(unit));
+        // A plane without a home is refused like one naming an unlisted airport.
+        let Some((home, plane)) = listed else { return atc::REFUSED };
+        atc::host_queue_request(self.records.owner, id, home, plane, 1, sim_world)
     }
     fn attack_ground(&mut self, unit: u64, target: [f32; 3], flag: bool, sim_world: &mut crate::World) {
         let goal = attack_ground_goal_in(self.records.owner, target, flag, sim_world);
@@ -370,11 +375,7 @@ impl UcaRust for crate::units::uc_body::game::SessionGame<'_> {
         use crate::units::pm;
         self.records.records(
             |world| {
-                let model = world
-                    .unit_classes()
-                    .by_handle(class)
-                    .and_then(|c| crate::units::uc_view::physics_model_kind(c.links.mPhysicsModel.raw()))
-                    .and_then(pm::Kind::from_index);
+                let model = world.unit_classes().by_handle(class).and_then(|c| c.links.mPhysicsModel);
                 let Some((u, c)) = rec::unit_and_class_in(world, unit) else { return };
                 let max = world
                     .upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats))

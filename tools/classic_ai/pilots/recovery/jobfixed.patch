@@ -1,0 +1,13 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1150,7 +1150,9 @@
+     local p = memory.t.personality
+     if view.epoch == 0 or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin, true) then
+         wood = p.wood_slots
+-        if view.stock.wood < p.surplus then wood = math.max(wood, #rm.lists.wood) end
++        if view.stock.wood < p.surplus then
++            wood = math.max(wood, math.min(#rm.lists.wood, 2 * p.wood_slots))
++        end
+     end
+     if view.time % 60000 < 1000 then
+         print(string.format("classic_lua labor.jobs patches=%d fields=%d hunt=%d wood=%d boats=%d",

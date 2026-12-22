@@ -654,7 +654,7 @@ fn player_effect_fixture(
     p.rts.mPlayerID = 2;
     p.fields.mShareBonus = 4;
     world.set_player(slot, p);
-    header.rts.mPlayers[2] = std::ptr::from_ref(world.player(slot).unwrap()).addr();
+    header.rts.mPlayers[2] = world.player(slot).unwrap().as_handle() as usize;
     header.rts.mPlayerPopulationLimit = 200;
     let manager = world.scenario_mut().new_manager();
     header.fields.mScenarioManager = manager.to_raw() as usize;
@@ -664,7 +664,11 @@ fn player_effect_fixture(
 #[test]
 fn published_slot_identity_survives_without_binding_a_different_players_records() {
     let (mut header, mut first, slot, _) = player_effect_fixture();
-    let (_, second, _, _) = player_effect_fixture();
+    let (_, mut second, _, _) = player_effect_fixture();
+    second.skip_handles(9);
+    let mut other = Box::new(crate::world::Player::new());
+    other.rts.mPlayerID = 2;
+    second.set_player(slot, other);
     first.player_mut(slot).unwrap().objects.mComputerPlayer =
         crate::units::player_objects::ComputerPlayerHandle::from_raw(0x1234);
     header.fields.mCurrentPlayer = 2;
@@ -810,8 +814,8 @@ fn installed_slot_resolves_the_recipient_after_a_creation_callback() {
         ..Default::default()
     };
     let recipient = scene.roster_slot(2).unwrap();
-    let replacement = Box::new(Player::new());
-    let handle = replacement.as_handle();
+    let mut replacement = Box::new(Player::new());
+    let handle = owner.update(|world| world.name_player(&mut replacement));
     let original = owner.update(|world| world.set_player(slot, replacement)).unwrap();
     assert_ne!(original.as_handle(), handle);
     assert_eq!(owner.update(|sim_world| scene.edit(|phase| phase.roster_slot(2), sim_world)), Some(handle));

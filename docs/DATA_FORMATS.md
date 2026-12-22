@@ -8,8 +8,8 @@ table below was parsed end to end with the layout from the source: **all 39 db f
 full length**, so the containers and record sizes are confirmed. Field *meanings* are only as good as the source names. The
 "class" column below says how far each field is decoded.
 
-Field classes used in the tables (2026-11-04: every record member is named from its readers; a compile census,
-`tools/eedata/eedata.py census`, lists every read of every member, and section 8.4 lists the evidence):
+Field classes used in the tables (2026-11-04: every record member is named from its readers; section 8.4
+lists the evidence):
 
 * **named** (shown as "named" in the tables, "read" in the summary): a member the game reads. Its name comes from its
   readers (what it is compared with, what it scales, which function consumes it). These are the text's fields.
@@ -111,9 +111,9 @@ Not loaded although they are present or referenced:
   TREE` refreshes them and Data\db and records their hashes as `ai` and `db` in `open_data.json`), and the `v*`
   release packages carry them.
 * **The db tables in git** (2026-11-15): the repository's `data/db` is `Data\db`: the 39 tables as text, epochs.yaml
-  and the five rules documents (section 8), text only. `tools/open_data.py build` copies it into a tree instead of
-  converting the retail tables; `open_data.py db-regen` converts retail again into it; `eedata.py check` (d) lists
-  every difference between the two. They are read through `PlatFOpen` from the data root, not through `gDataPath`, and are not in the
+  and the five rules documents (section 8), text only. `tools/open_data.py build` copies it into a tree. Since
+  2026-12-21 it is the only source of the tables: the conversion from retail is gone (it is in the git history) and
+  `eedata.py check` validates `data/db` itself (8.2). They are read through `PlatFOpen` from the data root, not through `gDataPath`, and are not in the
   multiplayer checksum: peers need the same scripts (the lockstep would diverge otherwise). TEST ONLY:
   `EE_AI_SCRIPTS=<absolute dir>` is read before `Data\ai`.
 * **Texture packs** (port): an optional `Data\Textures-4x\` next to `Data\Textures\` holds upscaled textures with
@@ -2229,7 +2229,11 @@ the game reads them about 20 times faster.)
 
 ---
 
-## 8. The converter (`tools/eedata`) and the text loader
+## 8. The table tool (`tools/eedata`) and the text loader
+
+The tables were converted from retail once, by an exporter in `tools/eedata` that was deleted on 2026-12-21;
+`data/db` is their source now, and what follows describes its format. "The importer" is the Python compiler
+(`tables.py`), which checks the game's own (`crates/ee_data`).
 
 Built from section 6 (2026-11-04); clean text only since the owner's decision of the same day (compatibility with
 retail data and the multiplayer checksum is no longer a goal). `python -I tools/eedata/eedata.py -h` lists the
@@ -2259,7 +2263,7 @@ The text carries what the game reads, and nothing else:
   differ from retail; every value the game reads does not (8.2).
 * **Tables read by nothing:** dbrandommap (its loader throws every record away, 3.38) and dbterraingraytextures
   (no AoC code opens it, 3.39) have a text form since 2026-11-15 all the same, so `Data/db` is text only: every field
-  of theirs is carried (overlay `UNREAD_TABLES`). 39 tables have a text form.
+  of theirs is carried. 39 tables have a text form.
 
 Format (`#format 3`; 8.6 adds the ids and references to format 2): one file per db file, named like it with `.csv` or
 `.yaml` (YAML: dbevents and dbcivilization, the small tables people edit by hand; dbobjects, dbgraphics and
@@ -2283,24 +2287,17 @@ more: YAML 1.2 through `ee_base::yaml` (serde-saphyr; a duplicate or merge key i
 written) and RFC 4180 CSV through the `csv` crate (a wrong cell count, an unterminated quoted cell or text after a
 closing quote is an error), its messages naming the line (docs/MODERNIZATION_PLAN.md A5, A6).
 
-### 8.2 Gates (AoC retail data)
+### 8.2 Gates
 
-* `eedata.py cppgate` also runs gate G1, the content dump (8.6): the retail .dat files and the text tables compiled by
-  the game's loader (ids resolved) dump to the same canonical JSON, 17.4 MB, byte-identical.
-
-* `eedata.py check`: (a) 37/37 tables: retail -> text -> db -> text gives the same text, and the db file is a fixed
-  point; (b) 37/37 tables: the compiled db file holds the retail value of every field the game reads in every row,
-  and the same lead strings and lists; hole rows compile to the hole record, whose game-read fields equal the retail
-  ones except 4,303 fields that are the converter's 0xCC fill in rows the loaders skip (dbobjects: `mIsEnabled == 0
-  || mUnitType == -1` before the class ctor; dbtechtree `mFirstNodeID` is read from epoch records only; dbuiforms:
-  `mFormID > 0`; dbterrain: `EETerrainTable::Get` refuses `mID < 0`);
-  dbworld: the values each constant's readers use (dbworld's ids are the constants' names, 8.3, as snake_case:
-  `unit_limit_range`; an id must match its row); (c) 35/35 struct sizes match their sources, specs.json and the
-  C++ `EEDataTextSpecs.h` are current.
-* `eedata.py cppgate`: the game's C++ loader compiles the text of all 37 tables to the Python importer's bytes; 117
-  edited texts (valid and broken) give the same bytes or an error in both implementations.
-* `eedata.py census` (about 6 minutes): renames every record member, compiles every unit syntax-only and collects
-  each use site; fails when a field the text carries has no reader.
+* `eedata.py check`, over `data/db`: (a) specs.json and the generated Rust are current and every struct's size matches
+  its source; (b) the folder holds every table and rules document and nothing else; (c) every table compiles and every
+  rules document validates (dbworld's ids must match their rows, 8.3).
+* `eedata.py cppgate`: the game's compiler (`crates/ee_data`) makes of every table, and of 146 edited texts (valid and
+  broken), the bytes the Python compiler makes, or both refuse the text; the whole tree loads through the game's loader,
+  rules included; it accepts and refuses 104 edited rules documents as recorded, and reads 12,074 number strings to the
+  recorded bits.
+* Until 2026-12-21 both also compared `data/db` with the retail tables: every value the game reads was equal, but for
+  the deliberate changes made since.
 * `specgen.py` refuses an offset-only or placeholder name (`mL70`, `mU124`, `mUnknown*`, `mBoolPlaceholder*`) on a
   field the text carries.
 * Field classes over the 36 layouts: named (read) 848 fields (6,201 bytes), label 25 (2,504), unused 172 (900), pad 69
@@ -2320,7 +2317,7 @@ checked; the only computed index is improvement kind + 57). 61 rows have a reade
 no reader: not in the text, zero. `+0x08` (database id), `+0x0c` (index) and `+0x18` are unread in every row.
 
 The code names a constant by its id: `rust/crates/ee_data/src/world_constants.rs` (generated by `eedata.py cppgen`
-from the ids, checked by `eedata.py check` (c)) has `enum EEWorldConstant { kWorldUnitLimitRange = 26, ... }`, which
+from the ids, checked by `eedata.py check` (a)) has `enum EEWorldConstant { kWorldUnitLimitRange = 26, ... }`, which
 cbindgen emits back to C++ (`include/rust/data/world_constants.h`, through `include/ee/EEWorldConstants.h`), and the four
 accessors (`gWorldTable.GetFloatValue/GetFloatValue2/GetLongValue/GetLongValue2`) take an `EEWorldConstant`, so a
 raw row number does not compile; the table's entries are private. The one computed index is
@@ -2460,14 +2457,14 @@ the data path, `EEDataText.cpp` compiles it to the table's record stream and ser
 loaders are unchanged. Every record starts from the struct's base record (zero plus the defaults of unread fields),
 an unlisted row is the table's hole record (both generated into `EEDataTextSpecs.h`). The text is the only form the
 game reads (RUST_PLAN D9): it never opens a `.dat`, and a missing text table, a table with no text form or a text
-that does not compile stops the game with its message (file, row, field). `eedata.py install GAMEDIR` writes the text tables into a copy of the game. The multiplayer
+that does not compile stops the game with its message (file, row, field). The multiplayer
 checksum adds the loose `Data\Db\*.csv`/`*.yaml` (clean text gives a different checksum than retail; every peer
 needs the same tables).
 
 ### 8.6 Ids and references (format 3)
 
 Every listed row of every table has an `id`: a stable, unique, lowercase ASCII key (`[a-z][a-z0-9_]*`). The
-converter (`tools/eedata/ids.py`) generates it once from the row's name, with `_2`, `_3` ... where two rows would get
+conversion from retail generated it from the row's name, with `_2`, `_3` ... where two rows would get
 the same one; from then on the text owns it, and a row's name or label is display text. Sources: dbobjects `mName`
 (`priest`, `citizen`, `female_citizen`, `inf02_spearman`), dbgraphics `rowName`, dbsounds/dbtechtree/most tables the
 label (`human_anatomy_researched`, `flaming_arrows`), dbworld the constants' names (`unit_limit_range`; they become
@@ -2492,7 +2489,7 @@ every table's text, parse each once, assign the keys, index the ids and resolve 
 `EEDbFindFile` serves every db table through one Content, which reads a referenced table's text through the data path
 when it first needs its ids. A later mod merge step feeds the Content merged entries instead of files.
 
-**Gates.** (a) and (b) of `eedata.py check` hold with ids; the compiled .dat files are byte-identical to format 2's
+**Gates when this landed** (today's: 8.2). (a) and (b) of `eedata.py check` hold with ids; the compiled .dat files are byte-identical to format 2's
 (checked against the previous importer); `cppgate`: 37/37 tables compile in C++ to the Python bytes, 137 parity cases
 (ids, dangling references, row numbers where an id belongs, duplicates, new rows) agree, and G1: the content dump
 (`EEDataDump.cpp`: every game-read field of every row, floats as bits, rows the loaders skip as skipped) of the retail
@@ -2574,10 +2571,8 @@ Named settings that were literals in the game code are data: four YAML documents
 `epochs.yaml` entry (`music`, `citizen`). The game reads them in `src/Empire Earth/Database/EERules.cpp`
 (`ee/EERules.h`, `EEGetRules()`), through the same `EEDataText::Content` as the tables, at the start of
 `EEInitializeDatabase` (`EELoadRules`); references are ids of the tables' rows, resolved to their keys. Every value
-has the original's literal as its default (a key left out keeps it; a document that is not there keeps them all). `tools/eedata/rules.py` writes the vanilla documents (`eedata.py
-export`, `install`, `open_data.py build`: `tables.export_tree`) from the same code constants, which it reads from the
-C++ headers (`kUnitType*`, `kTech*`, `kSound*`, `kGraphicEffect*`, `IDS_*`), and validates documents (`check`,
-`import`, `cppgate`). The game rejects an unknown key, a bad value or a dangling id with the place
+has the original's literal as its default (a key left out keeps it; a document that is not there keeps them all). `tools/eedata/rules.py` validates the documents (`check`,
+`cppgate`). The game rejects an unknown key, a bad value or a dangling id with the place
 (`db\combat line 9: minimum: 'x' is not an integer`).
 
 **Numbers** are constants or one of dbworld's values: `<constant id>.F|F2|L|L2` (`fanaticism.F2`: row 88's
@@ -2823,7 +2818,7 @@ dbmusic's per-epoch flags (`mInEpoch[14]`) are no longer in dbmusic's text: both
 unchanged; the game reads the lists, any number of epochs (the original's space age played the nano age's songs:
 the export writes that into space_age's list).
 
-**Gates.** `eedata.py check` validates the vanilla documents and epochs.yaml's media; `cppgate`: the content dump
+**Gates when this landed** (today's: 8.2). `eedata.py check` validates the vanilla documents and epochs.yaml's media; `cppgate`: the content dump
 (G1) gains one entry per document (`"rules.combat":{...}`, `"rules.gameoptions"`, `"rules.civbuilder"`,
 `"rules.civpowers"`, `"rules.epochs"`; values resolved, floats as bits), and the dump of the binary tables (the C++
 defaults, the songs from dbmusic's flags) equals the dump of the text (the vanilla documents read by the game's

@@ -483,7 +483,7 @@ pub(crate) fn mf_caster_first(rec: &mut FormCallHead, sim_world: &ee_sim::World)
 }
 /// `gCommunications->GetIsGamePaused()`.
 pub(crate) fn mf_comms_paused() -> bool {
-    es_direct::server_paused(crate::gamecpp::globals::get!(gCommunications) as usize)
+    comms().get(EeNetCommsField::IsGamePaused) != 0
 }
 /// `(long)the local player's total population`.
 pub(crate) fn mf_population(sim_world: &ee_sim::World) -> i64 {
@@ -633,13 +633,11 @@ pub(crate) fn ev_load_unit(form: usize) {
 
 /// `static_cast<EEServer*>(gCommunications)->mNumLoadResponses = 0`.
 pub(crate) fn server_clear_load_responses() {
-    let comms = crate::gamecpp::globals::get!(gCommunications) as usize;
-    crate::gamecpp::session_objs::with_server_tail(comms, |t| t.mNumLoadResponses = 0);
+    crate::gamecpp::session_objs::with_current_server(|t| t.mNumLoadResponses = 0);
 }
 /// `static_cast<EEClient*>(gCommunications)->mServerLostAfterLoading`.
 pub(crate) fn ug_server_lost_after_loading() -> bool {
-    let comms = crate::gamecpp::globals::get!(gCommunications) as usize;
-    crate::gamecpp::session_objs::with_client_tail(comms, |t| t.mServerLostAfterLoading)
+    crate::gamecpp::session_objs::with_current_client(|t| t.mServerLostAfterLoading)
 }
 /// `gWorld.GetCurrentPlayer()->mGroups[group]`.
 pub(crate) fn player_group(group: u32, sim_world: &ee_sim::World) -> usize {
@@ -965,7 +963,7 @@ pub(crate) fn improvement_cost(node: usize, unit: usize, factor: f32, out: &mut 
 // ---- the media and the sounds (`EEMedia::Get`, `EESoundObject::Get`: the db tables' rows)
 
 fn media_row(index: u32) -> Option<NonZeroUsize> {
-    NonZeroUsize::new(ee_data::db_tables::media().at(index as usize).expose_provenance())
+    NonZeroUsize::new(ee_data::db_tables::media().at(index as usize))
 }
 pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
     let media = media_row(media as i32 as u32);
@@ -987,13 +985,13 @@ pub(crate) fn mf_media_old_load(rec: &mut FormCallHead, sim_world: &mut ee_sim::
 }
 pub(crate) fn mf_media_load(rec: &FormCallHead) {
     let Some(media) = rec.o.mMedia.map(NonZeroUsize::get) else { return };
-    if ee_data::db_tables::media().contains(media as u64) {
+    if ee_data::db_tables::media().contains(media) {
         crate::preload_media::media_load(media, true);
     }
 }
 pub(crate) fn mf_old_media_unload(rec: &FormCallHead) {
     let Some(media) = rec.o.mOldMedia.map(NonZeroUsize::get) else { return };
-    if ee_data::db_tables::media().contains(media as u64) {
+    if ee_data::db_tables::media().contains(media) {
         crate::preload_media::media_load(media, false);
     }
 }
@@ -1462,7 +1460,7 @@ pub(crate) fn cur_t_tile_height(ctx: &CursorRead, sim_world: &ee_sim::World) -> 
 
 /// `gCommunications != NULL ? gCommunications->GetNumHumanPlayers() : 0`.
 pub(crate) fn ui_humans() -> i64 {
-    if crate::gamecpp::globals::have!(gCommunications) {
+    if crate::gamecpp::net::present() {
         comms().get(EeNetCommsField::NumHumanPlayers) as u8 as i64
     } else {
         0

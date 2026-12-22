@@ -81,6 +81,7 @@ fn citizen(driver: &Driver, id: SavedUnitId, tile: [u16; 2], class: ee_sim::ids:
         unit.physical_model.location.m[0][3] = f32::from(x) + 0.5;
         unit.physical_model.location.m[1][3] = f32::from(y) + 0.5;
         unit.waypoints = Some(Box::default());
+        world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
         let (key, handle) = world.units_mut().insert(unit, false);
         let actor = world.units_mut().get_mut(key).unwrap();

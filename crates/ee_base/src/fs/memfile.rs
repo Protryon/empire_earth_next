@@ -5,10 +5,10 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
-use crate::codec::compression;
+use crate::codec::compression::{self, CompressionError};
 use crate::ustring::UString;
 
-use crate::fs::file::{FsFile, FsWrite, TextDecoding};
+use crate::fs::file::{read_claimed, FsFile, FsWrite, TextDecoding};
 use std::ffi::CStr;
 
 use crate::fs::error::{Error, Result};
@@ -16,7 +16,6 @@ use crate::fs::spec::{record_native, FileSpec, TempSpec};
 use crate::plat_sys::game_file;
 
 const COMPRESS_MINIMUM: usize = 12;
-const OUTPUT_TOO_SMALL: i32 = compression::CODE_OUTPUT_TOO_SMALL;
 
 pub struct MemoryBuffer {
     buffer: Option<Box<[u8]>>,
@@ -153,19 +152,20 @@ impl MemoryBuffer {
             return Ok(length as u32);
         }
         let mut output = vec![0u8; length];
-        let (code, compressed) = compression::compress(self.contents(), &mut output, level);
-        if code == compression::CODE_OK {
-            output.truncate(compressed as usize);
-            self.buffer = Some(output.into_boxed_slice());
-            self.end = compressed as usize;
-            self.current = 0;
-            let _ = self.close();
-            Ok(compressed)
-        } else if code == OUTPUT_TOO_SMALL {
-            let _ = self.close();
-            Ok(length as u32)
-        } else {
-            Error::check(code).map(|()| 0)
+        match compression::compress(self.contents(), &mut output, level) {
+            Ok(compressed) => {
+                output.truncate(compressed as usize);
+                self.buffer = Some(output.into_boxed_slice());
+                self.end = compressed as usize;
+                self.current = 0;
+                let _ = self.close();
+                Ok(compressed)
+            }
+            Err(CompressionError::OutputTooSmall) => {
+                let _ = self.close();
+                Ok(length as u32)
+            }
+            Err(error) => Err(error.into()),
         }
     }
 
@@ -177,12 +177,9 @@ impl MemoryBuffer {
         if !compression::is_compressed(contents) {
             return Ok(length as u32);
         }
-        let (result, size) = compression::decompressed_size(contents);
-        Error::check(result)?;
-        let mut output = vec![0u8; size as usize];
-        let (code, actual) = compression::decompress(contents, &mut output);
-        Error::check(code)?;
-        if actual != size {
+        let mut output = compression::output_buffer(contents)?;
+        let size = compression::decompress(contents, &mut output)?;
+        if size as usize != output.len() {
             return Err(Error::Failed);
         }
         self.buffer = Some(output.into_boxed_slice());
@@ -302,23 +299,8 @@ impl MemoryBuffer {
         if u32::try_from(length).is_err() {
             return Err(Error::Failed);
         }
-        // Grow only as data arrives. A large length prefix on a truncated
-        // stream must not reserve the entire claimed payload up front.
         let mut data = Vec::new();
-        loop {
-            let start = data.len();
-            let n = (length - start).min(64 * 1024);
-            if data.try_reserve(n).is_err() {
-                return Err(Error::Failed);
-            }
-            data.resize(start + n, 0);
-            if file.read_bytes(&mut data[start..])? != n {
-                return Err(Error::EndOfFile);
-            }
-            if data.len() == length {
-                break;
-            }
-        }
+        read_claimed(&mut data, length, Error::EndOfFile, |out| file.read_bytes(out))?;
         self.buffer = Some(data.into_boxed_slice());
         self.text_decoding = file.text_decoding();
         self.current = 0;

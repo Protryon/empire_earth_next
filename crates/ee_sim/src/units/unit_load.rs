@@ -158,7 +158,7 @@ impl RecordUpdate for TakeSavedQueue {
     type Output = Option<crate::units::goals::EeUnitsGoalQueue>;
     fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
         let u = crate::units::rec::unit_mut_in(world, unit)?;
-        if self.0 >= u.goal_queues().len() {
+        if self.0 >= u.goal_queue_count() {
             return None;
         }
         let empty = crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() };

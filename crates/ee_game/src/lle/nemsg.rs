@@ -6,8 +6,6 @@
 //! disjoint from even game message IDs. No message ID is a memory address.
 //! The last release destroys the record matching its type. Exported bytes stay in Rust vectors.
 
-use core::ffi::{c_char, c_void};
-
 use ee_base::fs::{self, FileHandle, FsFile, FsWrite};
 use ee_net::msgid::{NEMessageID, NESlot};
 use ee_net::net::ffi::{MessageIo, QueueServices};
@@ -112,12 +110,14 @@ pub fn release(m: usize) {
     }
 }
 
-/// `GetIsAvailableToSend()`: `EEMessage`'s `!gLocalPlayerOut || mCanSendWhenOut`, else `NEMessage`'s true.
-pub fn is_available_to_send(m: usize) -> bool {
+/// Whether a message may be sent: a game message only while the local player plays or when its type allows it,
+/// any other message always.
+pub fn is_available_to_send(m: usize, session: &ee_sim::world::game_hooks::SharedWorld) -> bool {
     if kind(m) != EE_NETMSG_KIND_GAME {
         return true;
     }
-    !crate::gamecpp::globals::get!(gLocalPlayerOut) || crate::gamecpp::mrecord::can_send_when_out(m)
+    !session.local_player_out.load(std::sync::atomic::Ordering::Acquire)
+        || crate::gamecpp::mrecord::can_send_when_out(m)
 }
 
 /// `GetCanSendWhilePaused()`: the type's flag (`NEMRecord`'s, `EEMRecord`'s), else `NEMessage`'s false.
@@ -182,7 +182,7 @@ fn with_outgoing<R>(m: usize, run: impl FnOnce(u32, &ee_sim::netmsg::ffi::Outgoi
 }
 
 /// `GetMessageLabel()`: the type's label (an engine record's or a game record's).
-pub fn label(m: usize) -> *const c_char {
+pub fn label(m: usize) -> &'static str {
     let t = message_type(m);
     match kind(m) {
         EE_NETMSG_KIND_ENGINE => ee_netmsg_ne_type(t).label,
@@ -272,11 +272,11 @@ fn import_transfer(data: &[u8]) -> usize {
 
 /// The response of a kind (tick, pause, unpause) to the server's message `sent`, from the server's slot: the tick's
 /// carries the server's physics counts.
-pub(crate) fn new_response(server: usize, kind: u8, sent: usize) -> usize {
+pub(crate) fn new_response(server: crate::gamecpp::session_objs::SessionId, kind: u8, sent: usize) -> usize {
     // the sent message's first member: the tick's tick, the pause's or unpause's unique ID
     let sent = value(sent, 0) as u32;
     let response = if kind == NEMessageID::kNetMessageCommunicationsTick as u8 {
-        let comms = crate::gamecpp::net::net(server as *const c_void);
+        let comms = crate::gamecpp::session_objs::handles(server);
         let values = [
             comms.get(EeNetCommsField::CtsProcessed),
             sent,

@@ -53,7 +53,7 @@ impl NativeComplex {
     pub(super) fn stage_queues(&self, world: &mut World, unit: UnitId) -> Result<(), &'static str> {
         let owner = world.units().get(unit).ok_or("missing native queue owner")?;
         if !owner.is_complex_alloc()
-            || !owner.goal_queues().is_empty()
+            || owner.goal_queue_count() != 0
             || owner.complex.mGoalState.is_some()
             || owner.complex.mActiveGoal.is_some()
         {
@@ -106,7 +106,7 @@ pub(super) fn repair_research(world: &mut World, unit: UnitId) -> Result<(), &'s
 pub(super) fn repair_queues(world: &mut World, unit: UnitId, version: (u32, u32)) -> Result<bool, &'static str> {
     let owner = world.units().get(unit).ok_or("missing native queue owner")?;
     let handle = owner.as_handle();
-    let count = owner.goal_queues().len();
+    let count = owner.goal_queue_count();
     let mut auto = false;
     for index in 0..count {
         let queue =
@@ -238,7 +238,7 @@ mod tests {
         assert_eq!(world.goals().counter(), u32::MAX);
         assert_eq!(world.goals().len(), 5);
         let worker = world.units().get(owner).unwrap();
-        assert_eq!(worker.goal_queues().len(), 3);
+        assert_eq!(worker.goal_queue_count(), 3);
         assert!(worker.complex.mGoalState.is_none() && worker.complex.mActiveGoal.is_none());
         for (index, q) in saved.queues.iter().enumerate() {
             let restored = worker.owned_goal_queue(index).unwrap();
@@ -270,7 +270,7 @@ mod tests {
         g.resource = Held::Object(handle);
         assert_eq!(saved.stage_queues(&mut world, owner), Err("invalid saved goal links"));
         assert!(world.goals().is_empty());
-        assert!(world.units().get(owner).unwrap().goal_queues().is_empty());
+        assert_eq!(world.units().get(owner).unwrap().goal_queue_count(), 0);
         assert_eq!(world.units().holders(owner), Some(1));
     }
 

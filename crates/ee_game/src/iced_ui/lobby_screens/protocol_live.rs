@@ -26,20 +26,20 @@ pub fn install_backend(backend: Box<dyn LobbyBackend + Send>) {
 /// Makes the lobby service (`config.yaml`'s `lobby` block; an empty `server`: LAN only, the screens show no
 /// server) on the game's network runtime and puts it behind the screens. Once, after the network start-up summed
 /// the identity. Never blocks: the server info and a remembered sign-in load on the runtime.
-pub fn start_service(handle: &ee_net::runtime::NetHandle) {
-    // `gGameVersion` ("v1.00.1234": the version and the lobby checksum's low bits) as dotted numbers, which the
+pub fn start_service(handle: &ee_net::runtime::NetHandle, build: &crate::gamecpp::entry::BuildIdentity) {
+    // The game version ("v1.00.1234": the version and the lobby checksum's low bits) as dotted numbers, which the
     // server compares with its minimum client version
-    let text = String::from_utf8_lossy(&crate::gamecpp::server_direct::game_version()).into_owned();
+    let text = String::from_utf8_lossy(&build.version).into_owned();
     let version = text.trim_end_matches('\0').trim_start_matches('v').to_owned();
     // the profile folder of the game's one player (`Users\default`, made at start-up); the game runs in its data
     // root
     let profile = std::env::current_dir().unwrap_or_default().join("Users").join("default");
     let remember = ee_net::lobby::RememberStore::in_profile(profile);
     let service = ee_net::lobby::LobbyService::from_config(&version, handle, remember);
-    let identity = crate::gamecpp::entry::lobby_identity();
+    let identity = crate::gamecpp::entry::lobby_identity(build);
     install_backend(Box::new(super::service_backend::ServiceBackend::new(service, Some(identity))));
     // the LAN page's service (`lan.protocol: lobby`)
-    super::lan_protocol_live::start(handle, &version);
+    super::lan_protocol_live::start(handle, &version, build);
 }
 
 /// The lobby shows its Internet page (the login or the rooms): the service's screens stand in for it.

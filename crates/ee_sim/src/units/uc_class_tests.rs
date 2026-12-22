@@ -203,12 +203,11 @@ fn missing_script_defers_publication_and_reuses_a_recursive_load() {
     };
     let waiting = pending(&first).publish(&mut world, None).expect("file load required");
     assert!(world.class(ClassId::new(1)).is_none());
-    let script = world.scripts.get_or_publish(b"same", Some(Box::default())).unwrap();
-    let handle = std::ptr::from_ref(script) as usize;
+    let handle = world.scripts.get_or_publish(b"same", Some(Box::default())).unwrap().0;
     assert!(waiting.publish(&mut world, Some(Box::default())).is_none());
     assert!(pending(&second).publish(&mut world, None).is_none());
     for id in [1, 3] {
-        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript.raw(), handle);
+        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript, handle);
     }
     assert!(world.class(ClassId::new(2)).is_none());
 }

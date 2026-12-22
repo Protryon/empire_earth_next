@@ -2455,9 +2455,8 @@ const _: () = assert!(core::mem::size_of::<EeDataCpBehavior>() == 56);
 
 /// The slots of the behaviour table.
 pub const EE_DATA_CP_BEHAVIORS: usize = 129;
-/// Computer player behaviour record ids (the `gCPBehaviors` index = the record's `mIndex`): the one the C++ reads; the
-/// readers' names of every record are tools/eedata ids.py CPBEHAVIOR_NAMES (the computer player that read them is
-/// Rust).
+/// Computer player behaviour record ids (the `gCPBehaviors` index = the record's `mIndex`): the one the C++ reads; every
+/// record's name is its `id` in data/db/dbcpbehavior.csv.
 /// cbindgen:enum-class=false
 #[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2605,7 +2604,7 @@ pub enum EeDataList {
     Colors = 5,
 }
 
-/// One entry of a list (boxed: its address is the sim's upgrade and behaviour handle until the list is cleared).
+/// One entry of a list.
 enum Entry {
     StartingResources(EeDataStartingResourcesFields),
     GameVariant(EeDataGameVariantFields),

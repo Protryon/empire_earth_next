@@ -56,6 +56,9 @@ fn session_with_module(
     test_spawn: bool,
 ) -> (Arc<WorldStore>, u64, Option<PublishedWorld>) {
     let mut world = World::new();
+    // Two worlds number their players alike. A test that restores into a session without a header leaves out the first
+    // serials there, so that a handle of the source is foreign to it.
+    world.skip_handles(if header.is_some() { 0 } else { 9 });
     world.ai_session().configure(Inputs { llm_available: true, test_spawn, ..Default::default() });
     let mut modules = LuaModules::default();
     modules.insert(
@@ -267,14 +270,14 @@ fn session_with_module(
     );
     world.ai_session().configure_modules(modules);
     let mut seat = Box::new(Player::new_computer());
-    let player = seat.as_handle();
+    let player = world.name_player(&mut seat);
     seat.computer_mut().unwrap().fields.mActive = true;
     seat.lists = Some(Box::default());
     seat.rts.mPlayerID = 1;
     let publication = header.map(|header| {
         seat.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(player as usize);
         header.rts.mNumPlayers = 2;
-        header.rts.mPlayers[1] = std::ptr::from_mut(seat.as_mut()).addr();
+        header.rts.mPlayers[1] = world.name_player(&mut seat) as usize;
         let publication = PublishedWorld::new(
             WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
             &world.shared,
@@ -611,11 +614,11 @@ fn lua_chooses_a_human_tribute_recipient_from_the_active_roster() {
                 if *id == slots[1] {
                     p.kind.mKind = EeUnitsPlayerKindTag::Human;
                 } else {
-                    p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(p.as_handle() as usize);
+                    p.objects.mHumanPlayer = HumanPlayerHandle::from_raw(world.name_player(&mut p) as usize);
                 }
                 if published {
                     header.rts.mNumPlayers = 4;
-                    header.rts.mPlayers[id.index()] = std::ptr::from_mut(p.as_mut()).addr();
+                    header.rts.mPlayers[id.index()] = world.name_player(&mut p) as usize;
                     publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
                 }
                 world.set_player(*id, p);
@@ -675,11 +678,11 @@ fn check_diplomacy(published: bool, ready: bool, wonder_with_rules: Option<bool>
         }
         p.saved.mEnemies[1] = 1;
         p.saved.mResourceCaps[2] = 0;
-        let handle = p.as_handle();
+        let handle = world.name_player(&mut p);
         if published {
             p.objects.mComputerPlayer = ComputerPlayerHandle::from_raw(handle as usize);
             header.rts.mNumPlayers = 4;
-            header.rts.mPlayers[3] = std::ptr::from_mut(p.as_mut()).addr();
+            header.rts.mPlayers[3] = world.name_player(&mut p) as usize;
             publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
         }
         world.set_player(receiver, p);
@@ -1730,8 +1733,9 @@ fn citizen_fixture(width: usize, funded: bool, micro: Option<&str>, test_spawn: 
         unit.unit.mStats = StatsHandle::from_u64(worker_stats);
         unit.complex.mIsCommandable = true;
         unit.complex.mIsBuilt = true;
+        let queued = world.units_mut().name(&mut unit);
         unit.push_owned_goal_queue(Box::new(ee_sim::units::goals::EeUnitsGoalQueue {
-            unit: unit.as_handle(),
+            unit: queued,
             ..Default::default()
         }));
         let (key, worker) = world.units_mut().insert(unit, false);
@@ -2259,7 +2263,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64,
         ids::{ClassId, StatsHandle, TileNodeHandle, TilePos},
         unit_ids::EEUnitCategory,
         units::{goals::EeUnitsGoalQueue, group::EE_MOVEMENT_LAND, pm},
-        world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade},
+        world::UnitClassUpgrade,
     };
     let (store, player, worker) = citizen_with_micro(12, false, Some(script));
     let carrier = add_producer(&store, player, true);
@@ -2289,7 +2293,7 @@ fn boarding_fixture(script: &str, garrison: bool) -> (Arc<WorldStore>, u64, u64,
             row.fields.mIsLandBuildingClass = false;
             row.fields.mDomains = EE_MOVEMENT_LAND;
             row.fields.mMaxVelocity = 1.;
-            row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+            row.links.mPhysicsModel = Some(pm::Kind::Land);
         }
         let mut stats = UnitClassUpgrade::new(Some(class));
         stats.fields.mMaxHitPoints = 100;
@@ -3364,7 +3368,7 @@ fn wonder_query_uses_current_victory_settings_and_hides_unexplored_tiles() {
             owner.objects.mTechnologies = Some(tree);
             if published {
                 header.rts.mNumPlayers = 5;
-                header.rts.mPlayers[4] = std::ptr::from_mut(owner.as_mut()).addr();
+                header.rts.mPlayers[4] = world.name_player(&mut owner) as usize;
                 publication.as_ref().unwrap().records.replace_standalone_rts(header.rts);
             }
             world.set_player(slot, owner);
@@ -3502,7 +3506,7 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
         let lists = player.lists.as_deref_mut().unwrap();
         lists[PlayerList::LoadedIds].push(9);
         lists[PlayerList::SiteIds].push(10);
-        let handle = player.as_handle();
+        let handle = world.name_player(&mut player);
         let slot = PlayerId::new(1).unwrap();
         world.set_player(slot, player);
         world.initialize_player_groups(slot);
@@ -3547,7 +3551,6 @@ fn loaded_selection_and_roster_repair_match_with_and_without_a_hud_notice() {
 
 fn prepare_walker(world: &mut World, worker: u64) {
     use ee_sim::units::{pm, script};
-    use ee_sim::world::unit_class_fields::PhysicsModelHandle;
     // Start with no orders or waypoints. Only the Lua order can enter
     // PrepareToMove, and only a delivered path can enable Advance.
     let mut script = Box::new(script::Script::default());
@@ -3571,7 +3574,7 @@ fn prepare_walker(world: &mut World, worker: u64) {
     let row = world.unit_classes_mut().get_mut(ee_sim::ids::ClassId::new(17)).unwrap();
     row.fields.mInnerCollisionSphere = 0.25;
     row.links.mAIScript = movement;
-    row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    row.links.mPhysicsModel = Some(pm::Kind::Land);
     let unit = world.units_mut().get_by_handle_mut(worker).unwrap();
     unit.complex.mCurrentPhysicsAction = 3;
     unit.waypoints = Some(Box::default());
@@ -3614,6 +3617,8 @@ fn scripted_move_crosses_restored_sub_sectors_with_identical_tick_history() {
     });
     let second = resumed.update(|world| {
         world.take_map().unwrap();
+        // Otherwise both worlds number their sub-sectors alike.
+        world.skip_handles(99);
         TerrainArchive::decode(&bytes).unwrap().install(world).unwrap()
     });
     for id in [1, 2] {
@@ -3877,7 +3882,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
         ids::{ClassId, TileNodeHandle, TilePos},
         unit_ids::EEUnitCategory,
         units::{group::EE_MOVEMENT_LAND, pm},
-        world::{unit_class_fields::PhysicsModelHandle, UnitClassUpgrade},
+        world::UnitClassUpgrade,
     };
     let seat = PlayerId::new(1).unwrap();
     for (ready, pack) in [(false, true), (true, true), (true, false)] {
@@ -3891,7 +3896,7 @@ fn installed_pack_swaps_the_actor_and_scales_health_with_the_new_class() {
         let packed = ClassId::new(33);
         store.update(|world| {
             install_order_routes(world);
-            let model = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+            let model = Some(pm::Kind::Land);
             let base = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
             base.links.mPackedClass = Some(packed);
             base.links.mPhysicsModel = model;
@@ -3995,7 +4000,6 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     use ee_sim::{
         ids::ClassId,
         units::{pm, script},
-        world::unit_class_fields::PhysicsModelHandle,
     };
     let mut script = Box::new(script::Script::default());
     let start = script::action_id(b"PrepareToMove");
@@ -4011,7 +4015,7 @@ fn install_worker_action(world: &mut World, condition: &[u8], action: &[u8]) {
     let board = script.install(world, action);
     let row = world.unit_classes_mut().get_mut(ClassId::new(17)).unwrap();
     row.links.mAIScript = board;
-    row.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+    row.links.mPhysicsModel = Some(pm::Kind::Land);
 }
 
 fn place_actor(world: &mut World, unit: u64, [x, y]: [i32; 2]) {
@@ -4272,8 +4276,10 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let computer = PlayerId::new(2).unwrap();
     let saved = SavedUnitId::from_parts(owner, 9);
     let class = ClassId::new(4);
-    let prepare = |roster: &Roster| {
+    // Two worlds number their units alike: the second one leaves out the first serials.
+    let prepare = |serial, roster: &Roster| {
         let mut world = World::new();
+        world.skip_handles(serial);
         roster.install(&mut world).unwrap();
         world.set_standalone_rate(1, 1.);
         world.start_offline_projectiles();
@@ -4291,7 +4297,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
         ],
         teams: vec![],
     };
-    let mut world = prepare(&roster);
+    let mut world = prepare(0, &roster);
     let tree = world.tech_mut().new_tree();
     world.player_mut(owner).unwrap().objects.mTechnologies = Some(tree);
     let epoch = world.tech_mut().prepare_epoch(tree, 0);
@@ -4326,11 +4332,11 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     source.update(|w| w.units_mut().release_holder(key).unwrap());
     source.update(|sim_world| update_active_units(source.as_ref(), sim_world));
     let centers = vec![
-        Box::new(CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true }),
-        Box::new(CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false }),
+        CpCenter { units: vec![saved.raw()], main: saved.raw(), active: true },
+        CpCenter { units: vec![saved.raw()], main: EE_CP_LISTS_NONE, active: false },
     ];
     let references = source.update(|w| {
-        w.computer_player_mut(computer).unwrap().fields.lists_mut().centers.clone_from(&centers);
+        w.computer_player_mut(computer).unwrap().fields.lists_mut().centers.extend(centers.iter().cloned());
         for _ in 0..3 {
             w.units_mut().add_holder(key).unwrap();
         }
@@ -4343,7 +4349,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let sections = MatchSections { units: MatchUnits::All, ai: true, terrain: false, round: None };
     let snapshot = MatchArchive::save(&source, &Server::default(), sections).unwrap();
     let archive = MatchArchive::decode(&snapshot).unwrap();
-    let mut dest = prepare(&archive.roster);
+    let mut dest = prepare(9, &archive.roster);
     archive.units.unwrap().install(&mut dest).unwrap();
     let other = dest.units().id_by_saved(saved).unwrap();
     assert_ne!(dest.units().handle_of(other), Some(handle));
@@ -4353,7 +4359,7 @@ fn match_centers_restore_each_resource_and_main_hold_after_units() {
     let _resumed = opponent::Opponent::install(&restored, Some(&ai)).unwrap();
     ai.restore(&restored, None).unwrap();
     restored.inspect(|w| {
-        assert_eq!(w.computer_player(computer).unwrap().fields.lists().centers, centers);
+        assert_eq!(w.computer_player(computer).unwrap().fields.lists().centers[..], centers);
         assert_eq!(w.units().holders(other), Some(references));
     });
     source.update(|w| w.computer_player_mut(computer).unwrap().fields.lists_mut().centers[1].units.push(193));

@@ -463,9 +463,6 @@ impl<'t, T> Record<'t, T> {
     pub(crate) fn from_ref(value: &'t T) -> Self {
         Self { value }
     }
-    pub fn ptr(&self) -> *const T {
-        std::ptr::from_ref(self.value)
-    }
     pub fn get(&self) -> &'t T {
         self.value
     }
@@ -501,7 +498,7 @@ impl<'t> UnitView<'t> {
         Self::from_world_id(world, world.units().id_of_handle(handle)?)
     }
 
-    /// A retained address may have a generation from the original
+    /// A retained handle may have a generation from the original
     /// attachment or only a live handle after a repair.
     pub fn retained_in(world: &'t crate::World, handle: u64, id: Option<crate::ids::UnitId>) -> Option<Self> {
         if handle == 0 {
@@ -562,7 +559,7 @@ impl<'t> UnitView<'t> {
         );
     }
 
-    /// The unit's handle (its `RTSUnit*`'s address).
+    /// The unit's handle ([`Unit::as_handle`](crate::world::Unit::as_handle)).
     pub fn handle(&self) -> u64 {
         self.object as u64
     }
@@ -819,22 +816,12 @@ impl<'t> UnitView<'t> {
     pub fn goal_in(&self, world: &crate::World) -> Option<(u8, u32)> {
         goal_kind_id_in(world, self.goal_id())
     }
-    /// `mGoalQueues`' Rust queues in index order, resolved against `world`.
-    pub fn goal_queues_in(&self, world: &crate::World) -> Vec<u64> {
+    /// The number of goal queues, resolved against `world`; 0 for a unit that is not complex.
+    pub fn goal_queue_count_in(&self, world: &crate::World) -> usize {
         if !self.is_complex() {
-            return Vec::new();
+            return 0;
         }
-        if let Some(u) = world.units().get(self.unit_id) {
-            return u.goal_queues().iter().map(|&q| q as u64).collect();
-        }
-        self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
-    }
-    /// `mGoalQueues`' Rust queues in index order; none for a unit that is not complex.
-    pub fn goal_queues(&self) -> Vec<u64> {
-        if !self.is_complex() {
-            return Vec::new();
-        }
-        self.unit_ref().goal_queues().iter().map(|&q| q as u64).collect()
+        world.units().get(self.unit_id).unwrap_or(self.unit_ref()).goal_queue_count()
     }
     /// `mActiveGoal`'s [`GoalId`]
     pub fn active_goal_id(&self) -> Option<GoalId> {
@@ -1187,7 +1174,7 @@ impl<'t> StatsView<'t> {
         world.upgrade(handle).map(Self::from_upgrade)
     }
     pub fn handle(&self) -> u64 {
-        std::ptr::from_ref(self.upgrade) as u64
+        crate::ids::StatsHandle::opt_u64(self.upgrade.key)
     }
     /// The underlying [`UnitClassUpgrade`](crate::world::unit_class_upgrade::UnitClassUpgrade).
     pub fn upgrade(&self) -> &'t crate::world::unit_class_upgrade::UnitClassUpgrade {
@@ -1723,7 +1710,7 @@ pub fn game_variant(world: &crate::World) -> Option<ee_data::tables::EeDataGameV
 // WP-C: Map, tiles and areas (`MapView`, `TileView`)
 // ============================================================================
 
-/// The map (`Map`; its handle is the `Map`'s stable heap address inside `World`).
+/// The map (`Map`; its handle is the one the `World` gave it).
 #[derive(Clone, Copy)]
 pub struct MapView<'t> {
     map: &'t crate::world::map::Map,
@@ -1765,10 +1752,6 @@ impl<'t> MapView<'t> {
     pub fn player_count(&self) -> u64 {
         self.map.player_count()
     }
-    /// `mUnitRegions` (the map's unit regions; null before the map has them)
-    pub fn unit_regions(&self) -> *const crate::combat::regions::EeCombatUnitRegions {
-        self.map.unit_regions_ref().map_or(std::ptr::null(), std::ptr::from_ref)
-    }
     /// Safe shared reference to the map's unit regions for `'t` (`None` before the map has them).
     pub fn unit_regions_ref(&self) -> Option<&'t crate::combat::regions::EeCombatUnitRegions> {
         self.map.unit_regions_ref()
@@ -1783,7 +1766,7 @@ impl<'t> MapView<'t> {
     }
 }
 
-/// A map tile (`Tile`; its handle is the `Tile`'s stable address inside `Map`'s tile buffer).
+/// A map tile (`Tile`; its handle names the map and the tile's index in it).
 #[derive(Clone, Copy)]
 pub struct TileView<'t> {
     tile: &'t crate::world::map::Tile,

@@ -16,7 +16,14 @@ const CLASS: ClassId = ClassId::new(4);
 const ID: SavedUnitId = SavedUnitId::new(0x0100_0065);
 
 fn definitions(name: &[u8], kind: u32, trigger: bool) -> World {
+    definitions_after(9, name, kind, trigger)
+}
+
+/// Two worlds number their records alike, so a destination leaves out the first serials: a handle of the source is then
+/// foreign to it.
+fn definitions_after(serial: u32, name: &[u8], kind: u32, trigger: bool) -> World {
     let mut world = World::new();
+    world.skip_handles(serial);
     let mut player = Box::new(Player::new());
     player.rts.mPlayerID = 1;
     world.set_player(PlayerId::new(1).unwrap(), player);
@@ -34,7 +41,11 @@ fn definitions(name: &[u8], kind: u32, trigger: bool) -> World {
 }
 
 fn actor(name: &[u8], kind: u32, remaining: i32) -> World {
-    let mut world = definitions(name, kind, false);
+    actor_after(0, name, kind, remaining)
+}
+
+fn actor_after(serial: u32, name: &[u8], kind: u32, remaining: i32) -> World {
+    let mut world = definitions_after(serial, name, kind, false);
     let mut actor = Box::new(Unit::new(true));
     actor.rts.mPlayer = PlayerId::new(1);
     actor.rts.mUnitID = ID.raw();
@@ -91,7 +102,7 @@ fn changed_script_missing_commands_and_invalid_clocks_fail_before_install() {
         assert!(archive.install(&mut world).is_err());
         assert!(world.units().is_empty());
     }
-    let mut other = actor(b"other", ROT, 9);
+    let mut other = actor_after(9, b"other", ROT, 9);
     assert!(archive.restore(&mut other).is_err());
     assert_eq!(other.units().get_by_saved(ID).unwrap().complex.mRottingAwayTime, 9);
     let key = other.units().id_by_saved(ID).unwrap();
@@ -107,12 +118,9 @@ fn changed_script_missing_commands_and_invalid_clocks_fail_before_install() {
 
 #[test]
 fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
-    use ee_sim::{
-        units::{
-            group::{EE_MOVEMENT_AIR, EE_MOVEMENT_LAND, EE_MOVEMENT_SEA},
-            pm::{self, Kind},
-        },
-        world::unit_class_fields::PhysicsModelHandle,
+    use ee_sim::units::{
+        group::{EE_MOVEMENT_AIR, EE_MOVEMENT_LAND, EE_MOVEMENT_SEA},
+        pm::Kind,
     };
     use EEUnitActionID::*;
     use EEUnitCategory::*;
@@ -152,7 +160,7 @@ fn linked_class_commands_rebind_pose_and_reject_changed_branches() {
             class.fields.mDomains = domain;
             class.links.mAIScript = script;
             if let Some(model) = model {
-                class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(model as i32).cast());
+                class.links.mPhysicsModel = Some(model);
             }
         };
         let mut source = actor(b"placeholder", kind, if kind == ROT { 32_808 } else { 0 });
@@ -229,15 +237,14 @@ fn native_patrol_point_keeps_idle_command_and_complex_pose_without_physics() {
 
 #[test]
 fn impacted_projectile_rebinds_its_unit_rotting_countdown() {
-    use ee_sim::{units::pm, world::unit_class_fields::PhysicsModelHandle};
+    use ee_sim::units::pm;
     fn projectile(mut world: World) -> World {
         let shot = world.class_mut(CLASS).unwrap();
         shot.fields.mCategory = EEUnitCategory::kUnitCategoryProjectile as u32;
         shot.fields.mUnitType = 98;
         shot.fields.mIsComplex = 1;
         shot.fields.mIsProjectile = true;
-        shot.links.mPhysicsModel =
-            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+        shot.links.mPhysicsModel = Some(pm::Kind::Projectile);
         world
     }
 

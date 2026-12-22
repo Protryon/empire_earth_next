@@ -11,7 +11,6 @@ import pathlib
 import re
 
 import binfmt
-import scalars
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent

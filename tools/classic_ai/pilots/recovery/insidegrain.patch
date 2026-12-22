@@ -1,0 +1,28 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -572,11 +572,13 @@
+     end
+     local near = math.min(13, limit)
+     search(4, near, true)
+-    if relief and (plots or 0) < 4 then search(4, near, false) end
+     if relief then
+-        print(string.format("classic_lua granary.home plots=%d at=%d,%d", plots or 0, x or -1, y or -1))
+-    end
+-    if (plots or 0) < (relief and 4 or 7) and near < limit then search(near + 1, limit, true) end
++        if (plots or 0) < 4 then search(4, near, false) end
++        if not plots or plots < 3 or R.enemy_near(x, y) then return nil end
++        print(string.format("classic_lua granary.site x=%d y=%d plots=%d relief=1", x, y, plots))
++        return x, y
++    end
++    if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
+     local detail = ""
+     if (plots or 0) < 4 then
+         -- On a cramped coast try the exact footprints without an extra
+@@ -835,6 +837,7 @@
+         if not x then x, y, fid = M.find_site(view, memory, class, req.relief) end
+     end
+     if x == nil then
++        if req.relief and not R.site_budget_spent() then return true end
+         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
+         -- the gatherers (AssignBuilders) before the queue reached it, and the request waited for one forever: the
+         -- building counts queue the next granary (whose foundations are the next farms) only while no farm is queued,

@@ -259,7 +259,7 @@ pub struct EeGfxRaster {
     /// scene's draw state is the renderer's, raster_direct.rs `scene`)
     pub can_modulate_alpha: fn() -> bool,
     /// what the lighting set-ups read now (`lighting::lighting`'s inputs: a draw list's answers follow them)
-    pub lighting_inputs: fn() -> EeGfxLightingInputs,
+    pub lighting_inputs: fn(&crate::media::GameMedia) -> EeGfxLightingInputs,
 }
 
 /// A unit's label as the raster table's `label` draws it: the UTF-8 `text` in the labels' `font` and `color` at
@@ -309,7 +309,7 @@ impl EeGfxRaster {
             camera_yaw: (self.camera_yaw)(),
             camera_pitch: (self.camera_pitch)(),
             standing_plane: crate::gfx::effect_batch::plane_model(true),
-            lighting: (self.lighting_inputs)(),
+            lighting: (self.lighting_inputs)(media),
             fog: FogAnswer::Computed,
             screen: {
                 let (viewport, orthographic) = (self.frame_view)(media);

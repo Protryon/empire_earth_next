@@ -209,7 +209,7 @@ pub(crate) fn le_rule(which: u32, arg: u32) -> u32 {
         EE_SCREENS_LE_RULE_GENERATORS => crate::ui_runtime::ui_objects::map_generators().count(),
         EE_SCREENS_LE_RULE_DEFAULT_COLOUR => {
             if arg < 16 {
-                crate::gamecpp::globals::get!(gDefaultPlayerColors)[arg as usize] as u32
+                crate::app::game_options::DEFAULT_PLAYER_COLORS[arg as usize] as u32
             } else {
                 0
             }

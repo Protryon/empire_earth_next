@@ -201,6 +201,7 @@ mod tests {
         let mut unit = Box::new(Unit::new(true));
         unit.unit.mStats = crate::ids::StatsHandle::from_u64(world.register_upgrade(stats));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        world.units_mut().name(&mut unit);
         grow_unit_goal_queues(&mut unit, 1);
         let (key, actor) = world.units_mut().insert(unit, false);
         let probe = Probe { store: WorldStore::new(world), edits: Default::default() };

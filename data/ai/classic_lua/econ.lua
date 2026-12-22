@@ -28,7 +28,7 @@ end
 -- wood the personality's wood_slots; food also what works farms, fish and game (forage_patches: the game near home
 -- up to 12), and the coast boats to come. nil: the sum
 
-local HUNT_RANGE, HUNT_SLOTS = 45, 12
+local HUNT_RANGE, HUNT_SLOTS = R.HUNT_RANGE, R.HUNT_SLOTS
 
 -- the food gatherers outside the centres: boats, farmers, hunters; the game within 45 tiles (EECPRMFoodOutsideCenters)
 local function food_outside(view, memory)
@@ -521,8 +521,13 @@ local function demand(view, memory)
         end
     end
     local um = U().state(memory)
-    local missing = U().wanted_citizens(view, memory) - U().workers(view, memory)
-    add(1, U().cost(C.citizen), math.min(missing, PRIORITY_CITIZENS))
+    -- Keep food production ready for the next batch of replacements.
+    -- This affects gatherer demand only. Hiring still requires openings.
+    local batch = PRIORITY_CITIZENS
+    if not U().hire_for_jobs(memory) then
+        batch = math.min(batch, U().wanted_citizens(view, memory) - U().workers(view, memory))
+    end
+    add(1, U().cost(C.citizen), batch)
     local fav = memory.cp.favorite_land
     if fav ~= nil then
         local target = memory.t.personality.standing_army_k * U().workers(view, memory) // 1000
@@ -589,6 +594,38 @@ function M.can_wait_for_fields(view, memory)
         end
     end
     return false, string.format(" empty=%d", empty)
+end
+
+-- A single untouched Granary under attack can block all extra food
+-- production. Once it has blocked demand for three minutes, try one
+-- backup near town. Leave enough wood for another normal Granary.
+local function backup_granary(view, memory, rm)
+    if memory.t.deathmatch then return end
+    local list = ai.units{type = C.granary, built = false, limit = 2}
+    if #list ~= 1 then return end
+    local b = R.unit(list[1])
+    if not b or b.pending or b.built then return end
+    if b.hp ~= 1 then
+        rm.wait_granary = nil
+        return
+    end
+    local wait = rm.wait_granary
+    if not wait or wait.id ~= b.id then
+        rm.wait_granary = {id = b.id, since = view.time}
+        return
+    end
+    if wait.requested or view.time - wait.since < 180000 then return end
+    if view.stock.wood < 2 * (U().cost(C.granary).wood or 0) then return end
+    if not R.danger_at(memory, b.x, b.y) and not R.enemy_near(b.x, b.y) then return end
+    -- The caller already ruled out a queued Granary. Only bypass the
+    -- check for the unfinished building, once for this foundation.
+    local request = B().queue(view, memory, C.granary, true, false)
+    if request then
+        request.backup_of = b.id
+        wait.requested = true
+        rm.granary_more_t = view.time
+        print(string.format("classic_lua granary.second id=%d age=%d", b.id, view.time - wait.since))
+    end
 end
 
 -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a
@@ -677,7 +714,9 @@ local function split_by_demand(view, memory)
         elseif gatherers - placed < 10 then more = "labor"
         elseif wanted.food < M.gather_capacity(view, memory, "food") then more = "capacity"
         elseif B().is_queued(memory, C.granary) then more = "queued"
-        elseif U().has_unfinished(C.granary) then more = "building"
+        elseif U().has_unfinished(C.granary) then
+            more = "building"
+            backup_granary(view, memory, rm)
         elseif view.time - (rm.granary_more_t or -60000) < 60000 then more = "cooldown"
         elseif #ai.units{type = farm, built = false, limit = 4} >= 4 then more = "unfinished"
         else

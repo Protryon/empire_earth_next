@@ -176,7 +176,6 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
     use ee_sim::{
         unit_ids::EEUnitCategory,
         units::{cu_body::game::Game, cu_cargo::load_cargo, group::EE_MOVEMENT_LAND, pm},
-        world::unit_class_fields::PhysicsModelHandle,
     };
     const FORTRESS: ClassId = ClassId::new(8);
     fn configured() -> World {
@@ -185,7 +184,7 @@ fn live_boarding_restores_player_departure_and_pending_deactivation() {
         worker.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
         worker.fields.mWeight = 2;
         worker.fields.mDomains = EE_MOVEMENT_LAND;
-        worker.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        worker.links.mPhysicsModel = Some(pm::Kind::Land);
         let mut carrier = UnitClass::new();
         carrier.fields.mIsComplex = 1;
         carrier.fields.mUnitType = 0x2a0;
@@ -658,7 +657,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
             rust_goal::{EeUnitsGoalIo, GoalAction},
             script,
         },
-        world::{group::GroupKind, unit_class_fields::PhysicsModelHandle},
+        world::group::GroupKind,
     };
     fn configured() -> World {
         let mut world = empty();
@@ -671,7 +670,7 @@ fn exploration_group_and_member_keep_independent_searches_and_script_ownership()
         class.fields.mCategory = EEUnitCategory::kUnitCategoryLandCitizen as u32;
         class.fields.mDomains = EE_MOVEMENT_LAND;
         class.links.mAIScript = installed;
-        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Land as i32).cast());
+        class.links.mPhysicsModel = Some(pm::Kind::Land);
         world
     }
     let source = registered_pair(configured(), CLASS);
@@ -818,10 +817,16 @@ fn herd_territories_rebind_in_order_and_leader_and_prey_retain_independently() {
     install_manager(&mut occupied).tables_mut().add_area(75, 99);
     assert!(archive.install(&mut occupied).is_err());
     assert!(occupied.units().is_empty());
-    let mut fresh = habitat(5);
+    // Two worlds number their herds alike, so a destination leaves out the first serials.
+    let destination = || {
+        let mut world = habitat(5);
+        world.skip_handles(9);
+        world
+    };
+    let mut fresh = destination();
     archive.install(&mut fresh).unwrap();
     let installed = WorldStore::new(fresh);
-    let restored = registered_pair(habitat(5), CLASS);
+    let restored = registered_pair(destination(), CLASS);
     for target in [&installed, &restored] {
         target.update(|w| archive.restore(w)).unwrap();
         target.update(|w| archive.restore(w)).unwrap();
