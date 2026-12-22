@@ -18,7 +18,7 @@ mod startup;
 
 pub use byte_text::ByteText;
 pub use fileio::{load_text, load_wide_text, save_wide_text};
-pub use startup::{set_startup_path, startup_path};
+pub use startup::{set_startup_paths, startup_path};
 
 use std::ffi::c_int;
 

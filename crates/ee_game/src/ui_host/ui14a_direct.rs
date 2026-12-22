@@ -7,7 +7,7 @@
 
 use core::num::NonZeroUsize;
 
-use ee_base::time::{SystemClock, TimePoll, TimeUnit, TIME};
+use ee_base::time::TimePoll;
 use ee_base::ustring::ByteText;
 use ee_sim::message_ids::EEMessageID as M;
 use ee_sim::units::uc_is;
@@ -182,19 +182,17 @@ fn update_group(form: usize, set: impl FnOnce(&mut crate::hud::main_form_fields:
 }
 /// The form owns its timer. Replacing or clearing it releases the previous poll.
 pub(crate) fn mf_poll_new(rec: &FormCallHead, milliseconds: u32) {
-    let poll = TimePoll::new(&TIME, &SystemClock, milliseconds, TimeUnit::Milliseconds, false);
-    with_poll(form(rec), |slot| *slot = Some(poll));
+    with_poll(form(rec), |slot| *slot = Some(TimePoll::new(milliseconds)));
 }
 pub(crate) fn mf_poll_start(rec: &FormCallHead) {
     with_poll(form(rec), |slot| {
         if let Some(poll) = slot.as_mut() {
-            poll.start(&SystemClock);
+            poll.start();
         }
     });
 }
 pub(crate) fn mf_poll(rec: &FormCallHead) -> i64 {
-    with_poll(form(rec), |slot| slot.as_mut().map_or(0, |poll| i64::from(poll.poll(&TIME, &SystemClock))))
-        .unwrap_or_default()
+    with_poll(form(rec), |slot| slot.as_mut().map_or(0, |poll| i64::from(poll.poll()))).unwrap_or_default()
 }
 pub(crate) fn mfb_poll_delete(form: usize) {
     with_poll(form, |slot| *slot = None);

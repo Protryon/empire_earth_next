@@ -875,7 +875,7 @@ fn new_spec(directory: &[u8], file: &[u8]) -> FileHandle {
     let spec = path_obj::spec_object_new();
     spec.with(|f| {
         let spec = f.spec_mut();
-        spec.volume = ee_base::ustring::startup_path(false);
+        spec.volume = ee_base::ustring::startup_path(false).clone();
         spec.directory.assign_bytes(list_name(directory));
         spec.file.assign_bytes(list_name(file));
     });

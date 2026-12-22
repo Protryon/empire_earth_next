@@ -133,7 +133,6 @@ static HEIGHTS: std::sync::LazyLock<std::sync::Mutex<LayoutHeights>> = std::sync
 
 fn platform_cell_height(resource: u16, bold: bool, height: i32) -> i32 {
     let Some(text) = ee_base::util::strings::resource_string(resource) else {
-        ee_base::error::record_native_error(1814);
         return 0;
     };
     let face = text.as_bytes();

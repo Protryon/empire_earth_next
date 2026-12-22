@@ -44,7 +44,7 @@ fn real_nanoseconds() -> u64 {
 }
 
 /// The counter's ticks per second: it counts nanoseconds.
-const COUNTER_FREQUENCY: i64 = 1_000_000_000;
+pub const COUNTER_FREQUENCY: i64 = 1_000_000_000;
 
 pub fn milliseconds() -> u32 {
     match sim_clock::scale() {
@@ -58,11 +58,6 @@ pub fn milliseconds64() -> u64 {
         Some(scale) => scale.milliseconds64(real_nanoseconds() as i64),
         None => real_nanoseconds() / 1_000_000,
     }
-}
-
-/// Counter ticks per second (never 0).
-pub fn counter_frequency() -> i64 {
-    COUNTER_FREQUENCY
 }
 
 pub fn counter_ticks() -> i64 {
@@ -403,7 +398,7 @@ mod tests {
             let virtual_ms = milliseconds().wrapping_sub(ms);
             assert!(virtual_ms >= 950 && u128::from(virtual_ms) <= (real + 20) * 20, "{virtual_ms} virtual ms");
             assert!(milliseconds64() - ms64 >= 950);
-            assert!((counter_ticks() - ticks) * 1000 / counter_frequency() >= 950);
+            assert!((counter_ticks() - ticks) * 1000 / COUNTER_FREQUENCY >= 950);
         });
     }
 
@@ -466,13 +461,12 @@ mod tests {
     #[test]
     fn clocks_advance_with_a_sleep() {
         let _guard = crate::plat_core::test_globals();
-        assert!(counter_frequency() > 0);
         let (ms, ms64, ticks) = (milliseconds(), milliseconds64(), counter_ticks());
         sleep(60);
         let elapsed = milliseconds().wrapping_sub(ms);
         assert!((40..2000).contains(&elapsed), "{elapsed} ms");
         assert!((40..2000).contains(&(milliseconds64() - ms64)));
-        assert!((counter_ticks() - ticks) * 1000 / counter_frequency() >= 40);
+        assert!((counter_ticks() - ticks) * 1000 / COUNTER_FREQUENCY >= 40);
         sleep(0);
         begin_period(1);
         end_period(1);

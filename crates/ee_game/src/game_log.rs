@@ -114,7 +114,7 @@ pub fn file_name(t: &ee_base::plat_core::time::DateTime) -> String {
 /// The log wanted (the settings' game log on, not EE-SIM) -> the data root.
 fn wanted() -> Option<String> {
     let on = gobj::with_settings(|s| s.mGameLog != 0);
-    if !on || ee_base::plat_core::sim::SIM_MODE.get() != 0 {
+    if !on || ee_base::plat_core::sim::SIM_MODE.get() {
         return None;
     }
     let root = ee_base::plat_core::path::data_root().ok()?;

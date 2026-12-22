@@ -34,7 +34,7 @@ pub(crate) fn create_random_map(
         sim_world.tech().era_number(start_epoch)
     };
     let mut directory = startup_path(false).to_vec();
-    directory.extend_from_slice(&startup_path(true));
+    directory.extend_from_slice(startup_path(true));
     directory.extend_from_slice(b"Data\\Random Map Scripts\\");
     let Some(generator) = generator else {
         ee_base::error::verify("EERandomMap.cpp", 1340, "a[0] != 0");
@@ -227,11 +227,11 @@ pub(super) fn discover_generators() -> GeneratorCatalog {
         let mut directory = TempSpec::startup();
         let mut file = TempSpec::startup();
         let (vol, dir) = (startup_path(false), startup_path(true));
-        directory.0.volume.assign_bytes(&vol);
+        directory.0.volume.assign_bytes(vol);
         let mut d = dir.bytes().to_vec();
         d.extend_from_slice(b"Data\\Random Map Scripts\\");
         directory.0.directory.assign_bytes(&d);
-        let mut status = directory.0.first_file(c"*.rmv", &mut file.0, &vol, &dir);
+        let mut status = directory.0.first_file(c"*.rmv", &mut file.0, vol, dir);
         while status == Ok(()) {
             let mut path = file.0.volume.bytes().to_vec();
             path.extend_from_slice(file.0.directory.bytes());

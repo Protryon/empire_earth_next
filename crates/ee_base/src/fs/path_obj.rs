@@ -55,7 +55,7 @@ pub(super) fn new_archive_member(archive: &ArchiveFile, name: &[u8], member: Mem
 pub fn spec_object_new() -> FileHandle {
     let mut fresh = TempSpec::new();
     fresh.0.basic_init();
-    fresh.0.init(&startup_volume(), &startup_directory());
+    fresh.0.init(startup_volume(), startup_directory());
     FileHandle::own(TempSpec::clone_from(&fresh.0))
 }
 
@@ -67,8 +67,7 @@ pub fn new_memory_file(member: MemoryBuffer) -> FileHandle {
 /// The search path. Shared as `Arc<FsPath>` by the game and its resource managers.
 #[derive(Default)]
 pub struct FsPath {
-    #[allow(clippy::vec_box)] // boxed so archive addresses remain stable across Vec reallocations
-    archives: Vec<Box<ArchiveFile>>,
+    archives: Vec<ArchiveFile>,
     directories: Vec<TempSpec>,
 }
 
@@ -102,7 +101,7 @@ impl FsPath {
     /// `AddArchive(inArchive, inAppend)`: every archive closed, a copy added last (`append`) or first, every archive
     /// opened again.
     pub fn add_archive(&mut self, archive: &ArchiveFile, append: bool) {
-        let copy = Box::new(ArchiveFile::new(Some(archive.archive_file())));
+        let copy = ArchiveFile::new(Some(archive.archive_file()));
         for a in &mut self.archives {
             a.close();
         }
@@ -138,7 +137,7 @@ impl FsPath {
 
     /// Shared reference to the archive at `index`, if in bounds.
     pub fn archive(&self, index: usize) -> Option<&ArchiveFile> {
-        self.archives.get(index).map(|a| &**a)
+        self.archives.get(index)
     }
 
     /// Shared reference to the directory spec at `index`, if in bounds.
@@ -190,8 +189,8 @@ impl FsPath {
             pattern,
             result,
             &mut |name| out.insert(name),
-            &startup_volume(),
-            &startup_directory(),
+            startup_volume(),
+            startup_directory(),
         )
     }
 }

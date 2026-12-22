@@ -2,7 +2,7 @@
 
 use std::ffi::CStr;
 use std::io::Write;
-use std::sync::Mutex;
+use std::sync::OnceLock;
 
 use arboard::Clipboard;
 use rfd::{MessageDialog, MessageDialogResult, MessageLevel};
@@ -10,20 +10,21 @@ use rfd::{MessageDialog, MessageDialogResult, MessageLevel};
 use super::on_main;
 
 // Startup supplies these before the event loop and its State exist.
-static APP: Mutex<(String, u32)> = Mutex::new((String::new(), 0));
+static APP: OnceLock<(&'static str, u32)> = OnceLock::new();
 
-/// The window class and default title, and on Windows the icon resource, for windows created later.
-pub fn set_app_name(name: &str, icon_resource: u32) {
-    *APP.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = (name.to_owned(), icon_resource);
+/// The window class and default title, and on Windows the icon resource, for windows created later. The first call
+/// decides.
+pub fn set_app_name(name: &'static str, icon_resource: u32) {
+    let _ = APP.set((name, icon_resource));
 }
 
-pub(super) fn app_name() -> String {
-    APP.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).0.clone()
+pub(super) fn app_name() -> &'static str {
+    APP.get().map_or("", |app| app.0)
 }
 
 #[cfg(windows)]
 pub(super) fn icon_resource() -> u32 {
-    APP.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).1
+    APP.get().map_or(0, |app| app.1)
 }
 
 // Keep the clipboard alive until the event loop exits. On Linux the last setter

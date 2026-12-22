@@ -1757,7 +1757,7 @@ pub(crate) fn ug_file_scenario_at(file: FileHandle) -> u64 {
 
 /// `SIM_RUN`.
 pub(crate) fn ug_sim_run() -> bool {
-    ee_base::plat_core::sim::SIM_RUN.get() != 0
+    ee_base::plat_core::sim::SIM_RUN.get()
 }
 
 /// `EELoadSavedGameFile(UString("ScenDefault") + gScenarioExtension, true, true, UString("data\\Scenarios\\"), 0)`.

@@ -77,10 +77,7 @@ pub(crate) fn load() -> Tables {
         })
         .collect();
     let terrains = sorted_rows(rows, |id| {
-        let Some(mut text) = ee_base::util::strings::resource_string_for_get(id as u16) else {
-            ee_base::error::record_native_error(1814);
-            return None;
-        };
+        let mut text = ee_base::util::strings::resource_string_for_get(id as u16)?;
         if let Some(end) = text.iter().position(|&b| b == 0) {
             text.truncate(end);
         }

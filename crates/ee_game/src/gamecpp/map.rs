@@ -458,7 +458,6 @@ pub fn map_dump(
 /// terrain mesh, then the water state and the colour table.
 fn map_register_terrain_sets(map: &mut ee_sim::world::Map, render: &mut TerrainRender) {
     let mut colors: Vec<[f32; 3]> = Vec::new();
-    let mut set: Vec<u32> = Vec::new();
     let mut water_set = TextureSetId(0);
     let terrains = db_media::terrains_len();
     for i in 0..terrains {

@@ -72,7 +72,7 @@ fn shim_out(o: EeScreensShimOut, bytes: &[u8]) {
 }
 
 pub(crate) fn cbh_f_volume() {
-    with_global_spec(|spec| spec.volume = startup_path(false));
+    with_global_spec(|spec| spec.volume = startup_path(false).clone());
 }
 
 pub(crate) fn cbh_f_directory(t: EeScreensShimText) {

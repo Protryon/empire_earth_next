@@ -13,7 +13,7 @@ use crate::plat_core::utf8;
 /// The returned file owns its name and any decompressed member bytes.
 pub fn path_find(
     directories: &[TempSpec],
-    archives: &[Box<ArchiveFile>],
+    archives: &[ArchiveFile],
     name: &[u8],
     out_directory: Option<&mut FileSpec>,
 ) -> Result<TempSpec> {

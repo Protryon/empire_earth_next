@@ -72,7 +72,7 @@ pub fn entry_byte_sum(sum: u32, bytes: &[u8]) -> u32 {
 /// excluded name is case-insensitive. A missing directory contributes zero.
 pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -> u32 {
     let mut found = TempSpec::startup();
-    if directory.first_file(pattern, &mut found.0, &startup_path(false), &startup_path(true)).is_err() {
+    if directory.first_file(pattern, &mut found.0, startup_path(false), startup_path(true)).is_err() {
         return 0;
     }
     let excluded = entry_excluded_name();
@@ -518,7 +518,7 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             world.command(|sim_world| crate::fixture::ffi::ee_fixture_configure(world, sim_world));
         }
         let mut splash = super::start_screen::StartScreen::new();
-        let sim = ee_base::plat_core::sim::SIM_MODE.get() != 0;
+        let sim = ee_base::plat_core::sim::SIM_MODE.get();
         // the simulation: any number of copies at once
         if sim || EECreateInstanceMutex() {
             // the window system: the window class "Empire Earth Expansion" with the game's icon, its events pumped by
@@ -536,17 +536,14 @@ pub fn run(owner: &'static crate::sim_world::WorldCell, command_line: &str) -> i
             ee_base::util::fp::set_precision(ee_base::lle_enums::FloatPrecision::Bits53 as u32);
             // (the original's UMFastMath::BuildSqrtTable here was empty: the square root table was not built)
             // (the original's first command-line pass here only chose whether to play the intro movies)
-            ee_base::error::initialize();
             // the game's directory is the data root (the executable's directory, or EE_DATA_ROOT), wherever it was
             // started from: its Data, Users and config.yaml are found relative to it (the original used the current
             // directory)
             let _ = enter_data_root();
             crate::cp_engine::load_manifest(&session.shared.log);
             session.ai.configure_modules(crate::cp_engine::lua_modules());
-            let (mut volume, mut directory) = (startup_path(false), startup_path(true));
-            ee_base::fs::spec::ee_fs_initialize(b"", &mut volume, &mut directory);
-            ee_base::ustring::set_startup_path(false, volume);
-            ee_base::ustring::set_startup_path(true, directory);
+            let (volume, directory) = ee_base::fs::spec::current_startup_paths();
+            ee_base::ustring::set_startup_paths(volume, directory);
             super::preferences::init_defaults();
             let loaded = world.command(|sim_world| {
                 super::preferences::load_g_prefs(world, &session.shared.graphic_effects, sim_world)

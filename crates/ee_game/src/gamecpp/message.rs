@@ -580,9 +580,8 @@ pub fn msg_start_loading(
     owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) {
-    if ee_base::plat_core::sim::SIM_SEED_SET.get() != 0 {
+    if let Some(seed) = ee_base::plat_core::sim::sim_seed() {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
-        let seed = ee_base::plat_core::sim::SIM_SEED.get() as i32;
         super::mrecord::set_field(m, 2, &seed.to_le_bytes());
     }
     md::lobby_read_lock(sim_world);
