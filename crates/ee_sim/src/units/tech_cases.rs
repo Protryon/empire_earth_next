@@ -533,7 +533,7 @@ impl super::player::PlayerQuery for GateResearch {
     type Output = Option<TechNodeId>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if matches!(self, Self::BeforePlacement)
-            && world.shared.editor.in_editor()
+            && world.editor.active
             && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active())
         {
             return None;

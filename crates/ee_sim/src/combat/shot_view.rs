@@ -309,7 +309,7 @@ impl Shot<'_> {
                     }
                 }
                 Resume::Notify(notice, sight) => {
-                    notice.deliver();
+                    notice.deliver(sim_world);
                     if sight {
                         PostFire::Restore
                     } else {

@@ -193,6 +193,8 @@ pub enum Output {
         text: Vec<u8>,
         duration_ms: u32,
     },
+    /// A message for the player's interface.
+    Ui(super::ui_posts::UiPost),
     /// A message for the background media loader.
     Preload(super::preload::PreloadPost),
     #[cfg(test)]
@@ -219,6 +221,7 @@ impl Output {
                 | Self::MayNotUnpack
                 | Self::UpdateJit
                 | Self::Preload(_)
+                | Self::Ui(_)
                 | Self::ImprovementRejected(_)
                 | Self::ShowEpochName
         )

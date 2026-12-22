@@ -148,6 +148,8 @@ pub struct World {
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
     /// The loaded calamity classes. Clearing the world for another game keeps them.
     pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
+    /// Not part of a match: a cleared World keeps it.
+    pub editor: super::ui_posts::EditorInput,
     /// Installed contagions. A staged load has a separate manager until the world switches.
     pub contagions: crate::tech::contagion_store::EeContagionManager,
 
@@ -250,7 +252,6 @@ impl World {
     /// World retains the tables across match resets. Work already admitted
     /// can finish on its own snapshot. The UI needs only its display interval.
     pub fn install_data(&mut self, data: std::sync::Arc<ee_data::tables::SimulationData>) {
-        self.shared.ui.set_chat_time(super::ui_posts::chat_time(&data));
         self.data = data;
         self.reload_range = None;
     }
@@ -340,6 +341,7 @@ impl World {
             defeat_guard: Default::default(),
             active_casts: Default::default(),
             calamity_classes: Default::default(),
+            editor: Default::default(),
             contagions: Default::default(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),

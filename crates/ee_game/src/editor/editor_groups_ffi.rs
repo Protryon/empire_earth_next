@@ -127,8 +127,8 @@ pub(crate) fn create(
     });
     // Dropping the previous group's trigger pages can call back into the registry.
     let previous = GROUPS.lock().unwrap_or_else(|e| e.into_inner())[idx].replace(group.clone());
-    if let Some(TabObj::Units(t)) = previous.as_ref().and_then(|old| old.obj.get()) {
-        t.session.editor.hover.unregister(&t.under_mouse);
+    if let Some(TabObj::Units(_)) = previous.as_ref().and_then(|old| old.obj.get()) {
+        sim_world.editor.unit_under_mouse = -1;
     }
     drop(previous);
 
@@ -146,10 +146,9 @@ pub(crate) fn create(
     let _ = group.obj.set(obj);
     if let Some(TabObj::Units(t)) = group.obj.get() {
         // The constructor can reenter and replace or remove this group.
-        let shared = &t.session;
         let groups = GROUPS.lock().unwrap_or_else(|e| e.into_inner());
         if groups[idx].as_ref().is_some_and(|current| Arc::ptr_eq(current, &group)) {
-            shared.editor.hover.register(&t.under_mouse);
+            sim_world.editor.unit_under_mouse = t.under_mouse();
         }
     }
     id
@@ -164,7 +163,7 @@ pub(crate) fn remove(g: usize, sim_world: &mut ee_sim::World) {
         Some(TabObj::Elevation(t)) => t.canvas.cancel(),
         Some(TabObj::Terrain(t)) => t.canvas.cancel(),
         Some(TabObj::Units(t)) => {
-            t.session.editor.hover.unregister(&t.under_mouse);
+            sim_world.editor.unit_under_mouse = -1;
             ee_screens_seun_free(t, sim_world)
         }
         _ => {}

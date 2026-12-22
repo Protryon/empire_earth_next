@@ -52,7 +52,7 @@ impl CheatAction {
                 Pending::Unit { unit, local, pause } => {
                     let simple = matches!(pause, Pause::KillSimple);
                     match pause {
-                        Pause::Heal(ui) => ui.deliver(),
+                        Pause::Heal(ui) => ui.deliver(sim_world),
                         Pause::KillSimple => {
                             crate::units::unit_calls::game::kill_for(owner, unit, false, false, false, sim_world)
                         }

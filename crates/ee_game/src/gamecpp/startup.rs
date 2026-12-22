@@ -1306,10 +1306,8 @@ fn load_database(
 ) {
     let publish_data = |sim_world: &mut ee_sim::World| {
         let data = std::sync::Arc::new(ee_data::tables::SimulationData::capture());
-        ({
-            let world = &mut *sim_world;
-            world.install_data(data)
-        });
+        cell.ui.set_chat_time(&data);
+        sim_world.install_data(data);
     };
     super::db_text::ee_gamecpp_db_load_rules(sim_world);
     let mut k = 0usize;

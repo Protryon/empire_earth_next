@@ -304,8 +304,8 @@ pub struct UnitTab {
     #[cfg(not(test))]
     pub(super) owner: &'static crate::sim_world::WorldCell,
     pub(super) session: Arc<ee_sim::world::game_hooks::SharedWorld>,
-    /// Shared directly with the simulation while this tab is attached.
-    pub(super) under_mouse: Arc<AtomicI32>,
+    /// The World has a copy while this tab is attached (`World::editor`).
+    under_mouse: AtomicI32,
     /// Owning form for model updates even while the active editor changes.
     #[cfg_attr(test, allow(dead_code))]
     pub(crate) form: usize,
@@ -398,8 +398,10 @@ impl UnitTab {
         self.under_mouse.load(Ordering::Acquire)
     }
 
-    pub(crate) fn set_under_mouse(&self, id: i32) {
+    /// Placing a unit on a transport reads it from the World.
+    pub(crate) fn set_under_mouse(&self, id: i32, sim_world: &mut ee_sim::World) {
         self.under_mouse.store(id, Ordering::Release);
+        sim_world.editor.unit_under_mouse = id;
     }
 
     /// Create the placement tools while preserving the form's logical control slots.
@@ -421,7 +423,7 @@ impl UnitTab {
             model,
             shell,
             session,
-            under_mouse: Arc::new(AtomicI32::new(-1)),
+            under_mouse: AtomicI32::new(-1),
             mouse_click: 0,
             lasso: 0,
             place_unit: 0,
@@ -570,7 +572,7 @@ impl UnitTab {
         self.model.lock().player_selector.visible = false;
         op(h, EE_SCREENS_SEUN_OP_REDRAW, [0; 3], [0; 4], [0.0; 4], sim_world);
         op(h, EE_SCREENS_SEUN_OP_CLEAR_SELECTION, [0; 3], [0; 4], [0.0; 4], sim_world);
-        self.set_under_mouse(-1);
+        self.set_under_mouse(-1, sim_world);
         if op(h, EE_SCREENS_SEUN_OP_MOVING, [self.move_unit, 0, 0], [0; 4], [0.0; 4], sim_world) != 0 {
             op(h, EE_SCREENS_SEUN_OP_CANCEL_MOVE, [self.move_unit, 0, 0], [0; 4], [0.0; 4], sim_world);
         }
@@ -824,7 +826,7 @@ impl UnitTab {
             lock(h, true, sim_world);
             let (mut i, mut f) = ([0i32; 4], xy);
             let unit = h.op(EE_SCREENS_SEUN_OP_PICK, [0; 3], &mut i, &mut f, sim_world);
-            self.set_under_mouse(unit);
+            self.set_under_mouse(unit, sim_world);
             if in_view(h, sim_world) {
                 let buttons = mouse(h, sim_world);
                 if buttons & EE_SCREENS_SEUN_MOUSE_L_PRESSED != 0 {
@@ -840,11 +842,11 @@ impl UnitTab {
                         );
                     } else {
                         op(h, EE_SCREENS_SEUN_OP_PUT_DOWN, [self.move_unit, 0, 0], [0; 4], [0.0; 4], sim_world);
-                        self.set_under_mouse(-1);
+                        self.set_under_mouse(-1, sim_world);
                     }
                 } else if buttons & EE_SCREENS_SEUN_MOUSE_R_RELEASED != 0 {
                     clear_ghosts(h, false, sim_world);
-                    self.set_under_mouse(-1);
+                    self.set_under_mouse(-1, sim_world);
                     {
                         let mut model = self.model.lock();
                         model.unit_state.placing = false;
@@ -1297,7 +1299,7 @@ mod tests {
         shared::<UnitTab>();
         let mut r = Rec::default();
         let u = tab(&mut r, sim_world);
-        u.set_under_mouse(73);
+        u.set_under_mouse(73, sim_world);
         assert_eq!(u.under_mouse(), 73);
         u.leave(&mut r, sim_world);
         assert_eq!(u.under_mouse(), -1);

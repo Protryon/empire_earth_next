@@ -387,50 +387,20 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
     }
 }
 
-/// Advancement itself is a pure queue edit. Only the selected player's
-/// group refresh can reenter, and its PLEC balance must follow that post.
-pub(super) struct QueueRefresh {
-    key: u32,
-    ui: std::sync::Arc<crate::world::ui_posts::UiPosts>,
-    #[cfg(not(test))]
-    participant: Participant,
-}
-
-#[cfg(test)]
-impl QueueRefresh {
-    pub(super) fn deliver(
-        self,
-        _: &dyn crate::world::game_hooks::GameWorld,
-        _: u64,
-        _sim_world: &mut crate::World,
-    ) -> u32 {
-        self.ui.refresh_group();
-        self.key
-    }
-}
-
-pub(super) fn advance_queue(world: &mut crate::World, player: u64, key: u32) -> Result<bool, QueueRefresh> {
+pub(super) fn advance_queue(world: &mut crate::World, player: u64, key: u32) -> bool {
     use crate::units::player::{Advance, PlayerEdit};
     if player == 0 {
-        return Ok(false);
+        return false;
     }
     #[cfg(not(test))]
     let participant = DecisionContext.read(world, player);
     let remove = match (PlayerEdit { world, player }).advance(key) {
-        Advance::Missing | Advance::Started(None) => false,
+        Advance::Missing | Advance::Started => false,
         Advance::Empty => true,
-        Advance::Started(Some(ui)) => {
-            return Err(QueueRefresh {
-                key,
-                ui,
-                #[cfg(not(test))]
-                participant,
-            })
-        }
     };
     #[cfg(not(test))]
     game::record_advance(world, player, participant, key, remove);
-    Ok(remove)
+    remove
 }
 
 #[cfg(not(test))]
@@ -759,22 +729,6 @@ pub mod game {
     pub(super) fn record_advance(world: &crate::World, player: u64, participant: Participant, key: u32, remove: bool) {
         let mut host = GameEcon { source: BalanceSource::Borrowed(world, player), owner: participant.recording };
         Decision::new(&mut host, world).finish(Trace::Advance, &[key as i32], remove, world);
-    }
-
-    impl QueueRefresh {
-        pub(in crate::units) fn deliver(
-            self,
-            owner: &dyn crate::world::game_hooks::GameWorld,
-            player: u64,
-            sim_world: &crate::World,
-        ) -> u32 {
-            debug_assert_ne!(player, 0);
-            let mut host = GameEcon { source: BalanceSource::Live(owner, player), owner: self.participant.recording };
-            let decision = Decision::new(&mut host, sim_world);
-            self.ui.refresh_group();
-            decision.finish(Trace::Advance, &[self.key as i32], false, sim_world);
-            self.key
-        }
     }
 
     /// Capture starts in the first level edit. It spans visibility and

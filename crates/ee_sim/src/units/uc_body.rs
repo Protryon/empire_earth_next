@@ -2060,7 +2060,7 @@ pub(crate) mod game {
                         sim_world,
                     );
                     if let Some((panel, resource)) = refresh {
-                        panel.deliver();
+                        panel.deliver(sim_world);
                         if resource {
                             self.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
                         }
@@ -2294,7 +2294,7 @@ pub(crate) mod game {
                         call.invoke_in(self.records.owner, (unit, 0), sim_world);
                     }
                     HealingPause::Record(formula) => pass.calculate(unit, formula),
-                    HealingPause::Refresh(panel) => panel.deliver(),
+                    HealingPause::Refresh(panel) => panel.deliver(sim_world),
                 }
             }
         }

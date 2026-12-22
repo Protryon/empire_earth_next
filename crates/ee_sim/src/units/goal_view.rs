@@ -126,7 +126,7 @@ impl FoundationEffect {
         match self {
             Self::Wonder(target) => Some(Foundation::AfterWonder(target)),
             Self::Selected(unit, ui) => {
-                ui.deliver();
+                ui.deliver(sim_world);
                 Some(Foundation::AfterSelection(unit))
             }
             Self::Load { unit, child } => {

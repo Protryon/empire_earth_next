@@ -1038,7 +1038,7 @@ shims! {
     fn view_bottom() -> f32 = obj_direct::view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
     @sim_world: &mut ee_sim::World; fn um_load_database(manager: usize) = ui15a_direct::um_load_database;
-    fn um_set_in_editor(manager: usize) = uit_direct::um_set_in_editor;
+    @sim_world: &mut ee_sim::World; fn um_set_in_editor(manager: usize) = uit_direct::um_set_in_editor;
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
     fn comms_present() -> bool = uit_globals::comms_present;
     fn comms_delete() = ui15a_direct::delete_communications;

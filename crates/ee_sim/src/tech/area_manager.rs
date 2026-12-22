@@ -251,7 +251,7 @@ mod live {
                     self.replacement = Some((unit, kept));
                 }
                 Callback::Release(links) => links.release(owner, sim_world),
-                Callback::Notify(ui) => ui.deliver(),
+                Callback::Notify(ui) => ui.deliver(sim_world),
             }
         }
     }

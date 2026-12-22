@@ -301,22 +301,6 @@ mod live {
             #[cfg(test)]
             let _ = (unit, points);
         }
-        fn post_selection(&mut self, owner: &crate::world::ui_posts::UiTarget) {
-            if let Some(ui) = owner.current() {
-                ui.icon_bar_once();
-            }
-        }
-        fn post_saved_group(
-            &mut self,
-            owner: &crate::world::ui_posts::UiTarget,
-            index: i32,
-            _sim_world: &mut crate::World,
-        ) {
-            // (the C++ tests `gUserInterface != NULL` first)
-            if let Some(ui) = owner.current() {
-                ui.saved_group(i64::from(index));
-            }
-        }
         fn release_groups(&mut self, player: u64, which: go::GroupTeardown, sim_world: &mut crate::World) {
             let mut release = None;
             while let Some(callback) = {

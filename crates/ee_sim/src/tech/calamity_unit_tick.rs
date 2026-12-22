@@ -398,7 +398,7 @@ impl<'a> Update<'a> {
             #[cfg(not(test))]
             Event::Arrival(ui) => {
                 if let Some(ui) = ui {
-                    ui.deliver();
+                    ui.deliver(sim_world);
                 }
             }
             Event::Disease(event) => {

@@ -48,8 +48,6 @@ pub struct SharedWorld {
     /// Spans game resets while this session remains alive.
     pub recording: Arc<Recording>,
     pub clock: Arc<crate::units::physics_save::SessionClock>,
-    pub ui: super::ui_posts::UiRegistration,
-    pub editor: super::ui_posts::EditorRegistration,
     pub log: Arc<super::game_log::GameLog>,
     pub(super) effect_resources: std::sync::OnceLock<Arc<EffectResources>>,
     pub effect_handles: super::effect_store::EffectHandles,
@@ -158,8 +156,6 @@ impl Default for SharedWorld {
             graphics: areas.graphics.clone(),
             sounds: areas.sounds.clone(),
             areas,
-            ui: Default::default(),
-            editor: Default::default(),
             log: Default::default(),
             models: Default::default(),
             collision: Default::default(),

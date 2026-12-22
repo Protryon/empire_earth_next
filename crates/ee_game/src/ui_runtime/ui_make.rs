@@ -106,7 +106,7 @@ pub(crate) fn ui_manager_new(
 pub(crate) fn ui_manager_delete(mgr: *mut c_void, sim_world: &mut ee_sim::World) {
     let Some(manager) = crate::ui_runtime::ui_objects::manager_for(mgr as usize) else { return };
     um_delete_editor(mgr as usize, sim_world);
-    crate::ui_runtime::ui_objects::forget_manager(&manager);
+    crate::ui_runtime::ui_objects::forget_manager(&manager, sim_world);
     if let Some(m) = crate::gamecpp::globals::sound_manager() {
         ee_audio::sound::menu_music::release(m);
     }

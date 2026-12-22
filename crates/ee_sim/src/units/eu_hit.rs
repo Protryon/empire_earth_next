@@ -462,7 +462,7 @@ pub mod game {
                     Work::Publish => {}
                     Work::Done(notice) => {
                         if let Some(notice) = notice {
-                            notice.deliver();
+                            notice.deliver(sim_world);
                         }
                         return;
                     }
@@ -657,12 +657,12 @@ pub mod game {
             let panel = if complex { crate::units::eu_body::selected_refresh_in(world, unit, false) } else { None };
             Self { panel, ping: damage_ping(world, unit) }
         }
-        fn deliver(self) {
+        fn deliver(self, sim_world: &mut crate::World) {
             if let Some((point, minimap)) = self.ping {
                 minimap.ping(point);
             }
             if let Some(panel) = self.panel {
-                panel.deliver();
+                panel.deliver(sim_world);
             }
         }
     }

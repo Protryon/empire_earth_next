@@ -136,7 +136,7 @@ fn first_sighting(world: &mut World, player: u64) {
     if player == 0 {
         return;
     }
-    let editor = world.shared.editor.in_editor();
+    let editor = world.editor.active;
     let state = crate::world::WorldView::from_world(world);
     let flags = if world.shared.shutting_down() {
         EE_UNITS_STATS_SHUTDOWN

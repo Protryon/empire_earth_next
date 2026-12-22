@@ -152,6 +152,8 @@ pub struct WorldCell {
     /// Held around a walk or a rebuild of the placement ghosts (`mGhostUnitsLock`), whose
     /// media callbacks run between two borrows of the world.
     pub(crate) ghost_section: std::sync::Arc<ee_base::ts::ReentrantMutex>,
+    /// The UI's queue, for the simulation's outputs and the game's threads.
+    pub(crate) ui: crate::ui_runtime::ui_posts::UiRegistration,
     /// The media loader's queue. The simulation, the UI and the loader itself use it.
     pub(crate) preload: std::sync::Arc<crate::preload_queue::PreloadQueue>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
@@ -252,6 +254,7 @@ impl WorldCell {
             physics: Default::default(),
             dialog: Default::default(),
             ghost_section: Default::default(),
+            ui: Default::default(),
             preload: Default::default(),
             farms: Default::default(),
             order_capture: Default::default(),
@@ -284,6 +287,7 @@ impl WorldCell {
             physics: Default::default(),
             dialog: Default::default(),
             ghost_section: Default::default(),
+            ui: Default::default(),
             preload: Default::default(),
             farms: Default::default(),
             order_capture: Default::default(),
@@ -849,6 +853,7 @@ impl WorldCell {
                     crate::gamecpp::calamity_capture::observe_order(self, observation, sim_world)
                 }
                 Output::ObserveCalamity(cast) => crate::gamecpp::calamity_capture::observe_cast(self, cast, sim_world),
+                Output::Ui(post) => self.ui.deliver(post),
                 Output::Preload(post) => self.preload.post_media(post),
                 Output::GraphicMedia(request) => {
                     crate::preload_media::graphic_request(&self.shared().graphics, request.row, request.load);
