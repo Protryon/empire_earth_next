@@ -4,16 +4,16 @@
 //! lists' vectors and names) through [`FillHost`]. The C++ keeps the calls into other objects (the media, the ambient
 //! counters, the picker, the texture maps) around these functions (docs/progress/obj-lane-r.md).
 
-use std::os::raw::c_void;
-
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::GeTransformation;
 use ee_base::math::um;
+use ee_sim::ids::UnitId;
 use ee_sim::world::{ClassView, MapView, PlayerView, StatsView, TileView, UnitView};
 use ee_sim::World;
 
 use crate::gfx::capture::{object_place, object_scale, sway_fraction};
 use crate::gfx::effects::EeGfxColor;
+use crate::gfx::rfil::EeGfxListUnit;
 use crate::gfx::walk::{owned_food, waypoint_tint, EeGfxUnitFacts};
 
 const EE_GFX_FILL_RESOURCE_FOOD: u64 = 2;
@@ -22,11 +22,11 @@ const EE_GFX_FILL_CATEGORY_GATE: u64 = 0x19;
 const EE_GFX_FILL_GOAL_ATTACK_UNIT: u8 = 2;
 const EE_GFX_FILL_GOAL_ATTACK_GROUND: u8 = 3;
 const EE_GFX_FILL_GOAL_CAST_CALAMITY: u8 = 11;
-const EE_GFX_FILL_TYPE_PRIEST_TOWER: u64 = 0x2f0;
-const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = 0x302;
-const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = 0x31f;
-const EE_GFX_FILL_TYPE_WAYPOINT: u64 = 0x104;
-const EE_GFX_FILL_TYPE_PATH_POINT: u64 = 0xdf;
+const EE_GFX_FILL_TYPE_PRIEST_TOWER: u64 = ee_data::known::unit::B_PRIEST_TOWER as u64;
+const EE_GFX_FILL_TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
+const EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
+const EE_GFX_FILL_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
+const EE_GFX_FILL_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
 
 /// `EERenderShadow` (ee/EERenderLists.h), field for field (the C++ static_asserts every offset).
@@ -91,7 +91,7 @@ pub struct EeGfxFillUnit {
 }
 
 /// The frame's values the fill reads (`EERenderFrameInfo` and the render globals).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct EeGfxFillFrame {
     /// `EERenderFrameInfo::mYaw`
     pub yaw: f32,
@@ -104,8 +104,7 @@ pub struct EeGfxFillFrame {
     pub world_player: u64,
     pub map: u64,
     /// `gU4E9230`: the rectangle's picked unit ids
-    pub picked: *const u32,
-    pub picked_count: usize,
+    pub picked: Vec<u32>,
     /// `EERenderFrameInfo::mPickedUnit` (the unit under the pointer, 0: none)
     pub pointed: u64,
     /// `gMusicFollowsBattle`, `gCollisionSphereMode`
@@ -125,13 +124,6 @@ pub struct EeGfxFillUnitResult {
     pub circle: bool,
 }
 
-/// A point the host answers (`found` false: none).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeGfxFillPoint {
-    pub found: bool,
-    pub point: [f32; 3],
-}
-
 /// What the fill asks of the C++ that is not a view.
 pub trait FillHost {
     /// `theMap->mTerrainMesh.GetMeshZ(x, y)`
@@ -144,155 +136,33 @@ pub trait FillHost {
     /// `theMap->GetGroundPoint(point)`'s z
     fn ground_z(&mut self, point: [f32; 3]) -> f32;
     /// a complex unit's `mPhysicalModel.GetScale()` and `GetFrame()`
-    fn physical_scale(&mut self, unit: u64) -> f32;
-    fn physical_frame(&mut self, unit: u64) -> u32;
+    fn physical_scale(&mut self, unit: UnitId) -> f32;
+    fn physical_frame(&mut self, unit: UnitId) -> u32;
     /// a complex unit's `mColor`
-    fn tint(&mut self, unit: u64) -> EeGfxColor;
+    fn tint(&mut self, unit: UnitId) -> EeGfxColor;
     /// the gate class's `IsSidePart(unit)`, the class's `IsLandBuilding()`, `GroundLocation(point)`
-    fn side_part(&mut self, unit: u64) -> bool;
+    fn side_part(&mut self, unit: UnitId) -> bool;
     fn land_building(&mut self, class: u64) -> bool;
     fn ground_location(&mut self, class: u64, point: [f32; 3]) -> [f32; 3];
     /// the current player's `mSelectedGroup->Contains(unit)`
-    fn group_contains(&mut self, player: u64, unit: u64) -> bool;
-    /// the turning parts' vectors of the render unit from the complex unit (not a foundation)
-    fn parts(&mut self, out: *mut EeGfxFillUnit, unit: u64);
-    /// the render unit's health bars: resized (new bars 0) or one set
-    fn bars_resize(&mut self, out: *mut EeGfxFillUnit, count: usize);
-    fn bars_set(&mut self, out: *mut EeGfxFillUnit, index: usize, value: f32);
-    fn bars_clear(&mut self, out: *mut EeGfxFillUnit);
-    /// the render unit's name: cleared, or the complex unit's stats' name
-    fn name_clear(&mut self, out: *mut EeGfxFillUnit);
-    fn name_from_stats(&mut self, out: *mut EeGfxFillUnit, unit: u64);
-    /// the render lists: a selected unit, the pointed-at unit; the debug label's unit and its owner's name
-    fn select(&mut self, out: *mut EeGfxFillUnit);
-    fn point_at(&mut self, out: *mut EeGfxFillUnit);
-    fn label(&mut self, out: *mut EeGfxFillUnit, player: u64);
-    /// the strength of the first morale area effect on the complex unit (`found` false: none)
-    fn morale(&mut self, unit: u64) -> EeGfxFillMorale;
+    fn group_contains(&mut self, player: u64, unit: UnitId) -> bool;
+    /// the turning parts' angles and models of the render unit from the complex unit (not a foundation)
+    fn parts(&mut self, out: &mut EeGfxListUnit, unit: UnitId);
+    /// the complex unit's stats' name
+    fn stats_name(&mut self, unit: UnitId) -> Vec<u8>;
+    /// the render lists, for the unit being filled: it is selected, or pointed at; its owner's name is the debug label
+    fn select(&mut self);
+    fn point_at(&mut self);
+    fn label(&mut self, player: u64);
+    /// the strength of the first morale area effect on the complex unit (none: no such effect)
+    fn morale(&mut self, unit: UnitId) -> Option<u32>;
     /// the scaffolding's model: `gWorld.mPlayers[player]->GetUpgrade(class->mScaffoldingClass's type)->mModel`, 0
     /// without a scaffolding class
     fn scaffolding(&mut self, player: i32, class: u64) -> u64;
-    /// `gWorld.GetUnit(id)` (0: none)
-    fn unit(&mut self, world: &World, id: i32) -> u64;
-    /// the carrier's `FindWaypointAtTile(x, y)`: the waypoint's location
-    fn waypoint(&mut self, world: &World, carrier: u64, x: i32, y: i32) -> EeGfxFillPoint;
-}
-
-/// A morale area effect's strength.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct EeGfxFillMorale {
-    pub found: bool,
-    pub strength: u32,
-}
-
-/// The C++'s [`FillHost`]: its context and the calls.
-pub struct EeGfxFillHost {
-    pub context: *mut c_void,
-    pub mesh_z: fn(*mut c_void, f32, f32) -> f32,
-    pub model_frames: fn(*mut c_void, u64, u64) -> u64,
-    pub water_tile: fn(*mut c_void, i32, i32) -> bool,
-    pub valid_tile: fn(*mut c_void, i32, i32) -> bool,
-    pub ground_z: fn(*mut c_void, f32, f32, f32) -> f32,
-    pub physical_scale: fn(*mut c_void, u64) -> f32,
-    pub physical_frame: fn(*mut c_void, u64) -> u32,
-    pub tint: fn(*mut c_void, u64) -> EeGfxColor,
-    pub side_part: fn(*mut c_void, u64) -> bool,
-    pub land_building: fn(*mut c_void, u64) -> bool,
-    pub ground_location: fn(*mut c_void, u64, *mut f32),
-    pub group_contains: fn(*mut c_void, u64, u64) -> bool,
-    pub parts: fn(*mut c_void, *mut EeGfxFillUnit, u64),
-    pub bars_resize: fn(*mut c_void, *mut EeGfxFillUnit, usize),
-    pub bars_set: fn(*mut c_void, *mut EeGfxFillUnit, usize, f32),
-    pub bars_clear: fn(*mut c_void, *mut EeGfxFillUnit),
-    pub name_clear: fn(*mut c_void, *mut EeGfxFillUnit),
-    pub name_from_stats: fn(*mut c_void, *mut EeGfxFillUnit, u64),
-    pub select: fn(*mut c_void, *mut EeGfxFillUnit),
-    pub point_at: fn(*mut c_void, *mut EeGfxFillUnit),
-    pub label: fn(*mut c_void, *mut EeGfxFillUnit, u64),
-    pub morale: fn(*mut c_void, u64) -> EeGfxFillMorale,
-    pub scaffolding: fn(*mut c_void, i32, u64) -> u64,
-    pub unit: fn(*mut c_void, i32) -> u64,
-    pub waypoint: fn(*mut c_void, u64, i32, i32) -> EeGfxFillPoint,
-}
-
-impl FillHost for &EeGfxFillHost {
-    fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-        (self.mesh_z)(self.context, x, y)
-    }
-    fn model_frames(&mut self, object: u64, index: u64) -> u64 {
-        (self.model_frames)(self.context, object, index)
-    }
-    fn water_tile(&mut self, x: i32, y: i32) -> bool {
-        (self.water_tile)(self.context, x, y)
-    }
-    fn valid_tile(&mut self, x: i32, y: i32) -> bool {
-        (self.valid_tile)(self.context, x, y)
-    }
-    fn ground_z(&mut self, p: [f32; 3]) -> f32 {
-        (self.ground_z)(self.context, p[0], p[1], p[2])
-    }
-    fn physical_scale(&mut self, unit: u64) -> f32 {
-        (self.physical_scale)(self.context, unit)
-    }
-    fn physical_frame(&mut self, unit: u64) -> u32 {
-        (self.physical_frame)(self.context, unit)
-    }
-    fn tint(&mut self, unit: u64) -> EeGfxColor {
-        (self.tint)(self.context, unit)
-    }
-    fn side_part(&mut self, unit: u64) -> bool {
-        (self.side_part)(self.context, unit)
-    }
-    fn land_building(&mut self, class: u64) -> bool {
-        (self.land_building)(self.context, class)
-    }
-    fn ground_location(&mut self, class: u64, point: [f32; 3]) -> [f32; 3] {
-        let mut p = point;
-        (self.ground_location)(self.context, class, p.as_mut_ptr());
-        p
-    }
-    fn group_contains(&mut self, player: u64, unit: u64) -> bool {
-        (self.group_contains)(self.context, player, unit)
-    }
-    fn parts(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
-        (self.parts)(self.context, out, unit)
-    }
-    fn bars_resize(&mut self, out: *mut EeGfxFillUnit, count: usize) {
-        (self.bars_resize)(self.context, out, count)
-    }
-    fn bars_set(&mut self, out: *mut EeGfxFillUnit, index: usize, value: f32) {
-        (self.bars_set)(self.context, out, index, value)
-    }
-    fn bars_clear(&mut self, out: *mut EeGfxFillUnit) {
-        (self.bars_clear)(self.context, out)
-    }
-    fn name_clear(&mut self, out: *mut EeGfxFillUnit) {
-        (self.name_clear)(self.context, out)
-    }
-    fn name_from_stats(&mut self, out: *mut EeGfxFillUnit, unit: u64) {
-        (self.name_from_stats)(self.context, out, unit)
-    }
-    fn select(&mut self, out: *mut EeGfxFillUnit) {
-        (self.select)(self.context, out)
-    }
-    fn point_at(&mut self, out: *mut EeGfxFillUnit) {
-        (self.point_at)(self.context, out)
-    }
-    fn label(&mut self, out: *mut EeGfxFillUnit, player: u64) {
-        (self.label)(self.context, out, player)
-    }
-    fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
-        (self.morale)(self.context, unit)
-    }
-    fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
-        (self.scaffolding)(self.context, player, class)
-    }
-    fn unit(&mut self, _world: &World, id: i32) -> u64 {
-        (self.unit)(self.context, id)
-    }
-    fn waypoint(&mut self, _world: &World, carrier: u64, x: i32, y: i32) -> EeGfxFillPoint {
-        (self.waypoint)(self.context, carrier, x, y)
-    }
+    /// `gWorld.GetUnit(id)` (none: no such unit)
+    fn unit(&mut self, world: &World, id: i32) -> Option<u64>;
+    /// the carrier's `FindWaypointAtTile(x, y)`: the waypoint's location (none: no waypoint there)
+    fn waypoint(&mut self, world: &World, carrier: u64, x: i32, y: i32) -> Option<[f32; 3]>;
 }
 
 /// `GetTileHasTree`: whether a unit on the tile (none off the map) is of a tree class.
@@ -311,12 +181,7 @@ pub fn tile_has_tree(world: &World, tile: Option<TileView<'_>>) -> bool {
 }
 
 fn picked(frame: &EeGfxFillFrame, id: u32) -> bool {
-    if frame.picked.is_null() || frame.picked_count == 0 {
-        return false;
-    }
-    // SAFETY: the C++ passes its vector's elements
-    let ids = unsafe { std::slice::from_raw_parts(frame.picked, frame.picked_count) };
-    ids.iter().any(|&p| p as u64 == id as u64)
+    frame.picked.contains(&id)
 }
 
 fn tile_size(class: ClassView<'_>) -> i32 {
@@ -395,48 +260,35 @@ pub fn fill_object_fields<H: FillHost>(
 }
 
 /// The complex unit's cargo's bars, the unit's own bar and its power's (a selected or pointed-at complex unit).
-fn bars<H: FillHost>(
-    world: &World,
-    unit: UnitView<'_>,
-    complex: UnitView<'_>,
-    current: PlayerView<'_>,
-    out: *mut EeGfxFillUnit,
-    head: &mut EeGfxFillUnit,
-    host: &mut H,
-) {
+fn bars(world: &World, unit: UnitView<'_>, complex: UnitView<'_>, current: PlayerView<'_>, out: &mut EeGfxListUnit) {
     let owner = complex.player_in(world).expect("a unit's owner");
     let cargo = complex.cargo_len();
     if cargo > 0 && (owner.handle() == current.handle() || owner.enemy(current.id() as usize) == 0) {
-        host.bars_resize(out, cargo + 1);
+        out.health_bars.resize(cargo + 1, 0.0);
         for j in 0..cargo {
             let c = complex.cargo_in(world, j).expect("a cargo unit");
             let max = max_hit_points(c.stats().expect("a cargo unit's stats"));
-            host.bars_set(out, j + 1, ratio(c.hit_points() as i32, max));
+            out.health_bars[j + 1] = ratio(c.hit_points() as i32, max);
         }
     }
     let stats = unit.stats().expect("a unit's stats");
-    host.bars_set(out, 0, ratio(unit.hit_points() as i32, max_hit_points(stats)));
+    out.health_bars[0] = ratio(unit.hit_points() as i32, max_hit_points(stats));
     let power = stats_power(stats);
-    head.health = if power == 0 { -1.0 } else { ratio(complex.power() as i32, power) };
+    out.head.health = if power == 0 { -1.0 } else { ratio(complex.power() as i32, power) };
 }
 
 /// `FillUnitFields`: a unit's render entry (its class's fields, owner and fog; a complex unit's scale, tint, gate
 /// offset, turning parts, bars, name, frames, orientation, command, morale ring, scaffolding and build height; a
 /// placed object's place on its footprint or its carrier's waypoint) and its ground height. `out.source` is set. The
 /// result's `circle`: the priest tower's range circle is drawn; `fighting`: what it adds to the frame's count.
-///
-/// # Safety
-/// `out` is a valid render unit head (the host gets it back for the vectors and the name).
-pub unsafe fn fill_unit_fields<H: FillHost>(
+pub fn fill_unit_fields<H: FillHost>(
     world: &World,
     unit: UnitView<'_>,
-    out: *mut EeGfxFillUnit,
+    out: &mut EeGfxListUnit,
     frame: &EeGfxFillFrame,
     host: &mut H,
 ) -> EeGfxFillUnitResult {
     let mut result = EeGfxFillUnitResult::default();
-    // SAFETY: the caller passes a valid render unit head
-    let head = unsafe { &mut *out };
     let current = PlayerView::from_world_handle(world, frame.player).expect("a current player");
     let tile = unit.tile_in(world);
     let complex = unit.complex_unit_in(world);
@@ -447,46 +299,46 @@ pub unsafe fn fill_unit_fields<H: FillHost>(
     let category = class.category();
     let food = unit.resource_type() == EE_GFX_FILL_RESOURCE_FOOD && unit.resource_amount() > 0;
     let fogged = owned_food(food, complex.is_some(), category as u32 as i32, owner.id() as i32);
-    head.info = class.handle();
-    head.grid_size = tile_size(class);
-    head.player_color = owner.color();
-    head.category = category as i32;
-    head.unit_class_index = class.unit_type() as u32;
-    head.l118 = class.family() as i32;
+    out.head.info = class.handle().raw_u64();
+    out.head.grid_size = tile_size(class);
+    out.head.player_color = owner.color();
+    out.head.category = category as i32;
+    out.head.unit_class_index = class.unit_type() as u32;
+    out.head.l118 = class.family() as i32;
     let alive = unit.hit_points() > 0;
     let class_fields = &class.unit_class().fields;
-    head.shadow_scale = if alive { class_fields.mShadowScale } else { 0.0 };
-    head.ff4 = if alive { class_fields.mL170 } else { 0.0 };
-    head.selection_size = class_fields.mSelectionSize;
-    head.player_id = owner.id() as i32;
-    head.current_research = EE_GFX_FILL_TECH_NONE;
-    head.unit_id = unit.id();
-    head.source2 = 0;
-    head.is_tinted = false;
-    head.has_sub_model_offset = false;
-    host.name_clear(out);
-    head.area_effect_strength = 0;
+    out.head.shadow_scale = if alive { class_fields.mShadowScale } else { 0.0 };
+    out.head.ff4 = if alive { class_fields.mL170 } else { 0.0 };
+    out.head.selection_size = class_fields.mSelectionSize;
+    out.head.player_id = owner.id() as i32;
+    out.head.current_research = EE_GFX_FILL_TECH_NONE;
+    out.head.unit_id = unit.id();
+    out.head.source2 = 0;
+    out.head.is_tinted = false;
+    out.head.has_sub_model_offset = false;
+    out.set_name(&[]);
+    out.head.area_effect_strength = 0;
     if !frame.free_camera && fogged {
         let tile = tile.expect("a unit's tile");
-        head.is_fogged = !(tile.visibility(current.id() as usize) > 1 || current.sees_all());
+        out.head.is_fogged = !(tile.visibility(current.id() as usize) > 1 || current.sees_all());
     } else {
-        head.is_fogged = false;
+        out.head.is_fogged = false;
     }
     let editor_selected = unit.rts_fields().mIsEditorSelected;
     if let Some(c) = complex {
-        let ch = c.handle();
+        let ch = c.unit_id().expect("a complex unit's id");
         let c_class = c.class_in(world).expect("a unit's class");
         let cf = c.complex_fields();
-        head.scale = host.physical_scale(ch);
-        head.is_tinted = cf.mIsTinted;
-        if head.is_tinted {
+        out.head.scale = host.physical_scale(ch);
+        out.head.is_tinted = cf.mIsTinted;
+        if out.head.is_tinted {
             let tint = host.tint(ch);
-            head.tint_color = [tint.red, tint.green, tint.blue];
-            head.fog_scale = 0.6;
+            out.head.tint_color = [tint.red, tint.green, tint.blue];
+            out.head.fog_scale = 0.6;
         }
         if c_class.category() == EE_GFX_FILL_CATEGORY_GATE && c.hit_points() > 0 && host.side_part(ch) {
-            head.sub_model_offset_scale = cf.mOpenFraction;
-            head.has_sub_model_offset = true;
+            out.head.sub_model_offset_scale = cf.mOpenFraction;
+            out.head.has_sub_model_offset = true;
         }
         if frame.music_follows_battle
             && c.hit_points() != 0
@@ -513,130 +365,128 @@ pub unsafe fn fill_unit_fields<H: FillHost>(
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id());
         if selected {
-            if !host.land_building(class.handle()) || unit.hit_points() != 0 {
-                head.selection_size = class_fields.mSelectionSize;
-                bars(world, unit, c, current, out, head, host);
-                host.select(out);
+            if !host.land_building(class.handle().raw_u64()) || unit.hit_points() != 0 {
+                out.head.selection_size = class_fields.mSelectionSize;
+                bars(world, unit, c, current, out);
+                host.select();
             }
         } else if frame.pointed == unit.handle() {
-            host.name_from_stats(out, ch);
-            bars(world, unit, c, current, out, head, host);
-            host.point_at(out);
+            out.set_name(&host.stats_name(ch));
+            bars(world, unit, c, current, out);
+            host.point_at();
             let gaia = frame.world_player;
             if owner.handle() != gaia && owner.handle() != current.handle() {
-                host.label(out, owner.handle());
+                host.label(owner.handle());
             }
         } else if frame.collision_spheres {
-            host.name_from_stats(out, ch);
+            out.set_name(&host.stats_name(ch));
         }
         let research = cf.mCurrentResearch;
         let production = cf.mProductionTime;
         if research != EE_GFX_FILL_TECH_NONE && production > 0 {
-            head.current_research = research;
+            out.head.current_research = research;
         }
         if !foundation {
-            head.current_frame = host.physical_frame(ch);
-            head.next_frame = cf.mNextFrame as u32;
-            head.fraction = cf.mAnimationFraction;
+            out.head.current_frame = host.physical_frame(ch);
+            out.head.next_frame = cf.mNextFrame as u32;
+            out.head.fraction = cf.mAnimationFraction;
         } else {
-            head.current_frame = 0;
-            head.next_frame = 0;
-            head.fraction = 0.0;
+            out.head.current_frame = 0;
+            out.head.next_frame = 0;
+            out.head.fraction = 0.0;
         }
-        head.transformation = GeTransformation { m: c.transform() };
+        out.head.transformation = GeTransformation { m: c.transform() };
         if c_class.unit_class().fields.mFacesCamera {
             // Apply(up (0, 1, 0)): the vector's z, as GETransformation::Apply sums it
-            let m = &head.transformation.m;
+            let m = &out.head.transformation.m;
             let forward_z = 0.0 * m[2][0] + 0.0 * m[2][2] + 1.0 * m[2][1];
-            head.transformation.set_orientation(
+            out.head.transformation.set_orientation(
                 RotationOrder::Ypr,
                 frame.yaw,
                 um::um_arccos(-forward_z) - 1.5707964,
                 0.0,
             );
         }
-        head.command_type = c.command_type() as i32;
-        head.animation = cf.mAnimation as i32;
+        out.head.command_type = c.command_type() as i32;
+        out.head.animation = cf.mAnimation as i32;
         if unit.hit_points() > 0 {
-            let morale = host.morale(ch);
-            if morale.found {
-                head.area_effect_strength = morale.strength;
+            if let Some(strength) = host.morale(ch) {
+                out.head.area_effect_strength = strength;
             }
         }
         if !c.is_built() && !foundation {
-            head.source2 = host.scaffolding(head.player_id, head.info);
-            let z = head.transformation.m[2][3];
-            head.transformation.m[2][3] = 0.0;
-            head.transformation.scale(1.0, 1.0, ratio(unit.hit_points() as i32, max_hit_points(stats)));
-            head.transformation.m[2][3] = z;
+            out.head.source2 = host.scaffolding(out.head.player_id, out.head.info);
+            let z = out.head.transformation.m[2][3];
+            out.head.transformation.m[2][3] = 0.0;
+            out.head.transformation.scale(1.0, 1.0, ratio(unit.hit_points() as i32, max_hit_points(stats)));
+            out.head.transformation.m[2][3] = z;
         } else if foundation {
             if c_class.unit_type() == EE_GFX_FILL_TYPE_SPACE_TURRET {
-                head.transformation.m[2][3] -= frame.space_turret_height;
+                out.head.transformation.m[2][3] -= frame.space_turret_height;
             } else if c_class.unit_type() == EE_GFX_FILL_TYPE_ORBITAL_SPACE_STATION {
-                head.transformation.m[2][3] -= frame.space_station_height;
+                out.head.transformation.m[2][3] -= frame.space_station_height;
             }
         }
     } else {
-        head.scale = stats.scale();
+        out.head.scale = stats.scale();
         if unit.handle() == current.selected_viewed_unit_handle()
             || (frame.free_camera && editor_selected)
             || picked(frame, unit.id())
         {
-            head.health = -1.0;
-            host.bars_clear(out);
-            host.select(out);
+            out.head.health = -1.0;
+            out.health_bars.clear();
+            host.select();
         }
         let mut point = [
-            head.grid_size as f32 * 0.5 + tile_x as i32 as f32,
-            head.grid_size as f32 * 0.5 + tile_y as i32 as f32,
+            out.head.grid_size as f32 * 0.5 + tile_x as i32 as f32,
+            out.head.grid_size as f32 * 0.5 + tile_y as i32 as f32,
             0.0,
         ];
         point[2] = host.mesh_z(point[0], point[1]);
         let path_marker =
             class.unit_type() == EE_GFX_FILL_TYPE_WAYPOINT || class.unit_type() == EE_GFX_FILL_TYPE_PATH_POINT;
         let carrier_id = unit.hit_points() as i32;
-        if path_marker && host.unit(world, carrier_id) != 0 {
-            let carrier =
-                UnitView::from_world_handle(world, host.unit(world, carrier_id)).and_then(|u| u.complex_unit_in(world));
+        let carrier = if path_marker { host.unit(world, carrier_id) } else { None };
+        if let Some(carrier) = carrier {
+            let carrier = UnitView::from_world_handle(world, carrier).and_then(|u| u.complex_unit_in(world));
             if let Some(carrier) = carrier {
-                let waypoint = host.waypoint(world, carrier.handle(), tile_x as i32, tile_y as i32);
-                if waypoint.found {
-                    point = waypoint.point;
+                if let Some(waypoint) = host.waypoint(world, carrier.handle(), tile_x as i32, tile_y as i32) {
+                    point = waypoint;
                     if host.valid_tile(um_floor(point[0]), um_floor(point[1])) {
                         point[2] = host.mesh_z(point[0], point[1]);
                     }
                     let tint = waypoint_tint(carrier.id() as i32);
-                    head.tint_color = [tint.red, tint.green, tint.blue];
+                    out.head.tint_color = [tint.red, tint.green, tint.blue];
                 }
             }
         }
-        point = host.ground_location(class.handle(), point);
+        point = host.ground_location(class.handle().raw_u64(), point);
         if path_marker && tile.expect("a unit's tile").height() < frame.sea_level {
             point[2] = frame.sea_level;
         }
         let faces = class_fields.mFacesCamera;
-        head.transformation.set_orientation(RotationOrder::Ypr, if faces { frame.yaw } else { 0.0 }, 0.0, 0.0);
-        head.transformation.m[0][3] = point[0];
-        head.transformation.m[1][3] = point[1];
-        head.transformation.m[2][3] = point[2];
-        head.current_frame = 0;
-        head.next_frame = 0;
-        head.fraction = 0.0;
-        head.command_type = 0;
-        head.animation = 0;
+        out.head.transformation.set_orientation(RotationOrder::Ypr, if faces { frame.yaw } else { 0.0 }, 0.0, 0.0);
+        out.head.transformation.m[0][3] = point[0];
+        out.head.transformation.m[1][3] = point[1];
+        out.head.transformation.m[2][3] = point[2];
+        out.head.current_frame = 0;
+        out.head.next_frame = 0;
+        out.head.fraction = 0.0;
+        out.head.command_type = 0;
+        out.head.animation = 0;
     }
-    let m = head.transformation.m;
+    let m = out.head.transformation.m;
     if host.water_tile(tile_x as i32, tile_y as i32) && m[2][3] >= 0.0 {
-        head.ground_z = 0.0;
+        out.head.ground_z = 0.0;
     } else {
-        head.ground_z = host.ground_z([m[0][3], m[1][3], m[2][3]]);
+        out.head.ground_z = host.ground_z([m[0][3], m[1][3], m[2][3]]);
     }
     result
 }
 
 /// `UMFloor`: rounded to nearest (as fld/fistp), then down when above.
 fn um_floor(value: f32) -> i32 {
-    let mut r = value.round_ties_even() as i32;
+    let mut r = ee_base::math::um::rint(value) as i32;
     if r as f32 > value {
         r -= 1;
     }
@@ -692,26 +542,12 @@ pub fn unit_drawn_facts(
 }
 
 /// `GetUnitOpacity`'s calls that are not views.
-pub struct EeGfxOpacityHost {
-    pub context: *mut c_void,
+pub trait OpacityHost {
     /// the unit's `GetModel()->mModels[index]`: its centre point and its bounding radius at `frame`
-    pub model_center: fn(*mut c_void, u64, u32) -> ee_base::math::types::Ge3DPoint,
-    pub model_radius: fn(*mut c_void, u64, u32, u32) -> f32,
+    fn model_center(&mut self, unit: UnitId, index: u32, sim_world: &ee_sim::World) -> ee_base::math::types::Ge3DPoint;
+    fn model_radius(&mut self, unit: UnitId, index: u32, frame: u32, sim_world: &ee_sim::World) -> f32;
     /// The mesh's height.
-    pub mesh_z: fn(*mut c_void, f32, f32) -> f32,
-}
-
-/// `GETransformation::Apply(point)` (the C++ inline's sums in its order)
-fn apply_point(m: &[[f32; 4]; 4], p: [f32; 3]) -> [f32; 3] {
-    [
-        p[2] * m[0][2] + p[1] * m[0][1] + p[0] * m[0][0] + m[0][3],
-        p[0] * m[1][0] + p[2] * m[1][2] + p[1] * m[1][1] + m[1][3],
-        p[0] * m[2][0] + p[2] * m[2][2] + p[1] * m[2][1] + m[2][3],
-    ]
-}
-
-fn point3(p: ee_base::math::types::Ge3DPoint) -> [f32; 3] {
-    [p.x, p.y, p.z]
+    fn mesh_z(&mut self, x: f32, y: f32) -> f32;
 }
 
 const EE_GFX_FILL_HIDDEN_MOVED: u8 = 0x10;
@@ -720,7 +556,7 @@ const EE_GFX_FILL_SEE_THROUGH: f32 = 0.35;
 /// Snapshot of the unit fields read by [`unit_opacity_from_facts`] under `&World` so the `World` borrow ends before
 /// host callbacks run.
 pub struct EeGfxUnitOpacityFacts {
-    unit_handle: u64,
+    unit: UnitId,
     land_building: bool,
     translucent: bool,
     complex: Option<(ee_sim::units::uu_cloak::Appearance, u32, super::effect_reads::Physical)>,
@@ -747,7 +583,7 @@ impl EeGfxUnitOpacityFacts {
             (appearance, cx.complex_fields().mAnimation, super::effect_reads::physical(&cx))
         });
         Self {
-            unit_handle,
+            unit: world.unit_id_of_handle(unit_handle).expect("a live unit"),
             land_building: ee_sim::units::cls_dispatch::is_land_building(class.fields.mCategory as usize),
             translucent,
             complex,
@@ -757,45 +593,43 @@ impl EeGfxUnitOpacityFacts {
     }
 }
 
+/// A unit's opacity this frame and whether it is drawn translucent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnitOpacity {
+    pub opacity: f32,
+    pub translucent: bool,
+}
+
 /// `GetUnitOpacity`: a unit's opacity this frame (the see-through modes, its own fade, a land building fading in
 /// front of the near clipping plane) and whether it is drawn translucent.
-#[allow(clippy::too_many_arguments)]
 pub fn unit_opacity_from_facts(
     facts: &EeGfxUnitOpacityFacts,
     free_camera: impl FnOnce() -> bool,
     in_cinematic: bool,
     orthographic: bool,
     viewport: &crate::ge::viewport::GeViewport,
-    host: &EeGfxOpacityHost,
-    opacity: &mut f32,
-) -> bool {
-    let ctx = host.context;
+    host: &mut impl OpacityHost,
+    sim_world: &ee_sim::World,
+) -> UnitOpacity {
     let mut result = facts.translucent;
-    *opacity = if result { EE_GFX_FILL_SEE_THROUGH } else { 1.0 };
+    let mut opacity = if result { EE_GFX_FILL_SEE_THROUGH } else { 1.0 };
     if let Some((appearance, _, _)) = facts.complex {
-        result = appearance.apply(result, opacity, free_camera);
+        result = appearance.apply(result, &mut opacity, free_camera);
     }
     if facts.land_building && !in_cinematic && !orthographic {
-        let (center, scale, frame, index);
-        if let Some((_, anim, physical)) = facts.complex {
-            index = anim;
-            scale = physical.scale;
-            frame = physical.frame;
-            center = apply_point(&physical.location.m, point3((host.model_center)(ctx, facts.unit_handle, index)));
+        let (location, scale, frame, index) = if let Some((_, anim, physical)) = facts.complex {
+            (physical.location, physical.scale, physical.frame, anim)
         } else {
             let (x, y) = facts.tile_xy;
-            let mut m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-            m[0][3] = x as i32 as f32 + 0.5;
-            m[1][3] = y as i32 as f32 + 0.5;
-            m[2][3] = (host.mesh_z)(ctx, m[0][3], m[1][3]);
-            index = 0;
-            frame = 0;
-            scale = facts.stats_scale;
-            center = apply_point(&m, point3((host.model_center)(ctx, facts.unit_handle, index)));
-        }
-        let radius = (host.model_radius)(ctx, facts.unit_handle, index, frame);
-        let point = ee_base::math::types::Ge3DPoint { x: center[0], y: center[1], z: center[2] };
-        (result, *opacity) = crate::gfx::view::near_fade(viewport, point, radius, scale, result, *opacity);
+            let mut location = GeTransformation::IDENTITY;
+            location.m[0][3] = x as i32 as f32 + 0.5;
+            location.m[1][3] = y as i32 as f32 + 0.5;
+            location.m[2][3] = host.mesh_z(location.x(), location.y());
+            (location, facts.stats_scale, 0, 0)
+        };
+        let point = location.apply_point(host.model_center(facts.unit, index, sim_world));
+        let radius = host.model_radius(facts.unit, index, frame, sim_world);
+        (result, opacity) = crate::gfx::view::near_fade(viewport, point, radius, scale, result, opacity);
     }
-    result
+    UnitOpacity { opacity, translucent: result }
 }

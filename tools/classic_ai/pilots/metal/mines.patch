@@ -1,0 +1,50 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -871,6 +871,39 @@
+     end
+ end
+
++-- Count open metal sites at the worker assignment decision.
++local function metal_snapshot(view, memory)
++    if view.epoch < 2 or view.time % 30000 >= 10500 then return end
++    local rm = R.state(memory)
++    local limit = T.b(memory, "mining_limit")
++    local tx, ty = R.town(view)
++    if not tx then return end
++    local function bool(x) return x and 1 or 0 end
++    print(string.format("classic_lua mine.split epoch=%d town=%d,%d gold=%d,%d,%d iron=%d,%d,%d wood=%d,%d,%d idle=%d limit=%d",
++        view.epoch, tx, ty, #rm.lists.gold, rm.wanted.gold, view.income.gold, #rm.lists.iron, rm.wanted.iron, view.income.iron,
++        #rm.lists.wood, rm.wanted.wood, view.income.wood, #rm.lists.idle, limit))
++    local drops = R.drops(false)
++    for _, c in ipairs(rm.centres) do
++        for _, id in ipairs(c.u) do
++            local u = R.unit(id)
++            if u and (u.kind == "iron" or u.kind == "gold") and (u.amount or 0) > 0 then
++                local dd = -1
++                for _, d in ipairs(drops) do
++                    if d.built then
++                        local gap = R.d2(u.x, u.y, d.x, d.y)
++                        if dd < 0 or gap < dd then dd = gap end
++                    end
++                end
++                print(string.format("classic_lua mine.site kind=%s id=%d loc=%d,%d active=%d reachable=%d claim=%d used=%d fire=%d enemy=%d tower=%d drop2=%d",
++                    u.kind, id, u.x, u.y, bool(c.active), bool(ai.reach(tx, ty, u.x, u.y)),
++                    bool(R.in_claim(view, memory, u.x, u.y)), R.gatherers(id),
++                    bool(R.danger_at(memory, u.x, u.y)), bool(R.enemy_near(u.x, u.y)), bool(R.tower_risk(memory, nil, u)), dd))
++            end
++        end
++    end
++end
++
++
+ -- AssignGatherers: every 10 s
+ local function assign_gatherers(view, memory)
+     local rm = R.state(memory)
+@@ -886,6 +919,7 @@
+             end
+         end
+     end
++    metal_snapshot(view, memory)
+     rebalance(view, memory, records)
+     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
+     local idle, boats = {}, {}

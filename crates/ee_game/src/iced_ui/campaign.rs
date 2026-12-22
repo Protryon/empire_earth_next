@@ -1,7 +1,7 @@
 //! The Campaign Picker screen (form 8, `play_campaign_form`) in iced: the Caesar battle background, the title,
 //! the gold-framed campaign description box, and the six gold campaign/navigation buttons.
 //!
-//! All button presses send the menus' own screen events (`screens::menus`), and hovering over the three built-in
+//! All button presses send typed menu commands (`menu::menus`), and hovering over the three built-in
 //! campaign buttons displays that campaign's description in the description box (matching `EE_SCREENS_PC_MOUSE_OVER`).
 //! Layout rectangles follow `dbuiback.csv` and `dbuicontrols.csv` fractional offsets.
 
@@ -10,16 +10,13 @@ use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::screens::menus::{
-    campaign_description, MenuHost, Menus, EE_SCREENS_PC_BACK, EE_SCREENS_PC_CAMPAIGN_1, EE_SCREENS_PC_CAMPAIGN_2,
-    EE_SCREENS_PC_CAMPAIGN_3, EE_SCREENS_PC_CUSTOM, EE_SCREENS_SP_LOAD_GAME,
-};
+use crate::menu::menus::{campaign_description, BuiltInCampaign, MenuCommand, MenuHost, Menus};
 
-/// One button on `play_campaign_form`: fixture probe key, label string id, screen event, and fractional rect.
+/// One button on `play_campaign_form`: fixture probe key, label string id, screen command, and fractional rect.
 struct Button {
     key: &'static str,
     label: u32,
-    event: u32,
+    command: MenuCommand,
     rect: [f32; 4],
 }
 
@@ -28,37 +25,37 @@ const BUTTONS: [Button; 6] = [
     Button {
         key: "campaign_1",
         label: 7177,
-        event: EE_SCREENS_PC_CAMPAIGN_1,
+        command: MenuCommand::Play(BuiltInCampaign::Roman),
         rect: [0.53763443, 0.13298565, 0.92766374, 0.24119948],
     },
     Button {
         key: "campaign_2",
         label: 7178,
-        event: EE_SCREENS_PC_CAMPAIGN_2,
+        command: MenuCommand::Play(BuiltInCampaign::Pacific),
         rect: [0.53763443, 0.2672751, 0.92766374, 0.3754889],
     },
     Button {
         key: "campaign_3",
         label: 7179,
-        event: EE_SCREENS_PC_CAMPAIGN_3,
+        command: MenuCommand::Play(BuiltInCampaign::Asian),
         rect: [0.53763443, 0.40156454, 0.92766374, 0.5097784],
     },
     Button {
         key: "custom_campaign",
         label: 7071,
-        event: EE_SCREENS_PC_CUSTOM,
+        command: MenuCommand::CustomCampaign,
         rect: [0.53763443, 0.61408085, 0.92766374, 0.7222946],
     },
     Button {
         key: "load_game",
         label: 7059,
-        event: EE_SCREENS_SP_LOAD_GAME,
+        command: MenuCommand::LoadGame,
         rect: [0.53763443, 0.7483703, 0.92766374, 0.8565841],
     },
     Button {
         key: "back",
         label: 7063,
-        event: EE_SCREENS_PC_BACK,
+        command: MenuCommand::LeaveCampaign,
         rect: [0.53763443, 0.88265973, 0.92766374, 0.9908735],
     },
 ];
@@ -68,7 +65,7 @@ const CONTROLS: [u32; 6] = [3, 4, 5, 7, 8, 9];
 
 /// The screen event of form 8's control `control` (the fixture's `click 8 n`, EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<u32> {
-    CONTROLS.iter().position(|&c| c == control).map(|n| BUTTONS[n].event)
+    CONTROLS.iter().position(|&c| c == control).map(|n| BUTTONS[n].command.event())
 }
 
 /// String ids for non-button labels (`pc_play_campaign_label`, `pc_campaign_descrip_label`).
@@ -87,8 +84,8 @@ const RECT_DESC_BODY: [f32; 4] = [0.051808406, 0.6101695, 0.4408602, 0.9804433];
 /// The screen's messages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Message {
-    /// A button's screen event.
-    Press(u32),
+    /// A button command.
+    Press(MenuCommand),
     /// The pointer came over (true) or left (false) button `n`.
     Hover(usize, bool),
 }
@@ -105,11 +102,12 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost, menus: &Menus) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let title = string(STR_TITLE);
-        let description_header = string(STR_DESCRIPTION_HEADER);
-        let labels = BUTTONS.iter().map(|b| string(b.label)).collect();
+    pub fn read(host: &mut impl MenuHost, menus: &Menus, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let title = string(STR_TITLE, sim_world);
+        let description_header = string(STR_DESCRIPTION_HEADER, sim_world);
+        let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
         let descriptions =
             std::array::from_fn(|n| String::from_utf8_lossy(&campaign_description(menus, n)).into_owned());
         Texts { title, description_header, labels, descriptions }
@@ -175,8 +173,8 @@ impl CampaignPicker {
         self.hovered_campaign = None;
     }
 
-    /// Processes a widget message; returns a screen event (`screens::menus`) when a button is clicked.
-    pub fn update(&mut self, message: Message) -> Option<u32> {
+    /// Processes a widget message; returns a menu command when a button is clicked.
+    pub fn update(&mut self, message: Message) -> Option<MenuCommand> {
         match message {
             Message::Press(event) => Some(event),
             Message::Hover(n, true) => {
@@ -274,12 +272,9 @@ impl CampaignPicker {
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
-            let mut btn_skin = skin.clone();
-            if n == 0 && self.hovered_campaign.is_none() {
-                btn_skin.text_color = btn_skin.focus_color;
-            }
-            let button = SkinnedButton::new(btn_skin, b.key, label)
-                .on_press(Message::Press(b.event))
+            // no button keeps a focus colour (the original's first, focused control did): only the hovered one
+            let button = SkinnedButton::new(skin.clone(), b.key, label)
+                .on_press(Message::Press(b.command))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }

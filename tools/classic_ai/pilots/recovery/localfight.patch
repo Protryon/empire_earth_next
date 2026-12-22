@@ -1,0 +1,8 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -191,4 +191,5 @@
+     local remote = remote_raid(memory, victim)
+     local army_only = memory.cp and memory.cp.epoch >= 2 and #raiders > MAX_RAIDERS
++    if memory.cp and memory.cp.epoch >= 2 then army_only = true end
+     -- A lone warship can bombard the shore. Citizens sent to fight
+     -- it bunch up at the water's edge. Keep them out of the attack

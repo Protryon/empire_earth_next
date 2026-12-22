@@ -538,7 +538,7 @@
       },
       {
        "mID": "fastest",
-       "mNameID": "IDS_VERY_FAST",
+       "mNameID": "IDS_FASTEST",
        "mFactor": {
         "const": 4.0
        }

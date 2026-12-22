@@ -1,9 +1,9 @@
-"""Pull the game's media from this repository's releases into data/, beside the committed data/db and data/ai: a
+"""Pull the game's media from this repository's releases into data/, beside the committed data/db, data/lang and data/ai: a
 custom git LFS on GitHub Releases.
 
   python -I tools/fetch_data.py [--without textures-4x] [--tag PART=TAG ...] [--list] [--root DIR]
 
-data/ is the game's Data folder. data/db (the tables and the rules documents) and data/ai (the computer players'
+data/ is the game's Data folder. data/db (tables and rules), data/lang (translations) and data/ai (the computer players'
 scripts) are in git; everything else in it is gitignored and comes from two release parts:
   media        open-media-<sha>        ee_open_media-<sha>.zip    models, the original textures, sounds, music,
                                                                   scripts, the CJK fonts (Data/Fonts: Noto Sans
@@ -19,7 +19,7 @@ root.
 
 data/.fetched.json records each part's release and the files and folders it installed. A part already at its newest
 release, with all its files present, is skipped; a newer release first removes only that part's own old files.
---without removes a part's files. Nothing under data/db or data/ai is ever written or removed (a zip entry there is
+--without removes a part's files. Nothing under data/db, data/lang or data/ai is ever written or removed (a zip entry there is
 skipped). A part's newest release is the latest one whose tag has the part's prefix (--tag pins one). Downloads are
 cached in the main checkout's build/data_cache (shared by its worktrees). Needs the gh CLI.
 
@@ -37,7 +37,7 @@ import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PARTS = [("media", "open-media-"), ("textures-4x", "open-textures-4x-")]
-TRACKED = ("db", "ai")          # data/db and data/ai: the repository's, never touched here
+TRACKED = ("db", "ai", "lang")          # data/db, data/lang and data/ai: the repository's, never touched here
 MANIFEST = ".fetched.json"      # in data/ (gitignored)
 
 
@@ -206,7 +206,7 @@ def install_part(lay, zpath):
                 shutil.copyfileobj(src, dst, 1 << 20)
             files.append(rel)
     if skipped:
-        print(f"  {skipped} entries left out (data/db, data/ai, open_data.json: the repository's)")
+        print(f"  {skipped} entries left out (data/db, data/lang, data/ai, open_data.json: the repository's)")
     return dict(files=sorted(files), dirs=sorted(dirs))
 
 
@@ -262,10 +262,16 @@ def main():
         save()
         print(f"{part:12} {tag}: {len(entry['files'])} files")
     lay.link()
+    # Older open-media bundles lack CJK fonts. Setup and update already fetch these.
+    if "media" in have and lay.root == ROOT:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import open_data
+        if not all((lay.data / "Fonts" / name).is_file() for name in open_data.CJK_FONT_FILES):
+            open_data.install_cjk_fonts(lay.game)
     for old in (lay.data / "Data", lay.data / "bundles.json", lay.root / "build" / "data"):
         if old.exists():
             print(f"note: {old} is an old download (before data/ was the Data folder): not used, it can be deleted")
-    print(f"data ready: {lay.data} (data/db and data/ai as committed); run the game with EE_DATA_ROOT={lay.game}")
+    print(f"data ready: {lay.data} (data/db, data/lang and data/ai as committed); run the game with EE_DATA_ROOT={lay.game}")
     return 0
 
 

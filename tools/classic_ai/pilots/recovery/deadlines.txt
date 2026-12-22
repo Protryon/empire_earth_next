@@ -1,0 +1,4 @@
+gclose 477 2 7200 8250 watchguard latefour latehome
+gclose 478 1 4680 5700 watchguard latefour latehome
+gclose 488 2 7020 8100 watchguard latefour latehome
+gclose 490 2 5460 6540 watchguard latefour latehome

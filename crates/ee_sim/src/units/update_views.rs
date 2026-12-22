@@ -1,8 +1,10 @@
 //! World-backed class operations and atomic edits to unit fields.
 
+use crate::ids::UnitClassHandle;
 use crate::units::actions::*;
+use crate::units::rec::UnitRef;
 
-use crate::world::view::{UnitView, WorldView};
+use crate::world::view::UnitView;
 
 /// `kUnitAINoHeading`: no initial contact heading
 const NO_HEADING: f32 = -10000.0;
@@ -62,31 +64,24 @@ pub(super) enum UnitStore {
     Commandable(bool),
 }
 
+/// USST event emitted immediately before the corresponding unit store.
+pub(super) struct UpdateTrace {
+    pub code: i32,
+    pub value: i64,
+}
+
 impl UnitStore {
-    #[cfg(not(test))]
-    pub(super) fn commit_update(self, unit: u64, trace: i32, value: i64) {
-        let note = crate::units::notes::noting().then_some((trace, value, 0));
-        if !PendingStore::Ready(self).commit(unit, 0, note) {
-            // The host recorded attempted edits on units removed earlier in the tick too.
-            crate::units::notes::update(trace, value, 0);
-        }
+    pub(super) fn commit_update(self, world: &mut crate::World, unit: impl Into<UnitRef>, trace: UpdateTrace) {
+        let note = world.shared.recording.active().then_some((trace.code, trace.value, 0));
+        PendingStore::Ready(self).commit_in(world, unit.into(), None, note);
     }
 
-    pub(super) fn apply_in(self, world: &mut crate::World, unit: u64, note: Option<(i32, i64, i64)>) -> bool {
-        let Some(id) = world.units().id_of_handle(unit) else { return false };
-        if world.units().get(id).is_none_or(|u| u.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
-        {
+    pub(super) fn apply_in(self, world: &mut crate::World, unit: impl Into<UnitRef>) -> bool {
+        let Some(id) = unit.into().id_in(world.units()) else { return false };
+        let Some(entry) = world.units_mut().get_mut(id) else { return false };
+        if entry.rts.mObjectKind.mValue != crate::units::kinds::EE_OBJECT_COMPLEX_UNIT {
             return false;
         }
-        if let Some((code, a, b)) = note {
-            let notes = &mut world.unit_diagnostics.notes;
-            if code >= ActionNote::ReleaseHealEffect as i32 {
-                notes.action(code, a, b);
-            } else {
-                notes.update(code, a, b);
-            }
-        }
-        let entry = world.units_mut().get_mut(id).expect("validated unit, no intervening callbacks");
         let c = &mut entry.complex;
         match self {
             Self::Halt(bc) => halt_unit(entry, bc, None),
@@ -167,17 +162,55 @@ pub(super) enum PendingStore {
 }
 
 impl PendingStore {
-    #[cfg(not(test))]
-    pub(super) fn commit(self, unit: u64, class_handle: u64, note: Option<(i32, i64, i64)>) -> bool {
-        crate::world::game_hooks::with_world_mut(|world| {
-            self.resolve(world, unit, class_handle).is_some_and(|edit| edit.apply_in(world, unit, note))
-        })
+    /// An action can make several consecutive writes. Resolve each store against the
+    /// previous one's result and issue its note immediately before changing the unit.
+    pub(super) fn commit_action(
+        self,
+        step: &mut super::step::UnitStep<'_>,
+        class: Option<UnitClassHandle>,
+        note: (i32, i64, i64),
+    ) {
+        self.commit_in(step.world, step.unit(), class, step.capture.then_some(note));
     }
 
-    fn resolve(self, world: &crate::World, unit: u64, class: u64) -> Option<UnitStore> {
+    #[cfg(test)]
+    fn commit(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        class_handle: Option<UnitClassHandle>,
+        note: (i32, i64, i64),
+    ) {
+        owner.update(|world| self.commit_action(&mut super::step::UnitStep::for_tick(world, unit), class_handle, note));
+    }
+
+    fn commit_in(
+        self,
+        world: &mut crate::World,
+        unit: UnitRef,
+        class: Option<UnitClassHandle>,
+        note: Option<(i32, i64, i64)>,
+    ) {
+        let edit = self.resolve(world, unit, class);
+        // An attempted store was recorded even if an earlier callback removed
+        // its unit or class. Avoid reacquiring World just for that fallback.
+        if let Some((code, a, b)) = note {
+            let mut notes = world.unit_notes();
+            if code >= ActionNote::ReleaseHealEffect as i32 {
+                notes.action(code, a, b);
+            } else {
+                notes.update(code, a, b);
+            }
+        }
+        if let Some(edit) = edit {
+            edit.apply_in(world, unit);
+        }
+    }
+
+    fn resolve(self, world: &crate::World, unit: UnitRef, class: Option<UnitClassHandle>) -> Option<UnitStore> {
         let host = || crate::world::ClassView::from_world_handle(world, class);
         let stats = || {
-            let u = UnitView::from_world_handle(world, unit)?;
+            let u = UnitView::from_world_id(world, unit.id_in(world.units())?)?;
             if !u.is_complex() {
                 return None;
             }
@@ -188,9 +221,7 @@ impl PendingStore {
             Self::HealDelay => UnitStore::HealDelay(host()?.unit_class().fields.mHealDelay),
             Self::Ammunition => UnitStore::Ammunition(host()?.unit_class().fields.mAmmunition as u32),
             Self::FlightTime => UnitStore::FlightTime(stats()?.upgrade().fields.mFlightTime),
-            Self::ConversionStart => {
-                UnitStore::ConversionStart(WorldView::from_world(world).map_or(0, |v| v.game_time() as u32))
-            }
+            Self::ConversionStart => UnitStore::ConversionStart(world.game_time_ms()),
             Self::Halt => UnitStore::Halt(stats().map_or(0.0, |s| s.upgrade().fields.mBC)),
         })
     }
@@ -230,7 +261,7 @@ mod tests {
 
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(47);
-        world.unit_diagnostics.notes.action_begin(47);
+        world.unit_notes().action_begin(47);
         for (edit, code, a, b) in [
             (UnitStore::LastHitPoints, 20, 0, 1),
             (UnitStore::WorkTimer(-3), ActionNote::SetWorkTimer as i32, -3, 0),
@@ -238,8 +269,8 @@ mod tests {
             (UnitStore::ClearF220, ActionNote::ClearF220 as i32, 5, -1),
         ] {
             let note = Some((code, a, b));
-            assert!(!edit.apply_in(&mut world, plain, note));
-            assert!(edit.apply_in(&mut world, handle, note));
+            assert!(!edit.apply_in(&mut world, plain));
+            PendingStore::Ready(edit).commit_in(&mut world, handle.into(), None, note);
         }
         expected.update(20, 0, 1);
         expected.action(ActionNote::SetWorkTimer as i32, -3, 0);
@@ -250,8 +281,17 @@ mod tests {
         assert_eq!(target.mWorkTimer, 77);
         assert!(target.mF220.is_sign_negative());
         world.units_mut().remove(id);
-        assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle, Some((20, 0, 1))));
-        let actual = &mut world.unit_diagnostics.notes;
+        assert!(!UnitStore::LastHitPoints.apply_in(&mut world, handle));
+        PendingStore::Ready(UnitStore::LastHitPoints).commit_in(&mut world, handle.into(), None, Some((20, 0, 1)));
+        expected.update(20, 0, 1);
+        PendingStore::HealDelay.commit_in(
+            &mut world,
+            handle.into(),
+            None,
+            Some((ActionNote::ResetHealSearch as i32, 0, 0)),
+        );
+        expected.action(ActionNote::ResetHealSearch as i32, 0, 0);
+        let mut actual = world.unit_notes();
         actual.action_end();
         actual.update_commit(47);
         expected.action_end();
@@ -275,12 +315,12 @@ mod tests {
         let (last, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(root).unwrap().complex.mNextPart = Some(first);
         world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(last);
-        assert!(PendingStore::Ammunition.resolve(&world, handle, 0).is_none());
-        assert!(PendingStore::FlightTime.resolve(&world, handle, class).is_none());
+        assert!(PendingStore::Ammunition.resolve(&world, handle.into(), None).is_none());
+        assert!(PendingStore::FlightTime.resolve(&world, handle.into(), Some(class)).is_none());
         let parts = UnitStore::PartsRotting(-42);
         for pending in [PendingStore::HealDelay, PendingStore::Ammunition, PendingStore::Ready(parts)] {
-            let edit = pending.resolve(&world, handle, class).unwrap();
-            assert!(edit.apply_in(&mut world, handle, None));
+            let edit = pending.resolve(&world, handle.into(), Some(class)).unwrap();
+            assert!(edit.apply_in(&mut world, handle));
         }
         let cx = &world.units().get(root).unwrap().complex;
         assert_eq!(cx.mAmmunition, u32::MAX);
@@ -306,9 +346,9 @@ mod tests {
         }
         world.units_mut().remove(stale);
         let replacement = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true).0;
-        assert!(UnitStore::Gate(0.0).apply_in(&mut world, handle, None));
+        assert!(UnitStore::Gate(0.0).apply_in(&mut world, handle));
         assert!(world.units().get(root).unwrap().complex.mOpenFraction.is_sign_negative());
-        assert!(UnitStore::Gate(0.5).apply_in(&mut world, handle, None));
+        assert!(UnitStore::Gate(0.5).apply_in(&mut world, handle));
         for id in [root, carrier, last] {
             assert_eq!(world.units().get(id).unwrap().complex.mOpenFraction, 0.5);
         }
@@ -318,13 +358,338 @@ mod tests {
     }
 
     #[test]
+    fn update_store_rechecks_the_tick_owners_unit_after_callbacks() {
+        struct Owner(std::sync::Mutex<crate::World>);
+        impl crate::world::game_hooks::GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.try_lock().unwrap());
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.try_lock().unwrap());
+            }
+        }
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mHitPoints = 17;
+        let (id, handle) = world.units_mut().insert(unit, true);
+        let owner = Owner(std::sync::Mutex::new(world));
+        UnitStore::LastHitPoints.commit_update(
+            &mut owner.0.try_lock().unwrap(),
+            handle,
+            UpdateTrace { code: 20, value: 0 },
+        );
+        {
+            let mut w = owner.0.try_lock().unwrap();
+            let unit = w.units_mut().get_mut(id).unwrap();
+            assert_eq!(unit.complex.mLastHitPoints, 17);
+            unit.unit.mHitPoints = 29;
+        }
+        UnitStore::LastHitPoints.commit_update(
+            &mut owner.0.try_lock().unwrap(),
+            handle,
+            UpdateTrace { code: 20, value: 0 },
+        );
+        PendingStore::Ready(UnitStore::PhysicsOrder(17)).commit(
+            &owner,
+            handle,
+            None,
+            (ActionNote::SetPhysicsOrder as i32, 17, 0),
+        );
+        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.mCurrentPhysicsOrder, 17);
+        assert_eq!(owner.0.try_lock().unwrap().units().get(id).unwrap().complex.mLastHitPoints, 29);
+    }
+
+    #[test]
     fn graze_time_preserves_unsigned_time_and_ignores_missing_units() {
         let mut world = crate::World::new();
-        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, 0, None));
+        assert!(!UnitStore::GrazeTime(100).apply_in(&mut world, 0));
         let mut unit = Box::new(crate::world::Unit::new(true));
         unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
         let (id, handle) = world.units_mut().insert(unit, true);
-        assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle, None));
+        assert!(UnitStore::GrazeTime(u32::MAX).apply_in(&mut world, handle));
         assert_eq!(world.units().get(id).unwrap().complex.mGrazeTime, u32::MAX);
+    }
+
+    #[test]
+    fn independent_owners_with_matching_ids_isolate_stores_notes_and_reentry() {
+        use crate::ids::{ClassId, SavedUnitId};
+        use crate::world::game_hooks::GameWorld;
+
+        struct Owner(std::sync::Mutex<crate::World>);
+        impl Owner {
+            fn lock(&self) -> std::sync::MutexGuard<'_, crate::World> {
+                match self.0.try_lock() {
+                    Ok(guard) => guard,
+                    Err(std::sync::TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
+                    Err(std::sync::TryLockError::WouldBlock) => panic!("reentrant borrow of World"),
+                }
+            }
+        }
+        impl GameWorld for Owner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.lock());
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.lock());
+            }
+        }
+
+        let setup = |ammunition: i32, heal_delay: f32, hp: i32| {
+            let mut world = crate::World::new();
+            world.skip_handles(ammunition as u32);
+            let class_slot = ClassId::new(7);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mAmmunition = ammunition;
+            class.fields.mHealDelay = heal_delay;
+            let class_handle = world.unit_classes_mut().insert(class_slot, class);
+
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = 77;
+            unit.unit.mUnitClass = Some(class_slot);
+            unit.unit.mHitPoints = hp;
+            let (id, handle) = world.units_mut().insert(unit, true);
+            world.units_mut().register_saved_id(SavedUnitId::new(77), id);
+            world.unit_ids.register(77, handle as usize);
+            world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+            (Owner(std::sync::Mutex::new(world)), id, handle, class_handle)
+        };
+
+        let (first, id_a, handle_a, class_a) = setup(12, 3.5, 40);
+        let (second, id_b, handle_b, class_b) = setup(99, 8.25, 85);
+        assert_eq!(id_a, id_b);
+        let owner_a: &dyn GameWorld = &first;
+        let owner_b: &dyn GameWorld = &second;
+
+        owner_a.inspect(|world| world.unit_notes().action_begin(77));
+        owner_b.inspect(|world| world.unit_notes().action_begin(77));
+
+        // Interleave commits across both owners, including cross-world commits while borrowing `first`.
+        owner_a.inspect(|w_a| {
+            assert_eq!(w_a.units().get(id_a).unwrap().unit.mHitPoints, 40);
+            PendingStore::Ammunition.commit(owner_b, handle_b, Some(class_b), (ActionNote::SetAmmunition as i32, 0, 0));
+            owner_b.update(|world| {
+                UnitStore::LastHitPoints.commit_update(world, handle_b, UpdateTrace { code: 20, value: 0 })
+            });
+        });
+
+        // Re-entering the same owner while borrowed is rejected and releases cleanly afterwards.
+        let nested = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            owner_a.inspect(|_| {
+                PendingStore::HealDelay.commit(
+                    owner_a,
+                    handle_a,
+                    Some(class_a),
+                    (ActionNote::ResetHealSearch as i32, 0, 0),
+                );
+            });
+        }));
+        assert!(nested.is_err());
+
+        PendingStore::Ammunition.commit(owner_a, handle_a, Some(class_a), (ActionNote::SetAmmunition as i32, 0, 0));
+        PendingStore::HealDelay.commit(owner_a, handle_a, Some(class_a), (ActionNote::ResetHealSearch as i32, 0, 0));
+        PendingStore::Ready(UnitStore::WorkTimer(61)).commit(
+            owner_a,
+            handle_a,
+            Some(class_a),
+            (ActionNote::SetWorkTimer as i32, 61, 0),
+        );
+
+        // Retire `first`'s unit in a callback; a follow-up store still records its note on `first` only
+        // and leaves `second`'s live unit with the same generational UnitId untouched.
+        owner_a.update(|w| {
+            w.units_mut().remove(id_a);
+        });
+        PendingStore::Ready(UnitStore::WorkTimer(19)).commit(
+            owner_a,
+            handle_a,
+            Some(class_a),
+            (ActionNote::SetWorkTimer as i32, 19, 0),
+        );
+        // Cross-applying `first`'s stale handle to `second` never matches `second`'s arena entry.
+        PendingStore::Ready(UnitStore::PhysicsOrder(55)).commit(
+            owner_b,
+            handle_a,
+            Some(class_b),
+            (ActionNote::SetPhysicsOrder as i32, 55, 0),
+        );
+
+        owner_a.inspect(|w_a| assert!(w_a.units().get(id_a).is_none()));
+        owner_b.inspect(|w_b| {
+            let cx = &w_b.units().get(id_b).unwrap().complex;
+            assert_eq!(cx.mAmmunition, 99);
+            assert_eq!(cx.mLastHitPoints, 85);
+            assert_eq!(cx.mHealSearchTimer, 0.0);
+            assert_eq!(cx.mWorkTimer, 0);
+            assert_eq!(cx.mCurrentPhysicsOrder, 0);
+        });
+
+        let mut expected_a = crate::units::notes::Notes::default();
+        expected_a.action_begin(77);
+        expected_a.action(ActionNote::SetAmmunition as i32, 0, 0);
+        expected_a.action(ActionNote::ResetHealSearch as i32, 0, 0);
+        expected_a.action(ActionNote::SetWorkTimer as i32, 61, 0);
+        expected_a.action(ActionNote::SetWorkTimer as i32, 19, 0);
+        expected_a.action_end();
+        expected_a.update_commit(77);
+
+        let mut expected_b = crate::units::notes::Notes::default();
+        expected_b.action_begin(77);
+        expected_b.action(ActionNote::SetAmmunition as i32, 0, 0);
+        expected_b.update(20, 0, 0);
+        expected_b.action(ActionNote::SetPhysicsOrder as i32, 55, 0);
+        expected_b.action_end();
+        expected_b.update_commit(77);
+
+        let digest_a = owner_a.inspect(|world| {
+            let mut notes = world.unit_notes();
+            notes.action_end();
+            notes.update_commit(77);
+            notes.commit(5)
+        });
+        let digest_b = owner_b.inspect(|world| {
+            let mut notes = world.unit_notes();
+            notes.action_end();
+            notes.update_commit(77);
+            notes.commit(5)
+        });
+        assert_eq!(digest_a, expected_a.commit(5));
+        assert_eq!(digest_b, expected_b.commit(5));
+        assert_ne!(digest_a, digest_b);
+    }
+
+    #[test]
+    fn two_owners_commit_stats_and_ready_stores_without_cross_world_bleed() {
+        use crate::ids::{ClassId, StatsHandle};
+        use crate::world::game_hooks::GameWorld;
+
+        struct StandaloneOwner(std::sync::Mutex<crate::World>);
+        impl GameWorld for StandaloneOwner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&self.0.try_lock().expect("non-reentrant World read"));
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+                f(&mut self.0.try_lock().expect("non-reentrant World write"));
+            }
+        }
+
+        let build = |(flight_time, halt_bc): (i32, f32), (ammo, velocity): (i32, f32)| {
+            let mut world = crate::World::new();
+            let class_slot = ClassId::new(3);
+            let mut class = crate::world::UnitClass::new();
+            class.fields.mAmmunition = ammo;
+            let class_handle = world.unit_classes_mut().insert(class_slot, class);
+
+            let mut stats = crate::world::UnitClassUpgrade::new(Some(class_slot));
+            stats.fields.mFlightTime = flight_time;
+            stats.fields.mBC = halt_bc;
+            let stats_handle = StatsHandle::from_u64(world.register_upgrade(stats));
+
+            let mut unit = Box::new(crate::world::Unit::new(true));
+            unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            unit.rts.mUnitID = 101;
+            unit.unit.mUnitClass = Some(class_slot);
+            unit.unit.mStats = stats_handle;
+            unit.complex.mVelocity = velocity;
+            unit.complex.mAngularVelocity.yaw = 2.5;
+            unit.complex.mIsCommandable = true;
+            let (id, handle) = world.units_mut().insert(unit, true);
+            world.shared.recording.attach(std::io::sink(), &[]).unwrap();
+            (StandaloneOwner(std::sync::Mutex::new(world)), id, handle, class_handle)
+        };
+
+        let (first, id_a, handle_a, class_a) = build((120, 4.5), (15, 7.0));
+        let (second, id_b, handle_b, class_b) = build((340, 9.25), (42, 13.0));
+        assert_eq!(id_a, id_b);
+        let owner_a: &dyn GameWorld = &first;
+        let owner_b: &dyn GameWorld = &second;
+
+        owner_a.inspect(|world| world.unit_notes().action_begin(101));
+        owner_b.inspect(|world| world.unit_notes().action_begin(101));
+
+        // One action phase can resolve several consecutive writes without
+        // releasing its owner's borrow between capture notes.
+        owner_a.update(|world| {
+            let mut step = crate::units::step::UnitStep::for_tick(world, handle_a);
+            for (edit, code, value) in [
+                (PendingStore::FlightTime, ActionNote::SetFlightTimeStats, 0),
+                (PendingStore::Halt, ActionNote::Stop, 0),
+                (PendingStore::ConversionStart, ActionNote::SetConversionStart, 500),
+                (PendingStore::Ready(UnitStore::Commandable(false)), ActionNote::SetCommandable, 0),
+            ] {
+                edit.commit_action(&mut step, Some(class_a), (code as i32, value, 0));
+            }
+        });
+
+        owner_a.inspect(|w_a| {
+            let cx = &w_a.units().get(id_a).unwrap().complex;
+            assert_eq!(cx.mFlightTime, 120);
+            assert_eq!(cx.mVelocity, 0.0);
+            assert_eq!(cx.mAngularVelocity.yaw, 0.0);
+            assert_eq!(cx.mF21C, 4.5);
+            assert!(!cx.mIsCommandable);
+        });
+        owner_b.inspect(|w_b| {
+            let cx = &w_b.units().get(id_b).unwrap().complex;
+            assert_eq!(cx.mFlightTime, 0);
+            assert_eq!(cx.mVelocity, 13.0);
+            assert_eq!(cx.mAngularVelocity.yaw, 2.5);
+            assert_eq!(cx.mF21C, 0.0);
+            assert!(cx.mIsCommandable);
+        });
+
+        // Now commit distinct stores to owner_b and verify owner_a stays untouched.
+        PendingStore::FlightTime.commit(
+            owner_b,
+            handle_b,
+            Some(class_b),
+            (ActionNote::SetFlightTimeStats as i32, 0, 0),
+        );
+        PendingStore::Ammunition.commit(owner_b, handle_b, Some(class_b), (ActionNote::SetAmmunition as i32, 0, 0));
+
+        owner_a.inspect(|w_a| {
+            let cx = &w_a.units().get(id_a).unwrap().complex;
+            assert_eq!(cx.mFlightTime, 120);
+            assert_eq!(cx.mAmmunition, 0);
+        });
+        owner_b.inspect(|w_b| {
+            let cx = &w_b.units().get(id_b).unwrap().complex;
+            assert_eq!(cx.mFlightTime, 340);
+            assert_eq!(cx.mAmmunition, 42);
+            assert_eq!(cx.mVelocity, 13.0);
+        });
+
+        let mut expected_a = crate::units::notes::Notes::default();
+        expected_a.action_begin(101);
+        expected_a.action(ActionNote::SetFlightTimeStats as i32, 0, 0);
+        expected_a.action(ActionNote::Stop as i32, 0, 0);
+        expected_a.action(ActionNote::SetConversionStart as i32, 500, 0);
+        expected_a.action(ActionNote::SetCommandable as i32, 0, 0);
+        expected_a.action_end();
+        expected_a.update_commit(101);
+
+        let mut expected_b = crate::units::notes::Notes::default();
+        expected_b.action_begin(101);
+        expected_b.action(ActionNote::SetFlightTimeStats as i32, 0, 0);
+        expected_b.action(ActionNote::SetAmmunition as i32, 0, 0);
+        expected_b.action_end();
+        expected_b.update_commit(101);
+
+        let digest_a = owner_a.inspect(|world| {
+            let mut notes = world.unit_notes();
+            notes.action_end();
+            notes.update_commit(101);
+            notes.commit(3)
+        });
+        let digest_b = owner_b.inspect(|world| {
+            let mut notes = world.unit_notes();
+            notes.action_end();
+            notes.update_commit(101);
+            notes.commit(3)
+        });
+        assert_eq!(digest_a, expected_a.commit(3));
+        assert_eq!(digest_b, expected_b.commit(3));
+        assert_ne!(digest_a, digest_b);
     }
 }

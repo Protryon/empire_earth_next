@@ -4,7 +4,7 @@
 //! Level 3 CPU pixel snapshots against the golden hashes in `crates/ee_game/snapshots/`.
 
 use super::*;
-use crate::screens::factories::control_event_for;
+use crate::ui_runtime::factories::control_event_for;
 use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -386,6 +386,40 @@ fn clicking_upgrades_emits_buy_and_return_messages() {
 }
 
 #[test]
+fn bonus_highlight_follows_the_pointer_in_the_game_overlay() {
+    use iced_core::renderer::Headless;
+
+    // Simulator::snapshot supplies its own redraw event. Exercise the game's frame loop instead.
+    let screen = screen_with(DialogSnapshot::None);
+    let mut session = ee_iced::overlay::Session::default();
+    let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let available = control_rect(RECT_AVAILABLE_LIST, SIZE);
+    let purchased = control_rect(RECT_PURCHASED_LIST, SIZE);
+    // Both lists start with a category and one unselected bonus. Sample the indent before its label.
+    let bonus = |list: Rectangle| Point::new(list.center_x(), list.y + 24.0);
+    let mut draw = |pointer| {
+        let layer = ee_iced::Layer { key: FORM_CIV_BUILDER, initial_focus: None, element: screen.view::<Cpu>(SIZE) };
+        let messages =
+            session.run(&mut renderer, SIZE, pointer, vec![layer], &mut iced_core::clipboard::Null, |_, _| ());
+        assert!(messages.is_empty(), "hover must not buy or return a bonus");
+        let pixels = renderer.screenshot(Size::new(SIZE.width as u32, SIZE.height as u32), 1.0, Color::BLACK);
+        [available, purchased].map(|list| {
+            let i = (bonus(list).y as usize * SIZE.width as usize + list.x as usize + 5) * 4;
+            [pixels[i], pixels[i + 1], pixels[i + 2]]
+        })
+    };
+    let plain = draw(Point::ORIGIN);
+    let right = draw(bonus(available));
+    assert_ne!(right[0], plain[0], "the available bonus lights up");
+    assert_eq!(right[1], plain[1]);
+    assert_eq!(draw(bonus(available)), right, "the highlight survives a frame without input");
+    let left = draw(bonus(purchased));
+    assert_eq!(left[0], plain[0]);
+    assert_ne!(left[1], plain[1], "the purchased bonus lights up");
+    assert_eq!(draw(Point::new(purchased.center_x(), purchased.y + 8.0)), plain, "leaving for the header");
+}
+
+#[test]
 fn clicking_medallion_buttons_and_hovering_emit_expected_messages() {
     let s = screen_with(DialogSnapshot::None);
     let probed = probed_keys(&s);
@@ -529,7 +563,7 @@ fn snapshot_main_plain() {
 fn snapshot_main_hover_help() {
     let mut s = screen_with(DialogSnapshot::None);
     s.update(Message::Hover(HelpTarget::Accept, true));
-    s.set_pointer_rest(std::time::Duration::from_secs(5));
+    s.set_pointer_rest(std::time::Duration::from_secs(5), control_rect(RECT_ACCEPT_BTN, SIZE).center());
     let mut sim = simulator(&s);
     check_snapshot(&mut sim, "civ_builder_hover");
 }
@@ -1022,4 +1056,19 @@ fn the_bottom_medallions_cover_their_controls() {
     }
     let load = bitmap_rect(RECT_LOAD_BTN, size);
     assert_eq!((load.x, load.y), (312.0, 676.0));
+}
+
+#[test]
+fn snapshot_main_medallion_lights_under_the_pointer() {
+    // the playtest: the medallions (Load, Save, Exit, Accept) have no label, so the label's focus colour showed no hover
+    let s = screen_with(DialogSnapshot::None);
+    let mut plain = simulator(&s);
+    let plain = crate::iced_ui::golden::check(&mut plain, "civ_builder_main");
+    let probed = probed_keys(&s);
+    let center = probed.iter().find(|(k, _)| *k == "save_civ").expect("save_civ").1.center();
+    let mut sim = simulator(&s);
+    sim.point_at(center);
+    sim.simulate([iced_core::Event::Mouse(iced_core::mouse::Event::CursorMoved { position: center })]);
+    let hovered = crate::iced_ui::golden::check(&mut sim, "civ_builder_save_hovered");
+    assert_ne!(plain, hovered, "the Save medallion lights up under the pointer");
 }

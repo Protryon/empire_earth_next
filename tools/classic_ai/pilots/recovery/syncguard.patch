@@ -1,0 +1,28 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -638,10 +638,22 @@
+ -- allow at most one immediate defender this step and four per age.
+ local function guard_price(view, cost, goal)
+     if view.stock.food - (cost.food or 0) < (M.cost(C.citizen).food or 0) then return false end
++    -- The slowest outstanding resource sets the earliest possible
++    -- payment. A missing income leaves that date unknown.
++    local horizon = 0
+     for _, r in ipairs(RES) do
+-        if (goal[r] or 0) - view.stock[r] > (view.income[r] or 0) then return true end
+-    end
+-    return false
++        local need, rate = (goal[r] or 0) - view.stock[r], view.income[r] or 0
++        if need > 0 then
++            horizon = math.max(horizon, rate > 0 and 1000 * need // rate or 1000000000)
++        end
++    end
++    if horizon <= 1000 then return false end
++    for _, r in ipairs(RES) do
++        local price, rate = cost[r] or 0, view.income[r] or 0
++        local need = (goal[r] or 0) - view.stock[r] + price
++        if price > 0 and need > 0 and (rate <= 0 or 1000 * need > horizon * rate) then return false end
++    end
++    return true
+ end
+
+ local function defend_reserve(view, memory, um)

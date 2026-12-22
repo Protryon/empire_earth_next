@@ -1,8 +1,10 @@
 //! Live player town slots and construction staging for saved towns.
 use crate::cp::town::EeTownFields;
+#[cfg(test)]
 use crate::units::save_prim::{FilePrims, Primitive, SaveIo};
 use crate::units::town_save::{SavedTown, TownHost};
 
+#[cfg(test)]
 pub trait TownSplitHost {
     fn player(&self, index: u32) -> u64;
     fn counter(&self) -> i32;
@@ -21,12 +23,13 @@ pub trait TownSplitHost {
 }
 
 /// Created towns stay private until every saved area has been restored.
+#[cfg(test)]
 pub struct TownSplit<H: TownSplitHost> {
     pub h: H,
     pub made: Vec<u64>,
 }
 
-fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
+pub(super) fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
     SavedTown {
         id: f.mTownID,
         hull,
@@ -47,17 +50,10 @@ fn saved_town(f: &EeTownFields, hull: Vec<(i32, i32)>) -> SavedTown {
     }
 }
 
-struct SavedSlot(usize);
-impl crate::units::player::PlayerQuery for SavedSlot {
-    type Output = SavedTown;
-    fn read(self, world: &crate::World, player: u64) -> SavedTown {
-        use crate::units::player_lists::PlayerList;
-        let owner = world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live town owner");
-        let handle = owner[PlayerList::Towns].get(self.0).copied().unwrap_or_default();
-        let town = world.towns().get(handle).expect("live town");
-        let hull = town.area.area.hull_points().iter().map(|pt| (pt.x, pt.y)).collect();
-        saved_town(&town.town, hull)
-    }
+fn snapshot(world: &crate::World, handle: u64) -> SavedTown {
+    let town = world.towns().get(handle).expect("live town");
+    let hull = town.area.area.hull_points().iter().map(|pt| (pt.x, pt.y)).collect();
+    saved_town(&town.town, hull)
 }
 
 fn restore_fields(town: &mut EeTownFields, io: &SavedTown) {
@@ -73,6 +69,7 @@ fn restore_fields(town: &mut EeTownFields, io: &SavedTown) {
     town.mNearMapEdge = io.near_map_edge;
 }
 
+#[cfg(test)]
 impl<H: TownSplitHost> TownSplit<H> {
     pub fn new(h: H) -> Self {
         TownSplit { h, made: Vec::new() }
@@ -83,11 +80,13 @@ impl<H: TownSplitHost> TownSplit<H> {
         self.h.read_towns(p, |towns| towns.get(index).copied().unwrap_or(0))
     }
 }
+#[cfg(test)]
 impl<H: TownSplitHost> SaveIo for TownSplit<H> {
     fn transfer(&mut self, field: Primitive<'_>) -> i32 {
         self.h.file().transfer(field)
     }
 }
+#[cfg(test)]
 impl<H: TownSplitHost> FilePrims for TownSplit<H> {
     fn read_bytes(&mut self, data: &mut [u8], read: &mut u32) -> i32 {
         self.h.file().read_bytes(data, read)
@@ -96,13 +95,8 @@ impl<H: TownSplitHost> FilePrims for TownSplit<H> {
         self.h.file().write_bytes(data, written)
     }
 }
+#[cfg(test)]
 impl<H: TownSplitHost> TownHost for TownSplit<H> {
-    fn counter(&self) -> i32 {
-        self.h.counter()
-    }
-    fn players(&self) -> u32 {
-        self.h.players()
-    }
     fn occupied(&mut self, player: u32) -> Vec<usize> {
         let p = self.h.player(player);
         if p == 0 {
@@ -112,10 +106,6 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
     }
     fn snapshot(&mut self, player: u32, index: usize) -> SavedTown {
         self.h.snapshot(self.h.player(player), index)
-    }
-    fn area(&mut self, player: u32, index: usize) -> Vec<u8> {
-        let h = self.handle(player, index);
-        self.h.area(h)
     }
     fn stage(&mut self, player: u32, saved: &SavedTown) -> bool {
         let town = self.h.create(self.h.player(player), saved.id);
@@ -160,96 +150,147 @@ impl<H: TownSplitHost> TownHost for TownSplit<H> {
     }
 }
 
-#[cfg(not(test))]
-pub mod game {
-    use super::*;
-    #[derive(Default)]
-    pub struct GameTowns {
-        file: usize,
-        player: u64,
-        owners: [u64; crate::world::view::EE_WORLD_PLAYER_SLOTS],
-        count: u32,
-        counter: i32,
-    }
+use super::player_lists::PlayerList;
 
-    impl TownSplitHost for GameTowns {
-        fn player(&self, index: u32) -> u64 {
-            if self.player != 0 {
-                return self.player;
-            }
-            self.owners.get(index as usize).copied().unwrap_or_default()
-        }
-        fn counter(&self) -> i32 {
-            self.counter
-        }
-        fn players(&self) -> u32 {
-            self.count
-        }
-        fn area(&self, town: u64) -> Vec<u8> {
-            crate::astar::cm_io::area_bytes(town)
-        }
-        fn debug(&mut self, text: &str) {
-            ee_base::error::debug_out(text.as_bytes());
-        }
-        fn snapshot(&self, owner: u64, index: usize) -> SavedTown {
-            use crate::units::player::PlayerQuery;
-            SavedSlot(index).query(owner)
-        }
-        fn edit_fields(&mut self, town: u64, edit: impl FnOnce(&mut EeTownFields)) {
-            crate::astar::objects::with_town_fields_mut(town, edit).expect("live town");
-        }
+fn slots(world: &crate::World, player: u64) -> &[u64] {
+    &world.player_by_handle(player).and_then(|p| p.lists.as_deref()).expect("live town owner")[PlayerList::Towns]
+}
 
-        fn create(&mut self, player: u64, id: i32) -> u64 {
-            crate::cp::town_game::new_town(player, id)
-        }
-        fn restore_area(&mut self, town: u64, bytes: &[u8]) -> bool {
-            crate::astar::cm_io::read_area_bytes(town, bytes)
-        }
-        fn delete(&mut self, town: u64) {
-            crate::cp::town_game::delete_town(town);
-        }
-        fn register_area(&mut self, town: u64) {
-            crate::astar::cm_passes::register_player_area(town);
-        }
-        fn file(&mut self) -> impl FilePrims + SaveIo {
-            crate::units::player_save::SaveCtx(self.file)
-        }
-        fn read_towns<R>(&self, player: u64, read: impl FnOnce(&[u64]) -> R) -> R {
-            use crate::units::player_lists::{with_player_lists, PlayerList};
-            with_player_lists(player, |l| read(&l[PlayerList::Towns])).expect("live town owner")
-        }
-        fn edit_towns(&mut self, player: u64, edit: impl FnOnce(&mut Vec<u64>)) {
-            use crate::units::player_lists::{with_lists_mut, PlayerList};
-            with_lists_mut(player, |l| edit(&mut l[PlayerList::Towns]))
+/// Restart each occupied town after FinishLoad. Near-water checks only
+/// update the town record, so the player's slot order stays fixed.
+pub(super) fn restart(world: &mut crate::World, player: u64) {
+    for index in (0..slots(world, player).len()).rev() {
+        let town = slots(world, player)[index];
+        if town != 0 {
+            crate::cp::town_world::update_near_water_in(world, town);
         }
     }
+}
 
-    struct SaveRoster(usize);
-    impl crate::units::player::PlayerQuery for SaveRoster {
-        type Output = GameTowns;
-        fn read(self, world: &crate::World, _: u64) -> GameTowns {
-            let mut game = GameTowns { file: self.0, counter: world.area_ids.town, ..Default::default() };
-            if let Some(view) = crate::world::WorldView::from_world(world) {
-                let roster = view.rts();
-                game.count = roster.get().mNumPlayers;
-                game.owners = roster.get().mPlayers.map(|player| player as u64);
-            }
-            game
+fn slots_mut(world: &mut crate::World, player: u64) -> &mut Vec<u64> {
+    &mut world.player_by_handle_mut(player).and_then(|p| p.lists.as_deref_mut()).expect("live town owner")
+        [PlayerList::Towns]
+}
+
+/// Copy fields, hulls and area payloads together. Neither game records nor
+/// the World borrow need to outlive the snapshot when file IO starts.
+pub(super) fn archive(world: &crate::World) -> (i32, Vec<Vec<SavedTown>>) {
+    use super::player::PlayerQuery;
+    use super::player_views::{PlayerAt, Players};
+
+    let counter = world.area_ids.town;
+    // Preserve holes, including the neutral slot, in the saved seat order.
+    let players = (0..Players.read(world, 0))
+        .map(|index| {
+            let player = PlayerAt(index).read(world, 0);
+            let Some(lists) = world.player_by_handle(player).and_then(|p| p.lists.as_deref()) else {
+                return Vec::new();
+            };
+            lists[PlayerList::Towns]
+                .iter()
+                .copied()
+                .filter(|&town| town != 0)
+                .map(|handle| {
+                    let mut row = snapshot(world, handle);
+                    row.area = crate::astar::cm_io::area_bytes(world, handle);
+                    row
+                })
+                .collect()
+        })
+        .collect();
+    (counter, players)
+}
+
+/// A staged town has never owned a patrol group. The area decoder only
+/// changes its geometry, so rolling back cannot release any unit references.
+pub(super) struct TownRepair<'w> {
+    world: &'w mut crate::World,
+    player: u64,
+    made: Vec<u64>,
+    pub(super) diagnostic: Option<String>,
+}
+
+impl<'w> TownRepair<'w> {
+    pub(super) fn new(world: &'w mut crate::World, player: u64) -> Self {
+        Self { world, player, made: Vec::new(), diagnostic: None }
+    }
+}
+
+/// During native setup the continent manager is still private. File its
+/// player areas only once, with the serials from the enclosing CMRG block.
+pub(super) fn stage_native(world: &mut crate::World, owner: u64, towns: &[SavedTown]) -> Result<(), &'static str> {
+    let mut repair = TownRepair::new(world, owner);
+    let player = repair.world.player_by_handle(owner).ok_or("missing native town owner")?.raw_id();
+    for town in towns {
+        if !repair.stage(player, town) {
+            repair.discard();
+            return Err("invalid native town area");
         }
     }
+    slots_mut(repair.world, owner).append(&mut repair.made);
+    Ok(())
+}
 
-    /// Snapshot the save header and player slots together before any file or town callbacks.
-    pub fn writer(file: usize) -> TownSplit<GameTowns> {
-        use crate::units::player::PlayerQuery;
-        TownSplit::new(SaveRoster(file).query(0))
+impl TownHost for TownRepair<'_> {
+    fn occupied(&mut self, _: u32) -> Vec<usize> {
+        slots(self.world, self.player).iter().enumerate().filter_map(|(i, &h)| (h != 0).then_some(i)).collect()
     }
-
-    /// The towns' host of a load (`file`), or of player `player`'s repair.
-    pub fn host(file: usize, player: u64) -> TownSplit<GameTowns> {
-        TownSplit::new(GameTowns { file, player, ..Default::default() })
+    fn snapshot(&mut self, _: u32, index: usize) -> SavedTown {
+        snapshot(self.world, slots(self.world, self.player)[index])
+    }
+    fn stage(&mut self, _: u32, saved: &SavedTown) -> bool {
+        use crate::astar::objects::PlayerArea;
+        let handle = EeTownFields::allocate(self.world, self.player);
+        if !crate::astar::cm_io::read_area_bytes_in(self.world, handle, &saved.area) {
+            self.world.towns_mut().remove_town(handle);
+            return false;
+        }
+        crate::astar::objects::with_town_fields_mut_in(self.world, handle, |fields| {
+            fields.mTownID = saved.id;
+            fields.mContinent = saved.continent as u16;
+            restore_fields(fields, saved);
+        })
+        .expect("new town");
+        self.made.push(handle);
+        true
+    }
+    fn discard(&mut self) {
+        for town in self.made.drain(..) {
+            self.world.towns_mut().remove_town(town);
+        }
+    }
+    fn commit(&mut self, _: u32) {
+        for town in self.made.drain(..) {
+            crate::astar::cm_passes::register_player_area(self.world, town);
+            slots_mut(self.world, self.player).push(town);
+        }
+    }
+    fn restore(&mut self, _: u32, index: usize, saved: &SavedTown) {
+        let handle = slots(self.world, self.player)[index];
+        crate::astar::objects::with_town_fields_mut_in(self.world, handle, |fields| {
+            fields.mTownID = saved.id;
+            restore_fields(fields, saved);
+        })
+        .expect("live town");
+    }
+    fn reorder(&mut self, _: u32, order: &[usize]) {
+        let towns = slots_mut(self.world, self.player);
+        *towns = order.iter().map(|&i| towns[i]).collect();
+    }
+    fn debug(&mut self, text: &str) {
+        self.diagnostic = Some(text.to_owned());
     }
 }
 
 #[cfg(test)]
 #[path = "town_split_tests.rs"]
 mod tests;
+
+// The standalone driver is excluded from the lib test build. Run its town
+// codec here against the same live allocator and geometry decoder.
+#[cfg(test)]
+#[path = "offline_towns.rs"]
+mod portable;
+#[cfg(test)]
+#[path = "offline_sections.rs"]
+mod sections;

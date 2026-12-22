@@ -1,0 +1,56 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -301,6 +301,9 @@
+             if u ~= nil then
+                 if u.category == "building" then
+                     cp.building_damaged = true
++                    if u.type == C.granary and view.epoch >= 2 and not memory.t.deathmatch then
++                        cp.granary_hit = {x = u.x, y = u.y, t = view.time}
++                    end
+                 elseif u.category == "citizen" or u.category == "boat" then
+                     cp.citizen_damaged = true
+                 end
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -542,6 +542,11 @@
+ -- Prefer a full ring near town. Search farther only when the inner ring
+ -- cannot fit seven fields. The engine checks the actual planting sites.
+ local function find_granary_site(view, memory)
++    local bm = M.state(memory)
++    if view.time < (bm.field_wait or 0) then return nil end
++    bm.field_wait = nil
++    local hit = memory.cp and memory.cp.granary_hit
++    local blocked = false
+     local retry = memory.bm and memory.bm.granary_retry
+     if retry then
+         if view.time < retry and require("classic_lua.econ").can_wait_for_fields(view, memory) then
+@@ -567,6 +572,10 @@
+         -- Keep its first valid site without reporting a made-up plot count.
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
++            if hit and view.time - hit.t <= 120000 and d2(hit.x, hit.y, sx, sy) <= 100 then
++                print(string.format("classic_lua granary.raid at=%d,%d ago=%d proposed=%d,%d plots=%d",
++                    hit.x, hit.y, view.time - hit.t, sx, sy, n or 0))
++            end
+             x, y, plots = sx, sy, n
+         end
+     end
+@@ -588,6 +597,9 @@
+                 return nil
+             end
+         end
++    end
++    if blocked and not x then
++        bm.field_wait = view.time + 30000
+     end
+     if plots then
+         print(string.format("classic_lua granary.site x=%d y=%d plots=%d%s", x, y, plots, detail))
+@@ -838,6 +850,8 @@
+         if class == C.farm or class == C.robotic_farm then
+             return true
+         end
++        -- A temporary threat is no reason to expand the claim.
++        if class == C.granary and M.state(memory).field_wait then return false end
+         -- no site: with the claim range a farm, granary or settlement claims more land
+         if memory.t.personality.claim_range and (class == C.farm or class == C.granary or class == C.settlement) then
+             R.claim_expand(view, memory)

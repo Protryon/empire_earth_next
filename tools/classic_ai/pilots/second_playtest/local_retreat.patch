@@ -1,0 +1,43 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -66,4 +66,25 @@
+     end
+     return true
++end
++
++-- When the town itself is under attack, start by running away from
++-- the enemy line. Prefer a nearby safe drop site to crossing the map.
++local function escape(memory, x, y, raiders)
++    local sx, sy = 0, 0
++    for _, r in ipairs(raiders) do
++        sx, sy = sx + r.x - x, sy + r.y - y
++    end
++    local best, distance
++    for _, d in ipairs(R.drops(false)) do
++        local dd = R.d2(d.x, d.y, x, y)
++        if d.built and dd > MILITIA_RANGE * MILITIA_RANGE and dd <= 4 * HOME_RANGE * HOME_RANGE
++                and (not distance or dd < distance)
++                and (d.x - x) * sx + (d.y - y) * sy <= 0
++                and not R.danger_at(memory, d.x, d.y) and not R.enemy_near(d.x, d.y)
++                and ai.reach(x, y, d.x, d.y) then
++            best, distance = d, dd
++        end
++    end
++    return best
+ end
+
+@@ -261,4 +282,14 @@
+             hx, hy = tx, ty
+         else
++            local site = army_only and #citizens > 0 and escape(memory, x, y, raiders)
++            if site then
++                hx, hy = site.x, site.y
++                if not mi.shelter_trace then
++                    mi.shelter_trace = true
++                    print(string.format("classic_lua militia.shelter at=%d,%d aim=%d,%d", x, y, hx, hy))
++                end
++            end
++        end
++        if not hx then
+             local far
+             for _, d in ipairs(R.drops(false)) do

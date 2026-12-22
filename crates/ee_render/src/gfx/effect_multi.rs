@@ -5,11 +5,12 @@
 //! constructor gave `EEEffect3D` no unit. Load and Save are the base's (its graphic effects are unsaved).
 
 use crate::gfx::draw_list::DrawList;
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 
 /// `kEffect3DMultiEffect`
-pub const EE_GFX_EFFECT_KIND_MULTI_EFFECT: i32 = 0x3b;
+pub const EE_GFX_EFFECT_KIND_MULTI_EFFECT: EffectKind = EffectKind(0x3b);
 
 /// The multi-effect's virtuals.
 ///

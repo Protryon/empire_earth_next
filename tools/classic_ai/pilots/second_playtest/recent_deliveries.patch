@@ -1,0 +1,28 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -217,4 +217,8 @@
+         if last ~= nil and total[r] > last then
+             rm.needs[r] = rm.needs[r] - (total[r] - last)
++            if memory.spears and (r == "iron" or r == "gold") then
++                rm.metal_delivery = rm.metal_delivery or {}
++                rm.metal_delivery[r] = view.time
++            end
+         end
+         rm.last_income[r] = total[r]
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -379,5 +379,13 @@
+         for _, r in ipairs(RES) do
+             if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
+-                return true
++                -- One evacuation can briefly leave a productive mine empty.
++                local last = rm.metal_delivery and rm.metal_delivery[r]
++                if not last or share < 1000 or view.epoch < 1 or view.time - last >= 60000 then
++                    return true
++                end
++                if not rm.first_mine_hold then
++                    rm.first_mine_hold = true
++                    print(string.format("classic_lua reserve.hold metal=%s gap=%d", r, view.time - last))
++                end
+             end
+         end

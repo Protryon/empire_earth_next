@@ -4,80 +4,114 @@ use crate::ids::GoalId;
 use crate::scenario::effect_types::LoadKind;
 use crate::unit_ids::EEUnitActionID::kActionPrepareToMove;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoadPreparation {
+    NotTransport,
+    Empty,
+    Reused,
+    Created,
+}
+
 pub trait TransportOrders {
-    fn can_heal(&mut self, healer: u32, target: u32) -> bool;
-    fn order_heal(&mut self, healer: u32, target: u32);
-    fn clear_load(&mut self);
-    fn push_load(&mut self, unit: u32);
+    fn can_heal(&mut self, healer: u32, target: u32, sim_world: &crate::World) -> bool;
+    fn order_heal(&mut self, healer: u32, target: u32, sim_world: &mut crate::World);
     fn load_count(&mut self) -> usize;
-    fn load_unit_id(&mut self, index: usize) -> u32;
-    /// Returns true when a new goal needs assigning to the container.
-    fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> bool;
-    fn load_goal_valid(&mut self) -> bool;
-    fn assign_load_goal(&mut self, target: u32);
-    fn assign_load_clone(&mut self, unit: u32);
-    fn delete_load_goal(&mut self);
-    fn filter_loadable(&mut self, target: u32);
+    fn load_unit_id(&mut self, index: usize, sim_world: &crate::World) -> u32;
+    fn prepare_load_goal(&mut self, kind: LoadKind, target: u32, sim_world: &mut crate::World) -> LoadPreparation;
+    fn load_goal_valid(&mut self, sim_world: &crate::World) -> bool;
+    fn assign_load_goal(&mut self, target: u32, sim_world: &mut crate::World);
+    fn assign_load_clone(&mut self, unit: u32, sim_world: &mut crate::World);
+    fn delete_load_goal(&mut self, sim_world: &mut crate::World);
     fn has_rejected_units(&mut self) -> bool;
-    fn move_rejected(&mut self, tile: [i32; 2]);
-    fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool);
-    fn takeoff_to(&mut self, unit: u32, point: [f32; 2], forced: bool, skip_carried: bool);
-    fn order_unload(&mut self, unit: u32, point: [f32; 2]);
+    fn move_rejected(&mut self, tile: [i32; 2], sim_world: &mut crate::World);
+    fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool, sim_world: &mut crate::World);
+    fn takeoff_to(
+        &mut self,
+        unit: u32,
+        point: [f32; 2],
+        forced: bool,
+        skip_carried: bool,
+        sim_world: &mut crate::World,
+    );
+    fn order_unload(&mut self, unit: u32, point: [f32; 2], sim_world: &mut crate::World);
 }
 
 #[cfg(test)]
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: crate::scenario::host::Host> TransportOrders for T {
-    fn can_heal(&mut self, healer: u32, target: u32) -> bool {
+    fn can_heal(&mut self, healer: u32, target: u32, _sim_world: &crate::World) -> bool {
         self.record(Trace::CanHeal, &[i64::from(healer), i64::from(target)]) != 0
     }
-    fn order_heal(&mut self, healer: u32, target: u32) {
+    fn order_heal(&mut self, healer: u32, target: u32, _sim_world: &mut crate::World) {
         self.record(Trace::Heal, &[i64::from(healer), i64::from(target)]);
-    }
-    fn clear_load(&mut self) {
-        self.record(Trace::LoadClear, &[]);
-    }
-    fn push_load(&mut self, unit: u32) {
-        self.record(Trace::LoadPush, &[i64::from(unit)]);
     }
     fn load_count(&mut self) -> usize {
         self.record(Trace::LoadCount, &[]).max(0) as usize
     }
-    fn load_unit_id(&mut self, index: usize) -> u32 {
+    fn load_unit_id(&mut self, index: usize, _sim_world: &crate::World) -> u32 {
         self.record(Trace::LoadAt, &[index as i64]) as u32
     }
-    fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> bool {
-        self.record(Trace::LoadGoal, &[kind as i64, i64::from(target)]) != 0
+    fn prepare_load_goal(&mut self, kind: LoadKind, target: u32, sim_world: &mut crate::World) -> LoadPreparation {
+        if kind == LoadKind::Garrison {
+            use super::group_orders::GroupOrders;
+            self.record(Trace::LoadClear, &[]);
+            let mut index = 0;
+            loop {
+                let slot = self.group_slot(index, sim_world);
+                if index >= slot.count {
+                    break;
+                }
+                self.record(Trace::LoadPush, &[i64::from(slot.id.unwrap_or(u32::MAX))]);
+                index += 1;
+            }
+        } else {
+            if !self.effect_unit(target, sim_world).unwrap_or_default().transport {
+                return LoadPreparation::NotTransport;
+            }
+            self.record(Trace::LoadFilter, &[i64::from(target)]);
+        }
+        if self.load_count() == 0 {
+            return LoadPreparation::Empty;
+        }
+        if self.record(Trace::LoadGoal, &[kind as i64, i64::from(target)]) != 0 {
+            LoadPreparation::Created
+        } else {
+            LoadPreparation::Reused
+        }
     }
-    fn load_goal_valid(&mut self) -> bool {
+    fn load_goal_valid(&mut self, _sim_world: &crate::World) -> bool {
         self.record(Trace::GoalValid, &[]) != 0
     }
-    fn assign_load_goal(&mut self, target: u32) {
+    fn assign_load_goal(&mut self, target: u32, _sim_world: &mut crate::World) {
         self.record(Trace::SetGoal, &[i64::from(target), i64::from(kActionPrepareToMove as i32)]);
     }
-    fn assign_load_clone(&mut self, unit: u32) {
+    fn assign_load_clone(&mut self, unit: u32, _sim_world: &mut crate::World) {
         self.record(Trace::SetGoalClone, &[i64::from(unit), i64::from(kActionPrepareToMove as i32)]);
     }
-    fn delete_load_goal(&mut self) {
+    fn delete_load_goal(&mut self, _sim_world: &mut crate::World) {
         self.record(Trace::GoalDelete, &[]);
-    }
-    fn filter_loadable(&mut self, target: u32) {
-        self.record(Trace::LoadFilter, &[i64::from(target)]);
     }
     fn has_rejected_units(&mut self) -> bool {
         self.record(Trace::RejectedCount, &[]) > 0
     }
-    fn move_rejected(&mut self, [x, y]: [i32; 2]) {
+    fn move_rejected(&mut self, [x, y]: [i32; 2], _sim_world: &mut crate::World) {
         self.record(Trace::RejectedMove, &[i64::from(x), i64::from(y)]);
     }
-    fn queue_aircraft(&mut self, unit: u32, [x, y]: [f32; 2], forced: bool) {
+    fn queue_aircraft(&mut self, unit: u32, [x, y]: [f32; 2], forced: bool, _sim_world: &mut crate::World) {
         self.record(
             Trace::AirQueue,
             &[i64::from(unit), i64::from(x.to_bits()), i64::from(y.to_bits()), i64::from(forced)],
         );
     }
-    fn takeoff_to(&mut self, unit: u32, [x, y]: [f32; 2], forced: bool, skip_carried: bool) {
+    fn takeoff_to(
+        &mut self,
+        unit: u32,
+        [x, y]: [f32; 2],
+        forced: bool,
+        skip_carried: bool,
+        _sim_world: &mut crate::World,
+    ) {
         self.record(
             Trace::LocationGoal,
             &[
@@ -89,7 +123,7 @@ impl<T: crate::scenario::host::Host> TransportOrders for T {
             ],
         );
     }
-    fn order_unload(&mut self, unit: u32, [x, y]: [f32; 2]) {
+    fn order_unload(&mut self, unit: u32, [x, y]: [f32; 2], _sim_world: &mut crate::World) {
         self.record(Trace::Unload, &[i64::from(unit), i64::from(x.to_bits()), i64::from(y.to_bits())]);
     }
 }
@@ -108,39 +142,93 @@ fn matching_goal(kind: LoadKind, current: Option<(u8, GoalId)>) -> Option<GoalId
     current.filter(|&(existing, _)| existing == load_kind(kind)).map(|(_, goal)| goal)
 }
 
+enum LoadStep {
+    Empty,
+    Goal {
+        container: u64,
+        reuse: Option<GoalId>,
+    },
+    #[cfg(not(test))]
+    NotTransport,
+    #[cfg(not(test))]
+    Capture(crate::units::ucbd_note::Note),
+}
+
+impl LoadStep {
+    /// The current goal can change while the filter note is being delivered.
+    /// Never retain a goal or a target handle across that callback.
+    fn goal(
+        records: &super::world_views::ScenarioRecords<'_>,
+        state: &mut super::run_state::EeScenarioRunState,
+        kind: LoadKind,
+        target: u32,
+    ) -> Self {
+        if state.lists().load.is_empty() {
+            return Self::Empty;
+        }
+        let (container, current) = records.load_target(super::world_views::ScenarioUnit::PlayerBucket(target));
+        Self::Goal { container, reuse: matching_goal(kind, current) }
+    }
+
+    #[cfg(not(test))]
+    fn prepare(
+        records: &super::world_views::ScenarioRecords<'_>,
+        state: &mut super::run_state::EeScenarioRunState,
+        kind: LoadKind,
+        target: u32,
+    ) -> Self {
+        match kind {
+            LoadKind::Garrison => records.garrison_members(state.mGroup, &mut state.lists().load),
+            LoadKind::Transport => {
+                let carrier = records.saved(target);
+                if !carrier.effect().is_some_and(|u| u.transport) {
+                    return Self::NotTransport;
+                }
+                let note = carrier.filter_transport(state.task_group().to_raw(), state.lists());
+                if note.is_on() {
+                    return Self::Capture(note);
+                }
+            }
+        }
+        Self::goal(records, state, kind, target)
+    }
+}
+
 fn aircraft_queues(
+    sim_world: &mut crate::World,
     point: [f32; 2],
     forced: bool,
-    mut clear: impl FnMut(u32),
-    mut enqueue: impl FnMut(u32, [f32; 2], bool),
-    delay: impl FnOnce(usize, i32),
+    mut clear: impl FnMut(&mut crate::World, u32),
+    mut enqueue: impl FnMut(&mut crate::World, u32, [f32; 2], bool),
+    delay: impl FnOnce(&mut crate::World, usize, i32),
 ) {
-    clear(0);
-    clear(1);
-    enqueue(0, point, forced);
-    enqueue(1, point, forced);
-    delay(1, 1);
+    clear(sim_world, 0);
+    clear(sim_world, 1);
+    enqueue(sim_world, 0, point, forced);
+    enqueue(sim_world, 1, point, forced);
+    delay(sim_world, 1, 1);
 }
 
 /// Discard an unusable unload goal before clearing the unit's old goals.
 /// The fallback keeps the original point, not the integer unload tile.
 fn unload_destination(
+    sim_world: &mut crate::World,
     target: &crate::scenario::effect::EffectUnit,
-    goal: u64,
-    can_unload: impl FnOnce(u64) -> bool,
-    delete: impl FnOnce(u64),
-    clear: impl FnOnce(),
-    move_goal: impl FnOnce() -> u64,
-) -> u64 {
-    let unload = target.transport && target.cargo > 0 && can_unload(goal);
+    goal: GoalId,
+    can_unload: impl FnOnce(&mut crate::World, GoalId) -> bool,
+    delete: impl FnOnce(&mut crate::World, GoalId),
+    clear: impl FnOnce(&mut crate::World),
+    move_goal: impl FnOnce(&mut crate::World) -> GoalId,
+) -> GoalId {
+    let unload = target.transport && target.cargo > 0 && can_unload(sim_world, goal);
     if !unload {
-        delete(goal);
+        delete(sim_world, goal);
     }
-    clear();
+    clear(sim_world);
     if unload {
         goal
     } else {
-        move_goal()
+        move_goal(sim_world)
     }
 }
 
@@ -148,170 +236,225 @@ fn unload_destination(
 mod live {
     use super::*;
     use crate::scenario::{
-        entry::ScenarioGame,
-        group_orders::{plan_group, GroupOrders},
-        host::EeScenarioHost,
-        unit_effects::{complex_unit, UnitEffects},
-        world_views::{effect_unit, read_complex, read_saved_unit, read_unit, ScenarioUnit::PlayerBucket},
+        group_orders::{GroupOrders, GroupTask},
+        host::{EeScenarioHost, Host},
+        unit_effects::UnitEffects,
     };
     use crate::unit_ids::EEUnitActionID::{kActionTakeoff, kActionTurnToFaceHealee};
-    use crate::units::{goal_calls, goal_obj, goals, group_host, group_obj, rust_goal::GoalAction};
+    use crate::units::{
+        goal_calls, goal_obj, goals, group_host, group_obj, rust_goal::GoalAction, unit_queries::SavedComplex,
+    };
 
-    fn location([x, y]: [f32; 2], forced: bool) -> u64 {
-        goal_calls::ee_units_goal_new_location(true, x, y, 0., forced, false, 0., false, 0)
+    fn location(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        [x, y]: [f32; 2],
+        forced: bool,
+        sim_world: &mut crate::World,
+    ) -> GoalId {
+        goal_calls::goal_new_location_in(
+            owner,
+            true,
+            crate::units::location::EeUnitsLocationGoal {
+                location: [x, y, 0.],
+                forced_move: forced,
+                ..Default::default()
+            },
+            sim_world,
+        )
     }
 
-    fn prepare_transport(target: u32, group: u64, load: &mut Vec<u64>) -> (u64, u64) {
-        read_saved_unit(target as i32, |world, handle| {
-            if let Some(group) = world.groups().get_raw(group) {
-                load.extend(group.units.iter().copied().filter(|&unit| unit != handle));
-            }
-            let Some(unit) = world.units().get_by_handle(handle) else { return (0, 0) };
-            let class = unit.unit.mUnitClass.and_then(|id| world.class(id)).filter(|c| {
-                crate::units::kinds::EE_UNIT_CLASS_KINDS
-                    .get(c.fields.mCategory as usize)
-                    .is_some_and(|bits| *bits & crate::units::kinds::EE_CLASS_KIND_TRANSPORT != 0)
-            });
-            (class.map_or(0, crate::world::UnitClass::as_handle), world.units().handle_of_opt(unit.unit.mComplexUnit))
-        })
-    }
-
-    impl<G: ScenarioGame> TransportOrders for EeScenarioHost<'_, G> {
-        fn can_heal(&mut self, healer: u32, target: u32) -> bool {
-            crate::units::uu_fill::game::ee_units_lf_can_heal(complex_unit(healer), complex_unit(target)) != 0
+    impl TransportOrders for EeScenarioHost<'_> {
+        fn can_heal(&mut self, healer: u32, target: u32, sim_world: &crate::World) -> bool {
+            crate::units::uu_fill::game::ee_units_lf_can_heal(
+                self.scene.owner(),
+                SavedComplex(healer),
+                SavedComplex(target),
+                sim_world,
+            ) != 0
         }
-        fn order_heal(&mut self, healer: u32, target: u32) {
-            let goal = goal_calls::heal(true, complex_unit(target));
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
-            self.clear_queue(healer, 0);
-            self.apply_unit_goal(healer);
-            self.unit_action(healer, kActionTurnToFaceHealee as i32);
-        }
-        fn clear_load(&mut self) {
-            self.ctx.run_state_mut().expect("effect run").lists().load.clear();
-        }
-        fn push_load(&mut self, unit: u32) {
-            let handle = complex_unit(unit);
-            self.ctx.run_state_mut().expect("effect run").lists().load.push(handle);
+        fn order_heal(&mut self, healer: u32, target: u32, sim_world: &mut crate::World) {
+            let goal = goal_calls::heal_in(self.scene.owner(), true, SavedComplex(target), sim_world);
+            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            self.clear_queue(healer, 0, sim_world);
+            self.apply_unit_goal(healer, sim_world);
+            self.unit_action(healer, kActionTurnToFaceHealee as i32, sim_world);
         }
         fn load_count(&mut self) -> usize {
             self.ctx.run_state_mut().expect("effect run").lists().load.len()
         }
-        fn load_unit_id(&mut self, index: usize) -> u32 {
+        fn load_unit_id(&mut self, index: usize, sim_world: &crate::World) -> u32 {
             let handle = self.ctx.run_state_mut().expect("effect run").lists().load[index];
-            read_unit(handle, |u| u.rts.mUnitID).unwrap_or(u32::MAX)
+            self.scene.records(|records| records.member_id(handle), sim_world)
         }
-        fn prepare_load_goal(&mut self, kind: LoadKind, target: u32) -> bool {
-            let current = read_complex(PlayerBucket(target), |world, _, u| {
-                let key = u.complex.mGoalState?;
-                Some((world.goals().get(key)?.kind, key))
-            })
-            .flatten();
-            if let Some(key) = matching_goal(kind, current) {
-                let goal = key.to_raw();
+        fn prepare_load_goal(&mut self, kind: LoadKind, target: u32, sim_world: &mut crate::World) -> LoadPreparation {
+            let owner = self.scene.owner();
+            let mut filtered = false;
+            let (container, reuse) = loop {
                 let state = self.ctx.run_state_mut().expect("effect run");
-                state.mGoal = goal;
-                for unit in state.lists().load.clone() {
-                    goal_obj::invoke(goal, GoalAction::LoadAddUnit, (unit, 0));
+                let step = self.scene.records(
+                    |records| {
+                        if filtered {
+                            LoadStep::goal(&records, state, kind, target)
+                        } else {
+                            LoadStep::prepare(&records, state, kind, target)
+                        }
+                    },
+                    sim_world,
+                );
+                match step {
+                    LoadStep::Empty => return LoadPreparation::Empty,
+                    LoadStep::NotTransport => return LoadPreparation::NotTransport,
+                    LoadStep::Goal { container, reuse } => break (container, reuse),
+                    LoadStep::Capture(note) => {
+                        // Keep both lists detached while the capture sink can re-enter.
+                        let lists = state.lists();
+                        let load = std::mem::take(&mut lists.load);
+                        let rejected = std::mem::take(&mut lists.rejected);
+                        note.commit(sim_world);
+                        let lists = self.ctx.run_state_mut().expect("effect run").lists();
+                        lists.load = load;
+                        lists.rejected = rejected;
+                        filtered = true;
+                    }
                 }
-                return false;
+            };
+            let state = self.ctx.run_state_mut().expect("effect run");
+            if let Some(key) = reuse {
+                state.mGoal = Some(key);
+                goal_calls::append_load_order(
+                    owner,
+                    crate::units::load::AddPassengers::Handles(key, &state.lists().load),
+                    sim_world,
+                );
+                return LoadPreparation::Reused;
             }
-            let container = complex_unit(target);
-            let mut load = std::mem::take(&mut self.ctx.run_state_mut().expect("effect run").lists().load);
-            let goal = goal_calls::new_load(load_kind(kind), true, container, &mut load);
+            let mut load = std::mem::take(&mut state.lists().load);
+            let goal = goal_calls::new_load_in(owner, load_kind(kind), true, container, &mut load, sim_world);
             let state = self.ctx.run_state_mut().expect("effect run");
             state.lists().load = load;
-            state.mGoal = goal;
-            true
+            state.mGoal = Some(goal);
+            LoadPreparation::Created
         }
-        fn load_goal_valid(&mut self) -> bool {
-            crate::units::load::is_valid(self.ctx.run_state_mut().expect("effect run").mGoal)
+        fn load_goal_valid(&mut self, sim_world: &crate::World) -> bool {
+            crate::units::load::is_valid(
+                self.scene.owner(),
+                self.ctx.run_state_mut().expect("effect run").mGoal,
+                sim_world,
+            )
         }
-        fn assign_load_goal(&mut self, target: u32) {
-            self.clear_goals(target, 0);
-            let unit = complex_unit(target);
+        fn assign_load_goal(&mut self, target: u32, sim_world: &mut crate::World) {
+            self.clear_goals(target, 0, sim_world);
             let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
-            goals::ee_units_unit_set_goal(unit, goal, false, 0);
-            self.unit_action(target, kActionPrepareToMove as i32);
+            goals::unit_set_goal_in(
+                self.scene.owner(),
+                SavedComplex(target),
+                goals::QueueEntry { index: 0, goal },
+                false,
+                sim_world,
+            );
+            self.unit_action(target, kActionPrepareToMove as i32, sim_world);
         }
-        fn assign_load_clone(&mut self, unit: u32) {
-            self.clear_goals(unit, 0);
-            let goal = goal_obj::clone_goal(self.ctx.run_state_mut().expect("effect run").mGoal);
-            goals::ee_units_unit_set_goal(complex_unit(unit), goal, false, 0);
-            self.unit_action(unit, kActionPrepareToMove as i32);
+        fn assign_load_clone(&mut self, unit: u32, sim_world: &mut crate::World) {
+            self.clear_goals(unit, 0, sim_world);
+            let src = self.ctx.run_state_mut().expect("effect run").mGoal;
+            let goal = goal_obj::clone_goal_in(self.scene.owner(), src, sim_world);
+            goals::unit_set_goal_in(
+                self.scene.owner(),
+                SavedComplex(unit),
+                goals::QueueEntry { index: 0, goal },
+                false,
+                sim_world,
+            );
+            self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
         }
-        fn delete_load_goal(&mut self) {
-            goal_obj::delete_goal(self.ctx.run_state_mut().expect("effect run").mGoal);
-        }
-        fn filter_loadable(&mut self, target: u32) {
-            self.clear_load();
-            let state = self.ctx.run_state_mut().expect("effect run");
-            let (class, transport) = prepare_transport(target, state.mGroup as u64, &mut state.lists().load);
-            // Already rejected units from earlier groups stay in this run.
-            let lists = state.lists();
-            let mut load = std::mem::take(&mut lists.load);
-            let mut rejected = std::mem::take(&mut lists.rejected);
-            crate::units::ucn_noted::filter_loadable_list(class, &mut load, transport, &mut rejected);
-            let lists = self.ctx.run_state_mut().expect("effect run").lists();
-            lists.load = load;
-            lists.rejected = rejected;
+        fn delete_load_goal(&mut self, sim_world: &mut crate::World) {
+            let goal = self.ctx.run_state_mut().expect("effect run").mGoal;
+            goal_obj::delete_goal_in(self.scene.owner(), goal, sim_world);
         }
         fn has_rejected_units(&mut self) -> bool {
             !self.ctx.run_state_mut().expect("effect run").lists().rejected.is_empty()
         }
-        fn move_rejected(&mut self, tile: [i32; 2]) {
+        fn move_rejected(&mut self, tile: [i32; 2], sim_world: &mut crate::World) {
             let state = self.ctx.run_state_mut().expect("effect run");
-            group_obj::finish(&mut group_host::GameGroups, state.mGroup);
+            group_obj::finish(
+                &mut group_host::GameGroups::for_owner(self.scene.owner()),
+                state.task_group(),
+                sim_world,
+            );
             for i in 0..state.lists().rejected.len() {
                 let unit = state.lists().rejected[i];
-                group_obj::add_member(&mut group_host::GameGroups, state.mGroup, unit, true);
+                group_obj::add_member(
+                    &mut group_host::GameGroups::for_owner(self.scene.owner()),
+                    state.task_group(),
+                    unit,
+                    true,
+                    sim_world,
+                );
             }
-            self.group_keep_mobile();
-            let goal = location(tile.map(|v| v as f32), true);
-            let state = self.ctx.run_state_mut().expect("effect run");
-            state.mGroupGoal = goal;
-            plan_group(state, kActionPrepareToMove as i32);
+            self.group_keep_mobile(sim_world);
+            self.plan_group(GroupTask::Rejected(tile), sim_world);
         }
-        fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool) {
+        fn queue_aircraft(&mut self, unit: u32, point: [f32; 2], forced: bool, sim_world: &mut crate::World) {
+            let scene = self.scene;
+            let owner = scene.owner();
             aircraft_queues(
+                sim_world,
                 point,
                 forced,
-                |queue| self.clear_queue(unit, queue),
-                |queue, p, forced| {
-                    let goal = location(p, forced);
-                    goals::ee_units_unit_queue_goal(complex_unit(unit), goal, queue);
+                |sim_world, queue| self.clear_queue(unit, queue, sim_world),
+                |sim_world, queue, p, forced| {
+                    let goal = location(owner, p, forced, sim_world);
+                    goals::unit_queue_goal_in(
+                        owner,
+                        SavedComplex(unit),
+                        goals::QueueEntry { index: queue as usize, goal: Some(goal) },
+                        sim_world,
+                    );
                 },
-                |queue, delay| {
-                    let cx = complex_unit(unit);
-                    let now = crate::units::goals::game_time_now();
-                    goals::with_queue(cx, queue, |q| q.add_time(delay, now));
+                |sim_world, queue, delay| {
+                    goals::change_timer_in(
+                        owner,
+                        SavedComplex(unit),
+                        queue,
+                        goals::TimerUpdate::Extend { delay },
+                        sim_world,
+                    );
                 },
             );
         }
-        fn takeoff_to(&mut self, unit: u32, point: [f32; 2], forced: bool, skip_carried: bool) {
-            let goal = location(point, forced);
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
-            self.clear_goals(unit, 0);
-            self.apply_unit_goal(unit);
-            if !skip_carried || effect_unit(unit).unwrap_or_default().container.is_none() {
-                self.unit_action(unit, kActionTakeoff as i32);
+        fn takeoff_to(
+            &mut self,
+            unit: u32,
+            point: [f32; 2],
+            forced: bool,
+            skip_carried: bool,
+            sim_world: &mut crate::World,
+        ) {
+            let goal = location(self.scene.owner(), point, forced, sim_world);
+            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            self.clear_goals(unit, 0, sim_world);
+            self.apply_unit_goal(unit, sim_world);
+            if !skip_carried || self.effect_unit(unit, sim_world).unwrap_or_default().container.is_none() {
+                self.unit_action(unit, kActionTakeoff as i32, sim_world);
             }
         }
-        fn order_unload(&mut self, unit: u32, point: [f32; 2]) {
-            let goal = goal_calls::unload(true, complex_unit(unit), point.map(|v| v as i32));
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = goal;
-            let target = effect_unit(unit).unwrap_or_default();
+        fn order_unload(&mut self, unit: u32, point: [f32; 2], sim_world: &mut crate::World) {
+            let owner = self.scene.owner();
+            let goal = goal_calls::unload_in(owner, true, SavedComplex(unit), point.map(|v| v as i32), sim_world);
+            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(goal);
+            let target = self.effect_unit(unit, sim_world).unwrap_or_default();
             let destination = unload_destination(
+                sim_world,
                 &target,
                 goal,
-                |goal| goal_obj::invoke(goal, GoalAction::UnloadCanUnload, (0, 0)) != 0,
-                goal_obj::delete_goal,
-                || self.clear_goals(unit, 0),
-                || location(point, true),
+                |sim_world, goal| goal_obj::invoke_in(owner, goal, GoalAction::UnloadCanUnload, (0, 0), sim_world) != 0,
+                |sim_world, goal| goal_obj::delete_goal_in(owner, goal, sim_world),
+                |sim_world| self.clear_goals(unit, 0, sim_world),
+                |sim_world| location(owner, point, true, sim_world),
             );
-            self.ctx.run_state_mut().expect("effect run").mUnitGoal = destination;
-            self.apply_unit_goal(unit);
-            self.unit_action(unit, kActionPrepareToMove as i32);
+            self.ctx.run_state_mut().expect("effect run").mUnitGoal = Some(destination);
+            self.apply_unit_goal(unit, sim_world);
+            self.unit_action(unit, kActionPrepareToMove as i32, sim_world);
         }
     }
 }
@@ -321,6 +464,23 @@ mod tests {
     use super::*;
     use crate::scenario::effect::EffectUnit;
     use std::cell::RefCell;
+
+    #[test]
+    fn empty_load_does_not_prepare_a_goal_and_a_missing_target_cannot_reuse_one() {
+        let owner = super::super::world_views::TestOwner::new();
+        let mut state = super::super::run_state::EeScenarioRunState::default();
+        state.lists().rejected.push(9);
+        let prepare = |state: &mut super::super::run_state::EeScenarioRunState| {
+            owner
+                .scene()
+                .records(|records| LoadStep::goal(&records, state, LoadKind::Transport, 17), &crate::World::new())
+        };
+        assert!(matches!(prepare(&mut state), LoadStep::Empty));
+        state.lists().load.push(7);
+        assert!(matches!(prepare(&mut state), LoadStep::Goal { container: 0, reuse: None }));
+        assert_eq!(state.lists().load, [7]);
+        assert_eq!(state.lists().rejected, [9]);
+    }
 
     #[test]
     fn only_a_matching_load_goal_is_reused_with_its_generation() {
@@ -336,15 +496,16 @@ mod tests {
     fn aircraft_clear_both_queues_before_rebuilding_and_delaying_the_second() {
         let events = RefCell::new(Vec::new());
         aircraft_queues(
+            &mut crate::World::new(),
             [-0., 4.75],
             true,
-            |queue| events.borrow_mut().push(("clear", queue)),
-            |queue, point, forced| {
+            |_, queue| events.borrow_mut().push(("clear", queue)),
+            |_, queue, point, forced| {
                 assert_eq!(point.map(f32::to_bits), [(-0.0f32).to_bits(), 4.75f32.to_bits()]);
                 assert!(forced);
                 events.borrow_mut().push(("queue", queue));
             },
-            |queue, delay| {
+            |_, queue, delay| {
                 assert_eq!((queue, delay), (1, 1));
                 events.borrow_mut().push(("delay", queue as u32));
             },
@@ -358,33 +519,34 @@ mod tests {
             let target = EffectUnit { transport, cargo, ..Default::default() };
             let events = RefCell::new(Vec::new());
             let goal = unload_destination(
+                &mut crate::World::new(),
                 &target,
-                42,
-                |id| {
-                    assert_eq!(id, 42);
+                GoalId::fixture(42),
+                |_, id| {
+                    assert_eq!(id, GoalId::fixture(42));
                     events.borrow_mut().push("probe");
                     allowed
                 },
-                |id| {
-                    assert_eq!(id, 42);
+                |_, id| {
+                    assert_eq!(id, GoalId::fixture(42));
                     events.borrow_mut().push("delete");
                 },
-                || events.borrow_mut().push("clear"),
-                || {
+                |_| events.borrow_mut().push("clear"),
+                |_| {
                     events.borrow_mut().push("move");
-                    43
+                    GoalId::fixture(43)
                 },
             );
             let log = events.into_inner();
             if !transport || cargo == 0 {
                 assert_eq!(log, ["delete", "clear", "move"]);
-                assert_eq!(goal, 43);
+                assert_eq!(goal, GoalId::fixture(43));
             } else if allowed {
                 assert_eq!(log, ["probe", "clear"]);
-                assert_eq!(goal, 42);
+                assert_eq!(goal, GoalId::fixture(42));
             } else {
                 assert_eq!(log, ["probe", "delete", "clear", "move"]);
-                assert_eq!(goal, 43);
+                assert_eq!(goal, GoalId::fixture(43));
             }
         }
     }

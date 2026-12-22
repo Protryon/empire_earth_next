@@ -1,12 +1,12 @@
-//! The Graphics Engine's value types as `#[repr(C)]` mirrors of the C++ classes, which stay the types callers use
-//! (`include/lle/GE*.h`, which derive from these records: `cbindgen:field-names` gives the fields the C++ member
-//! names). Rust owns the algorithms over them; the trivial members (constructors, accessors, component-wise `+=`)
-//! stay C++ inline.
+//! The Graphics Engine's value types (the original's `GE*` classes; each doc gives the original's size).
+//!
+//! They are `#[repr(C)]` because their layout is load-bearing: they sit inside `#[repr(C)]` records whose byte
+//! offsets are asserted and read by offset (`ee_sim::records`' world, game state and environment fields,
+//! `GeViewport` and its word-for-word golden in `ee_render::ge::golden_visible`, `ee_game`'s terrain and camera
+//! records), and `quantized_table_index` finds a vector by its byte offset in the table. Nothing uploads them to
+//! the GPU as bytes: the renderer converts them to its own vertex types.
 
 /// `GE2DPoint` (sizeof 8).
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mX, mY]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ge2DPoint {
@@ -15,9 +15,6 @@ pub struct Ge2DPoint {
 }
 
 /// `GE3DPoint` (sizeof 0xc).
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mX, mY, mZ]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ge3DPoint {
@@ -27,9 +24,6 @@ pub struct Ge3DPoint {
 }
 
 /// `GEVector` (sizeof 0xc).
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mX, mY, mZ]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeVector {
@@ -39,9 +33,6 @@ pub struct GeVector {
 }
 
 /// `GE3DLine` (sizeof 0x18): start, direction.
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mStart, mDirection]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ge3DLine {
@@ -50,9 +41,6 @@ pub struct Ge3DLine {
 }
 
 /// `GE3DPlane` (sizeof 0x18): a point on the plane, the normal.
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mPoint, mNormal]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Ge3DPlane {
@@ -61,9 +49,6 @@ pub struct Ge3DPlane {
 }
 
 /// `GETransformation` (sizeof 0x40): row-major 4x4, the translation in column 3.
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mMatrix]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeTransformation {
@@ -71,9 +56,6 @@ pub struct GeTransformation {
 }
 
 /// `GEOrientation` (sizeof 0xc).
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mYaw, mPitch, mRoll]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeOrientation {
@@ -83,9 +65,6 @@ pub struct GeOrientation {
 }
 
 /// `GEQuaternion` (sizeof 0x10).
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mX, mY, mZ, mW]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeQuaternion {
@@ -96,9 +75,6 @@ pub struct GeQuaternion {
 }
 
 /// `GEBoundingBox` (sizeof 0x24): the two corners, then width (x), height (z) and depth (y).
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mBottomLeftFront, mTopRightBack, mWidth, mHeight, mDepth]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeBoundingBox {
@@ -110,9 +86,6 @@ pub struct GeBoundingBox {
 }
 
 /// `GERectangle` (sizeof 0x10), in the C++'s member order.
-///
-/// The C++ class derives from it (its members are these fields, by the C++ names).
-/// cbindgen:field-names=[mBottom, mLeft, mRight, mTop]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeRectangle {
@@ -122,9 +95,7 @@ pub struct GeRectangle {
     pub top: f32,
 }
 
-/// `GEColor` (sizeof 0xc): red, green, blue. The C++ class keeps its own members; a record member of this type is
-/// declared as a `GEColor` (xtask split.rs `CPP_VALUES`, which asserts one size and alignment).
-/// cbindgen:field-names=[mRed, mGreen, mBlue]
+/// `GEColor` (sizeof 0xc): red, green, blue.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GeColor {
@@ -134,7 +105,6 @@ pub struct GeColor {
 }
 
 /// `U2DPoint<long>` (x, y; `long` is 32-bit on Windows, 64-bit on LP64), declared as such in a records header.
-/// cbindgen:field-names=[mX, mY]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct U2DPointLong {
@@ -143,7 +113,6 @@ pub struct U2DPointLong {
 }
 
 /// `U2DPoint<float>` (x, y), declared as such in a records header.
-/// cbindgen:field-names=[mX, mY]
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct U2DPointFloat {

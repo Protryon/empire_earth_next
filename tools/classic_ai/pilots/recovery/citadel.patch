@@ -1,0 +1,21 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -624,12 +624,17 @@
+     -- Keep checking a purchase even if the player loses another tower.
+     local need = not civ.tower_class and view.epoch < 2 and view.time < 30 * 60000 and 3 or 1
+     local towers = ai.units{type = class, built = true, limit = need}
+-    if #towers < need then return end
++    if #towers == 0 then return end
+     local id = towers[1]
+     local quote = ai.improve_cost(class, "range")
+     if not quote then return end
+     local available = quote.level >= 1 and quote.level <= quote.max
+     if available then
++        if #towers < need then
++            -- A stronger start may already cover the opening plus a fourth site.
++            local stone = U.cost(class).stone
++            if not stone or stone <= 0 or view.stock.stone < quote.stone + (4 - #towers) * stone then return end
++        end
+         for _, res in ipairs(R.RES) do
+             if view.stock[res] < quote[res] then return end
+         end

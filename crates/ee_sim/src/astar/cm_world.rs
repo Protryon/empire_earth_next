@@ -1,63 +1,211 @@
-//! Draw forest and area points from the physics stream in simulation order.
-#![cfg(not(test))]
-#![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
+//! Forest regrowth in simulation order. Only spawning a tree leaves the world borrow.
 
-use crate::astar::cm_io;
+use crate::astar::{cm_host, cm_io, cm_queries::CmArea, continent_grid::TilePoint, world_view::search_terrain};
+use crate::units::rec;
+use crate::World;
 
-use crate::units::uc_view::physics_random_range;
+/// Only retain placement progress across unit creation. Resume in the same
+/// world to resolve the forest, draw the next tile and read the final time.
+pub(crate) struct Regrowth {
+    pub tile: [i32; 2],
+    forest: u64,
+    origin: TilePoint,
+    radius: i32,
+    remaining: i32,
+}
 
-/// `EEAIForest::RegrowTrees`: when the tile is in the forest, `count` trees (unit type 0x147) at random forest
-/// tiles within `radius` of it (11 tries each, else the tile), flagged as regrowing -> whether it is in the forest.
-pub fn ee_astar_forest_regrow(forest: u64, x: i32, y: i32, radius: i32, count: i32) -> bool {
-    if !cm_io::contains(forest, x, y) {
-        return false;
+impl Regrowth {
+    pub(crate) fn begin(world: &mut World, unit: u64, by: u64) -> Option<Self> {
+        let source = rec::unit_and_class_in(world, unit);
+        let kind = source.and_then(|(_, c)| c).map_or(0, |c| c.fields.mUnitType);
+        if matches!(kind, 0x2fb | 0x306 | 0x307 | 0x340..=0x345 | 0x348 | 0x24b | 0x24c) {
+            return None;
+        }
+        let forest =
+            search_terrain(world).expect("installed continent manager").unit_area_at_in(world, CmArea::Forest, unit);
+        let area = world.areas().forest(forest)?;
+        if area.rec.next_renewal > world.simulation_time_ms() || area.base.tiles.set.size() <= 1 {
+            return None;
+        }
+
+        let origin = source.map_or(TilePoint { x: 0, y: 0 }, |(u, _)| TilePoint { x: u.rts.mTileX, y: u.rts.mTileY });
+        let citizen = rec::unit_and_class_in(world, by)
+            .and_then(|(_, c)| c)
+            .is_some_and(|c| matches!(c.fields.mCategory, 6 | 0x16));
+        let (radius, count) = if citizen { (world.draw_int(0, 2), world.draw_int(1, 2)) } else { (3, 3) };
+        // The second containment check records the hull query even though
+        // the forest lookup just tested the same tile.
+        let remaining = if cm_host::contains_in(world, forest, origin) { count } else { 0 };
+        Self { tile: [0; 2], forest, origin, radius, remaining }.next(world)
     }
-    // U2DRectangle: Set((x, y)), then Grow(radius, true)
-    let (left, top) = ((x - radius).max(0), (y - radius).max(0));
-    let (right, bottom) = (x + radius, y + radius);
-    for _ in 0..count.max(0) {
-        let mut point = (x, y);
-        let mut found = false;
-        let mut tries = 10;
-        while tries >= 0 && !found {
-            let ty = physics_random_range(top, bottom);
-            let tx = physics_random_range(left, right);
-            point = (tx, ty);
-            found = cm_io::contains(forest, tx, ty);
-            tries -= 1;
-        }
-        if !found {
-            point = (x, y);
-        }
-        const TYPE_RES_EAGLE: u16 = 0x147;
-        let tile = [point.0, point.1];
-        let unit = crate::units::uck_dispatch::game::create_from_slot(crate::ids::ClassId::new(TYPE_RES_EAGLE), tile, 0)
-            .unwrap_or_else(|| crate::units::uck_dispatch::game::create_unit(0, 0, tile, 0, false))
-            as u64;
-        crate::astar::world_view::write_world(|world| {
-            let Some(link) = world.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit) else { return };
+
+    /// Commit the created complex unit before drawing another tile.
+    pub(crate) fn created(self, world: &mut World, unit: u64) -> Option<Self> {
+        if let Some(link) = world.units().get_by_handle(unit).and_then(|u| u.unit.mComplexUnit) {
             if let Some(complex) = world.units_mut().get_mut(link) {
                 complex.complex.mIsRegrowing = true;
             }
-        });
+        }
+        self.next(world)
     }
-    true
+
+    fn next(mut self, world: &mut World) -> Option<Self> {
+        if self.remaining == 0 {
+            let now = world.simulation_time_ms();
+            let delay = world.draw_int(125_000, 275_000);
+            cm_io::set_forest_next_renewal_in(world, self.forest, now.wrapping_add_signed(delay));
+            return None;
+        }
+        self.remaining -= 1;
+        let TilePoint { x, y } = self.origin;
+        let r = self.radius;
+        self.tile = [x, y];
+        for _ in 0..11 {
+            let ty = world.draw_int((y - r).max(0), y + r);
+            let tx = world.draw_int((x - r).max(0), x + r);
+            if cm_host::contains_in(world, self.forest, TilePoint { x: tx, y: ty }) {
+                self.tile = [tx, ty];
+                break;
+            }
+        }
+        Some(self)
+    }
 }
 
-/// Draw from the area first. Only rectangles try the shuffled on-map fallback.
-/// Both random draws happen after releasing the world.
-pub(crate) fn ee_astar_area_random_point(
-    area: u64,
-    set: Option<ee_base::sparse::set::SparseArray>,
-    on_map: bool,
-) -> crate::astar::hull::EeHullPoint {
-    use crate::astar::cm_inline::{area_random_point, rect_candidates, rect_on_map_point};
-    let first = area_random_point(set, crate::world::game_hooks::physics_generate);
-    if on_map {
-        let tiles = crate::world::game_hooks::with_world(|world| rect_candidates(world, area, first));
-        if let Some(p) = rect_on_map_point(tiles, physics_random_range) {
-            return crate::astar::hull::EeHullPoint::new(p.x, p.y);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::astar::cm::EeAStarCmTable as Table;
+    use crate::astar::continent::EeAStarContinentList;
+    use crate::astar::objects::AreaPayload;
+    use crate::world::{Unit, UnitClass};
+    use ee_base::random::URandom;
+
+    fn fixture() -> (World, u64, u64) {
+        let mut world = World::new();
+        let (_, land) = world.areas_mut().alloc(Table::Continents);
+        let Some(AreaPayload::Continent(c)) = world.areas_mut().payload_mut(land) else { panic!() };
+        c.rec.lists_mut().add_id(EeAStarContinentList::Forests, 1);
+        let (_, forest) = world.areas_mut().alloc(Table::Forests);
+        let points: Vec<_> = (0..7).flat_map(|y| (0..7).rev().map(move |x| TilePoint { x, y })).collect();
+        cm_host::area_create_in(&mut world, forest, &points);
+        cm_io::set_forest_next_renewal_in(&mut world, forest, 0);
+        {
+            let r = crate::astar::world_view::install_manager(&mut world);
+            r.width = 7;
+            r.height = 7;
+            r.continent_ids = Some(vec![1; 49].into());
+            let tables = &mut r.tables_mut().tables;
+            tables[Table::Continents as usize] = vec![0, land];
+            tables[Table::Forests as usize] = vec![0, forest];
         }
+        let mut tree = Box::new(Unit::new(false));
+        tree.rts.mTileX = 3;
+        tree.rts.mTileY = 3;
+        let (_, unit) = world.units_mut().insert(tree, false);
+        world.restore_gameplay_seed(1);
+        (world, forest, unit)
     }
-    first
+
+    #[test]
+    fn new_trees_refresh_forest_membership_and_renew_after_the_last_creation() {
+        let (mut world, forest, unit) = fixture();
+        let mut expected = URandom::new(1);
+        let mut tree = Regrowth::begin(&mut world, unit, 0).unwrap();
+        let y = expected.generate_int(0, 6);
+        let x = expected.generate_int(0, 6);
+        assert_eq!(tree.tile, [x, y]);
+        assert_eq!(world.gameplay_seed(), expected.seed);
+
+        let (id, created) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        // The first creation removed the forest tiles. Both subsequent
+        // placements must exhaust all eleven attempts and use the origin.
+        cm_host::area_create_in(&mut world, forest, &[]);
+        for _ in 0..2 {
+            tree = tree.created(&mut world, created).unwrap();
+            assert!(world.units().get(id).unwrap().complex.mIsRegrowing);
+            assert_eq!(tree.tile, [3, 3]);
+            for _ in 0..22 {
+                expected.next_in_series();
+            }
+            assert_eq!(world.gameplay_seed(), expected.seed);
+            assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, 0);
+        }
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: i32::MAX,
+            ..world.shared.clock.saved()
+        });
+        world.publish_clock();
+        assert!(tree.created(&mut world, created).is_none());
+        let renewal = i32::MAX.wrapping_add(expected.generate_int(125_000, 275_000));
+        assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, renewal as u32);
+        assert_eq!(world.gameplay_seed(), expected.seed);
+    }
+
+    #[test]
+    fn staged_time_is_hidden_and_standalone_renewal_resamples_after_spawn() {
+        let (mut world, forest, unit) = fixture();
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 50,
+            ..world.shared.clock.saved()
+        });
+        cm_io::set_forest_next_renewal_in(&mut world, forest, 50);
+        assert!(Regrowth::begin(&mut world, unit, 0).is_none());
+        assert_eq!(world.gameplay_seed(), 1);
+        world.set_standalone_rate(20, 1.);
+        let first = Regrowth::begin(&mut world, unit, 0).unwrap();
+        let second = first.created(&mut world, 0).unwrap();
+        let third = second.created(&mut world, 0).unwrap();
+        // Creation can consume a draw and advance the simulation before returning.
+        world.draw();
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: 17_123,
+            ..world.shared.clock.saved()
+        });
+        let mut expected = URandom::new(world.gameplay_seed());
+        let renewal = 17_123 + expected.generate_int(125_000, 275_000);
+        assert!(third.created(&mut world, 0).is_none());
+        assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, renewal as u32);
+        assert_eq!(world.gameplay_seed(), expected.seed);
+    }
+
+    #[test]
+    fn only_a_due_forest_draws_the_citizen_radius_and_count_before_the_first_tile() {
+        let (mut world, forest, unit) = fixture();
+        let class = crate::ids::ClassId::new(1);
+        let mut citizen = UnitClass::new();
+        citizen.fields.mCategory = 6;
+        world.unit_classes_mut().insert(class, citizen);
+        let mut worker = Box::new(Unit::new(true));
+        worker.unit.mUnitClass = Some(class);
+        let (_, worker) = world.units_mut().insert(worker, true);
+        cm_io::set_forest_next_renewal_in(&mut world, forest, 1);
+        assert!(Regrowth::begin(&mut world, unit, worker).is_none());
+        assert_eq!(world.gameplay_seed(), 1);
+        cm_io::set_forest_next_renewal_in(&mut world, forest, 0);
+        let mut expected = URandom::new(1);
+        let radius = expected.generate_int(0, 2);
+        let count = expected.generate_int(1, 2);
+        let y = expected.generate_int(3 - radius, 3 + radius);
+        let x = expected.generate_int(3 - radius, 3 + radius);
+        let tree = Regrowth::begin(&mut world, unit, worker).unwrap();
+        assert_eq!((tree.radius, tree.remaining, tree.tile), (radius, count - 1, [x, y]));
+        assert_eq!(world.gameplay_seed(), expected.seed);
+    }
+
+    #[test]
+    fn excluded_resource_skips_the_manager_lookup_and_all_draws() {
+        let mut world = World::new();
+        let class = crate::ids::ClassId::new(1);
+        let mut rock = UnitClass::new();
+        rock.fields.mUnitType = 0x2fb;
+        world.unit_classes_mut().insert(class, rock);
+        let mut mine = Box::new(Unit::new(false));
+        mine.unit.mUnitClass = Some(class);
+        let (_, unit) = world.units_mut().insert(mine, false);
+        let seed = world.gameplay_seed();
+        assert!(Regrowth::begin(&mut world, unit, 0).is_none());
+        assert_eq!(world.gameplay_seed(), seed);
+    }
 }

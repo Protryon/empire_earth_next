@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+514,1,control,6600146,7950020,0,7950020,89,22,0,0,0,3,0,0,0,22,0,49,33.0,73,33,0,12,2,2,0
+514,1,exitodds,6600146,7950020,0,7950020,89,22,0,0,0,3,0,0,0,22,0,49,33.0,73,33,0,12,2,2,0
+517,2,control,6600146,9000017,0,9000017,38,0,0,0,0,0,0,0,0,40,39,83,87.0,103,81,0,40,37,35,0
+517,2,exitodds,6600146,9000017,0,9000017,65,0,0,0,0,0,0,0,0,40,35,48,87.5,103,46,0,40,31,27,0
+518,1,control,6600146,9000017,0,9000017,188,0,0,0,0,14,0,0,0,38,14,69,85.0,125,65,0,33,20,18,0
+518,1,exitodds,6600146,9000017,0,9000017,105,0,0,0,0,17,0,0,0,38,15,82,92.0,125,78,0,30,23,22,0

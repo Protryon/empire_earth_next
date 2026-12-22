@@ -821,65 +821,65 @@ class IcedCompareGateTests(unittest.TestCase):
                 self.assertEqual(e['right_view_diff_pct'], 0.0)
                 self.assertEqual(e['min_wrong_view_diff_pct'], 100.0)
 
-    def test_won_internet_milestone_identity_and_distinctness(self):
+    def test_lobby_internet_milestone_identity_and_distinctness(self):
         with tempfile.TemporaryDirectory() as td:
             base = pathlib.Path(td)
 
-            # 1. Missing wonstate on WON Internet milestone must FAIL even at 0% pixel diff
-            txt_no_won = 'form 31 controls 2\nstack 12 31\n'
-            ev_a, ev_b = make_pair(base / 'won_missing', 'host-internet-login', diff_pixels=0,
-                                   txt_a=txt_no_won, txt_b=txt_no_won)
-            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_won_missing', expected_size=(10, 10),
+            # 1. Missing lobbyview on a lobby Internet milestone must FAIL even at 0% pixel diff
+            txt_no_lobby = 'form 31 controls 2\nstack 12 31\n'
+            ev_a, ev_b = make_pair(base / 'lobby_missing', 'host-internet-login', diff_pixels=0,
+                                   txt_a=txt_no_lobby, txt_b=txt_no_lobby)
+            rep = iced_compare.compare_runs(ev_a, ev_b, base / 'out_lobby_missing', expected_size=(10, 10),
                                             expected_milestones=('host-internet-login',))
             self.assertFalse(rep['passed'])
-            self.assertIn('won subview mismatch',
+            self.assertIn('lobby subview mismatch',
                           rep['milestones']['host-internet-login']['state_mismatch_reason'])
 
             # 2. Wrong dialog kind (e.g. credits instead of tou) on B must FAIL
-            txt_tou_ok = txt_no_won + 'wonstate subview login dialog tou\n'
-            txt_tou_bad = txt_no_won + 'wonstate subview login dialog credits\n'
-            ev_a2, ev_b2 = make_pair(base / 'won_dlg_bad', 'host-internet-tou', diff_pixels=0,
+            txt_tou_ok = txt_no_lobby + 'lobbyview subview login dialog tou\n'
+            txt_tou_bad = txt_no_lobby + 'lobbyview subview login dialog credits\n'
+            ev_a2, ev_b2 = make_pair(base / 'lobby_dlg_bad', 'host-internet-tou', diff_pixels=0,
                                      txt_a=txt_tou_ok, txt_b=txt_tou_bad)
-            rep2 = iced_compare.compare_runs(ev_a2, ev_b2, base / 'out_won_dlg_bad', expected_size=(10, 10),
+            rep2 = iced_compare.compare_runs(ev_a2, ev_b2, base / 'out_lobby_dlg_bad', expected_size=(10, 10),
                                              expected_milestones=('host-internet-tou',))
             self.assertFalse(rep2['passed'])
-            self.assertIn('won dialog mismatch: expected tou',
+            self.assertIn('lobby dialog mismatch: expected tou',
                           rep2['milestones']['host-internet-tou']['state_mismatch_reason'])
 
-            # 3. Pixel-identical WON Internet milestones must FAIL DISTINCT_MILESTONE_GROUPS
-            ev_a3, ev_b3 = base / 'won_dup_a', base / 'won_dup_b'
+            # 3. Pixel-identical lobby Internet milestones must FAIL DISTINCT_MILESTONE_GROUPS
+            ev_a3, ev_b3 = base / 'lobby_dup_a', base / 'lobby_dup_b'
             ev_a3.mkdir()
             ev_b3.mkdir()
             ms_specs = (
-                ('host-internet-login', 'wonstate subview login dialog none\n'),
-                ('host-internet-create-account', 'wonstate subview create_account dialog none\n'),
-                ('host-dialog-add-friend', 'wonstate subview internet_lobby dialog add_friend\n'),
+                ('host-internet-login', 'lobbyview subview login dialog none\n'),
+                ('host-internet-create-account', 'lobbyview subview create_account dialog none\n'),
+                ('host-dialog-add-friend', 'lobbyview subview internet_lobby dialog add_friend\n'),
             )
-            for name, won_line in ms_specs:
+            for name, lobby_line in ms_specs:
                 write_bmp24(ev_a3 / f'{name}.bmp', 10, 10, lambda x, y: (30, 40, 50))
                 write_bmp24(ev_b3 / f'{name}.bmp', 10, 10, lambda x, y: (30, 40, 50))
-                (ev_a3 / f'{name}.txt').write_text(txt_no_won + won_line, encoding='latin-1')
-                (ev_b3 / f'{name}.txt').write_text(txt_no_won + won_line, encoding='latin-1')
+                (ev_a3 / f'{name}.txt').write_text(txt_no_lobby + lobby_line, encoding='latin-1')
+                (ev_b3 / f'{name}.txt').write_text(txt_no_lobby + lobby_line, encoding='latin-1')
             rep3 = iced_compare.compare_runs(
-                ev_a3, ev_b3, base / 'out_won_dup', expected_size=(10, 10),
+                ev_a3, ev_b3, base / 'out_lobby_dup', expected_size=(10, 10),
                 expected_milestones=tuple(n for n, _ in ms_specs),
             )
             self.assertFalse(rep3['passed'])
             self.assertIn('hollow milestone',
                           rep3['milestones']['host-internet-create-account']['content_mismatch_reason'])
 
-            # 4. Distinct pixels + matching wonstate -> PASS
-            ev_a4, ev_b4 = base / 'won_ok_a', base / 'won_ok_b'
+            # 4. Distinct pixels + matching lobbyview -> PASS
+            ev_a4, ev_b4 = base / 'lobby_ok_a', base / 'lobby_ok_b'
             ev_a4.mkdir()
             ev_b4.mkdir()
-            for idx, (name, won_line) in enumerate(ms_specs):
+            for idx, (name, lobby_line) in enumerate(ms_specs):
                 c = (30 + idx * 40, 40 + idx * 30, 50 + idx * 20)
                 write_bmp24(ev_a4 / f'{name}.bmp', 10, 10, lambda x, y, col=c: col)
                 write_bmp24(ev_b4 / f'{name}.bmp', 10, 10, lambda x, y, col=c: col)
-                (ev_a4 / f'{name}.txt').write_text(txt_no_won + won_line, encoding='latin-1')
-                (ev_b4 / f'{name}.txt').write_text(txt_no_won + won_line, encoding='latin-1')
+                (ev_a4 / f'{name}.txt').write_text(txt_no_lobby + lobby_line, encoding='latin-1')
+                (ev_b4 / f'{name}.txt').write_text(txt_no_lobby + lobby_line, encoding='latin-1')
             rep4 = iced_compare.compare_runs(
-                ev_a4, ev_b4, base / 'out_won_ok', expected_size=(10, 10),
+                ev_a4, ev_b4, base / 'out_lobby_ok', expected_size=(10, 10),
                 expected_milestones=tuple(n for n, _ in ms_specs),
             )
             self.assertTrue(rep4['passed'], rep4['failures'])
@@ -950,7 +950,7 @@ TEXT = lambda x, y: (250, 250, 250) if 2 <= x < 5 and 2 <= y < 4 else (40, 40, 4
 class IcedReferenceTests(unittest.TestCase):
     """The frozen references (tools/iced_compare_reference.py): the PNG codec, the freeze, the gate, the ratchet."""
 
-    def test_only_the_three_frozen_won_launch_stacks_retire_form_30(self):
+    def test_only_the_three_frozen_lobby_launch_stacks_retire_form_30(self):
         for name, old, new in (
             ('host-pause-menu-mp', [12, 30, 11, 28], [12, 11, 28]),
             ('host-splash-mp', [12, 30, 23], [12, 23]),
@@ -1028,6 +1028,22 @@ class IcedReferenceTests(unittest.TestCase):
             issues = rep['milestones']['m']['issues']
             self.assertTrue(any('drift from frozen B: text' in i for i in issues), issues)
             self.assertFalse(any('non-text' in i for i in issues), issues)
+
+    def test_failed_review_pair_preserves_both_iced_frames(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            root = self.freeze(base, {'m': (GREY, TEXT, GREY, GREY)})
+            original = {p: p.read_bytes() for p in root.rglob('*') if p.is_file()}
+            rep = self.gate(base, root, {'m': (GREY, GREY)})
+            self.assertFalse(rep['passed'])
+            out = base / 'out-live'
+            report = (out / 'report.md').read_text()
+            for label, frame in [('frozen', TEXT), ('live', GREY)]:
+                path = f'review/m.{label}.png'
+                self.assertIn(path, report)
+                rows = icref.read_png((out / path).read_bytes())[3]
+                self.assertEqual(rows, [b''.join(bytes(frame(x, y)) for x in range(20)) for y in range(10)])
+            self.assertEqual(original, {p: p.read_bytes() for p in root.rglob('*') if p.is_file()})
 
     def test_non_text_change_fails_parity_and_drift(self):
         with tempfile.TemporaryDirectory() as td:

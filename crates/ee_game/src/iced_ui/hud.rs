@@ -8,9 +8,8 @@
 //!   game clock, resource/population labels, unit status box with portrait/HP/secondary bars/stats/upgrades,
 //!   3x3 command grid `78..=86` + Cancel UI Mode `244`, control-group bevel buttons `212..=221`, idle-citizen /
 //!   hidden-units / flare buttons `mgbevels.png`, hover help strip, chat/win-lose overlays).
-//! - Renders the real minimap (control `26`) behind [`MinimapSource`] — currently fed from `EEMiniMap`'s CPU
-//!   cells/terrain shadow (`MinimapSource::CpuPixels`) with 4 camera viewport trapezoid lines, ready for
-//!   Renderer R3.8 to plug in a GPU texture via `MinimapSource::GpuTexture` without changing `hud.rs`.
+//! - Renders the real minimap (control `26`) behind [`MinimapSource`]: the renderer composites the latest
+//!   published snapshot (`crate::rts::minimap`) and the camera's outline into a texture.
 //! - Preserves transparent 3D center-viewport pass-through: [`HudScreen::hit_rects`] / [`is_point_in_rects`]
 //!   report only visible HUD panels and opaque interactive controls (never `SelectUnits` `28`, `CommandUnits`
 //!   `29`, or floating chat/status overlays).
@@ -32,15 +31,15 @@ use iced_widget::{container, text, Space};
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{ControlFont, FontCache, FontScale};
 use super::ui_db::UiDb;
-use crate::screens::hot_keys::IdleUnit;
-use crate::screens::main_game::{
+use crate::hud::main_game::{
     EE_SCREENS_MG_BEHAVIOR_AGGRESSIVE, EE_SCREENS_MG_BEHAVIOR_GUARD, EE_SCREENS_MG_BEHAVIOR_SCOUT,
     EE_SCREENS_MG_BEHAVIOR_STAND_GROUND, EE_SCREENS_MG_CANCEL_UI_MODE, EE_SCREENS_MG_DISPLAY_CHAT,
     EE_SCREENS_MG_DISPLAY_CIV_BUILDER, EE_SCREENS_MG_DISPLAY_DIPLOMACY, EE_SCREENS_MG_DISPLAY_OPTIONS,
     EE_SCREENS_MG_FLARE, EE_SCREENS_MG_FORMATION, EE_SCREENS_MG_PREVIOUS_MESSAGES, EE_SCREENS_MG_RALLY_ATOMIC,
     EE_SCREENS_MG_RALLY_BOMBER, EE_SCREENS_MG_RALLY_FIGHTER, EE_SCREENS_MG_TOGGLE_CLOCK, EE_SCREENS_MG_TOGGLE_HIDDEN,
 };
-use crate::screens::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
+use crate::input::hot_keys::IdleUnit;
+use crate::menu::main_game_options::EE_SCREENS_GO_DISPLAY_INTRO;
 
 /// The main game form id (`dbuiforms.csv`, `scott_main_game_form`).
 pub const FORM_MAIN_GAME: u32 = 11;
@@ -90,9 +89,9 @@ const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
-pub const CTL_DIALOG_MESSAGE: u32 = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32;
+pub const CTL_DIALOG_MESSAGE: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE;
 pub use super::hud_model::dialog::Frame as DialogFrame;
-pub const CTL_DIALOG_PORTRAIT: u32 = crate::screens::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32;
+pub const CTL_DIALOG_PORTRAIT: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
 const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
@@ -216,7 +215,8 @@ pub fn normalize_texture_stem(raw: &str) -> String {
     stem.to_ascii_lowercase()
 }
 
-/// Cuts a sprite out of `tex` using toolkit texel coordinates `[left, top, right, bottom]`.
+/// Cuts a sprite out of `tex` using toolkit texel coordinates `[left, top, right, bottom]`, in logical (original)
+/// pixels whatever the pack ([`Rgba::cut`]).
 /// When `left > right`, mirrors horizontally (matching `dbuiback.csv` inclusive reversed bounds e.g. `(199,70,-1,140)`
 /// which mirrors `0..200`, `(185,129,58,164)` which mirrors `59..186`).
 /// When `top > bottom`, mirrors vertically (matching `dbuicontrols.csv` e.g. `(40,40,0,0)`).
@@ -1128,7 +1128,7 @@ pub struct StatusBarDetail {
     pub icon_index: Option<usize>,
     /// `1` blue, `2` yellow, `3` green.
     pub color_code: u8,
-    /// `mEnabled`: whether the upgradeable button backdrop/border is shown.
+    /// `mEnabled`: whether this bar handles improvement clicks (garrisons do not).
     pub enabled: bool,
 }
 
@@ -1190,6 +1190,9 @@ pub trait HudHost {
     fn attr_icon_indices(&mut self, _control: u32) -> (Option<usize>, Option<usize>) {
         (None, None)
     }
+    fn upgrade_available(&mut self, _control: u32, _sim_world: &mut ee_sim::World) -> bool {
+        false
+    }
     /// Live selected-units icon bar (`CTL_UNIT_ICON_BAR` = 222).
     fn unit_icon_bar(&mut self) -> UnitIconBarSnapshot {
         UnitIconBarSnapshot::default()
@@ -1208,7 +1211,7 @@ pub trait HudHost {
     fn chat_line(&mut self, _control: u32) -> Option<ChatLine> {
         None
     }
-    fn improvement_help(&mut self, _ctl: &ControlDef) -> Option<String> {
+    fn improvement_help(&mut self, _ctl: &ControlDef, _sim_world: &mut ee_sim::World) -> Option<String> {
         None
     }
     /// Dynamic help override. Zero keeps the database string.
@@ -1245,6 +1248,8 @@ pub struct LiveControl {
     pub sprite_source: Option<u32>,
     pub blink_start: Option<u64>,
     pub attr_icons: (Option<usize>, Option<usize>),
+    /// Show the upgrade tint independently of input so a queued upgrade can still be cancelled.
+    pub upgrade_available: bool,
     pub status: Option<(i32, i32)>,
     pub status_detail: Option<StatusBarDetail>,
     pub help: String,
@@ -1311,7 +1316,7 @@ fn normalize_rect(px: [f32; 4], w: f32, h: f32, fallback: [f32; 4]) -> [f32; 4] 
 
 impl Snapshot {
     /// Reads the current live HUD state from `host` using form 11's `db` definitions.
-    pub fn read_with_db(host: &mut impl HudHost, db: &Form11Db) -> Snapshot {
+    pub fn read_with_db(host: &mut impl HudHost, db: &Form11Db, sim_world: &mut ee_sim::World) -> Snapshot {
         let (fw, fh) = host.form_size();
         let mut backgrounds = Vec::with_capacity(db.backgrounds.len());
         for bg in &db.backgrounds {
@@ -1370,11 +1375,13 @@ impl Snapshot {
             } else {
                 (None, None)
             };
+            let upgrade_available = (attr_icons.0.is_some() || status_detail.as_ref().is_some_and(|bar| bar.enabled))
+                && host.upgrade_available(ctl.index, sim_world);
             let help_id = match host.control_help_id(ctl.index) {
                 0 => ctl.help_id,
                 id => id,
             };
-            let help = host.improvement_help(ctl).unwrap_or_else(|| {
+            let help = host.improvement_help(ctl, sim_world).unwrap_or_else(|| {
                 if help_id != 0 {
                     host.string(help_id)
                 } else {
@@ -1393,6 +1400,7 @@ impl Snapshot {
                 sprite_source: host.command_sprite(ctl.index),
                 blink_start: host.blink_start(ctl.index),
                 attr_icons,
+                upgrade_available,
                 status,
                 status_detail,
                 help,
@@ -1426,8 +1434,8 @@ impl Snapshot {
     }
 
     /// Reads the current live HUD state using the built-in form 11 table (convenience for callers/tests).
-    pub fn read(host: &mut impl HudHost) -> Snapshot {
-        Self::read_with_db(host, &Form11Db::builtin())
+    pub fn read(host: &mut impl HudHost, sim_world: &mut ee_sim::World) -> Snapshot {
+        Self::read_with_db(host, &Form11Db::builtin(), sim_world)
     }
 }
 
@@ -1450,6 +1458,43 @@ struct ButtonIconCache {
     handles: HashMap<i32, Option<image::Handle>>,
     /// One current colour per static network icon, so changing a team frees its old texture.
     network: HashMap<u32, ([u8; 3], image::Handle)>,
+    /// Only the current display size of each normal and pressed alert face.
+    alerts: HashMap<image::Id, ([u32; 2], image::Handle)>,
+}
+
+/// The iced atlas has no mipmaps. Integrate the whole source footprint of each destination pixel
+/// so thin details on a pack sprite survive minification. Weight colours by alpha to keep the
+/// transparent surround from bleeding into the edges, then return straight RGBA to iced.
+fn filter_alert([w, h]: [u32; 2], pixels: &[u8], [dw, dh]: [u32; 2]) -> image::Handle {
+    // In units of 1/dst of a source pixel, each destination pixel spans exactly src units.
+    fn taps(i: u32, src: u32, dst: u32) -> impl Iterator<Item = (u32, u64)> {
+        let (lo, hi) = (i * src, (i + 1) * src);
+        (lo / dst..hi.div_ceil(dst)).map(move |j| {
+            let overlap = hi.min((j + 1) * dst) - lo.max(j * dst);
+            (j, u64::from(overlap))
+        })
+    }
+    let area = u64::from(w) * u64::from(h);
+    let mut out = Vec::with_capacity((dw * dh * 4) as usize);
+    for y in 0..dh {
+        for x in 0..dw {
+            let mut rgb = [0u64; 3];
+            let mut alpha = 0;
+            for (sy, wy) in taps(y, h, dh) {
+                for (sx, wx) in taps(x, w, dw) {
+                    let i = ((sy * w + sx) * 4) as usize;
+                    let weight = wx * wy * u64::from(pixels[i + 3]);
+                    alpha += weight;
+                    for c in 0..3 {
+                        rgb[c] += weight * u64::from(pixels[i + c]);
+                    }
+                }
+            }
+            out.extend(rgb.map(|v| ((v + alpha / 2) / alpha.max(1)) as u8));
+            out.push(((alpha + area / 2) / area) as u8);
+        }
+    }
+    image::Handle::from_rgba(dw, dh, out)
 }
 
 fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String> {
@@ -1475,16 +1520,18 @@ fn load_button_specs(root: &Path) -> Result<HashMap<i32, ButtonIconSpec>, String
 /// Cuts one `EEButtonObject` face out of `tex` matching `ee_data::tables::button_cell`:
 /// 40x40 texels at `(col*41 + 1, row*41 + 1)` on atlases `>= 256` wide, or `[1..w, 1..h]` for standalone icons.
 fn cut_button_cell(tex: &Rgba, col: i32, row: i32) -> Rgba {
-    if tex.width >= 256 {
+    // logical pixels (`Rgba::cut`): a pack atlas is cut where the original is
+    let (w, h) = (tex.logical_width(), tex.logical_height());
+    if w >= 256 {
         let x0 = (col.saturating_mul(41) + 1).max(0) as u32;
         let y0 = (row.saturating_mul(41) + 1).max(0) as u32;
-        let x1 = (x0 + 40).min(tex.width);
-        let y1 = (y0 + 40).min(tex.height);
+        let x1 = (x0 + 40).min(w);
+        let y1 = (y0 + 40).min(h);
         if x1 > x0 && y1 > y0 {
             return tex.cut(x0..x1, y0..y1);
         }
-    } else if tex.width > 1 && tex.height > 1 {
-        return tex.cut(1..tex.width, 1..tex.height);
+    } else if w > 1 && h > 1 {
+        return tex.cut(1..w, 1..h);
     }
     tex.clone()
 }
@@ -1532,7 +1579,7 @@ fn button_icon(cache: &Mutex<ButtonIconCache>, specs: &HashMap<i32, ButtonIconSp
 fn status_icons(raw_textures: &mut HashMap<String, Rgba>) -> HashMap<usize, image::Handle> {
     let mut status_icons = HashMap::new();
     for i in 0..50 {
-        if let Some((stem, uv)) = crate::screens::status_box::icon_cell_spec(i) {
+        if let Some((stem, uv)) = crate::hud::status_box::icon_cell_spec(i) {
             if !raw_textures.contains_key(stem) {
                 if let Ok(img) = theme::texture(stem) {
                     raw_textures.insert(stem.to_owned(), img);
@@ -1548,6 +1595,11 @@ fn status_icons(raw_textures: &mut HashMap<String, Rgba>) -> HashMap<usize, imag
     }
 
     status_icons
+}
+
+// EEUIBUpgrade::UpdateCost draws the border at three times the face opacity.
+fn upgrade_border(face: Color) -> Color {
+    Color { a: (face.a * 3.0).min(1.0), ..face }
 }
 
 impl StatusBarDetail {
@@ -1567,7 +1619,7 @@ impl StatusBarDetail {
         };
         let icon = self.icon_index.and_then(|i| icons.get(&i).cloned());
         let bar_text_size = (11.5 * scale_y).round().max(9.0);
-        HudStatusBar::new(frac, fill_color, track_color, Color::from_rgb8(140, 130, 100))
+        HudStatusBar::new(frac, fill_color, track_color, upgrade_border(track_color))
             .icon(icon)
             .show_backdrop(false)
             .values(self.value_top.clone(), self.value_bottom.clone(), font, bar_text_size, text_color)
@@ -1594,6 +1646,32 @@ pub struct Assets {
 }
 
 impl Assets {
+    fn button_sprite(&self, index: u32, cut: &SpriteCut, rect: Rectangle, scale: f32) -> Option<image::Handle> {
+        let source = self.sprites.get(cut)?;
+        if !matches!(index, CTL_LARGE_CIV_BUILDER_ALERT | CTL_LARGE_SCEN_BRIEFING_ALERT) {
+            return Some(source.clone());
+        }
+        let image::Handle::Rgba { width, height, pixels, .. } = source else { return Some(source.clone()) };
+        let (w, h) = (*width, *height);
+        let [l, t, r, b] = cut.uv;
+        if w <= l.abs_diff(r) || h <= t.abs_diff(b) {
+            return Some(source.clone());
+        }
+        // Match SpriteButton's snapped physical bounds, including high-DPI backing buffers.
+        let extent = |start: f32, len: f32| (((start + len) * scale).round() - (start * scale).round()).max(1.) as u32;
+        let size = [extent(rect.x, rect.width).min(w), extent(rect.y, rect.height).min(h)];
+        if size == [w, h] {
+            return Some(source.clone());
+        }
+        let mut cache = self.button_cache.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((_, handle)) = cache.alerts.get(&source.id()).filter(|(s, _)| *s == size) {
+            return Some(handle.clone());
+        }
+        let handle = filter_alert([w, h], pixels, size);
+        cache.alerts.insert(source.id(), (size, handle.clone()));
+        Some(handle)
+    }
+
     /// Multiply the database sprite's RGB by the player's colour and retain its alpha.
     fn network_icon(&self, slot: u32, source: image::Handle, rgb: [f32; 3]) -> image::Handle {
         let image::Handle::Rgba { width, height, pixels, .. } = &source else { return source };
@@ -1697,7 +1775,7 @@ impl Assets {
                     pixels.extend_from_slice(&c);
                 }
             }
-            Rgba { width: w, height: h, pixels }.handle()
+            Rgba { width: w, height: h, pixels, scale: 1 }.handle()
         };
 
         let stone = make_solid(16, 16, [132, 128, 118, 255]);
@@ -1769,9 +1847,9 @@ pub enum Message {
 /// Actions dispatched back to the game on the UI thread.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    /// Dispatch a `screens::main_game` event (`EE_SCREENS_MG_*`).
+    /// Dispatch a `hud::main_game` event (`EE_SCREENS_MG_*`).
     MainGameEvent(u32),
-    /// Dispatch a `screens::main_game_options` event (`EE_SCREENS_GO_*`).
+    /// Dispatch a `menu::main_game_options` event (`EE_SCREENS_GO_*`).
     OptionsEvent(u32),
     /// Invoke the action or research slot with the modifiers captured by the HUD.
     Command { control: u32, right_button: bool, shift: bool },
@@ -1907,7 +1985,7 @@ pub(crate) fn model_button(slot: u32) -> bool {
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
 pub(crate) fn is_lag_icon(slot: u32) -> bool {
-    let first = crate::screens::main_form::EE_SCREENS_MF_CTL_LAG_LAST as u32;
+    let first = crate::hud::main_form::EE_SCREENS_MF_CTL_LAG_LAST;
     (first..first + 8).contains(&slot)
 }
 
@@ -2195,6 +2273,7 @@ impl HudScreen {
         let text_clips: Vec<Rectangle> =
             self.snapshot.text_clip_rects.iter().map(|&r| frac_to_rect(r, viewport)).collect();
         let controls_start = items.len();
+        let mut command_keys = Vec::new();
         for live_ctl in self.controls() {
             let Some(&def_i) = self.ctl_by_index.get(&live_ctl.index) else { continue };
             let def = &self.assets.db.controls[def_i];
@@ -2255,14 +2334,17 @@ impl HudScreen {
                         let p = live_ctl.attr_icons.1.and_then(|i| self.assets.status_icons.get(&i)).cloned();
                         (n, p)
                     } else {
-                        (
-                            faces.normal.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
-                            faces.pressed.as_ref().and_then(|c| self.assets.sprites.get(c)).cloned(),
-                        )
+                        let sprite = |c: &SpriteCut| {
+                            self.assets.button_sprite(live_ctl.index, c, rect, self.fonts.render_scale())
+                        };
+                        (faces.normal.as_ref().and_then(sprite), faces.pressed.as_ref().and_then(sprite))
                     };
                     let underlay = live_ctl.button_icon_id.and_then(|id| self.assets.button_icon(id));
                     let key = probe_key_for_control(live_ctl.index);
-                    let backdrop = if live_ctl.attr_icons.0.is_some() { None } else { def.backdrop.map(rgba_color) };
+                    let backdrop = def
+                        .backdrop
+                        .map(rgba_color)
+                        .filter(|_| live_ctl.attr_icons.0.is_none() || live_ctl.upgrade_available);
                     let ctl_index = live_ctl.index;
                     let mut btn = SpriteButton::new(key)
                         .face_opacity(self.button_opacity(live_ctl))
@@ -2274,6 +2356,9 @@ impl HudScreen {
                         .disabled(live_ctl.disabled)
                         .allow_cancel(live_ctl.queue_count > 0)
                         .on_click(move |click| Message::ControlClicked(ctl_index, click));
+                    if let Some(face) = backdrop.filter(|_| live_ctl.upgrade_available) {
+                        btn = btn.border(upgrade_border(face), def.border_width);
+                    }
                     if live_ctl.queue_count > 0 {
                         btn = btn.count_label(format!("{}", live_ctl.queue_count), font, text_size);
                     }
@@ -2284,18 +2369,25 @@ impl HudScreen {
                     if ctl_font.shadow {
                         btn = btn.text_shadow(Some(ee_iced::shadow_offset_logical(self.fonts.render_scale())));
                     }
+                    // The portrait's progress bar and cancel buttons can appear between
+                    // the next command's press and release. Keep the pressed slot by id.
+                    if let Some(slot) = super::hud_model::command_slot(FORM_MAIN_GAME, ctl_index) {
+                        command_keys.push((slot, items.len()));
+                    }
                     items.push((rect, btn.into()));
                 }
                 ControlRole::StatusBar => {
                     let track_color = def.backdrop.map(rgba_color).unwrap_or(Color::from_rgba8(28, 28, 28, 0.8));
                     if let Some(d) = &live_ctl.status_detail {
-                        let mut bar = d.widget(
-                            &self.assets.status_icons,
-                            self.assets.font_regular,
-                            scale_y,
-                            track_color,
-                            text_color,
-                        );
+                        let mut bar = d
+                            .widget(
+                                &self.assets.status_icons,
+                                self.assets.font_regular,
+                                scale_y,
+                                track_color,
+                                text_color,
+                            )
+                            .show_backdrop(live_ctl.upgrade_available);
                         if !text_clips.is_empty() {
                             bar = bar.clip_text_outside(text_clips.clone());
                         }
@@ -2440,10 +2532,13 @@ impl HudScreen {
                         };
                         let start = if line.name.is_empty() { 0.0 } else { measure(&line.name, true) + 5.0 };
                         let name = Rectangle { width: start.min(rect.width), ..rect };
+                        // the backdrop as wide as the toolkit measures the text; the text clipped by the line only:
+                        // its shaping (kerning, fractional advances) can come out a few pixels wider than that
+                        // measure, and its last letters fell off the backdrop's edge
+                        let line_rest = Rectangle { x: rect.x + name.width, width: rect.width - name.width, ..rect };
                         let body = Rectangle {
-                            x: rect.x + name.width,
-                            width: (rect.width - name.width).min(measure(&line.text, ctl_font.bold) + 1.0),
-                            ..rect
+                            width: line_rest.width.min(measure(&line.text, ctl_font.bold) + 1.0),
+                            ..line_rest
                         };
                         let bg = def.backdrop.map(rgba_color);
                         if name.width > 0.0 {
@@ -2460,6 +2555,18 @@ impl HudScreen {
                             items.push((name, label.into()));
                         }
                         if body.width > 0.0 {
+                            if bg.is_some() {
+                                let backdrop = ClippedLabel::new(
+                                    "",
+                                    font,
+                                    text_size,
+                                    text_color,
+                                    TextAlign::Left.to_iced(),
+                                    Vec::new(),
+                                )
+                                .background(bg);
+                                items.push((body, backdrop.into()));
+                            }
                             let label = ClippedLabel::new(
                                 &line.text,
                                 font,
@@ -2467,9 +2574,8 @@ impl HudScreen {
                                 text_color,
                                 TextAlign::Left.to_iced(),
                                 text_clips.clone(),
-                            )
-                            .background(bg);
-                            items.push((body, label.into()));
+                            );
+                            items.push((line_rest, label.into()));
                         }
                         continue;
                     }
@@ -2477,14 +2583,18 @@ impl HudScreen {
                     if content.is_empty() {
                         continue;
                     }
-                    let bg_opt = if live_ctl.index == CTL_HELP_INFO {
-                        Some(Color::from_rgba8(0, 0, 0, 0.78))
+                    let is_help = live_ctl.index == CTL_HELP_INFO;
+                    let bg_opt = if is_help {
+                        // The strip can cover the portraits of a large selection. A layer draws its quads under its
+                        // pictures, so the backdrop needs a layer of its own.
+                        items.push((rect, LayeredQuad::new(Color::from_rgba8(0, 0, 0, 0.78)).into()));
+                        None
                     } else {
                         def.backdrop.map(rgba_color)
                     };
                     let border_w = def.border_width;
                     let pad_x = if def.align == TextAlign::Left { 4.0 } else { 0.0 };
-                    if !text_clips.is_empty() {
+                    if is_help || !text_clips.is_empty() {
                         let mut cl = ClippedLabel::new(
                             content,
                             font,
@@ -2534,7 +2644,7 @@ impl HudScreen {
             }
         }
 
-        FixedCanvas::with_layer_split(items, controls_start).into()
+        FixedCanvas::with_layer_split(items, controls_start).keyed(command_keys).into()
     }
 }
 

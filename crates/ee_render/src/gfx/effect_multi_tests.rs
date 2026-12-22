@@ -4,6 +4,7 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
 use crate::gfx::effect_state::EffectFile;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
@@ -20,11 +21,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.calls.push("base".into());
         0
     }
@@ -45,7 +46,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -97,8 +97,7 @@ impl EffectFile for NoFile {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, Vec<String>) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, no other reference during the call
-    let res = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let res = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (res, x.calls)
 }
 
@@ -151,8 +150,14 @@ fn the_multi_effect_loads_and_saves_only_the_base() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MULTI_EFFECT);
     for base in [0, 5] {
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, base, &mut r, &mut NoFile, 0, 268, &mut h), base);
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, base, &mut r, &mut NoFile, 0, 268, &mut h), base);
+        assert_eq!(
+            effect3d_file(EeGfxEffect3DOp::Load, base, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h),
+            base
+        );
+        assert_eq!(
+            effect3d_file(EeGfxEffect3DOp::Save, base, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h),
+            base
+        );
     }
     assert!(h.calls.is_empty());
 }

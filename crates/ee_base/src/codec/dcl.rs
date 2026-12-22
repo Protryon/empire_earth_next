@@ -8,18 +8,50 @@
 
 use crate::codec::dcl_tables::*;
 
-/// Results (the values the original library and `UDataCompression` use).
-pub(crate) const PK_OK: u32 = 0;
-pub(crate) const PK_BAD_DICTIONARY: u32 = 1;
-pub(crate) const PK_BAD_MODE: u32 = 2;
-pub(crate) const PK_BAD_DATA: u32 = 3;
-pub(crate) const PK_ABORT: u32 = 4;
+/// Why a stream is refused.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DclError {
+    /// Not a dictionary of 1024, 2048 or 4096 bytes.
+    BadDictionary,
+    /// Neither binary nor ASCII literals.
+    BadMode,
+    /// Too short to be a stream.
+    BadData,
+    /// The input ended before the end code.
+    Abort,
+}
+
+impl DclError {
+    /// The original library's number.
+    #[cfg(test)]
+    pub(crate) const fn code(self) -> u32 {
+        match self {
+            Self::BadDictionary => 1,
+            Self::BadMode => 2,
+            Self::BadData => 3,
+            Self::Abort => 4,
+        }
+    }
+}
+
+impl std::fmt::Display for DclError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::BadDictionary => "an invalid dictionary size",
+            Self::BadMode => "an invalid literal mode",
+            Self::BadData => "too short for a compressed stream",
+            Self::Abort => "the compressed stream ends early",
+        })
+    }
+}
+
+impl std::error::Error for DclError {}
 
 pub(crate) const PK_BINARY: u32 = 0;
 pub(crate) const PK_ASCII: u32 = 1;
 
 const PK_MIN_COPY: u32 = 2;
-const PK_MAX_COPY: u32 = 518;
+pub(crate) const PK_MAX_COPY: u32 = 518;
 const PK_END_LENGTH: u32 = 519;
 
 const HISTORY: u32 = 0x1000;
@@ -234,15 +266,15 @@ impl Imploder<'_> {
 /// Compresses `input` (`mode` = `PK_BINARY` or `PK_ASCII`, `dict` = 1024, 2048 or 4096). `write` receives the stream in
 /// 0x800-byte pieces, the rest at the end. The dictionary size is checked before the mode, and nothing is written on
 /// failure (as the original library).
-pub fn implode(input: &[u8], mode: u32, dict: u32, write: &mut dyn FnMut(&[u8])) -> u32 {
+pub fn implode(input: &[u8], mode: u32, dict: u32, write: &mut dyn FnMut(&[u8])) -> Result<(), DclError> {
     let dict_bits = match dict {
         0x400 => 4,
         0x800 => 5,
         0x1000 => 6,
-        _ => return PK_BAD_DICTIONARY,
+        _ => return Err(DclError::BadDictionary),
     };
     if mode != PK_BINARY && mode != PK_ASCII {
-        return PK_BAD_MODE;
+        return Err(DclError::BadMode);
     }
     let mut imploder = Imploder {
         input,
@@ -263,7 +295,7 @@ pub fn implode(input: &[u8], mode: u32, dict: u32, write: &mut dyn FnMut(&[u8]))
     imploder.out.push(mode as u8);
     imploder.out.push(dict_bits as u8);
     imploder.compress();
-    PK_OK
+    Ok(())
 }
 
 const LONG_LITERAL: u16 = 0xffff;
@@ -409,9 +441,9 @@ impl Exploder<'_> {
         (self.write)(&self.window[WINDOW_HISTORY..WINDOW_HISTORY + count]);
     }
 
-    /// Decodes tokens up to the end code: `PK_OK`, or `PK_ABORT` when the input ends first.
-    fn expand(&mut self) -> u32 {
-        let mut result = PK_ABORT;
+    /// Decodes tokens up to the end code: `Ok`, or [`DclError::Abort`] when the input ends first.
+    fn expand(&mut self) -> Result<(), DclError> {
+        let mut result = Err(DclError::Abort);
         self.out_pos = WINDOW_HISTORY;
         loop {
             let flag = self.peek(1);
@@ -429,7 +461,7 @@ impl Exploder<'_> {
                     break;
                 };
                 if length == PK_END_LENGTH {
-                    result = PK_OK;
+                    result = Ok(());
                     break;
                 }
                 let Some(distance) = self.read_distance(length) else {
@@ -453,20 +485,20 @@ impl Exploder<'_> {
 }
 
 /// Decompresses a DCL stream. `write` receives the output in 0x1000-byte pieces and the rest at the end, also after an
-/// abort. Behaviour kept from the original library: input of at most 4 bytes is `PK_BAD_DATA` (the first read); the
-/// dictionary byte is checked before the mode; input that ends before the end code is `PK_ABORT` (except inside the
+/// abort. Behaviour kept from the original library: input of at most 4 bytes is [`DclError::BadData`] (the first read); the
+/// dictionary byte is checked before the mode; input that ends before the end code is [`DclError::Abort`] (except inside the
 /// end code's last extra bits); a copy may reach back before the first output byte into zeroes.
-pub fn explode(input: &[u8], write: &mut dyn FnMut(&[u8])) -> u32 {
+pub fn explode(input: &[u8], write: &mut dyn FnMut(&[u8])) -> Result<(), DclError> {
     if input.len() <= 4 {
-        return PK_BAD_DATA;
+        return Err(DclError::BadData);
     }
     let mode = u32::from(input[0]);
     let dict_bits = u32::from(input[1]);
     if !(4..=6).contains(&dict_bits) {
-        return PK_BAD_DICTIONARY;
+        return Err(DclError::BadDictionary);
     }
     if mode != PK_BINARY && mode != PK_ASCII {
-        return PK_BAD_MODE;
+        return Err(DclError::BadMode);
     }
     let mut exploder = Exploder {
         input,
@@ -496,11 +528,11 @@ mod tests {
 
     fn pack(input: &[u8], mode: u32, dict: u32) -> Vec<u8> {
         let mut out = Vec::new();
-        assert_eq!(implode(input, mode, dict, &mut |p: &[u8]| out.extend_from_slice(p)), PK_OK);
+        assert_eq!(implode(input, mode, dict, &mut |p: &[u8]| out.extend_from_slice(p)), Ok(()));
         out
     }
 
-    fn unpack(input: &[u8]) -> (u32, Vec<u8>) {
+    fn unpack(input: &[u8]) -> (Result<(), DclError>, Vec<u8>) {
         let mut out = Vec::new();
         let result = explode(input, &mut |p: &[u8]| out.extend_from_slice(p));
         (result, out)
@@ -519,7 +551,7 @@ mod tests {
             for dict in [0x400, 0x800, 0x1000] {
                 let z = pack(&data, mode, dict);
                 let (result, back) = unpack(&z);
-                assert_eq!(result, PK_OK);
+                assert_eq!(result, Ok(()));
                 assert_eq!(back, data);
                 assert!(z.len() < data.len());
             }
@@ -532,20 +564,20 @@ mod tests {
         let z = pack(b"", PK_BINARY, 0x1000);
         assert_eq!(z.len(), 4);
         let (result, _) = unpack(&z);
-        assert_eq!(result, PK_BAD_DATA);
+        assert_eq!(result, Err(DclError::BadData));
     }
 
     #[test]
     fn bad_arguments() {
         let mut calls = 0;
-        assert_eq!(implode(b"x", PK_BINARY, 0x300, &mut |_| calls += 1), PK_BAD_DICTIONARY);
+        assert_eq!(implode(b"x", PK_BINARY, 0x300, &mut |_| calls += 1), Err(DclError::BadDictionary));
         // the dictionary is checked first
-        assert_eq!(implode(b"x", 9, 0x300, &mut |_| calls += 1), PK_BAD_DICTIONARY);
-        assert_eq!(implode(b"x", 9, 0x400, &mut |_| calls += 1), PK_BAD_MODE);
+        assert_eq!(implode(b"x", 9, 0x300, &mut |_| calls += 1), Err(DclError::BadDictionary));
+        assert_eq!(implode(b"x", 9, 0x400, &mut |_| calls += 1), Err(DclError::BadMode));
         assert_eq!(calls, 0);
-        assert_eq!(unpack(&[0, 9, 0, 0, 0]).0, PK_BAD_DICTIONARY);
-        assert_eq!(unpack(&[9, 5, 0, 0, 0]).0, PK_BAD_MODE);
-        assert_eq!(unpack(&[1, 2, 3]).0, PK_BAD_DATA);
+        assert_eq!(unpack(&[0, 9, 0, 0, 0]).0, Err(DclError::BadDictionary));
+        assert_eq!(unpack(&[9, 5, 0, 0, 0]).0, Err(DclError::BadMode));
+        assert_eq!(unpack(&[1, 2, 3]).0, Err(DclError::BadData));
     }
 
     #[test]
@@ -553,7 +585,7 @@ mod tests {
         let data = b"hello hello hello hello world, hello again";
         let z = pack(data, PK_BINARY, 0x1000);
         let (result, out) = unpack(&z[..z.len() - 3]);
-        assert_eq!(result, PK_ABORT);
+        assert_eq!(result, Err(DclError::Abort));
         assert!(data.starts_with(&out) && !out.is_empty());
     }
 
@@ -562,7 +594,7 @@ mod tests {
         let data = vec![7u8; 20_000];
         let z = pack(&data, PK_BINARY, 0x400);
         let mut sizes = Vec::new();
-        assert_eq!(explode(&z, &mut |p: &[u8]| sizes.push(p.len())), PK_OK);
+        assert_eq!(explode(&z, &mut |p: &[u8]| sizes.push(p.len())), Ok(()));
         assert!(sizes[..sizes.len() - 1].iter().all(|&s| s == 0x1000), "{sizes:?}");
         assert_eq!(sizes.iter().sum::<usize>(), 20_000);
     }
@@ -572,6 +604,6 @@ mod tests {
         // a long repeating pattern forces many slides; every copy must still be right
         let data: Vec<u8> = (0..200_000u32).map(|i| (i / 5) as u8).collect();
         let z = pack(&data, PK_BINARY, 0x1000);
-        assert_eq!(unpack(&z), (PK_OK, data));
+        assert_eq!(unpack(&z), (Ok(()), data));
     }
 }

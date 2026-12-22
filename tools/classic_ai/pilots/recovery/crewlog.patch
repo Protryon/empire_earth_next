@@ -1,0 +1,35 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -379,14 +379,21 @@
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
+ local function repair_buildings(view, memory)
++    local civ, tx, ty = M.state(memory), R.town(view)
++    local previous, pending = civ.unstarted or {}, {}
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+         local u = R.unit(id)
+         if u ~= nil and u.hp_max ~= nil and u.hp_max > 0 and u.hp * 10 < u.hp_max * 8 and u.type ~= C.farm
+             and u.type ~= C.robotic_farm and not u.pending and (u.built or true) then
++            if not u.built and u.hp == 1 and view.epoch >= 2 and not memory.t.deathmatch
++                and tx and R.d2(tx, ty, u.x, u.y) > 24 * 24 then
++                pending[u.id] = previous[u.id] or view.time
++            end
+             damaged[#damaged + 1] = u
+         end
+     end
++    civ.unstarted = pending
+     if #damaged == 0 then
+         return
+     end
+@@ -409,6 +416,10 @@
+             end
+         end
+         if best ~= nil then
++            if pending[b.id] then
++                print(string.format("classic_lua site.help id=%d type=%s x=%d y=%d worker=%d wx=%d wy=%d ms=%d", b.id, b.type, b.x, b.y,
++                    best.id, best.x, best.y, view.time - pending[b.id]))
++            end
+             table.remove(workers, bk)
+             ai.repair({best.id}, b.id)
+         end

@@ -13,6 +13,23 @@ pub struct Frame {
 pub(crate) struct Dialog {
     pub(crate) frame: Frame,
     timer: Option<Timer>,
+    completion: Option<Completion>,
+}
+
+type Worker = std::sync::Weak<crate::physics::EePhysicsObject>;
+
+#[derive(Clone, Debug)]
+struct Completion {
+    key: usize,
+    worker: Worker,
+}
+
+impl Eq for Completion {}
+
+impl PartialEq for Completion {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && self.worker.ptr_eq(&other.worker)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +50,11 @@ struct Layout {
 }
 
 impl Dialog {
+    fn select(&mut self, key: usize, worker: Worker) {
+        self.timer = None;
+        self.completion = Some(Completion { key, worker });
+    }
+
     fn begin(&mut self, now: u64, lines: Vec<String>, layout: Layout, delays: (u32, u32)) {
         let (duration, end_delay) = delays;
         let Layout { height, border, line_height } = layout;
@@ -83,7 +105,7 @@ use crate::iced_ui::{
     mailbox::mailbox,
     toolkit_text::{ControlFont, FontCache, FontScale},
 };
-use ee_base::plat_core::time::PlatTimeMilliseconds64 as now_ms;
+use ee_base::plat_core::time::milliseconds64 as now_ms;
 
 fn control() -> Option<(crate::iced_ui::hud::ControlDef, [f32; 4])> {
     // The main form checks presence first, loading the same layout used by iced.
@@ -123,23 +145,46 @@ pub(crate) fn set_paused(pause: bool) {
     mailbox(|m| m.hud.dialog.pause(now_ms(), pause));
 }
 
+/// Bind the UI queue entry before the form can dismiss it, even when its
+/// layout has no scrolling control. Replacing it cancels the old timer.
+#[cfg(not(test))]
+pub(crate) fn select(key: usize, worker: Worker) {
+    mailbox(|m| m.hud.dialog.select(key, worker));
+}
+
+#[cfg(not(test))]
+pub(crate) fn dismiss() -> u32 {
+    finish(mailbox(|m| m.hud.dialog.completion.clone()))
+}
+
 pub(crate) fn stop() {
-    if mailbox(|m| m.hud.dialog.stop()) {
-        finish();
-    }
+    finish(mailbox(|m| {
+        let dialog = &mut m.hud.dialog;
+        dialog.stop().then(|| dialog.completion.clone()).flatten()
+    }));
 }
 
 #[cfg(not(test))]
 pub(crate) fn pump() {
-    if mailbox(|m| m.hud.dialog.advance(now_ms())) {
-        finish();
-    }
+    finish(mailbox(|m| {
+        let dialog = &mut m.hud.dialog;
+        dialog.advance(now_ms()).then(|| dialog.completion.clone()).flatten()
+    }));
 }
 
-/// Retail trigger 1012 (event 143) posts the next message to physics. Release the mailbox first.
-fn finish() {
+/// Capture identity with the timer and release the mailbox before posting.
+fn finish(completion: Option<Completion>) -> u32 {
     #[cfg(not(test))]
-    crate::screens::cpp_direct::sc_mg_show_dialog();
+    {
+        let Some(Completion { key, worker }) = completion else { return 0 };
+        let Some(worker) = worker.upgrade() else { return 0 };
+        crate::physics::Physics::from_worker(worker).post_dialog_completion(key)
+    }
+    #[cfg(test)]
+    {
+        let _ = completion;
+        0
+    }
 }
 
 #[cfg(test)]
@@ -175,6 +220,23 @@ mod tests {
         assert!(!d.advance(26199));
         assert_eq!(d.frame.offset, 21);
         assert!(d.advance(26200));
+    }
+
+    #[test]
+    fn a_replacement_without_scrolling_cannot_inherit_the_previous_timer() {
+        let mut d = Dialog::default();
+        let worker = std::sync::Arc::<crate::physics::EePhysicsObject>::default();
+        d.select(8, std::sync::Arc::downgrade(&worker));
+        d.begin(0, vec![], PAGE, (100, 0));
+        let dismissal = d.completion.clone().unwrap();
+        d.select(9, Worker::new());
+        assert_eq!(dismissal.key, 8);
+        assert_eq!(d.completion.as_ref().unwrap().key, 9);
+        assert!(std::sync::Arc::ptr_eq(&dismissal.worker.upgrade().unwrap(), &worker));
+        drop(worker);
+        assert!(dismissal.worker.upgrade().is_none());
+        assert!(!d.advance(200));
+        assert!(!d.stop());
     }
 
     #[test]

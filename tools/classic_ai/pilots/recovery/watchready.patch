@@ -1,0 +1,65 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -595,6 +595,53 @@
+     return n
+ end
+
++-- A missing metal can open the Bronze reserve to a Temple before
++-- the land requests later in this pass. Check for an idle producer.
++local function waiting_defender(view, memory, um, e, k, room, temple)
++    if view.epoch ~= 2 or memory.t.deathmatch or memory.t.island or memory.t.planets
++        or not memory.t.personality.claim_needed or not memory.civ or not memory.civ.advancing then return false end
++    if temple.class ~= "priest" and temple.class ~= "prophet" and temple.class ~= "emissary" then return false end
++    local share, saved = M.reserve_share(view, memory)
++    if share ~= 1000 or not saved then return false end
++    local lists = R.state(memory).lists
++    if not ((#lists.iron == 0 and (saved.iron or 0) > view.stock.iron)
++        or (#lists.gold == 0 and (saved.gold or 0) > view.stock.gold)) then return false end
++    if room == 1 and temple.n > 1 then return false end
++    local price = M.cost(temple.class)
++    local n = temple.n <= room and temple.n or 1
++    if not M.can_afford(view, memory, price, n, temple.class) then
++        if n == 1 or not M.can_afford(view, memory, price, 1, temple.class) then return false end
++        n = 1
++    end
++    local draw = false
++    for _, r in ipairs(RES) do
++        local cost = (price[r] or 0) * n
++        if cost > 0 and view.stock[r] - cost < (saved[r] or 0) then draw = true end
++    end
++    if not draw or #M.producers(view, temple.class, true) == 0 then return false end
++    for i = e, view.epoch + 1 do
++        local list = um.req[i]
++        for j = i == e and k + 1 or 1, #list do
++            local q = list[j]
++            if q.n > 0 and R.class_of(q.class).category == "soldier" and M.is_military_class(q.class) then
++                local t = M.class_tech(view, q.class)
++                if t and t.producible and not t.obsolete and (room > 1 or q.n == 1)
++                    and M.can_afford(view, memory, M.cost(q.class), 1, q.class) then
++                    for _, b in ipairs(M.producers(view, q.class, true)) do
++                        local u = ai.unit(b.id)
++                        if u and u.queue == 0 then
++                            print(string.format("classic_lua reserve.ready temple=%s n=%d soldier=%s count=%d building=%d room=%d",
++                                temple.class, n, q.class, q.n, b.id, room))
++                            return false
++                        end
++                    end
++                end
++            end
++        end
++    end
++    return false
++end
++
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+ -- requests of each epoch to the current one while there is room
+ function M.update(view, memory)
+@@ -640,7 +687,7 @@
+                 and view.time < (civ.garrison_t or 0) + 30000
+             if t == nil or t.obsolete or q.n == 0 then
+                 table.remove(list, k)
+-            elseif hold then
++            elseif hold or waiting_defender(view, memory, um, e, k, room, q) then
+                 k = k + 1
+             else
+                 local cost = M.cost(q.class)

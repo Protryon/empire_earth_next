@@ -365,6 +365,7 @@ fn option_rows() -> Vec<Row> {
         flag("game_options", "allow_custom_civs", o_bool!(mAllowCustomCivs)),
         flag("game_options", "lock_teams", o_bool!(mLockTeams)),
         flag("game_options", "lock_speed", o_bool!(mLockSpeed)),
+        flag("game_options", "lock_difficulty", o_bool!(mLockDifficulty)),
         flag("game_options", "cheat_codes", o_bool!(mCheatCodes)),
         flag("game_options", "victory_allowed", o_bool!(mVictory)),
     ]
@@ -669,14 +670,13 @@ pub fn write(cfg: &mut dyn Config, strings: &mut dyn Strings, rec: &Records, gam
 /// `kErrorNotFound`: UConfig's failed read or write.
 pub const EE_APP_SETTINGS_ERROR_NOT_FOUND: i32 = 3;
 
-/// The last game options' defaults (`EEDefaultSettings`, the original's literals; the map type "Continental" is the
-/// C++'s).
+/// The last game options' defaults, used until a player's preferences have been saved.
 pub fn last_options_default(o: &mut EeAppOptionsFields, epochs: i32) {
     o.mMapSize = 1;
     o.mResources = 0;
     o.mEpochStart = 0;
     o.mEpochEnd = epochs.wrapping_sub(1);
-    o.mUnitLimit = 500;
+    o.mUnitLimit = crate::app::game_options::DEFAULT_UNIT_LIMIT;
     o.mWondersForVictory = 3;
     o.mVariant = 2;
     o.mDifficulty = 1;
@@ -686,6 +686,7 @@ pub fn last_options_default(o: &mut EeAppOptionsFields, epochs: i32) {
     o.mAllowCustomCivs = true;
     o.mLockTeams = false;
     o.mLockSpeed = false;
+    o.mLockDifficulty = false;
     o.mCheatCodes = true;
     o.mVictory = true;
 }

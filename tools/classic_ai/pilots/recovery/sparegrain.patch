@@ -1,0 +1,16 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -609,5 +609,13 @@
+     if log then
+         print(string.format("classic_lua granary.wait id=%d at=%d,%d hp=%d age=%d danger=%s enemy=%s",
+             id, b.x, b.y, b.hp, age, tostring(danger), tostring(enemy)))
++    end
++    if b.hp ~= 1 or age < 180000 or wait.second or not (danger or enemy)
++        or view.stock.wood < 2 * (U().cost(C.granary).wood or 0) then return end
++    local request = B().queue(view, memory, C.granary, true, false)
++    if request then
++        wait.second = true
++        rm.granary_more_t = view.time
++        print(string.format("classic_lua granary.second id=%d age=%d", id, age))
+     end
+ end

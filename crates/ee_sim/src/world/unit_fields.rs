@@ -5,13 +5,8 @@
 //! names, types (`c_long`/`c_ulong` are the C++ `long`/`unsigned long` on every data model) and order, so no reader
 //! changed; `RTSUnit` stays the first base at offset 0 of every unit object.
 //!
-//! The unit store (ee_sim::units::store) and the views (view.rs) read these records directly: a store record holds the addresses of its object's
-//! records ([`crate::units::store::EeUnitRecord`]'s `rts_fields`, `unit_fields`, `complex_fields`) and every read of the
-//! store refreshes the mirrored values from them ([`crate::units::store::StoreCtx::get`]), where the C++ used to report each
-//! write through a holder.
-//!
-//! The records' `bool`s are read by the store as bytes (a byte other than 0 or 1, as a hand-edited save can leave
-//! through `FSFile::Read(bool&)`, is a valid C++ `bool` read but not a valid Rust one).
+//! These records are the only copy of a unit's state. Every reader, the views (view.rs) and the unit store
+//! (ee_sim::units::store) included, goes to them.
 
 #![allow(non_snake_case)]
 
@@ -50,7 +45,7 @@ pub struct EeUnitsRtsUnitFields {
     pub mIsValid: bool,
     /// New (port): RTSUnit 0, EEUnit 1, EEComplexUnit 2 (ee/EEUnitKind.h; ee_sim::units::kinds' `EE_OBJECT_*`)
     pub mObjectKind: EeUnitsObjectKind,
-    /// New (port): its record is in the unit store (ee/EEUnitStore.h)
+    /// New (port): it has an entry in the unit store (ee_sim::units::store)
     pub mInUnitStore: bool,
 }
 
@@ -69,7 +64,7 @@ pub struct EeUnitsUnitFields {
     pub mHitPoints: i32,
     /// what a resource has left (saved)
     pub mResourceAmount: i32,
-    /// +0x2c (the unit store reads it: EEUnitStore.h)
+    /// +0x2c
     pub mUnitClass: Option<ClassId>,
     /// +0x30: the complex unit this unit belongs to (`Some(self_id)` for a complex unit, `None` for a plain `EEUnit`)
     pub mComplexUnit: Option<UnitId>,
@@ -302,46 +297,27 @@ pub struct EeUnitsWheel {
     pub angle: f32,
 }
 
-/// Resolves an `Option<BehaviorId>` to its `EeDataUnitBehaviorFields` pointer (null if `None` or out of range).
-pub fn behavior_ptr(id: Option<BehaviorId>) -> *const ee_data::tables::EeDataUnitBehaviorFields {
-    match id {
-        Some(b) => ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, b.index()).cast(),
-        None => std::ptr::null(),
-    }
+/// Resolve the behavior against the data installed in the unit's world.
+pub fn behavior_fields(
+    world: &crate::World,
+    id: Option<BehaviorId>,
+) -> Option<ee_data::tables::EeDataUnitBehaviorFields> {
+    world.data.behavior(id?.index())
 }
 
-/// Resolves an `Option<BehaviorId>` to its [`EeDataUnitBehaviorFields`] entry.
-pub fn behavior_fields(id: Option<BehaviorId>) -> Option<ee_data::tables::EeDataUnitBehaviorFields> {
-    ee_data::tables::unit_behavior(id?.index())
+/// The source table's identity for capture and legacy handle comparisons.
+pub fn behavior_handle(world: &crate::World, id: Option<BehaviorId>) -> u64 {
+    id.map_or(0, |id| world.data.behavior_handle(id.index()) as u64)
 }
 
-/// Resolves an `Option<BehaviorId>` to its legacy `u64` pointer handle (0 if `None` or out of range).
-pub fn behavior_handle(id: Option<BehaviorId>) -> u64 {
-    behavior_ptr(id) as usize as u64
+/// Match by source identity, including two missing rows comparing equal.
+pub fn behavior_matches(world: &crate::World, id: Option<BehaviorId>, index: usize) -> bool {
+    behavior_handle(world, id) == world.data.behavior_handle(index) as u64
 }
 
-/// Resolves a table index into `Option<BehaviorId>`, returning `None` if `UnitBehaviors` has no entry at `index`.
-pub fn behavior_id_from_index(index: usize) -> Option<BehaviorId> {
-    if !ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, index).is_null() {
-        BehaviorId::from_index(index)
-    } else {
-        None
-    }
-}
-
-/// Resolves a legacy `EEUnitBehavior*` pointer handle back to `Option<BehaviorId>`.
-pub fn behavior_id_from_handle(handle: u64) -> Option<BehaviorId> {
-    if handle == 0 {
-        return None;
-    }
-    let target = handle as usize;
-    let count = ee_data::tables::ee_data_list_count(ee_data::tables::EeDataList::UnitBehaviors);
-    for i in 0..count {
-        if ee_data::tables::ee_data_list_get(ee_data::tables::EeDataList::UnitBehaviors, i) as usize == target {
-            return BehaviorId::from_index(i);
-        }
-    }
-    None
+/// Only a populated slot representable in the saved unit record has an id.
+pub fn behavior_id_from_index(world: &crate::World, index: usize) -> Option<BehaviorId> {
+    BehaviorId::from_index(index).filter(|_| world.data.behavior_handle(index) != 0)
 }
 
 /// A tile as two C++ `long`s (`EEComplexUnit::mCollisionTile`; the layout of a `U2DPoint<long>`).
@@ -388,68 +364,38 @@ const _: fn() = || {
     assert_send::<crate::world::unit::Unit>();
 };
 
-/// The C++ classes the records' pointer members point to: opaque to Rust, written `class X` in the generated
-/// header (rust/cbindgen.toml's renames; they are excluded, so no `struct X;` is emitted: MSVC's mangling follows
-/// the tag of a class's last declaration).
-pub struct EeCxxUnitClass {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxComplexUnit {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitClassUpgrade {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxOrbital {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxWheel {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxActiveGroup {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitAction {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitGoal {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxRtsUnit {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxRtsUnitLink {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnit {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxHerd {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitBehavior {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxSoundInstance {
-    _opaque: [u8; 0],
-}
-/// the player record's (ee_sim units player_objects.rs)
-pub struct EeCxxGroup {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxSelectedGroup {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxComputerPlayer {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxUnitSet {
-    _opaque: [u8; 0],
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn behavior_ids_resolve_only_in_the_supplied_world_and_preserve_source_handles() {
+        use ee_data::tables::{EeDataUnitBehaviorFields, SimulationData};
+
+        let make = |handle, can_flee| {
+            let mut data = SimulationData::default();
+            data.behaviors.resize(4, None);
+            data.behaviors[1] = Some((handle, EeDataUnitBehaviorFields { mCanFlee: can_flee, ..Default::default() }));
+            let mut world = crate::World::new();
+            world.install_data(data.into());
+            world
+        };
+        let first = make(0x1000, true);
+        let other = make(0x2000, false);
+        let id = behavior_id_from_index(&first, 1);
+        assert_eq!(id, Some(BehaviorId::new(1)));
+        assert!(behavior_fields(&first, id).unwrap().mCanFlee);
+        assert!(!behavior_fields(&other, id).unwrap().mCanFlee);
+        assert_eq!(behavior_handle(&first, id), 0x1000);
+        assert_eq!(behavior_handle(&other, id), 0x2000);
+        assert_eq!(other.data.behavior_index(0x1000), None);
+        assert_eq!(first.data.behavior_index(0x1000), Some(1));
+        assert_eq!(behavior_id_from_index(&first, 2), None);
+        assert_eq!(behavior_id_from_index(&first, 4), None);
+        assert!(behavior_matches(&first, None, 2));
+        // The capture scan kept the last match, even for an empty table row.
+        assert_eq!(first.data.behavior_index(0), Some(3));
+    }
 
     #[test]
     fn the_pointer_members_default_to_null() {

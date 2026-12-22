@@ -1,0 +1,39 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1331,4 +1331,12 @@
+         end
+     end
++    if view.epoch >= 2 and not memory.t.deathmatch and #slots > 0 then
++        local selected = U.fit_group(view, memory, list, held, slots)
++        if #selected ~= #slots then
++            print(string.format("classic_lua relief.plan kind=%d slots=%d kept=%d", kind, #slots, #selected))
++            count = count - #slots + #selected
++            slots = selected
++        end
++    end
+     return {count = count, held = held, slots = slots, strength = strength, sea_k = sea_k, air_k = air_k}
+ end
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -663,4 +663,21 @@
+ end
+
++function M.fit_group(view, memory, list, held, slots)
++    local room, waiting = recruit_budget(view, memory)
++    local used, selected = {}, {}
++    for _, u in ipairs(held) do used[u.id] = true end
++    for _, u in ipairs(list) do
++        if not used[u.id] then waiting[u.type] = (waiting[u.type] or 0) + 1 end
++    end
++    for _, c in ipairs(slots) do
++        if (waiting[c] or 0) > 0 then
++            selected[#selected + 1] = c
++            waiting[c] = waiting[c] - 1
++        elseif fit_order(room, c, 1) > 0 then
++            selected[#selected + 1] = c
++        end
++    end
++    return selected
++end
+
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);

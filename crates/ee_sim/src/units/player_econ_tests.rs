@@ -52,13 +52,13 @@ struct Econ {
 }
 
 impl EconHost for Econ {
-    fn enter_decision(&mut self) -> bool {
+    fn enter_decision(&mut self, _: &crate::World) -> bool {
         self.session.enter()
     }
-    fn leave_decision(&mut self) {
+    fn leave_decision(&mut self, _: &crate::World) {
         self.session.leave();
     }
-    fn capturing(&mut self) -> bool {
+    fn capturing(&mut self, _: &crate::World) -> bool {
         self.on && self.session.on_tick_thread()
     }
     fn commit(&mut self, record: &[i32]) {
@@ -71,23 +71,11 @@ impl EconHost for Econ {
             node as i32 - 1000
         }
     }
-    fn class_type(&mut self, class: u64) -> u32 {
-        class as u32 * 2
-    }
-    fn unit_max_hit_points(&mut self, _: u64) -> u32 {
-        200
-    }
-    fn unit_technology(&mut self, _: u64) -> i32 {
-        7
-    }
-    fn unit_type(&mut self, unit: u64) -> u32 {
-        unit as u32 + 1
-    }
-    fn reason_text(&mut self, _: &mut EeUWideStringObj, _: Option<Rejection>) -> i32 {
+    fn reason_text(&mut self, _: &mut ByteText, _: Option<Rejection>) -> i32 {
         12
     }
-    fn player_record(&mut self) -> (i32, [i32; 5], i32) {
-        (3, [1, 2, 3, 4, 5], 9)
+    fn player_record(&mut self, payment: Option<u64>, _sim_world: &crate::World) -> Balance {
+        Balance { player: 3, caps: [1, 2, 3, 4, 5], population: 9, technology: payment.map(|node| self.node_id(node)) }
     }
 }
 
@@ -108,71 +96,123 @@ fn with_player(f: impl FnOnce(&mut Player<Host>)) {
 
 #[test]
 fn the_outermost_decision_on_the_ticks_thread_records_its_fields() {
+    let sim_world = &mut crate::World::new();
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        assert!((Economy { p, e: &mut e }).can_afford(1005, (4, 1)));
+        assert!((Economy { p, e: &mut e }).can_afford(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1005,
+            (4, 1),
+            sim_world
+        ));
         assert_eq!(e.records, vec![vec![2, 3, 5, 4, 1, 1, -1, 1, 2, 3, 4, 5, 9]]);
         // the hero count asks player_units.rs
-        assert_eq!(Economy { p, e: &mut e }.heroes(true, false), 42);
+        assert_eq!(Economy { p, e: &mut e }.heroes(true, false, sim_world), 42);
         assert_eq!(e.records[1], vec![21, 3, 1, 0, 42, -1, 1, 2, 3, 4, 5, 9]);
     });
 }
 
 #[test]
 fn a_nested_decision_and_an_idle_capture_record_nothing() {
+    let sim_world = &mut crate::World::new();
     with_player(|p| {
         let mut e = Econ::default();
         e.session.note_tick();
-        Economy { p, e: &mut e }.total_population(false, false);
+        Economy { p, e: &mut e }.total_population(false, false, sim_world);
         assert!(e.records.is_empty());
         e.on = true;
         {
-            let outer = Decision::new(&mut e);
+            let outer = Decision::new(&mut e, sim_world);
             for _ in 0..2 {
-                Economy { p, e: outer.host }.total_population(false, false);
+                Economy { p, e: outer.host }.total_population(false, false, sim_world);
             }
+            assert!(outer.host.records.is_empty());
+            outer.finish(Trace::Repair, &[], 0, sim_world);
         }
-        assert!(e.records.is_empty());
-        Economy { p, e: &mut e }.total_population(false, false);
         assert_eq!(e.records.len(), 1);
+        Economy { p, e: &mut e }.total_population(false, false, sim_world);
+        assert_eq!(e.records.len(), 2);
     });
 }
 
 #[test]
 fn another_thread_does_not_record() {
+    let sim_world = &mut crate::World::new();
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         std::thread::scope(|scope| {
             scope.spawn(|| e.session.note_tick()).join().unwrap();
         });
-        Economy { p, e: &mut e }.total_population(false, false);
+        Economy { p, e: &mut e }.total_population(false, false, sim_world);
         assert!(e.records.is_empty());
     });
 }
 
 #[test]
-fn repair_scales_by_the_hit_points_and_a_classless_payment_records_minus_one() {
+fn repair_uses_the_other_units_class_price_scaled_by_the_damaged_units_health() {
+    let sim_world = &mut crate::World::new();
+    use crate::units::player::{refs_of, with_ref};
+    let mut w = crate::World::new();
+    let tech = w.tech_mut();
+    let tree = tech.new_tree();
+    let epoch = tech.new_node(true);
+    let data = tech.new_data();
+    tech.fields_mut(epoch).mTree = Some(tree);
+    tech.fields_mut(epoch).mData = Some(data);
+    tech.tree_fields_mut(tree).epochs_mut().push(epoch);
+    let data = tech.data_mut(data).unwrap();
+    data.fields.mID = 0;
+    data.fields.mCosts = [0, 0, 90, 0, 0, 0, 0];
+    data.classes.costs.push((9, [0, 0, 10, 0, 0, 0, 0]));
+    let [damaged, other] = [6, 9].map(|ty| {
+        let id = crate::ids::ClassId::new(ty);
+        let mut class = crate::world::unit_class::UnitClass::new();
+        class.fields.mUnitType = ty as u32;
+        class.fields.mTechnology = 0;
+        w.unit_classes_mut().insert(id, class);
+        let mut unit = Box::new(crate::world::Unit::new(false));
+        unit.unit.mUnitClass = Some(id);
+        let mut stats = crate::world::UnitClassUpgrade::new(Some(id));
+        stats.fields.mMaxHitPoints = if ty == 6 { 200 } else { 20 };
+        unit.unit.mStats = crate::ids::StatsHandle::from_u64(w.register_upgrade(stats));
+        w.units_mut().insert(unit, false).1
+    });
+    let mut pl = Box::new(crate::world::Player::new());
+    pl.objects.mTechnologies = Some(tree);
+    pl.saved.mResourceCaps[2] = 5;
+    let player = w.register_unplaced_player(pl);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(w));
+    let refs = refs_of(&owner, player).unwrap();
+    with_ref(&refs, |p| {
+        let mut e = Econ { on: true, ..Default::default() };
+        e.session.note_tick();
+        assert!((Economy { p, e: &mut e }).can_repair((damaged, other), 100, sim_world));
+        assert!(!(Economy { p, e: &mut e }).can_repair((damaged, other), 200, sim_world));
+        assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
+        assert_eq!(&e.records[1][..6], &[18, 3, 6, 9, 200, 0]);
+    });
+}
+
+#[test]
+fn a_classless_payment_records_minus_one() {
+    let sim_world = &mut crate::World::new();
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        // 100 of 200 hit points at a cost of 10 each: affordable
-        assert!((Economy { p, e: &mut e }).can_repair((5, 8), 100));
-        assert_eq!(&e.records[0][..6], &[18, 3, 6, 9, 100, 1]);
-        assert!(p.h.calls.contains(&"node"));
-        let calls = p.h.calls.len();
-        Economy { p, e: &mut e }.pay_improvement(0, 3);
-        assert_eq!(&e.records[1][..5], &[7, 3, -1, 3, 0]);
-        assert_eq!(p.h.calls.len(), calls, "no class: nothing paid");
+        Economy { p, e: &mut e }.pay_improvement(None, 3, sim_world);
+        assert_eq!(&e.records[0][..5], &[7, 3, -1, 3, 0]);
+        assert!(p.h.calls.is_empty(), "no class: nothing paid");
     });
 }
 
 #[test]
 fn the_reason_text_is_measured_for_the_three_text_decisions() {
+    let sim_world = &mut crate::World::new();
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut EeUWideStringObj::null()));
+        Economy { p, e: &mut e }.can_improve(1, 2, Some(&mut ByteText::new()), sim_world);
         let r = &e.records[0];
         assert_eq!(r[2..5], [1, 2, 1]);
         assert_eq!(r[6], 12);
@@ -180,51 +220,98 @@ fn the_reason_text_is_measured_for_the_three_text_decisions() {
 }
 
 #[test]
+fn a_decision_retains_its_recording_when_the_player_changes_worlds() {
+    use std::sync::Arc;
+
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let slot = crate::ids::PlayerId::new(1).unwrap();
+    let player = Box::new(crate::world::Player::new());
+    assert!(player.recording().is_none());
+    let handle = first.register_unplaced_player(player);
+    let owner = first.player_by_handle(handle).unwrap().recording().unwrap().clone();
+    assert!(Arc::ptr_eq(&owner, &first.shared.recording));
+    first.install_player_from_handle(slot, handle);
+    assert!(Arc::ptr_eq(&owner, first.player(slot).unwrap().recording().unwrap()));
+    second.set_player(slot, first.take_player(slot).unwrap());
+    let next = second.player(slot).unwrap().recording().unwrap();
+    assert!(Arc::ptr_eq(next, &second.shared.recording));
+    assert!(!Arc::ptr_eq(next, &owner));
+}
+
+#[test]
 fn recordings_on_one_thread_have_independent_tick_and_decision_ownership() {
+    let sim_world = &mut crate::World::new();
     with_player(|p| {
         let mut first = Econ { on: true, ..Default::default() };
         let mut second = Econ { on: true, ..Default::default() };
         first.session.note_tick();
-        let scope = Decision::new(&mut first);
-        Economy { p, e: &mut second }.heroes(false, false);
+        let scope = Decision::new(&mut first, sim_world);
+        Economy { p, e: &mut second }.heroes(false, false, sim_world);
         assert!(second.records.is_empty());
         second.session.note_tick();
-        Economy { p, e: &mut second }.heroes(false, false);
+        Economy { p, e: &mut second }.heroes(false, false, sim_world);
         assert_eq!(second.records.len(), 1);
-        Economy { p, e: scope.host }.heroes(false, false);
+        Economy { p, e: scope.host }.heroes(false, false, sim_world);
         assert!(scope.host.records.is_empty());
     });
 }
 
 #[test]
-fn overlapping_threads_own_separate_outer_scopes_and_only_the_latest_tick_records() {
-    let mut e = Econ { on: true, ..Default::default() };
-    e.session.note_tick();
-    let outer = Decision::new(&mut e);
-    std::thread::scope(|scope| {
-        let host = &mut *outer.host;
-        scope
-            .spawn(move || {
-                host.session.note_tick();
-                with_player(|p| {
-                    Economy { p, e: host }.heroes(false, false);
-                });
-            })
-            .join()
-            .unwrap();
-    });
-    assert_eq!(outer.host.records.len(), 1);
-    outer.record(Trace::Population, &[0, 0], 42, None);
-    assert_eq!(e.records.len(), 1);
-}
-
-#[test]
 fn a_refund_captures_the_exact_fraction_after_crediting_all_five_resources() {
+    let sim_world = &mut crate::World::new();
     with_player(|p| {
         let mut e = Econ { on: true, ..Default::default() };
         e.session.note_tick();
-        Economy { p, e: &mut e }.refund(1005, -1, 0.75);
+        Economy { p, e: &mut e }.refund(
+            &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new())),
+            1005,
+            -1,
+            0.75,
+            sim_world,
+        );
         assert_eq!(p.h.calls.iter().filter(|&&c| c == "add").count(), 5);
         assert_eq!(e.records, [vec![8, 3, 5, -1, 0x3f400000, 0, -1, 1, 2, 3, 4, 5, 9]]);
+    });
+}
+
+#[test]
+fn payment_receipts_use_the_installed_stock_and_the_live_node_id() {
+    let mut world = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new_computer());
+    p.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
+    p.saved.mResourceCaps = [99, 98, 5, 4, 3, 2, 1];
+    p.saved.mPopulationCount = 15;
+    let handle = world.register_unplaced_player(p);
+    let node = world.tech_mut().new_node(true);
+    let data = world.tech_mut().new_data();
+    world.tech_mut().fields_mut(node).mData = Some(data);
+    world.tech_mut().data_mut(data).unwrap().fields.mID = 37;
+    assert_eq!(
+        crate::units::player::AffordQuote { node: 0, unit_class: 8, count: 1 }.read(&world, handle),
+        (-1, false)
+    );
+    let participant = DecisionContext.read(&world, handle);
+    assert!(participant.computer);
+    assert!(participant.recording.is_none());
+    let pending = Receipt(Some(node.to_raw())).read(&world, handle);
+    assert_eq!((pending.technology, pending.caps), (Some(37), [0; 5]));
+    world.install_player_from_handle(crate::ids::PlayerId::new(1).unwrap(), handle);
+    world.tech_mut().data_mut(data).unwrap().fields.mID = 58;
+    let paid = Receipt(Some(node.to_raw())).read(&world, handle);
+    assert_eq!((paid.technology, paid.caps, paid.population), (Some(58), [5, 4, 3, 2, 1], 15));
+    assert_eq!(Receipt(Some(0)).read(&world, handle).technology, Some(-1));
+    assert_eq!(Receipt(None).read(&world, handle).technology, None);
+}
+
+#[test]
+fn a_missing_payment_still_records_the_null_technology_sentinel() {
+    let sim_world = &mut crate::World::new();
+    with_player(|p| {
+        let mut e = Econ { on: true, ..Default::default() };
+        e.session.note_tick();
+        Economy { p, e: &mut e }.pay(0, 2, 0.5, sim_world);
+        assert!(p.h.calls.is_empty());
+        assert_eq!(e.records, [vec![6, 3, -1, 2, 0x3f000000, 0, -1, 1, 2, 3, 4, 5, 9]]);
     });
 }

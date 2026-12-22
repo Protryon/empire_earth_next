@@ -39,7 +39,7 @@ pub(super) fn release(id: usize) {
 }
 
 fn text(bytes: &[u8]) -> Vec<u8> {
-    bytes.split(|&byte| byte == 0).next().unwrap_or_default().to_vec()
+    ee_base::ustring::until_nul(bytes).to_vec()
 }
 
 impl EeNeRecordObj {
@@ -72,11 +72,11 @@ impl Drop for EeNeRecordObj {
 }
 
 /// Build an engine record from a received packet or the remaining part of a tick.
-pub fn build(data: &[u8]) -> usize {
+pub fn build(data: &[u8], recording: Option<&ee_sim::app::capture::Recording>) -> usize {
     let Some(&t) = data.get(1) else { return 0 };
     let class = ee_netmsg_ne_type(t).class_id;
+    // The type byte is the sender's: a type that names no message is dropped, not a fault in this process.
     if class == u32::MAX {
-        verify_at(false, 227, c"\"Undefined message type\" == NULL");
         return 0;
     }
     let Ok(imported) = ee_sim::netmsg::ffi::try_import(class, data) else { return 0 };
@@ -99,10 +99,15 @@ pub fn build(data: &[u8]) -> usize {
                     if rest.len() < 4 {
                         return 0;
                     }
-                    if !matches!(rest[1],0x20..=0x3c|0x41..=0xfd) {
+                    if !nemsg::is_defined(rest[1]) {
                         break;
                     }
-                    let input = nemsg::convert_memory(rest);
+                    // Only the host makes ticks and only a client answers them: neither is ever an input. Each level
+                    // would copy all that is inside it.
+                    if carries_inputs(rest[1]) {
+                        return 0;
+                    }
+                    let input = nemsg::convert_memory(rest, recording);
                     if input == 0 {
                         return 0;
                     }
@@ -115,6 +120,12 @@ pub fn build(data: &[u8]) -> usize {
         }
     }
     RECORDS.insert(r)
+}
+
+/// Whether a message is a list of other messages: the communications tick and its response.
+fn carries_inputs(t: u8) -> bool {
+    matches!(t, 0x20..=0x3c)
+        && (0..ee_netmsg_ne_type(t).wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS)
 }
 
 pub fn new_filled(message_type: u8, values: &[i64], strings: &[&[u8]]) -> usize {
@@ -133,8 +144,8 @@ pub fn input_at(record: usize, index: usize) -> usize {
 /// `kErrorOK`, `kErrorBadPath`, `kErrorBeyondEnd`.
 const OK: i32 = 0;
 /// (round 8 had 0x10 and 6, kErrorNotReadable and kErrorBusy: tests/net's ne_message_test golden has the original's)
-const BAD_PATH: i32 = ee_base::lle_enums::ESError::kErrorBadPath as i32;
-const BEYOND_END: i32 = ee_base::lle_enums::ESError::kErrorBeyondEnd as i32;
+const BAD_PATH: i32 = ee_base::lle_enums::ErrorCode::BadPath as i32;
+const BEYOND_END: i32 = ee_base::lle_enums::ErrorCode::BeyondEnd as i32;
 
 /// The verifies' file (the original's `__FILE__`).
 #[cfg(not(test))]
@@ -315,7 +326,7 @@ mod tests {
         let request = new_filled(0x22, &[1, 0xfeed_beef], &[b"v1", &name]);
         drop(name);
         assert!(is_engine_handle(request));
-        let copy = build(&nemsg::export_msg_bytes(request));
+        let copy = build(&nemsg::export_msg_bytes(request), None);
         let version = string(request, 1);
         nemsg::release(request);
         assert_ne!(request, copy);
@@ -380,7 +391,7 @@ mod tests {
                 r.strings[0] = b"version".to_vec();
                 r.strings[1] = b"player".to_vec();
             });
-            if (0..ty.wire_fields).any(|i| field(t, i).kind == EE_NETMSG_NE_FIELD_INPUTS) {
+            if carries_inputs(t) {
                 assert_eq!(add_player_input(m, new_filled(0x22, &[1, 42], &[b"one", b"two"])), OK);
             }
             let wire = nemsg::export_msg_bytes(m);
@@ -388,9 +399,9 @@ mod tests {
             assert_eq!(&wire[..4], &[0, t, 3, 4]);
             nemsg::release(m);
             for len in 0..wire.len() {
-                assert_eq!(build(&wire[..len]), 0, "type {t:#x} length {len}");
+                assert_eq!(build(&wire[..len], None), 0, "type {t:#x} length {len}");
             }
-            let copy = build(&wire);
+            let copy = build(&wire, None);
             assert_ne!(copy, 0);
             assert_eq!(nemsg::export_msg_bytes(copy), wire, "type {t:#x}");
             nemsg::release(copy);
@@ -400,16 +411,53 @@ mod tests {
     }
 
     #[test]
+    fn a_received_type_that_names_no_message_is_dropped() {
+        for kind in 0..=u8::MAX {
+            let message = nemsg::convert_memory(&[0, kind, 0, 0], None);
+            if message != 0 {
+                assert!(nemsg::is_defined(kind), "type {kind:#x}");
+                nemsg::release(message);
+            }
+        }
+        // one unassigned type in each factory's range
+        for kind in [0x2c, 0xc2] {
+            assert!(!nemsg::is_defined(kind), "type {kind:#x}");
+            assert_eq!(nemsg::convert_memory(&[0, kind], None), 0);
+        }
+    }
+
+    #[test]
     fn unknown_input_preserves_the_preceding_inputs_only() {
+        // outside both factories' ranges, and unassigned inside each
+        for unknown in [0xfe, 0x2c, 0xc2] {
+            keeps_the_input_before(unknown);
+        }
+    }
+
+    #[test]
+    fn a_received_tick_inside_a_tick_is_refused() {
+        assert!((0..=u8::MAX).filter(|&t| carries_inputs(t)).eq([0x26, 0x27]));
+        for outer in [0x26, 0x27] {
+            for inner in [0x26, 0x27] {
+                let (tick, input) = (new_filled(outer, &[], &[]), new_filled(inner, &[], &[]));
+                assert_eq!(add_player_input(tick, input), OK);
+                let wire = nemsg::export_msg_bytes(tick);
+                nemsg::release(tick);
+                assert_eq!(build(&wire, None), 0, "{inner:#x} in {outer:#x}");
+            }
+        }
+    }
+
+    fn keeps_the_input_before(unknown: u8) {
         let tick = new_filled(0x26, &[], &[]);
         let mut wire = nemsg::export_msg_bytes(tick);
         nemsg::release(tick);
         *wire.last_mut().unwrap() = 3;
         let known = [0, 0x21, 0xff, 0xff];
         wire.extend_from_slice(&known);
-        wire.extend_from_slice(&[0, 0xfe, 0, 0]);
+        wire.extend_from_slice(&[0, unknown, 0, 0]);
         wire.extend_from_slice(&known);
-        let rebuilt = build(&wire);
+        let rebuilt = build(&wire, None);
         assert_ne!(rebuilt, 0);
         assert_eq!(input_count(rebuilt), 1);
         assert_eq!(nemsg::export_msg_bytes(input_at(rebuilt, 0)), known);

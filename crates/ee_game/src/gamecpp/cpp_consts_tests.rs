@@ -6,11 +6,10 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 /// The headers the C++ names come from.
-const HEADERS: [&str; 6] = [
+const HEADERS: [&str; 5] = [
     "crates/ee_sim/src/unit_ids.rs",
     "crates/ee_sim/src/game_ids.rs",
     "crates/ee_sim/src/tech_consts.rs",
-    "crates/ee_render/src/gestate.rs",
     "crates/ee_sim/src/tech_tree_ids.rs",
     "crates/ee_base/src/string_ids.rs",
 ];
@@ -32,10 +31,10 @@ fn c(name: &str) -> i64 {
                     _ => continue,
                 };
                 let v = match v.strip_prefix("0x") {
-                    Some(h) => i64::from_str_radix(h, 16),
-                    None => v.parse(),
+                    Some(h) => i64::from_str_radix(h, 16).ok(),
+                    None => v.parse().ok().or_else(|| ee_data::known::number_of_path(v)),
                 };
-                if let Ok(v) = v {
+                if let Some(v) = v {
                     t.entry(n.to_string()).or_insert(v);
                 }
             }
@@ -61,7 +60,6 @@ fn render_object_rs_constants() {
         ("kAreaEffectMorale", 2),
         ("kAreaEffectMoraleFromBuildings", 5),
         ("kAreaEffectMoraleFromMilitaryHeroes", 6),
-        ("kStageOpModulate", 2),
     ]);
     assert_eq!(ee_render::gfx::lighting::EeGfxLighting::DimUnit as i32, 10);
 }
@@ -84,8 +82,6 @@ fn effect_host_rs_constants() {
         ("kGoalUnloadTransport", 8),
         ("kGoalLoadGarrison", 12),
         ("kTechEpochAtomicWW2", 10),
-        ("kPixelFormatA8R8G8B8", 0),
-        ("kSurfaceSystemMemory", 4),
     ]);
 }
 
@@ -179,10 +175,6 @@ fn calamity_startup_and_cp_behavior_invariants() {
         ("IDS_EMPIRE_EARTH_ART_OF_CONQUEST_REQUIRES_SOUND", 5865),
         ("IDS_ERROR_CANT_RUN_16EA", 5866),
         ("kSoundHotKeyAlarm", 0x3c2),
-        ("kPixelFormatZPrefer16", 12),
     ]);
-    assert_eq!(
-        core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(),
-        core::mem::size_of::<ee_data::tables::EeDataCpBehavior>(),
-    );
+    assert_eq!(core::mem::size_of::<ee_sim::cp::init::EeCpBehavior>(), 56);
 }

@@ -2,7 +2,7 @@
 //! `EEWorld::mUpdateUnits` as a list of unit ids.
 //!
 //! Active list changes and save restoration write this order directly. The
-//! tick traverses it in reverse, resolving each address just before the step.
+//! tick traverses it in reverse, resolving each unit just before the step.
 //!
 //! Determinism: a `Vec` in the deque's order; nothing here draws, sorts or hashes.
 
@@ -43,6 +43,10 @@ impl UpdateOrder {
     pub fn reset(&mut self, ids: &[u32]) {
         self.ids.clear();
         self.ids.extend_from_slice(ids);
+    }
+
+    pub(crate) fn take_ids(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.ids)
     }
 
     pub fn ids(&self) -> &[u32] {

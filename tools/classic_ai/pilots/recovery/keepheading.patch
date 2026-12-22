@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -414,7 +414,7 @@
+                     moving = moving + 1
+                     local turn = (c.tx - c.x) * (hx - c.x) + (c.ty - c.y) * (hy - c.y) < 0
+                     if turn then reversed = reversed + 1 end
+-                    keep = false
++                    keep = turn
+                 end
+                 if not keep then fresh[#fresh + 1] = c end
+             end

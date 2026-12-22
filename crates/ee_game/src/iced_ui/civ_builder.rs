@@ -2,7 +2,7 @@
 //! (form 15 `civbuilder_new_civilization_form`, form 16 `civbuilder_save_civilization_form`,
 //! form 17 `civbuilder_load_civilization_form`) in iced.
 //!
-//! All state changes are dispatched through `screens::civ_builder` and `screens::civ_whole`
+//! All state changes are dispatched through `civilization::civ_builder` and `civilization::civ_whole`
 //! (`Action::Event`, `Action::BuyUpgrade`, `Action::ReturnUpgrade`, `Action::SetEditText`,
 //! `Action::SelectFile`), never touching the simulation world directly. Layout coordinates follow
 //! `dbuicontrols.csv` and `dbuiback.csv`, expressed as fractions of the 1024 x 768 design canvas
@@ -21,14 +21,14 @@ use iced_widget::{button, column, container, image, row, text_input, Space, Stac
 use super::theme::{self, DESIGN};
 use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::civ_builder::{
+use crate::civilization::civ_builder::{
     EE_SCREENS_CB_ACCEPT_CHANGES, EE_SCREENS_CB_ACCEPT_CHANGE_NAME, EE_SCREENS_CB_ACCEPT_LOAD,
     EE_SCREENS_CB_ACCEPT_SAVE, EE_SCREENS_CB_CANCEL_CHANGES, EE_SCREENS_CB_CANCEL_LOAD, EE_SCREENS_CB_CANCEL_NAME,
     EE_SCREENS_CB_CANCEL_SAVE, EE_SCREENS_CB_DELETE, EE_SCREENS_CB_SAVE_NAME_SELECTED, EE_SCREENS_CB_SHOW_CHANGE_NAME,
     EE_SCREENS_CB_SHOW_LOAD, EE_SCREENS_CB_SHOW_SAVE,
 };
-use crate::screens::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
-use crate::screens::civ_whole::IDS_SPECIAL_POWERS;
+use crate::civilization::civ_list::{self, TOKEN_CATEGORY, TOKEN_NAME, TOKEN_POINTS, TOKEN_UPGRADE, TOKEN_VALUE};
+use crate::civilization::civ_whole::IDS_SPECIAL_POWERS;
 
 /// The help banner's delay (`dbuiforms.csv` civbuilder_main_form and its dialogs: `mHelpTextTimeDelay` 800).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(800);
@@ -1142,7 +1142,7 @@ pub enum Message {
     ScrollSet { list: ScrollList, offset: usize },
 }
 
-/// Actions returned to the UI thread for dispatch through `screens::civ_builder` / `screens::civ_whole`.
+/// Actions returned to the UI thread for dispatch through `civilization::civ_builder` / `civilization::civ_whole`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     Event(u32),
@@ -1171,13 +1171,21 @@ pub enum Action {
     },
 }
 
-/// Builds a single-image [`ButtonSkin`] from a 256 x 256 icon sheet row (`0..128` normal, `128..256` pressed).
+/// How much brighter a medallion is while the pointer is over it.
+pub(crate) const MEDALLION_HOVER_LIGHT: f32 = 1.5;
+
+/// Builds a single-image [`ButtonSkin`] from a 256 x 256 icon sheet row (`0..128` normal, `128..256` pressed). The
+/// medallions have no label and their sheets no focused frame, so the label's focus colour, the other menus' hover
+/// highlight, would show nothing: the normal frame lit ([`MEDALLION_HOVER_LIGHT`]) is their hover frame.
 fn icon_button_skin(sheet: &Rgba, row_y: u32) -> ButtonSkin {
     let normal_img = sheet.cut(0..128, row_y..row_y + 128);
     let pressed_img = sheet.cut(128..256, row_y..row_y + 128);
+    let lit_img = normal_img.brightened(MEDALLION_HOVER_LIGHT);
+    let whole = |img: &Rgba| ee_iced::skin::Slices::cut(img, 0..img.logical_width(), 0..img.logical_height());
     ButtonSkin {
-        normal: ee_iced::skin::Slices::cut(&normal_img, 0..normal_img.width, 0..normal_img.height),
-        pressed: ee_iced::skin::Slices::cut(&pressed_img, 0..pressed_img.width, 0..pressed_img.height),
+        normal: whole(&normal_img),
+        pressed: whole(&pressed_img),
+        hovered: Some(whole(&lit_img)),
         font: theme::sans(iced_core::font::Weight::Normal),
         text_size: 14.0,
         text_color: Color::WHITE,
@@ -1203,9 +1211,13 @@ pub struct Assets {
 
 impl Assets {
     /// The pictures the overlay uploads before the screen's first frame (the full-screen background: iced_wgpu
-    /// would upload it on a worker and draw nothing in its place for a few frames).
+    /// would upload it on a worker and draw nothing in its place for a few frames), and the medallions' hover
+    /// frames (so that a medallion does not blink out the first time the pointer comes over it).
     pub fn preload_images(&self) -> Vec<iced_core::image::Handle> {
-        vec![self.background.clone()]
+        let lit = [&self.load_skin, &self.save_skin, &self.accept_skin, &self.exit_skin]
+            .into_iter()
+            .filter_map(|skin| skin.hovered.as_ref().map(|frame| frame.middle.clone()));
+        std::iter::once(self.background.clone()).chain(lit).collect()
     }
 
     #[cfg(test)]
@@ -1224,14 +1236,14 @@ impl Assets {
                     ]);
                 }
             }
-            Rgba { width: 256, height: 256, pixels }
+            Rgba { width: 256, height: 256, pixels, scale: 1 }
         };
         let make_icon = |rgb: [u8; 3]| -> iced_core::image::Handle {
             let mut pixels = Vec::with_capacity(20 * 20 * 4);
             for _ in 0..400 {
                 pixels.extend_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
             }
-            Rgba { width: 20, height: 20, pixels }.handle()
+            Rgba { width: 20, height: 20, pixels, scale: 1 }.handle()
         };
         let sheet1 = make_sheet([160, 130, 70], [70, 140, 170]);
         let sheet2 = make_sheet([70, 170, 90], [170, 70, 70]);
@@ -1255,8 +1267,7 @@ impl Assets {
         let buttons_02 = theme::texture("civ buttons_02")?;
         let panel = theme::load_panel_skin()?;
         let controls = theme::texture(&theme::active_theme().ui_controls_texture)?;
-        let s = if controls.width >= 128 && controls.width.is_multiple_of(128) { controls.width / 128 } else { 1 };
-        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0 * s..x1 * s, y0 * s..y1 * s).handle();
+        let cell = |x0: u32, x1: u32, y0: u32, y1: u32| controls.cut(x0..x1, y0..y1).handle();
         Ok(Assets {
             background,
             load_skin: icon_button_skin(&buttons_01, 0),
@@ -1303,6 +1314,8 @@ pub struct CivBuilderScreen {
     help: Option<HelpTarget>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
     /// The four lists' first lines shown.
     scroll: ScrollOffsets,
     /// True while Form 15 (`DialogSnapshot::Name`) has its initial all-selected text (`UIEditBox` focus highlight).
@@ -1335,12 +1348,11 @@ fn placed<'a, R: UiRenderer + 'static>(text: Option<ee_iced::PlacedText>) -> Ele
 }
 
 impl CivBuilderScreen {
-    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
-    /// depends on it.
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered medallion whose help waits (the runtime's help delay).
@@ -1348,6 +1360,8 @@ impl CivBuilderScreen {
         self.help.map(|t| t as theme::HelpKey)
     }
 
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
     pub fn set_render_scale(&mut self, scale: f32) {
         self.fonts.set_render_scale(scale);
     }
@@ -1370,6 +1384,7 @@ impl CivBuilderScreen {
             snap,
             help: None,
             pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
             scroll,
             name_all_selected,
             fonts: FontCache::default(),
@@ -1600,14 +1615,14 @@ impl CivBuilderScreen {
                         Some(font) => {
                             let mut glyphs = Vec::new();
                             let base_y = 1.0 + font.ascent() as f32;
-                            // Match `screens::civ_list::INDENT` (7 spaces prepended before upgrade text).
+                            // Match `civilization::civ_list::INDENT` (7 spaces prepended before upgrade text).
                             let indent_x = 2.0 + font.measure("       ") as f32;
                             font.place(label, indent_x, base_y, &mut glyphs);
                             let name_el: Element<'_, Message, R> =
                                 clip_text(covering_rect, font.text(glyphs, Color::BLACK).into());
                             if show_points {
                                 let mut pt_glyphs = Vec::new();
-                                // Match `screens::civ_list::SPACER` (two trailing spaces right-aligned to `text.right + 1`).
+                                // Match `civilization::civ_list::SPACER` (two trailing spaces right-aligned to `text.right + 1`).
                                 let pw = font.measure(points) as f32;
                                 let spacer_w = font.measure("  ") as f32;
                                 let px = (text_w - pw - spacer_w).max(0.0).floor();
@@ -1990,16 +2005,11 @@ impl CivBuilderScreen {
             layers.push(theme::place(elem, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
 
-        // Control 20 (828): Tooltip banner
+        // Control 20 (828): the tool tip at the pointer (the form's mUseToolTips)
         if interactive {
-            if let Some(help) = HELP_DELAY.shown(self.help_text(), self.pointer_rest) {
-                layers.push(theme::place(
-                    theme::help_banner(help, sx, sy),
-                    0.0,
-                    750.0 * sy,
-                    Length::Shrink,
-                    Length::Shrink,
-                ));
+            let at = self.help_at.at(self.help_key());
+            if let (Some(help), Some(at)) = (HELP_DELAY.shown(self.help_text(), self.pointer_rest), at) {
+                layers.push(theme::help_popup(help, sx, sy, at));
             }
         }
     }

@@ -1,0 +1,12 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -838,4 +838,9 @@
+                 break
+             end
++            local site = u.target and R.unit(u.target)
++            print(string.format("classic_lua crew.stop worker=%d list=%s assigned=%d want=%d at=%d,%d action=%s kind=%s target=%d site=%s waiting=%d pressure=%d",
++                id, r, #rm.lists[r], rm.wanted[r], u.x, u.y, tostring(u.action), tostring(u.gathers),
++                u.target or 0, site and site.type or "-", u.waiting and 1 or 0,
++                rm.recover_until and view.time < rm.recover_until and 1 or 0))
+             ai.stop({id})
+             R.add_idle(rm, id)

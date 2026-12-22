@@ -1,9 +1,10 @@
 //! Compare live player lists, the unit chain, diplomacy and update order
-//! with the store. Emit USCK and stop on divergence.
+//! with the store. Emit USCK and report divergence.
 
-use crate::app::capture_record::{flush, Record};
+use crate::app::capture::Divergence;
+use crate::app::capture_record::Record;
 use crate::units::players::PlayerRecord;
-use crate::units::store::{EeUnitRecord, EeUnitStoreCheck};
+use crate::units::store::{EeUnitStoreCheck, Listing};
 use crate::units::us_fill::Roster;
 
 /// "USCK", as `EE_COMBAT_TAG` builds it (the first letter in the low byte)
@@ -48,18 +49,17 @@ struct OrderCheck {
 /// The world's objects and the store's checks.
 trait UsHost {
     fn roster(&mut self, slot: usize) -> Option<Roster>;
-    fn live_record(&mut self, unit: u64, list: Option<(u32, u64)>) -> (EeUnitRecord, u64);
+    /// A unit's id, the entry it should have and the next unit of its list.
+    fn listing(&mut self, unit: u64, list: Option<(u32, u64)>) -> Option<(u32, Listing, u64)>;
     fn chain_first(&mut self) -> u64;
     fn chain_entry(&mut self, unit: u64) -> (u32, [u32; 2], u64);
     fn update_order(&mut self) -> Vec<u32>;
-    /// Compare the listed records and collect the next group under the same borrow.
-    fn store_check(&mut self, objects: &[EeUnitRecord]) -> (EeUnitStoreCheck, Vec<u64>);
-    /// `ee_units_store_check_unlisted`
-    fn store_check_unlisted(&mut self, objects: &[EeUnitRecord], check: &mut EeUnitStoreCheck) -> u32;
-    /// `ee_units_store_check_on_map`
+    /// Compare the listed units and collect the next group under the same borrow.
+    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<u64>);
+    fn store_check_unlisted(&mut self, objects: &[Listing]) -> u32;
     fn store_check_on_map(&mut self, chain: &[(u32, u64)]) -> u32;
     /// Both store checksums in a single traversal.
-    fn store_checksum_flags(&mut self) -> (u64, u64);
+    fn store_checksum_flags(&mut self) -> [u32; 2];
     /// `ee_units_player_check`
     fn player_check(&mut self, players: &[(u64, PlayerRecord)]) -> u32;
     fn order_check(&mut self, ids: &[u32]) -> OrderCheck;
@@ -68,8 +68,8 @@ trait UsHost {
 /// The capture writer and the diagnostic clock may enter the simulation again.
 trait Output {
     fn tick(&mut self) -> u32;
-    fn stop(&mut self);
     /// the USCK record
+    fn begin(&self, tag: u32) -> Record;
     fn record(&mut self, r: &Record);
 }
 
@@ -87,25 +87,25 @@ fn inspect(h: &mut impl UsHost) -> Report {
         let Some(list) = h.roster(i) else { continue };
         players.push((list.player, PlayerRecord { id: list.owner, enemies: list.enemies }));
         let mut unit = list.first;
-        while unit != 0 {
-            let (record, next) = h.live_record(unit, Some((list.owner, list.player)));
-            objects.push(record);
+        while let Some((id, entry, next)) = h.listing(unit, Some((list.owner, list.player))) {
+            objects.push((id, entry));
             unit = next;
         }
     }
     let listed = objects.len() as u64;
     let (mut check, unlisted) = h.store_check(&objects);
-    // the unlisted units' records (the shots, a scenario's path points) against their objects; a difference counts
-    // like a field's (the compared count stays the listed units', so the USCK record is unchanged while there is none)
-    let records: Vec<EeUnitRecord> = unlisted.iter().map(|&u| h.live_record(u, None).0).collect();
-    let unlisted_bad = h.store_check_unlisted(&records, &mut check);
+    // the unlisted units' entries (the shots, a scenario's path points) against their objects; a difference counts
+    // like a listed unit's (the compared count stays the listed units', so the USCK record is unchanged while there is
+    // none)
+    let entries: Vec<Listing> = unlisted.iter().filter_map(|&u| Some(h.listing(u, None)?.1)).collect();
+    let unlisted_bad = h.store_check_unlisted(&entries);
     if unlisted_bad != 0 {
         eprintln!("EE-UNIT-STORE: {} of the {} unlisted units differ from the store", unlisted_bad, unlisted.len());
         check.mismatches = check.mismatches.wrapping_add(unlisted_bad);
     }
-    // the world's unit chain (the out-of-sync checksum's walk) against the records' on-the-map flags, and the
+    // the world's unit chain (the out-of-sync checksum's walk) against the entries of the units on the map, and the
     // checksum's flags 1 and 2 over it (EEComplexUnit::GetChecksum) against the store's sums; a mismatch counts like a
-    // field's
+    // listed unit's
     let mut chain = Vec::new();
     let mut flag1: u32 = 0;
     let mut flag2: u32 = 0;
@@ -118,8 +118,7 @@ fn inspect(h: &mut impl UsHost) -> Report {
         unit = next;
     }
     let off_map = h.store_check_on_map(&chain);
-    let (store1, store2) = h.store_checksum_flags();
-    let (store1, store2) = (store1 as u32, store2 as u32);
+    let [store1, store2] = h.store_checksum_flags();
     if off_map != 0 || store1 != flag1 || store2 != flag2 {
         eprintln!(
             "EE-UNIT-STORE: the unit chain ({} units) and the store's on-the-map records differ: {}; flag 1 {:08x} over \
@@ -157,7 +156,7 @@ fn inspect(h: &mut impl UsHost) -> Report {
 
 impl Report {
     /// Commit the capture before stopping on divergence. No World borrow crosses this boundary.
-    fn publish(self, h: &mut impl Output, at: u64) -> u64 {
+    fn publish(self, h: &mut impl Output, at: u64) -> Result<u64, Divergence> {
         let Self { listed, check, unrecorded } = self;
         if let Some(unrecorded) = unrecorded {
             let tick = h.tick();
@@ -166,20 +165,19 @@ impl Report {
                 unrecorded, at as u32, tick
             );
         }
-        let mut record = Record::new(USCK);
+        let mut record = h.begin(USCK);
         record.u32(at as u32);
         record.u32(check.compared);
         record.u32(check.mismatches);
         h.record(&record);
         if check.mismatches != 0 {
             eprintln!(
-                "EE-UNIT-STORE: {} of {} units differ from the store ({} records) at {}: first id 0x{:08x} field {}",
-                check.mismatches, check.compared, check.records, at as u32, check.first_id, check.first_field
+                "EE-UNIT-STORE: {} of {} units differ from the store ({} entries) at {}: first id 0x{:08x}",
+                check.mismatches, check.compared, check.records, at as u32, check.first_id
             );
-            flush();
-            h.stop();
+            return Err(Divergence::UnitStore);
         }
-        listed
+        Ok(listed)
     }
 }
 
@@ -187,8 +185,9 @@ impl UsHost for crate::World {
     fn roster(&mut self, slot: usize) -> Option<Roster> {
         self.player(crate::ids::PlayerId::from_index(slot)?).map(Roster::read)
     }
-    fn live_record(&mut self, unit: u64, list: Option<(u32, u64)>) -> (EeUnitRecord, u64) {
-        crate::units::us_fill::checked_record(self, unit, list)
+    fn listing(&mut self, unit: u64, list: Option<(u32, u64)>) -> Option<(u32, Listing, u64)> {
+        let (entry, next) = crate::units::us_fill::listing(self, unit, list)?;
+        Some((self.units().get(entry.unit)?.rts.mUnitID, entry, next))
     }
     fn chain_first(&mut self) -> u64 {
         crate::units::placement::first_in(self.units()) as u64
@@ -199,17 +198,17 @@ impl UsHost for crate::World {
     fn update_order(&mut self) -> Vec<u32> {
         crate::app::active_ffi::active_list_in(self, crate::app::active::StepList::Update)
     }
-    fn store_check(&mut self, objects: &[EeUnitRecord]) -> (EeUnitStoreCheck, Vec<u64>) {
-        self.with_unit_store_ctx(|s, _| (s.check(objects), s.unlisted_objects()))
+    fn store_check(&mut self, objects: &[(u32, Listing)]) -> (EeUnitStoreCheck, Vec<u64>) {
+        (self.unit_store.check(objects), self.unit_store.unlisted_objects())
     }
-    fn store_check_unlisted(&mut self, objects: &[EeUnitRecord], check: &mut EeUnitStoreCheck) -> u32 {
-        self.with_unit_store_ctx(|s, _| s.check_unlisted(objects, check))
+    fn store_check_unlisted(&mut self, objects: &[Listing]) -> u32 {
+        self.unit_store.check_unlisted(objects)
     }
     fn store_check_on_map(&mut self, chain: &[(u32, u64)]) -> u32 {
-        self.unit_store.check_on_map(chain)
+        self.unit_store.check_on_map(self.units(), chain)
     }
-    fn store_checksum_flags(&mut self) -> (u64, u64) {
-        self.with_unit_store_ctx(|s, _| s.checksums())
+    fn store_checksum_flags(&mut self) -> [u32; 2] {
+        self.listed_checksums()
     }
     fn player_check(&mut self, players: &[(u64, PlayerRecord)]) -> u32 {
         self.unit_players.check(players)
@@ -229,14 +228,17 @@ impl UsHost for crate::World {
 pub mod game {
     use super::*;
 
-    struct Capture;
+    struct Capture {
+        tick: u32,
+        recording: std::sync::Arc<crate::app::capture::Recording>,
+    }
 
     impl Output for Capture {
         fn tick(&mut self) -> u32 {
-            crate::units::rec::current_tick().number
+            self.tick
         }
-        fn stop(&mut self) {
-            std::process::exit(3)
+        fn begin(&self, tag: u32) -> Record {
+            Record::for_recording(tag, self.recording.clone())
         }
         fn record(&mut self, r: &Record) {
             r.commit();
@@ -245,15 +247,21 @@ pub mod game {
 
     /// At tick boundaries capture both checks. Input messages only need USCK,
     /// including messages whose numeric type happens to be zero.
-    pub fn check_store(at: u64, tick: Option<u32>) {
-        let (report, view) = crate::world::game_hooks::with_world_mut(|world| {
-            let report = inspect(world);
-            let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
-            (report, view)
-        });
-        report.publish(&mut Capture, at);
-        if let Some(record) = view {
-            record.commit();
+    pub fn check_store(
+        world: &mut crate::World,
+        at: u64,
+        tick: Option<u32>,
+    ) -> impl FnOnce() -> Result<(), Divergence> {
+        let report = inspect(world);
+        let view = tick.and_then(|ticks| crate::world::check::tick_record(world, ticks));
+        let observed = report.unrecorded.map_or(0, |_| world.shared.recording.unit_step.sample());
+        let mut capture = Capture { tick: observed, recording: world.shared.recording.clone() };
+        move || {
+            report.publish(&mut capture, at)?;
+            if let Some(record) = view {
+                record.commit();
+            }
+            Ok(())
         }
     }
 }

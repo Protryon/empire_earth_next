@@ -41,6 +41,17 @@ const NE_PAUSE_GAME: u8 = 0x33;
 const NE_COMMUNICATIONS_TICK: u8 = 0x26;
 const NE_SERVER_IS_ALIVE: u8 = 0x3a;
 
+/// One field appended to each of two lobby messages after the C++ capture.
+/// Supply its default to the live factory without drawing extra random bytes.
+/// The rest of the C++ sweep shares the same generator, including NMCU and NMNE.
+pub fn lobby_extension(message_type: u8) -> &'static [u8] {
+    match message_type {
+        0xa9 => &[0],       // Full game options, difficulty unlocked
+        0x5b => &[0xff; 4], // Full player information, inherit the game difficulty
+        _ => &[],
+    }
+}
+
 /// The payloads in order, each with its kind
 pub struct Sweep {
     random: u32,
@@ -279,7 +290,9 @@ impl Sweep {
                             let mut data = self.header(message_type, p);
                             self.pattern(&mut data, row.prefix - 4, p);
                             self.string(&mut data, length, p & 1);
-                            self.pattern(&mut data, row.suffix, p);
+                            let extension = lobby_extension(message_type);
+                            self.pattern(&mut data, row.suffix - extension.len() as u32, p);
+                            data.extend_from_slice(extension);
                             self.game(data);
                         }
                     }
@@ -360,6 +373,26 @@ mod tests {
         let mut w = Vec::new();
         s.string(&mut w, 3, 0);
         assert_eq!(w, vec![5, 0, 0, 0, b'E', b'm', b'p', 0, 0]);
+    }
+
+    #[test]
+    fn lobby_extensions_leave_the_original_string_suffix_lengths_intact() {
+        let mut sweep = Sweep::default();
+        sweep.run();
+        for (ty, original_suffix) in [(0xa9, 0), (0x5b, 23)] {
+            let prefix = ee_netmsg_sweep_shape(ty).prefix as usize;
+            let extension = lobby_extension(ty);
+            let mut count = 0;
+            for (kind, bytes) in &sweep.items {
+                if *kind != EE_NETMSG_SWEEP_ITEM_GAME || bytes[1] != ty {
+                    continue;
+                }
+                let string = u32::from_le_bytes(bytes[prefix..prefix + 4].try_into().unwrap()) as usize;
+                assert_eq!(&bytes[prefix + 4 + string + original_suffix..], extension);
+                count += 1;
+            }
+            assert_eq!(count, 9 * STRING_LENGTHS.len());
+        }
     }
 
     #[test]

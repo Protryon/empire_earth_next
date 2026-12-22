@@ -1,0 +1,51 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -301,6 +301,10 @@
+             if u ~= nil then
+                 if u.category == "building" then
+                     cp.building_damaged = true
++                    if view.epoch >= 2 and not memory.t.deathmatch then
++                        cp.repair_hits = cp.repair_hits or {}
++                        cp.repair_hits[e.unit] = view.time
++                    end
+                 elseif u.category == "citizen" or u.category == "boat" then
+                     cp.citizen_damaged = true
+                 end
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -379,11 +379,14 @@
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
+ local function repair_buildings(view, memory)
++    -- Each repair pass is at least 31 seconds apart.
++    local hits = memory.cp.repair_hits
++    memory.cp.repair_hits = nil
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+         local u = R.unit(id)
+         if u ~= nil and u.hp_max ~= nil and u.hp_max > 0 and u.hp * 10 < u.hp_max * 8 and u.type ~= C.farm
+-            and u.type ~= C.robotic_farm and not u.pending and (u.built or true) then
++            and u.type ~= C.robotic_farm and not u.pending then
+             damaged[#damaged + 1] = u
+         end
+     end
+@@ -397,14 +400,18 @@
+             workers[#workers + 1] = u
+         end
+     end
++    local tx, ty = R.town(view)
+     for _, b in ipairs(damaged) do
+         if #workers == 0 then
+             break
+         end
++        local hit = hits and hits[b.id]
++        local local_only = hit and view.time - hit < 30000 and tx and R.d2(tx, ty, b.x, b.y) > 24 * 24
+         local best, bd, bk
+         for k, w in ipairs(workers) do
+             local dd = R.d2(w.x, w.y, b.x, b.y)
+-            if (bd == nil or dd < bd) and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
++            if (not local_only or dd <= 12 * 12) and (bd == nil or dd < bd)
++                and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
+                 best, bd, bk = w, dd, k
+             end
+         end

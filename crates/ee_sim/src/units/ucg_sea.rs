@@ -6,18 +6,21 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::UnitClassHandle;
 use crate::units::uc_body::*;
-use crate::units::ucg_ground::*;
+#[cfg(test)]
+use crate::units::ucg_ground::UcgRust;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_base::math::um::floor;
 
-const UNIT_TYPE_AMB_CATTAILS_1: i64 = 0x234;
-const UNIT_TYPE_RES_DOLPHIN: i64 = 0x295;
-const UNIT_TYPE_DOCK: i64 = 0x24;
-const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
+const UNIT_TYPE_AMB_CATTAILS_1: i64 = ee_data::known::unit::AMB_CATTAILS_1 as i64;
+const UNIT_TYPE_RES_DOLPHIN: i64 = ee_data::known::unit::RES_DOLPHIN as i64;
+const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
+#[cfg(test)]
 const GOAL_LOCATION: u8 = crate::unit_ids::EEUnitGoalKind::kGoalLocation as u8;
 /// `kSeaAnimalBottomClearance`
 const SEA_ANIMAL_BOTTOM_CLEARANCE: f32 = 0.09;
@@ -29,16 +32,27 @@ const SEA_ANIMAL_MINIMUM_DEPTH: f32 = -0.6;
 const SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR: f32 = 0.81;
 
 /// The unit utilities' Rust these bodies call (as the C++ called it).
+pub trait SeaPlacement: SeabedHost + crate::units::uc_body::PlacementHost {
+    fn create_at(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        t: GeTransformation,
+        player: i32,
+        foundation: bool,
+        creator: u64,
+        sim_world: &mut crate::World,
+    ) -> u64;
+}
 pub trait UcgSeaRust {
-    fn world_line(&mut self) -> Ge3DLine;
-    fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3];
+    #[cfg(test)]
     fn mesh_z(&mut self, x: f32, y: f32) -> f32;
-    fn place(&mut self, unit: u64, at: [f32; 3]);
-    fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64;
-    fn random(&mut self) -> f32;
-    fn random_range(&mut self, low: f32, high: f32) -> f32;
+    fn place(&mut self, unit: u64, at: [f32; 3], sim_world: &mut crate::World);
+}
 
+/// Submerged creation queries the same arena where the unit was installed.
+pub trait SeabedHost: UcgSeaRust {
     /// `ee_units_uu_seabed(0, unit, at)` (its UUTL note is the original call's)
+    #[cfg(test)]
     fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32;
 }
 
@@ -58,91 +72,94 @@ fn solve_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {
     }
 }
 
-/// The view line through `location` (`gWorld.mLine` started there)
-fn line_from(h: &mut (impl UcgSeaRust + ?Sized), location: [f32; 3]) -> Ge3DLine {
-    let mut line = h.world_line();
-    line.start = Ge3DPoint { x: location[0], y: location[1], z: location[2] };
-    line
+/// Classes with a cursor projection, in the original LocationToTile precedence.
+pub(crate) enum Projection {
+    Plane(f32),
+    Submerged(f32),
 }
 
-/// The out tile of a `LocationToTile` body: its `long& outX`, `long& outY`
-pub struct OutTile<'a> {
-    pub x: &'a mut i32,
-    pub y: &'a mut i32,
-}
-
-fn write_tile(out: OutTile<'_>, point: &Ge3DPoint) {
-    *out.x = floor(point.x) as i32;
-    *out.y = floor(point.y) as i32;
-}
-
-/// `AmbientLocationToTile(location, x, y)`: for cattails, the tile where the view line through `location` meets the
-/// water plane; nothing for the others.
-pub fn ambient_location_to_tile<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    location: [f32; 3],
-    out: OutTile<'_>,
-) {
-    let mut point = Ge3DPoint::default();
-    if h.class_profile(class).unit_type != UNIT_TYPE_AMB_CATTAILS_1 {
-        return;
+impl Projection {
+    pub(crate) fn for_class(kinds: u64, unit_type: i64, cruise: f32) -> Option<Self> {
+        use super::kinds::*;
+        if kinds & (super::uck_dispatch::SURFACE_SHIPS | EE_CLASS_KIND_NAVAL_BUILDING) != 0 {
+            Some(Self::Plane(0.0))
+        } else if kinds & EE_CLASS_KIND_SPACE_BUILDING != 0 {
+            Some(Self::Plane(cruise))
+        } else if kinds & EE_CLASS_KIND_AMBIENT != 0 {
+            (unit_type == UNIT_TYPE_AMB_CATTAILS_1).then_some(Self::Plane(0.0))
+        } else if kinds & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
+            Some(Self::Submerged(-cruise))
+        } else {
+            None
+        }
     }
-    let line = line_from(h, location);
-    solve_z(&line, 0.0, &mut point);
-    write_tile(out, &point);
-}
 
-/// `NavalCitizenLocationToTile(location, x, y)` (`z` 0, the water plane) / `SpaceBuildingLocationToTile` (`z` the
-/// class's cruise altitude): the tile where the view line through `location` meets that height.
-pub fn location_to_tile_at<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    location: [f32; 3],
-    out: OutTile<'_>,
-    cruise: bool,
-) {
-    let mut point = Ge3DPoint::default();
-    let line = line_from(h, location);
-    let z = if cruise { h.class_profile(class).cruise } else { 0.0 };
-    solve_z(&line, z, &mut point);
-    write_tile(out, &point);
+    /// Intersect the view line with the chosen plane. Submarines must
+    /// also clear the sea floor underneath that first intersection.
+    pub(crate) fn tile(
+        self,
+        mut line: Ge3DLine,
+        [x, y, z]: [f32; 3],
+        ground: impl FnOnce(&Ge3DPoint) -> f32,
+    ) -> [i32; 2] {
+        line.start = Ge3DPoint { x, y, z };
+        let height = match self {
+            Self::Plane(h) | Self::Submerged(h) => h,
+        };
+        let mut point = Ge3DPoint::default();
+        solve_z(&line, height, &mut point);
+        if let Self::Submerged(_) = self {
+            let bottom = ground(&point);
+            if bottom > height {
+                solve_z(&line, bottom, &mut point);
+            }
+        }
+        [floor(point.x), floor(point.y)]
+    }
 }
 
 /// `NavalCitizenCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`) on the water plane.
-pub fn naval_citizen_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
+#[allow(clippy::too_many_arguments)]
+pub fn naval_citizen_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i32,
     y: i32,
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = x as f32;
     t.m[1][3] = y as f32;
     t.m[2][3] = 0.0;
-    h.create_at(class, t, player as i32, foundation, creator)
+    h.create_at(class, t, player as i32, foundation, creator, sim_world)
 }
 
 /// `NavalPriestCreateUnitAt(t, player, foundation, creator)`: the unit at `t` on the water plane.
-pub fn naval_priest_create_unit_at<H: UcHost + UcgSeaRust + ?Sized>(
+pub fn naval_priest_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     t: &[[f32; 4]; 4],
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
     let mut t = GeTransformation { m: *t };
     t.m[2][3] = 0.0;
-    h.create_at(class, t, player as i32, foundation, creator)
+    h.create_at(class, t, player as i32, foundation, creator, sim_world)
 }
 
 /// `BuildingGroundLocation(location)`: docks and navy yards on the water plane, the others just above the ground.
-pub fn building_ground_location<H: UcHost + ?Sized>(h: &mut H, class: u64, location: &mut [f32; 3]) {
-    let unit_type = h.class_profile(class).unit_type;
+pub fn building_ground_location<H: UcHost + ?Sized>(
+    h: &mut H,
+    class: UnitClassHandle,
+    location: &mut [f32; 3],
+    sim_world: &mut crate::World,
+) {
+    let unit_type = h.class_profile(Some(class), sim_world).unit_type;
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
         location[2] = 0.0;
     } else {
@@ -151,6 +168,7 @@ pub fn building_ground_location<H: UcHost + ?Sized>(h: &mut H, class: u64, locat
 }
 
 /// `SubmergedNavalGroundLocation(location)`: a submarine never goes below the sea floor.
+#[cfg(test)]
 pub fn submerged_ground_location<H: UcgSeaRust + ?Sized>(h: &mut H, location: &mut [f32; 3]) {
     let z = h.mesh_z(location[0], location[1]);
     if z >= location[2] {
@@ -158,79 +176,79 @@ pub fn submerged_ground_location<H: UcgSeaRust + ?Sized>(h: &mut H, location: &m
     }
 }
 
-/// `SubmergedNavalLocationToTile(location, x, y)`: the tile where the view line through `location` meets the cruise
-/// depth, or the sea floor above it.
-pub fn submerged_location_to_tile<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    location: [f32; 3],
-    out: OutTile<'_>,
-) {
-    let mut point = Ge3DPoint::default();
-    let z = -h.class_profile(class).cruise;
-    let line = line_from(h, location);
-    solve_z(&line, z, &mut point);
-    let ground = h.ground_point([point.x, point.y, point.z]);
-    if ground[2] > z {
-        solve_z(&line, ground[2], &mut point);
-    }
-    write_tile(out, &point);
-}
-
 /// The unit's seabed placement after a creation: `unit->mComplexUnit->SetLocation(position at the seabed's depth)`
-fn to_seabed<H: UcHost + UcgSeaRust + ?Sized>(h: &mut H, unit: u64, mut position: [f32; 3]) {
-    let complex = h.complex_handle(unit);
-    position[2] = h.seabed(complex, position);
-    h.place(complex, position);
+fn to_seabed<H: UcHost + SeabedHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    mut position: [f32; 3],
+    sim_world: &mut crate::World,
+) {
+    #[cfg(not(test))]
+    let (complex, depth) = crate::units::uu_world::Dive::Placement(unit).sample(h.action_owner(), position, sim_world);
+    #[cfg(test)]
+    let (complex, depth) = {
+        let complex = h.complex_handle(unit, sim_world);
+        (complex, h.seabed(complex, position))
+    };
+    position[2] = depth;
+    h.place(complex, position, sim_world);
 }
 
 /// `SubmergedNavalCreateUnitAt(t, player, foundation, creator)`: the unit at the grounded point of `t`, then on the
 /// seabed.
-pub fn submerged_create_unit_at<H: UcHost + UcgSeaRust + ?Sized>(
+pub fn submerged_create_unit_at<H: SeaPlacement + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     t: &[[f32; 4]; 4],
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
     let mut t = GeTransformation { m: *t };
     let mut position = [t.m[0][3], t.m[1][3], t.m[2][3]];
-    h.ground_location(class, &mut position);
+    h.ground_location(class, None, &mut position, sim_world);
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
-    let unit = h.create_at(class, t, player as i32, foundation, creator);
-    to_seabed(h, unit, position);
+    let unit = h.create_at(class, t, player as i32, foundation, creator, sim_world);
+    to_seabed(h, unit, position, sim_world);
     unit
 }
 
 /// `SubmergedNavalCreateUnit(x, y, player, foundation, creator)`: the unit at tile (`x`, `y`)'s grounded height,
 /// yaw pi, then on the seabed.
 #[allow(clippy::too_many_arguments)]
-pub fn submerged_create_unit<H: UcHost + UcgSeaRust + ?Sized>(
+pub fn submerged_create_unit<H: SeaPlacement + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     mut position: [f32; 3],
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    h.ground_location(class, &mut position);
+    h.ground_location(class, None, &mut position, sim_world);
     let mut t = GeTransformation::IDENTITY;
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
     t.set_orientation(RotationOrder::Ypr, 2.0 * 1.570_796_4, 0.0, 0.0);
     t.m[3] = [0.0, 0.0, 0.0, 1.0];
-    let unit = h.create_at(class, t, player as i32, foundation, creator);
-    to_seabed(h, unit, position);
+    let unit = h.create_at(class, t, player as i32, foundation, creator, sim_world);
+    to_seabed(h, unit, position, sim_world);
     unit
 }
 
 /// `SubmergedNavalAddToTile(unit)`: the unit's complex unit on its map tile.
-pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64) {
-    let complex = h.complex_handle(unit);
+#[cfg(test)]
+pub fn submerged_add_to_tile<H: crate::units::ucg_ground::TileHost + ?Sized>(
+    h: &mut H,
+    _class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &crate::World,
+) {
+    let complex = h.complex_handle(unit, sim_world);
     let ([x, y], _) = h.tile_status(unit);
     let tile = h.tile_at([x as i32, y as i32]);
     if tile != 0 {
@@ -242,17 +260,24 @@ pub fn submerged_add_to_tile<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u6
 /// its speed reached, or slow enough).
 // the original's `!(mCollisionRadius < inValue)` (a NaN arrives)
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u64, unit: u64, value: f32) -> bool {
+#[cfg(test)]
+pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(
+    h: &mut H,
+    _class: Option<UnitClassHandle>,
+    unit: u64,
+    value: f32,
+    sim_world: &mut crate::World,
+) -> bool {
     let hull = h.hull(unit);
     if hull.sinking {
         return true;
     }
     let (count, position) = h.waypoints(unit);
-    if h.tile_coords(unit) == [floor(position[0]) as i32, floor(position[1]) as i32]
+    if h.tile_coords(unit, sim_world) == [floor(position[0]) as i32, floor(position[1]) as i32]
         && (count > 1
-            || (h.queued_goal_at(unit, 0, 1).is_some() && {
-                let goal = h.current_goal(unit);
-                goal != 0 && h.goal_type(goal) == GOAL_LOCATION
+            || (h.queued_goal_at(unit, (0, 1), sim_world).is_some() && {
+                let goal = h.current_goal(unit, sim_world);
+                goal.is_some() && h.goal_type(goal, sim_world) == GOAL_LOCATION
             }))
     {
         return !(hull.radius < value);
@@ -260,109 +285,160 @@ pub fn submerged_has_arrived<H: UcHost + UcgRust + ?Sized>(h: &mut H, _class: u6
     value <= 0.05
 }
 
-/// `SeaAnimalAdjustPath(unit, path)`: each point's depth, last first: a random depth under the surface over the
-/// sea floor, stepped from the last one (a dolphin dives now and then and steps further).
-pub fn sea_animal_adjust_path<H: UcHost + UcgSeaRust + ?Sized>(
-    h: &mut H,
-    class: u64,
-    unit: u64,
-    path: &mut [[f32; 3]],
-) {
-    let mut t = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut t.m);
-    let mut depth = t.m[2][3];
-    let mut surfaced = true;
-    for i in (0..path.len()).rev() {
-        let ground = h.mesh_z(path[i][0], path[i][1]);
-        let mut dive = h.class_profile(class).unit_type == UNIT_TYPE_RES_DOLPHIN;
-        if dive {
-            dive = i != 0;
-            if dive {
-                dive = !surfaced;
-                if dive {
-                    dive = h.random() < 0.35;
+use crate::world::game_hooks::PendingDraw;
+
+trait DepthSource {
+    fn ground(&mut self, x: f32, y: f32) -> f32;
+    fn sample(&mut self, low: f32, high: f32) -> Result<f32, PendingDraw>;
+
+    fn next_sample(&mut self, resumed: &mut Option<f32>, low: f32, high: f32) -> Result<f32, PendingDraw> {
+        match resumed.take() {
+            Some(value) => Ok(value * (high - low) + low),
+            None => self.sample(low, high),
+        }
+    }
+}
+
+impl DepthSource for crate::World {
+    fn ground(&mut self, x: f32, y: f32) -> f32 {
+        super::rec::MapSource::Order.select(self).expect("terrain map").terrain.mesh_z(x, y)
+    }
+    fn sample(&mut self, low: f32, high: f32) -> Result<f32, PendingDraw> {
+        self.try_gameplay_draw().map(|draw| draw * (high - low) + low)
+    }
+}
+
+#[derive(Clone, Copy)]
+enum DepthPhase {
+    Ground,
+    Dive(f32),
+    Target { ground: f32, dive: bool },
+    Step { ground: f32, target: f32 },
+}
+
+/// Sea animals swim the route in reverse. A draw observer may reenter,
+/// so keep the seabed for the current point and sample the next one later.
+pub(super) struct SeaDepth {
+    depth: f32,
+    dolphin: bool,
+    remaining: usize,
+    phase: DepthPhase,
+}
+
+impl SeaDepth {
+    pub(super) fn new(depth: f32, unit_type: u32, count: usize) -> Self {
+        Self {
+            depth,
+            dolphin: i64::from(unit_type) == UNIT_TYPE_RES_DOLPHIN,
+            remaining: count,
+            phase: DepthPhase::Ground,
+        }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        path: &mut [[f32; 3]],
+        resumed: Option<f32>,
+    ) -> Result<(), PendingDraw> {
+        self.adjust(world, path, resumed)
+    }
+
+    fn adjust(
+        &mut self,
+        world: &mut impl DepthSource,
+        path: &mut [[f32; 3]],
+        mut resumed: Option<f32>,
+    ) -> Result<(), PendingDraw> {
+        while self.remaining > 0 {
+            let i = self.remaining - 1;
+            self.phase = match self.phase {
+                DepthPhase::Ground => {
+                    let ground = world.ground(path[i][0], path[i][1]);
+                    if self.dolphin && i != 0 && i + 1 < path.len() {
+                        DepthPhase::Dive(ground)
+                    } else {
+                        DepthPhase::Target { ground, dive: false }
+                    }
                 }
-            }
+                DepthPhase::Dive(ground) => {
+                    DepthPhase::Target { ground, dive: world.next_sample(&mut resumed, 0., 1.)? < 0.35 }
+                }
+                DepthPhase::Target { ground, dive } => {
+                    let target = if dive {
+                        world.next_sample(&mut resumed, 0.45, 0.85)? * ground
+                    } else {
+                        win_min(
+                            SEA_ANIMAL_MINIMUM_DEPTH,
+                            world.next_sample(&mut resumed, 0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR)? * ground,
+                        )
+                    };
+                    DepthPhase::Step { ground, target }
+                }
+                DepthPhase::Step { ground, target } => {
+                    let step = world.next_sample(
+                        &mut resumed,
+                        0.2,
+                        if self.dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP },
+                    )?;
+                    if self.depth < target {
+                        self.depth += step;
+                    } else {
+                        self.depth -= step;
+                    }
+                    let limit = if self.dolphin { -0.1 } else { SEA_ANIMAL_MINIMUM_DEPTH };
+                    self.depth = win_min(limit, self.depth);
+                    if self.depth <= ground + SEA_ANIMAL_BOTTOM_CLEARANCE {
+                        self.depth = ground + SEA_ANIMAL_BOTTOM_CLEARANCE;
+                    }
+                    path[i][2] = self.depth;
+                    self.remaining -= 1;
+                    DepthPhase::Ground
+                }
+            };
         }
-        let target = if !dive {
-            win_min(SEA_ANIMAL_MINIMUM_DEPTH, h.random_range(0.1, SEA_ANIMAL_MAXIMUM_DEPTH_FACTOR) * ground)
-        } else {
-            surfaced = true;
-            h.random_range(0.45, 0.85) * ground
-        };
-        if surfaced {
-            surfaced = false;
-        }
-        let dolphin = h.class_profile(class).unit_type == UNIT_TYPE_RES_DOLPHIN;
-        let step = h.random_range(0.2, if dolphin { 1.2 } else { SEA_ANIMAL_MAXIMUM_STEP });
-        if depth < target {
-            depth += step;
-        } else {
-            depth -= step;
-        }
-        let limit = if dolphin { -0.1 } else { SEA_ANIMAL_MINIMUM_DEPTH };
-        depth = win_min(limit, depth);
-        if depth <= ground + SEA_ANIMAL_BOTTOM_CLEARANCE {
-            depth = ground + SEA_ANIMAL_BOTTOM_CLEARANCE;
-        }
-        path[i][2] = depth;
+        Ok(())
     }
 }
 
 /// `EEComplexUnit::UpdateWheels()`: each wheel's update.
-pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64) {
-    let tick_seconds = h.tick_seconds();
-    h.edit_unit(unit, UnitEdit::AdvanceWheels(tick_seconds));
+pub fn update_wheels<H: UcHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    h.edit_unit(unit, UnitEdit::AdvanceWheels, sim_world);
 }
 
 #[cfg(not(test))]
 pub(crate) mod game {
     use super::*;
 
-    use crate::units::uc_body::game::Game;
-    impl UcgSeaRust for Game {
-        fn world_line(&mut self) -> Ge3DLine {
-            crate::units::rec::with_read(|token| token.view().expect("active world").rts().get().mLine)
-        }
-        fn ground_point(&mut self, point: [f32; 3]) -> [f32; 3] {
-            crate::terrain::ground::project(0, point)
-        }
-        fn mesh_z(&mut self, x: f32, y: f32) -> f32 {
-            crate::terrain::ground::mesh_z(x, y)
-        }
-        fn place(&mut self, unit: u64, [x, y, z]: [f32; 3]) {
-            crate::units::u12a_small::game::cu_set_location(unit, x, y, z, true);
-        }
-        fn create_at(&mut self, class: u64, t: GeTransformation, player: i32, foundation: bool, creator: u64) -> u64 {
+    impl SeaPlacement for crate::units::uc_body::game::SessionGame<'_> {
+        fn create_at(
+            &mut self,
+            class: Option<UnitClassHandle>,
+            t: GeTransformation,
+            player: i32,
+            foundation: bool,
+            creator: u64,
+            sim_world: &mut crate::World,
+        ) -> u64 {
             crate::units::uc_create::base_create_unit_at(
-                &mut Game::default(),
+                self,
                 class,
                 t.m,
                 i64::from(player),
                 foundation,
                 creator,
+                sim_world,
             )
         }
-        fn random(&mut self) -> f32 {
-            crate::units::uc_view::physics_generate()
-        }
-        fn random_range(&mut self, low: f32, high: f32) -> f32 {
-            self.random() * (high - low) + low
-        }
-
-        fn seabed(&mut self, unit: u64, at: [f32; 3]) -> f32 {
-            crate::units::uu_ffi::seabed_depth(unit, at)
+    }
+    impl UcgSeaRust for crate::units::uc_body::game::SessionGame<'_> {
+        fn place(&mut self, unit: u64, [x, y, z]: [f32; 3], sim_world: &mut crate::World) {
+            crate::units::u12a_small::game::cu_set_location(self.records.owner, unit, x, y, z, true, sim_world);
         }
     }
 
-    /// `SeaAnimalAdjustPath(unit, path)` of `class` (the waypoints' class `AdjustPath` body 4).
-    pub fn sea_animal_path(class: u64, unit: u64, path: &mut [[f32; 3]]) {
-        sea_animal_adjust_path(&mut Game::default(), class, unit, path);
-    }
+    impl SeabedHost for crate::units::uc_body::game::SessionGame<'_> {}
 }
-
-#[cfg(not(test))]
-pub use game::sea_animal_path;
 
 #[cfg(test)]
 #[path = "ucg_sea_tests.rs"]

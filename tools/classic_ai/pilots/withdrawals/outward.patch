@@ -1,0 +1,52 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -646,6 +646,21 @@
+     return true
+ end
+
++-- Only a worker with a known, outward goal can continue. At each
++-- relevant hit, the first step toward the job must increase distance.
++local function leaving(memory, u)
++    if not targeted_retreat(memory) or not u.tx or not u.ty
++        or (u.action ~= "move" and u.action ~= "gather") then return false end
++    local dx, dy = u.tx - u.x, u.ty - u.y
++    if dx * dx + dy * dy < 4 then return false end
++    for _, z in ipairs(memory.rm.danger) do
++        if R.d2(u.tx, u.ty, z.x, z.y) <= DANGER_RANGE * DANGER_RANGE then return false end
++        if R.d2(u.x, u.y, z.x, z.y) <= DANGER_RANGE * DANGER_RANGE
++            and (u.x - z.x) * dx + (u.y - z.y) * dy <= 0 then return false end
++    end
++    return true
++end
++
+ -- EECPRMFleeRaids: recall gatherers for 30 s. Older saves and ordinary
+ -- raids use the original eight tiles. Local recalls use four.
+ function M.flee(view, memory)
+@@ -715,20 +730,25 @@
+     if rm.danger == nil or #rm.danger == 0 or view.town_x == nil or view.town_x < 0 then
+         return
+     end
+-    local run = {}
++    local run, away = {}, 0
+     for _, r in ipairs(R.RES) do
+         for _, id in ipairs(rm.lists[r]) do
+             local u = ai.unit(id)
+             if u ~= nil and u.category == "citizen" and u.inside == nil then
+                 for _, z in ipairs(rm.danger) do
+                     if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+-                        run[#run + 1] = id
++                        if leaving(memory, u) then
++                            away = away + 1
++                        else
++                            run[#run + 1] = id
++                        end
+                         break
+                     end
+                 end
+             end
+         end
+     end
++    if away > 0 then print(string.format("classic_lua flee.outward n=%d", away)) end
+     if #run > 0 then
+         for _, id in ipairs(run) do
+             R.add_idle(rm, id)

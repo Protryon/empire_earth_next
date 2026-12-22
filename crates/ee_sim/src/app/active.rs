@@ -3,18 +3,16 @@
 //! the stepped units, and the moves between them (`ActivateUnit`, `DeactivateUnit`, `UpdateActiveUnits`,
 //! `RebuildActiveUnits`, `Clear`'s and a load's). Units are their handle ids (`EEUnitHandleID`: the unit's id).
 //!
-//! The C++ keeps the units' reference counts: every move says which unit gains or loses references, and the C++
-//! applies each change when it is reported (a unit whose last reference goes is freed then, as the C++'s loops freed
-//! it), with no lock of this object held over the call.
+//! The active set, update order and queues each own references. Transfers
+//! borrow the World until a final release needs to run a destructor.
 //!
 //! Determinism: vectors in the deques' order and a `BTreeSet` (`std::map`'s order by id); nothing hashes.
 
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-use crate::units::ffi::UnitIds;
 use crate::units::order::UpdateOrder;
-use crate::world::game_hooks::with_world_mut;
+use crate::world::outputs::UnitSwap;
 
 /// Unit lists tracked by the tick and persisted in save order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -53,6 +51,43 @@ pub struct ActiveLists {
     pub active: BTreeSet<u32>,
 }
 
+impl ActiveLists {
+    /// StepList omits work that still holds addresses instead of roster IDs.
+    pub(crate) fn has_pending_handles(&self) -> bool {
+        !self.swaps.is_empty() || !self.unborn.is_empty() || !self.placements.is_empty()
+    }
+
+    fn activate(&mut self, id: u32) -> bool {
+        if self.activate.contains(&id) {
+            return false;
+        }
+        self.activate.push(id);
+        true
+    }
+
+    fn deactivate(&mut self, id: u32) -> bool {
+        if self.deactivate.contains(&id) {
+            return false;
+        }
+        self.deactivate.push(id);
+        true
+    }
+
+    /// Even after assignment of an id, the waiting queue keeps its reference
+    /// until it drains at the start of the tick.
+    pub(super) fn deactivate_unit(&mut self, unit: u64, id: u32) -> bool {
+        if self.unborn.contains(&unit) {
+            return false;
+        }
+        if id == u32::MAX {
+            self.unborn.push(unit);
+            true
+        } else {
+            self.deactivate(id)
+        }
+    }
+}
+
 /// The earliest matching pair determines the role, even when a unit is
 /// replaced twice before the world flushes.
 fn classify(swaps: &[[usize; 2]], unit: usize, facts: impl Fn(usize) -> (u64, bool)) -> i32 {
@@ -84,20 +119,12 @@ pub(crate) fn swap_kind(w: &crate::World, unit: u64) -> i32 {
     })
 }
 
-#[cfg(not(test))]
-pub(crate) fn queue_swap(old: u64, new: u64) {
-    crate::units::cu_fwd_view::unit_reference(old);
-    crate::units::cu_fwd_view::unit_reference(new);
-    Lists::world().with_lists(|lists, _, _| lists.swaps.push([old as usize, new as usize]));
-}
-
-/// Keep the queue visible to swap-kind queries until every player and unit
-/// has processed the changes. Notifications and destructors can enqueue more.
-pub fn flush_swaps(mut notify: impl FnMut(&[[usize; 2]]), mut apply: impl FnMut(usize, usize)) {
-    Lists::world().flush_swaps(&mut notify, &mut apply);
-}
-
 impl ActiveLists {
+    fn start(&mut self, order: &mut UpdateOrder, id: u32) {
+        order.push(id);
+        self.active.insert(id);
+    }
+
     pub const fn new() -> Self {
         ActiveLists {
             swaps: Vec::new(),
@@ -110,11 +137,36 @@ impl ActiveLists {
     }
 }
 
-/// The lists and the stepped list an operation works on (the process's: [`Lists::world`]; a borrowed [`crate::World`]:
-/// [`Lists::in_world`]; or a test's own).
+/// Rebuild the stepping order after the old queues have released their references.
+/// Walking the placement chain and retaining units never dispatches callbacks.
+fn start_placed(world: &mut crate::World) {
+    fn candidate(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::UnitId, u32)> {
+        let key = unit.unit.mComplexUnit?;
+        let cx = world.units().get(key)?;
+        if cx.complex.mPreviousPart.is_some()
+            || cx.rts.mTileX == -10000
+            || world.class(cx.unit.mUnitClass?)?.fields.mUnitType
+                == crate::units::select::EE_UNIT_TYPE_PATH_POINT as u32
+            || (world.class(unit.unit.mUnitClass?)?.fields.mIsInactive && cx.unit.mHitPoints > 0)
+        {
+            return None;
+        }
+        Some((key, cx.rts.mUnitID))
+    }
+    let mut next = world.units().chain_first;
+    while let Some(unit) = next.and_then(|key| world.units().get(key)) {
+        next = unit.tile_node.and_then(|link| world.units().id_of_handle(link.next as u64));
+        if let Some((key, id)) = candidate(world, unit) {
+            world.active_lists.start(&mut world.update_order, id);
+            // The stepped list and active set each hold a reference.
+            world.units_mut().add_holder(key);
+            world.units_mut().add_holder(key);
+        }
+    }
+}
+
+/// Active lists borrow a World or an isolated pair of lists for tests.
 pub enum Lists<'a> {
-    /// The simulation world's lists (`World::active_lists` and `World::update_order`).
-    World,
     /// Borrowed directly from an already-locked [`crate::World`].
     InWorld(&'a RefCell<&'a mut crate::World>),
     /// A test's own lists (no global `World` touched).
@@ -122,33 +174,667 @@ pub enum Lists<'a> {
 }
 
 pub(crate) struct Roster<'a> {
-    pub(crate) ids: &'a UnitIds,
-    pub(crate) units: &'a crate::world::unit::Units,
+    pub(crate) units: &'a mut crate::world::unit::Units,
+    pub(crate) classes: &'a crate::world::UnitClassTable,
+}
+
+// The published roster can include staged players. A standalone simulation
+// uses its installed slots and can have gaps in that range.
+pub(crate) fn player_limit(world: &crate::World) -> usize {
+    crate::world::WorldView::from_world(world)
+        .map_or_else(|| world.players().last().map_or(0, |(id, _)| id.index() + 1), |view| view.num_players() as usize)
+}
+
+pub(crate) fn player_at(world: &crate::World, index: usize) -> Option<u64> {
+    if let Some(view) = crate::world::WorldView::from_world(world) {
+        return view.player(index).map(|p| p.handle());
+    }
+    world.player(crate::ids::PlayerId::from_index(index)?).map(crate::world::Player::as_handle)
+}
+
+/// Commit pending simulation work in physics order. Resolve each slot again
+/// after callbacks. Placements and removals share the initial player count,
+/// while swap notification uses the roster as it stands after births.
+#[cfg(not(test))]
+pub fn flush_world(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+    Phase::placement(true).run(owner, None, None, sim_world);
+}
+
+/// Deliver swaps to the installed round only. The game path instead reads
+/// the current published manager after each camera notification.
+#[cfg(not(test))]
+pub fn flush_scenario(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    manager: crate::ids::ScenarioManagerId,
+    sim_world: &mut crate::World,
+) {
+    Phase::placement(true).run(owner, Some(manager), None, sim_world);
+}
+
+#[cfg(not(test))]
+pub(crate) fn finish_tick(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    manager: Option<crate::ids::ScenarioManagerId>,
+    clock: &crate::units::physics_save::SessionClock,
+    end_ms: u32,
+    sim_world: &mut crate::World,
+) -> bool {
+    Phase::placement(true).run(owner, manager, Some((clock, end_ms)), sim_world)
+}
+
+/// Keep all swaps visible to swap-kind queries until the last release.
+/// Camera delivery precedes scenario ID replacement. Effects delivery
+/// follows it, before either holder can be released.
+#[derive(Default)]
+struct SwapCursor {
+    installed: Option<crate::ids::ScenarioManagerId>,
+    index: usize,
+    pending: Option<UnitSwap>,
+    releases: Option<std::array::IntoIter<u64, 2>>,
+}
+
+enum SwapStep {
+    Camera,
+    Release([u64; 2]),
+    Done,
+}
+
+impl SwapCursor {
+    /// Deliver both notifications before dropping either reference. Only a
+    /// final release needs to leave this borrow and dispatch a destructor.
+    fn resume(&mut self, world: &mut crate::World) -> DrainStep {
+        if let Some(releases) = &mut self.releases {
+            for handle in releases {
+                if let Some(last) = release(world, handle, 1) {
+                    return DrainStep::Destroy(last);
+                }
+            }
+            self.releases = None;
+        }
+        match self.advance(world) {
+            SwapStep::Camera => DrainStep::Deliver,
+            SwapStep::Release(pair) => {
+                self.releases = Some(pair.into_iter());
+                DrainStep::Deliver
+            }
+            SwapStep::Done => DrainStep::Done,
+        }
+    }
+
+    fn advance(&mut self, world: &mut crate::World) -> SwapStep {
+        if let Some(pair) = self.pending.take() {
+            let manager = self.installed.or_else(|| crate::scenario::entry::current_manager_in(world));
+            world.finish_unit_swap(pair, manager);
+            self.index += 1;
+            return SwapStep::Release(pair.handles(world).expect("held swap units"));
+        }
+        let Some(&[old, new]) = world.active_lists.swaps.get(self.index) else {
+            world.active_lists.swaps.clear();
+            return SwapStep::Done;
+        };
+        self.pending = Some(world.begin_unit_swap(old as u64, new as u64));
+        SwapStep::Camera
+    }
+}
+
+/// Each queue is detached at the point it is first visited. A destructor
+/// may append to a later queue or replace a unit before the next ID is
+/// resolved. The iterators own their remaining work across those calls.
+#[derive(Default)]
+struct Transfers {
+    unborn: Option<std::vec::IntoIter<u64>>,
+    activate: Option<std::vec::IntoIter<u32>>,
+    deactivate: Option<std::vec::IntoIter<u32>>,
+}
+
+/// Capture only the notification batch. Each recipient is looked up again
+/// when its turn arrives, and the live queue can grow during notification.
+fn swap_notifications(world: &crate::World) -> (usize, Vec<[usize; 2]>) {
+    let swaps = &world.active_lists.swaps;
+    if swaps.is_empty() {
+        return (0, Vec::new());
+    }
+    (player_limit(world), swaps.clone())
+}
+
+#[derive(Debug, PartialEq)]
+pub struct LastHolder {
+    handle: u64,
+    generation: crate::ids::UnitId,
+}
+
+#[cfg(not(test))]
+impl LastHolder {
+    /// Run destruction only after leaving the edit that found the last reference.
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        owner.release_generation(self.handle, self.generation, sim_world);
+    }
+}
+
+/// A final reference stays live until the driver dispatches destruction.
+/// Normal decrements can finish directly on this borrow.
+fn release(world: &mut crate::World, handle: u64, count: usize) -> Option<LastHolder> {
+    let generation = world.units().id_of_handle(handle)?;
+    for _ in 0..count {
+        if world.units_mut().release_holder(generation)? == 0 {
+            return Some(LastHolder { handle, generation });
+        }
+    }
+    None
+}
+
+fn held(world: &crate::World, id: u32) -> u64 {
+    world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Held) as u64
+}
+
+impl Transfers {
+    fn births(&mut self, world: &mut crate::World, transfer: bool) -> Option<LastHolder> {
+        let waiting = self.unborn.get_or_insert_with(|| std::mem::take(&mut world.active_lists.unborn).into_iter());
+        for handle in waiting {
+            if transfer {
+                let Some(unit) = world.units().get_by_handle(handle) else { continue };
+                let id = unit.rts.mUnitID;
+                if id != u32::MAX && world.active_lists.deactivate(id) {
+                    continue;
+                }
+            }
+            if let Some(last) = release(world, handle, 1) {
+                return Some(last);
+            }
+        }
+        None
+    }
+
+    /// Start and stop units under one exclusive World borrow. Insertion
+    /// retains the set and update list. Every entry gives up its queue
+    /// holder, including a duplicate activation or an inactive removal.
+    fn tick(&mut self, world: &mut crate::World) -> Option<LastHolder> {
+        if let Some(last) = self.births(world, true) {
+            return Some(last);
+        }
+        let starts = self.activate.get_or_insert_with(|| std::mem::take(&mut world.active_lists.activate).into_iter());
+        for id in starts {
+            let handle = held(world, id);
+            if world.active_lists.active.insert(id) {
+                world.update_order.push(id);
+                if let Some(key) = world.units().id_of_handle(handle) {
+                    world.units_mut().add_holder(key);
+                    world.units_mut().add_holder(key);
+                }
+            }
+            if let Some(last) = release(world, handle, 1) {
+                return Some(last);
+            }
+        }
+        let stops =
+            self.deactivate.get_or_insert_with(|| std::mem::take(&mut world.active_lists.deactivate).into_iter());
+        for id in stops {
+            let stopped = world.active_lists.active.contains(&id) && world.update_order.erase(id);
+            if stopped {
+                world.active_lists.active.remove(&id);
+            }
+            let handle = held(world, id);
+            if let Some(last) = release(world, handle, if stopped { 3 } else { 1 }) {
+                return Some(last);
+            }
+        }
+        None
+    }
+}
+
+/// A clear takes both pending queues before the first release. Detach the
+/// order only after unborn releases, then the set after the order releases.
+#[derive(Default)]
+struct ClearLists {
+    pending: Transfers,
+    order: Option<std::vec::IntoIter<u32>>,
+    set: Option<std::collections::btree_set::IntoIter<u32>>,
+}
+
+fn release_ids(world: &mut crate::World, ids: &mut impl Iterator<Item = u32>) -> Option<LastHolder> {
+    for id in ids {
+        let handle = held(world, id);
+        if let Some(last) = release(world, handle, 1) {
+            return Some(last);
+        }
+    }
+    None
+}
+
+impl ClearLists {
+    fn resume(&mut self, world: &mut crate::World) -> Option<LastHolder> {
+        let starts =
+            self.pending.activate.get_or_insert_with(|| std::mem::take(&mut world.active_lists.activate).into_iter());
+        let stops = self
+            .pending
+            .deactivate
+            .get_or_insert_with(|| std::mem::take(&mut world.active_lists.deactivate).into_iter());
+        if let Some(last) = release_ids(world, &mut starts.chain(stops)) {
+            return Some(last);
+        }
+        if let Some(last) = self.pending.births(world, false) {
+            return Some(last);
+        }
+        let order = self.order.get_or_insert_with(|| world.update_order.take_ids().into_iter());
+        if let Some(last) = release_ids(world, order) {
+            return Some(last);
+        }
+        let set = self.set.get_or_insert_with(|| std::mem::take(&mut world.active_lists.active).into_iter());
+        release_ids(world, set)
+    }
+}
+
+/// Release the detached queue in order. Only a final holder can trigger
+/// destruction, and placements queued by that destructor belong to a later batch.
+fn release_placements(world: &mut crate::World, queued: &mut impl Iterator<Item = (u64, u64)>) -> DrainStep {
+    queued.find_map(|(unit, _)| release(world, unit, 1)).into()
+}
+
+#[cfg(not(test))]
+pub(crate) fn flush_placements(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+    Phase::placement(false).run(owner, None, None, sim_world);
+}
+
+#[cfg(not(test))]
+pub(crate) fn drain_roster(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    walk: crate::units::player_roster::RosterWalk,
+    sim_world: &mut crate::World,
+) {
+    Phase::Roster(walk).run(owner, None, None, sim_world);
+}
+
+#[cfg(not(test))]
+use crate::units::{
+    physics_tick::{PhysicsTick, TickStart},
+    tick_driver::{StandaloneTimers, TimerSample},
+};
+
+#[cfg(not(test))]
+type TurnData = std::sync::Arc<ee_data::tables::SimulationData>;
+
+#[cfg(not(test))]
+pub(crate) struct AdmittedTurn {
+    pub(crate) timing: PhysicsTick,
+    pub(crate) data: TurnData,
+    pub(crate) civilization_enabled: bool,
+    pub(crate) timers: TimerSample,
+}
+
+enum DrainStep {
+    #[cfg(not(test))]
+    Draw(TickStart, TurnData),
+    #[cfg(not(test))]
+    NotifyRoster,
+    #[cfg(not(test))]
+    NotifySwaps,
+    #[cfg(not(test))]
+    Place(crate::units::placement::PlacedUnit),
+    Deliver,
+    Destroy(LastHolder),
+    Done,
+}
+
+impl From<Option<LastHolder>> for DrainStep {
+    fn from(last: Option<LastHolder>) -> Self {
+        last.map_or(Self::Done, Self::Destroy)
+    }
+}
+
+/// A server installed the round and projectile store before load repairs.
+/// Direct stepping must install them here, including on an idle turn.
+#[cfg(not(test))]
+pub(crate) enum TurnSetup<'a> {
+    Live,
+    Direct(Option<crate::units::game_over::OfflineVictory>),
+    Server(Option<&'a mut f32>),
+}
+
+#[cfg(not(test))]
+impl TurnSetup<'_> {
+    fn prepare(&mut self, world: &mut crate::World) {
+        match self {
+            Self::Live => {}
+            Self::Direct(victory) => {
+                world.bind_offline_round(*victory);
+                world.start_offline_projectiles();
+            }
+            Self::Server(speed) => {
+                // An idle batch can still change the scenario rate.
+                if let (Some(target), Some(value)) = (speed.take(), world.standalone_speed()) {
+                    *target = value;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+enum Phase<'a> {
+    Placement {
+        physics: bool,
+        batch: Option<crate::units::placement::PlacementBatch>,
+        releasing: Option<std::vec::IntoIter<(u64, u64)>>,
+    },
+    Roster(crate::units::player_roster::RosterWalk),
+    Additions(crate::units::player_roster::RosterWalk, usize),
+    Births(Transfers, usize),
+    Notifications(Box<crate::cp::player_game::SwapNotifications>, usize),
+    Swaps(SwapCursor, usize),
+    Start {
+        start_ms: u32,
+        setup: TurnSetup<'a>,
+        activation: Option<Activation<'a>>,
+        resumed: Option<(TickStart, f32, TurnData)>,
+    },
+    Tick(Transfers, Option<Activation<'a>>),
+    Civilization(Activation<'a>),
+}
+
+#[cfg(not(test))]
+impl Phase<'_> {
+    fn placement(physics: bool) -> Self {
+        Self::Placement { physics, batch: None, releasing: None }
+    }
+
+    /// Keep the initial roster limit through removal. Only swap recipients
+    /// use the later limit sampled after births. Cross a phase boundary in
+    /// the same borrow unless it has left output for the driver.
+    fn advance(&mut self, world: &mut crate::World, installed: Option<crate::ids::ScenarioManagerId>) -> DrainStep {
+        use crate::units::placement::{take_queued, PlacementBatch};
+        use crate::units::player_roster::RosterWalk;
+        loop {
+            *self = match self {
+                Self::Placement { physics, batch, releasing } => {
+                    let batch = batch.get_or_insert_with(|| PlacementBatch::start(world, *physics));
+                    if releasing.is_none() {
+                        if let Some(entry) = batch.place_next(world) {
+                            return DrainStep::Place(entry);
+                        }
+                    }
+                    let queue = releasing.get_or_insert_with(|| take_queued(world).into_iter());
+                    if let DrainStep::Destroy(last) = release_placements(world, queue) {
+                        return DrainStep::Destroy(last);
+                    }
+                    if !*physics {
+                        return DrainStep::Done;
+                    }
+                    Self::Additions(RosterWalk::additions(batch.players), batch.players)
+                }
+                Self::Roster(walk) => {
+                    return if walk.advance(world) { DrainStep::NotifyRoster } else { DrainStep::Done }
+                }
+                Self::Additions(walk, players) => {
+                    if walk.advance(world) {
+                        return DrainStep::NotifyRoster;
+                    }
+                    Self::Births(Transfers::default(), *players)
+                }
+                Self::Births(pending, players) => {
+                    if let Some(last) = pending.births(world, true) {
+                        return DrainStep::Destroy(last);
+                    }
+                    let (limit, swaps) = swap_notifications(world);
+                    if swaps.is_empty() {
+                        Self::Roster(RosterWalk::removals(*players))
+                    } else {
+                        let notices = crate::cp::player_game::SwapNotifications::new(limit, swaps);
+                        Self::Notifications(Box::new(notices), *players)
+                    }
+                }
+                Self::Notifications(notices, players) => {
+                    if notices.advance(world) {
+                        return DrainStep::NotifySwaps;
+                    }
+                    Self::Swaps(SwapCursor { installed, ..Default::default() }, *players)
+                }
+                Self::Swaps(cursor, players) => match cursor.resume(world) {
+                    DrainStep::Done => Self::Roster(RosterWalk::removals(*players)),
+                    action => return action,
+                },
+                Self::Start { start_ms, setup, activation, resumed } => {
+                    let session = activation.as_ref().expect("pending activation").session;
+                    if !std::ptr::eq(session, world.shared.as_ref()) {
+                        return DrainStep::Done;
+                    }
+                    let (start, draw, data) = if let Some(resumed) = resumed.take() {
+                        resumed
+                    } else {
+                        setup.prepare(world);
+                        let Some(start) = world.start_physics_tick() else { return DrainStep::Done };
+                        // Clock publication precedes every draw. Only external
+                        // delivery can replace the rules or change current debt.
+                        let data = world.data().clone();
+                        let Some(draw) = world.draw_before_delivery() else {
+                            return DrainStep::Draw(start, data);
+                        };
+                        (start, draw, data)
+                    };
+                    let Some(timing) = world.consume_physics_tick(start, *start_ms, draw) else {
+                        return DrainStep::Done;
+                    };
+                    let finish = activation.take().expect("admission runs once");
+                    *finish.turn = Some(AdmittedTurn {
+                        timing,
+                        data,
+                        civilization_enabled: false,
+                        timers: TimerSample::default(),
+                    });
+                    Self::Tick(Transfers::default(), Some(finish))
+                }
+                Self::Tick(pending, check) => {
+                    if check.as_ref().is_some_and(|c| !std::ptr::eq(c.session, world.shared.as_ref())) {
+                        return DrainStep::Done;
+                    }
+                    if let Some(last) = pending.tick(world) {
+                        return DrainStep::Destroy(last);
+                    }
+                    let Some(mut check) = check.take() else { return DrainStep::Done };
+                    if let Some(inputs) = check.inputs.take() {
+                        let turn = check.turn.as_mut().expect("admitted tick");
+                        turn.timers = inputs.consume(world, &turn.data);
+                        return DrainStep::Done;
+                    }
+                    Self::Civilization(check)
+                }
+                Self::Civilization(check) => {
+                    // Destructors and delivery can change both the clock and seat.
+                    // Resolve the original session only after the last release.
+                    if std::ptr::eq(check.session, world.shared.as_ref()) {
+                        check.turn.as_mut().expect("admitted tick").civilization_enabled =
+                            world.saved_physics().mCivTimerRuns;
+                    }
+                    return DrainStep::Done;
+                }
+            };
+            if world.has_outputs() {
+                return DrainStep::Deliver;
+            }
+        }
+    }
+
+    fn run(
+        mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        installed: Option<crate::ids::ScenarioManagerId>,
+        completion: Option<(&crate::units::physics_save::SessionClock, u32)>,
+        sim_world: &mut crate::World,
+    ) -> bool {
+        let mut started = false;
+        let mut drained = false;
+        loop {
+            let step = (|world: &mut crate::World| {
+                // A callback can retire the round between any two edits.
+                // Never drain a replacement arena or charge it an old tick.
+                if completion.is_some_and(|(clock, _)| !std::ptr::eq(clock, world.shared.clock.as_ref())) {
+                    return DrainStep::Done;
+                }
+                if !drained {
+                    let step = self.advance(world, installed);
+                    if !matches!(step, DrainStep::Done) {
+                        return step;
+                    }
+                    // A delivery can set the start flag. Let it finish before
+                    // consuming the flag, without replaying roster removals.
+                    if completion.is_some() && world.has_outputs() {
+                        drained = true;
+                        return DrainStep::Deliver;
+                    }
+                }
+                started = completion.is_some_and(|(_, end)| world.finish_physics_tick(end));
+                DrainStep::Done
+            })(sim_world);
+            if !matches!(step, DrainStep::Done) {
+                owner.flush_outputs_in(sim_world);
+            }
+            match step {
+                DrainStep::Draw(start, data) => {
+                    let Self::Start { activation: Some(check), resumed, .. } = &mut self else { unreachable!() };
+                    let Some(draw) = owner.draw_after_delivery(check.session, sim_world) else { return started };
+                    *resumed = Some((start, draw, data));
+                }
+                DrainStep::NotifyRoster => {
+                    let (Self::Roster(walk) | Self::Additions(walk, _)) = &mut self else { unreachable!() };
+                    walk.deliver(owner, sim_world);
+                }
+                DrainStep::NotifySwaps => {
+                    let Self::Notifications(notices, _) = &mut self else { unreachable!() };
+                    notices.deliver(owner, sim_world);
+                }
+                DrainStep::Place(entry) => crate::units::placement::place_entry(owner, entry, sim_world),
+                DrainStep::Destroy(last) => last.finish(owner, sim_world),
+                DrainStep::Deliver => continue,
+                DrainStep::Done => return started,
+            }
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub fn update_active_units(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+    Phase::Tick(Transfers::default(), None).run(owner, None, None, sim_world);
+}
+
+#[cfg(not(test))]
+struct Activation<'a> {
+    session: &'a crate::world::game_hooks::SharedWorld,
+    turn: &'a mut Option<AdmittedTurn>,
+    inputs: Option<StandaloneTimers>,
+}
+
+#[cfg(not(test))]
+pub(crate) fn needs_civilization(player: &crate::world::Player) -> bool {
+    !player.saved.mCivilizationChosen && !player.rts.mObserverMode
+}
+
+/// Standalone ticks have a stable local seat and no output sink. The live
+/// game resolves its viewer after delivering the final activation outputs.
+#[cfg(not(test))]
+pub(crate) fn activate_for_turn(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    session: &crate::world::game_hooks::SharedWorld,
+    start_ms: u32,
+    inputs: Option<StandaloneTimers>,
+    setup: TurnSetup<'_>,
+) -> Option<AdmittedTurn> {
+    let mut turn = None;
+    let activation = Some(Activation { session, turn: &mut turn, inputs });
+    use crate::world::game_hooks::Access;
+    let (store, sink) = match owner.access(std::panic::Location::caller()) {
+        Access::Connected { store, sink } => (store, Some(sink)),
+        Access::Standalone(store) => (store, None),
+        _ => return None,
+    };
+    let mut phase = Phase::Start { start_ms, setup, activation, resumed: None };
+    // Tick admission can suspend before consuming the debt. Publish the
+    // clock and any queued output before invoking the random observer.
+    let mut destroy: Option<LastHolder> = None;
+    loop {
+        let advance = |world: &mut crate::World| {
+            if let Some(last) = destroy.take() {
+                last.finish(owner, world);
+            }
+            phase.advance(world, None)
+        };
+        let step = if let Some(sink) = sink {
+            let (step, pending) = store.commit_at(std::panic::Location::caller(), advance);
+            if let Some(batch) = pending {
+                sink.deliver(batch);
+            }
+            step
+        } else {
+            store.update(advance)
+        };
+        match step {
+            DrainStep::Done => break,
+            DrainStep::Deliver => continue,
+            DrainStep::Destroy(last) => destroy = Some(last),
+            DrainStep::Draw(start, data) => {
+                let value = store.update(|world| std::ptr::eq(session, world.shared.as_ref()).then(|| world.draw()))?;
+                let Phase::Start { resumed, .. } = &mut phase else { unreachable!() };
+                *resumed = Some((start, value, data));
+            }
+            _ => unreachable!("admission processes only the active list"),
+        }
+    }
+    turn
+}
+
+/// Drain the old references before optionally rebuilding the active set.
+/// Resolve the placement chain only after the last destructor returns.
+#[derive(Default)]
+pub struct ActiveReset {
+    clear: ClearLists,
+    finish: AfterClear,
+}
+
+#[derive(Default)]
+enum AfterClear {
+    #[default]
+    ResetBudget,
+    Rebuild,
+    Done,
+}
+
+impl ActiveReset {
+    pub fn rebuild() -> Self {
+        Self { finish: AfterClear::Rebuild, ..Self::default() }
+    }
+
+    pub fn advance(&mut self, world: &mut crate::World) -> Option<LastHolder> {
+        if let Some(last) = self.clear.resume(world) {
+            return Some(last);
+        }
+        match std::mem::replace(&mut self.finish, AfterClear::Done) {
+            // Only a world clear resets the budget, after the last destructor.
+            AfterClear::ResetBudget => world.collision_settings.reset_unit(),
+            AfterClear::Rebuild => start_placed(world),
+            AfterClear::Done => {}
+        }
+        None
+    }
+}
+
+impl crate::World {
+    /// Hold both generations until every swap recipient has been notified.
+    /// A repeated generation owns two references. Reject a stale pair
+    /// before either count changes.
+    pub fn queue_unit_swap(&mut self, pair: UnitSwap) -> bool {
+        let Some([old, new]) = pair.handles(self) else {
+            return false;
+        };
+        for id in [pair.old, pair.new] {
+            self.units_mut().add_holder(id).expect("resolved swap generation");
+        }
+        self.active_lists.swaps.push([old as usize, new as usize]);
+        true
+    }
 }
 
 impl<'a> Lists<'a> {
-    fn flush_swaps(&self, notify: &mut impl FnMut(&[[usize; 2]]), apply: &mut impl FnMut(usize, usize)) {
-        let swaps = self.with_lists(|lists, _, _| lists.swaps.clone());
-        if swaps.is_empty() {
-            return;
-        }
-        notify(&swaps);
-        let mut index = 0;
-        while let Some([old, new]) = self.with_lists(|lists, _, _| lists.swaps.get(index).copied()) {
-            apply(old, new);
-            index += 1;
-        }
-        self.with_lists(|lists, _, _| lists.swaps.clear());
-    }
-
-    pub fn world() -> Lists<'static> {
-        Lists::World
-    }
-
     /// The registry, pending lists and update order belong to the same World.
     fn with_lists<R>(&self, f: impl FnOnce(&mut ActiveLists, &mut UpdateOrder, Option<Roster<'_>>) -> R) -> R {
         match self {
-            Lists::World => with_world_mut(|world| world.with_active_lists(f)),
             Lists::InWorld(w) => w.borrow_mut().with_active_lists(f),
             Lists::Local { lists, order } => f(&mut lists.borrow_mut(), &mut order.borrow_mut(), None),
         }
@@ -156,57 +842,34 @@ impl<'a> Lists<'a> {
 
     /// `ActivateUnit` after its checks: queued unless already queued -> true when queued (the C++ takes a reference).
     pub fn activate(&self, id: u32) -> bool {
-        self.with_lists(|l, _, _| {
-            if l.activate.contains(&id) {
-                return false;
-            }
-            l.activate.push(id);
-            true
-        })
+        self.with_lists(|lists, _, _| lists.activate(id))
     }
 
-    /// `DeactivateUnit` for a unit with an id: queued unless already queued -> true when queued (the C++ takes a
-    /// reference; the queue keeps it).
+    /// Queue a known id. A waiting unit's reference transfers on insertion.
     pub fn deactivate(&self, id: u32) -> bool {
-        self.with_lists(|l, _, _| {
-            if l.deactivate.contains(&id) {
-                return false;
-            }
-            l.deactivate.push(id);
-            true
-        })
+        self.with_lists(|lists, _, _| lists.deactivate(id))
     }
 
-    /// Check the waiting queue even after an id is assigned. The held reference
-    /// transfers only when the waiting units are drained at the start of a tick.
-    pub(crate) fn deactivate_unit(&self, unit: u64, id: u32) -> bool {
-        self.with_lists(|lists, _, _| {
-            if lists.unborn.contains(&unit) {
-                return false;
+    /// Validate the class, enqueue and retain the same generation before
+    /// releasing the roster. Path points never step. Unassigned units may
+    /// wait for deactivation only.
+    pub(crate) fn queue_unit(&self, handle: u64, activate: bool) {
+        const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
+        self.with_lists(|lists, _, roster| {
+            let Some(roster) = roster else { return };
+            let Some(key) = roster.units.id_of_handle(handle) else { return };
+            let Some(unit) = roster.units.get(key) else { return };
+            let Some(class) = unit.unit.mUnitClass.and_then(|id| roster.classes.get(id)) else { return };
+            if class.fields.mUnitType == UNIT_TYPE_PATH_POINT {
+                return;
             }
-            if id == u32::MAX {
-                lists.unborn.push(unit);
-            } else if lists.deactivate.contains(&id) {
-                return false;
-            } else {
-                lists.deactivate.push(id);
+            let id = unit.rts.mUnitID;
+            let queued =
+                if activate { id != u32::MAX && lists.activate(id) } else { lists.deactivate_unit(handle, id) };
+            if queued {
+                roster.units.add_holder(key);
             }
-            true
-        })
-    }
-
-    /// Placement callbacks may reenter. Iterate a snapshot, then take the actual queue.
-    pub(crate) fn placements(&self, check: impl FnOnce(&crate::world::unit::Units)) -> Vec<(u64, u64)> {
-        self.with_lists(|l, _, roster| {
-            if let Some(roster) = roster {
-                check(roster.units);
-            }
-            l.placements.clone()
-        })
-    }
-
-    pub fn take_placements(&self) -> Vec<(u64, u64)> {
-        self.with_lists(|l, _, _| std::mem::take(&mut l.placements))
+        });
     }
 
     /// Drain in insertion order, releasing the list borrow before any final dereference.
@@ -214,93 +877,15 @@ impl<'a> Lists<'a> {
         self.with_lists(|lists, _, _| std::mem::take(&mut lists.unborn))
     }
 
-    /// `UpdateActiveUnits` after the born deactivations joined the queue: each queued unit not stepped yet starts
-    /// (the stepped list's back, the set; two references), each queued unit stepped stops (two references go); every
-    /// queue entry's own reference goes. `refs(id, delta)` applies a unit's change as it is made.
-    pub fn update(&self, refs: &mut dyn FnMut(u32, i32)) {
-        let queue = self.with_lists(|l, _, _| std::mem::take(&mut l.activate));
-        for id in queue {
-            let start = self.with_lists(|l, o, _| {
-                let inserted = l.active.insert(id);
-                if inserted {
-                    o.push(id);
-                }
-                inserted
-            });
-            if start {
-                refs(id, 2);
-            }
-            refs(id, -1);
-        }
-        let queue = self.with_lists(|l, _, _| std::mem::take(&mut l.deactivate));
-        for id in queue {
-            let stopped = self.with_lists(|l, o, _| {
-                if l.active.contains(&id) && o.erase(id) {
-                    l.active.remove(&id);
-                    true
-                } else {
-                    false
-                }
-            });
-            if stopped {
-                refs(id, -2);
-            }
-            refs(id, -1);
-        }
-    }
-
-    /// Every list emptied (`RebuildActiveUnits`' and `Clear`'s start): the references go in the C++'s order (the
-    /// activation queue's, the deactivation queue's, then `between` (the C++'s own: the unborn deactivations), the
-    /// stepped list's, the set's).
-    pub fn clear(&self, refs: &mut dyn FnMut(u32, i32), between: &mut dyn FnMut()) {
-        let (activate, deactivate) =
-            self.with_lists(|l, _, _| (std::mem::take(&mut l.activate), std::mem::take(&mut l.deactivate)));
-        for id in activate.into_iter().chain(deactivate) {
-            refs(id, -1);
-        }
-        between();
-        let stepped = self.with_lists(|_, o, _| {
-            let ids = o.ids().to_vec();
-            o.clear();
-            ids
-        });
-        for id in stepped {
-            refs(id, -1);
-        }
-        let set = self.with_lists(|l, _, _| std::mem::take(&mut l.active));
-        for id in set {
-            refs(id, -1);
-        }
-    }
-
     /// A unit stepped from now (`RebuildActiveUnits`' walk): the stepped list's back and the set (the C++ takes two
     /// references).
     pub fn start(&self, id: u32) {
-        self.with_lists(|l, o, _| {
-            o.push(id);
-            l.active.insert(id);
-        });
+        self.with_lists(|l, o, _| l.start(o, id));
     }
 
     /// Copy the list in save and dump order.
     pub fn list(&self, which: StepList) -> Vec<u32> {
         self.with_lists(|lists, order, _| which.ids(lists, order).to_vec())
-    }
-
-    /// Resolve the saved list in order before any serialization callback. Keep
-    /// slots for missing and invalidated units so list indices cannot shift.
-    pub fn handles(&self, which: StepList) -> Vec<u64> {
-        self.with_lists(|lists, order, registry| {
-            which
-                .ids(lists, order)
-                .iter()
-                .map(|&id| {
-                    registry
-                        .as_ref()
-                        .map_or(0, |roster| roster.ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64)
-                })
-                .collect()
-        })
     }
 
     /// The tick visits each position without copying the entire list.
@@ -364,25 +949,294 @@ mod swap_tests {
     }
 
     #[test]
+    fn rebuild_steps_in_placement_order_and_retains_only_eligible_units() {
+        use crate::world::{unit::RtsUnitLink, Unit, UnitClass};
+        let mut world = crate::World::new();
+        let mut keys = Vec::new();
+        let mut next = 0;
+        // Insertion order and id order both differ from the desired stepping order.
+        for id in 1..=6 {
+            let class = crate::ids::ClassId::new(id);
+            let mut record = UnitClass::new();
+            record.fields.mIsInactive = matches!(id, 2 | 3);
+            record.fields.mUnitType = if id == 4 { 0xdf } else { 1 };
+            world.unit_classes_mut().insert(class, record);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mUnitID = id as u32;
+            unit.rts.mTileX = if id == 5 { -10000 } else { 1 };
+            unit.unit.mHitPoints = if id == 3 { 0 } else { 1 };
+            unit.unit.mUnitClass = Some(class);
+            unit.tile_node = Some(RtsUnitLink { next, prev: 0 });
+            let (key, handle) = world.units_mut().insert(unit, false);
+            world.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
+            world.units_mut().chain_first = Some(key);
+            next = handle as usize;
+            keys.push(key);
+        }
+        world.collision_settings.set_unit(7);
+        let mut reset = ActiveReset::rebuild();
+        let old = install(&mut world, 99, 1);
+        world.active_lists.activate.push(99);
+        assert_eq!(reset.advance(&mut world).unwrap().generation, old);
+        assert!(world.update_order.ids().is_empty());
+        world.units_mut().remove(old).unwrap();
+        assert!(reset.advance(&mut world).is_none());
+        assert!(reset.advance(&mut world).is_none());
+        assert_eq!(world.collision_settings.unit(), 7);
+        assert_eq!(StepList::Update.ids(&world.active_lists, &world.update_order), [6, 3, 1]);
+        assert_eq!(world.active_lists.active, BTreeSet::from([1, 3, 6]));
+        let holders: Vec<_> = keys.into_iter().map(|key| world.units().holders(key).unwrap()).collect();
+        assert_eq!(holders, [3, 1, 3, 1, 1, 3]);
+    }
+
+    fn install(world: &mut crate::World, id: u32, holders: u32) -> crate::ids::UnitId {
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = id;
+        let (key, handle) = world.units_mut().insert(unit, false);
+        world.unit_ids.register(id, handle as usize);
+        assert!(world.units_mut().set_holders(key, holders));
+        key
+    }
+
+    #[test]
+    fn reset_forgets_queued_handles_and_records_before_unit_id_reuse() {
+        use crate::app::active_ffi::{active_list_in, active_set_list_in, set_active_in};
+
+        let mut world = crate::World::new();
+        let id = 0x0100_0007;
+        let key = install(&mut world, id, 1);
+        let object = world.units().handle_of(key).unwrap();
+        crate::units::us_fill::insert(&mut world, object, Some((1, 0)));
+        assert!(world.unit_store.contains(id));
+        for list in StepList::SAVE_ORDER {
+            active_set_list_in(&mut world, list, &[id]);
+        }
+        set_active_in(&mut world, id, true);
+        assert!(world.queue_unit_swap(UnitSwap { old: key, new: key }));
+        world.active_lists.placements.push((object, 0));
+        assert!(world.active_lists.has_pending_handles());
+
+        world.clear();
+        let replacement = install(&mut world, id, 1);
+        assert!(world.unit_store.is_empty());
+        for list in StepList::SAVE_ORDER {
+            assert!(active_list_in(&world, list).is_empty());
+        }
+        assert_eq!(world.active_lists, ActiveLists::new());
+        assert_eq!(world.units().holders(replacement), Some(1));
+    }
+
+    #[test]
+    fn placement_release_stops_at_the_last_holder_and_leaves_reentrant_work_queued() {
+        let mut world = crate::World::new();
+        let [a, b, c] = [1, 2, 3].map(|id| install(&mut world, id, 2));
+        let [first, last, next] = [a, b, c].map(|id| world.units().handle_of(id).unwrap());
+        world.active_lists.placements = vec![(first, 0), (last, 0), (last, first), (next, 0)];
+        assert!(world.active_lists.has_pending_handles());
+        let mut batch = crate::units::placement::take_queued(&mut world).into_iter();
+        assert!(!world.active_lists.has_pending_handles());
+        let DrainStep::Destroy(held) = release_placements(&mut world, &mut batch) else {
+            panic!("missing final release")
+        };
+        assert_eq!(held.generation, b);
+        assert_eq!(world.units().holders(a), Some(1));
+        assert_eq!(world.units().holders(c), Some(2));
+        world.active_lists.placements.push((first, next));
+        assert!(matches!(release_placements(&mut world, &mut batch), DrainStep::Done));
+        assert_eq!(world.units().holders(c), Some(1));
+        assert_eq!(world.active_lists.placements, [(first, next)]);
+    }
+
+    #[test]
+    fn tick_transfers_queue_references_and_preserves_order() {
+        let mut world = crate::World::new();
+        let [a, b, c] = [7, 3, 9].map(|id| install(&mut world, id, 2));
+        assert!(world.active_lists.activate(7));
+        assert!(world.active_lists.activate(3));
+        assert!(!world.active_lists.activate(7));
+        assert!(Transfers::default().tick(&mut world).is_none());
+        assert_eq!(world.update_order.ids(), &[7, 3]);
+        assert_eq!(world.units().holders(a), Some(3));
+        assert_eq!(world.units().holders(b), Some(3));
+
+        world.units_mut().add_holder(a);
+        world.active_lists.activate(7);
+        assert!(Transfers::default().tick(&mut world).is_none());
+        assert_eq!(world.units().holders(a), Some(3));
+        assert_eq!(world.update_order.ids(), &[7, 3]);
+
+        world.units_mut().add_holder(a);
+        assert!(world.active_lists.deactivate(7));
+        assert!(world.active_lists.deactivate(9));
+        assert!(!world.active_lists.deactivate(9));
+        assert!(Transfers::default().tick(&mut world).is_none());
+        assert_eq!(world.update_order.ids(), &[3]);
+        assert_eq!(world.active_lists.active, BTreeSet::from([3]));
+        assert_eq!([a, b, c].map(|id| world.units().holders(id)), [Some(1), Some(3), Some(1)]);
+    }
+
+    #[test]
+    fn final_release_resumes_with_current_ids_and_defers_new_deactivations() {
+        let mut world = crate::World::new();
+        let first = install(&mut world, 5, 3);
+        let old = install(&mut world, 6, 2);
+        world.active_lists.start(&mut world.update_order, 5);
+        world.active_lists.deactivate.extend([5, 6]);
+        let mut pending = Transfers::default();
+        let last = pending.tick(&mut world).unwrap();
+        assert_eq!(last.generation, first);
+        assert_eq!(world.units().holders(first), Some(1));
+        assert!(world.update_order.ids().is_empty());
+        // A destructor can replace the next slot and schedule further work.
+        world.units_mut().remove(first).unwrap();
+        let replacement = install(&mut world, 6, 2);
+        world.active_lists.deactivate.push(8);
+        assert!(pending.tick(&mut world).is_none());
+        assert_eq!(world.units().holders(old), Some(2));
+        assert_eq!(world.units().holders(replacement), Some(1));
+        assert_eq!(world.active_lists.deactivate, [8]);
+    }
+
+    #[test]
+    fn clear_drains_pending_then_unborn_then_order_then_sorted_set() {
+        let mut world = crate::World::new();
+        let keys = [5, 6, 7, 20, 10].map(|id| install(&mut world, id, 1));
+        world.active_lists.activate.push(5);
+        world.active_lists.deactivate.push(6);
+        world.active_lists.unborn.push(world.units().handle_of(keys[2]).unwrap());
+        world.update_order.reset(&[20, 10]);
+        world.active_lists.active.extend([10, 20]);
+        world.collision_settings.set_unit(42);
+        world.collision_settings.cycle_flags();
+        let mut clear = ActiveReset::default();
+        let mut log = vec![];
+        while let Some(last) = clear.advance(&mut world) {
+            assert_eq!(world.collision_settings.unit(), 42);
+            log.push(world.units().get(last.generation).unwrap().rts.mUnitID);
+            if log.len() == 1 {
+                world.active_lists.deactivate.push(8);
+            }
+        }
+        assert_eq!(world.collision_settings.unit(), 2000);
+        assert_eq!(world.collision_settings.flags(), 0);
+        assert_eq!(log, [5, 6, 7, 20, 10, 10, 20]);
+        assert_eq!(world.active_lists.deactivate, [8]);
+        assert!(world.active_lists.activate.is_empty());
+        assert!(world.update_order.ids().is_empty());
+        assert!(world.active_lists.active.is_empty());
+    }
+
+    #[test]
+    fn born_transfer_rechecks_ids_after_release_and_defers_new_entries() {
+        let mut world = crate::World::new();
+        let units = [u32::MAX, u32::MAX, 8].map(|id| {
+            let mut unit = crate::world::Unit::new(true);
+            unit.rts.mUnitID = id;
+            world.units_mut().insert(Box::new(unit), false).1
+        });
+        world.active_lists.unborn.extend(units);
+        let mut pending = Transfers::default();
+        let first = pending.births(&mut world, true).unwrap();
+        assert_eq!(first.handle, units[0]);
+        world.units_mut().get_by_handle_mut(units[1]).unwrap().rts.mUnitID = 8;
+        world.active_lists.unborn.push(first.handle);
+        let last = pending.births(&mut world, true).unwrap();
+        assert_eq!(last.handle, units[2]);
+        assert!(pending.births(&mut world, true).is_none());
+        assert_eq!(world.active_lists.unborn, [units[0]]);
+        assert_eq!(world.active_lists.deactivate, [8]);
+    }
+
+    #[test]
+    fn standalone_physics_resolves_sparse_slots_again_after_replacement() {
+        use crate::ids::PlayerId;
+        let mut world = crate::World::new();
+        let slot = PlayerId::new(3).unwrap();
+        assert_eq!(player_limit(&world), 0);
+        world.set_player(slot, Box::default());
+        assert_eq!(player_limit(&world), 4);
+        assert_eq!(player_at(&world, 2), None);
+        let previous = player_at(&world, 3).unwrap();
+        let old = world.set_player(slot, Box::default()).unwrap();
+        assert_eq!(old.as_handle(), previous);
+        assert_ne!(player_at(&world, 3).unwrap(), previous);
+    }
+
+    #[test]
+    fn a_queued_swap_retains_every_occurrence_in_the_same_arena() {
+        let mut w = crate::World::new();
+        let (key, handle) = w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        assert!(w.queue_unit_swap(UnitSwap { old: key, new: key }));
+        assert_eq!(w.units().holders(key), Some(3));
+        w.set_player(crate::ids::PlayerId::new(3).unwrap(), Box::default());
+        let (limit, batch) = swap_notifications(&w);
+        assert_eq!(limit, 4);
+        assert_eq!(batch, [[handle as usize; 2]]);
+        let mut cursor = SwapCursor::default();
+        let mut world = w;
+        assert!(matches!(cursor.advance(&mut world), SwapStep::Camera));
+        let SwapStep::Release(handles) = cursor.advance(&mut world) else { panic!("release") };
+        assert_eq!(handles, [handle; 2]);
+        assert_eq!(world.units_mut().release_holder(key), Some(2));
+        assert_eq!(world.units_mut().release_holder(key), Some(1));
+        assert!(matches!(cursor.advance(&mut world), SwapStep::Done));
+        assert!(world.active_lists.swaps.is_empty());
+    }
+
+    #[test]
+    fn swap_destruction_pauses_between_holders_after_both_notifications() {
+        use crate::world::outputs::Output;
+        let mut w = crate::World::new();
+        let [(old, a), (new, b)] =
+            [(); 2].map(|_| w.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+        w.active_lists.swaps.push([a as usize, b as usize]);
+        w.units_mut().set_holders(new, 2);
+        let mut cursor = SwapCursor::default();
+        assert!(matches!(cursor.resume(&mut w), DrainStep::Deliver));
+        assert!(matches!(&w.take_outputs().unwrap()[..], [Output::SwapCamera(_)]));
+        assert!(matches!(cursor.resume(&mut w), DrainStep::Deliver));
+        assert!(matches!(&w.take_outputs().unwrap()[..], [Output::SwapEffects(_)]));
+        let DrainStep::Destroy(last) = cursor.resume(&mut w) else { panic!("old holder") };
+        assert_eq!(last, LastHolder { handle: a, generation: old });
+        assert_eq!(w.units().holders(new), Some(2));
+        assert_eq!(w.active_lists.swaps.len(), 1);
+        w.units_mut().remove(old).unwrap();
+        assert!(matches!(cursor.resume(&mut w), DrainStep::Done));
+        assert_eq!(w.units().holders(new), Some(1));
+        assert!(w.active_lists.swaps.is_empty());
+    }
+
+    #[test]
     fn notifications_and_unit_releases_may_enqueue_during_flush() {
-        let lists = RefCell::new(ActiveLists::new());
-        let order = RefCell::new(UpdateOrder::new());
-        let active = Lists::Local { lists: &lists, order: &order };
-        lists.borrow_mut().swaps.push([1, 2]);
-        let mut seen = Vec::new();
-        active.flush_swaps(
-            &mut |pairs| {
-                assert_eq!(pairs, [[1, 2]]);
-                lists.borrow_mut().swaps.push([2, 3]);
-            },
-            &mut |a, b| {
-                seen.push([a, b]);
-                if b == 3 {
-                    lists.borrow_mut().swaps.push([3, 4]);
-                }
-            },
-        );
-        assert_eq!(seen, [[1, 2], [2, 3], [3, 4]]);
-        assert!(lists.borrow().swaps.is_empty());
+        use crate::world::outputs::Output;
+        let mut world = crate::World::new();
+        let ids = [0; 4].map(|_| world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false));
+        let [a, b, c, d] = ids.map(|(_, handle)| handle);
+        let [first, second, third, fourth] = ids.map(|(key, _)| key);
+        assert!(world.queue_unit_swap(UnitSwap { old: first, new: second }));
+        let (_, batch) = swap_notifications(&world);
+        assert!(world.queue_unit_swap(UnitSwap { old: second, new: third }));
+        assert_eq!(batch, [[a as usize, b as usize]]);
+        let mut cursor = SwapCursor::default();
+        for expected in [[a, b], [b, c], [c, d]] {
+            assert!(matches!(cursor.advance(&mut world), SwapStep::Camera));
+            assert!(matches!(&world.take_outputs().unwrap()[..], [Output::SwapCamera(_)]));
+            let SwapStep::Release(handles) = cursor.advance(&mut world) else { panic!("release") };
+            assert_eq!(handles, expected);
+            assert!(matches!(&world.take_outputs().unwrap()[..], [Output::SwapEffects(_)]));
+            for handle in handles {
+                let key = world.units().id_of_handle(handle).unwrap();
+                world.units_mut().release_holder(key);
+            }
+            assert!(!world.active_lists.swaps.is_empty());
+            if handles[1] == c {
+                assert!(world.queue_unit_swap(UnitSwap { old: third, new: fourth }));
+            }
+        }
+        assert!(matches!(cursor.advance(&mut world), SwapStep::Done));
+        assert!(world.active_lists.swaps.is_empty());
+        for (key, _) in ids {
+            assert_eq!(world.units().holders(key), Some(1));
+        }
     }
 }

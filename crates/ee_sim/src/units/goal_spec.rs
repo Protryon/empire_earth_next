@@ -1,16 +1,16 @@
 //! The unit host's goal constructions (`ee_units_host_goal_new`, EEUnitHost.cpp until the units' round 4): a group
 //! command's `EeGoalSpec` made into a goal object here, with the same `EEUGRust::New*` operations the C++ called
-//! (each a [`goal_new`] and one body call), and the goal's release (`delete`: the kind's destroy, the object).
+//! (each a [`new_goal_in`] and one body call), and the goal's release (`delete`: the kind's destroy, the object).
 //!
 //! [`plan`] is the pure part: what a spec makes (the kind, the argument, the body operation and its handles and
-//! block), the units resolved by id; [`make`] carries a plan out.
+//! block), the units resolved by id; [`make_in`] carries a plan out.
 
+use crate::ids::GoalId;
 use crate::units::rust_goal::GoalAction;
-use std::ffi::c_void;
 
 use crate::units::build::GOAL_BUILD_REPAIR;
 use crate::units::gather::GOAL_GATHER;
-use crate::units::goal_obj::{self, GoalSeed};
+use crate::units::goal_obj::{GoalMutation, GoalSeed};
 use crate::units::host::EeGoalSpec;
 use crate::units::host::EE_UNIT_ID_NONE;
 use crate::units::location::GOAL_LOCATION;
@@ -36,7 +36,30 @@ pub struct GoalPlan {
     pub group_movement: Option<bool>,
 }
 
+/// An allocated goal with an optional constructor awaiting its callbacks.
+pub(crate) type PendingGoal = (GoalId, Option<Constructor>);
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Constructor {
+    Plan(GoalPlan),
+    Unload(super::unload::Unload),
+}
+
 impl GoalPlan {
+    pub(crate) fn attack(arg: bool, attacker: u64, target: u64, convert: bool) -> Self {
+        Self::new(GOAL_ATTACK_UNIT, arg, GoalAction::NewAttack { convert }, attacker, target)
+    }
+
+    pub(crate) fn patrol_route(arg: bool, route: u64, target: u64) -> Self {
+        Self::new(GOAL_PATROL, arg, GoalAction::NewPatrol, route, target)
+    }
+
+    /// The caller has resolved both handles. Allocate before leaving their
+    /// generation, but leave callbacks to the owner after releasing the borrow.
+    pub(crate) fn stage(&self, world: &mut crate::World) -> PendingGoal {
+        Order::Plan(self).prepare_in(world).expect("a resolved plan has no missing inputs")
+    }
+
     fn new(kind: u8, arg: bool, op: GoalAction, a: u64, b: u64) -> Self {
         GoalPlan { kind, arg, op, a, b, i: [0; 4], f: [0.0; 4], group_movement: None }
     }
@@ -74,16 +97,14 @@ pub fn plan(
         }
         AttackUnit { attacker, target, b1c, convert } => {
             let target = resolve_required(target)?;
-            GoalPlan::new(GOAL_ATTACK_UNIT, b1c, GoalAction::NewAttack { convert }, unit(attacker), target)
+            GoalPlan::attack(b1c, unit(attacker), target, convert)
         }
         Gather { resource, dropoff, b1c } => {
             GoalPlan::new(GOAL_GATHER, b1c, GoalAction::NewGather, unit(resource), unit(dropoff))
         }
         Heal { target, b1c } => GoalPlan::new(GOAL_HEAL_UNIT, b1c, GoalAction::NewHeal, resolve_required(target)?, 0),
         Patrol { b1c } => GoalPlan::new(GOAL_PATROL, b1c, GoalAction::PatrolNewEmpty, 0, 0),
-        PatrolRoute { route, target, b1c } => {
-            GoalPlan::new(GOAL_PATROL, b1c, GoalAction::NewPatrol, route.0 as usize as u64, unit(target))
-        }
+        PatrolRoute { route, target, b1c } => GoalPlan::patrol_route(b1c, route.raw(), unit(target)),
         Location { point, forced, rotating, facing, group_movement } => {
             let mut p = location(true, forced, rotating, point, facing);
             p.group_movement = Some(group_movement);
@@ -119,15 +140,6 @@ pub fn plan(
     })
 }
 
-/// A unit's object by id (`RTSResolveUnitID`: none for the null id).
-#[cfg(not(test))]
-pub(crate) fn resolve(id: u32) -> u64 {
-    if id == EE_UNIT_ID_NONE {
-        return 0;
-    }
-    crate::units::ffi::UnitLookup::Live.resolve(id) as u64
-}
-
 /// Resolve the complete plan under the caller's borrow. Looking the unit up
 /// through the host here would re-enter the world for each goal argument.
 fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
@@ -141,12 +153,8 @@ fn plan_in(w: &crate::World, spec: &EeGoalSpec) -> Option<GoalPlan> {
 
 /// Seed self-contained orders in the allocation borrow. Orders acquiring
 /// external references must keep their original constructor and callback order.
-/// Without a registered host even a location only receives its final movement edit.
-fn prepare(plan: GoalPlan, has_host: bool) -> (GoalSeed, bool, Option<GoalPlan>) {
+fn prepare(plan: GoalPlan) -> (GoalSeed, bool, Option<GoalPlan>) {
     let deferred = |p: GoalPlan| (GoalSeed::Bare(p.kind), p.arg, Some(p));
-    if !has_host {
-        return deferred(plan);
-    }
     let [x, y, z, yaw] = plan.f;
     let seed = match (plan.kind, plan.op, plan.group_movement) {
         (GOAL_LOCATION, GoalAction::NewLocation, movement) => {
@@ -160,30 +168,126 @@ fn prepare(plan: GoalPlan, has_host: bool) -> (GoalSeed, bool, Option<GoalPlan>)
                 group_path_state: plan.i[3] as u8,
             })
         }
+        (GOAL_ATTACK_UNIT, GoalAction::NewAttack { convert }, None) => {
+            GoalSeed::Attack { attacker: plan.a, target: plan.b, convert }
+        }
+        (GOAL_BUILD_REPAIR, GoalAction::NewBuild, None) => GoalSeed::Build { player: plan.a, target: plan.b },
+        (GOAL_CAST_CALAMITY, GoalAction::NewCalamity, None) => GoalSeed::Cast(super::calamity::Cast::new(
+            (plan.a, plan.b),
+            [plan.i[0] as i32, plan.i[1] as i32],
+            plan.i[2] as i32,
+        )),
+        (GOAL_HEAL_UNIT, GoalAction::NewHeal, None) => GoalSeed::Heal(plan.a),
+        (GOAL_GATHER, GoalAction::NewGather, None) => GoalSeed::Gather { resource: plan.a, storage: plan.b },
         (GOAL_ATTACK_GROUND, GoalAction::NewGround, None) => GoalSeed::Ground([x, y, z]),
         (GOAL_PATROL, GoalAction::PatrolNewEmpty, None) => GoalSeed::Patrol,
+        (GOAL_PATROL, GoalAction::NewPatrol, None) => GoalSeed::PatrolRoute { group: plan.a, target: plan.b },
         (GOAL_EXPLORE, GoalAction::NewExplore, None) => GoalSeed::Explore,
         _ => return deferred(plan),
     };
     (seed, plan.arg, None)
 }
 
-fn make_from(resolve: impl FnOnce(&crate::World) -> Option<GoalPlan>) -> Option<u64> {
-    let (goal, deferred) = goal_obj::allocate(|world| Some(prepare(resolve(world)?, goal_obj::has_host())))?;
-    if let Some(body) = deferred {
-        initialize(goal, &body);
+/// Keep the address unresolved until the goal can retain the corresponding
+/// unit. Heal specs require a patient. Direct heal orders allow an empty target.
+pub(super) enum Construction<'a, U> {
+    Spec(&'a EeGoalSpec),
+    Plan(&'a GoalPlan),
+    Seed(GoalSeed, bool),
+    Heal { patient: U, arg: bool },
+    Unload(super::goal_obj::UnloadOrder<U>),
+}
+
+pub(super) type Order<'a> = Construction<'a, u64>;
+
+impl<U: super::unit_queries::UnitAddress> GoalMutation for Construction<'_, U> {
+    type Pending = Option<PendingGoal>;
+
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        use super::goal_obj::UnloadOrder;
+        let plan = match self {
+            Self::Spec(spec) => plan_in(world, spec)?,
+            Self::Plan(plan) => plan.clone(),
+            Self::Seed(seed, arg) => return insert_seed(world, (seed, arg, None)),
+            Self::Heal { patient, arg } => {
+                let seed = GoalSeed::Heal(patient.handle(world));
+                return insert_seed(world, (seed, arg, None));
+            }
+            Self::Unload(order) => return Some(prepare_unload(world, order)),
+        };
+        #[cfg(test)]
+        if !world.goals().executes_orders() {
+            return insert_seed(world, (GoalSeed::Bare(plan.kind), plan.arg, Some(plan)));
+        }
+        if matches!((plan.kind, plan.op, plan.group_movement), (GOAL_UNLOAD_TRANSPORT, GoalAction::NewUnload, None)) {
+            return Some(prepare_unload(
+                world,
+                UnloadOrder { transport: plan.a, arg: plan.arg, tile: [plan.i[0] as i32, plan.i[1] as i32] },
+            ));
+        }
+        insert_seed(world, prepare(plan))
     }
-    Some(goal)
+}
+
+fn insert_seed(
+    world: &mut crate::World,
+    (seed, arg, deferred): (GoalSeed, bool, Option<GoalPlan>),
+) -> Option<PendingGoal> {
+    Some((seed.insert_in(world, arg)?, deferred.map(Constructor::Plan)))
+}
+
+fn prepare_unload(
+    world: &mut crate::World,
+    order: super::goal_obj::UnloadOrder<impl super::unit_queries::UnitAddress>,
+) -> PendingGoal {
+    let (goal, pending) = order.prepare_in(world);
+    (goal, pending.map(Constructor::Unload))
+}
+
+pub(super) fn make_from(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    order: Construction<'_, impl super::unit_queries::UnitAddress>,
+    sim_world: &mut crate::World,
+) -> Option<GoalId> {
+    Some(finish(owner, order.commit_for(owner, sim_world)?, sim_world))
+}
+
+/// Constructors can release references and re-enter the world.
+pub(crate) fn finish(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    (goal, deferred): PendingGoal,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    match deferred {
+        Some(Constructor::Plan(body)) => initialize(owner, goal, &body, sim_world),
+        Some(Constructor::Unload(search)) => search.finish_placement(owner, goal, sim_world),
+        None => {}
+    }
+    goal
 }
 
 /// Resolve all handles and allocate before any constructor can re-enter the World.
-pub fn new_goal(spec: &EeGoalSpec) -> *mut c_void {
-    make_from(|world| plan_in(world, spec)).unwrap_or(0) as usize as *mut c_void
+#[cfg(test)]
+pub fn new_goal(spec: &EeGoalSpec, sim_world: &mut crate::World) -> Option<GoalId> {
+    make_from(crate::units::rust_goal::TEST_GOAL_OWNER, Order::Spec(spec), sim_world)
 }
 
-/// `goal->Clone()`: the kind's clone with the goal's own argument. The copy's handle.
-pub fn clone(goal: u64) -> u64 {
-    crate::units::goal_obj::clone_goal(goal)
+/// Resolve all handles in `owner` and allocate before any constructor can re-enter the World.
+pub fn new_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    spec: &EeGoalSpec,
+    sim_world: &mut crate::World,
+) -> Option<GoalId> {
+    make_from(owner, Order::Spec(spec), sim_world)
+}
+
+/// `goal->Clone()` in `owner`: the kind's clone with the goal's own argument.
+pub fn clone_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: impl Into<Option<GoalId>>,
+    sim_world: &mut crate::World,
+) -> Option<GoalId> {
+    crate::units::goal_obj::clone_goal_in(owner, goal, sim_world)
 }
 
 /// The cargo test follows the saved ID index and its store fallback.
@@ -206,37 +310,44 @@ pub(super) fn can_unload_in(world: &crate::World, unit: u32) -> bool {
 /// older generation during reload. Invoke only after releasing the arena.
 pub(super) fn transport_assignment(
     world: &crate::World,
-    goal: u64,
+    goal: impl Into<Option<GoalId>>,
     unit: u32,
 ) -> (crate::units::goal_obj::GoalCall, u64) {
+    let goal = goal.into();
     let units = world.units();
     let complex =
         crate::units::ffi::resolve_unit_in(world, unit).map_or(0, |u| units.handle_of_opt(u.unit.mComplexUnit));
-    let call = crate::units::goal_obj::GoalCall::from_record(
-        goal,
-        GoalAction::UnloadSetTransport,
-        world.goals().get_raw(goal),
-    );
+    let call =
+        crate::units::goal_obj::GoalCall::from_record(goal, GoalAction::UnloadSetTransport, world.goals().get(goal));
     (call, complex)
 }
 
-/// The unload goal's `CanUnloadAtDestination()`.
-pub fn can_unload(goal: u64) -> bool {
-    crate::units::goal_obj::invoke(goal, GoalAction::UnloadCanUnload, (0, 0)) != 0
+/// The unload goal's `CanUnloadAtDestination()` in `owner`.
+pub fn can_unload_goal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: impl Into<Option<GoalId>>,
+    sim_world: &mut crate::World,
+) -> bool {
+    crate::units::goal_obj::invoke_in(owner, goal, GoalAction::UnloadCanUnload, (0, 0), sim_world) != 0
 }
 
-/// Carries out a plan: the goal made, its body called, the group movement set. The goal's handle.
-pub fn make(p: &GoalPlan) -> u64 {
-    make_from(|_| Some(p.clone())).expect("a resolved plan has no missing inputs")
+/// Carries out a plan in `owner`.
+pub fn make_in(owner: &dyn crate::world::game_hooks::GameWorld, p: &GoalPlan, sim_world: &mut crate::World) -> GoalId {
+    make_from(owner, Order::Plan(p), sim_world).expect("a resolved plan has no missing inputs")
 }
 
-fn initialize(goal: u64, p: &GoalPlan) {
+fn initialize(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: GoalId,
+    p: &GoalPlan,
+    sim_world: &mut crate::World,
+) {
     let mut io = EeUnitsGoalIo::default();
     io.i[..4].copy_from_slice(&p.i);
     io.f[..4].copy_from_slice(&p.f);
-    crate::units::goal_obj::initialize(goal, p.kind, p.op, (p.a, p.b), &mut io);
+    crate::units::goal_obj::initialize_for_owner(owner, goal, p.kind, p.op, (p.a, p.b), &mut io, sim_world);
     if let Some(g) = p.group_movement {
-        crate::units::goal_calls::set_group_movement(goal, g);
+        crate::units::goal_calls::set_group_movement_for(owner, goal, g, sim_world);
     }
 }
 

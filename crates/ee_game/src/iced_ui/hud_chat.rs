@@ -1,7 +1,7 @@
 //! Timed gameplay chat. The main form decides which rows scroll and whether another
 //! line is needed. Each physical row owns its text, sender colour and expiry.
+use crate::hud::main_form::{display_chat_line, ChatHost};
 use crate::iced_ui::hud::{CTL_CHAT_LINE_COUNT, CTL_CHAT_LINE_FIRST};
-use crate::screens::main_form::*;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Line {
@@ -66,53 +66,44 @@ impl Display<'_> {
     }
 }
 
-impl FormHost for Display<'_> {
-    fn op(&mut self, op: u32, a: i64, _: i64, _: &mut EeScreensMainFormIo) -> i64 {
-        let index = || slot(a as u32).expect("a chat control");
-        match op {
-            EE_SCREENS_MF_OP_MODE => i64::from(self.chat.lines[index()].expires > self.now),
-            EE_SCREENS_MF_OP_CHAT_COPY => {
-                let i = index();
-                self.chat.lines[i] = self.chat.lines[i + 1].clone();
-                0
-            }
-            EE_SCREENS_MF_OP_CHAT_DISPLAY => {
-                let cut = self.cut();
-                self.chat.lines[index()] = Line {
-                    name: self.line.name.clone(),
-                    text: self.line.text[..cut].trim_end_matches(['\r', '\n']).into(),
-                    color: self.line.color,
-                    expires: self.line.expires,
-                };
-                cut as i64
-            }
-            // Cut, length and rest all use the same UTF-8 byte offsets.
-            EE_SCREENS_MF_OP_CHAT_LENGTH => self.line.text.len() as i64,
-            EE_SCREENS_MF_OP_CHAT_REST => {
-                self.line.rest(a as usize);
-                0
-            }
-            _ => unreachable!(),
-        }
+fn index(control: u32) -> usize {
+    slot(control).expect("a chat control")
+}
+
+// Cut, length and rest all use the same UTF-8 byte offsets.
+impl ChatHost for Display<'_> {
+    fn line_used(&mut self, line: u32) -> bool {
+        self.chat.lines[index(line)].expires > self.now
     }
-    fn set_text(&mut self, _: &[u8]) {
-        unreachable!()
+    fn copy_next_line(&mut self, line: u32) {
+        let i = index(line);
+        self.chat.lines[i] = self.chat.lines[i + 1].clone();
     }
-    fn text(&mut self) -> Vec<u8> {
-        unreachable!()
+    fn show_on_line(&mut self, line: u32) -> usize {
+        let cut = self.cut();
+        self.chat.lines[index(line)] = Line {
+            name: self.line.name.clone(),
+            text: self.line.text[..cut].trim_end_matches(['\r', '\n']).into(),
+            color: self.line.color,
+            expires: self.line.expires,
+        };
+        cut
     }
-    fn preview_wall(&mut self, _: &[[i32; 2]]) {
-        unreachable!()
+    fn message_length(&mut self) -> usize {
+        self.line.text.len()
+    }
+    fn drop_shown(&mut self, shown: usize) {
+        self.line.rest(shown);
     }
 }
 
 #[cfg(not(test))]
 pub(crate) fn post(name: String, text: String, color: [f32; 3], duration_ms: u32) {
     use crate::iced_ui::{mailbox::mailbox, toolkit_text::FontCache};
-    let now = ee_base::plat_core::time::PlatTimeMilliseconds64();
+    let now = ee_base::plat_core::time::milliseconds64();
     let line = Line { name, text, color, expires: now.saturating_add(duration_ms.max(1) as u64) };
-    let w = crate::screens::obj_direct::window_size(false) as f32;
-    let h = crate::screens::obj_direct::window_size(true) as f32;
+    let w = crate::ui_host::obj_direct::window_size(false) as f32;
+    let h = crate::ui_host::obj_direct::window_size(true) as f32;
     let def = mailbox(|m| {
         m.hud_db.as_ref().and_then(|db| db.controls.iter().find(|d| d.index == CTL_CHAT_LINE_FIRST)).cloned()
     });

@@ -1,0 +1,21 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -406,6 +406,5 @@
+ end
+
+--- Use a small detachment so the rest can hold off the escort. When
+--- troops are scarce, leave infantry already fighting the escort in place.
++-- Send a small detachment while the rest hold off the escort.
+ function M.counter_siege(view, memory)
+     local x, y = R.town(view)
+@@ -427,5 +426,9 @@
+             local mounted = MOUNTED[R.class_of(u.type).family] == true
+             local d = R.d2(u.x, u.y, target.x, target.y)
+-            local free = u.action ~= "attack" or u.target == target.id or mounted or (#troops >= 5 and d <= 9)
++            -- An engaged melee fighter can turn on a ram in the line.
++            -- Leave guns behind the escort to riders and shooters.
++            local close = #troops >= 5 and d <= 9
++                and ((target.range or 0) < RANGED_REACH or (u.range or 0) >= RANGED_REACH)
++            local free = u.action ~= "attack" or u.target == target.id or mounted or close
+             if free and ai.can_hurt(u.type, target.type) and ai.reach(u.x, u.y, target.x, target.y) then
+                 available[#available + 1] = {unit = u, mounted = mounted, travel = d * 1000 // (u.speed * u.speed)}

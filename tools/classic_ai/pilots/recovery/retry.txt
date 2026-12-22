@@ -1,0 +1,5 @@
+477.2.6000 fixed 477 2 6000 7200 7200 witnessfield delayfield tightfield homefield compactfield
+486.2.4050 fixed 486 2 4050 5370 5370 witnessfield delayfield tightfield homefield compactfield
+488.2.6990 fixed 488 2 6990 8040 8040 witnessfield delayfield tightfield homefield compactfield
+491.2.5100 fixed 491 2 5100 6330 6330 witnessfield delayfield tightfield homefield compactfield
+1323416794.2.5100 pair 1323416794 2 5100 6120 6120 witnessfield delayfield tightfield homefield compactfield

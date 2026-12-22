@@ -1,12 +1,15 @@
 //! The unit utilities' placement and path leaves (the unit utilities lane, round 1, second part): the site test of a
 //! unit type on a tile and its rectangles, a ship's path smoothing, and the launch place and facing of a unit leaving
-//! a dock or carrier. Their world is [`UuHost`]'s; the tile searches they call are `uu`'s.
+//! a dock or carrier. The dock search uses borrowed terrain for the entire launch.
 
 // the C++'s negated float comparisons kept as written (a NaN); `c_long` casts needed on LP64
 #![allow(clippy::neg_cmp_op_on_partial_ord, clippy::unnecessary_cast)]
+use crate::astar::cm_query::PathRegion;
+use crate::ids::UnitClassHandle;
 use crate::units::uu::k::{UU_MOVEMENT_SEA, UU_MOVEMENT_SPACE};
 use crate::units::uu::{
-    can_stand_on, tile_units_standing, units_on, units_on_tiles, PlacementRead, UuClassView, UuHost, UuView,
+    can_stand_at, collect_standing, units_on_in, units_on_tiles_in, PlacementReader, SearchHost, SearchTerrain,
+    StandingCheck, UuClassView, UuView,
 };
 use crate::units::uu_tiles::{tile_direction, tile_in_direction, turn_direction, Tile};
 use ee_base::math::transform::RotationOrder;
@@ -18,13 +21,30 @@ const TERRAIN_SPACE: i32 = 12;
 const CONTINENT_WATER: u8 = 2;
 const CONTINENT_SPACE: u8 = 4;
 const GOAL_ATTACK_UNIT: i32 = 2;
-const TYPE_NAVY_YARD: u32 = 0x41;
-const TYPE_DOCK: u32 = 0x24;
+const TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
+const TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
 const FAMILY_FISH: u32 = 0x12;
 const TWO_PI: f32 = 6.283_185_5;
 const HALF_PI: f32 = 1.570_796_4;
 
 // ---- the site test ----
+
+pub(super) struct PlacementSite {
+    pub(super) position: Tile,
+    pub(super) unit_type: i32,
+    pub(super) class: crate::units::uu::EeUnitsUuClass,
+    pub(super) map: u64,
+    pub(super) tile: u64,
+}
+
+impl PlacementSite {
+    pub(super) fn read(reader: &mut dyn crate::units::uu::PlacementReader, unit_type: i32, position: Tile) -> Self {
+        let map = reader.map_handle();
+        let class = reader.class_at(unit_type as usize).unwrap_or_default();
+        let tile = reader.tile_handle(map, position);
+        Self { position, unit_type, class, map, tile }
+    }
+}
 
 /// `EECanPlaceUnitOnTile` (0x24f264): whether a unit of `unit_type` may be placed at (`x`, `y`): on the map; for a
 /// land class, reachable from `unit`'s continent, or (unless `skip_player_checks`) the player's selection's; seen by
@@ -32,7 +52,7 @@ const HALF_PI: f32 = 1.570_796_4;
 /// on elevation; no blocking unit on the tile. `flag` gets whether units must make way (written only then, as the C++
 /// wrote its `bool&`).
 #[allow(clippy::too_many_arguments)]
-pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
+pub fn can_place_unit_on_tile<H: SearchHost + ?Sized>(
     h: &mut H,
     player: u64,
     unit: u64,
@@ -42,95 +62,95 @@ pub fn can_place_unit_on_tile<H: UuHost + ?Sized>(
     skip_player_checks: bool,
     ignore_owner: bool,
     flag: &mut Option<bool>,
+    sim_world: &crate::World,
 ) -> bool {
-    let (map, tile, cls) = h.read_placement(|reader| {
-        let map = reader.map_handle();
-        let tile = reader.tile_handle(map, [x, y]);
-        let class = reader.class_at(unit_type as usize).unwrap_or_default();
-        (map, tile, UuClassView(class.fields, 0))
-    });
-    let mut result = tile != 0;
+    h.search_terrain(|reader| {
+        let site = PlacementSite::read(reader, unit_type, [x, y]);
+        check_site(reader, player, unit, site, skip_player_checks, ignore_owner, flag, sim_world)
+    })
+}
+
+/// Reachability, visibility, terrain and both blocker passes read the same
+/// tile. No gameplay callback occurs between them.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn check_site(
+    h: &mut dyn SearchTerrain,
+    player: u64,
+    unit: u64,
+    site: PlacementSite,
+    skip_player_checks: bool,
+    ignore_owner: bool,
+    flag: &mut Option<bool>,
+    _sim_world: &crate::World,
+) -> bool {
+    let PlacementSite { position: [x, y], unit_type, class, map, tile } = site;
     if tile == 0 {
-        return result;
+        return false;
     }
-    let continent = h.continent_id(x, y);
+    let cls = UuClassView(class.fields, None);
+    let continent = h.build_continent([x, y]);
     if !cls.terrain(TERRAIN_DEEP_WATER) && !cls.terrain(TERRAIN_SPACE) {
         if unit != 0 {
-            let id = h.continent_id(x, y);
-            let to = if id != 0 { h.continent_by_id(id) } else { 0 };
-            let u = UuView(h.unit(unit));
-            let id = h.continent_id(u.tile_x(), u.tile_y());
-            let from = if id != 0 { h.continent_by_id(id) } else { 0 };
-            result = h.are_connected_for_unit(unit, from, to);
-        } else if !skip_player_checks && player != 0 && h.group_units(player) != 0 {
-            let id = h.group_continent(player);
-            let other = h.continent_by_id(id);
-            if other != 0 {
-                let category = h.continent_category(other);
+            let to = if continent != 0 { h.build_region(continent) } else { 0 };
+            let u = h.record(unit);
+            let id = h.build_continent([u.tile_x(), u.tile_y()]);
+            let from = if id != 0 { h.build_region(id) } else { 0 };
+            if !h.connected_for(unit, [from, to]) {
+                return false;
+            }
+        } else if !skip_player_checks && player != 0 {
+            if let Some((from, category)) = h.selected_region(player) {
                 if (category != CONTINENT_WATER && !cls.terrain(TERRAIN_DEEP_WATER))
                     || (category != CONTINENT_SPACE && !cls.terrain(TERRAIN_SPACE))
                 {
-                    let passability = h.citizen_passability(player);
-                    result = h.are_connected_by_id(id, continent, passability);
-                }
-            }
-        }
-    }
-    if result && !skip_player_checks && player != 0 && h.saves_visibility(player) {
-        result = h.tile_visible_to(tile, player);
-    }
-    if result {
-        if h.read_placement(|reader| {
-            reader.tile_handle(map, [x + 1, y]) == 0
-                || reader.tile_handle(map, [x - 1, y]) == 0
-                || reader.tile_handle(map, [x, y - 1]) == 0
-                || reader.tile_handle(map, [x, y + 1]) == 0
-        }) {
-            result = false;
-        } else {
-            let terrain = h.tile_terrain(tile);
-            result = cls.terrain(terrain);
-            if result {
-                if !cls.builds_on_elevation() && !h.is_tile_flat(x, y) {
-                    result = false;
-                } else {
-                    let mut units = Vec::new();
-                    result = !tile_units_standing(h, player, unit_type, tile, ignore_owner, 2, &mut units);
-                    if result {
-                        *flag = Some(tile_units_standing(h, player, unit_type, tile, ignore_owner, 1, &mut units));
+                    let flags = h.citizen_flags(player);
+                    let to = h.build_region(continent);
+                    if !h.connected([from, to], flags) {
+                        return false;
                     }
                 }
             }
         }
     }
-    result
+    if (!skip_player_checks && player != 0 && !h.placement_visible(tile, player))
+        || h.tile_handle(map, [x + 1, y]) == 0
+        || h.tile_handle(map, [x - 1, y]) == 0
+        || h.tile_handle(map, [x, y - 1]) == 0
+        || h.tile_handle(map, [x, y + 1]) == 0
+        || !cls.terrain(h.surface(tile))
+        || (!cls.builds_on_elevation() && !h.flat_site([x, y]))
+    {
+        return false;
+    }
+    let occupants = h.occupants(map, [x, y]);
+    let check = StandingCheck { player, unit_type, ignore_owner };
+    let mut units = Vec::new();
+    if collect_standing(h, &check, &occupants, 2, &mut units) {
+        return false;
+    }
+    *flag = Some(collect_standing(h, &check, &occupants, 1, &mut units));
+    true
 }
 
-/// `EEBlockTakes` (0x243c7d) / `EEPlayerBlockTakes` (0x243ce6): whether every tile of the rectangle takes the unit
-/// type for the player (column by column; the first refusal ends it).
-#[allow(clippy::too_many_arguments)]
-pub fn block_takes<H: UuHost + ?Sized>(
-    h: &mut H,
+/// `EEPlayerBlockTakes` walks columns, stopping at the first refusal.
+pub fn block_takes(
+    h: &mut dyn SearchTerrain,
     player: u64,
     unit_type: i32,
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
+    [x, y]: Tile,
+    [width, height]: Tile,
     ignore_owner: bool,
+    sim_world: &crate::World,
 ) -> bool {
-    let mut result = true;
-    let mut tx = x;
-    while tx < x + width && result {
-        let mut ty = y;
-        while ty < y + height && result {
-            let mut flag = None;
-            result = can_place_unit_on_tile(h, player, 0, unit_type, tx, ty, false, ignore_owner, &mut flag);
-            ty += 1;
+    for tx in x..x + width {
+        for ty in y..y + height {
+            let site = PlacementSite::read(h, unit_type, [tx, ty]);
+            if !check_site(h, player, 0, site, false, ignore_owner, &mut None, sim_world) {
+                return false;
+            }
         }
-        tx += 1;
     }
-    result
+    true
 }
 
 // ---- a ship's path ----
@@ -145,10 +165,25 @@ pub(super) fn naval_occupied([x, y]: [i32; 2], size: i32, mut count: impl FnMut(
         || count((x - 2) / size, (y + 2) / size) != 0
 }
 
+/// UUTL 1 encloses the entire smoothing walk, including every CBTL
+/// line. Close the note before publishing the adjusted waypoints.
+pub(super) fn adjust_naval_path(world: &crate::World, unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
+    let id = super::uu_note::noted_unit(world, unit);
+    let n = super::uu_note::Note::begin(world, 1);
+    n.i(id).ps(path).i(i64::from(smooth));
+    if smooth {
+        let kept = naval_path(&mut super::uu_cases::View(world), unit, path);
+        *path = kept.into_iter().map(|i| path[i as usize]).collect();
+    }
+    if n.on() {
+        n.ps(path);
+    }
+}
+
 /// `EEAdjustNavalPath`'s smoothing (0x23df77): the indices of the path points kept: the first, every point the line
 /// from the last kept one would cut too close to land (or past a unit, or when chasing a target within range of the
 /// path's end, or within the first four, or after three dropped), and the last. `path` is the points' (x, y).
-pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -> Vec<u32> {
+pub(super) fn naval_path(h: &mut dyn PlacementReader, unit: u64, path: &[[f32; 3]]) -> Vec<u32> {
     let count = path.len() as i32;
     let mut kept = Vec::new();
     if count <= 0 {
@@ -157,32 +192,42 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
     kept.push(0);
     let mut start_y = floor(path[0][1]);
     let mut start_x = floor(path[0][0]);
-    let mut point: Tile = [0, 0];
     let mut skipped = 0;
     let mut skipping = false;
-    let stands = |h: &mut H, t: Tile| can_stand_on(h, t, unit);
+    let stands = |h: &mut dyn PlacementReader, t: Tile| can_stand_at(h, t, unit);
     let mut i = 1;
     while i < count - 1 {
         let keep = 'test: {
-            if i <= 4 || skipped > 3 {
+            if i <= 4 || skipped > 3 || !super::waypoints::straight_through(path, i as usize) {
                 break 'test true;
             }
-            if h.goal_kind(unit) == GOAL_ATTACK_UNIT && count as f32 - h.stats_range(unit) > i as f32 {
+            if h.goal(unit) == GOAL_ATTACK_UNIT && count as f32 - h.range(unit) > i as f32 {
                 break 'test true;
             }
             let y = floor(path[i as usize][1]);
             let x = floor(path[i as usize][0]);
-            point = [x, y];
-            if h.naval_occupied(x, y) {
+            if h.naval_obstacle([x, y]) {
                 break 'test true;
             }
             let mut blocked = false;
             if !skipping && (x == start_x || y == start_y) {
                 break 'test false;
             }
-            let line = if skipping { h.tile_line(start_x, start_y, x, y, false, true) } else { Vec::new() };
             let current = [start_x, start_y];
-            for &step in line.iter().skip(1) {
+            let line = if skipping {
+                super::uu_line::tile_line_recorded(
+                    crate::app::capture_record::Record::commit,
+                    &h.capture(),
+                    current,
+                    [x, y],
+                    false,
+                    true,
+                )
+            } else {
+                Vec::new()
+            };
+            for (tx, ty) in line.into_iter().skip(1) {
+                let step = [tx, ty];
                 if blocked {
                     break 'test true;
                 }
@@ -213,8 +258,8 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
             kept.push(i as u32);
             skipped = 0;
             skipping = false;
-            start_x = point[0];
-            start_y = point[1];
+            start_x = floor(path[i as usize][0]);
+            start_y = floor(path[i as usize][1]);
         } else {
             skipped += 1;
             skipping = true;
@@ -229,10 +274,25 @@ pub fn naval_path<H: UuHost + ?Sized>(h: &mut H, unit: u64, path: &[[f32; 2]]) -
 
 // ---- a unit leaving a dock ----
 
+/// All reads in a launch search use the same producer, map, and continent tables.
+pub(super) trait DockTerrain: SearchTerrain {
+    fn dock_line(
+        &mut self,
+        capture: &crate::units::uu_line::CombatCapture,
+        from: Tile,
+        to: Tile,
+        thin: bool,
+    ) -> Vec<Tile>;
+    fn open_water_tile(&mut self, mesh: [u32; 2], shore: Tile) -> bool;
+    fn footprint_continent(&mut self, complex: u64, kind: PathRegion) -> u16;
+    fn clear_channel(&mut self, tiles: &[Tile], kind: PathRegion) -> bool;
+}
+
 /// `EEGetFanTiles` (0x24b3ed): the tile lines from the centre's tile out to `radius` at `steps + 1` angles from `from`
 /// to `to` (a line only when both ends moved on), sorted (`U2DPoint`'s order: lower y, then higher x) and unique.
-pub fn fan_tiles<H: UuHost + ?Sized>(
+pub(super) fn fan_tiles<H: DockTerrain>(
     h: &mut H,
+    capture: &crate::units::uu_line::CombatCapture,
     center: [f32; 2],
     radius: f32,
     mut from: f32,
@@ -250,7 +310,7 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
         let end_x = floor(um_cos(from) * radius + x as f32);
         let end_y = floor(um_cos(HALF_PI - from) * radius + y as f32);
         if end_x != last_x && end_y != last_y {
-            out.extend(h.tile_line(x, y, end_x, end_y, true, false));
+            out.extend(h.dock_line(capture, [x, y], [end_x, end_y], false));
             last_x = end_x;
             last_y = end_y;
         }
@@ -263,31 +323,72 @@ pub fn fan_tiles<H: UuHost + ?Sized>(
     out
 }
 
+/// The producer's complex body may be distinct from the original unit that
+/// receives the launch yaw. Read both from one generation of the arena.
+pub(super) struct DockSite {
+    pub actor: UuView,
+    pub class: UuClassView,
+    producer: UuView,
+    capture: crate::units::uu_line::CombatCapture,
+}
+
+impl DockSite {
+    pub(super) fn read(
+        reader: &mut dyn crate::units::uu::PlacementReader,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+    ) -> Self {
+        let class = UuClassView(reader.class_record_for(class).fields, class);
+        let actor = reader.record(unit);
+        let capture = reader.capture();
+        let producer = if actor.0.complex == unit { actor } else { reader.record(actor.0.complex) };
+        Self { actor, class, producer, capture }
+    }
+}
+
+pub(super) struct DockLaunch {
+    pub found: bool,
+    pub yaw: Option<f32>,
+}
+
+impl DockLaunch {
+    /// The launch changes the original unit. The capture instead reads
+    /// the producer linked to it after the yaw update.
+    pub(super) fn finish(&self, step: super::step::UnitStep<'_>, recording: bool) -> Option<f32> {
+        if let Some(yaw) = self.yaw {
+            super::uc_body::UnitEdit::LaunchYaw(yaw).apply_in(step.world, step.handle);
+        }
+        recording.then(|| {
+            crate::world::UnitView::from_world_handle(step.world, step.handle)
+                .and_then(|u| u.complex_unit_in(step.world))
+                .map_or(0., |c| c.complex_fields().mLaunchYaw)
+        })
+    }
+}
+
 /// `EEGetDockShipPlacement` (0x24286a): the launch place and facing of a unit of the class leaving the unit (a dock or
 /// carrier): unless `facing_only`, first a free space tile off shore within six rings around its exit point, in
 /// fifteen-degree steps both ways off its facing; then from the facing toward `point` (`face_point`) or past its last
 /// launch yaw, the yaw turned in steps until the line out to the class's reach stays on one continent and area, off
 /// shore, with no sea (or space) unit, dock or navy yard in the fan or across the class's width (five full turns at
-/// most, each a degree further on). `m` gets the place and yaw; the unit's next launch yaw is written.
-#[allow(clippy::too_many_arguments)]
-pub fn dock_ship_placement<H: UuHost + ?Sized>(
+/// most, each a degree further on). `m` gets the place and yaw; the result carries any pending launch yaw.
+pub(super) fn dock_ship_placement<H: DockTerrain>(
     h: &mut H,
     point: [f32; 3],
-    class_obj: u64,
-    unit: u64,
+    site: DockSite,
     face_point: bool,
     facing_only: bool,
     m: &mut GeTransformation,
-) -> bool {
-    let cls = UuClassView(h.class(class_obj).fields, class_obj);
-    let complex = UuView(h.unit(unit)).0.complex;
-    let me = UuView(h.unit(complex));
+) -> DockLaunch {
+    let DockSite { actor, class: cls, producer: me, capture } = site;
+    let complex = actor.0.complex;
     let mut found = false;
     let mut count = 0;
-    let kind = if facing_only { 1 } else { 3 };
-    let (mut x, mut y) = h.center_offset(complex, me.tile_x() as f32, me.tile_y() as f32);
+    let kind = if facing_only { PathRegion::WaterBody } else { PathRegion::Space };
+    let offset = me.class().tile_size().max(1) as f32 * 0.5;
+    let (mut x, mut y) = (me.tile_x() as f32 + offset, me.tile_y() as f32 + offset);
     if !facing_only {
-        let location = h.location(complex);
+        let location = h.transform(complex);
         let facing = um_arctan2(location.m[1][0], location.m[0][0]);
         let mut try_x = x;
         let mut try_y = y;
@@ -333,7 +434,7 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
     };
     let end = yaw + TWO_PI;
     let continent =
-        if !facing_only { h.continent_of(floor(x), floor(y), kind) } else { h.footprint_continent(complex, kind) };
+        if !facing_only { h.continent_of([floor(x), floor(y)], kind) } else { h.footprint_continent(complex, kind) };
     let mut own = Vec::new();
     'search: loop {
         if !((count as f32) < 5.0) {
@@ -347,19 +448,19 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
             let reach = distance + half;
             let end_x = lrintf(reach * cos + x);
             let end_y = lrintf(reach * sin + y);
-            let here = h.continent_of(floor(m.m[0][3]), floor(m.m[1][3]), kind);
-            let mut line = h.tile_line(floor(x), floor(y), end_x, end_y, true, true);
-            crate::units::uu::footprint_tiles(h, complex, &mut own);
+            let here = h.continent_of([floor(m.m[0][3]), floor(m.m[1][3])], kind);
+            let mut line = h.dock_line(&capture, [floor(x), floor(y)], [end_x, end_y], true);
+            crate::units::uu::footprint_from(h, me, &mut own);
             line.retain(|t| !own.contains(t));
-            if here == continent && continent != 0 && h.in_same_area(&line, kind) && !h.has_shore_tile(&line) {
-                let fan = fan_tiles(h, center, distance + 2.5, yaw - step, step + yaw, lrintf(radius * 3.0));
+            if here == continent && continent != 0 && h.clear_channel(&line, kind) {
+                let fan = fan_tiles(h, &capture, center, distance + 2.5, yaw - step, step + yaw, lrintf(radius * 3.0));
                 let mut units = Vec::new();
-                units_on_tiles(h, &fan, &mut units);
+                units_on_tiles_in(h, &fan, &mut units);
                 let mut more = Vec::new();
-                units_on(h, &[[floor(m.m[0][3]), floor(m.m[1][3])]], &mut more);
+                units_on_in(h, &[[floor(m.m[0][3]), floor(m.m[1][3])]], &mut more);
                 units.extend_from_slice(&more);
                 if !more.is_empty() && units.len() > 1 {
-                    h.read_placement(|reader| crate::units::uu::sort_unique_by_id_descending(reader, &mut units));
+                    crate::units::uu::sort_unique_by_id_descending(h, &mut units);
                 }
                 m.set_orientation(RotationOrder::Ypr, yaw - HALF_PI, 0.0, 0.0);
                 let mut direction = m.apply_vector(GeVector { x: 0.0, y: 1.0, z: 0.0 });
@@ -371,19 +472,20 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
                 let width = Ge3DLine { start: Ge3DPoint { x: m.m[0][3], y: m.m[1][3], z: m.m[2][3] }, direction };
                 let front = width.point_at(0.5);
                 let back = width.point_at(-0.5);
-                let across = h.tile_line(floor(front.x), floor(front.y), floor(back.x), floor(back.y), true, false);
+                let across =
+                    h.dock_line(&capture, [floor(front.x), floor(front.y)], [floor(back.x), floor(back.y)], false);
                 let mut more = Vec::new();
-                units_on(h, &across, &mut more);
+                units_on_in(h, &across, &mut more);
                 units.extend_from_slice(&more);
                 if !more.is_empty() && units.len() > 1 {
-                    h.read_placement(|reader| crate::units::uu::sort_unique_by_id_descending(reader, &mut units));
+                    crate::units::uu::sort_unique_by_id_descending(h, &mut units);
                 }
                 let mut blocked = false;
                 for &u in &units {
                     if blocked {
                         break;
                     }
-                    let other = UuView(h.unit(u));
+                    let other = h.record(u);
                     let oc = other.class();
                     let domain = if facing_only { UU_MOVEMENT_SEA } else { UU_MOVEMENT_SPACE };
                     blocked = (other.hit_points() > 0
@@ -411,14 +513,11 @@ pub fn dock_ship_placement<H: UuHost + ?Sized>(
     } else {
         0.0174 + step + yaw
     };
-    if next != me.launch_yaw() {
-        h.set_launch_yaw(unit, next);
-    }
-    found
+    DockLaunch { found, yaw: (next != me.launch_yaw()).then_some(next) }
 }
 
 /// The exit search's test: a valid space tile of the mesh that is no shore tile.
-fn open_water<H: UuHost + ?Sized>(h: &mut H, x: f32, y: f32) -> bool {
+fn open_water<H: DockTerrain>(h: &mut H, x: f32, y: f32) -> bool {
     let (ux, uy) = (floor_unsigned(x), floor_unsigned(y));
-    h.valid_tile(ux, uy) && h.space_tile(ux, uy) && !h.shore_tile(floor(x), floor(y))
+    h.open_water_tile([ux, uy], [floor(x), floor(y)])
 }

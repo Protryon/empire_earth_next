@@ -53,7 +53,7 @@ impl AmbientHost for Sounds {
     fn sounds(&mut self) -> usize {
         self.slots.len()
     }
-    fn sound(&mut self, slot: usize) -> *mut EeAppAmbientSoundFields {
+    fn sound(&mut self, slot: usize) -> &mut EeAppAmbientSoundFields {
         &mut self.slots[slot]
     }
     fn random(&mut self) -> f32 {

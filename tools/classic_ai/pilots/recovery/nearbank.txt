@@ -1,0 +1,6 @@
+nearbank 372 1 5400 6300 watchcash oneload
+nearbank 445 2 6180 7080 watchcash oneload
+nearbank 478 1 5880 6780 watchcash oneload
+nearbank 431 2 5280 6270 watchcash oneload
+nearbank 450 2 6270 7170 watchcash oneload
+nearbank 382 2 5340 6240 watchcash oneload

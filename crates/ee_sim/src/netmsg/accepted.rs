@@ -1,0 +1,234 @@
+//! Commands with no host callbacks. The live queue and standalone playback
+//! resolve the same wire positions against the roster at the point of execution.
+use super::{t, PlayerNotice, Record, SelectionEdit};
+use crate::ai::command_trade::{exchange_in, Exchange};
+use crate::ids::{PlayerHandle, PlayerId};
+use crate::netmsg::decisions::DecisionKind;
+use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
+use crate::units::{
+    group_obj::FormationOrder,
+    player_kind::{add_resource_in, take_resource_in},
+    tick::CollisionCommand,
+};
+use crate::world::{Player, WorldView};
+use crate::World;
+
+/// Slot zero in the player table is Gaia. A published roster takes precedence
+/// while loading. Standalone worlds can also use their installed players.
+pub(crate) fn sender(world: &World, slot: u8) -> Option<&Player> {
+    if let Some(roster) = WorldView::from_world(world) {
+        return (1..roster.num_players() as usize)
+            .filter_map(|i| roster.player(i))
+            .find(|p| p.slot() == slot)
+            .map(|p| p.player());
+    }
+    world.players().find(|(id, p)| id.raw() != 0 && p.rts.mSlot == slot).map(|(_, p)| p)
+}
+
+/// Resolve a saved unit at execution time. Staged published slots take
+/// precedence over the installed roster during load.
+pub(crate) fn linked_unit(world: &World, id: u32) -> Option<u64> {
+    let player = if let Some(view) = WorldView::from_world(world) {
+        let slot = id >> 24;
+        if u64::from(slot) >= view.num_players() {
+            return None;
+        }
+        view.player(slot as usize)?.key()
+    } else {
+        world.player(crate::ids::SavedUnitId::new(id).player()?)?.handle()
+    };
+    crate::units::player_units::UnitQuery::ById { player: player.raw_u64(), id }
+        .resolve(world)
+        .filter(|&handle| handle != 0)
+}
+
+/// Only commands already admitted by the transport and fast-selection checks.
+/// No backing message, player pointer or group handle survives decoding.
+#[must_use]
+pub struct AcceptedCommand {
+    slot: u8,
+    order: Order,
+}
+
+enum Order {
+    Local(LocalOrder),
+    ProposeEdict(u16),
+    ShiftMode(bool),
+    Visibility,
+    Report { first: i32, second: i32 },
+    Stock { index: usize, amount: u32, resource: i32, add: u8 },
+    Attack { slot: usize, defend: bool },
+}
+
+impl AcceptedCommand {
+    /// Decode the fixed fields of one accepted record. An unsupported body
+    /// returns None so the caller can report the missing input at this position.
+    pub fn decode(slot: u8, kind: u8, fields: &mut [u8; EE_NETMSG_RECORD_BYTES]) -> Option<Self> {
+        Self::from_record(slot, &Record::new(kind, fields))
+    }
+
+    pub(super) fn from_record(slot: u8, record: &Record<'_>) -> Option<Self> {
+        let order = match record.message_type {
+            t::ENTER_SHIFT_MODE | t::EXIT_SHIFT_MODE => Order::ShiftMode(record.message_type == t::ENTER_SHIFT_MODE),
+            t::MAKE_WORLD_VISIBLE => Order::Visibility,
+            t::REPORT_STATISTICS => Order::Report { first: record.i32(1), second: record.i32(2) },
+            t::EDICT_PROPOSAL => Order::ProposeEdict(record.u16(1)),
+            t::ADD_REMOVE_RESOURCES => Order::Stock {
+                index: record.i32(2) as usize,
+                amount: record.u32(1),
+                resource: record.i32(3),
+                add: record.u8(4),
+            },
+            t::ATTACK_PLAYERS => Order::Attack { slot: record.i32(1) as usize, defend: record.bool(2) },
+            _ => Order::Local(LocalOrder::decode(record)?),
+        };
+        Some(Self { slot, order })
+    }
+
+    /// Standalone playback commits the same edits without a local viewer.
+    pub fn apply_in(self, world: &mut World) {
+        let _ = self.apply_with_notice(world);
+    }
+
+    pub(super) fn apply_with_notice(self, world: &mut World) -> Option<PlayerNotice> {
+        match self.order {
+            Order::ShiftMode(enabled) => {
+                let sender = sender(world, self.slot)?.handle();
+                world.player_by_handle_mut(sender)?.fields.mShiftMode = enabled;
+                return Some(PlayerNotice::ShiftMode { sender, enabled });
+            }
+            Order::Visibility => {
+                let sender = sender(world, self.slot)?.handle();
+                let player = world.player_by_handle_mut(sender)?;
+                player.rts.mSeesAll = !player.rts.mSeesAll;
+                return Some(PlayerNotice::Visibility { sender });
+            }
+            Order::Report { first, second } => {
+                let sender = sender(world, self.slot)?.handle();
+                crate::units::player_stats::report(world, sender.raw_u64(), first, second);
+            }
+            Order::ProposeEdict(edict) => world.propose_edict(edict),
+            Order::Local(order) => {
+                let source = if matches!(order, LocalOrder::Collision(_)) { None } else { sender(world, self.slot) };
+                let sender = Sender::snapshot(source);
+                order.apply_in(world, sender);
+            }
+            Order::Attack { slot, defend } => crate::ai::units_events::attack_players(world, slot, defend),
+            Order::Stock { index, resource, amount, add } => {
+                let player = if let Some(roster) = WorldView::from_world(world) {
+                    roster.player(index).map(|p| p.key())
+                } else {
+                    PlayerId::from_index(index).and_then(|id| world.player(id)).map(Player::handle)
+                };
+                // The take's test compares unsigned, as on Windows. An add reads nothing.
+                let have = if add != 0 {
+                    0
+                } else {
+                    world
+                        .player_by_handle(player)
+                        .and_then(|p| p.saved.mResourceCaps.get(resource as usize))
+                        .copied()
+                        .map_or(0, i64::from)
+                };
+                use crate::netmsg::execute::{add_remove, AddRemove};
+                let decision = add_remove(add != 0, amount, have);
+                crate::netmsg::decisions::capture_decision(
+                    &world.shared.recording,
+                    DecisionKind::AddRemove,
+                    &[i64::from(add), i64::from(amount), have, decision as i64],
+                );
+                match decision {
+                    AddRemove::Add => add_resource_in(world, PlayerHandle::opt_u64(player), resource, amount as i32),
+                    AddRemove::Take => take_resource_in(world, PlayerHandle::opt_u64(player), resource, amount as i32),
+                    AddRemove::Nothing => {}
+                }
+            }
+        }
+        None
+    }
+}
+
+struct Sender {
+    player: Option<PlayerHandle>,
+    group: u64,
+}
+
+impl Sender {
+    /// EEMRemoveImprovement (0x4c45b8). The clicked unit determines the type.
+    /// Every matching live complex member cancels one entry on the sender,
+    /// regardless of which player owns the clicked unit.
+    fn cancel_selected(self, world: &mut World, target: u32, index: i32) {
+        use super::{Simulation, View};
+        let Some(clicked) = linked_unit(world, target) else { return };
+        let mut view = View(world);
+        if view.hp(clicked) <= 0 {
+            return;
+        }
+        let unit_type = view.unit_type(clicked);
+        let order = crate::units::player::ImprovementOrder { unit_type, index };
+        for i in 0..view.group_count(self.group) {
+            let mut view = View(world);
+            let member = view.group_unit(self.group, i);
+            if view.unit_type(member) == unit_type && view.hp(member) > 0 && view.complex(member) != 0 {
+                order.cancel_next(world, PlayerHandle::opt_u64(self.player));
+            }
+        }
+    }
+
+    fn snapshot(source: Option<&Player>) -> Self {
+        Self {
+            player: source.map(Player::handle),
+            group: source.map_or(0, |p| p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw)),
+        }
+    }
+}
+
+/// AI scripts already resolved their borrowed slot. They use the same
+/// decoding and execution without looking up the sender a second time.
+enum LocalOrder {
+    Collision(CollisionCommand),
+    Exchange(Exchange),
+    Formation(FormationOrder),
+    RemoveImprovement { target: u32, index: i32 },
+    Selection(SelectionEdit),
+}
+
+impl LocalOrder {
+    fn decode(record: &Record<'_>) -> Option<Self> {
+        Some(match record.message_type {
+            t::TOGGLE_COLLISION_DETECTION => {
+                Self::Collision(CollisionCommand { unit: record.i32(1), mode: record.i32(2) })
+            }
+            t::EXCHANGE_RESOURCES => {
+                Self::Exchange(Exchange { sell: record.u8(1), resource: record.i32(2), bulk: record.bool(3) })
+            }
+            t::REMOVE_IMPROVEMENT => Self::RemoveImprovement { target: record.u32(1), index: record.i32(2) },
+            t::CHANGE_FORMATION => {
+                Self::Formation(FormationOrder::Network { kind: record.i32(1), b5c: record.bool(2) })
+            }
+            _ => Self::Selection(SelectionEdit::decode(record)?),
+        })
+    }
+
+    fn apply_in(self, world: &mut World, sender: Sender) {
+        let Sender { player, group } = sender;
+        match self {
+            Self::Collision(command) => world.collision_settings.apply(command),
+            Self::Exchange(order) => exchange_in(world, PlayerHandle::opt_u64(player), order),
+            Self::Formation(order) => order.apply_in(world, PlayerHandle::opt_u64(player)),
+            Self::RemoveImprovement { target, index } => {
+                sender.cancel_selected(world, target, index);
+            }
+            Self::Selection(edit) => edit.apply_in(world, group),
+        }
+    }
+}
+
+impl Record<'_> {
+    pub(crate) fn apply_local(&self, world: &mut World, sender: Option<PlayerHandle>) -> bool {
+        let Some(order) = LocalOrder::decode(self) else { return false };
+        let resolved = Sender::snapshot(sender.and_then(|p| world.player_by_handle(p)));
+        order.apply_in(world, resolved);
+        true
+    }
+}

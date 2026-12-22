@@ -1,0 +1,6 @@
+seed,policy,seat,ticks,events,orders,assignments,repeated,reversals,assignments_start,assignments_destination,assignments_crossing,assignments_clear,before_contact_start,before_contact_destination,before_contact_crossing,before_contact_clear,moving_at_death_start,moving_at_death_destination,moving_at_death_crossing,moving_at_death_clear,before_hit_still_moving_start,before_hit_still_moving_destination,before_hit_still_moving_crossing,before_hit_still_moving_clear,assignments_same_goal,before_contact_repeated,before_contact_reversals,before_contact_same_goal,moving_at_death_repeated,moving_at_death_reversals,moving_at_death_same_goal,before_hit_still_moving_repeated,before_hit_still_moving_reversals,before_hit_still_moving_same_goal
+305,control,1,3325,32512,63,2323,1079,87,543,0,75,1705,13,0,0,2,23,0,0,0,4,0,0,0,743,12,0,10,18,1,16,4,0,4
+320,control,1,3319,25851,103,2976,1476,669,745,0,149,2082,35,0,6,5,63,0,0,1,5,0,0,1,676,16,7,5,33,13,15,4,0,1
+325,control,1,3038,40960,107,6033,3551,244,2948,67,463,2555,24,0,5,6,56,0,1,4,1,0,1,3,2117,17,0,10,24,1,12,2,0,0
+1627443,control,2,3339,25598,65,2095,1022,281,410,0,220,1465,20,0,0,4,38,0,0,1,2,0,0,1,711,16,6,10,18,6,10,1,1,0
+333,combined,1,7290,61912,247,17397,12475,2142,7282,0,1692,8423,140,0,3,13,169,0,0,3,14,0,0,2,7416,117,10,84,132,13,89,8,1,6

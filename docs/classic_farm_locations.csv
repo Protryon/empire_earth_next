@@ -1,0 +1,9 @@
+seed,policy,through_ms,town_x,town_y,granary_sites,initial_plots,sites_7_plus,sites_3_or_less,granary_previews,matching_previews,granary_deferrals,built_farm_samples,staffed_farm_samples,unfinished_farm_samples,sites_0_12,plots_0_12,lost_0_12,unfinished_0_12,sites_13_24,plots_13_24,lost_13_24,unfinished_13_24,sites_25_plus,plots_25_plus,lost_25_plus,unfinished_25_plus
+304,control,6000050,84,64,9,71,9,0,9,9,0,2128,1879,480,3,23,3,2,5,40,4,2,1,8,0,0
+304,crew_guard,6000050,84,64,7,53,6,0,7,7,0,1839,1448,456,3,21,2,2,3,24,7,5,1,8,1,1
+305,control,6240020,62,25,8,45,2,0,8,7,0,1492,1110,528,3,18,0,0,4,22,18,14,1,5,3,3
+305,crew_guard,6240020,62,25,13,67,3,0,13,13,0,1811,1339,487,4,21,3,1,6,30,21,16,3,16,7,4
+311,control,5520053,25,60,9,60,6,0,9,9,0,2540,2201,421,4,23,0,0,5,37,0,0,0,0,0,0
+311,crew_guard,5520053,25,60,11,71,7,0,11,11,0,2685,2606,440,4,25,0,0,7,46,0,0,0,0,0,0
+325,control,6000050,72,35,2,16,2,0,2,2,0,623,212,38,1,8,3,0,1,8,4,0,0,0,1,0
+325,crew_guard,6000050,72,35,10,63,5,0,10,10,0,2542,1906,272,2,13,0,0,5,29,10,0,3,21,17,10

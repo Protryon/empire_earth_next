@@ -1,0 +1,29 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -882,15 +882,8 @@
+         local target=rm.mine_orders[id]
+         local sent=rm.departure and rm.departure[id]
+         if target and sent and time-sent<60000 then
+-            rm.strikes=rm.strikes or {}
+-            local first=rm.strikes[target]
+-            if not first or time-first>=180000 then
+-                rm.strikes[target]=time
+-            elseif sent>first and time-first>=5000 then
+-                rm.pulled=rm.pulled or {}
+-                rm.pulled[target]=time
+-                rm.strikes[target]=time
+-            end
++            rm.pulled=rm.pulled or {}
++            rm.pulled[target]=time
+         end
+         if rm.departure then rm.departure[id]=nil end
+     end
+@@ -899,7 +892,7 @@
+ function M.allow_mine(memory,worker,target)
+     local rm=memory.rm
+     local pulled=rm.pulled and rm.pulled[target.id]
+-    if not pulled or not worker or sStep.time-pulled>=90000 then return true end
++    if not pulled or not worker or sStep.time-pulled>=30000 then return true end
+     local site=M.memo("guard",defended)
+     local h=M.memo("core",function()return {}end)
+     local id=target.id

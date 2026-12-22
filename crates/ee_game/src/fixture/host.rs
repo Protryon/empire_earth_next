@@ -32,7 +32,7 @@ pub enum EeFixtureOp {
     Post,
     /// EEACenterCamera on tile (i0, i1)
     CenterCamera,
-    /// the physics -> 1 and i0 its game time, i1 its ticks done, i2 game over, 0 none
+    /// the physics -> 1 and i0 its game time, i1 its ticks done, i2 game over, i3 average work ms, i4 ticks/sec, 0 none
     Physics = 22,
     /// the communications -> 1 and i0 the CTs processed, i1 the last received, i2 paused, i3 multiplayer, 0 none
     Comms,
@@ -51,14 +51,10 @@ pub enum EeFixtureOp {
     PointTile,
     /// unit h's DistanceSquared3D to (f0, f1, f2) -> f0
     Distance,
-    /// unit h's CanGather(unit h2, i0, i1, i2, i3)
-    CanGather,
     /// the continents let unit h reach tile (i0, i1)
-    CanGetTo,
-    /// EEIsSeenBy(unit h, player h2, true)
-    SeenBy,
+    CanGetTo = 32,
     /// unit h's class has the action kActionGetNextPatrolPoint
-    PatrolAction,
+    PatrolAction = 34,
     /// unit h's nearest town's patrol route: its point nearest the unit -> the point's id and h2 the route, -1 none
     NearestRoute,
     /// goal h -> its kind; i0 the class (0 gather, 1 location, 2 attack, 3 ground, 4 patrol, 5 build, 6 explore,
@@ -70,17 +66,9 @@ pub enum EeFixtureOp {
     BuildQueue,
     /// message h's value i0 as i32 (i1 0), bool (i1 1) -> the value; as float (i1 2) -> f0
     MessageValue,
-    /// the calamity classes -> their count
-    CalamityCount,
-    /// calamity class row i0 -> 1, i1 its enum, i2 its target kind; 0 none
-    CalamityClass,
-    /// a calamity of row i0 cast by unit i1 of player i2: i3 0 at unit i4, 1 at (i4, i5), 2 global -> 1 cast
-    CalamityCast,
-    /// the time alive of the last living calamity of enum i0 -> it, -1 none
-    CalamityAlive,
-    /// the WON lobby's command `s` (seq i0) posted to its loop -> 1, 0 the lobby is not open
-    LobbyPost,
-    /// the WON lobby's last snapshot into the sink (a new one asked for) -> 1, 0 the lobby is not open
+    /// the lobby's command `s` (seq i0) posted to its loop -> 1, 0 the lobby is not open
+    LobbyPost = 44,
+    /// the lobby's last snapshot into the sink (a new one asked for) -> 1, 0 the lobby is not open
     LobbySnapshot,
     // ---- the compound operations' finer ones (compound.rs; one C++ statement each: EETestFixture.cpp names each
     // one's call)
@@ -98,8 +86,7 @@ pub enum EeFixtureOp {
     FxNewCenterCamera,
     FxCenterCameraAt,
     FxActionDereference,
-    FxPhysicsValue = 75,
-    FxCommsPresent,
+    FxCommsPresent = 76,
     FxCommsValue,
     FxMapSize,
     FxActiveGroup,
@@ -120,18 +107,9 @@ pub enum EeFixtureOp {
     FxGoalGroundAt,
     FxBuildQueueSize,
     FxBuildQueueAt,
-    FxCalamityClassAt,
-    FxCalamityClassEnum,
-    FxCalamityClassTarget,
-    FxCastAtUnit,
-    FxCastAtLocation,
-    FxCastGlobal,
-    FxCalamityCount,
-    FxCalamityEnumAt,
-    FxCalamityTimeAlive,
-    // ---- the WON lobby's walk (lobby.rs)
-    /// the WON lobby is open (EEIsLobbyOpen)
-    FxLobbyOpen,
+    // ---- the lobby's walk (lobby.rs)
+    /// the lobby is open (EEIsLobbyOpen)
+    FxLobbyOpen = 106,
 }
 
 /// One call's arguments and answers (see [`EeFixtureOp`]).
@@ -211,11 +189,11 @@ impl Call {
         self
     }
     /// The call made (0 and nothing answered when no host is registered: a unit test).
-    pub fn run(mut self) -> Answer {
+    pub fn run(mut self, fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> Answer {
         let mut sink = EeFixtureSink::default();
         let result = if CONFIGURED.load(Ordering::Acquire) {
-            super::compound::run(&mut self.call, &self.text, &self.ids, &mut sink)
-                .or_else(|| crate::test_fixture::fixture_direct(&mut self.call))
+            super::compound::run(fixture_owner, &mut self.call, &self.text, &self.ids, &mut sink, sim_world)
+                .or_else(|| crate::test_fixture::fixture_direct(fixture_owner, &mut self.call, sim_world))
                 .unwrap_or(0)
         } else {
             0
@@ -223,8 +201,8 @@ impl Call {
         Answer { result, call: self.call, sink }
     }
     /// The call made, its result only.
-    pub fn go(self) -> i64 {
-        self.run().result
+    pub fn go(self, fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> i64 {
+        self.run(fixture_owner, sim_world).result
     }
 }
 
@@ -238,20 +216,13 @@ pub fn stderr(text: &str) {
 
 /// The process's `exit(code)` (its handlers and the streams' flush run, as the C++ fixture's call).
 pub fn exit(code: i32) -> ! {
+    crate::game_log::finish();
     std::process::exit(code)
 }
 
 /// Fixtures are inactive before configuration and between worlds.
-fn world_ready() -> bool {
+pub(super) fn world_ready() -> bool {
     CONFIGURED.load(Ordering::Acquire) && crate::sim_world::is_lock_ready()
-}
-
-pub(super) fn with_read_lock<T>(f: impl FnOnce(&crate::sim_world::WorldScope) -> T) -> Option<T> {
-    world_ready().then(|| f(&crate::sim_world::WorldScope::read()))
-}
-
-pub(super) fn with_write_lock<T>(f: impl FnOnce(&crate::sim_world::WorldScope) -> T) -> Option<T> {
-    world_ready().then(|| f(&crate::sim_world::WorldScope::write()))
 }
 
 /// The UI's copy lock taken for the closure's time.
@@ -269,30 +240,31 @@ pub const EE_FIXTURE_STATE_UI: i64 = 32;
 pub const EE_FIXTURE_STATE_LOBBY: i64 = 64;
 pub const EE_FIXTURE_STATE_UI_MANAGER: i64 = 128;
 
-/// The state bits: 1 gPhysics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the WON
+/// The state bits: 1 session physics, 2 the map, 4 the world's lock, 8 gMouse, 16 gISKeyboard, 32 gUserInterface, 64 the
 /// lobby open, 128 registered UI manager (0 in a unit test).
-pub fn state() -> i64 {
+pub fn state(fixture_owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> i64 {
     #[cfg(not(test))]
     {
-        use crate::gamecpp::globals::have;
         let bit = |on: bool, b: i64| if on { b } else { 0 };
-        let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock();
-        let keyboard = crate::screens::input_direct::ui_has_keyboard();
-        bit(have!(gPhysics), EE_FIXTURE_STATE_PHYSICS)
+        let (map, lock_ready) = crate::sim_driver::sim_host::world_map_and_lock(sim_world);
+        let keyboard = crate::input::input_direct::ui_has_keyboard();
+        bit(fixture_owner.try_physics().is_some(), EE_FIXTURE_STATE_PHYSICS)
             | bit(map != 0, EE_FIXTURE_STATE_MAP)
             | bit(lock_ready, EE_FIXTURE_STATE_LOCK)
-            | bit(have!(gMouse), EE_FIXTURE_STATE_MOUSE)
+            | bit(crate::rts::mouse::present(), EE_FIXTURE_STATE_MOUSE)
             | bit(keyboard, EE_FIXTURE_STATE_KEYBOARD)
-            | bit(have!(gUserInterface), EE_FIXTURE_STATE_UI)
-            | bit(Call::new(EeFixtureOp::FxLobbyOpen).go() != 0, EE_FIXTURE_STATE_LOBBY)
-            | bit(crate::screens::ui_objects::manager().is_some(), EE_FIXTURE_STATE_UI_MANAGER)
+            | bit(crate::ui_runtime::ui_objects::ui().is_some(), EE_FIXTURE_STATE_UI)
+            | bit(Call::new(EeFixtureOp::FxLobbyOpen).go(fixture_owner, sim_world) != 0, EE_FIXTURE_STATE_LOBBY)
+            | bit(crate::ui_runtime::ui_objects::manager().is_some(), EE_FIXTURE_STATE_UI_MANAGER)
     }
     #[cfg(test)]
-    0
+    {
+        let _ = (fixture_owner, sim_world);
+        0
+    }
 }
 
-/// The platform's input events (platform/PlatWindow.h's `PLAT_EVENT_KEY_DOWN`, `_KEY_UP`, `_MOUSE_DOWN`, `_MOUSE_UP`,
-/// `_MOUSE_WHEEL`).
+/// The fixture's input event kinds: a key's press and release, a mouse button's, the wheel.
 pub const EE_FIXTURE_KEY_DOWN: i64 = 0;
 pub const EE_FIXTURE_KEY_UP: i64 = 1;
 pub const EE_FIXTURE_MOUSE_DOWN: i64 = 2;
@@ -307,25 +279,35 @@ pub fn input(kind: i64, code: i64) {
 /// `ISHandleEvent` of a platform event of `kind` (`EE_FIXTURE_KEY_DOWN` ..): a key's scan code, a button, or the
 /// wheel's notches (was the C++ host's Input).
 pub fn input_event(kind: i64, code: i64, wheel: f32) {
-    use ee_base::plat_ui::event::*;
-    let types =
-        [PLAT_EVENT_KEY_DOWN, PLAT_EVENT_KEY_UP, PLAT_EVENT_MOUSE_DOWN, PLAT_EVENT_MOUSE_UP, PLAT_EVENT_MOUSE_WHEEL];
-    let (scan, button, wheel) = match kind {
-        0 | 1 => (code as u32, 0, 0.0),
-        2 | 3 => (0, code as u32, 0.0),
-        _ => (0, 0, wheel),
+    use ee_base::input::DeviceEvent;
+    let event = match kind {
+        EE_FIXTURE_KEY_DOWN | EE_FIXTURE_KEY_UP => {
+            DeviceEvent::Key { scan_code: code as u32, down: kind == EE_FIXTURE_KEY_DOWN }
+        }
+        EE_FIXTURE_MOUSE_DOWN | EE_FIXTURE_MOUSE_UP => DeviceEvent::MouseButton {
+            button: code as u32,
+            down: kind == EE_FIXTURE_MOUSE_DOWN,
+            shift: ee_base::input::system::keyboard_modifiers() & 1 != 0,
+        },
+        EE_FIXTURE_MOUSE_WHEEL => DeviceEvent::MouseWheel(wheel),
+        _ => panic!("fixture input event {kind}"),
     };
-    ee_base::input::ffi::ee_input_handle_event(types[kind as usize], scan, 0, 0, button, wheel);
+    ee_base::input::system::handle_event(event);
 }
 
 /// The pointer to (x, y) under the input lock -> where it is now (None: no mouse).
-pub fn mouse_set(x: f32, y: f32) -> Option<(f32, f32)> {
-    let a = Call::new(EeFixtureOp::MouseSet).f(&[x, y]).run();
+pub fn mouse_set(
+    fixture_owner: &crate::sim_world::WorldCell,
+    x: f32,
+    y: f32,
+    sim_world: &mut ee_sim::World,
+) -> Option<(f32, f32)> {
+    let a = Call::new(EeFixtureOp::MouseSet).f(&[x, y]).run(fixture_owner, sim_world);
     (a.result != 0).then(|| (a.f(0), a.f(1)))
 }
 
 pub fn ui_update() {
-    crate::screens::world_stack::request_input_update();
+    crate::ui_runtime::world_stack::request_input_update();
 }
 
 pub fn sleep_ms(ms: u64) {

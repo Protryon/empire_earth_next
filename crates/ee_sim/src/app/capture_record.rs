@@ -2,7 +2,7 @@
 //! capture.rs): a record's little-endian fields, the FNV-1a digests the records hold, and the hulls' and areas'
 //! geometry records (HULL, AREA; lle/U2DPolygon.h), moved from EEAIContinentCapture.cpp in the game's leaves round 1.
 
-use super::capture::{self, Recording};
+use super::capture::Recording;
 use std::sync::Arc;
 
 /// The FNV-1a 64 basis the captures' digests use.
@@ -78,26 +78,6 @@ pub fn tag(name: &[u8; 4]) -> u32 {
     u32::from_le_bytes(*name)
 }
 
-/// `EESimCaptureRecord::Active()`: the capture file is open.
-pub fn active() -> bool {
-    capture::ee_app_capture_active()
-}
-
-/// `EESimCaptureRecord::Keeps(tag)`
-pub fn keeps(tag: u32) -> bool {
-    capture::ee_app_capture_keeps(tag)
-}
-
-/// `EESimCaptureRecord::Commit()` of a payload.
-pub fn commit(tag: u32, payload: &[u8]) {
-    capture::commit(tag, payload);
-}
-
-/// `EESimCaptureRecord::Flush()`
-pub fn flush() {
-    capture::ee_app_capture_flush();
-}
-
 /// A record being built (`EESimCaptureRecord`): little-endian fields.
 #[derive(Debug, Default, Clone)]
 pub struct Record {
@@ -109,16 +89,13 @@ pub struct Record {
 }
 
 impl Record {
-    pub fn new(tag: u32) -> Record {
-        Self { tag, data: Vec::new(), owner: capture::active_recording() }
+    /// Build just the bytes when the surrounding capture supplies the sink.
+    pub(crate) fn payload(tag: u32) -> Self {
+        Self { tag, data: Vec::new(), owner: None }
     }
 
-    /// Skip field construction entirely when the legacy caller has no capture.
-    pub(crate) fn begin(tag: u32) -> Option<Self> {
-        Some(Self::for_recording(tag, capture::active_recording()?))
-    }
-
-    pub(crate) fn for_recording(tag: u32, owner: Arc<Recording>) -> Self {
+    /// Bind a record to its originating session before running callbacks.
+    pub fn for_recording(tag: u32, owner: Arc<Recording>) -> Self {
         Self { tag, data: Vec::new(), owner: Some(owner) }
     }
 
@@ -136,6 +113,11 @@ impl Record {
     }
     pub fn bytes(&mut self, b: &[u8]) {
         self.data.extend_from_slice(b);
+    }
+    pub(crate) fn commit_in(&self, world: &mut crate::World) {
+        if let Some(owner) = &self.owner {
+            owner.commit_in(self.tag, &self.data, world);
+        }
     }
     pub fn commit(&self) {
         if let Some(owner) = &self.owner {
@@ -227,7 +209,7 @@ mod tests {
 
     #[test]
     fn record_fields_are_little_endian() {
-        let mut r = Record::new(0x4b43_5756);
+        let mut r = Record::payload(0x4b43_5756);
         r.u32(1);
         r.i32(-2);
         r.f32(1.0);
@@ -248,7 +230,7 @@ mod tests {
         assert_eq!(rec.tag, 0x4c4c_5548);
         assert_eq!(other.tag, 0x4145_5241);
         assert_eq!(other.data, [4, 0, 0, 0, 0, 0, 192, 63]);
-        let mut want = Record::new(0x4c4c_5548);
+        let mut want = Record::payload(0x4c4c_5548);
         want.u32(6);
         want.i32(-1);
         want.i32(2);
@@ -264,14 +246,5 @@ mod tests {
             h = (h ^ u32::from(b)).wrapping_mul(0x0100_0193);
         }
         assert_eq!(geom_points_hash([(1, 2)]), h);
-    }
-
-    #[test]
-    fn off_without_the_variable() {
-        // the test runner sets no EE_SIM_CAPTURE: nothing is kept, a commit is a no-op
-        if std::env::var_os("EE_SIM_CAPTURE").is_none() {
-            assert!(!active() && !keeps(1));
-            commit(1, b"x");
-        }
     }
 }

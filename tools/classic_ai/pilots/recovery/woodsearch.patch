@@ -1,0 +1,20 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -829,4 +829,17 @@
+             local id = rm.lists[r][#rm.lists[r]]
+             local u = records[id]
++            if r == "wood" and view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch
++                    and u and u.action == "build" then
++                local i = #rm.lists.wood
++                while i > 1 and u and u.action == "build" do
++                    i = i - 1
++                    id = rm.lists.wood[i]
++                    u = records[id]
++                end
++                if u and u.category ~= "boat" and u.action ~= "build" then
++                    print(string.format("classic_lua crew.cut worker=%d action=%s wood=%d want=%d food=%d wantfood=%d",
++                        id,u.action,#rm.lists.wood,rm.wanted.wood,#rm.lists.food,rm.wanted.food))
++                end
++            end
+             if u == nil or u.category == "boat" or u.action == "build" then
+                 break

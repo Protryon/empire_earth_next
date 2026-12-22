@@ -1,0 +1,23 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -737,7 +737,19 @@
+         local shell = memory.shelling
+         if shell and view.time - shell.t < 30000 then
+             print(string.format("classic_lua flee.shelling n=%d at=%d,%d range=%d", #run, shell.x, shell.y, shell.range))
+-            return
++            local best
++            local avoid = math.max(9, shell.range / 100 + 2)
++            for _, d in ipairs(R.drops(false)) do
++                local dd = R.d2(d.x, d.y, view.town_x, view.town_y)
++                if d.built and dd >= 64 and dd <= 24 * 24 and (best == nil or dd < best)
++                        and not near(d, shell.x, shell.y, avoid)
++                        and not R.danger_at(memory, d.x, d.y)
++                        and ai.reach(view.town_x, view.town_y, d.x, d.y)
++                        and #ai.seen{enemy=true, armed=true, near={d.x, d.y, 8}, limit=1} == 0 then
++                    best, hx, hy = dd, d.x, d.y
++                end
++            end
++            if not best then return end
+         end
+         for _, id in ipairs(run) do
+             R.add_idle(rm, id)

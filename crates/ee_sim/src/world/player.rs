@@ -5,7 +5,7 @@
 
 use crate::cp::fields::EeCpFields;
 use crate::cp::objects::EeCpObjects;
-use crate::ids::PlayerId;
+use crate::ids::{PlayerHandle, PlayerId};
 use crate::units::player_civ::EeGameCivFields;
 use crate::units::player_events::EeUnitsPlayerEventList;
 use crate::units::player_kind::{EeUnitsPlayerKind, EeUnitsPlayerKindTag};
@@ -20,6 +20,9 @@ use crate::world::player_fields::{EeUnitsPlayerFields, EeUnitsPlayerSaved, EeUni
 pub struct ComputerPlayer {
     pub fields: EeCpFields,
     pub objects: EeCpObjects,
+    /// Lobby choice consumed on the first AI turn. Saves already carry
+    /// the resulting civilization and purchased upgrades.
+    pub starting_civilization: Option<&'static [u8]>,
 }
 
 impl ComputerPlayer {
@@ -35,6 +38,9 @@ pub struct Player {
     /// Shared with the owning world on registration. Player callbacks may
     /// already hold a world borrow when they write a decision trace.
     pub(super) ai_session: Option<std::sync::Arc<crate::ai::Session>>,
+    /// The same installation binds the game's records. AI reactions can
+    /// run before a script opens or while the arena is already borrowed.
+    pub(super) published_rts: Option<super::view::PublishedWorld>,
     pub kind: EeUnitsPlayerKind,
     pub rts: EeUnitsRtsPlayerFields,
     pub saved: EeUnitsPlayerSaved,
@@ -53,12 +59,15 @@ pub struct Player {
     pub group_lists: Option<crate::units::group_obj::EeUnitsPlayerGroups>,
     /// Present for computer players (`kind.mKind == EeUnitsPlayerKindTag::Computer`).
     pub computer: Option<Box<ComputerPlayer>>,
+    /// Issued by the world that first took the player in.
+    pub(super) key: Option<PlayerHandle>,
 }
 
 impl Default for Player {
     fn default() -> Self {
         Self {
             ai_session: None,
+            published_rts: None,
             kind: EeUnitsPlayerKind::default(),
             rts: EeUnitsRtsPlayerFields::default(),
             saved: EeUnitsPlayerSaved::default(),
@@ -73,13 +82,28 @@ impl Default for Player {
             lists: None,
             group_lists: None,
             computer: None,
+            key: None,
         }
     }
 }
 
 impl Player {
+    /// The configured AI switches used by this registered player's decisions and game log.
+    pub fn ai_switches(
+        &self,
+        data: std::sync::Arc<ee_data::tables::SimulationData>,
+    ) -> crate::ai::personality::Settings<'_> {
+        self.ai_session().switches_for(data)
+    }
+
     pub(crate) fn ai_session(&self) -> &std::sync::Arc<crate::ai::Session> {
         self.ai_session.as_ref().expect("AI callback on unregistered player")
+    }
+
+    /// Staged and installed players share the recording of their owner.
+    /// Detached construction records do not yet participate in a capture.
+    pub(crate) fn recording(&self) -> Option<&std::sync::Arc<crate::app::capture::Recording>> {
+        self.ai_session.as_ref().map(|session| &session.recording)
     }
 
     /// Creates a fresh default player (plain kind, no computer-player state).
@@ -97,10 +121,18 @@ impl Player {
         PlayerId::new(self.rts.mPlayerID as u8)
     }
 
-    /// Stable address of this `Box<Player>` for transitional handle callers.
+    /// The handle the player got when a world took it in, for callers that do not take a [`PlayerId`] yet. A detached
+    /// player that never was in a world has none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        std::ptr::from_ref(self) as usize as u64
+        debug_assert!(self.key.is_some(), "a player has no handle before a world registers it");
+        PlayerHandle::opt_u64(self.key)
+    }
+
+    /// The handle the player got when a world took it in. No later player in its slot has the same.
+    #[inline]
+    pub fn handle(&self) -> PlayerHandle {
+        self.key.expect("a player has no handle before a world takes it in")
     }
 
     /// Raw `mPlayerID` value.
@@ -161,7 +193,7 @@ mod tests {
         cp.kind.mKind = EeUnitsPlayerKindTag::Computer;
         assert!(cp.is_computer());
         assert!(cp.computer().is_some());
-        assert_eq!(cp.computer().unwrap().objects.mEngine, 1);
+        assert!(!cp.computer().unwrap().objects.has_strategy());
     }
 
     #[test]

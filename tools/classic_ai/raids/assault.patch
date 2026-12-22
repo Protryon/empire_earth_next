@@ -1,0 +1,14 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -984,7 +984,11 @@
+         if not tower and not (cell and cell.visible) then
+             -- Move into sight before issuing an attack on a remembered building.
+             set_state(g, "moving")
++            -- The ordinary raid route avoids the very tower we need to see.
++            local route = g.route
++            g.route = false
+             move(g, cx, cy, g.x, g.y, true)
++            g.route = route
+             return
+         end
+         if not tower then

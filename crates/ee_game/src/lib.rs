@@ -1,3 +1,4 @@
+#![recursion_limit = "256"]
 //! The game's Rust static library. `include/rust/ee_rust.h` is generated from the `extern "C"` items here
 //! (`cargo run -p xtask -- cbindgen`).
 
@@ -5,8 +6,13 @@
 // model needs is to the same type on the other. The Windows gate keeps both lints; off Windows they would flag
 // only those.
 #![cfg_attr(not(windows), allow(clippy::unnecessary_cast, clippy::useless_conversion))]
+// The unit tests replace game paths with `#[cfg(test)]` stubs, so a parameter the game path passes on (most often
+// `sim_world`), or a helper only the game path calls, is unused in the test build only. The game build (`--lib`)
+// keeps both lints.
+#![cfg_attr(test, allow(unused_variables, dead_code))]
 
 // the RTS Engine's bodies over one-statement C++ shims (LLE round 8: src/RTS Engine)
+mod graphics_owner;
 /// The records C++ classes derive from or embed (include/rust/game/records.h, declaring no function).
 pub mod records;
 pub mod rts;
@@ -73,11 +79,6 @@ use ee_render as _;
 // The platform layer (PlatFile, PlatThread, PlatSocket, PlatWindow on winit, PlatFont).
 use ee_base as _;
 
-// the WON library's leaves (ee_won/src/ffi.rs): the buffers' and text helpers, CRC-16, MD5, Blowfish, ElGamal, the auth
-// blocks and the CD keys behind the C++ forwarders of src/Empire Earth/WONAPI
-use ee_won_lobby as _;
-use ee_won_net as _;
-
 // the unit registry behind EEUnitHandle<T> and the unit store (ee_units/src/ffi.rs), called by RTSUnit.cpp and
 // EEComplexUnit.cpp (EEUnitStoreMoved); its host imports the C++ world calls (EEUnitHost.cpp), absent from a test binary
 #[cfg(not(test))]
@@ -102,94 +103,52 @@ pub fn ee_rust_abi_version() -> u32 {
 }
 
 /// Installs the panic hook: a Rust panic gives `log` one line, then the process aborts. Call once at startup.
-pub fn ee_rust_init(log: fn(line: &str)) -> std::sync::Arc<ee_sim::ai::Session> {
-    ee_base::panic::install(log);
-    // the random map's statements on the map and its mesh (gamecpp rmap_host.rs)
-    #[cfg(not(test))]
-    ee_sim::rmap::object::register_game(gamecpp::rmap_host::answer);
-    // the world's units by id for ee_sim's bodies (ee_sim world game_hooks.rs)
-    #[cfg(not(test))]
-    let session = ee_sim::world::game_hooks::register(ee_sim::world::game_hooks::GameHooks {
-        effects: ee_sim::world::effects::Provider::new(&gamecpp::fx_world::GameEffects),
-        after_load: physics::after_load_sim,
-        after_load_world: physics::after_load_world_rust,
-        msg_group_command: |group, target, player_id, command, queue| {
-            gamecpp::message::ee_gamecpp_msg_group_command(
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(group as usize),
-                core::ptr::with_exposed_provenance_mut::<core::ffi::c_void>(target as usize),
-                player_id,
-                command,
-                queue,
-            )
-        },
-        world: sim_world::cell(),
-        world_address: gamecpp::records::g_world() as u64,
-        world_rts_fields: |w| {
-            core::ptr::with_exposed_provenance(w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, rts))
-        },
-        world_fields: |w| {
-            core::ptr::with_exposed_provenance_mut(
-                w as usize + core::mem::offset_of!(gamecpp::global_objects::WorldM, fields),
-            )
-        },
-        world_game_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mGameOptions) as u64,
-        world_lobby_options: |w| w + core::mem::offset_of!(gamecpp::global_objects::WorldM, mLobbyOptions) as u64,
-        tech_host: &tech_tree::host::Game,
-        physics_ptr: || gamecpp::globals::get!(gPhysics) as usize as u64,
-        physics_saved: || {
-            let p = gamecpp::globals::get!(gPhysics) as usize;
-            if p == 0 {
-                core::ptr::null()
-            } else {
-                core::ptr::with_exposed_provenance(p + core::mem::offset_of!(physics::EePhysicsObject, saved))
-            }
-        },
-        physics_generate: physics::random_generate,
-        effect_detail: || gamecpp::global_objects::with_pref(|p| p.mEffectDetail as u32),
-    });
-    #[cfg(not(test))]
-    if let Some(driver) = sim_driver::driver::driver() {
-        driver.prepare_recording();
-    }
-    // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
-    #[cfg(not(test))]
-    // SAFETY: called once at startup before any game thread reads global objects
-    unsafe {
-        gamecpp::global_objects::init_globals();
-    }
-    // gTechTree, the database's tree: constructed here (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; its storage is
-    // global_objects.rs'; never freed, as the process ends with it)
-    tech_tree::load::ee_gamecpp_tech_tree_init(tech_tree::objects::global_tree() as *mut core::ffi::c_void);
-    // the players' trees: made, freed, copied from gTechTree and saved here (ee_sim tech tree_objects.rs)
-    ee_sim::tech::tree_objects::register_tree_bodies(ee_sim::tech::tree_objects::TreeBodies {
-        new: tech_tree::objects::player_tree_new,
-        delete: tech_tree::objects::player_tree_delete,
-        copy_global: tech_tree::objects::player_tree_copy_global,
-        file: tech_tree::objects::player_tree_file,
-        save_version: tech_tree::objects::save_version,
-    });
-    // the AI language model HTTP/HTTPS transport on ee_net's Tokio runtime (docs/progress/c2-tokio-plan.md C2.6)
-    #[cfg(not(test))]
-    ee_sim::ai::llm::register_transport(&session, std::sync::Arc::new(dispatch_llm_request));
-    #[cfg(test)]
-    let session = Default::default();
-    session
+pub fn ee_rust_init(log: impl Fn(&str) + Send + Sync + 'static) -> ee_sim::world::game_hooks::GameSession {
+    init_with_owner(log).1
 }
 
-/// Bridges `ee_sim::ai::llm` requests onto `ee_net::llm` (`reqwest` + `rustls`/`ring` on the `ee_net` Tokio runtime).
-#[cfg(not(test))]
-fn dispatch_llm_request(req: ee_sim::ai::llm::LlmRequest, on_complete: ee_sim::ai::llm::CompleteFn) -> bool {
-    let player = req.player;
-    let seq = req.seq;
-    let post = ee_net::llm::LlmPostRequest {
-        url: req.url,
-        api_key: req.api_key,
-        body: req.body,
-        timeout: std::time::Duration::from_secs(req.timeout_s),
-    };
-    ee_net::llm::dispatch_on_active_runtime(post, move |answer| {
-        on_complete(ee_sim::ai::llm::LlmResponse { player, seq, answer: answer.into_bytes() });
-    })
+/// Initialize a session and return the world that owns its game callbacks.
+pub fn init_with_owner(
+    log: impl Fn(&str) + Send + Sync + 'static,
+) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
+    static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
+    let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));
+    let (owner, session) = init_game(owner, log);
+    crate::cp_engine::load_manifest(&session.shared.log);
+    session.ai.configure_modules(cp_engine::lua_modules());
+    (owner, session)
+}
+
+/// The game entry keeps the same owner for its startup and shutdown work.
+fn init_game(
+    owner: &'static sim_world::WorldCell,
+    log: impl Fn(&str) + Send + Sync + 'static,
+) -> (&'static sim_world::WorldCell, ee_sim::world::game_hooks::GameSession) {
+    ee_base::panic::install(log);
+    #[cfg(not(test))]
+    let session = owner.publish();
+    #[cfg(not(test))]
+    session.ai.configure(ai_host::inputs());
+    owner.update(std::panic::Location::caller(), |sim_world| {
+        #[cfg(not(test))]
+        if let Some(driver) = sim_driver::driver::driver() {
+            session.shared.log.attach_diagnostics(std::io::stderr());
+            driver.prepare_recording(owner, &session.shared, sim_world);
+        }
+        // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
+        #[cfg(not(test))]
+        gamecpp::global_objects::init_globals(&owner.camera, sim_world);
+        // The database tree belongs to the active world's technology store.
+        ({
+            let world = &mut *sim_world;
+            let store = world.tech_mut();
+            let tree = store.global_tree();
+            store.initialize_tree(tree);
+        });
+    });
+    #[cfg(test)]
+    let session = Default::default();
+    (owner, session)
 }
 
 #[cfg(test)]
@@ -204,10 +163,15 @@ mod tests {
 
 /// The crate ee_app before the restructure.
 pub mod app;
+pub mod commands;
+pub mod editor;
 mod frame;
+pub mod hud;
+pub mod input;
+pub mod menu;
 mod native_runtime;
-/// The crate ee_screens before the restructure.
-pub mod screens;
+pub mod ui_host;
+pub mod ui_runtime;
 // EE-SIM's driver (TEST ONLY): the headless simulation's options, menus, run, samples and report
 pub mod sim_driver;
 // the in-process UI fixture (TEST ONLY, EE_TEST_UI): the fixture driver's ui-state file and commands
@@ -215,8 +179,11 @@ pub mod fixture;
 // the game log (ee/EEGameLog.h): Logs/game-<time>.log's lines
 pub mod game_log;
 pub mod iced_ui;
+pub mod mods;
 // the computer player's engine per seat and the AI manifest (ee/EECPEngine.h)
 pub mod cp_engine;
+// port: the computer player menu (the LAN lobby's and Diplomacy's)
+pub mod computer_menu;
 // the game's own bodies over one-statement C++ cases (EEGameOps.cpp): the calamity classes' world steps, ...
 pub mod gamecpp;
 // the tech tree classes' bodies (EEPlayer.h's EETechTree, EETechTreeEpoch and EETechTreeNode call them inline:
@@ -236,52 +203,63 @@ pub mod preload;
 // the pre-loading thread's media objects' bodies (EEGraphicObject, EEGraphicEffect, EESoundObject, EEMusicObject;
 // world lane round 2)
 pub mod preload_media;
+pub(crate) mod preload_queue;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;
 #[cfg(not(test))]
 pub(crate) mod campaign_host;
-// the path manager's host (was EEPathManager.cpp; player/tech round 8)
-pub mod path_host;
 // game-side ownership of the simulation World (Phase 3 WP0)
 pub mod sim_world;
 // the next engine's host and the seats' engine (was EECPNext.cpp; player/tech round 8)
 pub mod ai_host;
-// the EE lobby glue's field ops on the game options' records (R6 WON lobby and network round 41)
-pub mod won_glue;
+// the multiplayer lobby's shell, settings, texts and launched sessions (lobby/mod.rs)
+pub mod lobby;
+/// The lobby's entry points where the graphics thread's shims name them (rts/graphics.rs).
+pub mod won_glue {
+    pub use crate::lobby::entry;
+}
 // direct Rust host ops for the UI test fixture and EE-SIM drivers (TEST ONLY)
 pub mod test_fixture;
 
 /// Run `ee-aoc` with process arguments (`argv`, including `argv[0]`).
 pub fn run_aoc(args: &[String]) -> i32 {
+    // the session's media (the model cache and the texture library), before any loader or the renderer reaches it
+    static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
+    let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));
+    let _driver = owner.graphics_run.driver();
     #[cfg(unix)]
     if gamecpp::posix_main::sim_skip(&args.iter().map(String::as_bytes).collect::<Vec<_>>()) >= 0 {
-        return gamecpp::posix_main::run(args);
+        return gamecpp::posix_main::run(owner, args);
     }
     let args = args.to_owned();
-    ee_base::plat_winit::run(move || run_windowed(&args), rts::graphics::redraw_requested)
+    ee_base::plat_winit::run(move || run_windowed(owner, &args), rts::graphics::redraw_requested)
 }
 
-fn run_windowed(args: &[String]) -> i32 {
+fn run_windowed(owner: &'static sim_world::WorldCell, args: &[String]) -> i32 {
     #[cfg(windows)]
     {
         let cmd = if args.len() > 1 { args[1..].join(" ") } else { String::new() };
-        gamecpp::entry::run(&cmd)
+        gamecpp::entry::run(owner, &cmd)
     }
     #[cfg(not(windows))]
     {
-        gamecpp::posix_main::run(args)
+        gamecpp::posix_main::run(owner, args)
     }
 }
 
 /// Run `ee-sim` with process arguments (`argv`, including `argv[0]`).
 pub fn run_sim(args: &[String]) -> i32 {
+    // the headless session's own media (its model cache; it never draws)
+    static OWNER: std::sync::OnceLock<sim_world::WorldCell> = std::sync::OnceLock::new();
+    let owner = OWNER.get_or_init(|| sim_world::WorldCell::new(graphics_owner::start()));
+    let _driver = owner.graphics_run.driver();
     #[cfg(windows)]
     {
-        sim_driver::ffi::sim_main(args)
+        sim_driver::ffi::sim_main(owner, args)
     }
     #[cfg(not(windows))]
     {
-        gamecpp::posix_main::run(args)
+        gamecpp::posix_main::run(owner, args)
     }
 }

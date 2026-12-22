@@ -1,0 +1,40 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -291,4 +291,5 @@
+             retreat(memory, ids, hx, hy, time)
+             add_zone(memory, x, y, time)
++            print(string.format("classic_lua zone.new reason=militia x=%d y=%d", x, y))
+             -- A raid on the town edge can disappear from the town
+             -- threat estimate while workers are still withdrawing.
+@@ -577,4 +578,5 @@
+                 if left then
+                     add_zone(memory, v.x, v.y, time)
++                    print(string.format("classic_lua zone.new reason=naval x=%d y=%d", v.x, v.y))
+                 end
+             end
+@@ -676,5 +678,5 @@
+         return
+     end
+-    local run = {}
++    local run, observe = {}, {}
+     for _, r in ipairs(R.RES) do
+         for _, id in ipairs(rm.lists[r]) do
+@@ -684,4 +686,5 @@
+                     if R.d2(u.x, u.y, z.x, z.y) <= FLEE_RANGE * FLEE_RANGE then
+                         run[#run + 1] = id
++                        observe[#run] = {u=u, z=z}
+                         break
+                     end
+@@ -696,4 +699,12 @@
+         retreat(memory, run, view.town_x, view.town_y, view.time)
+         print(string.format("classic_lua flee n=%d zones=%d", #run, #rm.danger))
++        for i = 1, #run, 5 do
++            local part = {}
++            for j = i, math.min(i+4, #run) do
++                local z,u = observe[j].z,observe[j].u
++                part[#part+1] = string.format("%d:%d:%d:%s:%d:%d:%d:%d:%d", u.id,u.x,u.y,u.action,u.tx or -1,u.ty or -1,z.x,z.y,z.t)
++            end
++            print(string.format("classic_lua zone.run hx=%d hy=%d start=%d n=%d units=%s",view.town_x,view.town_y,i,#run,table.concat(part,",")))
++        end
+     end
+ end

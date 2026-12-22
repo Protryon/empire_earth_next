@@ -1,17 +1,19 @@
-//! One generational table for a model's lifetime, immutable geometry, cache
-//! membership and renderer resources. Eviction detaches whole nodes under
-//! the table lock, then releases their collision geometry and draw entries
-//! synchronously, in that order, on the releasing thread.
+//! Shared model identities, immutable geometry, placement references and collision IDs.
+//! A release removes geometry synchronously. The cache owner receives generational
+//! handles so it can recycle its own resources without running any of its code here.
 use super::collision::{CollisionModelId, CollisionStore};
 use super::graphic::{ModelFrame, Tag};
 use super::model_handle::ModelHandle;
 use super::model_info::ModelInfo;
 use crate::units::uc_create::TagChain;
 use ee_base::math::types::GeTransformation;
-use std::any::Any;
 use std::collections::BTreeMap;
 use std::num::NonZeroU32;
-use std::sync::{Arc, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+use std::sync::{Arc, Mutex, OnceLock, RwLock, RwLockReadGuard, RwLockWriteGuard};
+
+#[path = "model_tree.rs"]
+mod model_tree;
+pub use model_tree::{cem_to_collision_model, ModelTree, PreparedModel};
 
 /// Geometry must be removed from the same registry that issued its ID.
 pub struct ModelCollision {
@@ -40,9 +42,6 @@ pub struct ModelNode {
     pub subs: Vec<Option<ModelHandle>>,
     pub references: u32,
     pub collision: Option<ModelCollision>,
-    /// The simulation only owns the lifetime. The renderer knows the concrete
-    /// mesh and draw state and releases device entries in its destructor.
-    pub draw_data: Box<dyn Any + Send + Sync>,
 }
 
 impl ModelNode {
@@ -92,7 +91,7 @@ impl ModelTable {
         let node = self.nodes[h.index() as usize].node.take().expect("a live node");
         self.free.push(h.index());
         released.collisions.extend(node.collision);
-        released.payloads.push(node.draw_data);
+        released.handles.push(h);
         for sub in node.subs.into_iter().flatten() {
             if let Some(child) = self.get_mut(sub) {
                 child.parent = None;
@@ -116,12 +115,10 @@ impl ModelTable {
     }
 }
 
-// Field order matters. Destroy all collision IDs before unregistering any
-// renderer entries, retaining the parent-first traversal order for both.
 #[derive(Default)]
 struct Retired {
     collisions: Vec<ModelCollision>,
-    payloads: Vec<Box<dyn Any + Send + Sync>>,
+    handles: Vec<ModelHandle>,
 }
 
 #[derive(Default)]
@@ -130,7 +127,13 @@ pub struct ModelLibrary {
 }
 
 #[derive(Clone, Default)]
-pub struct ModelReader(Arc<RwLock<ModelTable>>);
+pub struct ModelReader(Arc<Registry>);
+
+#[derive(Default)]
+struct Registry {
+    table: RwLock<ModelTable>,
+    retired: Mutex<Vec<ModelHandle>>,
+}
 
 impl ModelLibrary {
     pub const fn new() -> Self {
@@ -143,16 +146,22 @@ impl ModelLibrary {
         self.table.get_or_init(Default::default)
     }
     pub fn read(&self) -> RwLockReadGuard<'_, ModelTable> {
-        self.owner().0.read().unwrap()
+        self.owner().0.table.read().unwrap()
     }
     pub fn write(&self) -> RwLockWriteGuard<'_, ModelTable> {
-        self.owner().0.write().unwrap()
+        self.owner().0.table.write().unwrap()
+    }
+
+    /// Completed evictions, parent before children. These include the original
+    /// generations, since a freed slot may already hold a new model.
+    pub fn take_retired(&self) -> Vec<ModelHandle> {
+        std::mem::take(&mut *self.owner().0.retired.lock().unwrap())
     }
 
     pub fn remove(&self, h: ModelHandle) -> Option<bool> {
         let mut retired = Retired::default();
         let result = self.write().remove_root(h, &mut retired);
-        drop(retired);
+        self.owner().finish_release(retired);
         result
     }
     pub fn remove_all(&self) -> bool {
@@ -165,7 +174,7 @@ impl ModelLibrary {
                 removed &= table.remove_entry(&name, h, &mut retired);
             }
         }
-        drop(retired);
+        self.owner().finish_release(retired);
         removed
     }
 }
@@ -177,12 +186,60 @@ impl std::fmt::Debug for ModelReader {
 }
 
 impl ModelReader {
+    fn finish_release(&self, retired: Retired) {
+        // Release collision geometry outside the model lock and before
+        // notifying the cache. Never hold both locks at once.
+        drop(retired.collisions);
+        if !retired.handles.is_empty() {
+            self.0.retired.lock().unwrap().extend(retired.handles);
+        }
+    }
+
+    /// Only standalone roots stay registered across changes of placement.
+    /// Check store identity before treating a registry-local collision ID as ours.
+    #[cfg(not(test))]
+    pub(crate) fn standalone_root(
+        &self,
+        handle: ModelHandle,
+        store: &CollisionStore,
+    ) -> Option<(Arc<ModelInfo>, CollisionModelId)> {
+        let table = self.0.table.read().unwrap();
+        let node = table.get(handle)?;
+        if node.parent.is_some()
+            || table.by_name.values().any(|&named| named == handle)
+            || node.collision.as_ref().is_some_and(|c| !c.store.shares_storage(store))
+        {
+            return None;
+        }
+        Some((node.info.clone(), node.collision_id()))
+    }
+
     pub fn info(&self, handle: ModelHandle) -> Option<Arc<ModelInfo>> {
-        self.0.read().unwrap().get(handle).map(|n| Arc::clone(&n.info))
+        self.0.table.read().unwrap().get(handle).map(|n| Arc::clone(&n.info))
+    }
+
+    /// `GetParentModel()`.
+    pub fn parent(&self, h: ModelHandle) -> Option<ModelHandle> {
+        self.0.table.read().unwrap().get(h).and_then(|n| n.parent)
+    }
+
+    /// `mSubModels`: the sub-model slots (none for an empty one).
+    pub fn sub_models(&self, h: ModelHandle) -> Vec<Option<ModelHandle>> {
+        self.0.table.read().unwrap().get(h).map(|n| n.subs.clone()).unwrap_or_default()
+    }
+
+    /// `GetSubModel(i)`.
+    pub fn sub_model(&self, h: ModelHandle, i: u32) -> Option<ModelHandle> {
+        self.0.table.read().unwrap().get(h).and_then(|n| n.subs.get(i as usize).copied().flatten())
+    }
+
+    /// The node's collision geometry in the world's store (NULL for none or a stale handle).
+    pub fn collision_id(&self, h: ModelHandle) -> CollisionModelId {
+        self.0.table.read().unwrap().get(h).map_or(CollisionModelId::NULL, ModelNode::collision_id)
     }
 
     pub fn reference(&self, h: ModelHandle) -> CollisionModelId {
-        let mut table = self.0.write().unwrap();
+        let mut table = self.0.table.write().unwrap();
         let Some(node) = table.get_mut(h) else { return CollisionModelId::NULL };
         node.references = node.references.wrapping_add(1);
         node.collision_id()
@@ -191,7 +248,7 @@ impl ModelReader {
     pub fn dereference(&self, h: ModelHandle) {
         let mut retired = Retired::default();
         {
-            let mut table = self.0.write().unwrap();
+            let mut table = self.0.table.write().unwrap();
             let Some(node) = table.get_mut(h) else { return };
             if node.references > 1 {
                 node.references -= 1;
@@ -200,11 +257,18 @@ impl ModelReader {
                 let _ = table.remove_root(h, &mut retired);
             }
         }
-        drop(retired);
+        self.finish_release(retired);
     }
 
-    /// The original releases first, even when both handles are equal.
+    /// The original releases first, even when both handles are equal: the last user's model is gone then. With other
+    /// users left, placing the same model again changes no count.
     pub fn set_placed_model(&self, slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
+        if let Some(placed) = model.filter(|_| *slot == model) {
+            let table = self.0.table.read().unwrap();
+            if let Some(node) = table.get(placed).filter(|node| node.references > 2) {
+                return node.collision_id();
+            }
+        }
         if let Some(old) = slot.take() {
             self.dereference(old);
         }
@@ -238,43 +302,49 @@ mod tests {
     use super::*;
 
     #[test]
-    fn release_runs_on_the_callers_thread_after_unlocking_the_table() {
-        struct Probe(std::sync::Weak<RwLock<ModelTable>>, std::thread::ThreadId, Arc<std::sync::atomic::AtomicBool>);
-        impl Drop for Probe {
-            fn drop(&mut self) {
-                assert_eq!(self.1, std::thread::current().id());
-                let table = self.0.upgrade().unwrap();
-                assert!(table.try_read().expect("eviction must unlock first").by_name.is_empty());
-                self.2.store(true, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
+    fn a_retained_ai_session_shares_diagnostics_but_releases_the_world() {
+        let models = ModelLibrary::new();
+        let mut world = crate::World::with_models(models.reader());
+        assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
+        let ai = world.ai_session().clone();
+        let session = Arc::downgrade(&world.shared);
+        let recording = Arc::downgrade(&world.shared.recording);
+        let log = Arc::downgrade(&world.shared.log);
+        world.clear();
+        assert!(Arc::ptr_eq(&models.owner().0, &world.shared.models.0));
+        drop(world);
+        assert!(session.upgrade().is_none());
+        assert!(Arc::ptr_eq(&recording.upgrade().unwrap(), &ai.recording));
+        assert!(Arc::ptr_eq(&log.upgrade().unwrap(), &ai.log));
+    }
+
+    #[test]
+    fn eviction_publishes_the_released_generations_once_in_tree_order() {
         let library = ModelLibrary::new();
         let reader = library.reader();
-        let done = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let probe = Probe(Arc::downgrade(&reader.0), std::thread::current().id(), Arc::clone(&done));
-        let h = {
+        let node =
+            |parent| ModelNode { info: ModelInfo::constructed(), parent, subs: vec![], references: 1, collision: None };
+        let (h, child) = {
             let mut table = library.write();
-            let h = table.insert(ModelNode {
-                info: ModelInfo::constructed(),
-                parent: None,
-                subs: vec![],
-                references: 1,
-                collision: None,
-                draw_data: Box::new(probe),
-            });
+            let h = table.insert(node(None));
+            let child = table.insert(node(Some(h)));
+            table.get_mut(h).unwrap().subs.push(Some(child));
             table.by_name.insert(b"root".to_vec(), h);
-            h
+            (h, child)
         };
         let mut slot = None;
         reader.set_placed_model(&mut slot, Some(h));
         assert_eq!(library.read().get(h).unwrap().references, 2);
-        assert!(!done.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(library.take_retired().is_empty());
         // Releasing the sole outstanding reference must evict before the
         // identical (now stale) handle is assigned again.
         assert!(reader.set_placed_model(&mut slot, Some(h)).is_null());
         assert_eq!(slot, Some(h));
         assert!(reader.info(h).is_none());
-        assert!(done.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(reader.info(child).is_none());
+        assert!(library.read().by_name.is_empty());
+        assert_eq!(library.take_retired(), [h, child]);
+        assert!(library.take_retired().is_empty());
     }
 
     #[test]
@@ -282,14 +352,7 @@ mod tests {
         let models = ModelLibrary::default();
         let insert = |name: &[u8], info| {
             let mut table = models.write();
-            let h = table.insert(ModelNode {
-                info,
-                parent: None,
-                subs: vec![],
-                references: 1,
-                collision: None,
-                draw_data: Box::new(()),
-            });
+            let h = table.insert(ModelNode { info, parent: None, subs: vec![], references: 1, collision: None });
             table.by_name.insert(name.to_vec(), h);
             h
         };

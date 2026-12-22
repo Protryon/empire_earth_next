@@ -1,0 +1,13 @@
+seed,seat,pair,policy,through_ms,redirected,first_ms,workers,destination,follow_ms,first_minute_lost,group_lost,group_paid,group_deposit,lost_land,land_off_map,land_combat_deaths,deposited,without_delivery,combat_without_delivery
+527,2,inneraway,control,9000017,0,,,,,,,,,132,4,128,58911,16,16
+527,2,inneraway,inneraway,9000017,0,,,,,,,,,132,4,128,58911,16,16
+534,1,inneraway,control,9000017,0,4499126,17,"37,59",300000,6,11,4,60,83,11,72,63425,4,4
+534,1,inneraway,inneraway,9000017,10,4499126,17,"50,28",300000,4,8,3,45,184,5,179,51245,24,24
+535,2,inneraway,control,9000017,0,7697396,5,"58,92",300000,1,4,2,30,212,4,208,48215,35,35
+535,2,inneraway,inneraway,9000017,1,7697396,5,"45,80",300000,3,5,2,9,212,4,208,48074,37,37
+514,1,innerlive,control,7920038,0,7090916,17,"95,65",300000,9,10,1,15,255,10,245,43574,80,80
+514,1,innerlive,innerlive,7920038,1,7090916,17,"89,58",300000,8,9,3,45,250,10,240,43165,73,73
+518,1,innerlive,control,9000017,0,7554668,19,"58,93",300000,17,19,0,0,311,27,284,79820,95,95
+518,1,innerlive,innerlive,9000017,7,7554668,19,"33,63",300000,6,19,0,0,255,27,228,80046,51,51
+518,1,innerkeep,control,9000017,0,7489631,18,"58,93",300000,16,18,0,0,324,27,297,78069,139,139
+518,1,innerkeep,innerkeep,9000017,18,7489631,18,"33,63",300000,13,16,2,60,306,28,278,79460,86,86

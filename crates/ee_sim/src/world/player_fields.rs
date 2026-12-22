@@ -9,52 +9,6 @@
 #![allow(non_snake_case)]
 
 use std::collections::BTreeMap;
-use std::mem::offset_of;
-
-/// Player `p`'s records in place (`p` an `EEPlayer*` address, as a [`crate::world::PlayerView`]'s handle), through
-/// its head ([`EePlayerHead`]): the Rust callers that write a player's plain members, or read them outside a view,
-/// take these (no host case, no bridge, no registered offset).
-pub fn rts_of(p: u64) -> *mut EeUnitsRtsPlayerFields {
-    std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, rts)))
-}
-
-/// Read a live player's RTS and saved fields without retaining the world borrow.
-/// The callback must not call back into the world.
-pub fn with_player_fields<R>(
-    player: u64,
-    visit: impl FnOnce(&EeUnitsRtsPlayerFields, &EeUnitsPlayerSaved) -> R,
-) -> Option<R> {
-    crate::units::player::with_player(player, |p| visit(&p.rts, &p.saved))
-}
-
-/// Visit the computer state owned by this player while its AI is linked.
-/// The callback must not call back into the world.
-pub fn with_computer_fields_mut<R>(
-    player: u64,
-    visit: impl FnOnce(&mut crate::cp::fields::EeCpFields) -> R,
-) -> Option<R> {
-    crate::units::player::with_player_mut(player, |p| {
-        if p.objects.mComputerPlayer.raw() as u64 != player {
-            return None;
-        }
-        Some(visit(&mut p.computer_mut()?.fields))
-    })
-    .flatten()
-}
-
-/// Borrow the player's saved and transient fields together for one local operation.
-/// The callback must not call back into the world.
-pub fn with_player_fields_mut<R>(
-    player: u64,
-    visit: impl FnOnce(&mut EeUnitsPlayerSaved, &mut EeUnitsPlayerFields) -> R,
-) -> Option<R> {
-    crate::units::player::with_player_mut(player, |p| visit(&mut p.saved, &mut p.fields))
-}
-
-pub fn saved_of(p: u64) -> *mut EeUnitsPlayerSaved {
-    std::ptr::with_exposed_provenance_mut((p as usize).wrapping_add(offset_of!(EePlayerHead, saved)))
-}
-pub use crate::units::player_objects::{objects_of, EePlayerHead};
 
 /// The directed enemy flag and bilateral alliance are separate. A player
 /// may see shared terrain only when both players have enabled it.
@@ -81,9 +35,9 @@ impl crate::units::player::PlayerQuery for Toward {
     }
 }
 
-pub fn relation(player: u64, other: u64) -> Relation {
+pub fn relation(world: &crate::World, player: u64, other: u64) -> Relation {
     use crate::units::player::PlayerQuery;
-    Toward(other).query(player)
+    Toward(other).read(world, player)
 }
 
 /// `RTSPlayer`'s plain members, in the class's order.
@@ -238,48 +192,48 @@ pub struct EeUnitsPlayerWonders {
 mod tests {
     use super::relation;
     use crate::ids::PlayerId;
-    use crate::world::game_hooks::with_world_mut;
     use crate::world::player::Player;
 
     #[test]
     fn saved_allies_are_resolved_before_install_even_when_slots_are_occupied() {
         let one = PlayerId::new(1).unwrap();
         let two = PlayerId::new(2).unwrap();
-        let (a, b) = with_world_mut(|w| {
+        let mut w = crate::World::new();
+        let (a, b) = {
             let mut a = Box::new(Player::new());
             a.rts.mPlayerID = 1;
             let mut b = Box::new(Player::new_computer());
             b.rts.mPlayerID = 2;
             (w.register_unplaced_player(a), w.register_unplaced_player(b))
-        });
-        assert!(relation(a, b).allied);
-        with_world_mut(|w| {
+        };
+        assert!(relation(&w, a, b).allied);
+        {
             let mut old = Box::new(Player::new());
             old.rts.mPlayerID = 1;
             old.saved.mEnemies[2] = 1;
             w.set_player(one, old);
             w.stage_player(one, a as usize);
             w.stage_player(two, b as usize);
-        });
-        assert!(relation(b, a).allied);
-        with_world_mut(|w| {
+        }
+        assert!(relation(&w, b, a).allied);
+        {
             w.install_player_from_handle(one, a);
             w.install_player_from_handle(two, b);
-        });
-        assert!(relation(a, b).allied);
-        with_world_mut(|w| w.player_mut(two).unwrap().saved.mEnemies[1] = 1);
-        assert!(!relation(a, b).allied);
-        assert!(!relation(a, b).enemy);
-        assert!(relation(b, a).enemy);
-        assert!(relation(0, 0).allied);
-        with_world_mut(|w| {
+        }
+        assert!(relation(&w, a, b).allied);
+        w.player_mut(two).unwrap().saved.mEnemies[1] = 1;
+        assert!(!relation(&w, a, b).allied);
+        assert!(!relation(&w, a, b).enemy);
+        assert!(relation(&w, b, a).enemy);
+        assert!(relation(&w, 0, 0).allied);
+        {
             w.player_mut(two).unwrap().saved.mEnemies[1] = 0;
             w.player_mut(two).unwrap().saved.mSharedLOS = true;
             w.player_mut(one).unwrap().saved.mSharedLOS = false;
-        });
-        assert!(!relation(a, b).shared_sight);
-        with_world_mut(|w| w.player_mut(one).unwrap().saved.mSharedLOS = true);
-        assert!(relation(a, b).shared_sight);
-        with_world_mut(|w| w.clear());
+        }
+        assert!(!relation(&w, a, b).shared_sight);
+        w.player_mut(one).unwrap().saved.mSharedLOS = true;
+        assert!(relation(&w, a, b).shared_sight);
+        w.clear();
     }
 }

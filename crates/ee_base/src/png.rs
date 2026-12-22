@@ -24,6 +24,8 @@ pub fn fail<T>(message: &str) -> Result<T, Failure> {
 /// stb_image's limits, kept: a side of 2^24 pixels, 2^30 bytes of samples.
 const MAX_DIMENSIONS: u32 = 1 << 24;
 const MAX_BYTES: u64 = 1 << 30;
+/// The most a deflate stream can expand: 258 bytes from the shortest code pair, two bits (zlib's technical notes).
+const MAX_EXPANSION: usize = 1032;
 
 fn undecodable<T>(reason: &str) -> Result<T, Failure> {
     fail(&format!("PNG cannot be decoded: {reason}"))
@@ -79,6 +81,10 @@ fn decode(d: &[u8], channels: usize) -> Result<(u32, u32, Vec<u8>), Failure> {
     let palette = info.palette.as_deref().unwrap_or(&[]).to_vec();
     let trns = info.trns.as_deref().unwrap_or(&[]).to_vec();
     let Some(size) = reader.output_buffer_size() else { return undecodable("too large") };
+    // the samples cannot all be in a file this short: it ends early, whatever its data says
+    if size > d.len().saturating_mul(MAX_EXPANSION) {
+        return undecodable("outofdata");
+    }
     let mut raw = vec![0u8; size];
     let frame = reader.next_frame(&mut raw).map_err(refusal)?;
     if (frame.width, frame.height) != (w, h) || (frame.color_type, frame.bit_depth as usize) != (color, depth) {
@@ -259,6 +265,25 @@ pub fn png_to_texture(frames: &[&[u8]]) -> Result<PngTexture, Failure> {
     }
     Ok(out)
 }
+
+/// A frame as a PNG file; `surface` is the size the texture is drawn at when it is not the frame's (frame 0 only).
+pub fn frame_to_png(frame: &PngFrame, surface: Option<(u32, u32)>) -> Result<Vec<u8>, Failure> {
+    let write = || {
+        let mut out = Vec::new();
+        let mut encoder = png::Encoder::new(&mut out, frame.width, frame.height);
+        encoder.set_color(if frame.channels == 4 { ColorType::Rgba } else { ColorType::Rgb });
+        encoder.set_depth(png::BitDepth::Eight);
+        if let Some((width, height)) = surface {
+            encoder.add_text_chunk("ee:surface".to_string(), format!("{width}x{height}"))?;
+        }
+        let mut writer = encoder.write_header()?;
+        writer.write_image_data(&frame.pixels)?;
+        writer.finish()?;
+        Ok(out)
+    };
+    write().map_err(|e: png::EncodingError| Failure(format!("PNG cannot be written: {e}").into_bytes()))
+}
+
 /// One PNG -> its frame (RGB, or RGBA when it has alpha: a grey+alpha or RGBA colour type, or a tRNS chunk) and its
 /// "ee:surface" text: the one decoding path of the textures and the pictures.
 fn decode_frame(d: &[u8]) -> Result<(PngFrame, Vec<u8>), Failure> {

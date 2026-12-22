@@ -2,13 +2,17 @@
 //! the answer and the C++'s order of questions.
 
 use crate::astar::goals::{View, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
+use crate::astar::modifier_obj::{TileModifier, TilePlan};
 use crate::astar::modifiers::{self, *};
 use crate::astar::path_goals::{self, *};
 use crate::astar::storage::AStarRect;
-use std::ffi::c_void;
+use crate::ids::UnitId;
+use ee_data::era::Era;
 
-const W: Unit = 0x10 as Unit;
-const MODIFIER: *mut c_void = 0x20 as *mut c_void;
+const W: Option<UnitId> = Some(UnitId::from_parts(0x10, 1));
+fn wall_plan() -> TileModifier {
+    TilePlan::walls().inputs(&crate::astar::path_search::EeAStarPathGoalRec::new())
+}
 
 /// A map of `rows` (x across, y down): '.' land, '~' deep water, 's' shallow water, '#' cliff, '*' space, 'X' a unit
 /// the walker cannot pass, 'B' a step blocker on land, 'b' a step blocker on shallow water, 'W' a wall, 'T' a tree.
@@ -18,7 +22,7 @@ struct World {
     flags: Vec<Vec<i32>>,
     q: Vec<String>,
     rank: i32,
-    epoch: i32,
+    era: Era,
     alone: bool,
     water_state: i32,
     sea_going: bool,
@@ -40,7 +44,7 @@ impl World {
             flags: vec![vec![0; n]; n],
             q: Vec::new(),
             rank: 0,
-            epoch: 1,
+            era: Era::Stone,
             alone: true,
             water_state: 0,
             sea_going: false,
@@ -103,12 +107,12 @@ impl ModView for World {
         self.q.push(format!("flag {x} {y}"));
         self.flags[y as usize][x as usize]
     }
-    fn can_move_on(&mut self, walker: Unit, terrain: i32) -> bool {
+    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: i32) -> bool {
         assert_eq!(walker, W);
         self.q.push(format!("move {terrain}"));
         terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_CLIFF && terrain != TERRAIN_SPACE
     }
-    fn are_passable(&mut self, walker: Unit, x: i32, y: i32, skip: Skip) -> bool {
+    fn are_passable(&mut self, walker: Option<UnitId>, x: i32, y: i32, skip: Skip) -> bool {
         assert_eq!(walker, W);
         self.q.push(format!("pass {x} {y} {skip:?}"));
         match self.at(x, y) {
@@ -118,11 +122,11 @@ impl ModView for World {
             _ => true,
         }
     }
-    fn formation_rank(&mut self, _walker: Unit) -> i32 {
+    fn formation_rank(&mut self, _walker: Option<UnitId>) -> i32 {
         self.q.push("rank".into());
         self.rank
     }
-    fn step_blocker(&mut self, _walker: Unit, sea: bool, x: i32, y: i32) -> bool {
+    fn step_blocker(&mut self, _walker: Option<UnitId>, sea: bool, x: i32, y: i32) -> bool {
         self.q.push(format!("blocker {sea} {x} {y}"));
         matches!(self.at(x, y), b'B' | b'b')
     }
@@ -134,19 +138,19 @@ impl ModView for World {
             1
         }
     }
-    fn epoch(&mut self, _walker: Unit) -> i32 {
+    fn era(&mut self, _walker: Option<UnitId>) -> Option<Era> {
         self.q.push("epoch".into());
-        self.epoch
+        Some(self.era)
     }
-    fn is_alone(&mut self, _walker: Unit) -> bool {
+    fn is_alone(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("alone".into());
         self.alone
     }
-    fn water_state(&mut self, _walker: Unit) -> i32 {
+    fn water_state(&mut self, _walker: Option<UnitId>) -> i32 {
         self.q.push("water".into());
         self.water_state
     }
-    fn is_sea_going(&mut self, _walker: Unit) -> bool {
+    fn is_sea_going(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("sea".into());
         self.sea_going
     }
@@ -161,29 +165,29 @@ impl ModView for World {
 }
 
 impl PathView for World {
-    fn crowd_cost(&mut self, _walker: Unit, x: i32, y: i32) -> i32 {
+    fn crowd_cost(&mut self, _walker: Option<UnitId>, x: i32, y: i32) -> i32 {
         self.q.push(format!("crowd {x} {y}"));
         self.crowd
     }
-    fn is_wide(&mut self, _walker: Unit) -> bool {
+    fn is_wide(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("wide".into());
         self.wide
     }
-    fn ignores_formation(&mut self, _walker: Unit) -> bool {
+    fn ignores_formation(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("ignores".into());
         self.ignores_formation
     }
-    fn rank_probe_blocked(&mut self, _walker: Unit, continent_id: u16, x: i32, y: i32) -> bool {
+    fn rank_probe_blocked(&mut self, _walker: Option<UnitId>, continent_id: u16, x: i32, y: i32) -> bool {
         self.q.push(format!("probe {continent_id} {x} {y}"));
         self.on(x, y) && self.at(x, y) == b'#'
     }
-    fn can_enter(&mut self, modifier: *mut c_void, x: i32, y: i32, at_goal: bool) -> bool {
-        assert_eq!(modifier, MODIFIER);
+    fn can_enter(&mut self, modifier: TileModifier, x: i32, y: i32, at_goal: bool) -> bool {
+        assert_eq!(modifier, wall_plan());
         self.q.push(format!("enter {x} {y} {at_goal}"));
         self.enterable
     }
-    fn modifier_cost(&mut self, modifier: *mut c_void, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
-        assert_eq!(modifier, MODIFIER);
+    fn modifier_cost(&mut self, modifier: TileModifier, fx: i32, fy: i32, x: i32, y: i32, px: i32, py: i32) -> i32 {
+        assert_eq!(modifier, wall_plan());
         self.q.push(format!("mcost {fx} {fy} {x} {y} {px} {py}"));
         self.mod_cost
     }
@@ -238,7 +242,7 @@ fn step_cost_blockers_multiply() {
     assert_eq!(v.q[5], "has 2 2");
     assert!(!v.q.iter().any(|q| q == "has 4 4")); // the from tile
                                                   // epoch 9 unbounded: margin 2, and the far corner (5, 5) counts x3
-    v.epoch = 9;
+    v.era = Era::AtomicWw1;
     assert_eq!(step_cost(&mut v, &g, false, 4, 4, 3, 3, 5, 5), 14 * 5 * 2 * 2 * 3);
     // bounded: the blockers are looked at but cost nothing, and the margin stays 1
     let g = step_goal(true, true);
@@ -379,7 +383,7 @@ fn path_goal(bounded: bool, modifier: bool) -> EeAStarPathGoal {
         goal_x: 4,
         goal_y: 4,
         walker: W,
-        modifier: if modifier { MODIFIER } else { std::ptr::null_mut() },
+        modifier: modifier.then(wall_plan),
         continent_id: 3,
         check_corners: true,
         accept_nearest: true,
@@ -461,13 +465,13 @@ fn path_goal_node_and_corners() {
     assert!(!path_goals::is_goal_node(&g, &mut v, Some((2, 4))));
     assert!(path_goals::is_goal_node(&g, &mut v, Some((4, 4))));
     assert!(v.q.is_empty());
-    // a neighbour of the (blocked) goal; a diagonal needs both corners: (3, 4)... corners of (3, 3): (2, 2) and (4, 4)
+    // A diagonal approach requires both tiles flanking the blocked destination.
     assert!(path_goals::is_goal_node(&g, &mut v, Some((4, 3))));
     v.q.clear();
-    assert!(!path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
+    assert!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
     assert_eq!(
         v.q.iter().filter(|q| q.starts_with("has")).cloned().collect::<Vec<_>>(),
-        ["has 4 4", "has 2 2", "has 4 4"]
+        ["has 4 4", "has 4 3", "has 3 4"]
     );
     g.check_corners = false;
     assert!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))));
@@ -485,7 +489,7 @@ fn path_search_done_flags() {
     assert!(!g.search_failed && !g.took_nearest);
     path_goals::search_done(&mut g, &mut v, None, false);
     assert!(g.search_failed && g.took_nearest);
-    // next to an enterable goal: not failed, until the revs reach the limit (-1: at once)
+    // next to an enterable goal: not failed, until the revs reach the limit (-1: unlimited)
     let mut g = path_goal(false, false);
     path_goals::search_done(&mut g, &mut v, Some((3, 3)), false);
     assert!(!g.search_failed && g.took_nearest);
@@ -495,5 +499,25 @@ fn path_search_done_flags() {
     let mut g = path_goal(false, false);
     g.max_revs = -1;
     path_goals::search_done(&mut g, &mut v, Some((1, 1)), false);
-    assert!(g.search_failed && !g.took_nearest);
+    assert!(!g.search_failed && !g.took_nearest);
+}
+
+#[test]
+fn routing_blocked_goal_checks_the_two_flanking_tiles() {
+    let g = path_goal(false, false);
+    for (row, expected) in [(b".......", true), (b"....X..", false)] {
+        let mut v = World::new(vec![b".......", b".......", b".......", row, b"....X..", b".......", b"......."]);
+        assert_eq!(path_goals::is_goal_node(&g, &mut v, Some((3, 3))), expected);
+    }
+}
+
+#[test]
+fn routing_arrival_wins_on_the_last_expansion_or_without_a_limit() {
+    for limit in [-1, 10] {
+        let mut g = path_goal(false, false);
+        g.max_revs = limit;
+        g.revs = 10;
+        path_goals::search_done(&mut g, &mut World::new(OPEN.to_vec()), Some((4, 4)), true);
+        assert!(!g.search_failed, "limit {limit}");
+    }
 }

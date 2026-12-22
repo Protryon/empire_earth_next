@@ -1,0 +1,6 @@
+seed,seat,policy,from_ms,through_ms,since_ms,field_responses,field_targets,withdrawals,selections,distinct,focused,considered,selected,repeated,redirected,turns,turned,identified,home,home_moving,home_withdrawing,home_militia,home_turned_before_contact,middle,middle_field_kills,stone_thrower,ballista,field_kills
+511,2,control,8290481,9000017,8400000,0,0,84,2816,245,45,3874,2359,855,1584,574,159,241,212,210,210,206,129,25,0,0,0,0
+511,2,routelog,8290481,9000017,8400000,0,0,84,2816,245,45,3874,2359,855,1584,574,159,241,212,210,210,206,129,25,0,0,0,0
+511,2,rushout,8290481,9000017,8400000,0,0,84,1859,242,52,4986,1694,150,327,40,40,253,207,195,195,189,32,42,0,0,0,0
+511,2,keepheading,8290481,9000017,8400000,0,0,79,2308,247,46,4205,2066,1193,484,67,65,251,179,166,167,163,42,67,0,0,0,0
+511,2,holdclear,8290481,9000017,8400000,0,0,80,2811,239,57,5070,2664,1236,851,94,75,253,198,176,180,177,56,51,0,0,0,0

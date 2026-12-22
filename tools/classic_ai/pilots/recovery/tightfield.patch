@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -572,7 +572,7 @@
+         -- Keep its first valid site without reporting a made-up plot count.
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
+-            if hit and view.time - hit.t <= 120000 and d2(hit.x, hit.y, sx, sy) <= 100 then
++            if hit and view.time - hit.t <= 120000 and d2(hit.x, hit.y, sx, sy) <= 25 then
+                 print(string.format("classic_lua granary.raid at=%d,%d ago=%d proposed=%d,%d plots=%d",
+                     hit.x, hit.y, view.time - hit.t, sx, sy, n or 0))
+                 blocked = true

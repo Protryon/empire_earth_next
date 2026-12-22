@@ -3,19 +3,13 @@
 //! [`EeUnitsPlayerSaved`] and [`EeUnitsPlayerFields`] (world player_fields.rs). The members keep their C++ names,
 //! types (cbindgen writes the opaque `EeCxx*` as `class X`) and order; C++ reads and writes them as before.
 //!
-//! [`EePlayerHead`] is the start of every `EEPlayer` (the vtable pointer, then the four record bases): Rust reads a
-//! player's records through it instead of registered offsets. `EEWorldLayout.cpp` checks at start-up that the
-//! compiler put the bases where the head says (`ee_world_record_bases_check`, world heads.rs).
+//! [`crate::world::Player`] owns every record. Resolve a player's handle in its world to read them.
 
 #![allow(non_snake_case)]
 
-use crate::units::obj_fields::EeCxxPlayer;
 use crate::wide_text::WideText;
-use crate::world::unit_fields::{
-    EeCxxComputerPlayer, EeCxxGroup, EeCxxRtsUnit, EeCxxSelectedGroup, EeCxxUnit, EeCxxUnitClassUpgrade, EeCxxUnitSet,
-};
 use ee_base::math::types::GeColor;
-use ee_base::ustring::{ustring_load, ustring_save, EeUString};
+use ee_base::ustring::{load_text, save_wide_text};
 
 /// The saved (hot-key) groups: one per digit key and the extra ones (`mGroups`)
 pub const EE_UNITS_PLAYER_HOT_KEY_GROUPS: usize = 20;
@@ -26,31 +20,33 @@ pub(crate) use crate::world::unit_class_fields::define_opaque_handle as define_p
 
 define_player_handle! {
     /// Opaque handle to a player's linked `EEUnit` (`mFirstUnit`, `mLastUnit`).
-    UnitPtrHandle => EeCxxUnit;
-    /// Opaque handle to a player hot-key `EEGroup`.
-    GroupHandle => EeCxxGroup;
+    UnitPtrHandle;
     /// Opaque handle to a `EEComputerPlayer`.
-    ComputerPlayerHandle => EeCxxComputerPlayer;
+    ComputerPlayerHandle;
     /// Opaque handle to a human `EEPlayer`.
-    HumanPlayerHandle => EeCxxPlayer;
-    /// Opaque handle to a `EESelectedGroup`.
-    SelectedGroupHandle => EeCxxSelectedGroup;
+    HumanPlayerHandle;
     /// A unit set's id (`app::unit_sets::set_handle`: its table index + 1; not an address).
-    UnitSetHandle => EeCxxUnitSet;
+    UnitSetHandle;
     /// Opaque handle to an `RTSUnit` (`mViewedUnit`, `mSelectedViewedUnit`).
-    RtsUnitHandle => EeCxxRtsUnit;
+    RtsUnitHandle;
     /// Opaque handle to the player's `mUnitClassUpgrades` array.
-    UnitClassUpgradesHandle => *mut EeCxxUnitClassUpgrade;
+    UnitClassUpgradesHandle;
 }
 
 /// A player's owned narrow civilization filename. A missing record in an
 /// unconstructed player ignores writes and consumes no file data.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CivilizationFile(Option<Vec<u8>>);
 
 impl CivilizationFile {
     pub fn allocated() -> Self {
         Self(Some(Vec::new()))
+    }
+
+    /// Fresh standalone seats bypass the game's player allocation. Preserve
+    /// a scenario's installed filename when the record already exists.
+    pub(crate) fn ensure_allocated(&mut self) {
+        self.0.get_or_insert_default();
     }
 
     pub fn assign_bytes(&mut self, bytes: &[u8]) {
@@ -60,26 +56,24 @@ impl CivilizationFile {
         }
     }
 
+    /// A null filename ignores assignments. Keep it distinct from an empty
+    /// allocated filename when moving a seat between simulations.
+    pub fn bytes(&self) -> Option<&[u8]> {
+        self.0.as_deref()
+    }
+
     pub fn bytes_vec(&self) -> Vec<u8> {
         self.0.clone().unwrap_or_default()
     }
 
-    pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> i32 {
-        let Some(text) = self.0.as_mut() else { return 0 };
-        let mut record = EeUString::new();
-        let status = ustring_load(&mut record, file);
-        text.clear();
-        text.extend_from_slice(record.as_bytes());
-        record.free_buffer();
-        status
+    pub fn load(&mut self, file: &mut dyn ee_base::fs::FsFile) -> ee_base::fs::Result<()> {
+        let Some(text) = self.0.as_mut() else { return Ok(()) };
+        load_text(file, text)
     }
 
-    pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> i32 {
-        let Some(text) = self.0.as_ref() else { return 0 };
-        let mut record = EeUString::from_bytes(text);
-        let status = ustring_save(&record, file);
-        record.free_buffer();
-        status
+    pub fn save(&self, file: &mut dyn ee_base::fs::FsWrite) -> ee_base::fs::Result<()> {
+        let Some(text) = self.0.as_ref() else { return Ok(()) };
+        save_wide_text(file, text)
     }
 }
 
@@ -90,14 +84,14 @@ pub struct EeUnitsPlayerObjects {
     pub mFirstUnit: UnitPtrHandle,
     pub mLastUnit: UnitPtrHandle,
     /// the saved (hot-key) groups, indexed by a byte
-    pub mGroups: [GroupHandle; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
+    pub mGroups: [Option<crate::ids::GroupId>; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
     /// non-null for a computer player (its `EEComputerPlayer`), for a human player (itself; player/tech round 9:
     /// EEHumanPlayer is folded into EEPlayer)
     pub mComputerPlayer: ComputerPlayerHandle,
     pub mHumanPlayer: HumanPlayerHandle,
     /// the selection the messages act on, the selected group
-    pub mActiveGroup: SelectedGroupHandle,
-    pub mSelectedGroup: SelectedGroupHandle,
+    pub mActiveGroup: Option<crate::ids::GroupId>,
+    pub mSelectedGroup: Option<crate::ids::GroupId>,
     /// the unit types its healing heals (`ComputeLoadDistance`)
     pub mHealedUnitSet: UnitSetHandle,
     /// the air traffic controls (atc.rs)
@@ -124,11 +118,11 @@ impl Default for EeUnitsPlayerObjects {
         EeUnitsPlayerObjects {
             mFirstUnit: UnitPtrHandle::NONE,
             mLastUnit: UnitPtrHandle::NONE,
-            mGroups: [GroupHandle::NONE; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
+            mGroups: [None; EE_UNITS_PLAYER_HOT_KEY_GROUPS],
             mComputerPlayer: ComputerPlayerHandle::NONE,
             mHumanPlayer: HumanPlayerHandle::NONE,
-            mActiveGroup: SelectedGroupHandle::NONE,
-            mSelectedGroup: SelectedGroupHandle::NONE,
+            mActiveGroup: None,
+            mSelectedGroup: None,
             mHealedUnitSet: UnitSetHandle::NONE,
             mAirTraffic: [None; EE_UNITS_PLAYER_AIR_TRAFFIC],
             mTechnologies: None,
@@ -185,8 +179,8 @@ pub(crate) fn clear_statistics(pl: &mut crate::world::Player) {
     pl.stats_store.clear();
 }
 
-/// Debit a human directly. Return true when the computer-player virtual must
-/// run instead, after the caller releases its mutable player borrow.
+/// Debit a human directly. Return true when the caller should charge the
+/// computer player's installed slot within the same world edit.
 pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount: i32) -> bool {
     if !pl.objects.mComputerPlayer.is_null() {
         return true;
@@ -195,103 +189,35 @@ pub(crate) fn take_resource(pl: &mut crate::world::Player, resource: i64, amount
     false
 }
 
-enum PlayerText {
-    Name,
-    HumanName,
-    Civilization,
-    CivilizationFile,
+/// Snapshot both names before either reentrant chat send can replace the roster.
+#[must_use = "finish the refusal after chat delivery, including when no chat sink is installed"]
+pub struct CivRefusal {
+    draw: crate::world::game_hooks::PendingDraw,
+    pub requester: Vec<u8>,
+    pub local: Vec<u8>,
 }
 
-impl PlayerText {
-    fn copy(self, player: u64) -> Vec<u8> {
-        crate::units::player::with_player(player, |pl| match self {
-            Self::Name => pl.names.mName.bytes_vec(),
-            Self::HumanName => pl.names.mHumanName.bytes_vec(),
-            Self::Civilization => pl.civilization.mName.bytes_vec(),
-            Self::CivilizationFile => pl.names.mCivilizationFile.bytes_vec(),
-        })
-        .unwrap_or_default()
+impl CivRefusal {
+    /// Draw once after both chat messages. Only the requesting owner can
+    /// complete this synchronization step. The integer result was discarded.
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        let _ = self.draw.finish(owner, sim_world);
+    }
+
+    pub(crate) fn snapshot(world: &crate::World, requester: u64, local: u64) -> Self {
+        let name = |handle| world.player_by_handle(handle).map(|p| p.names.mName.bytes_vec()).unwrap_or_default();
+        Self { draw: world.defer_gameplay_draw(), requester: name(requester), local: name(local) }
     }
 }
 
-/// Resolve the world-owned player once. The returned value cannot borrow
-/// the player's records. Finish the update before applying game callbacks.
-fn edit_profile<R>(player: u64, edit: impl FnOnce(&mut crate::world::player::Player) -> R) -> Option<R> {
-    crate::units::player::with_player_mut(player, edit)
-}
-
-/// Read a snapshot without lending out any part of the player.
-pub fn with_player_civ<R>(
-    player: u64,
-    read: impl FnOnce(u32, &crate::units::player_civ::EeGameCivFields) -> R,
-) -> Option<R> {
-    crate::units::player::with_player(player, |pl| read(pl.rts.mPlayerID, &pl.civilization))
-}
-
-/// The civilization's owner id and its data come from the same live player.
-pub fn with_player_civ_mut<R>(
-    player: u64,
-    edit: impl FnOnce(u32, &mut crate::units::player_civ::EeGameCivFields) -> R,
-) -> Option<R> {
-    edit_profile(player, |pl| edit(pl.rts.mPlayerID, &mut pl.civilization))
-}
-
-/// Player `p`'s name (`GetName()`; empty for 0 or a player the world does not hold).
-pub fn player_name(p: u64) -> Vec<u8> {
-    PlayerText::Name.copy(p)
-}
-
-/// The human participant name, independent of the scenario player name.
-pub fn human_name(p: u64) -> Vec<u8> {
-    PlayerText::HumanName.copy(p)
-}
-
-/// The civilization's display name is independent of the scenario filename.
-pub fn civilization_name(p: u64) -> Vec<u8> {
-    PlayerText::Civilization.copy(p)
-}
-
-/// Change the saved scenario name of a world-owned player.
-pub fn set_player_name(p: u64, name: &[u8]) {
-    edit_profile(p, |pl| pl.names.mName.assign_bytes(name));
-}
-
-/// Copy the scenario civilization filename while the player is borrowed.
-pub fn player_civ_file(p: u64) -> Vec<u8> {
-    PlayerText::CivilizationFile.copy(p)
-}
-
-/// Store the editor's choice. Clearing a civilization also refunds its purchased upgrades.
-pub fn set_player_civ_file(p: u64, file: &[u8]) {
-    edit_profile(p, |pl| assign_civ_file(pl, file));
-}
-
-fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
+/// Clearing the saved filename also refunds purchased upgrades.
+pub fn assign_civ_file(pl: &mut crate::world::player::Player, file: &[u8]) {
     if file.is_empty() {
         let civ = &mut pl.civilization;
         crate::units::player_civ::ee_civ_upgrades_clear(&mut civ.mPurchasedUpgrades);
         civ.mAvailablePoints = civ.mMaxPoints;
     }
     pl.names.mCivilizationFile.assign_bytes(file);
-}
-
-/// Player `p`'s strings in place.
-pub fn names_of(p: u64) -> *mut EeUnitsPlayerNames {
-    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, names)) as *mut EeUnitsPlayerNames
-}
-
-/// The start of an `EEPlayer`: its vtable pointer, then the five record bases (world heads.rs `PlayerHead`, which
-/// `EEWorldLayoutRegister` checks at start-up).
-pub use crate::world::heads::PlayerHead as EePlayerHead;
-
-/// Player `p`'s head (`p` an `EEPlayer*` address, a [`crate::world::PlayerView`]'s handle).
-pub fn head_of(p: u64) -> *mut EePlayerHead {
-    p as usize as *mut EePlayerHead
-}
-
-/// Player `p`'s pointer members in place.
-pub fn objects_of(p: u64) -> *mut EeUnitsPlayerObjects {
-    (p as usize).wrapping_add(std::mem::offset_of!(EePlayerHead, objects)) as *mut EeUnitsPlayerObjects
 }
 
 #[cfg(test)]
@@ -330,41 +256,41 @@ mod tests {
             text: Vec<u8>,
         }
         impl ee_base::fs::FsWrite for NameFile {
-            fn write_u32(&mut self, n: u32) -> i32 {
+            fn write_u32(&mut self, n: u32) -> ee_base::fs::Result<()> {
                 self.size = n;
-                0
+                Ok(())
             }
-            fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+            fn write_bytes(&mut self, data: &[u8]) -> ee_base::fs::Result<usize> {
                 self.text = data.to_vec();
-                (0, data.len() as u32)
+                Ok(data.len())
             }
         }
         impl ee_base::fs::FsFile for NameFile {
-            fn read_u32(&mut self, n: &mut u32) -> i32 {
-                *n = self.size;
-                0
+            fn read_u32(&mut self) -> ee_base::fs::Result<u32> {
+                Ok(self.size)
             }
-            fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+            fn read_bytes(&mut self, out: &mut [u8]) -> ee_base::fs::Result<usize> {
                 out[..self.text.len()].copy_from_slice(&self.text);
-                (0, self.text.len() as u32)
+                Ok(self.text.len())
             }
         }
         let mut file = NameFile::default();
         let mut name = CivilizationFile::default();
         name.assign_bytes(b"ignored");
-        assert_eq!(name.save(&mut file), 0);
+        assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 0);
-        let mut name = CivilizationFile::allocated();
+        name.ensure_allocated();
         name.assign_bytes(b"a\xff\0ignored");
-        assert_eq!(name.save(&mut file), 0);
+        name.ensure_allocated();
+        assert_eq!(name.save(&mut file), Ok(()));
         assert_eq!(file.size, 3);
         assert_eq!(file.text, b"a\xff\0");
         name.assign_bytes(b"other");
-        assert_eq!(name.load(&mut file), 0);
-        // UString decodes invalid UTF-8 as Windows-1252 on load.
+        assert_eq!(name.load(&mut file), Ok(()));
+        // Invalid UTF-8 is decoded as Windows-1252 on load.
         assert_eq!(name.bytes_vec(), "aÿ".as_bytes());
         file.text.pop();
-        assert_ne!(name.load(&mut file), 0);
+        assert!(name.load(&mut file).is_err());
         assert!(name.bytes_vec().is_empty());
     }
 
@@ -386,14 +312,36 @@ mod tests {
     }
 
     #[test]
-    fn missing_player_text_is_empty_and_ignores_assignments() {
-        assert!(with_player_civ_mut::<()>(0, |_, _| panic!("missing player")).is_none());
-        set_player_name(0, b"absent");
-        set_player_civ_file(0, b"absent.civ");
-        assert!(player_name(0).is_empty());
-        assert!(human_name(0).is_empty());
-        assert!(civilization_name(0).is_empty());
-        assert!(player_civ_file(0).is_empty());
+    fn refusal_draws_from_the_requesting_session_after_chat_callbacks() {
+        let mut game = crate::World::new();
+        let mut requester = Box::<crate::world::Player>::default();
+        requester.names.mName = WideText::new();
+        requester.names.mName.assign_bytes(b"requester");
+        let remote = game.register_unplaced_player(requester);
+        let mut local = Box::<crate::world::Player>::default();
+        local.names.mName = WideText::new();
+        local.names.mName.assign_bytes(b"local");
+        let current = game.register_unplaced_player(local);
+        use crate::world::game_hooks::WorldStore;
+        game.restore_gameplay_seed(43);
+        let owner = WorldStore::new(game);
+        let snapshot = owner.inspect(|w| CivRefusal::snapshot(w, remote, current));
+        let replacement = WorldStore::default();
+        replacement.update(|w| w.restore_gameplay_seed(72));
+        assert_eq!(snapshot.requester, b"requester");
+        assert_eq!(snapshot.local, b"local");
+        assert_eq!(owner.inspect(crate::World::gameplay_seed), 43);
+        // Delivery can publish another store and draw on the original one.
+        assert!(owner.update(|w| w.try_gameplay_draw().is_ok()));
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|world| snapshot.finish(&owner, world));
+        let mut expected = ee_base::random::URandom::new(43);
+        expected.next_in_series();
+        let seed = expected.next_in_series();
+        assert_eq!(owner.inspect(crate::World::gameplay_seed), seed);
+        let stale = owner.inspect(|w| CivRefusal::snapshot(w, remote, current));
+        (&replacement as &dyn crate::world::game_hooks::GameWorld).update(|world| stale.finish(&replacement, world));
+        assert_eq!(owner.inspect(crate::World::gameplay_seed), seed);
+        assert_eq!(replacement.inspect(crate::World::gameplay_seed), 72);
     }
 
     #[test]

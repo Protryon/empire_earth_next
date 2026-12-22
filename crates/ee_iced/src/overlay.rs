@@ -73,6 +73,8 @@ impl Backdrop {
 /// the caller's: any value that tells its screens apart (the game's screen ids).
 pub struct Layer<'a, M, R = Renderer, K = u32> {
     pub key: K,
+    /// Widget to focus before processing input on the first frame of a new top layer.
+    pub initial_focus: Option<&'static str>,
     pub element: Element<'a, M, R>,
 }
 
@@ -192,14 +194,13 @@ impl<K: Copy + PartialEq> Session<K> {
         self.text_focused = false;
         self.focusable_bounds.clear();
         for (index, layer) in layers.into_iter().enumerate() {
-            let cache = self
-                .caches
-                .iter()
-                .position(|(k, _)| *k == layer.key)
-                .map(|at| self.caches.swap_remove(at).1)
-                .unwrap_or_default();
-            let mut ui = UserInterface::build(layer.element, logical, cache, renderer);
-            let cursor = if Some(index) == top {
+            let cache = self.caches.iter().position(|(k, _)| *k == layer.key).map(|at| self.caches.swap_remove(at).1);
+            let new_layer = cache.is_none();
+            let mut ui = UserInterface::build(layer.element, logical, cache.unwrap_or_default(), renderer);
+            let (cursor, composition) = if Some(index) == top {
+                if let Some(id) = layer.initial_focus.filter(|_| new_layer) {
+                    ui.operate(renderer, &mut iced_core::widget::operation::focusable::focus::<()>(id.into()));
+                }
                 // runs of events at the same cursor (a synthetic click is at its own)
                 let mut start = 0;
                 while start < events.len() {
@@ -214,6 +215,12 @@ impl<K: Copy + PartialEq> Session<K> {
                     ui.update(&run, cursor, renderer, clipboard, &mut messages);
                     start = end;
                 }
+                // iced 0.14 buttons set their visual status only on RedrawRequested. The view is
+                // rebuilt every frame, even when the mouse is still. Keep a synthetic click at its
+                // own position until the next frame restores the game pointer.
+                let cursor = mouse::Cursor::Available(self.last_cursor.unwrap_or(pointer));
+                let redraw = Event::Window(iced_core::window::Event::RedrawRequested(iced_core::time::Instant::now()));
+                let (state, _) = ui.update(&[redraw], cursor, renderer, clipboard, &mut messages);
                 let mut probe = Probe::default();
                 ui.operate(renderer, &mut probe);
                 self.probed = probe.found;
@@ -221,18 +228,11 @@ impl<K: Copy + PartialEq> Session<K> {
                 ui.operate(renderer, &mut focus);
                 self.text_focused = focus.focused;
                 self.focusable_bounds = focus.focusable_bounds;
-                mouse::Cursor::Available(pointer)
+                // TextInput reports its pending composition and caret on the same redraw.
+                (cursor, self.composing.is_some().then_some(state))
             } else {
                 // under the top layer: no input, no hover
-                mouse::Cursor::Unavailable
-            };
-            // TextInput publishes its uncommitted text and caret only on a redraw request.
-            // Ask the focused layer while composing, including frames between keystrokes.
-            let composition = if Some(index) == top && self.composing.is_some() {
-                let redraw = Event::Window(iced_core::window::Event::RedrawRequested(iced_core::time::Instant::now()));
-                Some(ui.update(&[redraw], cursor, renderer, clipboard, &mut messages).0)
-            } else {
-                None
+                (mouse::Cursor::Unavailable, None)
             };
             let style = iced_core::renderer::Style { text_color: Color::WHITE };
             ui.draw(renderer, &Theme::Dark, &style, cursor);
@@ -403,9 +403,9 @@ mod preload_tests {
     #[test]
     fn sync_preload_deduplicates_and_replaces_changed_backdrop() {
         let mut overlay = Overlay::<()>::new(iced_core::Font::DEFAULT, 16.0);
-        let bg_a = crate::Rgba { width: 2, height: 2, pixels: vec![10; 16] }.handle();
-        let bg_b = crate::Rgba { width: 2, height: 2, pixels: vec![200; 16] }.handle();
-        let other = crate::Rgba { width: 2, height: 2, pixels: vec![99; 16] }.handle();
+        let bg_a = crate::Rgba { width: 2, height: 2, pixels: vec![10; 16], scale: 1 }.handle();
+        let bg_b = crate::Rgba { width: 2, height: 2, pixels: vec![200; 16], scale: 1 }.handle();
+        let other = crate::Rgba { width: 2, height: 2, pixels: vec![99; 16], scale: 1 }.handle();
 
         // Duplicate handles for the same layer are collapsed to a single pending upload.
         overlay.sync_preload(11, [bg_a.clone(), bg_a.clone()]);

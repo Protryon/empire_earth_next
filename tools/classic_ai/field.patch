@@ -1,0 +1,20 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1577,7 +1577,16 @@
+     local used = {}
+     for _, g in ipairs(G.all(mem)) do
+         if g.slots ~= nil and #g.slots > 0 then
+-            if view.time >= (g.deadline or 0) then
++            -- A formed land attack need not wait ten minutes for every requested class.
++            local expired = view.time >= (g.deadline or 0)
++            local release = not expired and view.epoch >= 2 and g.role == "army" and g.mission == 2
++                and not g.air and not g.sea and g.phase == "wait" and #g.units >= 12
++                and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
++                and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
++            if release then
++                print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
++            end
++            if expired or release then
+                 -- Cancel: the open slots go, and one production order each with them
+                 for _, sl in ipairs(g.slots) do
+                     if sl.asked then

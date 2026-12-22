@@ -5,6 +5,7 @@
 --
 -- The tuning is read once a game (init) into memory.t: integers, booleans and strings only; the floats of the C++
 -- are thousandths (keys ending in _k).
+local ERA = require("lib.era")
 local M = {}
 
 -- the classic's unit class constants by name (EEUnitClassIDs.h; ai.* takes and returns the names)
@@ -33,6 +34,7 @@ M.C = {
     cyber_factory = "b_cyber_factory",      -- 0x45
     cyber_lab = "b_cyber_laboratory",
     space_dock = "b_space_dock",
+    space_carrier = "sp15_space_carrier",
     fish = "res_fish",                      -- 0x13b
     robotic_farm = "b_robotic_farm",        -- 0x33a
     priest_tower = "b_priest_tower",
@@ -40,33 +42,46 @@ M.C = {
 
 local C = M.C
 
--- EECPCivilizationManager::GetTowerClass by epoch (0 Prehistoric .. 14 Space)
-local TOWERS = {[0] = "b_guard_tower_paleo", "b_guard_tower_paleo", "b_guard_tower_copper", "b_guard_tower_bronze",
-    "b_guard_tower_bronze", "b_guard_tower_middle", "b_guard_tower_middle", "b_guard_tower_imperial",
-    "b_guard_tower_imperial", "b_guard_tower_ww1", "b_guard_tower_ww1", "b_guard_tower_ww1", "b_guard_tower_digital",
-    "b_guard_tower_digital", "b_guard_tower_space"}
+-- EECPCivilizationManager::GetTowerClass by era
+local TOWERS = {
+    [ERA.prehistoric] = "b_guard_tower_paleo",
+    [ERA.stone] = "b_guard_tower_paleo",
+    [ERA.copper] = "b_guard_tower_copper",
+    [ERA.bronze] = "b_guard_tower_bronze",
+    [ERA.dark] = "b_guard_tower_bronze",
+    [ERA.middle] = "b_guard_tower_middle",
+    [ERA.renaissance] = "b_guard_tower_middle",
+    [ERA.imperial] = "b_guard_tower_imperial",
+    [ERA.industrial] = "b_guard_tower_imperial",
+    [ERA.atomic_ww1] = "b_guard_tower_ww1",
+    [ERA.atomic_ww2] = "b_guard_tower_ww1",
+    [ERA.atomic_modern] = "b_guard_tower_ww1",
+    [ERA.digital] = "b_guard_tower_digital",
+    [ERA.nano] = "b_guard_tower_digital",
+    [ERA.space] = "b_guard_tower_space",
+}
 
-function M.tower_class(epoch)
-    return TOWERS[epoch]
+function M.tower_class(era)
+    return TOWERS[era]
 end
 
--- EECPCivilizationManager::GetFishingBoatClass
-function M.fishing_boat_class(epoch)
-    if epoch <= 2 then
-        return "s02_fishing_boat_stone"
-    elseif epoch <= 8 then
-        return "s04_fishing_boat_bronze"
-    end
-    return "s11_fishing_boat_modern"
+-- Class to order at the dock. The automatic fishing boat upgrades
+-- in dbtechtree.csv start in Bronze, Imperial, WWII and Digital.
+function M.fishing_boat_class(era)
+    if era < ERA.bronze then return "s02_fishing_boat_stone" end
+    if era < ERA.imperial then return "s04_fishing_boat_bronze" end
+    if era < ERA.atomic_ww2 then return "s08_fishing_boat_imperial" end
+    if era < ERA.digital then return "s11_fishing_boat_modern" end
+    return "s13_digital_fishing_boat"
 end
 
 -- EECPCivilizationManager::GetAntiAirClass (0 before WW1)
-function M.anti_air_class(epoch)
-    if epoch < 9 then
+function M.anti_air_class(era)
+    if era < ERA.atomic_ww1 then
         return nil
-    elseif epoch <= 11 then
+    elseif era <= ERA.atomic_modern then
         return "b_aa10_gun_88mm"
-    elseif epoch <= 13 then
+    elseif era <= ERA.nano then
         return "b_aa13_missile_tower"
     end
     return "b_aa15_missile_tower"
@@ -97,13 +112,14 @@ M.COUNTED = {
     {key = "space_turret", num = 0x302, per = "units_per_tower", max = "tower_max", space_turret = true},
 }
 
--- reads the seat's tuning into memory once
+-- reads the seat's tuning into memory once, and again when its difficulty changes in the game (port: ai.difficulty();
+-- the difficulty's values and cheats then follow the new one)
 function M.load(memory)
-    if memory.t ~= nil then
-        return memory.t
+    local t = memory.t
+    if t == nil or (ai.difficulty ~= nil and ai.difficulty() ~= t.difficulty) then
+        t = ai.tuning()
+        memory.t = t
     end
-    local t = ai.tuning()
-    memory.t = t
     return t
 end
 

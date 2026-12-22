@@ -2,7 +2,7 @@
 //! interaction on the CPU renderer, fixture probe order, and pixel snapshots in `crates/ee_game/snapshots/`.
 
 use super::*;
-use crate::screens::menus::event_for_control;
+use crate::menu::menus::event_for_control;
 use iced_core::{Point, Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -42,7 +42,7 @@ fn simulator(s: &CampaignPicker) -> Simulator<'_, Message, Theme, Cpu> {
 fn a_press_is_its_screen_event() {
     let mut s = screen();
     for b in &BUTTONS {
-        assert_eq!(s.update(Message::Press(b.event)), Some(b.event));
+        assert_eq!(s.update(Message::Press(b.command)), Some(b.command));
     }
     assert_eq!(s.hovered_campaign, None);
 }
@@ -81,18 +81,19 @@ fn new_texts_drop_hovered_campaign() {
 #[test]
 fn the_buttons_send_the_toolkit_forms_events() {
     for (b, id) in BUTTONS.iter().zip(TOOLKIT_EVENTS) {
-        assert_eq!(b.event, event_for_control(id), "{}", b.key);
+        assert_eq!(b.command.event(), event_for_control(id), "{}", b.key);
     }
 }
 
 #[test]
 fn texts_come_from_the_host_in_the_games_language() {
+    let sim_world = &mut ee_sim::World::new();
     // the descriptions as the screen's open loaded them (the Pacific campaign's file does not load)
-    let mut host = crate::screens::menus::fake::Rec::default();
+    let mut host = crate::menu::menus::fake::Rec::default();
     let menus = std::sync::Mutex::default();
-    crate::screens::menus::dispatch(&mut host, &menus, crate::screens::menus::EE_SCREENS_PC_OPEN);
+    crate::menu::menus::dispatch(&mut host, &menus, crate::menu::menus::EE_SCREENS_PC_OPEN, sim_world);
     host.calls.clear();
-    let t = Texts::read(&mut host, &menus.lock().unwrap());
+    let t = Texts::read(&mut host, &menus.lock().unwrap(), sim_world);
     assert_eq!(t.title, "S7056");
     assert_eq!(t.description_header, "S7088");
     assert_eq!(t.labels, ["S7177", "S7178", "S7179", "S7071", "S7059", "S7063"]);
@@ -118,9 +119,9 @@ fn every_button_clicks_to_its_event() {
         let mut ui = simulator(&s);
         ui.click(label).unwrap_or_else(|e| panic!("{label}: {e:?}"));
         let messages: Vec<Message> = ui.into_messages().collect();
-        let presses: Vec<u32> =
+        let presses: Vec<MenuCommand> =
             messages.iter().filter_map(|m| if let Message::Press(e) = m { Some(*e) } else { None }).collect();
-        assert_eq!(presses, vec![b.event], "{label}: {messages:?}");
+        assert_eq!(presses, vec![b.command], "{label}: {messages:?}");
     }
 }
 

@@ -1,11 +1,8 @@
-//! The game network message type ids (ee/EEMessageID.h: `NEMessage::mType`, the EEMessage constructors), as a
-//! plain (unscoped) C enum for the C++ headers; each comment gives the evidence for its name, "(provisional name)"
-//! marks an inferred one.
+//! The game network message type ids (ee/EEMessageID.h: `NEMessage::mType`, the EEMessage constructors).
+//! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names)]
 
 /// Game network message type ids (NEMessage::mType, EEMessage ctor): EEMessage::BuildEEMessage case -> new EEM<Name>; each EEM ctor passes its id.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEMessageID {
     /// RTTI .?AVEEMEdictProposal@@; EEMEdictProposal ctor passes 0x41 / EEMessage::BuildEEMessage case 0x41 -> new EEMEdictProposal

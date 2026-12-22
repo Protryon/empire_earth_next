@@ -7,7 +7,7 @@
 //! so what its build leaves to chance is fixed here:
 //!   - the string hash seed is [`HASH_SEED`] (`lua_newstate`'s argument since 5.5; `luaL_newstate` would take the
 //!     time and an address, and `pairs` over string keys would differ between runs);
-//!   - `table.sort` is `lua_sort`'s (the library's picks a pivot from the time after an unbalanced partition);
+//!   - `table.sort` is `ee_lua::sort`'s (the library's picks a pivot from the time after an unbalanced partition);
 //!   - math.random and the functions libm computes differently per platform are removed, the float texts go
 //!     through this module's print, tostring and string.format.
 //!
@@ -27,11 +27,10 @@
 #![allow(clippy::missing_safety_doc)] // each function's contract is its doc's "Safety:"
 
 use std::cell::{Ref, RefCell, RefMut};
-use std::ffi::{c_char, c_void, CStr, CString};
-use std::mem::MaybeUninit;
-use std::ptr::{self, NonNull};
+use std::ffi::{c_void, CStr, CString};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+#[cfg(test)]
+use std::sync::{Arc, Mutex};
 
 use crate::ai::lua_api::*;
 
@@ -76,11 +75,28 @@ pub fn status_name(s: u32) -> &'static CStr {
 }
 
 /// A line of script output (print).
-pub type WriteFn = Rc<dyn Fn(&CStr)>;
+pub type WriteFn = std::sync::Arc<dyn Fn(&CStr) + Send + Sync>;
 /// The extension's setup (`EECPLuaConfig::mOpen`): called with the `ai` table on top; may raise a Lua error.
-pub(crate) type OpenFn = fn(l: LuaCtx<'_>, context: *mut c_void);
+pub(crate) type OpenFn = fn(l: LuaCtx<'_>, player: super::CpHandle);
 /// Script file reader: given a game-relative path, returns the file bytes if present.
-pub type ReadFn = Box<dyn FnMut(&str) -> Option<Vec<u8>>>;
+pub type ReadFn = Box<dyn FnMut(&str) -> Option<Vec<u8>> + Send>;
+
+/// A script can retain the game's permanent cell or a weak link to the
+/// standalone store that owns it. A VM must never keep its own arena alive.
+#[derive(Clone)]
+pub(crate) enum BindingOwner {
+    Game(&'static dyn crate::world::game_hooks::GameWorld),
+    Standalone(std::sync::Weak<crate::world::game_hooks::WorldStore>),
+}
+
+impl BindingOwner {
+    pub(super) fn owner(&self) -> &dyn crate::world::game_hooks::GameWorld {
+        match self {
+            Self::Game(owner) => *owner,
+            Self::Standalone(store) => store,
+        }
+    }
+}
 
 /// What the state is made with (`EECPLuaConfig`).
 pub struct Config {
@@ -91,19 +107,22 @@ pub struct Config {
     pub budget: i64,
     pub read: Option<ReadFn>,
     pub write: Option<WriteFn>,
+    /// Fail an entry that leaves more than plain data in the memory; `micro` leaves that to the next step.
     pub check_memory: bool,
+    /// Only gameplay scripts install world bindings. Save checks and
+    /// standalone replay interpreters never inherit another state's world.
+    pub(crate) world: Option<(crate::world::view::WorldPublication, BindingOwner)>,
     pub(crate) open: Option<OpenFn>,
-    pub open_context: *mut c_void,
+    pub(crate) open_player: super::CpHandle,
 }
 
-/// Stable userdata held by LuaHost from before lua_newstate until lua_close returns.
-/// Allocation can occur while the host is borrowed. Its counters are disjoint from that borrow.
+/// The read token and owner are borrowed together by each unit binding.
+pub(super) type VmBinding = (crate::world::WorldRead<'static>, BindingOwner);
+
+/// Keep the transferable publication in the VM. Read tokens belong to the executing thread.
 struct AllocState {
+    world: Option<(crate::world::view::WorldPublication, BindingOwner)>,
     host: RefCell<Host>,
-    bytes: AtomicUsize,
-    peak: AtomicUsize,
-    limit: usize,
-    failed: AtomicBool,
 }
 
 /// The mutable part of a single Lua state, shared only with that state's callbacks.
@@ -121,15 +140,17 @@ struct Host {
     status: Status,
     no_file: bool,
     syntax: bool,
-    active_job: Option<JobOwned>,
     job_found: bool,
     sort_scratch: Vec<i64>,
+    #[cfg(not(test))]
+    player_teams: Option<std::sync::Arc<crate::app::teams::Teams>>,
+    #[cfg(not(test))]
+    installed_time: Option<i32>,
 }
 
 /// Owning handle to a sandboxed Lua 5.5 state (`EECPLuaState`).
 pub struct LuaHost {
-    state: Option<NonNull<lua_State>>,
-    alloc: Rc<AllocState>,
+    alloc: Vm<AllocState>,
     error: Vec<u8>,
 }
 
@@ -150,45 +171,30 @@ enum JobKind {
     Restore,
 }
 
-/// A protected call's work; it lives on the caller's stack (no destructor).
-#[derive(Clone, Copy)]
-struct Job<'a> {
-    kind: JobKind,
-    text: &'a CStr,
-    source: &'a [u8],
-    chunk: &'a CStr,
-    value: Option<&'a Value>,
-    reset: bool,
-    optional: bool,
-    found: bool,
-}
-
-impl<'a> Job<'a> {
-    fn new(kind: JobKind) -> Job<'a> {
-        Job { kind, text: c"", source: &[], chunk: c"", value: None, reset: false, optional: false, found: false }
-    }
-}
-
-struct JobOwned {
+/// A protected call's work. The caller owns it and lends it to the call ([`Vm::pcall_with`]), so that nothing with a
+/// destructor is on a stack that a Lua error can skip.
+struct Job {
     kind: JobKind,
     text: CString,
     source: Vec<u8>,
     chunk: CString,
-    value: Option<Value>,
+    value: Option<Rc<Value>>,
     reset: bool,
     optional: bool,
+    binding: Option<VmBinding>,
 }
 
-impl JobOwned {
-    fn from_job(j: &Job<'_>) -> Self {
-        Self {
-            kind: j.kind,
-            text: j.text.to_owned(),
-            source: j.source.to_vec(),
-            chunk: j.chunk.to_owned(),
-            value: j.value.cloned(),
-            reset: j.reset,
-            optional: j.optional,
+impl Job {
+    fn new(kind: JobKind) -> Job {
+        Job {
+            kind,
+            text: CString::default(),
+            source: Vec::new(),
+            chunk: CString::default(),
+            value: None,
+            reset: false,
+            optional: false,
+            binding: None,
         }
     }
 }
@@ -201,20 +207,52 @@ pub(crate) fn session(l: LuaCtx<'_>) -> std::sync::Arc<crate::ai::Session> {
     with_host(l, |h| h.config.session.clone())
 }
 
+/// Copied for the current dispatch. Only a headerless installed script
+/// can use this input. A published game still reads its live clock.
+#[cfg(not(test))]
+pub(super) fn installed_time(l: LuaCtx<'_>) -> i32 {
+    with_host(l, |h| h.installed_time.expect("admitted standalone script"))
+}
+
+/// Keep ownership in the VM while a large ai.players() result is pushed.
+/// An allocation error can skip the binding's normal return via longjmp.
+#[cfg(not(test))]
+pub(super) fn stage_player_teams(l: LuaCtx<'_>, teams: Option<std::sync::Arc<crate::app::teams::Teams>>) {
+    with_host(l, |h| h.player_teams = teams);
+}
+
+#[cfg(not(test))]
+pub(super) fn player_allies(
+    l: LuaCtx<'_>,
+    player: u32,
+    present: &[bool; crate::world::view::EE_WORLD_PLAYER_SLOTS],
+    skip: usize,
+) -> crate::app::teams_ffi::Allies {
+    with_host(l, |h| {
+        let teams = h.player_teams.as_ref().expect("extended player table");
+        crate::app::teams_ffi::Allies::read(teams, player, present, skip)
+    })
+}
+
+/// Only borrowed handles cross a Lua call. No guard or Arc is left on the
+/// stack if a binding raises. Neither reference may escape this callback.
+pub(super) fn with_bindings<R>(
+    l: LuaCtx<'_>,
+    f: impl for<'a> FnOnce(LuaCtx<'a>, &'a crate::world::WorldRead<'static>) -> R,
+) -> R {
+    l.with_job_data::<Job, _>(|job| {
+        let binding = job.binding.as_ref().expect("unit binding requires gameplay");
+        f(l.bind(binding), &binding.0)
+    })
+}
+
 /// Borrow only for the duration of a callback operation. Never carry the guard across a raise.
 fn with_host<R>(l: LuaCtx<'_>, f: impl FnOnce(&mut Host) -> R) -> R {
-    let state = NonNull::new(l.raw()).expect("live Lua state");
-    let mut data = ptr::null_mut();
-    // SAFETY: the callback receives a live state. lua_getallocf only reads the allocator
-    // and writes its userdata. Only LuaHost::allocate installs our private allocator, always
-    // with the address of its Rc<AllocState>. It is never swapped. The Rc stays alive
-    // through lua_close, including setup failure. Reject foreign states before the cast.
-    let alloc = unsafe {
-        let allocator = lua_getallocf(state.as_ptr(), &mut data);
-        assert!(ptr::fn_addr_eq(allocator, lua_allocate as lua_Alloc) && !data.is_null(), "foreign Lua state");
-        &*data.cast::<AllocState>()
-    };
-    f(&mut alloc.host.borrow_mut())
+    with_alloc(l, |alloc| f(&mut alloc.host.borrow_mut()))
+}
+
+fn with_alloc<R>(l: LuaCtx<'_>, f: impl FnOnce(&AllocState) -> R) -> R {
+    f(l.host::<AllocState>())
 }
 
 // ---- the tree -> Lua (inside a protected call: may raise a memory error)
@@ -359,49 +397,6 @@ impl<'a> Converter<'a> {
             !fields.is_empty() && fields.iter().enumerate().all(|(i, (k, _))| *k == OwnedKey::Int(i as i64 + 1));
         Some(if array { Value::Array(fields.into_iter().map(|(_, v)| v).collect()) } else { Value::Map(fields) })
     }
-
-    /// `convert`'s walk without the value (no copies, no path, no sort): false exactly where `convert` fails, in the
-    /// same Lua calls. Run after every step under `check_memory`; a failure converts again for the message.
-    fn check(&mut self, index: i32) -> bool {
-        let l = self.l;
-        match l.type_of(index) {
-            LUA_TNIL | LUA_TBOOLEAN | LUA_TSTRING => true,
-            LUA_TNUMBER => l.is_integer(index),
-            LUA_TTABLE => self.check_table(l.abs_index(index)),
-            _ => false,
-        }
-    }
-
-    fn check_table(&mut self, index: i32) -> bool {
-        let l = self.l;
-        let table = l.to_pointer(index);
-        if self.open.contains(&table) || self.open.len() >= MAX_DEPTH {
-            return false;
-        }
-        if l.get_metatable(index) {
-            l.pop(1);
-            return false;
-        }
-        if !l.check_stack(4) {
-            return false;
-        }
-        self.open.push(table);
-        let top = l.get_top();
-        let mut ok = true;
-        l.push_nil();
-        while ok && l.next(index) {
-            let key_type = l.type_of(-2);
-            if !(key_type == LUA_TNUMBER && l.is_integer(-2)) && key_type != LUA_TSTRING {
-                ok = false;
-                break;
-            }
-            ok = self.check(l.get_top());
-            l.pop(1);
-        }
-        l.set_top(top);
-        self.open.pop();
-        ok
-    }
 }
 
 // ---- the runtime's Lua functions (no value with a destructor in any of them)
@@ -433,11 +428,14 @@ const HOST_CBS: &[fn(LuaCtx<'_>) -> i32] = &[
     lua_panic,
     lua_message,
     run_job,
-    super::lua_sort::table_sort,
+    |l| ee_lua::sort::table_sort(*l),
 ];
 
-unsafe extern "C-unwind" fn host_cb<const K: usize>(l: *mut lua_State) -> i32 {
-    HOST_CBS[K](LuaCtx::from_raw(l))
+struct HostCb<const K: usize>;
+impl<const K: usize> Callback for HostCb<K> {
+    fn invoke(l: Context<'_>) -> i32 {
+        HOST_CBS[K](LuaCtx::new(l))
+    }
 }
 
 /// tostring without addresses: a table, function or userdata without __tostring is its type's name.
@@ -485,24 +483,11 @@ fn lua_tostring_fn(ctx: LuaCtx<'_>) -> i32 {
 
 fn lua_print(ctx: LuaCtx<'_>) -> i32 {
     let n = ctx.get_top();
-    let mut b = MaybeUninit::<luaL_Buffer>::uninit();
-    let b = b.as_mut_ptr();
-    // SAFETY: `ctx` is a live Lua state; `luaL_Buffer` is initialized and pushed on the same stack frame.
-    unsafe {
-        luaL_buffinit(ctx.raw(), b);
-        for i in 1..=n {
-            if i > 1 {
-                if (*b).n >= (*b).size {
-                    luaL_prepbuffsize(b, 1);
-                }
-                *(*b).b.add((*b).n) = b'\t' as c_char;
-                (*b).n += 1;
-            }
-            deterministic_tostring(ctx, i);
-            luaL_addvalue(b);
-        }
-        luaL_pushresult(b);
+    for i in 1..=n {
+        deterministic_tostring(ctx, i);
+        ctx.replace(i);
     }
+    ctx.join_tabs(n);
     // Finish the potentially raising Lua calls before cloning the writer.
     // Release the host borrow before calling it, so a writer can run another script.
     let Some(text) = ctx.to_cstr(-1) else { return 0 };
@@ -629,8 +614,7 @@ fn push_sorted_keys(l: LuaCtx<'_>, table: i32) {
     let count = n as usize;
     // Reserve the same userdata size the C++ SortEntry array (40 bytes/entry) allocated so Lua's
     // allocator byte count and GC pacing stay identical to the C++ oracle.
-    // SAFETY: `l.raw()` is a live Lua state; the returned userdata stays on the Lua stack until `set_top(keys)`.
-    let _ = unsafe { lua_newuserdatauv(l.raw(), count * 40, 0) };
+    l.reserve_userdata(count * 40);
     // Collect and sort in a scope that finishes before any raising Lua API call (`create_table`/`raw_seti`),
     // storing only the sorted indices in `Host::sort_scratch` so `longjmp` cannot leak a Rust Vec.
     {
@@ -686,7 +670,7 @@ fn lua_each(ctx: LuaCtx<'_>) -> i32 {
     ctx.set_top(1);
     push_sorted_keys(ctx, 1);
     ctx.push_integer(0);
-    ctx.push_cclosure(host_cb::<CB_EACH_NEXT>, 3);
+    ctx.push_cclosure(Function::new::<HostCb<CB_EACH_NEXT>>(), 3);
     1
 }
 
@@ -839,14 +823,18 @@ fn lua_require(ctx: LuaCtx<'_>) -> i32 {
     1
 }
 
-unsafe extern "C-unwind" fn lua_hook(l: *mut lua_State, _ar: *mut lua_Debug) {
-    let ctx = LuaCtx::from_raw(l);
-    with_host(ctx, |h| h.used += HOOK_STEP);
-    over_budget(ctx);
+struct BudgetHook;
+impl Callback for BudgetHook {
+    fn invoke(l: Context<'_>) -> i32 {
+        let ctx = LuaCtx::new(l);
+        with_host(ctx, |h| h.used += HOOK_STEP);
+        over_budget(ctx);
+        0
+    }
 }
 
 /// Over the budget: raises, and keeps raising at every instruction, so that a script's pcall cannot swallow it.
-fn over_budget(l: LuaCtx<'_>) {
+pub(super) fn over_budget(l: LuaCtx<'_>) {
     let action = with_host(l, |h| {
         if h.over_budget || h.used > h.config.budget {
             let arm = !h.over_budget;
@@ -858,7 +846,7 @@ fn over_budget(l: LuaCtx<'_>) {
     });
     if let Some((arm, budget)) = action {
         if arm {
-            l.set_hook(Some(lua_hook), LUA_MASKCOUNT, 1);
+            l.set_hook(Some(Hook::new::<BudgetHook>()), LUA_MASKCOUNT, 1);
         }
         l.error_int(c"instruction budget exceeded (%I instructions)", budget);
     }
@@ -872,39 +860,20 @@ pub(crate) fn used_binding(l: LuaCtx<'_>) -> i32 {
     2
 }
 
-/// A C function's cost in instruction equivalents (`EECPLuaState::Charge`): added to the call's count, which the
-/// budget bounds; over the budget it raises as the hook does.
-pub(crate) fn charge(l: LuaCtx<'_>, amount: i64) {
-    if amount > 0 {
-        with_host(l, |h| h.used += amount);
-    }
-    over_budget(l);
+/// Debit the call without raising through a world edit. A denied binding
+/// still has to mark its player as used before reporting the Lua error.
+pub(super) fn debit(l: LuaCtx<'_>, amount: i64) -> bool {
+    with_host(l, |h| {
+        h.used += amount.max(0);
+        !h.over_budget && h.used <= h.config.budget
+    })
 }
 
-unsafe extern "C" fn lua_allocate(ud: *mut c_void, block: *mut c_void, old: usize, new: usize) -> *mut c_void {
-    let a = &*ud.cast::<AllocState>();
-    let old = if block.is_null() { 0 } else { old }; // then it is the object's type
-    let cur = a.bytes.load(Ordering::Relaxed);
-    if new == 0 {
-        libc::free(block);
-        a.bytes.store(cur.wrapping_sub(old), Ordering::Relaxed);
-        return ptr::null_mut();
+/// A C function's cost in instruction equivalents.
+pub(crate) fn charge(l: LuaCtx<'_>, amount: i64) {
+    if !debit(l, amount) {
+        over_budget(l);
     }
-    let next = cur.wrapping_sub(old).wrapping_add(new);
-    if new > old && next > a.limit {
-        a.failed.store(true, Ordering::Relaxed);
-        return ptr::null_mut(); // Lua collects and tries once more, then raises "not enough memory"
-    }
-    let b = libc::realloc(block, new);
-    if b.is_null() {
-        a.failed.store(true, Ordering::Relaxed);
-        return ptr::null_mut();
-    }
-    a.bytes.store(next, Ordering::Relaxed);
-    if next > a.peak.load(Ordering::Relaxed) {
-        a.peak.store(next, Ordering::Relaxed);
-    }
-    b
 }
 
 fn lua_panic(ctx: LuaCtx<'_>) -> i32 {
@@ -928,36 +897,36 @@ const MATH_REMOVED: [&CStr; 10] =
     [c"random", c"randomseed", c"sin", c"cos", c"tan", c"asin", c"acos", c"atan", c"exp", c"log"];
 
 fn setup(l: LuaCtx<'_>) {
-    l.requiref(c"_G", luaopen_base, true);
-    l.requiref(c"table", luaopen_table, true);
-    l.requiref(c"string", luaopen_string, true);
-    l.requiref(c"math", luaopen_math, true);
-    l.requiref(c"utf8", luaopen_utf8, true);
+    l.requiref(c"_G", Function::BASE, true);
+    l.requiref(c"table", Function::TABLE, true);
+    l.requiref(c"string", Function::STRING, true);
+    l.requiref(c"math", Function::MATH, true);
+    l.requiref(c"utf8", Function::UTF8, true);
     l.set_top(0);
     l.push_global_table(); // 1
     for n in BASE_REMOVED {
         l.push_nil();
         l.set_field(1, n);
     }
-    l.push_cfunction(host_cb::<CB_PRINT>);
+    l.push_cfunction(Function::new::<HostCb<CB_PRINT>>());
     l.set_field(1, c"print");
-    l.push_cfunction(host_cb::<CB_TOSTRING>);
+    l.push_cfunction(Function::new::<HostCb<CB_TOSTRING>>());
     l.set_field(1, c"tostring");
     l.get_field(1, c"setmetatable");
-    l.push_cclosure(host_cb::<CB_SETMETATABLE>, 1);
+    l.push_cclosure(Function::new::<HostCb<CB_SETMETATABLE>>(), 1);
     l.set_field(1, c"setmetatable");
-    l.push_cfunction(host_cb::<CB_REQUIRE>);
+    l.push_cfunction(Function::new::<HostCb<CB_REQUIRE>>());
     l.set_field(1, c"require");
-    l.push_cfunction(host_cb::<CB_EACH>);
+    l.push_cfunction(Function::new::<HostCb<CB_EACH>>());
     l.set_field(1, c"each");
     l.new_table();
-    l.push_cfunction(host_cb::<CB_RANDOM>);
+    l.push_cfunction(Function::new::<HostCb<CB_RANDOM>>());
     l.set_field(-2, c"random");
-    l.push_cfunction(host_cb::<CB_KEYS>);
+    l.push_cfunction(Function::new::<HostCb<CB_KEYS>>());
     l.set_field(-2, c"keys");
-    let (open_fn, open_ctx) = with_host(l, |h| (h.config.open, h.config.open_context));
+    let (open_fn, player) = with_host(l, |h| (h.config.open, h.config.open_player));
     if let Some(open) = open_fn {
-        open(l, open_ctx);
+        open(l, player);
     }
     l.set_field(1, c"ai");
     l.get_field(1, c"string"); // 2 (also the strings' __index)
@@ -966,7 +935,7 @@ fn setup(l: LuaCtx<'_>) {
         l.set_field(2, n);
     }
     l.get_field(2, c"format");
-    l.push_cclosure(host_cb::<CB_FORMAT>, 1);
+    l.push_cclosure(Function::new::<HostCb<CB_FORMAT>>(), 1);
     l.set_field(2, c"format");
     l.get_field(1, c"math"); // 3
     for n in MATH_REMOVED {
@@ -974,7 +943,7 @@ fn setup(l: LuaCtx<'_>) {
         l.set_field(3, n);
     }
     l.get_field(1, c"table"); // 4
-    l.push_cfunction(host_cb::<CB_TABLE_SORT>);
+    l.push_cfunction(Function::new::<HostCb<CB_TABLE_SORT>>());
     l.set_field(4, c"sort");
     l.set_top(0);
     l.new_table();
@@ -984,47 +953,34 @@ fn setup(l: LuaCtx<'_>) {
     with_host(l, |h| h.memory = mem_ref);
 }
 
-fn copy_job_text<'a>(ctx: LuaCtx<'_>, buf: &'a mut [u8; 256]) -> &'a CStr {
-    let n = with_host(ctx, |h| {
-        let bytes = h.active_job.as_ref().unwrap().text.as_bytes();
-        let n = bytes.len().min(buf.len() - 1);
-        buf[..n].copy_from_slice(&bytes[..n]);
-        buf[n] = 0;
-        n
-    });
-    CStr::from_bytes_with_nul(&buf[..=n]).unwrap_or(c"")
+fn run_job(ctx: LuaCtx<'_>) -> i32 {
+    ctx.with_job_data::<Job, _>(|job| perform(ctx, job))
 }
 
-fn run_job(ctx: LuaCtx<'_>) -> i32 {
-    let (kind, reset, optional) = with_host(ctx, |h| {
-        let j = h.active_job.as_ref().expect("active LuaHost job");
-        (j.kind, j.reset, j.optional)
-    });
+fn perform(ctx: LuaCtx<'_>, job: &Job) -> i32 {
     ctx.set_top(0);
-    match kind {
+    match job.kind {
         JobKind::Setup => {
             setup(ctx);
             0
         }
         JobKind::Require => {
-            if reset {
+            if job.reset {
                 ctx.new_table();
                 ctx.set_field(LUA_REGISTRYINDEX, LOADED_KEY);
             }
-            let mut name_buf = [0u8; 256];
-            let name = copy_job_text(ctx, &mut name_buf);
-            ctx.push_cfunction(host_cb::<CB_REQUIRE>);
-            ctx.push_cstr(name);
+            ctx.push_cfunction(Function::new::<HostCb<CB_REQUIRE>>());
+            ctx.push_cstr(&job.text);
             ctx.call(1, 1);
             if !ctx.is_table(1) {
                 return ctx.error_cstr2(
                     c"personality '%s': the script returns a %s, not a table",
-                    name,
+                    &job.text,
                     ctx.type_name(ctx.type_of(1)),
                 );
             }
             if ctx.get_field(1, c"step") != LUA_TFUNCTION {
-                return ctx.error_cstr(c"personality '%s': no step function", name);
+                return ctx.error_cstr(c"personality '%s': no step function", &job.text);
             }
             ctx.pop(1);
             let old = with_host(ctx, |h| h.personality);
@@ -1035,33 +991,24 @@ fn run_job(ctx: LuaCtx<'_>) -> i32 {
         }
         JobKind::Entry => {
             let (personality, memory) = with_host(ctx, |h| (h.personality, h.memory));
-            let mut name_buf = [0u8; 256];
-            let name = copy_job_text(ctx, &mut name_buf);
             ctx.raw_geti(LUA_REGISTRYINDEX, personality as i64);
-            if ctx.get_field(1, name) != LUA_TFUNCTION {
-                if optional {
+            if ctx.get_field(1, &job.text) != LUA_TFUNCTION {
+                if job.optional {
                     return 0;
                 }
-                return ctx.error_cstr(c"the personality has no %s function", name);
+                return ctx.error_cstr(c"the personality has no %s function", &job.text);
             }
             with_host(ctx, |h| h.job_found = true);
-            let has_value = with_host(ctx, |h| h.active_job.as_ref().unwrap().value.is_some());
-            if !has_value {
-                ctx.push_nil();
-            } else {
-                let v = with_host(ctx, |h| h.active_job.as_mut().unwrap().value.take().unwrap());
-                push_value(ctx, &v, 0);
-                drop(v);
+            match &job.value {
+                Some(value) => push_value(ctx, value, 0),
+                None => ctx.push_nil(),
             }
             ctx.raw_geti(LUA_REGISTRYINDEX, memory as i64);
             ctx.call(2, 1);
             1
         }
         JobKind::Run => {
-            let status = with_host(ctx, |h| {
-                let j = h.active_job.as_ref().unwrap();
-                ctx.load_buffer_text(&j.source, &j.chunk)
-            });
+            let status = ctx.load_buffer_text(&job.source, &job.chunk);
             if status != LUA_OK {
                 with_host(ctx, |h| h.syntax = status == LUA_ERRSYNTAX);
                 ctx.error();
@@ -1070,9 +1017,7 @@ fn run_job(ctx: LuaCtx<'_>) -> i32 {
             1
         }
         JobKind::Restore => {
-            let v = with_host(ctx, |h| h.active_job.as_mut().unwrap().value.take().expect("restore value"));
-            push_value(ctx, &v, 0);
-            drop(v);
+            push_value(ctx, job.value.as_ref().expect("restore value"), 0);
             let old = with_host(ctx, |h| h.memory);
             ctx.unref_registry(old);
             let new = ctx.ref_registry();
@@ -1111,16 +1056,36 @@ impl LuaHost {
         self.host().config.session.clone()
     }
 
+    #[cfg(not(test))]
+    pub(super) fn set_installed_time(&mut self, time: Option<i32>) {
+        self.host_mut().installed_time = time;
+    }
+
+    /// The player, store and publication must still be the ones that
+    /// installed the closures. Never inspect a stale Lua player upvalue.
+    #[cfg(not(test))]
+    pub(super) fn replay_matches(
+        &self,
+        store: &std::sync::Arc<crate::world::game_hooks::WorldStore>,
+        world: &crate::World,
+        player: super::CpHandle,
+    ) -> bool {
+        let Some((token, BindingOwner::Standalone(original))) = &self.alloc.world else { return false };
+        let host = self.host();
+        std::sync::Weak::ptr_eq(original, &std::sync::Arc::downgrade(store))
+            && std::sync::Arc::ptr_eq(&host.config.session, world.ai_session())
+            && host.config.open_player == player
+            && token.matches_world(world)
+    }
+
     /// Makes a state (`EECPLuaState::EECPLuaState`): check [`is_open`].
     pub fn new(config: Config) -> LuaHost {
         let mut host = Self::allocate(config);
-        let Some(state) = host.state else { return host };
-        // SAFETY: allocate returned a live state owned by host.
-        unsafe {
-            lua_atpanic(state.as_ptr(), host_cb::<CB_PANIC>);
+        if !host.is_open() {
+            return host;
         }
-        let mut j = Job::new(JobKind::Setup);
-        if !host.call(&mut j, None, b"setup") {
+        host.ctx().at_panic(Function::new::<HostCb<CB_PANIC>>());
+        if !host.call(Job::new(JobKind::Setup), None, b"setup") {
             let e = std::mem::take(&mut host.error);
             host.close();
             host.fail(Status::NoState, e);
@@ -1130,7 +1095,8 @@ impl LuaHost {
 
     /// Create a state before installing any libraries. The unit bindings'
     /// golden driver installs a smaller set and measures every allocation.
-    fn allocate(config: Config) -> LuaHost {
+    fn allocate(mut config: Config) -> LuaHost {
+        let world = config.world.take();
         let rng = config.seed;
         let limit = config.memory_limit;
         let host = RefCell::new(Host {
@@ -1146,35 +1112,23 @@ impl LuaHost {
             status: Status::Ok,
             no_file: false,
             syntax: false,
-            active_job: None,
             job_found: false,
             sort_scratch: Vec::new(),
+            #[cfg(not(test))]
+            player_teams: None,
+            #[cfg(not(test))]
+            installed_time: None,
         });
-        let alloc = Rc::new(AllocState {
-            host,
-            bytes: AtomicUsize::new(0),
-            peak: AtomicUsize::new(0),
-            limit,
-            failed: AtomicBool::new(false),
-        });
-        let mut host = LuaHost { state: None, alloc, error: Vec::new() };
-        let alloc_ptr = Rc::as_ptr(&host.alloc).cast_mut().cast();
-        // SAFETY: `host.alloc` is heap-allocated and outlives the Lua state; Lua receives it as allocator ud.
-        let l = unsafe { lua_newstate(lua_allocate, alloc_ptr, HASH_SEED) };
-        let Some(nn) = NonNull::new(l) else {
+        let alloc = Vm::new(AllocState { world, host }, limit, HASH_SEED);
+        let mut host = LuaHost { alloc, error: Vec::new() };
+        if !host.is_open() {
             host.fail(Status::NoState, b"lua_newstate failed (memory limit too small?)".to_vec());
-            return host;
-        };
-        host.state = Some(nn);
+        }
         host
     }
 
     fn close(&mut self) {
-        if let Some(state) = self.state.take() {
-            // SAFETY: only lua_newstate supplies this handle. Taking it closes it once,
-            // with no outstanding host borrow and with allocator userdata still live.
-            unsafe { lua_close(state.as_ptr()) }
-        }
+        self.alloc.close()
     }
 
     /// Shared access to the inner `Host` while no Lua call is active.
@@ -1199,38 +1153,55 @@ impl LuaHost {
         self.fail(Status::NoState, b"no Lua state".to_vec())
     }
 
+    fn binding(&self) -> Option<VmBinding> {
+        self.alloc.world.as_ref().map(|(publication, owner)| {
+            let token = match owner {
+                BindingOwner::Game(cell) => publication.clone().read_for(*cell),
+                BindingOwner::Standalone(store) => publication.clone().read_for_vm(store),
+            };
+            (token, owner.clone())
+        })
+    }
+
     /// Runs a job in lua_pcall with the budget; with `result`, converts the job's result into it.
-    fn call(&mut self, job: &mut Job<'_>, result: Option<&mut Value>, what: &[u8]) -> bool {
+    fn call(&mut self, mut job: Job, result: Option<&mut Value>, what: &[u8]) -> bool {
+        // A callback may release the driver's last store reference. Pin the
+        // original arena above lua_pcall, never on a binding stack that a Lua
+        // error can skip. The VM itself retains only the weak command owner.
+        let _session = match &self.alloc.world {
+            Some((_, BindingOwner::Standalone(store))) => {
+                let Some(store) = store.upgrade() else {
+                    return self.fail(Status::NoState, b"closed Lua session".to_vec());
+                };
+                Some(store)
+            }
+            _ => None,
+        };
         self.error.clear();
         {
             let mut h = self.host_mut();
             h.status = Status::Ok;
-            h.active_job = Some(JobOwned::from_job(job));
             h.job_found = false;
             h.used = 0;
             h.over_budget = false;
             h.no_file = false;
             h.syntax = false;
         }
+        self.alloc.start_job();
+        job.binding = self.binding();
         let ctx = self.ctx();
-        self.alloc.failed.store(false, Ordering::Relaxed);
         let base = ctx.get_top();
-        ctx.push_cfunction(host_cb::<CB_MESSAGE>);
-        ctx.push_cfunction(host_cb::<CB_RUN_JOB>);
-        ctx.set_hook(Some(lua_hook), LUA_MASKCOUNT, HOOK_STEP as i32);
-        let status = ctx.pcall(0, 1, base + 1);
+        ctx.push_cfunction(Function::new::<HostCb<CB_MESSAGE>>());
+        ctx.push_cfunction(Function::new::<HostCb<CB_RUN_JOB>>());
+        ctx.set_hook(Some(Hook::new::<BudgetHook>()), LUA_MASKCOUNT, HOOK_STEP as i32);
+        let status = self.alloc.pcall_with(&job, 0, 1, base + 1);
         ctx.set_hook(None, 0, 0);
-        {
-            let mut h = self.alloc.host.borrow_mut();
-            job.found = h.job_found;
-            h.active_job = None;
-        }
         let mut failure = None;
         if status != LUA_OK {
             let msg = ctx.to_cstr(-1).map_or(&b"error"[..], CStr::to_bytes);
             let message = joined(what, msg);
             // a memory error re-raised by require arrives as a runtime error with Lua's memory message
-            let alloc_failed = self.alloc.failed.load(Ordering::Relaxed);
+            let alloc_failed = self.alloc.memory().failed();
             let s = {
                 let h = self.host();
                 let memory = status == LUA_ERRMEM || (alloc_failed && contains(&message, b"not enough memory"));
@@ -1262,7 +1233,7 @@ impl LuaHost {
     }
 
     pub fn is_open(&self) -> bool {
-        self.state.is_some()
+        self.alloc.is_open()
     }
     pub fn status(&self) -> Status {
         self.host().status
@@ -1274,10 +1245,10 @@ impl LuaHost {
         self.host().used
     }
     pub fn memory_used(&self) -> usize {
-        self.alloc.bytes.load(Ordering::Relaxed)
+        self.alloc.memory().used()
     }
     pub fn memory_peak(&self) -> usize {
-        self.alloc.peak.load(Ordering::Relaxed)
+        self.alloc.memory().peak()
     }
     pub fn rng_state(&self) -> u64 {
         self.host().rng
@@ -1305,9 +1276,9 @@ impl LuaHost {
             h.module.clone()
         };
         let mut j = Job::new(JobKind::Require);
-        j.text = CStr::from_bytes_with_nul(&text).unwrap_or(c"");
+        j.text = CStr::from_bytes_with_nul(&text).unwrap_or(c"").to_owned();
         j.reset = reload;
-        self.call(&mut j, None, &text[..text.len() - 1])
+        self.call(j, None, &text[..text.len() - 1])
     }
 
     /// `Init`/`Step`/`CallOptional`: personality[name](view, memory) with `budget` (0: the config's) -> its result
@@ -1316,7 +1287,7 @@ impl LuaHost {
         &mut self,
         name: &CStr,
         optional: bool,
-        view: &Value,
+        view: &Rc<Value>,
         budget: i64,
         out: &mut Value,
         found: &mut bool,
@@ -1341,21 +1312,23 @@ impl LuaHost {
             return self.fail(Status::NotLoaded, b"no personality loaded".to_vec());
         }
         let mut j = Job::new(JobKind::Entry);
-        j.text = name;
+        j.text = name.to_owned();
         j.optional = optional;
-        j.value = Some(view);
+        j.value = Some(view.clone());
         what.push(b'.');
         what.extend_from_slice(name.to_bytes());
-        let ok = self.call(&mut j, Some(out), &what);
+        let ok = self.call(j, Some(out), &what);
         self.host_mut().config.budget = saved;
         if !ok {
             return false;
         }
-        *found = j.found;
-        if !j.found {
+        *found = self.host().job_found;
+        if !*found {
             *out = Value::Nil;
         }
-        !check_mem || self.check_memory()
+        // `micro` runs several times between two steps, and its orders are already given: what it leaves in the
+        // memory is for the next step's check, or a save's.
+        !check_mem || name == c"micro" || self.check_memory()
     }
 
     /// `Run`: a chunk of source text (mode "t") with the budget -> its first result.
@@ -1367,14 +1340,14 @@ impl LuaHost {
         let mut chunk = b"=".to_vec();
         chunk.extend_from_slice(name.to_bytes_with_nul());
         let mut j = Job::new(JobKind::Run);
-        j.source = source;
-        j.chunk = CStr::from_bytes_with_nul(&chunk).unwrap_or(c"");
-        self.call(&mut j, Some(out), name.to_bytes())
+        j.source = source.to_vec();
+        j.chunk = CStr::from_bytes_with_nul(&chunk).unwrap_or(c"").to_owned();
+        self.call(j, Some(out), name.to_bytes())
     }
 
     #[inline(always)]
     fn ctx(&self) -> LuaCtx<'_> {
-        LuaCtx::from_raw(self.state.expect("open Lua state").as_ptr())
+        LuaCtx::new(self.alloc.context())
     }
 
     /// `GetMemory`: the memory table converted.
@@ -1384,6 +1357,7 @@ impl LuaHost {
             return None;
         }
         self.error.clear();
+        self.alloc.start_job();
         let memory = {
             let mut h = self.host_mut();
             h.status = Status::Ok;
@@ -1401,15 +1375,15 @@ impl LuaHost {
         v
     }
 
-    /// After a step under `check_memory`: `get_memory`'s answer and status without building the value.
+    /// After a step under `check_memory`: `get_memory`'s answer and status without building the value. Only a memory
+    /// that is not plain data is converted, for the message with its path.
     fn check_memory(&mut self) -> bool {
         if self.is_open() {
             let memory = self.host().memory;
             let ctx = self.ctx();
             let base = ctx.get_top();
             ctx.raw_geti(LUA_REGISTRYINDEX, memory as i64);
-            let mut c = Converter::new(ctx, b"");
-            let ok = c.check(-1);
+            let ok = ctx.is_plain_data(-1, MAX_DEPTH);
             ctx.set_top(base);
             if ok {
                 self.error.clear();
@@ -1457,8 +1431,8 @@ impl LuaHost {
             return self.fail(Status::BadValue, b"memory: not a table".to_vec());
         }
         let mut j = Job::new(JobKind::Restore);
-        j.value = Some(&memory);
-        if !self.call(&mut j, None, b"restore memory") {
+        j.value = Some(Rc::new(memory));
+        if !self.call(j, None, b"restore memory") {
             return false;
         }
         self.host_mut().rng = rng;
@@ -1472,6 +1446,7 @@ impl LuaHost {
 pub(super) fn replay(run: impl FnOnce(LuaCtx<'_>, &LuaHost)) -> String {
     let mut host = LuaHost::allocate(Config {
         session: Default::default(),
+        world: None,
         seed: 0,
         memory_limit: usize::MAX,
         budget: 0,
@@ -1479,7 +1454,7 @@ pub(super) fn replay(run: impl FnOnce(LuaCtx<'_>, &LuaHost)) -> String {
         write: None,
         check_memory: false,
         open: None,
-        open_context: ptr::null_mut(),
+        open_player: Default::default(),
     });
     assert!(host.is_open());
     run(host.ctx(), &host);
@@ -1498,20 +1473,19 @@ pub(super) fn replay_output(ctx: LuaCtx<'_>, text: &str) {
 mod tests {
     use super::*;
     use crate::ai::golden_lua::{gen_value, set, text, Gen, GOLDEN};
-    use std::cell::RefCell;
     use std::path::PathBuf;
 
     #[derive(Default)]
-    struct Printed(Rc<RefCell<Vec<Vec<u8>>>>);
+    struct Printed(Arc<Mutex<Vec<Vec<u8>>>>);
 
     impl Printed {
         fn writer(&self) -> WriteFn {
-            let lines = Rc::clone(&self.0);
-            Rc::new(move |text| lines.borrow_mut().push(text.to_bytes().to_vec()))
+            let lines = Arc::clone(&self.0);
+            Arc::new(move |text| lines.lock().unwrap().push(text.to_bytes().to_vec()))
         }
 
         fn take(&self) -> Vec<Vec<u8>> {
-            self.0.take()
+            std::mem::take(&mut *self.0.lock().unwrap())
         }
     }
 
@@ -1522,22 +1496,39 @@ mod tests {
     }
 
     // ai.used as the bindings register it (EECPNextUnits.cpp LuaUsed)
-    const TEST_CBS: &[fn(LuaCtx<'_>) -> i32] = &[lua_cost, used_binding];
+    const TEST_CBS: &[fn(LuaCtx<'_>) -> i32] = &[lua_cost, used_binding, seed_binding];
 
-    unsafe extern "C-unwind" fn test_cb<const K: usize>(l: *mut lua_State) -> i32 {
-        TEST_CBS[K](LuaCtx::from_raw(l))
+    fn seed_binding(l: LuaCtx<'_>) -> i32 {
+        with_bindings(l, |l, _| {
+            let seed = l.check_integer(1);
+            {
+                let command = l.token().script_command(l.owner()).expect("standalone seed binding");
+                let owner: &dyn crate::world::game_hooks::GameWorld = &command;
+                owner.update(|world| world.set_ai_seed(seed as u32));
+            }
+            l.charge(l.check_integer(2));
+            0
+        })
     }
 
-    fn open_test(l: LuaCtx<'_>, _: *mut c_void) {
-        l.push_cfunction(test_cb::<0>);
+    struct TestCb<const K: usize>;
+    impl<const K: usize> Callback for TestCb<K> {
+        fn invoke(l: Context<'_>) -> i32 {
+            TEST_CBS[K](LuaCtx::new(l))
+        }
+    }
+
+    fn open_test(l: LuaCtx<'_>, _: crate::ai::CpHandle) {
+        l.push_cfunction(Function::new::<TestCb<0>>());
         l.set_field(-2, c"cost");
-        l.push_cfunction(test_cb::<1>);
+        l.push_cfunction(Function::new::<TestCb<1>>());
         l.set_field(-2, c"used");
     }
 
     fn config(seed: u64) -> Config {
         Config {
             session: Default::default(),
+            world: None,
             seed,
             budget: 100_000,
             memory_limit: 2_000_000,
@@ -1545,20 +1536,279 @@ mod tests {
             write: None,
             check_memory: false,
             open: Some(open_test),
-            open_context: ptr::null_mut(),
+            open_player: Default::default(),
         }
     }
 
     #[test]
+    fn binding_debit_admits_the_limit_but_never_an_already_revoked_call() {
+        let script = LuaHost::new(config(7));
+        let l = script.ctx();
+        with_host(l, |h| {
+            h.used = h.config.budget - 4;
+            h.over_budget = false;
+        });
+        assert!(debit(l, 4));
+        assert!(debit(l, -1));
+        assert!(!debit(l, 1));
+        with_host(l, |h| {
+            assert_eq!(h.used, h.config.budget + 1);
+            h.used = 0;
+            h.over_budget = true;
+        });
+        assert!(!debit(l, 0));
+    }
+
+    #[test]
+    fn world_binding_is_local_to_its_interpreter_and_releases_the_config_borrow() {
+        struct TestOwner;
+        impl crate::world::game_hooks::GameWorld for TestOwner {
+            fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+                f(&crate::World::new());
+            }
+            fn write(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&mut crate::World)) {
+                unreachable!()
+            }
+        }
+        let mut gameplay = config(10);
+        gameplay.world = Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Game(&TestOwner)));
+        let script = LuaHost::new(gameplay);
+        let replay = LuaHost::new(config(11));
+        {
+            let binding = script.binding().unwrap();
+            let l = script.ctx().bind(&binding);
+            let token = l.token();
+            with_alloc(replay.ctx(), |other| assert!(other.world.is_none()));
+            assert!(std::ptr::eq(token, l.token()));
+            let mut visited = false;
+            with_host(script.ctx(), |host| {
+                assert_eq!(host.config.seed, 10);
+                l.owner().inspect(|_| visited = true);
+            });
+            assert!(visited);
+            assert!(token.view().is_none());
+        }
+    }
+
+    #[test]
+    fn standalone_vm_releases_its_original_store_after_a_budget_error() {
+        use crate::world::game_hooks::WorldStore;
+        use std::sync::Arc;
+
+        let store = Arc::new(WorldStore::default());
+        let weak = Arc::downgrade(&store);
+        let mut gameplay = config(12);
+        gameplay.open = Some(|l, _| {
+            l.push_cfunction(Function::new::<TestCb<2>>());
+            l.set_field(-2, c"seed");
+        });
+        gameplay.world =
+            Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Standalone(weak.clone())));
+        let mut script = LuaHost::new(gameplay);
+        // The error jumps out of a live binding, after the edit has committed.
+        assert!(!script.run(b"ai.seed(17, 500000)", c"fail", &mut Value::Nil));
+        assert_eq!(script.status(), Status::Budget);
+        {
+            let (token, _) = script.binding().unwrap();
+            assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), Some(17));
+        }
+        assert_eq!(Arc::strong_count(&store), 1);
+        drop(store);
+        let replacement = Arc::new(WorldStore::default());
+        replacement.update(|world| world.set_ai_seed(43));
+        assert!(weak.upgrade().is_none());
+        {
+            let (token, _) = script.binding().unwrap();
+            assert_eq!(token.inspect(|world| Some(world.ai_game_seed)), None);
+        }
+    }
+
+    #[test]
+    fn standalone_call_pins_its_store_until_return_but_never_between_jobs() {
+        use crate::world::game_hooks::WorldStore;
+        use std::sync::Arc;
+
+        let store = Arc::new(WorldStore::default());
+        let weak = Arc::downgrade(&store);
+        let mut gameplay = config(12);
+        gameplay.session = store.inspect(|world| world.ai_session().clone());
+        gameplay.world =
+            Some((crate::world::WorldRead::unpublished().publication(), BindingOwner::Standalone(weak.clone())));
+        let driver = Mutex::new(Some(store));
+        let alive = Arc::new(Mutex::new(false));
+        let during_print = alive.clone();
+        let original = weak.clone();
+        gameplay.write = Some(Arc::new(move |_| {
+            drop(driver.lock().unwrap().take());
+            *during_print.lock().unwrap() = original.upgrade().is_some();
+        }));
+        let mut script = LuaHost::new(gameplay);
+        assert_eq!(weak.strong_count(), 1);
+        assert!(script.run(b"print('release')", c"run", &mut Value::Nil));
+        assert!(*alive.lock().unwrap());
+        assert!(weak.upgrade().is_none());
+        let rng = script.rng_state();
+        assert!(!script.run(b"return ai.random(10)", c"closed", &mut Value::Nil));
+        assert_eq!(script.status(), Status::NoState);
+        assert_eq!(script.error(), b"closed Lua session");
+        assert_eq!(script.rng_state(), rng);
+    }
+
+    /// Each step runs the next of `chunks` on the memory, as a personality's step would.
+    fn remembering(chunks: &[&str]) -> LuaHost {
+        let mut source = String::from("local steps = {\n");
+        for chunk in chunks {
+            source += &format!("function(memory) {chunk} end,\n");
+        }
+        source += "}\nlocal n = 0\n\
+                   return {step = function(view, memory) n = n + 1 steps[n](memory) return {{verb = 'x'}} end}";
+        let mut settings = config(9);
+        settings.check_memory = true;
+        settings.read = Some(Box::new(move |_: &str| Some(source.clone().into_bytes())));
+        let mut host = LuaHost::new(settings);
+        assert!(host.load(Some(c"remembering"), false), "{}", String::from_utf8_lossy(host.error()));
+        host
+    }
+
+    fn step(host: &mut LuaHost) -> bool {
+        let mut orders = Value::Nil;
+        host.entry(c"step", false, &Rc::new(Value::Nil), 0, &mut orders, &mut false)
+    }
+
+    #[test]
+    fn a_step_that_leaves_more_than_data_in_the_memory_fails_with_its_path() {
+        let only = "(only integers, strings, booleans and tables)";
+        let deep = |n: usize| format!("local t = memory for i = 1, {n} do t.a = {{}} t = t.a end");
+        for (chunk, error) in [
+            ("memory.plan = {next = print}", format!("memory.plan.next: a function {only}")),
+            ("memory.plan = {1, {x = 0.5}}", format!("memory.plan[2].x: a float {only}")),
+            ("memory.plan = 4 / 2", format!("memory.plan: a float {only}")),
+            ("memory.plan = {} memory.plan.back = memory", "memory.plan.back: a cycle".to_string()),
+            ("memory.plan = setmetatable({}, {})", "memory.plan: a table with a metatable".to_string()),
+            ("setmetatable(memory, {__index = {}})", "memory: a table with a metatable".to_string()),
+            ("memory[1.5] = 1", "memory: a float key".to_string()),
+            ("memory[true] = 1", "memory: a key that is not an integer or a string".to_string()),
+            (&deep(MAX_DEPTH), format!("memory{}: nested too deep", ".a".repeat(MAX_DEPTH))),
+        ] {
+            let mut host = remembering(&["memory.kept = 1", chunk, "", "memory.plan = nil"]);
+            let mut saved = Vec::new();
+            assert!(step(&mut host) && host.save_memory(&mut saved), "{chunk}");
+            // the step that stores it fails, each later one until it is gone, and no save holds it
+            for later in 0..2 {
+                assert!(!step(&mut host), "{chunk}, {later}");
+                assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, error.clone()), "{chunk}");
+                assert!(!host.save_memory(&mut saved) && saved.is_empty(), "{chunk}");
+                assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, error.clone()), "{chunk}");
+            }
+            if error.starts_with("memory.plan") {
+                assert!(step(&mut host) && host.error().is_empty(), "{chunk}");
+                assert_eq!(host.status(), Status::Ok);
+                assert_eq!(text(&host.get_memory().unwrap()), "{kept=1}");
+            }
+        }
+    }
+
+    #[test]
+    fn bad_memory_left_by_a_micro_call_fails_the_next_step_or_save() {
+        let source = b"local n = 0\n\
+            return {step = function() end, micro = function(view, memory)\n\
+            n = n + 1 if n == 2 then memory.plan = nil else memory.plan = print end end}";
+        let mut settings = config(9);
+        settings.check_memory = true;
+        settings.read = Some(Box::new(move |_: &str| Some(source.to_vec())));
+        let mut host = LuaHost::new(settings);
+        assert!(host.load(Some(c"micro"), false), "{}", c_text(host.error()));
+        let micro = |host: &mut LuaHost| {
+            let (mut result, mut found) = (Value::Nil, false);
+            host.entry(c"micro", true, &Rc::new(Value::Nil), 0, &mut result, &mut found) && found
+        };
+        let bad = "memory.plan: a function (only integers, strings, booleans and tables)";
+        let mut saved = Vec::new();
+
+        assert!(micro(&mut host) && host.error().is_empty());
+        assert_eq!(host.status(), Status::Ok);
+        assert!(!host.save_memory(&mut saved) && saved.is_empty());
+        assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, bad.to_string()));
+        assert!(!step(&mut host));
+        assert_eq!((host.status(), c_text(host.error())), (Status::BadValue, bad.to_string()));
+
+        // the next call takes it out again: nothing is left to report
+        assert!(micro(&mut host) && host.error().is_empty());
+        assert!(step(&mut host) && host.save_memory(&mut saved));
+        assert!(micro(&mut host) && !step(&mut host));
+    }
+
+    #[test]
+    fn the_check_accepts_what_a_save_holds() {
+        let deepest = format!("local t = memory for i = 1, {} do t.a = {{}} t = t.a end", MAX_DEPTH - 1);
+        for chunk in [
+            "",
+            "memory.a = {1, 2, {}, {b = {}}} memory[-3] = 's' memory.c = false memory[7] = math.mininteger",
+            // the same table twice, but not inside itself
+            "local t = {x = {1}} memory.a = {t, t} memory.b = t.x",
+            deepest.as_str(),
+        ] {
+            let mut host = remembering(&[chunk, ""]);
+            assert!(step(&mut host), "{chunk}: {}", c_text(host.error()));
+            let memory = host.get_memory().expect(chunk);
+            let mut saved = Vec::new();
+            assert!(host.save_memory(&mut saved));
+            let mut loaded = remembering(&["", ""]);
+            assert!(loaded.restore_memory(&saved) && step(&mut loaded), "{chunk}");
+            assert!(lua_value::equal(&memory, &loaded.get_memory().unwrap()), "{chunk}");
+        }
+    }
+
+    #[test]
+    fn map_seed_selects_the_player_stream_and_saved_memory_resumes_it() {
+        use crate::ai::next_state::{NextState, ScriptPlan};
+        fn script(world: &crate::World, player: u32) -> LuaHost {
+            let mut state = NextState { script: b"seeded".to_vec(), ..Default::default() };
+            let ScriptPlan::Open { seed, .. } = state.plan_script(world.ai_session(), player, world.ai_game_seed, &[])
+            else {
+                panic!("fresh script")
+            };
+            let mut settings = config(seed);
+            settings.session = world.ai_session().clone();
+            LuaHost::new(settings)
+        }
+
+        let mut first = crate::World::new();
+        let mut other = crate::World::new();
+        first.set_ai_seed(0xf123_4567);
+        other.set_ai_seed(42);
+        first.restore_gameplay_seed(99);
+        let mut lua = script(&first, 2);
+        assert_eq!(lua.rng_state(), 0xf123_4567_0000_0002);
+        assert_eq!(script(&first, 3).rng_state(), 0xf123_4567_0000_0003);
+        assert_eq!(script(&other, 2).rng_state(), 0x0000_002a_0000_0002);
+        let initial = lua.random();
+        let mut memory = Vec::new();
+        assert!(lua.save_memory(&mut memory));
+        let expected = lua.random();
+        assert_eq!(first.gameplay_seed(), 99);
+
+        first.clear();
+        assert_eq!(script(&first, 2).rng_state(), 2);
+        first.set_ai_seed(0xf123_4567);
+        let mut restored = script(&first, 2);
+        assert_eq!(restored.random(), initial);
+        restored.random();
+        assert!(restored.restore_memory(&memory));
+        assert_eq!(restored.random(), expected);
+    }
+
+    #[test]
     fn state_and_callbacks_share_only_the_configured_session() {
-        let host = LuaHost::new(config(10));
+        let first = config(10);
+        first.session.configure(crate::ai::Inputs { test_spawn: true, ..Default::default() });
+        let host = LuaHost::new(first);
         let other = LuaHost::new(config(11));
         let owner = host.session();
         assert!(std::sync::Arc::ptr_eq(&owner, &session(host.ctx())));
         assert!(!std::sync::Arc::ptr_eq(&owner, &session(other.ctx())));
-        super::super::chat::push(&owner, 3, b"hello");
-        assert_eq!(super::super::chat::poll(&other.session()), None);
-        assert_eq!(super::super::chat::poll(&session(host.ctx())), Some((3, b"hello".to_vec())));
+        assert!(!other.session().inputs().test_spawn);
+        assert!(session(host.ctx()).inputs().test_spawn);
     }
 
     #[test]
@@ -1566,13 +1816,13 @@ mod tests {
         let inner = Printed::default();
         let mut settings = config(15);
         settings.write = Some(inner.writer());
-        let nested = RefCell::new(LuaHost::new(settings));
+        let nested = Mutex::new(LuaHost::new(settings));
 
         let outer = Printed::default();
         let writer = outer.writer();
         let mut settings = config(11);
-        settings.write = Some(Rc::new(move |text| {
-            if nested.borrow_mut().run(b"print('inside')", c"inner", &mut Value::Nil) {
+        settings.write = Some(Arc::new(move |text| {
+            if nested.lock().unwrap().run(b"print('inside')", c"inner", &mut Value::Nil) {
                 writer(text);
             }
         }));
@@ -1581,14 +1831,14 @@ mod tests {
         assert_eq!(outer.take(), [b"first".to_vec(), b"second".to_vec()]);
         assert_eq!(inner.take(), [b"inside".to_vec(), b"inside".to_vec()]);
         drop(host);
-        assert_eq!(Rc::strong_count(&outer.0), 1);
-        assert_eq!(Rc::strong_count(&inner.0), 1);
+        assert_eq!(Arc::strong_count(&outer.0), 1);
+        assert_eq!(Arc::strong_count(&inner.0), 1);
     }
 
     #[test]
     fn a_reader_can_run_and_close_a_different_state() {
         let mut nested = Some(LuaHost::new(config(15)));
-        let closed = Rc::clone(&nested.as_ref().unwrap().alloc);
+        let closed = Arc::clone(nested.as_ref().unwrap().alloc.memory());
         let mut settings = config(11);
         settings.read = Some(Box::new(move |_| {
             let mut host = nested.take()?;
@@ -1607,7 +1857,7 @@ mod tests {
         assert!(host.run(b"return require('inner')", c"outer", &mut value));
         assert_eq!(value, Value::Int(3));
         assert_eq!(host.used(), 61);
-        assert_eq!(closed.bytes.load(Ordering::Relaxed), 0);
+        assert_eq!(closed.used(), 0);
         assert!(host.memory_used() > 0);
         let mut expected = 11;
         lua_value::splitmix(&mut expected);
@@ -1626,7 +1876,7 @@ mod tests {
         assert!(contains(host.error(), b"setup failed"));
         assert!(host.memory_peak() > 0);
         assert_eq!(host.memory_used(), 0);
-        let alloc = Rc::downgrade(&host.alloc);
+        let alloc = Arc::downgrade(host.alloc.memory());
         drop(host);
         assert!(alloc.upgrade().is_none());
     }
@@ -1734,6 +1984,7 @@ mod tests {
                     let flags = num(5);
                     let config = Config {
                         session: Default::default(),
+                        world: None,
                         seed: num(1) as u64,
                         budget: num(2),
                         memory_limit: num(3) as usize,
@@ -1741,7 +1992,7 @@ mod tests {
                         read: if flags & 2 != 0 { None } else { Some(make_reader(folder.to_path_buf())) },
                         write: if flags & 4 != 0 { None } else { Some(printed.writer()) },
                         open: if flags & 1 != 0 { Some(open_test) } else { None },
-                        open_context: ptr::null_mut(),
+                        open_player: Default::default(),
                     };
                     let host = LuaHost::new(config);
                     out.push(format!("new {} open={}", &l[4..], host.is_open() as i32));
@@ -1777,7 +2028,7 @@ mod tests {
                 }
                 "init" | "step" => {
                     let host = h.as_mut().unwrap();
-                    let v = view(words[1]);
+                    let v = Rc::new(view(words[1]));
                     let mut o = Value::Nil;
                     let mut found = false;
                     let name = if words[0] == "init" { c"init" } else { c"step" };
@@ -1786,7 +2037,7 @@ mod tests {
                 }
                 "opt" => {
                     let host = h.as_mut().unwrap();
-                    let v = view(words[2]);
+                    let v = Rc::new(view(words[2]));
                     let name = std::ffi::CString::new(words[1]).unwrap();
                     let mut o = Value::Nil;
                     let mut found = true;
@@ -1893,8 +2144,6 @@ mod tests {
     fn luaconf_facts() {
         // what the host's own code assumes of Lua 5.5's luaconf.h (mlua-sys's constants)
         assert_eq!(LUA_REGISTRYINDEX, -(i32::MAX / 2 + 1000));
-        assert_eq!(LUAL_BUFFERSIZE, 1024);
-        assert_eq!(std::mem::size_of::<luaL_Buffer>(), 4 * 8 + 1024);
         assert_eq!(LUA_MASKCOUNT, 8);
         assert_eq!((LUA_NOREF, LUA_REFNIL), (-2, -1));
         assert_eq!(std::mem::size_of::<lua_Integer>(), 8);

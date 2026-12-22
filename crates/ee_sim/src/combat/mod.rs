@@ -39,6 +39,7 @@ pub mod pursuer;
 pub mod query_views;
 pub mod reads;
 pub mod regions;
+mod retaliation;
 pub mod screen;
 pub mod search;
 pub mod search_ffi;
@@ -50,7 +51,6 @@ pub mod store;
 #[cfg(test)]
 mod tests;
 pub mod walks;
-pub mod walks_ffi;
 #[cfg(test)]
 mod walks_tests;
 pub mod world;
@@ -75,7 +75,6 @@ pub const GATHER_REACH: f32 = 1.42;
 pub const ELEVATION_SCALE: f32 = 0.40824828;
 
 /// `EEToHitTable::GetAttackFactor`'s inputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatAttackFactorIn {
     /// `gDamageTable[the target class's family][the attack kind]`
@@ -95,7 +94,6 @@ pub struct EeCombatAttackFactorIn {
 }
 
 /// `EEUnitClass::ComputeDamage`'s inputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDamageIn {
     /// `DAMAGE_DIRECT`, `DAMAGE_SPLASH` or `DAMAGE_TRAMPLE`
@@ -128,7 +126,6 @@ pub struct EeCombatDamageIn {
     pub trample_threshold: f32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDamageOut {
     /// the hit does damage
@@ -137,7 +134,6 @@ pub struct EeCombatDamageOut {
 }
 
 /// `EEUnitClass::GetElevationFactor`'s inputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatElevationIn {
     /// a combat.yaml elevation attacker against an elevation target
@@ -156,7 +152,6 @@ pub struct EeCombatElevationIn {
 }
 
 /// `EEComplexUnit::ApplyMorale`'s inputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatMoraleIn {
     pub value: i32,
@@ -169,7 +164,6 @@ pub struct EeCombatMoraleIn {
 }
 
 /// `EEUnit::TakeHit`'s hit points.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatHitPointsIn {
     pub hit_points: i32,
@@ -177,7 +171,6 @@ pub struct EeCombatHitPointsIn {
     pub max_hit_points: i32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatHitPointsOut {
     /// at least 0
@@ -187,7 +180,6 @@ pub struct EeCombatHitPointsOut {
 }
 
 /// `EEUnit::TakeHit`: whether the hit crosses the class's damage effect threshold.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDamageEffectIn {
     pub old_hit_points: i32,
@@ -198,7 +190,6 @@ pub struct EeCombatDamageEffectIn {
 }
 
 /// `EEUnitClass::Regenerate`'s inputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatRegenerateIn {
     pub timer: i32,
@@ -210,7 +201,6 @@ pub struct EeCombatRegenerateIn {
     pub interval: i32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatRegenerateOut {
     pub timer: i32,
@@ -220,7 +210,6 @@ pub struct EeCombatRegenerateOut {
 }
 
 /// `EEUnitClass::HealGarrison`'s timer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTimerIn {
     pub timer: i32,
@@ -228,7 +217,6 @@ pub struct EeCombatTimerIn {
     pub interval: i32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatTimerOut {
     pub timer: i32,
@@ -236,7 +224,6 @@ pub struct EeCombatTimerOut {
 }
 
 /// `EEUnitClass::HealGarrison` per unit, `EEUGHealUnit::Work`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatHealIn {
     pub hit_points: i32,
@@ -244,7 +231,6 @@ pub struct EeCombatHealIn {
     pub max_hit_points: i32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatHealOut {
     /// at most the maximum
@@ -254,14 +240,12 @@ pub struct EeCombatHealOut {
 }
 
 /// `EEUGHealUnit::Work`'s clock.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatHealStepIn {
     pub elapsed: u32,
     pub tick_ms: i32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatHealStepOut {
     pub elapsed: u32,
@@ -269,7 +253,6 @@ pub struct EeCombatHealStepOut {
 }
 
 /// `EEGetConversionCost`'s inputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatConversionCostIn {
     /// dbworld conversion_faith_cost
@@ -279,7 +262,6 @@ pub struct EeCombatConversionCostIn {
 }
 
 /// `EEUCBasicPriest::UpdateConversion`'s (and `EEUCBuildingPriest`'s) inputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatConversionIn {
     pub work_timer: i32,
@@ -294,7 +276,6 @@ pub struct EeCombatConversionIn {
     pub factor: f32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatConversionOut {
     /// the work timer after this tick (no attempt)
@@ -308,7 +289,6 @@ pub struct EeCombatConversionOut {
 }
 
 /// `EEGetBallisticPitch`'s inputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatBallisticIn {
     pub from_x: f32,
@@ -325,7 +305,6 @@ pub struct EeCombatBallisticIn {
     pub high: i32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatBallisticOut {
     pub reached: i32,
@@ -333,7 +312,6 @@ pub struct EeCombatBallisticOut {
 }
 
 /// `EEPMProjectile::Step0`'s arc.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatArcIn {
     pub flight_time_ms: i32,
@@ -347,7 +325,6 @@ pub struct EeCombatArcIn {
     pub own_speed: f32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatArcOut {
     /// the move from the launch point in the yaw's frame (x is 0)
@@ -358,7 +335,6 @@ pub struct EeCombatArcOut {
 }
 
 /// `EEIsInRangeToHit`'s distance test.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatRangeIn {
     pub range: f32,
@@ -373,7 +349,6 @@ pub struct EeCombatRangeIn {
 }
 
 /// `EECanReach`, `EEIsInWorkReach`, `EEIsInGatherReach`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatReachIn {
     pub distance_squared: f32,
@@ -388,7 +363,6 @@ pub struct EeCombatReachIn {
 }
 
 /// One row of the damage tables (`EETerrainTypeTable::LoadDamageTables`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCombatDamageRowIn {
     pub percent: [i32; DAMAGE_COLUMNS],
@@ -399,7 +373,6 @@ pub struct EeCombatDamageRowIn {
     pub twin2: f32,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeCombatDamageRowOut {
     pub base: [f32; DAMAGE_COLUMNS],
@@ -407,18 +380,18 @@ pub struct EeCombatDamageRowOut {
     pub scaled2: [f32; DAMAGE_COLUMNS],
 }
 
-// every record is 4-byte fields without padding: the capture's layout
-const _: () = assert!(std::mem::size_of::<EeCombatAttackFactorIn>() == 32);
-const _: () = assert!(std::mem::size_of::<EeCombatDamageIn>() == 72);
-const _: () = assert!(std::mem::size_of::<EeCombatElevationIn>() == 32);
-const _: () = assert!(std::mem::size_of::<EeCombatMoraleIn>() == 20);
-const _: () = assert!(std::mem::size_of::<EeCombatConversionIn>() == 24);
-const _: () = assert!(std::mem::size_of::<EeCombatBallisticIn>() == 36);
-const _: () = assert!(std::mem::size_of::<EeCombatArcIn>() == 28);
-const _: () = assert!(std::mem::size_of::<EeCombatRangeIn>() == 24);
-const _: () = assert!(std::mem::size_of::<EeCombatReachIn>() == 24);
-const _: () = assert!(std::mem::size_of::<EeCombatDamageRowIn>() == 284);
-const _: () = assert!(std::mem::size_of::<EeCombatDamageRowOut>() == 816);
+// Keep these encoded widths compatible with the original captures.
+const _: () = assert!(<EeCombatAttackFactorIn as crate::combat::capture::Plain>::WIRE_SIZE == 32);
+const _: () = assert!(<EeCombatDamageIn as crate::combat::capture::Plain>::WIRE_SIZE == 72);
+const _: () = assert!(<EeCombatElevationIn as crate::combat::capture::Plain>::WIRE_SIZE == 32);
+const _: () = assert!(<EeCombatMoraleIn as crate::combat::capture::Plain>::WIRE_SIZE == 20);
+const _: () = assert!(<EeCombatConversionIn as crate::combat::capture::Plain>::WIRE_SIZE == 24);
+const _: () = assert!(<EeCombatBallisticIn as crate::combat::capture::Plain>::WIRE_SIZE == 36);
+const _: () = assert!(<EeCombatArcIn as crate::combat::capture::Plain>::WIRE_SIZE == 28);
+const _: () = assert!(<EeCombatRangeIn as crate::combat::capture::Plain>::WIRE_SIZE == 24);
+const _: () = assert!(<EeCombatReachIn as crate::combat::capture::Plain>::WIRE_SIZE == 24);
+const _: () = assert!(<EeCombatDamageRowIn as crate::combat::capture::Plain>::WIRE_SIZE == 284);
+const _: () = assert!(<EeCombatDamageRowOut as crate::combat::capture::Plain>::WIRE_SIZE == 816);
 
 /// `UMCeil`: round to nearest, then up one when that went down (the comparison in `f32`).
 #[inline]

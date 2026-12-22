@@ -1,0 +1,42 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -612,6 +612,27 @@
+     return n
+ end
+
++-- A full extra batch is already cutting wood above the planner's
++-- target. Keep the order pending while other resources are scarce.
++local function spare_crew(view, memory, workers)
++    local t = memory.t
++    if view.epoch < 2 or t.island or t.planets or t.deathmatch or not t.personality.demand_split
++        or workers - view.boats < RESERVE_FREE_WORKERS then return false end
++    local rm = R.state(memory)
++    local goal = rm.wanted.wood
++    if goal <= 0 or #rm.lists.wood < goal + 10 then return false end
++    local wood = M.cost(C.granary).wood or 0
++    if wood <= 0 or view.stock.wood < 4 * wood then return false end
++    local food = M.cost(C.citizen).food or 0
++    if food == 0 then return false end
++    if view.stock.food >= food and view.time >= (rm.next_crew_log or 0) then
++        print(string.format("classic_lua training.wait land=%d wood=%d want=%d priced=%d",
++            workers - view.boats, #rm.lists.wood, goal, food))
++        rm.next_crew_log = view.time + 60000
++    end
++    return true
++end
++
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+ -- requests of each epoch to the current one while there is room
+ function M.update(view, memory)
+@@ -653,8 +674,9 @@
+             -- New (AI_RESEARCH 8.78): citizens wait up to 30 s while a settlement is being filled to become a town
+             -- centre, so the batch is shared by both centres (queued a moment earlier, all ten waited at one)
+             local civ = memory.civ
+-            local hold = (q.class == C.citizen or q.class == C.female_citizen) and civ ~= nil and civ.garrison ~= nil
+-                and view.time < (civ.garrison_t or 0) + 30000
++            local hold = (q.class == C.citizen or q.class == C.female_citizen)
++                and ((civ ~= nil and civ.garrison ~= nil and view.time < (civ.garrison_t or 0) + 30000)
++                    or spare_crew(view, memory, workers))
+             if t == nil or t.obsolete or q.n == 0 then
+                 table.remove(list, k)
+             elseif hold then

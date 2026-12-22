@@ -1,7 +1,7 @@
 //! The next engine's per-player state (`EECPNextState`, EECPNext.cpp before; lane A, round 3): the epoch and income
 //! bookkeeping, the scouting memory (the enemies' armies, towns, gather spots and towers), the gather safety's
 //! threat memory, the events since the last step, the strategy's Lua state and its script, and the last step's order
-//! results. Rust owns the record; the C++ computer player holds it as an opaque pointer (`mNextState`).
+//! results. The computer player owns the record and detaches it before closing the interpreter.
 //!
 //! This module holds what is pure over the record (the tested logic); `next_game` reads the world into it.
 
@@ -76,6 +76,48 @@ pub struct Event {
 pub(crate) struct Capabilities {
     pub sees_all: bool,
     pub fills_garrison: bool,
+}
+
+/// A player owns its strategy. Saving and the site queries reach it through
+/// a shared World borrow, so it is a cell. Resolve it again after any Lua
+/// call: the script can replace the strategy. Never run or drop an
+/// interpreter while editing its strategy. The box keeps moving a strategy cheap.
+#[derive(Default)]
+pub(crate) struct LiveNext(Box<std::cell::RefCell<NextState>>);
+
+impl std::fmt::Debug for LiveNext {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveNext").finish_non_exhaustive()
+    }
+}
+
+impl LiveNext {
+    pub(super) fn apply<R>(&self, edit: impl FnOnce(&mut NextState) -> R) -> R {
+        edit(&mut self.0.borrow_mut())
+    }
+
+    /// The player's slot number and strategy, made when missing. The caller
+    /// can read the rest of the world while it edits the strategy.
+    pub(super) fn for_player(world: &mut crate::World, me: super::CpHandle) -> (u32, &Self, &crate::World) {
+        let player = world.player_by_handle_mut(me.0).expect("registered player");
+        let id = player.rts.mPlayerID as u32;
+        Self::ensure_in(&mut player.computer_mut().expect("computer player").objects);
+        let world = &*world;
+        (id, Self::existing_in(world, me).expect("strategy made above"), world)
+    }
+
+    pub(super) fn ensure_in(objects: &mut crate::cp::objects::EeCpObjects) -> &Self {
+        objects.strategy.get_or_insert_with(Self::default)
+    }
+
+    pub(super) fn existing(objects: &crate::cp::objects::EeCpObjects) -> Option<&Self> {
+        objects.strategy.as_ref()
+    }
+
+    pub(super) fn existing_in(world: &crate::World, me: super::CpHandle) -> Option<&Self> {
+        let (_, objects) = crate::cp::Selection::select_in(me, world).expect("registered computer player");
+        Self::existing(objects)
+    }
 }
 
 /// The record (`EECPNextState`).
@@ -196,10 +238,78 @@ pub fn isqrt(v: i64) -> i32 {
     root as i32
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum ScriptPlan {
+    Missing,
+    Failed,
+    Ready,
+    Open { script: Vec<u8>, seed: u64 },
+}
+
 impl NextState {
-    pub(crate) fn bind_manifest(&mut self, entries: &[crate::ai::manifest::Entry]) {
+    /// Native saves can contain a controller choice without a strategy
+    /// block or a legacy strategy with no explicit engine. A missing pair
+    /// leaves the seat lazy, as it was before the first script turn.
+    pub(crate) fn from_native(engine: Option<&[u8]>, strategy: Option<NextSave>) -> Option<Self> {
+        if engine.is_none() && strategy.is_none() {
+            return None;
+        }
+        let mut state = Self::default();
+        if let Some(id) = engine {
+            state.assign_ai(id);
+        }
+        if let Some(decoded) = strategy {
+            state.from_save(decoded);
+        }
+        Some(state)
+    }
+
+    pub(super) fn assign_ai(&mut self, ai: &[u8]) {
+        if self.ai != ai {
+            self.capabilities = None;
+            self.ai = ai.to_vec();
+        }
+    }
+
+    /// Preparation and the first strategy step choose the same script. A
+    /// restored script wins over an override, which wins over the manifest.
+    pub(super) fn plan_script(
+        &mut self,
+        session: &super::Session,
+        id: u32,
+        game_seed: u32,
+        entries: &[crate::ai::manifest::Entry],
+    ) -> ScriptPlan {
+        if self.script.is_empty() {
+            self.script = session.inputs().script_override(id);
+            if self.script.is_empty() {
+                if self.ai.is_empty() {
+                    self.ai = entries.iter().find(|e| e.classic).map_or_else(|| b"none".to_vec(), |e| e.id.clone());
+                }
+                let end = self.ai.iter().position(|&c| c == 0).unwrap_or(self.ai.len());
+                if let Some(index) = crate::ai::manifest::find_id(entries, &self.ai[..end]) {
+                    self.script.clone_from(&entries[index].script);
+                }
+            }
+            if self.script.is_empty() {
+                return ScriptPlan::Missing;
+            }
+        }
+        if self.failed {
+            ScriptPlan::Failed
+        } else if self.lua.is_some() {
+            ScriptPlan::Ready
+        } else {
+            ScriptPlan::Open { script: self.bind_script(entries), seed: super::lua_value::seed(game_seed, id) }
+        }
+    }
+
+    /// Capture the exact script bytes together with the permissions for this AI.
+    /// Opening the VM must not keep a player record or require another lookup.
+    fn bind_script(&mut self, entries: &[crate::ai::manifest::Entry]) -> Vec<u8> {
         self.capabilities = crate::ai::manifest::find_id(entries, &self.ai)
             .map(|i| Capabilities { sees_all: entries[i].sees_all, fills_garrison: entries[i].fills_garrison });
+        self.script.clone()
     }
 
     /// `EECPNextIncome`'s body: a resource index 0..4 got `amount`
@@ -603,6 +713,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn native_strategy_defers_lua_and_preserves_legacy_engine_selection() {
+        assert!(NextState::from_native(None, None).is_none());
+        let disabled = NextState::from_native(Some(b"none"), None).unwrap();
+        assert_eq!(disabled.ai, b"none");
+        assert!(!disabled.restore && disabled.lua.is_none());
+        let saved = NextSave {
+            script: b"campaign".to_vec(),
+            started: true,
+            memory: vec![0, 1, 0, 255],
+            epoch: 7,
+            ..Default::default()
+        };
+        for id in [None, Some(b"boom".as_slice())] {
+            let state = NextState::from_native(id, Some(saved.clone())).unwrap();
+            assert_eq!(state.ai, id.unwrap_or_default());
+            assert!(state.restore && state.lua.is_none());
+            assert_eq!(state.to_save(&state.restore_bytes), saved);
+        }
+    }
+
+    #[test]
+    fn script_start_respects_saved_names_and_seat_overrides() {
+        use crate::ai::{manifest::Entry, Inputs, Session};
+        let session = Session::default();
+        session.configure(Inputs { scripts: vec!["override".into(), String::new()], ..Default::default() });
+        let entries = [Entry {
+            id: b"default".to_vec(),
+            classic: true,
+            script: b"normal".to_vec(),
+            sees_all: true,
+            ..Default::default()
+        }];
+        let mut s = NextState::default();
+        assert_eq!(
+            s.plan_script(&session, 2, 7, &entries),
+            ScriptPlan::Open { script: b"normal".to_vec(), seed: 0x0000_0007_0000_0002 }
+        );
+        assert_eq!(s.ai, b"default");
+        assert!(s.capabilities.unwrap().sees_all);
+        s.assign_ai(b"default");
+        assert!(s.capabilities.unwrap().sees_all);
+        s.assign_ai(b"other");
+        assert!(s.capabilities.is_none());
+        assert_eq!(s.plan_script(&session, 1, 0, &entries), ScriptPlan::Open { script: b"normal".to_vec(), seed: 1 });
+        s.script.clear();
+        assert_eq!(
+            s.plan_script(&session, 1, u32::MAX, &entries),
+            ScriptPlan::Open { script: b"override".to_vec(), seed: 0xffff_ffff_0000_0001 }
+        );
+        s.failed = true;
+        assert_eq!(s.plan_script(&session, 1, 7, &entries), ScriptPlan::Failed);
+        s.script.clear();
+        assert_eq!(s.plan_script(&session, 2, 7, &entries), ScriptPlan::Missing);
+    }
+
+    #[test]
     fn restore_resolves_permissions_by_ai_id_before_lua_load() {
         use crate::ai::manifest::Entry;
         let mut state = NextState { ai: b"scout".to_vec(), script: b"override".to_vec(), ..Default::default() };
@@ -611,14 +777,16 @@ mod tests {
             Entry { id: b"override".to_vec(), fills_garrison: true, ..Default::default() },
             Entry { id: b"scout".to_vec(), sees_all: true, ..Default::default() },
         ];
-        state.bind_manifest(&entries);
+        assert_eq!(state.bind_script(&entries), b"override");
         let expected = Some(Capabilities { sees_all: true, fills_garrison: false });
         assert_eq!(state.capabilities, expected);
         state.from_save(saved);
         assert_eq!(state.capabilities, None);
-        state.bind_manifest(&entries);
+        assert_eq!(state.bind_script(&entries), b"override");
         assert_eq!(state.capabilities, expected);
-        state.bind_manifest(&entries[..1]);
+        let module = state.bind_script(&entries[..1]);
+        state.script.clear();
+        assert_eq!(module, b"override");
         assert_eq!(state.capabilities, None);
     }
 

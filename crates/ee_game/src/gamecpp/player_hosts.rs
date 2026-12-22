@@ -1,20 +1,39 @@
 //! Game-owned player alerts, media, messages and shared bonuses.
 
 use ee_sim::units::player_events::AlertSound;
+use ee_sim::world::outputs::AlertChannel;
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+/// WorldCell publishes queued alerts before the next event resolves its viewer.
+pub(crate) fn deliver_events(
+    owner: &crate::sim_world::WorldCell,
+    mut batch: ee_sim::units::player_events::EventBatch,
+    sim_world: &mut ee_sim::World,
+) {
+    while let Some(boundary) = {
+        let world = &mut *sim_world;
+        batch.advance(world)
+    } {
+        boundary.deliver(owner, sim_world);
+    }
+}
+
+use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
 /// A player's five alerts and the one node retained for playback checks.
 #[derive(Debug, Default)]
 struct AlertSounds {
-    samples: [usize; 5],
+    samples: [SoundObjectHandle; 5],
     current: usize,
 }
 
 impl AlertSounds {
-    fn load(mut get: impl FnMut(u32) -> usize, mut load: impl FnMut(usize)) -> Self {
+    fn load(mut get: impl FnMut(u32) -> SoundObjectHandle, mut load: impl FnMut(SoundObjectHandle)) -> Self {
         // Attack, garrison, flare and the two unused slots.
         let samples = [397, 134, 8, 0x7d0, 0x7d0].map(|index| {
             let sample = get(index);
-            if sample != 0 {
+            if !sample.is_null() {
                 load(sample);
             }
             sample
@@ -22,19 +41,23 @@ impl AlertSounds {
         Self { samples, current: 0 }
     }
 
-    fn play(
+    fn play_if_idle(
         &mut self,
         sound: AlertSound,
-        play: impl FnOnce(usize) -> usize,
+        playing: impl FnOnce(usize) -> bool,
+        play: impl FnOnce(SoundObjectHandle) -> usize,
         retain: impl FnOnce(usize),
         mut release: impl FnMut(usize),
     ) {
+        if self.current != 0 && playing(self.current) {
+            return;
+        }
         let sample = self.samples[match sound {
             AlertSound::UnderAttack => 0,
             AlertSound::Garrison => 1,
             AlertSound::Flare => 2,
         }];
-        if sample == 0 {
+        if sample.is_null() {
             return;
         }
         // Play returns a referenced node. Replace the previous node before
@@ -50,9 +73,9 @@ impl AlertSounds {
         }
     }
 
-    fn shutdown(&mut self, mut unload: impl FnMut(usize), release: impl FnOnce(usize)) {
+    fn shutdown(&mut self, mut unload: impl FnMut(SoundObjectHandle), release: impl FnOnce(usize)) {
         for sample in std::mem::take(&mut self.samples) {
-            if sample != 0 {
+            if !sample.is_null() {
                 unload(sample);
             }
         }
@@ -63,139 +86,106 @@ impl AlertSounds {
     }
 }
 
-#[cfg(not(test))]
-pub use game::*;
-#[cfg(not(test))]
-pub use hosts::*;
+/// Each session owns its players' samples and retained playback nodes.
+/// A vacant entry means playback is using the samples outside the lock.
+#[derive(Default)]
+pub(crate) struct AlertChannels(Mutex<BTreeMap<AlertChannel, Option<AlertSounds>>>);
 
-// the tests' stand-ins of the calls world.rs makes
-#[cfg(test)]
-pub fn share_bonus(_: bool) {}
-
-#[cfg(not(test))]
-mod game {
-    use super::AlertSound;
-    use crate::gamecpp::P;
-    use ee_audio::sound::managerobj::{ee_sound_manager_node_is_playing, ee_sound_manager_play_node};
-    use ee_audio::sound::objects::{ee_sound_node_dereference, ee_sound_node_reference};
-    use ee_sim::units::player_events::PlayerAlerts;
-
-    #[derive(Debug)]
-    pub struct Alerts(super::AlertSounds);
-    impl Alerts {
-        pub fn load() -> Self {
-            Self(super::AlertSounds::load(crate::preload_media::sound_get, |sound| {
-                crate::preload_media::sound_load_media(sound);
-            }))
-        }
-    }
-    pub(super) fn sound_manager() -> usize {
-        crate::gamecpp::globals::get!(gSoundManager) as usize
+impl AlertChannels {
+    fn open(&self, channel: AlertChannel, sounds: AlertSounds) {
+        let previous = self.0.lock().unwrap_or_else(|e| e.into_inner()).insert(channel, Some(sounds));
+        assert!(previous.is_none(), "duplicate alert channel");
     }
 
-    /// An `EESoundObject`'s `GetSampleID()`.
-    pub(super) fn sample_id(sound: P) -> u32 {
-        // SAFETY: a live sound object's member at the world layout's offset
-        crate::preload_media::sound_sample_id(sound)
+    fn close(&self, channel: AlertChannel) -> Option<AlertSounds> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&channel).flatten()
     }
 
-    impl PlayerAlerts for Alerts {
-        fn tile(&mut self, x: i32, y: i32, on: bool) {
-            let terrain = crate::gamecpp::rast::terrain_of_mut(crate::gamecpp::map::world_map());
-            if on {
-                terrain.reference_tile(x as _, y as _);
-            } else {
-                terrain.dereference_tile(x as _, y as _);
-            }
-        }
-        fn playing(&self) -> bool {
-            let current = self.0.current;
-            current != 0 && ee_sound_manager_node_is_playing(sound_manager(), current)
-        }
-        fn play(&mut self, sound: AlertSound) {
-            self.0.play(
-                sound,
-                |sample| ee_sound_manager_play_node(sound_manager(), sample_id(sample), 1., 0., 1., false),
-                ee_sound_node_reference,
-                ee_sound_node_dereference,
-            );
-        }
-        fn ping(&mut self, x: i32, y: i32) {
-            crate::rts::minimap::with_map_mut(|map| {
-                map.mU1216C.x = x as f32;
-                map.mU1216C.y = y as f32;
-                map.mB12185 = true;
-            });
-        }
-        fn stop_ping(&mut self) {
-            crate::rts::minimap::with_map_mut(|map| map.mB12185 = false);
-        }
-        fn text(&mut self, id: i32) {
-            if id != -1 {
-                let text = crate::screens::hud_direct::resource_string(i64::from(id)).unwrap_or(b"");
-                crate::gamecpp::wstr::add_chat_text(text);
-            }
-        }
-        fn shutdown(&mut self) {
-            self.0.shutdown(
-                |sample| {
-                    crate::preload_media::sound_unload_media(sample);
-                },
-                ee_sound_node_dereference,
-            );
+    /// A close during audio I/O leaves this operation responsible for unloading.
+    fn play(&self, channel: AlertChannel, play: impl FnOnce(&mut AlertSounds)) -> Option<AlertSounds> {
+        let mut sounds = self.0.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&channel)?.take()?;
+        play(&mut sounds);
+        let mut channels = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = channels.get_mut(&channel) {
+            *slot = Some(sounds);
+            None
+        } else {
+            Some(sounds)
         }
     }
 }
 
-/// Player services including messages, civilization files, and share bonuses.
 #[cfg(not(test))]
-pub(crate) mod hosts {
-    use crate::gamecpp::records;
-    use ee_sim::units::player::{PlayState, PlayerServices};
-    /// `kSoundSlavery`.
-    const SOUND_SLAVERY: u32 = 1058;
+mod game {
+    use super::{AlertChannels, AlertSounds};
+    use ee_audio::sound::managerobj::{Node, SoundManagerId};
+    use ee_audio::sound::objects::{node_dereference, node_reference};
+    use ee_sim::app::minimap::Change;
+    use ee_sim::world::outputs::PlayerAlert;
+    use ee_sim::world::unit_class_fields::SoundObjectHandle;
 
-    // ---- the share bonus
-
-    /// EEWorld::ApplyShareBonus (`remove` false) and RemoveShareBonus over every player's records (ee_units
-    /// player_units.rs; was EEPlayer.cpp's EEPlayerShareBonus).
-    pub fn share_bonus(remove: bool) {
-        ee_sim::units::player_units::share_bonus(remove);
+    fn sound_manager() -> Option<SoundManagerId> {
+        ee_audio::sound::managerobj::current()
     }
 
-    pub struct Services;
-    impl PlayerServices for Services {
-        fn play_state(&self) -> PlayState {
-            let w = records::g_fields();
-            PlayState {
-                loading: w.mLoadingSavedGame,
-                game_screen: w.mGameScreenActive,
-                clearing: w.mClearing,
-                shutdown: ee_base::util::system::ee_util_shutdown_in_progress(),
-                interface: crate::gamecpp::globals::get!(gUserInterface) as usize != 0,
+    /// An `EESoundObject`'s `GetSampleID()`.
+    fn sample_id(sound: SoundObjectHandle) -> u32 {
+        crate::preload_media::sound_sample_id(sound)
+    }
+
+    impl AlertChannels {
+        pub(crate) fn deliver(&self, alert: PlayerAlert, minimap: &mut ee_sim::app::minimap::Changes) {
+            let retired = match alert {
+                PlayerAlert::Open(channel) => {
+                    let sounds = AlertSounds::load(crate::preload_media::sound_get, |sound| {
+                        let _ = crate::preload_media::sound_load_media(sound);
+                    });
+                    self.open(channel, sounds);
+                    None
+                }
+                PlayerAlert::Close(channel) => self.close(channel),
+                PlayerAlert::PlayIfIdle { channel, sound } => self.play(channel, |sounds| {
+                    sounds.play_if_idle(
+                        sound,
+                        |node| {
+                            sound_manager()
+                                .zip(Node::from_raw(node))
+                                .and_then(|(m, n)| m.node_is_playing(n))
+                                .unwrap_or(false)
+                        },
+                        |sample| {
+                            sound_manager()
+                                .and_then(|m| m.play_node(sample_id(sample), 1., 0., 1., false))
+                                .map_or(0, |n| n.0)
+                        },
+                        node_reference,
+                        node_dereference,
+                    );
+                }),
+                PlayerAlert::Ping { x, y } => {
+                    minimap.push(Change::Flare(Some([x as f32, y as f32])));
+                    None
+                }
+                PlayerAlert::StopPing => {
+                    minimap.push(Change::Flare(None));
+                    None
+                }
+                PlayerAlert::Text(id) => {
+                    if id != -1 {
+                        let text = crate::hud::hud_direct::resource_string(i64::from(id)).unwrap_or(b"");
+                        crate::gamecpp::wstr::add_chat_text(text);
+                    }
+                    None
+                }
+            };
+            if let Some(mut sounds) = retired {
+                sounds.shutdown(
+                    |sample| {
+                        crate::preload_media::sound_unload_media(sample);
+                    },
+                    node_dereference,
+                );
             }
-        }
-        fn refresh_group(&self) {
-            crate::screens::ui_objects::UiSignal::RefreshGroup.post();
-        }
-        fn play_slavery_sound(&self) {
-            let sound = crate::preload_media::sound_get(SOUND_SLAVERY);
-            ee_audio::sound::managerobj::ee_sound_manager_play(
-                super::game::sound_manager(),
-                super::game::sample_id(sound),
-                1.0,
-                0.0,
-                1.0,
-                false,
-            );
-        }
-        fn redraw_minimap(&self) {
-            if crate::rts::minimap::installed() {
-                crate::gamecpp::minimap::ee_gamecpp_minimap_redraw();
-            }
-        }
-        fn variant_factor(&self, unit_type: i64) -> f32 {
-            crate::gamecpp::app_direct::variant_factor(unit_type)
         }
     }
 }
@@ -207,31 +197,60 @@ mod alert_tests {
     #[test]
     fn load_and_shutdown_preserve_slot_order_and_skip_missing_alerts() {
         let mut loaded = Vec::new();
-        let mut alerts = AlertSounds::load(|id| if id == 8 { 0 } else { id as usize }, |sound| loaded.push(sound));
-        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0]);
+        let mut alerts = AlertSounds::load(
+            |id| SoundObjectHandle::from_raw(if id == 8 { 0 } else { id as usize }),
+            |sound| loaded.push(sound),
+        );
+        assert_eq!(loaded, [397, 134, 0x7d0, 0x7d0].map(SoundObjectHandle::from_raw));
         let mut unloaded = Vec::new();
         alerts.shutdown(|sound| unloaded.push(sound), |_| panic!("no current alert"));
         assert_eq!(loaded, unloaded);
     }
     #[test]
+    fn playback_is_scoped_to_a_session_and_close_can_reenter() {
+        use ee_sim::world::outputs::{Output, PlayerAlert};
+        let mut world = ee_sim::World::new();
+        let _list = ee_sim::units::player_events::EeUnitsPlayerEventList::new(&mut world);
+        let Output::PlayerAlert(PlayerAlert::Open(id)) = world.take_outputs().unwrap().pop().unwrap() else {
+            panic!("expected a channel");
+        };
+        let a = AlertChannels::default();
+        let b = AlertChannels::default();
+        a.open(id, AlertSounds { current: 7, ..Default::default() });
+        b.open(id, AlertSounds { current: 8, ..Default::default() });
+        let retired = a
+            .play(id, |sounds| {
+                assert_eq!(sounds.current, 7);
+                assert!(a.close(id).is_none());
+                sounds.current = 9;
+            })
+            .unwrap();
+        assert_eq!(retired.current, 9);
+        assert!(a.close(id).is_none());
+        assert_eq!(b.close(id).unwrap().current, 8);
+    }
+
+    #[test]
     fn play_replaces_the_current_reference_then_shutdown_releases_it_once() {
         let log = RefCell::new(Vec::new());
-        let mut alerts = AlertSounds { samples: [5, 0, 0, 0, 0], current: 7 };
+        let mut alerts = AlertSounds { samples: [5, 0, 0, 0, 0].map(SoundObjectHandle::from_raw), current: 7 };
         let release = |id| log.borrow_mut().push(("release", id));
         let retain = |id| log.borrow_mut().push(("retain", id));
-        alerts.play(AlertSound::Garrison, |_| panic!("no sample"), retain, release);
+        alerts.play_if_idle(AlertSound::UnderAttack, |node| node == 7, |_| panic!("still playing"), retain, release);
+        alerts.play_if_idle(AlertSound::Garrison, |_| false, |_| panic!("no sample"), retain, release);
         assert_eq!(alerts.current, 7);
-        alerts.play(
+        alerts.play_if_idle(
             AlertSound::UnderAttack,
+            |_| false,
             |id| {
-                log.borrow_mut().push(("play", id));
+                log.borrow_mut().push(("play", id.raw()));
                 9
             },
             retain,
             release,
         );
         assert_eq!(alerts.current, 9);
-        alerts.shutdown(|id| log.borrow_mut().push(("unload", id)), release);
+        alerts.shutdown(|id| log.borrow_mut().push(("unload", id.raw())), release);
         alerts.shutdown(|_| panic!("already unloaded"), release);
         assert_eq!(
             log.into_inner(),

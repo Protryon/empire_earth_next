@@ -10,8 +10,9 @@
 use std::fmt::Write as _;
 use std::sync::Mutex;
 
+use crate::fs::error::{status_code, Result};
 use crate::fs::spec::*;
-use crate::fs::status;
+use crate::ustring::ByteText;
 
 const PATTERNS: [&str; 11] = ["*.*", "*", "*.txt", "a", "b.*", "s*", "?", "*.dat", "none*", "SUB*", "*."];
 const MODES: [&std::ffi::CStr; 6] = [c"r", c"rb", c"w", c"wb", c"a+", c"r+b"];
@@ -22,8 +23,8 @@ static LOCK: Mutex<()> = Mutex::new(());
 struct Replay {
     root_dir: String, // the root's directory part ("\...\")
     root: String,     // volume + directory
-    volume: crate::ustring::OwnedUString,
-    directory: crate::ustring::OwnedUString,
+    volume: ByteText,
+    directory: ByteText,
     slots: Vec<Option<TempSpec>>,
 }
 
@@ -43,12 +44,15 @@ fn unhex(s: &str) -> Vec<u8> {
     (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap()).collect()
 }
 
-fn mk(text: &[u8]) -> crate::ustring::OwnedUString {
-    crate::ustring::OwnedUString::from_bytes(text)
+fn mk(text: &[u8]) -> ByteText {
+    ByteText::from_bytes(text)
 }
 
-fn free(s: crate::ustring::OwnedUString) {
-    drop(s);
+/// A golden line without the names' buffer sizes (`256/256/256`): the original's strings had fixed buffers, the
+/// names here have none.
+fn without_capacities(line: &str) -> String {
+    let sizes = |w: &str| w.split('/').count() == 3 && w.bytes().all(|b| b == b'/' || b.is_ascii_digit());
+    line.split(' ').filter(|w| !sizes(w)).collect::<Vec<_>>().join(" ")
 }
 
 impl Replay {
@@ -106,18 +110,15 @@ impl Replay {
     fn state(&self, k: usize) -> String {
         let s = &self.slots[k].as_ref().unwrap().0;
         format!(
-            "= {} {} {} {}/{}/{} {} {} {} {} {}",
+            "= {} {} {} {} {} {} {} {}",
             self.hex(s.volume.bytes()),
             self.hex(s.directory.bytes()),
             self.hex(s.file.bytes()),
-            s.volume.capacity(),
-            s.directory.capacity(),
-            s.file.capacity(),
             s.file_access,
             s.version,
             s.is_open as i32,
-            !s.handle.is_null() as i32,
-            !s.stream.is_null() as i32
+            s.has_handle() as i32,
+            s.has_stream() as i32
         )
     }
 
@@ -171,11 +172,11 @@ impl Replay {
         s
     }
 
-    fn spec_mut(&mut self, k: usize) -> &mut EeFsSpec {
+    fn spec_mut(&mut self, k: usize) -> &mut FileSpec {
         &mut self.slots[k].as_mut().unwrap().0
     }
 
-    fn spec_pair_mut(&mut self, k: usize, j: usize) -> (&mut EeFsSpec, &mut EeFsSpec) {
+    fn spec_pair_mut(&mut self, k: usize, j: usize) -> (&mut FileSpec, &mut FileSpec) {
         assert_ne!(k, j);
         if k < j {
             let (lo, hi) = self.slots.split_at_mut(j);
@@ -191,7 +192,7 @@ impl Replay {
         let op = w[0];
         let k: usize = w[1].parse().unwrap();
         let n = |i: usize| -> i64 { w[i].parse().unwrap() };
-        let ok = |r: i32| r.to_string();
+        let ok = |r: Result<()>| status_code(&r).to_string();
         match op {
             "newd" | "newp" | "newc" => {
                 let fresh = match op {
@@ -201,7 +202,6 @@ impl Replay {
                         let p = mk(&self.decode(w[2]));
                         s.0.basic_init();
                         s.0.init_path(&p, &self.volume, &self.directory);
-                        free(p);
                         s
                     }
                     _ => TempSpec::clone_from(&self.slots[n(2) as usize].as_ref().unwrap().0),
@@ -253,7 +253,7 @@ impl Replay {
             }
             "open" => {
                 let x = self.spec_mut(k);
-                if !x.handle.is_null() {
+                if x.has_handle() {
                     x.close_search();
                 }
                 let r = x.open(n(2) as u32);
@@ -267,9 +267,11 @@ impl Replay {
                 let len = n(2) as usize;
                 let mut data = vec![0xccu8; len + 1];
                 let x = self.spec_mut(k);
-                let (r, got) = x.read_bytes(&mut data[..len]);
+                let r = x.read_bytes(&mut data[..len]);
+                let got = r.unwrap_or(0) as u32;
+                let r = r.map(drop);
                 let read =
-                    if x.is_open && !x.handle.is_null() && x.file_access & FS_ACCESS_READ != 0 { got } else { 0xdead };
+                    if x.is_open && x.has_handle() && x.file_access & FS_ACCESS_READ != 0 { got } else { 0xdead };
                 let shown = if read as usize <= len { self.hex(&data[..(read as usize).min(64)]) } else { "?".into() };
                 format!("read {k} {len} = {} {read} {shown} {}", ok(r), self.state(k))
             }
@@ -280,8 +282,10 @@ impl Replay {
                     .map(|i| (seed.wrapping_add((i as u32).wrapping_mul(2_654_435_761)) >> 13) as u8)
                     .collect();
                 let x = self.spec_mut(k);
-                let (r, count) = x.write_bytes(&data[..len]);
-                let written = if x.is_open && !x.handle.is_null() && x.file_access & 6 != 0 { count } else { 0xdead };
+                let r = x.write_bytes(&data[..len]);
+                let count = r.unwrap_or(0) as u32;
+                let r = r.map(drop);
+                let written = if x.is_open && x.has_handle() && x.file_access & 6 != 0 { count } else { 0xdead };
                 format!("write {k} {len} {seed} = {} {written} {}", ok(r), self.state(k))
             }
             "rds" => {
@@ -299,13 +303,15 @@ impl Replay {
                 format!("wrs {k} {t} {} = {} {}", w[3], ok(r), self.state(k))
             }
             "len" => {
-                let mut l: u32 = 0xdead;
-                let r = self.spec_mut(k).get_length(&mut l);
+                let r = self.spec_mut(k).length();
+                let l = *r.as_ref().unwrap_or(&0xdead);
+                let r = r.map(drop);
                 format!("len {k} = {} {l} {}", ok(r), self.state(k))
             }
             "pos" => {
-                let mut p: i32 = 0xdead;
-                let r = self.spec_mut(k).get_position(&mut p);
+                let r = self.spec_mut(k).position();
+                let p = *r.as_ref().unwrap_or(&0xdead);
+                let r = r.map(drop);
                 format!("pos {k} = {} {p} {}", ok(r), self.state(k))
             }
             "setlen" => {
@@ -328,7 +334,7 @@ impl Replay {
                         let (lo, hi) = self.slots.split_at_mut(k);
                         (&mut hi[0].as_mut().unwrap().0, &mut lo[j].as_mut().unwrap().0)
                     };
-                    if !x.handle.is_null() {
+                    if x.has_handle() {
                         x.close_search();
                     }
                     x.first_file(&pattern, out, volume, directory)
@@ -362,17 +368,14 @@ impl Replay {
             "lenc" => {
                 // GetLengthFromClosedFile (C++: the virtuals Open, GetLength, Close)
                 let x = self.spec_mut(k);
-                let l: u32;
-                let r = if x.open(FS_ACCESS_READ) != status::OK {
-                    l = 0;
-                    status::OK
+                let l = if x.open(FS_ACCESS_READ).is_err() {
+                    0
                 } else {
-                    let mut length: u32 = 0;
-                    x.get_length(&mut length);
-                    x.close();
-                    l = length;
-                    status::OK
+                    let length = x.length().unwrap_or(0);
+                    let _ = x.close();
+                    length
                 };
+                let r = Ok(());
                 format!("lenc {k} = {} {l} {}", ok(r), self.state(k))
             }
             "less" => {
@@ -380,18 +383,18 @@ impl Replay {
                 let x = self.spec_mut(k);
                 let mut opened_this = false;
                 let mut opened_other = false;
-                if x.handle.is_null() && x.open(1) == status::OK {
+                if !x.has_handle() && x.open(1).is_ok() {
                     opened_this = true;
                 }
-                if x.handle.is_null() && x.open(1) == status::OK {
+                if !x.has_handle() && x.open(1).is_ok() {
                     opened_other = true;
                 }
-                let result = x.handle.is_null(); // both handles set: the same time, not less
+                let result = !x.has_handle(); // both handles set: the same time, not less
                 if opened_this {
-                    x.close();
+                    let _ = x.close();
                 }
                 if opened_other {
-                    x.close();
+                    let _ = x.close();
                 }
                 format!("less {k} = {} {}", result as i32, self.state(k))
             }
@@ -424,6 +427,7 @@ fn replay(golden: &str, tag: &str) -> Result<usize, String> {
             let _ = n;
             continue;
         }
+        let line = without_capacities(line);
         let w: Vec<&str> = line.split(' ').collect();
         let mine = r.line(&w);
         let ne = LAST_NATIVE.with(|l| l.get());
@@ -440,8 +444,6 @@ fn replay(golden: &str, tag: &str) -> Result<usize, String> {
         r.drop_slot(k);
     }
     r.remove_root();
-    free(std::mem::replace(&mut r.volume, crate::ustring::OwnedUString(EeFsString::blank())));
-    free(std::mem::replace(&mut r.directory, crate::ustring::OwnedUString(EeFsString::blank())));
     Ok(sequences)
 }
 

@@ -1,0 +1,43 @@
+--- a/army.lua
++++ b/army.lua
+@@ -3966,5 +3966,5 @@
+ local SPOTS_MS = 2000   -- the gather spots noted every 2 s (one ai.seen over the enemies' citizens and boats)
+
+-local function raid_target(view, memory, a)
++local function raid_target(view, memory, a, assault)
+     local best, bd
+     for _, e in ipairs(view.enemies or {}) do
+@@ -3979,9 +3979,10 @@
+     if best then return best end
+     -- A worker can discover a hostile tower before anyone sees the town.
+-    -- In this trial the tower itself is the destination.
++    -- An ordinary party can respond by attacking exposed gatherers.
+     for _, t in ipairs(memory.worker_towers or {}) do
+         if not t.answered and view.time < (t.mine_until or 0) then
+             for _, e in ipairs(view.enemies or {}) do
+-                if e.player == t.player and ai.reach(view.town_x, view.town_y, t.x, t.y) then
++                if e.player == t.player and ((assault and ai.reach(view.town_x, view.town_y, t.x, t.y))
++                    or G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y})) then
+                     return e, t
+                 end
+@@ -4049,5 +4050,6 @@
+         end
+     end
+-    local e, warning = raid_target(view, memory, a)
++    local assault = siege >= 3
++    local e, warning = raid_target(view, memory, a, assault)
+     if e == nil then
+         return
+@@ -4076,8 +4078,11 @@
+         print(string.format("trial.capacity id=%d tower=%d siege=%d attack=%d", g.id, tower.id, siege, attack))
+     end
+-    if tower then
++    if tower and assault then
+         tower.answered = true
+         g.counter, g.x, g.y = tower.id, tower.x, tower.y
+         print(string.format("trial.counter id=%d tower=%d x=%d y=%d n=%d", g.id, g.counter, g.x, g.y, #ids))
++    elseif warning then
++        warning.answered = true
++        print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
+     end
+     print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", #ids, e.player, e.town_x or -1,

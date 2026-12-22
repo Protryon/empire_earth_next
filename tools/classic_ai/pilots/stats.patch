@@ -1,0 +1,21 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1462,4 +1462,18 @@
+             end
+             shuffle(list)
++            if view.epoch >= 2 and #R.of_type(classes[j]) >= 4 then
++                -- Preserve the draw count and number of purchases. Prioritize
++                -- range, attack and HP for unit types already in the field.
++                for _, what in ipairs({9, 1, 11}) do
++                    for k, v in ipairs(list) do
++                        if v == what then
++                            table.remove(list, k)
++                            table.insert(list, 1, v)
++                            break
++                        end
++                    end
++                end
++                print(string.format("classic_lua trial.stats type=%s first=%d", classes[j], list[1] or -1))
++            end
+             for i = 1, math.min(b.num_improved_attributes or 0, #list) do
+                 for _ = 1, i do

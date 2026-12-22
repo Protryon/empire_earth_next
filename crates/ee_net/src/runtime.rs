@@ -4,7 +4,7 @@
 //! - One multi-threaded `tokio` runtime (`WORKER_THREADS` = 2, thread name `"ee-net-tokio"`), owned by the game's
 //!   entry point (`ee_game`, both `ee-aoc` and `ee-sim`) and cleanly shut down on drop.
 //! - **No global mutable runtime static**: callers pass cloned [`NetHandle`]s (or [`tokio::runtime::Handle`]s)
-//!   explicitly to network objects (`ee_net`, `ee_net_tcp`, `ee_won_net`).
+//!   explicitly to network objects (`ee_net`, `ee_net_tcp`).
 //! - `ee_sim` never depends on `tokio` and never sees this module.
 //! - Network transport timers on this runtime use real wall-clock time (`tokio::time`), never the scaled sim clock.
 
@@ -58,8 +58,8 @@ impl NetRuntime {
     }
 }
 
-/// Lightweight, cloneable handle to [`NetRuntime`] that can be passed to network objects (`ee_net`, `ee_net_tcp`,
-/// `ee_won_net`) without requiring a global runtime static.
+/// Lightweight, cloneable handle to [`NetRuntime`] that can be passed to network objects (`ee_net`, `ee_net_tcp`)
+/// without requiring a global runtime static.
 #[derive(Clone, Debug)]
 pub struct NetHandle(Handle);
 

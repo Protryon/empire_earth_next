@@ -56,35 +56,18 @@ fn form_slots_keep_independent_lines_and_explicit_clears() {
 
 #[test]
 fn status_box_name_slots_translate_only_for_the_main_form() {
-    use crate::screens::status_box::{
-        EE_SCREENS_BOX_CTL_ARMOR_TITLE, EE_SCREENS_BOX_CTL_CIV, EE_SCREENS_BOX_CTL_NAME, EE_SCREENS_BOX_CTL_PORTRAIT,
-    };
-
-    assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_NAME), Some(43));
-    assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_CIV), Some(100));
-    assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_ARMOR_TITLE), Some(41));
-    assert_eq!(box_label_index(22, EE_SCREENS_BOX_CTL_ARMOR_TITLE), None);
-    assert_eq!(box_label_index(11, EE_SCREENS_BOX_CTL_PORTRAIT), None);
-    assert_eq!(box_label_index(22, EE_SCREENS_BOX_CTL_NAME), None);
+    assert_eq!(box_label_index(11, BoxControl::Name), Some(43));
+    assert_eq!(box_label_index(11, BoxControl::Civilization), Some(100));
+    assert_eq!(box_label_index(11, BoxControl::ArmorTitle), Some(41));
+    assert_eq!(box_label_index(22, BoxControl::ArmorTitle), None);
+    assert_eq!(box_label_index(11, BoxControl::Portrait), None);
+    assert_eq!(box_label_index(22, BoxControl::Name), None);
 }
 
 #[test]
-fn the_status_box_writes_by_slot_even_when_the_last_two_bars_are_reversed() {
-    use crate::screens::status_box::*;
-    use crate::screens::status_box_calls::written_bar;
-    for op in [
-        EE_SCREENS_BOX_OP_BAR_RANGE,
-        EE_SCREENS_BOX_OP_BAR_VALUE,
-        EE_SCREENS_BOX_OP_BAR_ENABLED,
-        EE_SCREENS_BOX_OP_SET_VALUE,
-    ] {
-        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_LEFT_BAR), Some(30));
-        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_MIDDLE_BAR), Some(31));
-        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_THIRD_BAR), Some(51));
-        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_FOURTH_BAR), Some(50));
-        assert_eq!(written_bar(op, EE_SCREENS_BOX_CTL_NAME), None);
-    }
-    assert_eq!(written_bar(EE_SCREENS_BOX_OP_VALUE_DIFFERS, EE_SCREENS_BOX_CTL_LEFT_BAR), None);
+fn the_last_two_bars_are_reversed_on_the_form() {
+    let bars = [BoxBar::HitPoints, BoxBar::Middle, BoxBar::Third, BoxBar::Fourth];
+    assert_eq!(bars.map(bar_index), [30, 31, 51, 50]);
 }
 
 #[test]
@@ -141,20 +124,25 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
         CommandFace { icon_id: Some(7), disabled: false, queue_count: 0 },
     );
     assert_eq!(model.command(111), Some(CommandFace { icon_id: Some(7), ..Default::default() }));
+    // the copy's count is not the group's: only the group's recount, published, changes it
     model.publish_command(
         111,
         CommandTarget::Button(7),
         CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 },
     );
-    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 4 };
+    let mut expected = CommandFace { icon_id: Some(7), disabled: true, queue_count: 0 };
     assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(111, 0);
-    expected.queue_count = 0;
-    assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(111, 2);
+    for count in [2, 0] {
+        model.staged_counts.insert(111, count);
+        model.finish_commands();
+        expected.queue_count = count;
+        assert_eq!(model.command(111), Some(expected));
+    }
+    model.staged_counts.insert(111, 2);
+    model.finish_commands();
     expected.queue_count = 2;
-    assert_eq!(model.command(111), Some(expected));
-    model.set_queue_count(112, 1);
+    model.staged_counts.insert(112, 1);
+    model.finish_commands();
     assert_eq!(model.command(112), None);
     model.bind_command(111, CommandTarget::Button(8));
     model.publish_command(111, CommandTarget::Button(7), expected);
@@ -165,28 +153,30 @@ fn command_copy_updates_the_icon_dither_and_visible_count_together() {
 
 #[test]
 fn bar_writes_preserve_lines_and_independent_upgrade_state() {
-    use crate::screens::status_box::*;
     let mut hud = HudModel::default();
-    for (slot, control) in [
-        (EE_SCREENS_BOX_CTL_LEFT_BAR, 30),
-        (EE_SCREENS_BOX_CTL_MIDDLE_BAR, 31),
-        (EE_SCREENS_BOX_CTL_THIRD_BAR, 51),
-        (EE_SCREENS_BOX_CTL_FOURTH_BAR, 50),
-    ] {
+    for (id, (slot, control)) in [
+        (BoxControl::Bar(BoxBar::HitPoints), 30),
+        (BoxControl::Bar(BoxBar::Middle), 31),
+        (BoxControl::Bar(BoxBar::Third), 51),
+        (BoxControl::Bar(BoxBar::Fourth), 50),
+    ]
+    .into_iter()
+    .enumerate()
+    {
         assert!(owns_control(control));
-        hud.write_box(11, slot, BoxWrite::Improvement(slot as i32));
+        hud.write_box(11, slot, BoxWrite::Improvement(18 + id as i32));
         hud.write_box(11, slot, BoxWrite::Bar(BarWrite::Line { top: false, text: "3/7".into() }));
         assert!(!hud.bar_line_changed(control, false, b"3/7"));
         assert!(hud.bar_line_changed(control, true, b"3/7"));
         assert!(hud.bar_line_changed(control, false, b"4/7"));
         hud.record_refusal(control, control);
     }
-    hud.write_box(11, EE_SCREENS_BOX_CTL_MIDDLE_BAR, BoxWrite::Bar(BarWrite::Enabled(false)));
+    hud.write_box(11, BoxControl::Bar(BoxBar::Middle), BoxWrite::Bar(BarWrite::Enabled(false)));
     assert_eq!(hud.improvement(31), None);
     for control in [30, 50, 51] {
         assert_eq!(hud.improvement(control).unwrap().last_message, control);
     }
-    hud.write_box(11, 0, BoxWrite::Reset);
+    hud.write_box(11, BoxControl::Icon(0), BoxWrite::Reset);
     assert!(hud.bar_line_changed(30, false, b"3/7"));
     assert_eq!(hud.improvement(30), None);
 }
@@ -194,11 +184,10 @@ fn bar_writes_preserve_lines_and_independent_upgrade_state() {
 #[test]
 fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() {
     let mut hud = HudModel::default();
-    *hud.improvement_slot_mut(11, 0).unwrap() = Some(4);
-    *hud.improvement_slot_mut(11, 8).unwrap() = Some(2);
-    assert!(hud.improvement_slot_mut(12, 0).is_none());
-    assert!(hud.improvement_slot_mut(11, 9).is_none());
-    assert!(hud.improvement_slot_mut(11, -1).is_none());
+    *hud.improvement_slot_mut(11, BoxControl::Icon(0)).unwrap() = Some(4);
+    *hud.improvement_slot_mut(11, BoxControl::Icon(8)).unwrap() = Some(2);
+    assert!(hud.improvement_slot_mut(12, BoxControl::Icon(0)).is_none());
+    assert!(hud.improvement_slot_mut(11, BoxControl::Icon(9)).is_none());
     hud.record_refusal(69, 500);
     assert_eq!(hud.improvement(69), Some(Improvement { attribute: 4, last_message: 500 }));
     assert_eq!(hud.improvement(77), Some(Improvement { attribute: 2, last_message: 0 }));
@@ -207,13 +196,13 @@ fn improvement_ids_follow_the_writer_and_throttle_by_button_across_selections() 
     }
     hud.box_visuals = BoxVisuals::default();
     assert_eq!(hud.improvement(69), None);
-    *hud.improvement_slot_mut(11, 0).unwrap() = Some(1);
+    *hud.improvement_slot_mut(11, BoxControl::Icon(0)).unwrap() = Some(1);
     assert_eq!(hud.improvement(69), Some(Improvement { attribute: 1, last_message: 500 }));
 }
 
 #[test]
 fn command_input_tracks_the_binding_before_the_first_frame_and_clears_on_selection() {
-    use crate::screens::status_button::Research;
+    use crate::hud::status_button::Research;
     let mut model = HudModel::default();
     let citizen = CommandTarget::Research(Research { technology: 12, unit_type: 41, unit_id: 7 });
     model.bind_command(111, citizen);
@@ -296,11 +285,16 @@ fn hud_layout_matches_the_game_tables_and_preserves_individual_visibility_across
 fn status_box_visibility_uses_the_form_slots() {
     let expected =
         [69, 70, 71, 72, 73, 74, 75, 76, 77, 32, 33, 34, 35, 36, 37, 38, 39, 40, 30, 31, 42, 43, 100, 41, 51, 50];
-    assert_eq!(box_index(-1), None);
-    for (slot, index) in expected.into_iter().enumerate() {
-        assert_eq!(box_index(slot as i64), Some(index));
+    let mut controls: Vec<_> = (0..9).map(BoxControl::Icon).chain((0..9).map(BoxControl::Label)).collect();
+    controls.extend([BoxBar::HitPoints, BoxBar::Middle].map(BoxControl::Bar));
+    controls.extend([BoxControl::Portrait, BoxControl::Name, BoxControl::Civilization, BoxControl::ArmorTitle]);
+    controls.extend([BoxBar::Third, BoxBar::Fourth].map(BoxControl::Bar));
+    assert_eq!(controls.len(), expected.len());
+    for (control, index) in controls.into_iter().zip(expected) {
+        assert_eq!(box_index(control), Some(index));
     }
-    assert_eq!(box_index(26), None);
+    assert_eq!(box_index(BoxControl::Icon(9)), None);
+    assert_eq!(box_index(BoxControl::Label(9)), None);
 }
 
 #[test]
@@ -308,15 +302,15 @@ fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
     let mut model = HudModel::default();
     let writes = || {
         [
-            (0, BoxWrite::Improvement(5)),
-            (0, BoxWrite::Icon { pressed: false, cell: 10 }),
-            (0, BoxWrite::Icon { pressed: true, cell: 11 }),
-            (18, BoxWrite::Bar(BarWrite::Range(50))),
-            (18, BoxWrite::Bar(BarWrite::Value(44))),
-            (18, BoxWrite::BarIcon(24)),
-            (18, BoxWrite::BarColor(2)),
-            (19, BoxWrite::Help(700)),
-            (20, BoxWrite::Visible(true)),
+            (BoxControl::Icon(0), BoxWrite::Improvement(5)),
+            (BoxControl::Icon(0), BoxWrite::Icon { pressed: false, cell: 10 }),
+            (BoxControl::Icon(0), BoxWrite::Icon { pressed: true, cell: 11 }),
+            (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Range(50))),
+            (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::Bar(BarWrite::Value(44))),
+            (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::BarIcon(24)),
+            (BoxControl::Bar(BoxBar::HitPoints), BoxWrite::BarColor(2)),
+            (BoxControl::Bar(BoxBar::Middle), BoxWrite::Help(700)),
+            (BoxControl::Portrait, BoxWrite::Visible(true)),
         ]
     };
     for (slot, write) in writes() {
@@ -333,9 +327,9 @@ fn editor_box_changes_cannot_replace_the_main_games_selection_or_visibility() {
     assert_eq!(model.help_ids.get(&31), Some(&700));
     assert_eq!(model.shown.get(&42), Some(&true));
     let before = model.clone();
-    model.write_box(24, 0, BoxWrite::Reset);
+    model.write_box(24, BoxControl::Icon(0), BoxWrite::Reset);
     assert_eq!(model, before);
-    model.write_box(11, 0, BoxWrite::Reset);
+    model.write_box(11, BoxControl::Icon(0), BoxWrite::Reset);
     assert_eq!(model.box_visuals, BoxVisuals::default());
 }
 
@@ -369,21 +363,20 @@ fn skip_model_owned_hud_labels_on_the_world_input_form() {
 #[test]
 fn upgrade_costs_follow_bindings_and_do_not_leak_to_a_new_selection() {
     use crate::iced_ui::hud::*;
-    use crate::screens::status_box::EE_SCREENS_BOX_CTL_LABEL;
     let mut model = HudModel::default();
-    for i in 0..CTL_STAT_COUNT as i64 {
-        model.write_box(FORM_MAIN_GAME, i, BoxWrite::CostLabel(EE_SCREENS_BOX_CTL_LABEL + i));
-        model.write_box(FORM_MAIN_GAME, i, BoxWrite::Cost(i.to_string()));
+    for i in 0..CTL_STAT_COUNT as u32 {
+        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::CostLabel(Some(i)));
+        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::Cost(i.to_string()));
     }
-    for i in 0..CTL_STAT_COUNT as i64 {
-        model.write_box(22, i, BoxWrite::Cost("editor".into()));
-        assert_eq!(model.label(CTL_STAT_FIRST + i as u32), Some(i.to_string().as_str()));
+    for i in 0..CTL_STAT_COUNT as u32 {
+        model.write_box(22, BoxControl::Icon(i), BoxWrite::Cost("editor".into()));
+        assert_eq!(model.label(CTL_STAT_FIRST + i), Some(i.to_string().as_str()));
     }
-    model.write_box(FORM_MAIN_GAME, 0, BoxWrite::CostLabel(-1));
-    model.write_box(FORM_MAIN_GAME, 0, BoxWrite::Cost("detached".into()));
+    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(0), BoxWrite::CostLabel(None));
+    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(0), BoxWrite::Cost("detached".into()));
     assert_eq!(model.label(CTL_STAT_FIRST), Some("0"));
-    model.write_box(FORM_MAIN_GAME, 0, BoxWrite::Reset);
-    model.write_box(FORM_MAIN_GAME, 1, BoxWrite::Cost("stale".into()));
+    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(0), BoxWrite::Reset);
+    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(1), BoxWrite::Cost("stale".into()));
     assert_eq!(model.label(CTL_STAT_FIRST + 1), Some("1"));
 }
 
@@ -463,7 +456,7 @@ fn hidden_error_log_keeps_only_the_latest_diagnostic_without_a_control() {
 
 #[test]
 fn command_counts_and_keyboard_releases_follow_the_current_selection() {
-    use crate::screens::{main_group::*, status_button::Research};
+    use crate::hud::status_button::Research;
     let mut panel = HudModel::default();
     let unit = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
     for slot in (78..=86).chain(110..=205) {
@@ -471,27 +464,29 @@ fn command_counts_and_keyboard_releases_follow_the_current_selection() {
     }
     panel.bind_command(78, CommandTarget::Button(3));
     panel.bind_command(110, unit);
-    assert_eq!(panel.queue_op(78, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
-    assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), 42);
+    assert_eq!(panel.research_technology(78), None);
+    assert_eq!(panel.research_technology(110), Some(42));
     for amount in [1, 2] {
-        panel.queue_op(110, EE_SCREENS_MGR_OP_ADD_COUNT, amount);
+        panel.add_queued(110, amount);
     }
+    panel.finish_commands();
     assert_eq!(panel.command(110).unwrap().queue_count, 3);
-    panel.queue_op(110, EE_SCREENS_MGR_OP_RESET_COUNT, 0);
+    panel.reset_queued(110);
+    panel.finish_commands();
     assert_eq!(panel.command(110).unwrap().queue_count, 0);
     assert!(!panel.command_key(110, true));
     assert!(panel.command_key(110, false));
     assert!(!panel.command_key(110, false));
     assert!(!panel.command_key(110, true));
     panel.clear_commands();
-    assert_eq!(panel.queue_op(110, EE_SCREENS_MGR_OP_BUTTON_TECH, 0), EE_SCREENS_MGR_COMMAND);
+    assert_eq!(panel.research_technology(110), None);
     panel.bind_command(110, unit);
     assert!(!panel.command_key(110, false));
 }
 
 #[test]
 fn world_gestures_keep_capture_across_panel_edges_until_release_or_cancel() {
-    use crate::screens::editor_object::selection::{Button, Gesture, Pointer};
+    use crate::editor::editor_object::selection::{Button, Gesture, Pointer};
     use ee_base::math::types::{Ge2DPoint, GeRectangle};
     let mut model = HudModel::default();
     let mut pointer =
@@ -513,4 +508,137 @@ fn world_gestures_keep_capture_across_panel_edges_until_release_or_cancel() {
     assert!(model.world_capture());
     model.command_drag.cancel();
     assert!(!model.world_capture());
+}
+
+/// The playtest's "Tower - Primitive" showed its attack and range icons without their numbers: `Fill` hides the
+/// nine attribute labels and shows only the buttons, whose `CopyData` draws the bound cost label.
+#[test]
+fn an_attribute_label_shows_with_its_button_after_fill_hid_it() {
+    use crate::iced_ui::hud::*;
+    let db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let ctl = |index| db.controls.iter().find(|c| c.index == index).unwrap();
+    let mut model = HudModel::default();
+    // `Fill`: every icon and label hidden, then attack (icon 0) and range (icon 1) shown and bound to labels 0, 1.
+    for i in 0..CTL_STAT_COUNT as u32 {
+        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::Visible(false));
+        model.write_box(FORM_MAIN_GAME, BoxControl::Label(i), BoxWrite::Visible(false));
+    }
+    for (i, text) in [(0, "12+0"), (1, "6+0")] {
+        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::Visible(true));
+        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::CostLabel(Some(i)));
+        // `Refresh`: "%ld+%ld" as the icon's cost.
+        model.write_box(FORM_MAIN_GAME, BoxControl::Icon(i), BoxWrite::Cost(text.into()));
+    }
+    let size = (1024.0, 768.0);
+    for (index, text) in [(CTL_STAT_FIRST, "12+0"), (CTL_STAT_FIRST + 1, "6+0")] {
+        assert!(model.visible(ctl(index)), "label {index}");
+        assert_eq!(model.label(index), Some(text));
+        let [l, t, r, b] = ctl(index).layout_pixels(size);
+        assert!(r - l > 10.0 && b - t > 5.0, "label {index}: {:?}", [l, t, r, b]);
+    }
+    // An unbound label stays hidden; one whose button is hidden again, or a new selection, hides it.
+    assert!(!model.visible(ctl(CTL_STAT_FIRST + 2)));
+    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(1), BoxWrite::Visible(false));
+    assert!(!model.visible(ctl(CTL_STAT_FIRST + 1)));
+    model.write_box(FORM_MAIN_GAME, BoxControl::Icon(0), BoxWrite::Reset);
+    assert!(!model.visible(ctl(CTL_STAT_FIRST)));
+}
+
+/// A building's queued count ("1" on its unit's button) blinked out: the group's `Update` resets every research
+/// button's count and adds each queued run back, one model write at a time, while the HUD reads the model from the
+/// UI thread whenever it draws. The counts change only when `CopyData` publishes the command faces, and a face
+/// copied before a recount cannot put its old count back.
+#[test]
+fn a_queued_count_never_reads_zero_while_the_group_recounts_it() {
+    use crate::hud::status_button::Research;
+    let mut panel = HudModel::default();
+    let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    panel.bind_command(110, target);
+    let count = |panel: &HudModel| panel.command(110).unwrap().queue_count;
+    let recount = |panel: &mut HudModel, queued: i32| {
+        panel.reset_queued(110);
+        if queued > 0 {
+            panel.add_queued(110, queued);
+        }
+    };
+    recount(&mut panel, 1);
+    panel.finish_commands();
+    assert_eq!(count(&panel), 1);
+    for _ in 0..3 {
+        panel.reset_queued(110);
+        assert_eq!(count(&panel), 1, "between the reset and the add");
+        panel.add_queued(110, 1);
+        assert_eq!(count(&panel), 1);
+        // the copy's face, taken before the recount, carries a stale count
+        let stale = CommandFace { icon_id: Some(9), queue_count: 0, ..Default::default() };
+        panel.publish_command(110, target, stale);
+        assert_eq!(count(&panel), 1);
+        panel.finish_commands();
+        assert_eq!((count(&panel), panel.command(110).unwrap().icon_id), (1, Some(9)));
+    }
+    recount(&mut panel, 2);
+    assert_eq!(count(&panel), 1);
+    panel.finish_commands();
+    assert_eq!(count(&panel), 2);
+    recount(&mut panel, 0);
+    panel.finish_commands();
+    assert_eq!(count(&panel), 0);
+    // a new selection starts at zero, whatever was staged for the old one
+    recount(&mut panel, 4);
+    panel.clear_commands();
+    panel.bind_command(110, target);
+    panel.finish_commands();
+    assert_eq!(count(&panel), 0);
+}
+
+#[test]
+fn a_command_reset_keeps_the_previous_panel_drawable_until_the_new_faces_are_ready() {
+    use crate::hud::status_button::Research;
+    let mut panel = HudModel::default();
+    let target = CommandTarget::Research(Research { technology: 42, unit_id: 3, unit_type: 7 });
+    panel.bind_command(110, target);
+    panel.shown.insert(110, true);
+    panel.copy_command_sprites(78, 228);
+    panel.add_queued(110, 1);
+    panel.publish_command(110, target, CommandFace { icon_id: Some(7), ..Default::default() });
+    panel.finish_commands();
+    let check_previous = |panel: &HudModel| {
+        let frame = panel.draw_snapshot();
+        assert_eq!(frame.shown.get(&110), Some(&true));
+        assert!(!frame.shown.contains_key(&111));
+        assert_eq!(frame.command_sprite(78), Some(228));
+        assert_eq!(frame.command_input(110), Some((target, 0)));
+        assert_eq!(frame.command(110), Some(CommandFace { icon_id: Some(7), disabled: false, queue_count: 1 }));
+    };
+    panel.clear_commands();
+    assert_eq!(panel.command_input(110), None);
+    panel.shown.insert(110, false);
+    panel.shown.insert(111, true);
+    panel.shown.insert(69, true);
+    check_previous(&panel);
+    assert_eq!(panel.draw_snapshot().shown.get(&69), Some(&true));
+    // A second reset in the same CopyData must not save a half-built panel.
+    panel.clear_commands();
+    panel.bind_command(110, target);
+    panel.shown.insert(110, true);
+    panel.copy_command_sprites(78, 233);
+    panel.add_queued(110, 2);
+    check_previous(&panel);
+    panel.publish_command(110, target, CommandFace { icon_id: Some(8), ..Default::default() });
+    panel.finish_commands();
+    let frame = panel.draw_snapshot();
+    assert_eq!(frame.command_sprite(78), Some(233));
+    assert_eq!(frame.command(110), Some(CommandFace { icon_id: Some(8), disabled: false, queue_count: 2 }));
+
+    panel.add_queued(110, 1);
+    panel.bind_command(110, CommandTarget::Button(8));
+    panel.finish_commands();
+    assert_eq!(panel.draw_snapshot().command(110), Some(CommandFace::default()));
+    panel.clear_commands();
+    panel.finish_commands();
+    assert_eq!(panel.draw_snapshot().command(110), None);
 }

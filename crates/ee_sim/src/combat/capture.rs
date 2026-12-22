@@ -78,13 +78,18 @@ pub fn records(data: &[u8]) -> Result<Vec<Record<'_>>, String> {
     Ok(out)
 }
 
-/// The records here are 4-byte integer and float fields only, serialized in little-endian layout order.
+/// The records here are 4-byte integer and float fields only, serialized in little-endian capture order.
 pub trait Plain: Copy {
+    /// Encoded length, independent of field placement and padding in memory.
+    const WIRE_SIZE: usize;
+
     fn read_le(r: &mut &[u8]) -> Self;
     fn write_le(&self, out: &mut Vec<u8>);
 }
 
 impl Plain for f32 {
+    const WIRE_SIZE: usize = 4;
+
     fn read_le(r: &mut &[u8]) -> Self {
         let (head, rest) = r.split_at(4);
         *r = rest;
@@ -96,6 +101,8 @@ impl Plain for f32 {
 }
 
 impl Plain for i32 {
+    const WIRE_SIZE: usize = 4;
+
     fn read_le(r: &mut &[u8]) -> Self {
         let (head, rest) = r.split_at(4);
         *r = rest;
@@ -107,6 +114,8 @@ impl Plain for i32 {
 }
 
 impl Plain for u32 {
+    const WIRE_SIZE: usize = 4;
+
     fn read_le(r: &mut &[u8]) -> Self {
         let (head, rest) = r.split_at(4);
         *r = rest;
@@ -118,6 +127,8 @@ impl Plain for u32 {
 }
 
 impl<T: Plain, const N: usize> Plain for [T; N] {
+    const WIRE_SIZE: usize = N * T::WIRE_SIZE;
+
     fn read_le(r: &mut &[u8]) -> Self {
         std::array::from_fn(|_| T::read_le(r))
     }
@@ -128,9 +139,16 @@ impl<T: Plain, const N: usize> Plain for [T; N] {
     }
 }
 
+// Infer the field type from its accessor so the codec needs only one list of fields.
+const fn field_width<R, F: Plain>(_: fn(&R) -> &F) -> usize {
+    F::WIRE_SIZE
+}
+
 macro_rules! impl_plain {
     ($ty:path { $($field:ident),+ $(,)? }) => {
         impl Plain for $ty {
+            const WIRE_SIZE: usize = 0 $(+ field_width(|record: &Self| &record.$field))+;
+
             fn read_le(r: &mut &[u8]) -> Self {
                 Self { $($field: Plain::read_le(r)),+ }
             }
@@ -401,14 +419,14 @@ impl_plain!(crate::combat::goals::EeCombatStepIn {
 });
 
 fn bytes_of<T: Plain>(value: &T) -> Vec<u8> {
-    let mut out = Vec::with_capacity(std::mem::size_of::<T>());
+    let mut out = Vec::with_capacity(T::WIRE_SIZE);
     value.write_le(&mut out);
-    debug_assert_eq!(out.len(), std::mem::size_of::<T>());
+    debug_assert_eq!(out.len(), T::WIRE_SIZE);
     out
 }
 
 fn from_bytes<T: Plain>(mut bytes: &[u8]) -> T {
-    assert_eq!(bytes.len(), std::mem::size_of::<T>());
+    assert_eq!(bytes.len(), T::WIRE_SIZE);
     let value = T::read_le(&mut bytes);
     debug_assert!(bytes.is_empty());
     value
@@ -420,7 +438,7 @@ fn check<I: Plain + crate::combat::captured::CaptureBytes, O: Plain + crate::com
     payload: &[u8],
     formula: impl Fn(&I) -> O,
 ) -> Result<bool, String> {
-    let (input_size, output_size) = (std::mem::size_of::<I>(), std::mem::size_of::<O>());
+    let (input_size, output_size) = (I::WIRE_SIZE, O::WIRE_SIZE);
     if payload.len() != input_size + output_size {
         return Err(format!("payload of {} bytes, not {}", payload.len(), input_size + output_size));
     }
@@ -478,7 +496,7 @@ pub fn replay(record: &Record) -> Option<Result<bool, String>> {
         check(p, can_heal)
     } else if t == tag(b"CBDP") {
         // the input, then the point and the target's id: only the model's and the tile's point are computed here
-        let size = std::mem::size_of::<EeCombatDropIn>();
+        let size = EeCombatDropIn::WIRE_SIZE;
         if p.len() != size + 16 {
             return Some(Err(format!("payload of {} bytes, not {}", p.len(), size + 16)));
         }
@@ -498,7 +516,7 @@ pub fn replay(record: &Record) -> Option<Result<bool, String>> {
         Ok(line == tiles)
     } else if t == tag(b"CBWP") {
         // the input, its chain's matrices, the height
-        let size = std::mem::size_of::<crate::combat::geometry::EeCombatWeaponIn>();
+        let size = crate::combat::geometry::EeCombatWeaponIn::WIRE_SIZE;
         if p.len() < size + 4 {
             return Some(Err(format!("payload of {} bytes", p.len())));
         }
@@ -512,7 +530,7 @@ pub fn replay(record: &Record) -> Option<Result<bool, String>> {
         Ok(height.to_bits().to_le_bytes() == p[p.len() - 4..])
     } else if t == tag(b"CBEW") {
         // the site, the input, its chain's matrices, the start
-        let size = std::mem::size_of::<crate::combat::geometry::EeCombatWeaponIn>();
+        let size = crate::combat::geometry::EeCombatWeaponIn::WIRE_SIZE;
         if p.len() < 4 + size + 12 {
             return Some(Err(format!("payload of {} bytes", p.len())));
         }
@@ -541,10 +559,8 @@ pub fn replay(record: &Record) -> Option<Result<bool, String>> {
     } else if t == tag(b"CBGI") || t == tag(b"CBWI") {
         // the record as the test wrote it (its lazy reads), the outcome: the test over its eager part, the host
         // answering from the record, must write both again
-        let (size, out) = (
-            std::mem::size_of::<crate::combat::impact::EeCombatImpactIn>(),
-            std::mem::size_of::<crate::combat::impact::EeCombatImpactOut>(),
-        );
+        let (size, out) =
+            (crate::combat::impact::EeCombatImpactIn::WIRE_SIZE, crate::combat::impact::EeCombatImpactOut::WIRE_SIZE);
         if p.len() != size + out {
             return Some(Err(format!("payload of {} bytes, not {}", p.len(), size + out)));
         }
@@ -553,8 +569,8 @@ pub fn replay(record: &Record) -> Option<Result<bool, String>> {
         Ok(bytes_of(&record) == p[..size] && bytes_of(&outcome) == p[size..])
     } else if t == tag(b"CBLS") || t == tag(b"CBLT") || t == tag(b"CBAP") {
         // the input, its chain's matrices, the output
-        let size = std::mem::size_of::<crate::combat::launch::EeCombatLaunchIn>();
-        let out = std::mem::size_of::<crate::combat::launch::EeCombatLaunchOut>();
+        let size = crate::combat::launch::EeCombatLaunchIn::WIRE_SIZE;
+        let out = crate::combat::launch::EeCombatLaunchOut::WIRE_SIZE;
         if p.len() < size + out {
             return Some(Err(format!("payload of {} bytes", p.len())));
         }
@@ -613,4 +629,30 @@ pub fn encode<I: Plain + crate::combat::captured::CaptureBytes, O: Plain + crate
     out.extend_from_slice(&input);
     out.extend_from_slice(&output);
     out
+}
+
+#[cfg(test)]
+mod wire_tests {
+    use super::*;
+
+    #[derive(Clone, Copy)]
+    #[repr(align(32))]
+    struct Padded {
+        values: [u32; 2],
+        id: i32,
+    }
+    impl_plain!(Padded { id, values });
+
+    #[test]
+    fn replay_uses_the_encoded_field_order_and_length() {
+        let input = Padded { values: [0x04030201, 5], id: -1 };
+        let mut payload = bytes_of(&input);
+        assert_eq!(payload, [255, 255, 255, 255, 1, 2, 3, 4, 5, 0, 0, 0]);
+        assert_eq!(Padded::WIRE_SIZE, 12);
+        assert!(check::<Padded, _>(&payload, |v| v.id).is_err());
+        payload.extend_from_slice(&4_i32.to_le_bytes());
+        assert_eq!(check::<Padded, _>(&payload, |v| v.id + v.values[1] as i32), Ok(true));
+        payload.resize(std::mem::size_of::<Padded>() + 4, 0);
+        assert!(check::<Padded, _>(&payload, |v| v.id).is_err());
+    }
 }

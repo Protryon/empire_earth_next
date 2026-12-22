@@ -12,7 +12,7 @@ use crate::scenario::ftol;
 /// `golden_aivar.txt` pins 0 beyond; ee_ge um.rs `lrintf`, measured over the UCRT, the 2^31 case).
 #[inline]
 pub fn lrintf(value: f32) -> i32 {
-    let rounded = value.round_ties_even();
+    let rounded = ee_base::math::um::rint(value);
     // exactly 2^31 is the conversion's i32::MIN, as the UCRT's lrintf answers (ee_ge um.rs lrintf, measured)
     if (-2_147_483_648.0..=2_147_483_648.0).contains(&rounded) {
         rounded as i64 as i32
@@ -372,6 +372,25 @@ fn value(v: V, e: &EeScenarioEffectFields) -> (i32, f32) {
         I2Percent => (0, i2 as f32 * 0.01),
         None => (0, 0.0),
     }
+}
+
+#[cfg(not(test))]
+pub(super) fn supported_variable(
+    e: &EeScenarioEffectFields,
+    options: Option<&crate::app::options_fields::EeAppOptionsFields>,
+) -> bool {
+    let (writes, _) = plan(e.mAIAttribute as i32);
+    !writes.is_empty()
+        && writes.iter().all(|&(kind, field, _)| {
+            kind != EE_SCENARIO_AI_KIND_CALL
+                || field != EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW
+                || options.is_some_and(|o| {
+                    o.mEpochEnd
+                        .checked_sub(o.mEpochStart)
+                        .and_then(|span| span.checked_add(1))
+                        .is_some_and(|span| span > 0)
+                })
+        })
 }
 
 /// `EESMEffect::SetAIVariable`'s stores for the effect's behaviour (`mAIAttribute`) into `out`, in order; returns
@@ -741,6 +760,19 @@ mod tests {
             out.clear();
             assert!(!ai_variable(&effect(b, 1, 2, 3.0), &mut out));
             assert!(out.is_empty(), "{b}");
+        }
+    }
+
+    #[test]
+    fn a_next_attack_draw_always_finishes_the_current_player() {
+        for behaviour in 0..256 {
+            let (writes, deferred) = plan(behaviour);
+            for (index, &(kind, field, _)) in writes.iter().enumerate() {
+                if kind == EE_SCENARIO_AI_KIND_CALL && field == EE_SCENARIO_AI_CALL_NEXT_ATTACK_TIME_NOW {
+                    assert_eq!(index + 1, writes.len());
+                    assert!(!deferred);
+                }
+            }
         }
     }
 

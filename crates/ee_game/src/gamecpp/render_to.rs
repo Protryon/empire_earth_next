@@ -6,18 +6,18 @@
 //!
 //! Only a game with a window runs this (a screenshot, the post-game map); no gate reaches the post-game map.
 
-use ee_base::ts::{PlatHost, ScopedEvent};
+use crate::rts::graphics::GraphicsId;
+use ee_base::ts::Event;
 use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeRectangle, GeTransformation};
 use ee_base::math::um::{lrintf, um_cos};
 use ee_render::dx7::api::SurfaceDescription;
-
-use super::rast::rast;
-use super::P;
+use ee_render::ge::cppobj::HeldSurface;
+#[cfg(not(test))]
+use ee_render::ge::cppobj::SurfaceShell;
 
 /// RenderTo's constants (the unit's .rdata: the free camera's capture rectangle, scaled by 0.64; the floats widened)
 const RT_CAPTURE_LEFT: f32 = 0.0;
@@ -31,8 +31,6 @@ const RT_MINUS_HALF: f64 = -0.5;
 const RT_HALF: f64 = 0.5;
 const RT_TILE_FACTOR: f64 = 0.707_106_77_f32 as f64;
 const RT_ONE: f64 = 1.0;
-/// `kSurfaceSystemMemory`.
-const RT_SURFACE_SYSTEM_MEMORY: u32 = 4;
 
 /// `UMCeil`: rounds to nearest, then steps up when that went down.
 fn um_ceil(value: f32) -> i32 {
@@ -50,38 +48,65 @@ fn solve_for_z(line: &Ge3DLine, z: f32, point: &mut Ge3DPoint) {
     }
 }
 
-fn world_transformation() -> GeTransformation {
-    super::records::g_rts().mTransformation
+fn world_transformation(sim_world: &ee_sim::World) -> GeTransformation {
+    crate::gamecpp::records::world_rts(&sim_world.shared).mTransformation
 }
 
-fn world_line() -> Ge3DLine {
-    super::records::g_rts().mLine
+fn world_line(sim_world: &ee_sim::World) -> Ge3DLine {
+    crate::gamecpp::records::world_rts(&sim_world.shared).mLine
 }
 
 /// A viewport belongs to the rasterizer. A tiled capture instead receives one
 /// new GE reference, shared by the request and any outstanding render snapshots.
 #[derive(Clone, Default)]
+#[cfg_attr(test, allow(dead_code))]
 enum CaptureSurface {
     #[default]
     Empty,
-    Viewport(usize),
-    Created(Arc<super::OwnedPtr>),
+    /// The render target of this screen.
+    Viewport(u32),
+    Created(Arc<CreatedSurface>),
+}
+
+/// A tiled capture's own surface: its one reference, given back when its last holder drops it.
+struct CreatedSurface {
+    held: Option<HeldSurface>,
+    graphics: std::sync::Arc<ee_render::renderer::system::Graphics>,
+    give_back: fn(&ee_render::renderer::system::Graphics, Option<HeldSurface>),
+}
+
+impl CreatedSurface {
+    fn new(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>, held: HeldSurface) -> Self {
+        Self {
+            graphics,
+            held: Some(held),
+            give_back: |graphics, held| {
+                if let Some(held) = held {
+                    super::release_surface(graphics, held);
+                }
+            },
+        }
+    }
+}
+
+impl Drop for CreatedSurface {
+    fn drop(&mut self) {
+        (self.give_back)(&self.graphics, self.held.take());
+    }
 }
 
 impl CaptureSurface {
-    fn created(address: usize) -> Self {
-        if address == 0 {
-            Self::Empty
-        } else {
-            Self::Created(Arc::new(super::OwnedPtr::new(address, super::release_counted)))
-        }
+    fn created(graphics: std::sync::Arc<ee_render::renderer::system::Graphics>, held: Option<HeldSurface>) -> Self {
+        held.map_or(Self::Empty, |held| Self::Created(Arc::new(CreatedSurface::new(graphics, held))))
     }
 
-    fn address(&self) -> usize {
+    /// The surface the capture reads.
+    #[cfg(not(test))]
+    fn surface(&self) -> Option<SurfaceShell> {
         match self {
-            Self::Empty => 0,
-            Self::Viewport(address) => *address,
-            Self::Created(owner) => owner.0,
+            Self::Empty => None,
+            Self::Viewport(screen) => super::rast::rast_on(*screen).render_target(),
+            Self::Created(created) => created.held.as_ref().map(HeldSurface::shell),
         }
     }
 }
@@ -93,7 +118,7 @@ pub(crate) struct ScreenCapture {
     pub(crate) width: i32,
     surface: CaptureSurface,
     pub(crate) post_game: bool,
-    done: Option<Arc<ScopedEvent>>,
+    done: Option<Arc<Event>>,
 }
 
 static CAPTURES: Mutex<BTreeMap<usize, ScreenCapture>> = Mutex::new(BTreeMap::new());
@@ -115,11 +140,7 @@ impl ScreenCapture {
     }
 
     pub(crate) fn prepare(id: usize) -> bool {
-        let Ok(done) = ScopedEvent::create(true) else {
-            // A capture without a waiter cannot safely transfer a new surface.
-            Self::remove(id);
-            return false;
-        };
+        let done = Event::new(true);
         let mut requests = captures();
         let Some(request) = requests.get_mut(&id) else { return false };
         request.done = Some(Arc::new(done));
@@ -128,7 +149,7 @@ impl ScreenCapture {
 
     pub(crate) fn wait(id: usize) {
         if let Some(event) = Self::get(id).and_then(|request| request.done) {
-            event.wait(&PlatHost, u32::MAX);
+            event.wait();
         }
     }
 
@@ -142,7 +163,7 @@ impl ScreenCapture {
         }
         drop(surface);
         if let Some(done) = self.done {
-            done.set(&PlatHost);
+            done.set();
         }
     }
 
@@ -153,8 +174,8 @@ impl ScreenCapture {
     }
 
     #[cfg(not(test))]
-    pub(crate) fn surface(&self) -> usize {
-        self.surface.address()
+    pub(crate) fn surface(&self) -> Option<SurfaceShell> {
+        self.surface.surface()
     }
 
     pub(crate) fn release_surface(id: usize) {
@@ -169,26 +190,28 @@ impl ScreenCapture {
 }
 
 fn ortho_rectangle() -> GeRectangle {
-    super::rast::game_viewport_ref().orthographic_rectangle
+    super::rast::game_viewport().orthographic_rectangle
 }
 
-fn zoom() -> f32 {
-    super::camera_io::zoom()
-}
-
-fn set_zoom(z: f32) {
-    super::camera_io::set_zoom(z);
-}
-
-fn camera_changed() {
-    super::camera_io::set_changed();
-    super::camera_io::update(0.0);
+fn camera_changed(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
+) {
+    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera).set_changed();
+    super::camera_host::update(owner, session, 0., sim_world);
 }
 
 /// SetLocation(location, false, true), SetChanged, Update(0).
-fn camera_to(location: &Ge3DPoint) {
-    super::camera_io::set_location(location, false, true);
-    camera_changed();
+fn camera_to(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    location: Ge3DPoint,
+    sim_world: &mut ee_sim::World,
+) {
+    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
+        .set_location(location, false, true, sim_world);
+    camera_changed(owner, session, sim_world);
 }
 
 fn width_of(r: &GeRectangle) -> f32 {
@@ -199,36 +222,22 @@ fn height_of(r: &GeRectangle) -> f32 {
     r.bottom - r.top
 }
 
-/// Register the process-lifetime main viewport during graphics startup and
-/// unregister it before releasing the scene.
-#[cfg(not(test))]
-pub(crate) fn register_viewport(active: bool) {
-    let viewport = if active { super::global_objects::gViewport.as_mut_ptr().cast() } else { std::ptr::null_mut() };
-    // SAFETY: gViewport lives through graphics shutdown and is unregistered before scene release.
-    unsafe { ee_render::gfx::input_views::ee_gfx_main_viewport_set(viewport) }
-}
-
 /// Post the queue barrier, waiting only when the graphics worker accepted it.
-pub fn ee_gamecpp_gfx_post_50a_and_wait(g: *mut c_void) -> i32 {
+pub fn post_queue_barrier_and_wait(g: Option<GraphicsId>) {
     #[cfg(not(test))]
     {
-        let Some(state) = crate::rts::graphics::signals(g as usize) else { return ee_base::ts::EE_TS_NOT_FOUND };
-        let Some(done) = &state.queue_done else { return ee_base::ts::EE_TS_NOT_FOUND };
-        let result = crate::rts::graphics::post_direct(g as usize, 0x50a, (0, 0));
-        if result == 0 {
-            done.wait(&PlatHost, u32::MAX);
+        let Some(state) = g.and_then(crate::rts::graphics::signals) else { return };
+        let Some(done) = &state.queue_done else { return };
+        if g.is_some_and(|g| crate::rts::graphics::post_direct(g, 0x50a, (0, 0)).is_ok()) {
+            done.wait();
         }
-        result
     }
     #[cfg(test)]
-    {
-        let _ = g;
-        0
-    }
+    let _ = g;
 }
 
 /// `Render(false, false)`: one frame without the mouse pointer or the flip.
-fn render_frame(g: P) {
+fn render_frame(g: GraphicsId) {
     #[cfg(not(test))]
     crate::rts::graphics::render_direct(g, false, false);
     #[cfg(test)]
@@ -237,28 +246,36 @@ fn render_frame(g: P) {
 
 /// EEGraphics::RenderTo (its member forwards here).
 #[cfg_attr(test, allow(unused_assignments))]
-pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
-    let the_zoom = zoom();
-    let screen = super::global_objects::with_pref(|p| p.mScreenID) as i64;
+pub(crate) fn render_to(
+    owner: &crate::sim_world::WorldCell,
+    g: GraphicsId,
+    capture: &mut ScreenCapture,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
+) {
+    let targets = &owner.camera;
+    let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, targets);
+    let the_zoom = targets.zoom();
+    let screen = super::global_objects::with_settings(|p| p.mScreenID) as i64;
     let saved_orthographic_view = super::orthographic();
     let mut row: i32 = 0;
     let mut column: i32 = 0;
-    let saved_b529065 = super::globals::get!(gB529065);
+    let counted_own_frames = targets.counts_own_frames();
 
     super::world_read_lock(true);
-    super::globals::set!(gB529065, true);
+    targets.set_counts_own_frames(true);
     if capture.width == -1 {
         render_frame(g);
-        capture.surface = CaptureSurface::Viewport(super::rast::rast_on(screen as u32).render_target() as usize);
+        capture.surface = CaptureSurface::Viewport(screen as u32);
     } else {
-        let saved_location = super::camera_io::location();
-        let saved_view = super::rast::game_viewport_ref().view_rectangle;
+        let saved_location = camera.location();
+        let saved_view = super::rast::game_viewport().view_rectangle;
         let saved_orthographic = ortho_rectangle();
         let mut source = GeRectangle::default();
         let (window_width, window_height): (u32, u32);
-        if !crate::sim_world::shared().camera.free() {
-            window_width = (super::records::settings().mGameWindowWidth as i64) as u32;
-            window_height = (super::records::settings().mGameWindowHeight as i64) as u32;
+        if !targets.free() {
+            window_width = (super::records::with_settings(|s| s.mGameWindowWidth) as i64) as u32;
+            window_height = (super::records::with_settings(|s| s.mGameWindowHeight) as i64) as u32;
         } else {
             window_width = 1024;
             window_height = 768;
@@ -266,17 +283,16 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
             source.right = RT_CAPTURE_SCALE * RT_CAPTURE_RIGHT;
             source.top = RT_CAPTURE_SCALE * RT_CAPTURE_TOP;
             source.bottom = RT_CAPTURE_SCALE * RT_CAPTURE_BOTTOM;
-            super::viewport_set_view_rect(&source);
+            super::viewport_set_view_rect(targets, &source);
         }
-        super::global_objects::with_pref(|p| p.mB5D6 = true);
-        super::rast::publish_projection(super::rast::game_viewport_ref());
-        rast().set_projection_mode(0);
-        set_zoom(1.0);
-        camera_changed();
-        let mut transformation = world_transformation();
+        super::global_objects::with_settings_mut(|p| p.mB5D6 = true);
+        super::rast::publish_projection(targets, &super::rast::game_viewport());
+        camera.set_zoom(1.0, sim_world);
+        camera_changed(owner, session, sim_world);
+        let mut transformation = world_transformation(sim_world);
         let orientation = transformation.orientation();
         let cos = um_cos(1.570_796_4_f32 - orientation.pitch * -1.0f32) as f64;
-        let map = crate::gamecpp::records::world_map_rts();
+        let map = super::map::rts(super::map::map_in(sim_world), sim_world);
         let aspect = map.mL195610 as f64 / map.mL195614 as f64;
         if aspect > RT_ONE {
             capture.width = (capture.width as f64 / (aspect * cos)) as i32;
@@ -289,14 +305,14 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         let mut tile_width = ratio * view_width * RT_TILE_FACTOR;
         let mut tile_height = tile_width * cos;
         while tile_width > window_width as f64 || (window_height as f64) < tile_height {
-            if zoom() <= 0.0 {
+            if targets.zoom() <= 0.0 {
                 capture.width /= 2;
                 ratio = capture.width as f64 / the_map_height;
-                set_zoom(1.0);
+                camera.set_zoom(1.0, sim_world);
             } else {
-                set_zoom(zoom() - 0.1f32);
+                camera.set_zoom(targets.zoom() - 0.1f32, sim_world);
             }
-            camera_changed();
+            camera_changed(owner, session, sim_world);
             let view = ortho_rectangle();
             view_width = width_of(&view) as f64;
             view_height = height_of(&view) as f64;
@@ -306,8 +322,8 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
 
         let capture_width = capture.width;
         let mut description = SurfaceDescription {
-            mType: RT_SURFACE_SYSTEM_MEMORY,
-            mPixelFormat: super::target_pixel_format(screen as u32) as u32,
+            mType: ee_render::gestate::SurfaceType::SystemMemory,
+            mPixelFormat: super::target_pixel_format(screen as u32),
             mSurfaceVolatility: 0,
             mWidth: capture_width as u32,
             mHeight: (capture_width as f64 * aspect * cos) as u32,
@@ -318,10 +334,11 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
             mIsTransparencyEnabled: false,
             mNoAlpha: false,
         };
-        let mut surface = std::ptr::null_mut();
-        let result = super::gfxops_direct::create_surface(Some(screen as u32), &mut description, &mut surface) as i64;
-        capture.surface = CaptureSurface::created(surface as usize);
-        crate::gamecpp::gameops_direct::verify(0, &[(result == 0) as i64, 810], &[]);
+        let (result, held) =
+            super::gfxops_direct::create_surface(&owner.graphics(), Some(screen as u32), &mut description);
+        let result = result as i64;
+        capture.surface = CaptureSurface::created(owner.graphics(), held);
+        crate::gamecpp::gameops_direct::verify(result == 0, 810);
 
         let fraction_x =
             description.mWidth as f64 / tile_width - (description.mWidth as f64 / tile_width) as i32 as f64;
@@ -333,39 +350,39 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
         let tile_width_f = tile_width as f32;
         source.right = tile_width_f;
         source.left = 0.0;
-        super::viewport_set_view_rect(&source);
+        super::viewport_set_view_rect(targets, &source);
         let mut destination = GeRectangle { bottom: tile_height_f, left: 0.0, right: tile_width_f, top: 0.0 };
 
-        let front = super::rast::world_terrain().planes()[0];
-        let left = super::rast::world_terrain().planes()[2];
+        let front = crate::gamecpp::map::terrain_in(sim_world).planes()[0];
+        let left = crate::gamecpp::map::terrain_in(sim_world).planes()[2];
         // GE3DLine's default: the origin, along +x (kept when the planes are parallel)
         let corner = left.intersects(&front).unwrap_or(Ge3DLine {
             start: Ge3DPoint::default(),
             direction: ee_base::math::types::GeVector { x: 1.0, y: 0.0, z: 0.0 },
         });
         let mut location = Ge3DPoint { x: corner.start.x, y: corner.start.y, z: 0.0 };
-        camera_to(&location);
+        camera_to(owner, session, location, sim_world);
 
-        transformation = world_transformation();
+        transformation = world_transformation(sim_world);
         let mut row_step = Ge3DPoint {
             x: (view_width * RT_HALF) as f32,
             y: 0.0,
-            z: (super::rast::game_viewport_ref().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
+            z: (super::rast::game_viewport().y_clipping_plane as f64 * view_height * RT_MINUS_HALF) as f32,
         };
         location = transformation.apply_point(row_step);
-        let mut line = world_line();
+        let mut line = world_line(sim_world);
         line.start = location;
         solve_for_z(&line, 0.0, &mut location);
-        camera_to(&location);
+        camera_to(owner, session, location, sim_world);
 
         let columns = um_ceil(description.mWidth as f32 / tile_width_f) as f32 as i32;
         let rows = um_ceil(description.mHeight as f32 / tile_height_f) as f32 as i32;
         let column_step = Ge3DPoint { x: view_width as f32, y: 0.0, z: 0.0 };
         loop {
             loop {
-                super::globals::set!(gB529066, false);
-                crate::sim_world::shared().camera.set_following(false);
-                super::globals::set!(gB529068, false);
+                targets.set_scene_current(false);
+                targets.set_following(false);
+                targets.set_lists_current(false);
                 render_frame(g);
                 if destination.bottom > description.mHeight as f32 {
                     destination.bottom = description.mHeight as f32;
@@ -374,21 +391,24 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
                     destination.right = description.mWidth as f32;
                 }
                 #[cfg(not(test))]
-                crate::rts::ge_direct::surf_copy(
-                    super::rast::rast_on(screen as u32).render_target() as usize,
-                    capture.surface.address(),
-                    source,
-                    destination,
-                );
+                owner.graphics().with_gx(|gx| {
+                    crate::rts::ge_direct::surf_copy(
+                        gx,
+                        super::rast::rast_on(screen as u32).render_target().expect("a render target"),
+                        capture.surface.surface().expect("the capture's surface"),
+                        source,
+                        destination,
+                    )
+                });
                 column += 1;
                 destination.left = (column as f64 * tile_width) as f32;
                 destination.right = ((column + 1) as f64 * tile_width) as f32;
-                transformation = world_transformation();
+                transformation = world_transformation(sim_world);
                 location = transformation.apply_point(column_step);
-                line = world_line();
+                line = world_line(sim_world);
                 line.start = location;
                 solve_for_z(&line, 0.0, &mut location);
-                camera_to(&location);
+                camera_to(owner, session, location, sim_world);
                 if column + 1 == columns && fraction_x > RT_EPSILON {
                     source.right = (fraction_x * tile_width) as f32;
                 }
@@ -407,38 +427,37 @@ pub(crate) fn ee_gamecpp_gfx_render_to(g: P, capture: &mut ScreenCapture) {
             if row + 1 == rows && fraction_y > RT_EPSILON {
                 source.bottom = (fraction_y * tile_height) as f32;
             }
-            line = world_line();
+            line = world_line(sim_world);
             line.start = corner.start;
             solve_for_z(&line, 0.0, &mut location);
-            camera_to(&location);
-            row_step.z = (super::rast::game_viewport_ref().y_clipping_plane as f64
+            camera_to(owner, session, location, sim_world);
+            row_step.z = (super::rast::game_viewport().y_clipping_plane as f64
                 * (row as f64 + RT_HALF)
                 * view_height
                 * RT_MINUS_ONE) as f32;
-            transformation = world_transformation();
+            transformation = world_transformation(sim_world);
             location = transformation.apply_point(row_step);
-            line = world_line();
+            line = world_line(sim_world);
             line.start = location;
             solve_for_z(&line, 0.0, &mut location);
-            camera_to(&location);
+            camera_to(owner, session, location, sim_world);
             if row >= rows {
                 break;
             }
         }
 
-        super::viewport_set_view_rect(&saved_view);
-        super::gfxops_direct::set_viewport_ortho_rect(&saved_orthographic);
-        super::global_objects::with_pref(|p| p.mB5D6 = saved_orthographic_view);
-        super::rast::publish_projection(super::rast::game_viewport_ref());
-        rast().set_projection_mode(1);
-        set_zoom(the_zoom);
-        super::camera_io::set_location(&saved_location, false, true);
-        camera_changed();
+        super::viewport_set_view_rect(targets, &saved_view);
+        super::gfxops_direct::set_viewport_ortho_rect(targets, &saved_orthographic);
+        super::global_objects::with_settings_mut(|p| p.mB5D6 = saved_orthographic_view);
+        super::rast::publish_projection(targets, &super::rast::game_viewport());
+        camera.set_zoom(the_zoom, sim_world);
+        camera.set_location(saved_location, false, true, sim_world);
+        camera_changed(owner, session, sim_world);
     }
-    super::globals::set!(gB529066, false);
-    crate::sim_world::shared().camera.set_following(false);
-    super::globals::set!(gB529068, false);
-    super::globals::set!(gB529065, saved_b529065);
+    targets.set_scene_current(false);
+    targets.set_following(false);
+    targets.set_lists_current(false);
+    targets.set_counts_own_frames(counted_own_frames);
     super::world_read_lock(false);
 }
 
@@ -454,13 +473,18 @@ mod tests {
         let event = Arc::downgrade(render.done.as_ref().unwrap());
         let worker = std::thread::spawn(move || {
             render.width = 512;
-            render.surface = CaptureSurface::Created(Arc::new(super::super::OwnedPtr::new(123, |_| {})));
+            render.surface = CaptureSurface::Created(Arc::new(CreatedSurface {
+                graphics: crate::graphics_owner::start(),
+                held: None,
+                give_back: |_, _| {},
+            }));
             render.complete(id);
         });
         ScreenCapture::wait(id);
         ScreenCapture::release_event(id);
         let result = ScreenCapture::get(id).unwrap();
-        assert_eq!((result.width, result.surface.address()), (512, 123));
+        assert_eq!(result.width, 512);
+        assert!(matches!(result.surface, CaptureSurface::Created(_)));
         ScreenCapture::remove(id);
         worker.join().unwrap();
         assert!(ScreenCapture::get(id).is_none());
@@ -470,14 +494,17 @@ mod tests {
     #[test]
     fn capture_releases_a_created_surface_once_after_the_last_reader() {
         static FREES: AtomicUsize = AtomicUsize::new(0);
-        fn release(address: usize) {
-            assert_eq!(address, 321);
+        fn release(_: &ee_render::renderer::system::Graphics, _: Option<HeldSurface>) {
             FREES.fetch_add(1, Ordering::Relaxed);
         }
         for cancel in [false, true] {
             let id = ScreenCapture::request(512);
             let mut render = ScreenCapture::get(id).unwrap();
-            render.surface = CaptureSurface::Created(Arc::new(super::super::OwnedPtr::new(321, release)));
+            render.surface = CaptureSurface::Created(Arc::new(CreatedSurface {
+                graphics: crate::graphics_owner::start(),
+                held: None,
+                give_back: release,
+            }));
             if cancel {
                 ScreenCapture::remove(id);
             }

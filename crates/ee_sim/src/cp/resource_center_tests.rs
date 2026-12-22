@@ -40,6 +40,17 @@ fn get_center_of_one_unit_and_of_many() {
 }
 
 #[test]
+fn borrowed_center_keeps_stale_slots_and_uses_the_first_blocked_tile_as_fallback() {
+    let resolve = |id| (id == 7).then_some(([20, 16], 1));
+    // A missing singleton cannot silently fall back to the main building.
+    assert_eq!(center_tile(&[4], 7, resolve, |_| true, None), None);
+    assert_eq!(center_tile(&[], 7, resolve, |_| false, None), Some([19, 16]));
+    assert_eq!(center_tile(&[], 7, resolve, |t| t == [21, 16], None), Some([21, 16]));
+    // Multi-unit bounds keep an unresolved member at the default origin.
+    assert_eq!(center_tile(&[4, 7], 7, resolve, |_| true, None), Some([10, 8]));
+}
+
+#[test]
 fn area_effects_and_radius() {
     let mut h = Fake::default();
     h.effects.insert((3, 6, 6));
@@ -106,7 +117,8 @@ fn save_then_load() {
     let tc = h.add(0x23, [3, 3], true);
     let c = center(&mut h, &[a, b], tc, true);
     let mut bytes = Bytes::default();
-    let r = save(&mut h, &mut test_file::file(&mut bytes), c);
+    let record = save_record(&mut h, c);
+    let r = save(&mut test_file::file(&mut bytes), &record);
     assert_eq!(r, OK);
     // the valid unit only, the main building, the flag
     let (ida, idtc) = (h.units[a as usize - 1].id, h.units[tc as usize - 1].id);
@@ -125,35 +137,66 @@ fn save_then_load() {
 }
 
 #[test]
-fn restore_drops_missing_and_duplicate_units() {
-    let mut h = Fake::default();
-    let a = h.add(0x61, [1, 1], false);
-    let tc = h.add(0x23, [3, 3], true);
-    let ida = h.units[a as usize - 1].id;
-    h.centers.push((vec![ida, 999, ida], h.units[tc as usize - 1].id, true));
-    assert_eq!(restore(&mut h, 0x1000), 0);
-    assert_eq!(h.centers[0].0, vec![ida]);
-    h.centers.push((vec![], 999, true));
-    assert_eq!(restore(&mut h, 0x1001), 3);
+fn restore_drops_missing_and_duplicate_units_and_stops_at_the_first_missing_main() {
+    use crate::world::{Player, Unit, WorldView};
+    let mut record = crate::world::view_tests::FakeWorld::default();
+    let mut world = crate::World::new();
+    let mut owner = Box::new(Player::new_computer());
+    let player = world.name_player(&mut owner);
+    let mut insert = |id| {
+        let mut u = Box::new(Unit::new(true));
+        u.rts.mUnitID = id;
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (key, handle) = world.units_mut().insert(u, false);
+        let bucket = &mut owner.buckets[id as usize & 0x7f];
+        bucket.first = handle as usize;
+        bucket.count = 1;
+        (key, handle)
+    };
+    let resource = 0x0100_0007;
+    let building = 0x0100_0008;
+    let (member, _) = insert(resource);
+    let (main, handle) = insert(building);
+    world.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(building, handle)], false);
+    let f = &mut owner.computer_mut().unwrap().fields;
+    f.mLists = Some(Box::default());
+    f.lists_mut().centers.extend([
+        CpCenter { units: vec![resource, 999, resource], main: building, active: true },
+        CpCenter { units: vec![], main: 999, active: true },
+        CpCenter { units: vec![999], ..Default::default() },
+    ]);
+    world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(Player::new()));
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), owner);
+    record.rts.mNumPlayers = 2;
+    record.rts.mPlayers[1] = world.player_by_handle(player).unwrap().as_handle() as usize;
+    crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&record).fixture_records());
+    assert_eq!(restore_all(&mut world, player, (1, 1)), 3);
+    let centers = &world.player_by_handle(player).unwrap().computer().unwrap().fields.lists().centers;
+    assert_eq!(centers[0].units, [resource]);
+    assert_eq!(centers[0].main, building);
+    assert!(centers[0].active);
+    assert_eq!(centers[1].main, u32::MAX);
+    assert_eq!(centers[2].units, [999]);
+    assert_eq!(world.units().holders(member), Some(2));
+    assert_eq!(world.units().holders(main), Some(2));
 }
 
 #[test]
 fn capture_load_before_listing_even_on_short_read() {
-    let mut h = Fake::default();
+    let mut words = Vec::new();
     let minor = CP_ACTIVE_FLAG_VERSION;
     let mut bytes = Bytes::default();
     bytes.u32(2).u32(7).u32(9).u32(42).b(true);
-    let (r, c) = super::lists::load(&mut h, 0, minor, &mut test_file::file(&mut bytes));
+    let (r, c) = super::lists::load(0, minor, &mut test_file::file(&mut bytes), |word| words.push(word));
     assert_eq!(r, OK);
-    assert_eq!(*c, CpCenter { units: vec![7, 9], main: 42, active: true });
-    assert_eq!(h.load_words, [0, minor, 0, 2, 7, 9, 42, 1]);
+    assert_eq!(c, CpCenter { units: vec![7, 9], main: 42, active: true });
+    assert_eq!(words, [0, minor, 0, 2, 7, 9, 42, 1]);
 
-    h.load_words.clear();
+    words.clear();
     let mut short = Bytes::default();
     short.u32(2).u32(7);
-    let (r, c) = super::lists::load(&mut h, 0, minor, &mut test_file::file(&mut short));
+    let (r, c) = super::lists::load(0, minor, &mut test_file::file(&mut short), |word| words.push(word));
     assert_eq!(r, 0xa);
-    assert_eq!(*c, CpCenter { units: vec![7], ..Default::default() });
-    assert_eq!(h.load_words, [0, minor, 0xa, 1, 7, u32::MAX, 2]);
-    assert!(h.centers.is_empty());
+    assert_eq!(c, CpCenter { units: vec![7], ..Default::default() });
+    assert_eq!(words, [0, minor, 0xa, 1, 7, u32::MAX, 2]);
 }

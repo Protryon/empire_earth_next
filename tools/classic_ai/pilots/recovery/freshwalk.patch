@@ -1,0 +1,9 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -980,5 +980,5 @@
+                                     local v = idle[j]
+                                     local d = R.d2(v.x, v.y, f.x, f.y)
+-                                    if d < low  and not R.danger_at(memory, v.x, v.y) and not R.danger_at(memory, (v.x + f.x) // 2, (v.y + f.y) // 2) and ai.reach(v.x, v.y, f.x, f.y)
++                                    if d < low  and view.time - (memory.militia and memory.militia.retreat and memory.militia.retreat[v.id] or -30000) >= 30000 and not R.danger_at(memory, v.x, v.y) and not R.danger_at(memory, (v.x + f.x) // 2, (v.y + f.y) // 2) and ai.reach(v.x, v.y, f.x, f.y)
+                                             and not R.tower_risk(memory, v, f) then
+                                         low, chosen = d, j

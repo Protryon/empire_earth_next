@@ -1,0 +1,78 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1051,8 +1051,8 @@
+                     local n = math.min(wanted, #idle)
+                     while target ~= nil and n > 0 and #idle > 0 do
+                         if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+-                            if R.tower_risk(memory, idle[1], target) or not R.allow_mine(memory,idle[1],target) then break end
+-                            local u = take()
++                            if R.tower_risk(memory, idle[1], target) then break end
++                            local u = table.remove(idle, R.mine_hand(memory, idle, target))
+                             R.send_to_gather(memory, u.id, target)
+                             n = n - 1
+                         else
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -887,30 +887,32 @@
+     end
+ end
+
+-function M.allow_mine(memory,worker,target)
++-- If the first miner would cross a visible fight on the way back to
++-- a recently interrupted site, prefer a different idle worker.
++function M.mine_hand(memory,idle,target)
+     local rm=memory.rm
+     local pulled=rm.pulled and rm.pulled[target.id]
+-    if not pulled or not worker or sStep.time-pulled>=90000 then return true end
++    if not pulled or sStep.time-pulled>=90000 or #idle<2 then return 1 end
++    local attempts=M.memo("hand_tries",function()return {remaining=24}end)
++    if attempts.remaining<=0 then return 1 end
+     local site=M.memo("guard",defended)
+-    local h=M.memo("core",function()return {}end)
+-    local id=target.id
+-    if h[id]==nil then
+-        local _,_,_,open=grade(site,memory.town_x,memory.town_y,target)
+-        h[id]=open==0
+-    end
+-    if h[id] then return true end
+-    local p=point(site,target.x,target.y)
+-    local covered=p[1]>0 or p[2]>=2
+-    local blocked,enemy,total=grade(site,worker.x,worker.y,target)
+-    local delay=enemy>0 and blocked>0
+-    if delay then
+-        local marked=M.memo("held",function() return {}end)
+-        if not marked[id] then
+-            print(string.format("classic_lua mine.wait id=%d at=%d,%d towers=%d troops=%d unguarded=%d hostile=%d points=%d",id,target.x,target.y,p[1],p[2],blocked,enemy,total))
+-            marked[id]=true
+-        end
+-    end
+-    return not delay
++    if #site.enemies==0 then return 1 end
++    local function hazards(worker)
++        attempts.remaining=attempts.remaining-1
++        local _,enemy=grade(site,worker.x,worker.y,target)
++        return enemy
++    end
++    if hazards(idle[1])<=0 then return 1 end
++    for k=2,math.min(#idle,6) do
++        if attempts.remaining<=0 then break end
++        local u=idle[k]
++        if ai.reach(u.x,u.y,target.x,target.y) and not M.tower_risk(memory,u,target)
++            and hazards(u)==0 then
++            print(string.format("classic_lua mine.change patch=%d from=%d to=%d",target.id,idle[1].id,u.id))
++            return k
++        end
++    end
++    return 1
+ end
+
+
+@@ -937,7 +939,7 @@
+             for _, id in ipairs(c.u) do
+                 local v = M.unit(id)
+                 if v ~= nil and v.kind == r and (v.amount or 0) > 0 then
+-                    if has_room(memory, v) and not M.tower_risk(memory, unit, v) and M.allow_mine(memory,unit,v) then
++                    if has_room(memory, v) and not M.tower_risk(memory, unit, v) then
+                         u = v
+                         break
+                     end

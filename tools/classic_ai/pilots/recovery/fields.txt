@@ -1,0 +1,13 @@
+388.2.4590 game 388 2 4590 5940 5940 severe farmcargo
+397.2.4500 game 397 2 4500 6000 6000 severe plotguard plotpause farmcargo plaincargo safecargo
+401.1.3870 game 401 1 3870 5160 5160 severe plotguard plotpause farmcargo plaincargo
+414.2.3600 game 414 2 3600 4620 4620 homecargo available
+421.2.7470 game 421 2 7470 8370 8370 homecargo available
+433.1.3660 game 433 1 3660 3780 4680 auditjobs
+433.1.3660 game 433 1 3660 4680 4680 homecargo zerocrew returning homejobs
+433.1.4800 game 433 1 4800 5880 5880 homecargo zerocrew returning homejobs
+440.2.4470 game 440 2 4470 4680 5550 crewstop jobproof
+440.2.4470 game 440 2 4470 5550 5550 severe plotguard shortguard plotpause plotretry farmcargo plaincargo safecargo
+452.1.3960 game 452 1 3960 5040 5040 severe farmcargo safecargo
+453.2.6450 game 453 2 6450 7500 7500 severe farmcargo safecargo
+455.2.4770 game 455 2 4770 5850 5850 severe farmcargo safecargo

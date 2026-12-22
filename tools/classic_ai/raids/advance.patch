@@ -1,0 +1,38 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -981,19 +981,26 @@
+     if g.task == "raid" and g.counter then
+         local tower = ai.unit(g.counter)
+         local cell = ai.tile(g.x, g.y)
+-        if (tower and tower.player ~= g.target) or (not tower and cell and cell.visible) then
++        if not tower and not (cell and cell.visible) then
++            -- Move into sight before issuing an attack on a remembered building.
++            set_state(g, "moving")
++            move(g, cx, cy, g.x, g.y, true)
++            return
++        end
++        if not tower then
++            for _, id in ipairs(ai.seen{player=g.target, category="building", near={g.x, g.y, 1}}) do
++                local u = ai.unit(id)
++                if u and u.x == g.x and u.y == g.y and u.armed then tower = u break end
++            end
++        end
++        if not tower or tower.player ~= g.target then
+             print(string.format("trial.cleared id=%d tower=%d left=%d", g.id, g.counter, #g.units))
+             g.counter = nil
+             g.aims, g.way_t, g.x, g.y = {}, 0, -1, -1
+         else
+-            if not tower then
+-                for _, t in ipairs(ai.memory{buildings = true, player = g.target, near = {g.x, g.y, 1}}) do
+-                    if t.id == g.counter then tower = t break end
+-                end
+-            end
+-            if not tower then
+-                move(g, cx, cy, g.x, g.y, false)
+-                return
++            if g.counter ~= tower.id then
++                print(string.format("trial.swap old=%d new=%d", g.counter, tower.id))
++                g.counter = tower.id
+             end
+             if view.time < (g.attack_after or 0) then return end
+             g.attack_after = view.time + 10000

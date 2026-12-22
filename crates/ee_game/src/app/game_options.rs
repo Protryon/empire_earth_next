@@ -14,6 +14,14 @@ use crate::app::save_io::{SaveHost, Text};
 /// The records (ee_sim app options_fields.rs: the world's views read them too).
 pub use ee_sim::app::options_fields::{EeAppOptionsFields, EeAppOptionsPlayerFields};
 
+/// Stock game-wide population limits for settings and network lobbies that run
+/// before the world's rules are loaded. Keep in sync with dbworld rows 26 and 27.
+pub const DEFAULT_UNIT_LIMIT: u32 = 2_000;
+pub const MAX_UNIT_LIMIT: u32 = 5_000;
+
+/// The colour each lobby slot starts with. Colour 9 appears twice, as in the original's table.
+pub const DEFAULT_PLAYER_COLORS: [i32; 16] = [0, 1, 4, 9, 2, 15, 5, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+
 /// The limits and defaults the bodies check against (gameoptions.yaml's lists and numbers, the tables' sizes).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeAppOptionsLimits {
@@ -68,6 +76,7 @@ pub fn player_default() -> EeAppOptionsPlayerFields {
         mIsReady: false,
         mB36: true,
         mEngine: CHOICE_CLASSIC,
+        mComputerDifficulty: None,
     }
 }
 
@@ -96,6 +105,7 @@ pub fn options_default(l: &EeAppOptionsLimits) -> EeAppOptionsFields {
         mIsMultiplayer: false,
         // untouched by the original constructor (the C++ member's indeterminate value); false here
         mIsScenarioGame: false,
+        mLockDifficulty: false,
     }
 }
 
@@ -120,6 +130,7 @@ pub fn assign(dst: &mut EeAppOptionsFields, src: &EeAppOptionsFields, l: &EeAppO
     dst.mVictory = src.mVictory;
     dst.mLockTeams = src.mLockTeams;
     dst.mLockSpeed = src.mLockSpeed;
+    dst.mLockDifficulty = src.mLockDifficulty;
     dst.mRevealMap = src.mRevealMap;
     dst.mCheatCodes = src.mCheatCodes;
     dst.mRecordGames = src.mRecordGames;
@@ -143,6 +154,7 @@ pub fn set_defaults(o: &mut EeAppOptionsFields, l: &EeAppOptionsLimits, preferre
     o.mVictory = false;
     o.mLockTeams = false;
     o.mLockSpeed = false;
+    o.mLockDifficulty = false;
     o.mRevealMap = false;
     o.mCheatCodes = true;
     o.mRecordGames = false;
@@ -194,6 +206,8 @@ pub fn load_player<H: SaveHost + ?Sized>(
     if r == OK {
         r = h.read_bool(&mut p.mB36);
     }
+    // Lobby choices are transient. A saved computer carries its own difficulty in the player archive.
+    p.mComputerDifficulty = None;
     p.mEngine = CHOICE_CLASSIC;
     if r == OK && (major > 0 || minor >= 251) {
         r = h.read_ulong(&mut p.mEngine);
@@ -316,6 +330,11 @@ pub fn load<H: SaveHost + ?Sized>(
     if r == OK && !(major == 0 && minor < 200) {
         r = h.load_text(Text::Option(EE_APP_OPTIONS_MAP_NAME));
     }
+    // port: Lock Difficulty from 0.287 (an older save's game had none: off)
+    o.mLockDifficulty = false;
+    if r == OK && ee_sim::save_versions::EESaveHasLockDifficulty(major, minor) {
+        r = h.read_bool(&mut o.mLockDifficulty);
+    }
     #[allow(clippy::unnecessary_cast)] // c_ulong is u64 on LP64
     let variant = o.mVariant as u32;
     if o.mVariant >= l.variants || !h.variant_known(variant) {
@@ -324,7 +343,7 @@ pub fn load<H: SaveHost + ?Sized>(
     r
 }
 
-/// `EEGameOptions::Save`: the sixteen slots, then the options; the first write error.
+/// `EEGameOptions::Save`: the sixteen slots, then the options (the port's Lock Difficulty last); the first write error.
 pub fn save<H: SaveHost + ?Sized>(h: &mut H, o: &EeAppOptionsFields, players: &[EeAppOptionsPlayerFields]) -> i32 {
     let mut r = OK;
     for (i, p) in players.iter().enumerate() {
@@ -333,7 +352,7 @@ pub fn save<H: SaveHost + ?Sized>(h: &mut H, o: &EeAppOptionsFields, players: &[
         }
         r = save_player(h, p, i as u32);
     }
-    let steps: [&dyn Fn(&mut H) -> i32; 23] = [
+    let steps: [&dyn Fn(&mut H) -> i32; 24] = [
         &|h| h.write_ulong(o.mGameSpeed),
         &|h| h.write_ulong(o.mLoadType),
         &|h| h.write_ulong(o.mVariant),
@@ -357,6 +376,8 @@ pub fn save<H: SaveHost + ?Sized>(h: &mut H, o: &EeAppOptionsFields, players: &[
         &|h| h.write_ulong(o.mCampaignChecksum),
         &|h| h.write_bool(o.mIsScenarioGame),
         &|h| h.save_text(Text::Option(EE_APP_OPTIONS_MAP_NAME)),
+        // port: from 0.287
+        &|h| h.write_bool(o.mLockDifficulty),
     ];
     for step in steps {
         if r == OK {

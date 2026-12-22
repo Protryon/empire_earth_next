@@ -1,0 +1,19 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1142,10 +1142,12 @@
+             end
+         end
+     end
+-    -- The idle pass can send everyone left over to wood. Use the
+-    -- planner's slots here so today's surplus cannot justify more hires.
+-    if #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin) then
+-        wood = memory.t.personality.wood_slots
++    -- Forest jobs are real while the town uses its wood. Once the
++    -- stock is in surplus, the idle pass cannot create new jobs.
++    local p = memory.t.personality
++    if view.epoch == 0 or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin) then
++        wood = p.wood_slots
++        if view.stock.wood < p.surplus then wood = math.max(wood, #rm.lists.wood) end
+     end
+     if view.time % 60000 < 1000 then
+         print(string.format("classic_lua labor.jobs patches=%d fields=%d hunt=%d wood=%d boats=%d",

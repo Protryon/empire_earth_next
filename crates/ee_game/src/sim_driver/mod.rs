@@ -18,13 +18,15 @@
 
 pub mod combat_sweep;
 pub mod digest;
+mod draw_trace;
 pub mod driver;
 pub mod dump;
 pub mod editor;
-pub mod fault;
+pub use ee_game_platform::fault;
 pub mod ffi;
 pub mod finite;
 pub mod host;
+pub(crate) mod input_tape;
 pub mod lobby;
 pub mod options;
 pub mod report;
@@ -36,6 +38,9 @@ pub mod sim_host;
 pub mod sim_ops;
 /// cbindgen:ignore
 pub mod stdio;
+mod unit_sweep;
 
 #[cfg(test)]
 mod tests;
+
+mod path_trace;

@@ -234,8 +234,6 @@ fn covers_by_kind_in_the_originals_order() {
 
 #[test]
 fn the_world_steps_by_kind() {
-    use EeAreaEffectOp::*;
-    let t = template(1);
     assert!(affects_cloak(&effect(8)));
     assert!(!affects_cloak(&effect(1)));
     assert!(!affects_cloak(&effect(5)));
@@ -243,25 +241,11 @@ fn the_world_steps_by_kind() {
     assert!(!camouflage_active(true, 0x8000_0001, false));
     assert!(!camouflage_active(false, 0, false));
     assert!(camouflage_active(false, 1, true));
-    // healing: level 3 per second of 2000 ms = 6, capped at the maximum, at least 1
-    let mut h = Host::default().answer(TargetHitPoints, true, 50, 0.0).answer(TargetMaxHitPoints, true, 100, 0.0);
-    tick(&mut h, &effect(1), &t, 2000.0);
-    assert_eq!(h.ops(), [TargetHitPoints, InCinematic, TargetMaxHitPoints, TargetSetHitPoints]);
-    assert_eq!(h.log[3].a, 56);
-    let mut h = Host::default().answer(TargetHitPoints, true, 98, 0.0).answer(TargetMaxHitPoints, true, 100, 0.0);
-    tick(&mut h, &effect(1), &t, 100.0);
-    assert_eq!(h.log[3].a, 99, "at least 1");
-    tick(&mut h, &effect(1), &t, 9000.0);
-    assert_eq!(h.log[7].a, 100);
-    let mut h = Host::default().answer(TargetHitPoints, true, 0, 0.0);
-    tick(&mut h, &effect(1), &t, 2000.0);
-    assert_eq!(h.ops(), [TargetHitPoints]);
-    let mut h = Host::default().answer(TargetHitPoints, true, 5, 0.0).answer(InCinematic, true, 0, 0.0);
-    tick(&mut h, &effect(1), &t, 2000.0);
-    assert_eq!(h.ops(), [TargetHitPoints, InCinematic]);
-    let mut h = Host::default();
-    tick(&mut h, &effect(2), &t, 2000.0);
-    assert!(h.log.is_empty());
+    assert_eq!(healed_points((50, 100), false, 3, 2000.0), Some(56));
+    assert_eq!(healed_points((98, 100), false, 3, 100.0), Some(99));
+    assert_eq!(healed_points((98, 100), false, 3, 9000.0), Some(100));
+    assert_eq!(healed_points((0, 100), false, 3, 2000.0), None);
+    assert_eq!(healed_points((5, 100), true, 3, 2000.0), None);
 }
 
 #[test]
@@ -327,7 +311,7 @@ fn clearing_generated_effects_leaves_incoming_effects_in_order() {
     use UnitEffectList::{Affecting, Generated};
     fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<EeAreaEffectList>();
-    assert_send_sync::<EeAreaEffectManagerFields>();
+    assert_send_sync::<EeAreaEffectTemplateList>();
     let mut unit = crate::world::unit_fields::EeUnitsComplexUnitFields::default();
     let first = AreaEffectHandle::from_raw(41).unwrap();
     let second = AreaEffectHandle::from_raw(51).unwrap();

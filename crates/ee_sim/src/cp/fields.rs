@@ -1,15 +1,11 @@
-//! The computer player's plain members as a Rust record the C++ class derives from
-//! (`class EEComputerPlayer : public EEPlayer, public EeCpFields`, ee/EEComputerPlayer.h): the tuning values
-//! `Init` takes from the behaviour table, the timers and the flags, every one `Load` and `Save` read and write. The
-//! fields keep their C++ names, types and order (the original's offsets in the comments), so every reader is
-//! unchanged. The containers, the managers' pointers and the engines' states stay C++ members.
+//! Computer player tuning, timers, flags and owned lists.
+//! Save files and the CPEV capture each encode their own sequence of fields.
 
 #![allow(non_snake_case)]
 
 use super::lists::EeCpLists;
 
 /// `EEComputerPlayer`'s plain members, `mLBD4` (+0xbd4) to `mAttackStarted` (+0xf56), in the class's order.
-#[repr(C)]
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeCpFields {
     /// (unsigned: Load)
@@ -303,16 +299,13 @@ pub struct EeCpFields {
     pub mReplaceOnLoad: bool,
     pub mRegroupPending: bool,
     pub mAttackStarted: bool,
-    /// new (the AI Thread cluster, round 2): the lists (`cp::lists::EeCpLists`: the resource centres, the favourite
-    /// types' history, the units to kill, the danger zones), made after `Init`; after the original's members, so the
-    /// record's digests (CPEV: up to `mAttackStarted`) and its saved fields are as they were. Pointer-sized, null
-    /// when none: the zeroed allocation (`ee_cp_pl_alloc`) is `None`.
+    /// Runtime lists are initialized separately and excluded from the CPEV fields hash.
     pub mLists: Option<Box<EeCpLists>>,
 }
 
 impl EeCpFields {
     /// Loading updates tuning and history in a detached snapshot. The host
-    /// restores centres on the live player and keeps their addresses stable.
+    /// restores centres on the live player and keeps their handles.
     pub(super) fn apply_load(&mut self, mut loaded: Self) {
         if let (Some(live), Some(saved)) = (&mut self.mLists, &mut loaded.mLists) {
             live.history = std::mem::take(&mut saved.history);

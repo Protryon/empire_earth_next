@@ -1,0 +1,24 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -763,6 +763,21 @@
+     if #run > 0 then
+         local hx, hy, ships = inland(memory, view.town_x, view.town_y)
+         if not hx then return end
++        if ships then
++            local chosen = {}
++            for _, id in ipairs(run) do chosen[id] = true end
++            local extra = 0
++            for _, id in ipairs(ai.units{category="citizen", near={view.town_x,view.town_y,8}}) do
++                if not chosen[id] then
++                    local u = ai.unit(id)
++                    if u and not u.inside and u.action == "idle" and exposed(u, ships) then
++                        run[#run + 1] = id
++                        extra = extra + 1
++                    end
++                end
++            end
++            if extra > 0 then print(string.format("classic_lua flee.stranded n=%d", extra)) end
++        end
+         R.add_idle_batch(rm, run)
+         retreat(memory, run, hx, hy, view.time)
+         print(string.format("classic_lua flee n=%d zones=%d", #run, #rm.danger))

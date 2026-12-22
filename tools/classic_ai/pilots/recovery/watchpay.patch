@@ -1,0 +1,14 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -628,11 +628,7 @@
+     local fits = replenish + 1000 <= wait
+     print(string.format("classic_lua guard.income class=%s limit=%s wait=%d fill=%d fits=%d army=%d",
+         class, slow, wait, replenish, fits and 1 or 0, view.army_count))
+-    if fits then
+-        memory.last_guard = view.time
+-        return true
+-    end
+     return false
+ end
+
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the

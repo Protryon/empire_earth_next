@@ -41,18 +41,12 @@ import sst        # noqa: E402
 import validate   # noqa: E402
 
 
-def texture_map(srcs):
-    """{model name ("models\\air_catalina_11"): texture name ("textures\\air_catalina_11t")} from dbgraphics (the
-    texture the game draws a unit's model with; the model's own texture names are not read)."""
+def texture_map():
+    """{model name ("models\\air_catalina_11"): texture name ("textures\\air_catalina_11t")} from data/db's dbgraphics
+    (the texture the game draws a unit's model with; the model's own texture names are not read)."""
     sys.path.append(str(ROOT / 'tools' / 'eedata'))
-    import json
-    import tables
     import textio
-    src = sources.resolve(srcs, 'db\\dbgraphics.dat')
-    if src is None:
-        return {}
-    spec = json.loads((ROOT / 'tools' / 'eedata' / 'specs.json').read_text(encoding='utf-8'))
-    text = tables.export('dbgraphics', src.read('db\\dbgraphics.dat'), spec).decode('utf-8')
+    text = (ROOT / 'data' / 'db' / 'dbgraphics.csv').read_text(encoding='utf-8')
     _, header, rows, _ = textio.parse_csv(text)
     col = {c: k for k, c in enumerate(header)}
     out = {}
@@ -290,7 +284,7 @@ def cmd_export(a, out=None):
     out = pathlib.Path(out or a.out)
     (out / 'Models').mkdir(parents=True, exist_ok=True)
     (out / 'Textures').mkdir(parents=True, exist_ok=True)
-    texmap = texture_map(srcs)
+    texmap = texture_map()
     models = resolved_names(srcs, 'models\\', ['.cem'])
     textures = resolved_names(srcs, 'textures\\', ['.tga', '.sst'])
     want = {n.lower() for n in getattr(a, 'names', None) or []}

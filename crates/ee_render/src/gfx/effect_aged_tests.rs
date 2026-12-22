@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::effect_state::{EffectFile, EE_GFX_EFFECT_KIND_WATER_SPLASH};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::{Ge3DPoint, GeVector};
@@ -24,11 +25,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.queue_result
     }
     fn queue(&mut self, index: u32) {
@@ -48,7 +49,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -76,8 +76,7 @@ fn facts() -> EeGfxGraphicFacts {
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
     let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
     x.camera.m[0][0] = 2.0;
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
 
@@ -239,10 +238,13 @@ fn both_save_and_load_their_age_ignoring_the_base_and_the_media() {
         let mut r = EeGfxEffectRecord::new(kind);
         r.aged.age = 0.625;
         let mut m = Mem::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, 0, 0, &mut h), 0);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
         assert_eq!(m.0, [0.625f32.to_bits()]);
         let mut back = EeGfxEffectRecord::new(kind);
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0, 0), 0, 0, &mut h), 0);
+        assert_eq!(
+            effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0, 0), SaveVersion::default(), &mut h),
+            0
+        );
         assert_eq!((back.aged.age, h.calls.len()), (0.625, 1));
     }
 }

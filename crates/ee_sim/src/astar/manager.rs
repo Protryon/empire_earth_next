@@ -8,26 +8,26 @@
 //! questions in its order (the host may answer from the live objects), `long` as `i32`, the float rectangle's
 //! sides truncated as the C++'s `(long)` casts.
 
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 
 /// `EEGetSquareRingTiles(x, y, radius)`: the row at `y + radius` from the left, then the sides from `y + radius - 1`
 /// down (the left tile, then the right one), then the row at `y - radius` from the left.
-pub fn square_ring(x: i32, y: i32, radius: i32) -> Vec<EePoint> {
+pub fn square_ring(x: i32, y: i32, radius: i32) -> Vec<TilePoint> {
     let side = radius.wrapping_mul(2).wrapping_add(1);
     let inner = radius.wrapping_mul(2).wrapping_sub(1);
     let left = x.wrapping_sub(radius);
     let mut out = Vec::with_capacity((inner.wrapping_add(side).max(0) as usize) * 2);
     for i in 0..side {
-        out.push(EePoint { x: i.wrapping_add(left), y: y.wrapping_add(radius) });
+        out.push(TilePoint { x: i.wrapping_add(left), y: y.wrapping_add(radius) });
     }
     let mut row = y.wrapping_sub(1).wrapping_add(radius);
     for _ in 0..inner.max(0) {
-        out.push(EePoint { x: left, y: row });
-        out.push(EePoint { x: x.wrapping_add(radius), y: row });
+        out.push(TilePoint { x: left, y: row });
+        out.push(TilePoint { x: x.wrapping_add(radius), y: row });
         row = row.wrapping_sub(1);
     }
     for i in 0..side {
-        out.push(EePoint { x: left.wrapping_add(i), y: y.wrapping_sub(radius) });
+        out.push(TilePoint { x: left.wrapping_add(i), y: y.wrapping_sub(radius) });
     }
     out
 }
@@ -45,7 +45,7 @@ pub fn tiles_next_to(
     flags: &[bool],
     flags_width: i32,
     continent: &mut dyn FnMut(i32, i32) -> u16,
-    out: &mut Vec<EePoint>,
+    out: &mut Vec<TilePoint>,
 ) -> bool {
     out.clear();
     let own = continent(x, y);
@@ -177,8 +177,8 @@ pub fn scenario_area_plan(areas: &[EeScenarioArea]) -> Vec<EeScenarioAreaPlan> {
 mod tests {
     use super::*;
 
-    fn pt(x: i32, y: i32) -> EePoint {
-        EePoint { x, y }
+    fn pt(x: i32, y: i32) -> TilePoint {
+        TilePoint { x, y }
     }
 
     #[test]

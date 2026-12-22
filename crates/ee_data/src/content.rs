@@ -12,8 +12,8 @@ use crate::msg::{At, Part};
 use crate::node::{present, Bytes, Kind, Node};
 use crate::spec::{find_table, table, Container, Field, Ref, Table, Type};
 use crate::text::{
-    self, elems, number, parse_csv_shared, parse_int, parse_yaml_shared, scalar_text, text_value, text_value_into,
-    Failure, Getter, Res,
+    self, elems, number, parse_csv, parse_int, parse_yaml_shared, scalar_text, text_value, text_value_into, Failure,
+    Getter, Res,
 };
 use crate::{fail, generated::specs_gen::FORMAT_VERSION};
 use std::collections::{BTreeMap, HashMap};
@@ -66,11 +66,11 @@ struct Doc {
     rows: Vec<Placed>,
 }
 
-/// The ids of a table: id -> key, and which keys are listed (one shared copy of each id).
+/// The ids of a table: id -> key, and which keys are listed (both maps share the parsed scalar).
 #[derive(Default)]
 pub struct Index {
-    pub keys: HashMap<Rc<[u8]>, i64>,
-    pub ids: BTreeMap<i64, Rc<[u8]>>,
+    pub keys: HashMap<Bytes, i64>,
+    pub ids: BTreeMap<i64, Bytes>,
 }
 
 /// A built row: its record is `recs[rec..rec + size]` of the table's record buffer (one buffer for every row).
@@ -92,11 +92,25 @@ fn put32(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
 
+/// The most rows a table's text may leave out (its row count, or a row number, past the rows it lists). Each one takes
+/// a whole record and nothing in the text, so a short text could ask for gigabytes. The game's own tables leave out up
+/// to about 3,700 (dbtechtree); a row that is listed does not count.
+const MAX_UNLISTED: i64 = 1 << 16;
+
 fn new_record(bytes: Option<&'static [u8]>, size: usize) -> Vec<u8> {
     match bytes {
         Some(b) => b.to_vec(),
         None => vec![0; size],
     }
+}
+
+/// Room for `more` bytes, or the table's failure (`Content::row_slots`' words): the size follows the row count the
+/// text claims.
+fn reserve(buffer: &mut Vec<u8>, more: usize, table: &str) -> Res<()> {
+    if buffer.try_reserve(more).is_err() {
+        fail!(table, ": bad allocation");
+    }
+    Ok(())
 }
 
 /// A new record (the base bytes, or zeros) appended to `recs` -> its offset there.
@@ -110,7 +124,7 @@ fn push_record(recs: &mut Vec<u8>, bytes: Option<&'static [u8]>, size: usize) ->
 }
 
 /// "A|B[n]" -> A, B, n (B empty for "A[n]"; n 0 for a single string).
-fn lead_spec(spec: &str) -> (&str, &str, usize) {
+pub fn lead_spec(spec: &str) -> (&str, &str, usize) {
     let bar = spec.find('|');
     let br = spec.find('[');
     let n = match br {
@@ -212,7 +226,7 @@ fn csv_columns(t: &Table) -> Vec<Vec<u8>> {
 }
 
 /// A CSV column name -> base and indices ("mDamage[3]" -> mDamage, {3}).
-fn split_column(c: &[u8]) -> Option<(Vec<u8>, Vec<usize>)> {
+fn split_column(c: &[u8]) -> Option<(&[u8], Vec<usize>)> {
     let first = c.iter().position(|&x| x == b'[');
     let base = &c[..first.unwrap_or(c.len())];
     if base.is_empty() || base.contains(&b']') {
@@ -241,15 +255,15 @@ fn split_column(c: &[u8]) -> Option<(Vec<u8>, Vec<usize>)> {
         idx.push(v.min(u32::MAX as u64) as usize);
         b = if e + 1 < c.len() { Some(e + 1) } else { None };
     }
-    Some((base.to_vec(), idx))
+    Some((base, idx))
 }
 
 /// A header column the table has: one of `known` (csv_columns), or the trailing list's `name[k]`.
-fn known_column(t: &Table, known: &[Vec<u8>], c: &[u8]) -> Option<(Vec<u8>, Vec<usize>)> {
+fn known_column(t: &Table, known: &[Vec<u8>], c: &Bytes) -> Option<(Bytes, Vec<usize>)> {
     let split = split_column(c)?;
     let listed = t.list_name.is_some_and(|l| split.0 == l.as_bytes() && split.1.len() == 1);
-    if listed || known.iter().any(|k| k.as_slice() == c) {
-        Some(split)
+    if listed || known.iter().any(|k| k == c) {
+        Some((c.slice(..split.0.len()), split.1))
     } else {
         None
     }
@@ -258,7 +272,7 @@ fn known_column(t: &Table, known: &[Vec<u8>], c: &[u8]) -> Option<(Vec<u8>, Vec<
 /// The CSV rows -> the records list: each row the same mapping the YAML side gives (arrays as lists with null gaps;
 /// an empty cell is no value), its keys in the order of their first column. `bases` and `idx`: each column's key
 /// and indices.
-fn csv_records(bases: &[Bytes], idx: &[Vec<usize>], rows: &[Vec<Bytes>], lines: &[i64]) -> Node {
+fn csv_records(bases: &[Bytes], idx: &[Vec<usize>], rows: Vec<Vec<Bytes>>, lines: &[i64]) -> Node {
     // each column's key slot: the keys in the order of their first column
     let mut keys: Vec<Bytes> = Vec::new();
     let slot_of: Vec<usize> = bases
@@ -274,10 +288,10 @@ fn csv_records(bases: &[Bytes], idx: &[Vec<usize>], rows: &[Vec<Bytes>], lines: 
     let mut list = Node::collection(Kind::List, 0);
     list.items.reserve_exact(rows.len());
     let mut slots: Vec<Node> = Vec::new();
-    for (cells, &line) in rows.iter().zip(lines) {
+    for (cells, &line) in rows.into_iter().zip(lines) {
         slots.clear();
         slots.resize_with(keys.len(), Node::default);
-        for (c, cell) in cells.iter().enumerate() {
+        for (c, cell) in cells.into_iter().enumerate() {
             if cell.is_empty() {
                 continue;
             }
@@ -290,18 +304,18 @@ fn csv_records(bases: &[Bytes], idx: &[Vec<usize>], rows: &[Vec<Bytes>], lines: 
                 }
                 slot = &mut slot.items[i];
             }
-            *slot = Node::scalar(cell.clone(), true, line);
+            *slot = Node::scalar(cell, true, line);
         }
-        let present = slots.iter().filter(|n| n.kind != Kind::Null).count();
+        // Adjacent records often have the same populated columns. Share their
+        // key array only when the entire ordered set matches.
+        let present = slots.iter().zip(&keys).filter_map(|(n, k)| (n.kind != Kind::Null).then_some(k));
         let mut m = Node::collection(Kind::Map, line);
-        m.keys.reserve_exact(present);
-        m.items.reserve_exact(present);
-        for (k, n) in keys.iter().zip(slots.drain(..)) {
-            if n.kind != Kind::Null {
-                m.keys.push(k.clone());
-                m.items.push(n);
-            }
-        }
+        m.keys = match list.items.last() {
+            Some(prev) if prev.keys.iter().eq(present.clone()) => prev.keys.clone(),
+            _ => present.cloned().collect(),
+        };
+        m.items.reserve_exact(m.keys.len());
+        m.items.extend(slots.drain(..).filter(|n| n.kind != Kind::Null));
         list.items.push(m);
     }
     list
@@ -374,25 +388,24 @@ fn head_int<W: Part + ?Sized>(v: &Node, what: &str, where_: &W) -> Res<i64> {
 
 /// A mapping's "records" value taken out of it (the document is not needed after its head is read).
 fn take_records(doc: &mut Node) -> Option<Node> {
-    let i = doc.keys.iter().position(|k| *k == b"records")?;
+    let i = doc.keys.iter().position(|k| k.as_ref() == b"records")?;
     Some(std::mem::take(&mut doc.items[i]))
 }
 
 fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
     let name = t.name;
-    let src: Rc<[u8]> = Rc::from(text_bytes);
     let mut head: [Option<Node>; 3] = [None, None, None];
     const HEAD: [&[u8]; 3] = [b"eedata", b"format", b"rows"];
     let mut csv_lines: Vec<i64> = Vec::new();
     let mut doc = Node::default();
     let mut csv_list = Node::collection(Kind::List, 0);
     if t.yaml {
-        doc = parse_yaml_shared(&src)?;
+        doc = parse_yaml_shared(&Bytes::from(text_bytes))?;
         if doc.kind != Kind::Map {
             fail!(name, ": the document is not a mapping");
         }
-        for k in &doc.keys {
-            let ok = *k == b"records" || *k == b"epochs" || HEAD.iter().any(|h| k == h);
+        for k in doc.keys.iter() {
+            let ok = matches!(k.as_ref(), b"records" | b"epochs") || HEAD.contains(&k.as_ref());
             if !ok {
                 fail!(name, ": unknown top-level key ", k);
             }
@@ -401,7 +414,9 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
             head[i] = doc.find(HEAD[i]).cloned();
         }
     } else {
-        let csv = parse_csv_shared(&src)?;
+        let csv = parse_csv(&text_bytes)?;
+        // Rows own the decoded buffer. Release the raw file before expanding them into nodes.
+        drop(text_bytes);
         for key in csv.directives.keys() {
             if !HEAD.iter().any(|h| key == h) {
                 fail!(name, ": unknown directive ", key);
@@ -419,10 +434,21 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
             let Some((b, i)) = known_column(t, &known, c) else {
                 fail!(name, ": unknown column ", c);
             };
-            bases.push(Bytes::from(b));
+            bases.push(b);
             idx.push(i);
         }
-        csv_list = csv_records(&bases, &idx, &csv.rows, &csv.row_lines);
+        // The trailing list may have any number of columns, but a list with a gap is no list (`build_list`): an
+        // element past the header's own column count has one, and is refused before the gap is built.
+        for (column, (base, path)) in bases.iter().zip(&idx).enumerate() {
+            let past = path.first().is_some_and(|&k| k >= csv.header.len());
+            if past
+                && t.list_name.is_some_and(|l| base == l.as_bytes())
+                && csv.rows.iter().any(|cells| !cells[column].is_empty())
+            {
+                fail!(name, ": column ", &csv.header[column], ": the list has a gap before it");
+            }
+        }
+        csv_list = csv_records(&bases, &idx, csv.rows, &csv.row_lines);
         csv_lines = csv.row_lines;
     }
     if let Some(h) = &head[0] {
@@ -440,8 +466,8 @@ fn parse_doc(t: &Table, text_bytes: Vec<u8>) -> Res<Doc> {
         if present(head[2].as_ref()) { head_int(head[2].as_ref().unwrap(), "rows", name.as_bytes())? } else { 0 };
     if t.container == Container::Techtree || t.container == Container::Epochs {
         // placed together with the other text (get_layout)
-        for k in &doc.keys {
-            if *k == b"epochs" || *k == b"rows" {
+        for k in doc.keys.iter() {
+            if matches!(k.as_ref(), b"epochs" | b"rows") {
                 fail!(name, ": unknown top-level key ", k);
             }
         }
@@ -646,9 +672,8 @@ impl Content {
                     fail!(where_, ": id '", id, "' does not match row ", key, " ('", rn.name, "')");
                 }
             }
-            let shared: Rc<[u8]> = Rc::from(&id[..]);
-            idx.keys.insert(shared.clone(), key);
-            idx.ids.insert(key, shared);
+            idx.keys.insert(id.clone(), key);
+            idx.ids.insert(key, id.clone());
         }
         let rc = Rc::new(idx);
         self.indexes.insert(t.name, rc.clone());
@@ -662,14 +687,19 @@ impl Content {
             fail!(where_, ": ", field, ": a list where a reference belongs");
         }
         let target = table(r.table);
-        if r.never && v.text == b"never" {
+        if r.never && v.text.as_ref() == b"never" {
             return Ok(self.get_index(target)?.keys.len() as u32); // the target's count: no row
         }
+        if r.from_one && v.text.as_ref() == b"none" {
+            return Ok(0);
+        }
+        let first = i64::from(r.from_one);
         if text::is_id(&v.text) {
             let idx = self.get_index(target)?;
             let Some(&key) = idx.keys.get(&v.text[..]) else {
                 fail!(where_, ": ", field, ": '", &v.text, "' is not an id of ", r.table);
             };
+            let key = key + first;
             let (lo, hi) = int_limits(ty);
             if key < lo || key > hi {
                 fail!(where_, ": ", field, ": '", &v.text, "' is key ", key, ", out of range");
@@ -679,7 +709,7 @@ impl Content {
         let n = parse_int(&v.text, ty).map_err(|e| Failure::new(msg!(where_, ": ", field, ": ", &e.text)))?;
         let none = r.none.iter().any(|&x| x as i64 == n);
         let idx = self.get_index(target)?;
-        if !none && (-2147483648..=2147483647).contains(&n) && idx.ids.contains_key(&n) {
+        if !none && (-2147483648..=2147483647).contains(&n) && idx.ids.contains_key(&(n - first)) {
             fail!(where_, ": ", field, ": ", &v.text, " names a row of ", r.table, ": write its id");
         }
         Ok(n as u32)
@@ -715,14 +745,18 @@ impl Content {
         }
         let mut map: HashMap<Vec<u8>, i64> = HashMap::new();
         if let Some(text) = (self.read)("civbuilder") {
-            let d = parse_yaml_shared(&Rc::from(text))?;
+            let d = parse_yaml_shared(&Bytes::from(text))?;
             if let Some(list) = d.find(b"attributes").filter(|l| l.kind == Kind::List) {
                 for a in &list.items {
                     let id = a.find(b"id").filter(|i| present(Some(i)) && i.kind == Kind::Scalar);
                     let level = a.find(b"level");
                     if let (Some(id), Some(level)) = (id, level) {
                         if present(Some(level)) {
-                            let n = text::node_int(Some(level), &At { what: "civbuilder", line: a.line }, "level")?;
+                            let where_ = At { what: "civbuilder", line: a.line };
+                            let n = text::node_int(Some(level), &where_, "level")?;
+                            if n < 1 {
+                                fail!(where_, ": level must be at least 1");
+                            }
                             map.insert(id.text.to_vec(), n);
                         }
                     }
@@ -752,8 +786,8 @@ impl Content {
             if x.kind != Kind::Map {
                 fail!(w, ": ", key, ": a level is a mapping (attribute, value, bonus)");
             }
-            for k in &x.keys {
-                if *k != b"attribute" && *k != b"level" && *k != b"value" && *k != b"bonus" {
+            for k in x.keys.iter() {
+                if !matches!(k.as_ref(), b"attribute" | b"level" | b"value" | b"bonus") {
                     fail!(w, ": ", key, ": unknown key '", k, "'");
                 }
             }
@@ -922,7 +956,7 @@ impl Content {
         let f = t.find_field(t.epoch_flags.expect("flags")).expect("the field is in the record");
         let key = t.epoch_key.expect("the epoch key");
         let layout = self.get_layout()?;
-        let self_ref = Ref { field: key, table: t.name, none: &[], never: false };
+        let self_ref = Ref { field: key, table: t.name, none: &[], never: false, from_one: false };
         for k in 0..layout.blocks.len().min(f.count as usize) {
             let v = layout.epoch(k).find(key.as_bytes());
             let where_ = At { what: "epochs", line: layout.blocks[k].line };
@@ -965,9 +999,16 @@ impl Content {
     }
 
     /// Row storage for n rows, or a failure as the C++ vector's allocation failure (`Run` reports it the same way).
-    fn row_slots(name: &str, n: i64) -> Res<Vec<Row>> {
+    /// Past `MAX_ROWS` it fails without asking: macOS and Linux overcommit, so a reservation of billions of rows
+    /// succeeds there and the process is killed when the rows are written, where Windows refuses it. The limit makes
+    /// every platform refuse the same tables. `unlisted` is how many more rows of the table the text may leave out
+    /// ([`MAX_UNLISTED`]); this list's come off it.
+    fn row_slots(name: &str, n: i64, listed: usize, unlisted: &mut i64) -> Res<Vec<Row>> {
+        /// 16,777,216 rows, thousands of times any real table: a count past it is a typo or a broken file.
+        const MAX_ROWS: i64 = 1 << 24;
         let mut rows: Vec<Row> = Vec::new();
-        if n < 0 || rows.try_reserve_exact(n as usize).is_err() {
+        *unlisted -= n - listed as i64;
+        if *unlisted < 0 || !(0..=MAX_ROWS).contains(&n) || rows.try_reserve_exact(n as usize).is_err() {
             fail!(name, ": bad allocation");
         }
         rows.resize_with(n as usize, Row::default);
@@ -991,11 +1032,12 @@ impl Content {
             let the_id = t.find_field("mID").expect("mID");
             let layout = self.get_layout()?;
             let mut recs: Vec<u8> = Vec::new();
+            let mut unlisted = MAX_UNLISTED;
             for (k, b) in layout.blocks.iter().enumerate() {
                 let k64 = k as i64;
                 let at = Placed { pos: k64, list: layout.epochs.clone(), at: k, line: b.line };
                 recs.clear();
-                let _ = recs.try_reserve(t.record.size as usize * (b.nodes.len() + 1));
+                reserve(&mut recs, t.record.size as usize * (b.nodes.len() + 1), t.name)?;
                 let ep = self.build_row(te, &at, false, &EPOCH_KEYS, &mut recs)?;
                 for dv in te.derived {
                     if !present(layout.epoch(k).find(dv.field.as_bytes())) {
@@ -1007,7 +1049,7 @@ impl Content {
                 for p in &b.nodes {
                     n = n.max(p.pos + 1);
                 }
-                let mut rows = Content::row_slots(t.name, n)?;
+                let mut rows = Content::row_slots(t.name, n, b.nodes.len(), &mut unlisted)?;
                 for p in &b.nodes {
                     let r = self.build_row(t, p, false, &NODE_KEYS, &mut recs)?;
                     if !present(p.map().find(b"mID")) {
@@ -1015,7 +1057,7 @@ impl Content {
                     }
                     rows[p.pos as usize] = r;
                 }
-                let _ = out.try_reserve(8 + (rows.len() + 1) * (t.record.size as usize + 8));
+                reserve(&mut out, 8 + (rows.len() + 1) * (t.record.size as usize + 8), t.name)?;
                 put32(&mut out, rows.len() as u32);
                 Content::write_record(&ep, &hole, &recs, &mut out);
                 Content::write_list(&ep, &mut out);
@@ -1032,10 +1074,10 @@ impl Content {
             for p in &d.rows {
                 n = n.max(p.pos + 1);
             }
-            let mut rows = Content::row_slots(t.name, n)?;
+            let mut rows = Content::row_slots(t.name, n, d.rows.len(), &mut { MAX_UNLISTED })?;
             let mut listed = vec![false; n as usize];
             let mut recs: Vec<u8> = Vec::new();
-            let _ = recs.try_reserve(t.record.size as usize * d.rows.len());
+            reserve(&mut recs, t.record.size as usize * d.rows.len(), t.name)?;
             for p in &d.rows {
                 rows[p.pos as usize] = self.build_row(t, p, true, &[], &mut recs)?;
                 listed[p.pos as usize] = true;
@@ -1043,7 +1085,7 @@ impl Content {
             if t.epoch_flags.is_some() {
                 self.epoch_flags(t, &rows, &listed, &mut recs)?;
             }
-            let _ = out.try_reserve(4 + rows.len() * t.record.size as usize);
+            reserve(&mut out, 4 + rows.len() * t.record.size as usize, t.name)?;
             if t.container == Container::Count || t.container == Container::Lead {
                 put32(&mut out, rows.len() as u32);
             }
@@ -1066,7 +1108,15 @@ impl Content {
     /// None when the reader has no such text; the rules overrides are applied (EE-SIM --set).
     pub fn document(&mut self, name: &str) -> Res<Option<Node>> {
         let Some(text) = (self.read)(name) else { return Ok(None) };
-        let mut doc = parse_yaml_shared(&Rc::from(text)).map_err(|e| Failure::new(msg!(name, " ", &e.text)))?;
+        let mut doc = Self::parse_document(name, Bytes::from(text))?;
+        crate::rules::apply_overrides(name, &mut doc);
+        Ok(Some(doc))
+    }
+
+    /// Parse and validate a supplied document without consulting the
+    /// loading host's command-line overrides.
+    pub(crate) fn parse_document(name: &str, bytes: Bytes) -> Res<Node> {
+        let doc = parse_yaml_shared(&bytes).map_err(|e| Failure::new(msg!(name, " ", &e.text)))?;
         if doc.kind != Kind::Map {
             fail!(name, ": the document is not a mapping");
         }
@@ -1082,8 +1132,7 @@ impl Content {
                 fail!(name, ": format ", shown, ", the game reads format ", FORMAT_VERSION);
             }
         }
-        crate::rules::apply_overrides(name, &mut doc);
-        Ok(Some(doc))
+        Ok(doc)
     }
 
     /// The key of the row of a table that the node names (its row position; dbtechtree and epochs: the tech id).
@@ -1254,9 +1303,27 @@ mod tests {
 
     #[test]
     fn huge_row_counts_fail_as_allocation_failures() {
-        let text = "#rows 4294967295\nrow,id\n";
-        let mut c = content_of(&[("dbworld", text)]);
-        assert!(err_text(c.compile(table("dbworld"))).contains("bad allocation"));
+        // refused on every platform, not only where the allocation fails (one past the limit too)
+        for rows in ["4294967295", "16777217", "65537"] {
+            let text = format!("#rows {rows}\nrow,id\n");
+            let mut c = content_of(&[("dbworld", &text)]);
+            assert!(err_text(c.compile(table("dbworld"))).contains("bad allocation"), "{rows}");
+        }
+    }
+
+    #[test]
+    fn only_the_rows_left_out_are_limited() {
+        let compile = |text: &str| content_of(&[("dbworld", text)]).compile(table("dbworld"));
+        let size = table("dbworld").record.size as usize;
+        for (last, fits) in [(65_536, true), (65_537, false)] {
+            // 65,536 or 65,537 unlisted rows, then the one that is
+            let built = compile(&dbworld_csv(&format!("{last},far,1,0,0,0\n")));
+            assert_eq!(built.as_ref().map(Vec::len).ok(), fits.then_some(4 + (last + 1) * size), "{last}");
+        }
+        // more rows than that, listed
+        let rows: String = (1_000..71_000).map(|i| format!("{i},r{i},1,0,0,0\n")).collect();
+        let built = compile(&dbworld_csv(&rows)).map_err(|e| String::from_utf8_lossy(&e.text).into_owned());
+        assert_eq!(built.map(|b| b.len()), Ok(4 + 71_000 * size));
     }
 
     #[test]
@@ -1279,6 +1346,10 @@ mod tests {
         assert_eq!(c.count("dbworld").unwrap(), 2);
         let ids = c.ids("dbworld").unwrap();
         assert_eq!(&*ids.ids[&1], b"beta");
+        let doc = c.get_doc(table("dbworld")).unwrap();
+        let parsed = &doc.rows[1].map().find(b"id").unwrap().text;
+        assert_eq!(ids.ids[&1].as_ptr(), parsed.as_ptr());
+        assert_eq!(ids.keys.get_key_value(&b"beta"[..]).unwrap().0.as_ptr(), parsed.as_ptr());
         let id = Node::scalar(b"alpha".to_vec(), false, 1);
         assert_eq!(c.key_of("dbworld", Some(&id), b"w", "f").unwrap(), 0);
         let bad = Node::scalar(b"zeta".to_vec(), false, 1);
@@ -1306,6 +1377,29 @@ mod tests {
     }
 
     #[test]
+    fn a_list_column_far_past_the_others_is_refused() {
+        let t = table("dbtechtree");
+        let list = t.list_name.unwrap();
+        let head = format!("#eedata {}\n#format 3\nid,{list}[4294967295]\n", t.name);
+        let parse = |cell: &str| parse_doc(t, format!("{head}a,{cell}\n").into_bytes());
+        let e = parse("1").err().unwrap();
+        assert!(String::from_utf8_lossy(&e.text).contains("the list has a gap"), "{e:?}");
+        assert!(parse("").is_ok()); // an empty column is no element
+    }
+
+    #[test]
+    fn an_attribute_level_below_one_is_refused() {
+        let table_text =
+            "eedata: dbcivilization\nformat: 3\nrecords:\n  - id: x\n    levels:\n      - {attribute: a, value: 1}\n";
+        for level in ["0", "-1"] {
+            let civ = format!("attributes:\n  - id: a\n    level: {level}\n");
+            let mut c = content_of(&[("dbcivilization", table_text), ("civbuilder", &civ)]);
+            let e = err_text(c.compile(table("dbcivilization")));
+            assert!(e.contains("civbuilder line 2: level must be at least 1"), "{level}: {e}");
+        }
+    }
+
+    #[test]
     fn lead_specs() {
         assert_eq!(lead_spec("Name"), ("Name", "", 0));
         assert_eq!(lead_spec("Name[4]"), ("Name", "", 4));
@@ -1313,10 +1407,23 @@ mod tests {
     }
 
     #[test]
+    fn csv_rows_share_keys_only_for_matching_columns() {
+        let csv = parse_csv(b"a,b,c\n1,,2\n3,,4\n,5,6\n,,\n7,,8\n").unwrap();
+        let list = csv_records(&csv.header, &[vec![], vec![], vec![]], csv.rows, &csv.row_lines);
+        let rows = &list.items;
+        assert!(std::sync::Arc::ptr_eq(&rows[0].keys, &rows[1].keys));
+        assert_eq!(rows[1].find(b"c").unwrap().text.as_ref(), b"4");
+        assert!(rows[2].find(b"a").is_none());
+        assert_eq!(rows[2].find(b"b").unwrap().text.as_ref(), b"5");
+        assert!(rows[3].keys.is_empty());
+        assert_eq!(rows[4].find(b"a").unwrap().text.as_ref(), b"7");
+    }
+
+    #[test]
     fn column_names() {
-        assert_eq!(split_column(b"mDamage[3]").unwrap(), (b"mDamage".to_vec(), vec![3]));
-        assert_eq!(split_column(b"mPair[1][0]").unwrap(), (b"mPair".to_vec(), vec![1, 0]));
-        assert_eq!(split_column(b"plain").unwrap(), (b"plain".to_vec(), vec![]));
+        assert_eq!(split_column(b"mDamage[3]").unwrap(), (b"mDamage".as_slice(), vec![3]));
+        assert_eq!(split_column(b"mPair[1][0]").unwrap(), (b"mPair".as_slice(), vec![1, 0]));
+        assert_eq!(split_column(b"plain").unwrap(), (b"plain".as_slice(), vec![]));
         assert!(split_column(b"x[]").is_none());
         assert!(split_column(b"x[a]").is_none());
         assert!(split_column(b"[1]").is_none());

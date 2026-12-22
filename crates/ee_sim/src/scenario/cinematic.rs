@@ -1,182 +1,324 @@
-//! The manager's cinematics and dialog round trips (the scenario editor lane's round 3, from EEScenarioManager.cpp):
-//! `EndCinematic`, `StartCinematic`, `ExitCinematic`, the round's shown message, hidden messages and human test, the
-//! dropped messages, `ApplyPendingEffects`, `Prepare`'s and the destructor's media unload, `ReplaceUnit`; over the
-//! game calls run in the original order, outside manager borrows.
+//! Cinematic transitions and dialog presentation. Every game call runs outside manager borrows.
+use super::store::ScenarioManager;
+use crate::ids::{ScenarioElementId, ScenarioManagerId};
 use crate::scenario::ftol;
-use crate::scenario::round::{ManagerState, TRIGGER_INTERVAL};
-pub trait Cinematic: ManagerState {
+use crate::world::outputs::CinematicCue;
+
+/// Only the transition methods in this module can access the borrowed world.
+pub struct Transition<'a, 'view> {
+    world: &'a mut crate::World,
+    manager: ScenarioManagerId,
+    view: Option<crate::world::WorldView<'view>>,
+}
+
+impl<'a, 'view> Transition<'a, 'view> {
+    pub(super) fn new(
+        world: &'a mut crate::World,
+        manager: ScenarioManagerId,
+        view: Option<crate::world::WorldView<'view>>,
+    ) -> Self {
+        Self { world, manager, view }
+    }
+
+    fn manager(&mut self) -> &mut ScenarioManager {
+        self.world.scenario_mut().manager_mut(self.manager).expect("live cinematic manager")
+    }
+
+    /// A published slot can refer to a staged player. Require that its
+    /// allocation still belongs to this world before following group links.
+    pub(super) fn selection(&self, index: usize) -> Option<[Option<crate::ids::GroupId>; 2]> {
+        let player = match self.view {
+            Some(view) => self.world.player_by_handle(view.player_handle(index)?)?,
+            None => self.world.player(crate::ids::PlayerId::from_index(index)?)?,
+        };
+        Some([player.objects.mSelectedGroup, player.objects.mActiveGroup])
+    }
+
+    /// A last reference can run gameplay. Keep the original pair across
+    /// those callbacks but read the active membership only after release.
+    pub(super) fn copy_selection(
+        &mut self,
+        index: usize,
+        pending: &mut Option<crate::units::group_obj::SelectionCopy>,
+    ) -> Option<crate::units::FinalRelease> {
+        let mut copy = match pending.take() {
+            Some(copy) => copy,
+            None => {
+                let [selected, active] = self.selection(index)?;
+                crate::units::group_obj::SelectionCopy::prepare(self.world, selected?, active?)
+            }
+        };
+        let last = copy.advance(self.world)?;
+        *pending = Some(copy);
+        Some(last)
+    }
+
+    fn prepare_end(&mut self, request: EndRequest) -> Option<(f32, bool)> {
+        if let EndRequest::AfterDialogue(effect) = request {
+            // The display belongs to the published manager. The timed entry
+            // belongs to the manager selected by the calling round.
+            let idle = super::entry::current_manager_in(self.world)
+                .and_then(|id| self.world.scenario().manager(id))
+                .is_some_and(dialogue_idle);
+            if !idle {
+                super::manager_compose::set_timed_has_run(self.manager(), effect, false);
+                return None;
+            }
+        }
+        let f = &self.manager().fields;
+        Some((f.mTime - f.mCinematicStartTime, f.mIsEndingCinematic))
+    }
+
+    /// Uncaptured timed effects can rearm or request the first cue in the
+    /// selecting edit. Wait for that cue before shifting any timers.
+    pub(super) fn timed_end(mut self, effect: ScenarioElementId) -> Option<i32> {
+        let (elapsed, ending) = self.prepare_end(EndRequest::AfterDialogue(Some(effect)))?;
+        if !self.view?.in_cinematic() || ending {
+            return None;
+        }
+        let elapsed = ftol(elapsed);
+        self.world.cinematic_cue(CinematicCue::AudioLatency(100));
+        Some(elapsed)
+    }
+
+    fn delay_and_hide(&mut self, elapsed: i32) {
+        delay_timers(self.world.scenario_mut(), self.manager, elapsed.wrapping_add(LETTERBOX_MS));
+        self.world.cinematic_cue(CinematicCue::HideMessages);
+    }
+
+    fn letterbox(&mut self, enabled: bool) {
+        self.world.cinematic_cue(CinematicCue::Letterbox { enabled, duration_ms: LETTERBOX_MS as u32 });
+    }
+
+    fn finish_messages(&mut self, elapsed: i32) {
+        drop_messages(&mut self.manager().messages, true);
+        // A live publication can be a subset of the installed arena.
+        // Standalone sessions have no publication and use all occupied slots.
+        use crate::ids::PlayerId;
+        let slots = self.view.map_or(PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+        for slot in 0..slots {
+            let handle = match self.view {
+                Some(view) => view.player_handle(slot),
+                None => {
+                    PlayerId::from_index(slot).and_then(|id| self.world.player(id)).map(|player| player.as_handle())
+                }
+            };
+            if let Some(handle) = handle {
+                crate::units::player_rest::WonderChange::Delay(elapsed).update(self.world, handle);
+            }
+        }
+        self.manager().fields.mCinematicStartTime = 0.;
+        self.letterbox(false);
+    }
+}
+
+fn dialogue_idle(manager: &ScenarioManager) -> bool {
+    manager.fields.mShowingDialog.is_none() && manager.messages.items.is_empty()
+}
+
+/// A queued message blocks the same way as a visible one. Rearm the
+/// effect in its own manager, leaving this round's scan cursor alone.
+pub(super) fn end_offline_after_dialogue(
+    world: &mut crate::World,
+    manager: ScenarioManagerId,
+    effect: ScenarioElementId,
+    cinematic: bool,
+) {
+    let current = world.scenario_mut().manager_mut(manager).expect("checked manager");
+    if !dialogue_idle(current) {
+        super::manager_compose::set_timed_has_run(current, Some(effect), false);
+    } else if cinematic {
+        end_offline(world, manager);
+    }
+}
+
+enum EndRequest {
+    Immediate,
+    AfterDialogue(Option<ScenarioElementId>),
+}
+
+pub trait Cinematic {
+    fn transition<R>(&mut self, step: impl FnOnce(&mut Transition<'_, '_>) -> R, sim_world: &mut crate::World) -> R;
     fn in_cinematic(&mut self) -> bool;
     fn set_in_cinematic(&mut self, enabled: bool);
-    fn latency(&mut self, ms: u32);
-    fn trigger_count(&mut self) -> usize;
-    fn trigger(&mut self, index: usize) -> Option<crate::ids::ScenarioElementId>;
-    fn post_hide(&mut self);
-    fn message_count(&mut self) -> usize;
-    fn message_cinematic(&mut self, index: usize) -> bool;
-    fn message_erase(&mut self, index: usize);
     fn num_players(&mut self) -> u32;
-    fn delay_wonders(&mut self, index: u32, elapsed: i32);
-    fn letterbox_out(&mut self);
-    fn restore_camera(&mut self);
-    fn restore_game_speed(&mut self);
-    fn form_ui_state(&mut self, state: u32);
-    fn form_cursor_lock(&mut self, lock: bool);
-    fn mouse_pointer(&mut self, cursor: i32);
-    fn mouse_center(&mut self);
-    fn fade_in(&mut self);
-    fn stop_sounds(&mut self);
+    fn restore_camera(&mut self, sim_world: &mut crate::World);
+    fn restore_game_speed(&mut self, sim_world: &mut crate::World);
     fn save_game_speed(&mut self);
-    fn close_main_form(&mut self);
-    fn save_camera(&mut self);
-    fn unselect(&mut self, index: u32);
-    fn copy_selection(&mut self, index: u32);
-    fn letterbox_in(&mut self);
-    fn pending_count(&mut self) -> usize;
-    fn execute_pending(&mut self, index: usize);
-    fn object_count(&mut self) -> usize;
-    fn replace_object_unit(&mut self, index: usize, old: i32, new: i32);
-    fn message_voiced(&mut self, index: usize) -> bool;
-    fn post_dialog(&mut self, index: usize);
-    fn message_scroll(&mut self, index: usize) -> Option<i32>;
-    fn move_dialog(&mut self, index: usize, facing: bool);
+    fn save_camera(&mut self, sim_world: &mut crate::World);
+    fn unselect(&mut self, index: u32, sim_world: &mut crate::World);
+    fn copy_selection(&mut self, index: u32, sim_world: &mut crate::World);
 }
-pub trait Media: ManagerState {
-    fn media_count(&mut self) -> usize;
-    fn media_unload(&mut self, index: usize);
-    fn media_clear(&mut self);
-}
-const CINEMATIC_DELAY: i32 = 3000;
+/// Original duration shared by the trigger shift and the two visual transitions.
+/// The gameplay exit itself is consumed at the end of the requesting update.
+pub const LETTERBOX_MS: i32 = 3000;
 
 /// `EESMDropMessages`: the dialog messages of a cinematic (`cinematic`) or the others dropped, the last first.
-fn drop_messages<H: Cinematic>(h: &mut H, cinematic: bool) {
-    for j in (0..h.message_count()).rev() {
-        if h.message_cinematic(j) == cinematic {
-            h.message_erase(j);
+pub(super) fn drop_messages(messages: &mut super::elements::EeScenarioMessages, cinematic: bool) {
+    for i in (0..messages.items.len()).rev() {
+        if messages.items[i].mFields.mIsCinematic == cinematic {
+            messages.erase(i);
         }
     }
 }
+
+/// The queue and all affected triggers belong to one manager generation.
+/// Latency has been set, and the UI does not run until this edit finishes.
+pub(super) fn delay_timers(store: &mut super::store::ScenarioStore, mid: crate::ids::ScenarioManagerId, shift: i32) {
+    let manager = store.manager_mut(mid).expect("live manager");
+    manager.timed.end_cinematic(shift);
+    let triggers = manager.lists.list(super::lists::ScenarioElementKind::Triggers).clone();
+    for id in triggers {
+        let Some(trigger) = store.element_mut(id).and_then(|e| e.as_trigger_mut()) else { continue };
+        let f = &mut trigger.mFields;
+        if !f.mIsInCinematic && f.mConditionDuration > 0 {
+            f.mConditionStartTime = f.mConditionStartTime.wrapping_add(shift as u32);
+        }
+    }
+}
+
 /// `EEScenarioManager::EndCinematic`: the other timed effects and trigger timers delayed by the cinematic's length
 /// and 3 s, its unrun effects and dialog messages dropped, the wonder timers delayed and the camera StartCinematic
 /// saved restored.
-pub fn end_cinematic<H: Cinematic>(h: &mut H) {
-    let elapsed = h.fields(|f| f.mTime - f.mCinematicStartTime);
-    if !h.in_cinematic() || h.fields(|f| f.mIsEndingCinematic) {
+pub fn end_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
+    end(h, EndRequest::Immediate, sim_world);
+}
+
+pub(super) fn end_after_dialogue<H: Cinematic>(
+    h: &mut H,
+    effect: Option<ScenarioElementId>,
+    sim_world: &mut crate::World,
+) {
+    end(h, EndRequest::AfterDialogue(effect), sim_world);
+}
+
+fn end<H: Cinematic>(h: &mut H, request: EndRequest, sim_world: &mut crate::World) {
+    let Some((elapsed, ending)) = h.transition(|state| state.prepare_end(request), sim_world) else { return };
+    if !h.in_cinematic() || ending {
         return;
     }
-    h.latency(100);
-    let shift = ftol(elapsed).wrapping_add(CINEMATIC_DELAY);
-    h.queue(|q| q.end_cinematic(shift));
-    let triggers = h.trigger_count();
-    for t in 0..triggers {
-        if let Some(tid) = h.trigger(t) {
-            crate::scenario::store::with_trigger_mut(tid, |tr| {
-                let f = &mut tr.mFields;
-                if !f.mIsInCinematic && f.mConditionDuration > 0 {
-                    f.mConditionStartTime =
-                        f.mConditionStartTime.wrapping_add(ftol(elapsed) as u32).wrapping_add(CINEMATIC_DELAY as u32);
-                }
-            });
-        }
-    }
-    h.post_hide();
-    drop_messages(h, true);
-    let players = h.num_players();
-    for i in 0..players {
-        h.delay_wonders(i, ftol(elapsed));
-    }
-    h.fields(|f| f.mCinematicStartTime = 0.0);
-    h.letterbox_out();
-    h.fields(|f| f.mIsEndingCinematic = true);
-    h.restore_camera();
+    let elapsed = ftol(elapsed);
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(100)), sim_world);
+    finish_end(h, elapsed, sim_world);
 }
-/// `EEScenarioManager::ExitCinematic`: once the end's letterbox is gone, the game speed, the main game form and the
+
+pub(super) fn finish_end<H: Cinematic>(h: &mut H, elapsed: i32, sim_world: &mut crate::World) {
+    h.transition(|state| state.delay_and_hide(elapsed), sim_world);
+    h.transition(|state| state.finish_messages(elapsed), sim_world);
+    h.transition(|state| state.manager().fields.mIsEndingCinematic = true, sim_world);
+    h.restore_camera(sim_world);
+}
+/// A scripted departure can end a standalone cinematic. Delay the same
+/// timers and wonders as the live transition, then let the round exit.
+pub(super) fn end_offline(world: &mut crate::World, manager: ScenarioManagerId) {
+    let mut state = Transition::new(world, manager, None);
+    let Some((elapsed, false)) = state.prepare_end(EndRequest::Immediate) else { return };
+    let elapsed = ftol(elapsed);
+    state.world.cinematic_cue(CinematicCue::AudioLatency(100));
+    state.delay_and_hide(elapsed);
+    state.finish_messages(elapsed);
+    state.manager().fields.mIsEndingCinematic = true;
+    #[cfg(not(test))]
+    if state.manager().speed_before_cinematic.is_some() {
+        use crate::world::outputs::{MediaRequest, ScenarioCamera};
+        MediaRequest::scenario_camera(ScenarioCamera::Restore(manager)).queue(state.world);
+    }
+}
+
+/// Starting a cinematic can release the final references to selected
+/// units. The round resumes the manager edit only after those releases.
+#[cfg(not(test))]
+pub(super) fn enter_offline(world: &mut crate::World, id: ScenarioManagerId, previous: f32) {
+    use crate::world::outputs::{MediaRequest, ScenarioCamera};
+    world.standalone_cinematic = Some(id);
+    world.cinematic_cue(CinematicCue::AudioLatency(300));
+    let manager = world.scenario_mut().manager_mut(id).expect("checked manager");
+    manager.fields.mCinematicStartTime = manager.fields.mTime;
+    manager.speed_before_cinematic = Some(previous);
+    world.cinematic_cue(CinematicCue::CloseMainForm);
+    world.cinematic_cue(CinematicCue::StopOneShots);
+    MediaRequest::scenario_camera(ScenarioCamera::Save(id)).queue(world);
+    world.cinematic_cue(CinematicCue::EnterControls);
+}
+
+#[cfg(not(test))]
+pub(super) fn finish_entry(world: &mut crate::World, manager: ScenarioManagerId) {
+    let mut state = Transition::new(world, manager, None);
+    state.world.cinematic_cue(CinematicCue::HideMessages);
+    drop_messages(&mut state.manager().messages, false);
+    state.letterbox(true);
+}
+
+#[cfg(not(test))]
+pub(super) fn exit_offline(world: &mut crate::World, id: ScenarioManagerId, speed: &mut f32) {
+    world.standalone_cinematic = None;
+    if let Some(previous) = world.scenario_mut().manager_mut(id).expect("checked manager").speed_before_cinematic.take()
+    {
+        world.change_cinematic_speed(*speed, previous);
+        *speed = previous;
+    }
+    present_exit(world);
+}
+
+/// `EEScenarioManager::ExitCinematic`: after processing the request, the game speed, the main game form and the
 /// mouse back, faded in, the one-shot sounds stopped.
-pub fn exit_cinematic<H: Cinematic>(h: &mut H) {
+pub fn exit_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
     h.set_in_cinematic(false);
-    h.restore_game_speed();
-    h.form_ui_state(0);
-    h.form_cursor_lock(false);
-    h.mouse_pointer(0);
-    h.mouse_center();
-    h.fade_in();
-    h.stop_sounds();
+    h.restore_game_speed(sim_world);
+    h.transition(|state| present_exit(state.world), sim_world);
+}
+
+pub(super) fn present_exit(world: &mut crate::World) {
+    world.cinematic_cue(CinematicCue::RestoreControls);
+    crate::world::outputs::MediaRequest::scenario_fade(true, 0).queue(world);
+    world.cinematic_cue(CinematicCue::StopOneShots);
 }
 
 /// `EEScenarioManager::StartCinematic`: the game speed and camera saved, the main game form closed, the cursor
 /// locked, every player's units unselected, the non-cinematic dialog messages dropped, the screen letterboxed.
-pub fn start_cinematic<H: Cinematic>(h: &mut H) {
+pub fn start_cinematic<H: Cinematic>(h: &mut H, sim_world: &mut crate::World) {
     if h.in_cinematic() {
         return;
     }
-    h.latency(300);
-    h.fields(|f| f.mCinematicStartTime = f.mTime);
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::AudioLatency(300)), sim_world);
+    h.transition(
+        |state| {
+            let f = &mut state.manager().fields;
+            f.mCinematicStartTime = f.mTime;
+        },
+        sim_world,
+    );
     h.set_in_cinematic(true);
     h.save_game_speed();
-    h.close_main_form();
-    h.stop_sounds();
-    h.save_camera();
-    h.form_ui_state(0x11);
-    h.form_cursor_lock(true);
-    h.mouse_pointer(6);
+    h.transition(
+        |state| {
+            state.world.cinematic_cue(CinematicCue::CloseMainForm);
+            state.world.cinematic_cue(CinematicCue::StopOneShots);
+        },
+        sim_world,
+    );
+    h.save_camera(sim_world);
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::EnterControls), sim_world);
     let players = h.num_players();
     for i in 1..players {
-        h.unselect(i);
-        h.copy_selection(i);
+        h.unselect(i, sim_world);
+        h.copy_selection(i, sim_world);
     }
-    h.post_hide();
-    drop_messages(h, false);
-    h.letterbox_in();
+    h.transition(|state| state.world.cinematic_cue(CinematicCue::HideMessages), sim_world);
+    h.transition(
+        |state| {
+            drop_messages(&mut state.manager().messages, false);
+            state.letterbox(true);
+        },
+        sim_world,
+    );
 }
 
-/// `EEScenarioManager::ApplyPendingEffects`: every pending effect of a loaded game run again, the triggers evaluated
-/// on the next tick, new pending effects recorded from now on.
-pub fn apply_pending<H: Cinematic>(h: &mut H) {
-    h.fields(|f| f.mTriggerTimer = TRIGGER_INTERVAL);
-    let count = h.pending_count();
-    for i in 0..count {
-        h.execute_pending(i);
-    }
-    h.fields(|f| f.mB234 = false);
-}
-
-/// Prepare also clears the list. Destruction only unloads its resources.
-pub fn unload_media<H: Media>(h: &mut H, prepare: bool) {
-    let count = h.media_count();
-    for i in 0..count {
-        h.media_unload(i);
-    }
-    if prepare {
-        h.media_clear();
-    }
-}
-
-/// `EEScenarioManager::ReplaceUnit`: a unit id replaced in every object.
-pub fn replace_unit<H: Cinematic>(h: &mut H, old: i32, new: i32) {
-    let count = h.object_count();
-    for i in 0..count {
-        h.replace_object_unit(i, old, new);
-    }
-}
-
-pub fn show_message<H: Cinematic>(h: &mut H, index: usize) {
-    if h.message_voiced(index) {
-        h.stop_sounds()
-    }
-    h.post_dialog(index);
-    if let Some(speed) = h.message_scroll(index).filter(|s| *s >= 0) {
-        h.move_dialog(index, speed == 0)
-    }
-    h.message_erase(index);
-}
-pub fn hide_messages<H: Cinematic>(h: &mut H) {
-    h.post_hide();
-    h.stop_sounds();
-}
 /// Resolve only published slots, validating handles in the same player arena throughout the scan.
 pub(super) fn human_playing(world: &crate::World, view: crate::world::WorldView<'_>) -> bool {
     (0..view.num_players() as u32).any(|index| {
-        view.player(index as usize)
-            .and_then(|slot| world.player_by_handle(slot.handle()))
+        view.player_handle(index as usize)
+            .and_then(|handle| world.player_by_handle(handle))
             .is_some_and(|player| player.is_human() && !player.rts.mObserverMode)
     })
 }

@@ -183,7 +183,7 @@ fn the_intros_labels_backgrounds_groups_and_tab_stop_are_its_models() {
 fn a_screen_request_names_its_screens_form() {
     assert_eq!(ScreenRequest::SwitchTo(ScreenId::Campaign).form(), Some(8));
     assert_eq!(ScreenRequest::Open(ScreenId::CustomCampaign).form(), Some(34));
-    assert_eq!(ScreenRequest::Open(ScreenId::WonDialogs).form(), None);
+    assert_eq!(ScreenRequest::Open(ScreenId::LobbyDialogs).form(), None);
 }
 
 #[test]
@@ -236,7 +236,7 @@ fn merge_puts_each_screen_under_the_forms_stacked_over_it() {
 
 #[test]
 fn the_controls_events_of_the_model_backed_screens() {
-    use crate::screens::menus::*;
+    use crate::menu::menus::*;
     // form 12's controls 0..4 and its test button; form 9's 1..4
     let main: Vec<Option<u32>> = (0..8).map(|c| control_event(ScreenId::MainMenu, c)).collect();
     assert_eq!(
@@ -264,13 +264,13 @@ fn the_controls_events_of_the_model_backed_screens() {
     assert_eq!(control_event(ScreenId::SinglePlayer, 6), Some(EE_SCREENS_SP_MAIN_MENU));
     assert_eq!(control_event(ScreenId::SinglePlayer, 8), None);
     // form 33's Start and Back, controls 7 and 8 (its lists and difficulty box: none)
-    use crate::screens::scenario_screens::{EE_SCREENS_CS_BACK, EE_SCREENS_CS_START};
+    use crate::menu::scenario_screens::{EE_SCREENS_CS_BACK, EE_SCREENS_CS_START};
     assert_eq!(control_event(ScreenId::CampaignScenario, 2), None);
     assert_eq!(control_event(ScreenId::CampaignScenario, 6), None);
     assert_eq!(control_event(ScreenId::CampaignScenario, 7), Some(EE_SCREENS_CS_START));
     assert_eq!(event_control(ScreenId::CampaignScenario, EE_SCREENS_CS_BACK), Some(8));
     // form 19's buttons, controls 0..6: map, briefing, history, hints, movie, start, back (its labels: none)
-    use crate::screens::scenario_screens::*;
+    use crate::menu::scenario_screens::*;
     let intro: Vec<Option<u32>> = (0..8).map(|c| control_event(ScreenId::ScenarioIntro, c)).collect();
     assert_eq!(
         intro,
@@ -376,7 +376,7 @@ fn screens_pushed_over_one_another_pop_in_turn() {
 
 #[test]
 fn the_campaign_screen_is_drawn_under_the_custom_campaign_dialog() {
-    use crate::screens::menus::*;
+    use crate::menu::menus::*;
     // the play campaign screen (form 8) over the single player screen; the custom campaign dialog (34) over it leaves
     // it drawn, the campaign scenario screen (33) covers it
     assert_eq!(model_backed(8), Some(ScreenId::Campaign));
@@ -407,7 +407,7 @@ fn the_load_and_save_screens_are_model_backed() {
         assert!(covers(form));
     }
     // their buttons' events, as their factories made them (Load, Cancel, Delete; the save form's Delete, Save, Cancel)
-    use crate::screens::save_load::*;
+    use crate::menu::save_load::*;
     let load: Vec<Option<u32>> = (0..4).map(|c| control_event(ScreenId::LoadSave, c)).collect();
     assert_eq!(load, [None, Some(EE_SCREENS_SPL_LOAD), Some(EE_SCREENS_SPL_CANCEL), Some(EE_SCREENS_SPL_DELETE)]);
     let picker: Vec<Option<u32>> = (0..4).map(|c| control_event(ScreenId::ScenarioPicker, c)).collect();
@@ -511,7 +511,7 @@ fn an_in_game_overlay_is_drawn_over_the_main_game_form() {
 
 #[test]
 fn the_campaign_editor_is_model_backed_and_its_model_keeps_its_controls() {
-    use crate::screens::campaign_editor::{EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_NEW};
+    use crate::menu::campaign_editor::{EE_SCREENS_CE_MAIN_SCREEN, EE_SCREENS_CE_NEW};
     assert_eq!(model_backed(24), Some(ScreenId::CampaignEditor));
     assert!(covers(24));
     assert_eq!(control_event(ScreenId::CampaignEditor, 37), Some(EE_SCREENS_CE_NEW));
@@ -573,7 +573,7 @@ fn delete_question_tracks_the_original_file_and_screen_instance() {
 #[test]
 fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
     use super::super::modal_dialog::{Action, CTL_OK};
-    use crate::screens::dialog::{request::Request, Display, EE_SCREENS_DIALOG_PASSWORD};
+    use crate::menu::dialog::{request::Request, Display, EE_SCREENS_DIALOG_PASSWORD};
     let prompt = |message: &str| {
         let display = Display { mode: EE_SCREENS_DIALOG_PASSWORD, flag: true };
         Box::new(Modal::new(Request::new(message.as_bytes().to_vec(), [None, None]), display, |_| "OK".into()))
@@ -600,7 +600,7 @@ fn stacked_modal_dialogs_share_a_layer_but_keep_private_inputs_and_answers() {
 
 #[test]
 fn a_modal_dialog_is_pruned_with_its_toolkit_anchor() {
-    use crate::screens::dialog::{request::Request, Display, EE_SCREENS_DIALOG_MESSAGE};
+    use crate::menu::dialog::{request::Request, Display, EE_SCREENS_DIALOG_MESSAGE};
     let display = Display { mode: EE_SCREENS_DIALOG_MESSAGE, flag: false };
     let model = Modal::new(Request::new(Vec::new(), [None, None]), display, |_| String::new());
     let queued = ScreenRequest::Modal(Box::new(model));

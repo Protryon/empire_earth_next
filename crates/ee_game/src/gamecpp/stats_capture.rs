@@ -4,12 +4,12 @@
 //! reaches it), then one record: the history's fields (but the start time, a wall clock), every record (scores,
 //! colour, name and suffix, slot, result, end time, team, resources, flags, statistics), every player's resources
 //! and statistics after it (the top-ups of the computers' gathered totals) and the physics random seed. The
-//! history and its records are stats_history.rs's; the players' C++ members are one-statement cases of
-//! EEGameLog.cpp's `EECore11OpB` ([`super::EeGameCpp`]'s `Ew` ops); the statistics' series are ee_sim units
+//! history belongs to the simulation world; the players' C++ members are one-statement cases of
+//! EEGameLog.cpp's `EECore11OpB`; the statistics' series are ee_sim units
 //! player_stats.rs's.
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_sim::app::capture_record::{self, Record};
+use ee_sim::app::capture_record::Record;
 use ee_sim::units::player_stats::{EeUnitsPlayerStats, EeUnitsStatsHistoryTail};
 
 /// The series of a player's statistics.
@@ -41,14 +41,14 @@ fn statistics(r: &mut Record, s: &EeUnitsPlayerStats, end_time: u32) {
 }
 
 /// WSTA (`EEAppCaptureStatisticsSweep`).
-pub fn ee_gamecpp_capture_statistics_sweep() {
-    if !capture_record::active() || super::records::g_rts().mMap.is_null() {
+pub(crate) fn capture_sweep(shared: &ee_sim::world::game_hooks::SharedWorld, sim_world: &mut ee_sim::World) {
+    if !shared.recording.active() || crate::gamecpp::records::world_rts(&sim_world.shared).mMap == 0 {
         return;
     }
-    super::world_stats::ee_gamecpp_world_record_statistics(super::records::g_world());
-    let history = super::stats_history::with(|s| s.clone());
+    super::world_stats::record_statistics(super::records::world_handle(&sim_world.shared), sim_world);
+    let history = &sim_world.stats_history;
     let t = history.tail;
-    let mut r = Record::new(u32::from_le_bytes(*b"WSTA"));
+    let mut r = Record::for_recording(u32::from_le_bytes(*b"WSTA"), shared.recording.clone());
     // (not mStartTime: the wall clock at the game's start)
     r.i32(t.current_record_index as i32);
     r.i32(t.end_time as i32);
@@ -76,32 +76,27 @@ pub fn ee_gamecpp_capture_statistics_sweep() {
         r.u32(u32::from(m.is_local) | u32::from(m.is_human) << 1);
         statistics(&mut r, &e.statistics, e.statistics_end_time);
     }
-    let players = super::records::g_rts().mNumPlayers;
+    let players = crate::gamecpp::records::world_rts(&sim_world.shared).mNumPlayers;
     r.u32(players as u32);
-    for i in 0..players {
-        let p = super::records::g_player(i as usize);
-        if p == 0 {
-            r.u32(0);
-            continue;
-        }
-        r.u32(1);
-        ee_sim::units::player::with_player(p as u64, |pl| {
+    let roster: Vec<_> =
+        (0..players).map(|i| super::records::player_at(&sim_world.shared, i as usize) as u64).collect();
+    {
+        let world = &*sim_world;
+        for handle in roster {
+            if handle == 0 {
+                r.u32(0);
+                continue;
+            }
+            r.u32(1);
+            let pl = world.player_by_handle(handle).expect("statistics capture player");
             for k in 2..7 {
                 r.i32(pl.saved.mResourceCaps[k]);
             }
             statistics(&mut r, &pl.stats_store, pl.statistics.mEndTime);
-        })
-        .expect("statistics capture player");
-    }
-    r.u32(physics_seed());
+        }
+    };
+    r.u32(sim_world.gameplay_seed());
     r.commit();
-}
-
-/// `gPhysics->mRandom.GetSeed()` (the physics' generator at the world layout's offset; game core 24: was the hosts'
-/// `EwPhysicsSeed` case).
-pub(crate) fn physics_seed() -> u32 {
-    let physics = super::globals::get!(gPhysics) as *const crate::physics::EePhysicsObject;
-    super::records::ref_of(physics).random.seed
 }
 
 #[cfg(test)]

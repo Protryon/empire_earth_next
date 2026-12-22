@@ -12,7 +12,9 @@ use std::fmt::Write as _;
 use std::sync::Mutex;
 
 use crate::fs::archive_obj::*;
+use crate::fs::error::{status_code, Error};
 use crate::fs::spec::*;
+use crate::ustring::ByteText;
 
 const DIRS: [&str; 5] = ["src\\", "src\\Sub\\", "src\\Sub\\deep\\", "src\\Other\\", "alt\\"];
 const PATTERNS: [&str; 7] = ["*.*", "*", "*.txt", "*.dat", "a*", "?.*", "none"];
@@ -42,10 +44,10 @@ fn digest(data: &[u8]) -> u32 {
 }
 
 #[repr(transparent)]
-struct Str(crate::ustring::OwnedUString);
+struct Str(ByteText);
 impl Str {
     fn new(text: &[u8]) -> Str {
-        Str(crate::ustring::OwnedUString::from_bytes(text))
+        Str(ByteText::from_bytes(text))
     }
 }
 
@@ -55,7 +57,7 @@ struct Replay {
     volume: Str,
     directory: Str,
     #[allow(clippy::vec_box)] // (boxed: records the archives point into stay put)
-    archives: Vec<Box<EeFsArchiveObj>>,
+    archives: Vec<Box<ArchiveFile>>,
 }
 
 impl Replay {
@@ -74,7 +76,7 @@ impl Replay {
         })
     }
 
-    fn spec_text(&self, s: &EeFsSpec) -> String {
+    fn spec_text(&self, s: &FileSpec) -> String {
         format!("{}|{}|{}", self.hex(s.volume.bytes()), self.hex(s.directory.bytes()), self.hex(s.file.bytes()))
     }
 
@@ -88,10 +90,10 @@ impl Replay {
         s
     }
 
-    fn archive_named(&self, file: &str) -> Box<EeFsArchiveObj> {
+    fn archive_named(&self, file: &str) -> Box<ArchiveFile> {
         let mut spec = self.dir("");
         spec.0.file.assign_bytes(file.as_bytes());
-        Box::new(EeFsArchiveObj::new(Some(&spec.0)))
+        Box::new(ArchiveFile::new(Some(&spec.0)))
     }
 
     fn wipe(&self) {
@@ -198,7 +200,7 @@ fn replay(golden: &str, tag: &str) -> Result<usize, String> {
                     }
                 }
                 let ne = LAST_NATIVE.with(|l| l.get());
-                format!("extracted {k} = {result} ne {ne}")
+                format!("extracted {k} = {} ne {ne}", status_code(&result))
             } else {
                 let mine = line_of(&mut r, &w);
                 format!("{mine} ne {}", LAST_NATIVE.with(|l| l.get()))
@@ -234,28 +236,32 @@ fn line_of(r: &mut Replay, w: &[&str]) -> String {
             let pattern = std::ffi::CString::new(PATTERNS[n(3) as usize]).unwrap();
             let result =
                 r.archives[k].create_walk(&root.0, &pattern, n(4) as u32, n(5) != 0, &r.volume.0, &r.directory.0);
-            format!("create {k} {} {} {} {} = {result}", w[2], w[3], w[4], w[5])
+            format!("create {k} {} {} {} {} = {}", w[2], w[3], w[4], w[5], status_code(&result))
         }
         "createl" => {
             let root = r.dir(DIRS[n(2) as usize]);
             let count = n(3) as usize;
             let names: Vec<Str> = (0..count).map(|j| Str::new(&unhex(w[4 + j]))).collect();
-            let raw: Vec<EeFsString> = names.iter().map(|s| EeFsString { rec: s.0.rec }).collect();
+            let raw: Vec<ByteText> = names.iter().map(|s| s.0.clone()).collect();
             let result = r.archives[k].create_list(&root.0, &raw, 0x1000);
-            format!("{} = {result}", w[..4 + count].join(" "))
+            format!("{} = {}", w[..4 + count].join(" "), status_code(&result))
         }
-        "open" => format!("open {k} = {}", r.archives[k].open()),
-        "close" => format!("close {k} = {}", r.archives[k].close()),
+        "open" => format!("open {k} = {}", status_code(&r.archives[k].open())),
+        "close" => {
+            r.archives[k].close();
+            format!("close {k} = 0")
+        }
         "find" => {
             let lowered = unhex(w[2]).to_ascii_lowercase();
             let lowered_text = Str::new(&lowered);
-            let (result, member) = r.archives[k].find_member(&lowered);
+            let found = r.archives[k].find_member(&lowered);
+            let result = found.as_ref().map_or(Error::NotFound.code(), |(_, result)| status_code(result));
             let mut out = format!("find {k} {} = {result}", w[2]);
-            if let Some(file) = member {
+            if let Some((file, _)) = found {
                 let mut spec = TempSpec::new();
                 spec.0.basic_init();
                 spec.0.init(&r.volume.0, &r.directory.0);
-                r.archives[k].name_member(&mut spec.0, &lowered_text.0);
+                r.archives[k].name_member(&mut spec.0, lowered_text.0.bytes());
                 let _ = write!(out, " {} {} {}", file.length(), digest(file.contents()) as i32, r.spec_text(&spec.0));
             }
             out
@@ -307,8 +313,8 @@ fn line_of(r: &mut Replay, w: &[&str]) -> String {
             let parts: Vec<&str> = w[2].split('|').collect();
             let mut spec = r.dir("");
             spec.0.file.assign_bytes(&unhex(parts[2]));
-            let result = r.archives[k].set_archive(&spec.0);
-            format!("setarc {k} {} = {result}", w[2])
+            r.archives[k].set_archive(&spec.0);
+            format!("setarc {k} {} = 0", w[2])
         }
         other => panic!("unknown line {other}"),
     }

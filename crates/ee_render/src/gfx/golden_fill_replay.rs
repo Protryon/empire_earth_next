@@ -1,6 +1,5 @@
 //! `fill.rs` replayed against the unmodified C++ (`golden_fill.txt`, see golden_fill.rs): every frame's world is
-//! rebuilt as fake objects laid out like the game's classes (the records the views read, at offsets this test
-//! registers as the world's layout), and `fill_unit_fields` / `fill_object_fields` run for every render unit and
+//! rebuilt from records in a simulation world. The replay runs `fill_unit_fields` and `fill_object_fields` for every render unit and
 //! object the C++'s `FillUnit` / `FillObject` filled, over a host answering what the driver's stand-in world
 //! answered. Each entry starts from its pool slot's previous dump (the fill keeps the stale members the original kept)
 //! and must end equal to the C++'s, member for member, with its health bars, name, selected and pointed-at lists and
@@ -11,15 +10,14 @@ use std::collections::BTreeMap;
 
 use ee_base::math::types::GeTransformation;
 use ee_sim::ids::UnitId;
-use ee_sim::world::player_fields::EePlayerHead;
 use ee_sim::world::unit::Unit;
 use ee_sim::world::UnitView;
 
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::{
-    fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillMorale, EeGfxFillObject, EeGfxFillPoint,
-    EeGfxFillUnit, FillHost,
+    fill_object_fields, fill_unit_fields, EeGfxFillFrame, EeGfxFillObject, EeGfxFillUnit, FillHost,
 };
+use crate::gfx::rfil::EeGfxListUnit;
 
 const GOLDEN: &str = include_str!("golden_fill.txt");
 
@@ -34,22 +32,10 @@ where
     s.strip_prefix(prefix).unwrap_or(s).trim_end_matches(']').parse().expect("a number")
 }
 
-// ---- the fake objects (any layout: the test registers it)
-
-pub(crate) use ee_sim::units::script::Action as FCommand;
+// ---- registered class and upgrade records
 
 pub(crate) type FClass = ee_sim::world::unit_class::UnitClass;
 pub(crate) type FStats = ee_sim::world::unit_class_upgrade::UnitClassUpgrade;
-
-#[derive(Default)]
-pub(crate) struct FPlayer {
-    /// the vtable pointer and the four record bases, as every `EEPlayer` starts
-    pub(crate) head: EePlayerHead,
-}
-
-fn addr<T>(b: &T) -> usize {
-    std::ptr::from_ref(b) as usize
-}
 
 // ---- the golden's tables and frames
 
@@ -367,20 +353,10 @@ struct World {
     unit_ids: Vec<UnitId>,
     unit_handles: Vec<u64>,
     classes: Vec<u64>,
-    stats: Vec<Box<FStats>>,
+    stats: Vec<u64>,
     players: Vec<u64>,
-    goals: Vec<u64>,
-    commands: Vec<Box<FCommand>>,
     map: u64,
     by_id: BTreeMap<u32, usize>,
-}
-
-impl Drop for World {
-    fn drop(&mut self) {
-        for g in self.goals.drain(..) {
-            ee_sim::units::goal_obj::dealloc(g);
-        }
-    }
 }
 
 fn build(g: &Golden, f: &KFrame) -> World {
@@ -391,8 +367,6 @@ fn build(g: &Golden, f: &KFrame) -> World {
         classes: vec![],
         stats: vec![],
         players: vec![],
-        goals: vec![],
-        commands: vec![],
         map: 0,
         by_id: BTreeMap::new(),
     };
@@ -412,7 +386,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
         c.fields.mFacesCamera = k.faces;
         c.fields.mIsLandBuildingClass = k.land;
         let h = w.sim_world.unit_classes_mut().insert(ee_sim::ids::ClassId::new(i as u16), c);
-        w.classes.push(h);
+        w.classes.push(h.raw_u64());
     }
     for k in &g.stats {
         let mut s = FStats::new(None);
@@ -420,14 +394,14 @@ fn build(g: &Golden, f: &KFrame) -> World {
         s.fields.mRange = k.range;
         s.fields.mMaxHitPoints = k.max;
         s.fields.mPower = k.power;
-        w.stats.push(s);
+        w.stats.push(w.sim_world.register_upgrade(s));
     }
     for (i, k) in g.players.iter().enumerate() {
         let mut p = Box::new(ee_sim::world::Player::new());
         p.rts.mPlayerID = i as u32;
         p.objects.mColor = ee_base::math::types::GeColor { red: k.color[0], green: k.color[1], blue: k.color[2] };
         p.saved.mEnemies[..4].copy_from_slice(&k.enemies);
-        let h = p.as_handle();
+        let h = w.sim_world.name_player(&mut p);
         w.sim_world.set_player(ee_sim::ids::PlayerId::new(i as u8).unwrap(), p);
         w.players.push(h);
     }
@@ -465,7 +439,7 @@ fn build(g: &Golden, f: &KFrame) -> World {
             .map(|_| ee_sim::ids::TilePos::new(k.tile.0 as u16, k.tile.1 as u16));
         u.rts.mPlayer = ee_sim::ids::PlayerId::new(k.player as u8);
         u.unit.mUnitClass = Some(ee_sim::ids::ClassId::new(k.class as u16));
-        u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(addr(&*w.stats[k.stats]));
+        u.unit.mStats = ee_sim::ids::StatsHandle::from_raw(w.stats[k.stats] as usize);
         if let Some(c) = &k.complex {
             u.rts.mObjectKind.mValue = 2;
             u.physical_model.location.m = c.transform;
@@ -480,13 +454,11 @@ fn build(g: &Golden, f: &KFrame) -> World {
             u.complex.mNextFrame = c.next_frame;
             u.complex.mAnimation = c.animation;
             if c.goal >= 0 {
-                let goal = ee_sim::units::goal_obj::goal_new(c.goal as u8, false);
-                w.goals.push(goal);
-                u.complex.mActiveGoal = ee_sim::ids::GoalId::from_raw(goal);
+                let goal = ee_sim::units::goal_obj::goal_new_in(&mut w.sim_world, c.goal as u8, false, 0);
+                u.complex.mActiveGoal = Some(goal);
             }
             if c.command >= 0 {
-                w.commands.push(Box::new(FCommand::new(c.command as u32)));
-                u.complex.mCommand = ee_sim::ids::ActionHandle::from_raw(addr(&**w.commands.last().unwrap()));
+                u.complex.mCommand = Some(ee_sim::units::script::fixture_command(&mut w.sim_world, c.command as u32));
             }
         }
         w.by_id.insert(k.id, w.unit_ids.len());
@@ -533,12 +505,10 @@ fn map_z(x: f32, y: f32) -> f32 {
 
 #[derive(Default)]
 struct Out {
-    bars: Vec<f32>,
-    name: String,
     selected: bool,
     pointed: bool,
     label: Option<String>,
-    parts: Option<u64>,
+    parts: Option<ee_sim::ids::UnitId>,
 }
 
 struct Host<'a> {
@@ -552,6 +522,9 @@ impl Host<'_> {
     fn unit_of(&self, handle: u64) -> &KUnit {
         let i = self.w.unit_handles.iter().position(|&h| h == handle).expect("a fake unit");
         &self.f.units[i]
+    }
+    fn unit_by_id(&self, id: ee_sim::ids::UnitId) -> &KUnit {
+        self.unit_of(self.w.sim_world.unit_handle(id).expect("a fake unit's handle"))
     }
     fn class_of(&self, handle: u64) -> &KClass {
         let i = self.w.classes.iter().position(|&c| c == handle).expect("a fake class");
@@ -576,18 +549,18 @@ impl FillHost for Host<'_> {
     fn ground_z(&mut self, p: [f32; 3]) -> f32 {
         map_z(p[0], p[1]) - 0.25
     }
-    fn physical_scale(&mut self, unit: u64) -> f32 {
-        self.unit_of(unit).complex.as_ref().unwrap().scale
+    fn physical_scale(&mut self, unit: ee_sim::ids::UnitId) -> f32 {
+        self.unit_by_id(unit).complex.as_ref().unwrap().scale
     }
-    fn physical_frame(&mut self, unit: u64) -> u32 {
-        self.unit_of(unit).complex.as_ref().unwrap().frame
+    fn physical_frame(&mut self, unit: ee_sim::ids::UnitId) -> u32 {
+        self.unit_by_id(unit).complex.as_ref().unwrap().frame
     }
-    fn tint(&mut self, unit: u64) -> EeGfxColor {
-        let c = self.unit_of(unit).complex.as_ref().unwrap().color;
+    fn tint(&mut self, unit: ee_sim::ids::UnitId) -> EeGfxColor {
+        let c = self.unit_by_id(unit).complex.as_ref().unwrap().color;
         EeGfxColor { red: c[0], green: c[1], blue: c[2] }
     }
-    fn side_part(&mut self, unit: u64) -> bool {
-        self.unit_of(unit).complex.as_ref().unwrap().side
+    fn side_part(&mut self, unit: ee_sim::ids::UnitId) -> bool {
+        self.unit_by_id(unit).complex.as_ref().unwrap().side
     }
     fn land_building(&mut self, class: u64) -> bool {
         self.class_of(class).land
@@ -595,46 +568,31 @@ impl FillHost for Host<'_> {
     fn ground_location(&mut self, class: u64, p: [f32; 3]) -> [f32; 3] {
         [p[0], p[1], p[2] + self.class_of(class).ground]
     }
-    fn group_contains(&mut self, _player: u64, unit: u64) -> bool {
-        let id = self.unit_of(unit).id;
+    fn group_contains(&mut self, _player: u64, unit: ee_sim::ids::UnitId) -> bool {
+        let id = self.unit_by_id(unit).id;
         self.f.group.contains(&id)
     }
-    fn parts(&mut self, _out: *mut EeGfxFillUnit, unit: u64) {
+    fn parts(&mut self, _out: &mut EeGfxListUnit, unit: ee_sim::ids::UnitId) {
         self.out.parts = Some(unit);
     }
-    fn bars_resize(&mut self, _out: *mut EeGfxFillUnit, count: usize) {
-        self.out.bars.resize(count, 0.0);
+    fn stats_name(&mut self, unit: ee_sim::ids::UnitId) -> Vec<u8> {
+        let stats = self.unit_by_id(unit).stats;
+        self.g.stats[stats].name.clone().into_bytes()
     }
-    fn bars_set(&mut self, _out: *mut EeGfxFillUnit, index: usize, value: f32) {
-        self.out.bars[index] = value;
-    }
-    fn bars_clear(&mut self, _out: *mut EeGfxFillUnit) {
-        self.out.bars.clear();
-    }
-    fn name_clear(&mut self, _out: *mut EeGfxFillUnit) {
-        self.out.name.clear();
-    }
-    fn name_from_stats(&mut self, _out: *mut EeGfxFillUnit, unit: u64) {
-        let stats = self.unit_of(unit).stats;
-        self.out.name = self.g.stats[stats].name.clone();
-    }
-    fn select(&mut self, _out: *mut EeGfxFillUnit) {
+    fn select(&mut self) {
         self.out.selected = true;
     }
-    fn point_at(&mut self, _out: *mut EeGfxFillUnit) {
+    fn point_at(&mut self) {
         self.out.pointed = true;
     }
-    fn label(&mut self, _out: *mut EeGfxFillUnit, player: u64) {
+    fn label(&mut self, player: u64) {
         let i = self.w.players.iter().position(|&p| p == player).unwrap();
         let p = &self.g.players[i];
         self.out.label = Some(if !p.human && !p.unchanged { p.civ.clone() } else { p.name.clone() });
     }
-    fn morale(&mut self, unit: u64) -> EeGfxFillMorale {
-        let effects = &self.unit_of(unit).complex.as_ref().unwrap().effects;
-        match effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6) {
-            Some(&(_, s)) => EeGfxFillMorale { found: true, strength: s },
-            None => EeGfxFillMorale::default(),
-        }
+    fn morale(&mut self, unit: ee_sim::ids::UnitId) -> Option<u32> {
+        let effects = &self.unit_by_id(unit).complex.as_ref().unwrap().effects;
+        effects.iter().find(|(k, _)| *k == 2 || *k == 5 || *k == 6).map(|&(_, s)| s)
     }
     fn scaffolding(&mut self, player: i32, class: u64) -> u64 {
         let s = self.class_of(class).scaffolding;
@@ -646,14 +604,11 @@ impl FillHost for Host<'_> {
         let last = self.g.classes.iter().rposition(|c| c.kind == kind).unwrap();
         self.g.stats[player as usize * 24 + last].model + 1
     }
-    fn unit(&mut self, _world: &ee_sim::World, id: i32) -> u64 {
-        u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map_or(0, |&i| self.w.unit_handles[i])
+    fn unit(&mut self, _world: &ee_sim::World, id: i32) -> Option<u64> {
+        u32::try_from(id).ok().and_then(|id| self.w.by_id.get(&id)).map(|&i| self.w.unit_handles[i])
     }
-    fn waypoint(&mut self, _world: &ee_sim::World, carrier: u64, _x: i32, _y: i32) -> EeGfxFillPoint {
-        match self.unit_of(carrier).complex.as_ref().unwrap().waypoint {
-            Some(p) => EeGfxFillPoint { found: true, point: p },
-            None => EeGfxFillPoint::default(),
-        }
+    fn waypoint(&mut self, _world: &ee_sim::World, carrier: u64, _x: i32, _y: i32) -> Option<[f32; 3]> {
+        self.unit_of(carrier).complex.as_ref().unwrap().waypoint
     }
 }
 
@@ -670,9 +625,7 @@ struct Entry {
 }
 
 fn zero_head() -> EeGfxFillUnit {
-    // SAFETY: a plain record of numbers
-    let mut h: EeGfxFillUnit = unsafe { std::mem::zeroed() };
-    h.transformation = GeTransformation::default();
+    let mut h = EeGfxFillUnit::default();
     h.transformation.m = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
     h.player_color = [1.0; 3];
     h.tint_color = [1.0; 3];
@@ -797,8 +750,7 @@ fn frame_of(f: &KFrame, w: &World) -> EeGfxFillFrame {
         player: w.players[f.current],
         world_player: w.players[0],
         map: w.map,
-        picked: f.rect.as_ptr(),
-        picked_count: f.rect.len(),
+        picked: f.rect.clone(),
         pointed,
         music_follows_battle: f.music,
         collision_spheres: f.spheres,
@@ -851,16 +803,17 @@ fn the_unit_and_object_fields_replay_the_cpp_bit_for_bit() {
                         b.resize(1, 0.0);
                         b
                     });
-                    let mut host = Host { g: &g, f, w: &w, out: Out { bars, ..Out::default() } };
-                    // SAFETY: the head is a local; the fake world lives through the frame
-                    unsafe { fill_unit_fields(sw, unit, &mut head, &frame, &mut host) };
+                    let mut host = Host { g: &g, f, w: &w, out: Out::default() };
+                    let mut list_unit = EeGfxListUnit { head, health_bars: bars, ..EeGfxListUnit::default() };
+                    fill_unit_fields(sw, unit, &mut list_unit, &frame, &mut host);
+                    let head = list_unit.head;
                     assert_eq!(head_words(&head), head_words(&want.head), "frame {k} unit entry {i}: {line:?}");
                     assert_eq!(
-                        host.out.bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
+                        list_unit.health_bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
                         want.bars.iter().map(|b| b.to_bits()).collect::<Vec<_>>(),
                         "frame {k} unit {i}'s bars"
                     );
-                    assert_eq!(host.out.name, want.name, "frame {k} unit {i}'s name");
+                    assert_eq!(list_unit.name_bytes(), want.name.as_bytes(), "frame {k} unit {i}'s name");
                     assert_eq!(host.out.selected, f.selected_units.contains(&i), "frame {k} unit {i} selected");
                     assert_eq!(host.out.pointed, f.selected_unit == i as i64, "frame {k} unit {i} pointed at");
                     assert_eq!(host.out.label.is_some(), f.debug_unit == i as i64, "frame {k} unit {i} labelled");
@@ -965,7 +918,11 @@ fn the_effect_readers_and_the_drawn_facts_read_the_golden_world() {
                     assert_eq!(effect_views::unit_location(sw, u).m, c.transform);
                     let color = effect_views::player_color(sw, u);
                     assert_eq!([color.red, color.green, color.blue], owner.color);
-                    assert_eq!(effect_views::icons_owner(sw, u, p), k.player == f.current && c.built);
+                    let complex = u.unwrap().complex_unit_in(sw).unwrap();
+                    assert_eq!(
+                        ee_sim::world::effect_store::IconFrame::owned_by(sw, complex, p),
+                        k.player == f.current && c.built
+                    );
                     let vent = effect_views::vent_unit(sw, u);
                     assert_eq!((vent.dead, vent.max_hit_points), (c.command == 6003, stats.max as f32));
                     let farm = effect_views::farm_unit(sw, u);

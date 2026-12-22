@@ -2,7 +2,7 @@
 //! gameoptions.yaml, civbuilder.yaml, civpowers.yaml, aipersonalities.yaml and epochs.yaml's media. A key left out keeps
 //! the default (the schema, tools/eedata/rules_schema.json, is the single source of the fields and defaults); a
 //! document on the data path sets every value it holds. `rules_gen.rs` holds the generated structs, snapshot and dump.
-//! The semantic checks here are the C++ `EERules.cpp`'s, message for message (`eedata.py cppgate` compares them).
+//! The semantic checks here are tools/eedata/rules.py's too; `eedata.py cppgate` checks which documents they accept.
 #![allow(clippy::neg_cmp_op_on_partial_ord)] // a NaN must fail as it does in the C++ (`!(x >= 0.0)`)
 
 use crate::content::Content;
@@ -54,10 +54,14 @@ impl RuleNumber {
     /// `EERuleFloat` (ee/EERulesWorld.h): the constant, or the loaded dbworld value (an L value as the original's
     /// float reads of GetLongValue converted it).
     pub fn as_float(&self) -> f32 {
+        self.resolve_float(crate::tables::world_entry_or_default)
+    }
+
+    pub(crate) fn resolve_float(&self, get: impl FnOnce(u32) -> crate::tables::EeDataWorldEntry) -> f32 {
         if self.world_row < 0 {
             return self.float;
         }
-        let e = crate::tables::ee_data_world_entry(self.world_row as u32);
+        let e = get(self.world_row as u32);
         match self.world_value {
             0 => e.mFloatValue,
             1 => e.mFloatValue2,
@@ -387,6 +391,15 @@ fn load_combat(c: &mut Content, d: &Node, r: &mut CombatRules) -> Res<()> {
         x.done()?;
     }
     m.done()
+}
+
+/// Decode a standalone match's gameoptions.yaml against the schema
+/// defaults. Other rule documents belong to the caller's own snapshot.
+pub(crate) fn game_options_from_bytes(bytes: &[u8]) -> Res<GameOptionRules> {
+    let document = Content::parse_document("gameoptions", bytes::Bytes::copy_from_slice(bytes))?;
+    let mut options = GameOptionRules::default();
+    load_game_options(&document, &mut options)?;
+    Ok(options)
 }
 
 fn load_game_options(d: &Node, r: &mut GameOptionRules) -> Res<()> {
@@ -874,6 +887,12 @@ pub fn world_value<W: Part + ?Sized>(text_value: &[u8], where_: &W, name: &str) 
 }
 
 impl Rules {
+    /// Epoch media clamps to the first or last configured age. A ruleset
+    /// with no epochs lets each caller use its own missing-media default.
+    pub fn epoch(&self, epoch: i32) -> Option<&EpochMedia> {
+        self.epochs.get(epoch.max(0) as usize).or_else(|| self.epochs.last())
+    }
+
     /// Reads the rules documents and epochs.yaml's media (references by id, through the Content). A document the
     /// Content has no text for keeps its defaults.
     pub fn load(&mut self, c: &mut Content) -> Res<()> {
@@ -1090,20 +1109,20 @@ fn with_overrides<R>(f: impl FnOnce(&mut Vec<RuleOverride>) -> R) -> R {
     OVERRIDES.with(|o| f(&mut o.borrow_mut()))
 }
 
-/// "doc.key.key=value"; false with the reason when the spec is malformed.
-pub fn add_override(spec: &[u8]) -> Result<(), Vec<u8>> {
+/// "doc.key.key=value"; the reason when the spec is malformed.
+pub fn add_override(spec: &[u8]) -> Res<()> {
     let eq = spec.iter().position(|&c| c == b'=');
     let eq = match eq {
         Some(e) if e != 0 => e,
-        _ => return Err(msg!("'", spec, "': expected doc.key...=value")),
+        _ => fail!("'", spec, "': expected doc.key...=value"),
     };
     let value = spec[eq + 1..].to_vec();
     let parts: Vec<Vec<u8>> = spec[..eq].split(|&c| c == b'.').map(<[u8]>::to_vec).collect();
     if parts.iter().any(Vec::is_empty) {
-        return Err(msg!("'", spec, "': an empty key"));
+        fail!("'", spec, "': an empty key");
     }
     if parts.len() < 2 {
-        return Err(msg!("'", spec, "': expected doc.key...=value"));
+        fail!("'", spec, "': expected doc.key...=value");
     }
     with_overrides(|o| {
         o.push(RuleOverride {
@@ -1243,6 +1262,20 @@ mod tests {
         assert_eq!(r.epochs[13].removal_effects, vec![0xec, 0xab]);
         assert!(r.epochs[13].high_tech_tools);
         assert_eq!(r.epochs[9].removal_pitch_offset, -0.2);
+    }
+
+    #[test]
+    fn epoch_media_uses_the_configured_range() {
+        let mut rules = Rules::default();
+        rules.epochs.truncate(3);
+        for (epoch, id) in rules.epochs.iter_mut().zip([41, 42, 43]) {
+            epoch.removal_sound = id;
+        }
+        assert_eq!(rules.epoch(i32::MIN).unwrap().removal_sound, 41);
+        assert_eq!(rules.epoch(1).unwrap().removal_sound, 42);
+        assert_eq!(rules.epoch(i32::MAX).unwrap().removal_sound, 43);
+        rules.epochs.clear();
+        assert_eq!(rules.epoch(0), None);
     }
 
     #[test]
@@ -1488,8 +1521,8 @@ mod tests {
     #[test]
     fn overrides_apply_and_report() {
         clear_overrides();
-        assert_eq!(add_override(b"combat").unwrap_err(), b"'combat': expected doc.key...=value".to_vec());
-        assert_eq!(add_override(b"combat.=1").unwrap_err(), b"'combat.=1': an empty key".to_vec());
+        assert_eq!(add_override(b"combat").unwrap_err().text, b"'combat': expected doc.key...=value".to_vec());
+        assert_eq!(add_override(b"combat.=1").unwrap_err().text, b"'combat.=1': an empty key".to_vec());
         add_override(b"combat.damage.minimum=8").unwrap();
         add_override(b"combat.damage.nosuch=8").unwrap();
         add_override(b"gameoptions.easy.ai_cheats=[cost]").unwrap();

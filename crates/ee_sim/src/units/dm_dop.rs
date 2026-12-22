@@ -1,5 +1,6 @@
 //! Ownership of image links, unit references and media during load and repair.
 use super::dm_body::{free, DmHost, Records};
+use ee_base::fs::field_io::FieldIo;
 
 /// Only supplied links are changed. A supplied zero clears a link.
 #[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,72 +18,73 @@ pub struct LinkedImage {
     pub complex: Option<super::obj_fields::EeUnitsComplexDopFields>,
 }
 
-pub trait ImageRecord: DmHost {
-    fn update(&mut self, image: u64, links: Links) -> LinkedImage;
-    fn reference(&mut self, unit: u64);
-    fn release(&mut self, unit: u64);
-    fn media(&mut self, unit: u64, load: bool);
-    fn resolve_unit(&self, id: u32) -> u64;
-    fn write_flag(&mut self, flag: bool) -> i64;
-    fn write_id(&mut self, id: u32) -> i64;
+/// Snapshot a simple image's model in the same phase that resolves its unit.
+/// Keep the session alive through media delivery, never the arena borrow.
+pub struct ImageMedia {
+    pub unit: u64,
+    pub(super) model: Option<(std::sync::Arc<crate::tech::area_records::AreaRecords>, usize)>,
 }
 
-pub(super) fn release_references<H: ImageRecord + ?Sized>(h: &mut H, d: u64) {
-    let image = h.read(|v| v.image(d));
-    if image.unit != 0 {
-        if !image.complex {
-            h.media(image.unit, false)
-        }
-        h.release(image.unit);
+impl ImageMedia {
+    pub(super) fn read(world: &crate::World, unit: u64, complex: bool) -> Self {
+        let model = if complex {
+            None
+        } else {
+            super::rec::unit_in(world, unit)
+                .and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)))
+                .map(|stats| (world.shared.areas.clone(), stats.model_handle() as usize))
+        };
+        Self { unit, model }
     }
+}
+
+pub trait ImageRecord: DmHost {
+    fn media(&mut self, media: ImageMedia, load: bool, sim_world: &mut crate::World);
 }
 
 impl Links {
     pub(super) const CLEAR: Self = Self { unit: Some(0), player: Some(0), tile: Some(0) };
 }
 
-pub fn clear<H: ImageRecord + ?Sized>(
-    h: &mut H,
-    d: u64,
-) -> Option<crate::world::unit_class_fields::GraphicObjectHandle> {
-    release_references(h, d);
-    h.update(d, Links::CLEAR).complex.map(|c| c.mModel)
+/// The target receives the viewer before retaining the source. Retention
+/// only increments the arena count, so the copy remains one borrowed edit.
+pub struct CopyImage {
+    pub other: u64,
+    pub player: u64,
 }
 
-/// Link the image and return whether its complex tail needs initialization.
-pub fn initialize<H: ImageRecord + ?Sized>(h: &mut H, d: u64, unit: u64, player: u64, tile: u64) -> bool {
-    let image = h.update(d, Links { unit: Some(unit), player: Some(player), tile: None });
-    if image.complex.is_none() {
-        h.media(image.unit, true)
+impl CopyImage {
+    /// Load the returned simple image media after releasing the world.
+    #[must_use = "deliver the source media after releasing the world"]
+    pub fn initialize(self, world: &mut crate::World, target: u64) -> Option<ImageMedia> {
+        use super::dop_records::{ModelView, RecordEdit, RecordUpdate};
+        let linked = Links { player: Some(self.player), ..Default::default() }.apply(world, target);
+        let source = world.image(self.other);
+        let _ = super::step::UnitStep::for_tick(world, source.unit).retain();
+        let bound = Links { unit: Some(source.unit), tile: Some(source.tile), player: None }.apply(world, target);
+        if linked.complex.is_some() {
+            RecordEdit::Model(ModelView::Copy(self.other)).apply(world, target);
+            None
+        } else {
+            Some(ImageMedia::read(world, bound.unit, false))
+        }
     }
-    h.reference(unit);
-    h.update(d, Links { tile: Some(tile), ..Default::default() });
-    image.complex.is_some()
 }
 
-/// Preserve the target kind across reference callbacks.
-pub fn initialize_copy<H: ImageRecord + ?Sized>(h: &mut H, d: u64, other: u64, player: u64) -> bool {
-    let target = h.update(d, Links { player: Some(player), ..Default::default() });
-    let unit = h.read(|v| v.image(other).unit);
-    h.reference(unit);
-    let source = h.read(|v| v.image(other));
-    let image = h.update(d, Links { unit: Some(source.unit), tile: Some(source.tile), player: None });
-    if image.complex.is_none() {
-        h.media(image.unit, true)
-    }
-    target.complex.is_some()
-}
-
-pub fn load<H: ImageRecord + ?Sized>(h: &mut H, d: u64, file: u64) -> (i64, LinkedImage) {
-    let status = h.set_file(file);
-    if status != 0 {
-        return (status, LinkedImage::default());
-    }
-    let id = h.read_value();
-    h.update(d, Links { unit: Some(u64::from(id)), ..Default::default() });
-    let (status, index) = h.read_coordinate();
-    let image = h.update(d, Links { player: Some(index as u64), ..Default::default() });
-    (status, image)
+/// The saved unit ID is transferred even on a short read. Only the
+/// viewer index status controls whether a complex tail follows.
+pub(super) fn load(
+    world: &mut crate::World,
+    image: u64,
+    file: &mut impl FieldIo,
+) -> (ee_base::fs::Result<()>, LinkedImage) {
+    use super::dop_records::RecordUpdate;
+    let id = file.read_u32().unwrap_or(0);
+    Links { unit: Some(u64::from(id)), ..Default::default() }.apply(world, image);
+    let index = file.read_i32();
+    let player = *index.as_ref().unwrap_or(&0);
+    let linked = Links { player: Some(player as u64), ..Default::default() }.apply(world, image);
+    (index.map(drop), linked)
 }
 
 #[derive(Default, Clone, Copy)]
@@ -92,68 +94,53 @@ pub(super) struct SavedImage {
     pub model: Option<u32>,
 }
 
-pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(h: &mut H, d: u64, saved: SavedImage) -> i64 {
-    let unit = h.resolve_unit(saved.unit);
-    h.update(d, Links { unit: Some(unit), ..Default::default() });
-    if unit != 0 {
-        h.reference(unit)
-    }
-    let player = h.read(|v| v.player_at(i64::from(saved.player)));
-    h.update(d, Links { player: Some(player), ..Default::default() });
-    let image = h.read(|v| v.image(d));
-    if unit == 0 || player == 0 {
-        if image.complex {
+pub(super) struct RestoredImage {
+    pub linked: bool,
+    pub complex: bool,
+    pub media: ImageMedia,
+}
+
+pub(super) fn repair_pointers<H: ImageRecord + ?Sized>(
+    h: &mut H,
+    d: u64,
+    restored: RestoredImage,
+    sim_world: &mut crate::World,
+) -> i64 {
+    let RestoredImage { linked, complex, media } = restored;
+    if !linked {
+        if complex {
             return 9;
         }
         // A surviving unit's media must balance the unload performed by clear.
-        if image.unit != 0 {
-            h.media(image.unit, true)
+        if media.unit != 0 {
+            h.media(media, true, sim_world)
         }
-        free(h, d);
-    } else if !image.complex {
-        h.link(image.tile, d, true);
-        let unit = h.read(|v| v.image(d).unit);
-        h.media(unit, true);
+        free(h, d, sim_world);
+    } else if !complex {
+        h.media(media, true, sim_world);
     }
     0
 }
 
 #[derive(Default)]
-pub(super) struct SaveRecord {
+pub(super) struct SaveRecord<T> {
     pub ids: Option<(u32, u32)>,
-    pub tail: Option<super::obj_fields::EeUnitsComplexDopFields>,
+    pub tail: Option<T>,
 }
 
 pub(super) trait SaveView {
-    fn save_record(&self, handle: u64) -> SaveRecord;
+    type Tail;
+    fn save_record(&self, handle: u64) -> SaveRecord<Self::Tail>;
 }
 
 /// The scalar file writes go directly to disk or memory. Copy all fields
 /// before starting I/O, and stop at the first failed write. A missing live
 /// ID skips the base only, leaving a complex image's tail intact.
-pub(super) fn save<H: ImageRecord + ?Sized>(
-    h: &mut H,
-    d: u64,
-    file: u64,
-) -> Result<Option<super::obj_fields::EeUnitsComplexDopFields>, i64>
-where
-    H::View: SaveView,
-{
-    let status = h.set_file(file);
-    if status != 0 {
-        return Err(status);
-    }
-    let image = h.read(|v| v.save_record(d));
+pub(super) fn save<T>(image: SaveRecord<T>, file: &mut impl FieldIo) -> ee_base::fs::Result<Option<T>> {
     if let Some((unit, viewer)) = image.ids {
-        let status = h.write_flag(image.tail.is_some());
-        if status != 0 {
-            return Err(status);
-        }
+        file.write_u8(u8::from(image.tail.is_some()))?;
         for id in [unit, viewer] {
-            let status = h.write_id(id);
-            if status != 0 {
-                return Err(status);
-            }
+            file.write_u32(id)?;
         }
     }
     Ok(image.tail)

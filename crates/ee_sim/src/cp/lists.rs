@@ -3,8 +3,8 @@
 //! favourite types' history, the units to kill and the danger zones. `EEComputerPlayer`'s record owns them
 //! ([`super::fields::EeCpFields::mLists`], made after `Init`).
 //!
-//! A centre is a box at a fixed address: its address is the handle the bodies (`resource_center`) and the C++ hand
-//! round, as the `EECPResourceCenter*` was. The forwarders keep the C++ ones' PLCE scopes (TEST ONLY), through the
+//! [`Centers`] gives each centre a key when it joins the list, and the bodies (`resource_center`) hand that key round
+//! as the C++ did the `EECPResourceCenter*`. The forwarders keep the C++ ones' PLCE scopes (TEST ONLY), through the
 //! host's capture operations (`PlaceHost::scope_*`).
 
 // `c_long`/`c_ulong` are 32 bits on Windows and 64 elsewhere
@@ -13,6 +13,7 @@
 use super::file::{SaveFile, OK};
 use super::place_host::{PlaceHost, Tile};
 use super::resource_center as rc;
+use crate::ids::{CenterHandle, KeyIssuer};
 
 /// `EEUnitHandle`'s none.
 pub const EE_CP_LISTS_NONE: u32 = 0xffff_ffff;
@@ -53,11 +54,121 @@ pub struct EeCpDangerZone {
     pub time: u32,
 }
 
+/// The resource centres in list order, each under the key it got when it was made or listed.
+#[derive(Debug, Default)]
+pub struct Centers {
+    records: Vec<CpCenter>,
+    /// The records' keys, in the same order.
+    keys: Vec<CenterHandle>,
+    issuer: KeyIssuer<CenterHandle>,
+}
+
+impl Centers {
+    /// A key for a centre that is still being built.
+    pub(super) fn reserve(&mut self) -> CenterHandle {
+        self.issuer.issue()
+    }
+
+    /// Lists a centre under its reserved key at the end or the front.
+    pub(super) fn list(&mut self, key: CenterHandle, center: CpCenter, front: bool) {
+        let at = if front { 0 } else { self.records.len() };
+        self.records.insert(at, center);
+        self.keys.insert(at, key);
+    }
+
+    pub fn push(&mut self, center: CpCenter) {
+        let key = self.reserve();
+        self.list(key, center, false);
+    }
+
+    /// Removes and returns every centre.
+    pub fn take(&mut self) -> Vec<CpCenter> {
+        self.keys.clear();
+        std::mem::take(&mut self.records)
+    }
+
+    /// Put the centres in the order of `keys`, which names each of them once.
+    pub(super) fn reorder(&mut self, keys: Vec<CenterHandle>) {
+        let mut records: Vec<_> = std::mem::take(&mut self.records).into_iter().map(Some).collect();
+        for key in &keys {
+            let i = self.keys.iter().position(|k| k == key).expect("a sorted centre");
+            self.records.push(records[i].take().expect("each centre once"));
+        }
+        self.keys = keys;
+    }
+
+    fn index_of(&self, center: u64) -> Option<usize> {
+        self.keys.iter().position(|key| key.raw_u64() == center)
+    }
+}
+
+impl std::ops::Deref for Centers {
+    type Target = [CpCenter];
+
+    fn deref(&self) -> &Self::Target {
+        &self.records
+    }
+}
+
+impl std::ops::DerefMut for Centers {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.records
+    }
+}
+
+impl Extend<CpCenter> for Centers {
+    fn extend<I: IntoIterator<Item = CpCenter>>(&mut self, centers: I) {
+        for center in centers {
+            self.push(center);
+        }
+    }
+}
+
+impl FromIterator<CpCenter> for Centers {
+    fn from_iter<I: IntoIterator<Item = CpCenter>>(centers: I) -> Self {
+        let mut list = Self::default();
+        list.extend(centers);
+        list
+    }
+}
+
+impl IntoIterator for Centers {
+    type Item = CpCenter;
+    type IntoIter = std::vec::IntoIter<CpCenter>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.records.into_iter()
+    }
+}
+
+impl<'a> IntoIterator for &'a Centers {
+    type Item = &'a CpCenter;
+    type IntoIter = std::slice::Iter<'a, CpCenter>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.records.iter()
+    }
+}
+
+/// The copy is a list of its own, with keys of its own.
+impl Clone for Centers {
+    fn clone(&self) -> Self {
+        self.records.iter().cloned().collect()
+    }
+}
+
+/// Lists are equal when their centres are. The keys only tell the centres of one list apart.
+impl PartialEq for Centers {
+    fn eq(&self, other: &Self) -> bool {
+        self.records == other.records
+    }
+}
+
 /// The computer player's lists.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct EeCpLists {
     /// `mResourceCenters`
-    pub centers: Vec<Box<CpCenter>>,
+    pub centers: Centers,
     /// `mFavoriteTypeHistory`: (unit type, epoch)
     pub history: Vec<(u32, i32)>,
     /// `mUnitsToKill` (handles; referenced)
@@ -78,38 +189,36 @@ fn with_center<H: PlaceHost + ?Sized, R>(h: &mut H, c: u64, f: impl FnOnce(&mut 
     out.expect("live resource centre")
 }
 
-pub fn center_addr(c: &CpCenter) -> u64 {
-    std::ptr::from_ref(c) as usize as u64
-}
-
 /// A new centre, not listed (`new EECPResourceCenter`); [`EeCpLists::list_center`] takes it.
-pub fn new_center() -> Box<CpCenter> {
-    Box::default()
+pub fn new_center() -> CpCenter {
+    CpCenter::default()
 }
 
 impl EeCpLists {
     /// Lists a centre made by [`new_center`] at the end or the front.
-    pub fn list_center(&mut self, c: Box<CpCenter>, front: bool) {
-        if front {
-            self.centers.insert(0, c);
-        } else {
-            self.centers.push(c);
-        }
+    pub fn list_center(&mut self, c: CpCenter, front: bool) {
+        let key = self.centers.reserve();
+        self.centers.list(key, c, front);
     }
 
     /// The centres' handles, in order.
     pub fn handles(&self) -> impl Iterator<Item = u64> + '_ {
-        self.centers.iter().map(|c| center_addr(c))
+        self.centers.keys.iter().map(|key| key.raw_u64())
     }
 
     /// Centre `i`'s handle.
     pub fn handle_at(&self, i: usize) -> u64 {
-        center_addr(&self.centers[i])
+        self.centers.keys[i].raw_u64()
     }
 
-    /// Looks up the owned centre matching handle `c`.
+    /// The owned centre with handle `c`.
+    pub fn center(&self, c: u64) -> Option<&CpCenter> {
+        Some(&self.centers.records[self.centers.index_of(c)?])
+    }
+
+    /// The owned centre with handle `c`, to change it.
     pub fn center_mut(&mut self, c: u64) -> Option<&mut CpCenter> {
-        self.centers.iter_mut().find(|cc| center_addr(cc) == c).map(Box::as_mut)
+        self.centers.index_of(c).map(|i| &mut self.centers.records[i])
     }
 }
 
@@ -117,8 +226,8 @@ impl EeCpLists {
 
 struct Scope(u64);
 
-fn open<H: PlaceHost + ?Sized>(h: &mut H, method: u32) -> Scope {
-    Scope(h.scope_open(method))
+fn open<H: PlaceHost + ?Sized>(h: &mut H, method: u32, unit: Option<u64>) -> Scope {
+    Scope(h.scope_open(method, unit))
 }
 
 fn word<H: PlaceHost + ?Sized>(h: &mut H, s: &Scope, w: i64) {
@@ -156,8 +265,7 @@ fn close<H: PlaceHost + ?Sized>(h: &mut H, s: Scope) {
 
 /// `AddUnit`: the unit referenced and listed.
 pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
     h.unit_reference(unit);
     let handle = h.unit_handle(unit);
     with_center(h, c, |cc| cc.units.push(handle));
@@ -166,11 +274,10 @@ pub fn add_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 }
 
 /// `EECPResourceCenter(player, unit)`: a new centre (not listed) holding the unit if any.
-pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> Box<CpCenter> {
+pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> CpCenter {
     let mut c = new_center();
     if unit != 0 {
-        let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT);
-        h.scope_unit(s.0, unit);
+        let s = open(h, EE_CP_PLCE_CENTER_ADD_UNIT, Some(unit));
         h.unit_reference(unit);
         let handle = h.unit_handle(unit);
         c.units.push(handle);
@@ -182,8 +289,7 @@ pub fn create<H: PlaceHost + ?Sized>(h: &mut H, unit: u64) -> Box<CpCenter> {
 
 /// `Contains`.
 pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
-    let s = open(h, EE_CP_PLCE_CENTER_CONTAINS);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_CONTAINS, Some(unit));
     let r = rc::contains(h, c, unit);
     word(h, &s, i64::from(r));
     close(h, s);
@@ -193,8 +299,7 @@ pub fn contains<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
 /// `AdoptDropSite`: the drop site becomes the main building of a centre with none within the drop-off distance of
 /// one of its units.
 pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_ADOPT_DROP_SITE);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_ADOPT_DROP_SITE, Some(unit));
     state(h, &s, c);
     if rc::adopt_drop_site(h, c, unit) {
         let handle = h.unit_handle(unit);
@@ -207,7 +312,7 @@ pub fn adopt_drop_site<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
 
 /// `GetCenter` (`tile` in and out).
 pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, tile: &mut Tile) {
-    let s = open(h, EE_CP_PLCE_CENTER_GET_CENTER);
+    let s = open(h, EE_CP_PLCE_CENTER_GET_CENTER, None);
     state(h, &s, c);
     let (has_units, main) = with_center(h, c, |cc| (!cc.units.is_empty(), cc.main));
     let set = has_units || h.resolve(main) != 0;
@@ -219,8 +324,7 @@ pub fn get_center<H: PlaceHost + ?Sized>(h: &mut H, c: u64, tile: &mut Tile) {
 
 /// `IsWithinRadius`.
 pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> bool {
-    let s = open(h, EE_CP_PLCE_CENTER_IS_WITHIN_RADIUS);
-    h.scope_unit(s.0, unit);
+    let s = open(h, EE_CP_PLCE_CENTER_IS_WITHIN_RADIUS, Some(unit));
     state(h, &s, c);
     let r = rc::is_within_radius(h, c, unit);
     word(h, &s, i64::from(r));
@@ -228,15 +332,11 @@ pub fn is_within_radius<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) -> 
     r
 }
 
-/// `SetUnit`: the main building (the reference moved from the old one).
-pub fn set_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_SET_UNIT);
-    h.scope_unit(s.0, unit);
-    let main = with_center(h, c, |cc| cc.main);
-    let old = h.resolve(main);
-    if old != 0 {
-        h.unit_dereference(old);
-    }
+/// Regroup installs a capitol only on a freshly created centre. There
+/// is no previous main building to release at this point.
+pub fn set_initial_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
+    let s = open(h, EE_CP_PLCE_CENTER_SET_UNIT, Some(unit));
+    assert_eq!(with_center(h, c, |cc| cc.main), EE_CP_LISTS_NONE);
     let handle = if unit != 0 { h.unit_handle(unit) } else { EE_CP_LISTS_NONE };
     with_center(h, c, |cc| cc.main = handle);
     if unit != 0 {
@@ -246,23 +346,9 @@ pub fn set_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
     close(h, s);
 }
 
-/// `ReleaseUnit`: the main building released when it is the unit.
-pub fn release_unit<H: PlaceHost + ?Sized>(h: &mut H, c: u64, unit: u64) {
-    let s = open(h, EE_CP_PLCE_CENTER_RELEASE_UNIT);
-    h.scope_unit(s.0, unit);
-    let main = with_center(h, c, |cc| cc.main);
-    let p = h.resolve(main);
-    if p == unit {
-        h.unit_dereference(p);
-        with_center(h, c, |cc| cc.main = EE_CP_LISTS_NONE);
-    }
-    state(h, &s, c);
-    close(h, s);
-}
-
 /// `SetActive`: activating a centre also works its centre out (the result unused).
 pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i32) {
-    let s = open(h, EE_CP_PLCE_CENTER_SET_ACTIVE);
+    let s = open(h, EE_CP_PLCE_CENTER_SET_ACTIVE, None);
     word(h, &s, i64::from(active));
     word(h, &s, i64::from(arg));
     with_center(h, c, |cc| cc.active = active);
@@ -274,43 +360,20 @@ pub fn set_active<H: PlaceHost + ?Sized>(h: &mut H, c: u64, active: bool, arg: i
     close(h, s);
 }
 
-/// `Restore`.
-pub fn restore<H: PlaceHost + ?Sized>(h: &mut H, c: u64, major: u32, minor: u32) -> i32 {
-    let s = open(h, EE_CP_PLCE_CENTER_RESTORE);
-    word(h, &s, i64::from(major));
-    word(h, &s, i64::from(minor));
-    state(h, &s, c);
-    let r = rc::restore(h, c);
-    word(h, &s, i64::from(r));
-    state(h, &s, c);
-    close(h, s);
-    r
-}
-
-/// `Save`.
-pub fn save<H: PlaceHost + ?Sized>(h: &mut H, c: u64, major: u32, minor: u32, f: &mut SaveFile) -> i32 {
-    let s = open(h, EE_CP_PLCE_CENTER_SAVE);
-    word(h, &s, i64::from(major));
-    word(h, &s, i64::from(minor));
-    state(h, &s, c);
-    let r = rc::save(h, f, c);
-    word(h, &s, i64::from(r));
-    close(h, s);
-    r
-}
-
-/// `Load` into a new centre: the read's result and the centre, which the caller lists loaded or not (as the C++
-/// pushed it).
-pub fn load<H: PlaceHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut SaveFile) -> (i32, Box<CpCenter>) {
-    let mut c = Box::<CpCenter>::default();
-    let s = open(h, EE_CP_PLCE_CENTER_LOAD);
-    word(h, &s, i64::from(major));
-    word(h, &s, i64::from(minor));
+/// Read a centre before listing it. A short read still contributes the
+/// partial centre and its capture words.
+pub(super) fn load(major: u32, minor: u32, f: &mut SaveFile, mut word: impl FnMut(u32)) -> (i32, CpCenter) {
+    let mut c = new_center();
+    word(major);
+    word(minor);
     let r = rc::load_into(f, minor, &mut c);
-    word(h, &s, i64::from(r));
-    state_ref(h, &s, &c);
-    word(h, &s, if minor >= rc::CP_ACTIVE_FLAG_VERSION && r == OK { i64::from(c.active) } else { 2 });
-    close(h, s);
+    word(r as u32);
+    word(c.units.len() as u32);
+    for &id in &c.units {
+        word(id);
+    }
+    word(c.main);
+    word(if minor >= rc::CP_ACTIVE_FLAG_VERSION && r == OK { u32::from(c.active) } else { 2 });
     (r, c)
 }
 
@@ -321,36 +384,6 @@ pub fn load<H: PlaceHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mut Sa
 pub fn adopt_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], unit: u64) {
     for &c in centers {
         adopt_drop_site(h, c, unit);
-    }
-}
-
-/// `ReleaseUnit` by every centre (`UnitTaken`).
-pub fn release_by_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], unit: u64) {
-    for &c in centers {
-        release_unit(h, c, unit);
-    }
-}
-
-/// `Restore` of every centre until one fails (`RestoreManagers`).
-pub fn restore_all<H: PlaceHost + ?Sized>(h: &mut H, centers: &[u64], major: u32, minor: u32) -> i32 {
-    let mut r = OK;
-    for &c in centers {
-        if r != OK {
-            break;
-        }
-        r = restore(h, c, major, minor);
-    }
-    r
-}
-
-/// `DeleteVectorContents(mResourceCenters)` on the centres taken from the lists: every centre's units dereferenced
-/// (not its main unit, as the destructor did), in order.
-pub fn delete_centers<H: PlaceHost + ?Sized>(h: &mut H, centers: Vec<Box<CpCenter>>) {
-    for c in centers {
-        for &id in &c.units {
-            let u = h.resolve(id);
-            h.unit_dereference(u);
-        }
     }
 }
 

@@ -7,14 +7,17 @@
 
 #![allow(clippy::manual_is_multiple_of, clippy::unnecessary_unwrap)] // the driver's `R() % n` spelled as the C++ spells it
 use core::cell::RefCell;
-use core::ffi::c_void;
 use std::collections::BTreeMap;
 
 use crate::dx7::api::*;
 use crate::dx7::screen::{self, VideoMode};
-use crate::dx7::scrobj::{self, EeDx7Screen};
+use crate::dx7::scrobj;
 use crate::dx7::surface::LogicalMetrics;
-use crate::dx7::surfobj::{EeDx7ObjOp, EeDx7Surface};
+use crate::dx7::surfobj::DxObjects;
+
+/// The objects over this file's shells.
+type EeDx7Surface = crate::dx7::surfobj::EeDx7Surface<ReplayObjects>;
+type EeDx7Screen = scrobj::EeDx7Screen<ReplayObjects>;
 
 const GXERR_GENERIC: i32 = 0x8000_4005_u32 as i32;
 const GXERR_OUTOFMEMORY: i32 = 0x8007_000e_u32 as i32;
@@ -35,18 +38,12 @@ struct GxObj {
     fx: u32,
 }
 
-/// A `DX7Surface`: its object and the `GESurface` base (the reference count, the logical members).
+/// A `GESurface` (its serial the key): its object (out of the world while a call runs on it), the reference count,
+/// the logical members.
 struct Surface {
-    object: *mut EeDx7Surface,
-    serial: i32,
+    object: Option<EeDx7Surface>,
     refs: u32,
     logical: (u32, u32, u32),
-}
-
-/// A `GEWindow`.
-struct Window {
-    serial: i32,
-    plat: i32,
 }
 
 #[derive(Default)]
@@ -55,15 +52,22 @@ struct World {
     hash: u64,
     gx: Vec<GxObj>,
     current_dd: usize,
-    surfaces: BTreeMap<i32, *mut Surface>,
+    surfaces: BTreeMap<i32, Surface>,
     held: BTreeMap<i32, i32>,
     next_surface: i32,
-    screen_serials: Vec<(usize, i32)>,
+    /// The live screens' serials (each one's handle).
+    screen_serials: Vec<i32>,
+    /// The `GEWindow`s: serial (the handle) to platform window.
+    windows: BTreeMap<i32, i32>,
     next_screen: i32,
     next_window: i32,
     next_plat: i32,
     /// Every trace line, when `EE_REPLAY_DUMP` names a file (the C++ driver's `-v`).
     lines: Option<Vec<String>>,
+    /// `sScreens`: the screens' serials in creation order (kept across sequences, as the driver's run).
+    screens: Vec<Serial>,
+    /// The display's capture count (kept across sequences).
+    capture: CaptureState,
 }
 
 thread_local! {
@@ -114,20 +118,23 @@ fn busy() -> i32 {
     }
 }
 
-/// A new GX object: its id (1 + its index) as the handle.
-fn new_gx() -> H {
+/// A GX object's id: 1 + its index in the world's GX objects.
+type GxNumber = core::num::NonZeroUsize;
+
+/// A new GX object: its id.
+fn new_gx() -> GxNumber {
     let scale = if r() % 4 == 0 { 2.0 } else { 1.0 };
     w(|w| {
         w.gx.push(GxObj { scale, ..Default::default() });
-        w.gx.len() as H
+        GxNumber::new(w.gx.len()).expect("one object at least")
     })
 }
 
-fn g(h: H) -> usize {
-    h as usize
+fn g(h: GxNumber) -> usize {
+    h.get()
 }
 
-fn set_pixels(h: H, width: u32, height: u32, bits: u32) {
+fn set_pixels(h: GxNumber, width: u32, height: u32, bits: u32) {
     let n = (width as usize * 4 + 64) * (height as usize + 8);
     let mut pixels = Vec::with_capacity(n);
     for _ in 0..n {
@@ -164,7 +171,7 @@ fn mode(width: u32, height: u32, bits: u32, rate: u32, r555: bool) -> SurfaceDes
     }
 }
 
-fn new_direct_draw() -> H {
+fn new_direct_draw() -> GxNumber {
     const SIZES: [[u32; 2]; 4] = [[640, 480], [1024, 768], [1280, 1024], [1600, 1200]];
     let dd = new_gx();
     let n = r() % 5;
@@ -209,198 +216,92 @@ fn rect_text(rect: Option<IRect>) -> String {
 }
 
 impl Gx for ReplayGx {
-    fn surface_release(&mut self, s: H) {
-        trace(format!("gx surface release {}", g(s)));
+    fn create_display(&mut self) -> Result<GxDisplay, GxError> {
+        unreachable!()
     }
-    fn surface_add_attached(&mut self, s: H, o: H) -> i32 {
+    fn release_display(&mut self, dd: GxDisplay) {
+        trace(format!("gx dd release {}", dd.get()));
+    }
+    fn direct3d(&mut self, dd: GxDisplay) -> Result<GxDisplay, GxError> {
         let res = result(6);
-        trace(format!("gx surface attach {} {} -> {:08x}", g(s), g(o), res as u32));
-        res
+        let out = (res == GX_OK).then(new_gx);
+        trace(format!("gx dd query {} {IID_DIRECT3D7} -> {:08x} {}", dd.get(), res as u32, out.map_or(0, g)));
+        GxError::check(res).map(|()| GxDisplay::of_nonzero(out.expect("an interface")))
     }
-    fn surface_delete_attached(&mut self, s: H, o: H) -> i32 {
-        let res = result(6);
-        trace(format!("gx surface detach {} {} -> {:08x}", g(s), g(o), res as u32));
-        res
-    }
-    fn surface_get_attached(&mut self, s: H, caps: u32) -> H {
-        let o = new_gx();
-        let mip = caps & GXSCAPS_MIPMAP != 0;
-        let (width, height, bits) = w(|w| (w.gx[g(s) - 1].width, w.gx[g(s) - 1].height, w.gx[g(s) - 1].bits));
-        let half = |v: u32| if v > 1 { v / 2 } else { 1 };
-        set_pixels(o, if mip { half(width) } else { width }, if mip { half(height) } else { height }, bits);
-        trace(format!("gx surface get attached {} {:08x} -> {}", g(s), caps, g(o)));
-        o
-    }
-    fn surface_blt(
-        &mut self,
-        s: H,
-        dst: Option<IRect>,
-        src: H,
-        src_rect: Option<IRect>,
-        flags: u32,
-        fill: Option<u32>,
-    ) -> i32 {
-        let res = busy();
-        trace(format!(
-            "gx surface blt {} [{}] {} [{}] {:08x} fill {} {:08x} -> {:08x}",
-            g(s),
-            rect_text(dst),
-            g(src),
-            rect_text(src_rect),
-            flags,
-            if fill.is_some() { "y" } else { "n" },
-            fill.unwrap_or(0),
-            res as u32
-        ));
-        res
-    }
-    fn surface_flip(&mut self, s: H, flags: u32) -> i32 {
-        let res = busy();
-        trace(format!("gx surface flip {} {:08x} -> {:08x}", g(s), flags, res as u32));
-        res
-    }
-    fn surface_lock(&mut self, s: H) -> Locked {
-        let mut res = busy();
-        if res == GXERR_SURFACEBUSY {
-            res = GX_OK;
-        }
-        let (memory, pitch) = if res == GX_OK {
-            w(|w| {
-                let o = &mut w.gx[g(s) - 1];
-                (o.pixels.as_mut_ptr() as H, (o.width * (o.bits / 8)) as i32)
-            })
-        } else {
-            (NULL, 0)
-        };
-        trace(format!("gx surface lock {} -> {:08x}", g(s), res as u32));
-        Locked { result: res, memory, pitch }
-    }
-    fn surface_unlock(&mut self, s: H) -> i32 {
-        let res = match r() % 8 {
-            0 => GXERR_NOTLOCKED,
-            1 => GXERR_GENERIC,
-            _ => GX_OK,
-        };
-        trace(format!("gx surface unlock {} -> {:08x}", g(s), res as u32));
-        res
-    }
-    fn surface_set_color_key(&mut self, s: H, color: u32) -> i32 {
-        trace(format!("gx surface key {} {color:08x} {color:08x}", g(s)));
-        GX_OK
-    }
-    fn surface_restore(&mut self, _s: H) -> i32 {
-        GX_OK
-    }
-    fn vb_release(&mut self, _b: H) {
-        unreachable!()
-    }
-    fn vb_lock(&mut self, _b: H, _flags: u32) -> (i32, *mut c_void) {
-        unreachable!()
-    }
-    fn vb_unlock(&mut self, _b: H) -> i32 {
-        unreachable!()
-    }
-    fn dd_create(&mut self) -> (i32, H) {
-        unreachable!()
-    }
-    fn dd_release(&mut self, dd: H) {
-        trace(format!("gx dd release {}", g(dd)));
-    }
-    fn dd_query_interface(&mut self, dd: H, iid: u32) -> (i32, H) {
-        let res = result(6);
-        let out = if res == GX_OK { new_gx() } else { NULL };
-        trace(format!("gx dd query {} {iid} -> {:08x} {}", g(dd), res as u32, g(out)));
-        (res, out)
-    }
-    fn dd_get_caps(&mut self, _dd: H) -> (i32, Caps) {
+    fn display_caps(&mut self, _dd: GxDisplay) -> Result<Caps, GxError> {
         let fx = w(|w| if w.current_dd != 0 { w.gx[w.current_dd - 1].fx } else { 0 });
         trace(format!("gx dd caps {fx:08x}"));
-        (GX_OK, Caps { dwCaps: 0, dwFXCaps: fx })
+        Ok(Caps { dwCaps: 0, dwFXCaps: fx })
     }
-    fn dd_enum_display_modes(&mut self, dd: H, f: &mut dyn FnMut(&SurfaceDesc)) -> i32 {
-        trace(format!("gx dd enum modes {}", g(dd)));
-        let modes = w(|w| w.gx[g(dd) - 1].modes.clone());
+    fn devices(&mut self, _direct3d: GxDisplay, _f: &mut dyn FnMut(DevCaps) -> bool) -> Result<(), GxError> {
+        unreachable!()
+    }
+    fn create_device(&mut self, _direct3d: GxDisplay, _iid: u32, target: GxSurface) -> Result<GxDevice, GxError> {
+        let res = result(6);
+        let out = (res == GX_OK).then(new_gx);
+        trace(format!("gx dd device {} -> {:08x} {}", target.get(), res as u32, out.map_or(0, g)));
+        GxError::check(res).map(|()| GxDevice::of_nonzero(out.expect("a device")))
+    }
+    fn release_device(&mut self, d: GxDevice) {
+        trace(format!("gx device release {}", d.get()));
+    }
+    fn capture_state(&mut self) -> CaptureState {
+        w(|w| w.capture)
+    }
+    fn set_capture_state(&mut self, state: CaptureState) {
+        w(|w| w.capture = state);
+    }
+    fn begin_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
+        unreachable!()
+    }
+    fn end_scene(&mut self, _d: GxDevice) -> Result<(), GxError> {
+        unreachable!()
+    }
+    fn set_render_target(&mut self, _d: GxDevice, _target: GxSurface) -> Result<(), GxError> {
+        unreachable!()
+    }
+    fn set_viewport(&mut self, _d: GxDevice, _v: &Viewport) -> Result<(), GxError> {
+        unreachable!()
+    }
+    fn clear_device(&mut self, _d: GxDevice, _rect: IRect, _flags: u32, _color: u32, _z: f32) -> Result<(), GxError> {
+        unreachable!()
+    }
+    fn display_modes(&mut self, dd: GxDisplay, f: &mut dyn FnMut(&SurfaceDesc)) -> Result<(), GxError> {
+        trace(format!("gx dd enum modes {}", dd.get()));
+        let modes = w(|w| w.gx[dd.get() - 1].modes.clone());
         for m in &modes {
             f(m);
         }
-        GX_OK
+        Ok(())
     }
-    fn dd_get_display_mode(&mut self, dd: H) -> (i32, SurfaceDesc) {
-        trace(format!("gx dd display mode {}", g(dd)));
-        (GX_OK, w(|w| w.gx[g(dd) - 1].display))
+    fn display_mode(&mut self, dd: GxDisplay) -> Result<SurfaceDesc, GxError> {
+        trace(format!("gx dd display mode {}", dd.get()));
+        Ok(w(|w| w.gx[dd.get() - 1].display))
     }
-    fn dd_set_display_mode(&mut self, dd: H, width: u32, height: u32, bits: u32, _rate: u32, _flags: u32) -> i32 {
+    fn set_display_mode(&mut self, dd: GxDisplay, mode: &DisplayModeRequest) -> Result<(), GxError> {
         let res = result(5);
-        trace(format!("gx dd mode {} {width} {height} {bits} -> {:08x}", g(dd), res as u32));
-        res
+        let (width, height, bits) = (mode.width, mode.height, mode.bits);
+        trace(format!("gx dd mode {} {width} {height} {bits} -> {:08x}", dd.get(), res as u32));
+        GxError::check(res)
     }
-    fn dd_set_cooperative_level(&mut self, dd: H, window: H, flags: u32) -> i32 {
+    fn set_cooperative_level(&mut self, dd: GxDisplay, window: Option<GameWindow>, flags: u32) -> Result<(), GxError> {
         let res = result(8);
-        trace(format!("gx dd coop {} window {} {flags:08x} -> {:08x}", g(dd), window as usize as i32, res as u32));
-        res
+        let window = window.map_or(0, GameWindow::to_raw) as i32;
+        trace(format!("gx dd coop {} window {window} {flags:08x} -> {:08x}", dd.get(), res as u32));
+        GxError::check(res)
     }
-    fn dd_create_surface(&mut self, dd: H, d: &SurfaceDesc) -> (i32, H) {
-        let p = d.format;
-        trace(format!(
-            "gx dd create surface {} flags {:08x} {} x {} bb {} mips {} caps {:08x} {:08x} pf {:08x} {} {:08x} {:08x} {:08x} {:08x}",
-            g(dd),
-            d.dwFlags,
-            d.dwWidth,
-            d.dwHeight,
-            d.dwBackBufferCount,
-            d.dwMipMapCount,
-            d.ddsCaps,
-            d.ddsCaps2,
-            p.dwFlags,
-            p.dwRGBBitCount,
-            p.dwRBitMask,
-            p.dwGBitMask,
-            p.dwBBitMask,
-            p.dwRGBAlphaBitMask
-        ));
-        if r() % 10 == 0 {
-            trace("  fails".into());
-            return (GXERR_OUTOFMEMORY, NULL);
-        }
-        let o = new_gx();
-        let bits = if p.dwRGBBitCount != 0 { p.dwRGBBitCount } else { 16 };
-        set_pixels(o, if d.dwWidth != 0 { d.dwWidth } else { 64 }, if d.dwHeight != 0 { d.dwHeight } else { 48 }, bits);
-        trace(format!("  -> {}", g(o)));
-        (GX_OK, o)
+    fn test_cooperative_level(&mut self, _dd: GxDisplay) -> Result<(), GxError> {
+        Ok(())
     }
-    fn dd_get_available_vid_mem(&mut self, _dd: H, _caps: u32) -> (i32, u32, u32) {
-        unreachable!()
+    fn restore_all_surfaces(&mut self, _dd: GxDisplay) -> Result<(), GxError> {
+        Ok(())
     }
-    fn dd_get_device_identifier(&mut self, _dd: H) -> (i32, Identifier) {
-        unreachable!()
-    }
-    fn dd_test_cooperative_level(&mut self, _dd: H) -> i32 {
-        GX_OK
-    }
-    fn dd_restore_all_surfaces(&mut self, _dd: H) -> i32 {
-        GX_OK
-    }
-    fn dd_enum_devices(&mut self, _dd: H, _f: &mut dyn FnMut(DevCaps) -> bool) -> i32 {
-        unreachable!()
-    }
-    fn dd_create_device(&mut self, _dd: H, _iid: u32, target: H) -> (i32, H) {
-        let res = result(6);
-        let out = if res == GX_OK { new_gx() } else { NULL };
-        trace(format!("gx dd device {} -> {:08x} {}", g(target), res as u32, g(out)));
-        (res, out)
-    }
-    fn dd_create_vertex_buffer(&mut self, _dd: H, _caps: u32, _fvf: u32, _count: u32) -> (i32, H) {
-        unreachable!()
-    }
-    fn device_release(&mut self, d: H) {
-        trace(format!("gx device release {}", g(d)));
-    }
-    fn device_get_caps(&mut self, _d: H) -> DevCaps {
+    fn device_caps(&mut self, _d: GxDevice) -> DevCaps {
         let depth = if r() % 2 != 0 { 0x100 } else { 0x400 };
         trace(format!("gx device caps {depth:08x}"));
         DevCaps { dwDevCaps: 0, dwDeviceRenderBitDepth: depth }
     }
-    fn device_enum_texture_formats(&mut self, _d: H, f: &mut dyn FnMut(&PixelFormat) -> bool) -> i32 {
+    fn texture_formats(&mut self, _d: GxDevice, f: &mut dyn FnMut(&PixelFormat) -> bool) -> Result<(), GxError> {
         trace("gx device enum formats".into());
         let n = r() % 4;
         for _ in 0..n {
@@ -439,35 +340,140 @@ impl Gx for ReplayGx {
                 break;
             }
         }
-        GX_OK
+        Ok(())
     }
-    fn device_begin_scene(&mut self, _d: H) -> i32 {
-        unreachable!()
+
+    fn release_surface(&mut self, s: GxSurface) {
+        trace(format!("gx surface release {}", s.get()));
     }
-    fn device_end_scene(&mut self, _d: H) -> i32 {
-        unreachable!()
+    fn attach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+        let res = result(6);
+        trace(format!("gx surface attach {} {} -> {:08x}", s.get(), o.get(), res as u32));
+        GxError::check(res)
     }
-    fn device_set_render_target(&mut self, _d: H, _s: H) -> i32 {
-        unreachable!()
+    fn detach_surface(&mut self, s: GxSurface, o: GxSurface) -> Result<(), GxError> {
+        let res = result(6);
+        trace(format!("gx surface detach {} {} -> {:08x}", s.get(), o.get(), res as u32));
+        GxError::check(res)
     }
-    fn device_set_viewport(&mut self, _d: H, _v: &Viewport) -> i32 {
-        unreachable!()
+    /// The attached surface with `caps` (the next back buffer or mip level).
+    fn attached_surface(&mut self, s: GxSurface, caps: u32) -> Option<GxSurface> {
+        let (s, o) = (s.get(), new_gx());
+        let mip = caps & GXSCAPS_MIPMAP != 0;
+        let (width, height, bits) = w(|w| (w.gx[s - 1].width, w.gx[s - 1].height, w.gx[s - 1].bits));
+        let half = |v: u32| if v > 1 { v / 2 } else { 1 };
+        set_pixels(o, if mip { half(width) } else { width }, if mip { half(height) } else { height }, bits);
+        trace(format!("gx surface get attached {s} {caps:08x} -> {}", g(o)));
+        GxSurface::new(g(o))
     }
-    fn device_clear(&mut self, _d: H, _rect: IRect, _flags: u32, _color: u32, _z: f32) -> i32 {
-        unreachable!()
+    /// A colour fill of `rect` (None: the whole surface).
+    fn fill_surface(&mut self, s: GxSurface, rect: Option<IRect>, color: u32) -> Result<(), GxError> {
+        GxError::check(blt(s, rect, None, GXBLT_COLORFILL, Some(color)))
     }
-    fn device_set_transform(&mut self, _d: H, _state: u32, _m: &[f32; 16]) -> i32 {
-        unreachable!()
+    /// A copy of `source`'s `source_rect` onto `destination` of `target` (`GXBLT_*` flags: keyed, no wait).
+    fn copy_surface(
+        &mut self,
+        target: GxSurface,
+        destination: IRect,
+        source: GxSurface,
+        source_rect: IRect,
+        flags: u32,
+    ) -> Result<(), GxError> {
+        GxError::check(blt(target, Some(destination), Some((source, source_rect)), flags, None))
     }
-    fn device_set_render_state(&mut self, _d: H, _state: u32, _value: u32) -> i32 {
-        unreachable!()
+    fn flip_surface(&mut self, s: GxSurface, flags: u32) -> Result<(), GxError> {
+        let res = busy();
+        trace(format!("gx surface flip {} {:08x} -> {:08x}", s.get(), flags, res as u32));
+        GxError::check(res)
     }
-    fn device_set_stage_state(&mut self, _d: H, _stage: u32, _state: u32, _value: u32) -> i32 {
-        unreachable!()
+    fn lock_surface(&mut self, s: GxSurface) -> Result<SurfaceLock, GxError> {
+        let mut res = busy();
+        if res == GXERR_SURFACEBUSY {
+            res = GX_OK;
+        }
+        let lock = (res == GX_OK).then(|| {
+            w(|w| {
+                let o = &mut w.gx[s.get() - 1];
+                SurfaceLock { memory: o.pixels.as_ptr().addr(), pitch: (o.width * (o.bits / 8)) as i32 }
+            })
+        });
+        trace(format!("gx surface lock {} -> {:08x}", s.get(), res as u32));
+        GxError::check(res).map(|()| lock.expect("a locked surface"))
     }
-    fn device_validate(&mut self, _d: H) -> (i32, u32) {
-        unreachable!()
+    fn with_locked_pixels(&mut self, s: GxSurface, other: Option<GxSurface>, access: &mut PixelAccess<'_>) {
+        w(|w| {
+            let index = s.get() - 1;
+            if let Some(other) = other.filter(|&o| o != s) {
+                let [a, b] = w.gx.get_disjoint_mut([index, other.get() - 1]).expect("two live surfaces");
+                access(&mut a.pixels, Some(&mut b.pixels));
+            } else {
+                access(&mut w.gx[index].pixels, None);
+            }
+        });
     }
+    fn unlock_surface(&mut self, s: GxSurface) -> Result<(), GxError> {
+        let res = match r() % 8 {
+            0 => GXERR_NOTLOCKED,
+            1 => GXERR_GENERIC,
+            _ => GX_OK,
+        };
+        trace(format!("gx surface unlock {} -> {:08x}", s.get(), res as u32));
+        GxError::check(res)
+    }
+    /// The source colour key (`GXCKEY_SRCBLT`, low = high).
+    fn set_surface_key(&mut self, s: GxSurface, color: u32) {
+        trace(format!("gx surface key {} {color:08x} {color:08x}", s.get()));
+    }
+    fn restore_surface(&mut self, _s: GxSurface) -> Result<(), GxError> {
+        Ok(())
+    }
+    /// A new surface of display `dd` (a null surface reported as OK is none).
+    fn create_surface(&mut self, dd: GxDisplay, d: &SurfaceDesc) -> Result<Option<GxSurface>, GxError> {
+        let p = d.format;
+        trace(format!(
+            "gx dd create surface {} flags {:08x} {} x {} bb {} mips {} caps {:08x} {:08x} pf {:08x} {} {:08x} {:08x} {:08x} {:08x}",
+            dd.get(),
+            d.dwFlags,
+            d.dwWidth,
+            d.dwHeight,
+            d.dwBackBufferCount,
+            d.dwMipMapCount,
+            d.ddsCaps,
+            d.ddsCaps2,
+            p.dwFlags,
+            p.dwRGBBitCount,
+            p.dwRBitMask,
+            p.dwGBitMask,
+            p.dwBBitMask,
+            p.dwRGBAlphaBitMask
+        ));
+        if r() % 10 == 0 {
+            trace("  fails".into());
+            return Err(GxError(GXERR_OUTOFMEMORY));
+        }
+        let o = new_gx();
+        let bits = if p.dwRGBBitCount != 0 { p.dwRGBBitCount } else { 16 };
+        set_pixels(o, if d.dwWidth != 0 { d.dwWidth } else { 64 }, if d.dwHeight != 0 { d.dwHeight } else { 48 }, bits);
+        trace(format!("  -> {}", g(o)));
+        Ok(GxSurface::new(g(o)))
+    }
+}
+
+/// A blit as the driver's `gx_surface_blt` traced it: `source` none for a colour fill.
+fn blt(s: GxSurface, dst: Option<IRect>, source: Option<(GxSurface, IRect)>, flags: u32, fill: Option<u32>) -> i32 {
+    let res = busy();
+    trace(format!(
+        "gx surface blt {} [{}] {} [{}] {:08x} fill {} {:08x} -> {:08x}",
+        s.get(),
+        rect_text(dst),
+        source.map_or(0, |(src, _)| src.get()),
+        rect_text(source.map(|(_, r)| r)),
+        flags,
+        if fill.is_some() { "y" } else { "n" },
+        fill.unwrap_or(0),
+        res as u32
+    ));
+    res
 }
 
 /// `PlatSleep`, `ESRecordNativeError`.
@@ -482,48 +488,106 @@ impl Host for ReplayHost {
     }
 }
 
-fn surface(h: H) -> *mut Surface {
-    h as *mut Surface
+/// A surface's, a window's or a screen's serial, held by value (0: none, as the driver's NONE).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Serial(i32);
+
+/// No surface (the driver's NONE).
+const NONE: Serial = Serial(0);
+
+impl Serial {
+    fn is_none(self) -> bool {
+        self == NONE
+    }
 }
 
-fn surface_serial(h: H) -> i32 {
-    if h.is_null() {
+/// The serial numbered `n`.
+fn handle(n: i32) -> Serial {
+    Serial(n)
+}
+
+/// The number of serial `h`.
+fn number(h: Serial) -> i32 {
+    h.0
+}
+
+fn surface_serial(h: Serial) -> i32 {
+    if h.is_none() {
         return 0;
     }
-    w(|w| w.surfaces.values().find(|s| **s == surface(h)).map_or(-1, |s| unsafe { (**s).serial }))
+    w(|w| if w.surfaces.contains_key(&number(h)) { number(h) } else { -1 })
 }
 
-fn screen_serial(h: H) -> i32 {
-    if h.is_null() {
+fn screen_serial(h: Serial) -> i32 {
+    if h.is_none() {
         return 0;
     }
-    w(|w| w.screen_serials.iter().find(|(p, _)| *p == h as usize).map_or(-1, |(_, s)| *s))
+    w(|w| if w.screen_serials.contains(&number(h)) { number(h) } else { -1 })
 }
 
-fn reference(h: H) {
-    let s = surface(h);
-    unsafe { (*s).refs += 1 };
-    trace(format!("surface {} ref -> {}", unsafe { (*s).serial }, unsafe { (*s).refs }));
+/// Runs `f` on surface `h`'s object, taken out of the world for the call: the calls it makes on other surfaces find
+/// them in place, and one on itself (none does) would find it missing.
+fn with_object<R>(h: Serial, f: impl FnOnce(&mut EeDx7Surface) -> R) -> R {
+    let serial = number(h);
+    let mut object = w(|w| w.surfaces.get_mut(&serial).and_then(|s| s.object.take())).expect("a surface not in use");
+    let result = f(&mut object);
+    w(|w| w.surfaces.get_mut(&serial).expect("a live surface").object = Some(object));
+    result
 }
 
-fn dereference(h: H) {
-    let s = surface(h);
-    let serial = unsafe { (*s).serial };
-    trace(format!("surface {serial} deref -> {}", unsafe { (*s).refs } - 1));
-    unsafe { (*s).refs -= 1 };
-    if unsafe { (*s).refs } == 0 {
-        unsafe { EeDx7Surface::destroy((*s).object, &mut ReplayGx) };
+/// Runs `f` on surfaces `s` and `t` (`None` when `t` is `s`).
+fn with_pair<R>(s: Serial, t: Serial, f: impl FnOnce(&mut EeDx7Surface, Option<&mut EeDx7Surface>) -> R) -> R {
+    if s == t {
+        with_object(s, |o| f(o, None))
+    } else {
+        with_object(s, |o| with_object(t, |p| f(o, Some(p))))
+    }
+}
+
+fn reference(h: Serial) {
+    let (serial, refs) = w(|w| {
+        let s = w.surfaces.get_mut(&number(h)).expect("a live surface");
+        s.refs += 1;
+        (number(h), s.refs)
+    });
+    trace(format!("surface {serial} ref -> {refs}"));
+}
+
+fn dereference(h: Serial) {
+    let serial = number(h);
+    let refs = w(|w| w.surfaces[&serial].refs);
+    trace(format!("surface {serial} deref -> {}", refs - 1));
+    let object = w(|w| {
+        let s = w.surfaces.get_mut(&serial).expect("a live surface");
+        s.refs -= 1;
+        if s.refs == 0 {
+            Some(s.object.take().expect("a surface not in use"))
+        } else {
+            None
+        }
+    });
+    if let Some(object) = object {
+        object.delete(&mut ReplayGx);
         trace(format!("surface delete {serial}"));
         w(|w| {
             w.surfaces.remove(&serial);
             w.held.remove(&serial);
         });
-        drop(unsafe { Box::from_raw(s) });
     }
 }
 
-/// `DX7Screen::CreateAWindow` (the platform window under `gPlatSimMode` 0, a 1920 x 1080 display).
-fn create_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> (i32, *mut Window) {
+/// The window options as the golden driver's trace prints them: the original's platform window style bits.
+fn style_bits(o: ee_base::plat_winit::WindowOptions) -> u32 {
+    u32::from(o.resizable)
+        | u32::from(o.fullscreen) << 1
+        | u32::from(o.hidden) << 2
+        | u32::from(o.borderless) << 4
+        | u32::from(o.topmost) << 5
+}
+
+/// `DX7Screen::CreateAWindow` (the platform window under `SIM_MODE` 0, a 1920 x 1080 display): its result and the
+/// window (null when the platform refused).
+fn create_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u32) -> (i32, Serial) {
     let p = screen::window_params(false, style, width as i32, height as i32, 1920, 1080, x, y);
     let plat = if r() % 8 == 0 {
         trace("plat window fails".into());
@@ -536,7 +600,7 @@ fn create_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u3
             if p.create_at { p.y } else { 0 },
             p.width,
             p.height,
-            p.flags,
+            style_bits(p.options),
             i32::from(p.create_at)
         ));
         w(|w| w.next_plat = next);
@@ -546,114 +610,111 @@ fn create_window(x: f32, y: f32, width: u32, height: u32, title: &str, style: u3
         trace("debugout CreateAWindow: no window\n".into());
         trace("native error 00000005".into());
         trace("get native error".into());
-        return (K_NATIVE, core::ptr::null_mut());
+        return (K_NATIVE, NONE);
     }
     trace("cursor 0".into());
     trace("dispatch events".into());
     (K_OK, new_window(plat, width, height, style, true))
 }
 
-fn new_window(plat: i32, width: u32, height: u32, depth: u32, full: bool) -> *mut Window {
+/// A `GEWindow` over platform window `plat`: its handle (its serial).
+fn new_window(plat: i32, width: u32, height: u32, depth: u32, full: bool) -> Serial {
     let serial = w(|w| {
         w.next_window += 1;
+        w.windows.insert(w.next_window, plat);
         w.next_window
     });
     trace(format!("window new {serial} plat {plat} {width} {height} {depth} {}", i32::from(full)));
-    Box::into_raw(Box::new(Window { serial, plat }))
+    handle(serial)
 }
 
-fn delete_window(p: *mut Window) {
-    trace(format!("window delete {}", unsafe { (*p).serial }));
-    drop(unsafe { Box::from_raw(p) });
+fn delete_window(window: Serial) {
+    trace(format!("window delete {}", number(window)));
+    w(|w| w.windows.remove(&number(window)));
 }
 
-unsafe fn host(op: EeDx7ObjOp, obj: *mut c_void, a: isize, b: isize) -> isize {
-    match op {
-        EeDx7ObjOp::NameNew => {
-            let name = unsafe { &*(obj as *const String) }.clone();
-            trace(format!("UString copy {name}"));
-            Box::into_raw(Box::new(name)) as isize
-        }
-        EeDx7ObjOp::NameDelete => {
-            let name = unsafe { Box::from_raw(obj as *mut String) };
-            trace(format!("UString dtor {name}"));
-            0
-        }
-        EeDx7ObjOp::SurfaceNew => {
-            let desc = unsafe { *(a as *const SurfaceDescription) };
-            let serial = w(|w| {
-                w.next_surface += 1;
-                w.next_surface
-            });
-            let s =
-                Box::into_raw(Box::new(Surface { object: core::ptr::null_mut(), serial, refs: 1, logical: (0, 0, 0) }));
-            unsafe { (*s).object = EeDx7Surface::create(host, s as H, obj, desc, b as H) };
-            w(|w| w.surfaces.insert(serial, s));
-            s as isize
-        }
-        EeDx7ObjOp::SurfaceObject => unsafe { (*surface(obj)).object as isize },
-        EeDx7ObjOp::SurfaceReference => {
-            reference(obj);
-            0
-        }
-        EeDx7ObjOp::SurfaceDereference => {
-            dereference(obj);
-            0
-        }
-        EeDx7ObjOp::SurfaceAllocatedSize => unsafe { EeDx7Surface::allocated_size((*surface(obj)).object) as isize },
-        EeDx7ObjOp::SurfaceMetrics => {
-            let s = surface(obj);
-            let d = unsafe { (*(*s).object).desc };
-            let l = unsafe { (*s).logical };
-            let m = LogicalMetrics {
-                logical_width: l.0,
-                logical_height: l.1,
-                pixel_width: d.mWidth as u32,
-                pixel_height: d.mHeight as u32,
-                logical_shift: l.2,
-            };
-            unsafe { *(a as *mut LogicalMetrics) = m };
-            0
-        }
-        EeDx7ObjOp::ProbeWindow => {
-            let (res, window) = create_window(0.0, 0.0, 16, 16, "", 2);
-            unsafe { *(a as *mut H) = window as H };
-            trace("UString dtor ".into());
-            trace("UString dtor TestWindowClass".into());
-            res as isize
-        }
-        EeDx7ObjOp::WindowOs => unsafe { (*(obj as *mut Window)).plat as isize },
-        EeDx7ObjOp::WindowDelete => {
-            delete_window(obj as *mut Window);
-            0
-        }
-        EeDx7ObjOp::DispatchEvents => {
-            trace("dispatch events".into());
-            0
-        }
+/// The driver's C++ shells: surfaces, windows and the window events, all the world's, by number.
+struct ReplayObjects;
+
+impl DxObjects for ReplayObjects {
+    type Surface = Serial;
+    type Screen = Serial;
+    type Window = Serial;
+    type Probe = Serial;
+    fn surface_new(&self, gx: Option<GxSurface>, desc: &SurfaceDescription, parent: Serial) -> Serial {
+        let serial = w(|w| {
+            w.next_surface += 1;
+            w.next_surface
+        });
+        let object = EeDx7Surface::create(&ReplayObjects, handle(serial), gx, *desc, parent);
+        w(|w| w.surfaces.insert(serial, Surface { object: Some(object), refs: 1, logical: (0, 0, 0) }));
+        handle(serial)
+    }
+    fn surface_reference(&self, surface: Serial) {
+        reference(surface);
+    }
+    fn surface_dereference(&self, _gx: &mut dyn Gx, surface: Serial) {
+        dereference(surface);
+    }
+    fn surface_gx(&self, surface: Serial) -> Option<GxSurface> {
+        with_object(surface, |o| o.gx)
+    }
+    fn surface_allocated_size(&self, surface: Serial) -> u32 {
+        with_object(surface, |o| o.size_in_bytes())
+    }
+    fn surface_logical(&self, surface: Serial) -> LogicalMetrics {
+        let l = w(|w| w.surfaces[&number(surface)].logical);
+        LogicalMetrics { logical_width: l.0, logical_height: l.1, pixel_width: 0, pixel_height: 0, logical_shift: l.2 }
+    }
+    fn push_attached(&self, parent: Serial, child: Serial) {
+        with_object(parent, |o| o.attached.push(child));
+    }
+    fn probe_window(&self) -> Option<Serial> {
+        let (res, window) = create_window(0.0, 0.0, 16, 16, "", 2);
+        trace("UString dtor ".into());
+        trace("UString dtor TestWindowClass".into());
+        (res == K_OK && !window.is_none()).then_some(window)
+    }
+    fn window_os(&self, window: Serial) -> Option<GameWindow> {
+        GameWindow::from_raw(w(|w| w.windows[&number(window)]) as usize)
+    }
+    fn probe_os(&self, &probe: &Serial) -> Option<GameWindow> {
+        self.window_os(probe)
+    }
+    fn probe_delete(&self, probe: Serial) {
+        delete_window(probe);
+    }
+    fn dispatch_events(&self) {
+        trace("dispatch events".into());
+    }
+    fn list_screen(&self, screen: Serial, listed: bool) {
+        w(|w| {
+            if listed {
+                w.screens.push(screen);
+            } else if let Some(i) = w.screens.iter().position(|s| *s == screen) {
+                w.screens.remove(i);
+            }
+        });
     }
 }
 
-fn obj(h: H) -> *mut EeDx7Surface {
-    unsafe { (*surface(h)).object }
-}
-
-fn width_of(h: H, height: bool) -> u32 {
-    let l = unsafe { (*surface(h)).logical };
-    unsafe { (&*obj(h)).logical_size(if height { l.1 } else { l.0 }, l.2, height) }
+/// The surface's logical width (`height` false) or height.
+fn width_of(h: Serial, height: bool) -> u32 {
+    let l = w(|w| w.surfaces[&number(h)].logical);
+    with_object(h, |o| o.logical_size(if height { l.1 } else { l.0 }, l.2, height))
 }
 
 fn bits(f: f32) -> u32 {
     f.to_bits()
 }
 
-fn dump_screen(s: &mut EeDx7Screen, owner: H) {
+fn dump_screen(s: &mut EeDx7Screen, owner: Serial) {
     let n = s.modes.len();
     trace(format!(
         "screen {} name {} dd {} full {} attached {} shares {} mag {} min {} dev32 {} tex32 {} modes {n} current {}",
         screen_serial(owner),
-        unsafe { &*(s.name as *const String) },
-        g(s.dd),
+        s.name,
+        s.display().get(),
         i32::from(s.full_screen),
         i32::from(s.attached_to_desktop),
         i32::from(s.shares_primary),
@@ -664,7 +725,10 @@ fn dump_screen(s: &mut EeDx7Screen, owner: H) {
         s.current_mode
     ));
     for (i, m) in s.modes.iter().enumerate() {
-        trace(format!("  mode {i}: {} {} {} {} {}", m.mWidth, m.mHeight, m.mRefreshRate, m.mBitCount, m.mPixelFormat));
+        trace(format!(
+            "  mode {i}: {} {} {} {} {}",
+            m.mWidth, m.mHeight, m.mRefreshRate, m.mBitCount, m.mPixelFormat as u32
+        ));
     }
     if (s.current_mode as usize) < n {
         let m: VideoMode = s.modes[s.current_mode as usize];
@@ -681,101 +745,102 @@ fn dump_screen(s: &mut EeDx7Screen, owner: H) {
     }
 }
 
-fn memory_text(p: *mut c_void) -> String {
-    if p.is_null() {
+fn memory_text(p: usize) -> String {
+    if p == 0 {
         return "null".into();
     }
     w(|w| {
         for (i, o) in w.gx.iter().enumerate() {
             let start = o.pixels.as_ptr() as usize;
-            if !o.pixels.is_empty() && (p as usize) >= start && (p as usize) < start + o.pixels.len() {
-                return format!("{}+{}", i + 1, p as usize - start);
+            if !o.pixels.is_empty() && p >= start && p < start + o.pixels.len() {
+                return format!("{}+{}", i + 1, p - start);
             }
         }
         "?".into()
     })
 }
 
-fn dump_surface(h: H) {
-    let o = unsafe { &*obj(h) };
-    let d = o.desc;
-    let scale = if o.gx.is_null() { 1.0 } else { w(|w| w.gx[g(o.gx) - 1].scale) };
-    let size = unsafe { EeDx7Surface::allocated_size(obj(h)) };
-    trace(format!(
-        "surface {} refs {} type {} fmt {} vol {} depth {} w {} h {} desc {} {} {} {} 3d {} tr {} na {} bpr {} mem {} text {} \
-         parent {} gx {} scale {:08x} color {:08x} {:08x} {:08x} size {size} attached {}",
-        surface_serial(h),
-        unsafe { (*surface(h)).refs },
-        d.mType,
-        d.mPixelFormat,
-        d.mSurfaceVolatility,
-        d.mPixelDepth,
-        width_of(h, false),
-        width_of(h, true),
-        d.mWidth,
-        d.mHeight,
-        d.m14,
-        d.mMipLevelCount,
-        i32::from(d.mIs3DRenderable),
-        i32::from(d.mIsTransparencyEnabled),
-        i32::from(d.mNoAlpha),
-        o.bytes_per_row,
-        memory_text(o.memory),
-        i32::from(o.text_locked),
-        screen_serial(o.parent),
-        g(o.gx),
-        bits(scale),
-        bits(o.transparency[0]),
-        bits(o.transparency[1]),
-        bits(o.transparency[2]),
-        o.attached.len()
-    ));
-    for (i, a) in o.attached.clone().iter().enumerate() {
+fn dump_surface(h: Serial) {
+    let (width, height) = (width_of(h, false), width_of(h, true));
+    let refs = w(|w| w.surfaces[&number(h)].refs);
+    let attached = with_object(h, |o| {
+        let d = o.desc;
+        let scale = o.gx.map_or(1.0, |s| w(|w| w.gx[s.get() - 1].scale));
+        let size = o.size_in_bytes();
+        trace(format!(
+            "surface {} refs {} type {} fmt {} vol {} depth {} w {} h {} desc {} {} {} {} 3d {} tr {} na {} bpr {} mem {} text {} \
+             parent {} gx {} scale {:08x} color {:08x} {:08x} {:08x} size {size} attached {}",
+            surface_serial(h),
+            refs,
+            d.mType as u32,
+            d.mPixelFormat as u32,
+            d.mSurfaceVolatility,
+            d.mPixelDepth,
+            width,
+            height,
+            d.mWidth,
+            d.mHeight,
+            d.m14,
+            d.mMipLevelCount,
+            i32::from(d.mIs3DRenderable),
+            i32::from(d.mIsTransparencyEnabled),
+            i32::from(d.mNoAlpha),
+            o.bytes_per_row,
+            memory_text(o.memory),
+            i32::from(o.text_locked),
+            screen_serial(o.parent),
+            o.gx.map_or(0, GxSurface::get),
+            bits(scale),
+            bits(o.transparency[0]),
+            bits(o.transparency[1]),
+            bits(o.transparency[2]),
+            o.attached.len()
+        ));
+        o.attached.clone()
+    });
+    for (i, a) in attached.iter().enumerate() {
         trace(format!("  attached {i}: {}", surface_serial(*a)));
     }
 }
 
 /// The screens: (object, owner) in creation order.
-type Screens = Vec<(EeDx7Screen, H)>;
+type Screens = Vec<(EeDx7Screen, Serial)>;
 
 fn dump(screens: &mut Screens) {
-    let n = scrobj::screen_count();
-    trace(format!("screens {n}"));
-    for i in 0..n {
-        trace(format!("  list {i}: {}", screen_serial(scrobj::screen_at(i))));
+    let listed = w(|w| w.screens.clone());
+    trace(format!("screens {}", listed.len()));
+    for (i, &screen) in listed.iter().enumerate() {
+        trace(format!("  list {i}: {}", screen_serial(screen)));
     }
     for (p, owner) in screens {
         dump_screen(p, *owner);
     }
-    let surfaces: Vec<*mut Surface> = w(|w| w.surfaces.values().copied().collect());
+    let surfaces: Vec<i32> = w(|w| w.surfaces.keys().copied().collect());
     for s in surfaces {
-        dump_surface(s as H);
+        dump_surface(handle(s));
     }
 }
 
-fn any_surface() -> H {
+fn any_surface() -> Serial {
     let n = w(|w| w.surfaces.len());
     if n == 0 {
-        return NULL;
+        return NONE;
     }
     let i = (r() as usize) % n;
-    w(|w| *w.surfaces.values().nth(i).unwrap()) as H
+    handle(w(|w| *w.surfaces.keys().nth(i).unwrap()))
 }
 
-fn held_surface() -> H {
+fn held_surface() -> Serial {
     let n = w(|w| w.held.len());
     if n == 0 {
-        return NULL;
+        return NONE;
     }
     let i = (r() as usize) % n;
-    w(|w| {
-        let serial = *w.held.keys().nth(i).unwrap();
-        w.surfaces[&serial]
-    }) as H
+    handle(w(|w| *w.held.keys().nth(i).unwrap()))
 }
 
 /// A `GERectangle` (bottom, left, right, top) inside the surface's logical size.
-fn rect(h: H) -> ee_base::math::types::GeRectangle {
+fn rect(h: Serial) -> ee_base::math::types::GeRectangle {
     let (wd, ht) = (width_of(h, false) as f32, width_of(h, true) as f32);
     let l = (r() as u32 % (if wd > 1.0 { wd } else { 1.0 }) as u32) as f32;
     let t = (r() as u32 % (if ht > 1.0 { ht } else { 1.0 }) as u32) as f32;
@@ -790,27 +855,32 @@ fn rect(h: H) -> ee_base::math::types::GeRectangle {
     ee_base::math::types::GeRectangle { bottom, left: l, right, top: t }
 }
 
-fn colorable(h: H) -> bool {
-    unsafe { (*obj(h)).desc.mPixelFormat < 8 }
+/// The surface's description.
+fn desc(h: Serial) -> SurfaceDescription {
+    with_object(h, |o| o.desc)
 }
 
-fn sized(h: H) -> bool {
-    let d = unsafe { (*obj(h)).desc };
+fn colorable(h: Serial) -> bool {
+    (desc(h).mPixelFormat as u32) < 8
+}
+
+fn sized(h: Serial) -> bool {
+    let d = desc(h);
     width_of(h, false) > 0 && width_of(h, true) > 0 && d.mWidth > 0 && d.mHeight > 0
 }
 
-fn pixel_hash(h: H) -> u64 {
-    let gx = unsafe { (*obj(h)).gx };
+fn pixel_hash(h: Serial) -> u64 {
+    let gx = with_object(h, |o| o.gx).expect("a surface over a GX surface");
     w(|w| {
         let mut x: u64 = 1_469_598_103_934_665_603; // the driver's constant (FNV-1a's basis without its last digit)
-        for b in &w.gx[g(gx) - 1].pixels {
+        for b in &w.gx[gx.get() - 1].pixels {
             x = (x ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
         }
         x
     })
 }
 
-fn create_surface(p: &EeDx7Screen, owner: H) {
+fn create_surface(p: &EeDx7Screen, owner: Serial) {
     const TYPES: [u32; 13] = [0, 1, 1, 2, 3, 3, 4, 5, 5, 5, 6, 6, 7];
     const Z: [u32; 7] = [9, 10, 11, 12, 13, 12, 13];
     let kind = TYPES[(r() % 13) as usize];
@@ -830,8 +900,8 @@ fn create_surface(p: &EeDx7Screen, owner: H) {
     let transparent = r() % 2 != 0;
     let no_alpha = r() % 3 == 0;
     let mut d = SurfaceDescription {
-        mType: kind,
-        mPixelFormat: format,
+        mType: SurfaceType::from_u32(kind).unwrap(),
+        mPixelFormat: PixelFormatId::from_u32(format).unwrap(),
         mSurfaceVolatility: volatility,
         mWidth: width,
         mHeight: height,
@@ -842,14 +912,15 @@ fn create_surface(p: &EeDx7Screen, owner: H) {
         mIsTransparencyEnabled: transparent,
         mNoAlpha: no_alpha,
     };
-    let mut out = NULL;
+    let mut out = None;
     let res = p.create_surface(&mut ReplayGx, &mut ReplayHost, &mut d, &mut out);
+    let out = out.unwrap_or(NONE);
     trace(format!(
         "create surface on {} -> {res} {} desc {} {} {} {} {} {} {} {}",
         screen_serial(owner),
         surface_serial(out),
-        d.mType,
-        d.mPixelFormat,
+        d.mType as u32,
+        d.mPixelFormat as u32,
         d.mSurfaceVolatility,
         d.mWidth,
         d.mHeight,
@@ -857,36 +928,36 @@ fn create_surface(p: &EeDx7Screen, owner: H) {
         d.mMipLevelCount,
         d.mPixelDepth
     ));
-    if !out.is_null() {
+    if !out.is_none() {
         let serial = surface_serial(out);
         w(|w| w.held.insert(serial, 1));
     }
 }
 
-fn surface_op(s: H) {
+fn surface_op(s: Serial) {
     let (cr, cg, cb) = (range(0, 1), range(0, 1), range(0, 1));
     let c = [cr, cg, cb];
     let (gx, host) = (&mut ReplayGx, &mut ReplayHost);
     match r() % 15 {
         0 => {
             let o = any_surface();
-            if o != s && unsafe { (*obj(o)).attached.is_empty() } {
-                let res = unsafe { EeDx7Surface::attach(obj(s), gx, host, o) };
+            if o != s && with_object(o, |o| o.attached.is_empty()) {
+                let res = with_pair(s, o, |s, o| s.attach_surface(gx, host, o.expect("another surface")));
                 trace(format!("attach {} {} -> {res}", surface_serial(s), surface_serial(o)));
             }
         }
         1 => {
-            let n = unsafe { (*obj(s)).attached.len() };
+            let n = with_object(s, |o| o.attached.len());
             if n > 0 {
                 let i = (r() as usize) % n;
-                let res = unsafe { EeDx7Surface::detach(obj(s), gx, host, i) };
+                let res = with_object(s, |o| o.detach_surface(gx, host, i));
                 trace(format!("detach {} {i} -> {res}", surface_serial(s)));
             }
         }
         2 => {
             if colorable(s) {
                 let alpha = range(0, 1);
-                let res = unsafe { EeDx7Surface::clear(obj(s), gx, host, None, c, alpha) };
+                let res = with_object(s, |o| o.fill(gx, host, None, c, alpha));
                 trace(format!("clear {} -> {res}", surface_serial(s)));
             }
         }
@@ -894,7 +965,7 @@ fn surface_op(s: H) {
             if colorable(s) {
                 let a = rect(s);
                 let alpha = range(0, 1);
-                let res = unsafe { EeDx7Surface::clear(obj(s), gx, host, Some(a), c, alpha) };
+                let res = with_object(s, |o| o.fill(gx, host, Some(a), c, alpha));
                 trace(format!("clear rect {} -> {res}", surface_serial(s)));
             }
         }
@@ -903,16 +974,19 @@ fn surface_op(s: H) {
             let a = rect(s);
             let b = rect(t);
             let transparent = r() % 2 != 0;
-            let res = unsafe { EeDx7Surface::copy_to(obj(s), gx, host, t, a, b, transparent) };
+            let res = with_pair(s, t, |s, t| {
+                let s: &EeDx7Surface = s;
+                s.blit_to(gx, host, t.map_or(s, |t| t), a, b, transparent)
+            });
             trace(format!("copy {} {} -> {res}", surface_serial(s), surface_serial(t)));
         }
         5 => {
             let t = any_surface();
-            let (ds, dt) = unsafe { ((*obj(s)).desc.mPixelDepth, (*obj(t)).desc.mPixelDepth) };
+            let (ds, dt) = (desc(s).mPixelDepth, desc(t).mPixelDepth);
             if colorable(s) && colorable(t) && sized(s) && sized(t) && (ds == 16 || ds == 32) && ds == dt {
                 let a = rect(s);
                 let b = rect(t);
-                let res = unsafe { EeDx7Surface::copy_with_filter(obj(s), gx, host, t, a, b) };
+                let res = with_pair(s, t, |s, t| s.filter_to(gx, host, t, a, b));
                 trace(format!(
                     "filter {} {} -> {res} pixels {:016x}",
                     surface_serial(s),
@@ -923,37 +997,37 @@ fn surface_op(s: H) {
         }
         6 => {
             let wait = r() % 2 != 0;
-            let res = unsafe { (&*obj(s)).flip(gx, host, wait) };
+            let res = with_object(s, |o| o.flip(gx, host, wait));
             trace(format!("flip {} -> {res}", surface_serial(s)));
         }
         7 => {
-            let res = unsafe { (&mut *obj(s)).lock(gx, host) };
+            let res = with_object(s, |o| o.lock(gx, host));
             trace(format!("lock {} -> {res}", surface_serial(s)));
         }
         8 => {
-            let res = unsafe { (&mut *obj(s)).unlock(gx, host) };
+            let res = with_object(s, |o| o.unlock(gx, host));
             trace(format!("unlock {} -> {res}", surface_serial(s)));
         }
         9 => {
-            let res = unsafe { (&*obj(s)).restore(gx, host) };
+            let res = with_object(s, |o| o.restore(gx, host));
             trace(format!("restore {} -> {res}", surface_serial(s)));
         }
         10 => {
             if colorable(s) {
-                unsafe { (&mut *obj(s)).set_transparency_color(gx, c) };
+                with_object(s, |o| o.set_transparency_color(gx, c));
                 trace(format!("transparency {}", surface_serial(s)));
             }
         }
         11 => {
-            let res = unsafe { (&mut *obj(s)).text_lock() };
+            let res = with_object(s, |o| o.text_lock());
             trace(format!("text lock {} -> {res}", surface_serial(s)));
         }
         12 => {
-            let res = unsafe { (&mut *obj(s)).text_unlock() };
+            let res = with_object(s, |o| o.text_unlock());
             trace(format!("text unlock {} -> {res}", surface_serial(s)));
         }
         13 => {
-            let l = unsafe { &mut (*surface(s)).logical };
+            let mut l = w(|w| w.surfaces[&number(s)].logical);
             if r() % 2 != 0 {
                 l.2 = r() % 3;
             } else if r() % 2 != 0 {
@@ -963,10 +1037,11 @@ fn surface_op(s: H) {
             } else {
                 (l.0, l.1) = (0, 0);
             }
+            w(|w| w.surfaces.get_mut(&number(s)).expect("a live surface").logical = l);
             trace(format!("logical {}", surface_serial(s)));
         }
         _ => {
-            let size = unsafe { EeDx7Surface::allocated_size(obj(s)) };
+            let size = with_object(s, |o| o.size_in_bytes());
             trace(format!("size {} {size}", surface_serial(s)));
         }
     }
@@ -979,7 +1054,7 @@ fn sequence(seed: u64) -> u64 {
     });
     let mut screens: Screens = Vec::new();
     let steps = 10 + (r() % 30) as i32;
-    let windows: Vec<*mut Window> = (0..2).map(|i| new_window(100 + i, 640, 480, 1, false)).collect();
+    let windows: Vec<Serial> = (0..2).map(|i| new_window(100 + i, 640, 480, 1, false)).collect();
     for _ in 0..steps {
         let pick = if screens.is_empty() { None } else { Some((r() as usize) % screens.len()) };
         let k = r() % 12;
@@ -991,15 +1066,16 @@ fn sequence(seed: u64) -> u64 {
             let attached = r() % 3 != 0;
             let shares = r() % 2 != 0;
             trace(format!("new screen dd {} {name} {} {}", g(dd), i32::from(attached), i32::from(shares)));
-            let owner = Box::into_raw(Box::new(0u8)) as H;
-            let mut p =
-                unsafe { EeDx7Screen::create(host, owner, NULL, dd, &name as *const String as H, attached, shares) };
-            unsafe { EeDx7Screen::start(&mut p, &mut ReplayGx, &mut ReplayHost) };
+            let owner = handle(serial);
+            trace(format!("UString copy {name}"));
+            let display = GxDisplay::of_nonzero(dd);
+            let mut p = EeDx7Screen::create(&ReplayObjects, owner, display, &name, attached, shares);
+            p.start_probing(&mut ReplayGx, &mut ReplayHost, true);
             trace(format!("UString dtor {name}"));
             screens.push((p, owner));
             w(|w| {
                 w.next_screen = serial;
-                w.screen_serials.push((owner as usize, serial));
+                w.screen_serials.push(serial);
             });
         } else {
             let (p, owner) = &mut screens[pick.unwrap()];
@@ -1008,19 +1084,20 @@ fn sequence(seed: u64) -> u64 {
                 1 => {
                     let window = windows[(r() % 2) as usize];
                     let exclusive = r() % 2 != 0;
-                    let res =
-                        unsafe { EeDx7Screen::capture(p, &mut ReplayGx, &mut ReplayHost, window as H, exclusive) };
+                    // SAFETY: one of the world's two windows
+                    let res = p.capture(&mut ReplayGx, &mut ReplayHost, window, exclusive);
                     trace(format!("capture {} -> {res}", screen_serial(owner)));
                 }
                 2 => {
                     let window = windows[(r() % 2) as usize];
-                    let res = unsafe { EeDx7Screen::release(p, &mut ReplayGx, &mut ReplayHost, window as H) };
+                    // SAFETY: one of the world's two windows
+                    let res = p.release(&mut ReplayGx, &mut ReplayHost, window);
                     trace(format!("release {} -> {res}", screen_serial(owner)));
                 }
                 0 | 3..=5 => create_surface(p, owner),
                 6..=8 => {
                     let s = any_surface();
-                    if !s.is_null() {
+                    if !s.is_none() {
                         surface_op(s);
                     }
                 }
@@ -1035,7 +1112,7 @@ fn sequence(seed: u64) -> u64 {
                             }
                         }
                         1 => {
-                            let res = screen::restore_all(&mut ReplayGx, &mut ReplayHost, p.dd);
+                            let res = screen::restore_all(&mut ReplayGx, &mut ReplayHost, p.display());
                             trace(format!("restore all {} -> {res}", screen_serial(owner)));
                         }
                         _ => {
@@ -1045,9 +1122,9 @@ fn sequence(seed: u64) -> u64 {
                             let height = 100 + r() % 900;
                             let style = r() % 3;
                             let (res, window) = create_window(ox, oy, width, height, "Title", style);
-                            let serial = if window.is_null() { 0 } else { unsafe { (*window).serial } };
+                            let serial = number(window);
                             trace(format!("window {} -> {res} {serial}", screen_serial(owner)));
-                            if !window.is_null() {
+                            if !window.is_none() {
                                 delete_window(window);
                             }
                             trace("UString dtor Title".into());
@@ -1057,7 +1134,7 @@ fn sequence(seed: u64) -> u64 {
                 }
                 10 => {
                     let s = held_surface();
-                    if !s.is_null() {
+                    if !s.is_none() {
                         let serial = surface_serial(s);
                         w(|w| {
                             let n = w.held.get_mut(&serial).unwrap();
@@ -1071,7 +1148,7 @@ fn sequence(seed: u64) -> u64 {
                 }
                 _ => {
                     let s = held_surface();
-                    if !s.is_null() {
+                    if !s.is_none() {
                         let serial = surface_serial(s);
                         w(|w| *w.held.get_mut(&serial).unwrap() += 1);
                         reference(s);
@@ -1085,7 +1162,7 @@ fn sequence(seed: u64) -> u64 {
     loop {
         let next = w(|w| w.held.iter().next().map(|(s, n)| (*s, *n)));
         let Some((serial, n)) = next else { break };
-        let s = w(|w| w.surfaces[&serial]) as H;
+        let s = handle(serial);
         w(|w| {
             if n - 1 == 0 {
                 w.held.remove(&serial);
@@ -1096,9 +1173,9 @@ fn sequence(seed: u64) -> u64 {
         dereference(s);
     }
     trace(format!("left surfaces {}", w(|w| w.surfaces.len())));
-    for (p, owner) in screens.drain(..) {
-        unsafe { p.destroy(&mut ReplayGx) };
-        drop(unsafe { Box::from_raw(owner as *mut u8) });
+    for (p, _) in screens.drain(..) {
+        trace(format!("UString dtor {}", p.name));
+        p.destroy(&mut ReplayGx);
     }
     w(|w| w.screen_serials.clear());
     dump(&mut screens);

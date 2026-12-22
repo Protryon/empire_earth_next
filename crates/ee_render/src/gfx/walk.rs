@@ -13,7 +13,7 @@ use crate::gfx::effects::EeGfxColor;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
 const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// `kUnitTypePathPoint`.
-const UNIT_TYPE_PATH_POINT: i32 = 0xdf;
+const UNIT_TYPE_PATH_POINT: i32 = ee_data::known::unit::PATHPOINT;
 /// The render pools' sizes (units, map objects).
 const UNIT_POOL: u32 = 0x200;
 const OBJECT_POOL: u32 = 0x600;
@@ -62,7 +62,7 @@ pub struct EeGfxUnitFacts {
 pub trait DrawnHost {
     fn first_drawn(&mut self) -> bool;
     fn complex_in_view(&mut self) -> bool;
-    fn model_in_view(&mut self, x: f32, y: f32) -> bool;
+    fn model_in_view(&mut self, x: f32, y: f32, sim_world: &ee_sim::World) -> bool;
 }
 
 /// The nature's food a unit stands for (a complex unit of the world player that is no citizen and holds food): drawn
@@ -72,7 +72,7 @@ pub fn owned_food(food: bool, has_complex: bool, category: i32, owner_id: i32) -
 }
 
 /// `IsUnitDrawn`: whether the unit is drawn this frame.
-pub fn unit_drawn<H: DrawnHost>(f: &EeGfxUnitFacts, h: &mut H) -> bool {
+pub fn unit_drawn<H: DrawnHost>(f: &EeGfxUnitFacts, h: &mut H, sim_world: &ee_sim::World) -> bool {
     let owned = owned_food(f.food, f.has_complex, f.category, f.owner_id);
     if !((f.seen || owned || f.free_camera) && f.scale != 0.0) {
         return false;
@@ -104,13 +104,13 @@ pub fn unit_drawn<H: DrawnHost>(f: &EeGfxUnitFacts, h: &mut H) -> bool {
             result
         } else {
             let half = f.tile_size as f32 * 0.5;
-            h.model_in_view(f.tile_x as f32 + half, f.tile_y as f32 + half) && !(f.path_marker && !f.mine)
+            h.model_in_view(f.tile_x as f32 + half, f.tile_y as f32 + half, sim_world) && !(f.path_marker && !f.mine)
         }
     } else if f.is_tree && f.object_count < OBJECT_POOL {
         let half = f.tile_size as f32 * 0.5;
         let x = (f.id % 3 - 1).wrapping_mul(f.tile_size) as f32 * 0.125 + f.tile_x as f32 + half;
         let y = (f.id / 3 % 3 - 1).wrapping_mul(f.tile_size) as f32 * 0.125 + f.tile_y as f32 + half;
-        h.model_in_view(x, y)
+        h.model_in_view(x, y, sim_world)
     } else {
         false
     }
@@ -174,7 +174,7 @@ mod tests {
             self.calls.push("complex".into());
             self.complex
         }
-        fn model_in_view(&mut self, x: f32, y: f32) -> bool {
+        fn model_in_view(&mut self, x: f32, y: f32, _sim_world: &ee_sim::World) -> bool {
             self.calls.push(format!("model {x} {y}"));
             self.model
         }
@@ -194,16 +194,17 @@ mod tests {
 
     #[test]
     fn unseen_and_unscaled_units_are_not_drawn() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Log { model: true, ..Default::default() };
         let mut f = unit();
-        assert!(unit_drawn(&f, &mut h));
+        assert!(unit_drawn(&f, &mut h, sim_world));
         assert_eq!(h.calls, ["model 10.5 20.5"]);
         f.seen = false;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         f.free_camera = true;
-        assert!(unit_drawn(&f, &mut h));
+        assert!(unit_drawn(&f, &mut h, sim_world));
         f.scale = 0.0;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         // the world's food is drawn unseen
         let mut g = unit();
         g.seen = false;
@@ -211,70 +212,72 @@ mod tests {
         g.has_complex = true;
         g.complex_gate = true;
         g.owner_id = 0;
-        assert!(unit_drawn(&g, &mut h));
+        assert!(unit_drawn(&g, &mut h, sim_world));
         g.category = CATEGORY_LAND_CITIZEN;
-        assert!(!unit_drawn(&g, &mut h));
+        assert!(!unit_drawn(&g, &mut h, sim_world));
     }
 
     #[test]
     fn complex_units_test_their_model_and_the_free_camera_exceptions() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Log { complex: true, drawn: true, ..Default::default() };
         let mut f = unit();
         f.has_complex = true;
         f.tile_size = 2;
-        assert!(unit_drawn(&f, &mut h));
+        assert!(unit_drawn(&f, &mut h, sim_world));
         assert_eq!(h.calls, ["first", "complex"]);
         h.drawn = false;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         h.drawn = true;
         f.foundation = true;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         f.mine = true;
-        assert!(unit_drawn(&f, &mut h));
+        assert!(unit_drawn(&f, &mut h, sim_world));
         f.complex_path_point = true;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         f.marker_shown = true;
-        assert!(unit_drawn(&f, &mut h));
+        assert!(unit_drawn(&f, &mut h, sim_world));
         f.complex_path_point = false;
         f.foundation = false;
         f.complex_flare = true;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         f.free_camera = true;
-        assert!(unit_drawn(&f, &mut h));
+        assert!(unit_drawn(&f, &mut h, sim_world));
         h.complex = false;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         f.dead = true;
         h.calls.clear();
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         assert!(h.calls.is_empty());
         f.dead = false;
         f.unit_count = UNIT_POOL;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
     }
 
     #[test]
     fn trees_sit_off_their_tiles_by_id_and_path_points_are_skipped() {
+        let sim_world = &mut ee_sim::World::new();
         let mut h = Log { model: true, ..Default::default() };
         let mut f = unit();
         f.is_tree = true;
         f.tile_size = 2;
         f.id = 4;
-        assert!(unit_drawn(&f, &mut h));
+        assert!(unit_drawn(&f, &mut h, sim_world));
         f.id = -1;
         f.object_count = OBJECT_POOL - 1;
-        assert!(unit_drawn(&f, &mut h));
+        assert!(unit_drawn(&f, &mut h, sim_world));
         assert_eq!(h.calls, ["model 11 21", "model 10.5 20.75"]);
         f.object_count = OBJECT_POOL;
-        assert!(!unit_drawn(&f, &mut h));
+        assert!(!unit_drawn(&f, &mut h, sim_world));
         let mut p = unit();
         p.unit_type = UNIT_TYPE_PATH_POINT;
-        assert!(!unit_drawn(&p, &mut h));
+        assert!(!unit_drawn(&p, &mut h, sim_world));
         // a path marker of another player
         let mut m = unit();
         m.path_marker = true;
-        assert!(!unit_drawn(&m, &mut h));
+        assert!(!unit_drawn(&m, &mut h, sim_world));
         m.mine = true;
-        assert!(unit_drawn(&m, &mut h));
+        assert!(unit_drawn(&m, &mut h, sim_world));
     }
 
     #[test]

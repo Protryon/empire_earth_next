@@ -4,6 +4,9 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::astar::pm::{PathCall, WaypointProbe};
+use crate::astar::pm_host::PathDelivery;
+use crate::ids::GoalId;
 use crate::units::{
     goal_obj::{GoalCall, GoalLink},
     rust_goal::GoalAction,
@@ -33,7 +36,6 @@ pub struct EeUnitsWaypoints {
 /// `kGoalHealUnit`; `kMovementSea`; `kPathSpeedScale` (0x446dbc)
 #[cfg_attr(test, allow(dead_code))]
 const GOAL_HEAL_UNIT: u8 = 15;
-#[cfg_attr(test, allow(dead_code))]
 const MOVEMENT_SEA: u8 = 4;
 const PATH_SPEED_SCALE: f32 = 5.0;
 
@@ -60,27 +62,105 @@ pub fn auto_waypoint_limit(sea: bool, region_size: i32, formation_rank: i32) -> 
     }
 }
 
-/// `SetGroupPathGoals`' skip of the path's first points near the start sector: `near(i)` whether point `i`'s
-/// sector's centre is within one of the start's (at most three skipped); the points kept.
-pub fn skip_near_start(path: &[[f32; 3]], near: &mut dyn FnMut(usize) -> bool) -> Vec<[f32; 3]> {
-    let mut out = Vec::with_capacity(path.len());
-    let mut skip = true;
-    let mut skipped = 0;
-    for (i, p) in path.iter().enumerate() {
-        if skip {
-            if skipped >= 3 {
-                skip = false;
-            } else if near(i) {
-                skipped += 1;
-            } else {
-                skip = false;
-            }
+/// Removing an interior waypoint is safe only if travel continues along
+/// the same straight line. Keep reversals and ambiguous zero-length legs.
+pub(super) fn straight_through(path: &[[f32; 3]], i: usize) -> bool {
+    let [a, b, c] = [path[i - 1], path[i], path[i + 1]];
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let (ex, ey) = (c[0] - b[0], c[1] - b[1]);
+    dx * ey == dy * ex && dx * ex + dy * ey > 0.0
+}
+
+// Ships pushed sideways by another hull can miss a waypoint tile and
+// turn back across their group. Only advance a nearby intermediate leg
+// when the next point is directly accessible, including both corners.
+fn clear_leg(from: (i32, i32), to: (i32, i32), mut clear: impl FnMut([i32; 2]) -> bool) -> bool {
+    let (sx, sy) = from;
+    let (tx, ty) = to;
+    if sx.abs_diff(tx).max(sy.abs_diff(ty)) > 8 {
+        return false;
+    }
+    (sx.min(tx)..=sx.max(tx)).all(|x| (sy.min(ty)..=sy.max(ty)).all(|y| (x, y) == from || clear([x, y])))
+}
+
+pub(super) fn near_fleet_waypoint(world: &crate::World, handle: u64, unit: &crate::world::Unit, distance: f32) -> bool {
+    let Some(path) = unit.waypoints.as_deref() else { return false };
+    let Some(next) = path.get(1) else { return false };
+    let Some(view) = crate::world::UnitView::from_world_handle(world, handle) else { return false };
+    if view.active_group_handle() == 0
+        || view.goal_in(world).is_none_or(|g| g.0 != super::location::GOAL_LOCATION)
+        || super::location::get_in(world, view.goal_id()).auto_waypoint
+    {
+        return false;
+    }
+    if distance > 1.5 {
+        // Space placement permits overlapping hulls. Sea replays split
+        // more often with this longer lookahead, so retain the short
+        // approach there.
+        if view.class_in(world).is_none_or(|class| class.domains() != super::group::EE_MOVEMENT_SPACE) {
+            return false;
         }
-        if !skip {
-            out.push(*p);
+        // Aim farther along straight runs instead of steering sideways
+        // toward each tile center after a teammate nudges us off course.
+        let Some(third) = path.get(2) else { return false };
+        if !straight_through(&[path[0].location, next.location, third.location], 1) {
+            return false;
         }
     }
-    out
+    let [tx, ty, _] = next.location.map(um::floor);
+    let from = (unit.rts.mTileX, unit.rts.mTileY);
+    let mut reader = super::uu_cases::View(world);
+    clear_leg(from, (tx, ty), |pt| super::uu::can_stand_at(&mut reader, pt, handle))
+}
+
+// A clipped search can end on the last navigable row. Look for a
+// complete, short escape around the edge. Never install a partial route.
+fn edge_route(
+    start: [i32; 2],
+    end: [i32; 2],
+    tolerance: u32,
+    mut open: impl FnMut([i32; 2]) -> bool,
+) -> Option<Vec<[i32; 2]>> {
+    use std::cmp::Reverse;
+    use std::collections::{BTreeMap, BinaryHeap};
+    let gap = |[x, y]: [i32; 2]| x.abs_diff(end[0]) + y.abs_diff(end[1]);
+    let mut parents = BTreeMap::from([(start, start)]);
+    let mut queue = BinaryHeap::from([Reverse((gap(start), start))]);
+    while let Some(Reverse((remaining, [x, y]))) = queue.pop() {
+        if remaining <= tolerance {
+            let mut path = vec![];
+            let mut cur = [x, y];
+            while cur != start {
+                path.push(cur);
+                cur = parents[&cur];
+            }
+            path.reverse();
+            return Some(path);
+        }
+        if parents.len() >= 192 {
+            break;
+        }
+        for next in [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]] {
+            if !parents.contains_key(&next) && open(next) {
+                parents.insert(next, [x, y]);
+                queue.push(Reverse((gap(next), next)));
+            }
+        }
+    }
+    None
+}
+
+/// Skip at most three nearby points, stopping at the first shared turn
+/// so members in adjacent sectors still follow the same detour.
+pub fn skip_near_start(path: &[[f32; 3]], near: &mut dyn FnMut(usize) -> bool) -> Vec<[f32; 3]> {
+    let mut skip = 0;
+    while skip < path.len().min(3) && near(skip) {
+        if skip > 0 && skip + 1 < path.len() && !straight_through(path, skip) {
+            break;
+        }
+        skip += 1;
+    }
+    path[skip..].to_vec()
 }
 
 impl EeUnitsWaypoints {
@@ -162,10 +242,13 @@ pub fn take_path_skip(tile: (i64, i64), path: &[[f32; 3]]) -> usize {
     }
 }
 
-/// The naval citizens' and priests' `AdjustPath`: when smoothing, every `step`-th point and both ends.
+/// The naval citizens' and priests' `AdjustPath`: when smoothing, keep bends, both ends and every `step`-th point.
 pub fn thin_path(path: &[[f32; 3]], step: i32) -> Vec<[f32; 3]> {
     let n = path.len() as i32;
-    (0..n).filter(|&i| i == n - 1 || i == 0 || i % step == 0).map(|i| path[i as usize]).collect()
+    (0..n)
+        .filter(|&i| i == n - 1 || i == 0 || i % step == 0 || !straight_through(path, i as usize))
+        .map(|i| path[i as usize])
+        .collect()
 }
 
 /// `EEPathManager::MergeWaypoints`: when one of the waypoints (last first) lies on a tile of `path`, the waypoints
@@ -200,6 +283,17 @@ fn take_waypoints(unit: &mut crate::world::Unit, removal: PathRemoval) -> bool {
     }
 }
 
+enum CollisionReset {
+    Arrived,
+    Empty { refreshed: bool },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FleetRecovery {
+    BlockedRoute,
+    FailedStart,
+}
+
 /// A path adjustment finishes before its points are appended. No callbacks
 /// run between points, so distance accumulation uses one origin and one map.
 enum PathEdit<'a> {
@@ -207,7 +301,7 @@ enum PathEdit<'a> {
     AppendReversed(&'a [[f32; 3]]),
     SnapLast([f32; 3]),
     Remove(PathRemoval),
-    ClearCollision { require_arrival: bool },
+    ClearCollision(CollisionReset),
 }
 
 impl PathEdit<'_> {
@@ -227,8 +321,14 @@ impl PathEdit<'_> {
         };
         match self {
             Self::Remove(removal) => return take_waypoints(unit, removal),
-            Self::ClearCollision { require_arrival } => {
-                if require_arrival && !unit.complex.mHasArrived {
+            Self::ClearCollision(condition) => {
+                let ready = match condition {
+                    CollisionReset::Arrived => unit.complex.mHasArrived,
+                    CollisionReset::Empty { refreshed } => {
+                        !refreshed || unit.waypoints.as_deref().is_none_or(EeUnitsWaypoints::is_empty)
+                    }
+                };
+                if !ready {
                     return false;
                 }
                 unit.complex.mCollisionState = 0;
@@ -259,33 +359,213 @@ impl PathEdit<'_> {
     }
 }
 
+struct Swimming {
+    unit: crate::ids::UnitId,
+    depth: super::ucg_sea::SeaDepth,
+    skip: usize,
+    path: Vec<[f32; 3]>,
+}
+
+impl Swimming {
+    fn resume(mut self, world: &mut crate::World, delivery: PathDelivery<'_>, draw: f32) -> Snap {
+        let mut step = UnitStep::retained(world, self.unit);
+        if step.key.is_none() {
+            return Snap::Ready(None);
+        }
+        if let Err(wait) = self.depth.advance(step.world, &mut self.path, Some(draw)) {
+            return Snap::Depth(self, wait);
+        }
+        step.append_route(&self.path, self.skip);
+        step.finish_delivery(delivery)
+    }
+}
+
+/// A depth observer may replace the session, even reusing the same unit key.
+/// Validate its draw in the edit that advances the route. Location callbacks
+/// deliberately resume on the current goal instead.
+fn publish_route(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    delivery: PathDelivery<'_>,
+    sim_world: &mut crate::World,
+) -> Option<GoalCall> {
+    use crate::world::game_hooks::DrawStep::{Done, Wait};
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut location = None;
+    loop {
+        let result = owner.draw_phase(
+            |world, resumed: Option<(Swimming, f32)>| {
+                let snap = if let Some((route, draw)) = resumed {
+                    route.resume(world, delivery, draw)
+                } else if let Some(at) = location.take() {
+                    let taken = !matches!(delivery, PathDelivery::Found(_));
+                    Snap::Ready(UnitStep::for_tick(world, unit).finish_snap(at, taken))
+                } else {
+                    UnitStep::for_tick(world, unit).publish_path(delivery)
+                };
+                match snap {
+                    Snap::Depth(route, wait) => Wait(route, wait),
+                    Snap::Location(call) => Done(Some(Continue(call))),
+                    Snap::Ready(call) => Done(Some(Break(call))),
+                }
+            },
+            sim_world,
+        )?;
+        match result {
+            Break(call) => return call,
+            Continue(call) => location = Some(call.point_for_owner(owner, [0.; 3], sim_world)),
+        }
+    }
+}
+
 enum Snap {
+    Depth(Swimming, crate::world::game_hooks::PendingDraw),
     Location(GoalCall),
     Ready(Option<GoalCall>),
 }
 
 impl Snap {
-    fn prepare(world: &crate::World, unit: u64, taken: bool) -> Self {
-        let Some(u) = world.units().get_by_handle(unit) else { return Self::Ready(None) };
-        let link = GoalLink::read(world, u.complex.mGoalState);
+    fn prepare(step: UnitStep<'_>, taken: bool) -> Self {
+        let Some(u) = step.world.units().get_by_handle(step.handle) else { return Self::Ready(None) };
+        let link = GoalLink::read(step.world, u.complex.mGoalState);
         if link.record.is_some_and(|g| snaps_to_goal(g.kind)) && u.waypoints.as_deref().is_some_and(|l| !l.is_empty()) {
-            Self::Location(link.prepare(GoalAction::Location))
+            match link.stored_location() {
+                Some(at) => Self::Ready(step.finish_snap(at, taken)),
+                None => Self::Location(link.prepare(GoalAction::Location)),
+            }
         } else {
-            Self::Ready((taken && link.handle != 0).then(|| link.prepare(GoalAction::PathTaken)))
+            Self::Ready((taken && link.id.is_some()).then(|| link.prepare(GoalAction::PathTaken)))
         }
     }
 }
 
 impl UnitStep<'_> {
-    pub(super) fn drop_path(&mut self) {
+    pub(super) fn next_flight_waypoint(&mut self) {
+        if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+            u.complex.mCollisionResolutionCount = 0.;
+            if let Some(list) = u.waypoints.as_deref_mut() {
+                list.pop_front();
+            }
+        }
+    }
+
+    /// The landing search intentionally repeats the initial probe after
+    /// dropping the old path. Both probes produce continent query records.
+    #[cfg(not(test))]
+    pub(super) fn fly_check_path(&mut self) {
+        let Some(mut next) = self.flight_target() else { return };
+        let tile = (next[0] as i32, next[1] as i32);
+        if !crate::astar::cm_unit::can_get_to_in(self.world, self.handle, tile) {
+            self.drop_path();
+            self.landing_point(&mut next);
+            self.append_waypoint(next, false);
+        }
+    }
+
+    fn flight_target(&self) -> Option<[f32; 3]> {
+        let unit = self.world.units().get(self.key?)?;
+        let (next, _) = unit.waypoints.as_deref()?.path_start()?;
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        if view.class_in(self.world).is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber)
+            && view.cargo_len() == 0
+        {
+            return None;
+        }
+        Some(next)
+    }
+
+    pub(crate) fn drop_path(&mut self) {
         self.edit_path(PathEdit::Remove(PathRemoval::All));
+    }
+
+    pub(super) fn append_waypoint(&mut self, at: [f32; 3], snap: bool) {
+        self.edit_path(PathEdit::Add { at, snap });
+    }
+
+    pub(super) fn advance_waypoint(&mut self, blocked: bool) {
+        if blocked {
+            if let Some(unit) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                unit.complex.mCollisionState = 2;
+            }
+        }
+        let continuation = if blocked { None } else { self.ship_continuation() };
+        self.edit_path(PathEdit::Remove(PathRemoval::Next));
+        if let Some(points) = continuation {
+            for point in points {
+                self.append_waypoint(point, false);
+            }
+            if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                u.complex.mHasArrived = false;
+            }
+        }
+    }
+
+    // A nearest-tile fallback can end well before a ship's location goal.
+    // Use a clear line nearby and a connected route for longer gaps.
+    // Leave automatic legs, pending searches and deliberate stops alone.
+    fn ship_continuation(&self) -> Option<Vec<[f32; 3]>> {
+        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+        let u = self.world.units().get(self.key?)?;
+        let path = u.waypoints.as_deref()?;
+        if path.len() != 1 || !u.complex.mHasArrived {
+            return None;
+        }
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        if !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+            || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
+        {
+            return None;
+        }
+        let goal = super::location::get_in(self.world, view.goal_id());
+        let [x, y, _] = goal.location;
+        let (tx, ty) = (um::floor(x), um::floor(y));
+        let (sx, sy) = (u.rts.mTileX, u.rts.mTileY);
+        let [wx, wy, _] = path.front()?.location;
+        let (dx, dy) = (sx.abs_diff(tx), sy.abs_diff(ty));
+        if goal.auto_waypoint || dx.max(dy) > 48 || crate::astar::pm::pending_route(self) {
+            return None;
+        }
+        // Physics can finish a fallback just across a tile boundary. Only
+        // recover a close miss of that waypoint, outside the berth radius.
+        if (sx, sy) != (um::floor(wx), um::floor(wy)) || dx.max(dy) < 2 {
+            u.complex.mActiveGroup?;
+            let m = &u.physical_model.location.m;
+            let (px, py) = (m[0][3], m[1][3]);
+            let distance_sq = |a: f32, b: f32| (px - a) * (px - a) + (py - b) * (py - b);
+            if distance_sq(wx, wy) > 1.0 || distance_sq(x, y) <= 1.5 * 1.5 {
+                return None;
+            }
+        }
+        if dx.max(dy) > 16 {
+            return self.escape_points(FleetRecovery::BlockedRoute);
+        }
+        // Finish a short forward approach without turning back into the fleet.
+        if dx.max(dy) < 2 || dx * dx + dy * dy == 4 {
+            let heading = super::pm::forward(&u.physical_model.location);
+            let ahead = heading.x * (tx - sx) as f32 + heading.y * (ty - sy) as f32;
+            if ahead < 0.5 * dx.max(dy) as f32 {
+                return None;
+            }
+        }
+        let line = crate::combat::geometry::tile_line(sx, sy, tx, ty, true, true);
+        let clear = |x, y| super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle);
+        let mut points = Vec::new();
+        for pair in line.windows(2) {
+            let [(a, b), (x, y)] = [pair[0], pair[1]];
+            if !clear(x, y) || (x != a && y != b && (!clear(a, y) || !clear(x, b))) {
+                return None;
+            }
+            points.push([x as f32 + 0.5, y as f32 + 0.5, goal.location[2]]);
+        }
+        *points.last_mut()? = goal.location;
+        Some(points)
     }
 
     fn edit_path(&mut self, edit: PathEdit<'_>) -> bool {
         // The published map may differ from a newly allocated editor map.
         let border = match edit {
             PathEdit::Add { snap: false, .. } | PathEdit::AppendReversed(_) | PathEdit::SnapLast(_) => {
-                crate::world::WorldView::from_world(self.world).and_then(|view| view.map()).map(|map| {
+                super::rec::order_map(self.world).map(|map| {
                     let f = &map.as_map().rts;
                     (f.mL195608, f.mL19560C, f.mL195610)
                 })
@@ -293,13 +573,204 @@ impl UnitStep<'_> {
             _ => None,
         };
         let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) else {
-            return matches!(edit, PathEdit::ClearCollision { require_arrival: false });
+            return matches!(edit, PathEdit::ClearCollision(CollisionReset::Empty { .. }));
         };
         edit.apply(u, border)
     }
 
+    // On the last collision retry the old approach line may exclude
+    // every exit. Recheck live occupancy along a short cardinal route
+    // to the assigned berth. Never restart the same blocked first leg.
+    pub(super) fn fleet_escape(&mut self) -> bool {
+        self.recover_fleet(FleetRecovery::BlockedRoute)
+    }
+
+    fn recover_fleet(&mut self, reason: FleetRecovery) -> bool {
+        let Some(points) = self.escape_points(reason) else { return false };
+        self.drop_path();
+        for point in points {
+            self.append_waypoint(point, false);
+        }
+        if let Some(u) = self.world.units_mut().get_by_handle_mut(self.handle) {
+            u.complex.mHasArrived = false;
+            u.complex.mCollisionState = 1;
+        }
+        true
+    }
+
+    fn escape_points(&self, reason: FleetRecovery) -> Option<Vec<[f32; 3]>> {
+        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+        let u = self.world.units().get(self.key?)?;
+        u.complex.mActiveGroup?;
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        let domain = view.class_in(self.world)?.domains();
+        if !matches!(domain, EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+            || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
+        {
+            return None;
+        }
+        let goal = super::location::get_in(self.world, view.goal_id());
+        let [tx, ty, _] = goal.location.map(um::floor);
+        let start = [u.rts.mTileX, u.rts.mTileY];
+        let distance = start[0].abs_diff(tx).max(start[1].abs_diff(ty));
+        if goal.auto_waypoint || !(2..=48).contains(&distance) {
+            return None;
+        }
+        let map = self.world.map()?;
+        // A ship already at rest can drift into a teammate's assigned tile.
+        // Recover a distant approach up to a free cardinal neighbour. Keep
+        // the original goal and the exact berth check for close manoeuvres.
+        let teammate = |&id: &u64| {
+            let peer = self.world.units().get_by_handle(id)?;
+            (peer.rts.mPlayer.is_some()
+                && peer.rts.mPlayer == u.rts.mPlayer
+                && peer.complex.mIsCollidable != 0
+                && peer.unit.mUnitClass.and_then(|c| self.world.class(c)).is_some_and(|c| c.fields.mDomains == domain))
+            .then_some(peer)
+        };
+        if reason == FleetRecovery::FailedStart {
+            // A failed nearest-tile search can return just the ship's own
+            // tile. Only restart a stopped ship near another friendly hull.
+            // A moving ship may still be clearing the previous obstruction.
+            let path = u.waypoints.as_deref()?;
+            let [x, y, _] = path.front()?.location.map(um::floor);
+            if !u.complex.mHasArrived
+                || u.complex.mVelocity != 0.0
+                || distance <= 3
+                || path.len() != 1
+                || [x, y] != start
+                || crate::astar::pm::pending_route(self)
+                || !u
+                    .contacts()
+                    .iter()
+                    .filter(|&&id| id != self.handle)
+                    .filter_map(teammate)
+                    .any(|p| p.rts.mTileX.abs_diff(x).max(p.rts.mTileY.abs_diff(y)) <= 3)
+            {
+                return None;
+            }
+        }
+        let occupied = distance > 3
+            && map.tile(tx.into(), ty.into()).is_some_and(|t| t.units().iter().any(|id| teammate(id).is_some()));
+        let path = edge_route(start, [tx, ty], u32::from(occupied), |[x, y]| {
+            !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+                && map.tile(x.into(), y.into()).is_some_and(|t| {
+                    t.units().iter().all(|&id| {
+                        id == self.handle
+                            || self.world.units().get_by_handle(id).is_none_or(|peer| peer.complex.mIsCollidable == 0)
+                    })
+                })
+                && super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle)
+        })?;
+        if let Some(front) = u.waypoints.as_deref().and_then(|w| w.front()) {
+            let [x, y, _] = front.location.map(um::floor);
+            if path.first() == Some(&[x, y]) {
+                return None;
+            }
+        }
+        let mut points: Vec<_> =
+            path.into_iter().map(|[x, y]| [x as f32 + 0.5, y as f32 + 0.5, goal.location[2]]).collect();
+        if !occupied {
+            *points.last_mut()? = goal.location;
+        }
+        Some(thin_path(&points, 4))
+    }
+
+    // Resolve short berth offsets before steering all the way to a
+    // fallback and having to reverse. Retain bends near obstacles.
+    fn fleet_finish(&self, at: [f32; 3]) -> Option<Vec<[f32; 3]>> {
+        use super::group::{EE_MOVEMENT_SEA, EE_MOVEMENT_SPACE};
+        let u = self.world.units().get(self.key?)?;
+        let path = u.waypoints.as_deref()?;
+        let [wx, wy, _] = path.back()?.location.map(um::floor);
+        let [tx, ty, _] = at.map(um::floor);
+        let (dx, dy) = (wx.abs_diff(tx), wy.abs_diff(ty));
+        if dx.max(dy) < 2 || dx.max(dy) > 48 {
+            return None;
+        }
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle)?;
+        if view.active_group_handle() == 0
+            || !matches!(view.class_in(self.world)?.domains(), EE_MOVEMENT_SEA | EE_MOVEMENT_SPACE)
+            || view.goal_in(self.world)?.0 != super::location::GOAL_LOCATION
+            || super::location::get_in(self.world, view.goal_id()).auto_waypoint
+        {
+            return None;
+        }
+        let start = [u.rts.mTileX, u.rts.mTileY];
+        let map = self.world.map()?;
+        let open = |[x, y]: [i32; 2]| {
+            !crate::terrain::ground::is_edge_tile(&map.rts, x, y)
+                && super::uu::can_stand_at(&mut super::uu_cases::View(self.world), [x, y], self.handle)
+        };
+        if dx * dx + dy * dy == 4 {
+            let from = if path.len() > 1 {
+                let [x, y, _] = path.get(path.len() - 2)?.location.map(um::floor);
+                [x, y]
+            } else {
+                start
+            };
+            // A shortcut through another moving hull would trade a stop
+            // for a crossing. Keep the original route in crowded lanes.
+            let clear = |[x, y]: [i32; 2]| {
+                open([x, y])
+                    && map.tile(x.into(), y.into()).is_some_and(|tile| {
+                        !tile.units().iter().any(|&id| {
+                            id != self.handle
+                                && self
+                                    .world
+                                    .units()
+                                    .get_by_handle(id)
+                                    .is_some_and(|peer| peer.complex.mIsCollidable != 0)
+                        })
+                    })
+            };
+            if from == [wx, wy] {
+                return None;
+            }
+            if clear_leg((from[0], from[1]), (tx, ty), clear) {
+                return Some(vec![at]);
+            }
+            // At a concave shore the rectangle to the berth can include
+            // land. Approach through the intervening tile if both legs
+            // are clear and the final turn does not double back.
+            let mid = [(wx + tx) / 2, (wy + ty) / 2];
+            let forward = (mid[0] - from[0]) * (tx - mid[0]) + (mid[1] - from[1]) * (ty - mid[1]);
+            if forward >= 0 && clear([tx, ty]) && clear_leg((from[0], from[1]), (mid[0], mid[1]), clear) {
+                return Some(vec![[mid[0] as f32 + 0.5, mid[1] as f32 + 0.5, at[2]], at]);
+            }
+            return None;
+        }
+        if dx.max(dy) <= 3 {
+            return None;
+        }
+        let adjacent_edge = [[wx + 1, wy], [wx - 1, wy], [wx, wy + 1], [wx, wy - 1]]
+            .iter()
+            .any(|&[x, y]| crate::terrain::ground::is_edge_tile(&map.rts, x, y));
+        if !adjacent_edge {
+            return None;
+        }
+        // Preserve the approach up to the last navigable tile. The
+        // remainder of a group path can be clipped before the ship
+        // reaches that tile, so do not wait for a second order.
+        let route = edge_route([wx, wy], [tx, ty], 0, open)?;
+        let mut points: Vec<_> = route.into_iter().map(|[x, y]| [x as f32 + 0.5, y as f32 + 0.5, at[2]]).collect();
+        *points.last_mut()? = at;
+        let mut tail = thin_path(&points, 4);
+        if path.len() != 1 || start != [wx, wy] {
+            tail.insert(0, path.back()?.location);
+        }
+        Some(tail)
+    }
+
     fn finish_snap(mut self, at: [f32; 3], taken: bool) -> Option<GoalCall> {
-        self.edit_path(PathEdit::SnapLast(at));
+        if let Some(points) = self.fleet_finish(at) {
+            self.world.units_mut().get_mut(self.key?)?.waypoints.as_deref_mut()?.pop_back();
+            for point in points {
+                self.append_waypoint(point, false);
+            }
+        } else {
+            self.edit_path(PathEdit::SnapLast(at));
+        }
         if !taken {
             return None;
         }
@@ -311,25 +782,24 @@ impl UnitStep<'_> {
 #[cfg(not(test))]
 pub use game::*;
 
-/// Scan the contiguous on-map part of the path. Stop at the first point
-/// needing a closest-tile callback, which must run outside the map borrow.
-fn scan_tiles(points: &[[f32; 3]], index: &mut usize, target: (i64, i64), on_map: impl Fn(i64, i64) -> bool) -> bool {
-    while let Some(point) = points.get(*index) {
-        let tile = (i64::from(um::floor(point[0])), i64::from(um::floor(point[1])));
-        if !on_map(tile.0, tile.1) {
-            break;
-        }
-        if tile == target {
-            return true;
-        }
-        *index += 1;
+/// Discard the current waypoint and subsequent points within the blocked
+/// area. Leave the first escape point at the front for normal movement.
+pub fn advance_outside(unit: &mut crate::world::Unit, [left, top, right, bottom]: [f32; 4]) -> Option<[f32; 3]> {
+    if unit.waypoints.as_deref()?.is_empty() {
+        return None;
     }
-    false
+    while take_waypoints(unit, PathRemoval::Next) {
+        let [x, y, z] = unit.waypoints.as_deref()?.front()?.location;
+        if !(x >= left && x <= right && y >= top && y <= bottom) {
+            return Some([x, y, z]);
+        }
+    }
+    None
 }
 
 #[derive(Clone, Copy)]
 pub(crate) enum WaypointSource {
-    Group(Option<u64>),
+    Group(Option<GoalId>),
     Individual { forced: bool },
 }
 
@@ -354,21 +824,39 @@ fn waypoint_flags(world: &crate::World, unit: u64, source: WaypointSource) -> (b
     (arg, forced)
 }
 
+/// Resolve the live queue flag and allocate its location together. The
+/// caller must publish the goal before preparing the following waypoint.
+pub(crate) fn auto_waypoint_in(world: &mut crate::World, unit: u64, source: WaypointSource, at: [f32; 3]) -> GoalId {
+    let (arg, forced_move) = waypoint_flags(world, unit, source);
+    let record = crate::units::location::EeUnitsLocationGoal {
+        location: at,
+        forced_move,
+        auto_waypoint: true,
+        ..Default::default()
+    };
+    crate::units::goal_obj::GoalSeed::Location(record).insert_in(world, arg).expect("waypoints need no target")
+}
+
 /// Group route insertion can invoke order callbacks. Plan from the old
 /// queue, release the owner for insertion, then inspect the resulting front.
 struct GroupPath<'a> {
-    map: Option<&'a crate::astar::cm::EeAStarCmRecord>,
     path: &'a [[f32; 3]],
 }
 
 struct Route {
     keep_attack: bool,
-    original: Option<u64>,
+    original: Option<GoalId>,
     points: Vec<[f32; 3]>,
 }
 
-fn sector_at(map: Option<&crate::astar::cm::EeAStarCmRecord>, x: i64, y: i64) -> u64 {
+fn sector_at(world: &crate::World, map: Option<&crate::astar::cm::EeAStarCmRecord>, x: i64, y: i64) -> u64 {
     let Some(r) = map else { return 0 };
+    // The installed graph may have irregular sectors described only by
+    // its tile-to-subsector grid. Use the same parents as the path search.
+    if r.sector_size == 0 && r.sub_sector_ids.is_some() {
+        let point = crate::astar::continent_grid::TilePoint { x: x as i32, y: y as i32 };
+        return world.areas().sub(r.sub_sector_at_in(world, point)).map_or(0, |s| s.sector);
+    }
     match r.sector_index(x as i32, y as i32) {
         Some(i) => {
             r.tables().tables[crate::astar::cm::EeAStarCmTable::PathSectors as usize].get(i).copied().unwrap_or(0)
@@ -393,12 +881,12 @@ impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
         if view.hit_points() < 1 || view.complex_fields().mIsDisabled || view.tile_in(world).is_none() {
             return None;
         }
-        let goal = view.goal_handle();
-        let base = world.goals().get_raw(goal);
+        let goal = view.goal_id();
+        let base = world.goals().get(goal);
         let kind = base.map_or(0, |g| g.kind);
         let attack = kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
         let keep_attack = attack && base.is_some_and(|g| !g.b1c);
-        let original = (kind == GOAL_LOCATION).then_some(goal);
+        let original = goal.filter(|_| kind == GOAL_LOCATION);
         if !attack
             && original.is_none()
             && kind != GOAL_HEAL_UNIT
@@ -418,10 +906,11 @@ impl crate::units::dop_records::RecordUpdate for GroupPath<'_> {
             return None;
         }
         let points = if self.path.len() >= 2 {
-            let center = sector_center(world, sector_at(self.map, tx, ty));
+            let map = crate::astar::world_view::search_terrain(world);
+            let center = sector_center(world, sector_at(world, map, tx, ty));
             skip_near_start(self.path, &mut |i| {
                 let p = self.path[i];
-                let sector = sector_at(self.map, i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
+                let sector = sector_at(world, map, i64::from(um::floor(p[0])), i64::from(um::floor(p[1])));
                 distance_squared(center, sector_center(world, sector)) < 2
             })
         } else {
@@ -442,7 +931,7 @@ impl crate::units::dop_records::RecordUpdate for ResumeRoute {
         if self.replaced {
             return true;
         }
-        let Some(record) = world.goals().get_raw(current) else { return false };
+        let Some(record) = world.goals().get(current) else { return false };
         let Some(order) = movement_of(record) else { return false };
         let tile = |p: [f32; 3]| (um::floor(p[0]), um::floor(p[1]));
         let target = tile(order.location);
@@ -459,347 +948,393 @@ impl crate::units::dop_records::RecordUpdate for ResumeRoute {
     }
 }
 
-#[cfg(not(test))]
-mod game {
-    use super::*;
-    use crate::astar::pm::{self, PathCall};
-    use crate::units::cu_records::RecordQuery;
-    use crate::units::dop_records::RecordUpdate;
-    use crate::units::goal_obj;
-    use crate::units::kinds::*;
-    use crate::units::rec::{self, unit_view};
-    use crate::world::WorldRead;
+/// Hold only route data across goal callbacks. The initial edit includes
+/// planning and the first goal, and the last edit refreshes the live queue.
+enum GroupDelivery<'a> {
+    Start(&'a [[f32; 3]]),
+    Following { route: Route, replaced: bool },
+}
 
-    fn read<R>(f: impl FnOnce(&WorldRead) -> R) -> R {
-        crate::units::uu_host::read(f)
-    }
+#[derive(Debug, PartialEq)]
+enum Delivery {
+    Goal { goal: Option<GoalId>, keep_attack: bool },
+    Move,
+    Done,
+}
 
-    /// Starting the action may change the unit's class. Resolve it afterwards.
-    pub(crate) fn prepare_to_move(unit: u64) {
-        crate::units::uai_fwd_view::start_action(unit, crate::units::location::ACTION_PREPARE_TO_MOVE);
-        let class = crate::units::rec::unit_class_handle(unit);
-        crate::units::uck_kinds::game::action_changed(class, unit);
-    }
-
-    #[derive(Clone, Copy)]
-    enum Refresh {
-        Always,
-        ForNext,
-    }
-
-    impl RecordQuery for Refresh {
-        type Value = (Option<crate::ids::PathRequestId>, usize);
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-            let Some(u) = world.units().get_by_handle(unit) else { return (None, 0) };
-            let count = u.waypoints.as_deref().map_or(0, EeUnitsWaypoints::len);
-            if matches!(self, Self::ForNext) && count > 1 {
-                return (None, count);
-            }
-            let path = u
-                .complex
-                .mActiveGroup
-                .and_then(|id| world.groups().get(id))
-                .map_or(0, |group| crate::units::group_obj::path_for_member(group, u.rts.mUnitID));
-            let pending = crate::ids::PathRequestId::from_raw(path)
-                .filter(|&id| world.path_requests.get(id).is_some_and(|request| !request.r.done));
-            (pending, count)
-        }
-    }
-
-    /// `EEComplexUnit::RefreshPath`: complete the group's pending path, then
-    /// the unit's own path when at most two waypoints remain.
-    pub fn refresh_path(unit: u64) {
-        let (pending, count) = Refresh::Always.live(unit);
-        complete(unit, pending, count);
-    }
-    fn complete(unit: u64, pending: Option<crate::ids::PathRequestId>, count: usize) {
-        let count = if let Some(request) = pending {
-            let path = request.to_raw();
-            pm::call(PathCall::CompleteAutoPath { request: path });
-            // Completion can replace or clear the path.
-            with_list(unit, |l| l.len()).unwrap_or(0)
-        } else {
-            count
-        };
-        if count <= 2 {
-            pm::call(PathCall::CompletePath { unit });
-        }
-    }
-
-    /// `gPathManager.IsPathDone(unit)`, `HasAutoPath(unit)`, `CancelPaths(unit, true)`
-    pub fn is_path_done(unit: u64) -> bool {
-        pm::call(PathCall::IsPathDone { unit }).flag()
-    }
-    pub fn has_auto_path(unit: u64) -> bool {
-        pm::call(PathCall::HasAutoPath { unit }).flag()
-    }
-    pub fn cancel_paths(unit: u64) {
-        pm::call(PathCall::CancelPaths { unit, auto_paths: true });
-    }
-
-    /// The current order is an automatic waypoint with a following goal.
-    /// Run path manager callbacks before sampling the remaining path.
-    pub(crate) fn can_advance_auto_path(unit: u64) -> bool {
-        if !is_path_done(unit) || has_auto_path(unit) {
-            return false;
-        }
-        // The archived region size can differ from the live influence map.
-        let map = crate::astar::world_view::cm();
-        CanAdvance(map).live(unit)
-    }
-
-    #[derive(Clone, Copy)]
-    struct CanAdvance<'a>(Option<&'a crate::astar::cm::EeAStarCmRecord>);
-
-    impl RecordQuery for CanAdvance<'_> {
-        type Value = bool;
-        fn resolve(self, world: &crate::World, unit: u64) -> bool {
-            let Some(list) = world.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) else {
-                return false;
+impl crate::units::dop_records::RecordUpdate for &mut GroupDelivery<'_> {
+    type Output = Delivery;
+    fn apply(self, world: &mut crate::World, unit: u64) -> Delivery {
+        if let GroupDelivery::Start(path) = self {
+            let Some(route) = (GroupPath { path }).apply(world, unit) else {
+                crate::units::goals::refresh_both_in(world, unit);
+                return Delivery::Done;
             };
-            let region_size = self.0.map_or(5, |cm| cm.archive_region_size());
-            let n = list.len() as i32;
-            if n <= region_size || n <= 0 {
-                return n <= region_size;
-            }
-            let back = list.back().expect("a waypoint").location;
-            let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
-            let (tx, ty) = u.tile_xy();
-            let from = sector_at(self.0, tx, ty);
-            let to = sector_at(self.0, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
-            if from == 0 || to == 0 {
-                return false;
-            }
-            let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0);
-            let rank = u.complex_fields().mFormationRank as i32;
-            let limit = auto_waypoint_limit(sea, region_size, rank);
-            n <= limit && distance_squared(sector_center(world, from), sector_center(world, to)) < 2
+            let replaced = !route.keep_attack && !route.points.is_empty();
+            *self = GroupDelivery::Following { route, replaced };
+        }
+        let GroupDelivery::Following { route, replaced } = self else { unreachable!() };
+        if let Some(at) = route.points.pop() {
+            let goal = auto_waypoint_in(world, unit, WaypointSource::Group(route.original), at);
+            Delivery::Goal { goal: Some(goal), keep_attack: route.keep_attack }
+        } else if (ResumeRoute { replaced: *replaced }).apply(world, unit) {
+            Delivery::Move
+        } else {
+            Delivery::Done
         }
     }
+}
 
-    /// Waypoint trigger checks may refresh the route before inspecting it.
-    pub fn waypoint_step(unit: u64, check: crate::units::cls_condition::WaypointCheck) -> bool {
-        use crate::units::cls_condition::WaypointCheck;
-        let len = || with_list(unit, |l| l.len()).unwrap_or(0);
-        let flag = match check {
-            WaypointCheck::Empty => {
-                let mut f = len() == 0;
-                if f && (!has_auto_path(unit) || !is_path_done(unit)) {
-                    refresh_path(unit);
-                    f = len() == 0;
+impl UnitStep<'_> {
+    fn publish_path(mut self, delivery: PathDelivery<'_>) -> Snap {
+        let points = match delivery {
+            PathDelivery::Found(points) | PathDelivery::Failed(points) => points,
+            PathDelivery::Detour { points, replace } => {
+                if replace {
+                    self.drop_path();
                 }
-                f
+                points
             }
-            WaypointCheck::Next => {
-                let (pending, count) = Refresh::ForNext.live(unit);
-                if count <= 1 {
-                    complete(unit, pending, count);
-                }
-                return count != 0 || len() > 0;
+            PathDelivery::AfterReset => return Snap::prepare(self, true),
+            PathDelivery::Discard => {
+                self.drop_path();
+                return Snap::Ready(None);
             }
-            WaypointCheck::Arrived => true,
-            WaypointCheck::Last => return len() == 1 && is_path_done(unit),
         };
-        if !flag {
-            return false;
+        let mut path = points.iter().map(|p| [p.x, p.y, p.z]).collect();
+        let found = matches!(delivery, PathDelivery::Found(_));
+        if let Some((route, wait)) = self.take_route(&mut path, !found) {
+            return Snap::Depth(route, wait);
         }
-        UnitStep::live(unit, |mut step| {
-            step.edit_path(PathEdit::ClearCollision { require_arrival: check == WaypointCheck::Arrived })
-        })
+        if matches!(delivery, PathDelivery::Failed([_])) {
+            self.recover_fleet(FleetRecovery::FailedStart);
+        }
+        self.finish_delivery(delivery)
     }
 
-    /// `FindWaypointAtTile(x, y)`: the first waypoint on the tile (an off-map one at its closest tile).
-    pub fn at_tile(unit: u64, x: i64, y: i64) -> Option<usize> {
-        let points = with_list(unit, |l| l.locations())?;
-        let mut i = 0;
-        while i < points.len() {
-            if crate::units::rec::MapSource::Active(0)
-                .read(|_, map| scan_tiles(&points, &mut i, (x, y), |tx, ty| map.tile(tx, ty).is_some()))
-                .unwrap_or(false)
-            {
-                return Some(i);
+    fn finish_delivery(self, delivery: PathDelivery<'_>) -> Snap {
+        let found = matches!(delivery, PathDelivery::Found(_));
+        if found {
+            if let Some(u) = self.key.and_then(|id| self.world.units_mut().get_mut(id)) {
+                crate::astar::pm_apply::complete_path(u);
             }
-            let point = *points.get(i)?;
-            let (_, qx, qy) = crate::terrain::ground::closest_tile(point);
-            if (i64::from(qx), i64::from(qy)) == (x, y) {
-                return Some(i);
-            }
-            i += 1;
         }
+        if matches!(delivery, PathDelivery::Detour { .. }) {
+            return Snap::Ready(None);
+        }
+        Snap::prepare(self, !found)
+    }
+
+    /// Compute the skip before class adjustment, then install the route
+    /// using the same terrain, random stream and unit generation.
+    fn take_route(
+        &mut self,
+        path: &mut Vec<[f32; 3]>,
+        smooth: bool,
+    ) -> Option<(Swimming, crate::world::game_hooks::PendingDraw)> {
+        use crate::units::kinds::*;
+        let view = crate::world::UnitView::from_world_handle(self.world, self.handle);
+        let skip = take_path_skip(view.map_or((0, 0), |u| u.tile_xy()), path);
+        if let Some(class) = view.and_then(|u| u.class_in(self.world)) {
+            let kinds = class_kinds_of(class.category() as u32);
+            if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
+                let depth =
+                    self.world.units().get_by_handle(self.handle).map_or(0., |u| u.physical_model.location.m[2][3]);
+                let mut depth = super::ucg_sea::SeaDepth::new(depth, class.unit_class().fields.mUnitType, path.len());
+                if let Err(wait) = depth.advance(self.world, path, None) {
+                    let route = Swimming { unit: self.key?, depth, skip, path: std::mem::take(path) };
+                    return Some((route, wait));
+                }
+            } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
+                super::uu_place::adjust_naval_path(self.world, self.handle, path, smooth);
+            } else if smooth
+                && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL)
+                    != 0
+            {
+                let mut step = um::lrintf(class.unit_class().fields.mInnerCollisionSphere);
+                if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
+                    step = 1;
+                }
+                *path = thin_path(path, step);
+            }
+        }
+        self.append_route(path, skip);
         None
     }
 
-    /// The landing aircraft's path check: a next waypoint it cannot reach (unless
-    /// an empty paratrooper bomber's) is replaced by its landing point.
-    pub fn fly_check_path(unit: u64) {
-        let Some((next, _)) = with_list(unit, |l| l.path_start()).flatten() else { return };
-        let Some(ok) = read(|t| {
-            let u = unit_view(t, unit)?;
-            let bomber = u.class().is_some_and(|c| c.unit_class().fields.mIsParatrooperBomber);
-            Some(!bomber || u.cargo_len() != 0)
-        }) else {
-            return;
-        };
-        if ok && !crate::units::uu_host::can_get_to(unit, next[0] as i32, next[1] as i32) {
-            drop_path_safe(unit);
-            let mut target = next;
-            // SAFETY: a live unit, three floats
-            crate::units::landing::ee_units_find_landing_point(unit, &mut target);
-            add(unit, target, false);
+    fn append_route(&mut self, path: &[[f32; 3]], skip: usize) {
+        let end = path.len().saturating_sub(skip - 1);
+        if end > 0 {
+            self.edit_path(PathEdit::AppendReversed(&path[..end]));
+        }
+    }
+}
+
+/// A refresh completes the group's path first. Keep the original presence
+/// for Next, but test the replaced list for Empty.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Refresh {
+    Empty,
+    Next { had_point: bool },
+}
+
+#[derive(Debug, PartialEq)]
+enum WaypointResult {
+    Answer(bool),
+    Last,
+    Wait(PathCall, AfterPath),
+}
+
+#[derive(Debug, PartialEq)]
+enum AfterPath {
+    CheckAuto,
+    CheckRoute,
+    Auto,
+    Done,
+    Group(Refresh),
+    Unit(Refresh),
+}
+
+pub(super) fn auto_waypoint_queued(world: &crate::World, unit: u64) -> bool {
+    let Some(u) = crate::units::rec::unit_in(world, unit) else { return false };
+    u.complex.mGoalState.is_some_and(|goal| super::goals::auto_waypoint_in(world.goals(), goal))
+        && u.owned_goal_queue(0).is_some_and(|q| q.len() > 1)
+}
+
+pub(crate) fn list_in(world: &crate::World, unit: u64) -> Option<&EeUnitsWaypoints> {
+    crate::units::rec::unit_in(world, unit)?.waypoints.as_deref()
+}
+
+fn can_advance(world: &crate::World, unit: u64) -> bool {
+    let Some(list) = list_in(world, unit) else {
+        return false;
+    };
+    // The archived region size can differ from the live influence map.
+    let manager = crate::astar::world_view::search_terrain(world);
+    let region_size = manager.map_or(5, |cm| cm.archive_region_size());
+    let n = list.len() as i32;
+    if n <= region_size || n <= 0 {
+        return n <= region_size;
+    }
+    let back = list.back().expect("a waypoint").location;
+    let Some(u) = crate::world::UnitView::from_world_handle(world, unit) else { return false };
+    let (tx, ty) = u.tile_xy();
+    let from = sector_at(world, manager, tx, ty);
+    let to = sector_at(world, manager, i64::from(um::floor(back[0])), i64::from(um::floor(back[1])));
+    if from == 0 || to == 0 {
+        return false;
+    }
+    let sea = u.class_in(world).is_some_and(|c| c.unit_class().fields.mDomains & MOVEMENT_SEA != 0);
+    let rank = u.complex_fields().mFormationRank as i32;
+    let limit = auto_waypoint_limit(sea, region_size, rank);
+    n <= limit && distance_squared(sector_center(world, from), sector_center(world, to)) < 2
+}
+
+impl UnitStep<'_> {
+    fn waypoint_count(&self) -> usize {
+        self.key
+            .and_then(|id| self.world.units().get(id))
+            .and_then(|u| u.waypoints.as_deref())
+            .map_or(0, EeUnitsWaypoints::len)
+    }
+
+    fn check_waypoints(mut self, check: crate::units::cls_condition::WaypointCheck) -> WaypointResult {
+        use crate::units::cls_condition::WaypointCheck;
+        use WaypointResult::{Answer, Last, Wait};
+        match check {
+            WaypointCheck::Advance => {
+                if !auto_waypoint_queued(self.world, self.handle) {
+                    return Answer(false);
+                }
+                match WaypointProbe::Advance.check(&mut self) {
+                    Some(ready) => Answer(ready && can_advance(self.world, self.handle)),
+                    None => Wait(PathCall::IsPathDone { unit: self.handle }, AfterPath::CheckAuto),
+                }
+            }
+            WaypointCheck::Empty if self.waypoint_count() == 0 => match WaypointProbe::Empty.check(&mut self) {
+                Some(ready) => AfterPath::Done.resume(self, ready),
+                None => Wait(PathCall::HasAutoPath { unit: self.handle }, AfterPath::Auto),
+            },
+            WaypointCheck::Last if self.waypoint_count() == 1 => {
+                WaypointProbe::Last.check(&mut self).map_or(Last, Answer)
+            }
+            WaypointCheck::Last | WaypointCheck::Empty => Answer(false),
+            WaypointCheck::Arrived => Answer(self.edit_path(PathEdit::ClearCollision(CollisionReset::Arrived))),
+            WaypointCheck::Next => match self.waypoint_count() {
+                count @ 0..=1 => Refresh::Next { had_point: count != 0 }.begin(self),
+                _ => Answer(true),
+            },
+        }
+    }
+}
+
+impl Refresh {
+    fn begin(self, step: UnitStep<'_>) -> WaypointResult {
+        let world = &*step.world;
+        let request = step
+            .key
+            .and_then(|id| world.units().get(id))
+            .and_then(|u| {
+                let group = world.groups().get(u.complex.mActiveGroup?)?;
+                crate::ids::PathRequestId::from_raw(super::group_obj::path_for_member(group, u.rts.mUnitID))
+            })
+            .filter(|&id| world.path_requests.get(id).is_some_and(|r| !r.r.done));
+        if let Some(id) = request {
+            WaypointResult::Wait(PathCall::CompleteAutoPath { request: id.to_raw() }, AfterPath::Group(self))
+        } else {
+            self.after_group(step)
         }
     }
 
-    /// `EEUGRust::NewLocation(at, arg, forced, false, 0, true, 0)`: an auto-waypoint location goal.
-    pub(crate) fn new_auto_waypoint(unit: u64, source: WaypointSource, at: [f32; 3]) -> u64 {
-        goal_obj::allocate(|world| {
-            let (arg, forced_move) = waypoint_flags(world, unit, source);
-            let record = crate::units::location::EeUnitsLocationGoal {
-                location: at,
-                forced_move,
-                auto_waypoint: true,
-                ..Default::default()
-            };
-            Some((goal_obj::GoalSeed::Location(record), arg, ()))
-        })
-        .expect("waypoints need no target")
-        .0
+    fn after_group(self, step: UnitStep<'_>) -> WaypointResult {
+        if step.waypoint_count() <= 2 {
+            WaypointResult::Wait(PathCall::CompletePath { unit: step.handle }, AfterPath::Unit(self))
+        } else {
+            self.finish(step)
+        }
     }
 
-    fn finish(unit: u64) {
-        crate::units::goals::refresh_both(unit);
+    fn finish(self, mut step: UnitStep<'_>) -> WaypointResult {
+        WaypointResult::Answer(match self {
+            Self::Next { had_point } => had_point || step.waypoint_count() > 0,
+            Self::Empty => step.edit_path(PathEdit::ClearCollision(CollisionReset::Empty { refreshed: true })),
+        })
+    }
+}
+
+impl AfterPath {
+    fn resume(self, mut step: UnitStep<'_>, flag: bool) -> WaypointResult {
+        match self {
+            // A recorded probe may replace the waypoint list. Only sample
+            // the final route after both path replies have been published.
+            Self::CheckAuto if flag => {
+                WaypointResult::Wait(PathCall::HasAutoPath { unit: step.handle }, Self::CheckRoute)
+            }
+            Self::CheckAuto => WaypointResult::Answer(false),
+            Self::CheckRoute => WaypointResult::Answer(!flag && can_advance(step.world, step.handle)),
+            Self::Auto if flag => WaypointResult::Wait(PathCall::IsPathDone { unit: step.handle }, Self::Done),
+            Self::Done if flag => WaypointResult::Answer(
+                step.edit_path(PathEdit::ClearCollision(CollisionReset::Empty { refreshed: false })),
+            ),
+            Self::Auto | Self::Done => Refresh::Empty.begin(step),
+            Self::Group(refresh) => refresh.after_group(step),
+            Self::Unit(refresh) => refresh.finish(step),
+        }
+    }
+}
+
+/// Resume on the route that survived completion callbacks, recording,
+/// and release of the path manager's capture references.
+pub fn waypoint_step(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    check: crate::units::cls_condition::WaypointCheck,
+    sim_world: &mut crate::World,
+) -> bool {
+    use crate::astar::pm;
+    use std::ops::ControlFlow::{Break, Continue};
+    let mut pending = None;
+    loop {
+        let result = pm::consume_call(
+            owner,
+            |world| {
+                // Open the first request alongside the unit check unless
+                // queued outputs could replace the manager before it runs.
+                let result = match pending.take() {
+                    Some(request) => request,
+                    None => {
+                        let result = UnitStep::for_tick(world, unit).check_waypoints(check);
+                        if world.has_outputs() {
+                            return Break(result);
+                        }
+                        result
+                    }
+                };
+                match result {
+                    WaypointResult::Wait(call, after) => Continue((Some((call, ())), after)),
+                    other => Break(other),
+                }
+            },
+            |world, answer, after| {
+                after.resume(UnitStep::for_tick(world, unit), answer.is_some_and(|(r, ())| r.flag()))
+            },
+            sim_world,
+        );
+        match result {
+            WaypointResult::Answer(value) => return value,
+            WaypointResult::Last => return pm::call(owner, PathCall::IsPathDone { unit }, sim_world).flag(),
+            wait @ WaypointResult::Wait(..) => pending = Some(wait),
+        }
+    }
+}
+
+#[cfg(not(test))]
+mod game {
+    use super::*;
+    use crate::astar::pm;
+    use crate::units::dop_records::RecordUpdate;
+
+    pub fn cancel_paths(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+        pm::call(owner, PathCall::CancelPaths { unit, auto_paths: true }, sim_world);
     }
 
     /// `SetGroupPathGoals(path)`: a group path given to the unit as auto-waypoint location goals (replacing its
     /// location goal, or after its pending attack), its first points near its start sector skipped, the unit set
     /// moving.
-    pub fn group_path_goals(unit: u64, path: &[[f32; 3]]) {
-        let request = GroupPath { map: crate::astar::world_view::cm(), path };
-        let Some(route) = request.commit(unit) else { return finish(unit) };
-        let replaced = !route.keep_attack && !route.points.is_empty();
-        for p in route.points.iter().rev() {
-            let g = new_auto_waypoint(unit, WaypointSource::Group(route.original), *p);
-            if route.keep_attack {
-                crate::units::goals::add_goal(unit, 0, 1, g);
-            } else {
-                crate::units::goals::ee_units_unit_set_goal(unit, g, true, 0);
+    pub fn group_path_goals(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        path: &[[f32; 3]],
+        sim_world: &mut crate::World,
+    ) {
+        use crate::units::goals::{self, QueueEntry};
+        let mut delivery = GroupDelivery::Start(path);
+        loop {
+            match delivery.commit_in(owner, unit, sim_world) {
+                Delivery::Goal { goal, keep_attack } => {
+                    let entry = QueueEntry { index: 0, goal };
+                    if keep_attack {
+                        goals::add_goal_in(owner, unit, entry, 1, sim_world);
+                    } else {
+                        goals::unit_set_goal_in(owner, unit, entry, true, sim_world);
+                    }
+                }
+                Delivery::Move => {
+                    crate::units::cu_body::prepare_to_move_in(owner, unit, sim_world);
+                    goals::refresh_both_for(owner, unit, sim_world);
+                    return;
+                }
+                Delivery::Done => return,
             }
         }
-        if (ResumeRoute { replaced }).commit(unit) {
-            prepare_to_move(unit);
-            finish(unit);
+    }
+
+    pub fn drop_path(world: &mut crate::World, unit: u64) {
+        UnitStep::for_tick(world, unit).drop_path();
+    }
+
+    /// Kill cancels the searches before clearing any route left by callbacks.
+    pub fn cancel_and_drop(owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
+        pm::call_then(
+            owner,
+            |_| (PathCall::CancelPaths { unit, auto_paths: true }, ()),
+            |world, _| drop_path(world, unit),
+            sim_world,
+        );
+    }
+
+    /// Publish the path and prepare the goal callback together. Resolving a
+    /// location may replace the path or the goal before the snap.
+    pub(crate) fn deliver_path(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        delivery: PathDelivery<'_>,
+        sim_world: &mut crate::World,
+    ) {
+        if let Some(call) = publish_route(owner, unit, delivery, sim_world) {
+            call.invoke_in(owner, (unit, 0), sim_world);
         }
     }
-
-    /// External callers only inspect the deque. The mutable path lives in the unit.
-    pub(crate) fn with_list<R>(unit: u64, f: impl FnOnce(&EeUnitsWaypoints) -> R) -> Option<R> {
-        rec::with_unit(unit, |u| u.waypoints.as_deref().map(f)).flatten()
-    }
-
-    /// `AddWaypoint(at, snap)`: off-map points are refused unless snapped (the snap's closest tile is not read).
-    pub fn add(unit: u64, at: [f32; 3], snap: bool) {
-        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Add { at, snap }));
-    }
-
-    /// Remove the front waypoint if present. An empty path still resets collision recovery.
-    pub fn advance_waypoint(unit: u64) -> bool {
-        UnitStep::live(unit, |mut step| step.edit_path(PathEdit::Remove(PathRemoval::Next)))
-    }
-
-    pub(crate) fn drop_path_safe(unit: u64) {
-        UnitStep::live(unit, |mut step| step.drop_path());
-    }
-
-    /// `DropPath()`
-    pub fn drop_path(unit: u64) {
-        drop_path_safe(unit);
-    }
-
-    #[derive(Clone, Copy)]
-    struct StartSnap {
-        taken: bool,
-    }
-
-    impl RecordQuery for StartSnap {
-        type Value = Snap;
-        fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-            Snap::prepare(world, unit, self.taken)
-        }
-    }
-
-    /// Resolving the location can replace the path and the current goal.
-    /// If no snap is needed, the first read can prepare PathTaken itself.
-    pub fn snap_and_take(unit: u64, taken: bool) {
-        let after = match (StartSnap { taken }).live(unit) {
-            Snap::Ready(call) => call,
-            Snap::Location(call) => {
-                let at = call.location();
-                UnitStep::live(unit, |step| step.finish_snap(at, taken))
-            }
-        };
-        if let Some(call) = after {
-            call.invoke((unit, 0));
-        }
-    }
-
-    /// `EEUnitClass::AdjustPath(unit, path, smooth)`: the naval classes' bodies (ee_sim::units cls_dispatch.rs).
-    pub fn adjust_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let Some((kinds, sphere, class)) = read(|t| {
-            let u = unit_view(t, unit)?;
-            let c = u.class()?;
-            Some((class_kinds_of(c.category() as u32), c.unit_class().fields.mInnerCollisionSphere, c.handle()))
-        }) else {
-            return;
-        };
-        if kinds & EE_CLASS_KIND_SEA_ANIMAL != 0 {
-            crate::units::ucg_sea::sea_animal_path(class, unit, path);
-        } else if kinds & (EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL) != 0 {
-            let kept = crate::units::uu_ffi::naval_path(unit, path, smooth);
-            if smooth {
-                *path = kept.iter().map(|&i| path[i as usize]).collect();
-            }
-        } else if smooth
-            && kinds & (EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_PRIEST | EE_CLASS_KIND_SUBMERGED_NAVAL) != 0
-        {
-            let mut step = um::lrintf(sphere);
-            if (kinds & EE_CLASS_KIND_NAVAL_CITIZEN != 0 && step < 0) || step == 0 {
-                step = 1;
-            }
-            *path = thin_path(path, step);
-        }
-    }
-
-    /// `TakePath(path, smooth)`: the class's `AdjustPath`, then the points as waypoints, last first, skipping the
-    /// start (and the unit's own tile).
-    pub fn take_path(unit: u64, path: &mut Vec<[f32; 3]>, smooth: bool) {
-        let tile = read(|t| unit_view(t, unit).map_or((0, 0), |u| u.tile_xy()));
-        let skip = take_path_skip(tile, path);
-        adjust_path(unit, path, smooth);
-        let end = path.len().saturating_sub(skip - 1);
-        if end > 0 {
-            UnitStep::live(unit, |mut step| step.edit_path(PathEdit::AppendReversed(&path[..end])));
-        }
-    }
-}
-
-// ---- the complex unit's path members by unit address (EEComplexUnit's inline members)
-
-/// `DropPath()` of the complex unit `unit`.
-#[cfg(not(test))]
-pub fn ee_units_waypoints_drop(unit: u64) {
-    drop_path_safe(unit)
-}
-
-/// `SetGroupPathGoals(path)` of complex unit `unit`.
-#[cfg(not(test))]
-pub fn ee_units_waypoints_group_path_goals(unit: u64, path: &[[f32; 3]]) {
-    group_path_goals(unit, path);
-}
-
-/// `FindWaypointAtTile(x, y)` of complex unit `unit`: the waypoint, if one is on the tile.
-#[cfg(not(test))]
-pub fn waypoint_at_tile(unit: u64, x: i32, y: i32) -> Option<EeUnitsWaypoint> {
-    let i = at_tile(unit, x as i64, y as i64)?;
-    with_list(unit, |l| l.get(i).copied()).flatten()
 }
 
 /// Safe read-only lookup of a complex unit's waypoint at tile `(x, y)` inside an already-held `&World`.

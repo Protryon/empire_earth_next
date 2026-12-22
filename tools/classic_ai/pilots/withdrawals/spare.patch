@@ -1,0 +1,22 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -612,7 +612,18 @@
+         if view.stock[r] < (need[r] or 0) then saving = true end
+     end
+     if not saving or view.army_count + M.military_in_production(view) >= 4 then return 0 end
+-
++    local before, after = 0, 0
++    for _, r in ipairs(RES) do
++        local gap = (need[r] or 0) - view.stock[r]
++        local spent = cost[r] or 0
++        local rate = view.income[r] or 0
++        if gap + spent > 0 then
++            if rate <= 0 then return 0 end
++            before = math.max(before, gap / rate)
++            after = math.max(after, (gap + spent) / rate)
++        end
++    end
++    if after > before then return 0 end
+     for _, p in ipairs(M.producers(view, q.class, true)) do
+         if (p.queue or 0) == 0 then
+             local made = start_production(view, memory, q, 1)

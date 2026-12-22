@@ -1,0 +1,104 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -378,6 +378,92 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
++-- Diagnostic. Coverage of a coarse path by existing local defenders.
++local function defended()
++    local g = {troops={},towers={},enemies={},memo={}}
++    for _,id in ipairs(ai.units{category="building",built=true}) do
++        local b = ai.unit(id)
++        if b and (b.attack or 0)>0 and b.type:find("tower") then
++            local off=(R.class_of(b.type).size or 0)//2
++            local r=math.max(1,(b.range or 0)//100)
++            g.towers[#g.towers+1]={x=b.x+off,y=b.y+off,r=r*r}
++        end
++    end
++    for _,id in ipairs(ai.units{category="soldier"}) do
++        local u=ai.unit(id)
++        if u and not u.inside and (u.attack or 0)>0 and R.class_of(u.type).domain=="land" then
++            g.troops[#g.troops+1]=u
++        end
++    end
++    for _,id in ipairs(ai.seen{enemy=true,armed=true}) do
++        local u=ai.unit(id)
++        if u and u.category~="citizen" and u.category~="boat" and (u.attack or 0)>0 then
++            g.enemies[#g.enemies+1]=u
++        end
++    end
++    return g
++end
++local function point(g,x,y)
++    local key = x*65536+y
++    local p=g.memo[key]
++    if p then return p end
++    local a,b,c=0,0,0
++    for _,v in ipairs(g.towers) do
++        if R.d2(v.x,v.y,x,y)<=v.r then a=a+1 end
++    end
++    for _,v in ipairs(g.troops) do
++        if R.d2(v.x,v.y,x,y)<=8*8 and ai.reach(x,y,v.x,v.y) then b=b+1 end
++    end
++    for _,v in ipairs(g.enemies) do
++        if R.d2(v.x,v.y,x,y)<=8*8 then c=c+1 end
++    end
++    p={a,b,c}
++    g.memo[key]=p
++    return p
++end
++local function grade(g,x,y,w)
++    if not x or x<0 then return -1,-1,-1,-1 end
++    local points=ai.route(x,y,w.x,w.y,{avoid=0,avoid_lost=0})
++    if not points then return -1,-1,-1,-1 end
++    local a,b,c,open=0,0,0,0
++    for _,to in ipairs(points) do
++        local dx,dy=to[1]-x,to[2]-y
++        local n=math.max(1,(math.max(math.abs(dx),math.abs(dy))+3)//4)
++        for k=0,n-1 do
++            local p=point(g,x+dx*k//n,y+dy*k//n)
++            if p[1]<1 then open=open+1 end
++            if p[1]<1 and p[2]<2 then a=a+1 end
++            if p[3]>0 then b=b+1 end
++            c=c+1
++        end
++        x,y=to[1],to[2]
++    end
++    local p=point(g,w.x,w.y)
++    return a+((p[1]<1 and p[2]<2) and 1 or 0),b+(p[3]>0 and 1 or 0),c+1,open+(p[1]<1 and 1 or 0)
++end
++
++local function defended_map() return R.memo("maintenance",defended) end
++-- Diagnostic. Does it make sense to send an idle worker to a damaged site?
++local function repair_exposed(view,memory,b,w,distance)
++    if view.epoch<2 or memory.t.deathmatch or not view.town_x or view.town_x<0 then return false end
++    local g=defended_map()
++    local off=(R.class_of(b.type).size or 0)//2
++    local target={x=b.x+off,y=b.y+off}
++    local x,y=target.x,target.y
++    local dd=R.d2(view.town_x,view.town_y,x,y)
++    local p=point(g,x,y)
++    local tower,troops,foes=p[1],p[2],p[3]
++    local exposed,threats,n,open=grade(g,view.town_x,view.town_y,target)
++    local unsafe,hostile,steps,crossing=grade(g,w.x,w.y,target)
++    local core=open==0
++    local support=troops+math.min(2,tower)
++    local wait=false
++    print(string.format("J.maintain worker=%d b=%d type=%s pos=%d,%d hp=%d,%d town=%d dist=%d guard=%d,%d,%d home=%d,%d,%d,%d travel=%d,%d,%d,%d hold=%d",
++          w.id,b.id,b.type,x,y,b.hp,b.hp_max,dd,distance,tower,troops,foes,exposed,threats,n,open,unsafe,hostile,steps,crossing,wait and 1 or 0))
++    return wait
++end
++
++
+ local function repair_buildings(view, memory)
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -408,7 +494,7 @@
+                 best, bd, bk = w, dd, k
+             end
+         end
+-        if best ~= nil then
++        if best ~= nil and not repair_exposed(view,memory,b,best,bd) then
+             table.remove(workers, bk)
+             ai.repair({best.id}, b.id)
+         end

@@ -4,7 +4,7 @@
 //! (`AddNeighbor`: `std::find`, then `push_back`) and its sorted path area ids (`AddPathAreaID`: `binary_search`,
 //! `push_back`, `std::sort`; `RemovePathAreaID`: `lower_bound`, erase when equal). A sub sector holds its links
 //! (`std::multimap<unsigned short, pair<sub, sub>>`: by id, an insert after the equal ones) and its neighbours. The
-//! objects are the C++'s addresses (handles); the continents' neighbours are `continent`'s.
+//! objects are handles; the continents' neighbours are `continent`'s.
 //!
 //! RUST_PLAN 2.1: the containers' orders exactly the C++'s.
 

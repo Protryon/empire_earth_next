@@ -54,28 +54,28 @@ impl EeUnitsUnitClassFields {
 }
 
 #[cfg(not(test))]
-pub fn is_drop_site(class: u64) -> bool {
-    crate::units::uu_host::class_read(class, |c| c.unit_class().fields.is_drop_site())
+pub fn is_drop_site(class: impl Into<Option<crate::ids::UnitClassHandle>>, world: &crate::World) -> bool {
+    world.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_drop_site())
 }
 
 #[cfg(not(test))]
-pub fn is_crusader(class: u64) -> bool {
-    crate::units::uu_host::class_read(class, |c| c.unit_class().fields.is_crusader())
+pub fn is_crusader(class: impl Into<Option<crate::ids::UnitClassHandle>>, world: &crate::World) -> bool {
+    world.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_crusader())
 }
 
 #[cfg(not(test))]
-pub fn is_transport(class: u64) -> bool {
-    crate::units::uu_host::class_read(class, |c| c.unit_class().fields.is_transport())
+pub fn is_transport(class: impl Into<Option<crate::ids::UnitClassHandle>>, world: &crate::World) -> bool {
+    world.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_transport())
 }
 
 #[cfg(not(test))]
-pub fn is_air_base(class: u64) -> bool {
-    crate::units::uu_host::class_read(class, |c| c.unit_class().fields.is_air_base())
+pub fn is_air_base(class: impl Into<Option<crate::ids::UnitClassHandle>>, world: &crate::World) -> bool {
+    world.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_air_base())
 }
 
 #[cfg(not(test))]
-pub fn is_priest(class: u64) -> bool {
-    crate::units::uu_host::class_read(class, |c| c.unit_class().fields.is_priest())
+pub fn is_priest(class: impl Into<Option<crate::ids::UnitClassHandle>>, world: &crate::World) -> bool {
+    world.unit_classes().by_handle(class).is_some_and(|c| c.fields.is_priest())
 }
 
 #[cfg(test)]

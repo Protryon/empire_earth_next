@@ -1,0 +1,26 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -792,7 +792,12 @@
+     elseif class == C.farm or class == C.robotic_farm then
+         -- an unbuilt farm foundation of the granary
++        local regular = view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch and not R.state(memory).uses_fishing
++        local job = regular and M.state(memory).farm_job
++        local waiting = job and view.time - job.time < 90000 and R.unit(job.id)
++        if waiting and (waiting.built or waiting.hp ~= 1) then waiting = nil end
+         for _, id in ipairs(ai.units{type = class}) do
+             local u = R.unit(id)
+-            if u ~= nil and not u.built and u.hp == 1 then
++            if u ~= nil and not u.built and u.hp == 1
++                    and (not waiting or d2(u.x, u.y, waiting.x, waiting.y) > 32) then
+                 return u.x, u.y, id
+             end
+@@ -852,5 +857,8 @@
+         used(w.id)
+         if fid ~= nil then
+-            ai.repair({w.id}, fid)
++            local code = ai.repair({w.id}, fid)
++            if code == "ok" and view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch and not R.state(memory).uses_fishing then
++                M.state(memory).farm_job = {id = fid, time = view.time}
++            end
+         else
+             local code, reason, n, id = ai.build({w.id}, class, x, y)

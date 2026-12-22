@@ -1,0 +1,24 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -617,5 +617,2 @@
+                     add_zone(memory, v.x, v.y, time, at_home)
+-                    if at_home and not boat then
+-                        memory.shelling = {x = a.x, y = a.y, range = a.range or 0, t = time}
+-                    end
+                 end
+@@ -736,4 +733,13 @@
+         local hx, hy = view.town_x, view.town_y
+-        local shell = memory.shelling
+-        if shell and view.time - shell.t < 30000 then
++        local shell
++        if targeted_retreat(memory) then
++            for _, ship in ipairs(ai.seen{enemy=true, armed=true, category="ship", near={hx,hy,18}}) do
++                local u = ai.unit(ship)
++                if u and u.category == "ship" and near(u, hx, hy, 3 + (u.range or 0)/100) then
++                    shell = u
++                    break
++                end
++            end
++        end
++        if shell then
+             print(string.format("classic_lua flee.shelling n=%d at=%d,%d range=%d", #run, shell.x, shell.y, shell.range))

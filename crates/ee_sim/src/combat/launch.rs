@@ -19,7 +19,6 @@ pub const EE_COMBAT_LAUNCH_KIND_TURRET: i32 = 1;
 pub const EE_COMBAT_LAUNCH_KIND_ATTACH: i32 = 2;
 
 /// A launch's inputs (the capture's CBLS, CBLT, CBAP layout). The model chain's transforms are passed beside it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLaunchIn {
     /// `EE_COMBAT_LAUNCH_KIND_*`
@@ -55,7 +54,6 @@ pub struct EeCombatLaunchIn {
 }
 
 /// A launch's outputs.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatLaunchOut {
     /// the tag point fired from (-1 without one) (shot)

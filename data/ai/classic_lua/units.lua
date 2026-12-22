@@ -3,6 +3,7 @@
 -- reserve and the personality's rules the classic checks before it pays). require("classic_lua.units").
 --
 -- Memory (memory.um): req[epoch + 1] = {{class = name, n = count}, ...}; waiting[class] = count.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local C = T.C
@@ -15,7 +16,7 @@ function M.state(memory)
     local um = memory.um
     if um == nil then
         um = {req = {}, waiting = {}, enabled = false}
-        for e = 1, 15 do
+        for e = 1, memory.t.epoch_count do
             um.req[e] = {}
         end
         memory.um = um
@@ -25,22 +26,80 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the tech tree as the classic reads it (EETechTreeNode): a class -> its tech's epoch, producers and cost; a tech id ->
--- its record. Rebuilt every epoch (ai.techs; the availability changes); not saved
+-- its record. Rebuilt every epoch and every 30 s (ai.techs; the availability changes). The scripts decide on this copy,
+-- so memory.tree keeps what can change in it (the flags and the price): a reload reads the same copy until its turn to
+-- be rebuilt, not a newer one.
 
+local TREE_MS = 30000
+local FLAGS = {"researched", "available", "obsolete", "producible", "affordable"}
 local sTree = {epoch = -1}
+local sMemory = nil
+
+function M.bind_tree(memory)
+    sMemory = memory
+end
+
+local function pack_tech(t)
+    local flags = 0
+    for i, name in ipairs(FLAGS) do
+        if t[name] then flags = flags | 1 << (i - 1) end
+    end
+    local out = {t.id, flags, t.obsolete_epoch or -1}
+    for _, r in ipairs(RES) do out[#out + 1] = t.cost[r] or 0 end
+    return table.concat(out, ",")
+end
+
+-- false when the copy is not of this list of techs (the tables changed since the save)
+local function unpack_techs(list, saved)
+    local rows = {}
+    for row in saved:gmatch("[^;]+") do
+        local v = {}
+        for n in row:gmatch("[^,]+") do v[#v + 1] = math.tointeger(tonumber(n)) end
+        rows[#rows + 1] = v
+    end
+    if #rows ~= #list then return false end
+    for i, t in ipairs(list) do
+        if rows[i][1] ~= t.id then return false end
+    end
+    for i, t in ipairs(list) do
+        local v = rows[i]
+        for k, name in ipairs(FLAGS) do t[name] = v[2] & 1 << (k - 1) ~= 0 end
+        t.obsolete_epoch = v[3]
+        for k, r in ipairs(RES) do t.cost[r] = v[3 + k] end
+    end
+    return true
+end
 
 function M.tree(view)
-    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= 30000 then
-        local byClass, byId, list = {}, {}, ai.techs{epoch = 14}
+    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS then
+        local before = ai.used()
+        local byClass, byId, list = {}, {}, ai.techs{epoch = view.epoch_count - 1}
+        local time = view.time
+        local saved = sMemory and sMemory.tree
+        if sTree.time == nil and saved and saved.epoch == view.epoch and view.time - saved.time < TREE_MS
+                and unpack_techs(list, saved.techs) then
+            time = saved.time
+        elseif sMemory then
+            local rows = {}
+            for i, t in ipairs(list) do rows[i] = pack_tech(t) end
+            sMemory.tree = {epoch = view.epoch, time = time, techs = table.concat(rows, ";")}
+        end
         for _, t in ipairs(list) do
             byId[t.id] = t
             if t.makes ~= nil and byClass[t.makes] == nil then
                 byClass[t.makes] = t
             end
         end
-        sTree = {epoch = view.epoch, time = view.time, byClass = byClass, byId = byId, list = list}
+        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list,
+                 work = ai.used() - before}
     end
     return sTree
+end
+
+-- A reload rebuilds the tree in a different step. Charging those reads to
+-- the group scheduler can drop an order and change the next group cursor.
+function M.tree_work(view)
+    return sTree.built == view.time and sTree.work or 0
 end
 
 function M.class_tech(view, class)
@@ -50,6 +109,17 @@ function M.class_tech(view, class)
         return tree.byId[own]
     end
     return tree.byClass[class]
+end
+
+-- Expansionism replaces the settlement with a directly buildable Town
+-- Center. Only switch when the replacement really is available.
+function M.drop_class(view)
+    local settlement = M.class_tech(view, C.settlement)
+    if not settlement or not settlement.producible then
+        local center = M.class_tech(view, C.town_center)
+        if center and center.producible then return C.town_center, center end
+    end
+    return C.settlement, settlement
 end
 
 -- the scaled cost of a class (as the player pays it now)
@@ -82,7 +152,9 @@ function M.count(class)
 end
 
 function M.workers(view, memory)
-    return #R.of_type(C.citizen) + #R.of_type(C.female_citizen) + #R.of_type(T.fishing_boat_class(view.epoch))
+    -- The army counts every fishing boat against the worker limit.
+    -- Missing a class here makes us train citizens just to delete them.
+    return #R.of_type(C.citizen) + #R.of_type(C.female_citizen) + view.boats
 end
 
 function M.is_military_class(class)
@@ -97,7 +169,7 @@ function M.military(view, memory, requests)
         + #ai.units{category = "air"}
     if requests then
         local um = M.state(memory)
-        for e = 1, 15 do
+        for e = 1, #um.req do
             for _, q in ipairs(um.req[e]) do
                 if M.is_military_class(q.class) then
                     n = n + q.n
@@ -144,7 +216,7 @@ end
 -- IsRequested: any epoch's list holds the class
 function M.is_requested(memory, class)
     local um = M.state(memory)
-    for e = 1, 15 do
+    for e = 1, #um.req do
         for _, q in ipairs(um.req[e]) do
             if q.class == class then
                 return true
@@ -172,25 +244,26 @@ function M.producers(view, class, built_only)
     return out
 end
 
--- IsInProduction: a producer researches or has queued the class (the item being made, `producing`, and the queue
--- behind it, `queued`)
-function M.in_production(view, class)
+-- Count paid training, both the current item and the queue behind it.
+local function production(view, class)
     local t = M.class_tech(view, class)
-    if t == nil then
-        return false
-    end
+    if not t then return 0 end
+    local count = 0
     for _, u in ipairs(M.producers(view, class, true)) do
         if u.producing == t.id then
-            return true
+            count = count + 1
         end
-        -- (IsResearchQueued: the queue behind the item being made counts too; the record's `queued`)
         for _, q in ipairs(u.queued or {}) do
             if q == t.id then
-                return true
+                count = count + 1
             end
         end
     end
-    return false
+    return count
+end
+
+function M.in_production(view, class)
+    return production(view, class) > 0
 end
 
 -- HasUnfinished: a building of the class not yet finished
@@ -294,8 +367,14 @@ function M.reserve_share(view, memory)
     return share, e ~= nil and e.cost or nil
 end
 
-local ISLAND_FOOD = {s02_fishing_boat_stone = true, s04_fishing_boat_bronze = true, s11_fishing_boat_modern = true,
-                     b_granary = true, b_farm = true}
+-- Which part of the reserve would this purchase spend?
+local function draws_on(stock, cost, n, reserved, share)
+    for _, r in ipairs(RES) do
+        local c = (cost[r] or 0) * n
+        local keep = (reserved[r] or 0) * share // 1000
+        if c > 0 and keep > 0 and stock[r] - c < keep then return r end
+    end
+end
 
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
 function M.can_afford(view, memory, cost, n, class, is_epoch)
@@ -310,19 +389,34 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch or T.cheat(memory, "epochs") then
         return true
     end
+    local threshold = RESERVE_FREE_WORKERS
+    if memory.spears then
+        -- Bank food for Stone earlier, then grow while saving for Copper.
+        local opening = require("classic_lua.spears")
+        if view.era == ERA.prehistoric then
+            threshold = opening.free_workers(view, memory)
+        elseif view.era == ERA.stone then
+            if opening.save_wood(view, memory, class) then return false end
+            if opening.first_boats(view, class) then return true end
+            threshold = 75
+        elseif view.era == ERA.copper and opening.save_materials(view, memory, class, cost, n) then
+            return false
+        end
+    end
     local citizen = class == C.citizen or class == C.female_citizen
     local few = M.workers(view, memory) < RECOVERY
-    if citizen and (few or M.workers(view, memory) < RESERVE_FREE_WORKERS) then
+    if citizen and (few or M.workers(view, memory) < threshold) then
         return true
     end
     -- New (AI_RESEARCH 8.97): on island and planets maps the fishing boats, then the granary and its farms, are the
     -- food: the stock pays them whatever the epoch's reserve holds (with the whole advance kept once it is ordered, a
     -- Large Islands town with a dock had no boat all game)
-    if ISLAND_FOOD[class] and (memory.t.island or memory.t.planets) then
+    if (memory.t.island or memory.t.planets)
+        and (class == C.granary or class == C.farm or class == T.fishing_boat_class(view.era)) then
         return true
     end
     -- military.prehistoric_army: the Prehistoric army cap unless a stronger enemy army is near
-    local cap = view.epoch <= 0 and (memory.t.personality.prehistoric_army or 0) or 0
+    local cap = view.era <= ERA.prehistoric and (memory.t.personality.prehistoric_army or 0) or 0
     if cap > 0 and class ~= nil and M.is_military_class(class) and count_soldiers(view) >= cap
         and not M.army_threat(view, memory) then
         return false
@@ -343,25 +437,46 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
     if memory.t.personality.claim_needed then
         local rm = R.state(memory)
-        for _, r in ipairs(RES) do
-            if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
-                return true
+        -- If the iron crew leaves while saving for Copper, keep paying
+        -- for immediate defenders and workers. Only use the surplus to
+        -- prepay a line of recruits. Spearmen need both food and iron.
+        local hold = memory.spears and view.era == ERA.stone and share == 1000
+            and (reserved.iron or 0) > view.stock.iron and #rm.lists.iron == 0
+            and (citizen or class and R.class_of(class).category == "soldier")
+        if hold then
+            local free = 0
+            for _, u in ipairs(M.producers(view, class, true)) do
+                if u.queue == 0 then free = free + 1 end
+            end
+            if n <= free then return true end
+        else
+            for _, r in ipairs(RES) do
+                if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
+                    -- Report the first check per step that can dip into Bronze
+                    -- savings. Only the command receipt proves a purchase.
+                    if view.era == ERA.copper and not citizen and share == 1000 and memory.civ and memory.civ.advancing
+                        and (r == "iron" or r == "gold") then
+                        R.memo("reserve_release", function()
+                            local spent = draws_on(view.stock, cost, n, reserved, share)
+                            if not spent then return end
+                            print(string.format("classic_lua reserve.release kind=%s share=%d pending=1 gold=%d iron=%d"
+                                .. " need=%d draw=%s class=%s n=%d", r, share, #rm.lists.gold, #rm.lists.iron,
+                                reserved[r] - view.stock[r], spent, class or "tech", n))
+                            return true
+                        end)
+                    end
+                    return true
+                end
             end
         end
     end
-    for _, r in ipairs(RES) do
-        local c = (cost[r] or 0) * n
-        local keep = (reserved[r] or 0) * share // 1000
-        if c > 0 and keep > 0 and view.stock[r] - c < keep then
-            return false
-        end
-    end
-    return true
+    return not draws_on(view.stock, cost, n, reserved, share)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
--- GetWantedCitizens: the pop cap x the citizen percentage; the personality's floor: the held sites' capacity up to
--- max_citizen_share of the cap
+-- In the Low games eight workers covered nine out of ten construction
+-- and repair samples. Keep four more available for immediate replacements.
+local SPARE_CITIZENS = 12
 
 function M.wanted_citizens(view, memory)
     return R.memo("wanted_citizens", function()
@@ -369,9 +484,28 @@ function M.wanted_citizens(view, memory)
     end)
 end
 
+function M.hire_for_jobs(memory)
+    local t = memory.t
+    return t.personality.demand_split and not t.deathmatch and not t.island and not t.planets
+end
+
 function M.wanted_citizens_now(view, memory)
     local cap = view.population_cap
-    local wanted = cap * T.b(memory, "citizen_percentage_k") // 1000
+    local share_limit = cap * T.b(memory, "citizen_percentage_k") // 1000
+    if M.hire_for_jobs(memory) then
+        local patches, fields, hunt, wood = R.land_jobs(view, memory)
+        local land = patches + fields + hunt + wood + SPARE_CITIZENS
+        -- workers() includes fishing boats. Losing one must not open a land job.
+        local target = math.min(share_limit, land + view.boats)
+        if view.time % 60000 < 1000 then
+            print(string.format("classic_lua labor.jobs patches=%d fields=%d hunt=%d wood=%d boats=%d"
+                .. " spare=%d ceiling=%d land_target=%d", patches, fields, hunt, wood, view.boats,
+                SPARE_CITIZENS, share_limit, math.max(0, target - view.boats)))
+        end
+        return target
+    end
+    -- Original planner and scenarios with different staffing rules.
+    local wanted = share_limit
     local share = memory.t.personality.max_citizen_share_k or 0
     if share > 0 then
         local E = require("classic_lua.econ")
@@ -433,7 +567,13 @@ function M.request(view, memory, class, n)
         for _, p in ipairs(others) do
             local pt = M.class_tech(view, p)
             if pt ~= nil and pt.available then
-                if R.class_of(p).building then
+                -- A space carrier is a mobile producer. The building flag
+                -- also covers it, but citizens cannot construct one.
+                if p == C.space_carrier then
+                    if (um.waiting[p] or 0) == 0 and not M.in_production(view, p) then
+                        M.request(view, memory, p, 1)
+                    end
+                elseif R.class_of(p).building then
                     B.queue(view, memory, p, false, false)
                 else
                     M.request(view, memory, p, 1)
@@ -454,7 +594,7 @@ end
 function M.cancel_request(memory, class, n)
     local um = M.state(memory)
     local left = n
-    for e = 1, 15 do
+    for e = 1, #um.req do
         local list = um.req[e]
         local k = 1
         while left > 0 and k <= #list do
@@ -492,7 +632,7 @@ end
 
 function M.has_later_requests(view, memory)
     local um = M.state(memory)
-    for e = view.epoch + 2, 15 do
+    for e = view.epoch + 2, #um.req do
         if #um.req[e] > 0 then
             return true
         end
@@ -519,6 +659,8 @@ local function start_production(view, memory, q, count)
         if code ~= "ok" then
             break
         end
+        -- The next request can use this same building in this step.
+        R.touch(units[j].id)
         made = made + 1
         j = j + 1
         if j > #units then
@@ -548,9 +690,19 @@ function M.update(view, memory)
     local um = M.state(memory)
     local inprod = in_production_count()
     local room = view.population_cap - inprod - view.population
+    -- A ten-citizen request may outlive the jobs that prompted it.
+    -- Remove only unpaid requests. Paid training always finishes.
+    local pending = um.waiting[C.citizen] or 0
+    local paid = production(view, C.citizen) + production(view, C.female_citizen)
+    if pending > 0 and M.hire_for_jobs(memory) then
+        local openings = math.max(0, M.wanted_citizens(view, memory) - M.workers(view, memory) - paid)
+        if pending > openings then
+            local cut = M.cancel_request(memory, C.citizen, pending - openings)
+            print(string.format("classic_lua labor.trim pending=%d paid=%d cut=%d", pending, paid, cut))
+        end
+    end
     local requested = M.is_requested(memory, C.citizen) or M.is_requested(memory, C.female_citizen)
-    local queued = M.in_production(view, C.citizen) or M.in_production(view, C.female_citizen)
-    if room > 0 and um.enabled and not requested and not queued then
+    if room > 0 and um.enabled and not requested and paid == 0 then
         local missing = M.wanted_citizens(view, memory) - M.workers(view, memory)
         if missing > 0 then
             local island = memory.t.island

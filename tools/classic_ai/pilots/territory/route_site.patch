@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -566,7 +566,7 @@
+         if ai.can_place(class,a.x,a.y) and not R.danger_at(memory,a.x,a.y) and not R.enemy_near(a.x,a.y)
+             and ai.reach(tx,ty,a.x,a.y) then
+             tries=tries+1
+-            if R.find_site(class,a.x,a.y,{max=0,margin=true}) then
++            if ai.find_site(class,a.x,a.y,{max=0,margin=true}) then
+                 print(string.format("G.bridge site=%d,%d n=%d crew=%d",a.x,a.y,a.n,a.crew))
+                 return a.x,a.y
+             end

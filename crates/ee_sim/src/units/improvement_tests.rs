@@ -72,11 +72,11 @@ impl ImprovementHost for Mock {
         self.written.push(value);
         0
     }
-    fn name_load(&mut self) -> i32 {
-        self.name
+    fn name_load(&mut self) -> ee_base::fs::Result<()> {
+        ee_base::fs::Error::check(self.name)
     }
-    fn name_save(&mut self) -> i32 {
-        self.name
+    fn name_save(&mut self) -> ee_base::fs::Result<()> {
+        ee_base::fs::Error::check(self.name)
     }
 }
 

@@ -1,0 +1,416 @@
+//! The object effect types (`EESETSETObject` and its thirteen actions: create, freeze, unfreeze, kill, remove,
+//! `EESETSETObjectToObject`, `EESETSETObjectToArea`, `EESETSETSetObjectStance`, `EESETSETSetObjectAttribute`,
+//! `EESETSETSetObjectOwner`, `EESETSETSetObjectName`, `EESETSETLogObject`, `EESETSETSetObjectClassAttribute`) over
+//! the effect screen's controls (`editor_effects.rs`).
+
+// the entry's `c_ulong`/`c_long` fields are 32 bits on Windows and 64 elsewhere: the casts are needed there
+#![allow(clippy::unnecessary_cast)]
+
+use crate::editor::editor_effects::*;
+use std::sync::atomic::Ordering;
+
+/// `kSMObjectAction*`.
+const TASK_OBJECT: u32 = 5;
+const TASK_AREA: u32 = 6;
+const STANCE: u32 = 7;
+const UNIT_ATTRIBUTE: u32 = 8;
+const OWNER: u32 = 9;
+const CLASS_NAME: u32 = 10;
+const FACE_OBJECT: u32 = 11;
+const CLASS_ATTRIBUTE: u32 = 12;
+
+/// The task actions' first string and the value its line stores (`theIndex - 0x72bf`).
+const TASK_ACTION_BASE: u32 = 0x72bf;
+
+/// The object family: its action, the two task types' action lists (`mActions`).
+#[derive(Debug, Default)]
+pub struct ObjectTypes {
+    pub family: Family,
+    pub to_object: ChoiceIds,
+    pub to_area: ChoiceIds,
+}
+
+impl ObjectTypes {
+    pub fn call<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
+        let cur = || self.family.current.load(Ordering::Relaxed);
+        match slot {
+            DetailEvent::ChangeAction => {
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
+                if let Some(s) = c.choice(0).selected {
+                    self.family.current.store(s, Ordering::Relaxed);
+                }
+                self.sub(c, cur(), DetailEvent::Show, sim_world);
+                self.sub(c, cur(), DetailEvent::Load, sim_world);
+                self.update_name(c, sim_world);
+            }
+            DetailEvent::Store => {
+                if let Some(s) = c.choice(0).selected {
+                    c.fields.mObjectAction = s as u32;
+                    self.family.current.store(s, Ordering::Relaxed);
+                }
+                if let Some(s) = c.target(1).selected {
+                    c.fields.mObject = s as u32;
+                }
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
+                self.sub(c, cur(), DetailEvent::Store, sim_world);
+            }
+            DetailEvent::Hide => {
+                c.hide(Caption, 0);
+                c.hide(Caption, 1);
+                c.hide_choice(0);
+                c.hide(Caption, 2);
+                c.hide_target(1);
+                self.sub(c, cur(), DetailEvent::Hide, sim_world);
+            }
+            DetailEvent::Load => {
+                let action = c.fields.mObjectAction;
+                self.family.current.store(action as u32, Ordering::Relaxed);
+                c.select_choice(0, action as u32);
+                self.sub(c, cur(), DetailEvent::Show, sim_world);
+                let o = c.fields.mObject;
+                c.select_target(1, o as u32);
+                self.sub(c, cur(), DetailEvent::Load, sim_world);
+            }
+            DetailEvent::Show => {
+                show_actions(
+                    c,
+                    IDS_OBJECT_EFFECT,
+                    300.0,
+                    IDS_TRIGGER_OBJECT_EFFECT_FIRST,
+                    IDS_CLASS_ATTRIBUTE,
+                    sim_world,
+                );
+                label(c, 2, IDS_TRIGGER_SCREEN_TAB_OBJECT, 220.0, 641.0, 200.0, 20.0, sim_world);
+                c.show_target(1, [220.0, 666.0], 200, Some((MODE_OBJECT, NameList::Objects)), sim_world);
+            }
+            DetailEvent::UpdateName => self.update_name(c, sim_world),
+        }
+    }
+
+    /// `UpdateName`: `<first word of the action> <object>` and the stance or attribute picked.
+    fn update_name<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, sim_world: &mut ee_sim::World) {
+        if !default_named(c, sim_world) {
+            return;
+        }
+        let cur = self.family.current.load(Ordering::Relaxed);
+        let text = c.string(cur.wrapping_add(IDS_TRIGGER_OBJECT_EFFECT_FIRST), sim_world);
+        let mut name = b"<".to_vec();
+        name.extend_from_slice(first_word(&text));
+        // the original reads an unset selection when there is none: no object then
+        let object = match c.target(1).selected.and_then(|s| c.object_name(s, sim_world)) {
+            Some(n) => n,
+            None => c.string(IDS_NONE, sim_world),
+        };
+        let mut detail = |c: &mut Fx<H>, combo: u32, first: u32| match c.choice(combo + 4).selected {
+            Some(s) => c.string(s.wrapping_add(first), sim_world),
+            None => Vec::new(),
+        };
+        let detail = match cur {
+            0..=6 | OWNER | CLASS_NAME | FACE_OBJECT => None,
+            STANCE => Some(detail(c, 1, IDS_TRIGGER_UNIT_BEHAVIOR_FIRST)),
+            UNIT_ATTRIBUTE => Some(detail(c, 0, IDS_TRIGGER_ATTRIBUTE_FIRST)),
+            CLASS_ATTRIBUTE => Some(detail(c, 0, IDS_TRIGGER_ARMOR_ATTRIBUTE_FIRST)),
+            _ => {
+                rename(c, &name, sim_world);
+                return;
+            }
+        };
+        name.push(b' ');
+        name.extend_from_slice(&object);
+        if let Some(d) = detail {
+            name.push(b' ');
+            name.extend_from_slice(&d);
+        }
+        name.push(b'>');
+        rename(c, &name, sim_world);
+    }
+
+    /// One action's slot (the empty actions 0..=4 have none).
+    fn sub<H: DetailHost + ?Sized>(&self, c: &mut Fx<H>, k: u32, slot: DetailEvent, sim_world: &mut ee_sim::World) {
+        match k {
+            TASK_OBJECT => task(c, &self.to_object, false, slot, sim_world),
+            TASK_AREA => task(c, &self.to_area, true, slot, sim_world),
+            STANCE => stance(c, slot, sim_world),
+            UNIT_ATTRIBUTE => attribute(c, false, slot, sim_world),
+            OWNER => owner(c, slot, sim_world),
+            CLASS_NAME => class_name(c, slot, sim_world),
+            FACE_OBJECT => face_object(c, slot, sim_world),
+            CLASS_ATTRIBUTE => attribute(c, true, slot, sim_world),
+            _ => {}
+        }
+    }
+}
+
+/// "to" centred left of a column (`mLabels[k]` at (425, 641), 25 wide).
+fn to_label<H: DetailHost + ?Sized>(c: &mut Fx<H>, k: u32, sim_world: &mut ee_sim::World) {
+    c.set_rect(Caption, k, 425.0, 641.0, 25.0, 20.0);
+    c.text_id(k, IDS_TO, sim_world);
+    c.align(k, TextAlignment::Center);
+    c.show(Caption, k);
+}
+
+/// `EESETSETObjectToObject` (the target object `mScenarioComboBoxes[2]`, the actions `mEffectComboBoxes[1]`) and
+/// `EESETSETObjectToArea` (the area `mScenarioComboBoxes[3]`, the actions `mEffectComboBoxes[0]`).
+fn task<H: DetailHost + ?Sized>(
+    c: &mut Fx<H>,
+    actions: &ChoiceIds,
+    area: bool,
+    slot: DetailEvent,
+    sim_world: &mut ee_sim::World,
+) {
+    let (scen, combo) = if area { (3, 0) } else { (2, 1) };
+    match slot {
+        DetailEvent::Store => {
+            if let Some(s) = c.target(scen).selected {
+                if area {
+                    c.fields.mTaskArea = s as u32;
+                } else {
+                    c.fields.mTaskObject = s as u32;
+                }
+            }
+            // the original indexes its list with an unset selection when there is none: nothing stored then
+            if let Some(s) = c.choice(combo + 4).selected {
+                if let Some(a) = actions.get(s as usize) {
+                    c.fields.mTaskAction = a as u32;
+                }
+            }
+        }
+        DetailEvent::Hide => {
+            c.hide(Caption, 5);
+            c.align(5, TextAlignment::Left);
+            c.hide(Caption, 3);
+            c.hide(Caption, 4);
+            c.hide_target(scen);
+            c.hide_choice(combo + 4);
+        }
+        DetailEvent::Load => {
+            let target = if area { c.fields.mTaskArea } else { c.fields.mTaskObject };
+            let value = c.fields.mTaskAction as i32;
+            c.select_target(scen, target as u32);
+            let found = actions.position(value);
+            match found {
+                Some(p) => c.select_choice(combo + 4, p as u32),
+                None => {
+                    if !c.choice(combo + 4).lines.is_empty() {
+                        c.select_choice(combo + 4, 0);
+                    }
+                }
+            }
+        }
+        DetailEvent::Show => {
+            to_label(c, 5, sim_world);
+            let x = c.right(Caption, 5) + 5.0;
+            let title = if area { IDS_AREA } else { IDS_TRIGGER_SCREEN_TAB_OBJECT };
+            label(c, 3, title, x, 616.0, 200.0, 20.0, sim_world);
+            let y = c.bottom(Caption, 3) + 5.0;
+            c.show_target(
+                scen,
+                [x, y],
+                200,
+                Some(if area { (MODE_AREA, NameList::Areas) } else { (MODE_OBJECT, NameList::Objects) }),
+                sim_world,
+            );
+            let y = c.target_rect(scen)[3] + 10.0;
+            label(c, 4, IDS_ACTION, x, y, 200.0, 20.0, sim_world);
+            let y = c.bottom(Caption, 4) + 5.0;
+            let mut lines = Vec::new();
+            actions.clear();
+            for id in IDS_NORMAL..=IDS_TRIGGER_GARRISON {
+                lines.push(c.string(id, sim_world));
+                actions.push(id.wrapping_sub(TASK_ACTION_BASE) as i32);
+            }
+            for (id, name) in c.h.calamities(sim_world) {
+                actions.push(id.wrapping_add(6) as i32);
+                lines.push(c.string(name, sim_world));
+            }
+            c.show_choice(combo + 4, [x, y], 200, lines);
+        }
+        _ => {}
+    }
+}
+
+/// `EESETSETSetObjectStance`: the stance (`mEffectComboBoxes[1]`).
+fn stance<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
+    match slot {
+        DetailEvent::Store => {
+            if let Some(s) = c.choice(5).selected {
+                c.fields.mStance = s as u32;
+            }
+        }
+        DetailEvent::Hide => {
+            c.hide(Caption, 3);
+            c.hide(Caption, 4);
+            c.hide_choice(5);
+        }
+        DetailEvent::Load => {
+            let s = c.fields.mStance;
+            c.select_choice(5, s as u32);
+        }
+        DetailEvent::Show => {
+            to_label(c, 3, sim_world);
+            let x = c.right(Caption, 3) + 5.0;
+            label(c, 4, IDS_TRIGGER_EDITOR_STANCE, x, 641.0, 200.0, 20.0, sim_world);
+            let y = c.bottom(Caption, 4) + 5.0;
+            c.show_choice_ids(5, [x, y], 200, IDS_TRIGGER_UNIT_BEHAVIOR_FIRST..=IDS_AGGRESSIVE, sim_world);
+        }
+        _ => {}
+    }
+}
+
+/// `EESETSETSetObjectAttribute` and `EESETSETSetObjectClassAttribute` (`class`: the armour attributes from 20,
+/// increase or decrease only): the attribute (`mEffectComboBoxes[0]`), the mode (`[1]`), percent (`mCheckBoxes[0]`),
+/// the amount (`mEditBoxes[0]`).
+fn attribute<H: DetailHost + ?Sized>(c: &mut Fx<H>, class: bool, slot: DetailEvent, sim_world: &mut ee_sim::World) {
+    match slot {
+        DetailEvent::Store => {
+            let percent = c.effect_check(0);
+            c.fields.mUsesPercent = percent;
+            // the original stores an unset selection when there is none: kept then
+            if let Some(s) = c.choice(5).selected {
+                c.fields.mAttributeMode = s as u32;
+            }
+            if let Some(s) = c.choice(4).selected {
+                c.fields.mAttribute = if class { s.wrapping_add(0x14) as u32 } else { s as u32 };
+            }
+            let amount = c.amount().value();
+            c.fields.mAttributeAmount = amount as u32;
+        }
+        DetailEvent::Hide => {
+            c.hide_choice(5);
+            c.hide_choice(4);
+            c.hide(Caption, 3);
+            c.hide_check(0);
+            c.hide_amount();
+        }
+        DetailEvent::Load => {
+            let (a, mode, amount, percent) =
+                (c.fields.mAttribute, c.fields.mAttributeMode, c.fields.mAttributeAmount, c.fields.mUsesPercent);
+            if class {
+                c.select_choice(4, a.wrapping_sub(0x14) as u32);
+                if c.choice(4).selected.is_none() {
+                    c.select_choice(4, 0);
+                }
+                c.select_choice(5, if mode < 2 { mode as u32 } else { 0 });
+                c.set_amount(amount as i32);
+                c.set_checked(0, percent);
+            } else {
+                c.select_choice(4, a as u32);
+                c.select_choice(5, mode as u32);
+                c.set_amount(amount as i32);
+                c.set_checked(0, percent);
+            }
+        }
+        DetailEvent::Show => {
+            label(c, 3, IDS_TRIGGER_EDITOR_ATTRIBUTE_7695, 430.0, 616.0, 200.0, 20.0, sim_world);
+            let ids = if class {
+                IDS_TRIGGER_ARMOR_ATTRIBUTE_FIRST..=IDS_CAMERA_FOCUS_PLUS
+            } else {
+                IDS_TRIGGER_ATTRIBUTE_FIRST..=0x71c0 - 1
+            };
+            c.show_choice_ids(4, [430.0, 641.0], 200, ids, sim_world);
+            let y = c.choice_rect(4)[3] + 10.0;
+            c.show_choice_ids(
+                5,
+                [430.0, y],
+                100,
+                IDS_INCREASE..=if class { IDS_DECREASE } else { IDS_EXACTLY },
+                sim_world,
+            );
+            let y = c.choice_rect(5)[3] + 5.0;
+            c.show_check(0, Some(IDS_USE_PERCENT), 430.0, y, 100);
+            let (x, y) = (c.choice_rect(5)[2] + 5.0, c.choice_rect(5)[1]);
+            c.set_amount(0);
+            c.show_amount(x, y);
+        }
+        _ => {}
+    }
+}
+
+/// `EESETSETSetObjectOwner`: the new owner (`mPlayers[0]`).
+fn owner<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
+    match slot {
+        DetailEvent::Store => {
+            let p = c.player(0);
+            c.fields.mNewOwner = p as u32;
+        }
+        DetailEvent::Hide => {
+            c.hide(Caption, 3);
+            c.align(3, TextAlignment::Left);
+            c.hide(Caption, 4);
+            c.display_player(0, false);
+        }
+        DetailEvent::Load => {
+            let p = c.fields.mNewOwner;
+            c.set_player(0, p as u32);
+        }
+        DetailEvent::Show => {
+            to_label(c, 3, sim_world);
+            let x = c.right(Caption, 3) + 5.0;
+            label(c, 4, IDS_TRIGGER_EDITOR_OWNER, x, 641.0, 175.0, 20.0, sim_world);
+            let y = c.bottom(Caption, 4) + 5.0;
+            c.locate_player(0, x, y);
+            c.player_flags(0, 0xe7);
+            c.display_player(0, true);
+        }
+        _ => {}
+    }
+}
+
+/// `EESETSETSetObjectName`: the class's new name (`mTextEditBox`).
+fn class_name<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
+    match slot {
+        DetailEvent::Store => {
+            let name = c.edit_text(EffectText::Line);
+            c.set_record_text(RecordText::EffectNewName, &name, sim_world);
+        }
+        DetailEvent::Hide => {
+            c.hide_text(EffectText::Line);
+            c.hide(Caption, 3);
+        }
+        DetailEvent::Load => {
+            let name = c.record_text(RecordText::EffectNewName, sim_world);
+            c.set_edit_text(EffectText::Line, &name);
+        }
+        DetailEvent::Show => {
+            label(c, 3, IDS_TRIGGER_EDITOR_NAME, 430.0, 641.0, 150.0, 20.0, sim_world);
+            c.show_text(EffectText::Line, 430.0, 666.0, 150);
+        }
+        _ => {}
+    }
+}
+
+/// `EESETSETLogObject` (face an object): the degrees (`mEditBoxes[0]`) and snap (`mCheckBoxes[0]`) beside the
+/// object combo box.
+fn face_object<H: DetailHost + ?Sized>(c: &mut Fx<H>, slot: DetailEvent, sim_world: &mut ee_sim::World) {
+    match slot {
+        DetailEvent::Store => {
+            let degrees = c.amount().value();
+            c.fields.mAttributeAmount = degrees as u32;
+            let snap = c.effect_check(0);
+            c.fields.mUsesPercent = snap;
+        }
+        DetailEvent::Hide => {
+            c.hide(Caption, 3);
+            c.hide(Caption, 4);
+            c.hide_check(0);
+            c.hide_amount();
+        }
+        DetailEvent::Load => {
+            let (degrees, snap) = (c.fields.mAttributeAmount, c.fields.mUsesPercent);
+            c.set_amount(degrees as i32);
+            c.set_checked(0, snap);
+        }
+        DetailEvent::Show => {
+            let x = c.target_rect(1)[2] + 5.0;
+            label(c, 3, IDS_DEGREES, x, 641.0, 100.0, 20.0, sim_world);
+            let (x, y) = (c.target_rect(1)[2] + 5.0, c.target_rect(1)[1]);
+            c.set_amount(0);
+            c.show_amount(x, y);
+            let x = c.amount().rect()[2] + 50.0;
+            label(c, 4, IDS_SNAP, x, 641.0, 100.0, 20.0, sim_world);
+            let (x, y) = (c.amount().rect()[2] + 50.0, c.target_rect(1)[1]);
+            c.show_check(0, None, x, y, 20);
+        }
+        _ => {}
+    }
+}

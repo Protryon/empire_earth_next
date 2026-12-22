@@ -38,50 +38,68 @@ impl Media {
 }
 
 #[cfg(not(test))]
-pub(crate) fn construct(class: super::ghost_body::Class, player: u64, no_media: bool) -> u64 {
-    use super::{ghost_body::Placement, player_rest, upgrade_media};
-    use crate::app::ghosts::MediaStep;
-    if class.handle == 0 {
-        return 0;
-    }
-    let (id, initial) =
-        MediaStep::Create { kind: class.kind as u32 as usize, player }.begin().expect("newly registered placement");
-    let g = id.to_raw();
-    match Media::load(initial.free_camera, no_media) {
-        Media::Immediate => {
-            player_rest::media_check(&mut player_rest::game::Game, player, class.kind as i32, false);
-            if let Some(upgrade) = Placement::get(g).and_then(|p| p.upgrade) {
-                upgrade_media::game::player_media(upgrade, player, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD);
+impl crate::app::ghosts::GhostMedia {
+    pub fn load(
+        self,
+        world: &dyn crate::world::game_hooks::GameWorld,
+        class: super::ghost_body::Class,
+        player: u64,
+        no_media: bool,
+        sim_world: &mut crate::World,
+    ) -> u64 {
+        use super::upgrade_media;
+        use crate::world::preload::{MediaPost, PreloadPost};
+        let Self { id, placement: initial, .. } = self;
+        let g = id.to_raw();
+        match Media::load(initial.free_camera, no_media) {
+            Media::Immediate => {
+                if let Some(upgrade) = initial.upgrade {
+                    upgrade_media::game::player_media(
+                        world,
+                        upgrade,
+                        player,
+                        upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD,
+                        sim_world,
+                    );
+                }
             }
+            Media::Queued => PreloadPost {
+                kind: MediaPost::LoadClass,
+                player: initial.player_id.unwrap_or(0) as i32,
+                value: class.kind as i32,
+            }
+            .post(sim_world),
+            Media::None => {}
         }
-        Media::Queued => crate::world::game_hooks::shared().preload.post_media(
-            crate::world::preload::MediaPost::LoadClass,
-            initial.player_id.unwrap_or(0) as i32,
-            class.kind as i32,
-        ),
-        Media::None => {}
+        g
     }
-    g
-}
 
-#[cfg(not(test))]
-pub(crate) fn destroy(p: super::ghost_body::Placement) {
-    use super::upgrade_media;
-    let shutdown = !p.no_media && !p.free_camera && ee_base::util::system::ee_util_shutdown_in_progress();
-    match Media::unload(p.free_camera, p.no_media, shutdown) {
-        Media::Immediate => {
-            if let Some(upgrade) = p.upgrade {
-                upgrade_media::game::player_media(upgrade, p.player, upgrade_media::Request::Unload);
+    pub fn unload(self, world: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        use super::upgrade_media;
+        use crate::world::preload::{MediaPost, PreloadPost};
+        let Self { placement: p, shutdown, .. } = self;
+        match Media::unload(p.free_camera, p.no_media, shutdown.started()) {
+            Media::Immediate => {
+                if let Some(upgrade) = p.upgrade {
+                    upgrade_media::game::player_media(
+                        world,
+                        upgrade,
+                        p.player,
+                        upgrade_media::Request::Unload,
+                        sim_world,
+                    );
+                }
             }
+            Media::Queued => {
+                PreloadPost {
+                    kind: MediaPost::UnloadClass,
+                    player: p.player_id.unwrap_or(0) as i32,
+                    value: p.class.kind as i32,
+                }
+                .post(sim_world);
+            }
+            Media::None => {}
         }
-        Media::Queued => {
-            crate::world::game_hooks::shared().preload.post_media(
-                crate::world::preload::MediaPost::UnloadClass,
-                p.player_id.unwrap_or(0) as i32,
-                p.class.kind as i32,
-            );
-        }
-        Media::None => {}
     }
 }
 

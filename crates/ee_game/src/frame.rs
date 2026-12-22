@@ -3,20 +3,20 @@
 
 use std::cell::Cell;
 use std::marker::PhantomData;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::OnceLock;
 
-use ee_base::ts::{EeTsSection, PlatHost};
+use ee_base::ts::ReentrantMutex;
 
-fn section() -> &'static EeTsSection {
+fn section() -> &'static ReentrantMutex {
     // The frame boundary lives for the process, independent of the UI manager and its forms.
-    static COPY: OnceLock<EeTsSection> = OnceLock::new();
-    COPY.get_or_init(|| EeTsSection::new(&PlatHost))
+    static COPY: ReentrantMutex = ReentrantMutex::new();
+    &COPY
 }
 
 /// A single acquisition. The thread that entered the section must also release it.
 #[must_use = "keep the guard alive while accessing UI data"]
-pub struct FrameGuard(PhantomData<*mut ()>);
+pub struct FrameGuard(PhantomData<Rc<()>>);
 
 impl FrameGuard {
     pub fn hold() -> Self {
@@ -26,7 +26,7 @@ impl FrameGuard {
 
     /// A render callback must not wait for a UI event that may itself be waiting for this frame.
     pub fn try_hold() -> Option<Self> {
-        if section().try_enter(&PlatHost) {
+        if section().try_enter() {
             DEPTH.set(DEPTH.get() + 1);
             Some(Self(PhantomData))
         } else {
@@ -49,7 +49,7 @@ thread_local! {
 
 /// Begin a copy that finishes in another callback on this thread.
 pub fn enter() {
-    section().enter(&PlatHost);
+    section().enter();
     DEPTH.set(DEPTH.get() + 1);
 }
 
@@ -58,7 +58,7 @@ pub fn leave() {
     let depth = DEPTH.get();
     assert!(depth != 0, "unpaired UI frame unlock");
     DEPTH.set(depth - 1);
-    section().leave(&PlatHost);
+    section().leave();
 }
 
 static REDRAW: AtomicBool = AtomicBool::new(false);

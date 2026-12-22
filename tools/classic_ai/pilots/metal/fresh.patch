@@ -1,0 +1,32 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4115,7 +4115,7 @@
+     for _, r in ipairs({"gold", "iron"}) do
+         for _, id in ipairs(ai.resources{kind = r}) do
+             local u = R.unit(id)
+-            if u and (u.amount or 0) > 0 and ai.reach(view.town_x, view.town_y, u.x, u.y) then
++            if u and (u.amount or 0) > 0 and R.gatherers(id) == 0 and ai.reach(view.town_x, view.town_y, u.x, u.y) then
+                 local towers, storage = 0, 0
+                 for _, b in ipairs(ai.memory{enemy = true, buildings = true, near = {u.x, u.y, G.TOWER_AVOID}}) do
+                     local k = ai.class(b.type)
+@@ -4129,8 +4129,10 @@
+                     near = {u.x, u.y, 3}, since = view.time - 120000, limit = 6}
+                 local home = d2(view.town_x, view.town_y, u.x, u.y)
+                 local troops = #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 8}, limit = 12}
+-                if towers == 0 and (known >= 2 or storage > 0) then
+-                    local score = 420 * known - 240 * troops - home
++                local recent = army(memory).last_mine
++                if towers == 0 and (known >= 2 or (false))
++                    and (not recent or recent.id ~= u.id or view.time - recent.t >= 180000 or known >= 2) then
++                    local score = 1200 * known - 360 * troops - home
+                     if not best or score > priority or (score == priority and id < best.id) then
+                         best, priority = u, score
+                     end
+@@ -4238,6 +4240,7 @@
+         g.x, g.y, g.same_land = metal.x, metal.y, true
+         print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
+             g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids))
++        a.last_mine = {id = metal.id, t = view.time}
+     end
+     if warning then
+         warning.answered, g.same_land = true, true

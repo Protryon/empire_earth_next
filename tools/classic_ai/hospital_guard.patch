@@ -1,0 +1,127 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4317,4 +4317,118 @@
+ end
+
++-- Hospital trial. With escort enabled the rest of an exposed group covers
++-- the first casualty for six seconds before falling back to the same site.
++M.escort = false
++
++function M.triage(view, memory, a)
++    if view.epoch < 2 then return end
++    local now = view.time
++    a.recovering = a.recovering or {}
++    a.cover = a.cover or {}
++    local function eligible(u)
++        if not u or u.inside or u.hp <= 0 then return false end
++        local tech = U.class_tech(view, u.type)
++        return tech and not tech.obsolete and (cls(u.type).epoch or 0) >= view.epoch - 1
++    end
++    local function defending(u)
++        return d2(u.x, u.y, view.town_x, view.town_y) <= GUARD_RADIUS * GUARD_RADIUS
++            or #ai.units{category = "citizen", near = {u.x, u.y, 8}, limit = 3} >= 3
++    end
++    for _, id in ipairs(ai.keys(a.recovering)) do
++        local r = a.recovering[id]
++        local u, h = ai.unit(id), ai.unit(r.site)
++        local reason
++        if not u then
++            reason = "dead"
++        elseif not h then
++            reason = "lost"
++        else
++            if d2(u.x, u.y, h.x, h.y) <= 16 then r.near = 1 end
++            if u.hp * 10 >= u.hp_max * 9 then
++                reason = "healed"
++            elseif now - r.start >= 120000 then
++                reason = "timeout"
++            end
++        end
++        if reason then
++            print(string.format("classic_lua hospital.finish id=%d reason=%s near=%d ms=%d gain=%d",
++                id, reason, r.near, now - r.start, u and u.hp - r.hp or 0))
++            a.recovering[id] = nil
++        else
++            G.committed[id] = true
++        end
++    end
++    for _, id in ipairs(ai.keys(a.cover)) do
++        if now >= a.cover[id] then a.cover[id] = nil else G.committed[id] = true end
++    end
++    if now < (a.next_triage or 0) then return end
++    a.next_triage = now + 2000
++    local sites = ai.units{type = C.hospital, built = true}
++    if #sites == 0 or view.town_x < 0 or view.population * 100 >= view.population_cap * 95
++        or U.military(view, memory, false) >= unit_limit(view, memory)
++        or #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} > 0 then
++        return
++    end
++    for _, g in ipairs(G.all(a)) do
++        if g.task == "attack" and g.role == "army" and g.mission == 2 and g.state == "fighting"
++            and #g.units >= 4 and not g.sea and not g.air and not g.manual and not G.over_share(750) then
++            if g.fallback and now >= g.fallback.at then
++                local plan = g.fallback
++                g.fallback = nil
++                local h = ai.unit(plan.site)
++                if h and now <= plan.at + 4000 and a.recovering[plan.lead]
++                    and #ai.seen{enemy = true, armed = true, near = {h.x, h.y, 8}} == 0 then
++                    local ids = {}
++                    for _, id in ipairs(g.units) do
++                        local u = ai.unit(id)
++                        if not G.committed[id] and eligible(u) and d2(u.x, u.y, plan.x, plan.y) <= 144
++                            and not defending(u) and ai.reach(u.x, u.y, h.x, h.y) then
++                            ids[#ids + 1] = id
++                        end
++                    end
++                    if #ids > 0 and ai.move(ids, h.x, h.y, {forced = true, formation = true}) == "ok" then
++                        for _, id in ipairs(ids) do
++                            a.cover[id], G.committed[id], g.aims[id] = now + 20000, true, nil
++                        end
++                        print(string.format("classic_lua hospital.cover group=%d troops=%d", g.id, #ids))
++                        return
++                    end
++                end
++            end
++            local col = ai.get(g.units, {"hp", "hp_max"})
++            for k, id in ipairs(g.units) do
++                local hp, mx = col.hp[k], col.hp_max[k]
++                if hp and mx and hp > 0 and hp * 100 <= mx * 40 and not G.committed[id] then
++                    local u = ai.unit(id)
++                    if eligible(u) and not defending(u) then
++                        local site, best = nil, 60 * 60 + 1
++                        for _, sid in ipairs(sites) do
++                            local h = ai.unit(sid)
++                            local d = d2(u.x, u.y, h.x, h.y)
++                            if d < best and ai.reach(u.x, u.y, h.x, h.y)
++                                and #ai.seen{enemy = true, armed = true, near = {h.x, h.y, 8}} == 0 then
++                                site, best = sid, d
++                            end
++                        end
++                        if site then
++                            local h = ai.unit(site)
++                            if ai.move({id}, h.x, h.y, {forced = true}) == "ok" then
++                                a.recovering[id] = {site = site, start = now, hp = hp, near = 0}
++                                G.committed[id], g.aims[id] = true, nil
++                                if M.escort and not g.fallback then
++                                    g.fallback = {at = now + 6000, lead = id, site = site, x = u.x, y = u.y}
++                                end
++                                print(string.format("classic_lua hospital.send id=%d group=%d site=%d hp=%d max=%d d2=%d",
++                                    id, g.id, site, hp, mx, best))
++                                return
++                            end
++                        end
++                    end
++                end
++            end
++        end
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4373,4 +4487,5 @@
+         end
+     end
++    M.triage(view, memory, a)
+     -- (at most GROUPS_A_STEP groups a step, in turn: lib.groups' step_max; a deathmatch's groups passed the step's
+     -- instruction budget)

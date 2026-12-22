@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -487,7 +487,7 @@
+     for _,s in ipairs(targets) do
+         if not M.tower_near(view,s.x,s.y,spacing*spacing) and not R.enemy_near(s.x,s.y)
+             and not R.danger_at(memory,s.x,s.y) and ai.reach(tx,ty,s.x,s.y)
+-            and R.find_site(class,s.x,s.y,{max=0,margin=true}) then
++            and ai.find_site(class,s.x,s.y,{max=0,margin=true}) then
+             print(string.format("G.match id=%d at=%d,%d n=%d",request,s.x,s.y,R.gatherers(request)))
+             return s.x,s.y
+         end

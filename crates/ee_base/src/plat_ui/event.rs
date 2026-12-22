@@ -1,173 +1,217 @@
-//! Input records shared by the platform queue, game and lobby.
-//! The event tag selects the interpretation of the fixed-size payload.
+//! Window input events shared by the platform queue, the game and the lobby.
 
-use std::ffi::c_void;
+use std::fmt;
+use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, Not, Range};
 
-pub const PLAT_EVENT_NONE: u32 = 0;
-pub const PLAT_EVENT_QUIT: u32 = 1;
-pub const PLAT_EVENT_CLOSE: u32 = 2;
-pub const PLAT_EVENT_RESIZED: u32 = 3;
-pub const PLAT_EVENT_FOCUS_GAINED: u32 = 4;
-pub const PLAT_EVENT_FOCUS_LOST: u32 = 5;
-pub const PLAT_EVENT_MINIMIZED: u32 = 6;
-pub const PLAT_EVENT_RESTORED: u32 = 7;
-pub const PLAT_EVENT_EXPOSED: u32 = 8;
-pub const PLAT_EVENT_KEY_DOWN: u32 = 9;
-pub const PLAT_EVENT_KEY_UP: u32 = 10;
-pub const PLAT_EVENT_TEXT: u32 = 11;
-pub const PLAT_EVENT_TEXT_EDITING: u32 = 12;
-pub const PLAT_EVENT_MOUSE_MOVE: u32 = 13;
-pub const PLAT_EVENT_MOUSE_DOWN: u32 = 14;
-pub const PLAT_EVENT_MOUSE_UP: u32 = 15;
-pub const PLAT_EVENT_MOUSE_WHEEL: u32 = 16;
-pub const PLAT_EVENT_WAKE: u32 = 17;
+/// The keyboard modifiers held (and the lock keys on) when a key or pointer event happened.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct Modifiers(u8);
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PlatKeyData {
-    pub scan_code: u32,
-    pub virtual_key: u32,
-    pub modifiers: u32,
-    pub repeat: i32,
+impl Modifiers {
+    pub const SHIFT: Self = Self(0x1);
+    pub const CONTROL: Self = Self(0x2);
+    pub const ALT: Self = Self(0x4);
+    /// The logo key: Windows, Command or Super.
+    pub const GUI: Self = Self(0x8);
+    pub const CAPS_LOCK: Self = Self(0x10);
+    pub const NUM_LOCK: Self = Self(0x20);
+
+    const NAMES: [(Self, &'static str); 6] = [
+        (Self::SHIFT, "SHIFT"),
+        (Self::CONTROL, "CONTROL"),
+        (Self::ALT, "ALT"),
+        (Self::GUI, "GUI"),
+        (Self::CAPS_LOCK, "CAPS_LOCK"),
+        (Self::NUM_LOCK, "NUM_LOCK"),
+    ];
+
+    /// No modifier.
+    pub const fn empty() -> Self {
+        Self(0)
+    }
+
+    /// The flag bits (shift 0x1, control 0x2, alt 0x4, logo 0x8, caps lock 0x10, num lock 0x20).
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
+    pub const fn is_empty(self) -> bool {
+        self.0 == 0
+    }
+
+    /// Whether every flag of `other` is set.
+    pub const fn contains(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
+    /// Whether any flag of `other` is set.
+    pub const fn intersects(self, other: Self) -> bool {
+        self.0 & other.0 != 0
+    }
+
+    pub fn insert(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+
+    pub fn remove(&mut self, other: Self) {
+        self.0 &= !other.0;
+    }
+
+    pub fn toggle(&mut self, other: Self) {
+        self.0 ^= other.0;
+    }
+
+    /// Insert `other` when `on`, else remove it.
+    pub fn set(&mut self, other: Self, on: bool) {
+        if on {
+            self.insert(other);
+        } else {
+            self.remove(other);
+        }
+    }
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PlatMouseData {
+impl BitOr for Modifiers {
+    type Output = Self;
+    fn bitor(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+}
+
+impl BitOrAssign for Modifiers {
+    fn bitor_assign(&mut self, other: Self) {
+        self.0 |= other.0;
+    }
+}
+
+impl BitAnd for Modifiers {
+    type Output = Self;
+    fn bitand(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+
+impl BitAndAssign for Modifiers {
+    fn bitand_assign(&mut self, other: Self) {
+        self.0 &= other.0;
+    }
+}
+
+impl Not for Modifiers {
+    type Output = Self;
+    fn not(self) -> Self {
+        Self(!self.0 & 0x3f)
+    }
+}
+
+impl fmt::Debug for Modifiers {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Modifiers(")?;
+        let mut first = true;
+        for (flag, name) in Self::NAMES {
+            if self.contains(flag) {
+                if !first {
+                    f.write_str(" | ")?;
+                }
+                f.write_str(name)?;
+                first = false;
+            }
+        }
+        f.write_str(")")
+    }
+}
+
+/// A key press or release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyEvent {
+    /// The physical key's DirectInput scan code (`DIK_*`, from its position, not the layout).
+    pub scan_code: u32,
+    /// The layout's Win32 virtual key (`VK_*`).
+    pub virtual_key: u32,
+    pub modifiers: Modifiers,
+    /// An auto-repeat of a held key.
+    pub repeat: bool,
+}
+
+/// A mouse button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+    Back,
+    Forward,
+    /// Another button by the window system's number.
+    Other(u16),
+}
+
+impl MouseButton {
+    /// The game's button number: 1 left, 2 middle, 3 right, 4 back, 5 forward, else the system's.
+    pub fn number(self) -> u32 {
+        match self {
+            Self::Left => 1,
+            Self::Middle => 2,
+            Self::Right => 3,
+            Self::Back => 4,
+            Self::Forward => 5,
+            Self::Other(n) => u32::from(n),
+        }
+    }
+}
+
+/// A mouse button press or release at a client position.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MouseButtonEvent {
     pub x: i32,
     pub y: i32,
-    pub delta_x: i32,
-    pub delta_y: i32,
-    pub button: u32,
+    pub button: MouseButton,
+    /// 1 for a single click, 2 for a double click, ...; a release repeats its press's count.
     pub clicks: u32,
-    pub wheel: f32,
-    pub modifiers: u32,
+    pub modifiers: Modifiers,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PlatTextData {
-    /// NUL-terminated UTF-8, with room for 63 bytes of text.
-    pub text: [u8; 64],
-    /// Preedit selection start in bytes, or -1 when the cursor is hidden.
-    pub cursor: i32,
-    /// Preedit selection length in bytes.
-    pub length: i32,
-}
-
-impl PlatTextData {
-    /// Take one event's worth of whole UTF-8 characters and return the unconsumed suffix.
-    /// A committed string can span multiple events. Each preedit replaces its predecessor.
-    pub(crate) fn take_prefix(input: &str) -> (Self, &str) {
-        let mut text = [0; 64];
-        let n = input.floor_char_boundary(text.len() - 1);
-        let (prefix, rest) = input.split_at(n);
-        text[..n].copy_from_slice(prefix.as_bytes());
-        (Self { text, cursor: 0, length: 0 }, rest)
-    }
-}
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PlatSizeData {
-    pub width: i32,
-    pub height: i32,
-}
-
-/// The historical event union is 18 native-endian words. Keep all of them
-/// initialized even on short events: the log reads the first two words of
-/// every event, and the game and lobby receive all three views together.
-#[repr(transparent)]
-#[derive(Clone, Copy, Default)]
-pub struct PlatEventData([u32; 18]);
-
-impl From<PlatKeyData> for PlatEventData {
-    fn from(key: PlatKeyData) -> Self {
-        let mut data = Self::default();
-        data.0[..4].copy_from_slice(&[key.scan_code, key.virtual_key, key.modifiers, key.repeat as u32]);
-        data
-    }
-}
-
-impl From<PlatMouseData> for PlatEventData {
-    fn from(mouse: PlatMouseData) -> Self {
-        let mut data = Self::default();
-        data.0[..8].copy_from_slice(&[
-            mouse.x as u32,
-            mouse.y as u32,
-            mouse.delta_x as u32,
-            mouse.delta_y as u32,
-            mouse.button,
-            mouse.clicks,
-            mouse.wheel.to_bits(),
-            mouse.modifiers,
-        ]);
-        data
-    }
-}
-
-impl From<PlatSizeData> for PlatEventData {
-    fn from(size: PlatSizeData) -> Self {
-        let mut data = Self::default();
-        data.0[..2].copy_from_slice(&[size.width as u32, size.height as u32]);
-        data
-    }
-}
-
-impl From<PlatTextData> for PlatEventData {
-    fn from(text: PlatTextData) -> Self {
-        let mut data = Self::default();
-        for (word, chunk) in data.0[..16].iter_mut().zip(text.text.as_chunks::<4>().0) {
-            *word = u32::from_ne_bytes(*chunk);
-        }
-        data.0[16] = text.cursor as u32;
-        data.0[17] = text.length as u32;
-        data
-    }
-}
-
-impl PlatEventData {
-    pub fn key(&self) -> PlatKeyData {
-        PlatKeyData { scan_code: self.0[0], virtual_key: self.0[1], modifiers: self.0[2], repeat: self.0[3] as i32 }
-    }
-
-    pub fn mouse(&self) -> PlatMouseData {
-        PlatMouseData {
-            x: self.0[0] as i32,
-            y: self.0[1] as i32,
-            delta_x: self.0[2] as i32,
-            delta_y: self.0[3] as i32,
-            button: self.0[4],
-            clicks: self.0[5],
-            wheel: f32::from_bits(self.0[6]),
-            modifiers: self.0[7],
-        }
-    }
-
-    pub fn text(&self) -> PlatTextData {
-        let mut text = [0; 64];
-        for (chunk, word) in text.as_chunks_mut::<4>().0.iter_mut().zip(&self.0[..16]) {
-            *chunk = word.to_ne_bytes();
-        }
-        PlatTextData { text, cursor: self.0[16] as i32, length: self.0[17] as i32 }
-    }
-}
-
-/// One input event. The window owner stamps the time and window on delivery.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct PlatInputEvent {
-    pub event_type: u32,
-    pub time: u32,
-    pub window: *mut c_void,
-    pub data: PlatEventData,
-}
-
-impl PlatInputEvent {
-    /// An empty event with the entire payload initialized to zero.
-    pub fn zeroed() -> Self {
-        Self { event_type: PLAT_EVENT_NONE, time: 0, window: std::ptr::null_mut(), data: PlatEventData::default() }
-    }
+/// One input event from the game window, in the order the window system delivered it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Event {
+    /// The user asked to close the window.
+    Close,
+    /// The client area's new size in physical pixels.
+    Resized {
+        width: u32,
+        height: u32,
+    },
+    FocusGained,
+    FocusLost,
+    Minimized,
+    Restored,
+    KeyDown(KeyEvent),
+    KeyUp(KeyEvent),
+    /// Committed text: typed characters or an input method's result.
+    Text(String),
+    /// An input method's composition (preedit), replacing the previous one; empty when it ends. The selection is
+    /// a byte range of `text` on character boundaries, `None` when the cursor is hidden.
+    TextEditing {
+        text: String,
+        selection: Option<Range<usize>>,
+    },
+    /// Pointer motion: the client position and, from the last position or from raw motion while the pointer is
+    /// relative, the movement in pixels.
+    MouseMove {
+        x: i32,
+        y: i32,
+        dx: i32,
+        dy: i32,
+        modifiers: Modifiers,
+    },
+    MouseDown(MouseButtonEvent),
+    MouseUp(MouseButtonEvent),
+    /// The wheel at a client position, in notches (positive away from the user).
+    MouseWheel {
+        x: i32,
+        y: i32,
+        notches: f32,
+        modifiers: Modifiers,
+    },
 }
 
 #[cfg(test)]

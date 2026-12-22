@@ -1,21 +1,73 @@
-//! The physics tick's unit loop (RUST_PLAN R5b.4 leaf 6, "the updated plan" 3, started): `EEPhysics::UpdateUnits`
-//! (0x55401e) over the stepped units' Rust list (`order`): the collision period (the stepped units spread over
-//! `gCollisionDetectionUnit` ticks, at least 1), every player's update, then each stepped unit's `Step` from the last
-//! to the first. The players' updates and the steps are host calls (the step is `AIStep` then the class's `Update`:
-//! `ai`, `step`, `motion` and the C++); the list is read again before each step, by index, as the C++ indexes its
-//! deque (nothing changes the list inside a step: the activate and deactivate queues run at the tick's start).
-//!
-//! Determinism (RUST_PLAN 2.1): the period's `f32` division and `lrintf` (round half to even, as `fld`/`fistp`) as the
-//! C++'s `UMCeilUnsigned`; the steps in the list's order, so the one random stream is drawn in the same order.
+//! Collision scheduling and ordered physics updates. The player sweep runs
+//! before unit steps. The count freezes at the first step and each slot is
+//! resolved in reverse order after the preceding step returns.
 
-use std::ffi::c_void;
-
+use super::rec::UnitRef;
 use crate::World;
+
+/// The collision budget is sampled once before the player sweep. Movement
+/// reads the flags at each unit step, including changes since that sweep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollisionSettings {
+    unit: u32,
+    flags: u32,
+}
+
+impl Default for CollisionSettings {
+    fn default() -> Self {
+        Self { unit: 2000, flags: 15 }
+    }
+}
+
+/// The signed arguments of a Toggle Collision Detection message, in wire order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CollisionCommand {
+    pub unit: i32,
+    pub mode: i32,
+}
+
+impl CollisionSettings {
+    /// A nonnegative mode has no effect. The message still counts as an input.
+    pub fn apply(&mut self, command: CollisionCommand) {
+        if command.mode < 0 {
+            if command.unit > 0 {
+                self.set_unit(command.unit as u32);
+            } else {
+                self.cycle_flags();
+            }
+        }
+    }
+
+    /// A saved budget need not be positive, but detection has only four bits.
+    pub fn from_saved(unit: u32, flags: u32) -> Option<Self> {
+        (flags < 16).then_some(Self { unit, flags })
+    }
+
+    pub fn unit(&self) -> u32 {
+        self.unit
+    }
+
+    pub fn flags(&self) -> u32 {
+        self.flags
+    }
+
+    pub fn set_unit(&mut self, unit: u32) {
+        self.unit = unit;
+    }
+
+    pub(crate) fn cycle_flags(&mut self) {
+        self.flags = (self.flags + 1) % 16;
+    }
+
+    pub(crate) fn reset_unit(&mut self) {
+        self.unit = Self::default().unit;
+    }
+}
 
 /// `lrintf` as the x86-64 build computes it: round half to even, the conversion's "indefinite" value for NaN or out
 /// of range.
 fn lrintf(value: f32) -> i32 {
-    let rounded = value.round_ties_even();
+    let rounded = ee_base::math::um::rint(value);
     if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
         rounded as i32
     } else {
@@ -37,102 +89,77 @@ pub fn collision_period(count: u32, unit: u32) -> u32 {
     }
 }
 
-/// The C++ calls of the unit loop (EEPhysics.cpp). `ctx` is the host's.
-pub struct EeUnitsTickHost {
-    pub ctx: *mut c_void,
-    /// `gWorld.mNumPlayers`
-    pub num_players: u32,
-    /// `gCollisionDetectionUnit`
-    pub detection_unit: u32,
-    /// `gCollisionPeriod = value`
-    pub set_collision_period: extern "C" fn(ctx: *mut c_void, value: u32),
-    /// `gWorld.mPlayers[index]->UpdatePlayer()` when the slot has a player
-    pub update_player: extern "C" fn(ctx: *mut c_void, index: u32),
-    /// `gWorld.mUpdateUnits[index]->Step()` (the list's id at the index handed in: the host checks it)
-    pub step: extern "C" fn(ctx: *mut c_void, index: u32, id: u32),
-}
+impl World {
+    /// Last sampled period. The active list may have changed since admission.
+    pub fn collision_period(&self) -> u32 {
+        self.collision_period
+    }
 
-/// The loop's calls as a trait (the FFI table, the tests' mock).
-pub trait TickHost {
-    fn set_collision_period(&mut self, world: &mut World, value: u32);
-    fn update_player(&mut self, world: &mut World, index: u32);
-    fn step(&mut self, world: &mut World, index: u32, id: u32);
-}
-
-impl TickHost for &EeUnitsTickHost {
-    fn set_collision_period(&mut self, _world: &mut World, value: u32) {
-        (self.set_collision_period)(self.ctx, value)
+    /// Restore the sampled period independently of the current budget.
+    /// The next player sweep recomputes it from that tick's active list.
+    pub fn restore_collision(&mut self, settings: CollisionSettings, period: std::num::NonZeroU32) {
+        self.collision_settings = settings;
+        self.collision_period = period.get();
     }
-    fn update_player(&mut self, _world: &mut World, index: u32) {
-        (self.update_player)(self.ctx, index)
-    }
-    fn step(&mut self, _world: &mut World, index: u32, id: u32) {
-        (self.step)(self.ctx, index, id)
-    }
-}
-
-/// `EEPhysics::UpdateUnits` over a list read through `ids` (the count, or the id at an index; the lock is not held
-/// across a host call): returns the stepped units' count at the start, as the C++ does.
-pub fn update_units(
-    world: &mut World,
-    host: &mut impl TickHost,
-    num_players: u32,
-    detection_unit: u32,
-    len: &mut dyn FnMut() -> usize,
-    id_at: &mut dyn FnMut(usize) -> Option<u32>,
-) -> u32 {
-    world.note_tick();
-    let count = len() as u32;
-    host.set_collision_period(world, collision_period(count, detection_unit));
-    for i in 0..num_players {
-        host.update_player(world, i);
-    }
-    let n = len();
-    for j in (0..n).rev() {
-        // the C++ indexes its deque: an index past the list's end is a bug there too (none: the list does not change
-        // inside a step); the id is the host's check
-        let id = id_at(j).unwrap_or(u32::MAX);
-        host.step(world, j as u32, id);
-    }
-    count
 }
 
 /// Start the tick and capture the count used for collision scheduling before player updates.
-pub(super) fn begin_unit_tick(world: &mut World, detection_unit: u32) {
+pub(super) fn begin_unit_tick(world: &mut World) {
     world.note_tick();
-    world.collision_period = collision_period(world.update_order.len() as u32, detection_unit);
+    world.collision_period = collision_period(world.update_order.len() as u32, world.collision_settings.unit());
+}
+
+pub(super) enum UnitTurn {
+    Ai,
+    Class(Option<super::uck_kinds::ClassUpdate>),
+}
+
+#[test]
+fn disabled_units_skip_ai_but_still_receive_their_class_update() {
+    let mut world = World::new();
+    let class = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let mut record = Box::new(crate::world::Unit::new(true));
+    record.unit.mUnitClass = Some(class);
+    let (key, unit) = world.units_mut().insert(record, false);
+    let id = 0xf1000001;
+    world.unit_ids.register(id, unit as usize);
+    world.update_order.reset(&[id]);
+    assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Ai));
+    world.units_mut().get_mut(key).unwrap().complex.mIsDisabled = true;
+    assert!(matches!(step_target(&mut world, 0).2, UnitTurn::Class(Some(_))));
 }
 
 /// Resolve one slot and its current registration together. Callbacks can replace the
-/// registration of a later unit, so only the current step may use this address.
-fn step_target(world: &World, index: usize) -> (u32, usize) {
+/// registration of a later unit, so only the current step may use this unit.
+fn step_target(world: &mut World, index: usize) -> (u32, UnitRef, UnitTurn) {
     let id = world.update_order.ids().get(index).copied().unwrap_or(u32::MAX);
-    let address = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live);
-    (id, address)
+    let handle = world.unit_ids.resolve(id, crate::units::ffi::UnitLookup::Live) as u64;
+    let unit = UnitRef { handle, id: world.units().id_of_handle(handle) };
+    let turn = match unit.id.and_then(|id| world.units().get(id)) {
+        Some(row) if !row.complex.mIsDisabled => UnitTurn::Ai,
+        Some(_) => UnitTurn::Class(super::uck_kinds::ClassUpdate::for_unit(world, unit)),
+        None => UnitTurn::Class(None),
+    };
+    (id, unit, turn)
 }
 
-/// Run the player and unit callbacks without retaining a borrow across either.
-pub(super) fn run_ordered_units<T>(
-    players: impl IntoIterator<Item = T>,
-    mut update_player: impl FnMut(T),
-    step: &mut dyn FnMut(u32, usize),
-) {
-    for player in players {
-        update_player(player);
+/// The player sweep supplies the first borrow after its last callback. Only
+/// the remaining count crosses a unit callback, never a cached handle.
+#[derive(Default)]
+pub(super) struct UnitSweep {
+    remaining: Option<usize>,
+}
+
+impl UnitSweep {
+    pub(super) fn finished(&self) -> bool {
+        self.remaining == Some(0)
     }
-    // Freeze the count with the first target after the player callbacks.
-    // Later steps re-resolve the current contents of each original slot.
-    let mut remaining = None;
-    while let Some((index, (id, address))) = crate::world::game_hooks::with_world(|world| {
-        let count = remaining.unwrap_or_else(|| world.update_order.len());
-        let index = count.checked_sub(1)?;
-        Some((index, step_target(world, index)))
-    }) {
-        step(id, address);
-        if index == 0 {
-            break;
-        }
-        remaining = Some(index);
+
+    pub(super) fn next(&mut self, world: &mut World) -> Option<(u32, UnitRef, UnitTurn)> {
+        let remaining = self.remaining.get_or_insert_with(|| world.update_order.len());
+        *remaining = remaining.checked_sub(1)?;
+        Some(step_target(world, *remaining))
     }
 }
 
@@ -142,65 +169,36 @@ mod tests {
 
     #[test]
     fn scheduled_units_resolve_after_player_updates_and_each_step() {
-        use crate::units::ffi::{ee_units_register, ee_units_unregister};
-        use crate::world::game_hooks::with_world_mut;
-        let mut objects = [0u8; 3];
-        let [a, b, replacement] = objects.each_mut().map(|p| std::ptr::from_mut(p).cast());
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(World::new()));
+        let (a, b, replacement) = (1usize, 2usize, 3usize);
         let first = 0xf1000001;
         let second = 0xf1000002;
-        ee_units_register(first, a);
-        ee_units_register(second, b);
-        with_world_mut(|world| {
+        {
+            let mut world = owner.0.lock().unwrap();
+            world.unit_ids.register(first, a);
+            world.unit_ids.register(second, b);
             world.update_order.reset(&[first]);
-            begin_unit_tick(world, 1);
-        });
+            world.collision_settings.set_unit(1);
+            begin_unit_tick(&mut world);
+        }
         let mut seen = Vec::new();
-        let next_player = std::cell::Cell::new(10);
-        let mut players_seen = Vec::new();
-        run_ordered_units(
-            (0..2).map(|_| next_player.get()),
-            |player| {
-                players_seen.push(player);
-                next_player.set(11);
-                with_world_mut(|world| world.update_order.reset(&[first, second]));
-            },
-            &mut |id, address| {
-                seen.push((id, address));
-                if id == second {
-                    ee_units_register(first, replacement);
-                }
-            },
-        );
-        with_world_mut(|world| {
-            assert_eq!(world.collision_period, 1);
-            begin_unit_tick(world, 1);
-            assert_eq!(world.collision_period, 2);
-            world.collision_period = 1;
-            world.update_order.clear();
-        });
-        assert_eq!(players_seen, [10, 11]);
-        assert_eq!(seen, [(second, b as usize), (first, replacement as usize)]);
-        for (id, address) in [(first, a), (first, replacement), (second, b)] {
-            ee_units_unregister(id, address);
-            ee_units_unregister(id, address);
+        owner.0.try_lock().unwrap().update_order.reset(&[first, second]);
+        let mut sweep = UnitSweep::default();
+        while !sweep.finished() {
+            let (id, unit, _) = sweep.next(&mut owner.0.try_lock().unwrap()).unwrap();
+            seen.push((id, unit.handle as usize));
+            if id == second {
+                let mut world = owner.0.try_lock().unwrap();
+                world.unit_ids.register(first, replacement);
+                world.update_order.reset(&[first, second, 0xf1000003]);
+            }
         }
-    }
-
-    #[derive(Default)]
-    struct Mock {
-        log: Vec<String>,
-    }
-
-    impl TickHost for Mock {
-        fn set_collision_period(&mut self, _world: &mut World, value: u32) {
-            self.log.push(format!("period {value}"));
-        }
-        fn update_player(&mut self, _world: &mut World, index: u32) {
-            self.log.push(format!("player {index}"));
-        }
-        fn step(&mut self, _world: &mut World, index: u32, id: u32) {
-            self.log.push(format!("step {index} {id}"));
-        }
+        let mut world = owner.0.into_inner().unwrap();
+        assert_eq!(world.collision_period, 1);
+        begin_unit_tick(&mut world);
+        // Growth is deferred for this sweep, then counted at the start of the next tick.
+        assert_eq!(world.collision_period, 3);
+        assert_eq!(seen, [(second, b), (first, replacement)]);
     }
 
     #[test]
@@ -217,13 +215,17 @@ mod tests {
     }
 
     #[test]
-    fn players_then_the_units_last_first() {
-        let ids = [11u32, 12, 13];
+    fn units_last_first() {
         let mut w = World::new();
-        let mut m = Mock::default();
-        let n = update_units(&mut w, &mut m, 2, 2000, &mut || ids.len(), &mut |j| ids.get(j).copied());
-        assert_eq!(n, 3);
+        w.update_order.reset(&[11, 12, 13]);
+        begin_unit_tick(&mut w);
         assert_eq!(w.tick_count(), 1);
-        assert_eq!(m.log, ["period 1", "player 0", "player 1", "step 2 13", "step 1 12", "step 0 11"]);
+        let mut sweep = UnitSweep::default();
+        let mut seen = Vec::new();
+        while let Some((id, _, _)) = sweep.next(&mut w) {
+            seen.push(id);
+        }
+        assert!(sweep.finished());
+        assert_eq!(seen, [13, 12, 11]);
     }
 }

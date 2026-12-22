@@ -1,0 +1,29 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -827,4 +827,16 @@
+
+ local DROP_WITHOUT_BUILDER = {}
++-- Is an enemy in position to hit a new building before the
++-- builder gets there? Count only visible units that can damage it.
++local function under_fire(view, class, x, y)
++    if view.era < ERA.copper then return end
++    for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, 12}}) do
++        local a = R.unit(id)
++        if a and not a.inside and (a.hp or 0) > 0 and (a.attack or 0) > 0
++            and d2(a.x, a.y, x, y) * 10000 <= ((a.range or 0) + 200)^2
++            and ai.can_hurt(a.type, class) then return a end
++    end
++end
++
+ local function start_building(view, memory, req, epoch_queue)
+     local class = req.class
+@@ -876,4 +888,9 @@
+     local w = M.find_builder(memory, x, y, class)
+     if w ~= nil then
++        local enemy = not fid and under_fire(view, class, x, y)
++        if enemy then
++            print(string.format("classic_lua build.contested worker=%d class=%s pos=%d,%d attacker=%d enemy=%s"
++                .. " from=%d,%d range=%d", w.id, class, x, y, enemy.id, enemy.type, enemy.x, enemy.y, enemy.range or 0))
++        end
+         used(w.id)
+         if fid ~= nil then

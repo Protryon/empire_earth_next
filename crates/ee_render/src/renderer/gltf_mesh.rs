@@ -13,9 +13,8 @@ use ee_base::png::Failure;
 
 use super::models::{MeshData, MeshHasher, MeshId, MeshKey, MeshTable, ModelVertex};
 use super::textures::MaterialTexture;
-use crate::ge::model_store::{CemModel, SharedFrames};
-use crate::openformats::find::{find_model, OpenFormatHost};
 use crate::openformats::{gltf_to_model, Resolver};
+use ee_sim::geom::model_store::{CemModel, SharedFrames};
 
 /// Identity 4x4 transform matrix (rows, column vectors).
 pub const IDENTITY_TRANSFORM: [[f32; 4]; 4] =
@@ -166,28 +165,22 @@ impl LoadedModel {
 }
 
 /// Decodes a `CemModel`'s material metadata (texture index, per-LOD polygon ranges, vertex range).
-pub fn parse_materials(model: &CemModel, lod_count: u32) -> Vec<LoadedMaterial> {
-    let lods = lod_count as usize;
+pub fn parse_materials(model: &CemModel, lod_count: usize) -> Vec<LoadedMaterial> {
     model
         .materials
         .iter()
         .map(|mat| {
-            let texture_index = mat.values.first().copied().unwrap_or(0);
-            let mut lod_ranges = Vec::with_capacity(lods);
-            for lod in 0..lods {
-                let start = mat.values.get(1 + lod * 2).copied().unwrap_or(0);
-                let len = mat.values.get(2 + lod * 2).copied().unwrap_or(0);
-                lod_ranges.push((start, len));
+            let mut lod_ranges = vec![(0, 0); lod_count];
+            for (range, &value) in lod_ranges.iter_mut().zip(&mat.lod_ranges) {
+                *range = value;
             }
-            let vertex_start = mat.values.get(1 + 2 * lods).copied().unwrap_or(0);
-            let vertex_count = mat.values.get(2 + 2 * lods).copied().unwrap_or(0);
             LoadedMaterial {
                 name: mat.name.clone(),
                 texture_filename: mat.texture_filename.clone(),
-                texture_index,
+                texture_index: mat.texture_index,
                 lod_ranges,
-                vertex_start,
-                vertex_count,
+                vertex_start: mat.vertex_start,
+                vertex_count: mat.vertex_count,
                 ..LoadedMaterial::default()
             }
         })
@@ -203,16 +196,14 @@ pub fn parse_materials(model: &CemModel, lod_count: u32) -> Vec<LoadedMaterial> 
 /// - LOD 0 has `polygon_count * 3` `u16` indices; later LODs have `created * 3` `u16` indices when present.
 pub fn cem_to_mesh(model: &CemModel, path: &[u32], shared: &[(u32, i32)]) -> Option<(MeshKey, MeshData)> {
     let counts = model.counts?;
+    // the mesh key and data keep the GE's 32-bit counts (the key's hash writes them as such)
     let vertex_count = counts.vertex;
     let frame_count = counts.frame;
     let polygon_count = counts.polygon;
     let lod_count = counts.lod;
     let material_count = counts.material;
 
-    let mut center = [0.0f32; 3];
-    for (dst, &src) in center.iter_mut().zip(&model.center) {
-        *dst = src;
-    }
+    let center = [model.center.x, model.center.y, model.center.z];
 
     // 1. Frame slot allocation matching `NodeMesh::store`.
     let mut sorted = shared.to_vec();
@@ -221,16 +212,15 @@ pub fn cem_to_mesh(model: &CemModel, path: &[u32], shared: &[(u32, i32)]) -> Opt
 
     let default_std = ModelVertex { position: [0.0; 3], normal: [0.0; 3], color: 0xffff_ffff, uv: [0.0; 2] };
     let mut slots: Vec<Vec<ModelVertex>> = Vec::new();
-    let mut frame_slot: Vec<Option<usize>> = vec![None; frame_count as usize];
-    for i in 0..frame_count {
-        if sorted.binary_search_by_key(&i, |e| e.0).is_err() {
-            let slot_idx = slots.len();
-            slots.push(vec![default_std; vertex_count as usize]);
-            frame_slot[i as usize] = Some(slot_idx);
+    let mut frame_slot: Vec<Option<usize>> = vec![None; frame_count];
+    for (i, slot) in frame_slot.iter_mut().enumerate() {
+        if sorted.binary_search_by_key(&(i as u32), |e| e.0).is_err() {
+            *slot = Some(slots.len());
+            slots.push(vec![default_std; vertex_count]);
         }
     }
     for &(i, offset) in &sorted {
-        if i >= frame_count {
+        if i as usize >= frame_count {
             continue;
         }
         let source = (offset as u32).wrapping_add(i);
@@ -238,9 +228,8 @@ pub fn cem_to_mesh(model: &CemModel, path: &[u32], shared: &[(u32, i32)]) -> Opt
     }
 
     // 2. Populate frame vertices matching `NodeMesh::store`.
-    for i in 0..frame_count {
-        let Some(frame) = model.frames.get(i as usize) else { continue };
-        let Some(slot_idx) = frame_slot.get(frame.target as usize).copied().flatten() else { continue };
+    for frame in model.frames.iter().take(frame_count) {
+        let Some(slot_idx) = frame_slot.get(frame.target).copied().flatten() else { continue };
         let verts = &mut slots[slot_idx];
         for (k, p) in frame.points.iter().enumerate() {
             if let Some(v) = verts.get_mut(k) {
@@ -260,23 +249,23 @@ pub fn cem_to_mesh(model: &CemModel, path: &[u32], shared: &[(u32, i32)]) -> Opt
     }
 
     // 3. Flatten per-frame vertices into `MeshData::vertices`.
-    let mut vertices = Vec::with_capacity(vertex_count as usize * frame_count as usize);
+    let mut vertices = Vec::with_capacity(vertex_count * frame_count);
     for slot in &frame_slot {
         match *slot {
             Some(si) => vertices.extend_from_slice(&slots[si]),
-            None => vertices.resize(vertices.len() + vertex_count as usize, ModelVertex::default()),
+            None => vertices.resize(vertices.len() + vertex_count, ModelVertex::default()),
         }
     }
 
     // 4. Build per-LOD index ranges matching `NodeMesh::store`.
     let mut indices = Vec::new();
-    let mut lods = Vec::with_capacity(lod_count as usize);
+    let mut lods = Vec::with_capacity(lod_count);
     for lod_idx in 0..lod_count {
         let start = indices.len() as u32;
-        if let Some(lod) = model.lods.get(lod_idx as usize) {
+        if let Some(lod) = model.lods.get(lod_idx) {
             let tri_count = if lod_idx == 0 { Some(polygon_count) } else { lod.created };
             if let Some(tris) = tri_count {
-                let len = (tris as usize).saturating_mul(3);
+                let len = tris.saturating_mul(3);
                 let mut lod_indices = vec![0u16; len];
                 for (dst, &src) in lod_indices.iter_mut().zip(&lod.indices) {
                     *dst = src as u16;
@@ -292,8 +281,8 @@ pub fn cem_to_mesh(model: &CemModel, path: &[u32], shared: &[(u32, i32)]) -> Opt
     for c in center {
         hasher.write_f32(c);
     }
-    hasher.write_u32(lod_count);
-    hasher.write_u32(material_count);
+    hasher.write_u32(lod_count as u32);
+    hasher.write_u32(material_count as u32);
     if let Some(Some(si)) = frame_slot.first() {
         hasher.write_u32(0); // Standard vertex array
         for v in &slots[*si] {
@@ -316,12 +305,12 @@ pub fn cem_to_mesh(model: &CemModel, path: &[u32], shared: &[(u32, i32)]) -> Opt
     let key = MeshKey {
         name: model.name.clone(),
         path: path.to_vec(),
-        vertices: vertex_count,
-        frames: frame_count,
-        polygons: polygon_count,
+        vertices: vertex_count as u32,
+        frames: frame_count as u32,
+        polygons: polygon_count as u32,
         content_hash: hasher.finish(),
     };
-    let data = MeshData { vertex_count, frame_count, vertices, indices, lods };
+    let data = MeshData { vertex_count: vertex_count as u32, frame_count: frame_count as u32, vertices, indices, lods };
     Some((key, data))
 }
 
@@ -335,32 +324,17 @@ fn load_cem_node(
     let (key, data) = cem_to_mesh(model, path, shared)?;
     let lods = data.lods.clone();
     let mesh = table.id(key.clone(), || data);
-    let mut center = [0.0f32; 3];
-    for (dst, &src) in center.iter_mut().zip(&model.center) {
-        *dst = src;
-    }
+    let center = [model.center.x, model.center.y, model.center.z];
     let materials = parse_materials(model, counts.lod);
-    let mut frame_radii = vec![0.0f32; counts.frame as usize];
-    let mut frame_boxes = vec![ModelBounds::UNIT; counts.frame as usize];
-    let mut internal_transforms = vec![IDENTITY_TRANSFORM; counts.frame as usize];
-    for i in 0..counts.frame as usize {
-        let Some(frame) = model.frames.get(i) else { continue };
-        if let Some(radius) = frame.radius {
-            frame_radii[i] = radius;
-        }
-        for (k, &value) in frame.transform.iter().take(16).enumerate() {
-            internal_transforms[i][k / 4][k % 4] = value;
-        }
-        for (k, &value) in frame.bbox.iter().take(6).enumerate() {
-            match k {
-                0 => frame_boxes[i].min[0] = value,
-                1 => frame_boxes[i].min[1] = value,
-                2 => frame_boxes[i].min[2] = value,
-                3 => frame_boxes[i].max[0] = value,
-                4 => frame_boxes[i].max[1] = value,
-                _ => frame_boxes[i].max[2] = value,
-            }
-        }
+    let mut frame_radii = vec![0.0f32; counts.frame];
+    let mut frame_boxes = vec![ModelBounds::UNIT; counts.frame];
+    let mut internal_transforms = vec![IDENTITY_TRANSFORM; counts.frame];
+    for (i, frame) in model.frames.iter().enumerate().take(counts.frame) {
+        frame_radii[i] = frame.radius;
+        internal_transforms[i] = frame.transform.m;
+        let [min, max] = frame.bbox;
+        frame_boxes[i].min = [min.x, min.y, min.z];
+        frame_boxes[i].max = [max.x, max.y, max.z];
     }
     let mut sub_models = Vec::with_capacity(model.sub_models.len());
     for (i, sub) in model.sub_models.iter().enumerate() {
@@ -380,8 +354,8 @@ fn load_cem_node(
         internal_transforms,
         lods,
         materials,
-        frame_count: counts.frame,
-        vertex_count: counts.vertex,
+        frame_count: counts.frame as u32,
+        vertex_count: counts.vertex as u32,
         sub_models,
     })
 }
@@ -404,18 +378,5 @@ impl MeshTable {
     ) -> Result<LoadedModel, Failure> {
         let cem = gltf_to_model(input, resolve, SharedFrames(shared))?;
         self.load_cem_model(&cem, shared).ok_or_else(|| Failure(b"decoded model has no geometry".to_vec()))
-    }
-
-    /// Looks up `<name>.glb` / `<name>.gltf` via an [`OpenFormatHost`] and loads the decoded hierarchy straight into
-    /// this table.
-    pub fn load_gltf_from_host<H: OpenFormatHost>(
-        &mut self,
-        host: &H,
-        name: &[u8],
-        shared: &[(u32, i32)],
-    ) -> (i32, Option<LoadedModel>) {
-        let (status, model) = find_model(host, name, shared);
-        let loaded = model.and_then(|cem| self.load_cem_model(&cem, shared));
-        (status, loaded)
     }
 }

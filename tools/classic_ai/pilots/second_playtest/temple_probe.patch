@@ -1,0 +1,19 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -779,4 +779,16 @@
+             ai.repair({w.id}, fid)
+         else
++            if class == C.temple then
++                local ids = ai.units{type = class}
++                local busy = 0
++                for _, id in ipairs(ids) do
++                    local u = ai.unit(id)
++                    if u and u.built and u.producing and u.queued and #u.queued > 0 then
++                        busy = busy + 1
++                    end
++                end
++                print(string.format("classic_lua temple.order existing=%d busy=%d x=%d y=%d army=%d threat=%d",
++                    #ids, busy, x, y, view.army_strength, view.threat_strength))
++            end
+             local code, reason, n, id = ai.build({w.id}, class, x, y)
+             if code ~= "ok" then

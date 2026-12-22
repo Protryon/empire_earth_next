@@ -1,0 +1,24 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -711,4 +711,21 @@
+     memory.tower_hits = memory.tower_hits or {}
+     for _, e in ipairs(events) do
++        if e.kind == "died" and e.killer and e.type and coastal_fishing(memory)
++            and R.class_of(e.type).category == "boat" then
++            local ship = ai.unit(e.killer)
++            if ship and ship.category == "ship" and ship.player and ship.player > 0
++                and ship.player ~= memory.me and not (memory.allies or {})[ship.player] then
++                local rm = R.state(memory)
++                if rm.sinking and rm.sinking.id ~= e.unit and time - rm.sinking.t <= 60000
++                    and #ai.units{type = "b_dock", built = true, limit = 2} == 1 then
++                    rm.next_fish_boat = math.max(rm.next_fish_boat, time + 120000)
++                    if memory.spears and memory.cp.epoch == 1 then
++                        memory.spears.next_boats = math.max(memory.spears.next_boats or 0, rm.next_fish_boat)
++                    end
++                    print(string.format("classic_lua sea.pause boat=%d last=%d until_ms=%d", e.unit, rm.sinking.id, rm.next_fish_boat))
++                end
++                rm.sinking = {id=e.unit, t=time}
++            end
++        end
+         -- A lethal first hit can remove the worker before ai.unit returns it.
+         if e.kind == "died" and e.killer and (e.type == "citizen" or e.type == "female_citizen") then

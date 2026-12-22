@@ -1,0 +1,4 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+527,2,homeguard,0,,0,,233,91,0,3,6,126,0,0,0,145,10,119,88,121,119,0,62,20,18,0
+531,2,homeguard,0,,0,,199,114,0,23,36,128,0,0,0,145,38,116,90,141,104,0,80,25,23,0
+535,2,homeguard,0,,0,,208,64,0,2,2,64,0,0,0,145,0,32,69,133,27,0,64,11,10,0

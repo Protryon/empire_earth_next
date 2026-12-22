@@ -1,0 +1,22 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -486,11 +486,18 @@
+ -- If only the blocked one remains, try a shot from at least three tiles.
+ local RANGED_REACH = 300
+
++-- The Stone Thrower and Ballista are field weapons (AI kind 10).
++-- Their projectiles can hit a whole work crew. Include them as
++-- targets without changing which of our units can answer the call.
++local function enemy_gun(u)
++    return siege_weapon(u) or (u.category == "soldier" and R.class_of(u.type).ai_kind == 10)
++end
++
+ local function siege_target(x, y, previous, blocked)
+     local target, best, screened
+     for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {x, y, SIEGE_RANGE}}) do
+         local u = R.unit(id)
+-        if u and not u.inside and siege_weapon(u) and ai.reach(x, y, u.x, u.y) then
++        if u and not u.inside and enemy_gun(u) and ai.reach(x, y, u.x, u.y) then
+             if blocked and blocked.id == id and blocked.hp == u.hp then
+                 screened = u
+             elseif id == previous then

@@ -1,0 +1,3 @@
+seed,seat,policy,from_ms,through_ms,since_ms,field_responses,field_targets,withdrawals,selections,distinct,focused,considered,selected,repeated,redirected,turns,turned,identified,home,home_moving,home_withdrawing,home_militia,home_turned_before_contact,middle,middle_field_kills,stone_thrower,ballista,field_kills
+511,2,control,0,,8400000,0,0,30,1124,207,20,2329,1038,431,142,0,0,55,16,13,13,13,0,27,0,0,0,0
+511,2,syncpay,0,,8400000,0,0,84,2816,245,45,3874,2359,855,1584,574,159,241,212,210,210,206,129,25,0,0,0,0

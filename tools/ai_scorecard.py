@@ -41,22 +41,24 @@ def mixed_share(a, b):
 def start_fields(trace):
     """{player: {field: value}} from the trace's start lines"""
     out = {}
-    for line in open(trace, errors="replace"):
-        m = re.match(r"debugstring EE-AI \d+ p(\d+) cp start (.*?) \|", line)
-        if m:
-            out[m[1]] = dict(kv.split("=", 1) for kv in m[2].split() if "=" in kv)
+    with open(trace, errors="replace") as stream:
+        for line in stream:
+            m = re.match(r"debugstring EE-AI \d+ p(\d+) cp start (.*?) \|", line)
+            if m:
+                out[m[1]] = dict(kv.split("=", 1) for kv in m[2].split() if "=" in kv)
     return out
 
 
 def losses(trace):
     """{player: (citizens lost by 20 min, citizens lost)}"""
     early, total = collections.Counter(), collections.Counter()
-    for line in open(trace, errors="replace"):
-        m = re.match(r"debugstring EE-AI (\d+) p(\d+) cp losses citizens=(\d+)", line)
-        if m:
-            total[m[2]] += int(m[3])
-            if int(m[1]) <= 20 * 60000:
-                early[m[2]] += int(m[3])
+    with open(trace, errors="replace") as stream:
+        for line in stream:
+            m = re.match(r"debugstring EE-AI (\d+) p(\d+) cp losses citizens=(\d+)", line)
+            if m:
+                total[m[2]] += int(m[3])
+                if int(m[1]) <= 20 * 60000:
+                    early[m[2]] += int(m[3])
     return {p: (early[p], total[p]) for p in total}
 
 

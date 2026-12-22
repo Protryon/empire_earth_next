@@ -1,7 +1,7 @@
 //! The main menu (form 12) in iced: the title background, the five gold buttons, the build and copyright labels
-//! and the button help line. Its buttons send the menus' own screen events (`screens::menus`), so what they do is
-//! unchanged; the layout follows the form's db rows (`dbuicontrols.csv`, `main_menu_screen`), made at 1024 x 768
-//! and scaled to the menu's size as the toolkit scales its fraction offsets.
+//! and the buttons' tool tips (at the pointer). Its buttons send typed menu commands (`menu::menus`), so what they
+//! do is unchanged; the layout follows the form's db rows (`dbuicontrols.csv`, `main_menu_screen`), made at
+//! 1024 x 768 and scaled to the menu's size as the toolkit scales its fraction offsets.
 //!
 //! The menu is model-backed (iced_ui::nav): form 12 is never created. What its form and open event held is here: the
 //! buttons by their toolkit control index ([`control_event`], the fixture's and EE-SIM's clicks), the copyright and
@@ -13,11 +13,8 @@ use iced_core::{Color, Length, Rectangle, Size};
 use iced_widget::{container, text, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::screens::main_game::{EE_SCREENS_MG_DUMP_MEDIA, EE_SCREENS_MG_DUMP_MEDIA_ALL};
-use crate::screens::menus::{
-    MenuHost, EE_SCREENS_EDITORS_OPEN, EE_SCREENS_MAIN_EXIT, EE_SCREENS_MAIN_GAME_SETTINGS,
-    EE_SCREENS_MAIN_MULTI_PLAYER, EE_SCREENS_MAIN_SINGLE_PLAYER, EE_SCREENS_MAIN_TEST, EE_SCREENS_TEXT_VERSION,
-};
+use crate::hud::main_game::{EE_SCREENS_MG_DUMP_MEDIA, EE_SCREENS_MG_DUMP_MEDIA_ALL};
+use crate::menu::menus::{MenuCommand, MenuHost, MenuText};
 
 /// The help banner's delay (`dbuiforms.csv` main_menu_screen: `mHelpTextTimeDelay` 2000).
 pub const HELP_DELAY: theme::HelpDelay = theme::HelpDelay::ms(2000);
@@ -28,7 +25,7 @@ struct Button {
     key: &'static str,
     label: u32,
     help: u32,
-    event: u32,
+    command: MenuCommand,
     rect: [f32; 4],
 }
 
@@ -37,31 +34,31 @@ const BUTTONS: [Button; 5] = [
         key: "single_player",
         label: 30200,
         help: 8550,
-        event: EE_SCREENS_MAIN_SINGLE_PLAYER,
+        command: MenuCommand::SinglePlayer,
         rect: [312.0, 225.0, 712.0, 309.0],
     },
     Button {
         key: "multiplayer",
         label: 30201,
         help: 8551,
-        event: EE_SCREENS_MAIN_MULTI_PLAYER,
+        command: MenuCommand::Multiplayer,
         rect: [312.0, 328.0, 712.0, 412.0],
     },
     Button {
         key: "game_tools",
         label: 7108,
         help: 8553,
-        event: EE_SCREENS_EDITORS_OPEN,
+        command: MenuCommand::GameTools,
         rect: [312.0, 431.0, 712.0, 515.0],
     },
     Button {
         key: "game_settings",
         label: 7060,
         help: 8552,
-        event: EE_SCREENS_MAIN_GAME_SETTINGS,
+        command: MenuCommand::Settings,
         rect: [312.0, 534.0, 712.0, 618.0],
     },
-    Button { key: "exit", label: 30203, help: 8599, event: EE_SCREENS_MAIN_EXIT, rect: [312.0, 637.0, 712.0, 721.0] },
+    Button { key: "exit", label: 30203, help: 8599, command: MenuCommand::Quit, rect: [312.0, 637.0, 712.0, 721.0] },
 ];
 /// The copyright notice's string (`main_menu_copyright_notice_label`).
 const COPYRIGHT: u32 = 7209;
@@ -97,8 +94,8 @@ pub(crate) const HOT_KEYS: [HotKey; 2] = [
 /// The screen event of form 12's control `control` (the fixture's `click 12 n`, EE-SIM's), if it has one.
 pub(crate) fn control_event(control: u32) -> Option<u32> {
     match control {
-        TEST_CONTROL => Some(EE_SCREENS_MAIN_TEST),
-        n => BUTTONS.get(n as usize).map(|b| b.event),
+        TEST_CONTROL => Some(MenuCommand::TestButton.event()),
+        n => BUTTONS.get(n as usize).map(|b| b.command.event()),
     }
 }
 
@@ -120,8 +117,8 @@ pub(crate) fn hot_key_event(key: &Key, modifiers: Modifiers) -> Option<u32> {
 /// The menu's messages.
 #[derive(Clone, Debug)]
 pub enum Message {
-    /// a button's screen event
-    Press(u32),
+    /// a button's menu command
+    Press(MenuCommand),
     /// the pointer came over (true) or left (false) button `n`
     Hover(usize, bool),
 }
@@ -136,12 +133,13 @@ pub struct Texts {
 }
 
 impl Texts {
-    pub fn read(host: &mut impl MenuHost) -> Texts {
-        let mut string = |id: u32| String::from_utf8_lossy(&host.string(id)).into_owned();
-        let labels = BUTTONS.iter().map(|b| string(b.label)).collect();
-        let helps = BUTTONS.iter().map(|b| string(b.help)).collect();
-        let copyright = string(COPYRIGHT);
-        let version = String::from_utf8_lossy(&host.text(EE_SCREENS_TEXT_VERSION, 0)).into_owned();
+    pub fn read(host: &mut impl MenuHost, sim_world: &mut ee_sim::World) -> Texts {
+        let mut string =
+            |id: u32, sim_world: &mut ee_sim::World| String::from_utf8_lossy(&host.string(id, sim_world)).into_owned();
+        let labels = BUTTONS.iter().map(|b| string(b.label, sim_world)).collect();
+        let helps = BUTTONS.iter().map(|b| string(b.help, sim_world)).collect();
+        let copyright = string(COPYRIGHT, sim_world);
+        let version = String::from_utf8_lossy(&host.text(MenuText::Version, sim_world)).into_owned();
         Texts { labels, helps, copyright, version }
     }
 }
@@ -181,6 +179,8 @@ pub struct MainMenu {
     help: Option<usize>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
 }
 
 /// Button `b`'s rectangle in a menu of `size` (the toolkit's fraction offsets: x with the width, y with the height).
@@ -194,10 +194,11 @@ impl MainMenu {
         self.assets.preload_images()
     }
 
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered button whose help waits (the runtime's help delay).
@@ -206,7 +207,13 @@ impl MainMenu {
     }
 
     pub fn new(assets: Assets, texts: Texts) -> MainMenu {
-        MainMenu { assets, texts, help: None, pointer_rest: std::time::Duration::ZERO }
+        MainMenu {
+            assets,
+            texts,
+            help: None,
+            pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
+        }
     }
 
     /// The texts again (the menu opened again; the language or version may differ).
@@ -215,8 +222,8 @@ impl MainMenu {
         self.help = None;
     }
 
-    /// A message that stays on this side (the pointer over a button); a screen event goes to the caller.
-    pub fn update(&mut self, message: Message) -> Option<u32> {
+    /// A message that stays on this side (the pointer over a button); a command goes to the caller.
+    pub fn update(&mut self, message: Message) -> Option<MenuCommand> {
         match message {
             Message::Press(event) => Some(event),
             Message::Hover(n, true) => {
@@ -232,13 +239,6 @@ impl MainMenu {
         }
     }
 
-    /// Whether button `n` is drawn in its focus colour: the form's focused control, Single Player (control 0), keeps
-    /// it while another button is hovered with its help showing, as the toolkit's focus does; the hovered button
-    /// itself is drawn hovered.
-    pub(crate) fn shows_focus(&self, n: usize) -> bool {
-        n == 0 && self.help != Some(0)
-    }
-
     /// The menu laid out at `size` (`R`: the game's renderer, or a test's).
     pub fn view<R: UiRenderer + 'static>(&self, size: Size) -> Element<'_, Message, R> {
         let (sx, sy) = (size.width / DESIGN.width, size.height / DESIGN.height);
@@ -252,12 +252,10 @@ impl MainMenu {
         for (n, b) in BUTTONS.iter().enumerate() {
             let label = self.texts.labels.get(n).cloned().unwrap_or_default();
             let r = button_rect(b, size);
-            let mut btn_skin = skin.clone();
-            if self.shows_focus(n) {
-                btn_skin.text_color = btn_skin.focus_color;
-            }
-            let button = SkinnedButton::new(btn_skin, b.key, label)
-                .on_press(Message::Press(b.event))
+            // No button keeps a focus colour: the original drew Single Player, the form's focused control, in it at
+            // all times, which read as stuck; only the hovered button is highlighted.
+            let button = SkinnedButton::new(skin.clone(), b.key, label)
+                .on_press(Message::Press(b.command))
                 .on_hover(move |over| Message::Hover(n, over));
             layers.push(theme::place(button, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height)));
         }
@@ -278,15 +276,12 @@ impl MainMenu {
             Length::Fill,
             Length::Shrink,
         ));
+        // the tool tip (`main_menu_screen_tool_tips`) at the pointer, the form's mUseToolTips
         let help = HELP_DELAY.shown(self.help, self.pointer_rest);
         if let Some(help) = help.and_then(|n| self.texts.helps.get(n)).filter(|h| !h.is_empty()) {
-            layers.push(theme::place(
-                theme::help_banner(help, sx, sy),
-                0.0,
-                721.0 * sy,
-                Length::Shrink,
-                Length::Shrink,
-            ));
+            if let Some(at) = self.help_at.at(self.help_key()) {
+                layers.push(theme::help_popup(help, sx, sy, at));
+            }
         }
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()
     }

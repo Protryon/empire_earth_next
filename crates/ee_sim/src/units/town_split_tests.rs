@@ -151,17 +151,89 @@ fn the_order_is_the_slots_and_the_primitives_are_the_file() {
 
 #[test]
 fn saved_slot_reads_the_matching_fields_and_hull() {
-    use crate::units::{player::PlayerQuery, player_lists::PlayerList};
+    use crate::units::player_lists::PlayerList;
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
-    let town = world.towns_mut().alloc_town(owner.as_handle()).1;
+    let owner_handle = world.name_player(&mut owner);
+    let town = world.towns_mut().alloc_town(owner_handle).1;
     let record = world.towns_mut().get_mut(town).unwrap();
     record.town.mTownID = 31;
     record.area.area.hull.push(crate::astar::hull::EeHullPoint::new(5, -11));
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
     let handle = world.register_unplaced_player(owner);
-    let row = SavedSlot(1).read(&world, handle);
+    let row = TownRepair::new(&mut world, handle).snapshot(0, 1);
     assert_eq!(row.id, 31);
     assert_eq!(row.hull, [(5, -11)]);
+}
+
+#[test]
+fn native_area_serials_survive_new_handles_and_equal_town_and_herd_ids() {
+    use crate::astar::{cm::EeAStarCmRecord, cm_io, objects};
+    use crate::ids::PlayerId;
+    let slot = PlayerId::new(1).unwrap();
+    let install = |world: &mut crate::World| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = 1;
+        let (_, herd) = world.areas_mut().alloc_herd(9);
+        world.areas_mut().herd_fields_mut(herd).unwrap().mID = 17;
+        player.lists = Some(Box::default());
+        player.lists.as_mut().unwrap()[PlayerList::Herds].push(herd);
+        world.set_player(slot, player);
+        (world.player_handle(slot), herd)
+    };
+    let mut source = crate::World::new();
+    let (owner, herd) = install(&mut source);
+    let (_, town) = source.towns_mut().alloc_town(owner);
+    source.towns_mut().get_mut(town).unwrap().town.mTownID = 17;
+    slots_mut(&mut source, owner).push(town);
+    let mut record = EeAStarCmRecord::new();
+    record.last_serial = 101;
+    for (handle, serial) in [(town, 43), (herd, 22)] {
+        objects::with_area_in(&mut source, handle, |a, _| a.serial = serial).unwrap();
+        record.tables_mut().add_area(serial, handle);
+    }
+    let encoded = cm_io::write_regions_in(&source, &record);
+    let saved = SavedTown { area: cm_io::area_bytes(&source, town), ..snapshot(&source, town) };
+    assert!(archive(&source).1.is_empty());
+    source.set_standalone_rate(2, 1.);
+    assert_eq!(archive(&source).1, vec![vec![], vec![saved.clone()]]);
+    let mut dst = crate::World::new();
+    dst.install_map(Box::new(crate::world::Map::new(1.0)));
+    let (owner, herd) = install(&mut dst);
+    let mut restored = EeAStarCmRecord::new();
+    let unmatched = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
+    assert!(!unmatched.all_player_areas_matched());
+    stage_native(&mut dst, owner, &[saved]).unwrap();
+    let status = restored.restore_loaded_in(&mut dst, &encoded).unwrap();
+    assert!(status.all_player_areas_matched());
+    restored.finish_region_restore(status);
+    assert_eq!(restored.tables().area(43), slots(&dst, owner)[0]);
+    assert_eq!(restored.tables().area(22), herd);
+    assert_eq!(restored.last_serial, 101);
+}
+
+#[test]
+fn town_restart_recomputes_saved_flags_across_empty_slots() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.lists = Some(Box::default());
+    let owner = world.register_unplaced_player(player);
+    let towns = [10, 11].map(|id| {
+        let (_, town) = world.towns_mut().alloc_town(owner);
+        let fields = &mut world.towns_mut().get_mut(town).unwrap().town;
+        fields.mTownID = id;
+        fields.mNearWater = true;
+        fields.mNearMapEdge = true;
+        fields.mContinent = 0;
+        town
+    });
+    slots_mut(&mut world, owner).extend([towns[0], 0, towns[1]]);
+    restart(&mut world, owner);
+    assert_eq!(slots(&world, owner), &[towns[0], 0, towns[1]]);
+    for (index, town) in towns.into_iter().enumerate() {
+        let fields = &world.towns().get(town).unwrap().town;
+        assert_eq!(fields.mTownID, index as i32 + 10);
+        assert!(!fields.mNearWater && !fields.mNearMapEdge);
+    }
 }

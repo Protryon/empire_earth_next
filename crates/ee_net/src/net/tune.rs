@@ -203,6 +203,11 @@ impl<H: TuneHost> Tune<H> {
         }
     }
 
+    fn forget_slow_cpu(&self) {
+        let n = self.slow_cpu_count.load(SeqCst);
+        self.slow_cpu_count.store(n.saturating_sub(1), SeqCst);
+    }
+
     /// `TuneForSlowCPU`: the rate from the slowest CPU within the limits; a client queued as a lagger after repeated
     /// slow ticks; the PTs per CT from the rate.
     pub fn tune_for_slow_cpu(&self) -> bool {
@@ -215,14 +220,25 @@ impl<H: TuneHost> Tune<H> {
         let factor = f32::from_bits(self.host.get(Field::CostFactor));
         let mut pts_per_second = f32_to_u8(1000.0f32 / (cpu as i32 as f32 * factor));
         self.host.set(Field::PTsPerSecond, pts_per_second as u32);
-        if pts_per_second as u32 > self.host.get(Field::MaxPTsPerSecond) {
+        let max = self.host.get(Field::MaxPTsPerSecond);
+        if pts_per_second as u32 > max {
             pts_per_second = self.host.get(Field::MaxPTsPerSecond) as u8;
             self.host.set(Field::PTsPerSecond, pts_per_second as u32);
-            let n = self.slow_cpu_count.load(SeqCst);
-            self.slow_cpu_count.store(n.saturating_sub(1), SeqCst);
-        } else if pts_per_second as u32 <= self.host.get(Field::MinPTsPerSecond) {
-            self.slow_cpu_count.fetch_add(2, SeqCst);
-            self.host.set(Field::PTsPerSecond, self.host.get(Field::MinPTsPerSecond) & 0xff);
+            self.forget_slow_cpu();
+        } else {
+            let min = self.host.get(Field::MinPTsPerSecond);
+            if pts_per_second as u32 <= min {
+                // The cost factor leaves most of a tick's time free. With one fixed rate (min = max) the warning came
+                // as soon as a tick used 30 % of it, though the game kept up. Then warn only about a client that
+                // cannot compute the fixed rate. One that falls behind also answers late, and the network tuning
+                // reports it.
+                if min != max || cpu as u32 * min > 1000 {
+                    self.slow_cpu_count.fetch_add(2, SeqCst);
+                } else {
+                    self.forget_slow_cpu();
+                }
+                self.host.set(Field::PTsPerSecond, self.host.get(Field::MinPTsPerSecond) & 0xff);
+            }
         }
         if self.slow_cpu_count.load(SeqCst) >= 15 {
             self.slow_cpu_count.store(0, SeqCst);

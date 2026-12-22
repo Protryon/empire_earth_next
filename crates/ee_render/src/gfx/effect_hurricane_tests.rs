@@ -4,12 +4,13 @@ use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_orbit::{EeGfxAnimation, EeGfxOrbital, EeGfxOrbitals};
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::random_seed;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_result: i32,
     orbitals: Vec<EeGfxOrbital>,
@@ -18,17 +19,20 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.queue_result
     }
     fn queue(&mut self, index: u32) {
@@ -48,7 +52,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -115,14 +118,12 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
 
 fn list(r: &EeGfxEffectRecord) -> &EeGfxOrbitals {
-    // SAFETY: the record owns its orbitals
-    unsafe { &*r.orbit.orbitals }
+    r.orbit.orbitals.as_deref().unwrap()
 }
 
 fn made(h: &mut Host) -> EeGfxEffectRecord {
@@ -150,10 +151,12 @@ fn the_hurricane_grows_spawns_and_plays_its_animation() {
     h.calls.clear();
     // the spawn timer is due at once: one tag point (one draw), the linked effect's result, a new timer (one draw)
     let g = EeGfxGraphicFacts { has_linked1: true, ..facts() };
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, 10);
-    assert_ne!(seed, random_seed());
+    let mut expected = ee_base::random::URandom::new(1);
+    expected.generate(); // tag
+    let timer = (0.5 - expected.generate()) * 100.0 + 400.0;
+    assert_eq!(r.orbit.spawn_time, timer);
+    assert_eq!(h.rng.random_seed(), expected.seed);
     assert_eq!(r.aged.age, 0.25);
     assert_eq!(r.orbit.scale, 0.1f32 + 250.0 / 2000.0);
     assert!(r.orbit.spawn_time >= 350.0 && r.orbit.spawn_time <= 450.0, "{}", r.orbit.spawn_time);
@@ -177,12 +180,12 @@ fn the_hurricane_grows_spawns_and_plays_its_animation() {
     let mut none = Host { spawns: 0, ..host() };
     let mut q = made(&mut none);
     none.calls.clear();
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     run(EeGfxEffect3DOp::Step, &mut q, &g, &mut none);
     assert_eq!(none.calls[2], "spawn 0 0 0");
     // the timer's one draw
-    assert_ne!(seed, random_seed());
+    let mut timer_only = ee_base::random::URandom::new(1);
+    assert_eq!(none.rng.random_seed(), timer_only.next_in_series());
+    assert_eq!(h.rng.random_seed(), expected.seed);
 }
 
 #[test]
@@ -306,15 +309,28 @@ fn the_hurricane_saves_and_loads_time_frame_timer_age_and_scale() {
     r.aged.age = 0.5;
     r.orbit.scale = 0.75;
     let mut m = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!(m.0.len(), 5);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), 0, 0, &mut h), 0);
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h),
+        0
+    );
     assert_eq!(h.calls, ["media"]);
     let o = &back.orbit;
     assert_eq!((o.time, o.frame, o.spawn_time, back.aged.age, o.scale), (12.5, 3, 40.0, 0.5, 0.75));
     assert_eq!((o.count, list(&back).list[0].angle), (2, 0.5));
     let mut short = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_HURRICANE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..4].to_vec(), 0), 0, 0, &mut h), 9);
+    assert_eq!(
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            0,
+            &mut short,
+            &mut Mem(m.0[..4].to_vec(), 0),
+            SaveVersion::default(),
+            &mut h
+        ),
+        9
+    );
     assert_eq!(short.orbit.time, 12.5);
 }

@@ -1,0 +1,27 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -566,18 +566,21 @@
+         -- An older executable can accept the options and return only x,y.
+         -- Keep its first valid site without reporting a made-up plot count.
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
++                and (not relief or not R.enemy_near(sx, sy))
+                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
+             x, y, plots = sx, sy, n
+         end
+     end
+     local near = math.min(13, limit)
+-    search(4, near, true)
+     if relief then
+-        if (plots or 0) < 4 then search(4, near, false) end
+-        if not plots or plots < 3 or R.enemy_near(x, y) then return nil end
++        local inner = math.min(8, near)
++        search(4, inner, false)
++        if (plots or 0) < 3 and inner < near then search(inner + 1, near, false) end
++        if not plots or plots < 3 then return nil end
+         print(string.format("classic_lua granary.site x=%d y=%d plots=%d relief=1", x, y, plots))
+         return x, y
+     end
++    search(4, near, true)
+     if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
+     local detail = ""
+     if (plots or 0) < 4 then

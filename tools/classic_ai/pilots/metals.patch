@@ -1,0 +1,45 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -201,4 +201,36 @@
+ -- ChooseResearch: a producible citizen upgrade, else a random wanted tech whose producer stands; started when its
+ -- cost is below the stock
++-- Metal Working and Hardened Chisel, then their successors. Prefer the
++-- larger active mining crew and preserve the regular research timer.
++local metal = {
++    [4091]="gold", [4092]="iron", [6050]="gold", [6093]="iron",
++    [9000]="gold", [9030]="iron", [12059]="gold", [12058]="iron", [14028]="gold", [14029]="iron"
++}
++
++local function mining_research(view, memory, rs)
++    if view.epoch < 3 then return false end
++    local lists = R.state(memory).lists
++    local best, workers = nil, 7
++    for k, id in ipairs(rs.candidates) do
++        local resource = metal[id]
++        if resource and #lists[resource] > workers then
++            local t = tech(view, id)
++            if t and not t.researched and t.producible and U().can_afford(view, memory, t.cost, 1, nil) then
++                for _, p in ipairs(t.producers) do
++                    if U().count(p) > 0 then
++                        best, workers = k, #lists[resource]
++                        break
++                    end
++                end
++            end
++        end
++    end
++    if not best then return false end
++    local id = table.remove(rs.candidates, best)
++    M.research(view, memory, id)
++    print(string.format("classic_lua trial.metals id=%d workers=%d", id, workers))
++    return true
++end
++
+ local function choose_research(view, memory)
+     local rs = M.state(memory)
+@@ -206,4 +238,5 @@
+         return
+     end
++    if mining_research(view, memory, rs) then return end
+     local found
+     for _, id in ipairs(rs.candidates) do

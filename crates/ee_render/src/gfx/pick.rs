@@ -35,8 +35,8 @@ pub const CATEGORY_AMBIENT: u32 = 0;
 pub const CATEGORY_LAND_CITIZEN: u32 = 6;
 pub const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 pub const FAMILY_AA_BUILDING: u32 = 0x2e;
-pub const TYPE_PATH_POINT: u32 = 0xdf;
-pub const TYPE_CP_ICBM: u32 = 0x2ee;
+pub const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
+pub const TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 /// A screen point's ray: its world points on the near and far clipping planes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -79,14 +79,17 @@ pub fn tolerances(vp: &GeViewport, free_camera: bool, window_width: u32) -> EeGf
     EeGfxPickTolerances { tolerance, pixel: 1.0 / width }
 }
 
-/// The bounding test's scale of an entry of priority `kind` (`false` priority) whose own scale is `saved`.
-pub fn pick_scale(kind: i32, saved: f32) -> f32 {
-    (if kind != 2 { PICK_SCALE } else { TREE_PICK_SCALE }) * saved
+/// A tree's priority (`priority`'s 2: wood).
+pub const PRIORITY_TREE: i32 = 2;
+
+/// The bounding test's scale of an entry (a tree's own, by its `false` priority) whose own scale is `saved`.
+pub fn pick_scale(tree: bool, saved: f32) -> f32 {
+    (if tree { TREE_PICK_SCALE } else { PICK_SCALE }) * saved
 }
 
 /// A bounding hit (not exact) is "large" when its model covers more than 0.17 of the window, or it is a tree.
-pub fn is_large(pixel_size: f32, pixel: f32, kind: i32) -> bool {
-    pixel_size * pixel > LARGE_HIT_FRACTION || kind == 2
+pub fn is_large(pixel_size: f32, pixel: f32, tree: bool) -> bool {
+    pixel_size * pixel > LARGE_HIT_FRACTION || tree
 }
 
 /// `EEUnitPickerHit` (0x14 bytes).
@@ -175,6 +178,8 @@ pub struct EeGfxPickUnit {
     pub complex: bool,
     /// `mPlayer == gWorld.mPlayers[0]`
     pub gaia: bool,
+    /// its stats' attack is positive (a wild animal that fights)
+    pub armed: bool,
     /// the class's `mIsWall`
     pub wall: bool,
     pub hit_points: i32,
@@ -196,9 +201,12 @@ pub enum EeGfxPickQuestion {
 
 /// `GetUnitPickPriority`: 1 land building or wall, 4 own or allied unit, 6 enemy unit or AA building, 2 wood, 3
 /// stone, gold or another resource, 5 any resource left when preferring resources (not for citizens).
+///
+/// A living gaia unit that can attack counts as an enemy. The C++ gave it 0, so a citizen it was fighting took
+/// the click and soldiers could not be sent against it.
 pub fn priority(u: &EeGfxPickUnit, prefer_resources: bool, mut ask: impl FnMut(EeGfxPickQuestion) -> bool) -> i32 {
     let mut result = 0;
-    if u.complex && u.hit_points > 0 && !u.gaia {
+    if u.complex && u.hit_points > 0 && (!u.gaia || u.armed) {
         if u.family == FAMILY_AA_BUILDING {
             result = 6;
         } else if ask(EeGfxPickQuestion::LandBuilding) || u.wall {
@@ -364,6 +372,34 @@ mod tests {
         let tree = EeGfxPickUnit { resource_type: RESOURCE_WOOD, resource_amount: 5, ..Default::default() };
         assert_eq!(priority(&tree, false, |_| false), 2);
         assert_eq!(priority(&tree, true, |_| false), 5);
+    }
+
+    /// An elephant trampling our citizen: both are under the mouse, and the citizen is a little nearer.
+    #[test]
+    fn a_fighting_animal_beats_the_citizen_next_to_it() {
+        let citizen = EeGfxPickUnit { complex: true, hit_points: 5, ..Default::default() };
+        let animal = EeGfxPickUnit {
+            complex: true,
+            gaia: true,
+            hit_points: 50,
+            resource_type: RESOURCE_FOOD,
+            resource_amount: 300,
+            ..Default::default()
+        };
+        let picked = |animal: &EeGfxPickUnit, prefer, citizen_exact| {
+            let of = |u: &EeGfxPickUnit, ally| priority(u, prefer, |q| q == EeGfxPickQuestion::Ally && ally) as u32;
+            let hits = [hit(5.0, of(&citizen, true), citizen_exact), hit(5.05, of(animal, false), true)];
+            let (f, s) = rank(&hits, 0.1, false);
+            choose(&hits, f, s, || true)
+        };
+        let elephant = EeGfxPickUnit { armed: true, ..animal };
+        for citizen_exact in [true, false] {
+            assert_eq!(picked(&elephant, false, citizen_exact), Some(1), "soldiers attack it");
+            assert_eq!(picked(&elephant, true, citizen_exact), Some(1), "citizens hunt it");
+            assert_eq!(picked(&animal, false, citizen_exact), Some(0), "a harmless animal yields as before");
+        }
+        let dead = EeGfxPickUnit { hit_points: 0, ..elephant };
+        assert_eq!(priority(&dead, false, |_| panic!("asked")), 0);
     }
 
     #[test]

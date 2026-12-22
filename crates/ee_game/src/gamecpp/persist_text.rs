@@ -1,14 +1,14 @@
 //! Save-game filenames and local timestamps in the original header format.
 
-use ee_base::plat_core::time::{local_time, PlatDateTime};
-use ee_base::ustring::EeUString;
+use ee_base::plat_core::time::{local_time, DateTime};
+use ee_base::ustring::ByteText;
 
 /// Quick saves keep their original scenario extension for the companion text lookup.
 pub(crate) fn quick_save_name(extension: &[u8]) -> Vec<u8> {
     [b"EEQuickSave".as_slice(), extension].concat()
 }
 
-/// The name (`length` its UString length, `text` its bytes up to the terminator) with its last three characters
+/// The name (`length` its length, `text` its bytes up to the terminator) with its last three characters
 /// replaced by "txt" (UString::Copy's count of `length - 3`, clamped to the text), or kept.
 pub fn save_text_name(text: &[u8], length: u32, keep: bool) -> Vec<u8> {
     if keep {
@@ -23,7 +23,7 @@ pub fn save_text_name(text: &[u8], length: u32, keep: bool) -> Vec<u8> {
 
 /// Match the English asctime format, including a space-padded day and final newline.
 /// The platform clock returns a value, so concurrent saves never share a calendar buffer.
-fn format_date(t: PlatDateTime) -> Vec<u8> {
+fn format_date(t: DateTime) -> Vec<u8> {
     const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
     const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
     let failed = || b"Date/time failed.".to_vec();
@@ -39,32 +39,16 @@ pub fn date_text() -> Vec<u8> {
     format_date(local_time())
 }
 
-/// Whether a file name, lowered, ends in the scenario extension (as the original: the name copied and lowered, its
-/// last extension-length bytes taken and lowered, then compared with the extension as it is).
-pub fn ends_in_extension(file: &EeUString, extension: &EeUString) -> bool {
-    let mut lowered = file.clone_record();
-    lowered.change_case(false);
-    let n = extension.length;
-    let start = lowered.length.wrapping_sub(n);
-    let bytes = lowered.text_bytes();
-    let tail = bytes.get(start as usize..).map_or(&[][..], |s| &s[..s.len().min(n as usize)]);
-    let mut ending = EeUString::from_bytes(tail);
-    ending.change_case(false);
-    let same = ee_base::ustring::compare(ending.as_bytes(), extension.as_bytes()) == 0;
-    ending.free_buffer();
-    lowered.free_buffer();
-    same
+/// Whether a file name, lowered, ends in the scenario extension. The extension is compared as it is.
+pub fn ends_in_extension(file: &[u8], extension: &[u8]) -> bool {
+    let mut lowered = ByteText::from_bytes(file);
+    lowered.change_case(ee_base::plat_core::utf8::fold);
+    lowered.ends_with(extension)
 }
 
 /// Check the configured extension against the live file's name.
 pub fn is_scenario_file(file_bytes: &[u8]) -> bool {
-    let mut f = EeUString::from_bytes(file_bytes);
-    let ext_bytes = super::wstr::narrow::bytes(std::ptr::addr_of!(super::global_objects::gScenarioExtension) as usize);
-    let mut e = EeUString::from_bytes(&ext_bytes);
-    let same = ends_in_extension(&f, &e);
-    f.free_buffer();
-    e.free_buffer();
-    same
+    ends_in_extension(file_bytes, super::global_objects::gScenarioExtension)
 }
 
 #[cfg(test)]
@@ -89,7 +73,7 @@ mod tests {
 
     #[test]
     fn save_date_uses_english_names_space_padded_day_and_twenty_four_hour_time() {
-        let t = PlatDateTime {
+        let t = DateTime {
             year: 2026,
             month: 12,
             day: 6,
@@ -100,8 +84,8 @@ mod tests {
             milliseconds: 999,
         };
         assert_eq!(format_date(t), b"Sun Dec  6 23:05:09 2026\n");
-        assert_eq!(format_date(PlatDateTime { day: 12, day_of_week: 6, ..t }), b"Sat Dec 12 23:05:09 2026\n");
-        assert_eq!(format_date(PlatDateTime::default()), b"Date/time failed.");
+        assert_eq!(format_date(DateTime { day: 12, day_of_week: 6, ..t }), b"Sat Dec 12 23:05:09 2026\n");
+        assert_eq!(format_date(DateTime::default()), b"Date/time failed.");
     }
 
     #[test]
@@ -115,18 +99,10 @@ mod tests {
 
     #[test]
     fn a_scenario_ends_in_the_extension_whatever_its_case() {
-        let mut ext = EeUString::from_str_bytes(".scn");
         for (name, want) in [("Map.SCN", true), ("a.scn", true), ("a.sav", false), ("sc", false), ("", false)] {
-            let mut f = EeUString::from_str_bytes(name);
-            assert_eq!(ends_in_extension(&f, &ext), want, "{name}");
-            f.free_buffer();
+            assert_eq!(ends_in_extension(name.as_bytes(), b".scn"), want, "{name}");
         }
         // the extension is compared as it is: an upper-case one never matches
-        let mut upper = EeUString::from_str_bytes(".SCN");
-        let mut f = EeUString::from_str_bytes("a.scn");
-        assert!(!ends_in_extension(&f, &upper));
-        f.free_buffer();
-        upper.free_buffer();
-        ext.free_buffer();
+        assert!(!ends_in_extension(b"a.scn", b".SCN"));
     }
 }

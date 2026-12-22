@@ -1,0 +1,27 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4383,5 +4383,5 @@
+     -- Leave the local screen under ordinary combat orders. Check individual
+     -- workers too, including a lone gatherer just behind the fighting line.
+-    local function defending(g, u, unit)
++    local function defending(g, u, unit, hold_only)
+         if d2(u.x, u.y, view.town_x, view.town_y) <= GUARD_RADIUS * GUARD_RADIUS then return true end
+         local workers = ai.units{category = "citizen", near = {u.x, u.y, 14}, limit = 3}
+@@ -4400,4 +4400,7 @@
+                         -- worker and a visible threat (allow a lateral offset).
+                         if de <= 64 or dw + d2(u.x, u.y, e.x, e.y) <= de + 32 then
++                            -- Earlier withdrawals still respect exposed workers, but
++                            -- only the original 40% trigger can dispatch guards.
++                            if hold_only then return true end
+                             if intercept(g, id, enemy, e) then
+                                 return G.committed[unit] == true
+@@ -4486,7 +4489,7 @@
+             for k, id in ipairs(g.units) do
+                 local hp, mx = col.hp[k], col.hp_max[k]
+-                if hp and mx and hp > 0 and hp * 100 <= mx * 40 and not G.committed[id] then
++                if hp and mx and hp > 0 and hp * 100 <= mx * 50 and not G.committed[id] then
+                     local u = ai.unit(id)
+-                    if eligible(u) and not defending(g, u, id) then
++                    if eligible(u) and not defending(g, u, id, hp * 100 > mx * 40) then
+                         local site, best = nil, 60 * 60 + 1
+                         for _, sid in ipairs(sites) do

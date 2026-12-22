@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::gfx::effect_rising::effect3d;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
@@ -18,11 +19,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.queue_result
     }
     fn queue(&mut self, index: u32) {
@@ -42,9 +43,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, index: u32) -> EeGfxModel {
         self.calls.push(format!("model {index}"));
         EeGfxModel::NULL
-    }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {
-        self.calls.push("hit".into());
     }
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
@@ -72,16 +70,21 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
     let mut x = LogRaster { fog: 1, fog_value: 0.5, ..Default::default() };
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
 
 /// A shot made from (1, 2, 3) to `end`.
-fn made(kind: i32, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
+fn made(kind: EffectKind, end: Ge3DPoint, h: &mut Host) -> EeGfxEffectRecord {
     let mut r = EeGfxEffectRecord::new(kind);
     r.shot.path.start = Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 };
-    r.shot.location = end;
+    if kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL {
+        r.shot.location = end;
+    } else {
+        let start = r.shot.path.start;
+        r.shot.path.direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
+        r.shot.speed = ShotFlight::launch(&r.shot.path, facts().duration).speed;
+    }
     r.shot.position = 9.0;
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), h);
     r
@@ -114,10 +117,13 @@ fn made_it_faces_along_its_path_at_the_duration_rate() {
     let mut h = Host::default();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_TRACERS);
     r.shot.color = EeGfxColor { red: 1.0, green: 0.0, blue: 0.5 };
-    r.shot.location = Ge3DPoint { x: 0.0, y: 0.0, z: 4.0 };
+    r.shot.path.direction = GeVector { x: 0.0, y: 0.0, z: 4.0 };
+    // The admitted shot's speed survives a different visual duration.
+    r.shot.speed = ShotFlight::launch(&r.shot.path, 25_000).speed;
     run(EeGfxEffect3DOp::Create, &mut r, &facts(), &mut h);
     assert_eq!((r.shot.scale, r.shot.glow_scale, r.shot.color.blue), (0.0, 0.0, 0.5));
-    assert_eq!(r.shot.speed, 0.5 / 4.0);
+    assert_eq!(r.shot.speed, 0.25 / 4.0);
+    assert_eq!(r.shot.path.direction.z, 4.0);
 }
 
 #[test]
@@ -268,8 +274,44 @@ fn a_tracer_hits_at_the_end() {
     assert_eq!(r.transformation.m[1][3], 2.0 + 10.0 * 0.5);
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, 0);
     assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &facts(), &mut h).0, 7);
-    assert_eq!(h.calls.last().map(String::as_str), Some("hit"));
     assert_eq!(r.transformation.m[1][3], 12.0);
+}
+
+#[test]
+fn a_scheduled_shot_uses_the_manager_deadline_even_with_a_stale_draw_record() {
+    let sim_world = &mut ee_sim::World::new();
+    use ee_sim::world::effect_store::tracer::ProjectileClock;
+    use ee_sim::world::effect_store::{EffectAction, EffectStore, EffectTick, EffectUpdate};
+
+    let mut h = Host::default();
+    let mut r = made(EE_GFX_EFFECT_KIND_SHELLS, Ge3DPoint { x: 1.0, y: 12.0, z: 3.0 }, &mut h);
+    let mut store = EffectStore::new();
+    let clock = ProjectileClock::Shot(ShotFlight { position: 0.75, speed: 0.25 });
+    store.admit(
+        1,
+        true,
+        0,
+        Some(clock.bind(None, None).with_impact(
+            crate::gfx::effect_reads::GraphicEffectId::from_handle(0x77),
+            r.shot.path,
+            Ge3DPoint::default(),
+            Ge3DPoint::default(),
+        )),
+    );
+    r.shot.speed = 0.0;
+    for result in [0, 7] {
+        let mut update = EffectUpdate::new(EffectTick { tick_time: 1., ..Default::default() });
+        assert_eq!(update.advance(&mut store), Some(EffectAction::UpdateGoals));
+        let Some(EffectAction::Step(1, tick)) = update.advance(&mut store) else { panic!("shot") };
+        assert_eq!(tick.linked_impact.map(|i| i.graphic.handle()), (result == 7).then_some(0x77));
+        if let Some(impact) = tick.linked_impact {
+            assert_eq!(impact.fixed_position(), Some(Ge3DPoint::new(1., 12., 3.)));
+        }
+        let g = EeGfxGraphicFacts { projectile: tick.projectile, ..facts() };
+        assert_eq!(run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h).0, result);
+        assert_eq!(r.transformation.m[1][3], 12.0);
+        update.finish_step(&crate::gfx::effect_obj::tests::MockUnits, (result == 7).then_some(1), sim_world);
+    }
 }
 
 /// A file of typed values.
@@ -349,6 +391,13 @@ fn they_save_and_load_the_path_and_the_balls_scales() {
     // the media is loaded first through the host, and its result ignored
     let mut f = Mem(m.0.clone(), 0);
     let mut h = Host::default();
-    let res = crate::gfx::effect_rising::effect3d_file(EeGfxEffect3DOp::Load, 4, &mut back, &mut f, 0, 0, &mut h);
+    let res = crate::gfx::effect_rising::effect3d_file(
+        EeGfxEffect3DOp::Load,
+        4,
+        &mut back,
+        &mut f,
+        SaveVersion::default(),
+        &mut h,
+    );
     assert_eq!((res, h.calls.as_slice()), (0, &["media".to_string()][..]));
 }

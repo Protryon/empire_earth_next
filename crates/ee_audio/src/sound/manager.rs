@@ -24,10 +24,74 @@ pub(crate) const CHANNEL_IDLE: i32 = 6;
 /// `kErrorOK` / `kErrorFailed`.
 pub(crate) const OK: i32 = 0;
 pub(crate) const FAILED: i32 = 9;
+/// `SetCategoryPriority`'s answer for a category that does not exist.
+pub(crate) const NO_CATEGORY: i32 = -1;
+
+/// Why a sound manager call failed. Each engine code a caller can see stays its own variant, and [`SoundError::code`]
+/// gives it back where a caller passes it on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SoundError {
+    /// The manager refused: `Unload` of a sample that is not loaded, `SetMaxChannels(0)` (`kErrorFailed`).
+    Failed,
+    /// `SetCategoryPriority` of a category that does not exist (-1).
+    NoCategory,
+    /// The mixer plug-in's own non-OK code (a sample's volume, pan or pitch, the channels, the master volume, the
+    /// latency, the mix-ahead).
+    Mixer(i32),
+    /// The handle names no sound manager: never made, or destroyed (`kErrorFailed`, as the facade answered).
+    Invalid,
+}
+
+impl SoundError {
+    /// The engine's code.
+    pub const fn code(self) -> i32 {
+        match self {
+            SoundError::Failed | SoundError::Invalid => FAILED,
+            SoundError::NoCategory => NO_CATEGORY,
+            SoundError::Mixer(code) => code,
+        }
+    }
+
+    /// A mixer plug-in's code as a result (`kErrorOK`: success).
+    pub const fn from_mixer(code: i32) -> Result<(), SoundError> {
+        match code {
+            OK => Ok(()),
+            code => Err(SoundError::Mixer(code)),
+        }
+    }
+}
+
+impl std::fmt::Display for SoundError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SoundError::Failed => f.write_str("the sound manager refused the call"),
+            SoundError::NoCategory => f.write_str("no such sound category"),
+            SoundError::Mixer(code) => write!(f, "the mixer failed ({code})"),
+            SoundError::Invalid => f.write_str("no such sound manager"),
+        }
+    }
+}
+
+impl std::error::Error for SoundError {}
+
+/// A result as the engine's code (`kErrorOK` for success).
+pub fn result_code(r: Result<(), SoundError>) -> i32 {
+    r.map_or_else(SoundError::code, |()| OK)
+}
 
 /// An `SESMInstanceNode` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Node(pub usize);
+
+impl Node {
+    /// The node a game record holds as a raw value (0: none).
+    pub const fn from_raw(raw: usize) -> Option<Node> {
+        match raw {
+            0 => None,
+            raw => Some(Node(raw)),
+        }
+    }
+}
 /// An `SESample` handle (non-zero).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample(pub usize);
@@ -152,6 +216,21 @@ pub struct SoundManager {
     pub available_channels: u32,
     pub sound_count: u32,
     pub next_instance_id: u32,
+    /// What became of the plays since the last [`SoundManager::take_stats`] (`EE_SOUND_STATS`).
+    pub stats: PlayStats,
+}
+
+/// The outcomes of [`SoundManager::play`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayStats {
+    /// Started on a channel.
+    pub started: u32,
+    /// Of those, on a channel taken from a sound of lower or equal priority.
+    pub took_channel: u32,
+    /// Looping sounds that wait paused for a channel.
+    pub queued: u32,
+    /// One-shots that found no channel (or were over their instance limit) and did not play.
+    pub dropped: u32,
 }
 
 fn sample_of(h: &impl Host, n: Node) -> Sample {
@@ -180,6 +259,7 @@ impl SoundManager {
             available_channels,
             sound_count: 0,
             next_instance_id: 0,
+            stats: PlayStats::default(),
         };
         for i in 0..category_count {
             m.set_category_percentage(i, 1.0);
@@ -237,15 +317,11 @@ impl SoundManager {
         max
     }
 
-    /// `SetCategoryPriority`: -1 for a category that does not exist.
-    pub fn set_category_priority(&mut self, category: u32, priority: u32) -> i32 {
-        match self.cat_mut(category) {
-            Some(c) => {
-                c.priority = priority;
-                OK
-            }
-            None => -1,
-        }
+    /// `SetCategoryPriority`: [`SoundError::NoCategory`] for a category that does not exist.
+    pub fn set_category_priority(&mut self, category: u32, priority: u32) -> Result<(), SoundError> {
+        let c = self.cat_mut(category).ok_or(SoundError::NoCategory)?;
+        c.priority = priority;
+        Ok(())
     }
 
     /// `GetCategoryPriority` (none: -1).
@@ -359,32 +435,32 @@ impl SoundManager {
     }
 
     /// `SetVolume2(node)`: on the sample, else on the node.
-    pub fn node_set_volume(h: &mut impl Host, n: Node, v: f32) -> i32 {
+    pub fn node_set_volume(h: &mut impl Host, n: Node, v: f32) -> Result<(), SoundError> {
         match h.node(n).sample() {
-            Some(s) => h.sample_set_volume(s, v),
+            Some(s) => SoundError::from_mixer(h.sample_set_volume(s, v)),
             None => {
                 update(h, n, |d| d.volume = v);
-                OK
+                Ok(())
             }
         }
     }
 
-    pub fn node_set_pan(h: &mut impl Host, n: Node, v: f32) -> i32 {
+    pub fn node_set_pan(h: &mut impl Host, n: Node, v: f32) -> Result<(), SoundError> {
         match h.node(n).sample() {
-            Some(s) => h.sample_set_pan(s, v),
+            Some(s) => SoundError::from_mixer(h.sample_set_pan(s, v)),
             None => {
                 update(h, n, |d| d.pan = v);
-                OK
+                Ok(())
             }
         }
     }
 
-    pub fn node_set_pitch(h: &mut impl Host, n: Node, v: f32) -> i32 {
+    pub fn node_set_pitch(h: &mut impl Host, n: Node, v: f32) -> Result<(), SoundError> {
         match h.node(n).sample() {
-            Some(s) => h.sample_set_pitch(s, v),
+            Some(s) => SoundError::from_mixer(h.sample_set_pitch(s, v)),
             None => {
                 update(h, n, |d| d.pitch = v);
-                OK
+                Ok(())
             }
         }
     }
@@ -469,9 +545,9 @@ impl SoundManager {
             self.add_category_instances(h.node(node).category, 1);
             out = Some(node);
             h.node_reference(node);
-            Self::node_set_volume(h, node, volume);
-            Self::node_set_pan(h, node, pan);
-            Self::node_set_pitch(h, node, pitch);
+            let _ = Self::node_set_volume(h, node, volume);
+            let _ = Self::node_set_pan(h, node, pan);
+            let _ = Self::node_set_pitch(h, node, pitch);
             break;
         }
         if instance_id == NONE {
@@ -655,6 +731,9 @@ impl SoundManager {
             }
             if channel == NONE {
                 channel = self.dump_lower_priority_sample(h, sample_id, looping);
+                if channel != NONE {
+                    self.stats.took_channel += 1;
+                }
             }
             if channel == NONE {
                 if looping {
@@ -675,7 +754,22 @@ impl SoundManager {
                 node = self.really_play_it(h, channel, sample_id, volume, pan, pitch, looping).1;
             }
         }
+        match node {
+            Some(n) if h.node(n).channel == PAUSED => self.stats.queued += 1,
+            Some(_) => self.stats.started += 1,
+            None => self.stats.dropped += 1,
+        }
         node
+    }
+
+    /// The play outcomes since the last call, and a fresh count.
+    pub fn take_stats(&mut self) -> PlayStats {
+        std::mem::take(&mut self.stats)
+    }
+
+    /// The channels holding an instance.
+    pub fn busy_channels(&self) -> u32 {
+        self.channels.iter().filter(|c| c.is_some()).count() as u32
     }
 
     /// `ReallyPlayIt`: the sample's first instance not on a channel goes on `channel` and starts (a looping one
@@ -723,9 +817,9 @@ impl SoundManager {
             self.add_category_instances(cat, 1);
             update(h, n, |d| d.channel = channel);
             self.occupy_channel(h, channel, n);
-            Self::node_set_volume(h, n, volume);
-            Self::node_set_pan(h, n, pan);
-            Self::node_set_pitch(h, n, pitch);
+            let _ = Self::node_set_volume(h, n, volume);
+            let _ = Self::node_set_pan(h, n, pan);
+            let _ = Self::node_set_pitch(h, n, pitch);
             h.play_channel(channel);
             break;
         }
@@ -733,13 +827,12 @@ impl SoundManager {
     }
 
     /// `RegisterOneShotSound`: remembers a playing or paused instance (with a sample) to unload once it stops.
-    pub fn register_one_shot(&mut self, h: &impl Host, sample_id: u32, instance_id: u32) -> i32 {
+    pub fn register_one_shot(&mut self, h: &impl Host, sample_id: u32, instance_id: u32) {
         if let Some(n) = self.find_instance(h, instance_id) {
             if let Some(s) = h.node(n).sample() {
                 self.one_shots.push(OneShot { sample: s, sample_id, instance_id });
             }
         }
-        OK
     }
 
     /// `ReplaceCategoryInstance`: frees the channel of the instance (of the sample, else of its category) closest
@@ -929,11 +1022,11 @@ impl SoundManager {
                     });
                     self.occupy_channel(h, channel, n);
                     let f = h.node(n);
-                    Self::node_set_volume(h, n, f.volume);
+                    let _ = Self::node_set_volume(h, n, f.volume);
                     let f = h.node(n);
-                    Self::node_set_pan(h, n, f.pan);
+                    let _ = Self::node_set_pan(h, n, f.pan);
                     let f = h.node(n);
-                    Self::node_set_pitch(h, n, f.pitch);
+                    let _ = Self::node_set_pitch(h, n, f.pitch);
                     let offset = self.random_offset(h, s);
                     h.set_sample_offset(s, offset);
                     h.set_channel_sample(channel, s);
@@ -955,12 +1048,13 @@ impl SoundManager {
 
     /// `SetMaxChannels`: pauses the looping instances and stops the others, recreates the mixer's channels and
     /// recomputes each category's instance limit.
-    pub fn set_max_channels(&mut self, h: &mut impl Host, count: u32) -> i32 {
+    /// [`SoundError::Failed`] for no channels, [`SoundError::Mixer`] when the mixer could not make them.
+    pub fn set_max_channels(&mut self, h: &mut impl Host, count: u32) -> Result<(), SoundError> {
         if count == 0 {
-            return FAILED;
+            return Err(SoundError::Failed);
         }
         if count == self.available_channels {
-            return OK;
+            return Ok(());
         }
         for i in 0..self.channels.len() {
             let Some(n) = self.channels[i] else { continue };
@@ -981,14 +1075,14 @@ impl SoundManager {
             let percentage = self.categories[i].as_ref().map_or(1.0, |c| c.percentage);
             self.set_category_percentage(i as u32, percentage);
         }
-        result
+        SoundError::from_mixer(result)
     }
 
     /// `Stop(instance)`: stops the playing or paused instance and frees its channel or queue slot, or with
     /// `let_finish` only ends its looping so that it plays out.
-    pub fn stop(&mut self, h: &mut impl Host, instance_id: u32, let_finish: bool) -> i32 {
+    pub fn stop(&mut self, h: &mut impl Host, instance_id: u32, let_finish: bool) {
         if instance_id == NONE {
-            return OK;
+            return;
         }
         if let Some((n, channel)) = self.playing_instance(h, instance_id) {
             let s = sample_of(h, n);
@@ -1024,33 +1118,31 @@ impl SoundManager {
                 }
             }
         }
-        OK
     }
 
     /// `StopAllOneShotSounds`: stops and unloads every remembered one-shot sound.
-    pub fn stop_all_one_shots(&mut self, h: &mut impl Host) -> i32 {
+    pub fn stop_all_one_shots(&mut self, h: &mut impl Host) {
         while !self.one_shots.is_empty() {
             let o = self.one_shots[0];
             self.stop(h, o.instance_id, false);
-            self.unload(h, o.sample_id);
+            let _ = self.unload(h, o.sample_id);
             self.one_shots.remove(0);
         }
-        OK
     }
 
     /// `Unload`: one load of the sample; the last drops its paused instances, frees its channels and deletes its
     /// instances and samples. Fails for an unknown or unloaded sample.
-    pub fn unload(&mut self, h: &mut impl Host, sample_id: u32) -> i32 {
+    pub fn unload(&mut self, h: &mut impl Host, sample_id: u32) -> Result<(), SoundError> {
         if self.sounds.is_empty()
             || sample_id as usize > self.sounds.len() - 1
             || self.sounds[sample_id as usize].instances.is_none()
         {
-            return FAILED;
+            return Err(SoundError::Failed);
         }
         let sound = &mut self.sounds[sample_id as usize];
         if sound.load_count > 1 {
             sound.load_count -= 1;
-            return OK;
+            return Ok(());
         }
         sound.load_count = 0;
         let mut i = 0;
@@ -1081,7 +1173,7 @@ impl SoundManager {
                 h.node_dereference(n);
             }
         }
-        OK
+        Ok(())
     }
 
     /// `UpdateOneShotSounds` (the scavenger, before each wait): unloads the one-shot sounds whose channel stopped.
@@ -1092,7 +1184,7 @@ impl SoundManager {
             if h.channel_state(h.sample_mixer_channel(o.sample)) == CHANNEL_PLAYING {
                 i += 1;
             } else {
-                self.unload(h, o.sample_id);
+                let _ = self.unload(h, o.sample_id);
                 self.one_shots.remove(i);
             }
         }
@@ -1185,44 +1277,52 @@ impl SoundManager {
     }
 
     /// `SetVolume2(instance)`: on the sample and, unlike pan and pitch, on the node too.
-    pub fn set_volume(&self, h: &mut impl Host, instance_id: u32, v: f32) -> i32 {
-        let Some(n) = self.find_instance(h, instance_id) else { return OK };
+    pub fn set_volume(&self, h: &mut impl Host, instance_id: u32, v: f32) -> Result<(), SoundError> {
+        let Some(n) = self.find_instance(h, instance_id) else { return Ok(()) };
         let r = match h.node(n).sample() {
-            Some(s) => h.sample_set_volume(s, v),
-            None => OK,
+            Some(s) => SoundError::from_mixer(h.sample_set_volume(s, v)),
+            None => Ok(()),
         };
         update(h, n, |d| d.volume = v);
         r
     }
 
-    pub fn set_pan(&self, h: &mut impl Host, instance_id: u32, v: f32) -> i32 {
-        self.find_instance(h, instance_id).map_or(OK, |n| Self::node_set_pan(h, n, v))
+    pub fn set_pan(&self, h: &mut impl Host, instance_id: u32, v: f32) -> Result<(), SoundError> {
+        self.find_instance(h, instance_id).map_or(Ok(()), |n| Self::node_set_pan(h, n, v))
     }
 
-    pub fn set_pitch(&self, h: &mut impl Host, instance_id: u32, v: f32) -> i32 {
-        self.find_instance(h, instance_id).map_or(OK, |n| Self::node_set_pitch(h, n, v))
+    pub fn set_pitch(&self, h: &mut impl Host, instance_id: u32, v: f32) -> Result<(), SoundError> {
+        self.find_instance(h, instance_id).map_or(Ok(()), |n| Self::node_set_pitch(h, n, v))
     }
 
     /// `SetSoundParameters(node)`: the node's volume, pitch and pan, then the sample's; the first sample error.
-    pub fn node_set_parameters(h: &mut impl Host, n: Node, volume: f32, pan: f32, pitch: f32) -> i32 {
+    pub fn node_set_parameters(
+        h: &mut impl Host,
+        n: Node,
+        volume: f32,
+        pan: f32,
+        pitch: f32,
+    ) -> Result<(), SoundError> {
         update(h, n, |d| {
             d.volume = volume;
             d.pitch = pitch;
             d.pan = pan;
         });
-        let Some(s) = h.node(n).sample() else { return OK };
-        let mut r = h.sample_set_volume(s, volume);
-        if r == OK {
-            r = h.sample_set_pitch(s, pitch);
-            if r == OK {
-                r = h.sample_set_pan(s, pan);
-            }
-        }
-        r
+        let Some(s) = h.node(n).sample() else { return Ok(()) };
+        SoundError::from_mixer(h.sample_set_volume(s, volume))?;
+        SoundError::from_mixer(h.sample_set_pitch(s, pitch))?;
+        SoundError::from_mixer(h.sample_set_pan(s, pan))
     }
 
-    pub fn set_parameters(&self, h: &mut impl Host, instance_id: u32, volume: f32, pan: f32, pitch: f32) -> i32 {
-        self.find_instance(h, instance_id).map_or(OK, |n| Self::node_set_parameters(h, n, volume, pan, pitch))
+    pub fn set_parameters(
+        &self,
+        h: &mut impl Host,
+        instance_id: u32,
+        volume: f32,
+        pan: f32,
+        pitch: f32,
+    ) -> Result<(), SoundError> {
+        self.find_instance(h, instance_id).map_or(Ok(()), |n| Self::node_set_parameters(h, n, volume, pan, pitch))
     }
 }
 
@@ -1252,8 +1352,9 @@ mod tests {
         assert_eq!(m.set_category_percentage(0, 0.5), 2); // 2.5 -> 2
         assert_eq!(m.set_category_percentage(0, 0.7), 4); // 3.5 -> 4
         assert_eq!(m.set_category_percentage(0, 0.0), 1);
-        assert_eq!(m.set_category_priority(0, 3), OK);
-        assert_eq!(m.set_category_priority(7, 3), -1);
+        assert_eq!(m.set_category_priority(0, 3), Ok(()));
+        assert_eq!(m.set_category_priority(7, 3), Err(SoundError::NoCategory));
+        assert_eq!(SoundError::NoCategory.code(), -1);
         assert_eq!(m.category_priority(0), 3);
         assert_eq!(m.category_priority(9), NONE);
     }
@@ -1329,15 +1430,16 @@ mod tests {
         let a = m.play(&mut h, s, 0.5, 0.0, 1.0, true).unwrap();
         let id = h.node(a).instance_id;
         assert!(m.is_looping(&h, id));
-        assert_eq!(m.stop(&mut h, id, false), OK);
+        m.stop(&mut h, id, false);
         assert!(m.channels.iter().all(|c| c.is_none()));
         assert_eq!(m.categories[0].unwrap().number_of_instances, 0);
         h.node_dereference(a);
-        assert_eq!(m.unload(&mut h, s), OK);
+        assert_eq!(m.unload(&mut h, s), Ok(()));
         assert_eq!(h.live_nodes(), 0);
         assert_eq!(h.live_samples(), 0);
-        assert_eq!(m.unload(&mut h, s), FAILED);
-        assert_eq!(m.unload(&mut h, 5), FAILED);
+        assert_eq!(m.unload(&mut h, s), Err(SoundError::Failed));
+        assert_eq!(m.unload(&mut h, 5), Err(SoundError::Failed));
+        assert_eq!(SoundError::Failed.code(), FAILED);
     }
 
     #[test]
@@ -1348,7 +1450,7 @@ mod tests {
         assert_eq!((m.pan(&h, 3), m.pitch(&h, 3), m.volume(&h, 3)), (0.0, 1.0, 1.0));
         assert_eq!((m.sample_id(&h, 3), m.sample_rate(&h, 3)), (NONE, 0));
         assert_eq!((m.time_left_of(&mut h, 3), m.total_play_time_of(&mut h, 3)), (0, 0));
-        assert_eq!(m.set_volume(&mut h, 3, 0.5), OK);
+        assert_eq!(m.set_volume(&mut h, 3, 0.5), Ok(()));
     }
 
     #[test]
@@ -1356,9 +1458,9 @@ mod tests {
         let mut h = Fake::default();
         let mut m = SoundManager::new(2, 4);
         m.set_category_percentage(1, 0.5);
-        assert_eq!(m.set_max_channels(&mut h, 0), FAILED);
-        assert_eq!(m.set_max_channels(&mut h, 4), OK);
-        assert_eq!(m.set_max_channels(&mut h, 10), OK);
+        assert_eq!(m.set_max_channels(&mut h, 0), Err(SoundError::Failed));
+        assert_eq!(m.set_max_channels(&mut h, 4), Ok(()));
+        assert_eq!(m.set_max_channels(&mut h, 10), Ok(()));
         assert_eq!(m.channels.len(), 10);
         assert_eq!(m.categories[0].unwrap().max_instances, 10);
         assert_eq!(m.categories[1].unwrap().max_instances, 5);

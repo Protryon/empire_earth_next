@@ -12,6 +12,9 @@ impl<'a> SaveFile<'a> {
     pub fn new(stream: &'a mut dyn SaveIo) -> Self {
         Self { stream }
     }
+    pub(crate) fn remaining_bytes(&self) -> Option<usize> {
+        self.stream.remaining_bytes()
+    }
     pub fn read_ulong(&mut self, mut old: u32) -> (i32, u32) {
         (self.stream.read_ulong(&mut old), old)
     }

@@ -1,0 +1,44 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -378,7 +378,25 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
++local function repair_lost(view,memory,b,distance)
++    local history=memory.civ.maintenance
++    local last=history and history[b.id]
++    if not last or view.time-last.time>=180000 or distance<=8*8 then return false end
++    if ai.unit(last.worker) then return false end
++    local enemy=ai.seen{enemy=true,armed=true,near={b.x,b.y,10},limit=1}
++    if #enemy==0 then return false end
++    print(string.format("classic_lua repair.lost building=%d at=%d,%d old=%d type=%s",b.id,b.x,b.y,last.worker,b.type))
++    return true
++end
++
+ local function repair_buildings(view, memory)
++    local review=view.epoch>=2 and not memory.t.deathmatch
++    local history=memory.civ.maintenance
++    if review and history then
++        for id,past in pairs(history) do
++            if view.time-past.time>=180000 then history[id]=nil end
++        end
++    end
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+         local u = R.unit(id)
+@@ -408,9 +426,13 @@
+                 best, bd, bk = w, dd, k
+             end
+         end
+-        if best ~= nil then
++        if best ~= nil and (not review or not repair_lost(view,memory,b,bd)) then
+             table.remove(workers, bk)
+-            ai.repair({best.id}, b.id)
++            local code=ai.repair({best.id}, b.id)
++            if review and code=="ok" then
++                memory.civ.maintenance=memory.civ.maintenance or {}
++                memory.civ.maintenance[b.id]={time=view.time,worker=best.id}
++            end
+         end
+     end
+ end

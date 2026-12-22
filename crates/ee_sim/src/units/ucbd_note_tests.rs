@@ -1,37 +1,16 @@
 use super::*;
-
-#[derive(Default)]
-struct World {
-    stream: Option<NoteStream<64>>,
-    tick: u32,
-    records: Vec<(u32, u32, u64)>,
-}
-
-impl UcbdWorld for World {
-    fn stream(&mut self) -> Option<NoteStream<64>> {
-        self.stream.clone()
-    }
-    fn ticks(&mut self) -> u32 {
-        self.tick
-    }
-    fn record(&mut self, tick: u32, calls: u32, digest: u64) {
-        self.records.push((tick, calls, digest));
-    }
-    fn counts(&mut self, _tick: u32, _kinds: &[u32; 64]) {}
-}
+use crate::ids::UnitClassHandle;
 
 #[test]
 fn only_the_outermost_note_records_and_a_later_tick_writes_the_record() {
-    let mut w = World { stream: Some(NoteStream::default()), tick: 5, ..Default::default() };
-    let mut outer = Note::begin(&mut w, 1);
-    let inner = Note::begin(&mut w, 9);
+    let notes = CallNotes::default();
+    let mut outer = Note::begin(Some(&notes), 1);
+    let inner = Note::begin(Some(&notes), 9);
     assert!(outer.is_on() && !inner.is_on());
-    inner.end(&mut w);
+    assert!(inner.end(&notes, 5).is_none());
     outer.i(2);
-    outer.end(&mut w);
-    assert!(w.records.is_empty());
-    w.tick = 6;
-    Note::begin(&mut w, 3).end(&mut w);
+    assert!(outer.end(&notes, 5).unwrap().record.is_none());
+    let output = Note::begin(Some(&notes), 3).end(&notes, 6).unwrap();
     // the tick 5 record: one call of words 1, 2
     let mut digest = FNV_OFFSET;
     for word in [1u32, 2] {
@@ -40,55 +19,53 @@ fn only_the_outermost_note_records_and_a_later_tick_writes_the_record() {
             digest = digest.wrapping_mul(FNV_PRIME);
         }
     }
-    assert_eq!(w.records.last(), Some(&(5, 1, digest)));
+    assert_eq!(output.record, Some((5, 1, digest)));
 }
 
 #[test]
 fn nothing_records_without_the_capture() {
-    let mut w = World::default();
-    let note = Note::begin(&mut w, 1);
+    let note = Note::begin(None, 1);
     assert!(!note.is_on());
-    note.end(&mut w);
-    assert!(w.records.is_empty());
+    assert!(note.end(&CallNotes::default(), 0).is_none());
 }
 
 /// A world of three units (ids 100 + handle), class 7 of type 0x42, a two-waypoint path, a location goal.
 struct Notes;
 
 impl NoteWorld for Notes {
-    fn unit_id(&mut self, unit: u64) -> u32 {
+    fn unit_id(&self, unit: u64) -> u32 {
         100 + unit as u32
     }
-    fn class_type(&mut self, class: u64) -> u32 {
-        if class == 7 {
+    fn class_type(&self, class: Option<UnitClassHandle>) -> u32 {
+        if class == Some(UnitClassHandle::fixture(7)) {
             0x42
         } else {
             0
         }
     }
-    fn path(&mut self, _unit: u64) -> Vec<[f32; 5]> {
+    fn path(&self, _unit: u64) -> Vec<[f32; 5]> {
         vec![[1.0, 2.0, 3.0, 4.0, 5.0], [6.0, 7.0, 8.0, 9.0, 10.0]]
     }
-    fn location(&mut self, _unit: u64) -> [f32; 3] {
+    fn location(&self, _unit: u64) -> [f32; 3] {
         [0.5, 1.5, 2.5]
     }
-    fn goal(&mut self, unit: u64) -> Option<(u8, Option<[f32; 3]>)> {
+    fn goal(&self, unit: u64) -> Option<(u8, Option<[f32; 3]>)> {
         match unit {
             1 => Some((1, Some([3.0, 4.0, 0.0]))),
             2 => Some((6, None)),
             _ => None,
         }
     }
-    fn home_base(&mut self, unit: u64) -> u64 {
+    fn home_base(&self, unit: u64) -> u64 {
         unit + 1
     }
-    fn resource(&mut self, _unit: u64) -> (i32, u32) {
+    fn resource(&self, _unit: u64) -> (i32, u32) {
         (250, 2)
     }
 }
 
 fn on(kind: u32) -> Note {
-    Note::begin(&mut World { stream: Some(NoteStream::default()), ..Default::default() }, kind)
+    Note::begin(Some(&CallNotes::default()), kind)
 }
 
 fn bits(v: f32) -> u32 {
@@ -98,39 +75,99 @@ fn bits(v: f32) -> u32 {
 #[test]
 fn a_note_writes_the_wrappers_words_in_order() {
     let mut n = on(10);
-    n.c(&mut Notes, 7).u(&mut Notes, 2).u(&mut Notes, 0).c(&mut Notes, 0).i(-3).f(1.5).t([2, -4]);
+    n.c(&Notes, Some(UnitClassHandle::fixture(7))).u(&Notes, 2).u(&Notes, 0).c(&Notes, None).i(-3).f(1.5).t([2, -4]);
     assert_eq!(
         n.words(),
         [10, 0x42, 102, (-2i32) as u32, (-2i32) as u32, (-3i32) as u32, bits(1.5), 2, (-4i32) as u32]
     );
     let mut n = on(4);
-    n.ts(&[[3, 4], [-1, 5]]).ul(&mut Notes, &[1, 0, 3]).home(&mut Notes, 2).resource(&mut Notes, 1);
+    n.ts(&[[3, 4], [-1, 5]]).ul(&Notes, &[1, 0, 3]).home(&Notes, 2).resource(&Notes, 1);
     assert_eq!(n.words(), [4, 2, 3, 4, (-1i32) as u32, 5, 3, 101, (-2i32) as u32, 103, 103, 250, 2]);
 }
 
 #[test]
 fn a_units_state_is_its_path_location_goal_and_point() {
     let mut n = on(19);
-    n.s(&mut Notes, 1);
+    n.s(&Notes, 1);
     let mut want = vec![19, 2];
     want.extend([1.0f32, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 0.5, 1.5, 2.5].map(bits));
     want.push(1);
     want.extend([3.0f32, 4.0, 0.0].map(bits));
     assert_eq!(n.words(), want);
     let mut n = on(19);
-    n.s(&mut Notes, 2);
+    n.s(&Notes, 2);
     assert_eq!(*n.words().last().unwrap(), 6);
     let mut n = on(19);
-    n.s(&mut Notes, 3);
+    n.s(&Notes, 3);
     assert_eq!(*n.words().last().unwrap(), (-1i32) as u32);
     let mut n = on(19);
-    n.s(&mut Notes, 0);
+    n.s(&Notes, 0);
     assert_eq!(n.words(), [19, (-2i32) as u32]);
 }
 
 #[test]
 fn an_off_note_reads_nothing_and_keeps_no_words() {
-    let mut n = Note::begin(&mut World::default(), 0);
-    n.i(1).c(&mut Notes, 7).u(&mut Notes, 1).s(&mut Notes, 1).ts(&[]).ul(&mut Notes, &[1]);
+    let mut n = Note::begin(None, 0);
+    n.i(1).c(&Notes, Some(UnitClassHandle::fixture(7))).u(&Notes, 1).s(&Notes, 1).ts(&[]).ul(&Notes, &[1]);
     assert!(n.words().is_empty() && !n.is_on());
+}
+
+#[test]
+fn a_note_belongs_to_one_world_and_takes_its_step() {
+    use crate::app::capture::tests::recorded_on;
+    use crate::combat::capture::records;
+    let mut first = crate::World::new();
+    let mut second = crate::World::new();
+    let bytes = recorded_on("class-body", first.shared.recording.clone(), |_| {
+        first.publish_clock();
+        let pending = Note::of(&first, 1);
+        let nested = recorded_on("class-body-nested", second.shared.recording.clone(), |_| {
+            second.publish_clock();
+            second.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+                mNumTicksDone: 55,
+                ..second.shared.clock.saved()
+            });
+            Note::of(&second, 7).commit(&second);
+            first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+                mNumTicksDone: 12,
+                ..first.shared.clock.saved()
+            });
+            pending.commit(&first);
+        });
+        assert!(nested.is_empty());
+        first.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mNumTicksDone: 13,
+            ..first.shared.clock.saved()
+        });
+        Note::of(&first, 2).commit(&first);
+    });
+    let rows = records(&bytes).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].tag, UCBD);
+    assert_eq!(&rows[0].payload[..4], &12u32.to_le_bytes());
+    assert_eq!(&rows[0].payload[4..8], &1u32.to_le_bytes());
+}
+
+#[test]
+fn note_words_read_the_live_path_then_observe_removal() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mUnitID = 17;
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let mut path = Box::<crate::units::waypoints::EeUnitsWaypoints>::default();
+    path.push_back(crate::units::waypoints::EeUnitsWaypoint {
+        location: [2.0, 3.0, 4.0],
+        distance: 5.0,
+        start_distance: 1.0,
+    });
+    unit.waypoints = Some(path);
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let mut n = on(19);
+    n.u(&world, handle).s(&world, handle);
+    world.units_mut().remove(id).unwrap();
+    n.u(&world, handle).u(&world, 0);
+    assert_eq!(
+        n.words(),
+        [19, 17, 1, bits(2.0), bits(3.0), bits(4.0), bits(5.0), bits(1.0), 0, 0, 0, u32::MAX, 0, (-2i32) as u32]
+    );
 }

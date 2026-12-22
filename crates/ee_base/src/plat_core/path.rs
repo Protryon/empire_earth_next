@@ -1,22 +1,31 @@
-//! `platform/PlatPath.h`: the game's Windows-form paths on the native file system, and the data root. Windows: the
-//! paths are native already, the conversions copy. POSIX: `resolve` and `game_form` below, on the same logic as the
-//! C++ they replace (volumes, case-insensitive lookup, dots and trailing blanks trimmed as Win32 does).
+//! The game's Windows-form paths on the native file system, and the data root. Windows: the paths are native
+//! already. POSIX: `resolve` and `game_form` below, on the same logic as the C++ they replace (volumes,
+//! case-insensitive lookup, dots and trailing blanks trimmed as Win32 does).
 
-use std::ffi::{c_char, c_int};
+use std::io;
+use std::path::{Path, PathBuf};
 
 // ---- POSIX: the game's Windows paths on the native file system. Pure over `NativeFs`, so it is tested anywhere.
 
-/// Win32 error codes this module's POSIX side records (the values `PlatGetLastError` reports on every system).
+/// The errors of a path conversion.
 #[cfg(any(unix, test))]
 mod errors {
-    pub(super) const PATH_NOT_FOUND: u32 = 3;
-    pub(super) const INVALID_PARAMETER: u32 = 87;
-    pub(super) const FILENAME_TOO_LONG: u32 = 206;
+    use std::io::{Error, ErrorKind};
+
+    pub(crate) fn not_found() -> Error {
+        Error::new(ErrorKind::NotFound, "path not found")
+    }
+    pub(crate) fn too_long() -> Error {
+        Error::new(ErrorKind::InvalidInput, "path too long")
+    }
+    pub(crate) fn not_absolute() -> Error {
+        Error::new(ErrorKind::InvalidInput, "not an absolute native path")
+    }
 }
 
-/// How long a game path may be (`PLAT_MAX_PATH`, platform/PlatFile.h).
+/// How long a game path may be (Win32's `MAX_PATH`, its terminator included).
 #[cfg(any(unix, test))]
-const PLAT_MAX_PATH: usize = 260;
+const MAX_PATH: usize = 260;
 
 /// What `resolve` needs from the file system, so that its logic can be tested alone.
 #[cfg(any(unix, test))]
@@ -25,11 +34,11 @@ pub(crate) trait NativeFs {
     fn exists(&self, path: &[u8]) -> bool;
     /// The entry of `directory` whose name equals `name` ignoring ASCII case, the exact name when several match.
     fn find_no_case(&self, directory: &[u8], name: &[u8]) -> Option<Vec<u8>>;
-    /// The current directory, or errno.
-    fn current_directory(&self) -> Result<Vec<u8>, c_int>;
+    /// The current directory.
+    fn current_directory(&self) -> io::Result<Vec<u8>>;
 }
 
-/// The volume roots: for each letter a native directory, empty for "/" (`PlatPathSetVolumeRoot`).
+/// The volume roots: for each letter a native directory, empty for "/".
 #[cfg(any(unix, test))]
 pub(crate) struct Volumes([Vec<u8>; 26]);
 
@@ -56,14 +65,6 @@ impl Volumes {
     pub(crate) fn set(&mut self, volume: u8, root: &[u8]) {
         self.0[Self::index(volume)] = root.to_vec();
     }
-}
-
-#[cfg(any(unix, test))]
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Failure {
-    /// A Win32 error code.
-    Code(u32),
-    Errno(c_int),
 }
 
 #[cfg(any(unix, test))]
@@ -100,14 +101,14 @@ fn split_into(text: &[u8], components: &mut Vec<Vec<u8>>) {
     }
 }
 
-/// The native path of a game path, the missing tail kept as written (`PlatPathToNative`).
+/// The native path of a game path, the missing tail kept as written.
 #[cfg(any(unix, test))]
-pub(crate) fn resolve(input: &[u8], volumes: &Volumes, fs: &impl NativeFs) -> Result<Vec<u8>, Failure> {
+pub(crate) fn resolve(input: &[u8], volumes: &Volumes, fs: &impl NativeFs) -> io::Result<Vec<u8>> {
     if input.is_empty() {
-        return Err(Failure::Code(errors::PATH_NOT_FOUND));
+        return Err(errors::not_found());
     }
-    if input.len() >= PLAT_MAX_PATH {
-        return Err(Failure::Code(errors::FILENAME_TOO_LONG));
+    if input.len() >= MAX_PATH {
+        return Err(errors::too_long());
     }
     let mut components = Vec::new();
     let mut rest = input;
@@ -116,13 +117,13 @@ pub(crate) fn resolve(input: &[u8], volumes: &Volumes, fs: &impl NativeFs) -> Re
         base = volumes.root(input[0]);
         rest = &input[2..];
     } else if input.len() >= 2 && is_separator(input[0]) && is_separator(input[1]) {
-        return Err(Failure::Code(errors::PATH_NOT_FOUND)); // UNC paths have no native meaning here
+        return Err(errors::not_found()); // UNC paths have no native meaning here
     } else if input[0] == b'/' {
         base = b"/".to_vec();
     } else if input[0] == b'\\' {
         base = volumes.root(b'C');
     } else {
-        let current = fs.current_directory().map_err(Failure::Errno)?;
+        let current = fs.current_directory()?;
         base = b"/".to_vec();
         split_into(&current, &mut components);
     }
@@ -146,9 +147,9 @@ pub(crate) fn resolve(input: &[u8], volumes: &Volumes, fs: &impl NativeFs) -> Re
 /// The game form of a native absolute path: the volume whose root is the longest prefix, C: first among equals
 /// (`PlatPathFromNative`).
 #[cfg(any(unix, test))]
-pub(crate) fn game_form(native: &[u8], volumes: &Volumes) -> Result<Vec<u8>, Failure> {
+pub(crate) fn game_form(native: &[u8], volumes: &Volumes) -> io::Result<Vec<u8>> {
     if native.first() != Some(&b'/') {
-        return Err(Failure::Code(errors::INVALID_PARAMETER));
+        return Err(errors::not_absolute());
     }
     let mut best: Option<(u8, usize)> = None;
     for i in 0..26u8 {
@@ -167,7 +168,7 @@ pub(crate) fn game_form(native: &[u8], volumes: &Volumes) -> Result<Vec<u8>, Fai
         }
     }
     let Some((volume, length)) = best else {
-        return Err(Failure::Code(errors::PATH_NOT_FOUND));
+        return Err(errors::not_found());
     };
     let mut out = vec![b'A' + volume, b':'];
     let rest = &native[length..];
@@ -178,9 +179,20 @@ pub(crate) fn game_form(native: &[u8], volumes: &Volumes) -> Result<Vec<u8>, Fai
     Ok(out)
 }
 
-/// The volume roots a game path resolves against (`PlatPathSetVolumeRoot`).
+/// The volume roots a game path resolves against.
 #[cfg(unix)]
 static VOLUMES: std::sync::Mutex<Volumes> = std::sync::Mutex::new(Volumes::new());
+
+#[cfg(unix)]
+fn volumes() -> std::sync::MutexGuard<'static, Volumes> {
+    VOLUMES.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+#[cfg(unix)]
+fn os_path(path: &[u8]) -> &Path {
+    use std::os::unix::ffi::OsStrExt;
+    Path::new(std::ffi::OsStr::from_bytes(path))
+}
 
 /// The real file system, for `resolve`.
 #[cfg(unix)]
@@ -189,12 +201,12 @@ struct RealFs;
 #[cfg(unix)]
 impl NativeFs for RealFs {
     fn exists(&self, path: &[u8]) -> bool {
-        std::fs::symlink_metadata(imp::os_path(path)).is_ok()
+        std::fs::symlink_metadata(os_path(path)).is_ok()
     }
 
     fn find_no_case(&self, directory: &[u8], name: &[u8]) -> Option<Vec<u8>> {
         use std::os::unix::ffi::OsStrExt;
-        let entries = std::fs::read_dir(imp::os_path(directory)).ok()?;
+        let entries = std::fs::read_dir(os_path(directory)).ok()?;
         let mut found = None;
         for entry in entries.flatten() {
             let entry_name = entry.file_name();
@@ -209,316 +221,135 @@ impl NativeFs for RealFs {
         found
     }
 
-    fn current_directory(&self) -> Result<Vec<u8>, c_int> {
+    fn current_directory(&self) -> io::Result<Vec<u8>> {
         use std::os::unix::ffi::OsStringExt;
-        std::env::current_dir().map(|p| p.into_os_string().into_vec()).map_err(|e| e.raw_os_error().unwrap_or(0))
+        std::env::current_dir().map(|p| p.into_os_string().into_vec())
     }
 }
 
-/// `PlatPathToNative` for Rust callers (PlatFile, `tools`, `game_log`): the native path of a game path; the failure
-/// is recorded as the last error.
-pub fn resolve_path(input: &[u8]) -> Option<Vec<u8>> {
+/// The native path of a game path (Windows form: a volume or not, either separator, any case on POSIX).
+pub fn native_path(game: &[u8]) -> io::Result<PathBuf> {
     #[cfg(unix)]
     {
-        let volumes = VOLUMES.lock().unwrap();
-        match resolve(input, &volumes, &RealFs) {
-            Ok(native) => Some(native),
-            Err(failure) => {
-                imp::record(&failure);
-                None
-            }
-        }
+        use std::os::unix::ffi::OsStringExt;
+        let native = resolve(game, &volumes(), &RealFs)?;
+        Ok(PathBuf::from(std::ffi::OsString::from_vec(native)))
     }
     #[cfg(windows)]
     {
-        if input.is_empty() {
-            imp::set_error(windows_sys::Win32::Foundation::ERROR_PATH_NOT_FOUND);
-            return None;
+        if game.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "path not found"));
         }
-        Some(input.to_vec())
+        Ok(PathBuf::from(String::from_utf8_lossy(game).into_owned()))
     }
 }
 
-/// `PlatPathFromNative` for Rust callers: the game form of a native path; the failure is recorded as the last error.
-pub fn from_native_path(input: &[u8]) -> Option<Vec<u8>> {
+/// The game form of a native path.
+pub fn game_path(native: &Path) -> io::Result<Vec<u8>> {
     #[cfg(unix)]
     {
-        imp::from_native(input)
+        use std::os::unix::ffi::OsStrExt;
+        game_form(native.as_os_str().as_bytes(), &volumes())
     }
     #[cfg(windows)]
     {
-        if input.is_empty() {
-            imp::set_error(windows_sys::Win32::Foundation::ERROR_PATH_NOT_FOUND);
-            return None;
+        let text = native.to_string_lossy();
+        if text.is_empty() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "path not found"));
         }
-        Some(input.to_vec())
+        Ok(text.into_owned().into_bytes())
     }
 }
 
-// ---- the C interface
-
-#[cfg(windows)]
-mod imp {
-    use super::*;
-    use windows_sys::Win32::Foundation::{
-        SetLastError, ERROR_FILENAME_EXCED_RANGE, ERROR_INVALID_PARAMETER, ERROR_PATH_NOT_FOUND, MAX_PATH,
-    };
-
-    const MAX: usize = MAX_PATH as usize;
-
-    pub(super) fn set_error(err: u32) {
-        // SAFETY: Win32 SetLastError is always safe to call.
-        unsafe { SetLastError(err) };
+/// Maps volume `volume`'s root to the native directory `root` (empty: "/").
+#[cfg(all(unix, test))]
+pub(crate) fn set_volume_root(volume: u8, root: &[u8]) -> io::Result<()> {
+    if !volume.is_ascii_alphabetic() || (!root.is_empty() && root[0] != b'/') {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad volume or root"));
     }
-
-    /// C++'s CopyPath: a whole path into `out`, or 0 with the last error set.
-    pub fn copy_path(text: &[u8], out: &mut [u8]) -> u32 {
-        if text.is_empty() || text.len() + 1 > out.len() {
-            set_error(if text.is_empty() { ERROR_PATH_NOT_FOUND } else { ERROR_FILENAME_EXCED_RANGE });
-            return 0;
-        }
-        out[..text.len()].copy_from_slice(text);
-        out[text.len()] = 0;
-        text.len() as u32
+    let mut end = root.len();
+    while end > 1 && root[end - 1] == b'/' {
+        end -= 1;
     }
+    volumes().set(volume, &root[..end]);
+    Ok(())
+}
 
-    pub fn invalid_param() -> u32 {
-        set_error(ERROR_INVALID_PARAMETER);
-        0
-    }
-
-    /// The executable's full path, or None.
-    fn module_file_name() -> Option<Vec<u8>> {
-        let bytes = std::env::current_exe().ok()?.into_os_string().into_string().ok()?.into_bytes();
-        (!bytes.is_empty() && bytes.len() < MAX).then_some(bytes)
-    }
-
-    pub fn data_root_bytes() -> Option<Vec<u8>> {
-        if let Some(val) = std::env::var_os("EE_DATA_ROOT") {
-            if let Ok(s) = val.into_string() {
-                let mut env = s.into_bytes();
-                if !env.is_empty() && env.len() < MAX - 1 {
-                    if env[env.len() - 1] != b'\\' && env[env.len() - 1] != b'/' {
-                        env.push(b'\\');
-                    }
-                    return Some(env);
-                }
+/// The executable's directory (macOS: an app bundle's `Contents/Resources` when it exists).
+fn executable_directory() -> io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    #[cfg(target_os = "macos")]
+    let exe = std::fs::canonicalize(exe)?;
+    let directory = exe.parent().map(Path::to_path_buf).ok_or_else(|| io::Error::other("no executable directory"))?;
+    #[cfg(target_os = "macos")]
+    {
+        // an app bundle keeps its data in Contents/Resources
+        if directory.ends_with("Contents/MacOS") {
+            let resources = directory.parent().map(|contents| contents.join("Resources"));
+            if let Some(resources) = resources.filter(|r| r.is_dir()) {
+                return Ok(resources);
             }
         }
-        let module = module_file_name()?;
-        let slash = module.iter().rposition(|&c| c == b'\\')?;
-        Some(module[..=slash].to_vec())
     }
+    Ok(directory)
+}
 
-    pub fn enter_data_root() -> c_int {
-        let Some(root) = data_root_bytes() else {
-            return 0;
+/// The data root as a native path: `EE_DATA_ROOT` when set (POSIX: made canonical), else the executable's directory.
+pub fn native_data_root() -> io::Result<PathBuf> {
+    match super::sim::data_root_override() {
+        Some(env) if !env.is_empty() => {
+            let env = PathBuf::from(env);
+            // Windows' canonical form is a `\\?\` path, which the game's paths never are
+            #[cfg(unix)]
+            let env = std::fs::canonicalize(&env).unwrap_or(env);
+            Ok(env)
+        }
+        _ => executable_directory(),
+    }
+}
+
+/// The data root in the game's form, ending in a separator.
+pub fn data_root() -> io::Result<Vec<u8>> {
+    #[cfg(unix)]
+    {
+        let mut path = game_path(&native_data_root()?)?;
+        if path.last() != Some(&b'\\') {
+            path.push(b'\\');
+        }
+        Ok(path)
+    }
+    #[cfg(windows)]
+    {
+        // EE_DATA_ROOT as written (the separator added when it lacks one), else the executable's directory
+        let mut path = match super::sim::data_root_override() {
+            Some(env) if !env.is_empty() => env.to_string_lossy().into_owned().into_bytes(),
+            _ => executable_directory()?.to_string_lossy().into_owned().into_bytes(),
         };
-        if root.len() + 1 > MAX {
-            return 0;
+        if path.last() != Some(&b'\\') && path.last() != Some(&b'/') {
+            path.push(b'\\');
         }
-        let Ok(s) = std::str::from_utf8(&root) else {
-            return 0;
-        };
-        c_int::from(std::env::set_current_dir(s).is_ok())
-    }
-
-    pub fn executable_name() -> Option<Vec<u8>> {
-        let module = module_file_name()?;
-        let start = module.iter().rposition(|&c| c == b'\\').map_or(0, |slash| slash + 1);
-        Some(module[start..].to_vec())
+        Ok(path)
     }
 }
 
-#[cfg(unix)]
-mod imp {
-    use super::*;
-    use crate::plat_sys::last_error;
-    use std::ffi::OsStr;
-    use std::os::unix::ffi::{OsStrExt, OsStringExt};
-    use std::path::Path;
-
-    pub(super) fn os_path(path: &[u8]) -> &Path {
-        Path::new(OsStr::from_bytes(path))
-    }
-
-    pub(super) fn record(failure: &Failure) {
-        match *failure {
-            Failure::Code(code) => last_error::set(code),
-            Failure::Errno(errno) => last_error::set(last_error::from_errno(errno)),
-        }
-    }
-
-    fn fail(error: u32) -> c_int {
-        record(&Failure::Code(error));
-        0
-    }
-
-    pub fn copy_out(text: &[u8], out: &mut [u8]) -> u32 {
-        if text.len() + 1 > out.len() {
-            fail(errors::FILENAME_TOO_LONG);
-            return 0;
-        }
-        out[..text.len()].copy_from_slice(text);
-        out[text.len()] = 0;
-        text.len() as u32
-    }
-
-    pub fn fail_too_long() -> u32 {
-        fail(errors::FILENAME_TOO_LONG);
-        0
-    }
-
-    pub fn from_native(input: &[u8]) -> Option<Vec<u8>> {
-        match game_form(input, &VOLUMES.lock().unwrap()) {
-            Ok(path) => Some(path),
-            Err(failure) => {
-                record(&failure);
-                None
-            }
-        }
-    }
-
-    #[cfg(test)]
-    pub fn set_volume_root(volume: c_char, root: &[u8]) -> c_int {
-        let volume = volume as u8;
-        if !volume.is_ascii_alphabetic() || (!root.is_empty() && root[0] != b'/') {
-            return fail(errors::INVALID_PARAMETER);
-        }
-        let mut end = root.len();
-        while end > 1 && root[end - 1] == b'/' {
-            end -= 1;
-        }
-        VOLUMES.lock().unwrap().set(volume, &root[..end]);
-        1
-    }
-
-    fn executable_directory() -> Option<Vec<u8>> {
-        let exe = std::env::current_exe().ok()?;
-        #[cfg(target_os = "macos")]
-        let exe = std::fs::canonicalize(exe).ok()?;
-        let mut directory = exe.into_os_string().into_vec();
-        let slash = directory.iter().rposition(|&c| c == b'/')?;
-        directory.truncate(if slash == 0 { 1 } else { slash });
-        #[cfg(target_os = "macos")]
-        {
-            // an app bundle keeps its data in Contents/Resources
-            const MACOS: &[u8] = b"/Contents/MacOS";
-            if directory.ends_with(MACOS) && directory.len() > MACOS.len() {
-                let mut resources = directory[..directory.len() - MACOS.len()].to_vec();
-                resources.extend_from_slice(b"/Contents/Resources");
-                if os_path(&resources).is_dir() {
-                    directory = resources;
-                }
-            }
-        }
-        Some(directory)
-    }
-
-    fn native_data_root() -> Option<Vec<u8>> {
-        if let Some(env) = std::env::var_os("EE_DATA_ROOT") {
-            let env = env.into_vec();
-            if !env.is_empty() {
-                return Some(match std::fs::canonicalize(os_path(&env)) {
-                    Ok(real) => real.into_os_string().into_vec(),
-                    Err(_) => env,
-                });
-            }
-        }
-        executable_directory()
-    }
-
-    pub fn data_root() -> Option<Vec<u8>> {
-        let native = native_data_root()?;
-        match game_form(&native, &VOLUMES.lock().unwrap()) {
-            Ok(mut path) => {
-                if path.last() != Some(&b'\\') {
-                    path.push(b'\\');
-                }
-                Some(path)
-            }
-            Err(failure) => {
-                record(&failure);
-                None
-            }
-        }
-    }
-
-    pub fn enter_data_root() -> c_int {
-        let Some(root) = native_data_root() else {
-            return fail(errors::PATH_NOT_FOUND);
-        };
-        if let Err(err) = std::env::set_current_dir(os_path(&root)) {
-            record(&Failure::Errno(err.raw_os_error().unwrap_or(0)));
-            return 0;
-        }
-        1
-    }
-
-    pub fn executable_name() -> Option<Vec<u8>> {
-        let exe = std::env::current_exe().ok()?;
-        let bytes = exe.into_os_string().into_vec();
-        let start = bytes.iter().rposition(|&c| c == b'/').map_or(0, |slash| slash + 1);
-        Some(bytes[start..].to_vec())
-    }
+/// Makes the data root the current directory.
+pub fn enter_data_root() -> io::Result<()> {
+    std::env::set_current_dir(native_data_root()?)
 }
 
-/// The data root as a native path (for `plat_core::config`).
-pub(crate) fn data_root_native() -> Option<Vec<u8>> {
-    #[cfg(windows)]
-    {
-        imp::data_root_bytes()
-    }
+/// The executable's file name, without its directory.
+pub fn executable_name() -> io::Result<Vec<u8>> {
+    let exe = std::env::current_exe()?;
+    let name = exe.file_name().ok_or_else(|| io::Error::other("no executable name"))?;
     #[cfg(unix)]
     {
-        let root = imp::data_root()?;
-        resolve_path(&root)
+        use std::os::unix::ffi::OsStrExt;
+        Ok(name.as_bytes().to_vec())
     }
-}
-
-pub unsafe fn PlatPathGetDataRoot(out: *mut c_char, size: u32) -> u32 {
-    if out.is_null() {
-        #[cfg(unix)]
-        return imp::fail_too_long();
-        #[cfg(windows)]
-        return imp::invalid_param();
-    }
-    data_root_into(std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize))
-}
-
-/// Copy the game-form data root into a bounded buffer, including its terminating NUL.
-pub fn data_root_into(buf: &mut [u8]) -> u32 {
     #[cfg(windows)]
     {
-        match imp::data_root_bytes() {
-            Some(bytes) => imp::copy_path(&bytes, buf),
-            None => 0,
-        }
+        Ok(name.to_string_lossy().into_owned().into_bytes())
     }
-    #[cfg(unix)]
-    {
-        match imp::data_root() {
-            Some(path) => imp::copy_out(&path, buf),
-            None => 0,
-        }
-    }
-}
-
-pub fn PlatPathEnterDataRoot() -> c_int {
-    imp::enter_data_root()
-}
-
-pub unsafe fn PlatPathGetExecutableName(out: *mut c_char, size: u32) -> u32 {
-    let Some(name) = imp::executable_name() else {
-        return 0;
-    };
-    if out.is_null() || name.len() + 1 > size as usize {
-        return 0;
-    }
-    let buf = std::slice::from_raw_parts_mut(out.cast::<u8>(), size as usize);
-    buf[..name.len()].copy_from_slice(&name);
-    buf[name.len()] = 0;
-    name.len() as u32
 }
 
 #[cfg(test)]
@@ -529,7 +360,7 @@ mod tests {
     /// A file system of whole paths, with a current directory.
     struct FakeFs {
         entries: BTreeSet<Vec<u8>>,
-        current: Result<Vec<u8>, c_int>,
+        current: Result<Vec<u8>, i32>,
     }
 
     fn fake(paths: &[&[u8]]) -> FakeFs {
@@ -557,8 +388,8 @@ mod tests {
             found
         }
 
-        fn current_directory(&self) -> Result<Vec<u8>, c_int> {
-            self.current.clone()
+        fn current_directory(&self) -> io::Result<Vec<u8>> {
+            self.current.clone().map_err(io::Error::from_raw_os_error)
         }
     }
 
@@ -612,13 +443,14 @@ mod tests {
     #[test]
     fn resolve_errors() {
         let fs = fake(&[]);
-        assert_eq!(resolve(b"", &Volumes::new(), &fs), Err(Failure::Code(errors::PATH_NOT_FOUND)));
-        assert_eq!(resolve(b"\\\\server\\share", &Volumes::new(), &fs), Err(Failure::Code(errors::PATH_NOT_FOUND)));
-        assert_eq!(resolve(b"//x", &Volumes::new(), &fs), Err(Failure::Code(errors::PATH_NOT_FOUND)));
-        let long = vec![b'a'; 260];
-        assert_eq!(resolve(&long, &Volumes::new(), &fs), Err(Failure::Code(errors::FILENAME_TOO_LONG)));
+        let kind = |input: &[u8], fs: &FakeFs| resolve(input, &Volumes::new(), fs).unwrap_err().kind();
+        assert_eq!(kind(b"", &fs), io::ErrorKind::NotFound);
+        assert_eq!(kind(b"\\\\server\\share", &fs), io::ErrorKind::NotFound);
+        assert_eq!(kind(b"//x", &fs), io::ErrorKind::NotFound);
+        assert_eq!(kind(&[b'a'; 260], &fs), io::ErrorKind::InvalidInput);
         let failing = FakeFs { entries: BTreeSet::new(), current: Err(13) };
-        assert_eq!(resolve(b"rel", &Volumes::new(), &failing), Err(Failure::Errno(13)));
+        let error = resolve(b"rel", &Volumes::new(), &failing).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(13));
     }
 
     #[test]
@@ -637,95 +469,84 @@ mod tests {
 
     #[test]
     fn game_form_rejects_relative_paths() {
-        assert_eq!(game_form(b"", &Volumes::new()), Err(Failure::Code(errors::INVALID_PARAMETER)));
-        assert_eq!(game_form(b"rel/x", &Volumes::new()), Err(Failure::Code(errors::INVALID_PARAMETER)));
+        assert_eq!(game_form(b"", &Volumes::new()).unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        assert_eq!(game_form(b"rel/x", &Volumes::new()).unwrap_err().kind(), io::ErrorKind::InvalidInput);
     }
 
     #[cfg(windows)]
-    mod ffi {
+    mod real {
         use super::*;
         use crate::plat_core::{test_globals, test_set_env};
 
         #[test]
         fn native_conversions_copy() {
-            assert_eq!(resolve_path(b"C:\\Games").as_deref(), Some(&b"C:\\Games"[..]));
-            assert_eq!(from_native_path(b"D:\\x").as_deref(), Some(&b"D:\\x"[..]));
-        }
-
-        #[test]
-        fn native_conversion_errors_set_the_win32_last_error() {
-            assert!(resolve_path(b"").is_none());
-            assert_eq!(crate::plat_sys::thread::last_error(), 3); // ERROR_PATH_NOT_FOUND
-            let mut out = [0u8; 8];
-            assert_eq!(imp::copy_path(b"longer than 8", &mut out), 0);
-            assert_eq!(crate::plat_sys::thread::last_error(), 206); // ERROR_FILENAME_EXCED_RANGE
+            assert_eq!(native_path(b"C:\\Games").unwrap(), PathBuf::from("C:\\Games"));
+            assert_eq!(game_path(Path::new("D:\\x")).unwrap(), b"D:\\x");
+            assert_eq!(native_path(b"").unwrap_err().kind(), io::ErrorKind::NotFound);
         }
 
         #[test]
         fn data_root_is_the_executable_directory_or_the_environment() {
             let _guard = test_globals();
             test_set_env("EE_DATA_ROOT", "");
-            let root = imp::data_root_bytes().unwrap();
-            assert!(root.len() > 2);
+            let root = data_root().unwrap();
             assert_eq!(root[root.len() - 1], b'\\');
             let exe = std::env::current_exe().unwrap();
             assert_eq!(&root[..root.len() - 1], exe.parent().unwrap().to_str().unwrap().as_bytes());
-
             test_set_env("EE_DATA_ROOT", "C:\\Some\\Root");
-            assert_eq!(imp::data_root_bytes().unwrap(), b"C:\\Some\\Root\\");
+            assert_eq!(data_root().unwrap(), b"C:\\Some\\Root\\");
             test_set_env("EE_DATA_ROOT", "C:/Other/");
-            assert_eq!(imp::data_root_bytes().unwrap(), b"C:/Other/");
+            assert_eq!(data_root().unwrap(), b"C:/Other/");
             test_set_env("EE_DATA_ROOT", "");
-        }
-
-        #[test]
-        fn enter_data_root_changes_the_directory() {
-            let _guard = test_globals();
-            let before = std::env::current_dir().unwrap();
-            let dir = crate::plat_core::test_dir("enter_root");
-            test_set_env("EE_DATA_ROOT", dir.to_str().unwrap());
-            assert_eq!(imp::enter_data_root(), 1);
-            assert_eq!(
-                std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap(),
-                std::fs::canonicalize(&dir).unwrap()
-            );
-            test_set_env("EE_DATA_ROOT", "C:\\no such directory at all");
-            assert_eq!(imp::enter_data_root(), 0);
-            test_set_env("EE_DATA_ROOT", "");
-            std::env::set_current_dir(before).unwrap();
-            crate::plat_core::test_remove_dir(dir);
-        }
-
-        #[test]
-        fn executable_name_has_no_directory() {
-            let name = imp::executable_name().unwrap();
-            assert!(!name.is_empty());
-            let exe = std::env::current_exe().unwrap();
-            assert_eq!(name, exe.file_name().unwrap().to_str().unwrap().as_bytes());
         }
     }
 
     #[cfg(unix)]
-    mod ffi {
+    mod real {
         use super::*;
 
         #[test]
-        fn c_api_on_the_real_file_system() {
+        fn volumes_on_the_real_file_system() {
             let _guard = crate::plat_core::test_globals();
             let dir = crate::plat_core::test_dir("volumes");
             let root = dir.to_str().unwrap().as_bytes();
             std::fs::create_dir(dir.join("Data")).unwrap();
             let expected = dir.join("Data").join("new");
-            let native_bytes = expected.to_str().unwrap().as_bytes();
-            assert_eq!(imp::set_volume_root(b'q' as c_char, root), 1);
-            assert_eq!(resolve_path(b"Q:\\DATA\\new").as_deref(), Some(native_bytes));
-            assert_eq!(from_native_path(native_bytes).as_deref(), Some(&b"Q:\\Data\\new"[..]));
-            assert!(resolve_path(b"").is_none());
-            assert_eq!(crate::plat_sys::thread::last_error(), 3);
-            assert_eq!(imp::set_volume_root(b'q' as c_char, b""), 1);
-            assert_eq!(imp::set_volume_root(b'1' as c_char, root), 0);
-            assert_eq!(crate::plat_sys::thread::last_error(), 87);
+            set_volume_root(b'q', root).unwrap();
+            // a case-insensitive file system (macOS's default) finds DATA as spelled; a case-sensitive one gets the
+            // folder's own spelling
+            let spelled = if dir.join("DATA").is_dir() { dir.join("DATA").join("new") } else { expected.clone() };
+            assert_eq!(native_path(b"Q:\\DATA\\new").unwrap(), spelled);
+            assert_eq!(game_path(&expected).unwrap(), b"Q:\\Data\\new");
+            assert_eq!(native_path(b"").unwrap_err().kind(), io::ErrorKind::NotFound);
+            set_volume_root(b'q', b"").unwrap();
+            assert!(set_volume_root(b'1', root).is_err());
             crate::plat_core::test_remove_dir(dir);
         }
+    }
+
+    #[test]
+    fn enter_data_root_changes_the_directory() {
+        let _guard = crate::plat_core::test_globals();
+        let before = std::env::current_dir().unwrap();
+        let dir = crate::plat_core::test_dir("enter_root");
+        crate::plat_core::test_set_env("EE_DATA_ROOT", dir.to_str().unwrap());
+        enter_data_root().unwrap();
+        assert_eq!(
+            std::fs::canonicalize(std::env::current_dir().unwrap()).unwrap(),
+            std::fs::canonicalize(&dir).unwrap()
+        );
+        crate::plat_core::test_set_env("EE_DATA_ROOT", "/no such directory at all");
+        assert!(enter_data_root().is_err());
+        crate::plat_core::test_set_env("EE_DATA_ROOT", "");
+        std::env::set_current_dir(before).unwrap();
+        crate::plat_core::test_remove_dir(dir);
+    }
+
+    #[test]
+    fn executable_name_has_no_directory() {
+        let name = executable_name().unwrap();
+        let exe = std::env::current_exe().unwrap();
+        assert_eq!(name, exe.file_name().unwrap().to_str().unwrap().as_bytes());
     }
 }

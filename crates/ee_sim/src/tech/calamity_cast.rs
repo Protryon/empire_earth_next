@@ -1,15 +1,96 @@
-//! Whether a calamity can be cast (`src/Empire Earth/Calamities`: `EECalamityClass::CanCastAt` and its overrides in
-//! `EEGlobalCalamityClass`, `EELocationCalamityClass`, `EEUnitCalamityClass`, `EECCLineOfSight`,
-//! `EECCSpecialAttack`; every class's `IsValidTarget` and `IsValidLocation`). The C++ overrides fill an
-//! [`EeCalamityCast`] and answer the world's questions through the host ([`CalamityHost`], the same call and reply
-//! as the updates'; the state is unused): the caster's power and sight, the tiles, the area effects, the target's
-//! flags, the continents, the units near a tile. The class's `IsValidLocation`/`IsValidTarget` are asked through
-//! the host too (they are virtual: the C++ override answers, itself through [`valid_location`] and
-//! [`valid_target`]). The C++'s short circuits are kept: a question is asked only where the C++ asked it.
+//! Admission checks for calamity casts. Tests, including map and proximity
+//! queries, short-circuit in the order used by the simulation.
 
-use crate::tech::calamity_update::{
-    kind, CalamityHost, EeCalamityCall, EeCalamityOp, EeCalamityReply, EeCalamityState,
-};
+use super::calamity_update::kind;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum EeCalamityOp {
+    /// `EEGetUnitsNear((x, y, z), w)`: value its result, id the list's size; the cast keeps the list for subsequent checks.
+    UnitsNear,
+    /// The caster's continent (`kAIPathNonSpace`): value.
+    CasterContinent,
+    /// The casting part must be alive at admission.
+    CasterHitPoints,
+    /// The caster's player index (`EEWorld::GetPlayerIndex`): value.
+    CasterPlayerIndex,
+    /// The caster's power: value.
+    CasterPower,
+    /// The tile exists: ok.
+    TileExists,
+    /// The tile is visible to the caster's player: ok.
+    TileVisible,
+    /// An area effect of kind 3 at the tile against player `value`: ok.
+    AreaEffect,
+    /// The unit with the target's id (`gWorld.GetUnit`): ok when there is one.
+    TargetLookup,
+    /// The class's `IsValidLocation(caster, tile)`: ok.
+    ValidLocation,
+    /// The class's `IsValidTarget(caster, the looked-up unit)`: ok.
+    ValidTarget,
+    /// The target's flags (`EE_CALAMITY_TARGET_*`).
+    TargetView,
+    /// `EEMap::IsAreaOnMap(tile, value)`: ok.
+    AreaOnMap,
+    /// The terrain mesh's `GetIsValidTile(tile)`: ok.
+    ValidTile,
+    /// The terrain mesh is a space map: ok.
+    SpaceMap,
+    /// The tile's continent (`kAIPathNonSpace`): value.
+    TileContinent,
+    /// `EEWorld::IsTileBlocked(tile)`: ok.
+    TileBlocked,
+    /// The tile's terrain type: ok when the tile exists, value the type.
+    TerrainType,
+    /// The class's unit class's inner collision sphere: x.
+    InnerSphere,
+    /// Unit `index` of the list is a living hurricane or anti-matter storm: ok.
+    NearStorm,
+    /// The class's unit class's tile size: value.
+    TileSize,
+    /// `EEMap::IsEdgeTile(tile)`: ok.
+    EdgeTile,
+    /// `EEIsTileUnblocked` for the class's unit class at the tile (the caster's player, else nature's): ok.
+    TileUnblocked,
+    /// The caster is a radio man: ok.
+    CasterIsRadioMan,
+    /// `EEIsTileFree(tile)`: ok.
+    TileFree,
+}
+
+/// Inputs to a cast query.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct EeCalamityCall {
+    pub op: EeCalamityOp,
+    pub index: i32,
+    pub value: i32,
+    /// A second index (the casts' tile y).
+    pub index2: i32,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub w: f32,
+}
+
+impl EeCalamityCall {
+    /// A call with no arguments.
+    pub fn new(op: EeCalamityOp) -> Self {
+        EeCalamityCall { op, index: 0, value: 0, index2: 0, x: 0.0, y: 0.0, z: 0.0, w: 0.0 }
+    }
+}
+
+/// Result of a cast query.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct EeCalamityReply {
+    pub ok: bool,
+    pub flags: u32,
+    pub value: i32,
+    pub id: u32,
+    pub x: f32,
+}
+
+pub(super) trait CastQueries {
+    fn query(&mut self, call: &EeCalamityCall) -> EeCalamityReply;
+}
 
 /// Which `CanCastAt` runs (`EeCalamityCast::mode`).
 #[repr(i32)]
@@ -49,9 +130,9 @@ pub struct EeCalamityCast {
     pub over_water: bool,
 }
 
-/// A host call of the cast tests (through [`EeCalamityOp`], from `CasterPlayerIndex` on).
+/// Ask for a fact about the caster, target or nearby units.
 #[allow(clippy::too_many_arguments)]
-fn ask<H: CalamityHost>(
+fn ask<H: CastQueries>(
     h: &mut H,
     op: EeCalamityOp,
     index: i32,
@@ -61,18 +142,16 @@ fn ask<H: CalamityHost>(
     z: f32,
     w: f32,
 ) -> EeCalamityReply {
-    let mut state = EeCalamityState::default();
-    h.call(&mut state, &EeCalamityCall { op, index, value, index2: 0, x, y, z, w })
+    h.query(&EeCalamityCall { op, index, value, index2: 0, x, y, z, w })
 }
 
 /// A question about tile (x, y): index x, index2 y.
-fn ask_tile<H: CalamityHost>(h: &mut H, op: EeCalamityOp, x: i32, y: i32, value: i32) -> EeCalamityReply {
-    let mut state = EeCalamityState::default();
-    h.call(&mut state, &EeCalamityCall { index: x, index2: y, value, ..EeCalamityCall::new(op) })
+fn ask_tile<H: CastQueries>(h: &mut H, op: EeCalamityOp, x: i32, y: i32, value: i32) -> EeCalamityReply {
+    h.query(&EeCalamityCall { index: x, index2: y, value, ..EeCalamityCall::new(op) })
 }
 
 /// `CanCastAt`: 0 allowed, 1 refused, 2 protected by an area effect (the base's).
-pub fn can_cast_at<H: CalamityHost>(h: &mut H, c: &EeCalamityCast) -> i32 {
+pub(super) fn can_cast_at<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> i32 {
     match c.mode {
         EeCalamityCastMode::Global => 0,
         EeCalamityCastMode::Base => base(h, c),
@@ -107,7 +186,7 @@ pub fn can_cast_at<H: CalamityHost>(h: &mut H, c: &EeCalamityCast) -> i32 {
 }
 
 /// `EECalamityClass::CanCastAt`.
-fn base<H: CalamityHost>(h: &mut H, c: &EeCalamityCast) -> i32 {
+fn base<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> i32 {
     let player = if c.has_caster { ask(h, EeCalamityOp::CasterPlayerIndex, 0, 0, 0.0, 0.0, 0.0, 0.0).value } else { 0 };
     let mut result = 1;
     if c.check
@@ -128,7 +207,7 @@ fn base<H: CalamityHost>(h: &mut H, c: &EeCalamityCast) -> i32 {
 }
 
 /// The unit classes' target test: the unit with the target's id, then the class's `IsValidTarget`.
-fn target<H: CalamityHost>(h: &mut H) -> i32 {
+fn target<H: CastQueries>(h: &mut H) -> i32 {
     if ask(h, EeCalamityOp::TargetLookup, 0, 0, 0.0, 0.0, 0.0, 0.0).ok
         && ask(h, EeCalamityOp::ValidTarget, 0, 0, 0.0, 0.0, 0.0, 0.0).ok
     {
@@ -138,7 +217,7 @@ fn target<H: CalamityHost>(h: &mut H) -> i32 {
     }
 }
 
-/// [`EeCalamityOp::TargetView`]'s flags.
+/// Target properties used for class-specific checks.
 pub const EE_CALAMITY_TARGET_ON_MAP: u32 = 1;
 pub const EE_CALAMITY_TARGET_IS_CASTER: u32 = 2;
 pub const EE_CALAMITY_TARGET_SAME_PLAYER: u32 = 4;
@@ -150,7 +229,7 @@ pub const EE_CALAMITY_TARGET_DISABLED: u32 = 128;
 pub const EE_CALAMITY_TARGET_VOLCANO: u32 = 256;
 
 /// The class's `IsValidTarget(caster, target)` (the fire's and the plague's stay their functor's `CanInfect`, C++).
-pub fn valid_target<H: CalamityHost>(h: &mut H, c: &EeCalamityCast) -> bool {
+pub(super) fn valid_target<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> bool {
     let f = ask(h, EeCalamityOp::TargetView, 0, 0, 0.0, 0.0, 0.0, 0.0).flags;
     let has = |b: u32| f & b != 0;
     match c.class_enum {
@@ -190,7 +269,7 @@ pub fn valid_target<H: CalamityHost>(h: &mut H, c: &EeCalamityCast) -> bool {
 }
 
 /// The class's `IsValidLocation(caster, x, y)`.
-pub fn valid_location<H: CalamityHost>(h: &mut H, c: &EeCalamityCast) -> bool {
+pub(super) fn valid_location<H: CastQueries>(h: &mut H, c: &EeCalamityCast) -> bool {
     let (x, y) = (c.x as i32, c.y as i32);
     match c.class_enum {
         kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL | kind::LEPROSY => {
@@ -293,8 +372,8 @@ mod tests {
         }
     }
 
-    impl CalamityHost for Host {
-        fn call(&mut self, _state: &mut EeCalamityState, call: &EeCalamityCall) -> EeCalamityReply {
+    impl CastQueries for Host {
+        fn query(&mut self, call: &EeCalamityCall) -> EeCalamityReply {
             self.log.push(call.op);
             let tile = (call.index, call.index2);
             self.replies

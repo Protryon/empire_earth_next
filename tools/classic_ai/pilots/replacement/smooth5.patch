@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -557,5 +557,5 @@
+ -- interrupt deliveries for a minute even when a mine is operating.
+ local WINDOW = 8 * 60000
+-local HORIZON = 8
++local HORIZON = 5
+
+ function M.track_income(view, memory)

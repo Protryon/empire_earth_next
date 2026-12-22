@@ -5,37 +5,36 @@
 //!
 //! The original's critical section is a re-entrant lock, held where it held it: around the list's insertion, and in
 //! the lag thread across each delivery (the callback runs under it) and the release time's reading. The settings the
-//! original read and wrote without a lock (the switches, percentages and lag range, the events, the thread) are
-//! atomics; the random series (reseeded with the clock at construction, drawn by `process` and `send`, which run on
-//! different threads) is behind its own mutex, never held across a call out.
+//! original read and wrote without a lock are atomics (the switches, percentages and lag range) or slots (the
+//! events, the thread); the random series (reseeded with the clock at construction, drawn by `process` and `send`,
+//! which run on different threads) is behind its own mutex, never held across a call out.
 //!
 //! The rolls are the original's f32 expressions: `Generate() * 99 + 1 < percentage`, and a lag of
 //! `Generate(min, max)` truncated toward zero (a C cast) added to the clock with 32-bit wrapping.
 //! Kept as the original did: messages still lagged when the lag is turned off without a flush, or when the
 //! simulator is freed, are never released.
 
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::SeqCst};
 use std::sync::Mutex;
 
 use ee_base::random::URandom;
 
 use crate::net::qhost::*;
-use crate::net::rlock::RLock;
+use parking_lot::ReentrantMutex;
 
 const LOSS_SCALE: f32 = 99.0;
-const UNIT: u32 = 0;
 
 pub struct LagLoss<H: QHost> {
     pub host: H,
-    lock: RLock,
+    lock: ReentrantMutex<()>,
     /// (release time, message), sorted by time
     list: Mutex<Vec<(u32, Msg)>>,
     random: Mutex<URandom>,
-    thread: AtomicUsize,
-    queue_changed: AtomicUsize,
-    thread_exit: AtomicUsize,
-    thread_started: AtomicUsize,
-    thread_finished: AtomicUsize,
+    thread: ThreadSlot<H::Thread>,
+    queue_changed: EventSlot<H::Event>,
+    thread_exit: EventSlot<H::Event>,
+    thread_started: EventSlot<H::Event>,
+    thread_finished: EventSlot<H::Event>,
     receive_loss: AtomicU32,
     send_loss: AtomicU32,
     lag_min: AtomicU32,
@@ -52,14 +51,14 @@ impl<H: QHost> LagLoss<H> {
         let seed = host.time();
         LagLoss {
             host,
-            lock: RLock::new(),
+            lock: ReentrantMutex::new(()),
             list: Mutex::new(Vec::new()),
             random: Mutex::new(URandom { seed }),
-            thread: AtomicUsize::new(0),
-            queue_changed: AtomicUsize::new(0),
-            thread_exit: AtomicUsize::new(0),
-            thread_started: AtomicUsize::new(0),
-            thread_finished: AtomicUsize::new(0),
+            thread: ThreadSlot::new(),
+            queue_changed: EventSlot::new(),
+            thread_exit: EventSlot::new(),
+            thread_started: EventSlot::new(),
+            thread_finished: EventSlot::new(),
             receive_loss: AtomicU32::new(0f32.to_bits()),
             send_loss: AtomicU32::new(0f32.to_bits()),
             lag_min: AtomicU32::new(0),
@@ -87,16 +86,8 @@ impl<H: QHost> LagLoss<H> {
         r * LOSS_SCALE + 1.0
     }
 
-    fn verify(&self, ok: bool, line: u32) {
-        if !ok {
-            self.host.verify(UNIT, line);
-        }
-    }
-
-    fn new_event(&self, slot: &AtomicUsize, line: u32) {
-        let e = self.host.event_new();
-        slot.store(e, SeqCst);
-        self.verify(e != 0, line);
+    fn new_event(&self, slot: &EventSlot<H::Event>) {
+        slot.put(self.host.event_new());
     }
 
     pub fn disable_receive_loss(&self) {
@@ -138,15 +129,13 @@ impl<H: QHost> LagLoss<H> {
     pub fn enable_lag(&self, me: usize, minimum: u32, maximum: u32) {
         self.set_lag_range(minimum, maximum);
         self.lag_enabled.store(true, SeqCst);
-        self.new_event(&self.queue_changed, 96);
-        self.new_event(&self.thread_exit, 97);
-        self.new_event(&self.thread_started, 98);
-        self.new_event(&self.thread_finished, 99);
-        let mut t = 0;
-        self.host.thread_new(THREAD_LAG, me, &mut t);
-        self.thread.store(t, SeqCst);
-        self.host.event_wait(self.thread_started.load(SeqCst), WAIT_INFINITE);
-        self.host.thread_name(self.thread.load(SeqCst), "CommLagLoss");
+        self.new_event(&self.queue_changed);
+        self.new_event(&self.thread_exit);
+        self.new_event(&self.thread_started);
+        self.new_event(&self.thread_finished);
+        self.thread.put(self.host.thread_new(THREAD_LAG, me));
+        self.thread_started.wait(&self.host, WAIT_INFINITE);
+        self.thread.with(|t| self.host.thread_name(t, "CommLagLoss"));
     }
 
     /// `DisableLag`: the lag thread told to exit (delivering what is lagged when `flush`) and waited for; its events
@@ -156,20 +145,15 @@ impl<H: QHost> LagLoss<H> {
             return;
         }
         self.flush_on_disable.store(flush, SeqCst);
-        self.host.event_set(self.thread_exit.load(SeqCst));
-        self.host.event_set(self.queue_changed.load(SeqCst));
-        self.host.event_wait(self.thread_finished.load(SeqCst), WAIT_INFINITE);
-        self.host.event_free(self.queue_changed.load(SeqCst));
-        self.host.event_free(self.thread_exit.load(SeqCst));
-        self.host.event_free(self.thread_finished.load(SeqCst));
-        self.host.event_free(self.thread_started.load(SeqCst));
-        self.queue_changed.store(0, SeqCst);
-        self.thread_exit.store(0, SeqCst);
-        self.thread_finished.store(0, SeqCst);
-        self.thread_started.store(0, SeqCst);
+        self.thread_exit.set(&self.host);
+        self.queue_changed.set(&self.host);
+        self.thread_finished.wait(&self.host, WAIT_INFINITE);
+        self.queue_changed.free(&self.host);
+        self.thread_exit.free(&self.host);
+        self.thread_finished.free(&self.host);
+        self.thread_started.free(&self.host);
         self.lag_enabled.store(false, SeqCst);
-        self.host.thread_free(self.thread.load(SeqCst));
-        self.thread.store(0, SeqCst);
+        self.thread.free(&self.host);
     }
 
     /// One lagged message out of the list, referenced for the callback, handed to it and given back (the
@@ -192,23 +176,24 @@ impl<H: QHost> LagLoss<H> {
         let mut timeout = WAIT_INFINITE;
         let mut exiting = false;
         let mut running = true;
-        self.host.event_set(self.thread_started.load(SeqCst));
+        self.thread_started.set(&self.host);
         self.host.fpu_start();
         while running {
             self.host.fpu_check();
-            let result = self.host.event_wait(self.queue_changed.load(SeqCst), timeout);
-            if result == ERROR_OK {
-                self.host.event_clear(self.queue_changed.load(SeqCst));
-                if self.host.event_wait(self.thread_exit.load(SeqCst), 0) == ERROR_OK {
-                    self.host.event_clear(self.thread_exit.load(SeqCst));
-                    exiting = true;
-                    running = false;
+            match self.queue_changed.wait(&self.host, timeout) {
+                Wait::Set => {
+                    self.queue_changed.clear(&self.host);
+                    if self.thread_exit.wait(&self.host, 0) == Wait::Set {
+                        self.thread_exit.clear(&self.host);
+                        exiting = true;
+                        running = false;
+                    }
                 }
-            } else if result == ERROR_TIMEOUT {
-                let _g = self.lock.lock();
-                self.deliver_front();
-            } else {
-                running = false;
+                Wait::TimedOut => {
+                    let _g = self.lock.lock();
+                    self.deliver_front();
+                }
+                Wait::Failed => running = false,
             }
             let _g = self.lock.lock();
             let due = self.with_list(|l| l.first().map(|&(t, _)| t));
@@ -222,7 +207,7 @@ impl<H: QHost> LagLoss<H> {
             let _g = self.lock.lock();
             while self.deliver_front() {}
         }
-        self.host.event_set(self.thread_finished.load(SeqCst));
+        self.thread_finished.set(&self.host);
         0
     }
 
@@ -254,7 +239,7 @@ impl<H: QHost> LagLoss<H> {
                     l.insert(at, (time, m));
                 });
             }
-            self.host.event_set(self.queue_changed.load(SeqCst));
+            self.queue_changed.set(&self.host);
         } else {
             self.host.deliver(DELIVER_LAG_RECEIVE, m);
         }

@@ -1,0 +1,10 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -620,4 +620,7 @@
+         end
+         vacancies = #R.farms(memory, true, 8)
++        if vacancies == 0 and rm.recover_until and view.time < rm.recover_until then
++            vacancies = #R.farms(memory, false, 4)
++        end
+     end
+     local wanted = {food = 0, wood = 0, stone = 0, gold = 0, iron = 0}

@@ -5,7 +5,7 @@
 //! Ask each predicate in walk order. Some remove expired ignored targets or emit capture
 //! records. Region permutation uses the physics tick without drawing a random number.
 
-use crate::combat::walks::{EeCombatHandle, TargetCheck};
+use crate::combat::walks::EeCombatHandle;
 use ee_base::math::types::Ge2DPoint;
 use ee_base::math::um::lrintf;
 
@@ -24,7 +24,7 @@ pub const EE_COMBAT_SEARCH_TRACE_IGNORED: i32 = 4;
 pub const EE_COMBAT_SEARCH_TRACE_PREFERRED: i32 = 5;
 
 /// `kUnitType14AntiMissileBattery`: always scored as a still target.
-pub const EE_COMBAT_ANTI_MISSILE_BATTERY: i32 = 0x2e5;
+pub const EE_COMBAT_ANTI_MISSILE_BATTERY: i32 = ee_data::known::unit::N14_ANTI_MISSILE_BATTERY;
 
 /// A unit region's coordinates.
 type Region = (i32, i32);
@@ -76,6 +76,12 @@ pub struct EeCombatSearchTarget {
     pub max_velocity: f32,
 }
 
+impl EeCombatSearchIn {
+    pub(crate) fn contains_tile(&self, (x, y): (i32, i32)) -> bool {
+        x >= self.left && x <= self.right && y >= self.top && y <= self.bottom
+    }
+}
+
 /// The world a search walks. `EESearchTarget` asks the regions, `EESearchTargetAlongList` and `EEGetPursuerOf` the
 /// unit list.
 pub trait SearchHost {
@@ -86,64 +92,52 @@ pub trait SearchHost {
     /// The `index`th unit of region (x, y).
     fn region_unit(&mut self, x: i32, y: i32, index: i32) -> EeCombatHandle;
     /// The unit's tile.
-    fn unit_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
-    /// The unit's location's x and y.
-    fn unit_position(&mut self, unit: EeCombatHandle) -> (f32, f32);
+    fn unit_tile(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> (i32, i32);
+    /// The initial near-region pass checks the tile, then eligibility, then position.
+    fn region_position(
+        &mut self,
+        unit: EeCombatHandle,
+        area: &EeCombatSearchIn,
+        sim_world: &crate::World,
+    ) -> Option<(f32, f32)>;
+    /// Sorted candidates recheck eligibility without repeating the original tile test.
+    fn region_target(
+        &mut self,
+        unit: EeCombatHandle,
+        area: Option<&EeCombatSearchIn>,
+        sim_world: &crate::World,
+    ) -> Option<EeCombatSearchTarget>;
     /// Both tile-node links in x order, [previous, next]. A missing link is zero.
-    fn list_links(&mut self, unit: EeCombatHandle) -> [EeCombatHandle; 2];
+    fn list_links(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> [EeCombatHandle; 2];
     /// `RTSDummyHead(unit) != NULL`: the list's head, not a unit.
     fn dummy_head(&mut self, unit: EeCombatHandle) -> bool;
-    /// `IsCandidate`: an enemy's live unit (not disabled unless protected).
-    fn candidate(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's owner is player 0 (nature).
-    fn nature(&mut self, unit: EeCombatHandle) -> bool;
-    /// `EEIsAttackedBy(unit, candidate)`.
-    fn attacked_by(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's class is a wall and not a tower.
-    fn wall(&mut self, unit: EeCombatHandle) -> bool;
-    /// `EECanTargetClass(unit, candidate's class)`.
-    fn can_target_class(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate (its complex unit) `IsFoundation`.
-    fn foundation(&mut self, unit: EeCombatHandle) -> bool;
-    /// `EEIsSeenBy(candidate, unit's player, true)`.
-    fn seen(&mut self, unit: EeCombatHandle) -> bool;
-    /// `unit->IsOnOtherContinentThan(candidate)`.
-    fn other_continent(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate's class `IsPartLeftOut(candidate)`.
-    fn part_left_out(&mut self, unit: EeCombatHandle) -> bool;
+    /// Nature, wall or list technology restrictions, then targetability,
+    /// foundation, visibility and the mode-specific part check.
+    fn visible_target(&mut self, unit: EeCombatHandle, list: bool, sim_world: &mut crate::World) -> bool;
     /// The unit's (`EESearchTargetAlongList`) or the candidate's (`EESearchTarget`) class `IsPriest`.
-    fn priest(&mut self, unit: EeCombatHandle) -> bool;
+    fn priest(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> bool;
     /// `EECanPriestConvert(unit, candidate)` (false for a list unit without a complex unit).
-    fn can_priest_convert(&mut self, unit: EeCombatHandle) -> bool;
+    fn can_priest_convert(&mut self, unit: EeCombatHandle, sim_world: &mut crate::World) -> bool;
     /// `unit->CanAttackClass(candidate's class)`.
-    fn can_attack_class(&mut self, unit: EeCombatHandle) -> bool;
+    fn can_attack_class(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> bool;
     /// The unit has ignored targets and `IsTargetIgnored(candidate, true)` (which may drop expired ones).
-    fn ignored(&mut self, unit: EeCombatHandle) -> bool;
+    fn ignored(&mut self, unit: EeCombatHandle, sim_world: &mut crate::World) -> bool;
     /// The candidate's goal attacks the unit.
-    fn attacks_unit(&mut self, unit: EeCombatHandle) -> bool;
-    /// Check enemy status and technology in the candidate's tree.
-    fn list_target(&mut self, unit: EeCombatHandle) -> TargetCheck;
-    /// The candidate's hit points are positive.
-    fn alive(&mut self, unit: EeCombatHandle) -> bool;
-    /// The candidate pursues the unit (`EEGetPursuerOf`): a complex unit, no projectile, whose goal attacks the unit or
-    /// gathers from it.
-    fn pursues(&mut self, unit: EeCombatHandle) -> bool;
+    fn attacks_unit(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> bool;
     /// The candidate's own values.
-    fn target(&mut self, unit: EeCombatHandle) -> EeCombatSearchTarget;
+    fn target(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> EeCombatSearchTarget;
     /// `EEGetHitDistanceSquared(unit, candidate, x, y)`.
-    fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32) -> f32;
+    fn hit_distance_squared(&mut self, unit: EeCombatHandle, x: f32, y: f32, sim_world: &mut crate::World) -> f32;
     /// `gToHitTable.GetAttackFactor(the unit's ammo, the candidate's class, the players)`.
-    fn attack_factor(&mut self, unit: EeCombatHandle) -> f32;
+    fn attack_factor(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> f32;
     /// `EEIsLineToUnitBlocked(unit, candidate, ...)`.
-    fn line_blocked(&mut self, unit: EeCombatHandle) -> bool;
+    fn line_blocked(&mut self, unit: EeCombatHandle, sim_world: &crate::World) -> bool;
     /// `EEIsAttackReachable(unit, candidate, &tile)`.
-    fn reachable(&mut self, unit: EeCombatHandle) -> bool;
+    fn reachable(&mut self, unit: EeCombatHandle, sim_world: &mut crate::World) -> bool;
     /// `unit->IgnoreTarget(candidate)`.
-    fn ignore(&mut self, unit: EeCombatHandle);
-    /// `inUnit->GetNearestFootprintTile(unit, &x, &y)` (`EEGetPursuerOf`).
-    fn footprint_tile(&mut self, unit: EeCombatHandle) -> (i32, i32);
+    fn ignore(&mut self, unit: EeCombatHandle, sim_world: &mut crate::World);
     /// The capture's trace of one candidate (`SEARCH_TRACE_*`, the score); nothing else.
-    fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32);
+    fn trace(&mut self, unit: EeCombatHandle, code: i32, score: i32, sim_world: &crate::World);
 }
 
 /// A search's result: the best target (0 for none), its score, and whether the search ended early.
@@ -244,11 +238,17 @@ impl Search {
     }
 
     /// The hit distance from the unit, or from the search tile's centre when the unit is elsewhere.
-    fn distance(&self, i: &EeCombatSearchIn, host: &mut dyn SearchHost, unit: EeCombatHandle) -> f32 {
+    fn distance(
+        &self,
+        i: &EeCombatSearchIn,
+        host: &mut dyn SearchHost,
+        unit: EeCombatHandle,
+        sim_world: &mut crate::World,
+    ) -> f32 {
         if i.unit_x == i.x && i.unit_y == i.y {
-            host.hit_distance_squared(unit, -10000.0, -10000.0)
+            host.hit_distance_squared(unit, -10000.0, -10000.0, sim_world)
         } else {
-            host.hit_distance_squared(unit, self.center_x, self.center_y)
+            host.hit_distance_squared(unit, self.center_x, self.center_y, sim_world)
         }
     }
 
@@ -286,62 +286,60 @@ impl Search {
 
     /// `EEUUTargetSearch::Score`: one candidate against the targeting table row of the search's mode; the best so
     /// far (reachable) becomes `best`, a score at the row's threshold (or the preferred type) ends the search.
-    fn score(&mut self, i: &EeCombatSearchIn, host: &mut dyn SearchHost, unit: EeCombatHandle) {
-        let t = host.target(unit);
+    fn score(
+        &mut self,
+        i: &EeCombatSearchIn,
+        host: &mut dyn SearchHost,
+        unit: EeCombatHandle,
+        t: EeCombatSearchTarget,
+        sim_world: &mut crate::World,
+    ) {
         if t.multiple != 0 {
             if self.scratch.contains(&unit) {
-                return host.trace(unit, EE_COMBAT_SEARCH_TRACE_SCORED, 0);
+                return host.trace(unit, EE_COMBAT_SEARCH_TRACE_SCORED, 0, sim_world);
             }
             self.scratch.push(unit);
         }
-        let distance = self.distance(i, host, unit);
+        let distance = self.distance(i, host, unit, sim_world);
         let rejected = distance > self.reach_squared
-            || (host.nature(unit) && !host.attacked_by(unit))
-            || host.wall(unit)
-            || !host.can_target_class(unit)
-            || host.foundation(unit)
-            || !host.seen(unit)
-            || host.other_continent(unit)
-            || host.part_left_out(unit)
-            || (host.priest(unit) && !host.can_priest_convert(unit) && !host.can_attack_class(unit))
-            || host.ignored(unit);
+            || !host.visible_target(unit, false, sim_world)
+            || (host.priest(unit, sim_world)
+                && !host.can_priest_convert(unit, sim_world)
+                && !host.can_attack_class(unit, sim_world))
+            || host.ignored(unit, sim_world);
         if rejected {
-            return host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0);
+            return host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0, sim_world);
         }
-        let to_hit = host.attack_factor(unit);
+        let to_hit = host.attack_factor(unit, sim_world);
         if (self.immobile && self.mode == 1 && distance >= self.scaled_range_squared)
             || distance < self.min_range_squared
             || to_hit <= 0.0
-            || (i.shoots_high == 0 && i.over_walls == 0 && host.line_blocked(unit))
+            || (i.shoots_high == 0 && i.over_walls == 0 && host.line_blocked(unit, sim_world))
         {
-            return host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0);
+            return host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0, sim_world);
         }
         let row = self.row(i);
         let preferred = t.unit_type == row[5];
         let (threshold, mut score) = (row[9], 0);
         if !preferred {
-            let attacks_unit = host.attacks_unit(unit);
+            let attacks_unit = host.attacks_unit(unit, sim_world);
             let still = t.max_velocity == 0.0 || t.unit_type == EE_COMBAT_ANTI_MISSILE_BATTERY;
             score = self.sum(i, &t, attacks_unit, distance, to_hit, still);
             if score <= self.best_score {
-                return host.trace(unit, EE_COMBAT_SEARCH_TRACE_NOT_BETTER, score);
+                return host.trace(unit, EE_COMBAT_SEARCH_TRACE_NOT_BETTER, score, sim_world);
             }
         }
-        if host.reachable(unit) {
+        if host.reachable(unit, sim_world) {
             self.best = unit;
             self.best_score = score;
             if preferred || score >= threshold {
                 self.done = true;
             }
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_BEST, score);
+            host.trace(unit, EE_COMBAT_SEARCH_TRACE_BEST, score, sim_world);
         } else {
-            host.ignore(unit);
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_IGNORED, score);
+            host.ignore(unit, sim_world);
+            host.trace(unit, EE_COMBAT_SEARCH_TRACE_IGNORED, score, sim_world);
         }
-    }
-
-    fn inside(i: &EeCombatSearchIn, (x, y): (i32, i32)) -> bool {
-        x >= i.left && x <= i.right && y >= i.top && y <= i.bottom
     }
 
     /// The regions of the area: the nine around the unit's region (`inner`) and the others, column by column.
@@ -366,13 +364,19 @@ impl Search {
 
     /// The units of `list`'s regions from the back, each region from its back, scored while the search goes on;
     /// false when it ended.
-    fn walk(&mut self, i: &EeCombatSearchIn, host: &mut dyn SearchHost, list: &[(i32, i32)]) -> bool {
+    fn walk(
+        &mut self,
+        i: &EeCombatSearchIn,
+        host: &mut dyn SearchHost,
+        list: &[(i32, i32)],
+        sim_world: &mut crate::World,
+    ) -> bool {
         for &(x, y) in list.iter().rev() {
             let mut j = host.region_len(x, y).wrapping_sub(1);
             while j >= 0 {
                 let unit = host.region_unit(x, y, j);
-                if Self::inside(i, host.unit_tile(unit)) && host.candidate(unit) {
-                    self.score(i, host, unit);
+                if let Some(t) = host.region_target(unit, Some(i), sim_world) {
+                    self.score(i, host, unit, t, sim_world);
                 }
                 if self.done {
                     return false;
@@ -392,14 +396,18 @@ impl Search {
 /// ranged unit walks the nine regions around its own first, then the others, each list in `PermuteValues` order; a
 /// melee unit scores the near regions' candidates by their distance from its location (ties in walk order), then the
 /// other regions permuted.
-pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeCombatSearchOut {
+pub fn search_target(
+    i: &EeCombatSearchIn,
+    host: &mut dyn SearchHost,
+    sim_world: &mut crate::World,
+) -> EeCombatSearchOut {
     let mut s = Search::new(i);
     if i.melee == 0 {
         let (mut inner, mut outer) = Search::regions(i, host);
         permute(&mut inner, i.tick_random);
-        if s.walk(i, host, &inner) {
+        if s.walk(i, host, &inner, sim_world) {
             permute(&mut outer, i.tick_random);
-            s.walk(i, host, &outer);
+            s.walk(i, host, &outer, sim_world);
         }
         return s.out();
     }
@@ -419,10 +427,7 @@ pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeComba
                 while len >= 0 && j >= 0 {
                     let unit = host.region_unit(x, y, j);
                     j -= 1;
-                    if !Search::inside(i, host.unit_tile(unit)) || !host.candidate(unit) {
-                        continue;
-                    }
-                    let (px, py) = host.unit_position(unit);
+                    let Some((px, py)) = host.region_position(unit, i, sim_world) else { continue };
                     let key = position.distance_to_squared(Ge2DPoint { x: px, y: py });
                     // `multimap::insert`: after every element whose key is not greater
                     let at = near.partition_point(|&(k, _)| !(key < k));
@@ -436,24 +441,29 @@ pub fn search_target(i: &EeCombatSearchIn, host: &mut dyn SearchHost) -> EeComba
         x = x.wrapping_add(1);
     }
     for &(_, unit) in &near {
-        if host.candidate(unit) {
-            s.score(i, host, unit);
+        if let Some(t) = host.region_target(unit, None, sim_world) {
+            s.score(i, host, unit, t, sim_world);
         }
         if s.done {
             return s.out();
         }
     }
     permute(&mut outer, i.tick_random);
-    s.walk(i, host, &outer);
+    s.walk(i, host, &outer, sim_world);
     s.out()
 }
 
 /// `EESearchTargetAlongList`: the best target around the search tile along the x-sorted unit list, both ways from
 /// the unit (one step each way a turn) while the list's units stay within the outer reach in x. The list ends when
 /// the backward neighbour is missing only for that side; a missing forward neighbour ends both.
-pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut dyn SearchHost) -> EeCombatSearchOut {
+pub fn search_along_list(
+    i: &EeCombatSearchIn,
+    unit: EeCombatHandle,
+    host: &mut dyn SearchHost,
+    sim_world: &mut crate::World,
+) -> EeCombatSearchOut {
     let mut s = Search::new(i);
-    let [mut forward, mut backward] = host.list_links(unit);
+    let [mut forward, mut backward] = host.list_links(unit, sim_world);
     let (mut forward_done, mut backward_done) = (false, false);
     if i.attack == 0.0 {
         forward_done = true;
@@ -463,12 +473,12 @@ pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut 
     while (!forward_done || !backward_done) && forward != 0 {
         if !forward_done {
             if host.dummy_head(forward) || {
-                let dx = i.x.wrapping_sub(host.unit_tile(forward).0);
+                let dx = i.x.wrapping_sub(host.unit_tile(forward, sim_world).0);
                 dx.wrapping_mul(dx) as f32 > s.outer_squared
             } {
                 forward_done = true;
             } else {
-                let preferred = s.along(i, host, forward, true, &row);
+                let preferred = s.along(i, host, forward, true, &row, sim_world);
                 if s.done {
                     forward_done = true;
                     backward_done = true;
@@ -477,19 +487,19 @@ pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut 
                     // `continue`: no step forward
                     continue;
                 }
-                forward = host.list_links(forward)[0];
+                forward = host.list_links(forward, sim_world)[0];
             }
         }
         if backward_done {
             continue;
         }
         if backward == 0 || {
-            let dx = host.unit_tile(backward).0.wrapping_sub(i.x);
+            let dx = host.unit_tile(backward, sim_world).0.wrapping_sub(i.x);
             dx.wrapping_mul(dx) as f32 > s.outer_squared
         } {
             backward_done = true;
         } else {
-            let preferred = s.along(i, host, backward, false, &row);
+            let preferred = s.along(i, host, backward, false, &row, sim_world);
             if s.done {
                 forward_done = true;
                 backward_done = true;
@@ -497,7 +507,7 @@ pub fn search_along_list(i: &EeCombatSearchIn, unit: EeCombatHandle, host: &mut 
             if preferred {
                 continue;
             }
-            backward = host.list_links(backward)[1];
+            backward = host.list_links(backward, sim_world)[1];
         }
     }
     s.out()
@@ -512,45 +522,41 @@ impl Search {
         unit: EeCombatHandle,
         forward: bool,
         row: &[i32],
+        sim_world: &mut crate::World,
     ) -> bool {
-        // the technology's kind is read before the tests, as the original did
-        let check = host.list_target(unit);
-        let passes = check.acceptable(|| host.attacked_by(unit))
-            && host.can_target_class(unit)
-            && !host.foundation(unit)
-            && host.alive(unit)
-            && host.seen(unit)
-            && !host.part_left_out(unit)
-            && (!host.priest(unit) || host.can_priest_convert(unit) || host.can_attack_class(unit))
-            && !host.ignored(unit);
+        let passes = host.visible_target(unit, true, sim_world)
+            && (!host.priest(unit, sim_world)
+                || host.can_priest_convert(unit, sim_world)
+                || host.can_attack_class(unit, sim_world))
+            && !host.ignored(unit, sim_world);
         if !passes {
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0);
+            host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0, sim_world);
             return false;
         }
-        let distance = self.distance(i, host, unit);
-        let to_hit = host.attack_factor(unit);
+        let distance = self.distance(i, host, unit, sim_world);
+        let to_hit = host.attack_factor(unit, sim_world);
         // (the backward side has no `mShootsHigh` test, as in the original)
         if !(distance <= self.reach_squared
             && (!self.immobile || self.mode != 1 || distance < self.scaled_range_squared)
             && distance >= self.min_range_squared
             && to_hit > 0.0
-            && ((forward && i.shoots_high != 0) || i.over_walls != 0 || !host.line_blocked(unit)))
+            && ((forward && i.shoots_high != 0) || i.over_walls != 0 || !host.line_blocked(unit, sim_world)))
         {
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0);
+            host.trace(unit, EE_COMBAT_SEARCH_TRACE_REJECTED, 0, sim_world);
             return false;
         }
-        let t = host.target(unit);
+        let t = host.target(unit, sim_world);
         if t.unit_type == row[5] {
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_PREFERRED, 0);
+            host.trace(unit, EE_COMBAT_SEARCH_TRACE_PREFERRED, 0, sim_world);
             self.best = unit;
             self.done = true;
             return true;
         }
-        let attacks_unit = host.attacks_unit(unit);
+        let attacks_unit = host.attacks_unit(unit, sim_world);
         let score = self.sum(i, &t, attacks_unit, distance, to_hit, t.max_velocity == 0.0);
         if score > self.best_score {
-            if host.reachable(unit) {
-                host.trace(unit, EE_COMBAT_SEARCH_TRACE_BEST, score);
+            if host.reachable(unit, sim_world) {
+                host.trace(unit, EE_COMBAT_SEARCH_TRACE_BEST, score, sim_world);
                 self.best = unit;
                 self.best_score = score;
                 if score >= row[9] {
@@ -558,11 +564,11 @@ impl Search {
                     self.done = true;
                 }
             } else {
-                host.ignore(unit);
-                host.trace(unit, EE_COMBAT_SEARCH_TRACE_IGNORED, score);
+                host.ignore(unit, sim_world);
+                host.trace(unit, EE_COMBAT_SEARCH_TRACE_IGNORED, score, sim_world);
             }
         } else {
-            host.trace(unit, EE_COMBAT_SEARCH_TRACE_NOT_BETTER, score);
+            host.trace(unit, EE_COMBAT_SEARCH_TRACE_NOT_BETTER, score, sim_world);
         }
         false
     }

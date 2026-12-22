@@ -6,48 +6,24 @@ use std::sync::Arc;
 
 use super::placement::EeCpPlacementObj;
 
-/// `struct EECPNextState` (the next engine's state, Rust's `NextState`)
-pub struct EeCxxCpNextState {
-    _opaque: [u8; 0],
-}
-
-crate::units::player_objects::define_player_handle! {
-    /// Opaque handle to `EECPNextState`.
-    CpNextStateHandle => EeCxxCpNextState;
-}
-
-/// Computer-player runtime object handles and engine kind.
-#[derive(Clone, Debug)]
+/// Computer-player runtime object handles.
+#[derive(Debug, Default)]
 pub struct EeCpObjects {
     /// the placement searches (with the town centre tile; made by `Init`, dropped with `ComputerPlayer`)
     pub placement: Option<Arc<EeCpPlacementObj>>,
-    /// the engine (`EECPEngineKind`: always kEECPEngineNext, 1)
-    pub mEngine: u8,
-    /// the next engine's state (null until made)
-    pub mNextState: CpNextStateHandle,
+    /// The strategy, made when first needed.
+    pub(crate) strategy: Option<crate::ai::next_state::LiveNext>,
     /// the per-unit Lua interface's state in [`World::ai_units_states`](crate::world::World::ai_units_states) (none
     /// until used)
     pub mUnitsState: Option<crate::ai::units_state::UnitsStateId>,
+    /// port: its own difficulty (an index into gameoptions.yaml `difficulties`; None the game's): [`super::difficulty`]
+    pub mOwnDifficulty: Option<u8>,
 }
 
-impl Default for EeCpObjects {
-    /// default values: null handles, the next engine
-    fn default() -> Self {
-        EeCpObjects { placement: None, mEngine: 1, mNextState: CpNextStateHandle::NONE, mUnitsState: None }
+impl EeCpObjects {
+    pub fn has_strategy(&self) -> bool {
+        self.strategy.is_some()
     }
-}
-
-/// Computer player `cp`'s runtime object pointers in place (`cp` is a live computer `Player` address).
-pub fn objects_of(cp: u64) -> *mut EeCpObjects {
-    with_objects(cp, std::ptr::from_mut)
-}
-
-/// Runs `f` with a short-lived exclusive borrow of computer player `cp`'s runtime objects.
-pub(crate) fn with_objects<R>(cp: u64, f: impl FnOnce(&mut EeCpObjects) -> R) -> R {
-    crate::units::player::with_player_mut(cp, |player| {
-        f(&mut player.computer.as_deref_mut().expect("ee_sim::cp: player is not a computer player").objects)
-    })
-    .expect("ee_sim::cp: null player handle")
 }
 
 #[cfg(test)]
@@ -55,11 +31,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn default_engine_is_next() {
+    fn fresh_players_have_no_placement_or_scripts() {
         let o = EeCpObjects::default();
-        assert_eq!(o.mEngine, 1);
         assert!(o.placement.is_none());
-        assert!(o.mNextState.is_null());
+        assert!(!o.has_strategy());
         assert!(o.mUnitsState.is_none());
     }
 }

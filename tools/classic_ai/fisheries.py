@@ -1,0 +1,110 @@
+"""Trace Classic's fishing losses, returns to work and accepted ship orders."""
+import argparse
+import csv
+from functools import cache
+import json
+from pathlib import Path
+import re
+import sys
+
+sys.path[:0] = [str(p) for p in Path(__file__).resolve().parents[:2]]
+import game_log
+import local_bank
+import recovery
+
+TRACE = re.compile(r"EE-AI (\d+) p(\d+) (.*)")
+
+
+@cache
+def ship_classes():
+    """Order receipts use tech IDs, deaths use object names and deposits use object IDs."""
+    tree = local_bank.exchange.TREE
+    with tree.with_name("dbobjects.csv").open() as stream:
+        objects = list(csv.DictReader(line for line in stream if not line.startswith("#")))
+    boats = {r["id"] for r in objects if r["row"] in local_bank.fishing_classes()}
+    warships = {r["id"] for r in objects if r["mCategory"] == "4" and r["mIsAttackUnit"] == "1"}
+    with tree.open() as stream:
+        units = {int(r["mID"]): r["mUnitClass"] for r in csv.DictReader(line for line in stream if not line.startswith("#"))
+                 if r["mMakesUnit"] == "1"}
+    return boats, warships, units
+
+
+def summary(lines, seat, end=None, *, start=0):
+    """Include events through the sampled cutoff, even for games that finish later."""
+    boats, warships, units = ship_classes()
+    result = dict(boats_ordered=0, warships_ordered=0, first_warship_ms=None, sunk_by_ship=0,
+                  first_sunk_ms=None, last_sunk_ms=None, boat_withdrawals=0, fish_changes=0,
+                  sent_back_15s=0, moved_again_15s=0, escort_orders=0, escort_reserve=0)
+    deposits = unknown = False
+    income = 0
+    moved, returned, affected = {}, {}, set()
+    for line in lines:
+        if not any(tag in line for tag in ("- deposit ", "next.cmd train ", "next.death unit=boat ",
+                                           "classic_lua sea.", "next.cmd gather ")):
+            continue
+        if not (event := TRACE.match(line)) or int(event[2]) != seat:
+            continue
+        ms, msg = int(event[1]), event[3]
+        if ms < start or (end is not None and ms > end):
+            continue
+        if msg.startswith("- deposit "):
+            deposits = True
+            fields = game_log.kv(msg)
+            if fields["res"] == "2":
+                if "cls" not in fields:
+                    unknown = True
+                elif fields["cls"] in local_bank.fishing_classes():
+                    income += int(fields["amount"])
+                returned.pop(fields["unit"], None)
+        elif order := recovery.accepted_train(line, seat):
+            _, tech, count = order
+            name = units.get(tech)
+            if name in boats:
+                result["boats_ordered"] += count
+            elif name in warships:
+                result["warships_ordered"] += count
+                if result["first_warship_ms"] is None:
+                    result["first_warship_ms"] = ms
+        elif msg.startswith("next next.death unit=boat "):
+            killer = game_log.kv(msg).get("killer", "").split(":")
+            if len(killer) > 1 and killer[1] in warships and not game_log.off_map_citizen(line):
+                result["sunk_by_ship"] += 1
+                if result["first_sunk_ms"] is None:
+                    result["first_sunk_ms"] = ms
+                result["last_sunk_ms"] = ms
+        elif msg.startswith(("next next.print classic_lua sea.withdraw ", "- next.print classic_lua sea.withdraw ")):
+            boat = game_log.kv(msg)["boat"]
+            result["boat_withdrawals"] += 1
+            last = returned.pop(boat, None)
+            if last is not None and 0 <= ms - last <= 15_000:
+                result["moved_again_15s"] += 1
+            affected.add(boat)
+            moved[boat] = ms
+        elif moved and msg.startswith("next next.cmd gather "):
+            fields = game_log.kv(msg)
+            if fields.get("result") != "ok" or fields.get("n") != "1" or "first" not in fields:
+                continue
+            boat = fields["first"]
+            last = moved.pop(boat, None)
+            if last is not None and 0 <= ms - last <= 15_000:
+                result["sent_back_15s"] += 1
+                returned[boat] = ms
+        elif msg.startswith("next next.print classic_lua sea.change "):
+            result["fish_changes"] += 1
+        elif msg.startswith("next next.print classic_lua sea.fund "):
+            result["escort_orders"] += 1
+            result["escort_reserve"] += int(game_log.kv(msg)["reserve"])
+    result["boats_moved"] = len(affected)
+    result["fishing_food"] = income if deposits and not unknown else None
+    return result
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("log", type=Path)
+    parser.add_argument("--player", type=int, required=True)
+    parser.add_argument("--from-ms", type=int, default=0)
+    parser.add_argument("--through-ms", type=int)
+    args = parser.parse_args()
+    print(json.dumps(summary(game_log.path_lines(args.log), args.player,
+                             args.through_ms, start=args.from_ms), indent=2))

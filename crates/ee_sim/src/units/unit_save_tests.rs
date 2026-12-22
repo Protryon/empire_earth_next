@@ -5,7 +5,6 @@ use super::*;
 struct Mock {
     tape: Tape,
     ids: Vec<SavedId>,
-    tile_writes: Vec<usize>,
 }
 impl SaveIo for Mock {
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
@@ -28,13 +27,6 @@ impl Writer for Mock {
     fn scale(&mut self) -> f32 {
         0.5
     }
-    fn contact(&mut self, axis: usize) -> f32 {
-        1.5 + axis as f32
-    }
-    fn collision_tile(&mut self) -> (i64, i64) {
-        self.tile_writes.push(self.tape.log.len() + 1);
-        (7, 8)
-    }
     fn save_build_queue(&mut self) -> i32 {
         self.tape.write(Part("build_queue"))
     }
@@ -50,7 +42,11 @@ impl Writer for Mock {
     fn save_turret_angles(&mut self) -> i32 {
         self.tape.write(Part("turret_angles"))
     }
-    fn save_goal_queues(&mut self) -> i32 {
+    fn queue_count(&self) -> usize {
+        3
+    }
+    fn save_goal_queues(&mut self, count: usize) -> i32 {
+        assert_eq!(count, 3);
         self.tape.write(Part("goal_queues"))
     }
     fn save_held_units(&mut self) -> i32 {
@@ -59,7 +55,7 @@ impl Writer for Mock {
     fn save_unit_variables(&mut self) -> i32 {
         self.tape.write(Part("unit_variables"))
     }
-    fn save_ignored_targets(&mut self) -> i32 {
+    fn save_ignored_targets(&mut self, _: &[EeUnitsIgnoredTarget]) -> i32 {
         self.tape.write(Part("ignored_targets"))
     }
     fn save_bounded_path_tiles(&mut self) -> i32 {
@@ -68,31 +64,31 @@ impl Writer for Mock {
     fn save_contacts(&mut self) -> i32 {
         self.tape.write(Part("contacts"))
     }
-    fn save_projectile_start(&mut self) -> i32 {
+    fn save_projectile_start(&mut self, _: Ge3DPoint) -> i32 {
         self.tape.write(Part("projectile_start"))
     }
     fn save_location(&mut self) -> i32 {
         self.tape.write(Part("location"))
     }
-    fn save_angular_velocity(&mut self) -> i32 {
+    fn save_angular_velocity(&mut self, _: GeOrientation) -> i32 {
         self.tape.write(Part("angular_velocity"))
     }
-    fn save_orientation(&mut self) -> i32 {
+    fn save_orientation(&mut self, _: GeOrientation) -> i32 {
         self.tape.write(Part("orientation"))
     }
-    fn save_pair(&mut self) -> i32 {
+    fn save_pair(&mut self, _: U2DPointFloat) -> i32 {
         self.tape.write(Part("pair"))
     }
-    fn save_color(&mut self) -> i32 {
+    fn save_color(&mut self, _: GeColor) -> i32 {
         self.tape.write(Part("color"))
     }
-    fn save_fire_effect(&mut self) -> i32 {
+    fn save_fire_effect(&mut self, _: u32) -> i32 {
         self.tape.write(Part("fire_effect"))
     }
     fn save_path(&mut self) -> i32 {
         self.tape.write(Part("path"))
     }
-    fn save_last_map_position(&mut self) -> i32 {
+    fn save_last_map_position(&mut self, _: Ge3DPoint) -> i32 {
         self.tape.write(Part("last_map_position"))
     }
 }
@@ -108,6 +104,8 @@ fn records() -> (EeUnitsRtsUnitFields, EeUnitsUnitFields, EeUnitsComplexUnitFiel
     };
     let unit = EeUnitsUnitFields { mResourceType: 3, mHitPoints: 25, mResourceAmount: 400, ..Default::default() };
     let cx = EeUnitsComplexUnitFields {
+        mCollisionTile: crate::world::unit_fields::EeUnitsTilePoint { mX: 7, mY: 8 },
+        mInitialContactLocation: Ge3DPoint { x: 1.5, y: 2.5, z: 3.5 },
         mHeight: 2.0,
         mLastHitPoints: 10,
         mFlightTime: 5,
@@ -226,7 +224,8 @@ fn failures_resume_at_the_original_labels() {
     let mut m = fail(4);
     assert_eq!(complex_save_rest(&mut m, &cx, &old), 0);
     assert_eq!(m.tape.log[4], Part("goal_queues"));
-    for n in [1, full.tile_writes[0]] {
+    let tile = full.tape.log.windows(2).position(|w| w == [I32(7), I32(8)]).unwrap() + 1;
+    for n in [1, tile] {
         let mut m = fail(n);
         assert_eq!(complex_save_rest(&mut m, &cx, &old), 0);
         assert_eq!(m.tape.log, full.tape.log);
@@ -242,16 +241,20 @@ fn failures_resume_at_the_original_labels() {
 }
 
 #[test]
-fn arena_save_uses_only_the_requested_depth() {
-    let (rts, unit, complex) = records();
-    let h = crate::world::game_hooks::with_world_mut(|world| {
-        let mut u = Box::new(crate::world::Unit::new(true));
-        u.rts = rts;
-        u.unit = unit;
-        u.complex = complex.clone();
-        world.units_mut().insert(u, false).1
-    });
+fn snapshot_uses_the_original_unit_kind_and_records() {
+    let (mut rts, unit, complex) = records();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.unit = unit;
     for depth in 0..=2 {
+        rts.mObjectKind.mValue = depth;
+        u.rts = rts;
+        u.complex = complex.clone();
+        let snapshot = UnitSnapshot::capture(&u);
+        u.rts.mObjectKind.mValue = 0;
+        u.rts.mUnitID = rts.mUnitID.wrapping_add(1);
+        u.complex.mTurretAngles.clear();
+        u.complex.mInitialContactLocation.x = -7.;
+        u.complex.mCollisionTile.mX = -2;
         let mut expected = Mock::default();
         if depth == 0 {
             assert_eq!(rts_save(&mut expected, &rts, &NOW), 0);
@@ -262,7 +265,30 @@ fn arena_save_uses_only_the_requested_depth() {
             assert_eq!(complex_save_rest(&mut expected, &complex, &NOW), 0);
         }
         let mut file = Mock::default();
-        assert_eq!(save_unit(&mut file, h, depth, &NOW), 0);
+        assert_eq!(snapshot.write(&mut file, &NOW), 0);
         assert_eq!(file.tape.log, expected.tape.log);
     }
+}
+
+#[test]
+fn save_resumes_with_a_fresh_view_after_each_callback_and_overwrites_prior_errors() {
+    let (mut rts, unit, complex) = records();
+    rts.mObjectKind.mValue = 2;
+    let snapshot = UnitSnapshot { rts, unit: Some(unit), complex: Some(complex) };
+    let mut first = Mock::default();
+    let cx = snapshot.complex.as_ref().unwrap();
+    let SaveAction::Goals(3) = SavePhase::Begin(&snapshot).advance(&mut first, &NOW) else {
+        panic!("expected goal queues")
+    };
+    assert!(!first.ids.contains(&SavedId::Herd));
+    let mut after_goals = Mock::default();
+    let SaveAction::Path = SavePhase::AfterGoals(cx, 8).advance(&mut after_goals, &NOW) else {
+        panic!("expected path")
+    };
+    assert_eq!(after_goals.ids, [SavedId::Herd, SavedId::Holder]);
+    assert_eq!(after_goals.tape.log.last(), Some(&Part("fire_effect")));
+    let mut after_path = Mock::default();
+    assert!(matches!(SavePhase::AfterPath(cx, 7).advance(&mut after_path, &NOW), SaveAction::Done(0)));
+    assert_eq!(after_path.tape.log.first(), Some(&Part("unit_variables")));
+    assert!(!after_path.ids.contains(&SavedId::Behavior));
 }

@@ -1,0 +1,255 @@
+//! The live main panel group. Its key is resolved on each access of the group's own state, so an action may replace the
+//! group.
+
+use crate::hud::hud_views;
+use crate::hud::main_form_fields::{with_fields, with_group};
+use crate::hud::main_group::{self, BuildQueue, GroupHost, HotKeyStep, MissingFace, PanelUnit, UnitTraits};
+use crate::hud::main_group_calls;
+use crate::hud::status_button::CommandTarget;
+use crate::iced_ui::hud_model;
+use crate::input::hud_shortcuts::live::Shortcuts;
+use crate::ui_host::game_cpp::{Cpp, Ffi};
+use ee_sim::World;
+
+pub(crate) struct Panel {
+    group: usize,
+    /// The main game form's key.
+    form: usize,
+}
+
+impl main_group_calls::CommandPanel for Panel {
+    fn node_kind(&self, node: usize, sim_world: &ee_sim::World) -> i64 {
+        crate::ui_runtime::uit_direct::sbt_node_kind(node, sim_world)
+    }
+}
+
+impl Panel {
+    /// `None` while the form has no such group.
+    pub(crate) fn of_group(group: usize) -> Option<Self> {
+        with_group(group, |g| g.owner).map(|form| Self { group, form })
+    }
+
+    fn fields<T: Default>(
+        &self,
+        f: impl FnOnce(&mut crate::hud::main_form_fields::EeScreensMainGroupFields) -> T,
+    ) -> T {
+        with_group(self.group, |g| f(&mut g.fields)).unwrap_or_default()
+    }
+}
+
+impl GroupHost for Panel {
+    fn mode(&mut self) -> i32 {
+        self.fields(|r| r.mMode)
+    }
+    fn set_mode(&mut self, mode: i32) {
+        self.fields(|r| r.mMode = mode);
+    }
+    fn hit_points(&mut self) -> i32 {
+        self.fields(|r| r.mHitPoints)
+    }
+    fn set_hit_points(&mut self, hp: i32) {
+        self.fields(|r| r.mHitPoints = hp);
+    }
+    fn shown_id(&mut self) -> u32 {
+        self.fields(|r| r.mUnitID)
+    }
+    fn set_shown_id(&mut self, id: u32) {
+        self.fields(|r| r.mUnitID = id);
+    }
+    fn previous_id(&mut self) -> u32 {
+        self.fields(|r| r.mPreviousID)
+    }
+    fn set_previous_id(&mut self, id: u32) {
+        self.fields(|r| r.mPreviousID = id);
+    }
+    fn reset_status(&mut self) {
+        self.fields(|r| r.mL1C = 0);
+    }
+    fn set_class_value(&mut self, value: i32) {
+        self.fields(|r| r.mL20 = value);
+    }
+    fn has_unit(&mut self) -> bool {
+        self.fields(|r| r.mHasUnit)
+    }
+    fn set_has_unit(&mut self, shown: bool) {
+        self.fields(|r| r.mHasUnit = shown);
+    }
+    fn reset_pending(&mut self) -> bool {
+        self.fields(|r| r.mReset.pending())
+    }
+    fn clear_reset(&mut self) {
+        self.fields(|r| r.mReset.set(false));
+    }
+
+    fn ui_state(&mut self) -> i32 {
+        with_fields(self.form, |fields| fields.mUIState).unwrap_or(0)
+    }
+    fn in_cinematic(&mut self, world: &World) -> bool {
+        hud_views::in_cinematic(world)
+    }
+    fn show_control(&mut self, control: u32, shown: bool) {
+        hud_model::record_visible(control, shown);
+    }
+    fn close_unit_panels(&mut self) {
+        // the behaviors' (9, background 0x97) and the formations' (8, 0x98)
+        for (group, background) in [(9, 0x97), (8, 0x98)] {
+            hud_model::record_group(group, false);
+            hud_model::record_background(background, false);
+        }
+    }
+
+    fn selected_count(&mut self, world: &World) -> usize {
+        hud_views::icon_count(world)
+    }
+    fn selected(&mut self, index: usize, world: &World) -> Option<PanelUnit> {
+        PanelUnit::from_handle(hud_views::selected_icon(index, world).0 as usize)
+    }
+    fn viewed_unit(&mut self, world: &World) -> Option<PanelUnit> {
+        hud_views::viewed_unit(world)
+    }
+    fn world_unit(&mut self, id: u32, world: &World) -> Option<PanelUnit> {
+        PanelUnit::from_handle(Ffi.mg_world_unit(id, world))
+    }
+    fn player_unit(&mut self, id: u32, world: &World) -> Option<PanelUnit> {
+        hud_views::player_unit(id, world)
+    }
+
+    fn unit_hit_points(&mut self, unit: PanelUnit, world: &World) -> i32 {
+        unit.hit_points(world)
+    }
+    fn unit_id(&mut self, unit: PanelUnit, world: &World) -> u32 {
+        unit.id(world)
+    }
+    fn unit_traits(&mut self, unit: PanelUnit, world: &World) -> UnitTraits {
+        unit.traits(world)
+    }
+    fn unit_class_value(&mut self, unit: PanelUnit, world: &World) -> i32 {
+        unit.class_value(world)
+    }
+    fn on_map_and_local(&mut self, unit: PanelUnit, world: &World) -> bool {
+        unit.on_map_and_local(world)
+    }
+    fn is_airport(&mut self, unit: PanelUnit, world: &World) -> bool {
+        unit.is_airport(world)
+    }
+    fn is_local(&mut self, unit: PanelUnit, world: &World) -> bool {
+        unit.is_local(world)
+    }
+    fn is_worker(&mut self, unit: PanelUnit, world: &World) -> bool {
+        unit.is_worker(world)
+    }
+    fn behavior(&mut self, unit: PanelUnit, world: &World) -> Option<main_group::Behavior> {
+        main_group_calls::behavior(&mut Ffi, unit, world)
+    }
+    fn class_command(&mut self, unit: PanelUnit, index: usize, world: &World) -> u32 {
+        unit.class_command(index, world)
+    }
+    fn before_ww2(&mut self, unit: PanelUnit, world: &World) -> bool {
+        unit.before_ww2(world)
+    }
+    fn goal_time_left(&mut self, unit: PanelUnit, queue: u32, world: &World) -> u32 {
+        Ffi.mg_time_left(unit.handle(), queue.into(), world) as u32
+    }
+    fn queue_len(&mut self, unit: PanelUnit, queue: BuildQueue, world: &World) -> u32 {
+        match queue {
+            BuildQueue::Production => unit.production_len(world),
+            BuildQueue::Citizen => Ffi.mg_queue_size(unit.handle(), world) as u32,
+        }
+    }
+    fn queued_technology(&mut self, unit: PanelUnit, queue: BuildQueue, index: u32, world: &World) -> i32 {
+        match queue {
+            BuildQueue::Production => unit.production_technology(index as usize, world),
+            BuildQueue::Citizen => Ffi.mg_queue_key(unit.handle(), index, world) as i32,
+        }
+    }
+    fn cloak(&mut self, unit: PanelUnit, on: bool, world: &mut World) {
+        if on {
+            Ffi.mg_add_cloak(unit.handle(), world);
+        } else {
+            Ffi.mg_remove_cloak(unit.handle(), world);
+        }
+    }
+    fn formation(&mut self, world: &World) -> i32 {
+        Ffi.mg_formation_type(world) as i32
+    }
+
+    fn hide_status_box(&mut self, world: &World) {
+        Ffi.mg_box_hide(self.group, world);
+    }
+    // Open verifies the database slots. The HUD binds these through its status box writers.
+    fn bind_box_control(&mut self, _index: usize, control: u32) {
+        debug_assert!(hud_model::owns_control(control));
+    }
+    fn bind_box_icon(&mut self, index: u32) {
+        debug_assert!(hud_model::owns_control(crate::iced_ui::hud::CTL_UPGRADE_FIRST + index));
+    }
+    fn fill_status_box(&mut self, unit: Option<PanelUnit>, world: &World) {
+        Ffi.mg_box_fill(self.group, unit.map_or(0, PanelUnit::handle), world);
+    }
+    fn refresh_status_box(&mut self, unit: PanelUnit, world: &World) {
+        Ffi.mg_box_refresh(self.group, unit.handle(), world);
+    }
+    fn update_box_queue(&mut self, unit: PanelUnit, world: &World) {
+        Ffi.mg_box_queued(self.group, unit.handle(), world);
+    }
+    fn update_icon_bar(&mut self, world: &mut World) {
+        Ffi.hud_icon_bar_update(world);
+    }
+
+    fn show_commands(&mut self, unit: Option<PanelUnit>, world: &mut World) {
+        main_group_calls::show_commands(&mut Ffi, self.group, unit, self, world);
+    }
+    fn button_exists(&mut self, button: u32) -> bool {
+        Ffi.mg_button_object(button) != 0
+    }
+    fn set_command(&mut self, control: u32, button: u32) {
+        hud_model::bind_command(control, CommandTarget::Button(button));
+    }
+    fn copy_face(&mut self, control: u32, source: u32) {
+        hud_model::copy_command_sprites(control, source);
+    }
+    fn missing_face(&mut self, face: MissingFace) {
+        // the failed checks' source lines
+        Ffi.mg_verify(match face {
+            MissingFace::Behavior => 415,
+            MissingFace::Formation => 462,
+        });
+    }
+    fn remove_command_hot_keys(&mut self) {
+        Shortcuts::for_owner(self.form).clear(2);
+    }
+    fn has_hot_key(&mut self, button: u32) -> bool {
+        Ffi.mg_object_has_hot_key(button)
+    }
+    fn hot_key(&mut self, button: u32, step: HotKeyStep, control: u32) {
+        if let Some(key) = Ffi.mg_object_hot_key(button) {
+            main_group_calls::hot_key(&mut Ffi, self.group, key, control as usize, step);
+        }
+    }
+    fn show_timer(&mut self, control: u32, time: u32, world: &World) {
+        main_group_calls::show_timer(&mut Ffi, self.group, control, time, world);
+    }
+
+    fn reset_queued(&mut self, control: u32) {
+        hud_model::reset_queued(control);
+    }
+    fn add_queued(&mut self, control: u32, count: i32) {
+        hud_model::add_queued(control, count);
+    }
+    fn research_technology(&mut self, control: u32) -> Option<i32> {
+        hud_model::research_technology(control)
+    }
+}
+
+/// The group's selected unit, `None` without a group.
+pub(crate) fn selected_unit(group: usize, world: &World) -> Option<PanelUnit> {
+    main_group::selected_unit(&mut Panel::of_group(group)?, world)
+}
+
+/// A network message refreshes the shown unit and its buttons together.
+pub(crate) fn show_selected_commands(group: usize, world: &mut World) {
+    if let Some(mut panel) = Panel::of_group(group) {
+        let unit = main_group::selected_unit(&mut panel, world);
+        panel.show_commands(unit, world);
+    }
+}

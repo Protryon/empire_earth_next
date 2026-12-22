@@ -15,36 +15,26 @@ use ee_base::random::float_to_long;
 
 use super::fields::EeCpFields;
 
-/// One record of the behaviour table (`EECPBehavior`, ee/EECPBehavior.h: 56 bytes).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeCpBehavior {
-    pub unused1: i32,
-    /// the slot (records with index <= 0 are skipped)
-    pub index: i32,
-    pub i1_min: i32,
-    pub i1_max: i32,
-    /// `mIntValue1`
-    pub i1: i32,
-    pub i2_min: i32,
-    pub i2_max: i32,
-    /// `mIntValue2`
-    pub i2: i32,
-    pub unused2: i32,
-    pub float_min: i32,
-    pub float_max: i32,
-    pub float_scale: i32,
-    /// `mFloatValue`
-    pub fv: f32,
-    pub settable: bool,
-}
+pub use ee_data::tables::{EeDataCpBehavior as EeCpBehavior, EE_DATA_CP_BEHAVIORS as EE_CP_BEHAVIORS};
 
-/// The table's records (`gCPBehaviors[129]`).
-pub const EE_CP_BEHAVIORS: usize = 129;
+/// `EEDifficultyAILevel`: the computer players' level (0 easy .. 2 hard) of a difficulty, an index into
+/// gameoptions.yaml `difficulties` (the game's, or port: a computer seat's own); past the list, the difficulty itself.
+pub fn ai_level(rules: &ee_data::rules::Rules, difficulty: u32) -> i32 {
+    rules.game_options.difficulties.get(difficulty as usize).map_or(difficulty as i32, |d| d.ai_level as i32)
+}
 
 /// `Init`'s values into `p`: `difficulty` is the lobby's AI level, `cheat_cost` whether the cost cheat is on;
 /// `table` is the behaviour table's [`EE_CP_BEHAVIORS`] records.
 pub fn init(p: &mut EeCpFields, table: &[EeCpBehavior], difficulty: i32, player_id: u32, cheat_cost: bool) {
-    let b = |k: usize| table[k];
+    struct Values {
+        i1: i32,
+        i2: i32,
+        fv: f32,
+    }
+    let b = |k: usize| {
+        let row = &table[k];
+        Values { i1: row.mIntValue1, i2: row.mIntValue2, fv: row.mFloatValue }
+    };
     *p = EeCpFields::default();
     p.mDifficulty = difficulty as u32; // EEDifficultyAILevel(the lobby's difficulty): gameoptions.yaml ai_level
     p.mLBD4 = 0;

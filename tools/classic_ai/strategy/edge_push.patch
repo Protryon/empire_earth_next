@@ -1,0 +1,64 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4260,4 +4260,36 @@
+ end
+
++-- Trial: Classic takes a town from its edge. Price the two strongest
++-- buildings (one target and one covering tower) and all known soldiers
++-- against the group that would actually leave. Preserve the home guard.
++local function edge_push(view, a, ids, soldiers, towers, o)
++    if view.epoch < 3 or #view.enemies ~= 1 or view.threat_strength ~= 0 or G.role(a, "raid") then
++        return
++    end
++    local n = math.min(o.max, #ids - math.max(12, #ids // 4))
++    if n < o.min then return end
++    for _, id in ipairs(ai.keys(a.hits)) do
++        if view.time - a.hits[id].t <= 30000 then return end
++    end
++    local first, second = 0, 0
++    for _, tower in ipairs(towers) do
++        local value = foe_strength({tower}, o.tower_k)
++        if value > first then
++            first, second = value, first
++        elseif value > second then
++            second = value
++        end
++    end
++    local s = ai.get(ids, {"hp", "attack"})
++    local force = 0
++    for i = 1, n do
++        force = force + (s.hp[i] or 0) * (s.attack[i] or 0)
++    end
++    if force * 100 >= (soldiers + first + second) * o.ratio then
++        print(string.format("classic_lua trial.edge n=%d force=%d soldiers=%d towers=%d", n, force, soldiers, first+second))
++        return n
++    end
++end
++
+ local function push_step(view, memory)
+     local a = army(memory)
+@@ -4368,6 +4400,8 @@
+             a.cit_seen[e.player], view.epoch, e.epoch or 0, ahead and " ahead" or ""))
+     end
++    local edge
+     if not ahead then
+-        return
++        edge = edge_push(view, a, ids, army_foe, towers, o)
++        if not edge then return end
+     end
+     a.push_hold = true
+@@ -4376,5 +4410,5 @@
+     end
+     local keep = math.max(o.keep_min, #ids * o.keep_pct // 100)
+-    local n = math.min(o.max, #ids - keep)
++    local n = edge or math.min(o.max, #ids - keep)
+     if n < o.min then
+         return
+@@ -4387,5 +4421,6 @@
+                      home_x = view.town_x, home_y = view.town_y})
+     G.add(a, g, take)
+-    g.cover_max = o.cover_max
++    g.cover_max = edge and 1 or o.cover_max
++    if edge then g.place_t = view.time + 90000 end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     local cols = ai.get(take, {"hp", "attack"})

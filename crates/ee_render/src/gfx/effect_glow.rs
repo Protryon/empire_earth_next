@@ -8,6 +8,7 @@
 //! at shutdown, but never drew it. A tag name's field that does not scan leaves the value at 0 (the colour's at the
 //! previous spot's: the original read an uninitialised local or the spot array's garbage).
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::{DrawList, SpriteKind};
@@ -17,7 +18,7 @@ use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 
 /// `kEffect2DLightGlow`.
-pub const EE_GFX_EFFECT_KIND_LIGHT_GLOW: i32 = 0xd;
+pub const EE_GFX_EFFECT_KIND_LIGHT_GLOW: EffectKind = EffectKind(0xd);
 /// `GEColor()`.
 const WHITE: EeGfxColor = EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 };
 
@@ -45,10 +46,10 @@ pub struct EeGfxGlowSpots {
 }
 
 /// The light glow's state.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectGlow {
     /// the spots (made by the set-up; owned by the record)
-    pub spots: *mut EeGfxGlowSpots,
+    pub spots: Option<Box<EeGfxGlowSpots>>,
     /// `mAge` (ms; saved) and the queue's fade-in `mDrawAge` (0..1)
     pub age: f32,
     pub draw_age: f32,
@@ -58,7 +59,7 @@ pub struct EeGfxEffectGlow {
 
 impl Default for EeGfxEffectGlow {
     fn default() -> EeGfxEffectGlow {
-        EeGfxEffectGlow { spots: std::ptr::null_mut(), age: 0.0, draw_age: 0.0, hidden: false }
+        EeGfxEffectGlow { spots: None, age: 0.0, draw_age: 0.0, hidden: false }
     }
 }
 
@@ -83,6 +84,7 @@ pub struct EeGfxGlowPlace {
 /// The visible terrain's bottom-left tile and size, and the unit's tile.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeGfxGlowArea {
+    pub rows: u32,
     pub x: u32,
     pub y: u32,
     pub width: u32,
@@ -95,14 +97,8 @@ pub struct EeGfxGlowArea {
 ///
 /// # Safety
 /// `r` is a live record; the reference does not live across a host call.
-fn spots<'a>(r: &mut EeGfxEffectRecord) -> &'a mut Vec<EeGfxGlowSpot> {
-    // SAFETY: the function's contract; the list is the record's own Box, freed with it
-    unsafe {
-        if r.glow.spots.is_null() {
-            r.glow.spots = Box::into_raw(Box::default());
-        }
-        &mut (*r.glow.spots).list
-    }
+fn spots(r: &mut EeGfxEffectRecord) -> &mut Vec<EeGfxGlowSpot> {
+    &mut r.glow.spots.get_or_insert_with(Box::default).list
 }
 
 /// `UString::Find("_", start)`: the position, or the length when there is none.
@@ -257,13 +253,13 @@ pub fn glow<H: Effect2DHost>(
                 *spots(r) = made;
                 r.position = u.position;
             }
-            h.move_to_point(r.position);
+            h.move_to_position(r);
             r.bounding_radius = g.size;
             res
         }
         // 0xe1f89: 9 while hidden; else the fade-in and the spots for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let mut res = h.base_queue();
+            let mut res = h.base_queue(r);
             if res == 0 {
                 if r.glow.hidden {
                     res = 9;
@@ -306,7 +302,7 @@ pub fn glow<H: Effect2DHost>(
             let (left, top) = ((a.x as i32).wrapping_sub(2), (a.y as i32).wrapping_sub(2));
             let right = (a.width as i32).wrapping_add(a.x as i32).wrapping_add(2);
             let bottom = (a.height as i32).wrapping_add(a.y as i32).wrapping_add(2);
-            if h.glow_rows() != 0 && a.tile_x >= left && a.tile_x <= right && a.tile_y >= top && a.tile_y <= bottom {
+            if a.rows != 0 && a.tile_x >= left && a.tile_x <= right && a.tile_y >= top && a.tile_y <= bottom {
                 {
                     r.glow.hidden = false;
                     place(r, g, h);
@@ -329,7 +325,7 @@ fn place<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &
     let p = h.glow_place();
     // SAFETY (every access below): the function's contract; no reference to the record lives across a host call
     r.position = p.position;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
     let age = {
         r.glow.age += g.tick_time;
         r.glow.age

@@ -1,0 +1,72 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4024,6 +4024,55 @@
+ -- it died out
+ local POOL_MS, POOL_MAX = 5000, 40   -- (at most POOL_MAX in the pool: a 100-unit defence group's targeting passed the
+                                      -- step's instruction budget; the rest stay the engine's)
++-- Let a forming raid cover an outpost from the town side for a while.
++-- Keep the original town as the fallback and keep the attack schedule.
++local function stage_pool(view, memory, g, radius)
++    if view.epoch < 2 or memory.t.deathmatch or g.task ~= "defend" or #g.units < 8
++        or view.threat_strength > 0 or radius < GUARD_RADIUS * 2 then return end
++    local fled = memory.militia and memory.militia.home_evacuation
++    if fled and view.time - fled < M.RAID.gap_ms then return end
++    local tx, ty = view.town_x, view.town_y
++    local best, score
++    for _, drop in ipairs(R.drops(false)) do
++        local dist = d2(tx, ty, drop.x, drop.y)
++        -- A worker within the town patrol's radius is already covered.
++        if drop.built and dist >= 14 * 14 and dist <= 26 * 26 and ai.reach(tx, ty, drop.x, drop.y)
++            and not R.danger_at(memory, drop.x, drop.y) then
++            local covered = false
++            for _, id in ipairs(ai.units{category = "building", built = true, near = {drop.x, drop.y, 7}}) do
++                local tower = R.unit(id)
++                if tower and tower.type:find("tower") and (tower.attack or 0) > 0 then
++                    covered = true
++                    break
++                end
++            end
++            if covered then
++                local workers = 0
++                for _, id in ipairs(ai.units{category = "citizen", near = {drop.x, drop.y, 6}, limit = 15}) do
++                    local u = R.unit(id)
++                    if u and not u.inside and u.action == "gather" then workers = workers + 1 end
++                end
++                local weight = workers + (g.post == drop.id and 2 or 0)
++                if workers >= 4 and (not score or weight > score) then
++                    local x, y = (tx + drop.x) // 2, (ty + drop.y) // 2
++                    local tile = ai.tile(x, y)
++                    if tile and (tile.continent or 0) ~= 0 and ai.reach(tx, ty, x, y) and not R.danger_at(memory, x, y)
++                        and #ai.seen{enemy = true, armed = true, near = {drop.x, drop.y, 12}, limit = 1} == 0 then
++                        best, score = {id = drop.id, workers = workers, x = x, y = y}, weight
++                    end
++                end
++            end
++        end
++    end
++    if best then
++        g.x, g.y = best.x, best.y
++        -- Avoid drawing the army farther out than the ordinary patrols.
++        g.radius = math.max(GUARD_RADIUS, radius - 14)
++        return best
++    end
++end
++
++
+ local function pool_step(view, memory)
+     local a = army(memory)
+     if not TAC.opts.pool or view.town_x < 0 or view.time - (a.pool_t or 0) < POOL_MS then
+@@ -4060,6 +4109,13 @@
+         end
+         if #take > 0 then
+             G.add(a, g, take)
++        end
++        local post = stage_pool(view, memory, g, r)
++        local id = post and post.id
++        if id ~= g.post then
++            print(string.format("G.stage site=%d workers=%d units=%d x=%d y=%d", id or 0,
++                post and post.workers or 0, #g.units, g.x, g.y))
++            g.post, g.way_t = id, 0
+         end
+     end
+ end

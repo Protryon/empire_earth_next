@@ -1,6 +1,6 @@
-//! The edict vote the world holds (`EEWorld::mVoting`, was EEVoting.cpp: moved whole in the game's leaves round 1).
-//! A proposal opens a vote unless one is pending (`EEMEdictProposal`, the edict message). Nothing reads the vote's
-//! other fields yet; they keep the original's places and names.
+//! A pending proposal belongs to one simulation world. Only a subsequent
+//! proposal reads this record, to check whether voting is already open.
+//! Server vote tallying and broadcasts are separate in netmsg::session.
 
 #![allow(non_snake_case)]
 

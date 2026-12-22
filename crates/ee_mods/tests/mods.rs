@@ -1,0 +1,350 @@
+//! Small mods over the game's own tables (data/db): the format's rules, and what the merged tables hold after.
+//! docs/MODS.md describes the format.
+
+use ee_data::content::Content;
+use ee_data::spec::table;
+use ee_mods::{load, strings, Loaded, Options, Source};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+
+fn game_data() -> Source {
+    let db = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data/db");
+    Rc::new(move |name| ["yaml", "csv"].iter().find_map(|ext| fs::read(db.join(format!("{name}.{ext}"))).ok()))
+}
+
+/// A Mods folder of its own for each test: each mod's folder, the lines of its mod.ini and its main.lua.
+fn mods_folder(test: &str, mods: &[(&str, &str, &str)]) -> PathBuf {
+    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join("mods").join(test);
+    let _ = fs::remove_dir_all(&root);
+    for (folder, ini, lua) in mods {
+        fs::create_dir_all(root.join(folder)).unwrap();
+        fs::write(root.join(folder).join("mod.ini"), format!("[Mod]\nid={folder}\nversion=1\nDefaultOn=1\n{ini}\n"))
+            .unwrap();
+        fs::write(root.join(folder).join("main.lua"), lua).unwrap();
+    }
+    root
+}
+
+fn options(mods: PathBuf) -> Options {
+    Options {
+        mods,
+        order: Vec::new(),
+        language: strings::ENGLISH,
+        game_text: Rc::new(|_| None),
+        media: None,
+        skip_unsupported: false,
+    }
+}
+
+fn run(mods: PathBuf) -> Loaded {
+    load(&game_data(), &options(mods)).unwrap()
+}
+
+/// Runs one mod that must run.
+fn run_one(test: &str, lua: &str) -> Loaded {
+    let loaded = run(mods_folder(test, &[("one", "", lua)]));
+    assert!(loaded.running.len() == 1 && loaded.left_out.is_empty(), "{:?}", loaded.log);
+    loaded
+}
+
+fn text(loaded: &Loaded, name: &str) -> String {
+    String::from_utf8(loaded.texts[name].clone()).unwrap()
+}
+
+/// The merged tables compile.
+fn compiles(loaded: &Loaded) {
+    let source = loaded.source(&game_data());
+    let mut content = Content::new(Box::new(move |name| source(name)));
+    for name in loaded.texts.keys().filter(|n| **n != "epochs") {
+        if let Err(e) = content.compile(table(name)) {
+            panic!("{name}: {}", String::from_utf8_lossy(&e.text));
+        }
+    }
+}
+
+#[test]
+fn no_mod_changes_nothing() {
+    let loaded = run(mods_folder("none", &[]));
+    assert!(loaded.texts.is_empty() && loaded.strings.is_empty() && loaded.running.is_empty());
+    // a script that only looks changes nothing either
+    let loaded = run_one("looks", "for u in unit:rows() do if u.epoch then local n = u.epoch:name() end end");
+    assert!(loaded.texts.is_empty());
+}
+
+#[test]
+fn things_are_made_changed_and_linked() {
+    let loaded = run_one(
+        "things",
+        r#"
+        local count = unit:count()
+        ee.text("test_tank_name", "Test Tank")
+        local tank = unit "Test Tank" {
+            based_on = "s08 Imperial Battleship", stats_of = "s09 Royal Battleship",
+            hit_points = 1234, epoch = ee.epochs.bronze,
+        }
+        assert(tank.mName == "Test Tank" and tank:index() == count and unit:count() == count + 1)
+        assert(tank.hit_points == 1234 and tank.range == unit("s09 Royal Battleship").range)
+        assert(tank.epoch:name() == "bronze" and unit:find("Test Tank"):index() == count)
+        assert(unit:find("No Such Thing") == nil)
+        tank.epoch = nil
+        assert(tank.epoch == nil)
+        tank.epoch = ee.epochs.dark
+
+        local tech = technology "Test Research" {
+            based_on = "Gas Lamp", name_id = "test_tank_name", epoch = ee.epochs.dark,
+            prerequisites = { "Gas Lamp" }, obsolete = ee.epochs.nano,
+        }
+        assert(tech.epoch:name() == "dark" and tech.obsolete:name() == "nano" and tech.name_id == "test_tank_name")
+        assert(#tech.prerequisites == 1 and tech.prerequisites[1] == technology("Gas Lamp").id)
+        assert(tech.id ~= technology("Gas Lamp").id)
+        tech.obsolete = ee.epochs.renaissance
+        assert(tech.obsolete:name() == "renaissance")
+        ee.log("done", 1, true)
+        "#,
+    );
+    assert!(loaded.log.contains(&"one: done\t1\ttrue".to_string()), "{:?}", loaded.log);
+    compiles(&loaded);
+    let objects = text(&loaded, "dbobjects");
+    assert!(objects.lines().any(|l| l.contains(",test_tank,") && l.contains("Test Tank")));
+    assert!(text(&loaded, "dbtechtree").lines().any(|l| l.contains(",test_research,")));
+    let made = loaded.strings.iter().find(|s| s.key == "test_tank_name").unwrap();
+    assert!(made.is_new && made.text == "Test Tank");
+}
+
+/// The epochs of the merged epochs.yaml, in order.
+fn epochs(loaded: &Loaded) -> Vec<String> {
+    let doc = text(loaded, "epochs");
+    doc.lines().filter_map(|l| l.strip_prefix("  - id: ")).map(str::to_string).collect()
+}
+
+#[test]
+fn an_epoch_goes_anywhere_in_the_order_and_everything_follows() {
+    let loaded = run_one(
+        "epochs",
+        r#"
+        local E = ee.epochs
+        local first = E.add("dawn", "Dawn", { before = E.paleo })
+        local mid = E.add("tin", "Tin Age", { after = E.bronze })
+        assert(first.next:name() == "paleo" and E.bronze.next:name() == "tin" and mid.next:name() == "dark")
+        assert(mid.title == "Tin Age" and mid:name() == "tin" and mid.id == nil)
+        E.middle:after(E.renaissance)
+        assert(E.renaissance.next:name() == "middle")
+        unit("s08 Imperial Battleship").epoch = mid
+        unit("s08 Imperial Battleship").hit_points = 7
+        "#,
+    );
+    compiles(&loaded);
+    let order = epochs(&loaded);
+    let place = |id: &str| order.iter().position(|e| e == id).unwrap_or_else(|| panic!("{id} in {order:?}"));
+    assert_eq!(place("dawn"), 0);
+    assert_eq!(place("tin"), place("bronze_age") + 1);
+    assert_eq!(place("middle_ages"), place("renaissance") + 1);
+    // a unit of the Middle Ages is still one, by the epoch's new number
+    let units = |t: &str| -> Vec<String> {
+        let mut lines = t.lines().skip_while(|l| l.starts_with('#'));
+        let header: Vec<&str> = lines.next().unwrap().split(',').collect();
+        let at = |name: &str| header.iter().position(|h| *h == name).unwrap();
+        let (id, epoch) = (at("id"), at("mEpoch"));
+        let cells = lines.map(|l| l.split(',').map(str::to_string).collect::<Vec<_>>());
+        cells.map(|c| format!("{} {}", c[id], c[epoch])).collect()
+    };
+    let before = units(&String::from_utf8(game_data()("dbobjects").unwrap()).unwrap());
+    let after = units(&text(&loaded, "dbobjects"));
+    let mut compared = 0;
+    for line in &before {
+        let (id, epoch) = line.split_once(' ').unwrap();
+        if id.is_empty() {
+            continue;
+        }
+        let now = after.iter().find_map(|l| l.strip_prefix(&format!("{id} "))).unwrap();
+        let wanted = if id == "s08_imperial_battleship" { "tin" } else { epoch };
+        // (an empty cell is 0, as `none` is)
+        let now = if now.is_empty() { "none" } else { now };
+        assert_eq!(now, wanted, "{id}");
+        compared += 1;
+    }
+    assert!(compared > 100, "{compared}");
+}
+
+#[test]
+fn a_run_gives_the_same_bytes_every_time() {
+    let lua = r#"
+        ee.epochs.add("tin", "Tin Age", { after = ee.epochs.bronze })
+        local t = {}
+        for u in unit:rows() do t[u.mName] = u:index() end
+        for name, at in pairs(t) do if at % 97 == 3 and name ~= "" then unit(name).hit_points = 50 + at end end
+    "#;
+    let (a, b) = (run_one("same_a", lua), run_one("same_b", lua));
+    assert!(!a.texts.is_empty() && a.texts == b.texts);
+}
+
+/// Each script stops with its error, named by file and line, and leaves nothing behind.
+#[test]
+fn mistakes_are_told_and_undone() {
+    let cases = [
+        (
+            "no_field",
+            r#"unit("s08 Imperial Battleship").hitpoint = 3"#,
+            r#"unit "s08 Imperial Battleship" has no field hitpoint"#,
+        ),
+        ("no_thing", r#"unit("Battelship").hit_points = 3"#, r#"there is no unit "Battelship""#),
+        ("no_global", r#"unti "s08 Imperial Battleship" { hit_points = 3 }"#, "unti: there is no such name"),
+        ("no_source", r#"unit "New" { hit_points = 3 }"#, "there is no unit of that name (a new one says based_on"),
+        ("wrong_source", r#"unit "New" { based_on = "Nothing" }"#, "there is no unit of that name"),
+        ("is_there", r#"unit "s08 Imperial Battleship" { based_on = "s08 Imperial Battleship" }"#, "is there already"),
+        ("two_names", r#"unit "s08 Imperial Battleship" { hit_points = 3, mHitPoints = 4 }"#, "are one field"),
+        ("list_entry", r#"unit "s08 Imperial Battleship" { 3 }"#, "a block's entries are name = value"),
+        ("epoch_number", r#"unit("s08 Imperial Battleship").epoch = 3"#, "an epoch is given as itself"),
+        ("no_epoch", "ee.epochs.tin:remove()", "there is no epoch tin"),
+        ("no_string", r#"technology("Gas Lamp").name_id = "no_such_key""#, "there is no string \"no_such_key\""),
+        ("removed_epoch", "ee.epochs.dark:remove()", "cannot leave an epoch out yet"),
+        ("text", r#"unit("s08 Imperial Battleship").hit_points = "many""#, "hit_points"),
+        ("event", "ee.on('tick', print)", "ee.on: this game does not have it yet"),
+        ("no_member", "ee.txet('a', 'b')", "there is no ee.txet"),
+        ("files", "io.open('x')", "io: there is no such name"),
+        ("loads", "load('x = 1')", "load: there is no such name"),
+        ("random", "local x = math.random(3)", "random"),
+        ("endless", "while true do end", "do not end"),
+        ("endless_caught", "while true do pcall(function() while true do end end) end", "do not end"),
+        ("no_file", "ee.include('other.lua')", "the mod has no file"),
+        ("outside", "ee.include('../fine/main.lua')", "the mod has no file"),
+    ];
+    let broken: Vec<(String, String)> = cases
+        .iter()
+        .map(|(n, lua, _)| (n.to_string(), format!("unit('s08 Imperial Battleship').hit_points = 1\n{lua}")))
+        .collect();
+    let mut mods: Vec<(&str, &str, &str)> = broken.iter().map(|(n, lua)| (n.as_str(), "", lua.as_str())).collect();
+    mods.push((
+        "fine",
+        "",
+        "unit('s08 Imperial Battleship').hit_points = unit('s08 Imperial Battleship').hit_points + 1",
+    ));
+    mods.push(("needs", "requires=no_field", "unit('s08 Imperial Battleship').hit_points = 9"));
+    let loaded = run(mods_folder("mistakes", &mods));
+    for (name, _, want) in cases {
+        let why = loaded.left_out.iter().find(|(m, _)| m.folder == name).map(|(_, why)| why);
+        let why = why.unwrap_or_else(|| panic!("{name} ran"));
+        assert!(why.contains(want), "{name}: {why}");
+        // (the epochs' order is looked at when the scripts have run, and a stop has no line)
+        let no_line = ["removed_epoch", "endless", "endless_caught"].contains(&name);
+        assert!(no_line || why.contains(&format!("{name}/main.lua:2:")), "{name}: {why}");
+    }
+    let needs = &loaded.left_out.iter().find(|(m, _)| m.folder == "needs").unwrap().1;
+    assert!(needs.contains("no_field"), "{needs}");
+    assert_eq!(loaded.running.iter().map(|m| &m.info.folder[..]).collect::<Vec<_>>(), ["fine"]);
+    let alone = run(mods_folder("fine_alone", &[mods[cases.len()]]));
+    assert!(!alone.texts.is_empty() && loaded.texts == alone.texts, "what a failed mod did is gone");
+}
+
+#[test]
+fn a_cosmetic_mod_changes_no_table() {
+    let mods = [
+        ("tables", "Kind=cosmetic", "unit('s08 Imperial Battleship').hit_points = 1"),
+        ("texts", "Kind=cosmetic", "ee.text('test_key', 'Text')"),
+    ];
+    let loaded = run(mods_folder("cosmetic", &mods));
+    assert!(loaded.left_out[0].1.contains("cosmetic mod and changes the table dbobjects"), "{:?}", loaded.left_out);
+    assert_eq!((loaded.running.len(), loaded.strings.len(), loaded.texts.len()), (1, 1, 0));
+}
+
+/// A 1 x 1 picture of one colour.
+fn targa(blue: u8) -> Vec<u8> {
+    vec![0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, blue, 0, 0]
+}
+
+#[test]
+fn a_mods_media_are_imported_once_and_again_when_they_change() {
+    let mods = mods_folder("media", &[("one", "", "ee.mod.use('Extra')"), ("two", "", "")]);
+    let put = |name: &str, data: &[u8]| {
+        let file = mods.join("one").join(name);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, data).unwrap();
+    };
+    put("data/Textures/Bear.TGA", &targa(1));
+    put("data/Textures/bear.sst", b"the .tga goes first");
+    put("data/Sounds/growl.wav", b"sound");
+    put("data/Sounds/notes.txt", b"not for the game");
+    put("Extra/Data/Sounds/Growl.wav", b"louder");
+    let run = || {
+        let mut options = options(mods.clone());
+        options.media = Some(mods.join(".imported"));
+        load(&game_data(), &options).unwrap()
+    };
+    let loaded = run();
+    assert!(loaded.left_out.is_empty(), "{:?}", loaded.log);
+    assert!(loaded.log.iter().any(|l| l == "one: Data/sounds/notes.txt: not a file the game reads"));
+    assert!(loaded.running[1].media.is_none());
+    let media = loaded.running[0].media.clone().unwrap();
+    assert_eq!(media.files.keys().collect::<Vec<_>>(), ["sounds/growl.wav", "textures/bear.tga"]);
+    assert_eq!(fs::read(media.folder.join("sounds/growl.wav")).unwrap(), b"louder");
+    let picture = media.folder.join("textures/bear.png");
+    assert!(fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
+    assert_eq!(fs::read(media.folder.join("textures/bear@1.png")).unwrap(), b"");
+
+    // nothing has changed: what is there stays; then one file does
+    fs::write(&picture, b"mine").unwrap();
+    assert_eq!(run().running[0].media.as_ref(), Some(&media));
+    assert_eq!(fs::read(&picture).unwrap(), b"mine");
+    put("data/Textures/bear.tga", &targa(2));
+    put("data/Textures/Bear.TGA", &targa(2));
+    assert_ne!(run().running[0].media.as_ref().unwrap().files, media.files);
+    assert!(fs::read(&picture).unwrap().starts_with(b"\x89PNG"));
+
+    // a glTF goes before a .cem of the same name, and comes in with its buffer; a new buffer is a new model
+    let gltf = |z: f32| {
+        put("data/Models/bear.cem", b"for the other game");
+        let points = [0.0, 0.0, z, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0].map(f32::to_le_bytes);
+        put("data/Models/Bear.bin", &[points.as_flattened(), &[0, 1, 2]].concat());
+        put(
+            "data/Models/bear.gltf",
+            br#"{"asset":{"version":"2.0"},"nodes":[{"name":"bear","mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                {"bufferView":1,"componentType":5121,"count":3,"type":"SCALAR"}],
+            "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":3}],
+            "buffers":[{"byteLength":39,"uri":"bear.bin"}]}"#,
+        );
+        let loaded = run();
+        assert!(loaded.left_out.is_empty(), "{:?}", loaded.left_out);
+        let media = loaded.running[0].media.clone().unwrap();
+        assert!(media.files.contains_key("models/bear.gltf") && !media.files.contains_key("models/bear.cem"));
+        (media.files, fs::read(media.folder.join("models/bear.glb")).unwrap())
+    };
+    let (one, other) = (gltf(1.0), gltf(2.0));
+    assert!(one.0 != other.0 && one.1 != other.1);
+    fs::remove_file(mods.join("one/data/Models/Bear.bin")).unwrap();
+    assert!(run().left_out[0].1.ends_with("bear.gltf: buffer \"bear.bin\" not found"), "{:?}", run().left_out);
+    fs::remove_file(mods.join("one/data/Models/bear.gltf")).unwrap();
+
+    // a file that cannot be read and a folder the game does not know stop the mod
+    put("data/Models/bear.cem", b"no model");
+    assert!(run().left_out[0].1.ends_with("bear.cem: not a .cem model"), "{:?}", run().left_out);
+    fs::remove_file(mods.join("one/data/Models/bear.cem")).unwrap();
+    put("data/Textures/lion.png", b"no picture");
+    assert!(run().left_out[0].1.ends_with("lion.png: not a PNG file"), "{:?}", run().left_out);
+    fs::remove_file(mods.join("one/data/Textures/lion.png")).unwrap();
+    put("data/Thumbs.db", b"");
+    assert!(run().left_out.is_empty());
+    put("data/db/dbobjects.dat", b"");
+    assert_eq!(run().left_out[0].1, "its Data/db: this game does not read that from a mod yet");
+}
+
+#[test]
+fn a_mod_sees_the_mods_before_it_and_its_settings() {
+    let mods = [
+        ("base", "", "unit('s08 Imperial Battleship').hit_points = 500"),
+        (
+            "more",
+            "requires=base",
+            "assert(ee.mods.active('base') and ee.mods.active('unearthed.aoc') and not ee.mods.active('none'))
+             assert(unit('s08 Imperial Battleship').hit_points == 500 and ee.mod.id == 'more')
+             ee.include('part.lua') ee.include('PART.lua')
+             assert(parts == 1)",
+        ),
+    ];
+    let root = mods_folder("order", &mods);
+    fs::write(root.join("more/part.lua"), "parts = (rawget(_G, 'parts') or 0) + 1").unwrap();
+    let loaded = run(root);
+    assert_eq!(loaded.running.len(), 2, "{:?}", loaded.log);
+}

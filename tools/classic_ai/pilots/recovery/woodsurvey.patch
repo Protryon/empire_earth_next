@@ -1,0 +1,37 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -893,6 +893,34 @@
+     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
+         local u = M.unit(id)
+         if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
++            if not inspect and view.epoch >= 2 and not memory.t.deathmatch and memory.rm and memory.rm.danger
++                    and #memory.rm.danger > 0 then
++                M.memo("wood_observation", function()
++                    local workers = ai.gatherers()
++                    local rows = {}
++                    local function flush(k)
++                        print(string.format("classic_lua forest.options first=%d town=%d,%d k=%d trees=%s",
++                            id, tx, ty, k, table.concat(rows, "/")))
++                        rows = {}
++                    end
++                    local list = ai.resources{kind="wood", near={tx,ty,60}, limit=36}
++                    for k, site in ipairs(list) do
++                        local tree = M.unit(site)
++                        if tree then
++                            local d = 99999
++                            for _, drop in ipairs(M.drops(false)) do
++                                if drop.built then d = math.min(d, d2(drop.x, drop.y, tree.x, tree.y)) end
++                            end
++                            local ok = ai.reach(tx, ty, tree.x, tree.y) and not M.tower_risk(memory, {x=tx,y=ty}, tree, true)
++                            rows[#rows+1] = string.format("%d:%d,%d:%d:%d:%d:%d:%d", site, tree.x, tree.y,
++                                workers[site] or 0, d, M.danger_at(memory, tree.x, tree.y) and 1 or 0,
++                                M.enemy_near(tree.x, tree.y) and 1 or 0, ok and 1 or 0)
++                        end
++                        if k % 6 == 0 or k == #list then flush(k) end
++                    end
++                    return true
++                end)
++            end
+             return u
+         end
+     end

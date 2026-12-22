@@ -1,0 +1,39 @@
+# ee_lobby_client: the game's side of the lobby service (docs/progress/lobby-protocol-plan.md P2, P5): an async
+# client on tokio and reqwest, the event stream, and the relay connection. No game crate: ee_net wraps it for the UI.
+[package]
+name = "ee_lobby_client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["rlib"]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+ee_lobby_api = { path = "../ee_lobby_api" }
+reqwest = { workspace = true, features = ["json", "stream"] }
+tokio = { workspace = true }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.143"
+url = "2.5.9"
+# the relay's WebSocket over rustls with ring (never native-tls or aws-lc-rs); the TLS is set up here, not by
+# tokio-tungstenite
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+webpki-roots = "1.0.12"
+futures-util = { version = "0.3.31", default-features = false, features = ["std", "sink"] }
+# the client (src/client): file hashes, request bodies shared with the retry after a refresh
+sha2 = "0.10.9"
+bytes = "1.12.2"
+
+[dev-dependencies]
+ee_lobby_server = { path = "../ee_lobby_server" }
+# mock servers and the relay tests' in-process server (axum), the end-to-end tests' database (sqlx)
+axum = "0.8.9"
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "postgres"] }
+# the relay's lobby.ca_file test: a private CA and a server certificate it signs (ring, as everywhere)
+rcgen = { version = "0.14.12", default-features = false, features = ["ring", "pem", "crypto"] }

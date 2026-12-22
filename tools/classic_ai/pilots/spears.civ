@@ -1,0 +1,4 @@
+eedata: civ
+format: 3
+name: "Only spears"
+upgrades: [infantry_spear_melee.attack, infantry_spear_melee.hit_points, infantry_spear_melee.armor, infantry_spear_melee.speed, infantry_spear_melee.build_time, infantry_spear_melee.cost]

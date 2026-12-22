@@ -1,0 +1,11 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -875,7 +875,7 @@
+     if view.epoch < 2 or memory.t.deathmatch or u.action~="idle" then return false end
+     local mi=memory.militia
+     local fled=mi and mi.retreat and mi.retreat[u.id]
+-    if not fled or view.time - fled >= 30000 then return false end
++
+     local zones=memory.rm and memory.rm.danger
+     if not zones then return false end
+     for _,z in ipairs(zones) do

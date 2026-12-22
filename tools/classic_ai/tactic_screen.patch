@@ -1,0 +1,50 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4374,5 +4374,47 @@
+     end
+     -- (at most GROUPS_A_STEP groups a step, in turn: lib.groups' step_max; a deathmatch's groups passed the step's
+     -- instruction budget)
++    -- Keep outrunning missile troops and siege behind a healthy melee screen.
++    if view.epoch >= 2 then
++        for _, g in ipairs(G.all(a)) do
++            if G.over_share(600) then break end
++            if g.task == "attack" and not g.manual and not g.sea and not g.air and #g.units >= 3
++                and g.x and g.x >= 0 and g.state ~= "forming" and view.time >= (g.cover_at or 0) then
++                g.cover_at = view.time + 4000
++                local front, rear, best = nil, {}, nil
++                for _, id in ipairs(g.units) do
++                    local u = not G.committed[id] and ai.unit(id)
++                    if u and not u.inside and (u.attack or 0) > 0 then
++                        if (u.range or 0) >= 150 then
++                            rear[#rear + 1] = u
++                        elseif u.hp * 2 >= u.hp_max then
++                            local dist = d2(u.x, u.y, g.x, g.y)
++                            if not best or dist < best then front, best = u, dist end
++                        end
++                    end
++                end
++                if front and #rear > 0 and best > 9 then
++                    local dx, dy = g.x - front.x, g.y - front.y
++                    local span = math.max(math.abs(dx), math.abs(dy))
++                    local x, y = front.x - (dx * 3 // span), front.y - (dy * 3 // span)
++                    local wait = {}
++                    for _, u in ipairs(rear) do
++                        local lead = (u.x - front.x) * dx + (u.y - front.y) * dy
++                        if u.action ~= "attack" and lead > 0 and d2(u.x, u.y, x, y) <= 256
++                            and x >= 0 and y >= 0 and ai.reach(u.x, u.y, x, y) then
++                            wait[#wait + 1] = u.id
++                        end
++                    end
++                    if #wait > 0 and ai.move(wait, x, y, {formation = true, forced = false}) == "ok" then
++                        for _, id in ipairs(wait) do
++                            G.committed[id] = true
++                            g.aims[id] = nil
++                        end
++                        print(string.format("classic_lua trial.screen group=%d rear=%d", g.id, #wait))
++                    end
++                end
++            end
++        end
++    end
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K

@@ -21,6 +21,8 @@ pub mod limits {
     pub const PASSWORD_MAX: usize = 128;
     /// An email address's longest length (RFC 5321's path limit).
     pub const EMAIL_MAX: usize = 254;
+    /// A LAN name's longest length (the pocket lobby's players).
+    pub const LAN_NAME_MAX: usize = 16;
     /// A room's or a game's name: the longest length.
     pub const NAME_MAX: usize = 32;
     /// A room's or a game's password: the longest length.

@@ -41,6 +41,9 @@ def stage_binary(src_dir: Path, dst_dir: Path, cargo_name: str, win_name: str, i
         raise SystemExit(f"build_game: expected binary not found: {src_exe}")
 
     dst_dir.mkdir(parents=True, exist_ok=True)
+    # a fresh file: copying into an old one writes through any hard link it has (a stale ee-aoc/ee-sim pair
+    # sharing one inode made the staged ee-aoc the headless simulator)
+    dst_exe.unlink(missing_ok=True)
     shutil.copy2(src_exe, dst_exe)
 
     if is_windows:

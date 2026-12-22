@@ -2,8 +2,9 @@
 
 use crate::astar::area_goals::*;
 use crate::astar::goals::{View, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
-use crate::astar::modifiers::{ModView, Skip, Unit, TERRAIN_SHALLOW_WATER};
+use crate::astar::modifiers::{ModView, Skip, TERRAIN_SHALLOW_WATER};
 use crate::astar::storage::AStarRect;
+use crate::ids::UnitId;
 
 /// `rows` (x across, y down): '.' land, '~' deep water, 's' shallow water, '#' cliff, '*' space, 'f' a forest
 /// (resource 1), 'g' gold (resource 3), 'U' a unit obstacle (unit 7, player 2), 'G' a gate (unit 8, player 2), 'W'
@@ -77,31 +78,31 @@ impl ModView for World {
         self.q.push(format!("flag {x} {y}"));
         self.values[y as usize][x as usize]
     }
-    fn can_move_on(&mut self, _: Unit, _: i32) -> bool {
+    fn can_move_on(&mut self, _: Option<UnitId>, _: i32) -> bool {
         unreachable!()
     }
-    fn are_passable(&mut self, _: Unit, _: i32, _: i32, _: Skip) -> bool {
+    fn are_passable(&mut self, _: Option<UnitId>, _: i32, _: i32, _: Skip) -> bool {
         unreachable!()
     }
-    fn formation_rank(&mut self, _: Unit) -> i32 {
+    fn formation_rank(&mut self, _: Option<UnitId>) -> i32 {
         unreachable!()
     }
-    fn step_blocker(&mut self, _: Unit, _: bool, _: i32, _: i32) -> bool {
+    fn step_blocker(&mut self, _: Option<UnitId>, _: bool, _: i32, _: i32) -> bool {
         unreachable!()
     }
     fn unit_region_state(&mut self, _: i32, _: i32) -> i32 {
         unreachable!()
     }
-    fn epoch(&mut self, _: Unit) -> i32 {
+    fn era(&mut self, _: Option<UnitId>) -> Option<ee_data::era::Era> {
         unreachable!()
     }
-    fn is_alone(&mut self, _: Unit) -> bool {
+    fn is_alone(&mut self, _: Option<UnitId>) -> bool {
         unreachable!()
     }
-    fn water_state(&mut self, _: Unit) -> i32 {
+    fn water_state(&mut self, _: Option<UnitId>) -> i32 {
         unreachable!()
     }
-    fn is_sea_going(&mut self, _: Unit) -> bool {
+    fn is_sea_going(&mut self, _: Option<UnitId>) -> bool {
         unreachable!()
     }
     fn has_hill(&mut self, _: i32, _: i32) -> bool {

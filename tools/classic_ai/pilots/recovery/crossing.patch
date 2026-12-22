@@ -1,0 +1,17 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -801,4 +801,14 @@
+             or memory.t.island or memory.t.planets then return false end
+     if M.danger_at(memory, bush.x, bush.y) then return true end
++    local tx, ty = town(view)
++    if not tx or d2(tx, ty, bush.x, bush.y) <= 18 ^ 2 then return false end
++    local dx, dy = bush.x - unit.x, bush.y - unit.y
++    local len2 = dx * dx + dy * dy
++    if len2 <= 12 ^ 2 then return false end
++    for _, z in ipairs(memory.rm.danger or {}) do
++        local x, y = z.x - unit.x, z.y - unit.y
++        local along = x * dx + y * dy
++        if along > 0 and along < len2 and (x * dy - y * dx) ^ 2 <= 6 ^ 2 * len2 then return true end
++    end
+     return false
+ end

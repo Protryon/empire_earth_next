@@ -16,50 +16,72 @@ use crate::ai::units_state::{UnitsState, UnitsStateId};
 use crate::arena::Arena;
 use crate::astar::objects::{Area, AreaTable, TownTable};
 use crate::geom::collision::CollisionStore;
-use crate::ids::{AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerId, SavedUnitId, UnitId};
+use crate::ids::{
+    AreaId, AtcId, ClassId, DoppelgangerId, GhostId, GoalId, GroupId, PlayerHandle, PlayerId, PlayerKey, SavedUnitId,
+    UnitId,
+};
 use crate::scenario::store::ScenarioStore;
 use crate::units::atc::EeUnitsAtc;
 use crate::units::obj_fields::{DoppelgangerObj, GhostObj};
 use crate::units::patrol_group::PatrolGroups;
 use crate::world::goal::Goals;
 use crate::world::group::Groups;
+use crate::world::handle_map::HandleMap;
 use crate::world::map::Map;
 use crate::world::player::{ComputerPlayer, Player};
 use crate::world::unit::{UnitLife, Units};
 use crate::world::unit_class::{UnitClass, UnitClassTable};
 use crate::world::unit_class_upgrade::UnitClassUpgrade;
-use std::collections::HashMap;
 /// The simulation world owned by `ee_game` and passed `&mut World` into simulation entry points.
 #[derive(Debug)]
 pub struct World {
     /// Stable RTS record bound at game registration. Standalone worlds have no game record.
-    pub(super) published_rts: u64,
+    pub(super) published_rts: Option<super::view::PublishedWorld>,
+    /// The live game's region totals. Standalone maps keep their lazy placement cache separately.
+    pub(crate) live_influence: Option<crate::cp::influence::EeCpInfluence>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
-    /// Shared across all upgrades and game resets, like the database they protect.
-    pub(crate) upgrade_locks: std::sync::Arc<crate::units::upgrade_media::UpgradeLocks>,
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
+    pub(super) outputs: Vec<super::outputs::Output>,
+    /// What the game has still to draw on the minimap.
+    pub minimap: crate::app::minimap::Changes,
+    #[cfg(not(test))]
+    pub(super) queued_endpoints: Vec<super::effect_store::offline::QueuedEndpoints>,
+    #[cfg(not(test))]
+    pub(super) offline_projectiles: Option<Box<super::effect_store::offline::Projectiles>>,
+    /// A player may be constructed before receiving a slot. Keep identities
+    /// unique across game resets for the lifetime of this session.
+    pub(super) last_alert_channel: u64,
+    pub(crate) voices: crate::units::audio::Voices,
     pub(crate) sound_turns: crate::units::upgrade_media::SoundTurns,
-    /// Owned per-player unit-class upgrades (`mStats`), keyed by their stable `Box` address.
+    /// Owned per-player unit-class upgrades (`mStats`), keyed by the handle each got when it was registered.
     /// Freed individually via [`World::remove_upgrade`] when their owning player/class tears down.
-    upgrades: HashMap<u64, Box<UnitClassUpgrade>>,
+    upgrades: HandleMap<Box<UnitClassUpgrade>>,
+    upgrade_keys: crate::ids::KeyIssuer<crate::ids::StatsHandle>,
 
     // ---- WP-B: Players and computer players (PlayerId -> Option<Player>) ----
     players: [Option<Box<Player>>; PlayerId::MAX_SLOTS],
     /// Live players allocated by `player_alloc::new` before `set_player` moves them into `players[id]`.
-    #[allow(clippy::vec_box)] // each player's heap address is its stable transitional handle
+    #[allow(clippy::vec_box)] // a player keeps its allocation on its way into `players`
     unplaced_players: Vec<Box<Player>>,
-    /// Non-owning addresses of players staged in `EEGameState` during map generation or save loading,
+    /// Handles of the players staged in `EEGameState` during map generation or save loading,
     /// before `set_player` transfers ownership into `players`.
-    staging_players: [usize; PlayerId::MAX_SLOTS],
+    staging_players: [Option<PlayerHandle>; PlayerId::MAX_SLOTS],
+    /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
+    player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
+    map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
+    /// Its seed is the World's until a save, a start message or a checkpoint installs another.
+    pub(super) random: super::random::GameplayRandom,
+    /// The capture's open scopes. They span games with the recording.
+    pub(crate) capture_scopes: crate::app::capture::Scopes,
     /// Computer-player experiment timers and resource-claim state (moved from `cp::timers::STATE`).
     pub cp_timers: crate::cp::timers::State,
 
     // ---- WP-C: Map, tiles and areas (TilePos -> Tile, Arena<AreaId, _>) ----
     /// Every live map, in install order (the game's `EEMap*`s: a world's and a game state's can live at once, e.g.
     /// the scenario editor's and its Test game's); the last is the active one.
-    #[allow(clippy::vec_box)] // a map's address is its handle: it must not move when the list grows
+    #[allow(clippy::vec_box)] // a map is large and the list hands it back whole
     maps: Vec<Box<Map>>,
     areas: AreaTable,
 
@@ -70,6 +92,12 @@ pub struct World {
 
     // ---- WP-E: Units and effects (Arena<UnitId, _>, BTreeMap<SavedUnitId, UnitId>, Arena<EffectId, _>) ----
     units: Units,
+    /// Effects held by generated, affecting and active lists.
+    pub area_effects: crate::tech::area_records::AreaEffects,
+    /// Indexed templates persist across matches until database teardown.
+    pub area_templates: crate::tech::area_effect::EeAreaEffectTemplateList,
+    /// Ordered holders from the last area pass. Released before unit arena teardown.
+    pub active_area_effects: crate::tech::area_effect::EeAreaEffectList,
 
     // ---- the tech trees' nodes, epochs and node data (Arena<TechNodeId, _>, Arena<TechDataId, _>) ----
     /// Outlives a game ([`World::clear`] keeps it): the database's tree is loaded once.
@@ -79,6 +107,8 @@ pub struct World {
     /// Owned `EEDoppelganger` / `EEComplexDoppelganger` objects, addressed by [`DoppelgangerId`].
     /// Freed individually via [`World::remove_doppelganger`] on destroy.
     doppelgangers: Arena<DoppelgangerId, DoppelgangerObj>,
+    /// Staged managers and images in saved chunk order. Keep through handoff.
+    pub restorables: super::restore::Restorables,
     /// Owned `EEGhostUnit` objects, addressed by [`GhostId`].
     /// Freed individually via [`World::remove_ghost`] on destroy.
     ghosts: Arena<GhostId, GhostObj>,
@@ -86,18 +116,55 @@ pub struct World {
     atcs: Arena<AtcId, EeUnitsAtc>,
     /// Owned per-player AI Lua unit states (`EEComputerPlayer::mUnitsState`), addressed by [`UnitsStateId`].
     ai_units_states: Arena<UnitsStateId, UnitsState>,
-    /// Templates outlive individual matches. Effects are released by the ordered teardown.
+    /// Immutable inputs for this session. Replace only through [`World::install_data`].
+    pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
+    /// Game options for an installed match without published records.
+    /// Lobby difficulty and per-seat population remain separate lobby inputs.
+    pub standalone_options: Option<crate::app::options_fields::EeAppOptionsFields>,
+    /// Variant-only installations may not know the rest of the match options.
+    pub(super) standalone_variant: u32,
+    /// Only true during native save replay without a published game header.
+    pub(crate) native_restore: bool,
+    /// The active standalone round owns the cinematic flag. Keep only its
+    /// generational manager ID here so nested gameplay sees transitions too.
+    pub(crate) standalone_cinematic: Option<crate::ids::ScenarioManagerId>,
+    /// Gameplay time is owned exclusively by this match.
+    pub(crate) timing: crate::units::physics_save::ClockState,
+    pub(crate) clock_spare: Option<std::sync::Arc<crate::units::physics_save::ClockState>>,
+    /// Results outlive player teardown. A game start resets this archive,
+    /// while an open summary can retain its snapshot across a new match.
+    pub stats_history: std::sync::Arc<crate::app::statistics::StatsHistory>,
     pub shared: std::sync::Arc<super::game_hooks::SharedWorld>,
-    /// A recording can span multiple games, so World::clear preserves this handle.
-    pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
-    /// The AI database follows the world. Chat and pending responses reset per game.
+    /// The pending model request and per-player answers belong to this match.
+    pub(crate) llm: crate::ai::llm::Client,
+    /// Original map seed for opening AI scripts, independent of the running physics RNG.
+    pub(crate) ai_game_seed: u32,
+    pub(crate) ai_inbox: crate::ai::chat::Inbox,
+    pub(crate) reflexes: crate::ai::reflex_times::ReflexTimes,
+    /// The AI database follows the world. Chat resets per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
+    pub(crate) ai_traces: crate::ai::trace_line::Traces,
+    /// When the game log takes its next sample. A new game restarts it.
+    pub game_log: super::game_log::Schedule,
+    /// Each player's selection as last written to the game log.
+    pub(crate) logged_selections: Vec<String>,
     /// Owned CP towns (`EeCpTownObj`), folded from `astar::objects::TOWN_STORE`.
     towns: TownTable,
     /// Running town and herd sequences. Reset at game start, not during staged loads.
     pub area_ids: crate::units::player_areas::AreaIds,
     /// Owned scenario managers, elements, trigger wrappers, and dialog messages.
     scenario: ScenarioStore,
+    /// Test-run policy survives map clear until the driver begins its next game.
+    pub defeat_guard: crate::units::player_rest::DefeatGuard,
+    pub active_casts: crate::tech::calamity_record::ActiveCasts,
+    /// The loaded calamity classes. Clearing the world for another game keeps them.
+    pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
+    /// Not part of a match: a cleared World keeps it.
+    pub editor: super::ui_posts::EditorInput,
+    /// Where the player looks from, for placing sounds. A cleared World keeps it too.
+    pub camera: super::camera_targets::CameraView,
+    /// Installed contagions. A staged load has a separate manager until the world switches.
+    pub contagions: crate::tech::contagion_store::EeContagionManager,
 
     /// Number of simulation ticks processed through this `World` (WP0 placeholder state).
     tick_count: u64,
@@ -107,8 +174,6 @@ pub struct World {
     pub(crate) active_lists: crate::app::active::ActiveLists,
     /// Placement ghost units (`EEWorld::mGhostUnits`; moved from `app::ghosts::GHOSTS`).
     pub(crate) app_ghosts: Vec<GhostId>,
-    /// Whether the placement ghosts should be emitted by the next render pass.
-    pub(crate) ghost_units_changed: bool,
     /// Paused during load and when entering the scenario editor.
     pub(crate) sight_updates_enabled: bool,
     /// World teams (`EEWorld::mTeams`; moved from `app::teams_ffi::TEAMS`).
@@ -118,33 +183,40 @@ pub struct World {
     pub(crate) rmap_space_terrain: i32,
     /// Stepped unit update order (`EEWorld::mUpdateUnits`; moved from `units::order::ORDER`).
     pub(crate) update_order: crate::units::order::UpdateOrder,
+    /// Pending edict proposal. The server tallies votes separately.
+    pub voting: crate::app::voting::EeAppVoting,
+    /// Per-match inputs for sessions without published population and lobby records.
+    /// Set after loading the roster. Published records always take priority.
+    pub population_rules: Option<crate::units::player_econ::PopulationRules>,
+    /// Debug collision commands affect only this simulation session.
+    pub collision_settings: crate::units::tick::CollisionSettings,
     /// Collision interval sampled from the update order before players run.
     pub(crate) collision_period: u32,
+    /// Installed and staged weather share the arena owning their route requests.
+    /// Manager teardown retires them explicitly, including across a staged load.
+    pub storms: super::environment::Storms,
+    pub fixups: super::game_hooks::LoadQueue,
+    /// Replay the saved multiplayer seed once after all load-time draws.
+    pub(crate) loaded_seed: Option<u32>,
     /// Pathfinding auto-path requests (`EEAutoPathRequest`; moved from `astar::request::REQUESTS`).
     pub(crate) path_requests: Arena<crate::ids::PathRequestId, crate::astar::request::PathRequest>,
     pub(crate) path_waits: crate::astar::request::Waits,
     /// Graph machines keyed by path manager request handles.
     pub(crate) graph_searches: crate::astar::graph_search::Searches,
-    /// Tile searches, their shared bounded machine, and active modifier handles.
+    /// Tile searches and their shared bounded machine.
     pub(crate) tile_searches: crate::astar::path_search::Searches,
-    pub(crate) path_modifiers: crate::astar::modifier_obj::Registry,
     pub(crate) reported_missing_path_unit: bool,
     pub(crate) path_manager: Option<crate::astar::pm::Installed>,
-    /// Non-owning registration. The engine owns the record for its entire lifetime.
-    pub(crate) continent_record: std::sync::atomic::AtomicPtr<crate::astar::cm::EeAStarCmRecord>,
+    /// Live continent tables belong to this world, including during map changes.
+    pub(crate) continent_record: Option<std::sync::Arc<crate::astar::cm::EeAStarCmRecord>>,
     /// Loaded continent-region save block pending restore (moved from `astar::cm_file::LOADED`).
     pub(crate) cm_loaded_regions: Vec<u8>,
-    /// Capture only the outermost continent query. Its record is owned by the query.
-    pub(crate) cm_capturing: bool,
-    /// Nested A* search events and path-manager capture records for this world.
-    pub(crate) search_runs: Vec<crate::astar::search_note::Events>,
-    pub(crate) path_scopes: Vec<crate::astar::pm_capture::Scope>,
     /// Player diplomacy tables (moved from `units::players::PLAYERS`).
     pub(crate) unit_players: crate::units::players::Players,
     /// Mock combat records belong to the specific fixture passed to a query.
     #[cfg(test)]
     pub(crate) combat_records: crate::combat::store::tests::Records,
-    /// Unit plain-state store (moved from `units::store::STORE`).
+    /// The units in the players' lists, by saved id.
     pub(crate) unit_store: crate::units::store::Store,
     pub(crate) unit_diagnostics: crate::units::notes::Diagnostics,
     /// Live and deferred unit IDs, including overlapping generations during reload.
@@ -178,20 +250,72 @@ pub struct World {
 
 impl Default for World {
     fn default() -> Self {
-        let ai_session = std::sync::Arc::new(crate::ai::Session::default());
-        let shared = std::sync::Arc::new(super::game_hooks::SharedWorld {
-            log: ai_session.game_log.clone(),
-            ..Default::default()
-        });
+        Self::with_models(Default::default())
+    }
+}
+
+impl World {
+    /// Stable database input for the current phase. Clone the Arc for work
+    /// that continues after releasing the World borrow.
+    pub fn data(&self) -> &std::sync::Arc<ee_data::tables::SimulationData> {
+        &self.data
+    }
+
+    /// Install between database phases, before any tick consumes these rows.
+    /// World retains the tables across match resets. Work already admitted
+    /// can finish on its own snapshot. The UI needs only its display interval.
+    pub fn install_data(&mut self, data: std::sync::Arc<ee_data::tables::SimulationData>) {
+        self.data = data;
+        self.reload_range = None;
+    }
+
+    /// Set the game variant for a standalone match. Like the RTS option,
+    /// this is a row index, resolved against the data installed at use time.
+    /// Published options take precedence. Clearing the match resets it to zero.
+    pub fn set_game_variant(&mut self, index: u32) {
+        if let Some(options) = &mut self.standalone_options {
+            options.mVariant = index;
+        }
+        self.standalone_variant = index;
+    }
+
+    /// Install the renderer's model table on the world. AI retains only the output endpoints.
+    pub fn with_models(models: crate::geom::model_library::ModelReader) -> Self {
+        Self::with_resources(super::game_hooks::SharedWorld { models, ..Default::default() })
+    }
+
+    /// The renderer supplies its models and camera. Keep the environment,
+    /// graphics, effects and audio catalogs together as constructed by SharedWorld.
+    pub fn with_render_resources(
+        models: crate::geom::model_library::ModelReader,
+        camera: std::sync::Arc<super::camera_targets::CameraTargets>,
+    ) -> Self {
+        Self::with_resources(super::game_hooks::SharedWorld { models, camera, ..Default::default() })
+    }
+
+    fn with_resources(resources: super::game_hooks::SharedWorld) -> Self {
+        let shared = std::sync::Arc::new(resources);
+        let ai_session =
+            std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
-            unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
-            upgrade_locks: Default::default(),
+            unit_classes: Default::default(),
             executing_local_selection: false,
+            outputs: Vec::new(),
+            minimap: Default::default(),
+            #[cfg(not(test))]
+            queued_endpoints: Vec::new(),
+            #[cfg(not(test))]
+            offline_projectiles: None,
+            last_alert_channel: 0,
+            voices: Default::default(),
             sound_turns: Default::default(),
-            upgrades: HashMap::new(),
+            upgrades: HandleMap::default(),
+            upgrade_keys: Default::default(),
             players: std::array::from_fn(|_| None),
             unplaced_players: Vec::new(),
-            staging_players: [0; PlayerId::MAX_SLOTS],
+            staging_players: [None; PlayerId::MAX_SLOTS],
+            player_keys: Default::default(),
+            map_keys: Default::default(),
             cp_timers: crate::cp::timers::State::new(),
             maps: Vec::new(),
             areas: AreaTable::default(),
@@ -199,40 +323,68 @@ impl Default for World {
             groups: Groups::new(),
             patrol_groups: PatrolGroups::new(),
             units: Units::new(),
+            active_area_effects: Default::default(),
+            area_effects: Default::default(),
+            area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
+            random: Default::default(),
+            capture_scopes: Default::default(),
+            restorables: Default::default(),
             ghosts: Arena::new(),
             atcs: Arena::new(),
             ai_units_states: Arena::new(),
+            data: Default::default(),
+            standalone_options: None,
+            standalone_variant: 0,
+            native_restore: false,
+            standalone_cinematic: None,
+            timing: Default::default(),
+            clock_spare: None,
+            stats_history: Default::default(),
             shared,
-            recording: Default::default(),
-            published_rts: 0,
+            published_rts: None,
+            live_influence: None,
             ai_session,
+            ai_traces: Default::default(),
+            game_log: Default::default(),
+            logged_selections: Vec::new(),
+            llm: Default::default(),
+            ai_inbox: Default::default(),
+            ai_game_seed: 0,
+            reflexes: Default::default(),
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),
+            defeat_guard: Default::default(),
+            active_casts: Default::default(),
+            calamity_classes: Default::default(),
+            editor: Default::default(),
+            camera: Default::default(),
+            contagions: Default::default(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
             app_ghosts: Vec::new(),
-            ghost_units_changed: false,
             sight_updates_enabled: true,
             teams: Default::default(),
             formations: crate::formations::units::FormationStore::new(),
             rmap_space_terrain: 0,
             update_order: crate::units::order::UpdateOrder::new(),
+            voting: Default::default(),
+            population_rules: None,
+            collision_settings: Default::default(),
             collision_period: 1,
+            storms: Default::default(),
+            fixups: Default::default(),
+            loaded_seed: None,
             path_requests: Arena::new(),
             path_waits: Default::default(),
             graph_searches: Default::default(),
             tile_searches: Default::default(),
-            path_modifiers: Default::default(),
             reported_missing_path_unit: false,
             path_manager: None,
             continent_record: Default::default(),
             cm_loaded_regions: Vec::new(),
-            cm_capturing: false,
-            search_runs: Vec::new(),
-            path_scopes: Vec::new(),
             unit_players: crate::units::players::Players::new(),
             #[cfg(test)]
             combat_records: Default::default(),
@@ -264,25 +416,102 @@ impl World {
         Self::default()
     }
 
+    /// Leave out the serials up to `serial` in the handles of units, players, maps, classes, upgrades, scripts, area
+    /// effects, casts and areas issued from here on. Two worlds number their records alike, so a caller that holds
+    /// handles of both cannot tell them apart unless one starts higher.
+    pub fn skip_handles(&mut self, serial: u32) {
+        self.player_keys.skip_to(serial);
+        self.map_keys.skip_to(serial);
+        self.upgrade_keys.skip_to(serial);
+        self.units.keys.skip_to(serial);
+        self.unit_classes.keys.skip_to(serial);
+        self.scripts.keys.skip_to(serial);
+        self.scripts.action_keys.skip_to(serial);
+        self.area_effects.effects.keys.skip_to(serial);
+        self.active_casts.keys.skip_to(serial);
+        self.areas.keys.skip_to(serial);
+        self.areas.herd_keys.skip_to(serial);
+        self.towns.keys.skip_to(serial);
+    }
+
     /// Resets all world state between games.
     pub fn clear(&mut self) {
-        for slot in &mut self.players {
-            *slot = None;
+        self.abandon_load();
+        self.clear_influence_table();
+        self.outputs.clear();
+        for id in self.voices.drain() {
+            use crate::units::audio::{Audio, VoiceAction};
+            self.request_audio(Audio::Voice { id, action: VoiceAction::Release });
         }
-        self.staging_players = [0; PlayerId::MAX_SLOTS];
+        for index in 0..self.players.len() {
+            if let Some(mut player) = self.players[index].take() {
+                player.events.shutdown(self);
+                self.unit_players.drop_player(player.as_handle());
+            }
+        }
+        self.staging_players = [None; PlayerId::MAX_SLOTS];
         self.cp_timers = crate::cp::timers::State::new();
-        self.ai_session.clear();
+        self.ai_inbox = Default::default();
+        self.ai_game_seed = 0;
+        #[cfg(not(test))]
+        {
+            self.ai_schedule = crate::ai::next_game::schedule::Schedule::new();
+        }
+        self.standalone_options = None;
+        self.standalone_variant = 0;
+        self.native_restore = false;
+        self.standalone_cinematic = None;
+        self.llm.clear();
         self.goals.clear();
         #[cfg(test)]
         self.combat_records.clear();
         self.groups.clear();
         self.patrol_groups.clear();
+        self.formations.clear();
+        self.executing_local_selection = false;
+        self.sight_updates_enabled = true;
+        // These links refer to the retired unit arena. A later load can
+        // assign the same saved IDs to unrelated units.
+        self.dop_contacts_loaded.clear();
+        self.world_save_ghosts = Default::default();
+        self.pending_towns = None;
+        // Whole-match teardown drops both staged and active storms together
+        // with their route requests. No callbacks into the retired manager.
+        self.storms = Default::default();
+        self.path_manager = None;
+        self.continent_record = None;
+        self.path_waits = Default::default();
+        self.graph_searches = Default::default();
+        self.tile_searches = Default::default();
+        self.path_requests.clear();
+        self.reported_missing_path_unit = false;
+        self.cm_loaded_regions.clear();
+        self.contagions = Default::default();
+        self.active_casts.discard_orders();
+        #[cfg(not(test))]
+        {
+            self.queued_endpoints.clear();
+            self.offline_projectiles = None;
+        }
+        // A wholesale reset discards all area holders together with the unit
+        // arena. Normal retirement delivers callbacks before this point.
+        self.active_area_effects.clear();
+        self.area_effects.effects.clear();
+        // Queues retain both live handles and saved IDs. Discard them before
+        // a replacement unit can acquire the ID.
+        self.active_lists = Default::default();
+        self.update_order.clear();
+        self.unit_store.clear();
         let _ = self.units.drain_all();
         self.unit_ids = Default::default();
         // Persistent `EeGeModel`s outlive a single game; `CollisionStore` entries are freed individually
         // via `CollisionStore::remove` in `EeGeModel::destroy` rather than cleared here.
         self.unit_diagnostics = Default::default();
+        self.logged_selections.clear();
         self.tick_count = 0;
+        self.voting = Default::default();
+        self.population_rules = None;
+        self.collision_settings = Default::default();
         self.collision_period = 1;
     }
 
@@ -306,16 +535,18 @@ impl World {
         !self.teams.is_empty()
     }
 
-    /// Registers an owned [`UnitClassUpgrade`] in this world and returns its stable handle address.
-    pub fn register_upgrade(&mut self, obj: Box<UnitClassUpgrade>) -> u64 {
-        let handle = std::ptr::from_ref(&*obj) as usize as u64;
+    /// Registers an owned [`UnitClassUpgrade`] in this world and returns its handle.
+    pub fn register_upgrade(&mut self, mut obj: Box<UnitClassUpgrade>) -> u64 {
+        let key = self.upgrade_keys.issue();
+        obj.key = Some(key);
+        let handle = key.raw_u64();
         self.upgrades.insert(handle, obj);
         handle
     }
 
     /// Returns `true` if `handle` names a live [`UnitClassUpgrade`] owned by this world.
     pub fn is_live_upgrade(&self, handle: u64) -> bool {
-        handle != 0 && self.upgrades.contains_key(&handle)
+        handle != 0 && self.upgrades.contains(handle)
     }
 
     /// Shared checked access to a live [`UnitClassUpgrade`] by handle.
@@ -323,7 +554,7 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.get(&handle).map(Box::as_ref)
+        self.upgrades.get(handle).map(Box::as_ref)
     }
 
     /// Mutable checked access to a live [`UnitClassUpgrade`] by handle.
@@ -331,12 +562,21 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.get_mut(&handle).map(Box::as_mut)
+        self.upgrades.get_mut(handle).map(Box::as_mut)
     }
 
     /// Borrow the disjoint parts used during an upgrade without resolving class pointers.
     pub fn upgrade_and_class_table_mut(&mut self, handle: u64) -> Option<(&mut UnitClassUpgrade, &UnitClassTable)> {
-        self.upgrades.get_mut(&handle).map(|u| (u.as_mut(), &self.unit_classes))
+        self.upgrade_with_data_mut(handle).map(|(upgrade, classes, _)| (upgrade, classes))
+    }
+
+    /// A level change reads both class links and upgrade factors from this world.
+    pub fn upgrade_with_data_mut(
+        &mut self,
+        handle: u64,
+    ) -> Option<(&mut UnitClassUpgrade, &UnitClassTable, &ee_data::tables::SimulationData)> {
+        let upgrade = self.upgrades.get_mut(handle)?;
+        Some((upgrade.as_mut(), &self.unit_classes, &self.data))
     }
 
     /// Removes a live [`UnitClassUpgrade`] from this world and returns ownership to the caller.
@@ -344,7 +584,11 @@ impl World {
         if handle == 0 {
             return None;
         }
-        self.upgrades.remove(&handle)
+        let mut upgrade = self.upgrades.remove(handle)?;
+        // The loader can no longer find it to finish.
+        upgrade.loading_media = false;
+        upgrade.loading_buttons = false;
+        Some(upgrade)
     }
 
     // ---- WP-B: Players and computer players ----
@@ -369,10 +613,22 @@ impl World {
         self.player_mut(id)?.computer_mut()
     }
 
+    /// Give `player` the handle it will have in this world, for a header that names it before it is registered.
+    pub fn name_player(&mut self, player: &mut Player) -> u64 {
+        let held = |key| {
+            let mut owned = self.players.iter().flatten().chain(&self.unplaced_players);
+            owned.any(|p| p.key == Some(key))
+        };
+        player.key = Some(self.player_keys.admit(player.key, held));
+        player.as_handle()
+    }
+
     /// Installs an owned [`Player`] into slot `id`, returning any previously stored player in that slot.
     pub fn set_player(&mut self, id: PlayerId, mut player: Box<Player>) -> Option<Box<Player>> {
         player.ai_session = Some(self.ai_session.clone());
-        self.staging_players[id.index()] = 0;
+        player.published_rts = self.published_rts.clone();
+        self.name_player(&mut player);
+        self.staging_players[id.index()] = None;
         self.players[id.index()].replace(player)
     }
 
@@ -383,22 +639,22 @@ impl World {
     }
 
     /// Registers a newly constructed [`Player`] in `World` before it is assigned to a player slot, returning its
-    /// stable transitional handle address.
+    /// handle.
     pub fn register_unplaced_player(&mut self, mut player: Box<Player>) -> u64 {
         player.ai_session = Some(self.ai_session.clone());
-        let handle = player.as_handle();
+        player.published_rts = self.published_rts.clone();
+        let handle = self.name_player(&mut player);
         self.unplaced_players.push(player);
         handle
     }
 
-    // A staged address is valid only while its unplaced allocation belongs to this world.
+    // A staged handle is valid only while its unplaced player belongs to this world.
     // Installation can select a different slot from the one reserved during setup.
     fn remove_unplaced(&mut self, index: usize) -> Box<Player> {
         let player = self.unplaced_players.swap_remove(index);
-        let addr = player.as_handle() as usize;
         for staged in &mut self.staging_players {
-            if *staged == addr {
-                *staged = 0;
+            if *staged == player.key {
+                *staged = None;
             }
         }
         player
@@ -408,7 +664,7 @@ impl World {
     /// player in that slot. If `handle` is already in slot `id`, returns `None`.
     pub fn install_player_from_handle(&mut self, id: PlayerId, handle: u64) -> Option<Box<Player>> {
         if self.players[id.index()].as_deref().is_some_and(|p| p.as_handle() == handle) {
-            self.staging_players[id.index()] = 0;
+            self.staging_players[id.index()] = None;
             return None;
         }
         if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == handle) {
@@ -418,79 +674,70 @@ impl World {
         None
     }
 
-    /// Shared access to a live [`Player`] by transitional handle (placed in `players` or `unplaced_players`).
-    pub fn player_by_handle(&self, handle: u64) -> Option<&Player> {
-        if handle == 0 {
-            return None;
-        }
+    /// Shared access to a live [`Player`] by its handle (placed in `players` or `unplaced_players`).
+    pub fn player_by_handle(&self, handle: impl PlayerKey) -> Option<&Player> {
+        let handle = handle.key()?;
         self.players
             .iter()
             .filter_map(|slot| slot.as_deref())
-            .find(|p| p.as_handle() == handle)
-            .or_else(|| self.unplaced_players.iter().map(|p| &**p).find(|p| p.as_handle() == handle))
+            .chain(self.unplaced_players.iter().map(|p| &**p))
+            .find(|p| p.key == Some(handle))
     }
 
-    /// Mutable access to a live [`Player`] by transitional handle (placed in `players` or `unplaced_players`).
-    pub fn player_by_handle_mut(&mut self, handle: u64) -> Option<&mut Player> {
-        if handle == 0 {
-            return None;
-        }
-        if let Some(pl) =
-            self.players.iter_mut().filter_map(|slot| slot.as_deref_mut()).find(|p| p.as_handle() == handle)
-        {
-            return Some(pl);
-        }
-        self.unplaced_players.iter_mut().map(|p| &mut **p).find(|p| p.as_handle() == handle)
+    /// Mutable access to a live [`Player`] by its handle (placed in `players` or `unplaced_players`).
+    pub fn player_by_handle_mut(&mut self, handle: impl PlayerKey) -> Option<&mut Player> {
+        let handle = handle.key()?;
+        self.players
+            .iter_mut()
+            .filter_map(|slot| slot.as_deref_mut())
+            .chain(self.unplaced_players.iter_mut().map(|p| &mut **p))
+            .find(|p| p.key == Some(handle))
     }
 
-    /// Records the transitional address of a player staged in `EEGameState` before ownership moves to [`World`].
-    pub fn stage_player(&mut self, id: PlayerId, addr: usize) {
+    /// Records the handle of a player staged in `EEGameState` before ownership moves to [`World`].
+    pub fn stage_player(&mut self, id: PlayerId, player: impl PlayerKey) {
         if self.players[id.index()].is_none() {
-            self.staging_players[id.index()] = addr;
+            self.staging_players[id.index()] = player.key();
         }
     }
 
     /// Returns the transitional `u64` handle for player slot `id` (`0` if neither owned nor staged).
     pub fn player_handle(&self, id: PlayerId) -> u64 {
+        PlayerHandle::opt_u64(self.player_key(id))
+    }
+
+    /// The handle of the player in slot `id`, or of the one staged for it.
+    pub fn player_key(&self, id: PlayerId) -> Option<PlayerHandle> {
         let idx = id.index();
-        self.players[idx].as_deref().map_or(self.staging_players[idx] as u64, Player::as_handle)
+        self.players[idx].as_deref().map_or(self.staging_players[idx], |p| p.key)
     }
 
     /// Removes and returns the [`Player`] in slot `id`, if present.
     pub fn take_player(&mut self, id: PlayerId) -> Option<Box<Player>> {
-        self.staging_players[id.index()] = 0;
+        self.staging_players[id.index()] = None;
         self.players[id.index()].take()
     }
 
-    /// Removes and returns the [`Player`] whose heap address matches `addr`, if stored in this `World`.
+    /// Removes and returns the [`Player`] whose handle is `addr`, if stored in this `World`.
     pub fn take_player_by_addr(&mut self, addr: usize) -> Option<Box<Player>> {
         for (i, slot) in self.players.iter_mut().enumerate() {
-            if slot.as_deref().is_some_and(|p| (std::ptr::from_ref(p) as usize) == addr) {
-                self.staging_players[i] = 0;
+            if slot.as_deref().is_some_and(|p| p.as_handle() == addr as u64) {
+                self.staging_players[i] = None;
                 return slot.take();
             }
         }
-        if let Some(pos) = self.unplaced_players.iter().position(|p| (std::ptr::from_ref(&**p) as usize) == addr) {
+        if let Some(pos) = self.unplaced_players.iter().position(|p| p.as_handle() == addr as u64) {
             return Some(self.remove_unplaced(pos));
         }
         None
     }
 
-    /// Returns the [`PlayerId`] of the stored or staged player whose heap address matches `addr`, if any.
-    pub fn player_id_of_addr(&self, addr: usize) -> Option<PlayerId> {
-        for (i, slot) in self.players.iter().enumerate() {
-            if slot.as_deref().is_some_and(|p| (std::ptr::from_ref(p) as usize) == addr) {
-                return PlayerId::from_index(i);
-            }
-        }
-        if addr != 0 {
-            for (i, &staged) in self.staging_players.iter().enumerate() {
-                if staged == addr {
-                    return PlayerId::from_index(i);
-                }
-            }
-        }
-        None
+    /// Returns the [`PlayerId`] of the stored or staged player whose handle is `addr`, if any.
+    pub fn player_id_of_addr(&self, addr: impl PlayerKey) -> Option<PlayerId> {
+        let handle = addr.key()?;
+        let placed = self.players.iter().position(|slot| slot.as_deref().is_some_and(|p| p.key == Some(handle)));
+        let slot = placed.or_else(|| self.staging_players.iter().position(|&staged| staged == Some(handle)));
+        PlayerId::from_index(slot?)
     }
 
     /// Iterates over all occupied `(PlayerId, &Player)` slots in slot order (`0..17`).
@@ -506,9 +753,26 @@ impl World {
             .filter_map(|(i, slot)| Some((PlayerId::from_index(i)?, slot.as_deref_mut()?)))
     }
 
+    /// Time used by gameplay records. A live header owns its clock even
+    /// while another world is staged. Only an explicitly configured
+    /// standalone session may read an unpublished physics record.
+    pub(crate) fn game_time_ms(&self) -> u32 {
+        match crate::world::WorldView::from_world(self) {
+            Some(view) => view.game_time() as u32,
+            None => self.standalone_time_and_speed().map_or(0, |(time, _)| time),
+        }
+    }
+
     /// Returns the number of simulation ticks processed on this `World`.
     pub fn tick_count(&self) -> u64 {
         self.tick_count
+    }
+
+    /// The AI reply cursor uses the unit tick, which is distinct from the
+    /// physics clock and is not restored by the physics save block.
+    #[cfg(not(test))]
+    pub(crate) fn restore_replay_tick(&mut self, tick: u64) {
+        self.tick_count = tick;
     }
 
     /// Advances the world's tick counter (called by the simulation tick entry point).
@@ -575,15 +839,40 @@ impl World {
         self.maps.iter().find(|m| m.array_index_of_handle(tile).is_some()).map(Box::as_ref)
     }
 
+    /// Resolve a tile against every installed map, including a staged replacement.
+    pub fn tile_by_handle(&self, key: u64) -> Option<&super::Tile> {
+        self.maps.iter().find_map(|m| m.tile_by_array_index(m.array_index_of_handle(key)? as usize))
+    }
+    pub fn tile_by_handle_mut(&mut self, key: u64) -> Option<&mut super::Tile> {
+        self.maps.iter_mut().find_map(|m| {
+            let i = m.array_index_of_handle(key)?;
+            m.tile_by_array_index_mut(i as usize)
+        })
+    }
+
     /// Mutable access to the installed [`Map`] whose handle is `handle`, if present.
     pub fn map_by_handle_mut(&mut self, handle: u64) -> Option<&mut Map> {
         self.maps.iter_mut().find(|m| m.as_handle() == handle).map(|m| &mut **m)
     }
 
-    /// Installs an owned [`Map`] in this world, returning its stable transitional handle. The maps installed before
+    /// Give `map` and its tiles the handles they will have in this world, for a header that names the map before it is
+    /// installed.
+    pub fn name_map(&mut self, map: &mut Map) -> u64 {
+        let key = self.map_keys.admit(map.key(), |key| self.maps.iter().any(|m| m.key() == Some(key)));
+        map.set_key(key);
+        map.as_handle()
+    }
+
+    /// Installs an owned [`Map`] in this world, returning its handle. The maps installed before
     /// it stay alive (their owners still hold their handles) until each is removed.
-    pub fn install_map(&mut self, map: Box<Map>) -> u64 {
-        let handle = map.as_handle();
+    pub fn install_map(&mut self, mut map: Box<Map>) -> u64 {
+        // Only the active map receives unit movement deltas.
+        if let Some(previous) = self.maps.last_mut() {
+            previous.standalone_influence = None;
+        }
+        map.standalone_influence = None;
+        map.recording = Some(self.shared.recording.clone());
+        let handle = self.name_map(&mut map);
         self.maps.push(map);
         handle
     }
@@ -673,13 +962,36 @@ impl World {
             Option<crate::app::active::Roster<'_>>,
         ) -> R,
     ) -> R {
-        let roster = crate::app::active::Roster { ids: &self.unit_ids, units: &self.units };
+        let roster = crate::app::active::Roster { units: &mut self.units, classes: &self.unit_classes };
         f(&mut self.active_lists, &mut self.update_order, Some(roster))
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn swap_projectiles(&mut self, pair: super::outputs::UnitSwap) {
+        if let Some(session) = self.offline_projectiles.as_mut() {
+            session.swap(&mut self.units, pair);
+        }
+    }
+
+    pub(super) fn swap_contagions(&mut self, pair: super::outputs::UnitSwap) {
+        self.contagions.swap_unit(&mut self.units, pair);
     }
 
     /// Shared access to the owned [`Units`] arena.
     pub fn units(&self) -> &Units {
         &self.units
+    }
+
+    /// Restore walker references, machines and queue nodes in saved order.
+    pub(crate) fn land_restore_parts(
+        &mut self,
+    ) -> (&mut Units, &mut crate::astar::path_search::Searches, &mut crate::astar::pm::Installed) {
+        (&mut self.units, &mut self.tile_searches, self.path_manager.as_mut().expect("validated land manager"))
+    }
+
+    /// Apply area coverage without borrowing unrelated world state.
+    pub(crate) fn effects_and_units(&mut self) -> (&mut crate::tech::area_records::AreaEffects, &mut Units) {
+        (&mut self.area_effects, &mut self.units)
     }
 
     /// Mutable access to the owned [`Units`] arena.
@@ -734,6 +1046,12 @@ impl World {
 
     // ---- Wave 4 Lane 1: owned stores folded from legacy module globals ----
 
+    /// One entry per image, regardless of the number of tiles it occupies.
+    #[cfg(not(test))]
+    pub(crate) fn images(&self) -> impl Iterator<Item = &DoppelgangerObj> {
+        self.doppelgangers.iter().map(|(_, image)| image)
+    }
+
     /// Registers an owned [`DoppelgangerObj`] in this world and returns its id.
     pub fn register_doppelganger(&mut self, obj: DoppelgangerObj) -> DoppelgangerId {
         self.doppelgangers.insert(obj)
@@ -751,7 +1069,11 @@ impl World {
 
     /// Removes a live [`DoppelgangerObj`] from this world and returns it.
     pub fn remove_doppelganger(&mut self, id: DoppelgangerId) -> Option<DoppelgangerObj> {
-        self.doppelgangers.remove(id)
+        let image = self.doppelgangers.remove(id)?;
+        if let Some(map) = self.map_mut() {
+            map.unlink_restored_image(id);
+        }
+        Some(image)
     }
 
     /// Registers an owned [`GhostObj`] in this world and returns its id.
@@ -813,29 +1135,6 @@ impl World {
     pub fn scenario_mut(&mut self) -> &mut ScenarioStore {
         &mut self.scenario
     }
-
-    /// Runs `f` on `unit_store` with disjoint borrows of `goals` and `units` so store
-    /// refreshes and saved-id syncs never re-enter `with_world`.
-    pub(crate) fn with_unit_store_ctx<R>(
-        &mut self,
-        f: impl FnOnce(&mut crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) -> R,
-    ) -> R {
-        let (mut ctx, diagnostics) = self.unit_store_parts();
-        f(&mut ctx, diagnostics)
-    }
-
-    pub(crate) fn unit_store_parts(
-        &mut self,
-    ) -> (crate::units::store::StoreCtx<'_>, &mut crate::units::notes::Diagnostics) {
-        let ctx = crate::units::store::StoreCtx::new(
-            &mut self.unit_store,
-            &self.goals,
-            &mut self.units,
-            &self.unit_classes,
-            &self.scripts,
-        );
-        (ctx, &mut self.unit_diagnostics)
-    }
 }
 
 #[cfg(test)]
@@ -857,6 +1156,33 @@ mod tests {
     }
 
     #[test]
+    fn replacement_updates_one_session_and_preserves_held_rules() {
+        use ee_data::rules::RuleNumber;
+        use ee_data::tables::{EeDataWorldEntry, SimulationData};
+        use std::sync::Arc;
+        let rows = |value| {
+            Arc::new(SimulationData {
+                world_entries: vec![EeDataWorldEntry { mFloatValue: value, ..Default::default() }],
+                ..Default::default()
+            })
+        };
+        let mut first = World::new();
+        let mut second = World::new();
+        first.install_data(rows(1.25));
+        second.install_data(rows(7.0));
+        let retained = first.data().clone();
+        let rule = RuleNumber::world(0, 0);
+        first.clear();
+        assert!(Arc::ptr_eq(&retained, first.data()));
+        first.reload_range = Some((1.0, 2.0));
+        first.install_data(rows(3.0));
+        assert!(first.reload_range.is_none());
+        assert_eq!(retained.rule_float(&rule), 1.25);
+        assert_eq!(first.data().rule_float(&rule), 3.0);
+        assert_eq!(second.data().rule_float(&rule), 7.0);
+    }
+
+    #[test]
     fn world_starts_empty_and_resets() {
         let mut w = World::new();
         assert_eq!(w.tick_count(), 0);
@@ -865,6 +1191,21 @@ mod tests {
         assert_eq!(w.tick_count(), 2);
         w.clear();
         assert_eq!(w.tick_count(), 0);
+    }
+
+    #[test]
+    fn reset_drops_diplomacy_only_for_players_it_destroys() {
+        let mut world = World::new();
+        let slot = PlayerId::new(1).unwrap();
+        world.set_player(slot, Box::default());
+        let placed = world.player_handle(slot);
+        let unplaced = world.register_unplaced_player(Box::default());
+        for player in [placed, unplaced] {
+            world.unit_players.set(player, Default::default());
+        }
+        world.clear();
+        assert!(world.unit_players.get(placed).is_none());
+        assert!(world.unit_players.get(unplaced).is_some());
     }
 
     #[test]

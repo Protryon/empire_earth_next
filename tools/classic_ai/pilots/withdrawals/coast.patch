@@ -1,0 +1,12 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -586,7 +586,8 @@
+                     end
+                 end
+                 if left then
+-                    add_zone(memory, v.x, v.y, time)
++                    local confined = memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch
++                    add_zone(memory, v.x, v.y, time, confined and 16 or nil)
+                 end
+             end
+             if v ~= nil and a ~= nil and v.category == "citizen" and a.player ~= nil and a.player > 0

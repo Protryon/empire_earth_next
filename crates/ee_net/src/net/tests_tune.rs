@@ -242,3 +242,23 @@ fn the_pt_rate_steps_up_when_the_physics_tick_reaches_two_ms() {
     assert_eq!(paced(10), (30, 10));
     assert_eq!(paced(25), (15, 5), "the minimum");
 }
+
+/// With one fixed rate (here 40 PTs a second, 25 ms each) a client is slow only when it cannot compute that rate.
+/// The share of the tick that the cost factor allows (30 %, 7.5 ms) made the lag icon blink while the game kept up.
+#[test]
+fn a_fixed_pt_rate_reports_only_a_client_that_cannot_keep_it() {
+    let slow_after = |cpu, min, max| {
+        let t = Tune::new(Pace::new(cpu), 10);
+        t.host.set(Field::MinPTsPerSecond, min);
+        t.host.set(Field::MaxPTsPerSecond, max);
+        for _ in 0..4 {
+            assert!(t.tune_for_slow_cpu());
+        }
+        assert_eq!(t.host.get(Field::PTsPerSecond), min);
+        t.state()[7]
+    };
+    assert_eq!(slow_after(8, 40, 40), 0);
+    assert_eq!(slow_after(25, 40, 40), 0);
+    assert_eq!(slow_after(26, 40, 40), 8);
+    assert_eq!(slow_after(8, 40, 125), 8, "a rate that can change is tuned as before");
+}

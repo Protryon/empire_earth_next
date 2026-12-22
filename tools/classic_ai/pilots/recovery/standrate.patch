@@ -1,0 +1,15 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -476,6 +476,12 @@
+     if not training or n ~= 1 or share ~= 1000 or view.epoch < 2 or not memory.civ or not memory.civ.advancing
+         or memory.t.deathmatch or memory.t.island or memory.t.planets then return false end
+     if not citizen and R.class_of(class).category ~= "soldier" then return false end
++    -- If defenders are at their standing target without a stronger
++    -- enemy nearby, pay for future attacks out of surplus only.
++    if not citizen and view.army_strength >= view.threat_strength then
++        local ratio = memory.t.personality.standing_army_k or 0
++        if ratio > 0 and view.army_count * 1000 >= ratio * M.workers(view, memory) then return false end
++    end
+     -- Only the training pass can use this allowance, once per step.
+     -- A price check for a building or a technology must not consume it.
+     local forecast = R.memo("training_floor", function()

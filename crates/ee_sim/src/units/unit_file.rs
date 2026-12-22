@@ -1,179 +1,232 @@
 //! The unit stream binds independent save and load sequences to the arena.
-//! Release the arena before every file transfer or goal callback.
+//! Primitive GameFile I/O has no simulation callbacks. Goal archives and path
+//! manager calls run outside the record borrow, as do all load callbacks.
 
 #![cfg(not(test))]
 
 use crate::units::cu_body::game::Game;
-use crate::units::cu_records::RecordQuery;
 use crate::units::dop_load::Restore;
 use crate::units::dop_records::{RecordEdit, RecordUpdate, UnitEdit};
 use crate::units::dop_save;
-use crate::units::player_save::SaveCtx;
-use crate::units::rec::with_unit;
+use crate::units::eu_more::OwnedGame;
+use crate::units::goal_obj::{GoalCall, GoalRecord};
+use crate::units::goals::{QueueSave, QueueWriter};
+use crate::units::player_save::{SaveCtx, SaveFile};
+use crate::units::rec;
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_load::*;
 use crate::units::unit_save::*;
 use crate::units::unit_save_views::{self as views, Collection, RetainedLink};
+use crate::world::game_hooks::GameWorld;
+use crate::world::unit_fields::EeUnitsIgnoredTarget;
 use crate::world::view::UnitView;
-use ee_base::fs::{CppFile, FsFile};
-use ee_base::math::types::GeTransformation;
+use ee_base::fs::ResultCode as _;
+use ee_base::math::types::{Ge3DPoint, GeColor, GeOrientation, U2DPointFloat};
 
 /// The save's or load's context (the original's `EEUnitSaveContext`): the unit (its `RTSUnit*`), the file, the
 /// version and the complex unit's stand-in goal queue (a load's queues past its own).
-struct Context {
+struct Context<'a> {
+    owner: &'a dyn GameWorld,
     unit: u64,
     file: SaveCtx,
     major: u32,
     minor: u32,
     spare: Option<crate::units::goals::EeUnitsGoalQueue>,
-    loading_scenario: bool,
+    source: crate::save_versions::LoadSource,
 }
 
-/// `RTSUnit::Load`/`Save` (`depth` 0), `EEUnit`'s (1) and `EEComplexUnit`'s (2) on `unit`: the result.
-/// cbindgen:ignore
-pub(super) fn ee_units_unit_file(load: bool, u: u64, depth: i32, major: u32, minor: u32, file: SaveCtx) -> i32 {
-    let is_complex = depth >= 2;
-    let spare = (load && is_complex).then(|| crate::units::goals::EeUnitsGoalQueue { unit: u, ..Default::default() });
-    let mut ctx = Context {
-        unit: u,
-        file,
+fn input(archive: SaveFile) -> EeUnitsUnitSaveIn {
+    let (major, minor) = (archive.major, archive.minor);
+    // Only complex records consume these versioned sections.
+    EeUnitsUnitSaveIn {
         major,
         minor,
-        spare,
-        loading_scenario: load && crate::scenario::store::with(crate::scenario::store::ScenarioStore::loading_scenario),
-    };
-    let input = EeUnitsUnitSaveIn {
-        major,
-        minor,
-        live_state: u8::from(is_complex && crate::save_versions::EESaveHasLiveState(major, minor)),
-        running_state: u8::from(is_complex && crate::save_versions::EESaveHasRunningState(major, minor)),
-    };
-    let r = if load { load_with(&mut ctx, u, depth, &input) } else { save_unit(&mut ctx, u, depth, &input) };
-    if let Some(mut spare) = ctx.spare {
-        spare.clear_owned(&mut crate::units::goals::Goals);
+        live_state: u8::from(crate::save_versions::EESaveHasLiveState(major, minor)),
+        running_state: u8::from(crate::save_versions::EESaveHasRunningState(major, minor)),
     }
-    r
 }
 
-impl SaveIo for Context {
+impl<'a> Context<'a> {
+    fn new(owner: &'a dyn GameWorld, unit: u64, archive: SaveFile) -> Self {
+        Self {
+            owner,
+            unit,
+            file: SaveCtx(archive.file),
+            major: archive.major,
+            minor: archive.minor,
+            spare: None,
+            source: archive.source,
+        }
+    }
+}
+
+pub(super) fn load_unit(owner: &dyn GameWorld, unit: u64, archive: SaveFile, sim_world: &mut crate::World) -> i32 {
+    let mut ctx = Context::new(owner, unit, archive);
+    let status = load_with(&mut ctx, &mut OwnedGame { owner }, unit, &input(archive), sim_world);
+    if let Some(mut spare) = ctx.spare {
+        spare.clear_owned(&mut crate::units::goals::ScopedGoals(owner), sim_world);
+    }
+    status
+}
+
+impl SaveIo for Context<'_> {
     fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
         self.file.transfer(field)
     }
 }
 
-// Primitive writes and host calls can separate two queries. Resolve each
-// linked generation against the same owner as the source unit for that query.
-impl RecordQuery for Collection {
-    type Value = Option<views::Section>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        views::section(world, &UnitView::from_world_handle(world, unit)?, self)
-    }
+/// A single section of the stream. Recreate this view after every goal or
+/// path-manager callback, even if the original handle no longer resolves.
+struct SaveRecords<'w> {
+    world: &'w crate::World,
+    record: Option<&'w crate::world::Unit>,
+    view: Option<UnitView<'w>>,
+    file: SaveCtx,
 }
-impl RecordQuery for SavedId {
-    type Value = Option<i64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        views::saved_id(world, &UnitView::from_world_handle(world, unit)?, self)
-    }
-}
-impl RecordQuery for Maximum {
-    type Value = Option<i64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        views::maximum(world, &UnitView::from_world_handle(world, unit)?, self)
+
+impl SaveIo for SaveRecords<'_> {
+    fn transfer(&mut self, field: crate::units::save_prim::Primitive<'_>) -> i32 {
+        self.file.transfer(field)
     }
 }
 
-#[derive(Clone, Copy)]
-enum SavedFloat {
-    Scale,
-    Contact(usize),
-}
-impl RecordQuery for SavedFloat {
-    type Value = Option<f32>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = UnitView::from_world_handle(world, unit)?;
-        u.is_complex().then(|| match self {
-            Self::Scale => u.model_scale_in(world),
-            Self::Contact(axis) => u.contact_location()[axis],
-        })
-    }
-}
-
-#[derive(Clone, Copy)]
-struct CollisionTile;
-impl RecordQuery for CollisionTile {
-    type Value = Option<(i64, i64)>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = UnitView::from_world_handle(world, unit)?;
-        u.is_complex().then(|| u.collision_tile())
-    }
-}
-
-#[derive(Clone, Copy)]
-struct CountCitizens;
-impl RecordQuery for CountCitizens {
-    type Value = Option<dop_save::CitizenCount>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = world.units().get_by_handle(unit)?;
-        Some(dop_save::citizen_count(world, &u.complex.mCitizenBuildQueue))
-    }
-}
-#[derive(Clone, Copy)]
-struct CitizenAt(usize);
-impl RecordQuery for CitizenAt {
-    type Value = Option<u32>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = world.units().get_by_handle(unit)?;
-        dop_save::citizen_id(world, u.complex.mCitizenBuildQueue[self.0])
-    }
-}
-
-#[derive(Clone, Copy)]
-struct ResumeAction(u32);
-impl RecordQuery for ResumeAction {
-    type Value = Option<i64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        let u = UnitView::from_world_handle(world, unit)?;
-        let class = u.class_in(world)?;
-        saved_action(self.0, |id| crate::units::script::class_action(world, class.unit_class(), id as i32) != 0)
-    }
-}
-impl RecordQuery for RetainedLink {
-    type Value = Option<u64>;
-    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
-        self.retained_in(world, unit)
-    }
-}
-
-impl Context {
+impl SaveRecords<'_> {
     fn collection(&mut self, collection: Collection) -> i32 {
-        collection.live(self.unit).map_or(0, |s| s.write(self))
+        let section = self.view.as_ref().and_then(|u| views::section(self.world, u, collection));
+        section.map_or(0, |s| s.write(self))
     }
-    fn release_link(&mut self, link: RetainedLink) {
-        if let Some(handle) = link.live(self.unit) {
-            crate::units::cu_fwd_view::unit_dereference(handle);
-            self.edit(match link {
-                RetainedLink::LastAttacker => UnitEdit::ClearLastAttacker,
-                RetainedLink::Owner => UnitEdit::ClearOwner,
-            });
+}
+
+impl QueueWriter for SaveRecords<'_> {
+    type Entry = GoalCall;
+    fn write_u32(&mut self, value: u32) -> i32 {
+        ee_base::fs::FsWrite::write_u32(&mut self.file.file(), value).code()
+    }
+    fn write_u8(&mut self, value: u8) -> i32 {
+        ee_base::fs::FsWrite::write_u8(&mut self.file.file(), value).code()
+    }
+    fn write_bool(&mut self, value: bool) -> i32 {
+        self.write_u8(u8::from(value))
+    }
+    fn prepare_entry(&self, goal: Option<crate::ids::GoalId>) -> (u8, Self::Entry) {
+        let (kind, _, call) = GoalRecord::in_world(self.world, goal).prepare(goal, super::rust_goal::GoalAction::Save);
+        (kind, call)
+    }
+}
+
+pub(super) enum SavePause {
+    Goal(QueueSave, Box<GoalCall>),
+    Path,
+}
+pub(super) enum Resume {
+    Goal(QueueSave, i32),
+    Path(i32),
+}
+
+/// The unit snapshot stays with the roster. Only the live records are
+/// reacquired after a goal archive or the path manager has run.
+pub(super) fn write_section(
+    world: &crate::World,
+    archive: SaveFile,
+    unit: &super::player_save::SavedUnit,
+    resume: Option<Resume>,
+) -> Result<Option<SavePause>, i32> {
+    let complex = || unit.snapshot.complex.as_ref().expect("only complex units suspend");
+    let mut writer = SaveRecords {
+        world,
+        record: rec::unit_in(world, unit.handle),
+        view: UnitView::from_world_handle(world, unit.handle),
+        file: SaveCtx(archive.file),
+    };
+    let input = input(archive);
+    let queues = match resume {
+        None => match SavePhase::Begin(&unit.snapshot).advance(&mut writer, &input) {
+            SaveAction::Goals(count) => dop_save::queues(&mut writer, count),
+            SaveAction::Done(0) => return Ok(None),
+            SaveAction::Done(status) => return Err(status),
+            SaveAction::Path => unreachable!("path follows goal queues"),
+        },
+        Some(Resume::Goal(queues, 0)) => Ok(queues),
+        Some(Resume::Goal(_, status)) => Err(status),
+        Some(Resume::Path(status)) => {
+            return finish_section(SavePhase::AfterPath(complex(), status).advance(&mut writer, &input));
+        }
+    };
+    let record = writer.record;
+    let status = match queues {
+        Ok(mut stream) => match stream
+            .advance(&mut writer, |index| record.and_then(|u| u.owned_goal_queue(index)).cloned().unwrap_or_default())
+        {
+            Ok(Some(call)) => return Ok(Some(SavePause::Goal(stream, Box::new(call)))),
+            Ok(None) => 0,
+            Err(status) => status,
+        },
+        Err(status) => status,
+    };
+    finish_section(SavePhase::AfterGoals(complex(), status).advance(&mut writer, &input))
+}
+
+fn finish_section(action: SaveAction) -> Result<Option<SavePause>, i32> {
+    match action {
+        SaveAction::Goals(_) => unreachable!("already past goal queues"),
+        SaveAction::Path => Ok(Some(SavePause::Path)),
+        SaveAction::Done(0) => Ok(None),
+        SaveAction::Done(status) => Err(status),
+    }
+}
+
+impl SavePause {
+    pub(super) fn run(
+        self,
+        owner: &dyn GameWorld,
+        unit: u64,
+        archive: SaveFile,
+        sim_world: &mut crate::World,
+    ) -> Resume {
+        match self {
+            Self::Goal(queues, call) => Resume::Goal(
+                queues,
+                call.archive_in(owner, SaveCtx(archive.file).file(), (archive.major, archive.minor), sim_world),
+            ),
+            Self::Path => Resume::Path(Context::new(owner, unit, archive).save_path(sim_world)),
         }
     }
 }
 
-impl Writer for Context {
+impl Context<'_> {
+    fn save_path(&mut self, sim_world: &mut crate::World) -> i32 {
+        let goal = match crate::astar::pm::call(
+            self.owner,
+            crate::astar::pm::PathCall::PathGoal { unit: self.unit },
+            sim_world,
+        ) {
+            crate::astar::pm::PathReply::Goal(goal) => goal,
+            _ => None,
+        };
+        let r = self.write_bool(goal.is_none());
+        if r != 0 {
+            return r;
+        }
+        let (x, y) = goal.unwrap_or_default();
+        ee_base::math::u2d::point_io_long(&mut self.file.file(), &mut [x, y], true).code()
+    }
+    fn release_link(&mut self, link: RetainedLink, sim_world: &mut crate::World) {
+        if let Some(last) = link.commit_in(self.owner, self.unit, sim_world) {
+            last.finish(self.owner, sim_world);
+            self.edit(link.clear(), sim_world);
+        }
+    }
+}
+
+impl Writer for SaveRecords<'_> {
     fn id(&mut self, key: SavedId) -> i64 {
-        key.live(self.unit).unwrap_or_default()
+        self.view.as_ref().and_then(|u| views::saved_id(self.world, u, key)).unwrap_or_default()
     }
     fn maximum(&mut self, key: Maximum) -> i64 {
-        key.live(self.unit).unwrap_or_default()
+        self.view.as_ref().and_then(|u| views::maximum(self.world, u, key)).unwrap_or_default()
     }
     fn scale(&mut self) -> f32 {
-        SavedFloat::Scale.live(self.unit).unwrap_or_default()
-    }
-    fn collision_tile(&mut self) -> (i64, i64) {
-        CollisionTile.live(self.unit).unwrap_or_default()
-    }
-    fn contact(&mut self, axis: usize) -> f32 {
-        SavedFloat::Contact(axis).live(self.unit).unwrap_or_default()
+        self.view.as_ref().filter(|u| u.is_complex()).map_or(0., |u| u.model_scale_in(self.world))
     }
     fn save_build_queue(&mut self) -> i32 {
         self.collection(Collection::BuildQueue)
@@ -195,154 +248,108 @@ impl Writer for Context {
     }
 
     fn save_citizen_queue(&mut self) -> i32 {
-        let counts = CountCitizens.live(self.unit).unwrap_or_default();
-        dop_save::citizens(self, counts, |ctx, slot| CitizenAt(slot).live(ctx.unit))
+        let queue = self.record.map_or(&[][..], |u| u.complex.mCitizenBuildQueue.as_slice());
+        let counts = dop_save::citizen_count(self.world, queue);
+        dop_save::citizens(self, counts, |ctx, slot| dop_save::citizen_id(ctx.world, queue[slot]))
     }
     fn save_waypoints(&mut self) -> i32 {
-        let n = with_unit(self.unit, |u| u.waypoints.as_deref().map_or(0, |v| v.len())).unwrap_or_default();
-        dop_save::waypoints(self, n, |ctx, i| {
-            let p = with_unit(ctx.unit, |u| u.waypoints.as_deref().map(|v| v[i])).flatten().unwrap_or_default();
+        let waypoints = self.record.and_then(|u| u.waypoints.as_deref());
+        dop_save::waypoints(self, waypoints.map_or(0, |v| v.len()), |ctx, i| {
+            let p = waypoints.expect("bounded waypoint")[i];
             let [x, y, z] = p.location;
             let pt = ee_base::math::types::Ge3DPoint { x, y, z };
-            (ee_data::value_codecs::point_3d_save(&pt, CppFile(ctx.file.as_ptr())), p)
+            (ee_data::value_codecs::point_3d_save(&pt, &mut ctx.file.file()).code(), p)
         })
     }
     fn save_turret_angles(&mut self) -> i32 {
-        let unit = self.unit;
-        let n = crate::units::dop_repair::game::model_parts(unit) as i32;
-        dop_save::turrets(self, n, |i| with_unit(unit, |u| u.complex.mTurretAngles[i]).unwrap_or_default())
+        // The linked graphic can have fewer parts than the allocated angles.
+        let model = crate::units::host_fwd::UnitModel::linked(self.world, self.record);
+        let count = model.graphics.turret_count(model.handle) as i32;
+        let record = self.record;
+        dop_save::turrets(self, count, |i| record.map_or(0., |u| u.complex.mTurretAngles[i]))
     }
-    fn save_goal_queues(&mut self) -> i32 {
-        let unit = self.unit;
-        let count = with_unit(unit, |u| u.goal_queues().len()).unwrap_or_default();
-        dop_save::queues(self, count, |ctx, i| {
-            let q = crate::units::goals::with_queue(unit, i, |q| q.clone())
-                .unwrap_or_else(|| crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
-            crate::units::goals::ee_units_gq_save_file(&q, ctx.file.as_ptr(), ctx.major, ctx.minor)
-        })
+    fn queue_count(&self) -> usize {
+        self.record.map_or(0, |u| u.goal_queue_count())
     }
-    fn save_ignored_targets(&mut self) -> i32 {
-        let unit = self.unit;
-        let count = with_unit(unit, |u| u.complex.mIgnoredTargets.len()).unwrap_or_default();
-        dop_save::ignored(self, count, |i| with_unit(unit, |u| u.complex.mIgnoredTargets[i]).unwrap_or_default())
+    fn save_ignored_targets(&mut self, targets: &[EeUnitsIgnoredTarget]) -> i32 {
+        dop_save::ignored(self, targets.len(), |i| targets[i])
     }
-    fn save_path(&mut self) -> i32 {
-        let goal = match crate::astar::pm::call(crate::astar::pm::PathCall::PathGoal { unit: self.unit }) {
-            crate::astar::pm::PathReply::Goal(goal) => goal,
-            _ => None,
-        };
-        let r = self.write_bool(goal.is_none());
-        if r != 0 {
-            return r;
-        }
-        let (x, y) = goal.unwrap_or_default();
-        ee_base::math::u2d::point_io_long(&mut CppFile(self.file.as_ptr()), &mut [x, y], true)
-    }
-    fn save_projectile_start(&mut self) -> i32 {
-        let pt = with_unit(self.unit, |u| u.complex.mProjectileStart).unwrap_or_default();
-        ee_data::value_codecs::point_3d_save(&pt, CppFile(self.file.as_ptr()))
+    fn save_projectile_start(&mut self, pt: Ge3DPoint) -> i32 {
+        ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file()).code()
     }
     fn save_location(&mut self) -> i32 {
-        let loc = with_unit(self.unit, |u| u.physical_model.location).unwrap_or_default();
-        ee_data::value_codecs::transform_save(&loc, CppFile(self.file.as_ptr()))
+        let loc = self.record.map(|u| u.physical_model.location).unwrap_or_default();
+        ee_data::value_codecs::transform_save(&loc, &mut self.file.file()).code()
     }
-    fn save_angular_velocity(&mut self) -> i32 {
-        let v = with_unit(self.unit, |u| u.complex.mAngularVelocity).unwrap_or_default();
-        ee_data::value_codecs::orientation_save(&v, CppFile(self.file.as_ptr()))
+    fn save_angular_velocity(&mut self, v: GeOrientation) -> i32 {
+        ee_data::value_codecs::orientation_save(&v, &mut self.file.file()).code()
     }
-    fn save_orientation(&mut self) -> i32 {
-        let v = with_unit(self.unit, |u| u.complex.mOrientation).unwrap_or_default();
-        ee_data::value_codecs::orientation_save(&v, CppFile(self.file.as_ptr()))
+    fn save_orientation(&mut self, v: GeOrientation) -> i32 {
+        ee_data::value_codecs::orientation_save(&v, &mut self.file.file()).code()
     }
-    fn save_pair(&mut self) -> i32 {
-        let p = with_unit(self.unit, |u| u.complex.mU0DC).unwrap_or_default();
+    fn save_pair(&mut self, p: U2DPointFloat) -> i32 {
         let mut pair = [p.x, p.y];
-        ee_base::math::u2d::point_io_float(&mut CppFile(self.file.as_ptr()), &mut pair, true)
+        ee_base::math::u2d::point_io_float(&mut self.file.file(), &mut pair, true).code()
     }
-    fn save_color(&mut self) -> i32 {
-        let c = with_unit(self.unit, |u| u.complex.mColor).unwrap_or_default();
-        ee_data::value_codecs::color_save(&[c.red, c.green, c.blue], CppFile(self.file.as_ptr()))
+    fn save_color(&mut self, c: GeColor) -> i32 {
+        ee_data::value_codecs::color_save(&c, &mut self.file.file()).code()
     }
-    fn save_fire_effect(&mut self) -> i32 {
-        let v = with_unit(self.unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
+    fn save_fire_effect(&mut self, v: u32) -> i32 {
         self.write_ulong(v)
     }
-    fn save_last_map_position(&mut self) -> i32 {
-        let pt = with_unit(self.unit, |u| u.complex.mLastMapPosition).unwrap_or_default();
-        ee_data::value_codecs::point_3d_save(&pt, CppFile(self.file.as_ptr()))
+    fn save_last_map_position(&mut self, pt: Ge3DPoint) -> i32 {
+        ee_data::value_codecs::point_3d_save(&pt, &mut self.file.file()).code()
     }
 }
-impl Restore for Context {
-    fn edit(&mut self, edit: UnitEdit) {
-        RecordEdit::Unit(edit).commit(self.unit);
-    }
-    fn turrets(&self) -> Vec<f32> {
-        with_unit(self.unit, |u| {
-            let x = &u.complex;
-            x.mTurretAngles.iter().take(x.mNumTurretAngles.max(0) as usize).copied().collect()
-        })
-        .unwrap_or_default()
-    }
-    fn defer(&mut self, state: crate::units::dop_load::EeUnitsLiveState) {
-        crate::units::dop_contacts::register_live_state(self.unit, state);
+impl Restore for Context<'_> {
+    fn edit(&mut self, edit: UnitEdit, sim_world: &mut crate::World) {
+        RecordEdit::Unit(edit).commit_in(self.owner, self.unit, sim_world);
     }
 }
 
-impl Loader for Context {
-    fn launcher_class(&mut self, index: u32) {
-        RecordEdit::LauncherClass(index).commit(self.unit);
-    }
-    fn scale(&mut self, saved: f32) {
-        RecordEdit::Scale { saved, scenario: self.loading_scenario }.commit(self.unit);
-    }
-    fn start_action(&mut self, action: u32) {
-        if let Some(value) = ResumeAction(action).live(self.unit) {
-            crate::units::cu_body::start_action(&mut Game::default(), self.unit, value);
+impl Loader for Context<'_> {
+    fn restore_pose(&mut self, pose: SavedPose, sim_world: &mut crate::World) {
+        if let Some(value) = pose.commit_in(self.owner, (self.unit, self.source), sim_world) {
+            crate::units::cu_body::start_action(&mut Game::for_owner(self.owner), self.unit, value, sim_world);
         }
     }
-    fn release_attacker(&mut self) {
-        self.release_link(RetainedLink::LastAttacker);
+    fn release_attacker(&mut self, sim_world: &mut crate::World) {
+        self.release_link(RetainedLink::LastAttacker, sim_world);
     }
-    fn release_owner(&mut self) {
-        self.release_link(RetainedLink::Owner);
+    fn release_owner(&mut self, sim_world: &mut crate::World) {
+        self.release_link(RetainedLink::Owner, sim_world);
     }
-    fn allocate_turrets(&mut self, count: u32) {
-        crate::units::cu_more::resize_turret_angles(&mut Game::default(), self.unit, count);
-    }
-    fn path(&mut self) -> i32 {
-        let mut f = CppFile(self.file.as_ptr());
+    fn path(&mut self, sim_world: &mut crate::World) -> i32 {
+        let mut f = self.file.file();
         let (r, pending) = pending_path(self, || {
             let mut pair = [0, 0];
             let r = ee_base::math::u2d::point_io_long(&mut f, &mut pair, false);
-            (r, pair)
+            (r.code(), pair)
         });
         if let Some([x, y]) = pending {
-            let id = with_unit(self.unit, |u| u.rts.mUnitID).unwrap_or_default();
-            crate::astar::pm::call(crate::astar::pm::PathCall::AddPending { unit: id, tile: (x, y) });
+            crate::astar::pm::restore_pending(self.owner, self.unit, (x, y), sim_world);
         }
         r
     }
-    fn location(&mut self) -> i32 {
-        let mut t = GeTransformation::IDENTITY;
-        let r = ee_data::value_codecs::transform_load(&mut t, CppFile(self.file.as_ptr()));
-        if r == 0 {
-            self.edit(UnitEdit::Location(t));
-        }
-        r
+    fn location(&mut self, sim_world: &mut crate::World) -> i32 {
+        ee_data::value_codecs::transform_load(&mut self.file.file())
+            .map(|t| self.edit(UnitEdit::Location(t), sim_world))
+            .code()
     }
-    fn waypoints(&mut self) -> i32 {
-        self.edit(UnitEdit::ClearWaypoints);
+    fn waypoints(&mut self, points: &mut super::waypoints::EeUnitsWaypoints) -> i32 {
         let mut n = 0;
         let mut r = self.read_long(&mut n);
         for _ in 0..n {
             if r != 0 {
                 break;
             }
-            let mut point = ee_base::math::types::Ge3DPoint::default();
-            r = ee_data::value_codecs::point_3d_load(&mut point, CppFile(self.file.as_ptr()));
-            if r != 0 {
-                break;
-            }
+            let point = match ee_data::value_codecs::point_3d_load(&mut self.file.file()) {
+                Ok(point) => point,
+                Err(e) => {
+                    r = e.code();
+                    break;
+                }
+            };
             let mut waypoint = crate::units::waypoints::EeUnitsWaypoint {
                 location: [point.x, point.y, point.z],
                 ..Default::default()
@@ -352,101 +359,44 @@ impl Loader for Context {
                 r = self.read_float(&mut waypoint.start_distance);
             }
             if r == 0 {
-                self.edit(UnitEdit::PushWaypoint(waypoint));
+                points.push_back(waypoint);
             }
         }
         r
     }
-    fn goal_queues(&mut self) -> i32 {
-        let mut r = load_queues(self, |ctx, index| {
-            let unit = ctx.unit;
-            let file = ctx.file.as_ptr();
-            let Some(mut q) = TakeSavedQueue(index as usize).commit(unit) else {
-                let q = ctx.spare.as_mut().expect("spare goal queue for complex load");
-                return crate::units::goals::ee_units_gq_load_file(q, file, ctx.major, ctx.minor);
-            };
-            let r = crate::units::goals::ee_units_gq_load_file(&mut q, file, ctx.major, ctx.minor);
-            crate::units::goals::with_queue(unit, index as usize, |slot| *slot = q);
-            r
-        });
-        if r == 0 {
-            let mut v = with_unit(self.unit, |u| u.complex.mConversionEffect.mValue).unwrap_or(0);
-            r = self.read_ulong(&mut v);
-            self.edit(UnitEdit::ConversionEffect(v));
-        }
-        if r == 0 {
-            let mut v = with_unit(self.unit, |u| u.complex.mHealEffect.mValue).unwrap_or(0);
-            r = self.read_ulong(&mut v);
-            self.edit(UnitEdit::HealEffect(v));
-        }
-        r
+    fn goal_queues(&mut self, sim_world: &mut crate::World) -> i32 {
+        load_queues(
+            self,
+            sim_world,
+            |ctx, step, sim_world| step.commit_in(ctx.owner, ctx.unit, sim_world),
+            |ctx, queue, sim_world| {
+                let q = match queue {
+                    Some(queue) => queue,
+                    None => ctx.spare.get_or_insert_with(|| crate::units::goals::EeUnitsGoalQueue {
+                        unit: ctx.unit,
+                        ..Default::default()
+                    }),
+                };
+                crate::units::goals::load_queue_in(ctx.owner, q, ctx.file.file(), (ctx.major, ctx.minor), sim_world)
+            },
+        )
     }
-    fn turret(&mut self, index: usize) -> i32 {
-        let mut v = with_unit(self.unit, |u| u.complex.mTurretAngles[index]).unwrap_or(0.0);
-        let r = CppFile(self.file.as_ptr()).read_f32(&mut v);
-        self.edit(UnitEdit::TurretAngle(index, v));
-        r
+    fn projectile_start(&mut self, pt: &mut Ge3DPoint) -> i32 {
+        ee_data::value_codecs::point_3d_load(&mut self.file.file()).map(|v| *pt = v).code()
     }
-    fn projectile_start(&mut self) -> i32 {
-        let mut pt = with_unit(self.unit, |u| u.complex.mProjectileStart).unwrap_or_default();
-        let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(self.file.as_ptr()));
-        self.edit(UnitEdit::ProjectileStart(pt));
-        r
+    fn orientation(&mut self, v: &mut GeOrientation) -> i32 {
+        ee_data::value_codecs::orientation_load(&mut self.file.file()).map(|o| *v = o).code()
     }
-    fn angular_velocity(&mut self) -> i32 {
-        let mut v = with_unit(self.unit, |u| u.complex.mAngularVelocity).unwrap_or_default();
-        let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(self.file.as_ptr()));
-        self.edit(UnitEdit::AngularVelocity(v));
-        r
-    }
-    fn orientation(&mut self) -> i32 {
-        let mut v = with_unit(self.unit, |u| u.complex.mOrientation).unwrap_or_default();
-        let r = ee_data::value_codecs::orientation_load(&mut v, CppFile(self.file.as_ptr()));
-        self.edit(UnitEdit::Orientation(v));
-        r
-    }
-    fn pair(&mut self) -> i32 {
-        let p = with_unit(self.unit, |u| u.complex.mU0DC).unwrap_or_default();
+    fn pair(&mut self, p: &mut U2DPointFloat) -> i32 {
         let mut pair = [p.x, p.y];
-        let r = ee_base::math::u2d::point_io_float(&mut CppFile(self.file.as_ptr()), &mut pair, false);
-        self.edit(UnitEdit::Pair(pair));
-        r
+        let r = ee_base::math::u2d::point_io_float(&mut self.file.file(), &mut pair, false);
+        [p.x, p.y] = pair;
+        r.code()
     }
-    fn color(&mut self) -> i32 {
-        let c = with_unit(self.unit, |u| u.complex.mColor).unwrap_or_default();
-        let mut rgb = [c.red, c.green, c.blue];
-        let r = ee_data::value_codecs::color_load(&mut rgb, CppFile(self.file.as_ptr()));
-        self.edit(UnitEdit::Color(rgb));
-        r
+    fn color(&mut self, c: &mut GeColor) -> i32 {
+        ee_data::value_codecs::color_load(&mut self.file.file()).map(|v| *c = v).code()
     }
-    fn fire_effect(&mut self) -> i32 {
-        let mut v = with_unit(self.unit, |u| u.complex.mFireEffect.mValue).unwrap_or(0);
-        let r = CppFile(self.file.as_ptr()).read_u32(&mut v);
-        self.edit(UnitEdit::FireEffect(v));
-        r
-    }
-    fn last_map_position(&mut self) -> i32 {
-        let mut pt = with_unit(self.unit, |u| u.complex.mLastMapPosition).unwrap_or_default();
-        let r = ee_data::value_codecs::point_3d_load(&mut pt, CppFile(self.file.as_ptr()));
-        self.edit(UnitEdit::LastMapPosition(pt));
-        r
-    }
-    fn contact_x(&mut self) -> i32 {
-        let mut v = with_unit(self.unit, |u| u.complex.mInitialContactLocation.x).unwrap_or(0.0);
-        let r = CppFile(self.file.as_ptr()).read_f32(&mut v);
-        self.edit(UnitEdit::ContactX(v));
-        r
-    }
-    fn contact_y(&mut self) -> i32 {
-        let mut v = with_unit(self.unit, |u| u.complex.mInitialContactLocation.y).unwrap_or(0.0);
-        let r = CppFile(self.file.as_ptr()).read_f32(&mut v);
-        self.edit(UnitEdit::ContactY(v));
-        r
-    }
-    fn contact_z(&mut self) -> i32 {
-        let mut v = with_unit(self.unit, |u| u.complex.mInitialContactLocation.z).unwrap_or(0.0);
-        let r = CppFile(self.file.as_ptr()).read_f32(&mut v);
-        self.edit(UnitEdit::ContactZ(v));
-        r
+    fn last_map_position(&mut self, pt: &mut Ge3DPoint) -> i32 {
+        ee_data::value_codecs::point_3d_load(&mut self.file.file()).map(|v| *pt = v).code()
     }
 }

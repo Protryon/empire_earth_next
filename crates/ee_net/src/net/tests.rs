@@ -5,7 +5,10 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 
-use crate::net::msgmgr::{File, Host, Msg, MsgMgr};
+use crate::net::msgmgr::{Host, Msg, MsgMgr};
+
+/// A file: the record's number.
+type File = usize;
 
 const GOLDEN: &str = include_str!("golden_msgmgr.txt");
 
@@ -51,6 +54,7 @@ impl Replay {
 }
 
 impl Host for Replay {
+    type File = File;
     fn msg_reference(&self, m: Msg) {
         self.msg(0, m);
     }
@@ -111,7 +115,7 @@ impl Host for Replay {
     fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
         self.op(19, slot.to_string(), status.to_string(), hex(data), data.len().to_string()) != "0"
     }
-    fn file_clone(&self, spec: usize) -> File {
+    fn file_clone(&self, spec: File) -> File {
         id(&self.file(20, spec))
     }
     fn file_free(&self, f: File) {
@@ -270,6 +274,7 @@ struct Log {
 }
 
 impl Host for Log {
+    type File = File;
     fn msg_reference(&self, m: Msg) {
         self.calls.borrow_mut().push(format!("ref {m}"));
     }
@@ -321,7 +326,7 @@ impl Host for Log {
     fn xfer_send(&self, _: u8, _: u8, _: &[u8]) -> bool {
         true
     }
-    fn file_clone(&self, spec: usize) -> File {
+    fn file_clone(&self, spec: File) -> File {
         spec + 100
     }
     fn file_free(&self, f: File) {

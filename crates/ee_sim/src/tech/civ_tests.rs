@@ -4,6 +4,7 @@
 use crate::tech::civ::*;
 use crate::tech::civ_apply::*;
 use crate::tech::civ_file::*;
+use ee_data::rules::Rules;
 use std::os::raw::c_char;
 
 fn with_tables<R>(f: impl FnOnce(&CivTables) -> R) -> R {
@@ -12,6 +13,21 @@ fn with_tables<R>(f: impl FnOnce(&CivTables) -> R) -> R {
 
 fn with_tables_mut<R>(f: impl FnOnce(&mut CivTables) -> R) -> R {
     super::store::with_mut(|store| f(store.civ_mut()))
+}
+
+fn load_database(source: CivDatabase, bytes: &[u8]) -> i32 {
+    super::store::with_mut(|store| source.install(store, bytes))
+}
+
+#[test]
+fn database_install_targets_only_the_supplied_store() {
+    let mut destination = super::store::TechStore::default();
+    let before = destination.civ.clone();
+    let bytes = bytes_of(&[EeTechCivEntry { mNameID: 37, mEraNameID: 99, ..Default::default() }]);
+    assert_eq!(CivDatabase::Premade.install(&mut destination, &bytes), CIV_OK);
+    assert!(before.civilizations.is_empty());
+    assert_eq!(destination.civ.eras, [99]);
+    assert_eq!(destination.civ.civilizations[0].mNameID, 37);
 }
 
 /// Each worker already has a private test world. Save and restore its tables
@@ -127,7 +143,7 @@ fn load_standard() {
     let powers: Vec<EeTechCivPower> = (0..23).map(|i| power(0x26 + i, 0.25 + i as f32)).collect();
     assert_eq!(load_database(CivDatabase::Powers, &bytes_of(&powers)), CIV_OK);
     let cats = [category(1, 5, 3, &[(0.1, 2.0), (0.2, 3.0)]), category(0, 6, 4, &[]), category(2, 7, 5, &[(0.5, 6.0)])];
-    assert_eq!(load_database(CivDatabase::categories(77), &bytes_of(&cats)), CIV_OK);
+    assert_eq!(load_database(CivDatabase::categories(77, &Rules::default()), &bytes_of(&cats)), CIV_OK);
 }
 
 #[test]
@@ -179,7 +195,7 @@ fn load_skips_unindexed_categories_and_appends_the_powers() {
         assert_eq!(t.power_upgrade(0x26), (2 << 16) | 0x26);
         // the default rules have no category texts: no ids, no keys
         assert!(t.ids.iter().all(|id| id.is_empty()));
-        assert_eq!(t.upgrade_key(&rules(), make_upgrade(0, 1)), None);
+        assert_eq!(t.upgrade_key(&Rules::default(), make_upgrade(0, 1)), None);
     });
 }
 
@@ -196,17 +212,18 @@ fn loaded_levels_preserve_unknown_outputs_and_incremental_prices() {
     assert_eq!((value, bonus), (0.2, 3.0));
     let items = [make_upgrade(0, 1), make_upgrade(0, 2)];
     let mut quoted = 0;
-    assert!(!ee_tech_civ_can_afford(items[1], &items[..1], 302, true, Some(&mut quoted)));
+    let tables = catalog();
+    assert!(!ee_tech_civ_can_afford(&tables, items[1], &items[..1], 302, true, Some(&mut quoted)));
     assert_eq!(quoted, 303);
-    assert!(!ee_tech_civ_can_afford_all(&[], &items, 302, true));
-    assert!(ee_tech_civ_can_afford_all(&[], &items, 303, true));
-    assert!(ee_tech_civ_can_afford_all(&[], &items, 0, false));
+    assert!(!ee_tech_civ_can_afford_all(&tables, &[], &items, 302, true));
+    assert!(ee_tech_civ_can_afford_all(&tables, &[], &items, 303, true));
+    assert!(ee_tech_civ_can_afford_all(&tables, &[], &items, 0, false));
 }
 
 #[test]
 fn load_of_a_short_count_is_its_error() {
     let _fixture = CivFixture::empty();
-    assert_eq!(load_database(CivDatabase::categories(0), &[1, 0]), CIV_END_OF_FILE);
+    assert_eq!(load_database(CivDatabase::categories(0, &Rules::default()), &[1, 0]), CIV_END_OF_FILE);
     assert_eq!(with_tables(CivTables::category_count), 0);
     assert_eq!(load_database(CivDatabase::Powers, &[]), CIV_END_OF_FILE);
 }
@@ -218,8 +235,7 @@ fn keys_use_the_category_ids() {
     with_tables_mut(|t| {
         t.ids[0] = b"vanilla".to_vec();
         t.ids[2] = b"special_powers".to_vec();
-        let r = rules();
-        let r = &*r;
+        let r = &Rules::default();
         assert_eq!(t.upgrade_key(r, make_upgrade(0, 5)), Some(b"vanilla.range".to_vec()));
         assert_eq!(t.upgrade_key(r, make_upgrade(2, 0x31)), Some(b"special_powers.camouflage".to_vec()));
         assert_eq!(t.upgrade_key(r, make_upgrade(1, 1)), None);
@@ -296,8 +312,7 @@ fn legacy_ids_and_levels() {
     assert_eq!(to_legacy((3 << 16) | 7), (true, (3 << 6) | 7));
     assert_eq!(to_legacy(5 << 16 | 0x40), (false, (5 << 6)));
     assert_eq!(to_legacy(0x400 << 16), (false, 0x400 << 6));
-    let r = rules();
-    let r = &*r;
+    let r = &Rules::default();
     assert_eq!(level_name_id(r, 1), 29717);
     assert_eq!(level_name_id(r, 22), 22 + IDS_CIV_BONUS_BASE);
     assert_eq!(level_name_id(r, 0x50), 0x50 + IDS_CIV_POWER_BASE);
@@ -311,6 +326,7 @@ fn legacy_ids_and_levels() {
 
 #[test]
 fn powers_by_id() {
+    let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     load_standard();
     with_tables(|t| {
@@ -322,7 +338,7 @@ fn powers_by_id() {
     assert_eq!(with_tables(|t| t.power(0x27).copied()), None);
     assert_eq!(with_tables(|t| t.powers[1].mID), 0);
     let mut w = World::new();
-    apply_power(&mut w, 1, 0x27);
+    apply_power(&mut w, 1, 0x27, sim_world);
     assert!(w.log.is_empty());
 }
 
@@ -399,11 +415,7 @@ impl World {
     }
 }
 
-impl CivHost for World {
-    fn class_stats(&mut self, player: i32, unit: i64) -> Option<EeTechCivStats> {
-        assert_eq!(player, 1);
-        (1..5).contains(&unit).then(|| self.stats[unit as usize])
-    }
+impl World {
     fn write_stat(&mut self, player: i32, unit: i64, stat: UpgradeChange) {
         assert_eq!(player, 1);
         let s = &mut self.stats[unit as usize];
@@ -423,117 +435,120 @@ impl CivHost for World {
             UpgradeChange::Cost(v) => s.up_cost_scale = v,
         }
     }
-    fn variant_factor(&mut self, unit: i64) -> f32 {
-        let _ = unit;
-        0.5
+}
+
+impl CivHost for World {
+    fn apply_stats(&mut self, player: i32, batch: StatBatch<'_>, sim_world: &mut crate::World) {
+        for &unit in batch.units {
+            let unit = i64::from(unit);
+            let Some(value) = self.checked_value(player, unit, batch.value, sim_world) else { continue };
+            for apply in batch.changes {
+                let stats = self.stats[unit as usize];
+                match stat_step(apply, stats, value) {
+                    StatStep::Skip => {}
+                    StatStep::Write(stat) => {
+                        self.write_stat(player, unit, stat);
+                        if matches!(stat, UpgradeChange::AreaEffectScale(_)) {
+                            assert_eq!(player, 1);
+                            self.log.push(Event::AreaEffects);
+                        }
+                    }
+                    StatStep::HitPoints => self.log.push(Event::HitPoints(unit, value)),
+                    StatStep::Population(change) => {
+                        self.log.push(Event::Population);
+                        if change.uses_limit() {
+                            self.log.push(Event::Population);
+                        }
+                        self.log.push(Event::ReadBonus);
+                        self.share_bonus = change.bonus(self.share_bonus, self.population);
+                        self.log.push(Event::SetBonus(self.share_bonus));
+                        self.log.push(Event::Population);
+                    }
+                    StatStep::HighGround => self.high_ground = high_ground(self.high_ground, apply.mode, value),
+                    StatStep::Conversion => self.conversion = conversion(self.conversion, apply.mode, value),
+                }
+            }
+        }
     }
-    fn hit_points(&mut self, player: i32, unit: i64, value: f32) {
+    fn checked_value(&mut self, player: i32, unit: i64, value: LevelValue, _sim_world: &crate::World) -> Option<f32> {
         assert_eq!(player, 1);
-        self.log.push(Event::HitPoints(unit, value))
+        (1..5).contains(&unit).then(|| value.resolve(|| 0.5))
     }
-    fn sight(&mut self, player: i32, unit: i64, enabled: bool) {
+    fn sight(&mut self, player: i32, unit: i64, enabled: bool, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         self.log.push(Event::Sight(unit, enabled))
     }
-    fn conversion(&mut self, player: i32) -> f32 {
+    fn change_player(&mut self, player: i32, change: PlayerChange, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
-        self.conversion
+        match change {
+            PlayerChange::Media(_) => unreachable!("mock media loads are recorded directly"),
+            PlayerChange::MiningLimit(value) => self.log.push(Event::Mining(value)),
+            PlayerChange::Technology { technology, allow } => self.log.push(Event::Allow(i64::from(technology), allow)),
+        }
     }
-    fn set_conversion(&mut self, player: i32, value: f32) {
-        assert_eq!(player, 1);
-        self.conversion = value
-    }
-    fn high_ground(&mut self, player: i32) -> f32 {
-        assert_eq!(player, 1);
-        self.high_ground
-    }
-    fn set_high_ground(&mut self, player: i32, value: f32) {
-        assert_eq!(player, 1);
-        self.high_ground = value
-    }
-    fn share_bonus(&mut self, player: i32) -> i32 {
-        assert_eq!(player, 1);
-        self.log.push(Event::ReadBonus);
-        self.share_bonus
-    }
-    fn set_share_bonus(&mut self, player: i32, value: i32) {
-        assert_eq!(player, 1);
-        self.log.push(Event::SetBonus(value));
-        self.share_bonus = value
-    }
-    fn population_limit(&mut self, player: i32) -> i32 {
-        assert_eq!(player, 1);
-        self.log.push(Event::Population);
-        self.population
-    }
-    fn area_effects(&mut self, player: i32) {
-        assert_eq!(player, 1);
-        self.log.push(Event::AreaEffects)
-    }
-    fn research(&mut self, player: i32, tech: i64) {
+    fn research(&mut self, player: i32, tech: i64, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         self.log.push(Event::Research(tech))
     }
-    fn researched(&mut self, player: i32, tech: i64) -> Option<bool> {
+    fn research_if(&mut self, player: i32, prerequisite: i32, tech: i32, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
-        self.log.push(Event::Check(tech));
-        Some(self.researched)
+        self.log.push(Event::Check(i64::from(prerequisite)));
+        if self.researched {
+            self.log.push(Event::Node(i64::from(tech)));
+        }
     }
-    fn research_node(&mut self, player: i32, tech: i64) {
-        assert_eq!(player, 1);
-        self.log.push(Event::Node(tech))
-    }
-    fn load_sound(&mut self, player: i32, id: i64) {
+    fn load_sound(&mut self, player: i32, id: i64, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         self.log.push(Event::Sound(id))
     }
-    fn load_effect(&mut self, player: i32, id: i64) {
+    fn load_effect(&mut self, player: i32, id: i64, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         self.log.push(Event::Effect(id))
     }
-    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32) {
+    fn pulse_sight(&mut self, player: i32, unit: i64, radius: f32, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         self.log.push(Event::Pulse(unit, radius))
     }
-    fn mining_limit(&mut self, player: i32, value: i32) {
-        assert_eq!(player, 1);
-        self.log.push(Event::Mining(value))
-    }
-    fn camouflage(&mut self, player: i32) {
+    fn camouflage(&mut self, player: i32, _sim_world: &mut crate::World) {
         assert_eq!(player, 1);
         self.log.push(Event::Camouflage)
     }
-    fn allow_tech(&mut self, player: i32, tech: i64, allow: bool) {
-        assert_eq!(player, 1);
-        self.log.push(Event::Allow(tech, allow))
-    }
 }
-fn apply_upgrade_level(h: &mut World, index: u32, unit_type: i64, value: f32, player: i32) {
-    let changes = find_attribute(&rules(), index as i32).map(|a| a.applies.clone()).unwrap_or_default();
-    let effect = with_tables(|tables| LevelEffect::resolve(tables, changes));
-    apply_level(h, &effect, unit_type, value, player);
+fn apply_upgrade_level(
+    h: &mut World,
+    index: u32,
+    unit_type: i64,
+    value: f32,
+    player: i32,
+    sim_world: &mut crate::World,
+) {
+    let rules = Rules::default();
+    let changes = find_attribute(&rules, index as i32).map(|a| a.applies.clone()).unwrap_or_default();
+    let effect = with_tables(|tables| LevelEffect::resolve(tables, &rules, changes));
+    apply_level(h, &effect, unit_type, value, player, sim_world);
 }
 
-fn apply_power(h: &mut World, player: i32, id: i32) {
-    let power = with_tables(|tables| tables.power(id).copied());
-    apply_level(h, &LevelEffect::Power(power), 0, 0., player);
+fn apply_power(h: &mut World, player: i32, id: i32, sim_world: &mut crate::World) {
+    let effect = with_tables(|tables| LevelEffect::power(tables, &Rules::default(), id));
+    apply_level(h, &effect, 0, 0., player, sim_world);
 }
 
 #[test]
 fn each_eligible_class_researches_the_power_and_an_empty_row_suppresses_it() {
+    let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     load_standard();
     let mut h = World::new();
     let level = make_upgrade(0, 38);
-    assert!(apply_upgrade(&mut h, level, 1));
+    assert!(UpgradePlan::prepare(level).apply(&mut h, 1, sim_world));
     let mut expected = World::new();
-    apply_upgrade_level(&mut expected, 38, 2, 0., 1);
-    apply_upgrade_level(&mut expected, 38, 3, 0., 1);
+    apply_upgrade_level(&mut expected, 38, 2, 0., 1, sim_world);
+    apply_upgrade_level(&mut expected, 38, 3, 0., 1, sim_world);
     assert!(!expected.log.is_empty());
     assert_eq!(h.log, expected.log);
     h.log.clear();
     with_tables_mut(|t| t.powers[0].mID = 0);
-    assert!(apply_upgrade(&mut h, level, 1));
+    assert!(UpgradePlan::prepare(level).apply(&mut h, 1, sim_world));
     assert!(h.log.is_empty());
 }
 
@@ -542,43 +557,46 @@ fn upgrade_targets_survive_set_replacement() {
     let _fixture = CivFixture::empty();
     load_standard();
     let upgrade = make_upgrade(0, 1);
-    let targets = upgrade_targets(upgrade).unwrap();
+    let targets = UpgradePlan::prepare(upgrade).targets.unwrap();
     crate::app::unit_sets::replace_records(&[]);
     assert_eq!(targets.unit_types, [2, 3]);
     assert_eq!(targets.value, 0.1);
-    assert!(upgrade_targets(upgrade).unwrap().unit_types.is_empty());
+    assert!(UpgradePlan::prepare(upgrade).targets.unwrap().unit_types.is_empty());
 }
 
 #[test]
 fn an_upgrade_walks_its_category_set() {
+    let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     load_standard();
     let mut w = World::new();
     // category 0 (set 5), level 1 (attack, 0.1): types 2 and 3, a share of the base (at least 1)
-    assert!(apply_upgrade(&mut w, make_upgrade(0, 1), 1));
+    assert!(UpgradePlan::prepare(make_upgrade(0, 1)).apply(&mut w, 1, sim_world));
     assert_eq!(w.stats[2].up_attack, 11.0);
     assert_eq!(w.stats[3].up_attack, 11.0);
     assert_eq!(w.stats[1].up_attack, 10.0);
     // a category whose set is missing still answers true; an unknown category false
-    assert!(apply_upgrade(&mut w, make_upgrade(1, 1), 1));
-    assert!(!apply_upgrade(&mut w, make_upgrade(7, 1), 1));
+    assert!(UpgradePlan::prepare(make_upgrade(1, 1)).apply(&mut w, 1, sim_world));
+    assert!(!UpgradePlan::prepare(make_upgrade(7, 1)).apply(&mut w, 1, sim_world));
     assert_eq!(w.stats[2].up_attack, 11.0);
 }
 
 #[test]
 fn hit_points_scale_by_the_game_variant() {
+    let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     load_standard();
     let mut w = World::new();
-    assert!(apply_upgrade(&mut w, make_upgrade(0, 2), 1));
+    assert!(UpgradePlan::prepare(make_upgrade(0, 2)).apply(&mut w, 1, sim_world));
     assert_eq!(w.log, [Event::HitPoints(2, 1.5f32 * 0.2), Event::HitPoints(3, 1.5f32 * 0.2)]);
 }
 
 #[test]
 fn range_takes_the_sight_off_around_it() {
+    let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     let mut w = World::new();
-    apply_upgrade_level(&mut w, 5, 2, 0.1, 1);
+    apply_upgrade_level(&mut w, 5, 2, 0.1, 1, sim_world);
     assert_eq!(w.log, [Event::Sight(2, false), Event::Sight(2, true)]);
     // range: 0.5 + max(0.05, 1) (through SetRange); line of sight 8 + max(0.8, 1)
     assert_eq!(w.stats[2].up_range, 1.5);
@@ -587,50 +605,51 @@ fn range_takes_the_sight_off_around_it() {
 
 #[test]
 fn share_rules_per_stat() {
+    let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     let mut w = World::new();
-    apply_upgrade_level(&mut w, 3, 1, 0.25, 1); // reload: 1000 - (long)(250.5)
+    apply_upgrade_level(&mut w, 3, 1, 0.25, 1, sim_world); // reload: 1000 - (long)(250.5)
     assert_eq!(w.stats[1].up_reload_time, 750);
-    apply_upgrade_level(&mut w, 4, 1, 0.25, 1); // armor: + max((long)(base * 0.25 + 0.5), 1)
+    apply_upgrade_level(&mut w, 4, 1, 0.25, 1, sim_world); // armor: + max((long)(base * 0.25 + 0.5), 1)
     assert_eq!(w.stats[1].up_armor, [2.0, 3.0, 4.0, 5.0, 6.0, 1.0]);
-    apply_upgrade_level(&mut w, 6, 1, 0.5, 1); // speed: 2 * 0.5 + 2
+    apply_upgrade_level(&mut w, 6, 1, 0.5, 1, sim_world); // speed: 2 * 0.5 + 2
     assert_eq!(w.stats[1].up_max_velocity, 3.0);
-    apply_upgrade_level(&mut w, 7, 1, 0.1, 1); // flight time: + max((long)0.8, 1)
+    apply_upgrade_level(&mut w, 7, 1, 0.1, 1, sim_world); // flight time: + max((long)0.8, 1)
     assert_eq!(w.stats[1].up_flight_time, 4);
-    apply_upgrade_level(&mut w, 8, 1, 0.5, 1); // area effect: + 2 * 0.5
+    apply_upgrade_level(&mut w, 8, 1, 0.5, 1, sim_world); // area effect: + 2 * 0.5
     assert_eq!(w.stats[1].up_area_effect, 3.0);
-    apply_upgrade_level(&mut w, 9, 1, 0.1, 1); // gather slots 5 and 4, not the naval citizens
+    apply_upgrade_level(&mut w, 9, 1, 0.1, 1, sim_world); // gather slots 5 and 4, not the naval citizens
     assert_eq!(w.stats[1].up_gather_times, [100, 200, 300, 400, 450, 540, 700]);
     w.stats[1].class_category = 22;
-    apply_upgrade_level(&mut w, 9, 1, 0.1, 1);
+    apply_upgrade_level(&mut w, 9, 1, 0.1, 1, sim_world);
     assert_eq!(w.stats[1].up_gather_times, [100, 200, 300, 400, 450, 540, 700]);
-    apply_upgrade_level(&mut w, 17, 1, 0.1, 1); // fishing: only the naval citizens
+    apply_upgrade_level(&mut w, 17, 1, 0.1, 1, sim_world); // fishing: only the naval citizens
     assert_eq!(w.stats[1].up_gather_times[4], 400);
-    apply_upgrade_level(&mut w, 15, 1, 0.2, 1); // build time: x (1 - 0.2)
+    apply_upgrade_level(&mut w, 15, 1, 0.2, 1, sim_world); // build time: x (1 - 0.2)
     assert_eq!(w.stats[1].up_build_time_scale, 0.8);
-    apply_upgrade_level(&mut w, 16, 1, 0.5, 1); // conversion: x 0.5
+    apply_upgrade_level(&mut w, 16, 1, 0.5, 1, sim_world); // conversion: x 0.5
     assert_eq!(w.conversion, 0.5);
-    apply_upgrade_level(&mut w, 18, 1, 0.1, 1); // repair: + max((long)1.2, 1)
+    apply_upgrade_level(&mut w, 18, 1, 0.1, 1, sim_world); // repair: + max((long)1.2, 1)
     assert_eq!(w.stats[1].up_repair_rate, 8);
     w.log.clear();
-    apply_upgrade_level(&mut w, 19, 1, 0.1, 1); // area effect scale: + max(0.4, 1), then the area effects
+    apply_upgrade_level(&mut w, 19, 1, 0.1, 1, sim_world); // area effect scale: + max(0.4, 1), then the area effects
     assert_eq!(w.stats[1].up_area_effect_scale, 5.0);
     assert_eq!(w.log, [Event::AreaEffects]);
-    apply_upgrade_level(&mut w, 20, 1, 0.5, 1); // high ground: + 0.5
+    apply_upgrade_level(&mut w, 20, 1, 0.5, 1, sim_world); // high ground: + 0.5
     assert_eq!(w.high_ground, 0.75);
     w.log.clear();
-    apply_upgrade_level(&mut w, 21, 1, 0.1, 1); // population: + (long)(75 * 0.1 + 0.5)
+    apply_upgrade_level(&mut w, 21, 1, 0.1, 1, sim_world); // population: + (long)(75 * 0.1 + 0.5)
     assert_eq!(w.share_bonus, 18);
     assert_eq!(w.log, [Event::Population, Event::Population, Event::ReadBonus, Event::SetBonus(18), Event::Population]);
-    apply_upgrade_level(&mut w, 23, 1, 0.25, 1); // cost: x (1 - 0.25)
+    apply_upgrade_level(&mut w, 23, 1, 0.25, 1, sim_world); // cost: x (1 - 0.25)
     assert_eq!(w.stats[1].up_cost_scale, 0.75);
-    apply_upgrade_level(&mut w, 1, 1, 0.01, 1); // attack: a share below 1 adds 1
+    apply_upgrade_level(&mut w, 1, 1, 0.01, 1, sim_world); // attack: a share below 1 adds 1
     assert_eq!(w.stats[1].up_attack, 11.0);
     w.stats[1].class_attack = 0;
-    apply_upgrade_level(&mut w, 1, 1, 0.5, 1); // no base attack: nothing
+    apply_upgrade_level(&mut w, 1, 1, 0.5, 1, sim_world); // no base attack: nothing
     assert_eq!(w.stats[1].up_attack, 11.0);
     w.log.clear();
-    apply_upgrade_level(&mut w, 22, 1, 0.5, 1); // no attribute at level 22
+    apply_upgrade_level(&mut w, 22, 1, 0.5, 1, sim_world); // no attribute at level 22
     assert!(w.log.is_empty());
 }
 
@@ -650,11 +669,12 @@ const K_MODE_MULTIPLY: i32 = ee_data::generated::rules_gen::K_CIV_MODE_MULTIPLY;
 
 #[test]
 fn a_power_level_applies_only_its_power() {
+    let sim_world = &mut crate::World::new();
     let _fixture = CivFixture::empty();
     load_standard();
     let mut w = World::new();
     // flaming arrows (0x26): its technology, then each upgrade whose tech is researched
-    apply_upgrade_level(&mut w, 38, 2, 1.0, 1);
+    apply_upgrade_level(&mut w, 38, 2, 1.0, 1, sim_world);
     assert_eq!(
         w.log,
         [
@@ -669,28 +689,28 @@ fn a_power_level_applies_only_its_power() {
     );
     w.log.clear();
     w.researched = false;
-    apply_power(&mut w, 1, 0x26);
+    apply_power(&mut w, 1, 0x26, sim_world);
     assert_eq!(w.log.len(), 4);
     // exploration: a pulse of the power's amount per unit type; advanced mining: its limit; camouflage
     w.log.clear();
-    apply_power(&mut w, 1, 0x2c);
+    apply_power(&mut w, 1, 0x2c, sim_world);
     assert_eq!(w.log[1..], [Event::Pulse(35, 12.5), Event::Pulse(41, 12.5)]);
     w.log.clear();
-    apply_power(&mut w, 1, 0x2f);
+    apply_power(&mut w, 1, 0x2f, sim_world);
     assert_eq!(w.log[1], Event::Mining(4));
     w.log.clear();
-    apply_power(&mut w, 1, 0x31);
+    apply_power(&mut w, 1, 0x31, sim_world);
     assert_eq!(w.log[1], Event::Camouflage);
     // expansionism: disallow, then allow
     w.log.clear();
-    apply_power(&mut w, 1, 0x3a);
+    apply_power(&mut w, 1, 0x3a, sim_world);
     assert_eq!(w.log[1..], [Event::Allow(1028, false), Event::Allow(1025, true)]);
     // a power without a rule: only its technology; an unknown power: nothing
     w.log.clear();
-    apply_power(&mut w, 1, 0x27 + 3);
+    apply_power(&mut w, 1, 0x27 + 3, sim_world);
     assert_eq!(w.log[0], Event::Research(7042));
     w.log.clear();
-    apply_power(&mut w, 1, 0x70);
+    apply_power(&mut w, 1, 0x70, sim_world);
     assert!(w.log.is_empty());
 }
 
@@ -710,24 +730,24 @@ fn legacy_file(name: &[u8], ids: &[u32]) -> Vec<u8> {
 fn a_legacy_file_reads_its_name_and_ids() {
     let _fixture = CivFixture::empty();
     with_tables(|t| {
-        let f = read_file(t, &legacy_file(b"Rome\0junk", &[(1 << 6) | 2, 38]), b"Rome.civ");
+        let f = read_file(t, &Rules::default(), &legacy_file(b"Rome\0junk", &[(1 << 6) | 2, 38]), b"Rome.civ");
         assert_eq!(
             f,
             CivFile { result: 0, name: Some(b"Rome".to_vec()), upgrades: vec![(1 << 16) | 2, 38], error: None }
         );
-        let f = read_file(t, &legacy_file(b"", &[]), b"x.civ");
+        let f = read_file(t, &Rules::default(), &legacy_file(b"", &[]), b"x.civ");
         assert_eq!(f.name, Some(Vec::new()));
         // short: the ids read so far, the read's error
         let mut b = legacy_file(b"Ab", &[1, 2]);
         b.truncate(b.len() - 2);
-        let f = read_file(t, &b, b"x.civ");
+        let f = read_file(t, &Rules::default(), &b, b"x.civ");
         assert_eq!((f.result, f.upgrades.clone()), (CIV_END_OF_FILE, vec![1]));
         // a name longer than the file: not set, and the count is read where the name was
-        let f = read_file(t, &[9, 0, 0, 0, 1, 0, 0, 0], b"x.civ");
+        let f = read_file(t, &Rules::default(), &[9, 0, 0, 0, 1, 0, 0, 0], b"x.civ");
         assert_eq!((f.result, f.name, f.upgrades), (CIV_END_OF_FILE, None, vec![]));
-        let f = read_file(t, &[20, 0, 0, 0, 1, 0, 0, 0, 0x45, 0, 0, 0, 0, 0, 0, 0], b"x.civ");
+        let f = read_file(t, &Rules::default(), &[20, 0, 0, 0, 1, 0, 0, 0, 0x45, 0, 0, 0, 0, 0, 0, 0], b"x.civ");
         assert_eq!((f.result, f.name, f.upgrades), (0, None, vec![(1 << 16) | 5]));
-        assert_eq!(read_file(t, &[], b"x.civ").result, CIV_END_OF_FILE);
+        assert_eq!(read_file(t, &Rules::default(), &[], b"x.civ").result, CIV_END_OF_FILE);
     });
 }
 
@@ -738,10 +758,10 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
     with_tables_mut(|t| t.ids[0] = b"vanilla".to_vec());
     with_tables(|t| {
         let text = b"eedata: civilization\nname: Sparta\nupgrades:\n  - vanilla.attack\n  - vanilla.armor\n";
-        let f = read_file(t, text, b"Sparta.civ");
+        let f = read_file(t, &Rules::default(), text, b"Sparta.civ");
         assert_eq!(f, CivFile { result: 0, name: Some(b"Sparta".to_vec()), upgrades: vec![1, 4], error: None });
         let text = b"# mine\nname: Sparta\nupgrades:\n  - vanilla.attack\n  - vanilla.nothing\n  - vanilla.armor\n";
-        let f = read_file(t, text, b"Sparta.civ");
+        let f = read_file(t, &Rules::default(), text, b"Sparta.civ");
         assert_eq!(f.result, CIV_FAILED);
         assert_eq!(f.upgrades, vec![1]);
         assert_eq!(f.name, Some(b"Sparta".to_vec()));
@@ -750,100 +770,14 @@ fn a_keyed_file_reads_its_keys_until_one_is_not_an_upgrade() {
             b"Sparta.civ line 5: 'vanilla.nothing' is not an upgrade (<dbcivilization id>.<civbuilder attribute id>)"
                 .to_vec()
         );
-        let f = read_file(t, b"# just a list\n- a\n- b\n", b"L.civ");
+        let f = read_file(t, &Rules::default(), b"# just a list\n- a\n- b\n", b"L.civ");
         assert_eq!((f.result, f.name, f.error), (CIV_FAILED, None, Some(b"L.civ: not a civilization".to_vec())));
         assert!(!is_keyed(b"#abc") && is_keyed(b"#abcde") && !is_keyed(b"eedat\0"));
     });
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Step {
-    Load(bool),
-    State,
-    Name(i32),
-    Reset,
-    Buy(u32),
-    Finish,
-    CanBuy,
-    Purchased,
-    AcceptsCustom,
-    Afford,
-    Grant(i32),
-    Refuse,
-}
-
-/// A test file host: its name and upgrades, its loads' results, the steps logged.
-struct Files {
-    name: Vec<u8>,
-    upgrades: Vec<u32>,
-    loads: Vec<(i64, Vec<u32>)>,
-    log: Vec<Step>,
-    flags: [bool; 4],
-}
-
-impl CivFileHost for Files {
-    fn load(&mut self, user: bool) -> i32 {
-        self.log.push(Step::Load(user));
-        let (result, ids) = self.loads.remove(0);
-        self.upgrades.extend(ids);
-        result as i32
-    }
-    fn state(&mut self) -> CivFileState {
-        self.log.push(Step::State);
-        CivFileState {
-            text: self.name.clone(),
-            characters: self.name.len() as u32 - 1,
-            upgrades: self.upgrades.clone(),
-        }
-    }
-    fn localize_name(&mut self, id: i32) {
-        self.log.push(Step::Name(id))
-    }
-    fn reset(&mut self) {
-        self.log.push(Step::Reset)
-    }
-    fn buy_free(&mut self, u: u32) {
-        self.log.push(Step::Buy(u))
-    }
-    fn finish(&mut self) {
-        self.log.push(Step::Finish)
-    }
-}
-
-impl UpgradeRequest for Files {
-    fn can_buy(&mut self) -> bool {
-        self.log.push(Step::CanBuy);
-        self.flags[0]
-    }
-    fn purchased(&mut self) -> bool {
-        self.log.push(Step::Purchased);
-        self.flags[1]
-    }
-    fn accepts_custom(&mut self) -> bool {
-        self.log.push(Step::AcceptsCustom);
-        self.flags[2]
-    }
-    fn details(&self) -> (&[u8], u32, &[u32]) {
-        (&self.name, self.name.len() as u32 - 1, &self.upgrades)
-    }
-    fn can_afford_all(&mut self) -> bool {
-        self.log.push(Step::Afford);
-        self.flags[3]
-    }
-    fn grant(&mut self, id: i32) {
-        self.log.push(Step::Grant(id))
-    }
-    fn refuse(&mut self) {
-        self.log.push(Step::Refuse)
-    }
-}
-
-fn files(loads: Vec<(i64, Vec<u32>)>) -> Files {
-    Files { name: b"Ab\0".to_vec(), upgrades: Vec::new(), loads, log: Vec::new(), flags: [false, false, false, true] }
-}
-
 #[test]
-fn a_file_applied_buys_its_upgrades_at_no_cost() {
+fn only_the_premade_filename_selects_a_localized_name() {
     let _fixture = CivFixture::empty();
     let civs = [EeTechCivEntry {
         mIndex: 1,
@@ -853,40 +787,17 @@ fn a_file_applied_buys_its_upgrades_at_no_cost() {
         ..Default::default()
     }];
     with_tables_mut(|t| t.load_premade(&bytes_of(&civs)));
-    // the game's file: the premade name's string, then the reset and the buys
-    let mut h = files(vec![(0, vec![3, 4])]);
-    assert_eq!(apply_file(&mut h, b"Rome"), 0);
-    assert_eq!(
-        h.log,
-        vec![
-            Step::Load(false),
-            Step::State,
-            Step::Name(44),
-            Step::Reset,
-            Step::State,
-            Step::Buy(3),
-            Step::Buy(4),
-            Step::Finish
-        ]
-    );
-    // the user's file after the game's failed (what the first load read is kept)
-    let mut h = files(vec![(5, vec![9]), (0, vec![3])]);
-    assert_eq!(apply_file(&mut h, b"Mine"), 0);
-    assert_eq!(h.log[1], Step::Load(true));
-    assert!(h.log.ends_with(&[Step::Buy(9), Step::Buy(3), Step::Finish]));
-    // neither: nothing changes
-    let mut h = files(vec![(5, vec![]), (6, vec![])]);
-    assert_eq!(apply_file(&mut h, b"None"), 6);
-    assert_eq!(h.log.len(), 2);
-    // a game file that is not premade: no string
-    let mut h = files(vec![(0, vec![])]);
-    apply_file(&mut h, b"Other");
-    assert!(!h.log.iter().any(|l| matches!(l, Step::Name(_))));
+    let tables = catalog();
+    let mut choice = Civilization { name: b"Ab".to_vec(), upgrades: vec![3, 4] };
+    assert_eq!(choice.premade_name(&tables, b"Rome", 2), Some(44));
+    choice.upgrades.clear();
+    assert_eq!(choice.premade_name(&tables, b"Rome", 2), Some(44));
+    assert_eq!(choice.premade_name(&tables, b"Other", 2), None);
 }
 
 #[test]
 fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
-    let _fixture = CivFixture::empty();
+    let mut world = crate::World::new();
     let civs = [EeTechCivEntry {
         mIndex: 1,
         mFileName: name("Ab"),
@@ -894,23 +805,34 @@ fn a_request_is_granted_only_when_allowed_valid_and_affordable() {
         mNameID: 55,
         ..Default::default()
     }];
-    with_tables_mut(|t| t.load_premade(&bytes_of(&civs)));
-    let grant = |flags: [bool; 4], upgrades: Vec<u32>| {
-        let mut h = files(Vec::new());
-        h.flags = flags;
-        h.upgrades = upgrades;
-        let granted = request_upgrades(&mut h);
-        (granted, h.log.last().copied().unwrap())
+    let tables = world.tech_mut().civ_mut();
+    tables.load_premade(&bytes_of(&civs));
+    let mut category = EeTechCivCategory { mCost: 4, ..Default::default() };
+    category.mLevels[6].mBonus = 0.25;
+    tables.add_category(&category);
+    let mut player = Box::new(crate::world::Player::new());
+    player.civilization.mAvailablePoints = 25;
+    let handle = world.register_unplaced_player(player);
+    let mut rules = RequestRules { game: Some(RequestOptions::default()), editor: false, lobby_custom: true };
+    let grant = |world: &crate::World, rules, upgrades: &[u32]| {
+        UpgradeRequest { name: b"Ab\0", upgrades }.validate(world, handle, handle, rules).ok()
     };
-    // premade and matching: granted with its name id
-    assert_eq!(grant([false, false, false, true], vec![7]), (true, Step::Grant(55)));
-    // not matching
-    assert_eq!(grant([false, false, false, true], vec![8]), (false, Step::Refuse));
-    // any civilization: name id 0
-    assert_eq!(grant([false, false, true, true], vec![8]), (true, Step::Grant(0)));
-    // one purchase and done already
-    assert_eq!(grant([true, true, true, true], vec![8]), (false, Step::Refuse));
-    assert_eq!(grant([true, false, true, true], vec![8]), (true, Step::Grant(0)));
-    // not affordable
-    assert_eq!(grant([false, false, true, false], vec![8]), (false, Step::Refuse));
+    assert_eq!(grant(&world, rules, &[7]), Some(55));
+    assert_eq!(grant(&world, rules, &[8]), None);
+    rules.game.as_mut().unwrap().allow_custom = true;
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
+    // The second copy uses the stepped price. Neither quote spends points.
+    assert_eq!(grant(&world, rules, &[7, 7]), None);
+    rules.lobby_custom = false;
+    assert_eq!(grant(&world, rules, &[7, 7]), Some(0));
+    let player = world.player_by_handle_mut(handle).unwrap();
+    assert!(player.civilization.mPurchasedUpgrades.as_slice().is_empty());
+    assert_eq!(player.civilization.mAvailablePoints, 25);
+    player.saved.mCivUpgradesPurchased = true;
+    assert_eq!(grant(&world, rules, &[8]), None);
+    rules.game = Some(RequestOptions { scenario: true, allow_custom: false });
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
+    rules.game = Some(RequestOptions::default());
+    rules.editor = true;
+    assert_eq!(grant(&world, rules, &[8]), Some(0));
 }

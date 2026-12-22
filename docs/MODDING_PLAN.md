@@ -97,10 +97,8 @@ empty: every table ships inside `data.ssa`. The inspection scripts are `tools/da
     (`src/EE/Random Map/EERandomMap.cpp:863,934`). Mods therefore cannot overlay them today.
 - **Scenario triggers** live inside scenario and save files. They are binary and edited with the Scenario Editor.
   Details in 1.2.H.
-- **Localisation.** About 1017 `gResource->GetString(id)` call sites read numeric string ids from `Language.dll`,
-  which is now `src/EE/Language/Language.rc`: a 5008-line RC file of string tables. Almost no user-visible English
-  is hard-coded in the game code (the hits are debug and registry strings). Unit, tech and epoch names are
-  `mNameID` fields in the db.
+- **Localisation.** Numeric string IDs refer to `data/lang/<tag>/strings.csv`. Unit, technology and epoch names
+  use `mNameID` fields in the db. See [Translations](TRANSLATIONS.md) for the runtime format.
 
 **The VFS already supports an overlay.**
 - `gDataPath` (`src/EE/Empire Earth/Empire Earth.cpp:1152-1185`) searches *directories first, then archives*
@@ -548,6 +546,9 @@ The Rust rewrite reuses steps 1, 3 and the schemas unchanged. Only the engine si
 3. **Gates**: G1 dump identical; G2 games identical; startup-time budget (cache).
 
 ### Phase 3: mod layer
+
+**Superseded (2026-12-22):** the mod layer is OpenEE64's format, not the `mod.yaml` below or the triggers as data of 3.4.
+See [MODS.md](MODS.md) and [OPENEE64_MODS_RESEARCH.md](OPENEE64_MODS_RESEARCH.md).
 
 1. `mod.yaml` manifest, load-order resolution, merge operators, provenance and conflict report, and the
    `ee-content validate|explain|diff` CLI.

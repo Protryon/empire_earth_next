@@ -1,8 +1,8 @@
-//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2–R4): draws all 3D passes (sky, terrain,
+//! The wgpu renderer (docs/progress/renderer-simplification-plan.md R2â€“R4): draws all 3D passes (sky, terrain,
 //! water, ground shadows, models, effects), in-world 2D, minimap GPU texture, and pointer sprite.
 //!
 //! - [`Renderer`] holds the current frame, pass GPU objects, model/mesh/texture tables, and stats. It shares GX's
-//!   device (`gx::ffi::with_renderer`) until `iced` Phase 3 retires the old UI 2D back buffer.
+//!   device (the graphics [`system`] owns both) until `iced` Phase 3 retires the old UI 2D back buffer.
 //! - [`frame::FrameDesc`] is what one frame draws, built on the CPU and tested with no device: typed lists, one per
 //!   pass, no render states.
 //! - [`targets::FrameTargets`] are the frame's colour and depth targets on the device (shared with GX's old-UI 2D
@@ -13,7 +13,7 @@
 //! - [`textures`]: the passes' textures, decoded from the game's PNGs once, uploaded at first use, by name and id.
 //! - [`ids`]: typed ids into the renderer's tables (textures, meshes, models), never addresses.
 //! - [`capture`]: the read-back the capture hook and the pixel tests use. The iced overlay is drawn through the
-//!   renderer (`gx::ffi::draw_overlay`).
+//!   renderer (`system::draw_overlay`).
 
 pub mod built_models;
 pub mod capture;
@@ -21,6 +21,7 @@ pub mod effect_pass;
 pub mod effects;
 pub mod frame;
 pub mod gltf_mesh;
+pub mod gpu;
 pub mod ids;
 pub mod lights;
 pub mod minimap;
@@ -29,19 +30,25 @@ pub mod model_store;
 pub mod models;
 pub mod plan;
 pub mod pointer;
+pub mod present;
 pub mod quad;
 pub mod scene_state;
 pub mod shadows;
 pub mod sky;
 pub mod stats;
+#[cfg(not(test))]
+pub mod system;
 pub mod targets;
 pub mod terrain;
 pub mod terrain_pass;
 pub mod terrain_state;
 pub mod terrain_visible;
+#[cfg(test)]
+mod terrain_visible_golden;
 pub mod terrain_volume;
 pub mod terrain_water;
 pub mod texture_files;
+pub mod texture_pack_log;
 pub mod textures;
 pub mod water;
 pub mod world2d;
@@ -107,14 +114,15 @@ pub struct Renderer {
     terrain_ripple: (terrain::Ripple, f32),
     /// whether the frame's terrain reached the device (else its chunks are uploaded again later)
     terrain_drawn: bool,
-    textures: textures::Textures,
-    /// the textures materials hold (their frames in `textures`, the frame they show now, their stage)
-    animated: textures::AnimatedTextures,
+    /// The session's model cache and texture library, shared with its loaders.
+    media: crate::media::GameMedia,
     /// the models' meshes (uploaded once), model descriptions, and their pass
     meshes: models::MeshTable,
     model_store: model_store::ModelStore,
     /// the models built in Rust (the procedural models: R4.5b step 3), drawn through `model_store`
     built: built_models::BuiltModels,
+    /// the render objects' textures and built models (gfx ro_media.rs)
+    ro_media: crate::gfx::ro_media::RoMedia,
     models: model_pass::ModelPass,
     /// the effects' quad-batch pass
     effects: effect_pass::EffectPass,
@@ -135,6 +143,16 @@ pub struct Renderer {
 impl Renderer {
     pub fn new() -> Renderer {
         Renderer::default()
+    }
+
+    /// Draw with the same models and textures the session loads.
+    pub fn with_media(media: crate::media::GameMedia) -> Renderer {
+        Renderer { media, ..Renderer::default() }
+    }
+
+    /// The session resources backing this renderer's raster tables.
+    pub fn media(&self) -> &crate::media::GameMedia {
+        &self.media
     }
 
     /// Drops dynamic/procedural model descriptions and their CPU/GPU meshes on map teardown while keeping persistent
@@ -170,10 +188,20 @@ impl Renderer {
         &mut self.built
     }
 
-    /// [`built_models::BuiltModels::dereference`], the store entries of the models that went dropped.
-    pub fn dereference_built(&mut self, id: built_models::BuiltModelId) {
-        for model in self.built.dereference(id) {
+    /// The tables a draw list's model, material and texture operations act on (gfx's raster operations): the built
+    /// models, the animated textures, the 3D scene's draw state and the model store, borrowed together.
+    #[cfg_attr(test, allow(dead_code))] // the tests have their own tables (raster_direct::TestTables)
+    pub(crate) fn raster_tables(&mut self) -> crate::gfx::raster_direct::RasterTables<'_> {
+        for model in self.media.built_counts.apply(&mut self.built) {
             self.model_store.remove(model);
+        }
+        crate::gfx::raster_direct::RasterTables {
+            built: &mut self.built,
+            animated: self.media.textures.animated(),
+            scene: &mut self.scene_state,
+            model_store: Some(&mut self.model_store),
+            media: &mut self.ro_media,
+            models: &self.media.models,
         }
     }
 
@@ -202,11 +230,11 @@ impl Renderer {
         self.record_model_for(target, model, &draw, view, detail, state)
     }
 
-    /// Loads a decoded [`crate::ge::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in
+    /// Loads a decoded [`ee_sim::geom::model_store::CemModel`] into [`models::MeshTable`] and registers its hierarchy in
     /// [`model_store::ModelStore`], returning its generational [`model_store::ModelId`].
     pub fn register_cem_model(
         &mut self,
-        model: &crate::ge::model_store::CemModel,
+        model: &ee_sim::geom::model_store::CemModel,
         shared: &[(u32, i32)],
     ) -> Option<model_store::ModelId> {
         let loaded = self.meshes.load_cem_model(model, shared)?;
@@ -267,7 +295,7 @@ impl Renderer {
         let start = dest.pieces.len();
         let count = self
             .model_store
-            .record_model(model, draw, view, detail, state, &self.meshes, &self.animated, dest)
+            .record_model(model, draw, view, detail, state, &self.meshes, &self.media.textures.animated(), dest)
             .unwrap_or(0);
         let end = dest.pieces.len();
         if count > 0 {
@@ -286,7 +314,7 @@ impl Renderer {
     /// Preloads a decoded glTF model straight into [`models::MeshTable`].
     pub fn preload_cem_model(
         &mut self,
-        model: &crate::ge::model_store::CemModel,
+        model: &ee_sim::geom::model_store::CemModel,
         shared: &[(u32, i32)],
     ) -> Option<gltf_mesh::LoadedModel> {
         self.meshes.load_cem_model(model, shared)
@@ -307,10 +335,16 @@ impl Renderer {
         self.stats_every = frames;
     }
 
+    /// Snapshot for the opt-in frame profiler. Counting live mesh bytes walks the mesh table.
+    pub fn model_upload_stats(&self) -> model_pass::UploadStats {
+        self.models.upload_stats()
+    }
+
     /// A frame begins: its description, empty, at `size` game pixels.
     pub fn begin_frame(&mut self, size: (u32, u32)) -> &mut FrameDesc {
         self.current = FrameStats { frames: 1, ..FrameStats::default() };
         self.terrain_drawn = false;
+        self.models.begin_frame();
         self.frame.insert(FrameDesc::new(size))
     }
 
@@ -371,15 +405,18 @@ impl Renderer {
         }
         let Some(frame) = self.frame.as_ref() else { return 0 };
         match pass {
-            Pass::Sky => frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &mut self.textures, targets)),
+            Pass::Sky => {
+                frame.sky.as_ref().map_or(0, |sky| self.sky.draw(sky, &mut self.media.textures.textures(), targets))
+            }
             Pass::Terrain => {
                 let Some(t) = frame.terrain.as_ref() else { return 0 };
                 self.terrain_drawn = true;
-                self.terrain.draw(t, &mut self.textures, targets)
+                self.terrain.draw(t, &mut self.media.textures.textures(), targets)
             }
-            Pass::Water => {
-                frame.terrain.as_ref().map_or(0, |t| self.terrain.draw_water(t, &mut self.textures, targets))
-            }
+            Pass::Water => frame
+                .terrain
+                .as_ref()
+                .map_or(0, |t| self.terrain.draw_water(t, &mut self.media.textures.textures(), targets)),
             _ => 0,
         }
     }
@@ -389,7 +426,7 @@ impl Renderer {
         let Some(frame) = self.frame.as_mut() else { return 0 };
         let sampler = frame.shadows.sampler;
         let draws = frame.shadows.take_draws();
-        self.models.draw(&draws, sampler, &mut self.meshes, &mut self.textures, targets)
+        self.models.draw(&draws, sampler, &mut self.meshes, &mut self.media.textures.textures(), targets)
     }
 
     /// The effects recorded since the last flush drawn in [`effects::EffectDraws::draw_order`] (quad batches + 3D
@@ -411,7 +448,8 @@ impl Renderer {
                         batch_indices.push(*idx);
                         i += 1;
                     }
-                    calls += self.effects.draw_batches(&draws, &batch_indices, &mut self.textures, targets);
+                    calls +=
+                        self.effects.draw_batches(&draws, &batch_indices, &mut self.media.textures.textures(), targets);
                 }
                 effects::EffectOp::Models(range) => {
                     calls += self.models.draw_range(
@@ -419,7 +457,7 @@ impl Renderer {
                         range.clone(),
                         draws.sampler,
                         &mut self.meshes,
-                        &mut self.textures,
+                        &mut self.media.textures.textures(),
                         targets,
                     );
                     i += 1;
@@ -434,7 +472,7 @@ impl Renderer {
         let Some(frame) = self.frame.as_mut() else { return 0 };
         let draws = std::mem::take(&mut frame.models);
         let sampler = frame.model_sampler;
-        let calls = self.models.draw(&draws, sampler, &mut self.meshes, &mut self.textures, targets);
+        let calls = self.models.draw(&draws, sampler, &mut self.meshes, &mut self.media.textures.textures(), targets);
         if let Some(frame) = self.frame.as_mut() {
             frame.models = models::ModelDraws { pieces: Vec::new(), states: Vec::new(), ..draws };
         }
@@ -448,7 +486,7 @@ impl Renderer {
             return 0;
         }
         let draws = std::mem::take(&mut frame.world2d);
-        self.world2d.draw(&draws, &mut self.textures, targets)
+        self.world2d.draw(&draws, &mut self.media.textures.textures(), targets)
     }
 
     /// The pointer sprite drawn last over the frame (also uploads any pending minimap update while we have the device).
@@ -458,7 +496,7 @@ impl Renderer {
             self.minimap.upload(&desc, targets.device, targets.queue);
         }
         let Some(pointer) = frame.pointer.take() else { return 0 };
-        self.pointer.draw(&pointer, &mut self.textures, targets)
+        self.pointer.draw(&pointer, &mut self.media.textures.textures(), targets)
     }
 
     /// Updates the pending minimap description for GPU upload (R3.8).
@@ -515,8 +553,10 @@ impl Renderer {
     }
 
     /// The models' meshes and textures, and the frame being built (a recording adds its pieces with both).
-    pub fn models_parts(&mut self) -> (&mut models::MeshTable, &mut textures::Textures, Option<&mut FrameDesc>) {
-        (&mut self.meshes, &mut self.textures, self.frame.as_mut())
+    pub fn models_parts(
+        &mut self,
+    ) -> (&mut models::MeshTable, textures::TexturesHeld<'_, textures::Textures>, Option<&mut FrameDesc>) {
+        (&mut self.meshes, self.media.textures.textures(), self.frame.as_mut())
     }
 
     /// The terrain's lights (the classic `Light` gathered them now).
@@ -582,19 +622,9 @@ impl Renderer {
         self.points.refresh(points, &self.terrain_lights, view)
     }
 
-    /// The renderer's textures (loaded by name by the frame's builders).
-    pub fn textures_mut(&mut self) -> &mut textures::Textures {
-        &mut self.textures
-    }
-
-    /// The textures materials hold, and the frames they show.
-    pub fn animated_textures_mut(&mut self) -> &mut textures::AnimatedTextures {
-        &mut self.animated
-    }
-
-    /// Both: an animated texture's frames are made by name in `textures`.
-    pub fn texture_tables(&mut self) -> (&mut textures::Textures, &mut textures::AnimatedTextures) {
-        (&mut self.textures, &mut self.animated)
+    /// The renderer's textures and the textures materials hold, shared with the game's loaders.
+    pub fn texture_library(&self) -> &std::sync::Arc<textures::TextureLibrary> {
+        &self.media.textures
     }
 
     /// Draws the frame's diagnostic quads now (tests; R3's 2D pass takes them over).

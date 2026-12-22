@@ -1,5 +1,5 @@
-//! Terrain edits and checksum use the game's map data. Nearby sight changes run entirely
-//! in simulation, updating the player's visibility before the local minimap and terrain.
+//! Terrain edits, rolling map checksums and nearby sight changes. Checksums use
+//! the published map or the active standalone map and advance only its cursor.
 #![allow(clippy::unnecessary_cast)]
 // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 // the negated float tests are the C++'s (a NaN takes the same branch)
@@ -57,9 +57,6 @@ pub trait MapHost {
     fn color_set(&mut self, color_type: i32) -> u32;
     /// `EETerrainTable::sCliffTable[id]`'s first and last terrains
     fn cliff(&mut self, id: i32) -> (i32, i32);
-    /// the tile's `GetChecksum(players)` (the tile exists)
-    fn tile_checksum(&mut self, x: i32, y: i32) -> i32;
-
     // the terrain mesh
     fn z(&mut self, x: u32, y: u32) -> f32;
     fn normal(&mut self, x: u32, y: u32) -> GeVector;
@@ -73,21 +70,10 @@ pub trait MapHost {
 
 /// The simulation's sight changes, separated from terrain painting and asset loading.
 pub(crate) trait SightMap {
-    fn valid_water_tile(&mut self, x: u32, y: u32) -> bool;
-    /// the mesh's `ReferenceTile` (`on`) or `DereferenceTile`
-    fn reference_tile(&mut self, x: u32, y: u32, on: bool);
-
-    // the sight
-    /// `gSightUpdatesEnabled`
-    fn sight_enabled(&mut self) -> bool;
-    /// whether the local player sees through the player's sight (its own, or shared: an ally sharing it)
-    fn local_sees(&mut self, shared: bool) -> bool;
-    /// `EEGetTilesNearPoint((x, y, 0), radius)`
-    fn tiles_near(&mut self, x: f32, y: f32, radius: f32, out: &mut Vec<[i32; 2]>);
-    /// the player's `Add/RemoveSharedSightAt` (`shared`) or `Add/RemoveOwnSightAt`
-    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool);
-    /// `gMiniMap->CountCellOn` (`on`) or `CountCellOff`
-    fn count_cell(&mut self, x: i32, y: i32, on: bool);
+    fn next_water(&mut self, scan: &mut SightScan, sim_world: &crate::World) -> Option<(u64, [i32; 2])>;
+    fn sight_at(&mut self, tile: u64, at: [i32; 2], add: bool, shared: bool, sim_world: &mut crate::World);
+    /// Notify the minimap before changing the terrain reference count.
+    fn show(&mut self, at: [i32; 2], on: bool, sim_world: &mut crate::World);
 }
 
 #[allow(clippy::unnecessary_cast)]
@@ -162,56 +148,113 @@ pub fn fill_base_terrain(h: &mut impl MapHost, d: &EeAppMapDims) {
     }
 }
 
+/// Keep the local visibility decision and ordered tile list across callbacks.
+/// Only resolve the next water tile after the previous sight change returns.
+pub(crate) struct SightScan {
+    center: [f32; 2],
+    radius: f32,
+    shared: bool,
+    visible: bool,
+    remaining: Option<std::vec::IntoIter<[i32; 2]>>,
+}
+
+impl SightScan {
+    /// None disables the scan before emitting a tiles-near capture.
+    pub(crate) fn prepare(
+        &mut self,
+        start: impl FnOnce([f32; 2], f32, bool) -> Option<(bool, Vec<[i32; 2]>)>,
+    ) -> Option<()> {
+        if self.remaining.is_none() {
+            let (visible, tiles) = start(self.center, self.radius, self.shared)?;
+            self.visible = visible;
+            self.remaining = Some(tiles.into_iter());
+        }
+        Some(())
+    }
+    /// A valid water tile can lack an RTS tile, in which case its handle is zero.
+    pub(crate) fn next_water(&mut self, mut water: impl FnMut([i32; 2]) -> Option<u64>) -> Option<(u64, [i32; 2])> {
+        self.remaining.as_mut()?.find_map(|at| water(at).map(|tile| (tile, at)))
+    }
+}
+
 /// `AddSight` (`add`) / `RemoveSight`: the player's own or shared sight of the mesh-flagged tiles near a point; the
 /// mini map's counts and the mesh's references too when the local player sees through it.
-pub(crate) fn sight(h: &mut impl SightMap, x: f32, y: f32, radius: f32, shared: bool, add: bool) {
-    if !h.sight_enabled() {
-        return;
-    }
-    let visible = h.local_sees(shared);
-    let mut tiles = Vec::new();
-    h.tiles_near(x, y, radius, &mut tiles);
-    for [tx, ty] in tiles {
-        if !h.valid_water_tile(u(tx), u(ty)) {
-            continue;
-        }
-        h.sight_at(tx, ty, add, shared);
-        if visible {
-            h.count_cell(tx, ty, add);
-            h.reference_tile(u(tx), u(ty), add);
+pub(crate) fn sight(
+    h: &mut impl SightMap,
+    x: f32,
+    y: f32,
+    radius: f32,
+    shared: bool,
+    add: bool,
+    sim_world: &mut crate::World,
+) {
+    let mut scan = SightScan { center: [x, y], radius, shared, visible: false, remaining: None };
+    while let Some((tile, at)) = h.next_water(&mut scan, sim_world) {
+        h.sight_at(tile, at, add, shared, sim_world);
+        if scan.visible {
+            h.show(at, add, sim_world);
         }
     }
 }
 
 /// `ComputeChecksum`: the tiles' and corner heights' sums of the next 64 x 64 window; `cursor` advances (past the
 /// right edge to the next band's start).
-pub fn compute_checksum(h: &mut impl MapHost, d: &EeAppMapDims, cursor: &mut u32) -> i32 {
-    let size = u(d.size);
-    let start_x = *cursor % size;
-    let start_y = *cursor / size;
+pub fn compute_checksum(world: &mut crate::World) -> i32 {
+    use crate::app::capture_record::{tag, Payload};
+    let map = match crate::world::WorldView::from_world(world) {
+        Some(view) => world.map_by_handle(view.map_handle().unwrap_or(0)),
+        None => world.map(),
+    };
+    let Some(map) = map else { return 0 };
+    let size = u(map.rts.mSize);
+    if size == 0 {
+        return 0;
+    }
+    let handle = map.as_handle();
+    let before = map.fields.mChecksumCursor;
+    let start_x = before % size;
+    let start_y = before / size;
     let mut sum: i32 = 0;
     let end_x = start_x.wrapping_add(0x40);
     let end_y = start_y.wrapping_add(0x40);
     for y in start_y..end_y {
         for x in start_x..end_x {
-            if !h.tile(x as i32, y as i32) {
+            let Some(tile) = map.tile(i64::from(x), i64::from(y)) else { continue };
+            sum = sum.wrapping_add(tile.terrain_type());
+            for player in 0..map.rts.mU19561C {
+                sum = sum.wrapping_add(tile.visibility(player as usize) as i32);
+            }
+            for &id in tile.doppelgangers() {
+                let image = crate::units::obj_fields::DoppelgangerView::new(world, id).expect("live tile image");
+                sum = sum.wrapping_add(image.unit().expect("live image unit").rts.mUnitID as i32);
+            }
+            // A tile-only standalone map has no corner heights.
+            if map.terrain.point_rows().is_empty() {
                 continue;
             }
-            sum = sum.wrapping_add(h.tile_checksum(x as i32, y as i32));
-            let a = ftol(h.z(x, y + 1) * 1000.0);
-            let b = ftol(h.z(x + 1, y + 1) * CHECKSUM_SCALE);
-            let c = ftol(h.z(x, y) * CHECKSUM_SCALE);
-            let e = ftol(h.z(x + 1, y) * CHECKSUM_SCALE);
+            let a = ftol(map.terrain.z(x, y + 1) * 1000.0);
+            let b = ftol(map.terrain.z(x + 1, y + 1) * CHECKSUM_SCALE);
+            let c = ftol(map.terrain.z(x, y) * CHECKSUM_SCALE);
+            let e = ftol(map.terrain.z(x + 1, y) * CHECKSUM_SCALE);
             sum = sum.wrapping_add(a.wrapping_sub(b).wrapping_sub(c).wrapping_sub(e));
         }
     }
-    if end_x < size {
-        *cursor = cursor.wrapping_add(0x40);
+    let cursor = if end_x < size {
+        before.wrapping_add(0x40)
     } else {
-        *cursor = end_y.wrapping_mul(size);
-        if *cursor >= u(d.size.wrapping_mul(d.size)) {
-            *cursor = 0;
+        let next = end_y.wrapping_mul(size);
+        if next >= size.wrapping_mul(size) {
+            0
+        } else {
+            next
         }
+    };
+    world.map_by_handle_mut(handle).expect("sampled map").fields.mChecksumCursor = cursor;
+    let recording = &world.shared.recording;
+    if recording.active() {
+        let mut r = Payload::default();
+        r.u32(before).i32(sum).u32(cursor);
+        recording.commit(tag(b"MAPK"), &r.0);
     }
     sum
 }

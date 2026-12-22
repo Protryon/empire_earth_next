@@ -78,3 +78,141 @@ fn a_loaded_texture_is_found_by_name_until_its_last_release() {
     assert_eq!(animated.loaded_as(other), None);
     animated.release_loaded(other);
 }
+
+fn model_pack() -> TexturePack {
+    let mut pack = TexturePack::default();
+    pack.set(b"textures-4x", 2, 1);
+    pack
+}
+
+fn model_png() -> ee_base::png::PngTexture {
+    use ee_base::png::{PngFrame, PngTexture};
+    PngTexture {
+        width: 4,
+        height: 4,
+        frames: vec![
+            PngFrame { width: 4, height: 4, channels: 4, pixels: [9, 7, 5, 3].repeat(16) },
+            PngFrame { width: 2, height: 2, channels: 3, pixels: [2, 4, 6].repeat(4) },
+        ],
+    }
+}
+
+const MODEL: TextureRequest = TextureRequest {
+    pixel_depth: 32,
+    has_alpha: false,
+    mip_maps: false,
+    drop_levels: 0,
+    frame_format: 0,
+    use_pack: true,
+};
+
+#[test]
+fn one_unlocked_pack_read_supplies_all_frames_and_their_distinct_loads() {
+    let library = TextureLibrary::default();
+    let mut reads = 0;
+    let stage = TextureStage::default();
+    let anim = library
+        .load_animated(r"textures\Fire.sst", stage, &MODEL, model_pack, |file| {
+            assert!(library.textures().is_empty(), "reading can take the library lock");
+            assert_eq!(file, r"textures-4x\Fire");
+            reads += 1;
+            Some(model_png())
+        })
+        .unwrap();
+    assert_eq!(reads, 1);
+    let mut tables = library.lock();
+    let TextureTables { textures, animated } = &mut *tables;
+    let load = TextureLoad { drop_levels: 1, mip_maps: true, opaque: true };
+    assert_eq!(animated.loaded_as(anim), Some((r"textures\Fire", TextureLoad { drop_levels: 0, ..load })));
+    assert_eq!(animated.packed_as(anim), Some((r"textures-4x\Fire", load)));
+    assert_eq!(animated.frame_count(anim), 2);
+    let first = textures.named(r"textures-4x\fire", load, || panic!("read twice")).unwrap();
+    let bare = TextureLoad { drop_levels: 0, mip_maps: false, opaque: true };
+    let second = textures.named(r"textures-4x\fire@1", bare, || panic!("read twice")).unwrap();
+    for (frame, id) in [(0, first), (1, second)] {
+        animated.set_frame(anim, frame);
+        assert_eq!(animated.resolve(MaterialTexture::current(anim)), Some((Some(id), stage)));
+        assert_eq!(textures.size(id), Some((2, 2)));
+    }
+    assert!(textures.mip_mapped(first));
+    assert!(!textures.mip_mapped(second));
+    assert_eq!(textures.table.get(first).unwrap().levels[0].rgba, [9, 7, 5, 255].repeat(4));
+    assert_eq!(textures.table.get(second).unwrap().levels[0].rgba, [2, 4, 6, 255].repeat(4));
+}
+
+#[test]
+fn grid_fallback_uses_only_frame_zero_and_preserves_cached_hits_and_misses() {
+    let library = TextureLibrary::default();
+    let request = TextureRequest { frame_format: 1, has_alpha: true, ..MODEL };
+    let stage = TextureStage::default();
+    let load = |name| {
+        library.load_animated(name, stage, &request, model_pack, |file| file.starts_with("textures\\").then(model_png))
+    };
+    let id = load(r"textures\fire").unwrap();
+    assert_eq!(library.animated().packed_as(id), None);
+    assert_eq!(library.animated().frame_count(id), 1);
+    library.animated().release_loaded(id);
+    let again = load(r"textures\fire").unwrap();
+    assert_ne!(id, again);
+    assert_eq!(library.textures().len(), 1);
+    library.textures().named(r"textures\missing", TextureLoad::default(), || None);
+    assert_eq!(load(r"textures\missing"), None);
+    assert_eq!(library.textures().len(), 1);
+}
+
+#[test]
+fn overlapping_loads_share_the_winner_and_balance_both_uses() {
+    let library = TextureLibrary::default();
+    let stage = TextureStage { mip_map_bias: -1.0, ..TextureStage::default() };
+    let name = r"textures\fire";
+    let mut winner = None;
+    let outer = library
+        .load_animated(name, stage, &MODEL, model_pack, |_| {
+            winner = library.load_animated(name, TextureStage::default(), &MODEL, model_pack, |_| Some(model_png()));
+            Some(model_png())
+        })
+        .unwrap();
+    assert_eq!(winner, Some(outer));
+    assert_eq!(library.textures().len(), 2);
+    assert_eq!(library.animated().resolve(MaterialTexture::current(outer)).unwrap().1, stage);
+    library.animated().release_loaded(outer);
+    let hit = library.load_animated(name, stage, &MODEL, || panic!("pack lookup on hit"), |_| panic!("read on hit"));
+    assert_eq!(hit, Some(outer));
+    let mut animated = library.animated();
+    animated.release_loaded(outer);
+    animated.release_loaded(outer);
+    assert_eq!(animated.use_loaded(name), None);
+}
+
+#[test]
+fn the_library_is_shared_between_threads() {
+    let library = std::sync::Arc::new(TextureLibrary::default());
+    let id = {
+        let other = std::sync::Arc::clone(&library);
+        std::thread::spawn(move || {
+            let image = Image { width: 1, height: 1, rgba: vec![1, 2, 3, 4] };
+            let texture = other.textures().insert(image, TextureLoad::default());
+            other.animated().insert_loaded("a", TextureLoad::default(), vec![Some(texture)], TextureStage::default())
+        })
+        .join()
+        .expect("the loader thread")
+    };
+    let mut tables = library.lock();
+    assert_eq!(tables.textures.len(), 1);
+    assert_eq!(tables.animated.use_loaded("a"), Some(id));
+}
+
+#[test]
+#[should_panic(expected = "the texture library is locked again on the thread that holds it")]
+fn the_library_is_not_locked_again_by_its_holder() {
+    let library = TextureLibrary::default();
+    let _textures = library.textures();
+    let _animated = library.animated();
+}
+
+#[test]
+fn the_library_is_free_again_after_its_holder_lets_it_go() {
+    let library = TextureLibrary::default();
+    drop(library.animated());
+    assert!(library.textures().is_empty());
+}

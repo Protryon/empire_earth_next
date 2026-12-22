@@ -1,0 +1,3 @@
+seed,seat,from_epoch,first_ms,target_ms,paid_ms,targets,offers,citizens,soldiers,food,gold,iron,spent_limiter,below_floor
+1323416794,2,2,3734558,5275468,5453135,27,112,68,44,4510,605,870,0,0
+1323416794,2,3,6210323,7082505,,6,67,49,18,2990,0,540,0,0

@@ -1,0 +1,60 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -142,8 +142,18 @@
+ local function try_research(view, memory, id)
+     local t
+     local epoch = is_epoch(id)
++    local observe = false
+     if epoch then
+         local e = ai.epoch(id)
++        if id == 3 and e then
++            local c, v = e.cost, view.stock
++            observe = v.food >= c.food and v.gold >= c.gold and v.iron >= c.iron
++            if observe or view.time % 10000 < 1000 then
++                print(string.format("bronze.check available=%s sol=%d/%d cost=%d/%d/%d stock=%d/%d/%d funded=%s",
++                    tostring(e.available), e.current_sol, e.required_sol, c.food, c.gold, c.iron,
++                    v.food, v.gold, v.iron, tostring(observe)))
++            end
++        end
+         if e == nil or not e.available then
+             return false
+         end
+@@ -161,11 +171,16 @@
+     for _, p in ipairs(t.producers or {}) do
+         if p ~= C.citizen and p ~= C.female_citizen then
+             local units = R.of_type(p)
++            if observe then print(string.format("bronze.list type=%s n=%d", tostring(p), #units)) end
+             if #units == 0 then
+                 -- (a class never had: skipped, as GetUnits' NULL; the epoch's lost producer: civ.lua)
+             elseif #units > 1 then
+                 for _, uid in ipairs(units) do
+                     local u = R.unit(uid)
++                    if observe and u then
++                        print(string.format("bronze.site id=%d built=%s action=%s queue=%d producing=%s", uid,
++                            tostring(u.built), tostring(u.action), u.queue or 0, tostring(u.producing)))
++                    end
+                     if u ~= nil and u.built and u.action == "idle" then
+                         if not U_.can_afford(view, memory, t.cost or {}, 1, nil, epoch) then
+                             return false
+@@ -175,6 +190,10 @@
+                 end
+             else
+                 local u = R.unit(units[1])
++                if observe and u then
++                    print(string.format("bronze.single id=%d built=%s action=%s queue=%d producing=%s", units[1],
++                        tostring(u.built), tostring(u.action), u.queue or 0, tostring(u.producing)))
++                end
+                 if u ~= nil and u.built then
+                     if not U_.can_afford(view, memory, t.cost or {}, 1, nil, epoch) then
+                         return false
+@@ -348,6 +367,10 @@
+         rs.epoch = view.epoch
+         build_candidates(view, memory)
+     end
++    if view.epoch == 2 and view.time % 10000 < 1000 then
++        print(string.format("bronze.queue pending=%s advancing=%s size=%d", tostring(rs.pending),
++            tostring(memory.civ.advancing), #rs.ids[3]))
++    end
+     local done = false
+     for e = 1, rs.epoch + 1 do
+         if done then

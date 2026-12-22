@@ -1,0 +1,125 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -554,7 +554,103 @@
+ end
+
++-- Use the actual time between income samples. A long battle can
++-- interrupt deliveries for a minute even when a mine is operating.
++local WINDOW = 3 * 60000
++local HORIZON = 8
++
++function M.track_income(view, memory)
++    if view.epoch < 2 or memory.t.deathmatch then return end
++    local um = M.state(memory)
++    local history = um.income or {}
++    um.income = history
++    if #history > 0 and view.time - history[#history].at < 30000 then return end
++    while #history > 1 and view.time - history[2].at >= WINDOW do table.remove(history, 1) end
++    local sample = {at=view.time}
++    for _, r in ipairs(RES) do sample[r] = view.income_total[r] end
++    history[#history + 1] = sample
++end
++
++local function field_unit(class)
++    if not class then return false end
++    local c = R.class_of(class)
++    return (c.category == "soldier" or c.category == "siege") and (c.attack or 0) > 0 and
++        (c.domain == nil or c.domain == "land")
++end
++
++function M.field_budget(view, memory)
++    return R.memo("field_budget", function()
++        local um = M.state(memory)
++        local h = um.income and um.income[1]
++        local elapsed = h and view.time - h.at or 0
++        local account = {room={}, value={}, count=0, income={}}
++        for _, r in ipairs(RES) do
++            local rate = elapsed >= 60000 and (view.income_total[r] - h[r]) * 60000 // elapsed or view.income[r]
++            account.income[r] = math.max(rate, 0)
++            account.value[r] = 0
++            account.room[r] = account.income[r] * HORIZON
++        end
++        -- Include units that have been paid for. The requests in
++        -- the army planner have yet to reach a production building.
++        local mix = {}
++        local function add(class)
++            if field_unit(class) then
++                mix[class] = (mix[class] or 0) + 1
++                account.count = account.count + 1
++            end
++        end
++        for _, k in ipairs({"soldier", "siege"}) do
++            local ids = ai.units{category=k}
++            if #ids > 0 then
++                local classes = ai.get(ids, {"type"}).type
++                for i = 1, #ids do add(classes[i]) end
++            end
++        end
++        local buildings = ai.units{category="building", built=true}
++        if #buildings > 0 then
++            local tech = M.tree(view).byId
++            local work = ai.get(buildings, {"producing", "queued"})
++            for i = 1, #buildings do
++                local current = tech[work.producing[i]]
++                if current then add(current.makes) end
++                for _, q in ipairs(work.queued[i] or {}) do if tech[q] then add(tech[q].makes) end end
++            end
++        end
++        for _, class in ipairs(ai.keys(mix)) do
++            local cost = M.cost(class)
++            for _, r in ipairs(RES) do
++                local price = (cost[r] or 0) * mix[class]
++                account.room[r] = account.room[r] - price
++                account.value[r] = account.value[r] + price
++            end
++        end
++        return account
++    end)
++end
++
++local function field_room(view, memory, q, count)
++    if view.epoch < 2 or memory.t.deathmatch or not field_unit(q.class) then return count end
++    local budget = M.field_budget(view, memory)
++    local cost = M.cost(q.class)
++    local n, limit = count
++    for _, r in ipairs(RES) do
++        local c = cost[r] or 0
++        if c > 0 and budget.room[r] < n * c then
++            n, limit = math.max(0, budget.room[r] // c), r
++        end
++    end
++    if limit and view.time >= (memory.um.budget_log or 0) then
++        memory.um.budget_log = view.time + 30000
++        print(string.format("classic_lua relief.budget n=%d type=%s order=%d/%d r=%s value=%d rate=%d minutes=%d",
++            budget.count, q.class, n, count, limit, budget.value[limit], budget.income[limit], HORIZON))
++    end
++    return n, budget, cost
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+ local function start_production(view, memory, q, count)
++    local allowed, budget, price = field_room(view, memory, q, count)
++    if allowed <= 0 then return 0 end
++    count = allowed
+     local units = M.producers(view, q.class, true)
+     if #units == 0 then
+@@ -579,4 +675,12 @@
+         end
+     end
++    if budget and made > 0 then
++        for _, r in ipairs(RES) do
++            local cost = (price[r] or 0) * made
++            budget.room[r] = budget.room[r] - cost
++            budget.value[r] = budget.value[r] + cost
++        end
++        budget.count = budget.count + made
++    end
+     local um = M.state(memory)
+     um.waiting[q.class] = math.max(0, (um.waiting[q.class] or 0) - made)
+@@ -600,4 +704,5 @@
+ function M.update(view, memory)
+     local um = M.state(memory)
++    M.track_income(view, memory)
+     local inprod = in_production_count()
+     local room = view.population_cap - inprod - view.population

@@ -2,14 +2,16 @@
 //! removed from a tile for its player, its sight sharers (a land building's) and, for a unit of a kind-4 tech node,
 //! every player; the mini map's cells and the terrain mesh's tiles counted for the viewing player. The two C++ bodies
 //! were one statement list with Add and Remove swapped, except that SightOff does not test the tiles it removes from
-//! for NULL (kept: the host's remove takes the tile as it is). Every world call is one host call ([`SightHost`];
-//! `ee_units_sight_host`, EEComplexUnit.cpp).
+//! for NULL (the host's remove takes the tile as it is).
 
 /// A unit as the body reads it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsSightUnit {
     /// `GetLineOfSight()`
     pub line_of_sight: f32,
+    pub updates_enabled: bool,
+    pub foundation: bool,
+    pub footprint_visible: bool,
     /// `mPlayer`
     pub player: u64,
     /// the player's `mSaveVisMap`
@@ -25,124 +27,171 @@ pub struct EeUnitsSightUnit {
     pub node_kind: i32,
 }
 
-/// The world the body acts on (players and tiles are their addresses).
+/// The sharer order and wonder radius are fixed after the circle callback.
+/// Visibility is sampled separately before each sharer's tiles are changed.
+pub struct BuildingSight {
+    source: Option<(u64, bool)>,
+    pending: std::vec::IntoIter<u64>,
+    radius: Option<f32>,
+}
+
+impl BuildingSight {
+    fn new(player: u64, wonder: bool) -> Self {
+        Self { source: Some((player, wonder)), pending: Default::default(), radius: None }
+    }
+
+    /// Only the initial owner or the local viewer can require live records.
+    pub(super) fn records_for(&self, current: u64) -> Option<u64> {
+        self.source
+            .map(|(owner, _)| owner)
+            .or_else(|| (current != 0 && self.pending.as_slice().first() == Some(&current)).then_some(current))
+    }
+
+    pub fn advance(
+        &mut self,
+        current: u64,
+        load: impl FnOnce(u64, bool) -> (Vec<u64>, Option<f32>),
+        shares: impl FnOnce(u64) -> bool,
+    ) -> Option<(u64, bool)> {
+        if let Some((player, wonder)) = self.source.take() {
+            let (sharers, radius) = load(player, wonder);
+            self.pending = sharers.into_iter();
+            self.radius = radius;
+        }
+        let sharer = self.pending.next()?;
+        Some((sharer, sharer == current && shares(current)))
+    }
+
+    pub(super) fn next_remote(&mut self) -> Option<(u64, bool)> {
+        self.pending.next().map(|p| (p, false))
+    }
+}
+
+/// The world the body acts on (players and tiles are handles).
 pub trait SightHost {
-    fn unit(&mut self, u: u64) -> EeUnitsSightUnit;
-    /// `gSightUpdatesEnabled`
-    fn updates_enabled(&mut self) -> bool;
-    /// `IsFoundation()`
-    fn is_foundation(&mut self, u: u64) -> bool;
-    /// `AddCenterOffset(x, y)`
-    fn center_offset(&mut self, u: u64, x: f32, y: f32) -> (f32, f32);
     /// `gWorld.GetCurrentPlayer()`
     fn current_player(&mut self) -> u64;
-    /// the player's `mSharedLOS`
-    fn shared_los(&mut self, player: u64) -> bool;
-    /// `a->IsAlliedWith(b)`
-    fn allied(&mut self, a: u64, b: u64) -> bool;
-    /// the player's `mSightSharers`
-    fn sharers(&mut self, player: u64) -> Vec<u64>;
+    fn next_sharer(&mut self, building: &mut BuildingSight, sim_world: &crate::World) -> Option<(u64, bool)>;
     /// `EEAddSightCircle` / `EERemoveSightCircle(x, y, radius, player)`
-    fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64);
+    fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64, sim_world: &mut crate::World);
     /// `gWorld.mMap->GetTile(x, y)`
-    fn tile(&mut self, x: i32, y: i32) -> u64;
+    fn tile(&mut self, x: i32, y: i32, _world: &crate::World) -> u64;
     /// the tile's `AddSight(player)` / `RemoveSight(player)`
-    fn tile_sight(&mut self, on: bool, tile: u64, player: u64);
+    fn tile_sight(&mut self, on: bool, tile: u64, player: u64, sim_world: &mut crate::World);
     /// the player's `AddSharedSight(tile, x, y)` / `RemoveSharedSight(tile)`
-    fn shared_sight(&mut self, on: bool, player: u64, tile: u64, x: i32, y: i32);
+    fn shared_sight(&mut self, on: bool, player: u64, tile: u64, x: i32, y: i32, sim_world: &mut crate::World);
     /// `gMiniMap->CountCellOn/Off(x, y)`, then the terrain mesh's `ReferenceTile/DereferenceTile(x, y)`
-    fn show(&mut self, on: bool, x: i32, y: i32);
+    fn show(&mut self, on: bool, x: i32, y: i32, sim_world: &mut crate::World);
     /// `gWorld.mMap->AddSight/RemoveSight(player, x, y, the wonder sight radius, false)`
-    fn wonder_sight(&mut self, on: bool, player: u64, x: f32, y: f32);
+    fn wonder_sight(&mut self, on: bool, player: u64, at: [f32; 2], radius: f32, sim_world: &mut crate::World);
     /// `gWorld.mNumPlayers`; `gWorld.mPlayers[i]`
     fn num_players(&mut self) -> u32;
     fn player_at(&mut self, i: u32) -> u64;
-}
-
-/// The tiles of a unit `size` tiles wide from (x, y): `for (long x = inX; x < (long)(inX + size); x++)`, y inside.
-fn footprint(x: u32, y: u32, size: i32) -> impl Iterator<Item = (i32, i32)> {
-    let end_x = x.wrapping_add(size as u32) as i32;
-    let end_y = y.wrapping_add(size as u32) as i32;
-    (x as i32..end_x).flat_map(move |tx| (y as i32..end_y).map(move |ty| (tx, ty)))
-}
-
-/// One tile's sight for `player` by `apply` (the tile sight or the shared sight); SightOn skips a missing tile and
-/// shows only a found one, SightOff neither tests nor skips.
-fn at<H: SightHost + ?Sized>(
-    h: &mut H,
-    on: bool,
-    x: i32,
-    y: i32,
-    visible: bool,
-    apply: &mut impl FnMut(&mut H, u64, i32, i32),
-) {
-    let tile = h.tile(x, y);
-    if on && tile == 0 {
-        return;
+    fn footprint(&mut self, area: Footprint, recipients: Recipients, sim_world: &mut crate::World) {
+        area.published(self, recipients, sim_world);
     }
-    apply(h, tile, x, y);
-    if visible {
-        h.show(on, x, y);
+}
+
+/// The same footprint is visited for each recipient, x first and y inside.
+#[derive(Clone, Copy)]
+pub struct Footprint {
+    pub origin: [u32; 2],
+    pub size: i32,
+    pub on: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Recipients {
+    Sharer { player: u64, visible: bool },
+    Owner { player: u64, visible: bool },
+    Everyone,
+}
+
+impl Footprint {
+    pub(super) fn tiles(self) -> impl Iterator<Item = [i32; 2]> {
+        let [x, y] = self.origin;
+        let end_x = x.wrapping_add(self.size as u32) as i32;
+        let end_y = y.wrapping_add(self.size as u32) as i32;
+        (x as i32..end_x).flat_map(move |tx| (y as i32..end_y).map(move |ty| [tx, ty]))
+    }
+
+    pub(super) fn published<H: SightHost + ?Sized>(
+        self,
+        h: &mut H,
+        recipients: Recipients,
+        sim_world: &mut crate::World,
+    ) {
+        let mut apply = |h: &mut H, player: u64, visible: bool, count_only: bool| {
+            for [x, y] in self.tiles() {
+                let tile = h.tile(x, y, sim_world);
+                // SightOff also records the removal of a missing tile.
+                if self.on && tile == 0 {
+                    continue;
+                }
+                if count_only {
+                    h.tile_sight(self.on, tile, player, sim_world);
+                } else {
+                    h.shared_sight(self.on, player, tile, x, y, sim_world);
+                }
+                if visible {
+                    h.show(self.on, x, y, sim_world);
+                }
+            }
+        };
+        match recipients {
+            Recipients::Sharer { player, visible } => apply(h, player, visible, true),
+            Recipients::Owner { player, visible } => apply(h, player, visible, false),
+            Recipients::Everyone => {
+                for slot in 1..h.num_players() {
+                    let player = h.player_at(slot);
+                    if player != 0 {
+                        let visible = player == h.current_player();
+                        apply(h, player, visible, false);
+                    }
+                }
+            }
+        }
     }
 }
 
 /// `SightOn(x, y)` (`on`) and `SightOff(x, y)`.
 #[allow(clippy::neg_cmp_op_on_partial_ord)] // the C++ test (NaN: no sight)
-pub fn sight<H: SightHost + ?Sized>(h: &mut H, u: u64, x: u32, y: u32, on: bool) {
-    let s = h.unit(u);
+pub fn sight<H: SightHost + ?Sized>(
+    s: EeUnitsSightUnit,
+    h: &mut H,
+    x: u32,
+    y: u32,
+    on: bool,
+    sim_world: &mut crate::World,
+) {
     let player = s.player;
-    if !(s.line_of_sight > 0.0) || player == 0 || s.save_vis_map == 0 || x == -10000i32 as u32 || !h.updates_enabled() {
+    if !(s.line_of_sight > 0.0) || player == 0 || s.save_vis_map == 0 || x == -10000i32 as u32 || !s.updates_enabled {
         return;
     }
-    let (fx, fy) = h.center_offset(u, x as i32 as f32, y as i32 as f32);
-    if s.land_building != 0 && h.is_foundation(u) {
+    if s.land_building != 0 && s.foundation {
         return;
     }
     let size = s.tile_size;
+    let area = Footprint { origin: [x, y], size: size.max(1), on };
     if s.hit_points > 0 && s.is_built != 0 {
-        h.circle(on, fx, fy, s.line_of_sight, player);
+        let offset = size.max(1) as f32 * 0.5;
+        let (fx, fy) = (x as i32 as f32 + offset, y as i32 as f32 + offset);
+        h.circle(on, fx, fy, s.line_of_sight, player, sim_world);
         if s.land_building != 0 {
-            for sharer in h.sharers(player) {
-                let current = h.current_player();
-                let visible = current == sharer && h.shared_los(current) && h.shared_los(sharer);
-                let mut apply = |h: &mut H, tile: u64, _: i32, _: i32| h.tile_sight(on, tile, sharer);
-                if size <= 1 {
-                    at(h, on, x as i32, y as i32, visible, &mut apply);
-                } else {
-                    for (tx, ty) in footprint(x, y, size) {
-                        at(h, on, tx, ty, visible, &mut apply);
-                    }
-                }
+            let mut building = BuildingSight::new(player, s.wonder_bonus == 3);
+            while building.source.is_some() || !building.pending.as_slice().is_empty() {
+                let Some((sharer, visible)) = h.next_sharer(&mut building, sim_world) else { break };
+                h.footprint(area, Recipients::Sharer { player: sharer, visible }, sim_world);
             }
-            if s.wonder_bonus == 3 {
-                h.wonder_sight(on, player, fx, fy);
+            if let Some(radius) = building.radius {
+                h.wonder_sight(on, player, [fx, fy], radius, sim_world);
             }
         }
     } else {
-        let current = h.current_player();
-        let visible = current == player || (h.allied(current, player) && h.shared_los(current) && h.shared_los(player));
-        let mut apply = |h: &mut H, tile: u64, tx: i32, ty: i32| h.shared_sight(on, player, tile, tx, ty);
-        if size <= 1 {
-            at(h, on, x as i32, y as i32, visible, &mut apply);
-        } else {
-            for (tx, ty) in footprint(x, y, size) {
-                at(h, on, tx, ty, visible, &mut apply);
-            }
-        }
+        h.footprint(area, Recipients::Owner { player, visible: s.footprint_visible }, sim_world);
     }
-    if s.node_kind != 4 {
-        return;
-    }
-    for i in 1..h.num_players() {
-        let other = h.player_at(i);
-        if other == 0 {
-            continue;
-        }
-        let visible = other == h.current_player();
-        let mut apply = |h: &mut H, tile: u64, tx: i32, ty: i32| h.shared_sight(on, other, tile, tx, ty);
-        for (tx, ty) in footprint(x, y, size) {
-            at(h, on, tx, ty, visible, &mut apply);
-        }
+    if s.node_kind == 4 {
+        h.footprint(Footprint { size, ..area }, Recipients::Everyone, sim_world);
     }
 }
 
@@ -153,10 +202,8 @@ mod tests {
     #[derive(Default)]
     struct Mock {
         unit: EeUnitsSightUnit,
-        foundation: bool,
         current: u64,
         shared: bool,
-        allied: bool,
         sharers: Vec<u64>,
         players: Vec<u64>,
         missing: Option<(i32, i32)>,
@@ -164,50 +211,43 @@ mod tests {
     }
 
     impl SightHost for Mock {
-        fn unit(&mut self, _u: u64) -> EeUnitsSightUnit {
-            self.unit
-        }
-        fn updates_enabled(&mut self) -> bool {
-            true
-        }
-        fn is_foundation(&mut self, _u: u64) -> bool {
-            self.foundation
-        }
-        fn center_offset(&mut self, _u: u64, x: f32, y: f32) -> (f32, f32) {
-            (x + 0.5, y + 0.5)
-        }
         fn current_player(&mut self) -> u64 {
             self.current
         }
-        fn shared_los(&mut self, _p: u64) -> bool {
-            self.shared
+        fn next_sharer(&mut self, building: &mut BuildingSight, _sim_world: &crate::World) -> Option<(u64, bool)> {
+            if building.records_for(self.current).is_none() {
+                return building.next_remote();
+            }
+            building.advance(self.current, |_, wonder| (self.sharers.clone(), wonder.then_some(8.)), |_| self.shared)
         }
-        fn allied(&mut self, _a: u64, _b: u64) -> bool {
-            self.allied
-        }
-        fn sharers(&mut self, _p: u64) -> Vec<u64> {
-            self.sharers.clone()
-        }
-        fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64) {
+        fn circle(&mut self, on: bool, x: f32, y: f32, radius: f32, player: u64, _sim_world: &mut crate::World) {
             self.log.push(format!("circle {on} {x} {y} {radius} {player}"));
         }
-        fn tile(&mut self, x: i32, y: i32) -> u64 {
+        fn tile(&mut self, x: i32, y: i32, _world: &crate::World) -> u64 {
             if self.missing == Some((x, y)) {
                 0
             } else {
                 (x * 100 + y) as u64 + 1
             }
         }
-        fn tile_sight(&mut self, on: bool, tile: u64, player: u64) {
+        fn tile_sight(&mut self, on: bool, tile: u64, player: u64, _sim_world: &mut crate::World) {
             self.log.push(format!("tile {on} {tile} {player}"));
         }
-        fn shared_sight(&mut self, on: bool, player: u64, tile: u64, x: i32, y: i32) {
+        fn shared_sight(&mut self, on: bool, player: u64, tile: u64, x: i32, y: i32, _sim_world: &mut crate::World) {
             self.log.push(format!("shared {on} {player} {tile} {x} {y}"));
         }
-        fn show(&mut self, on: bool, x: i32, y: i32) {
+        fn show(&mut self, on: bool, x: i32, y: i32, _sim_world: &mut crate::World) {
             self.log.push(format!("show {on} {x} {y}"));
         }
-        fn wonder_sight(&mut self, on: bool, player: u64, x: f32, y: f32) {
+        fn wonder_sight(
+            &mut self,
+            on: bool,
+            player: u64,
+            [x, y]: [f32; 2],
+            radius: f32,
+            _sim_world: &mut crate::World,
+        ) {
+            assert_eq!(radius, 8.);
             self.log.push(format!("wonder {on} {player} {x} {y}"));
         }
         fn num_players(&mut self) -> u32 {
@@ -222,6 +262,8 @@ mod tests {
         Mock {
             unit: EeUnitsSightUnit {
                 line_of_sight: 6.0,
+                updates_enabled: true,
+                footprint_visible: true,
                 player: 7,
                 save_vis_map: 1,
                 hit_points: 5,
@@ -237,22 +279,24 @@ mod tests {
 
     #[test]
     fn a_built_unit_adds_its_circle_only() {
+        let sim_world = &mut crate::World::new();
         let mut m = mobile();
-        sight(&mut m, 1, 3, 4, true);
+        sight(m.unit, &mut m, 3, 4, true, sim_world);
         assert_eq!(m.log, vec!["circle true 3.5 4.5 6 7"]);
         m.log.clear();
         m.unit.line_of_sight = 0.0;
-        sight(&mut m, 1, 3, 4, true);
+        sight(m.unit, &mut m, 3, 4, true, sim_world);
         assert!(m.log.is_empty());
     }
 
     #[test]
     fn an_unbuilt_unit_shares_its_tiles_and_shows_them_to_its_player() {
+        let sim_world = &mut crate::World::new();
         let mut m = mobile();
         m.unit.is_built = 0;
         m.unit.tile_size = 2;
         m.missing = Some((3, 5));
-        sight(&mut m, 1, 3, 4, true);
+        sight(m.unit, &mut m, 3, 4, true, sim_world);
         assert_eq!(
             m.log,
             vec![
@@ -267,7 +311,8 @@ mod tests {
         // off: the missing tile is not skipped
         m.log.clear();
         m.current = 9;
-        sight(&mut m, 1, 3, 4, false);
+        m.unit.footprint_visible = false;
+        sight(m.unit, &mut m, 3, 4, false, sim_world);
         assert_eq!(
             m.log,
             vec!["shared false 7 305 3 4", "shared false 7 0 3 5", "shared false 7 405 4 4", "shared false 7 406 4 5"]
@@ -275,13 +320,32 @@ mod tests {
     }
 
     #[test]
+    fn sight_fixes_the_roster_but_rechecks_the_viewer_after_each_callback() {
+        let sim_world = &mut crate::World::new();
+        let mut m = mobile();
+        m.shared = true;
+        m.sharers = vec![7, 8, 7, 8];
+        let mut building = BuildingSight::new(1, true);
+        assert_eq!(m.next_sharer(&mut building, sim_world), Some((7, true)));
+        m.sharers.clear();
+        m.current = 8;
+        assert_eq!(m.next_sharer(&mut building, sim_world), Some((8, true)));
+        assert_eq!(m.next_sharer(&mut building, sim_world), Some((7, false)));
+        m.shared = false;
+        assert_eq!(m.next_sharer(&mut building, sim_world), Some((8, false)));
+        assert_eq!(m.next_sharer(&mut building, sim_world), None);
+        assert_eq!(building.radius, Some(8.));
+    }
+
+    #[test]
     fn a_land_building_lends_its_sharers_and_a_wonder_sees_far() {
+        let sim_world = &mut crate::World::new();
         let mut m = mobile();
         m.unit.land_building = 1;
         m.unit.wonder_bonus = 3;
         m.sharers = vec![7, 8];
         m.shared = true;
-        sight(&mut m, 1, 2, 2, false);
+        sight(m.unit, &mut m, 2, 2, false, sim_world);
         assert_eq!(
             m.log,
             vec![
@@ -292,18 +356,32 @@ mod tests {
                 "wonder false 7 2.5 2.5"
             ]
         );
-        m.foundation = true;
+        m.unit.foundation = true;
         m.log.clear();
-        sight(&mut m, 1, 2, 2, true);
+        sight(m.unit, &mut m, 2, 2, true, sim_world);
         assert!(m.log.is_empty());
     }
 
     #[test]
+    fn the_prepared_tile_size_centers_the_circle_unless_updates_are_disabled() {
+        let sim_world = &mut crate::World::new();
+        let mut m = mobile();
+        m.unit.tile_size = 4;
+        m.unit.updates_enabled = false;
+        sight(m.unit, &mut m, 1, 2, true, sim_world);
+        assert!(m.log.is_empty());
+        m.unit.updates_enabled = true;
+        sight(m.unit, &mut m, 1, 2, true, sim_world);
+        assert_eq!(m.log, ["circle true 3 4 6 7"]);
+    }
+
+    #[test]
     fn a_kind_4_unit_shares_with_every_player() {
+        let sim_world = &mut crate::World::new();
         let mut m = mobile();
         m.unit.node_kind = 4;
         m.players = vec![0, 7, 0, 9];
-        sight(&mut m, 1, 1, 1, true);
+        sight(m.unit, &mut m, 1, 1, true, sim_world);
         assert_eq!(
             m.log,
             vec!["circle true 1.5 1.5 6 7", "shared true 7 102 1 1", "show true 1 1", "shared true 9 102 1 1"]

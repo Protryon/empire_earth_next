@@ -32,7 +32,7 @@ const DISBAND_REFUND: f32 = 0.75;
 /// `UMFloatToLong` (`lrintf`) as the x86-64 build computes it: round half to even, the conversion's "indefinite"
 /// value for NaN or out of range.
 fn lrintf(value: f32) -> i32 {
-    let rounded = value.round_ties_even();
+    let rounded = ee_base::math::um::rint(value);
     if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
         rounded as i32
     } else {
@@ -206,7 +206,7 @@ pub mod ffi {
     /// Price at the world table rate, adjusted by the player trade balance.
     pub fn player_trade_price_in(w: &crate::World, player: usize, resource: i32, buy: bool) -> i32 {
         use ee_data::world_constants::EEWorldConstant as W;
-        let entry = |row: W| ee_data::tables::ee_data_world_entry(row as u32);
+        let entry = |row: W| w.data.entry(row as u32);
         let rate = match resource {
             2 => entry(W::kWorldTradeRateFoodWood).mFloatValue,
             3 => entry(W::kWorldTradeRateFoodWood).mFloatValue2,

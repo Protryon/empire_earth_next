@@ -14,8 +14,8 @@ use std::collections::{HashMap, HashSet};
 use wgpu::util::DeviceExt;
 
 use super::models::{
-    frame_uniforms, instance_runs, piece_words, state_words, AddressMode, Blend, Compare, MeshId, MeshTable,
-    ModelDraws, VERTEX_BYTES,
+    frame_uniforms, piece_words, runs_for, state_words, AddressMode, Blend, Compare, MeshId, MeshTable, ModelDraws,
+    ModelPiece, VERTEX_BYTES,
 };
 use super::sky::scaled_viewport;
 use super::targets::{FrameTargets, DEPTH_FORMAT};
@@ -230,9 +230,78 @@ pub fn cull_face(culling: u32) -> Option<wgpu::Face> {
     }
 }
 
+/// Model uploads for a single frame. Staging growths count non-empty CPU byte buffers
+/// requiring capacity, including their first allocation. GPU bytes exclude textures.
+#[derive(Default, Clone, Copy)]
+pub struct UploadStats {
+    pub bytes: u64,
+    pub staging_growths: u64,
+    pub gpu_buffer_creations: u64,
+    pub mesh_uploads: u64,
+    pub resident_meshes: usize,
+    pub resident_bytes: u64,
+}
+
+/// Encode one storage array without an intermediate vector of words. Return whether
+/// this flush needed more CPU staging capacity than the previous high-water mark.
+fn pack_words<T, const N: usize>(dest: &mut Vec<u8>, rows: &[T], words: fn(&T) -> [u32; N]) -> bool {
+    dest.clear();
+    let required = rows.len() * std::mem::size_of::<[u32; N]>();
+    let grow = required > dest.capacity();
+    dest.reserve(required);
+    for row in rows {
+        dest.extend_from_slice(words(row).map(u32::to_le_bytes).as_flattened());
+    }
+    grow
+}
+
+/// Every draw submits before the next write. Queue ordering protects earlier
+/// draws even when the GPU is still executing. Bind only the uploaded prefix
+/// when a shorter flush follows a longer one.
+#[derive(Default)]
+struct UploadBuffer(Option<wgpu::Buffer>);
+
+impl UploadBuffer {
+    fn write(
+        &mut self,
+        targets: &FrameTargets<'_>,
+        label: &'static str,
+        usage: wgpu::BufferUsages,
+        bytes: &[u8],
+        stats: &mut UploadStats,
+    ) {
+        let size = bytes.len() as u64;
+        if self.0.as_ref().is_none_or(|buffer| buffer.size() < size) {
+            self.0 = Some(targets.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size,
+                usage: usage | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+            stats.gpu_buffer_creations += 1;
+        }
+        targets.queue.write_buffer(self.0.as_ref().expect("allocated upload buffer"), 0, bytes);
+    }
+
+    fn binding(&self, size: usize) -> wgpu::BindingResource<'_> {
+        wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+            buffer: self.0.as_ref().expect("uploaded before binding"),
+            offset: 0,
+            size: wgpu::BufferSize::new(size as u64),
+        })
+    }
+}
+
 /// The models pass: its pipelines, layouts, samplers, the meshes on the device.
 #[derive(Default)]
 pub struct ModelPass {
+    uploads: UploadStats,
+    frame_gpu: UploadBuffer,
+    pieces_gpu: UploadBuffer,
+    states_gpu: UploadBuffer,
+    // The queue copies these bytes before returning from write_buffer.
+    piece_bytes: Vec<u8>,
+    state_bytes: Vec<u8>,
     pipelines: HashMap<PipelineKey, wgpu::RenderPipeline>,
     layout: Option<(wgpu::BindGroupLayout, wgpu::BindGroupLayout, wgpu::PipelineLayout, wgpu::ShaderModule)>,
     samplers: HashMap<(bool, u16, AddressMode), wgpu::Sampler>,
@@ -241,6 +310,18 @@ pub struct ModelPass {
 }
 
 impl ModelPass {
+    pub(super) fn begin_frame(&mut self) {
+        self.uploads = UploadStats::default();
+    }
+
+    pub(super) fn upload_stats(&self) -> UploadStats {
+        UploadStats {
+            resident_meshes: self.meshes.len(),
+            resident_bytes: self.meshes.values().map(|m| m.vertices.size() + m.indices.size()).sum(),
+            ..self.uploads
+        }
+    }
+
     fn layout(
         &mut self,
         device: &wgpu::Device,
@@ -409,11 +490,17 @@ impl ModelPass {
     /// static meshes stay uploaded across games).
     pub fn retain_meshes(&mut self, keep: &HashSet<MeshId>) {
         self.meshes.retain(|id, _| keep.contains(id));
+        // The previous map's busiest frame need not set the next map's memory floor.
+        self.piece_bytes = Vec::new();
+        self.state_bytes = Vec::new();
+        self.frame_gpu = UploadBuffer::default();
+        self.pieces_gpu = UploadBuffer::default();
+        self.states_gpu = UploadBuffer::default();
     }
 
     /// Uploads the meshes of the pieces not yet on the device (their data taken from the table).
-    fn upload(&mut self, device: &wgpu::Device, meshes: &mut MeshTable, draws: &ModelDraws) {
-        for p in &draws.pieces {
+    fn upload(&mut self, device: &wgpu::Device, meshes: &mut MeshTable, pieces: &[ModelPiece]) {
+        for p in pieces {
             if self.meshes.contains_key(&p.mesh) {
                 continue;
             }
@@ -434,6 +521,7 @@ impl ModelPass {
                 indices: buffer("renderer model indices", &indices, wgpu::BufferUsages::INDEX),
                 vertex_count: data.vertex_count,
             };
+            self.uploads.mesh_uploads += 1;
             self.meshes.insert(p.mesh, mesh);
         }
     }
@@ -464,45 +552,50 @@ impl ModelPass {
         if piece_range.is_empty() || piece_range.end > draws.pieces.len() {
             return 0;
         }
-        let slice_draws;
-        let draws = if piece_range.start == 0 && piece_range.end == draws.pieces.len() {
-            draws
-        } else {
-            slice_draws = ModelDraws {
-                camera_inverse: draws.camera_inverse,
-                camera_to_clip: draws.camera_to_clip,
-                viewport: draws.viewport,
-                pieces: draws.pieces[piece_range].to_vec(),
-                states: draws.states.clone(),
-            };
-            &slice_draws
-        };
+        let pieces = &draws.pieces[piece_range];
         let Some(depth) = targets.depth else { return 0 };
         let Some([x, y, w, h]) = scaled_viewport(draws.viewport, targets.logical, targets.physical) else { return 0 };
-        self.upload(device, meshes, draws);
+        self.upload(device, meshes, pieces);
         let white = self.white.get_or_insert_with(|| super::textures::white(device, queue)).clone();
-        let words = |v: Vec<u32>| -> Vec<u8> { v.into_iter().flat_map(|w| w.to_le_bytes()).collect() };
-        let frame_bytes: Vec<u8> = frame_uniforms(draws).iter().flat_map(|v| v.to_le_bytes()).collect();
-        let piece_bytes = words(draws.pieces.iter().flat_map(piece_words).collect());
-        let state_bytes = words(draws.states.iter().flat_map(state_words).collect());
-        let buffer = |label, contents: &[u8], usage| {
-            device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some(label), contents, usage })
-        };
-        let frame = buffer("renderer models frame", &frame_bytes, wgpu::BufferUsages::UNIFORM);
-        let pieces = buffer("renderer models pieces", &piece_bytes, wgpu::BufferUsages::STORAGE);
-        let states = buffer("renderer models states", &state_bytes, wgpu::BufferUsages::STORAGE);
-        let runs = instance_runs(draws);
+        let frame_bytes = frame_uniforms(draws).map(f32::to_le_bytes);
+        let grew_pieces = pack_words(&mut self.piece_bytes, pieces, piece_words);
+        let grew_states = pack_words(&mut self.state_bytes, &draws.states, state_words);
+        self.uploads.bytes +=
+            (frame_bytes.as_flattened().len() + self.piece_bytes.len() + self.state_bytes.len()) as u64;
+        self.uploads.staging_growths += u64::from(grew_pieces) + u64::from(grew_states);
+        self.frame_gpu.write(
+            targets,
+            "renderer models frame",
+            wgpu::BufferUsages::UNIFORM,
+            frame_bytes.as_flattened(),
+            &mut self.uploads,
+        );
+        self.pieces_gpu.write(
+            targets,
+            "renderer models pieces",
+            wgpu::BufferUsages::STORAGE,
+            &self.piece_bytes,
+            &mut self.uploads,
+        );
+        self.states_gpu.write(
+            targets,
+            "renderer models states",
+            wgpu::BufferUsages::STORAGE,
+            &self.state_bytes,
+            &mut self.uploads,
+        );
+        let runs = runs_for(pieces, &draws.states);
         let keys: Vec<PipelineKey> = runs
             .iter()
             .map(|r| {
-                let s = &draws.states[draws.pieces[r.start as usize].state as usize];
+                let s = &draws.states[pieces[r.start as usize].state as usize];
                 (targets.color_format, s.blend, s.depth.test, s.depth.write, s.culling)
             })
             .collect();
         let pipelines: Vec<wgpu::RenderPipeline> = keys.iter().map(|&k| self.pipeline(device, k)).collect();
         let mut samplers_by_mode: HashMap<AddressMode, wgpu::Sampler> = HashMap::new();
         for r in &runs {
-            let mode = draws.pieces[r.start as usize].address_mode;
+            let mode = pieces[r.start as usize].address_mode;
             samplers_by_mode.entry(mode).or_insert_with(|| self.sampler(device, sampler, mode));
         }
         let (frame_layout, material_layout, _, _) = self.layout.as_ref().expect("the layout");
@@ -510,14 +603,14 @@ impl ModelPass {
             label: Some("renderer models frame"),
             layout: frame_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: frame.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: pieces.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: states.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 0, resource: self.frame_gpu.binding(frame_bytes.as_flattened().len()) },
+                wgpu::BindGroupEntry { binding: 1, resource: self.pieces_gpu.binding(self.piece_bytes.len()) },
+                wgpu::BindGroupEntry { binding: 2, resource: self.states_gpu.binding(self.state_bytes.len()) },
             ],
         });
         let mut groups: HashMap<(Option<super::textures::TextureId>, AddressMode), wgpu::BindGroup> = HashMap::new();
         for r in &runs {
-            let p = &draws.pieces[r.start as usize];
+            let p = &pieces[r.start as usize];
             let key = (p.texture, p.address_mode);
             groups.entry(key).or_insert_with(|| {
                 let view = p.texture.and_then(|id| textures.view(device, queue, id).cloned()).unwrap_or(white.clone());
@@ -555,7 +648,7 @@ impl ModelPass {
             });
             pass.set_bind_group(0, &frame_group, &[]);
             for (run, pipeline) in runs.iter().zip(&pipelines) {
-                let p = &draws.pieces[run.start as usize];
+                let p = &pieces[run.start as usize];
                 let Some(mesh) = self.meshes.get(&p.mesh) else { continue };
                 let (near, far) = draws.states[p.state as usize].depth.range;
                 pass.set_viewport(x, y, w, h, near.clamp(0.0, 1.0), far.clamp(0.0, 1.0));
@@ -571,5 +664,24 @@ impl ModelPass {
         }
         queue.submit(Some(encoder.finish()));
         calls
+    }
+}
+
+#[cfg(test)]
+mod staging_tests {
+    use super::*;
+
+    #[test]
+    fn shorter_flush_reuses_capacity_without_trailing_words_and_teardown_releases_it() {
+        let mut pass = ModelPass::default();
+        let rows = [[0x12345678, 1], [2, u32::MAX]];
+        assert!(pack_words(&mut pass.piece_bytes, &rows, |row| *row));
+        assert_eq!(pass.piece_bytes, [120, 86, 52, 18, 1, 0, 0, 0, 2, 0, 0, 0, 255, 255, 255, 255]);
+        assert!(!pack_words(&mut pass.piece_bytes, &rows[1..], |row| *row));
+        assert_eq!(pass.piece_bytes, [2, 0, 0, 0, 255, 255, 255, 255]);
+        assert!(pack_words(&mut pass.state_bytes, &rows, |row| *row));
+        pass.retain_meshes(&HashSet::new());
+        assert_eq!(pass.piece_bytes.capacity(), 0);
+        assert_eq!(pass.state_bytes.capacity(), 0);
     }
 }

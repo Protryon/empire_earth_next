@@ -1,0 +1,30 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2532,18 +2532,16 @@
+                     if g.deadline and view.time >= g.deadline and #g.units < 12 then
+                         near, cover = cover_at_home(view, memory, g, "depart")
+                     end
+-                    if near and #near > 0 and cover < 4 and #g.units > 3 then
+-                        local n = math.min(#near, #g.units - 3, 4 - cover)
+-                        local ids = {}
+-                        for i = 1, n do ids[i] = near[i] end
+-                        local watch = G.create(mem, {task = "defend", role = "watch", units = ids,
+-                            x = view.town_x, y = view.town_y, radius = GUARD_RADIUS, target = 0})
+-                        watch.until_ms = view.time + 180000
+-                        print(string.format("classic_lua army.watch id=%d from=%d n=%d sent=%d units=%s",
+-                            watch.id, g.id, n, #g.units, table.concat(ids, ",")))
++                    g.phase = "task"
++                    if near and #near >= 3 and 2 * #near >= #g.units and cover < 4 then
++                        g.role = "watch"
++                        set_place(g, "defend", view.town_x, view.town_y, GUARD_RADIUS, 0)
++                        g.until_ms = view.time + 180000
++                        print(string.format("classic_lua army.watch id=%d from=%d n=%d sent=0 units=%s",
++                            g.id, g.id, #g.units, table.concat(g.units, ",")))
++                    else
++                        assign_task(view, memory, g)
+                     end
+-                    g.phase = "task"
+-                    assign_task(view, memory, g)
+                     -- A small force can die defending home before its first
+                     -- 30-second attack sample. Keep each line under 400 bytes.
+                     if not g.sea and g.task == "attack" then

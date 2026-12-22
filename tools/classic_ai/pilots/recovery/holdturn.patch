@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -403,7 +403,7 @@
+                     repeat_move = c.tx >= 0 and c.ty >= 0
+                         and R.d2(c.tx, c.ty, hx, hy) > 144 and R.d2(c.tx, c.ty, c.x, c.y) >= 16
+                         and (c.tx - c.x) * dx + (c.ty - c.y) * dy > 0
+-                        and (hx - c.x) * dx + (hy - c.y) * dy < 0
++                        and (c.tx - c.x) * (hx - c.x) + (c.ty - c.y) * (hy - c.y) < 0
+                         and not R.danger_at(memory, c.tx, c.ty)
+                 end
+                 if not repeat_move then fresh[#fresh + 1] = c end

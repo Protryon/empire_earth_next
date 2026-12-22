@@ -80,9 +80,9 @@ pub(crate) struct ListTrack {
 
 impl ListTrack {
     pub(crate) const CARGO: Self =
-        Self { x: 461, y: 636, height: 93, shown: crate::screens::editor_unit::classes::Cargo::SHOWN };
+        Self { x: 461, y: 636, height: 93, shown: crate::editor::editor_unit::classes::Cargo::SHOWN };
     pub(crate) const CLASSES: Self =
-        Self { x: 191, y: 128, height: 475, shown: crate::screens::editor_unit::classes::UnitClasses::SHOWN };
+        Self { x: 191, y: 128, height: 475, shown: crate::editor::editor_unit::classes::UnitClasses::SHOWN };
 
     pub(crate) fn window(self, top: usize, total: usize) -> ListScroll {
         let last = total.saturating_sub(self.shown);
@@ -114,7 +114,7 @@ impl ListTrack {
 
 #[test]
 fn cargo_scroll_exposes_the_last_passenger_and_resets_after_removal() {
-    use crate::screens::editor_unit::classes::Cargo;
+    use crate::editor::editor_unit::classes::Cargo;
     let mut cargo = Cargo::default();
     cargo.refill((0..7).map(|id| (id, b"Rider".to_vec())).collect());
     let track = ListTrack::CARGO;

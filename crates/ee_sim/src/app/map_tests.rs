@@ -19,6 +19,7 @@ struct Mock {
     near: Vec<[i32; 2]>,
     sees: bool,
     disabled: bool,
+    dry_after_sight: Option<[i32; 2]>,
 }
 
 impl Mock {
@@ -37,6 +38,7 @@ impl Mock {
             near: Vec::new(),
             sees: true,
             disabled: false,
+            dry_after_sight: None,
         }
     }
     fn p(x: u32, y: u32) -> usize {
@@ -75,9 +77,6 @@ impl MapHost for Mock {
     fn cliff(&mut self, _id: i32) -> (i32, i32) {
         (2, 5)
     }
-    fn tile_checksum(&mut self, x: i32, y: i32) -> i32 {
-        x * 100 + y
-    }
     fn z(&mut self, x: u32, y: u32) -> f32 {
         self.z[Self::p(x, y)]
     }
@@ -104,26 +103,24 @@ impl MapHost for Mock {
     }
 }
 impl map::SightMap for Mock {
-    fn valid_water_tile(&mut self, x: u32, y: u32) -> bool {
-        self.valid_tile(x, y) && self.water[Self::t(x as i32, y as i32)]
+    fn next_water(&mut self, scan: &mut map::SightScan, _sim_world: &crate::World) -> Option<(u64, [i32; 2])> {
+        scan.prepare(|_, _, _| (!self.disabled).then(|| (self.sees, self.near.clone())))?;
+        scan.next_water(|[x, y]| {
+            (self.valid_tile(x as u32, y as u32) && self.water[Self::t(x, y)]).then(|| Self::t(x, y) as u64)
+        })
     }
-    fn reference_tile(&mut self, x: u32, y: u32, on: bool) {
-        *self.references.entry((x, y)).or_default() += if on { 1 } else { -1 };
-    }
-    fn sight_enabled(&mut self) -> bool {
-        !self.disabled
-    }
-    fn local_sees(&mut self, _shared: bool) -> bool {
-        self.sees
-    }
-    fn tiles_near(&mut self, _x: f32, _y: f32, _radius: f32, out: &mut Vec<[i32; 2]>) {
-        out.extend(self.near.iter().copied());
-    }
-    fn sight_at(&mut self, x: i32, y: i32, add: bool, shared: bool) {
+    fn sight_at(&mut self, tile: u64, [x, y]: [i32; 2], add: bool, shared: bool, _sim_world: &mut crate::World) {
+        assert_eq!(tile, Self::t(x, y) as u64);
+        if let Some([tx, ty]) = self.dry_after_sight.take() {
+            self.water[Self::t(tx, ty)] = false;
+            self.sees = false;
+            self.near.clear();
+        }
         self.log.push(format!("sight {x} {y} {add} {shared}"));
     }
-    fn count_cell(&mut self, x: i32, y: i32, on: bool) {
+    fn show(&mut self, [x, y]: [i32; 2], on: bool, _sim_world: &mut crate::World) {
         self.log.push(format!("cell {x} {y} {on}"));
+        *self.references.entry((x as u32, y as u32)).or_default() += if on { 1 } else { -1 };
     }
 }
 
@@ -250,51 +247,90 @@ fn remove_flat_cliffs_repaints_the_base_terrain() {
 
 #[test]
 fn checksum_sums_a_window_and_advances_the_cursor() {
-    let mut m = Mock::new();
-    let d = dims();
-    let mut cursor = 0;
-    // one window covers the whole 6 x 6 map: each tile x * 100 + y, its heights 1000 + 3 * 1000 (the scale's minus)
-    let sum = map::compute_checksum(&mut m, &d, &mut cursor);
-    let tiles: i32 = (0..N).flat_map(|x| (0..N).map(move |y| x * 100 + y)).sum();
-    assert_eq!(sum, tiles + 36 * 4000);
-    assert_eq!(cursor, 0); // the next band starts past the map: back to 0
-    let d = EeAppMapDims { size: 100, ..dims() };
-    let mut cursor = 10;
-    let mut e = Mock::new();
-    // every tile of these windows off the mock's map: only the cursor moves (to 10 + 64, inside the row)
-    map::compute_checksum(&mut e, &d, &mut cursor);
-    assert_eq!(cursor, 74);
-    map::compute_checksum(&mut e, &d, &mut cursor);
-    assert_eq!(cursor, 64 * 100);
+    let mut world = crate::World::new();
+    let mut m = Box::new(crate::world::Map::new(1.));
+    m.rts.mSize = 100;
+    m.rts.mU19561C = 3;
+    m.reserve_tiles(1);
+    m.reset_grid(10000);
+    let (i, _) = m.take_next_tile(0.).unwrap();
+    m.set_grid_slot(1, 1, Some(i));
+    let tile = m.tile_mut(1, 1).unwrap();
+    tile.set_terrain_type(10);
+    tile.set_visibility_word(0, 0x0203_0105);
+    tile.set_visibility_word(1, 7);
+    m.terrain.create_flat_mesh(2, 2);
+    for y in 1..=2 {
+        for x in 1..=2 {
+            m.terrain.set_z(x, y, 1.);
+        }
+    }
+    let live = world.install_map(m);
+    // Terrain, three low visibility bytes, and four corner heights.
+    use crate::app::capture;
+    use crate::units::sync_checksum::{compute, MAP_FLAG};
+    world.restore_gameplay_seed(7);
+    let bytes = capture::tests::recorded_on("map checksum", world.shared.recording.clone(), |_| {
+        assert_eq!(compute(&mut world, 1, 2), 9);
+        assert_eq!(compute(&mut world, MAP_FLAG, 2), 9 + 10 + 5 + 3 + 7 + 4000);
+    });
+    let payload = [0u32, 4025, 64].map(u32::to_le_bytes).concat();
+    assert_eq!(bytes, capture::record_bytes(u32::from_le_bytes(*b"MAPK"), &payload));
+    assert_eq!(world.map().unwrap().fields.mChecksumCursor, 64);
+    let mut published = crate::world::view_tests::FakeWorld::default();
+    published.rts.mMap = live as usize;
+    crate::world::game_hooks::GameSession::publish(
+        &mut world,
+        crate::world::WorldView::fixture(&published).fixture_records(),
+    );
+    world.install_map(Box::new(crate::world::Map::new(1.)));
+    for cursor in [6400, 6464, 0] {
+        assert_eq!(map::compute_checksum(&mut world), 0);
+        assert_eq!(world.map_by_handle(live).unwrap().fields.mChecksumCursor, cursor);
+    }
+    assert_eq!(map::compute_checksum(&mut world), 4025);
+    assert_eq!(world.map().unwrap().fields.mChecksumCursor, 0);
 }
 
 #[test]
 fn sight_reaches_only_flagged_tiles_and_counts_the_local_players() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     m.near = vec![[1, 1], [2, 2], [9, 9]];
     m.water[Mock::t(2, 2)] = false;
-    map::sight(&mut m, 1.0, 1.0, 2.0, true, true);
+    map::sight(&mut m, 1.0, 1.0, 2.0, true, true, sim_world);
     assert_eq!(m.log, vec!["sight 1 1 true true", "cell 1 1 true"]);
     assert_eq!(m.references[&(1, 1)], 1);
     m.log.clear();
     m.sees = false;
-    map::sight(&mut m, 1.0, 1.0, 2.0, false, false);
+    map::sight(&mut m, 1.0, 1.0, 2.0, false, false, sim_world);
     assert_eq!(m.log, vec!["sight 1 1 false false"]);
     assert_eq!(m.references[&(1, 1)], 1);
 }
 
 #[test]
 fn disabled_sight_skips_changes_and_visible_removal_balances_references() {
+    let sim_world = &mut crate::World::new();
     let mut m = Mock::new();
     m.near = vec![[2, 1]];
     m.disabled = true;
-    map::sight(&mut m, 2.0, 1.0, 1.0, false, true);
+    map::sight(&mut m, 2.0, 1.0, 1.0, false, true, sim_world);
     assert!(m.log.is_empty());
     assert!(m.references.is_empty());
     m.disabled = false;
     for add in [true, false] {
-        map::sight(&mut m, 2.0, 1.0, 1.0, false, add);
+        map::sight(&mut m, 2.0, 1.0, 1.0, false, add, sim_world);
     }
     assert_eq!(m.log, ["sight 2 1 true false", "cell 2 1 true", "sight 2 1 false false", "cell 2 1 false"]);
     assert_eq!(m.references[&(2, 1)], 0);
+}
+
+#[test]
+fn sight_samples_visibility_and_candidates_once_but_rechecks_the_water() {
+    let sim_world = &mut crate::World::new();
+    let mut m = Mock::new();
+    m.near = vec![[0, 0], [1, 1], [2, 2]];
+    m.dry_after_sight = Some([1, 1]);
+    map::sight(&mut m, 1., 1., 2., false, true, sim_world);
+    assert_eq!(m.log, ["sight 0 0 true false", "cell 0 0 true", "sight 2 2 true false", "cell 2 2 true"]);
 }

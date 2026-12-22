@@ -1,0 +1,81 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2469,4 +2469,72 @@
+ end
+
++-- Price the soldiers who would actually leave. Our ready and paid
++-- relief covers that much of the force, the rest would have to be
++-- replaced from new deliveries. Keep the troops that take too long.
++function M.deployment(view, memory, leaving, n)
++    if n < 8 or view.epoch < 2 or memory.t.deathmatch or view.town_x < 0 then return n end
++    local last = memory.militia and memory.militia.home_evacuation
++    if view.threat_strength <= 0 and (not last or view.time - last >= 240000) then return n end
++    local ids, busy = {}, {}
++    for i = 1, n do
++        ids[i] = leaving.units[i]
++        busy[ids[i]] = true
++    end
++    local classes = ai.get(ids, {"type"}).type
++    local total, costs = {}, {}
++    local res = R.RES
++    for i = 1, n do
++        local class = classes[i]
++        if class then
++            if not costs[class] then costs[class] = U.cost(class) end
++            for _, r in ipairs(res) do total[r] = (total[r] or 0) + (costs[class][r] or 0) end
++        end
++    end
++    local b = U.field_budget(view, memory)
++    local cheap, limit = n
++    for _, r in ipairs(res) do
++        if (total[r] or 0) > 0 then
++            local afford = (n * 2 * b.income[r]) // total[r]
++            if afford < cheap then cheap, limit = afford, r end
++        end
++    end
++    if cheap >= n then return n end
++    for _, other in ipairs(G.all(army(memory))) do
++        if other.task == "attack" or other.role == "raid" or other.role == "push" or other.mission == 2 then
++            for _, id in ipairs(other.units) do busy[id] = true end
++        end
++    end
++    local ready, training = 0, 0
++    local near = {view.town_x, view.town_y, 24}
++    for _, id in ipairs(ai.units{category = "soldier", armed = true, near = near}) do
++        if not busy[id] then
++            local unit = R.unit(id)
++            if unit and not unit.inside and (unit.speed or 0) > 0 then
++                ready = ready + 1
++                if ready + cheap >= n then return n end
++            end
++        end
++    end
++    local buildings = ai.units{category = "building", built = true, near = near}
++    if #buildings > 0 then
++        local active = ai.get(buildings, {"producing"}).producing
++        local tech = U.tree(view).byId
++        for i = 1, #buildings do
++            local t = tech[active[i]]
++            if t and t.makes and U.is_military_class(t.makes) and cls(t.makes).category == "soldier" then
++                training = training + 1
++            end
++        end
++    end
++    -- Every soldier we keep both reduces the force to replace
++    -- and adds to the size of the home guard.
++    local send = math.max(7, math.min(n, (n + ready + training + cheap) // 2))
++    if send < n then
++        print(string.format("classic_lua relief.deploy role=%s candidates=%d send=%d ready=%d training=%d r=%s cost=%d rate=%d",
++            leaving.role, n, send, ready, training, limit, total[limit], b.income[limit]))
++    end
++    return send
++end
++
+ local function update_groups(view, memory)
+     local mem = army(memory)
+@@ -4184,4 +4252,5 @@
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++    n = M.deployment(view, memory, pool, n)
+     local ids = {}
+     for k = 1, n do

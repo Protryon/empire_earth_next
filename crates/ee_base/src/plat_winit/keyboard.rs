@@ -4,14 +4,8 @@
 use winit::event::{ElementState, Ime, WindowEvent};
 use winit::keyboard::{Key, KeyCode, ModifiersState, PhysicalKey};
 
-use crate::plat_ui::event::{
-    PlatInputEvent, PlatKeyData, PlatTextData, PLAT_EVENT_KEY_DOWN, PLAT_EVENT_KEY_UP, PLAT_EVENT_TEXT,
-    PLAT_EVENT_TEXT_EDITING,
-};
-use crate::plat_ui::keys::{
-    find_scan_code, virtual_key_of, PLAT_MOD_ALT, PLAT_MOD_CAPS, PLAT_MOD_CONTROL, PLAT_MOD_GUI, PLAT_MOD_NUM,
-    PLAT_MOD_SHIFT, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL,
-};
+use crate::plat_ui::event::{Event, KeyEvent, Modifiers};
+use crate::plat_ui::keys::{find_scan_code, virtual_key_of, VK_CAPITAL, VK_NUMLOCK, VK_SCROLL};
 
 // USB keyboard usages used by the game's platform key table. Winit's KeyCode
 // discriminants are private to winit and don't encode the usage numbers.
@@ -64,34 +58,34 @@ fn key_codes(physical: PhysicalKey, logical: &Key) -> (u32, u32) {
 
 #[derive(Default)]
 pub(super) struct Keyboard {
-    modifiers: u32,
+    modifiers: Modifiers,
     // Track sides so releasing one Shift while holding the other keeps Shift down.
-    sides: [u32; 2],
+    sides: [Modifiers; 2],
     scroll_lock: bool,
     composing: bool,
 }
 
 impl Keyboard {
-    pub(super) fn modifiers(&self) -> u32 {
+    pub(super) fn modifiers(&self) -> Modifiers {
         self.modifiers
     }
 
     pub(super) fn toggled(&self, vk: u32) -> bool {
         match vk {
-            VK_CAPITAL => self.modifiers & PLAT_MOD_CAPS != 0,
-            VK_NUMLOCK => self.modifiers & PLAT_MOD_NUM != 0,
+            VK_CAPITAL => self.modifiers.contains(Modifiers::CAPS_LOCK),
+            VK_NUMLOCK => self.modifiers.contains(Modifiers::NUM_LOCK),
             VK_SCROLL => self.scroll_lock,
             _ => false,
         }
     }
 
     fn set_modifiers(&mut self, state: ModifiersState) {
-        self.modifiers &= PLAT_MOD_CAPS | PLAT_MOD_NUM;
+        self.modifiers &= Modifiers::CAPS_LOCK | Modifiers::NUM_LOCK;
         for (down, flag) in [
-            (state.shift_key(), PLAT_MOD_SHIFT),
-            (state.control_key(), PLAT_MOD_CONTROL),
-            (state.alt_key(), PLAT_MOD_ALT),
-            (state.super_key(), PLAT_MOD_GUI),
+            (state.shift_key(), Modifiers::SHIFT),
+            (state.control_key(), Modifiers::CONTROL),
+            (state.alt_key(), Modifiers::ALT),
+            (state.super_key(), Modifiers::GUI),
         ] {
             if down {
                 self.modifiers |= flag;
@@ -105,17 +99,17 @@ impl Keyboard {
     // Some backends publish ModifiersChanged after the key itself.
     fn modifier_key(&mut self, vk: u32, down: bool, fresh: bool) {
         let flag = match vk {
-            0xa0 | 0xa1 => PLAT_MOD_SHIFT,
-            0xa2 | 0xa3 => PLAT_MOD_CONTROL,
-            0xa4 | 0xa5 => PLAT_MOD_ALT,
-            0x5b | 0x5c => PLAT_MOD_GUI,
+            0xa0 | 0xa1 => Modifiers::SHIFT,
+            0xa2 | 0xa3 => Modifiers::CONTROL,
+            0xa4 | 0xa5 => Modifiers::ALT,
+            0x5b | 0x5c => Modifiers::GUI,
             _ => {
                 // Winit doesn't report the initial lock bits. Repeats and focus
                 // synchronization must never flip a lock.
                 if down && fresh {
                     match vk {
-                        VK_CAPITAL => self.modifiers ^= PLAT_MOD_CAPS,
-                        VK_NUMLOCK => self.modifiers ^= PLAT_MOD_NUM,
+                        VK_CAPITAL => self.modifiers.toggle(Modifiers::CAPS_LOCK),
+                        VK_NUMLOCK => self.modifiers.toggle(Modifiers::NUM_LOCK),
                         VK_SCROLL => self.scroll_lock = !self.scroll_lock,
                         _ => {}
                     }
@@ -125,17 +119,17 @@ impl Keyboard {
         };
         let side = usize::from(matches!(vk, 0xa1 | 0xa3 | 0xa5 | 0x5c));
         if down {
-            self.sides[side] |= flag;
-            self.modifiers |= flag;
+            self.sides[side].insert(flag);
+            self.modifiers.insert(flag);
         } else {
-            self.sides[side] &= !flag;
-            if self.sides[1 - side] & flag == 0 {
-                self.modifiers &= !flag;
+            self.sides[side].remove(flag);
+            if !self.sides[1 - side].intersects(flag) {
+                self.modifiers.remove(flag);
             }
         }
     }
 
-    pub(super) fn event(&mut self, event: &WindowEvent) -> Vec<PlatInputEvent> {
+    pub(super) fn event(&mut self, event: &WindowEvent) -> Vec<Event> {
         let mut out = Vec::new();
         match event {
             WindowEvent::KeyboardInput { event, is_synthetic, .. } => {
@@ -150,7 +144,9 @@ impl Keyboard {
             }
             WindowEvent::Ime(Ime::Commit(text)) => {
                 self.composing = false;
-                commit(&mut out, text);
+                if !text.is_empty() {
+                    out.push(Event::Text(text.clone()));
+                }
             }
             WindowEvent::Ime(Ime::Disabled) | WindowEvent::Focused(false) => {
                 if matches!(event, WindowEvent::Focused(false)) {
@@ -167,7 +163,7 @@ impl Keyboard {
 
     fn key(
         &mut self,
-        out: &mut Vec<PlatInputEvent>,
+        out: &mut Vec<Event>,
         (scan_code, virtual_key): (u32, u32),
         state: ElementState,
         repeat: bool,
@@ -176,52 +172,29 @@ impl Keyboard {
     ) {
         let down = state == ElementState::Pressed;
         self.modifier_key(virtual_key, down, !repeat && !synthetic);
-        let mut event = PlatInputEvent::zeroed();
-        event.event_type = if down { PLAT_EVENT_KEY_DOWN } else { PLAT_EVENT_KEY_UP };
-        event.data = PlatKeyData { scan_code, virtual_key, modifiers: self.modifiers, repeat: repeat.into() }.into();
-        out.push(event);
+        let key = KeyEvent { scan_code, virtual_key, modifiers: self.modifiers, repeat };
+        out.push(if down { Event::KeyDown(key) } else { Event::KeyUp(key) });
 
         // Ctrl shortcuts often carry printable key text. Ctrl+Alt is also how
         // Windows represents AltGr, which must still allow layout text.
-        let shortcut = self.modifiers & PLAT_MOD_GUI != 0
-            || self.modifiers & (PLAT_MOD_CONTROL | PLAT_MOD_ALT) == PLAT_MOD_CONTROL;
+        let shortcut = self.modifiers.contains(Modifiers::GUI)
+            || self.modifiers & (Modifiers::CONTROL | Modifiers::ALT) == Modifiers::CONTROL;
         if down && !synthetic && !self.composing && !shortcut {
-            if let Some(text) = text.filter(|s| !s.chars().any(char::is_control)) {
-                commit(out, text);
+            if let Some(text) = text.filter(|s| !s.is_empty() && !s.chars().any(char::is_control)) {
+                out.push(Event::Text(text.to_owned()));
             }
         }
     }
 }
 
-fn preedit_data(s: &str, selection: Option<(usize, usize)>) -> PlatTextData {
-    let (mut data, rest) = PlatTextData::take_prefix(s);
-    let n = s.len() - rest.len();
-    // Winit and iced both address the preedit by UTF-8 byte offsets.
-    (data.cursor, data.length) = selection.map_or((-1, 0), |(a, b)| {
-        let first = s.floor_char_boundary(a.min(b).min(n));
-        let last = s.floor_char_boundary(a.max(b).min(n));
-        (first as i32, (last - first) as i32)
+// Winit and iced both address the preedit by UTF-8 byte offsets.
+fn preedit(text: &str, selection: Option<(usize, usize)>) -> Event {
+    let selection = selection.map(|(a, b)| {
+        let first = text.floor_char_boundary(a.min(b));
+        let last = text.floor_char_boundary(a.max(b));
+        first..last
     });
-    data
-}
-
-fn preedit(text: &str, selection: Option<(usize, usize)>) -> PlatInputEvent {
-    let mut event = PlatInputEvent::zeroed();
-    event.event_type = PLAT_EVENT_TEXT_EDITING;
-    event.data = preedit_data(text, selection).into();
-    event
-}
-
-// A preedit replaces the previous preedit, but a commit can span multiple events.
-fn commit(out: &mut Vec<PlatInputEvent>, mut text: &str) {
-    while !text.is_empty() {
-        let mut event = PlatInputEvent::zeroed();
-        event.event_type = PLAT_EVENT_TEXT;
-        let (prefix, rest) = PlatTextData::take_prefix(text);
-        event.data = prefix.into();
-        text = rest;
-        out.push(event);
-    }
+    Event::TextEditing { text: text.to_owned(), selection }
 }
 
 #[cfg(test)]
@@ -229,6 +202,17 @@ mod tests {
     use super::*;
     use crate::plat_ui::keys::KEYS;
     use winit::keyboard::NamedKey;
+
+    /// An event's variant name.
+    fn kind(event: &Event) -> &'static str {
+        match event {
+            Event::KeyDown(_) => "KeyDown",
+            Event::KeyUp(_) => "KeyUp",
+            Event::Text(_) => "Text",
+            Event::TextEditing { .. } => "TextEditing",
+            _ => "other",
+        }
+    }
 
     #[test]
     fn every_distinct_game_scan_code_has_one_physical_key() {
@@ -262,13 +246,13 @@ mod tests {
         keyboard.modifier_key(0xa0, true, true);
         keyboard.modifier_key(0xa1, true, true);
         keyboard.modifier_key(0xa0, false, true);
-        assert_eq!(keyboard.modifiers(), PLAT_MOD_SHIFT);
+        assert_eq!(keyboard.modifiers(), Modifiers::SHIFT);
         keyboard.modifier_key(0xa1, false, true);
-        assert_eq!(keyboard.modifiers(), 0);
+        assert_eq!(keyboard.modifiers(), Modifiers::empty());
         keyboard.event(&WindowEvent::ModifiersChanged(ModifiersState::all().into()));
-        assert_eq!(keyboard.modifiers(), PLAT_MOD_SHIFT | PLAT_MOD_CONTROL | PLAT_MOD_ALT | PLAT_MOD_GUI);
+        assert_eq!(keyboard.modifiers(), Modifiers::SHIFT | Modifiers::CONTROL | Modifiers::ALT | Modifiers::GUI);
         keyboard.event(&WindowEvent::Focused(false));
-        assert_eq!(keyboard.modifiers(), 0);
+        assert_eq!(keyboard.modifiers(), Modifiers::empty());
     }
 
     #[test]
@@ -283,11 +267,11 @@ mod tests {
             assert!(keyboard.toggled(vk));
         }
         keyboard.event(&WindowEvent::Focused(false));
-        assert_eq!(keyboard.modifiers(), PLAT_MOD_CAPS | PLAT_MOD_NUM);
+        assert_eq!(keyboard.modifiers(), Modifiers::CAPS_LOCK | Modifiers::NUM_LOCK);
         assert!(keyboard.toggled(VK_SCROLL));
         assert!(!keyboard.toggled(0x41));
         keyboard.modifier_key(VK_CAPITAL, true, true);
-        assert_eq!(keyboard.modifiers(), PLAT_MOD_NUM);
+        assert_eq!(keyboard.modifiers(), Modifiers::NUM_LOCK);
     }
 
     #[test]
@@ -298,54 +282,55 @@ mod tests {
             keyboard.set_modifiers(mods);
             let mut out = vec![];
             keyboard.key(&mut out, (0x1e, 0x41), state, repeat, synthetic, Some(text));
-            out.iter().map(|e| e.event_type).collect::<Vec<_>>()
+            out.iter().map(kind).collect::<Vec<_>>()
         };
         let plain = ModifiersState::empty();
         let ctrl = ModifiersState::CONTROL;
-        let both = [PLAT_EVENT_KEY_DOWN, PLAT_EVENT_TEXT];
+        let both = ["KeyDown", "Text"];
         assert_eq!(events(plain, Pressed, false, false, "a"), both);
         assert_eq!(events(plain, Pressed, true, false, "a"), both);
         assert_eq!(events(ctrl | ModifiersState::ALT, Pressed, false, false, "@"), both);
-        assert_eq!(events(ctrl, Pressed, false, false, "a"), [PLAT_EVENT_KEY_DOWN]);
-        assert_eq!(events(ModifiersState::SUPER, Pressed, false, false, "a"), [PLAT_EVENT_KEY_DOWN]);
-        assert_eq!(events(plain, Pressed, false, true, "a"), [PLAT_EVENT_KEY_DOWN]);
-        assert_eq!(events(plain, Pressed, false, false, "\r"), [PLAT_EVENT_KEY_DOWN]);
-        assert_eq!(events(plain, Released, false, false, "a"), [PLAT_EVENT_KEY_UP]);
+        assert_eq!(events(ctrl, Pressed, false, false, "a"), ["KeyDown"]);
+        assert_eq!(events(ModifiersState::SUPER, Pressed, false, false, "a"), ["KeyDown"]);
+        assert_eq!(events(plain, Pressed, false, true, "a"), ["KeyDown"]);
+        assert_eq!(events(plain, Pressed, false, false, "\r"), ["KeyDown"]);
+        assert_eq!(events(plain, Released, false, false, "a"), ["KeyUp"]);
     }
 
     #[test]
-    fn preedit_offsets_are_bytes_and_text_never_ends_inside_a_character() {
-        let data = preedit_data("日本語", Some((6, 3)));
-        assert_eq!((data.cursor, data.length), (3, 3));
+    fn preedit_offsets_are_bytes_on_character_boundaries_and_commits_stay_whole() {
+        let selection = |text, range| match preedit(text, range) {
+            Event::TextEditing { selection, .. } => selection,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(selection("日本語", Some((6, 3))), Some(3..6));
+        assert_eq!(selection("日本語", Some((4, 100))), Some(3..9));
+        assert_eq!(selection("a", None), None);
         let long = format!("{}語", "a".repeat(62));
-        let clipped = preedit_data(&long, Some((61, long.len())));
-        assert_eq!((clipped.cursor, clipped.length), (61, 1));
-        assert_eq!(&clipped.text[62..], &[0, 0]);
-        assert_eq!(preedit_data("a", None).cursor, -1);
         let mut keyboard = Keyboard::default();
-        let commit = keyboard.event(&WindowEvent::Ime(Ime::Commit(long)));
-        assert_eq!(commit.len(), 2);
-        assert!(commit.iter().all(|e| e.event_type == PLAT_EVENT_TEXT));
+        let commit = keyboard.event(&WindowEvent::Ime(Ime::Commit(long.clone())));
+        assert_eq!(commit, [Event::Text(long)]);
+        assert!(keyboard.event(&WindowEvent::Ime(Ime::Commit(String::new()))).is_empty());
     }
 
     #[test]
     fn composition_does_not_echo_key_text_and_clears_when_interrupted() {
         let mut keyboard = Keyboard::default();
         let start = WindowEvent::Ime(Ime::Preedit("あ".into(), Some((3, 3))));
-        assert_eq!(keyboard.event(&start)[0].event_type, PLAT_EVENT_TEXT_EDITING);
+        assert_eq!(kind(&keyboard.event(&start)[0]), "TextEditing");
         let mut out = vec![];
         keyboard.key(&mut out, (0x1e, 0x41), ElementState::Pressed, false, false, Some("a"));
         assert_eq!(out.len(), 1);
-        assert_eq!(out[0].event_type, PLAT_EVENT_KEY_DOWN);
+        assert_eq!(kind(&out[0]), "KeyDown");
         let clear = WindowEvent::Ime(Ime::Preedit(String::new(), None));
-        assert_eq!(keyboard.event(&clear)[0].event_type, PLAT_EVENT_TEXT_EDITING);
+        assert_eq!(kind(&keyboard.event(&clear)[0]), "TextEditing");
         let commit = keyboard.event(&WindowEvent::Ime(Ime::Commit("亜".into())));
         assert_eq!(commit.len(), 1);
-        assert_eq!(commit[0].event_type, PLAT_EVENT_TEXT);
+        assert_eq!(commit[0], Event::Text("亜".into()));
         assert!(keyboard.event(&WindowEvent::Ime(Ime::Disabled)).is_empty());
         for end in [WindowEvent::Ime(Ime::Disabled), WindowEvent::Focused(false)] {
             keyboard.event(&start);
-            assert_eq!(keyboard.event(&end)[0].event_type, PLAT_EVENT_TEXT_EDITING);
+            assert_eq!(keyboard.event(&end), [Event::TextEditing { text: String::new(), selection: None }]);
             assert!(keyboard.event(&end).is_empty());
         }
     }

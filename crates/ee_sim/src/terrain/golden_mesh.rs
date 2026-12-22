@@ -240,11 +240,15 @@ fn fill(r: &mut Rng, width: i32, height: i32, space: bool) -> Mesh {
 }
 
 /// `GETerrainMesh::Load` as the forwarder composes it, into a fresh mesh with texture sets 0..4 registered.
+/// The engine's status code the golden records for a result.
+fn code(result: ee_base::fs::Result<()>) -> i32 {
+    result.err().map_or(0, ee_base::fs::Error::code)
+}
+
 fn load(io: &mut BufferIo) -> (i32, Option<Mesh>, i32, i32) {
     let (mut width, mut height) = (77, 66);
-    let result = load_size(io, &mut width, &mut height);
-    if result != 0 {
-        return (result, None, width, height);
+    if let Err(e) = load_size(io, &mut width, &mut height) {
+        return (e.code(), None, width, height);
     }
     let mut m = Mesh::flat(width, height);
     let mut valid = [0u8; 256];
@@ -256,7 +260,7 @@ fn load(io: &mut BufferIo) -> (i32, Option<Mesh>, i32, i32) {
         fractal_seed: m.fractal_seed,
         compute_fractal: false,
     };
-    let result = load_body(io, &mut m.tile_rows, &mut m.point_rows, &valid, &mut state);
+    let result = code(load_body(io, &mut m.tile_rows, &mut m.point_rows, &valid, &mut state));
     m.space_tile_count = state.space_tile_count;
     m.minimum_z = state.minimum_z;
     m.maximum_z = state.maximum_z;
@@ -360,7 +364,7 @@ fn run_all() -> Vec<Section> {
         m.fractal_seed = r.next() as u32;
         let mut whole = BufferIo::writer();
         saves.iu(0xffff_ffff);
-        let result = save(&mut whole, &m.view(), (w, h), m.fractal_seed);
+        let result = code(save(&mut whole, &m.view(), (w, h), m.fractal_seed));
         saves.ou(result as u32);
         saves.ou(whole.bytes.len() as u32);
         for &b in &whole.bytes {
@@ -371,7 +375,7 @@ fn run_all() -> Vec<Section> {
         for limit in [0, 3, 7, 9, length / 2, length - 5, length - 1] {
             let mut f = BufferIo { write_limit: limit, ..BufferIo::writer() };
             saves.iu(limit as u32);
-            let result = save(&mut f, &m.view(), (w, h), m.fractal_seed);
+            let result = code(save(&mut f, &m.view(), (w, h), m.fractal_seed));
             saves.ou(result as u32);
             saves.ou(f.bytes.len() as u32);
             saves.end();
@@ -408,9 +412,7 @@ fn every_section_matches_the_cpp() {
 #[test]
 fn the_io_trait_reads_what_it_wrote() {
     let mut io = BufferIo::writer();
-    assert_eq!(io.write_i32(-2), 0);
+    assert_eq!(io.write_i32(-2), Ok(()));
     let mut back = BufferIo::reader(io.bytes);
-    let mut v = 0;
-    assert_eq!(back.read_i32(&mut v), 0);
-    assert_eq!(v, -2);
+    assert_eq!(back.read_i32(), Ok(-2));
 }

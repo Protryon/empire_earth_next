@@ -1,0 +1,187 @@
+# No locks in ee_sim
+
+`ee_sim` is single-threaded and its caller owns it. Whatever the game's threads share, `ee_game` synchronizes. The
+goal is no `Mutex`, `RwLock`, `Condvar` or reentrant mutex in `ee_sim` outside `#[cfg(test)]`, and none hidden behind
+an alias, a trait, `arc_swap` or an atomic used as a lock.
+
+`tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
+still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
+6 files, 30 names, and none through a type of a lower crate (it was three).
+
+## Done
+
+| Lock | What it guarded | Now |
+|---|---|---|
+| map coloured rectangles | editor rectangles, touched under the World borrow | a field of the map |
+| gather search's last spot | a diagnostic | `World::unit_diagnostics` |
+| path search samples, profile | counters of one search | cells of the search |
+| abandoned path requests | requests dropped by their owner | a ledger in the path manager |
+| `ai/names_db.rs` | name tables, built once | `OnceLock` tables |
+| `ai/trace_line.rs` | the current manager and the trace counters | `World::ai_traces` (cells) |
+| `ai/next_state.rs` | one AI seat's state, shared with its Lua host | owned by the seat (`EeCpObjects::strategy`) |
+| `terrain/field.rs` | visibility counters | cells |
+| `world/effects.rs` | two effect seeds in `SharedWorld` | one atomic word each |
+| `world/game_log.rs` | file, schedule, last selections | below |
+| `app/ghosts.rs` | a section around walks over the placement ghosts | `WorldCell::ghost_section` in `ee_game`, its only user |
+| `tech/calamity_record.rs` classes | the calamity classes, replaced at a db load | `World::calamity_classes`, which `World::clear` keeps |
+| `app/capture.rs` stream | the capture's file, filters and folded batches | `Recording` sends each record in order through a bounded channel. `capture::Writer` applies the filters, folds the batches and writes, on a thread `ee_game` starts (`sim_world::write_capture`). `Recording::flush` waits for it before a divergence or the end of a run exits |
+| `app/capture.rs` scopes, `app/sight_capture.rs` | which outermost sight, placement and economy operations are open, by thread | `World::capture_scopes`, closed with the World in hand. One World runs one operation at a time, so only the threads that own a tick are still told apart |
+| `units/upgrade_media.rs` | two recursive sections, and a wait for a load another thread began | nothing. A request holds `&mut World` until it is done, so only a callback of the same thread could meet a load in progress, and it would have waited for itself. Two flags say that a load has begun |
+| `world/preload.rs` | the background media loader's worker slot | `ee_game::preload_queue`, owned by `WorldCell`: the simulation, the UI and the loader share it. The simulation's posts are world outputs (`Output::Preload`). A caller that drains the queue while it holds the World delivers the pending outputs first |
+| `world/ui_posts.rs` | the UI's queue endpoint, pending chat, the main group's panel flag, the editor's mode and its unit under the mouse | `ee_game::ui_runtime::ui_posts`, owned by `WorldCell`: the UI and the game's threads share it. The simulation's posts are world outputs (`Output::Ui`), so they reach the UI after the edit instead of during it. The editor writes its two values to `World::editor` when they change |
+| `world/camera_targets.rs` | the camera's record, path, viewports and last committed values | `ee_render::camera::GameCamera`, shared by the renderer and `WorldCell`. The simulation uses only the two viewports and the zoom, to place sounds: `WorldCell::update` copies them into `World::camera` when they changed. The followed units and the modes (free, following) are single atomic values that both sides set, still in `SharedWorld` |
+| `world/graphic_effects.rs`, `units/audio.rs` | effect and sound tables, their rows' use counts | a db load appends its rows (`world/appended.rs`, a chain of `OnceLock`s) and nothing changes them later. The db is loaded once in a session, so an effect row now lives as long as its table and the counts are gone. Three single values stay atomic: a sound's volume (the debug page), the kind the graphics sweep lends a row, and the mark of a row used before its media was loaded |
+| `app/minimap_state.rs`, `app/minimap.rs` | the minimap's layers, taken out by one visitor at a time | published snapshots, decided by the user: "The minimap" below |
+| `tech/calamity_record.rs` cast heads | one cast's record, published to `ee_game` under an opaque key | `World::active_casts` owns the active and the starting casts. A handle names one cast in its World, and `ee_game` finds the record in the World it is passed. A load's repaired casts stay in `RepairedCasts` until they are installed |
+| `ee_base::random::RandomStream` (`SharedWorld::random`) | the gameplay random state, and the callback of its trace | `World::random`: "The random stream" below |
+| `app/capture.rs` `unit_notes`, `units/notes/stream.rs`, `units/uu_note.rs` | the unit step's digests, and the outermost utility call of each thread | `World::unit_diagnostics`: "The unit notes" below |
+
+The effect seeds are atomics because `SharedWorld` is behind an `Arc`. Each is one value stepped in one operation and
+nothing waits on it. They should become fields of `World` when the effect host takes the World.
+
+The game log: `World::game_log` holds the sample schedule and `World::logged_selections` the last selections. Lines go
+through a channel to a thread in `ee_game` (`game_log::write_records`) that owns the file. A tick sends its header or
+samples as one block, so no other line can land inside it. The file is now written shortly after the line instead of
+during it: `game_log::finish` waits for it before the process exits, and the panic hook does too. A process killed from
+outside can lose the last few lines.
+
+The random stream:
+
+- The generator is a plain field of the World (`world/random.rs`). A draw is `World::draw` or `draw_int`, through
+  `&mut World`. The draws and their order are the same.
+- A path search reads the World while its storm modifiers draw for each tile. It draws from a copy (`SearchDraws`) and
+  commits it to the World after each expansion, when the borrow of the map ends. Nothing else can draw in between.
+- The trace is an output: `World::trace_draws` takes a boxed function that gets each `Draw` (the new seed, the game
+  time, the unit) and answers whether it wants more. EE-SIM's writer (`EE_RNG_TRACE`) is
+  `ee_game::sim_driver::draw_trace`, with the file, the format and the limit.
+- The unit label of the trace is a field too. A sweep of units saves the outer label and restores it at its end, also
+  when it resumes after an output.
+- A score sheet draws from the World passed to `calculate`; it used to keep the stream it was captured with.
+  `FinalScores::publish` refuses a World of another session than the one that drew.
+- A game that replaces its `SharedWorld` keeps the World's generator. The replacement used to bring its own. Only tests
+  did that with draws pending.
+- The draw observers of the tests are behind `ee_sim`'s `test-rng` feature, which only dev-dependencies enable.
+
+The unit notes (records `USTM`, `USST`, `UUTL` and `UCBD` of a simulation capture):
+
+- `World::unit_diagnostics` holds the digests and the open call, in `RefCell`s, because most noted functions only read
+  the World. No borrow of them outlives one word or one record.
+- One World runs one utility call at a time, so the outermost call is found per World and no longer per thread. A call
+  (`notes::Call`) is a token: it borrows nothing, and one that is dropped without its end is left out of the digest.
+- `uu_note::Note` borrows the World and ends when dropped. A noted call that edits the World pauses its note
+  (`Note::pause`) and resumes it for its results. `ucbd_note::Note::commit` takes the World.
+- Functions that took a `Recording` only to note themselves take the World.
+- The sound parameters' note (kind 82) never recorded anything and is gone.
+
+## Remaining
+
+Ordered by what to take next. "Threads" is who really touches it.
+
+| Where | What it guards | Threads | Replacement |
+|---|---|---|---|
+| `world/game_hooks.rs` `WorldStore::arena` | the World between its host's threads | all | below |
+| `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick: "The world records and the clock" below |
+| `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | with the records, below. The daylight input arrives with the tick |
+| `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now. The lane `sim-models-no-locks` has these three files |
+
+Defaults for the shared state in this table (the coordinator's suggestion, not a decision of the user's; a lock that
+needs a real trade-off is reported first):
+
+- The simulation produces and others display (the clock, the world records): a published snapshot.
+- Others produce and the simulation uses (camera, input): copied in at the start of a tick.
+- Loaded once (sound and effect tables): immutable shared tables.
+- Models loaded on demand: the lock in `ee_game` or `ee_render`. New models reach the simulation at a fixed tick.
+
+## The world records and the clock
+
+These go with the `WorldStore`. A retained `WorldPublication` reads the records with no World at hand
+(`publication.read().view()`), in 42 files.
+
+- The records become plain fields of the World. The accessors in `ee_game::gamecpp::global_objects`
+  (`with_world_rts`, `with_world_fields` and their `_mut` forms) take the World instead of its `SharedWorld`: about 130
+  mostly mechanical call sites.
+- `WorldPublication` keeps only which session it belongs to, and `view` takes the World.
+- About 20 callers have no World: `physics.rs`, `server.rs`, `preload.rs`, `world.rs`, the ghost preview, the camera's
+  save and load, `sim_host.rs` and the graphics loop's session record. Each gets the World passed in or reads a copy
+  that `ee_game` publishes.
+- The clock is published the same way: `ee_game` copies it after each edit.
+- The game's options records are still callbacks to the host, not fields.
+
+## The minimap
+
+Decided by the user (2026-12-22): published snapshots, not the same lock moved to `ee_game`. A map one redraw old is
+acceptable.
+
+- The simulation keeps no map. `World::minimap` (`ee_sim::app::minimap::Changes`) collects what happened since the
+  game last looked: tiles in and out of sight, unit and building dots, battles, the flare, a new extent, the terrain to
+  draw again, a full redraw. It is an output like `World::outputs`, but apart from them: a tick makes thousands, nothing
+  waits for them, and the simulation asks `has_outputs` to know whether it must stop for a delivery. Without an
+  installed map nothing is collected.
+- The physics thread owns the working map (`ee_game::rts::minimap::WorkingMap`), a local of its loop, with no lock. It
+  applies the changes after each tick under the frame gate. A full redraw reads the World when it runs, so the sight,
+  dot and colour changes waiting on either side of the request are dropped: they are in that World already.
+- With no ticks (loading, a pause, the editor) the loop's idle pass draws. `Published::pending` says that there may be
+  something, and the pass only tries the frame gate (`WorldScope::try_write_guard`). It must not wait: the holder may be
+  the UI waiting for this very thread to stop.
+- A cell's pixel is picked once after all the changes of a tick, with the sight as it is then. It used to be picked in
+  the middle of each change, before the tile's new visibility was stored, so a unit could keep its dot in the fog until
+  something else happened in its cell.
+- `Published` holds the latest `Arc<Snapshot>`. Its mutex guards only the exchange of the pointer. A snapshot is
+  published after a full redraw and otherwise only if a pixel, the terrain, the transformations or the flare changed.
+  Its two images are `Arc`s shared with the working map, which copies one only when it changes it while a snapshot
+  still holds it: 8 KiB for the cells, 32 KiB for the terrain (loading and the editor only).
+- `install` and `remove` empty the published snapshot with the World borrowed, and each installed map has a number. So
+  neither a late change nor an old snapshot can show in the next world.
+- Graphics composites a snapshot only when its revision or the camera's outline changed. It used to composite the map
+  and hash its pixels every frame.
+- The camera's outline is computed where it is drawn, from the camera's current projection. The stored corners and the
+  commands that refreshed them are gone.
+- The headless game draws after its ticks only, never in the idle pass, so its capture has the same order in every run.
+  `MMPX` (the terrain) is therefore recorded after the first tick instead of during the load, and once instead of
+  twice.
+- The battle flags are written as before, and nothing reads them. They could go.
+- The click transformation (`Published::pixel_to_map`) is no part of a snapshot. The interface writes it when it lays
+  the minimap out, and it outlives the installed map: a click queued before a map change uses the last layout. It has
+  its own small mutex, held only for the copy.
+
+## WorldStore
+
+`WorldStore` becomes a plain owner: `{ session, access }` with no lock and not `Sync`. The steps:
+
+1. **The Lua hosts first.** They live in the World and hold a `Weak<WorldStore>` (`ai/lua_host.rs`,
+   `BindingOwner::Standalone`). Once `WorldStore` is not `Sync`, that makes the World not `Send`. Pass the binding to
+   each call instead; `pcall_with` already takes it that way. The entry, load and memory calls, the replay check and the
+   finalizers do not.
+2. `Access::Connected` keeps only the host's sink. The sink gains `session()` and `lend(&mut dyn FnMut(&WorldStore))`.
+3. `ee_game::sim_world::WorldCell` holds the `ReentrantMutex<WorldStore>` beside its frame gate, and locks it in
+   `lend`, `update`, `inspect`, for a whole tick, and around the delivery of outputs.
+4. `OutputBatch` loses its guard, `borrowed_on_current_thread` asks the host's mutex, and `GameWorld` drops `Sync`.
+   About 15 test fixtures build `Access::Connected` by hand and change with it.
+
+## Checks of the second round (2026-12-22)
+
+On the merge with origin/rust `2e1867c3c2`:
+
+- `cargo clippy --workspace --all-targets`, rustfmt, the tests of every crate, `sim_locks.py`, and the `sim_globals.py`
+  and `unsafe_census.py` ratchets pass. The standalone replay gives the same trace and checksum as before the merge.
+- `cargo test` does not run that replay. Only `rust_build.py gate` does, or
+  `cargo run -p ee_sim --example standalone_physics`.
+
+On the merge with `183c9ea6aa`:
+
+- the Rust gate (`rust_build.py gate`), `resurrect_check.py`, `sim_locks.py`, and the `sim_globals.py` and
+  `unsafe_census.py` ratchets pass. The standalone replay in that gate gives round one's trace and checksum.
+
+Before that merge, on the minimap's own tree:
+
+- the oracle on seeds 2-3 is identical, checksums included. The effects capture is identical. The oracle capture
+  differs only in `MMPX`, once instead of twice, and in the order of records between threads.
+
+On `4bebbaf3e0`, before the camera, the effect tables and the minimap:
+
+- the save and load matrix passes, 12 of 12.
+
+Not run on either merge: the oracle, the save and load matrix, the cost comparison, `tools/gates.sh`, a windowed tour and
+an editor session. The minimap's display needs the last two.
+
+Not measured: how often a real game publishes a snapshot.

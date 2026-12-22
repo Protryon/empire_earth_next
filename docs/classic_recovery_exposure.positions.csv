@@ -1,0 +1,7 @@
+seed,policy,seconds,civ,epoch,workers,working,food,gathered,economy,land_combat_deaths,land_combat_0_12,lost_army,lost_buildings,lost_farms,lost_granaries,army,strength,enemy_strength,military_exchange,net_advantage,granary_sites,initial_plots,matching_previews,sites_3_or_less,built_farm_samples,staffed_farm_samples,rejected,observed_30s,hit_sites,hit_plots
+297,control,5700,Carthage,3,233,239,27012,70762,49491,3,0,129,21,5,1,45,267675,10098,-4980,28915,9,61,9,0,3432,3087,0,9,1,5
+297,candidate,5700,Carthage,3,233,239,27012,70762,49491,3,0,129,21,5,1,45,267675,10098,-4980,28915,9,61,9,0,3432,3087,0,9,1,5
+298,control,5700,Ancient_Greece,2,121,129,16124,48346,32542,121,26,54,44,32,2,0,0,265830,3050,-14425,8,53,8,0,1224,617,0,8,2,8
+298,candidate,5700,Ancient_Greece,2,119,130,16099,48231,32615,116,26,54,34,22,1,0,0,302295,2540,-14824,8,54,8,0,1256,617,14,8,0,0
+305,control,5700,Byzantine_Rome,2,140,145,14002,31818,21549,33,2,73,26,20,0,15,17085,200721,-310,-44271,7,40,6,0,1029,784,0,7,1,4
+305,candidate,5700,Byzantine_Rome,2,140,145,14002,31818,21549,33,2,73,26,20,0,15,17085,200721,-310,-44271,7,40,6,0,1029,784,0,7,1,4

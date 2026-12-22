@@ -6,11 +6,12 @@
 //! `path_splice.rs`'s). The PMSP records (TEST ONLY) are written here in the C++'s layout and committed through
 //! the host. The bounded machine, its goal and modifiers, the units and the C++ vectors stay the host's.
 
+use crate::astar::path_search::{BoundedBudget, ShortPath, ShortStep, TileResult, TileWalker};
 use crate::astar::path_splice::{
-    append_waypoints, bounds_around, detour_join_count, join_paths, short_path_revs, trim_index, um_floor,
-    EePathBounds, EePathPoint,
+    append_waypoints, bounds_around, detour_join_count, join_paths, trim_index, um_floor, EePathBounds, EePathPoint,
 };
 use crate::astar::pm::PathHost;
+use crate::astar::pm_host::PathDelivery;
 /// PMSP and its kinds
 const PMSP: u32 = 0x5053_4d50;
 const KIND_TRIM: u32 = 1;
@@ -54,17 +55,32 @@ impl Record {
             self.i32(v);
         }
     }
-    fn commit(self, host: &mut dyn PathHost) {
+    fn commit(self, host: &mut dyn PathHost, sim_world: &mut crate::World) {
         if self.on {
-            host.commit_record(PMSP, &self.data);
+            host.commit_record(PMSP, &self.data, sim_world);
         }
     }
 }
 
 /// `TrimPath`: the path cut from its last point on the unit's tile on (the part walked), the unit's path dropped.
-pub fn trim_path(host: &mut dyn PathHost, unit: u64, path: &mut Vec<EePathPoint>) -> bool {
-    let waypoints = host.waypoint_count(unit);
-    let (x, y) = host.unit_location(unit);
+pub fn trim_path(
+    host: &mut dyn PathHost,
+    unit: u64,
+    path: &mut Vec<EePathPoint>,
+    sim_world: &mut crate::World,
+) -> bool {
+    let position = host.path_position(unit, None, sim_world);
+    trim_at(host, unit, path, position, sim_world)
+}
+fn trim_at(
+    host: &mut dyn PathHost,
+    unit: u64,
+    path: &mut Vec<EePathPoint>,
+    position: crate::astar::pm_host::PathPosition,
+    sim_world: &mut crate::World,
+) -> bool {
+    let waypoints = position.count;
+    let (x, y) = position.location;
     let mut rec = Record::new(host, true);
     if rec.on {
         rec.u32(KIND_TRIM);
@@ -77,44 +93,49 @@ pub fn trim_path(host: &mut dyn PathHost, unit: u64, path: &mut Vec<EePathPoint>
     if let Some(cut) = trim_index(path, waypoints, x, y) {
         result = true;
         path.truncate(cut);
-        host.drop_path(unit);
+        host.deliver_path(unit, PathDelivery::Discard, sim_world);
     }
     if rec.on {
         rec.u32(result as u32);
         rec.u32(path.len() as u32);
     }
-    rec.commit(host);
+    rec.commit(host, sim_world);
     result
 }
 
 /// `AppendWaypoints`: unless `TrimPath` cuts the path, the unit's waypoints after it, then its path dropped.
-pub fn append_unit_waypoints(host: &mut dyn PathHost, unit: u64, path: &mut Vec<EePathPoint>) {
+pub fn append_unit_waypoints(
+    host: &mut dyn PathHost,
+    unit: u64,
+    path: &mut Vec<EePathPoint>,
+    sim_world: &mut crate::World,
+) {
     if unit == 0 {
         return;
     }
     let mut rec = Record::new(host, true);
+    let mut waypoints = Vec::new();
+    let position = host.path_position(unit, Some(&mut waypoints), sim_world);
     if rec.on {
         rec.u32(KIND_APPEND);
         rec.points(path);
-        let w = host.waypoints(unit);
-        rec.points(&w);
+        rec.points(&waypoints);
     }
-    if trim_path(host, unit, path) {
+    if trim_at(host, unit, path, position, sim_world) {
         if rec.on {
             rec.u32(1);
         }
-        rec.commit(host);
+        rec.commit(host, sim_world);
         return;
     }
-    let waypoints = host.waypoints(unit);
     append_waypoints(path, &waypoints);
     if rec.on {
         rec.u32(0);
         rec.points(path);
     }
-    rec.commit(host);
+    rec.commit(host, sim_world);
     if !path.is_empty() {
-        host.drop_path(unit);
+        host.deliver_path(unit, PathDelivery::Discard, sim_world);
     }
 }
 
@@ -125,6 +146,7 @@ fn join(
     detour: &[EePathPoint],
     out: &mut Vec<EePathPoint>,
     count: usize,
+    sim_world: &mut crate::World,
 ) -> bool {
     let mut rec = Record::new(host, true);
     if rec.on {
@@ -144,72 +166,70 @@ fn join(
         rec.u32(result as u32);
         rec.points(out);
     }
-    rec.commit(host);
+    rec.commit(host, sim_world);
     result
 }
 
 /// `FinishPath`: a failed path unless the goal accepted the nearest tile and did not take it. No unit (a request's
 /// search): nothing to apply.
-pub fn finish_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
-    let (found, blocked) = host.tile_flags(machine);
-    if !found || blocked {
-        finish_failed_path(host, machine, unit);
-    } else {
-        // FinishFoundPath
-        let path = host.tile_points(machine);
-        if unit == 0 {
-            return;
-        }
-        host.take_path(unit, &path, false);
-        host.path_done(unit);
-        host.snap_path(unit, false);
+pub fn finish_path(host: &mut dyn PathHost, machine: u64, walker: TileWalker, sim_world: &mut crate::World) {
+    if let Some(result) = host.tile_result(machine, walker, sim_world) {
+        deliver(host, machine, result, sim_world);
     }
 }
 
-/// `FinishFailedPath`: the points found so far, joined through a short bounded detour (50 revs inside 26 tiles)
-/// onto the unit's waypoints when one of the last ten points is reached, else with the waypoints appended.
-pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
-    let mut path = host.tile_points(machine);
-    if unit == 0 {
-        // a request's search: the machine's points are not a unit's to keep
-        return;
+pub(super) fn deliver(host: &mut dyn PathHost, machine: u64, result: TileResult, sim_world: &mut crate::World) {
+    match result {
+        TileResult::Found { unit, points } => host.deliver_path(unit, PathDelivery::Found(&points), sim_world),
+        TileResult::Failed { unit, points, position } => {
+            finish_failed_path(host, machine, unit, points, position, sim_world)
+        }
     }
-    let mut joined: Vec<EePathPoint> = Vec::new();
-    host.path_done(unit);
-    let waypoints = host.waypoint_count(unit);
+}
+
+/// Join a failed search through a bounded detour or append the remaining waypoints.
+fn finish_failed_path(
+    host: &mut dyn PathHost,
+    machine: u64,
+    unit: u64,
+    mut path: Vec<EePathPoint>,
+    mut position: super::pm_host::PathPosition,
+    sim_world: &mut crate::World,
+) {
+    let mut joined = Vec::new();
+    let waypoints = position.count;
     if path.len() > waypoints && waypoints > 0 {
-        let from = host.unit_tile(unit);
+        let from = position.tile;
         let p = path[path.len() - waypoints];
         let to = (um_floor(p.x), um_floor(p.y));
         let (dx, dy) = (from.0.wrapping_sub(to.0), from.1.wrapping_sub(to.1));
         if dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= 2 {
-            trim_path(host, unit, &mut path);
+            trim_path(host, unit, &mut path, sim_world);
+            position = host.path_position(unit, None, sim_world);
         }
     }
-    let waypoints = host.waypoint_count(unit);
-    let detour_wanted = waypoints >= 1 && {
+    let detour_wanted = position.first.is_some_and(|(x, y)| {
         if path.len() > 4 {
             true
         } else if path.is_empty() {
             false
         } else {
-            let first = host.waypoints(unit)[0];
-            let t = host.unit_tile(unit);
-            um_floor(first.x).wrapping_sub(t.0).wrapping_abs() > 1
-                || um_floor(first.y).wrapping_sub(t.1).wrapping_abs() > 1
+            let t = position.tile;
+            um_floor(x).wrapping_sub(t.0).wrapping_abs() > 1 || um_floor(y).wrapping_sub(t.1).wrapping_abs() > 1
         }
-    };
+    });
     if !detour_wanted {
-        append_unit_waypoints(host, unit, &mut path);
-        host.take_path(unit, &path, true);
+        append_unit_waypoints(host, unit, &mut path, sim_world);
+        host.deliver_path(unit, PathDelivery::Failed(&path), sim_world);
     } else {
-        let map = host.current_map();
-        host.prepare_bounded(map);
+        let map = host.prepare_detour(sim_world);
         let count = path.len().min(10);
         let p = path[path.len() - count];
         let to = (um_floor(p.x), um_floor(p.y));
-        let from = host.unit_tile(unit);
-        let size = host.map_extent(map);
+        // Cleanup may have moved the walker or replaced the terrain.
+        let current = host.path_position(unit, None, sim_world);
+        let from = current.tile;
+        let size = if map == 0 { 0 } else { current.extent };
         let bounds = bounds_around(from, 26, size);
         let mut rec = Record::new(host, true);
         if rec.on {
@@ -219,22 +239,18 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
             rec.i32(size);
             rec.bounds(&bounds);
         }
-        rec.commit(host);
-        host.set_bounds(&bounds);
-        host.bounded_limit(50);
-        let kind = host.tile_kind(machine);
-        host.bounded_kind(kind);
+        rec.commit(host, sim_world);
         let mut done = false;
         // one detour list: the goal's GetPoints appends, so a second call after a failed join doubles it, as in
         // the C++
         let mut detour: Vec<EePathPoint> = Vec::new();
         // RunBoundedPath(50)
-        if host.run_detour(unit, 50, from, to) {
-            detour.extend(host.detour_points());
-            done = join(host, &path, &detour, &mut joined, count);
+        if host.run_detour(machine, bounds, unit, [from, to], sim_world) {
+            detour.extend(host.detour_points(sim_world));
+            done = join(host, &path, &detour, &mut joined, count, sim_world);
         }
         if !done && !path.is_empty() {
-            detour.extend(host.detour_points());
+            detour.extend(host.detour_points(sim_world));
             if !detour.is_empty() {
                 let index = detour_join_count(&path, &detour);
                 let mut rec = Record::new(host, true);
@@ -244,120 +260,136 @@ pub fn finish_failed_path(host: &mut dyn PathHost, machine: u64, unit: u64) {
                     rec.points(&detour);
                     rec.i32(index.map_or(-1, |i| i as i32));
                 }
-                rec.commit(host);
+                rec.commit(host, sim_world);
                 if let Some(index) = index {
-                    done = join(host, &path, &detour, &mut joined, index);
+                    done = join(host, &path, &detour, &mut joined, index, sim_world);
                 }
             }
             if !done {
-                append_unit_waypoints(host, unit, &mut path);
-                host.take_path(unit, &path, true);
+                append_unit_waypoints(host, unit, &mut path, sim_world);
+                host.deliver_path(unit, PathDelivery::Detour { points: &path, replace: false }, sim_world);
             }
         }
         if done {
-            host.drop_path(unit);
-            host.take_path(unit, &joined, true);
+            host.deliver_path(unit, PathDelivery::Detour { points: &joined, replace: true }, sim_world);
         }
-        host.reset_bounded();
+        host.reset_bounded(sim_world);
+        host.deliver_path(unit, PathDelivery::AfterReset, sim_world);
     }
-    host.snap_path(unit, true);
 }
 
 /// `TryShortPath`: a short bounded search toward `to` (a few steps, more with the queue and the distance), its
 /// result given to the unit; `to` becomes the tile reached. The goal's took-nearest flag.
-pub fn try_short_path(
+pub(super) fn try_short_path(
     host: &mut dyn PathHost,
-    unit: u64,
-    map: u64,
-    kind: i64,
-    from: (i32, i32),
-    to: &mut (i32, i32),
-    queued: i32,
-) -> bool {
-    let machine = host.prepare_bounded(map);
-    host.bounded_kind(kind);
-    host.bounded_unit(unit);
-    // (the original's search node held the unit; a request's search has none)
-    let held = unit != 0;
-    if held {
-        host.unit_reference(unit, true);
-    }
-    host.bounded_endpoints(from, *to);
-    let revs = short_path_revs(queued, from, *to);
-    host.bounded_limit(revs);
-    let size = host.map_extent(map);
-    let bounds = bounds_around(from, revs.wrapping_add(1), size);
-    let mut rec = Record::new(host, true);
-    if rec.on {
-        rec.u32(KIND_SHORT_PATH);
-        for v in [queued, from.0, from.1, to.0, to.1, size, revs] {
-            rec.i32(v);
+    request: ShortPath,
+    step: ShortStep,
+    lifetimes: Option<(&std::sync::Weak<()>, &std::sync::Weak<()>)>,
+    sim_world: &mut crate::World,
+) -> Option<(bool, (i32, i32))> {
+    let retired = || lifetimes.is_some_and(|(manager, _)| manager.strong_count() == 0);
+    let cleared = || lifetimes.is_some_and(|(_, slot)| slot.strong_count() == 0);
+    let ShortPath { unit, spec, tiles: [from, to], queued } = request;
+    // A reset normally drops the goal itself. During ASRN the machine
+    // was detached, so the callback could retire only its slot. Its
+    // original handle is still private and must be discarded first.
+    let abort = |sim_world: &mut crate::World, host: &mut dyn PathHost, detached: Option<u64>| {
+        if retired() {
+            return true;
         }
-        rec.bounds(&bounds);
+        if !cleared() {
+            return false;
+        }
+        if let Some(machine) = detached {
+            host.delete_tile(machine, sim_world);
+        }
+        if unit != 0 && !retired() {
+            host.unit_reference(unit, false, sim_world);
+        }
+        true
+    };
+    let machine = match step {
+        ShortStep::Start => {
+            let machine = host.prepare_bounded(spec.map, sim_world);
+            if retired() || cleared() {
+                return None;
+            }
+            host.bind_bounded(unit, spec.kind, None, None, sim_world);
+            if retired() || cleared() {
+                return None;
+            }
+            if unit != 0 {
+                host.unit_reference(unit, true, sim_world);
+            }
+            let revs = request.revs();
+            let (_, size) = host.bounded_window(spec.map, [from, to], BoundedBudget::Short(revs), sim_world);
+            let bounds = bounds_around(from, revs.wrapping_add(1), size);
+            let mut rec = Record::new(host, true);
+            if rec.on {
+                rec.u32(KIND_SHORT_PATH);
+                for v in [queued, from.0, from.1, to.0, to.1, size, revs] {
+                    rec.i32(v);
+                }
+                rec.bounds(&bounds);
+            }
+            rec.commit(host, sim_world);
+            if abort(sim_world, host, None) {
+                return None;
+            }
+            if !host.run_bounded(Some(bounds), sim_world) || abort(sim_world, host, Some(machine)) {
+                return None;
+            }
+            finish_path(host, machine, TileWalker::Short(unit), sim_world);
+            machine
+        }
+        ShortStep::Deliver(machine, result) => {
+            deliver(host, machine, result, sim_world);
+            machine
+        }
+    };
+    if abort(sim_world, host, None) {
+        return None;
     }
-    rec.commit(host);
-    host.set_bounds(&bounds);
-    host.run_bounded();
-    finish_path(host, machine, unit);
-    let result = host.tile_flags(machine).1;
-    *to = host.bounded_tile();
-    if held {
-        host.path_done(unit);
+    let result = host.short_result(machine, unit, sim_world);
+    if retired() {
+        return None;
     }
-    host.reset_bounded();
-    if held {
-        host.unit_reference(unit, false);
+    if unit != 0 {
+        host.unit_reference(unit, false, sim_world);
     }
-    result
+    Some(result)
 }
 
-/// `FindPath(unit, map, ...)`: a bounded search of at most 200 steps (a window around `from` when `bounds` is
-/// empty) into the C++ vectors `out_path` and `out_visited` (0: none). `bounds` is bottom, left, right, top.
-#[allow(clippy::too_many_arguments)]
-pub fn find_path(
-    host: &mut dyn PathHost,
-    unit: u64,
+/// Keep the requested map handle (including zero) for machine reuse.
+/// The clamped endpoints drive the search, but its window still grows
+/// from the original start, even when it lies outside the map.
+pub(super) struct BoundedRoute {
     map: u64,
-    from: (i32, i32),
-    to: (i32, i32),
-    bounds: [i32; 4],
-    out_path: &mut Vec<crate::astar::continent_grid::EePoint>,
-    kind: i64,
-    revs: i64,
-    modifier: u64,
-    out_visited: Option<&mut Vec<crate::astar::continent_grid::EePoint>>,
-) {
-    let (raw_from, _) = (from, to);
-    let mut b = bounds;
-    let mut revs = revs;
-    let [from, to] = host.endpoints(map, [from, to]).tiles;
-    host.prepare_bounded(map);
-    if modifier != 0 {
-        host.bounded_modifier(modifier);
-    } else {
-        host.bounded_kind(kind);
+    raw_from: (i32, i32),
+    tiles: [(i32, i32); 2],
+}
+
+impl BoundedRoute {
+    pub(super) fn read(world: &crate::World, map: u64, tiles: [(i32, i32); 2]) -> Self {
+        Self { map, raw_from: tiles[0], tiles: super::pm::Endpoints::read(world, map, tiles).tiles }
     }
-    host.bounded_unit(unit);
-    host.bounded_endpoints(from, to);
-    if revs <= 0 {
-        if unit != 0 {
-            let r = host.path_budget(unit, from, to);
-            host.bounded_limit(r);
-        } else {
-            host.bounded_limit(200);
-        }
-        revs = i64::from(host.bounded_max());
-        if revs > 200 {
-            revs = 200;
-            host.bounded_limit(revs as i32);
-        }
-    } else {
-        if revs > 200 {
-            revs = 200;
-        }
-        host.bounded_limit(revs as i32);
-    }
-    let revs = revs as i32;
+}
+
+/// Search the admitted route, deriving an empty window from the original
+/// start. Return the path and optional visited tiles before resetting the machine.
+pub(super) fn find_path(
+    host: &mut dyn PathHost,
+    route: BoundedRoute,
+    search: super::pm_entry::WindowSearch,
+    sim_world: &mut crate::World,
+) -> (Vec<crate::astar::continent_grid::TilePoint>, Vec<crate::astar::continent_grid::TilePoint>) {
+    let super::pm_entry::WindowSearch { unit, window, kind, revs, modifier, visited, .. } = search;
+    let mut b = [window.bottom, window.left, window.right, window.top];
+    let revs = i64::from(revs);
+    let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
+    host.prepare_bounded(map, sim_world);
+    host.bind_bounded(unit, i64::from(kind), modifier, None, sim_world);
+    let (revs, size) = host.bounded_window(map, [from, to], BoundedBudget::Find { unit, requested: revs }, sim_world);
     // the window grows from the unclamped start (bottom, left, right, top)
     if b[1] == b[2] || b[0] == b[3] {
         b[3] = raw_from.1.wrapping_sub(revs).wrapping_sub(1);
@@ -368,7 +400,7 @@ pub fn find_path(
         if b[1] <= 0 {
             b[1] = 0;
         }
-        let last = host.map_extent(map).wrapping_sub(1);
+        let last = size.wrapping_sub(1);
         b[2] = raw_from.0.wrapping_add(1).wrapping_add(revs);
         if b[2] >= last {
             b[2] = last;
@@ -378,47 +410,33 @@ pub fn find_path(
             b[0] = last;
         }
     }
-    host.set_bounds(&EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] });
-    host.run_bounded();
-    {
-        let (path, visited) = host.bounded_path(out_visited.is_some());
-        out_path.extend(path);
-        if let Some(v) = out_visited {
-            v.extend(visited);
-        }
+    if !host.run_bounded(Some(EePathBounds { top: b[3], left: b[1], bottom: b[0], right: b[2] }), sim_world) {
+        return Default::default();
     }
-    host.reset_bounded();
+    host.bounded_path(visited, sim_world)
 }
 
 /// `FindBoundedPath`: a bounded search within `margin` tiles of `from`; when it reaches `to`, its path (start
 /// first). Returns the path and whether it reached `to`.
-pub fn find_bounded_path(
+pub(super) fn find_bounded_path(
     host: &mut dyn PathHost,
     unit: u64,
-    map: u64,
+    route: BoundedRoute,
     kind: i64,
-    from: (i32, i32),
-    to: (i32, i32),
     margin: i32,
+    sim_world: &mut crate::World,
 ) -> (bool, Vec<EePathPoint>) {
-    let raw_from = from;
-    let [from, to] = host.endpoints(map, [from, to]).tiles;
-    host.prepare_bounded(map);
-    let machine = host.prepare_bounded(map);
-    let last = host.map_extent(map).wrapping_sub(1);
-    let low = |v: i32| if v.wrapping_sub(margin) > 0 { v.wrapping_sub(margin) } else { 0 };
-    let high = |v: i32| if v.wrapping_add(margin) < last { v.wrapping_add(margin) } else { last };
-    let bounds =
-        EePathBounds { top: low(raw_from.1), left: low(raw_from.0), right: high(raw_from.0), bottom: high(raw_from.1) };
-    host.set_bounds(&bounds);
-    host.bounded_kind(kind);
-    host.start_bounded(unit, margin, from, to);
-    host.run_bounded();
-    let path = host.tile_points(machine);
-    let reached = host.bounded_tile() == to;
+    let BoundedRoute { map, raw_from, tiles: [from, to] } = route;
+    host.prepare_bounded(map, sim_world);
+    let machine = host.prepare_bounded(map, sim_world);
+    let window = super::path_search::MarginWindow { map, raw_from, limit: margin, tiles: [from, to] };
+    host.bind_bounded(unit, kind, None, Some(window), sim_world);
+    if !host.run_bounded(None, sim_world) {
+        return (false, Vec::new());
+    }
+    let (path, tile) = host.finish_bounded(machine, sim_world);
+    let reached = tile == to;
     let out: Vec<EePathPoint> = if reached { path.iter().rev().copied().collect() } else { Vec::new() };
-    host.release_bounded_modifier();
-    host.reset_bounded();
     (reached, out)
 }
 
@@ -439,9 +457,10 @@ mod tests {
     /// dropped when cut.
     #[test]
     fn trim_records_and_cuts() {
+        let sim_world = &mut crate::World::new();
         let mut host = Fake::capture(vec![p(9.5, 9.5)], (2.7, 2.1));
         let mut path = vec![p(1.5, 1.5), p(2.5, 2.5), p(2.2, 2.9), p(5.5, 5.5)];
-        assert!(trim_path(&mut host, 1, &mut path));
+        assert!(trim_path(&mut host, 1, &mut path, sim_world));
         assert_eq!(path.len(), 2);
         assert_eq!(host.dropped, 1);
         let r = &host.records[0];
@@ -458,9 +477,10 @@ mod tests {
     /// dropped.
     #[test]
     fn append_after_no_trim() {
+        let sim_world = &mut crate::World::new();
         let mut host = Fake::capture(vec![p(7.5, 7.5), p(8.5, 8.5)], (0.5, 0.5));
         let mut path = vec![p(1.5, 1.5)];
-        append_unit_waypoints(&mut host, 1, &mut path);
+        append_unit_waypoints(&mut host, 1, &mut path, sim_world);
         assert_eq!(path, vec![p(1.5, 1.5), p(8.5, 8.5), p(7.5, 7.5)]);
         assert_eq!(host.dropped, 1);
         assert_eq!(host.records.len(), 2);
@@ -478,21 +498,22 @@ mod tests {
         let mut host = Fake::capture(Vec::new(), (0.0, 0.0));
         let path = [p(0.5, 0.5), p(1.5, 1.5), p(2.5, 2.5)];
         let mut out = Vec::new();
-        assert!(join(&mut host, &path, &[p(1.9, 1.1), p(4.5, 4.5)], &mut out, 2));
+        assert!(join(&mut host, &path, &[p(1.9, 1.1), p(4.5, 4.5)], &mut out, 2, &mut crate::World::new()));
         assert_eq!(out, vec![p(0.5, 0.5), p(1.9, 1.1), p(4.5, 4.5)]);
         let r = &host.records[0];
         assert_eq!(word(r, 0), KIND_JOIN);
         assert_eq!(word(r, 1 + 10 + 7), 2);
         assert_eq!(word(r, 1 + 10 + 7 + 1), 1);
-        assert!(!join(&mut host, &path, &[], &mut Vec::new(), 1));
+        assert!(!join(&mut host, &path, &[], &mut Vec::new(), 1, &mut crate::World::new()));
     }
 
     /// A request's search has no unit: FinishPath applies nothing to one (the original's node held a pointer; a
     /// dead unit's id resolves to 0 in the port, so 0 reaches here).
     #[test]
     fn a_unit_less_finish_applies_nothing() {
+        let sim_world = &mut crate::World::new();
         let mut host = Fake::capture(vec![p(1.5, 1.5)], (0.0, 0.0));
-        finish_path(&mut host, 9, 0);
+        finish_path(&mut host, 9, TileWalker::Short(0), sim_world);
         assert_eq!(host.unit_ops, 0);
         assert_eq!(host.dropped, 0);
         assert!(host.records.is_empty());

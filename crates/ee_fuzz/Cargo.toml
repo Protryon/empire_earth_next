@@ -1,0 +1,27 @@
+# Development only: no production crate depends on this one. The parsers' fuzz targets (docs/progress/fuzzing.md),
+# run here by a deterministic mutation runner on stable and by cargo-fuzz from fuzz/ (Linux, nightly).
+[package]
+name = "ee_fuzz"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ee_base = { path = "../ee_base" }
+ee_data = { path = "../ee_data" }
+ee_game = { path = "../ee_game" }
+ee_lobby_api = { path = "../ee_lobby_api" }
+ee_models = { path = "../ee_models", features = ["gltf"] }
+ee_net = { path = "../ee_net" }
+ee_net_tcp = { path = "../ee_net_tcp" }
+ee_sim = { path = "../ee_sim" }
+jpeg-encoder = "0.7.1" # the JPEG seeds
+serde = "1.0.229"
+serde_json = "1.0.143"
+
+[dev-dependencies]
+# a counting, limiting global allocator (the runner's allocation check), so this crate writes no unsafe of its own
+cap = { version = "0.1.2", features = ["stats"] }
+
+[lints.rust]
+unsafe_code = "forbid"

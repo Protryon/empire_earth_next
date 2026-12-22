@@ -1,0 +1,191 @@
+use super::*;
+
+/// The `n`th string of the language table: its id and text.
+fn present(n: usize) -> (u16, &'static str) {
+    (0..=u16::MAX).filter_map(|i| ee_base::util::strings::resource_string(i).map(|t| (i, t))).nth(n).unwrap()
+}
+
+#[test]
+fn atoi_is_the_crt_s() {
+    assert_eq!(atoi(b"42"), 42);
+    assert_eq!(atoi(b"  -17x"), -17);
+    assert_eq!(atoi(b"+8"), 8);
+    assert_eq!(atoi(b"\t\n 3 4"), 3);
+    assert_eq!(atoi(b""), 0);
+    assert_eq!(atoi(b"abc"), 0);
+    assert_eq!(atoi(b"2147483648"), i32::MIN);
+    assert_eq!(atoi(b"-"), 0);
+}
+
+#[test]
+fn strings_differ_as_platmbscmp() {
+    let differs = |a: &[u8], b: &[u8]| ee_base::ustring::compare(a, b) != 0;
+    assert!(!differs(b"abc", b"abc"));
+    assert!(differs(b"abc", b"abd"));
+    assert!(differs(b"", b"a"));
+    // the comparison stops at a NUL, as the C strings did
+    assert!(!differs(b"ab\0c", b"ab"));
+}
+
+#[test]
+fn resource_strings_are_the_table_s() {
+    let (id, text) = present(0);
+    assert_eq!(resource_string(id as i64), Some(text.as_bytes()));
+    // the id is cut to 16 bits, as GetString's (uint16_t) cast
+    assert_eq!(resource_string(id as i64 + 0x10000), resource_string(id as i64));
+    let missing = (0..=u16::MAX).find(|&i| ee_base::util::strings::resource_string(i).is_none()).unwrap();
+    assert_eq!(resource_string(missing as i64), None);
+}
+
+#[test]
+fn wide_strings_read_and_assign_in_place() {
+    let mut text = CallText::default();
+    assert!(text.bytes().is_empty());
+    text.assign_bytes(b"hello");
+    assert_eq!(text.bytes(), b"hello");
+    text.with_wide(|wide| {
+        wide.assign_bytes(b"bye\0rest");
+        assert_eq!(wide.char_count(), 3);
+    });
+    assert_eq!(text.bytes(), b"bye");
+}
+
+fn head<'a>(scope: &'a crate::sim_world::WorldScope, text: &str) -> FormCallHead<'a> {
+    let mut call = FormCallHead::new(scope);
+    call.text.assign_bytes(text.as_bytes());
+    call
+}
+
+#[test]
+fn call_text_is_copied_before_the_next_operation() {
+    let scope = crate::sim_world::WorldScope::read();
+    let mut h = head(&scope, "first");
+    let line = h.text.bytes().to_vec();
+    h.text.assign_bytes(b"second\0ignored");
+    assert_eq!(line, b"first");
+    assert_eq!(h.text.bytes(), b"second");
+}
+
+#[test]
+fn cursor_snapshot_preserves_the_previous_target() {
+    let token = ee_sim::world::WorldRead::unpublished_for(crate::sim_world::cell());
+    let mut read = EeScreensCursorRead::empty(&token);
+    let previous = read.target;
+    let target = Some(ee_sim::ids::UnitId::from_parts(1, 1));
+    read.target = target;
+    assert!(previous.is_none());
+    assert_eq!(read.target, target);
+}
+
+#[test]
+fn nested_form_actions_own_independent_buffers() {
+    let scope = crate::sim_world::WorldScope::read();
+    let mut outer = head(&scope, "first");
+    {
+        let scope = crate::sim_world::WorldScope::read();
+        let mut inner = head(&scope, "second");
+        let replacement = "abc".repeat(512);
+        inner.text.with_wide(|text| text.assign_bytes(replacement.as_bytes()));
+        assert_eq!(outer.text.bytes(), b"first");
+        assert_eq!(inner.text.bytes(), replacement.as_bytes());
+    }
+    outer.text.assign_bytes(b"new text");
+    assert_eq!(outer.text.bytes(), b"new text");
+}
+
+#[test]
+fn a_missing_string_keeps_the_held_text() {
+    let scope = crate::sim_world::WorldScope::read();
+    let mut h = head(&scope, "kept");
+    let missing = (0..=u16::MAX).find(|&i| ee_base::util::strings::resource_string(i).is_none()).unwrap();
+    hold_string(&mut h, missing.into());
+    assert_eq!(h.text.bytes(), b"kept");
+    let (id, text) = present(1);
+    hold_string(&mut h, id.into());
+    assert_eq!(h.text.bytes(), text.as_bytes());
+}
+
+#[test]
+fn the_controls_answer_nothing_without_a_form() {
+    let world = &mut ee_sim::World::new();
+    let scope = crate::sim_world::WorldScope::read();
+    let mut call = head(&scope, "");
+    let mut fake = crate::ui_host::game_cpp::Fake::default();
+    use crate::hud::main_form::FormHost;
+    use crate::input::mouse_modes::MouseHost;
+    let h = &mut crate::hud::main_form_calls::Host { c: &mut fake, rec: &mut call };
+    assert_eq!(h.label_number(1), 0);
+    assert!(!h.label_differs(1));
+    assert!(!h.has_message_text() && !h.has_message_portrait());
+    assert!(!h.mouse_captured() && !h.mode_captured());
+    assert!(!h.is_visible());
+    assert_eq!(h.base_copy_data(), 0);
+    h.redraw_controls();
+    assert!(!h.has_player(world));
+    assert!(fake.log.is_empty());
+}
+
+#[test]
+fn the_status_box_starts_with_no_assigned_attribute_slots() {
+    let fields = crate::hud::main_form_fields::EeScreensStatusBoxFields::default();
+    assert_eq!(fields.icons, [None; 14]);
+    assert_eq!((fields.armor_icon_count, fields.icon_count), (0, 0));
+    assert!(!fields.resource_shown);
+}
+
+#[test]
+fn replacing_a_group_preserves_only_in_flight_status_updates() {
+    use crate::hud::main_form_fields::EEUIFMGMainGroup;
+    let make_group = || Box::new(EEUIFMGMainGroup { fields: Default::default(), owner: 0, status: Default::default() });
+    let mut group = make_group();
+    let previous = std::sync::Arc::downgrade(&group.status);
+    let mut fill = BoxCallHead::default();
+    fill.o.mBox = group.status.clone();
+    fill.edit_fields(|fields| fields.icons[2] = Some(4));
+    let mut refresh = BoxCallHead::default();
+    refresh.o.mBox = group.status.clone();
+    drop(fill);
+    group = make_group();
+    assert_eq!(refresh.fields().icons[2], Some(4));
+    assert_eq!(group.status.lock().unwrap().icons[2], None);
+    drop(refresh);
+    assert!(previous.upgrade().is_none());
+}
+
+#[test]
+fn the_status_box_keeps_its_two_counts() {
+    use crate::hud::status_box::IconCount;
+    let mut call = BoxCallHead::default();
+    call.text.assign_bytes(b"x\0ignored");
+    assert_eq!(call.text.bytes(), b"x");
+    call.set_count(IconCount::All, 5);
+    call.set_count(IconCount::Armor, 7);
+    assert_eq!((call.count(IconCount::All), call.count(IconCount::Armor)), (5, 7));
+    assert_eq!((call.fields().icon_count, call.fields().armor_icon_count), (5, 7));
+}
+
+#[test]
+fn the_main_game_events_use_the_form_record() {
+    use crate::hud::main_form_fields::*;
+    let form = crate::ui_runtime::world_form::register_hud(
+        crate::ui_runtime::world_form::FormSpec { form_id: crate::iced_ui::FORM_MAIN_GAME, ..Default::default() },
+        crate::sim_world::cell(),
+        Default::default(),
+    );
+    let key = form.get();
+    with_fields(key, |fields| fields.mUIState = 6);
+    assert_eq!(ui_state(key), 6);
+    lock_cursor(key, true);
+    set_current_group(key, 3);
+    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((true, 3)));
+    lock_cursor(key, false);
+    assert_eq!(with_fields(key, |f| f.mIsCursorLocked), Some(false));
+    // no form: nothing is read or written
+    assert_eq!(ui_state(0), 0);
+    lock_cursor(0, true);
+    set_current_group(0, 9);
+    assert_eq!(with_fields(key, |f| (f.mIsCursorLocked, f.mCurrentGroup)), Some((false, 3)));
+    crate::ui_runtime::world_form::get(form).unwrap().unregister();
+    remove_objects(key);
+    assert_eq!(ui_state(key), 0);
+}

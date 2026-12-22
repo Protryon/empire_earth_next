@@ -63,6 +63,13 @@ impl Scale {
         let ns = virtual_ms as u128 * 1_000_000 * self.den as u128;
         (ns.div_ceil(self.num as u128) as u64).max(1)
     }
+
+    /// The real duration of a virtual duration (rounded up to a nanosecond, at least 1): for whole milliseconds,
+    /// [`Scale::real_nanoseconds`].
+    pub fn real_duration(&self, virtual_time: std::time::Duration) -> std::time::Duration {
+        let ns = virtual_time.as_nanos() * self.den as u128;
+        std::time::Duration::from_nanos((ns.div_ceil(self.num as u128) as u64).max(1))
+    }
 }
 
 /// A factor's numerator and denominator when valid: both nonzero, 1/1000 <= num/den <= MAX_FACTOR.
@@ -183,6 +190,10 @@ mod tests {
         assert_eq!(scale(32, 1).real_nanoseconds(1), 31_250);
         assert_eq!(scale(3, 1).real_nanoseconds(1), 333_334, "rounded up");
         assert_eq!(scale(4096, 1).real_nanoseconds(0), 1, "at least 1");
+        let ms = std::time::Duration::from_millis;
+        assert_eq!(scale(3, 1).real_duration(ms(1)).as_nanos(), 333_334, "rounded up");
+        assert_eq!(scale(32, 1).real_duration(ms(25)).as_nanos(), u128::from(scale(32, 1).real_nanoseconds(25)));
+        assert_eq!(s.real_duration(ms(3)), ms(2));
     }
 
     #[test]

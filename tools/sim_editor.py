@@ -15,7 +15,7 @@ The physics never runs and the UI thread's clock is pinned while a step runs, so
   python -I tools/sim_editor.py --exe build/game/EE-SIM.exe --data DIR --out FILE
 
 (The civilization builder's gate, --civbuilder, went with the builder's toolkit forms: they are model-backed,
-crates/ee_game/src/screens/civ_builder_model.rs, and its decisions are the Rust tests'.)
+crates/ee_game/src/civilization/civ_builder_model.rs, and its decisions are the Rust tests'.)
 """
 import argparse
 import difflib

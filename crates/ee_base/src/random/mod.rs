@@ -10,7 +10,7 @@ const INCREMENT: u32 = 0x269ec3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct URandom {
-    /// The current state, exposed for the plug-ins that carry the seed across the FFI seam.
+    /// The current state (saved games and the replay traces carry it).
     pub seed: u32,
 }
 
@@ -52,45 +52,35 @@ impl URandom {
 /// `UMFloatToLong`: `lrintf` in the default rounding mode (round half to even). Out-of-range values are the x86
 /// conversion's "indefinite" value on Windows, but these never occur in the generator's arithmetic.
 pub fn float_to_long(value: f32) -> i32 {
-    value.round_ties_even() as i32
+    crate::math::um::rint(value) as i32
 }
 
-/// The C++ `URandom` (`include/lle/URandom.h`, sizeof 16): the seed and the generator's own constants, which its
-/// `Generate` uses (always the constants above in the game; `operator=` copies them).
-#[repr(C)]
+/// The original `URandom`: the seed and the generator's own constants, which `generate` uses (always the constants
+/// above in the game; a copy copies them).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeURandom {
+pub struct LcgRandom {
     pub seed: u32,
     pub multiplier: u32,
     pub modulus: u32,
     pub increment: u32,
 }
 
-impl Default for EeURandom {
+impl Default for LcgRandom {
     fn default() -> Self {
         Self { seed: 1, multiplier: MULTIPLIER, modulus: MODULUS, increment: INCREMENT }
     }
 }
 
-impl EeURandom {
+impl LcgRandom {
     /// `NextInSeries`.
     pub fn next_in_series(&mut self) -> u32 {
         self.seed = self.multiplier.wrapping_mul(self.seed).wrapping_add(self.increment) % self.modulus;
         self.seed
     }
 
-    /// `URandom::Generate()`: the next value in [0, 1), divided in `double` by the generator's modulus; the trace hook
-    /// sees the generator after the draw.
+    /// `URandom::Generate()`: divide in double precision before rounding to float.
     pub fn generate(&mut self) -> f32 {
         self.next_in_series();
-        if HAS_TRACE_HOOK.load(Ordering::Acquire) {
-            // The trace can disable itself after its last draw or an I/O error.
-            // Copy the callback before invoking it so it can take the write lock.
-            let hook = *TRACE_HOOK.read().unwrap_or_else(|e| e.into_inner());
-            if let Some(trace) = hook {
-                trace(self);
-            }
-        }
         (f64::from(self.seed) / f64::from(self.modulus)) as f32
     }
 
@@ -98,7 +88,7 @@ impl EeURandom {
     pub fn generate_int(&mut self, min: i32, max: i32) -> i32 {
         let limit = max.wrapping_add(1);
         let value = self.generate() * limit.wrapping_sub(min) as f32 + min as f32;
-        let result = value.round_ties_even() as i32;
+        let result = crate::math::um::rint(value) as i32;
         if result == limit {
             max
         } else {
@@ -107,22 +97,42 @@ impl EeURandom {
     }
 }
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::RwLock;
+/// One game's gameplay stream. The World that owns it makes every draw and saves its seed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RandomStream {
+    generator: LcgRandom,
+}
 
-/// `gURandomTraceHook` (TEST ONLY, EESim.cpp's RNG trace): called after each `Generate` draw.
-pub type EeURandomTraceHook = Option<fn(random: &EeURandom)>;
+impl RandomStream {
+    pub fn seed(&self) -> u32 {
+        self.generator.seed
+    }
 
-/// The trace hook (null in the game; EE-SIM's --rng-trace sets it: sim_driver stdio.rs). Fast-pathed with an
-/// `AtomicBool` so normal draws never touch the lock.
-static HAS_TRACE_HOOK: AtomicBool = AtomicBool::new(false);
-static TRACE_HOOK: RwLock<EeURandomTraceHook> = RwLock::new(None);
+    /// Installs the raw word, zero included.
+    pub fn set_seed(&mut self, seed: u32) {
+        self.generator.seed = seed;
+    }
 
-/// Sets or clears the RNG trace hook (TEST ONLY).
-pub fn set_trace_hook(hook: EeURandomTraceHook) {
-    let mut current = TRACE_HOOK.write().unwrap_or_else(|e| e.into_inner());
-    *current = hook;
-    HAS_TRACE_HOOK.store(hook.is_some(), Ordering::Release);
+    pub fn generate(&mut self) -> f32 {
+        self.generator.generate()
+    }
+
+    pub fn generate_int(&mut self, min: i32, max: i32) -> i32 {
+        Self::integer_from_draw(self.generate(), min, max)
+    }
+
+    /// Convert a committed gameplay draw with the same signed wrapping
+    /// bounds and Windows rounding as [Self::generate_int].
+    pub fn integer_from_draw(draw: f32, min: i32, max: i32) -> i32 {
+        let limit = max.wrapping_add(1);
+        let value = draw * limit.wrapping_sub(min) as f32 + min as f32;
+        let result = crate::math::um::lrintf(value);
+        if result == limit {
+            max
+        } else {
+            result
+        }
+    }
 }
 
 #[cfg(test)]
@@ -213,43 +223,33 @@ mod tests {
     }
 
     #[test]
-    fn random_record_keeps_the_four_saved_words_in_order() {
-        use std::mem::{align_of, offset_of, size_of};
-        assert_eq!(size_of::<EeURandom>(), size_of::<[u32; 4]>());
-        assert_eq!(align_of::<EeURandom>(), align_of::<[u32; 4]>());
-        assert_eq!(offset_of!(EeURandom, seed), 0);
-        assert_eq!(offset_of!(EeURandom, multiplier), 4);
-        assert_eq!(offset_of!(EeURandom, modulus), 8);
-        assert_eq!(offset_of!(EeURandom, increment), 12);
+    fn session_seed_restore_preserves_both_draw_forms_including_zero() {
+        let mut stream = RandomStream::default();
+        let other = RandomStream::default();
+        let mut expected = LcgRandom { seed: 0, ..Default::default() };
+        stream.set_seed(0);
+        for _ in 0..200 {
+            assert_eq!(stream.generate().to_bits(), expected.generate().to_bits());
+            assert_eq!(stream.generate_int(-12, 15), expected.generate_int(-12, 15));
+        }
+        let saved = stream.seed();
+        let next = stream.generate();
+        stream.set_seed(saved);
+        assert_eq!(stream.generate().to_bits(), next.to_bits());
+        assert_eq!(other.seed(), 1);
     }
 
     #[test]
-    fn trace_can_disable_itself_after_observing_the_advanced_seed() {
-        use std::cell::Cell;
-        thread_local! {
-            static EXPECTED: Cell<usize> = const {Cell::new(0)};
-            static SEEN: Cell<Option<u32>> = const {Cell::new(None)};
-        }
-        fn trace(r: &EeURandom) {
-            if EXPECTED.get() == std::ptr::from_ref(r) as usize {
-                SEEN.set(Some(r.seed));
-                set_trace_hook(None);
-            }
-        }
-        let mut r = EeURandom { seed: 1, multiplier: MULTIPLIER, modulus: MODULUS, increment: INCREMENT };
-        EXPECTED.set(std::ptr::from_ref(&r) as usize);
-        set_trace_hook(Some(trace));
-        r.generate();
-        let first = r.seed;
-        r.generate();
-        set_trace_hook(None);
-        assert_ne!(r.seed, first);
-        assert_eq!(SEEN.get(), Some(first));
+    fn physics_integer_draw_uses_the_engine_conversion_at_the_signed_boundary() {
+        let mut stream = RandomStream::default();
+        // A value rounded to 2^31 wraps on the engine's lrintf path.
+        let near_limit = i32::MAX - 1;
+        assert_eq!(stream.generate_int(near_limit, near_limit), i32::MIN);
     }
 
     #[test]
     fn the_cpp_record_draws_the_same_series() {
-        let mut r = EeURandom { seed: 1, multiplier: MULTIPLIER, modulus: MODULUS, increment: INCREMENT };
+        let mut r = LcgRandom { seed: 1, multiplier: MULTIPLIER, modulus: MODULUS, increment: INCREMENT };
         let mut u = URandom::new(1);
         for _ in 0..100 {
             assert_eq!(r.generate().to_bits(), u.generate().to_bits());

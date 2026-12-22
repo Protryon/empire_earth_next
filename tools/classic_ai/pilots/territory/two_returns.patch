@@ -1,0 +1,41 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -880,10 +880,19 @@
+     if not rm or not rm.mine_orders or not memory.cp or memory.cp.epoch<2 or memory.t.deathmatch then return end
+     for _,id in ipairs(ids) do
+         local target=rm.mine_orders[id]
+-        if target then
+-            rm.pulled=rm.pulled or {}
+-            rm.pulled[target]=time
+-        end
++        local sent=rm.departure and rm.departure[id]
++        if target and sent and time-sent<60000 then
++            rm.strikes=rm.strikes or {}
++            local first=rm.strikes[target]
++            if not first or time-first>=180000 then
++                rm.strikes[target]=time
++            elseif sent>first and time-first>=5000 then
++                rm.pulled=rm.pulled or {}
++                rm.pulled[target]=time
++                rm.strikes[target]=time
++            end
++        end
++        if rm.departure then rm.departure[id]=nil end
+     end
+ end
+
+@@ -1134,6 +1143,14 @@
+     if MINERALS[res.kind] then
+         rm.mine_orders = rm.mine_orders or {}
+         rm.mine_orders[id] = res.id
++        if rm.departure and (sStep.time >= (rm.remove_departures or 0)) then
++            for worker,departed in pairs(rm.departure) do
++                if sStep.time-departed>=60000 then rm.departure[worker]=nil end
++            end
++            rm.remove_departures=sStep.time+60000
++        end
++        rm.departure=rm.departure or {}
++        rm.departure[id]=sStep.time
+     end
+     return true
+ end

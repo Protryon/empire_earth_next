@@ -79,14 +79,14 @@ fn fancy_upsampling_weights() {
 
 #[test]
 fn not_a_jpeg_fails_and_empty_fails() {
-    assert_eq!(attributes(&mut SliceInput { data: b"not a jpg", pos: 0 }).err(), Some(Stop::Fail));
+    assert_eq!(attributes(&mut SliceInput { data: b"not a jpg", pos: 0 }).err(), Some(JpegError::Malformed));
     // an empty file is libjpeg's JERR_INPUT_EMPTY (the source's start of file)
-    assert_eq!(decode(&mut SliceInput { data: b"", pos: 0 }).err(), Some(Stop::Fail));
+    assert_eq!(decode(&mut SliceInput { data: b"", pos: 0 }).err(), Some(JpegError::Malformed));
     // a lone SOI: the fake end of image, then no image
-    assert_eq!(decode(&mut SliceInput { data: &[0xff, 0xd8], pos: 0 }).err(), Some(Stop::Fail));
-    // an APP segment longer than the file: the reader's skip status is thrown
+    assert_eq!(decode(&mut SliceInput { data: &[0xff, 0xd8], pos: 0 }).err(), Some(JpegError::Malformed));
+    // an APP segment longer than the file: a skip past the end
     let b = [0xff, 0xd8, 0xff, 0xe3, 0x7f, 0xf0, 1, 2, 3];
-    assert_eq!(attributes(&mut SliceInput { data: &b, pos: 0 }).err(), Some(Stop::Throw(1)));
+    assert_eq!(attributes(&mut SliceInput { data: &b, pos: 0 }).err(), Some(JpegError::PastEnd));
 }
 
 #[test]
@@ -135,4 +135,31 @@ fn restarts_resync_as_libjpeg_does() {
         d.restart().unwrap();
         assert_eq!((d.unread_marker, d.next_restart_num), (left, (desired + 1) & 7), "marker {found:x}");
     }
+}
+
+/// A baseline file of one flat component, `w` x `h` as its header says, whose data ends after the scan's header.
+fn header_only(w: u16, h: u16, comps: u8) -> Vec<u8> {
+    let mut b = vec![0xff, 0xd8, 0xff, 0xdb, 0, 67, 0];
+    b.extend([1; 64]);
+    b.extend([0xff, 0xc0, 0, 8 + 3 * comps, 8]);
+    b.extend(h.to_be_bytes());
+    b.extend(w.to_be_bytes());
+    b.push(comps);
+    (1..=comps).for_each(|id| b.extend([id, 0x11, 0]));
+    for class in [0x00, 0x10] {
+        b.extend([0xff, 0xc4, 0, 20, class, 1]);
+        b.extend([0; 16]); // one code of length 1, for the symbol 0
+    }
+    b.extend([0xff, 0xda, 0, 6 + 2 * comps, comps]);
+    (1..=comps).for_each(|id| b.extend([id, 0]));
+    b.extend([0, 63, 0]);
+    b
+}
+
+#[test]
+fn a_huge_claimed_size_is_refused_before_it_is_allocated() {
+    let flat = decode(&mut SliceInput { data: &header_only(9, 9, 1), pos: 0 }).unwrap();
+    assert_eq!((flat.width, flat.height, flat.rows.len()), (9, 9, 81));
+    let huge = header_only(65500, 65500, 3);
+    assert_eq!(decode(&mut SliceInput { data: &huge, pos: 0 }).err(), Some(JpegError::TooLarge));
 }

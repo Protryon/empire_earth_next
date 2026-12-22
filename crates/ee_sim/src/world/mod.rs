@@ -6,26 +6,29 @@
 //! `TileView`, `WorldView`), each bound to a [`WorldRead`] token. [`check`] is the TEST ONLY VWCK digest the C++
 //! compares with its own every tick.
 
+pub mod appended;
 pub mod camera_targets;
 pub mod check;
 /// The C++ classes the game core's records point to (opaque).
-pub mod cxx;
 /// cbindgen:ignore
+pub mod effect_store;
 pub mod effects;
 pub mod environment;
 /// cbindgen:ignore
-pub mod farm_orders;
 pub mod game_hooks;
 pub mod game_log;
 pub mod goal;
 pub mod graphic_effects;
 pub mod group;
+pub(crate) mod handle_map;
 pub mod heads;
 pub mod map;
 pub mod map_fields;
+pub mod outputs;
 pub mod player;
 pub mod player_fields;
 pub mod preload;
+pub mod random;
 pub mod restore;
 pub mod state;
 pub mod stats_fields;
@@ -43,7 +46,7 @@ pub(crate) mod view_tests;
 
 pub use goal::{Goal, GoalKind, Goals};
 pub use group::{Group, GroupKind, Groups};
-pub use map::{Map, MapRenderSlot, Tile};
+pub use map::{Map, Tile};
 pub use player::{ComputerPlayer, Player};
 pub use state::World;
 pub use tech_view::{NodeView, TechTreeView};
@@ -51,5 +54,6 @@ pub use unit::{Unit, UnitEntry, UnitLife, UnitPhysicalModel, Units};
 pub use unit_class::{UnitClass, UnitClassTable};
 pub use unit_class_upgrade::UnitClassUpgrade;
 pub use view::{
-    ClassView, GroupView, MapView, PlayerView, Record, StatsView, TileView, UnitView, WorldRead, WorldView,
+    ArenaView, ClassView, GroupView, MapView, PlayerView, Record, RecordRead, StatsView, TileView, UnitView, WorldRead,
+    WorldView,
 };

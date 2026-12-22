@@ -1,0 +1,111 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -9,7 +9,7 @@
+
+ local MILITIA_RANGE, MILITIA_TOWER_RANGE, DEFEND_RANGE = 10, 12, 30
+ local ODDS_K = 1500
+-local MILITIA_MS = 4000
++local MILITIA_MS, RELIEF_MS = 4000, 90000
+ -- Give evacuees two full decision intervals to withdraw. In the third,
+ -- only recall them if the defenders have a decisive advantage.
+ local HOLD_MS, RECALL_MS, RECALL_K = 2 * MILITIA_MS, 3 * MILITIA_MS, 2250
+@@ -252,7 +252,17 @@
+             mi.fight[s.id] = time + 20000
+         end
+     elseif full_strength < required then
+-        if not remote and #citizens > 0 then cover_retreat(mi, time, soldiers, raiders, x, y) end
++        if not remote and #citizens > 0 then
++            -- From Bronze on, let idle buildings replace the rearguard
++            -- during a mass evacuation. Repeated hits must not extend the
++            -- window or let a handful of workers spend the next advance.
++            if army_only and memory.spears and memory.cp.epoch >= 3 and #citizens > DEFENDERS
++                    and #raiders > DEFENDERS and #raiders > #soldiers
++                    and (not mi.guard_until or time - mi.guard_until >= RELIEF_MS) then
++                mi.guard_until = time + RECALL_MS
++            end
++            cover_retreat(mi, time, soldiers, raiders, x, y)
++        end
+         local hx, hy
+         local tx, ty = memory.town_x, memory.town_y
+         if shelter(memory, tower, victim, raiders) then
+@@ -335,6 +345,11 @@
+     if u.category ~= "soldier" then return false end
+     local kind = R.class_of(u.type).ai_kind
+     return kind == 0x14 or kind == 0x10
++end
++
++function M.mobile_defender(k)
++    return k and k.domain == "land" and k.category == "soldier" and (k.speed or 0) > 0
++        and (k.attack or 0) > 0 and not siege_weapon(k) and not k.converts and not k.medic
+ end
+
+ -- dbfamily.csv rows for mounted archers, lancers, cuirassiers and
+@@ -378,9 +393,8 @@
+     for _, c in ipairs(view.costs or {}) do
+         if c.military and not c.building then
+             local k, tech = ai.class(c.type), U.class_tech(view, c.type)
+-            if k and k.domain == "land" and k.category == "soldier" and (k.speed or 0) > 0 and (k.attack or 0) > 0
+-                and (not ranged or (k.range or 0) >= RANGED_REACH)
+-                and not siege_weapon(k) and not k.converts and not k.medic and tech and tech.producible and not tech.obsolete
++            if M.mobile_defender(k) and (not ranged or (k.range or 0) >= RANGED_REACH)
++                and tech and tech.producible and not tech.obsolete
+                 and ai.can_hurt(c.type, target.type) and U.can_afford(view, memory, U.cost(c.type), 1, c.type) then
+                 local rank = MOUNTED[k.family] and 3 or k.ai_kind == SWORD_LINE and 2 or 1
+                 local score = k.attack * k.speed
+@@ -400,7 +414,7 @@
+     local count = not ranged and U.can_afford(view, memory, U.cost(best), 2, best) and 2 or 1
+     local code, _, n = ai.train(producer, best, count)
+     if code == "ok" and (n or 0) > 0 then
+-        memory[timer] = view.time + 90000
++        memory[timer] = view.time + RELIEF_MS
+         print(string.format("classic_lua siege.relief type=%s sent=%d", best, n))
+     end
+ end
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -311,6 +311,27 @@
+     end
+     local e = ai.epoch(memory.rs.pending)
+     return share, e ~= nil and e.cost or nil
++end
++
++-- During a home evacuation, an idle producer can train one land
++-- defender from the reserve. Check the live price after other orders
++-- in this update, since the view still shows the starting stock.
++local function immediate_defender(view, memory, class, n)
++    local mi = memory.militia
++    if not mi or view.time >= (mi.guard_until or 0) or n ~= 1 or not class
++            or not require("classic_lua.militia").mobile_defender(R.class_of(class)) then
++        return false
++    end
++    for _, u in ipairs(M.producers(view, class, true)) do
++        if u.queue == 0 then
++            local tech = M.class_tech(view, class)
++            local current = tech and ai.techs{id=tech.id}[1]
++            if not current or not current.affordable then return false end
++            print(string.format("classic_lua guard.reserve type=%s", class))
++            return true
++        end
++    end
++    return false
+ end
+
+ local ISLAND_FOOD = {s02_fishing_boat_stone = true, s04_fishing_boat_bronze = true, s11_fishing_boat_modern = true,
+@@ -400,7 +421,7 @@
+         local c = (cost[r] or 0) * n
+         local keep = (reserved[r] or 0) * share // 1000
+         if c > 0 and keep > 0 and view.stock[r] - c < keep then
+-            return false
++            return immediate_defender(view, memory, class, n)
+         end
+     end
+     return true
+@@ -573,6 +594,8 @@
+             break
+         end
+         made = made + 1
++        -- A second request can share this producer in the same step.
++        if memory.militia and view.time < (memory.militia.guard_until or 0) then R.touch(units[j].id) end
+         j = j + 1
+         if j > #units then
+             j = 1

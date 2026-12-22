@@ -1,0 +1,31 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -861,6 +861,28 @@
+
+ local function assign_idle_gatherers(view, memory, idle)
+     local rm = R.state(memory)
++    if #idle > IDLE_A_PASS and view.epoch >= 2 and not memory.t.deathmatch and rm.danger and #rm.danger > 0 then
++        local clear = {}
++        for k, u in ipairs(idle) do
++            local inside = false
++            for _, z in ipairs(rm.danger) do
++                if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or 64) then
++                    inside = true
++                    break
++                end
++            end
++            if not inside then
++                clear[#clear + 1] = u
++                if #clear == IDLE_A_PASS then
++                    if k > #clear then
++                        print(string.format("classic_lua recall.idle ready=%d exposed=%d", #clear, k - #clear))
++                        idle = clear
++                    end
++                    break
++                end
++            end
++        end
++    end
+     for k, u in ipairs(idle) do
+         if k > IDLE_A_PASS then
+             break

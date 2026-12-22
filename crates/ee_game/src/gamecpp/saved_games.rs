@@ -4,22 +4,20 @@
 
 use std::ffi::CStr;
 
-use ee_base::fs::spec::{EeFsSpec, TempSpec};
-use ee_base::time::{ee_time_get, EeTimeOfDay};
+use ee_base::fs::spec::{FileSpec, TempSpec};
+use ee_base::time::{current_time, TimeOfDay};
 use ee_base::ustring::startup_path;
 
-use super::P;
-
 /// The log's first line (the C++'s `%02ld/%02ld/%02ld, %02ld:%02ld.%02ld`, the month counted from 1).
-pub fn saved_games_log_start(t: &EeTimeOfDay) -> String {
+pub fn saved_games_log_start(t: &TimeOfDay) -> String {
     format!(
         "Saved game conversion started on {:02}/{:02}/{:02}, {:02}:{:02}.{:02}\n",
-        t.mMonth + 1,
-        t.mDay,
-        t.mYear,
-        t.mHour,
-        t.mMinute,
-        t.mSecond
+        t.month + 1,
+        t.day,
+        t.year,
+        t.hour,
+        t.minute,
+        t.second
     )
 }
 
@@ -39,35 +37,41 @@ pub fn saved_games_verdict(status: i64) -> &'static str {
 
 /// A line of the conversion log, flushed at once (`fputs` then `fflush`): a conversion that crashes the game keeps the
 /// lines naming the file it was on.
-fn puts(log: &EeFsSpec, text: &[u8]) {
-    let fp = log.stream as P;
-    if fp != 0 {
+fn puts(log: &mut FileSpec, text: &[u8]) {
+    if log.has_stream() {
         let bytes: Vec<u8> = text.iter().copied().filter(|&b| b != 0).collect();
-        super::fwrite_bytes(fp, &bytes);
-        super::fflush_stream(fp);
+        log.write_stream(&bytes);
+        log.flush_stream();
     }
 }
 
 /// EEConvertGameFile: loads one saved game or scenario from a directory and saves it again under a new name; the
 /// first error.
-fn convert(directory: &[u8], file: &[u8], new_file: &[u8]) -> i64 {
+fn convert(
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    directory: &[u8],
+    file: &[u8],
+    new_file: &[u8],
+    sim_world: &mut ee_sim::World,
+) -> i64 {
     // EELoadSavedGameFile(file, true, false, directory, 0)
-    let result = super::persist_save::ee_gamecpp_ps_load_from_directory(file, true, false, directory, false) as i64;
+    let result = super::persist_save::load_from_directory(file, true, false, directory, false, sim_world, owner) as i64;
     if result != 0 {
         return result;
     }
-    super::camera_io::set_changed();
-    super::camera_io::update(1.0);
+    super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera).set_changed();
+    super::camera_host::update(owner, session, 1., sim_world);
     // SaveGame(new_file, TMGetTime(), false, directory)
-    super::persist_save::ee_gamecpp_ps_save_game(new_file, ee_time_get() as u32, false, directory) as i64
+    super::persist_save::save_game(owner, new_file, current_time() as u32, false, directory, sim_world) as i64
 }
 
 /// Finish enumeration before a conversion creates or deletes files in this folder.
-fn matching_names(search: &mut EeFsSpec, pattern: &CStr) -> Vec<Vec<u8>> {
+fn matching_names(search: &mut FileSpec, pattern: &CStr) -> Vec<Vec<u8>> {
     let mut file = TempSpec::startup();
     let mut names = Vec::new();
-    let mut status = search.first_file(pattern, &mut file.0, startup_path(false), startup_path(true));
-    while status == 0 {
+    let mut status = search.first_file(pattern, &mut file.0, &startup_path(false), &startup_path(true));
+    while status == Ok(()) {
         let name = file.0.file.bytes();
         if saved_games_wanted(name) {
             names.push(name.to_vec());
@@ -79,7 +83,14 @@ fn matching_names(search: &mut EeFsSpec, pattern: &CStr) -> Vec<Vec<u8>> {
 
 /// One folder's pass: the files matching `pattern` not made by an earlier pass, each converted and its original
 /// deleted when that succeeded.
-fn folder(log: &EeFsSpec, directory: &[u8], pattern: &CStr) {
+fn folder(
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    log: &mut FileSpec,
+    directory: &[u8],
+    pattern: &CStr,
+    sim_world: &mut ee_sim::World,
+) {
     let mut search = TempSpec::startup();
     search.0.directory.append_bytes(directory);
     for name in matching_names(&mut search.0, pattern) {
@@ -89,35 +100,41 @@ fn folder(log: &EeFsSpec, directory: &[u8], pattern: &CStr) {
         puts(log, &line);
         let mut updated = b"UPDATED ".to_vec();
         updated.extend_from_slice(&name);
-        let status = convert(directory, &name, &updated);
+        let status = convert(owner, session, directory, &name, &updated, sim_world);
         puts(log, saved_games_verdict(status).as_bytes());
         if status == 0 {
             let mut original = TempSpec::startup();
             original.0.directory.append_bytes(directory);
             original.0.file.assign_bytes(&name);
-            original.0.basic_delete();
+            let _ = original.0.basic_delete();
         }
     }
 }
 
 /// EEUpdateSavedGames: under the world's write lock, with the plane models made and a local server started.
-pub fn ee_gamecpp_update_saved_games() {
+pub fn ee_gamecpp_update_saved_games(
+    owner: &'static crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    sim_world: &mut ee_sim::World,
+) {
     super::world_write_lock(true);
-    super::startup::create_plane_models();
+    super::startup::create_plane_models(&owner.graphics());
     super::comm_delete(false);
-    super::entry_new_server();
-    ee_net::net::ffi_server::ee_net_sv_start_threads(super::net::global().server);
+    super::entry_new_server(owner);
+    if let Some(s) = super::net::global().server {
+        s.start_threads().ok();
+    }
     let time = super::time_of_day();
     let mut log = TempSpec::startup();
     log.0.file.assign_bytes(b"saved game conversion.log");
-    log.0.basic_delete();
-    log.0.create();
-    if log.0.fopen(c"w") == 0 {
-        puts(&log.0, saved_games_log_start(&time).as_bytes());
-        folder(&log.0, b"Data\\Saved Games\\", c"*.ees");
-        folder(&log.0, b"Data\\Scenarios\\", c"*.scn");
-        puts(&log.0, b"Conversion completed!\n");
-        log.0.close();
+    let _ = log.0.basic_delete();
+    let _ = log.0.create();
+    if log.0.fopen(c"w") == Ok(()) {
+        puts(&mut log.0, saved_games_log_start(&time).as_bytes());
+        folder(owner, session, &mut log.0, b"Data\\Saved Games\\", c"*.ees", sim_world);
+        folder(owner, session, &mut log.0, b"Data\\Scenarios\\", c"*.scn", sim_world);
+        puts(&mut log.0, b"Conversion completed!\n");
+        let _ = log.0.close();
     }
     super::world_write_lock(false);
 }
@@ -128,7 +145,7 @@ mod tests {
 
     #[test]
     fn the_log_line_counts_months_from_one_and_pads_to_two() {
-        let t = EeTimeOfDay { mMonth: 0, mDay: 5, mYear: 2026, mHour: 9, mMinute: 3, mSecond: 7 };
+        let t = TimeOfDay { month: 0, day: 5, year: 2026, hour: 9, minute: 3, second: 7 };
         assert_eq!(saved_games_log_start(&t), "Saved game conversion started on 01/05/2026, 09:03.07\n");
     }
 
@@ -168,10 +185,10 @@ mod tests {
         directory.push(std::path::MAIN_SEPARATOR as u8);
         spec.0.directory.assign_bytes(&directory);
         spec.0.file.assign_bytes(b"conversion.log");
-        assert_eq!(spec.0.fopen(c"wb"), 0);
-        puts(&spec.0, b"Beginning conversion of file a\0b.ees\n");
+        assert_eq!(spec.0.fopen(c"wb"), Ok(()));
+        puts(&mut spec.0, b"Beginning conversion of file a\0b.ees\n");
         let on_disk = std::fs::read(dir.join("conversion.log")).unwrap();
-        spec.0.close();
+        let _ = spec.0.close();
         let _ = std::fs::remove_dir_all(&dir);
         assert_eq!(on_disk, b"Beginning conversion of file ab.ees\n");
     }

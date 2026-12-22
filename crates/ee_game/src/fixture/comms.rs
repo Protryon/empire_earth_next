@@ -59,6 +59,7 @@ impl Default for EETestCommsMirror {
 }
 
 /// The mirror the probe reads (exported unmangled only under `test_profile`).
+#[cfg_attr(feature = "test_profile", expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(feature = "test_profile", no_mangle)]
 pub static gEETestComms: EETestCommsMirror = EETestCommsMirror::new();
 
@@ -81,17 +82,18 @@ pub fn fill(m: &mut EETestComms, fields: Option<[u32; 4]>) {
 /// actions and events replace the communications object under that lock (EEAJoinOrHostAGame's delete and new when a
 /// game is set up), and a read between the delete and the new (the legacy tour's crash here) used a freed object.
 /// When the lock is busy the mirror keeps its last values until the next present.
+#[cfg_attr(feature = "test_profile", expect(unsafe_code, reason = "legacy harness symbol"))]
 #[cfg_attr(feature = "test_profile", no_mangle)]
 pub extern "C" fn EETestCommsRefresh() {
     #[cfg(not(test))]
     {
         use ee_net::net::ffi_comms::EeNetCommsField as F;
-        if crate::screens::ui_objects::manager().is_none() {
+        if crate::ui_runtime::ui_objects::manager().is_none() {
             return;
         }
         let Some(_frame) = crate::frame::FrameGuard::try_hold() else { return };
         let net = crate::gamecpp::net::global();
-        let fields = (net.comms != 0).then(|| {
+        let fields = net.comms.is_some().then(|| {
             let get = |f| net.get(f);
             [get(F::LastTickReceived), get(F::CtsProcessed), get(F::IsGamePaused), get(F::IsMultiplayerSession)]
         });

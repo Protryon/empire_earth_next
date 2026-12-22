@@ -1,0 +1,27 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1276,4 +1276,24 @@
+     if view.time >= rm.next_wanted then
+         update_wanted(view, memory)
++        -- Shift a few slots from ample stores to the largest immediate shortfall.
++        if view.epoch >= 2 and view.epoch <= 13 and view.citizens >= 40 then
++            local tiers = demand(view, memory)
++            local need, spare, gap, stock = nil, nil, 0, 600
++            for _, r in ipairs(RES) do
++                local short = tiers[1][r] + tiers[2][r] - view.stock[r]
++                if short > gap and view.stock[r] < 200 and #rm.lists[r] > 0 then
++                    need, gap = r, short
++                end
++                if view.stock[r] > stock and short < 0 and rm.wanted[r] >= 8 then
++                    spare, stock = r, view.stock[r]
++                end
++            end
++            if need and spare then
++                local n = math.min(4, (gap + 49) // 50)
++                rm.wanted[need] = rm.wanted[need] + n
++                rm.wanted[spare] = rm.wanted[spare] - n
++                print(string.format("classic_lua trial.shortage from=%s to=%s n=%d", spare, need, n))
++            end
++        end
+         rm.next_wanted = view.time + 5000
+     end

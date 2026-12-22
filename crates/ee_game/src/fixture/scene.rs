@@ -43,12 +43,6 @@ pub fn holds(ticks_done: u64) -> bool {
     ticks_done >= HALT_AT.load(Ordering::SeqCst)
 }
 
-/// Whether the live game's physics is held (its own tick count read here).
-#[cfg(not(test))]
-pub fn physics_held() -> bool {
-    HALT_AT.load(Ordering::SeqCst) != u64::MAX && crate::physics::ticks_done().is_some_and(holds)
-}
-
 /// `commhold`: the server's physics tick the communications ticks stop at (`u64::MAX`: none).
 static COMM_HOLD_AT: AtomicU64 = AtomicU64::new(u64::MAX);
 /// The server's physics tick at its last communications tick under a hold (`u64::MAX`: none seen).
@@ -155,20 +149,13 @@ pub fn freeze(ms: Option<u32>) {
 /// frames' times since the game began), and the water's animation runs again from time 0 and frame 0 (its last
 /// step time is shared by every mesh the process made: the menu's, an earlier game's), so its frame is the frozen
 /// time's own.
-pub fn pin_render_clock() {
+pub fn pin_render_clock(restart_frame_clocks: impl FnOnce(u32)) {
     let ms = FROZEN_MS.load(Ordering::SeqCst);
-    ee_base::time::ee_time_pin(ms);
+    ee_base::time::pin_time(u32::try_from(ms).ok());
     if ms >= 0 && RESTART.swap(false, Ordering::SeqCst) {
         restart_frame_clocks(ms as u32);
     }
 }
-
-#[cfg(not(test))]
-fn restart_frame_clocks(now: u32) {
-    crate::gamecpp::render_object::restart_frame_clocks(now);
-}
-#[cfg(test)]
-fn restart_frame_clocks(_: u32) {}
 
 /// The camera updates a `camera` command runs: the halted simulation runs none (the camera's update is the tick's),
 /// and a zoom or a move eases in over several.
@@ -178,19 +165,21 @@ const CAMERA_UPDATES: u32 = 100;
 /// `camera`: the camera's focus at once at world point (x, y), following the terrain, and the camera's updates run
 /// until it has settled there (and at the zoom set before).
 #[cfg(not(test))]
-pub fn camera(x: f32, y: f32) {
-    let _ = super::host::with_read_lock(|_| {
+pub fn camera(x: f32, y: f32, sim_world: &mut ee_sim::World) {
+    let Some(ui) = crate::ui_runtime::ui_objects::ui() else { return };
+    if super::host::world_ready() {
         let point = ee_base::math::types::Ge3DPoint { x, y, z: 0.0 };
-        crate::gamecpp::camera_io::set_location(&point, true, true);
+        crate::gamecpp::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.owner.camera)
+            .set_location(point, true, true, sim_world);
         for _ in 0..CAMERA_UPDATES {
-            crate::gamecpp::camera_io::update(1.0);
+            crate::gamecpp::camera_host::update(ui.owner, &ui.session, 1.0, sim_world);
         }
-    });
+    }
 }
 
 /// (tests: no camera)
 #[cfg(test)]
-pub fn camera(_x: f32, _y: f32) {}
+pub fn camera(_x: f32, _y: f32, _sim_world: &mut ee_sim::World) {}
 
 #[cfg(test)]
 mod tests {
@@ -243,12 +232,12 @@ mod tests {
     #[test]
     fn a_frozen_clock_reads_the_pinned_time_on_this_thread_only() {
         freeze(Some(123_456));
-        pin_render_clock();
-        assert_eq!(ee_base::time::ee_time_get(), 123_456);
-        let other = std::thread::spawn(ee_base::time::ee_time_get).join().unwrap();
+        pin_render_clock(|_| {});
+        assert_eq!(ee_base::time::current_time(), 123_456);
+        let other = std::thread::spawn(ee_base::time::current_time).join().unwrap();
         assert_ne!(other, 123_456);
         freeze(None);
-        pin_render_clock();
-        assert_ne!(ee_base::time::ee_time_get(), 123_456);
+        pin_render_clock(|_| {});
+        assert_ne!(ee_base::time::current_time(), 123_456);
     }
 }

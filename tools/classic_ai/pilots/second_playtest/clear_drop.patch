@@ -1,0 +1,55 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -66,4 +66,35 @@
+     end
+     return true
++end
++
++-- A rearguard can engage four enemies at most. For a larger force
++-- prefer a clear drop site on the workers' side of the attack.
++local function retreat_drop(memory, x, y, citizens, raiders, guarded)
++    local cx, cy, dx, dy = 0, 0, 0, 0
++    local n = #citizens
++    local choose_side = guarded and n > 0 and #raiders > DEFENDERS
++    if choose_side then
++        for _, c in ipairs(citizens) do cx, cy = cx + c.x, cy + c.y end
++        local rx, ry = 0, 0
++        for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++        dx, dy = cx * #raiders - rx * n, cy * #raiders - ry * n
++    end
++    local refuge, fallback
++    local far, safe = MILITIA_RANGE * MILITIA_RANGE, MILITIA_RANGE * MILITIA_RANGE
++    for _, d in ipairs(R.drops(false)) do
++        local dd = R.d2(d.x, d.y, x, y)
++        if d.built and dd > far then fallback, far = d, dd end
++        if choose_side and d.built and dd > safe
++                and (d.x * n - cx) * dx + (d.y * n - cy) * dy >= 0
++                and not R.danger_at(memory, d.x, d.y) and ai.reach(x, y, d.x, d.y)
++                and #ai.seen{enemy=true, armed=true, near={d.x, d.y, MILITIA_RANGE}} == 0 then
++            refuge, safe = d, dd
++        end
++    end
++    if refuge and refuge ~= fallback then
++        print(string.format("classic_lua militia.refuge from=%d,%d to=%d,%d raiders=%d",
++            x, y, refuge.x, refuge.y, #raiders))
++    end
++    return refuge or fallback
+ end
+
+@@ -261,14 +292,6 @@
+             hx, hy = tx, ty
+         else
+-            local far
+-            for _, d in ipairs(R.drops(false)) do
+-                local dd = R.d2(d.x, d.y, x, y)
+-                if d.built and (far == nil or dd > far) then
+-                    far, hx, hy = dd, d.x, d.y
+-                end
+-            end
+-            if far == nil or far <= MILITIA_RANGE * MILITIA_RANGE then
+-                hx = nil
+-            end
++            local drop = retreat_drop(memory, x, y, citizens, raiders, army_only)
++            if drop then hx, hy = drop.x, drop.y end
+         end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,

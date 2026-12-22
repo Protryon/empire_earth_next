@@ -1,0 +1,43 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -44,7 +44,13 @@
+     for _, id in ipairs(ids) do
+         mi.retreat[id] = time
+     end
+-    ai.move(ids, x, y, {forced = true})
++    local code, _, count = ai.move(ids, x, y, {forced = true})
++    if memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch then
++        mi.refuge = mi.refuge or {}
++        for _, id in ipairs(ids) do
++            mi.refuge[id] = code == "ok" and count == #ids and {x = x, y = y} or nil
++        end
++    end
+ end
+
+ -- The economy still avoids new jobs within ten tiles. A smaller recall
+@@ -196,6 +202,7 @@
+         for _, id in ipairs(ai.keys(mi.retreat)) do
+             if time - mi.retreat[id] >= RECALL_MS then
+                 mi.retreat[id] = nil
++                if mi.refuge then mi.refuge[id] = nil end
+             end
+         end
+     end
+@@ -311,6 +318,7 @@
+             nhp, nat = nhp + (c.hp or 0), nat + (c.attack or 0)
+             if mi.retreat ~= nil then
+                 mi.retreat[c.id] = nil
++                if mi.refuge then mi.refuge[c.id] = nil end
+             end
+             mobilized[#mobilized + 1] = c.id
+         end
+@@ -397,7 +405,8 @@
+                     moving = moving + 1
+                     if c.tx == hx and c.ty == hy then same = same + 1 end
+                     if R.d2(c.tx, c.ty, hx, hy) <= 4 then close = close + 1 end
+-                    repeat_move = c.tx == hx and c.ty == hy
++                    local last = mi.refuge and mi.refuge[c.id]
++                    repeat_move = last and last.x == hx and last.y == hy
+                 end
+                 if not repeat_move then fresh[#fresh + 1] = c end
+             end

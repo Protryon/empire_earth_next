@@ -5,7 +5,7 @@ use super::obj_fields::{GhostEdit, GhostObj};
 /// Class data copied before running media or placement operations.
 #[derive(Default, Clone, Copy, Debug)]
 pub struct Class {
-    pub handle: u64,
+    pub handle: Option<crate::ids::UnitClassHandle>,
     pub kind: i64,
     pub category: i64,
     pub size: i64,
@@ -40,13 +40,41 @@ pub struct Wall {
     pub marked_direction: Option<i64>,
 }
 
+/// The three preview slots and the first wall on the cursor tile must
+/// agree with the direction used by the recorded gate geometry query.
+pub struct GateSite {
+    pub ghosts: [u64; 3],
+    pub marked: Option<i64>,
+    pub points: Vec<[i32; 2]>,
+}
+
 /// Operations that can reenter gameplay take copied values. Ghost edits
 /// operate only on the checked record and must not reenter the simulation.
 pub trait GhostHost {
+    type Records: GhostRecords;
+    fn read_ghosts<R>(&self, read: impl FnOnce(&Self::Records) -> R, sim_world: &crate::World) -> R;
+    fn edit_ghosts<R>(&mut self, edit: impl FnOnce(&mut Self::Records) -> R, sim_world: &mut crate::World) -> R;
     type Guard;
     fn lock(&self) -> Self::Guard;
     fn changed(&mut self, on: bool);
-    /// Total length and the next N handles from the same list observation.
+    fn clear(&mut self, sim_world: &mut crate::World);
+    fn create(&mut self, class: Class, player: u64, no_media: bool, sim_world: &mut crate::World) -> u64;
+    fn wall_piece(&mut self, index: i32) -> (usize, bool);
+    fn can_place(&mut self, p: Placement, at: [f32; 3], x: i32, y: i32, sim_world: &crate::World) -> bool;
+    fn space_site_open(&self, p: Placement, sim_world: &crate::World) -> bool;
+    fn space_yaw(&self, tile: [i32; 2], sim_world: &crate::World) -> f32;
+    fn facing(&self, tile: [i32; 2], airport: bool, sim_world: &crate::World) -> usize;
+    fn in_view(&self) -> bool;
+    fn ground(&mut self, sim_world: &crate::World) -> (bool, [f32; 3]);
+    fn pick(&self, sim_world: &mut crate::World) -> u64;
+    fn release(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn cursor_tile(&self, sim_world: &crate::World) -> [i32; 2];
+}
+
+/// A placement operation may borrow the live list, class table and terrain
+/// together. Only GhostHost operations may invoke services outside that borrow.
+pub trait GhostRecords {
+    fn farm_slot(&self, tile: [i32; 2], direction: i32) -> [i32; 2];
     fn parts<const N: usize>(&self, i: usize) -> (usize, [u64; N]);
     fn count(&self) -> usize {
         self.parts::<0>(0).0
@@ -54,8 +82,6 @@ pub trait GhostHost {
     fn at(&self, i: usize) -> u64 {
         self.parts::<1>(i).1[0]
     }
-    fn clear(&mut self);
-    fn create(&mut self, class: Class, player: u64, no_media: bool) -> u64;
     fn add(&mut self, g: u64) {
         self.edit(GhostEdit::Publish(g), |_| ());
     }
@@ -63,10 +89,9 @@ pub trait GhostHost {
     fn class(&self, index: i64) -> Class {
         self.classes([index])[0]
     }
-    fn gate_class(&self, handle: u64) -> Class;
+    fn gate_class(&self, handle: Option<crate::ids::UnitClassHandle>) -> Class;
     fn wall_class(&self, player: u64, tech: i64) -> Class;
     fn farm_type(&self, player: u64) -> i64;
-    fn wall_piece(&mut self, index: i32) -> (usize, bool);
     fn orient_wall(&mut self, g: u64, corner: i32);
     fn animate(&mut self, g: u64, index: i32);
     fn placement(&self, g: u64) -> Placement;
@@ -77,25 +102,14 @@ pub trait GhostHost {
     fn terrain(&self, x: i64, y: i64) -> Option<i32>;
     fn terrain_height(&self, x: i32, y: i32) -> f32;
     fn mesh_height(&self, x: f32, y: f32) -> f32;
-    fn can_place(&mut self, g: u64, at: [f32; 3], x: i32, y: i32) -> bool;
     fn unblocked(&mut self, g: u64, x: i32, y: i32) -> bool;
     fn edge(&self, x: i32, y: i32) -> bool;
     fn volcano_blocked(&self, g: u64, tile: [i32; 2]) -> bool;
-    fn space_site_open(&self, g: u64) -> bool;
-    fn space_yaw(&self, g: u64) -> f32;
-    fn facing(&self, tile: [i32; 2], airport: bool) -> usize;
-    fn overlaps(&mut self, g: u64, unit: u64) -> bool;
-    fn units(&self, x: i32, y: i32) -> Vec<u64>;
-    fn in_view(&self) -> bool;
-    fn ground(&mut self) -> (bool, [f32; 3]);
+    fn mining_site(&mut self, g: u64) -> (Placement, bool);
     fn land_building(&self, class: Class) -> bool;
-    fn farm_slot(&mut self, tile: [i32; 2], direction: i32) -> [i32; 2];
     fn locate(&mut self, g: u64, position: [f32; 3]);
-    fn pick(&self) -> u64;
     fn wall(&self, unit: u64) -> Option<Wall>;
-    fn release(&mut self, unit: u64);
-    fn cursor_tile(&self) -> [i32; 2];
-    fn gate_tiles(&self, tile: [i32; 2], direction: i32) -> Vec<[i32; 2]>;
+    fn gate_site(&self, tile: [i32; 2], direction: i64) -> Option<GateSite>;
     fn turn_gate(&mut self, g: u64, direction: i32, part: i32);
 }
 
@@ -126,17 +140,17 @@ impl GhostObj {
 /// `kUnitCategoryMiningBuilding`
 const CATEGORY_MINING_BUILDING: i64 = 0x18;
 /// the unit types with their own fills and previews
-const UNIT_TYPE_DOCK: i64 = 0x24;
-const UNIT_TYPE_FARM: i64 = 0x2a;
-const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_AIRPORT_RUNWAY: i64 = 0xf0;
-const UNIT_TYPE_VOLCANO: i64 = 0x16e;
-const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
-const UNIT_TYPE_SPACE_TURRET: i64 = 0x302;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = 0x31f;
-const UNIT_TYPE_ROBOTIC_FARM: i64 = 0x33a;
+const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
+const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
+const UNIT_TYPE_AIRPORT_RUNWAY: i64 = ee_data::known::unit::B_AIRPORT_RUNWAY as i64;
+const UNIT_TYPE_VOLCANO: i64 = ee_data::known::unit::VOLCANO as i64;
+const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
+const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
+const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
+const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
 /// `kTerrainDeepWater`, `kTerrainShallowWater`, `kTerrainSpace`
 const TERRAIN_DEEP_WATER: i32 = 1;
 const TERRAIN_SHALLOW_WATER: i32 = 10;
@@ -147,7 +161,7 @@ const WALL_ROTATIONS: [f32; 4] = [0.0, std::f32::consts::PI, -std::f32::consts::
 const ROW: i64 = 12;
 
 /// One sample of the terrain. Missing tiles and water are at sea level.
-fn sample<H: GhostHost + ?Sized>(h: &mut H, g: u64, index: i64, x: i64, y: i64, space: bool) -> Option<i32> {
+fn sample<H: GhostRecords + ?Sized>(h: &mut H, g: u64, index: i64, [x, y]: [i64; 2], space: bool) -> Option<i32> {
     let terrain = h.terrain(x, y);
     let z = match terrain {
         None | Some(TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER) => 0.,
@@ -168,8 +182,8 @@ fn offset(size: i64) -> f32 {
     }
 }
 
-pub fn footprint_offset<H: GhostHost + ?Sized>(h: &mut H, g: u64) -> f32 {
-    offset(h.placement(g).class.size)
+pub fn footprint_offset<H: GhostHost + ?Sized>(h: &mut H, g: u64, sim_world: &crate::World) -> f32 {
+    h.read_ghosts(|r| offset(r.placement(g).class.size), sim_world)
 }
 
 fn square(p: Placement) -> [i64; 4] {
@@ -178,217 +192,295 @@ fn square(p: Placement) -> [i64; 4] {
     [x - d, y - d, x + d, y + d].map(|v| i64::from(v as i32))
 }
 
-fn fill_inner<H: GhostHost + ?Sized>(h: &mut H, g: u64, [left, bottom, right, top]: [i64; 4], value: bool) {
-    h.edit(g, |o| {
-        for i in left + 1..right {
-            for j in bottom + 1..top {
-                o.footprint(i - left - 1, j - bottom - 1, value);
-            }
+fn paint(o: &mut GhostObj, [left, bottom, right, top]: [i64; 4], value: bool) {
+    for i in left + 1..right {
+        for j in bottom + 1..top {
+            o.footprint(i - left - 1, j - bottom - 1, value);
         }
-    });
+    }
 }
 
-pub fn fill_dock_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    rim(h, g, true);
+pub fn fill_dock_square<H: GhostHost + ?Sized>(h: &mut H, g: u64, sim_world: &mut crate::World) {
+    let p = h.read_ghosts(|r| r.placement(g), sim_world);
+    rim(h, g, p, true, sim_world);
 }
-pub fn fill_rim_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    rim(h, g, false);
+pub fn fill_rim_square<H: GhostHost + ?Sized>(h: &mut H, g: u64, sim_world: &mut crate::World) {
+    let p = h.read_ghosts(|r| r.placement(g), sim_world);
+    rim(h, g, p, false, sim_world);
 }
 
-/// A dock needs three land tiles on its rim. Space structures need two,
-/// except for an open space dock site which qualifies immediately.
-fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, space: bool) {
-    let p = h.placement(g);
+/// Height sampling precedes each dock check. Publish the previous cell
+/// before walking the next stretch of shoreline, stopping at live callbacks.
+fn rim<H: GhostHost + ?Sized>(h: &mut H, g: u64, p: Placement, space: bool, sim_world: &mut crate::World) {
     let sq = square(p);
     let [left, bottom, right, top] = sq;
     let mut border = 0;
     let mut valid = true;
     if space && p.class.kind == UNIT_TYPE_SPACE_DOCK {
-        valid = h.space_site_open(g);
+        valid = h.space_site_open(p, sim_world);
         if valid {
             border = 2;
-            fill_inner(h, g, sq, true);
+            h.edit_ghosts(|r| r.edit(g, |o| paint(o, sq, true)), sim_world);
         }
     } else {
-        for x in left..=right {
-            for y in bottom..=top {
-                let t = sample(h, g, (x - left) * ROW + y - bottom, x, y, space);
-                if x == left || y == bottom || x == right || y == top {
-                    if t.is_some_and(|v| !matches!(v, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | 9 | TERRAIN_SPACE)) {
-                        border += 1;
+        let mut cells = (left..=right).flat_map(|x| (bottom..=top).map(move |y| [x, y]));
+        let mut previous: Option<([i64; 2], bool)> = None;
+        loop {
+            let call = h.edit_ghosts(
+                |r| {
+                    if let Some(([i, j], cell)) = previous.take() {
+                        r.edit(g, |o| o.footprint(i, j, cell));
                     }
-                } else {
-                    let cell = t.is_some() && h.can_place(g, p.position(), x as i32, y as i32);
-                    h.edit(g, |o| o.footprint(x - left - 1, y - bottom - 1, cell));
-                    valid &= cell;
-                }
-            }
+                    for [x, y] in cells.by_ref() {
+                        let terrain = sample(r, g, (x - left) * ROW + y - bottom, [x, y], space);
+                        if x == left || x == right || y == bottom || y == top {
+                            if terrain.is_some_and(|v| {
+                                !matches!(v, TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER | 9 | TERRAIN_SPACE)
+                            }) {
+                                border += 1;
+                            }
+                        } else if terrain.is_some() {
+                            return Some(([x, y], r.placement(g)));
+                        } else {
+                            r.edit(g, |o| o.footprint(x - left - 1, y - bottom - 1, false));
+                            valid = false;
+                        }
+                    }
+                    None
+                },
+                sim_world,
+            );
+            let Some(([x, y], live)) = call else {
+                break;
+            };
+            let cell = h.can_place(live, p.position(), x as i32, y as i32, sim_world);
+            valid &= cell;
+            previous = Some(([x - left - 1, y - bottom - 1], cell));
         }
     }
-    // Facing is a noted query, even when the rim later disqualifies this site.
+    // Facing emits a note even when a short border later vetoes the site.
     let yaw = if valid && space {
-        let now = h.placement(g);
+        let now = h.read_ghosts(|r| r.placement(g), sim_world);
         if now.class.kind == UNIT_TYPE_SPACE_DOCK {
-            h.space_yaw(g)
+            h.space_yaw(now.tile, sim_world)
         } else {
-            WALL_ROTATIONS[h.facing(now.tile, false)]
+            WALL_ROTATIONS[h.facing(now.tile, false, sim_world)]
         }
     } else {
         0.
     };
-    if border < if space { 2 } else { 3 } {
-        fill_inner(h, g, sq, false);
-        valid = false;
-    }
-    h.edit(g, |o| {
-        o.fields.mCanPlace = valid;
-        if space && valid {
-            o.yaw(yaw);
-        }
-    });
+    h.edit_ghosts(
+        |r| {
+            r.edit(g, |o| {
+                if border < if space { 2 } else { 3 } {
+                    paint(o, sq, false);
+                    valid = false;
+                }
+                o.fields.mCanPlace = valid;
+                if space && valid {
+                    o.yaw(yaw);
+                }
+            })
+        },
+        sim_world,
+    );
 }
 
-pub fn update_footprint<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    let p = h.placement(g);
-    let [x, y] = p.tile;
-    h.edit(g, |o| o.fields.mCanPlace = false);
-    let can = h.units(x.wrapping_sub(1), y.wrapping_sub(1)).into_iter().any(|unit| h.overlaps(g, unit));
-    h.edit(g, |o| o.fields.mCanPlace = can);
-    fill_inner(h, g, square(p), can);
+pub fn update_footprint<H: GhostHost + ?Sized>(h: &mut H, g: u64, sim_world: &mut crate::World) {
+    h.edit_ghosts(
+        |r| {
+            let (p, can) = r.mining_site(g);
+            r.edit(g, |o| {
+                o.fields.mCanPlace = can;
+                paint(o, square(p), can);
+            });
+        },
+        sim_world,
+    )
 }
 
-pub fn fill_volcano_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    let p = h.placement(g);
-    plain(h, g, p, true);
+pub fn fill_volcano_square<H: GhostHost + ?Sized>(h: &mut H, g: u64, sim_world: &mut crate::World) {
+    let p = h.read_ghosts(|r| r.placement(g), sim_world);
+    plain(h, g, p, true, sim_world);
 }
 
-/// The extra row and column contribute heights and footprint flags, but
-/// never veto placement. Volcanoes additionally check edge tiles and immunity.
-fn plain<H: GhostHost + ?Sized>(h: &mut H, g: u64, p: Placement, volcano: bool) {
+/// The extra row and column contribute heights and flags but never veto
+/// placement. Volcano tests are entirely local. Ordinary sites can reenter
+/// during CanPlace, so sample their height only after that call returns.
+fn plain<H: GhostHost + ?Sized>(h: &mut H, g: u64, p: Placement, volcano: bool, sim_world: &mut crate::World) {
     let size = p.class.size.max(1);
     let half = i64::from((size as f32 * 0.5) as i32);
     let [left, bottom] = p.tile.map(|v| i64::from(v) - half);
+    let mut cells = (0..=size).flat_map(|i| (0..=size).map(move |j| [i, j]));
     let mut valid = true;
-    for i in 0..=size {
-        for j in 0..=size {
-            let (x, y) = (left + i, bottom + j);
-            let index = i * ROW + j;
-            let cell = if h.terrain(x, y).is_some() {
-                let (tx, ty) = (x as i32, y as i32);
-                let allowed = if volcano { h.unblocked(g, tx, ty) } else { h.can_place(g, p.position(), tx, ty) };
-                sample(h, g, index, x, y, false);
-                allowed && (!volcano || (!h.edge(tx, ty) && !h.volcano_blocked(g, [tx, ty])))
-            } else {
-                h.edit(g, |o| o.height(index, 0.));
-                false
-            };
-            h.edit(g, |o| o.footprint(i, j, cell));
-            if i < size && j < size {
-                valid &= cell;
-            }
-        }
+    let mut previous: Option<([i64; 2], bool)> = None;
+    loop {
+        let call = h.edit_ghosts(
+            |r| loop {
+                let ([i, j], allowed) = if let Some((at, result)) = previous.take() {
+                    (at, Some(result))
+                } else if let Some(at) = cells.next() {
+                    (at, None)
+                } else {
+                    r.edit(g, |o| o.fields.mCanPlace = valid);
+                    return None;
+                };
+                let (x, y) = (left + i, bottom + j);
+                let tile = [x as i32, y as i32];
+                let index = i * ROW + j;
+                let cell = if let Some(result) = allowed {
+                    sample(r, g, index, [x, y], false);
+                    result
+                } else if r.terrain(x, y).is_none() {
+                    r.edit(g, |o| o.height(index, 0.));
+                    false
+                } else if volcano {
+                    let allowed = r.unblocked(g, tile[0], tile[1]);
+                    sample(r, g, index, [x, y], false);
+                    allowed && !r.edge(tile[0], tile[1]) && !r.volcano_blocked(g, tile)
+                } else {
+                    return Some(([i, j], tile, r.placement(g)));
+                };
+                r.edit(g, |o| o.footprint(i, j, cell));
+                if i < size && j < size {
+                    valid &= cell;
+                }
+            },
+            sim_world,
+        );
+        let Some((at, [x, y], live)) = call else {
+            return;
+        };
+        previous = Some((at, h.can_place(live, p.position(), x, y, sim_world)));
     }
-    h.edit(g, |o| o.fields.mCanPlace = valid);
 }
 
-pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: u64) {
-    let p = h.placement(g);
+pub fn fill_square<H: GhostHost + ?Sized>(h: &mut H, g: u64, sim_world: &mut crate::World) {
+    let p = h.read_ghosts(|r| r.placement(g), sim_world);
     match p.class.kind {
-        _ if p.class.category == CATEGORY_MINING_BUILDING => update_footprint(h, g),
-        UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD => fill_rim_square(h, g),
-        UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION => fill_dock_square(h, g),
-        UNIT_TYPE_VOLCANO => plain(h, g, p, true),
-        _ => plain(h, g, p, false),
+        _ if p.class.category == CATEGORY_MINING_BUILDING => update_footprint(h, g, sim_world),
+        UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD => rim(h, g, p, false, sim_world),
+        UNIT_TYPE_SPACE_DOCK | UNIT_TYPE_SPACE_TURRET | UNIT_TYPE_ORBITAL_SPACE_STATION => {
+            rim(h, g, p, true, sim_world)
+        }
+        UNIT_TYPE_VOLCANO => plain(h, g, p, true, sim_world),
+        _ => plain(h, g, p, false, sim_world),
     }
 }
 
 /// The cursor position is shared by successive parts, including the last
 /// height when a snapped part falls outside the map.
-pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
+pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) {
     let _lock = h.lock();
-    if !h.in_view() || h.count() == 0 {
+    if !h.in_view() || h.read_ghosts(|r| r.count(), sim_world) == 0 {
         h.changed(false);
         return;
     }
     h.changed(true);
-    let (on_map, mut position) = h.ground();
+    let (on_map, mut position) = h.ground(sim_world);
     let [x, y, _] = position.map(|v| v as i32);
     let mut direction = 0;
     let mut i = 0;
-    loop {
-        // The previous part may have invoked a placement callback.
-        let (count, [g]) = h.parts(i);
-        if i >= count {
-            break;
-        }
-        h.edit(g, |o| o.tile(x, y));
-        let initial = h.placement(g);
-        let class = initial.class;
-        match class.kind {
-            UNIT_TYPE_AIRPORT => {
-                let half = (h.class(UNIT_TYPE_AIRPORT).size / 2) as i32;
-                direction = h.facing([x.wrapping_sub(half), y.wrapping_sub(half)], true);
-                if let Some(&angle) = WALL_ROTATIONS.get(direction) {
-                    h.edit(g, |o| o.yaw(angle));
-                }
+    // The previous part may have invoked a placement callback.
+    while let Some((count, g, initial, half)) = h.edit_ghosts(
+        |r| {
+            let (count, [g]) = r.parts(i);
+            if i >= count {
+                return None;
             }
-            UNIT_TYPE_AIRPORT_RUNWAY => {
-                let d = ((class.size as u32).wrapping_mul(i as u32) as f32) as i32;
-                h.edit(g, |o| match direction {
-                    0 => o.fields.mTileY = y.wrapping_add(d),
-                    1 => o.fields.mTileY = y.wrapping_sub(d),
-                    2 => o.fields.mTileX = x.wrapping_add(d),
-                    3 => o.fields.mTileX = x.wrapping_sub(d),
+            r.edit(g, |o| o.tile(x, y));
+            let initial = r.placement(g);
+            let half = (initial.class.kind == UNIT_TYPE_AIRPORT).then(|| (r.class(UNIT_TYPE_AIRPORT).size / 2) as i32);
+            Some((count, g, initial, half))
+        },
+        sim_world,
+    ) {
+        if let Some(half) = half {
+            direction = h.facing([x.wrapping_sub(half), y.wrapping_sub(half)], true, sim_world);
+        }
+        let c = h.edit_ghosts(
+            |h| {
+                match initial.class.kind {
+                    UNIT_TYPE_AIRPORT => {
+                        if let Some(&angle) = WALL_ROTATIONS.get(direction) {
+                            h.edit(g, |o| o.yaw(angle));
+                        }
+                    }
+                    UNIT_TYPE_AIRPORT_RUNWAY => {
+                        let d = ((initial.class.size as u32).wrapping_mul(i as u32) as f32) as i32;
+                        h.edit(g, |o| match direction {
+                            0 => o.fields.mTileY = y.wrapping_add(d),
+                            1 => o.fields.mTileY = y.wrapping_sub(d),
+                            2 => o.fields.mTileX = x.wrapping_add(d),
+                            3 => o.fields.mTileX = x.wrapping_sub(d),
+                            _ => {}
+                        });
+                    }
+                    UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => {
+                        let [tx, ty] = h.farm_slot(initial.tile, i as i32);
+                        h.edit(g, |o| o.tile(tx, ty));
+                    }
                     _ => {}
+                }
+                let p = h.placement(g);
+                let c = p.class;
+                if (c.size > 1 || h.land_building(c) || (c.kind != UNIT_TYPE_PATH_POINT && !c.complex)) && on_map {
+                    let [tx, ty] = p.tile;
+                    let d = if c.size & 1 == 0 { 0. } else { 0.5 };
+                    position[0] = tx as f32 + d;
+                    position[1] = ty as f32 + d;
+                    if h.terrain(tx.into(), ty.into()).is_some() {
+                        position[2] = h.mesh_height(position[0], position[1]);
+                        if position[2] < 0. {
+                            position[2] = 0.;
+                        }
+                    }
+                }
+                h.edit(g, |o| {
+                    o.position(position);
+                    if !on_map {
+                        o.fields.mCanPlace = false;
+                    }
                 });
-            }
-            UNIT_TYPE_FARM | UNIT_TYPE_ROBOTIC_FARM if count != 1 => {
-                let [tx, ty] = h.farm_slot(initial.tile, i as i32);
-                h.edit(g, |o| o.tile(tx, ty));
-            }
-            _ => {}
-        }
-        let p = h.placement(g);
-        let c = p.class;
-        if (c.size > 1 || h.land_building(c) || (c.kind != UNIT_TYPE_PATH_POINT && !c.complex)) && on_map {
-            let [tx, ty] = p.tile;
-            let d = if c.size & 1 == 0 { 0. } else { 0.5 };
-            position[0] = tx as f32 + d;
-            position[1] = ty as f32 + d;
-            if h.terrain(tx.into(), ty.into()).is_some() {
-                position[2] = h.mesh_height(position[0], position[1]);
-                if position[2] < 0. {
-                    position[2] = 0.;
+                if !on_map {
+                    h.locate(g, position);
                 }
-            }
-        }
-        h.edit(g, |o| o.position(position));
-        if !on_map {
-            h.edit(g, |o| o.fields.mCanPlace = false);
-        } else if c.kind == UNIT_TYPE_AIRPORT_RUNWAY {
-            // Each prior part triggers its own placement test in order.
-            for j in 0..i {
-                h.edit(g, |o| o.fields.mCanPlace = true);
-                if !h.placeable_at(j) {
-                    h.edit(g, |o| o.fields.mCanPlace = false);
+                c
+            },
+            sim_world,
+        );
+        if on_map {
+            if c.kind == UNIT_TYPE_AIRPORT_RUNWAY {
+                // Each prior part triggers its own placement callback in order.
+                for j in 0..i {
+                    if h.edit_ghosts(
+                        |r| {
+                            r.edit(g, |o| o.fields.mCanPlace = true);
+                            if !r.placeable_at(j) {
+                                r.edit(g, |o| o.fields.mCanPlace = false);
+                            }
+                            r.placement(g).placeable
+                        },
+                        sim_world,
+                    ) {
+                        fill_square(h, g, sim_world);
+                    }
                 }
-                if h.placement(g).placeable {
-                    fill_square(h, g);
-                }
+            } else {
+                fill_square(h, g, sim_world);
             }
-            if !h.placement(g).placeable {
-                for k in 0..i {
-                    let other = h.at(k);
-                    h.edit(other, |o| o.fields.mCanPlace = false);
-                }
-            }
-        } else {
-            fill_square(h, g);
-        }
-        h.locate(g, position);
-        let [gx, gy] = h.placement(g).tile;
-        if h.terrain(gx.into(), gy.into()).is_none() {
-            h.edit(g, |o| o.fields.mCanPlace = false);
+            h.edit_ghosts(
+                |r| {
+                    if c.kind == UNIT_TYPE_AIRPORT_RUNWAY && !r.placement(g).placeable {
+                        for k in 0..i {
+                            let other = r.at(k);
+                            r.edit(other, |o| o.fields.mCanPlace = false);
+                        }
+                    }
+                    r.locate(g, position);
+                },
+                sim_world,
+            );
         }
         i += 1;
     }
@@ -396,29 +488,29 @@ pub fn preview_placement<H: GhostHost + ?Sized>(h: &mut H) {
 
 /// Turn and place the three pieces in centre, left, right order. The centre
 /// tests the cursor's tile for water, the others test their own tiles.
-pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
+pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64, sim_world: &mut crate::World) {
     let _lock = h.lock();
     if !h.in_view() {
         h.changed(false);
         return;
     }
     h.changed(true);
-    let unit = h.pick();
-    let tile = if unit != 0 { h.wall(unit) } else { None }.map_or_else(|| h.cursor_tile(), |w| w.tile);
+    let unit = h.pick(sim_world);
+    let tile = if unit != 0 { h.read_ghosts(|r| r.wall(unit), sim_world) } else { None }
+        .map_or_else(|| h.cursor_tile(sim_world), |w| w.tile);
     if unit != 0 {
-        h.release(unit);
+        h.release(unit, sim_world);
     }
-    let (_, [left, middle, right]) = h.parts(0);
-    let [x, y] = tile;
-    if h.terrain(x.into(), y.into()).is_none() {
+    h.edit_ghosts(|r| place_gate(r, tile, direction), sim_world);
+}
+
+fn place_gate(h: &mut impl GhostRecords, tile: [i32; 2], direction: &mut i64) {
+    let Some(GateSite { ghosts: [left, middle, right], marked, points }) = h.gate_site(tile, *direction) else {
         return;
-    }
-    let marked =
-        h.units(x, y).into_iter().take_while(|&u| u != 0).find_map(|u| h.wall(u)).and_then(|w| w.marked_direction);
+    };
     if let Some(d) = marked {
         *direction = d;
     }
-    let points = h.gate_tiles(tile, *direction as i32);
     for (g, part) in [(middle, 2), (left, 0), (right, 4)] {
         h.turn_gate(g, *direction as i32, part as i32);
         let [tx, ty] = points[part];
@@ -435,7 +527,7 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
         for i in 0..2 {
             for j in 0..2 {
                 if h.terrain(sx + i, sy + j).is_some() {
-                    sample(h, g, i * ROW + j, sx + i, sy + j, false);
+                    sample(h, g, i * ROW + j, [sx + i, sy + j], false);
                 }
             }
         }
@@ -445,54 +537,6 @@ pub fn preview_gate<H: GhostHost + ?Sized>(h: &mut H, direction: &mut i64) {
         });
     }
 }
-#[cfg(not(test))]
-pub mod game {
-
-    /// Screen picks run lazily, in placement order. An off-map pick still
-    /// supplies the fallback ground position used by the ghost transform.
-    pub trait PlacementQueries {
-        fn in_view(&self) -> bool;
-        fn ground(&self) -> (bool, [f32; 3]);
-        fn pick_unit(&self) -> u64;
-        fn tile(&self, out: &mut [i32; 2]);
-        fn volcano_blocked(&self, player: u32, tile: [i32; 2]) -> bool;
-    }
-
-    /// Creation, animation and persistence have no placement cursor.
-    pub(crate) struct NoCursor;
-    impl PlacementQueries for NoCursor {
-        fn in_view(&self) -> bool {
-            false
-        }
-        fn ground(&self) -> (bool, [f32; 3]) {
-            (false, [0.; 3])
-        }
-        fn pick_unit(&self) -> u64 {
-            0
-        }
-        fn tile(&self, _: &mut [i32; 2]) {}
-        fn volcano_blocked(&self, _: u32, _: [i32; 2]) -> bool {
-            false
-        }
-    }
-
-    pub(crate) type Game = Preview<NoCursor>;
-
-    pub struct Preview<C> {
-        pub(crate) queries: C,
-    }
-    impl Default for Preview<NoCursor> {
-        fn default() -> Self {
-            Self::new(NoCursor)
-        }
-    }
-    impl<C> Preview<C> {
-        pub fn new(queries: C) -> Self {
-            Self { queries }
-        }
-    }
-}
-
 #[cfg(test)]
 #[path = "ghost_body_tests.rs"]
 pub(crate) mod tests;

@@ -6,7 +6,7 @@
 use super::super::campaign_editor::FORM_CAMPAIGN_EDITOR;
 use super::super::campaign_editor::{self, Action};
 use super::super::nav::Model;
-use crate::screens::campaign_editor::{apply, ControlOp, EE_SCREENS_CE_SELECTED};
+use crate::menu::campaign_editor::{apply, ControlOp, EE_SCREENS_CE_SELECTED};
 
 /// The editor's model as the screen reads it, with the game's strings and the editor's lock state.
 #[cfg(not(test))]
@@ -20,7 +20,7 @@ fn text(bytes: Vec<u8>) -> String {
 #[cfg(not(test))]
 impl campaign_editor::CampaignEditorUiHost for ModelHost {
     fn string(&mut self, id: u32) -> String {
-        crate::screens::hud_direct::resource_string(id as i64).map(|b| text(b.to_vec())).unwrap_or_default()
+        crate::hud::hud_direct::resource_string(id as i64).map(|b| text(b.to_vec())).unwrap_or_default()
     }
 
     fn edit_text(&mut self, control: u32) -> String {
@@ -48,11 +48,9 @@ impl campaign_editor::CampaignEditorUiHost for ModelHost {
         self.0.combo_selection_checked(control).map(|s| s as usize)
     }
 
-    fn is_unlocked(&mut self) -> bool {
-        crate::screens::campaign_model_ffi::call(crate::screens::campaign_editor::EE_SCREENS_GAME_CE_UNLOCKED)
-            .is_some_and(|unlocked| unlocked != 0)
+    fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
+        crate::menu::campaign_model_ffi::unlocked()
     }
-
     fn description_top(&mut self) -> Option<u32> {
         Some(self.0.edit_top(campaign_editor::CTL_DESCRIPTION_EDIT))
     }
@@ -60,9 +58,9 @@ impl campaign_editor::CampaignEditorUiHost for ModelHost {
 
 /// The editor's state, read from its model (empty while it is not on the screen stack).
 #[cfg(not(test))]
-pub(crate) fn read_campaign_editor_snapshot() -> campaign_editor::Snapshot {
+pub(crate) fn read_campaign_editor_snapshot(sim_world: &mut ee_sim::World) -> campaign_editor::Snapshot {
     let model = crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, |m| m.clone()).unwrap_or_default();
-    campaign_editor::Snapshot::read(&mut ModelHost(model))
+    campaign_editor::Snapshot::read(&mut ModelHost(model), sim_world)
 }
 
 /// Both fixture and mouse selection go through the model's change trigger.
@@ -71,9 +69,9 @@ fn register_selection(model: &mut Model) {
 }
 
 #[cfg(not(test))]
-pub(super) fn opened() {
+pub(super) fn opened(sim_world: &mut ee_sim::World) {
     crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, register_selection);
-    crate::screens::campaign_editor_ffi::dispatch(crate::screens::campaign_editor::EE_SCREENS_CE_OPEN);
+    crate::menu::campaign_editor_ffi::dispatch(crate::menu::campaign_editor::EE_SCREENS_CE_OPEN, sim_world);
 }
 
 /// Apply a widget action while the navigation model is borrowed. Return any event
@@ -94,9 +92,9 @@ fn model_action(model: &mut Model, action: Action) -> Option<u32> {
 }
 
 #[cfg(not(test))]
-pub(crate) fn dispatch_campaign_editor_action(action: Action) {
+pub(crate) fn dispatch_campaign_editor_action(action: Action, sim_world: &mut ee_sim::World) {
     if let Some(Some(event)) = crate::iced_ui::with_nav_model(FORM_CAMPAIGN_EDITOR, |m| model_action(m, action)) {
-        crate::screens::campaign_editor_ffi::dispatch(event);
+        crate::menu::campaign_editor_ffi::dispatch(event, sim_world);
     }
 }
 

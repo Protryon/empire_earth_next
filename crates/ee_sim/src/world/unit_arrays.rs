@@ -3,17 +3,6 @@
 
 use super::unit_fields::EeUnitsComplexUnitFields;
 
-/// Mutably borrows a single initialized `T` at non-zero `addr`.
-///
-/// # Safety
-/// `addr` is the exposed address of an initialized `T` that stays live for `'a` and is reached through no other
-/// reference meanwhile.
-#[inline]
-pub(crate) unsafe fn mut_at<'a, T>(addr: usize) -> &'a mut T {
-    // SAFETY: the caller's contract
-    unsafe { &mut *std::ptr::with_exposed_provenance_mut(addr) }
-}
-
 /// An array member of a record: a `Vec` the record owns (were raw `Vec` parts until the census-laundering fix).
 pub trait VecMember {
     type T;

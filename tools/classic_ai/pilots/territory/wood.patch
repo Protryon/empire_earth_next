@@ -1,0 +1,12 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -866,7 +866,8 @@
+     end
+     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
+         local u = M.unit(id)
+-        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u) then
++        if u ~= nil and (view.epoch < 2 or memory.t.deathmatch or not M.danger_at(memory, u.x, u.y))
++            and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u) then
+             return u
+         end
+     end

@@ -1,0 +1,102 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -771,6 +771,81 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- StartBuilding: a site and a builder; -> whether the request is done
+
++-- Diagnostic only. Test whether a tower order extends cover to a crew.
++local function record_tower(view, memory, class, x, y, builder)
++    if class ~= T.tower_class(view.epoch) then return end
++    local range = (R.class_of(class).range or 0) // 100
++    local offset = (R.class_of(class).size or 0) // 2
++    local tx, ty = R.town(view)
++    if not tx or range <= 0 then return end
++    x, y = x + offset, y + offset
++    local towers = {}
++    for _, id in ipairs(ai.units{category="building",built=true}) do
++        local t = ai.unit(id)
++        if t and (t.attack or 0) > 0 and t.type:find("tower") then
++            local center = (R.class_of(t.type).size or 0) // 2
++            local r = math.max(1, (t.range or 0) // 100)
++            towers[#towers+1] = {x=t.x+center,y=t.y+center,range2=r*r}
++        end
++    end
++    local function covered(u,v)
++        for _,t in ipairs(towers) do
++            if d2(t.x,t.y,u,v)<=t.range2 then return true end
++        end
++        return false
++    end
++    local function road(u,v)
++        local path = ai.route(tx,ty,u,v,{avoid=0,avoid_lost=0})
++        if not path then return -1,-1 end
++        local a,b,prior,after=tx,ty,0,0
++        for _,point in ipairs(path) do
++            local dx,dy=point[1]-a,point[2]-b
++            local n=math.max(1,(math.max(math.abs(dx),math.abs(dy))+3)//4)
++            for k=0,n-1 do
++                local i,j=a+dx*k//n,b+dy*k//n
++                if not covered(i,j) then
++                    prior=prior+1
++                    if d2(x,y,i,j)>range*range then after=after+1 end
++                end
++            end
++            a,b=point[1],point[2]
++        end
++        if not covered(u,v) then
++            prior=prior+1
++            if d2(x,y,u,v)>range*range then after=after+1 end
++        end
++        return prior,after
++    end
++    local all,near,added=0,0,0
++    for _,id in ipairs(ai.units{category="citizen"}) do
++        local w=ai.unit(id)
++        if w and w.action=="gather" and not w.inside then
++            all=all+1
++            if d2(w.x,w.y,x,y)<=range*range then
++                near=near+1
++                if not covered(w.x,w.y) then added=added+1 end
++            end
++        end
++    end
++    print(string.format("G.start class=%s site=%d,%d range=%d base=%d,%d towers=%d labor=%d,%d,%d builder=%d,%d",
++        class,x,y,range,tx,ty,#towers,all,near,added,builder.x,builder.y))
++    local seen={}
++    for _,c in ipairs(R.state(memory).centres) do
++        if c.active then
++            for _,r in ipairs(R.RES) do
++                local u=R.find_resource_unit(c,r)
++                if u and not seen[u.id] and R.gatherers(u.id)>0 and R.in_claim(view,memory,u.x,u.y) then
++                    seen[u.id]=true
++                    local before,after=road(u.x,u.y)
++                    print(string.format("G.crew id=%d res=%s pos=%d,%d n=%d guarded=%d gap=%d,%d",
++                        u.id,r,u.x,u.y,R.gatherers(u.id),covered(u.x,u.y) and 1 or 0,before,after))
++                end
++            end
++        end
++    end
++end
++
++
+ local DROP_WITHOUT_BUILDER = {}
+ local function start_building(view, memory, req)
+     local class = req.class
+@@ -812,6 +887,7 @@
+             if code ~= "ok" then
+                 return false
+             end
++            record_tower(view,memory,class,x,y,w)
+         end
+         return true
+     end
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -315,6 +315,7 @@
+                 if u ~= nil and R.gatherers(u.id) > 0 and R.in_claim(view, memory, u.x, u.y)
+                     and not B().tower_near(view, u.x, u.y, 64) then
+                     rm.guard_last = view.time
++                    print(string.format("G.request class=%s id=%d res=%s pos=%d,%d n=%d",tower,u.id,r,u.x,u.y,R.gatherers(u.id)))
+                     B().queue(view, memory, tower, false, true)
+                     return
+                 end

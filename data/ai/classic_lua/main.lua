@@ -11,6 +11,7 @@
 -- centres grouped), then every game second: the combat state, EnableManagers on its timer, FlagGroup on the
 -- expansion timer, the civilization manager (units, resources, builds, research, the epoch, the building counts,
 -- repairs, the garrisons, the houses), the standing army every 30 s.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
@@ -143,6 +144,18 @@ local function enable_managers(view, memory)
     cp.next_enable = now + b.enable_interval_k   -- SetEnableTime: mEnableInterval seconds
 end
 
+-- the difficulty's modifier of the attack timer in thousandths: the first attack's delay modifier, then the
+-- frequency's (the deathmatch's own)
+local function attack_modifier_k(memory, first)
+    local t, b = memory.t, memory.t.behavior
+    if first then
+        return t.deathmatch and T.by_difficulty(memory, b.dm_initial_attack_modifier_easy_k,
+            b.dm_initial_attack_modifier_medium_k, b.dm_initial_attack_modifier_hard_k) or T.attack_delay_modifier_k(memory)
+    end
+    return t.deathmatch and T.by_difficulty(memory, b.dm_attack_frequency_modifier_easy_k,
+        b.dm_attack_frequency_modifier_medium_k, b.dm_attack_frequency_modifier_hard_k) or T.attack_frequency_modifier_k(memory)
+end
+
 -- SetNextAttackTime: the first attack after the initial delay (minutes, + per epoch of the game's span) x the
 -- difficulty's delay modifier, clamped; later ones after the frequency
 local function set_next_attack(view, memory)
@@ -153,21 +166,38 @@ local function set_next_attack(view, memory)
     local minutes
     if not cp.started then
         minutes = T.random(b.initial_attack_delay_min, b.initial_attack_delay_max) + b.initial_attack_delay_per_epoch * epochs
-        local k = t.deathmatch and T.by_difficulty(memory, b.dm_initial_attack_modifier_easy_k,
-            b.dm_initial_attack_modifier_medium_k, b.dm_initial_attack_modifier_hard_k) or T.attack_delay_modifier_k(memory)
-        minutes = (minutes * k + 500) // 1000
+        minutes = (minutes * attack_modifier_k(memory, true) + 500) // 1000
         minutes = math.max(b.attack_delay_floor, math.min(b.attack_delay_ceiling, minutes))
     else
         minutes = T.random(b.attack_frequency_min, b.attack_frequency_max) + (b.attack_frequency_per_epoch_k * epochs + 500) // 1000
-        local k = t.deathmatch and T.by_difficulty(memory, b.dm_attack_frequency_modifier_easy_k,
-            b.dm_attack_frequency_modifier_medium_k, b.dm_attack_frequency_modifier_hard_k) or T.attack_frequency_modifier_k(memory)
-        minutes = (minutes * k + 500) // 1000
+        minutes = (minutes * attack_modifier_k(memory, false) + 500) // 1000
         minutes = math.max(b.attack_frequency_floor, math.min(b.attack_frequency_ceiling, minutes))
         cp.attack_started = true
     end
     cp.next_attack = view.time + minutes * 60000
 end
 M.set_next_attack = set_next_attack
+
+-- port: the difficulty changed in the game (Diplomacy, ai.difficulty()): the attack, epoch and expansion timers
+-- already running scaled by the new difficulty's modifier over the old one's (`before`: the tuning before the
+-- change), so that the change shows at once; the time already waited stays waited (the original's scenario effect
+-- leaves the timers)
+local function retime(view, memory, before)
+    local now, old = view.time, {t = before}
+    local function scale(at, new_k, old_k)
+        if at > now and old_k > 0 then
+            return now + (at - now) * new_k // old_k
+        end
+        return at
+    end
+    local cp, civ = memory.cp, CIV.state(memory)
+    local first = not cp.attack_started
+    cp.next_attack = scale(cp.next_attack, attack_modifier_k(memory, first), attack_modifier_k(old, first))
+    civ.next_advance = scale(civ.next_advance, T.epoch_frequency_modifier_k(memory), T.epoch_frequency_modifier_k(old))
+    cp.next_expansion = scale(cp.next_expansion, T.expansion_timer(memory), T.expansion_timer(old))
+    print(string.format("classic_lua difficulty %d -> %d: next attack %d, advance %d, expansion %d", before.difficulty,
+        memory.t.difficulty, cp.next_attack, civ.next_advance, cp.next_expansion))
+end
 
 -- ChooseFavoriteLandType, ChooseFavoriteSeaType and ChooseFavoriteSpaceType (EnterEpoch): EEAIFOFavoriteUnitScreener
 -- with an epoch span of 0 (only the classes of the current epoch, moving, attacking, not citizens, their node not
@@ -236,9 +266,9 @@ end
 function M.init(view, memory)
     T.load(memory)
     memory.cp = {started = false, combat_state = 0, next_enable = 0, next_attack = 0, next_expansion = 0,
-                 attack_started = false, epoch = view.epoch}
-    -- the engine's reflexes for the units the script holds are off (the classic's own militia and flight are the
-    -- script's: ORIGIN); the naval flight stays the engine's
+                 attack_started = false, epoch = view.epoch, era = view.era}
+    -- Keep naval flight for units still on the engine's roster.
+    -- The script handles its own militia, danger zones and fishing boats.
     if ai.reflex ~= nil then
         ai.reflex{militia = false, danger = false}
     end
@@ -419,9 +449,10 @@ local function nomad_bootstrap(view, memory)
             end
         end
     end
+    local storage = U.drop_class(view)
     for _, site in ipairs(sites) do
         if site[1] ~= nil and site[1] >= 0 then
-            local x, y = ai.find_site(C.settlement, site[1], site[2], {min = 0, max = 8, margin = true})
+            local x, y = ai.find_site(storage, site[1], site[2], {min = 0, max = 8, margin = true})
             if x ~= nil then
                 local builder = nil
                 for _, id in ipairs(avail) do
@@ -432,7 +463,7 @@ local function nomad_bootstrap(view, memory)
                     end
                 end
                 if builder ~= nil then
-                    ai.build({builder}, C.settlement, x, y)
+                    ai.build({builder}, storage, x, y)
                 end
                 return
             end
@@ -441,9 +472,15 @@ local function nomad_bootstrap(view, memory)
 end
 
 function M.step(view, memory)
+    R.bind_classes(memory)
+    U.bind_tree(memory)
     R.begin_step(view)
     local cp = memory.cp
+    local before = memory.t
     local t = T.load(memory)
+    if t ~= before and cp.started then
+        retime(view, memory, before)
+    end
     R.sees_all = t.sees_all == true and ai.enemy_near ~= nil
     if not cp.started then
         if nomad_needed(view) then
@@ -455,6 +492,9 @@ function M.step(view, memory)
         cp.next_expansion = view.time + T.expansion_timer(memory) * 1000
         R.update_groups(view, memory)
         choose_favorite_land(view, memory)
+        if view.era == ERA.prehistoric then
+            require("classic_lua.spears").start(view, memory)
+        end
         cp.started = true
     end
     -- a settlement can stand while the transport that brought the citizens is still loaded: with no Town Center or
@@ -507,13 +547,17 @@ function M.step(view, memory)
         ai.take(free)
     end
     if cp.epoch ~= view.epoch then
-        cp.epoch = view.epoch
+        cp.epoch, cp.era = view.epoch, view.era
         CIV.epoch_reached(view, memory)
         ARMY.epoch_reached(view, memory)   -- (EECPCombatManager::EpochReached: the WW1 groups)
         choose_favorite_land(view, memory)
+        if memory.spears and view.era == ERA.stone then
+            require("classic_lua.spears").stone(view, memory)
+        end
     end
     CIV.update(view, memory)
     EXPLORE.step(view, memory)   -- (ExplorationManager: before the combat's defence takes the free soldiers)
+    MIL.counter_siege(view, memory)
     ARMY.step(view, memory)   -- (EECPCombatManager::Tick: army.lua)
     SEA.step(view, memory)   -- (New: the sea raids and the fleet, after the army's pool)
     -- (the standing army's check at the next 30 s when the step has used most of its instruction budget: a large
@@ -531,15 +575,18 @@ function M.step(view, memory)
             view.stock.gold, view.stock.iron, #rm.centres, rm.needs.food, rm.needs.wood, rm.needs.stone, rm.needs.gold,
             rm.needs.iron, tostring(CIV.state(memory).advancing)))
     end
+    if view.time % 30000 < 1000 then R.supply(view, memory) end
     return {}
 end
 
--- every 250 game ms: the hits on the citizens answered at once (the classic answers in DamageTaken); the events are
+-- every 250 game ms: hits on citizens and boats answered at once (the classic answers in DamageTaken); the events are
 -- kept for the step
 function M.micro(info, memory)
     if memory.t == nil then
         return nil
     end
+    R.bind_classes(memory)
+    U.bind_tree(memory)
     memory.hits = memory.hits or {}
     local list = ai.events()
     local now = ai.time()

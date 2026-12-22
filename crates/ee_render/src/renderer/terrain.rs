@@ -16,6 +16,8 @@
 
 use std::collections::HashMap;
 
+use glam::{Mat3, Mat4, Vec3, Vec3Swizzles};
+
 use super::textures::TextureId;
 use crate::renderer::terrain_visible::VisiblePlan;
 
@@ -49,49 +51,37 @@ impl TerrainLights {
         let lights = device
             .into_iter()
             .filter(|&(kind, diffuse, _)| kind == LIGHT_DIRECTIONAL && diffuse != [0.0; 3])
-            .map(|(_, diffuse, d)| DirectionalLight { diffuse, to_light: [-d[0], -d[1], -d[2]] })
+            .map(|(_, diffuse, d)| DirectionalLight { diffuse, to_light: (-Vec3::from(d)).to_array() })
             .collect();
         TerrainLights { ambient, lights }
     }
 
-    /// The light a terrain point of `normal` gets: the ambient plus each light facing it, clamped to 0..1 (the
-    /// classic's operand order; a NaN intensity adds nothing).
-    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    fn illuminate(&self, intensity: impl Fn(Vec3) -> f32) -> [f32; 3] {
+        let mut light = Vec3::from(self.ambient);
+        for l in &self.lights {
+            let factor = intensity(Vec3::from(l.to_light));
+            if factor > 0.0 {
+                light += Vec3::from(l.diffuse) * factor;
+            }
+        }
+        // Scalar clamp retains NaNs in an ambient or diffuse channel.
+        light.to_array().map(|c| c.clamp(0.0, 1.0))
+    }
+
+    /// Terrain lighting accumulates the dot product from z to x.
     pub fn terrain_light(&self, normal: [f32; 3]) -> [f32; 3] {
-        let mut light = self.ambient;
-        for l in &self.lights {
-            let d = l.to_light;
-            let intensity = normal[2] * d[2] + normal[1] * d[1] + normal[0] * d[0];
-            if !(intensity > 0.0) {
-                continue;
-            }
-            for (lc, d) in light.iter_mut().zip(l.diffuse) {
-                *lc += d * intensity;
-            }
-        }
-        light.map(|c| c.clamp(0.0, 1.0))
+        let normal = Vec3::from(normal).zyx();
+        self.illuminate(|d| normal.dot(d.zyx()))
     }
 
-    /// The water's light: the ambient plus each light from above, clamped.
-    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    /// Water receives light from above, regardless of the horizontal components.
     pub fn water_light(&self) -> [f32; 3] {
-        let mut light = self.ambient;
-        for l in &self.lights {
-            let intensity = l.to_light[2];
-            if !(intensity > 0.0) {
-                continue;
-            }
-            for (lc, d) in light.iter_mut().zip(l.diffuse) {
-                *lc += d * intensity;
-            }
-        }
-        light.map(|c| c.clamp(0.0, 1.0))
+        self.illuminate(|d| d.z)
     }
 
-    /// A terrain point's lit colour: its colour times its light.
+    /// A terrain point's lit colour.
     pub fn lit(&self, normal: [f32; 3], color: [f32; 3]) -> [f32; 3] {
-        let light = self.terrain_light(normal);
-        [color[0] * light[0], color[1] * light[1], color[2] * light[2]]
+        (Vec3::from(color) * Vec3::from(self.terrain_light(normal))).to_array()
     }
 }
 
@@ -504,35 +494,24 @@ pub fn corners_by_material(
 /// The empty view's two black quads (no visible tile row: `Draw`'s other branch), from the camera (its
 /// transformation, rows, column vectors) and the rear clipping distance.
 pub fn black_quads(camera: &[[f32; 4]; 4], rear: f32) -> Vec<TerrainCorner> {
-    let apply = |v: [f32; 3]| -> [f32; 3] {
-        core::array::from_fn(|r| camera[r][0] * v[0] + camera[r][1] * v[1] + camera[r][2] * v[2])
-    };
-    let flat_normal = |mut v: [f32; 3]| {
-        v[2] = 0.0;
-        let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    let basis = Mat3::from_mat4(Mat4::from_cols_array_2d(camera).transpose());
+    let flat_normal = |axis: Vec3| {
+        let mut v = basis * axis;
+        v.z = 0.0;
+        let len = v.length();
+        // Direct division preserves the rounding of the original camera transform.
         if len > 0.0 {
-            v.map(|c| c / len)
+            v / len
         } else {
             v
         }
     };
-    let forward = flat_normal(apply([0.0, 1.0, 0.0]));
-    let right = flat_normal(apply([1.0, 0.0, 0.0]));
-    let (x, y) = (camera[0][3], camera[1][3]);
-    let scale = |v: [f32; 3], s: f32| [s * v[0], s * v[1], s * v[2]];
-    let at = |base: [f32; 3], side: f32| {
-        let o = scale(right, side);
-        [o[0] + base[0], o[1] + base[1], o[2] + base[2]]
-    };
-    let origin = [x, y, 0.0];
-    let near = {
-        let o = scale(forward, 7.071067);
-        [o[0] + x, o[1] + y, o[2]]
-    };
-    let far = {
-        let o = scale(forward, (rear * rear + rear * rear).sqrt());
-        [o[0] + x, o[1] + y, o[2]]
-    };
+    let forward = flat_normal(Vec3::Y);
+    let right = flat_normal(Vec3::X);
+    let origin = Vec3::new(camera[0][3], camera[1][3], 0.0);
+    let at = |base: Vec3, side: f32| (side * right + base).to_array();
+    let near = 7.071067 * forward + origin;
+    let far = (rear * rear + rear * rear).sqrt() * forward + origin;
     let p = [
         at(origin, -1000.0),
         at(origin, 1000.0),
@@ -555,13 +534,11 @@ pub fn black_quads(camera: &[[f32; 4]; 4], rear: f32) -> Vec<TerrainCorner> {
 
 /// Rows times rows (column vectors: `a * b` applies b first).
 pub fn multiply(a: &[[f32; 4]; 4], b: &[[f32; 4]; 4]) -> [[f32; 4]; 4] {
-    let mut out = [[0.0f32; 4]; 4];
-    for (r, row) in out.iter_mut().enumerate() {
-        for (k, cell) in row.iter_mut().enumerate() {
-            *cell = (0..4).map(|j| a[r][j] * b[j][k]).sum();
-        }
-    }
-    out
+    // Engine matrices store rows. Transpose at the boundary so each product
+    // still accumulates a[row][k] * b[k][column] in ascending k order.
+    let a = Mat4::from_cols_array_2d(a).transpose();
+    let b = Mat4::from_cols_array_2d(b).transpose();
+    (a * b).transpose().to_cols_array_2d()
 }
 
 /// The scene's camera: its inverse (world to camera) and camera to clip (y and z swapped: GE's camera looks along
@@ -699,7 +676,7 @@ pub fn highlight_corners(
     visible: impl Fn(u32, u32) -> bool,
     valid: impl Fn(u32, u32) -> bool,
 ) -> Vec<TerrainCorner> {
-    let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0) as u8;
+    let byte = |v: f32| crate::geval::vertarr::unit_to_byte(v) as u8;
     let constant = CornerColor::Constant(color.map(byte));
     let alpha = f32::from(byte(opacity)) / 255.0;
     let (start_x, start_y, end_x, end_y) = window;

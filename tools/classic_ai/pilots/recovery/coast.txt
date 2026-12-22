@@ -1,0 +1,19 @@
+344 original 344 1 3540 3990 4800 shoal bay cove anchovy
+345 original 345 1 5550 6150 6270 core recover homeminer coveredore steward offer homecrew homeoffer backstop
+351 original 351 2 4110 4710 4860 core recover orchard crossing homecrew homewalk backstop
+353 original 353 2 3810 4350 4560 shoal bay cove anchovy
+353 original 353 2 3810 4410 4560 core recover homeminer coveredore steward offer orchard crossing homecrew homeoffer backstop
+362 opening 362 2 6150 7470 7470 core backstop
+369 opening 369 1 5250 6300 6300 core backstop
+382.1.3060 game 382 1 3060 4800 4800 bay escort
+382.2.3060 game 382 2 3060 4800 4800 frigate
+384.1 target 384 1 6330 7140 7140 homecrew
+388.2.4590 game 388 2 4590 5940 5940 bay escort frigate
+389.1 target 389 1 5400 6940 6940 recover orchard crossing
+394.1.6450 game 394 1 6450 7680 7680 recover homeminer coveredore offer severe
+396.2.2850 game 396 2 2850 4530 4830 recover homeminer coveredore offer severe
+397.2.4500 game 397 2 4500 6000 6000 recover homeminer coveredore offer severe
+406.1.3450 game 406 1 3450 4800 4800 recover offer severe
+414.2.3600 game 414 2 3600 4620 4620 recover steady
+421.2.7470 game 421 2 7470 8370 8370 recover steady
+bridge original 1627443 2 3090 5100 5100 core backstop

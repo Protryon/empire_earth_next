@@ -15,11 +15,10 @@ use std::io::Write;
 use ee_data::content::{text_extension, Content};
 use ee_data::dump::dump_table;
 use ee_data::spec::find_table;
+use ee_data::text::Failure;
 
 use ee_base::fs::path_obj::new_memory_file;
-use ee_base::fs::CppFile;
-
-use super::P;
+use ee_base::fs::FileHandle;
 
 /// `kErrorOK`, `kErrorFailed`.
 const DX_OK: i64 = 0;
@@ -35,31 +34,38 @@ thread_local! {
 
 /// Bytes as a C string (cut at a NUL, as the C++'s `c_str` is read).
 fn c_text(bytes: &[u8]) -> CString {
-    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-    CString::new(&bytes[..end]).unwrap_or_default()
+    CString::new(ee_base::ustring::until_nul(bytes)).unwrap_or_default()
 }
 
 /// `kFileAccessRead`.
 const DX_READ: u32 = 1;
 
 /// `file->Open(kFileAccessRead)`.
-pub(crate) fn file_open_read(file: P) -> i64 {
-    CppFile(file as *mut _).open(DX_READ) as i64
+pub(crate) fn file_open_read(file: FileHandle) -> ee_base::fs::Result<()> {
+    file.open(DX_READ)
 }
 
 /// `file->Close()`.
-pub(crate) fn file_close(file: P) -> i64 {
-    CppFile(file as *mut _).close() as i64
+pub(crate) fn file_close(file: FileHandle) -> ee_base::fs::Result<()> {
+    file.close()
 }
 
-/// `file->GetLength(length)`.
-pub(crate) fn file_length(file: P, length: &mut u32) -> i64 {
-    CppFile(file as *mut _).length(length) as i64
+/// `Read(out)` as the status the host tables pass on and the count: `None` where the original left the count
+/// untouched (a memory file that is not open), 0 for any other failure.
+pub(crate) fn read_status(file: &mut ee_base::fs::spec::FsFileMut<'_>, out: &mut [u8]) -> (i32, Option<u32>) {
+    use ee_base::fs::ResultCode;
+    let read = file.read(out);
+    let count = match &read {
+        Ok(n) => Some(*n as u32),
+        Err(ee_base::fs::Error::NotOpen) if matches!(file, ee_base::fs::spec::FsFileMut::Mem(_)) => None,
+        Err(_) => Some(0),
+    };
+    (read.code(), count)
 }
 
 /// Read at most the supplied buffer's length.
-pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
-    let (status, got) = CppFile(file as *mut _).as_file_mut().read_bytes(buf);
+pub(crate) fn file_read(file: FileHandle, buf: &mut [u8], read: &mut u32) -> i64 {
+    let (status, got) = file.with(|f| read_status(&mut f.as_file_mut(), buf));
     if let Some(n) = got {
         *read = n;
     }
@@ -67,32 +73,30 @@ pub(crate) fn file_read(file: P, buf: &mut [u8], read: &mut u32) -> i64 {
 }
 
 /// `FSDeleteFile(file)` of a file a path found (a memory file too).
-pub(crate) fn file_delete(file: P) {
-    // SAFETY: a live file the caller owns (a path was made before it)
-    ee_base::fs::path_obj::delete_found_file_handle(file);
+pub(crate) fn file_delete(file: FileHandle) {
+    file.free();
 }
 
 /// A whole file's bytes; None when it cannot be read.
-fn read_whole_file(spec: P) -> Option<Vec<u8>> {
-    if file_open_read(spec) != DX_OK {
-        return None;
-    }
-    let mut length: u32 = 0;
-    let mut ok = file_length(spec, &mut length) == DX_OK;
+fn read_whole_file(spec: FileHandle) -> Option<Vec<u8>> {
+    file_open_read(spec).ok()?;
+    let length = spec.length();
+    let mut ok = length.is_ok();
+    let length = length.unwrap_or(0);
     let mut data = Vec::new();
     if ok {
         data.resize(length as usize, 0u8);
         let mut read: u32 = 0;
         ok = length == 0 || (file_read(spec, &mut data, &mut read) == DX_OK && read == length);
     }
-    file_close(spec);
+    let _ = file_close(spec);
     ok.then_some(data)
 }
 
-/// `PlatMessageShow(title, text, PLAT_MESSAGE_ERROR)` and `ESVerify(<EEDataTextFile.cpp>, line, text)`: a db table
+/// `show_message(title, text, MESSAGE_ERROR)` and `ESVerify(<EEDataTextFile.cpp>, line, text)`: a db table
 /// or rules document that cannot be served (the game stops at the verification).
-fn stop(title: &CStr, text: &CStr, line: u32) {
-    super::plat_message_show(title.as_ptr(), text.as_ptr(), DX_MESSAGE_ERROR);
+fn stop(title: &CStr, text: &CStr, line: u32, sim_world: &mut ee_sim::World) {
+    super::message_show(title, text, DX_MESSAGE_ERROR, sim_world);
     ee_base::error::verify_bytes(DX_FILE.to_bytes(), line, text.to_bytes());
 }
 
@@ -103,22 +107,23 @@ const DX_FILE: &CStr = c"C:\\EEX\\Empire Earth\\Database\\EEDataTextFile.cpp";
 /// The verification's line (the C++ case's `__LINE__`).
 const DX_LINE: u32 = 96;
 
-/// The content's reader: a table's text through the current path and folder.
+/// The content's reader: a table's text as the mods left it, else the game's own.
 fn read_text_table(table: &str) -> Option<Vec<u8>> {
+    crate::mods::table(table).or_else(|| read_own_table(&TEXT_DIRECTORY.with_borrow(Clone::clone), table))
+}
+
+/// A table's text through the current path, in `directory`, without the mods.
+pub(crate) fn read_own_table(directory: &[u8], table: &str) -> Option<Vec<u8>> {
     let table = table.as_bytes();
     let extension = text_extension(table)?;
-    let mut name = TEXT_DIRECTORY.with_borrow(Clone::clone);
+    let mut name = directory.to_vec();
     name.extend_from_slice(table);
     name.extend_from_slice(extension.as_bytes());
-    let name = ee_base::ustring::OwnedUString::from_bytes(c_text(&name).as_bytes());
-    let mut directory = ee_base::fs::spec::TempSpec::startup();
-    let mut spec = std::ptr::null_mut();
-    let status = super::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut directory.0))?;
-    let spec = super::OwnedPtr::new(spec as usize, file_delete);
-    if status != ee_base::fs::status::OK {
-        return None;
-    }
-    read_whole_file(spec.0)
+    let found = super::startup::with_data_path(|path| path.find_owned(&name))?.ok()?;
+    let spec = found.into_handle();
+    let data = read_whole_file(spec);
+    file_delete(spec);
+    data
 }
 
 /// Runs `f` with the thread's compiler content (created on first use).
@@ -162,8 +167,8 @@ fn dump_content(table: &[u8], data: &[u8]) {
 }
 
 /// A db table that cannot be served: the message box and the verification failure; NULL and kErrorFailed.
-fn failed(message: &[u8]) -> Result<Vec<u8>, i32> {
-    stop(c"Empire Earth: db text table", &c_text(message), DX_LINE);
+fn failed(message: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
+    stop(c"Empire Earth: db text table", &c_text(message), DX_LINE, sim_world);
     Err(DX_FAILED)
 }
 
@@ -218,73 +223,101 @@ pub(crate) const DB_EFFECTS_FILE: &CStr = c"db\\dbeffects.dat";
 pub(crate) const DB_AMBIENT_SOUNDS_FILE: &CStr = c"db\\dbambientsounds.dat";
 
 /// `EEDbFindFile(gDataPath, name, file)`: the table served into `file`; the error.
-pub(crate) fn find_in_data_path(name: &CStr, file: &mut P) -> i64 {
-    *file = 0;
-    let data = match compile_table(name.to_bytes()) {
+pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle, sim_world: &mut ee_sim::World) -> i64 {
+    *file = FileHandle::NULL;
+    let data = match compile_table(name.to_bytes(), sim_world) {
         Ok(data) => data,
         Err(status) => return i64::from(status),
     };
-    let mem = ee_base::fs::EeFsMemFile::over(data.into_boxed_slice(), 1000, true);
-    *file = new_memory_file(mem) as P;
+    let mem = ee_base::fs::MemoryBuffer::over(data.into_boxed_slice(), 1000, true);
+    *file = new_memory_file(mem);
     DX_OK
+}
+
+/// The eras of the epochs, by their ids: the tech tree has been compiled on this thread.
+pub(crate) fn eras() -> ee_data::era::Eras {
+    with_content(br"db\", |content| {
+        let index = content.ids("epochs").unwrap_or_default();
+        ee_data::era::Eras::of_ids(index.ids.values().map(|id| &id[..]))
+    })
+}
+
+/// The rows whose numbers saved games and scenarios hold.
+pub(crate) fn saved_rows() -> ee_data::saved_rows::Rows {
+    let mut rows = with_content(br"db\", |content| ee_data::saved_rows::Rows::of(content).unwrap_or_default());
+    rows.mods.clone_from(&crate::mods::active().simulation);
+    rows
 }
 
 /// Both tables have now been compiled on this thread. Use the same Content
 /// indexes that resolved their cross-references, without a world borrow.
 pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {
     with_content(br"db\", |content| {
-        ee_sim::ai::names_db::capture(session, content, b"dbobjects");
-        ee_sim::ai::names_db::capture(session, content, b"dbtechtree");
+        ee_sim::ai::names_db::capture(session, content);
     });
 }
 
 /// Compile a table into owned bytes. Only legacy file consumers need a memory-file handle.
-pub(crate) fn compile_table(name: &[u8]) -> Result<Vec<u8>, i32> {
+pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Result<Vec<u8>, i32> {
     let (directory, stem) = split_name(name);
     let Some(extension) = text_extension(&stem) else {
         let mut m = name.to_vec();
         m.extend_from_slice(b": no text form of this db table");
-        return failed(&m);
+        return failed(&m, sim_world);
     };
     let mut file = directory.clone();
     file.extend_from_slice(&stem);
     file.extend_from_slice(extension.as_bytes());
-    if super::startup::with_data_path(|path| path.has_file_bytes(c_text(&file).as_bytes()))
-        != Some(ee_base::fs::status::OK)
-    {
+    if super::startup::with_data_path(|path| path.has_file_bytes(&file)) != Some(true) {
         let mut m = file.clone();
         m.extend_from_slice(b": the db table is missing");
-        return failed(&m);
+        return failed(&m, sim_world);
     }
     let Some(t) = find_table(&stem) else {
         let mut m = file.clone();
         m.extend_from_slice(b": ");
         m.extend_from_slice(&stem);
         m.extend_from_slice(b": not a db table with a text form");
-        return failed(&m);
+        return failed(&m, sim_world);
     };
-    let compiled = with_content(&directory, |c| c.compile(t));
+    let compiled = with_content(&directory, |c| {
+        let bytes = c.compile(t)?;
+        ee_data::known::check(t.name, &*c.ids(t.name)?).map_err(|e| Failure::new(e.into_bytes()))?;
+        Ok::<_, Failure>(bytes)
+    });
     let data = match compiled {
         Ok(bytes) => bytes,
         Err(err) => {
             let mut m = file.clone();
             m.extend_from_slice(b": ");
             m.extend_from_slice(&err.text); // a broken text table
-            return failed(&m);
+            return failed(&m, sim_world);
         }
     };
     dump_content(&stem, &data);
     Ok(data)
 }
 
+/// Tells the player which mods are on and do not run: the game goes on without them.
+pub(crate) fn report_mod_problems(sim_world: &mut ee_sim::World) {
+    let mods = crate::mods::active();
+    if !mods.simulation.is_empty() {
+        ee_base::error::debug_out(format!("mods: {}\n", mods.simulation.join(", ")).as_bytes());
+    }
+    if !mods.problems.is_empty() {
+        let text = mods.problems.join("\n");
+        super::message_show(c"Empire Earth: mods", &c_text(text.as_bytes()), DX_MESSAGE_ERROR, sim_world);
+    }
+}
+
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through
 /// the same content; a broken one stops the game with its message.
-pub fn ee_gamecpp_db_load_rules() {
+pub fn ee_gamecpp_db_load_rules(sim_world: &mut ee_sim::World) {
     let res = with_content(br"db\", |c| ee_data::ffi::game_rules_mut().load(c));
     if let Err(err) = res {
         let mut m = b"db\\".to_vec();
         m.extend_from_slice(&err.text);
-        stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE);
+        stop(c"Empire Earth: db rules", &c_text(&m), DX_LINE, sim_world);
     }
 }
 

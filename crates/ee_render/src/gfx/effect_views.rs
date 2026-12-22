@@ -13,7 +13,7 @@ use crate::gfx::effect_vent::EeGfxVentUnit;
 use crate::gfx::effects::EeGfxColor;
 
 const EE_GFX_FILL_ACTION_DEAD: u32 = 6003;
-const EE_GFX_FILL_TYPE_MARKET_CP: u64 = 0x321;
+const EE_GFX_FILL_TYPE_MARKET_CP: u64 = ee_data::known::unit::B_MARKET_CP as u64;
 
 fn the(unit: Option<UnitView<'_>>) -> UnitView<'_> {
     unit.expect("the effect's unit")
@@ -120,10 +120,4 @@ pub fn has_complex(world: &World, unit: Option<UnitView<'_>>) -> bool {
 /// `mUnit->mStats->mMaxHitPoints`
 pub fn max_hit_points(unit: Option<UnitView<'_>>) -> i32 {
     the(unit).stats().expect("a unit's stats").max_hit_points() as i32
-}
-
-/// The marching icons' owner: the complex unit's player is the current player and it is built.
-pub fn icons_owner(world: &World, unit: Option<UnitView<'_>>, player: Option<PlayerView<'_>>) -> bool {
-    let c = complex(world, unit);
-    c.player_in(world).map(|o| o.handle()) == player.map(|p| p.handle()) && c.is_built()
 }

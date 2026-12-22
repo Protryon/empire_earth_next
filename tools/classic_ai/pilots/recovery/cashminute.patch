@@ -1,0 +1,22 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -181,7 +181,7 @@
+ end
+
+ -- A raid can leave a mine empty just before the next production pass.
+--- Give the economy two assignment cycles to find a replacement crew.
++-- Give the economy a minute to clear the warning and find a new crew.
+ local function withdraw_miners(memory, rm, gold, iron, time, source)
+     if not memory.cp or memory.cp.epoch ~= 2 or not memory.civ or not memory.civ.advancing
+         or memory.t.deathmatch or memory.t.island or memory.t.planets then return end
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -394,7 +394,7 @@
+                     -- A brief withdrawal can release the entire Bronze reserve.
+                     -- Citizens still use it. Other purchases can use any surplus.
+                     local left = r == "gold" and rm.gold_retreat or r == "iron" and rm.iron_retreat
+-                    if not left or view.epoch ~= 2 or citizen or share < 1000 or view.time >= left + 20000
++                    if not left or view.epoch ~= 2 or citizen or share < 1000 or view.time >= left + 60000
+                         or not memory.civ or not memory.civ.advancing then return true end
+                 end
+             end

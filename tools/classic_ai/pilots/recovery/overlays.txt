@@ -1,0 +1,314 @@
+core - militia@95d8d3d15d
+rally core +
+ashore rally +
+anycore core +
+small core +
+twice core +
+pocket core +
+sentry - army@95d8d3d15d +
+cohort - army@cad371b29f econ@cad371b29f metal@cad371b29f +
+harvest - econ@95d8d3d15d +
+reseed - econ@95d8d3d15d +
+replant reseed +
+finishfields - econ@95d8d3d15d +
+pantry - econ@95d8d3d15d main@2f46f40b9b resource@2f46f40b9b +
+supplytest - main@2f46f40b9b resource@95d8d3d15d +
+nearore - resource@0eb50c2b99
+circuit - resource@95d8d3d15d +
+tend - econ@95d8d3d15d resource@95d8d3d15d +
+tendall tend +
+tendbuild tendall +
+garden tendall +
+farmwalk tend +
+freshwalk farmwalk +
+shortwalk farmwalk +
+recover pantry resource@b42e985dd7 +
+shoal - sea@95d8d3d15d +
+bay shoal +
+cove bay econ@95d8d3d15d +
+anchovy cove +
+escort - main@95d8d3d15d sea@95d8d3d15d +
+frigate escort +
+homeminer recover +
+coveredore homeminer +
+steward recover +
+offer recover +
+orchard recover +
+crossing orchard +
+homecrew recover militia@95d8d3d15d
+homewalk crossing militia@95d8d3d15d
+homeoffer offer militia@95d8d3d15d
+steady offer +
+severe recover +
+backstop core +
+plotguard severe build@95d8d3d15d +
+shortguard plotguard +
+plotpause severe build@95d8d3d15d +
+plotretry plotpause +
+farmcargo severe econ@fe54c7cf3f
+plaincargo - econ@95d8d3d15d +
+safecargo shortguard econ@fe54c7cf3f
+crewstop severe +
+jobproof farmcargo +
+markedguard safecargo econ@1d0259e514 militia@e9cff51ae4
+homecargo farmcargo econ@7fc2f0fbbd militia@e9cff51ae4 resource@0eb50c2b99
+available homecargo +
+auditjobs homecargo +
+zerocrew homecargo +
+returning homecargo +
+homejobs homecargo econ@09ca948cca
+plotjobs - econ@9fce4d05ec resource@9fce4d05ec
+woodsearch - econ@09ca948cca +
+woodstay - econ@09ca948cca +
+woodquota woodsearch +
+plotrisk - build@95d8d3d15d +
+innerplot - build@95d8d3d15d +
+farplot innerplot +
+flexplot farplot +
+settledplot flexplot +
+sheltered - build@41f896ce67 +
+citizenback - militia@41f896ce67 +
+shortchase settledplot militia@41f896ce67 +citizenback
+widechase shortchase +
+localfight settledplot militia@41f896ce67 +
+localdefense - militia@41f896ce67 +
+defendplots settledplot militia@41f896ce67 +localdefense
+citizenwide citizenback +widechase
+batchcheck - militia@113380b130
+pursuitcheck batchcheck +localdefense
+rangecheck core +
+localguard - militia@6d348ef447
+guardplots settledplot militia@6d348ef447
+countroad - econ@7fc2f0fbbd +
+watchroad countroad +
+quietwood - econ@7fc2f0fbbd +
+quietroad countroad +quietwood
+treeprofile - resource@0eb50c2b99 +
+roadjobs - econ@09ca948cca +countroad
+watchjobs roadjobs +watchroad
+guardpay - units@95d8d3d15d +
+watchpay guardpay +
+bareguard guardpay +
+witnessfield - main@6d348ef447 build@6d348ef447 +
+delayfield witnessfield +
+tightfield delayfield +
+homefield witnessfield +
+compactfield homefield +
+watchmove - militia@6d348ef447 +
+samemove watchmove +
+nearmove watchmove +
+issuedmove samemove +
+holdcourse watchmove +
+holdturn holdcourse +
+earlywatchmove - militia@113380b130 +watchmove
+earlysamemove earlywatchmove +samemove
+earlynearmove earlywatchmove +nearmove
+earlyissuedmove earlysamemove +issuedmove
+watchzone - militia@6d348ef447 resource@6d348ef447 +
+crewfirst - econ@6d348ef447 +
+sparecrew crewfirst +
+walkclear - militia@6d348ef447 +
+sparebatch - econ@6d348ef447 +
+twojobs sparecrew +
+watchguard - army@6d348ef447 +
+waitsix watchguard +
+keepfour watchguard +
+keepsix keepfour +
+latefour keepfour +
+latehome latefour +
+watchfire watchzone +
+shipreach - militia@6d348ef447 +
+shipjob shipreach +
+safetree - resource@6d348ef447 +
+watchrefuge - militia@6d348ef447 +
+shortexit - militia@6d348ef447 +
+watchcash - militia@6d348ef447 units@6d348ef447 +
+cashpause - militia@6d348ef447 units@6d348ef447 +
+cashminute cashpause +
+oneload cashminute +
+watchready - units@6d348ef447 +
+soldierfirst watchready +
+watchbarracks - units@6d348ef447 +
+freshbarracks watchbarracks +
+watchbuild - civ@e895f9c1fa explore@e895f9c1fa militia@e895f9c1fa units@e895f9c1fa build@e895f9c1fa +
+clearcrew watchbuild +
+offsite clearcrew +
+centercrew offsite +
+nearcrew offsite +
+watchbuildgold - civ@e895f9c1fa explore@e895f9c1fa militia@e895f9c1fa units@e895f9c1fa econ@e895f9c1fa +
+clearstore - civ@e895f9c1fa explore@e895f9c1fa militia@e895f9c1fa units@e895f9c1fa build@e4f918fa0f
+watchgranary - build@e4f918fa0f +
+nextgranary watchgranary +
+compactgranary watchgranary +
+firstgranary - build@e4f918fa0f +
+turngranary - build@180185c136
+crewlog turngranary civ@e4f918fa0f +
+nearhelp crewlog +
+firsthelp crewlog +
+localhelp - civ@180185c136 +
+wallwatch - army@180185c136 civ@180185c136 +
+riskwall wallwatch +
+riskarea wallwatch +
+riskguard wallwatch +
+hithelp - main@180185c136 civ@180185c136 +
+freehead - units@180185c136 +
+nexthead - units@180185c136 +
+closehead - units@180185c136 +
+waitgrain - econ@180185c136 +
+sparegrain waitgrain +
+stuckgrain waitgrain +
+waitgrainturn waitgrain build@180185c136
+sparegrainturn sparegrain build@180185c136
+stuckgrainturn stuckgrain build@180185c136
+closegrain sparegrain build@180185c136 +
+insidegrain closegrain +
+neargrain insidegrain +
+wallcrew - army@180185c136 civ@180185c136 +
+covercrew - army@180185c136 civ@180185c136 +
+bankwatch - units@180185c136 +
+heldguard - units@180185c136 +
+backupgrain - build@ab0824fb50 econ@ab0824fb50
+byminute - units@180185c136 +
+onefromrate - units@180185c136 +
+duedate onefromrate +
+quietmetal - units@180185c136 +
+minuterest onefromrate +
+sync onefromrate +
+syncmean sync +
+keepmetal - units@180185c136 +
+syncmetal syncmean +
+syncanchor syncmean +
+pace syncanchor +
+paceguard pace +
+syncpay - units@180185c136 +
+standrate syncpay +
+firstdate syncpay +
+grossrate syncpay +
+afterbronze syncpay +
+clearplots backupgrain +
+routelog - militia@e895f9c1fa +
+rushout routelog +
+holdclear routelog +
+keepheading routelog +
+woodpause - units@e895f9c1fa +
+bankcrew woodpause +
+mealcrew bankcrew +
+jobcrew - units@e895f9c1fa resource@9fce4d05ec +
+jobhalf jobcrew +
+jobtrim jobcrew +
+jobtrim24 jobtrim +
+jobwood jobtrim +
+jobsteady jobwood +
+jobfresh jobwood +
+armyspace - army@09c3311c51 +
+freshsteady jobsteady +jobfresh
+fieldgun - militia@e895f9c1fa +
+jobmeal freshsteady econ@ab0824fb50 +
+jobfixed freshsteady +
+jobrate freshsteady +
+fixedmeal jobfixed econ@ab0824fb50 +jobmeal
+ratecrew jobrate econ@ab0824fb50 +jobmeal
+freshmeal jobfresh econ@ab0824fb50 +jobmeal
+jobplan - army@94f63669da econ@27006e662e resource@27006e662e units@27006e662e
+jobspend jobplan +
+jobreopen - units@27006e662e +
+jobrefill jobreopen +
+woodsurvey - resource@27006e662e +
+timberpost - resource@27006e662e +
+timbercrew - econ@27006e662e +
+timberjobs - econ@27006e662e resource@27006e662e +
+exitwatch - units@27006e662e +
+exitpost - units@27006e662e +
+exitpair exitpost +
+handwatch - main@27006e662e +
+handlane handwatch +
+slotclear handwatch units@27006e662e +
+exitloss handwatch units@27006e662e +
+homeward handwatch units@27006e662e +
+roadwatch handwatch units@27006e662e +
+splitlog handwatch econ@27006e662e +
+evacbirth - units@27006e662e +
+evaclook handwatch units@27006e662e +evacbirth
+splitwood - econ@27006e662e +splitlog
+evacchain evaclook +
+shelterjobs evacbirth +evacchain
+exitodds evacchain +
+hireodds shelterjobs +exitodds
+exitcore evacchain +
+corehire shelterjobs +exitcore
+openexit exitcore +
+exitsolo exitcore +
+spareplots splitwood build@27006e662e +clearplots +
+baseplots - econ@27006e662e build@27006e662e +clearplots +spareplots
+guardwatch - units@27006e662e +bankwatch
+lineguard - units@27006e662e +
+syncguard lineguard +
+firewatch - econ@27006e662e +
+crossfire firewatch +
+staymetal - econ@27006e662e +
+stayonly staymetal +
+homeguard lineguard +
+innerpull - militia@27006e662e +
+inneraway - militia@27006e662e +
+frontwatch roadwatch militia@27006e662e +
+guardwalk frontwatch units@27006e662e +lineguard +homeguard
+safebatch - units@27006e662e +
+batchwatch handwatch units@27006e662e +safebatch
+stepwatch frontwatch +
+stepguard guardwalk +stepwatch
+sidewood - econ@27006e662e +
+sidelog handwatch econ@27006e662e +sidewood
+sidemark sidelog +
+firstwood sidewood resource@27006e662e +
+zonewood sidewood +
+zonemark zonewood +
+homewood zonewood +
+lookout - civ@35804a1427
+overlap lookout build@27006e662e +
+rampart lookout +
+bastion overlap +rampart
+redoubt bastion +
+bulwark - civ@d9be0b9dab build@ffa9bb8ac1
+citadel bulwark +
+foundation - build@ffa9bb8ac1
+keepstone bulwark +
+eraspace - build@f1ac24a243
+erarange eraspace civ@f1ac24a243
+quarry bulwark econ@3483d3b760 +
+pierwatch - militia@3483d3b760 +
+pier pierwatch econ@3483d3b760 +
+equalwatch pierwatch +equalpier
+equalpier pier +
+inletwatch pierwatch +
+inlet inletwatch econ@3483d3b760 +pier +
+breakwater - militia@f2a454d330 econ@f2a454d330
+rangejobs breakwater civ@f1ac24a243 +
+yardhold breakwater units@f1ac24a243 +
+dockfire breakwater units@f1ac24a243 +
+dwell breakwater +
+moored breakwater +
+berth breakwater +
+campus - civ@f2a454d330 +
+fixwatch - civ@f2a454d330 +
+fixfire fixwatch +
+fixfort fixfire +
+fixwall fixfire +
+pairfix fixfire +
+fixguard fixfire +
+sitewatch - build@f2a454d330 +
+sitefire sitewatch +
+sitehome sitefire +
+siteroom sitehome +
+nextsite sitefire +
+sitewait sitefire +
+safecampus sitewait +
+safestudy - build@f2a454d330 +
+safeplants - build@f2a454d330 +
+safeyards safestudy +safeplants
+siteheat - build@f2a454d330 +
+yardsheat safeyards +siteheat
+guardyards fixguard build@f2a454d330 +safestudy +safeplants
+rallywatch - militia@f2a454d330 +
+rallyguard rallywatch +
+patrolwatch - militia@f2a454d330 +
+patrolrelief patrolwatch +

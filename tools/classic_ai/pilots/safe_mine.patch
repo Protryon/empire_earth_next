@@ -1,0 +1,37 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -480,5 +480,5 @@
+ -- Score only worked, visible metal deposits. Use the reported positions
+ -- in hundredths of a tile and the tile corner for simple resource objects.
+-local function mine_site(view, candidates, original)
++local function mine_site(view, memory, candidates, original)
+     if view.epoch < 2 or #candidates < 2 then return original end
+     local mines = {}
+@@ -505,5 +505,12 @@
+                 end
+             end
+-            if n > score or (n == score and id == original) then best, score = id, n end
++            -- Do not divert workers to an exposed mine. If none qualifies,
++            -- leave the current garrison plan alone.
++            if n > 0 and (n > score or (n == score and id == original)) then
++                local tx, ty = x // 100, y // 100
++                if not R.danger_at(memory, tx, ty) and not R.enemy_near(tx, ty) then
++                    best, score = id, n
++                end
++            end
+         end
+     end
+@@ -557,5 +564,5 @@
+         return
+     end
+-    local id = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
++    local id = mine_site(view, memory, candidates, candidates[ai.random(1, #candidates)])
+     local u = R.unit(id)
+     local room = (R.class_of(C.settlement).garrison or 0) - (u.garrisoned or 0)
+@@ -591,5 +598,5 @@
+         return
+     end
+-    local id = mine_site(view, candidates, candidates[ai.random(1, #candidates)])
++    local id = mine_site(view, memory, candidates, candidates[ai.random(1, #candidates)])
+     local u = R.unit(id)
+     local room = (R.class_of(C.town_center).garrison or 0) - (u.garrisoned or 0)

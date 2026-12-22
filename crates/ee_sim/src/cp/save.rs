@@ -27,15 +27,33 @@ use super::ffi::EE_CP_LEGACY_LAST_VERSION;
 use super::fields::EeCpFields;
 use super::file::{SaveFile, FAILED, OK};
 use super::legacy_load;
+/// The file transfers x before y, stopping on error. Keep a partially
+/// loaded town, including the value returned by the failing transfer.
+pub(crate) fn town_section(file: &mut SaveFile, tile: &mut [i32; 2], load: bool) -> i32 {
+    for axis in tile {
+        let result = if load {
+            let (result, value) = file.read_long(*axis);
+            *axis = value;
+            result
+        } else {
+            file.write_long(*axis)
+        };
+        if result != OK {
+            return result;
+        }
+    }
+    OK
+}
+
 /// The live placement and resource centres are stored separately from the
 /// player's copied fields. Keep the shared stream position across sections.
 pub trait Sections {
-    fn load_placement(&mut self, file: &mut SaveFile) -> i32;
-    fn save_placement(&mut self, file: &mut SaveFile) -> i32;
+    fn load_placement(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32;
+    fn save_placement(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32;
     fn town_tile(&self) -> [i32; 2];
-    fn set_town_tile(&mut self, tile: [i32; 2]);
-    fn load_center(&mut self, file: &mut SaveFile) -> i32;
-    fn save_center(&mut self, file: &mut SaveFile, index: usize) -> i32;
+    fn set_town_tile(&mut self, tile: [i32; 2], sim_world: &mut crate::World);
+    fn load_center(&mut self, file: &mut SaveFile, sim_world: &mut crate::World) -> i32;
+    fn save_center(&mut self, file: &mut SaveFile, index: usize, sim_world: &mut crate::World) -> i32;
 }
 
 /// What a load read past the fields: the running state of a 0.256-or-later save (the caller puts it back at the
@@ -52,6 +70,81 @@ pub struct EeCpLoaded {
     pub regroup_pending: bool,
     pub next_population_time: i32,
     pub last_damaged_time: i32,
+}
+
+/// Apply the stream snapshot after file callbacks and capture the post-load
+/// slot, history and queue together. A partially read block still changes
+/// the live fields but need not register both first-tick edits.
+pub(super) struct LoadedPlayer {
+    pub player: u64,
+    pub snapshot: EeCpFields,
+    pub loaded: EeCpLoaded,
+    pub live: bool,
+}
+
+pub(crate) struct Favorites {
+    types: [u32; 4],
+    history: Vec<(u32, i32)>,
+}
+
+impl crate::units::player::PlayerMutation for LoadedPlayer {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        use crate::world::game_hooks::WorldFixup;
+
+        let Self { player, snapshot, loaded, live } = self;
+        let target = world.player_by_handle_mut(player).expect("registered player");
+        let slot = target.player_id();
+        let f = &mut target.computer_mut().expect("computer player").fields;
+        f.apply_load(snapshot);
+        if live && loaded.favorites_ok {
+            let saved = Favorites {
+                types: [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType],
+                history: f.lists().history.clone(),
+            };
+            world.fixups.queue(WorldFixup::Player(PlayerRestore::Favorites { slot, player, saved }));
+        }
+        if loaded.running {
+            world.fixups.queue(WorldFixup::Player(PlayerRestore::Running { slot, player, loaded }));
+        }
+    }
+}
+
+pub(crate) enum PlayerRestore {
+    Favorites { slot: Option<crate::ids::PlayerId>, player: u64, saved: Favorites },
+    Running { slot: Option<crate::ids::PlayerId>, player: u64, loaded: EeCpLoaded },
+}
+
+impl PlayerRestore {
+    pub(crate) fn apply(self, w: &mut crate::World) {
+        match self {
+            Self::Favorites { slot, player, saved } => {
+                let Some(f) = restored_fields(w, slot, player) else { return };
+                [f.mFavoriteLandType, f.mFavoriteSeaType, f.mFavoriteAirType, f.mFavoriteSpaceType] = saved.types;
+                f.lists_mut().history = saved.history;
+            }
+            Self::Running { slot, player, loaded } => {
+                let Some(f) = restored_fields(w, slot, player) else { return };
+                f.mPopulationCap = loaded.population_cap as _;
+                f.mIsEnableTimeSet = loaded.enable_time_set;
+                f.mRegroupPending = loaded.regroup_pending;
+                f.mNextPopulationTime = loaded.next_population_time as _;
+                f.mLastDamagedTime = loaded.last_damaged_time as _;
+            }
+        }
+    }
+}
+
+fn restored_fields(
+    world: &mut crate::World,
+    slot: Option<crate::ids::PlayerId>,
+    player: u64,
+) -> Option<&mut EeCpFields> {
+    let p = world.player_mut(slot?)?;
+    if p.as_handle() != player {
+        return None;
+    }
+    Some(&mut p.computer_mut()?.fields)
 }
 
 /// The save versions' predicates (ee/EESaveGameFiles.h).
@@ -232,8 +325,34 @@ macro_rules! seg_i {
         )
     };
 }
+
+/// Overlay a current (0.283+) computer block on a controller initialized
+/// from the destination rules. Only transfer fields listed in the stream.
+/// In particular, the seed and list storage belong to the receiving player.
+pub(crate) fn overlay_current(snapshot: &mut EeCpFields, saved: &EeCpFields) {
+    macro_rules! copy_fields {
+        ($to:ident, $from:ident; $($field:ident,)*) => {
+            $( $to.$field = $from.$field; )*
+        };
+    }
+    seg_a!(copy_fields, snapshot, saved);
+    snapshot.mIsEnableTimeSet = saved.mIsEnableTimeSet;
+    seg_b!(copy_fields, snapshot, saved);
+    snapshot.mNextAttackTime = saved.mNextAttackTime;
+    seg_c!(copy_fields, snapshot, saved);
+    seg_d!(copy_fields, snapshot, saved);
+    snapshot.mNextExpansionTime = saved.mNextExpansionTime;
+    seg_e!(copy_fields, snapshot, saved);
+    snapshot.lists_mut().history.clone_from(&saved.lists().history);
+    seg_f!(copy_fields, snapshot, saved);
+    seg_g!(copy_fields, snapshot, saved);
+    seg_h!(copy_fields, snapshot, saved);
+    seg_i!(copy_fields, snapshot, saved);
+}
+
 /// `EEComputerPlayer::Load` after `EEPlayer::Load` (whose result is `r`): the refusals, the managers' blocks (or a
 /// retail file's legacy blocks), the fields, the centres, the history; `out` gets the running state.
+#[allow(clippy::too_many_arguments)]
 pub fn load(
     sections: &mut impl Sections,
     f: &mut SaveFile<'_>,
@@ -242,6 +361,7 @@ pub fn load(
     minor: u32,
     r: i32,
     out: &mut EeCpLoaded,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let mut r = r;
     *out = EeCpLoaded::default();
@@ -261,12 +381,12 @@ pub fn load(
     if r == OK && legacy {
         let mut tile = sections.town_tile();
         r = legacy_load::skip_civilization_manager(f, major, minor, &mut tile);
-        sections.set_town_tile(tile);
+        sections.set_town_tile(tile, sim_world);
         if r == OK {
             r = legacy_load::skip_exploration_manager(f, major, minor);
         }
     } else if r == OK {
-        r = sections.load_placement(f); // (stage 6: the managers' block is the town centre tile)
+        r = sections.load_placement(f, sim_world); // (stage 6: the managers' block is the town centre tile)
     }
     seg_a!(load_fields, f, r, p);
     load_fields!(f, r, p; mIsEnableTimeSet);
@@ -280,7 +400,7 @@ pub fn load(
             // a resource center's read error is reported (it used to be discarded)
             let mut i = 0;
             while i < count && r == OK {
-                r = sections.load_center(f);
+                r = sections.load_center(f, sim_world);
                 i += 1;
             }
         }
@@ -291,6 +411,9 @@ pub fn load(
     if r == OK {
         (r, count) = f.read_ulong(count);
         if r == OK {
+            if f.remaining_bytes().is_some_and(|remaining| count as usize > remaining / 8) {
+                return FAILED;
+            }
             let history = &mut p.lists_mut().history;
             history.resize(count as usize, (0, 0));
             for entry in history.iter_mut() {
@@ -348,6 +471,7 @@ pub fn load(
 /// `EEComputerPlayer::Save` after `EEPlayer::Save` (whose result is `r`): the managers' blocks, the fields (the
 /// enable-time flag as false, the next attack and expansion times relative to `game_time`), the centres, the
 /// history and the running state.
+#[allow(clippy::too_many_arguments)]
 pub fn save(
     sections: &mut impl Sections,
     f: &mut SaveFile<'_>,
@@ -356,10 +480,11 @@ pub fn save(
     minor: u32,
     game_time: u32,
     r: i32,
+    sim_world: &mut crate::World,
 ) -> i32 {
     let mut r = r;
     if r == OK {
-        r = sections.save_placement(f);
+        r = sections.save_placement(f, sim_world);
     }
     seg_a!(save_fields, f, r, p);
     if r == OK {
@@ -376,7 +501,7 @@ pub fn save(
         // a resource center's write error is reported (it used to be discarded)
         let mut i = 0;
         while i < count && r == OK {
-            r = sections.save_center(f, i as usize);
+            r = sections.save_center(f, i as usize, sim_world);
             i += 1;
         }
     }
@@ -411,3 +536,7 @@ pub fn save(
 #[cfg(test)]
 #[path = "save_tests.rs"]
 mod tests;
+
+#[cfg(not(test))]
+#[path = "checkpoint.rs"]
+pub(crate) mod checkpoint;

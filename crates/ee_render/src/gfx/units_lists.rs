@@ -1,68 +1,69 @@
 //! The units' render object's frame (EEROUnits.cpp's `UnitsFrame`: the graphics + LLE cluster's third round): the
-//! fill's render lists read in place (the view rfil.rs reads, `EeGfxRfilFrame`) as the records and indices
+//! fill's render lists borrowed from the pools (the view rfil.rs reads, `EeGfxRfilFrame`) as the records and indices
 //! ro_units.rs draws: each render unit with its graphic objects' models, textures and flags and its class's, each
 //! placed map object, the lists by pool index, the ghost records.
 
 #![allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
 
-use std::ffi::c_void;
-
 use ee_base::math::types::Ge3DPoint;
-use ee_data::tables::EeDataGraphicObjectFields;
+use ee_sim::geom::graphic_store::GraphicLibrary;
 
-use crate::gfx::effect_reads::{layout, Gobj};
+use crate::gfx::effect_reads::Gobj;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::fill::EeGfxFillObject;
-use crate::gfx::raster::{EeGfxModel, EeGfxObject, EeGfxRaster, EeGfxTexture};
-use crate::gfx::rfil::{slice, EeGfxListGhost, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPair};
+use crate::gfx::raster::{EeGfxModel, EeGfxRaster, EeGfxTexture, System};
+use crate::gfx::rfil::{with_object, EeGfxListUnit, EeGfxRfilFrame, EeGfxRfilPairs, PoolSlot};
 use crate::gfx::ro_units::{
     draw_labels, render_scene, EeGfxGhostRecord, EeGfxRenderObject, EeGfxRenderUnit, EeGfxUnitsScene,
 };
-use ee_sim::geom::model_handle::ModelHandle;
 
 /// `kUnitTypeWaypoint`.
-const UNIT_TYPE_WAYPOINT: u64 = 0x104;
-
-fn rd<T: Copy>(base: usize, off: usize) -> T {
-    // SAFETY: a live object's member (the frame's contract)
-    unsafe { std::ptr::read_unaligned((base + off) as *const T) }
-}
-
-fn object_fields(object: usize) -> EeDataGraphicObjectFields {
-    rd(object, layout().gobj_fields as usize)
-}
-
-/// A graphic object's model member's element `i` (`mModels[i]`, `mModel`).
-fn object_model(object: usize, off: u64, i: usize) -> Option<ModelHandle> {
-    rd(object, off as usize + i * std::mem::size_of::<Option<ModelHandle>>())
-}
+const UNIT_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
 
 fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }
 }
 
 /// One render unit as its passes read it (`UnitRecord`), strictly from the Pass 0 frame copy without touching `World`.
-fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
+fn unit_record<'a>(
+    models: &crate::model_cache::ModelCache,
+    graphics: Option<&GraphicLibrary>,
+    unit: &'a EeGfxListUnit,
+) -> EeGfxRenderUnit<'a> {
     let u = unit.head;
-    let g = layout();
-    let object = u.source as usize;
+    let object = graphics.and_then(|g| Gobj::of(g, u.source as usize));
     let animation = u.animation as usize;
-    let model = object_model(object, g.gobj_models, animation);
-    let fields = object_fields(object);
-    let center = if model.is_some() { crate::gfx::effect_reads::model_center(model) } else { Ge3DPoint::default() };
+    // the object's model and texture for the animation, its bar and record
+    let (model, texture, bar, drawn, alpha_ref, object_opacity) = object
+        .as_ref()
+        .map(|g| {
+            g.read(|o| {
+                (
+                    o.mModels.get(animation).copied().flatten(),
+                    o.mTextures.get(animation).copied().flatten(),
+                    o.mBar,
+                    o.fields.mIsDrawn,
+                    o.fields.mAlphaReference,
+                    o.fields.mOpacity,
+                )
+            })
+        })
+        .unwrap_or_default();
+    let center =
+        if model.is_some() { crate::gfx::effect_reads::model_center(models, model) } else { Ge3DPoint::default() };
     let mut r = EeGfxRenderUnit {
         transformation: u.transformation,
         player_color: color(u.player_color),
         tint_color: color(u.tint_color),
-        object: object as EeGfxObject,
+        object,
         model: EeGfxModel::loaded(model),
-        texture: EeGfxTexture::loaded(Gobj(object).texture(animation)),
+        texture: EeGfxTexture::loaded(texture),
         center,
-        bar: rd(object, g.gobj_bar as usize),
-        drawn: fields.mIsDrawn,
-        alpha_ref: fields.mAlphaReference,
-        object_opacity: fields.mOpacity,
-        object2: std::ptr::null_mut(),
+        bar,
+        drawn,
+        alpha_ref,
+        object_opacity,
+        object2: None,
         model2: EeGfxModel::NULL,
         texture2: EeGfxTexture::NONE,
         drawn2: false,
@@ -96,26 +97,28 @@ fn unit_record(unit: &EeGfxListUnit) -> EeGfxRenderUnit<'_> {
         second_full_opacity: u.second_full_opacity,
     };
     let object2 = u.source2 as usize;
-    if object2 != 0 {
-        r.object2 = object2 as EeGfxObject;
-        r.model2 = EeGfxModel::loaded(object_model(object2, g.gobj_model, 0));
-        r.texture2 = EeGfxTexture::loaded(Gobj(object2).shared_texture());
-        r.drawn2 = object_fields(object2).mIsDrawn;
+    if let Some(second) = graphics.and_then(|g| Gobj::of(g, object2)) {
+        second.read(|o| {
+            r.model2 = EeGfxModel::loaded(o.mModel);
+            r.texture2 = EeGfxTexture::loaded(o.mTexture);
+            r.drawn2 = o.fields.mIsDrawn;
+        });
+        r.object2 = Some(second);
     }
     r
 }
 
 /// One placed map object as its passes read it (`ObjectRecord`).
-fn object_record(s: &EeGfxFillObject) -> EeGfxRenderObject {
-    let g = layout();
-    let object = s.object as usize;
+fn object_record(graphics: Option<&GraphicLibrary>, s: &EeGfxFillObject) -> EeGfxRenderObject {
     let index = s.model_index as usize;
-    let fields = object_fields(object);
+    let (model, texture, bar, fields) = with_object(graphics, s.object as usize, |o| {
+        (o.mModels.get(index).copied().flatten(), o.mTextures.get(index).copied().flatten(), o.mBar, o.fields)
+    });
     EeGfxRenderObject {
         location: Ge3DPoint { x: s.location[0], y: s.location[1], z: s.location[2] },
-        model: EeGfxModel::loaded(object_model(object, g.gobj_models, index)),
-        texture: EeGfxTexture::loaded(Gobj(object).texture(index)),
-        bar: rd(object, g.gobj_bar as usize),
+        model: EeGfxModel::loaded(model),
+        texture: EeGfxTexture::loaded(texture),
+        bar,
         alpha_ref: fields.mAlphaReference,
         object_opacity: fields.mOpacity,
         model_scale: s.model_scale,
@@ -129,52 +132,38 @@ fn object_record(s: &EeGfxFillObject) -> EeGfxRenderObject {
     }
 }
 
-fn index(entry: usize, pool: usize, stride: usize) -> u32 {
-    (entry.wrapping_sub(pool) / stride) as u32
+/// The pool indices of a map's or a selection's entries (the pool's used entries: an entry outside them is left out).
+fn indices<S: PoolSlot>(entries: impl IntoIterator<Item = S>, used: usize) -> Vec<u32> {
+    entries.into_iter().map(PoolSlot::index).filter(|&i| i < used).map(|i| i as u32).collect()
 }
 
-fn map_indices(map: &[EeGfxRfilPair], pool: usize, stride: usize) -> Vec<u32> {
-    map.iter().map(|p| index(p.value, pool, stride)).collect()
+fn slots<S: PoolSlot>(map: &EeGfxRfilPairs<S>) -> impl Iterator<Item = S> + '_ {
+    map.iter().map(|pair| pair.slot)
 }
 
-fn pointer_indices(span: crate::gfx::rfil::EeGfxRfilSpan, pool: usize, stride: usize) -> Vec<u32> {
-    if span.data.is_null() {
-        return Vec::new();
-    }
-    // SAFETY: the frame's vector of pointers
-    unsafe { std::slice::from_raw_parts(span.data as *const usize, span.count) }
-        .iter()
-        .map(|&p| index(p, pool, stride))
-        .collect()
-}
-
-fn pool_or_none(entry: *const c_void, pool: usize, stride: usize) -> i32 {
-    if entry.is_null() {
-        -1
-    } else {
-        index(entry as usize, pool, stride) as i32
-    }
+/// An entry's pool index, -1 for none.
+fn index_or_none(slot: Option<impl PoolSlot>, used: usize) -> i32 {
+    slot.map(PoolSlot::index).filter(|&i| i < used).map_or(-1, |i| i as i32)
 }
 
 /// The frame's records and lists, then `scene` (its settings: the viewport, flags, window) with them, drawn
-/// (`labels`: the labels' pass, else the scene's).
-///
-/// # Safety
-/// The frame's pointers are live (the fill's lists, under the world's read lock).
-pub unsafe fn draw_lists(raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxUnitsScene<'_>, labels: bool) {
-    let (units_pool, unit_stride) = (f.units as usize, std::mem::size_of::<EeGfxListUnit>());
-    let (shadows_pool, shadow_stride) = (f.shadows as usize, std::mem::size_of::<EeGfxFillObject>());
-    // SAFETY: the caller's contract
-    let units_src = unsafe { slice(f.units, f.units_used) };
-    // SAFETY: the caller's contract
-    let ghosts_src = unsafe { slice(f.ghosts.data as *const EeGfxListGhost, f.ghosts.count) };
-    let units: Vec<EeGfxRenderUnit<'_>> = units_src.iter().map(unit_record).collect();
-    let ghosts: Vec<EeGfxGhostRecord<'_>> = ghosts_src
+/// (`labels`: the labels' pass, else the scene's), all in the graphics system the caller holds (`system`).
+pub fn draw_lists(
+    raster: &EeGfxRaster,
+    system: &mut System,
+    f: &EeGfxRfilFrame<'_>,
+    s: EeGfxUnitsScene<'_>,
+    labels: bool,
+) {
+    let models = &system.renderer().media().models;
+    let units: Vec<EeGfxRenderUnit<'_>> = f.units.iter().map(|u| unit_record(models, f.graphics, u)).collect();
+    let ghosts: Vec<EeGfxGhostRecord<'_>> = f
+        .ghosts
         .iter()
         .map(|record| {
             let u = record.unit.head;
             EeGfxGhostRecord {
-                unit: unit_record(&record.unit),
+                unit: unit_record(models, f.graphics, &record.unit),
                 heights: record.heights,
                 cells: record.cells,
                 tile_x: record.tile_x as i32,
@@ -185,22 +174,16 @@ pub unsafe fn draw_lists(raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxUnits
             }
         })
         .collect();
-    let objects: Vec<EeGfxRenderObject> =
-        (0..f.shadows_used).map(|i| object_record(&rd::<EeGfxFillObject>(shadows_pool, i * shadow_stride))).collect();
+    let objects: Vec<EeGfxRenderObject> = f.shadows.iter().map(|s| object_record(f.graphics, s)).collect();
+    let (unit_count, object_count) = (f.units.len(), f.shadows.len());
     let lists = [
-        map_indices(&f.maps[0], units_pool, unit_stride),
-        map_indices(&f.maps[1], units_pool, unit_stride),
-        pointer_indices(f.selected_units, units_pool, unit_stride),
-        map_indices(&f.maps[3], shadows_pool, shadow_stride),
-        map_indices(&f.maps[4], shadows_pool, shadow_stride),
-        pointer_indices(f.selected_objects, shadows_pool, shadow_stride),
+        indices(slots(&f.unit_maps[0]), unit_count),
+        indices(slots(&f.unit_maps[1]), unit_count),
+        indices(f.selected_units.iter().copied(), unit_count),
+        indices(slots(&f.object_maps[0]), object_count),
+        indices(slots(&f.object_maps[1]), object_count),
+        indices(f.selected_objects.iter().copied(), object_count),
     ];
-    let debug_text: &[u8] = if f.label_name.is_null() {
-        &[]
-    } else {
-        // SAFETY: `f.label_name` is a NUL-terminated string for the frame
-        unsafe { std::ffi::CStr::from_ptr(f.label_name).to_bytes() }
-    };
     let s = EeGfxUnitsScene {
         units: &units,
         objects: &objects,
@@ -210,16 +193,16 @@ pub unsafe fn draw_lists(raster: &EeGfxRaster, f: &EeGfxRfilFrame, s: EeGfxUnits
         objects0: &lists[3],
         objects1: &lists[4],
         selected_objects: &lists[5],
-        selected_unit: pool_or_none(f.selected_unit, units_pool, unit_stride),
-        selected_object: pool_or_none(f.selected_object, shadows_pool, shadow_stride),
+        selected_unit: index_or_none(f.selected_unit, unit_count),
+        selected_object: index_or_none(f.selected_object, object_count),
         ghosts: &ghosts,
-        debug_unit: pool_or_none(f.label_unit, units_pool, unit_stride),
-        debug_text,
+        debug_unit: index_or_none(f.label_unit, unit_count),
+        debug_text: f.label_name,
         ..s
     };
     if labels {
-        raster.drawn(false, |l| draw_labels(l, &s));
+        raster.drawn_in(system, false, |l| draw_labels(l, &s));
     } else {
-        render_scene(&s, |draws, f| raster.drawn(draws, f));
+        render_scene(&s, system, |g, draws, f| raster.drawn_in(g, draws, f));
     }
 }

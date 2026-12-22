@@ -1,0 +1,23 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -747,4 +747,9 @@
+         else
+             local code, reason, n, id = ai.build({w.id}, class, x, y)
++            -- The economy picks a specific tile for a worked resource patch.
++            -- A different drop site may have occupied it while we waited.
++            if reason == "cannot_place" and class == C.settlement and (req.x ~= 0 or req.y ~= 0) then
++                return false, true
++            end
+             if code ~= "ok" then
+                 return false
+@@ -877,5 +882,9 @@
+             else
+                 tried = tried + 1
+-                if start_building(view, memory, req, e) then
++                local built, blocked = start_building(view, memory, req, e)
++                if blocked then
++                    print(string.format("classic_lua build.blocked %s x=%d y=%d", req.class, req.x, req.y))
++                    R.remove_costs(memory, U().ledger_cost(req.class), 1)
++                elseif built then
+                     print(string.format("classic_lua build.start %s", req.class))
+                     R.remove_costs(memory, U().ledger_cost(req.class), 1)

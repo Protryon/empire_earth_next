@@ -11,17 +11,17 @@ use crate::iced_ui::{
 /// A front-end screen's action, run by `bridge::menus::run_menu_action` on the sender's form.
 #[derive(Debug, PartialEq)]
 pub(crate) enum MenuAction {
-    /// A menu event (`screens::menus::dispatch`).
-    Event(u32),
+    /// A typed command for a front-end menu.
+    Command(crate::menu::menus::MenuCommand),
     /// A main game form's event a model-backed screen's hot key sends (the main menu's media dump:
-    /// `screens::main_game::dispatch`).
+    /// `hud::main_game::dispatch`).
     MainGameEvent(u32),
     SetEditText {
         control: u32,
         text: String,
     },
     Settings(settings::Action),
-    /// A load or save screen's event (`screens::save_load_ffi::dispatch`).
+    /// A load or save screen's event (`menu::save_load_ffi::dispatch`).
     SaveLoadEvent(u32),
     /// A button of the model-backed screen pressed (`iced_ui::nav_press`: the event its opener hung on it, else its
     /// form's factory's).
@@ -31,7 +31,7 @@ pub(crate) enum MenuAction {
         control: u32,
         line: u32,
     },
-    /// The scenario intro's event (`screens::scenario_screens_ffi::dispatch`).
+    /// The scenario intro's event (`menu::scenario_screens_ffi::dispatch`).
     ScenarioIntroEvent(u32),
     CustomCampaign(custom_campaign::Action),
     CampaignScenario(campaign_scenario::Action),
@@ -45,12 +45,12 @@ impl MenuAction {
         }
         matches!(
             self,
-            MenuAction::Event(_)
+            MenuAction::Command(_)
                 | MenuAction::SaveLoadEvent(_)
                 | MenuAction::ListSelect { form: save_game::FORM_SAVE_GAME, .. }
                 | MenuAction::Press(_)
                 | MenuAction::ScenarioIntroEvent(_)
-                | MenuAction::CustomCampaign(custom_campaign::Action::Event(_))
+                | MenuAction::CustomCampaign(custom_campaign::Action::Accept | custom_campaign::Action::Cancel)
                 | MenuAction::CampaignScenario(campaign_scenario::Action::Event(_))
                 | MenuAction::ModalDialog(modal_dialog::Action::TriggerButton(_))
         )
@@ -58,7 +58,7 @@ impl MenuAction {
 }
 
 pub(crate) fn main_menu(screen: &mut main_menu::MainMenu, message: main_menu::Message) -> Vec<ScreenAction> {
-    super::sent(screen.update(message).map(MenuAction::Event))
+    super::sent(screen.update(message).map(MenuAction::Command))
 }
 
 pub(crate) fn single_player(
@@ -66,7 +66,7 @@ pub(crate) fn single_player(
     message: single_player::Message,
 ) -> Vec<ScreenAction> {
     super::sent(screen.update(message).map(|a| match a {
-        single_player::Action::Event(event) => MenuAction::Event(event),
+        single_player::Action::Command(event) => MenuAction::Command(event),
         single_player::Action::SetEditText { control, text } => MenuAction::SetEditText { control, text },
     }))
 }
@@ -76,7 +76,7 @@ pub(crate) fn settings(screen: &mut settings::SettingsScreen, message: settings:
 }
 
 pub(crate) fn campaign(screen: &mut campaign::CampaignPicker, message: campaign::Message) -> Vec<ScreenAction> {
-    super::sent(screen.update(message).map(MenuAction::Event))
+    super::sent(screen.update(message).map(MenuAction::Command))
 }
 
 pub(crate) fn file_picker(screen: &mut file_picker::FilePicker, message: file_picker::Message) -> Vec<ScreenAction> {

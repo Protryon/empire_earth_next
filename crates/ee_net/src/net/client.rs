@@ -15,10 +15,12 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicU32, AtomicU8, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
+use ee_base::fs;
+
 use crate::net::lagloss::LagLoss;
 use crate::net::qhost::*;
 use crate::net::recplay::{RecPlay, MODE_PLAYING};
-use crate::net::rlock::RLock;
+use parking_lot::ReentrantMutex;
 
 /// `ESVERIFY_AT`'s unit for this file (QHost::verify)
 pub const UNIT: u32 = 3;
@@ -28,10 +30,6 @@ pub const SLOT_NONE: u8 = 0xff;
 pub const ERROR_NOT_OPEN: i32 = 4;
 /// `kConnectionAccepted`
 pub const CONNECTION_ACCEPTED: i32 = 1;
-
-/// `TSEvent::WaitAny`'s answers besides an index
-pub const WAIT_ANY_TIMEOUT: i32 = -1;
-pub const WAIT_ANY_FAILED: i32 = -2;
 
 /// The thread kinds this object starts (`QHost::thread_new`; 0 and 1 are the lone queues' own)
 pub const THREAD_CL_LAG: u32 = 2;
@@ -93,27 +91,36 @@ pub use crate::net::ffi_comms::EeNetCommsField as BaseField;
 /// The client's calls out besides the queues' (`QHost`): the engine, the protocol and its connections, the messages,
 /// the received file and the C++ class's virtual members.
 pub trait ClientHost: QHost {
-    /// `TSEvent::WaitAny`: the index of the set event (the lowest), WAIT_ANY_TIMEOUT or WAIT_ANY_FAILED
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32;
+    /// `TSEvent::WaitAny`
+    fn wait_any(&self, events: &[&Self::Event], timeout: u32) -> WaitAny;
     /// Real-time (unscaled) millisecond clock for transport timeouts.
     fn real_time(&self) -> u32 {
         self.time()
     }
     /// Real-time (unscaled) `TSEvent::WaitAny` for transport timeouts.
-    fn wait_any_real(&self, events: &[Ev], timeout: u32) -> i32 {
+    fn wait_any_real(&self, events: &[&Self::Event], timeout: u32) -> WaitAny {
         self.wait_any(events, timeout)
     }
-    /// `SetPriority(PLAT_PRIORITY_TIME_CRITICAL)`
-    fn thread_priority(&self, t: Thr);
+    /// `SetPriority(TimeCritical)`
+    fn thread_priority(&self, t: &Self::Thread);
 
     /// `NEProtocol::GetCount()`
     fn protocol_count(&self) -> u32;
     /// `NEProtocol::GetProtocol(0, out)`
     fn protocol_get(&self, out: &mut usize) -> i32;
     /// `Connect(name, host, address, 2, event, out, timeout)`
-    fn connect(&self, name: &[u8], host: &[u8], address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32;
+    #[allow(clippy::too_many_arguments)]
+    fn connect(
+        &self,
+        name: &[u8],
+        host: &[u8],
+        address: &[u8],
+        event: &Self::Event,
+        out: &mut usize,
+        timeout: u32,
+    ) -> i32;
     /// `ConnectForXfer(connection, 1, event, out)`
-    fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32;
+    fn connect_for_xfer(&self, connection: usize, event: &Self::Event, out: &mut usize) -> i32;
     /// `NEConnection::Close()`
     fn conn_close(&self, connection: usize) -> i32;
     /// `NEConnection::Receive(buffer's size, buffer, length)`
@@ -151,16 +158,16 @@ pub trait ClientHost: QHost {
     /// Take a snapshot of the transfer block before calling into the file system.
     fn msg_xfer_data(&self, m: Msg) -> Vec<u8>;
 
-    /// Write the valid portion of the received block.
-    fn fsfile_write(&self, f: FileH, data: &[u8], written: &mut u32) -> i32;
-    fn fsfile_close(&self, f: FileH);
-    fn fsfile_delete(&self, f: FileH);
+    /// Write the valid portion of the received block; `written` is the count written (0 on a failure).
+    fn fsfile_write(&self, f: Self::File, data: &[u8], written: &mut u32) -> fs::Result<()>;
+    fn fsfile_close(&self, f: Self::File);
+    fn fsfile_delete(&self, f: Self::File);
     /// `delete` of the received file
-    fn fsfile_free(&self, f: FileH);
+    fn fsfile_free(&self, f: Self::File);
 
     // the C++ class's virtual members (the game's EEClient)
-    /// Create the destination from the unpadded file name.
-    fn create_xfer_file(&self, name: &[u8], size: u32) -> FileH;
+    /// Create the destination from the unpadded file name (None: no file made).
+    fn create_xfer_file(&self, name: &[u8], size: u32) -> Option<Self::File>;
     fn is_playback_recording_session(&self) -> bool;
     fn connect_timeout(&self) -> u32;
     fn client_slot(&self) -> u8;
@@ -194,6 +201,9 @@ impl<H: ClientHost> ClientQ<H> {
 }
 
 impl<H: ClientHost> QHost for ClientQ<H> {
+    type Event = H::Event;
+    type Thread = H::Thread;
+    type File = H::File;
     fn time(&self) -> u32 {
         self.c().host.time()
     }
@@ -206,31 +216,31 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn fpu_check(&self) {
         self.c().host.fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> H::Event {
         self.c().host.event_new()
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &H::Event) {
         self.c().host.event_free(e)
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &H::Event) {
         self.c().host.event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &H::Event) {
         self.c().host.event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &H::Event, timeout: u32) -> Wait {
         self.c().host.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<H::Thread> {
         let kind = if kind == THREAD_LAG { THREAD_CL_LAG } else { THREAD_CL_PLAYBACK };
         let c = self.c();
         let h = c.self_handle.load(SeqCst);
-        c.host.thread_new(kind, if h != 0 { h } else { obj }, out)
+        c.host.thread_new(kind, if h != 0 { h } else { obj })
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &H::Thread, name: &str) {
         self.c().host.thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: H::Thread) {
         self.c().host.thread_free(t)
     }
     fn msg_reference(&self, m: Msg) {
@@ -262,28 +272,28 @@ impl<H: ClientHost> QHost for ClientQ<H> {
             }
         }
     }
-    fn file_create(&self, f: FileH) -> i32 {
+    fn file_create(&self, f: H::File) -> fs::Result<()> {
         self.c().host.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> i32 {
+    fn file_delete(&self, f: H::File) -> fs::Result<()> {
         self.c().host.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: u32) -> i32 {
+    fn file_open(&self, f: H::File, access: FileAccess) -> fs::Result<()> {
         self.c().host.file_open(f, access)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: H::File) {
         self.c().host.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> i32 {
+    fn file_write(&self, f: H::File, data: &[u8]) -> fs::Result<()> {
         self.c().host.file_write(f, data)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> i32 {
+    fn file_write_u32(&self, f: H::File, value: u32) -> fs::Result<()> {
         self.c().host.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> i32 {
+    fn file_read_u32(&self, f: H::File, value: &mut u32) -> fs::Result<()> {
         self.c().host.file_read_u32(f, value)
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> i32 {
+    fn file_read(&self, f: H::File, buf: &mut [u8]) -> fs::Result<usize> {
         self.c().host.file_read(f, buf)
     }
 }
@@ -316,18 +326,18 @@ pub struct Client<H: ClientHost + 'static> {
     self_handle: AtomicUsize,
     lag: OnceLock<LagLoss<ClientQ<H>>>,
     rec: OnceLock<RecPlay<ClientQ<H>>>,
-    incoming_lock: RLock,
+    incoming_lock: ReentrantMutex<()>,
     incoming: Mutex<VecDeque<Msg>>,
-    outgoing_lock: RLock,
+    outgoing_lock: ReentrantMutex<()>,
     outgoing: Mutex<VecDeque<Msg>>,
     last_tick_response: AtomicUsize,
     protocol: AtomicUsize,
     connection: AtomicUsize,
     xfer_connection: AtomicUsize,
     start_connect_message: AtomicUsize,
-    main_thread: AtomicUsize,
-    receive_thread: AtomicUsize,
-    events: [AtomicUsize; EVENTS],
+    main_thread: ThreadSlot<H::Thread>,
+    receive_thread: ThreadSlot<H::Thread>,
+    events: [H::Event; EVENTS],
     current_physics_tick: AtomicU32,
     current_communications_tick: AtomicU32,
     last_user_input_time: AtomicU32,
@@ -349,31 +359,24 @@ impl<H: ClientHost> Client<H> {
         if host.protocol_get(&mut protocol) != ERROR_OK {
             host.verify(UNIT, 40);
         }
-        let events: [AtomicUsize; EVENTS] = std::array::from_fn(|_| AtomicUsize::new(0));
-        for (i, e) in events.iter().enumerate() {
-            let ev = host.event_new();
-            e.store(ev, SeqCst);
-            if ev == 0 {
-                host.verify(UNIT, 57 + i as u32);
-            }
-        }
+        let events: [H::Event; EVENTS] = std::array::from_fn(|_| host.event_new());
         let c = Arc::new(Client {
             host,
             comms,
             self_handle: AtomicUsize::new(0),
             lag: OnceLock::new(),
             rec: OnceLock::new(),
-            incoming_lock: RLock::new(),
+            incoming_lock: ReentrantMutex::new(()),
             incoming: Mutex::new(VecDeque::new()),
-            outgoing_lock: RLock::new(),
+            outgoing_lock: ReentrantMutex::new(()),
             outgoing: Mutex::new(VecDeque::new()),
             last_tick_response: AtomicUsize::new(0),
             protocol: AtomicUsize::new(protocol),
             connection: AtomicUsize::new(0),
             xfer_connection: AtomicUsize::new(0),
             start_connect_message: AtomicUsize::new(0),
-            main_thread: AtomicUsize::new(0),
-            receive_thread: AtomicUsize::new(0),
+            main_thread: ThreadSlot::new(),
+            receive_thread: ThreadSlot::new(),
             events,
             current_physics_tick: AtomicU32::new(0),
             current_communications_tick: AtomicU32::new(0),
@@ -405,12 +408,12 @@ impl<H: ClientHost> Client<H> {
             self.host.msg_dereference(r);
         }
         self.search_for_game(false);
-        self.host.thread_free(self.receive_thread.load(SeqCst));
-        self.host.thread_free(self.main_thread.load(SeqCst));
+        self.receive_thread.free(&self.host);
+        self.main_thread.free(&self.host);
         self.rec().release();
         self.lag().release();
         for e in &self.events {
-            self.host.event_free(e.load(SeqCst));
+            self.host.event_free(e);
         }
     }
 
@@ -420,8 +423,8 @@ impl<H: ClientHost> Client<H> {
     pub fn rec(&self) -> &RecPlay<ClientQ<H>> {
         self.rec.get().unwrap()
     }
-    fn ev(&self, i: usize) -> Ev {
-        self.events[i].load(SeqCst)
+    fn ev(&self, i: usize) -> &H::Event {
+        &self.events[i]
     }
     fn verify(&self, ok: bool, line: u32) {
         if !ok {
@@ -504,20 +507,18 @@ impl<H: ClientHost> Client<H> {
     /// `StartThreads`: the main and receive threads made at time-critical priority, waited for and named. `me` is
     /// this object as the thread bodies' argument.
     pub fn start_threads(&self, me: usize) {
-        let mut t = 0;
-        let r = self.host.thread_new(THREAD_CL_MAIN, me, &mut t);
-        self.main_thread.store(t, SeqCst);
-        self.verify(r == ERROR_OK, 1245);
-        let mut t = 0;
-        let r = self.host.thread_new(THREAD_CL_RECEIVE, me, &mut t);
-        self.receive_thread.store(t, SeqCst);
-        self.verify(r == ERROR_OK, 1246);
-        self.host.thread_priority(self.main_thread.load(SeqCst));
-        self.host.thread_priority(self.receive_thread.load(SeqCst));
+        let t = self.host.thread_new(THREAD_CL_MAIN, me);
+        self.verify(t.is_some(), 1245);
+        self.main_thread.put(t);
+        let t = self.host.thread_new(THREAD_CL_RECEIVE, me);
+        self.verify(t.is_some(), 1246);
+        self.receive_thread.put(t);
+        self.main_thread.with(|t| self.host.thread_priority(t));
+        self.receive_thread.with(|t| self.host.thread_priority(t));
         self.host.event_wait(self.ev(EV_MAIN_STARTED), WAIT_INFINITE);
         self.host.event_wait(self.ev(EV_RECEIVE_STARTED), WAIT_INFINITE);
-        self.host.thread_name(self.main_thread.load(SeqCst), "CommMain");
-        self.host.thread_name(self.receive_thread.load(SeqCst), "CommRecv");
+        self.main_thread.with(|t| self.host.thread_name(t, "CommMain"));
+        self.receive_thread.with(|t| self.host.thread_name(t, "CommRecv"));
     }
 
     pub fn set_handle(&self, h: usize) {
@@ -641,7 +642,7 @@ impl<H: ClientHost> Client<H> {
         loop {
             self.host.fpu_check();
             match self.host.wait_any_real(&events, timeout) {
-                0 => {
+                WaitAny::Set(0) => {
                     self.host.event_clear(events[0]);
                     {
                         let _g = self.incoming_lock.lock();
@@ -655,21 +656,21 @@ impl<H: ClientHost> Client<H> {
                     }
                     self.host.event_set(self.ev(EV_RECEIVE_CAN_GO));
                 }
-                1 => {
+                WaitAny::Set(1) => {
                     self.host.event_clear(events[1]);
                     self.host.event_set(self.ev(EV_MAIN_FINISHED));
                     return 0;
                 }
-                2 => {
+                WaitAny::Set(2) => {
                     self.host.event_clear(events[2]);
                     timeout = 10000;
                 }
-                3 => {
+                WaitAny::Set(3) => {
                     self.host.event_clear(events[3]);
                     self.host.set_connection_state(2);
                     timeout = WAIT_INFINITE;
                 }
-                WAIT_ANY_TIMEOUT => {
+                WaitAny::TimedOut => {
                     let trys = self.num_connection_trys.load(SeqCst).wrapping_add(1);
                     self.num_connection_trys.store(trys, SeqCst);
                     let m = self.start_connect_message.load(SeqCst);
@@ -701,7 +702,7 @@ impl<H: ClientHost> Client<H> {
         let mut timed_out = false;
         let mut xfer_buffer: Vec<u8> = Vec::new();
         let mut xfer_received: u32 = 0;
-        let mut file: FileH = 0;
+        let mut file: Option<H::File> = None;
         let mut last_time: u32 = 0;
         let mut elapsed: u32 = 0;
         let mut timeout: u32 = SILENCE_STEP;
@@ -720,7 +721,7 @@ impl<H: ClientHost> Client<H> {
             self.host.fpu_check();
             self.host.real_time();
             match self.host.wait_any_real(&events, timeout) {
-                0 => 'packets: {
+                WaitAny::Set(0) => 'packets: {
                     self.host.event_clear(events[0]);
                     self.host.event_wait(self.ev(EV_RECEIVE_CAN_GO), WAIT_INFINITE);
                     self.host.event_clear(self.ev(EV_RECEIVE_CAN_GO));
@@ -758,13 +759,13 @@ impl<H: ClientHost> Client<H> {
                     }
                     self.host.event_set(self.ev(EV_RECEIVE_CAN_GO));
                 }
-                1 => {
+                WaitAny::Set(1) => {
                     timeout = SILENCE_STEP;
                     elapsed = 0;
                     self.host.event_clear(events[1]);
                     exit = true;
                 }
-                2 => {
+                WaitAny::Set(2) => {
                     timeout = SILENCE_STEP;
                     elapsed = 0;
                     self.host.event_clear(events[2]);
@@ -776,8 +777,10 @@ impl<H: ClientHost> Client<H> {
                     let want = size.wrapping_sub(xfer_received);
                     let from = (xfer_received as usize).min(xfer_buffer.len());
                     let to = from.saturating_add(want as usize).min(xfer_buffer.len());
-                    self.host.xfer_receive(&mut xfer_buffer[from..to], &mut received);
-                    xfer_received = xfer_received.wrapping_add(received);
+                    // (a failed read and a closed peer leave `received` at the read before: those bytes were
+                    // counted already)
+                    let result = self.host.xfer_receive(&mut xfer_buffer[from..to], &mut received);
+                    xfer_received = xfer_received.wrapping_add(if result == ERROR_OK { received } else { 0 });
                     if xfer_received > size {
                         self.host.verify(UNIT, 1038);
                     } else if xfer_received == size {
@@ -796,7 +799,7 @@ impl<H: ClientHost> Client<H> {
                                 };
                                 xfer_id = id;
                                 file = self.host.create_xfer_file(name, file_size);
-                                if file == 0 {
+                                if file.is_none() {
                                     let slot = self.host.client_slot();
                                     let values = [slot as u32, percent_done, xfer_id, status_id];
                                     let s = self.host.msg_new(MSG_XFER_STATUS, &values);
@@ -804,11 +807,11 @@ impl<H: ClientHost> Client<H> {
                                 }
                             }
                             1 => {
-                                if file != 0 {
+                                if let Some(file) = file {
                                     let data = self.host.msg_xfer_data(x);
                                     let n = self.host.msg_get(x, XFER_DATA_SIZE) as u32;
                                     if let Some(payload) = data.get(..n as usize) {
-                                        self.host.fsfile_write(file, payload, &mut received);
+                                        let _ = self.host.fsfile_write(file, payload, &mut received);
                                     }
                                 } else {
                                     xfer_id = 0xffff;
@@ -818,24 +821,26 @@ impl<H: ClientHost> Client<H> {
                                     self.local_user_input(s, SLOT_SERVER);
                                 }
                             }
-                            2 if file != 0 => {
-                                self.host.fsfile_close(file);
-                                self.host.fsfile_free(file);
-                                file = 0;
+                            2 => {
+                                if let Some(file) = file.take() {
+                                    self.host.fsfile_close(file);
+                                    self.host.fsfile_free(file);
+                                }
                             }
-                            3 if file != 0 => {
-                                self.host.fsfile_close(file);
-                                self.host.fsfile_delete(file);
-                                self.host.fsfile_free(file);
-                                file = 0;
+                            3 => {
+                                if let Some(file) = file.take() {
+                                    self.host.fsfile_close(file);
+                                    self.host.fsfile_delete(file);
+                                    self.host.fsfile_free(file);
+                                }
                             }
                             _ => {}
                         }
                         self.host.msg_dereference(x);
                     }
                 }
-                WAIT_ANY_TIMEOUT => timed_out = true,
-                WAIT_ANY_FAILED => {
+                WaitAny::TimedOut => timed_out = true,
+                WaitAny::Failed => {
                     timeout = SILENCE_STEP;
                     elapsed = 0;
                 }

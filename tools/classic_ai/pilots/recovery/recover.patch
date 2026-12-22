@@ -1,0 +1,24 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -615,4 +615,10 @@
+     local vacancies = 0
+     if food_short and gatherers > 0 and view.epoch >= 2 and not rm.uses_fishing then
++        -- Give the next assignment pass ten seconds to use the same
++        -- local fields as this demand calculation.
++        if not memory.t.deathmatch and not nofood and view.stock.food < 150 and view.stock.wood >= 300
++                and #rm.lists.wood >= 20 and #rm.lists.wood >= 2 * #rm.lists.food then
++            rm.recover_until = view.time + 10000
++        end
+         vacancies = #R.farms(memory, true, 8)
+     end
+@@ -977,5 +983,9 @@
+                             if not R.tower_risk(memory, u, f) then
+                                 take()
+-                                R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
++                                if R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
++                                        and rm.recover_until and view.time < rm.recover_until and R.enemy_near(f.x, f.y) then
++                                    print(string.format("classic_lua food.return worker=%d id=%d pos=%d,%d",
++                                        u.id, f.id, f.x, f.y))
++                                end
+                                 wanted = wanted - 1
+                             end

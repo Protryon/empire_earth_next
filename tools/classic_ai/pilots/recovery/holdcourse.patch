@@ -1,0 +1,24 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -391,13 +391,20 @@
+         if hx ~= nil and #citizens > 0 and mi.retreat and targeted_retreat(memory) then
+             local fresh = {}
+             local moving, same, close = 0, 0, 0
++            local rx, ry = 0, 0
++            for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
+             for _, c in ipairs(citizens) do
+                 local repeat_move = false
+                 if mi.retreat[c.id] and c.action == "move" and c.tx and c.ty then
+                     moving = moving + 1
+                     if c.tx == hx and c.ty == hy then same = same + 1 end
+                     if R.d2(c.tx, c.ty, hx, hy) <= 4 then close = close + 1 end
+-                    repeat_move = false
++                    local dx, dy = c.x * #raiders - rx, c.y * #raiders - ry
++                    repeat_move = c.tx >= 0 and c.ty >= 0
++                        and R.d2(c.tx, c.ty, hx, hy) > 144 and R.d2(c.tx, c.ty, c.x, c.y) >= 16
++                        and (c.tx - c.x) * dx + (c.ty - c.y) * dy > 0
++                        and (hx - c.x) * dx + (hy - c.y) * dy < 0
++                        and not R.danger_at(memory, c.tx, c.ty)
+                 end
+                 if not repeat_move then fresh[#fresh + 1] = c end
+             end

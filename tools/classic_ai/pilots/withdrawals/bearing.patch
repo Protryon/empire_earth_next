@@ -1,0 +1,40 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -282,12 +282,14 @@
+         if not remote and #citizens > 0 then cover_retreat(mi, time, soldiers, raiders, x, y) end
+         local hx, hy
+         local tx, ty = memory.town_x, memory.town_y
++        local fallback = false
+         if shelter(memory, tower, victim, raiders) then
+             hx, hy = tower.x, tower.y
+         elseif tx ~= nil and tx >= 0 and not near(victim, tx, ty, HOME_RANGE) then
+             hx, hy = tx, ty
+         else
+             local far
++            fallback = true
+             for _, d in ipairs(R.drops(false)) do
+                 local dd = R.d2(d.x, d.y, x, y)
+                 if d.built and (far == nil or dd > far) then
+@@ -312,6 +314,22 @@
+             end
+             citizens = pull
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #pull))
++        end
++        if targeted and #citizens > 0 then
++            local rx, ry, cx, cy = 0, 0, 0, 0
++            for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++            for _, c in ipairs(citizens) do cx, cy = cx + c.x, cy + c.y end
++            local options = {}
++            if fallback then
++                for _, d in ipairs(R.drops(false)) do
++                    if d.built and R.d2(d.x,d.y,x,y) > 100 then
++                        options[#options+1] = string.format("%d:%d:%d:%d", d.x, d.y, R.danger_at(memory,d.x,d.y) and 1 or 0,
++                            ai.reach(x,y,d.x,d.y) and 1 or 0)
++                    end
++                end
++            end
++            print(string.format("classic_lua flight.bearing from=%d,%d town=%d,%d sum_raiders=%d,%d,%d sum_workers=%d,%d,%d goal=%d,%d other=%s",
++                x,y,tx or -1,ty or -1,rx,ry,#raiders,cx,cy,#citizens,hx,hy,table.concat(options,",")))
+         end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,
+             #soldiers, #raiders, rhp * rat > 0 and full_strength / (1000 * rhp * rat) or 0, tower ~= nil and 1 or 0))

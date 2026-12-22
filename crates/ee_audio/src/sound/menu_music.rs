@@ -2,10 +2,7 @@
 //! and the deferred stop/start pair without holding the mixer lock between calls.
 //! The toolkit replay uses the same decisions with a recording host.
 
-use super::{managerobj as sound, objects};
-
-/// A sound node handle. Zero means no playing instance.
-pub type Instance = usize;
+use super::managerobj::{Node, SoundManagerId};
 
 /// `StartMusic`'s default track when the volume comes up with no track chosen yet.
 pub const INTRO: &[u8] = b"sounds\\eeintro.mp3";
@@ -22,27 +19,28 @@ pub trait MusicHost {
     fn set_file_name(&mut self, name: &[u8]);
     /// `PlatMbsLwr` of a copy of the name.
     fn lower(&self, name: &[u8]) -> Vec<u8>;
-    /// `mMusicID` (-1: none).
-    fn music_id(&self) -> i32;
-    fn set_music_id(&mut self, id: i32);
+    /// `mMusicID` (`None`: no track loaded; the original's -1).
+    fn music_id(&self) -> Option<u32>;
+    fn set_music_id(&mut self, id: Option<u32>);
     /// `mStartMusic`, `mStopMusic`.
     fn start_flag(&self) -> bool;
     fn set_start_flag(&mut self, v: bool);
     fn stop_flag(&self) -> bool;
     fn set_stop_flag(&mut self, v: bool);
-    /// `mMusicInstance`.
-    fn instance(&self) -> Instance;
-    fn set_instance_field(&mut self, i: Instance);
+    /// `mMusicInstance` (`None`: nothing plays).
+    fn instance(&self) -> Option<Node>;
+    fn set_instance_field(&mut self, i: Option<Node>);
     /// The instance's `Reference()` / `Dereference()`.
-    fn reference(&mut self, i: Instance);
-    fn dereference(&mut self, i: Instance);
-    /// The sound manager's `Stop(i, false)`, `Unload(id)`, `Load(name, 0, 1)` (-1: failed),
-    /// `PlayAndReturnReferencedNode(id, volume, 0, 1, true, NULL)`, `SetSoundParameters(i, volume, 0, 1)`.
-    fn stop(&mut self, i: Instance);
-    fn unload(&mut self, id: i32);
-    fn load(&mut self, name: &[u8]) -> i32;
-    fn play(&mut self, id: i32, volume: f32) -> Instance;
-    fn set_parameters(&mut self, i: Instance, volume: f32);
+    fn reference(&mut self, i: Node);
+    fn dereference(&mut self, i: Node);
+    /// The sound manager's `Stop(i, false)`, `Unload(id)`, `Load(name, 0, 1)` (`None`: failed),
+    /// `PlayAndReturnReferencedNode(id, volume, 0, 1, true, NULL)` (`None`: no node),
+    /// `SetSoundParameters(i, volume, 0, 1)`.
+    fn stop(&mut self, i: Node);
+    fn unload(&mut self, id: u32);
+    fn load(&mut self, name: &[u8]) -> Option<u32>;
+    fn play(&mut self, id: u32, volume: f32) -> Option<Node>;
+    fn set_parameters(&mut self, i: Node, volume: f32);
     /// `mCriticalSection->Enter()` / `Leave()`.
     fn lock(&mut self);
     fn unlock(&mut self);
@@ -50,42 +48,40 @@ pub trait MusicHost {
 
 /// `RemoveSoundInstance`: drops the manager's reference to the playing instance.
 pub fn remove_sound_instance(h: &mut impl MusicHost) {
-    let i = h.instance();
-    if i != 0 {
+    if let Some(i) = h.instance() {
         h.dereference(i);
     }
-    h.set_instance_field(0);
+    h.set_instance_field(None);
 }
 
 /// `RemoveAndStopSoundInstance`: stops the playing instance and drops it.
 pub fn remove_and_stop_sound_instance(h: &mut impl MusicHost) {
-    let i = h.instance();
-    if i != 0 {
+    if let Some(i) = h.instance() {
         h.stop(i);
         remove_sound_instance(h);
     }
 }
 
 /// `SetSoundInstance`: the reference moves to the new instance (nothing for the current one).
-pub fn set_sound_instance(h: &mut impl MusicHost, i: Instance) {
+pub fn set_sound_instance(h: &mut impl MusicHost, i: Option<Node>) {
     if i == h.instance() {
         return;
     }
     remove_sound_instance(h);
     h.set_instance_field(i);
-    if i != 0 {
+    if let Some(i) = i {
         h.reference(i);
     }
 }
 
 /// Plays the loaded track when nothing plays (the node comes referenced: the manager keeps one reference).
+/// With no track loaded it plays the engine's none id, as the original did with -1.
 fn play_if_silent(h: &mut impl MusicHost) {
-    if h.instance() == 0 {
-        let (id, v) = (h.music_id(), h.volume());
+    if h.instance().is_none() {
+        let (id, v) = (h.music_id().unwrap_or(u32::MAX), h.volume());
         let node = h.play(id, v);
         set_sound_instance(h, node);
-        let i = h.instance();
-        if i != 0 {
+        if let Some(i) = h.instance() {
             h.dereference(i);
         }
     }
@@ -102,14 +98,13 @@ pub fn start_music(h: &mut impl MusicHost, name: &[u8]) {
         return;
     }
     h.set_stop_flag(true);
-    if h.music_id() != -1 {
+    if let Some(id) = h.music_id() {
         remove_and_stop_sound_instance(h);
-        let id = h.music_id();
         h.unload(id);
     }
     let id = h.load(name);
     h.set_music_id(id);
-    if id != -1 {
+    if id.is_some() {
         h.set_file_name(&lower);
         h.set_start_flag(true);
         h.lock();
@@ -121,12 +116,11 @@ pub fn start_music(h: &mut impl MusicHost, name: &[u8]) {
 /// `StopMusic`: stops the music and unloads the track.
 pub fn stop_music(h: &mut impl MusicHost) {
     remove_and_stop_sound_instance(h);
-    if h.music_id() == -1 {
+    let Some(id) = h.music_id() else {
         return;
-    }
-    let id = h.music_id();
+    };
     h.unload(id);
-    h.set_music_id(-1);
+    h.set_music_id(None);
     h.set_file_name(b"");
     h.set_stop_flag(true);
 }
@@ -146,8 +140,7 @@ pub fn set_music_volume(h: &mut impl MusicHost, v: f32) {
         }
     }
     h.set_volume(v);
-    let i = h.instance();
-    if i != 0 {
+    if let Some(i) = h.instance() {
         h.set_parameters(i, v);
     }
 }
@@ -166,21 +159,21 @@ pub fn update_music(h: &mut impl MusicHost) {
 
 pub(super) struct State {
     name: Vec<u8>,
-    id: i32,
+    id: Option<u32>,
     volume: f32,
     start: bool,
     stop: bool,
-    instance: Instance,
+    instance: Option<Node>,
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self { name: Vec::new(), id: -1, volume: 1.0, start: false, stop: false, instance: 0 }
+        Self { name: Vec::new(), id: None, volume: 1.0, start: false, stop: false, instance: None }
     }
 }
 
 struct Playback<'a> {
-    manager: usize,
+    manager: SoundManagerId,
     state: &'a mut State,
 }
 
@@ -205,10 +198,10 @@ impl MusicHost for Playback<'_> {
         ee_base::plat_core::utf8::map_in_place(&mut name, ee_base::plat_core::utf8::fold);
         name
     }
-    fn music_id(&self) -> i32 {
+    fn music_id(&self) -> Option<u32> {
         self.state.id
     }
-    fn set_music_id(&mut self, id: i32) {
+    fn set_music_id(&mut self, id: Option<u32>) {
         self.state.id = id
     }
     fn start_flag(&self) -> bool {
@@ -223,44 +216,44 @@ impl MusicHost for Playback<'_> {
     fn set_stop_flag(&mut self, v: bool) {
         self.state.stop = v
     }
-    fn instance(&self) -> Instance {
+    fn instance(&self) -> Option<Node> {
         self.state.instance
     }
-    fn set_instance_field(&mut self, i: Instance) {
+    fn set_instance_field(&mut self, i: Option<Node>) {
         self.state.instance = i
     }
-    fn reference(&mut self, i: Instance) {
-        objects::ee_sound_node_reference(i)
+    fn reference(&mut self, i: Node) {
+        i.reference()
     }
-    fn dereference(&mut self, i: Instance) {
-        objects::ee_sound_node_dereference(i)
+    fn dereference(&mut self, i: Node) {
+        i.dereference()
     }
-    fn stop(&mut self, i: Instance) {
-        sound::ee_sound_manager_stop_node(self.manager, i, false);
+    fn stop(&mut self, i: Node) {
+        self.manager.stop_node(i, false);
     }
-    fn unload(&mut self, id: i32) {
-        sound::ee_sound_manager_unload(self.manager, id as u32);
+    fn unload(&mut self, id: u32) {
+        let _ = self.manager.unload(id);
     }
-    fn load(&mut self, name: &[u8]) -> i32 {
-        sound::ee_sound_manager_load(self.manager, name, 0, 1) as i32
+    fn load(&mut self, name: &[u8]) -> Option<u32> {
+        self.manager.load(name, 0, 1)
     }
-    fn play(&mut self, id: i32, volume: f32) -> Instance {
-        sound::ee_sound_manager_play_node(self.manager, id as u32, volume, 0.0, 1.0, true)
+    fn play(&mut self, id: u32, volume: f32) -> Option<Node> {
+        self.manager.play_node(id, volume, 0.0, 1.0, true)
     }
-    fn set_parameters(&mut self, i: Instance, volume: f32) {
-        sound::ee_sound_manager_node_set_parameters(self.manager, i, volume, 0.0, 1.0);
+    fn set_parameters(&mut self, i: Node, volume: f32) {
+        let _ = self.manager.node_set_parameters(i, volume, 0.0, 1.0);
     }
     // The manager already holds the music mutex for the entire operation.
     fn lock(&mut self) {}
     fn unlock(&mut self) {}
 }
 
-fn with_playback(manager: usize, f: impl FnOnce(&mut Playback<'_>)) {
-    sound::with_menu_music(manager, |state| f(&mut Playback { manager, state }));
+fn with_playback(manager: SoundManagerId, f: impl FnOnce(&mut Playback<'_>)) {
+    manager.with_menu_music(|state| f(&mut Playback { manager, state }));
 }
 
 /// Empty names leave playback alone. The database value `none` requests silence.
-pub fn select(manager: usize, name: &[u8]) {
+pub fn select(manager: SoundManagerId, name: &[u8]) {
     match name {
         b"" => {}
         b"none" => with_playback(manager, |h| stop_music(h)),
@@ -269,17 +262,17 @@ pub fn select(manager: usize, name: &[u8]) {
     }
 }
 
-pub fn set_volume(manager: usize, volume: f32) {
+pub fn set_volume(manager: SoundManagerId, volume: f32) {
     with_playback(manager, |h| set_music_volume(h, volume));
 }
 
 /// Apply the queued changes after screen events complete.
-pub fn update(manager: usize) {
+pub fn update(manager: SoundManagerId) {
     with_playback(manager, |h| update_music(h));
 }
 
 /// End a UI session before the sound manager tears down its samples.
-pub fn release(manager: usize) {
+pub fn release(manager: SoundManagerId) {
     with_playback(manager, |h| {
         remove_and_stop_sound_instance(h);
         *h.state = State::default();

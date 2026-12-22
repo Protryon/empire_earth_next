@@ -108,7 +108,7 @@ fn filters() -> std::sync::MutexGuard<'static, Filters> {
 }
 
 /// Whether `Filter.txt` was read (C++ reads it on the first debug message that has a startup path).
-pub fn ee_error_filters_loaded() -> bool {
+pub fn filters_loaded() -> bool {
     filters().loaded
 }
 
@@ -117,15 +117,15 @@ pub fn ee_error_filters_loaded() -> bool {
 /// (a leading `'!'` always passes and is not shown).
 pub fn debug_out(text: &[u8]) {
     let (volume, directory) = (crate::ustring::startup_path(false), crate::ustring::startup_path(true));
-    if !ee_error_filters_loaded() && volume.length() != 0 && directory.length() != 0 {
-        let found = crate::fs::spec::read_text_file(volume, directory, b"Filter.txt");
+    if !filters_loaded() && !volume.is_empty() && !directory.is_empty() {
+        let found = crate::fs::spec::read_text_file(&volume, &directory, b"Filter.txt");
         filters().load(found.as_deref());
     }
     let cut = cut_debug_text(text);
     let message = &cut[..cut.len() - 1];
     if filters().passes(message) {
         let out = if message.first() == Some(&b'!') { &cut[1..] } else { &cut[..] };
-        crate::plat_core::message::PlatDebugOutput(std::ffi::CStr::from_bytes_until_nul(out).unwrap_or(c""));
+        crate::plat_core::message::debug_output(std::ffi::CStr::from_bytes_until_nul(out).unwrap_or(c""));
     }
 }
 
@@ -142,23 +142,23 @@ fn cut_debug_text(buffer: &[u8]) -> Vec<u8> {
     text
 }
 
-/// `ESInitialize`: [`ee_error_shutdown_hook`] registered with the engine's shutdown list (ee_util).
-pub fn ee_error_initialize() {
-    crate::util::system::register_shutdown_fn(ee_error_shutdown_hook);
+/// `ESInitialize`: [`shutdown_hook`] registered with the engine's shutdown list (ee_util).
+pub fn initialize() {
+    crate::util::system::register_shutdown(shutdown_hook);
 }
 
-/// `ESShutdown` (a shutdown-list function): [`ee_error_shutdown`].
-pub fn ee_error_shutdown_hook(_forced: bool) {
-    ee_error_shutdown();
+/// `ESShutdown` (a shutdown-list function): [`shutdown`].
+pub fn shutdown_hook(_forced: bool) {
+    shutdown();
 }
 
 /// The shutdown hook's part (`ESShutdown`): the filters freed.
-pub fn ee_error_shutdown() {
+pub fn shutdown() {
     filters().clear();
 }
 
 /// `ESRecordNativeError`: a nonzero native error is remembered; returns it unchanged.
-pub fn ee_error_record_native(error: u32) -> u32 {
+pub fn record_native_error(error: u32) -> u32 {
     if error != 0 {
         NATIVE_ERROR.store(error as u64, Ordering::Relaxed);
     }
@@ -166,7 +166,7 @@ pub fn ee_error_record_native(error: u32) -> u32 {
 }
 
 /// `ESGetNativeError`: the last nonzero native error recorded.
-pub fn ee_error_native() -> u32 {
+pub fn native_error() -> u32 {
     NATIVE_ERROR.load(Ordering::Relaxed) as u32
 }
 
@@ -268,9 +268,9 @@ mod tests {
 
     #[test]
     fn native_error_keeps_the_last_nonzero() {
-        assert_eq!(ee_error_record_native(5), 5);
-        assert_eq!(ee_error_record_native(0), 0);
-        assert_eq!(ee_error_native(), 5);
+        assert_eq!(record_native_error(5), 5);
+        assert_eq!(record_native_error(0), 0);
+        assert_eq!(native_error(), 5);
     }
 
     #[test]

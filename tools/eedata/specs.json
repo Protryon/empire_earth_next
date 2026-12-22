@@ -14,10 +14,7 @@
      "table": "dbobjects",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbambientsounds": {
    "struct": "EEAmbientSoundRecord",
@@ -34,10 +31,7 @@
      "table": "dbsounds",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbanimals": {
    "struct": "EEAnimalRecord",
@@ -70,10 +64,7 @@
      "table": "dbgraphics",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbareaeffect": {
    "struct": "EEAreaEffectData",
@@ -104,10 +95,7 @@
      "table": "dbgraphics",
      "none": []
     }
-   },
-   "id_names": [
-    "mName"
-   ]
+   }
   },
   "dbbuttons": {
    "struct": "EEButtonRecord",
@@ -127,10 +115,7 @@
      "table": "dbuihotkey",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbcalamity": {
    "struct": "EECalamityData",
@@ -175,10 +160,7 @@
      "table": "dbunitset",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbcivilization": {
    "struct": "EECivilizationCategoryEntry",
@@ -195,10 +177,7 @@
      "table": "dbunitset",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbcivpowers": {
    "struct": "EECivPower",
@@ -223,10 +202,7 @@
      "table": "dbobjects",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbcliffterrain": {
    "struct": "EECliffTerrainRecord",
@@ -247,10 +223,7 @@
      "table": "dbterrain",
      "none": []
     }
-   },
-   "id_names": [
-    "mName"
-   ]
+   }
   },
   "dbcolortable": {
    "struct": "EEColorTableRecord",
@@ -258,10 +231,7 @@
    "format": "csv",
    "hole": {},
    "key": "row",
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbcpbehavior": {
    "struct": "EECPBehavior",
@@ -273,10 +243,7 @@
     "mIndex",
     0
    ],
-   "refs": {},
-   "id_names": [
-    "@cpbehavior"
-   ]
+   "refs": {}
   },
   "dbeffects": {
    "struct": "EEEventEffect",
@@ -329,10 +296,7 @@
      "table": "dbareaeffect",
      "none": []
     }
-   },
-   "id_names": [
-    "@effects"
-   ]
+   }
   },
   "dbevents": {
    "struct": "EEEventRow",
@@ -350,10 +314,7 @@
      "table": "dbeffects",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbfamily": {
    "struct": "EEDamageTableRecord",
@@ -361,10 +322,7 @@
    "format": "csv",
    "hole": {},
    "key": "row",
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbgamevariant": {
    "struct": "EEGameVariantData",
@@ -421,10 +379,7 @@
      "table": "dbunitset",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbgfxeffects": {
    "struct": "EEGraphicEffectRecord",
@@ -463,10 +418,7 @@
      "table": "dbgfxeffects",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbgraphics": {
    "struct": "EEGraphicObjectRecord",
@@ -610,11 +562,7 @@
      "table": "dbsounds",
      "none": []
     }
-   },
-   "id_names": [
-    "rowName",
-    "label"
-   ]
+   }
   },
   "dbmusic": {
    "struct": "EEMusicRecord",
@@ -626,10 +574,7 @@
     "mInEpoch",
     "music"
    ],
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbobjects": {
    "struct": "EEUnitClassRecord",
@@ -904,12 +849,9 @@
     "mEpoch": {
      "table": "epochs",
      "none": [],
-     "never": true
+     "from_one": true
     }
-   },
-   "id_names": [
-    "mName"
-   ]
+   }
   },
   "dbpremadecivs": {
    "struct": "EECivilizationEntry",
@@ -921,10 +863,7 @@
     "mIndex",
     0
    ],
-   "refs": {},
-   "id_names": [
-    "mFileName"
-   ]
+   "refs": {}
   },
   "dbsounds": {
    "struct": "EESoundRecord",
@@ -935,11 +874,7 @@
    ],
    "hole": {},
    "key": "row",
-   "refs": {},
-   "id_names": [
-    "label",
-    "mSampleName"
-   ]
+   "refs": {}
   },
   "dbstartingresources": {
    "struct": "EEStartingResourcesRecord",
@@ -951,10 +886,7 @@
     "mIndex",
     0
    ],
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbtechtree": {
    "struct": "EETechTreeRecord",
@@ -1040,10 +972,7 @@
      "none": [],
      "never": true
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "epochs": {
    "struct": "EETechTreeRecord",
@@ -1140,10 +1069,7 @@
      "none": [],
      "never": true
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbterrain": {
    "struct": "EETerrainRecord",
@@ -1173,10 +1099,7 @@
      "table": "dbterraintype",
      "none": []
     }
-   },
-   "id_names": [
-    "mName"
-   ]
+   }
   },
   "dbterraintype": {
    "struct": "EETerrainTypeRecord",
@@ -1188,10 +1111,7 @@
     "mID",
     0
    ],
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbuiback": {
    "struct": "UIDbDataBackgrounds",
@@ -1209,10 +1129,7 @@
      "table": "dbuiforms",
      "none": []
     }
-   },
-   "id_names": [
-    "mName"
-   ]
+   }
   },
   "dbuicontrolevents": {
    "struct": "UIDbDataEvents",
@@ -1229,10 +1146,7 @@
      "table": "dbuicontrols",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbuicontrols": {
    "struct": "UIDbControl",
@@ -1261,10 +1175,7 @@
      "table": "dbuifonts",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbuifonts": {
    "struct": "UIDbDataFonts",
@@ -1272,10 +1183,7 @@
    "format": "csv",
    "hole": {},
    "key": "row",
-   "refs": {},
-   "id_names": [
-    "mFontName"
-   ]
+   "refs": {}
   },
   "dbuiformevents": {
    "struct": "UIDbDataEvents",
@@ -1288,10 +1196,7 @@
      "table": "dbuiforms",
      "none": []
     }
-   },
-   "id_names": [
-    "label"
-   ]
+   }
   },
   "dbuiforms": {
    "struct": "UIDbDataForms",
@@ -1306,10 +1211,7 @@
     "mFormID",
     0
    ],
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbuihotkey": {
    "struct": "UIDbDataHotKeys",
@@ -1321,10 +1223,7 @@
     "mID",
     0
    ],
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbunitbehavior": {
    "struct": "EEUnitBehaviorRecord",
@@ -1336,10 +1235,7 @@
     "mIndex",
     0
    ],
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbunitset": {
    "struct": "EEUnitSetRecord",
@@ -1374,10 +1270,7 @@
      "table": "dbunitset",
      "none": []
     }
-   },
-   "id_names": [
-    "mName"
-   ]
+   }
   },
   "dbupgrade": {
    "struct": "EEUCUpgradeRecord",
@@ -1389,10 +1282,7 @@
     "mIndex",
     0
    ],
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbweapontohit": {
    "struct": "EEToHitRecord",
@@ -1401,10 +1291,7 @@
    "fixed_rows": 6,
    "hole": {},
    "key": "row",
-   "refs": {},
-   "id_names": [
-    "label"
-   ]
+   "refs": {}
   },
   "dbworld": {
    "struct": "EEWorldTableEntry",
@@ -1627,22 +1514,15 @@
     ]
    },
    "key": "row",
-   "refs": {},
-   "id_names": [
-    "@world"
-   ]
+   "refs": {}
   },
   "dbrandommap": {
    "struct": "EERandomMapRecord",
    "container": "count",
    "format": "csv",
-   "retail_header": 4,
    "hole": {},
    "key": "row",
-   "refs": {},
-   "id_names": [
-    "mName"
-   ]
+   "refs": {}
   },
   "dbterraingraytextures": {
    "struct": "EETerrainGrayTextureRecord",
@@ -1653,10 +1533,7 @@
    ],
    "hole": {},
    "key": "row",
-   "refs": {},
-   "id_names": [
-    "mName"
-   ]
+   "refs": {}
   }
  },
  "row_names": {
@@ -11473,7 +11350,7 @@
   "UIDbDataHotKeys": {
    "name": "UIDbDataHotKeys",
    "size": 124,
-   "source": "crates/ee_game/src/screens/shortcut_table.rs",
+   "source": "crates/ee_game/src/input/shortcut_table.rs",
    "size_check": [
     124,
     "static_assert"

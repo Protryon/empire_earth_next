@@ -1,17 +1,14 @@
 //! A DirectDraw surface's plain data and its CPU-side operations (the copy in the pixel format, CPUBlt). GPU work goes
 //! through `gx::Gx`.
 
-use std::ffi::c_void;
-
 use crate::gx::abi::*;
 use crate::gx::format::Format;
+use ee_base::plat_winit::GameWindow;
 
 pub type SurfaceId = usize;
 
 /// `GXSurfaceData`.
 pub struct Surface {
-    /// the `GXSurface*` the present hook hands out; null for GX's own temporaries
-    pub handle: *mut c_void,
     pub references: u32,
     pub caps: u32,
     pub caps2: u32,
@@ -19,8 +16,8 @@ pub struct Surface {
     pub height: u32,
     pub pixel_format: GxPixelFormat,
     pub format: Format,
-    pub window: *mut c_void,
-    pub native: NativeWindow,
+    /// The window a primary surface shows in (its display's cooperative-level window).
+    pub window: Option<GameWindow>,
     pub is_primary: bool,
     pub is_z: bool,
     pub is_texture: bool,
@@ -39,24 +36,11 @@ pub struct Surface {
     pub used_serial: u64,
     pub attached: Vec<SurfaceId>,
     pub depth: Option<SurfaceId>,
-    pub has_key: bool,
-    pub key: u32,
-    pub swap_created: bool,
-    pub swap_width: u32,
-    pub swap_height: u32,
-    pub swap_format: Option<wgpu::TextureFormat>,
-    pub swap_mode: wgpu::PresentMode,
-    pub last_frame: Option<SurfaceId>,
-    pub window_image: Option<SurfaceId>,
-    pub window_image_current: bool,
-    pub origin_x: i32,
-    pub origin_y: i32,
 }
 
 impl Default for Surface {
     fn default() -> Self {
         Surface {
-            handle: std::ptr::null_mut(),
             references: 1,
             caps: 0,
             caps2: 0,
@@ -64,8 +48,7 @@ impl Default for Surface {
             height: 0,
             pixel_format: GxPixelFormat::default(),
             format: Format::default(),
-            window: std::ptr::null_mut(),
-            native: NativeWindow::default(),
+            window: None,
             is_primary: false,
             is_z: false,
             is_texture: false,
@@ -84,25 +67,9 @@ impl Default for Surface {
             used_serial: 0,
             attached: Vec::new(),
             depth: None,
-            has_key: false,
-            key: 0,
-            swap_created: false,
-            swap_width: 0,
-            swap_height: 0,
-            swap_format: None,
-            swap_mode: wgpu::PresentMode::Fifo,
-            last_frame: None,
-            window_image: None,
-            window_image_current: false,
-            origin_x: 0,
-            origin_y: 0,
         }
     }
 }
-
-// SAFETY: the raw pointers (`handle`, `window`, `native`) are identities and platform handles the renderer's lock
-// serialises; nothing dereferences them outside that lock.
-unsafe impl Send for Surface {}
 
 impl Surface {
     /// `TexWidth`: the GPU copy's size at this surface's render scale.
@@ -139,14 +106,20 @@ impl Surface {
         self.memory.as_deref()
     }
 
+    /// Where the surface's pixels lie in its memory.
+    pub fn layout(&self) -> PixelLayout<'_> {
+        PixelLayout { pitch: self.pitch, width: self.width, height: self.height, format: &self.format }
+    }
+
     pub fn read_pixel(&self, x: u32, y: u32) -> u32 {
-        read_pixel_in(self.memory.as_deref().unwrap_or(&[]), self.pitch, &self.format, x, y)
+        self.layout().read(self.memory.as_deref().unwrap_or(&[]), x, y)
     }
 
     pub fn write_pixel(&mut self, x: u32, y: u32, pixel: u32) {
-        let (pitch, format) = (self.pitch, self.format);
+        let format = self.format;
+        let at = PixelLayout { format: &format, ..self.layout() }.offset(x, y);
         if let Some(memory) = self.memory.as_deref_mut() {
-            format.write(&mut memory[offset(pitch, &format, x, y)..], pixel);
+            format.write(&mut memory[at..], pixel);
         }
     }
 
@@ -192,8 +165,8 @@ impl Surface {
         }
     }
 
-    /// `UploadLevel`'s texel conversion: the level's pixels as BGRA, with the colour key baked into a texture's alpha.
-    pub fn upload_pixels(&self, keyed: bool, key: u32) -> Vec<u8> {
+    /// `UploadLevel`'s texel conversion: the level's pixels as BGRA.
+    pub fn upload_pixels(&self) -> Vec<u8> {
         let memory = self.memory.as_deref().unwrap_or(&[]);
         let (width, height) = (self.width as usize, self.height as usize);
         let mut pixels = vec![0u8; width * height * 4];
@@ -211,15 +184,6 @@ impl Surface {
             } else {
                 for x in 0..width {
                     out[x * 4..][..4].copy_from_slice(&format.to_bgra(self.read_pixel(x as u32, y as u32)));
-                }
-            }
-            if keyed {
-                // colour-keyed texels are transparent to the 3D device (COLORKEYENABLE and blending)
-                let not_alpha = !format.mask[3];
-                for x in 0..width {
-                    if self.read_pixel(x as u32, y as u32) & not_alpha == key & not_alpha {
-                        out[x * 4 + 3] = 0;
-                    }
                 }
             }
         }
@@ -246,75 +210,78 @@ impl Surface {
     }
 }
 
-fn offset(pitch: i32, format: &Format, x: u32, y: u32) -> usize {
-    y as usize * pitch as usize + x as usize * (format.bits as usize / 8)
-}
-
-fn read_pixel_in(memory: &[u8], pitch: i32, format: &Format, x: u32, y: u32) -> u32 {
-    format.read(&memory[offset(pitch, format, x, y)..])
-}
-
-/// One side of a CPU blit: a surface's memory and format, or a copy of them for a self-overlapping blit.
-pub struct CpuView<'a> {
-    pub memory: &'a [u8],
+/// Where a surface's pixels lie in its memory: its size, row pitch and format.
+#[derive(Clone, Copy, Debug)]
+pub struct PixelLayout<'a> {
     pub pitch: i32,
     pub width: u32,
     pub height: u32,
     pub format: &'a Format,
-    pub key: u32,
 }
 
-/// `CPUBlt`: DirectDraw Blt on the CPU, a nearest-neighbour stretch, the source colour key compared in the source format.
-#[allow(clippy::too_many_arguments)]
-pub fn cpu_blt(
-    target: &mut [u8],
-    target_pitch: i32,
-    target_width: u32,
-    target_height: u32,
-    target_format: &Format,
-    destination: Rect,
-    source: &CpuView,
-    source_rect: Rect,
-    keyed: bool,
-    same_surface: bool,
-) {
+impl PixelLayout<'_> {
+    /// The byte offset of pixel (`x`, `y`).
+    pub fn offset(&self, x: u32, y: u32) -> usize {
+        y as usize * self.pitch as usize + x as usize * (self.format.bits as usize / 8)
+    }
+
+    pub fn read(&self, memory: &[u8], x: u32, y: u32) -> u32 {
+        self.format.read(&memory[self.offset(x, y)..])
+    }
+}
+
+/// The source of a CPU blit: a surface's memory and layout, or a copy of them for a self-overlapping blit.
+pub struct CpuView<'a> {
+    pub memory: &'a [u8],
+    pub layout: PixelLayout<'a>,
+}
+
+/// The target of a CPU blit: a surface's memory and layout.
+pub struct CpuTarget<'a> {
+    pub memory: &'a mut [u8],
+    pub layout: PixelLayout<'a>,
+}
+
+/// `CPUBlt`: DirectDraw Blt on the CPU, a nearest-neighbour stretch.
+pub fn cpu_blt(target: CpuTarget<'_>, destination: Rect, source: &CpuView, source_rect: Rect, same_surface: bool) {
+    let CpuTarget { memory: target, layout: target_layout } = target;
+    let PixelLayout { pitch: target_pitch, width: target_width, height: target_height, format: target_format } =
+        target_layout;
+    let (source_pitch, source_width, source_height, source_format) =
+        (source.layout.pitch, source.layout.width, source.layout.height, source.layout.format);
     let (dw, dh) = (destination.right - destination.left, destination.bottom - destination.top);
     let (sw, sh) = (source_rect.right - source_rect.left, source_rect.bottom - source_rect.top);
     if dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0 {
         return;
     }
-    let same_format = target_format.bits == source.format.bits && target_format.mask == source.format.mask;
+    let same_format = target_format.bits == source_format.bits && target_format.mask == source_format.mask;
     let bytes = (target_format.bits / 8) as usize;
-    if same_format && !keyed && dw == sw && dh == sh && !same_surface {
+    if same_format && dw == sw && dh == sh && !same_surface {
         for y in 0..dh {
             let to = (destination.top + y) as usize * target_pitch as usize + destination.left as usize * bytes;
-            let from = (source_rect.top + y) as usize * source.pitch as usize + source_rect.left as usize * bytes;
+            let from = (source_rect.top + y) as usize * source_pitch as usize + source_rect.left as usize * bytes;
             target[to..to + dw as usize * bytes].copy_from_slice(&source.memory[from..from + dw as usize * bytes]);
         }
         return;
     }
-    let key_mask = !source.format.mask[3];
     let mut write = |tx: u32, ty: u32, pixel: u32| {
-        target_format.write(&mut target[offset(target_pitch, target_format, tx, ty)..], pixel);
+        target_format.write(&mut target[target_layout.offset(tx, ty)..], pixel);
     };
     for y in 0..dh {
         let sy = source_rect.top + (i64::from(y) * i64::from(sh) / i64::from(dh)) as i32;
         let ty = destination.top + y;
-        if sy < 0 || sy >= source.height as i32 || ty < 0 || ty >= target_height as i32 {
+        if sy < 0 || sy >= source_height as i32 || ty < 0 || ty >= target_height as i32 {
             continue;
         }
         for x in 0..dw {
             let sx = source_rect.left + (i64::from(x) * i64::from(sw) / i64::from(dw)) as i32;
             let tx = destination.left + x;
-            if sx < 0 || sx >= source.width as i32 || tx < 0 || tx >= target_width as i32 {
+            if sx < 0 || sx >= source_width as i32 || tx < 0 || tx >= target_width as i32 {
                 continue;
             }
-            let mut pixel = read_pixel_in(source.memory, source.pitch, source.format, sx as u32, sy as u32);
-            if keyed && pixel & key_mask == source.key & key_mask {
-                continue;
-            }
+            let mut pixel = source.layout.read(source.memory, sx as u32, sy as u32);
             if !same_format {
-                pixel = target_format.from_bgra(&source.format.to_bgra(pixel));
+                pixel = target_format.from_bgra(&source_format.to_bgra(pixel));
             }
             write(tx as u32, ty as u32, pixel);
         }
@@ -328,7 +295,6 @@ mod tests {
     const XRGB: GxPixelFormat = GxPixelFormat::rgb(32, 0xff0000, 0xff00, 0xff);
     const RGB565: GxPixelFormat = GxPixelFormat::rgb(16, 0xf800, 0x7e0, 0x1f);
     const ARGB1555: GxPixelFormat = GxPixelFormat::rgba(16, 0x7c00, 0x3e0, 0x1f, 0x8000);
-    const ARGB: GxPixelFormat = GxPixelFormat::rgba(32, 0xff0000, 0xff00, 0xff, 0xff000000);
 
     fn surface(width: u32, height: u32, format: GxPixelFormat) -> Surface {
         let mut s = Surface { width, height, pixel_format: format, format: Format::set(&format), ..Default::default() };
@@ -397,26 +363,8 @@ mod tests {
     fn upload_pixels_makes_an_alpha_channel() {
         let mut s = surface(2, 1, XRGB);
         s.write_pixel(0, 0, 0x123456);
-        let p = s.upload_pixels(false, 0);
+        let p = s.upload_pixels();
         assert_eq!(&p[0..4], &[0x56, 0x34, 0x12, 255]);
-    }
-
-    #[test]
-    fn upload_pixels_keys_texels_regardless_of_format() {
-        let mut s = surface(3, 1, ARGB1555);
-        s.write_pixel(0, 0, 0x7fff);
-        s.write_pixel(1, 0, 0xffff); // the same colour with alpha set: the key ignores alpha
-        s.write_pixel(2, 0, 0x0000);
-        let p = s.upload_pixels(true, 0xffff);
-        assert_eq!(p[3], 0);
-        assert_eq!(p[4 + 3], 0);
-        assert_eq!(p[8 + 3], 0, "alpha-less black reads as alpha 0 from the 1555 bit");
-        let mut s = surface(2, 1, XRGB);
-        s.write_pixel(0, 0, 0xff00ff);
-        s.write_pixel(1, 0, 0x00ff00);
-        let p = s.upload_pixels(true, 0xff00ff);
-        assert_eq!(p[3], 0);
-        assert_eq!(p[7], 255);
     }
 
     #[test]
@@ -442,23 +390,15 @@ mod tests {
         assert_eq!(s.bgra_rows(), vec![255, 255, 255, 255]);
     }
 
-    fn view<'a>(s: &'a Surface, key: u32) -> CpuView<'a> {
-        CpuView {
-            memory: s.memory().unwrap(),
-            pitch: s.pitch,
-            width: s.width,
-            height: s.height,
-            format: &s.format,
-            key,
-        }
+    fn view(s: &Surface) -> CpuView<'_> {
+        CpuView { memory: s.memory().unwrap(), layout: s.layout() }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn blt(t: &mut Surface, d: Rect, s: &Surface, sr: Rect, keyed: bool, key: u32) {
+    fn blt(t: &mut Surface, d: Rect, s: &Surface, sr: Rect) {
         let format = t.format;
-        let (pitch, w, h) = (t.pitch, t.width, t.height);
+        let layout = PixelLayout { format: &format, ..t.layout() };
         let mut memory = t.memory.take().unwrap();
-        cpu_blt(&mut memory, pitch, w, h, &format, d, &view(s, key), sr, keyed, false);
+        cpu_blt(CpuTarget { memory: &mut memory, layout }, d, &view(s), sr, false);
         t.memory = Some(memory);
     }
 
@@ -468,24 +408,10 @@ mod tests {
         src.write_pixel(0, 0, 1);
         src.write_pixel(1, 1, 2);
         let mut dst = surface(4, 4, XRGB);
-        blt(&mut dst, Rect::new(1, 1, 3, 3), &src, src.whole(), false, 0);
+        blt(&mut dst, Rect::new(1, 1, 3, 3), &src, src.whole());
         assert_eq!(dst.read_pixel(1, 1), 1);
         assert_eq!(dst.read_pixel(2, 2), 2);
         assert_eq!(dst.read_pixel(0, 0), 0);
-    }
-
-    #[test]
-    fn keyed_blt_skips_key_pixels_ignoring_alpha_bits() {
-        let mut src = surface(2, 1, ARGB);
-        src.write_pixel(0, 0, 0x80ff00ff); // key colour, alpha set
-        src.write_pixel(1, 0, 0x8000ff00);
-        let mut dst = surface(2, 1, XRGB);
-        dst.write_pixel(0, 0, 0x111111);
-        dst.write_pixel(1, 0, 0x111111);
-        let d = dst.whole();
-        blt(&mut dst, d, &src, src.whole(), true, 0xff00ff);
-        assert_eq!(dst.read_pixel(0, 0), 0x111111);
-        assert_eq!(dst.read_pixel(1, 0) & 0xffffff, 0x00ff00);
     }
 
     #[test]
@@ -495,7 +421,7 @@ mod tests {
         src.write_pixel(1, 0, 20);
         let mut dst = surface(4, 1, XRGB);
         let d = dst.whole();
-        blt(&mut dst, d, &src, src.whole(), false, 0);
+        blt(&mut dst, d, &src, src.whole());
         assert_eq!(
             [dst.read_pixel(0, 0), dst.read_pixel(1, 0), dst.read_pixel(2, 0), dst.read_pixel(3, 0)],
             [10, 10, 20, 20]
@@ -508,7 +434,7 @@ mod tests {
         src.write_pixel(0, 0, 0xf800);
         let mut dst = surface(1, 1, XRGB);
         let d = dst.whole();
-        blt(&mut dst, d, &src, src.whole(), false, 0);
+        blt(&mut dst, d, &src, src.whole());
         assert_eq!(dst.read_pixel(0, 0) & 0xffffff, 0xff0000);
     }
 
@@ -517,9 +443,9 @@ mod tests {
         let mut src = surface(1, 1, XRGB);
         src.write_pixel(0, 0, 9);
         let mut dst = surface(1, 1, XRGB);
-        blt(&mut dst, Rect::new(0, 0, 0, 1), &src, src.whole(), false, 0);
+        blt(&mut dst, Rect::new(0, 0, 0, 1), &src, src.whole());
         let d = dst.whole();
-        blt(&mut dst, d, &src, Rect::new(0, 0, 0, 0), false, 0);
+        blt(&mut dst, d, &src, Rect::new(0, 0, 0, 0));
         assert_eq!(dst.read_pixel(0, 0), 0);
     }
 
@@ -528,8 +454,8 @@ mod tests {
         let mut src = surface(2, 2, XRGB);
         src.write_pixel(1, 1, 5);
         let mut dst = surface(2, 2, XRGB);
-        // keyed so the row-copy path is not taken; negative top-left and an overhang
-        blt(&mut dst, Rect::new(-1, -1, 3, 3), &src, src.whole(), true, 0xffffff);
+        // negative top-left and an overhang
+        blt(&mut dst, Rect::new(-1, -1, 3, 3), &src, src.whole());
         assert_eq!(dst.read_pixel(1, 1), 5);
     }
 
@@ -551,7 +477,7 @@ mod tests {
         (0..text.len() / 2).map(|i| u8::from_str_radix(&text[i * 2..i * 2 + 2], 16).unwrap()).collect()
     }
 
-    /// golden_cpublt.txt: the C++ `CPUBlt` over formats, stretches, colour keys and clipping.
+    /// golden_cpublt.txt: the C++ `CPUBlt` over formats, stretches and clipping.
     #[test]
     fn golden_cpu_blt_from_the_cpp() {
         let mut cases = 0;
@@ -566,14 +492,14 @@ mod tests {
             let src = pattern_surface(n(4) as u32, n(5) as u32, golden_format(n(1) as usize));
             let d = Rect::new(n(6), n(7), n(8), n(9));
             let sr = Rect::new(n(10), n(11), n(12), n(13));
-            blt(&mut dst, d, &src, sr, n(14) != 0, u32::from_str_radix(f[15], 16).unwrap());
-            assert_eq!(dst.memory().unwrap(), hex(f[16]).as_slice(), "{line}");
+            blt(&mut dst, d, &src, sr);
+            assert_eq!(dst.memory().unwrap(), hex(f[14]).as_slice(), "{line}");
             cases += 1;
         }
-        assert_eq!(cases, 11);
+        assert_eq!(cases, 8);
     }
 
-    /// golden_upload.txt: the C++ `UploadLevel`'s texel conversion, colour-key baking included.
+    /// golden_upload.txt: the C++ `UploadLevel`'s texel conversion.
     #[test]
     fn golden_upload_conversion_from_the_cpp() {
         let mut cases = 0;
@@ -583,12 +509,10 @@ mod tests {
                 continue;
             }
             let s = pattern_surface(4, 3, golden_format(f[0].parse::<usize>().unwrap()));
-            let keyed = f[2] == "1";
-            let key = u32::from_str_radix(f[3], 16).unwrap();
-            assert_eq!(s.upload_pixels(keyed, key), hex(f[4]), "{line}");
+            assert_eq!(s.upload_pixels(), hex(f[1]), "{line}");
             cases += 1;
         }
-        assert_eq!(cases, 6);
+        assert_eq!(cases, 3);
     }
 
     #[test]

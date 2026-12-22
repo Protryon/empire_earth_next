@@ -14,25 +14,25 @@ struct FakeScenarioHost {
 }
 
 impl ScenarioHost for FakeScenarioHost {
-    fn call(&mut self, _form: u32, op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+    fn call(&mut self, _form: u32, op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         match op {
             EE_SCREENS_GAME_DIFFICULTY => self.difficulty,
             _ => 0,
         }
     }
 
-    fn text(&mut self, _form: u32, which: u32, _arg: u32) -> Vec<u8> {
+    fn text(&mut self, _form: u32, which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         match which {
             EE_SCREENS_TEXT_CS_DESCRIPTION => self.description.as_bytes().to_vec(),
             _ => Vec::new(),
         }
     }
 
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
 
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         format!("S{id}").into_bytes()
     }
 
@@ -111,11 +111,12 @@ fn update_handles_scenario_difficulty_start_and_back() {
 
 #[test]
 fn snapshot_read_populates_scenarios_and_difficulty() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeScenarioHost { description: "Hold the channel.".into(), difficulty: 2 };
     let mut model = crate::iced_ui::nav::Model::default();
     model.list_append(CTL_SCENARIO_LIST, b"Mission 1");
     model.list_append(CTL_SCENARIO_LIST, b"Mission 2");
-    let mut snap = Snapshot::read(&mut host);
+    let mut snap = Snapshot::read(&mut host, sim_world);
     snap.read_model(&model);
     assert_eq!(snap.selected_scenario, Some(0));
     model.list_select(CTL_SCENARIO_LIST, 1, false);
@@ -135,8 +136,9 @@ fn snapshot_read_populates_scenarios_and_difficulty() {
 
 #[test]
 fn snapshot_read_uses_title_fallback_when_campaign_name_empty() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeScenarioHost { description: String::new(), difficulty: 0 };
-    let snap = Snapshot::read(&mut host);
+    let snap = Snapshot::read(&mut host, sim_world);
     assert_eq!(snap.title, "S7056");
     assert_eq!(snap.selected_scenario, None);
 }
@@ -190,7 +192,7 @@ fn pixels_default_and_hard_difficulty() {
 
 #[test]
 fn emitted_events_are_valid_toolkit_scenario_events() {
-    use crate::screens::scenario_screens::is_scenario_event;
+    use crate::menu::scenario_screens::is_scenario_event;
     let mut s = CampaignScenarioScreen::new(Assets::synthetic(), sample_snapshot(Some(0), 1));
     assert!(is_scenario_event(EVENT_SELECT_SCENARIO));
     assert!(is_scenario_event(EVENT_DIFFICULTY));

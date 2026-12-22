@@ -1,0 +1,617 @@
+//! Orders issued by a calamity. Resolve the actors and price together before
+//! capture, then release the world for goal destruction, payment and effects.
+
+use super::{
+    calamity_class::{ClassSnapshot, Phase},
+    calamity_update::kind,
+};
+use crate::units::rec;
+use crate::world::{
+    effects::{EffectHandle, EffectPlace, EffectRequest},
+    game_hooks::GameWorld,
+};
+
+pub(super) fn start_morale(world: &mut crate::World, caster: u64, target: u64, class: &ClassSnapshot) -> u32 {
+    let graphic_effect = class.effects[0];
+    if graphic_effect == 0 || rec::unit_in(world, target).is_none() || rec::unit_in(world, caster).is_none() {
+        return 0;
+    }
+    let place = EffectPlace::BetweenUnits { from: caster, to: rec::complex_handle_in(world, target) };
+    world.create_effect(EffectRequest { graphic_effect, place }).handle.0
+}
+
+fn morale_count(world: &mut crate::World, target: u64, positive: bool) -> Option<&mut i32> {
+    let id = rec::unit_in(world, target)?.unit.mComplexUnit?;
+    let part = &mut world.units_mut().get_mut(id)?.complex;
+    Some(if positive { &mut part.mPositiveMorale } else { &mut part.mNegativeMorale })
+}
+
+/// A missing attachment leaves the opening effect in place. A configured
+/// attachment replaces it even when effect admission returns no handle.
+pub(super) fn apply_morale(world: &mut crate::World, target: u64, positive: bool, previous: u32) -> u32 {
+    let Some((_, class)) = rec::unit_and_class_in(world, target) else { return previous };
+    let graphic_effect = class.map_or(0, |class| class.links.mMoraleEffect.raw() as u64);
+    let mut handle = previous;
+    if graphic_effect != 0 {
+        let place = EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 };
+        handle = world.create_effect(EffectRequest { graphic_effect, place }).handle.0;
+        if previous != 0 {
+            world.destroy_effect(EffectHandle(previous));
+        }
+    }
+    if let Some(count) = morale_count(world, target, positive) {
+        *count = count.wrapping_add(1);
+    }
+    handle
+}
+
+/// Remove the previous visual and its applied counter together. A failed
+/// effect reservation can still have applied a morale change.
+pub(super) enum EffectEnd {
+    Visual(u32),
+    Morale { target: u64, positive: bool, applied: bool, effect: u32 },
+}
+
+impl EffectEnd {
+    fn apply(self, world: &mut crate::World) {
+        let effect = match self {
+            Self::Visual(effect) => effect,
+            Self::Morale { target, positive, applied, effect } => {
+                if rec::unit_in(world, target).is_none() {
+                    return;
+                }
+                if applied {
+                    if let Some(count) = morale_count(world, target, positive) {
+                        *count = count.wrapping_sub(1);
+                    }
+                }
+                effect
+            }
+        };
+        if effect != 0 {
+            world.destroy_effect(EffectHandle(effect));
+        }
+    }
+
+    pub(super) fn retire(self, cast: Option<(usize, usize)>) -> RetiringEffect {
+        match self {
+            Self::Visual(0) => RetiringEffect { pending: None, cast: None },
+            _ => RetiringEffect { pending: Some(self), cast },
+        }
+    }
+}
+
+/// Capture can change the target. The active link must still be visible
+/// during both capture and destruction, and cleared before StopSounds.
+pub(super) struct RetiringEffect {
+    pending: Option<EffectEnd>,
+    cast: Option<(usize, usize)>,
+}
+
+impl RetiringEffect {
+    pub(super) fn advance(&mut self, world: &mut crate::World) {
+        if let Some(end) = self.pending.take() {
+            end.apply(world);
+            if world.has_outputs() {
+                return;
+            }
+        }
+        if let Some((slot, handle)) = self.cast.take() {
+            world.active_casts.clear_effect(slot, handle);
+        }
+    }
+
+    pub(super) fn finish(self, owner: &dyn GameWorld, capture: bool, sim_world: &mut crate::World) {
+        self.finish_after(owner, || capture, None, sim_world);
+    }
+
+    pub(super) fn finish_after(
+        mut self,
+        owner: &dyn GameWorld,
+        capture: impl Fn() -> bool,
+        mut bomb: Option<(u64, super::calamity_bomb::Restore)>,
+        sim_world: &mut crate::World,
+    ) {
+        let mut observed = false;
+        while bomb.is_some() || self.pending.is_some() || self.cast.is_some() {
+            if bomb.is_none() && !observed {
+                observed = true;
+                if capture() {
+                    if let Some(EffectEnd::Visual(effect) | EffectEnd::Morale { effect, .. }) = &self.pending {
+                        if *effect != 0 {
+                            super::calamity_record::OrderObservation::DestroyEffect(*effect).emit(owner, sim_world);
+                        }
+                    }
+                }
+            }
+            let callback = (|world: &mut crate::World| {
+                if let Some((target, stage)) = bomb.take() {
+                    if let Some(pause) = stage.advance(world, target) {
+                        return Some((target, pause));
+                    }
+                    // Deliver any wonder notifications and capture before
+                    // destroying the visual. A quiet restore can retire now.
+                    if world.has_outputs() || capture() {
+                        return None;
+                    }
+                }
+                self.advance(world);
+                None
+            })(sim_world);
+            if bomb.is_some() || self.pending.is_some() || self.cast.is_some() || callback.is_some() {
+                owner.flush_outputs_in(sim_world);
+            }
+            if let Some((target, pause)) = callback {
+                bomb = Some((target, pause.resume(owner, sim_world)));
+            }
+        }
+    }
+}
+
+/// SightOffHere can move the caster or change its complex unit. Keep the
+/// original caster generation, but sample the part, sight and tile again.
+pub(super) struct SightChange {
+    key: crate::ids::UnitId,
+    starting: bool,
+    bonus: f32,
+    applied: bool,
+    #[cfg(not(test))]
+    projection: Option<(crate::units::sight_host::PreparedSight, [u32; 2])>,
+}
+
+impl SightChange {
+    pub(super) fn prepare(world: &mut crate::World, caster: u64, starting: bool, bonus: f32) -> Option<Self> {
+        let key = rec::unit_id_in(world, caster)?;
+        let unit = world.units().get(key)?;
+        if !starting && unit.unit.mHitPoints <= 0 {
+            return None;
+        }
+        let mut change = Self {
+            key,
+            starting,
+            bonus,
+            applied: false,
+            #[cfg(not(test))]
+            projection: crate::units::sight_host::PreparedSight::complex(
+                world,
+                world.units().handle_of_opt(unit.unit.mComplexUnit),
+                None,
+            ),
+        };
+        #[cfg(not(test))]
+        if change.projection.is_some() || world.has_outputs() {
+            return Some(change);
+        }
+        // No visibility callback separates this read from the change.
+        change.apply_in(world);
+        None
+    }
+
+    pub(super) fn apply_in(&mut self, world: &mut crate::World) {
+        self.applied = true;
+        let units = world.units_mut();
+        let part = units.get(self.key).and_then(|u| u.unit.mComplexUnit);
+        let Some(unit) = part.and_then(|id| units.get_mut(id)) else { return };
+        let sight = &mut unit.complex.mSight;
+        *sight = if self.starting { *sight + self.bonus } else { *sight - self.bonus };
+        #[cfg(not(test))]
+        {
+            let handle = unit.as_handle();
+            self.projection = crate::units::sight_host::PreparedSight::complex(world, handle, None);
+        }
+    }
+
+    /// Off requires a fresh lookup. On completes this change.
+    pub(super) fn deliver(self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<Self> {
+        #[cfg(not(test))]
+        {
+            let mut this = self;
+            if let Some((sight, tile)) = this.projection.take() {
+                sight.run(owner, tile, this.applied, sim_world);
+            }
+            (!this.applied).then_some(this)
+        }
+        #[cfg(test)]
+        {
+            let _ = owner;
+            (!self.applied).then_some(self)
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum OrderPhase {
+    Attack,
+    Location,
+    Conscript,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Observation {
+    SpecialAttack(u32),
+    SpecialLocation,
+}
+
+#[derive(Debug, PartialEq)]
+enum Special {
+    Attack { target: u64, id: u32 },
+    Location([f32; 3]),
+}
+
+#[derive(Debug, PartialEq)]
+struct Spell {
+    target: u64,
+    player: u64,
+    node: u64,
+    unit_type: i32,
+}
+
+impl Spell {
+    fn affordable(&self, world: &crate::World) -> bool {
+        use crate::units::player::PlayerQuery;
+        #[cfg(not(test))]
+        {
+            use crate::units::player_econ::game::Purchase;
+            let query = crate::cp::player_game::AffordQuery { node: self.node, unit_type: self.unit_type, count: 1 };
+            Purchase { query, base: false }.read(world, self.player)
+        }
+        #[cfg(test)]
+        {
+            crate::units::player::AffordQuote { node: self.node, unit_class: self.unit_type, count: 1 }
+                .read(world, self.player)
+                .1
+        }
+    }
+
+    fn resolve(world: &crate::World, caster: u64, target: u64) -> Option<Self> {
+        let target = rec::complex_handle_in(world, target);
+        if rec::unit_in(world, target)?.unit.mHitPoints <= 0 {
+            return None;
+        }
+        let (caster, class) = rec::unit_and_class_in(world, caster)?;
+        let unit_type = class?.fields.mUnitType as i32;
+        let player = world.player_handle(caster.rts.mPlayer?);
+        let node = world
+            .player_by_handle(player)?
+            .objects
+            .mTechnologies
+            .and_then(|tree| {
+                world.tech().tree_get(tree, crate::tech_tree_ids::EETechTreeTechID::kTechConscriptionSpell as i32)
+            })
+            .map_or(0, |id| id.to_raw());
+        Some(Self { target, player, node, unit_type })
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum Order {
+    Special { actor: u64, order: Special },
+    Conscription(Option<Spell>),
+    Expired,
+}
+
+#[derive(Debug, PartialEq)]
+pub struct PreparedOrder(Order);
+
+impl OrderPhase {
+    pub fn select(class: i32, phase: Phase) -> Option<Self> {
+        match (class, phase) {
+            (kind::SPECIAL_ATTACK, Phase::Update { .. }) => Some(Self::Attack),
+            (kind::SPECIAL_LOCATION, Phase::Update { .. }) => Some(Self::Location),
+            (kind::CONSCRIPTION, Phase::Start) => Some(Self::Conscript),
+            _ => None,
+        }
+    }
+
+    pub fn prepare(self, world: &crate::World, [caster, target]: [u64; 2], location: [f32; 3]) -> PreparedOrder {
+        let order = match self {
+            Self::Conscript => {
+                let spell = Spell::resolve(world, caster, target).filter(|spell| spell.affordable(world));
+                return PreparedOrder(Order::Conscription(spell));
+            }
+            Self::Attack => {
+                // The part's own health and ID matter here, unlike conscription.
+                let Some(u) = rec::unit_in(world, target).filter(|u| u.unit.mHitPoints > 0) else {
+                    return PreparedOrder(Order::Expired);
+                };
+                Special::Attack { target, id: u.rts.mUnitID }
+            }
+            Self::Location => Special::Location(location),
+        };
+        PreparedOrder(Order::Special { actor: rec::complex_handle_in(world, caster), order })
+    }
+}
+
+impl PreparedOrder {
+    pub fn observation(&self) -> Option<Observation> {
+        let Order::Special { order, .. } = &self.0 else { return None };
+        Some(match order {
+            Special::Attack { id, .. } => Observation::SpecialAttack(*id),
+            Special::Location(_) => Observation::SpecialLocation,
+        })
+    }
+
+    // Payment and goal installation are linked by integration tests only.
+    #[cfg(test)]
+    pub fn execute(self, _: &dyn crate::world::game_hooks::GameWorld, _sim_world: &mut crate::World) -> i32 {
+        match self.0 {
+            Order::Conscription(None) => 1,
+            Order::Expired => 7,
+            _ => panic!("live order execution requires the integration build"),
+        }
+    }
+
+    #[cfg(not(test))]
+    pub fn execute(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> i32 {
+        use crate::units::{
+            cu_body::{self, game::Game},
+            cu_life, cu_misc,
+            goals::CombatOrder,
+            player_kind, ucp_people,
+        };
+        match self.0 {
+            Order::Conscription(spell) => {
+                if let Some(Spell { target, player, node, unit_type }) = spell {
+                    player_kind::pay(owner, player, node, unit_type, 1., sim_world);
+                    cu_misc::play_effect(&mut Game::for_owner(owner), target, 0x138d, sim_world);
+                    ucp_people::game::play_effect(owner, target, 0x138d, sim_world);
+                }
+                1
+            }
+            Order::Expired => 7,
+            Order::Special { actor, order } => {
+                cu_life::clear_goals(&mut Game::for_owner(owner), actor, 0, sim_world);
+                let (command, attack) = match order {
+                    Special::Attack { target, .. } => (CombatOrder::Attack { target, flag: true }, true),
+                    Special::Location(point) => (CombatOrder::ForcedMove(point), false),
+                };
+                command.assign(owner, actor, sim_world);
+                cu_body::special_order_action(owner, actor, attack, sim_world);
+                7
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ids::{ClassId, PlayerId};
+    use crate::world::{Player, Unit, UnitClass};
+
+    #[test]
+    fn morale_replaces_the_beam_on_the_original_target_and_buffs_its_complex_part() {
+        use crate::world::{game_hooks::TestOwner, outputs::Output, unit_class_fields::GraphicEffectHandle};
+        let mut world = crate::World::new();
+        let graphic = |kind| {
+            world
+                .shared
+                .graphic_effects
+                .fixture(ee_data::tables::EeDataGraphicEffectFields { mKind: kind, ..Default::default() }, 0)
+        };
+        let beam = graphic(0x14);
+        let attachment = graphic(9);
+        let class = ClassSnapshot { effects: [beam as u64, 0, 0, 0], ..Default::default() };
+        let mut template = UnitClass::new();
+        template.links.mMoraleEffect = GraphicEffectHandle::from_raw(attachment);
+        let id = ClassId::new(1);
+        world.unit_classes_mut().insert(id, template);
+        let (parent, complex) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let unit = world.units_mut().get_mut(parent).unwrap();
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mComplexUnit = Some(parent);
+        unit.complex.mPositiveMorale = i32::MAX;
+        let mut part = Box::new(Unit::new(false));
+        part.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+        part.unit.mComplexUnit = Some(parent);
+        part.unit.mUnitClass = Some(id);
+        let (_, target) = world.units_mut().insert(part, false);
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        let count = || owner.inspect(|w| w.units().get(parent).unwrap().complex.mPositiveMorale);
+        let opening = owner.update(|world| {
+            assert_eq!(start_morale(world, 0, target, &class), 0);
+            start_morale(world, target, target, &class)
+        });
+        let applied = owner.update(|world| apply_morale(world, target, true, opening));
+        assert_eq!((opening, applied), (1, 2));
+        assert_eq!(count(), i32::MIN);
+        owner.update(|sim_world| {
+            EffectEnd::Morale { target, positive: true, applied: true, effect: applied }
+                .retire(None)
+                .finish(owner, false, sim_world)
+        });
+        assert_eq!(count(), i32::MAX);
+        assert_eq!(
+            owner.update(crate::World::take_outputs).unwrap(),
+            [
+                Output::Effect {
+                    request: EffectRequest {
+                        graphic_effect: beam as u64,
+                        place: EffectPlace::BetweenUnits { from: target, to: complex }
+                    },
+                    reserved: Some(EffectHandle(1))
+                },
+                Output::Effect {
+                    request: EffectRequest {
+                        graphic_effect: attachment as u64,
+                        place: EffectPlace::Unit { unit: target, keeps_unit: false, tag_point: 0, goal_index: 0 }
+                    },
+                    reserved: Some(EffectHandle(2))
+                },
+                Output::DestroyEffect(EffectHandle(1)),
+                Output::DestroyEffect(EffectHandle(2)),
+            ]
+        );
+
+        // A beam is invalid as a unit attachment. Even a refused replacement
+        // releases the previous effect and still applies the morale bonus.
+        owner.update(|w| {
+            w.unit_classes_mut().get_mut(id).unwrap().links.mMoraleEffect = GraphicEffectHandle::from_raw(beam);
+        });
+        assert_eq!(owner.update(|world| apply_morale(world, target, true, 77)), 0);
+        assert_eq!(count(), i32::MIN);
+        assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(77))]);
+    }
+
+    #[test]
+    fn morale_preserves_an_unreplaced_effect_and_releases_only_applied_counts() {
+        use crate::world::{game_hooks::TestOwner, outputs::Output};
+        let mut world = crate::World::new();
+        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        let owner: &dyn GameWorld = &TestOwner(std::sync::Mutex::new(world));
+        let count = || owner.inspect(|w| w.units().get(id).unwrap().complex.mNegativeMorale);
+        assert_eq!(owner.update(|world| apply_morale(world, target, false, 80)), 80);
+        owner.update(|sim_world| {
+            EffectEnd::Morale { target: 0, positive: false, applied: true, effect: 80 }
+                .retire(None)
+                .finish(owner, false, sim_world)
+        });
+        owner.update(|sim_world| {
+            EffectEnd::Morale { target, positive: false, applied: false, effect: 0 }
+                .retire(None)
+                .finish(owner, false, sim_world)
+        });
+        assert_eq!(count(), 1);
+        assert_eq!(owner.update(crate::World::take_outputs), None);
+        owner.update(|sim_world| {
+            EffectEnd::Morale { target, positive: false, applied: true, effect: 80 }
+                .retire(None)
+                .finish(owner, false, sim_world)
+        });
+        assert_eq!(count(), 0);
+        assert_eq!(owner.update(crate::World::take_outputs).unwrap(), [Output::DestroyEffect(EffectHandle(80))]);
+    }
+
+    #[test]
+    fn sight_changes_the_complex_part_but_only_checks_caster_health_on_stop() {
+        let mut world = crate::World::new();
+        let (parent, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        world.units_mut().get_mut(parent).unwrap().complex.mSight = 6.25;
+        let mut caster = Box::new(Unit::new(false));
+        caster.unit.mComplexUnit = Some(parent);
+        caster.unit.mHitPoints = 0;
+        let (part, handle) = world.units_mut().insert(caster, false);
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let sight = || owner.0.lock().unwrap().units().get(parent).unwrap().complex.mSight;
+        let change = |starting| {
+            assert!(SightChange::prepare(&mut owner.0.lock().unwrap(), handle, starting, 1.5).is_none());
+        };
+        change(true);
+        assert_eq!(sight(), 7.75);
+        owner.0.lock().unwrap().units_mut().get_mut(parent).unwrap().unit.mHitPoints = 1;
+        change(false);
+        assert_eq!(sight(), 7.75);
+        {
+            let mut world = owner.0.lock().unwrap();
+            world.units_mut().get_mut(parent).unwrap().unit.mHitPoints = 0;
+            world.units_mut().get_mut(part).unwrap().unit.mHitPoints = 1;
+        }
+        change(false);
+        assert_eq!(sight(), 6.25);
+    }
+
+    #[test]
+    fn sight_resume_resolves_the_part_again_before_restoring_visibility() {
+        let sim_world = &mut crate::World::new();
+        let owner = crate::world::game_hooks::TestOwner::default();
+        let mut world = crate::World::new();
+        let (caster, _) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let [(first, _), (second, _)] = [0, 1].map(|_| {
+            let mut part = Box::new(Unit::new(true));
+            part.complex.mSight = 4.;
+            world.units_mut().insert(part, false)
+        });
+        world.units_mut().get_mut(caster).unwrap().unit.mComplexUnit = Some(first);
+        let change = SightChange { key: caster, starting: true, bonus: 2., applied: false };
+        let mut pending = change.deliver(&owner, sim_world).unwrap();
+        world.units_mut().get_mut(caster).unwrap().unit.mComplexUnit = Some(second);
+        pending.apply_in(&mut world);
+        assert!(pending.deliver(&owner, sim_world).is_none());
+        assert_eq!(world.units().get(first).unwrap().complex.mSight, 4.);
+        assert_eq!(world.units().get(second).unwrap().complex.mSight, 6.);
+    }
+
+    #[test]
+    fn order_phases_only_replace_the_actionable_pass() {
+        let update = Phase::Update { elapsed: 10. };
+        assert_eq!(OrderPhase::select(kind::CONSCRIPTION, Phase::Start), Some(OrderPhase::Conscript));
+        assert_eq!(OrderPhase::select(kind::CONSCRIPTION, update), None);
+        assert_eq!(OrderPhase::select(kind::SPECIAL_ATTACK, Phase::Start), None);
+        assert_eq!(OrderPhase::select(kind::SPECIAL_ATTACK, update), Some(OrderPhase::Attack));
+        assert_eq!(OrderPhase::select(kind::SPECIAL_LOCATION, update), Some(OrderPhase::Location));
+        assert_eq!(OrderPhase::select(kind::FIRE, update), None);
+    }
+
+    #[test]
+    fn special_orders_use_the_complex_caster_and_the_original_target_part() {
+        let mut world = crate::World::new();
+        let (parent, actor) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(parent);
+        part.rts.mUnitID = 0xffff_fffe;
+        part.unit.mHitPoints = 1;
+        let (id, target) = world.units_mut().insert(part, false);
+        let at = [4., -2., 1.25];
+        let attack = OrderPhase::Attack.prepare(&world, [target, target], at);
+        assert_eq!(attack.observation(), Some(Observation::SpecialAttack(0xffff_fffe)));
+        assert_eq!(attack.0, Order::Special { actor, order: Special::Attack { target, id: 0xffff_fffe } });
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        world.units_mut().get_mut(parent).unwrap().unit.mHitPoints = 1;
+        let expired = OrderPhase::Attack.prepare(&world, [target, target], at);
+        assert_eq!(expired.observation(), None);
+        assert_eq!(expired.0, Order::Expired);
+        let location = OrderPhase::Location.prepare(&world, [target, 0], at);
+        assert_eq!(location.observation(), Some(Observation::SpecialLocation));
+        assert_eq!(location.0, Order::Special { actor, order: Special::Location(at) });
+    }
+
+    #[test]
+    fn conscription_resolves_the_players_spell_only_for_a_living_complex_target() {
+        let mut world = crate::World::new();
+        let tech = world.tech_mut();
+        let global = tech.global_tree();
+        tech.grow_epochs(global, 1);
+        let tree = tech.create_player_tree();
+        tech.grow_epochs(tree, 1);
+        let epoch = tech.tree_fields(tree).epochs()[0];
+        let node = tech.new_node(false);
+        let data = tech.new_data();
+        tech.fields_mut(node).mTree = Some(tree);
+        tech.fields_mut(node).mData = Some(data);
+        tech.data_mut(data).unwrap().fields.mID = 1920;
+        tech.data_mut(data).unwrap().fields.mCosts[3] = 15;
+        tech.index_database_node(epoch, 0, node);
+        let seat = PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.objects.mTechnologies = Some(tree);
+        world.set_player(seat, player);
+        let class_id = ClassId::new(1);
+        let mut class = UnitClass::new();
+        class.fields.mUnitType = 91;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut caster = Box::new(Unit::new(true));
+        caster.rts.mPlayer = Some(seat);
+        caster.unit.mUnitClass = Some(class_id);
+        let (_, caster) = world.units_mut().insert(caster, false);
+        let (id, target) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut part = Box::new(Unit::new(false));
+        part.unit.mComplexUnit = Some(id);
+        part.unit.mHitPoints = 0;
+        let (_, part) = world.units_mut().insert(part, false);
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 5;
+        assert_eq!(
+            Spell::resolve(&world, caster, part),
+            Some(Spell { target, player: world.player_handle(seat), node: node.to_raw(), unit_type: 91 })
+        );
+        let order = |w: &crate::World| OrderPhase::Conscript.prepare(w, [caster, part], [0.; 3]).0;
+        world.player_mut(seat).unwrap().saved.mResourceCaps[3] = 14;
+        assert_eq!(order(&world), Order::Conscription(None));
+        world.player_mut(seat).unwrap().saved.mResourceCaps[3] = 15;
+        assert!(matches!(order(&world), Order::Conscription(Some(_))));
+        assert_eq!(world.player(seat).unwrap().saved.mResourceCaps[3], 15);
+        world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
+        assert_eq!(Spell::resolve(&world, caster, part), None);
+        assert_eq!(Spell::resolve(&world, caster, 0), None);
+    }
+}

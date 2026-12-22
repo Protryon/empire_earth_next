@@ -1,0 +1,37 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -589,6 +589,24 @@
+     return false
+ end
+
++-- Keep queues at home intact. Only move outpost hiring back into
++-- town when an inner producer is clear and the outpost under threat.
++local function home_sites(view, units)
++    if #units < 2 or not view.town_x or view.town_x < 0 then return units end
++    local home, kept = false, {}
++    for _, u in ipairs(units) do
++        local half = (R.class_of(u.type).size or 0) // 2
++        local x, y = u.x + half, u.y + half
++        local inner = R.d2(x, y, view.town_x, view.town_y) <= 12 * 12
++        local clear = #ai.seen{enemy=true, armed=true, near={x, y, 8}, limit=1} == 0
++        if inner and clear then home = true end
++        if inner or clear then kept[#kept + 1] = u end
++    end
++    if not home or #kept == #units then return units end
++    print(string.format("classic_lua arrival.inner dropped=%d kept=%d", #units-#kept, #kept))
++    return kept
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+ local function start_production(view, memory, q, count)
+@@ -602,6 +620,9 @@
+         end
+         return a.id < b.id
+     end)
++    if q.class == C.citizen and view.epoch >= 2 and M.hire_for_jobs(memory) then
++        units = home_sites(view, units)
++    end
+     local made, j = 0, 1
+     for _ = 1, count do
+         local code = ai.train(units[j].id, q.class, 1)

@@ -166,7 +166,7 @@ task)` with a mix, `raid`, `retreat`, walls.
 
 **The view** (`EECPNextView`, snake_case fields as the Lua table will have them; resources 0..4 = food, wood,
 stone, gold, iron):
-- `player`, `time`, `epoch`, `epoch_start`, `last_epoch`, `advancing`;
+- `player`, `time`, `epoch`, `epoch_start`, `last_epoch`, `epoch_count`, `era`, `advancing`;
 - `stock[5]`, `income[5]` (gathered in the last 60 steps), `reserve[5]`;
 - `gatherers[5]` (land), `wanted[5]`, `idle`, `citizens`, `boats`, `population`, `population_cap`;
 - `town_x`, `town_y`, `claim_range`;
@@ -177,7 +177,7 @@ stone, gold, iron):
 - `soldiers[]` (`type`, `count`, `strength`), `army_count`, `army_strength` (hit points x attack);
 - `threats[]` (by player: `count`, `strength`, nearest `x`, `y`, `distance`) within the claim range, and
   `threat_strength`;
-- `enemies[]`: `player`, `epoch`, `seen_army`, `seen_strength`, `last_seen`, `town_x`, `town_y`;
+- `enemies[]`: `player`, `epoch`, `era`, `seen_army`, `seen_strength`, `last_seen`, `town_x`, `town_y`;
 - `next_epoch_cost[5]`, `sol_missing`;
 - `costs[]`: every class the player can make now: `type`, `cost[5]`, `building`, `military`, `producer`,
   `producers`, `requested`, `in_production`, `counts_toward_epoch`;
@@ -340,7 +340,7 @@ the caller passes the view in as a value tree and gets the orders back as one.
 
 **Determinism over an unmodified Lua** (the runtime fixes what Lua's build leaves to chance; `lua_host.rs`):
 - **The string hash seed** is fixed (`lua_newstate`'s seed argument, new in 5.5).
-- **`table.sort`** is the runtime's (`lua_sort.rs`: Lua 5.5's quicksort with a constant in the place of the pivot
+- **`table.sort`** is the runtime's (`ee_lua::sort`: Lua 5.5's quicksort with a constant in the place of the pivot
   randomisation, which reads the time and addresses).
 - **Float text**: `tostring`, `print` and `string.format("%s")` spell NaN and the infinities `nan`, `inf` and
   `-inf` (UCRT prints `-nan(ind)`). Finite floats are Lua 5.5's: `%.15g`, or `%.17g` when that does not read back.
@@ -418,6 +418,7 @@ keyed `food`, `wood`, `stone`, `gold`, `iron`):
 | Field | What |
 |---|---|
 | `player`, `time` (game ms), `epoch` (0 Prehistoric), `epoch_start` (ms), `last_epoch` | |
+| `era`, `epoch_count` | the known epoch the current one plays as (`lib/era.lua`: compare this with a name, never `epoch` with a number: a mod may add epochs), and how many epochs the data has |
 | `advancing` | boolean: the epoch advance is queued or under way |
 | `stock`, `income` (last 60 s), `reserve`, `gatherers` (land), `wanted`, `next_epoch_cost` | per-resource maps |
 | `idle`, `citizens`, `boats`, `population`, `population_cap` | |
@@ -480,6 +481,8 @@ balanced, before the reserve): `done` with n=0 today, a real research where the 
 
 **Memory.** `memory` is the same table every step: integers, strings, booleans and nested tables (no floats; §3.1).
 The save keeps it, with the RNG (below).
+It is checked after every step and before a save, not after a `micro` call: what a `micro` call stores wrongly is reported
+by the next step (`in=step`) or save (`in=save`), or never when it is gone by then.
 
 **Errors.** A load, init or step that fails (syntax, runtime, budget, out of memory, a bad value, orders that are not
 an array) issues no orders for that step; the tactics' runners and reflexes go on. It writes
@@ -557,8 +560,38 @@ with the rest of `Data/ai`). Code: `include/ee/EECPEngine.h`, `src/Empire Earth/
 - `id`: 1-64 of `a-z`, `0-9`, `_`; unique; `classic`, `random` and `next` are reserved. The save and the traces name
   the AI by it (`engine=boom` in the trace's `cp start` line and the game log's player line).
 - `name`: the lobby's text (UTF-8; the id when missing).
+- The first AI marked `classic` fills the localized Classic entry in Random Map and the scenario editor.
+  These menus translate each visible row back to its saved engine number. The original manifest slot for
+  Classic still loads as Classic.
+- Set `hidden` to true to remove an AI from the player menus and Random while keeping its manifest slot
+  for saved games, scenarios and explicit simulator commands. Boom uses this setting. The stock Random
+  pool contains Classic and Age of AI.
 - `script`: the Lua module the seat runs, as `require` takes it (below).
 - `random`: whether the lobby's Random may pick it (default false). `description` is free text (not shown yet).
+- `lobby_difficulties` (port): the LAN lobby's player menu offers the AI once per difficulty, in this order, as
+  "Name (Difficulty)" (the classic's lines are the lobby's own "Computer (Difficulty)"), e.g. `["easy", "medium",
+  "hard"]`; the ids are gameoptions.yaml `difficulties` ids (one it does not list is left out). Missing: the menu does
+  not offer the AI; with no AI listing any, the menu is the lobby's own (Open, Computer, Closed). The menu's classic
+  comes first, then the others by name (the menu's own order: the choices below keep the file's, which saved games
+  and scenarios store). The seat's difficulty is `EEGameOptionsPlayer::mComputerDifficulty`
+  (the lobby slot's option 7, carried by `EEMFullPlayerInformation`; none: the game's). It becomes the computer's own
+  difficulty (ee_sim cp/difficulty.rs; saved from 0.284): its AI level (`EEComputerPlayer::mDifficulty`), its
+  `ai_cheats` and the damage table's scale between it and a human follow it in place of the game's. With the menu
+  the room does not offer the game's Difficulty Level. In the game, Diplomacy shows a computer's AI and difficulty
+  in place of its name, as the lobby's menu names them ("Computer (Hard)", "Age of AI (Hard)"); in a single player
+  game and for a multiplayer game's host the name carries the combo arrow and opens the lobby's menu (ee_game
+  computer_menu.rs, drawn as the random map screen's drop list), and OK sends `EEMComputerAI` (the port's message
+  0xaf: the player, the lobby's choice, the difficulty) for each changed one. The room's Lock Difficulty (below Lock
+  Speed while the menu is offered; the room's option 16, `EEGameOptions::mLockDifficulty`, carried to the players by
+  `EEMFullGameOptions` and saved from 0.285) takes the arrow away in a multiplayer game, and every machine ignores a
+  change under it, or one not from the host (the server's slot), deciding alike from the message and the world's
+  options. Every machine applies it as it does the other game messages (ee_game gamecpp/message.rs): the difficulty
+  as above and, for another AI, `next_switch_ai` (ee_sim ai/next_game.rs): the seat drops its script, its Lua state
+  and its units' state and keeps what the engine has seen; the next step opens the new script and runs its `init`
+  over the running game, as after a load. The sender's chat line reads "<player>'s difficulty: <difficulty>" (string 33177) or "<player>'s AI: <AI>
+  (<difficulty>)" (33178). Nothing else changes with it: no map revealed, no resources given. A Lua AI reads the
+  difficulty with `ai.difficulty()` (docs/AI_LUA_UNITS.md); classic_lua then reads its tuning again and scales the
+  time left to its next attack, epoch and expansion by the new difficulty's modifiers over the old.
 - Unknown keys are logged and ignored. A bad entry (a wrong type, a bad or duplicate id, a bad module name, a script
   file that is not there) is skipped with an `EE-AI engine ...` log line; a missing or unreadable `ais.json` leaves
   just Classic and Random. The manifest is read once per process (at the lobby's creation).

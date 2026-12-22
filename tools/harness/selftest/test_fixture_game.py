@@ -122,10 +122,52 @@ class FixtureRoutes(unittest.TestCase):
         g = game(state(form, command=7), state(form, command=7))
         g.state.return_value = dict(state(form, 'et_chk_hide_ui'), window=(1280, 960))
         g.pointer_at = (900, 420)
+        g.raw.side_effect = ['iced_pumps 4', 'iced_pumps 6\niced_drawn 7', 'iced_pumps 7\niced_drawn 9']
         with patch.object(fg, 'iced_listing', return_value={4: dict(key='et_chk_hide_ui')}), \
                 patch.object(fg, 'editor_step', return_value=['hidden=1']), patch.object(fg.time, 'sleep'):
             fg.editor_toggle_hide_ui(g, {}, form, 'editor-hidden-ui on')
+        self.assertEqual(g.raw.call_count, 3)
         self.assertEqual([c.args[0] for c in g.command.call_args_list], [f'iclick {form} 4', f'pointer {form} 640 480 0'])
+
+    def test_game_tools_does_not_leave_the_editor_scrolling_at_the_corner(self):
+        for prior, restored in ((None, (640, 480)), ((530, 398), (530, 398))):
+            g = game(state(fg.EDITORS, command=7), state(fg.EDITORS, command=7))
+            g.pointer_at = prior
+            g.raw.return_value = 'iced_help 0'
+            def move(command):
+                g.pointer_at = tuple(map(int, command.split()[2:4]))
+                return 7
+            g.command.side_effect = move
+            def park(game, form):
+                move(f'pointer {form} 0 0 0')
+            seen = []
+            with patch.object(fg, 'capture_pointer', side_effect=park), \
+                    patch.object(fg.fixture_driver, 'window_state', return_value={'window': (1280, 960)}):
+                fg.capture_game_tools(g, lambda name, form: seen.append((name, form, g.pointer_at)))
+            self.assertEqual(seen, [('game-tools', fg.EDITORS, (0, 0))])
+            self.assertEqual(g.pointer_at, restored)
+
+    def test_civ_hover_needs_a_row_change_away_from_the_pointer(self):
+        g = game(verdict='pointer-moved')
+        g.pointer_at = (512, 384)
+        g.out = MagicMock()
+        g.raw.return_value = ''
+        listing = {1: dict(rect=(512.0, 186.0, 353.0, 416.0))}
+        def pixels(hover):
+            def at(x, y):
+                return int(hover and 202 <= y < 218 and (lit or 747 <= x < 775))
+            return 1024, 768, at
+        with patch.object(fg, 'widget', return_value=(1, listing)), \
+                patch.object(fg.fixture_driver, 'capture_frame', return_value=True), \
+                patch.object(fg, 'assert_civ_builder_list_not_blank'), patch.object(fg, 'bmp_pixels', pixels):
+            lit = False
+            ms = Mock(return_value=False)
+            with self.assertRaisesRegex(RuntimeError, 'did not highlight'):
+                fg.capture_civ_builder(g, ms)
+            lit = True
+            self.assertEqual(fg.capture_civ_builder(g, ms), (512, 384))
+        self.assertEqual([c.args[0] for c in g.command.call_args_list[-2:]],
+                         [f'pointer {fg.CIV_BUILDER} 747 210 0', f'pointer {fg.CIV_BUILDER} 0 0 0'])
 
     def test_capture_pointer_uses_the_probed_tab_or_leaves_the_tools(self):
         g = game(verdict='pointer-moved')
@@ -156,13 +198,21 @@ class FixtureRoutes(unittest.TestCase):
     def test_main_menu_uses_key_after_stale_listing(self):
         stale = state(fg.MAIN, 'game_tools')
         stale['iced_top_form'] = fg.EDITORS
-        g = game(stale, state(fg.EDITORS, command=7))
+        g = game(stale, state(fg.MAIN, 'single_player', 'game_tools'), state(fg.EDITORS, command=7))
         g.state.return_value = state(fg.MAIN, 'single_player', 'game_tools')
         coverage = {}
         with patch.object(fg.time, 'sleep'):
             fg.press(g, coverage, fg.MAIN, 'game_tools', (fg.EDITORS,), 'editors')
         g.command.assert_called_once_with(f'iclick {fg.MAIN} 1')
         self.assertEqual(coverage[str(fg.MAIN)]['clicked'], ['game_tools'])
+
+    def test_reshuffled_widget_index_must_settle_before_click(self):
+        early = state(fg.MAIN, 'game_tools')
+        ready = state(fg.MAIN, 'single_player', 'game_tools')
+        g = game(early, ready, ready, state(fg.EDITORS, command=7))
+        with patch.object(fg.time, 'sleep'):
+            fg.press(g, {}, fg.MAIN, 'game_tools', (fg.EDITORS,), 'editors')
+        g.command.assert_called_once_with(f'iclick {fg.MAIN} 1')
 
     def test_unattributed_probe_is_not_used_after_navigation(self):
         stale = state(fg.MAIN, 'game_tools')
@@ -185,7 +235,7 @@ class FixtureRoutes(unittest.TestCase):
                     g.command.assert_not_called()
 
     def test_rejected_click_does_not_count_for_coverage(self):
-        g = game(state(fg.SETTINGS, 'audio_tab'), verdict='rejected')
+        g = game(state(fg.SETTINGS, 'audio_tab'), state(fg.SETTINGS, 'audio_tab'), verdict='rejected')
         coverage = {}
         with self.assertRaisesRegex(RuntimeError, 'rejected'):
             fg.press(g, coverage, fg.SETTINGS, 'audio_tab', (fg.SETTINGS,), 'audio')
@@ -219,7 +269,8 @@ class FixtureRoutes(unittest.TestCase):
         lobby = state(fg.LOBBY, 'start_game', command=7)
         hud = state(fg.GAME, command=7)
         hud['telemetry'] = {'ticks': 1, 'map': True}
-        g = game(main, main, settings, settings, main, main, single, single, lobby, lobby, hud, hud)
+        g = game(main, main, main, settings, settings, settings, main, main, main,
+                 single, single, single, lobby, lobby, lobby, hud, hud)
         g.state.return_value = {'telemetry': {'ticks': 0}}
         g.raw.return_value = 'window 800 600'
         with patch.object(fg.time, 'sleep'), patch.object(posix_game, 'pointer', return_value={}) as pointer:
@@ -238,7 +289,7 @@ class FixtureRoutes(unittest.TestCase):
                 (1, 'se_tab_elevation', None, '640 480'),
                 (3, 'se_tab_units', (851, 728), '851 728')):
             with self.subTest(tab=tab), patch.object(fg.time, 'sleep'):
-                g = game(state(form, key), dict(state(form, command=7), editor_tab=tab), state(form, command=7))
+                g = game(state(form, key), state(form, key), dict(state(form, command=7), editor_tab=tab), state(form, command=7))
                 g.state.return_value = dict(window=(1280, 960))
                 g.pointer_at = (900, 420)
                 fg.editor_tab(g, {}, form, tab, (key,), key, pointer=pointer)
@@ -247,7 +298,7 @@ class FixtureRoutes(unittest.TestCase):
 
     def test_editor_tab_records_the_visible_subscreen_button(self):
         form = fg.EDITOR_FORMS[0]
-        g = game(state(form, 'esub_tab_map'), dict(state(form, command=7), editor_tab=0))
+        g = game(state(form, 'esub_tab_map'), state(form, 'esub_tab_map'), dict(state(form, command=7), editor_tab=0))
         g.pointer_at = None
         coverage = {}
         with patch.object(fg.time, 'sleep'):
@@ -271,13 +322,14 @@ class FixtureRoutes(unittest.TestCase):
 
     def test_editor_click_missing_a_widget_does_not_hit_the_world(self):
         form = fg.EDITOR_FORMS[0]
-        g = game(state(form, command=7))
+        g = game(state(form, command=7), state(form, command=7))
+        g.raw.return_value = ''
         with self.assertRaisesRegex(RuntimeError, 'no editor widget'):
             fg.pclick(g, form, 22, 35, 'empty')
         g.command.assert_called_once_with(f'pointer {form} 22 35 0')
 
     def test_hud_uses_iced_buttons(self):
-        g = game(state(fg.GAME, 'hud_options'), state(fg.PAUSE, command=7))
+        g = game(state(fg.GAME, 'hud_options'), state(fg.GAME, 'hud_options'), state(fg.PAUSE, command=7))
         fg.press(g, {}, fg.GAME, 'hud_options', (fg.PAUSE,), 'pause')
         g.command.assert_called_once_with(f'iclick {fg.GAME} 0')
 
@@ -286,7 +338,8 @@ class FixtureRoutes(unittest.TestCase):
         st = state(form, command=7)
         st['iced'] = {11: dict(key='se_tab_terrain', rect=(88, 735, 32, 32)),
                       24: dict(key='editor_help_label', rect=(60, 737, 58, 15))}
-        g = game(st, st)
+        g = game(state(form, command=7), st, st)
+        g.raw.return_value = ''
         fg.pclick(g, form, 103, 750, 'terrain', settle=0)
         self.assertEqual([c.args[0] for c in g.command.call_args_list],
                          [f'pointer {form} 103 750 0', f'iclick {form} 11'])

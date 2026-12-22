@@ -1,23 +1,120 @@
 //! TEST ONLY: the unit utilities' record (UUTL, the unit utilities lane, round 1; in Rust from round 3). The
-//! outermost call of a noted utility on its thread folds its kind, inputs and outputs (units as ids, floats as bits,
+//! outermost call of a noted utility folds its kind, inputs and outputs (units as ids, floats as bits,
 //! tile lists whole) into the physics tick's FNV-1a 64; the record (the tick, the calls, the digest) is written when a
 //! later tick's first call comes. Nothing is noted unless the capture runs. Its golden came from the C++ utilities
 //! (tools/sim_capture.py), whose notes were these words in this order.
 //!
-//! Utilities open a scoped note. The outermost one owns the recording for its world
-//! and thread. Body events append to it in place, including events from nested calls.
+//! Utilities open a scoped note. The World holds the outermost one's words, and body events append to them in place,
+//! including events from nested calls.
 //!
 //! `EEComputeSoundParameters` (kind 82) is left out: its callers ask it only while a sound node is still playing (the
 //! node the sound manager's scavenger thread frees when the mixer is done with it), so its call count follows the
-//! audio device's real-time progress, not the game (PORT_LEARNINGS "main merge: the gates on the Lua AI"). Its own
-//! nested calls stay unnoted, as before.
+//! audio device's real-time progress, not the game (PORT_LEARNINGS "main merge: the gates on the Lua AI").
 
-use super::notes::{self, Active};
+use super::notes::Call;
+use std::cell::Cell;
 
+use super::uu;
 use crate::units::uu_tiles::Tile;
 
-/// `EEComputeSoundParameters`' kind (never recorded).
-const KIND_SOUND_PARAMETERS: u32 = 82;
+/// Record and evaluate the complete ring, including wall occlusion, in the
+/// same map as the class and the footprint that requested it.
+pub(super) fn block_ring_in(
+    world: &crate::World,
+    corners: i32,
+    [x, y, width, height]: [i32; 4],
+    tiles: &mut Vec<Tile>,
+    append: bool,
+    square: bool,
+) {
+    let n = Note::begin(world, if square { 22 } else { 21 });
+    n.i(corners.into()).i(x.into()).i(y.into()).i(width.into());
+    if !square {
+        n.i(height.into());
+    }
+    n.b(append).t(tiles);
+    if !append {
+        tiles.clear();
+    }
+    uu::block_ring_in(&mut super::uu_cases::View(world), corners, [x, y], [width, height], tiles, append);
+    n.t(tiles);
+}
+
+pub(super) fn units_in_rectangle_in(
+    reader: &mut super::uu_cases::View<'_>,
+    [left, top, right, bottom]: [f32; 4],
+    units: &mut Vec<u64>,
+) -> i32 {
+    let world = reader.0;
+    let floor = ee_base::math::um::floor;
+    let (r, b, l, t) = (floor(right), floor(bottom), floor(left), floor(top));
+    let mut tiles = Vec::new();
+    for x in l..=r {
+        for y in t..=b {
+            tiles.push([x, y]);
+        }
+    }
+    // Sorting large occupants can change the prefix, so sample both lists.
+    let prefix = noted_units(world, units);
+    let count = uu::units_on_tiles_in(reader, &tiles, units);
+    let result = noted_units(world, units);
+    let n = Note::begin(world, 38);
+    n.f(left).f(top).f(right).f(bottom).ids(prefix.into_iter()).i(count.into()).ids(result.into_iter());
+    count
+}
+
+pub(super) fn recorded_id(record: &uu::UuView) -> i64 {
+    if record.obj() == 0 {
+        -2
+    } else {
+        i64::from(record.id())
+    }
+}
+
+/// The actor, terrain and occupants belong to the same map read.
+pub(super) fn stand_check(
+    reader: &mut super::uu_cases::View<'_>,
+    [x, y]: Tile,
+    unit: u64,
+    tile: u64,
+    _sim_world: &crate::World,
+) -> bool {
+    let world = reader.0;
+    let record = uu::UuView(uu::unit_record(world, unit));
+    let n = Note::begin(world, 8);
+    n.i(x.into()).i(y.into()).i(recorded_id(&record));
+    let r = uu::stand_on_tile(reader, [x, y], unit, record, tile);
+    n.b(r);
+    r
+}
+
+/// `EEGetNextTile` (30).
+pub fn tile_in_direction(world: &crate::World, x: i32, y: i32, direction: i32, distance: i32) -> [i32; 2] {
+    let n = Note::begin(world, 30);
+    n.i(x.into()).i(y.into()).i(direction.into()).i(distance.into());
+    let t = super::uu_tiles::tile_in_direction(x, y, direction, distance);
+    n.i(t[0].into()).i(t[1].into());
+    t
+}
+
+/// `EEGetHeadingBetween` (57) is shared by formation and escape queries.
+pub fn heading_between(world: &crate::World, from: [f32; 3], to: [f32; 3]) -> f32 {
+    let note = Note::begin(world, 57);
+    note.p(from).p(to);
+    let angle = super::uu_world::heading_between(from, to);
+    note.f(angle);
+    angle
+}
+
+/// `EEGetTileDirection` (14).
+pub fn tile_direction(world: &crate::World, (x1, y1): (i32, i32), (x2, y2): (i32, i32)) -> i32 {
+    let n = Note::begin(world, 14);
+    n.i(x1.into()).i(y1.into()).i(x2.into()).i(y2.into());
+    let r = super::uu_tiles::tile_direction(x1, y1, x2, y2);
+    n.i(r.into());
+    r
+}
+
 #[cfg(test)]
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 #[cfg(test)]
@@ -26,19 +123,39 @@ const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
 /// "UUTL", the record's tag (the first letter in the low byte)
 const UUTL: u32 = u32::from_le_bytes(*b"UUTL");
 
-#[cfg(not(test))]
-fn enabled() -> bool {
-    crate::app::capture::ee_app_capture_active()
+/// Whether this World's utilities are noted.
+pub(crate) fn recording(world: &crate::World) -> bool {
+    #[cfg(test)]
+    if world.unit_diagnostics.utility_host.active {
+        return true;
+    }
+    world.shared.recording.active()
 }
 
-#[cfg(not(test))]
-fn ticks() -> u32 {
-    crate::units::uu_cases::views::ticks()
+/// A unit's id for a note. Nothing is looked up when nothing is noted.
+pub(super) fn noted_unit(world: &crate::World, unit: u64) -> i64 {
+    if recording(world) {
+        unit_id_in(world, unit)
+    } else {
+        -2
+    }
 }
 
-#[cfg(not(test))]
-fn publish(tick: u32, calls: u32, digest: u64) {
-    crate::app::capture::commit(UUTL, &record(tick, calls, digest as u32, (digest >> 32) as u32));
+/// [`noted_unit`] of a player.
+pub(super) fn noted_player(world: &crate::World, player: u64) -> i64 {
+    if !recording(world) {
+        return -2;
+    }
+    world.player_by_handle(player).map_or(-2, |p| i64::from(p.raw_id()))
+}
+
+/// [`noted_unit`] of a list, empty when nothing is noted.
+pub(super) fn noted_units(world: &crate::World, units: &[u64]) -> Vec<u32> {
+    if recording(world) {
+        unit_ids_in(world, units)
+    } else {
+        Vec::new()
+    }
 }
 
 /// The UUTL record's payload: its four words, little-endian (as `EESimCaptureRecord::U32` wrote them).
@@ -57,63 +174,65 @@ fn the_record_is_four_little_endian_words_under_uutl() {
 #[derive(Debug, Default)]
 pub(super) struct TestHost {
     active: bool,
-    tick: u32,
-    records: Vec<[u32; 4]>,
-}
-
-#[cfg(test)]
-fn enabled() -> bool {
-    notes::with(|d| d.utility_host.active)
-}
-
-#[cfg(test)]
-fn ticks() -> u32 {
-    notes::with(|d| d.utility_host.tick)
-}
-
-#[cfg(test)]
-fn publish(tick: u32, calls: u32, digest: u64) {
-    notes::with(|d| d.utility_host.records.push([tick, calls, digest as u32, (digest >> 32) as u32]));
+    records: std::cell::RefCell<Vec<[u32; 4]>>,
 }
 
 /// UUTL hashes the output point even if a failed search leaves it unchanged.
-/// Preserve that history in this world's diagnostics. The search can itself
-/// record notes, so it must run with a local point and no outstanding borrow.
-pub(super) fn gather_spot(search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
-    // An in-flight search belongs to the original world even if a callback clears it.
-    let history = notes::with(|d| d.gather_spot.get_or_insert_with(Default::default).clone());
-    let mut point = *history.lock().unwrap_or_else(|e| e.into_inner());
+/// Preserve that history in this world's diagnostics. The search works on a
+/// local point, so a nested search cannot disturb the outer one.
+pub(super) fn gather_spot(history: &Cell<[f32; 3]>, search: impl FnOnce(&mut [f32; 3]) -> bool) -> bool {
+    let mut point = history.get();
     let found = search(&mut point);
-    *history.lock().unwrap_or_else(|e| e.into_inner()) = point;
+    history.set(point);
     found
 }
 
-/// A suppressed sound calculation still owns a scope so its nested calls stay silent.
-pub(crate) struct Note {
-    on: bool,
-    scope: Option<Active<128>>,
+/// One utility call. It records if it is the outermost one and the capture runs, and ends when dropped.
+pub(crate) struct Note<'w>(Option<(&'w crate::World, Call)>);
+
+/// A noted call that edits the World. It is resumed to note its results, and is left out if it is dropped instead.
+#[must_use]
+pub(crate) struct OpenNote(Option<Call>);
+
+pub(super) fn angle_from_north(world: &crate::World, from: [f32; 3], to: [f32; 3]) -> f32 {
+    let n = Note::begin(world, 56);
+    n.p(from).p(to);
+    let r = super::uu_world::angle_from_north(from, to);
+    n.f(r);
+    r
 }
 
-impl Note {
-    pub(crate) fn begin(kind: u32) -> Note {
-        let record = kind != KIND_SOUND_PARAMETERS;
-        let scope = if enabled() {
-            notes::with(|d| d.utilities.get_or_insert_with(Default::default).enter(record))
-        } else {
-            None
-        };
-        let note = Note { on: record && scope.is_some(), scope };
+impl OpenNote {
+    pub(crate) fn on(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(crate) fn resume(self, world: &crate::World) -> Note<'_> {
+        Note(self.0.map(|call| (world, call)))
+    }
+}
+
+impl<'w> Note<'w> {
+    pub(crate) fn begin(world: &'w crate::World, kind: u32) -> Self {
+        let call = recording(world).then(|| world.unit_diagnostics.utilities.enter()).flatten();
+        let note = Note(call.map(|call| (world, call)));
         note.i(i64::from(kind));
         note
     }
+
+    /// Keep the call open across an edit of its World.
+    pub(crate) fn pause(mut self) -> OpenNote {
+        OpenNote(self.0.take().map(|(_, call)| call))
+    }
+
     /// Whether this note records (its inputs are worth reading).
     pub(crate) fn on(&self) -> bool {
-        self.on
+        self.0.is_some()
     }
     /// A word (a C++ `long`'s low 32 bits).
     pub(crate) fn i(&self, value: i64) -> &Self {
-        if self.on {
-            self.scope.as_ref().expect("recording utility").push(value as u32);
+        if let Some((world, call)) = &self.0 {
+            world.unit_diagnostics.utilities.push(call, value as u32);
         }
         self
     }
@@ -155,41 +274,58 @@ impl Note {
         self
     }
     /// A unit by id (-2: none).
+    #[cfg(test)]
     pub(crate) fn u(&self, unit: u64) -> &Self {
-        if self.on {
+        if self.on() {
             self.i(unit_id(unit));
         }
         self
     }
-    /// A unit list: its length, then its ids.
-    pub(crate) fn us(&self, units: &[u64]) -> &Self {
-        self.i(units.len() as i64);
-        for u in units {
-            self.u(*u);
+    /// Already resolved units in original traversal order.
+    pub(crate) fn ids(&self, ids: impl ExactSizeIterator<Item = u32>) -> &Self {
+        if self.on() {
+            self.i(ids.len() as i64);
+            for id in ids {
+                self.i(i64::from(id));
+            }
         }
         self
     }
+
+    /// Encode the original prefix, count and full output in word order.
+    pub(super) fn appended(&self, ids: Vec<u32>, before: usize, count: i32) {
+        if !self.on() {
+            return;
+        }
+        self.ids(ids[..before].iter().copied()).i(count.into()).ids(ids.into_iter());
+    }
+
     /// A player by id (-2: none).
+    #[cfg(test)]
     pub(crate) fn pl(&self, player: u64) -> &Self {
-        if self.on {
+        if self.on() {
             self.i(player_id(player));
         }
         self
     }
     /// A class by unit type (-2: none).
-    pub(crate) fn c(&self, class: u64) -> &Self {
-        if self.on {
+    #[cfg(test)]
+    pub(crate) fn c(&self, class: crate::ids::UnitClassHandle) -> &Self {
+        if self.on() {
             self.i(class_type(class));
         }
         self
     }
     /// The units on each tile of the `size` x `size` footprint at (x, y), each tile's list closed by -3.
     pub(crate) fn foot(&self, x: i64, y: i64, size: i64) -> &Self {
-        if self.on {
+        if let Some((world, _)) = self.0.as_ref().filter(|_| size > 0) {
+            let map = crate::units::rec::MapSource::Published.select(world);
             for tx in x..x + size {
                 for ty in y..y + size {
-                    for u in tile_units(tx, ty) {
-                        self.u(u);
+                    if let Some(tile) = map.and_then(|map| map.tile(tx, ty)) {
+                        for unit in crate::world::TileView::from_tile(tile).units_in(world) {
+                            self.i(unit.map_or(-2, |u| i64::from(u.id())));
+                        }
                     }
                     self.i(-3);
                 }
@@ -199,15 +335,17 @@ impl Note {
     }
 }
 
-impl Drop for Note {
+impl Drop for Note<'_> {
     fn drop(&mut self) {
-        if !self.on {
-            return;
-        }
-        let tick = ticks();
-        let output = self.scope.take().expect("recording utility").finish(tick, &[]);
+        let Some((world, call)) = self.0.take() else { return };
+        let recording = &world.shared.recording;
+        let tick = recording.unit_step.sample();
+        let output = world.unit_diagnostics.utilities.finish(call, tick, &[]);
         if let Some((previous, calls, digest)) = output.record {
-            publish(previous, calls, digest);
+            let [low, high] = [digest as u32, (digest >> 32) as u32];
+            #[cfg(test)]
+            world.unit_diagnostics.utility_host.records.borrow_mut().push([previous, calls, low, high]);
+            recording.commit(UUTL, &record(previous, calls, low, high));
         }
         if let Some(counts) = output.counts {
             let mut line = format!("EE-UU-COUNT {tick}");
@@ -219,40 +357,19 @@ impl Drop for Note {
     }
 }
 
-/// A write made by a utility body, in the order it occurred.
-pub(crate) fn event(a: i64, b: i64, c: i64) {
-    if enabled() {
-        if let Some(stream) = notes::with(|d| d.utilities.clone()) {
-            stream.event(&[a as u32, b as u32, c as u32]);
-        }
-    }
+/// A utility's write, noted in the open call, whichever utility that is.
+pub(super) fn event(world: &crate::World, words: [i32; 3]) {
+    world.unit_diagnostics.utilities.event(&words.map(|word| word as u32));
 }
 
-#[cfg(not(test))]
-fn unit_id(unit: u64) -> i64 {
-    crate::units::rec::with_unit(unit, |u| i64::from(u.rts.mUnitID)).unwrap_or(-2)
+/// A missing handle uses the low word of -2, including null list nodes.
+#[cfg_attr(test, allow(dead_code))]
+pub(crate) fn unit_id_in(w: &crate::World, unit: u64) -> i64 {
+    super::rec::unit_in(w, unit).map_or(-2, |record| i64::from(record.rts.mUnitID))
 }
 
-#[cfg(not(test))]
-fn player_id(player: u64) -> i64 {
-    if player == 0 {
-        return -2;
-    }
-    crate::units::uu_host::player_read(player, |p| i64::from(p.id()))
-}
-
-#[cfg(not(test))]
-fn class_type(class: u64) -> i64 {
-    if class == 0 {
-        return -2;
-    }
-    crate::units::uu_host::class_read(class, |c| c.unit_type() as i64)
-}
-
-/// The units on tile (x, y) of the world's map, in its list's order (none off the map or without one).
-#[cfg(not(test))]
-fn tile_units(x: i64, y: i64) -> Vec<u64> {
-    crate::units::rec::TileSource::Published(x, y).unit_handles().unwrap_or_default()
+pub(super) fn unit_ids_in(world: &crate::World, units: &[u64]) -> Vec<u32> {
+    units.iter().map(|&u| unit_id_in(world, u) as u32).collect()
 }
 
 // the unit tests' world: handles are ids, every tile empty
@@ -269,22 +386,73 @@ fn player_id(player: u64) -> i64 {
     unit_id(player)
 }
 #[cfg(test)]
-fn class_type(class: u64) -> i64 {
-    unit_id(class)
-}
-#[cfg(test)]
-fn tile_units(_x: i64, _y: i64) -> Vec<u64> {
-    Vec::new()
-}
-
-/// An event of the thread's recording note (the C++ host's writes: `UUEvent`).
-pub fn ee_units_uu_note_event(a: i32, b: i32, c: i32) {
-    event(i64::from(a), i64::from(b), i64::from(c));
+fn class_type(class: crate::ids::UnitClassHandle) -> i64 {
+    unit_id(class.raw_u64())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn geometry_recording_keeps_only_the_last_visible_step() {
+        let mut world = crate::World::new();
+        assert!(!Note::begin(&world, 31).on());
+        let recording = world.shared.recording.clone();
+        let clock = std::sync::Arc::downgrade(&world.shared.clock);
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mNumTicksDone: 41,
+            ..world.shared.clock.saved()
+        });
+        assert_eq!(recording.unit_step.sample(), 0);
+        world.publish_clock();
+        assert_eq!(recording.unit_step.sample(), 41);
+        world.finish_physics_tick(0);
+        assert_eq!(recording.unit_step.sample(), 42);
+        world.retire_clock();
+        assert_eq!(recording.unit_step.sample(), 0);
+        world.set_standalone_rate(2, 1.);
+        world.retire_clock();
+        assert_eq!(recording.unit_step.sample(), 42);
+        drop(world);
+        assert!(clock.upgrade().is_none());
+        assert_eq!(recording.unit_step.sample(), 42);
+    }
+
+    #[test]
+    fn restored_step_is_visible_before_the_first_note_and_wraps_on_completion() {
+        let mut source = crate::World::new();
+        source.set_standalone_rate(2, 1.);
+        source.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mNumTicksDone: u32::MAX,
+            ..source.shared.clock.saved()
+        });
+        let bytes = source.checkpoint_clock().unwrap();
+        let mut restored = crate::World::new();
+        restored.restore_clock(&bytes).unwrap();
+        assert_eq!(restored.shared.recording.unit_step.sample(), u32::MAX);
+        restored.finish_physics_tick(0);
+        assert_eq!(restored.shared.recording.unit_step.sample(), 0);
+        assert_eq!(source.shared.recording.unit_step.sample(), u32::MAX);
+    }
+
+    #[test]
+    fn an_open_call_spans_edits_and_a_new_game_replaces_it() {
+        let mut world = crate::World::new();
+        assert!(!Note::begin(&world, 8).on());
+        world.unit_diagnostics.utility_host.active = true;
+        let outer = Note::begin(&world, 8).pause();
+        assert!(outer.on());
+        assert!(!Note::begin(&world, 8).on());
+        world.clear();
+        world.unit_diagnostics.utility_host.active = true;
+        let next = Note::begin(&world, 8).pause();
+        assert!(next.on());
+        drop(outer.resume(&world));
+        assert!(!Note::begin(&world, 8).on());
+        drop(next.resume(&world));
+        assert!(Note::begin(&world, 8).on());
+    }
 
     fn fnv(words: &[u32]) -> u64 {
         let mut d = FNV_OFFSET;
@@ -297,88 +465,103 @@ mod tests {
         d
     }
 
-    fn reset(active: bool, tick: u32) {
-        notes::with(|d| d.utility_host = TestHost { active, tick, records: Vec::new() });
+    fn noted_world(tick: u32) -> crate::World {
+        let mut world = crate::World::new();
+        world.unit_diagnostics.utility_host.active = true;
+        set_tick(&mut world, tick);
+        world
     }
 
-    fn set_tick(tick: u32) {
-        notes::with(|d| d.utility_host.tick = tick);
+    fn set_tick(world: &mut crate::World, tick: u32) {
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mNumTicksDone: tick,
+            ..world.shared.clock.saved()
+        });
+        world.publish_clock();
     }
 
-    fn records() -> Vec<[u32; 4]> {
-        notes::with(|d| d.utility_host.records.clone())
+    fn records(world: &crate::World) -> Vec<[u32; 4]> {
+        world.unit_diagnostics.utility_host.records.borrow().clone()
+    }
+
+    #[test]
+    fn capture_ids_use_the_borrowed_world_and_preserve_nulls() {
+        let mut world = crate::World::new();
+        let player = world.register_unplaced_player(Box::default());
+        assert!(noted_units(&world, &[0]).is_empty());
+        assert_eq!(noted_player(&world, player), -2);
+        world.unit_diagnostics.utility_host.active = true;
+        assert_eq!(noted_units(&world, &[0, 0]), [(-2_i32) as u32; 2]);
+        assert_eq!(noted_unit(&world, 0), -2);
+        assert_eq!(noted_player(&world, player), i64::from(world.player_by_handle(player).unwrap().raw_id()));
+        assert_eq!(noted_player(&noted_world(0), player), -2);
+    }
+
+    #[test]
+    fn append_notes_preserve_existing_units_and_missing_ids() {
+        let mut world = noted_world(101);
+        {
+            let n = Note::begin(&world, 40);
+            n.i(6).i(2).appended(vec![42, (-2i32) as u32, 4, 42], 2, 2);
+        }
+        set_tick(&mut world, 102);
+        drop(Note::begin(&world, 40));
+        let digest = fnv(&[40, 6, 2, 2, 42, (-2i32) as u32, 2, 4, 42, (-2i32) as u32, 4, 42]);
+        assert_eq!(records(&world), [[101, 1, digest as u32, (digest >> 32) as u32]]);
     }
 
     #[test]
     fn a_failed_tree_search_records_the_previous_point_even_after_a_nested_search() {
-        reset(true, 5);
+        let mut world = noted_world(5);
+        let gather_spot = |world: &crate::World, search: &dyn Fn(&mut [f32; 3]) -> bool| {
+            super::gather_spot(&world.unit_diagnostics.gather_spot, |point| search(point))
+        };
         let previous = [1.25, 2.0, 3.5];
-        assert!(gather_spot(|point| {
+        assert!(gather_spot(&world, &|point| {
             *point = previous;
             true
         }));
-        assert!(!gather_spot(|point| {
-            let n = Note::begin(27);
-            assert!(gather_spot(|inner| {
+        assert!(!gather_spot(&world, &|point| {
+            let n = Note::begin(&world, 27);
+            assert!(gather_spot(&world, &|inner| {
                 *inner = [9.0; 3];
                 true
             }));
             n.b(false).p(*point);
             false
         }));
-        set_tick(6);
-        drop(Note::begin(27));
+        set_tick(&mut world, 6);
+        drop(Note::begin(&world, 27));
         let digest = fnv(&[27, 0, 1.25f32.to_bits(), 2.0f32.to_bits(), 3.5f32.to_bits()]);
-        assert_eq!(records().last(), Some(&[5, 1, digest as u32, (digest >> 32) as u32]));
-        assert!(!gather_spot(|point| {
+        assert_eq!(records(&world).last(), Some(&[5, 1, digest as u32, (digest >> 32) as u32]));
+        assert!(!gather_spot(&world, &|point| {
             assert_eq!(*point, previous);
-            false
-        }));
-        reset(false, 7);
-    }
-
-    #[test]
-    fn a_search_in_flight_does_not_overwrite_a_fresh_world() {
-        assert!(gather_spot(|point| {
-            *point = [42.0; 3];
-            notes::with(|d| *d = Default::default());
-            true
-        }));
-        assert!(!gather_spot(|point| {
-            assert_eq!(*point, [0.0; 3]);
             false
         }));
     }
 
     #[test]
     fn notes_fold_the_outermost_calls_per_tick() {
-        reset(true, 7);
+        let mut world = noted_world(7);
         {
-            // the previous ticks' state is folded away by the first call of tick 7
-            let n = Note::begin(8);
+            let n = Note::begin(&world, 8);
             n.i(3).i(-4).u(9);
             {
-                let inner = Note::begin(19);
+                let inner = Note::begin(&world, 19);
                 assert!(!inner.on(), "a nested note never records");
                 inner.i(1);
             }
-            event(1, 2, 3);
+            event(&world, [1, 2, 3]);
             n.b(true);
-        }
-        {
-            let n = Note::begin(KIND_SOUND_PARAMETERS);
-            assert!(!n.on(), "the sound parameters are never recorded");
-            let inner = Note::begin(8);
-            assert!(!inner.on());
         }
         let first = [8u32, 3, (-4i32) as u32, 9, 1, 2, 3, 1];
         {
-            let n = Note::begin(14);
-            n.f(1.5).t(&[[1, 2]]).us(&[0, 5]).pl(0).c(4);
+            let n = Note::begin(&world, 14);
+            n.f(1.5).t(&[[1, 2]]).ids([(-2i32) as u32, 5].into_iter()).pl(0).c(crate::ids::UnitClassHandle::fixture(4));
         }
         {
             // the point, matrix and point-list words, and a footprint's empty tiles (-3 each)
-            let n = Note::begin(14);
+            let n = Note::begin(&world, 14);
             n.p([1.0, 2.0, 3.0]).m(&[[0.5; 4]; 4]).ps(&[[4.0, 5.0, 6.0]]).foot(0, 0, 2);
         }
         let mut second = vec![14u32, 1.5f32.to_bits(), 1, 1, 2, 2, (-2i32) as u32, 5, (-2i32) as u32, 4];
@@ -386,11 +569,11 @@ mod tests {
         second.extend([0.5f32.to_bits(); 16]);
         second.extend([1, 4.0f32.to_bits(), 5.0f32.to_bits(), 6.0f32.to_bits()]);
         second.extend([(-3i32) as u32; 4]);
-        set_tick(8);
+        set_tick(&mut world, 8);
         {
-            let _n = Note::begin(1);
+            let _n = Note::begin(&world, 1);
         }
-        let recs = records();
+        let recs = records(&world);
         let last = recs.last().copied().expect("tick 7's record written by tick 8's first call");
         let mut both = first.to_vec();
         both.extend_from_slice(&second);
@@ -404,25 +587,20 @@ mod tests {
         assert_eq!(fnv(&both), d);
         assert_eq!(last, [7, 3, d as u32, (d >> 32) as u32]);
         // a call with the capture off records nothing
-        reset(false, 9);
+        world.unit_diagnostics.utility_host.active = false;
+        assert!(!Note::begin(&world, 8).on());
+        let mut world = noted_world(9);
         {
-            let n = Note::begin(8);
-            assert!(!n.on());
-        }
-        assert!(records().is_empty());
-        reset(true, 9);
-        {
-            let n = Note::begin(85);
+            let n = Note::begin(&world, 85);
             assert!(n.on());
             n.i(4);
-            let inner = Note::begin(8);
+            let inner = Note::begin(&world, 8);
             assert!(!inner.on());
-            ee_units_uu_note_event(1, 2, 3);
+            event(&world, [1, 2, 3]);
         }
-        set_tick(10);
-        drop(Note::begin(1));
+        set_tick(&mut world, 10);
+        drop(Note::begin(&world, 1));
         let digest = fnv(&[85, 4, 1, 2, 3]);
-        assert_eq!(records().last(), Some(&[9, 1, digest as u32, (digest >> 32) as u32]));
-        reset(false, 0);
+        assert_eq!(records(&world).last(), Some(&[9, 1, digest as u32, (digest >> 32) as u32]));
     }
 }

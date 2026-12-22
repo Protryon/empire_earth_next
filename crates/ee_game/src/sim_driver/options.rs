@@ -32,6 +32,10 @@ pub struct Options {
     pub personality: String,
     /// `--engine`: the computer seats' engines ("" the lobby's Classic)
     pub engine: String,
+    /// Optional engine and keyed civilization for the local random-map seat.
+    pub local_ai: String,
+    pub local_civ: String,
+    pub opponent_civ: String,
     /// -1: no fixed ports
     pub port_offset: i32,
     pub calamities: bool,
@@ -44,6 +48,7 @@ pub struct Options {
     pub autosave_ms: i32,
     /// `--save-at MS=FILE`, in game-ms order
     pub saves: Vec<(i32, String)>,
+    pub save_copper: bool,
     pub load_save: String,
     pub scenario: String,
     /// learning, roman, pacific, asian ("" none)
@@ -88,6 +93,9 @@ impl Default for Options {
             cheats: String::new(),
             personality: String::new(),
             engine: String::new(),
+            local_ai: String::new(),
+            local_civ: String::new(),
+            opponent_civ: String::new(),
             port_offset: -1,
             calamities: false,
             missile_sweep: false,
@@ -97,6 +105,7 @@ impl Default for Options {
             group_sweep: false,
             autosave_ms: 0,
             saves: Vec::new(),
+            save_copper: false,
             load_save: String::new(),
             scenario: String::new(),
             campaign: String::new(),
@@ -261,7 +270,7 @@ pub enum Taken {
     Bad(String),
 }
 
-const WITH_VALUE: [&str; 18] = [
+const WITH_VALUE: [&str; 21] = [
     "--seed",
     "--ai",
     "--map-size",
@@ -274,6 +283,9 @@ const WITH_VALUE: [&str; 18] = [
     "--flare",
     "--volcano",
     "--engine",
+    "--local-ai",
+    "--local-civ",
+    "--opponent-civ",
     "--report",
     "--trace",
     "--log",
@@ -324,6 +336,10 @@ pub fn game_option(args: &[String], index: &mut usize, o: &mut Options, make_dir
             Err(e) => return Taken::Bad(e),
         },
         "--engine" => o.engine = v,
+        "--local-ai" if !v.is_empty() => o.local_ai = v,
+        "--local-civ" if !v.is_empty() => o.local_civ = absolute(&v),
+        "--opponent-civ" if !v.is_empty() => o.opponent_civ = v,
+        "--local-ai" | "--local-civ" | "--opponent-civ" => return Taken::Bad(format!("{a} needs a value")),
         "--report" => o.report = absolute(&v),
         "--trace" => o.trace = absolute(&v),
         "--log" => o.log = absolute(&v),
@@ -340,6 +356,29 @@ pub fn game_option(args: &[String], index: &mut usize, o: &mut Options, make_dir
         _ => return Taken::No,
     }
     Taken::Yes
+}
+
+fn local_seat(o: &mut Options) -> Result<(), String> {
+    if !o.opponent_civ.is_empty() {
+        if o.local_ai.is_empty() || o.computers != 1 {
+            return Err("--opponent-civ needs --local-ai and --ai 1".into());
+        }
+        if ee_sim::cp::events::named_civilization(&o.opponent_civ).is_none() {
+            return Err(format!("unknown premade opponent civilization '{}'", o.opponent_civ));
+        }
+    }
+    if o.local_ai.is_empty() {
+        if !o.local_civ.is_empty() {
+            return Err("--local-civ needs --local-ai".into());
+        }
+    } else {
+        if !o.load_save.is_empty() || !o.scenario.is_empty() || !o.campaign.is_empty() || !o.editor_script.is_empty() {
+            return Err("--local-ai is for new random-map games".into());
+        }
+        o.no_human_defeat = false;
+        o.human_out = false;
+    }
+    Ok(())
 }
 
 /// The options' ranges (the computers 1..7, positive game and sample seconds).
@@ -408,6 +447,7 @@ pub fn game_of_line(
         }
         i += 1;
     }
+    local_seat(&mut game)?;
     if !in_range(&game) {
         return Err("an option is out of range".into());
     }
@@ -420,6 +460,8 @@ pub struct Process {
     pub data: String,
     pub config: String,
     pub games: String,
+    pub input_tape: String,
+    pub game_log: String,
     pub ai_trace: bool,
     /// `--dump-at MS=FILE`
     pub dumps: Vec<(i32, String)>,
@@ -483,9 +525,12 @@ pub fn parse_command_line(
             "--config",
             "--games",
             "--checksum-trace",
+            "--input-tape",
+            "--game-log",
             "--port-offset",
             "--autosave-ms",
             "--save-at",
+            "--save-copper",
             "--load-save",
             "--scenario",
             "--campaign",
@@ -515,12 +560,15 @@ pub fn parse_command_line(
                 }
                 o.sets.push(v);
             }
+            "--game-log" => p.game_log = absolute(&v),
             "--data" => p.data = absolute(&v),
             "--config" => p.config = absolute(&v),
             "--games" => p.games = if v == "-" { v } else { absolute(&v) },
             "--ai-trace" => p.ai_trace = true,
             "--assert-finite" => p.assert_finite = true,
             "--checksum-trace" => o.checksum_trace = absolute(&v),
+            "--input-tape" if v.is_empty() || v == "-" => return Command::Bad("--input-tape needs a file".into(), 64),
+            "--input-tape" => p.input_tape = absolute(&v),
             "--quiet" => o.quiet = true,
             "--calamities" => o.calamities = true,
             "--missile-sweep" => o.missile_sweep = true,
@@ -530,6 +578,10 @@ pub fn parse_command_line(
             "--group-sweep" => o.group_sweep = true,
             "--port-offset" => o.port_offset = c_atol(&v),
             "--autosave-ms" => o.autosave_ms = c_atol(&v),
+            "--save-copper" => {
+                o.save_copper = true;
+                o.saves.push((0, absolute(&v)));
+            }
             "--save-at" => match v.find('=') {
                 Some(eq) if eq != 0 && eq + 1 != v.len() => {
                     o.saves.push((c_atol(&v[..eq]), absolute(&v[eq + 1..])));
@@ -564,8 +616,20 @@ pub fn parse_command_line(
         }
         i += 1;
     }
+    if !p.game_log.is_empty() && !p.games.is_empty() {
+        return Command::Bad("--game-log records one game at a time".into(), 64);
+    }
+    if !p.input_tape.is_empty() && !p.games.is_empty() {
+        return Command::Bad("--input-tape records one game at a time".into(), 64);
+    }
+    if let Err(e) = local_seat(o) {
+        return Command::Bad(e, 64);
+    }
     if !in_range(o) || o.pt_rate < 1 || o.pt_rate > 250 {
         return Command::Bad("an option is out of range (--help)".into(), 64);
+    }
+    if o.save_copper && o.saves.len() != 1 {
+        return Command::Bad("--save-copper takes one file and cannot be combined with --save-at".into(), 64);
     }
     // (a stable sort: saves at the same time keep their order)
     o.saves.sort_by_key(|s| s.0);
@@ -577,7 +641,10 @@ pub const USAGE: &str =
     "EE-SIM.exe: the headless simulation (TEST ONLY). Runs a seeded computer-vs-computer random-map game of the game's
 own code without window, rendering or sound, as fast as the CPU allows, and writes a JSON report.
   --seed N               the start seed (default 2)
-  --ai N                 computer players, 1..7 (default 2)
+  --ai N                 computer opponents, 1..7 (default 2)
+  --local-ai NAME        play the local seat with this engine in a new random map, with normal defeat
+  --opponent-civ NAME    fix the premade opponent civilization by file name with --local-ai and --ai 1
+  --local-civ FILE       select a keyed .civ for --local-ai using the game's civilization budget
   --map-size NAME        lobby map size line (default Small)
   --map-type NAME        lobby map type line (default Continental)
   --difficulty NAME      lobby difficulty line (default Hard)
@@ -606,11 +673,14 @@ own code without window, rendering or sound, as fast as the CPU allows, and writ
   --trace FILE           the EE-AI trace lines (with EE_AI_TRACE=1 or --ai-trace; default stdout)
   --ai-trace             EE_AI_TRACE=1
   --log FILE             every debug string of the game
+  --game-log FILE        the same EE-GAME samples and events as a playtest (one game)
+  --input-tape FILE      record ordered input batches and successful save boundaries (one game)
   --checksum-trace FILE  one line of state hashes per communications tick (tick, random seed, out-of-synch
                          checksum, units, AI); reading them changes nothing (tools/sim_oracle.py ticks)
   --autosave-ms N        the game's autosave period in PT time (default 0: none; the game and the harness: 600000)
   --save-at MS=FILE      save the game at the first communications tick at or after game ms MS (repeatable); the
                          file is copied to FILE at the end of the run
+  --save-copper FILE     save once when the first nonlocal player reaches Copper (exclusive with --save-at)
   --load-save FILE       load this saved game (the game's Load Game screen) instead of starting from the lobby
   --scenario FILE        play this scenario (.scn) instead of a random map: the lobby's game type Scenario, the
                          Play Scenario screen, Load, Start (the scenario's own players and options)

@@ -7,18 +7,14 @@
 //!
 //! Drawn only (the renderer's thread).
 
-use std::ffi::c_void;
-use std::sync::Mutex;
-
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::Ge3DPoint;
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{
-    EeGfxTexture, EeGfxTextureLoad, BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, BLEND_ZERO, COMPARE_LESS,
-    COMPARE_LESS_EQUAL, STAGE_OP_MODULATE, ZBUFFER_TEST_AND_WRITE, ZBUFFER_TEST_ONLY,
-};
+use crate::gfx::raster::{EeGfxTexture, EeGfxTextureLoad};
+use crate::gfx::ro_media;
 use crate::gfx::terrain::{cloud_layer, sky_frame};
 use crate::renderer::sky::{ambient_bytes, viewport_pixels, SkyBlend, SkyDraw, SkyLight, SkyMesh, SkyVertex};
 use crate::renderer::textures::TextureId;
@@ -29,12 +25,7 @@ pub const HIGHLIGHT_OPACITY: f32 = 0.5;
 const STAR_U: f32 = 6.0;
 /// `kSkyRearClipping` (0x441b94): the sky's rear clipping distance.
 const SKY_REAR_CLIPPING: f32 = 20000.0;
-/// `kCullNone`, `kCullCCW`; `kZBufferDisabled`.
-const CULL_NONE: u32 = 0;
-const CULL_CCW: u32 = 2;
-const ZBUFFER_DISABLED: u32 = 0;
-/// `kStageOpTexture`; `kMipFilterNone`, `kMipFilterLinear`; `kAddressingWrap`.
-const STAGE_OP_TEXTURE: u32 = 1;
+/// `kMipFilterNone`, `kMipFilterLinear`; `kAddressingWrap`.
 const MIP_FILTER_NONE: u32 = 0;
 const MIP_FILTER_LINEAR: u32 = 2;
 const ADDRESSING_WRAP: u32 = 2;
@@ -83,21 +74,17 @@ const CLOUD_TEXTURE: usize = 0;
 const STAR_TEXTURE: usize = 1;
 const AREA_EFFECT: usize = 2;
 const CIRCLE_AREA_EFFECT: usize = 3;
-static TEXTURES: Mutex<[EeGfxTexture; 4]> = Mutex::new([EeGfxTexture::NONE; 4]);
-
-fn textures() -> std::sync::MutexGuard<'static, [EeGfxTexture; 4]> {
-    TEXTURES.lock().unwrap_or_else(|e| e.into_inner())
-}
-fn texture(i: usize) -> EeGfxTexture {
-    textures()[i]
+fn texture(x: &DrawList, i: usize) -> EeGfxTexture {
+    x.media(|m| m.terrain_textures[i])
 }
 
-/// The sky's cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
-pub fn sky_textures() -> (EeGfxTexture, EeGfxTexture) {
-    (texture(CLOUD_TEXTURE), texture(STAR_TEXTURE))
+/// The renderer's sky cloud and star textures (`CreateSkyModel`'s loads; none before it or after the release).
+pub fn sky_textures(g: &mut crate::gfx::raster::System) -> (EeGfxTexture, EeGfxTexture) {
+    let m = g.renderer().raster_tables().media;
+    (m.terrain_textures[CLOUD_TEXTURE], m.terrain_textures[STAR_TEXTURE])
 }
-fn set_texture(i: usize, t: EeGfxTexture) {
-    textures()[i] = t;
+fn set_texture(x: &DrawList, i: usize, t: EeGfxTexture) {
+    x.media(|m| m.terrain_textures[i] = t);
 }
 
 /// The settings the media's loads read (`gTextureMipLevelsToDrop`, `gTrilinearFilter`, `gDrawClouds`).
@@ -126,8 +113,8 @@ fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia, mip_filter: u32) -> EeGf
         use_pack: true,
         has_alpha: true,
         mip_maps: true,
-        alpha_mode: STAGE_OP_MODULATE,
-        color_mode: STAGE_OP_MODULATE,
+        alpha_mode: crate::gestate::StageOperation::Modulate,
+        color_mode: crate::gestate::StageOperation::Modulate,
         min_filter: 1,
         mag_filter: 1,
         mip_filter,
@@ -140,18 +127,18 @@ fn sky_texture(x: &mut DrawList, m: &EeGfxTerrainMedia, mip_filter: u32) -> EeGf
 fn load_star_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
     let load = sky_texture(x, m, if m.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_NONE });
     let texture = x.load_texture(STAR_TEXTURE_NAME, &load);
-    set_texture(STAR_TEXTURE, texture);
+    set_texture(x, STAR_TEXTURE, texture);
 }
 
 /// `CreateCloudModel` (0x512bc4)'s cloud texture.
 fn load_cloud_texture(x: &mut DrawList, m: &EeGfxTerrainMedia) {
     let load = sky_texture(x, m, if m.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_NONE });
     let texture = x.load_texture(CLOUD_TEXTURE_NAME, &load);
-    set_texture(CLOUD_TEXTURE, texture);
+    set_texture(x, CLOUD_TEXTURE, texture);
 }
 
 /// An area-effect texture's load: 16 bits, no alpha, no MIP maps, point filtered, wrapped, the stage operation `op`.
-fn area_texture(op: u32) -> EeGfxTextureLoad {
+fn area_texture(op: crate::gestate::StageOperation) -> EeGfxTextureLoad {
     EeGfxTextureLoad {
         pixel_depth: 16,
         mip_levels_to_drop: 0,
@@ -177,17 +164,21 @@ pub fn create_sky_model(x: &mut DrawList, m: &EeGfxTerrainMedia) -> EeGfxTerrain
     if m.draw_clouds {
         load_cloud_texture(x, m);
     }
-    let area = x.load_texture("textures\\AreaEffect", &area_texture(STAGE_OP_TEXTURE));
-    let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(STAGE_OP_MODULATE));
-    set_texture(AREA_EFFECT, area);
-    set_texture(CIRCLE_AREA_EFFECT, circle);
+    let area = x.load_texture("textures\\AreaEffect", &area_texture(crate::gestate::StageOperation::Texture));
+    let circle = x.load_texture("textures\\CircleAreaEffect", &area_texture(crate::gestate::StageOperation::Modulate));
+    set_texture(x, AREA_EFFECT, area);
+    set_texture(x, CIRCLE_AREA_EFFECT, circle);
     EeGfxTerrainTextures { area_effect: area, circle_area_effect: circle }
 }
 
 /// `ReleaseSkyModels` (0x5138d2): the textures forgotten (the renderer's, kept by it: the original's texture
 /// dereferences have nothing to drop).
-pub fn release_sky_models() {
-    *textures() = [EeGfxTexture::NONE; 4];
+pub fn release_sky_models(x: &DrawList) {
+    x.media(forget_sky_textures);
+}
+
+fn forget_sky_textures(media: &mut ro_media::RoMedia) {
+    media.terrain_textures = Default::default();
 }
 
 /// The frame's facts for the sky and clouds.
@@ -220,7 +211,7 @@ pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
     if f.space_map {
         out.fog = c(0.0, 0.0, 0.0);
     } else if f.media.draw_clouds {
-        if texture(CLOUD_TEXTURE).is_none() {
+        if texture(x, CLOUD_TEXTURE).is_none() {
             load_cloud_texture(x, &f.media);
         }
         let layer = cloud_layer(f.size, f.width, f.cloud_offset);
@@ -232,12 +223,11 @@ pub fn frame(x: &mut DrawList, f: &EeGfxTerrainFrame) -> EeGfxTerrainFrameOut {
 }
 
 /// The terrain mesh's draws (the game's, over the frame's snapshot).
-pub struct EeGfxTerrainScene {
-    pub context: *mut c_void,
+pub struct EeGfxTerrainScene<'a, C> {
     /// the terrain (`Draw(mesh, screen, gOrthographicView)`: the terrain pass, with its highlights, grid and lines)
-    pub draw_terrain: fn(context: *mut c_void),
+    pub draw_terrain: &'a dyn Fn(&mut C),
     /// the effects of render queue 2, batched per texture (`DrawPass4`)
-    pub draw_effects: fn(context: *mut c_void),
+    pub draw_effects: &'a dyn Fn(&mut C),
 }
 
 /// `RenderScene` (0x5131a4): the states the original set around its draws, the terrain and the ground effects (the
@@ -245,77 +235,56 @@ pub struct EeGfxTerrainScene {
 ///
 /// Its states are three draw lists, each replayed before the draw that follows it (`drawn` as
 /// `ro_units::render_scene`'s).
-pub fn render_scene(s: &EeGfxTerrainScene, mut drawn: impl FnMut(bool, &mut dyn FnMut(&mut DrawList))) {
+/// `cx` is what the draws are made in (the game's held graphics system), handed to `drawn` and the scene's draws.
+pub fn render_scene<C>(
+    cx: &mut C,
+    s: &EeGfxTerrainScene<'_, C>,
+    mut drawn: impl FnMut(&mut C, bool, &mut dyn FnMut(&mut DrawList)),
+) {
     let (mut alpha_ref, mut alpha_testing) = (0.0, 0);
-    drawn(true, &mut |l| {
+    drawn(cx, true, &mut |l| {
         alpha_ref = l.get_alpha_ref();
         alpha_testing = l.get_alpha_testing();
-        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-        l.set_zcompare(COMPARE_LESS_EQUAL);
+        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        l.set_zbuffer(ZBufferMode::TestAndWrite);
+        l.set_zcompare(CompareFunction::LessEqual);
         l.set_alpha_testing(0);
         l.set_shading_source(1);
-        l.set_culling(CULL_NONE);
+        l.set_culling(CullMode::None);
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
         l.set_fog(0);
-        l.set_blending(BLEND_ONE, BLEND_ZERO);
-        l.set_zbuffer(ZBUFFER_TEST_ONLY);
+        l.set_blending(BlendFactor::One, BlendFactor::Zero);
+        l.set_zbuffer(ZBufferMode::TestOnly);
         l.lighting(EeGfxLighting::White);
         l.depth_range(1.0, 1.0);
         l.depth_range(0.0, 1.0);
-        l.set_culling(CULL_CCW);
-        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        l.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-        l.set_zcompare(COMPARE_LESS_EQUAL);
+        l.set_culling(CullMode::Ccw);
+        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        l.set_zbuffer(ZBufferMode::TestAndWrite);
+        l.set_zcompare(CompareFunction::LessEqual);
         l.set_alpha_testing(0);
         l.set_shading_source(1);
-        l.set_culling(CULL_NONE);
+        l.set_culling(CullMode::None);
         l.lighting(EeGfxLighting::Off);
         l.lighting(EeGfxLighting::SceneFog);
     });
-    (s.draw_terrain)(s.context);
-    drawn(false, &mut |l| {
-        l.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
-        l.set_zbuffer(ZBUFFER_DISABLED);
+    (s.draw_terrain)(cx);
+    drawn(cx, false, &mut |l| {
+        l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
+        l.set_zbuffer(ZBufferMode::Disabled);
         l.depth_range(0.0, 0.0);
-        l.set_blending(BLEND_ONE, BLEND_ZERO);
-        l.set_zbuffer(ZBUFFER_TEST_ONLY);
-        l.set_zcompare(COMPARE_LESS);
-        l.set_zcompare(COMPARE_LESS_EQUAL);
+        l.set_blending(BlendFactor::One, BlendFactor::Zero);
+        l.set_zbuffer(ZBufferMode::TestOnly);
+        l.set_zcompare(CompareFunction::Less);
+        l.set_zcompare(CompareFunction::LessEqual);
     });
-    (s.draw_effects)(s.context);
-    drawn(false, &mut |l| {
+    (s.draw_effects)(cx);
+    drawn(cx, false, &mut |l| {
         l.depth_range(0.0, 1.0);
         l.set_alpha_testing(alpha_testing);
         l.set_alpha_ref(alpha_ref);
     });
-}
-
-/// `EEROTerrain::CreateSkyModel`.
-pub fn ee_gfx_ro_terrain_create(
-    raster: &crate::gfx::raster::EeGfxRaster,
-    media: &EeGfxTerrainMedia,
-) -> EeGfxTerrainTextures {
-    raster.drawn(false, |l| create_sky_model(l, media))
-}
-
-/// `EEROTerrain::ReleaseSkyModels`.
-pub fn ee_gfx_ro_terrain_release() {
-    release_sky_models();
-}
-
-/// `EEROTerrain::FrameStarting`'s sky and clouds.
-pub fn ee_gfx_ro_terrain_frame(
-    raster: &crate::gfx::raster::EeGfxRaster,
-    frame_facts: &EeGfxTerrainFrame,
-) -> EeGfxTerrainFrameOut {
-    raster.drawn(false, |l| frame(l, frame_facts))
-}
-
-/// `EEROTerrain::RenderScene`.
-pub fn ee_gfx_ro_terrain_render(raster: &crate::gfx::raster::EeGfxRaster, scene: &EeGfxTerrainScene) {
-    render_scene(scene, |draws, f| raster.drawn(draws, f));
 }
 
 // ---- the new renderer's sky (docs/progress/renderer-simplification-plan.md R3.1)
@@ -326,7 +295,7 @@ pub const STAR_TEXTURE_NAME: &str = r"textures\stars";
 
 /// A vertex colour's bytes as the classic model stored them (`SetColor`, `SetOpacity`: `lrintf(c * 255)`).
 fn color_bytes(c: EeGfxColor, opacity: f32) -> [u8; 4] {
-    let byte = |v: f32| (v * 255.0).round_ties_even().clamp(0.0, 255.0) as u8;
+    let byte = |v: f32| ee_base::math::um::rint(v * 255.0).clamp(0.0, 255.0) as u8;
     [byte(c.red), byte(c.green), byte(c.blue), byte(opacity)]
 }
 
@@ -454,23 +423,6 @@ mod tests {
     use super::*;
     use crate::gfx::draw_list::DrawList;
     use crate::gfx::raster::LogRaster;
-    use std::sync::Mutex;
-
-    /// The media are one set of statics: one test at a time.
-    static LOCK: Mutex<()> = Mutex::new(());
-
-    fn log_call(context: *mut c_void) {
-        // SAFETY: the tests pass a Vec<String>
-        unsafe { (*(context as *mut Vec<String>)).push("host".into()) }
-    }
-
-    fn scene(log: &mut Vec<String>) -> EeGfxTerrainScene {
-        EeGfxTerrainScene {
-            context: log as *mut Vec<String> as *mut c_void,
-            draw_terrain: log_call,
-            draw_effects: log_call,
-        }
-    }
 
     #[test]
     fn the_sky_colours_are_the_tables_rows() {
@@ -485,7 +437,6 @@ mod tests {
 
     #[test]
     fn the_textures_are_loaded_and_released() {
-        let _g = LOCK.lock().unwrap();
         let mut x = LogRaster { texture_32bit: true, ..LogRaster::default() };
         let m = EeGfxTerrainMedia { mip_levels_to_drop: 1, trilinear: true, draw_clouds: true };
         let _ = {
@@ -505,13 +456,14 @@ mod tests {
                 "texture textures\\CircleAreaEffect 16 false 0 0 2",
             ]
         );
-        release_sky_models();
-        assert!(texture(AREA_EFFECT).is_none() && texture(CLOUD_TEXTURE).is_none());
+        let media = &mut x.tables.borrow_mut().media;
+        assert!(!media.terrain_textures[AREA_EFFECT].is_none() && !media.terrain_textures[CLOUD_TEXTURE].is_none());
+        forget_sky_textures(media);
+        assert!(media.terrain_textures[AREA_EFFECT].is_none() && media.terrain_textures[CLOUD_TEXTURE].is_none());
     }
 
     #[test]
     fn a_frame_has_the_sky_s_fog_a_space_map_black_fog_and_the_clouds_their_offset() {
-        let _g = LOCK.lock().unwrap();
         let mut x = LogRaster::default();
         let m = EeGfxTerrainMedia { mip_levels_to_drop: 0, trilinear: false, draw_clouds: true };
         let f = EeGfxTerrainFrame {
@@ -550,19 +502,21 @@ mod tests {
         };
         assert_eq!(space.fog, c(0.0, 0.0, 0.0));
         assert_eq!(space.cloud_offset, 1.25);
-        release_sky_models();
     }
 
     #[test]
     fn the_scene_draws_the_terrain_then_the_effects_and_restores_the_alpha_test() {
         let mut x = LogRaster { alpha_ref: 0.25, alpha_testing: 1, ..LogRaster::default() };
-        let mut log = Vec::new();
-        render_scene(&scene(&mut log), |draws, f| x.drawn(draws, f));
+        let log = std::cell::RefCell::new(Vec::new());
+        let host = |_: &mut LogRaster| log.borrow_mut().push("host");
+        render_scene(&mut x, &EeGfxTerrainScene { draw_terrain: &host, draw_effects: &host }, |x, draws, f| {
+            x.drawn(draws, f)
+        });
         assert_eq!(x.calls.iter().filter(|c| c.starts_with("sky") || c.starts_with("rear")).count(), 0);
         assert!(x.calls.contains(&"lighting SceneFog".to_string()));
         assert_eq!(x.calls[x.calls.len() - 2], "alphatest 1");
         assert_eq!(x.calls[x.calls.len() - 1], "alpharef 0.25");
-        assert_eq!(log, ["host", "host"]);
+        assert_eq!(*log.borrow(), ["host", "host"]);
     }
 
     fn points(mesh: &SkyMesh) -> Vec<Ge3DPoint> {
@@ -590,7 +544,7 @@ mod tests {
         assert_eq!(dome.indices, indices16(&SKY_INDICES));
         assert_eq!(dome.indices[105..], [0, 2, 1]);
         assert_eq!((dome.blend, dome.light, dome.texture), (SkyBlend::Opaque, SkyLight::White, None));
-        let byte = |v: f32| (v * 255.0).round_ties_even() as u8;
+        let byte = |v: f32| ee_base::math::um::rint(v * 255.0) as u8;
         assert_eq!(
             dome.vertices[9].color[..3],
             [byte(sky.sky_colors[9].red), byte(sky.sky_colors[9].green), byte(sky.sky_colors[9].blue)]

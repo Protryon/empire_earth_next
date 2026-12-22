@@ -4,8 +4,6 @@
 // c_long/c_ulong are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-#[cfg(not(test))]
-use crate::scenario::host::ScenarioRead;
 use crate::scenario::placement::TileQuery;
 
 /// `kTerrainDeepWater`, `kTerrainShallowWater`.
@@ -14,7 +12,7 @@ pub(crate) const TERRAIN_SHALLOW_WATER: i64 = 10;
 
 /// Selection uses the complex unit in an active group but the original
 /// unit for the viewed-unit comparison.
-fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
+pub(super) fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
     let Some(p) = world.player_by_handle(player) else {
         return false;
     };
@@ -22,48 +20,19 @@ fn selected_by(world: &crate::World, player: u64, unit: u64) -> bool {
         .unit_id_of_handle(unit)
         .and_then(|id| world.units().get(id))
         .map_or(0, |u| world.units().handle_of_opt(u.unit.mComplexUnit));
-    world.groups().get_raw(p.objects.mActiveGroup.raw() as u64).is_some_and(|group| group.units.contains(&complex))
+    world
+        .groups()
+        .get_raw(p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+        .is_some_and(|group| group.units.contains(&complex))
         || p.objects.mViewedUnit.raw() as u64 == unit
 }
 
-fn dry_tile(terrain: Option<i32>) -> bool {
+pub(super) fn dry_tile(terrain: Option<i32>) -> bool {
     terrain.is_some_and(|t| !matches!(i64::from(t), TERRAIN_DEEP_WATER | TERRAIN_SHALLOW_WATER))
 }
 
-fn area_contains_unit(
-    area: Option<crate::ids::ScenarioElementId>,
-    test: impl FnOnce(crate::ids::ScenarioElementId) -> bool,
-) -> i64 {
-    area.map_or(-1, |id| i64::from(test(id)))
-}
-
-#[cfg(not(test))]
-pub(super) fn compose<G: super::entry::ScenarioGame>(
-    scene: super::world_views::ScenarioContext<'_>,
-    op: ScenarioRead,
-) -> Option<i64> {
-    use super::{entry, lists::ScenarioElementKind, world_views};
-    Some(match op {
-        ScenarioRead::UnitSelectedBy(slot, unit) => {
-            let player = scene.player(slot as usize).unwrap_or_default();
-            i64::from(world_views::read_saved_unit(unit, |w, handle| selected_by(w, player, handle)))
-        }
-        ScenarioRead::AreaContainsUnit(index, unit) => {
-            let area = entry::current_element(ScenarioElementKind::Areas, index as u32 as usize);
-            area_contains_unit(area, |id| {
-                let handle = entry::unit_by_id(i64::from(unit));
-                entry::ee_scenario_en_area_contains_unit::<G>(
-                    scene,
-                    entry::elem_ptr(id),
-                    core::ptr::with_exposed_provenance_mut(handle as usize),
-                )
-            })
-        }
-        ScenarioRead::MapTileDry(x, y) => {
-            i64::from(dry_tile(world_views::read_tile(x, y, crate::world::Tile::terrain_type)))
-        }
-        _ => return None,
-    })
+pub(super) fn area_result(result: Option<bool>) -> i64 {
+    result.map_or(-1, i64::from)
 }
 
 /// The condition and last chat are copied together, then folded outside the world borrow.
@@ -80,31 +49,25 @@ pub(super) fn chat_contains(mut needle: Vec<u8>, mut haystack: Vec<u8>) -> bool 
 }
 
 /// Produce a fresh list in the order emitted by each geometry query.
-pub(super) fn tiles(scene: super::world_views::ScenarioContext<'_>, op: TileQuery) -> Vec<(i32, i32)> {
+pub(super) fn tiles(
+    scene: super::world_views::ScenarioContext<'_>,
+    op: TileQuery,
+    sim_world: &crate::World,
+) -> Vec<(i32, i32)> {
     let list = match op {
-        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(a, b, c, c, true),
-        TileQuery::Corner(a, b, c) => crate::units::uu_direct::ring_corners(0, a, b, c, c, true),
+        TileQuery::Side(a, b, c) => crate::units::uu_direct::square_ring(sim_world, a, b, c, c, true),
+        TileQuery::Corner(a, b, c) => {
+            crate::units::uu_direct::ring_corners(scene.owner(), 0, a, b, c, c, true, sim_world)
+        }
         TileQuery::NearPoint(a, b, distance) => {
             let mut list = Vec::new();
             // The live entry adds the capture note before invoking the geometry query.
 
             #[cfg(not(test))]
-            crate::units::uu_ffi::tiles_near_point([a as f32, b as f32, 0.0], distance, &mut list);
+            crate::units::uu_ffi::tiles_near_point_recorded(sim_world, [a as f32, b as f32, 0.0], distance, &mut list);
             #[cfg(test)]
             crate::units::uu_tiles::tiles_near_point(a as f32, b as f32, distance, &mut list);
             list
-        }
-        TileQuery::Town(a, b) => {
-            let points = crate::scenario::world_views::read_world(|w| {
-                let area = crate::units::player_lists::town_area_in(w, scene.player(a as usize)?, b as u32 as usize)?;
-                Some(crate::astar::area_ops::area_get_tiles(area, 0))
-            })
-            .unwrap_or_default();
-            return points.into_iter().map(|p| (p.x, p.y)).collect();
-        }
-        TileQuery::Continent(a) => {
-            let points = crate::astar::world_view::registered().continent_tiles(a as u16, &[]).unwrap_or_default();
-            return points.into_iter().map(|p| (p.x, p.y)).collect();
         }
         TileQuery::Area(_) => return Vec::new(),
     };
@@ -134,13 +97,13 @@ mod tests {
 
     #[test]
     fn tile_queries_keep_geometry_order_without_sharing_a_scratch_list() {
+        let sim_world = &mut crate::World::new();
         let mut expected = Vec::new();
         crate::units::uu_tiles::tiles_near_point(3., 4., 2.5, &mut expected);
         assert!(!expected.is_empty());
-        let near = tiles(Default::default(), TileQuery::NearPoint(3, 4, 2.5));
+        let near = tiles(Default::default(), TileQuery::NearPoint(3, 4, 2.5), sim_world);
         assert_eq!(near, expected.into_iter().map(|[x, y]| (x, y)).collect::<Vec<_>>());
-        assert!(tiles(Default::default(), TileQuery::Town(-1, 2)).is_empty());
-        assert!(tiles(Default::default(), TileQuery::Area(0)).is_empty());
+        assert!(tiles(Default::default(), TileQuery::Area(0), sim_world).is_empty());
     }
 
     #[test]
@@ -159,16 +122,16 @@ mod tests {
 
     #[test]
     fn selection_checks_the_active_group_and_viewed_unit() {
+        let sim_world = &mut crate::World::new();
         use crate::world::group::Group;
-        let f = crate::world::view_tests::fixture();
+        let f = crate::world::view_tests::fixture(sim_world);
         let player = f.player_addr as u64;
         let unit = f.soldier_addr as u64;
         super::super::world_views::write_world(|world| {
             assert!(!selected_by(world, player, unit));
             assert!(selected_by(world, player, 0x55));
             let id = world.groups_mut().alloc(Group { units: vec![unit], ..Default::default() });
-            world.player_by_handle_mut(player).unwrap().objects.mActiveGroup =
-                crate::units::player_objects::SelectedGroupHandle::from_raw(id.to_raw() as usize);
+            world.player_by_handle_mut(player).unwrap().objects.mActiveGroup = Some(id);
             assert!(selected_by(world, player, unit));
             world.groups_mut().remove(id);
             assert!(!selected_by(world, player, unit));
@@ -177,10 +140,9 @@ mod tests {
 
     #[test]
     fn missing_area_and_water_tiles_are_distinct() {
-        let area = crate::ids::ScenarioElementId::from_parts(42, 3);
-        assert_eq!(area_contains_unit(None, |_| unreachable!()), -1);
-        assert_eq!(area_contains_unit(Some(area), |id| id == area), 1);
-        assert_eq!(area_contains_unit(Some(area), |_| false), 0);
+        assert_eq!(area_result(None), -1);
+        assert_eq!(area_result(Some(true)), 1);
+        assert_eq!(area_result(Some(false)), 0);
         assert!(dry_tile(Some(4)));
         assert!(!dry_tile(Some(TERRAIN_DEEP_WATER as i32)));
         assert!(!dry_tile(Some(TERRAIN_SHALLOW_WATER as i32)));

@@ -1,0 +1,51 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1101,6 +1101,31 @@
+     return "open"
+ end
+
++-- Woodcutters can always find another tree. Size the crew to the
++-- town's recent spending. One worker delivered about six wood per
++-- minute in the Low games. Sample at most once per game minute.
++local function wood_jobs(view, rm, p)
++    local spent = view.income_total.wood - view.stock.wood
++    local samples = rm.wood_spending
++    if not samples then
++        samples = {}
++        rm.wood_spending = samples
++    end
++    if #samples == 0 or view.time - samples[#samples].t >= 60000 then
++        if #samples == 4 then table.remove(samples, 1) end
++        samples[#samples + 1] = {t = view.time, spent = spent}
++    end
++    local jobs = p.wood_slots
++    if #samples >= 3 and view.stock.wood < p.surplus then
++        local first, last = samples[1], samples[#samples]
++        local rate = (last.spent - first.spent) * 60000 // (last.t - first.t)
++        -- A shortage can itself prevent the next purchase.
++        local extra = view.stock.wood < p.low_stock and p.wood_slots or 0
++        jobs = math.max(jobs, math.min(4 * p.wood_slots, (rate + 5) // 6 + extra))
++    end
++    return jobs
++end
++
+ -- Count land jobs separately from fishing boats. An occupied job still
+ -- counts during an alarm, but a lost worker leaves no opening at a
+ -- dangerous site until it is safe to send a replacement.
+@@ -1148,15 +1173,8 @@
+             end
+         end
+     end
+-    -- Allow for the forest before the opening scout finds it. Until
+-    -- the stock recovers count active cutters up to four crews. Idle
+-    -- workers sent to trees must not create unbounded hiring demand.
+-    local p = memory.t.personality
+     if view.epoch == 0 or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin, true) then
+-        wood = p.wood_slots
+-        if view.stock.wood < p.surplus then
+-            wood = math.max(wood, math.min(#rm.lists.wood, 4 * p.wood_slots))
+-        end
++        wood = wood_jobs(view, rm, memory.t.personality)
+     end
+     return patches, fields, hunt, wood
+ end

@@ -1,0 +1,25 @@
+//! Single player name validation and join failure recovery.
+use crate::menu::single_player;
+use ee_base::plat_core::utf8;
+
+/// The original name rule inspects the first byte of each character.
+pub fn ee_screens_valid_name(name: &[u8]) -> bool {
+    let name = name.split(|&b| b == 0).next().unwrap_or_default();
+    let chars: Vec<u8> = utf8::chars(name).map(|(index, _, _)| name[index]).collect();
+    single_player::valid_name(&chars)
+}
+
+/// Replace the communications object with a fresh client.
+#[cfg(not(test))]
+pub fn ee_screens_join_restart_client(_: &[u8], owner: &'static crate::sim_world::WorldCell) {
+    crate::gamecpp::comm_delete(true);
+    crate::gamecpp::entry_new_client(owner);
+    crate::gamecpp::entry_client_start_threads();
+}
+
+#[test]
+fn valid_name_reads_the_first_byte_of_each_character() {
+    assert!(!ee_screens_valid_name(&[]));
+    assert!(ee_screens_valid_name("Émile".as_bytes()));
+    assert!(!ee_screens_valid_name("Émile@".as_bytes()));
+}

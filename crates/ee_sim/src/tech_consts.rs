@@ -1,14 +1,12 @@
 //! The civilization powers' ids (ee/EECivPowerIDs.h), the calamity captures' event ids (ee/EETechCapture.h) and the
-//! area-effect kinds (ee/EEAreaEffectKindIDs.h), as plain (unscoped) C enums for the C++ headers; each comment gives
-//! the evidence for its name, "(provisional name)" marks an inferred one; and the civilization builder's upgrade id
-//! (ee/EECivUpgrade.h). (The tech ids are tech_tree_ids.rs.)
+//! area-effect kinds (ee/EEAreaEffectKindIDs.h).
+//! The civilization upgrade ID comes from ee/EECivUpgrade.h. See tech_tree_ids.rs for tech IDs.
+//! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, non_upper_case_globals, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 /// Civilization power ids (`EECivPower::mID`, dbcivpowers.dat record +0x68; `EECivPowersManager::GetPower` 0x6831d0 /
 /// GetPowerRecord index the records by id - 0x26; HasPower tests the civilization attribute index); names from the
 /// record names (+0x00).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EECivPowerID {
     /// dbcivpowers.dat record 0 id (+0x68) 38 "Flaming Arrows"
@@ -61,8 +59,6 @@ pub enum EECivPowerID {
 
 /// TEST ONLY (the simulation capture, ee/EETechCapture.h): the CALT record's world calls of a calamity's Start or
 /// Stop, in order (`EECalamityCaptureStartEvent`).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EECalamityStartOp {
     /// an effect the start creates (its location's x, y as floats; z as the int)
@@ -85,8 +81,6 @@ pub enum EECalamityStartOp {
 
 /// TEST ONLY (the simulation capture, ee/EETechCapture.h): the CONT record's world calls of one contagion helper's
 /// Update, in order (`EECalamityCaptureContagionEvent`).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEContagionCaptureOp {
     /// Spread (the elapsed time, the chance)
@@ -113,8 +107,6 @@ pub enum EEContagionCaptureOp {
 
 /// `EEAreaEffectTemplate::mKind`: EEAEManager::CreateAreaEffect creates the area-effect class by kind; names from the
 /// RTTI class (EEAE prefix dropped).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEAreaEffectKind {
     /// RTTI EEAEHealing: EEAEManager::CreateAreaEffect case 1

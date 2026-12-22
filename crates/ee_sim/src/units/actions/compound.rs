@@ -4,12 +4,7 @@ use super::{ActionNote, ActionReads};
 #[cfg(not(test))]
 use crate::units::rust_goal::GoalAction;
 #[cfg(not(test))]
-use crate::units::{
-    audio::{self, Playback},
-    rec::{self, with_unit},
-    uai_fwd_view::{self as live, p},
-    ucn_noted,
-};
+use crate::units::{uai_fwd_view as live, ucn_noted};
 use ee_base::math::{
     types::{Ge3DPoint, GeTransformation, GeVector},
     um::um_arctan2,
@@ -36,33 +31,43 @@ fn door(world: &crate::World, gate: Option<&crate::world::Unit>, second: bool) -
     (if second { next_part(world, first) } else { first }).map_or(0, crate::world::Unit::as_handle)
 }
 
-fn start_doors(select: impl Fn(bool) -> u64, mut start: impl FnMut(u64)) {
+fn start_doors(
+    sim_world: &mut crate::World,
+    select: impl Fn(bool, &crate::World) -> u64,
+    mut start: impl FnMut(u64, &mut crate::World),
+) {
     for second in [false, true] {
-        let part = select(second);
+        let part = select(second, sim_world);
         if part == 0 {
             break;
         }
-        start(part);
+        start(part, sim_world);
     }
 }
 
-/// Both the outgoing link and the original unit's owner can change on a kill.
-fn kill_chain(select: impl Fn(Option<u64>) -> Option<(u64, u64)>, mut kill: impl FnMut(u64, u64)) {
-    let mut previous = None;
-    while let Some((owner, current)) = select(previous) {
-        kill(owner, current);
-        previous = Some(current);
+/// Enqueueing sets the delete flag and appends a handle. Destructors run
+/// later, during roster cleanup. Use the original owner's queue for every
+/// part, even if a linked part has a different player.
+pub(super) fn kill_chain(step: &mut crate::units::step::UnitStep<'_>) {
+    use crate::units::player_units::{queue_kill_key, Roster};
+    let world = &mut *step.world;
+    let player = Roster::OwnerOf(step.handle).resolve(world);
+    let mut current = step.key;
+    while let Some(key) = current {
+        current = world.units().get(key).and_then(|unit| unit.complex.mNextPart);
+        queue_kill_key(world, player, key, false);
     }
 }
 
-fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::AtcId, u64)> {
+fn takeoff(world: &crate::World, unit: &crate::world::Unit) -> Option<(crate::ids::AtcId, crate::ids::UnitId)> {
     let saved = i64::from(unit.complex.mExitingUnitID as u32);
-    let (_, airport) = crate::units::cu_records::passenger(world.units(), unit, saved)?;
-    let u = world.units().get_by_handle(airport)?;
+    let (_, plane) = crate::units::cu_records::passenger(world.units(), unit, saved)?;
+    let plane = world.units().id_of_handle(plane)?;
+    let u = world.units().get(plane)?;
     let owner = world.player_handle(u.rts.mPlayer?);
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
     let idx = class.map_or(1, |c| c.fields.mAirTrafficType as usize) - 1;
-    Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, airport))
+    Some((world.player_by_handle(owner)?.objects.mAirTraffic[idx]?, plane))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -82,7 +87,24 @@ impl Height {
 }
 
 impl crate::units::step::UnitStep<'_> {
-    fn height_point(mut self, height: Height) -> Option<[f32; 3]> {
+    /// Read the contact and allocate its waypoint before handing the new
+    /// order to SetGoal, which can release the previous goal and re-enter.
+    fn return_goal(self) -> Option<crate::ids::GoalId> {
+        let contact = &self.world.units().get(self.key?)?.complex;
+        let at = contact.mInitialContactLocation;
+        let order = crate::units::location::EeUnitsLocationGoal {
+            location: [at.x, at.y, at.z],
+            yaw: contact.mInitialContactHeading,
+            forced_move: false,
+            should_face: true,
+            auto_waypoint: false,
+            group_path_state: 0,
+            group_movement: false,
+        };
+        crate::units::goal_obj::GoalSeed::Location(order).insert_in(self.world, false)
+    }
+
+    fn height_point(&mut self, height: Height) -> Option<[f32; 3]> {
         self.note_action(height.note());
         let unit = self.key.and_then(|id| self.world.units().get(id));
         match height {
@@ -102,7 +124,7 @@ impl crate::units::step::UnitStep<'_> {
         }
         if height == Height::HereAndClearHeading {
             self.note_action(ActionNote::ClearHeading);
-            crate::units::update_views::UnitStore::ClearHeading.apply_in(self.world, self.handle, None);
+            crate::units::update_views::UnitStore::ClearHeading.apply_in(self.world, self.handle);
         }
     }
 
@@ -118,90 +140,82 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
-#[cfg(not(test))]
 impl ActionReads<'_> {
-    fn sound_parameters(&self, sound: u64) -> [f32; 3] {
-        let mut params = [0.; 3];
-        let [x, y, z] = &mut params;
-        crate::units::uck_dispatch::game::ee_units_uck_sound(p(self.host.class), p(self.host.unit), p(sound), x, y, z);
-        params
-    }
-}
-
-impl ActionReads<'_> {
-    fn remember_contact(&mut self, tag: ActionNote) {
+    fn remember_contact(&mut self, tag: ActionNote, sim_world: &mut crate::World) {
         #[cfg(test)]
-        self.note(tag, 0, 0);
+        self.note(tag, 0, 0, sim_world);
         #[cfg(not(test))]
-        crate::units::step::UnitStep::live(self.host.unit, |step| step.capture_contact(tag));
+        self.host.step(|step| step.capture_contact(tag), sim_world);
     }
-    pub(super) fn contact_check_range(&mut self) {
-        self.remember_contact(ActionNote::ContactCheckRange);
+    pub(super) fn contact_check_range(&mut self, sim_world: &mut crate::World) {
+        self.remember_contact(ActionNote::ContactCheckRange, sim_world);
     }
-    pub(super) fn contact_follow(&mut self) {
-        self.remember_contact(ActionNote::ContactFollow);
+    pub(super) fn contact_follow(&mut self, sim_world: &mut crate::World) {
+        self.remember_contact(ActionNote::ContactFollow, sim_world);
     }
-    pub(super) fn return_to_contact(&mut self, queue: bool) {
-        self.note(ActionNote::ReturnToContact, i64::from(queue), 0);
+    pub(super) fn return_to_contact(&mut self, queue: bool, sim_world: &mut crate::World) {
+        self.note(ActionNote::ReturnToContact, i64::from(queue), 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            if let Some((at, heading)) =
-                with_unit(unit, |u| (u.complex.mInitialContactLocation, u.complex.mInitialContactHeading))
-            {
-                let goal = crate::units::goal_calls::ee_units_goal_new_location(
-                    false, at.x, at.y, at.z, false, true, heading, false, 0,
+            if let Some(goal) = self.host.step(|step| step.return_goal(), sim_world) {
+                crate::units::goals::set_goal(
+                    unit,
+                    Some(goal),
+                    queue,
+                    0,
+                    &mut crate::units::goals::ScopedGoals(self.owner),
+                    sim_world,
                 );
-                crate::units::goals::ee_units_unit_set_goal(unit, goal, queue, 0);
             }
         }
     }
-    pub(super) fn next_part_action(&mut self, action: u32) {
-        self.note(ActionNote::NextPartAction, i64::from(action), 0);
+    pub(super) fn next_part_action(&mut self, action: u32, sim_world: &mut crate::World) {
+        #[cfg(test)]
+        if self.host.has_next_part() {
+            self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
+        }
         #[cfg(not(test))]
         {
-            let part = self.host.inspect_link(|world, unit| door(world, unit, false));
-            live::start_action(part, i64::from(action));
-            let (part, class) = self
+            let part = self
                 .host
-                .inspect_link(|world, unit| {
-                    let next = next_part(world, unit)?;
-                    let class = next.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.as_handle());
-                    Some((next.as_handle(), class))
-                })
+                .inspect_target(
+                    |t| {
+                        t.inspect_class(|world, unit, _| {
+                            Some(world.units().handle_of_opt(unit.complex_fields().mNextPart))
+                        })
+                    },
+                    sim_world,
+                )
                 .unwrap_or_default();
-            live::action_changed(class, part);
+            if part == 0 {
+                return;
+            }
+            self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
+            live::start_action(self.owner, part, i64::from(action), sim_world);
+            // Starting the part can replace its link or class.
+            self.host
+                .inspect_link(
+                    |world, unit| {
+                        let part = door(world, unit, false);
+                        crate::units::uck_kinds::ActionChange::for_unit(world, part)
+                    },
+                    sim_world,
+                )
+                .deliver(self.owner, sim_world);
         }
     }
-    pub(super) fn kill_unit_and_parts(&mut self) {
-        self.note(ActionNote::KillUnitAndParts, 0, 0);
-        #[cfg(not(test))]
-        {
-            kill_chain(
-                |previous| {
-                    self.host.inspect_link(|world, source| {
-                        let part = match previous {
-                            Some(handle) => next_part(world, world.units().get_by_handle(handle))?.as_handle(),
-                            None => self.host.unit,
-                        };
-                        Some((rec::player_handle_in(world, source.and_then(|u| u.rts.mPlayer)), part))
-                    })
-                },
-                |owner, part| crate::units::player_units::kill_unit(owner, part, false),
-            );
-        }
-    }
-    pub(super) fn start_idle(&mut self) {
-        self.note(ActionNote::StartIdle, 0, 0);
+    pub(super) fn start_idle(&mut self, sim_world: &mut crate::World) {
+        self.note(ActionNote::StartIdle, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            live::start_action(unit, i64::from(super::ACTION_IDLE));
-            live::action_changed(live::class_of(unit), unit);
+            live::start_action(self.owner, unit, i64::from(super::ACTION_IDLE), sim_world);
+            crate::units::uck_kinds::game::current_action(self.owner, unit, false, sim_world);
         }
     }
-    pub(super) fn find_healee(&mut self) -> Option<u64> {
-        self.note(ActionNote::FindHealee, 0, 0);
+    pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<u64> {
+        self.note(ActionNote::FindHealee, 0, 0, sim_world);
         #[cfg(test)]
         {
             self.host.healee
@@ -209,106 +223,138 @@ impl ActionReads<'_> {
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            let sight = rec::with_unit_stats(unit, |s| s.mLineOfSight).unwrap_or(0.);
-            crate::units::uc_rest::find_target_near(&mut crate::units::uc_body::game::Game::default(), unit, sight)
+            crate::units::uc_rest::find_target_near(
+                &mut crate::units::uc_body::game::Game::for_owner(self.owner),
+                unit,
+                crate::units::uc_rest::HealingRange::FromStats,
+                sim_world,
+            )
         }
     }
-    pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool) {
-        self.note(ActionNote::SetHealGoal, i64::from(queue), 0);
+    pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool, sim_world: &mut crate::World) {
+        self.note(ActionNote::SetHealGoal, i64::from(queue), 0, sim_world);
         #[cfg(test)]
         let _ = healee;
         #[cfg(not(test))]
         {
-            let goal = crate::units::goal_calls::heal(false, healee);
-            crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, queue, 0);
+            let goal = crate::units::goal_calls::heal_in(self.owner, false, healee, sim_world);
+            crate::units::goals::set_goal(
+                self.host.unit,
+                Some(goal),
+                queue,
+                0,
+                &mut crate::units::goals::ScopedGoals(self.owner),
+                sim_world,
+            );
         }
     }
-    pub(super) fn play_death_sound(&mut self) {
-        self.note(ActionNote::DeathSound, 0, 0);
+    pub(super) fn find_storage_goal(&mut self, any: bool, sim_world: &mut crate::World) {
+        self.note(ActionNote::FindStorageGoal, i64::from(any), 0, sim_world);
         #[cfg(not(test))]
         {
-            let sound = rec::with_unit_upgrade(self.host.unit, |u| u.links.mDeathSound.raw() as u64).unwrap_or(0);
-            audio::play(sound, Playback::Spatial(self.sound_parameters(sound)));
-        }
-    }
-    pub(super) fn find_storage_goal(&mut self, any: bool) {
-        self.note(ActionNote::FindStorageGoal, i64::from(any), 0);
-        #[cfg(not(test))]
-        {
-            let storage = ucn_noted::ee_units_ucn_find_storage(self.host.class, self.host.unit, any);
+            let storage = crate::units::rust_goal::StorageRequest::Dispatched { class: self.host.class, any }.find(
+                self.owner,
+                self.host.unit,
+                sim_world,
+            );
             if storage != 0 {
-                let goal = crate::units::goal_calls::gather(false, 0, storage);
-                crate::units::goals::ee_units_unit_set_goal(self.host.unit, goal, false, 0);
+                let goal = crate::units::goal_calls::gather_in(self.owner, false, 0, storage, sim_world);
+                crate::units::goals::set_goal(
+                    self.host.unit,
+                    Some(goal),
+                    false,
+                    0,
+                    &mut crate::units::goals::ScopedGoals(self.owner),
+                    sim_world,
+                );
             }
         }
     }
-    pub(super) fn retarget_nearest_building(&mut self) {
-        self.note(ActionNote::RetargetNearestBuilding, 0, 0);
+    pub(super) fn retarget_nearest_building(&mut self, sim_world: &mut crate::World) {
+        self.note(ActionNote::RetargetNearestBuilding, 0, 0, sim_world);
         #[cfg(not(test))]
         {
-            let attack = self.host.inspect_link(|world, unit| {
-                let id = unit?.complex.mGoalState?;
-                let goal = world.goals().get(id)?;
-                if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
-                    return None;
-                }
-                let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
-                (attack.target != 0).then_some((id.to_raw(), attack.target))
-            });
-            if let Some((goal, target)) = attack {
-                let building = ucn_noted::ee_units_ucn_nearest_target_building(self.host.class, target);
+            let attack = self.host.inspect_link(
+                |world, unit| {
+                    let id = unit?.complex.mGoalState?;
+                    let goal = world.goals().get(id)?;
+                    if goal.kind != crate::combat::goal_dispatch::GOAL_ATTACK_UNIT {
+                        return None;
+                    }
+                    let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
+                    (attack.target != 0)
+                        .then(|| (id, ucn_noted::nearest_target_building(world, self.host.class, attack.target)))
+                },
+                sim_world,
+            );
+            if let Some((goal, building)) = attack {
                 if building != 0 {
-                    crate::units::goal_obj::invoke(goal, GoalAction::SetTarget, (building, 0));
+                    crate::units::goal_obj::invoke_in(
+                        self.owner,
+                        goal,
+                        GoalAction::SetTarget,
+                        (building, 0),
+                        sim_world,
+                    );
                 }
             }
         }
     }
-    pub(super) fn queue_takeoff(&mut self) {
-        self.note(ActionNote::QueueTakeoff, 0, 0);
+    pub(super) fn queue_takeoff(&mut self, sim_world: &mut crate::World) {
+        #[cfg(test)]
+        if self.host.exiting_unit() != -1 {
+            self.note(ActionNote::QueueTakeoff, 0, 0, sim_world);
+        }
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
-            if let Some((atc, airport)) = self.host.inspect_link(|world, u| takeoff(world, u?)) {
-                crate::units::atc::host_queue_request(atc, p(unit), p(airport), 0);
+            let Some(request) = self.host.inspect_target(
+                |order| {
+                    let exiting =
+                        order.inspect_class(|_, u, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default();
+                    (exiting != -1).then(|| order.unit().and_then(|u| takeoff(order.world, u)))
+                },
+                sim_world,
+            ) else {
+                return;
+            };
+            self.note(ActionNote::QueueTakeoff, 0, 0, sim_world);
+            let units = sim_world.units();
+            if let (Some((atc, plane)), Some(airport)) = (request, units.id_of_handle(unit)) {
+                crate::units::atc::host_queue_request(self.owner, atc, airport, plane, 0, sim_world);
             }
         }
     }
-    pub(super) fn gate_sound(&mut self) {
-        self.note(ActionNote::GateSound, 0, 0);
-        #[cfg(not(test))]
-        {
-            let sound = crate::world::game_hooks::shared().sounds.handle(crate::game_ids::EESoundID::kSoundGate as u32);
-            if sound != 0 {
-                audio::one_shot(sound, self.sound_parameters(sound as u64));
-            }
-        }
-    }
-    pub(super) fn gate_parts_action(&mut self, action: u32) {
-        self.note(ActionNote::GatePartsAction, i64::from(action), 0);
+    pub(super) fn gate_parts_action(&mut self, action: u32, sim_world: &mut crate::World) {
+        self.note(ActionNote::GatePartsAction, i64::from(action), 0, sim_world);
         #[cfg(not(test))]
         start_doors(
-            |second| self.host.inspect_link(|world, unit| door(world, unit, second)),
-            |part| {
-                live::start_action(part, i64::from(action));
+            sim_world,
+            |second, sim_world| self.host.inspect_link(|world, unit| door(world, unit, second), sim_world),
+            |part, sim_world| {
+                live::start_action(self.owner, part, i64::from(action), sim_world);
             },
         );
     }
-    pub(super) fn set_height(&mut self, height: Height) {
+    pub(super) fn set_height(&mut self, height: Height, sim_world: &mut crate::World) {
         #[cfg(test)]
         {
-            self.note(height.note(), 0, 0);
+            self.note(height.note(), 0, 0, sim_world);
             if height == Height::HereAndClearHeading {
-                self.clear_heading();
+                self.clear_heading(sim_world);
             }
         }
         #[cfg(not(test))]
         {
-            use crate::units::step::UnitStep;
-            let unit = self.host.unit;
-            if let Some([x, y, z]) = UnitStep::live(unit, |step| step.height_point(height)) {
-                let value = ucn_noted::ee_units_ucn_height_at(self.host.class, unit, x, y, z);
-                UnitStep::live(unit, |step| step.finish_height(height, value));
-            }
+            self.host.step(
+                |mut step| {
+                    if let Some(point) = step.height_point(height) {
+                        let value = ucn_noted::height_at_in(step.world, self.host.class, step.handle, point);
+                        step.finish_height(height, value);
+                    }
+                },
+                sim_world,
+            );
         }
     }
 }
@@ -316,7 +362,24 @@ impl ActionReads<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::Cell;
+
+    #[test]
+    fn return_goal_copies_the_contact_before_replacing_orders() {
+        use crate::units::step::UnitStep;
+        let mut w = crate::World::new();
+        w.goals_mut().enable_fixture_orders();
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.complex.mInitialContactLocation = Ge3DPoint { x: 2., y: 3., z: 4. };
+        u.complex.mInitialContactHeading = -0.0;
+        let (id, unit) = w.units_mut().insert(u, false);
+        let goal = UnitStep::for_tick(&mut w, unit).return_goal().unwrap();
+        w.units_mut().remove(id).unwrap();
+        let order = crate::units::goal_calls::location_goal_of_in(&w, goal);
+        assert_eq!(order.location, [2., 3., 4.]);
+        assert_eq!(order.yaw.to_bits(), (-0.0f32).to_bits());
+        assert!(order.should_face && !order.forced_move && !order.group_movement);
+        assert!(UnitStep::for_tick(&mut w, unit).return_goal().is_none());
+    }
 
     #[test]
     fn height_action_records_before_sampling_and_preserves_signed_zero() {
@@ -330,7 +393,7 @@ mod tests {
         let (id, handle) = w.units_mut().insert(u, true);
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(10);
-        w.unit_diagnostics.notes.action_begin(10);
+        w.unit_notes().action_begin(10);
         assert_eq!(UnitStep::new(&mut w, handle, true).height_point(Height::NextWaypoint), None);
         let mode = Height::HereAndClearHeading;
         assert_eq!(UnitStep::new(&mut w, handle, true).height_point(mode).unwrap()[0], 4.);
@@ -342,8 +405,8 @@ mod tests {
             expected.action(note as i32, 0, 0);
         }
         expected.action_end();
-        w.unit_diagnostics.notes.action_end();
-        assert_eq!(w.unit_diagnostics.notes.commit(8), expected.commit(8));
+        w.unit_notes().action_end();
+        assert_eq!(w.unit_notes().commit(8), expected.commit(8));
     }
 
     #[test]
@@ -358,42 +421,42 @@ mod tests {
         world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(first);
         world.units_mut().get_mut(first).unwrap().complex.mNextPart = Some(next);
         world.units_mut().get_mut(replacement).unwrap().complex.mNextPart = Some(last);
-        let world = std::cell::RefCell::new(world);
-        let select = |second| {
-            let w = world.borrow();
-            door(&w, w.units().get(head), second)
-        };
+        let select = |second, w: &crate::World| door(w, w.units().get(head), second);
         let mut started = vec![];
-        start_doors(select, |id| {
+        start_doors(&mut world, select, |id, sim_world| {
             started.push(id);
-            world.borrow_mut().units_mut().get_mut(head).unwrap().complex.mNextPart = Some(replacement);
+            sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = Some(replacement);
         });
         assert_eq!(started, [a, c]);
         started.clear();
-        start_doors(select, |id| {
+        start_doors(&mut world, select, |id, sim_world| {
             started.push(id);
-            world.borrow_mut().units_mut().get_mut(head).unwrap().complex.mNextPart = None;
+            sim_world.units_mut().get_mut(head).unwrap().complex.mNextPart = None;
         });
         assert_eq!(started, [b]);
-        start_doors(select, |_| panic!("missing gate door"));
+        start_doors(&mut world, select, |_, _sim_world| panic!("missing gate door"));
     }
 
     #[test]
-    fn kill_follows_links_after_each_callback() {
-        let part = Cell::new((5, 2));
-        let mut killed = vec![];
-        kill_chain(
-            |previous| match previous {
-                None => Some((4, 1)),
-                Some(1) => Some(part.get()),
-                _ => None,
-            },
-            |owner, id| {
-                killed.push((owner, id));
-                part.set((6, 3));
-            },
-        );
-        assert_eq!(killed, [(4, 1), (6, 3)]);
+    fn kill_chain_queues_each_link_once_with_the_original_player() {
+        use crate::units::{player_lists::PlayerList, step::UnitStep};
+        let mut world = crate::World::new();
+        let player = crate::ids::PlayerId::new(1).unwrap();
+        let mut owner = Box::new(crate::world::Player::new());
+        owner.lists = Some(Box::default());
+        world.set_player(player, owner);
+        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let (root, a) = insert();
+        let (part, b) = insert();
+        let (tail, c) = insert();
+        let u = world.units_mut().get_mut(root).unwrap();
+        u.rts.mPlayer = Some(player);
+        u.complex.mNextPart = Some(part);
+        world.units_mut().get_mut(part).unwrap().complex.mNextPart = Some(tail);
+        kill_chain(&mut UnitStep::for_tick(&mut world, a));
+        kill_chain(&mut UnitStep::for_tick(&mut world, a));
+        assert_eq!(world.player(player).unwrap().lists.as_deref().unwrap()[PlayerList::Killed], [a, b, c]);
+        assert!([root, part, tail].iter().all(|&id| world.units().get(id).unwrap().rts.mIsQueuedForDelete));
     }
 
     #[test]
@@ -407,11 +470,11 @@ mod tests {
         let mut u = Box::new(crate::world::Unit::new(true));
         u.rts.mPlayer = Some(player);
         u.rts.mUnitID = 0xffff_1234;
-        let (id, object) = world.units_mut().insert(u, true);
+        let (id, _) = world.units_mut().insert(u, true);
         let mut carrier = crate::world::Unit::new(true);
         carrier.complex.mExitingUnitID = 0xffff_1234u32 as _;
         carrier.complex.mCargo.push(Some(id));
-        assert_eq!(takeoff(&world, &carrier), Some((control, object)));
+        assert_eq!(takeoff(&world, &carrier), Some((control, id)));
         world.units_mut().remove(id);
         assert!(takeoff(&world, &carrier).is_none());
     }

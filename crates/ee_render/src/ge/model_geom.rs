@@ -1,60 +1,7 @@
-//! `GEModel`'s geometry (`GEModel.cpp`): the frames' bounding boxes, the centre and radii, the vertex normals and the
-//! graphics transform, as the built models (`renderer::built_models`) and the model draws use them. No simulation
-//! caller, but the C++'s `f32` order is kept anyway.
+//! Built-model rendering geometry. The simulation supplies shared bounds calculations.
 
-use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
-use ee_base::math::um::sqrt;
-
-/// `ComputeBoundingBoxes` for one frame: from the first point, each axis takes a smaller value as its minimum,
-/// else a larger one as its maximum; then `Define`.
-pub fn frame_box(points: &[Ge3DPoint]) -> GeBoundingBox {
-    let first = points.first().copied().unwrap_or_default();
-    let (mut min, mut max) = (first, first);
-    for p in points {
-        if p.x < min.x {
-            min.x = p.x;
-        } else if p.x > max.x {
-            max.x = p.x;
-        }
-        if p.y < min.y {
-            min.y = p.y;
-        } else if p.y > max.y {
-            max.y = p.y;
-        }
-        if p.z < min.z {
-            min.z = p.z;
-        } else if p.z > max.z {
-            max.z = p.z;
-        }
-    }
-    GeBoundingBox::new(min, max)
-}
-
-/// `ComputeBoundingVolumes`' centre: the mean of every frame's two corners (`1 / (frames * 2)` times the sums).
-pub fn center(boxes: &[GeBoundingBox]) -> Ge3DPoint {
-    let scale = 1.0f32 / (boxes.len() as u32 as f32 * 2.0);
-    let (mut x, mut y, mut z) = (0.0f32, 0.0f32, 0.0f32);
-    for b in boxes {
-        let (min, max) = (b.bottom_left_front, b.top_right_back);
-        x += min.x + max.x;
-        y += min.y + max.y;
-        z += min.z + max.z;
-    }
-    Ge3DPoint { x: scale * x, y: scale * y, z: scale * z }
-}
-
-/// `ComputeBoundingVolumes`' radius of one frame: the root of the largest squared distance from the centre.
-pub fn radius(center: Ge3DPoint, points: &[Ge3DPoint]) -> f32 {
-    let mut largest = 0.0f32;
-    for &p in points {
-        let d = center.distance_to_squared(p);
-        if d > largest {
-            largest = d;
-        }
-    }
-    sqrt(largest)
-}
-
+use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
+pub use ee_sim::geom::bounds::{center, frame_box, radius};
 /// `ComputeModelNormals` for one frame: each LOD 0 triangle's (p3 - p1) x (p2 - p1), unnormalized, summed into its
 /// three corners, then every sum normalized. An index past the points reads a zero point and adds nowhere (the
 /// C++ read and wrote past its arrays).
@@ -102,6 +49,7 @@ pub fn graphics_transform(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ee_base::math::types::GeBoundingBox;
 
     fn p(x: f32, y: f32, z: f32) -> Ge3DPoint {
         Ge3DPoint::new(x, y, z)

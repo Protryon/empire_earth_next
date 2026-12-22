@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use ee_iced::{ButtonSkin, ComboSkin, Element, FlatButtonSkin, PanelSkin, Rgba, SliderSkin, ToggleSkin, UiRenderer};
-use iced_core::{Color, Font, Length, Rectangle, Size};
+use iced_core::{Color, Font, Length, Point, Rectangle, Size};
 use iced_widget::{column, container, row, text, Space};
 use serde::Deserialize;
 
@@ -247,21 +247,20 @@ pub struct SoundCache {
 }
 
 impl SoundCache {
-    const NONE: u32 = u32::MAX;
-
     /// Clears all cached sample IDs (call on sound-manager teardown / session reset).
     pub fn clear(&mut self) {
         self.samples.clear();
     }
 
-    /// Plays `sound_path` using `load_fn` (on cache miss) and `play_fn`.
+    /// Plays `sound_path` using `load_fn` (on cache miss) and `play_fn`; both answer `None` when the
+    /// manager has no sample or instance. A failed load is not cached.
     /// When `manager_ready` is `false`, clears any stale cached sample IDs and returns `false`.
     pub fn play_with(
         &mut self,
         manager_ready: bool,
         sound_path: &str,
-        mut load_fn: impl FnMut(&[u8]) -> u32,
-        mut play_fn: impl FnMut(u32) -> u32,
+        mut load_fn: impl FnMut(&[u8]) -> Option<u32>,
+        mut play_fn: impl FnMut(u32) -> Option<u32>,
     ) -> bool {
         if !manager_ready {
             self.samples.clear();
@@ -273,14 +272,13 @@ impl SoundCache {
         let sample_id = if let Some(&cached) = self.samples.get(sound_path) {
             cached
         } else {
-            let loaded = load_fn(sound_path.as_bytes());
-            if loaded == Self::NONE {
+            let Some(loaded) = load_fn(sound_path.as_bytes()) else {
                 return false;
-            }
+            };
             self.samples.insert(sound_path.to_owned(), loaded);
             loaded
         };
-        play_fn(sample_id) != Self::NONE
+        play_fn(sample_id).is_some()
     }
 
     /// Plays a UI sound effect by relative path (e.g. `sounds\button3.wav`) on the UI thread via `ee_audio`.
@@ -293,12 +291,12 @@ impl SoundCache {
         }
         #[cfg(not(test))]
         {
-            let manager = crate::gamecpp::globals::get!(gSoundManager) as usize;
+            let manager = ee_audio::sound::managerobj::current();
             self.play_with(
-                manager != 0,
+                manager.is_some(),
                 sound_path,
-                |name| ee_audio::sound::managerobj::ee_sound_manager_load(manager, name, 0, 1),
-                |id| ee_audio::sound::managerobj::ee_sound_manager_play(manager, id, 1.0, 0.0, 1.0, false),
+                |name| manager.and_then(|m| m.load(name, 0, 1)),
+                |id| manager.and_then(|m| m.play(id, 1.0, 0.0, 1.0, false)),
             )
         }
     }
@@ -340,7 +338,7 @@ impl CjkLocale {
         None
     }
 
-    /// Maps a Win32 LANGID (from `ee_util_resource_strings_language` / `ee_util_os_language`) to [`CjkLocale`].
+    /// Maps a Win32 LANGID (from `resource_strings_language` / `os_language`) to [`CjkLocale`].
     pub fn from_win32_lang_id(lang_id: u32) -> Option<Self> {
         let primary = lang_id & 0x03FF;
         let sub = (lang_id >> 10) & 0x3F;
@@ -476,8 +474,8 @@ pub fn load_runtime_fonts_for_locale(locale: Option<CjkLocale>) -> Result<Vec<ee
 /// plus the CJK fallback fonts when the active locale is CJK (see [`load_runtime_fonts_for_locale`]).
 pub fn load_runtime_fonts() -> Result<Vec<ee_iced::HostFallbackFont>, String> {
     let locale = {
-        let strings = ee_base::util::strings::ee_util_resource_strings_language() as u32;
-        let os = ee_base::util::system::ee_util_os_language() as u32;
+        let strings = ee_base::util::strings::resource_strings_language() as u32;
+        let os = ee_base::util::system::os_language() as u32;
         let lang = if strings != 0 { strings } else { os };
         CjkLocale::from_win32_lang_id(lang)
     };
@@ -501,44 +499,77 @@ pub fn serif(weight: iced_core::font::Weight) -> Font {
 /// Resolves the PNG path for `name` under `root`, honouring `texture_resolution` (0 = original,
 /// 2 or 4 = prefer `Data/Textures-4x/<name>.png`, falling back cleanly to `Data/Textures/<name>.png`).
 /// Returns `(path, from_4x_pack)`.
+/// The pack's choice is the texture manager's ([`TexturePack::enabled_pack_name`]): the pictures read as data (the
+/// palettes, the volcano) are never the pack's. A read of an original the pack has is reported to
+/// `EE_TEXTURE_PACK_LOG` (docs/DATA_FORMATS.md "Texture packs").
+///
+/// [`TexturePack::enabled_pack_name`]: ee_render::renderer::texture_files::TexturePack::enabled_pack_name
 pub fn resolve_texture_path(root: &Path, name: &str, texture_resolution: i32) -> (PathBuf, bool) {
-    if matches!(texture_resolution, 2 | 4) {
+    let pack = crate::gamecpp::preferences::resolution_texture_pack(texture_resolution);
+    let game_name = format!("textures\\{name}");
+    let pack_file = |dir: &str| root.join(format!("{dir}/{name}.png"));
+    if pack.enabled_pack_name(game_name.as_bytes()).is_some() {
         for dir in ["Data/Textures-4x", "Data/textures-4x"] {
-            let candidate = root.join(format!("{dir}/{name}.png"));
+            let candidate = pack_file(dir);
             if candidate.is_file() {
+                ee_render::renderer::texture_pack_log::packed(
+                    "the iced screens",
+                    format!("textures-4x\\{name}").as_bytes(),
+                );
                 return (candidate, true);
             }
         }
     }
+    ee_render::renderer::texture_pack_log::original("the iced screens", game_name.as_bytes(), |_| {
+        ["Data/Textures-4x", "Data/textures-4x"].iter().any(|dir| pack_file(dir).is_file())
+    });
     (root.join(format!("Data/Textures/{name}.png")), false)
 }
 
+/// A pack file's pixels per logical (original) pixel: `Data/Textures-4x` holds every texture at 4x its original
+/// size (the game's logical shift 2, `gamecpp::preferences::texture_pack`).
+pub const PACK_SCALE: u32 = 4;
+
 /// Loads `<name>.png` from `root` with `texture_resolution` (downsampling 2x when `texture_resolution == 2`
-/// and the texture came from `Data/Textures-4x`, matching `DX7Surface::CopyWithFilter`).
+/// and the texture came from `Data/Textures-4x`, matching `DX7Surface::CopyWithFilter`). A pack texture carries its
+/// scale ([`Rgba::scale`]): its logical size is the original's, and every cut ([`Rgba::cut`]) is in logical pixels
+/// (docs/DATA_FORMATS.md "Texture packs").
 pub fn texture_from_root(root: &Path, name: &str, texture_resolution: i32) -> Result<Rgba, String> {
     let (path, from_4x) = resolve_texture_path(root, name, texture_resolution);
-    let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let png = ee_base::png::png_to_texture(&[&bytes])
-        .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
-    let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
-    let rgba = match frame.channels {
-        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone() },
-        _ => Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
-    };
-    if from_4x && texture_resolution == 2 {
+    let rgba = texture_from_file(&path)?;
+    if !from_4x {
+        return Ok(rgba);
+    }
+    let rgba = rgba.with_scale(PACK_SCALE);
+    if texture_resolution == 2 {
         Ok(rgba.downsample_2x())
     } else {
         Ok(rgba)
     }
 }
 
+/// A picture file at its own size.
+fn texture_from_file(path: &Path) -> Result<Rgba, String> {
+    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let png = ee_base::png::png_to_texture(&[&bytes])
+        .map_err(|e| format!("{}: {}", path.display(), String::from_utf8_lossy(&e.0)))?;
+    let frame = png.frames.first().ok_or_else(|| format!("{}: no frame", path.display()))?;
+    Ok(match frame.channels {
+        4 => Rgba { width: frame.width, height: frame.height, pixels: frame.pixels.clone(), scale: 1 },
+        _ => Rgba::from_rgb(frame.width, frame.height, &frame.pixels),
+    })
+}
+
 /// Loads `Data/Textures/<name>.png` (or `Data/Textures-4x/<name>.png` when the game's
 /// `mTextureResolution` setting is 2 or 4 and the 4x file exists, falling back cleanly).
 pub fn texture(name: &str) -> Result<Rgba, String> {
     #[cfg(not(test))]
-    let resolution = crate::gamecpp::records::settings().mTextureResolution;
+    let resolution = crate::gamecpp::records::with_settings(|s| s.mTextureResolution);
     #[cfg(test)]
     let resolution = 0;
+    if let Some(file) = crate::mods::active().picture_file(name) {
+        return texture_from_file(&file);
+    }
     texture_from_root(Path::new("."), name, resolution)
 }
 
@@ -553,22 +584,17 @@ pub fn tiled_background(prefix: &str, columns: usize, rows: usize) -> Result<ice
     Ok(Rgba::tiles(&tiles, columns).handle())
 }
 
-/// Builds the gold menu [`ButtonSkin`] from a loaded `eegenericbutton_gold` texture (1x, 2x, or 4x).
+/// Builds the gold menu [`ButtonSkin`] from a loaded `eegenericbutton_gold` texture (cut in logical pixels: any pack).
 pub fn gold_button_skin(button: &Rgba) -> ButtonSkin {
     let cfg = active_theme();
-    let s = if button.width >= 256 && button.width.is_multiple_of(256) { button.width / 256 } else { 1 };
-    let scale_range = |r: &Range<u32>| (r.start * s)..(r.end * s);
     ButtonSkin {
-        normal: ee_iced::skin::Slices::cut(
-            button,
-            scale_range(&cfg.gold_button_middle),
-            scale_range(&cfg.gold_button_normal_rows),
-        ),
+        normal: ee_iced::skin::Slices::cut(button, cfg.gold_button_middle.clone(), cfg.gold_button_normal_rows.clone()),
         pressed: ee_iced::skin::Slices::cut(
             button,
-            scale_range(&cfg.gold_button_middle),
-            scale_range(&cfg.gold_button_pressed_rows),
+            cfg.gold_button_middle.clone(),
+            cfg.gold_button_pressed_rows.clone(),
         ),
+        hovered: None,
         font: sans(iced_core::font::Weight::Bold),
         text_size: 22.0,
         text_color: cfg.button_text_color(),
@@ -611,11 +637,10 @@ pub struct ControlSkins {
 /// Border colour of toolkit framed controls (buttons, sliders, combo boxes).
 pub const CONTROL_BORDER_COLOR: Color = Color::from_rgb8(170, 185, 190);
 
-/// Builds [`ControlSkins`] from a loaded `uicontrols.png` (128 x 128, or 2x/4x upscaled multiples).
+/// Builds [`ControlSkins`] from a loaded `uicontrols.png` (128 x 128 logical pixels, at any pack scale).
 pub fn control_skins(sheet: &Rgba) -> ControlSkins {
     let font = sans(iced_core::font::Weight::Normal);
-    let s = if sheet.width >= 128 && sheet.width.is_multiple_of(128) { sheet.width / 128 } else { 1 };
-    let cell = |x0: u32, x1: u32, y0: u32, y1: u32| sheet.cut(x0 * s..x1 * s, y0 * s..y1 * s).handle();
+    let cell = |x0: u32, x1: u32, y0: u32, y1: u32| sheet.cut(x0..x1, y0..y1).handle();
     ControlSkins {
         check_not: cell(0, 20, 60, 80),
         checkbox: ToggleSkin {
@@ -838,6 +863,125 @@ pub fn help_banner<'a, M: 'a, R: UiRenderer + 'a>(help: &str, sx: f32, sy: f32) 
         .into()
 }
 
+/// Where a tool-tip form's (`mUseToolTips`) help shows: the pointer at the frame its hovered control's help
+/// matured. The toolkit's `UpdateHelpText` calls `SetHelpTextPopupLocation` once, when the help poll fires, so the
+/// tip stays put while the pointer moves within the control; another control (another key) takes it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HelpAnchor(Option<(HelpKey, Point)>);
+
+impl HelpAnchor {
+    /// The frame's help on show (`shown`: the hovered control's key once the delay passed) and the game's pointer.
+    pub fn frame(&mut self, shown: Option<HelpKey>, pointer: Point) {
+        self.0 = shown.map(|key| match self.0 {
+            Some((k, at)) if k == key => (k, at),
+            _ => (key, pointer),
+        });
+    }
+
+    /// The pointer the help of control `key` was taken at, if it is the one showing.
+    pub fn at(&self, key: Option<HelpKey>) -> Option<Point> {
+        self.0.filter(|(k, _)| Some(*k) == key).map(|(_, at)| at)
+    }
+}
+
+/// A full-size layer (the form) with the [`help_banner`] where the toolkit's base `SetHelpTextPopupLocation` puts a
+/// tool tip for the `mouse` (the layer's coordinates): `label_fit::help_popup_location`, 32 px below the pointer,
+/// above it near the bottom, kept inside the right edge. (MainGame's empty override is the HUD's fixed strip.)
+pub fn help_popup<'a, M: 'a, R: UiRenderer + 'a>(help: &str, sx: f32, sy: f32, mouse: Point) -> Element<'a, M, R> {
+    help_popup_in(help_banner(help, sx, sy), mouse, None)
+}
+
+/// A full-size layer with the tool tip `content` placed as [`help_popup`] places its banner, in the form `form`
+/// (the layer's coordinates; `None`: the whole layer, a full-screen form).
+pub fn help_popup_in<'a, M: 'a, R: UiRenderer + 'a>(
+    content: impl Into<Element<'a, M, R>>,
+    mouse: Point,
+    form: Option<Rectangle>,
+) -> Element<'a, M, R> {
+    Element::new(HelpPopupAt { content: content.into(), mouse, form })
+}
+
+struct HelpPopupAt<'a, M, R> {
+    content: Element<'a, M, R>,
+    mouse: Point,
+    form: Option<Rectangle>,
+}
+
+/// The tool tip's rectangle in the form `form`, its size `label`, at `mouse`.
+pub(crate) fn help_popup_rect(mouse: Point, label: Size, form: Rectangle) -> Rectangle {
+    use ee_base::plat_ui::label_fit::help_popup_location;
+    use ee_base::plat_ui::rect::{UiPoint, UiRect};
+    let at = help_popup_location(
+        UiPoint { x: mouse.x, y: mouse.y },
+        UiRect::new(0.0, 0.0, label.width, label.height),
+        UiRect::new(form.x, form.y, form.x + form.width, form.y + form.height),
+    );
+    Rectangle::new(Point::new(at.x, at.y), label)
+}
+
+impl<M, R: UiRenderer> iced_core::Widget<M, iced_core::Theme, R> for HelpPopupAt<'_, M, R> {
+    fn tag(&self) -> iced_core::widget::tree::Tag {
+        self.content.as_widget().tag()
+    }
+
+    fn state(&self) -> iced_core::widget::tree::State {
+        self.content.as_widget().state()
+    }
+
+    fn children(&self) -> Vec<iced_core::widget::Tree> {
+        self.content.as_widget().children()
+    }
+
+    fn diff(&self, tree: &mut iced_core::widget::Tree) {
+        self.content.as_widget().diff(tree);
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced_core::widget::Tree,
+        renderer: &R,
+        limits: &iced_core::layout::Limits,
+    ) -> iced_core::layout::Node {
+        let layer = limits.max();
+        let form = self.form.unwrap_or(Rectangle::with_size(layer));
+        let node =
+            self.content.as_widget_mut().layout(tree, renderer, &iced_core::layout::Limits::new(Size::ZERO, layer));
+        let at = help_popup_rect(self.mouse, node.size(), form);
+        iced_core::layout::Node::with_children(layer, vec![node.move_to(at.position())])
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut iced_core::widget::Tree,
+        layout: iced_core::Layout<'_>,
+        renderer: &R,
+        operation: &mut dyn iced_core::widget::Operation,
+    ) {
+        if let Some(banner) = layout.children().next() {
+            self.content.as_widget_mut().operate(tree, banner, renderer, operation);
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &iced_core::widget::Tree,
+        renderer: &mut R,
+        theme: &iced_core::Theme,
+        style: &iced_core::renderer::Style,
+        layout: iced_core::Layout<'_>,
+        cursor: iced_core::mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        if let Some(banner) = layout.children().next() {
+            self.content.as_widget().draw(tree, renderer, theme, style, banner, cursor, viewport);
+        }
+    }
+}
+
 /// Use the same eight-bit values as the original iced skins.
 const fn bevel_color([r, g, b]: [f32; 3]) -> Color {
     const fn channel(v: f32) -> u8 {
@@ -887,7 +1031,7 @@ pub(crate) fn load_test_fonts() {
         builtin_faces().for_each(ee_iced::load_font);
         ee_iced::forget_system_fonts();
         // the toolkit's faces, for the screens' text laid out the toolkit's way (toolkit_text.rs)
-        ee_base::plat_ui::font::PlatFontRegisterBuiltIn();
+        ee_base::plat_ui::font::register_builtin_fonts();
     });
 }
 
@@ -900,6 +1044,7 @@ pub(crate) fn synthetic_background(blue: u8) -> iced_core::image::Handle {
         pixels: (0..48u32)
             .flat_map(|y| (0..64u32).flat_map(move |x| [(x * 3) as u8, (y * 4) as u8, blue, 255]))
             .collect(),
+        scale: 1,
     }
     .handle()
 }
@@ -916,7 +1061,7 @@ pub(crate) fn synthetic_gold_button_skin() -> ButtonSkin {
             pixels.push(255);
         }
     }
-    gold_button_skin(&Rgba { width: 256, height: 170, pixels })
+    gold_button_skin(&Rgba { width: 256, height: 170, pixels, scale: 1 })
 }
 
 /// Synthetic `EEGenericBack` panel skin (64 x 64) for unit tests.
@@ -948,7 +1093,7 @@ fn synthetic_panel_skin_tinted(edge: [u8; 3], small: [u8; 3], large: [u8; 3]) ->
             pixels.extend_from_slice(&color);
         }
     }
-    PanelSkin::cut(&Rgba { width: 64, height: 64, pixels })
+    PanelSkin::cut(&Rgba { width: 64, height: 64, pixels, scale: 1 })
 }
 
 /// Synthetic `uicontrols` sheet (128 x 128) for unit tests.
@@ -971,7 +1116,7 @@ pub(crate) fn synthetic_control_skins() -> ControlSkins {
             pixels.extend_from_slice(&color);
         }
     }
-    control_skins(&Rgba { width: 128, height: 128, pixels })
+    control_skins(&Rgba { width: 128, height: 128, pixels, scale: 1 })
 }
 
 #[cfg(test)]
@@ -1060,8 +1205,8 @@ mod tests {
         let mut plays = Vec::new();
 
         // Unavailable manager or empty path is a safe no-op
-        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| 42, |_| 1));
-        assert!(!cache.play_with(true, "", |_| 42, |_| 1));
+        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| Some(42), |_| Some(1)));
+        assert!(!cache.play_with(true, "", |_| Some(42), |_| Some(1)));
 
         // First call loads and plays; second call hits cache
         for _ in 0..2 {
@@ -1071,32 +1216,47 @@ mod tests {
                 |name| {
                     loads += 1;
                     assert_eq!(name, BUTTON_DOWN_SOUND.as_bytes());
-                    7
+                    Some(7)
                 },
                 |id| {
                     plays.push(id);
-                    99
+                    Some(99)
                 },
             ));
         }
         assert_eq!(loads, 1);
         assert_eq!(plays, vec![7, 7]);
 
-        // A failed load (u32::MAX) does not cache or play
-        assert!(!cache.play_with(true, r"sounds\missing.wav", |_| u32::MAX, |_| 1));
+        // A failed load does not cache or play, and a later load of the same path is tried again
+        let mut missing_loads = 0;
+        for _ in 0..2 {
+            assert!(!cache.play_with(
+                true,
+                r"sounds\missing.wav",
+                |_| {
+                    missing_loads += 1;
+                    None
+                },
+                |_| panic!("a failed load must not play"),
+            ));
+        }
+        assert_eq!(missing_loads, 2);
+
+        // A cached sample whose play finds no instance answers false and stays cached
+        assert!(!cache.play_with(true, BUTTON_DOWN_SOUND, |_| panic!("cached"), |_| None));
 
         // Manager teardown (manager_ready == false) clears cached sample IDs; next session reloads cleanly
-        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| 42, |_| 1));
+        assert!(!cache.play_with(false, BUTTON_DOWN_SOUND, |_| Some(42), |_| Some(1)));
         assert!(cache.play_with(
             true,
             BUTTON_DOWN_SOUND,
             |_| {
                 loads += 1;
-                8
+                Some(8)
             },
             |id| {
                 plays.push(id);
-                100
+                Some(100)
             },
         ));
         assert_eq!(loads, 2);
@@ -1121,6 +1281,7 @@ mod tests {
         assert!(p0.ends_with("Data/Textures/sample.png"));
         let t0 = texture_from_root(&root, "sample", 0).unwrap();
         assert_eq!((t0.width, t0.height), (2, 2));
+        assert_eq!((t0.scale, t0.logical_width()), (1, 2));
         assert_eq!(&t0.pixels[0..4], &[200, 10, 10, 255]);
 
         // resolution 4 -> full 8x8 green from Textures-4x
@@ -1129,11 +1290,14 @@ mod tests {
         assert!(p4.ends_with("Data/Textures-4x/sample.png"));
         let t4 = texture_from_root(&root, "sample", 4).unwrap();
         assert_eq!((t4.width, t4.height), (8, 8));
+        // the pack file keeps the original's logical size: 4 pixels to a logical one
+        assert_eq!((t4.scale, t4.logical_width(), t4.logical_height()), (4, 2, 2));
         assert_eq!(&t4.pixels[0..4], &[10, 200, 10, 255]);
 
         // resolution 2 -> downsampled 4x4 green from Textures-4x
         let t2 = texture_from_root(&root, "sample", 2).unwrap();
         assert_eq!((t2.width, t2.height), (4, 4));
+        assert_eq!((t2.scale, t2.logical_width(), t2.logical_height()), (2, 2, 2));
         assert_eq!(&t2.pixels[0..4], &[10, 200, 10, 255]);
 
         // resolution 4 on missing 4x texture -> falls back cleanly to Data/Textures
@@ -1142,6 +1306,7 @@ mod tests {
         assert!(pf.ends_with("Data/Textures/only_std.png"));
         let tf = texture_from_root(&root, "only_std", 4).unwrap();
         assert_eq!((tf.width, tf.height), (2, 2));
+        assert_eq!(tf.scale, 1);
         assert_eq!(&tf.pixels[0..4], &[10, 10, 200, 255]);
 
         let _ = std::fs::remove_dir_all(&root);
@@ -1276,7 +1441,8 @@ mod tests {
                 }
             }
         }
-        let backdrop = MapBackdrop { handle: Rgba { width: 4, height: 4, pixels }.handle(), width: 4, height: 4 };
+        let backdrop =
+            MapBackdrop { handle: Rgba { width: 4, height: 4, pixels, scale: 1 }.handle(), width: 4, height: 4 };
         let win = Size::new(12.0, 12.0);
         let rect = map_backdrop_rect(4, 4, Rectangle::new(iced_core::Point::ORIGIN, win));
         assert_eq!(rect.x, 0.0);

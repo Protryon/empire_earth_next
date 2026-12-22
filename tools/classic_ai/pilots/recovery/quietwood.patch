@@ -1,0 +1,45 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -854,6 +854,9 @@
+
+ local function assign_idle_gatherers(view, memory, idle)
+     local rm = R.state(memory)
++    local sheltered = view.epoch >= 2 and not memory.t.deathmatch and view.town_x >= 0
++        and rm.danger and #rm.danger > 0 and #idle >= 2 * IDLE_A_PASS and view.stock.wood >= 300
++    local waiting, threat = 0, {}
+     for k, u in ipairs(idle) do
+         if k > IDLE_A_PASS then
+             break
+@@ -871,7 +874,20 @@
+         for _, r in ipairs(order) do
+             local res = r == "wood" and R.find_forest_target(view, memory, 1, u)
+                 or R.find_resource_target(view, memory, r, u, false)
+-            if res ~= nil then
++            local hold = false
++            if res and res.kind == "wood" and sheltered and u.action == "idle"
++                    and #rm.lists.wood >= 2 * math.max(1, rm.wanted.wood)
++                    and R.d2(u.x, u.y, view.town_x, view.town_y) <= 144
++                    and R.d2(res.x, res.y, view.town_x, view.town_y) > 144 then
++                if threat[res.id] == nil then
++                    threat[res.id] = R.danger_at(memory, res.x, res.y) or R.enemy_near(res.x, res.y)
++                end
++                hold = threat[res.id] and not R.danger_at(memory, u.x, u.y)
++            end
++            if hold then
++                sent = true
++                waiting = waiting + 1
++            elseif res ~= nil then
+                 if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
+                     local old = u.released
+                     print(string.format("classic_lua crew.fallback worker=%d kind=%s mine=%d tree=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
+@@ -887,7 +903,10 @@
+             ai.explore({u.id})
+             R.touch(u.id)
+         end
++    end
++    if waiting > 0 then
++        print(string.format("classic_lua crew.shelter skipped=%d idle=%d wood=%d want=%d",waiting,#idle,#rm.lists.wood,rm.wanted.wood))
+     end
+ end
+
+ -- AssignGatherers: every 10 s

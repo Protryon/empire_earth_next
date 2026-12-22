@@ -62,12 +62,14 @@ fn account_limits_match() {
     let doc = document();
     let name = property(&doc, "CreateAccount", "name");
     assert_eq!(lengths(name), length_range(limits::ACCOUNT_NAME_MIN, limits::ACCOUNT_NAME_MAX));
-    for (schema, field) in [("CreateAccount", "password"), ("UpdateAccount", "newPassword")] {
+    for (schema, field) in
+        [("CreateAccount", "password"), ("UpdateAccount", "newPassword"), ("ResetPassword", "newPassword")]
+    {
         let password = property(&doc, schema, field);
         assert_eq!(lengths(password), length_range(limits::PASSWORD_MIN, limits::PASSWORD_MAX), "{schema}.{field}");
         assert_eq!(password["writeOnly"], true);
     }
-    for schema in ["CreateAccount", "UpdateAccount"] {
+    for schema in ["CreateAccount", "UpdateAccount", "RequestPasswordReset"] {
         assert_eq!(number(property(&doc, schema, "email"), "maxLength"), limits::EMAIL_MAX as u64);
     }
 }
@@ -96,6 +98,13 @@ fn game_limits_match() {
     let last_slot = u64::from(limits::SLOTS - 1);
     assert_eq!(number(property(&doc, "Slot", "index"), "maximum"), last_slot);
     assert_eq!(number(parameter(&doc, "updateSlot", "slot"), "maximum"), last_slot);
+}
+
+#[test]
+fn lan_limits_match() {
+    let doc = document();
+    assert_eq!(lengths(property(&doc, "LanJoin", "name")), length_range(1, limits::LAN_NAME_MAX));
+    assert_eq!(number(property(&doc, "LanJoin", "password"), "maxLength"), limits::ROOM_PASSWORD_MAX as u64);
 }
 
 #[test]

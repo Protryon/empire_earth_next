@@ -1,0 +1,170 @@
+# Typed operations in the civilization builder, the scenario editor and the HUD
+
+Two rounds: December 21, 2026, on `rust-ops1` from `5ddfb5eebf` (the civilization builder and most of the editor), and December 22 on `rust-ops2` from `6fbcf56c75` (the queued editor actions and part of the HUD). The [second round](#second-round-queued-editor-actions-and-the-hud) has its own section, with what is left. The screens in `crates/ee_game/src/civilization` and `crates/ee_game/src/editor` called their hosts with an operation number, word handles and in/out arrays. The hosts in the table below now have named methods with typed arguments and return values. The model is [typed interfaces](typed-interfaces.md).
+
+## What changed
+
+| Host | Now |
+| --- | --- |
+| Civilization builder and its file actions | named methods; no numbered call left |
+| Civilization choice form | `CivChoiceHost` |
+| Editor events, pages and actions | the events call the pages directly; `SeHost`, `EditorAction` |
+| Main form | `EditorFormHost`, `TabHost` |
+| Trigger tab and its pages | `TriggerHost`, `TriggerPageHost`, `PageEvent` |
+| Area page | `AreaHost` |
+| Object page | `ObjectHost` |
+| Players tab, technologies and civilization files | `PlayersHost`, `CivHost`, `Rule`, `PlayerJob`, `UnitLimits` |
+| Units tab | `UnitHost`, `UnitTool`, `BuildTool`, `PlaceChoice`, `MouseButtons` |
+| Load thread and trigger text files | `LoadJob`, `LoadHost`, `TextHost` |
+
+- The live hosts used to answer an operation by composing a second list of numbered statements. Those layers are deleted, not renamed.
+- Golden files are unchanged. Where a golden test records the numeric event stream, the test's own host translates each call into the old numbers (`scenario_editor/captured.rs`, `editor_form/tests.rs`).
+- The world trace (`ui_host/sgvw.rs`) writes the same numbers and arguments as before. `editor_world::traced` and the `Traced` trait turn a typed call and its result into them.
+- Tests that only pinned the order of numbered statements inside a deleted layer went with it. The decisions they covered moved into plain functions with their own tests: placement permissions, wall preview tiles, drag edges, technology filters.
+
+## Behaviour
+
+Apart from the crash below, play, saves and the scripted editor's output are the same. Two cases that the shipped data does not reach differ: when the exit question (string 10014) or the music entry's name (string 20009) is missing from a language, the editor shows an empty text. Before, it showed whatever text was in the buffer.
+
+Exporting or importing trigger text on the Instructions page crashed with `editor text session`: the queued action did not pass on the world it runs in. `7a4583ccb0` fixes this.
+
+## Census
+
+`python -I tools/port/unsafe_census.py --json FILE` on the base and on this branch. The counts are text matches and include tests.
+
+| Pattern in `ee_game` | Before | After |
+| --- | ---: | ---: |
+| Integer dispatch (`crust_int_dispatch`) | 529 | 382 |
+| Three or more plain integer parameters (`crust_untyped_fns`) | 313 | 258 |
+| Functions with raw pointer parameters | 16 | 14 |
+| C-style function names | 159 | 157 |
+| C type mentions | 190 | 175 |
+
+| Folder | Integer dispatch | Plain integer parameters | Lines |
+| --- | ---: | ---: | ---: |
+| `civilization` | 43 to 3 | 19 to 0 | 7,170 to 6,219 |
+| `editor` | 170 to 47 | 70 to 30 | 40,466 to 35,892 |
+
+The matches left in `civilization` are a test helper and the answer to a file question, whose number the menu's `Question::Civilization` carries.
+
+## What the first round left
+
+The queued editor actions; the second round typed them. Smaller leftovers in the editor:
+
+- `EditorForm::screen_event` still takes a screen code.
+- Units, players and classes are still word handles in some of the typed methods.
+- The load thread holds the world's write lock during its 1 ms sleep, as it did before.
+
+## Validation of the first round
+
+`tools/sim_editor.py` ran in a release `EE-SIM.exe` against the open data tree.
+
+- Against the committed `expected.txt` it fails, with or without this work. The save header is newer than the reference, so the digests of the saved chunks differ, and one slider's maximum is 5,000 instead of 1,200. The reference was not changed.
+- Against the output of a build without this work (`rust-docs1`, built at 21:39 on December 21), it passes: all 9,358 lines are equal. The comparison ran twice, on `23d00b41a0` and on `76194087f7`.
+- A script of its own that types a file name and presses Export Text panics in the build without this work and finishes on `76194087f7`. Import was not run in the game.
+
+## Second round: queued editor actions and the HUD
+
+| Host | Now |
+| --- | --- |
+| Unit placement, moves, boarding, walls and gates (`SepHost`) | `PlacementHost` |
+| Clicks, lassos, deletions and paints (`SeuHost`) | `SelectionHost`, the paint host |
+| Whole actions and new maps (`SewHost`) | `ActionHost`, `MapPlayer`, `RandomMapPlan` |
+| Status box (`BoxHost`) | `StatusBoxHost`, `BoxControl`, `BoxBar`, `BoxText`, `IconCount` |
+| Command buttons (`ButtonHost`) | named methods, `Trade`, `ButtonMessage`, `HelpText`, `ButtonLook` |
+| Command panel of the selected unit (`GroupHost`) | named methods, `PanelUnit`, `UnitTraits`, `Behavior`, `HotKeyStep`, `BuildQueue` |
+| Cursor over the main view (`CursorHost`, 42 operations) | named methods, `FirstUnit`, `TargetOwner`, `Conversion` |
+| Main form, mouse modes and chat (`FormHost`, 186 operations and 19 fields) | `StatusHost`, `FormHost`, `MouseHost`, `ChatHost`, `MouseMode`, `KeyboardMode`, `AirportCommand` |
+
+- The statement list `editor_seax*.rs` is deleted, and `gamecpp/editor_actions_host.rs` no longer answers numbers.
+- The golden files are unchanged. Each golden test has a private `Numbered` trait that turns the typed calls back into the numbers in its file.
+
+The cursor was done on another branch of the same name, from `183c9ea6aa`. Its live host and that host's tests are in `input/cursor_calls.rs`, which replaces `hud_direct::cursor`. `input/cursor_ffi.rs` keeps the entry point.
+
+- Constants that name data stay: control and form ids, string ids, sounds, message and event codes, key codes, bit masks, saved values.
+- Two assertions of the cursor's tests are gone, because they can no longer be written: an unknown code answers `None`, and a function passes another function's code on.
+
+The main form, the mouse modes, the chat and one function of the command buttons shared one trait and one numbering, so they changed in one commit. `main_form_calls.rs` answers for all of them; `main_form_ffi.rs` keeps the entry points. The old numbers are only in `hud/main_form/golden.rs`, a test module, which turns the typed calls back into them for the recorded traces. Every old match arm was compared with its method by hand. No argument was swapped or lost.
+
+The recorded traces never ask for these, so only the scripted tests cover them:
+
+- the mouse and mode read, the key read and the cinematic's four actions (184 to 186);
+- whether the first selected unit is a caster;
+- reads of the fields 11, 13, 14, 16 and 18, and writes of the wall's state (6). The game did neither, so the wall's write and the reads of the building's technology and the tooltip's shadow are gone.
+
+Behaviour of the main form, where it can differ: a string that a language lacks leaves the last text in place, as before. A read of a form that is gone gives the default value.
+
+A module under `#[cfg(not(test))]` (most `*_ffi.rs` files) takes its tests out of the build with it, and the gate does not notice. The cursor's five tests did not run for one commit because of this. So put a live host and its tests in a module that test builds compile, keep only the entry points that need the running game behind the `cfg`, and compare the number of tests before and after. Two older tests are still dead this way: in `menu/debug_sound_ffi.rs` and `campaign_host.rs`.
+
+Behaviour, where it can differ:
+
+- Deleting a unit that is already gone does nothing. It used to stop the game.
+- The status box ignores an icon number past the ninth. It used to fall onto the labels' numbers. No shipped unit has that many icons.
+- The command panel looks up its group once, when a refresh starts, and does nothing without one. Before, each operation looked it up. Nothing a refresh calls replaces the group.
+
+### What remains
+
+These hosts still dispatch on a number. Take them in this order:
+
+1. Done on `rust-ops3`: the events of the main game form. See the [fourth round](#fourth-round-the-main-games-events).
+2. Done: the main form, the mouse modes and the chat.
+3. `hud_views::ui_message_manager`, `ui_game`, `select_units` and `command_units`. Their callers are in `ui_runtime` and `ui_host`.
+4. Done on `rust-ops3`: the game's actions. See the [third round](#third-round-the-games-actions).
+
+The other matches in `hud` are the golden tests' own numbered hosts. They stay as long as the golden files do.
+
+### Counts
+
+`grep -rnE 'op: (u32|i32|usize)' FOLDER | wc -l` in `crates/ee_game/src`. The editor's 16 are test hosts and names such as `top:`.
+
+| Folder | Base | Now |
+| --- | ---: | ---: |
+| `editor` | 46 | 16 |
+| `gamecpp/editor*` | 1 | 0 |
+| `hud` | 92 | 56 |
+| `commands` | 12 | 12 |
+
+The census patterns, base `6fbcf56c75` to this branch:
+
+In the `ee_game` census, integer dispatch went from 381 to 326 and untyped functions from 258 to 228.
+
+### Validation
+
+- On `f63feef965`: clippy without warnings, the unsafe ratchet passes, and `tools/sim_editor.py` gives the base build's output byte for byte (9,358 lines).
+- On `7d750b1dc3`: all `ee_game` and `ee_sim` tests pass. They were not repeated after the last two small commits.
+- Not run on the branch: game builds, the gates, the oracle and the render comparison. The simulator script does not cover the HUD, so the selection panel, the command buttons and losing the selection need a live look.
+
+## Third round: the game's actions
+
+December 22, on `rust-ops3` from `2e1867c3c2`. `Ga` (`commands/game_actions.rs`) runs the queued and immediate actions: clicks and orders, calamities, the camera, the session, a few editor actions and the edge scroll. It asked its host with a number, eight integer slots and eight float slots. `game_actions_ffi.rs` answered a part and passed the rest to a second numbered layer in `game_actions_host.rs`.
+
+| Now | What |
+| --- | --- |
+| `SelectHost`, `OrderHost`, `CalamityHost`, `ViewHost`, `SessionHost`, `EditorHost` | named methods on typed handles, tiles and points; `GaHost` is all of them |
+| `Click`, `CastAt`, `PointedTile`, `GameSave`, `Volumes`, `ClientState` | arguments and answers that were packed into the slots |
+| `ActionValue` | a member of an action's message: an integer, a float or a point |
+| `Promotion`, `mute`, `write_memory_file`, `migration_player` | the decisions of the deleted layer, as plain functions with tests |
+
+- The second layer is deleted. The message kinds stay numbers on the wire (`EEMessageID`).
+- `golden_game_actions` is unchanged. `game_actions_numbers.rs`, a test module, turns the typed calls back into its numbers.
+- The host never read some slots. The calls no longer have them, and the golden reader drops them (`read_arguments`, each with its reason): the lobby's rejoin and firewall answers, the new client's flag, the "is it the complex unit" flag, what a tile or selection held before the call, and the class of a calamity's world point.
+
+Behaviour is meant to be the same in every case.
+
+## Fourth round: the main game's events
+
+December 22, on `rust-ops3`. `MainGameHost` (`hud/main_game.rs`) has a method for each thing an event reads or does. `MainGameActions` is part of it. `RallyTimer`, `SpeedEntry`, `QuickSave`, `Behavior` and `MainGameMessage` replace the numbers in its arguments.
+
+- The live host (`main_game_ffi.rs`) calls the HUD model, the form's record and the messages directly. The main game's cases in `hud_direct`, `hud_sends::screens`, `ui_direct`, `ui_objects_ffi`, `game_texts` and `texts_calls` are gone, and so is `ui_direct::screens`.
+- The reads of the shared view keep their numbers (`Form::view`), as the menus and the world trace use them too.
+- The event codes stay: controls and hot keys of every screen carry them.
+- `golden_main_game.txt` is unchanged. `main_game/replay.rs` turns the typed calls back into its numbers, also for the camera and lag tests.
+- Two calls did nothing and are gone: the form's own refresh, and the open event hung on the options menu, which runs its open event itself. The golden test skips their lines (`refreshform`, `openevent 28`).
+
+The count of numbered operations (the `grep` under [Counts](#counts)) went from 75 to 71 in `hud` in this round, and from 12 to 11 in `commands` in the third.
+
+### Validation of the third and fourth rounds
+
+- The gate (`rust_build.py gate`) and the unsafe ratchet against `2e1867c3c2` pass on both.
+- Third round, on `5e2c0ed906`: the oracle's seeds 2 and 3 give the same decisions and the same checksums at all 3,086 ticks as a build without this work. How many of these actions an AI game uses was not measured.
+- Not run: the game builds, `gates.sh`, save and load, and any live game. The HUD's hot keys, the behaviour and formation menus, quick save and load, and Escape need a live look.

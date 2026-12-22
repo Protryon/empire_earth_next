@@ -1,5 +1,7 @@
 //! Unit-class behavior selected from the category's inherited kinds.
 
+use super::unit_queries::DispatchClass;
+use crate::ids::UnitClassHandle;
 use crate::units::kinds::*;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -39,6 +41,15 @@ fn tile_placement(kinds: u64, add: bool) -> TilePlacement {
         TilePlacement::Ambient
     } else {
         TilePlacement::Base
+    }
+}
+
+/// Tile links made by begin_tiles. A zero-sized footprint still occupies its origin.
+#[cfg(not(test))]
+pub(super) fn footprint_size(class: &crate::world::UnitClass) -> i32 {
+    match tile_placement(class_kinds_of(class.fields.mCategory), true) {
+        TilePlacement::Footprint | TilePlacement::Resource | TilePlacement::Ambient => class.fields.mTileSize.max(1),
+        TilePlacement::Base | TilePlacement::OwnTile | TilePlacement::Submerged => 1,
     }
 }
 
@@ -112,7 +123,7 @@ enum Creation {
     Base,
 }
 
-fn creation_for_class(class: &crate::world::UnitClass) -> (u64, Creation) {
+fn creation_for_class(class: &crate::world::UnitClass) -> (UnitClassHandle, Creation) {
     (class.as_handle(), creation(class_kinds_of(class.fields.mCategory)))
 }
 
@@ -139,7 +150,7 @@ fn creation(k: u64) -> Creation {
     }
 }
 
-const SURFACE_SHIPS: u64 = EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL;
+pub(super) const SURFACE_SHIPS: u64 = EE_CLASS_KIND_NAVAL_CITIZEN | EE_CLASS_KIND_NAVAL_TRANSPORT | EE_CLASS_KIND_NAVAL;
 
 /// Apply the ground rules to a resolved class. Both the renderer and simulation
 /// provide a terrain sampler, used only for submerged objects.
@@ -160,11 +171,11 @@ pub fn project_ground(
     } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
         p[2] = cruise;
     } else if k & EE_CLASS_KIND_AMBIENT != 0 {
-        if unit_type == 0x234 {
+        if unit_type as i32 == ee_data::known::unit::AMB_CATTAILS_1 {
             p[2] = 0.;
         }
     } else if k & EE_CLASS_KIND_BUILDING != 0 {
-        if matches!(unit_type, 0x24 | 0x41) {
+        if [ee_data::known::unit::B_DOCK, ee_data::known::unit::B_NAVY_YARD].contains(&(unit_type as i32)) {
             p[2] = 0.;
         } else {
             p[2] += 0.001;
@@ -203,332 +214,976 @@ fn sound_kind(k: u64) -> SoundKind {
     }
 }
 
+/// Copy the source and listener together. Project camera coordinates after
+/// releasing the world, then run priest visibility after the Doppler note.
+pub(crate) struct SpatialSound {
+    sounds: std::sync::Arc<super::audio::Sounds>,
+    point: [f32; 3],
+    camera: Option<[f32; 3]>,
+    motion: Option<Motion>,
+    visibility: Option<u64>,
+}
+
+struct Motion {
+    camera: [f32; 3],
+    velocity: f32,
+    location: [[f32; 4]; 4],
+    noted_id: Option<i64>,
+}
+
+impl SpatialSound {
+    pub(crate) fn read(world: &crate::World, unit: u64, class: DispatchClass) -> Self {
+        Self::for_kind(world, unit, sound_kind(class_kinds(world, class.resolve(world, unit))))
+    }
+
+    fn for_kind(world: &crate::World, unit: u64, kind: SoundKind) -> Self {
+        let source = world.units().get_by_handle(unit);
+        let linked = source.and_then(|u| world.units().get(u.unit.mComplexUnit?));
+        let point = if let Some(complex) = linked {
+            let m = &complex.physical_model.location.m;
+            [m[0][3], m[1][3], m[2][3]]
+        } else {
+            let height = crate::world::UnitView::from_world_handle(world, unit)
+                .and_then(|view| view.tile_in(world))
+                .map_or(0., |t| t.height());
+            source.map_or([0., 0., height], |u| [u.rts.mTileX as f32, u.rts.mTileY as f32, height])
+        };
+        let camera = super::audio::sound_camera(world, Some(point));
+        let motion = match kind {
+            SoundKind::Base | SoundKind::LandPriest => None,
+            _ => {
+                // Air uses the zero camera fallback and emits no UUTL entry.
+                let noted = kind != SoundKind::Air;
+                let listener = super::audio::sound_camera(world, None);
+                (!noted || listener.is_some()).then(|| {
+                    let movement = linked.map(|c| (c.complex.mVelocity, c.physical_model.location.m));
+                    let (velocity, location) =
+                        if noted { movement.expect("a unit's complex unit") } else { movement.unwrap_or_default() };
+                    Motion {
+                        camera: listener.unwrap_or_default(),
+                        velocity,
+                        location,
+                        noted_id: noted.then(|| source.map_or(-2, |u| i64::from(u.rts.mUnitID))),
+                    }
+                })
+            }
+        };
+        let visibility = match kind {
+            SoundKind::LandPriest => linked.map(|u| u.as_handle()),
+            SoundKind::HelicopterPriest if source.is_some_and(|u| u.rts.mTileNode.is_some()) => {
+                Some(linked.map_or(0, |u| u.as_handle()))
+            }
+            _ => None,
+        };
+        Self { sounds: world.shared.sounds.clone(), point, camera, motion, visibility }
+    }
+
+    pub(crate) fn parameters(self, world: &crate::World, sound: u64) -> [f32; 3] {
+        let mut params = self.render(world, sound);
+        if self.visibility.is_some_and(|unit| !crate::combat::leaves::seen_by_in(world, unit, None, true)) {
+            params[0] = 0.;
+        }
+        params
+    }
+
+    fn render(&self, world: &crate::World, sound: u64) -> [f32; 3] {
+        let volume = if sound == 0 { 1. } else { self.sounds.volume(sound) };
+        let [volume, pan, mut pitch] = super::audio::project_audio(&world.camera, self.camera, volume, self.point);
+        if let Some(motion) = &self.motion {
+            let n = motion.noted_id.map(|id| {
+                let n = super::uu_note::Note::begin(world, 83);
+                n.i(id).f(volume).f(pitch);
+                n
+            });
+            if let Some(p) = super::uu_world::doppler_pitch(
+                volume,
+                motion.velocity,
+                &ee_base::math::types::GeTransformation { m: motion.location },
+                motion.camera,
+            ) {
+                pitch = p;
+            }
+            if let Some(n) = n {
+                n.f(pitch);
+            }
+        }
+        [volume, pan, pitch]
+    }
+}
+
+#[cfg(not(test))]
+#[derive(Clone, Copy)]
+pub(super) struct SoundClass(pub DispatchClass, pub u64);
+#[cfg(not(test))]
+impl super::cu_records::RecordQuery for SoundClass {
+    type Value = [f32; 3];
+    fn resolve(self, world: &crate::World, unit: u64) -> Self::Value {
+        SpatialSound::read(world, unit, self.0).parameters(world, self.1)
+    }
+}
+
+pub(super) fn class_kinds(world: &crate::World, class: Option<UnitClassHandle>) -> u64 {
+    world.unit_classes().by_handle(class).map_or(0, |c| class_kinds_of(c.fields.mCategory))
+}
+
+/// A missing table entry aborts tile placement, whereas matrix placement
+/// falls back to the base class. An explicit handle always passes through.
+fn creation_at(
+    world: &crate::World,
+    source: super::rec::ClassRef,
+    tile: Option<[i32; 2]>,
+) -> Option<(Option<UnitClassHandle>, Creation, f32)> {
+    use super::rec::{ClassRef, MapSource};
+    let (handle, kind) = match source {
+        ClassRef::Handle(h) => (h, creation(class_kinds(world, h))),
+        ClassRef::Slot(_) => match source.resolve(world) {
+            Some(class) => {
+                let (handle, kind) = creation_for_class(class);
+                (Some(handle), kind)
+            }
+            None if tile.is_none() => (None, Creation::Base),
+            None => return None,
+        },
+    };
+    let z = match (&kind, tile) {
+        (Creation::Submerged, Some([x, y])) => {
+            MapSource::Order.select(world).map_or(0., |map| map.terrain.z(x as u32, y as u32))
+        }
+        _ => 0.,
+    };
+    Some((handle, kind, z))
+}
+
+/// Only fortress cargo leaves its owner's population total while aboard.
+pub(super) fn adjust_population(world: &mut crate::World, unit: u64, cargo: u64, add: bool) -> Option<()> {
+    use super::rec;
+    let fortress = rec::unit_in(world, unit)?;
+    let category = world.class(fortress.unit.mUnitClass?)?.fields.mCategory;
+    if class_kinds_of(category) & EE_CLASS_KIND_FORTRESS == 0 {
+        return None;
+    }
+    let carried = rec::unit_in(world, cargo)?;
+    let cost = world.class(carried.unit.mUnitClass?)?.fields.mWeight;
+    let player = world.player_mut(fortress.rts.mPlayer?)?;
+    if add {
+        player.saved.mPopulationCount += cost;
+    } else {
+        player.saved.mPopulationCount -= cost;
+    }
+    Some(())
+}
+
+/// Building captures start before the first edit. Keep them alive through
+/// final releases and ambient kills, then read the resulting tile chains.
+struct FootprintNote {
+    note: super::uu_note::OpenNote,
+    at: [i32; 2],
+    size: Option<i64>,
+}
+
+impl FootprintNote {
+    fn begin(world: &crate::World, unit: u64, tag: u32) -> (super::uu::UuView, Self) {
+        let record = super::uu::UuView(super::uu::unit_record(world, unit));
+        let note = super::uu_note::Note::begin(world, tag);
+        note.i(if record.obj() == 0 { -2 } else { i64::from(record.id()) });
+        let size = record.0.class_fields.as_ref().map(|class| i64::from(class.mTileSize));
+        (record, Self { note: note.pause(), at: [record.tile_x(), record.tile_y()], size })
+    }
+
+    /// Note the occupants of the footprint. The call stays open.
+    fn footprint(self, world: &crate::World) -> Self {
+        let note = self.note.resume(world);
+        if let Some(size) = self.size {
+            note.foot(self.at[0].into(), self.at[1].into(), size);
+        }
+        Self { note: note.pause(), ..self }
+    }
+
+    fn end(self, world: &crate::World) {
+        drop(self.note.resume(world));
+    }
+}
+
+enum TileWork<I> {
+    Done,
+    Release { last: super::cu_records::FinalRelease, remaining: I, fixed_map: Option<u64> },
+}
+
+fn edit_tiles<I: Iterator<Item = [i32; 2]>>(
+    world: &mut crate::World,
+    unit: u64,
+    mut tiles: I,
+    add: bool,
+    fixed_map: Option<u64>,
+) -> TileWork<I> {
+    // Buildings keep their initial map. Ambient units recheck the published
+    // map after teardown. A base unit's mTile uses the active map (0).
+    let map = fixed_map.unwrap_or_else(|| super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle()));
+    let step = super::step::UnitStep::for_tick(world, unit);
+    if let Some(last) = super::uu_world::link_footprint(step, map, &mut tiles, add) {
+        TileWork::Release { last, remaining: tiles, fixed_map }
+    } else {
+        TileWork::Done
+    }
+}
+
+fn begin_tiles(
+    world: &mut crate::World,
+    actor: super::unit_queries::UnitQueries,
+    add: bool,
+    capture: &mut Option<FootprintNote>,
+) -> TileWork<impl Iterator<Item = [i32; 2]>> {
+    let placement = tile_placement(class_kinds(world, actor.class), add);
+    let source = super::rec::unit_in(world, actor.unit);
+    let origin = source.map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+    let (handle, at, size) = match placement {
+        TilePlacement::Footprint => {
+            let (record, note) = FootprintNote::begin(world, actor.unit, if add { 66 } else { 67 });
+            let size = record.class().tile_size();
+            let at = note.at;
+            *capture = Some(note);
+            (actor.unit, at, size)
+        }
+        TilePlacement::Base => {
+            let Some(tile) = source.and_then(|u| u.rts.mTile) else { return TileWork::Done };
+            (actor.unit, [i32::from(tile.x), i32::from(tile.y)], 1)
+        }
+        TilePlacement::Submerged | TilePlacement::OwnTile => {
+            (super::rec::complex_handle_in(world, actor.unit), origin, 1)
+        }
+        TilePlacement::Resource | TilePlacement::Ambient => {
+            if placement == TilePlacement::Resource && source.is_some_and(|u| u.rts.mIsQueuedForDelete) {
+                return TileWork::Done;
+            }
+            let size = world.unit_classes().by_handle(actor.class).map_or(0, |c| c.fields.mTileSize);
+            (actor.unit, origin, size)
+        }
+    };
+    let tiles = super::uu_world::footprint_order(at, size);
+    let fixed_map = match placement {
+        TilePlacement::Base => Some(0),
+        TilePlacement::Footprint => Some(super::rec::MapSource::Published.select(world).map_or(0, |m| m.as_handle())),
+        _ => None,
+    };
+    edit_tiles(world, handle, tiles, add, fixed_map)
+}
+
+pub(super) fn part_left_out_in(world: &crate::World, class: Option<UnitClassHandle>, unit: u64) -> bool {
+    use crate::world::UnitView;
+    const ACTION_CLOSED: u32 = 15001;
+    if class_kinds(world, class) & EE_CLASS_KIND_GATE == 0 {
+        return false;
+    }
+    let mut piece = UnitView::from_world_handle(world, unit);
+    if piece.as_ref().and_then(|u| crate::combat::reads::side_part_in(world, u)) == Some(true) {
+        return false;
+    }
+    while let Some(part) = piece {
+        let previous = part.previous_part_handle();
+        if previous == 0 {
+            return part.command_type() != ACTION_CLOSED;
+        }
+        piece = UnitView::from_world_handle(world, previous);
+    }
+    true
+}
+
+/// A final tile release can retire the unit, remove its node or change its
+/// class. Region removal follows the placement after those callbacks.
+fn remaining_region(world: &crate::World, unit: u64) -> Option<Option<UnitClassHandle>> {
+    let (row, class) = super::rec::unit_and_class_in(world, unit)?;
+    row.rts.mTileNode?;
+    Some(class.map(crate::world::UnitClass::as_handle))
+}
+
+/// Adding a tile retains the unit, so the caller can continue placing it
+/// without releasing the world. Only removal can trigger final destruction.
+pub(super) fn add_to_tiles(world: &mut crate::World, actor: super::unit_queries::UnitQueries) {
+    let mut capture = None;
+    let result = begin_tiles(world, actor, true, &mut capture);
+    debug_assert!(matches!(result, TileWork::Done));
+    if let Some(note) = capture {
+        note.footprint(world).end(world);
+    }
+}
+
+fn centered_placement(at: ee_base::math::types::Ge3DPoint, size: i32) -> ee_base::math::types::GeTransformation {
+    let half = size as f32 * 0.5;
+    let mut transform = ee_base::math::types::GeTransformation::IDENTITY;
+    crate::units::pm::set_position(
+        &mut transform,
+        ee_base::math::types::Ge3DPoint::new(at.x - half, at.y - half, at.z),
+    );
+    transform
+}
+
+/// An explicit attack point and creator selected before unit creation can
+/// run callbacks. Preserve the exact point for the projectile launch.
+pub(crate) struct DropSite {
+    pub creator: u64,
+    pub target: u64,
+    pub at: ee_base::math::types::Ge3DPoint,
+    pub class: super::rec::ClassRef,
+    pub player: i32,
+}
+
+enum CreationPlayer {
+    Gaia,
+    Explicit(i64),
+    Producer,
+    Handle(u64),
+}
+
+impl CreationPlayer {
+    fn resolve(self, world: &crate::World, creator: u64) -> Option<i64> {
+        Some(match self {
+            Self::Gaia => i64::from(world.player(crate::ids::PlayerId::from_index(0)?)?.raw_id() as i32),
+            Self::Explicit(id) => id,
+            Self::Producer => i64::from(super::uc_body::spawn_owner_in(world, creator)? as i32),
+            Self::Handle(player) => {
+                i64::from(super::player::with_player_in(world, player, |p| p.raw_id()).unwrap_or(0) as i32)
+            }
+        })
+    }
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{
-        uc_body::UcHost,
-        uc_rest::{self, SoundOuts},
-    };
-    use std::os::raw::c_void;
+    use crate::units::uc_body::UcHost;
 
-    pub(crate) fn kinds(class: u64) -> u64 {
-        crate::units::rec::with_class(class, |c| crate::units::kinds::class_kinds_of(c.category() as u32)).unwrap_or(0)
+    pub(crate) fn remove_from_tiles(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<Option<UnitClassHandle>> {
+        membership(owner, unit, None, sim_world)
     }
 
-    pub(crate) fn tile_membership(class: u64, unit: u64, add: bool) {
-        use crate::units::{uc_body::game::Game, ucg_ground, ucg_sea, ucx_transports, uu_ffi};
-        match tile_placement(kinds(class), add) {
-            TilePlacement::Footprint => uu_ffi::footprint_link(unit, add),
-            TilePlacement::OwnTile => ucx_transports::space_tile(&mut Game::default(), class, unit, add),
-            TilePlacement::Ambient => ucg_ground::ambient_tiles(&mut Game::default(), class, unit, add),
-            TilePlacement::Resource => ucg_ground::resource_add(&mut Game::default(), class, unit),
-            TilePlacement::Submerged => ucg_sea::submerged_add_to_tile(&mut Game::default(), class, unit),
-            TilePlacement::Base => uc_rest::base_tile(&mut Game::default(), unit, add),
-        }
-    }
-    pub(crate) fn region_membership(class: u64, unit: u64, add: bool) {
-        use crate::units::kinds::*;
-        let kinds = kinds(class);
-        if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) != 0 {
-            crate::units::uu_ffi::building_region(unit, add);
-        } else if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
-            crate::units::uc_anim::region(&mut crate::units::uc_body::game::Game::default(), class, unit, add);
-        }
-    }
-    pub(crate) fn unload_at(class: u64, unit: u64, x: i64, y: i64) {
-        use crate::units::{kinds::*, uc_body::game::Game, ucx_transports};
-        let kinds = kinds(class);
-        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-            ucx_transports::fortress_unload_at(&mut Game::default(), class, unit, x, y);
-        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
-            ucx_transports::unload_at(&mut Game::default(), class, unit, x, y);
-        }
-    }
-    pub(crate) fn call_paratroop_plane(class: u64, unit: u64) {
-        use crate::units::{ucg_ground, unit_queries::UnitQueries};
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_LAND == 0 {
-            return;
-        }
-        let Some(start) = (UnitQueries { unit, class }).inspect_link(|world, u| {
-            let rts = &u?.rts;
-            Some(ucg_ground::approach_tile([rts.mTileX, rts.mTileY], |i, j| {
-                world.map().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
-            }))
-        }) else {
-            return;
-        };
-        ucg_ground::call_paratroop_plane(&mut crate::units::uc_body::game::Game::default(), class, unit, start);
-    }
-    pub(crate) fn cargo_population(unit: u64, cargo: u64, add: bool) {
-        use crate::units::{kinds::*, rec, unit_queries::UnitQueries};
-        // Only fortress cargo leaves the player's population total while aboard.
-        let Some((player, cost)) = (UnitQueries { unit, class: 0 }).inspect_link(|world, u| {
-            let unit = u?;
-            let category = world.class(unit.unit.mUnitClass?)?.fields.mCategory;
-            if class_kinds_of(category) & EE_CLASS_KIND_FORTRESS == 0 {
-                return None;
+    fn begin_region(
+        world: &mut crate::World,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        add: bool,
+    ) -> Option<(crate::units::uu::UuView, FootprintNote)> {
+        let kinds = class_kinds(world, class);
+        if kinds & (EE_CLASS_KIND_FORTRESS | EE_CLASS_KIND_BUILDING) == 0 {
+            if kinds & (EE_CLASS_KIND_MISSILE | EE_CLASS_KIND_PROJECTILE) == 0 {
+                crate::units::uc_anim::region(world, unit, add);
             }
-            let carried = rec::unit_in(world, cargo)?;
-            let cost = world.class(carried.unit.mUnitClass?)?.fields.mWeight;
-            Some((rec::player_handle_in(world, unit.rts.mPlayer), cost))
-        }) else {
-            return;
-        };
-        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            if add {
-                p.saved.mPopulationCount += cost;
-            } else {
-                p.saved.mPopulationCount -= cost;
-            }
-        });
+            return None;
+        }
+        Some(FootprintNote::begin(world, unit, if add { 69 } else { 70 }))
     }
 
-    pub(crate) fn part_left_out(class: u64, unit: u64) -> bool {
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_GATE == 0
-            || crate::combat::cg_context::side_part(unit) == Some(true)
+    /// Loading rebuilds spatial membership only. A fresh building's
+    /// ambient kills and influence changes have already happened.
+    pub(in crate::units) fn stage_region(world: &mut crate::World, class: Option<UnitClassHandle>, unit: u64) {
+        if let Some((record, note)) = begin_region(world, class, unit, true) {
+            crate::units::uu_world::BuildingClearance::register(world, record, true);
+            note.footprint(world).end(world);
+        }
+    }
+
+    pub(crate) fn region_membership(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        change: crate::cp::influence::InfluenceChange,
+        sim_world: &mut crate::World,
+    ) {
+        membership(owner, unit, Some((class, change)), sim_world);
+    }
+
+    /// A removal keeps its tile iterator across final releases. A region
+    /// change instead resumes after each ambient death. Only a completed
+    /// region scan can publish influence, using the post-callback class.
+    fn membership(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        region: Option<(Option<UnitClassHandle>, crate::cp::influence::InfluenceChange)>,
+        sim_world: &mut crate::World,
+    ) -> Option<Option<UnitClassHandle>> {
+        use crate::cp::influence::InfluenceChange;
+        use crate::units::{uu_cases::OwnedOps, uu_world::BuildingClearance, uu_world_ops::kill_ambient};
+        enum Boundary {
+            Done(Option<Option<UnitClassHandle>>),
+            Release(crate::units::cu_records::FinalRelease),
+            Kill(u64),
+        }
         {
-            return false;
+            let mut resume = None;
+            let mut capture = None;
+            let mut state = None;
+            let mut advance = |world: &mut crate::World| {
+                if let Some((class, change)) = region {
+                    let add = matches!(change, InfluenceChange::Place | InfluenceChange::Enter(..));
+                    if state.is_none() {
+                        state = begin_region(world, class, unit, add)
+                            .map(|(record, note)| (note, BuildingClearance::begin(world, record, add)));
+                    }
+                    if let Some((_, scan)) = state.as_mut() {
+                        if let Some(ambient) = scan.as_mut().and_then(|s| s.next_removal(world)) {
+                            return Boundary::Kill(ambient);
+                        }
+                    }
+                    // The influence change belongs to the noted call.
+                    let note = state.take().map(|(note, _)| if add { note.footprint(world) } else { note });
+                    if !matches!(change, InfluenceChange::Remove)
+                        || crate::units::rec::unit_and_class_in(world, unit)
+                            .and_then(|(_, c)| c)
+                            .is_some_and(|c| c.fields.mInfluence != 0)
+                    {
+                        change.apply_in(world, unit);
+                    }
+                    if let Some(note) = note {
+                        note.end(world);
+                    }
+                    return Boundary::Done(None);
+                }
+                let work = match resume.take() {
+                    None => {
+                        let class = crate::units::rec::unit_class_handle_in(world, unit);
+                        begin_tiles(world, crate::units::unit_queries::UnitQueries { unit, class }, false, &mut capture)
+                    }
+                    Some((handle, tiles, fixed_map)) => edit_tiles(world, handle, tiles, false, fixed_map),
+                };
+                match work {
+                    TileWork::Done => {
+                        if let Some(note) = capture.take() {
+                            note.footprint(world).end(world);
+                        }
+                        Boundary::Done(remaining_region(world, unit))
+                    }
+                    TileWork::Release { last, remaining, fixed_map } => {
+                        resume = Some((last.unit, remaining, fixed_map));
+                        Boundary::Release(last)
+                    }
+                }
+            };
+            loop {
+                match advance(sim_world) {
+                    Boundary::Done(result) => break result,
+                    Boundary::Release(last) => last.finish(owner, sim_world),
+                    Boundary::Kill(ambient) => kill_ambient(&mut OwnedOps(owner), ambient, sim_world),
+                }
+            }
         }
-        let first = crate::units::uc_rest::first_part(&mut crate::units::uc_body::game::Game::default(), unit);
-        const ACTION_CLOSED: u32 = 15001;
-        crate::units::unit_geom::with_unit(first, |u| u.command_type() != ACTION_CLOSED).unwrap_or(true)
     }
-
-    pub(crate) fn has_sunk(class: u64, unit: u64) -> bool {
-        use crate::units::kinds::{EE_CLASS_KIND_NAVAL_BUILDING, EE_CLASS_KIND_SPACE_BUILDING};
-        let kinds = kinds(class);
-        if kinds & EE_CLASS_KIND_NAVAL_BUILDING != 0 {
-            crate::units::cls_host::has_sunk(unit)
-        } else {
-            kinds & EE_CLASS_KIND_SPACE_BUILDING != 0
-        }
-    }
-    pub fn simple_unit_created(class: u64, unit: u64) {
-        if kinds(class) & crate::units::kinds::EE_CLASS_KIND_RESOURCE != 0 {
-            crate::units::ucg_ground::resource_created(&mut crate::units::uc_body::game::Game::default(), class, unit);
-        } else if let Some(max) = crate::units::rec::with_unit_stats(unit, |stats| i64::from(stats.mMaxHitPoints)) {
-            crate::units::eu_body::game::set_hit_points(unit, max);
-        }
-    }
-    pub fn unit_created(class: u64, unit: u64) {
-        use crate::units::{
-            uc_body::game::Game, uc_create, uca_air, ucb_gate, ucb_gate::game::GameG, ucb_release, ucg_ground,
-            ucs_shots, ucx_transports,
+    pub(crate) fn call_paratroop_plane(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        use crate::units::{ucg_ground, unit_queries::UnitQueries};
+        let Some(start) = (UnitQueries { unit, class }).inspect_link_for(
+            owner,
+            |world, u| {
+                if class_kinds(world, class) & EE_CLASS_KIND_LAND == 0 {
+                    return None;
+                }
+                let rts = &u?.rts;
+                Some(ucg_ground::approach_tile([rts.mTileX, rts.mTileY], |i, j| {
+                    world.map().is_some_and(|m| m.tile(i64::from(i), i64::from(j)).is_some())
+                }))
+            },
+            sim_world,
+        ) else {
+            return;
         };
-        match initializer(kinds(class)) {
-            Initializer::AirAnimal => uca_air::air_animal_created(&mut Game::default(), class, unit),
-            Initializer::Fortress => ucx_transports::fortress_created(&mut Game::default(), class, unit),
-            Initializer::Gate => ucb_gate::gate_unit_created(&mut GameG, class, unit),
-            Initializer::Helicopter => {
-                uc_rest::helicopter_priest_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
-            }
-            Initializer::HelicopterTransport => ucx_transports::helicopter_created(&mut Game::default(), class, unit),
-            Initializer::SpaceBuilding => ucb_gate::space_unit_created(&mut GameG, class, unit),
-            Initializer::SpaceTransport => ucx_transports::space_created(&mut Game::default(), class, unit),
-            Initializer::Building => ucb_release::unit_created(&mut Game::default(), class, unit),
-            Initializer::Land => ucg_ground::land_created(&mut Game::default(), class, unit),
-            Initializer::Landable => uca_air::landable_created(&mut Game::default(), class, unit),
-            Initializer::Missile => ucs_shots::missile_created(&mut Game::default(), class, unit),
-            Initializer::Naval => ucg_ground::naval_created(&mut Game::default(), class, unit),
-            Initializer::Projectile => ucs_shots::projectile_created(&mut Game::default(), class, unit),
-            Initializer::Transport => ucx_transports::transport_created(&mut Game::default(), class, unit),
-            Initializer::Base => {
-                uc_create::base_unit_created(&mut crate::units::uc_body::game::Game::default(), class, unit)
+        ucg_ground::call_paratroop_plane(
+            &mut crate::units::uc_body::game::Game::for_owner(owner),
+            class,
+            unit,
+            start,
+            sim_world,
+        );
+    }
+    pub(crate) fn has_sunk(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &crate::World,
+    ) -> bool {
+        use crate::units::kinds::{EE_CLASS_KIND_NAVAL_BUILDING, EE_CLASS_KIND_SPACE_BUILDING};
+        use crate::units::{uai_fwd_view::SinkingModel, unit_queries::UnitQueries};
+        let (model, space) = UnitQueries { unit, class }.inspect_target_for(
+            owner,
+            |target| {
+                let kinds = class_kinds(target.world, class);
+                let model = (kinds & EE_CLASS_KIND_NAVAL_BUILDING != 0).then(|| SinkingModel::read(target));
+                (model, kinds & EE_CLASS_KIND_SPACE_BUILDING != 0)
+            },
+            sim_world,
+        );
+        model.map_or(space, |model| model.top_z() < 0.)
+    }
+    /// Placement and initial health use the same live class. Only a panel
+    /// refresh can intervene before resource fields are read.
+    pub(in crate::units) fn initialize_simple(
+        world: &mut crate::World,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+    ) -> Option<(crate::world::ui_posts::IconRefresh, bool)> {
+        let target = (crate::units::unit_queries::UnitQueries { unit, class }).resolve(world);
+        let resource = class_kinds(world, class) & EE_CLASS_KIND_RESOURCE != 0;
+        let maximum = if resource {
+            target.view().and_then(|u| u.stats()).map(|stats| stats.max_hit_points())
+        } else {
+            target.stats().map(|stats| i64::from(stats.mMaxHitPoints))
+        };
+        let panel = maximum.and_then(|max| crate::units::eu_body::set_points_in(world, unit, max));
+        if let Some(panel) = panel {
+            return Some((panel, resource));
+        }
+        if resource {
+            crate::units::uc_body::UnitEdit::ResourceFrom(class).apply_in(world, unit);
+        }
+        None
+    }
+    pub(in crate::units) fn unit_created(
+        host: &mut crate::units::uc_body::game::SessionGame<'_>,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        use crate::units::{
+            uc_create, uca_air, ucb_gate, ucb_gate::game::OwnedGate, ucb_release, ucg_ground, ucs_shots, ucx_transports,
+        };
+        use ee_base::math::types::GeTransformation;
+        use ucx_transports::Lift;
+        let (init, pose) = host.map_records(
+            |world| {
+                let init = initializer(class_kinds(world, class));
+                let pose = match init {
+                    Initializer::Helicopter
+                    | Initializer::HelicopterTransport
+                    | Initializer::SpaceTransport
+                    | Initializer::Naval => world
+                        .units()
+                        .get_by_handle(unit)
+                        .map_or(GeTransformation::IDENTITY, |u| u.physical_model.location),
+                    _ => GeTransformation::IDENTITY,
+                };
+                (init, pose)
+            },
+            sim_world,
+        );
+        match init {
+            Initializer::AirAnimal => uca_air::air_animal_created(host, class, unit, sim_world),
+            Initializer::Fortress => ucx_transports::fortress_created(host, class, unit, sim_world),
+            Initializer::Gate => ucb_gate::gate_unit_created(
+                &mut OwnedGate(host.records.owner),
+                crate::units::unit_queries::UnitQueries { class, unit },
+                sim_world,
+            ),
+            Initializer::Helicopter => Lift::Aircraft.create(host, class, unit, pose, sim_world),
+            Initializer::HelicopterTransport => Lift::HelicopterTransport.create(host, class, unit, pose, sim_world),
+            Initializer::SpaceBuilding => ucb_gate::space_unit_created(
+                &mut OwnedGate(host.records.owner),
+                crate::units::unit_queries::UnitQueries { class, unit },
+                sim_world,
+            ),
+            Initializer::SpaceTransport => Lift::SpaceTransport.create(host, class, unit, pose, sim_world),
+            Initializer::Building => ucb_release::unit_created(host, class, unit, sim_world),
+            Initializer::Land => ucg_ground::land_created(host, class, unit, sim_world),
+            Initializer::Landable => uca_air::landable_created(host, class, unit, sim_world),
+            Initializer::Missile => ucs_shots::missile_created(host, class, unit, sim_world),
+            Initializer::Naval => ucg_ground::naval_created(host, class, unit, pose, sim_world),
+            Initializer::Projectile => ucs_shots::projectile_created(host, class, unit, sim_world),
+            Initializer::Transport => ucx_transports::transport_created(host, class, unit, sim_world),
+            Initializer::Base => uc_create::base_unit_created(host, class, unit, sim_world),
+        }
+    }
+
+    enum Site {
+        Tile([i32; 2]),
+        Matrix([[f32; 4]; 4]),
+    }
+    pub(crate) struct Created {
+        pub class: Option<UnitClassHandle>,
+        pub unit: u64,
+    }
+
+    enum Placement {
+        Centered(ee_base::math::types::Ge3DPoint),
+        Exact(Site),
+        Ground([f32; 2]),
+    }
+
+    struct UnitSpawn {
+        class: crate::units::rec::ClassRef,
+        creator: u64,
+        placement: Placement,
+        player: CreationPlayer,
+        found: i64,
+    }
+
+    enum Spawn<'a> {
+        Unit(UnitSpawn),
+        Death { class: Option<UnitClassHandle>, unit: u64 },
+        Drop { links: &'a crate::tech::calamity_record::EeCalamityLinks, index: i32 },
+    }
+
+    impl Spawn<'_> {
+        fn resolve(self, world: &crate::World) -> Option<(UnitSpawn, Option<DropSite>)> {
+            match self {
+                Self::Unit(spawn) => Some((spawn, None)),
+                Self::Death { class, unit } => {
+                    let source = crate::units::unit_queries::UnitQueries { class, unit }.resolve(world);
+                    let (death, owner, tile) = source.dispatch()?.immediate()?;
+                    let spawn = UnitSpawn {
+                        class: death.into(),
+                        creator: 0,
+                        placement: Placement::Exact(Site::Tile(tile)),
+                        player: CreationPlayer::Explicit(i64::from(owner)),
+                        found: 0,
+                    };
+                    Some((spawn, None))
+                }
+                Self::Drop { links, index } => {
+                    let drop = links.drop_site(world, index)?;
+                    let tile = [drop.at.x, drop.at.y].map(ee_base::math::um::floor);
+                    let spawn = UnitSpawn {
+                        class: drop.class,
+                        creator: drop.creator,
+                        placement: Placement::Exact(Site::Tile(tile)),
+                        player: CreationPlayer::Explicit(i64::from(drop.player)),
+                        found: 0,
+                    };
+                    Some((spawn, Some(drop)))
+                }
             }
         }
     }
 
-    fn slot_creation(id: crate::ids::ClassId) -> Option<(u64, Creation)> {
-        crate::units::rec::with_class_ref(crate::units::rec::ClassRef::Slot(id), |c, _| creation_for_class(c))
+    pub(in crate::units) fn create_death_class(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        // Read the dying unit's tile and Gaia slot with the linked class's
+        // placement rules. Creation scripts still run after the borrow.
+        let _ = spawn(owner, Spawn::Death { class, unit }, sim_world);
     }
 
-    /// Resolve the table slot and its inherited creation behavior together. Unit creation
-    /// may re-enter the class table and must start after the lookup releases the world.
-    pub(crate) fn create_from_slot(id: crate::ids::ClassId, tile: [i32; 2], player: i32) -> Option<i64> {
-        let (class, kind) = slot_creation(id)?;
-        Some(create_resolved(kind, class, 0, tile, player, false))
+    pub(crate) fn create_drop(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        links: &crate::tech::calamity_record::EeCalamityLinks,
+        index: i32,
+        sim_world: &mut crate::World,
+    ) -> Option<(Created, DropSite)> {
+        let (created, drop) = spawn(owner, Spawn::Drop { links, index }, sim_world)?;
+        Some((created, drop?))
     }
 
-    pub fn create_unit(class: u64, creator: u64, tile: [i32; 2], player: i32, foundation: bool) -> i64 {
-        create_resolved(creation(kinds(class)), class, creator, tile, player, foundation)
-    }
-
+    /// Resolve the placement and class in one session, then release the lookup before
+    /// creation can re-enter the table. A missing slot can be reported to the caller.
     fn create_resolved(
-        kind: Creation,
-        class: u64,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: crate::units::rec::ClassRef,
         creator: u64,
-        [x, y]: [i32; 2],
+        placement: Placement,
+        player: CreationPlayer,
+        found: i64,
+        sim_world: &mut crate::World,
+    ) -> Option<Created> {
+        let request = UnitSpawn { class, creator, placement, player, found };
+        spawn(owner, Spawn::Unit(request), sim_world).map(|(created, _)| created)
+    }
+
+    fn spawn(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        request: Spawn<'_>,
+        sim_world: &mut crate::World,
+    ) -> Option<(Created, Option<DropSite>)> {
+        use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
+        use ee_base::math::types::GeTransformation;
+
+        let h = &mut Game::for_owner(owner);
+        let (site, player, (class, kind, z), (creator, found, drop)) = h.map_records(
+            |world| {
+                let (UnitSpawn { class, creator, placement, player, found }, drop) = request.resolve(world)?;
+                let pending = (creator, found, drop);
+                let site = match placement {
+                    Placement::Exact(site) => site,
+                    Placement::Centered(at) => {
+                        let row = class.resolve(world)?;
+                        let (handle, kind) = creation_for_class(row);
+                        let site = Site::Matrix(centered_placement(at, row.fields.mTileSize).m);
+                        return Some((site, player.resolve(world, creator)?, (Some(handle), kind, 0.), pending));
+                    }
+                    Placement::Ground([x, y]) => {
+                        let map = crate::units::rec::MapSource::Order.select(world).expect("terrain map");
+                        let point = crate::terrain::ground::ground_point(
+                            &map.terrain,
+                            &ee_base::math::types::Ge3DPoint::new(x, y, 0.),
+                        );
+                        Site::Matrix(crate::units::uh_body::ground_transform([point.x, point.y, point.z]))
+                    }
+                };
+                let tile = match site {
+                    Site::Tile(xy) => Some(xy),
+                    Site::Matrix(_) => None,
+                };
+                let slot = player.resolve(world, creator)?;
+                Some((site, slot, creation_at(world, class, tile)?, pending))
+            },
+            sim_world,
+        )?;
+        let foundation = found != 0;
+        let unit = match site {
+            Site::Tile([x, y]) => match kind {
+                Creation::Mining => ucb_release::mining_create_unit(
+                    h,
+                    class,
+                    i64::from(x),
+                    i64::from(y),
+                    player,
+                    foundation,
+                    creator,
+                    sim_world,
+                ),
+                Creation::Naval => {
+                    ucg_sea::naval_citizen_create_unit(h, class, x, y, player, foundation, creator, sim_world)
+                }
+                Creation::Space => {
+                    let mut t = ee_base::math::types::GeTransformation::IDENTITY;
+                    t.m[0][3] = x as f32;
+                    t.m[1][3] = y as f32;
+                    ucb_release::space_create_unit(h, class, &mut t, player, foundation, creator, sim_world)
+                }
+                Creation::Building => ucb_release::create_unit(
+                    h,
+                    class,
+                    i64::from(x),
+                    i64::from(y),
+                    player,
+                    foundation,
+                    creator,
+                    sim_world,
+                ),
+                Creation::Submerged => ucg_sea::submerged_create_unit(
+                    h,
+                    class,
+                    [x as f32, y as f32, z],
+                    player,
+                    foundation,
+                    creator,
+                    sim_world,
+                ),
+                Creation::Base => uc_create::base_create_unit(
+                    h,
+                    class,
+                    i64::from(x),
+                    i64::from(y),
+                    player,
+                    foundation,
+                    creator,
+                    sim_world,
+                ),
+            },
+            Site::Matrix(m) => match kind {
+                Creation::Mining => {
+                    ucb_release::mining_create_unit_at(h, class, m, player, foundation, creator, sim_world)
+                }
+                Creation::Naval => {
+                    ucg_sea::naval_priest_create_unit_at(h, class, &m, player, foundation, creator, sim_world)
+                }
+                Creation::Space => ucb_release::space_create_unit(
+                    h,
+                    class,
+                    &mut GeTransformation { m },
+                    player,
+                    foundation,
+                    creator,
+                    sim_world,
+                ),
+                Creation::Building => ucb_release::create_unit_at(h, class, m, player, foundation, creator, sim_world),
+                Creation::Submerged => {
+                    ucg_sea::submerged_create_unit_at(h, class, &m, player, foundation, creator, sim_world)
+                }
+                Creation::Base => crate::units::uc_create::base_create_unit_at(
+                    h,
+                    class,
+                    m,
+                    player,
+                    found & 1 != 0,
+                    creator,
+                    sim_world,
+                ),
+            },
+        };
+        Some((Created { class, unit }, drop))
+    }
+
+    /// Resolve size and creation category from the same class row.
+    pub(crate) fn create_centered(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: i32,
+        at: ee_base::math::types::Ge3DPoint,
+        player: i32,
+        sim_world: &mut crate::World,
+    ) -> Option<Created> {
+        let class = crate::units::rec::ClassRef::at(usize::try_from(index).ok()?)?;
+        create_resolved(
+            owner,
+            class,
+            0,
+            Placement::Centered(at),
+            CreationPlayer::Explicit(i64::from(player)),
+            0,
+            sim_world,
+        )
+    }
+
+    pub(crate) fn create_for_gaia(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: i32,
+        caster: u64,
+        tile: [i32; 2],
+        sim_world: &mut crate::World,
+    ) -> Option<Created> {
+        let class = crate::units::rec::ClassRef::at(usize::try_from(index).ok()?)?;
+        create_resolved(owner, class, caster, Placement::Exact(Site::Tile(tile)), CreationPlayer::Gaia, 0, sim_world)
+    }
+
+    pub(crate) fn create_from_slot(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        id: crate::ids::ClassId,
+        tile: [i32; 2],
+        player: i32,
+        sim_world: &mut crate::World,
+    ) -> Option<i64> {
+        create_resolved(
+            owner,
+            crate::units::rec::ClassRef::Slot(id),
+            0,
+            Placement::Exact(Site::Tile(tile)),
+            CreationPlayer::Explicit(i64::from(player)),
+            0,
+            sim_world,
+        )
+        .map(|created| created.unit as i64)
+    }
+
+    pub fn create_unit(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<UnitClassHandle>,
+        creator: u64,
+        tile: [i32; 2],
         player: i32,
         foundation: bool,
+        sim_world: &mut crate::World,
     ) -> i64 {
-        use crate::units::{uc_body::game::Game, uc_create, ucb_release, ucg_sea};
-        let h = &mut Game::default();
-        let player = i64::from(player);
-        let unit = match kind {
-            Creation::Mining => {
-                ucb_release::mining_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
-            }
-            Creation::Naval => ucg_sea::naval_citizen_create_unit(h, class, x, y, player, foundation, creator),
-            Creation::Space => {
-                let mut t = ee_base::math::types::GeTransformation::IDENTITY;
-                t.m[0][3] = x as f32;
-                t.m[1][3] = y as f32;
-                ucb_release::space_create_unit(h, class, &mut t, player, foundation, creator)
-            }
-            Creation::Building => {
-                ucb_release::create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
-            }
-            Creation::Submerged => {
-                // Use the published terrain even during map generation.
-                let map = h.world_map();
-                let z = if map == 0 { 0. } else { crate::units::uu_host::ee_units_uu_host_mesh_z(map, x, y) };
-                ucg_sea::submerged_create_unit(h, class, [x as f32, y as f32, z], player, foundation, creator)
-            }
-            Creation::Base => {
-                uc_create::base_create_unit(h, class, i64::from(x), i64::from(y), player, foundation, creator)
-            }
-        };
-        unit as i64
+        create_resolved(
+            owner,
+            class.into(),
+            creator,
+            Placement::Exact(Site::Tile(tile)),
+            CreationPlayer::Explicit(i64::from(player)),
+            i64::from(foundation),
+            sim_world,
+        )
+        .expect("creation by handle")
+        .unit as i64
     }
 
-    pub fn ground_location(class: u64, point: &mut [f32; 3]) {
-        if let Some((category, ty, cruise)) = crate::units::rec::with_class(class, |c| {
-            let f = &c.unit_class().fields;
-            (f.mCategory, f.mUnitType, f.mCruiseAltitude)
-        }) {
-            project_ground(category, ty, cruise, point, crate::terrain::ground::mesh_z);
-        }
+    pub(in crate::units) fn create_wall(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<UnitClassHandle>,
+        player: u64,
+        tile: [i32; 2],
+        foundation: bool,
+        sim_world: &mut crate::World,
+    ) -> u64 {
+        create_resolved(
+            owner,
+            class.into(),
+            0,
+            Placement::Exact(Site::Tile(tile)),
+            CreationPlayer::Handle(player),
+            i64::from(foundation),
+            sim_world,
+        )
+        .expect("creation by handle")
+        .unit
     }
 
-    pub fn launch_projectile(class: u64, unit: u64, location: [f32; 3]) -> bool {
-        use crate::units::{uc_body::game::Game, ucs_shots};
-        let h = &mut Game::default();
-        let k = kinds(class);
-        if k & EE_CLASS_KIND_BOMB != 0 {
-            ucs_shots::bomb_launch(h, class, unit)
-        } else if k & EE_CLASS_KIND_MISSILE != 0 {
-            ucs_shots::missile_launch(h, class, unit)
-        } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
-            ucs_shots::projectile_launch(h, class, unit, location)
-        } else {
-            false
-        }
+    pub(in crate::units) fn produce_at(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        class: Option<UnitClassHandle>,
+        matrix: [[f32; 4]; 4],
+        sim_world: &mut crate::World,
+    ) -> u64 {
+        create_resolved(
+            owner,
+            class.into(),
+            unit,
+            Placement::Exact(Site::Matrix(matrix)),
+            CreationPlayer::Producer,
+            0,
+            sim_world,
+        )
+        .map_or(0, |created| created.unit)
     }
 
-    pub fn check_impact(class: u64, unit: u64, water: bool) -> bool {
-        use crate::units::{uc_body::game::Game, ucs_impact};
-        let h = &mut Game::default();
-        let k = kinds(class);
-        if k & EE_CLASS_KIND_TORPEDO != 0 {
-            !water && ucs_impact::torpedo_ground(h, class, unit)
-        } else if k & EE_CLASS_KIND_MISSILE != 0 {
-            if water {
-                ucs_impact::missile_water(h, class, unit)
-            } else {
-                ucs_impact::missile_ground(h, class, unit)
-            }
-        } else if k & EE_CLASS_KIND_PROJECTILE != 0 {
-            if water {
-                ucs_impact::projectile_water(h, class, unit)
-            } else {
-                ucs_impact::projectile_ground(h, class, unit)
-            }
-        } else {
-            false
-        }
+    pub(in crate::units) fn create_on_ground(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: crate::units::rec::ClassRef,
+        player: i32,
+        point: [f32; 2],
+        sim_world: &mut crate::World,
+    ) -> u64 {
+        create_resolved(
+            owner,
+            class,
+            0,
+            Placement::Ground(point),
+            CreationPlayer::Explicit(i64::from(player)),
+            0,
+            sim_world,
+        )
+        .expect("ground placement resolves missing classes as base units")
+        .unit
     }
 
-    /// Typed `CreateUnitAt` dispatch: passes `mat` by value instead of packing a raw matrix pointer into `b`.
     pub fn create_unit_at(
+        owner: &dyn crate::world::game_hooks::GameWorld,
         class: impl Into<crate::units::rec::ClassRef>,
         creator: u64,
         mat: Option<[[f32; 4]; 4]>,
         player: i64,
         found: i64,
+        sim_world: &mut crate::World,
     ) -> i64 {
-        use crate::units::uc_body::game::Game;
-        use crate::units::ucb_release;
-        use crate::units::ucg_sea;
-        use ee_base::math::types::GeTransformation;
-        let m = mat.unwrap_or(GeTransformation::IDENTITY.m);
-        let (class, kind) = match class.into() {
-            crate::units::rec::ClassRef::Handle(h) => (h, creation(kinds(h))),
-            crate::units::rec::ClassRef::Slot(id) => slot_creation(id).unwrap_or((0, Creation::Base)),
-        };
-        match kind {
-            Creation::Mining => {
-                ucb_release::mining_create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64
-            }
-            Creation::Naval => {
-                ucg_sea::naval_priest_create_unit_at(&mut Game::default(), class, &m, player, found != 0, creator)
-                    as i64
-            }
-            Creation::Space => ucb_release::space_create_unit(
-                &mut Game::default(),
-                class,
-                &mut GeTransformation { m },
-                player,
-                found != 0,
-                creator,
-            ) as i64,
-            Creation::Building => {
-                ucb_release::create_unit_at(&mut Game::default(), class, m, player, found != 0, creator) as i64
-            }
-            Creation::Submerged => {
-                ucg_sea::submerged_create_unit_at(&mut Game::default(), class, &m, player, found != 0, creator) as i64
-            }
-            Creation::Base => crate::units::uc_create::base_create_unit_at(
-                &mut crate::units::uc_body::game::Game::default(),
-                class,
-                mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m),
-                player,
-                found & 1 != 0,
-                creator,
-            ) as i64,
+        let site = Site::Matrix(mat.unwrap_or(ee_base::math::types::GeTransformation::IDENTITY.m));
+        create_resolved(
+            owner,
+            class.into(),
+            creator,
+            Placement::Exact(site),
+            CreationPlayer::Explicit(player),
+            found,
+            sim_world,
+        )
+        .expect("matrix placement resolves missing classes as base units")
+        .unit as i64
+    }
+    pub fn ground_location(world: &crate::World, class: Option<UnitClassHandle>, point: &mut [f32; 3]) {
+        if let Some(c) = crate::units::rec::ClassRef::Handle(class).resolve(world) {
+            let f = &c.fields;
+            project_ground(f.mCategory, f.mUnitType, f.mCruiseAltitude, point, |x, y| {
+                crate::units::rec::MapSource::Order.select(world).expect("terrain map").terrain.mesh_z(x, y)
+            });
         }
     }
 
-    /// Typed `LocationToTile` dispatch: passes `point` by value and writes `(x, y)` through typed references.
-    pub fn location_to_tile(class: u64, point: [f32; 3], x: &mut i32, y: &mut i32) {
-        use crate::units::{uc_body::game::Game, ucg_sea};
-        let out = ucg_sea::OutTile { x, y };
-        let h = &mut Game::default();
-        let k = kinds(class);
-        if k & (SURFACE_SHIPS | EE_CLASS_KIND_NAVAL_BUILDING) != 0 {
-            ucg_sea::location_to_tile_at(h, class, point, out, false);
-        } else if k & EE_CLASS_KIND_SPACE_BUILDING != 0 {
-            ucg_sea::location_to_tile_at(h, class, point, out, true);
-        } else if k & EE_CLASS_KIND_AMBIENT != 0 {
-            ucg_sea::ambient_location_to_tile(h, class, point, out);
-        } else if k & EE_CLASS_KIND_SUBMERGED_NAVAL != 0 {
-            ucg_sea::submerged_location_to_tile(h, class, point, out);
-        }
-    }
-
-    pub(crate) fn sound_params([class, unit, sound]: [u64; 3], outs: &mut SoundOuts<'_>) {
-        let h = &mut crate::units::uc_body::game::Game::default();
-        match sound_kind(kinds(class)) {
-            SoundKind::Air => crate::units::uc_host_fwd::air_sound(class, unit, sound, outs),
-            SoundKind::HelicopterPriest => uc_rest::helicopter_priest_sound(h, class, unit, sound, outs),
-            SoundKind::Moving => uc_rest::moving_sound(h, class, unit, sound, outs),
-            SoundKind::LandPriest => uc_rest::land_priest_sound(h, class, unit, sound, outs),
-            SoundKind::Base => uc_rest::base_sound(h, class, unit, sound, outs),
-        }
-    }
-
-    /// `GetSoundParameters(unit, sound, outs)` of `class`.
-    pub fn ee_units_uck_sound(
-        class: *mut c_void,
-        unit: *mut c_void,
-        sound: *mut c_void,
-        volume: &mut f32,
-        pan: &mut f32,
-        pitch: &mut f32,
-    ) {
-        let mut outs = SoundOuts { volume, pan, pitch };
-        sound_params([class as usize as u64, unit as usize as u64, sound as usize as u64], &mut outs);
-    }
+    pub use crate::units::ucs_impact::check_impact;
+    pub use crate::units::ucs_shots::launch_projectile;
 }
 
 #[cfg(test)]

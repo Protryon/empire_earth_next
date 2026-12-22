@@ -1,0 +1,51 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -615,4 +615,8 @@
+     local vacancies = 0
+     if food_short and gatherers > 0 and view.epoch >= 2 and not rm.uses_fishing then
++        if view.stock.food < 150 and view.stock.wood >= 300 and #rm.lists.wood >= 20
++                and #rm.lists.wood >= 2 * #rm.lists.food and not memory.t.deathmatch and view.epoch <= 13 then
++            rm.recover_until = view.time + 10000
++        end
+         vacancies = #R.farms(memory, true, 8)
+     end
+@@ -972,5 +976,7 @@
+                             if not R.tower_risk(memory, u, f) then
+                                 take()
+-                                R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
++                                if R.send_to_gather(memory, u.id, {id = f.id, kind = "food"}) and R.enemy_near(f.x,f.y) then
++                                    print(string.format("classic_lua food.return worker=%d id=%d pos=%d,%d",u.id,f.id,f.x,f.y))
++                                end
+                                 wanted = wanted - 1
+                             end
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -959,4 +959,21 @@
+ end
+
++-- Use actual weapon ranges to decide whether an unstaffed field near home is exposed.
++local function usable(memory, u)
++    if not M.enemy_near(u.x, u.y) then return true end
++    if not memory.rm or not memory.rm.recover_until or sStep.time >= memory.rm.recover_until
++            or not memory.town_x or memory.town_x < 0 or d2(memory.town_x, memory.town_y, u.x, u.y) > 18^2 then return false end
++    return M.memo("usable_" .. u.id, function()
++        if #ai.memory{enemy=true, buildings=true, armed=true, near={u.x, u.y, 15}, limit=1} > 0 then return false end
++        local ids = ai.seen{enemy=true, armed=true, near={u.x, u.y, 18}, limit=32}
++        if #ids >= 32 then return false end
++        for _, id in ipairs(ids) do
++            local e = M.unit(id)
++            if e and d2(e.x, e.y, u.x, u.y) <= math.max(8, 3 + (e.range or 0) / 100)^2 then return false end
++        end
++        return ai.reach(memory.town_x, memory.town_y, u.x, u.y)
++    end)
++end
++
+ -- Count only fields that workers can return to safely. Use this same
+ -- list to assign gatherers and builders when the raid has passed.
+@@ -971,5 +988,5 @@
+         if u ~= nil and u.built == built then
+             if (not built or M.gatherers(u.id) == 0) and not M.danger_at(memory, u.x, u.y)
+-                    and not M.enemy_near(u.x, u.y) then
++                    and usable(memory, u) then
+                 out[#out + 1] = u
+             end

@@ -1,0 +1,15 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -792,9 +792,10 @@
+     elseif class == C.farm or class == C.robotic_farm then
+         -- an unbuilt farm foundation of the granary
+-        local regular = view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch and not R.state(memory).uses_fishing
++        local recovery = memory.rm and memory.rm.recover_until
++        local scarce = recovery and view.time < recovery
+         for _, id in ipairs(ai.units{type = class}) do
+             local u = R.unit(id)
+             if u ~= nil and not u.built and u.hp == 1
+-                    and (not regular or R.field_status(memory, u) == "free") then
++                    and (not scarce or R.field_status(memory, u) == "free") then
+                 return u.x, u.y, id
+             end

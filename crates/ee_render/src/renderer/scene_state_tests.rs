@@ -27,14 +27,20 @@ fn the_computed_ambient_is_the_colour_times_the_intensity() {
 
 #[test]
 fn a_draw_takes_the_state_as_the_device_did() {
-    let mut s =
-        SceneState { lighting: 1, fog_state: 1, blending: (4, 5), z_buffer: 2, z_compare: 1, ..Default::default() };
+    let mut s = SceneState {
+        lighting: 1,
+        fog_state: 1,
+        blending: (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha),
+        z_buffer: ZBufferMode::TestOnly,
+        z_compare: CompareFunction::Less,
+        ..Default::default()
+    };
     s.set_ambient_color([0.5, 1.0, 0.0]);
     s.set_ambient_intensity(1.0);
     s.set_fog_color([1.0, 0.5, 0.0]);
     s.set_fog_range(10.0, 20.0);
     s.alpha_testing = 1;
-    s.alpha_compare = 5;
+    s.alpha_compare = CompareFunction::GreaterEqual;
     s.alpha_ref = 0.5;
     s.depth_range = (0.25, 0.75);
     let mut lights = SceneLights::default();
@@ -51,7 +57,7 @@ fn a_draw_takes_the_state_as_the_device_did() {
     assert!(!state.depth.write);
     assert_eq!(state.depth.range, (0.25, 0.75));
     assert_eq!(state.alpha_test, Some((Compare::GreaterEqual, 127.0)));
-    s.blending = (1, 1);
+    s.blending = (BlendFactor::One, BlendFactor::One);
     assert_eq!(s.model_state(&lights).blend, Blend::Add);
 }
 

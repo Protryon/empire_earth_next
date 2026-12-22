@@ -9,15 +9,12 @@
 //! The record is reached through its raw pointer field by field: the C++ reads it during the host calls (the region
 //! move), so no Rust reference to it lives across one.
 
+use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{aged_step, identity, EeGfxEffectRecord, EE_GFX_EFFECT_KIND_SCREEN_FLASH};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{
-    BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, COMPARE_LESS, COMPARE_LESS_EQUAL, ZBUFFER_TEST_AND_WRITE,
-    ZBUFFER_TEST_ONLY,
-};
 
 /// The splash's graphics scale when its eased size is zero.
 const SPLASH_MIN_SCALE: f32 = 0.00001;
@@ -49,11 +46,7 @@ pub(crate) fn aged<H: Effect3DHost>(
             t.m[1][3] = p.y;
             t.m[2][3] = p.z;
             r.transformation = t;
-            h.move_to(ee_base::math::types::Ge3DPoint {
-                x: r.transformation.x(),
-                y: r.transformation.y(),
-                z: r.transformation.z(),
-            });
+            h.move_to_transformation(r);
             0
         }
         EeGfxEffect3DOp::SetUp => {
@@ -64,17 +57,13 @@ pub(crate) fn aged<H: Effect3DHost>(
                 t.m[1][3] = p.y;
                 t.m[2][3] = p.z;
                 r.transformation = t;
-                h.move_to(ee_base::math::types::Ge3DPoint {
-                    x: r.transformation.x(),
-                    y: r.transformation.y(),
-                    z: r.transformation.z(),
-                });
+                h.move_to_transformation(r);
                 r.bounding_radius = g.size;
             }
             h.load_media()
         }
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 r.aged.draw_age = r.aged.age;
                 h.queue(4);
@@ -101,8 +90,8 @@ fn draw_splash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     let flatness = 1.0 - draw_age * draw_age;
     let model = h.model();
     x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
     let texture = h.texture();
@@ -133,11 +122,11 @@ fn draw_flash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
     let mut value = x.fog_factor(&location, fog);
     value *= 1.0 - draw_age * draw_age;
     x.set_ambient(EeGfxColor { red: value, green: value, blue: value });
-    x.set_blending(BLEND_ONE, BLEND_ONE);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
     x.set_shading_source(0);
     x.depth_range(0.0, 0.0);
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_zcompare(COMPARE_LESS);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_zcompare(CompareFunction::Less);
     x.model_color(model, EeGfxColor { red: 1.0, green: 1.0, blue: 1.0 });
     x.model_material_opacity(model, 1.0);
     camera.m[0][3] = location.x;
@@ -150,8 +139,8 @@ fn draw_flash<H: Effect3DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
     let result = x.model_draw(model, 1.0);
     x.set_fog(fog);
     x.depth_range(0.0, 1.0);
-    x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-    x.set_zcompare(COMPARE_LESS_EQUAL);
+    x.set_zbuffer(ZBufferMode::TestAndWrite);
+    x.set_zcompare(CompareFunction::LessEqual);
     result
 }
 

@@ -1,8 +1,9 @@
-"""db file <-> text: the fields the game reads as keys/columns, the containers as document structure.
+"""The text tables: the fields the game reads as keys/columns, compiled into the binary records the game loads. The
+second implementation of the game's compiler (crates/ee_data/src/content.rs): eedata.py cppgate compares the two.
 
 Text model (both containers, format 3): a record is a mapping key -> value. Keys: `row` (the row position: the
 row's runtime integer, its key; absent = the next free position above every listed row and the `rows` count),
-`id` (the row's identity: unique in the table, lowercase ASCII, ids.ID_RE; required), `label` (display text only,
+`id` (the row's identity: unique in the table, lowercase ASCII, ID_RE; required), `label` (display text only,
 the game never reads it), the lead strings, every field the game reads by its spec name, and the trailing list
 (`effects`, `parents`). Arrays are YAML flow sequences (trailing zero elements left out) or CSV columns name[i]
 (pairs: name[i][0], name[i][1]; trailing zero elements are empty cells where the table says trim_arrays); the
@@ -24,19 +25,14 @@ ids and resolves the references. A later mod layer feeds it merged entries inste
 import re
 
 import binfmt
-import ids as idsmod
 import scalars
 import techtree
 from binfmt import FormatError, Row, Table
 from scalars import ValueError_
-from textio import Scalar, Text, TextError, emit_csv, emit_yaml, parse_csv, parse_yaml
+from textio import Scalar, TextError, parse_csv, parse_yaml
 
+ID_RE = re.compile(r'^[a-z][a-z0-9_]*$')
 COLUMN = re.compile(r'^([^\[\]]+)((?:\[\d+\])*)$')
-
-
-def _zero_value(f, v):
-    """True when a decoded element is all zero bytes."""
-    return v == [0, 0] if f['type'] == 'pair_f32' else v == 0
 
 
 def _missing(v):
@@ -44,89 +40,6 @@ def _missing(v):
 
 
 # ---------------------------------------------------------------- record -> text values
-
-def _scalar_text(f, v):
-    t = f['type']
-    if t == 'f32':
-        return scalars.format_f32(v)
-    if t == 'pair_f32':
-        return [scalars.format_f32(x) for x in v]
-    return scalars.format_int(v)
-
-
-def _ref_text(v, ref, ids):
-    """An integer of a reference field -> the target row's id, or the integer when it names no row."""
-    if v in ref['none']:
-        return scalars.format_int(v)
-    if ref.get('never') and v == len(ids.get(ref['table'], {})):
-        return 'never'   # the target's count: no row (an epoch never reached)
-    i = ids.get(ref['table'], {}).get(v)
-    return i if i is not None else scalars.format_int(v)
-
-
-def record_items(tspec, fields, rec, yaml, ids, key, only=None):
-    """[(key, value)] of a record's exported fields; value: str (plain), Text (quoted) or list (flow).
-    only: the field names to write (dbworld: the values its row's readers use); the others are left out."""
-    out = []
-    refs = tspec.get('refs', {})
-    self_ = tspec.get('self')
-    flags = tspec.get('epoch_flags', [None])[0]
-    keyed = tspec.get('keyed_levels', [None])[0]
-    for f in binfmt.exported(fields):
-        t, n, name = f['type'], f['count'], f['name']
-        if (only is not None and name not in only) or name in (flags, keyed):   # epochs.yaml's lists; levels
-            continue
-        v = binfmt.field_value(f, rec)
-        ref = refs.get(name)
-        if self_ and name == self_[0] and key is not None and v == key + self_[1]:
-            continue
-        if t == 'str':
-            out.append((name, Text(scalars.decode_str(v[0][:n - 1]))))
-        elif n == 1:
-            out.append((name, _ref_text(v, ref, ids) if ref else _scalar_text(f, v)))
-        else:
-            if yaml:
-                while v and _zero_value(f, v[-1]):
-                    v = v[:-1]
-            out.append((name, [_ref_text(x, ref, ids) if ref else _scalar_text(f, x) for x in v]))
-    return out
-
-
-def lead_items(tspec, lead):
-    out = []
-    i = 0
-    for spec in tspec.get('lead', []):
-        if '|' in spec:
-            a, rest = spec.split('|')
-            b, n = rest[:-1].split('[')
-            n = int(n)
-            out.append((a, [Text(scalars.decode_str(lead[i + 2 * k])) for k in range(n)]))
-            out.append((b, [Text(scalars.decode_str(lead[i + 2 * k + 1])) for k in range(n)]))
-            i += 2 * n
-        elif '[' in spec:
-            a, n = spec[:-1].split('[')
-            out.append((a, [Text(scalars.decode_str(x)) for x in lead[i:i + int(n)]]))
-            i += int(n)
-        else:
-            out.append((spec, Text(scalars.decode_str(lead[i]))))
-            i += 1
-    return out
-
-
-def row_items(tspec, fields, r, yaml, ids, key, rid, pos=None, only=None):
-    items = []
-    if pos is not None:
-        items.append(('row', str(pos)))
-    items.append(('id', rid))
-    items += lead_items(tspec, r.lead)
-    items += record_items(tspec, fields, r.rec, yaml, ids, key, only)
-    if 'keyed_levels' in tspec:
-        items.append((tspec['keyed_levels'][1], _levels_text(tspec, fields, r.rec)))
-    if 'list' in tspec:
-        ref = tspec.get('refs', {}).get('@list')
-        items.append((tspec['list'][0], [_ref_text(x, ref, ids) if ref else str(x) for x in r.lst]))
-    return items
-
 
 # ---------------------------------------------------------------- text values -> record
 
@@ -227,21 +140,6 @@ def build_record(tspec, fields, base, g, content, key):
     except FormatError as e:
         raise TextError(f'{g.where}: {e}') from None
     return bytes(buf)
-
-
-def _levels_text(tspec, fields, rec):
-    """A level pair array -> [{attribute (or level), value, bonus}] of its non-zero levels (overlay.KEYED_LEVELS)."""
-    import rules
-    f = next(x for x in fields if x['name'] == tspec['keyed_levels'][0])
-    names = rules.attribute_ids()
-    out = []
-    for k, (v, b) in enumerate(binfmt.field_value(f, rec)):
-        if v == 0 and b == 0:
-            continue
-        m = {'attribute': names[k + 1]} if k + 1 in names else {'level': str(k + 1)}
-        m['value'], m['bonus'] = scalars.format_f32(v), scalars.format_f32(b)
-        out.append(m)
-    return out
 
 
 def _build_levels(tspec, f, buf, g, content):
@@ -380,48 +278,6 @@ def _row_names(spec, name):
     return {int(k): v for k, v in spec.get('row_names', {}).get(name, {}).items()}
 
 
-def _row_fields(tspec):
-    return {int(k): set(v) for k, v in tspec.get('row_fields', {}).items()}
-
-
-def parse_all(dbs, spec):
-    """{table: db file bytes} -> {table: Table} with the holes detected (and dbworld's unread rows left out)."""
-    out = {}
-    for name, data in dbs.items():
-        if spec['tables'][name].get('text_only'):
-            continue
-        t = binfmt.detect_holes(binfmt.parse(name, data, spec), spec)
-        names = _row_names(spec, name)
-        if names:   # rows without a name have no reader: left out (holes)
-            t.rows = [r if i in names else None for i, r in enumerate(t.rows)]
-        out[name] = t
-    return out
-
-
-def export_all(dbs, spec, ids=None):
-    """{table: db file bytes} -> {table: text bytes}. ids: {table: {key: id}} (default: generated, ids.py)."""
-    tabs = parse_all(dbs, spec)
-    ids = ids if ids is not None else idsmod.generate(tabs, spec)
-    out = {}
-    for name in dbs:
-        if name == 'dbtechtree':   # two texts: the techs and the epochs (with dbmusic's songs per epoch)
-            out['dbtechtree'], out['epochs'] = techtree.export_texts(tabs[name], spec, ids, _this(), tabs.get('dbmusic'))
-        elif name not in out:
-            out[name] = export_table(name, tabs[name], spec, ids)
-    return out
-
-
-def export_tree(dbs, spec):
-    """The whole text tree: every table's text (export_all) and the vanilla rules documents (rules.py, ids from the
-    same export) -> {name: text bytes}; text_ext(spec, name) gives each file's extension."""
-    import rules
-    tabs = parse_all(dbs, spec)
-    ids = idsmod.generate(tabs, spec)
-    out = export_all(dbs, spec, ids)
-    out.update(rules.export(ids, spec))
-    return out
-
-
 def text_ext(spec, name):
     """The extension of a text tree file: a table's (.csv / .yaml) or a rules document's (.yaml)."""
     t = spec['tables'].get(name)
@@ -436,69 +292,6 @@ def _this():
 def binary_tables(spec):
     """The tables that are db files (all but the text-only epochs, which compiles into dbtechtree)."""
     return sorted(n for n, t in spec['tables'].items() if not t.get('text_only'))
-
-
-def export_table(name, t, spec, ids):
-    """A parsed table -> text (UTF-8 bytes, LF)."""
-    tspec = spec['tables'][name]
-    st = spec['structs'][tspec['struct']]
-    fields = st['fields']
-    mine = ids.get(name, {})
-    only = _row_fields(tspec)
-    head = [('eedata', name), ('format', str(spec['format'])), ('rows', str(len(t.rows)))]
-    keyf = None if tspec['key'] == 'row' else next(f for f in fields if f['name'] == tspec['key'])
-
-    def rid(r, pos):
-        return mine[pos if keyf is None else binfmt.field_value(keyf, r.rec)]
-
-    if tspec['format'] == 'yaml':
-        doc = dict(head)
-        doc['records'] = [dict(row_items(tspec, fields, r, True, ids, i, rid(r, i), pos=i))
-                          for i, r in enumerate(t.rows) if r is not None]
-        banner = (f'# {name}: Empire Earth: The Art of Conquest db table (tools/eedata; record layout '
-                  f'{tspec["struct"]}, {st["size"]} bytes, in tools/eedata/specs.json)\n')
-        return (banner + emit_yaml(doc)).encode('utf-8')
-    trim = bool(tspec.get('trim_arrays'))
-    items = [row_items(tspec, fields, r, trim, ids, i, rid(r, i), pos=i, only=only.get(i))
-             for i, r in enumerate(t.rows) if r is not None]
-    return csv_text(tspec, fields, head, items)
-
-
-def csv_text(tspec, fields, head, items, lead_cols=()):
-    """A CSV table: the directives head [(name, value)] and the rows' items [[(key, value)]] (row_items) flattened
-    into the columns (csv_columns; the trailing list as wide as its longest). lead_cols: columns before row and id
-    (dbtechtree's epoch)."""
-    flat_rows = []
-    for row in items:
-        flat = {}
-        for k, v in row:
-            _flatten(k, v, flat)
-        flat_rows.append(flat)
-    width = 0
-    if 'list' in tspec:
-        width = max((len(v) for row in items for k, v in row if k == tspec['list'][0]), default=0)
-    cols = list(lead_cols) + csv_columns(tspec, fields, width)
-    return emit_csv(head, cols, [[fr.get(c, '') for c in cols] for fr in flat_rows]).encode('utf-8')
-
-
-def export(name, data, spec, dbs=None):
-    """One table's text; dbs: the other tables' db file bytes (a reference to a table not given stays an
-    integer: such a text is for reading, it does not import)."""
-    dbs = dict(dbs or {})
-    dbs[name] = data
-    tabs = parse_all(dbs, spec)
-    ids = idsmod.generate(tabs, spec)
-    if name == 'dbtechtree':
-        return techtree.export_texts(tabs[name], spec, ids, _this(), tabs.get('dbmusic'))[0]
-    return export_table(name, tabs[name], spec, ids)
-
-
-def _flatten(k, v, out):
-    if isinstance(v, list):
-        for i, x in enumerate(v):
-            _flatten(f'{k}[{i}]', x, out)
-    else:
-        out[k] = str(v)
 
 
 def csv_columns(tspec, fields, list_width=0):
@@ -614,7 +407,7 @@ class Content:
                 v = m.get('id')
                 if _missing(v) or isinstance(v, (list, dict)):
                     raise TextError(f'{where}: no id')
-                if not idsmod.ID_RE.match(v):
+                if not ID_RE.match(v):
                     raise TextError(f'{where}: id {v!r}: an id is a lowercase letter, then a-z, 0-9 or _')
                 if v in idx:
                     raise TextError(f'{where}: duplicate id {v!r} (also {where_of[v]})')
@@ -634,18 +427,21 @@ class Content:
         target = ref['table']
         if ref.get('never') and s == 'never':
             return len(self.index(target))
-        if idsmod.ID_RE.match(s):
+        first = 1 if ref.get('from_one') else 0
+        if first and s == 'none':
+            return 0
+        if ID_RE.match(s):
             idx = self.index(target)
             if s not in idx:
                 raise TextError(f'{where}: {field}: {s!r} is not an id of {target}')
-            v = idx[s]
+            v = idx[s] + first
             lo, hi = scalars.int_range(typ)
             if not lo <= v <= hi:
                 raise TextError(f'{where}: {field}: {s!r} is key {v}, out of range for {typ}')
             return v
         v = scalars.parse_int(s, typ)
         self.index(target)
-        if v not in ref['none'] and v in self.keysets[target]:
+        if v not in ref['none'] and v - first in self.keysets[target]:
             raise TextError(f'{where}: {field}: {s} names a row of {target}: write its id')
         return v
 
@@ -735,15 +531,3 @@ def _epoch_flags(name, tspec, fields, placed, content):
             rec[f['off'] + k] = 1
             rows[pos].rec = bytes(rec)
 
-
-def import_all(texts, spec, names=None):
-    """{table: text bytes} -> {table: db file bytes} (names: only these). Raises TextError at the first problem."""
-    c = Content(texts, spec)
-    return {n: c.build(n) for n in (names or sorted(texts)) if not spec['tables'][n].get('text_only')}
-
-
-def import_(name, text, spec, texts=None):
-    """One table's db file bytes; texts: the other tables' texts (references resolve against them)."""
-    all_ = dict(texts or {})
-    all_[name] = text
-    return Content(all_, spec).build(name)

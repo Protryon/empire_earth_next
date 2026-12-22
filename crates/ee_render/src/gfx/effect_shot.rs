@@ -6,20 +6,22 @@
 //! the hit at the end (7); a shell draws alpha blended in pass 5 as well. All on `EEE3DRust` like
 //! `effect_rising.rs`, the record reached through its raw pointer field by field as there.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2};
+use ee_sim::world::effect_store::tracer::{ProjectileFrame, ShotFlight, ShotStep};
 
 use crate::gfx::draw_list::DrawList;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
 use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// The tracers, the shells (a tracer with a pass-5 draw) and the pulse cannon ball.
-pub const EE_GFX_EFFECT_KIND_TRACERS: i32 = 0x21;
-pub const EE_GFX_EFFECT_KIND_SHELLS: i32 = 0x26;
-pub const EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL: i32 = 0x43;
+pub const EE_GFX_EFFECT_KIND_TRACERS: EffectKind = EffectKind(0x21);
+pub const EE_GFX_EFFECT_KIND_SHELLS: EffectKind = EffectKind(0x26);
+pub const EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL: EffectKind = EffectKind(0x43);
 
 /// `kErrorOK`.
 const OK: i32 = 0;
@@ -53,7 +55,7 @@ pub struct EeGfxEffectShot {
 }
 
 /// Whether `kind` is a shot.
-pub fn is_shot(kind: i32) -> bool {
+pub fn is_shot(kind: EffectKind) -> bool {
     matches!(kind, EE_GFX_EFFECT_KIND_TRACERS | EE_GFX_EFFECT_KIND_SHELLS | EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL)
 }
 
@@ -73,16 +75,17 @@ pub(crate) fn shot<H: Effect3DHost>(
     let ball = kind == EE_GFX_EFFECT_KIND_PULSE_CANNON_BALL;
     match op {
         EeGfxEffect3DOp::Create => {
-            // the C++ put the weapon point in the path's start and the end in the location (and a tracer's colour)
-            let (start, end) = (r.shot.path.start, r.shot.location);
-            let mut direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
-            {
-                let s = &mut r.shot;
-                s.location = Ge3DPoint::default();
-                s.position = 0.0;
-                s.draw_position = 0.0;
-                s.path.direction = direction;
+            // A shot's native save must use the simulation's exact line
+            // and flight speed. Only the visual pulse ball uses two points.
+            let start = r.shot.path.start;
+            if ball {
+                let end = r.shot.location;
+                r.shot.path.direction = GeVector { x: end.x - start.x, y: end.y - start.y, z: end.z - start.z };
             }
+            r.shot.location = Ge3DPoint::default();
+            r.shot.position = 0.0;
+            r.shot.draw_position = 0.0;
+            let mut direction = r.shot.path.direction;
             direction.normalize();
             let yaw = um_arctan2(-direction.x, direction.y);
             let mut pitch = um_arccos(-direction.z);
@@ -93,13 +96,12 @@ pub(crate) fn shot<H: Effect3DHost>(
             t.m[2][3] = start.z;
             t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, pitch, 0.0);
             r.transformation = t;
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             {
                 r.bounding_radius = g.size;
                 let s = &mut r.shot;
-                let duration = g.duration as f32 * 0.00001;
-                s.speed = duration / s.path.direction.magnitude();
                 if ball {
+                    s.speed = ShotFlight::launch(&s.path, g.duration).speed;
                     s.glow_scale = 0.1;
                     s.scale = 1.0;
                 }
@@ -108,7 +110,7 @@ pub(crate) fn shot<H: Effect3DHost>(
         }
         EeGfxEffect3DOp::SetUp => h.load_media(),
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result == 0 {
                 {
                     let t = r.transformation;
@@ -132,8 +134,8 @@ pub(crate) fn shot<H: Effect3DHost>(
             let scale = g.size;
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             if ball || !g.flag1 {
@@ -173,8 +175,8 @@ pub(crate) fn shot<H: Effect3DHost>(
             let (mut t, s) = (r.transformation, r.shot);
             let model = h.model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::Unit);
             let texture = h.texture();
@@ -190,33 +192,33 @@ pub(crate) fn shot<H: Effect3DHost>(
             result
         }
         EeGfxEffect3DOp::Step => {
-            let position = {
-                let s = &mut r.shot;
-                s.position += g.tick_time * s.speed;
-                s.position
+            let s = &mut r.shot;
+            let step = if let Some(ProjectileFrame::Shot(frame)) = g.projectile {
+                s.position = frame.position;
+                frame.project(&s.path)
+            } else {
+                // Pulse balls and direct operations outside manager traversal.
+                let mut flight = ShotFlight { position: s.position, speed: s.speed };
+                let step = flight.step(&s.path, g.tick_time, ball);
+                s.position = flight.position;
+                step
             };
-            if position <= 1.0 {
-                {
-                    let point = r.shot.path.point_at(position);
+            match step {
+                ShotStep::Travel(point) => {
                     r.transformation.m[0][3] = point.x;
                     r.transformation.m[1][3] = point.y;
                     r.transformation.m[2][3] = point.z;
+                    h.move_to_transformation(r);
+                    if ball {
+                        pulse(&mut r.shot);
+                    }
+                    0
                 }
-                h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
-                if ball {
-                    pulse(&mut r.shot);
-                }
-                0
-            } else if ball {
-                if position < 1.5 {
+                ShotStep::Expand => {
                     explode(&mut r.shot);
                     0
-                } else {
-                    7
                 }
-            } else {
-                h.shot_hit(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
-                7
+                ShotStep::Hit(_) | ShotStep::Finished => 7,
             }
         }
         _ => 0,

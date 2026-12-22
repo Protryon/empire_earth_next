@@ -57,20 +57,11 @@ impl FilePrims for Mock {
     }
 }
 impl TownHost for Mock {
-    fn counter(&self) -> i32 {
-        self.counter
-    }
-    fn players(&self) -> u32 {
-        self.towns.len() as u32
-    }
     fn occupied(&mut self, p: u32) -> Vec<usize> {
         self.towns[p as usize].iter().enumerate().filter_map(|(i, t)| t.as_ref().map(|_| i)).collect()
     }
     fn snapshot(&mut self, p: u32, t: usize) -> SavedTown {
         self.towns[p as usize][t].clone().unwrap()
-    }
-    fn area(&mut self, p: u32, t: usize) -> Vec<u8> {
-        self.towns[p as usize][t].as_ref().unwrap().area.clone()
     }
     fn stage(&mut self, _: u32, saved: &SavedTown) -> bool {
         if Some(saved.id) == self.unreadable_id {
@@ -103,6 +94,12 @@ impl TownHost for Mock {
         self.log.push(text.into());
     }
 }
+fn save(host: &mut Mock) -> i32 {
+    let players = host.towns.iter().map(|slots| slots.iter().flatten().cloned().collect()).collect();
+    let counter = host.counter;
+    write(host, counter, players)
+}
+
 fn town(id: i32, hull: &[(i32, i32)], area: &[u8]) -> SavedTown {
     SavedTown {
         id,
@@ -134,9 +131,13 @@ fn a_save_loads_back_as_pending_towns() {
     let (result, pending) = load(&mut r, true);
     assert_eq!(result, OK);
     let mut arena = crate::World::new();
-    arena.pending_towns = pending.map(std::sync::Arc::new);
+    pending.unwrap().install(&mut arena);
     let pending = arena.pending_towns.clone().unwrap();
-    clear_pending(&mut arena);
+    let other = crate::World::new();
+    assert!(other.fixups.is_empty(), "towns leaked to another game");
+    assert!(!arena.fixups.is_empty());
+    crate::world::game_hooks::LoadQueue::run(&mut arena);
+    assert!(arena.fixups.is_empty());
     assert!(arena.pending_towns.is_none());
     assert_eq!(pending.counter, 41);
     assert!(!pending.players.contains_key(&0), "a player without towns has no entry");
@@ -229,9 +230,87 @@ fn only_applying_to_a_live_player_restores_the_saved_town_sequence() {
     let applied = prepare(&mut w, p, true).unwrap();
     assert_eq!(w.area_ids.town, 12);
     assert_eq!(w.area_ids.herd, 17);
-    clear_pending(&mut w);
+    w.pending_towns = None;
     assert_eq!(applied.towns.unwrap().counter, 12);
     w.pending_towns = Some(std::sync::Arc::new(PendingTowns { counter: -1, ..Default::default() }));
     assert!(prepare(&mut w, p, true).is_some());
     assert_eq!(w.area_ids.town, 12);
+}
+
+#[test]
+fn aborting_a_restore_drops_its_towns_before_the_next_game() {
+    let mut world = crate::World::new();
+    PendingTowns::default().install(&mut world);
+    let saved = std::sync::Arc::downgrade(world.pending_towns.as_ref().unwrap());
+    world.fixups.discard();
+    assert!(world.fixups.is_empty());
+    world.clear();
+    assert!(saved.upgrade().is_none());
+}
+
+#[test]
+fn borrowed_archive_skips_empty_slots_and_stages_areas_before_registration() {
+    use crate::astar::cm::EeAStarCmRecord;
+    use crate::units::player_lists::PlayerList;
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+
+    let mut header = Box::new(FakeWorld::default());
+    let manager = EeAStarCmRecord::new();
+    let mut world = crate::World::new();
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.rts.mPlayerID = 1;
+    owner.lists = Some(Box::default());
+    let player = world.register_unplaced_player(owner);
+    let (_, town) = world.towns_mut().alloc_town(player);
+    let record = world.towns_mut().get_mut(town).unwrap();
+    record.area.area.area_type = 5;
+    record.town.mTownID = 42;
+    record.town.mContinent = 7;
+    record.town.mNumWonders = 3;
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
+    header.rts.mNumPlayers = 2;
+    header.rts.mPlayers[1] = player as usize;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.area_ids.town = 95;
+
+    let TownArchive { counter, players } = TownArchive::capture(&world);
+    world.area_ids.town = 96;
+    assert_eq!(counter, 95);
+    assert!(players[0].is_empty());
+    assert_eq!(players[1].len(), 1);
+    assert_eq!(players[1][0].id, 42);
+    assert_eq!(players[1][0].area, crate::astar::cm_io::area_bytes(&world, town));
+    let mut file = Mock::default();
+    assert_eq!(write(&mut file, counter, players), OK);
+    let (result, pending) = load(&mut file, true);
+    assert_eq!(result, OK);
+    let mut pending = pending.unwrap();
+    let mut corrupt = pending.players[&1][0].clone();
+    corrupt.id = 43;
+    corrupt.area.push(0);
+    pending.players.get_mut(&1).unwrap().push(corrupt);
+    world.player_by_handle_mut(player).unwrap().lists.as_mut().unwrap()[PlayerList::Towns].clear();
+    world.area_ids.town = 2;
+    world.pending_towns = Some(std::sync::Arc::new(pending.clone()));
+    let (made, diagnostic) = repair_in(&mut world, player, false);
+    assert!(!made);
+    assert!(diagnostic.unwrap().contains("43"));
+    assert!(world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Towns].is_empty());
+    assert_eq!(world.area_ids.town, 2);
+
+    pending.players.get_mut(&1).unwrap().pop();
+    world.pending_towns = Some(std::sync::Arc::new(pending));
+    world.continent_record = Some(std::sync::Arc::new(manager));
+    assert_eq!(repair_in(&mut world, player, false), (true, None));
+    let manager = world.continent_record.take().unwrap();
+    let list = &world.player_by_handle(player).unwrap().lists.as_ref().unwrap()[PlayerList::Towns];
+    assert_eq!(list.len(), 1);
+    let restored = list[0];
+    let record = world.towns().get(restored).unwrap();
+    assert_eq!(manager.tables().area(record.area.area.serial), restored);
+    assert_eq!((record.town.mTownID, record.town.mContinent, record.town.mNumWonders), (42, 7, 3));
+    world.towns_mut().get_mut(restored).unwrap().town.mTownID = 11;
+    assert_eq!(repair_in(&mut world, player, true), (true, None));
+    assert_eq!(world.towns().get(restored).unwrap().town.mTownID, 42);
+    assert_eq!(world.area_ids.town, 95);
 }

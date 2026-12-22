@@ -3,7 +3,7 @@
 //! badges and Time Line series checkboxes, proportional stat bars with gold-star leaders, Next Graph cycling,
 //! and the Exit button (`EE_SCREENS_PGS_EXIT`).
 //!
-//! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `screens::post_game::dispatch_model`
+//! All tab switches, checkbox toggles, Next Graph presses, and Exit dispatch through `menu::post_game::dispatch_model`
 //! over `PostGameHost`, keeping preferences (`mLastOpenPostGameStatsPage`), campaign progression, and stats reports
 //! identical to the toolkit form.
 
@@ -14,13 +14,13 @@ use iced_core::{mouse, renderer, Background, Border, Color, ContentFit, Length, 
 use iced_widget::{container, image, Space, Stack};
 
 use super::theme::{self, ControlSkins, BEVEL_DARK, BEVEL_LIGHT, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::menus::EE_SCREENS_TEXT_STRING;
-use crate::screens::post_game::{
-    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, EE_SCREENS_GAME_PGS_PAGE,
-    EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT, EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB,
-    EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME, TIMELINE_GRAPH_IDS,
+use crate::menu::menus::EE_SCREENS_TEXT_STRING;
+use crate::menu::post_game::{
+    EeScreensPgsHistory, EeScreensPgsRecord, HistoryGraphs, PostGameHost, EE_SCREENS_PGS_CHECKED, EE_SCREENS_PGS_EXIT,
+    EE_SCREENS_PGS_NEXT_GRAPH, EE_SCREENS_PGS_TAB, EE_SCREENS_PGS_UNCHECKED, EE_SCREENS_TEXT_PGS_NAME,
+    TIMELINE_GRAPH_IDS,
 };
 
 /// The help banner's delay (`dbuiforms.csv` post_game_summary_screen: `mHelpTextTimeDelay` 800).
@@ -56,7 +56,7 @@ const PLAYER_CHECKBOX_KEYS: [&str; MAX_PLAYERS] = [
     "player_16",
 ];
 
-/// String IDs (`dbuicontrols.csv` & `screens::post_game`).
+/// String IDs (`dbuicontrols.csv` & `menu::post_game`).
 const IDS_POST_GAME_STATISTICS: u32 = 31232;
 const IDS_SPACED_DASH: u32 = 31282;
 const IDS_EXIT: u32 = 31236;
@@ -75,7 +75,7 @@ const GRAPH_BG_COLOR: Color = Color::from_rgba8(100, 100, 20, 0.5);
 const GRAPH_GRID_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.25);
 const BAR_OPACITY: f32 = 0.38;
 const EPOCH_BAR_OPACITY_ODD: f32 = 0.19;
-/// Active post-game summary tab (1-based page indices 1..=7 match `screens::post_game`).
+/// Active post-game summary tab (1-based page indices 1..=7 match `menu::post_game`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
@@ -206,7 +206,7 @@ pub struct PlayerStats {
     pub team: u32,
     pub result: i32,
     /// Summary scores: `[military, economy, epoch, society]`.
-    pub summary: [u32; 4],
+    pub summary: [i32; 4],
     /// Military: `[units_killed, units_lost, buildings_razed, buildings_lost, conversions, largest_army]`.
     pub military: [u32; 6],
     /// Economy: `[food, wood, gold, stone, iron, total_collected, total_spent]`.
@@ -225,7 +225,7 @@ pub struct PlayerStats {
 
 impl PlayerStats {
     /// Computes all tab statistics from a raw `EeScreensPgsRecord` and `EeScreensPgsHistory`, matching
-    /// `screens::post_game::build_graphs` and `open`.
+    /// `menu::post_game::build_graphs` and `open`.
     pub fn from_record(name: String, rec: &EeScreensPgsRecord, history: &EeScreensPgsHistory) -> Self {
         let v = rec.values;
         let seconds = (rec.end_time as f32 * 0.001).max(0.001);
@@ -290,8 +290,25 @@ pub struct Texts {
     pub players: Vec<PlayerStats>,
 }
 
-fn read_str(host: &mut impl PostGameHost, id: u32) -> String {
-    host.text(EE_SCREENS_TEXT_STRING, id).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default()
+fn read_str(host: &mut impl PostGameHost, id: u32, sim_world: &mut ee_sim::World) -> String {
+    host.text(EE_SCREENS_TEXT_STRING, id, sim_world)
+        .map(|b| String::from_utf8_lossy(&b).into_owned())
+        .unwrap_or_default()
+}
+
+#[derive(Clone, Copy)]
+struct BarColumnRange {
+    min: i64,
+    max: i64,
+    prefer_low: bool,
+}
+
+impl BarColumnRange {
+    fn metrics(self, val: i64) -> (f32, bool) {
+        let frac = if self.max > 0 && val > 0 { (val as f32 / self.max as f32).clamp(0.0, 1.0) } else { 0.0 };
+        let is_best = if self.prefer_low { val == self.min } else { val == self.max && val > 0 };
+        (frac, is_best)
+    }
 }
 
 fn format_epoch_time(ms: u32) -> String {
@@ -310,33 +327,33 @@ fn format_graph_time(ms: f32) -> String {
 
 impl Texts {
     /// Reads all localized strings, victory/defeat result, initial tab, and player records from `host`.
-    pub fn read(host: &mut impl PostGameHost) -> Texts {
-        let history = host.history();
+    pub fn read(host: &mut impl PostGameHost, sim_world: &mut ee_sim::World) -> Texts {
+        let history = host.history(sim_world);
         let current_result =
             if history.current_record >= 0 { host.record(history.current_record as u32).result } else { 0 };
         let victory = current_result == 1;
-        let page = host.call(EE_SCREENS_GAME_PGS_PAGE, 0, 0, 0, 0);
+        let page = host.page(sim_world);
         let initial_tab = Tab::from_page(history.summary_page(page));
 
-        let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS);
-        let spaced_dash = read_str(host, IDS_SPACED_DASH);
-        let exit_label = read_str(host, IDS_EXIT);
-        let next_graph_label = read_str(host, IDS_NEXT_GRAPH);
-        let checkbox_help = read_str(host, IDS_CHECKBOX_HELP);
-        let over_time = read_str(host, IDS_OVER_TIME);
-        let game_time_axis = read_str(host, IDS_GAME_TIME_AXIS);
-        let na_label = read_str(host, IDS_NA);
+        let main_title_prefix = read_str(host, IDS_POST_GAME_STATISTICS, sim_world);
+        let spaced_dash = read_str(host, IDS_SPACED_DASH, sim_world);
+        let exit_label = read_str(host, IDS_EXIT, sim_world);
+        let next_graph_label = read_str(host, IDS_NEXT_GRAPH, sim_world);
+        let checkbox_help = read_str(host, IDS_CHECKBOX_HELP, sim_world);
+        let over_time = read_str(host, IDS_OVER_TIME, sim_world);
+        let game_time_axis = read_str(host, IDS_GAME_TIME_AXIS, sim_world);
+        let na_label = read_str(host, IDS_NA, sim_world);
 
-        let tab_labels = std::array::from_fn(|i| read_str(host, TABS[i].label_id));
-        let tab_helps = std::array::from_fn(|i| read_str(host, TABS[i].help_id));
-        let summary_cols = std::array::from_fn(|i| read_str(host, SUMMARY_COL_IDS[i]));
-        let military_cols = std::array::from_fn(|i| read_str(host, MILITARY_COL_IDS[i]));
-        let economy_cols = std::array::from_fn(|i| read_str(host, ECONOMY_COL_IDS[i]));
-        let society_cols = std::array::from_fn(|i| read_str(host, SOCIETY_COL_IDS[i]));
-        let misc_cols = std::array::from_fn(|i| read_str(host, MISC_COL_IDS[i]));
+        let tab_labels = std::array::from_fn(|i| read_str(host, TABS[i].label_id, sim_world));
+        let tab_helps = std::array::from_fn(|i| read_str(host, TABS[i].help_id, sim_world));
+        let summary_cols = std::array::from_fn(|i| read_str(host, SUMMARY_COL_IDS[i], sim_world));
+        let military_cols = std::array::from_fn(|i| read_str(host, MILITARY_COL_IDS[i], sim_world));
+        let economy_cols = std::array::from_fn(|i| read_str(host, ECONOMY_COL_IDS[i], sim_world));
+        let society_cols = std::array::from_fn(|i| read_str(host, SOCIETY_COL_IDS[i], sim_world));
+        let misc_cols = std::array::from_fn(|i| read_str(host, MISC_COL_IDS[i], sim_world));
 
         let count = history.records.saturating_sub(1).min(MAX_PLAYERS as u32);
-        let mut first_epoch = 15u32;
+        let mut first_epoch = u32::MAX;
         let mut last_epoch = 0u32;
         let mut players = Vec::with_capacity(count as usize);
         for i in 1..=count {
@@ -350,7 +367,7 @@ impl Texts {
                 first_epoch = start_ep;
             }
             let name = host
-                .text(EE_SCREENS_TEXT_PGS_NAME, i)
+                .text(EE_SCREENS_TEXT_PGS_NAME, i, sim_world)
                 .map(|b| String::from_utf8_lossy(&b).into_owned())
                 .unwrap_or_default();
             players.push(PlayerStats::from_record(name, &rec, &history));
@@ -360,8 +377,13 @@ impl Texts {
             last_epoch = 0;
         }
         let epoch_count = (last_epoch - first_epoch + 1).min(15);
-        let epoch_labels: Vec<String> =
-            (0..epoch_count).map(|i| read_str(host, IDS_EPOCH_FIRST + first_epoch + i)).collect();
+        let epoch_labels: Vec<String> = (first_epoch..first_epoch + epoch_count)
+            .map(|place| match place {
+                // the strings hold fifteen numerals
+                0..15 => read_str(host, IDS_EPOCH_FIRST + place, sim_world),
+                _ => (place + 1).to_string(),
+            })
+            .collect();
 
         let graphs = HistoryGraphs::read(host, count);
         for (player, pts) in players.iter_mut().zip(graphs.epochs) {
@@ -377,7 +399,7 @@ impl Texts {
             .into_iter()
             .zip(graphs.timeline)
             .map(|(gid, series)| {
-                let name = read_str(host, IDS_STAT_SERIES_FIRST + gid);
+                let name = read_str(host, IDS_STAT_SERIES_FIRST + gid, sim_world);
                 let title = if over_time.is_empty() { name } else { format!("{name} {over_time}") };
                 TimelineGraph { title, series }
             })
@@ -460,6 +482,8 @@ pub struct PostGameScreen {
     help: Option<String>,
     /// the pointer's rest (the help banner's delay)
     pointer_rest: std::time::Duration,
+    /// where the help banner shows (the pointer when it matured)
+    help_at: theme::HelpAnchor,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
 }
@@ -766,12 +790,11 @@ pub(crate) fn player_checkbox_rect(i: usize, size: Size) -> Rectangle {
 }
 
 impl PostGameScreen {
-    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
-    /// depends on it.
-    /// How long the game's pointer has rested (the runtime's, each frame): the help banner waits for
-    /// [`HELP_DELAY`].
-    pub fn set_pointer_rest(&mut self, rested: std::time::Duration) {
+    /// How long the game's pointer has rested and where it is (the runtime's, each frame): the help banner waits
+    /// for [`HELP_DELAY`] and shows at the pointer of that frame ([`theme::HelpAnchor`]).
+    pub fn set_pointer_rest(&mut self, rested: std::time::Duration, pointer: iced_core::Point) {
         self.pointer_rest = rested;
+        self.help_at.frame(HELP_DELAY.shown(self.help_key(), rested), pointer);
     }
 
     /// The hovered control whose help waits (the runtime's help delay): its help text names it.
@@ -784,6 +807,8 @@ impl PostGameScreen {
         })
     }
 
+    /// The scale the screen is drawn at (the frame's physical pixels per logical one): its text's drop shadow
+    /// depends on it.
     pub fn set_render_scale(&mut self, scale: f32) {
         self.fonts.set_render_scale(scale);
     }
@@ -803,6 +828,7 @@ impl PostGameScreen {
             graph_index: 0,
             help: None,
             pointer_rest: std::time::Duration::ZERO,
+            help_at: theme::HelpAnchor::default(),
             fonts: FontCache::default(),
         }
     }
@@ -826,7 +852,7 @@ impl PostGameScreen {
         self.graph_index
     }
 
-    /// Processes a widget message; returns the `screens::post_game` event code to dispatch on the UI thread.
+    /// Processes a widget message; returns the `menu::post_game` event code to dispatch on the UI thread.
     pub fn update(&mut self, message: Message) -> Option<u32> {
         match message {
             Message::SelectTab(Tab::Economy) if self.texts.is_scenario => None,
@@ -872,7 +898,7 @@ impl PostGameScreen {
         (header_controls, first_value): (&[u32], u32),
         col_bounds: &[(f32, f32)],
         bar_bounds: &[(f32, f32)],
-        values: &[Vec<u32>],
+        values: &[Vec<i64>],
         low_is_best: &[bool],
         suffix: &[&str],
     ) {
@@ -892,6 +918,7 @@ impl PostGameScreen {
             let max_val = (0..player_count).map(|p| values[p][c]).max().unwrap_or(0);
             let min_val = (0..player_count).map(|p| values[p][c]).min().unwrap_or(0);
             let prefer_low = low_is_best.get(c).copied().unwrap_or(false);
+            let range = BarColumnRange { min: min_val, max: max_val, prefer_low };
             let unit = suffix.get(c).copied().unwrap_or("");
             let (bx0, bx1) = bar_bounds.get(c).copied().unwrap_or((x0 + 0.0078, x1 - 0.0078));
 
@@ -899,9 +926,8 @@ impl PostGameScreen {
                 let val = values[p][c];
                 let (top, bottom) = player_row_y(p);
                 let br = theme::scale_frac_rect([bx0, top, bx1, bottom], size);
-                let frac = if max_val > 0 { (val as f32 / max_val as f32).clamp(0.0, 1.0) } else { 0.0 };
+                let (frac, is_best) = range.metrics(val);
                 let bar_color = Color::from_rgba(player.colour[0], player.colour[1], player.colour[2], BAR_OPACITY);
-                let is_best = if prefer_low { val == min_val } else { val == max_val && val > 0 };
 
                 // Bar background + proportional fill inside 1px sunken bevel (`UIBar`)
                 let bar_box = BevelBox {
@@ -911,7 +937,7 @@ impl PostGameScreen {
                 };
                 layers.push(theme::place(bar_box, br.x, br.y, Length::Fixed(br.width), Length::Fixed(br.height)));
 
-                // Gold star icon on the left of winning bars (`screens::post_game`: square `br.height x br.height`)
+                // Gold star icon on the left of winning bars (`menu::post_game`: square `br.height x br.height`)
                 if is_best {
                     let star_size = br.height;
                     let star = image(self.assets.gold_star.clone())
@@ -929,7 +955,7 @@ impl PostGameScreen {
         }
     }
 
-    /// Draws the Epoch tab's columns (`screens::post_game::show_epochs`): Roman numeral headers spread evenly across
+    /// Draws the Epoch tab's columns (`menu::post_game::show_epochs`): Roman numeral headers spread evenly across
     /// `250..945` (1024-design), full-width player-coloured bars, and `H:MM:SS` / `N/A` labels.
     fn push_epoch_columns<'a, R: UiRenderer + 'static>(&self, layers: &mut Vec<Element<'a, Message, R>>, size: Size) {
         let player_count = self.texts.players.len().min(MAX_PLAYERS);
@@ -1281,7 +1307,8 @@ impl PostGameScreen {
             ));
             let label = self.texts.tab_labels[idx].clone();
             let help = self.texts.tab_helps[idx].clone();
-            let placed_tab = tk.toggle(&label, r, self.font(CTL_TAB_FIRST + idx as u32), 1.0, true, Color::WHITE);
+            let placed_tab =
+                tk.toggle(&label, r, self.font(CTL_TAB_FIRST + idx as u32), 1.0, ToggleBox::Scaled, Color::WHITE);
             let toggle = SkinnedToggle::new(tab_skin.clone(), def.key, label, selected)
                 .placed_label(placed_tab)
                 .on_press(Message::SelectTab(def.tab))
@@ -1298,7 +1325,8 @@ impl PostGameScreen {
                 let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
                 let bars =
                     [(0.2521994, 0.4056696), (0.42130986, 0.57478005), (0.5904203, 0.7438905), (0.7595308, 0.913001)];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.summary.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.summary.iter().map(|&v| i64::from(v)).collect()).collect();
                 self.push_stat_columns(
                     &mut layers,
                     size,
@@ -1331,7 +1359,8 @@ impl PostGameScreen {
                     (0.70087975, 0.799609),
                     (0.81329423, 0.9120235),
                 ];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.military.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.military.iter().map(|&v| i64::from(v)).collect()).collect();
                 let low_best = [false, true, false, true, false, false];
                 self.push_stat_columns(
                     &mut layers,
@@ -1364,7 +1393,8 @@ impl PostGameScreen {
                     (0.7673509, 0.8621701),
                     (0.87194526, 0.9667644),
                 ];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.economy.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.economy.iter().map(|&v| i64::from(v)).collect()).collect();
                 self.push_stat_columns(
                     &mut layers,
                     size,
@@ -1397,7 +1427,8 @@ impl PostGameScreen {
                     (0.70087975, 0.799609),
                     (0.81329423, 0.9120235),
                 ];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.society.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.society.iter().map(|&v| i64::from(v)).collect()).collect();
                 self.push_stat_columns(
                     &mut layers,
                     size,
@@ -1414,7 +1445,8 @@ impl PostGameScreen {
                 let cols = [(0.2444, 0.4135), (0.4135, 0.5826), (0.5826, 0.7517), (0.7517, 0.9208)];
                 let bars =
                     [(0.2521994, 0.4056696), (0.42130986, 0.57478005), (0.5904203, 0.7438905), (0.7595308, 0.913001)];
-                let vals: Vec<Vec<u32>> = self.texts.players.iter().map(|p| p.misc.to_vec()).collect();
+                let vals: Vec<Vec<i64>> =
+                    self.texts.players.iter().map(|p| p.misc.iter().map(|&v| i64::from(v)).collect()).collect();
                 self.push_stat_columns(
                     &mut layers,
                     size,
@@ -1429,15 +1461,11 @@ impl PostGameScreen {
             }
         }
 
-        // Hover tooltip banner
+        // The hovered control's tool tip at the pointer (the form's mUseToolTips)
         if let Some(help) = HELP_DELAY.shown(self.help.as_deref(), self.pointer_rest).filter(|h| !h.is_empty()) {
-            layers.push(theme::place(
-                theme::help_banner(help, sx, sy),
-                0.0,
-                750.0 * sy,
-                Length::Shrink,
-                Length::Shrink,
-            ));
+            if let Some(at) = self.help_at.at(self.help_key()) {
+                layers.push(theme::help_popup(help, sx, sy, at));
+            }
         }
 
         Stack::with_children(layers).width(Length::Fill).height(Length::Fill).into()

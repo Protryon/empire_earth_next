@@ -1,14 +1,18 @@
 //! Citizen research, priest conversion decisions, and unit step timers.
-//! The live simulation reads owned records and releases borrows before
-//! queuing effects or commands. Formula captures include the inputs used.
+//! Effects are queued under the world borrow. Sound playback, player warnings
+//! and commands run after release. Captures include the formula inputs used.
 
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::combat::captured::FormulaTrace;
 use crate::combat::decide::{can_convert as decide_can_convert, EeCombatCanConvertIn, EeCombatCanConvertOut};
 use crate::combat::EeCombatConversionIn;
+use crate::ids::{GoalId, UnitClassHandle};
+use crate::units::cu_life::{PulseSample, PulseTint};
+use crate::units::rec::UnitRef;
 use crate::units::uc_body::*;
-use crate::units::uc_create::*;
+use crate::units::unit_queries::UnitQueries;
 
 const GOAL_ATTACK_UNIT: i64 = 2;
 const GOAL_LOAD_TRANSPORT: i64 = 7;
@@ -17,16 +21,12 @@ const ACTION_IDLE: u32 = 5000;
 const ACTION_REPAIR_BUILDING: u32 = 4002;
 const ACTION_GATHER_RESOURCE: u32 = 4004;
 const TECH_NONE: i64 = 100000;
-#[cfg(not(test))]
 const CATEGORY_BUILDING_PRIEST: i64 = 0x1e;
 #[cfg(not(test))]
 const CATEGORY_LAND_PRIEST: i64 = 0xd;
+const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
 #[cfg(not(test))]
-const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
-#[cfg(not(test))]
-const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
-#[cfg(not(test))]
-const TECH_EPOCH_COPPER: i64 = 2;
+const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
 /// the temple's swirl and smoke effects (`kGraphicEffectPriestTowerSwirlEffect`, `...SmokeGenerator`)
 const PRIEST_TOWER_EFFECTS: [u32; 2] = [0xd9, 0xda];
 /// the step notes' kinds (`kUnitStep*`, ee/EEUnitStore.h)
@@ -41,7 +41,7 @@ pub(super) fn queued_kind(world: &crate::World, unit: &crate::world::Unit, index
     let Some(&goal) = unit.owned_goal_queue(0).and_then(|q| q.goals.get(index)) else {
         return 0;
     };
-    crate::units::goal_obj::goal_kind_at_in(world, goal as usize)
+    crate::units::goal_obj::goal_kind_at_in(world, goal)
 }
 
 impl crate::units::step::UnitStep<'_> {
@@ -60,19 +60,27 @@ impl crate::units::step::UnitStep<'_> {
     }
 }
 
+use crate::world::graphic_effects::GraphicEffects;
+use std::sync::Arc;
+
+struct RemovalMedia {
+    sound: crate::units::audio::Cue,
+    media: ee_data::generated::rules_gen::EpochMedia,
+    effects: Arc<GraphicEffects>,
+}
+
 trait CitizenHost: UcHost {
-    fn prepare_research(&mut self, unit: u64) -> Option<bool>;
+    #[cfg(test)]
     fn research(&mut self, unit: u64, technology: i64);
-    fn removal_media(&mut self, unit: u64) -> ee_data::generated::rules_gen::EpochMedia;
-    fn epoch_sound(&self, unit: u64, thunder: bool) -> u64;
-    fn place_effect(&mut self, id: u32, at: [f32; 3]);
-    fn sound_at(&self, at: [f32; 3]) -> [f32; 3];
-    fn play_sound(&mut self, sound: u64, params: [f32; 3]);
-    fn work_timer(&self, unit: u64) -> i32;
-    fn work(&mut self, goal: u64, unit: u64);
-    fn fanaticism(&mut self, unit: u64);
-    fn current_research(&self, unit: u64) -> i64;
-    fn due_research(&mut self, unit: u64) -> Option<(i64, bool)>;
+    fn removal_media(&mut self, unit: u64, sim_world: &crate::World) -> Option<([f32; 3], RemovalMedia)>;
+    fn thunder_sound(&mut self, unit: u64, every: u32, sim_world: &crate::World) -> Option<crate::units::audio::Cue>;
+    fn place_effect(&mut self, effects: &GraphicEffects, id: u32, at: [f32; 3], sim_world: &mut crate::World);
+    fn sound_at(&self, at: [f32; 3], sim_world: &crate::World) -> [f32; 3];
+    fn play_sound(&mut self, sound: crate::units::audio::Cue, params: [f32; 3], sim_world: &mut crate::World) {
+        sound.one_shot(self.action_owner(), params, sim_world);
+    }
+    fn citizen_stage(&mut self, unit: UnitRef, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction;
+    fn work(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World);
 }
 
 fn idle_for_goal(kind: u8) -> bool {
@@ -80,96 +88,215 @@ fn idle_for_goal(kind: u8) -> bool {
     kind == 0 || (kind > GOAL_ATTACK_UNIT && kind != GOAL_LOAD_TRANSPORT && kind != GOAL_EXPLORE)
 }
 
+fn thunder_due(id: u32, every: u32) -> bool {
+    every != 0 && id.is_multiple_of(every)
+}
+
+fn finish_citizen<H: CitizenHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    technology: Option<i64>,
+    sim_world: &mut crate::World,
+) {
+    #[cfg(not(test))]
+    super::tech_cases::ResearchChange::FinishProduction { technology: technology.map(|id| id as i32) }.run(
+        h.action_owner(),
+        unit,
+        sim_world,
+    );
+    #[cfg(test)]
+    {
+        h.stop_unit_effect(unit, sim_world);
+        h.edit_unit(unit, UnitEdit::ProductionTime(0), sim_world);
+        if let Some(technology) = technology {
+            h.research(unit, technology);
+        }
+    }
+}
+
 /// `EEPlayUnitEffect(unit, technology)`: the technology researched on the unit (idling it unless only attack, load
 /// or explore goals are queued); if that kills it, the epoch's removal effects and thunder where it stood.
-fn play_unit_effect<H: CitizenHost + ?Sized>(h: &mut H, _class: u64, unit: u64, technology: i64) {
-    let Some(stop) = h.prepare_research(unit) else { return };
+fn play_unit_effect<H: CitizenHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    technology: i64,
+    stop: bool,
+    sim_world: &mut crate::World,
+) {
     if stop {
-        h.start_unit_action(unit, ACTION_IDLE);
-        h.unit_action_changed(unit);
+        h.start_unit_action(unit, ACTION_IDLE, sim_world);
+        h.unit_action_changed(unit, sim_world);
     }
-    h.stop_unit_effect(unit);
-    h.edit_unit(unit, UnitEdit::ProductionTime(0));
-    h.research(unit, technology);
-    if h.living(unit) {
-        return;
-    }
-    let position = h.world_position(unit);
-    let sound = h.epoch_sound(unit, false);
-    let media = h.removal_media(unit);
+    finish_citizen(h, unit, Some(technology), sim_world);
+    let Some((position, RemovalMedia { sound, media, effects })) = h.removal_media(unit, sim_world) else { return };
     for effect in media.removal_effects {
-        h.place_effect(effect as u32, position);
+        h.place_effect(&effects, effect as u32, position, sim_world);
     }
-    if sound == 0 {
+    if sound.handle == 0 {
         return;
     }
-    let mut params = h.sound_at(position);
+    let mut params = h.sound_at(position, sim_world);
     if media.removal_pitch_offset != 0.0 {
         let pitch = params[2] + media.removal_pitch_offset;
         params[2] = if -1.0 < pitch { pitch } else { -1.0 };
     }
-    h.play_sound(sound, params);
+    h.play_sound(sound, params, sim_world);
     let every = media.removal_thunder_every as u32;
-    if every == 0 || !h.unit_number(unit).is_multiple_of(every) {
+    if every == 0 {
         return;
     }
-    let thunder = h.epoch_sound(unit, true);
-    if thunder != 0 {
-        let params = h.sound_at(position);
-        h.play_sound(thunder, params);
+    let Some(thunder) = h.thunder_sound(unit, every, sim_world) else { return };
+    if thunder.handle != 0 {
+        let params = h.sound_at(position, sim_world);
+        h.play_sound(thunder, params, sim_world);
     }
+}
+
+/// A positive countdown is clamped in storage. Its signed remainder must be
+/// carried past the goal callback, which can install the next work interval.
+fn advance_work_timer(timer: i32, tick: i32, store: impl FnOnce(i32)) -> Option<i32> {
+    match timer.cmp(&0) {
+        std::cmp::Ordering::Less => None,
+        std::cmp::Ordering::Equal => Some(0),
+        std::cmp::Ordering::Greater => {
+            let step = timer.wrapping_sub(if tick == 0 { 1 } else { tick });
+            store(step.max(0));
+            (step <= 0).then_some(step)
+        }
+    }
+}
+
+enum CitizenStage {
+    Start,
+    AfterWork(i32),
+    AfterPalette(PulseTint),
+    ExplicitEffect(i64),
+}
+
+enum CitizenAction {
+    Work { goal: GoalId, step: i32 },
+    Sample(PulseSample),
+    Research(i64),
+    Effect { technology: i64, stop: Option<bool> },
+    Done,
+}
+
+impl CitizenAction {
+    fn effect(world: &mut crate::World, unit: UnitRef, technology: i64) -> Self {
+        let stop = crate::units::step::UnitStep::for_tick(world, unit).prepare_research();
+        Self::Effect { technology, stop }
+    }
+}
+
+fn due_work(world: &mut crate::World, unit: UnitRef) -> Option<(GoalId, i32)> {
+    let id = unit.id_in(world.units())?;
+    let timer = world.units().get(id)?.complex.mWorkTimer;
+    let tick = if timer > 0 { world.simulation_clock().map_or(0, |p| p.mTickTimeMs) } else { 0 };
+    let fields = &mut world.units_mut().get_mut(id)?.complex;
+    let step = advance_work_timer(timer, tick, |value| fields.mWorkTimer = value)?;
+    let goal = fields.mGoalState?;
+    let action = crate::world::UnitView::from_world_id(world, id)?.command_type();
+    is_work(action).then_some((goal, step))
+}
+
+impl CitizenStage {
+    /// Work may restart the timer. Sampling the palette takes its own table
+    /// lock. Carry only the data needed across those two boundaries.
+    fn advance(self, world: &mut crate::World, unit: UnitRef) -> CitizenAction {
+        use crate::units::step::UnitStep;
+        match self {
+            Self::ExplicitEffect(technology) => return CitizenAction::effect(world, unit, technology),
+            Self::Start => {
+                if let Some((goal, step)) = due_work(world, unit) {
+                    return CitizenAction::Work { goal, step };
+                }
+            }
+            Self::AfterWork(step) => {
+                let id = unit.id_in(world.units());
+                if let Some(worker) = id.and_then(|id| world.units_mut().get_mut(id)) {
+                    let timer = &mut worker.complex.mWorkTimer;
+                    if let Some(value) = restarted_timer(*timer, step) {
+                        *timer = value;
+                    }
+                }
+            }
+            Self::AfterPalette(tint) => {
+                tint.apply(UnitStep::for_tick(world, unit));
+                return research_action(world, unit);
+            }
+        }
+        if let Some(sample) = PulseSample::live(UnitStep::for_tick(world, unit)) {
+            return CitizenAction::Sample(sample);
+        }
+        research_action(world, unit)
+    }
+}
+
+fn research_action(world: &mut crate::World, unit: UnitRef) -> CitizenAction {
+    match take_due_research(world, unit) {
+        None => CitizenAction::Done,
+        Some((technology, false)) => CitizenAction::Research(technology),
+        Some((technology, true)) => CitizenAction::effect(world, unit, technology),
+    }
+}
+
+fn is_work(action: u32) -> bool {
+    action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE
+}
+
+fn restarted_timer(work: i32, step: i32) -> Option<i32> {
+    (work > 0).then(|| if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 })
+}
+
+fn research_due(production_time: i32, frame: i32, instant: bool) -> bool {
+    instant || production_time.wrapping_sub(if frame == 0 { 1 } else { frame }) <= 0
+}
+
+/// The expired timer is cleared even when the node is missing or produces
+/// a unit. Effects and research callbacks run after this edit returns.
+fn take_due_research(world: &mut crate::World, unit: UnitRef) -> Option<(i64, bool)> {
+    let source = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
+    let fields = &source.unit()?.complex;
+    if i64::from(fields.mCurrentResearch) == TECH_NONE {
+        return None;
+    }
+    let frame = world.simulation_clock().map_or(0, |p| p.mTickTimeMs);
+    if !research_due(fields.mProductionTime, frame, source.owner().is_some_and(|p| p.fields.mInstantBuild)) {
+        return None;
+    }
+    UnitEdit::ProductionTime(0).apply_in(world, unit)?;
+    crate::units::tech_cases::due_research(world, unit.handle)
 }
 
 /// `UpdateCitizen(unit)`: the work timer (the gather or repair goal worked when it runs out), then a due unit
 /// research finished (at once under instant build); a Bundeswehr technology goes through `EEPlayUnitEffect`.
-fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let timer = h.work_timer(unit);
-    let mut step: i32 = 0;
-    if timer > 0 {
-        step = h.tick_ms();
-        if step == 0 {
-            step = 1;
-        }
-        step = timer.wrapping_sub(step);
-        h.edit_unit(unit, UnitEdit::WorkTimer(step.max(0)));
-    }
-    if timer == 0 || (timer > 0 && step <= 0) {
-        let action = h.unit_command(unit);
-        if action == ACTION_REPAIR_BUILDING || action == ACTION_GATHER_RESOURCE {
-            let goal = h.current_goal(unit);
-            if goal != 0 {
-                h.work(goal, unit);
+fn update_citizen<H: CitizenHost + ?Sized>(
+    h: &mut H,
+    unit: UnitRef,
+    mut stage: CitizenStage,
+    sim_world: &mut crate::World,
+) {
+    let queued = matches!(stage, CitizenStage::Start);
+    loop {
+        stage = match h.citizen_stage(unit, stage, sim_world) {
+            CitizenAction::Work { goal, step } => {
+                h.work(goal, unit.handle, sim_world);
+                CitizenStage::AfterWork(step)
             }
-            // Goal work may have restarted the timer.
-            let work = h.work_timer(unit);
-            if work > 0 {
-                let value = if work > step.wrapping_neg() { work.wrapping_add(step) } else { 1 };
-                h.edit_unit(unit, UnitEdit::WorkTimer(value));
+            CitizenAction::Sample(sample) => CitizenStage::AfterPalette(sample.tint()),
+            CitizenAction::Research(technology) => return finish_citizen(h, unit.handle, Some(technology), sim_world),
+            CitizenAction::Effect { technology, stop } => {
+                if let Some(stop) = stop {
+                    play_unit_effect(h, unit.handle, technology, stop, sim_world);
+                }
+                // The normal citizen path always clears the production effect,
+                // even if the technology found a dead unit or killed it.
+                if queued {
+                    finish_citizen(h, unit.handle, None, sim_world);
+                }
+                return;
             }
-        }
-    }
-    h.fanaticism(unit);
-    if h.current_research(unit) == TECH_NONE {
-        return;
-    }
-    let mut frame = h.tick_ms();
-    if frame == 0 {
-        frame = 1;
-    }
-    let left = h.production_time(unit).wrapping_sub(frame);
-    // under instant build a due research finishes at once (the original's goto)
-    if !h.instant_build(unit) && left > 0 {
-        return;
-    }
-    h.edit_unit(unit, UnitEdit::ProductionTime(0));
-    if let Some((technology, bundeswehr)) = h.due_research(unit) {
-        if bundeswehr {
-            play_unit_effect(h, class, unit, technology);
-        }
-        h.stop_unit_effect(unit);
-        h.edit_unit(unit, UnitEdit::ProductionTime(0));
-        if !bundeswehr {
-            h.research(unit, technology);
+            CitizenAction::Done => return,
         }
     }
 }
@@ -178,121 +305,325 @@ fn update_citizen<H: CitizenHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
 /// effects shown and the owner warned; after the minimum time a try a second, converting on success).
 fn update_conversion<H: ConversionHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
-    convert: impl FnMut(&mut H, u64) -> u64,
+    convert: impl FnMut(&mut H, u64, &mut crate::World) -> u64,
+    sim_world: &mut crate::World,
 ) {
-    if h.power(unit) < h.cost(unit) {
+    let Some(begin) = h.begin_conversion(class, unit, sim_world) else { return };
+    let ConversionStart::Work { target, warn, tower } = begin else {
+        h.release(unit, sim_world);
+        h.clear_goals(unit, sim_world);
+        h.finish_conversion(UnitQueries { unit, class }, None, sim_world);
+        if h.current_goal(unit, sim_world).is_none() {
+            h.start_unit_action(unit, ACTION_IDLE, sim_world);
+        }
+        h.class_action_changed(class, unit, sim_world);
+        return;
+    };
+    if let Some((at, catalog)) = tower {
+        h.play_tower(at, &catalog, sim_world);
+    }
+    let Some(attempt) = h.conversion_step(unit, class, target, warn, sim_world) else { return };
+    if attempt.success && convert_target(h, class, unit, target, convert, sim_world) {
         return;
     }
-    let target = h.target(unit);
-    if !h.is_enemy(unit, target) {
-        h.release(unit);
-        h.clear_goals(unit);
-        hide_conversion(h, class, unit);
-        if h.current_goal(unit) == 0 {
-            h.start_unit_action(unit, ACTION_IDLE);
-        }
-        h.class_action_changed(class, unit);
-        return;
-    }
-    if h.indicator(unit) == u32::MAX {
-        let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
-        let mut handle = 0;
-        if h.create_effect(target, effect, &mut handle) && h.indicator(unit) != handle {
-            h.edit_unit(unit, UnitEdit::ConversionEffect(handle));
-        }
-        show_conversion(h, class, unit);
-        h.warn(unit, target);
-    }
-    if h.cinematic() || h.too_soon(unit, class) {
-        return;
-    }
-    let work_timer = h.elapsed(unit);
-    let tick_seconds = h.tick_seconds();
-    let i = h.attempt(unit, target, work_timer, tick_seconds);
-    let o = crate::combat::captured::ee_combat_conversion_captured(&i);
-    let time = o.timer;
-    if o.due != 0 {
-        if h.random() <= o.threshold && (!h.has_tile_node(target) || h.available(target)) {
-            convert_target(h, class, unit, target, convert);
-        } else {
-            h.edit_unit(unit, UnitEdit::WorkTimer(o.miss_timer as i32));
-        }
-    } else {
-        h.edit_unit(unit, UnitEdit::WorkTimer(time as i32));
-    }
+    h.edit_unit(unit, UnitEdit::WorkTimer(attempt.timer), sim_world);
 }
 
 /// `BasicPriestConvertTarget(unit, target)`: the target converted to the priest's player (with area conversion,
 /// every convertible seen unit nearby too), the faith spent, the creation sound for the two players involved.
 fn convert_target<H: ConversionHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     target: u64,
-    mut convert: impl FnMut(&mut H, u64) -> u64,
-) {
-    let s = UnitContext { h: &mut *h, class, unit };
-    let old_player = s.h.owner(target);
-    s.h.release(unit);
-    hide_conversion(s.h, class, unit);
-    let converted = convert(s.h, target);
-    let stats = s.h.stats(converted);
-    if s.h.area_conversion(unit) {
-        let location = s.h.physical_position(converted);
-        let near = s.h.nearby(location);
-        for &other in near.iter().rev() {
-            let complex = s.h.complex_handle(other);
-            if complex != 0 && s.h.seen(unit, other) && can_convert(s.h, unit, complex).0 {
-                convert(s.h, other);
+    mut convert: impl FnMut(&mut H, u64, &mut crate::World) -> u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    // The random trace can reenter. Resolve the victim and its old player
+    // together after the draw and before delivering the release.
+    let Some(old_player) = h.finish_conversion(UnitQueries { unit, class }, Some(target), sim_world) else {
+        return false;
+    };
+    let converted = convert(h, target, sim_world);
+    let mut area = ConversionArea { converted, old_player, stats: None, near: Vec::new() };
+    loop {
+        match h.conversion_input(unit, ConversionQuery::Area(&mut area), sim_world) {
+            ConversionProgress::Continue(check) => {
+                let other = check.other;
+                if check.evaluate(h).0 {
+                    convert(h, other, sim_world);
+                }
+            }
+            ConversionProgress::Break(sound) => {
+                if let Some(sound) = sound {
+                    h.play_full(sound, sim_world);
+                }
+                break;
             }
         }
     }
-    let cost = s.h.cost(unit);
-    s.h.edit_unit(unit, UnitEdit::SpendFaith(cost));
-    if s.h.started(unit) {
-        s.h.edit_unit(unit, UnitEdit::ClearConversionStart);
+    true
+}
+
+struct ConversionArea {
+    converted: u64,
+    old_player: u64,
+    stats: Option<u64>,
+    near: Vec<u64>,
+}
+
+enum ConversionQuery<'a> {
+    Direct(u64),
+    Area(&'a mut ConversionArea),
+}
+
+#[cfg(not(test))]
+impl ConversionQuery<'_> {
+    /// Snapshot the area once, but resolve each complex part and its visibility
+    /// after all previous conversions. Missing parts must not emit formula records.
+    fn resolve(
+        self,
+        source: &crate::units::unit_queries::Target<'_>,
+    ) -> std::ops::ControlFlow<ConversionSource, (u64, u64)> {
+        use crate::units::rec;
+        use ee_data::world_constants::EEWorldConstant;
+        use std::ops::ControlFlow::{Break, Continue};
+        let area = match self {
+            Self::Direct(target) => return Continue((target, target)),
+            Self::Area(area) => area,
+        };
+        let world = source.world;
+        let player = source.view().and_then(|u| u.player_in(world));
+        let stats = if let Some(saved) = area.stats {
+            saved
+        } else {
+            let converted = rec::unit_in(world, area.converted);
+            let stats = crate::ids::StatsHandle::opt_u64(converted.and_then(|u| u.unit.mStats));
+            area.stats = Some(stats);
+            if player.as_ref().is_some_and(|p| p.player().fields.mAreaConversion) {
+                let radius = world.data.entry(EEWorldConstant::kWorldAreaConversionRadius as u32).mFloatValue;
+                let location = converted.map_or([0.; 3], |u| {
+                    let m = &u.physical_model.location.m;
+                    [m[0][3], m[1][3], m[2][3]]
+                });
+                area.near = crate::units::uu_ffi::units_near_in(world, location, radius);
+            }
+            stats
+        };
+        match area.next_visible(world, player.as_ref()) {
+            Some(pair) => Continue(pair),
+            None => Break(ConversionSource { stats, old_player: area.old_player }),
+        }
     }
-    let sound = s.h.creation_sound(stats);
-    if sound != 0 && s.h.involved(unit, old_player) {
-        s.h.play_full(sound);
+}
+
+impl ConversionArea {
+    fn next_visible(
+        &mut self,
+        world: &crate::World,
+        player: Option<&crate::world::PlayerView<'_>>,
+    ) -> Option<(u64, u64)> {
+        use crate::units::rec;
+        let pid = player.map_or(0, |p| p.id() as usize);
+        while let Some(other) = self.near.pop() {
+            let complex = rec::complex_handle_in(world, other);
+            if complex == 0 {
+                continue;
+            }
+            let visible = crate::world::UnitView::from_world_handle(world, other)
+                .and_then(|u| u.tile_in(world))
+                .is_some_and(|tile| tile.visibility(pid) > 1)
+                || player.is_some_and(|p| p.sees_all());
+            if visible {
+                return Some((other, complex));
+            }
+        }
+        None
+    }
+}
+
+fn spend_conversion_faith(world: &mut crate::World, unit: u64, cost: i32) {
+    UnitEdit::SpendFaith(cost).apply_in(world, unit);
+    if world.units().get_by_handle(unit).is_some_and(|u| u.complex.mConversionStartTime != 0) {
+        UnitEdit::ClearConversionStart.apply_in(world, unit);
+    }
+}
+
+fn claim_target(world: &mut crate::World, priest: u64, target: u64) -> Option<(u64, bool)> {
+    let other = crate::units::rec::unit_in(world, target);
+    let linked = other.filter(|u| u.rts.mTileNode.is_some()).and_then(|u| world.units().get(u.unit.mComplexUnit?));
+    if linked.is_some_and(|u| u.complex.mIsDisabled && !matches!(u.complex.mDisabledReason, 0x1a | 0x1c)) {
+        return None;
+    }
+    let player = crate::units::rec::player_handle_in(world, other.and_then(|u| u.rts.mPlayer));
+    let released = crate::units::cu_world::AttachedEffect::Conversion.enqueue_release(world, priest);
+    Some((player, released))
+}
+
+#[cfg(not(test))]
+struct ConversionSource {
+    stats: u64,
+    old_player: u64,
+}
+
+type TowerSound = ([f32; 3], Arc<crate::units::audio::Sounds>);
+
+enum ConversionStart {
+    Stop,
+    Work { target: u64, warn: bool, tower: Option<TowerSound> },
+}
+
+struct ConversionEffects {
+    indicator: u32,
+    effects: Arc<GraphicEffects>,
+}
+
+impl ConversionEffects {
+    fn read(world: &crate::World, priest: Option<&crate::world::Unit>) -> Self {
+        Self {
+            indicator: priest.map_or(0, |u| u.complex.mConversionEffect.mValue),
+            effects: world.shared.graphic_effects.clone(),
+        }
+    }
+
+    fn enemy_target(source: super::unit_queries::Target<'_>) -> Option<(u64, Self)> {
+        let world = source.world;
+        let priest = source.unit()?;
+        let goal = world.goals().get(priest.complex.mGoalState?)?;
+        if goal.kind != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 {
+            return None;
+        }
+        let crate::world::GoalKind::AttackUnit(attack) = &goal.state else { return None };
+        let owner = source.view()?.player_in(world)?;
+        let other = crate::world::UnitView::from_world_handle(world, attack.target)?.player_in(world)?;
+        (owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
+            .then(|| (attack.target, Self::read(world, Some(priest))))
+    }
+}
+
+/// Everything needed to run and trace one attempt after releasing the world.
+struct ConversionStep {
+    input: EeCombatConversionIn,
+    trace: FormulaTrace,
+}
+
+fn has_adaptation(world: &crate::World, player: &crate::world::Player) -> bool {
+    let power = crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32;
+    crate::tech::civ::has_power(&world.data.rules, player.civilization.mPurchasedUpgrades.as_slice(), power)
+}
+
+struct ConversionAttempt {
+    success: bool,
+    // Applied on a miss, when no draw is due, or when the target disappears after a hit.
+    timer: i32,
+}
+
+impl ConversionStep {
+    fn resolve(self, draw: impl FnOnce() -> Option<f32>) -> Option<ConversionAttempt> {
+        let o = self.trace.conversion(&self.input);
+        Some(if o.due == 0 {
+            ConversionAttempt { success: false, timer: o.timer }
+        } else {
+            ConversionAttempt { success: draw()? <= o.threshold, timer: o.miss_timer }
+        })
+    }
+
+    fn prepare(source: super::unit_queries::Target<'_>, target: u64) -> Option<Self> {
+        use crate::units::cu_records::{FloatField, RecordQuery};
+        use crate::units::unit_queries::UnitQueries;
+
+        let world = source.world;
+        if world.in_cinematic() {
+            return None;
+        }
+        let priest = source.unit()?;
+        let tick = world.simulation_clock();
+        let now = tick.as_ref().map_or(0, |p| p.mGameTime as u32);
+        let min = source.dispatch().map_or(0, |d| d.class.fields.mMinConversionTime as u32);
+        if now.wrapping_sub(priest.complex.mConversionStartTime) < min {
+            return None;
+        }
+        let other = (UnitQueries { unit: target, class: None }).resolve(world);
+        let resistance = FloatField::ConversionResistance.resolve(world, target);
+        let eligible = resistance == 1.
+            && !priest
+                .unit
+                .mUnitClass
+                .and_then(|id| world.class(id))
+                .is_some_and(|c| c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST)
+            && other
+                .unit()
+                .and_then(|u| world.class(u.unit.mUnitClass?))
+                .is_some_and(|c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER);
+        let adaptation = eligible
+            && priest
+                .rts
+                .mPlayer
+                .and_then(|id| world.player_by_handle(world.player_handle(id)))
+                .is_some_and(|p| has_adaptation(world, p));
+        let input = EeCombatConversionIn {
+            work_timer: priest.complex.mWorkTimer,
+            tick_seconds: tick.map_or(0., |p| p.mTickSeconds),
+            resistance,
+            adaptation: i32::from(adaptation),
+            rate: source.stats().map_or(0., |s| s.mConversionRate),
+            factor: other.view().and_then(|u| u.player_in(world)).map_or(0., |p| p.player().fields.mConversionFactor),
+        };
+        Some(Self { input, trace: FormulaTrace::for_session(&world.shared) })
+    }
+}
+
+#[derive(Clone, Copy)]
+enum TowerEffect {
+    Swirl,
+    Smoke,
+}
+
+impl TowerEffect {
+    fn handle(self, swirl: u32, smoke: u32) -> Option<u32> {
+        match self {
+            Self::Swirl => (swirl as i32 > 0).then_some(swirl),
+            Self::Smoke => (smoke != 0).then_some(smoke),
+        }
     }
 }
 
 trait ConversionHost: UcHost {
-    fn power(&self, unit: u64) -> i32;
-    fn cost(&mut self, unit: u64) -> i32;
-    fn target(&self, unit: u64) -> u64;
-    fn is_enemy(&self, unit: u64, target: u64) -> bool;
-    fn release(&mut self, unit: u64);
-    fn clear_goals(&mut self, unit: u64);
-    fn indicator(&self, unit: u64) -> u32;
-    fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool;
-    fn warn(&mut self, unit: u64, target: u64);
-    fn too_soon(&self, unit: u64, class: u64) -> bool;
-    fn elapsed(&mut self, unit: u64) -> i32;
-    fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn;
-    fn random(&mut self) -> f32;
-    fn available(&self, target: u64) -> bool;
-    fn owner(&self, unit: u64) -> u64;
-    fn stats(&self, unit: u64) -> u64;
-    fn area_conversion(&self, unit: u64) -> bool;
-    fn nearby(&self, at: [f32; 3]) -> Vec<u64>;
-    fn seen(&self, unit: u64, other: u64) -> bool;
-    fn started(&self, unit: u64) -> bool;
-    fn creation_sound(&self, stats: u64) -> u64;
-    fn involved(&self, unit: u64, old_player: u64) -> bool;
-    fn play_full(&mut self, sound: u64);
-    fn temple(&self, class: u64) -> bool;
-    fn swirl(&self, unit: u64) -> u32;
-    fn smoke(&self, unit: u64) -> u32;
-    fn play_tower(&mut self, at: [f32; 3]);
-    fn destroy(&mut self, handle: u32);
-    fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn;
+    fn begin_conversion(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> Option<ConversionStart>;
+    fn release(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn finish_conversion(
+        &mut self,
+        priest: UnitQueries,
+        target: Option<u64>,
+        sim_world: &mut crate::World,
+    ) -> Option<u64>;
+    fn conversion_step(
+        &mut self,
+        unit: u64,
+        class: Option<UnitClassHandle>,
+        target: u64,
+        warn: bool,
+        sim_world: &mut crate::World,
+    ) -> Option<ConversionAttempt>;
+    fn play_full(&mut self, sound: crate::units::audio::Cue, sim_world: &mut crate::World);
+    fn play_tower(&mut self, at: [f32; 3], catalog: &crate::units::audio::Sounds, sim_world: &mut crate::World);
+    fn conversion_input(
+        &mut self,
+        priest: u64,
+        query: ConversionQuery<'_>,
+        sim_world: &mut crate::World,
+    ) -> ConversionProgress;
 }
 
-/// Missing ammunition skips the damage table, including its world access.
+/// Missing ammunition skips the damage table.
 fn conversion_damage(ammo: i32, lookup: impl FnOnce(i32) -> f32) -> f32 {
     if ammo < 0 {
         0.
@@ -301,50 +632,178 @@ fn conversion_damage(ammo: i32, lookup: impl FnOnce(i32) -> f32) -> f32 {
     }
 }
 
-/// Record the same inputs that determined the answer, including when no flag is written.
-fn can_convert<H: ConversionHost + ?Sized>(h: &mut H, priest: u64, target: u64) -> (bool, Option<bool>) {
-    let i = h.conversion_input(priest, target);
-    let o: EeCombatCanConvertOut = decide_can_convert(&i);
-    let flag = (o.flag_written != 0).then_some(o.flag != 0);
-    h.capture_formula(crate::combat::captured::UnitCapture::CanConvert { input: &i, output: &o });
-    (o.result != 0, flag)
-}
+type ConversionProgress = std::ops::ControlFlow<Option<crate::units::audio::Cue>, ConversionCheck>;
 
-/// `BasicPriestShowConversionEffects(unit)`: a temple not already showing them starts the tower swirl and smoke
-/// effects and plays the tower convert sound.
-fn show_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !h.temple(class) || h.swirl(unit) != 0 {
-        return;
-    }
-    let mut handle = 0;
-    if h.create_effect(unit, PRIEST_TOWER_EFFECTS[0], &mut handle) {
-        h.edit_unit(unit, UnitEdit::Cloaked(handle));
-    }
-    if h.create_effect(unit, PRIEST_TOWER_EFFECTS[1], &mut handle) {
-        h.edit_unit(unit, UnitEdit::GrowTime(handle));
-    }
-    let at = h.world_position(unit);
-    h.play_tower(at);
+struct ConversionCheck {
+    other: u64,
+    input: EeCombatCanConvertIn,
+    trace: FormulaTrace,
 }
-
-/// The signed swirl handle and unsigned smoke handle have different sentinels.
-fn hide_conversion<H: ConversionHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !h.temple(class) {
-        return;
-    }
-    let swirl = h.swirl(unit);
-    if swirl as i32 > 0 {
-        h.destroy(swirl);
-        h.edit_unit(unit, UnitEdit::Cloaked(0));
-    }
-    let smoke = h.smoke(unit);
-    if smoke != 0 {
-        h.destroy(smoke);
-        h.edit_unit(unit, UnitEdit::GrowTime(0));
+impl ConversionCheck {
+    /// Record the same inputs that determined the answer, including when no flag is written.
+    fn evaluate(self, h: &mut (impl ConversionHost + ?Sized)) -> (bool, Option<bool>) {
+        let o: EeCombatCanConvertOut = decide_can_convert(&self.input);
+        let flag = (o.flag_written != 0).then_some(o.flag != 0);
+        h.capture_formula(
+            self.trace,
+            crate::combat::captured::UnitCapture::CanConvert { input: &self.input, output: &o },
+        );
+        (o.result != 0, flag)
     }
 }
 
-/// Timer inputs, the store mirror and the USTM digest all belong to a single step.
+fn can_convert<H: ConversionHost + ?Sized>(
+    h: &mut H,
+    priest: u64,
+    target: u64,
+    sim_world: &mut crate::World,
+) -> (bool, Option<bool>) {
+    h.conversion_input(priest, ConversionQuery::Direct(target), sim_world)
+        .continue_value()
+        .expect("a direct query always records its result")
+        .evaluate(h)
+}
+
+fn temple(world: &crate::World, class: Option<UnitClassHandle>) -> bool {
+    crate::world::ClassView::from_world_handle(world, class)
+        .is_some_and(|c| c.category() as i64 == CATEGORY_BUILDING_PRIEST)
+}
+
+impl ConversionEffects {
+    fn create(&self, world: &mut crate::World, unit: u64, effect: u32, handle: &mut u32) -> bool {
+        use crate::world::effects::{EffectPlace, EffectRequest};
+        let created = world.create_effect(EffectRequest {
+            graphic_effect: self.effects.get(effect) as u64,
+            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        });
+        if !created.handle.is_none() {
+            *handle = created.handle.0;
+        }
+        created.result == 0
+    }
+
+    fn indicator(&self, world: &mut crate::World, target: u64) -> Option<u32> {
+        let mut handle = 0;
+        let effect = crate::game_ids::EEGraphicEffectID::kGraphicEffectPriestConversionIndiator as u32;
+        self.create(world, target, effect, &mut handle).then_some(handle)
+    }
+}
+
+/// Publish the last handle only after its creation has been delivered. Each
+/// stage advances even when the standalone world keeps its outputs buffered.
+enum TowerStage {
+    Indicator,
+    Swirl(Option<u32>),
+    Smoke(bool),
+    Sound(bool),
+}
+
+struct TowerSetup {
+    target: u64,
+    effects: ConversionEffects,
+    stage: TowerStage,
+    handle: u32,
+}
+
+impl TowerSetup {
+    fn new(target: u64, effects: ConversionEffects) -> Self {
+        Self { target, effects, stage: TowerStage::Indicator, handle: 0 }
+    }
+
+    fn advance(&mut self, world: &mut crate::World, priest: UnitQueries) -> std::ops::ControlFlow<Option<TowerSound>> {
+        use std::ops::ControlFlow::{Break, Continue};
+        let UnitQueries { unit, class } = priest;
+        loop {
+            self.stage = match self.stage {
+                TowerStage::Indicator => TowerStage::Swirl(self.effects.indicator(world, self.target)),
+                TowerStage::Swirl(indicator) => {
+                    let current = world.units().get_by_handle(unit).map_or(0, |u| u.complex.mConversionEffect.mValue);
+                    if let Some(indicator) = indicator.filter(|&id| current != id) {
+                        UnitEdit::ConversionEffect(indicator).apply_in(world, unit);
+                    }
+                    if !temple(world, class)
+                        || world.units().get_by_handle(unit).is_some_and(|u| u.complex.mCloaked != 0)
+                    {
+                        return Break(None);
+                    }
+                    TowerStage::Smoke(self.effects.create(world, unit, PRIEST_TOWER_EFFECTS[0], &mut self.handle))
+                }
+                TowerStage::Smoke(created) => {
+                    if created {
+                        UnitEdit::Cloaked(self.handle).apply_in(world, unit);
+                    }
+                    TowerStage::Sound(self.effects.create(world, unit, PRIEST_TOWER_EFFECTS[1], &mut self.handle))
+                }
+                TowerStage::Sound(created) => {
+                    if created {
+                        UnitEdit::GrowTime(self.handle).apply_in(world, unit);
+                    }
+                    return Break(Some((
+                        crate::units::unit_geom::position_of_in(world, unit),
+                        world.shared.sounds.clone(),
+                    )));
+                }
+            };
+            if world.has_outputs() {
+                return Continue(());
+            }
+        }
+    }
+}
+
+/// Claim the victim before hiding the tower. When stopping without a
+/// target, the caller already released the indicator and cleared the goals.
+/// Keep each handle visible until its destruction has been delivered.
+fn finish_conversion(
+    records: &mut impl crate::units::eu_more::UnitRecords,
+    UnitQueries { unit, class }: UnitQueries,
+    mut target: Option<u64>,
+    sim_world: &mut crate::World,
+) -> Option<u64> {
+    let mut slots =
+        [(TowerEffect::Swirl, UnitEdit::Cloaked(0)), (TowerEffect::Smoke, UnitEdit::GrowTime(0))].into_iter();
+    let mut pending = None;
+    let mut old_player = None;
+    let mut check_temple = true;
+    loop {
+        let done = records.records(
+            |world| {
+                if let Some(victim) = target.take() {
+                    let Some((player, released)) = claim_target(world, unit, victim) else { return true };
+                    old_player = Some(player);
+                    if released {
+                        pending = Some(UnitEdit::ConversionEffect(u32::MAX));
+                        return false;
+                    }
+                }
+                if let Some(clear) = pending.take() {
+                    clear.apply_in(world, unit);
+                }
+                if check_temple {
+                    if !temple(world, class) {
+                        return true;
+                    }
+                    check_temple = false;
+                }
+                for (slot, clear) in slots.by_ref() {
+                    let Some(u) = world.units().get_by_handle(unit) else { return true };
+                    if let Some(handle) = slot.handle(u.complex.mCloaked, u.complex.mGrowTime) {
+                        world.destroy_effect(crate::world::effects::EffectHandle(handle));
+                        pending = Some(clear);
+                        return false;
+                    }
+                }
+                true
+            },
+            sim_world,
+        );
+        if done {
+            return old_player;
+        }
+    }
+}
+
+/// The timers and their USTM digest belong to a single step.
 #[derive(Clone, Copy)]
 pub(super) enum TimerStep {
     Combat(i32),
@@ -361,41 +820,32 @@ impl TimerStep {
 
     fn advance(self, frame: crate::units::step::UnitStep<'_>) -> Option<i32> {
         use crate::units::step;
-        let step::UnitStep { world: w, handle, key, id, capture } = frame;
+        let step::UnitStep { world: w, key, id, capture, .. } = frame;
         let key = key?;
         let unit = w.units().get(key)?;
         match self {
             Self::Combat(tick) => {
                 let reload = unit.complex.mReloadTimer;
                 let search = unit.complex.mTargetSearchTimer;
-                let writes = w.with_unit_store_ctx(|s, d| {
-                    step::combat_countdowns(
-                        s,
-                        &mut d.reads,
-                        id,
-                        handle,
-                        i64::from(reload),
-                        i64::from(search),
-                        i64::from(tick),
-                    )
-                });
-                if writes.reload.is_some() || writes.target_search.is_some() {
+                // Both timers are read before either is written.
+                let [reload_left, search_left] =
+                    [reload, search].map(|timer| step::countdown(i64::from(timer), i64::from(tick)));
+                if reload_left.is_some() || search_left.is_some() {
                     let c = &mut w.units_mut().get_mut(key)?.complex;
-                    if let Some(time) = writes.reload {
+                    if let Some(time) = reload_left {
                         c.mReloadTimer = time as i32;
                     }
-                    if let Some(time) = writes.target_search {
+                    if let Some(time) = search_left {
                         c.mTargetSearchTimer = time as i32;
                     }
                 }
                 if capture {
                     // USTM records both timers in order, including skipped writes.
-                    for (kind, before, written) in [
-                        (STEP_KIND_RELOAD, reload, writes.reload),
-                        (STEP_KIND_TARGET_SEARCH, search, writes.target_search),
-                    ] {
+                    for (kind, before, written) in
+                        [(STEP_KIND_RELOAD, reload, reload_left), (STEP_KIND_TARGET_SEARCH, search, search_left)]
+                    {
                         let after = written.map_or(before, |n| n as i32);
-                        w.unit_diagnostics.notes.step(
+                        w.unit_notes().step(
                             kind,
                             id,
                             &[before as u32, tick as u32, u32::from(written.is_some()), after as u32],
@@ -405,12 +855,12 @@ impl TimerStep {
             }
             Self::HealSearch(tick) => {
                 let before = unit.complex.mHealSearchTimer;
-                let written = w.with_unit_store_ctx(|s, d| step::step_heal(s, &mut d.reads, id, handle, before, tick));
+                let written = step::heal_countdown(before, tick);
                 if let Some(time) = written {
                     w.units_mut().get_mut(key)?.complex.mHealSearchTimer = time;
                 }
                 if capture {
-                    w.unit_diagnostics.notes.step(
+                    w.unit_notes().step(
                         STEP_KIND_HEAL_SEARCH,
                         id,
                         &[
@@ -424,29 +874,17 @@ impl TimerStep {
             }
             Self::Rotting(tick) => {
                 let before = unit.complex.mRottingAwayTime;
-                let time = w.with_unit_store_ctx(|s, d| {
-                    step::step_rotting(s, &mut d.reads, id, handle, i64::from(before), i64::from(tick))
-                }) as i32;
+                let time = step::rot_countdown(i64::from(before), i64::from(tick)) as i32;
                 w.units_mut().get_mut(key)?.complex.mRottingAwayTime = time;
                 if capture {
-                    w.unit_diagnostics.notes.step(STEP_KIND_ROTTING, id, &[before as u32, tick as u32, time as u32]);
+                    w.unit_notes().step(STEP_KIND_ROTTING, id, &[before as u32, tick as u32, time as u32]);
                 }
                 return Some(time);
             }
             Self::ResourcesRotting(tick) => {
                 let before = unit.complex.mRottingAwayTime;
                 let amount_before = unit.unit.mResourceAmount;
-                let (time, amount) = w.with_unit_store_ctx(|s, d| {
-                    step::step_resources_rotting(
-                        s,
-                        &mut d.reads,
-                        id,
-                        handle,
-                        i64::from(before),
-                        i64::from(amount_before),
-                        i64::from(tick),
-                    )
-                });
+                let (time, amount) = step::resources_rot(i64::from(before), i64::from(amount_before), i64::from(tick));
                 let dest = w.units_mut().get_mut(key)?;
                 if let Some(amount) = amount {
                     dest.unit.mResourceAmount = amount as i32;
@@ -454,7 +892,7 @@ impl TimerStep {
                 dest.complex.mRottingAwayTime = time as i32;
                 if capture {
                     let after = dest.unit.mResourceAmount;
-                    w.unit_diagnostics.notes.step(
+                    w.unit_notes().step(
                         STEP_KIND_RESOURCES_ROTTING,
                         id,
                         &[before as u32, amount_before as u32, tick as u32, time as u32, after as u32],
@@ -466,343 +904,396 @@ impl TimerStep {
     }
 
     #[cfg(not(test))]
-    fn apply(handle: u64, step: impl FnOnce(i32, f32) -> Self) -> i32 {
-        crate::units::step::UnitStep::live(handle, |frame| {
-            // Both addresses come from the installed world and physics records.
-            // The address getters perform no simulation work or registration.
-            let (ms, seconds) = crate::world::WorldView::from_world(frame.world)
-                .and_then(|view| view.physics())
-                .map(|p| (p.get().mTickTimeMs as i32, p.get().mTickTime))
-                .unwrap_or_default();
-            step(ms, seconds).advance(frame).unwrap_or(0)
-        })
+    fn apply(world: &mut crate::World, unit: impl Into<UnitRef>, step: impl FnOnce(i32, f32) -> Self) -> i32 {
+        let frame = crate::units::step::UnitStep::for_tick(world, unit);
+        // The session clock is published even when no game records are attached.
+        let (ms, seconds) = frame.world.simulation_clock().map(|p| (p.mTickTimeMs, p.mTickTime)).unwrap_or_default();
+        step(ms, seconds).advance(frame).unwrap_or(0)
     }
 }
 
 #[cfg(not(test))]
 pub mod game {
     use super::*;
-    use std::os::raw::c_void;
 
+    use crate::units::eu_more::UnitRecords;
     use crate::units::uc_body::game::Game;
-    use crate::units::{audio, cu_body, host_fwd, rec};
+    use crate::units::{audio, cu_body, rec};
 
-    impl CitizenHost for Game {
-        fn prepare_research(&mut self, unit: u64) -> Option<bool> {
-            crate::units::step::UnitStep::live(unit, |step| step.prepare_research())
+    struct RemovalSource {
+        epoch: Option<i32>,
+        id: u32,
+        data: Arc<ee_data::tables::SimulationData>,
+        assets: Arc<crate::tech::area_records::AreaRecords>,
+    }
+
+    impl RemovalSource {
+        fn read(world: &crate::World, unit: u64) -> Self {
+            let view = crate::world::UnitView::from_world_handle(world, unit);
+            let epoch = view
+                .as_ref()
+                .and_then(|u| u.player_in(world))
+                .and_then(|p| p.player().objects.mTechnologies)
+                .map(|id| world.tech().tree_fields(id).mCurrentEpoch);
+            Self { epoch, id: view.map_or(0, |u| u.id()), data: world.data.clone(), assets: world.shared.areas.clone() }
         }
-        fn research(&mut self, unit: u64, technology: i64) {
-            crate::units::tech_cases::research_unit(unit, technology);
-        }
-        fn removal_media(&mut self, unit: u64) -> ee_data::generated::rules_gen::EpochMedia {
-            let epoch = crate::units::rec::with_read(|t| {
-                Some(crate::units::rec::unit_view(t, unit)?.player()?.tech_tree()?.current_epoch())
-            });
-            let Some(epoch) = epoch else { return Default::default() };
-            let epochs = &crate::tech::civ::rules().epochs;
-            epochs.get((epoch.max(0) as usize).min(epochs.len().saturating_sub(1))).cloned().unwrap_or_default()
-        }
-        fn epoch_sound(&self, unit: u64, thunder: bool) -> u64 {
-            let epoch = crate::units::host_fwd::player_epoch(crate::units::rec::unit_player_handle(unit));
-            crate::units::host_fwd::epoch_sound(epoch, thunder)
-        }
-        fn place_effect(&mut self, id: u32, [x, y, z]: [f32; 3]) {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            effects().create(&EffectRequest {
-                graphic_effect: crate::units::host_fwd::graphic_effect(id),
-                place: EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } },
-            });
-        }
-        fn sound_at(&self, at: [f32; 3]) -> [f32; 3] {
-            crate::units::uu_ffi::compute_sound(1., at)
-        }
-        fn play_sound(&mut self, sound: u64, params: [f32; 3]) {
-            crate::units::audio::one_shot(sound as usize, params);
-        }
-        fn work_timer(&self, unit: u64) -> i32 {
-            crate::units::rec::with_unit(unit, |u| u.complex.mWorkTimer).unwrap_or_default()
-        }
-        fn work(&mut self, goal: u64, unit: u64) {
-            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
-        }
-        fn fanaticism(&mut self, unit: u64) {
-            crate::units::cu_life::pulse_live_colors(unit);
-        }
-        fn current_research(&self, unit: u64) -> i64 {
-            crate::units::rec::with_unit(unit, |u| i64::from(u.complex.mCurrentResearch)).unwrap_or_default()
-        }
-        fn due_research(&mut self, unit: u64) -> Option<(i64, bool)> {
-            crate::units::tech_cases::due_research(unit)
+
+        /// A missing tree uses epoch zero for audio, but does not play that epoch's effects.
+        fn sound(&self, select: impl FnOnce(&ee_data::generated::rules_gen::EpochMedia) -> i32) -> audio::Cue {
+            let epoch = self.data.rules.epoch(self.epoch.unwrap_or_default());
+            let id = select(epoch.unwrap_or(&Default::default()));
+            let catalog = self.assets.sounds.clone();
+            let handle = catalog.handle(id as u32) as u64;
+            audio::Cue { catalog, handle }
         }
     }
 
-    impl ConversionHost for Game {
-        fn power(&self, unit: u64) -> i32 {
-            rec::with_unit(unit, |u| u.complex.mPower).unwrap_or_default()
-        }
-        fn cost(&mut self, unit: u64) -> i32 {
-            crate::units::uc_host_fwd::conversion_cost(unit)
-        }
-        fn target(&self, unit: u64) -> u64 {
-            let goal = rec::with_unit(unit, |u| u.complex.mGoalState).flatten().map_or(0, crate::ids::GoalId::to_raw);
-            if goal == 0
-                || crate::units::goal_obj::goal_kind_at(goal as usize)
-                    != crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8
-            {
-                return 0;
+    impl ConversionSource {
+        fn sound(self, world: &crate::World, unit: u64) -> Option<audio::Cue> {
+            // Use the stats saved before area conversions. The target itself
+            // may no longer exist by the time the priest has spent faith.
+            let link = world.upgrade(self.stats)?.links.mCreationSound.raw() as u64;
+            if link == 0 {
+                return None;
             }
-            crate::combat::goal_attack::attack_of(goal).target
+            let owner = rec::player_handle_in(world, rec::unit_in(world, unit).and_then(|u| u.rts.mPlayer));
+            let current =
+                crate::world::WorldView::from_world(world).and_then(|v| v.current_player()).map_or(0, |p| p.handle());
+            (owner == current || self.old_player == current).then(|| audio::Cue::new(world, link))
         }
-        fn is_enemy(&self, unit: u64, target: u64) -> bool {
-            rec::with_read(|t| {
-                let owner = rec::unit_view(t, unit)?.player()?;
-                let other = rec::unit_view(t, target)?.player()?;
-                Some(owner.handle() != other.handle() && owner.enemy(other.id() as usize) != 0)
+    }
+
+    impl CitizenHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn removal_media(&mut self, unit: u64, sim_world: &crate::World) -> Option<([f32; 3], RemovalMedia)> {
+            let (position, source) = self.map_records(
+                |world| {
+                    if rec::unit_in(world, unit).is_some_and(|u| u.unit.mHitPoints > 0) {
+                        return None;
+                    }
+                    Some((crate::units::unit_geom::position_of_in(world, unit), RemovalSource::read(world, unit)))
+                },
+                sim_world,
+            )?;
+            let sound = source.sound(|media| media.removal_sound);
+            let media = source.epoch.and_then(|epoch| source.data.rules.epoch(epoch)).cloned().unwrap_or_default();
+            Some((position, RemovalMedia { sound, media, effects: source.assets.graphic_effects.clone() }))
+        }
+        fn thunder_sound(&mut self, unit: u64, every: u32, sim_world: &crate::World) -> Option<audio::Cue> {
+            // Sound playback can change the source. Check eligibility against
+            // the same record as the epoch, before looking up the cue.
+            let source = self.map_records(
+                |world| {
+                    let source = RemovalSource::read(world, unit);
+                    thunder_due(source.id, every).then_some(source)
+                },
+                sim_world,
+            )?;
+            Some(source.sound(|media| media.removal_thunder))
+        }
+        fn place_effect(
+            &mut self,
+            effects: &GraphicEffects,
+            id: u32,
+            [x, y, z]: [f32; 3],
+            sim_world: &mut crate::World,
+        ) {
+            use crate::world::effects::{EffectPlace, EffectRequest};
+            crate::world::outputs::MediaRequest::effect(EffectRequest {
+                graphic_effect: effects.get(id) as u64,
+                place: EffectPlace::Placed { at: ee_base::math::types::Ge3DPoint { x, y, z } },
             })
-            .unwrap_or(false)
+            .submit(self.records.owner, sim_world);
         }
-        fn release(&mut self, unit: u64) {
-            crate::units::cu_world::release_conversion_effect(&mut cu_body::game::Game::default(), unit);
+        fn sound_at(&self, at: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
+            crate::units::uu_ffi::compute_sound_in(1., at, sim_world)
         }
-        fn clear_goals(&mut self, unit: u64) {
-            crate::units::cu_life::clear_goals(&mut cu_body::game::Game::default(), unit, 0);
+        fn citizen_stage(&mut self, unit: UnitRef, stage: CitizenStage, sim_world: &mut crate::World) -> CitizenAction {
+            self.records.records(|world| stage.advance(world, unit), sim_world)
         }
-        fn indicator(&self, unit: u64) -> u32 {
-            rec::with_unit(unit, |u| u.complex.mConversionEffect.mValue).unwrap_or_default()
+        fn work(&mut self, goal: GoalId, unit: u64, sim_world: &mut crate::World) {
+            crate::units::goal_obj::invoke_in(
+                self.records.owner,
+                goal,
+                crate::units::rust_goal::GoalAction::Work,
+                (unit, 0),
+                sim_world,
+            );
         }
-        fn create_effect(&mut self, unit: u64, effect: u32, handle: &mut u32) -> bool {
-            use crate::world::effects::{effects, EffectPlace, EffectRequest};
-            let created = effects().create(&EffectRequest {
-                graphic_effect: host_fwd::graphic_effect(effect),
-                place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
-            });
-            if !created.handle.is_none() {
-                *handle = created.handle.0;
+    }
+
+    impl ConversionHost for crate::units::uc_body::game::SessionGame<'_> {
+        fn begin_conversion(
+            &mut self,
+            class: Option<UnitClassHandle>,
+            unit: u64,
+            sim_world: &mut crate::World,
+        ) -> Option<ConversionStart> {
+            use std::ops::ControlFlow::Break;
+            let mut setup = None;
+            loop {
+                let result = (|world: &mut crate::World| {
+                    let setup = match setup.as_mut() {
+                        Some(started) => started,
+                        None => {
+                            let source = UnitQueries { unit, class: None }.resolve(world);
+                            let power = source.unit().map_or(0, |u| u.complex.mPower);
+                            if power < crate::units::uc_host_fwd::conversion_cost_in(&source).0 {
+                                return Break(None);
+                            }
+                            let Some((target, effects)) = ConversionEffects::enemy_target(source) else {
+                                return Break(Some(ConversionStart::Stop));
+                            };
+                            if effects.indicator != u32::MAX {
+                                return Break(Some(ConversionStart::Work { target, warn: false, tower: None }));
+                            }
+                            setup.insert(TowerSetup::new(target, effects))
+                        }
+                    };
+                    setup
+                        .advance(world, UnitQueries { unit, class })
+                        .map_break(|tower| Some(ConversionStart::Work { target: setup.target, warn: true, tower }))
+                })(sim_world);
+                if let Break(start) = result {
+                    return start;
+                }
             }
-            created.result == 0
         }
-        fn warn(&mut self, unit: u64, target: u64) {
-            crate::units::player_events::UnitAlert::Conversion(unit).post(target);
+        fn release(&mut self, unit: u64, sim_world: &mut crate::World) {
+            let mut host = cu_body::game::Game::for_owner(self.records.owner);
+            crate::units::cu_world::release_conversion_effect(&mut host, unit, sim_world);
         }
-        fn too_soon(&self, unit: u64, class: u64) -> bool {
-            let now = crate::units::goals::game_time_now();
-            let start = rec::with_unit(unit, |u| u.complex.mConversionStartTime).unwrap_or_default();
-            let min = rec::with_class(class, |c| c.unit_class().fields.mMinConversionTime as u32).unwrap_or_default();
-            now.wrapping_sub(start) < min
+        fn clear_goals(&mut self, unit: u64, sim_world: &mut crate::World) {
+            let mut host = cu_body::game::Game::for_owner(self.records.owner);
+            crate::units::cu_life::clear_goals(&mut host, unit, 0, sim_world);
         }
-        fn elapsed(&mut self, unit: u64) -> i32 {
-            self.work_timer(unit)
+        fn finish_conversion(
+            &mut self,
+            priest: UnitQueries,
+            target: Option<u64>,
+            sim_world: &mut crate::World,
+        ) -> Option<u64> {
+            finish_conversion(&mut self.records, priest, target, sim_world)
         }
-        fn attempt(&self, unit: u64, target: u64, work_timer: i32, tick_seconds: f32) -> EeCombatConversionIn {
-            let resistance = rec::with_unit_stats(target, |s| s.mConversionResistance).unwrap_or_default();
-            let adaptation = resistance == 1.
-                && host_fwd::has_power(unit, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32)
-                && !rec::with_unit_class(unit, |_, c| {
-                    c.fields.is_crusader() || c.fields.mCategory as i64 == CATEGORY_BUILDING_PRIEST
-                })
-                .unwrap_or(false)
-                && rec::with_unit_class(target, |_, c| c.fields.mUnitType as i64 == UNIT_TYPE_TOWN_CENTER)
-                    .unwrap_or(false);
-            let rate = rec::with_unit_stats(unit, |s| s.mConversionRate).unwrap_or_default();
-            let factor =
-                rec::with_read(|t| Some(rec::unit_view(t, target)?.player()?.player().fields.mConversionFactor))
-                    .unwrap_or_default();
-            EeCombatConversionIn {
-                work_timer,
-                tick_seconds,
-                resistance,
-                adaptation: i32::from(adaptation),
-                rate,
-                factor,
-            }
-        }
-        fn random(&mut self) -> f32 {
-            crate::units::uc_view::physics_generate()
-        }
-        fn available(&self, target: u64) -> bool {
-            rec::with_unit(rec::complex_handle(target), |u| {
-                !u.complex.mIsDisabled || matches!(u.complex.mDisabledReason, 0x1a | 0x1c)
-            })
-            .unwrap_or(true)
-        }
-        fn owner(&self, unit: u64) -> u64 {
-            rec::unit_player_handle(unit)
-        }
-        fn stats(&self, unit: u64) -> u64 {
-            rec::with_unit(unit, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats)).unwrap_or_default()
-        }
-        fn area_conversion(&self, unit: u64) -> bool {
-            rec::with_read(|t| Some(rec::unit_view(t, unit)?.player()?.player().fields.mAreaConversion))
-                .unwrap_or(false)
-        }
-        fn nearby(&self, at: [f32; 3]) -> Vec<u64> {
-            let radius = ee_data::tables::ee_data_world_entry(35).mFloatValue;
-            crate::units::uu_ffi::units_near(at, radius)
-        }
-        fn seen(&self, unit: u64, other: u64) -> bool {
-            rec::with_read(|t| {
-                let player = rec::unit_view(t, unit).and_then(|u| u.player());
-                let pid = player.as_ref().map_or(0, |p| p.id() as usize);
-                rec::unit_view(t, other).and_then(|u| u.tile()).is_some_and(|tile| tile.visibility(pid) > 1)
-                    || player.is_some_and(|p| p.sees_all())
-            })
-        }
-        fn started(&self, unit: u64) -> bool {
-            rec::with_unit(unit, |u| u.complex.mConversionStartTime != 0).unwrap_or(false)
-        }
-        fn creation_sound(&self, stats: u64) -> u64 {
-            rec::with_read(|t| rec::stats_view(t, stats).map_or(0, |s| s.links().mCreationSound.raw() as u64))
-        }
-        fn involved(&self, unit: u64, old_player: u64) -> bool {
-            let owner = self.owner(unit);
-            let current = crate::units::cu_view::current_player().unwrap_or_default();
-            owner == current || old_player == current
-        }
-        fn play_full(&mut self, sound: u64) {
-            audio::play(sound, audio::Playback::Once([1., 0., 1.]));
-        }
-        fn temple(&self, class: u64) -> bool {
-            rec::with_class(class, |c| c.category() as i64 == CATEGORY_BUILDING_PRIEST).unwrap_or(false)
-        }
-        fn swirl(&self, unit: u64) -> u32 {
-            rec::with_unit(unit, |u| u.complex.mCloaked).unwrap_or_default()
-        }
-        fn smoke(&self, unit: u64) -> u32 {
-            rec::with_unit(unit, |u| u.complex.mGrowTime).unwrap_or_default()
-        }
-        fn play_tower(&mut self, at: [f32; 3]) {
-            let sound = crate::world::game_hooks::shared()
-                .sounds
-                .handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32) as u64;
-            let params = crate::units::uu_ffi::compute_sound(audio::volume(sound), at);
-            audio::play(sound, audio::Playback::Once(params));
-        }
-        fn destroy(&mut self, handle: u32) {
-            host_fwd::destroy_effect(handle);
-        }
-        fn conversion_input(&mut self, priest: u64, target: u64) -> EeCombatCanConvertIn {
-            use crate::units::{host_fwd, rec, uc_host_fwd};
-            let cost = uc_host_fwd::conversion_cost(priest);
-            let mut i = EeCombatCanConvertIn { cost, same_category: 1, ..Default::default() };
-            // The class and player queries may call other simulation bodies. Keep
-            // their order and never hold a mutable world borrow across them.
-            rec::with_read(|t| {
-                let p = rec::unit_view(t, priest);
-                let u = rec::unit_view(t, target);
-                if let Some(p) = &p {
-                    [i.priest_x, i.priest_y, i.priest_z] = p.location();
-                }
-                if let Some(u) = &u {
-                    [i.target_x, i.target_y, i.target_z] = u.location();
-                }
-                let (Some(p), Some(u)) = (p, u) else { return };
-                let pc = p.class();
-                let tc = u.class();
-                let category = pc.as_ref().map_or(0, |c| c.category() as i64);
-                i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
-                i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
-                i.adaptation =
-                    host_fwd::has_power(priest, crate::tech_consts::EECivPowerID::kCivPowerAdaptation as i32) as i32;
-                let (owner, other) = (p.player(), u.player());
-                i.same_player =
-                    i32::from(owner.as_ref().map_or(0, |x| x.handle()) == other.as_ref().map_or(0, |x| x.handle()));
-                if let (Some(owner), Some(other)) = (&owner, &other) {
-                    i.enemy = i32::from(owner.enemy(other.id() as usize) != 0);
-                }
-                if let Some(stats) = p.stats() {
-                    let fields = &stats.upgrade().fields;
-                    i.conversion_rate = fields.mConversionRate;
-                    i.converts_priests = i32::from(fields.mConvertsPriests);
-                    i.converts_buildings = i32::from(fields.mConvertsBuildings);
-                    i.range = stats.range();
-                }
-                let fields = u.complex_fields();
-                i.target_disabled = i32::from(fields.mIsDisabled);
-                i.target_protected = i32::from(fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c));
-                i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.mConversionResistance);
-                i.target_hit_points = u.hit_points() as i32;
-                if let Some(c) = &tc {
-                    let ty = c.unit_type() as i64;
-                    i.target_town_center = i32::from(ty == UNIT_TYPE_TOWN_CENTER);
-                    i.target_settlement = i32::from(ty == UNIT_TYPE_SETTLEMENT);
-                    i.attackable = i32::from(!c.unit_class().fields.mIsFlare);
-                    i.target_cyber = i32::from(c.unit_class().fields.mIsCyber);
-                    let cat = c.category();
-                    i.target_land_priest = i32::from(cat as i64 == CATEGORY_LAND_PRIEST);
-                    i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat as usize));
-                    if let Some(pc) = &pc {
-                        i.damage = conversion_damage(pc.unit_class().fields.mAmmoType, |ammo| {
-                            crate::combat::damage_table::ee_combat_damage_factor(c.family() as i32, ammo)
-                        });
+        fn conversion_step(
+            &mut self,
+            unit: u64,
+            class: Option<UnitClassHandle>,
+            target: u64,
+            warn: bool,
+            sim_world: &mut crate::World,
+        ) -> Option<ConversionAttempt> {
+            use crate::units::player_events::{EventBatch, UnitAlert};
+            use std::ops::ControlFlow::{Break, Continue};
+            let queries = crate::units::unit_queries::UnitQueries { unit, class };
+            // The final warning callback may change the timer or the priest.
+            let mut events = None;
+            loop {
+                let result = self.records.records(
+                    |world| {
+                        if warn {
+                            let batch = events
+                                .get_or_insert_with(|| EventBatch::unit(world, target, UnitAlert::Conversion(unit)));
+                            if let Some(boundary) = batch.advance(world) {
+                                return Continue(boundary);
+                            }
+                        }
+                        Break(
+                            ConversionStep::prepare(queries.resolve(world), target)
+                                .map(|step| (step, world.defer_gameplay_draw())),
+                        )
+                    },
+                    sim_world,
+                );
+                match result {
+                    Continue(boundary) => boundary.deliver(self.records.owner, sim_world),
+                    Break(step) => {
+                        let (step, wait) = step?;
+                        return step.resolve(|| wait.finish(self.records.owner, sim_world));
                     }
                 }
-                i.same_category = i32::from(category == tc.as_ref().map_or(0, |c| c.category() as i64));
-                i.power = p.power() as i32;
-                i.at_copper = i32::from(
-                    owner.and_then(|x| x.tech_tree()).is_some_and(|tree| tree.current_epoch() >= TECH_EPOCH_COPPER),
-                );
-                i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
-                i.shielded = i32::from(crate::units::u12a_small::has_effect(
-                    &mut crate::units::cu_body::game::Game::default(),
-                    target,
-                    4,
-                ));
-            });
-            i
+            }
+        }
+        fn play_full(&mut self, sound: audio::Cue, sim_world: &mut crate::World) {
+            sound.play(self.records.owner, audio::Playback::Once([1., 0., 1.]), sim_world);
+        }
+        fn play_tower(&mut self, at: [f32; 3], catalog: &audio::Sounds, sim_world: &mut crate::World) {
+            let sound = catalog.handle(crate::game_ids::EESoundID::kSoundPriestTowerConvert as u32);
+            let params = crate::units::uu_ffi::compute_sound_in(catalog.volume(sound as u64), at, sim_world);
+            catalog.play(self.records.owner, sound, audio::Playback::Once(params), sim_world);
+        }
+        fn conversion_input(
+            &mut self,
+            priest: u64,
+            query: ConversionQuery<'_>,
+            sim_world: &mut crate::World,
+        ) -> ConversionProgress {
+            let mut i = EeCombatCanConvertIn { same_category: 1, ..Default::default() };
+            self.records.records(
+                |world| {
+                    let source = crate::units::unit_queries::UnitQueries { unit: priest, class: None }.resolve(world);
+                    let candidate = query.resolve(&source);
+                    // Each visible candidate has a cost record, followed by the
+                    // final charge even when there were no nearby units.
+                    let (cost, trace) = crate::units::uc_host_fwd::conversion_cost_in(&source);
+                    let (other, target) = match candidate {
+                        std::ops::ControlFlow::Continue(pair) => pair,
+                        std::ops::ControlFlow::Break(saved) => {
+                            spend_conversion_faith(world, priest, cost);
+                            return ConversionProgress::Break(saved.sound(world, priest));
+                        }
+                    };
+                    i.cost = cost;
+                    let p = crate::world::UnitView::from_world_handle(world, priest);
+                    let u = crate::world::UnitView::from_world_handle(world, target);
+                    let pc = p.as_ref().and_then(|v| v.class_in(world));
+                    let tc = u.as_ref().and_then(|v| v.class_in(world));
+                    if let (Some(source), Some(dest)) = (&pc, &tc) {
+                        i.damage = conversion_damage(source.unit_class().fields.mAmmoType, |ammo| {
+                            world.unit_classes().damage_factor(dest.family() as i32, ammo)
+                        });
+                    }
+
+                    if let Some(p) = &p {
+                        [i.priest_x, i.priest_y, i.priest_z] = p.location();
+                    }
+                    if let Some(u) = &u {
+                        [i.target_x, i.target_y, i.target_z] = u.location();
+                    }
+                    let (Some(p), Some(u)) = (p, u) else {
+                        return ConversionProgress::Continue(ConversionCheck { other, input: i, trace });
+                    };
+                    let category = pc.as_ref().map_or(0, |c| c.category() as i64);
+                    i.crusader = i32::from(pc.as_ref().is_some_and(|c| c.unit_class().fields.is_crusader()));
+                    i.building_priest = i32::from(category == CATEGORY_BUILDING_PRIEST);
+                    let (owner, victim) = (p.player_in(world), u.player_in(world));
+                    i.adaptation = i32::from(owner.as_ref().is_some_and(|p| has_adaptation(world, p.player())));
+                    i.same_player = i32::from(
+                        owner.as_ref().map_or(0, |x| x.handle()) == victim.as_ref().map_or(0, |x| x.handle()),
+                    );
+                    if let (Some(owner), Some(other)) = (&owner, &victim) {
+                        i.enemy = i32::from(owner.enemy(other.id() as usize) != 0);
+                    }
+                    if let Some(stats) = p.stats() {
+                        let fields = &stats.upgrade().fields;
+                        i.conversion_rate = fields.mConversionRate;
+                        i.converts_priests = i32::from(fields.mConvertsPriests);
+                        i.converts_buildings = i32::from(fields.mConvertsBuildings);
+                        i.range = stats.range();
+                    }
+                    let fields = u.complex_fields();
+                    i.target_disabled = i32::from(fields.mIsDisabled);
+                    i.target_protected = i32::from(fields.mIsDisabled && matches!(fields.mDisabledReason, 0x1a | 0x1c));
+                    i.resistance = u.stats().map_or(0., |stats| stats.upgrade().fields.mConversionResistance);
+                    i.target_hit_points = u.hit_points() as i32;
+                    if let Some(c) = &tc {
+                        let ty = c.unit_type() as i64;
+                        i.target_town_center = i32::from(ty == UNIT_TYPE_TOWN_CENTER);
+                        i.target_settlement = i32::from(ty == UNIT_TYPE_SETTLEMENT);
+                        i.attackable = i32::from(!c.unit_class().fields.mIsFlare);
+                        i.target_cyber = i32::from(c.unit_class().fields.mIsCyber);
+                        let cat = c.category();
+                        i.target_land_priest = i32::from(cat as i64 == CATEGORY_LAND_PRIEST);
+                        i.target_land_building = i32::from(crate::units::cls_dispatch::is_land_building(cat as usize));
+                    }
+                    i.same_category = i32::from(category == tc.as_ref().map_or(0, |c| c.category() as i64));
+                    i.power = p.power() as i32;
+                    i.at_copper = i32::from(owner.and_then(|x| x.tech_tree_in(world)).is_some_and(|tree| {
+                        world.tech().era(tree.current_epoch() as i32) >= Some(ee_data::era::Era::Copper)
+                    }));
+                    i.priest_cyber = i32::from(pc.is_some_and(|c| c.unit_class().fields.mIsCyber));
+                    i.shielded = i32::from(fields.mAffectingAreaEffects.items.iter().any(|&effect| {
+                        world.area_effects.affecting_template(effect).0
+                            == crate::tech::area_effect::EE_AREA_EFFECT_CONVERSION_IMMUNITY
+                    }));
+                    ConversionProgress::Continue(ConversionCheck { other, input: i, trace })
+                },
+                sim_world,
+            )
         }
     }
 
-    pub fn play_effect(unit: u64, technology: i32) {
-        play_unit_effect(&mut Game::default(), 0, unit, i64::from(technology));
+    pub fn play_effect(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        technology: i32,
+        sim_world: &mut crate::World,
+    ) {
+        update_citizen(
+            &mut Game::for_owner(owner),
+            unit.into(),
+            CitizenStage::ExplicitEffect(i64::from(technology)),
+            sim_world,
+        );
     }
 
-    pub(crate) fn citizen(class: u64, unit: u64) {
-        update_citizen(&mut Game::default(), class, unit);
+    pub(crate) fn citizen(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: impl Into<UnitRef>,
+        sim_world: &mut crate::World,
+    ) {
+        update_citizen(&mut Game::for_owner(owner), unit.into(), CitizenStage::Start, sim_world);
     }
 
-    pub(crate) fn hide_effects(class: u64, unit: u64) {
-        hide_conversion(&mut Game::default(), class, unit);
+    pub(in crate::units) fn hide_effects(
+        host: &mut crate::units::uc_body::game::SessionGame<'_>,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        host.finish_conversion(UnitQueries { unit, class }, None, sim_world);
     }
 
-    pub(crate) fn heal_search(unit: u64) {
-        TimerStep::apply(unit, |_, seconds| TimerStep::HealSearch(seconds));
+    pub(crate) fn heal_search(world: &mut crate::World, unit: impl Into<UnitRef>) {
+        TimerStep::apply(world, unit, |_, seconds| TimerStep::HealSearch(seconds));
     }
-    pub(crate) fn rotting_time(unit: u64) -> i32 {
-        TimerStep::apply(unit, |ms, _| TimerStep::Rotting(ms))
+    pub(crate) fn rotting_time(world: &mut crate::World, unit: impl Into<UnitRef>) -> i32 {
+        TimerStep::apply(world, unit, |ms, _| TimerStep::Rotting(ms))
     }
-    pub(crate) fn resources_rotting(unit: u64) {
-        TimerStep::apply(unit, |ms, _| TimerStep::ResourcesRotting(ms));
+    pub(crate) fn resources_rotting(world: &mut crate::World, unit: impl Into<UnitRef>) {
+        TimerStep::apply(world, unit, |ms, _| TimerStep::ResourcesRotting(ms));
     }
 
     /// Both temple and basic priest updates end with this action. Each target
     /// observes the current owner after any effects from earlier conversions.
-    pub(crate) fn convert_due(class: u64, unit: u64, mut commands: impl FnMut(crate::units::uu_body::UnitAction)) {
-        update_conversion(&mut Game::default(), class, unit, |h, target| {
-            // Resolve the same live or staged owner as creation and use the
-            // player's actual ID, which can differ from its staging slot.
-            let id = i64::from(h.unit_player_id(unit));
-            crate::units::uu_body::game::convert(target, id, true, &mut commands)
-        });
+    pub(crate) fn convert_due(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        update_conversion(
+            &mut Game::for_owner(owner),
+            class,
+            unit,
+            |h, target, sim_world| {
+                // Resolve the same live or staged owner as creation and use the
+                // player's actual ID, which can differ from its staging slot.
+                let id = i64::from(h.unit_player_id(unit, sim_world));
+                crate::units::uu_body::convert_unit(
+                    &mut crate::units::uu_body::game::Game::for_owner(owner),
+                    target,
+                    id,
+                    true,
+                    sim_world,
+                )
+            },
+            sim_world,
+        );
     }
 
     /// No host statement can intervene between a unit's reload and target-search countdowns.
-    pub(crate) fn combat_timers(unit: u64) {
-        TimerStep::apply(unit, |ms, _| TimerStep::Combat(ms));
+    pub(crate) fn combat_timers(world: &mut crate::World, unit: impl Into<UnitRef>) {
+        TimerStep::apply(world, unit, |ms, _| TimerStep::Combat(ms));
     }
 
-    /// The shield status belongs to this query. Cyber units skip the shield check.
-    pub(crate) fn conversion(priest: u64, target: u64) -> (bool, Option<bool>) {
-        can_convert(&mut Game::default(), priest, target)
-    }
-
-    /// `EECanConvert(priest, target, flag)`: whether the priest can convert the target now; `flag` written when the
-    /// decision writes it.
-    pub fn ee_units_ucp_can_convert(priest: *mut c_void, target: *mut c_void, flag: &mut bool) -> bool {
-        let (result, written) = conversion(priest as usize as u64, target as usize as u64);
-        if let Some(value) = written {
-            *flag = value;
-        }
-        result
+    /// The shield status belongs to this query and uses the same unit records.
+    pub fn conversion(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        priest: u64,
+        target: u64,
+        sim_world: &mut crate::World,
+    ) -> (bool, Option<bool>) {
+        can_convert(&mut Game::for_owner(owner), priest, target, sim_world)
     }
 }
 

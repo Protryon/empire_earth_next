@@ -1,163 +1,220 @@
 //! Direct calls on the RTSUnit hierarchy. The live kind is checked at each
 //! virtual boundary because destruction changes it before calling base methods.
 
-#![cfg(not(test))]
-
 use crate::game_ids::EEResourceType;
 use crate::unit_ids::EEUnitCategory;
 use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+#[cfg(not(test))]
 use crate::units::rec;
 
 /// `EEUnit::IsPassableBy(other)`: a unit that doesn't block its tile, a dead one that is no resource, or wood for a
 /// unit whose terrain mask has bit 14 (it crosses forests).
-fn unit_is_passable_by(unit: u64, other: u64) -> bool {
-    crate::units::uu_host::read(|t| {
-        let Some(u) = rec::unit_view(t, unit) else { return false };
-        let Some(c) = u.class() else { return false };
-        let class = &c.unit_class().fields;
-        !class.mBlocksTile
-            || (u.hit_points() == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as _)
-            || (class.mResourceType == EEResourceType::kResourceWood as i32
-                && rec::unit_view(t, other)
-                    .and_then(|o| o.stats())
-                    .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
-    })
+pub(crate) fn unit_is_passable_by(
+    world: &crate::World,
+    unit: &crate::world::Unit,
+    class: Option<&crate::world::UnitClass>,
+    other: u64,
+) -> bool {
+    if unit.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT {
+        return super::cu_world::is_passable_by(world, unit, class, other);
+    }
+    let Some(class) = class else { return false };
+    let class = &class.fields;
+    !class.mBlocksTile
+        || (unit.unit.mHitPoints == 0 && class.mCategory != EEUnitCategory::kUnitCategoryResource as u32)
+        || (class.mResourceType == EEResourceType::kResourceWood as i32
+            && crate::world::UnitView::from_world_handle(world, other)
+                .and_then(|o| o.stats())
+                .is_some_and(|s| (s.upgrade().fields.mTerrainMask >> 14) & 1 != 0))
 }
 
+/// The receiver of the next lifecycle callback. Never carry this choice
+/// across another callback, since a destructor can change the object kind.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LifecycleUnit {
+    pub handle: u64,
+    complex: bool,
+}
+impl LifecycleUnit {
+    pub(crate) fn read(handle: u64, row: Option<&crate::world::Unit>) -> Self {
+        Self { handle, complex: row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT) }
+    }
+}
+
+/// The virtual free may start at the live kind, or continue a complex
+/// release which already removed its parts during the final holder edit.
+pub(super) enum NodeEdit {
+    Begin,
+    Cleared(super::cu_life::PendingModelRelease, super::cu_small::ModelPlacement),
+    Verified(crate::ids::UnitId),
+}
+
+impl NodeEdit {
+    #[cfg(not(test))]
+    pub(super) fn clear(model: super::cu_life::PendingModelRelease) -> Self {
+        let cleared = model.clear_model();
+        Self::Cleared(model, cleared)
+    }
+
+    pub(super) fn apply(self, mut step: super::step::UnitStep<'_>, last: bool, retire_base: bool) -> NodeRelease {
+        let unit = step.handle;
+        let key = match self {
+            Self::Begin => return NodeRelease::begin(step, retire_base),
+            Self::Cleared(model, cleared) => {
+                let key = model.key;
+                match model.finish_free_node(&mut step, cleared, last) {
+                    Ok(true) => key,
+                    Ok(false) => return NodeRelease::Replaced,
+                    Err(id) => return NodeRelease::Verify(id),
+                }
+            }
+            Self::Verified(key) => {
+                if !super::eu_more::release_verified(step.world, unit, key, last) {
+                    return NodeRelease::Replaced;
+                }
+                key
+            }
+        };
+        if retire_base {
+            NodeRelease::Base(super::eu_more::BaseDestruction::begin(step.world, key))
+        } else {
+            NodeRelease::Done
+        }
+    }
+}
+
+/// Resolve the dynamic kind just before FreeNode. Only the last simple
+/// reference can go straight from unlinking its node to the base destructor.
+pub(super) enum NodeRelease {
+    Replaced,
+    Model(super::cu_life::PendingModelRelease),
+    Verify(crate::ids::UnitId),
+    Base(super::eu_more::BaseDestruction),
+    Done,
+}
+
+impl NodeRelease {
+    pub(super) fn begin(step: super::step::UnitStep<'_>, last: bool) -> Self {
+        let unit = step.handle;
+        if step
+            .key
+            .and_then(|id| step.world.units().get(id))
+            .is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT)
+        {
+            return Self::Model(super::cu_life::PendingModelRelease::free_parts(step));
+        }
+        match super::eu_more::release_node(step.world, unit, None) {
+            Err(id) => Self::Verify(id),
+            Ok(()) if last => Self::Base(super::eu_more::BaseDestruction::after_free(step.world, unit)),
+            Ok(()) => Self::Done,
+        }
+    }
+}
+
+#[cfg(not(test))]
 pub mod game {
     use super::*;
-    use crate::units::{
-        cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, cu_small, cu_world, dop_more, dop_repair, eu_more,
-    };
+    use crate::units::{cu_body, cu_body::game::Game as Complex, cu_life, cu_misc, eu_more};
 
-    fn complex(unit: u64) -> bool {
-        rec::with_unit(unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT).unwrap_or(false)
+    use crate::world::game_hooks::GameWorld;
+
+    fn is_complex(owner: &dyn GameWorld, unit: u64, sim_world: &crate::World) -> bool {
+        rec::with_unit_in(owner, unit, |u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, sim_world)
+            .unwrap_or(false)
     }
 
     /// Copying a transport can recursively convert its passengers. Resolve
     /// object kinds first, then compare the players only at the transfer step.
-    pub(crate) fn copy_from(unit: u64, source: u64, transfer: impl FnOnce(u64, cu_life::PassengerTransfer)) {
-        if !cu_life::copy_from(&mut Complex::default(), unit, source, |_, other, owners| transfer(other, owners)) {
-            eu_more::copy_from(&mut eu_more::game::Game, unit, source);
-        }
+    pub(crate) fn copy_from(
+        owner: &dyn GameWorld,
+        unit: u64,
+        source: u64,
+        transfer: impl FnOnce(u64, cu_life::PassengerTransfer, &mut crate::World),
+        sim_world: &mut crate::World,
+    ) {
+        cu_life::copy_from(
+            &mut Complex::for_owner(owner),
+            unit,
+            source,
+            |_, other, owners, sim_world| transfer(other, owners, sim_world),
+            sim_world,
+        );
     }
 
-    pub fn invalidate(unit: u64) {
-        if complex(unit) {
-            cu_body::invalidate(&mut Complex::default(), unit)
-        } else {
-            eu_more::remove(&mut eu_more::game::Game, unit, false)
+    impl LifecycleUnit {
+        pub(crate) fn invalidate(self, owner: &dyn GameWorld, sim_world: &mut crate::World) {
+            if self.complex {
+                cu_body::invalidate(&mut Complex::for_owner(owner), self.handle, sim_world)
+            } else {
+                eu_more::remove(&mut eu_more::Game::for_owner(owner), self.handle, false, sim_world)
+            }
         }
-    }
-    pub fn sight_here(unit: u64, on: bool) {
-        if let Some((true, x, y)) =
-            rec::with_unit(unit, |u| (u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT, u.rts.mTileX, u.rts.mTileY))
-        {
-            crate::units::sight_host::ee_units_sight(unit, x as u32, y as u32, u8::from(on));
-        }
-    }
-    pub fn repair_pointers(unit: u64, major: u32, minor: u32) {
-        if complex(unit) {
-            dop_repair::game::repair_pointers(unit, major, minor);
-        }
-    }
-    pub fn clear(unit: u64) {
-        if complex(unit) {
-            cu_small::clear(&mut Complex::default(), unit)
-        } else {
-            eu_more::clear(&mut eu_more::game::Game, unit)
-        }
-    }
-    pub(crate) fn free_node(unit: u64) {
-        if complex(unit) {
-            cu_life::free_node(&mut Complex::default(), unit)
-        } else {
-            crate::units::eu_more::rts_free_node(&mut crate::units::eu_more::Game, unit)
-        }
-    }
-    pub(crate) fn is_passable_by(unit: u64, other: u64) -> bool {
-        if complex(unit) {
-            cu_world::is_passable_by(&mut Complex::default(), unit, other)
-        } else {
-            unit_is_passable_by(unit, other)
-        }
-    }
-    pub fn checksum(unit: u64, flags: u32) -> i64 {
-        if complex(unit) {
-            cu_life::get_checksum(&mut Complex::default(), unit, flags)
-        } else {
-            0
-        }
-    }
-    pub(crate) fn area_tile(unit: u64, land: bool, range: i64) -> (i64, i64) {
-        if complex(unit) {
-            cu_world::find_area_tile(&mut Complex::default(), unit, land, range)
-        } else {
-            crate::units::eu_body::game::area_tile(unit, land, range)
-        }
-    }
-    pub fn kill(unit: u64, killed: bool, keep_research: bool, other: bool) {
-        if complex(unit) {
-            cu_body::kill(&mut Complex::default(), unit, killed, keep_research, other)
-        } else {
-            crate::units::eu_body::game::kill(unit, killed, keep_research, other)
-        }
-    }
-    pub fn load_media(unit: u64, foundation: bool) {
-        if complex(unit) {
-            cu_misc::load_media(&mut Complex::default(), unit, foundation)
-        } else {
-            eu_more::load_media(&mut eu_more::game::Game, unit, foundation)
-        }
-    }
-    pub(crate) fn finish_load(unit: u64, major: i32, minor: i32) {
-        if complex(unit) {
-            dop_more::game::finish_load(unit, major as u32, minor as u32);
-        }
-        crate::units::step::UnitStep::live(unit, |step| step.finish_load());
-    }
-}
 
-/// The calls ee_game's RTS bodies make on a unit (rts units.rs and world.rs `cpp_shims!`: were C++ shims), by
-/// address.
-pub mod shims {
-    use super::*;
-
-    /// `unit->SightOnHere()`
-    pub fn sight_on_here(unit: usize) {
-        game::sight_here(unit as u64, true)
-    }
-
-    /// `unit->SightOffHere()`
-    pub fn sight_off_here(unit: usize) {
-        game::sight_here(unit as u64, false)
-    }
-
-    /// `unit->Invalidate()`
-    pub fn invalidate(unit: usize) {
-        game::invalidate(unit as u64)
-    }
-
-    /// `unit->RepairPointers(first, second)`
-    pub fn repair_pointers(unit: usize, first: u32, second: u32) {
-        game::repair_pointers(unit as u64, first, second)
-    }
-
-    fn ref_op(unit: usize, add: bool) {
-        if add {
-            crate::units::cu_fwd_view::add_unit_ref(unit as u64);
-        } else {
-            crate::units::cu_fwd_view::release_unit_ref(unit as u64);
+        pub(crate) fn kill(
+            self,
+            owner: &dyn GameWorld,
+            killed: bool,
+            keep_research: bool,
+            other: bool,
+            sim_world: &mut crate::World,
+        ) {
+            if self.complex {
+                cu_body::kill(&mut Complex::for_owner(owner), self.handle, killed, keep_research, other, sim_world)
+            } else {
+                crate::units::eu_body::game::kill_in(owner, self.handle, killed, keep_research, other, sim_world)
+            }
         }
     }
-
-    /// `unit->Reference()`
-    pub fn reference(unit: usize) {
-        ref_op(unit, true)
+    pub fn sight_here_in(owner: &dyn GameWorld, unit: u64, on: bool, sim_world: &mut crate::World) {
+        crate::units::sight_host::complex_sight(owner, unit, None, on, sim_world);
     }
-
-    /// `unit->Dereference()`
-    pub fn dereference(unit: usize) {
-        ref_op(unit, false)
+    pub fn clear(owner: &dyn GameWorld, unit: u64, sim_world: &mut crate::World) {
+        cu_life::UnitReset::clear(owner, unit, sim_world);
+    }
+    pub(crate) fn is_passable_by(owner: &dyn GameWorld, unit: u64, other: u64, sim_world: &crate::World) -> bool {
+        rec::with_unit_and_class_in(owner, unit, |w, u, c| unit_is_passable_by(w, u, c, other), sim_world)
+            .unwrap_or(false)
+    }
+    pub(crate) fn is_passable_by_in(world: &crate::World, unit: u64, other: u64) -> bool {
+        rec::unit_and_class_in(world, unit).is_some_and(|(unit, class)| unit_is_passable_by(world, unit, class, other))
+    }
+    pub fn kill_for(
+        owner: &dyn GameWorld,
+        unit: u64,
+        killed: bool,
+        keep_research: bool,
+        other: bool,
+        sim_world: &mut crate::World,
+    ) {
+        LifecycleUnit { handle: unit, complex: is_complex(owner, unit, sim_world) }.kill(
+            owner,
+            killed,
+            keep_research,
+            other,
+            sim_world,
+        );
+    }
+    pub fn load_media(owner: &dyn GameWorld, unit: u64, foundation: bool, sim_world: &mut crate::World) {
+        use crate::units::upgrade_media;
+        use crate::world::preload::PreloadPost;
+        let source = crate::units::unit_queries::UnitQueries { unit, class: None };
+        let (complex, background) = source.inspect_link_for(
+            owner,
+            |world, row| {
+                (
+                    row.is_some_and(|u| u.rts.mObjectKind.mValue == EE_OBJECT_COMPLEX_UNIT),
+                    foundation.then(|| PreloadPost::class(world, unit, true)),
+                )
+            },
+            sim_world,
+        );
+        if let Some(post) = background {
+            post.post(sim_world);
+        } else if !foundation {
+            upgrade_media::game::unit_class_media(owner, unit, upgrade_media::EE_UNITS_UPGRADE_MEDIA_LOAD, sim_world);
+        }
+        if complex {
+            cu_misc::finish_media(&mut Complex::for_owner(owner), unit, foundation, sim_world);
+        }
     }
 }

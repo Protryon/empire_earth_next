@@ -1,9 +1,8 @@
-//! cls_building.rs's tests over a mock world: a terrain grid, a mesh of corner heights, units with their records.
+//! Terrain tests use the world map. Gate callbacks use a mock unit roster.
 
 use super::*;
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 use crate::units::unit_fields::{EeUnitsRtsUnitFields, EeUnitsUnitFields};
-use std::collections::BTreeMap;
 
 struct MockUnit {
     rts: Box<EeUnitsRtsUnitFields>,
@@ -18,11 +17,6 @@ struct MockUnit {
 
 #[derive(Default)]
 struct Mock {
-    size: i32,
-    terrain: BTreeMap<(i32, i32), i32>,
-    raised: BTreeMap<(i32, i32), i32>,
-    z: BTreeMap<(i32, i32), f32>,
-    space: bool,
     units: Vec<MockUnit>,
     /// the set 0x62's unit types; the hostile (player, other id) pairs
     set: Vec<u32>,
@@ -30,15 +24,6 @@ struct Mock {
 }
 
 impl Mock {
-    fn new(size: i32, terrain: i32) -> Mock {
-        let mut m = Mock { size, ..Default::default() };
-        for x in 0..size {
-            for y in 0..size {
-                m.terrain.insert((x, y), terrain);
-            }
-        }
-        m
-    }
     fn add(&mut self, x: f32, y: f32, player: i32, unit_type: u32, sphere: f32) -> u64 {
         let class = EeUnitsUnitClassFields {
             mUnitType: unit_type as _,
@@ -64,7 +49,7 @@ impl Mock {
 }
 
 impl BuildingHost for Mock {
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit {
+    fn unit(&mut self, obj: u64, _sim_world: &crate::World) -> EeUnitsUuUnit {
         let u = self.u(obj);
         EeUnitsUuUnit {
             obj,
@@ -79,39 +64,10 @@ impl BuildingHost for Mock {
             ..Default::default()
         }
     }
-    fn gate_unit(&mut self, obj: u64) -> (EeUnitsUuUnit, bool) {
-        let unit = self.unit(obj);
+    fn gate_unit(&mut self, obj: u64, sim_world: &crate::World) -> (EeUnitsUuUnit, bool) {
+        let unit = self.unit(obj, sim_world);
         let member = self.set.contains(&unit.class_fields.unwrap().mUnitType);
         (unit, member)
-    }
-    fn map_tile(&mut self, x: i32, y: i32) -> u64 {
-        if (0..self.size).contains(&x) && (0..self.size).contains(&y) {
-            0x10000 + (x as u64) * 0x100 + y as u64
-        } else {
-            0
-        }
-    }
-    fn tile_terrain(&mut self, tile: u64) -> i32 {
-        let (x, y) = (((tile - 0x10000) / 0x100) as i32, ((tile - 0x10000) % 0x100) as i32);
-        self.terrain[&(x, y)]
-    }
-    fn raised_corners(&mut self, x: i32, y: i32) -> i32 {
-        self.raised.get(&(x, y)).copied().unwrap_or(0)
-    }
-    fn mesh_z(&mut self, x: i32, y: i32) -> f32 {
-        self.z.get(&(x, y)).copied().unwrap_or(0.0)
-    }
-    fn is_space_map(&mut self) -> bool {
-        self.space
-    }
-    fn map_size(&mut self) -> i32 {
-        self.size
-    }
-    fn continent_at(&mut self, _x: i32, _y: i32) -> u64 {
-        7
-    }
-    fn hull_center(&mut self, _continent: u64) -> Tile {
-        [2, 2]
     }
     fn position(&mut self, unit: u64) -> [f32; 3] {
         self.u(unit).location
@@ -119,66 +75,107 @@ impl BuildingHost for Mock {
     fn units_near(&mut self, _point: [f32; 3], _radius: f32) -> Vec<u64> {
         (1..=self.units.len() as u64).map(|i| i * 0x100).collect()
     }
-    fn enemy(&mut self, player: u64, other_id: i32) -> bool {
+    fn enemy(&mut self, player: u64, other_id: i32, _sim_world: &crate::World) -> bool {
         self.enemies.contains(&(player, other_id))
     }
-    fn part(&mut self, complex: u64, next: bool) -> u64 {
-        assert!(next);
-        self.u(complex).next
+    fn gate_pieces(&mut self, unit: u64) -> [u64; 3] {
+        let next = self.u(unit).next;
+        [unit, next, self.u(next).next]
     }
+}
+
+fn grid(size: i32) -> (Box<crate::world::view_tests::FakeWorld>, World) {
+    use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, WorldView};
+    let mut world = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = size;
+    map.terrain.create_flat_mesh(size / 2, size / 2);
+    map.reserve_tiles((size * size) as usize);
+    map.reset_grid((size * size) as usize);
+    for y in 0..size as usize {
+        for x in 0..size as usize {
+            let (index, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(index));
+        }
+    }
+    let mut header = Box::new(FakeWorld::default());
+    header.rts.mMap = world.install_map(map) as usize;
+    GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    (header, world)
 }
 
 #[test]
 fn a_tile_faces_away_from_the_map_middle() {
-    let mut m = Mock::new(20, 0);
+    let (_header, m) = grid(20);
     // the middle is (10, 10): a tile below it faces north (0: the middle lies +y), one to its left faces 3
-    assert_eq!(facing_quarter(&mut m, 10, 2), 0);
-    assert_eq!(facing_quarter(&mut m, 10, 18), 1);
-    assert_eq!(facing_quarter(&mut m, 2, 10), 2);
-    assert_eq!(facing_quarter(&mut m, 18, 10), 3);
-    assert_eq!(facing_quarter(&mut m, 10, 10), 2, "the middle itself");
+    assert_eq!(facing_quarter(&m, 10, 2), 0);
+    assert_eq!(facing_quarter(&m, 10, 18), 1);
+    assert_eq!(facing_quarter(&m, 2, 10), 2);
+    assert_eq!(facing_quarter(&m, 18, 10), 3);
+    assert_eq!(facing_quarter(&m, 10, 10), 2, "the middle itself");
     // a space map: the continent's hull centre
-    m.space = true;
-    assert_eq!(facing_quarter(&mut m, 2, 0), 0);
+    assert_eq!(quarter(2, 0, 20, Some([2, 2])), 0);
+}
+
+#[test]
+fn installed_buildings_face_their_planet_center_in_space() {
+    use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable as Table};
+    let mut w = World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 8;
+    map.terrain.create_flat_mesh(4, 4);
+    map.terrain.set_is_space(4, 3, true);
+    w.install_map(map);
+    let (_, planet) = w.areas_mut().alloc(Table::Continents);
+    w.areas_mut().continent_mut(planet).unwrap().base.area.hull_center = crate::astar::hull::EeHullPoint::new(4, 2);
+    let mut cm = EeAStarCmRecord::new();
+    cm.width = 8;
+    cm.height = 8;
+    cm.continent_ids = Some(vec![1; 64].into());
+    cm.tables_mut().tables[Table::Continents as usize] = vec![0, planet];
+    crate::astar::pm::install_standalone(&mut w, cm);
+    assert_eq!(facing_quarter(&w, 4, 4), 2);
+    w.set_standalone_rate(2, 1.);
+    assert_eq!(facing_quarter(&w, 4, 4), 1);
 }
 
 #[test]
 fn terrain_runs_count_until_the_terrain_changes() {
-    let mut m = Mock::new(10, 0);
+    let (_header, mut m) = grid(10);
     for x in 5..10 {
-        m.terrain.insert((x, 4), TERRAIN_DEEP_WATER);
+        m.map_mut().unwrap().tile_mut(x, 4).unwrap().set_terrain_type(TERRAIN_DEEP_WATER);
     }
-    assert_eq!(terrain_run(&mut m, 4, 4, 1, 0, 5, TERRAIN_DEEP_WATER), (true, 5));
-    assert_eq!(terrain_run(&mut m, 6, 4, 1, 0, 5, TERRAIN_DEEP_WATER), (false, 3), "the map ends");
-    assert_eq!(terrain_run(&mut m, 0, 0, -1, 0, 5, 0), (false, 0), "the unsigned coordinate wraps off the map");
+    assert_eq!(terrain_run(m.map(), 4, 4, 1, 0, 5, TERRAIN_DEEP_WATER), (true, 5));
+    assert_eq!(terrain_run(m.map(), 6, 4, 1, 0, 5, TERRAIN_DEEP_WATER), (false, 3), "the map ends");
+    assert_eq!(terrain_run(m.map(), 0, 0, -1, 0, 5, 0), (false, 0), "the unsigned coordinate wraps off the map");
 }
 
 #[test]
 fn a_navy_yard_faces_the_water() {
-    let mut m = Mock::new(20, 0);
+    let (_header, mut m) = grid(20);
     // its quarter (0: +y) has no water; the next side (+x) has 5 tiles of it
     for x in 11..17 {
-        m.terrain.insert((x, 2), TERRAIN_DEEP_WATER);
+        m.map_mut().unwrap().tile_mut(x, 2).unwrap().set_terrain_type(TERRAIN_DEEP_WATER);
     }
-    assert_eq!(navy_yard_facing(&mut m, 10, 2), 2);
+    assert_eq!(navy_yard_facing(&m, 10, 2), 2);
     // no side has a full run: the longest
-    let mut m = Mock::new(20, 0);
-    m.terrain.insert((9, 2), TERRAIN_DEEP_WATER);
-    m.terrain.insert((8, 2), TERRAIN_DEEP_WATER);
-    assert_eq!(navy_yard_facing(&mut m, 10, 2), 3);
+    let (_header, mut m) = grid(20);
+    m.map_mut().unwrap().tile_mut(9, 2).unwrap().set_terrain_type(TERRAIN_DEEP_WATER);
+    m.map_mut().unwrap().tile_mut(8, 2).unwrap().set_terrain_type(TERRAIN_DEEP_WATER);
+    assert_eq!(navy_yard_facing(&m, 10, 2), 3);
 }
 
 #[test]
 fn a_dock_faces_the_most_space() {
-    let mut m = Mock::new(20, 0);
+    let (_header, mut m) = grid(20);
     for y in 0..10 {
-        m.terrain.insert((11, y), TERRAIN_SPACE);
-        m.terrain.insert((12, y), TERRAIN_SPACE);
+        m.map_mut().unwrap().tile_mut(11, y).unwrap().set_terrain_type(TERRAIN_SPACE);
+        m.map_mut().unwrap().tile_mut(12, y).unwrap().set_terrain_type(TERRAIN_SPACE);
     }
     for x in 11..17 {
-        m.terrain.insert((x, 5), TERRAIN_SPACE);
+        m.map_mut().unwrap().tile_mut(x, 5).unwrap().set_terrain_type(TERRAIN_SPACE);
     }
-    assert_eq!(dock_facing(&mut m, 10, 5), 2);
+    assert_eq!(dock_facing(&m, 10, 5), 2);
 }
 
 #[test]
@@ -194,23 +191,24 @@ fn gate_pieces_turn_and_line_up() {
 
 #[test]
 fn a_gate_line_is_level_on_flat_tiles_or_ramps_within_0_6() {
-    let mut m = Mock::new(10, 0);
+    let (_header, mut m) = grid(10);
     let tiles = wall_gate_tiles([5, 5], 1);
-    assert!(tiles_level(&mut m, &tiles));
-    m.z.insert((8, 5), 0.6);
-    m.raised.insert((7, 5), 2);
-    assert!(tiles_level(&mut m, &tiles));
-    m.z.insert((8, 5), 0.7);
-    assert!(!tiles_level(&mut m, &tiles));
-    m.z.clear();
-    m.raised.insert((7, 5), 1);
-    assert!(!tiles_level(&mut m, &tiles), "one raised corner");
-    assert!(!tiles_level(&mut m, &wall_gate_tiles([8, 5], 1)), "off the map");
+    assert!(tiles_level(&m, &tiles));
+    m.map_mut().unwrap().terrain.set_z(8, 5, 0.6);
+    m.map_mut().unwrap().terrain.set_z(8, 6, 0.6);
+    assert!(tiles_level(&m, &tiles));
+    m.map_mut().unwrap().terrain.set_z(8, 5, 0.7);
+    assert!(!tiles_level(&m, &tiles));
+    m.map_mut().unwrap().terrain.set_z(8, 5, 0.0);
+    assert!(!tiles_level(&m, &tiles), "one raised corner");
+    m.map_mut().unwrap().terrain.set_z(8, 6, 0.);
+    assert!(!tiles_level(&m, &[[10, 5]]), "off the map");
 }
 
 #[test]
 fn a_gate_opens_for_friends_and_against_enemies_near_it() {
-    let mut m = Mock::new(10, 0);
+    let sim_world = &mut crate::World::new();
+    let mut m = Mock::default();
     let gate = m.add(5.0, 5.0, 1, 0x200, 0.5);
     let door = m.add(6.0, 5.0, 1, 0x200, 0.5);
     let post = m.add(7.0, 5.0, 1, 0x200, 0.5);
@@ -222,20 +220,20 @@ fn a_gate_opens_for_friends_and_against_enemies_near_it() {
     }
     // a friendly soldier 1.2 from the post (range (0.25 + 1)^2 = 1.5625)
     let soldier = m.add(8.2, 5.0, 1, 0x10, 0.5);
-    assert!(passer_near(&mut m, gate));
-    assert!(!enemies_near(&mut m, gate));
+    assert!(passer_near(&mut m, gate, sim_world));
+    assert!(!enemies_near(&mut m, gate, sim_world));
     // standing still it does not pass; an enemy of the set does, for both tests
     m.u(soldier).max_velocity = 0.0;
-    assert!(!passer_near(&mut m, gate));
+    assert!(!passer_near(&mut m, gate, sim_world));
     m.u(soldier).player = 102;
     m.u(soldier).player_id = 2;
     m.enemies.push((101, 2));
     m.enemies.push((102, 1));
-    assert!(!passer_near(&mut m, gate));
+    assert!(!passer_near(&mut m, gate, sim_world));
     m.set.push(0x10);
-    assert!(passer_near(&mut m, gate));
-    assert!(enemies_near(&mut m, gate));
+    assert!(passer_near(&mut m, gate, sim_world));
+    assert!(enemies_near(&mut m, gate, sim_world));
     // too far
     m.u(soldier).location = [9.5, 5.0, 0.0];
-    assert!(!enemies_near(&mut m, gate));
+    assert!(!enemies_near(&mut m, gate, sim_world));
 }

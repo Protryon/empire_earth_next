@@ -1,30 +1,72 @@
 //! The scenario capture records over a table world: each record's bytes as the C++ wrote them.
 
-use std::collections::HashMap;
-
 use super::*;
 use crate::app::capture_record::Record;
+use crate::scenario::fields::{
+    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields, EeScenarioTriggerFields,
+};
+use crate::scenario::world_views::{read_world, write_world};
 
 /// Saves write their element ID into the file.
 #[derive(Default)]
 struct Table {
     committed: Vec<Record>,
-    session: CaptureSession,
 
     manager: u64,
     seed: u32,
     players: usize,
-    lists: HashMap<(u64, ScenarioElementKind), Vec<u64>>,
-    units: HashMap<u64, Vec<u32>>,
-    links: HashMap<u64, (u32, u64)>,
-    first: u64,
-    clock: CaptureClock,
-    last: u32,
-    checksums: Vec<u32>,
-    texts: HashMap<CaptureText, Vec<u8>>,
-    reads: Vec<CaptureText>,
+    files: Files,
+    header: Option<Box<crate::world::view_tests::FakeWorld>>,
+    physics: Option<super::super::entry::ScenarioPhysics>,
+}
+
+#[derive(Default)]
+struct Files {
+    replace_next: Option<(ScenarioManagerId, ScenarioElementId)>,
+    fail_on: Option<u64>,
+    saved: Vec<CaptureSave>,
     made: usize,
     freed: usize,
+}
+
+impl CaptureFiles for Files {
+    fn new_file(&mut self) -> MemoryFile {
+        self.made += 1;
+        MemoryFile::new(MemoryBuffer::new(1000, true, 1))
+    }
+
+    fn finish_file(&mut self, file: MemoryFile) {
+        drop(file);
+        self.freed += 1;
+    }
+
+    fn save_file(
+        &mut self,
+        world: &mut crate::World,
+        target: CaptureSave,
+        file: &mut MemoryFile,
+        _: EeScenarioCapVersion,
+    ) -> i64 {
+        self.saved.push(target);
+        let object = match target {
+            CaptureSave::Element(_, id) => id.to_raw(),
+            CaptureSave::Manager(id) => id.to_raw(),
+            CaptureSave::Groups(player) => player,
+        };
+        let _ = file.state_mut().write(&object.to_le_bytes());
+        if let Some((manager, next)) = self.replace_next.take() {
+            if let Some(m) = world.scenario_mut().manager_mut(manager) {
+                let triggers = m.lists.list_mut(ScenarioElementKind::Triggers);
+                triggers[1] = next;
+                triggers.push(next);
+            }
+        }
+        if self.fail_on == Some(object) {
+            -7
+        } else {
+            0
+        }
+    }
 }
 
 impl CaptureWorld for Table {
@@ -32,95 +74,32 @@ impl CaptureWorld for Table {
         self.committed.push(record);
     }
 
-    fn session<R>(&mut self, f: impl FnOnce(&mut CaptureSession) -> R) -> R {
-        f(&mut self.session)
+    type Files = Files;
+    fn source(&mut self) -> (crate::scenario::world_views::ScenarioContext<'_>, &mut Files) {
+        {
+            let mut scene = crate::scenario::world_views::fixture_scene(
+                self.header.as_deref().map(crate::world::WorldView::fixture),
+            );
+            scene.physics = self.physics;
+            (scene, &mut self.files)
+        }
     }
 
-    fn new_file(&mut self) -> EeFsMemFileObj {
-        self.made += 1;
-        EeFsMemFileObj::new(EeFsMemFile::new(1000, true, 1))
-    }
-
-    fn finish_file(&mut self, file: EeFsMemFileObj) {
-        drop(file);
-        self.freed += 1;
-    }
-
-    fn save_file(
-        &mut self,
-        _kind: CaptureSave,
-        object: u64,
-        file: &mut EeFsMemFileObj,
-        _: EeScenarioCapVersion,
-    ) -> i64 {
-        file.state_mut().write(&object.to_le_bytes());
-        0
-    }
-
-    fn seed(&mut self) -> u32 {
+    fn seed(&mut self, _: &crate::World) -> u32 {
         self.seed
     }
     fn scene(&mut self) -> CaptureScene {
-        CaptureScene { manager: self.manager, cinematic: self.clock.cinematic, players: self.players }
+        CaptureScene { manager: self.manager, cinematic: self.header.as_ref().is_some_and(|w| w.fields.mInCinematic) }
     }
-    fn player(&mut self, _: usize) -> u64 {
-        0
+    fn player_count(&mut self, _sim_world: &crate::World) -> usize {
+        self.players
     }
-    fn group_counts(&mut self, _: u64) -> [u32; 2] {
-        [0; 2]
-    }
-    fn list_len(&mut self, m: u64, list: ScenarioElementKind) -> usize {
-        self.lists.get(&(m, list)).map_or(0, Vec::len)
-    }
-    fn element(&mut self, m: u64, list: ScenarioElementKind, index: usize) -> u64 {
-        self.lists.get(&(m, list)).and_then(|list| list.get(index)).copied().unwrap_or_default()
-    }
-    fn object_units(&mut self, object: u64) -> Vec<u32> {
-        self.units.get(&object).cloned().unwrap_or_default()
-    }
-    fn last_checksum(&mut self) -> u32 {
-        self.last
-    }
-    fn checksum(&mut self, flags: u32) -> u32 {
-        self.checksums.push(flags);
-        self.last = 0;
-        0
-    }
-    fn restore_checksum(&mut self, sum: u32) {
-        self.checksums.push(sum);
-        self.last = sum;
-    }
-    fn cp_checksum(&mut self) -> u32 {
-        0
-    }
-    fn first_unit(&mut self) -> u64 {
-        self.first
-    }
-    fn next_unit(&mut self, unit: u64) -> u64 {
-        self.links[&unit].1
-    }
-    fn unit_checksum(&mut self, unit: u64) -> u32 {
-        self.links[&unit].0
-    }
-    fn find_unit(&mut self, _: u32) -> u64 {
-        0
-    }
-    fn behavior_index(&mut self, _: u64) -> i32 {
-        -1
-    }
-    fn clock(&mut self) -> CaptureClock {
-        self.clock
-    }
-    fn text_bytes(&mut self, query: CaptureText) -> Option<Vec<u8>> {
-        self.reads.push(query);
-        self.texts.get(&query).cloned()
-    }
-    fn location(&mut self, _complex: u64) -> [f32; 16] {
-        [0.0; 16]
-    }
-    fn upgrade_fields(&mut self, _upgrade: u64) -> EeUnitsUnitClassUpgradeFields {
-        EeUnitsUnitClassUpgradeFields::default()
-    }
+}
+
+fn round_save(w: &mut Table, manager: ScenarioManagerId, version: EeScenarioCapVersion) {
+    let (scene, files) = w.source();
+    let record = scene.owner().update(|world| round_save_in(world, files, manager, version));
+    w.commit(record);
 }
 
 fn words(r: &Record) -> Vec<u32> {
@@ -134,8 +113,10 @@ fn fnv_text(t: &str) -> u64 {
 #[test]
 fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
     let mut w = Table::default();
-    let cid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Conditions);
-    crate::scenario::store::with_condition_mut(cid, |c| {
+    let (cid, mid) = write_world(|world| {
+        let store = world.scenario_mut();
+        let cid = store.new_element(ScenarioElementKind::Conditions);
+        let c = store.element_mut(cid).unwrap().as_condition_mut().unwrap();
         c.mFields = EeScenarioConditionFields {
             mType: 3,
             mTechnology: -2,
@@ -144,15 +125,19 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
             mIsTriggerOn: true,
             ..Default::default()
         };
+        c.mChatText.assign_bytes(b"hello");
+        let mid = store.new_manager();
+        let m = store.manager_mut(mid).unwrap();
+        m.fields.mTime = 1.5;
+        m.data.mLastChatText.assign_bytes(b"Hello there");
+        (cid, mid)
     });
     let c = cid.to_raw();
-    w.texts.insert(CaptureText::ConditionChat(c), b"hello".to_vec());
-    let mid = crate::scenario::store::new_manager();
-    crate::scenario::store::with_manager_mut(mid, |m| m.fields.mTime = 1.5);
     w.manager = mid.to_raw();
-    w.texts.insert(CaptureText::LastChat(mid.to_raw()), b"Hello there".to_vec());
     w.seed = 77;
-    condition(&mut w, c, true, 5);
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| condition(&mut w, c, true, 5, sim_world));
     let r = &w.committed;
     assert_eq!(r.len(), 1);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMCE"));
@@ -165,31 +150,40 @@ fn a_condition_record_holds_its_numbers_texts_clock_and_seeds() {
     assert_eq!(u64::from_le_bytes(d[76..84].try_into().unwrap()), fnv_text("Hello there"));
     assert_eq!(f32::from_le_bytes(d[84..88].try_into().unwrap()), 1.5);
     assert_eq!(&v[22..], &[5, 77, 1]);
-    crate::scenario::store::remove_manager(mid);
-    crate::scenario::store::remove_element(cid);
+    write_world(|world| {
+        world.scenario_mut().remove_manager(mid);
+        world.scenario_mut().remove_element(cid);
+    });
 }
 
 #[test]
 fn a_condition_without_a_manager_has_empty_texts_and_clock() {
+    let sim_world = &mut crate::World::new();
     let mut w = Table::default();
-    let cid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Conditions);
-    crate::scenario::store::with_condition_mut(cid, |c| c.mFields = EeScenarioConditionFields::default());
-    condition(&mut w, cid.to_raw(), false, 0);
-    crate::scenario::store::remove_element(cid);
+    let cid = write_world(|world| {
+        let store = world.scenario_mut();
+        let cid = store.new_element(ScenarioElementKind::Conditions);
+        let c = store.element_mut(cid).unwrap().as_condition_mut().unwrap();
+        c.mFields = EeScenarioConditionFields::default();
+        cid
+    });
+    condition(&mut w, cid.to_raw(), false, 0, sim_world);
+    write_world(|world| world.scenario_mut().remove_element(cid));
     let r = &w.committed;
     let d = &r[0].data;
     assert_eq!(u64::from_le_bytes(d[68..76].try_into().unwrap()), FNV_BASIS); // a null chat text
     assert_eq!(u64::from_le_bytes(d[76..84].try_into().unwrap()), 0);
-    assert!(!w.reads.iter().any(|q| matches!(q, CaptureText::LastChat(_))));
+    assert_eq!(f32::from_le_bytes(d[84..88].try_into().unwrap()), 0.);
 }
 
 #[test]
 fn interleaved_worlds_keep_separate_record_streams() {
+    let sim_world = &mut crate::World::new();
     let mut first = Table::default();
     let mut second = Table::default();
-    players(&mut first, 1, false, 2, None, 11);
-    players(&mut second, 1, false, 2, None, 22);
-    players(&mut first, 1, false, 2, None, 33);
+    players(&mut first, CaptureScope::Scenario, 1, false, 2, None, 11, sim_world);
+    players(&mut second, CaptureScope::Scenario, 1, false, 2, None, 22, sim_world);
+    players(&mut first, CaptureScope::Scenario, 1, false, 2, None, 33, sim_world);
     assert_eq!(first.committed.len(), 2);
     assert_eq!(second.committed.len(), 1);
     assert_eq!(words(&first.committed[0]), [1, 0, 2, u32::MAX, 0, 11, 0]);
@@ -198,11 +192,25 @@ fn interleaved_worlds_keep_separate_record_streams() {
 }
 
 #[test]
+fn placement_retry_records_the_inner_attempt_before_the_outer_seed() {
+    let sim_world = &mut crate::World::new();
+    let mut table = Table { seed: 9, ..Default::default() };
+    let id = ScenarioElementId::from_parts(3, 1);
+    placement(&mut table, id, 41, false, true, [3.5, -1.0], 7, sim_world);
+    placement(&mut table, id, 41, true, true, [3.5, -1.0], 2, sim_world);
+    for (record, flags, seed) in [(&table.committed[0], 2, 7), (&table.committed[1], 3, 2)] {
+        assert_eq!(record.tag, u32::from_le_bytes(*b"SMFP"));
+        assert_eq!(words(record), [u32::MAX, 41, flags, 3.5f32.to_bits(), (-1.0f32).to_bits(), seed, 9]);
+    }
+}
+
+#[test]
 fn player_capture_preserves_missing_empty_and_ordered_lists() {
+    let sim_world = &mut crate::World::new();
     let mut w = Table { players: 8, seed: 23, ..Default::default() };
-    players(&mut w, 1, false, 2, None, 17);
-    players(&mut w, 1, false, 2, Some(&[]), 17);
-    players(&mut w, 1, false, 2, Some(&[3, -1, 2]), 17);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, None, 17, sim_world);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, Some(&[]), 17, sim_world);
+    players(&mut w, CaptureScope::Scenario, 1, false, 2, Some(&[3, -1, 2]), 17, sim_world);
     let records = &w.committed;
     assert_eq!(records.len(), 3);
     assert_eq!(words(&records[0]), [1, 0, 2, u32::MAX, 8, 17, 23]);
@@ -212,26 +220,58 @@ fn player_capture_preserves_missing_empty_and_ordered_lists() {
 
 #[test]
 fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let oid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Objects);
-    crate::scenario::store::with_object_mut(oid, |o| {
+    let (oid, mid) = write_world(|world| {
+        let store = world.scenario_mut();
+        let oid = store.new_element(ScenarioElementKind::Objects);
+        let o = store.element_mut(oid).unwrap().as_object_mut().unwrap();
         o.mFields = EeScenarioObjectFields { mOwner: 4, mIsDynamic: true, ..Default::default() };
+        o.mUnits.items = vec![7, 8];
+        let mid = store.new_manager();
+        let [a, b] = std::array::from_fn(|_| store.new_element(ScenarioElementKind::Objects));
+        store.manager_mut(mid).unwrap().lists.list_mut(ScenarioElementKind::Objects).extend([a, b, oid]);
+        (oid, mid)
     });
-    let o = oid.to_raw();
-
-    w.units.insert(o, vec![7, 8]);
-    w.manager = 0x200;
-    w.lists.insert((w.manager, ScenarioElementKind::Objects), vec![0, 0, o]);
-    let before = object_begin(&mut w, o);
+    w.manager = mid.to_raw();
+    let scene = crate::scenario::world_views::fixture_scene(None);
+    let before = read_world(|world| {
+        world
+            .scenario()
+            .element(oid)
+            .and_then(|element| element.as_object())
+            .map(|o| object_before(&o.mUnits.items, w.seed))
+    })
+    .unwrap();
+    let parent = scene.for_object();
+    let nested = parent.for_object();
     let mut hash = FNV_BASIS;
     for id in [7u32, 8] {
         hash = fnv(hash, &id.to_le_bytes());
     }
     assert_eq!(before, EeScenarioCapObjectBefore { mCount: 2, mHash: hash, mSeed: 0 });
-    players(&mut w, 1, true, 2, None, 0);
-    area(&mut w, 0x30, 0, 0, 0, 0, 0, 0);
-    object_end(&mut w, o, true, true, &before);
-    players(&mut w, 1, true, 2, None, 0);
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| players(&mut w, nested.capture_scope, 1, true, 2, None, 0, sim_world));
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| players(&mut w, parent.capture_scope, 1, true, 2, None, 0, sim_world));
+    owner.inspect(|world| {
+        let lists = ScenarioLists::new(world.scenario(), Some(mid));
+        assert!(area(parent.capture_scope, &lists, oid, AreaResult::Unit { id: 0, hit: false }).is_none());
+    });
+    write_world(|world| {
+        if let Some(o) = world.scenario_mut().element_mut(oid).and_then(|element| element.as_object_mut()) {
+            o.mUnits.items = vec![9];
+        }
+    });
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| object_end(&mut w, oid, true, true, &before, sim_world));
+    write_world(|world| world.scenario_mut().remove_manager(mid));
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| players(&mut w, scene.capture_scope, 1, true, 2, None, 0, sim_world));
     let r = &w.committed;
     assert_eq!(r.len(), 2);
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMOB"));
@@ -239,6 +279,8 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
     assert_eq!(v[0], 2); // the object's index
     assert_eq!(v[1..3], [0, 4]); // mL64, mOwner
     assert_eq!(v[23], 2); // mIsAttributePercent clear, the dead flag
+    assert_eq!(v[29], 1);
+    assert_eq!(u64::from_le_bytes(r[0].data[120..128].try_into().unwrap()), fnv(FNV_BASIS, &9u32.to_le_bytes()));
     assert_eq!(r[1].tag, u32::from_le_bytes(*b"SMCP"));
     assert_eq!(words(&r[1])[3], 0xffff_ffff); // no list
 }
@@ -247,44 +289,88 @@ fn an_object_evaluate_keeps_the_choices_and_areas_inside_it_out() {
 fn a_saved_list_hashes_its_elements_saves_and_stops_at_the_first_error() {
     let mut w = Table::default();
 
-    w.lists.insert((0x200, ScenarioElementKind::Triggers), vec![0x41, 0x42]);
-    saved(&mut w, 0x200, 1, 0, 0);
+    let (mid, first) = write_world(|world| {
+        let store = world.scenario_mut();
+        let mid = store.new_manager();
+        let [first, second] = std::array::from_fn(|_| store.new_element(ScenarioElementKind::Triggers));
+        let m = store.manager_mut(mid).unwrap();
+        m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]);
+        (mid, first)
+    });
+    w.files.fail_on = Some(first.to_raw());
+    round_save(&mut w, mid, (0, 0));
+    write_world(|world| world.scenario_mut().remove_manager(mid));
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMSV"));
     let d = &r[0].data;
     assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
-    let mut bytes = 0x41u64.to_le_bytes().to_vec();
-    bytes.extend_from_slice(&0x42u64.to_le_bytes());
+    assert_eq!(i32::from_le_bytes(d[12..16].try_into().unwrap()), -7);
+    let bytes = first.to_raw().to_le_bytes();
     assert_eq!(u64::from_le_bytes(d[16..24].try_into().unwrap()), fnv(FNV_BASIS, &bytes));
     // an empty list: no saves, the empty hash
     assert_eq!(u64::from_le_bytes(d[32..40].try_into().unwrap()), FNV_BASIS);
     // every file made was freed
-    assert_eq!((w.made, w.freed), (7, 7));
+    assert_eq!((w.files.made, w.files.freed), (7, 7));
+}
+
+/// Fixture HP, tile coordinates, command and position/height bits.
+fn soldier_checksum() -> u32 {
+    [90u32, 1, 1, 5000, 10f32.to_bits(), 20f32.to_bits(), 30f32.to_bits(), 1.5f32.to_bits()]
+        .into_iter()
+        .fold(0, u32::wrapping_add)
 }
 
 #[test]
-fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
+fn record_checksum_follows_live_kind_and_missing_unit_fallbacks() {
+    let sim_world = &mut crate::World::new();
+    use crate::units::cu_life::tile_physics_checksum;
+    let f = crate::world::view_tests::fixture(sim_world);
+    write_world(|world| {
+        let handle = f.soldier_addr as u64;
+        assert_eq!(tile_physics_checksum(world, 0), 0);
+        assert_eq!(tile_physics_checksum(world, handle), soldier_checksum());
+        world.units_mut().get_mut(f.soldier_id).unwrap().rts.mObjectKind.mValue = 1;
+        assert_eq!(tile_physics_checksum(world, handle), 0);
+    });
+}
+
+#[test]
+fn an_effect_world_uses_the_admitted_input_count_and_walks_the_units() {
+    let sim_world = &mut crate::World::new();
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
     let mut w = Table::default();
-    let eid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
-    crate::scenario::store::with_effect_mut(eid, |e| {
+    let eid = write_world(|world| {
+        let store = world.scenario_mut();
+        let eid = store.new_element(ScenarioElementKind::Effects);
+        let e = store.element_mut(eid).unwrap().as_effect_mut().unwrap();
         e.mFields = EeScenarioEffectFields { mID: 6, ..Default::default() };
+        eid
     });
     w.manager = 0x200;
 
-    w.last = 1234;
-    w.first = 0x60;
-    w.links.insert(0x60, (10, 0x61));
-    w.links.insert(0x61, (20, 0));
-    w.clock.speed = 2.0;
-    effect_world(&mut w, eid.to_raw(), 0);
+    w.physics = Some(super::super::entry::ScenarioPhysics { ticks_per_second: 16, processed: 1234 });
+    let f = crate::world::view_tests::fixture(sim_world);
+    owner.update(|world| {
+        world.units_mut().chain_first = Some(f.soldier_id);
+        let unit = world.units_mut().get_mut(f.soldier_id).unwrap();
+        unit.tile_node = Some(crate::world::unit::RtsUnitLink { next: f.tree_addr, prev: 0 });
+    });
+    w.header.get_or_insert_with(Default::default).rts.mGameSpeed = 2.0;
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| effect_world(&mut w, eid.to_raw(), (0, 0), sim_world));
     let r = &w.committed;
     assert_eq!(r[0].tag, u32::from_le_bytes(*b"SMEW"));
 
-    assert_eq!(w.checksums, [0x153, 1234]);
-    assert_eq!(w.last, 1234);
+    let sum =
+        owner.inspect(|world| crate::units::sync_checksum::ChecksumParts::read(world, 0x153, 0).finish_in(world, 0));
+    assert_eq!(words(&r[0])[4], sum.wrapping_add(1234));
     let v = words(&r[0]);
     // id, save result, hash (2 words), the sum, the count and the units' sum
-    assert_eq!((v[0], v[5], v[6]), (6, 2, 30));
+    // The tree is not a complex unit and contributes zero.
+    assert_eq!((v[0], v[5], v[6]), (6, 2, soldier_checksum()));
+    owner.update(|world| world.units_mut().chain_first = None);
+    write_world(|world| world.scenario_mut().remove_element(eid));
     // five objects missing, no players, then three media hashes, the counts, the triggers, the time of day
     assert_eq!(&v[8..13], &[0xffff_ffff; 5]);
     let speed_at = 13 + 1 + 6 + 2 + 1 + 1;
@@ -293,28 +379,51 @@ fn an_effect_world_restores_the_last_sum_and_walks_the_units() {
 
 #[test]
 fn every_120th_round_records_the_saves_too() {
-    let mut w = Table::default();
-    let mid = crate::scenario::store::new_manager();
-    w.session.rounds = 118;
-    update(&mut w, mid.to_raw(), true, 0);
-    update(&mut w, mid.to_raw(), true, 0);
-    crate::scenario::store::remove_manager(mid);
-    let tags: Vec<u32> = w.committed.iter().map(|r| r.tag).collect();
+    let mut world = crate::World::new();
+    let mut files = Files::default();
+    let mid = world.scenario_mut().new_manager();
+    for _ in 0..118 {
+        world.scenario_mut().next_capture_round();
+    }
+    world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 2.5;
+    world.restore_gameplay_seed(71);
+    let first = round_in(&mut world, &mut files, mid, None, (0, 0));
+    world.scenario_mut().manager_mut(mid).unwrap().fields.mTime = 3.5;
+    world.restore_gameplay_seed(72);
+    let mut second = round_in(&mut world, &mut files, mid, None, (0, 0));
+    world.scenario_mut().remove_manager(mid);
+    second.trigger = Some(Record::payload(tag(b"SMTE")));
+    let records: Vec<_> = first.into_records().chain(second.into_records()).collect();
+    assert_eq!(words(&records[0]).last(), Some(&71));
+    assert_eq!(words(&records[3]).last(), Some(&72));
+    assert_eq!(words(&records[0])[0], 2.5f32.to_bits());
+    assert_eq!(words(&records[3])[0], 3.5f32.to_bits());
+    assert_eq!(words(&records[3])[2] & 1, 1);
+    let tags: Vec<u32> = records.iter().map(|r| r.tag).collect();
     let (up, sv) = (u32::from_le_bytes(*b"SMUP"), u32::from_le_bytes(*b"SMSV"));
-    assert_eq!(tags, vec![up, sv, up]);
+    assert_eq!(tags, vec![up, u32::from_le_bytes(*b"SMTE"), sv, up]);
 }
 
 // Scenario records are loaded by element ID from the store.
 #[test]
 fn the_manager_record_is_read_in_the_store_by_id() {
     let mut w = Table::default();
-    let cid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Conditions);
-    let mid = crate::scenario::store::new_manager();
-    crate::scenario::store::with_manager_mut(mid, |m| m.fields.mTime = 2.5);
+    let cid =
+        write_world(|world| world.scenario_mut().new_element(crate::scenario::lists::ScenarioElementKind::Conditions));
+    let mid = write_world(|world| world.scenario_mut().new_manager());
+    write_world(|world| {
+        if let Some(m) = world.scenario_mut().manager_mut(mid) {
+            m.fields.mTime = 2.5;
+        }
+    });
     w.manager = mid.to_raw();
-    condition(&mut w, cid.to_raw(), false, 0);
-    crate::scenario::store::remove_manager(mid);
-    crate::scenario::store::remove_element(cid);
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| condition(&mut w, cid.to_raw(), false, 0, sim_world));
+    write_world(|world| {
+        world.scenario_mut().remove_manager(mid);
+        world.scenario_mut().remove_element(cid);
+    });
     let d = &w.committed[0].data;
     assert_eq!(f32::from_le_bytes(d[84..88].try_into().unwrap()), 2.5);
 }
@@ -322,84 +431,138 @@ fn the_manager_record_is_read_in_the_store_by_id() {
 #[test]
 fn the_condition_record_is_read_in_the_store_by_id() {
     let mut w = Table::default();
-    let cid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Conditions);
-    crate::scenario::store::with_condition_mut(cid, |c| {
+    let cid = write_world(|world| {
+        let store = world.scenario_mut();
+        let cid = store.new_element(ScenarioElementKind::Conditions);
+        let c = store.element_mut(cid).unwrap().as_condition_mut().unwrap();
         c.mFields = EeScenarioConditionFields { mID: 41, mType: 2, ..Default::default() };
+        cid
     });
-    condition(&mut w, cid.to_raw(), false, 0);
-    crate::scenario::store::remove_element(cid);
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| condition(&mut w, cid.to_raw(), false, 0, sim_world));
+    write_world(|world| world.scenario_mut().remove_element(cid));
     assert_eq!(&words(&w.committed[0])[..2], &[41, 2]);
 }
 
 #[test]
 fn the_trigger_record_is_read_in_the_store_by_id() {
-    let mut w = Table::default();
-    let tid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Triggers);
-    crate::scenario::store::with_trigger_mut(tid, |t| {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
+    let tid = write_world(|world| {
+        let store = world.scenario_mut();
+        let tid = store.new_element(ScenarioElementKind::Triggers);
+        let t = store.element_mut(tid).unwrap().as_trigger_mut().unwrap();
         t.mFields = EeScenarioTriggerFields { mID: 23, mIsOn: true, mConditionStartTime: 900, ..Default::default() };
+        tid
     });
-    let before = trigger_before(tid.to_raw());
+    let before = owner.inspect(|world| trigger_before_in(world.scenario(), tid));
     assert_eq!(before, EeScenarioCapTriggerBefore { mIsOn: true, mHasFired: false, mStart: 900 });
-    trigger(&mut w, tid.to_raw(), &before, 0.0, 0);
-    crate::scenario::store::remove_element(tid);
-    assert_eq!(words(&w.committed[0])[0], 23);
+    let capture = TriggerCapture { id: tid, before, time: 0., seed: 3 };
+    let record = owner.inspect(|world| capture.record(world.scenario(), None, false, 5));
+    write_world(|world| world.scenario_mut().remove_element(tid));
+    assert_eq!(words(&record), [23, 1, 900, 0, 0, 0, 1, 1, 1, 900, 3, 5]);
     // a trigger gone from the store reads as the empty record
-    assert_eq!(trigger_before(tid.to_raw()), EeScenarioCapTriggerBefore::default());
+    assert_eq!(owner.inspect(|world| trigger_before_in(world.scenario(), tid)), EeScenarioCapTriggerBefore::default());
 }
 
 #[test]
 fn the_object_record_is_read_in_the_store_by_id() {
     let mut w = Table::default();
-    let oid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Objects);
-    crate::scenario::store::with_object_mut(oid, |o| {
+    let oid = write_world(|world| {
+        let store = world.scenario_mut();
+        let oid = store.new_element(ScenarioElementKind::Objects);
+        let o = store.element_mut(oid).unwrap().as_object_mut().unwrap();
         o.mFields = EeScenarioObjectFields { mL64: 12, mOwner: 3, ..Default::default() };
+        oid
     });
-    let before = object_begin(&mut w, oid.to_raw());
-    object_end(&mut w, oid.to_raw(), false, false, &before);
-    crate::scenario::store::remove_element(oid);
+    let before = object_before(&[], w.seed);
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| object_end(&mut w, oid, false, false, &before, sim_world));
+    write_world(|world| world.scenario_mut().remove_element(oid));
     assert_eq!(words(&w.committed[0])[1..3], [12, 3]);
 }
 
 #[test]
 fn the_effect_record_is_read_in_the_store_by_id() {
     let mut w = Table::default();
-    let eid = crate::scenario::store::new_element(crate::scenario::lists::ScenarioElementKind::Effects);
-    crate::scenario::store::with_effect_mut(eid, |e| {
+    let eid = write_world(|world| {
+        let store = world.scenario_mut();
+        let eid = store.new_element(ScenarioElementKind::Effects);
+        let e = store.element_mut(eid).unwrap().as_effect_mut().unwrap();
         e.mFields = EeScenarioEffectFields { mID: 17, ..Default::default() };
+        eid
     });
     w.manager = 0x200;
-    effect_world(&mut w, eid.to_raw(), 0);
-    crate::scenario::store::remove_element(eid);
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| effect_world(&mut w, eid.to_raw(), (0, 0), sim_world));
+    write_world(|world| world.scenario_mut().remove_element(eid));
     assert_eq!(words(&w.committed[0])[0], 17);
 }
 
 #[test]
-fn nested_evaluations_and_rounds_are_local_to_the_world() {
+fn capture_rounds_are_local_to_the_world() {
     let mut first = crate::World::new();
     let mut second = crate::World::new();
-    let a = first.scenario_mut().capture_mut();
-    let b = second.scenario_mut().capture_mut();
-    a.begin_object();
-    a.begin_object();
-    a.end_object();
-    assert!(a.in_object());
-    assert!(!b.in_object());
-    std::thread::scope(|scope| {
-        scope.spawn(|| assert!(!a.in_object())).join().unwrap();
-    });
-    a.end_object();
-    assert!(!a.in_object());
-    assert_eq!(a.next_round(), 1);
-    assert_eq!(a.next_round(), 2);
-    assert_eq!(b.next_round(), 1);
+    assert_eq!(first.scenario_mut().next_capture_round(), 1);
+    assert_eq!(first.scenario_mut().next_capture_round(), 2);
+    assert_eq!(second.scenario_mut().next_capture_round(), 1);
+}
+
+#[test]
+fn class_change_preserves_signed_player_and_optional_upgrade_words() {
+    let sim_world = &mut crate::World::new();
+    let mut w = Table { seed: 13, ..Default::default() };
+    let args = [1, 2, 3, 4, 5, 6, 7];
+    unit_change(&mut w, ChangeTarget::Class { player_id: -1, upgrade: None }, &args, 11, (0, 0), sim_world);
+    unit_change(
+        &mut w,
+        ChangeTarget::Class {
+            player_id: 4,
+            upgrade: Some(&EeUnitsUnitClassUpgradeFields {
+                mAttack: -0.5,
+                mMaxHitPoints: 42,
+                mCameraFocus: 1.25,
+                ..Default::default()
+            }),
+        },
+        &args,
+        11,
+        (0, 0),
+        sim_world,
+    );
+    assert_eq!(words(&w.committed[0]), [1, 1, 2, 3, 4, 5, 6, 7, 11, 13, u32::MAX, 0]);
+    let data = words(&w.committed[1]);
+    assert_eq!(&data[..12], &[1, 1, 2, 3, 4, 5, 6, 7, 11, 13, 4, 1]);
+    assert_eq!(data[19], (-0.5f32).to_bits());
+    assert_eq!(data[25], 42);
+    assert_eq!(data.last(), Some(&1.25f32.to_bits()));
+}
+
+#[test]
+fn missing_and_stale_units_keep_their_distinct_id_sentinels() {
+    let sim_world = &mut crate::World::new();
+    let world = crate::World::new();
+    assert_eq!(UnitIdentity::read(&world, 0), UnitIdentity::MISSING);
+    assert_eq!(UnitIdentity::read(&world, 1), UnitIdentity { handle: 1, id: 0 });
+    let mut w = Table { seed: 13, ..Default::default() };
+    unit_change(&mut w, ChangeTarget::Unit(None), &[1, 2, -1, 4, 5, 6, 7], 11, (0, 0), sim_world);
+    assert_eq!(words(&w.committed[0]), [0, 1, 2, u32::MAX, 4, 5, 6, 7, 11, 13, 0]);
+    // A formerly live target retains its original ID in the arguments.
+    let gone = crate::world::unit::UnitKey::PlayerBucket(7);
+    unit_change(&mut w, ChangeTarget::Unit(Some(gone)), &[1, 2, 7, 4, 5, 6, 7], 11, (0, 0), sim_world);
+    assert_eq!(words(&w.committed[1]), [0, 1, 2, 7, 4, 5, 6, 7, 11, 13, 0]);
 }
 
 #[test]
 fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
-    let f = crate::world::view_tests::fixture();
+    let sim_world = &mut crate::World::new();
+    let f = crate::world::view_tests::fixture(sim_world);
     let unit = f.soldier_addr as u64;
-    crate::scenario::world_views::write_world(|world| {
+    write_world(|world| {
         let u = world.units_mut().get_mut(f.soldier_id).unwrap();
+        u.complex.mTimesUpdated = 0xfabcde01u32.wrapping_sub(soldier_checksum());
         u.unit.mResourceAmount = 300;
         u.unit.mResourceType = 4;
         u.complex.mFlightTime = 43;
@@ -413,13 +576,14 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
         u.complex.mUnitVariables = vec![-8, 16];
         u.push_owned_goal_queue(Box::default());
         u.push_owned_goal_queue(Box::new(crate::units::goals::EeUnitsGoalQueue {
-            goals: vec![0, f.goal],
+            goals: vec![None, f.goal],
             ..Default::default()
         }));
     });
     let mut w = Table { seed: 13, ..Default::default() };
-    w.links.insert(unit, (0xfabcde01, 0));
-    unit_change(&mut w, 0, &[1, 2, 3, 4, 5, 6, 7], unit, 0, 0, 11, 0);
+    crate::scenario::world_views::fixture_scene(None).owner().update(|sim_world| {
+        unit_change(&mut w, ChangeTarget::Unit(Some(unit.into())), &[1, 2, 3, 4, 5, 6, 7], 11, (0, 0), sim_world)
+    });
     assert_eq!(w.committed[0].tag, u32::from_le_bytes(*b"SMCU"));
     assert_eq!(
         words(&w.committed[0]),
@@ -458,4 +622,204 @@ fn unit_change_keeps_signed_fields_and_writes_variables_without_a_length() {
             2
         ]
     );
+}
+
+#[test]
+fn save_releases_lists_before_callbacks_and_resolves_the_next_slot_again() {
+    let (mid, first, second, next) = write_world(|world| {
+        let store = world.scenario_mut();
+        let mid = store.new_manager();
+        let [first, second, next] = std::array::from_fn(|_| store.new_element(ScenarioElementKind::Triggers));
+        let m = store.manager_mut(mid).unwrap();
+        m.lists.list_mut(ScenarioElementKind::Triggers).extend([first, second]);
+        (mid, first, second, next)
+    });
+    let mut w = Table::default();
+    w.files.replace_next = Some((mid, next));
+    round_save(&mut w, mid, (0, 0));
+    let d = &w.committed[0].data;
+    assert_eq!(u32::from_le_bytes(d[8..12].try_into().unwrap()), 2);
+    let bytes = [first.to_raw().to_le_bytes(), next.to_raw().to_le_bytes()].concat();
+    assert_eq!(u64::from_le_bytes(d[16..24].try_into().unwrap()), fnv(FNV_BASIS, &bytes));
+    write_world(|world| world.scenario_mut().remove_manager(mid));
+    write_world(|world| world.scenario_mut().remove_element(second));
+}
+
+#[test]
+fn borrowed_effect_tail_uses_section_order_and_only_the_selected_managers_triggers() {
+    let mut world = crate::World::new();
+    let store = world.scenario_mut();
+    let id = store.new_manager();
+    let trigger = store.new_element(ScenarioElementKind::Triggers);
+    let fields = &mut store.element_mut(trigger).unwrap().as_trigger_mut().unwrap().mFields;
+    fields.mIsOn = true;
+    fields.mHasFired = false;
+    fields.mConditionStartTime = 7;
+    let manager = store.manager_mut(id).unwrap();
+    manager.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
+    for (index, text) in [(0, "hints"), (2, "history"), (3, "instructions")] {
+        manager.media_strings.section(index).assign_bytes(text.as_bytes());
+    }
+    let mut record = Record::payload(tag(b"SMEW"));
+    effect_manager(&mut record, &ScenarioLists::new(store, Some(id)));
+    for (bytes, text) in record.data[..24].as_chunks::<8>().0.iter().zip(["hints", "instructions", "history"]) {
+        assert_eq!(u64::from_le_bytes(*bytes), fnv_text(text));
+    }
+    assert_eq!(&words(&record)[6..], &[0, 0, 1, 29]);
+    store.remove_manager(id);
+    let mut gone = Record::payload(tag(b"SMEW"));
+    effect_manager(&mut gone, &ScenarioLists::new(store, Some(id)));
+    assert_eq!(&words(&gone)[6..], &[0, 0, 0]);
+}
+
+#[test]
+fn effect_roster_preserves_empty_slots_and_pending_then_running_group_counts() {
+    let mut world = crate::World::new();
+    let mut player = Box::new(crate::world::Player::new());
+    player.group_lists = Some(crate::units::group_obj::EeUnitsPlayerGroups {
+        pending: [1, 2].map(|index| crate::ids::GroupId::from_parts(index, 1)).to_vec(),
+        running: [3].map(|index| crate::ids::GroupId::from_parts(index, 1)).to_vec(),
+        finished: [4, 5, 6].map(|index| crate::ids::GroupId::from_parts(index, 1)).to_vec(),
+    });
+    let handle = world.register_unplaced_player(player);
+    let mut record = Record::payload(tag(b"SMEW"));
+    effect_players(&mut record, &world, &[0, handle]);
+    let values = words(&record);
+    assert_eq!(&values[..3], &[2, 0, 1]);
+    // Player result and flags, then one enemy word per slot precede the counts.
+    assert_eq!(&values[7..9], &[2, 1]);
+}
+
+#[test]
+fn manager_archive_writes_pending_as_effects_before_the_manager() {
+    let mut w = Table::default();
+    let mid = write_world(|world| world.scenario_mut().new_manager());
+    let effect = write_world(|world| world.scenario_mut().new_element(ScenarioElementKind::Effects));
+    let pending = write_world(|world| world.scenario_mut().new_element(ScenarioElementKind::Effects));
+    write_world(|world| {
+        if let Some(m) = world.scenario_mut().manager_mut(mid) {
+            m.lists.list_mut(ScenarioElementKind::Effects).push(effect);
+            m.lists.list_mut(ScenarioElementKind::Pending).push(pending);
+        }
+    });
+    round_save(&mut w, mid, (0, 0));
+    assert!(matches!(w.files.saved.as_slice(), [
+        CaptureSave::Element(ScenarioElementKind::Effects, first),
+        CaptureSave::Element(ScenarioElementKind::Effects, second),
+        CaptureSave::Manager(manager)
+    ] if (*first, *second, *manager) == (effect, pending, mid)));
+    let data = &w.committed[0].data;
+    let pending_hash = fnv(FNV_BASIS, &pending.to_raw().to_le_bytes());
+    assert_eq!(&data[96..104], &pending_hash.to_le_bytes());
+    write_world(|world| world.scenario_mut().remove_manager(mid));
+}
+
+#[test]
+fn area_capture_keeps_the_query_fields_and_hash_order() {
+    let mut world = crate::World::new();
+    let store = world.scenario_mut();
+    let manager = store.new_manager();
+    let id = store.new_element(ScenarioElementKind::Areas);
+    store.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Areas).push(id);
+    let lists = ScenarioLists::new(store, Some(manager));
+    let queries = [
+        (AreaResult::Unit { id: -1, hit: false }, [u32::MAX, 0, 0, 0, 0, 0]),
+        (AreaResult::Tile { x: -1, y: 2, hit: true }, [u32::MAX, 2, 1, 0, 0, 0]),
+        (AreaResult::Center(4, 3), [0, 0, 4, 3, 0, 0]),
+        (AreaResult::Tiles { time: 9, count: 4, hash: 0x0102030405060708 }, [9, 0, 4, 0, 0x05060708, 0x01020304]),
+    ];
+    for (kind, (query, expected)) in queries.into_iter().enumerate() {
+        let record = area(CaptureScope::Scenario, &lists, id, query).unwrap();
+        assert_eq!(record.tag, tag(b"SMAR"));
+        let payload = words(&record);
+        assert_eq!(&payload[..2], &[kind as u32, 0]);
+        assert_eq!(&payload[10..], &expected);
+    }
+}
+
+#[test]
+fn detached_load_record_preserves_failure_and_matches_round_archive_bytes() {
+    let owner = crate::scenario::world_views::fixture_scene(None).owner();
+    let mid = write_world(|world| world.scenario_mut().new_manager());
+    let trigger = write_world(|world| world.scenario_mut().new_element(ScenarioElementKind::Triggers));
+    write_world(|world| {
+        if let Some(m) = world.scenario_mut().manager_mut(mid) {
+            m.lists.list_mut(ScenarioElementKind::Triggers).push(trigger);
+        }
+    });
+    let mut w = Table::default();
+    let record = owner.update(|world| loaded_in(world, &mut w.files, mid, -7, (0, 0)));
+    round_save(&mut w, mid, (0, 0));
+    write_world(|world| world.scenario_mut().remove_manager(mid));
+    assert_eq!(record.tag, tag(b"SMSV"));
+    assert_eq!(&words(&record)[..2], &[0, (-7i32) as u32]);
+    assert_eq!(&words(&w.committed[0])[..2], &[1, 0]);
+    assert_eq!(&record.data[8..], &w.committed[0].data[8..]);
+}
+
+#[test]
+fn player_attribute_uses_the_retained_slot_and_saves_groups_before_pending() {
+    let (handle, manager, pending) = write_world(|world| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.saved.mResourceCaps[0] = 72;
+        let handle = world.register_unplaced_player(player);
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let pending = store.new_element(ScenarioElementKind::Effects);
+        store.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(pending);
+        (handle, manager, pending)
+    });
+    let mut header = Box::<crate::world::view_tests::FakeWorld>::default();
+    header.rts.mPlayers[2] = handle as usize;
+    let mut table = Table { manager: manager.to_raw(), seed: 91, header: Some(header), ..Default::default() };
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| player_attribute(&mut table, 2, 1, 2, 3, 9, (0, 0), sim_world));
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| player_attribute(&mut table, 1, 1, 2, 3, 9, (0, 0), sim_world));
+    assert_eq!(&words(&table.committed[0])[..8], &[2, 1, 2, 3, 9, 91, 1, 72]);
+    assert_eq!(&words(&table.committed[1])[..7], &[1, 1, 2, 3, 9, 91, 0]);
+    assert!(matches!(table.files.saved.as_slice(),
+        [CaptureSave::Groups(p), CaptureSave::Element(ScenarioElementKind::Effects, a),
+        CaptureSave::Element(ScenarioElementKind::Effects, b)] if (*p, *a, *b) == (handle, pending, pending)
+    ));
+    drop(table);
+    write_world(|world| {
+        world.take_player_by_addr(handle as usize);
+        world.scenario_mut().remove_manager(manager);
+        world.scenario_mut().remove_element(pending);
+    });
+}
+
+#[test]
+fn capture_releases_effect_reads_before_pending_saves_and_commits_in_order() {
+    let (manager, pending) = write_world(|world| {
+        let store = world.scenario_mut();
+        let manager = store.new_manager();
+        let pending = store.new_element(ScenarioElementKind::Effects);
+        store.manager_mut(manager).unwrap().lists.list_mut(ScenarioElementKind::Pending).push(pending);
+        store.element_mut(pending).unwrap().as_effect_mut().unwrap().mFields.mID = 17;
+        (manager, pending)
+    });
+    let mut table = Table { manager: manager.to_raw(), seed: 91, ..Default::default() };
+    tokens(&mut table, b"raw", b"text", 7, &crate::World::new());
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| effect(&mut table, pending.to_raw(), false, 8, (0, 0), sim_world));
+    crate::scenario::world_views::fixture_scene(None)
+        .owner()
+        .update(|sim_world| player_attribute(&mut table, -1, 1, 2, 3, 9, (0, 0), sim_world));
+    let tags: Vec<_> = table.committed.iter().map(|r| r.tag).collect();
+    assert_eq!(tags, [tag(b"SMTK"), tag(b"SMEX"), tag(b"SMEW"), tag(b"SMPA")]);
+    assert_eq!(&words(&table.committed[0])[4..], &[7, 91]);
+    assert_eq!(words(&table.committed[1])[0], 17);
+    assert_eq!(words(&table.committed[2])[0], 17);
+    assert_eq!(&words(&table.committed[3])[..8], &[u32::MAX, 1, 2, 3, 9, 91, 0, 1]);
+    assert!(matches!(table.files.saved.as_slice(), [
+        CaptureSave::Element(ScenarioElementKind::Effects, first),
+        CaptureSave::Element(ScenarioElementKind::Effects, second)
+    ] if *first==pending && *second==pending));
+    assert_eq!((table.files.made, table.files.freed), (2, 2));
+    write_world(|world| world.scenario_mut().remove_manager(manager));
 }

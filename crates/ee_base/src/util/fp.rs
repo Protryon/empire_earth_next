@@ -7,8 +7,6 @@
 //! precision control: SSE and NEON compute doubles at 53 bits, the precision the game asks for, so the precision
 //! reads as `_PC_53` and setting it does nothing (the CRT treats `_MCW_PC` on x64 as an invalid parameter).
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 /// float.h `_PC_53` (`kFPPrecision53`).
 const PC_53: u32 = 0x10000;
 /// float.h `_MCW_RC`: the rounding-control bits.
@@ -25,7 +23,7 @@ mod imp {
         unsafe { _controlfp(0, 0) & MCW_RC }
     }
     pub fn set_rounding(mode: u32) {
-        // SAFETY: the rounding bits of the calling thread's control word
+        // SAFETY: plain integers; only the rounding bits of the calling thread's control word change
         unsafe { _controlfp(mode, MCW_RC) };
     }
 }
@@ -48,37 +46,38 @@ mod imp {
         MODES.iter().position(|&m| m == mode).map_or(0, |i| (i as u32) << 8)
     }
     pub fn set_rounding(mode: u32) {
-        // SAFETY: one of the four modes
+        // SAFETY: one of the platform's four modes, for the calling thread
         unsafe { fesetround(MODES[((mode & super::MCW_RC) >> 8) as usize]) };
     }
 }
 
 /// `UMGetFloatingPointPrecision`: `_PC_53`.
-pub fn ee_util_fp_precision() -> u32 {
+pub fn precision() -> u32 {
     PC_53
 }
 
 /// `UMSetFloatingPointPrecision`: nothing to set without an x87.
-pub fn ee_util_fp_set_precision(_precision: u32) {}
+pub fn set_precision(_precision: u32) {}
 
 /// `UMGetFloatingPointRoundingMode`: the `_RC_*` value.
-pub fn ee_util_fp_rounding() -> u32 {
-    imp::rounding() as u32
+pub fn rounding() -> u32 {
+    imp::rounding()
 }
 
-/// `UMSetFloatingPointRoundingMode`.
-pub fn ee_util_fp_set_rounding(mode: u32) {
-    imp::set_rounding(mode as u32);
+/// `UMSetFloatingPointRoundingMode(_RC_NEAR)`, the only mode the game sets and the only one Rust's arithmetic is
+/// defined under: a library may have left another one.
+pub fn round_to_nearest() {
+    imp::set_rounding(0);
 }
 
 /// The engines' check before a tick (the network's FpuCheck, the sound manager's): 53-bit precision and
 /// round-to-nearest, each set only when it is not the current one.
-pub fn ee_util_fp_check() {
-    if ee_util_fp_precision() != PC_53 {
-        ee_util_fp_set_precision(PC_53);
+pub fn check() {
+    if precision() != PC_53 {
+        set_precision(PC_53);
     }
-    if ee_util_fp_rounding() != 0 {
-        ee_util_fp_set_rounding(0);
+    if rounding() != 0 {
+        round_to_nearest();
     }
 }
 
@@ -88,17 +87,17 @@ mod tests {
 
     #[test]
     fn rounding_modes_round_trip() {
-        assert_eq!(ee_util_fp_precision(), 0x10000);
-        assert_eq!(ee_util_fp_rounding(), 0);
+        assert_eq!(precision(), 0x10000);
+        assert_eq!(rounding(), 0);
         for mode in [0x300, 0x100, 0x200, 0] {
-            ee_util_fp_set_rounding(mode);
-            assert_eq!(ee_util_fp_rounding(), mode);
+            imp::set_rounding(mode);
+            assert_eq!(rounding(), mode);
         }
-        ee_util_fp_set_rounding(0x100);
+        imp::set_rounding(0x100);
         let down = std::hint::black_box(1.0f32) / std::hint::black_box(3.0f32);
-        ee_util_fp_set_rounding(0x200);
+        imp::set_rounding(0x200);
         let up = std::hint::black_box(1.0f32) / std::hint::black_box(3.0f32);
-        ee_util_fp_set_rounding(0);
+        imp::set_rounding(0);
         assert!(down < up, "the mode reaches the arithmetic");
     }
 }

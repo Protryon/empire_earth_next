@@ -1,0 +1,10 @@
+--- a/army.lua
++++ b/army.lua
+@@ -4000,5 +4000,5 @@
+         if over then
+-            print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s", view.time - (g.raid_sent or 0),
++            print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
+                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
+-                or (alive * 3 < (g.raid_n or 0) and "spent" or "time"))))
++                or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
+             G.disband(a, g)

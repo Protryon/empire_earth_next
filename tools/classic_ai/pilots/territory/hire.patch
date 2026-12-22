@@ -1,0 +1,86 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -295,7 +295,11 @@
+     end
+     MIL.on_events(memory, fresh, view.time)   -- (the micro step answered the others)
+     for _, e in ipairs(list) do
+-        if e.kind == "attacked" then
++        if e.kind == "died" and e.killer and view.epoch >= 2 and not memory.t.deathmatch
++            and (e.type == C.citizen or e.type == C.female_citizen) then
++            local um = U.state(memory)
++            um.casualties = (um.casualties or 0) + 1
++        elseif e.kind == "attacked" then
+             cp.last_damaged = view.time
+             local u = ai.unit(e.unit)
+             if u ~= nil then
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -595,12 +595,68 @@
+     return n
+ end
+
++local function restore(view, memory, room)
++    local um = M.state(memory)
++    if not um.casualties and not um.restore then return 0 end
++    local land = M.count(C.citizen) + M.count(C.female_citizen)
++    if um.casualties then
++        um.restore = math.max(land + um.casualties, um.restore or 0)
++        um.casualties = nil
++    end
++    if land >= um.restore then
++        um.restore,um.stalled = nil,nil
++        return 0
++    end
++    local civ = memory.civ
++    if room < 1 or (civ and civ.garrison and view.time < (civ.garrison_t or 0) + 30000) then return 0 end
++    local class = C.citizen
++    local t = M.class_tech(view, class)
++    if not t or t.obsolete then return 0 end
++    local price, free, paid = M.cost(class), 0, 0
++    for _, u in ipairs(M.producers(view, class, true)) do
++        if u.queue == 0 then free = free + 1 end
++        if u.producing == t.id then paid = paid + 1 end
++        for _, q in ipairs(u.queued or {}) do
++            if q == t.id then paid = paid + 1 end
++        end
++    end
++    local deficit = um.restore - land - paid
++    if deficit <= 0 or paid > 0 or free < 1 or M.can_afford(view,memory,price,1,class) then
++        um.stalled = nil
++        return 0
++    end
++    local last = um.stalled or view.time
++    um.stalled = last
++    if view.time - last < 60000 then return 0 end
++    local n = math.min(deficit, free, room)
++    for _, r in ipairs(RES) do
++        local cost = price[r] or 0
++        if cost > 0 then n = math.min(n, view.stock[r] // cost) end
++    end
++    if n <= 0 then return 0 end
++    local need = n - (um.waiting[class] or 0)
++    if need > 0 then M.request(view, memory, class, need) end
++    for _, q in ipairs(um.req[t.epoch + 1]) do
++        if q.class == class then
++            local made = start_production(view, memory, q, math.min(n, q.n), price)
++            q.n = q.n - made
++            if made > 0 then
++                print(string.format("classic_lua citizens.restore land=%d target=%d paid=%d started=%d free=%d",land,um.restore,paid,made,free))
++            end
++            return made
++        end
++    end
++    return 0
++end
++
++
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+ -- requests of each epoch to the current one while there is room
+ function M.update(view, memory)
+     local um = M.state(memory)
+     local inprod = in_production_count()
+     local room = view.population_cap - inprod - view.population
++    room = room - restore(view, memory, room)
+     local requested = M.is_requested(memory, C.citizen) or M.is_requested(memory, C.female_citizen)
+     local queued = M.in_production(view, C.citizen) or M.in_production(view, C.female_citizen)
+     if room > 0 and um.enabled and not requested and not queued then

@@ -10,8 +10,7 @@ use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
 
 // the renderer's TEST ONLY frame hook and read-back (ee_render gx ffi.rs)
-use ee_render::gx::ffi::test_read_frame;
-use ee_render::gx::ffi::test_set_present_hook;
+use ee_render::gx::ffi::{FrameImage, PresentedFrame};
 
 static DIRECTORY: OnceLock<String> = OnceLock::new();
 static FRAME_WANTED: AtomicBool = AtomicBool::new(false);
@@ -19,18 +18,18 @@ static FRAMES_WRITTEN: AtomicU64 = AtomicU64::new(0);
 
 /// The test switches (EETestFixtureConfigure): the harness clock, the seed, the idle human, the port offset; the
 /// debug output to stderr. A malformed one stops the game.
-pub fn configure() {
+pub fn configure(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let Some(dir) = std::env::var_os("EE_TEST_UI") else { return };
     if dir.is_empty() {
         return;
     }
-    Call::new(Op::Install).i(&[0]).go();
+    Call::new(Op::Install).i(&[0]).go(owner, sim_world);
     let var = |name: &str| std::env::var(name).ok();
     if let Some(factor) = var("EE_TEST_TIME_FACTOR") {
         let parsed = text::time_factor(&factor);
         let (num, den) = parsed.unwrap_or((0, 1));
         // `as _`: C unsigned longs (u32 on Windows, u64 on LP64)
-        if parsed.is_none() || ee_base::plat_core::time::PlatSimSetTimeFactor(num as _, den as _) == 0 {
+        if parsed.is_none() || !ee_base::plat_core::time::set_time_factor(num as _, den as _) {
             host::stderr(&format!("TEST UI EE_TEST_TIME_FACTOR={factor} is not a factor in 1/1000..4096\n"));
             host::exit(3);
         }
@@ -42,12 +41,12 @@ pub fn configure() {
             host::stderr(&format!("TEST UI EE_TEST_SEED={seed} is not a 32-bit number\n"));
             host::exit(3);
         }
-        Call::new(Op::SetSwitch).i(&[0, value as i64]).go();
+        Call::new(Op::SetSwitch).i(&[0, value as i64]).go(owner, sim_world);
         host::stderr(&format!("TEST UI seed {}\n", value as u32));
     }
     if let Some(flag) = var("EE_TEST_NO_HUMAN_DEFEAT") {
         let on = i64::from(crate::sim_driver::options::c_atol(&flag) != 0);
-        Call::new(Op::SetSwitch).i(&[1, on]).go();
+        crate::sim_driver::sim_host::configure_defeat_guard(owner, on != 0, None, sim_world);
         host::stderr(&format!("TEST UI no human defeat {on}\n"));
     }
     if let Some(offset) = var("EE_TEST_PORT_OFFSET") {
@@ -56,7 +55,7 @@ pub fn configure() {
             host::stderr(&format!("TEST UI EE_TEST_PORT_OFFSET={offset} is not a port offset in 0..4095\n"));
             host::exit(3);
         }
-        Call::new(Op::SetSwitch).i(&[2, value]).go();
+        Call::new(Op::SetSwitch).i(&[2, value]).go(owner, sim_world);
         host::stderr(&format!(
             "TEST UI port offset {value} (TCP {}/{}, LAN broadcast {}, lobby {})\n",
             33334 + value,
@@ -68,16 +67,19 @@ pub fn configure() {
 }
 
 /// The fixture's start (EETestFixtureStart): the frame hook, the game's test hooks, the poll thread.
-pub fn start() {
+pub fn start(worker: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let Some(dir) = std::env::var("EE_TEST_UI").ok().filter(|d| !d.is_empty()) else { return };
     let _ = DIRECTORY.set(dir.clone());
-    test_set_present_hook(Some(present_hook));
-    Call::new(Op::Install).i(&[1]).go();
+    worker.graphics().settings().set_capture_hook(Some(present_hook));
+    Call::new(Op::Install).i(&[1]).go(worker, sim_world);
     host::stderr(&format!("TEST UI fixture on {dir}\n"));
     std::thread::spawn(move || {
         let mut last = 0u64;
         loop {
-            poll(&dir, &mut last);
+            let pump = worker.command(|sim_world| poll(&dir, &mut last, worker, sim_world));
+            if pump && !crate::iced_ui::await_pump(PUMP_WAIT) {
+                host::stderr("TEST UI the UI thread did not pump the iced screens in time\n");
+            }
             host::sleep_ms(250);
         }
     });
@@ -85,12 +87,12 @@ pub fn start() {
 
 /// Before every presented frame (the render thread): when a frame was asked for, writes it to <dir>/frame.bmp
 /// (atomically: .tmp + rename), a top-down 32-bit BMP.
-extern "C" fn present_hook(_window: *mut std::ffi::c_void, frame: *mut std::ffi::c_void) {
+fn present_hook(frame: PresentedFrame<'_>) {
     if !FRAME_WANTED.swap(false, Ordering::SeqCst) {
         return;
     }
     let Some(dir) = DIRECTORY.get() else { return };
-    let Some((width, height, pixels)) = test_read_frame(frame) else { return };
+    let Some(FrameImage { width, height, bgra: pixels }) = frame.read() else { return };
     let temporary = format!("{dir}/frame.tmp");
     let mut bytes = text::bmp_header(u64::from(width), u64::from(height)).to_vec();
     bytes.extend_from_slice(&pixels);
@@ -113,7 +115,7 @@ fn now_ms() -> i64 {
     START.get_or_init(Instant::now).elapsed().as_millis() as i64 + 1
 }
 
-fn hold_loop() {
+fn hold_loop(worker: &crate::sim_world::WorldCell) {
     let (mut reported, mut fixes, mut seq) = (0u64, 0u64, 0u64);
     let report = |reported: &mut u64, fixes: u64, seq: u64| {
         if seq != 0 && *reported != seq {
@@ -130,7 +132,11 @@ fn hold_loop() {
             fixes = 0;
         }
         let at = *HOLD_AT.lock().unwrap_or_else(|e| e.into_inner());
-        let fixed = if until == 0 || now_ms() >= until { -1 } else { Call::new(Op::MouseFix).f(&[at.0, at.1]).go() };
+        let fixed = if until == 0 || now_ms() >= until {
+            -1
+        } else {
+            worker.command(|sim_world| Call::new(Op::MouseFix).f(&[at.0, at.1]).go(worker, sim_world))
+        };
         if fixed < 0 {
             report(&mut reported, fixes, seq);
             host::sleep_ms(10);
@@ -147,9 +153,16 @@ pub fn hold_release() {
 }
 
 /// The pointer at (x, y) (clamped as the game clamps it), held for `ms` milliseconds when `ms` > 0.
-fn hold_pointer(seq: u64, x: f32, y: f32, ms: u64) {
+fn hold_pointer(
+    seq: u64,
+    x: f32,
+    y: f32,
+    ms: u64,
+    worker: &'static crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) {
     hold_release();
-    let Some(at) = host::mouse_set(x, y) else { return };
+    let Some(at) = host::mouse_set(worker, x, y, sim_world) else { return };
     if ms == 0 {
         return;
     }
@@ -157,23 +170,28 @@ fn hold_pointer(seq: u64, x: f32, y: f32, ms: u64) {
     HOLD_UNTIL.store(now_ms() + ms as i64, Ordering::SeqCst); // before the sequence: the thread reads it first
     HOLD_SEQ.store(seq, Ordering::SeqCst);
     if !HOLD_THREAD.swap(true, Ordering::SeqCst) {
-        std::thread::spawn(hold_loop);
+        std::thread::spawn(move || hold_loop(worker));
     }
 }
 
 // ---- the poll
 
 /// The game's telemetry lines (plain reads: the scroll check compares polls a second apart).
-fn telemetry(world: Option<WorldView<'_>>, out: &mut String) {
+fn telemetry(
+    fixture_owner: &crate::sim_world::WorldCell,
+    world: Option<WorldView<'_>>,
+    out: &mut String,
+    sim_world: &mut ee_sim::World,
+) {
     let players = world.map_or(0, |w| w.num_players());
-    let physics = Call::new(Op::Physics).run();
+    let physics = Call::new(Op::Physics).run(fixture_owner, sim_world);
     let (ms, ticks, over) = if physics.result != 0 { (physics.i(0), physics.i(1), physics.i(2)) } else { (-1, 0, 0) };
     out.push_str(&format!(
         "game ms {ms} ticks {ticks} over {over} players {players} map {} local {}\n",
-        i32::from(world.and_then(|w| w.map()).is_some()),
+        i32::from(world.and_then(|w| w.map_handle()).is_some()),
         world.map_or(0, |w| w.current_player_index())
     ));
-    let comms = Call::new(Op::Comms).run();
+    let comms = Call::new(Op::Comms).run(fixture_owner, sim_world);
     if comms.result != 0 {
         out.push_str(&format!(
             "comm ct {} last {} paused {} multiplayer {}\n",
@@ -195,7 +213,7 @@ fn telemetry(world: Option<WorldView<'_>>, out: &mut String) {
         ));
     }
     for i in 0..players.min(17) as usize {
-        let Some(p) = world.and_then(|w| w.player(i)) else { continue };
+        let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) else { continue };
         let saved = &p.player().saved;
         let s: [i32; 7] = saved.mResourceCaps;
         out.push_str(&format!(
@@ -213,7 +231,7 @@ fn telemetry(world: Option<WorldView<'_>>, out: &mut String) {
             s[6]
         ));
     }
-    let clock = Call::new(Op::Clock).run();
+    let clock = Call::new(Op::Clock).run(fixture_owner, sim_world);
     out.push_str(&format!(
         "clock {}/{} ms {} frames {}\n",
         clock.i(0),
@@ -221,7 +239,7 @@ fn telemetry(world: Option<WorldView<'_>>, out: &mut String) {
         clock.i(2),
         FRAMES_WRITTEN.load(Ordering::SeqCst)
     ));
-    let camera = Call::new(Op::Camera).run();
+    let camera = Call::new(Op::Camera).run(fixture_owner, sim_world);
     if camera.result != 0 {
         out.push_str(&format!(
             "camera {:.3} {:.3} {:.3} target {:.3} {:.3} zoom {:.4} mode {} valid {} {} size {}\n",
@@ -265,15 +283,22 @@ fn model_action(op: &str, value: u64) -> Option<crate::iced_ui::FixtureAct> {
 }
 
 /// Every 250 ms: the ui-state file (under the UI's copy lock), the frame request, the newest command.
-fn poll(dir: &str, last: &mut u64) {
-    if host::state() & host::EE_FIXTURE_STATE_UI_MANAGER == 0 {
-        return;
+fn poll(
+    dir: &str,
+    last: &mut u64,
+    worker: &'static crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) -> bool {
+    if host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI_MANAGER == 0 {
+        return false;
     }
     let mut telem = String::new();
-    let _ = host::with_read_lock(|scope| telemetry(scope.view(), &mut telem));
-    let mut selection = super::boxsel::snapshot(); // before the UI lock (the world's read lock inside)
+    if host::world_ready() {
+        telemetry(worker, ee_sim::world::WorldRead::for_outputs(sim_world).view(), &mut telem, sim_world);
+    }
+    let mut selection = super::boxsel::snapshot(worker, sim_world); // before the UI lock (the world's read lock inside)
     selection.push_str(&super::orders::snapshot());
-    let pump = host::with_ui_lock(|| {
+    host::with_ui_lock(|| {
         let stack = crate::iced_ui::fixture_navigation();
         let top = stack.last().copied();
         let form_id = top.unwrap_or_default();
@@ -283,7 +308,7 @@ fn poll(dir: &str, last: &mut u64) {
             out.push_str(&format!(" {id}"));
         }
         out.push_str(&format!("\nmouseover {mouseover}\n"));
-        let window = Call::new(Op::Window).run();
+        let window = Call::new(Op::Window).run(worker, sim_world);
         if window.result != 0 {
             out.push_str(&format!("window {} {}\n", window.i(0), window.i(1)));
         }
@@ -317,7 +342,7 @@ fn poll(dir: &str, last: &mut u64) {
         }
         #[cfg(not(test))]
         if form_id == crate::iced_ui::FORM_SCENARIO_EDITOR {
-            let state = crate::screens::editor_form_ffi::editor_snapshot();
+            let state = crate::editor::editor_form_ffi::editor_snapshot();
             let tab = state.current_tab;
             let sub = state.trigger_screen.map_or(-1, |idx| idx as i32);
             let players_page = if tab == 5 { state.player_page as i32 } else { -1 };
@@ -332,6 +357,9 @@ fn poll(dir: &str, last: &mut u64) {
             if let Some(mode) = crate::iced_ui::fixture_modal_dialog_mode() {
                 out.push_str(&super::force::modal_dialog_line(mode));
             }
+            if let Some(text) = crate::iced_ui::fixture_modal_dialog_text() {
+                out.push_str(&super::force::modal_dialog_text_line(&text));
+            }
         }
         #[cfg(not(test))]
         if form_id == crate::iced_ui::FORM_SPLASH {
@@ -345,9 +373,15 @@ fn poll(dir: &str, last: &mut u64) {
         out.push_str(&super::scene::load_hold_line(super::scene::LoadPoint::Start));
         out.push_str(&super::scene::comm_hold_line());
         out.push_str(&crate::iced_ui::fixture_lines());
+        // the Internet lobby service's state, also once the lobby is hidden for its launched game
+        #[cfg(not(test))]
+        out.push_str(&crate::iced_ui::lobbynet_line());
+        // the LAN lobby service's state (`lan.protocol: lobby` only)
+        #[cfg(not(test))]
+        out.push_str(&crate::iced_ui::lannet_line());
         out.push_str(&telem);
         out.push_str(&selection);
-        let lobby = Call::new(Op::LobbySnapshot).run();
+        let lobby = Call::new(Op::LobbySnapshot).run(worker, sim_world);
         if lobby.result != 0 {
             out.push_str("lobbyopen 1\n");
             for t in &lobby.sink.texts {
@@ -362,13 +396,8 @@ fn poll(dir: &str, last: &mut u64) {
             FRAME_WANTED.store(true, Ordering::SeqCst); // the driver asks for the next presented frame
         }
         text::replace_with(&temporary, &format!("{dir}/ui-state.txt"));
-        top.is_some_and(|screen| execute(dir, screen, last))
-    });
-    // the iced screens synced with the command's effect before the next ui-state: one pump of the UI thread's waited
-    // for, outside the UI's copy lock (the pump's screen actions take it)
-    if pump && !crate::iced_ui::await_pump(PUMP_WAIT) {
-        host::stderr("TEST UI the UI thread did not pump the iced screens in time\n");
-    }
+        top.is_some_and(|screen| execute(dir, screen, last, worker, sim_world))
+    })
 }
 
 fn verdict(verdict: &str, op: &str, control: u64, value: u64, form: u64, seq: u64, top: u64) {
@@ -405,7 +434,13 @@ fn editor_step(seq: u64, line: &[u8]) -> &'static str {
 
 /// The newest line of <dir>/test.command, once per sequence number, only while its form is on top (under the UI's
 /// copy lock) -> whether the iced screens should be synced with it (a pump of the UI thread awaited).
-fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
+fn execute(
+    dir: &str,
+    screen: u32,
+    last: &mut u64,
+    worker: &'static crate::sim_world::WorldCell,
+    sim_world: &mut ee_sim::World,
+) -> bool {
     let form_id = u64::from(screen);
     let Ok(bytes) = std::fs::read(format!("{dir}/test.command")) else { return false };
     let line = text::first_line(&bytes);
@@ -419,36 +454,37 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
     *last = cmd.seq;
     let (seq, op, a, b, c, d) = (cmd.seq, cmd.op.as_str(), cmd.a, cmd.b, cmd.c, cmd.d);
     let five = cmd.fields >= 5;
-    if op.starts_with("won") {
+    if op.starts_with("lobby") {
         // a lobby command, run on the lobby's message loop (the verdict comes from there)
-        let posted = Call::new(Op::LobbyPost).i(&[seq as i64]).s(&format!("{op} {a} {b}")).go() != 0;
+        let posted = Call::new(Op::LobbyPost).i(&[seq as i64]).s(&format!("{op} {a} {b}")).go(worker, sim_world) != 0;
         verdict(if posted { "lobby-posted" } else { "rejected" }, op, a, b, 0, seq, form_id);
         return false;
     }
     let on_form = a == form_id;
-    let mouse = host::state() & host::EE_FIXTURE_STATE_MOUSE != 0;
+    let mouse = host::state(worker, sim_world) & host::EE_FIXTURE_STATE_MOUSE != 0;
     let mut result = "rejected";
     if on_form && op == "click" {
         let triggered = u32::try_from(b).is_ok_and(|slot| {
-            crate::iced_ui::nav_click(screen, slot).unwrap_or_else(|| crate::iced_ui::fixture_hud_click(screen, slot))
+            crate::iced_ui::nav_click(screen, slot, sim_world)
+                .unwrap_or_else(|| crate::iced_ui::fixture_hud_click(screen, slot))
         });
         if triggered {
             result = "triggered";
         }
     } else if on_form && op == "screenevent" {
-        if u32::try_from(b).is_ok_and(|event| crate::iced_ui::fixture_screen_event(screen, event)) {
+        if u32::try_from(b).is_ok_and(|event| crate::iced_ui::fixture_screen_event(screen, event, sim_world)) {
             result = "screen-event";
         }
     } else if op == "zoom" && five && on_form {
-        crate::gamecpp::camera_io::set_zoom(c as f32 / 100.0); // the camera zoom (100 = the original's farthest)
+        crate::gamecpp::camera_io::set_zoom(c as f32 / 100.0, sim_world, worker); // the camera zoom (100 = the original's farthest)
         result = "zoomed";
     } else if op == "pointer" && five && on_form && mouse {
-        hold_pointer(seq, b as f32, c as f32, if cmd.fields >= 6 && d <= 60000 { d } else { 0 });
+        hold_pointer(seq, b as f32, c as f32, if cmd.fields >= 6 && d <= 60000 { d } else { 0 }, worker, sim_world);
         host::ui_update();
         result = "pointer-moved";
     } else if op == "lclick" && five && on_form && mouse {
         hold_release();
-        host::mouse_set(b as f32, c as f32);
+        host::mouse_set(worker, b as f32, c as f32, sim_world);
         host::ui_update();
         std::thread::spawn(|| {
             // not under the UI lock: the UI thread reads the button between the two
@@ -486,7 +522,7 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
             result = "model-queued";
         }
     } else if op == "iclick" && (on_form || crate::iced_ui::lobby_covered()) {
-        // WON lobby windows have their own visible widget stack.
+        // Lobby windows have their own visible widget stack.
         if crate::iced_ui::fixture_click(a as u32, b as usize) {
             result = "iced-clicked";
         }
@@ -495,26 +531,26 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
         if crate::iced_ui::fixture_type(a as u32, char::from_u32(b as u32).filter(|&c| c != '\0')) {
             result = "iced-typed";
         }
-    } else if op == "chat" && on_form && host::state() & host::EE_FIXTURE_STATE_UI != 0 {
-        Call::new(Op::Chat).go();
+    } else if op == "chat" && on_form && host::state(worker, sim_world) & host::EE_FIXTURE_STATE_UI != 0 {
+        Call::new(Op::Chat).go(worker, sim_world);
         result = "chat-added";
     } else if op == "boxselect" && on_form && super::boxsel::supports(screen) {
         hold_release();
-        result = super::boxsel::start(seq, line, screen);
+        result = super::boxsel::start(seq, line, screen, worker, sim_world);
     } else if op == "draghold" && on_form && super::boxsel::supports(screen) {
         hold_release();
-        result = super::boxsel::start_hold(seq, line, screen);
+        result = super::boxsel::start_hold(seq, line, screen, worker, sim_world);
     } else if op == "dragrelease" && on_form {
         result = super::boxsel::release_hold(seq);
     } else if op == "cast" && five && on_form && b > 0 && c < 1000 {
-        std::thread::spawn(move || super::cast::run(b as i64, c as i64));
+        std::thread::spawn(move || super::cast::run(worker, b as i64, c as i64));
         result = "cast-started";
     } else if op == "order" && on_form {
         hold_release();
-        result = super::orders::start(seq, b);
+        result = super::orders::start(seq, b, worker, sim_world);
     } else if op == "pickselect" && five && on_form && b <= 0xffff {
         hold_release();
-        result = super::orders::pick_select(b);
+        result = super::orders::pick_select(b, worker, sim_world);
     } else if op == "halt" && five && on_form {
         super::scene::halt(c);
         result = "halted";
@@ -533,7 +569,7 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
         super::force::force_chat_observer(c != 0);
         result = "chat-observer";
     } else if op == "camera" && five && on_form && b <= 10_000_000 && c <= 10_000_000 {
-        super::scene::camera(b as f32 / 100.0, c as f32 / 100.0);
+        super::scene::camera(b as f32 / 100.0, c as f32 / 100.0, sim_world);
         result = "camera-moved";
     } else if let Some(forced) = (cfg!(feature = "test_profile") && op == "dialog" && on_form)
         .then(|| super::force::ForcedDialog::try_from(b).ok())
@@ -556,7 +592,7 @@ fn execute(dir: &str, screen: u32, last: &mut u64) -> bool {
     // thread's next pump. Never pumped from this thread: the pump reads the navigation stack and the screens' shared
     // scratch (a campaign's scenario lists, ...) and runs the screens' actions, all the UI thread's, which pumps on
     // without this thread's lock (a pump from here raced it: heap corruption at the campaign scenario screen). Not
-    // while an iced screen covers the WON lobby: the lobby's own wait filter pumps those.
+    // while an iced screen covers the lobby: the lobby's own wait filter pumps those.
     verdict(result, op, b, c, a, seq, form_id);
     result != "rejected"
         && matches!(

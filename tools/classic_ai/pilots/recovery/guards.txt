@@ -1,0 +1,5 @@
+guardwin 1323416794 2 4320 5430 watchguard waitsix keepfour keepsix
+guardwin 476 1 3930 5040 watchguard waitsix keepfour keepsix
+guardwin 479 2 5400 6570 watchguard waitsix keepfour keepsix
+guardwin 486 2 4620 5730 watchguard waitsix keepfour keepsix
+guardwin 494 1 5640 6720 watchguard waitsix keepfour keepsix

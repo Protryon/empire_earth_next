@@ -9,20 +9,13 @@
     clippy::needless_range_loop
 )]
 
-/// cbindgen:ignore
 pub mod bbox;
-pub mod ffi;
-/// cbindgen:ignore
 pub mod hull;
-/// cbindgen:ignore
 pub mod line;
-/// cbindgen:ignore
 pub mod point;
-/// cbindgen:ignore
+pub mod quantized;
 pub mod transform;
 pub mod types;
 pub mod u2d;
-/// cbindgen:ignore
 pub mod um;
-/// cbindgen:ignore
 pub mod vector;

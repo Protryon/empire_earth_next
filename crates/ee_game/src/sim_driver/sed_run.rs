@@ -29,7 +29,7 @@ static CLOCK: AtomicI64 = AtomicI64::new(1000);
 
 fn post(act: Act) {
     #[cfg(not(test))]
-    crate::screens::actions_ffi::post_sim(act);
+    crate::commands::runtime::post_sim(act);
     #[cfg(test)]
     drop(act);
 }
@@ -52,20 +52,25 @@ pub fn done_step(rounds: i64) -> Option<i64> {
 
 #[cfg(not(test))]
 fn pin(time: i64) {
-    ee_base::time::ee_time_pin(time);
+    ee_base::time::pin_time(u32::try_from(time).ok()); // negative: the clock
 }
 #[cfg(test)]
 fn pin(_: i64) {}
 
 impl Act {
-    pub(crate) fn run(self) {
+    pub(crate) fn run(
+        self,
+        owner: &'static crate::sim_world::WorldCell,
+        session: &ee_sim::world::game_hooks::SharedWorld,
+        sim_world: &mut ee_sim::World,
+    ) {
         match self {
             Self::Step { words, reply, waiting } => {
                 if waiting.upgrade().is_none() {
                     return;
                 }
                 pin(CLOCK.load(Ordering::SeqCst));
-                let result = super::sed_steps::execute(&words);
+                let result = super::sed_steps::execute(&words, owner, session, sim_world);
                 post(Self::Marker { left: 3, rounds: 1, reply, result });
             }
             Self::Marker { mut left, rounds, reply, result } => {
@@ -74,9 +79,9 @@ impl Act {
                     return;
                 }
                 let done = StepDone { rounds, outcome: Mutex::new(Some((reply, result))) };
-                let event = crate::screens::game_event::event_new(7, 0, done);
+                let event = crate::ui_runtime::game_event::event_new(7, 0, done);
                 crate::gamecpp::msg_direct::ui_post_event(event);
-                crate::screens::game_event::release(event);
+                crate::ui_runtime::game_event::release(event);
             }
             Self::Call { code, arg } => code(arg),
         }
@@ -95,8 +100,8 @@ struct StepDone {
     outcome: Mutex<Option<(mpsc::Sender<Step>, Step)>>,
 }
 
-impl crate::screens::game_event::Event for StepDone {
-    fn process(&self, _: usize, _: usize) -> i32 {
+impl crate::ui_runtime::game_event::Event for StepDone {
+    fn process(&self, _: usize, _: Option<crate::input::hotkeyobj::HotKey>, _sim_world: &mut ee_sim::World) -> i32 {
         let outcome = self.outcome.lock().unwrap_or_else(|e| e.into_inner()).take();
         let Some((reply, result)) = outcome else { return 0 };
         match done_step(self.rounds) {
@@ -128,15 +133,17 @@ mod tests {
 
     #[test]
     fn a_timed_out_step_is_skipped_if_the_ui_has_not_started_it() {
+        let sim_world = &mut ee_sim::World::new();
         let mut pending = None;
         assert_eq!(run_with(&[], Duration::ZERO, |a| pending = Some(a)), Step::Unfinished);
         // Executing the empty command would index a missing first word.
-        pending.unwrap().run();
+        pending.unwrap().run(crate::sim_world::cell(), &Default::default(), sim_world);
     }
 
     #[test]
     fn a_late_completion_cannot_finish_the_next_request() {
-        use crate::screens::game_event::Event;
+        let sim_world = &mut ee_sim::World::new();
+        use crate::ui_runtime::game_event::Event;
         let mut old = None;
         assert_eq!(run_with(&["first".into()], Duration::ZERO, |a| old = Some(a)), Step::Unfinished);
         let Act::Step { reply: late, .. } = old.unwrap() else { unreachable!() };
@@ -144,8 +151,8 @@ mod tests {
             assert!(late.send(Step::Unknown).is_err());
             let Act::Step { reply, words, .. } = action else { unreachable!() };
             let done = StepDone { rounds: 0, outcome: Mutex::new(Some((reply, Step::Done(words)))) };
-            done.process(0, 0);
-            done.process(0, 0);
+            done.process(0, None, sim_world);
+            done.process(0, None, sim_world);
         });
         assert_eq!(result, Step::Done(vec!["second".into()]));
     }

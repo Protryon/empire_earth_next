@@ -1,0 +1,72 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -117,6 +117,36 @@
+
+ local function targeted_retreat(memory)
+     return memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch
++end
++
++-- Pilot. Check the actual retreat destination before sending a crew into
++-- naval fire. Prefer a nearby completed drop away from the coast.
++local function inland(memory, x, y)
++    if not targeted_retreat(memory) then return x, y end
++    local ships = {}
++    for _, id in ipairs(ai.seen{enemy=true, armed=true, category="ship", near={x,y,20}}) do
++        local u = ai.unit(id)
++        if u and u.category == "ship" then ships[#ships + 1] = u end
++    end
++    local function under_fire(tx, ty)
++        for _, u in ipairs(ships) do
++            if near(u, tx, ty, 3 + (u.range or 0) / 100) then return true end
++        end
++        return false
++    end
++    if not under_fire(x, y) then return x, y end
++    local best, hx, hy
++    for _, d in ipairs(R.drops(false)) do
++        local dd = R.d2(d.x, d.y, x, y)
++        if d.built and dd >= 64 and dd <= 24 * 24 and (best == nil or dd < best)
++                and not under_fire(d.x, d.y) and not R.danger_at(memory, d.x, d.y)
++                and ai.reach(x, y, d.x, d.y)
++                and #ai.seen{enemy=true, armed=true, near={d.x, d.y, 8}, limit=1} == 0 then
++            best, hx, hy = dd, d.x, d.y
++        end
++    end
++    print(string.format("classic_lua flee.harbor at=%d,%d toward=%d,%d", x,y,hx or -1,hy or -1))
++    return hx, hy, ships
+ end
+
+ -- EECPRMMilitia: the citizens within 10 tiles and the soldiers within 30 not attacking (and the built towers within
+@@ -313,6 +343,8 @@
+             citizens = pull
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #pull))
+         end
++        local rx, ry
++        if hx ~= nil and #citizens > 0 then rx, ry = inland(memory, hx, hy) end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,
+             #soldiers, #raiders, rhp * rat > 0 and full_strength / (1000 * rhp * rat) or 0, tower ~= nil and 1 or 0))
+         if hx ~= nil and #citizens > 0 then
+@@ -321,7 +353,7 @@
+                 ids[#ids + 1] = c.id
+             end
+             R.add_idle_batch(rm, ids)
+-            retreat(memory, ids, hx, hy, time)
++            retreat(memory, ids, rx or hx, ry or hy, time)
+         end
+         if hx ~= nil and nearby > 0 then
+             add_zone(memory, x, y, time, targeted)
+@@ -730,10 +762,10 @@
+         end
+     end
+     if #run > 0 then
+-        for _, id in ipairs(run) do
+-            R.add_idle(rm, id)
+-        end
+-        retreat(memory, run, view.town_x, view.town_y, view.time)
++        local hx, hy, ships = inland(memory, view.town_x, view.town_y)
++        if not hx then return end
++        R.add_idle_batch(rm, run)
++        retreat(memory, run, hx, hy, view.time)
+         print(string.format("classic_lua flee n=%d zones=%d", #run, #rm.danger))
+     end
+ end

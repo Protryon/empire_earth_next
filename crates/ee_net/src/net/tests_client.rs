@@ -13,6 +13,10 @@ use std::time::Duration;
 
 use crate::net::client::*;
 use crate::net::qhost::*;
+use ee_base::fs;
+
+/// A file: the record's number.
+type File = usize;
 
 const GOLDEN: &str = include_str!("golden_client.txt");
 
@@ -113,6 +117,9 @@ impl Replay {
 }
 
 impl QHost for Replay {
+    type Event = usize;
+    type Thread = usize;
+    type File = File;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -125,26 +132,25 @@ impl QHost for Replay {
     fn fpu_check(&self) {
         self.num("3".into());
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &usize) {
         self.num(format!("5 e{e}"));
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
-        self.num(format!("8 e{e} {timeout}")) as i32
+    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
+        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
     }
-    fn thread_new(&self, kind: u32, _obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
-        *out = k;
         let host = self.clone();
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
@@ -164,12 +170,12 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        r.parse().unwrap()
+        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
         let handle = self.0.threads.lock().unwrap().remove(&t);
         if let Some(h) = handle {
@@ -195,28 +201,28 @@ impl QHost for Replay {
     fn deliver(&self, _kind: u32, _m: Msg) -> i32 {
         self.fail("the client's queues deliver to the client".into())
     }
-    fn file_create(&self, _f: FileH) -> i32 {
+    fn file_create(&self, _f: File) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_delete(&self, _f: FileH) -> i32 {
+    fn file_delete(&self, _f: File) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_open(&self, _f: FileH, _access: u32) -> i32 {
+    fn file_open(&self, _f: File, _access: FileAccess) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_close(&self, _f: FileH) {
+    fn file_close(&self, _f: File) {
         self.fail("no record file".into())
     }
-    fn file_write(&self, _f: FileH, _data: &[u8]) -> i32 {
+    fn file_write(&self, _f: File, _data: &[u8]) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_write_u32(&self, _f: FileH, _value: u32) -> i32 {
+    fn file_write_u32(&self, _f: File, _value: u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> i32 {
+    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> i32 {
+    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<usize> {
         self.fail("no record file".into())
     }
 }
@@ -229,11 +235,11 @@ fn conn_answer(a: &str, out: &mut usize) -> i32 {
 }
 
 impl ClientHost for Replay {
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
+    fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
         let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        self.num(format!("c0 {} {timeout}", list.join(","))) as i32
+        WaitAny::from_status(self.num(format!("c0 {} {timeout}", list.join(","))) as i32)
     }
-    fn thread_priority(&self, t: Thr) {
+    fn thread_priority(&self, t: &usize) {
         self.num(format!("c1 t{t}"));
     }
     fn protocol_count(&self) -> u32 {
@@ -244,11 +250,19 @@ impl ClientHost for Replay {
         *out = 1;
         a.split(' ').next().unwrap().parse().unwrap()
     }
-    fn connect(&self, _name: &[u8], _host: &[u8], _address: &[u8], event: Ev, out: &mut usize, timeout: u32) -> i32 {
+    fn connect(
+        &self,
+        _name: &[u8],
+        _host: &[u8],
+        _address: &[u8],
+        event: &usize,
+        out: &mut usize,
+        timeout: u32,
+    ) -> i32 {
         let a = self.op(format!("c6 e{event} c{out} {timeout}"));
         conn_answer(&a, out)
     }
-    fn connect_for_xfer(&self, connection: usize, event: Ev, out: &mut usize) -> i32 {
+    fn connect_for_xfer(&self, connection: usize, event: &usize, out: &mut usize) -> i32 {
         let a = self.op(format!("c7 c{connection} e{event} c{out}"));
         conn_answer(&a, out)
     }
@@ -331,24 +345,24 @@ impl ClientHost for Replay {
         let block = self.op(format!("c20 m{m} 2"));
         unhex(block.strip_prefix('x').expect("transfer data field"))
     }
-    fn fsfile_write(&self, f: FileH, data: &[u8], written: &mut u32) -> i32 {
+    fn fsfile_write(&self, f: File, data: &[u8], written: &mut u32) -> fs::Result<()> {
         let a = self.op(format!("c25 f{f} {} {written}", hex(data)));
         let (r, w) = a.split_once(' ').unwrap();
         *written = w.parse().unwrap();
-        r.parse().unwrap()
+        fs::Error::check(r.parse().unwrap())
     }
-    fn fsfile_close(&self, f: FileH) {
+    fn fsfile_close(&self, f: File) {
         self.num(format!("c26 f{f}"));
     }
-    fn fsfile_delete(&self, f: FileH) {
+    fn fsfile_delete(&self, f: File) {
         self.num(format!("c27 f{f}"));
     }
-    fn fsfile_free(&self, f: FileH) {
+    fn fsfile_free(&self, f: File) {
         self.num(format!("c28 f{f}"));
     }
-    fn create_xfer_file(&self, name: &[u8], size: u32) -> FileH {
+    fn create_xfer_file(&self, name: &[u8], size: u32) -> Option<File> {
         let name = String::from_utf8_lossy(name);
-        id(&self.op(format!("c29 {name} {size}")))
+        Some(id(&self.op(format!("c29 {name} {size}")))).filter(|&f| f != 0)
     }
     fn is_playback_recording_session(&self) -> bool {
         self.num("c30".into()) != 0
@@ -565,6 +579,25 @@ fn the_client_golden_replays() {
         let r = std::thread::spawn(move || replay(s)).join();
         assert!(r.is_ok(), "sequence {} failed", i + 1);
     }
+}
+
+/// The first recorded sequence, with a transfer read that brings nothing (an error, and the peer gone) put between the
+/// two reads of one record: the read before must not be counted again, and the record still completes.
+#[test]
+fn a_failed_transfer_read_counts_no_bytes() {
+    let partial = |l: &String| l.starts_with("= 0 27 04af805d");
+    let mut s = sequences().into_iter().find(|s| s.iter().any(partial)).expect("a record read in two parts");
+    let read = s.iter().position(partial).unwrap();
+    let wait = read + s[read..].iter().position(|l| l == "op c0 e7,e10,e8 10000").unwrap();
+    let time = s[wait - 1].clone();
+    let mut extra = Vec::new();
+    for result in [1, 9] {
+        extra.extend(["= 2", "op 7 e8", "= 0", "op c15", "= 40", "op c14 13 27"].map(String::from));
+        extra.push(format!("= {result} 27 -"));
+        extra.extend(["op 3", "= 0", "op 0", &time, "op c0 e7,e10,e8 10000"].map(String::from));
+    }
+    s.splice(wait + 1..wait + 1, extra);
+    assert!(std::thread::spawn(move || replay(s)).join().is_ok());
 }
 
 // ---- unit tests without the record: the throttle and the tick replies' rules through a scripted host

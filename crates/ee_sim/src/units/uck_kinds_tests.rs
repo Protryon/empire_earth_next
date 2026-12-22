@@ -2,9 +2,13 @@ use super::*;
 
 #[test]
 fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
+    let mut world = crate::World::new();
     let mut unit = Box::new(crate::world::Unit::new(true));
+    world.units_mut().name(&mut unit);
     let mut class = crate::world::UnitClass::new();
     class.fields.mCategory = 0x1e;
+    let handle = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let class = world.unit_classes().by_handle(handle).unwrap();
     unit.rts.mUnitID = 83;
     for (foundation, hp, physics, expected) in [
         (true, 1, 1, Update::None),
@@ -16,12 +20,41 @@ fn priest_update_uses_the_live_foundation_and_freezes_the_original_frame() {
         unit.unit.mHitPoints = hp;
         unit.complex.mIsFoundation = foundation;
         unit.complex.mCurrentPhysicsAction = physics;
-        let step = ClassUpdate::read(&unit, &class);
+        let step = ClassUpdate::read(&world, &unit, class);
         unit.physical_model.frame = 1;
         assert_eq!(step.update, expected);
+        assert!(step.shot.is_none());
         assert_eq!(step.class, class.as_handle());
-        assert_eq!((step.target.unit, step.target.id, step.target.frame), (unit.as_handle(), 83, 0xffff_fffb));
+        assert_eq!((step.target.unit.handle, step.target.id, step.target.frame), (unit.as_handle(), 83, 0xffff_fffb));
     }
+}
+
+#[test]
+fn building_update_reads_its_own_calamities_after_dispatch() {
+    let mut world = crate::World::new();
+    let mut other = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    world.units_mut().name(&mut unit);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 2;
+    let class = world.unit_classes_mut().insert(crate::ids::ClassId::new(1), class);
+    let step = ClassUpdate::read(&world, &unit, world.unit_classes().by_handle(class).unwrap());
+    assert_eq!(step.update, Update::Sequence(UpdateSequence::Building));
+    use crate::tech::{calamity_class::ClassSnapshot, calamity_update::kind};
+    use crate::world::heads::CalamityHead;
+    let activate = |world: &mut crate::World| {
+        let class = ClassSnapshot { handle: 1, kind: kind::CLOAKING, ..Default::default() };
+        let mut head = Box::new(CalamityHead::empty());
+        head.links.mClass = class.handle as usize;
+        world.active_casts.activate_order(head, &class);
+    };
+    activate(&mut other);
+    assert!(!world.active_casts.is_active(kind::CLOAKING));
+    activate(&mut world);
+    assert!(world.active_casts.is_active(kind::CLOAKING));
+    world.active_casts.remove_active(0);
+    assert!(!world.active_casts.is_active(kind::CLOAKING));
+    assert!(other.active_casts.is_active(kind::CLOAKING));
 }
 
 #[test]
@@ -44,10 +77,43 @@ fn arrival_and_room_use_the_most_specific_transport() {
     assert_eq!(arrival_for(class_kinds_of(3)), Arrival::Decided(false));
     assert_eq!(arrival_for(class_kinds_of(0x12)), Arrival::Transport);
     assert_eq!(arrival_for(EE_CLASS_KIND_NAVAL), Arrival::Naval);
-    assert!(room_for(EE_CLASS_KIND_LAND_TRANSPORT, || unreachable!()));
-    assert!(!room_for(class_kinds_of(0x1d), || false));
-    assert!(room_for(class_kinds_of(0x1d), || true));
-    assert!(!room_for(EE_CLASS_KIND_LAND, || unreachable!()));
+    use crate::{
+        ids::ClassId,
+        units::unit_queries::UnitQueries,
+        world::{Unit, UnitClass},
+    };
+    let mut world = crate::World::new();
+    let mut product = UnitClass::new();
+    product.fields.mWeight = 2;
+    let key = ClassId::new(1);
+    world.unit_classes_mut().insert(key, product);
+    let mut cargo = Box::new(Unit::new(true));
+    cargo.unit.mUnitClass = Some(key);
+    let (_, cargo) = world.units_mut().insert(cargo, true);
+    let read = |world: &mut crate::World, category: u32| {
+        let mut c = UnitClass::new();
+        c.fields.mCategory = category;
+        let class = world.unit_classes_mut().insert(ClassId::new(category as u16), c);
+        Room::read(world, UnitQueries { unit: 0, class: Some(class) }, cargo)
+    };
+    assert!(read(&mut world, 0x10).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
+    let fortress = read(&mut world, 0x1d);
+    let queried = std::cell::Cell::new(false);
+    assert!(fortress.fits(
+        &mut world,
+        |_, p| {
+            assert_eq!(p, 0);
+            queried.set(true);
+            48
+        },
+        |_, p| {
+            assert_eq!(p, 0);
+            assert!(queried.get());
+            50
+        }
+    ));
+    assert!(!fortress.fits(&mut world, |_, _| 49, |_, _| 50));
+    assert!(!read(&mut world, 3).fits(&mut world, |_, _| unreachable!(), |_, _| unreachable!()));
 }
 
 #[test]
@@ -138,4 +204,45 @@ fn unclassified_units_use_the_base_action_without_a_frame_update() {
         assert_eq!(action_for(mask), Action::Sequence(ActionSequence::Base));
         assert_eq!(update_for(mask), Update::None);
     }
+}
+
+#[test]
+fn water_arrival_preserves_submerged_radius_priority_and_unordered_comparisons() {
+    let world = crate::World::new();
+    let mut u = Box::new(crate::world::Unit::new(true));
+    u.rts.mTileX = 2;
+    u.rts.mTileY = 3;
+    u.complex.mCollisionRadius = 0.01;
+    let mut path = crate::units::waypoints::EeUnitsWaypoints::default();
+    path.add([2.5, 3.5, 0.], [0.; 3]);
+    path.add([4., 4., 0.], [0.; 3]);
+    u.waypoints = Some(Box::new(path));
+    assert!(water_arrival(&world, &u, Arrival::Naval, 0.025));
+    assert!(!water_arrival(&world, &u, Arrival::Submerged, 0.025));
+    assert!(water_arrival(&world, &u, Arrival::OffshoreBuilding, 1.));
+    u.complex.mCollisionRadius = f32::NAN;
+    assert!(water_arrival(&world, &u, Arrival::Submerged, 1.));
+    u.rts.mTileX = 0;
+    assert!(!water_arrival(&world, &u, Arrival::Submerged, 1.));
+    u.complex.mCollisionState = 8;
+    assert!(water_arrival(&world, &u, Arrival::Submerged, 1.));
+}
+
+#[test]
+fn shot_selection_respects_explicit_dispatch_and_current_class() {
+    use crate::units::unit_queries::UnitQueries;
+    let mut world = crate::World::new();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = crate::world::UnitClass::new();
+    class.fields.mCategory = 9;
+    let class = world.unit_classes_mut().insert(class_id, class);
+    let mut actor = Box::new(crate::world::Unit::new(true));
+    actor.unit.mUnitClass = Some(class_id);
+    let (_, unit) = world.units_mut().insert(actor, false);
+    let explicit_base = ActionChange::read(UnitQueries { unit, class: None }.resolve(&world));
+    let current = ActionChange::for_unit(&world, unit);
+    assert_eq!((explicit_base.class, explicit_base.action), (None, action_for(0)));
+    assert_eq!((current.class, current.action), (Some(class), Action::Projectile));
+    let update = ClassUpdate::for_unit(&mut world, unit).unwrap();
+    assert!(update.shot.is_some());
 }

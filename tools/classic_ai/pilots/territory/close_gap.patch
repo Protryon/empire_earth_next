@@ -1,0 +1,134 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -459,6 +459,122 @@
+
+ -- FindTowerSite: an island map's coasts first; then the centres with a drop site, the active ones nearest the town
+ -- first; then the gates; then the choke points by the towns
++-- If one tower would complete a route to a worked site, try it
++-- before putting a general-purpose tower by another resource.
++local function close_gap(view, memory, class)
++    if view.epoch < 2 or memory.t.deathmatch or class ~= T.tower_class(view.epoch) then return nil end
++    local tx,ty=R.town(view)
++    local cls=R.class_of(class)
++    local r=(cls.range or 0)//100
++    if not tx or r<3 or r>10 then return nil end
++    local radius=r*r
++    local offset=(cls.size or 0)//2
++    local towers={}
++    for _,id in ipairs(ai.units{category="building",built=true}) do
++        local b=R.unit(id)
++        if b and (b.attack or 0)>0 and b.type:find("tower") then
++            local n=(R.class_of(b.type).size or 0)//2
++            local reach=math.max(1,(b.range or 0)//100)
++            towers[#towers+1]={x=b.x+n,y=b.y+n,r=reach*reach}
++        end
++    end
++    if #towers==0 then return nil end
++    local function covered(x,y)
++        for _,b in ipairs(towers) do
++            if d2(x,y,b.x,b.y)<=b.r then return true end
++        end
++        return false
++    end
++    local gaps,claimed={},{}
++    local checked=0
++    local function assess(u,crew)
++        if crew<2 or claimed[u.id] or checked>=12 or d2(tx,ty,u.x,u.y)>24*24
++            or R.danger_at(memory,u.x,u.y) then return end
++        claimed[u.id]=true
++        checked=checked+1
++        local path=ai.route(tx,ty,u.x,u.y,{avoid=0,avoid_lost=0})
++        if not path then return end
++        local open={}
++        local function sample(x,y)
++            if not covered(x,y) then open[#open+1]={x=x,y=y} end
++        end
++        sample(u.x,u.y)
++        local x,y=tx,ty
++        for _,p in ipairs(path) do
++            local dx,dy=p[1]-x,p[2]-y
++            local n=math.max(1,(math.max(math.abs(dx),math.abs(dy))+3)//4)
++            for k=0,n-1 do sample(x+dx*k//n,y+dy*k//n) end
++            x,y=p[1],p[2]
++        end
++        if #open==0 then return end
++        for _,p in ipairs(open) do
++            if d2(p.x,p.y,open[1].x,open[1].y)>radius*4 then return end
++        end
++        gaps[#gaps+1]={points=open,crew=math.min(crew,6),x=u.x,y=u.y}
++    end
++    for _,c in ipairs(R.state(memory).centres) do
++        if c.active then
++            for _,k in ipairs(R.RES) do
++                local u=R.find_resource_unit(c,k)
++                if u then assess(u,R.gatherers(u.id)) end
++            end
++        end
++    end
++    if #gaps==0 then return nil end
++    local sites,visited={},{}
++    local function candidate(x,y)
++        local id=x*65536+y
++        if x<offset or y<offset or visited[id] then return end
++        visited[id]=true
++        for _,tower in ipairs(towers) do
++            if d2(x,y,tower.x,tower.y)<radius then return end
++        end
++        local n,guards,extra=0,0,0
++        for _,g in ipairs(gaps) do
++            local serves=true
++            for _,p in ipairs(g.points) do
++                if d2(x,y,p.x,p.y)>radius then serves=false; break end
++            end
++            if serves then
++                n=n+1
++                guards=guards+g.crew
++                if d2(x,y,g.x,g.y)<=radius then extra=extra+g.crew end
++            end
++        end
++        if n==0 then return end
++        sites[#sites+1]={x=x-offset,y=y-offset,crew=guards,n=n,extra=extra,d=d2(tx,ty,x,y)}
++    end
++    for _,g in ipairs(gaps) do
++        local first=g.points[1]
++        local step=math.max(1,r//4)
++        for dx=-r,r,step do
++            for dy=-r,r,step do
++                if dx*dx+dy*dy<=radius then candidate(first.x+dx,first.y+dy) end
++            end
++        end
++    end
++    table.sort(sites,function(a,b)
++        if a.crew~=b.crew then return a.crew>b.crew end
++        if a.extra~=b.extra then return a.extra>b.extra end
++        if a.d~=b.d then return a.d<b.d end
++        if a.y~=b.y then return a.y<b.y end
++        return a.x<b.x
++    end)
++    local tries=0
++    for k,a in ipairs(sites) do
++        if k>90 or tries>=6 then break end
++        if ai.can_place(class,a.x,a.y) and not R.danger_at(memory,a.x,a.y) and not R.enemy_near(a.x,a.y)
++            and ai.reach(tx,ty,a.x,a.y) then
++            tries=tries+1
++            if R.find_site(class,a.x,a.y,{max=0,margin=true}) then
++                print(string.format("G.bridge site=%d,%d n=%d crew=%d",a.x,a.y,a.n,a.crew))
++                return a.x,a.y
++            end
++        end
++    end
++end
++
++
+ local function find_tower_site(view, memory, class)
+     local rm = R.state(memory)
+     local tx, ty = R.town(view)
+@@ -469,6 +585,8 @@
+     if cx ~= nil then
+         return cx, cy
+     end
++    local bx, by = close_gap(view,memory,class)
++    if bx then return bx,by end
+     local order = {}
+     for _, c in ipairs(rm.centres) do
+         local d = M.centre_drop(memory, c)

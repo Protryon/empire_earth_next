@@ -5,20 +5,24 @@ use super::*;
 enum Trace {
     ConstructionPush,
     HerdsResize,
+    HerdSnapshot,
+    HerdTransfer,
     OffmapResize,
     PatrolClear,
     PatrolSave,
     SetGoalCounter,
     StorePlayerTable,
     TechDelete,
-    UnitLoad,
+    TechCopy,
     UnitSave,
-    UnitStandin,
     UpgradeDummyDelete,
     UpgradeDummyNew,
     UpgradeLoad,
     WonderPush,
+    WondersDetached,
     WondersClear,
+    WondersForgotten,
+    QueuePublished,
 }
 
 /// One value in the mock file: the primitives by their overload, a C++ part's record by its name and index.
@@ -35,6 +39,7 @@ enum Tok {
 /// the old value, as the 4-byte adapters do).
 #[derive(Default)]
 struct Mock {
+    saved: EeUnitsPlayerSaved,
     out: Vec<Tok>,
     input: VecDeque<Tok>,
     reads_tried: usize,
@@ -130,18 +135,129 @@ impl PlayerSaveHost for Mock {
     }
 }
 impl PlayerArchive for Mock {
+    type Records<'w> = Self;
+    fn record_phase<R>(
+        &mut self,
+        commit: QueueCommit,
+        phase: impl FnOnce(&mut Self::Records<'_>, &mut EeUnitsPlayerSaved) -> R,
+        _sim_world: &mut crate::World,
+    ) -> R {
+        let mut saved = self.saved;
+        let result = phase(self, &mut saved);
+        self.saved = saved;
+        if commit == QueueCommit::Publish {
+            self.log.push((Trace::QueuePublished, 0, 0));
+        }
+        result
+    }
+    fn load_rts(&mut self, _sim_world: &mut crate::World) -> i32 {
+        self.obj("rts", 0)
+    }
+    fn save_rts(&mut self, _sim_world: &mut crate::World) -> i32 {
+        self.out.push(Tok::Obj("rts", 0));
+        OK
+    }
+    type HerdSnapshot = (u32, bool);
+    fn new_herd(&mut self, _sim_world: &mut crate::World) -> u64 {
+        1
+    }
+    fn transfer_herd(&mut self, (index, save): Self::HerdSnapshot, _sim_world: &mut crate::World) -> i32 {
+        self.log.push((Trace::HerdTransfer, index, i64::from(save)));
+        if save {
+            self.out.push(Tok::Obj("herd", i64::from(index)));
+            OK
+        } else {
+            self.obj("herd", i64::from(index))
+        }
+    }
+    fn missing_upgrade(&mut self, _line: u32) {
+        panic!("unexpected stand-in failure")
+    }
+    fn end_upgrades(&mut self, _sim_world: &mut crate::World) {
+        self.log.push((Trace::UpgradeDummyDelete, 0, 0));
+    }
+    type Technology = ();
+    fn delete_tech(&mut self, _: Self::Technology, _sim_world: &mut crate::World) {
+        self.log.push((Trace::TechDelete, 0, 0));
+    }
+    fn copy_database(&mut self, _: Self::Technology, _sim_world: &mut crate::World) {
+        self.log.push((Trace::TechCopy, 0, 0));
+    }
+    fn load_patrol(&mut self, _sim_world: &mut crate::World) -> ee_base::fs::Result<()> {
+        ee_base::fs::Error::check(self.obj("patrol", -1))
+    }
+    fn save_patrol(&mut self, patrol: PatrolSave) -> ee_base::fs::Result<()> {
+        self.log.push((Trace::PatrolSave, patrol.fields.id, 0));
+        self.out.push(Tok::Obj("patrol", -1));
+        Ok(())
+    }
+    fn release_wonders(&mut self, _: WonderReleases, _sim_world: &mut crate::World) {
+        self.log.push((Trace::WondersClear, 0, 0));
+    }
+}
+impl PlayerRecords for Mock {
+    fn clear_patrols(&mut self) {
+        self.log.push((Trace::PatrolClear, 0, 0));
+    }
+    fn take_wonders(&mut self) -> WonderReleases {
+        self.log.push((Trace::WondersDetached, 0, 0));
+        WonderReleases::default()
+    }
+    fn forget_wonders(&mut self) {
+        self.log.push((Trace::WondersForgotten, 0, 0));
+    }
+    type Herd = (u32, bool);
+    fn herd_snapshot(&mut self, index: u32, replacement: Option<u64>) -> Self::Herd {
+        self.log.push((Trace::HerdSnapshot, index, i64::from(replacement.is_none())));
+        (index, replacement.is_none())
+    }
+    type Tree = ();
+    fn tech_header(&mut self) -> (u32, Option<Self::Tree>) {
+        (self.goal_counter as u32, self.tech.then_some(()))
+    }
+    fn before_delete(&mut self, goal_counter: Option<u32>) -> Option<Self::Tree> {
+        if let Some(value) = goal_counter {
+            self.log.push((Trace::SetGoalCounter, 0, value as i64));
+        }
+        Some(())
+    }
+    fn clear_tech(&mut self) {
+        self.tech = false;
+    }
+    fn create_tech(&mut self) {
+        self.tech = true;
+    }
+    fn load_copied_tech(&mut self) -> i32 {
+        assert!(self.tech);
+        self.obj("tech", 0)
+    }
+    fn save_tech(&mut self, _tree: Self::Tree) -> i32 {
+        self.out.push(Tok::Obj("tech", 0));
+        OK
+    }
+    fn begin_upgrades(&mut self, line: u32) -> bool {
+        self.log.push((Trace::UpgradeDummyNew, line, 0));
+        true
+    }
+    fn load_active(&mut self) -> i32 {
+        self.obj("active", 0)
+    }
+    fn save_active(&mut self) -> i32 {
+        self.out.push(Tok::Obj("active", 0));
+        OK
+    }
+    fn load_group(&mut self, index: u32) -> i32 {
+        self.obj("group", i64::from(index))
+    }
+    fn save_group(&mut self, index: u32) -> i32 {
+        self.out.push(Tok::Obj("group", i64::from(index)));
+        OK
+    }
     fn load_saved_groups(&mut self) -> i32 {
         self.obj("saved groups", 0)
     }
     fn save_saved_groups(&mut self) -> i32 {
         self.out.push(Tok::Obj("saved groups", 0));
-        OK
-    }
-    fn load_rts(&mut self) -> i32 {
-        self.obj("rts", 0)
-    }
-    fn save_rts(&mut self) -> i32 {
-        self.out.push(Tok::Obj("rts", 0));
         OK
     }
     fn load_air(&mut self, index: u32) -> i32 {
@@ -151,25 +267,11 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("air", i64::from(index)));
         OK
     }
-    fn load_active(&mut self) -> i32 {
-        self.obj("active", 0)
-    }
-    fn save_active(&mut self) -> i32 {
-        self.out.push(Tok::Obj("active", 0));
-        OK
-    }
     fn load_civ(&mut self) -> i32 {
         self.obj("civ", 0)
     }
     fn save_civ(&mut self) -> i32 {
         self.out.push(Tok::Obj("civ", 0));
-        OK
-    }
-    fn load_group(&mut self, index: u32) -> i32 {
-        self.obj("group", i64::from(index))
-    }
-    fn save_group(&mut self, index: u32) -> i32 {
-        self.out.push(Tok::Obj("group", i64::from(index)));
         OK
     }
     fn load_civfile(&mut self) -> i32 {
@@ -186,117 +288,62 @@ impl PlayerArchive for Mock {
         self.out.push(Tok::Obj("events", 0));
         OK
     }
-    fn load_herd(&mut self, index: u32) -> i32 {
-        self.obj("herd", i64::from(index))
-    }
-    fn save_herd(&mut self, index: u32) -> i32 {
-        self.out.push(Tok::Obj("herd", i64::from(index)));
-        OK
-    }
-    fn load_offmap(&mut self, index: u32) -> i32 {
+    fn load_offmap(&mut self, index: u32, _record: &mut EeUnitsOffMapInfo) -> i32 {
         self.obj("off map", i64::from(index))
     }
-    fn save_offmap(&mut self, index: u32) -> i32 {
+    fn save_offmap(&mut self, _record: EeUnitsOffMapInfo, index: u32) -> i32 {
         self.out.push(Tok::Obj("off map", i64::from(index)));
         OK
-    }
-    fn begin_upgrades(&mut self, line: u32) {
-        self.log.push((Trace::UpgradeDummyNew, line, 0));
-    }
-    fn end_upgrades(&mut self) {
-        self.log.push((Trace::UpgradeDummyDelete, 0, 0));
     }
     fn load_upgrade(&mut self, index: u32) -> i32 {
         self.log.push((Trace::UpgradeLoad, 0, i64::from(index)));
         self.obj("upgrade", i64::from(index))
     }
-    fn upgrade_slots(&mut self) -> usize {
-        self.upgrades.len()
-    }
-    fn has_upgrade(&mut self, index: u32) -> bool {
-        self.upgrades[index as usize]
+    fn upgrade_indices(&mut self) -> Vec<u32> {
+        self.upgrades.iter().enumerate().filter_map(|(i, &present)| present.then_some(i as u32)).collect()
     }
     fn save_upgrade(&mut self, index: u32) -> i32 {
         self.out.push(Tok::Obj("upgrade", i64::from(index)));
         OK
     }
-    type Technology = ();
-    fn tech_header(&mut self) -> (u32, Option<Self::Technology>) {
-        (self.goal_counter as u32, self.tech.then_some(()))
-    }
-    fn reset_tech(&mut self, goal_counter: Option<u32>) {
-        if let Some(value) = goal_counter {
-            self.log.push((Trace::SetGoalCounter, 0, value as i64));
-        }
-        self.log.push((Trace::TechDelete, 0, 0));
-    }
-    fn load_tech(&mut self) -> i32 {
-        self.obj("tech", 0)
-    }
-    fn save_tech(&mut self, _tree: Self::Technology) -> i32 {
-        self.out.push(Tok::Obj("tech", 0));
-        OK
-    }
-    fn store_player_table(&mut self, rec: &mut Rec<'_>, enemies: [u32; 17], send_chat: [bool; 17]) {
-        let mut saved = rec.get();
-        saved.mEnemies = enemies;
-        saved.mSendChatMessage = send_chat;
-        rec.put(&saved);
+    fn store_player_table(&mut self, _: [u32; 17], _: [bool; 17]) {
         self.log.push((Trace::StorePlayerTable, 0, 0));
     }
-    fn clear_patrols(&mut self) {
-        self.log.push((Trace::PatrolClear, 0, 0));
+    fn patrols(&mut self) -> Vec<PatrolSave> {
+        self.patrols
+            .iter()
+            .enumerate()
+            .filter(|&(_, &kind)| kind != 0)
+            .map(|(index, &kind)| PatrolSave {
+                fields: crate::units::patrol_group::GroupFields {
+                    id: index as u32,
+                    is_town_patrol: kind == 1,
+                    is_loop: false,
+                },
+                ..Default::default()
+            })
+            .collect()
     }
-    fn load_patrol(&mut self) -> i32 {
-        self.obj("patrol", -1)
+    fn sites_and_herds(&mut self) -> (Vec<u32>, u32) {
+        (self.constructions.iter().map(|&id| id as u32).collect(), self.herds as u32)
     }
-    fn patrol_kind(&mut self, index: u32) -> Option<Patrol> {
-        match self.patrols[index as usize] {
-            0 => None,
-            1 => Some(Patrol::Town),
-            _ => Some(Patrol::Regular),
+    fn install_sites(&mut self, sites: Vec<i32>, herds: Option<u32>) {
+        for id in sites {
+            self.log.push((Trace::ConstructionPush, 0, i64::from(id)));
+        }
+        if let Some(count) = herds {
+            self.log.push((Trace::HerdsResize, 0, i64::from(count)));
         }
     }
-    fn save_patrol(&mut self, index: u32) -> i32 {
-        self.log.push((Trace::PatrolSave, index, 0));
-        self.out.push(Tok::Obj("patrol", -1));
-        OK
+    fn offmap_and_wonders(&mut self) -> (Vec<(EeUnitsOffMapInfo, u32)>, Vec<u32>) {
+        let offmap = (0..self.offmap as u32).map(|i| (EeUnitsOffMapInfo::default(), i)).collect();
+        (offmap, self.wonders.iter().map(|&id| id as u32).collect())
     }
-    fn patrol_slots(&mut self) -> u32 {
-        self.patrols.len() as u32
-    }
-    fn construction_count(&mut self) -> u32 {
-        self.constructions.len() as u32
-    }
-    fn wonder_count(&mut self) -> u32 {
-        self.wonders.len() as u32
-    }
-    fn herd_count(&mut self) -> u32 {
-        self.herds as u32
-    }
-    fn construction_id(&mut self, index: u32) -> u32 {
-        self.constructions[index as usize] as u32
-    }
-    fn push_construction(&mut self, value: i32) {
-        self.log.push((Trace::ConstructionPush, 0, value as i64));
-    }
-    fn wonder_id(&mut self, index: u32) -> u32 {
-        self.wonders[index as usize] as u32
-    }
-    fn push_wonder(&mut self, value: i32) {
-        self.log.push((Trace::WonderPush, 0, value as i64));
-    }
-    fn clear_wonders(&mut self) {
-        self.log.push((Trace::WondersClear, 0, 0));
-    }
-    fn resize_herds(&mut self, value: u32) {
-        self.log.push((Trace::HerdsResize, 0, value as i64));
-    }
-    fn resize_off_map(&mut self, value: u32) {
-        self.log.push((Trace::OffmapResize, 0, value as i64));
-    }
-    fn offmap_count(&mut self) -> u32 {
-        self.offmap as u32
+    fn install_offmap(&mut self, records: Vec<EeUnitsOffMapInfo>, wonders: Vec<i32>) {
+        self.log.push((Trace::OffmapResize, 0, records.len() as i64));
+        for id in wonders {
+            self.log.push((Trace::WonderPush, 0, i64::from(id)));
+        }
     }
     fn load_queue(&mut self, id: u32) -> i32 {
         let id = i64::from(id);
@@ -381,27 +428,31 @@ fn save_host() -> Mock {
     }
 }
 
-fn saved(major: u32, minor: u32, record: &EeUnitsPlayerSaved) -> (Vec<Tok>, Mock) {
-    let mut rec = *record;
+fn saved(major: u32, minor: u32, record: &EeUnitsPlayerSaved, sim_world: &mut crate::World) -> (Vec<Tok>, Mock) {
     let mut h = save_host();
-    // SAFETY: a local record
-    let r = save(&mut h, Rec::new(&mut rec), major, minor);
+    h.saved = *record;
+    let r = save(&mut h, major, minor, sim_world);
     assert_eq!(r, 0);
-    assert_eq!(rec, *record, "a save leaves the record");
+    assert_eq!(h.saved, *record, "a save leaves the record");
     (h.out.clone(), h)
 }
 
-fn loaded(major: u32, minor: u32, file: &[Tok], start: EeUnitsPlayerSaved) -> (i32, EeUnitsPlayerSaved, Mock) {
-    let mut rec = start;
-    let mut h = Mock { input: file.iter().cloned().collect(), ..Default::default() };
-    // SAFETY: a local record
-    let r = load(&mut h, Rec::new(&mut rec), major, minor);
-    (r, rec, h)
+fn loaded(
+    major: u32,
+    minor: u32,
+    file: &[Tok],
+    start: EeUnitsPlayerSaved,
+    sim_world: &mut crate::World,
+) -> (i32, EeUnitsPlayerSaved, Mock) {
+    let mut h = Mock { saved: start, input: file.iter().cloned().collect(), ..Default::default() };
+    let r = load(&mut h, major, minor, sim_world);
+    (r, h.saved, h)
 }
 
 #[test]
 fn save_writes_the_original_order() {
-    let (file, h) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (file, h) = saved(0, 280, &sample(), sim_world);
     let u = |v: i64| Tok::U(v);
     // the scenario variables, the upgrades' count and version, the present upgrades by index
     let mut head: Vec<Tok> = (100..110).map(u).collect();
@@ -449,7 +500,8 @@ fn save_writes_the_original_order() {
 
 #[test]
 fn an_old_save_leaves_the_towns_patrols_out_and_writes_backwards() {
-    let (file, h) = saved(0, 253, &sample());
+    let sim_world = &mut crate::World::new();
+    let (file, h) = saved(0, 253, &sample(), sim_world);
     let patrols: Vec<u32> = h.log.iter().filter(|e| e.0 == Trace::PatrolSave).map(|e| e.1).collect();
     assert_eq!(patrols, [3, 0]);
     let caps = file.iter().position(|x| *x == Tok::L(-306)).unwrap();
@@ -458,9 +510,10 @@ fn an_old_save_leaves_the_towns_patrols_out_and_writes_backwards() {
 
 #[test]
 fn load_reads_back_what_save_wrote() {
+    let sim_world = &mut crate::World::new();
     let record = sample();
-    let (file, _) = saved(0, 280, &record);
-    let (r, got, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default());
+    let (file, _) = saved(0, 280, &record, sim_world);
+    let (r, got, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 0);
     assert!(h.input.is_empty(), "every value read: {:?}", h.input);
     // mNumCapitols is read and dropped
@@ -480,20 +533,32 @@ fn load_reads_back_what_save_wrote() {
     let pos = |op: Trace| order.iter().position(|&o| o == op).unwrap();
     assert!(pos(Trace::UpgradeDummyNew) < pos(Trace::UpgradeLoad));
     assert!(pos(Trace::UpgradeDummyDelete) < pos(Trace::TechDelete));
+    assert!(pos(Trace::TechDelete) < pos(Trace::TechCopy));
     assert!(pos(Trace::StorePlayerTable) < pos(Trace::ConstructionPush));
 }
 
 #[test]
 fn each_era_stops_where_its_body_ended() {
-    let (file, _) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (file, _) = saved(0, 280, &sample(), sim_world);
     let mut left = Vec::new();
     for (minor, line, clear) in
         [(0xd6, 4282, false), (0xe0, 4610, false), (0xe1, 4960, true), (0xe7, 4960, false), (0xe8, 5331, false)]
     {
-        let (_, got, h) = loaded(0, minor, &file, EeUnitsPlayerSaved { mFreeUnitCounter: 99, ..Default::default() });
+        let (_, got, h) =
+            loaded(0, minor, &file, EeUnitsPlayerSaved { mFreeUnitCounter: 99, ..Default::default() }, sim_world);
         let dummy = h.log.iter().find(|e| e.0 == Trace::UpgradeDummyNew).unwrap();
         assert_eq!(dummy.1, line, "minor {minor:#x}: the era's assertion line");
         assert_eq!(h.log.iter().any(|e| e.0 == Trace::WondersClear), clear, "minor {minor:#x}");
+        assert_eq!(h.log.last().unwrap().0, Trace::QueuePublished);
+        if clear {
+            let tail = &h.log[h.log.len() - 4..];
+            assert_eq!(
+                tail.iter().map(|item| item.0).collect::<Vec<_>>(),
+                [Trace::WondersDetached, Trace::WondersClear, Trace::WondersForgotten, Trace::QueuePublished,]
+            );
+        }
+        assert_eq!(h.log.iter().filter(|e| e.0 == Trace::QueuePublished).count(), 1);
         assert_eq!(got.mFreeUnitCounter, if minor == 0xe8 { 0 } else { 99 }, "minor {minor:#x}");
         left.push(h.input.len());
     }
@@ -502,20 +567,21 @@ fn each_era_stops_where_its_body_ended() {
     // 0xf5, 0xf6)
     assert_eq!(left, [18, 16, 13, 13, 13]);
     for (minor, rest) in [(0xe9, 12), (0xf1, 7), (0xf2, 2), (0xf5, 1), (0xf6, 0)] {
-        let (_, _, h) = loaded(0, minor, &file, EeUnitsPlayerSaved::default());
+        let (_, _, h) = loaded(0, minor, &file, EeUnitsPlayerSaved::default(), sim_world);
         assert_eq!(h.input.len(), rest, "minor {minor:#x}");
     }
-    let (_, _, h) = loaded(1, 0, &file, EeUnitsPlayerSaved::default());
+    let (_, _, h) = loaded(1, 0, &file, EeUnitsPlayerSaved::default(), sim_world);
     assert!(h.input.is_empty(), "a later major reads everything");
 }
 
 #[test]
 fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
+    let sim_world = &mut crate::World::new();
     let record = sample();
-    let (file, _) = saved(0, 280, &record);
+    let (file, _) = saved(0, 280, &record, sim_world);
     // only three scenario variables
     let start = EeUnitsPlayerSaved { mScenarioVariables: [7; 10], mPopLimit: 11, ..Default::default() };
-    let (r, got, h) = loaded(0, 280, &file[..3], start);
+    let (r, got, h) = loaded(0, 280, &file[..3], start, sim_world);
     assert_eq!(r, 5);
     assert_eq!(got.mScenarioVariables, [100, 101, 102, 7, 7, 7, 7, 7, 7, 7]);
     assert_eq!(got.mPopLimit, 11);
@@ -526,19 +592,56 @@ fn a_short_file_keeps_the_old_values_and_the_ignored_results() {
 }
 
 #[test]
+fn truncated_lists_keep_completed_ids_and_only_resize_after_a_count() {
+    let sim_world = &mut crate::World::new();
+    let (file, _) = saved(0, 280, &sample(), sim_world);
+    let mut trace = |end, op| {
+        let (_, _, h) = loaded(0, 280, &file[..end], EeUnitsPlayerSaved::default(), sim_world);
+        h.log.into_iter().filter(|entry| entry.0 == op).map(|entry| entry.2).collect::<Vec<_>>()
+    };
+    let herd = file.iter().position(|t| *t == Tok::Obj("herd", 0)).unwrap();
+    assert_eq!(trace(herd - 2, Trace::ConstructionPush), [31]);
+    assert_eq!(trace(herd - 1, Trace::ConstructionPush), [31, 33]);
+    assert!(trace(herd - 1, Trace::HerdsResize).is_empty());
+    assert_eq!(trace(herd, Trace::HerdsResize), [2]);
+    let off = file.iter().position(|t| *t == Tok::Obj("off map", 0)).unwrap();
+    assert!(trace(off - 1, Trace::OffmapResize).is_empty());
+    assert_eq!(trace(off, Trace::OffmapResize), [1]);
+    assert!(trace(off, Trace::WonderPush).is_empty());
+    assert_eq!(trace(off + 3, Trace::WonderPush), [71]);
+}
+
+/// The count is the file's: 4 billion records of a file that holds two must not be allocated first.
+#[test]
+fn off_map_records_are_made_as_they_are_read() {
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
+    let off = file.iter().position(|t| *t == Tok::Obj("off map", 0)).unwrap();
+    file.truncate(off + 1);
+    file.push(Tok::Obj("off map", 1));
+    file[off - 1] = Tok::U(i64::from(u32::MAX));
+    let (result, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
+    assert_eq!(result, 5);
+    // the two, and the one that the file's end cut short
+    assert!(h.log.contains(&(Trace::OffmapResize, 0, 3)));
+}
+
+#[test]
 fn a_failed_id_read_goes_on_to_the_next_queued_entry() {
-    let (file, _) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (file, _) = saved(0, 280, &sample(), sim_world);
     let q = file.iter().position(|x| *x == Tok::Obj("civ file", 0)).unwrap();
     // the count says 2: the file ends after it; both entries try their id (then era 4's free-unit counter)
-    let (r, _, h) = loaded(0, 280, &file[..q + 2], EeUnitsPlayerSaved::default());
+    let (r, _, h) = loaded(0, 280, &file[..q + 2], EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 5);
     assert_eq!(h.reads_tried - (q + 2), 3);
 }
 
 #[test]
 fn counts_past_the_arrays_read_into_a_scratch_word() {
+    let sim_world = &mut crate::World::new();
     // 9 resource caps, then 3 x 5 tributes: no panic, the extra words skipped, the arrays filled
-    let (file, _) = saved(0, 280, &sample());
+    let (file, _) = saved(0, 280, &sample(), sim_world);
     let caps = file.iter().position(|x| *x == Tok::U(7)).unwrap();
     let mut long = file[..caps].to_vec();
     long.push(Tok::U(9));
@@ -549,7 +652,7 @@ fn counts_past_the_arrays_read_into_a_scratch_word() {
     long.extend([Tok::L(3), Tok::L(5)]);
     long.extend((0..15).map(|i| Tok::U(1000 + i)));
     long.extend_from_slice(&rest[t + 13..]);
-    let (r, got, h) = loaded(0, 0xe8, &long, EeUnitsPlayerSaved::default());
+    let (r, got, h) = loaded(0, 0xe8, &long, EeUnitsPlayerSaved::default(), sim_world);
     assert_eq!(r, 0);
     assert_eq!(got.mResourceCaps, [1, 2, 3, 4, 5, 6, 7]);
     assert_eq!(got.mTributes, [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008, 1009]);
@@ -557,13 +660,11 @@ fn counts_past_the_arrays_read_into_a_scratch_word() {
     assert_eq!(h.input.len(), 13);
 }
 
-/// A unit's load and save: a file of words, the class fit, the calls made.
+/// File words and calls made during a unit transfer.
 #[derive(Default)]
 struct UnitIo {
     words: VecDeque<i64>,
     out: Vec<i64>,
-    fits: bool,
-    kind: (i64, bool, bool),
     log: Vec<(Trace, i64, u8)>,
 }
 
@@ -604,15 +705,8 @@ impl PlayerSaveHost for UnitIo {
     }
 }
 impl UnitArchive for UnitIo {
-    fn read_unit(&mut self, ty: u32, complex: bool) -> i32 {
-        self.log.push((if self.fits { Trace::UnitLoad } else { Trace::UnitStandin }, i64::from(ty), u8::from(complex)));
-        7
-    }
-    fn unit_kind(&self) -> (u32, bool, bool) {
-        (self.kind.0 as u32, self.kind.1, self.kind.2)
-    }
-    fn write_unit(&mut self) -> i32 {
-        self.log.push((Trace::UnitSave, 0, 0));
+    fn write_unit(&mut self, unit: &SavedUnit) -> i32 {
+        self.log.push((Trace::UnitSave, unit.handle as i64, unit.snapshot.depth() as u8));
         7
     }
 }
@@ -626,41 +720,36 @@ fn stand_in_required_for_missing_class_or_incompatible_record() {
     assert!(class_fits(Some((TYPE_PATH_POINT, 0)), true));
 }
 #[test]
-fn a_unit_loads_into_its_class_or_a_stand_in_and_from_0_223_after_its_saved_flag() {
-    let mut h = UnitIo { words: VecDeque::from([42, 1, 1]), fits: true, ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 7);
-    assert_eq!(h.log, [(Trace::UnitLoad, 42, 1)]);
-    // not saved: nothing more read
-    let mut h = UnitIo { words: VecDeque::from([42, 0, 1]), ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 0);
-    assert!(h.log.is_empty() && h.words.len() == 1);
-    // before 0.223 no flag: the kind follows the type; a class that does not fit loads a stand-in
-    let mut h = UnitIo { words: VecDeque::from([42, 0]), ..Default::default() };
-    load_unit(&mut h, 0, 0xde);
-    assert_eq!(h.log, [(Trace::UnitStandin, 42, 0)]);
-    // a short file: the read's error
-    let mut h = UnitIo { words: VecDeque::from([42]), ..Default::default() };
-    assert_eq!(load_unit(&mut h, 0, 0xe0), 5);
-}
-
-#[test]
 fn a_path_point_is_saved_as_its_type_only_before_the_live_state() {
-    let mut h = UnitIo { kind: (5, false, true), ..Default::default() };
-    assert_eq!(save_unit(&mut h, 0, 0xe0), 7);
+    let snapshot = || Box::new(super::super::unit_save::UnitSnapshot::capture(&crate::world::Unit::new(true)));
+    let unit = SavedUnit { snapshot: snapshot(), handle: 1, unit_type: 5, complex: true };
+    let mut h = UnitIo::default();
+    assert_eq!(save_unit(&mut h, &unit, 0, 0xe0), 7);
     assert_eq!(h.out, [5, 1, 1]);
-    let mut h = UnitIo { kind: (9, true, false), ..Default::default() };
-    assert_eq!(save_unit(&mut h, 0, 0xe0), 0);
-    assert_eq!(h.out, [9, 0]);
+    let path = SavedUnit { snapshot: snapshot(), handle: 2, unit_type: TYPE_PATH_POINT, complex: false };
+    let mut h = UnitIo::default();
+    assert_eq!(save_unit(&mut h, &path, 0, 0xe0), 0);
+    assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 0]);
     assert!(h.log.is_empty());
-    let mut h = UnitIo { kind: (9, true, false), ..Default::default() };
-    save_unit(&mut h, 0, 0x110);
-    assert_eq!(h.out, [9, 1, 0]);
+    let mut h = UnitIo::default();
+    save_unit(&mut h, &path, 0, 0x110);
+    assert_eq!(h.out, [i64::from(TYPE_PATH_POINT), 1, 0]);
 }
 
 #[test]
 fn upgrade_fallback_uses_the_first_live_class_and_only_its_error_propagates() {
-    assert_eq!(first_class(|i| [0, 0, 42, 45].get(i).copied()), Some(42));
-    assert_eq!(first_class(|i| [0, 0].get(i).copied()), None);
+    assert_eq!(
+        first_class(|i| [
+            None,
+            None,
+            Some(crate::ids::UnitClassHandle::fixture(42)),
+            Some(crate::ids::UnitClassHandle::fixture(45))
+        ]
+        .get(i)
+        .copied()),
+        Some(crate::ids::UnitClassHandle::fixture(42))
+    );
+    assert_eq!(first_class(|i| [None, None].get(i).copied()), None);
     assert_eq!(
         read_upgrade(8, 42, |id| {
             assert_eq!(id, 8);
@@ -678,19 +767,11 @@ fn upgrade_fallback_uses_the_first_live_class_and_only_its_error_propagates() {
 }
 
 #[test]
-fn patrol_load_releases_the_temporary_reference_even_on_error() {
-    for status in [OK, 3] {
-        let log = std::cell::RefCell::new(Vec::new());
-        assert_eq!(finish_patrol(status, || log.borrow_mut().push("add"), || log.borrow_mut().push("release")), status);
-        assert_eq!(log.into_inner(), if status == OK { vec!["add", "release"] } else { vec!["release"] });
-    }
-}
-
-#[test]
 fn tech_reset_on_failed_counter_read_preserves_counter_and_deletes_old_tree() {
-    let (mut file, _) = saved(0, 280, &sample());
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
     file.truncate(file.iter().position(|t| *t == Tok::U(4242)).unwrap());
-    let (_, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default());
+    let (_, _, h) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
     assert!(!h.log.iter().any(|e| e.0 == Trace::SetGoalCounter));
     assert_eq!(h.log.iter().filter(|e| e.0 == Trace::TechDelete).count(), 1);
 }
@@ -717,4 +798,87 @@ fn archive_resolves_replaced_technology_tree_after_copy() {
     assert_eq!(SavedTree.read(&world, 0), (0x8fff_ffff, None));
     assert_eq!(world.tech().tree_fields(new).mPlayerIndex, 12);
     assert_ne!(world.tech().tree_fields(old).mPlayerIndex, 12);
+}
+
+#[test]
+fn patrol_records_stay_with_the_saved_player_after_the_arena_changes() {
+    use crate::units::patrol_group::new_group_in;
+    use crate::units::player::PlayerQuery;
+    use crate::units::player_lists::PlayerList;
+
+    let mut world = crate::World::new();
+    let first = new_group_in(world.patrol_groups_mut());
+    let second = new_group_in(world.patrol_groups_mut());
+    let mut owner = Box::new(crate::world::Player::new());
+    owner.lists = Some(Box::default());
+    owner.lists.as_mut().unwrap()[PlayerList::Patrols].extend([second, 0, first, second]);
+    let player = world.register_unplaced_player(owner);
+    let records = SavedPatrols.read(&world, player);
+    world.patrol_groups_mut().clear();
+    assert_eq!(records.iter().map(|route| route.fields.id).collect::<Vec<_>>(), [1, 0, 1]);
+    assert!(records.iter().all(|route| route.next_id == 2 && route.ids.is_empty()));
+}
+
+#[test]
+fn partial_archive_commits_before_callbacks_but_keeps_the_queue_detached() {
+    let mut world = crate::World::new();
+    let player = world.register_unplaced_player(Box::new(crate::world::Player::new()));
+    world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(7).0 = 1.0;
+    let mut queued = None;
+    let status = record_section(&mut world, player, &mut queued, QueueCommit::Detached, |_, saved, queue| {
+        saved.mPopulationCount = 23;
+        assert_eq!(queue.entry(7).0, 1.0);
+        queue.entry(7).0 = 2.0;
+        5
+    });
+    assert_eq!(status, 5);
+    let pl = world.player_by_handle_mut(player).unwrap();
+    assert_eq!(pl.saved.mPopulationCount, 23);
+    assert_eq!(pl.fields.mQueued.entry(7).0, 1.0);
+    pl.saved.mPopulationCount = 51;
+    pl.fields.mQueued.entry(7).0 = 3.0;
+    record_section(&mut world, player, &mut queued, QueueCommit::Publish, |_, saved, queue| {
+        assert_eq!(saved.mPopulationCount, 51);
+        assert_eq!(queue.entry(7).0, 2.0);
+        saved.mPopulationCount = 63;
+    });
+    let pl = world.player_by_handle_mut(player).unwrap();
+    assert_eq!(pl.saved.mPopulationCount, 63);
+    assert_eq!(pl.fields.mQueued.entry(7).0, 2.0);
+}
+
+#[test]
+fn short_tree_flag_clears_the_slot_without_copying_the_database() {
+    let sim_world = &mut crate::World::new();
+    let (mut file, _) = saved(0, 280, &sample(), sim_world);
+    file.truncate(file.iter().position(|t| *t == Tok::U(4242)).unwrap() + 1);
+    let mut h = Mock { tech: true, input: file.into(), ..Default::default() };
+    load(&mut h, 0, 280, sim_world);
+    assert!(!h.tech);
+    assert!(h.log.contains(&(Trace::SetGoalCounter, 0, 4242)));
+    assert!(h.log.contains(&(Trace::TechDelete, 0, 0)));
+    assert!(!h.log.iter().any(|e| e.0 == Trace::TechCopy));
+}
+
+#[test]
+fn herd_archives_resolve_the_next_entry_after_transfer() {
+    let sim_world = &mut crate::World::new();
+    let (file, writer) = saved(0, 280, &sample(), sim_world);
+    let (_, _, reader) = loaded(0, 280, &file, EeUnitsPlayerSaved::default(), sim_world);
+    for (host, saving) in [(writer, 1), (reader, 0)] {
+        let herds: Vec<_> = host
+            .log
+            .into_iter()
+            .filter(|(step, _, _)| matches!(step, Trace::HerdSnapshot | Trace::HerdTransfer))
+            .collect();
+        assert_eq!(
+            herds,
+            [
+                (Trace::HerdSnapshot, 0, saving),
+                (Trace::HerdTransfer, 0, saving),
+                (Trace::HerdSnapshot, 1, saving),
+                (Trace::HerdTransfer, 1, saving),
+            ]
+        );
+    }
 }

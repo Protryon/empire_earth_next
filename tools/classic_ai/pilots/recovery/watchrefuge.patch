@@ -1,0 +1,16 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -398,6 +398,13 @@
+             end
+             R.add_idle_batch(rm, ids)
+             retreat(memory, ids, hx, hy, time)
++            local which = fallback and "drop" or tower and tower.x == hx and tower.y == hy and "tower" or "town"
++            local nearby_threat = ai.seen{enemy=true, armed=true, near={hx, hy, FLEE_RANGE}, limit=1}
++            local attacker = nearby_threat[1] and ai.unit(nearby_threat[1])
++            print(string.format("classic_lua militia.shelter kind=%s at=%d,%d to=%d,%d n=%d town=%d,%d recent=%d threat=%d class=%s source=%d,%d range=%d",
++                which, x, y, hx, hy, #citizens, tx or -1, ty or -1, R.danger_at(memory, hx, hy) and 1 or 0,
++                nearby_threat[1] or -1, attacker and attacker.category or "-",
++                attacker and attacker.x or -1, attacker and attacker.y or -1, attacker and attacker.range or -1))
+         end
+         if hx ~= nil and nearby > 0 then
+             add_zone(memory, x, y, time, "militia", targeted)

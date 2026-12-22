@@ -239,13 +239,14 @@ def stage(name, build, data=True, silent_audio=True):
         c = data_tree(kind)
         stage_tree(c, d)
         if kind == "open" and c.parent != OPEN_DATA:
-            # a tree of someone else's (EE_HARNESS_OPEN_DATA): the stage gets this checkout's data/db and data/ai, so
+            # a tree of someone else's (EE_HARNESS_OPEN_DATA): the stage gets this checkout's data/db, data/lang and data/ai, so
             # a run never plays a stale Data/db (our own trees are synced by data_tree)
             sys.path.insert(0, str(ROOT / "tools"))
             import open_data
             open_data.refresh_scripts(d)
             open_data.refresh_db(d)
-            print(f"data: Data/ai and Data/db from the checkout's data/ai and data/db", flush=True)
+            open_data.refresh_languages(d)
+            print(f"data: Data/ai, Data/lang and Data/db from the checkout's data/ai, data/lang and data/db", flush=True)
         print(f"data: the unified {kind} data tree {c} ({json.loads((c / 'open_data.json').read_text())['files']} files)",
               flush=True)
     return d

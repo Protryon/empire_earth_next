@@ -15,43 +15,32 @@ pub mod fs;
 /// The crate ee_input before the restructure.
 pub mod input;
 /// The JPEG decoder (libjpeg 6b's, in Rust; moved from ee_won_gui).
-/// cbindgen:ignore
 pub mod jpeg;
-/// The LLE's named constants (input codes, file origins, OS types, music transitions) for its C++ headers.
+/// The low-level engine's named constants (input codes, error codes, file origins, music transitions).
 pub mod lle_enums;
 pub mod math;
 /// Host name, IPv4 parsing/formatting, DNS resolution, reverse lookup, and local adapter enumeration.
-/// cbindgen:ignore
 pub mod net_info;
 /// The crate ee_panic before the restructure.
-/// cbindgen:ignore
 pub mod panic;
 /// The crate ee_plat_core before the restructure.
-/// cbindgen:ignore
 pub mod plat_core;
 /// The crate ee_plat_sys before the restructure.
-/// cbindgen:ignore
 pub mod plat_sys;
 /// The crate ee_plat_ui before the restructure.
-/// cbindgen:ignore
 pub mod plat_ui;
 /// Main-thread window management and input delivery.
-/// cbindgen:ignore
 pub mod plat_winit;
 pub mod png;
 /// The crate ee_random before the restructure.
 pub mod random;
-// the one-statement C++ shims' trait maker (cpp_shims!) and their recording fake
-/// Where a record base sits in its C++ class, computed over the class's head (the start-up check `ee/EERecordBase.h`).
-pub mod record_head;
-/// The records C++ classes derive from or embed (include/rust/base/records.h, declaring no function).
-pub mod records;
+/// Typed generational ids into the renderer's own tables.
 pub mod render_ids;
-pub mod shim;
+/// Test seams for moved bodies: a trait of their calls, its live implementation and a recording fake (`seam!`).
+pub mod seam;
 /// The sparse point set (`U2DSparseArrayPointContainer`; was ee_sim::astar's sparse.rs).
 pub mod sparse;
-/// The language's string ids by name (the whole table; ee/EEStringIDs.h keeps the C++'s).
-/// cbindgen:ignore
+/// The language's string ids by name.
 pub mod string_ids;
 /// The crate ee_time before the restructure.
 pub mod time;
@@ -62,5 +51,4 @@ pub mod ustring;
 /// The crate ee_util before the restructure.
 pub mod util;
 /// YAML on serde-saphyr, with the game's options (docs/MODERNIZATION_PLAN.md A5).
-/// cbindgen:ignore
 pub mod yaml;

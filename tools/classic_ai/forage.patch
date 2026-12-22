@@ -1,0 +1,45 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -663,22 +663,24 @@
+     local claim = memory.t.personality.claim_range
+     for _, c in ipairs(rm.centres) do
+-        local u = find_resource_unit(c, "food")
+-        if u ~= nil and u.type == C.forage_bush then
+-            local ok = true
+-            if unit ~= nil then
+-                ok = ai.reach(unit.x, unit.y, u.x, u.y)
+-            elseif tx ~= nil then
+-                ok = ai.reach(tx, ty, u.x, u.y)
+-            end
+-            ok = ok and has_room(memory, u)
+-            if ok and needs_drop and not M.drop_near(u.x, u.y, r, true) then
+-                ok = false   -- (inNeedsDropSite: the centre has a drop site)
+-            end
+-            ok = ok and not M.enemy_near(u.x, u.y)
+-            if ok and claim and not M.in_claim(view, memory, u.x, u.y) then
+-                ok = false
+-            end
+-            if ok and (tx == nil or d2(u.x, u.y, tx, ty) < range) then
+-                return u
++        for _, id in ipairs(c.u) do
++            local u = M.unit(id)
++            if u ~= nil and u.type == C.forage_bush and (u.amount or 0) > 0 then
++                local ok = true
++                if unit ~= nil then
++                    ok = ai.reach(unit.x, unit.y, u.x, u.y)
++                elseif tx ~= nil then
++                    ok = ai.reach(tx, ty, u.x, u.y)
++                end
++                ok = ok and has_room(memory, u)
++                if ok and needs_drop and not M.drop_near(u.x, u.y, r, true) then
++                    ok = false   -- (inNeedsDropSite: the centre has a drop site)
++                end
++                ok = ok and not M.enemy_near(u.x, u.y)
++                if ok and claim and not M.in_claim(view, memory, u.x, u.y) then
++                    ok = false
++                end
++                if ok and (tx == nil or d2(u.x, u.y, tx, ty) < range) then
++                    return u
++                end
+             end
+         end

@@ -1,7 +1,7 @@
 //! Render-time font audit covering ALL 29 iced screens plus `text_input` / `text_editor` widgets.
 //!
 //! Every screen is rendered with real non-empty texts (resolved from `ee_base::util::strings::resource_string`
-//! or populated WON/LAN lobby strings, never `Texts::default()` empty strings) through
+//! or populated Internet/LAN lobby strings, never `Texts::default()` empty strings) through
 //! [`ee_iced::FontAuditRenderer`] over `iced_tiny_skia::Renderer` so every `fill_paragraph`, `fill_editor`,
 //! and `fill_text` call is intercepted and checked against [`ee_iced::check_builtin_font`].
 
@@ -10,9 +10,9 @@ use iced_core::{font::Weight, Element, Font, Pixels, Size, Theme};
 
 use super::super::{
     campaign, campaign_editor, campaign_scenario, chat_input, chat_log, civ_builder, civ_choice, custom_campaign,
-    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, main_menu, modal_dialog,
-    pause_menu, post_game, random_map, save_game, scenario_editor, scenario_intro, settings, single_player, splash,
-    theme, won_dialogs, won_internet, won_staging,
+    diplomacy, editor_subscreens, editor_triggers, file_picker, game_tools, hud, lan_lobby, lobby_dialogs,
+    lobby_internet, lobby_staging, main_menu, modal_dialog, pause_menu, post_game, random_map, save_game,
+    scenario_editor, scenario_intro, settings, single_player, splash, theme,
 };
 
 type AuditR = FontAuditRenderer<iced_tiny_skia::Renderer>;
@@ -24,7 +24,7 @@ fn make_inner() -> iced_tiny_skia::Renderer {
 }
 
 fn solid(w: u32, h: u32) -> Rgba {
-    Rgba { width: w, height: h, pixels: [128, 128, 128, 255].repeat((w * h) as usize) }
+    Rgba { width: w, height: h, pixels: [128, 128, 128, 255].repeat((w * h) as usize), scale: 1 }
 }
 
 fn english_str(id: u32) -> String {
@@ -48,7 +48,7 @@ fn lobby_lookup(res: &str, name: &str) -> Option<String> {
     Some(format!("{res} {name}"))
 }
 
-/// The screens' host: the game's (English) strings, or a translation's (`Language.<lang>.rc`), falling back to
+/// The screens' host: the game's (English) strings, or a translation's (`data/lang/<tag>`), falling back to
 /// English where the translation lacks an id.
 struct RealAuditHost {
     strings: Option<std::collections::HashMap<u32, String>>,
@@ -64,56 +64,69 @@ impl RealAuditHost {
     }
 }
 
-impl crate::screens::menus::MenuHost for RealAuditHost {
-    fn push(&mut self, _form: u32) {}
-    fn pop(&mut self) {}
-    fn switch_to(&mut self, _form: u32) {}
-    fn set_open_event(&mut self, _form: u32, _event: u32) {}
+impl crate::menu::menus::MenuHost for RealAuditHost {
+    fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+    fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
+    fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+    fn set_open_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
     fn edit_text(&mut self, _control: u32) -> Vec<u8> {
         b"Augustus".to_vec()
     }
     fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
-    fn set_close_event(&mut self, _form: u32, _event: u32) {}
-    fn open_form(&mut self, _form: u32) {}
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn set_close_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
+    fn open_form(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
-    fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
+    fn string_checked(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         Some(self.real_str(id).into_bytes())
     }
-    fn message(&mut self, _text: &[u8], _last: bool) {}
-    fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+    fn message(&mut self, _text: &[u8], _last: bool, _sim_world: &mut ee_sim::World) {}
+    fn text(&mut self, _: crate::menu::menus::MenuText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         b"v2.00".to_vec()
     }
-    fn set_campaign(&mut self, _which: u32, _text: &[u8]) {}
-    fn campaign_info(&mut self, _name: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+    fn set_campaign(&mut self, _: crate::menu::menus::CampaignField, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn campaign_info(&mut self, _name: &[u8], _sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
         Some((b"Greek Campaign".to_vec(), b"Rise of Hellas".to_vec()))
     }
-    fn set_player_name(&mut self, _name: &[u8]) {}
-    fn call_with(&mut self, _op: u32, _arg: u32) {}
+    fn set_player_name(&mut self, _name: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
     fn lobby_fill(
         &mut self,
-        _slots: &[crate::screens::single_player::EeScreensSinglePlayerSlot; 16],
+        _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
         _h: &[u8],
         _c: &[u8],
+        _sim_world: &ee_sim::World,
     ) {
     }
-    fn start_local_server(&mut self, _human: &[u8]) {}
+    fn start_local_server(&mut self, _human: &[u8], _sim_world: &mut ee_sim::World) {}
 }
 
-impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
-    fn call(&mut self, _form: u32, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
-        use crate::screens::lobby_form::*;
+impl crate::lobby::lobby_form::LobbyHost for RealAuditHost {
+    fn engine_choices(&self) -> &'static [u32] {
+        &[0, 1]
+    }
+
+    fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
+        ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![30145, 30145], 30145)
+    }
+
+    fn call(
+        &mut self,
+        _form: u32,
+        request: crate::lobby::lobby_form::LobbyCall,
+        _sim_world: &mut ee_sim::World,
+    ) -> u32 {
+        let (op, [a, ..]) = request.host_fields();
+
+        use crate::lobby::lobby_form::*;
         if op == EE_SCREENS_GAME_LE_RULE {
             match a {
-                EE_SCREENS_LE_RULE_ENGINES => 2,
                 EE_SCREENS_LE_RULE_MAP_SIZES => 2,
                 EE_SCREENS_LE_RULE_MAP_SIZE_NAME => 20501,
                 EE_SCREENS_LE_RULE_GENERATORS => 2,
                 EE_SCREENS_LE_RULE_RESOURCE_LEVELS => 2,
                 EE_SCREENS_LE_RULE_RESOURCE_LEVEL_NAME => 30116,
-                EE_SCREENS_LE_RULE_EPOCHS => 2,
-                EE_SCREENS_LE_RULE_EPOCH_TITLE => 30145,
                 EE_SCREENS_LE_RULE_UNIT_MINIMUM => 100,
                 EE_SCREENS_LE_RULE_UNIT_MAXIMUM => 400,
                 EE_SCREENS_LE_RULE_UNIT_STEP => 100,
@@ -131,13 +144,32 @@ impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
             0
         }
     }
-    fn text(&mut self, _form: u32, _which: u32, arg: u32) -> Vec<u8> {
-        format!("Continental {}", arg + 1).into_bytes()
+    fn close_form(&mut self) {
+        panic!("unexpected lobby close while reading snapshot")
     }
-    fn text_checked(&mut self, _form: u32, _which: u32, arg: u32) -> Option<Vec<u8>> {
-        Some(format!("Option {}", arg + 1).into_bytes())
+    fn text_checked(
+        &mut self,
+        _form: u32,
+        field: crate::lobby::lobby_form::LobbyText,
+        _sim_world: &mut ee_sim::World,
+    ) -> Option<Vec<u8>> {
+        Some(format!("Option {}", field.host_fields().1 + 1).into_bytes())
     }
-    fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+    fn text(
+        &mut self,
+        _form: u32,
+        field: crate::lobby::lobby_form::LobbyText,
+        _sim_world: &mut ee_sim::World,
+    ) -> Vec<u8> {
+        format!("Continental {}", field.host_fields().1 + 1).into_bytes()
+    }
+    fn put_text(
+        &mut self,
+        _form: u32,
+        _target: crate::lobby::lobby_form::TextTarget,
+        _text: &[u8],
+        _sim_world: &mut ee_sim::World,
+    ) -> u32 {
         0
     }
     fn string(&mut self, id: u32) -> Vec<u8> {
@@ -146,21 +178,37 @@ impl crate::screens::lobby_form::LobbyHost for RealAuditHost {
     fn selection(&mut self, _form: u32, _control: u32) -> (bool, u32) {
         (true, 0)
     }
-    fn player(&mut self, _source: u32, index: u32) -> crate::screens::lobby_form::LobbyPlayer {
-        let mut p = crate::screens::lobby_form::LobbyPlayer::default();
+    fn player(
+        &mut self,
+        _source: u32,
+        index: u32,
+        _sim_world: &ee_sim::World,
+    ) -> crate::lobby::lobby_form::LobbyPlayer {
+        let mut p = crate::lobby::lobby_form::LobbyPlayer::default();
         p.r.kind = if index == 0 { 1 } else { 0 };
         p.r.is_local = index == 0;
         p.r.citizens = 5;
         p.name = if index == 0 { b"Augustus".to_vec() } else { format!("CPU {}", index + 1).into_bytes() };
         p
     }
-    fn put_player(&mut self, _source: u32, _index: u32, _player: &crate::screens::lobby_form::LobbyPlayer) {}
-    fn options(&mut self, _source: u32) -> crate::screens::lobby_form::EeScreensLobbyOptionsRecord {
-        crate::screens::lobby_form::EeScreensLobbyOptionsRecord::default()
+    fn put_player(
+        &mut self,
+        _source: u32,
+        _index: u32,
+        _player: &crate::lobby::lobby_form::LobbyPlayer,
+        _sim_world: &ee_sim::World,
+    ) {
+    }
+    fn options(
+        &mut self,
+        _source: u32,
+        _sim_world: &ee_sim::World,
+    ) -> crate::lobby::lobby_form::EeScreensLobbyOptionsRecord {
+        crate::lobby::lobby_form::EeScreensLobbyOptionsRecord::default()
     }
 }
 
-impl crate::screens::settings_form::SettingsHost for RealAuditHost {
+impl crate::menu::settings_form::SettingsHost for RealAuditHost {
     fn group(&mut self, _form: Option<u32>, _group: u32, _enable: bool) {}
     fn background(&mut self, _form: Option<u32>, _id: u32, _visible: bool) {}
     fn checkbox(&mut self, _control: u32) -> bool {
@@ -207,86 +255,94 @@ impl crate::screens::settings_form::SettingsHost for RealAuditHost {
         0
     }
     fn trigger(&mut self, _control: u32, _trigger: u32, _event: u32) {}
-    fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>) {}
+    fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>, _sim_world: &mut ee_sim::World) {}
     fn music_file(&mut self) -> Vec<u8> {
         Vec::new()
     }
     fn set_music_file(&mut self, _text: &[u8]) {}
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
-    fn question(&mut self, _text: &[u8]) {}
-    fn pop(&mut self) {}
-    fn call(&mut self, _op: u32) {}
-    fn call_with(&mut self, _op: u32, _a: u32, _b: u32) -> u32 {
-        1
+    fn question(&mut self, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
+    fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
+        true
     }
-    fn settings(&mut self, _defaults: bool) -> crate::screens::settings_form::EeScreensSettingsRecord {
-        crate::screens::settings_form::EeScreensSettingsRecord::default()
+    fn settings(&mut self, _defaults: bool) -> crate::menu::settings_form::EeScreensSettingsRecord {
+        crate::menu::settings_form::EeScreensSettingsRecord::default()
     }
-    fn put_settings(&mut self, _settings: &crate::screens::settings_form::EeScreensSettingsRecord) {}
-    fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+    fn put_settings(&mut self, _settings: &crate::menu::settings_form::EeScreensSettingsRecord) {}
+    fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         b"Default Audio\0".to_vec()
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
-    fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::screens::settings::EeScreensVideoMode> {
+    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
         Vec::new()
     }
-    fn current_mode(&mut self, _screen: u32) -> crate::screens::settings::EeScreensVideoMode {
-        crate::screens::settings::EeScreensVideoMode::default()
+    fn current_mode(&mut self, _screen: u32) -> crate::menu::settings::EeScreensVideoMode {
+        crate::menu::settings::EeScreensVideoMode::default()
     }
     fn game_size(&mut self, _percent: u32, _windowed: bool) -> (u32, u32) {
         (1024, 768)
     }
 }
 
-impl crate::screens::main_game_options::OptionsHost for RealAuditHost {
-    fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
+impl crate::menu::main_game_options::OptionsHost for RealAuditHost {
+    fn pause(&mut self) {}
+    fn return_to_editor(&mut self) {}
+    fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+    fn request_pause(&mut self) {}
+    fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
+    fn show_briefing(&mut self, _: &mut ee_sim::World) {}
+    fn exit_game(&mut self, _: &mut ee_sim::World) {}
+    fn post_event(&mut self, _: u32) {}
+
+    fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
 }
 
-impl crate::screens::chat::ChatHost for RealAuditHost {
-    fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
-        if op == crate::screens::chat::EE_SCREENS_GAME_CL_COUNT {
+impl crate::menu::chat::ChatHost for RealAuditHost {
+    fn call(&mut self, op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
+        if op == crate::menu::chat::ChatOp::LogCount {
             2
         } else {
             0
         }
     }
-    fn text(&mut self, which: u32, arg: u32) -> Vec<u8> {
-        if which == crate::screens::chat::EE_SCREENS_TEXT_CL_NAME {
-            format!("Player {}", arg + 1).into_bytes()
-        } else {
-            format!("Attack at dawn ({})!", arg + 1).into_bytes()
+    fn text(&mut self, which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
+        match which {
+            crate::menu::chat::ChatText::Sender(row) => format!("Player {}", row + 1).into_bytes(),
+            crate::menu::chat::ChatText::Message(row) => format!("Attack at dawn ({})!", row + 1).into_bytes(),
+            _ => b"Attack at dawn (1)!".to_vec(),
         }
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
-    fn string(&mut self, id: u32) -> Vec<u8> {
+    fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+    fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
         self.real_str(id).into_bytes()
     }
 }
 
-impl crate::screens::post_game::PostGameHost for RealAuditHost {
-    fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+impl crate::menu::post_game::PostGameHost for RealAuditHost {
+    fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
-    fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
-        if which == crate::screens::menus::EE_SCREENS_TEXT_STRING {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+        if which == crate::menu::menus::EE_SCREENS_TEXT_STRING {
             Some(self.real_str(arg).into_bytes())
         } else {
             Some(format!("Player {}", arg + 1).into_bytes())
         }
     }
-    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+    fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         0
     }
-    fn history(&mut self) -> crate::screens::post_game::EeScreensPgsHistory {
-        crate::screens::post_game::EeScreensPgsHistory {
+    fn history(&mut self, _sim_world: &ee_sim::World) -> crate::menu::post_game::EeScreensPgsHistory {
+        crate::menu::post_game::EeScreensPgsHistory {
             records: 0,
             start_time: 0,
             end_time: 600,
@@ -299,10 +355,10 @@ impl crate::screens::post_game::PostGameHost for RealAuditHost {
             levels: [0; 5],
         }
     }
-    fn series(&mut self, _: u32, _: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
+    fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
         unreachable!("records == 0")
     }
-    fn record(&mut self, _index: u32) -> crate::screens::post_game::EeScreensPgsRecord {
+    fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {
         unreachable!("records == 0")
     }
 }
@@ -368,7 +424,7 @@ impl campaign_editor::CampaignEditorUiHost for RealAuditHost {
     fn combo_selected(&mut self, _control: u32) -> Option<usize> {
         Some(0)
     }
-    fn is_unlocked(&mut self) -> bool {
+    fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
         true
     }
 }
@@ -425,32 +481,43 @@ impl<'h> Auditor<'h> {
 }
 
 /// Every one of the 31 iced screens drawn with `host`'s strings and the lobby's texts `lobby`, through `a`.
-fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Option<String>, a: &mut Auditor<'_>) {
+fn audit_every_screen(
+    host: &mut RealAuditHost,
+    lobby: &dyn Fn(&str, &str) -> Option<String>,
+    a: &mut Auditor<'_>,
+    sim_world: &mut ee_sim::World,
+) {
     // 1. main_menu (real English string-table texts)
-    let s = main_menu::MainMenu::new(main_menu::Assets::synthetic(), main_menu::Texts::read(&mut *host));
+    let s = main_menu::MainMenu::new(main_menu::Assets::synthetic(), main_menu::Texts::read(&mut *host, sim_world));
     a.screen("main_menu", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
 
     // 2. single_player (real English string-table texts + player name input)
-    let s =
-        single_player::SinglePlayer::new(single_player::Assets::synthetic(), single_player::Texts::read(&mut *host));
+    let s = single_player::SinglePlayer::new(
+        single_player::Assets::synthetic(),
+        single_player::Texts::read(&mut *host, sim_world),
+    );
     a.screen("single_player", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
 
     // 3. settings (real English string-table texts across video/audio/interface labels & combos)
-    let s = settings::SettingsScreen::new(settings::Assets::synthetic(), settings::Texts::read(&mut *host, false));
+    let s = settings::SettingsScreen::new(
+        settings::Assets::synthetic(),
+        settings::Texts::read(&mut *host, false, sim_world),
+    );
     a.screen("settings", s.view::<AuditR>(SIZE), 10);
     a.audited += 1;
 
     // 4. random_map (real English string-table texts + 8 player slots + 10 combos + 5 checkboxes)
-    let s = random_map::RandomMap::new(random_map::Assets::synthetic(), random_map::Snapshot::read(&mut *host));
+    let s =
+        random_map::RandomMap::new(random_map::Assets::synthetic(), random_map::Snapshot::read(&mut *host, sim_world));
     a.screen("random_map", s.view::<AuditR>(SIZE), 15);
     a.audited += 1;
 
     // 5. campaign (real English string-table texts)
     let s = campaign::CampaignPicker::new(
         campaign::Assets::synthetic(),
-        campaign::Texts::read(&mut *host, &Default::default()),
+        campaign::Texts::read(&mut *host, &Default::default(), sim_world),
     );
     a.screen("campaign", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
@@ -497,7 +564,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     // 8. pause_menu (real English string-table texts)
     let s = pause_menu::PauseMenu::new(
         pause_menu::Assets::synthetic(),
-        pause_menu::Texts::read(&mut *host, &Default::default()),
+        pause_menu::Texts::read(&mut *host, &Default::default(), sim_world),
     );
     a.screen("pause_menu", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
@@ -509,13 +576,15 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
             &mut *host,
             b"  [Player 1] Attack at dawn (1)!\n  [Player 2] Attack at dawn (2)!\n",
             false,
+            sim_world,
         ),
     );
     a.screen("chat_log", s.view::<AuditR>(SIZE), 4);
     a.audited += 1;
 
     // 10. post_game (real English string-table texts)
-    let s = post_game::PostGameScreen::new(post_game::Assets::synthetic(), post_game::Texts::read(&mut *host));
+    let s =
+        post_game::PostGameScreen::new(post_game::Assets::synthetic(), post_game::Texts::read(&mut *host, sim_world));
     a.screen("post_game", s.view::<AuditR>(SIZE), 5);
     a.audited += 1;
 
@@ -572,6 +641,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
                 sprite_source: None,
                 blink_start: None,
                 attr_icons: (None, None),
+                upgrade_available: false,
                 status: None,
                 status_detail: None,
                 help: String::new(),
@@ -587,6 +657,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
                 sprite_source: None,
                 blink_start: None,
                 attr_icons: (None, None),
+                upgrade_available: false,
                 status: None,
                 status_detail: None,
                 help: String::new(),
@@ -602,6 +673,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
                 sprite_source: None,
                 blink_start: None,
                 attr_icons: (None, None),
+                upgrade_available: false,
                 status: None,
                 status_detail: None,
                 help: String::new(),
@@ -617,6 +689,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
                 sprite_source: None,
                 blink_start: None,
                 attr_icons: (None, None),
+                upgrade_available: false,
                 status: None,
                 status_detail: None,
                 help: String::new(),
@@ -637,7 +710,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     a.audited += 1;
 
     // 14. game_tools (real English string-table texts)
-    let s = game_tools::GameTools::new(game_tools::Assets::synthetic(), game_tools::Texts::read(&mut *host));
+    let s = game_tools::GameTools::new(game_tools::Assets::synthetic(), game_tools::Texts::read(&mut *host, sim_world));
     a.screen("game_tools", s.view::<AuditR>(SIZE), 4);
     a.audited += 1;
 
@@ -739,7 +812,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     a.audited += 1;
 
     // 21. chat_input (real English string-table texts + typed chat text_input)
-    let mut ci_snap = chat_input::Snapshot::read(&mut *host);
+    let mut ci_snap = chat_input::Snapshot::read(&mut *host, sim_world);
     ci_snap.text = "gl hf".into();
     let s = chat_input::ChatInputDialog::new(chat_input::Assets::synthetic(), ci_snap);
     a.screen("chat_input", s.view::<AuditR>(SIZE), 4);
@@ -762,7 +835,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
     a.audited += 1;
 
     // 23. editor_subscreens (real English string-table texts)
-    let mut esub_snap = editor_subscreens::Snapshot::read(&mut *host);
+    let mut esub_snap = editor_subscreens::Snapshot::read(&mut *host, sim_world);
     esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
     let s = editor_subscreens::EditorSubscreensScreen::new(
         editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
@@ -778,7 +851,7 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         controls: theme::control_skins(&solid(128, 128)),
         fonts: campaign_editor::fonts(&super::super::ui_db::UiDb::repo()).expect("form 24's fonts"),
     };
-    let ce_snap = campaign_editor::Snapshot::read(&mut *host);
+    let ce_snap = campaign_editor::Snapshot::read(&mut *host, sim_world);
     let s = campaign_editor::CampaignEditorScreen::new(ce_assets, ce_snap);
     a.screen("campaign_editor", s.view::<AuditR>(SIZE), 10);
     a.audited += 1;
@@ -812,49 +885,52 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         selected_game: Some(Default::default()),
         ..Default::default()
     };
-    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (lobby_screens::fonts::lobby_text); the audit reads the
     // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
     let mut s = lan_lobby::LanLobbyScreen::new(lan_lobby::Assets::synthetic(), lan_snap);
     s.set_render_scale(2.0);
     a.screen("lan_lobby", s.view::<AuditR>(SIZE), 8);
     a.audited += 1;
 
-    // 27. won_internet (populated WON Texts + MOTD + username text_input)
-    let won_snap = won_internet::WonInternetSnapshot {
-        texts: won_internet::Texts::read(lobby),
+    // 27. lobby_internet (populated lobby Texts + MOTD + username text_input)
+    let lobby_snap = lobby_internet::LobbyInternetSnapshot {
+        texts: lobby_internet::Texts::read(lobby),
         motd: "Welcome to Empire Earth Online.".into(),
         server_news: "Tournament begins Saturday.".into(),
         username: "Augustus".into(),
         ..Default::default()
     };
-    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (lobby_screens::fonts::lobby_text); the audit reads the
     // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
-    let mut s = won_internet::WonRootScreen::new(won_internet::Assets::synthetic(), won_snap);
+    let mut s = lobby_internet::LobbyRootScreen::new(lobby_internet::Assets::synthetic(), lobby_snap);
     s.set_render_scale(2.0);
-    a.screen("won_internet", s.view::<AuditR>(SIZE), 8);
+    a.screen("lobby_internet", s.view::<AuditR>(SIZE), 8);
     a.audited += 1;
 
-    // 28. won_dialogs (populated WON Texts + the Direct Connect dialog's inputs)
-    let dlg = won_dialogs::WonDialog::DirectConnect(won_dialogs::DirectConnectDialog {
+    // 28. lobby_dialogs (populated lobby Texts + the Direct Connect dialog's inputs)
+    let dlg = lobby_dialogs::LobbyDialog::DirectConnect(lobby_dialogs::DirectConnectDialog {
         name_input: "LAN Host".into(),
         address_input: "192.168.1.10".into(),
     });
-    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (lobby_screens::fonts::lobby_text); the audit reads the
     // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
-    let mut s =
-        won_dialogs::WonDialogsScreen::new(won_dialogs::Assets::synthetic(), won_dialogs::Texts::read(lobby), dlg);
+    let mut s = lobby_dialogs::LobbyDialogsScreen::new(
+        lobby_dialogs::Assets::synthetic(),
+        lobby_dialogs::Texts::read(lobby),
+        dlg,
+    );
     s.set_render_scale(2.0);
-    a.screen("won_dialogs", s.view::<AuditR>(SIZE), 6);
+    a.screen("lobby_dialogs", s.view::<AuditR>(SIZE), 6);
     a.audited += 1;
 
-    // 29. won_staging (populated WON staging Texts + host slot + chat + map types)
-    let mut ws_snap = won_staging::Snapshot {
-        texts: won_staging::Texts::read(lobby),
+    // 29. lobby_staging (populated lobby staging Texts + host slot + chat + map types)
+    let mut ws_snap = lobby_staging::Snapshot {
+        texts: lobby_staging::Texts::read(lobby),
         map_types: vec!["Continental".into(), "Highlands".into()],
         colors: vec![[0, 0, 255], [255, 0, 0], [0, 180, 0]],
         local_player_name: "Augustus".into(),
         status_banner: "Waiting for players...".into(),
-        chat: vec![won_staging::ChatEntry {
+        chat: vec![lobby_staging::ChatEntry {
             sender: "Augustus".into(),
             text: "Pick your civ!".into(),
             is_system: false,
@@ -864,18 +940,18 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
         }],
         ..Default::default()
     };
-    ws_snap.slots[0].kind = won_staging::SlotKind::Human {
+    ws_snap.slots[0].kind = lobby_staging::SlotKind::Human {
         player_id: 1,
         name: "Augustus".into(),
         is_host: true,
         is_local: true,
         ping_ms: 15,
     };
-    // the lobby's text is a mono picture where the lobby is drawn 1:1 (won::fonts::lobby_text); the audit reads the
+    // the lobby's text is a mono picture where the lobby is drawn 1:1 (lobby_screens::fonts::lobby_text); the audit reads the
     // text iced draws, as on a scaled frame (the lobby smooths its fonts there too)
-    let mut s = won_staging::WonStagingScreen::new(won_staging::Assets::synthetic(), ws_snap);
+    let mut s = lobby_staging::LobbyStagingScreen::new(lobby_staging::Assets::synthetic(), ws_snap);
     s.set_render_scale(2.0);
-    a.screen("won_staging", s.view::<AuditR>(SIZE), 10);
+    a.screen("lobby_staging", s.view::<AuditR>(SIZE), 10);
     a.audited += 1;
 
     // 31. modal_dialog (EEUIFError Question mode with real localized strings: Yes=30288, No=30289)
@@ -896,12 +972,13 @@ fn audit_every_screen(host: &mut RealAuditHost, lobby: &dyn Fn(&str, &str) -> Op
 
 #[test]
 fn all_29_iced_screens_pass_render_time_font_audit() {
+    let sim_world = &mut ee_sim::World::new();
     let _guard = super::super::mod_tests::font_test_lock();
     theme::load_test_fonts();
     assert!(theme::load_runtime_fonts_for_locale(None).expect("no CJK locale").is_empty());
     let mut host = RealAuditHost::english();
     let mut a = Auditor::new(&[]);
-    audit_every_screen(&mut host, &lobby_lookup, &mut a);
+    audit_every_screen(&mut host, &lobby_lookup, &mut a, sim_world);
     assert_eq!(a.audited, 31, "every one of the 31 iced screens must be audited");
     eprintln!("OK: audited {} iced screens with {} total non-empty text draw calls", a.audited, a.calls);
 }
@@ -925,37 +1002,18 @@ fn cjk_font_dir() -> std::path::PathBuf {
     std::path::Path::new(main).join("toolchain/fonts-cjk")
 }
 
-/// A translation's string table (`Language.<lang>.rc`: each STRINGTABLE line `id, L"text"`, `""` an escaped quote).
-fn rc_strings(path: &std::path::Path) -> std::collections::HashMap<u32, String> {
-    let text = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut out = std::collections::HashMap::new();
-    for line in text.lines() {
-        let line = line.trim();
-        let Some((id, rest)) = line.split_once(|c: char| c.is_whitespace() || c == ',') else { continue };
-        let rest = rest.trim_start_matches([',', ' ', '\t']);
-        let (Ok(id), Some(quoted)) = (id.parse::<u32>(), rest.strip_prefix('L').unwrap_or(rest).strip_prefix('"'))
-        else {
-            continue;
-        };
-        let Some(body) = quoted.strip_suffix('"') else { continue };
-        out.insert(id, body.replace("\"\"", "\"").replace("\\n", "\n"));
-    }
-    out
-}
-
 #[test]
 fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
+    let sim_world = &mut ee_sim::World::new();
     use super::super::toolkit_text::is_cjk_wide;
     use theme::CjkLocale;
     let _guard = super::super::mod_tests::font_test_lock();
     theme::load_test_fonts();
     let dir = cjk_font_dir();
-    let language = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../src/Empire Earth/Language");
-    for (locale, rc, lobby_dir) in [
-        (CjkLocale::Korean, "Language.ko.rc", "ko"),
-        (CjkLocale::SimplifiedChinese, "Language.zh-CN.rc", "zh-TW"),
-        (CjkLocale::TraditionalChinese, "Language.zh-TW.rc", "zh-TW"),
-    ] {
+    let language = ee_base::util::strings::language_root();
+    for (locale, tag) in
+        [(CjkLocale::Korean, "ko"), (CjkLocale::SimplifiedChinese, "zh-CN"), (CjkLocale::TraditionalChinese, "zh-TW")]
+    {
         let config = theme::ThemeConfig {
             cjk_fallback_fonts: theme::CJK_FONT_FILES.iter().map(|f| dir.join(f).display().to_string()).collect(),
             ..theme::ThemeConfig::default()
@@ -965,16 +1023,12 @@ fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
         let cjk_families: Vec<String> = host_fonts.iter().flat_map(|f| f.families.clone()).collect();
 
         // the translation's game strings and lobby texts
-        let mut host = RealAuditHost { strings: Some(rc_strings(&language.join(rc))) };
-        let mut lobby_texts = ee_won_lobby::lobbystrings::LobbyStrings::default();
-        for file in ["_LobbyResource.cfg", "_GameResource.cfg", "_WONStatus.cfg"] {
-            if let Ok(bytes) = std::fs::read(language.join("WONLobby").join(lobby_dir).join(file)) {
-                lobby_texts.parse(&ee_won_lobby::lobbystrings::decode(&bytes));
-            }
-        }
+        let rows = ee_base::util::strings::read_language_strings(&language.join(tag)).unwrap();
+        let mut host = RealAuditHost { strings: Some(rows.into_iter().map(|(id, text)| (id as u32, text)).collect()) };
+        let lobby_texts = crate::lobby::strings::load_lobby(language, tag);
         let lobby = |r: &str, n: &str| lobby_texts.get(r, n).map(str::to_owned).or_else(|| lobby_lookup(r, n));
         let mut a = Auditor::new(&host_fonts);
-        audit_every_screen(&mut host, &lobby, &mut a);
+        audit_every_screen(&mut host, &lobby, &mut a, sim_world);
         assert_eq!(a.audited, 31, "{locale:?}: every screen audited");
 
         // real CJK text reached the screens, and the CJK font (not a box) draws every character of it
@@ -986,7 +1040,13 @@ fn cjk_translations_draw_real_cjk_text_with_the_cjk_font_on_every_screen() {
                 chars.insert(ch);
             }
         }
-        assert!(screens.len() >= 20, "{locale:?}: CJK text on only {} screens: {screens:?}", screens.len());
+        // Check lobby coverage independently of the game strings.
+        let lobby_screens = ["lan_lobby", "lobby_dialogs", "lobby_internet", "lobby_staging"];
+        for screen in lobby_screens {
+            assert!(screens.contains(screen), "{locale:?}: {screen}");
+        }
+        let game_count = screens.iter().filter(|s| !lobby_screens.contains(&s.as_str())).count();
+        assert!(game_count >= 19, "{locale:?}: CJK text on only {game_count} game screens: {screens:?}");
         for ch in &chars {
             let face = ee_iced::face_covering(*ch);
             assert!(

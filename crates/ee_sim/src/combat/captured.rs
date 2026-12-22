@@ -317,12 +317,32 @@ pub fn payload(input: &[u8], chain: &[u8], output: &[u8]) -> Vec<u8> {
     p
 }
 
-fn record<I: CaptureBytes, O: CaptureBytes>(name: &[u8; 4], input: &I, output: &O) {
-    if !capture::ee_app_capture_active() {
-        return;
+/// Retain only the stream belonging to the source of a combat formula.
+/// The world can be released before rule lookup and reentrant callbacks.
+#[derive(Default, Debug)]
+pub struct FormulaTrace(Option<std::sync::Arc<capture::Recording>>);
+
+impl FormulaTrace {
+    pub(crate) fn for_session(session: &crate::world::game_hooks::SharedWorld) -> Self {
+        Self(session.recording.active().then(|| session.recording.clone()))
     }
-    let (i, o) = (bytes_of(input), bytes_of(output));
-    capture::commit(u32::from_le_bytes(*name), &payload(&i, &[], &o));
+
+    pub(super) fn recording(&self) -> Option<std::sync::Arc<capture::Recording>> {
+        self.0.clone()
+    }
+
+    pub(super) fn record_bytes(&self, tag: u32, input: &[u8], output: &[u8]) {
+        if let Some(owner) = &self.0 {
+            owner.commit(tag, &payload(input, &[], output));
+        }
+    }
+
+    pub(super) fn record<I: CaptureBytes, O: CaptureBytes>(&self, name: &[u8; 4], input: &I, output: &O) {
+        if let Some(owner) = &self.0 {
+            let (i, o) = (bytes_of(input), bytes_of(output));
+            owner.commit(u32::from_le_bytes(*name), &payload(&i, &[], &o));
+        }
+    }
 }
 
 /// The unit formulas keep their native inputs alive until capture completes.
@@ -361,122 +381,108 @@ impl UnitCapture<'_> {
         }
     }
 
-    pub(crate) fn commit(self) {
-        if capture::ee_app_capture_active() {
+    pub(crate) fn commit(self, trace: FormulaTrace) {
+        if let Some(owner) = trace.0 {
             let (tag, bytes) = self.encode();
-            capture::commit(tag, &bytes);
+            owner.commit(tag, &bytes);
         }
     }
 }
 
-/// `EECombatCapture(tag, input, output)`: one record of two plain values, when the capture is on.
-pub fn ee_combat_capture(tag: u32, input: &[u8], output: &[u8]) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    capture::commit(tag, &payload(input, &[], output));
-}
-
-/// `EECombatChainCapture(tag, input, chain, output)`: the same with `chain` floats between the two.
-pub fn chain_capture(tag: u32, input: &[u8], chain: &[f32], output: &[u8]) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    let mut c = Vec::with_capacity(chain.len() * 4);
-    for &f in chain {
-        c.extend_from_slice(&f.to_le_bytes());
-    }
-    capture::commit(tag, &payload(input, &c, output));
-}
-
 /// `EECombatEffectWeaponPoint`'s end: the weapon point of `input` over `chain` into `out` (three floats), and its
 /// CBEW record (the site, the input, the chain, the point).
-pub fn effect_weapon_point(site: i32, input: &EeCombatWeaponIn, chain: &[[f32; 16]], out: &mut [f32; 3]) {
+pub fn effect_weapon_point(
+    owner: &capture::Recording,
+    site: i32,
+    input: &EeCombatWeaponIn,
+    chain: &[[f32; 16]],
+    out: &mut [f32; 3],
+) {
     let n = if input.chain <= 0 { 0 } else { (input.chain as usize).min(chain.len()) };
     let chain_slice = &chain[..n];
     crate::combat::geometry::ee_combat_weapon_point(input, chain_slice, out);
-    if !capture::ee_app_capture_active() {
+    if !owner.active() {
         return;
     }
     let (i, c, o) = (bytes_of(input), slice_bytes(chain_slice), slice_bytes(out));
-    capture::commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(&i, &c, &[]), &o));
+    owner.commit(u32::from_le_bytes(*b"CBEW"), &payload(&site.to_le_bytes(), &payload(&i, &c, &[]), &o));
 }
 
-/// EEToHitTable::GetAttackFactor, with its CBAF record.
-/// EEUnitClass::GetElevationFactor, with its CBEL record.
-pub fn ee_combat_elevation_captured(input: &EeCombatElevationIn) -> f32 {
-    let output = elevation(input);
-    record(b"CBEL", input, &output);
-    output
-}
+impl FormulaTrace {
+    /// EEUnitClass::GetElevationFactor, with its CBEL record.
+    pub fn elevation(&self, input: &EeCombatElevationIn) -> f32 {
+        let output = elevation(input);
+        self.record(b"CBEL", input, &output);
+        output
+    }
 
-/// EEComplexUnit::ApplyMorale, with its CBMO record.
-pub fn ee_combat_morale_captured(input: &EeCombatMoraleIn) -> i32 {
-    let output = morale(input);
-    record(b"CBMO", input, &output);
-    output
-}
+    /// EEComplexUnit::ApplyMorale, with its CBMO record.
+    pub fn morale(&self, input: &EeCombatMoraleIn) -> i32 {
+        let output = morale(input);
+        self.record(b"CBMO", input, &output);
+        output
+    }
 
-/// EEUnit::TakeHit's hit points, with its CBTH record.
-pub fn ee_combat_hit_points_captured(input: &EeCombatHitPointsIn) -> EeCombatHitPointsOut {
-    let output = hit_points(input);
-    record(b"CBTH", input, &output);
-    output
-}
+    /// EEUnit::TakeHit's hit points, with its CBTH record.
+    pub fn hit_points(&self, input: &EeCombatHitPointsIn) -> EeCombatHitPointsOut {
+        let output = hit_points(input);
+        self.record(b"CBTH", input, &output);
+        output
+    }
 
-/// EEUnit::TakeHit's damage effect test, with its CBDE record.
-pub fn ee_combat_damage_effect_captured(input: &EeCombatDamageEffectIn) -> i32 {
-    let output = damage_effect(input);
-    record(b"CBDE", input, &output);
-    output
-}
+    /// EEUnit::TakeHit's damage effect test, with its CBDE record.
+    pub fn damage_effect(&self, input: &EeCombatDamageEffectIn) -> i32 {
+        let output = damage_effect(input);
+        self.record(b"CBDE", input, &output);
+        output
+    }
 
-/// EEUnitClass::Regenerate, with its CBRG record.
-pub fn ee_combat_regenerate_captured(input: &EeCombatRegenerateIn) -> EeCombatRegenerateOut {
-    let output = regenerate(input);
-    record(b"CBRG", input, &output);
-    output
-}
+    /// EEUnitClass::Regenerate, with its CBRG record.
+    pub fn regenerate(&self, input: &EeCombatRegenerateIn) -> EeCombatRegenerateOut {
+        let output = regenerate(input);
+        self.record(b"CBRG", input, &output);
+        output
+    }
 
-/// EEUnitClass::HealGarrison's timer, with its CBTM record.
-pub fn ee_combat_timer_captured(input: &EeCombatTimerIn) -> EeCombatTimerOut {
-    let output = timer(input);
-    record(b"CBTM", input, &output);
-    output
-}
+    /// EEUnitClass::HealGarrison's timer, with its CBTM record.
+    pub fn timer(&self, input: &EeCombatTimerIn) -> EeCombatTimerOut {
+        let output = timer(input);
+        self.record(b"CBTM", input, &output);
+        output
+    }
 
-/// a heal, with its CBHL record.
-pub fn ee_combat_heal_captured(input: &EeCombatHealIn) -> EeCombatHealOut {
-    let output = heal(input);
-    record(b"CBHL", input, &output);
-    output
-}
+    /// a heal, with its CBHL record.
+    pub fn heal(&self, input: &EeCombatHealIn) -> EeCombatHealOut {
+        let output = heal(input);
+        self.record(b"CBHL", input, &output);
+        output
+    }
 
-/// EEGetConversionCost, with its CBCC record.
-pub fn ee_combat_conversion_cost_captured(input: &EeCombatConversionCostIn) -> i32 {
-    let output = conversion_cost(input);
-    record(b"CBCC", input, &output);
-    output
-}
+    /// EEGetConversionCost, with its CBCC record.
+    pub fn conversion_cost(&self, input: &EeCombatConversionCostIn) -> i32 {
+        let output = conversion_cost(input);
+        self.record(b"CBCC", input, &output);
+        output
+    }
 
-/// UpdateConversion's clock and chance, with its CBCV record.
-pub fn ee_combat_conversion_captured(input: &EeCombatConversionIn) -> EeCombatConversionOut {
-    let output = conversion(input);
-    record(b"CBCV", input, &output);
-    output
+    /// UpdateConversion's clock and chance, with its CBCV record.
+    pub fn conversion(&self, input: &EeCombatConversionIn) -> EeCombatConversionOut {
+        let output = conversion(input);
+        self.record(b"CBCV", input, &output);
+        output
+    }
 }
 
 /// Search uses the attacker's class ammunition. Damage already has a
 /// weapon-specific choice and can run while player slots are still staged.
-fn attack_pair(
-    world: &crate::World,
+fn attack_pair<'w>(
+    world: &'w crate::World,
     source: u64,
-    target: u64,
+    target: &crate::world::Unit,
     ammo: Option<i32>,
-) -> Option<(i32, &crate::world::UnitClass, [u32; 2])> {
+) -> Option<(i32, &'w crate::world::UnitClass, [u32; 2])> {
     use crate::world::view::UnitView;
     let source = world.units().get_by_handle(source);
-    let target = world.units().get_by_handle(target)?;
     let class = world.class(target.unit.mUnitClass?)?;
     let kind =
         ammo.unwrap_or_else(|| source.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mAmmoType));
@@ -491,50 +497,155 @@ fn attack_pair(
     Some((kind, class, [source.map_or(0, owner), owner(target)]))
 }
 
-/// `EEToHitTable::GetAttackFactor` (0xdbe44). Read the pair, damage row and
-/// player kinds together, then consult game options and emit CBAF after release.
-#[cfg(not(test))]
-pub(crate) fn ee_combat_attack_factor_of(source: u64, target: u64, ammo: Option<i32>) -> f32 {
-    let Some(mut input) = crate::combat::world_views::read_world(|w| {
-        let (kind, class, players) = attack_pair(w, source, target, ammo)?;
-        let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
-        if input.attackable != 0 {
-            let view = crate::world::WorldView::from_world(w);
-            let [p, q] = players.map(|id| view.as_ref().and_then(|v| v.player(id as usize)).map_or(0, |p| p.handle()));
-            if p != 0 && q != 0 {
-                let human = |handle, id| {
-                    id != 0
-                        && w.player_by_handle(handle)
-                            .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
-                };
-                input.players_present = 1;
-                input.attacker_human = i32::from(human(p, players[0]));
-                input.target_human = i32::from(human(q, players[1]));
-                input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
+/// Sample the attack factor and weapon column from the same target class.
+pub(super) fn attack_factor_in(
+    w: &crate::World,
+    source: u64,
+    target: &crate::world::Unit,
+    ammo: Option<i32>,
+) -> Option<(EeCombatAttackFactorIn, i32)> {
+    let (kind, class, players) = attack_pair(w, source, target, ammo)?;
+    let mut input = EeCombatAttackFactorIn { attackable: i32::from(!class.fields.mIsFlare), ..Default::default() };
+    if input.attackable != 0 {
+        // Never fill a missing published seat with a staged player. An
+        // installed match has its own roster and optional difficulty rules.
+        let view = crate::world::WorldView::from_world(w);
+        let [p, q] = if let Some(view) = &view {
+            players.map(|id| view.player(id as usize).map_or(0, |p| p.handle()))
+        } else if w.standalone_match() {
+            players.map(|id| {
+                crate::ids::PlayerId::from_index(id as usize)
+                    .and_then(|seat| w.player(seat))
+                    .map_or(0, |p| p.as_handle())
+            })
+        } else {
+            [0; 2]
+        };
+        if p != 0 && q != 0 {
+            let human = |handle, id| {
+                id != 0
+                    && w.player_by_handle(handle)
+                        .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
+            };
+            let game = match view {
+                Some(view) => Some(view.game_options().get().mDifficulty),
+                None => w.standalone_options.as_ref().map(|options| options.mDifficulty),
+            };
+            // port: a hit between a human and a computer scales by the computer's own difficulty
+            let own = |handle| w.player_by_handle(handle).and_then(crate::cp::difficulty::own);
+            let difficulty = game.map(|game| {
+                crate::cp::difficulty::of_hit(
+                    game as usize,
+                    (human(p, players[0]), own(p)),
+                    (human(q, players[1]), own(q)),
+                )
+            });
+            if let Some(rule) = difficulty.and_then(|d| w.data.rules.game_options.difficulties.get(d)) {
+                input.has_rule = 1;
+                input.scale_human_target = w.data.rule_float(&rule.scale_human_target);
+                input.scale_human_attacker = w.data.rule_float(&rule.scale_human_attacker);
             }
-        }
-        Some(input)
-    }) else {
-        return 0.0;
-    };
-    if input.players_present != 0 {
-        let rules = ee_data::ffi::game_rules();
-        let list = &rules.game_options.difficulties;
-        let difficulty = crate::world::view::world_options(false).mDifficulty as usize;
-        if let Some(rule) = list.get(difficulty) {
-            input.has_rule = 1;
-            input.scale_human_target = rule.scale_human_target.as_float();
-            input.scale_human_attacker = rule.scale_human_attacker.as_float();
+            input.players_present = 1;
+            input.attacker_human = i32::from(human(p, players[0]));
+            input.target_human = i32::from(human(q, players[1]));
+            input.factor = w.unit_classes().damage_factor(class.fields.mFamily as i32, kind);
         }
     }
+    Some((input, class.fields.mWeapon))
+}
+
+/// Search records the factor immediately. Damage reads the factor alongside
+/// the remaining hit inputs and commits its records after releasing the arena.
+#[cfg(not(test))]
+pub(crate) fn attack_factor_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    source: u64,
+    target: u64,
+    ammo: Option<i32>,
+    sim_world: &crate::World,
+) -> f32 {
+    let Some((input, trace)) = crate::units::rec::with_world_unit_in(
+        owner,
+        target,
+        |w, _, row| {
+            let (input, _) = attack_factor_in(w, source, row, ammo)?;
+            Some((input, FormulaTrace::for_session(&w.shared)))
+        },
+        sim_world,
+    )
+    .flatten() else {
+        return 0.0;
+    };
     let output = attack_factor(&input);
-    record(b"CBAF", &input, &output);
+    trace.record(b"CBAF", &input, &output);
     output
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn formulas_keep_the_source_session_across_a_nested_capture() {
+        use crate::app::capture::tests::recorded_as;
+        use crate::combat::capture::{records, replay, tag};
+        use crate::world::game_hooks::SharedWorld;
+
+        let timer = EeCombatTimerIn { timer: 4, tick_ms: 17, interval: 20 };
+        let heal = EeCombatHealIn { hit_points: 3, healing: 2, max_hit_points: 8 };
+        let outer = recorded_as("combat-source", |owner| {
+            let trace = FormulaTrace::for_session(&SharedWorld::with_recording(owner.clone()));
+            let inner = recorded_as("combat-nested", |nested| {
+                let other = FormulaTrace::for_session(&SharedWorld::with_recording(nested.clone()));
+                assert_eq!(trace.timer(&timer).due, 1);
+                assert_eq!(other.heal(&heal).hit_points, 5);
+            });
+            let records = records(&inner).unwrap();
+            assert_eq!(records.len(), 1);
+            assert_eq!(records[0].tag, tag(b"CBHL"));
+            assert_eq!(replay(&records[0]), Some(Ok(true)));
+        });
+        let records = records(&outer).unwrap();
+        assert_eq!(records.len(), 1);
+        assert_eq!(records[0].tag, tag(b"CBTM"));
+        assert_eq!(replay(&records[0]), Some(Ok(true)));
+    }
+
+    #[test]
+    fn attack_factor_uses_installed_roster_only_after_standalone_startup() {
+        use crate::{
+            combat::{damage_table::DamageTables, DAMAGE_COLUMNS},
+            ids::{ClassId, PlayerId},
+            world::{game_hooks::GameSession, view_tests::FakeWorld, Player, Unit, UnitClass, WorldView},
+        };
+        let header = FakeWorld::default();
+        let mut world = crate::World::new();
+        let class = ClassId::new(17);
+        let mut row = UnitClass::new();
+        row.fields.mFamily = 0;
+        world.unit_classes_mut().insert(class, row);
+        DamageTables::build(&[[75; DAMAGE_COLUMNS]], 0.01, 1., 1.).apply_in(&mut world);
+        let [source, target] = [1, 2].map(|seat| {
+            let id = PlayerId::new(seat).unwrap();
+            let mut player = Box::new(Player::new());
+            player.rts.mPlayerID = u32::from(seat);
+            world.set_player(id, player);
+            let mut unit = Box::new(Unit::new(true));
+            unit.rts.mPlayer = Some(id);
+            unit.unit.mUnitClass = Some(class);
+            world.units_mut().insert(unit, false).1
+        });
+        let factor = |w: &crate::World, ammo| {
+            let row = w.units().get_by_handle(target).unwrap();
+            attack_factor(&attack_factor_in(w, source, row, ammo).unwrap().0)
+        };
+        assert_eq!(factor(&world, Some(0)), 0.);
+        world.set_standalone_rate(1, 1.);
+        assert_eq!(factor(&world, Some(0)), 0.75);
+        assert_eq!(factor(&world, None), 0.75);
+        GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        assert_eq!(factor(&world, Some(0)), 0.);
+    }
 
     #[test]
     fn attack_pair_preserves_ammunition_and_owner_ids() {
@@ -554,12 +665,13 @@ mod tests {
         unit.unit.mUnitClass = Some(id);
         unit.rts.mPlayer = Some(slot);
         let (_, handle) = world.units_mut().insert(unit, true);
-        let (kind, class, players) = attack_pair(&world, handle, handle, None).unwrap();
+        let row = world.units().get_by_handle(handle).unwrap();
+        let (kind, class, players) = attack_pair(&world, handle, row, None).unwrap();
         assert_eq!((kind, class.fields.mFamily, players), (7, 9, [5, 5]));
-        let (kind, _, players) = attack_pair(&world, 0, handle, Some(-1)).unwrap();
+        let (kind, _, players) = attack_pair(&world, 0, row, Some(-1)).unwrap();
         assert_eq!((kind, players), (-1, [0, 5]));
-        assert_eq!(attack_pair(&world, 0, handle, None).unwrap().0, 0);
-        assert!(attack_pair(&world, handle, 0, None).is_none());
+        assert_eq!(attack_pair(&world, 0, row, None).unwrap().0, 0);
+        assert!(attack_pair(&world, handle, &Unit::new(true), None).is_none());
     }
 
     #[test]
@@ -571,7 +683,7 @@ mod tests {
             UnitCapture::Launch { tag: u32::from_le_bytes(*b"CBLS"), input: &input, chain: &chain, output: &output }
                 .encode();
         assert_eq!(tag.to_le_bytes(), *b"CBLS");
-        let offset = std::mem::size_of_val(&input);
+        let offset = <launch::EeCombatLaunchIn as crate::combat::capture::Plain>::WIRE_SIZE;
         assert_eq!(&bytes[offset - 4..offset], &1_i32.to_le_bytes());
         assert_eq!(&bytes[offset..offset + 64], (-1.25_f32).to_le_bytes().repeat(16));
         assert_eq!(&bytes[offset + 64..offset + 68], &(-1_i32).to_le_bytes());
@@ -601,17 +713,19 @@ mod tests {
         assert!(slice_bytes::<u32>(&[]).is_empty());
         let v = 0x0403_0201u32;
         assert_eq!(bytes_of(&v), &[1, 2, 3, 4]);
-        let cp = crate::cp::fields::EeCpFields::default();
-        let expected = std::mem::offset_of!(crate::cp::fields::EeCpFields, mAttackStarted) + 1;
-        assert_eq!(bytes_of(&cp).len(), expected);
     }
 
     #[test]
-    fn without_a_capture_file_nothing_is_written() {
-        // no EE_SIM_CAPTURE in the tests: the calls return before reading anything
-        let v = [1.0f32, 2.0];
-        ee_combat_capture(1, &[0u8; 8], &[0u8; 4]);
-        chain_capture(1, &[0u8; 8], &v, &[0u8; 4]);
-        assert!(!capture::ee_app_capture_active());
+    fn cpev_encodes_220_words_then_18_flags_without_the_lists() {
+        let cp = crate::cp::fields::EeCpFields {
+            mLBD4: 0x0403_0201,
+            mAttackStarted: true,
+            mLists: Some(Box::default()),
+            ..Default::default()
+        };
+        let mut expected = vec![0; 220 * 4 + 18];
+        expected[..4].copy_from_slice(&[1, 2, 3, 4]);
+        *expected.last_mut().unwrap() = 1;
+        assert_eq!(bytes_of(&cp), expected);
     }
 }

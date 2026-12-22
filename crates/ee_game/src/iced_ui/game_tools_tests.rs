@@ -1,7 +1,7 @@
 //! Unit tests (Levels 1–3) for the iced Game Tools menu (form 9, `game_tools_menu`).
 
 use super::*;
-use crate::screens::menus::fake::Rec;
+use crate::menu::menus::fake::Rec;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
 
@@ -37,10 +37,10 @@ fn simulator(s: &GameTools) -> Simulator<'_, Message, Theme, Cpu> {
 fn update_press_emits_event_and_hover_tracks_help() {
     theme::load_test_fonts();
     let mut s = GameTools::new(Assets::synthetic(), sample_texts());
-    assert_eq!(s.update(Message::Press(EE_SCREENS_EDITORS_CIV_BUILDER)), Some(EE_SCREENS_EDITORS_CIV_BUILDER));
-    assert_eq!(s.update(Message::Press(EE_SCREENS_EDITORS_SCENARIO_EDITOR)), Some(EE_SCREENS_EDITORS_SCENARIO_EDITOR));
-    assert_eq!(s.update(Message::Press(EE_SCREENS_EDITORS_CAMPAIGN_EDITOR)), Some(EE_SCREENS_EDITORS_CAMPAIGN_EDITOR));
-    assert_eq!(s.update(Message::Press(EE_SCREENS_EDITORS_MAIN_MENU)), Some(EE_SCREENS_EDITORS_MAIN_MENU));
+    assert_eq!(s.update(Message::Press(MenuCommand::CivilizationBuilder)), Some(MenuCommand::CivilizationBuilder));
+    assert_eq!(s.update(Message::Press(MenuCommand::ScenarioEditor)), Some(MenuCommand::ScenarioEditor));
+    assert_eq!(s.update(Message::Press(MenuCommand::CampaignEditor)), Some(MenuCommand::CampaignEditor));
+    assert_eq!(s.update(Message::Press(MenuCommand::LeaveTools)), Some(MenuCommand::LeaveTools));
 
     assert_eq!(s.update(Message::Hover(1, true)), None);
     assert_eq!(s.help, Some(1));
@@ -53,8 +53,9 @@ fn update_press_emits_event_and_hover_tracks_help() {
 
 #[test]
 fn texts_read_asks_for_db_string_ids() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = Rec::default();
-    let t = Texts::read(&mut host);
+    let t = Texts::read(&mut host, sim_world);
     assert_eq!(t.title, "S7108");
     assert_eq!(t.labels, vec!["S30617", "S30202", "S7046", "S7061"]);
     assert_eq!(t.helps, vec!["S8575", "S8573", "S8574", "S8576"]);
@@ -62,12 +63,12 @@ fn texts_read_asks_for_db_string_ids() {
 
 #[test]
 fn button_events_match_toolkit_menu_control_events() {
-    use crate::screens::menus::event_for_control;
+    use crate::menu::menus::event_for_control;
     // Control event IDs from `dbuicontrolevents.csv` for `game_tools_menu`:
     // civ_builder (240), scenario_editor (187), campaign_editor (189), return_to_main (188).
     const TOOLKIT_EVENTS: [u32; 4] = [240, 187, 189, 188];
     for (b, id) in BUTTONS.iter().zip(TOOLKIT_EVENTS) {
-        assert_eq!(b.event, event_for_control(id), "{}", b.key);
+        assert_eq!(b.command.event(), event_for_control(id), "{}", b.key);
     }
 }
 
@@ -83,7 +84,7 @@ fn every_button_clicks_to_its_event_and_probe_matches_control_order() {
         ui.find("Game Tools").expect("title");
         ui.click(s.texts.labels[idx].as_str()).expect("button click");
         let msgs: Vec<Message> = ui.into_messages().collect();
-        assert!(msgs.contains(&Message::Press(b.event)), "button {} did not emit {:?}", b.key, b.event);
+        assert!(msgs.contains(&Message::Press(b.command)), "button {} did not emit {:?}", b.key, b.command);
     }
 
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
@@ -101,11 +102,14 @@ fn hovering_button_displays_help_banner() {
     let mut s = GameTools::new(Assets::synthetic(), sample_texts());
     s.update(Message::Hover(0, true));
     // not before the pointer has rested the form's help delay (0.8 s)
-    s.set_pointer_rest(std::time::Duration::from_millis(799));
+    s.set_pointer_rest(std::time::Duration::from_millis(799), button_rect(0, SIZE).center());
     assert!(simulator(&s).find("Create or edit a custom civilization.").is_err(), "no help before the delay");
-    s.set_pointer_rest(std::time::Duration::from_millis(800));
+    s.set_pointer_rest(std::time::Duration::from_millis(800), button_rect(0, SIZE).center());
     let mut ui = simulator(&s);
-    ui.find("Create or edit a custom civilization.").expect("help banner");
+    let text = ui.find("Create or edit a custom civilization.").expect("help banner").bounds();
+    // at the pointer (the form's mUseToolTips): 32 px below it, the text inside the banner's padding
+    let at = button_rect(0, SIZE).center();
+    assert_eq!(text.y, at.y.floor() + 32.0 + 1.0, "{text:?}");
 }
 
 // ---- Level 3: Pixels
@@ -125,7 +129,7 @@ fn pixels_plain_and_hovered() {
     let hovered = {
         let mut s = GameTools::new(Assets::synthetic(), sample_texts());
         s.update(Message::Hover(1, true));
-        s.set_pointer_rest(std::time::Duration::from_secs(5));
+        s.set_pointer_rest(std::time::Duration::from_secs(5), button_rect(1, SIZE).center());
         let mut ui = simulator(&s);
         check(&mut ui, "game_tools_hovered")
     };
@@ -143,22 +147,23 @@ fn a_press_is_the_menus_event_and_a_hover_sends_nothing() {
     use crate::iced_ui::actions::{MenuAction, ScreenAction};
     let mut s = GameTools::new(Assets::synthetic(), sample_texts());
     assert_eq!(
-        s.actions(Message::Press(EE_SCREENS_EDITORS_MAIN_MENU)),
-        vec![ScreenAction::Menu(MenuAction::Event(EE_SCREENS_EDITORS_MAIN_MENU))]
+        s.actions(Message::Press(MenuCommand::LeaveTools)),
+        vec![ScreenAction::Menu(MenuAction::Command(MenuCommand::LeaveTools))]
     );
     assert_eq!(s.actions(Message::Hover(1, true)), Vec::new());
-    assert!(ScreenAction::Menu(MenuAction::Event(EE_SCREENS_EDITORS_CIV_BUILDER)).plays_click_sound());
+    assert!(ScreenAction::Menu(MenuAction::Command(MenuCommand::CivilizationBuilder)).plays_click_sound());
 }
 
 #[test]
 fn the_menus_open_and_return_push_and_pop_the_screen_not_a_form() {
+    let sim_world = &mut ee_sim::World::new();
     // menus.rs: EDITORS_OPEN pushes form 9, EDITORS_MAIN_MENU pops; with game tools model-backed those are the screen
     // stack's (iced_ui::nav), and form 9 is never created
     let mut rec = Rec::default();
-    let menus = std::sync::Mutex::new(crate::screens::menus::Menus::default());
-    crate::screens::menus::dispatch(&mut rec, &menus, crate::screens::menus::EE_SCREENS_EDITORS_OPEN);
+    let menus = std::sync::Mutex::new(crate::menu::menus::Menus::default());
+    crate::menu::menus::execute(&mut rec, &menus, MenuCommand::GameTools, sim_world);
     assert_eq!(rec.calls.last().map(String::as_str), Some("push 9"), "{:?}", rec.calls);
-    crate::screens::menus::dispatch(&mut rec, &menus, EE_SCREENS_EDITORS_MAIN_MENU);
+    crate::menu::menus::execute(&mut rec, &menus, MenuCommand::LeaveTools, sim_world);
     assert_eq!(rec.calls.last().map(String::as_str), Some("pop"));
     assert_eq!(crate::iced_ui::nav::model_backed(9), Some(crate::iced_ui::ScreenId::GameTools));
     assert!(!crate::iced_ui::creates_toolkit_form(crate::iced_ui::FORM_GAME_TOOLS));

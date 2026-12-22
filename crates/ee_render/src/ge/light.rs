@@ -101,21 +101,6 @@ impl Default for EeGeLight {
     }
 }
 
-/// `SetColor(inColor)`.
-pub fn ee_ge_light_set_color(l: &mut EeGeLight, color: [f32; 3]) {
-    l.set_color(color);
-}
-
-/// `SetDirection(inDirection)`.
-pub fn ee_ge_light_set_direction(l: &mut EeGeLight, direction: [f32; 3]) {
-    l.set_direction(direction);
-}
-
-/// `SetIntensity(inIntensity)`.
-pub fn ee_ge_light_set_intensity(l: &mut EeGeLight, intensity: f32) {
-    l.set_intensity(intensity);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

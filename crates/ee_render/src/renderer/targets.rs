@@ -1,7 +1,7 @@
 //! What a pass draws into: the frame's colour and depth targets on the device.
 //!
 //! For now (R2-R3) the targets are GX's back buffer and its depth buffer, handed to the renderer between GX's own
-//! submissions (`gx::ffi::draw_into_frame`); the renderer owns them once GX is gone (R4).
+//! submissions (`system::draw_into_frame`); the renderer owns them once GX is gone (R4).
 
 /// The device, the frame's views and their size.
 pub struct FrameTargets<'a> {

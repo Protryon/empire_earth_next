@@ -1,0 +1,26 @@
+344 original 344 1 3540 4440 4800 core rally ashore
+345 original 345 1 5550 6150 6270 core rally ashore harvest reseed replant finishfields pantry supplytest tend tendall tendbuild garden farmwalk freshwalk shortwalk recover
+346.2.5250 game 346 2 5250 6270 6270 circuit
+p350 building 350 2 7170 7890 9000 sentry
+353 original 353 2 3810 4410 4560 pantry supplytest nearore circuit recover
+360.2.2490 game 360 2 2490 3900 3900 circuit
+362 opening 362 2 6150 7470 7470 core rally ashore anycore small twice pocket
+368 opening 368 1 6450 7410 7410 core rally ashore
+369 opening 369 1 5250 6300 6300 core rally ashore anycore small twice pocket
+370 opening 370 2 8190 9000 9000 core rally ashore
+382.2.3060 game 382 2 3060 4800 4800 tend
+388.2.4590 game 388 2 4590 5940 5940 circuit
+389.1 target 389 1 5400 6940 6940 harvest
+391.2 target 391 2 5250 6390 6390 harvest reseed
+394.1.6450 game 394 1 6450 7680 7680 tend recover
+396.1.2850 game 396 1 2850 4530 4830 cohort
+396.2.2850 game 396 2 2850 4530 4830 tend tendbuild recover
+397.2.4500 game 397 2 4500 6000 6000 tend recover
+401.1.3870 game 401 1 3870 5160 5160 circuit tend
+406.1.3450 game 406 1 3450 4800 4800 cohort tend tendbuild recover
+406.2.3450 game 406 2 3450 4800 4800 tend
+bridge original 1627443 2 3090 5100 5100 core rally ashore anycore small twice pocket
+early early 1627443 2 4230 5100 5100 core rally ashore
+town0 original 1627443 2 5280 6180 7830 core rally ashore sentry
+town original 1627443 2 6900 7800 7830 core rally ashore
+late early 1627443 2 7140 7830 7830 core rally ashore sentry pantry supplytest

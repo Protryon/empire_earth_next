@@ -1,0 +1,87 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4020,4 +4020,70 @@
+ end
+
++-- Cover the line the workers actually used to withdraw. A tower on
++-- a different side of town does not help them.
++local function fallback_post(view, x, y)
++    local tx, ty = view.town_x, view.town_y
++    local towers = {}
++    for _, id in ipairs(ai.units{category="building",built=true,near={tx,ty,19}}) do
++        local u = R.unit(id)
++        if u and u.type:find("^b_guard_tower_") and (u.range or 0) >= 200 then
++            towers[#towers + 1] = u
++        end
++    end
++    local post, score
++    local function consider(px, py, choke)
++        local home, work = d2(px, py, tx, ty), d2(px, py, x, y)
++        if home < 16 or home > 144 or work > 144 then return end
++        local tile = ai.tile(px, py)
++        if not tile or not tile.explored or (tile.continent or 0) == 0 or not ai.reach(tx, ty, px, py) then return end
++        local tower
++        for _, t in ipairs(towers) do
++            if d2(t.x, t.y, px, py)*10000 <= t.range*t.range then tower = t.id; break end
++        end
++        if not tower and not choke then return end
++        local value = (tower and 100 or 0) + (choke and 65 or 0) - math.max(home,work)
++        if not score or value > score then
++            score = value
++            post = {x=px, y=py, choke=choke, tower=tower}
++        end
++    end
++    for _, t in ipairs(towers) do
++        local dx, dy = (tx+x)//2 - t.x, (ty+y)//2 - t.y
++        local scale = math.max(math.abs(dx), math.abs(dy))
++        if scale == 0 then dx, dy, scale = 1, 0, 1 end
++        consider(t.x+(2*dx+scale//2)//scale,t.y+(2*dy+scale//2)//scale,false)
++    end
++    if ai.choke_point then
++        for i = 0, 5 do
++            local cx, cy, count = ai.choke_point(tx,ty,6,i,1)
++            if cx then consider(cx,cy,true) end
++            if not count or count <= i+1 then break end
++        end
++    end
++    return post
++end
++
++local function watch_field(view, memory, pool)
++    local mi = memory.militia
++    if view.epoch < 2 or memory.t.deathmatch or #pool.units < 3 or not mi or not mi.alarm_x
++            or view.time - mi.home_evacuation >= 180000 then return end
++    local tx, ty = view.town_x, view.town_y
++    local distance = d2(tx,ty,mi.alarm_x,mi.alarm_y)
++    if distance < 100 or distance > 576 or #ai.seen{enemy=true, armed=true, near={tx,ty,8}, limit=1} > 0 then return end
++    if view.time >= (pool.post_check or 0) then
++        pool.post_check = view.time + 30000
++        local prev, pos = pool.post, fallback_post(view,mi.alarm_x,mi.alarm_y)
++        pool.post = pos
++        if pos and (not prev or prev.x ~= pos.x or prev.y ~= pos.y) then
++            print(string.format("classic_lua relief.watch id=%d at=%d,%d alarm=%d,%d choke=%d tower=%d units=%d",
++                pool.id, pos.x, pos.y, mi.alarm_x, mi.alarm_y, pos.choke and 1 or 0, pos.tower or 0, #pool.units))
++        end
++    end
++    local p = pool.post
++    if p and d2(p.x,p.y,mi.alarm_x,mi.alarm_y) <= 144 and (not p.tower or R.unit(p.tower)) then
++        pool.x, pool.y, pool.radius = p.x, p.y, GUARD_RADIUS
++    end
++end
++
+ -- lib.tactics POOL: every 5 s the land soldiers the engine holds on the town's land (no explorer: explore.lua
+ -- takes its own) go into the pool group, a defence at the town over the claim range; the group is made again when
+@@ -4062,4 +4128,5 @@
+             G.add(a, g, take)
+         end
++        watch_field(view, memory, g)
+     end
+ end
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -286,4 +286,5 @@
+             if army_only and not remote and #ids > DEFENDERS and #raiders > DEFENDERS and #raiders > #soldiers then
+                 mi.home_evacuation = time
++                mi.alarm_x, mi.alarm_y = x,y
+                 print(string.format("classic_lua militia.evacuate at=%d,%d workers=%d soldiers=%d raiders=%d",
+                     x, y, #ids, #soldiers, #raiders))

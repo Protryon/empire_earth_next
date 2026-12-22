@@ -1,0 +1,58 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -253,5 +253,12 @@
+         end
+     elseif full_strength < required then
+-        if not remote and #citizens > 0 then cover_retreat(mi, time, soldiers, raiders, x, y) end
++        if not remote and #citizens > 0 then
++            -- Spend savings only if the attackers outnumber both the
++            -- available defenders and the largest covering party.
++            if army_only and memory.spears and #raiders > DEFENDERS and #raiders > #soldiers then
++                mi.guard_until = time + RECALL_MS
++            end
++            cover_retreat(mi, time, soldiers, raiders, x, y)
++        end
+         local hx, hy
+         local tx, ty = memory.town_x, memory.town_y
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -312,4 +312,25 @@
+     local e = ai.epoch(memory.rs.pending)
+     return share, e ~= nil and e.cost or nil
++end
++
++-- During a home evacuation, an idle producer can train one land
++-- defender from the reserve. Check the live price after other orders
++-- in this update, since the view still shows the starting stock.
++local function immediate_defender(view, memory, class, n)
++    local mi = memory.militia
++    if not mi or view.time >= (mi.guard_until or 0) or n ~= 1 or not class
++            or R.class_of(class).category ~= "soldier" or not M.is_military_class(class) then
++        return false
++    end
++    for _, u in ipairs(M.producers(view, class, true)) do
++        if u.queue == 0 then
++            local tech = M.class_tech(view, class)
++            local current = tech and ai.techs{id=tech.id}[1]
++            if not current or not current.affordable then return false end
++            print(string.format("classic_lua guard.reserve type=%s", class))
++            return true
++        end
++    end
++    return false
+ end
+
+@@ -401,5 +422,5 @@
+         local keep = (reserved[r] or 0) * share // 1000
+         if c > 0 and keep > 0 and view.stock[r] - c < keep then
+-            return false
++            return immediate_defender(view, memory, class, n)
+         end
+     end
+@@ -574,4 +595,6 @@
+         end
+         made = made + 1
++        -- A second request can share this producer in the same step.
++        if memory.militia and view.time < (memory.militia.guard_until or 0) then R.touch(units[j].id) end
+         j = j + 1
+         if j > #units then

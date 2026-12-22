@@ -1,0 +1,64 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -891,6 +891,33 @@
+ end
+
+ -- AssignGatherers: every 10 s
++-- For an outpost that just saw fighting, count the earlier crew
++-- on its way alongside workers who already have a gather goal.
++local function outpost_arrivals(view, rm, records)
++    if view.epoch < 2 or view.town_x < 0 or not rm.mine_orders then return end
++    local loads = {}
++    for worker, patch in pairs(rm.mine_orders) do
++        local u = records[worker]
++        if u and u.category == "citizen" and u.action == "move" and not u.inside and not u.target then
++            loads[patch] = (loads[patch] or 0) + 1
++        end
++    end
++    for _, id in ipairs(ai.keys(loads)) do
++        local target = R.unit(id)
++        if target and (target.kind == "iron" or target.kind == "gold")
++                and R.d2(view.town_x, view.town_y, target.x, target.y) > 24 * 24 then
++            for _, z in ipairs(rm.past_zones or {}) do
++                if view.time - z.t <= 120000 and R.d2(z.x, z.y, target.x, target.y) <= 100 then
++                    print(string.format("classic_lua crew.approach id=%d at=%d,%d ago=%d assigned=%d moving=%d",
++                        id, target.x, target.y, view.time - z.t, R.gatherers(id), loads[id]))
++                    R.add_gatherers(id, loads[id])
++                    break
++                end
++            end
++        end
++    end
++end
++
+ local function assign_gatherers(view, memory)
+     local rm = R.state(memory)
+     local ids = R.refresh_lists(memory)
+@@ -906,6 +933,7 @@
+         end
+     end
+     rebalance(view, memory, records)
++    if not memory.t.deathmatch then outpost_arrivals(view, rm, records) end
+     -- the listed gatherers that gather something else are moved to its list (the theMoved pass); idle ones collected
+     local idle, boats = {}, {}
+     for _, key in ipairs({"idle", "food", "wood", "stone", "gold", "iron"}) do
+@@ -1401,10 +1429,19 @@
+         R.refresh_resources(view, memory)
+         rm.next_check = view.time + 15000
+     end
++    if rm.past_zones then
++        for k = #rm.past_zones, 1, -1 do
++            if view.time - rm.past_zones[k].t > 120000 then table.remove(rm.past_zones, k) end
++        end
++    end
+     -- the danger zones expire after 30 s
+     if rm.danger ~= nil then
+         for k = #rm.danger, 1, -1 do
+             if view.time - rm.danger[k].t > 30000 then
++                if view.epoch >= 2 and not memory.t.deathmatch then
++                    rm.past_zones = rm.past_zones or {}
++                    rm.past_zones[#rm.past_zones + 1] = rm.danger[k]
++                end
+                 table.remove(rm.danger, k)
+             end
+         end

@@ -1,7 +1,5 @@
 //! `GXDirectDraw` (IDirectDraw7 + IDirect3D7): the display object, its modes and `CreateSurface`.
 
-use std::ffi::c_void;
-
 use crate::gx::abi::*;
 use crate::gx::device::Device;
 use crate::gx::format::Format;
@@ -9,52 +7,45 @@ use crate::gx::gx::{mode_format, Backend, Gx, Platform};
 use crate::gx::modes;
 use crate::gx::surface::{Surface, SurfaceId};
 
-pub struct DirectDraw {
-    pub references: u32,
-    pub window: *mut c_void,
-    pub cooperative_flags: u32,
-    pub mode_width: u32,
-    pub mode_height: u32,
-    pub mode_bits: u32,
+/// A display mode: the size the game renders at and its bits per pixel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DisplayMode {
+    pub width: u32,
+    pub height: u32,
+    pub bits: u32,
 }
 
-impl DirectDraw {
-    /// A display object at the desktop's size in 32 bits.
-    pub fn new(info: &modes::DisplayInfo) -> DirectDraw {
-        let (mode_width, mode_height) = modes::desktop_size(info);
-        DirectDraw {
-            references: 1,
-            window: std::ptr::null_mut(),
-            cooperative_flags: 0,
-            mode_width,
-            mode_height,
-            mode_bits: 32,
-        }
-    }
-
-    pub fn display_mode(&self) -> GxSurfaceDesc {
+impl DisplayMode {
+    /// `EnumDisplayModes`'s and `GetDisplayMode`'s description of the mode.
+    pub fn description(self) -> GxSurfaceDesc {
         GxSurfaceDesc {
             dwSize: std::mem::size_of::<GxSurfaceDesc>() as _,
             dwFlags: (GXSD_WIDTH | GXSD_HEIGHT | GXSD_PIXELFORMAT) as _,
-            dwWidth: self.mode_width as _,
-            dwHeight: self.mode_height as _,
+            dwWidth: self.width as _,
+            dwHeight: self.height as _,
             dwRefreshRate: 60,
-            ddpfPixelFormat: mode_format(self.mode_bits),
+            ddpfPixelFormat: mode_format(self.bits),
             ..Default::default()
         }
     }
 }
 
-/// One entry of `EnumDisplayModes`.
-pub fn mode_description(width: u32, height: u32, bits: u32) -> GxSurfaceDesc {
-    GxSurfaceDesc {
-        dwSize: std::mem::size_of::<GxSurfaceDesc>() as _,
-        dwFlags: (GXSD_WIDTH | GXSD_HEIGHT | GXSD_PIXELFORMAT) as _,
-        dwWidth: width as _,
-        dwHeight: height as _,
-        dwRefreshRate: 60,
-        ddpfPixelFormat: mode_format(bits),
-        ..Default::default()
+pub struct DirectDraw {
+    pub references: u32,
+    pub window: Option<ee_base::plat_winit::GameWindow>,
+    pub cooperative_flags: u32,
+    pub mode: DisplayMode,
+}
+
+impl DirectDraw {
+    /// A display object at the desktop's size in 32 bits.
+    pub fn new(info: &modes::DisplayInfo) -> DirectDraw {
+        let (width, height) = modes::desktop_size(info);
+        DirectDraw { references: 1, window: None, cooperative_flags: 0, mode: DisplayMode { width, height, bits: 32 } }
+    }
+
+    pub fn display_mode(&self) -> GxSurfaceDesc {
+        self.mode.description()
     }
 }
 
@@ -86,21 +77,18 @@ pub fn create_surface<B: Backend, P: Platform>(
     };
     s.is_render_target = caps & GXSCAPS_3DDEVICE != 0 && !s.is_texture;
     if s.is_primary {
-        s.width = dd.mode_width;
-        s.height = dd.mode_height;
-        s.pixel_format = mode_format(dd.mode_bits);
+        s.width = dd.mode.width;
+        s.height = dd.mode.height;
+        s.pixel_format = mode_format(dd.mode.bits);
         s.window = dd.window;
-        if !dd.window.is_null() {
-            s.native = gx.plat.native_window(dd.window);
-        }
     } else {
         s.width = desc.dwWidth as u32;
         s.height = desc.dwHeight as u32;
-        s.pixel_format = if flags & GXSD_PIXELFORMAT != 0 { desc.ddpfPixelFormat } else { mode_format(dd.mode_bits) };
+        s.pixel_format = if flags & GXSD_PIXELFORMAT != 0 { desc.ddpfPixelFormat } else { mode_format(dd.mode.bits) };
     }
     s.format = Format::set(&s.pixel_format);
     // a render target or Z buffer of the display mode's size is (or goes with) the back buffer: the render scale
-    if (s.is_render_target || s.is_z) && s.width == dd.mode_width && s.height == dd.mode_height {
+    if (s.is_render_target || s.is_z) && s.width == dd.mode.width && s.height == dd.mode.height {
         s.scale = gx.render_scale(s.height);
     }
     if !s.is_z && !s.is_primary && s.format.bits != 16 && s.format.bits != 32 {
@@ -110,10 +98,6 @@ pub fn create_surface<B: Backend, P: Platform>(
     if s.is_z {
         s.cpu_valid = false;
         s.gpu_valid = true;
-    }
-    if flags & GXSD_CKSRCBLT != 0 {
-        s.has_key = true;
-        s.key = desc.ddckCKSrcBlt.dwColorSpaceLowValue as u32;
     }
     let levels = desc.dwMipMapCount as u32;
     let mips = caps & GXSCAPS_MIPMAP != 0 && flags & GXSD_MIPMAPCOUNT != 0 && levels > 1;
@@ -167,7 +151,6 @@ pub fn create_device<B: Backend, P: Platform>(gx: &mut Gx<B, P>, target: Surface
         dvMaxZ: 1.0,
         ..Default::default()
     };
-    device.uniform_dirty = true;
     device
 }
 
@@ -184,17 +167,17 @@ mod tests {
     #[test]
     fn a_new_display_object_is_at_the_desktop_size() {
         let d = dd();
-        assert_eq!((d.mode_width, d.mode_height, d.mode_bits), (1920, 1080, 32));
+        assert_eq!(d.mode, DisplayMode { width: 1920, height: 1080, bits: 32 });
         let d = DirectDraw::new(&DisplayInfo::default());
-        assert_eq!((d.mode_width, d.mode_height), (1024, 768));
+        assert_eq!((d.mode.width, d.mode.height), (1024, 768));
     }
 
     #[test]
     fn mode_descriptions_carry_size_refresh_and_pixel_format() {
-        let m = mode_description(800, 600, 16);
+        let m = DisplayMode { width: 800, height: 600, bits: 16 }.description();
         assert_eq!((m.dwWidth, m.dwHeight, m.dwRefreshRate), (800, 600, 60));
         assert_eq!(m.ddpfPixelFormat.dwRBitMask, 0xf800);
-        assert_eq!(mode_description(1, 1, 32).ddpfPixelFormat.dwRBitMask, 0xff0000);
+        assert_eq!(DisplayMode { width: 1, height: 1, bits: 32 }.description().ddpfPixelFormat.dwRBitMask, 0xff0000);
     }
 
     fn gx() -> Gx<FakeBackend, FakePlatform> {
@@ -213,7 +196,7 @@ mod tests {
     #[test]
     fn surfaces_take_the_mode_format_by_default() {
         let mut g = gx();
-        let d = DirectDraw { mode_bits: 16, ..dd() };
+        let d = DirectDraw { mode: DisplayMode { bits: 16, ..dd().mode }, ..dd() };
         let id = create_surface(&mut g, &d, &desc(10, 10, 0)).unwrap();
         assert_eq!(g.s(id).pixel_format.dwRBitMask, 0xf800);
         assert_eq!(g.s(id).format.bits, 16);
@@ -235,17 +218,6 @@ mod tests {
         let id = create_surface(&mut g, &dd(), &desc(10, 10, GXSCAPS_ZBUFFER)).unwrap();
         assert!(!g.s(id).cpu_valid);
         assert!(g.s(id).gpu_valid);
-    }
-
-    #[test]
-    fn the_source_color_key_comes_from_the_description() {
-        let mut g = gx();
-        let mut d = desc(10, 10, GXSCAPS_TEXTURE);
-        d.dwFlags = GXSD_CKSRCBLT as _;
-        d.ddckCKSrcBlt.dwColorSpaceLowValue = 0xf81f;
-        let id = create_surface(&mut g, &dd(), &d).unwrap();
-        assert!(g.s(id).has_key);
-        assert_eq!(g.s(id).key, 0xf81f);
     }
 
     #[test]
@@ -278,7 +250,7 @@ mod tests {
     fn a_flipping_primary_gets_a_scaled_back_buffer() {
         let mut g = gx();
         g.plat.pixels = Some((1920, 1080));
-        let d = DirectDraw { mode_width: 1024, mode_height: 768, ..dd() };
+        let d = DirectDraw { mode: DisplayMode { width: 1024, height: 768, bits: 32 }, ..dd() };
         let id = create_surface(&mut g, &d, &desc(0, 0, GXSCAPS_PRIMARYSURFACE | GXSCAPS_FLIP)).unwrap();
         let back = g.s(id).attached[0];
         assert!(g.s(id).is_primary);
@@ -293,7 +265,7 @@ mod tests {
     fn a_render_target_at_the_mode_size_is_scaled_and_others_are_not() {
         let mut g = gx();
         g.plat.pixels = Some((1920, 1080));
-        let d = DirectDraw { mode_width: 1024, mode_height: 768, ..dd() };
+        let d = DirectDraw { mode: DisplayMode { width: 1024, height: 768, bits: 32 }, ..dd() };
         let at_mode = create_surface(&mut g, &d, &desc(1024, 768, GXSCAPS_3DDEVICE)).unwrap();
         assert!(g.s(at_mode).scale > 1.0);
         let small = create_surface(&mut g, &d, &desc(32, 32, GXSCAPS_3DDEVICE)).unwrap();

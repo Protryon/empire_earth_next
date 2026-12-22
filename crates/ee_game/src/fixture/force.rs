@@ -45,7 +45,7 @@ impl TryFrom<u64> for ForcedDialog {
     type Error = ();
 
     fn try_from(number: u64) -> Result<Self, ()> {
-        use crate::screens::dialog as d;
+        use crate::menu::dialog as d;
         Ok(match u32::try_from(number).map_err(|_| ())? {
             d::EE_SCREENS_DIALOG_MESSAGE => ForcedDialog::Message,
             d::EE_SCREENS_DIALOG_QUESTION => ForcedDialog::Question,
@@ -60,7 +60,7 @@ impl TryFrom<u64> for ForcedDialog {
 impl ForcedDialog {
     /// The display mode for the modal request.
     fn screens_kind(self) -> u32 {
-        use crate::screens::dialog as d;
+        use crate::menu::dialog as d;
         match self {
             ForcedDialog::Message => d::EE_SCREENS_DIALOG_MESSAGE,
             ForcedDialog::Question => d::EE_SCREENS_DIALOG_QUESTION,
@@ -74,9 +74,9 @@ impl ForcedDialog {
 /// `dialog`: the message box `forced` over the top form.
 pub fn dialog(forced: ForcedDialog) {
     #[cfg(not(test))]
-    crate::screens::dialog_inputs_ffi::show(
+    crate::menu::dialog_inputs_ffi::show(
         forced.screens_kind(),
-        crate::screens::dialog::request::Request::new(DIALOG_TEXT.to_vec(), [None, None]),
+        crate::menu::dialog::request::Request::new(DIALOG_TEXT.to_vec(), [None, None]),
         true,
     );
     #[cfg(test)]
@@ -95,6 +95,12 @@ pub fn modal_dialog_line(mode: crate::iced_ui::modal_dialog::DialogMode) -> Stri
         DialogMode::Cancel => "cancel",
     };
     format!("modal_dialog mode {name}\n")
+}
+
+/// The message box's text on one ui-state line: `modal_dialog text <message, its line breaks as spaces>`.
+pub fn modal_dialog_text_line(text: &str) -> String {
+    let flat: Vec<&str> = text.split_whitespace().collect();
+    format!("modal_dialog text {}\n", flat.join(" "))
 }
 
 #[cfg(test)]
@@ -125,5 +131,6 @@ mod tests {
         assert_eq!(modal_dialog_line(DialogMode::YesNoCancel), "modal_dialog mode yes_no_cancel\n");
         assert_eq!(modal_dialog_line(DialogMode::Message { show_ok: true }), "modal_dialog mode message\n");
         assert_eq!(modal_dialog_line(DialogMode::Cancel), "modal_dialog mode cancel\n");
+        assert_eq!(modal_dialog_text_line("The game\r\nwas saved. "), "modal_dialog text The game was saved.\n");
     }
 }

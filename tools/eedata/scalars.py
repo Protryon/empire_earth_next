@@ -1,17 +1,13 @@
-r"""Text forms of the scalar values, shared by the CSV and YAML sides (and mirrored by the C++ loader).
+r"""Text forms of the scalar values, shared by the CSV and YAML sides (and mirrored by the game's compiler, crates/ee_data/src/text.rs).
 
 * integers: decimal by the field's signedness; input also takes 0x<hex> as the bit pattern of the field's width.
 * floats (f32): the shortest decimal that parses back (correctly rounded, as std::from_chars) to the same 32 bits;
   .inf / -.inf / .nan (0x7fc00000); any other NaN as 0x<8 hex digits> (the bit pattern).
 * bool: the raw byte (0, 1, or e.g. 204 for the 0xCC fill); input also takes true/false.
-* strings: UTF-8 bytes as Unicode text (docs/RUST_PLAN.md decision D6: the game's text is UTF-8). The retail files'
-  strings are Windows-1252 and are converted once where they enter (binfmt.transcode_retail: the five bytes CP-1252
-  leaves undefined map to the C1 code points of the same value, so every retail byte string converts).
+* strings: UTF-8 bytes as Unicode text (docs/RUST_PLAN.md decision D6: the game's text is UTF-8).
 * raw bytes (raw, pad, string tails): lower-case hex, empty = all zero (trailing zero bytes may be left out).
 """
-import decimal
 import re
-import struct
 from fractions import Fraction
 
 
@@ -24,7 +20,6 @@ _RANGES = {'s8': (-128, 127), 'u8': (0, 255), 'bool': (0, 255), 's16': (-32768, 
 _HEX = re.compile(r'^0[xX][0-9a-fA-F]+$')
 _DECINT = re.compile(r'^[+-]?[0-9]+$')
 _FLT = re.compile(r'^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$')
-_HEXBYTES = re.compile(r'^([0-9a-fA-F]{2})*$')
 _WIDTH = {'s8': 8, 'u8': 8, 'bool': 8, 's16': 16, 'u16': 16, 's32': 32, 'u32': 32}
 
 
@@ -53,10 +48,6 @@ def parse_int(text, t):
     if not lo <= v <= hi:
         raise ValueError_(f'{text!r} out of range for {t}')
     return v
-
-
-def format_int(v):
-    return str(v)
 
 
 # ---- float32 ----
@@ -113,39 +104,6 @@ def parse_f32(text):
     return bits | (0x80000000 if neg else 0)
 
 
-def _decimal_bits(s):
-    """A decimal (as format_f32 writes them) -> float32 bits, overflow to inf, no checks."""
-    neg = s.startswith('-')
-    return _round_f32(Fraction(s.lstrip('+-'))) | (0x80000000 if neg else 0)
-
-
-def format_f32(bits):
-    if bits & 0x7f800000 == 0x7f800000:
-        if bits & 0x7fffff == 0:
-            return '-.inf' if bits >> 31 else '.inf'
-        return '.nan' if bits == 0x7fc00000 else f'0x{bits:08x}'
-    f, = struct.unpack('<f', struct.pack('<I', bits))
-    for digits in range(1, 10):
-        s = f'{f:.{digits - 1}e}'
-        if _decimal_bits(s) == bits:
-            break
-    else:
-        raise AssertionError(bits)
-    d = decimal.Decimal(s)
-    exp = d.adjusted()
-    if -5 <= exp < 10:
-        out = format(d, 'f')
-        if '.' not in out:
-            out += '.0'
-    else:
-        mant, e = s.split('e')
-        mant = mant.rstrip('0').rstrip('.') if '.' in mant else mant
-        out = f'{mant}e{int(e)}'
-    if parse_f32(out) != bits:
-        raise AssertionError((bits, out))
-    return out
-
-
 # ---- strings ----
 
 _DEC = []
@@ -161,19 +119,6 @@ def decode_cp1252(b):
     return ''.join(_DEC[x] for x in b)
 
 
-def transcode_cp1252(b):
-    """Windows-1252 bytes -> the game's bytes (UTF-8)."""
-    return decode_cp1252(b).encode('utf-8')
-
-
-def decode_str(b):
-    """The game's bytes (UTF-8) -> text."""
-    try:
-        return b.decode('utf-8')
-    except UnicodeDecodeError as e:
-        raise ValueError_(f'{b!r}: not UTF-8 text ({e.reason} at byte {e.start})') from None
-
-
 def encode_str(s):
     """Text -> the game's bytes (UTF-8); a lone surrogate (a Python escape of a stray byte) has no form."""
     try:
@@ -183,18 +128,3 @@ def encode_str(s):
 
 
 # ---- bytes ----
-
-def format_hex(b, trim=True):
-    return (b.rstrip(b'\0') if trim else b).hex()
-
-
-def parse_hex(text, n=None):
-    s = text.strip()
-    if not _HEXBYTES.match(s):
-        raise ValueError_(f'{text[:40]!r} is not hex (pairs of hex digits)')
-    b = bytes.fromhex(s)
-    if n is not None:
-        if len(b) > n:
-            raise ValueError_(f'{len(b)} bytes of hex, the field has {n}')
-        b += bytes(n - len(b))
-    return b

@@ -1,14 +1,14 @@
 //! The In-Game Save Game dialog (form 3, `in_game_scenario_save_game_screen`) in iced: the Caesar battle background,
 //! ornate silver-framed [`SkinnedPanel`] (`EEGenericBack`, opacity 0.7), title, "Save As" label & edit box, scrollable
 //! saved-games list, and Delete / Save / Cancel [`FlatButton`]s. All state changes and commands dispatch through
-//! `screens::save_load`.
+//! `menu::save_load`.
 
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
 use iced_core::{alignment, Border, Color, Length, Rectangle, Size};
 use iced_widget::{button, column, container, scrollable, text, text_input, Stack};
 
 use super::theme::{self, DESIGN};
-use crate::screens::save_load::{
+use crate::menu::save_load::{
     EE_SCREENS_SL_CANCEL_SAVE, EE_SCREENS_SL_DELETE, EE_SCREENS_SL_SAVE_GAME, EE_SCREENS_SL_SAVE_SCENARIO,
 };
 
@@ -26,7 +26,7 @@ const LIST_SELECTION_EVENT: u32 = 20;
 /// in the editor (the fixture's `click`, EE-SIM's; the form is model-backed).
 pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option<u32> {
     let &(_, id) = BUTTONS.iter().find(|(c, _)| *c == control)?;
-    let event = crate::screens::save_load::save_load_event_for(id, game.screen_active, game.in_editor);
+    let event = crate::menu::save_load::save_load_event_for(id, game.screen_active, game.in_editor);
     (event != 0).then_some(event)
 }
 
@@ -34,7 +34,7 @@ pub(crate) fn control_event(control: u32, game: super::nav::GameState) -> Option
 /// box: `EE_SCREENS_SL_DISPLAY_NEW_FILE`).
 #[cfg_attr(test, allow(dead_code))]
 pub(crate) fn list_selection_event() -> u32 {
-    crate::screens::save_load::save_load_event_for(LIST_SELECTION_EVENT, false, false)
+    crate::menu::save_load::save_load_event_for(LIST_SELECTION_EVENT, false, false)
 }
 
 /// Apply a save row click before a possible Save in the same batch. A queued name change
@@ -87,7 +87,7 @@ pub enum Action {
     SetEditText { control: u32, text: String },
     /// Select a row on the save model.
     SelectLine { form: u32, control: u32, line: u32 },
-    /// Dispatch a `screens::save_load` event (`EE_SCREENS_SL_*`).
+    /// Dispatch a `menu::save_load` event (`EE_SCREENS_SL_*`).
     Event(u32),
 }
 

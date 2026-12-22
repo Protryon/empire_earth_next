@@ -356,7 +356,7 @@ impl ScreenFonts {
 
 /// `kDbControlCBListBox`: the civilization builder's bonus lists, whose font `CreateUserDefinedControl` scales to
 /// the window.
-const CB_LIST_BOX: u32 = ee_base::plat_ui::control::UIDbControlType::kDbControlCBListBox as u32;
+const CB_LIST_BOX: u32 = ee_base::plat_ui::control::DbControlType::CBListBox as u32;
 
 #[cfg(test)]
 #[path = "ui_db_tests.rs"]

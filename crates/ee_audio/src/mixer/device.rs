@@ -5,7 +5,8 @@
 //! time, as miniaudio's null backend did, so the game always has its mixer. The headless simulation's output
 //! ([`Output::GameClock`]) is a null device on the game's clock instead: it mixes only when the simulation
 //! advances it ([`advance_game_clock`]), 48,000 frames per game second, so when a sound ends, and so whether a
-//! channel is free, follows the game and not the machine's speed.
+//! channel is free, follows the game and not the machine's speed. Nobody hears that mix, so its callback only moves
+//! the channels on (`Mixer::advance`) and leaves the buffer alone.
 //!
 //! The decoder keeps miniaudio's sample conversions (dr_wav's: 8-bit `x * (2 / 255) - 1`, 16-bit `x / 32768`, 24-bit
 //! and 32-bit through double), so a WAV file's samples, and so the effects' mix, are bit for bit what they were.
@@ -246,7 +247,7 @@ fn run_null<F: FnMut(&mut [f32])>(mut mix: F, stop: &mpsc::Receiver<()>) {
 
 /// Opens the output: for [`Output::Device`] the named device (or the default) through cpal, else the null device;
 /// for [`Output::GameClock`] the null device on the game's clock. The device's rate; `mix` fills interleaved stereo
-/// frames (on the device's thread, or in [`advance_game_clock`]) until [`close`].
+/// frames (on the device's thread, or in [`advance_game_clock`], which drops them) until [`close`].
 pub fn open<F: FnMut(&mut [f32]) + Send + 'static>(name: &str, output: Output, mix: F) -> u32 {
     close();
     if output == Output::GameClock {

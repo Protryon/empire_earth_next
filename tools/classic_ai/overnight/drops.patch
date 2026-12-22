@@ -1,0 +1,18 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -334,6 +334,14 @@
+             local res = R.unit(target)
+             local c = res ~= nil and R.class_of(res.type) or nil
++            local busy = view.epoch >= 2 and res ~= nil and (kind == 'gold' or kind == 'iron' or kind == 'stone')
++                and R.gatherers(target) >= 4 and r > 4 and not R.enemy_near(res.x, res.y)
++                and not R.danger_at(memory, res.x, res.y)
++            local distance = busy and math.max(4, r - 3) or r
+             if res ~= nil and c.family ~= 0x11 and res.type ~= C.farm and res.type ~= C.robotic_farm
+-                    and not R.drop_near(res.x, res.y, r, kind == 'food') then
++                    and not R.drop_near(res.x, res.y, distance, kind == 'food') then
++                local r = distance
++                if busy then
++                    print(string.format('classic_lua trial.drops resource=%s r=%d', kind, r))
++                end
+                 local ok = true
+                 if kind == 'wood' then

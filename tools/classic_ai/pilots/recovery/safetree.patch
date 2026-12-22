@@ -1,0 +1,45 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -889,13 +889,37 @@
+     if tx == nil then
+         return nil
+     end
++    -- If the militia would recall the crew on arrival, try another
++    -- tree in the same search. Keep the first choice as a fallback.
++    local zones = view.epoch >= 2 and not memory.t.deathmatch and memory.rm and memory.rm.danger
++    local first, exposed
++    if zones and #zones > 0 then
++        exposed = M.memo("tree_zones", function() return {} end)
++    end
+     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
+         local u = M.unit(id)
+-        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u) then
+-            return u
+-        end
+-    end
+-    return nil
++        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y))
++                and not M.tower_risk(memory, unit, u, first ~= nil) then
++            if not exposed then return u end
++            if exposed[id] == nil then
++                exposed[id] = false
++                for _, z in ipairs(zones) do
++                    if d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or 64) then
++                        exposed[id] = true
++                        break
++                    end
++                end
++            end
++            if not exposed[id] then
++                if first then
++                    print(string.format("classic_lua recall.tree first=%d next=%d count=%d", first.id, id, count))
++                end
++                return u
++            end
++            first = first or u
++        end
++    end
++    return first
+ end
+
+ -- the own docks

@@ -73,8 +73,8 @@ at a time):
 |---|---|
 | the single-instance mutex `MadDocSoftwarePresentsEmpireEarthExpansion` | `EE_TEST_INSTANCE=s<K>` (`lan_game.py`: `s<K>-host`, `s<K>-joiner`) |
 | the TCP protocol's ports 33334/33335 (bound by the local server in single player too) | + 16 (K + 1) (`EE_TEST_PORT_OFFSET` -> `gPlatSimPortOffset`) |
-| the WON lobby's LAN broadcast port 8585 (bound with address reuse: every lobby on it sees every LAN game) and lobby port 8888 (the host's listen socket) | + 16 (K + 1) (`LobbyTestPortOffset`), so a slot's LAN list shows only its own games; the default game name is `lantest<K>`, checked at the join |
-| the stage (exe, data links, `config.yaml`, `Logs/`, `_wonlobbypersistent.dat`) | `build/fixture_game/stage-s<K>` |
+| the LAN discovery port 8585 (bound with address reuse: every game on it sees every LAN game) and the host's pocket lobby port 8888 | + 16 (K + 1) (`lan_port`; WON's `LobbyTestPortOffset`), so a slot's LAN list shows only its own games; the default game name is `lantest<K>` |
+| the stage (exe, data links, `config.yaml`, `Logs/`) | `build/fixture_game/stage-s<K>` |
 | the evidence directories (named by the start second) | `build/fixture_game/<time>-s<K>`, `build/lan_game/<time>-s<K>` |
 | legacy `game_session.py` | `--instance K+1` (its stage `windowed_f_<K+1>`, the debugger's mutex bypass and port offset, the same 16 (K + 1)) |
 
@@ -115,8 +115,7 @@ python -I tools/harness/game_session.py --exercise ai-game --ai-players 2 --map-
 The tour and random-game exercises check the rendering of the gameplay frame and (from `--play-seconds 10`) of
 the play frame: the game view must be lit and varied, the mini map must show terrain
 (`session_exercise.check_rendering`, thresholds in PORT_LEARNINGS.md "x87 range"; evidence `rendering.json`).
-`EE_GX_STATS=<n>` in the environment makes GX log a summary of the 3D draws every n scenes (debug strings in the
-session log).
+`EE_RENDER_STATS=<n>` in the environment makes the renderer log its draws every n frames (in the session log).
 
 **The human command log** (TEST ONLY; the game log, on in every normal game, config.yaml debug "Game Log"): one
 `EE-GAME <ms> p<n> order verb=<verb> units=<n> classes=<class>:<n>,... ids=<id>,... [target=<id>:<class>:p<owner>
@@ -174,6 +173,109 @@ directory) with the same ui-state.txt / test.command formats plus game telemetry
 menu|random-game|ai-game` reuses ai_game.py's lobby options and dismiss table, plays in real time (no time shim; the
 lobby's Very Fast speed), writes the game's settings to its own config.yaml (`EE_CONFIG`) and, on macOS, captures the
 game window (`macos_window.swift` + `screencapture -l`). See its docstring.
+
+## The LAN game gate (`lan_game.py`)
+
+Two game instances in one slot play a LAN game through the game's LAN page, which runs on the lobby protocol
+(docs/progress/lan-on-lobby-protocol-plan.md): the host's pocket lobby,
+the discovery browser, the Internet's staging room, and the launch over the LAN sockets (33334/33335 plus the slot's
+offset, no relay). Pass: `RESULT PASS lan-game`; evidence `build/lan_game/<time>[-s<K>]/`.
+
+```
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/lan_game.py --data TREE [--return-via-summary] [--chat-smoke] [--direct-join] [--password-join]
+```
+
+- The run: the host opens the LAN page (its Direct Connect tab and Add dialog, Options with the lobby's name
+  and port dialogs, Help), both set their LAN names, the host hosts, the joiner finds the game in the LAN
+  list (or, `--direct-join`, adds `127.0.0.1` on the Direct Connect tab and joins by it) and joins, the joiner
+  readies, the host starts, both play `--play-seconds` (physics advancing, the same players, multiplayer).
+  `--return-via-summary`: the joiner quits through the pause menu and the post-game summary and is back on the LAN
+  page, out of the game (its LAN session ended). `--chat-smoke`: a staging chat line each way.
+  `--password-join`: a wrong password first (the refusal's message box), then the right one.
+- The fixture's line, from the LAN page's lobby service (`lan_protocol_live::lannet_line`; parsed by
+  `parse_lannet`): `lannet protocol lobby page <0/1> ingame <0/1> hosting <0/1> found <n> direct <n> staging <n>
+  ready <n> chat <n> file <0/1> dialog <0/1> launched <n>`: the LAN page shown on the lobby protocol, in a LAN game,
+  hosting its pocket lobby, the games the discovery browser found, the saved Direct Connect entries, the humans in
+  the staging room and how many are ready, the staging chat lines, the room's saved game held, a dialog of the LAN
+  page's (the Direct Connect form, a refusal, the saved-game list) open, the launches handed to the game.
+  While staged, the line also gives the host or joiner's acknowledged launch settings as `map_size`,
+  `resources`, `unit_limit`, `epoch_end`, `variant` (one-based) and `wonders`.
+- The lobby's page and its own dialogs (the LAN name and port dialogs): the `lobby shown <0/1> screen <n>
+  lan <0/1> login <0/1> modal <0/1>` and `lobbyview subview <page> dialog <kind>` lines. The screens' keys are the LAN
+  screen's (`lan_*`), the dialogs' (`lobby_dc_*`, `lobby_error_back`, `lobby_file_*`) and the staging screen's (`ws_*`).
+- `--lobby-only` (with `--password-join`, optionally `--launch-holds`): the run stops after the lobby's and the
+  staging room's captures (with `--launch-holds`: the loading screens and the pause menu of a launched game held at
+  one tick) for `iced_compare.py --exercise won` (the exercise keeps its name: the frozen references are filed
+  under it). The comparison includes `--login-captures`. A loopback fixture first leaves the Internet page offline
+  and then answers `GET /v1/info` on Retry so the host can open Login and Create Account. No account is submitted.
+  The joiner still starts offline. The regular LAN exercise runs without this fixture.
+  For `--launch-holds` the host chooses the original Small map, Tournament Low resources, 500 total units,
+  Space Age, Standard variant and three wonders through the staging controls. The host opens each dropdown,
+  clicks the row and waits for the lobby service to acknowledge that value. Both ends must observe the
+  requested settings before capture.
+
+## The Internet game gate (`internet_game.py`)
+
+The lobby service's gate (docs/progress/lobby-protocol-plan.md, "Gates"). Linux, macOS and Windows; needs Docker
+(the PostgreSQL of `tools/lobby_test_db.sh`, started if needed and left running) and cargo.
+
+```
+python -I tools/harness/internet_game.py                 # server + bots + relay (no game): runs now
+python -I tools/harness/slot.py run --owner <branch> -- python -I tools/harness/internet_game.py --with-game --data TREE
+python -I tools/lobby_server.py [--slot K]               # just the throwaway service, until Ctrl+C
+build/rust/debug/ee-lobby-bot --help                     # the bot (also against a deployed server)
+```
+
+- **`tools/lobby_server.py`** (`LobbyServer`, a context manager): a fresh database in the test container (dropped at
+  the end), `ee-lobby-server` on `127.0.0.1:37080 + 16 (K + 1)` in slot K (37080 unslotted) with `EE_LOBBY_*`
+  (public URL `http://127.0.0.1:<port>/`, files and `lobby-server.log` in the evidence folder), ready when
+  `/healthz` answers. The binaries are built into `CARGO_TARGET_DIR`, else `build/rust` (`--no-build` skips it).
+- **`ee-lobby-bot`** (`crates/ee_lobby_bot`, only `ee_lobby_client`): a headless player scripted by flags
+  (`--sign-up`, `--room`, `--say`, `--expect-chat`, `--host`/`--join`, `--ready`, `--launch`, `--relay`); one
+  `BOT <step> ok ...` / `BOT <step> fail <why>` line per step, exit 0 when all passed.
+- **The stages**, a `STAGE <name> PASS|FAIL` line each, then `RESULT PASS internet-game` or
+  `RESULT FAIL internet-game <stage>`; evidence `build/internet_game/<time>[-s<K>]/` (`summary.json`, the bots'
+  logs, the server's log):
+  - now: `server`, then two bots: `signup`, `chat` (a room, both lines delivered), `host-join`, `ready`, `launch`
+    (both receive their relay ticket), `relay` (the host sends `--relay-bytes` on the game and transfer streams, the
+    joiner echoes, every byte checked);
+  - `--with-game` (off by default): `game-signin`, `game-chat`, `game-host`, `game-join`, `game-launch`, `game-play`
+    (two ends as `lan_game.py`'s, `config.yaml` `lobby.server` = the local service and
+    `lobby.allow_insecure_loopback: true`, 60 s of play, physics advancing on both). They pass (2026-12-16,
+    Linux under `xvfb-run`): the session is made from the service's staging room and runs over the relay. Then
+    (unless `--no-return`) `game-return` (the joiner, then the host, leave through the pause menu and the post-game
+    summary: both back in the lobby, signed in, in the room, out of staging, `away 0`) and `game-again` (a second
+    game hosted, joined, launched, `--again-seconds` of play). `game-launch` fails when a player starts as an observer
+    (dropped at the start).
+  - `--share-file saved` (with `--with-game`, not with `--no-return`; the default run is unchanged): `game-save`
+    (the host saves the first game from the pause menu as `GateShare`), then in `game-again` before its launch
+    `game-file`: the host picks it in the staging room (Game Type -> Saved Game, its row, Load), both ends then hold
+    it (`file 1`) and the server counts both (`files 2`) with nobody ready across the change; the saved file is
+    deleted before the launch, which writes it again from the lobby's bytes (checked), and the second game plays on
+    from the save (its PTs start past the first game's). The joiner runs from its own stage
+    (`build/fixture_game/<stage>-joiner`, `fixture_game.second_stage`): every player writes a multiplayer save, and
+    two in one folder collide ("Error Creating File"). Its copy is deleted before the share, and after the launch
+    it must equal the host's file. It passes (2026-12-17, Linux under `xvfb-run`). A retail
+    scenario cannot be the shared file here: every Art of Conquest scenario has one player for people (the start
+    refuses the room's two, `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY`).
+
+**What the game stages need from the game's fixture** (`crates/ee_game/src/fixture/`, written as the screens are
+wired; `internet_game.py` already drives these names):
+- a snapshot line `lobbynet signedin <0/1> room <0/1> chat <lines> games <n> staging <players> ready <n>
+  launched <n> away <n> file <0/1> files <n>` from the lobby client's model (`parse_lobbynet`): signed in, in a
+  room, room chat lines received, games in the list, humans in this player's staging, of them ready, the launch
+  events received, the room's members the server shows in a game (staging or playing), whether this player holds
+  the staging room's file, and the room's people the server counts as holding it;
+- `iclick`/`itype` on these iced keys (all on the lobby screens): `lobby_tab_internet`, `lobby_login_username`,
+  `lobby_login_password`, `lobby_login_submit`, `lobby_chat_input`, `lobby_chat_send`, `lobby_tab_game`,
+  `lobby_game_refresh`, `lobby_game_host`, the create-game dialog's `lobby_create_name` / `lobby_create_ok`, a game list row `lobby_game_<i>`,
+  `lobby_game_join`, the joiner's `ws_ready` (the host has none: the server waits only for the others) and the
+  host's `ws_launch`; for `--share-file`: `ws_game_mode` (Game Type), the file list's `lobby_file_row_<i>` and
+  `lobby_file_load`, and in the game the HUD's `hud_options`, the pause menu's `save_game`, the save screen's
+  `save_name` and `save`;
+- after the sign-in, the client joins a room by itself (the default room) so `room` becomes 1, as the original's
+  lobby did;
+- the telemetry the LAN gate reads (`comm ... multiplayer 1`, PTs) once the game runs over the relay.
 
 ## Status
 

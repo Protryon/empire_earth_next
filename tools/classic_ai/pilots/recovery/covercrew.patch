@@ -1,0 +1,71 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3909,6 +3909,14 @@
+             local h = a.hits[e.unit]
+             if h ~= nil then
+                 a.hits[e.unit] = nil
++                -- Repair dispatch uses the last known hit location. A hit alone
++                -- or an old injury is not evidence of a lethal approach.
++                if e.killer and view.time - h.t <= 10000 and view.epoch >= 2 and not memory.t.deathmatch then
++                    local losses = a.crew_losses or {}
++                    if #losses >= 24 then table.remove(losses, 1) end
++                    losses[#losses + 1] = {x = h.x, y = h.y, t = view.time}
++                    a.crew_losses = losses
++                end
+                 local key = (h.x // REGION) * 1000 + h.y // REGION
+                 a.deaths[key] = (a.deaths[key] or 0) + 1
+                 if a.deaths[key] > CITIZEN_DEATHS then
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -376,6 +376,23 @@
+ end
+
+ -- ---------------------------------------------------------------------------------------------------------------
++-- Distant buildings can pull a fresh citizen from town every 31 seconds.
++-- After a nearby death, use only workers already in the area for two
++-- minutes. The existing crew and the regular construction pass keep working.
++local function uncovered_site(view, memory, b, tx, ty)
++    local losses = memory.army and memory.army.crew_losses
++    if not losses or not tx then return false end
++    if R.d2(tx, ty, b.x, b.y) <= 24 * 24 then return false end
++    for i = #losses, 1, -1 do
++        local h = losses[i]
++        if view.time - h.t > 120000 then break end
++        if R.d2(h.x, h.y, b.x, b.y) <= 6 * 6 then
++            return #ai.units{category = "soldier", near = {b.x, b.y, 10}} == 0
++        end
++    end
++    return false
++end
++
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
+ local function repair_buildings(view, memory)
+@@ -383,7 +400,7 @@
+     for _, id in ipairs(ai.units{category = "building"}) do
+         local u = R.unit(id)
+         if u ~= nil and u.hp_max ~= nil and u.hp_max > 0 and u.hp * 10 < u.hp_max * 8 and u.type ~= C.farm
+-            and u.type ~= C.robotic_farm and not u.pending and (u.built or true) then
++            and u.type ~= C.robotic_farm and not u.pending then
+             damaged[#damaged + 1] = u
+         end
+     end
+@@ -397,14 +414,17 @@
+             workers[#workers + 1] = u
+         end
+     end
++    local tx, ty = R.town(view)
+     for _, b in ipairs(damaged) do
+         if #workers == 0 then
+             break
+         end
++        local local_only = uncovered_site(view, memory, b, tx, ty)
+         local best, bd, bk
+         for k, w in ipairs(workers) do
+             local dd = R.d2(w.x, w.y, b.x, b.y)
+-            if (bd == nil or dd < bd) and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
++            if (not local_only or dd <= 12 * 12) and (bd == nil or dd < bd)
++                and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
+                 best, bd, bk = w, dd, k
+             end
+         end

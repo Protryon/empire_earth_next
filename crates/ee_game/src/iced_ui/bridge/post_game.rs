@@ -5,10 +5,10 @@ use super::super::actions::PostGameAction;
 
 /// One post-game action (the UI's lock held).
 #[cfg(not(test))]
-pub(super) fn run_post_game_action(action: PostGameAction) {
+pub(super) fn run_post_game_action(action: PostGameAction, sim_world: &mut ee_sim::World) {
     match action {
         PostGameAction::Event(event) => {
-            crate::screens::post_game_ffi::dispatch(event);
+            crate::menu::post_game_ffi::dispatch(event, sim_world);
         }
     }
 }

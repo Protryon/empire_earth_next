@@ -1,7 +1,6 @@
 //! Unit tests for `EeGeRasterizer` (`rastobj.rs`).
 
-use std::cell::RefCell;
-use std::ffi::c_void;
+use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
 use super::*;
@@ -9,151 +8,157 @@ use super::*;
 /// The statics are process-wide: the tests that touch them take this lock.
 static STATICS: Mutex<()> = Mutex::new(());
 
-thread_local! {
-    static LOG: RefCell<Vec<(EeGeRastOp, isize, isize)>> = const { RefCell::new(Vec::new()) };
+/// A call the rasterizer made on its host.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Call {
+    Activate,
+    SurfaceRelease,
 }
 
-unsafe fn log_host(_owner: *mut c_void, op: EeGeRastOp, _obj: *mut c_void, a: isize, b: isize) -> isize {
-    LOG.with(|l| l.borrow_mut().push((op, a, b)));
-    match op {
-        EeGeRastOp::NameNew => 0x300,
-        _ => 0,
+thread_local! {
+    static LOG: RefCell<Vec<Call>> = const { RefCell::new(Vec::new()) };
+    /// The plug-in's activation status.
+    static ACTIVATION: Cell<isize> = const { Cell::new(0) };
+    /// The screen the fake plug-in's activation finds valid.
+    static ACTIVATED_SCREEN: ScreenShell = crate::ge::cppobj::testing::screen();
+}
+
+/// A host that records each call.
+struct Log;
+
+static LOG_HOST: Log = Log;
+
+fn log(call: Call) {
+    LOG.with(|l| l.borrow_mut().push(call));
+}
+
+impl RasterizerHost for Log {
+    fn activate(&self, _gx: &mut dyn crate::dx7::api::Gx, _owner: usize) -> (isize, Vec<EeGeRastScreen>) {
+        log(Call::Activate);
+        (ACTIVATION.with(Cell::get), vec![EeGeRastScreen::new(ACTIVATED_SCREEN.with(|s| *s))])
+    }
+    fn surface_release(&self, _gx: &mut dyn crate::dx7::api::Gx, _surface: SurfaceShell) {
+        log(Call::SurfaceRelease);
     }
 }
 
-fn ops() -> Vec<(EeGeRastOp, isize, isize)> {
+fn calls() -> Vec<Call> {
     LOG.with(|l| std::mem::take(&mut *l.borrow_mut()))
 }
 
+fn rasterizer(owner: usize) -> Box<EeGeRasterizer> {
+    EeGeRasterizer::new(&LOG_HOST, owner, "name")
+}
+
 #[test]
-fn rasterizer_releases_drawing_lock_before_its_name() {
+fn a_rasterizer_starts_inactive_with_its_name() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: the mock host answers every operation
-    unsafe {
-        let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
-        let made: Vec<EeGeRastOp> = ops().into_iter().map(|o| o.0).collect();
-        use EeGeRastOp::*;
-        assert_eq!(made, [NameNew, LockCreate, Verify]);
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::Culling), 2);
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenId), 1);
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::IsActivated), 0);
-        assert_eq!((*p).ambient_color, WHITE);
-        crate::ge::rastobj::EeGeRasterizer::destroy(p);
-        let gone: Vec<EeGeRastOp> = ops().into_iter().map(|o| o.0).collect();
-        assert_eq!(gone, [LockDestroy, NameDelete]);
-    }
+    calls();
+    let r = rasterizer(0x10);
+    assert_eq!((r.screen_id(), r.is_activated()), (1, false));
+    assert_eq!(r.name(), "name");
+    drop(r);
+    assert_eq!(calls(), []);
 }
 
 #[test]
 fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: the mock host answers every operation
-    unsafe {
-        let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
-        (*p).add_screen(0x40 as *mut c_void);
-        let first = std::ptr::from_ref((*p).screen(0));
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenCount), 1);
-        for _ in 0..16 {
-            (*p).add_screen(0x41 as *mut c_void);
-        }
-        assert_eq!(std::ptr::from_ref((*p).screen(0)), first);
-        (*p).screen_mut(1).set_state(EeGeRastState::WaitForVSync, 0);
-        assert!(!(*p).screen(1).wait_for_vsync);
-        let s = (*p).screen_mut(0);
-        assert_eq!(s.screen as usize, 0x40);
-        assert!(s.wait_for_vsync && !s.is_screen_activated && !s.has_texture);
-        assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (1.0, 0.0, 1.0, 1.0));
-        assert_eq!(s.viewport, GeViewport::default());
-        s.primary_surface = 0x51 as *mut c_void;
-        s.texture = 0x52 as *mut c_void;
-        ops();
-        crate::ge::rastobj::EeGeRasterizer::deactivate(p);
-        let released: Vec<(EeGeRastOp, isize, isize)> = ops();
-        assert_eq!(released.len(), 2);
-        assert_eq!(released[0].0, EeGeRastOp::SurfaceDereference);
-        assert_eq!(released[1].0, EeGeRastOp::TextureDereference);
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::ScreenCount), 0);
-        crate::ge::rastobj::EeGeRasterizer::destroy(p);
+    let mut r = rasterizer(0x10);
+    let screen = crate::ge::cppobj::testing::screen();
+    r.screens.push(Box::new(EeGeRastScreen::new(screen)));
+    let first = std::ptr::from_ref(r.screen(0));
+    assert_eq!(r.screen_count(), 1);
+    for _ in 0..16 {
+        r.screens.push(Box::new(EeGeRastScreen::new(crate::ge::cppobj::testing::screen())));
     }
-}
-
-#[test]
-fn the_setters_record_each_state_and_the_fog_range_its_scale() {
-    let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    // SAFETY: the mock host answers every operation
-    unsafe {
-        let p = ee_ge_rast_new(log_host, 0x10 as *mut c_void, 0x20 as *const c_void);
-        (*p).add_screen(0x40 as *mut c_void);
-        (*p).screen_mut(0).set_state(EeGeRastState::ZCompare, 7);
-        (*p).screen_mut(0).set_state(EeGeRastState::FogDensity, 0.25f32.to_bits() as isize);
-        (*p).screen_mut(0).set_state(EeGeRastState::WaitForVSync, 0);
-        (*p).screen_mut(0).set_blending(5, 6);
-        (*p).screen_mut(0).set_fog_range(2.0, 6.0);
-        let s = (*p).screen(0);
-        assert_eq!((s.z_compare, s.blend_source, s.blend_destination), (7, 5, 6));
-        assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (0.25, 2.0, 6.0, 0.25));
-        assert!(!s.wait_for_vsync);
-        (*p).set_ambient(Some(EeGeRastColor { red: 1.0, green: 0.5, blue: 0.25 }), 0.0);
-        (*p).set_ambient(None, 2.0);
-        assert_eq!((*p).computed_ambient_color, EeGeRastColor { red: 2.0, green: 1.0, blue: 0.5 });
-        (*p).set_ambient(Some(EeGeRastColor { red: 0.5, green: 0.5, blue: 0.5 }), 0.0);
-        assert_eq!((*p).computed_ambient_color, EeGeRastColor { red: 1.0, green: 1.0, blue: 1.0 });
-        crate::ge::rastobj::EeGeRasterizer::destroy(p);
-    }
+    assert_eq!(std::ptr::from_ref(r.screen(0)), first);
+    let s = r.screen_mut(0);
+    assert_eq!(s.screen, screen);
+    assert!(s.wait_for_vsync && !s.is_screen_activated);
+    assert_eq!(s.viewport, GeViewport::default());
+    s.primary_surface = Some(crate::ge::cppobj::testing::surface());
+    calls();
+    r.deactivate(&mut crate::ge::cppobj::outer_gx());
+    assert_eq!(calls(), [Call::SurfaceRelease]);
+    assert_eq!(r.screen_count(), 0);
 }
 
 #[test]
 fn a_failed_activation_clears_the_active_rasterizer() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    unsafe fn failing(_o: *mut c_void, op: EeGeRastOp, _x: *mut c_void, _a: isize, _b: isize) -> isize {
-        if op == EeGeRastOp::ActivateRasterizer {
-            9
-        } else {
-            0
-        }
-    }
-    // SAFETY: the host answers every operation
-    unsafe {
-        let p = ee_ge_rast_new(failing, 0x10 as *mut c_void, 0x20 as *const c_void);
-        ee_ge_rast_set_active(0x99 as *mut c_void);
-        assert_eq!(crate::ge::rastobj::EeGeRasterizer::activate(p), 9);
-        assert!(ee_ge_rast_active().is_null());
-        assert_eq!(ee_ge_rast_get(p, EeGeRastVal::IsActivated), 0);
-        let q = ee_ge_rast_new(log_host, 0x11 as *mut c_void, 0x20 as *const c_void);
-        assert_eq!(crate::ge::rastobj::EeGeRasterizer::activate(q), 0);
-        assert_eq!(ee_ge_rast_active() as usize, 0x11);
-        crate::ge::rastobj::EeGeRasterizer::deactivate(q);
-        assert!(ee_ge_rast_active().is_null());
-        crate::ge::rastobj::EeGeRasterizer::destroy(p);
-        crate::ge::rastobj::EeGeRasterizer::destroy(q);
-        ops();
-    }
+    let mut p = rasterizer(0x10);
+    let mut q = rasterizer(0x11);
+    set_active(RasterizerId::from_address(0x99));
+    ACTIVATION.with(|a| a.set(9));
+    assert_eq!(p.activate(&mut crate::ge::cppobj::outer_gx()), 9);
+    assert_eq!(active(), None);
+    assert!(!p.is_activated());
+    ACTIVATION.with(|a| a.set(0));
+    assert_eq!(q.activate(&mut crate::ge::cppobj::outer_gx()), 0);
+    assert_eq!(active().map(RasterizerId::address), Some(0x11));
+    // the screens the plug-in found valid are the rasterizer's
+    assert_eq!((q.screen_count(), q.screen(0).screen), (1, ACTIVATED_SCREEN.with(|s| *s)));
+    q.deactivate(&mut crate::ge::cppobj::outer_gx());
+    assert_eq!(active(), None);
+    drop((p, q));
+    calls();
 }
 
 #[test]
 fn the_rasterizer_list_appends_answers_and_clears() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    ee_ge_rast_list(0, std::ptr::null_mut(), 0);
-    ee_ge_rast_list(1, 0x10 as *mut c_void, 0);
-    ee_ge_rast_list(1, 0x20 as *mut c_void, 0);
-    assert_eq!(ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize, 2);
-    assert_eq!(ee_ge_rast_list(3, std::ptr::null_mut(), 1) as usize, 0x20);
-    assert!(ee_ge_rast_list(3, std::ptr::null_mut(), 2).is_null());
-    ee_ge_rast_list(0, std::ptr::null_mut(), 0);
-    assert_eq!(ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize, 0);
+    list::clear();
+    let id = |address| RasterizerId::from_address(address).unwrap();
+    list::add(id(0x10));
+    list::add(id(0x20));
+    assert_eq!(list::count(), 2);
+    assert_eq!(list::get(1), Some(id(0x20)));
+    assert_eq!(list::get(2), None);
+    list::clear();
+    assert_eq!(list::count(), 0);
 }
 
 #[test]
-fn the_pixel_size_of_a_sphere_scales_by_the_half_width_and_a_negative_width_is_the_whole_view() {
-    let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    let v = GeViewport { perspective_scale: 2.0, orthographic_scale: 0.5, half_width: 100.0, ..GeViewport::default() };
-    let camera = Ge3DPoint { x: 0.0, y: 10.0, z: 0.0 };
-    // perspective: (x+r)*2/10 - (x-r)*2/10 = 0.4 r
-    assert_eq!(pixel_width(&v, camera, 5.0, false), 0.4 * 5.0 * 100.0);
-    // a camera point at y 0 has no width
-    assert_eq!(pixel_width(&v, Ge3DPoint { y: 0.0, ..camera }, 5.0, false), 0.0);
-    // orthographic: 2r * 0.5
-    assert_eq!(pixel_width(&v, camera, 5.0, true), 5.0 * 100.0);
-    // a negative radius gives a negative width: the whole view
-    assert_eq!(pixel_width(&v, camera, -5.0, true), 200.0);
+fn publish_once_and_borrow_the_plugin_during_base_activation() {
+    static RECORD: RasterizerRecord = RasterizerRecord::empty();
+    assert!(!RECORD.initialized());
+    RECORD.initialize(|| (rasterizer(1), Box::new(2)));
+    RECORD.initialize(|| panic!("must not replace a published rasterizer"));
+    assert!(RECORD.initialized());
+    RECORD.with_base(|base| {
+        base.set_screen_id(3);
+        RECORD.with_dx7(|dx7| *dx7 += base.screen_id());
+    });
+    RECORD.with_pair(|base, dx7| assert_eq!((base.screen_id(), *dx7), (3, 5)));
+}
+
+#[test]
+fn conflicting_reentry_panics_without_waiting_and_unwinds_both_borrows() {
+    static RECORD: RasterizerRecord = RasterizerRecord::empty();
+    RECORD.initialize(|| (rasterizer(1), Box::new(2)));
+    let result = std::panic::catch_unwind(|| {
+        RECORD.with_dx7(|_| RECORD.with_pair(|_, _| ()));
+    });
+    assert!(result.is_err());
+    RECORD.with_pair(|base, dx7| assert_eq!((base.screen_id(), *dx7), (1, 2)));
+}
+
+#[test]
+fn the_record_serializes_base_and_plugin_access_across_threads() {
+    static RECORD: RasterizerRecord = RasterizerRecord::empty();
+    RECORD.initialize(|| (rasterizer(1), Box::new(2)));
+    std::thread::scope(|scope| {
+        RECORD.with_base(|base| {
+            scope
+                .spawn(|| {
+                    assert!(RECORD.parts.get().unwrap().try_lock().is_none());
+                })
+                .join()
+                .unwrap();
+            base.set_screen_id(6);
+        });
+        scope.spawn(|| RECORD.with_pair(|base, dx7| *dx7 = base.screen_id()));
+    });
+    assert_eq!(RECORD.with_dx7(|dx7| *dx7), 6);
 }

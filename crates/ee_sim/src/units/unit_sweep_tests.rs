@@ -54,9 +54,7 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     use crate::world::{unit::Unit, unit_class::UnitClass, unit_class_upgrade::UnitClassUpgrade};
     let mut world = crate::World::new();
     let class_id = ClassId::new(4);
-    let class = UnitClass::new();
-    let handle = class.as_handle();
-    world.unit_classes_mut().insert(class_id, class);
+    let handle = world.unit_classes_mut().insert(class_id, UnitClass::new());
     let mut armed = UnitClassUpgrade::new(Some(class_id));
     armed.fields.mAttack = 10.0;
     let stats = world.register_upgrade(armed);
@@ -84,7 +82,8 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
     assert_eq!(produced_unit(&world, p, handle, 12), None);
     let mut classes = 5..9;
     let mut failed = 0;
-    let request = Production { class: handle, index: 3, domains: 1, from: head, before: 10 };
+    let request =
+        Production { class: handle, index: 3, domains: 1, producer: Producer { unit: head, class: None }, before: 10 };
     let next = next_production(&world, p, head, &[0; 5], &mut classes, Some(request), &mut failed);
     assert!(matches!(next, Some(ProductionStep::Order { unit, attack: true, .. }) if unit == tail));
     assert_eq!((classes.start, failed), (5, 0)); // order runs before scanning another class
@@ -93,70 +92,20 @@ fn production_uses_list_order_and_rechecks_the_current_arena() {
 }
 
 #[test]
-fn completion_runs_after_placement_and_before_grounding() {
-    use crate::units::rec;
-
-    struct Placement {
-        unit: u64,
-        placed: bool,
-    }
-    impl PlacementHost for Placement {
-        fn create_unit(&mut self, class: u64, player: u64, tile: (i64, i64)) -> u64 {
-            assert_eq!((class, player, tile), (1, 2, (3, 4)));
-            self.unit
-        }
-        fn add_pending(&mut self, player: u64) {
-            assert_eq!(player, 2);
-        }
-        fn flush_placements(&mut self) {
-            rec::with_unit_mut(self.unit, |u| {
-                u.rts.mTileNode = crate::ids::TileNodeHandle::from_u64(u64::from(self.placed));
-            })
-            .unwrap();
-        }
-        fn place_on_ground(&mut self, unit: u64) {
-            assert_eq!(unit, self.unit);
-            assert_eq!(rec::with_unit(unit, |u| u.rts.mUnitID), Some(if self.placed { 8 } else { 7 }));
-        }
-    }
-    let t = crate::world::WorldRead::begin();
-    let (id, unit) = rec::with_units_mut(|units| {
-        let mut u = Box::new(crate::world::unit::Unit::new(true));
-        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-        u.rts.mUnitID = 7;
-        let (id, handle) = units.insert(u, false);
-        units.get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-        (id, handle)
-    });
-    let mut host = Placement { unit, placed: false };
-    let mut finish = |complex| {
-        assert_eq!(complex, unit);
-        rec::with_unit_mut(complex, |u| {
-            assert!(u.rts.mTileNode.is_some());
-            u.rts.mUnitID += 1;
-        })
-        .unwrap();
-    };
-    assert_eq!(create(&mut host, &t, 1, 2, (3, 4), &mut finish), 7);
-    host.placed = true;
-    assert_eq!(create(&mut host, &t, 1, 2, (3, 4), &mut finish), 8);
-    rec::with_units_mut(|units| units.remove(id)).unwrap();
-}
-
-#[test]
 fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     use crate::ids::{ClassId, SavedUnitId, TileNodeHandle};
-    use crate::world::{unit::Unit, unit_class::UnitClass, unit_class_fields::PhysicsModelHandle};
+    use crate::world::{unit::Unit, unit_class::UnitClass};
     let mut world = crate::World::new();
     for index in [2, 4] {
         let mut class = UnitClass::new();
         class.fields.mAirTrafficType = 1;
         class.fields.mCategory = 3;
-        class.links.mPhysicsModel = PhysicsModelHandle::from_ptr(crate::units::pm::ee_units_pm_model(1).cast());
+        class.links.mPhysicsModel = Some(crate::units::pm::Kind::Airplane);
         world.unit_classes_mut().insert(ClassId::new(index), class);
     }
     let mut airport = Box::new(Unit::new(true));
     airport.unit.mHitPoints = 1;
+    airport.unit.mUnitClass = Some(ClassId::new(2));
     airport.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
     airport.rts.mUnitID = 42;
     let (id, handle) = world.units_mut().insert(airport, false);
@@ -179,7 +128,8 @@ fn production_resumes_after_callbacks_and_rechecks_the_producer() {
     else {
         panic!("expected the first producer request")
     };
-    assert_eq!((plan.from, plan.index, plan.before), (handle, 2, 42));
+    assert_eq!(plan.producer.class, Some(plan.class));
+    assert_eq!((plan.producer.unit, plan.index, plan.before), (handle, 2, 42));
     assert_eq!(failed, 0);
     world.units_mut().get_mut(id).unwrap().unit.mHitPoints = 0;
     assert_eq!(super::anchor(&world, player), 0);

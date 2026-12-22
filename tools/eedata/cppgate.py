@@ -1,11 +1,12 @@
 """The gate of the Rust text compiler (eedata.py cppgate): build ee_data's gate tool (crates/ee_data/src/gate.rs, bin
-ee_data_gate: the compiler, rules loader and content dump the game calls; until the C++ was deleted, a C++ program
-through the game's C++ seam, EEDataText.h and EERules.h) and run it over every table:
-the text must compile to the bytes the Python importer (an independent implementation) makes of it, and the edited
-texts of parity.py must give the same bytes or an error in both. The content dumps, the parity and rules cases that
-compile and a float sweep are also compared with the digests recorded from the C++ compiler before it was deleted
-(cppgate/golden_cpp.json, kept only as digests: no game data): those apply while the data is the one they were
-recorded from. The exported text goes to a temporary folder outside the repository and is deleted afterwards.
+ee_data_gate: the compiler, rules loader and content dump the game calls) and run it over data/db (--text names another
+folder): every table must compile to the bytes the Python compiler (tables.py, an independent implementation) makes of
+it, the whole tree must load as the game loads it, rules included, and the edited texts of parity.py must give the same
+bytes or an error in both.
+
+Two results have no Python side and are compared with recorded ones (cppgate/golden.json): which edited rules documents
+of rules_parity.py are accepted, and a sweep of number strings (a digest; it does not depend on the tables). Only the
+verdict on a rules document is recorded, not what it loads as, so tuning data/db does not make the record stale.
 
 Error messages are not compared (docs/MODERNIZATION_PLAN.md A6): the game reads YAML and CSV with crates
 (serde-saphyr, csv) whose messages are their own; a refused text must only be refused by both. The game's YAML is
@@ -19,12 +20,14 @@ import subprocess
 import sys
 import tempfile
 
+import check
+import rules
 import tables
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(ROOT / 'tools'))
-GOLDEN = HERE / 'cppgate' / 'golden_cpp.json'
+GOLDEN = HERE / 'cppgate' / 'golden.json'
 # parity cases in YAML the game reads and the Python subset refuses (an anchor)
 YAML_BEYOND_SUBSET = {'y_anchor'}
 
@@ -39,79 +42,36 @@ def cargo_build():
     return rust_build.TARGET_DIR / 'release' / tool
 
 
-def texts_digest(texts):
-    h = hashlib.sha256()
-    for k in sorted(texts):
-        h.update(k.encode())
-        h.update(b'\0')
-        h.update(texts[k])
-        h.update(b'\0')
-    return h.hexdigest()
-
-
 def sha(b):
     return hashlib.sha256(b).hexdigest()
 
 
-def run(a, spec, load_db):
+def run(a, spec):
     out = pathlib.Path(a.out or ROOT / 'build' / 'eedata-cppgate').resolve()
     out.mkdir(parents=True, exist_ok=True)
-    rust_tool = cargo_build()
-    exe = rust_tool   # (once a C++ program through the game's C++ seam; with no C++ left, the Rust gate tool)
-    db = load_db(a, spec)
+    text = pathlib.Path(a.text).resolve() if a.text else check.DB_TEXT
+    exe = cargo_build()
     golden = json.loads(GOLDEN.read_text())
+    texts = check.read_texts(text, spec)
+    c = tables.Content(texts, spec)
     status = 0
+    for n, e in rules.check_all(texts, c, spec):
+        print(f'rules {n}: {e}')
+        status = 1
     with tempfile.TemporaryDirectory(prefix='eedata-') as tmp:
         tmp = pathlib.Path(tmp)
-        text, want = tmp / 'text', tmp / 'want'
-        text.mkdir(parents=True)
-        want.mkdir(parents=True)
-        texts = tables.export_tree(db, spec)   # the tables and the rules documents
-        c = tables.Content(texts, spec)
-        import rules
-        for n, e in rules.check_all(texts, c, spec):
-            print(f'rules {n}: {e}')
-            status = 1
-        for n, t in texts.items():
-            (text / (n + tables.text_ext(spec, n))).write_bytes(t)
-            if n in spec['tables'] and not spec['tables'][n].get('text_only'):
-                (want / f'{n}.dat').write_bytes(c.build(n))
-        data_is_golden = texts_digest(texts) == golden['texts']
-        if not data_is_golden:
-            print('NOTE: the data differs from the one the C++ digests were recorded from: comparing with Python only')
-        print("--- text -> the game's seam (Rust compiler) -> the Python importer's .dat", flush=True)
+        want = tmp / 'want'
+        want.mkdir()
+        for n in tables.binary_tables(spec):
+            (want / f'{n}.dat').write_bytes(c.build(n))
+        print('--- every table: the game\'s compiler vs the Python one', flush=True)
         status |= subprocess.run([str(exe), str(text), str(want)]).returncode
-        status |= run_dump(exe, db, text, tmp, out, golden if data_is_golden else None)
-        status |= run_parity(exe, spec, texts, tmp / 'parity', text, golden if data_is_golden else None)
-        status |= run_rules_parity(exe, texts, tmp / 'rules', text, golden if data_is_golden else None)
-        status |= run_floats(rust_tool, tmp, out, golden if data_is_golden else None)
+        print('--- the whole tree through the game\'s loader, rules included', flush=True)
+        status |= subprocess.run([str(exe), '--dump-text', str(text), str(out / 'dump_text.json')]).returncode
+        status |= run_parity(exe, spec, texts, tmp / 'parity', text)
+        status |= run_rules_parity(exe, texts, tmp / 'rules', text, golden['rules'])
+        status |= run_floats(exe, tmp, out, golden['floats'])
     print('PASS' if status == 0 else 'FAIL')
-    return status
-
-
-def run_dump(exe, db, textdir, tmp, out, golden):
-    """G1: the content dump of the binary tables (with the rules' defaults) and of the text tables must be identical,
-    and equal the C++ compiler's dump where the digest applies."""
-    print('--- content dump: binary .dat vs text (ids resolved), through the game\'s code', flush=True)
-    dat = tmp / 'dat'
-    dat.mkdir()
-    import binfmt
-    import specgen
-    spec = specgen.load()
-    for n, b in db.items():   # dbrandommap without the group count only its retail file has (the text has none)
-        (dat / f'{n}.dat').write_bytes(binfmt.without_retail_header(n, b, spec))
-    a, b = out / 'dump_dat.json', out / 'dump_text.json'
-    if subprocess.run([str(exe), '--dump-dat', str(dat), str(a)]).returncode or \
-            subprocess.run([str(exe), '--dump-text', str(textdir), str(b)]).returncode:
-        return 1
-    da, db_ = a.read_bytes(), b.read_bytes()
-    same = da == db_
-    print(f'content dumps {"identical" if same else "DIFFER"} ({a.stat().st_size:,d} bytes)')
-    status = 0 if same else 1
-    if golden:
-        ok = sha(da) == golden['dump_dat'] and sha(db_) == golden['dump_text']
-        print(f'dumps vs the C++ compiler\'s digests: {"identical" if ok else "DIFFER"}')
-        status |= 0 if ok else 1
     return status
 
 
@@ -130,9 +90,8 @@ def outcomes(folder, names):
     return out
 
 
-def run_parity(exe, spec, texts, folder, textdir, golden):
-    """Edited texts: the compiled bytes must equal the Python importer's, or both reject the text (and match the C++
-    compiler's digests where they apply)."""
+def run_parity(exe, spec, texts, folder, textdir):
+    """Edited texts: the compiled bytes must equal the Python compiler's, or both reject the text."""
     import parity
     from binfmt import FormatError
     from textio import TextError
@@ -143,12 +102,12 @@ def run_parity(exe, spec, texts, folder, textdir, golden):
             want[name] = tables.Content(dict(texts, **{table: text}), spec).build('dbtechtree' if table == 'epochs' else table)
         except (TextError, FormatError) as e:
             want[name] = e
-    print('--- parity: edited texts, the game\'s seam vs the Python importer', flush=True)
+    print('--- parity: edited texts, the game\'s compiler vs the Python one', flush=True)
     ext = lambda t: '.yaml' if spec['tables'][t]['format'] == 'yaml' else '.csv'
     if run_batch(exe, '--batch', folder, cs, textdir, ext):
         return 1
     got = outcomes(folder, [c[0] for c in cs])
-    bad = errors = gbad = 0
+    bad = errors = 0
     show = lambda v: f'{len(v)} bytes' if isinstance(v, bytes) else f'error: {v[1]!r}'
     for name, table, _ in cs:
         w, g = want[name], got[name]
@@ -162,37 +121,24 @@ def run_parity(exe, spec, texts, folder, textdir, golden):
         if not ok:
             bad += 1
             print(f'  {name:22s} DIFFERS  Python {f"{len(w)} bytes" if isinstance(w, bytes) else "error: " + str(w)}  |  game {show(g)}')
-        if golden:   # the same bytes, or a refusal where the C++ compiler refused (its message is not compared)
-            d = golden['parity'][name]
-            if not (('B' + sha(g) == d or name in YAML_BEYOND_SUBSET) if isinstance(g, bytes) else d.startswith('E')):
-                gbad += 1
-                print(f'  {name:22s} DIFFERS from the C++ compiler\'s digest ({show(g)})')
     print(f'{len(cs) - bad}/{len(cs)} parity cases agree with Python ({errors} rejected by both, '
-          f'{len(cs) - bad - errors} accepted with identical bytes)'
-          + (f'; {len(cs) - gbad}/{len(cs)} agree with the C++ compiler\'s digests' if golden else ''))
-    return 1 if bad or gbad else 0
+          f'{len(cs) - bad - errors} accepted with identical bytes)')
+    return 1 if bad else 0
 
 
-def run_rules_parity(exe, texts, folder, textdir, golden):
-    """Edited rules documents: each gives a dump or a message; with the digests of the C++ compiler they must agree."""
+def run_rules_parity(exe, texts, folder, textdir, verdicts):
+    """Edited rules documents: the game must accept and refuse the ones it is recorded to (cppgate/golden.json)."""
     import rules_parity
-    docs = {n: t for n, t in texts.items() if n in ('combat', 'gameoptions', 'civbuilder', 'civpowers', 'aipersonalities', 'epochs', 'dbcivilization')}
+    docs = {n: texts[n] for n in [*rules.DOCS, 'epochs', 'dbcivilization']}
     cs = rules_parity.cases(docs)
-    print('--- rules parity: edited documents', flush=True)
+    print('--- rules: edited documents, accepted or refused as recorded', flush=True)
     if run_batch(exe, '--rules-batch', folder, cs, textdir, lambda t: '.yaml'):
         return 1
-    got = outcomes(folder, [c[0] for c in cs])
-    bad = 0
-    errors = sum(1 for v in got.values() if not isinstance(v, bytes))
-    if golden:
-        for name, _, _t in cs:
-            g, want = got[name], golden['rules'][name]
-            # a refusal must stay one; its message is not compared
-            digest = ('B' + sha(g)) if isinstance(g, bytes) else ('E' + sha(g[1]) if want.startswith('B') else want)
-            if digest != want:
-                bad += 1
-                print(f'  {name:22s} DIFFERS from the C++ compiler\'s digest ({g if not isinstance(g, bytes) else len(g)})')
-    print(f'{len(cs)} rules cases ({errors} rejected)' + (f'; {len(cs) - bad}/{len(cs)} agree with the C++ compiler\'s digests' if golden else ''))
+    got = {n: 'accept' if isinstance(v, bytes) else 'refuse' for n, v in outcomes(folder, [c[0] for c in cs]).items()}
+    bad = [n for n in sorted({*got, *verdicts}) if got.get(n) != verdicts.get(n)]
+    for n in bad:
+        print(f'  {n:22s} DIFFERS  recorded {verdicts.get(n)}  |  game {got.get(n)}')
+    print(f'{len(got)} rules cases ({sum(v == "refuse" for v in got.values())} refused), {len(bad)} differ')
     return 1 if bad else 0
 
 
@@ -228,21 +174,15 @@ def float_cases():
     return cases
 
 
-def run_floats(rust_tool, tmp, out, golden):
-    """The float sweep: the output (bits and messages) must equal the C++ compiler's digest. It is independent of
-    the data, but gated on it with the rest for simplicity of the digest file."""
+def run_floats(exe, tmp, out, want):
+    """The float sweep: the output (bits and messages) must have the recorded digest."""
     cases = float_cases()
     infile = tmp / 'floats.in'
-    infile.write_text('\n'.join(cases), encoding='ascii')
+    infile.write_text('\n'.join(cases), encoding='ascii', newline='\n')  # a CR would make every case no number
     outfile = out / 'floats.txt'
-    if subprocess.run([str(rust_tool), '--floats', str(infile), str(outfile)]).returncode:
+    if subprocess.run([str(exe), '--floats', str(infile), str(outfile)]).returncode:
         return 1
     digest = sha(outfile.read_bytes())
-    if golden:
-        ok = digest == golden.get('floats')
-        print(f'float sweep: {len(cases)} strings; vs the C++ compiler\'s digest: {"identical" if ok else "DIFFERS"}', flush=True)
-        if not ok:
-            print(f'  sha256 {digest}')
-        return 0 if ok else 1
-    print(f'float sweep: {len(cases)} strings (sha256 {digest}); data differs, no digest to compare')
-    return 0
+    ok = digest == want
+    print(f'float sweep: {len(cases)} strings: {"as recorded" if ok else f"DIFFERS (sha256 {digest})"}', flush=True)
+    return 0 if ok else 1

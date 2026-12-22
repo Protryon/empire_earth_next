@@ -1,9 +1,53 @@
-//! Operations on generational goal keys. Zero represents an absent goal.
-use crate::units::goal_obj::{allocate, construct_goal, GoalSeed};
+//! Operations on generational goal keys.
+use super::goal_spec::{make_from, Construction};
+use crate::ids::GoalId;
+use crate::units::goal_obj::{GoalMutation, GoalSeed, UnloadOrder};
 use crate::units::location::EeUnitsLocationGoal;
 use crate::units::rust_goal::EeUnitsGoalIo;
 use crate::units::rust_goal::GoalAction;
 use ee_base::math::types::Ge3DPoint;
+
+/// Lua worker facts use the current goal, which can differ from the active
+/// goal. Keep the site query lazy so it only runs for stalled builders.
+#[derive(Default)]
+pub(crate) struct WorkerTarget {
+    pub(crate) unit: u64,
+    pub(crate) gather_waiting: Option<bool>,
+    site: Option<(u64, i32)>,
+}
+
+impl WorkerTarget {
+    pub(crate) fn read(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Self {
+        use crate::world::GoalKind;
+        let Some(record) = world.goals().get(goal) else { return Self::default() };
+        match (record.kind, &record.state) {
+            (super::gather::GOAL_GATHER, state) => {
+                let (unit, waiting) = match state {
+                    GoalKind::Gather(g) => (g.handles().0, g.waiting),
+                    _ => (0, false),
+                };
+                Self { unit, gather_waiting: Some(waiting), site: None }
+            }
+            (super::build::GOAL_BUILD_REPAIR, GoalKind::Build(b)) => {
+                Self { unit: b.target(), site: Some((b.player, b.target_type)), gather_waiting: None }
+            }
+            (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, GoalKind::AttackUnit(a)) => {
+                Self { unit: a.target, ..Self::default() }
+            }
+            _ => Self::default(),
+        }
+    }
+
+    pub(crate) fn is_build(&self) -> bool {
+        self.site.is_some()
+    }
+
+    pub(crate) fn site_taken(&self, world: &crate::World) -> bool {
+        self.site.is_some_and(|(player, ty)| {
+            super::world::site_taken(&mut super::uu_cases::View(world), self.unit, player, ty)
+        })
+    }
+}
 
 /// An answer block with `i[0..3]` set.
 fn io3(values: [i64; 3]) -> EeUnitsGoalIo {
@@ -12,72 +56,109 @@ fn io3(values: [i64; 3]) -> EeUnitsGoalIo {
     io
 }
 
-/// Each constructor fixes the goal kind alongside its initial state. The
-/// load-only variants that allocate an empty record stay in `empty_goal`.
-pub fn attack(arg: bool, attacker: u64, target: u64, convert: bool) -> u64 {
-    construct_goal(
-        (crate::combat::goal_dispatch::GOAL_ATTACK_UNIT, arg),
-        GoalAction::NewAttack { convert },
-        (attacker, target),
-        &mut EeUnitsGoalIo::default(),
-    )
+pub fn attack_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    attacker: u64,
+    target: u64,
+    convert: bool,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    GoalSeed::Attack { attacker, target, convert }
+        .allocate_for(owner, arg, sim_world)
+        .expect("attack accepts absent targets")
 }
-pub fn attack_ground(arg: bool, point: [f32; 3]) -> u64 {
-    allocate(|_| Some((GoalSeed::Ground(point), arg, ()))).expect("a ground point needs no targets").0
+
+pub fn attack_ground_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    point: [f32; 3],
+    sim_world: &mut crate::World,
+) -> GoalId {
+    GoalSeed::Ground(point).allocate_for(owner, arg, sim_world).expect("a ground point needs no targets")
 }
-pub fn calamity(arg: bool, caster: u64, target: u64, tile: [i32; 2], technology: i32) -> u64 {
-    construct_goal(
-        (crate::units::rust_goal::GOAL_CAST_CALAMITY, arg),
-        GoalAction::NewCalamity,
-        (caster, target),
-        &mut io3([tile[0].into(), tile[1].into(), technology.into()]),
-    )
+pub fn calamity_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    targets: (u64, u64),
+    tile: [i32; 2],
+    technology: i32,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    GoalSeed::Cast(super::calamity::Cast::new(targets, tile, technology))
+        .allocate_for(owner, arg, sim_world)
+        .expect("cast accepts absent targets")
 }
-pub fn unload(arg: bool, transport: u64, tile: [i32; 2]) -> u64 {
-    construct_goal(
-        (crate::units::rust_goal::GOAL_UNLOAD_TRANSPORT, arg),
-        GoalAction::NewUnload,
-        (transport, 0),
-        &mut io3([tile[0].into(), tile[1].into(), 0]),
-    )
+pub fn unload_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    transport: impl super::unit_queries::UnitAddress,
+    tile: [i32; 2],
+    sim_world: &mut crate::World,
+) -> GoalId {
+    make_from(owner, Construction::Unload(UnloadOrder { transport, arg, tile }), sim_world)
+        .expect("an unload goal accepts an absent carrier")
 }
-pub fn gather(arg: bool, resource: u64, storage: u64) -> u64 {
-    construct_goal(
-        (crate::units::gather::GOAL_GATHER, arg),
-        GoalAction::NewGather,
-        (resource, storage),
-        &mut EeUnitsGoalIo::default(),
-    )
+pub fn gather_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    resource: u64,
+    storage: u64,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    GoalSeed::Gather { resource, storage }
+        .allocate_for(owner, arg, sim_world)
+        .expect("a gather goal accepts absent targets")
 }
-pub fn build(arg: bool, player: u64, building: u64) -> u64 {
-    construct_goal(
-        (crate::units::build::GOAL_BUILD_REPAIR, arg),
-        GoalAction::NewBuild,
-        (player, building),
-        &mut EeUnitsGoalIo::default(),
-    )
+
+#[cfg(not(test))]
+pub(super) fn build_by_worker(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    worker: u64,
+    site: u64,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    GoalSeed::BuildByWorker { worker, target: site }
+        .allocate_for(owner, true, sim_world)
+        .expect("a build accepts absent targets")
 }
-pub fn heal(arg: bool, healee: u64) -> u64 {
-    construct_goal(
-        (crate::units::rust_goal::GOAL_HEAL_UNIT, arg),
-        GoalAction::NewHeal,
-        (healee, 0),
-        &mut EeUnitsGoalIo::default(),
-    )
+
+pub fn build_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    player: u64,
+    building: u64,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    GoalSeed::Build { player, target: building }
+        .allocate_for(owner, arg, sim_world)
+        .expect("a build accepts absent targets")
 }
-pub fn patrol(arg: bool, group: u64, target: u64) -> u64 {
-    construct_goal(
-        (crate::units::rust_goal::GOAL_PATROL, arg),
-        GoalAction::NewPatrol,
-        (group, target),
-        &mut EeUnitsGoalIo::default(),
-    )
+pub fn heal_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    healee: impl super::unit_queries::UnitAddress,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    make_from(owner, Construction::Heal { patient: healee, arg }, sim_world).expect("heal accepts absent targets")
 }
-pub fn empty_patrol(arg: bool) -> u64 {
-    allocate(|_| Some((GoalSeed::Patrol, arg, ()))).expect("an empty patrol needs no targets").0
+
+pub fn patrol_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    arg: bool,
+    group: u64,
+    target: u64,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    GoalSeed::PatrolRoute { group, target }
+        .allocate_for(owner, arg, sim_world)
+        .expect("a patrol accepts absent targets")
 }
-pub fn explore(arg: bool) -> u64 {
-    allocate(|_| Some((GoalSeed::Explore, arg, ()))).expect("exploration needs no targets").0
+pub fn empty_patrol_in(world: &mut crate::World, arg: bool) -> GoalId {
+    GoalSeed::Patrol.insert_in(world, arg).expect("an empty patrol needs no targets")
+}
+pub fn explore_in(owner: &dyn crate::world::game_hooks::GameWorld, arg: bool, sim_world: &mut crate::World) -> GoalId {
+    GoalSeed::Explore.allocate_for(owner, arg, sim_world).expect("exploration needs no targets")
 }
 /// `NewLoad`'s order of the units: `std::sort` by `mUnitID`, then `std::unique`.
 fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>) {
@@ -86,128 +167,288 @@ fn sort_load_units_in(units: &crate::world::unit::Units, handles: &mut Vec<u64>)
     handles.dedup();
 }
 
-/// Sort and de-duplicate the caller's list before allocating. Keep all host
-/// callbacks outside the borrow, including references taken by NewLoad.
-pub fn new_load(kind: u8, arg: bool, container: u64, handles: &mut Vec<u64>) -> u64 {
-    let (goal, ()) = crate::units::goal_obj::allocate(|world| {
-        if handles.len() > 1 {
-            sort_load_units_in(world.units(), handles);
+struct LoadOrder<'a> {
+    kind: u8,
+    arg: bool,
+    container: u64,
+    handles: &'a mut Vec<u64>,
+}
+impl GoalMutation for LoadOrder<'_> {
+    type Pending = super::load::NewManifest;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        if self.handles.len() > 1 {
+            sort_load_units_in(world.units(), self.handles);
         }
-        Some((GoalSeed::Bare(kind), arg, ()))
-    })
-    .expect("load goals allow an empty unit list");
-    let mut io = EeUnitsGoalIo { list: handles.clone(), ..Default::default() };
-    crate::units::goal_obj::initialize(goal, kind, GoalAction::NewLoad, (container, 0), &mut io);
-    goal
+        let goal = GoalSeed::Bare(self.kind).insert_in(world, self.arg).expect("load goals allow an empty unit list");
+        super::load::NewManifest::install(world, goal, self.container, self.handles)
+    }
 }
 
-/// `goal->Call(operation, a, b, {{i0, i1, i2}})`.
-pub fn ee_units_goal_call3(op: GoalAction, goal: u64, targets: (u64, u64), vals: [i64; 3]) -> i64 {
-    let mut io = io3(vals);
-    crate::units::goal_obj::invoke_io(goal, op, targets, &mut io)
+/// Resolve the carrier, sort the passengers and retain all distinct holders
+/// before the first class callback can change the live registry.
+struct RegisteredLoad<'a> {
+    kind: u8,
+    arg: bool,
+    carrier: u32,
+    passengers: &'a [u32],
+}
+impl GoalMutation for RegisteredLoad<'_> {
+    type Pending = super::load::NewManifest;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        let mut handles = super::uh_body::units_in(world, self.passengers);
+        let container = super::ffi::UnitLookup::Live.resolve_in(world, self.carrier) as u64;
+        LoadOrder { kind: self.kind, arg: self.arg, container, handles: &mut handles }.prepare_in(world)
+    }
 }
 
-/// `SetPathAttempts(value)`: the base's `mPathAttempts`, then the kind's operation.
-pub fn ee_units_goal_set_path_attempts(goal: u64, value: i32) {
-    crate::units::rust_goal::GoalUpdate::Attempts { value, has_host: crate::units::goal_obj::has_host() }.apply(goal);
+/// Only new orders yield to the class rendezvous calculation. Existing
+/// manifests finish in the same edit that resolves their passenger list.
+enum LoadPhase<'a> {
+    Registered(RegisteredLoad<'a>),
+    New(LoadOrder<'a>),
+    Append(super::load::AddPassengers<'a>),
+    Publish(super::load::NewManifest),
+}
+
+impl GoalMutation for LoadPhase<'_> {
+    type Pending = std::ops::ControlFlow<GoalId, super::load::NewManifest>;
+    fn prepare_in(self, world: &mut crate::World) -> Self::Pending {
+        use std::ops::ControlFlow::{Break, Continue};
+        match self {
+            Self::Registered(order) => Continue(order.prepare_in(world)),
+            Self::New(order) => Continue(order.prepare_in(world)),
+            Self::Append(passengers) => Break(passengers.prepare_in(world)),
+            Self::Publish(manifest) => Break(manifest.publish(world)),
+        }
+    }
+}
+impl LoadPhase<'_> {
+    fn run(mut self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> GoalId {
+        use std::ops::ControlFlow::{Break, Continue};
+        loop {
+            match self.commit_for(owner, sim_world) {
+                Break(goal) => return goal,
+                Continue(mut manifest) => {
+                    manifest.rendezvous(owner, sim_world);
+                    self = Self::Publish(manifest);
+                }
+            }
+        }
+    }
 }
 
 #[cfg(not(test))]
-pub(crate) fn calamity_type(goal: u64) -> i32 {
-    let mut io = EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io(goal, GoalAction::CalamityFields, (0, 0), &mut io);
-    io.i[0] as i32
+pub(crate) fn append_load_order(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    passengers: super::load::AddPassengers<'_>,
+    sim_world: &mut crate::World,
+) {
+    LoadPhase::Append(passengers).run(owner, sim_world);
 }
 
-pub fn unload_transport(goal: u64) -> u64 {
-    crate::units::goal_obj::invoke(goal, GoalAction::UnloadFields, (0, 0)) as u64
-}
-pub fn ee_units_location_goal_of(goal: u64) -> EeUnitsLocationGoal {
-    crate::units::location::get(goal)
+#[cfg(not(test))]
+pub(super) fn load_order(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: u8,
+    arg: bool,
+    carrier: u32,
+    passengers: &[u32],
+    sim_world: &mut crate::World,
+) -> GoalId {
+    LoadPhase::Registered(RegisteredLoad { kind, arg, carrier, passengers }).run(owner, sim_world)
 }
 
-pub fn set_group_movement(goal: u64, group_movement: bool) {
-    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Movement(group_movement)).apply(goal);
+pub fn new_load_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: u8,
+    arg: bool,
+    container: u64,
+    handles: &mut Vec<u64>,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    LoadPhase::New(LoadOrder { kind, arg, container, handles }).run(owner, sim_world)
+}
+
+pub fn goal_call3_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    action: GoalAction,
+    goal: impl Into<Option<GoalId>>,
+    targets: (u64, u64),
+    vals: [i64; 3],
+    sim_world: &mut crate::World,
+) -> i64 {
+    let mut io = io3(vals);
+    crate::units::goal_obj::invoke_io_in(owner, goal, action, targets, &mut io, sim_world)
+}
+
+pub fn set_path_attempts_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: impl Into<Option<GoalId>>,
+    value: i32,
+    sim_world: &mut crate::World,
+) {
+    crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply_for(owner, goal, sim_world);
+}
+
+pub fn set_path_attempts_in(world: &mut crate::World, goal: impl Into<Option<GoalId>>, value: i32) {
+    crate::units::rust_goal::GoalUpdate::Attempts { value, explicit_host: false }.apply_in(world.goals_mut(), goal);
+}
+
+/// The read-only GetGoalLocation used by command markers and displayed paths.
+/// Destination is a different operation and may tell the active group.
+pub fn visual_location_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> [f32; 3] {
+    use crate::world::GoalKind;
+    let tile = |(x, y)| world.map().and_then(|map| map.tile_location(x, y)).unwrap_or_default();
+    let record = super::goal_obj::GoalRecord::in_world(world, goal);
+    match record.kind {
+        Some(GoalKind::Location(value)) => value.location,
+        Some(GoalKind::Heal(_)) => crate::combat::goal_heal::current_location(record, [0; 3]).map(f32::from_bits),
+        Some(GoalKind::AttackGround(value)) => value.target.map(f32::from_bits),
+        Some(GoalKind::AttackUnit(value)) => value.location.map(f32::from_bits),
+        Some(GoalKind::Build(value)) => value.location,
+        Some(GoalKind::Gather(value)) => super::gather::location(*value),
+        Some(GoalKind::Load(value)) => value.destination,
+        Some(GoalKind::Unload(value)) => tile(value.destination()),
+        Some(GoalKind::Explore(value)) => tile(value.tile()),
+        Some(GoalKind::Calamity(value)) => value.goal_location_in(world),
+        Some(GoalKind::Patrol(value)) if value.target_handle() != 0 => {
+            super::unit_geom::position_of_in(world, value.target_handle())
+        }
+        _ => [0.; 3],
+    }
+}
+
+/// Resolve only marker targets. The garrison and attack goals hold the
+/// unit already, so drawing a segment needs no goal action or new holder.
+pub fn visual_target_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Option<crate::ids::UnitId> {
+    use crate::world::GoalKind;
+    let order = world.goals().get(goal)?;
+    let target = match &order.state {
+        GoalKind::Load(load) if order.kind == super::load::GOAL_LOAD_GARRISON => load.container(),
+        GoalKind::AttackUnit(attack) if order.kind == crate::combat::goal_dispatch::GOAL_ATTACK_UNIT => attack.target,
+        _ => return None,
+    };
+    world.units().id_of_handle(target)
+}
+
+pub fn location_goal_of_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> EeUnitsLocationGoal {
+    crate::units::location::get_in(world, goal)
+}
+
+pub fn set_group_movement_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: impl Into<Option<GoalId>>,
+    group_movement: bool,
+    sim_world: &mut crate::World,
+) {
+    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Movement(group_movement))
+        .apply_for(owner, goal, sim_world);
+}
+
+pub fn set_group_movement_in(world: &mut crate::World, goal: impl Into<Option<GoalId>>, group_movement: bool) {
+    crate::units::location::PathEdit::Movement(group_movement).apply_in(world.goals_mut(), goal);
 }
 
 /// `SetLocation(point)`: the record's location.
-pub fn ee_units_location_goal_set_point(goal: u64, x: f32, y: f32, z: f32) {
-    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Point([x, y, z])).apply(goal);
+pub fn location_goal_set_point_for(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    goal: impl Into<Option<GoalId>>,
+    point: [f32; 3],
+    sim_world: &mut crate::World,
+) {
+    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::Point(point))
+        .apply_for(owner, goal, sim_world);
 }
 
-/// The location goal's point by value (`EEUGRust::GetLocation`).
-pub fn ee_units_location_goal_point(goal: u64) -> Ge3DPoint {
-    let l = crate::units::location::get(goal).location;
+pub fn location_goal_set_point_in(world: &mut crate::World, goal: impl Into<Option<GoalId>>, point: [f32; 3]) {
+    crate::units::location::PathEdit::Point(point).apply_in(world.goals_mut(), goal);
+}
+
+pub fn location_goal_point_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Ge3DPoint {
+    let l = crate::units::location::get_in(world, goal).location;
     Ge3DPoint { x: l[0], y: l[1], z: l[2] }
 }
 
 /// `NewLocationGoal(point, arg, forced, face, yaw, auto, state)` (EEUGRust.cpp): a location goal made by its
 /// `GoalAction::NewLocation` (the flags in `i`, the point and yaw in `f`).
-#[allow(clippy::too_many_arguments)]
-pub fn ee_units_goal_new_location(
+pub fn goal_new_location_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
     arg: bool,
-    x: f32,
-    y: f32,
-    z: f32,
-    forced_move: bool,
-    should_face: bool,
-    yaw: f32,
-    auto_waypoint: bool,
-    group_path_state: u8,
-) -> u64 {
-    let record = EeUnitsLocationGoal {
-        location: [x, y, z],
-        yaw,
-        forced_move,
-        should_face,
-        auto_waypoint,
-        group_path_state,
-        group_movement: false,
-    };
-    allocate(|_| Some((GoalSeed::Location(record), arg, ()))).expect("a location needs no targets").0
+    record: EeUnitsLocationGoal,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    GoalSeed::Location(EeUnitsLocationGoal { group_movement: false, ..record })
+        .allocate_for(owner, arg, sim_world)
+        .expect("a location needs no targets")
 }
 
-/// A point operation (`GetDestination`, `GetGoalLocation` seed the block with `point`, `GetCalamityTargetLocation`
-/// with zeros): the operation, then the point from `f[0..3]`.
-pub fn ee_units_goal_point(op: GoalAction, goal: u64, a: u64, point: &mut [f32; 3], seed: bool) {
+pub fn goal_point_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    action: GoalAction,
+    goal: impl Into<Option<GoalId>>,
+    unit: u64,
+    point: &mut [f32; 3],
+    seed: bool,
+    sim_world: &mut crate::World,
+) {
     let mut io = EeUnitsGoalIo::default();
     if seed {
         io.f[..3].copy_from_slice(point);
     }
-    crate::units::goal_obj::invoke_io(goal, op, (a, 0), &mut io);
+    crate::units::goal_obj::invoke_io_in(owner, goal, action, (unit, 0), &mut io, sim_world);
     point.copy_from_slice(&io.f[..3]);
 }
 
-/// `GetExploreTileCenter(outLocation)`: the explored tile's centre into x and y (z kept).
-pub fn ee_units_goal_explore_center(op: GoalAction, goal: u64, point: &mut [f32; 3]) {
+pub fn goal_explore_center_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    action: GoalAction,
+    goal: impl Into<Option<GoalId>>,
+    point: &mut [f32; 3],
+    sim_world: &mut crate::World,
+) {
     let mut io = EeUnitsGoalIo::default();
-    crate::units::goal_obj::invoke_io(goal, op, (0, 0), &mut io);
+    crate::units::goal_obj::invoke_io_in(owner, goal, action, (0, 0), &mut io, sim_world);
     point[0] = io.i[0] as i32 as f32 + 0.5;
     point[1] = io.i[1] as i32 as f32 + 0.5;
 }
 
 /// `EELocationGoalPoint(goal)`: a location goal's point, a heal goal's location, else 0, 0, 0.
-pub fn ee_units_goal_location_point_any(goal: u64) -> Ge3DPoint {
-    let [x, y, z] = crate::units::location::movement(goal).location;
+#[cfg(test)]
+pub fn ee_units_goal_location_point_any(goal: impl Into<Option<GoalId>>, sim_world: &crate::World) -> Ge3DPoint {
+    let [x, y, z] = crate::units::location::movement(goal, sim_world).location;
+    Ge3DPoint { x, y, z }
+}
+
+pub fn goal_location_point_any_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> Ge3DPoint {
+    let [x, y, z] = crate::units::location::movement_in(world, goal).location;
     Ge3DPoint { x, y, z }
 }
 
 /// `EESetLocationGoalPoint(goal, point)`: a location goal's point, a heal goal's location (another goal untouched).
-pub fn ee_units_goal_set_location_point_any(goal: u64, x: f32, y: f32, z: f32) {
-    if goal != 0 {
-        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::MovementPoint([x, y, z]))
-            .apply(goal);
-    }
+#[cfg(test)]
+pub fn ee_units_goal_set_location_point_any(
+    goal: impl Into<Option<GoalId>>,
+    x: f32,
+    y: f32,
+    z: f32,
+    sim_world: &mut crate::World,
+) {
+    crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::MovementPoint([x, y, z]))
+        .apply(goal, sim_world);
 }
 
-/// `EELocationGoalYaw(goal)`: a location goal's yaw, else 0 (the heal goal's was made 0 and never changed).
-pub fn ee_units_goal_location_yaw_any(goal: u64) -> f32 {
-    crate::units::location::movement(goal).yaw
+pub fn goal_set_location_point_any_in(world: &mut crate::World, goal: impl Into<Option<GoalId>>, point: [f32; 3]) {
+    crate::units::location::PathEdit::MovementPoint(point).apply_in(world.goals_mut(), goal);
+}
+
+/// `EELocationGoalYaw(goal)` in `world`: a location goal's yaw, else 0 (the heal goal's was made 0 and never changed).
+pub fn goal_location_yaw_any_in(world: &crate::World, goal: impl Into<Option<GoalId>>) -> f32 {
+    crate::units::location::movement_in(world, goal).yaw
 }
 
 /// The saved kind is a wire value. All of its default fields belong to the
 /// same world as the base. Only a patrol needs a second arena entry.
-pub(super) fn empty_goal(world: &mut crate::World, kind: u8, registered: bool) -> Option<crate::world::GoalKind> {
+pub(super) fn empty_goal(world: &mut crate::World, kind: u8) -> Option<crate::world::GoalKind> {
     use crate::units::{build, calamity, gather, load, patrol, patrol_group, unload};
     use crate::world::GoalKind;
     Some(match kind {
@@ -219,10 +460,7 @@ pub(super) fn empty_goal(world: &mut crate::World, kind: u8, registered: bool) -
         6 => GoalKind::Gather(gather::Gather::empty()),
         7 | 12 => GoalKind::Load(load::Load::empty(kind).into()),
         1 => GoalKind::Location(Default::default()),
-        9 if registered => {
-            GoalKind::Patrol(patrol::Patrol::empty(patrol_group::new_group_in(world.patrol_groups_mut())))
-        }
-        9 => GoalKind::Empty,
+        9 => GoalKind::Patrol(patrol::Patrol::empty(patrol_group::new_group_in(world.patrol_groups_mut()))),
         8 => GoalKind::Unload(unload::EMPTY),
         15 => GoalKind::Heal(Default::default()),
         _ => return None,
@@ -230,8 +468,12 @@ pub(super) fn empty_goal(world: &mut crate::World, kind: u8, registered: bool) -
 }
 
 /// A load record gives its provisional number back. The saved ID is read later.
-pub fn ee_units_goal_create(kind: u8) -> u64 {
-    allocate(|_| Some((GoalSeed::Saved(kind), false, ()))).map_or(0, |(goal, ())| goal)
+pub fn goal_create_in(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    kind: u8,
+    sim_world: &mut crate::World,
+) -> Option<GoalId> {
+    GoalSeed::Saved(kind).allocate_for(owner, false, sim_world)
 }
 
 /// `EEUnitGoal::IsActive(out)` (+0x0c; units round 12, was ee/EEUnitGoal.h's body): the gather goal reports
@@ -248,17 +490,93 @@ mod tests {
     use super::*;
 
     #[test]
+    fn worker_targets_only_resolve_live_handles_in_the_supplied_world() {
+        use crate::units::{
+            gather::{Gather, GOAL_GATHER},
+            rust_goal::Held,
+        };
+        use crate::world::GoalKind;
+        let mut world = crate::World::new();
+        let goal = world.goals_mut().alloc(GOAL_GATHER, false, 0);
+        for (resource, expected) in [(Held::Saved(27), 0), (Held::Object(27), 27)] {
+            world
+                .goals_mut()
+                .set_kind_state(goal, GoalKind::Gather(Gather { resource, waiting: true, ..Gather::empty() }));
+            let facts = WorkerTarget::read(&world, goal);
+            assert_eq!((facts.unit, facts.gather_waiting), (expected, Some(true)));
+            assert!(!facts.is_build());
+            assert!(!facts.site_taken(&world));
+        }
+        assert_eq!(WorkerTarget::read(&crate::World::new(), goal).gather_waiting, None);
+        world.goals_mut().remove(goal);
+        assert_eq!(WorkerTarget::read(&world, goal).unit, 0);
+    }
+
+    #[test]
     fn loading_a_goal_preserves_the_next_id_across_wraparound() {
         let mut goals = crate::world::goal::Goals::new();
         goals.set_counter(u32::MAX);
-        let loaded = goals.alloc(9, false, 0).to_raw();
+        let loaded = goals.alloc(9, false, 0);
         assert_eq!(goals.kind_id(loaded), (9, 0));
         goals.return_load_id(loaded);
         assert_eq!(goals.kind_id(loaded), (9, u32::MAX));
-        let next = goals.alloc(1, true, 0).to_raw();
+        let next = goals.alloc(1, true, 0);
         assert_eq!(goals.kind_id(next), (1, 0));
-        goals.remove_raw(loaded);
+        goals.remove(loaded);
         assert_eq!(goals.kind_id(loaded), (0, 0));
+    }
+
+    #[test]
+    fn registered_load_binds_the_live_carrier_and_sort_order_before_callbacks() {
+        let mut world = crate::World::new();
+        let mut insert = |id| {
+            let mut record = Box::new(crate::world::Unit::new(true));
+            record.rts.mUnitID = id;
+            let (_, handle) = world.units_mut().insert(record, true);
+            world.unit_ids.register(id, handle as usize);
+            handle
+        };
+        let carrier = insert(40);
+        let late = insert(99);
+        let early = insert(3);
+        let kind = super::super::load::GOAL_LOAD_TRANSPORT;
+        world.goals_mut().enable_fixture_orders();
+        let std::ops::ControlFlow::Continue(manifest) =
+            LoadPhase::Registered(RegisteredLoad { kind, arg: true, carrier: 40, passengers: &[99, 88, 3, 99] })
+                .prepare_in(&mut world)
+        else {
+            panic!("new manifest should yield to rendezvous")
+        };
+        let goal = manifest.goal;
+        assert_eq!(world.goals().kind_id(goal).0, kind);
+        let holders = |w: &crate::World, u| w.units().holders(w.units().id_of_handle(u).unwrap());
+        for unit in [carrier, early, late] {
+            assert_eq!(holders(&world, unit), Some(2));
+        }
+        use super::super::load::{passengers_in, AddPassengers};
+        assert_eq!(passengers_in(&world, goal), [0, early, late]);
+        world.unit_ids.unregister(40, carrier as usize);
+        world.unit_ids.unregister(3, early as usize);
+        let pending = RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[3] }.prepare_in(&mut world).goal;
+        assert_eq!(passengers_in(&world, pending), [0]);
+        assert_eq!(
+            LoadPhase::Append(AddPassengers::Registered(goal, &[3, 99, 99])).prepare_in(&mut world).break_value(),
+            Some(goal)
+        );
+        assert_eq!(passengers_in(&world, goal), [0, early, late]);
+        assert_eq!(holders(&world, late), Some(2));
+        AddPassengers::Handles(goal, &[carrier, early, carrier]).prepare_in(&mut world);
+        assert_eq!(passengers_in(&world, goal), [0, early, late, carrier]);
+        assert_eq!(holders(&world, carrier), Some(3));
+        world.goals_mut().remove(goal);
+        let retired = world.units().id_of_handle(carrier).unwrap();
+        world.units_mut().remove(retired);
+        let replacement = RegisteredLoad { kind, arg: false, carrier: 40, passengers: &[] }.prepare_in(&mut world).goal;
+        assert_ne!(goal, replacement);
+        assert_eq!(LoadPhase::Publish(manifest).prepare_in(&mut world).break_value(), Some(goal));
+        AddPassengers::Handles(goal, &[late]).prepare_in(&mut world);
+        assert!(passengers_in(&world, replacement).is_empty());
+        assert_eq!(holders(&world, late), Some(2));
     }
 
     #[test]
@@ -294,12 +612,14 @@ mod tests {
 
     #[test]
     fn saved_goal_initializes_each_kind_without_consuming_an_id() {
+        let sim_world = &mut crate::World::new();
         use crate::world::GoalKind;
         let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
         world.goals_mut().set_counter(29);
         for kind in [1, 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 15] {
-            let handle = GoalSeed::Saved(kind).insert_in(&mut world, false, true).unwrap();
-            let record = world.goals().get_raw(handle).unwrap();
+            let handle = GoalSeed::Saved(kind).insert_in(&mut world, false).unwrap();
+            let record = world.goals().get(handle).unwrap();
             assert_eq!(record.kind, kind);
             assert_eq!(record.id, 29);
             assert_eq!(world.goals().counter(), 29);
@@ -319,66 +639,108 @@ mod tests {
             ));
         }
         for unknown in [0u8, 5, 13, 14, 16, 255] {
-            assert_eq!(GoalSeed::Saved(unknown).insert_in(&mut world, false, true), None);
+            assert_eq!(GoalSeed::Saved(unknown).insert_in(&mut world, false), None);
         }
         assert_eq!(world.goals().len(), 12);
         assert_eq!(world.goals().counter(), 29);
-        assert_eq!(ee_units_goal_create(5), 0);
+        assert_eq!(goal_create_in(crate::units::rust_goal::TEST_GOAL_OWNER, 5, sim_world), None);
     }
 
     #[test]
     fn the_location_setters_change_one_field() {
-        let g = 0x9a10;
-        crate::units::location::put(
-            g,
-            EeUnitsLocationGoal { location: [1.0, 2.0, 3.0], yaw: 0.5, forced_move: true, ..Default::default() },
-        );
-        set_group_movement(g, true);
-        crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::GroupState(7)).apply(g);
-        ee_units_location_goal_set_point(g, 4.0, 5.0, 6.0);
-        let r = ee_units_location_goal_of(g);
+        let g = GoalId::fixture(0x9a10);
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            crate::units::location::put(
+                g,
+                EeUnitsLocationGoal { location: [1.0, 2.0, 3.0], yaw: 0.5, forced_move: true, ..Default::default() },
+                sim_world,
+            )
+        });
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            set_group_movement_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, true, sim_world)
+        });
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            crate::units::rust_goal::GoalUpdate::Path(crate::units::location::PathEdit::GroupState(7))
+                .apply(g, sim_world)
+        });
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            location_goal_set_point_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, [4.0, 5.0, 6.0], sim_world)
+        });
+        let r = crate::units::rust_goal::TEST_GOAL_OWNER.inspect(|w| location_goal_of_in(w, g));
         assert_eq!(r.location, [4.0, 5.0, 6.0]);
         assert_eq!((r.yaw, r.forced_move, r.group_movement, r.group_path_state), (0.5, true, true, 7));
-        set_group_movement(g, false);
-        assert!(!ee_units_location_goal_of(g).group_movement);
+        crate::world::game_hooks::with_world_mut(|sim_world| {
+            set_group_movement_for(crate::units::rust_goal::TEST_GOAL_OWNER, g, false, sim_world)
+        });
+        assert!(!crate::units::rust_goal::TEST_GOAL_OWNER.inspect(|w| location_goal_of_in(w, g)).group_movement);
     }
 
     #[test]
     fn movement_point_preserves_heal_target_and_float_bits() {
-        use crate::combat::goal_heal::{heal_of, EeCombatHealGoal, GOAL_HEAL_UNIT};
-        let id = crate::units::goal_obj::goal_new(GOAL_HEAL_UNIT, true);
-        crate::units::goal_obj::with_goals_mut(|goals| {
-            goals.set_kind_state(
+        use crate::combat::goal_heal::{heal_of_for, EeCombatHealGoal, GOAL_HEAL_UNIT};
+        let owner: &dyn crate::world::game_hooks::GameWorld = &crate::world::game_hooks::TestOwner::default();
+        let id = owner.update(|w| crate::units::goal_obj::goal_new_in(w, GOAL_HEAL_UNIT, true, 0));
+        owner.update(|w| {
+            w.goals_mut().set_kind_state(
                 id,
                 crate::world::GoalKind::Heal(EeCombatHealGoal { target: 17, elapsed: 8, ..Default::default() }),
             )
         });
         let nan = f32::from_bits(0x7fc00123);
-        ee_units_goal_set_location_point_any(id, -0.0, nan, 2.25);
-        let p = ee_units_goal_location_point_any(id);
+        owner.update(|w| goal_set_location_point_any_in(w, id, [-0.0, nan, 2.25]));
+        let p = owner.inspect(|w| goal_location_point_any_in(w, id));
         assert_eq!([p.x, p.y, p.z].map(f32::to_bits), [-0.0, nan, 2.25].map(f32::to_bits));
-        assert_eq!(ee_units_goal_location_yaw_any(id), 0.0);
-        let state = heal_of(id);
+        assert_eq!(owner.inspect(|w| goal_location_yaw_any_in(w, id)), 0.0);
+        let state = owner.update(|sim_world| heal_of_for(owner, Some(id), sim_world));
         assert_eq!((state.target, state.elapsed), (17, 8));
-        crate::units::goal_obj::dealloc(id);
+    }
+
+    #[test]
+    fn only_a_garrison_marker_tracks_its_container() {
+        use super::super::load::{GOAL_LOAD_GARRISON, GOAL_LOAD_TRANSPORT};
+        let mut world = crate::World::new();
+        world.goals_mut().enable_fixture_orders();
+        let (unit, container) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        for (kind, expected) in [(GOAL_LOAD_GARRISON, Some(unit)), (GOAL_LOAD_TRANSPORT, None)] {
+            let manifest = LoadOrder { kind, arg: false, container, handles: &mut Vec::new() }.prepare_in(&mut world);
+            let holders = world.units().holders(unit);
+            assert_eq!(visual_target_in(&world, manifest.goal), expected);
+            assert_eq!(world.units().holders(unit), holders);
+        }
+    }
+
+    #[test]
+    fn visual_attack_target_follows_the_live_unit_without_taking_a_holder() {
+        use crate::combat::{goal_attack::EeCombatAttackGoal, goal_dispatch::GOAL_ATTACK_UNIT};
+        let mut world = crate::World::new();
+        let (unit, target) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+        world.goals_mut().set_kind_state(
+            goal,
+            crate::world::GoalKind::AttackUnit(EeCombatAttackGoal { target, ..Default::default() }),
+        );
+        let holders = world.units().holders(unit);
+        assert_eq!(visual_target_in(&world, goal), Some(unit));
+        assert_eq!(world.units().holders(unit), holders);
+        let removed = world.units_mut().remove(unit).unwrap();
+        assert_eq!(visual_target_in(&world, goal), None);
+        drop(removed);
     }
 
     #[test]
     fn the_location_point_of_any_goal_reads_its_kind() {
-        let g = crate::units::goal_obj::goal_new(crate::units::location::GOAL_LOCATION, false);
-
-        crate::units::location::put(g, EeUnitsLocationGoal { yaw: 0.25, ..Default::default() });
-        ee_units_goal_set_location_point_any(g, 1.0, 2.0, 3.0);
-        assert_eq!(ee_units_goal_location_point_any(g), Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
-        assert_eq!(ee_units_goal_location_yaw_any(g), 0.25);
-        assert_eq!(ee_units_goal_location_point_any(0), Ge3DPoint::default());
-        assert_eq!(ee_units_goal_location_yaw_any(0), 0.0);
-        let other = crate::units::goal_obj::goal_new(9, false);
-
-        ee_units_goal_set_location_point_any(other, 7.0, 7.0, 7.0);
-        assert_eq!(ee_units_goal_location_point_any(other), Ge3DPoint::default());
-        crate::units::goal_obj::dealloc(g);
-        crate::units::goal_obj::dealloc(other);
+        let mut world = crate::World::new();
+        let g = crate::units::goal_obj::goal_new_in(&mut world, crate::units::location::GOAL_LOCATION, false, 0);
+        crate::units::location::PathEdit::Location(EeUnitsLocationGoal { yaw: 0.25, ..Default::default() })
+            .apply_in(world.goals_mut(), g);
+        goal_set_location_point_any_in(&mut world, g, [1.0, 2.0, 3.0]);
+        assert_eq!(goal_location_point_any_in(&world, g), Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 });
+        assert_eq!(goal_location_yaw_any_in(&world, g), 0.25);
+        assert_eq!(goal_location_point_any_in(&world, None), Ge3DPoint::default());
+        assert_eq!(goal_location_yaw_any_in(&world, None), 0.0);
+        let other = crate::units::goal_obj::goal_new_in(&mut world, 9, false, 0);
+        goal_set_location_point_any_in(&mut world, other, [7.0, 7.0, 7.0]);
+        assert_eq!(goal_location_point_any_in(&world, other), Ge3DPoint::default());
     }
 
     #[test]

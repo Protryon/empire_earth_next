@@ -106,10 +106,7 @@ impl Default for EeTownFields {
     }
 }
 
-/// A town (player/tech round 12: a Rust allocation; was the C++ class `EETown : EEAIArea, EeTownFields`, ee/EETown.h):
-/// the area first (the handle is its `EEAIArea*`, as a herd's is: herd.rs `EeCpHerdObj`), then the town's record.
-/// Made by town_game.rs `new_town`, freed by `delete_town`.
-#[repr(C)]
+/// A town and its area share one entry in the world’s town store.
 pub struct EeCpTownObj {
     pub area: crate::astar::objects::EeAStarAreaObj,
     pub town: EeTownFields,
@@ -137,7 +134,7 @@ const CONTINENT_SPACE: i64 = 4;
 pub type Point = (i32, i32);
 
 /// The live world and the simulation fixtures share these town operations.
-/// Point slices are consumed synchronously, with no World borrow across calls.
+/// Geometry uses a single borrowed World. Patrol commands own their point lists.
 pub trait TownHost {
     fn unit(&self, unit: u64) -> EeTownUnit;
     fn is_town_unit(&self, unit: u64) -> bool;
@@ -423,6 +420,6 @@ impl<'h, H: TownHost + ?Sized> Town<'h, H> {
 }
 
 /// `kUnitTypeAirport`, `kUnitTypeDock`, `kUnitTypeNavyYard` (ee/EEUnitClassIDs.h).
-const TYPE_AIRPORT: i32 = 0x42;
-const TYPE_DOCK: i32 = 0x24;
-const TYPE_NAVY_YARD: i32 = 0x41;
+const TYPE_AIRPORT: i32 = ee_data::known::unit::B_AIRPORT;
+const TYPE_DOCK: i32 = ee_data::known::unit::B_DOCK;
+const TYPE_NAVY_YARD: i32 = ee_data::known::unit::B_NAVY_YARD;

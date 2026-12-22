@@ -6,7 +6,7 @@ use crate::iced_ui::post_game;
 /// The post-game summary's action, run by `bridge::post_game::run_post_game_action`.
 #[derive(Debug, PartialEq)]
 pub(crate) enum PostGameAction {
-    /// The summary's event (`screens::post_game_ffi::dispatch`).
+    /// The summary's event (`menu::post_game_ffi::dispatch`).
     Event(u32),
 }
 

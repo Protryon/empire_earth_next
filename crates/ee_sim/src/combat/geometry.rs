@@ -296,7 +296,6 @@ pub const EE_COMBAT_WEAPON_KIND_DEFAULT: i32 = 4;
 
 /// The weapon tag point's inputs (the shooter's model data at its frame). The model chain's internal transforms (the
 /// point's model first, then each parent) are passed beside it.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatWeaponIn {
     /// `WEAPON_KIND_*`

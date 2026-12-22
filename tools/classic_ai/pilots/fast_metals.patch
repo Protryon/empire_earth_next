@@ -1,0 +1,29 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -202,5 +202,5 @@
+ -- cost is below the stock
+ -- Metal Working and Hardened Chisel, then their successors. Prefer the
+--- larger active mining crew and preserve the regular research timer.
++-- larger active mining crew. Recheck the budget as stock changes.
+ local metal = {
+     [4091]="gold", [4092]="iron", [6050]="gold", [6093]="iron",
+@@ -238,5 +238,4 @@
+         return
+     end
+-    if mining_research(view, memory, rs) then return end
+     local found
+     for _, id in ipairs(rs.candidates) do
+@@ -394,4 +393,13 @@
+     end
+     update_pending(rs)
++    if rs.enabled and view.epoch >= 3 and view.time >= (rs.next_mining or 0) then
++        -- Keep ordinary purchases on the existing timer. Recheck an unfilled
++        -- mining need at most once per tree refresh, then wait five minutes.
++        if mining_research(view, memory, rs) then
++            rs.next_mining = view.time + 300000
++        else
++            rs.next_mining = view.time + 30000
++        end
++    end
+     if view.time > rs.next_time then
+         choose_research(view, memory)

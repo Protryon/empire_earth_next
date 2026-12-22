@@ -1,20 +1,21 @@
-//! `platform/PlatMessage.h`: a modal message to the user, a line for a developer, and the system facts the engine
-//! asks about. Windows calls the Win32 functions the C++ called (`MessageBoxA`, `GetVersion`, `CreateMutexA`...);
-//! POSIX has the installed handler, else stderr, and the locale table below.
+//! A modal message to the user, a line for a developer, and the system facts the engine asks about. Windows calls
+//! the Win32 functions (`MessageBoxA`, `OutputDebugStringA`...); POSIX has the installed handler, else
+//! stderr, and the locale table below.
 
-use std::ffi::{c_char, c_int};
+use std::ffi::CStr;
 
-use crate::plat_core::sim::PlatDebugGetHandler;
+use crate::plat_core::sim::debug_handler;
 
-/// `PlatMessageHandler`: NULL is the default.
-pub type PlatMessageHandler = Option<fn(&std::ffi::CStr, &std::ffi::CStr, u32)>;
+/// The message box a [`show_message`] opens (`None`: the default, stderr on POSIX).
+pub type MessageHandler = Option<fn(&CStr, &CStr, u32)>;
 
-const PLAT_MESSAGE_ERROR: u32 = 0x10;
+/// [`show_message`]'s flag of an error (`MB_ICONERROR`).
+pub const MESSAGE_ERROR: u32 = 0x10;
 
 /// One line of a message: "error: title: text\n" (an error flag, a missing title or text is just dropped).
 fn message_line(title: &[u8], text: &[u8], flags: u32) -> Vec<u8> {
     let mut line = Vec::with_capacity(title.len() + text.len() + 10);
-    if flags & PLAT_MESSAGE_ERROR != 0 {
+    if flags & MESSAGE_ERROR != 0 {
         line.extend_from_slice(b"error: ");
     }
     line.extend_from_slice(title);
@@ -24,7 +25,7 @@ fn message_line(title: &[u8], text: &[u8], flags: u32) -> Vec<u8> {
     line
 }
 
-/// The language prefixes of `PlatSystemLanguageId` on POSIX, in order (the first that the locale starts with).
+/// The language prefixes of [`system_language_id`] on POSIX, in order (the first that the locale starts with).
 #[cfg(any(unix, test))]
 const LANGUAGES: [(&[u8], u16); 19] = [
     (b"zh_TW", 0x404),
@@ -57,23 +58,7 @@ fn language_id(locale: Option<&[u8]>) -> u16 {
     LANGUAGES.iter().find(|(prefix, _)| locale.starts_with(prefix)).map_or(0x409, |&(_, id)| id)
 }
 
-/// FNV-1a, 32 bits (the machine id on POSIX).
-#[cfg(any(unix, test))]
-fn fnv1a(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(2_166_136_261, |hash, &b| (hash ^ b as u32).wrapping_mul(16_777_619))
-}
-
-/// The machine id of a machine-id file's first bytes: blanks at the end trimmed; None for an empty file.
-#[cfg(any(all(unix, not(target_os = "macos")), test))]
-fn machine_id_of(content: &[u8]) -> Option<u32> {
-    let mut length = content.len().min(128);
-    while length > 0 && matches!(content[length - 1], b'\n' | b'\r' | b' ') {
-        length -= 1;
-    }
-    (length > 0).then(|| fnv1a(&content[..length]))
-}
-
-/// The lock file of `PlatSystemSingleInstance` on POSIX: "<dir>/<name>-<uid>.lock" (`dir`: TMPDIR or /tmp), and C's
+/// The lock file of [`single_instance`] on POSIX: "<dir>/<name>-<uid>.lock" (`dir`: TMPDIR or /tmp), and C's
 /// 1023-byte cap of the C++ snprintf.
 #[cfg(any(unix, test))]
 fn single_instance_path(directory: Option<&[u8]>, name: &[u8], uid: u32) -> Vec<u8> {
@@ -89,15 +74,10 @@ fn single_instance_path(directory: Option<&[u8]>, name: &[u8], uid: u32) -> Vec<
 #[cfg(windows)]
 mod imp {
     use super::*;
-    use crate::plat_core::sim::gPlatSimMode;
+    use crate::plat_core::sim::SIM_MODE;
     use std::io::Write;
-    use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::Globalization::GetUserDefaultLangID;
-    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationA;
-    use windows_sys::Win32::System::Com::CoUninitialize;
     use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringA;
-    use windows_sys::Win32::System::SystemInformation::{GetVersion, GetWindowsDirectoryA};
-    use windows_sys::Win32::System::Threading::CreateMutexA;
     use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxA;
 
     pub fn language() -> u16 {
@@ -105,81 +85,43 @@ mod imp {
         unsafe { GetUserDefaultLangID() }
     }
 
-    pub fn version() -> u32 {
-        // SAFETY: no arguments.
-        unsafe { GetVersion() }
+    /// `EE_DEBUG_STDERR` set: debug lines and message boxes also go to stderr, which a console or a redirect can
+    /// keep (Unix builds always write them there).
+    fn mirror_to_stderr() -> bool {
+        static MIRROR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *MIRROR.get_or_init(|| std::env::var_os("EE_DEBUG_STDERR").is_some())
     }
 
-    pub fn shutdown() {
-        // SAFETY: no arguments.
-        unsafe { CoUninitialize() }
+    fn write_stderr(bytes: &[u8]) {
+        let mut stderr = std::io::stderr().lock();
+        let _ = stderr.write_all(bytes);
+        let _ = stderr.flush();
     }
 
-    /// CDKey::GetMachineId: the volume of the Windows directory, its serial (0 when GetVolumeInformation fails).
-    pub fn machine_id() -> Option<u32> {
-        const MAX_PATH: usize = 260;
-        let mut path = [0u8; MAX_PATH];
-        // SAFETY: stack buffers sized to Win32 limits and writable `serial`.
-        unsafe {
-            GetWindowsDirectoryA(path.as_mut_ptr(), MAX_PATH as u32);
-            let path_len = path.iter().position(|&c| c == 0).unwrap_or(MAX_PATH);
-            if path_len >= 2 && path[1] == b':' {
-                let root = [path[0], b':', b'\\', 0];
-                let mut serial = 0u32;
-                GetVolumeInformationA(
-                    root.as_ptr(),
-                    std::ptr::null_mut(),
-                    0,
-                    &mut serial,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    0,
-                );
-                return Some(serial);
-            }
+    pub fn show(title: &CStr, text: &CStr, flags: u32) {
+        let simulated = SIM_MODE.get() != 0;
+        if simulated || mirror_to_stderr() {
+            // the game's bytes unconverted
+            write_stderr(&message_line(title.to_bytes(), text.to_bytes(), flags));
         }
-        None
-    }
-
-    pub fn show(title: Option<&std::ffi::CStr>, text: Option<&std::ffi::CStr>, flags: u32) {
-        if gPlatSimMode.get() != 0 {
-            // the headless simulation: no modal box (it would wait for ever); stderr, the game's bytes unconverted
-            let line = message_line(
-                title.map_or(&[], std::ffi::CStr::to_bytes),
-                text.map_or(&[], std::ffi::CStr::to_bytes),
-                flags,
-            );
-            let mut stderr = std::io::stderr();
-            let _ = stderr.write_all(&line);
-            let _ = stderr.flush();
+        if simulated {
+            // the headless simulation: no modal box (it would wait for ever)
             return;
         }
-        // SAFETY: valid NUL-terminated C strings or null pointers.
+        // SAFETY: two NUL-terminated strings, borrowed for the call
         unsafe {
-            MessageBoxA(
-                std::ptr::null_mut(),
-                text.map_or(std::ptr::null(), |s| s.as_ptr().cast()),
-                title.map_or(std::ptr::null(), |s| s.as_ptr().cast()),
-                flags,
-            );
+            MessageBoxA(std::ptr::null_mut(), text.as_ptr().cast(), title.as_ptr().cast(), flags);
         }
     }
 
-    pub fn set_handler(_handler: PlatMessageHandler) {}
+    pub fn set_handler(_handler: MessageHandler) {}
 
-    pub fn debug_output(text: Option<&std::ffi::CStr>) {
-        // SAFETY: valid NUL-terminated C string or null pointer.
-        unsafe { OutputDebugStringA(text.map_or(std::ptr::null(), |s| s.as_ptr().cast())) };
-    }
-
-    pub fn single_instance(name: Option<&std::ffi::CStr>) -> c_int {
-        // SAFETY: valid NUL-terminated C string or null pointer.
-        let (mutex, err) = unsafe {
-            let m = CreateMutexA(std::ptr::null(), 0, name.map_or(std::ptr::null(), |s| s.as_ptr().cast()));
-            (m, GetLastError())
-        };
-        c_int::from(!mutex.is_null() && err == 0)
+    pub fn debug_output(text: &CStr) {
+        if mirror_to_stderr() {
+            write_stderr(text.to_bytes());
+        }
+        // SAFETY: a NUL-terminated string, borrowed for the call
+        unsafe { OutputDebugStringA(text.as_ptr().cast()) };
     }
 }
 
@@ -189,9 +131,9 @@ mod imp {
     use std::os::unix::ffi::OsStringExt;
     use std::sync::Mutex;
 
-    static HANDLER: Mutex<PlatMessageHandler> = Mutex::new(None);
+    static HANDLER: Mutex<MessageHandler> = Mutex::new(None);
 
-    fn handler() -> PlatMessageHandler {
+    fn handler() -> MessageHandler {
         *HANDLER.lock().unwrap()
     }
 
@@ -209,140 +151,101 @@ mod imp {
         language_id(locale.as_deref())
     }
 
-    pub fn version() -> u32 {
-        0x0a00_000a
-    }
-
-    pub fn shutdown() {}
-
-    pub fn machine_id() -> Option<u32> {
-        #[cfg(target_os = "macos")]
-        {
-            let mut uuid = [0u8; 16];
-            let wait = libc::timespec { tv_sec: 1, tv_nsec: 0 };
-            // SAFETY: 16-byte buffer and valid timespec.
-            if unsafe { libc::gethostuuid(uuid.as_mut_ptr(), &wait) } != 0 {
-                return None;
-            }
-            Some(fnv1a(&uuid))
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            // systemd's id, else D-Bus's older copy of it
-            for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
-                let Ok(content) = std::fs::read(path) else {
-                    continue;
-                };
-                if let Some(id) = machine_id_of(&content) {
-                    return Some(id);
-                }
-            }
-            None
-        }
-    }
-
-    pub fn show(title: Option<&std::ffi::CStr>, text: Option<&std::ffi::CStr>, flags: u32) {
+    pub fn show(title: &CStr, text: &CStr, flags: u32) {
         // the headless simulation: stderr (as on Windows), never a box (it has no display, and a box would wait for
         // ever)
-        let handler = if crate::plat_core::sim::gPlatSimMode.get() != 0 { None } else { handler() };
+        let handler = if crate::plat_core::sim::SIM_MODE.get() != 0 { None } else { handler() };
         if let Some(handler) = handler {
-            handler(title.unwrap_or(c""), text.unwrap_or(c""), flags);
+            handler(title, text, flags);
             return;
         }
-        write_stderr(&message_line(
-            title.map_or(&[], std::ffi::CStr::to_bytes),
-            text.map_or(&[], std::ffi::CStr::to_bytes),
-            flags,
-        ));
+        write_stderr(&message_line(title.to_bytes(), text.to_bytes(), flags));
     }
 
-    pub fn set_handler(handler: PlatMessageHandler) {
+    pub fn set_handler(handler: MessageHandler) {
         *HANDLER.lock().unwrap() = handler;
     }
 
-    pub fn debug_output(text: Option<&std::ffi::CStr>) {
-        write_stderr(text.map_or(&[], std::ffi::CStr::to_bytes));
+    pub fn debug_output(text: &CStr) {
+        write_stderr(text.to_bytes());
     }
 
-    pub fn single_instance(name: Option<&std::ffi::CStr>) -> c_int {
-        // SAFETY: POSIX getuid/open/flock/close with NUL-terminated path.
-        unsafe {
-            let path = single_instance_path(
-                getenv("TMPDIR").as_deref(),
-                name.map_or(&[], std::ffi::CStr::to_bytes),
-                libc::getuid(),
-            );
-            let path = crate::plat_core::c_text::terminated(&path);
-            let file = libc::open(path.as_ptr().cast(), libc::O_RDWR | libc::O_CREAT | libc::O_CLOEXEC, 0o600);
-            if file < 0 {
-                return 1; // no lock possible: let the game run
-            }
-            if libc::flock(file, libc::LOCK_EX | libc::LOCK_NB) != 0 {
-                libc::close(file);
-                return 0;
-            }
-            1 // kept open for the process's lifetime
+    pub fn single_instance(name: &CStr) -> bool {
+        use std::os::unix::fs::OpenOptionsExt;
+        let uid = rustix::process::getuid().as_raw();
+        let path = single_instance_path(getenv("TMPDIR").as_deref(), name.to_bytes(), uid);
+        let path = std::path::PathBuf::from(std::ffi::OsString::from_vec(path));
+        let Ok(file) =
+            std::fs::OpenOptions::new().read(true).write(true).create(true).truncate(false).mode(0o600).open(path)
+        else {
+            return true; // no lock possible: let the game run
+        };
+        if file.try_lock().is_err() {
+            return false;
         }
+        std::mem::forget(file); // kept open (and locked) for the process's lifetime
+        true
     }
 }
 
-pub fn PlatSystemLanguageId() -> u16 {
+/// The user's language as a Windows LANGID (POSIX: from the locale's environment).
+pub fn system_language_id() -> u16 {
     imp::language()
 }
 
-pub fn PlatSystemVersion() -> u32 {
-    imp::version()
+/// Claims the name for this process: false when another process of the user holds it. Windows claims it with a mutex
+/// it can also release (`ee_game_platform::claim_instance`).
+#[cfg(unix)]
+pub fn single_instance(name: &CStr) -> bool {
+    imp::single_instance(name)
 }
 
-pub fn PlatSystemShutdown() {
-    imp::shutdown()
-}
-
-pub unsafe fn PlatSystemMachineId(ok: *mut c_int) -> u32 {
-    match imp::machine_id() {
-        Some(id) => {
-            if !ok.is_null() {
-                *ok = 1;
-            }
-            id
-        }
-        None => {
-            if !ok.is_null() {
-                *ok = 0;
-            }
-            0
-        }
-    }
-}
-
-pub fn PlatSystemSingleInstance(name: &std::ffi::CStr) -> c_int {
-    imp::single_instance(Some(name))
-}
-
-pub use imp::show as show_message;
-
-pub unsafe fn PlatMessageShow(title: *const c_char, text: *const c_char, flags: u32) {
-    let title = (!title.is_null()).then(|| std::ffi::CStr::from_ptr(title));
-    let text = (!text.is_null()).then(|| std::ffi::CStr::from_ptr(text));
+/// A modal message to the user (the installed handler's box, stderr without one; never a box in EE-SIM).
+pub fn show_message(title: &CStr, text: &CStr, flags: u32) {
     imp::show(title, text, flags)
 }
 
-pub fn PlatMessageSetHandler(handler: PlatMessageHandler) {
+/// Installs the message box [`show_message`] opens (POSIX; Windows has its own).
+pub fn set_message_handler(handler: MessageHandler) {
     imp::set_handler(handler)
 }
 
-pub fn PlatDebugOutput(text: &std::ffi::CStr) {
-    if let Some(handler) = PlatDebugGetHandler() {
+/// A line for a developer: the debug handler's, else the debugger's (Windows) or stderr.
+pub fn debug_output(text: &CStr) {
+    if let Some(handler) = debug_handler() {
         handler(text);
         return;
     }
-    imp::debug_output(Some(text))
+    imp::debug_output(text)
+}
+
+/// Sends the process's standard error to a new file at `path` (replacing any file there): the stream's later writes,
+/// Rust's and the native libraries', go to it.
+pub fn redirect_stderr(path: &std::path::Path) -> std::io::Result<()> {
+    let file = std::fs::File::create(path)?;
+    #[cfg(unix)]
+    rustix::stdio::dup2_stderr(&file)?;
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::IntoRawHandle;
+        use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
+        // SAFETY: the open file's handle, given up by the `File`: standard error's from now on, and never closed
+        if unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_stderr_redirect_to_a_bad_path_fails_and_leaves_the_stream() {
+        assert!(super::redirect_stderr(std::path::Path::new("/no/such/directory/at/all/here\0")).is_err());
+    }
+
     use super::*;
-    use crate::plat_core::sim::PlatDebugSetHandler;
+    use crate::plat_core::sim::set_debug_handler;
     use std::sync::Mutex;
 
     #[test]
@@ -374,22 +277,6 @@ mod tests {
     }
 
     #[test]
-    fn fnv1a_golden() {
-        assert_eq!(fnv1a(b""), 2_166_136_261);
-        assert_eq!(fnv1a(b"a"), 0xe40c292c);
-        assert_eq!(fnv1a(b"foobar"), 0xbf9cf968);
-    }
-
-    #[test]
-    fn machine_id_content() {
-        assert_eq!(machine_id_of(b"abc\n \r"), Some(fnv1a(b"abc")));
-        assert_eq!(machine_id_of(b"\n"), None);
-        assert_eq!(machine_id_of(b""), None);
-        let long = vec![b'x'; 300];
-        assert_eq!(machine_id_of(&long), Some(fnv1a(&long[..128])));
-    }
-
-    #[test]
     fn single_instance_paths() {
         assert_eq!(single_instance_path(None, b"game", 7), b"/tmp/game-7.lock");
         assert_eq!(single_instance_path(Some(b""), b"game", 7), b"/tmp/game-7.lock");
@@ -407,42 +294,32 @@ mod tests {
     fn debug_output_goes_to_the_handler() {
         let _guard = crate::plat_core::test_globals();
         SEEN.lock().unwrap().clear();
-        PlatDebugSetHandler(Some(record_debug));
-        PlatDebugOutput(c"one");
-        PlatDebugOutput(c"");
-        PlatDebugSetHandler(None);
+        set_debug_handler(Some(record_debug));
+        debug_output(c"one");
+        debug_output(c"");
+        set_debug_handler(None);
         // no handler: the default path must not crash
-        PlatDebugOutput(c"to the debugger or stderr\n");
+        debug_output(c"to the debugger or stderr\n");
         assert_eq!(*SEEN.lock().unwrap(), vec![b"one".to_vec(), b"".to_vec()]);
     }
 
     #[test]
     fn system_facts() {
-        let _ = PlatSystemLanguageId();
-        assert_ne!(PlatSystemVersion(), 0);
-        assert!(imp::machine_id().is_some(), "machine id found");
+        assert_ne!(system_language_id(), 0);
     }
 
     #[cfg(windows)]
     mod windows {
         use super::*;
-        use crate::plat_core::sim::gPlatSimMode;
+        use crate::plat_core::sim::SIM_MODE;
 
         #[test]
         fn simulation_mode_writes_no_message_box() {
             let _guard = crate::plat_core::test_globals();
-            gPlatSimMode.set(1);
+            SIM_MODE.set(1);
             // a real MessageBoxA would block the test run for ever; the simulation branch writes one line to stderr
-            imp::show(Some(c"title"), Some(c"text"), 0x10);
-            gPlatSimMode.set(0);
-        }
-
-        #[test]
-        fn single_instance_reports_a_second_copy() {
-            let name = std::ffi::CString::new(format!("ee_plat_core_test_{}", std::process::id())).unwrap();
-            assert_eq!(PlatSystemSingleInstance(&name), 1);
-            assert_eq!(PlatSystemSingleInstance(&name), 0);
-            assert_eq!(crate::plat_sys::thread::last_error(), 183); // ERROR_ALREADY_EXISTS
+            imp::show(c"title", c"text", 0x10);
+            SIM_MODE.set(0);
         }
     }
 
@@ -459,13 +336,13 @@ mod tests {
                 CALLS.fetch_add(1, Ordering::SeqCst);
             }
             let _guard = crate::plat_core::test_globals();
-            PlatMessageSetHandler(Some(handler));
-            imp::show(None, Some(c"x"), 7);
+            set_message_handler(Some(handler));
+            imp::show(c"", c"x", 7);
             // the headless simulation never calls the handler (no box): the line goes to stderr
-            crate::plat_core::sim::gPlatSimMode.set(1);
-            imp::show(Some(c"title"), Some(c"text"), 7);
-            crate::plat_core::sim::gPlatSimMode.set(0);
-            PlatMessageSetHandler(None);
+            crate::plat_core::sim::SIM_MODE.set(1);
+            imp::show(c"title", c"text", 7);
+            crate::plat_core::sim::SIM_MODE.set(0);
+            set_message_handler(None);
             assert_eq!(CALLS.load(Ordering::SeqCst), 1);
         }
 
@@ -473,7 +350,7 @@ mod tests {
         fn single_instance_locks_a_file() {
             let _guard = crate::plat_core::test_globals();
             let name = std::ffi::CString::new(format!("ee_plat_core_test_{}", std::process::id())).unwrap();
-            assert_eq!(imp::single_instance(Some(&name)), 1);
+            assert!(imp::single_instance(&name));
         }
     }
 }

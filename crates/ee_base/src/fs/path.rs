@@ -4,52 +4,55 @@
 
 use std::ffi::{CStr, CString};
 
-use crate::fs::archive_obj::EeFsArchiveObj;
-use crate::fs::memfile::EeFsMemFile;
-use crate::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-use crate::fs::status;
+use crate::fs::archive_obj::ArchiveFile;
+use crate::fs::error::{Error, Result};
+use crate::fs::spec::{startup_directory, startup_volume, FileSpec, TempSpec};
+use crate::plat_core::utf8;
 
-/// `FindFile(name, outFile, outDirectory)`'s search: the directories in order (each searched by a copy of its spec,
-/// so no search handle is shared between threads), then the archives (the name lower-cased). A file found in a
-/// directory is left in `found` and in `out_directory`; a member found in archive `*out_archive` is handed back in
-/// `*out_member` and `out_directory` becomes that archive's file. kErrorNotFound when neither has it.
-#[allow(clippy::too_many_arguments)]
+/// Search a private copy of each directory before trying the archives.
+/// The returned file owns its name and any decompressed member bytes.
 pub fn path_find(
     directories: &[TempSpec],
-    archives: &[Box<EeFsArchiveObj>],
-    name: &EeFsString,
-    found: &mut EeFsSpec,
-    out_directory: &mut EeFsSpec,
-    out_member: &mut Option<EeFsMemFile>,
-    out_archive: &mut usize,
-    startup_volume: &EeFsString,
-    startup_directory: &EeFsString,
-) -> i32 {
-    let Ok(pattern) = CString::new(name.bytes()) else {
-        return status::NOT_FOUND;
-    };
-    for d in directories {
-        let mut directory = TempSpec::clone_from(&d.0);
-        if directory.0.first_file(&pattern, found, startup_volume, startup_directory) == status::OK {
-            out_directory.assign(found);
-            directory.0.close_search();
-            return status::OK;
+    archives: &[Box<ArchiveFile>],
+    name: &[u8],
+    out_directory: Option<&mut FileSpec>,
+) -> Result<TempSpec> {
+    let name = crate::ustring::until_nul(name);
+    if !directories.is_empty() {
+        let pattern = CString::new(name).map_err(|_| Error::NotFound)?;
+        let mut found = TempSpec::startup();
+        let volume = startup_volume();
+        let root = startup_directory();
+        for d in directories {
+            let mut directory = TempSpec::clone_from(&d.0);
+            if directory.0.first_file(&pattern, &mut found.0, &volume, &root).is_ok() {
+                if let Some(out) = out_directory {
+                    out.assign(&found.0);
+                }
+                directory.0.close_search();
+                return Ok(found);
+            }
         }
     }
-    let mut lowered = crate::ustring::OwnedUString::from_bytes(name.bytes());
-    if let Some(r) = lowered.as_record_mut() {
-        r.change_case(false);
-    }
-    for (i, archive) in archives.iter().enumerate() {
-        let (result, member) = archive.find_member(lowered.bytes());
-        if result == status::OK {
-            out_directory.assign(archive.archive_file());
-            *out_member = member;
-            *out_archive = i;
-            return status::OK;
+    if !archives.is_empty() {
+        let lowered = archive_key(name);
+        for archive in archives {
+            if let Some((member, Ok(()))) = archive.find_member(&lowered) {
+                if let Some(out) = out_directory {
+                    out.assign(archive.archive_file());
+                }
+                return Ok(super::path_obj::new_archive_member(archive, &lowered, member).into_spec());
+            }
         }
     }
-    status::NOT_FOUND
+    Err(Error::NotFound)
+}
+
+/// Preserve the original fixed-width case conversion for legacy and invalid bytes.
+pub(super) fn archive_key(name: &[u8]) -> Vec<u8> {
+    let mut key = crate::ustring::until_nul(name).to_vec();
+    utf8::map_in_place(&mut key, utf8::fold);
+    key
 }
 
 /// `ListFiles`' walk of the directories: every match of `pattern` in each directory, named relative to it, handed
@@ -58,20 +61,20 @@ pub fn path_find(
 pub fn path_list_directories(
     directories: &[TempSpec],
     pattern: &CStr,
-    previous: i32,
+    previous: Result<()>,
     sink: &mut impl FnMut(&CStr),
-    startup_volume: &EeFsString,
-    startup_directory: &EeFsString,
-) -> i32 {
+    startup_volume: &[u8],
+    startup_directory: &[u8],
+) -> Result<()> {
     let mut result = previous;
     let mut file = TempSpec::new();
     file.0.basic_init();
     file.0.init(startup_volume, startup_directory);
     for root in directories {
-        let root_length = (root.0.volume.length().wrapping_add(root.0.directory.length())) as usize;
+        let root_length = root.0.volume.len() + root.0.directory.len();
         let mut directory = TempSpec::clone_from(&root.0);
         result = directory.0.first_file(pattern, &mut file.0, startup_volume, startup_directory);
-        while result == status::OK {
+        while result.is_ok() {
             let whole = file.0.full_path_bytes();
             let rel = whole.get(root_length..).unwrap_or(&[]);
             let capped = &rel[..rel.len().min(259)];

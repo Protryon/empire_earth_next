@@ -5,8 +5,6 @@
 //! Golden: `golden_surface.txt` is the call trace printed by the real `DX7Surface.cpp` compiled with clang-cl against a
 //! fake of `GX.h` (scratch generator, 2026-11-09), replayed here on the recorder.
 
-use core::ffi::c_void;
-
 use crate::dx7::api::*;
 use crate::dx7::filter::Rect;
 
@@ -45,122 +43,93 @@ pub fn to_irect(rect: Rect) -> IRect {
     }
 }
 
-fn map_lost(error: i32, also_busy: bool, host: &mut impl Host) -> i32 {
-    if error == GX_OK {
-        K_OK
-    } else if error == GXERR_SURFACELOST || (also_busy && error == GXERR_SURFACEBUSY) {
-        K_NOT_SUPPORTED
-    } else {
-        host.record_native_error(error);
-        K_NATIVE
+fn map_lost(result: Result<(), GxError>, also_busy: bool, host: &mut impl Host) -> i32 {
+    match result {
+        Ok(()) => K_OK,
+        Err(GxError::SURFACE_LOST) => K_NOT_SUPPORTED,
+        Err(GxError::SURFACE_BUSY) if also_busy => K_NOT_SUPPORTED,
+        Err(error) => native(host, error),
+    }
+}
+
+fn native(host: &mut impl Host, error: GxError) -> i32 {
+    host.record_native_error(error.0);
+    K_NATIVE
+}
+
+/// Runs `call` again while GX says it is still drawing, sleeping `ms` between.
+fn retry<T>(host: &mut impl Host, ms: u32, mut call: impl FnMut() -> Result<T, GxError>) -> Result<T, GxError> {
+    loop {
+        match call() {
+            Err(GxError::WAS_STILL_DRAWING) => host.sleep(ms),
+            result => return result,
+        }
     }
 }
 
 /// `DX7Surface::Clear` (both forms; `rect` is `None` for the whole surface), `fill` packed by the C++.
-pub fn clear<G: Gx>(gx: &mut G, host: &mut impl Host, s: H, rect: Option<IRect>, fill: u32) -> i32 {
-    let error = retry_still_drawing(host, 0, || gx.surface_blt(s, rect, NULL, None, GXBLT_COLORFILL, Some(fill)));
-    map_lost(error, false, host)
+pub fn clear<G: Gx>(gx: &mut G, host: &mut impl Host, s: GxSurface, rect: Option<IRect>, fill: u32) -> i32 {
+    let result = retry(host, 0, || gx.fill_surface(s, rect, fill));
+    map_lost(result, false, host)
 }
 
-/// `DX7Surface::CopyTo`: `target` is the destination's `GXSurface*`; the RECTs are in pixels.
+/// `DX7Surface::CopyTo`: `target` is the destination's GX surface; the RECTs are in pixels.
 pub fn copy_to<G: Gx>(
     gx: &mut G,
     host: &mut impl Host,
-    source: H,
-    target: H,
+    source: GxSurface,
+    target: GxSurface,
     source_rect: IRect,
     destination_rect: IRect,
     transparent: bool,
 ) -> i32 {
     let flags = if transparent { GXBLT_DONOTWAIT | GXBLT_KEYSRC } else { GXBLT_DONOTWAIT };
-    let error = retry_still_drawing(host, 0, || {
-        gx.surface_blt(target, Some(destination_rect), source, Some(source_rect), flags, None)
-    });
-    map_lost(error, true, host)
+    let result = retry(host, 0, || gx.copy_surface(target, destination_rect, source, source_rect, flags));
+    map_lost(result, true, host)
 }
 
 /// `DX7Surface::Flip`.
-pub fn flip<G: Gx>(gx: &mut G, host: &mut impl Host, s: H, wait: bool) -> i32 {
+pub fn flip<G: Gx>(gx: &mut G, host: &mut impl Host, s: GxSurface, wait: bool) -> i32 {
     let flags = if wait { GXFLIP_DONOTWAIT } else { GXFLIP_DONOTWAIT | GXFLIP_NOVSYNC };
-    let error = retry_still_drawing(host, 0, || gx.surface_flip(s, flags));
-    map_lost(error, false, host)
+    let result = retry(host, 0, || gx.flip_surface(s, flags));
+    map_lost(result, false, host)
 }
 
-/// The result of `DX7Surface::Lock` (the C++ stores the rest in its fields when `locked`).
-#[derive(Clone, Copy, Debug)]
-pub struct LockOutcome {
-    pub result: i32,
-    pub memory: *mut c_void,
-    pub pitch: i32,
-    pub locked: bool,
-}
-
-/// `DX7Surface::Lock`.
-pub fn lock<G: Gx>(gx: &mut G, host: &mut impl Host, s: H) -> LockOutcome {
-    let locked = loop {
-        let locked = gx.surface_lock(s);
-        if locked.result != GXERR_WASSTILLDRAWING {
-            break locked;
-        }
-        host.sleep(0);
-    };
-    if locked.result == GX_OK {
-        LockOutcome { result: K_OK, memory: locked.memory, pitch: locked.pitch, locked: true }
-    } else if locked.result == GXERR_SURFACELOST {
-        LockOutcome { result: K_NOT_SUPPORTED, memory: NULL, pitch: 0, locked: false }
-    } else {
-        host.record_native_error(locked.result);
-        LockOutcome { result: K_NATIVE, memory: NULL, pitch: 0, locked: false }
+/// `DX7Surface::Lock`: the memory and pitch, or the `ESError`.
+pub fn lock<G: Gx>(gx: &mut G, host: &mut impl Host, s: GxSurface) -> Result<SurfaceLock, i32> {
+    match retry(host, 0, || gx.lock_surface(s)) {
+        Ok(locked) => Ok(locked),
+        Err(GxError::SURFACE_LOST) => Err(K_NOT_SUPPORTED),
+        Err(error) => Err(native(host, error)),
     }
 }
 
 /// `DX7Surface::Unlock`: (result, whether `mIsLocked` is cleared).
-pub fn unlock<G: Gx>(gx: &mut G, host: &mut impl Host, s: H) -> (i32, bool) {
-    let error = gx.surface_unlock(s);
-    if error != GX_OK && error != GXERR_NOTLOCKED {
-        host.record_native_error(error);
-        (K_NATIVE, false)
-    } else {
-        (K_OK, true)
+pub fn unlock<G: Gx>(gx: &mut G, host: &mut impl Host, s: GxSurface) -> (i32, bool) {
+    match gx.unlock_surface(s) {
+        Ok(()) | Err(GxError::NOT_LOCKED) => (K_OK, true),
+        Err(error) => (native(host, error), false),
     }
 }
 
 /// `DX7Surface::RestoreSurface`.
-pub fn restore<G: Gx>(gx: &mut G, host: &mut impl Host, s: H) -> i32 {
-    let error = gx.surface_restore(s);
-    if error != GX_OK {
-        host.record_native_error(error);
-        K_NATIVE
-    } else {
-        K_OK
-    }
+pub fn restore<G: Gx>(gx: &mut G, host: &mut impl Host, s: GxSurface) -> i32 {
+    gx.restore_surface(s).map_or_else(|error| native(host, error), |()| K_OK)
 }
 
 /// `DX7Surface::AttachSurface`'s GX call; OK -> the C++ records the reference.
-pub fn attach<G: Gx>(gx: &mut G, host: &mut impl Host, s: H, other: H) -> i32 {
-    let error = gx.surface_add_attached(s, other);
-    if error == GX_OK {
-        K_OK
-    } else {
-        host.record_native_error(error);
-        K_NATIVE
-    }
+pub fn attach<G: Gx>(gx: &mut G, host: &mut impl Host, s: GxSurface, other: GxSurface) -> i32 {
+    gx.attach_surface(s, other).map_or_else(|error| native(host, error), |()| K_OK)
 }
 
 /// `DX7Surface::DetachSurface`'s GX call; OK -> the C++ erases and dereferences.
-pub fn detach<G: Gx>(gx: &mut G, host: &mut impl Host, s: H, other: H) -> i32 {
-    let error = gx.surface_delete_attached(s, other);
-    if error == GX_OK {
-        K_OK
-    } else {
-        host.record_native_error(error);
-        K_NATIVE
-    }
+pub fn detach<G: Gx>(gx: &mut G, host: &mut impl Host, s: GxSurface, other: GxSurface) -> i32 {
+    gx.detach_surface(s, other).map_or_else(|error| native(host, error), |()| K_OK)
 }
 
 /// `DX7Surface::SetTransparencyColor`'s key (`GXCKEY_SRCBLT`, low = high = `color` packed by the C++).
-pub fn set_transparency_color<G: Gx>(gx: &mut G, s: H, color: u32) {
-    gx.surface_set_color_key(s, color);
+pub fn set_transparency_color<G: Gx>(gx: &mut G, s: GxSurface, color: u32) {
+    gx.set_surface_key(s, color);
 }
 
 /// `DX7Surface::GetAllocatedSize`'s own part: depth / 8 * height * width (`unsigned long` wrap-around).
@@ -187,8 +156,9 @@ mod tests {
         Rect { left: l, top: t, right: r, bottom: b }
     }
 
-    const S1: H = 1 as H;
-    const S2: H = 2 as H;
+    fn s(n: usize) -> GxSurface {
+        GxSurface::new(n).unwrap()
+    }
     const R10: IRect = IRect { left: 1, top: 2, right: 10, bottom: 12 };
     const R20: IRect = IRect { left: 3, top: 5, right: 21, bottom: 25 };
 
@@ -196,79 +166,78 @@ mod tests {
         match name {
             "clear_whole_retry" => {
                 gx.queue("blt", &[GXERR_WASSTILLDRAWING, GXERR_WASSTILLDRAWING, GX_OK]);
-                clear(gx, h, S1, None, 0x1122_3344)
+                clear(gx, h, s(1), None, 0x1122_3344)
             }
             "clear_rect_lost" => {
                 gx.queue("blt", &[GXERR_SURFACELOST]);
-                clear(gx, h, S1, Some(R10), 0xaa)
+                clear(gx, h, s(1), Some(R10), 0xaa)
             }
             "clear_rect_err" => {
                 gx.queue("blt", &[0x123]);
-                clear(gx, h, S1, Some(R10), 7)
+                clear(gx, h, s(1), Some(R10), 7)
             }
-            "copy_ok" => copy_to(gx, h, S1, S2, R10, R20, false),
+            "copy_ok" => copy_to(gx, h, s(1), s(2), R10, R20, false),
             "copy_key_busy" => {
                 gx.queue("blt", &[GXERR_SURFACEBUSY]);
-                copy_to(gx, h, S1, S2, R10, R20, true)
+                copy_to(gx, h, s(1), s(2), R10, R20, true)
             }
             "copy_lost" => {
                 gx.queue("blt", &[GXERR_SURFACELOST]);
-                copy_to(gx, h, S1, S2, R10, R20, false)
+                copy_to(gx, h, s(1), s(2), R10, R20, false)
             }
             "copy_err" => {
                 gx.queue("blt", &[0x77]);
-                copy_to(gx, h, S1, S2, R10, R20, false)
+                copy_to(gx, h, s(1), s(2), R10, R20, false)
             }
             "flip_wait_retry" => {
                 gx.queue("flip", &[GXERR_WASSTILLDRAWING, GX_OK]);
-                flip(gx, h, S1, true)
+                flip(gx, h, s(1), true)
             }
             "flip_novsync_lost" => {
                 gx.queue("flip", &[GXERR_SURFACELOST]);
-                flip(gx, h, S1, false)
+                flip(gx, h, s(1), false)
             }
             "lock_retry" => {
                 gx.queue("lock", &[GXERR_WASSTILLDRAWING, GX_OK]);
-                let o = lock(gx, h, S1);
-                assert!(o.locked);
-                assert_eq!(o.memory as usize, 0x1000);
+                let o = lock(gx, h, s(1)).unwrap();
+                assert_eq!(o.memory, 0x1000);
                 assert_eq!(o.pitch, 1280);
-                o.result
+                K_OK
             }
             "lock_lost" => {
                 gx.queue("lock", &[GXERR_SURFACELOST]);
-                lock(gx, h, S1).result
+                lock(gx, h, s(1)).unwrap_err()
             }
             "lock_err" => {
                 gx.queue("lock", &[0x55]);
-                lock(gx, h, S1).result
+                lock(gx, h, s(1)).unwrap_err()
             }
-            "unlock_ok" => unlock(gx, h, S1).0,
+            "unlock_ok" => unlock(gx, h, s(1)).0,
             "unlock_notlocked" => {
                 gx.queue("unlock", &[GXERR_NOTLOCKED]);
-                let (r, cleared) = unlock(gx, h, S1);
+                let (r, cleared) = unlock(gx, h, s(1));
                 assert!(cleared);
                 r
             }
             "unlock_err" => {
                 gx.queue("unlock", &[0x56]);
-                let (r, cleared) = unlock(gx, h, S1);
+                let (r, cleared) = unlock(gx, h, s(1));
                 assert!(!cleared);
                 r
             }
-            "attach_ok" => attach(gx, h, S1, S2),
+            "attach_ok" => attach(gx, h, s(1), s(2)),
             "attach_err" => {
                 gx.queue("add_attached", &[0x10]);
-                attach(gx, h, S1, S2)
+                attach(gx, h, s(1), s(2))
             }
-            "detach_ok" => detach(gx, h, S1, S2),
+            "detach_ok" => detach(gx, h, s(1), s(2)),
             "detach_err" => {
                 gx.queue("delete_attached", &[0x11]);
-                detach(gx, h, S1, S2)
+                detach(gx, h, s(1), s(2))
             }
-            "restore_ok" => restore(gx, h, S1),
+            "restore_ok" => restore(gx, h, s(1)),
             "colorkey" => {
-                set_transparency_color(gx, S1, 0xf81f);
+                set_transparency_color(gx, s(1), 0xf81f);
                 0
             }
             other => panic!("unknown scenario {other}"),

@@ -1,0 +1,26 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -361,4 +361,23 @@
+     end
+     update_pending(rs)
++    if view.epoch >= 3 and view.time >= (rs.probe_at or 0) then
++        rs.probe_at = view.time + 60000
++        for _, id in ipairs({4091,4092}) do
++            local t = tech(view,id)
++            local found = false
++            for _, v in ipairs(rs.candidates) do if v == id then found = true end end
++            if t then
++                local p = 0
++                for _, producer in ipairs(t.producers) do p = p + U().count(producer) end
++                local lists = R.state(memory).lists
++                print(string.format("classic_lua trial.probe id=%d enabled=%s candidate=%s wanted=%s workers=%d producers=%d available=%s producible=%s afford=%s bought=%s",
++                    id, tostring(rs.enabled), tostring(found), tostring(is_wanted(t)),
++                    #lists[id == 4091 and "gold" or "iron"], p, tostring(t.available),
++                    tostring(t.producible), tostring(U().can_afford(view,memory,t.cost,1,nil)), tostring(t.researched)))
++            else
++                print(string.format("classic_lua trial.probe id=%d missing", id))
++            end
++        end
++    end
+     if view.time > rs.next_time then
+         choose_research(view, memory)

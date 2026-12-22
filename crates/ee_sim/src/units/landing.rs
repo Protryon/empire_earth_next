@@ -5,6 +5,9 @@
 //! host) and a fleeing unit's point ahead (`EEGetRandomPointAhead`: 4..12 tiles from the unit along its
 //! goal-to-unit heading, +-20 degrees, on its land continent, up to 13 tries).
 
+use crate::astar::cm_query::PathRegion;
+use crate::ids::UnitClassHandle;
+use crate::world::game_hooks::{GameWorld, PendingDraw};
 use ee_base::math::um::{floor as um_floor, um_cos};
 
 /// `EEFindLandingPoint(unit, ioTarget)` from the unit's location `at`; `can` is `CanGetTo(unit, x, y)`.
@@ -13,6 +16,12 @@ pub fn find_landing_point(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], t
     if can(target[0] as i32, target[1] as i32) {
         return;
     }
+    fallback_landing(can, at, target)
+}
+
+/// Keep the location from the first reach check. Every fallback query runs
+/// after the previous check has published its note.
+fn fallback_landing(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], target: &mut [f32; 3]) {
     let (mut x, mut y) = (at[0], at[1]);
     let (mut tx, mut ty) = (target[0], target[1]);
     let mut found = false;
@@ -55,44 +64,94 @@ pub fn find_landing_point(can: &mut dyn FnMut(i32, i32) -> bool, at: [f32; 2], t
     target[1] = y;
 }
 
-/// What `EEGetRandomPointAhead` asks of the world, in the original's order.
-pub trait AheadWorld {
-    /// `EEHeadingBetween(from, to)` then `EEJitterHeading(heading, -20, 20)` (the unit utilities', noted)
-    fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32;
-    /// `gContinentManager.GetContinent(tile, kAIPathLandMass)`
-    fn land_mass(&mut self, x: i32, y: i32) -> u16;
-    /// `gPhysics->GetRandom(4.0f, 12.0f)`
-    fn radius(&mut self) -> f32;
-    /// `gMapWidth`, `gMapHeight`
-    fn map_size(&mut self) -> (u32, u32);
+/// The original tile is queried unconditionally. Candidates are tested
+/// against the same continent grid that supplies their land mass.
+#[derive(Clone, Copy)]
+pub enum AheadTile {
+    Origin(i32, i32),
+    Candidate(i32, i32),
 }
 
-/// `kAIPathLandMass`
-pub const LAND_MASS: i32 = 2;
+impl AheadTile {
+    pub(crate) fn read(self, world: &crate::World) -> Option<u16> {
+        let grid = crate::astar::cm_unit::RegionGrid::in_world(world).expect("the continent manager's record");
+        let (width, height) = grid.dimensions();
+        self.resolve(width, height, |x, y| grid.region((x, y), PathRegion::LandMass))
+    }
 
-/// `EEGetRandomPointAhead(unit, outPoint)`: the unit's goal location (None: no goal), position and tile -> whether
-/// found and the point (its position when not; the zero point without a goal).
-pub fn point_ahead(
-    w: &mut dyn AheadWorld,
-    goal: Option<[f32; 3]>,
-    position: [f32; 3],
-    tile: (i32, i32),
-) -> (bool, [f32; 2]) {
-    let Some(goal) = goal else { return (false, [0.0, 0.0]) };
-    let angle = w.heading(goal, position);
-    let continent = w.land_mass(tile.0, tile.1);
-    let mut out = [0.0f32; 2];
-    for _ in 0..13 {
-        let radius = w.radius();
-        out[0] = um_cos(angle) * radius + position[0];
-        out[1] = um_cos(1.570_796_4 - angle) * radius + position[1];
-        let (x, y) = (out[0] as i32, out[1] as i32);
-        let (width, height) = w.map_size();
-        if (x as u32) < width && (y as u32) < height && w.land_mass(x, y) == continent {
-            return (true, out);
+    fn resolve(self, width: u32, height: u32, land: impl FnOnce(i32, i32) -> u16) -> Option<u16> {
+        match self {
+            Self::Origin(x, y) => Some(land(x, y)),
+            Self::Candidate(x, y) if (x as u32) < width && (y as u32) < height => Some(land(x, y)),
+            Self::Candidate(..) => None,
         }
     }
-    (false, [position[0], position[1]])
+}
+
+trait AheadWorld {
+    fn land_mass(&mut self, tile: AheadTile) -> Option<u16>;
+    fn radius(&mut self) -> Result<f32, PendingDraw>;
+}
+
+impl AheadWorld for crate::World {
+    fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
+        tile.read(self)
+    }
+    fn radius(&mut self) -> Result<f32, PendingDraw> {
+        self.try_gameplay_draw().map(radius)
+    }
+}
+
+fn radius(draw: f32) -> f32 {
+    draw * 8.0 + 4.0
+}
+
+/// Keep the original continent across radius observations, but check each
+/// candidate against the live grid after the draw.
+struct Search {
+    angle: f32,
+    position: [f32; 3],
+    origin: AheadTile,
+    continent: Option<u16>,
+    remaining: usize,
+}
+
+impl Search {
+    fn new(angle: f32, position: [f32; 3], tile: (i32, i32)) -> Self {
+        Self { angle, position, origin: AheadTile::Origin(tile.0, tile.1), continent: None, remaining: 13 }
+    }
+
+    fn advance(
+        &mut self,
+        world: &mut impl AheadWorld,
+        mut resumed: Option<f32>,
+    ) -> Result<(bool, [f32; 2]), PendingDraw> {
+        let continent = *self.continent.get_or_insert_with(|| world.land_mass(self.origin).expect("the origin tile"));
+        let [x, y, _] = self.position;
+        while self.remaining != 0 {
+            let distance = match resumed.take() {
+                Some(distance) => distance,
+                None => world.radius()?,
+            };
+            self.remaining -= 1;
+            let point = [um_cos(self.angle) * distance + x, um_cos(1.570_796_4 - self.angle) * distance + y];
+            if world.land_mass(AheadTile::Candidate(point[0] as i32, point[1] as i32)) == Some(continent) {
+                return Ok((true, point));
+            }
+        }
+        Ok((false, [x, y]))
+    }
+
+    fn run(mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<(bool, [f32; 2])> {
+        use crate::world::game_hooks::DrawStep::{Done, Wait};
+        owner.draw_phase(
+            |world, resumed| match self.advance(world, resumed.map(|((), draw)| radius(draw))) {
+                Ok(result) => Done(Some(result)),
+                Err(wait) => Wait((), wait),
+            },
+            sim_world,
+        )
+    }
 }
 
 /// `UMAbs`
@@ -104,55 +163,80 @@ fn abs(v: f32) -> f32 {
     }
 }
 
-/// `EEFindLandingPoint(unit, ioTarget)` (EEWheel.cpp's forwarder).
+/// Keep the starting location while checking every fallback against this unit.
 #[cfg(not(test))]
-pub fn ee_units_find_landing_point(unit: u64, target: &mut [f32; 3]) {
-    let l = crate::units::unit_geom::with_unit(unit, |u| u.location()).expect("a live unit");
-    find_landing_point(&mut |x, y| crate::units::uu_host::can_get_to(unit, x, y), [l[0], l[1]], target);
+impl super::step::UnitStep<'_> {
+    pub(super) fn landing_point(&mut self, target: &mut [f32; 3]) {
+        let unit = self.handle;
+        let [x, y, _] = crate::world::UnitView::from_world_handle(self.world, unit).expect("a live unit").location();
+        find_landing_point(&mut |x, y| crate::astar::cm_unit::can_get_to_in(self.world, unit, (x, y)), [x, y], target);
+    }
 }
 
-#[cfg(not(test))]
-struct Ahead;
+/// Re-read the retained goal and the dispatch class after the destination
+/// callback. A new order on the aircraft must not replace that goal.
+pub(super) enum Altitude {
+    Cruise,
+    Explore(Option<crate::ids::GoalId>),
+}
 
-#[cfg(not(test))]
-impl AheadWorld for Ahead {
-    fn heading(&mut self, from: [f32; 3], to: [f32; 3]) -> f32 {
-        use crate::units::uu_ffi::{ee_units_uu_jitter_heading, heading_between};
-        ee_units_uu_jitter_heading(heading_between(from, to), -20.0, 20.0)
-    }
-    fn land_mass(&mut self, x: i32, y: i32) -> u16 {
-        let r = crate::astar::world_view::cm().expect("the continent manager's record");
-        #[allow(clippy::unnecessary_cast)] // c_long is 64 bits off Windows
-        {
-            r.region_id(x as i32, y as i32, LAND_MASS as i32)
+impl Altitude {
+    pub(super) fn apply(self, world: &crate::World, class: Option<UnitClassHandle>, target: &mut [f32; 3]) {
+        if let Self::Explore(goal) = self {
+            let kind = crate::unit_ids::EEUnitGoalKind::kGoalExplore as u8;
+            if super::goal_obj::goal_kind_at_in(world, goal) != kind {
+                return;
+            }
         }
-    }
-    fn radius(&mut self) -> f32 {
-        crate::units::uu_direct::with_game(|g| g.random_float(4.0, 12.0))
-    }
-    #[allow(clippy::unnecessary_cast)] // c_ulong is 64 bits off Windows
-    fn map_size(&mut self) -> (u32, u32) {
-        let r = crate::astar::world_view::cm().expect("the continent manager's record");
-        (r.width as u32, r.height as u32)
+        target[2] = world.unit_classes().by_handle(class).map_or(0., |c| c.fields.mCruiseAltitude);
     }
 }
 
-/// `EEGetRandomPointAhead(unit, outPoint)` (EEWheel.cpp's forwarder) -> found.
-#[cfg(not(test))]
-pub fn ee_units_random_point_ahead(unit: u64, out: &mut [f32; 2]) -> bool {
-    let (goal, position, tile) = crate::units::unit_geom::with_unit(unit, |u| {
-        let goal = u.goal_handle();
-        let (x, y) = u.tile_xy();
-        (goal, crate::units::unit_geom::position(u), (x as i32, y as i32))
-    })
-    .expect("a live unit");
-    let location = (goal != 0).then(|| {
-        let mut io = crate::units::rust_goal::EeUnitsGoalIo::default();
-        crate::units::goal_obj::invoke_io(goal, crate::units::rust_goal::GoalAction::Location, (0, 0), &mut io);
-        [io.f[0], io.f[1], io.f[2]]
-    });
-    let (found, p) = point_ahead(&mut Ahead, location, if goal != 0 { position } else { [0.0; 3] }, tile);
-    *out = p;
+/// Keep the heading and jitter UUTL records in order around the draw.
+fn heading(
+    owner: &dyn GameWorld,
+    wait: PendingDraw,
+    from: [f32; 3],
+    to: [f32; 3],
+    sim_world: &mut crate::World,
+) -> Option<f32> {
+    let angle = super::uu_note::heading_between(sim_world, from, to);
+    let note = super::uu_note::Note::begin(sim_world, 48);
+    note.f(angle).f(-20.).f(20.);
+    let note = note.pause();
+    let angle = super::uu::jitter(owner, wait, angle, -20., 20., sim_world)?;
+    note.resume(sim_world).f(angle);
+    Some(angle)
+}
+
+/// Resolve the goal before drawing jitter. The callback may have replaced
+/// this session, in which case its successor must not supply any draws.
+pub fn random_point_ahead_in(
+    owner: &dyn GameWorld,
+    unit: u64,
+    out: &mut [f32; 2],
+    sim_world: &mut crate::World,
+) -> bool {
+    *out = [0.; 2];
+    let Some((goal, position, tile, wait)) = crate::units::unit_geom::geometry_for(
+        owner,
+        unit,
+        |world, u| {
+            let handle = u.goal_id()?;
+            let goal = super::goal_obj::GoalRecord::in_world(world, handle)
+                .prepare(Some(handle), super::rust_goal::GoalAction::Location)
+                .2;
+            let (x, y) = u.tile_xy();
+            Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.defer_gameplay_draw()))
+        },
+        sim_world,
+    ) else {
+        return false;
+    };
+    let location = goal.point_for_owner(owner, [0.; 3], sim_world);
+    let Some(angle) = heading(owner, wait, location, position, sim_world) else { return false };
+    let Some((found, point)) = Search::new(angle, position, tile).run(owner, sim_world) else { return false };
+    *out = point;
     found
 }
 
@@ -196,38 +280,43 @@ mod tests {
     }
 
     struct Ahead {
-        heading: f32,
         radii: Vec<f32>,
         land: Vec<((i32, i32), u16)>,
         asked: Vec<(i32, i32)>,
     }
 
     impl AheadWorld for Ahead {
-        fn heading(&mut self, _from: [f32; 3], _to: [f32; 3]) -> f32 {
-            self.heading
+        fn land_mass(&mut self, tile: AheadTile) -> Option<u16> {
+            tile.resolve(64, 64, |x, y| {
+                self.asked.push((x, y));
+                self.land.iter().find(|l| l.0 == (x, y)).map_or(0, |l| l.1)
+            })
         }
-        fn land_mass(&mut self, x: i32, y: i32) -> u16 {
-            self.asked.push((x, y));
-            self.land.iter().find(|l| l.0 == (x, y)).map_or(0, |l| l.1)
+        fn radius(&mut self) -> Result<f32, PendingDraw> {
+            Ok(self.radii.remove(0))
         }
-        fn radius(&mut self) -> f32 {
-            self.radii.remove(0)
-        }
-        fn map_size(&mut self) -> (u32, u32) {
-            (64, 64)
-        }
+    }
+
+    #[test]
+    fn off_map_candidates_never_match_a_zero_land_mass() {
+        let mut w = Ahead { radii: vec![5.0, 4.0], land: vec![], asked: vec![] };
+        let (found, p) = Search::new(0., [59.0, 1.5, 0.0], (59, 1))
+            .advance(&mut w, None)
+            .unwrap_or_else(|_| panic!("unexpected draw observer"));
+        assert!(found);
+        assert_eq!(p[0], 63.0);
+        assert_eq!(w.asked, [(59, 1), (63, 1)]);
+        assert_eq!(AheadTile::Candidate(-1, 0).resolve(64, 64, |_, _| panic!("off map")), None);
     }
 
     #[test]
     fn the_point_ahead_is_on_the_units_land() {
         // heading 0: along x; the unit at (10, 10) on land 3; the first try lands on land 4, the second on 3
-        let mut w = Ahead {
-            heading: 0.0,
-            radii: vec![5.0, 8.0],
-            land: vec![((10, 10), 3), ((15, 10), 4), ((18, 10), 3)],
-            asked: Vec::new(),
-        };
-        let (found, p) = point_ahead(&mut w, Some([0.0; 3]), [10.5, 10.5, 0.0], (10, 10));
+        let mut w =
+            Ahead { radii: vec![5.0, 8.0], land: vec![((10, 10), 3), ((15, 10), 4), ((18, 10), 3)], asked: Vec::new() };
+        let (found, p) = Search::new(0., [10.5, 10.5, 0.0], (10, 10))
+            .advance(&mut w, None)
+            .unwrap_or_else(|_| panic!("unexpected draw observer"));
         assert!(found);
         assert_eq!(p[0], um_cos(0.0) * 8.0 + 10.5);
         assert_eq!(w.asked, vec![(10, 10), (15, 10), (18, 10)]);
@@ -235,11 +324,47 @@ mod tests {
 
     #[test]
     fn no_goal_and_no_land_give_the_fallbacks() {
-        let mut w = Ahead { heading: 0.0, radii: vec![], land: vec![], asked: Vec::new() };
-        assert_eq!(point_ahead(&mut w, None, [3.0, 4.0, 0.0], (3, 4)), (false, [0.0, 0.0]));
-        let mut w = Ahead { heading: 0.0, radii: vec![100.0; 13], land: vec![((3, 4), 1)], asked: Vec::new() };
-        assert_eq!(point_ahead(&mut w, Some([0.0; 3]), [3.0, 4.0, 0.0], (3, 4)), (false, [3.0, 4.0]));
+        let sim_world = &mut crate::World::new();
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (_, handle) = world.units_mut().insert(unit, false);
+        let seed = world.gameplay_seed();
+        let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+        let mut point = [1., 1.];
+        assert!(!random_point_ahead_in(&owner, handle, &mut point, sim_world));
+        assert_eq!(point, [0., 0.]);
+        assert_eq!(owner.0.lock().unwrap().gameplay_seed(), seed);
+        let mut w = Ahead { radii: vec![100.0; 13], land: vec![((3, 4), 1)], asked: Vec::new() };
+        assert_eq!(
+            Search::new(0., [3.0, 4.0, 0.0], (3, 4))
+                .advance(&mut w, None)
+                .unwrap_or_else(|_| panic!("unexpected draw observer")),
+            (false, [3.0, 4.0])
+        );
         assert_eq!(w.asked.len(), 1, "off the map: no land asked");
+    }
+
+    #[test]
+    fn radius_observer_reseeds_the_retry_without_repeating_the_first_draw() {
+        use std::sync::{Arc, Mutex};
+        let mut world = crate::World::new();
+        let grid = crate::astar::world_view::install_manager(&mut world);
+        grid.width = 64;
+        grid.height = 64;
+        world.restore_gameplay_seed(8000);
+        world.observe_draws(|_, world| {
+            world.ignore_draws();
+            world.restore_gameplay_seed(1);
+        });
+        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
+        let mut expected = ee_base::random::URandom::new(1);
+        let result = (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
+            .update(|world| Search::new(0., [59., 1.5, 0.], (59, 1)).run(owner.as_ref(), world))
+            .unwrap();
+        assert!(result.0);
+        assert_eq!(result.1[0], 59. + radius(expected.generate()));
+        assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed);
     }
 
     #[test]

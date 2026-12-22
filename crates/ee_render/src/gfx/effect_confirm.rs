@@ -13,6 +13,8 @@
 //!   lit, in its colour, with the command texture for its state (state 3's animated); fog and z state restored.
 //! - Not saved: Load, Save and RepairPointers return 0 (not even the base's).
 
+use crate::gestate::{BlendFactor, CompareFunction, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -23,10 +25,9 @@ use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::EeGfxEffectRecord;
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, COMPARE_LESS, ZBUFFER_TEST_ONLY};
 
 /// `kEffect3DCommandConfirmation`
-pub const EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION: i32 = 0x41;
+pub const EE_GFX_EFFECT_KIND_COMMAND_CONFIRMATION: EffectKind = EffectKind(0x41);
 
 const GREEN: EeGfxColor = EeGfxColor { red: 0.37, green: 1.0, blue: 0.37 };
 const ORANGE: EeGfxColor = EeGfxColor { red: 0.94, green: 0.61, blue: 0.26 };
@@ -131,7 +132,7 @@ fn set_up<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: 
         }
         0 => {
             let (index, position) = (r.confirm.goal_index, r.position);
-            let goal = h.confirm_goal(index, um::floor(position.x), um::floor(position.y));
+            let goal = h.confirm_goal(index, [um::floor(position.x), um::floor(position.y)]);
             if goal != EeGfxConfirmGoal::NoUnit && index == 0 {
                 unit_sizes(&mut r.confirm, h);
             }
@@ -184,7 +185,7 @@ fn step<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
             at = h.unit_location().apply_point(offset);
         }
         r.position = at;
-        h.move_to_point(r.position);
+        h.move_to_position(r);
     }
     if time >= frames.time as f32 {
         let n = um::lrintf(time / frames.time as f32);
@@ -225,9 +226,9 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     let zbuffer = x.get_zbuffer();
     let zcompare = x.get_zcompare();
     x.set_fog(0);
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_zcompare(COMPARE_LESS);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_zcompare(CompareFunction::Less);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::White);
     let mut t = GeTransformation::default();
@@ -241,14 +242,14 @@ fn draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &m
     x.model_scale(model, size);
     x.model_opacity(model, value);
     if c.draw_state == 0 {
-        let texture = h.command_texture(1);
+        let texture = h.command_texture(x, 1);
         x.model_texture(model, texture);
     } else if c.draw_state == 3 {
-        let texture = h.command_texture(2);
+        let texture = h.command_texture(x, 2);
         x.texture_frame(texture, c.draw_frame);
         x.model_texture(model, texture);
     } else {
-        let texture = h.command_texture(0);
+        let texture = h.command_texture(x, 0);
         x.model_texture(model, texture);
     }
     let res = x.model_draw(model, 1.0);
@@ -272,7 +273,7 @@ pub fn confirm<H: Effect2DHost>(
     match op {
         EeGfxEffect3DOp::Create | EeGfxEffect3DOp::CreateAt => {
             if op == EeGfxEffect3DOp::CreateAt {
-                h.move_to_point(r.position);
+                h.move_to_position(r);
             }
             // SAFETY (every access below): the function's contract
             let c = &mut r.confirm;
@@ -285,7 +286,7 @@ pub fn confirm<H: Effect2DHost>(
         }
         EeGfxEffect3DOp::SetUp => set_up(r, g, h),
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 let c = &mut r.confirm;
                 c.draw_age = c.age;

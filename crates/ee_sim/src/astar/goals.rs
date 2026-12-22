@@ -1,8 +1,6 @@
-//! The flood goals' tile tests (R5b.1 step 4): `EEAIAStarContinentGoal::AcceptTile`, `EEAIAStarHillGoal::AcceptTile`
-//! and `EEAIAStarChokePointGoal::AcceptTile`, line by line. Each asks the world only through `View` (in C,
-//! `ffi::EeAStarViewCallbacks` over the goal's `EEAIAStarView`), in the C++'s order, and updates the goal's state the
-//! C++ kept in its members (the caller copies them in and out). Their machine hooks are constants the C++ headers
-//! keep (no goal node but the empty list, unit costs and estimates, no limits, no reopening).
+//! Continent, hill and choke point flood goals read tile facts through `View`
+//! and update their own fill state. The search ends when the open list is empty.
+//! Costs and estimates are constant, with no step limit or node reopening.
 
 /// `EEMap.h`'s terrain types the fills test.
 pub(crate) const TERRAIN_DEEP_WATER: i32 = 1;

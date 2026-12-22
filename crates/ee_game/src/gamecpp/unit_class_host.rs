@@ -3,28 +3,21 @@
 #[cfg(test)]
 use ee_sim::world::UnitClass;
 
-/// Validate the length prefix before reserving the DB table. A malformed
-/// record count must not cause a huge allocation or publish partial rows.
-fn object_records(bytes: &[u8]) -> Option<std::slice::ChunksExact<'_, u8>> {
+use ee_data::tables::EE_DATA_OBJECT_RECORD;
+use ee_sim::units::uc_class::ClassRows;
+
+/// Validate the count before staging rows. Trailing bytes after the
+/// declared records do not form additional classes.
+fn object_records(bytes: &[u8]) -> Option<&[[u8; EE_DATA_OBJECT_RECORD]]> {
     let (count, records) = bytes.split_first_chunk::<4>()?;
-    let size = ee_data::tables::ee_data_object_record_size();
-    let len = (u32::from_le_bytes(*count) as usize).checked_mul(size)?;
-    Some(records.get(..len)?.chunks_exact(size))
+    let (rows, _) = records.as_chunks::<EE_DATA_OBJECT_RECORD>();
+    rows.get(..u32::from_le_bytes(*count) as usize)
 }
 
-pub(super) fn load_objects() -> Result<(), u32> {
-    let Ok(bytes) = super::db_text::compile_table(br"db\dbobjects.dat") else {
-        return Err(5710);
-    };
-    let Some(records) = object_records(&bytes) else {
-        return Err(5713);
-    };
-    ee_data::tables::ee_data_objects_clear();
-    ee_data::tables::ee_data_objects_begin(records.len());
-    for (i, record) in records.enumerate() {
-        ee_data::tables::ee_data_objects_load(i, record);
-    }
-    Ok(())
+pub(super) fn load_objects(sim_world: &mut ee_sim::World) -> Result<ClassRows, u32> {
+    let bytes = super::db_text::compile_table(br"db\dbobjects.dat", sim_world).map_err(|_| 5710_u32)?;
+    let records = object_records(&bytes).ok_or(5713_u32)?;
+    Ok(ClassRows::decode(records))
 }
 
 #[cfg(test)]
@@ -38,65 +31,88 @@ mod upgrade_level_tests {
         assert!(object_records(&[0; 3]).is_none());
         assert!(object_records(&u32::MAX.to_le_bytes()).is_none());
         assert_eq!(object_records(&0u32.to_le_bytes()).unwrap().len(), 0);
-        let size = ee_data::tables::ee_data_object_record_size();
+        let size = EE_DATA_OBJECT_RECORD;
         let mut bytes = 2u32.to_le_bytes().to_vec();
         bytes.resize(4 + 2 * size, 42);
-        assert_eq!(object_records(&bytes).unwrap().collect::<Vec<_>>(), [&bytes[4..4 + size], &bytes[4 + size..]]);
+        let rows = object_records(&bytes).unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0], [42; EE_DATA_OBJECT_RECORD]);
+        assert_eq!(rows[1], [42; EE_DATA_OBJECT_RECORD]);
+        bytes[0] = 1;
+        assert_eq!(object_records(&bytes).unwrap().len(), 1);
+        bytes[0] = 2;
         bytes.pop();
         assert!(object_records(&bytes).is_none());
     }
 
     #[test]
     fn media_reads_only_registered_upgrades_and_delete_is_idempotent() {
+        let sim_world = &mut ee_sim::World::new();
         use ee_sim::units::upgrade_media::{game::destroy_upgrade, MediaSlot};
         let mut upgrade = ee_sim::world::UnitClassUpgrade::new(None);
         upgrade.links.set_media_slot(MediaSlot::SelectionFirst, 123);
-        let handle = crate::sim_world::with_world_mut(|w| w.register_upgrade(upgrade));
-        let read = || crate::sim_world::with_world_mut(|w| w.upgrade_sound(handle, true, 0));
-        assert_eq!(read(), 123);
-        destroy_upgrade(handle);
-        assert!(!crate::sim_world::with_world(|w| w.is_live_upgrade(handle)));
-        assert_eq!(read(), 0);
-        destroy_upgrade(handle);
-        assert_eq!(crate::sim_world::with_world_mut(|w| w.upgrade_sound(0, true, 0)), 0);
+        let handle = sim_world.register_upgrade(upgrade);
+        let read = |w: &mut ee_sim::World| w.upgrade_sound(handle, true, 0);
+        assert_eq!(read(sim_world), 123);
+        destroy_upgrade(crate::sim_world::cell(), handle, sim_world);
+        assert!(!sim_world.is_live_upgrade(handle));
+        assert_eq!(read(sim_world), 0);
+        destroy_upgrade(crate::sim_world::cell(), handle, sim_world);
+        assert_eq!(sim_world.upgrade_sound(0, true, 0), 0);
     }
 
-    /// A level change on an upgrade borrowed from the World (UPGRADE_REAPPLY, COPY_LEVELS, CHANGE_LEVEL): its class
-    /// and projectile class are read before the borrow, so the change takes the World no second time (it panicked
-    /// as a nested World access).
+    #[test]
+    fn staged_classes_resume_at_the_missing_script_and_reuse_it() {
+        use core::mem::offset_of;
+        use ee_data::tables::DbUnitClass;
+        use ee_sim::ids::ClassId;
+        let mut world = ee_sim::World::new();
+        let rows = {
+            let mut source = [[0; EE_DATA_OBJECT_RECORD]; 2];
+            for (i, row) in source.iter_mut().enumerate() {
+                row[offset_of!(DbUnitClass, mIsEnabled)] = 1;
+                let kind = offset_of!(DbUnitClass, mUnitType);
+                row[kind..kind + 4].copy_from_slice(&(i as i32).to_le_bytes());
+                let name = offset_of!(DbUnitClass, mAIScriptName);
+                row[name..name + 5].copy_from_slice(b"scout");
+            }
+            ClassRows::decode(&source)
+        };
+        let mut batch = rows.begin();
+        let pending = batch.apply_in(&mut world).expect("missing script");
+        assert_eq!(pending.script_name(), b"scout");
+        assert!(world.class(ClassId::new(0)).is_none());
+        batch.resume(pending, Box::default());
+        assert!(batch.apply_in(&mut world).is_none());
+        let script = |i| world.class(ClassId::new(i)).unwrap().links.mAIScript.raw();
+        assert_ne!(script(0), 0);
+        assert_eq!(script(0), script(1));
+    }
+
+    /// No second World borrow or database access is possible after staging.
     #[test]
     fn a_level_change_runs_inside_the_upgrade_borrow() {
-        use ee_data::tables::{ee_data_list_get, ee_data_list_load, ee_data_list_record_size, EeDataList};
+        use ee_data::tables::{EeDataList, SimulationData};
         use ee_sim::ids::ClassId;
         let list = EeDataList::Upgrades;
-        ee_data_list_load(list, 0, &vec![0; ee_data_list_record_size(list)]);
-        let table = ee_data_list_get(list, 0);
-        assert!(!table.is_null());
-        let (cls, proj, upgrade) = crate::sim_world::with_world_mut(|w| {
-            let t = w.unit_classes_mut();
-            let mut shooter = UnitClass::new();
-            shooter.links.mProjectileClass = Some(ClassId::new(1));
-            shooter.links.mImprovements = ee_sim::world::unit_class_fields::UpgradeDataHandle::from_ptr(table.cast());
-            let id = ClassId::new(0);
-            let cls = t.insert(id, shooter);
-            let proj = t.insert(ClassId::new(1), UnitClass::new());
-            let upgrade = w.register_upgrade(ee_sim::world::UnitClassUpgrade::new(Some(id)));
-            (cls, proj, upgrade)
-        });
-        let seen = crate::sim_world::with_world_mut(|w| {
-            let (u, table) = w.upgrade_and_class_table_mut(upgrade).unwrap();
-            let before = u.levels[9];
-            let (c, p) = u.linked_classes(table);
-            change_level_with_classes(u, c, p, 9, 1);
-            assert_eq!(u.levels[9], before + 1);
-            (c.unwrap().as_handle(), p.unwrap().as_handle())
-        });
-        assert_eq!(seen, (cls, proj));
-        drop(crate::sim_world::with_world_mut(|w| {
-            let owner = w.remove_upgrade(upgrade);
-            w.unit_classes_mut().clear();
-            owner
-        }));
-        ee_data::tables::ee_data_list_begin(list, 0);
+        list.load(0, &vec![0; list.record_size()]);
+        let mut world = ee_sim::World::new();
+        world.install_data(std::sync::Arc::new(SimulationData::capture()));
+        list.clear();
+        let table = world.data().upgrade_handle(0);
+        assert_ne!(table, 0);
+        let mut shooter = UnitClass::new();
+        shooter.links.mProjectileClass = Some(ClassId::new(1));
+        shooter.links.mImprovements = ee_sim::world::unit_class_fields::UpgradeDataHandle::from_raw(table);
+        let id = ClassId::new(0);
+        let cls = world.unit_classes_mut().insert(id, shooter);
+        let proj = world.unit_classes_mut().insert(ClassId::new(1), UnitClass::new());
+        let upgrade = world.register_upgrade(ee_sim::world::UnitClassUpgrade::new(Some(id)));
+        let (u, classes, data) = world.upgrade_with_data_mut(upgrade).unwrap();
+        let before = u.levels[9];
+        let (c, p) = u.linked_classes(classes);
+        change_level_with_classes(data, u, c, p, 9, 1);
+        assert_eq!(u.levels[9], before + 1);
+        assert_eq!((c.unwrap().as_handle(), p.unwrap().as_handle()), (cls, proj));
     }
 }

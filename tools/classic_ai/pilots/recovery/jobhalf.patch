@@ -1,0 +1,11 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -436,7 +436,7 @@
+     local wanted = cap * T.b(memory, "citizen_percentage_k") // 1000
+     if memory.t.personality.demand_split and not memory.t.deathmatch and not memory.t.island and not memory.t.planets then
+         local jobs = R.land_jobs(view, memory)
+-        return math.min(wanted, jobs + 12 + view.boats)
++        return math.min(wanted, jobs + 6 + view.boats)
+     end
+     local share = memory.t.personality.max_citizen_share_k or 0
+     if share > 0 then

@@ -21,6 +21,16 @@ const SPECIALS: [f32; 18] = [
     0.9995, 0.99951, 1e-20,
 ];
 
+/// A float's bits as the golden's x86 build printed them: x86's default NaN has the sign set (0xffc00000), arm64's
+/// does not (0x7fc00000). The sign of a NaN changes no comparison or conversion, only these bits.
+pub(crate) fn x86_bits(v: f32) -> u32 {
+    if !cfg!(any(target_arch = "x86", target_arch = "x86_64")) && v.to_bits() == 0x7fc0_0000 {
+        0xffc0_0000
+    } else {
+        v.to_bits()
+    }
+}
+
 /// The generator's LCG and draws, statement for statement.
 struct Rng(u32);
 
@@ -127,7 +137,7 @@ impl Section {
     }
 
     pub(crate) fn o(&mut self, v: f32) {
-        self.outputs.push(v.to_bits());
+        self.outputs.push(x86_bits(v));
     }
 
     pub(crate) fn ou(&mut self, v: u32) {

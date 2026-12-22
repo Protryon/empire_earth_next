@@ -1,8 +1,8 @@
-//! world_save.rs's tests: the running state saved, loaded and put back over a mock world (a unit is `0x100 + id`).
+//! The save protocol over mock I/O and first-tick repairs on live simulation records.
 
 use super::*;
 use crate::units::save_prim::Primitive;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 
 fn unit(id: u64) -> u64 {
     0x100 + id
@@ -19,31 +19,26 @@ struct World {
     /// the save's version has every part up to this predicate
     has_upto: Option<SaveFeature>,
     chain: Vec<u64>,
-    tile_x: BTreeMap<u64, i32>,
     steps: [Vec<u64>; 3],
-    refs: BTreeMap<u64, i64>,
-    active: Vec<u64>,
     forests: Vec<Forest>,
     ai: SavedSchedule,
     ai_restore: Option<(usize, SavedSchedule)>,
     tiles: Vec<Vec<u64>>,
     players: Vec<Vec<u64>>,
-    buckets: BTreeMap<(u32, usize), u64>,
     ghosts: Vec<u64>,
     after: Vec<Pending>,
     ghost_cleanup_at: Option<usize>,
     destination: Box<crate::World>,
     parts: Vec<(bool, WorldPart)>,
-    debug: Vec<String>,
-    links: Vec<(u64, u64)>,
 }
 
 impl World {
+    fn unit_id(&self, u: u64) -> u32 {
+        (u - 0x100) as u32
+    }
+
     fn ghost_find(&self, id: u32) -> Option<EeUnitsWorldGhost> {
         self.destination.world_save_ghosts.records.iter().find(|r| r.id == id).copied()
-    }
-    fn exists(&self, u: u64) -> bool {
-        self.chain.contains(&u) || self.players.iter().any(|p| p.contains(&u))
     }
 }
 
@@ -73,73 +68,62 @@ impl SaveIo for World {
         0
     }
 }
+
+#[test]
+fn pending_replants_keep_order_and_do_not_consume_legacy_world_data() {
+    let mut io = World::default();
+    let ids = [0x0300_0ab6, 0x8000_0002, 0x0300_0ab6];
+    assert_eq!(write_replants(&mut io, &ids), OK);
+    assert_eq!(read_replants(&mut io, (0, 289)), Ok(Vec::new()));
+    assert_eq!(io.reads, 0);
+    assert_eq!(read_replants(&mut io, (0, 290)), Ok(ids.to_vec()));
+    assert!(io.file.is_empty());
+    assert_eq!(write_replants(&mut io, &[]), OK);
+    assert_eq!(read_replants(&mut io, (0, 290)), Ok(Vec::new()));
+}
+
+#[test]
+fn a_truncated_or_selection_based_replant_list_never_restores_partial_orders() {
+    let mut io = World::default();
+    assert_ne!(write_replants(&mut io, &[u32::MAX]), OK);
+    assert!(io.file.is_empty());
+    io.file.extend([2, 17, -1]);
+    assert!(read_replants(&mut io, (0, 290)).is_err());
+    io.file.extend([2, 17]);
+    assert_eq!(read_replants(&mut io, (0, 290)), Err(2));
+}
+
 impl WorldHost for World {
-    fn after_load(&mut self, pending: Pending) {
+    fn after_load(&mut self, pending: Pending, _sim_world: &mut crate::World) {
         self.after.push(pending);
-    }
-    fn debug(&mut self, text: &str) {
-        self.debug.push(text.into());
     }
     fn has(&self, feature: SaveFeature) -> bool {
         Some(feature) <= self.has_upto
     }
-    fn load_part(&mut self, part: WorldPart, _areas: bool) -> i32 {
+    fn load_part(&mut self, part: WorldPart, _areas: bool, _sim_world: &mut crate::World) -> i32 {
         self.parts.push((true, part));
         0
     }
-    fn save_part(&mut self, part: WorldPart) {
+    fn save_part(&mut self, part: WorldPart, _sim_world: &mut crate::World) {
         self.parts.push((false, part));
     }
-    fn unit_id(&self, u: u64) -> u32 {
-        (u - 0x100) as u32
-    }
-    fn chain(&self) -> Vec<u64> {
-        self.chain.clone()
-    }
-    fn unit(&self, id: u32) -> u64 {
-        let u = unit(id.into());
-        if self.chain.contains(&u) {
-            u
-        } else {
-            0
+    fn order(&self, section: OrderSection, _sim_world: &crate::World) -> SavedOrder {
+        match section {
+            OrderSection::Units => SavedOrder::Units {
+                chain: self.chain.iter().map(|&u| self.unit_id(u)).collect(),
+                steps: self.steps.each_ref().map(|list| list.iter().map(|&u| self.unit_id(u)).collect()),
+            },
+            OrderSection::Tiles => SavedOrder::Tiles(
+                TileLists::snapshot(self.tiles.len() as u32, None, |i| &self.tiles[i as usize])
+                    .ids(|u| self.unit_id(u)),
+            ),
+            OrderSection::Regions => SavedOrder::Regions(vec![2, 3, 2, 7, u32::MAX, 5, 0]),
+            OrderSection::Players => SavedOrder::Players(
+                self.players.iter().map(|list| list.iter().map(|&u| self.unit_id(u)).collect()).collect(),
+            ),
         }
     }
-    fn in_chain(&self, u: u64) -> bool {
-        self.chain.contains(&u)
-    }
-    fn tile_x(&self, u: u64) -> i32 {
-        self.tile_x.get(&u).copied().unwrap_or(0)
-    }
-    fn link(&mut self, u: u64, prev: u64) {
-        self.links.push((u, prev));
-    }
-    fn complex(&self, id: u32) -> u64 {
-        let u = unit(id.into());
-        if self.exists(u) {
-            u
-        } else {
-            0
-        }
-    }
-    fn step_list(&self, list: StepList) -> Vec<u64> {
-        self.steps[list as usize].clone()
-    }
-    fn set_step_list(&mut self, list: StepList, order: &[u64]) {
-        self.steps[list as usize] = order.to_vec();
-    }
-    fn drop_step(&mut self, list: StepList, u: u64) {
-        *self.refs.entry(u).or_default() -= if list == StepList::Update { 2 } else { 1 };
-        if list == StepList::Update {
-            self.active.retain(|&x| x != u);
-        }
-    }
-    fn add_step(&mut self, list: StepList, u: u64) {
-        *self.refs.entry(u).or_default() += if list == StepList::Update { 2 } else { 1 };
-        if list == StepList::Update {
-            self.active.push(u);
-        }
-    }
-    fn timers(&self) -> SavedTimers {
+    fn timers(&self, _sim_world: &crate::World) -> SavedTimers {
         SavedTimers {
             forests: self
                 .forests
@@ -150,36 +134,13 @@ impl WorldHost for World {
             schedule: self.ai,
         }
     }
-    fn forest_at(&self, x: i32, y: i32) -> u64 {
-        self.forests.iter().find(|f| f.2.contains(&(x, y))).map_or(0, |f| f.0)
-    }
-    fn set_renewal(&mut self, id: u64, time: u32) {
-        self.forests.iter_mut().find(|f| f.0 == id).unwrap().1 = time;
-    }
-    fn forest_size(&self, id: u64) -> usize {
-        self.forests.iter().find(|f| f.0 == id).map_or(0, |f| f.2.len())
-    }
-    fn after_load_ai_schedule(&mut self, saved: SavedSchedule) {
+    fn after_load_ai_schedule(&mut self, saved: SavedSchedule, _sim_world: &mut crate::World) {
         assert!(self.ai_restore.replace((self.after.len(), saved)).is_none());
     }
-    fn tile_lists(&self, saved: Option<&[(u32, Vec<u32>)]>) -> TileLists {
-        TileLists::snapshot(self.tiles.len() as u32, saved, |i| &self.tiles[i as usize])
-    }
-    fn set_tile_lists(&mut self, changes: &[(u32, Vec<u64>)]) {
-        for (i, units) in changes {
-            self.tiles[*i as usize].copy_from_slice(units);
-        }
-    }
-    fn region_order(&self) -> Vec<u32> {
-        vec![2, 3, 2, 7, u32::MAX, 5, 0]
-    }
-    fn restore_region(&mut self, _index: u32, _ids: &[u32]) -> i32 {
-        1
-    }
-    fn ghosts(&self) -> (Vec<u64>, usize) {
+    fn ghosts(&self, _sim_world: &crate::World) -> (Vec<u64>, usize) {
         (self.ghosts.clone(), 1)
     }
-    fn ghost_fields(&self, u: u64, complex: bool) -> EeUnitsWorldGhost {
+    fn ghost_fields(&self, u: u64, complex: bool, _sim_world: &crate::World) -> EeUnitsWorldGhost {
         EeUnitsWorldGhost {
             id: self.unit_id(u),
             unit_type: 7,
@@ -192,42 +153,12 @@ impl WorldHost for World {
             resource_amount: 125,
             placement: [[1.5; 4]; 4],
             is_complex: complex,
+            model_scale: complex.then_some(1.228_499_3),
         }
     }
-    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>) {
+    fn install_ghosts(&mut self, records: Vec<EeUnitsWorldGhost>, _sim_world: &mut crate::World) {
         install_ghost_records(&mut self.destination, records);
         assert!(self.ghost_cleanup_at.replace(self.after.len()).is_none());
-    }
-    fn player_count(&self) -> u32 {
-        self.players.len() as u32
-    }
-    fn player_unit_ids(&self, p: u32) -> Vec<u32> {
-        self.players[p as usize].iter().map(|&handle| self.unit_id(handle)).collect()
-    }
-    fn restore_player_units(&mut self, p: u32, ids: &[u32]) -> bool {
-        let current = &self.players[p as usize];
-        let Ok(order) = crate::units::player_roster::restored_order(
-            current,
-            ids,
-            |id| {
-                let u = unit(id.into());
-                if current.contains(&u) {
-                    u
-                } else {
-                    0
-                }
-            },
-            |u| self.unit_id(u),
-        ) else {
-            return false;
-        };
-        if let Some(order) = order {
-            self.players[p as usize] = order.units;
-            for (bucket, first) in order.heads {
-                self.buckets.insert((p, bucket), first);
-            }
-        }
-        true
     }
 }
 
@@ -245,7 +176,7 @@ const PART_ORDER: [WorldPart; 11] = [
     WorldPart::TileTypes,
 ];
 fn sample() -> World {
-    let mut w = World {
+    World {
         has_upto: Some(SaveFeature::TileTypes),
         chain: vec![unit(5), unit(2), unit(9)],
         steps: [vec![unit(2), unit(5)], vec![unit(9)], vec![]],
@@ -255,15 +186,14 @@ fn sample() -> World {
         players: vec![vec![], vec![unit(2), unit(0x82), unit(5)]],
         ghosts: vec![unit(40), unit(41)],
         ..Default::default()
-    };
-    w.tile_x = [(unit(5), 1), (unit(2), 1), (unit(9), 3)].into_iter().collect();
-    w
+    }
 }
 
 #[test]
 fn the_save_writes_every_part_in_order() {
+    let sim_world = &mut crate::World::new();
     let mut w = sample();
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     let words: Vec<i64> = w.file.iter().copied().collect();
     const NONE: i64 = u32::MAX as i64;
     let f15 = 1.5f32.to_bits() as i64;
@@ -290,10 +220,11 @@ fn the_save_writes_every_part_in_order() {
 
 #[test]
 fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
+    let sim_world = &mut crate::World::new();
     let mut w = sample();
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::TileTypes), ..Default::default() };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert!(l.file.is_empty());
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..11]);
     let pending = &l.after;
@@ -316,17 +247,50 @@ fn a_load_reads_the_parts_and_queues_their_restores_in_order() {
 }
 
 #[test]
+fn complex_ghost_scale_survives_a_round_trip_without_shifting_legacy_or_simple_records() {
+    let sim_world = &mut crate::World::new();
+    for feature in [SaveFeature::TileTypes, SaveFeature::GhostScale] {
+        let mut saved = sample();
+        saved.has_upto = Some(feature);
+        save_live(&mut saved, sim_world);
+        let mut loaded = World { file: saved.file, has_upto: Some(feature), ..Default::default() };
+        load_live(&mut loaded, sim_world);
+        assert!(loaded.file.is_empty());
+        let ghost = loaded.ghost_find(40).unwrap();
+        assert!(loaded.ghost_find(41).unwrap().model_scale.is_none());
+        let mut animal = Box::new(crate::world::Unit::new(true));
+        animal.physical_model.scale = 1.;
+        let (id, handle) = loaded.destination.units_mut().insert(animal, false);
+        ghost.apply(&mut loaded.destination, handle);
+        let scale = loaded.destination.units().get(id).unwrap().physical_model.scale;
+        assert_eq!(scale, if feature == SaveFeature::GhostScale { 1.228_499_3 } else { 1. });
+    }
+}
+
+#[test]
 fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
+    let sim_world = &mut crate::World::new();
     let mut old = World::default();
     let mut other = World::default();
     let ghost = EeUnitsWorldGhost { id: 34, ..Default::default() };
     install_ghost_records(&mut old.destination, vec![ghost]);
     old.file = VecDeque::from([1, 79]);
-    assert_eq!(load_ghosts(&mut old, true, true), 2);
+    assert_eq!(load_ghosts(&mut old, true, true, sim_world), 2);
+    assert_eq!(old.ghost_find(34), Some(ghost));
+    assert!(old.ghost_cleanup_at.is_none());
+    // The last field of the first complex ghost is its scale from 0.285.
+    let mut saved = sample();
+    saved.has_upto = Some(SaveFeature::GhostScale);
+    saved.ghosts.truncate(1);
+    save_ghosts(&mut saved, sim_world);
+    saved.file.pop_back();
+    old.file = saved.file;
+    old.has_upto = saved.has_upto;
+    assert_eq!(load_ghosts(&mut old, true, true, sim_world), 2);
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(old.ghost_cleanup_at.is_none());
     other.file.push_back(0);
-    assert_eq!(load_ghosts(&mut other, true, true), OK);
+    assert_eq!(load_ghosts(&mut other, true, true, sim_world), OK);
     assert_eq!(other.ghost_cleanup_at, Some(0));
     assert_eq!(old.ghost_find(34), Some(ghost));
     assert!(other.ghost_find(34).is_none());
@@ -334,38 +298,40 @@ fn truncated_ghosts_leave_the_destination_and_cleanup_queue_unchanged() {
 
 #[test]
 fn the_tech_flags_follow_the_graph_searches_from_0_282_only() {
+    let sim_world = &mut crate::World::new();
     // a 0.281 save (the predicates up to the graph searches): no tech flags part either way
     let mut w = sample();
     w.has_upto = Some(SaveFeature::GraphSearches);
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     assert_eq!(w.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..9]);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::GraphSearches), ..Default::default() };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..9]);
     // 0.282: the tech flags last, after the graph searches
     let mut n = World { file: w.file.clone(), has_upto: Some(SaveFeature::TechAllowed), ..Default::default() };
-    load_live(&mut n);
+    load_live(&mut n, sim_world);
     assert_eq!(n.parts.len(), 10);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TechAllowed)));
 }
 
 #[test]
 fn the_tile_types_follow_the_tech_flags_from_0_283_only() {
+    let sim_world = &mut crate::World::new();
     // a 0.282 save (the predicates up to the tech flags): no tile types part either way
     let mut w = sample();
     w.has_upto = Some(SaveFeature::TechAllowed);
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     assert_eq!(w.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..10]);
     let mut l = World { file: w.file.clone(), has_upto: Some(SaveFeature::TechAllowed), ..Default::default() };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert_eq!(l.parts.iter().map(|p| p.1).collect::<Vec<_>>(), PART_ORDER[..10]);
     // 0.283: the tile types last, after the tech flags
     let mut s = sample();
     s.has_upto = Some(SaveFeature::TileTypes);
-    save_live(&mut s);
+    save_live(&mut s, sim_world);
     assert_eq!(s.parts.last(), Some(&(false, WorldPart::TileTypes)));
     let mut n = World { file: s.file.clone(), has_upto: Some(SaveFeature::TileTypes), ..Default::default() };
-    load_live(&mut n);
+    load_live(&mut n, sim_world);
     assert_eq!(n.parts.len(), 11);
     assert_eq!(n.parts.last(), Some(&(true, WorldPart::TileTypes)));
 }
@@ -384,15 +350,17 @@ fn schedule_restore_validates_the_loaded_roster_before_changing_the_deadline() {
 
 #[test]
 fn partial_schedule_is_not_queued() {
+    let sim_world = &mut crate::World::new();
     let mut w = World { file: VecDeque::from([1, 4500]), fail_read: Some(2), ..Default::default() };
-    assert_ne!(load_ai_schedule(&mut w), OK);
+    assert_ne!(load_ai_schedule(&mut w, sim_world), OK);
     assert!(w.ai_restore.is_none());
 }
 
 #[test]
 fn a_failed_read_stops_the_parts_after_it() {
+    let sim_world = &mut crate::World::new();
     let mut w = sample();
-    save_live(&mut w);
+    save_live(&mut w, sim_world);
     // the first forest's last tile read (the 17th) fails: no forests' restore, no later part
     let mut l = World {
         file: w.file.clone(),
@@ -400,81 +368,180 @@ fn a_failed_read_stops_the_parts_after_it() {
         fail_read: Some(17),
         ..Default::default()
     };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert_eq!(l.after.len(), 1);
     assert!(l.parts.is_empty());
     // a save without the running state: the order and the forests only
     let mut v = sample();
     v.has_upto = None;
-    save_live(&mut v);
+    save_live(&mut v, sim_world);
     assert_eq!(v.file.len(), 21);
     let mut l = World { file: v.file.clone(), has_upto: None, ..Default::default() };
-    load_live(&mut l);
+    load_live(&mut l, sim_world);
     assert_eq!(l.after.len(), 2);
 }
 
 #[test]
+fn short_order_sections_stop_before_the_next_field_and_never_publish_partial_ids() {
+    let sim_world = &mut crate::World::new();
+    use OrderSection::*;
+    for section in [Units, Tiles, Regions, Players] {
+        let mut stream = sample();
+        assert_eq!(stream.order(section, sim_world).write(&mut stream), OK);
+        for fail_at in 1..=stream.file.len() {
+            let mut read = World { file: stream.file.clone(), fail_read: Some(fail_at), ..Default::default() };
+            assert_eq!(section.load(&mut read, sim_world), 2);
+            assert_eq!(read.reads, fail_at);
+            assert!(read.after.is_empty());
+        }
+    }
+}
+
+fn loaded(ids: &[u32]) -> crate::World {
+    use crate::units::player_objects::UnitPtrHandle;
+    let mut w = crate::World::new();
+    let seat = crate::ids::PlayerId::new(0).unwrap();
+    let mut player = Box::new(crate::world::Player::new());
+    let mut previous = None;
+    let mut after = crate::units::placement::HEAD;
+    for &id in ids {
+        let mut u = Box::new(crate::world::Unit::new(true));
+        u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        u.rts.mUnitID = id;
+        u.rts.mPlayer = Some(seat);
+        u.rts.mTileX = if id == 9 { 3 } else { 1 };
+        u.rts.mIsValid = true;
+        u.tile_node = Some(Default::default());
+        u.rts.mPrevious = previous;
+        let (key, h) = w.units_mut().insert(u, false);
+        w.unit_ids.register(id, h as usize);
+        if let Some(k) = previous {
+            w.units_mut().get_mut(k).unwrap().rts.mNext = Some(key)
+        } else {
+            player.objects.mFirstUnit = UnitPtrHandle::from_raw(h as usize);
+        }
+        player.objects.mLastUnit = UnitPtrHandle::from_raw(h as usize);
+        previous = Some(key);
+        let b = &mut player.buckets[id as usize & 127];
+        if b.count == 0 {
+            b.first = h as usize;
+        }
+        b.count += 1;
+        crate::units::placement::link_in(&mut w, h, after);
+        after = h as usize;
+    }
+    player.rts.mUnitCount = ids.len() as u32;
+    w.set_player(seat, player);
+    w
+}
+
+#[test]
+fn native_unit_order_rejects_bad_rows_before_acquiring_holders() {
+    let mut w = loaded(&[2, 5, 12, 9]);
+    let keys = [2, 5, 9, 12].map(|id| {
+        let handle = restored_unit(&w, id);
+        let key = w.unit_id_of_handle(handle).unwrap();
+        crate::units::placement::Change::Unlink.apply_in(&mut w, handle);
+        w.units_mut().get_mut(key).unwrap().rts.mTileNode = crate::ids::TileNodeHandle::from_u64(key.to_raw());
+        key
+    });
+    // A detached node can have an active entry even while off the map.
+    w.units_mut().get_mut(keys[3]).unwrap().rts.mTileX = -10000;
+    let chain = vec![5, 2, 9];
+    let lists = [vec![12, 2], vec![5], vec![2]];
+    for bad in [
+        Pending::UnitOrder(vec![5, 5, 9], lists.clone()),
+        Pending::UnitOrder(vec![9, 5], lists.clone()),
+        Pending::UnitOrder(vec![2, 7], lists.clone()),
+        Pending::UnitOrder(chain.clone(), [vec![2], vec![5], vec![77]]),
+        Pending::UnitOrder(chain.clone(), [vec![2, 2], vec![], vec![]]),
+    ] {
+        assert!(bad.stage_unit_order(&mut w).is_err());
+        assert!(chain_ids(&w).is_empty());
+        assert_eq!(keys.map(|key| w.units().holders(key)), [Some(1); 4]);
+    }
+    let saved = Pending::UnitOrder(chain.clone(), lists.clone());
+    saved.clone().stage_unit_order(&mut w).unwrap();
+    assert!(saved.stage_unit_order(&mut w).is_err());
+    assert_eq!(OrderSection::Units.capture(&w), SavedOrder::Units { chain, steps: lists });
+    assert_eq!(keys.map(|key| w.units().holders(key)), [Some(4), Some(2), Some(1), Some(3)]);
+    assert_eq!(w.active_lists.active, [2, 12].into_iter().collect());
+}
+
+#[test]
 fn the_unit_order_relinks_the_chain_and_sets_the_stepped_lists() {
-    let mut w = sample();
-    restore(&mut w, &Pending::UnitOrder(vec![2, 5, 9], [vec![5, 9, 5, 77], vec![], vec![2]]));
-    assert_eq!(w.links, vec![(unit(2), 0), (unit(5), unit(2)), (unit(9), unit(5))]);
-    assert_eq!(w.steps, [vec![unit(5), unit(9)], vec![], vec![unit(2)]]);
-    // unit 2 left the stepped units (two references), 9 joined them (two) and left the activation queue (one)
-    assert_eq!(w.refs[&unit(2)], -2 + 1);
-    assert_eq!(w.refs[&unit(9)], 2 - 1);
-    assert_eq!(w.active, vec![unit(9)]);
-    assert_eq!(w.debug, vec!["EEPWorldHelper: saved stepped unit 77 is not in the loaded game\n"]);
-    // not x-sorted: the chain is the load's
-    let mut w = sample();
-    restore(&mut w, &Pending::UnitOrder(vec![9, 5, 2], Default::default()));
-    assert!(w.links.is_empty());
-    assert_eq!(w.debug.len(), 1);
-}
-
-#[test]
-fn tiles_forests_schedule_and_players_are_put_back() {
-    let mut w = sample();
-    restore(&mut w, &Pending::TileOrder(vec![(1, vec![2, 5]), (3, vec![9, 2, 7]), (9, vec![1])]));
-    assert_eq!(w.tiles[1], vec![unit(2), unit(5)]);
-    assert_eq!(w.tiles[3], vec![unit(2), 0, unit(9)]);
+    use crate::world::game_hooks::{LoadQueue, TestOwner};
+    let mut w = loaded(&[5, 2, 9]);
+    w.fixups.restore_world(Pending::UnitOrder(vec![5, 2, 9], [vec![2, 5], vec![9], vec![]]));
+    w.fixups.restore_world(Pending::UnitOrder(vec![2, 5, 9], [vec![5, 9, 5], vec![], vec![2]]));
+    let owner = TestOwner(std::sync::Mutex::new(w));
+    assert!(LoadQueue::records_for(&owner).next().is_none());
+    let mut w = owner.0.lock().unwrap();
+    assert!(w.fixups.is_empty());
+    assert_eq!(chain_ids(&w), [2, 5, 9]);
+    assert_eq!(StepList::SAVE_ORDER.map(|list| active_ffi::active_list_in(&w, list)), [vec![5, 9], vec![], vec![2]]);
     assert_eq!(
-        w.debug,
-        vec!["EEPWorldHelper: 1 tiles hold other units than the saved ones: their order is the load's\n"]
+        [5, 2, 9].map(|id| w.units().holders(w.unit_id_of_handle(restored_unit(&w, id)).unwrap()).unwrap()),
+        [3, 2, 3]
     );
-    restore(&mut w, &Pending::Forests(vec![(77, vec![(1, 2), (1, 3)]), (88, vec![(4, 4), (9, 9)])]));
-    assert_eq!(w.forests.iter().map(|f| f.1).collect::<Vec<_>>(), vec![77, 88, 3400]);
-    assert_eq!(w.debug.len(), 2);
-    // player 1: 5 then 2 saved; 0x82 (bucket 2, as 2) goes after 2
-    restore(&mut w, &Pending::PlayerUnitOrder(vec![vec![], vec![5, 2]]));
-    assert_eq!(w.players[1], vec![unit(5), unit(2), unit(0x82)]);
-    assert_eq!(w.buckets.get(&(1, 2)), Some(&unit(2)));
-    assert_eq!(w.buckets.get(&(1, 5)), Some(&unit(5)));
+    assert!(w.active_lists.active.contains(&9));
+    assert!(!w.active_lists.active.contains(&2));
+    let warnings = Pending::UnitOrder(vec![9, 5, 2], [vec![5, 9, 77], vec![], vec![2]]).apply(&mut w).unwrap().warnings;
+    assert!(warnings.contains("loaded units are not the saved ones"));
+    assert!(warnings.contains("saved stepped unit 77"));
+    assert_eq!(chain_ids(&w), [2, 5, 9]);
 }
 
-/// The protocol's lists hold any length (a list past 64 units comes back whole) and the given lists reach the host
-/// whole; a debug line's text arrives as its bytes.
 #[test]
-fn the_host_protocol_carries_long_lists_whole() {
-    let mut w = World { chain: (0..100).map(unit).collect(), players: vec![Vec::new()], ..Default::default() };
-    assert_eq!(w.chain(), w.chain.clone());
-    let order: Vec<u64> = (0..70).map(unit).collect();
-    w.players[0] = order.iter().copied().rev().collect();
-    assert!(w.restore_player_units(0, &(0..70).collect::<Vec<_>>()));
-    assert_eq!(w.player_unit_ids(0), (0..70).collect::<Vec<_>>());
-    assert_eq!(w.players[0], order);
-    w.ghosts = (0..65).map(unit).collect();
-    assert_eq!(w.ghosts(), (w.ghosts.clone(), 1));
-    w.debug("EE-WORLD a line");
-    assert_eq!(w.debug, ["EE-WORLD a line"]);
+fn last_release_pauses_before_deactivation_and_list_publication() {
+    let mut w = loaded(&[2, 5]);
+    let handle = restored_unit(&w, 2);
+    let key = w.unit_id_of_handle(handle).unwrap();
+    w.units_mut().set_holders(key, 2);
+    active_ffi::active_set_list_in(&mut w, StepList::Update, &[2]);
+    active_ffi::set_active_in(&mut w, 2, true);
+    let pause = Pending::UnitOrder(vec![2, 5], [vec![5], vec![], vec![]]).apply(&mut w).unwrap();
+    let (release, resume) = pause.resume.unwrap();
+    assert_eq!(release.unit, handle);
+    assert!(w.active_lists.active.contains(&2));
+    assert_eq!(active_ffi::active_list_in(&w, StepList::Update), [2]);
+    assert!(resume.advance(&mut w, String::new()).is_none());
+    assert!(!w.active_lists.active.contains(&2));
+    assert_eq!(active_ffi::active_list_in(&w, StepList::Update), [5]);
+}
+
+#[test]
+fn restore_players_without_a_published_header_preserves_bucket_neighbors_and_long_lists() {
+    let mut w = loaded(&[2, 0x82, 5]);
+    assert!(Pending::PlayerUnitOrder(vec![vec![5, 2]]).apply(&mut w).is_none());
+    assert_eq!(crate::units::player_roster::unit_ids(&w, 0), [5, 2, 0x82]);
+    for id in [2, 5] {
+        assert_ne!(restored_unit(&w, id), 0);
+    }
+    let order: Vec<_> = (1..=70).collect();
+    let mut w = loaded(&order);
+    let reversed = order.into_iter().rev().collect::<Vec<_>>();
+    assert!(Pending::PlayerUnitOrder(vec![reversed.clone()]).apply(&mut w).is_none());
+    assert_eq!(crate::units::player_roster::unit_ids(&w, 0), reversed);
 }
 
 #[test]
 fn ghost_creation_requires_a_live_class_and_player() {
     let record = EeUnitsWorldGhost { id: 42, ..Default::default() };
-    assert!(GhostInit::new(record, 0, 7).is_none());
-    assert!(GhostInit::new(record, 12, 0).is_none());
-    let init = GhostInit::new(record, 12, 7).unwrap();
-    assert_eq!((init.record, init.class, init.player), (record, 12, 7));
+    assert!(GhostInit::new(record, None, 7).is_none());
+    assert!(GhostInit::new(record, Some(UnitClassHandle::fixture(12)), 0).is_none());
+    let init = GhostInit::new(record, Some(UnitClassHandle::fixture(12)), 7).unwrap();
+    assert_eq!((init.record, init.class, init.player), (record, Some(UnitClassHandle::fixture(12)), 7));
+    let mut world = crate::World::new();
+    let GhostRequest::Ready(simple) = init.begin(&mut world) else { panic!("simple ctor reentered") };
+    assert_eq!(simple.complex, 0);
+    assert_ne!(simple.unit, 0);
+    assert!(matches!(request_ghost(&mut world,42),GhostRequest::Ready(ghost) if ghost==simple));
+    let complex =
+        GhostInit::new(EeUnitsWorldGhost { is_complex: true, ..record }, Some(UnitClassHandle::fixture(12)), 7)
+            .unwrap();
+    assert!(matches!(complex.begin(&mut world), GhostRequest::Create(_)));
+    assert_eq!(world.world_save_ghosts.made, [simple.unit as usize]);
 }
 
 #[test]
@@ -489,8 +556,8 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     g.placement[1][3] = 42.0;
     let restored = g.apply(&mut world, h);
     assert_eq!(restored, GhostHandle { unit: h, complex: h });
-    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost == restored));
-    assert!(matches!(request_ghost(&world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
+    assert!(matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost == restored));
+    assert!(matches!(request_ghost(&mut world, 41), GhostRequest::Ready(ghost) if ghost == GhostHandle::default()));
     let u = crate::units::ffi::resolve_unit_in(&world, 42).unwrap();
     assert_eq!(u.as_handle(), h);
     assert!(!u.rts.mIsValid);
@@ -498,7 +565,9 @@ fn made_ghost_stays_resolvable_and_preserves_legacy_resources() {
     assert_eq!(u.physical_model.location.m[1][3], 42.0);
     assert_eq!(u.unit.mResourceAmount, 128);
     world.units_mut().get_by_handle_mut(h).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
-    assert!(matches!(request_ghost(&world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0));
+    assert!(
+        matches!(request_ghost(&mut world, 42), GhostRequest::Ready(ghost) if ghost.unit == h && ghost.complex == 0)
+    );
 }
 
 #[test]
@@ -518,8 +587,43 @@ fn goal_target_prefers_live_units_and_only_falls_back_for_a_missing_kind() {
     for (live, need_complex, expected) in
         [(0, false, ghost), (simple, false, simple), (simple, true, ghost), (complex, true, complex)]
     {
-        assert!(matches!(saved_goal_target(&world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==expected));
+        assert!(
+            matches!(saved_goal_target(&mut world,42,live,need_complex),GhostRequest::Ready(h) if h.unit==expected)
+        );
     }
+    use crate::units::{gather, goal_obj::GoalMutation};
+    let goal = world.goals_mut().alloc(gather::GOAL_GATHER, false, 0);
+    for target in [SavedTarget::Resource(42), SavedTarget::Storage(42)] {
+        assert!(
+            matches!(RestoreTarget{goal: Some(goal),target}.prepare_in(&mut world),TargetRestore::Installed(handle) if handle==ghost)
+        );
+    }
+    assert_eq!(gather::gather_units_in(&world, goal), (ghost, ghost));
+    let clear = RestoreTarget { goal: Some(goal), target: SavedTarget::Storage(41) };
+    assert!(matches!(clear.prepare_in(&mut world), TargetRestore::Installed(0)));
+    assert_eq!(gather::gather_units_in(&world, goal), (ghost, 0));
+}
+
+#[test]
+fn match_reset_forgets_queued_contacts_ghosts_and_old_formation_handles() {
+    use crate::formations::units::{formation_dereference_in, formation_new_in};
+    let mut world = crate::World::new();
+    let old = formation_new_in(&mut world, 1);
+    world.executing_local_selection = true;
+    world.sight_updates_enabled = false;
+    world.dop_contacts_loaded.push((12, 42, vec![34]));
+    world.world_save_ghosts.records.push(EeUnitsWorldGhost { id: 42, ..Default::default() });
+    world.world_save_ghosts.made.push(12);
+    world.clear();
+    assert!(!world.executing_local_selection);
+    assert!(world.sight_updates_enabled);
+    assert!(world.dop_contacts_loaded.is_empty());
+    assert!(world.world_save_ghosts.records.is_empty());
+    assert!(take_ghost_references(&mut world).is_empty());
+    assert!(world.formations.is_empty());
+    let new = formation_new_in(&mut world, 1);
+    formation_dereference_in(&mut world, old);
+    assert_eq!(world.formations.snapshot(new).unwrap().1, 1);
 }
 
 #[test]
@@ -539,7 +643,13 @@ fn first_tick_releases_temporary_references_before_discarding_ghost_records() {
 
 #[test]
 fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
-    use crate::world::{game_hooks::with_world_mut, Map};
+    use crate::world::{Map, Unit};
+    let mut world = crate::World::new();
+    let [first, second] = [11, 12].map(|id| {
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mUnitID = id;
+        world.units_mut().insert(unit, false).1
+    });
     let mut map = Map::new(1.0);
     map.rts.mSize = 2;
     map.reserve_tiles(4);
@@ -549,21 +659,133 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
         map.set_grid_slot(x, y, Some(index));
     }
     let tile = map.tile_by_grid_index_mut(1).unwrap();
-    tile.add_unit_raw(12);
-    tile.add_unit_raw(11);
-    let (saved, other) = with_world_mut(|w| (w.install_map(Box::new(map)), w.install_map(Box::new(Map::new(1.0)))));
-    restore_terrain(saved, &[3, 3, 7, 4]);
-    assert_eq!(terrain_runs(saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
-    restore_terrain(saved, &[-1, 9, 2, -1]);
-    restore_terrain(saved, &[1, 1]);
-    assert_eq!(terrain_runs(saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
-    assert_eq!(TileLists::capture(saved, None).0, BTreeMap::from([(1, vec![11, 12])]));
-    TileLists::apply(saved, &[(1, vec![12, 11])]);
-    let request = vec![(1, vec![]), (2, vec![]), (4, vec![]), (0, vec![])];
-    assert_eq!(TileLists::capture(saved, Some(&request)).0, BTreeMap::from([(1, vec![12, 11]), (2, vec![])]));
-    with_world_mut(|w| {
-        w.remove_map(other);
-        w.remove_map(saved);
-    });
-    assert_eq!(terrain_runs(saved), (0, Vec::new()));
+    tile.add_unit_raw(second);
+    tile.add_unit_raw(first);
+    map.init_unit_regions(2, 1);
+    let table = map.unit_regions_mut().unwrap();
+    table.add(0, 0, first);
+    table.add(0, 0, second);
+    let saved = world.install_map(Box::new(map));
+    let other = world.install_map(Box::new(Map::new(1.0)));
+    restore_terrain(&mut world, saved, &[3, 3, 7, 4]);
+    assert_eq!(terrain_runs(&world, saved), (2, vec![(2, 3), (1, -1), (1, 4)]));
+    restore_terrain(&mut world, saved, &[-1, 9, 2, -1]);
+    restore_terrain(&mut world, saved, &[1, 1]);
+    assert_eq!(terrain_runs(&world, saved), (2, vec![(1, 3), (1, 9), (1, -1), (1, 4)]));
+    assert_eq!(TileLists::save(&world, saved), [(1, vec![11, 12])]);
+    let order = [(1, vec![12, 11]), (1, vec![12, 12]), (2, vec![]), (4, vec![]), (1, vec![11, 12])];
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    header.rts.mMap = saved as usize;
+    crate::world::game_hooks::GameSession::publish(
+        &mut world,
+        crate::world::WorldView::fixture(&header).fixture_records(),
+    );
+    let diagnostics = Pending::TileOrder(order.into()).apply(&mut world).unwrap();
+    assert!(diagnostics.warnings.contains("1 tiles"));
+    assert!(Pending::RegionOrder(vec![(0, vec![12, 11]), (4, vec![]), (0, vec![11, 12])]).apply(&mut world).is_none());
+    assert_eq!(
+        world.map_by_handle(saved).unwrap().unit_regions_ref().unwrap().at(0).unwrap().as_slice(),
+        [second, first]
+    );
+    assert_eq!(TileLists::save(&world, saved), [(1, vec![12, 11])]);
+    world.remove_map(other);
+    world.remove_map(saved);
+    assert_eq!(terrain_runs(&world, saved), (0, Vec::new()));
+}
+
+fn forest_fixture() -> (crate::World, crate::astar::cm::EeAStarCmRecord, u64) {
+    use crate::astar::{
+        cm::{EeAStarCmRecord, EeAStarCmTable as Table},
+        continent::EeAStarContinentList,
+        continent_grid::TilePoint,
+    };
+    let mut world = crate::World::new();
+    let continent = world.areas_mut().alloc(Table::Continents).1;
+    let forest = world.areas_mut().alloc(Table::Forests).1;
+    world.areas_mut().continent_mut(continent).unwrap().rec.lists_mut().add_id(EeAStarContinentList::Forests, 1);
+    let points = FOREST_TILES.map(|(x, y)| TilePoint { x, y });
+    crate::astar::cm_host::area_create_in(&mut world, forest, &points);
+    let mut manager = EeAStarCmRecord::new();
+    manager.width = 4;
+    manager.height = 4;
+    manager.continent_ids = Some(Box::new([1; 16]));
+    manager.tables_mut().tables[Table::Continents as usize] = vec![0, continent];
+    manager.tables_mut().tables[Table::Forests as usize] = vec![0, forest];
+    (world, manager, forest)
+}
+
+const FOREST_TILES: [(i32, i32); 5] = [(1, 1), (1, 3), (3, 1), (3, 3), (2, 2)];
+
+#[test]
+fn each_rebuilt_forest_keeps_the_saved_renewal_even_if_tiles_changed() {
+    let (mut world, manager, forest) = forest_fixture();
+    assert!(!restore_forests(&mut world, Some(&manager), &[(77, vec![(2, 2)])], ForestLayout::Rebuilt));
+    assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, 77);
+    assert!(restore_forests(&mut world, Some(&manager), &[(88, FOREST_TILES.to_vec())], ForestLayout::Rebuilt));
+    assert_eq!(world.areas().forest(forest).unwrap().rec.next_renewal, 88);
+}
+
+#[test]
+fn saved_forest_requires_one_exact_tile_set() {
+    use crate::astar::{cm::EeAStarCmTable as Table, continent::EeAStarContinentList, continent_grid::TilePoint};
+    let (mut world, mut manager, _) = forest_fixture();
+    assert!(restore_forests(&mut world, Some(&manager), &[], ForestLayout::Saved));
+    for row in [
+        (0, FOREST_TILES.to_vec()),
+        (17, vec![]),
+        (17, vec![(2, 2)]),
+        (17, vec![(2, 2); 5]),
+        (17, vec![(1, 1), (1, 3), (3, 1), (3, 3), (0, 0)]),
+    ] {
+        assert!(!restore_forests(&mut world, Some(&manager), &[row], ForestLayout::Saved));
+    }
+    let continent = manager.table_at(Table::Continents, 1);
+    let other = world.areas_mut().alloc(Table::Forests).1;
+    world.areas_mut().continent_mut(continent).unwrap().rec.lists_mut().add_id(EeAStarContinentList::Forests, 2);
+    manager.tables_mut().tables[Table::Forests as usize].push(other);
+    let points = [(0, 0), (0, 1), (0, 2), (0, 3), (1, 0)].map(|(x, y)| TilePoint { x, y });
+    crate::astar::cm_host::area_create_in(&mut world, other, &points);
+    assert!(!restore_forests(
+        &mut world,
+        Some(&manager),
+        &[(17, vec![(1, 1), (1, 3), (3, 1), (3, 3), (0, 0)])],
+        ForestLayout::Saved
+    ));
+}
+
+#[test]
+fn saved_deadline_controls_standalone_regrowth_and_tile_removal() {
+    use crate::astar::{cm_io, cm_passes, cm_queries, cm_world::Regrowth, continent_grid::TilePoint, pm};
+    let (mut world, manager, forest) = forest_fixture();
+    let rows = [(77, FOREST_TILES.to_vec()), (88, FOREST_TILES.to_vec())];
+    assert!(restore_forests(&mut world, Some(&manager), &rows, ForestLayout::Saved));
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 4;
+    map.reserve_tiles(1);
+    map.reset_grid(16);
+    let (slot, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(2, 2, Some(slot));
+    map.tile_mut(2, 2).unwrap().set_ai_value(20);
+    world.install_map(map);
+    let _snapshot = pm::install_standalone(&mut world, manager);
+    world.set_standalone_rate(20, 1.);
+    let mut tree = Box::new(crate::world::Unit::new(false));
+    tree.rts.mTileX = 2;
+    tree.rts.mTileY = 2;
+    let (id, tree) = world.units_mut().insert(tree, false);
+    world.restore_gameplay_seed(1);
+    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), forest);
+    for time in [87, 88] {
+        world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+            mGameTime: time,
+            ..world.shared.clock.saved()
+        });
+        assert_eq!(Regrowth::begin(&mut world, tree, 0).is_some(), time == 88);
+        assert_eq!(world.gameplay_seed() == 1, time == 87);
+    }
+    cm_passes::remove_player_forest_tile(&mut world, tree);
+    assert_eq!(cm_queries::forest_at_in(&world, TilePoint { x: 2, y: 2 }), 0);
+    assert_eq!(cm_io::area_tile_count_in(&world, forest), 4);
+    assert_eq!(crate::astar::cm_host::ai_value(&world, 2, 2), 10);
+    assert_eq!(world.units().holders(id), Some(1));
 }

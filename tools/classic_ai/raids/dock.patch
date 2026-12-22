@@ -1,0 +1,49 @@
+--- a/army.lua
++++ b/army.lua
+@@ -2407,4 +2407,39 @@
+ end
+
++-- A ship waiting at a dock can block the only exit for the next hull.
++-- Pick a nearby assembly point once, along an open ray in the same area.
++local function clear_dock(g)
++    local u = R.unit(g.units[1])
++    if not u or u.inside or u.action ~= "idle" then return end
++    g.dock_checked = true
++    for _, id in ipairs(ai.units{category = "building", near = {u.x, u.y, 6}}) do
++        local dock = R.unit(id)
++        if dock and (dock.type == T.C.dock or dock.type == T.C.navy_yard or dock.type == T.C.space_dock) then
++            local area = ai.area(u.x, u.y)
++            if not area or area.category ~= (g.spaceship and 4 or 2) then return end
++            local best, bx, by = 0
++            for _, dir in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) do
++                local dx, dy = dir[1], dir[2]
++                local steps = (dx == 0 or dy == 0) and 8 or 6
++                local x, y = u.x + dx * steps, u.y + dy * steps
++                local dist = d2(x, y, dock.x, dock.y)
++                if dist > best and dist >= 64 then
++                    local open = true
++                    for i = steps, 1, -1 do
++                        local t = ai.area(u.x + dx * i, u.y + dy * i)
++                        if not t or t.id ~= area.id then
++                            open = false
++                            break
++                        end
++                    end
++                    if open then best, bx, by = dist, x, y end
++                end
++            end
++            if bx then set_place(g, "defend", bx, by, g.radius, 0) end
++            return
++        end
++    end
++end
++
+ local function update_groups(view, memory)
+     local mem = army(memory)
+@@ -2425,4 +2460,6 @@
+                 if #g.slots == 0 then
+                     g.phase, g.phase_t = "gather", view.time
++                elseif g.sea and not g.dock_checked and g.state == "arrived" and #g.units > 0 then
++                    clear_dock(g)
+                 end
+             elseif g.phase == "gather" then

@@ -1,0 +1,9 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -726,5 +726,5 @@
+         local unit, rate = cost[r] or 0, budget.income[r]
+         if unit > 0 then
+-            if rate <= 0 or budget.value[r] + unit > rate * 4 then return false end
++            if rate <= 0 or budget.value[r] + unit > rate * 2 then return false end
+             wait = math.max(wait, (unit * 180 + rate - 1) // rate)
+         end

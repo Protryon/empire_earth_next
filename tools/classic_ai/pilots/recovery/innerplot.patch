@@ -1,0 +1,45 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -591,4 +591,42 @@
+     end
+     if plots then
++        if view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch and R.enemy_near(x, y) then
++            local farm = memory.civ and memory.civ.farm_type or C.farm
++            local size = (ai.class(farm) or {}).size or 0
++            local function blocked(cx, cy)
++                local count = 0
++                for i = -1, 1 do
++                    for j = -1, 1 do
++                        if i ~= 0 or j ~= 0 then
++                            local px, py = cx + i * size, cy + j * size
++                            if R.danger_at(memory, px, py) or R.enemy_near(px, py) then count = count + 1 end
++                        end
++                    end
++                end
++                return count
++            end
++            if size > 0 and size <= 4 and blocked(x, y) == 8 then
++                local function check(name, lo, hi, margin, far)
++                    if hi < lo or require("lib.groups").over_share(700) then return false end
++                    local sx, sy, n = R.find_site(C.granary, tx, ty, {
++                        min=lo, max=hi, margin=margin, safe=true, farms=true, far=far,
++                    })
++                    if not sx or not n then return false end
++                    local unsafe = blocked(sx, sy)
++                    print(string.format("classic_lua granary.option old=%d,%d plots=%d mode=%s alt=%d,%d n=%d unsafe=%d",
++                        x, y, plots, name, sx, sy, n, unsafe))
++                    if n - unsafe >= 4 and not R.danger_at(memory, sx, sy) and not R.enemy_near(sx, sy)
++                            and not M.stalled_site(view, memory, C.granary, sx, sy) then
++                        x, y, plots = sx, sy, n
++                        return true
++                    end
++                    return false
++                end
++                local dist = math.max(math.abs(tx - x), math.abs(ty - y))
++                if not check("tight", 4, math.min(near, dist - 1), false, false) then
++                    check("near", 4, near, true, true)
++                end
++            end
++        end
+         print(string.format("classic_lua granary.site x=%d y=%d plots=%d%s", x, y, plots, detail))
+     end

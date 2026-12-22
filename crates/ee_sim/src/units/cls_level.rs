@@ -1,28 +1,20 @@
-//! The buildings' ground levelling of `EEUnitClass` (the unit classes cluster, round 1; EEUnitClass.cpp until this
-//! round): `LevelGround` (a new building's height, the ground under a large land building flattened to its lowest
-//! corner), the airport's runways (`CreateRunways` and the four `LevelRunway*` directions). The C++ members are
-//! one-line calls of the entry points in cls_level_host.rs.
-//!
-//! The world is the [`LevelHost`]: the terrain mesh's corner heights, the tiles' heights, the class's records and
-//! the runway pieces' creation, linking and facing. Determinism: the C++'s float sums in order (the granary's
-//! average), `long` as `i64` (the loops' unsigned bounds as the C++'s).
+//! Building and runway terrain edits use one world borrow. Runway construction
+//! can reenter the simulation, so it consumes a plan after that borrow ends.
 
-// `c_long` casts are needed on LP64.
-#![allow(clippy::unnecessary_cast)]
+use super::rec::MapSource;
+use crate::ids::UnitClassHandle;
+use crate::World;
 
-use crate::units::unit_class_fields::EeUnitsUnitClassFields;
-
-/// The unit types the levelling tests.
-/// cbindgen:ignore
+/// Unit types with special terrain rules.
 mod k {
-    pub const T_FARM: u64 = 0x2a;
-    pub const T_GRANARY: u64 = 0x34;
-    pub const T_AIRPORT_RUNWAY: u64 = 0xf0;
-    pub const T_CAMERA_OBJECT: u64 = 0x167;
-    pub const T_VOLCANO: u64 = 0x16e;
-    pub const T_GRANARY_IMPROVED: u64 = 0x2ba;
-    pub const T_SPACE_TURRET: u64 = 0x302;
-    pub const T_ORBITAL_SPACE_STATION: u64 = 0x31f;
+    pub const T_FARM: u64 = ee_data::known::unit::B_FARM as u64;
+    pub const T_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
+    pub const T_AIRPORT_RUNWAY: u64 = ee_data::known::unit::B_AIRPORT_RUNWAY as u64;
+    pub const T_CAMERA_OBJECT: u64 = ee_data::known::unit::X_CAMERA_OBJECT as u64;
+    pub const T_VOLCANO: u64 = ee_data::known::unit::VOLCANO as u64;
+    pub const T_GRANARY_IMPROVED: u64 = ee_data::known::unit::B_GRANARY_IMPROVED as u64;
+    pub const T_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
+    pub const T_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
     /// `kBuildingZOffset`, the turret's and the station's heights (0x4cc9fc, 0x4cca00)
     pub const BUILDING_Z_OFFSET: f32 = 0.01;
     pub const WALL_HEIGHT: f32 = 0.7;
@@ -30,97 +22,69 @@ mod k {
 }
 use k::*;
 
-/// The world the levelling asks (the game's: cls_level_host.rs). Tiles are `EEMapTile*` (0: off the map).
-pub trait LevelHost {
-    /// `gWorld.GetMap()` (0: none); its `GetTile(x, y)`; a tile's `mHeight` and its store
-    fn map(&mut self) -> u64;
-    fn map_tile(&mut self, x: i64, y: i64) -> u64;
-    fn tile_height(&mut self, tile: u64) -> f32;
-    fn set_tile_height(&mut self, tile: u64, height: f32);
-    /// the terrain mesh's `GetZ(x, y)` and `SetZ(x, y, z)` (`mesh` the mesh's address)
-    fn mesh_z(&mut self, mesh: u64, x: i64, y: i64) -> f32;
-    fn set_mesh_z(&mut self, mesh: u64, x: i64, y: i64, z: f32);
-    /// `&gWorld.mMap->mTerrainMesh`
-    fn map_mesh(&mut self) -> u64;
-    /// a class object's record and its `IsLandBuilding()`; `gUnitClassTable[unit_type]`
-    fn class(&mut self, class: u64) -> EeUnitsUnitClassFields;
-    fn land_building(&mut self, class: u64) -> bool;
-    fn class_of_type(&mut self, unit_type: u64) -> u64;
-    /// a unit's tile, facing, class and player id
-    fn unit_tile(&mut self, unit: u64) -> [i64; 2];
-    fn unit_facing(&mut self, unit: u64) -> u64;
-    fn unit_class(&mut self, unit: u64) -> u64;
-    /// `class->CreateUnit(x, y, player, foundation, creator)->mComplexUnit`
-    fn create_unit(&mut self, class: u64, x: i64, y: i64, player: i64, foundation: bool, creator: u64) -> u64;
-    /// `unit->LinkPart(other)`, `unit->SetFacing(facing)`, `gCameraFollowing = false`
-    fn link_part(&mut self, unit: u64, other: u64);
-    fn set_facing(&mut self, unit: u64, facing: u64);
-    fn camera_following_off(&mut self);
-}
-
-fn class<H: LevelHost + ?Sized>(h: &mut H, class: u64) -> EeUnitsUnitClassFields {
-    h.class(class)
-}
-
-/// `EEUnitClass::LevelGround(mesh, x, y, &z)`: a new building's height in `z` (left as it was for the classes
-/// below), the ground under a large land building flattened to its lowest corner (a granary: the corners'
-/// average); the space turret and the orbital station sit higher.
-pub fn level_ground<H: LevelHost + ?Sized>(h: &mut H, cls: u64, mesh: u64, x0: u64, y0: u64, z: &mut f32) {
-    let c = class(h, cls);
-    let map = h.map();
-    if map == 0 || h.map_tile(x0 as i64, y0 as i64) == 0 {
+/// The original sums granary corners in x-major order. For a larger land
+/// building the lowest nonnegative corner wins, and underwater tiles survive.
+pub fn level_ground(world: &mut World, cls: Option<UnitClassHandle>, mesh: u64, x0: u64, y0: u64, z: &mut f32) {
+    let Some(map) = MapSource::Order.select(world) else { return };
+    if map.tile(i64::from(x0 as i32), i64::from(y0 as i32)).is_none() {
         return;
     }
-    let unit_type = c.mUnitType as u64;
-    let size = c.mTileSize as i64 as u64;
+    let selected = map.as_handle();
+    let mesh = if mesh == 0 { selected } else { mesh };
+    let Some(class) = world.unit_classes().by_handle(cls) else { return };
+    let c = &class.fields;
+    let land = super::cls_dispatch::is_land_building(c.mCategory as usize);
+    let unit_type = u64::from(c.mUnitType);
+    let size = c.mTileSize as u64;
     let (xe, ye) = (x0.wrapping_add(size), y0.wrapping_add(size));
-    if unit_type == T_GRANARY_IMPROVED || unit_type == T_GRANARY {
+    if matches!(unit_type, T_GRANARY | T_GRANARY_IMPROVED) {
+        let terrain = &world.map_by_handle(mesh).expect("level terrain").terrain;
         let mut sum = 0.0f32;
         let mut count = 0u32;
         for x in x0..=xe {
             for y in y0..=ye {
-                sum += h.mesh_z(mesh, x as i64, y as i64);
+                sum += terrain.z(x as u32, y as u32);
                 count = count.wrapping_add(1);
             }
         }
         *z = sum / count as f32 + BUILDING_Z_OFFSET;
-    } else if h.land_building(cls) && (c.mTileSize as i64) > 1 && unit_type != T_FARM && unit_type != T_VOLCANO {
+    } else if land && c.mTileSize > 1 && !matches!(unit_type, T_FARM | T_VOLCANO) {
+        let terrain = &mut world.map_by_handle_mut(mesh).expect("level terrain").terrain;
         let mut minimum = f32::MAX;
         for x in x0..=xe {
             for y in y0..=ye {
-                let corner = h.mesh_z(mesh, x as i64, y as i64);
+                let corner = terrain.z(x as u32, y as u32);
                 if corner < minimum && corner >= 0.0 {
                     minimum = corner;
                 }
             }
         }
         if minimum == f32::MAX {
-            minimum = 0.0;
+            minimum = 0.;
         }
         for x in x0..=xe {
             for y in y0..=ye {
-                if h.mesh_z(mesh, x as i64, y as i64) >= 0.0 {
-                    h.set_mesh_z(mesh, x as i64, y as i64, minimum);
+                if terrain.z(x as u32, y as u32) >= 0. {
+                    terrain.set_z(x as u32, y as u32, minimum);
                 }
             }
         }
-        for x in x0..xe {
-            for y in y0..ye {
-                let tile = h.map_tile(x as i64, y as i64);
-                if tile != 0 && h.tile_height(tile) >= 0.0 {
-                    h.set_tile_height(tile, minimum);
+        // An editor map can remain published while a test map is active.
+        if let Some(map) = world.map_mut().filter(|map| map.as_handle() == selected) {
+            for x in x0..xe {
+                for y in y0..ye {
+                    if let Some(tile) =
+                        map.tile_mut(i64::from(x as i32), i64::from(y as i32)).filter(|t| t.height() >= 0.)
+                    {
+                        tile.set_height(minimum);
+                    }
                 }
             }
         }
         *z = BUILDING_Z_OFFSET + minimum;
-        h.camera_following_off();
-    } else if h.land_building(cls)
-        && c.mTileSize as i64 == 1
-        && unit_type != T_FARM
-        && unit_type != T_VOLCANO
-        && unit_type != T_CAMERA_OBJECT
-    {
-        *z = h.mesh_z(mesh, x0 as i64, y0 as i64);
+        world.shared.camera.set_following(false);
+    } else if land && c.mTileSize == 1 && !matches!(unit_type, T_FARM | T_VOLCANO | T_CAMERA_OBJECT) {
+        *z = world.map_by_handle(mesh).expect("level terrain").terrain.z(x0 as u32, y0 as u32);
     }
     if unit_type == T_SPACE_TURRET {
         *z += WALL_HEIGHT;
@@ -129,232 +93,171 @@ pub fn level_ground<H: LevelHost + ?Sized>(h: &mut H, cls: u64, mesh: u64, x0: u
     }
 }
 
-/// One runway levelling: the mesh corners over `xs` x `ys` (inclusive) and the tiles inside to the airport tile's
-/// height.
-fn level<H: LevelHost + ?Sized>(h: &mut H, unit: u64, xs: (i64, i64), ys: (i64, i64)) {
-    let at = h.unit_tile(unit);
-    if h.map() == 0 {
-        return;
+/// Editor levelling resolves the unit, class and terrain in the same edit.
+/// Placed units use their own class. A placement preview uses its complex
+/// unit's class at the requested tile.
+pub enum LevelSite {
+    Placed(u64),
+    Preview { id: u32, tile: [u64; 2] },
+}
+
+impl LevelSite {
+    pub fn level(self, world: &mut World, mesh: u64, z: &mut f32) {
+        let (unit, [x, y]) = match self {
+            Self::Placed(handle) => {
+                let Some(unit) = world.units().get_by_handle(handle) else { return };
+                (unit, [unit.rts.mTileX as u64, unit.rts.mTileY as u64])
+            }
+            Self::Preview { id, tile } => {
+                let Some(complex) = super::ffi::resolve_unit_in(world, id)
+                    .and_then(|u| u.unit.mComplexUnit)
+                    .and_then(|id| world.units().get(id))
+                else {
+                    return;
+                };
+                (complex, tile)
+            }
+        };
+        let Some(class) = unit.unit.mUnitClass.and_then(|id| world.class(id)).map(|c| c.as_handle()) else { return };
+        level_ground(world, Some(class), mesh, x, y, z);
     }
-    let tile = h.map_tile(at[0], at[1]);
-    if tile == 0 {
-        return;
-    }
-    let height = h.tile_height(tile);
-    let mesh = h.map_mesh();
+}
+
+fn level_runway(world: &mut World, [x, y]: [i64; 2], size: i64, heading: u64) {
+    let Some(map) = MapSource::Order.select(world) else { return };
+    let Some(tile) = map.tile(x, y) else { return };
+    let mesh = map.as_handle();
+    let active = world.map().is_some_and(|m| m.as_handle() == mesh);
+    // The origin height historically resolves through the active tile array.
+    let height = if active { tile.height() } else { 0. };
+    let (xs, ys) = match heading {
+        0 => ((x, x + size), (y, y + size * 4)),
+        1 => ((x, x + size), (y - size * 3, y + 1)),
+        2 => ((x, x + size * 4), (y, y + size)),
+        _ => ((x - size * 3, x + 1), (y, y + size)),
+    };
+    let map = world.map_by_handle_mut(mesh).expect("runway terrain");
     for y in ys.0..=ys.1 {
         for x in xs.0..=xs.1 {
-            h.set_mesh_z(mesh, x, y, height);
+            map.terrain.set_z(x as u32, y as u32, height);
         }
     }
-    for y in ys.0..ys.1 {
-        for x in xs.0..xs.1 {
-            let tile = h.map_tile(x, y);
-            h.set_tile_height(tile, height);
+    if active {
+        for y in ys.0..ys.1 {
+            for x in xs.0..xs.1 {
+                if let Some(tile) = map.tile_mut(i64::from(x as i32), i64::from(y as i32)) {
+                    tile.set_height(height);
+                }
+            }
         }
     }
 }
 
-/// `EEUnitClass::LevelRunway{PosX,PosY,NegY,NegX}(airport)` by facing 2, 0, 1, else.
-pub fn level_runway<H: LevelHost + ?Sized>(h: &mut H, unit: u64, facing: u64) {
-    let unit_class = h.unit_class(unit);
-    let size = class(h, unit_class).mTileSize as i64;
-    let [x, y] = h.unit_tile(unit);
-    match facing {
-        0 => level(h, unit, (x, x + size), (y, y + size * 4)),
-        1 => level(h, unit, (x, x + size), (y - size * 3, y + 1)),
-        2 => level(h, unit, (x, x + size * 4), (y, y + size)),
-        _ => level(h, unit, (x - size * 3, x + 1), (y, y + size)),
+pub trait RunwayHost {
+    /// `class->CreateUnit(x, y, player, foundation, creator)->mComplexUnit`
+    #[allow(clippy::too_many_arguments)]
+    fn create_unit(
+        &mut self,
+        class: Option<UnitClassHandle>,
+        x: i64,
+        y: i64,
+        player: i64,
+        foundation: bool,
+        creator: u64,
+        sim_world: &mut crate::World,
+    ) -> u64;
+    fn finish(&mut self, chain: RunwayChain, sim_world: &mut crate::World);
+}
+
+pub struct RunwayChain {
+    pub(super) airport: u64,
+    pub(super) parts: [u64; 3],
+    pub(super) heading: u32,
+}
+
+impl RunwayChain {
+    pub(super) fn links(&self) -> [(u64, u64); 3] {
+        let [first, second, third] = self.parts;
+        [(third, second), (second, first), (first, self.airport)]
+    }
+
+    pub(super) fn construction(&self) -> RunwayConstruction<'_> {
+        RunwayConstruction { chain: self, index: 0, link: super::cu_misc::PartLink::Detach }
     }
 }
 
-/// `EEUnitClass::CreateRunways(airport, player, foundation)`: the three runway pieces in the airport's facing
-/// direction on levelled ground, each linked to the one before and facing as the airport.
-pub fn create_runways<H: LevelHost + ?Sized>(h: &mut H, cls: u64, unit: u64, player: i64, foundation: bool) {
-    let heading = h.unit_facing(unit);
-    let [mut x, mut y] = h.unit_tile(unit);
-    let size = class(h, cls).mTileSize as i64;
-    let runway = h.class_of_type(T_AIRPORT_RUNWAY);
-    level_runway(h, unit, heading);
-    let (dx, dy) = match heading {
-        0 => (0, size),
-        1 => (0, -size),
-        2 => (size, 0),
-        _ => (-size, 0),
+pub(super) struct RunwayConstruction<'a> {
+    chain: &'a RunwayChain,
+    index: usize,
+    link: super::cu_misc::PartLink,
+}
+
+impl RunwayConstruction<'_> {
+    /// Work from the tail towards the airport. A previous occupant can
+    /// require teardown, so remember the current link across callbacks.
+    /// Face the pieces only when all links have been installed.
+    pub(super) fn advance(&mut self, world: &mut World) -> Option<super::cu_records::FinalRelease> {
+        let links = self.chain.links();
+        while let Some(&(part, previous)) = links.get(self.index) {
+            let step = super::step::UnitStep::for_tick(world, part);
+            if let Some(last) = self.link.advance(step, previous, false) {
+                return Some(last);
+            }
+            self.index += 1;
+            self.link = super::cu_misc::PartLink::Detach;
+        }
+        for part in self.chain.parts {
+            super::uc_body::UnitEdit::Facing(self.chain.heading).apply_in(world, part);
+        }
+        None
+    }
+}
+
+pub struct RunwayPlan {
+    unit: u64,
+    heading: u64,
+    origin: [i64; 2],
+    step: [i64; 2],
+    runway: Option<UnitClassHandle>,
+    camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
+}
+
+pub fn prepare_runways(world: &mut World, cls: Option<UnitClassHandle>, unit: u64) -> RunwayPlan {
+    let (heading, origin, footprint) = super::rec::unit_and_class_in(world, unit).map_or((0, [0, 0], 0), |(u, c)| {
+        (
+            u64::from(u.complex.mFacing),
+            [i64::from(u.rts.mTileX), i64::from(u.rts.mTileY)],
+            c.map_or(0, |c| i64::from(c.fields.mTileSize)),
+        )
+    });
+    // The dispatch class controls spacing. The airport's class controls levelling.
+    let size = world.unit_classes().by_handle(cls).map_or(0, |c| i64::from(c.fields.mTileSize));
+    let runway = world.unit_classes().handle_at(T_AIRPORT_RUNWAY as usize);
+    level_runway(world, origin, footprint, heading);
+    let step = match heading {
+        0 => [0, size],
+        1 => [0, -size],
+        2 => [size, 0],
+        _ => [-size, 0],
     };
-    x += dx;
-    y += dy;
-    let first = h.create_unit(runway, x, y, player, foundation, unit);
-    x += dx;
-    y += dy;
-    let second = h.create_unit(runway, x, y, player, foundation, first);
-    let third = h.create_unit(runway, x + dx, y + dy, player, foundation, second);
-    h.link_part(third, second);
-    h.link_part(second, first);
-    h.link_part(first, unit);
-    h.set_facing(first, heading);
-    h.set_facing(second, heading);
-    h.set_facing(third, heading);
-    h.camera_following_off();
+    RunwayPlan { unit, heading, origin, step, runway, camera: world.shared.camera.clone() }
+}
+
+impl RunwayPlan {
+    pub fn create(self, h: &mut impl RunwayHost, player: i64, foundation: bool, sim_world: &mut crate::World) {
+        let Self { unit, heading, origin: [mut x, mut y], step: [dx, dy], runway, camera } = self;
+        x += dx;
+        y += dy;
+        let first = h.create_unit(runway, x, y, player, foundation, unit, sim_world);
+        x += dx;
+        y += dy;
+        let second = h.create_unit(runway, x, y, player, foundation, first, sim_world);
+        let third = h.create_unit(runway, x + dx, y + dy, player, foundation, second, sim_world);
+        h.finish(RunwayChain { airport: unit, parts: [first, second, third], heading: heading as u32 }, sim_world);
+        camera.set_following(false);
+    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeMap;
-
-    #[derive(Default)]
-    struct Mock {
-        classes: Vec<EeUnitsUnitClassFields>,
-        land: bool,
-        mesh: BTreeMap<(i64, i64), f32>,
-        tiles: BTreeMap<(i64, i64), f32>,
-        log: Vec<String>,
-        created: u64,
-    }
-
-    impl LevelHost for Mock {
-        fn map(&mut self) -> u64 {
-            1
-        }
-        fn map_tile(&mut self, x: i64, y: i64) -> u64 {
-            if self.tiles.contains_key(&(x, y)) {
-                ((x as u64) << 16 | y as u64) + 1
-            } else {
-                0
-            }
-        }
-        fn tile_height(&mut self, tile: u64) -> f32 {
-            let t = tile - 1;
-            self.tiles[&((t >> 16) as i64, (t & 0xffff) as i64)]
-        }
-        fn set_tile_height(&mut self, tile: u64, height: f32) {
-            if tile == 0 {
-                return;
-            }
-            let t = tile - 1;
-            self.tiles.insert(((t >> 16) as i64, (t & 0xffff) as i64), height);
-        }
-        fn mesh_z(&mut self, _mesh: u64, x: i64, y: i64) -> f32 {
-            self.mesh.get(&(x, y)).copied().unwrap_or(1.0)
-        }
-        fn set_mesh_z(&mut self, _mesh: u64, x: i64, y: i64, z: f32) {
-            self.mesh.insert((x, y), z);
-        }
-        fn map_mesh(&mut self) -> u64 {
-            7
-        }
-        fn class(&mut self, class: u64) -> EeUnitsUnitClassFields {
-            self.classes[class as usize]
-        }
-        fn land_building(&mut self, _class: u64) -> bool {
-            self.land
-        }
-        fn class_of_type(&mut self, _unit_type: u64) -> u64 {
-            1
-        }
-        fn unit_tile(&mut self, _unit: u64) -> [i64; 2] {
-            [5, 5]
-        }
-        fn unit_facing(&mut self, _unit: u64) -> u64 {
-            1
-        }
-        fn unit_class(&mut self, _unit: u64) -> u64 {
-            0
-        }
-        fn create_unit(&mut self, _class: u64, x: i64, y: i64, _player: i64, _foundation: bool, creator: u64) -> u64 {
-            self.created += 1;
-            self.log.push(format!("create {x} {y} after {creator}"));
-            100 + self.created
-        }
-        fn link_part(&mut self, unit: u64, other: u64) {
-            self.log.push(format!("link {unit} {other}"));
-        }
-        fn set_facing(&mut self, unit: u64, facing: u64) {
-            self.log.push(format!("facing {unit} {facing}"));
-        }
-        fn camera_following_off(&mut self) {
-            self.log.push("camera".into());
-        }
-    }
-
-    fn mock(unit_type: u64, size: i64) -> Mock {
-        let mut m = Mock::default();
-        m.classes.push(EeUnitsUnitClassFields {
-            mUnitType: unit_type as _,
-            mTileSize: size as _,
-            ..Default::default()
-        });
-        m.classes.push(EeUnitsUnitClassFields { mUnitType: T_AIRPORT_RUNWAY as _, ..Default::default() });
-        for x in 0..20 {
-            for y in 0..20 {
-                m.tiles.insert((x, y), 1.0);
-            }
-        }
-        m
-    }
-
-    #[test]
-    fn a_granary_takes_the_average_and_a_large_building_the_lowest_corner() {
-        let mut m = mock(T_GRANARY, 1);
-        m.mesh.insert((2, 2), 3.0);
-        let mut z = 9.0;
-        level_ground(&mut m, 0, 7, 2, 2, &mut z);
-        assert_eq!(z, 6.0 / 4.0 + 0.01);
-        let mut m = mock(0x40, 2);
-        m.land = true;
-        m.mesh.insert((3, 3), 0.25);
-        m.mesh.insert((4, 4), -1.0);
-        let mut z = 9.0;
-        level_ground(&mut m, 0, 7, 2, 2, &mut z);
-        assert_eq!(z, 0.01 + 0.25);
-        assert_eq!(m.mesh[&(2, 2)], 0.25);
-        assert_eq!(m.mesh[&(4, 4)], -1.0);
-        assert_eq!(m.tiles[&(3, 3)], 0.25);
-        assert_eq!(m.tiles[&(4, 4)], 1.0);
-        assert_eq!(m.log, ["camera"]);
-    }
-
-    #[test]
-    fn small_buildings_and_space_heights() {
-        let mut m = mock(0x40, 1);
-        m.land = true;
-        m.mesh.insert((2, 2), 0.5);
-        let mut z = 9.0;
-        level_ground(&mut m, 0, 7, 2, 2, &mut z);
-        assert_eq!(z, 0.5);
-        let mut m = mock(T_SPACE_TURRET, 1);
-        let mut z = 1.0;
-        level_ground(&mut m, 0, 7, 2, 2, &mut z);
-        assert_eq!(z, 1.7);
-        let mut z = 1.0;
-        level_ground(&mut m, 0, 7, 30, 2, &mut z);
-        assert_eq!(z, 1.0);
-    }
-
-    #[test]
-    fn runways_level_and_link_toward_the_facing() {
-        let mut m = mock(0x42, 2);
-        m.tiles.insert((5, 5), 0.75);
-        create_runways(&mut m, 0, 50, 3, false);
-        // facing 1 (-y): corners y from 5 - 6 to 6, x 5..7
-        assert_eq!(m.mesh[&(5, -1)], 0.75);
-        assert_eq!(m.mesh[&(7, 6)], 0.75);
-        assert_eq!(m.tiles[&(6, 0)], 0.75);
-        assert_eq!(
-            m.log,
-            [
-                "create 5 3 after 50",
-                "create 5 1 after 101",
-                "create 5 -1 after 102",
-                "link 103 102",
-                "link 102 101",
-                "link 101 50",
-                "facing 101 1",
-                "facing 102 1",
-                "facing 103 1",
-                "camera"
-            ]
-        );
-    }
-}
+#[path = "cls_level_tests.rs"]
+mod tests;

@@ -1,58 +1,57 @@
-//! The effect manager as the simulation calls it: ee_sim's narrow effect interface (`ee_sim::world::effects`)
-//! over the game's current manager (`gEffectManager`, through the manager's world, ffi_manager.rs). ee_game's
-//! `ee_rust_init` registers its scoped effects adapter; a unit, goal or calamity body in ee_sim then makes its
-//! `CreateUnitEffect` .. `DestroyEffect` calls through it, as the C++ does through `EEEffectManager`'s methods
-//! (ee/EEEffectManager.h builds the same arguments).
+//! Present ordered simulation requests on the active manager. Retained
+//! requests already carry their session handle. Other effects receive one
+//! from the same sequence during registration, after their setup runs.
 
-use ee_sim::world::effects::{EffectCreated, EffectHandle, EffectPlace, EffectRequest};
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_reads::EffectScope;
+use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
-use crate::gfx::effect_manager::EeGfxEffectEntry;
-use crate::gfx::ffi_manager::{self as fm, EeGfxEffectArgs};
+use crate::gfx::manager_obj::{self as fm, EeGfxEffectArgs};
+use ee_sim::world::effect_store::EffectEntry;
 
 /// The entry point's arguments for a request, as `EEEffectManager`'s `Create*` method builds them.
-pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
-    let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_effect, ..EeGfxEffectArgs::default() };
+pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
+    let mut a = EeGfxEffectArgs { graphic_effect: request.graphic_id(), ..EeGfxEffectArgs::default() };
     match request.place {
         EffectPlace::Unit { unit, keeps_unit, tag_point, goal_index } => {
-            a.entry = EeGfxEffectEntry::Unit;
+            a.entry = EffectEntry::Unit;
             a.unit = unit;
             a.keeps_unit = keeps_unit;
             a.tag_point = tag_point;
             a.goal_index = goal_index;
         }
         EffectPlace::BetweenUnits { from, to } => {
-            a.entry = EeGfxEffectEntry::BetweenUnits;
+            a.entry = EffectEntry::BetweenUnits;
             a.unit = from;
             a.to_unit = to;
         }
         EffectPlace::UnitToPoint { unit, at, goal_index } => {
-            a.entry = EeGfxEffectEntry::UnitToPoint;
+            a.entry = EffectEntry::UnitToPoint;
             a.unit = unit;
             a.at = at;
             a.goal_index = goal_index;
         }
         EffectPlace::Placed { at } => {
-            a.entry = EeGfxEffectEntry::Placed;
+            a.entry = EffectEntry::Placed;
             a.at = at;
         }
         EffectPlace::Transformation(t) => {
-            a.entry = EeGfxEffectEntry::Transformation;
+            a.entry = EffectEntry::Transformation;
             a.transformation = t;
         }
         EffectPlace::Line(l) => {
-            a.entry = EeGfxEffectEntry::Line;
+            a.entry = EffectEntry::Line;
             a.line = l;
         }
         EffectPlace::Between { from, to } => {
-            a.entry = EeGfxEffectEntry::Between;
+            a.entry = EffectEntry::Between;
             a.at = from;
             a.to = to;
         }
         EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
         EffectPlace::Weather { tiles } => {
-            a.entry = EeGfxEffectEntry::Weather;
-            a.tiles = tiles.as_ptr() as *const i32;
-            a.tile_count = tiles.len() as u32;
+            a.entry = EffectEntry::Weather;
+            a.tiles = tiles;
         }
     }
     Some(a)
@@ -60,36 +59,20 @@ pub fn args_of(request: &EffectRequest) -> Option<EeGfxEffectArgs> {
 
 /// Decals consume the effect RNG and may refresh an existing ambient instead
 /// of allocating one. Run them synchronously in the manager's creation order.
-fn place_decal(token: &ee_sim::world::WorldRead, request: &EffectRequest) {
-    use crate::gfx::{effect_obj, effect_placement};
+fn place_decal(token: EffectScope<'_>, request: &EffectRequest, sim_world: &mut ee_sim::World) {
+    use crate::gfx::effect_obj;
     let visibility = (effect_obj::world().answers2d.effect_visibility)();
-    if !visibility.battlefield || request.graphic_effect == 0 {
+    let Some(effect) = request.graphic_id() else { return };
+    if !visibility.battlefield {
         return;
     }
-    let effect = request.graphic_effect as *mut std::ffi::c_void;
     match request.place {
-        EffectPlace::ImpactDecal { at } => {
-            effect_placement::ee_gfx_decal_impact(&effect_obj::decal_host(token), effect, &at)
-        }
-        EffectPlace::TrackDecal { at, unit_type, heading: [x, y] } if visibility.blood => {
-            effect_placement::ee_gfx_decal_track(
-                &effect_obj::decal_host(token),
-                effect,
-                &at,
-                track_kind(unit_type),
-                x,
-                y,
-            );
+        EffectPlace::ImpactDecal { at } => effect_obj::decal_host(token).impact(effect, &at, sim_world),
+        EffectPlace::TrackDecal { at, unit_type, heading } if visibility.blood => {
+            let animal = crate::gfx::effect_placement::TrackAnimal::of(unit_type);
+            effect_obj::decal_host(token).track(effect, &at, animal, heading, sim_world);
         }
         _ => {}
-    }
-}
-
-pub(crate) fn track_kind(unit_type: u32) -> u32 {
-    match unit_type {
-        0x124 => crate::gfx::effect_placement::EE_GFX_TRACK_GIRAFFE,
-        0x175 => crate::gfx::effect_placement::EE_GFX_TRACK_HORSE,
-        _ => 0,
     }
 }
 
@@ -99,38 +82,47 @@ pub struct RenderEffects;
 impl RenderEffects {
     /// The living effect's record under the handle on the current manager, changed by `f`; `None` without one.
     fn with_record<R>(
+        world: &ee_sim::world::WorldRead<'_>,
         handle: EffectHandle,
         f: impl FnOnce(&mut crate::gfx::effect_state::EeGfxEffectRecord) -> R,
     ) -> Option<R> {
-        let e = fm::find(fm::current(), handle.0);
-        if e.is_null() {
-            return None;
-        }
-        // SAFETY: a living effect's record (no other reference to it is held across this call)
-        Some(f(unsafe { &mut *(*e).record }))
+        crate::gfx::effect_obj::with_record(fm::current(world)?.find(handle.0)?, f)
     }
 
-    pub fn create(token: &ee_sim::world::WorldRead, request: &EffectRequest) -> EffectCreated {
+    pub fn create(
+        token: EffectScope<'_>,
+        request: &EffectRequest,
+        reserved: Option<EffectHandle>,
+        sim_world: &mut ee_sim::World,
+    ) {
         let Some(args) = args_of(request) else {
-            place_decal(token, request);
-            return EffectCreated::default();
+            place_decal(token, request, sim_world);
+            return;
         };
-        let mut handle = 0u32;
-        let result = fm::create(token, fm::current(), &args, &mut handle);
-        EffectCreated { result, handle: EffectHandle(handle) }
+        if let Some(m) = fm::current(token.world) {
+            m.create_in(token, &args, reserved.map(|id| id.0), sim_world);
+        }
     }
 
-    pub fn destroy(handle: EffectHandle) {
-        fm::destroy(fm::current(), handle.0)
+    pub fn create_icon(token: EffectScope<'_>, icon: ee_sim::world::effects::AreaIcon, sim_world: &mut ee_sim::World) {
+        if let Some(manager) = fm::current(token.world) {
+            manager.create_icon(token, icon, sim_world);
+        }
     }
 
-    pub fn kind(handle: EffectHandle) -> Option<i32> {
-        Self::with_record(handle, |r| r.kind)
+    pub fn destroy(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) {
+        if let Some(m) = fm::current(world) {
+            m.destroy(handle.0)
+        }
+    }
+
+    pub fn kind(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) -> Option<EffectKind> {
+        Self::with_record(world, handle, |r| r.kind)
     }
 
     // EEEffect::SetLocalTo
-    pub fn set_local_to(handle: EffectHandle, player: i32) -> bool {
-        Self::with_record(handle, |r| {
+    pub fn set_local_to(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle, player: i32) -> bool {
+        Self::with_record(world, handle, |r| {
             r.saved = false;
             r.local_only = true;
             r.player = player;
@@ -138,7 +130,7 @@ impl RenderEffects {
         .is_some()
     }
 
-    pub fn finish_damaged(handle: EffectHandle) -> bool {
-        Self::with_record(handle, |r| r.damaged.finished = true).is_some()
+    pub fn finish_damaged(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) -> bool {
+        Self::with_record(world, handle, |r| r.damaged.finished = true).is_some()
     }
 }

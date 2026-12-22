@@ -6,14 +6,13 @@
 
 use super::sim_ops::{h, hdd, EeSimDriverSim as O};
 use crate::gamecpp as gc;
-use ee_sim::world::player_fields::EeUnitsPlayerSaved;
 
 /// The out-of-synch checksum's parts read for the per-CT line: unit hit points and tiles (1), positions, heights,
 /// commands and update counts (2), calamities (0x10), air traffic (0x40), the continent manager's checksum (0x100).
 /// Left out because reading them is not free of effects: 4, the map's window checksum, advances the map's checksum
 /// cursor (EEMap::ComputeChecksum); and 0x20, the goals, copies each goal queue and dereferences goal members the
 /// multiplayer game (flag 1 only) never reads. The game's own OOS check uses flag 1.
-const CHECKSUM_FLAGS: i64 = 0x1 | 0x2 | 0x10 | 0x40 | 0x100;
+const CHECKSUM_FLAGS: u32 = ee_sim::units::sync_checksum::TRACE_FLAGS;
 
 /// `%lu` of a 32-bit `unsigned long`.
 fn lu(v: i64) -> u32 {
@@ -57,38 +56,48 @@ pub fn hexf(v: f64) -> String {
     format!("{sign}0x1.{man:013x}p{es}{}", e.abs())
 }
 
+pub(super) struct Checksum {
+    pub text: String,
+    game_clock: f32,
+    tick_random: i32,
+    ticks_to_process: u32,
+}
+
 /// --checksum-trace's fields (the driver writes "CT <n> " or "LOADED " before them; the physics thread, under the
 /// world's write lock, after the CT's last physics tick). Only reads: no random draws, no caches filled;
 /// EEPhysics::mLastOutOfSynchChecksum, the one member GetOutOfSynchChecksum writes (and nothing reads), is put back:
 ///   pt=<ticks done> tick=<current tick> ms=<game ms> rng=<physics random seed>
 ///   oos=<GetOutOfSynchChecksum(kChecksumFlags)> units=<count>/<sum of GetChecksum(3)> ai=<EECPOutOfSynchChecksum>
 ///   inputs=<user inputs executed>
-pub fn checksum_text() -> String {
-    let saved = h(O::DmPhysLastOos, 0, &[]);
-    let checksum = h(O::DmPhysOos, 0, &[CHECKSUM_FLAGS]);
-    h(O::DmPhysSetLastOos, 0, &[saved]);
-    let mut units: u32 = 0;
-    let mut count: u32 = 0;
-    let mut u = h(O::DmWorldFirstUnit, 0, &[]);
-    while u != 0 {
-        units = units.wrapping_add(h(O::DmUnitChecksum, u as usize, &[3]) as u32);
-        count = count.wrapping_add(1);
-        u = crate::gamecpp::records::unit_tile_next(u as usize) as i64;
-    }
-    let physics = super::sim_host::physics_record();
-    format!(
+pub(super) fn checksum(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> Option<Checksum> {
+    let receiver = owner.try_physics()?;
+    // Do not carry a worker borrow through the engine checksum callbacks.
+    let saved = receiver.worker().members.mLastOutOfSynchChecksum.get();
+    let checksum = receiver.checksum(false, CHECKSUM_FLAGS, sim_world);
+    receiver.worker().members.mLastOutOfSynchChecksum.set(saved);
+    let (units, count, physics, ai, seed) = {
+        let world = &*sim_world;
+        let (count, sum) = ee_sim::units::sync_checksum::placed_units(world);
+        (sum, count, world.saved_physics(), ee_sim::ai::checksum(world), world.gameplay_seed())
+    };
+    let text = format!(
         "pt={} tick={} ms={} rng={} oos={} units={}/{} ai={} inputs={}\n",
         lu(physics.mNumTicksDone as i64),
         lu(physics.mCurrentTick as i64),
-        ld(crate::gamecpp::records::g_physics_saved().mGameTime as i64),
-        x8(h(O::DmPhysSeed, 0, &[])),
-        x8(checksum),
+        ld(physics.mGameTime as i64),
+        x8(i64::from(seed)),
+        x8(i64::from(checksum)),
         count,
         x8(i64::from(units)),
-        // SAFETY: the simulation thread's read (the CT's line)
-        x8(ee_sim::ai::next_game::trace::ee_ai_out_of_synch_checksum() as i64),
-        ld(h(O::DmPhysInputs, 0, &[])),
-    )
+        x8(i64::from(ai)),
+        receiver.worker().members.mInputMessagesProcessed.get(),
+    );
+    Some(Checksum {
+        text,
+        game_clock: physics.mGameClock,
+        tick_random: physics.mTickRandom,
+        ticks_to_process: physics.mTicksToProcess,
+    })
 }
 
 /// Preserve the C text stream's platform line endings while writing records in order.
@@ -325,78 +334,85 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
     text
 }
 
-fn f(op: O, p: usize, a: &[i64]) -> String {
-    hexf(hdd(op, p, a))
+fn f(op: O, p: usize, a: &[i64], sim_world: &ee_sim::World) -> String {
+    hexf(hdd(op, p, a, sim_world))
 }
 
 /// --dump-at / --dump-load (TEST ONLY, the save/load fidelity hunt): the state the checksum line sums, item by item.
 /// Reads only (the goals' own out-of-synch checksums are read, as the checksum's flag 0x20 would).
-pub fn dump_state(path: &str) {
+pub fn dump_state(owner: &crate::sim_world::WorldCell, path: &str, sim_world: &mut ee_sim::World) {
     let Ok(file) = std::fs::File::create(path) else { return };
     let mut o = Out(std::io::BufWriter::with_capacity(1 << 16, file));
+    let Some(Checksum { text, game_clock, tick_random, ticks_to_process }) = checksum(owner, sim_world) else { return };
     o.push("STATE ");
-    o.push(&checksum_text());
-    let physics = super::sim_host::physics_record();
+    o.push(&text);
     o.push(&format!(
         "physics clock={} tickrandom={} tickstoprocess={}\n",
-        hexf(f64::from(physics.mGameClock)),
-        ld(i64::from(physics.mTickRandom)),
-        physics.mTicksToProcess as i32
+        hexf(f64::from(game_clock)),
+        ld(i64::from(tick_random)),
+        ticks_to_process as i32
     ));
-    // the stepped units and the (de)activation queues, in order (EEPWorldHelper's unit order) (ee_sim app active.rs)
-    for (l, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"]) {
-        let ids = ee_sim::app::active_ffi::active_list(l);
-        let mut s = format!("{name} {}:", ids.len());
-        for id in ids {
-            s.push_str(&format!(" {}", lu(h(O::DmActiveUnitId, 0, &[i64::from(id)]))));
-        }
-        s.push('\n');
-        o.push(&s);
-    }
-    dump_players(&mut o);
-    // the "ai" parts per player and the computer players' timers (ee_sim next_trace.rs)
-    // SAFETY: the simulation thread's dump, the world live
-    o.push(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump()));
-    o.push(&ee_sim::astar::pm::dump_text(ee_sim::astar::pm::PathDump::Sim)); // the searches in progress, the pending requests, the timers
-    let mut u = h(O::DmWorldFirstUnit, 0, &[]) as usize;
+    let roster = gc::records::PublishedWorld::from_world(sim_world);
+    let slots: Vec<_> = (0..roster.count).map(|i| roster.at(i64::from(i)) as u64).collect();
+    let (players, searches, casts) = {
+        let world = &*sim_world;
+        (roster_dump(world, &slots), ee_sim::astar::pm::dump_sim(world), dump_calamities(world))
+    };
+    o.push(&players);
+    o.push(&searches);
+    let mut u = h(O::DmWorldFirstUnit, 0, &[], sim_world) as usize;
     while u != 0 {
-        dump_unit(&mut o, u);
-        u = crate::gamecpp::records::unit_tile_next(u);
+        dump_unit(&mut o, owner, u, sim_world);
+        u = crate::gamecpp::records::unit_tile_next(u, sim_world);
     }
-    dump_calamities(&mut o);
-    dump_regions(&mut o);
+    o.push(&casts);
+    dump_regions(&mut o, owner, sim_world);
 }
 
-fn dump_players(o: &mut Out) {
-    let n = lu(h(O::NumPlayers, 0, &[]));
-    for i in 0..n {
-        let p = crate::tech_tree::objects::world_player(i64::from(i));
-        if p == 0 {
+/// Sample active queues, player chains and AI synchronization data from
+/// the same generation. File writes occur after the read ends.
+fn roster_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+    use std::fmt::Write;
+    let mut text = String::new();
+    for (list, name) in ee_sim::app::active::StepList::SAVE_ORDER.into_iter().zip(["UPDATE", "ACTIVATE", "DEACTIVATE"])
+    {
+        let ids = ee_sim::app::active_ffi::active_record_ids_in(world, list);
+        write!(text, "{name} {}:", ids.len()).unwrap();
+        for id in ids {
+            write!(text, " {id}").unwrap();
+        }
+        text.push('\n');
+    }
+    text.push_str(&player_dump(world, slots));
+    text.push_str(&String::from_utf8_lossy(&ee_sim::ai::next_game::trace::out_of_synch_dump(world)));
+    text
+}
+
+/// Keep the published order for both sections. During loading the saved
+/// fields belong to the published allocation, but the epoch comes from
+/// the player installed at its slot.
+fn player_dump(world: &ee_sim::World, slots: &[u64]) -> String {
+    use ee_sim::world::PlayerView;
+    let mut s = String::new();
+    let mut chains = String::new();
+    for (i, &handle) in slots.iter().enumerate() {
+        if handle == 0 {
             continue;
         }
-        let saved = gc::records::saved(p as usize);
-        let mut s = format!(
-            "P {i} pop={} eog={} epoch={} res=",
-            ld(saved.mPopulationCount as i64),
-            ld(saved.mEndOfGameCount as i64),
-            ld({
-                let t = crate::tech_tree::objects::player_tree(p as usize);
-                if t != 0 {
-                    crate::tech_tree::objects::current_epoch(t)
-                } else {
-                    -1
-                }
-            })
-        );
-        for r in 0..5 {
-            if r != 0 {
+        let p = world.player_by_handle(handle).expect("published dump player");
+        let epoch = PlayerView::from_world_handle(world, handle)
+            .and_then(|view| view.player().objects.mTechnologies)
+            .map_or(-1, |tree| world.tech().tree_fields(tree).mCurrentEpoch);
+        let saved = &p.saved;
+        s.push_str(&format!("P {i} pop={} eog={} epoch={epoch} res=", saved.mPopulationCount, saved.mEndOfGameCount));
+        for (index, &amount) in saved.mResourceCaps[RESOURCE_FOOD..RESOURCE_FOOD + 5].iter().enumerate() {
+            if index != 0 {
                 s.push(',');
             }
-            s.push_str(&hexf(pl_saved(p).mResourceCaps[RESOURCE_FOOD + r] as f64));
+            s.push_str(&hexf(f64::from(amount)));
         }
         s.push('\n');
-        // the towns (hull, patrol group) and the patrol groups (their points as unit@tile)
-        let snapshot = ee_sim::units::player_lists::player_area_snapshot(p as u64);
+        let snapshot = ee_sim::units::player_lists::player_area_snapshot(world, handle);
         for town in snapshot.towns {
             s.push_str(&format!(
                 "TOWN {i} {} units={} patrol={} hull=",
@@ -421,41 +437,23 @@ fn dump_players(o: &mut Out) {
             }
             s.push('\n');
         }
-        o.push(&s);
-    }
-    // each player's unit list in its order (save 0.270)
-    for i in 0..lu(gc::map::num_players()) {
-        let p = crate::gamecpp::records::g_player(i as usize);
-        if p == 0 {
-            continue;
+        chains.push_str(&format!("PLAYERUNITS {i}:"));
+        for unit in PlayerView::from_player(p).units_in(world) {
+            chains.push_str(&format!(" {}", unit.id()));
         }
-        let mut s = format!("PLAYERUNITS {i}:");
-        let mut u = gc::pobj(p).mFirstUnit.raw();
-        while u != 0 {
-            s.push_str(&format!(" {}", lu(gc::unit_id(u))));
-            u = crate::gamecpp::records::unit_next(u);
-        }
-        s.push('\n');
-        o.push(&s);
+        chains.push('\n');
     }
-}
-
-/// A player's saved numbers (`static_cast<EeUnitsPlayerSaved*>`).
-fn pl_saved<'a>(p: usize) -> &'a EeUnitsPlayerSaved {
-    gc::records::saved(p)
+    s.push_str(&chains);
+    s
 }
 
 /// `kResourceFood` (ee/EEResourceType.h): the first of the five resources in `mResourceCaps`.
 const RESOURCE_FOOD: usize = 2;
 
 /// `(long)unit->mUnitClass->mUnitType`
-pub(super) fn unit_type_raw(u: usize) -> i64 {
-    gc::records::uc(gc::records::unit_class(u)).mUnitType as i64
-}
-
-/// `(unsigned)goal->mKind`
-fn goal_kind(goal: usize) -> u32 {
-    u32::from(ee_sim::units::goal_obj::goal_kind_at(goal))
+pub(super) fn unit_type_raw(u: usize, sim_world: &ee_sim::World) -> i64 {
+    crate::gamecpp::records::with_class(gc::records::unit_class(u, sim_world), |rec| rec.fields.mUnitType, sim_world)
+        as i64
 }
 
 /// Resolve contacts in prepend order under the same arena borrow as the other unit references.
@@ -467,51 +465,57 @@ fn append_contacts(s: &mut String, units: &ee_sim::world::unit::Units, unit: &ee
     }
 }
 
-fn dump_unit(o: &mut Out, u: usize) {
-    let player = h(O::DmUnitPlayerId, u, &[]);
+fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_world: &mut ee_sim::World) {
+    let player = h(O::DmUnitPlayerId, u, &[], sim_world);
     let mut s = format!(
         "U {} type={} player={} hp={} tile={},{}",
-        lu(gc::unit_id(u)),
-        ld(unit_type_raw(u)),
+        lu(gc::unit_id(u, sim_world)),
+        ld(unit_type_raw(u, sim_world)),
         ld(player),
-        hexf(gc::records::with_unit(u, |un| un.unit.mHitPoints) as f64),
-        ld(crate::gamecpp::records::rts(u).mTileX as i64),
-        ld(crate::gamecpp::records::rts(u).mTileY as i64)
+        hexf(gc::records::with_unit_in(u, |un| un.unit.mHitPoints, sim_world) as f64),
+        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileX, sim_world) as i64),
+        ld(crate::gamecpp::records::with_unit(u, |rec| rec.rts.mTileY, sim_world) as i64)
     );
-    let c = gc::complex_cast(u);
-    let x = crate::gamecpp::records::complex_of(c);
+    let c = gc::complex_cast(u, sim_world);
+    let x = crate::gamecpp::records::complex_of_in(c, sim_world);
     if x == 0 {
         s.push_str("\n  rawu ");
-        s.push_str(&gc::records::with_unit(u, |unit| unit_hex(unit, false)));
+        s.push_str(&gc::records::with_unit_in(u, |unit| unit_hex(unit, false), sim_world));
         s.push('\n');
         o.push(&s);
         return;
     }
-    let r = crate::gamecpp::records::cx(x);
-    let waypoints = h(O::DmCxWpCount, x, &[]);
+    let [tile_sum, physics_sum] = {
+        let world = &*sim_world;
+        ee_sim::units::cu_life::tile_physics_parts(world, c as u64)
+    };
+    let r = crate::gamecpp::records::with_unit(x, |rec| rec.complex.clone(), sim_world);
+    let waypoints = h(O::DmCxWpCount, x, &[], sim_world);
     s.push_str(&format!(
         " upd={} cmd={} grp={} loc={},{},{} h={} c1={} c2={} wp={} pathdone={} arrived={} vel={} blocked={}",
         lu(r.mTimesUpdated as i64),
-        ld(h(O::DmCxCommand, x, &[])),
+        ld(h(O::DmCxCommand, x, &[], sim_world)),
         i64::from(r.mActiveGroup.is_some()),
-        f(O::DmCxLocX, x, &[]),
-        f(O::DmCxLocY, x, &[]),
-        f(O::DmCxLocZ, x, &[]),
+        f(O::DmCxLocX, x, &[], sim_world),
+        f(O::DmCxLocY, x, &[], sim_world),
+        f(O::DmCxLocZ, x, &[], sim_world),
         hexf(f64::from(r.mHeight)),
-        x8(h(O::DmComplexChecksum, c, &[1])),
-        x8(h(O::DmComplexChecksum, c, &[2])),
+        x8(i64::from(tile_sum)),
+        x8(i64::from(physics_sum)),
         waypoints as u64,
         i64::from(r.mIsPathDone),
         i64::from(r.mHasArrived),
         hexf(f64::from(r.mVelocity)),
         r.mBlockingUnit
-            .and_then(|id| gc::records::read_unit(gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID)))
+            .and_then(|id| {
+                gc::records::read_unit_in(gc::records::UnitKey::Id(id), |_, unit| Some(unit.rts.mUnitID), sim_world)
+            })
             .unwrap_or(0)
     ));
     s.push_str(&format!(
         " anim={}/{}/{}/{} reload={}",
         lu(r.mAnimation as i64),
-        lu(h(O::DmCxFrame, x, &[])),
+        lu(h(O::DmCxFrame, x, &[], sim_world)),
         lu(r.mAnimationTime as i64),
         i64::from(r.mIsAnimationPaused),
         ld(i64::from(r.mReloadTimer))
@@ -520,86 +524,100 @@ fn dump_unit(o: &mut Out, u: usize) {
     for w in 0..waypoints {
         s.push_str(&format!(
             "{},{},{}/{}/{};",
-            f(O::DmCxWpX, x, &[w]),
-            f(O::DmCxWpY, x, &[w]),
-            f(O::DmCxWpZ, x, &[w]),
-            f(O::DmCxWpDistance, x, &[w]),
-            f(O::DmCxWpStart, x, &[w])
+            f(O::DmCxWpX, x, &[w], sim_world),
+            f(O::DmCxWpY, x, &[w], sim_world),
+            f(O::DmCxWpZ, x, &[w], sim_world),
+            f(O::DmCxWpDistance, x, &[w], sim_world),
+            f(O::DmCxWpStart, x, &[w], sim_world)
         ));
     }
-    let queues = ld(h(O::DmCxQueues, x, &[]));
-    for q in 0..i64::from(queues) {
-        for g in 0..h(O::DmCxQueueSize, x, &[q]) {
-            let goal = h(O::DmCxGoal, x, &[q, g]) as usize;
-            s.push_str(&format!(" g{q}:k{}:{}", goal_kind(goal), x8(h(O::DmGoalOos, goal, &[]))));
+    let queues = ld(h(O::DmCxQueues, x, &[], sim_world));
+    (|world: &ee_sim::World| {
+        let Some(unit) = world.units().get_by_handle(x as u64) else { return };
+        for q in 0..unit.goal_queue_count() {
+            let Some(queue) = unit.owned_goal_queue(q) else { continue };
+            for &goal in &queue.goals {
+                let (kind, sum) = ee_sim::units::goal_obj::checksum_entry(world, goal);
+                s.push_str(&format!(" g{q}:k{kind}:{}", x8(i64::from(sum))));
+            }
         }
-    }
+    })(sim_world);
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
     s.push_str("\n  refs contacts=");
-    let ae = h(O::DmCxAeCount, x, &[]);
-    let affecting = h(O::DmCxAffectingCount, x, &[]);
-    let [attacker, owner, holder] = gc::records::read_unit(gc::records::UnitKey::Handle(x), |world, unit| {
-        let units = world.units();
-        append_contacts(&mut s, units, unit);
-        let cx = &unit.complex;
-        Some(
-            [cx.mLastAttacker, cx.mOwner, cx.mHolder]
-                .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
-        )
-    })
+    let ae = h(O::DmCxAeCount, x, &[], sim_world);
+    let affecting = h(O::DmCxAffectingCount, x, &[], sim_world);
+    let [attacker, unit_owner, holder] = gc::records::read_unit_in(
+        gc::records::UnitKey::Handle(x),
+        |world, unit| {
+            let units = world.units();
+            append_contacts(&mut s, units, unit);
+            let cx = &unit.complex;
+            Some(
+                [cx.mLastAttacker, cx.mOwner, cx.mHolder]
+                    .map(|id| id.and_then(|id| units.get(id)).map_or(0, |other| other.rts.mUnitID)),
+            )
+        },
+        sim_world,
+    )
     .unwrap_or_default();
-    s.push_str(&format!(" attacker={attacker} owner={owner} holder={holder} ae={}/{}", ae as u64, affecting as u64));
+    s.push_str(&format!(
+        " attacker={attacker} owner={unit_owner} holder={holder} ae={}/{}",
+        ae as u64, affecting as u64
+    ));
     for a in 0..affecting {
-        s.push_str(&format!(" {}", lu(h(O::DmCxAffectingUnitId, x, &[a]))));
+        s.push_str(&format!(" {}", lu(h(O::DmCxAffectingUnitId, x, &[a], sim_world))));
     }
     for a in 0..ae {
-        s.push_str(&format!(" own@{},{}", f(O::DmCxAeX, x, &[a]), f(O::DmCxAeY, x, &[a])));
+        s.push_str(&format!(" own@{},{}", f(O::DmCxAeX, x, &[a], sim_world), f(O::DmCxAeY, x, &[a], sim_world)));
     }
     s.push_str("\n  raw ");
-    s.push_str(&gc::records::with_unit(c, |unit| unit_hex(unit, true)));
+    s.push_str(&gc::records::with_unit_in(c, |unit| unit_hex(unit, true), sim_world));
     s.push('\n');
-    let id = lu(gc::unit_id(u));
+    let id = lu(gc::unit_id(u, sim_world));
     o.push(&s);
     for q in 0..i64::from(queues) {
         // each goal's own out-of-synch dump
-        for g in 0..h(O::DmCxQueueSize, x, &[q]) {
+        for g in 0..h(O::DmCxQueueSize, x, &[q], sim_world) {
             o.push(&format!("  unit {id} goal {q}.{g}\n"));
-            let goal = h(O::DmCxGoal, x, &[q, g]) as usize;
-            o.push(&gc::unit_ai_host::goal_dump(goal));
+            let goal = ee_sim::ids::GoalId::from_raw(h(O::DmCxGoal, x, &[q, g], sim_world) as u64);
+            o.push(&gc::unit_ai_host::goal_dump(goal, sim_world, owner));
         }
     }
 }
 
 /// the active calamities, in order: their checksum's fields (EECalamity::GetOutOfSynchChecksum) and their units
-fn dump_calamities(o: &mut Out) {
-    let manager = gc::calamity_objects::calamity_manager();
-    if manager == 0 {
-        return;
+fn dump_calamities(world: &ee_sim::World) -> String {
+    let db = &world.calamity_classes;
+    let mut text = String::new();
+    if !db.loaded() {
+        return text;
     }
-    let list = gc::calamity_objects::mgr(manager).active_handles();
-    for (i, k) in list.into_iter().enumerate() {
-        if k == 0 {
-            continue;
-        }
-        let b = |op| h(op, k, &[]);
-        let c = *crate::gamecpp::records::cal_mut(k);
-        let target = crate::gamecpp::records::cal_links(k as crate::gamecpp::P).mTargetLocation;
+    let unit_id =
+        |handle: usize| world.units().get_by_handle(handle as u64).map_or(0, |unit| i64::from(unit.rts.mUnitID));
+    for (i, cast) in world.active_casts.iter().enumerate() {
+        let c = cast.fields;
+        let links = cast.links;
+        let target = links.mTargetLocation;
+        let saved = cast.tail.mTilePlaceHolder1;
+        let tile = [saved.mX, saved.mY];
+        let class = db.class(ee_sim::tech::calamity_class::ClassKey::Handle(links.mClass as u64));
+        let sum = ee_sim::tech::calamity_record::checksum(&c, [target.x, target.y, target.z], tile);
         let line = format!(
             "CAL {i} class={} sum={} target={},{},{} tile={},{} int={},{} ids={},{} units={},{} player={} \
              bools={}{}{}{}{} floats={},{},{} epi={} alive={} discrete={} elapsed={}\n",
-            ld(b(O::DmCalClass)),
-            x8(b(O::DmCalOos)),
+            class.map_or(-1, |row| row.kind),
+            x8(i64::from(sum as u32)),
             hexf(target.x as f64),
             hexf(target.y as f64),
             hexf(target.z as f64),
-            lu(b(O::DmCalTileX)),
-            lu(b(O::DmCalTileY)),
+            tile[0],
+            tile[1],
             ld(c.mIntPlaceHolder1 as i64),
             ld(c.mIntPlaceHolder2 as i64),
             lu(c.mTargetUnitID as i64),
             lu(c.mOriginatingUnitID as i64),
-            lu(b(O::DmCalTargetUnitId)),
-            lu(b(O::DmCalCasterId)),
+            lu(unit_id(links.mTargetUnit)),
+            lu(unit_id(links.mCasterUnit)),
             lu(c.mPlayerNumber as i64),
             c.mBoolPlaceHolder1 as i32,
             c.mBoolPlaceHolder2 as i32,
@@ -614,18 +632,18 @@ fn dump_calamities(o: &mut Out) {
             hexf(c.mDiscreteUpdateTime as f64),
             hexf(c.mTimeElapsedSinceLastUpdate as f64)
         );
-        o.push(&line);
+        text.push_str(&line);
     }
+    text
 }
 
 /// the units of each map region in order (RTSRegionTable: FindImpactUnit and the target searches walk them)
 /// (ee_combat regions.rs's saved order: the count, then each region's index, size and ids, -1 for none)
-fn dump_regions(o: &mut Out) {
-    let map = gc::records::g_rts().mMap as usize;
-    if map == 0 {
-        return;
-    }
-    let order = ee_sim::combat::regions::regions_order(crate::rts::map::map(map).unit_regions_ref());
+fn dump_regions(o: &mut Out, _owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) {
+    let order = {
+        let world = sim_world;
+        ee_sim::combat::regions::regions_order_in(world, world.map().and_then(|map| map.unit_regions_ref()))
+    };
     let mut k = 1;
     while k < order.len() {
         let count = order[k + 1] as usize;
@@ -642,6 +660,41 @@ fn dump_regions(o: &mut Out) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn player_dump_preserves_slot_gaps_and_separates_unit_chains() {
+        use ee_sim::units::player_objects::UnitPtrHandle;
+        let mut world = ee_sim::World::new();
+        let mut p = Box::new(ee_sim::world::Player::new());
+        let tree = world.tech_mut().new_tree();
+        world.tech_mut().tree_fields_mut(tree).mCurrentEpoch = 4;
+        p.objects.mTechnologies = Some(tree);
+        p.saved.mResourceCaps[2] = 1;
+        p.saved.mPopulationCount = 2;
+        p.saved.mEndOfGameCount = 3;
+        let mut u = Box::new(ee_sim::world::Unit::new(false));
+        u.rts.mUnitID = u32::MAX;
+        let head = world.units_mut().insert(u, false).1;
+        p.objects.mFirstUnit = UnitPtrHandle::from_raw(head as usize);
+        let first = world.register_unplaced_player(p);
+        world.install_player_from_handle(ee_sim::ids::PlayerId::new(1).unwrap(), first);
+        let last = world.register_unplaced_player(Box::new(ee_sim::world::Player::new()));
+        let text = player_dump(&world, &[0, first, 0, last]);
+        assert!(text.starts_with("P 1 pop=2 eog=3 epoch=4 res=0x1.0000000000000p+0,"));
+        let lines: Vec<_> = text.lines().collect();
+        assert_eq!(lines.len(), 4);
+        assert!(lines[1].starts_with("P 3 pop=0 eog=0 epoch=-1 res="));
+        assert_eq!(lines[2..], ["PLAYERUNITS 1: 4294967295", "PLAYERUNITS 3:"]);
+        let snapshot = roster_dump(&world, &[0, first, 0, last]);
+        assert_eq!(snapshot, format!("UPDATE 0:\nACTIVATE 0:\nDEACTIVATE 0:\n{text}\n"));
+    }
+
+    #[test]
+    fn checksum_without_a_live_physics_worker_reads_nothing() {
+        let sim_world = &mut ee_sim::World::new();
+        let owner = crate::sim_world::WorldCell::isolated();
+        assert!(checksum(&owner, sim_world).is_none());
+    }
 
     #[test]
     fn contact_dump_keeps_order_unsigned_ids_and_missing_references() {

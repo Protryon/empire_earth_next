@@ -9,39 +9,37 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
-use std::sync::Mutex;
+use std::cell::Cell;
 
 #[cfg(not(test))]
 use crate::ai::CpHandle;
 #[cfg(not(test))]
 use crate::world::view::PlayerView;
 
-/// The owning world shares the trace session with registered players and Lua hosts.
-/// A new game clears statistics while keeping the binding logger and switches.
+/// The diagnostics of one world's computer players. The simulation counts while it
+/// reads the world, so these are cells. A new game clears the statistics only.
 #[derive(Debug, Default)]
 pub(crate) struct Traces {
-    manager: Mutex<Option<&'static str>>,
-    pub(super) bindings: super::binding_trace::Bindings,
-    pub(super) flags: super::personality::TraceFlags,
+    manager: Cell<Option<&'static str>>,
     #[cfg(not(test))]
-    pub(super) stats: Mutex<super::next_game::trace::Stats>,
+    pub(super) stats: std::cell::RefCell<super::next_game::trace::Stats>,
 }
 
 impl Traces {
     fn enter(&self, name: &'static str) -> &'static str {
-        self.manager.lock().unwrap_or_else(|e| e.into_inner()).replace(name).unwrap_or("-")
+        self.manager.replace(Some(name)).unwrap_or("-")
     }
 
     fn manager(&self) -> &'static str {
-        self.manager.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or("-")
+        self.manager.get().unwrap_or("-")
     }
 }
 
 /// Set the current manager for a nested call. Restore the returned value
 /// when the call finishes.
 #[cfg(not(test))]
-pub(crate) fn scope(session: &super::Session, name: &'static str) -> &'static str {
-    session.traces.enter(name)
+pub(crate) fn scope(world: &crate::World, name: &'static str) -> &'static str {
+    world.ai_traces.enter(name)
 }
 
 /// The line (the C++'s `vsnprintf` into 640 bytes, then `snprintf` into 800).
@@ -58,10 +56,16 @@ pub fn line(time: u32, player: u32, manager: &[u8], event: &[u8], text: &[u8], c
     l
 }
 
+/// Keep the selection in receipt order. Even 48 signed decimal IDs
+/// leave room for the command and selection hash in a 639-byte trace.
+pub(super) fn member_lists(ids: &[i32]) -> impl Iterator<Item = String> + '_ {
+    ids.chunks(48).map(|chunk| chunk.iter().map(ToString::to_string).collect::<Vec<_>>().join(","))
+}
+
 /// Error diagnostics also need the player and timestamp when tracing is off.
 /// Sample them alongside the trace resources, then release the token before I/O.
 #[cfg(not(test))]
-pub(super) struct TraceSample {
+pub(crate) struct TraceSample {
     pub time: u32,
     pub id: u32,
     output: Option<TraceOutput>,
@@ -76,14 +80,13 @@ struct TraceOutput {
 
 #[cfg(not(test))]
 impl TraceSample {
-    pub(super) fn capture(player: CpHandle) -> Self {
-        crate::ai::ai_world_read(|t| {
-            let input = super::units_bind::BindingWorld::new(t, player);
-            Self::from_player(input.time() as u32, input.player_view())
-        })
+    pub(super) fn capture(world: &crate::World, player: CpHandle) -> Self {
+        let player = PlayerView::from_world_handle(world, player.0);
+        let time = crate::world::WorldView::from_world(world).map_or(0, |w| w.game_time() as u32);
+        Self::from_player(world, time, player)
     }
 
-    pub(super) fn from_player(time: u32, player: Option<PlayerView<'_>>) -> Self {
+    pub(crate) fn from_player(world: &crate::World, time: u32, player: Option<PlayerView<'_>>) -> Self {
         let id = player.map_or(0, |p| p.id());
         let output = player.and_then(|p| {
             let session = p.player().ai_session();
@@ -92,12 +95,12 @@ impl TraceSample {
             }
             let all = p.player().saved.mResourceCaps;
             let caps = [all[2], all[3], all[4], all[5], all[6]];
-            Some(TraceOutput { caps, current: session.traces.manager(), log: session.game_log.clone() })
+            Some(TraceOutput { caps, current: world.ai_traces.manager(), log: session.log.clone() })
         });
         Self { time, id, output }
     }
 
-    pub(super) fn write(self, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {
+    pub(crate) fn write(self, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {
         let Some(TraceOutput { caps, current, log }) = self.output else { return false };
         let mut l = line(self.time, self.id, manager.unwrap_or(current).as_bytes(), event, text, caps);
         // the C++'s "%s" of the line stops at a NUL (the callers' texts have none)
@@ -113,8 +116,14 @@ impl TraceSample {
 
 /// `EECPTraceOut(player, event, "%s", text)`: the line of the computer player `player` (its `EEPlayer*`).
 #[cfg(not(test))]
-pub(crate) fn trace_out(player: CpHandle, manager: Option<&str>, event: &[u8], text: &[u8]) -> bool {
-    TraceSample::capture(player).write(manager, event, text)
+pub(crate) fn trace_out(
+    world: &crate::World,
+    player: CpHandle,
+    manager: Option<&str>,
+    event: &[u8],
+    text: &[u8],
+) -> bool {
+    TraceSample::capture(world, player).write(manager, event, text)
 }
 
 #[cfg(test)]
@@ -138,7 +147,21 @@ mod tests {
     }
 
     #[test]
-    fn sessions_do_not_share_nested_manager_scopes() {
+    fn worker_selections_fit_in_the_trace_and_keep_their_order() {
+        let ids = (0..101).map(|i| i32::MIN + i).collect::<Vec<_>>();
+        let parts = member_lists(&ids).collect::<Vec<_>>();
+        assert_eq!(parts.len(), 3);
+        for part in &parts {
+            let text = format!("garrison ids=ffffffff units={part}");
+            let output = line(100, 1, b"next", b"next.members", text.as_bytes(), [0; 5]);
+            assert!(String::from_utf8(output).unwrap().contains(&text));
+        }
+        assert_eq!(parts.join(",").split(',').map(|s| s.parse::<i32>().unwrap()).collect::<Vec<_>>(), ids);
+        assert_eq!(member_lists(&[]).count(), 0);
+    }
+
+    #[test]
+    fn worlds_do_not_share_nested_manager_scopes() {
         let a = Traces::default();
         let b = Traces::default();
         assert_eq!(a.enter("next"), "-");

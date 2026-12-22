@@ -195,28 +195,26 @@ fn an_id_kept_as_an_integer_decodes_checked() {
 }
 
 #[test]
-fn farm_collision_tracks_crop_motion_replacement_and_release() {
-    let store = CollisionStore::new();
+fn queued_count_changes_apply_in_order_and_skip_models_that_went() {
     let mut b = BuiltModels::default();
-    let root = b.create(counts(1, 3, 1), "ground", false);
-    let child = b.create_sub(1, 3, root).unwrap();
-    for id in [root, child] {
-        b.store_mesh(id, &[point(-1., -1., 0.), point(1., -1., 0.), point(0., 1., 0.)], &[triangle(0, 1, 2)]);
-        b.material_ranges(id, 1, 3);
-        b.compute_bounds(id);
-    }
-    let ground = b.farm_volumes(root, &store).unwrap().collision_model;
-    let crop = store.with_model(ground, |m| m.sub_models[0]).unwrap();
-    assert_eq!(store.len(), 2);
-    let tip = Ge3DPoint::new(0.2, 1., 0.5);
-    b.set_vertex_point(child, 2, &tip);
-    b.compute_bounds(child);
-    assert_eq!(b.farm_volumes(root, &store).unwrap().collision_model, ground);
-    assert_eq!(store.with_model(crop, |m| m.vertex_arrays[0][2]), Some(tip));
-    b.create_sub(1, 3, root).unwrap();
-    assert!(!store.contains(crop));
-    b.farm_volumes(root, &store).unwrap();
-    assert_eq!(store.len(), 2);
-    b.dereference(root);
-    assert!(store.is_empty());
+    let (kept, released) = (quad(&mut b, true), quad(&mut b, true));
+    b.reference(kept);
+    b.reference(released);
+    let counts = BuiltCounts::default();
+    // An effect starts and ends on one model, and holds another whose owner lets go before the changes arrive.
+    counts.reference(kept);
+    counts.dereference(kept);
+    counts.reference(released);
+    let _ = counts.apply(&mut b);
+    b.dereference(released);
+    assert!(b.contains(kept) && b.contains(released));
+    counts.dereference(released);
+    let _ = counts.apply(&mut b);
+    assert!(b.contains(kept) && !b.contains(released));
+    // Nothing is applied twice, and a late change cannot reach the model made in the freed slot.
+    counts.dereference(released);
+    let replacement = quad(&mut b, true);
+    let _ = counts.apply(&mut b);
+    let _ = counts.apply(&mut b);
+    assert!(b.contains(kept) && b.contains(replacement));
 }

@@ -1,0 +1,4 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+508,1,jobrefill,0,,0,,197,53,6,1,1,47,0,0,0,145,50,154,142,193,142,0,108,79,75,32
+511,2,jobrefill,0,,0,,189,40,1,3,4,10,0,0,0,145,49,65,74,141,59,0,104,77,70,0
+518,1,jobrefill,0,,0,,373,60,0,3,3,16,0,0,0,145,26,69,89,166,65,0,61,39,35,0

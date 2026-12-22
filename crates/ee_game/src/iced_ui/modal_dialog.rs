@@ -1,4 +1,4 @@
-//! Generic modal dialog (`EEUIFError`, `screens/dialog.rs` / `screens/dialog/model.rs`) in iced.
+//! Generic modal dialog (`EEUIFError`, `menu/dialog.rs` / `menu/dialog/model.rs`) in iced.
 //!
 //! Renders all five `EEUIFError` modes (`Message`, `Question`, `YesNoCancel`, `Password`, `Cancel`) over the active
 //! game or menu screen using the toolkit's exact gold-framed parchment panel (`EEGenericBack_Gold`, fill
@@ -21,14 +21,14 @@ use super::ui_db::UiDb;
 /// Distinct from `dbuiforms.csv` IDs (`0..40`) and `FORM_SCENARIO_EDITOR` (`u32::MAX`).
 pub const FORM_MODAL_DIALOG: u32 = u32::MAX - 1;
 
-/// Toolkit control indices on `EEUIFError` (matching `screens/dialog.rs::construct` add order).
+/// Toolkit control indices on `EEUIFError` (matching `menu/dialog.rs::construct` add order).
 pub const CTL_LABEL: u32 = 0;
 pub const CTL_OK: u32 = 1;
 pub const CTL_NO: u32 = 2;
 pub const CTL_CANCEL: u32 = 3;
 pub const CTL_EDIT: u32 = 4;
 
-/// Fractional rectangles from `screens/dialog.rs` (1024 x 768 design).
+/// Fractional rectangles from `menu/dialog.rs` (1024 x 768 design).
 const RECT_PANEL: [f32; 4] = [295.0 / 1024.0, 262.0 / 768.0, 730.0 / 1024.0, 506.0 / 768.0];
 const RECT_LABEL: [f32; 4] = [325.0 / 1024.0, 300.0 / 768.0, 699.0 / 1024.0, 460.0 / 768.0];
 const RECT_LABEL_PASSWORD: [f32; 4] = [325.0 / 1024.0, 300.0 / 768.0, 699.0 / 1024.0, 420.0 / 768.0];
@@ -41,7 +41,7 @@ const RECT_BTN_YNC_YES: [f32; 4] = [325.0 / 1024.0, 465.0 / 768.0, 447.0 / 1024.
 const RECT_BTN_YNC_NO: [f32; 4] = RECT_BTN_CENTER;
 const RECT_BTN_YNC_CANCEL: [f32; 4] = [577.0 / 1024.0, 465.0 / 768.0, 699.0 / 1024.0, 491.0 / 768.0];
 
-/// Exact toolkit colours (`screens/dialog.rs` & `screens/shells_dialog.rs`).
+/// Exact toolkit colours (`menu/dialog.rs` & `menu/shells_dialog.rs`).
 const PARCHMENT_BG: Color = Color::from_rgb(0.91, 0.85, 0.73);
 const TEXT_COLOR: Color = Color::BLACK;
 const BUTTON_BG_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.4);
@@ -72,7 +72,7 @@ fn dlg_button_rect(frac: [f32; 4], size: Size) -> Rectangle {
     Rectangle { x: l, y: t, width: (r - l).max(0.0), height: (b - t).max(0.0) }
 }
 
-/// Which of the 5 `EEUIFError` modes is active (`screens/dialog.rs`).
+/// Which of the 5 `EEUIFError` modes is active (`menu/dialog.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogMode {
     /// Informational message with optional OK button (`EE_SCREENS_DIALOG_MESSAGE`).

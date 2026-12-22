@@ -125,11 +125,88 @@ fn the_step_blockers_at_sea_and_in_space() {
 
 #[test]
 fn a_quiet_view_notes_nothing_a_loud_one_notes_its_answer() {
-    let quiet = EeAStarWorldView { map: 0, quiet: true, ..Default::default() };
-    let loud = EeAStarWorldView { map: 0, quiet: false, ..Default::default() };
-    assert_eq!(note(&quiet, Q_TERRAIN, 1, 2, 5, 0, 0), 5);
-    assert_eq!(note(&loud, Q_FIRST_BLOCKER, 3, 4, 1, 9, 2), 1);
+    let mut quiet = EeAStarWorldView { map: 0, quiet: true, ..Default::default() };
+    let mut loud = EeAStarWorldView { map: 0, quiet: false, ..Default::default() };
+    assert_eq!(note(&mut quiet, Q_TERRAIN, 1, 2, 5, 0, 0), 5);
+    assert_eq!(note(&mut loud, Q_FIRST_BLOCKER, 3, 4, 1, 9, 2), 1);
     assert!(quiet.notes.take().is_empty());
     let notes = loud.notes.take();
     assert_eq!(notes, vec![(EV_VIEW, [Q_FIRST_BLOCKER, 3, 4, 9, 2], 1)]);
+}
+
+#[test]
+fn bound_views_use_their_own_world_even_when_unit_ids_match() {
+    fn session(state: i32) -> (crate::World, Option<crate::ids::UnitId>) {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.complex.mWaterState = state;
+        let (id, _) = world.units_mut().insert(unit, false);
+        (world, Some(id))
+    }
+    let (a, first) = session(2);
+    let (mut b, second) = session(3);
+    assert_eq!(first, second);
+    let only_in_b = b.units_mut().insert(Box::new(crate::world::Unit::new(true)), false).0;
+    b.units_mut().get_mut(only_in_b).unwrap().complex.mWaterState = 4;
+    let mut view = EeAStarWorldView::default();
+    let mut left = view.bind(&a);
+    let mut other = EeAStarWorldView::default();
+    let mut right = other.bind(&b);
+    assert_eq!(left.water_state(first), 2);
+    assert_eq!(right.water_state(second), 3);
+    assert_eq!(right.water_state(Some(only_in_b)), 4);
+    assert_eq!(left.water_state(Some(only_in_b)), 0);
+    assert_eq!(left.water_state(None), 0);
+    assert_eq!(left.water_state(first), 2);
+}
+
+#[test]
+fn a_quiet_modifier_runs_inside_the_search_read_and_only_its_result_is_noted() {
+    use crate::world::game_hooks::{GameWorld, TestOwner};
+    let owner: &dyn GameWorld = &TestOwner::default();
+    let walls = modifier_obj::TilePlan::walls().inputs(&crate::astar::path_search::EeAStarPathGoalRec::new());
+    let mut search = EeAStarWorldView { quiet: false, ..Default::default() };
+    owner.inspect(|world| {
+        let mut view = search.bind(world);
+        // The modifier checks the edge, terrain and walker. No walker is present.
+        assert!(!view.can_enter(walls, 3, 4, true));
+        assert_eq!(view.modifier_cost(walls, 2, 3, 3, 4, 1, 2), 14);
+    });
+    assert_eq!(
+        search.notes.take(),
+        vec![
+            (EV_VIEW, [Q_CAN_ENTER, 3, 4, 1, 0], 0),
+            (EV_VIEW, [Q_MODIFIER_COST, 3, 4, 2, 3], 14),
+            (EV_VIEW, [Q_MODIFIER_COST, 3, 4, 1, 2], 14),
+        ]
+    );
+}
+
+#[test]
+fn standalone_search_reads_session_continents_and_signed_tile_flags() {
+    let mut world = crate::World::new();
+    let mut map = Box::new(Map::new(1.));
+    map.rts.mSize = 2;
+    map.reserve_tiles(1);
+    map.reset_grid(4);
+    let (index, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(1, 0, Some(index));
+    map.tile_mut(1, 0).unwrap().set_ai_value(-17);
+    let handle = world.install_map(map);
+    assert_eq!(ee_astar_tile_flag(&world, 1, 0), 0);
+    world.set_standalone_rate(2, 1.);
+    let mut terrain = EeAStarCmRecord::new();
+    terrain.width = 2;
+    terrain.height = 2;
+    terrain.continent_ids = Some(Box::new([0, 4, 7, 0]));
+    terrain.tile_values = Some(Box::new([0, 14, 21, 0]));
+    let mut view = EeAStarWorldView { map: handle, ..Default::default() };
+    // The installed grid slot is empty while a region pass owns it.
+    assert!(!view.bind(&world).has_tile(1, 0));
+    assert!(view.bind_grid(&world, &terrain).has_tile(1, 0));
+    crate::astar::pm::install_standalone(&mut world, terrain);
+    let mut search = view.bind(&world);
+    assert_eq!(search.continent_id(1, 0), 7);
+    assert_eq!(search.tile_value(1, 0), 21);
+    assert_eq!(search.tile_flag(1, 0), -17);
 }

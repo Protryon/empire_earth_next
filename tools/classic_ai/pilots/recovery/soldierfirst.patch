@@ -1,0 +1,11 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -632,7 +632,7 @@
+                         if u and u.queue == 0 then
+                             print(string.format("classic_lua reserve.ready temple=%s n=%d soldier=%s count=%d building=%d room=%d",
+                                 temple.class, n, q.class, q.n, b.id, room))
+-                            return false
++                            return true
+                         end
+                     end
+                 end

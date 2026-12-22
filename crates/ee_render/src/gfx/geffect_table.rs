@@ -1,54 +1,21 @@
 //! Renderer view of the session's retained graphic effect records.
-#[cfg(test)]
 use ee_data::tables::EeDataGraphicEffectFields;
-use ee_sim::world::{
-    game_hooks::shared,
-    graphic_effects::{GraphicEffectRecord, GraphicKind},
-};
-use std::ffi::c_void;
+use ee_sim::world::game_hooks::test_shared;
+use ee_sim::world::graphic_effects::GraphicKind;
 
-pub(super) fn read_effect<T>(handle: usize, read: impl FnOnce(&GraphicEffectRecord) -> T) -> Option<T> {
-    shared().graphic_effects.read(handle, read)
-}
-pub(super) fn set_kind(handle: usize, kind: i32) {
-    shared().graphic_effects.set_kind(handle, GraphicKind(kind));
-}
-
-#[cfg(test)]
 pub(crate) struct TestEffect(pub usize);
-#[cfg(test)]
 impl TestEffect {
-    pub(crate) fn new(fields: EeDataGraphicEffectFields, object: usize) -> Self {
-        Self(shared().graphic_effects.fixture(fields, object))
+    pub(crate) fn new(
+        table: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
+        fields: EeDataGraphicEffectFields,
+        object: usize,
+    ) -> Self {
+        Self(table.fixture(fields, object))
+    }
+    /// The fixture's id.
+    pub(crate) fn id(&self) -> Option<crate::gfx::effect_reads::GraphicEffectId> {
+        crate::gfx::effect_reads::GraphicEffectId::from_handle(self.0)
     }
 }
-#[cfg(test)]
-impl Drop for TestEffect {
-    fn drop(&mut self) {
-        shared().graphic_effects.release(self.0);
-    }
-}
-
-pub fn ee_gfx_geffect_get(index: u32) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(shared().graphic_effects.get(index))
-}
-pub fn ee_gfx_geffect_count() -> u32 {
-    shared().graphic_effects.count()
-}
-pub fn ee_gfx_geffect_index_of(effect: *const c_void) -> u32 {
-    shared().graphic_effects.index_of(effect as usize)
-}
-pub fn ee_gfx_geffect_sort_media(media: &[(usize, Option<u32>)]) {
-    shared().graphic_effects.file_media(media)
-}
-pub fn ee_gfx_geffect_kind_count(kind: i32) -> u32 {
-    shared().graphic_effects.kind_list(GraphicKind(kind)).len() as u32
-}
-pub fn ee_gfx_geffect_kind_at(kind: i32, index: i32) -> *mut c_void {
-    let list = shared().graphic_effects.kind_list(GraphicKind(kind));
-    std::ptr::with_exposed_provenance_mut(list.get(index as usize).copied().unwrap_or(0))
-}
-
-#[cfg(test)]
 #[path = "geffect_table_tests.rs"]
 mod tests;

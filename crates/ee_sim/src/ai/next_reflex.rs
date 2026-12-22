@@ -2,14 +2,15 @@
 //! militia, the danger zones and the gatherers' flight from them, the naval flight. They act on the damage events
 //! (EEComputerPlayer::DamageTaken); ai.reflex turns them off and on for a seat. A child module of `next_game` (its
 //! host and its reads). The danger zones stay the computer player's member (`mDangerZones`), read and written
-//! through the host. Orders use the simulation's goal constructors.
+//! in their owning World. Orders use the simulation's goal constructors.
 
 use super::*;
+use crate::cp::player_game::Cp;
+use crate::units::player::PlayerMutation;
 
-/// `kFleeRange`, `kDangerRange`, `kDangerMs`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
+/// `kFleeRange`, `kDangerRange`, `kHomeRange`, `kMaxRaiders`, `kDefendRange`, `kDefenders`
 const FLEE_RANGE: i32 = 8;
-const DANGER_RANGE: i32 = 10;
-const DANGER_MS: u32 = 30000;
+pub(super) const DANGER_RANGE: i32 = 10;
 const HOME_RANGE: i32 = 12;
 const MAX_RAIDERS: i32 = 2;
 const DEFEND_RANGE: i32 = 30;
@@ -28,32 +29,168 @@ const CAT_RESOURCE: u64 = 1;
 const CAT_NAVAL: u64 = 4;
 const CAT_PROJECTILE: u64 = 9;
 
-/// The danger zones (`mDangerZones`: tile, game ms)
-fn zones(me: CpHandle) -> Vec<(i32, i32, u32)> {
-    let n = next_host::danger_count(me);
-    (0..n)
-        .map(|z| {
-            let d = next_host::danger_at(me, z);
-            (d.x, d.y, d.time)
-        })
-        .collect()
+/// Mark retreats after orders, since each order can reenter the game.
+struct Retreat {
+    me: CpHandle,
+    tile: [i32; 2],
+    published_time: Option<u32>,
+}
+impl PlayerMutation for Retreat {
+    type Output = ();
+    fn apply_in(self, world: &mut crate::World) {
+        let time = self.published_time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+        self.me.report_danger(world, self.tile, time, DANGER_RANGE);
+    }
 }
 
-fn zone_add(g: &G<'_>, x: i32, y: i32) {
-    next_host::danger_add(g.me_ptr, crate::cp::lists::EeCpDangerZone { x, y, time: g.world.game_time() as u32 });
+/// An installed roster is usable only after standalone admission. Staged
+/// players in a game still wait for publication, even when slots exist.
+pub(crate) fn enemy(
+    world: &crate::World,
+    me: CpHandle,
+    attacker: i32,
+) -> Option<(crate::world::view::WorldPublication, bool)> {
+    use crate::ai::next_scan::Roster;
+    let owner = world.player_by_handle(me.0)?;
+    let roster = Roster::current(world)?;
+    if attacker <= 0 || attacker as u64 >= roster.num_players() {
+        return None;
+    }
+    let publication = crate::world::view::WorldPublication::for_player(Some(PlayerView::from_player(owner)));
+    match roster {
+        Roster::Published(_) => {
+            publication.clone().read().view()?;
+        }
+        Roster::Installed(_) => {
+            // A micro-only installation may omit the computer's danger lists.
+            if owner.computer()?.fields.mLists.is_none() || roster.player(owner.raw_id() as usize)?.handle() != me.0 {
+                return None;
+            }
+        }
+    }
+    let other = roster.player(attacker as usize)?;
+    if other.handle() == me.0 || PlayerView::from_player(owner).enemy(other.id() as usize) == 0 {
+        return None;
+    }
+    Some((publication, other.player().is_human()))
 }
 
-/// `EECPRMInDanger`
-fn in_danger_range(me: CpHandle, x: i32, y: i32, range: i32) -> bool {
-    zones(me).iter().any(|&(zx, zy, _)| {
-        let (dx, dy) = (zx.wrapping_sub(x), zy.wrapping_sub(y));
-        dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy)) <= range * range
-    })
+#[derive(Clone, Copy)]
+struct Fighter {
+    handle: u64,
+    id: u32,
+    point: (i32, i32),
+    health: f32,
+    attack: f32,
+}
+impl Fighter {
+    fn sample(u: &UnitView<'_>) -> Self {
+        Self { handle: u.complex_unit_handle(), id: u.id(), point: xy(u), health: hp(u) as f32, attack: attack_f(u) }
+    }
 }
 
-/// `EECPRMResourceInDanger`: whether a tile lies in one of the player's danger zones
-pub(super) fn in_danger(me: CpHandle, x: i32, y: i32) -> bool {
-    in_danger_range(me, x, y, DANGER_RANGE)
+struct CitizenHit<'t> {
+    t: &'t WorldRead<'t>,
+    me: CpHandle,
+    citizen: u64,
+    attacker: u32,
+    militia: bool,
+}
+
+enum Response {
+    Militia(Militia),
+    Defend { raider: Fighter, near: Vec<(i32, u64)> },
+}
+
+impl PlayerMutation for CitizenHit<'_> {
+    type Output = Option<Response>;
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let Self { t, me, citizen: handle, attacker, militia } = self;
+        let g = &G::for_seat(t, me, world)?;
+        if attacker == 0 || attacker as u64 >= g.players() {
+            return None;
+        }
+        let settings = g.session.switches_for(world.data().clone());
+        let militia = settings.militia_on(u64::from(g.id())) && militia;
+        let foe = g.player_in(world, u64::from(attacker))?;
+        let citizen = UnitView::from_world_handle(world, handle)?;
+        if militia {
+            let mut enemies = Scan::new(&foe);
+            let now = g.game_time_in(world);
+            let id = g.id();
+            if world.reflexes.too_soon(id, true, now, MILITIA_MS) {
+                return None;
+            }
+            let g = &G::for_seat(t, me, world)?;
+            let citizen = UnitView::from_world_handle(world, handle)?;
+            return militia_in(world, g, &citizen, &mut enemies).map(Response::Militia);
+        }
+        if !g.human_controller(&foe) && !settings.experiment(u64::from(g.id()), "flee") {
+            return None;
+        }
+        let (cx, cy) = xy(&citizen);
+        {
+            let mut enemies = Scan::new(&foe);
+            let mut raiders = 0;
+            for u in enemies.select_in(world)? {
+                let Some(k) = u.class_in(world) else {
+                    continue;
+                };
+                if u.complex_unit_handle_in(world) == 0
+                    || hp(&u) <= 0
+                    || !armed(&u)
+                    || is_land_building(&k)
+                    || matches!(
+                        k.category(),
+                        CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN | CAT_AMBIENT | CAT_RESOURCE | CAT_PROJECTILE
+                    )
+                {
+                    continue;
+                }
+                if rm_near(&u, cx, cy, DANGER_RANGE) {
+                    raiders += 1;
+                    if raiders > MAX_RAIDERS {
+                        return None;
+                    }
+                }
+            }
+            if g.town_tile().is_some_and(|(tx, ty)| sq(cx, cy, tx, ty) < HOME_RANGE * HOME_RANGE) {
+                return None;
+            }
+        }
+        let now = g.game_time_in(world);
+        if !me.report_danger(world, [cx, cy], now, DANGER_RANGE) {
+            return None;
+        }
+        let g = &G::for_seat(t, me, world)?;
+        let attacker =
+            UnitView::from_world_handle(world, handle)?.complex_unit_in(world)?.complex_fields().mLastAttacker?;
+        let raider = UnitView::from_world_handle(world, world.units().handle_of_opt(Some(attacker)))?;
+        if hp(&raider) <= 0 {
+            return None;
+        }
+        let (rx, ry) = xy(&raider);
+        let mut near = Vec::new();
+        let mut own = Scan::new(&g.me);
+        for u in own.select_in(world)? {
+            let Some(c) = u.complex_unit_in(world) else {
+                continue;
+            };
+            if !rm_soldier(world, &u)
+                || disabled(&c)
+                || detached(&c)
+                || c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_ATTACK_UNIT)
+            {
+                continue;
+            }
+            let (ux, uy) = xy(&u);
+            let distance = sq(ux, uy, rx, ry);
+            if distance <= DEFEND_RANGE * DEFEND_RANGE {
+                near.push((distance, c.complex_unit_handle()));
+            }
+        }
+        Some(Response::Defend { raider: Fighter::sample(&raider), near })
+    }
 }
 
 /// `EECPRMNear` (in `long`)
@@ -89,115 +226,169 @@ fn detached(c: &UnitView<'_>) -> bool {
     c.complex_fields().mIsDetachedFromAI
 }
 
-/// The orders (`ClearGoalQueue(0)`, `SetGoal(...)`, `StartAction(kActionPrepareToMove)`, `ActionChanged`; with
-/// `reference`, inside `Reference`/`Dereference`): attack `target`, or go to the tile (x, y)
-fn order_attack(c: &UnitView<'_>, target: u64, reference: bool) {
-    next_host::order_attack(c.complex_unit_handle(), target, reference);
-}
-
-fn order_move(c: &UnitView<'_>, x: i32, y: i32) {
-    next_host::order_move(c.complex_unit_handle(), [x, y]);
-}
-
-fn too_soon(g: &G<'_>, militia: bool, ms: u32) -> bool {
-    g.session.reflexes.too_soon(g.id(), militia, g.world.game_time() as u32, ms)
-}
-
 fn format_f2(v: f32) -> String {
     format!("{:.2}", v as f64)
 }
 
 /// `EECPRMMilitia`: the town's answer to an attack group on its citizens when no army does it
-fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
-    let me = g.me_ptr;
-    if too_soon(g, true, MILITIA_MS) {
-        return;
-    }
+struct Militia {
+    tile: [i32; 2],
+    raiders: Vec<Fighter>,
+    citizens: Vec<Fighter>,
+    soldiers: Vec<Fighter>,
+    raider_hp: f32,
+    raider_attack: f32,
+    strength: f32,
+    tower: bool,
+    fight: bool,
+    home: Option<(i32, i32)>,
+}
+
+/// Compare both forces under the same borrow as the cooldown reservation.
+/// Keep the original unit order, including ties, until orders can run.
+fn militia_in<'t>(world: &crate::World, g: &G<'t>, citizen: &UnitView<'_>, attacking: &mut Scan) -> Option<Militia> {
+    let me = g.me_handle;
     let (x, y) = xy(citizen);
     let mut raiders = Vec::new();
     let (mut raider_hp, mut raider_attack) = (0.0f32, 0.0f32);
     let (mut citizens, mut soldiers) = (Vec::new(), Vec::new());
     let (mut hp_sum, mut attack_sum) = (0.0f32, 0.0f32);
-    // Both sides of the force comparison use the same roster and class
-    // arena. Orders and personality lookups follow after the read.
-    let mut attacking = Scan::new(g.t, attacker);
-    let mut defending = Scan::new(g.t, &g.me);
-    (&mut attacking, &mut defending).read(|world, (enemies, own)| {
-        for u in enemies {
-            if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
-                raiders.push(u);
-                raider_hp += hp(&u) as f32;
-                raider_attack += attack_f(&u);
+    let mut defending = Scan::new(&g.me);
+    let mut tower = None;
+    let count_towers = g.session.switches_for(world.data().clone()).militia_towers_on(u64::from(g.id()));
+    let (fight, home) = (attacking, &mut defending)
+        .read_in(world, |world, (enemies, own)| {
+            for u in enemies {
+                if rm_soldier(world, &u) && rm_near(&u, x, y, MILITIA_RANGE) {
+                    raiders.push(Fighter::sample(&u));
+                    raider_hp += hp(&u) as f32;
+                    raider_attack += attack_f(&u);
+                }
             }
-        }
-        if raiders.is_empty() {
-            return;
-        }
-        for u in own {
-            let Some(c) = u.complex_unit_in(world) else { continue };
-            let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
-            if hp(&u) <= 0
-                || disabled(&c)
-                || (detached(&c) && !(category == CAT_LAND_CITIZEN && me.held_for_reflex(world, c.id() as i32)))
-                || world.units().handle_of_opt(c.container_id()) != 0
-            {
-                continue;
+            if raiders.is_empty() {
+                return (false, None);
             }
-            if category == CAT_LAND_CITIZEN
-                && rm_near(&u, x, y, MILITIA_RANGE)
-                && c.complex_fields().mCitizenBuildQueue.is_empty()
-            {
-                citizens.push(c);
-                hp_sum += hp(&u) as f32;
-                attack_sum += attack_f(&u);
-            } else if rm_soldier(world, &u)
-                && rm_near(&u, x, y, DEFEND_RANGE)
-                && c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_ATTACK_UNIT)
-            {
-                soldiers.push(c);
-                hp_sum += hp(&u) as f32;
-                attack_sum += attack_f(&u);
+            for u in own {
+                let Some(c) = u.complex_unit_in(world) else { continue };
+                let category = u.class_in(world).map_or(u64::MAX, |k| k.category());
+                if hp(&u) <= 0
+                    || disabled(&c)
+                    || (detached(&c) && !(category == CAT_LAND_CITIZEN && me.held_for_reflex(world, c.id() as i32)))
+                    || world.units().handle_of_opt(c.container_id()) != 0
+                {
+                    continue;
+                }
+                if category == CAT_LAND_CITIZEN
+                    && rm_near(&u, x, y, MILITIA_RANGE)
+                    && c.complex_fields().mCitizenBuildQueue.is_empty()
+                {
+                    citizens.push(Fighter::sample(&c));
+                    hp_sum += hp(&u) as f32;
+                    attack_sum += attack_f(&u);
+                } else if rm_soldier(world, &u)
+                    && rm_near(&u, x, y, DEFEND_RANGE)
+                    && c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_ATTACK_UNIT)
+                {
+                    soldiers.push(Fighter::sample(&c));
+                    hp_sum += hp(&u) as f32;
+                    attack_sum += attack_f(&u);
+                }
             }
-        }
-    });
+            // military.militia_towers: the own built towers within kMilitiaTowerRange count in the defence, and a raid the
+            // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
+            if count_towers {
+                let mut best: i32 = -1;
+                for (u, c) in living(world, g.me) {
+                    if !u.class_in(world).is_some_and(|class| is_tower(&class)) || !c.is_built() || !armed(&u) {
+                        continue;
+                    }
+                    if rm_near(&u, x, y, MILITIA_TOWER_RANGE) {
+                        hp_sum += hp(&u) as f32;
+                        attack_sum += attack_f(&u);
+                    }
+                    let (ux, uy) = xy(&u);
+                    let distance = sq(ux, uy, x, y);
+                    if distance <= DEFEND_RANGE * DEFEND_RANGE && (best < 0 || distance < best) {
+                        best = distance;
+                        tower = Some(xy(&u));
+                    }
+                }
+            }
+            let fight = hp_sum * attack_sum >= MILITIA_ODDS * raider_hp * raider_attack;
+            if fight {
+                return (true, None);
+            }
+            let town = g.town_tile();
+            let mut home = None;
+            if let Some(t) = tower.filter(|&(tx, ty)| sq(tx, ty, x, y) > 9) {
+                home = Some(t);
+            } else if let Some((tx, ty)) = town.filter(|&(tx, ty)| !rm_near(citizen, tx, ty, HOME_RANGE)) {
+                home = Some((tx, ty));
+            } else {
+                // the attack is at the town centre: to the drop site farthest from it
+                let mut refuge: Option<UnitView<'_>> = None;
+                let mut farthest: i32 = -1;
+                for center in me.centers(world) {
+                    let Some(u) = UnitView::from_world_handle(world, center.main) else { continue };
+                    if !u.class_in(world).is_some_and(|c| is_land_building(&c)) || hp(&u) <= 0 {
+                        continue;
+                    }
+                    let (ux, uy) = xy(&u);
+                    let distance = sq(ux, uy, x, y);
+                    if distance > farthest {
+                        farthest = distance;
+                        refuge = Some(u);
+                    }
+                }
+                if let Some(r) = refuge.filter(|_| farthest > MILITIA_RANGE * MILITIA_RANGE) {
+                    home = Some(xy(&r));
+                }
+            }
+            (false, home)
+        })
+        .expect("both roster walks are available");
     if raiders.is_empty() {
-        return;
+        return None;
     }
-    // military.militia_towers: the own built towers within kMilitiaTowerRange count in the defence, and a raid the
-    // town cannot fight sends the citizens to the nearest tower within kDefendRange instead of the far drop site
-    let mut tower: Option<UnitView<'_>> = None;
-    if super::super::personality::militia_towers_on(player_id(me) as u64) {
-        let mut best: i32 = -1;
-        let mut cursor = Scan::new(g.t, &g.me);
-        while let Some(u) = cursor.next_matching(|world, u| {
-            let c = u.complex_unit_in(world)?;
-            (is_tower(&u.class_in(world)?) && hp(&u) > 0 && c.is_built() && armed(&u)).then_some(u)
-        }) {
-            if rm_near(&u, x, y, MILITIA_TOWER_RANGE) {
-                hp_sum += hp(&u) as f32;
-                attack_sum += attack_f(&u);
-            }
-            let (ux, uy) = xy(&u);
-            let distance = sq(ux, uy, x, y);
-            if distance <= DEFEND_RANGE * DEFEND_RANGE && (best < 0 || distance < best) {
-                best = distance;
-                tower = Some(u);
-            }
-        }
-    }
-    let fight = hp_sum * attack_sum >= MILITIA_ODDS * raider_hp * raider_attack;
+    Some(Militia {
+        tile: [x, y],
+        raiders,
+        citizens,
+        soldiers,
+        raider_hp,
+        raider_attack,
+        strength: hp_sum * attack_sum,
+        tower: tower.is_some(),
+        fight,
+        home,
+    })
+}
+
+fn militia(cp: &Cp<'_>, t: &WorldRead<'_>, me: CpHandle, plan: Militia, sim_world: &mut crate::World) {
+    let Militia {
+        tile: [x, y],
+        raiders,
+        mut citizens,
+        soldiers,
+        raider_hp,
+        raider_attack,
+        strength,
+        tower,
+        fight,
+        home,
+    } = plan;
     if fight {
         // the soldiers first, then only as many of the nearest citizens as the odds need
         let mut all = soldiers.clone();
         let (mut need_hp, mut need_attack) = (0.0f32, 0.0f32);
         for s in &soldiers {
-            need_hp += hp(s) as f32;
-            need_attack += attack_f(s);
+            need_hp += s.health;
+            need_attack += s.attack;
         }
-        let mut by_distance: Vec<(i32, UnitView<'_>)> = citizens
+        let mut by_distance: Vec<(i32, Fighter)> = citizens
             .iter()
             .map(|c| {
-                let (cx, cy) = xy(c);
+                let (cx, cy) = c.point;
                 (sq(cx, cy, x, y), *c)
             })
             .collect();
@@ -209,68 +400,43 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
             }
             citizens.push(c);
             all.push(c);
-            need_hp += hp(&c) as f32;
-            need_attack += attack_f(&c);
+            need_hp += c.health;
+            need_attack += c.attack;
         }
         for u in &all {
-            let (ux, uy) = xy(u);
-            let mut target: Option<&UnitView<'_>> = None;
+            let (ux, uy) = u.point;
+            let mut target: Option<&Fighter> = None;
             let mut best: i32 = 0;
             for r in &raiders {
-                let (rx, ry) = xy(r);
+                let (rx, ry) = r.point;
                 let distance = sq(rx, ry, ux, uy);
                 if target.is_none() || distance < best {
                     target = Some(r);
                     best = distance;
                 }
             }
-            order_attack(u, target.map_or(0, |t| t.complex_unit_handle()), true);
+            next_host::order_attack(cp.owner, u.handle, target.map_or(0, |t| t.handle), true, sim_world);
         }
     } else {
-        let town = town_tile(me);
-        let mut home: Option<(i32, i32)> = None;
-        if let Some(t) = tower.as_ref().filter(|t| !rm_near(t, x, y, 3)) {
-            home = Some(xy(t));
-        } else if let Some((tx, ty)) = town.filter(|&(tx, ty)| !rm_near(citizen, tx, ty, HOME_RANGE)) {
-            home = Some((tx, ty));
-        } else {
-            // the attack is at the town centre: to the drop site farthest from it
-            let mut refuge: Option<UnitView<'_>> = None;
-            let mut farthest: i32 = -1;
-            for k in 0..rc_count(me) {
-                let (unit, _, _) = rc(me, k);
-                let Some(u) = g.unit(unit) else { continue };
-                if !u.class().is_some_and(|c| is_land_building(&c)) || hp(&u) <= 0 {
-                    continue;
-                }
-                let (ux, uy) = xy(&u);
-                let distance = sq(ux, uy, x, y);
-                if distance > farthest {
-                    farthest = distance;
-                    refuge = Some(u);
-                }
-            }
-            if let Some(r) = refuge.filter(|_| farthest > MILITIA_RANGE * MILITIA_RANGE) {
-                home = Some(xy(&r));
-            }
-        }
         match home {
             None => citizens.clear(), // nowhere to run: they keep working
             Some((hx, hy)) => {
                 for c in &citizens {
-                    order_move(c, hx, hy);
+                    next_host::order_move(cp.owner, c.handle, [hx, hy], sim_world);
                 }
             }
         }
         if !citizens.is_empty() {
-            zone_add(g, x, y);
+            cp.notify(
+                Retreat { me, tile: [x, y], published_time: t.view().map(|view| view.game_time() as u32) },
+                sim_world,
+            );
         }
     }
-    if trace_on(&g.session) {
-        let odds =
-            if raider_hp * raider_attack > 0.0 { hp_sum * attack_sum / (raider_hp * raider_attack) } else { 0.0 };
+    if trace_on(cp.session()) {
+        let odds = if raider_hp * raider_attack > 0.0 { strength / (raider_hp * raider_attack) } else { 0.0 };
         trace_line(
-            me,
+            TraceSample::capture(sim_world, me),
             None,
             "militia",
             format!(
@@ -280,7 +446,7 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
                 soldiers.len(),
                 raiders.len(),
                 format_f2(odds),
-                tower.is_some() as i32
+                tower as i32
             )
             .as_bytes(),
         );
@@ -288,132 +454,104 @@ fn militia(g: &G<'_>, citizen: &UnitView<'_>, attacker: &PlayerView<'_>) {
 }
 
 /// `EECPRMNoteDanger`: a citizen hit by a player's unit: the militia or a danger zone and its defenders.
-pub(crate) fn ee_ai_next_note_danger(me: CpHandle, citizen: u64, attacker: u32, militia_enabled: bool) {
-    crate::ai::ai_world_read(|t| {
-        let Some(g) = G::new(t, me) else { return };
-        let Some(citizen) = g.unit(citizen) else { return };
-        if attacker == 0 || attacker as u64 >= g.players() {
-            return;
-        }
-        let Some(foe) = g.world.player(attacker as usize) else { return };
-        if super::super::personality::militia_on(player_id(me) as u64) && militia_enabled {
-            militia(&g, &citizen, &foe); // (ai.reflex{militia = false}: a script's own militia instead)
-            return;
-        }
-        if foe.player().objects.mHumanPlayer.is_null() && !experiment(me, c"flee") {
-            return;
-        }
-        let (cx, cy) = xy(&citizen);
-        let mut raiders: i32 = 0;
-        let too_many = Scan::new(g.t, &foe).next_matching(|world, u| {
-            let k = u.class_in(world)?;
-            if u.complex_unit_handle_in(world) == 0 || hp(&u) <= 0 || !armed(&u) || is_land_building(&k) {
-                return None;
-            }
-            if matches!(
-                k.category(),
-                CAT_LAND_CITIZEN | CAT_NAVAL_CITIZEN | CAT_AMBIENT | CAT_RESOURCE | CAT_PROJECTILE
-            ) {
-                return None;
-            }
-            let (ux, uy) = xy(&u);
-            if sq(ux, uy, cx, cy) <= DANGER_RANGE * DANGER_RANGE {
-                raiders += 1;
-                if raiders > MAX_RAIDERS {
-                    return Some(());
-                }
-            }
-            None
-        });
-        if too_many.is_some() {
-            return;
-        }
-        if let Some((tx, ty)) = town_tile(me) {
-            if sq(cx, cy, tx, ty) < HOME_RANGE * HOME_RANGE {
-                return; // at home: the town's defence answers, the gatherers keep working
-            }
-        }
-        let new = !in_danger_range(me, cx, cy, DANGER_RANGE);
-        zone_add(&g, cx, cy);
-        // a new zone: up to kDefenders of the nearest soldiers within kDefendRange tiles that are not attacking already
-        // go for the raider
-        let raider = citizen.complex_unit().and_then(|c| g.unit(c.last_attacker_handle()));
-        let Some(raider) = raider.filter(|r| new && hp(r) > 0) else { return };
-        let (rx, ry) = xy(&raider);
-        let mut near: Vec<(i32, UnitView<'_>)> = Vec::new();
-        let mut cursor = Scan::new(g.t, &g.me);
-        while let Some((u, c)) = cursor.next_matching(|world, u| {
-            let c = u.complex_unit_in(world)?;
-            let k = u.class_in(world)?;
-            if hp(&u) <= 0 || !armed(&u) || is_land_building(&k) || disabled(&c) || detached(&c) {
-                return None;
-            }
-            if !matches!(k.category(), CAT_LAND | CAT_HERO) {
-                return None;
-            }
-            if c.active_goal_in(world).is_some_and(|(kind, _)| kind == GOAL_ATTACK_UNIT) {
-                return None;
-            }
-            Some((u, c))
-        }) {
-            let (ux, uy) = xy(&u);
-            let distance = sq(ux, uy, rx, ry);
-            if distance <= DEFEND_RANGE * DEFEND_RANGE {
-                near.push((distance, c));
-            }
-        }
-        near.sort_by_key(|e| e.0); // stable
-        let sent = near.len().min(DEFENDERS);
-        for (_, c) in &near[..sent] {
-            order_attack(c, raider.complex_unit_handle(), false);
-        }
-        trace(me, None, "raid.defend", &format!("sent={sent} near={} raider={}", near.len(), raider.id()));
-    });
+pub(crate) fn ee_ai_next_note_danger(
+    cp: &Cp<'_>,
+    t: &WorldRead<'_>,
+    me: CpHandle,
+    citizen: u64,
+    attacker: u32,
+    militia_enabled: bool,
+    sim_world: &mut crate::World,
+) {
+    let (raider, mut near) =
+        match cp.notify(CitizenHit { t, me, citizen, attacker, militia: militia_enabled }, sim_world) {
+            None => return,
+            Some(Response::Militia(plan)) => return militia(cp, t, me, plan, sim_world),
+            Some(Response::Defend { raider, near }) => (raider, near),
+        };
+    near.sort_by_key(|e| e.0); // stable
+    let sent = near.len().min(DEFENDERS);
+    for (_, c) in &near[..sent] {
+        next_host::order_attack(cp.owner, *c, raider.handle, false, sim_world);
+    }
+    trace(
+        TraceSample::capture(sim_world, me),
+        None,
+        "raid.defend",
+        &format!("sent={sent} near={} raider={}", near.len(), raider.id),
+    );
 }
 
-/// `EECPRMNavalFlee`: a boat or land unit hit by a warship: the units round it leave (to the farthest dock, or the
-/// town centre).
-pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
-    crate::ai::ai_world_read(|t| {
-        let Some(g) = G::new(t, me) else { return };
-        let (Some(victim), Some(attacker)) = (g.unit(victim), g.unit(attacker)) else { return };
-        if hp(&attacker) <= 0 || attacker.class().map(|k| k.category()) != Some(CAT_NAVAL) {
-            return; // warships only (not boats, not land units on the shore)
-        }
-        if too_soon(&g, false, NAVAL_FLEE_MS) {
-            return;
-        }
-        let (x, y) = xy(&victim);
-        let boat = victim.class().map(|k| k.category()) == Some(CAT_NAVAL_CITIZEN);
-        let refuge = if boat {
-            // the own built dock farthest from the attacker (the nearest one is often where it shoots)
-            let mut docks: Vec<u64> = Vec::new();
-            crate::units::uu_ffi::player_units_of_type(TYPE_DOCK as i32, g.id() as i32, &mut docks);
-            let (ax, ay) = xy(&attacker);
-            let mut best: i32 = -1;
-            let mut at = (0, 0);
-            for d in docks.iter().filter_map(|&h| g.unit(h)) {
-                if !d.complex_unit().is_some_and(|c| c.is_built()) || hp(&d) <= 0 {
-                    continue;
-                }
-                let (dx, dy) = xy(&d);
-                let distance = sq(dx, dy, ax, ay);
-                if distance > best {
-                    best = distance;
-                    at = (dx, dy);
-                }
+pub(crate) struct NavalFlight {
+    origin: (i32, i32),
+    docks: Option<DockSearch>,
+}
+
+struct DockSearch {
+    capture: crate::units::uu_ffi::PlayerUnits,
+    refuge: Option<(i32, i32)>,
+}
+
+/// Only a living warship consumes the cooldown. Pick the farthest built
+/// dock in the hit's roster order, keeping the first one on a tie.
+pub(crate) fn naval_flight_in(
+    world: &mut crate::World,
+    me: CpHandle,
+    victim: u64,
+    complex: u64,
+) -> Option<NavalFlight> {
+    let id = world.player_by_handle(me.0)?.raw_id();
+    let time = crate::ai::next_scan::Roster::current(world)?.time() as u32;
+    let victim = UnitView::from_world_handle(world, victim)?;
+    let origin = xy(&victim);
+    let boat = victim.class_in(world).is_some_and(|k| k.category() == CAT_NAVAL_CITIZEN);
+    let last = UnitView::from_world_handle(world, complex)?.last_attacker_id()?;
+    let attacker = UnitView::from_world_id(world, last)?;
+    if hp(&attacker) <= 0 || attacker.class_in(world)?.category() != CAT_NAVAL {
+        return None;
+    }
+    let (ax, ay) = xy(&attacker);
+    if world.reflexes.too_soon(id, false, time, NAVAL_FLEE_MS) {
+        return None;
+    }
+    let docks = boat.then(|| {
+        let mut handles = Vec::new();
+        let capture = crate::units::uu_ffi::PlayerUnits::collect(world, TYPE_DOCK as i32, id as i32, &mut handles);
+        let mut best = -1;
+        let mut refuge = None;
+        for d in handles.into_iter().filter_map(|h| UnitView::from_world_handle(world, h)) {
+            if !d.complex_unit_in(world).is_some_and(|c| c.is_built()) || hp(&d) <= 0 {
+                continue;
             }
-            if best < 0 {
-                return;
+            let (dx, dy) = xy(&d);
+            let distance = sq(dx, dy, ax, ay);
+            if distance > best {
+                best = distance;
+                refuge = Some((dx, dy));
             }
-            at
-        } else {
-            let Some(t) = town_tile(me) else { return };
-            t
-        };
-        let mut count = 0usize;
-        let mut cursor = Scan::new(g.t, &g.me);
-        while let Some(c) = cursor.next_matching(|world, u| {
+        }
+        DockSearch { capture, refuge }
+    });
+    Some(NavalFlight { origin, docks })
+}
+
+/// Resume at the prefetched successor after each order. If no more
+/// units can flee, report the danger in the same borrow as the last scan.
+struct NavalRetreat<'s> {
+    cursor: &'s mut Scan,
+    me: CpHandle,
+    time: Option<u32>,
+    origin: (i32, i32),
+    boat: bool,
+    moved: bool,
+}
+
+impl PlayerMutation for NavalRetreat<'_> {
+    type Output = Option<u64>;
+
+    fn apply_in(self, world: &mut crate::World) -> Self::Output {
+        let Self { cursor, me, time, origin: (x, y), boat, moved } = self;
+        let next = cursor.select_in(world)?.find_map(|u| {
             let c = u.complex_unit_in(world)?;
             if hp(&u) <= 0
                 || disabled(&c)
@@ -431,60 +569,106 @@ pub(crate) fn ee_ai_next_naval_flee(me: CpHandle, victim: u64, attacker: u64) {
                 category == CAT_LAND_CITIZEN
                     || (matches!(category, CAT_LAND | CAT_HERO) && u.stats().is_some_and(|s| s.range() < 3.0))
             };
-            leaves.then_some(c)
-        }) {
-            order_move(&c, refuge.0, refuge.1);
-            count += 1;
+            leaves.then_some(c.complex_unit_handle())
+        });
+        if next.is_none() && moved {
+            let time = time.unwrap_or_else(|| world.saved_physics().mGameTime as u32);
+            me.report_danger(world, [x, y], time, DANGER_RANGE);
         }
-        if count > 0 {
-            zone_add(&g, x, y);
-        }
-        trace(me, None, "navalflee", &format!("{} units={count}", if boat { "boats" } else { "land" }));
-    });
+        next
+    }
 }
 
-/// `EECPRMFleeRaids`: every tick: the zones expire; the gatherers in one go home.
-pub(super) fn flee_raids(g: &G<'_>) {
-    let me = g.me_ptr;
-    let now = g.world.game_time() as u32;
-    let mut z = 0;
-    let mut n = next_host::danger_count(me);
-    while z < n {
-        let d = next_host::danger_at(me, z);
-        if now.wrapping_sub(d.time) > DANGER_MS {
-            next_host::danger_erase(me, z);
-            n -= 1;
-        } else {
-            z += 1;
+/// Emit the dock search even when it found no refuge. Once movement
+/// starts, resume each roster scan after the preceding order's callbacks.
+pub(crate) fn ee_ai_next_naval_flee(
+    cp: &Cp<'_>,
+    t: &WorldRead<'_>,
+    me: CpHandle,
+    flight: NavalFlight,
+    sim_world: &mut crate::World,
+) {
+    let Some(g) = G::for_seat(t, me, sim_world) else { return };
+    let NavalFlight { origin: (x, y), docks } = flight;
+    let boat = docks.is_some();
+    let refuge = if let Some(search) = docks {
+        search.capture.record(sim_world);
+        let Some(tile) = search.refuge else { return };
+        tile
+    } else {
+        let Some(t) = g.town_tile() else { return };
+        t
+    };
+    let mut count = 0usize;
+    let mut cursor = Scan::new(&g.me);
+    if !cursor.exhausted() {
+        while let Some(c) = cp.notify(
+            NavalRetreat {
+                cursor: &mut cursor,
+                me,
+                time: t.view().map(|v| v.game_time() as u32),
+                origin: (x, y),
+                boat,
+                moved: count != 0,
+            },
+            sim_world,
+        ) {
+            next_host::order_move(cp.owner, c, [refuge.0, refuge.1], sim_world);
+            count += 1;
         }
     }
-    let Some((hx, hy)) = town_tile(me) else { return };
-    if n == 0 {
-        return;
+    trace(
+        TraceSample::capture(sim_world, me),
+        None,
+        "navalflee",
+        &format!("{} units={count}", if boat { "boats" } else { "land" }),
+    );
+}
+
+/// Gather the whole response before issuing the first movement order.
+pub(super) struct Flight {
+    home: (i32, i32),
+    zones: usize,
+    run: Vec<u64>,
+}
+
+pub(super) fn flight_in<'t>(world: &crate::World, g: &G<'t>, zones: usize) -> Option<Flight> {
+    if zones == 0 {
+        return None;
     }
+    let me = g.me_handle;
+    let home = g.town_tile()?;
+    let mut cursor = Scan::new(&g.me);
     let mut run = Vec::new();
-    let mut cursor = Scan::new(g.t, &g.me);
-    while let Some(c) = cursor.next_matching(|world, u| {
-        let c = u.complex_unit_in(world)?;
+    for u in (&mut cursor).select_in(world)? {
+        let Some(c) = u.complex_unit_in(world) else { continue };
         if c.class_in(world).map(|k| k.category()) != Some(CAT_LAND_CITIZEN)
             || disabled(&c)
             || hp(&u) <= 0
             || c.active_goal_in(world).is_none_or(|(kind, _)| kind != GOAL_GATHER)
             || (detached(&c) && !me.held_for_reflex(world, c.id() as i32))
         {
-            return None;
+            continue;
         }
-        Some(c)
-    }) {
         let (ux, uy) = xy(&c);
-        if in_danger_range(me, ux, uy, FLEE_RANGE) {
-            run.push(c);
+        if me.in_danger_range(world, [ux, uy], FLEE_RANGE) {
+            run.push(c.complex_unit_handle());
         }
     }
-    for c in &run {
-        order_move(c, hx, hy);
-    }
-    if !run.is_empty() {
-        trace(me, None, "flee", &format!("n={} zones={n}", run.len()));
+    (!run.is_empty()).then_some(Flight { home, zones, run })
+}
+
+impl Flight {
+    pub(super) fn issue(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        me: CpHandle,
+        sim_world: &mut crate::World,
+    ) {
+        let Self { home: (hx, hy), zones, run } = self;
+        for c in &run {
+            next_host::order_move(owner, *c, [hx, hy], sim_world);
+        }
+        trace(TraceSample::capture(sim_world, me), None, "flee", &format!("n={} zones={zones}", run.len()));
     }
 }

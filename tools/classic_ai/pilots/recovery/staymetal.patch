@@ -1,0 +1,19 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -876,6 +876,16 @@
+             if (r == "gold" or r == "iron") and u.action == "gather" and u.target then
+                 local site = R.unit(u.target)
+                 if site and site.kind == r then
++                    -- Zero new openings can mean an enemy is somewhere near
++                    -- the patch. Leave a working crew in place if there is
++                    -- no local warning. The militia still handles attacks.
++                    if view.epoch >= 2 and U().hire_for_jobs(memory) and view.stock.wood >= 1000
++                            and rm.wanted[r] == 0 and not u.waiting and not R.danger_at(memory, u.x, u.y)
++                            and R.gatherers(u.target) <= T.b(memory, "mining_limit") then
++                        print(string.format("classic_lua crew.stay kind=%s worker=%d mine=%d size=%d wood=%d wantwood=%d",
++                            r, id, u.target, R.gatherers(u.target), #rm.lists.wood, rm.wanted.wood))
++                        break
++                    end
+                     local wood = rm.lists.wood
+                     local last = records[wood[#wood]]
+                     u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}

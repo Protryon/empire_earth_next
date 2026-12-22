@@ -145,10 +145,20 @@ pub fn report(r: &ReportInput) -> String {
     let mut j = String::from("{\n");
     j += "  \"test_only\": true,\n  \"kind\": \"ee-sim-v1\",\n";
     let sets: Vec<String> = o.sets.iter().map(|s| json_string(s)).collect();
+    let seat = if o.local_ai.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#""local_ai": {}, "local_civ": {}, "opponent_civ": {}, "#,
+            json_string(&o.local_ai),
+            json_string(&o.local_civ),
+            json_string(&o.opponent_civ)
+        )
+    };
     let _ = write!(
         j,
         "  \"setup\": {{\"seed\": {}, \"computers\": {}, \"game_seconds\": {}, \"pt_rate\": {}, \"no_human_defeat\": {}, \
-         \"human_out\": {}, \"cheats\": {}, \"personality\": {}, \"engine\": {}, \"sets\": [{}],\n    \"lobby\": [",
+         \"human_out\": {}, \"cheats\": {}, \"personality\": {}, \"engine\": {}, {seat}\"sets\": [{}],\n    \"lobby\": [",
         o.seed,
         o.computers,
         o.game_seconds as i32,

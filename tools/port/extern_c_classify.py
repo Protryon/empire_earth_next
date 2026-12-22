@@ -22,7 +22,7 @@ EXTERN_C_FN = re.compile(r'\bextern\s+"C"\s+fn\s+(\w+)\s*\(')
 ROW_RX = re.compile(r"^\|\s*`([^`]+)`\s*\|\s*`([^`]+)`\s*\|\s*(.*?)\s*\|$")
 
 # Crates / subtrees slated for iced Phase 3 or legacy WON / render burn-down vs active core crates.
-LEGACY_UI_CRATES = {"ee_ui", "ee_won_lobby", "ee_won_net", "ee_render"}
+LEGACY_UI_CRATES = {"ee_ui", "ee_render"}   # the ee_won_* crates are gone (lan-on-lobby-protocol-plan.md L6)
 
 
 def is_test(p: pathlib.PurePath) -> bool:
@@ -80,13 +80,11 @@ def parse_list(path: pathlib.Path) -> tuple[collections.Counter, dict[tuple[str,
 
 def bucket_of(rel_path: str) -> str:
     crate = rel_path.split("/", 1)[0]
-    if rel_path.startswith("ee_game/src/screens/"):
-        return "ee_game/screens"
     return crate
 
 
 def bucket_group(bucket: str) -> str:
-    if bucket == "ee_game/screens" or bucket in LEGACY_UI_CRATES:
+    if bucket in LEGACY_UI_CRATES:
         return "legacy-ui/won/render"
     return "active-core"
 

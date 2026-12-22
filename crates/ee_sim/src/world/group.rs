@@ -38,8 +38,8 @@ pub struct Group {
     pub kind: GroupKind,
     /// A hot-key group's index (`1..=20`, posted to the UI).
     pub index: i32,
-    /// An active group's owned goal handle (`GoalId::to_raw()`, 0 for none).
-    pub goal: u64,
+    /// An active group's owned goal, if it has one.
+    pub goal: Option<crate::ids::GoalId>,
     /// An active group's plain fields (action, speeds, flags).
     pub fields: EeUnitsActiveGroupFields,
     /// Reference count (`UReferenceCounter`, starts at 1).
@@ -140,4 +140,27 @@ mod tests {
         assert!(groups.get(id).is_none());
         assert!(groups.get_raw(raw).is_none());
     }
+}
+
+// A stale group must never change its successor or a similarly keyed group in a different world.
+#[cfg(test)]
+#[test]
+fn group_members_and_goals_are_scoped_to_the_arena_generation() {
+    use crate::units::group_obj::{detached, free_detached, members};
+    let mut a = crate::World::new();
+    let mut b = crate::World::new();
+    let stale = detached(&mut a, &[3, 4]);
+    let other = detached(&mut b, &[9, 8]);
+    assert_eq!(stale, other);
+    free_detached(&mut a, stale);
+    let current = detached(&mut a, &[1, 7]);
+    assert_eq!(stale.index(), current.index());
+    assert_ne!(stale.gen(), current.gen());
+    assert!(members(&a, stale).is_empty());
+    assert!(a.groups_mut().get_mut(stale).is_none());
+    assert!(a.groups_mut().remove(stale).is_none());
+    assert!(GroupId::from_raw(0).is_none());
+    assert_eq!(members(&a, current), [1, 7]);
+    assert_eq!(a.groups().get(current).unwrap().goal, None);
+    assert_eq!(members(&b, other), [9, 8]);
 }

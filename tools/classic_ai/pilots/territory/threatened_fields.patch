@@ -1,0 +1,16 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -519,6 +519,13 @@
+         local sx, sy, n = R.find_site(C.granary, tx, ty, {
+             min = lo, max = hi, margin = margin, safe = true, farms = true,
+         })
++        -- A building footprint can be clear while a raid is close
++        -- enough to take the surrounding farm foundations.
++        if sx and view.epoch >= 2 and not memory.t.deathmatch
++            and d2(tx, ty, sx, sy) > 18 * 18 and R.enemy_near(sx, sy) then
++            print(string.format("G.unsafe_field site=%d,%d plots=%d home=%d,%d",sx,sy,n or -1,tx,ty))
++            return
++        end
+         -- An older executable can accept the options and return only x,y.
+         -- Keep its first valid site without reporting a made-up plot count.
+         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)

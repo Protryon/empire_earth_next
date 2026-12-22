@@ -1,0 +1,38 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -66,4 +66,24 @@
+     end
+     return true
++end
++
++-- The farthest drop can be on the other side of the raiding party.
++-- Look for an escape in the direction from the raiders to the workers.
++local function rear_drop(x, y, citizens, raiders)
++    local sx, sy, rx, ry = 0, 0, 0, 0
++    for _, c in ipairs(citizens) do sx, sy = sx + c.x, sy + c.y end
++    for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++    local n = #citizens
++    local dx, dy = sx * #raiders - rx * n, sy * #raiders - ry * n
++    local best, far
++    for _, d in ipairs(R.drops(false)) do
++        local dd = R.d2(d.x, d.y, x, y)
++        if d.built and dd > MILITIA_RANGE * MILITIA_RANGE and (not far or dd > far)
++                and (d.x * n - sx) * dx + (d.y * n - sy) * dy >= 0
++                and ai.reach(x, y, d.x, d.y) then
++            best, far = d, dd
++        end
++    end
++    return best
+ end
+
+@@ -260,5 +280,9 @@
+         elseif tx ~= nil and tx >= 0 and not near(victim, tx, ty, HOME_RANGE) then
+             hx, hy = tx, ty
+-        else
++        elseif army_only and #citizens > 0 then
++            local safe = rear_drop(x, y, citizens, raiders)
++            if safe then hx, hy = safe.x, safe.y end
++        end
++        if not hx then
+             local far
+             for _, d in ipairs(R.drops(false)) do

@@ -1,0 +1,56 @@
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import economy_windows as windows
+
+
+def samples():
+    rows = []
+    for i in range(3):
+        data = dict(citizens=10, boats=1, idle=0, army=1, strength=50, towers=0, buildings=1,
+                    value=20, result=0, epoch=2, gather=f"{2 * i}/2/0/0/0", got="25/10/0/0/0",
+                    lost="0/0/0", stock="20/70/0/5/10")
+        rows.append((i * 30000 + 1, data))
+    return windows.local_duel.timeline(rows)
+
+
+class EconomyWindows(unittest.TestCase):
+    def test_elapsed_time_and_start_balance(self):
+        result = windows.summarize(samples(), {}, [], 30, 60)
+        self.assertEqual(result["gathered"], 35)
+        self.assertEqual((result["food_minutes"], result["wood_minutes"], result["working_minutes"]),
+                         (1.5, 1, 2.5))
+        self.assertIsNone(result["delivered"])
+        self.assertIsNone(result["staffed"])
+
+    def test_interval_boundaries_and_fish(self):
+        lines = ["EE-AI 30001 p2 - deposit amount=7 res=2 cls=12",
+                 "EE-AI 40001 p2 - deposit amount=20 res=2 cls=33",
+                 "EE-AI 40001 p1 - deposit amount=55 res=2 cls=33",
+                 "EE-AI 60000 p2 cp building.lost unit=b_farm built=0",
+                 "EE-AI 60001 p2 cp building.lost unit=b_farm built=1",
+                 "EE-AI 60001 p2 - deposit amount=15 res=2 cls=12",
+                 "EE-AI 60002 p2 next next.death unit=boat x=1 y=4"]
+        events = list(windows.events(lines, 2, {"33"}))
+        result = windows.summarize(samples(), {60001: {"staffed": "3"}}, events, 30, 60)
+        self.assertEqual((result["delivered_fish"], result["delivered_food"], result["delivered"]), (20, 15, 35))
+        self.assertEqual((result["lost_built_farms"], result["lost_unfinished_farms"]), (1, 1))
+        self.assertEqual((result["boat_deaths"], result["staffed"]), (0, "3"))
+
+    def test_require_available_matching_samples(self):
+        for interval in [(-30, 60), (0, 61), (30, 30), (0, 90)]:
+            with self.assertRaises(ValueError):
+                windows.summarize(samples(), {}, [], *interval)
+
+    def test_resumed_windows_keep_original_timestamps(self):
+        resumed = {k + 220: dict(row, ms=row["ms"] + 6600000) for k, row in samples().items()}
+        with self.assertRaisesRegex(ValueError, "starting sample"):
+            windows.summarize(resumed, {}, [], 6570, 6660)
+        row = windows.summarize(resumed, {}, [], 6600, 6660)
+        self.assertEqual((row["start_ms"], row["end_ms"], row["wood_minutes"]), (6600001, 6660001, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

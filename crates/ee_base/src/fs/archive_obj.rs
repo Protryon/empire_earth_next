@@ -1,29 +1,19 @@
 //! `FSArchive` whole in Rust (LLE lane round 5): an archive file (`.ssa`: a header, a file table, a tag table and the
-//! files, `archive.rs`) opened and mapped, its members found and decompressed, built from a directory walk or a
+//! files, `archive.rs`) opened and read, its members found and decompressed, built from a directory walk or a
 //! list of files, extracted.
 
-use std::ffi::{c_void, CStr};
+use crate::ustring::ByteText;
+use std::ffi::CStr;
 use std::io::Write as _;
-use std::ptr;
 
 use crate::ustring::find;
 
 use crate::fs::archive::{Archive, FatEntry};
+use crate::fs::error::{Error, Result};
 use crate::fs::file::{FsFile, FsWrite};
-use crate::fs::memfile::EeFsMemFile;
+use crate::fs::memfile::MemoryBuffer;
 use crate::fs::spec::*;
-use crate::fs::status;
-
-/// cbindgen:ignore
-mod code {
-    pub const NATIVE_ERROR: i32 = 1;
-    pub const ALREADY_EXISTS: i32 = 2;
-}
-
-/// cbindgen:ignore
-mod sys {
-    pub use crate::plat_sys::file::imp::{file_map, file_unmap};
-}
+use crate::plat_core::utf8;
 
 const FILE: &CStr = c"C:\\EEX\\Low-Level Engine\\File System\\FSArchive.cpp";
 
@@ -35,73 +25,39 @@ fn verify(condition: bool, line: u32, expression: &CStr) {
 }
 
 /// `FSArchive` record.
-pub struct EeFsArchiveObj {
+pub struct ArchiveFile {
     /// `mArchiveFile` (an `FSFileSpec` by value)
     archive_file: TempSpec,
     /// `mTable`: the file and tag tables
     table: Archive,
-    /// `mMapping`: `PlatFileMap`'s mapping
-    mapping: *mut c_void,
-    /// `mView`
-    view: *const u8,
-    /// `mViewLength`
-    view_length: u32,
+    /// `mMapping`, `mView`, `mViewLength`: the open archive file's bytes
+    view: Option<Vec<u8>>,
 }
 
 /// The archive file as an `FSFile` for the tables' readers and writers.
-struct SpecFile<'a>(&'a mut EeFsSpec);
+struct SpecFile<'a>(&'a mut FileSpec);
 
 impl FsFile for SpecFile<'_> {
-    fn read_u32(&mut self, value: &mut u32) -> i32 {
-        let mut bytes = value.to_le_bytes();
-        let r = self.0.read_value_bytes(&mut bytes);
-        *value = u32::from_le_bytes(bytes);
-        r
-    }
-    fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+    fn read_bytes(&mut self, out: &mut [u8]) -> Result<usize> {
         self.0.read_bytes(out)
+    }
+    fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
+        self.0.read_value_bytes(out)
     }
 }
 
 impl FsWrite for SpecFile<'_> {
-    fn write_u32(&mut self, value: u32) -> i32 {
-        self.0.write_value_bytes(&value.to_le_bytes())
-    }
-    fn write_bytes(&mut self, data: &[u8]) -> (i32, u32) {
+    fn write_bytes(&mut self, data: &[u8]) -> Result<usize> {
         self.0.write_bytes(data)
     }
-}
-
-/// A local `EeFsString`, freed on drop.
-struct Local(crate::ustring::OwnedUString);
-
-impl Local {
-    fn capacity(capacity: u32) -> Local {
-        Local(crate::ustring::OwnedUString::with_capacity(capacity))
-    }
-    fn concat(a: &EeFsString, b: &EeFsString) -> Local {
-        let mut buf = Vec::with_capacity(a.bytes().len() + b.bytes().len());
-        buf.extend_from_slice(a.bytes());
-        buf.extend_from_slice(b.bytes());
-        Local(crate::ustring::OwnedUString::from_bytes(&buf))
-    }
-    fn concat_bytes(a: &EeFsString, b: &[u8]) -> Local {
-        let mut buf = Vec::with_capacity(a.bytes().len() + b.len());
-        buf.extend_from_slice(a.bytes());
-        buf.extend_from_slice(b);
-        Local(crate::ustring::OwnedUString::from_bytes(&buf))
-    }
-    fn copy_of(a: &EeFsString) -> Local {
-        Local(crate::ustring::OwnedUString::from_bytes(a.bytes()))
-    }
-    fn text(text: &[u8]) -> Local {
-        Local(crate::ustring::OwnedUString::from_bytes(text))
+    fn write_value(&mut self, data: &[u8]) -> Result<()> {
+        self.0.write_value_bytes(data)
     }
 }
 
 /// The startup strings `FSFileSpec`'s constructors read.
 #[derive(Clone, Copy)]
-struct Startup<'a>(&'a EeFsString, &'a EeFsString);
+struct Startup<'a>(&'a [u8], &'a [u8]);
 
 impl Startup<'_> {
     /// `FSFileSpec()`
@@ -111,68 +67,60 @@ impl Startup<'_> {
         s.0.init(self.0, self.1);
         s
     }
-    /// `FSFileSpec(const UString&)`
-    fn spec_of(self, path: &Local) -> TempSpec {
+    /// The spec of a full path.
+    fn spec_of(self, path: &[u8]) -> TempSpec {
         let mut s = TempSpec::new();
         s.0.basic_init();
-        s.0.init_path(&path.0, self.0, self.1);
+        s.0.init_path(path, self.0, self.1);
         s
     }
 }
 
 /// `ReadIntoMemoryFile`: the whole open file into the memory file.
-fn read_into(file: &mut EeFsSpec, memory: &mut EeFsMemFile) -> i32 {
-    let mut length: u32 = 0;
-    file.get_length(&mut length);
+fn read_into(file: &mut FileSpec, memory: &mut MemoryBuffer) -> Result<()> {
+    let length = file.length().unwrap_or(0);
     let mut buffer = vec![0u8; length as usize];
-    let (_, read) = file.read_bytes(&mut buffer);
-    memory.write(&buffer[..(read as usize).min(buffer.len())]).0
+    let read = file.read_bytes(&mut buffer).unwrap_or(0);
+    memory.write(&buffer[..read.min(buffer.len())]).map(drop)
 }
 
 /// `FSMemoryFile::Compress` with its assertion.
-fn compress(memory: &mut EeFsMemFile, level: u32) -> (i32, u32) {
-    let (result, length) = memory.compress(level);
-    if result == 0x15 {
+fn compress(memory: &mut MemoryBuffer, level: u32) -> Result<u32> {
+    let result = memory.compress(level);
+    if result == Err(Error::Compression) {
         verify(false, 140, c"NULL == \"PKWARE implode() error!\"");
     }
-    (result, length)
+    result
 }
 
 /// `ComputeCompressedFileLength`: the file's compressed length (0 when it cannot be read).
-fn compressed_length(file: &EeFsSpec, level: u32) -> u32 {
+fn compressed_length(file: &FileSpec, level: u32) -> u32 {
     let mut copy = TempSpec::clone_from(file);
-    let mut memory = EeFsMemFile::new(1000, true, 1);
+    let mut memory = MemoryBuffer::new(1000, true, 1);
     let mut length: u32 = 0;
-    let result = memory.open();
-    if result != status::OK && result != code::ALREADY_EXISTS {
-        memory.close();
+    if memory.open().is_err() || copy.0.open(FS_ACCESS_READ).is_err() {
+        let _ = memory.close();
         return 0;
     }
-    if copy.0.open(FS_ACCESS_READ) != status::OK {
-        memory.close();
-        return 0;
+    if read_into(&mut copy.0, &mut memory).is_ok() {
+        let result = compress(&mut memory, level);
+        length = result.unwrap_or(0);
+        verify(result.is_ok(), 268, c"theResult == keseOK");
     }
-    if read_into(&mut copy.0, &mut memory) == status::OK {
-        let (r, l) = compress(&mut memory, level);
-        length = l;
-        verify(r == status::OK, 268, c"theResult == keseOK");
-    }
-    copy.0.close();
-    memory.close();
+    let _ = copy.0.close();
+    let _ = memory.close();
     length
 }
 
-/// `ComputeFATFilename`: the file's path relative to the root, into `out` (`Copy` without a resize).
-fn fat_name(root: &EeFsSpec, file: &EeFsSpec, out: &mut EeFsString) {
-    let root_path = Local::concat(&root.volume, &root.directory);
-    let name = Local::concat(&file.volume, &file.directory);
-    let name = Local::concat(&name.0, &file.file);
-    let mut offset = find(name.0.bytes(), root_path.0.bytes(), 0);
+/// `ComputeFATFilename`: the file's path relative to the root.
+fn fat_name(root: &FileSpec, file: &FileSpec) -> ByteText {
+    let root_path = [root.volume.bytes(), &root.directory].concat();
+    let name = file.full_path_bytes();
+    let mut offset = find(&name, &root_path, 0) as usize;
     verify(offset == 0, 296, c"theOffset == 0");
-    offset = offset.wrapping_add(root_path.0.length());
-    verify(offset < name.0.length(), 298, c"theOffset < theFilename.GetLength()");
-    let start = (offset as usize).min(name.0.bytes().len());
-    out.assign_bytes(&name.0.bytes()[start..]);
+    offset += root_path.len();
+    verify(offset < name.len(), 298, c"theOffset < theFilename.GetLength()");
+    ByteText::from_bytes(&name[offset.min(name.len())..])
 }
 
 /// The C runtime's text-mode stdout the original printed to: on Windows a line ends in CR LF.
@@ -199,16 +147,16 @@ impl<W: std::io::Write> std::io::Write for TextMode<W> {
     }
 }
 
-impl Drop for EeFsArchiveObj {
+impl Drop for ArchiveFile {
     fn drop(&mut self) {
-        // The mapping must be released before the file and its strings.
+        // The bytes are released before the file and its strings.
         self.close();
     }
 }
 
-impl EeFsArchiveObj {
-    /// Own a closed file spec and empty tables. Copies never share a mapping.
-    pub fn new(file: Option<&EeFsSpec>) -> Self {
+impl ArchiveFile {
+    /// Own a closed file spec and empty tables. Copies never share its bytes.
+    pub fn new(file: Option<&FileSpec>) -> Self {
         let archive_file = if let Some(file) = file {
             let mut copy = TempSpec::new();
             copy.0.assign(file);
@@ -216,10 +164,10 @@ impl EeFsArchiveObj {
         } else {
             TempSpec::startup()
         };
-        Self { archive_file, table: Archive::new(), mapping: ptr::null_mut(), view: ptr::null(), view_length: 0 }
+        Self { archive_file, table: Archive::new(), view: None }
     }
 
-    pub fn archive_file(&self) -> &EeFsSpec {
+    pub fn archive_file(&self) -> &FileSpec {
         &self.archive_file.0
     }
 
@@ -230,102 +178,80 @@ impl EeFsArchiveObj {
     }
 
     fn view_bytes(&self) -> &[u8] {
-        if self.view.is_null() {
-            &[]
-        } else {
-            // SAFETY: `self.view` is a live mapping of `self.view_length` bytes until `reset`.
-            unsafe { std::slice::from_raw_parts(self.view, self.view_length as usize) }
-        }
+        self.view.as_deref().unwrap_or_default()
     }
 
     /// `operator=`: closed, then the other archive's file name (not its contents).
-    pub fn assign(&mut self, from: &EeFsArchiveObj) {
+    pub fn assign(&mut self, from: &ArchiveFile) {
         self.close();
         self.archive_file.0.assign(from.archive_file());
     }
 
     /// `SetArchive`: closed, then pointed at another archive file.
-    pub fn set_archive(&mut self, file: &EeFsSpec) -> i32 {
+    pub fn set_archive(&mut self, file: &FileSpec) {
         self.close();
         self.archive_file.0.assign(file);
-        status::OK
     }
 
-    /// `Reset`: the view unmapped, the archive file closed, the file table emptied.
+    /// `Reset`: the bytes dropped, the archive file closed, the file table emptied.
     fn reset(&mut self) {
-        if !self.mapping.is_null() {
-            sys::file_unmap(self.mapping.cast(), self.view.cast());
-            self.mapping = ptr::null_mut();
-        }
-        self.view = ptr::null();
-        self.view_length = 0;
-        self.archive_file.0.close();
+        self.view = None;
+        let _ = self.archive_file.0.close();
         self.table.clear_fat();
     }
 
     /// `Close`: reset and the tags dropped.
-    pub fn close(&mut self) -> i32 {
+    pub fn close(&mut self) {
         self.reset();
         self.table.clear_tags();
-        status::OK
     }
 
-    /// `Open`: the archive file opened for reading, its header, file table and tags read, the file mapped; the file
-    /// closed again on any failure. kErrorAlreadyExists when open.
-    pub fn open(&mut self) -> i32 {
+    /// `Open`: the archive file opened for reading, its header, file table and tags read, then all its bytes; the file
+    /// closed again on any failure. `AlreadyExists` when open.
+    pub fn open(&mut self) -> Result<()> {
         if self.archive_file.0.is_open {
-            return code::ALREADY_EXISTS;
+            return Err(Error::AlreadyExists);
         }
-        let mut result = self.archive_file.0.open(FS_ACCESS_READ);
-        if result != status::OK {
-            return result;
-        }
+        self.archive_file.0.open(FS_ACCESS_READ)?;
         let (table, archive_file) = (&mut self.table, &mut self.archive_file.0);
-        result = table.read_header(&mut SpecFile(archive_file));
-        if result == status::OK {
-            result = table.read_fat(&mut SpecFile(archive_file));
-        }
-        if result == status::OK {
-            result = table.read_tags(&mut SpecFile(archive_file));
-        }
-        if result == status::OK {
-            let mut length: u32 = 0;
-            self.archive_file.0.get_length(&mut length);
-            let (mapping, view) = sys::file_map(self.archive_file.0.handle.cast());
-            self.mapping = mapping.cast();
-            if !self.mapping.is_null() {
-                self.view = view.cast();
-                self.view_length = length;
-            } else {
-                record_native();
-                result = code::NATIVE_ERROR;
-            }
-        }
-        if result != status::OK {
-            self.archive_file.0.close();
+        let result = table
+            .read_header(&mut SpecFile(archive_file))
+            .and_then(|()| table.read_fat(&mut SpecFile(archive_file)))
+            .and_then(|()| table.read_tags(&mut SpecFile(archive_file)))
+            .and_then(|()| {
+                // GetLength, then the whole file (PlatFileMap)
+                let _ = self.archive_file.0.length();
+                match self.archive_file.0.contents() {
+                    Ok(view) => {
+                        self.view = Some(view);
+                        Ok(())
+                    }
+                    Err(e) => {
+                        record_native(&e);
+                        Err(Error::Native)
+                    }
+                }
+            });
+        if result.is_err() {
+            let _ = self.archive_file.0.close();
         }
         result
     }
 
-    /// `FindFile`'s search on a lower-cased name: on a hit returns `(status, Some(member))` (always `Some` on a hit,
-    /// even when decompression failed); on a miss returns `(status::NOT_FOUND, None)`.
-    pub fn find_member(&self, name: &[u8]) -> (i32, Option<EeFsMemFile>) {
-        let Some(entry) = self.table.fat_find(name) else {
-            return (status::NOT_FOUND, None);
-        };
-        let (result, file) = Archive::read_member(self.view_bytes(), entry);
-        (result, Some(file))
+    /// `FindFile`'s search on a lower-cased name: on a hit the member and whether its decompression succeeded (the
+    /// member is made even when it failed); `None` on a miss.
+    pub fn find_member(&self, name: &[u8]) -> Option<(MemoryBuffer, Result<()>)> {
+        let entry = self.table.fat_find(name)?;
+        Some(Archive::read_member(self.view_bytes(), entry))
     }
 
     /// `FindFile`'s names for the member found (`SetVolume`, `SetDirectory`, `SetFile`): the archive's volume, its
     /// directory and file name as a directory, the lower-cased name.
-    pub fn name_member(&self, member: &mut EeFsSpec, name: &EeFsString) {
+    pub fn name_member(&self, member: &mut FileSpec, name: &[u8]) {
         let file = self.archive_file();
         member.volume.assign_bytes(file.volume.bytes());
-        let directory = Local::concat(&file.directory, &file.file);
-        let directory = Local::concat_bytes(&directory.0, b"\\");
-        member.directory.assign_bytes(directory.0.bytes());
-        member.file.assign_bytes(name.bytes());
+        member.directory.assign_bytes(&[file.directory.bytes(), &file.file, b"\\"].concat());
+        member.file.assign_bytes(name);
     }
 
     /// Lists all archive member names matching `pattern`.
@@ -344,95 +270,85 @@ impl EeFsArchiveObj {
     }
 
     /// The table entry for one file: its compressed length under its lower-cased relative name.
-    fn add_to_fat(&mut self, root: &EeFsSpec, file: &EeFsSpec, level: u32, name: &mut Local, line: u32) {
+    fn add_to_fat(&mut self, root: &FileSpec, file: &FileSpec, level: u32) {
         let length = compressed_length(file, level);
-        fat_name(root, file, &mut name.0);
-        let mut key = Local::copy_of(&name.0);
-        if let Some(r) = key.0.as_record_mut() {
-            r.change_case(false);
-        }
-        verify(key.0.length() == name.0.length(), line, c"theKey.GetLength() == theFilename.GetLength()");
-        self.table.fat_insert(key.0.bytes(), FatEntry { start: 0, end: 0, length: length as i32 });
+        let mut key = fat_name(root, file);
+        key.change_case(utf8::fold);
+        self.table.fat_insert(&key, FatEntry { start: 0, end: 0, length: length as i32 });
     }
 
     /// `BuildFAT(root, directory, pattern, level, recursive)`: every file under the directory matching the pattern
     /// (recursing when asked) added with its compressed length.
     fn build_fat_walk(
         &mut self,
-        root: &EeFsSpec,
-        directory: &EeFsSpec,
+        root: &FileSpec,
+        directory: &FileSpec,
         pattern: &CStr,
         level: u32,
         recursive: bool,
         startup: Startup<'_>,
-    ) -> i32 {
-        let mut name = Local::capacity(260);
+    ) -> Result<()> {
         let mut dir = TempSpec::clone_from(directory);
         let mut file = startup.spec();
         if !dir.0.is_directory() {
-            return status::FAILED;
+            return Err(Error::Failed);
         }
         let mut r = dir.0.first_file(pattern, &mut file.0, startup.0, startup.1);
-        while r == status::OK {
+        while r.is_ok() {
             if !file.0.is_directory() {
-                self.add_to_fat(root, &file.0, level, &mut name, 137);
+                self.add_to_fat(root, &file.0, level);
             }
             r = dir.0.next_file(&mut file.0);
         }
         if recursive {
             let mut r = dir.0.first_file(c"*.*", &mut file.0, startup.0, startup.1);
-            while r == status::OK {
+            while r.is_ok() {
                 if file.0.is_directory() {
-                    self.build_fat_walk(root, &file.0, pattern, level, recursive, startup);
+                    let _ = self.build_fat_walk(root, &file.0, pattern, level, recursive, startup);
                 }
                 r = dir.0.next_file(&mut file.0);
             }
         }
-        status::OK
+        Ok(())
     }
 
-    /// `WriteFATFiles`: every listed file read, compressed and written at its planned offset.
-    fn write_fat_files(&mut self, root: &EeFsSpec, level: u32) -> i32 {
+    /// `WriteFATFiles`: every listed file read, compressed and written at its planned offset; stops at the first
+    /// failure.
+    fn write_fat_files(&mut self, root: &FileSpec, level: u32) -> Result<()> {
         let entries = self.fat();
         let mut file = TempSpec::clone_from(root);
         let archive_file = &mut self.archive_file.0;
-        let mut result = status::OK;
         for (name, entry) in &entries {
-            if result != status::OK {
-                break;
-            }
-            let mut position: i32 = 0;
-            archive_file.get_position(&mut position);
+            let position = archive_file.position().unwrap_or(0);
             verify(position == entry.start, 1435, c"theFilePosition == theEntry.mStart");
             file.0.file.assign_bytes(name);
-            let mut memory = EeFsMemFile::new(1000, true, 1);
-            result = memory.open();
-            if result == status::OK || result == code::ALREADY_EXISTS {
-                result = file.0.open(FS_ACCESS_READ);
-                if result == status::OK {
-                    result = read_into(&mut file.0, &mut memory);
-                    if result == status::OK {
-                        let (r, size) = compress(&mut memory, level);
-                        result = r;
-                        if result == status::OK {
-                            verify(size as i32 == entry.length, 1459, c"(int32)theCompressedSize == theEntry.mLength");
-                            let (r, wrote) = archive_file.write_bytes(&memory.contents()[..size as usize]);
-                            result = r;
-                            verify(wrote == size, 1463, c"theAmountWrote == theCompressedSize");
-                            archive_file.get_position(&mut position);
-                            if entry.length > 0 {
-                                verify(position == entry.end + 1, 1468, c"theFilePosition == theEntry.mEnd + 1");
-                            } else {
-                                verify(position == entry.end, 1472, c"theFilePosition == theEntry.mEnd");
-                            }
-                        }
+            let mut memory = MemoryBuffer::new(1000, true, 1);
+            let result = memory.open().and_then(|()| {
+                file.0.open(FS_ACCESS_READ)?;
+                let result = read_into(&mut file.0, &mut memory).and_then(|()| {
+                    let size = compress(&mut memory, level)?;
+                    verify(size as i32 == entry.length, 1459, c"(int32)theCompressedSize == theEntry.mLength");
+                    let wrote = archive_file.write_bytes(&memory.contents()[..size as usize]);
+                    verify(
+                        wrote.as_ref().map_or(0, |&n| n) == size as usize,
+                        1463,
+                        c"theAmountWrote == theCompressedSize",
+                    );
+                    let position = archive_file.position().unwrap_or(0);
+                    if entry.length > 0 {
+                        verify(position == entry.end + 1, 1468, c"theFilePosition == theEntry.mEnd + 1");
+                    } else {
+                        verify(position == entry.end, 1472, c"theFilePosition == theEntry.mEnd");
                     }
-                    file.0.close();
-                }
-            }
-            memory.close();
+                    wrote.map(drop)
+                });
+                let _ = file.0.close();
+                result
+            });
+            let _ = memory.close();
+            result?;
         }
-        result
+        Ok(())
     }
 
     /// `CheckFATAfterCreate`: the reopened archive's offsets are consistent and every member reads back.
@@ -466,72 +382,57 @@ impl EeFsArchiveObj {
     }
 
     /// The common end of both `Create`s: offsets planned, the archive file recreated and written, reopened and checked.
-    fn finish_create(&mut self, root: &EeFsSpec, level: u32) -> i32 {
-        let header_end = {
-            let t = &mut self.table;
-            let offset = t.tags_size().wrapping_add(t.fat_size()).wrapping_add(12);
-            t.set_file_offsets(offset);
-            offset
-        };
-        let _ = header_end;
-        self.archive_file.0.basic_delete();
-        self.archive_file.0.create();
-        let result = self.archive_file.0.open(FS_ACCESS_WRITE);
-        if result != status::OK {
-            return result;
-        }
+    fn finish_create(&mut self, root: &FileSpec, level: u32) -> Result<()> {
+        let t = &mut self.table;
+        t.set_file_offsets(t.tags_size().wrapping_add(t.fat_size()).wrapping_add(12));
+        let _ = self.archive_file.0.basic_delete();
+        let _ = self.archive_file.0.create();
+        self.archive_file.0.open(FS_ACCESS_WRITE)?;
         let (table, archive_file) = (&mut self.table, &mut self.archive_file.0);
-        let header_ok = table.write_header(&mut SpecFile(archive_file)) == status::OK
-            && table.write_fat(&mut SpecFile(archive_file)) == status::OK
-            && table.write_tags(&mut SpecFile(archive_file)) == status::OK;
-        if header_ok {
-            self.write_fat_files(root, level);
+        let header = table
+            .write_header(&mut SpecFile(archive_file))
+            .and_then(|()| table.write_fat(&mut SpecFile(archive_file)))
+            .and_then(|()| table.write_tags(&mut SpecFile(archive_file)));
+        if header.is_ok() {
+            let _ = self.write_fat_files(root, level);
         }
         self.close();
-        self.open();
+        let _ = self.open();
         self.check_fat();
-        self.close()
+        self.close();
+        Ok(())
     }
 
     /// `Create(root, pattern, level, recursive)`: the archive built from the files under the root matching the pattern.
     pub fn create_walk(
         &mut self,
-        root: &EeFsSpec,
+        root: &FileSpec,
         pattern: &CStr,
         level: u32,
         recursive: bool,
-        startup_volume: &EeFsString,
-        startup_directory: &EeFsString,
-    ) -> i32 {
+        startup_volume: &[u8],
+        startup_directory: &[u8],
+    ) -> Result<()> {
         self.reset();
         let startup = Startup(startup_volume, startup_directory);
-        let result = self.build_fat_walk(root, root, pattern, level, recursive, startup);
-        if result != status::OK {
-            return result;
-        }
+        self.build_fat_walk(root, root, pattern, level, recursive, startup)?;
         self.finish_create(root, level)
     }
 
     /// `Create(root, files, level)`: the archive built from the listed files under the root.
-    pub fn create_list(&mut self, root: &EeFsSpec, files: &[EeFsString], level: u32) -> i32 {
+    pub fn create_list(&mut self, root: &FileSpec, files: &[ByteText], level: u32) -> Result<()> {
         self.reset();
-        let mut name = Local::capacity(260);
         let mut file = TempSpec::clone_from(root);
         for f in files {
-            file.0.file.assign_bytes(f.bytes());
-            self.add_to_fat(root, &file.0, level, &mut name, 213);
+            file.0.file.assign_bytes(f);
+            self.add_to_fat(root, &file.0, level);
         }
         self.finish_create(root, level)
     }
 
     /// `ExtractAll`: every member written below the destination (its directory made first), with progress lines on
     /// stdout; stops at the first failure.
-    pub fn extract_all(
-        &self,
-        destination: &EeFsSpec,
-        startup_volume: &EeFsString,
-        startup_directory: &EeFsString,
-    ) -> i32 {
+    pub fn extract_all(&self, destination: &FileSpec, startup_volume: &[u8], startup_directory: &[u8]) -> Result<()> {
         let _ = std::io::stdout().flush();
         let mut out = TextMode(std::io::stdout().lock());
         let result = self.extract_all_to(destination, startup_volume, startup_directory, &mut out);
@@ -542,76 +443,71 @@ impl EeFsArchiveObj {
     /// [`Self::extract_all`] with its progress lines to `out`.
     pub fn extract_all_to(
         &self,
-        destination: &EeFsSpec,
-        startup_volume: &EeFsString,
-        startup_directory: &EeFsString,
+        destination: &FileSpec,
+        startup_volume: &[u8],
+        startup_directory: &[u8],
         out: &mut dyn std::io::Write,
-    ) -> i32 {
+    ) -> Result<()> {
         let startup = Startup(startup_volume, startup_directory);
-        let mut result = status::OK;
         let (volume, directory) = (&destination.volume, &destination.directory);
         let view = self.view_bytes();
         for (name, entry) in self.fat() {
-            if result != status::OK {
-                break;
-            }
             let shown = |s: &[u8]| String::from_utf8_lossy(s).into_owned();
             let _ =
                 write!(out, "Extracting file {}{}{}...", shown(volume.bytes()), shown(directory.bytes()), shown(&name));
-            let name = Local::text(&name);
-            let path = Local::concat(volume, directory);
-            let path = Local::concat(&path.0, &name.0);
+            let path = [volume.bytes(), directory, &name].concat();
             let mut dir = startup.spec_of(&path);
             dir.0.file.assign_bytes(b"");
-            result = dir.0.create_directory();
-            if result == code::ALREADY_EXISTS {
-                result = status::OK;
-            }
-            if result != status::OK {
+            if let Err(e) = dir.0.create_directory().or_else(existing) {
                 let _ = writeln!(
                     out,
                     "extraction faild: unable to create directory {}{}",
                     shown(dir.0.volume.bytes()),
                     shown(dir.0.directory.bytes())
                 );
-                continue;
+                return Err(e);
             }
-            let (r, member) = Archive::read_member(view, FatEntry { start: entry.start, end: 0, length: entry.length });
-            result = r;
-            if result != status::OK {
+            let (member, read) =
+                Archive::read_member(view, FatEntry { start: entry.start, end: 0, length: entry.length });
+            if let Err(e) = read {
                 let _ = writeln!(out, "extraction failed: unable to read from archive");
-                continue;
+                return Err(e);
             }
             let mut output = startup.spec_of(&path);
-            result = output.0.create();
-            if result == code::ALREADY_EXISTS {
-                result = status::OK;
-            }
-            if result != status::OK {
+            if let Err(e) = output.0.create().or_else(existing) {
                 let _ = writeln!(out, "extraction failed: unable to create file");
-                continue;
+                return Err(e);
             }
-            result = output.0.open(FS_ACCESS_WRITE);
-            if result != status::OK {
+            if let Err(e) = output.0.open(FS_ACCESS_WRITE) {
                 let _ = writeln!(out, "extraction failed: unable to open file");
-                continue;
+                return Err(e);
             }
-            let length = member.length() as u32;
-            let (r, written) = output.0.write_bytes(member.contents());
-            result = r;
-            if result == status::OK {
-                if written == length {
+            let result = match output.0.write_bytes(member.contents()) {
+                Ok(written) if written == member.length() => {
                     let _ = writeln!(out, "success!");
-                } else {
-                    let _ = writeln!(out, "extraction failed: unable to write all data to file");
-                    result = status::FAILED;
+                    Ok(())
                 }
-            } else {
-                let _ = writeln!(out, "extraction failed: unable to write to file");
-            }
-            output.0.close();
+                Ok(_) => {
+                    let _ = writeln!(out, "extraction failed: unable to write all data to file");
+                    Err(Error::Failed)
+                }
+                Err(e) => {
+                    let _ = writeln!(out, "extraction failed: unable to write to file");
+                    Err(e)
+                }
+            };
+            let _ = output.0.close();
+            result?;
         }
-        result
+        Ok(())
+    }
+}
+
+/// A directory or file that exists already is as good as a made one.
+fn existing(error: Error) -> Result<()> {
+    match error {
+        Error::AlreadyExists => Ok(()),
+        e => Err(e),
     }
 }
 
@@ -638,55 +534,58 @@ mod tests {
         file.0.file.assign_bytes(b"t.ssa");
         let mut root = startup.spec();
         root.0.init(&vin, &din);
-        let mut a = EeFsArchiveObj::new(Some(&file.0));
+        let mut a = ArchiveFile::new(Some(&file.0));
         a.set_tag(b"Name", b"value");
-        assert_eq!(a.create_walk(&root.0, c"*.*", 0x1000, true, &v, &d), 0);
-        assert_eq!(a.open(), 0);
-        assert_eq!(a.open(), code::ALREADY_EXISTS);
+        assert_eq!(a.create_walk(&root.0, c"*.*", 0x1000, true, &v, &d), Ok(()));
+        assert_eq!(a.open(), Ok(()));
+        assert_eq!(a.open(), Err(Error::AlreadyExists));
         assert_eq!(a.get_tag(b"Name"), Some(&b"value"[..]));
         let names: Vec<Vec<u8>> = a.fat().into_iter().map(|(n, _)| n).collect();
         assert_eq!(names, vec![b"a.txt".to_vec(), b"empty.txt".to_vec(), b"sub\\b.dat".to_vec()]);
-        let (r, member) = a.find_member(b"sub\\b.dat");
-        assert_eq!(r, 0);
-        assert_eq!(member.unwrap().contents(), &vec![7u8; 5000][..]);
-        let (r, member) = a.find_member(b"none");
-        assert_eq!(r, status::NOT_FOUND);
-        assert!(member.is_none());
+        let (member, r) = a.find_member(b"sub\\b.dat").unwrap();
+        assert_eq!(r, Ok(()));
+        assert_eq!(member.contents(), &vec![7u8; 5000][..]);
+        assert!(a.find_member(b"none").is_none());
         let mut out = startup.spec();
         out.0.init(&v, &text(&format!("{}out\\", &game[2..])));
-        out.0.create_directory();
+        let _ = out.0.create_directory();
         let mut sub_out = startup.spec();
         sub_out.0.init(&v, &text(&format!("{}out\\sub\\", &game[2..])));
-        sub_out.0.create_directory();
-        assert_eq!(a.extract_all(&out.0, &v, &d), 0);
+        let _ = sub_out.0.create_directory();
+        assert_eq!(a.extract_all(&out.0, &v, &d), Ok(()));
         assert_eq!(std::fs::read(dir.join("out").join("sub").join("b.dat")).unwrap(), vec![7u8; 5000]);
-        // A path copies the file name, not the open mapping or in-memory tags.
+        // A path copies the file name, not the open file's bytes or in-memory tags.
         a.close();
         a.set_tag(b"Name", b"private");
-        let mut path = crate::fs::path_obj::EeFsPath::default();
+        let mut path = crate::fs::path_obj::FsPath::default();
         path.add_archive(&a, true);
         drop(a);
         assert_eq!(path.archive(0).unwrap().get_tag(b"Name"), Some(&b"value"[..]));
-        let mut found = ptr::null_mut();
         let mut source = startup.spec();
-        let name = crate::ustring::OwnedUString::from_bytes(b"A.TXT");
-        assert_eq!(path.find_file(&name, &mut found, &mut source.0), status::OK);
+        let name = b"A.TXT";
+        let found = path.find_file(name, &mut source.0).expect("found in the archive");
         assert_eq!(source.0.file.bytes(), b"t.ssa");
         let mut owned = path.find_owned(b"A.TXT").unwrap();
-        assert!(matches!(path.find_owned(b"absent"), Err(status::NOT_FOUND)));
+        assert!(path.has_file_bytes(b"A.TXT\0ignored"));
+        let mut archived = false;
+        assert!(path.archive_status(name, &mut archived));
+        assert!(archived);
+        let (found_direct, status) =
+            crate::fs::cppobj::archive_find_file(path.archive(0).unwrap(), b"A.TXT\0ignored").unwrap();
+        assert_eq!(status, Ok(()));
+        assert_eq!(found_direct.as_file().file_name_bytes(), b"a.txt");
+        assert!(matches!(path.find_owned(b"absent"), Err(Error::NotFound)));
         drop(path);
-        assert_eq!(owned.file().file_name_bytes(), b"a.txt");
-        assert_eq!(owned.file_mut().open(1), status::OK);
+        assert_eq!(owned.as_file().file_name_bytes(), b"a.txt");
+        assert_eq!(owned.as_file_mut().open(1), Ok(()));
         let mut prefix = [0; 5];
-        assert_eq!(owned.file_mut().read_bytes(&mut prefix), (status::OK, Some(5)));
+        assert_eq!(owned.as_file_mut().read(&mut prefix), Ok(5));
         assert_eq!(&prefix, b"hello");
-        assert_eq!(owned.file_mut().close(), status::OK);
+        assert_eq!(owned.as_file_mut().close(), Ok(()));
         // A found memory file owns both its lowered name and its decompressed bytes.
-        let file = crate::fs::CppFile(found.cast());
-        assert_eq!(file.file_name_bytes(), b"a.txt");
-        let FsFileRef::Mem(member) = file.as_file() else { panic!("expected an archive member") };
+        assert_eq!(found.as_file().file_name_bytes(), b"a.txt");
+        let FsFileRef::Mem(member) = found.as_file() else { panic!("expected an archive member") };
         assert_eq!(member.state().contents(), b"hello hello hello hello hello");
-        crate::fs::path_obj::delete_found_file_handle(found as usize);
         crate::plat_core::test_remove_dir(&dir);
     }
 }

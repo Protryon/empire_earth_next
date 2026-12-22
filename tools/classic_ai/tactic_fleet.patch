@@ -1,0 +1,55 @@
+--- a/classic_lua/sea.lua
++++ b/classic_lua/sea.lua
+@@ -749,6 +749,52 @@
+             ai.move(ids, x, y, {forced = true, formation = true})
+         end
+     end
++    -- Use a real ship in the main pack as the rally point. A fleet's
++    -- centroid may be on land, or between two disconnected wings.
++    if view.epoch >= 2 and #ships >= 2 then
++        local anchor, count, best = nil, 0, nil
++        for _, ship in ipairs(ships) do
++            local n = 0
++            for _, other in ipairs(ships) do
++                if d2(ship.x, ship.y, other.x, other.y) <= 36 then n = n + 1 end
++            end
++            local dist = d2(ship.x, ship.y, cx, cy)
++            if n > count or (n == count and (dist < best or (dist == best and ship.id < anchor.id))) then
++                anchor, count, best = ship, n, dist
++            end
++        end
++        cx, cy = anchor.x, anchor.y
++        near = ai.seen{enemy = true, armed = true, near = {cx, cy, 10}}
++        foe = armed_strength(near)
++        local ready, late = {}, {}
++        for _, ship in ipairs(ships) do
++            local radius = math.max(6, (ship.range or 0) // 100 + 2)
++            local group = d2(ship.x, ship.y, cx, cy) <= radius * radius and ready or late
++            group[#group + 1] = ship.id
++        end
++        own = ai.strength(ready)
++        if foe * 2 > own * 3 then
++            -- The normal retreat below still commands every ship.
++            print(string.format("classic_lua trial.fleet retreat ready=%d late=%d", #ready, #late))
++        elseif #late > 0 then
++            if view.time >= (f.rejoin_at or 0) then
++                f.rejoin_at = view.time + 8000
++                ai.move(late, cx, cy, {forced = false, formation = true})
++                print(string.format("classic_lua trial.fleet join ready=%d late=%d", #ready, #late))
++            end
++            -- Let the core fight nearby threats. Pause distant hunts
++            -- briefly when most ships are still on the way.
++            f.split_at = f.split_at or view.time
++            if foe == 0 and #ready * 2 <= #ships and view.time - f.split_at < 12000 then
++                if f.mode ~= "regroup" then ai.move(ready, cx, cy, {forced = false, formation = true}) end
++                f.mode = "regroup"
++                return
++            end
++            ids = ready
++        else
++            f.split_at = nil
++        end
++    end
+     if foe * 2 > own * 3 then
+         -- (the place is avoided a while; at most 8 places kept)
+         if f.mode ~= "home" then

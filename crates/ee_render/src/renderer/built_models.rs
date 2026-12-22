@@ -14,11 +14,11 @@
 //! bounding radii reach the effects' saved state (EFST), so they must be the GE model's to the bit.
 
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox};
-use ee_sim::geom::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId, CollisionStore};
+use ee_sim::geom::collision::CollisionModelId;
 use ee_sim::world::unit::ModelVolumes;
 
 use crate::ge::model_geom;
-use crate::geval::vertarr::{float_to_long, rgb_make};
+use crate::geval::vertarr::{unit_to_byte, with_alpha, with_rgb};
 use crate::gfx::mesh::{
     EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COLOR, EE_GFX_MESH_COORD, EE_GFX_MESH_NORMAL, EE_GFX_MESH_OPACITY,
     EE_GFX_MESH_POINT,
@@ -31,6 +31,43 @@ use super::models::{MeshData, MeshHasher, MeshKey, MeshTable, ModelVertex};
 
 /// The typed id of a [`BuiltModel`] in [`BuiltModels`].
 pub type BuiltModelId = Id<BuiltModel>;
+
+/// A change of a built model's reference count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CountChange {
+    Reference,
+    Dereference,
+}
+
+/// Reference counts changed by threads that do not hold the renderer. An effect starts and ends inside a simulation
+/// tick, which holds the World: it must not wait there for the frame being drawn. The renderer applies the changes, in
+/// their order, before its next use of the built models. A change to a model that is gone does nothing.
+#[derive(Debug, Default)]
+pub struct BuiltCounts(parking_lot::Mutex<Vec<(BuiltModelId, CountChange)>>);
+
+impl BuiltCounts {
+    pub fn reference(&self, id: BuiltModelId) {
+        self.0.lock().push((id, CountChange::Reference));
+    }
+
+    pub fn dereference(&self, id: BuiltModelId) {
+        self.0.lock().push((id, CountChange::Dereference));
+    }
+
+    /// Applies the changes to `built`: the store entries of the models that went, to drop.
+    #[must_use]
+    pub(crate) fn apply(&self, built: &mut BuiltModels) -> Vec<ModelId> {
+        let changes = std::mem::take(&mut *self.0.lock());
+        let mut gone = Vec::new();
+        for (id, change) in changes {
+            match change {
+                CountChange::Reference => built.reference(id),
+                CountChange::Dereference => gone.extend(built.dereference(id)),
+            }
+        }
+        gone
+    }
+}
 
 /// What a model is made with: its triangles, its vertices and its sub-model slots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,20 +113,6 @@ struct BuiltMaterial {
     vertex_length: u32,
 }
 
-/// Each farm mesh owns one registration, including the independently replaced crop child.
-#[derive(Debug)]
-struct FarmCollision {
-    store: CollisionStore,
-    id: CollisionModelId,
-    revision: u64,
-}
-
-impl Drop for FarmCollision {
-    fn drop(&mut self) {
-        self.store.remove(self.id);
-    }
-}
-
 /// A model built in Rust (see the module's documentation).
 #[derive(Debug)]
 pub struct BuiltModel {
@@ -117,7 +140,6 @@ pub struct BuiltModel {
     revision: u64,
     /// a root's entry in the model store and the revision it was built at
     synced: Option<(ModelId, u64)>,
-    collision: Option<FarmCollision>,
     /// what the last kept scroll of each texture axis changed (u, v), put back by its restore
     kept: [Vec<f32>; 2],
 }
@@ -140,7 +162,6 @@ impl BuiltModel {
             draw: ModelDrawState::default(),
             revision: 0,
             synced: None,
-            collision: None,
             kept: [Vec::new(), Vec::new()],
         }
     }
@@ -296,16 +317,10 @@ impl BuiltModels {
                 out.uv = [v.coord.u, v.coord.v];
             }
             if colored && v.set & EE_GFX_MESH_COLOR != 0 {
-                let c = v.color;
-                let rgb = rgb_make(
-                    float_to_long(c.red * 255.0),
-                    float_to_long(c.green * 255.0),
-                    float_to_long(c.blue * 255.0),
-                );
-                out.color = (out.color & 0xff00_0000) | rgb;
+                out.color = with_rgb(out.color, [v.color.red, v.color.green, v.color.blue].map(unit_to_byte));
             }
             if colored && v.set & EE_GFX_MESH_OPACITY != 0 {
-                out.color = ((float_to_long(v.opacity * 255.0) as u32) << 24) | (out.color & 0x00ff_ffff);
+                out.color = with_alpha(out.color, unit_to_byte(v.opacity));
             }
         }
         for (t, out) in triangles.iter().zip(m.indices.as_chunks_mut::<3>().0) {
@@ -396,58 +411,11 @@ impl BuiltModels {
     pub fn bounding_volumes(&self, id: BuiltModelId) -> Option<ModelVolumes> {
         let m = self.models.get(id)?;
         Some(ModelVolumes {
-            collision_model: m.collision.as_ref().map_or(CollisionModelId::NULL, |c| c.id),
+            collision_model: CollisionModelId::NULL,
             center: m.center,
             radius: m.radius,
             bbox: m.bounds,
         })
-    }
-
-    /// The farm used to attach its generated model to the unit. Preserve both the
-    /// ground triangles and the current swaying crop geometry for the physical walk.
-    pub(crate) fn farm_volumes(&mut self, id: BuiltModelId, store: &CollisionStore) -> Option<ModelVolumes> {
-        self.sync_collision(id, store)?;
-        self.bounding_volumes(id)
-    }
-
-    fn sync_collision(&mut self, id: BuiltModelId, store: &CollisionStore) -> Option<CollisionModelId> {
-        let m = self.models.get(id)?;
-        if let Some(c) = &m.collision {
-            if c.revision == m.revision && c.store.shares_storage(store) && store.contains(c.id) {
-                return Some(c.id);
-            }
-        }
-        let subs = m.subs.clone();
-        let sub_models = subs.into_iter().flatten().filter_map(|sub| self.sync_collision(sub, store)).collect();
-        let m = self.models.get_mut(id)?;
-        let model = CollisionModel {
-            has_parent: m.parent.is_some(),
-            center: m.center,
-            lod_count: 1,
-            materials: vec![CollisionMaterial {
-                vertex_start: m.material.vertex_start,
-                lod_ranges: vec![(m.material.polygon_start, m.material.polygon_length)],
-            }],
-            lod_indices: vec![m.indices.clone()],
-            vertex_arrays: vec![m.points()],
-            frames: vec![CollisionFrame {
-                internal_transform: ee_base::math::types::GeTransformation::IDENTITY,
-                radius: m.radius,
-                bbox: m.bounds,
-                vertex_slot: Some(0),
-            }],
-            sub_models,
-        };
-        if let Some(c) = &mut m.collision {
-            if c.store.shares_storage(store) {
-                c.id = store.insert_or_replace(c.id, model);
-                c.revision = m.revision;
-                return Some(c.id);
-            }
-        }
-        let id = store.insert_or_replace(CollisionModelId::NULL, model);
-        m.collision = Some(FarmCollision { store: store.shared(), id, revision: m.revision });
-        Some(id)
     }
 
     /// Every vertex's texture coordinate `axis` moved by `delta`; with `keep`, the old values kept for

@@ -1,0 +1,20 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4198,7 +4198,7 @@
+     local siege, extra = Metal.escorts(view, memory, ids)
+     if siege == 0 then
+
+-        if not (false) then return end
++        if not (#ids >= 24 and tower.hp <= 2200) then return end
+     end
+     for _, id in ipairs(extra) do ids[#ids + 1] = id end
+     return best, {id = tower.id, x = tower.x, y = tower.y, type = tower.type, hp = tower.hp,
+@@ -4252,7 +4252,7 @@
+                 and d2(u.x, u.y, b.x, b.y) <= R.tower_radius(u) ^ 2 then support = support + 1 end
+     end
+     local good = near >= 8 and strength >= foe * 2 and support == 0 and
+-        (siege > 0 or (b.siege == 0 and near >= 18 and strength * 4 >= target.hp * target.attack))
++        (siege > 0 or (b.siege == 0 and near >= 18 and strength * 6 >= target.hp * target.attack))
+     if b.at and near >= 10 and support == 0 and strength >= foe and target.hp * 2 < b.start_hp then
+         good = true
+     end

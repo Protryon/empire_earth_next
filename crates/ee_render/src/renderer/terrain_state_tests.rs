@@ -1,15 +1,10 @@
 //! `terrain_state.rs`'s rules, each pinned (they were `ge/tmobj_tests.rs`'s, over the GE object and a mock host):
 //! the texture sets, the water state and animation, the frame's materials and the colours. The visible plan itself
-//! is `terrain_visible.rs`'s, pinned by `ge/golden_visible.rs`.
-
-use std::sync::Mutex;
+//! is `terrain_visible.rs`'s, pinned by `renderer/terrain_visible_golden.rs`.
 
 use super::*;
 use ee_base::math::types::{GeRectangle, GeTransformation, GeVector};
 use ee_sim::terrain::TerrainField;
-
-/// Held by the tests that move the shared water clock (`WATER_LAST_TIME`).
-static WATER_CLOCK: Mutex<()> = Mutex::new(());
 
 /// The texture of raw id `raw` (the tests' textures are ids of no table).
 fn tex(raw: u64) -> Option<AnimatedTextureId> {
@@ -83,10 +78,10 @@ fn a_new_state_has_the_default_water_and_its_registered_sets() {
 
 #[test]
 fn the_colour_table_colours_the_terrain_points() {
-    let (mut r, mut terrain) = render(2, 2);
+    let (r, mut terrain) = render(2, 2);
     let (x, y) = valid_points(&terrain, 6)[2];
     // the colour table: up to 256 entries, the rest white
-    r.set_color_table(&[[0.25f32, 0.5, 0.75]; 3]);
+    terrain.set_color_table(&[[0.25f32, 0.5, 0.75]; 3]);
     terrain.set_color_index(x, y, 2);
     assert_eq!(r.vertex_color(&terrain, x, y), [0.25, 0.5, 0.75]);
     terrain.set_color_index(x, y, 3);
@@ -158,18 +153,17 @@ fn a_frame_lists_its_materials_by_texture() {
 
 #[test]
 fn the_water_animation_steps_by_whole_periods() {
-    let _lock = WATER_CLOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut r, mut terrain) = render(2, 2);
     let id = r.register_texture_set(Some(texture_set(2, 1)));
     terrain.register_color_set(&[1]);
     r.set_global_water_state(&mut terrain, id, 0, 100, 1.0);
     r.water_materials = vec![0, 0];
-    WATER_LAST_TIME.store(1000, Ordering::Relaxed);
-    r.update_water_animation(1099);
+    let mut clock = WaterClock::At(1000);
+    r.update_water_animation(&mut clock, 1099);
     assert_eq!(r.water_animation_frame, 0, "not a whole period yet");
-    r.update_water_animation(1350);
+    r.update_water_animation(&mut clock, 1350);
     assert_eq!(r.water_animation_frame, 1, "three periods over two frames");
-    assert_eq!(WATER_LAST_TIME.load(Ordering::Relaxed), 1300);
+    assert_eq!(clock, WaterClock::At(1300));
     // each material shows frame (frame + i) % 2 of the set's row 1 (its slot: row 1 % height 1)
     assert_eq!(r.water_textures(), [tex(110), tex(100)]);
     assert_eq!(r.water_animation, [110, 100]);
@@ -177,20 +171,20 @@ fn the_water_animation_steps_by_whole_periods() {
 
 #[test]
 fn a_restarted_water_animation_runs_from_time_and_frame_zero() {
-    let _lock = WATER_CLOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (mut r, mut terrain) = render(2, 2);
     let id = r.register_texture_set(Some(texture_set(2, 1)));
     terrain.register_color_set(&[1]);
     r.set_global_water_state(&mut terrain, id, 0, 100, 1.0);
     r.water_materials = vec![0, 0];
     // a history: the shared clock at 1050 and this map's frame at 1
-    WATER_LAST_TIME.store(1050, Ordering::Relaxed);
+    let mut scene = crate::renderer::scene_state::SceneState::default();
+    scene.terrain_water = WaterClock::At(1050);
     r.water_animation_frame = 1;
-    TerrainRender::restart_water_animation();
-    r.update_water_animation(1350);
+    scene.restart_terrain_water();
+    r.update_water_animation(&mut scene.terrain_water, 1350);
     // 13 periods from 0 over two frames, whatever came before
     assert_eq!(r.water_animation_frame, 1);
-    assert_eq!(WATER_LAST_TIME.load(Ordering::Relaxed), 1300);
+    assert_eq!(scene.terrain_water, WaterClock::At(1300));
 }
 
 #[test]

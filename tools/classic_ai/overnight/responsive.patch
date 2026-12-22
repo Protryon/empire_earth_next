@@ -1,0 +1,41 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4032,4 +4032,38 @@
+         return
+     end
++    -- Defer only the current raid check. Re-evaluate the same work sites
++    -- on the next check, even if the town is still under general pressure.
++    if view.epoch >= 2 then
++        local threats = ai.seen{enemy=true, armed=true, category="soldier",
++                                near={view.town_x, view.town_y, 36}, limit=6}
++        if #threats > 0 then
++            local leaving = {}
++            for i = 1, math.min(o.max, #pool.units - o.keep) do leaving[pool.units[i]] = true end
++            for _, enemy in ipairs(threats) do
++                local u = ai.unit(enemy)
++                if u then
++                    local workers = ai.units{category="citizen", near={u.x, u.y, 10}, limit=3}
++                    for _, id in ipairs(workers) do
++                        local w = ai.unit(id)
++                        if w and not w.inside then
++                            local ready, foes = worksite_cover(w, leaving, a.recovering or {})
++                            if ready < foes then
++                                if not a.raid_wait then
++                                    a.raid_wait = view.time
++                                    print(string.format("classic_lua trial.wait worker=%d enemy=%d ready=%d foes=%d", id, enemy, ready, foes))
++                                end
++                                return
++                            end
++                            break
++                        end
++                    end
++                end
++            end
++        end
++        if a.raid_wait then
++            print(string.format("classic_lua trial.release ms=%d", view.time - a.raid_wait))
++            a.raid_wait = nil
++        end
++    end
+     local n = math.min(o.max, #pool.units - o.keep)
+     local ids = {}

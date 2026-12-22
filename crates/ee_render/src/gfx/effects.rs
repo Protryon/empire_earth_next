@@ -207,8 +207,8 @@ pub fn plane(standing: bool, mesh: &mut Mesh) {
         mesh.opacity(i, 1.0);
         mesh.coord(i, COORDS[i as usize].0, COORDS[i as usize].1);
     }
-    mesh.triangle(0, 0, 1, 2);
-    mesh.triangle(1, 2, 1, 3);
+    mesh.triangle(0, [0, 1, 2]);
+    mesh.triangle(1, [2, 1, 3]);
 }
 
 /// `plane` into fixed arrays.

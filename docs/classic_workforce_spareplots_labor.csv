@@ -1,0 +1,4 @@
+seed,seat,policy,from_ms,through_ms,since_ms,until_ms,orders,under_30,cancels,short_steps,short_orders,unpaid_trimmed,delete_steps,workers_deleted,room_above_50,targets,excess_wood,last_target,land_median,land_peak,land_last,limited,enough_land,full_reserve,above_target,reopened
+512,1,spareplots,0,,0,,144,108,0,1,1,68,0,0,0,145,39,117,103,129,107,0,77,39,36,0
+517,2,spareplots,0,,0,,186,59,1,2,3,28,0,0,0,145,73,81,92,137,80,0,113,69,65,0
+518,1,spareplots,0,,0,,185,77,1,6,7,9,0,0,0,145,43,129,110,177,124,0,59,44,44,0

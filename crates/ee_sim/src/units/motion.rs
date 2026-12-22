@@ -1,13 +1,10 @@
 //! The physics models' pure arithmetic of a unit's step (RUST_PLAN R5b.4 leaf 6, "the updated plan" 2), over the
-//! velocities in the unit store: `EEPhysicsModel::AfterStep`'s roll decay (0x556710) and `EEPhysicsModel::Move`'s
+//! unit's members: `EEPhysicsModel::AfterStep`'s roll decay (0x556710) and `EEPhysicsModel::Move`'s
 //! push scale, stop distance and clamp to the unit's speed (0x556213, up to the new point). The C++ keeps the tile
-//! tests (`EECanStandOn`), the location's write, the animation and the push's reset; the push velocities, the roll and
-//! the location are read from the unit's record (the members handed in for a unit with no record).
+//! tests (`EECanStandOn`), the location's write, the animation and the push's reset.
 //!
 //! Determinism (RUST_PLAN 2.1): the same `f32` operations in the C++'s order (no FMA: Rust never contracts), the
 //! `max` of `<windows.h>` (`a > b ? a : b`), no random draw.
-
-use crate::units::step::{record_of, Reads};
 
 /// `kPMMinimumStep`, `kPMStopDistance`, `kPMMoveDistance` (EEPhysicsModel.cpp 0x44238c, 0x442380, 0x442388).
 const PM_MINIMUM_STEP: f32 = 0.005;
@@ -97,29 +94,7 @@ pub fn push(
     out
 }
 
-/// The roll decay over the store (`member`: the C++ member's roll).
-pub fn step_roll<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    reads: &mut Reads,
-    id: u32,
-    object: u64,
-    member: f32,
-    tick_seconds: f32,
-) -> f32 {
-    let roll = match record_of(store, id, object) {
-        Some(r) => {
-            reads.mismatches += u32::from(r.roll != member.to_bits());
-            f32::from_bits(r.roll)
-        }
-        None => {
-            reads.unrecorded += 1;
-            member
-        }
-    };
-    roll_decay(roll, tick_seconds)
-}
-
-/// The members `step_push` reads from the record (the push velocities, the location's x and y).
+/// What `push` reads: the push velocities, the location's x and y, the period and the speeds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeUnitsPushIn {
     pub push_x: f32,
@@ -133,36 +108,15 @@ pub struct EeUnitsPushIn {
     pub tick_seconds: f32,
 }
 
-/// `Move`'s arithmetic over the store (`member`: the members, used for a unit with no record).
-pub fn step_push<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    reads: &mut Reads,
-    id: u32,
-    object: u64,
-    member: &EeUnitsPushIn,
-) -> EeUnitsPush {
-    let mut v = *member;
-    match record_of(store, id, object) {
-        Some(r) => {
-            let same = r.push_velocity_x == member.push_x.to_bits()
-                && r.push_velocity_y == member.push_y.to_bits()
-                && r.location[0] == member.loc_x.to_bits()
-                && r.location[1] == member.loc_y.to_bits();
-            reads.mismatches += u32::from(!same);
-            v.push_x = f32::from_bits(r.push_velocity_x);
-            v.push_y = f32::from_bits(r.push_velocity_y);
-            v.loc_x = f32::from_bits(r.location[0]);
-            v.loc_y = f32::from_bits(r.location[1]);
-        }
-        None => reads.unrecorded += 1,
+impl EeUnitsPushIn {
+    pub fn motion(&self) -> EeUnitsPush {
+        push(self.push_x, self.push_y, self.period, self.max_velocity, self.tick_seconds, self.loc_x, self.loc_y)
     }
-    push(v.push_x, v.push_y, v.period, v.max_velocity, v.tick_seconds, v.loc_x, v.loc_y)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::units::store::EeUnitRecord;
 
     #[test]
     fn the_roll_levels_toward_zero() {
@@ -207,38 +161,5 @@ mod tests {
         // a slow unit's speed is at least the minimum step per tick
         let p = push(1.0, 0.0, 1, 0.0, 0.125, 0.0, 0.0);
         assert_eq!(p.dx, 0.005f32 / 0.125);
-    }
-
-    #[test]
-    fn the_store_leaves_read_the_record() {
-        let mut world = crate::World::new();
-        let (mut s, _) = world.unit_store_parts();
-        s.insert(EeUnitRecord {
-            id: 2,
-            object: 0x20,
-            roll: 0.3f32.to_bits(),
-            push_velocity_x: 0.5f32.to_bits(),
-            push_velocity_y: (-0.25f32).to_bits(),
-            location: [10.5f32.to_bits(), 20.5f32.to_bits(), 0],
-            ..Default::default()
-        });
-        let mut reads = Reads::default();
-        assert_eq!(step_roll(&mut s, &mut reads, 2, 0x20, 0.3, 0.125), roll_decay(0.3, 0.125));
-        let m = EeUnitsPushIn {
-            push_x: 0.5,
-            push_y: -0.25,
-            loc_x: 10.5,
-            loc_y: 20.5,
-            period: 2,
-            max_velocity: 2.0,
-            tick_seconds: 0.125,
-        };
-        assert_eq!(step_push(&mut s, &mut reads, 2, 0x20, &m), push(0.5, -0.25, 2, 2.0, 0.125, 10.5, 20.5));
-        assert_eq!((reads.mismatches, reads.unrecorded), (0, 0));
-        let other = EeUnitsPushIn { push_x: 0.0, ..m };
-        assert_eq!(step_push(&mut s, &mut reads, 2, 0x20, &other).moving, 1);
-        assert_eq!(reads.mismatches, 1);
-        assert_eq!(step_push(&mut s, &mut reads, 9, 0x90, &other).moving, 1);
-        assert_eq!(reads.unrecorded, 1);
     }
 }

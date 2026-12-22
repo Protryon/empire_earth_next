@@ -1,27 +1,29 @@
 //! `SEMixer` whole in Rust: a loaded mixer plug-in (its `SPIM*` entry points) with the conductor that plays scores
-//! through it; the registry of mixers and the active mixer (`sActiveMixer`); `SEInitializeMixers` and `SEShutdown`'s
-//! mixers. The decisions are `mixers.rs`'s. Mixers are addressed by safe 1-based `usize` handles (0 = none).
+//! through it; the mixers' owner ([`Mixers`]: every mixer, their registry and the active mixer, `sActiveMixer`);
+//! `SEInitializeMixers` and `SEShutdown`'s mixers. The decisions are `mixers.rs`'s. A mixer is a [`MixerId`];
+//! handles are not reused, so a deleted mixer's handle names no mixer and its calls answer `None` or
+//! [`MixerError::Invalid`].
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::mixer::mixer::SourceFn;
-use crate::sound::conductorobj;
-use crate::sound::mixers::{self, EngineHost, Host, Mixer, Registry};
+use crate::sound::conductorobj::{self, ConductorId};
+use crate::sound::mixers::{self, EngineHost, Host, ModuleStep, Registry};
+pub use crate::sound::mixers::{MixerError, MixerId};
 use crate::sound::sys;
 
 /// A mixer's music source: interleaved stereo float frames added at the output rate.
-pub type EeSoundSource = Option<SourceFn>;
+pub type MusicSource = Option<SourceFn>;
 
 type F0 = Option<fn() -> i32>;
 type FU = Option<fn() -> u32>;
 type FChan = Option<fn(u32) -> i32>;
 type FSampleF = Option<fn(usize, f32) -> i32>;
-type FSource = Option<fn(EeSoundSource, usize)>;
+type FSource = Option<fn(MusicSource, usize)>;
 
 /// The plug-in's entry points (`SPIM*`), as safe Rust function pointers.
 #[derive(Clone, Copy, Default)]
-pub struct EeSoundSpim {
+pub struct Spim {
     pub activate_mixer: F0,
     pub create_channels: Option<fn(u32, usize) -> i32>,
     pub deactivate_mixer: F0,
@@ -38,7 +40,7 @@ pub struct EeSoundSpim {
     pub get_volume: Option<fn() -> f32>,
     pub initialize_mixer: Option<fn(usize)>,
     pub is_channel_busy_playing: FChan,
-    pub load_wave_data: Option<fn(usize, usize) -> i32>,
+    pub load_wave_data: Option<fn(&crate::sound::manager::FileSpec, usize) -> i32>,
     pub play_channel: FChan,
     pub process_message: Option<fn(u32, usize, usize) -> bool>,
     pub set_channel_sample: Option<fn(u32, usize) -> i32>,
@@ -57,7 +59,7 @@ pub struct EeSoundSpim {
     pub set_music_source: FSource,
 }
 
-/// The entry names, in `EeSoundSpim`'s order.
+/// The entry names, in `Spim`'s order.
 const NAMES: [&[u8]; 32] = [
     b"SPIMActivateMixer\0",
     b"SPIMCreateChannels\0",
@@ -98,65 +100,116 @@ pub fn entry_names() -> impl Iterator<Item = &'static [u8]> {
     NAMES.iter().map(|n| &n[..n.len() - 1])
 }
 
-/// A mixer: its conductor handle, its plug-in module and the module's entry points.
-pub struct EeSoundMixer {
-    pub(crate) conductor: usize,
-    module: usize,
-    pub(crate) spim: EeSoundSpim,
+/// A window message the mixer's plug-in may handle (`SPIMProcessMessage(message, wParam, lParam)`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct WindowMessage {
+    pub id: u32,
+    pub wparam: usize,
+    pub lparam: usize,
 }
 
 /// `SEMixerStart` (Sound Engine's `SEInitializeMixers`): the directory, the window and the module being walked.
 #[derive(Clone, Copy, Default)]
-pub struct EeSoundMixerStart {
+pub struct MixerStart {
     pub directory: usize,
     pub window: usize,
     pub module: usize,
 }
 
-static MIXERS: Mutex<Vec<Option<EeSoundMixer>>> = Mutex::new(Vec::new());
-/// `sActiveMixer` (1-based mixer handle, 0 = none).
-static ACTIVE: AtomicUsize = AtomicUsize::new(0);
-static REGISTRY: Mutex<Registry> = Mutex::new(Registry::new());
+/// A mixer: its conductor handle, its plug-in module and the module's entry points.
+struct Entry {
+    id: MixerId,
+    conductor: ConductorId,
+    module: usize,
+    spim: Spim,
+}
 
-fn mixers_tbl() -> std::sync::MutexGuard<'static, Vec<Option<EeSoundMixer>>> {
+/// The mixers' owner: every mixer made and not yet deleted, their registry (`SEMixer::sMixers`, creation order) and
+/// the active mixer (`SEMixer::sActiveMixer`).
+pub(crate) struct Mixers {
+    /// the last handle given out (handles are never reused)
+    last: usize,
+    entries: Vec<Entry>,
+    registry: Registry,
+    active: Option<MixerId>,
+}
+
+impl Mixers {
+    pub(crate) const fn new() -> Self {
+        Mixers { last: 0, entries: Vec::new(), registry: Registry::new(), active: None }
+    }
+
+    /// The constructor's part: a new handle with the conductor and module, registered; no entry points yet.
+    fn insert(&mut self, conductor: ConductorId, module: usize) -> MixerId {
+        self.last = self.last.checked_add(1).expect("ee_sound: mixer handles exhausted");
+        let id = MixerId::from_raw(self.last).expect("a handle past 0");
+        self.entries.push(Entry { id, conductor, module, spim: Spim::default() });
+        self.registry.register(id);
+        id
+    }
+
+    fn entry(&self, m: MixerId) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.id == m)
+    }
+
+    fn entry_mut(&mut self, m: MixerId) -> Option<&mut Entry> {
+        self.entries.iter_mut().find(|e| e.id == m)
+    }
+
+    /// Whether the handle names a mixer (made and not deleted).
+    fn contains(&self, m: MixerId) -> bool {
+        self.entry(m).is_some()
+    }
+
+    /// The mixer's entry points (none for no mixer or a deleted one).
+    fn spim(&self, m: Option<MixerId>) -> Spim {
+        m.and_then(|m| self.entry(m)).map_or_else(Spim::default, |e| e.spim)
+    }
+
+    /// The mixer's last part: its entry gone (and no longer active).
+    fn remove(&mut self, m: MixerId) {
+        self.registry.unregister(m);
+        self.entries.retain(|e| e.id != m);
+        if self.active == Some(m) {
+            self.active = None;
+        }
+    }
+}
+
+static MIXERS: Mutex<Mixers> = Mutex::new(Mixers::new());
+
+/// The mixers, locked only for a lookup or an update: never across a call into a plug-in or a conductor.
+fn mixers() -> MutexGuard<'static, Mixers> {
     MIXERS.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn registry() -> std::sync::MutexGuard<'static, Registry> {
-    REGISTRY.lock().unwrap_or_else(|e| e.into_inner())
+/// `SEMixer::sActiveMixer`.
+pub fn active() -> Option<MixerId> {
+    mixers().active
 }
 
-pub(crate) fn active() -> usize {
-    ACTIVE.load(Ordering::SeqCst)
+/// The active mixer's conductor.
+pub fn active_conductor() -> Option<ConductorId> {
+    active().and_then(MixerId::conductor)
 }
 
-pub(crate) fn spim(m: usize) -> EeSoundSpim {
-    mixers_tbl().get(m.wrapping_sub(1)).and_then(|o| o.as_ref()).map_or_else(EeSoundSpim::default, |o| o.spim)
+/// The mixer's entry points (all `None` for no mixer or a deleted one).
+pub(crate) fn spim(m: Option<MixerId>) -> Spim {
+    mixers().spim(m)
 }
 
 /// `mixer->DeleteWaveData(sample)` (the sample's destructor).
-pub(crate) fn delete_wave_data(m: usize, s: usize) {
+pub(crate) fn delete_wave_data(m: Option<MixerId>, s: usize) {
     spim(m).delete_wave_data.expect("SPIMDeleteWaveData")(s)
 }
 
 /// `new SEMixer(module, window)`: the conductor first (its lock), then the registry, the entry points, the
 /// plug-in's `SPIMInitializeMixer(window)` and the conductor's mixer.
-pub(crate) fn create(module: usize, window: usize) -> usize {
+pub(crate) fn create(module: usize, window: usize) -> MixerId {
     let conductor = conductorobj::create();
-    let m = {
-        let mut tbl = mixers_tbl();
-        let entry = EeSoundMixer { conductor, module, spim: EeSoundSpim::default() };
-        if let Some(i) = tbl.iter().position(Option::is_none) {
-            tbl[i] = Some(entry);
-            i + 1
-        } else {
-            tbl.push(Some(entry));
-            tbl.len()
-        }
-    };
-    registry().register(Mixer(m));
+    let m = mixers().insert(conductor, module);
     let loaded = sys::load_spim(module);
-    if let Some(Some(entry)) = mixers_tbl().get_mut(m - 1) {
+    if let Some(entry) = mixers().entry_mut(m) {
         entry.spim = loaded;
     }
     loaded.initialize_mixer.expect("SPIMInitializeMixer")(window);
@@ -165,150 +218,152 @@ pub(crate) fn create(module: usize, window: usize) -> usize {
 }
 
 /// `delete mixer`: the active one stops its music and deactivates, it leaves the registry, its module unloads;
-/// then the conductor goes (stopping first if it runs).
-pub(crate) fn delete(m: usize) {
-    mixers::on_destroy(&mut Objects, Mixer(m));
-    registry().unregister(Mixer(m));
-    let Some((module, conductor)) =
-        mixers_tbl().get(m.wrapping_sub(1)).and_then(|o| o.as_ref()).map(|o| (o.module, o.conductor))
-    else {
+/// then the conductor goes (stopping first if it runs), and last the mixer's entry points.
+pub(crate) fn delete(m: MixerId) {
+    mixers::on_destroy(&mut Objects, m);
+    let parts = {
+        let mut tbl = mixers();
+        tbl.registry.unregister(m);
+        tbl.entry(m).map(|e| (e.module, e.conductor))
+    };
+    let Some((module, conductor)) = parts else {
         return;
     };
     sys::module_unload(module);
+    // the conductor may still turn the mixer's music source off: the entry stays until it is gone
     conductorobj::destroy(conductor);
-    if let Some(slot) = mixers_tbl().get_mut(m.wrapping_sub(1)) {
-        *slot = None;
-    }
+    mixers().remove(m);
 }
 
 struct Objects;
 
 impl Host for Objects {
-    fn active(&self) -> Option<Mixer> {
-        let a = active();
-        (a != 0).then_some(Mixer(a))
+    fn active(&self) -> Option<MixerId> {
+        active()
     }
-    fn set_active(&mut self, m: Option<Mixer>) {
-        ACTIVE.store(m.map_or(0, |m| m.0), Ordering::SeqCst)
+    fn set_active(&mut self, m: Option<MixerId>) {
+        mixers().active = m;
     }
-    fn stop_music(&mut self, m: Mixer) -> i32 {
-        let c = ee_sound_mixer_conductor(m.0);
-        conductorobj::ee_sound_conductor_set_state(c, 0)
+    fn stop_music(&mut self, m: MixerId) -> bool {
+        m.conductor().is_some_and(|c| c.set_state(0).is_ok())
     }
-    fn activate(&mut self, m: Mixer) -> i32 {
-        spim(m.0).activate_mixer.expect("SPIMActivateMixer")()
+    fn activate(&mut self, m: MixerId) -> bool {
+        spim(Some(m)).activate_mixer.expect("SPIMActivateMixer")() == mixers::OK
     }
-    fn deactivate(&mut self, m: Mixer) -> i32 {
-        spim(m.0).deactivate_mixer.expect("SPIMDeactivateMixer")()
+    fn deactivate(&mut self, m: MixerId) -> bool {
+        spim(Some(m)).deactivate_mixer.expect("SPIMDeactivateMixer")() == mixers::OK
     }
 }
 
 /// The start's walk over the plug-in table.
-struct Start<'a>(Option<&'a mut EeSoundMixerStart>);
+struct Start<'a>(Option<&'a mut MixerStart>);
 
 impl EngineHost for Start<'_> {
-    fn first_module(&mut self) -> i32 {
-        sys::first_module(self.0.as_deref_mut().expect("EeSoundMixerStart"))
+    fn first_module(&mut self) -> ModuleStep {
+        ModuleStep::from_code(sys::first_module(self.0.as_deref_mut().expect("MixerStart")))
     }
-    fn next_module(&mut self) -> i32 {
-        sys::next_module(self.0.as_deref_mut().expect("EeSoundMixerStart"))
+    fn next_module(&mut self) -> ModuleStep {
+        ModuleStep::from_code(sys::next_module(self.0.as_deref_mut().expect("MixerStart")))
     }
-    fn create_mixer(&mut self) -> Mixer {
-        let s = self.0.as_deref().expect("EeSoundMixerStart");
-        Mixer(create(s.module, s.window))
+    fn create_mixer(&mut self) -> MixerId {
+        let s = self.0.as_deref().expect("MixerStart");
+        create(s.module, s.window)
     }
-    fn is_valid(&mut self, m: Mixer) -> bool {
-        let module = mixers_tbl().get(m.0.wrapping_sub(1)).and_then(|o| o.as_ref()).map_or(0, |o| o.module);
+    fn is_valid(&mut self, m: MixerId) -> bool {
+        let module = mixers().entry(m).map_or(0, |e| e.module);
         sys::module_is_valid(module)
     }
-    fn delete_mixer(&mut self, m: Mixer) {
-        delete(m.0)
+    fn delete_mixer(&mut self, m: MixerId) {
+        delete(m)
     }
     fn count(&mut self) -> u32 {
-        registry().count()
+        count()
     }
-    fn first(&mut self) -> Option<Mixer> {
-        registry().get(0).ok()
+    fn first(&mut self) -> Option<MixerId> {
+        get(0)
     }
 }
 
-/// `SEInitializeMixers`: a mixer for every valid sound plug-in; `kErrorNotFound` when none is left.
-pub fn ee_sound_mixers_initialize(start: &mut EeSoundMixerStart) -> i32 {
+/// `SEInitializeMixers`: a mixer for every valid sound plug-in; [`MixerError::NotFound`] when none is left.
+pub fn initialize_mixers(start: &mut MixerStart) -> Result<(), MixerError> {
     mixers::initialize_mixers(&mut Start(Some(start)))
 }
 
-/// `SEInitialize`: [`ee_sound_shutdown`] registered with the engine's shutdown list (ee_util), then the mixers.
-pub fn ee_sound_initialize(directory: usize, window: usize) -> i32 {
-    sys::ee_util_register_shutdown(ee_sound_shutdown);
-    let mut start = EeSoundMixerStart { directory, window, module: 0 };
-    ee_sound_mixers_initialize(&mut start)
+/// `SEInitialize`: [`shutdown`] registered with the engine's shutdown list (ee_util), then the mixers.
+pub fn initialize(directory: usize, window: usize) -> Result<(), MixerError> {
+    sys::ee_util_register_shutdown(shutdown);
+    let mut start = MixerStart { directory, window, module: 0 };
+    initialize_mixers(&mut start)
 }
 
 /// `SEShutdown` (a shutdown-list function): every mixer deleted.
-pub fn ee_sound_shutdown(_forced: bool) {
-    ee_sound_mixers_delete_all();
+pub fn shutdown(_forced: bool) {
+    delete_all();
 }
 
 /// `SEShutdown`'s mixers: the first one deleted until none is left.
-pub fn ee_sound_mixers_delete_all() {
+pub fn delete_all() {
     mixers::delete_mixers(&mut Start(None))
 }
 
-/// `SEMixer::GetActiveMixer`.
-pub fn ee_sound_mixer_active() -> usize {
-    active()
-}
-
 /// `SEMixer::GetCount`.
-pub fn ee_sound_mixer_count() -> u32 {
-    registry().count()
+pub fn count() -> u32 {
+    mixers().registry.count()
 }
 
-/// `SEMixer::GetMixer`: `kErrorBeyondEnd` past the last (`out` untouched).
-pub fn ee_sound_mixer_get(index: u32, out: &mut usize) -> i32 {
-    match registry().get(index) {
-        Ok(m) => {
-            *out = m.0;
-            mixers::OK
-        }
-        Err(e) => e,
+/// `SEMixer::GetMixer`: None past the last.
+pub fn get(index: u32) -> Option<MixerId> {
+    mixers().registry.get(index)
+}
+
+/// `SEMixer::UseMixer` (None: no mixer active). [`MixerError::Invalid`] for a handle that names no mixer (nothing
+/// changes), [`MixerError::Failed`] when the switch failed.
+pub fn use_mixer(m: Option<MixerId>) -> Result<(), MixerError> {
+    if m.is_some_and(|m| !mixers().contains(m)) {
+        return Err(MixerError::Invalid);
     }
+    mixers::use_mixer(&mut Objects, m)
 }
 
-/// `SEMixer::UseMixer` (0: none).
-pub fn ee_sound_mixer_use(m: usize) -> i32 {
-    mixers::use_mixer(&mut Objects, (m != 0).then_some(Mixer(m)))
-}
+/// The calls on one mixer: `None` (or [`MixerError::Invalid`]) when the handle names no mixer.
+impl MixerId {
+    /// `SEMixer::GetConductor` (the conductor's handle).
+    pub fn conductor(self) -> Option<ConductorId> {
+        mixers().entry(self).map(|e| e.conductor)
+    }
 
-/// `SEMixer::GetConductor`.
-pub fn ee_sound_mixer_conductor(m: usize) -> usize {
-    mixers_tbl().get(m.wrapping_sub(1)).and_then(|o| o.as_ref()).map_or(0, |o| o.conductor)
-}
+    fn entry_points(self) -> Option<Spim> {
+        mixers().entry(self).map(|e| e.spim)
+    }
 
-/// `GetCPUUsage`.
-pub fn ee_sound_mixer_cpu_usage(m: usize) -> f32 {
-    spim(m).get_cpu_usage.expect("SPIMGetCPUUsage")()
-}
+    /// `GetCPUUsage`.
+    pub fn cpu_usage(self) -> Option<f32> {
+        self.entry_points().map(|s| s.get_cpu_usage.expect("SPIMGetCPUUsage")())
+    }
 
-/// `GetDirectSoundInterface`.
-pub fn ee_sound_mixer_direct_sound(m: usize) -> usize {
-    spim(m).get_direct_sound_interface.expect("SPIMGetDirectSoundInterface")()
-}
+    /// `GetDirectSoundInterface`.
+    pub fn direct_sound(self) -> Option<usize> {
+        self.entry_points().map(|s| s.get_direct_sound_interface.expect("SPIMGetDirectSoundInterface")())
+    }
 
-/// `ProcessMessage`.
-pub fn ee_sound_mixer_process_message(m: usize, message: u32, p1: usize, p2: usize) -> bool {
-    spim(m).process_message.expect("SPIMProcessMessage")(message, p1, p2)
-}
+    /// `ProcessMessage`: whether the plug-in handled the message.
+    pub fn process_message(self, message: WindowMessage) -> Option<bool> {
+        self.entry_points()
+            .map(|s| s.process_message.expect("SPIMProcessMessage")(message.id, message.wparam, message.lparam))
+    }
 
-/// `GetOutputRate` (0 for a plug-in without it).
-pub fn ee_sound_mixer_output_rate(m: usize) -> u32 {
-    spim(m).get_output_rate.map_or(0, |f| f())
-}
+    /// `GetOutputRate` (None also for a plug-in without it).
+    pub fn output_rate(self) -> Option<u32> {
+        self.entry_points().and_then(|s| s.get_output_rate).map(|f| f())
+    }
 
-/// `SetMusicSource` (nothing for a plug-in without it).
-pub fn ee_sound_mixer_set_music_source(m: usize, source: EeSoundSource, context: usize) {
-    if let Some(f) = spim(m).set_music_source {
-        f(source, context)
+    /// `SetMusicSource` (nothing for a plug-in without it).
+    pub fn set_music_source(self, source: MusicSource, context: usize) -> Result<(), MixerError> {
+        let spim = self.entry_points().ok_or(MixerError::Invalid)?;
+        if let Some(f) = spim.set_music_source {
+            f(source, context)
+        }
+        Ok(())
     }
 }
 
@@ -318,7 +373,71 @@ mod tests {
 
     #[test]
     fn the_entry_table_is_one_pointer_per_name() {
-        assert_eq!(std::mem::size_of::<EeSoundSpim>(), NAMES.len() * std::mem::size_of::<usize>());
+        assert_eq!(std::mem::size_of::<Spim>(), NAMES.len() * std::mem::size_of::<usize>());
         assert!(NAMES.iter().all(|n| n.ends_with(b"\0") && n.starts_with(b"SPIM")));
+    }
+
+    fn rate() -> u32 {
+        44_100
+    }
+
+    fn cid(raw: usize) -> ConductorId {
+        ConductorId::from_raw(raw).unwrap()
+    }
+
+    #[test]
+    fn a_removed_mixer_is_gone_and_its_handle_is_not_reused() {
+        let mut t = Mixers::new();
+        let a = t.insert(cid(11), 1);
+        let b = t.insert(cid(12), 2);
+        t.entry_mut(a).unwrap().spim.get_output_rate = Some(rate);
+        t.active = Some(a);
+        assert!(t.contains(a) && t.contains(b));
+        assert!(t.spim(Some(a)).get_output_rate.is_some());
+        assert_eq!(t.registry.mixers, [a, b]);
+
+        t.remove(a);
+        assert!(!t.contains(a));
+        assert!(t.entry(a).is_none());
+        assert!(t.spim(Some(a)).get_output_rate.is_none());
+        assert_eq!(t.active, None);
+        assert_eq!(t.registry.mixers, [b]);
+        assert_eq!(t.entry(b).map(|e| e.conductor), Some(cid(12)));
+
+        let c = t.insert(cid(13), 3);
+        assert_ne!(c, a);
+        assert!(!t.contains(a));
+        assert_eq!(t.registry.get(0), Some(b));
+        assert_eq!(t.registry.get(1), Some(c));
+        assert_eq!(t.registry.get(2), None);
+
+        // removing again, or a mixer never made: nothing
+        t.remove(a);
+        t.remove(MixerId::from_raw(99).unwrap());
+        assert_eq!(t.registry.count(), 2);
+    }
+
+    #[test]
+    fn independent_owners_do_not_share_mixers() {
+        let mut one = Mixers::new();
+        let two = Mixers::new();
+        let m = one.insert(cid(1), 1);
+        assert!(one.contains(m));
+        assert!(!two.contains(m));
+        assert_eq!(two.registry.count(), 0);
+        assert!(two.spim(None).activate_mixer.is_none());
+    }
+
+    #[test]
+    fn an_invalid_handle_answers_none() {
+        // never made in this process: the global table cannot hold it
+        let m = MixerId::from_raw(usize::MAX).unwrap();
+        assert_eq!(m.conductor(), None);
+        assert_eq!(m.cpu_usage(), None);
+        assert_eq!(m.direct_sound(), None);
+        assert_eq!(m.process_message(WindowMessage::default()), None);
+        assert_eq!(m.output_rate(), None);
+        assert_eq!(m.set_music_source(None, 0), Err(MixerError::Invalid));
+        assert_eq!(use_mixer(Some(m)), Err(MixerError::Invalid));
     }
 }

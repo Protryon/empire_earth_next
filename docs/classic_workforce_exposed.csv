@@ -1,0 +1,7 @@
+seed,seat,policy,from_ms,through_ms,since_ms,field_responses,field_targets,withdrawals,selections,distinct,focused,considered,selected,repeated,redirected,turns,turned,identified,home,home_moving,home_withdrawing,home_militia,home_turned_before_contact,middle,middle_field_kills,stone_thrower,ballista,field_kills
+506,1,backupgrain,0,,6600000,0,0,82,1017,248,47,2966,839,221,302,45,43,160,28,23,24,23,3,57,0,0,0,0
+506,1,jobplan,0,,6600000,0,0,116,1437,238,69,2816,1015,348,389,29,28,169,44,27,27,26,3,97,14,0,1,29
+514,1,backupgrain,0,,6600000,0,0,3,25,22,1,37,22,1,0,0,0,2,0,0,0,0,0,0,0,0,0,0
+514,1,jobplan,0,,6600000,0,0,69,1313,145,31,1079,943,281,638,92,52,150,141,107,114,105,45,4,0,0,0,0
+518,1,backupgrain,0,,6600000,0,0,85,1233,232,48,3465,1007,449,315,31,31,86,18,17,17,17,1,34,0,0,0,0
+518,1,jobplan,0,,6600000,0,0,211,3073,291,91,3652,1497,1188,1239,179,114,266,213,202,202,201,67,42,0,0,0,0

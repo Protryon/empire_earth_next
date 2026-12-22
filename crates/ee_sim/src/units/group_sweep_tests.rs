@@ -6,8 +6,28 @@ fn unit(id: u32, unit_type: u64, tile: (i64, i64)) -> OwnUnit {
 
 fn collect(p: &PlayerFacts, w: &WorldFacts, on_map: impl Fn(i64, i64) -> bool) -> Vec<(SweepCase, Vec<u32>)> {
     let mut out = Vec::new();
-    player_cases(p, w, on_map, |c, u| out.push((*c, u.to_vec())));
+    player_cases(p, w, on_map, |c, u| {
+        out.push((*c, u.to_vec()));
+        Ok(())
+    })
+    .unwrap();
     out
+}
+
+#[test]
+fn the_first_mismatch_ends_the_sweep_without_issuing_more_commands() {
+    let mut issued = 0;
+    let result = player_cases(
+        &PlayerFacts::default(),
+        &WorldFacts { resource: None, map_size: 9 },
+        |_, _| true,
+        |_, _| {
+            issued += 1;
+            Err(Divergence::GroupCommand)
+        },
+    );
+    assert_eq!(result, Err(Divergence::GroupCommand));
+    assert_eq!(issued, 1);
 }
 
 #[test]
@@ -126,30 +146,35 @@ fn a_record_holds_its_bodys_fields() {
 }
 
 #[test]
-fn only_dry_town_probes_suppress_their_hull_records() {
+fn dry_order_probes_suppress_markers_and_town_hull_records() {
     use crate::astar::area_ops::GeometryCapture;
     use crate::units::host::GameHost;
 
-    let live = GameHost::live();
-    let sweep = GameHost::for_sweep();
+    let live = GameHost::orders(1);
+    let sweep = GameHost::for_sweep(2);
+    assert_eq!((live.owner, sweep.owner), (1, 2));
+    assert!(!sweep.markers);
+    assert!(live.markers);
     assert_eq!(sweep.town_capture, GeometryCapture::Suppressed);
     assert_eq!(live.town_capture, GeometryCapture::TopLevel);
 }
 
 #[test]
 fn patrol_uses_the_cases_selection_and_records_its_town_lookup() {
+    let sim_world = &mut crate::World::new();
     use crate::units::host::tests::MockHost;
 
     let case = SweepCase { body: SWEEP_PATROL, target: -1, ..SweepCase::default() };
-    let mut dry = DryHost::new(MockHost::default(), &[42]);
-    run_body(&case, HostRef(std::ptr::null_mut()), &mut dry);
+    let mut dry = DryHost::new(MockHost::default(), &[42], &());
+    run_body(&case, PlayerRef::default(), &mut dry, sim_world);
     // TOWN_POINT, unit, no point, EE_UNIT_ID_NONE
     assert_eq!(dry.finish(), (vec![18, 42, 0, u32::MAX], 0));
 }
 
 #[test]
 fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
-    let f = crate::world::view_tests::fixture();
+    let sim_world = &mut crate::World::new();
+    let f = crate::world::view_tests::fixture(sim_world);
     let sample = crate::world::game_hooks::with_world_mut(|world| {
         let tree = world.tech_mut().new_tree();
         let epoch = world.tech_mut().new_node(true);
@@ -168,6 +193,7 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
         world.tech_mut().data_mut(data).unwrap().fields.mKind = 4;
         sweep
     });
+    assert_eq!(sample.inputs.route_words(0), [0, crate::units::host::EE_UNIT_ID_NONE]);
     assert_eq!(sample.facts.resource.map(|r| r.0), Some(0x0100_0001));
     let row = &sample.players[0];
     assert_eq!(row.facts.build_techs, [0, NONE, NONE]);
@@ -176,15 +202,18 @@ fn detached_sweep_reads_the_owners_tech_records_and_emits_after_the_borrow() {
     assert!(row.facts.own[0].damaged);
     assert_eq!(row.tiles, [Some((1, 1)), Some((1, 1)), None]);
     let mut count = 0;
-    sample.visit(|player, index, case, units| {
-        if count == 0 {
-            assert_eq!(index, 1);
-            assert_eq!(player, f.player_addr as u64);
-            assert_eq!(case.body, SWEEP_ATTACK_GROUND);
-            assert_eq!(units, [0x0100_0002]);
-            crate::world::game_hooks::with_world(|w| assert!(w.player_by_handle(player).is_some()));
-        }
-        count += 1;
-    });
+    sample
+        .visit(|player, index, case, units| {
+            if count == 0 {
+                assert_eq!(index, 1);
+                assert_eq!(player, f.player_addr as u64);
+                assert_eq!(case.body, SWEEP_ATTACK_GROUND);
+                assert_eq!(units, [0x0100_0002]);
+                crate::world::game_hooks::with_world(|w| assert!(w.player_by_handle(player).is_some()));
+            }
+            count += 1;
+            Ok(())
+        })
+        .unwrap();
     assert!(count > 0);
 }

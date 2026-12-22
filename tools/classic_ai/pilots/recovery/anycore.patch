@@ -1,0 +1,12 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -345,6 +345,8 @@
+             end
+             citizens = pull
+-            if fallback and #pull >= LARGE_GROUP then hx, hy = away(pull, raiders, x, y, hx, hy, memory) end
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #pull))
++        end
++        if fallback and hx and #citizens > 0 and targeted_retreat(memory) then
++            hx, hy = away(citizens, raiders, x, y, hx, hy, memory)
+         end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,

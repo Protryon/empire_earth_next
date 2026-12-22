@@ -1,0 +1,15 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -669,6 +669,12 @@
+         local room, left = {}, gatherers
+         for _, r in ipairs(RES) do
+             room[r] = M.gather_capacity(view, memory, r)
++            -- Allow a second crew when the economy is short of wood.
++            -- Today's demand still competes with the other resources.
++            if r == "wood" and view.epoch >= 2 and view.epoch <= 13 and U().hire_for_jobs(memory)
++                    and view.stock.wood < memory.t.personality.low_stock then
++                room[r] = room[r] * 2
++            end
+             if r == "food" then room[r] = room[r] + vacancies end
+             local base = (r == "food" and nofood) and 0 or floor[r] // 2
+             local part = total > 0 and (1000 - floorsum) * weight[r] // total or 0

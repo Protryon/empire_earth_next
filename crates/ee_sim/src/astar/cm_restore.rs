@@ -1,7 +1,6 @@
 //! The continent manager's saved regions put back (AI Thread cluster round 7; was EEAIContinentSave.cpp's
 //! EERestoreContinentRegions and its TownOrHerd): the block read, the players' towns and herds given their saved
 //! serials and filed again, the serial counter; a damaged block rebuilds the regions as an older save's load does.
-#![cfg(not(test))]
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
 use std::collections::BTreeMap;
@@ -10,17 +9,16 @@ use crate::astar::cm::EeAStarCmRecord;
 use crate::astar::cm_io;
 use crate::world::{PlayerView, WorldView};
 
-fn world_map() -> u64 {
-    crate::astar::world_view::read_world(|world| world.map().map_or(0, |map| map.as_handle()))
-}
-
 fn debug(text: &str) {
     ee_base::error::debug_out_str(text);
 }
 
 /// Keep the legacy RTS player slots in save order, including during staged loads.
 fn players(world: &crate::World) -> Vec<(usize, PlayerView<'_>)> {
-    let Some(w) = WorldView::from_world(world) else { return Vec::new() };
+    let Some(w) = WorldView::from_world(world) else {
+        // Native staging installs player records before a header exists.
+        return world.players().map(|(id, p)| (id.index(), PlayerView::from_player(p))).collect();
+    };
     (0..w.num_players() as usize).filter_map(|p| Some((p, w.player(p)?))).collect()
 }
 
@@ -87,51 +85,77 @@ fn register_areas(world: &mut crate::World, r: &mut EeAStarCmRecord, info: &cm_i
     (unmatched, saved[0].len(), saved[1].len())
 }
 
+/// Leave the world borrow before writing diagnostics. The manager can also be
+/// rebuilt during recovery, so no manager reference survives across those calls.
+pub struct RestoredRegions {
+    info: cm_io::Loaded,
+    counts: (u32, usize, usize),
+    registered: usize,
+}
+
+impl RestoredRegions {
+    /// A native candidate cannot use live repair's fallback serials. Each
+    /// saved row must identify a distinct, installed player area.
+    pub fn all_player_areas_matched(&self) -> bool {
+        self.counts == (0, 0, 0) && self.registered == self.info.towns.len() + self.info.herds.len()
+    }
+}
+
 impl EeAStarCmRecord {
-    /// Decode a nonempty pending block. Release the simulation before any
-    /// diagnostics, region rebuilds, or callbacks into individual players.
-    pub fn restore_loaded(&mut self, block: &[u8]) -> bool {
-        if block.is_empty() {
-            return false;
-        }
-        let r = self;
-        let decoded = crate::world::game_hooks::with_world_mut(|world| {
-            let info = cm_io::read_regions(world, r, block)?;
-            let counts = register_areas(world, r, &info);
-            Some((info, counts))
-        });
-        let Some((info, (unmatched, towns_left, herds_left))) = decoded else {
-            debug("EEAIContinentSave: the saved regions could not be read: the load builds its own\n");
-            crate::astar::cm_inline::clear_world(world_map());
-            crate::astar::cm_inline::build_regions_world(world_map());
-            let slots: Vec<_> =
-                crate::astar::world_view::read_world(|world| players(world).into_iter().map(|(p, _)| p).collect());
-            for p in slots {
-                // Reacquire the player after registering herds, before registering towns.
-                for herds in [true, false] {
-                    let player = crate::astar::world_view::read_world(|world| {
-                        WorldView::from_world(world).and_then(|w| w.player(p)).map_or(0, |p| p.handle())
-                    });
-                    crate::units::player_rest::register(
-                        &mut crate::units::player_rest::game::Game,
-                        player,
-                        i64::from(herds),
-                    );
-                }
+    pub(super) fn next_area_serial(&mut self) -> u32 {
+        self.last_serial = self.last_serial.wrapping_add(1);
+        self.last_serial
+    }
+
+    /// Decode the pending region block into the same world that staged it.
+    pub fn restore_loaded_in(&mut self, world: &mut crate::World, block: &[u8]) -> Option<RestoredRegions> {
+        let info = cm_io::read_regions(world, self, block)?;
+        let before = self.tables().areas.len();
+        let counts = register_areas(world, self, &info);
+        Some(RestoredRegions { info, counts, registered: self.tables().areas.len() - before })
+    }
+
+    /// A damaged block rebuilds the regions first. The original player registration
+    /// visits each published slot, its herds backwards, then its towns backwards.
+    pub fn register_rebuilt_areas(&mut self, world: &mut crate::World) {
+        use crate::units::player_lists::PlayerList;
+
+        let Some(view) = WorldView::from_world(world) else { return };
+        let mut handles = Vec::new();
+        for player in view.published_players() {
+            for list in [PlayerList::Herds, PlayerList::Towns] {
+                handles.extend(player.list(list).iter().rev().copied().filter(|&handle| handle != 0));
             }
-            return false;
-        };
+        }
+        for handle in handles {
+            let serial = self.next_area_serial();
+            crate::astar::objects::restore_serial(world, handle, Some(serial)).expect("live town or herd");
+            self.tables_mut().add_area(serial, handle);
+        }
+    }
+
+    pub fn finish_region_restore(&mut self, restored: RestoredRegions) {
+        for message in self.apply_region_restore(restored) {
+            debug(&message);
+        }
+    }
+
+    pub(super) fn apply_region_restore(&mut self, restored: RestoredRegions) -> Vec<String> {
+        let mut diagnostics = Vec::new();
+        let RestoredRegions { info, counts: (unmatched, towns_left, herds_left), .. } = restored;
+        let r = self;
         if info.unknown_owners != 0 {
-            debug(&format!(
+            diagnostics.push(format!(
                 "EEAIContinentSave: {} serials named areas of no known owner in the saved game\n",
                 info.unknown_owners
             ));
         }
         if info.unfiled_sub_sectors != 0 {
-            debug(&format!("EEAIContinentSave: {} saved sub sectors are in no sector\n", info.unfiled_sub_sectors));
+            diagnostics
+                .push(format!("EEAIContinentSave: {} saved sub sectors are in no sector\n", info.unfiled_sub_sectors));
         }
         if unmatched != 0 || towns_left != 0 || herds_left != 0 {
-            debug(&format!(
+            diagnostics.push(format!(
             "EEAIContinentSave: {} herds and towns of the load are not the saved ones ({} saved towns, {} saved herds left)\n",
             unmatched,
             towns_left,
@@ -143,7 +167,7 @@ impl EeAStarCmRecord {
         let last = r.tables().areas.last().map(|a| a.serial);
         match last {
             Some(s) if s > info.last_serial => {
-                debug(&format!(
+                diagnostics.push(format!(
                     "EEAIContinentSave: an area of the load has serial {} past the saved {}: the counter stays\n",
                     s, info.last_serial
                 ));
@@ -151,6 +175,6 @@ impl EeAStarCmRecord {
             }
             _ => r.last_serial = info.last_serial,
         }
-        true
+        diagnostics
     }
 }

@@ -1,9 +1,7 @@
 //! Winit owns the process main thread. The engine coordinator retains its thread-local
 //! runtime and drains ordered input while physics and presentation run independently.
-#![allow(non_snake_case)]
-use crate::plat_ui::event::*;
+use crate::plat_ui::event::Event;
 use std::collections::VecDeque;
-use std::ffi::CString;
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 use winit::application::ApplicationHandler;
@@ -17,6 +15,12 @@ mod mouse;
 mod native;
 mod services;
 mod window;
+
+pub use mouse::{mouse_desktop_state, mouse_state, reset_cursor, set_mouse_relative, show_cursor};
+pub use services::{clipboard_text, open_url, set_app_name, set_clipboard_text};
+pub use window::{
+    primary_display_logical_size, primary_display_size, GameWindow, SurfaceWindow, WindowError, WindowOptions,
+};
 
 #[derive(Default)]
 struct State {
@@ -35,12 +39,6 @@ enum UserEvent {
 }
 
 static OWNER: Mutex<Option<(std::thread::ThreadId, EventLoopProxy<UserEvent>)>> = Mutex::new(None);
-static LAST_ERROR: std::sync::LazyLock<Mutex<CString>> = std::sync::LazyLock::new(Default::default);
-
-fn set_last_error(bytes: &[u8]) {
-    let text = bytes.split(|&b| b == 0).next().unwrap_or_default();
-    *LAST_ERROR.lock().unwrap() = CString::new(text).unwrap();
-}
 
 fn on_main<R: Send + 'static>(f: impl FnOnce(&ActiveEventLoop, &mut State) -> R + Send + 'static) -> Option<R> {
     let (owner, proxy) = OWNER.lock().unwrap().as_ref()?.clone();
@@ -62,13 +60,22 @@ pub fn dispatch_main<R: Send + 'static>(f: impl FnOnce() -> R + Send + 'static) 
     on_main(move |_, _| f())
 }
 
-// Only copy the value payload across threads. Resolve the opaque window token and
-// sample the game clock on the consuming thread, as with injected fixture input.
+// The window thread queues input in delivery order. The game thread drains it.
 #[derive(Default)]
-struct InputQueue(VecDeque<(u32, PlatEventData)>);
+struct InputQueue(VecDeque<Event>);
 impl InputQueue {
-    fn push(&mut self, event: PlatInputEvent) {
-        self.0.push_back((event.event_type, event.data));
+    /// A pointer move right after a waiting one replaces it, as Win32 keeps a single WM_MOUSEMOVE: the newest
+    /// position and keys, with the relative movements added up. Winit reports every move (a gaming mouse sends
+    /// a thousand a second on Windows), and the UI thread takes one window event per pass, so they would queue up.
+    fn push(&mut self, event: Event) {
+        if let Event::MouseMove { x, y, dx, dy, modifiers } = event {
+            if let Some(Event::MouseMove { dx: waiting_dx, dy: waiting_dy, .. }) = self.0.back() {
+                let (dx, dy) = (dx.saturating_add(*waiting_dx), dy.saturating_add(*waiting_dy));
+                *self.0.back_mut().expect("a waiting move") = Event::MouseMove { x, y, dx, dy, modifiers };
+                return;
+            }
+        }
+        self.0.push_back(event);
     }
     #[cfg(any(windows, test))]
     fn push_minimize_change(&mut self, previous: &mut bool, current: Option<bool>) {
@@ -77,18 +84,10 @@ impl InputQueue {
             return;
         }
         *previous = minimized;
-        let mut event = PlatInputEvent::zeroed();
-        event.event_type = if minimized { PLAT_EVENT_MINIMIZED } else { PLAT_EVENT_RESTORED };
-        self.push(event);
+        self.push(if minimized { Event::Minimized } else { Event::Restored });
     }
-    fn poll(&mut self) -> Option<PlatInputEvent> {
-        let (event_type, data) = self.0.pop_front()?;
-        Some(PlatInputEvent {
-            event_type,
-            data,
-            time: crate::plat_core::time::PlatTimeMilliseconds(),
-            window: window::token().cast(),
-        })
+    fn poll(&mut self) -> Option<Event> {
+        self.0.pop_front()
     }
 }
 static INPUT: Mutex<InputQueue> = Mutex::new(InputQueue(VecDeque::new()));
@@ -131,30 +130,33 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.window.as_ref().is_none_or(|w| w.id() != id) {
             return;
         }
-        let mut out = PlatInputEvent::zeroed();
-        out.event_type = match event {
+        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
+            if let Some(window) = &self.state.window {
+                window::moved(window);
+            }
+        }
+        let out = match event {
             WindowEvent::RedrawRequested => {
                 (self.redraw)();
                 return;
             }
-            WindowEvent::CloseRequested => PLAT_EVENT_CLOSE,
-            WindowEvent::Focused(true) => PLAT_EVENT_FOCUS_GAINED,
-            WindowEvent::Focused(false) => PLAT_EVENT_FOCUS_LOST,
+            WindowEvent::CloseRequested => Some(Event::Close),
+            WindowEvent::Focused(true) => Some(Event::FocusGained),
+            WindowEvent::Focused(false) => Some(Event::FocusLost),
             #[cfg(not(windows))]
-            WindowEvent::Occluded(true) => PLAT_EVENT_MINIMIZED,
+            WindowEvent::Occluded(true) => Some(Event::Minimized),
             #[cfg(not(windows))]
-            WindowEvent::Occluded(false) => PLAT_EVENT_RESTORED,
+            WindowEvent::Occluded(false) => Some(Event::Restored),
             WindowEvent::Resized(size) => {
                 window::resized(size);
-                out.data = PlatSizeData { width: size.width as i32, height: size.height as i32 }.into();
-                PLAT_EVENT_RESIZED
+                Some(Event::Resized { width: size.width, height: size.height })
             }
-            _ => PLAT_EVENT_NONE,
+            _ => None,
         };
         // Win32 delivers WM_SIZE as Resized, including minimize and restore.
         // Query IsIconic on the window thread before locking the input queue.
         #[cfg(windows)]
-        let minimized = if out.event_type == PLAT_EVENT_RESIZED {
+        let minimized = if matches!(out, Some(Event::Resized { .. })) {
             self.state.window.as_ref().and_then(|w| w.is_minimized())
         } else {
             None
@@ -162,7 +164,7 @@ impl ApplicationHandler<UserEvent> for App {
         let keys = self.state.keyboard.event(&event);
         let mouse = self.state.mouse.event(&event, self.state.keyboard.modifiers());
         let mut q = INPUT.lock().unwrap();
-        if out.event_type != PLAT_EVENT_NONE {
+        if let Some(out) = out {
             q.push(out)
         }
         #[cfg(windows)]
@@ -175,7 +177,7 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.window.is_none() {
             return;
         }
-        for e in self.state.mouse.device(&event, self.state.keyboard.modifiers()) {
+        if let Some(e) = self.state.mouse.device(&event, self.state.keyboard.modifiers()) {
             INPUT.lock().unwrap().push(e);
         }
     }
@@ -227,53 +229,40 @@ pub fn run(start: impl FnOnce() -> i32 + Send + 'static, redraw: fn()) -> i32 {
     app.code
 }
 
-/// Entry points used by the engine and renderer.
-pub mod exports {
-    pub use super::mouse::*;
-    pub use super::services::{clipboard_text, open_url, set_clipboard_text, PlatWindowSetAppName};
-    pub use super::window::*;
-    use super::*;
-    use crate::plat_core::message::PlatMessageSetHandler;
-    pub fn PlatWindowSystemStart() -> i32 {
-        PlatMessageSetHandler(Some(services::show_message));
-        1
-    }
-    pub fn PlatWindowSystemStop() {
-        PlatMessageSetHandler(None);
-        INPUT.lock().unwrap().0.clear();
-    }
-    pub fn PlatWindowLastError() -> CString {
-        LAST_ERROR.lock().unwrap().clone()
-    }
-    pub fn PlatWindowPollEvent(out: &mut PlatInputEvent) -> i32 {
-        if let Some(e) = INPUT.lock().unwrap().poll() {
-            *out = e;
-            1
-        } else {
-            0
+/// Installs the desktop message box. Call once before creating the window.
+pub fn start_window_system() {
+    crate::plat_core::message::set_message_handler(Some(services::show_message));
+}
+
+/// Removes the message box and drops pending input.
+pub fn stop_window_system() {
+    crate::plat_core::message::set_message_handler(None);
+    INPUT.lock().unwrap().0.clear();
+}
+
+/// The next queued input event, if any.
+pub fn poll_event() -> Option<Event> {
+    INPUT.lock().unwrap().poll()
+}
+
+/// Whether a lock key (a Win32 virtual key) is toggled on. False without a window loop.
+pub fn key_toggled(key: u32) -> bool {
+    on_main(move |_, s| s.keyboard.toggled(key)).unwrap_or_default()
+}
+
+/// Allows IME composition in the game window.
+pub fn start_text_input() {
+    on_main(|_, s| {
+        if let Some(w) = &s.window {
+            w.set_ime_allowed(true);
         }
-    }
-    pub fn PlatKeyIsToggled(key: u32) -> i32 {
-        on_main(move |_, s| i32::from(s.keyboard.toggled(key))).unwrap_or_default()
-    }
-    pub fn PlatTextInputStart(_: *mut PlatWindow, x: i32, y: i32, width: i32, height: i32) {
-        on_main(move |_, s| {
-            if let Some(w) = &s.window {
-                w.set_ime_allowed(true);
-                if width > 0 && height > 0 {
-                    w.set_ime_cursor_area(
-                        winit::dpi::PhysicalPosition::new(x, y),
-                        winit::dpi::PhysicalSize::new(width as u32, height as u32),
-                    );
-                }
-            }
-        });
-    }
+    });
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::plat_ui::event::{Modifiers, MouseButton, MouseButtonEvent};
 
     #[test]
     fn input_order_survives_ime_fragments_focus_and_close() {
@@ -283,46 +272,68 @@ mod tests {
         for event in keyboard.event(&commit) {
             queue.push(event);
         }
-        for tag in [PLAT_EVENT_FOCUS_LOST, PLAT_EVENT_CLOSE] {
-            let mut event = PlatInputEvent::zeroed();
-            event.event_type = tag;
+        for event in [Event::FocusLost, Event::Close] {
             queue.push(event);
         }
-        for expected in [PLAT_EVENT_TEXT, PLAT_EVENT_TEXT, PLAT_EVENT_FOCUS_LOST, PLAT_EVENT_CLOSE] {
-            assert_eq!(queue.poll().unwrap().event_type, expected);
+        for expected in [Event::Text("界".repeat(22)), Event::FocusLost, Event::Close] {
+            assert_eq!(queue.poll().unwrap(), expected);
         }
         assert!(queue.poll().is_none());
     }
 
     #[test]
     fn windows_resize_preserves_size_events_and_emits_each_minimize_and_restore_once() {
+        const RESIZED: Event = Event::Resized { width: 640, height: 480 };
         let mut queue = InputQueue::default();
         let mut minimized = false;
         for state in [Some(false), Some(true), Some(true), None, Some(false), Some(false)] {
-            let mut resize = PlatInputEvent::zeroed();
-            resize.event_type = PLAT_EVENT_RESIZED;
-            queue.push(resize);
+            queue.push(RESIZED);
             queue.push_minimize_change(&mut minimized, state);
         }
-        for tag in [
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_MINIMIZED,
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_RESIZED,
-            PLAT_EVENT_RESTORED,
-            PLAT_EVENT_RESIZED,
-        ] {
-            assert_eq!(queue.poll().unwrap().event_type, tag);
+        for expected in [RESIZED, RESIZED, Event::Minimized, RESIZED, RESIZED, RESIZED, Event::Restored, RESIZED] {
+            assert_eq!(queue.poll().unwrap(), expected);
         }
         assert!(queue.poll().is_none());
         assert!(!minimized);
     }
 
+    fn moved(x: i32, (dx, dy): (i32, i32)) -> Event {
+        Event::MouseMove { x, y: 0, dx, dy, modifiers: Modifiers::default() }
+    }
+
+    #[test]
+    fn waiting_pointer_moves_merge_into_the_newest_with_their_deltas_added() {
+        let mut queue = InputQueue::default();
+        queue.push(moved(10, (1, 0)));
+        queue.push(moved(12, (2, -1)));
+        queue.push(moved(15, (3, 0)));
+        assert_eq!(queue.poll().unwrap(), moved(15, (6, -1)));
+        assert!(queue.poll().is_none());
+    }
+
+    #[test]
+    fn pointer_moves_do_not_merge_across_other_input() {
+        let mut queue = InputQueue::default();
+        let down = Event::MouseDown(MouseButtonEvent {
+            x: 1,
+            y: 0,
+            button: MouseButton::Left,
+            clicks: 1,
+            modifiers: Modifiers::default(),
+        });
+        queue.push(moved(1, (1, 1)));
+        queue.push(down.clone());
+        queue.push(moved(2, (1, 1)));
+        queue.push(moved(4, (2, 0)));
+        for expected in [moved(1, (1, 1)), down, moved(4, (3, 1))] {
+            assert_eq!(queue.poll().unwrap(), expected);
+        }
+        assert!(queue.poll().is_none());
+    }
+
     #[test]
     fn headless_dispatch_has_no_window_owner() {
         assert_eq!(dispatch_main(|| 42), None);
-        assert_eq!(exports::PlatKeyIsToggled(0), 0);
+        assert!(!key_toggled(0));
     }
 }

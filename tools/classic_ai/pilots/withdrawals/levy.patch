@@ -1,0 +1,81 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -593,6 +593,70 @@
+         end
+     end
+     return n
++end
++
++-- A fresh hit on the town while saving for an age. Use an idle
++-- military building after the normal production pass. Do not tie
++-- the choice of defender to the attack groups' outstanding orders.
++local function relief(view, memory, room)
++    local um = memory.um
++    if view.epoch < 2 or memory.t.deathmatch or not um.enabled or view.army_count >= 4 or room < 3
++        or view.threat_strength <= view.army_strength or view.time < (um.relief_after or 0) then return end
++    local fled = memory.militia and memory.militia.home_evacuation
++    if not fled or view.time - fled > 30000 or M.workers(view, memory) < RECOVERY then return end
++    local share, need = M.reserve_share(view, memory)
++    if share ~= 1000 or not need then return end
++    local eta = 0
++    for _, r in ipairs(RES) do
++        local gap = (need[r] or 0) - view.stock[r]
++        if gap > 0 then
++            local rate = view.income[r] or 0
++            if rate <= 0 then return end
++            eta = math.max(eta, gap / rate)
++        end
++    end
++    if eta <= 0 or M.military_in_production_now(view) + view.army_count >= 4 then return end
++    local food = 2 * (M.cost(C.citizen).food or 0)
++    local function free(cost)
++        if view.stock.food < food + (cost.food or 0) then return false end
++        for _, r in ipairs(RES) do
++            local left = view.stock[r] - (cost[r] or 0)
++            if left < 0 then return false end
++            local gap = (need[r] or 0) - left
++            if gap > 0 then
++                local rate = view.income[r] or 0
++                if rate <= 0 or gap / rate > eta + 0 then return false end
++            end
++        end
++        return true
++    end
++    local best, score, producer
++    for _, c in ipairs(view.costs or {}) do
++        if c.military and not c.building then
++            local k, t = ai.class(c.type), M.class_tech(view, c.type)
++            if k and k.domain == "land" and k.category == "soldier" and (k.speed or 0) > 0
++                    and (k.attack or 0) > 0 and k.ai_kind ~= 0x14 and k.ai_kind ~= 0x10 and not k.converts
++                    and not k.medic and t and t.producible and not t.obsolete and free(M.cost(c.type)) then
++                local priority = k.attack * k.speed
++                if not best or priority > score then
++                    for _, b in ipairs(M.producers(view, c.type, true)) do
++                        local live = ai.unit(b.id)
++                        if live and live.queue == 0 and live.producing == nil then
++                            local tech = ai.techs{id=t.id}[1]
++                            if tech and tech.affordable then best, score, producer = c.type, priority, b.id end
++                            break
++                        end
++                    end
++                end
++            end
++        end
++    end
++    if not best then return end
++    local code, _, n = ai.train(producer, best, 1)
++    if code == "ok" and (n or 0) == 1 then
++        um.relief_after = view.time + 10000
++        print(string.format("classic_lua relief.train unit=%s army=%d threat=%d", best, view.army_count, view.threat_strength))
++    end
+ end
+
+ -- Update: citizens requested while below the target (production enabled, none requested or being made), then the
+@@ -684,6 +748,7 @@
+             end
+         end
+     end
++    relief(view, memory, room)
+ end
+
+ return M

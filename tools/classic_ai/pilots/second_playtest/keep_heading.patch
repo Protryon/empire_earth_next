@@ -1,0 +1,33 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -100,4 +100,16 @@
+     for _, id in ipairs(ids) do mi.fight[id] = math.max(mi.fight[id] or 0, time + 12000) end
+     print(string.format("classic_lua militia.screen sent=%d at=%d,%d raiders=%d", n, x, y, #raiders))
++end
++
++-- Consecutive hits around town can alternate the farthest refuge.
++-- Don't turn a moving worker back across the fight on the next order.
++local function keep_heading(memory, c, victim, hx, hy, time)
++    if c.id == victim.id or c.action ~= "move" or not c.tx or not c.ty or c.tx < 0 or c.ty < 0 then
++        return false
++    end
++    local retreat = memory.militia.retreat
++    if not retreat or not retreat[c.id] or time - retreat[c.id] >= HOLD_MS then return false end
++    local dot = (c.tx - c.x) * (hx - c.x) + (c.ty - c.y) * (hy - c.y)
++    return dot < 0 and not near(victim, c.tx, c.ty, MILITIA_RANGE) and not R.danger_at(memory, c.tx, c.ty)
+ end
+
+@@ -271,4 +283,13 @@
+                 hx = nil
+             end
++        end
++        if hx and army_only and not remote and mi.retreat then
++            local run = {}
++            for _, c in ipairs(citizens) do
++                if not keep_heading(memory, c, victim, hx, hy, time) then
++                    run[#run + 1] = c
++                end
++            end
++            citizens = run
+         end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,

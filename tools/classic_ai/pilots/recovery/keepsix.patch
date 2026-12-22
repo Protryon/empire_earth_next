@@ -1,0 +1,13 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2532,8 +2532,8 @@
+                 end
+                 if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
+                     local near, cover = cover_at_home(view, memory, g, "depart")
+-                    if near and #near > 0 and cover < 4 and #g.units > 6 then
+-                        local n = math.min(#near, #g.units - 6, 4 - cover)
++                    if near and #near > 0 and cover < 6 and #g.units > 6 then
++                        local n = math.min(#near, #g.units - 6, 6 - cover)
+                         local ids = {}
+                         for i = 1, n do ids[i] = near[i] end
+                         local watch = G.create(mem, {task = "defend", role = "watch", units = ids,

@@ -1,9 +1,8 @@
-//! TEST ONLY: the capture's map, mini map and cheat list records whose data the C++ hands over whole (were
-//! EEAppCaptureWorld.cpp's `EEAppCaptureChecksumImpl`, `EEAppCaptureMiniMapPixelsImpl`,
+//! TEST ONLY: the capture's mini map and cheat list records whose data the C++ hands over whole (were
+//! EEAppCaptureWorld.cpp's `EEAppCaptureMiniMapPixelsImpl`,
 //! `EEAppCaptureMiniMapSnapshotImpl` and `EEAppCaptureCheatListImpl`; tools/sim_capture.py app profile). The game's
 //! units call these directly: they are no C++ unit, so the TEST ONLY code adds no edge to the C++ graph.
 //!
-//! - MAPK: the map checksum's cursor before, its result, the cursor after.
 //! - MMPX: a redrawn rectangle of the mini map's pixels, row by row.
 //! - MMSN: every mini map cell's count and pixel, and the dots of a cell that has any.
 //! - CHLS: a cheat line's bytes.
@@ -13,16 +12,6 @@ use ee_sim::app::capture;
 
 use crate::app::map_capture::{tag, Payload};
 use crate::app::minimap::{EeAppMiniMap, EeAppMiniMapDot, EeAppMiniMapUnitDot};
-
-/// MAPK: `EEMap::GetChecksum`'s cursor before, its result and the cursor after.
-pub fn ee_app_capture_map_checksum(before: u32, result: i32, after: u32) {
-    if !capture::ee_app_capture_active() {
-        return;
-    }
-    let mut r = Payload::default();
-    r.u32(before as u32).i32(result as i32).u32(after as u32);
-    capture::commit(tag(b"MAPK"), &r.0);
-}
 
 fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitch: usize) -> Payload {
     let mut r = Payload::default();
@@ -39,9 +28,14 @@ fn pixel_record(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitc
 }
 
 /// MMPX: the rectangle and its pixels, rows bottom to top, excluding padding.
-pub fn ee_app_capture_minimap_pixels(left: i32, right: i32, bottom: i32, top: i32, bits: &[u16], pitch: usize) {
-    if capture::ee_app_capture_active() {
-        capture::commit(tag(b"MMPX"), &pixel_record(left, right, bottom, top, bits, pitch).0);
+pub fn ee_app_capture_minimap_pixels(
+    recording: &capture::Recording,
+    [left, right, bottom, top]: [i32; 4],
+    bits: &[u16],
+    pitch: usize,
+) {
+    if recording.active() {
+        recording.commit(tag(b"MMPX"), &pixel_record(left, right, bottom, top, bits, pitch).0);
     }
 }
 
@@ -71,23 +65,23 @@ fn snapshot_cell(
 fn snapshot_record(map: &EeAppMiniMap) -> Payload {
     let mut r = Payload::default();
     for idx in 0..0x1000 {
-        let pixel = map.cell_pixels[idx];
+        let pixel = map.pixels.cells[idx];
         snapshot_cell(&mut r, idx as u32, map.counts[idx], pixel, &map.dots[idx], &map.units[idx]);
     }
     r
 }
 
 /// MMSN: the 4096 cells in the same column order as the minimap cells.
-pub fn ee_app_capture_minimap_snapshot(map: &EeAppMiniMap) {
-    if capture::ee_app_capture_active() {
-        capture::commit(tag(b"MMSN"), &snapshot_record(map).0);
+pub fn ee_app_capture_minimap_snapshot(recording: &capture::Recording, map: &EeAppMiniMap) {
+    if recording.active() {
+        recording.commit(tag(b"MMSN"), &snapshot_record(map).0);
     }
 }
 
 /// CHLS: one cheat list line, without its terminator.
-pub fn ee_app_capture_cheat_list(line: &std::ffi::CStr) {
-    if capture::ee_app_capture_active() {
-        capture::commit(tag(b"CHLS"), line.to_bytes());
+pub fn ee_app_capture_cheat_list(recording: &capture::Recording, line: &std::ffi::CStr) {
+    if recording.active() {
+        recording.commit(tag(b"CHLS"), line.to_bytes());
     }
 }
 
@@ -120,8 +114,9 @@ mod tests {
     fn snapshot_cells_follow_column_order_and_preserve_unexplored_fog() {
         let mut map = EeAppMiniMap::default();
         map.counts[1] = 3;
-        map.cell_pixels[1] = 0x1234;
-        map.cell_pixels[64] = 0x5678;
+        let cells = std::sync::Arc::make_mut(&mut map.pixels.cells);
+        cells[1] = 0x1234;
+        cells[64] = 0x5678;
         let r = snapshot_record(&map);
         assert_eq!(r.0.len(), 4096 * 4);
         assert_eq!(&r.0[4..8], &[3, 0, 0x34, 0x12]);
@@ -131,8 +126,8 @@ mod tests {
 
     #[test]
     fn nothing_without_a_capture() {
-        ee_app_capture_map_checksum(1, 2, 3);
-        ee_app_capture_minimap_pixels(0, 4, 0, 4, &[], 4);
-        ee_app_capture_cheat_list(c"");
+        let recording = capture::Recording::default();
+        ee_app_capture_minimap_pixels(&recording, [0, 4, 0, 4], &[], 4);
+        ee_app_capture_cheat_list(&recording, c"");
     }
 }

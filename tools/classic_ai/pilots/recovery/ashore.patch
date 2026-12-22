@@ -1,0 +1,11 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -337,6 +337,7 @@
+         -- worker against each raider within the script instruction budget.
+         local nearby = #citizens
+-        local targeted = hx ~= nil and (nearby >= LARGE_GROUP or (nearby >= 6 and nearby * 1 >= #raiders)) and nearby * #raiders <= MAX_RANGE_CHECKS
++        local targeted = hx ~= nil and nearby * #raiders <= MAX_RANGE_CHECKS
+             and targeted_retreat(memory)
++            and (nearby >= LARGE_GROUP or (nearby >= 6 and #raiders <= nearby and #ai.seen{enemy=true, armed=true, category="ship", near={x,y,18}, limit=1} == 0))
+         if targeted then
+             local pull = {}

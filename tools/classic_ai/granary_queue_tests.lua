@@ -1,0 +1,126 @@
+-- Run from the repository root. An optional path selects another build.lua.
+-- Exercise the real build queue, Granary search and per-step site limit.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
+local root = "data/ai/classic_lua/"
+local T = dofile(root .. "tune.lua")
+package.loaded["classic_lua.tune"] = T
+local R = dofile(root .. "resource.lua")
+package.loaded["classic_lua.resource"] = R
+local U, C = {}, T.C
+package.loaded["classic_lua.units"] = U
+local B = dofile(arg[1] or (root .. "build.lua"))
+local view, memory, earlier, order, sites, started, room, affordable
+ai = {keys=function() return {} end, units=function() return {} end}
+
+function U.class_tech(_, kind)
+    local epoch = kind == C.granary and 2 or kind == C.space_dock and 14 or 0
+    return {producible=true, epoch=epoch}
+end
+function U.cost() return {wood=100} end
+U.ledger_cost = U.cost
+function U.can_afford(_, _, _, _, kind) return kind ~= C.granary or affordable end
+function U.has_unfinished() return false end
+function B.available_citizens_now() return {{id=23}} end
+function B.find_builder() return B.available_citizens()[1] end
+function ai.find_site(kind, x, y, opts)
+    sites[#sites+1] = kind
+    assert(#sites <= 16)
+    if kind == C.granary then
+        assert(opts.farms and opts.safe)
+        if room == "full" and opts.margin then return 55, 28, 8 end
+        if not opts.margin and room then return 61, 26, 4 end
+    elseif kind == C.space_dock then
+        return 30, 10
+    end
+end
+function ai.build(ids, kind, x, y)
+    assert(ids[1] == 23 and not started)
+    if kind == C.granary then
+        if room == "full" then assert(x == 55 and y == 28)
+        else assert(x == 61 and y == 26) end
+    end
+    started = kind
+    return "ok"
+end
+
+local search = B.find_site
+function B.find_site(v, m, kind)
+    order[#order+1] = kind
+    if kind ~= C.barracks then return search(v, m, kind) end
+    -- Represent an earlier request searching several centers without a match.
+    for i = 1, earlier do R.find_site(kind, 0, 0, {}) end
+end
+local function start(n)
+    view = {time=4987331, town_x=52, town_y=24, epoch=3, era=ERA.bronze}
+    memory = {t={epoch_count=ERA.space + 1, personality={claim_range=true}}}
+    earlier, room, affordable = n, true, true
+    B.queue(view, memory, C.barracks)
+    B.queue(view, memory, C.granary)
+end
+local function step()
+    R.begin_step(view)
+    order, sites, started = {}, {}, nil
+    B.update(view, memory)
+    view.time = view.time + 3078
+    return R.state(memory).needs.wood
+end
+
+for _, slots in ipairs({14, 16, 17}) do
+    start(slots)
+    assert(step() == 200 and #sites == 16 and R.site_budget_spent())
+    assert(not started and memory.rm.claim_steps == 0)
+    assert(step() == 100 and started == C.granary, "interrupted Granary never gets its last search")
+    assert(#sites == 3 and #memory.bm.q[3] == 0 and #memory.bm.q[1] == 1)
+    assert(step() == 100 and order[1] == C.barracks)
+end
+
+-- A retry still prefers a newly available full ring.
+start(16)
+step()
+room = "full"
+assert(step() == 100 and started == C.granary and #sites == 1)
+
+-- A request with enough searches starts in normal order on the same step.
+start(13)
+assert(step() == 100 and #sites == 16 and not R.site_budget_spent())
+assert(order[1] == C.barracks and started == C.granary)
+
+-- A complete search that fails to find a site should expand the claim
+-- and return to normal priority. Each request runs at most once per step.
+start(14)
+step()
+room, earlier = false, 0
+assert(step() == 200 and not started)
+assert(#order == 2 and order[1] == C.granary and order[2] == C.barracks)
+assert(memory.rm.claim_steps == 1)
+room = true
+assert(step() == 100 and order[1] == C.barracks and started == C.granary)
+
+-- Priority never waives cost or forces a removed queue entry to reappear.
+start(16)
+step()
+affordable = false
+assert(step() == 200 and #order == 1 and order[1] == C.barracks)
+start(16)
+step()
+memory.bm.q[3] = {}
+step()
+assert(#order == 1 and order[1] == C.barracks)
+
+-- One failed retry still leaves three of the four normal attempts.
+start(16)
+step()
+room, earlier = false, 0
+for i = 1, 4 do B.queue(view, memory, C.barracks, true) end
+assert(step() == 600 and #order == 4 and order[1] == C.granary)
+assert(#memory.bm.q[1] == 5 and #memory.bm.q[3] == 1)
+
+-- The space opening still has the first turn, then the pending Granary.
+start(16)
+step()
+view.epoch, view.era, memory.t.space, memory.t.deathmatch = 14, ERA.space, true, true
+B.queue(view, memory, C.space_dock)
+assert(step() == 200 and started == C.space_dock)
+assert(step() == 100 and started == C.granary)
+print("Classic Granary queue checks passed")

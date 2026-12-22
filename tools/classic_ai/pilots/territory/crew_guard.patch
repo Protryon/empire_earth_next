@@ -1,0 +1,75 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -117,6 +117,7 @@
+     end
+     R.add_costs(memory, U().ledger_cost(class), 1)
+     print(string.format("classic_lua build.queue %s e=%d", class, t.epoch))
++    return item
+ end
+
+ -- DropObsoleteRequests
+@@ -459,6 +460,42 @@
+
+ -- FindTowerSite: an island map's coasts first; then the centres with a drop site, the active ones nearest the town
+ -- first; then the gates; then the choke points by the towns
++-- Keep the resource that prompted this tower in the request. The
++-- crew can have left or the front can have moved by the time we build.
++local function crew_tower_site(view, memory, class, request)
++    if not request or view.epoch < 2 or memory.t.deathmatch then return nil end
++    local tx,ty=R.town(view)
++    local u = R.unit(request)
++    if not tx or not u or R.gatherers(request)==0 or not R.in_claim(view,memory,u.x,u.y)
++        or R.danger_at(memory,u.x,u.y) or not ai.reach(tx,ty,u.x,u.y) then return nil end
++    local t = R.class_of(class)
++    local radius = (t.range or 0)//100
++    if radius < 3 then return nil end
++    local size = (t.size or 0)//2
++    local spacing = T.b(memory,"tower_spacing_k")*radius//1000
++    local targets={}
++    for _,d in ipairs({{3,0},{-3,0},{0,3},{0,-3},{2,2},{-2,2},{2,-2},{-2,-2}}) do
++        local x,y=u.x+d[1]-size,u.y+d[2]-size
++        if x>=0 and y>=0 then
++            targets[#targets+1]={x=x,y=y,key=d2(tx,ty,x+size,y+size),idx=#targets+1}
++        end
++    end
++    table.sort(targets,function(a,b)
++        if a.key~=b.key then return a.key<b.key end
++        return a.idx<b.idx
++    end)
++    for _,s in ipairs(targets) do
++        if not M.tower_near(view,s.x,s.y,spacing*spacing) and not R.enemy_near(s.x,s.y)
++            and not R.danger_at(memory,s.x,s.y) and ai.reach(tx,ty,s.x,s.y)
++            and R.find_site(class,s.x,s.y,{max=0,margin=true}) then
++            print(string.format("G.match id=%d at=%d,%d n=%d",request,s.x,s.y,R.gatherers(request)))
++            return s.x,s.y
++        end
++    end
++    return nil
++end
++
++
+ local function find_tower_site(view, memory, class)
+     local rm = R.state(memory)
+     local tx, ty = R.town(view)
+@@ -858,7 +895,8 @@
+     end
+     local x, y, fid = req.x, req.y, nil
+     if x == 0 and y == 0 then
+-        x, y, fid = M.find_site(view, memory, class)
++        x, y = crew_tower_site(view, memory, class, req.guard)
++        if not x then x, y, fid = M.find_site(view, memory, class) end
+     end
+     if x == nil then
+         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -316,7 +316,8 @@
+                     and not B().tower_near(view, u.x, u.y, 64) then
+                     rm.guard_last = view.time
+                     print(string.format("G.request class=%s id=%d res=%s pos=%d,%d n=%d",tower,u.id,r,u.x,u.y,R.gatherers(u.id)))
+-                    B().queue(view, memory, tower, false, true)
++                    local req = B().queue(view, memory, tower, false, true)
++                    if req and view.epoch >= 2 and not memory.t.deathmatch then req.guard = u.id end
+                     return
+                 end
+             end

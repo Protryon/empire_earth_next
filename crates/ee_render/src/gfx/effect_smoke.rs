@@ -9,6 +9,7 @@
 //! Step, Load and Save are simulation-side (the timers are saved, the puffs' random draws come from the effects'
 //! generator): RUST_PLAN 2.1.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DPoint, GeVector};
 
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts, Effect3DHost};
@@ -35,7 +36,7 @@ pub struct EeGfxSmokeUnit {
 }
 
 /// Whether `kind` is a smoke generator's.
-pub fn is_smoke(kind: i32) -> bool {
+pub fn is_smoke(kind: EffectKind) -> bool {
     kind == EE_GFX_EFFECT_KIND_SMOKE_GENERATOR
         || kind == EE_GFX_EFFECT_KIND_DAMAGE_SMOKE
         || kind == EE_GFX_EFFECT_KIND_DESTRUCTION_SMOKE
@@ -73,7 +74,7 @@ pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g:
                 t.m[2][3] = p.z;
                 r.transformation = t;
             }
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             OK
         }
         // 0x4ebc56: the destruction smoke's lines; the others set up nothing
@@ -82,7 +83,7 @@ pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g:
                 return OK;
             }
             let s = EeGfxSmokeSetUp { param1: g.param1, param2: g.param2, int_param1: g.int_param1 };
-            smoke_set_up(&*r, &s, &mut Smoke(h))
+            smoke_set_up(&h.effect_random(), &*r, &s, &mut Smoke(h))
         }
         // 0x4f9a1b: the puffs (the damage smoke's 0xea75c at its unit's tag points)
         EeGfxEffect3DOp::Step => {
@@ -103,7 +104,7 @@ pub fn smoke<H: Effect3DHost>(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g:
                 has_tag_points: u.has_tag_points,
                 tag_point_count: u.tag_point_count,
             };
-            smoke_step(r, &t, &mut Smoke(h))
+            smoke_step(&h.effect_random(), r, &t, &mut Smoke(h))
         }
         // nothing to draw (ICF-folded into 0x1020dc)
         EeGfxEffect3DOp::Queue => 10,
@@ -116,28 +117,33 @@ mod tests {
     use super::*;
     use crate::gfx::effect_beam::EeGfxBeamUnit;
     use crate::gfx::effect_rising::effect3d;
+    use crate::gfx::effect_state::EffectRandom;
     use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
     #[derive(Default)]
     struct Host {
+        random: std::sync::Arc<EffectRandom>,
         calls: Vec<String>,
         unit: EeGfxSmokeUnit,
     }
 
     impl Effect3DHost for Host {
+        fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+            self.random.clone()
+        }
         fn unit_position(&mut self) -> Ge3DPoint {
             Ge3DPoint::default()
         }
         fn model_height(&mut self) -> f32 {
             0.0
         }
-        fn move_to(&mut self, _at: Ge3DPoint) {
+        fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
             self.calls.push("move".into());
         }
         fn create_line(&mut self, s: &Ge3DPoint, d: &GeVector, l: u32) {
             self.calls.push(format!("line {} {} {} {l}", s.x, d.x, d.y));
         }
-        fn base_queue(&mut self) -> i32 {
+        fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
             0
         }
         fn queue(&mut self, _index: u32) {}
@@ -154,7 +160,6 @@ mod tests {
         fn model_at(&mut self, _index: u32) -> EeGfxModel {
             EeGfxModel::NULL
         }
-        fn shot_hit(&mut self, _at: Ge3DPoint) {}
         fn beam_start(&mut self) -> Ge3DPoint {
             Ge3DPoint::default()
         }
@@ -165,7 +170,7 @@ mod tests {
             false
         }
         fn place_linked(&mut self, _point: &Ge3DPoint) {}
-        fn smoke_unit(&mut self, _kind: i32) -> EeGfxSmokeUnit {
+        fn smoke_unit(&mut self, _kind: EffectKind) -> EeGfxSmokeUnit {
             self.unit
         }
         fn smoke_tag_point(&mut self, i: u32) -> Ge3DPoint {
@@ -179,8 +184,7 @@ mod tests {
 
     fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> i32 {
         let mut x = LogRaster::default();
-        // SAFETY: a live record, only referenced through the pointer during the call
-        unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) }
+        x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
     }
 
     #[test]

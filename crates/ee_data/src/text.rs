@@ -7,9 +7,9 @@ use crate::msg;
 use crate::msg::Part;
 use crate::node::{Bytes, Kind, Node};
 use crate::spec::Type;
+use bytes::BytesMut;
 use ee_base::yaml::{self, Tree};
 use std::collections::BTreeMap;
-use std::rc::Rc;
 
 /// A problem in a text, with its place ("combat line 12: minimum: 'x' is not an integer").
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +22,14 @@ impl Failure {
         Failure { text }
     }
 }
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&String::from_utf8_lossy(&self.text))
+    }
+}
+
+impl std::error::Error for Failure {}
 
 pub type Res<T> = Result<T, Failure>;
 
@@ -64,15 +72,15 @@ fn find(s: &[u8], b: u8) -> Option<usize> {
 // -------------------------------------------------------------------------------------------------- YAML
 
 /// A scalar's or key's text: a slice of `src` when it is the source's bytes (no copy).
-fn bytes(src: &Rc<[u8]>, s: yaml::Scalar) -> Bytes {
+fn bytes(src: &Bytes, s: yaml::Scalar) -> Bytes {
     match s.text {
-        None => Bytes::slice(src, s.source.start, s.source.end),
-        Some(t) => Bytes::from(t.into_bytes()),
+        None => src.slice(s.source),
+        Some(t) => Bytes::from(t),
     }
 }
 
 /// A read value -> its node; a scalar whose text is its source is a slice of `src` (no copy).
-fn to_node(src: &Rc<[u8]>, item: yaml::Item) -> Node {
+fn to_node(src: &Bytes, item: yaml::Item) -> Node {
     let line = item.line as i64;
     match item.value {
         Tree::Scalar(s) => {
@@ -81,12 +89,13 @@ fn to_node(src: &Rc<[u8]>, item: yaml::Item) -> Node {
         }
         Tree::Map(entries) => {
             let mut out = Node::collection(Kind::Map, line);
-            out.keys.reserve_exact(entries.len());
+            let mut keys = Vec::with_capacity(entries.len());
             out.items.reserve_exact(entries.len());
             for (k, v) in entries {
-                out.keys.push(bytes(src, k));
+                keys.push(bytes(src, k));
                 out.items.push(to_node(src, v));
             }
+            out.keys = keys.into();
             out
         }
         Tree::List(items) => {
@@ -99,12 +108,12 @@ fn to_node(src: &Rc<[u8]>, item: yaml::Item) -> Node {
 
 /// A whole YAML text -> its tree.
 pub fn parse_yaml(text: &[u8]) -> Res<Node> {
-    parse_yaml_shared(&Rc::from(text))
+    parse_yaml_shared(&Bytes::copy_from_slice(text))
 }
 
 /// A whole YAML text (YAML 1.2, read by `ee_base::yaml`) -> its tree, whose plain scalars are slices of `src`. An
 /// empty document is an empty mapping; an error is "line N: what".
-pub fn parse_yaml_shared(src: &Rc<[u8]>) -> Res<Node> {
+pub fn parse_yaml_shared(src: &Bytes) -> Res<Node> {
     match yaml::tree(src) {
         Ok(Some(item)) => Ok(to_node(src, item)),
         Ok(None) => Ok(Node::collection(Kind::Map, 0)),
@@ -121,13 +130,27 @@ pub struct Csv {
     pub row_lines: Vec<i64>,
 }
 
-pub fn parse_csv(text: &[u8]) -> Res<Csv> {
-    parse_csv_shared(&Rc::from(text))
+/// How a CSV record breaks RFC 4180's quoting.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuotingError {
+    Unterminated,
+    TextAfterQuote,
 }
 
+impl std::fmt::Display for QuotingError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            QuotingError::Unterminated => "unterminated quoted field",
+            QuotingError::TextAfterQuote => "text after a closing quote",
+        })
+    }
+}
+
+impl std::error::Error for QuotingError {}
+
 /// A record's quoting as RFC 4180 has it (the `csv` crate reads past these): a quoted field closes, and only a
-/// comma or the line's end follows its closing quote. `raw` is the record's text; its errors are "what".
-fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
+/// comma or the line's end follows its closing quote. `raw` is the record's text.
+fn check_quoting(raw: &[u8]) -> Result<(), QuotingError> {
     let mut i = 0;
     let mut field_start = true;
     while i < raw.len() {
@@ -135,7 +158,7 @@ fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
             i += 1;
             loop {
                 match raw.get(i) {
-                    None => return Err("unterminated quoted field"),
+                    None => return Err(QuotingError::Unterminated),
                     Some(b'"') if raw.get(i + 1) == Some(&b'"') => i += 2,
                     Some(b'"') => break,
                     Some(_) => i += 1,
@@ -143,7 +166,7 @@ fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
             }
             i += 1;
             if !matches!(raw.get(i), None | Some(b',' | b'\r' | b'\n')) {
-                return Err("text after a closing quote");
+                return Err(QuotingError::TextAfterQuote);
             }
             continue;
         }
@@ -156,8 +179,7 @@ fn check_quoting(raw: &[u8]) -> Result<(), &'static str> {
 /// A CSV text -> its cells: `#name value` directive lines (and `# ` comments, blank lines) before the header, then
 /// RFC 4180 records (the `csv` crate; a quote inside an unquoted field is a character). The cells of a table share
 /// one buffer.
-pub fn parse_csv_shared(src: &Rc<[u8]>) -> Res<Csv> {
-    let text: &[u8] = src;
+pub fn parse_csv(text: &[u8]) -> Res<Csv> {
     let mut directives = BTreeMap::new();
     let mut p = if text.starts_with(b"\xEF\xBB\xBF") { 3 } else { 0 };
     let mut no = 0i64;
@@ -183,8 +205,10 @@ pub fn parse_csv_shared(src: &Rc<[u8]>) -> Res<Csv> {
     let body = &text[p.min(text.len())..];
     let mut reader = csv::ReaderBuilder::new().has_headers(false).flexible(true).from_reader(body);
     let mut record = csv::ByteRecord::new();
-    let mut cells: Vec<u8> = Vec::with_capacity(body.len());
-    let mut ranges: Vec<Vec<(usize, usize)>> = Vec::new();
+    // Decoding removes delimiters and escapes. The input length therefore covers
+    // all cells, including quoted records, in one allocation.
+    let mut cells = BytesMut::with_capacity(body.len());
+    let mut rows: Vec<Vec<Bytes>> = Vec::new();
     let mut lines: Vec<i64> = Vec::new();
     // the line a record starts on, counted here: the crate's record position is where it began to read (before
     // the previous line's end and any blank lines), and its line count takes a CR LF for two
@@ -202,38 +226,33 @@ pub fn parse_csv_shared(src: &Rc<[u8]>) -> Res<Csv> {
         line += body[counted..at].iter().filter(|&&c| c == b'\n').count() as i64;
         counted = at;
         if let Err(what) = check_quoting(&body[at..end]) {
-            fail!("line ", line, ": ", what);
+            fail!("line ", line, ": ", what.to_string());
         }
-        ranges.push(
+        cells.extend_from_slice(record.as_slice());
+        rows.push(
             record
                 .iter()
-                .map(|f| {
-                    cells.extend_from_slice(f);
-                    (cells.len() - f.len(), cells.len())
-                })
+                .map(|field| if field.is_empty() { Bytes::new() } else { cells.split_to(field.len()).freeze() })
                 .collect(),
         );
         lines.push(line);
     }
-    if ranges.is_empty() {
+    if rows.is_empty() {
         fail!("CSV: no header row");
     }
-    let cells: Rc<[u8]> = Rc::from(cells);
-    let to_bytes = |r: &[(usize, usize)]| r.iter().map(|&(a, b)| Bytes::slice(&cells, a, b)).collect::<Vec<Bytes>>();
-    let header = to_bytes(&ranges[0]);
+    let header = rows.remove(0);
+    let header_line = lines.remove(0);
     for i in 0..header.len() {
         if header[..i].contains(&header[i]) {
-            fail!("line ", lines[0], ": duplicate column names");
+            fail!("line ", header_line, ": duplicate column names");
         }
     }
-    let mut rows = Vec::with_capacity(ranges.len() - 1);
-    for (r, &line) in ranges[1..].iter().zip(&lines[1..]) {
+    for (r, &line) in rows.iter().zip(&lines) {
         if r.len() != header.len() {
             fail!("line ", line, ": ", r.len(), " cells, the header has ", header.len());
         }
-        rows.push(to_bytes(r));
     }
-    Ok(Csv { directives, header, rows, row_lines: lines[1..].to_vec() })
+    Ok(Csv { directives, header, rows, row_lines: lines })
 }
 
 fn hex_digit(c: u8) -> i32 {
@@ -416,20 +435,26 @@ pub fn encode_text_into(text: &[u8], out: &mut Vec<u8>) -> Res<()> {
     Ok(())
 }
 
+/// A character past ASCII's printable ones that a YAML document must not hold as it is (YAML 1.2, 5.1).
+fn unprintable(ch: char) -> bool {
+    matches!(ch, '\u{7f}'..='\u{84}' | '\u{86}'..='\u{9f}' | '\u{fffe}' | '\u{ffff}')
+}
+
+fn escape(ch: char, out: &mut Vec<u8>) {
+    let cp = ch as u32;
+    out.extend_from_slice(if cp <= 0xff { format!("\\x{cp:02x}") } else { format!("\\u{cp:04x}") }.as_bytes());
+}
+
 /// The game's text (UTF-8) -> a double-quoted YAML scalar: what `encode_text` reads back. A byte that is not part of
 /// a well-formed sequence is written as U+FFFD.
 pub fn quote_text(bytes: &[u8]) -> Vec<u8> {
     let mut out = vec![b'"'];
     for ch in String::from_utf8_lossy(bytes).chars() {
-        let cp = ch as u32;
         if ch == '"' || ch == '\\' {
             out.push(b'\\');
-            out.push(cp as u8);
-        } else if cp < 0x20 {
-            const HEX: &[u8; 16] = b"0123456789abcdef";
-            out.extend_from_slice(b"\\x");
-            out.push(HEX[(cp >> 4) as usize]);
-            out.push(HEX[(cp & 15) as usize]);
+            out.push(ch as u8);
+        } else if ch < ' ' || unprintable(ch) {
+            escape(ch, &mut out);
         } else {
             out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
         }
@@ -438,7 +463,22 @@ pub fn quote_text(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-/// An id: a lowercase letter, then a-z, 0-9 or _ (tools/eedata/ids.py ID_RE).
+/// A document of `quote_text`'s scalars from before it escaped [`unprintable`] characters -> the one it writes now;
+/// none when it has no such character.
+pub fn escape_unprintable(document: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(document).ok().filter(|t| t.contains(unprintable))?;
+    let mut out = Vec::with_capacity(document.len());
+    for ch in text.chars() {
+        if unprintable(ch) {
+            escape(ch, &mut out);
+        } else {
+            out.extend_from_slice(ch.encode_utf8(&mut [0; 4]).as_bytes());
+        }
+    }
+    Some(out)
+}
+
+/// An id: a lowercase letter, then a-z, 0-9 or _ (tools/eedata/tables.py ID_RE).
 pub fn is_id(s: &[u8]) -> bool {
     !s.is_empty()
         && s[0].is_ascii_lowercase()
@@ -666,12 +706,34 @@ mod tests {
     }
 
     #[test]
+    fn yaml_keys_and_plain_values_share_the_source_after_parsing() {
+        let src = Bytes::from(b"key: value\ndecoded: \"a\\nb\"\n".to_vec());
+        let doc = parse_yaml_shared(&src).unwrap();
+        assert_eq!(doc.keys[0].as_ptr(), src.as_ptr());
+        assert_eq!(doc.find(b"key").unwrap().text.as_ptr(), src[5..].as_ptr());
+        drop(src);
+        assert_eq!(doc.find(b"key").unwrap().text.as_ref(), b"value");
+        assert_eq!(doc.find(b"decoded").unwrap().text.as_ref(), b"a\nb");
+    }
+
+    #[test]
+    fn csv_headers_and_unescaped_cells_share_one_decoded_buffer() {
+        let csv = parse_csv(b"a,b\n,\"x\"\"y\"\nz,\n").unwrap();
+        assert!(csv.rows[0][0].is_empty());
+        assert!(csv.rows[1][1].is_empty());
+        let first = &csv.rows[0][1];
+        assert_eq!(first.as_ref(), b"x\"y");
+        assert_eq!(first.as_ptr(), csv.header[0].as_ptr().wrapping_add(2));
+        assert_eq!(csv.rows[1][0].as_ptr(), first.as_ptr().wrapping_add(first.len()));
+    }
+
+    #[test]
     fn yaml_comments_end_at_a_blank_hash_and_respect_quotes() {
         let n = yaml("a: 1 # no\n# no\nb: a#b\nc: \"a # b\" # c\nd: 'a # b' # c\n").unwrap();
-        assert_eq!(n.find(b"a").unwrap().text, b"1");
-        assert_eq!(n.find(b"b").unwrap().text, b"a#b");
-        assert_eq!(n.find(b"c").unwrap().text, b"a # b");
-        assert_eq!(n.find(b"d").unwrap().text, b"a # b");
+        assert_eq!(n.find(b"a").unwrap().text.as_ref(), b"1");
+        assert_eq!(n.find(b"b").unwrap().text.as_ref(), b"a#b");
+        assert_eq!(n.find(b"c").unwrap().text.as_ref(), b"a # b");
+        assert_eq!(n.find(b"d").unwrap().text.as_ref(), b"a # b");
         assert_eq!(n.keys.len(), 4);
     }
 
@@ -679,15 +741,15 @@ mod tests {
     fn yaml_scalars_maps_and_lists() {
         let n = yaml("a: 1\nb:\n  c: [1, 'x', \"y\"]\n  d:\n    - 3\n    - e: 4\n      f: 5\n").unwrap();
         assert_eq!(n.kind, Kind::Map);
-        assert_eq!(n.find(b"a").unwrap().text, b"1");
+        assert_eq!(n.find(b"a").unwrap().text.as_ref(), b"1");
         let b = n.find(b"b").unwrap();
         let c = b.find(b"c").unwrap();
         assert_eq!(c.kind, Kind::List);
-        assert_eq!(c.items[1].text, b"x");
+        assert_eq!(c.items[1].text.as_ref(), b"x");
         assert!(c.items[1].quoted);
         let d = b.find(b"d").unwrap();
-        assert_eq!(d.items[0].text, b"3");
-        assert_eq!(d.items[1].find(b"f").unwrap().text, b"5");
+        assert_eq!(d.items[0].text.as_ref(), b"3");
+        assert_eq!(d.items[1].find(b"f").unwrap().text.as_ref(), b"5");
         assert_eq!(d.items[1].line, 6);
     }
 
@@ -710,7 +772,7 @@ mod tests {
         assert_eq!((h.items[0].text.to_vec(), h.items[1].text.to_vec()), (b"007".to_vec(), b"-0.0".to_vec()));
         // an alias is its anchor's value
         let n = yaml("a: &x 5\nb: *x\n").unwrap();
-        assert_eq!(n.find(b"b").unwrap().text, b"5");
+        assert_eq!(n.find(b"b").unwrap().text.as_ref(), b"5");
     }
 
     #[test]
@@ -722,7 +784,7 @@ b: 'it''s'
         )
         .unwrap();
         assert_eq!(n.find(b"a").unwrap().text, b"x\t\xC3\xA9A\"\\".to_vec());
-        assert_eq!(n.find(b"b").unwrap().text, b"it's");
+        assert_eq!(n.find(b"b").unwrap().text.as_ref(), b"it's");
     }
 
     #[test]
@@ -899,6 +961,14 @@ b: [1]
         // what quote_text writes, the reader gives back as the same bytes
         let n = yaml(&format!("k: {}\n", String::from_utf8(quote_text("x\"\\\n\té😀".as_bytes())).unwrap())).unwrap();
         assert_eq!(text_value(n.find(b"k"), b"w", "k").unwrap(), "x\"\\\n\té😀".as_bytes());
+        // every character there is, one name each: ASCII's printable ones as they are
+        for block in 0..=0x10ffff / 256u32 {
+            let name: String = (block * 256..(block + 1) * 256).filter_map(char::from_u32).collect();
+            let quoted = quote_text(name.as_bytes());
+            let n = yaml(&format!("k: {}\n", String::from_utf8(quoted).unwrap())).unwrap();
+            assert_eq!(text_value(n.find(b"k"), b"w", "k").unwrap(), name.as_bytes(), "{block:#x}00");
+        }
+        assert_eq!(quote_text("\x7f\u{85}\u{9f}\u{ffff}".as_bytes()), "\"\\x7f\u{85}\\x9f\\uffff\"".as_bytes());
         // a stray byte is written as U+FFFD
         assert_eq!(quote_text(b"a\xe9"), "\"a\u{fffd}\"".as_bytes().to_vec());
     }
@@ -915,9 +985,9 @@ b: [1]
     fn getter_reads_and_reports_unknown_keys() {
         let n = yaml("a: 1\nb: 2\nc: ~\n").unwrap();
         let mut g = Getter::new(&n, b"where");
-        assert_eq!(g.get("b").unwrap().text, b"2");
+        assert_eq!(g.get("b").unwrap().text.as_ref(), b"2");
         assert!(g.get("c").is_none()); // a null is absent, but used
-        assert_eq!(g.get("a").unwrap().text, b"1");
+        assert_eq!(g.get("a").unwrap().text.as_ref(), b"1");
         assert!(g.leftover().is_ok());
         let mut g = Getter::new(&n, b"where");
         g.get("a");
@@ -935,7 +1005,7 @@ b: [1]
         let v = elems(n.find(b"a"), 4, b"w", "a").unwrap();
         assert_eq!(v.len(), 4);
         assert!(v.get(1).is_none());
-        assert_eq!(v.get(2).unwrap().text, b"3");
+        assert_eq!(v.get(2).unwrap().text.as_ref(), b"3");
         assert!(v.get(3).is_none());
         assert_eq!(v.iter().map(|x| x.is_some()).collect::<Vec<_>>(), vec![true, false, true, false]);
         assert_eq!(v.into_iter().count(), 4);

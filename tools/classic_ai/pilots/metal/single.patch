@@ -1,0 +1,53 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4123,7 +4123,7 @@
+         if g.role == "army" and g.phase == "wait" and not g.air and not g.sea then
+             for _, id in ipairs(g.units) do
+                 local u = R.unit(id)
+-                if u and not used[id] and not u.inside and breaker(u.type) and u.action == "idle"
++                if u and not used[id] and not u.inside and breaker(u.type) and (u.action == "idle" or u.action == "move")
+                     and d2(view.town_x, view.town_y, u.x, u.y) <= 30 * 30 then
+                     extra[#extra + 1], siege = id, siege + 1
+                     if siege >= 3 then return siege, extra end
+@@ -4140,7 +4140,7 @@
+     if string.sub(b.type, 1, 14) ~= "b_guard_tower_" then return false end
+     for _, other in ipairs(towers) do
+         if other.id ~= b.id then
+-            local range = R.tower_radius(cls(other.type)) + 1
++            local range = R.tower_radius(cls(other.type))
+             if d2(b.x, b.y, other.x, other.y) <= range * range
+                 or d2(site.x, site.y, other.x, other.y) <= range * range then return false end
+         end
+@@ -4215,6 +4215,16 @@
+     if b.check and now < b.check then return end
+     local target = ai.unit(b.id)
+     if not target then
++        for _, id in ipairs(ai.seen{player = g.target, category = "building", armed = true, near = {b.x, b.y, 0}}) do
++            local u = ai.unit(id)
++            if u and u.x == b.x and u.y == b.y and u.type:sub(1, 14) == "b_guard_tower_" then
++                print(string.format("classic_lua metal.replace old=%d new=%d", b.id, id))
++                b.id, target = id, u
++                break
++            end
++        end
++    end
++    if not target then
+         local t = ai.tile(b.x, b.y)
+         if b.at or (t and t.visible) then
+             print(string.format("classic_lua metal.clear patch=%d tower=%d seen=%d", b.patch, b.id, t and t.visible and 1 or 0))
+@@ -4239,11 +4249,13 @@
+         local u = R.unit(id)
+         if u and u.category == "soldier" then foe = foe + u.hp * (u.attack or 0) end
+         if u and u.category == "building" and id ~= b.id
+-                and d2(u.x, u.y, b.x, b.y) <= (R.tower_radius(u) + 1) ^ 2 then support = support + 1 end
++                and d2(u.x, u.y, b.x, b.y) <= R.tower_radius(u) ^ 2 then support = support + 1 end
+     end
+     local good = near >= 8 and strength >= foe * 2 and support == 0 and
+-        (siege > 0 or (b.siege == 0 and near >= 18 and strength * 2 >= target.hp * target.attack))
++        (siege > 0 or (b.siege == 0 and near >= 18 and strength * 4 >= target.hp * target.attack))
+     if not good or (b.at and now - b.at >= 60000) then
++        print(string.format("classic_lua metal.check tower=%d hp=%d near=%d siege=%d foe=%d support=%d str=%d",
++            b.id, target.hp, near, siege, foe, support, strength))
+         if b.at then
+             print(string.format("classic_lua metal.abort tower=%d hp=%d near=%d siege=%d foe=%d support=%d",
+                 b.id, target.hp, near, siege, foe, support))

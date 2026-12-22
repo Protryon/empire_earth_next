@@ -3,11 +3,13 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::random_seed;
+use crate::gfx::effect_state::EffectRandom;
+use crate::gfx::effect_state::SaveVersion;
 use crate::gfx::raster::{EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_result: i32,
     orbitals: Vec<EeGfxOrbital>,
@@ -15,17 +17,20 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.queue_result
     }
     fn queue(&mut self, index: u32) {
@@ -47,7 +52,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -101,14 +105,12 @@ fn facts() -> EeGfxGraphicFacts {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, LogRaster) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, not otherwise borrowed during the call
-    let result = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let result = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (result, x)
 }
 
 fn list(r: &EeGfxEffectRecord) -> &EeGfxOrbitals {
-    // SAFETY: the record owns its orbitals
-    unsafe { &*r.orbit.orbitals }
+    r.orbit.orbitals.as_deref().unwrap()
 }
 
 #[test]
@@ -132,10 +134,9 @@ fn projectile(h: &mut Host) -> EeGfxEffectRecord {
 #[test]
 fn the_projectile_flies_from_one_point_to_the_other() {
     let mut h = host();
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
     let mut r = projectile(&mut h);
-    assert_ne!(seed, random_seed());
+    let mut expected = ee_base::random::URandom::new(1);
+    assert_eq!(h.rng.random_seed(), expected.next_in_series());
     assert_eq!(r.shot.path.direction, GeVector { x: 4.0, y: 0.0, z: -2.0 });
     assert_eq!((r.shot.location, r.bounding_radius), (Ge3DPoint::default(), 1.5));
     assert_eq!((r.transformation.m[0][3], r.transformation.m[1][3], r.transformation.m[2][3]), (1.0, 2.0, 3.0));
@@ -147,6 +148,10 @@ fn the_projectile_flies_from_one_point_to_the_other() {
     let o = list(&r);
     assert_eq!((o.list.len(), o.angles.as_slice()), (2, [0.0, 0.0].as_slice()));
     assert!(o.list.iter().all(|o| o.angle >= 0.0 && o.angle < TWO_PI && o.angle != 0.5));
+    for orbital in &o.list {
+        assert_eq!(orbital.angle, expected.generate() * TWO_PI);
+    }
+    assert_eq!(h.rng.random_seed(), expected.seed);
     // a step turns them and moves along the path
     r.shot.speed = 0.002;
     let before = list(&r).list[0].angle;
@@ -257,25 +262,38 @@ fn the_projectile_saves_and_loads_its_way_and_turns_new_orbitals() {
     let mut r = projectile(&mut h);
     r.shot.position = 0.25;
     let mut m = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, 0, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
     assert_eq!(m.0.len(), 8);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
     h.calls.clear();
-    let _turn = crate::gfx::effect_state::RANDOM_TESTS.lock();
-    let seed = random_seed();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), 0, 0, &mut h), 0);
-    assert_ne!(seed, random_seed());
+    assert_eq!(
+        effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), SaveVersion::default(), &mut h),
+        0
+    );
+    let mut expected = ee_base::random::URandom::new(1);
+    expected.generate(); // projectile speed
+    for orbital in &list(&back).list {
+        assert_eq!(orbital.angle, expected.generate() * TWO_PI);
+    }
+    assert_eq!(h.rng.random_seed(), expected.seed);
     assert_eq!(h.calls, ["media"]);
     assert_eq!((back.shot.position, back.shot.speed, back.shot.path), (0.25, r.shot.speed, r.shot.path));
     assert_eq!((back.orbit.count, list(&back).list.len()), (2, 2));
     // a short file: the first error
     let mut short = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..3].to_vec(), 0), 0, 0, &mut h), 9);
+    assert_eq!(
+        effect3d_file(
+            EeGfxEffect3DOp::Load,
+            0,
+            &mut short,
+            &mut Mem(m.0[..3].to_vec(), 0),
+            SaveVersion::default(),
+            &mut h
+        ),
+        9
+    );
     // the record frees its orbitals
-    for record in [back, short] {
-        // SAFETY: a record of `ee_gfx_effect_record_new`'s kind, freed once
-        unsafe { crate::gfx::ffi_effect::ee_gfx_effect_record_free(Box::into_raw(Box::new(record))) };
-    }
+    drop((back, short));
 }
 
 fn sick_host() -> Host {
@@ -381,16 +399,33 @@ fn the_disease_and_the_virus_save_and_load_time_frame_age_and_scroll() {
         r.aged.age = 0.5;
         r.orbit.scroll = 0.75;
         let mut m = Mem::default();
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, 0, 0, &mut h), 0);
+        assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut m, SaveVersion::default(), &mut h), 0);
         assert_eq!(m.0.len(), words);
         let mut back = EeGfxEffectRecord::new(kind);
-        assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut back, &mut Mem(m.0.clone(), 0), 0, 0, &mut h), 0);
+        assert_eq!(
+            effect3d_file(
+                EeGfxEffect3DOp::Load,
+                5,
+                &mut back,
+                &mut Mem(m.0.clone(), 0),
+                SaveVersion::default(),
+                &mut h
+            ),
+            0
+        );
         assert_eq!((back.orbit.time, back.orbit.frame, back.aged.age), (12.5, 3, 0.5));
         assert_eq!(back.orbit.scroll, if words == 4 { 0.75 } else { 0.0 });
         assert_eq!((back.orbit.count, list(&back).list[0].angle), (2, 0.5));
         let mut short = EeGfxEffectRecord::new(kind);
         assert_eq!(
-            effect3d_file(EeGfxEffect3DOp::Load, 0, &mut short, &mut Mem(m.0[..2].to_vec(), 0), 0, 0, &mut h),
+            effect3d_file(
+                EeGfxEffect3DOp::Load,
+                0,
+                &mut short,
+                &mut Mem(m.0[..2].to_vec(), 0),
+                SaveVersion::default(),
+                &mut h
+            ),
             9
         );
     }

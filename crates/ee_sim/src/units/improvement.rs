@@ -5,9 +5,43 @@
 
 use crate::world::{UnitClass, UnitClassUpgrade};
 
+impl crate::world::player_fields::EeUnitsQueued {
+    /// The native and portable codecs both retain empty entries until the
+    /// next advance. Repeated orders are distinct. Stat 13 has no upgrade.
+    pub(crate) fn validate_saved(&self) -> Result<(), &'static str> {
+        for (&key, (time, orders)) in &self.map {
+            if u16::try_from(key).is_err() {
+                return Err("invalid improvement class");
+            }
+            if !time.is_finite() || *time < 0.0 || orders.iter().any(|&index| index == 13 || index as usize >= LEVELS) {
+                return Err("invalid improvement queue");
+            }
+        }
+        Ok(())
+    }
+
+    /// The portable roster is installed before its upgrade table. Bind
+    /// the saved indices once that table exists, before resuming the turn.
+    pub(crate) fn check_classes(
+        &self,
+        world: &crate::World,
+        player: &crate::world::Player,
+    ) -> Result<(), &'static str> {
+        for &key in self.map.keys() {
+            let class = crate::ids::ClassId::new(key.try_into().map_err(|_| "invalid improvement class")?);
+            let upgrade = player.objects.upgrades.get(class.index()).and_then(|&link| world.upgrade(link));
+            if upgrade.and_then(|u| u.class_id()) != Some(class) {
+                return Err("missing improvement class");
+            }
+        }
+        Ok(())
+    }
+}
+
 /// A live improvement record. Only records carrying a save stream can perform I/O.
 pub struct Record<'a, File> {
     pub upgrade: &'a mut UnitClassUpgrade,
+    pub data: &'a ee_data::tables::SimulationData,
     pub file: File,
     /// Both classes share the upgrade's world borrow. Level changes must not
     /// re-enter the world when resolving a projectile class.
@@ -29,7 +63,7 @@ impl<File> LevelHost for Record<'_, File> {
     }
     fn change_level(&mut self, index: u32, delta: i64) {
         let (cls, proj) = self.classes;
-        change_level_with_classes(self.upgrade, cls, proj, index as i32, delta as i32);
+        change_level_with_classes(self.data, self.upgrade, cls, proj, index as i32, delta as i32);
     }
 }
 #[cfg(not(test))]
@@ -46,15 +80,16 @@ impl ImprovementHost for Record<'_, crate::units::player_save::SaveCtx> {
     fn write_long(&mut self, value: i32) -> i32 {
         crate::units::save_prim::SaveIo::write_long(&mut self.file, value)
     }
-    fn name_load(&mut self) -> i32 {
-        self.upgrade.name_mut().load(&mut ee_base::fs::CppFile(self.file.as_ptr()))
+    fn name_load(&mut self) -> ee_base::fs::Result<()> {
+        self.upgrade.name_mut().load(&mut self.file.file())
     }
-    fn name_save(&mut self) -> i32 {
-        self.upgrade.name().save(&mut ee_base::fs::CppFile(self.file.as_ptr()))
+    fn name_save(&mut self) -> ee_base::fs::Result<()> {
+        self.upgrade.name().save(&mut self.file.file())
     }
 }
 
 pub fn change_level_with_classes(
+    data: &ee_data::tables::SimulationData,
     upg: &mut UnitClassUpgrade,
     cls: Option<&UnitClass>,
     proj: Option<&UnitClass>,
@@ -62,7 +97,7 @@ pub fn change_level_with_classes(
     delta: i32,
 ) {
     let Some(cls) = cls else { return };
-    let imps = ee_data::tables::upgrade_by_addr(cls.links.mImprovements.raw());
+    let imps = data.upgrade_by_addr(cls.links.mImprovements.raw());
     crate::units::improve::ee_units_improve_change_level_records(
         &cls.fields,
         imps.as_ref(),
@@ -94,8 +129,8 @@ pub trait ImprovementHost: LevelHost {
     fn write_levels(&mut self, levels: &[i32; LEVELS]) -> i32;
     fn read_long(&mut self, value: &mut i32) -> i32;
     fn write_long(&mut self, value: i32) -> i32;
-    fn name_load(&mut self) -> i32;
-    fn name_save(&mut self) -> i32;
+    fn name_load(&mut self) -> ee_base::fs::Result<()>;
+    fn name_save(&mut self) -> ee_base::fs::Result<()>;
 }
 
 /// The constructor's: every level 1, no points spent.
@@ -180,20 +215,19 @@ pub fn save<H: ImprovementHost>(h: &mut H) -> i32 {
 
 /// `EEUnitClassUpgrade::Load(major, minor, file)`: the name, then (read) the levels.
 pub fn upgrade_load<H: ImprovementHost>(h: &mut H, major: u32, minor: u32) -> i32 {
-    let mut result = h.name_load();
-    if result == 0 {
-        result = load(h, major, minor);
+    match h.name_load() {
+        // the name's error joins the levels' status numbers
+        Err(e) => e.code(),
+        Ok(()) => load(h, major, minor),
     }
-    result
 }
 
 /// `EEUnitClassUpgrade::Save(major, minor, file)`: the name, then (written) the levels.
 pub fn upgrade_save<H: ImprovementHost>(h: &mut H) -> i32 {
-    let mut result = h.name_save();
-    if result == 0 {
-        result = save(h);
+    match h.name_save() {
+        Err(e) => e.code(),
+        Ok(()) => save(h),
     }
-    result
 }
 
 #[cfg(test)]

@@ -7,19 +7,77 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
-use std::collections::HashSet;
 use std::thread::{self, ThreadId};
 
-use crate::units::player::{Player, PlayerHost, Rejection};
+use crate::units::player::{Player, PlayerHost, PlayerQuery, Rejection};
 
-use ee_base::ustring::EeUWideStringObj;
+use ee_base::ustring::ByteText;
+
+/// The base limit is independent of the computer player's difficulty cap.
+/// Apply both bonuses with the same wrapping arithmetic as the saved fields.
+pub(crate) fn base_population_limit(world: &crate::World, player: &crate::world::Player) -> i32 {
+    let limit = population_settings(world).map_or(0, |(_, limit)| limit);
+    with_population_bonuses(player, limit)
+}
+
+/// The roster bound and its per-player share come from the same match.
+/// Installed slots may have gaps, so use the arena bound rather than its length.
+pub(super) fn population_settings(world: &crate::World) -> Option<(usize, i32)> {
+    if let Some(view) = crate::world::WorldView::from_world(world) {
+        return Some((view.num_players() as usize, view.player_population_limit() as i32));
+    }
+    Some((crate::ids::PlayerId::MAX_SLOTS, world.population_rules?.player_limit))
+}
+
+fn with_population_bonuses(player: &crate::world::Player, limit: i32) -> i32 {
+    let fields = &player.fields;
+    let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
+    bonus.wrapping_add(limit)
+}
+
+/// Session inputs otherwise read from the running match's headers.
+/// The base is the per-player limit before civilization and team bonuses.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PopulationRules {
+    pub player_limit: i32,
+    pub deathmatch: bool,
+    pub lobby_difficulty: u32,
+    pub wonders_to_win: u32,
+}
+
+impl PopulationRules {
+    pub fn limit_for(self, player: &crate::world::Player) -> i32 {
+        with_population_bonuses(player, self.player_limit)
+    }
+}
+
+#[test]
+fn base_population_uses_the_published_limit_and_both_bonuses() {
+    use crate::world::WorldView;
+    let mut world = crate::World::new();
+    let mut p = crate::world::Player::new();
+    p.fields.mShareBonus = 3;
+    p.fields.mPopulationLimitBonus = 4;
+    assert_eq!(base_population_limit(&world, &p), 7);
+    world.population_rules =
+        Some(PopulationRules { player_limit: 50, deathmatch: false, lobby_difficulty: 2, wonders_to_win: 1 });
+    assert_eq!(base_population_limit(&world, &p), 57);
+    let mut header = crate::world::view_tests::FakeWorld::default();
+    header.rts.mPlayerPopulationLimit = 123;
+    crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    assert_eq!(base_population_limit(&world, &p), 130);
+    p.fields.mPopulationLimitBonus = i32::MAX;
+    assert_eq!(base_population_limit(&world, &p), i32::MAX.wrapping_add(126));
+}
 
 /// Stable PLEC trace identifiers. They never select the operation to run.
 #[derive(Clone, Copy)]
 enum Trace {
+    #[cfg(not(test))]
     Produce = 1,
     Afford = 2,
     Pay = 6,
+    #[cfg(test)]
     PayImprovement = 7,
     Refund = 8,
     Buy = 10,
@@ -28,7 +86,9 @@ enum Trace {
     Level = 13,
     CountQueued = 14,
     Advance = 15,
+    #[cfg(not(test))]
     Queue = 16,
+    #[cfg(not(test))]
     Remove = 17,
     Repair = 18,
     Population = 19,
@@ -38,10 +98,10 @@ enum Trace {
 
 /// Scope shared by all player hosts writing one recording. A virtual call can
 /// re-enter through a new host, including before the first tick is captured.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct EconCapture {
     tick_thread: Option<ThreadId>,
-    active: HashSet<ThreadId>,
+    open: bool,
 }
 
 impl EconCapture {
@@ -54,33 +114,79 @@ impl EconCapture {
     }
 
     fn enter(&mut self) -> bool {
-        self.active.insert(thread::current().id())
+        !std::mem::replace(&mut self.open, true)
     }
 
     fn leave(&mut self) {
-        self.active.remove(&thread::current().id());
+        self.open = false;
+    }
+}
+
+/// Resolve the controller and recording from the same player allocation.
+/// Unlike the final balances, these are available before slot installation.
+struct DecisionContext;
+
+#[derive(Default)]
+struct Participant {
+    computer: bool,
+    recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
+}
+
+impl PlayerQuery for DecisionContext {
+    type Output = Participant;
+    fn read(self, world: &crate::World, player: u64) -> Participant {
+        crate::units::player::with_player_in(world, player, |pl| Participant {
+            computer: pl.is_computer(),
+            recording: pl.recording().filter(|owner| owner.active()).cloned(),
+        })
+        .unwrap_or_default()
+    }
+}
+
+pub struct Balance {
+    player: i32,
+    caps: [i32; 5],
+    population: i32,
+    technology: Option<i32>,
+}
+
+pub(super) fn technology_id(world: &crate::World, node: u64) -> i32 {
+    crate::ids::TechNodeId::from_raw(node).and_then(|id| world.tech().node_data(id)).map_or(-1, |data| data.fields.mID)
+}
+
+/// Payments and refunds record the technology *after* settlement. Its ID
+/// comes from the same snapshot as the installed player's final stock.
+struct Receipt(Option<u64>);
+impl PlayerQuery for Receipt {
+    type Output = Balance;
+    fn read(self, world: &crate::World, player: u64) -> Balance {
+        let technology = self.0.map(|node| technology_id(world, node));
+        let (player, caps, population) =
+            crate::units::player::with_player_in(world, crate::units::player::PlayerLookup::SlotOf(player), |pl| {
+                (
+                    pl.raw_id() as i32,
+                    std::array::from_fn(|i| pl.saved.mResourceCaps[i + 2] as i32),
+                    pl.saved.mPopulationCount as i32,
+                )
+            })
+            .unwrap_or_default();
+        Balance { player, caps, population, technology }
     }
 }
 
 pub trait EconHost {
-    /// Claim the outer scope for this thread. Only its owner must leave.
-    fn enter_decision(&mut self) -> bool;
-    fn leave_decision(&mut self);
+    /// Claim the outer scope. Only its owner must leave.
+    fn enter_decision(&mut self, sim_world: &crate::World) -> bool;
+    fn leave_decision(&mut self, sim_world: &crate::World);
     /// Whether the recording is active and this thread owns its player ticks.
-    fn capturing(&mut self) -> bool;
+    fn capturing(&mut self, sim_world: &crate::World) -> bool;
     fn commit(&mut self, record: &[i32]);
-    /// the node's id (-1: none or no data)
+    #[cfg(test)]
     fn node_id(&mut self, node: u64) -> i32;
-    /// a unit class's `mUnitType`
-    fn class_type(&mut self, class: u64) -> u32;
-    /// a unit's `mStats->mMaxHitPoints`, `mUnitClass->GetTechnology()`, `mUnitClass->GetUnitType()`
-    fn unit_max_hit_points(&mut self, unit: u64) -> u32;
-    fn unit_technology(&mut self, unit: u64) -> i32;
-    fn unit_type(&mut self, unit: u64) -> u32;
-    /// a `UWideString`'s `GetLength()`
-    fn reason_text(&mut self, text: &mut EeUWideStringObj, reason: Option<Rejection>) -> i32;
+    /// a `ByteText`'s `GetLength()`
+    fn reason_text(&mut self, text: &mut ByteText, reason: Option<Rejection>) -> i32;
     /// the player's id, resources 2..6 and population
-    fn player_record(&mut self) -> (i32, [i32; 5], i32);
+    fn player_record(&mut self, payment: Option<u64>, sim_world: &crate::World) -> Balance;
 }
 
 /// Each decision borrows the same player and capture owner. Only the outermost
@@ -90,129 +196,135 @@ pub struct Economy<'a, 'p, H: PlayerHost + ?Sized, E: EconHost + ?Sized> {
     e: &'a mut E,
 }
 impl<H: PlayerHost + ?Sized, E: EconHost + ?Sized> Economy<'_, '_, H, E> {
-    pub fn can_produce(
+    #[cfg(test)]
+    pub fn can_afford(
         self,
-        (tech, class, count): (i32, i32, i32),
-        check: bool,
-        wonder: i32,
-        text: Option<&mut EeUWideStringObj>,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        node: u64,
+        order: (i32, i32),
+        sim_world: &crate::World,
     ) -> bool {
-        let s = Decision::new(self.e);
-        let mut why = None;
-        let ok = self.p.can_produce(tech, class, count, check, wonder, &mut why);
-        s.explain(Trace::Produce, &[tech, class, count, check as i32, wonder, text.is_some() as i32], ok, text, why)
-    }
-    pub fn can_afford(self, node: u64, order: (i32, i32)) -> bool {
-        let s = Decision::new(self.e);
-        let id = s.host.node_id(node);
+        let s = Decision::new(self.e, sim_world);
         let (ty, count) = order;
-        let ok = self.p.can_afford(node, ty, count);
-        s.finish(Trace::Afford, &[id, ty, count], ok)
-    }
-    pub fn pay(self, node: u64, ty: i32, fraction: f32) {
-        let s = Decision::new(self.e);
-        self.p.pay(node, ty, fraction);
-        let id = s.host.node_id(node);
-        s.finish(Trace::Pay, &[id, ty, fraction.to_bits() as i32], 0);
-    }
-    pub fn pay_improvement(self, class: u64, index: i32) {
-        let s = Decision::new(self.e);
-        let ty = if class != 0 {
-            let ty = s.host.class_type(class);
-            self.p.pay_improvement(ty, index);
-            ty as i32
-        } else {
-            -1
+        let (id, ok) = match &self.p.backing {
+            crate::units::player::PlayerBacking::World(player) => {
+                let quote = crate::units::player::AffordQuote { node, unit_class: ty, count };
+                crate::units::player::refs_of(owner, *player).map_or((-1, false), |refs| refs.read(quote))
+            }
+            #[cfg(test)]
+            crate::units::player::PlayerBacking::Test { .. } => {
+                (s.host.node_id(node), self.p.can_afford(node, ty, count))
+            }
+            #[cfg(not(test))]
+            crate::units::player::PlayerBacking::_Marker(_) => unreachable!(),
         };
-        s.finish(Trace::PayImprovement, &[ty, index], 0);
+        s.finish(Trace::Afford, &[id, ty, count], ok, sim_world)
     }
-    pub fn refund(self, node: u64, ty: i32, fraction: f32) {
-        let s = Decision::new(self.e);
-        self.p.refund_technology(node, ty, fraction);
-        let id = s.host.node_id(node);
-        s.finish(Trace::Refund, &[id, ty, fraction.to_bits() as i32], 0);
+    #[cfg(test)]
+    pub fn pay(self, node: u64, ty: i32, fraction: f32, sim_world: &mut crate::World) {
+        let s = Decision::new(self.e, sim_world);
+        self.p.pay(node, ty, fraction, sim_world);
+        s.record(Trace::Pay, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
     }
-    pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut EeUWideStringObj>) -> bool {
-        let s = Decision::new(self.e);
+    #[cfg(test)]
+    pub fn pay_improvement(self, class: Option<crate::ids::UnitClassHandle>, index: i32, sim_world: &mut crate::World) {
+        let s = Decision::new(self.e, sim_world);
+        let ty = class.map_or(-1, |class| self.p.pay_class_improvement(class, index, sim_world) as i32);
+        s.finish(Trace::PayImprovement, &[ty, index], 0, sim_world);
+    }
+    pub fn refund(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        node: u64,
+        ty: i32,
+        fraction: f32,
+        sim_world: &mut crate::World,
+    ) {
+        let s = Decision::new(self.e, sim_world);
+        self.p.refund_technology(owner, node, ty, fraction, sim_world);
+        s.record(Trace::Refund, &[ty, fraction.to_bits() as i32], 0, None, Some(node), sim_world);
+    }
+    #[cfg(test)]
+    pub fn can_buy(self, ty: u32, index: i32, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
+        let s = Decision::new(self.e, sim_world);
         let mut why = None;
         let ok = self.p.can_buy(ty, index, &mut why);
-        s.explain(Trace::Buy, &[ty as i32, index, text.is_some() as i32], ok, text, why)
+        s.explain(Trace::Buy, &[ty as i32, index, text.is_some() as i32], ok, text, why, sim_world)
     }
-    pub fn can_improve(self, ty: u32, index: i32, text: Option<&mut EeUWideStringObj>) -> bool {
-        let s = Decision::new(self.e);
+    #[cfg(test)]
+    pub fn can_improve(self, ty: u32, index: i32, text: Option<&mut ByteText>, sim_world: &crate::World) -> bool {
+        let s = Decision::new(self.e, sim_world);
         let ok = self.p.can_improve(ty, index);
-        s.explain(Trace::Improve, &[ty as i32, index, text.is_some() as i32], ok, text, None)
+        s.explain(Trace::Improve, &[ty as i32, index, text.is_some() as i32], ok, text, None, sim_world)
     }
-    pub fn maxed(self, ty: u32, index: i32) -> bool {
-        let s = Decision::new(self.e);
-        s.finish(Trace::Maxed, &[ty as i32, index], self.p.is_improvement_maxed(ty, index))
+    #[cfg(test)]
+    pub fn maxed(self, ty: u32, index: i32, sim_world: &crate::World) -> bool {
+        let s = Decision::new(self.e, sim_world);
+        s.finish(Trace::Maxed, &[ty as i32, index], self.p.is_improvement_maxed(ty, index), sim_world)
     }
-    pub fn level(self, ty: u32, index: i32) -> i32 {
-        let s = Decision::new(self.e);
-        s.finish(Trace::Level, &[ty as i32, index], self.p.level(ty, index))
+    #[cfg(test)]
+    pub fn level(self, ty: u32, index: i32, sim_world: &crate::World) -> i32 {
+        let s = Decision::new(self.e, sim_world);
+        s.finish(Trace::Level, &[ty as i32, index], self.p.level(ty, index), sim_world)
     }
-    pub fn queued(self, ty: u32, index: i32) -> i32 {
-        let s = Decision::new(self.e);
-        s.finish(Trace::CountQueued, &[ty as i32, index], self.p.count_queued(ty, index))
+    #[cfg(test)]
+    pub fn queued(self, ty: u32, index: i32, sim_world: &crate::World) -> i32 {
+        let s = Decision::new(self.e, sim_world);
+        s.finish(Trace::CountQueued, &[ty as i32, index], self.p.count_queued(ty, index), sim_world)
     }
-    pub fn advance(self, ty: u32) -> bool {
-        let s = Decision::new(self.e);
-        s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty))
+    #[cfg(test)]
+    pub fn advance(self, ty: u32, sim_world: &mut crate::World) -> bool {
+        let s = Decision::new(self.e, sim_world);
+        s.finish(Trace::Advance, &[ty as i32], self.p.advance(ty, sim_world), sim_world)
     }
-    pub fn queue(self, ty: u32, index: u32, front: bool, paid: bool) {
-        let s = Decision::new(self.e);
-        self.p.queue_improvement(ty, index, front, paid);
-        s.finish(Trace::Queue, &[ty as i32, index as i32, front as i32, paid as i32], 0);
+    #[cfg(test)]
+    pub fn can_repair(self, (unit, other): (u64, u64), amount: u32, sim_world: &crate::World) -> bool {
+        let s = Decision::new(self.e, sim_world);
+        let (ty, other_type, ok) = self.p.h.live().read(super::player::RepairCost { unit, other, amount });
+        s.finish(Trace::Repair, &[ty, other_type, amount as i32], ok, sim_world)
     }
-    pub fn remove_queued(self, ty: u32, index: i32, not_running: bool) {
-        let s = Decision::new(self.e);
-        self.p.remove_queued(ty, index, not_running);
-        s.finish(Trace::Remove, &[ty as i32, index, not_running as i32], 0);
+    #[cfg(test)]
+    pub fn total_population(self, pending: bool, garrisoned: bool, sim_world: &crate::World) -> i32 {
+        let s = Decision::new(self.e, sim_world);
+        s.finish(
+            Trace::Population,
+            &[pending as i32, garrisoned as i32],
+            self.p.total_population(pending, garrisoned),
+            sim_world,
+        )
     }
-    pub fn can_repair(self, (unit, other): (u64, u64), amount: u32) -> bool {
-        let s = Decision::new(self.e);
-        let maximum = s.host.unit_max_hit_points(unit);
-        let tech = s.host.unit_technology(unit);
-        let node = self.p.h.node(tech);
-        let other_type = s.host.unit_type(other) as i32;
-        let scale = amount as f32 / maximum as f32;
-        let ok = self.p.can_afford_scaled(node, other_type, scale, 1);
-        let ty = s.host.unit_type(unit) as i32;
-        s.finish(Trace::Repair, &[ty, other_type, amount as i32], ok)
+    #[cfg(test)]
+    pub fn heroes(self, living: bool, requests: bool, sim_world: &crate::World) -> i32 {
+        let s = Decision::new(self.e, sim_world);
+        s.finish(Trace::Heroes, &[living as i32, requests as i32], self.p.num_heroes(living, requests), sim_world)
     }
-    pub fn total_population(self, pending: bool, garrisoned: bool) -> i32 {
-        let s = Decision::new(self.e);
-        s.finish(Trace::Population, &[pending as i32, garrisoned as i32], self.p.total_population(pending, garrisoned))
-    }
-    pub fn heroes(self, living: bool, requests: bool) -> i32 {
-        let s = Decision::new(self.e);
-        s.finish(Trace::Heroes, &[living as i32, requests as i32], self.p.num_heroes(living, requests))
-    }
-    pub fn apply(self, ty: i32, index: i32, lower: bool) {
-        let s = Decision::new(self.e);
-        self.p.apply_improvement(ty, index, lower);
-        s.finish(Trace::Apply, &[ty, index, lower as i32], 0);
+    #[cfg(test)]
+    pub fn apply(
+        self,
+        session: &dyn crate::world::game_hooks::GameWorld,
+        ty: i32,
+        index: i32,
+        lower: bool,
+        sim_world: &mut crate::World,
+    ) {
+        let s = Decision::new(self.e, sim_world);
+        self.p.apply_improvement(session, ty, index, lower, sim_world);
+        s.finish(Trace::Apply, &[ty, index, lower as i32], 0, sim_world);
     }
 }
 
-/// Never hold the writer lock across player calls or the record commit.
+/// The scope is open until the decision's record. The World is free in between,
+/// for nested decisions too.
+#[must_use]
 struct Decision<'a, E: EconHost + ?Sized> {
     host: &'a mut E,
     outer: bool,
 }
 
 impl<'a, E: EconHost + ?Sized> Decision<'a, E> {
-    fn new(host: &'a mut E) -> Self {
-        let outer = host.enter_decision();
+    fn new(host: &'a mut E, sim_world: &crate::World) -> Self {
+        let outer = host.enter_decision(sim_world);
         Self { host, outer }
-    }
-}
-
-impl<E: EconHost + ?Sized> Drop for Decision<'_, E> {
-    fn drop(&mut self) {
-        if self.outer {
-            self.host.leave_decision();
-        }
     }
 }
 
@@ -222,26 +334,50 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
         trace: Trace,
         args: &[i32],
         ok: bool,
-        mut text: Option<&mut EeUWideStringObj>,
+        mut text: Option<&mut ByteText>,
         why: Option<Rejection>,
+        sim_world: &crate::World,
     ) -> bool {
         if let (Some(slot), Some(reason)) = (text.as_deref_mut(), why) {
             self.host.reason_text(slot, Some(reason));
         }
-        self.record(trace, args, ok.into(), text);
+        self.record(trace, args, ok.into(), text, None, sim_world);
         ok
     }
-    fn finish<R: Copy + Into<i32>>(self, trace: Trace, args: &[i32], result: R) -> R {
-        self.record(trace, args, result.into(), None);
+    fn finish<R: Copy + Into<i32>>(self, trace: Trace, args: &[i32], result: R, sim_world: &crate::World) -> R {
+        self.record(trace, args, result.into(), None, None, sim_world);
         result
     }
-    fn record(self, trace: Trace, args: &[i32], result: i32, text: Option<&mut EeUWideStringObj>) {
-        if !self.outer || !self.host.capturing() {
+    fn record(
+        mut self,
+        trace: Trace,
+        args: &[i32],
+        result: i32,
+        text: Option<&mut ByteText>,
+        payment: Option<u64>,
+        sim_world: &crate::World,
+    ) {
+        if !self.outer {
             return;
         }
-        let (id, caps, population) = self.host.player_record();
+        if self.host.capturing(sim_world) {
+            self.commit(trace, args, result, text, payment, sim_world);
+        }
+        self.host.leave_decision(sim_world);
+    }
+    fn commit(
+        &mut self,
+        trace: Trace,
+        args: &[i32],
+        result: i32,
+        text: Option<&mut ByteText>,
+        payment: Option<u64>,
+        sim_world: &crate::World,
+    ) {
+        let Balance { player, caps, population, technology } = self.host.player_record(payment, sim_world);
         let mut out = Vec::with_capacity(args.len() + 10);
-        out.extend([trace as i32, id]);
+        out.extend([trace as i32, player]);
+        out.extend(technology);
         out.extend_from_slice(args);
         out.push(result);
         out.push(text.map_or(-1, |slot| self.host.reason_text(slot, None)));
@@ -251,40 +387,48 @@ impl<E: EconHost + ?Sized> Decision<'_, E> {
     }
 }
 
+pub(super) fn advance_queue(world: &mut crate::World, player: u64, key: u32) -> bool {
+    use crate::units::player::{Advance, PlayerEdit};
+    if player == 0 {
+        return false;
+    }
+    #[cfg(not(test))]
+    let participant = DecisionContext.read(world, player);
+    let remove = match (PlayerEdit { world, player }).advance(key) {
+        Advance::Missing | Advance::Started => false,
+        Advance::Empty => true,
+    };
+    #[cfg(not(test))]
+    game::record_advance(world, player, participant, key, remove);
+    remove
+}
+
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::app::{capture, capture_record};
     use crate::units::player::{with_ref, EeUnitsPlayerRefs};
 
-    struct PopulationLimit;
-
-    impl crate::units::player::PlayerQuery for PopulationLimit {
-        type Output = i32;
-        fn read(self, world: &crate::World, player: u64) -> i32 {
-            let fields = &world.player_by_handle(player).expect("live player").fields;
-            let bonus = fields.mPopulationLimitBonus.wrapping_add(fields.mShareBonus);
-            let limit = crate::world::WorldView::from_world(world).map_or(0, |view| view.player_population_limit());
-            bonus.wrapping_add(limit as i32)
-        }
+    enum BalanceSource<'a> {
+        Live(&'a dyn crate::world::game_hooks::GameWorld, u64),
+        Borrowed(&'a crate::World, u64),
+        Production(u64),
     }
 
-    pub struct GameEcon {
-        refs: EeUnitsPlayerRefs,
+    pub struct GameEcon<'a> {
+        source: BalanceSource<'a>,
         owner: Option<std::sync::Arc<capture::Recording>>,
     }
 
-    impl EconHost for GameEcon {
-        fn enter_decision(&mut self) -> bool {
-            self.owner.as_ref().and_then(|o| o.with_economy(EconCapture::enter)).unwrap_or(false)
+    impl EconHost for GameEcon<'_> {
+        fn enter_decision(&mut self, sim_world: &crate::World) -> bool {
+            self.owner.is_some() && sim_world.capture_scopes.economy.borrow_mut().enter()
         }
-        fn leave_decision(&mut self) {
-            if let Some(owner) = &self.owner {
-                owner.with_economy(EconCapture::leave);
-            }
+        fn leave_decision(&mut self, sim_world: &crate::World) {
+            sim_world.capture_scopes.economy.borrow_mut().leave();
         }
-        fn capturing(&mut self) -> bool {
-            self.owner.as_ref().and_then(|o| o.with_economy(|c| c.on_tick_thread())).unwrap_or(false)
+        fn capturing(&mut self, sim_world: &crate::World) -> bool {
+            self.owner.is_some() && sim_world.capture_scopes.economy.borrow().on_tick_thread()
         }
         fn commit(&mut self, record: &[i32]) {
             let Some(owner) = self.owner.as_ref() else { return };
@@ -294,27 +438,10 @@ pub mod game {
             }
             r.commit();
         }
-        fn node_id(&mut self, node: u64) -> i32 {
-            crate::units::rec::with_node(node, |n| n.data().map(|_| n.id() as i32)).flatten().unwrap_or(-1)
-        }
-        fn class_type(&mut self, class: u64) -> u32 {
-            crate::units::rec::with_class(class, |c| c.unit_class().fields.mUnitType as u32).unwrap_or(0)
-        }
-        fn unit_max_hit_points(&mut self, unit: u64) -> u32 {
-            crate::units::rec::with_read(|t| {
-                crate::units::rec::unit_view(t, unit).and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as u32)
-            })
-        }
-        fn unit_technology(&mut self, unit: u64) -> i32 {
-            crate::units::rec::with_unit_class(unit, |_, c| c.fields.mTechnology as i32).unwrap_or(0)
-        }
-        fn unit_type(&mut self, unit: u64) -> u32 {
-            crate::units::rec::with_unit_class(unit, |_, c| c.fields.mUnitType as u32).unwrap_or(0)
-        }
-        fn reason_text(&mut self, text: &mut EeUWideStringObj, reason: Option<Rejection>) -> i32 {
+        fn reason_text(&mut self, text: &mut ByteText, reason: Option<Rejection>) -> i32 {
             let label = if let Some(rejection) = reason {
                 let Some(bytes) = ee_base::util::strings::resource_string_for_get(rejection as u16) else {
-                    ee_base::error::ee_error_record_native(1814);
+                    ee_base::error::record_native_error(1814);
                     return -1;
                 };
                 Some(bytes)
@@ -324,54 +451,302 @@ pub mod game {
             if let Some(bytes) = label {
                 text.assign_bytes(&bytes[..bytes.len() - 1]);
             }
-            text.length() as i32
+            text.char_count() as i32
         }
-        fn player_record(&mut self) -> (i32, [i32; 5], i32) {
-            crate::units::player::with_player(
-                crate::units::player::PlayerLookup::SlotOf(self.refs.player as usize as u64),
-                |pl| {
-                    let mut caps = [0i32; 5];
-                    for (i, c) in caps.iter_mut().enumerate() {
-                        *c = pl.saved.mResourceCaps[i + 2] as i32;
-                    }
-                    (pl.raw_id() as i32, caps, pl.saved.mPopulationCount as i32)
-                },
-            )
-            .unwrap_or((0, [0; 5], 0))
+        fn player_record(&mut self, payment: Option<u64>, sim_world: &crate::World) -> Balance {
+            match &self.source {
+                // Apply and Advance can call back into the game before the receipt.
+                BalanceSource::Live(_owner, player) => Receipt(payment).read(sim_world, *player),
+                BalanceSource::Borrowed(world, player) => Receipt(payment).read(world, *player),
+                BalanceSource::Production(player) => Receipt(payment).read(sim_world, *player),
+            }
         }
     }
-    impl EeUnitsPlayerRefs {
-        pub fn economy<R>(&self, body: impl FnOnce(Economy<'_, '_, Self, GameEcon>) -> R) -> R {
-            let mut host = GameEcon { refs: *self, owner: capture::active_recording() };
-            with_ref(self, |p| body(Economy { p, e: &mut host }))
+
+    // CountQueued and Remove are separate PLEC records. Snapshot the first
+    // balance before settling the refund, and the second one afterwards.
+    fn borrowed_host(world: &crate::World, player: u64) -> GameEcon<'_> {
+        GameEcon {
+            source: BalanceSource::Borrowed(world, player),
+            owner: DecisionContext.read(world, player).recording,
         }
-        pub fn hero_count(&self, living: bool, requests: bool) -> i32 {
-            let p = self.player as u64;
-            if super::super::player_kind::is_computer(p) {
-                return crate::cp::player_game::ee_cp_pl_hero_count(p, living, requests);
+    }
+
+    use crate::units::player::ImprovementOrder;
+
+    /// Production may initialize a population cap. Keep the outer decision
+    /// open around hero, population and affordability checks so each nested
+    /// PLEC stays suppressed, then sample the final balance in this edit.
+    pub(crate) fn approved_production(
+        world: &mut crate::World,
+        player: u64,
+        order: (i32, i32, i32),
+        check: bool,
+        wonder: i32,
+        text: Option<&mut ByteText>,
+    ) -> Option<i32> {
+        if player == 0 {
+            return None;
+        }
+        let mut host = GameEcon {
+            owner: DecisionContext.read(world, player).recording,
+            source: BalanceSource::Production(player),
+        };
+        let decision = Decision::new(&mut host, world);
+        let mut edit = crate::units::player::PlayerEdit { world, player };
+        let mut why = None;
+        let approved = edit.approved_production(order, check, wonder, &mut why);
+        let (tech, class, count) = order;
+        decision.explain(
+            Trace::Produce,
+            &[tech, class, count, check as i32, wonder, text.is_some() as i32],
+            approved.is_some(),
+            text,
+            why,
+            world,
+        );
+        approved
+    }
+
+    /// Settlement only credits stock and income. Sample the technology
+    /// and final balance before the disband effect can reenter gameplay.
+    pub(crate) fn refund_in(
+        world: &mut crate::World,
+        player: u64,
+        technology: Option<crate::ids::TechNodeId>,
+        kind: i32,
+        fraction: f32,
+    ) {
+        if player == 0 {
+            return;
+        }
+        let node = technology.map_or(0, crate::ids::TechNodeId::to_raw);
+        crate::units::player::PlayerEdit { world, player }.refund_technology(node, kind, fraction);
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host, world).record(
+            Trace::Refund,
+            &[kind, fraction.to_bits() as i32],
+            0,
+            None,
+            Some(node),
+            world,
+        );
+    }
+
+    pub(crate) fn can_repair_in(world: &crate::World, player: u64, (unit, other): (u64, u64), amount: u32) -> bool {
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host, world);
+        let (ty, other_type, ok) = crate::units::player::RepairCost { unit, other, amount }.read(world, player);
+        decision.finish(Trace::Repair, &[ty, other_type, amount as i32], ok, world)
+    }
+
+    /// No economy call or callback occurs inside settlement. Like refund,
+    /// record the technology and final balances after all ledger entries.
+    pub(crate) fn pay_in(world: &mut crate::World, player: u64, node: u64, unit_type: i32, fraction: f32) {
+        if node != 0 {
+            crate::units::player::PlayerEdit { world, player }.pay_technology(node, unit_type, fraction);
+        }
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host, world).record(
+            Trace::Pay,
+            &[unit_type, fraction.to_bits() as i32],
+            0,
+            None,
+            Some(node),
+            world,
+        );
+    }
+
+    /// Queue is the outer PLEC decision. The nested payment emits only
+    /// its own computer event, before the new entry is visible.
+    pub(crate) fn queue_in(world: &mut crate::World, player: u64, order: ImprovementOrder) {
+        crate::units::player::PlayerEdit { world, player }.buy_and_queue(order);
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host, world).finish(Trace::Queue, &[order.unit_type as i32, order.index, 0, 0], 0, world);
+    }
+
+    /// Read-only decisions and their PLEC balances use one player snapshot.
+    pub struct EconomyView<'a> {
+        pub world: &'a crate::World,
+        pub player: u64,
+    }
+    impl EconomyView<'_> {
+        pub fn can_buy(
+            &self,
+            unit_type: u32,
+            index: i32,
+            text: Option<&mut ByteText>,
+            sim_world: &crate::World,
+        ) -> bool {
+            let mut host = borrowed_host(self.world, self.player);
+            let decision = Decision::new(&mut host, sim_world);
+            let order = ImprovementOrder { unit_type, index };
+            let check = crate::units::player::CheckBuy(order).read(self.world, self.player);
+            let ok = matches!(check, Ok(Some(_)));
+            decision.explain(
+                Trace::Buy,
+                &[unit_type as i32, index, text.is_some() as i32],
+                ok,
+                text,
+                check.err(),
+                sim_world,
+            )
+        }
+        pub fn maxed(&self, unit_type: u32, index: i32, sim_world: &crate::World) -> bool {
+            let mut host = borrowed_host(self.world, self.player);
+            let decision = Decision::new(&mut host, sim_world);
+            let order = ImprovementOrder { unit_type, index };
+            let maxed = order.read(self.world, self.player).is_none_or(|offer| offer.maxed());
+            decision.finish(Trace::Maxed, &[unit_type as i32, index], maxed, sim_world)
+        }
+        pub fn level(&self, unit_type: u32, index: i32) -> i32 {
+            ImprovementOrder { unit_type, index }.level_in(self.world, self.player)
+        }
+        pub fn queued(&self, unit_type: u32, index: i32) -> i32 {
+            let order = ImprovementOrder { unit_type, index };
+            let count =
+                crate::units::player::Progress(order).read(self.world, self.player).map_or(0, |(_, count)| count);
+            record_waiting(self.world, self.player, order, count);
+            count
+        }
+        pub fn total_population(&self, pending: bool, garrisoned: bool) -> i32 {
+            population_in(self.world, self.player, crate::units::player_views::TotalPopulation { pending, garrisoned })
+        }
+    }
+
+    pub(crate) fn can_buy_in(world: &crate::World, player: u64, order: ImprovementOrder, text: &mut ByteText) -> bool {
+        EconomyView { world, player }.can_buy(order.unit_type, order.index, Some(text), world)
+    }
+
+    /// ResearchAll needs the same traced CanImprove decision as the live
+    /// economy, but the class walk already holds the player's world.
+    pub(crate) fn can_improve_in(world: &crate::World, player: u64, order: ImprovementOrder) -> bool {
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host, world);
+        let allowed = order.read(world, player).is_some_and(|offer| offer.can_improve());
+        decision.finish(Trace::Improve, &[order.unit_type as i32, order.index, 0], allowed, world)
+    }
+
+    pub(in crate::units) fn record_level(world: &crate::World, player: u64, order: ImprovementOrder, level: i32) {
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host, world).finish(Trace::Level, &[order.unit_type as i32, order.index], level, world);
+    }
+
+    pub(in crate::units) fn record_waiting(world: &crate::World, player: u64, order: ImprovementOrder, count: i32) {
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host, world).finish(
+            Trace::CountQueued,
+            &[order.unit_type as i32, order.index],
+            count,
+            world,
+        );
+    }
+
+    pub(in crate::units) fn record_removal(
+        world: &crate::World,
+        player: u64,
+        order: ImprovementOrder,
+        not_running: bool,
+    ) {
+        let mut host = borrowed_host(world, player);
+        Decision::new(&mut host, world).finish(
+            Trace::Remove,
+            &[order.unit_type as i32, order.index, not_running as i32],
+            0,
+            world,
+        );
+    }
+
+    /// Counting pending and garrisoned units is read-only. Reuse the
+    /// economy decision scope so a nested population query stays silent.
+    pub(crate) fn population_in(
+        world: &crate::World,
+        player: u64,
+        query: crate::units::player_views::TotalPopulation,
+    ) -> i32 {
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host, world);
+        let flags = [i32::from(query.pending), i32::from(query.garrisoned)];
+        let count = query.read(world, player);
+        decision.finish(Trace::Population, &flags, count, world)
+    }
+
+    use crate::cp::player_game::{self, AffordQuery};
+    use crate::units::player_units::HeroTotal;
+
+    // Keep the decision trace and its final balances on the same player
+    // record. Controller overrides bypass the base trace as before.
+    pub(crate) fn affordable(world: &crate::World, player: u64, query: AffordQuery) -> bool {
+        let AffordQuery { node, unit_type, count } = query;
+        let mut host = borrowed_host(world, player);
+        let decision = Decision::new(&mut host, world);
+        let quote = crate::units::player::AffordQuote { node, unit_class: unit_type, count };
+        let (id, ok) = if player == 0 { (-1, false) } else { quote.read(world, player) };
+        decision.finish(Trace::Afford, &[id, unit_type, count], ok, world)
+    }
+
+    pub(crate) struct Purchase {
+        pub(crate) query: AffordQuery,
+        pub(crate) base: bool,
+    }
+    impl PlayerQuery for Purchase {
+        type Output = bool;
+        fn read(self, world: &crate::World, player: u64) -> bool {
+            if !self.base
+                && world
+                    .player_by_handle(player)
+                    .is_some_and(|p| p.is_computer() && player_game::free_epoch(world, p, self.query.node))
+            {
+                return true;
             }
-            self.economy(|e| e.heroes(living, requests))
+            affordable(world, player, self.query)
         }
-        /// The computer player's cap may override the base limit.
-        pub fn population_limit(&self, argument: i32) -> i32 {
-            let p = self.player as u64;
-            if super::super::player_kind::is_computer(p) {
-                return crate::cp::player_game::ee_cp_pl_population_limit(p, argument);
+    }
+
+    pub(in crate::units) struct Heroes(pub HeroTotal);
+    impl PlayerQuery for Heroes {
+        type Output = i32;
+        fn read(self, world: &crate::World, player: u64) -> i32 {
+            let participant = DecisionContext.read(world, player);
+            let HeroTotal { living, orders } = self.0;
+            if participant.computer {
+                return world
+                    .player_by_handle(player)
+                    .map_or(0, |p| player_game::count_heroes_in(world, p, living, orders));
             }
-            self.base_population_limit()
+            let mut host = GameEcon { source: BalanceSource::Borrowed(world, player), owner: participant.recording };
+            let decision = Decision::new(&mut host, world);
+            let count = self.0.read(world, player);
+            decision.finish(Trace::Heroes, &[living as i32, orders as i32], count, world)
         }
-        pub(crate) fn base_population_limit(&self) -> i32 {
-            self.read(PopulationLimit)
+    }
+
+    pub(super) fn record_advance(world: &crate::World, player: u64, participant: Participant, key: u32, remove: bool) {
+        let mut host = GameEcon { source: BalanceSource::Borrowed(world, player), owner: participant.recording };
+        Decision::new(&mut host, world).finish(Trace::Advance, &[key as i32], remove, world);
+    }
+
+    /// Capture starts in the first level edit. It spans visibility and
+    /// selection callbacks, so the final balance must be resolved afterwards.
+    pub(in crate::units) struct ImprovementTrace<'a, 's>(Decision<'a, GameEcon<'s>>);
+
+    impl<'s> GameEcon<'s> {
+        pub(in crate::units) fn improvement(owner: &'s dyn crate::world::game_hooks::GameWorld, player: u64) -> Self {
+            Self { source: BalanceSource::Live(owner, player), owner: None }
         }
-        pub fn can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
-            let p = self.player as u64;
-            if super::super::player_kind::is_computer(p) {
-                return crate::cp::player_game::ee_cp_pl_can_afford(p, node, unit_type, count);
-            }
-            self.base_can_afford(node, unit_type, count)
+        pub(in crate::units) fn start(&mut self, world: &crate::World, player: u64) -> ImprovementTrace<'_, 's> {
+            self.owner = DecisionContext.read(world, player).recording;
+            ImprovementTrace(Decision::new(self, world))
         }
-        pub fn base_can_afford(&self, node: u64, unit_type: i32, count: i32) -> bool {
-            self.economy(|e| e.can_afford(node, (unit_type, count)))
+    }
+    impl ImprovementTrace<'_, '_> {
+        pub(in crate::units) fn finish(self, ty: i32, index: i32, lower: bool, sim_world: &crate::World) {
+            self.0.finish(Trace::Apply, &[ty, index, lower as i32], 0, sim_world);
+        }
+    }
+    impl EeUnitsPlayerRefs<'_> {
+        pub fn apply_improvement(&self, ty: i32, index: i32, lower: bool, sim_world: &mut crate::World) {
+            with_ref(self, |p| p.apply_improvement(self.owner, ty, index, lower, sim_world));
         }
     }
 }

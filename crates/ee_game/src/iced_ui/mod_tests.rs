@@ -6,6 +6,30 @@ use super::runtime::{MailboxClipboard, Runtime, Screen};
 use super::*;
 
 #[test]
+fn the_first_game_sized_frame_has_the_splash_even_before_the_window_pump_runs() {
+    let mut state = mailbox::Mailbox::default();
+    state.stack.push(ScreenId::RandomMap);
+    state.text_focused = true;
+    state.hud_mouse_captured = true;
+    state.nav.push(ScreenId::Splash, &[]);
+    let model = state.nav.model_of(splash::FORM_SPLASH).unwrap();
+    model.set_label(splash::CTL_LOAD_LABEL, b"Loading");
+    model.set_bar_value(splash::CTL_LOAD_STATUS, 15);
+    state.publish_splash();
+    assert_eq!(state.stack, [ScreenId::Splash]);
+    assert_eq!(state.top_form, splash::FORM_SPLASH);
+    assert!(!state.text_focused);
+    assert!(!state.hud_mouse_captured);
+    let [OpenedTexts::Splash(snapshot)] = &state.opened[..] else { panic!("expected the loading screen") };
+    assert_eq!(snapshot.load_label, "Loading");
+    assert_eq!(snapshot.load_current, 15);
+    assert_eq!(state.last_splash.as_ref(), Some(snapshot));
+    // A regular poll after an immediate opening must not discard the unconsumed screen.
+    state.publish_stack(vec![ScreenId::Splash], splash::FORM_SPLASH, vec![], false);
+    assert!(matches!(state.opened.as_slice(), [OpenedTexts::Splash(_)]));
+}
+
+#[test]
 fn scenario_picker_swap_uses_model_screens_before_any_form_is_allocated() {
     assert!(form_available(FORM_SCENARIO_INTRO));
     assert!(form_available(FORM_SCENARIO_LOAD));
@@ -47,7 +71,7 @@ fn every_toolkit_form_names_its_screen_and_the_pseudo_screens_have_none() {
         }
     }
     // no toolkit form of their own: drawn over the editor's form, or the lobbies' (no form)
-    for screen in [ScreenId::EditorTriggers, ScreenId::WonDialogs, ScreenId::WonStaging] {
+    for screen in [ScreenId::EditorTriggers, ScreenId::LobbyDialogs, ScreenId::LobbyStaging] {
         assert_eq!(screen.toolkit_form(), None, "{screen:?}");
     }
     // the scenario editor's form is u32::MAX (past the old 64-bit mask, which dropped it: drawn twice)
@@ -149,7 +173,7 @@ fn the_editor_sub_dialogs_cover_only_the_tabs_that_cover_the_game_view() {
     assert_eq!(editor_screen(false, true), ScreenId::EditorSubscreens);
     assert_eq!(editor_screen(false, false), ScreenId::ScenarioEditor);
     // the tabs that cover the game view (`editor_form.rs`: only Players and Instructions have `full_view: true`)
-    use crate::screens::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
+    use crate::editor::editor_groups::{TAB_INSTRUCTIONS, TAB_MAP, TAB_PLAYERS, TAB_TERRAIN, TAB_UNITS};
     for tab in [TAB_PLAYERS, TAB_INSTRUCTIONS] {
         assert!(editor_subscreens::is_subscreen_tab(tab as usize));
     }
@@ -189,9 +213,9 @@ fn a_batch_of_actions_stops_when_one_changes_the_screen() {
 fn a_screen_set_holds_each_screen_once_and_the_civ_builder_as_one() {
     let mut set = ScreenSet::default();
     assert!(ALL_SCREENS.iter().all(|&s| !set.contains(s)));
-    set.insert(ScreenId::WonStaging);
+    set.insert(ScreenId::LobbyStaging);
     set.insert(ScreenId::CivSave);
-    assert!(set.contains(ScreenId::WonStaging));
+    assert!(set.contains(ScreenId::LobbyStaging));
     // the builder's forms fail together (one screen draws them)
     for civ in [ScreenId::CivBuilder, ScreenId::CivName, ScreenId::CivSave, ScreenId::CivLoad] {
         assert!(set.contains(civ), "{civ:?}");
@@ -281,6 +305,24 @@ fn cjk_host_fallback_fonts_are_explicitly_recorded_and_distinguishable_from_buil
 }
 
 #[test]
+fn punctuation_typed_in_chat_does_not_select_idle_military_or_follow_units() {
+    use ee_base::plat_ui::event::{Event as Platform, KeyEvent, Modifiers};
+
+    // Comma and period are also gameplay shortcuts. The platform sends their text separately.
+    for (scan_code, virtual_key, text) in [(0x33, 0xbc, ","), (0x34, 0xbe, ".")] {
+        let key = KeyEvent { scan_code, virtual_key, modifiers: Modifiers::empty(), repeat: false };
+        for physical in [Platform::KeyDown(key), Platform::KeyUp(key)] {
+            let event = ee_iced::events::to_iced(&physical).expect("route the physical key before its text");
+            assert!(key_route(true, false, ScreenId::ChatInput.is_model_backed(), &event).consume);
+            assert!(key_route(true, true, false, &event).consume);
+            assert!(!key_route(true, false, ScreenId::Hud.is_model_backed(), &event).consume);
+        }
+        let typed = ee_iced::events::to_iced(&Platform::Text(text.into())).unwrap();
+        assert_eq!(typed, Event::InputMethod(iced_core::input_method::Event::Commit(text.into())));
+    }
+}
+
+#[test]
 fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
     use iced_core::keyboard::{key::Named, Event as K, Key, Location, Modifiers};
     let key = |named| {
@@ -303,13 +345,13 @@ fn keys_go_to_the_game_unless_a_text_input_has_the_focus() {
 
     // Preedit and its UTF-8 commit go to the focused input, including when
     // the world underneath the editor also has keyboard shortcuts.
-    use ee_iced::events::{text_event, TextInput, PLAT_EVENT_TEXT, PLAT_EVENT_TEXT_EDITING};
+    use ee_base::plat_ui::event::Event as Platform;
     use iced_core::input_method::Event as Ime;
-    for (kind, value, expected) in [
-        (PLAT_EVENT_TEXT_EDITING, "a", Ime::Preedit("a".into(), Some(0..1))),
-        (PLAT_EVENT_TEXT, "あ", Ime::Commit("あ".into())),
+    for (platform, expected) in [
+        (Platform::TextEditing { text: "a".into(), selection: Some(0..1) }, Ime::Preedit("a".into(), Some(0..1))),
+        (Platform::Text("あ".into()), Ime::Commit("あ".into())),
     ] {
-        let event = text_event(TextInput { event_type: kind, bytes: value.as_bytes(), cursor: 0, length: 1 }).unwrap();
+        let event = ee_iced::events::to_iced(&platform).unwrap();
         assert_eq!(event, Event::InputMethod(expected));
         assert_eq!(key_route(true, true, false, &event), both);
         assert_eq!(key_route(true, false, true, &event), both);
@@ -403,13 +445,14 @@ fn nav_events_queued_from_a_callback_follow_the_existing_events() {
 
 #[test]
 fn a_model_backed_screens_requests_queue_in_order() {
+    let sim_world = &mut ee_sim::World::new();
     // a toolkit form's switch is posted with its form; a model-backed screen's waits on the queue
     assert!(!request_screen(FORM_MAIN_GAME, false));
     assert!(request_screen(FORM_CAMPAIGN, false));
     assert!(request_screen(FORM_CUSTOM_CAMPAIGN, true));
-    assert_eq!(take_screen_request(), Some((FORM_CAMPAIGN, false)));
-    assert_eq!(take_screen_request(), Some((FORM_CUSTOM_CAMPAIGN, true)));
-    assert_eq!(take_screen_request(), None);
+    assert_eq!(take_screen_request(sim_world), Some((FORM_CAMPAIGN, false)));
+    assert_eq!(take_screen_request(sim_world), Some((FORM_CUSTOM_CAMPAIGN, true)));
+    assert_eq!(take_screen_request(sim_world), None);
 }
 
 #[test]
@@ -431,7 +474,7 @@ fn a_model_backed_screens_hot_keys_are_its_forms() {
     // the main menu's media dump on the key's release, Ctrl+D the loaded media, Ctrl+Shift+D all of it
     assert_eq!(
         hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::CTRL), false),
-        dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA)
+        dump(crate::hud::main_game::EE_SCREENS_MG_DUMP_MEDIA)
     );
     assert_eq!(
         hot_key_action(
@@ -439,7 +482,7 @@ fn a_model_backed_screens_hot_keys_are_its_forms() {
             &released(Key::Character("D".into()), Modifiers::CTRL | Modifiers::SHIFT),
             false
         ),
-        dump(crate::screens::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL)
+        dump(crate::hud::main_game::EE_SCREENS_MG_DUMP_MEDIA_ALL)
     );
     // D alone, another key, a press, another screen: none
     assert_eq!(hot_key_action(ScreenId::MainMenu, &released(d(), Modifiers::empty()), false), None);
@@ -508,8 +551,8 @@ fn every_screen_with_a_full_screen_background_preloads_it() {
 #[test]
 fn screen_action_click_sound_classification() {
     use super::actions::{InGameAction, LobbyAction, MenuAction};
-    assert!(ScreenAction::Menu(MenuAction::Event(1)).plays_click_sound());
-    use crate::screens::settings_model::SettingsAct;
+    assert!(ScreenAction::Menu(MenuAction::Command(crate::menu::menus::MenuCommand::SinglePlayer)).plays_click_sound());
+    use crate::menu::settings_model::SettingsAct;
     let settings_action = |control, act| ScreenAction::Menu(MenuAction::Settings(settings::Action::new(control, act)));
     assert!(settings_action(18, SettingsAct::Click).plays_click_sound());
     assert!(ScreenAction::InGame(InGameAction::PauseMenuEvent(1)).plays_click_sound());
@@ -518,12 +561,11 @@ fn screen_action_click_sound_classification() {
     assert!(!settings_action(settings::CTL_MUSIC_VOLUME, SettingsAct::Range(50)).plays_click_sound());
     assert!(!ScreenAction::Menu(MenuAction::ListSelect { form: 1, control: 1, line: 0 }).plays_click_sound());
     assert!(!ScreenAction::PlaySound(theme::BUTTON_DOWN_SOUND).plays_click_sound());
-    assert!(ScreenAction::Lobby(LobbyAction::WonInternet(won_internet::Action::RefreshGames)).plays_click_sound());
-    assert!(ScreenAction::Lobby(LobbyAction::WonDialogs(won_dialogs::Action::DismissDialog)).plays_click_sound());
-    assert!(ScreenAction::Lobby(LobbyAction::WonStaging(won_staging::Action::LaunchGame)).plays_click_sound());
-    assert!(
-        !ScreenAction::Lobby(LobbyAction::WonStaging(won_staging::Action::SendChat("hi".into()))).plays_click_sound()
-    );
+    assert!(ScreenAction::Lobby(LobbyAction::LobbyInternet(lobby_internet::Action::RefreshGames)).plays_click_sound());
+    assert!(ScreenAction::Lobby(LobbyAction::LobbyDialogs(lobby_dialogs::Action::DismissDialog)).plays_click_sound());
+    assert!(ScreenAction::Lobby(LobbyAction::LobbyStaging(lobby_staging::Action::LaunchGame)).plays_click_sound());
+    assert!(!ScreenAction::Lobby(LobbyAction::LobbyStaging(lobby_staging::Action::SendChat("hi".into())))
+        .plays_click_sound());
 }
 
 #[test]
@@ -565,6 +607,7 @@ fn first_keystroke_after_clicking_text_input_does_not_fire_game_hotkey() {
 
 #[test]
 fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_toolkit() {
+    let sim_world = &mut ee_sim::World::new();
     use ee_iced::probe::probe;
     use iced_core::{Pixels, Size};
 
@@ -609,7 +652,8 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
         }
     }
 
-    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let solid =
+        |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize], scale: 1 };
     let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
     let size = Size::new(1024.0, 768.0);
     let mut renderer = iced_tiny_skia::Renderer::new(theme::sans(iced_core::font::Weight::Normal), Pixels(14.0));
@@ -630,7 +674,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
     assert_eq!(probed_editor_state(&probed_terrain), Some((2, -1)));
 
     // EditorSubscreens Players (tab 5).
-    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host);
+    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
     esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
     let esub = editor_subscreens::EditorSubscreensScreen::new(
         editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
@@ -677,6 +721,7 @@ fn probed_editor_state_reports_rendered_tab_and_trigger_sub_independently_of_too
 
 #[test]
 fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
+    let sim_world = &mut ee_sim::World::new();
     use ee_iced::{audit_rendered_fonts, FontAuditRenderer};
     use iced_core::{Font, Pixels, Size, Theme};
 
@@ -708,7 +753,8 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         .expect("SinglePlayer must use only built-in font families");
     assert!(!sp_fonts.is_empty(), "SinglePlayer must render at least one text widget");
 
-    let solid = |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize] };
+    let solid =
+        |w: u32, h: u32| ee_iced::Rgba { width: w, height: h, pixels: vec![128; (w * h * 4) as usize], scale: 1 };
     let chrome = scenario_editor::EditorChromeAssets::from_textures(&solid(16, 16), &solid(256, 256), &solid(256, 256));
 
     struct StubHost;
@@ -759,7 +805,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
         .expect("ScenarioEditorScreen must use only built-in font families");
     assert!(!se_fonts.is_empty());
 
-    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host);
+    let mut esub_snap = editor_subscreens::Snapshot::read(&mut host, sim_world);
     esub_snap.active_subscreen = editor_subscreens::SubscreenKind::Players;
     let esub = editor_subscreens::EditorSubscreensScreen::new(
         editor_subscreens::Assets { full_bg: chrome.panel_bg.clone(), chrome: chrome.clone() },
@@ -783,6 +829,7 @@ fn render_time_font_audit_rejects_unknown_families_and_passes_real_screens() {
 
 #[test]
 fn every_iced_screen_string_id_resolves_in_real_string_table() {
+    let sim_world = &mut ee_sim::World::new();
     struct RealStringHost {
         seen: BTreeSet<u32>,
         missing: Vec<u32>,
@@ -874,7 +921,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn combo_selected(&mut self, _control: u32) -> Option<usize> {
             None
         }
-        fn is_unlocked(&mut self) -> bool {
+        fn is_unlocked(&mut self, _sim_world: &mut ee_sim::World) -> bool {
             false
         }
     }
@@ -965,22 +1012,22 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::post_game::PostGameHost for RealStringHost {
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+    impl crate::menu::post_game::PostGameHost for RealStringHost {
+        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
-            if which == crate::screens::menus::EE_SCREENS_TEXT_STRING {
+        fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
+            if which == crate::menu::menus::EE_SCREENS_TEXT_STRING {
                 Some(self.resolve(arg).into_bytes())
             } else {
                 None
             }
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn history(&mut self) -> crate::screens::post_game::EeScreensPgsHistory {
-            crate::screens::post_game::EeScreensPgsHistory {
+        fn history(&mut self, _sim_world: &ee_sim::World) -> crate::menu::post_game::EeScreensPgsHistory {
+            crate::menu::post_game::EeScreensPgsHistory {
                 records: 0,
                 start_time: 0,
                 end_time: 0,
@@ -993,63 +1040,81 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
                 levels: [0; 5],
             }
         }
-        fn series(&mut self, _: u32, _: u32) -> Vec<ee_sim::units::player_stats::EeUnitsStatPoint> {
+        fn series(&mut self, _: u32, _: u32) -> &[ee_sim::units::player_stats::EeUnitsStatPoint] {
             unreachable!("records == 0")
         }
-        fn record(&mut self, _index: u32) -> crate::screens::post_game::EeScreensPgsRecord {
+        fn record(&mut self, _index: u32) -> crate::menu::post_game::EeScreensPgsRecord {
             unreachable!("records == 0")
         }
     }
 
-    impl crate::screens::menus::MenuHost for RealStringHost {
-        fn push(&mut self, _form: u32) {}
-        fn pop(&mut self) {}
-        fn switch_to(&mut self, _form: u32) {}
-        fn set_open_event(&mut self, _form: u32, _event: u32) {}
+    impl crate::menu::menus::MenuHost for RealStringHost {
+        fn push(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+        fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
+        fn switch_to(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+        fn set_open_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
         fn edit_text(&mut self, _control: u32) -> Vec<u8> {
             Vec::new()
         }
         fn set_edit_text(&mut self, _control: u32, _text: &[u8]) {}
-        fn set_close_event(&mut self, _form: u32, _event: u32) {}
-        fn open_form(&mut self, _form: u32) {}
-        fn string(&mut self, id: u32) -> Vec<u8> {
+        fn set_close_event(&mut self, _form: u32, _event: u32, _sim_world: &mut ee_sim::World) {}
+        fn open_form(&mut self, _form: u32, _sim_world: &mut ee_sim::World) {}
+        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn string_checked(&mut self, id: u32) -> Option<Vec<u8>> {
+        fn string_checked(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
             let s = self.resolve(id);
             (!s.is_empty()).then(|| s.into_bytes())
         }
-        fn message(&mut self, _text: &[u8], _last: bool) {}
-        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+        fn message(&mut self, _text: &[u8], _last: bool, _sim_world: &mut ee_sim::World) {}
+        fn text(&mut self, _: crate::menu::menus::MenuText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn set_campaign(&mut self, _which: u32, _text: &[u8]) {}
-        fn campaign_info(&mut self, _name: &[u8]) -> Option<(Vec<u8>, Vec<u8>)> {
+        fn set_campaign(&mut self, _: crate::menu::menus::CampaignField, _text: &[u8], _sim_world: &mut ee_sim::World) {
+        }
+        fn campaign_info(&mut self, _name: &[u8], _sim_world: &mut ee_sim::World) -> Option<(Vec<u8>, Vec<u8>)> {
             None
         }
-        fn set_player_name(&mut self, _name: &[u8]) {}
-        fn call_with(&mut self, _op: u32, _arg: u32) {}
+        fn set_player_name(&mut self, _name: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn apply(&mut self, _: crate::menu::menus::MenuEffect, _sim_world: &mut ee_sim::World) {}
         fn lobby_fill(
             &mut self,
-            _slots: &[crate::screens::single_player::EeScreensSinglePlayerSlot; 16],
+            _slots: &[crate::menu::single_player::EeScreensSinglePlayerSlot; 16],
             _h: &[u8],
             _c: &[u8],
+            _sim_world: &ee_sim::World,
         ) {
         }
-        fn start_local_server(&mut self, _human: &[u8]) {}
+        fn start_local_server(&mut self, _human: &[u8], _sim_world: &mut ee_sim::World) {}
     }
 
-    impl crate::screens::scenario_screens::ScenarioHost for RealStringHost {
-        fn call(&mut self, _form: u32, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+    impl crate::menu::scenario_screens::ScenarioHost for RealStringHost {
+        fn call(
+            &mut self,
+            _form: u32,
+            _op: u32,
+            _a: u32,
+            _b: u32,
+            _c: u32,
+            _d: u32,
+            _sim_world: &mut ee_sim::World,
+        ) -> u32 {
             0
         }
-        fn text(&mut self, _form: u32, _which: u32, _arg: u32) -> Vec<u8> {
+        fn text(&mut self, _form: u32, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+        fn put_text(
+            &mut self,
+            _form: u32,
+            _which: u32,
+            _arg: u32,
+            _text: &[u8],
+            _sim_world: &mut ee_sim::World,
+        ) -> u32 {
             0
         }
-        fn string(&mut self, id: u32) -> Vec<u8> {
+        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
         fn combo_selection(&mut self, _form: u32, _control: u32) -> u32 {
@@ -1057,27 +1122,34 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         }
     }
 
-    impl crate::screens::chat::ChatHost for RealStringHost {
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
+    impl crate::menu::chat::ChatHost for RealStringHost {
+        fn call(&mut self, _op: crate::menu::chat::ChatOp, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+        fn text(&mut self, _which: crate::menu::chat::ChatText, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
-        fn string(&mut self, id: u32) -> Vec<u8> {
+        fn put_text(&mut self, _which: crate::menu::chat::ChatOutput, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
     }
 
-    impl crate::screens::diplomacy::DiplomacyHost for RealStringHost {
-        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+    impl crate::menu::diplomacy::DiplomacyHost for RealStringHost {
+        fn shift_down(&mut self) -> bool {
+            false
+        }
+        fn call(&mut self, _op: u32, _a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
             0
         }
-        fn player(&mut self, _index: u32) -> Option<crate::screens::diplomacy::EeScreensDiplomacyPlayer> {
+        fn player(
+            &mut self,
+            _index: u32,
+            _sim_world: &ee_sim::World,
+        ) -> Option<crate::menu::diplomacy::EeScreensDiplomacyPlayer> {
             None
         }
-        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+        fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
         fn set_label(&mut self, _control: u32, _text: &[u8]) {}
@@ -1088,46 +1160,70 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             0
         }
         fn set_tribute(&mut self, _control: u32, _amount: i32) {}
-        fn string(&mut self, id: u32) -> Vec<u8> {
+        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
         fn pay_tribute(&mut self, _to: u32, _amounts: [u32; 5]) {}
     }
 
-    impl crate::screens::main_game_options::OptionsHost for RealStringHost {
-        fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32) -> u32 {
+    impl crate::menu::main_game_options::OptionsHost for RealStringHost {
+        fn pause(&mut self) {}
+        fn return_to_editor(&mut self) {}
+        fn toggle_user_pause(&mut self, _: &mut ee_sim::World) {}
+        fn request_pause(&mut self) {}
+        fn open_scenario_load(&mut self, _: &mut ee_sim::World) {}
+        fn show_briefing(&mut self, _: &mut ee_sim::World) {}
+        fn exit_game(&mut self, _: &mut ee_sim::World) {}
+        fn post_event(&mut self, _: u32) {}
+
+        fn call(&mut self, op: u32, _a: u32, _b: u32, _c: u32, _sim_world: &mut ee_sim::World) -> u32 {
             // Return 1 for paused/editor-test queries so pause_menu resolves IDS_UNPAUSE / IDS_RETURN_TO_EDITOR.
-            if op == crate::screens::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSED
-                || op == crate::screens::save_load::EE_SCREENS_GAME_IN_EDITOR
+            if op == crate::menu::main_game_options::EE_SCREENS_GAME_GO_USER_PAUSED
+                || op == crate::menu::save_load::EE_SCREENS_GAME_IN_EDITOR
             {
                 1
             } else {
                 0
             }
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
-        fn string(&mut self, id: u32) -> Vec<u8> {
+        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
     }
 
-    impl crate::screens::lobby_form::LobbyHost for RealStringHost {
-        fn call(&mut self, _form: u32, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
-            if op == crate::screens::lobby_form::EE_SCREENS_GAME_LE_RULE
-                && a == crate::screens::lobby_form::EE_SCREENS_LE_RULE_EPOCH_TITLE
-            {
-                30145
-            } else {
-                0
-            }
+    impl crate::lobby::lobby_form::LobbyHost for RealStringHost {
+        fn epoch_titles(&self, _sim_world: &ee_sim::World) -> ee_sim::tech::tech_ids::EpochTitles {
+            ee_sim::tech::tech_ids::EpochTitles::from_ids(vec![], 30145)
         }
-        fn text(&mut self, _form: u32, _which: u32, _arg: u32) -> Vec<u8> {
-            Vec::new()
+
+        fn call(
+            &mut self,
+            _form: u32,
+            _request: crate::lobby::lobby_form::LobbyCall,
+            _sim_world: &mut ee_sim::World,
+        ) -> u32 {
+            0
         }
-        fn text_checked(&mut self, _form: u32, _which: u32, _arg: u32) -> Option<Vec<u8>> {
+        fn close_form(&mut self) {
+            panic!("unexpected lobby close while reading snapshot")
+        }
+        fn text_checked(
+            &mut self,
+            _form: u32,
+            field: crate::lobby::lobby_form::LobbyText,
+            _sim_world: &mut ee_sim::World,
+        ) -> Option<Vec<u8>> {
+            let _ = field;
             None
         }
-        fn put_text(&mut self, _form: u32, _which: u32, _arg: u32, _text: &[u8]) -> u32 {
+        fn put_text(
+            &mut self,
+            _form: u32,
+            _target: crate::lobby::lobby_form::TextTarget,
+            _text: &[u8],
+            _sim_world: &mut ee_sim::World,
+        ) -> u32 {
             0
         }
         fn string(&mut self, id: u32) -> Vec<u8> {
@@ -1136,16 +1232,32 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         fn selection(&mut self, _form: u32, _control: u32) -> (bool, u32) {
             (false, 0)
         }
-        fn player(&mut self, _source: u32, _index: u32) -> crate::screens::lobby_form::LobbyPlayer {
-            crate::screens::lobby_form::LobbyPlayer::default()
+        fn player(
+            &mut self,
+            _source: u32,
+            _index: u32,
+            _sim_world: &ee_sim::World,
+        ) -> crate::lobby::lobby_form::LobbyPlayer {
+            crate::lobby::lobby_form::LobbyPlayer::default()
         }
-        fn put_player(&mut self, _source: u32, _index: u32, _player: &crate::screens::lobby_form::LobbyPlayer) {}
-        fn options(&mut self, _source: u32) -> crate::screens::lobby_form::EeScreensLobbyOptionsRecord {
-            crate::screens::lobby_form::EeScreensLobbyOptionsRecord::default()
+        fn put_player(
+            &mut self,
+            _source: u32,
+            _index: u32,
+            _player: &crate::lobby::lobby_form::LobbyPlayer,
+            _sim_world: &ee_sim::World,
+        ) {
+        }
+        fn options(
+            &mut self,
+            _source: u32,
+            _sim_world: &ee_sim::World,
+        ) -> crate::lobby::lobby_form::EeScreensLobbyOptionsRecord {
+            crate::lobby::lobby_form::EeScreensLobbyOptionsRecord::default()
         }
     }
 
-    impl crate::screens::settings_form::SettingsHost for RealStringHost {
+    impl crate::menu::settings_form::SettingsHost for RealStringHost {
         fn group(&mut self, _form: Option<u32>, _group: u32, _enable: bool) {}
         fn background(&mut self, _form: Option<u32>, _id: u32, _visible: bool) {}
         fn checkbox(&mut self, _control: u32) -> bool {
@@ -1192,33 +1304,32 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             0
         }
         fn trigger(&mut self, _control: u32, _trigger: u32, _event: u32) {}
-        fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>) {}
+        fn slider_label(&mut self, _slider: u32, _label: u32, _off: Option<u32>, _sim_world: &mut ee_sim::World) {}
         fn music_file(&mut self) -> Vec<u8> {
             Vec::new()
         }
         fn set_music_file(&mut self, _text: &[u8]) {}
-        fn string(&mut self, id: u32) -> Vec<u8> {
+        fn string(&mut self, id: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             self.resolve(id).into_bytes()
         }
-        fn question(&mut self, _text: &[u8]) {}
-        fn pop(&mut self) {}
-        fn call(&mut self, _op: u32) {}
-        fn call_with(&mut self, _op: u32, _a: u32, _b: u32) -> u32 {
-            0
+        fn question(&mut self, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn pop(&mut self, _sim_world: &mut ee_sim::World) {}
+        fn show_blood_allowed(&mut self, _world: &mut ee_sim::World) -> bool {
+            false
         }
-        fn settings(&mut self, _defaults: bool) -> crate::screens::settings_form::EeScreensSettingsRecord {
-            crate::screens::settings_form::EeScreensSettingsRecord::default()
+        fn settings(&mut self, _defaults: bool) -> crate::menu::settings_form::EeScreensSettingsRecord {
+            crate::menu::settings_form::EeScreensSettingsRecord::default()
         }
-        fn put_settings(&mut self, _settings: &crate::screens::settings_form::EeScreensSettingsRecord) {}
-        fn text(&mut self, _which: u32, _arg: u32) -> Vec<u8> {
+        fn put_settings(&mut self, _settings: &crate::menu::settings_form::EeScreensSettingsRecord) {}
+        fn text(&mut self, _which: u32, _arg: u32, _sim_world: &mut ee_sim::World) -> Vec<u8> {
             Vec::new()
         }
-        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8]) {}
-        fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::screens::settings::EeScreensVideoMode> {
+        fn put_text(&mut self, _which: u32, _arg: u32, _text: &[u8], _sim_world: &mut ee_sim::World) {}
+        fn modes(&mut self, _rasterizer: u32, _screen: u32) -> Vec<crate::menu::settings::EeScreensVideoMode> {
             Vec::new()
         }
-        fn current_mode(&mut self, _screen: u32) -> crate::screens::settings::EeScreensVideoMode {
-            crate::screens::settings::EeScreensVideoMode::default()
+        fn current_mode(&mut self, _screen: u32) -> crate::menu::settings::EeScreensVideoMode {
+            crate::menu::settings::EeScreensVideoMode::default()
         }
         fn game_size(&mut self, _percent: u32, _windowed: bool) -> (u32, u32) {
             (1024, 768)
@@ -1248,24 +1359,24 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         host.active_tab = tab;
         let _ = scenario_editor::Snapshot::read(&mut host);
     }
-    for spec in crate::screens::editor_form::EDITOR_TABS {
+    for spec in crate::editor::editor_form::EDITOR_TABS {
         host.resolve(spec.help);
     }
-    for spec in crate::screens::editor_form::TOOLBAR_BUTTONS {
+    for spec in crate::editor::editor_form::TOOLBAR_BUTTONS {
         host.resolve(spec.help);
     }
 
     // 2. Scenario Editor sub-screens (Map, Players, Areas, Instructions, Groups, Tech)
     for tab in 0..7 {
         host.active_tab = tab;
-        let _ = editor_subscreens::Snapshot::read(&mut host);
+        let _ = editor_subscreens::Snapshot::read(&mut host, sim_world);
     }
 
     // 3. Trigger Editor (Triggers, Conditions, Effects, Objects, Areas)
     let _ = editor_triggers::Snapshot::read(&mut host);
 
     // 4. Campaign Editor (all 22 string IDs including labels, buttons, and IDS_SE_MAP_NONE)
-    let _ = campaign_editor::Snapshot::read(&mut host);
+    let _ = campaign_editor::Snapshot::read(&mut host, sim_world);
 
     // 5. Civ Choice
     let _ = civ_choice::Snapshot::read(&mut host);
@@ -1276,7 +1387,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     // 7. In-game HUD (form 11 + all hover help IDs)
-    let _ = hud::Snapshot::read(&mut host);
+    let _ = hud::Snapshot::read(&mut host, sim_world);
     for id in [
         hud::IDS_HELP_DIPLOMACY,
         hud::IDS_HELP_CHAT,
@@ -1290,35 +1401,36 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
 
     // 8. Post-Game Statistics (all tabs, column headers, timeline series, and UI strings)
-    let _ = post_game::Texts::read(&mut host);
+    let _ = post_game::Texts::read(&mut host, sim_world);
 
     // 9-12. Campaign Selection, Campaign Scenario, Scenario Intro, Custom Campaign
-    let _ = campaign::Texts::read(&mut host, &Default::default());
-    let _ = campaign_scenario::Snapshot::read(&mut host);
-    let _ = scenario_intro::Snapshot::read(&mut host);
+    let _ = campaign::Texts::read(&mut host, &Default::default(), sim_world);
+    let _ = campaign_scenario::Snapshot::read(&mut host, sim_world);
+    let _ = scenario_intro::Snapshot::read(&mut host, sim_world);
     let _ = custom_campaign::Snapshot::localized(|id| host.resolve(id));
 
     // 13-16. In-game Chat Input, Chat Log, Diplomacy, Pause Menu
-    let _ = chat_input::Snapshot::read(&mut host);
-    let _ = chat_log::Texts::read(&mut host, b"", true);
-    let _ = diplomacy::Snapshot::read(&mut host);
+    let _ = chat_input::Snapshot::read(&mut host, sim_world);
+    let _ = chat_log::Texts::read(&mut host, b"", true, sim_world);
+    let _ = diplomacy::Snapshot::read(&mut host, sim_world);
     // (the menu's open resolves its renamed buttons' strings: Unpause, Return to Editor)
-    let state = std::sync::Mutex::new(crate::screens::main_game_options::MainGameOptions::new());
-    crate::screens::main_game_options::dispatch(
+    let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());
+    crate::menu::main_game_options::dispatch(
         &mut host,
         &state,
-        crate::screens::main_game_options::EE_SCREENS_GO_OPEN,
+        crate::menu::main_game_options::EE_SCREENS_GO_OPEN,
+        sim_world,
     );
-    let _ = pause_menu::Texts::read(&mut host, &Default::default());
+    let _ = pause_menu::Texts::read(&mut host, &Default::default(), sim_world);
 
     // 17-25. Main Menu, Single Player, Game Tools, Random Map, Settings (menu + in-game),
     //        Save Game, Load Save, Scenario Picker, Splash
-    let _ = main_menu::Texts::read(&mut host);
-    let _ = single_player::Texts::read(&mut host);
-    let _ = game_tools::Texts::read(&mut host);
-    let _ = random_map::Snapshot::read(&mut host);
-    let _ = settings::Texts::read(&mut host, false);
-    let _ = settings::Texts::read(&mut host, true);
+    let _ = main_menu::Texts::read(&mut host, sim_world);
+    let _ = single_player::Texts::read(&mut host, sim_world);
+    let _ = game_tools::Texts::read(&mut host, sim_world);
+    let _ = random_map::Snapshot::read(&mut host, sim_world);
+    let _ = settings::Texts::read(&mut host, false, sim_world);
+    let _ = settings::Texts::read(&mut host, true, sim_world);
     let _ = save_game::Snapshot::localized(false, |id| host.resolve(id));
     for kind in [
         file_picker::FilePickerKind::LoadGame,
@@ -1329,11 +1441,11 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     }
     let _ = splash::Snapshot::read(&mut host);
 
-    // 26-29. WON / LAN screens (LobbyStrings key lookups: lan_lobby, won_internet, won_staging, won_dialogs)
+    // 26-29. Internet / LAN screens (LobbyStrings key lookups: lan_lobby, lobby_internet, lobby_staging, lobby_dialogs)
     let lobby_keys = std::cell::RefCell::new(BTreeSet::new());
     {
         let record = |res: &str, name: &str| {
-            // `won_staging::Texts::read` uses `(1..).map_while(...)` for numbered option lists.
+            // `lobby_staging::Texts::read` uses `(1..).map_while(...)` for numbered option lists.
             let trailing_num: Option<u32> = name
                 .rfind(|c: char| !c.is_ascii_digit())
                 .map(|idx| &name[idx + 1..])
@@ -1346,15 +1458,15 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
             Some(format!("{res}.{name}"))
         };
         let _ = lan_lobby::Texts::read(record);
-        let _ = won_internet::Texts::read(record);
-        let _ = won_staging::Texts::read(record);
-        let _ = won_dialogs::Texts::read(record);
+        let _ = lobby_internet::Texts::read(record);
+        let _ = lobby_staging::Texts::read(record);
+        let _ = lobby_dialogs::Texts::read(record);
     }
     let lobby_key_count = lobby_keys.borrow().len();
-    assert!(lobby_key_count >= 100, "expected >= 100 WON/LAN lobby string keys, got {lobby_key_count}");
+    assert!(lobby_key_count >= 100, "expected >= 100 Internet/LAN lobby string keys, got {lobby_key_count}");
 
     // The developer-only sound panel's OK button and ten sound names.
-    let _ = debug_sound::Texts::read(&mut host);
+    let _ = debug_sound::Texts::read(&mut host, sim_world);
 
     // Static source scan across all screen modules (including view()/update()
     // as well as Snapshot::read/Texts::read): extract every `const IDS_*` / `const STR_*` numeric u32 / [u32; N]
@@ -1367,6 +1479,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         "mailbox.rs",
         "nav.rs",
         "theme.rs",
+        "drop_list.rs",
         "toolkit_text.rs",
         "ui_db.rs",
         "golden.rs",
@@ -1464,7 +1577,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
         csv_path.display()
     );
     eprintln!(
-        "OK: resolved {} unique iced screen string IDs ({} static + runtime) across all screens ({} modules + {} WON/LAN keys) + verified {}",
+        "OK: resolved {} unique iced screen string IDs ({} static + runtime) across all screens ({} modules + {} Internet/LAN keys) + verified {}",
         host.seen.len(),
         static_ids.len(),
         screen_files,
@@ -1746,7 +1859,7 @@ fn find_hardcoded_ui_literals(src: &str) -> Vec<(usize, String)> {
         for &(callee, arg_idx) in CALLS {
             if bytes[i..].starts_with(callee.as_bytes()) {
                 let boundary_before = i == 0 || !is_ident(bytes[i - 1]);
-                let is_string_lookup = callee == "text" && clean[..i].ends_with("lobbystrings::");
+                let is_string_lookup = callee == "text" && clean[..i].ends_with("strings::");
                 let after = i + callee.len();
                 let open_pos = skip_turbofish(after);
                 if boundary_before && !is_string_lookup && open_pos < bytes.len() && bytes[open_pos] == b'(' {
@@ -1824,6 +1937,7 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
         "mailbox.rs",
         "nav.rs",
         "theme.rs",
+        "drop_list.rs",
         "toolkit_text.rs",
         "ui_db.rs",
         "golden.rs",
@@ -1842,8 +1956,8 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
         }
         files_to_scan.push((name.to_string(), path));
     }
-    // 2. won/ and bridge/ subdirectories
-    for sub in ["won", "bridge"] {
+    // 2. lobby_screens/ and bridge/ subdirectories
+    for sub in ["lobby_screens", "bridge"] {
         let sub_dir = iced_dir.join(sub);
         let mut sub_entries: Vec<_> =
             std::fs::read_dir(&sub_dir).expect("read iced_ui subdir").filter_map(Result::ok).collect();
@@ -1891,13 +2005,16 @@ fn all_iced_screen_sources_have_no_hardcoded_user_facing_literals() {
     }
 
     let scanned = files_to_scan.len();
-    assert!(scanned >= 50, "expected to scan >= 50 iced_ui + won/bridge + ee_iced widget files, scanned {scanned}");
+    assert!(
+        scanned >= 50,
+        "expected to scan >= 50 iced_ui + lobby_screens/bridge + ee_iced widget files, scanned {scanned}"
+    );
     assert!(
         violations.is_empty(),
         "found hardcoded user-facing literals in iced UI sources (route through string table IDs instead):\n{}",
         violations.join("\n")
     );
-    eprintln!("OK: audited {scanned} iced UI source files (screens + won/ + bridge/ + ee_iced widgets) with 0 hardcoded user-facing literals");
+    eprintln!("OK: audited {scanned} iced UI source files (screens + lobby_screens/ + bridge/ + ee_iced widgets) with 0 hardcoded user-facing literals");
 }
 
 #[test]
@@ -2006,9 +2123,9 @@ fn order_fixture_only_targets_the_viewport_of_the_active_drawn_hud() {
 
 #[test]
 fn fixture_world_events_use_the_action_for_their_screen() {
-    use crate::screens::main_game::EE_SCREENS_MG_CANCEL_UI_MODE as cancel;
-    use crate::screens::main_game_options::EE_SCREENS_GO_RETURN_TO_EDITOR_YES as resume;
-    use crate::screens::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
+    use crate::editor::scenario_editor::EE_SCREENS_SE_TEST_SCENARIO as play;
+    use crate::hud::main_game::EE_SCREENS_MG_CANCEL_UI_MODE as cancel;
+    use crate::menu::main_game_options::EE_SCREENS_GO_RETURN_TO_EDITOR_YES as resume;
     use actions::{EditorAction, InGameAction};
     assert_eq!(
         fixture_world_action(FORM_MAIN_GAME, cancel),
@@ -2025,4 +2142,235 @@ fn fixture_world_events_use_the_action_for_their_screen() {
     assert_eq!(fixture_world_action(FORM_SETTINGS, play), None);
     assert_eq!(fixture_world_action(FORM_MAIN_GAME, play), None);
     assert_eq!(fixture_world_action(FORM_SCENARIO_EDITOR, cancel), None);
+}
+
+#[test]
+fn sliced_and_tiled_widgets_have_no_seams_at_fractional_render_scales() {
+    use ee_iced::wgpu;
+    use iced_test::futures::futures::executor::block_on;
+
+    let instance = wgpu::Instance::new(&wgpu::InstanceDescriptor::default());
+    let Ok(adapter) = block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        power_preference: wgpu::PowerPreference::default(),
+        force_fallback_adapter: false,
+        compatible_surface: None,
+    })) else {
+        return;
+    };
+    let Ok((device, queue)) = block_on(adapter.request_device(&wgpu::DeviceDescriptor::default())) else {
+        return;
+    };
+
+    let render = |phys: (u32, u32),
+                  logical: (u32, u32),
+                  bg: iced_core::Color,
+                  build: &dyn Fn(iced_core::Size) -> ee_iced::Element<'static, ()>|
+     -> Vec<u8> {
+        let texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("seam_test"),
+            size: wgpu::Extent3d { width: phys.0, height: phys.1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut overlay = ee_iced::Overlay::<(), u32>::new(iced_core::Font::DEFAULT, 16.0);
+        let target = ee_iced::overlay::Target {
+            adapter: &adapter,
+            device: &device,
+            queue: &queue,
+            view: &view,
+            format: wgpu::TextureFormat::Bgra8Unorm,
+            physical: phys,
+            logical,
+        };
+        let mut clipboard = iced_core::clipboard::Null;
+        overlay.frame(&target, iced_core::Point::ORIGIN, ee_iced::overlay::Backdrop::Clear(bg), &mut clipboard, |sz| {
+            vec![ee_iced::overlay::Layer { key: 1, element: build(sz), initial_focus: None }]
+        });
+        let row_bytes = (phys.0 * 4 + 255) & !255;
+        let buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(row_bytes) * u64::from(phys.1),
+            usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(row_bytes),
+                    rows_per_image: Some(phys.1),
+                },
+            },
+            wgpu::Extent3d { width: phys.0, height: phys.1, depth_or_array_layers: 1 },
+        );
+        queue.submit(Some(enc.finish()));
+        let slice = buf.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |result| tx.send(result).unwrap());
+        device.poll(wgpu::PollType::wait_indefinitely()).expect("GPU readback failed");
+        rx.try_recv().expect("missing readback callback").expect("could not map rendered frame");
+        let data = slice.get_mapped_range();
+        let mut out = Vec::with_capacity((phys.0 * phys.1 * 4) as usize);
+        for y in 0..phys.1 {
+            let s = (y * row_bytes) as usize;
+            out.extend_from_slice(&data[s..s + (phys.0 * 4) as usize]);
+        }
+        out
+    };
+
+    // 1. Main-menu 3-slice SkinnedButton across 2560x1440 (1.875x), 1920x1080 (1.40625x), and 1024x768 (1.0x):
+    // translucent fill must have neither a dropped-pixel gap nor a double-blended overlap at slice boundaries.
+    let btn_tex = ee_iced::Rgba {
+        width: 256,
+        height: 170,
+        pixels: vec![0, 0, 0, 140].into_iter().cycle().take(256 * 170 * 4).collect(),
+        scale: 1,
+    };
+    let skin = ee_iced::ButtonSkin {
+        normal: ee_iced::skin::Slices::cut(&btn_tex, 84..147, 0..84),
+        pressed: ee_iced::skin::Slices::cut(&btn_tex, 84..147, 85..169),
+        hovered: None,
+        font: iced_core::Font::DEFAULT,
+        text_size: 20.0,
+        text_color: iced_core::Color::WHITE,
+        focus_color: iced_core::Color::WHITE,
+    };
+    for (phys, logical) in [((2560, 1440), (1366, 768)), ((1920, 1080), (1366, 768)), ((1024, 768), (1024, 768))] {
+        let px = render(phys, logical, iced_core::Color::from_rgb8(200, 130, 80), &|size| {
+            let r = theme::scale_rect([312.0, 328.0, 712.0, 412.0], size);
+            let btn = ee_iced::SkinnedButton::new(skin.clone(), "b", "");
+            theme::place(btn, r.x, r.y, iced_core::Length::Fixed(r.width), iced_core::Length::Fixed(r.height))
+        });
+        let scale = phys.1 as f32 / logical.1 as f32;
+        let r =
+            theme::scale_rect([312.0, 328.0, 712.0, 412.0], iced_core::Size::new(logical.0 as f32, logical.1 as f32));
+        let y = ((r.y + r.height * 0.5) * scale).round() as u32;
+        let x0 = (r.x.round() * scale).ceil() as u32 + 2;
+        let x1 = ((r.x + r.width).round() * scale).floor() as u32 - 2;
+        let base_i = ((y * phys.0 + x0) * 4) as usize;
+        let base_rgb = (px[base_i + 2], px[base_i + 1], px[base_i]);
+        assert_ne!(base_rgb, (200, 130, 80), "button must darken the background at {phys:?}");
+        for x in x0..x1 {
+            let i = ((y * phys.0 + x) * 4) as usize;
+            let rgb = (px[i + 2], px[i + 1], px[i]);
+            assert_eq!(rgb, base_rgb, "SkinnedButton seam at {phys:?} x={x} y={y}: got {rgb:?}, expected {base_rgb:?}");
+        }
+    }
+
+    // 2. LobbyTiledBg (100x100 tiles) and LobbyNineSlice (tiled interior) at 2560x1440 (1.875x) and 1920x1080 (1.40625x).
+    let marble = ee_iced::Rgba {
+        width: 100,
+        height: 100,
+        pixels: vec![210, 200, 185, 255].into_iter().cycle().take(100 * 100 * 4).collect(),
+        scale: 1,
+    };
+    let marble_handle = marble.handle();
+    let dlg_tex = ee_iced::Rgba {
+        width: 292,
+        height: 296,
+        pixels: vec![26, 34, 56, 255].into_iter().cycle().take(292 * 296 * 4).collect(),
+        scale: 1,
+    };
+    let ns = lobby_screens::skin::LobbyNineSlice::cut_tiled(&dlg_tex, [18, 22, 18, 18], false, true, true);
+    for phys in [(2560, 1440), (1920, 1080)] {
+        let px_bg = render(phys, (1366, 768), iced_core::Color::from_rgb8(255, 0, 255), &|_| {
+            lobby_screens::skin::LobbyTiledBg::new(marble_handle.clone(), 100.0, 100.0).into()
+        });
+        for x in 0..phys.0 {
+            let i = ((30 * phys.0 + x) * 4) as usize;
+            assert_eq!((px_bg[i + 2], px_bg[i + 1], px_bg[i]), (210, 200, 185), "LobbyTiledBg seam at {phys:?} x={x}");
+        }
+        let px_dlg = render(phys, (1366, 768), iced_core::Color::from_rgb8(255, 0, 255), &|size| {
+            let w = 420.0;
+            let h = 250.0;
+            let x = ((size.width - w) * 0.5).round();
+            let y = ((size.height - h) * 0.5).round();
+            theme::place(
+                lobby_screens::skin::NineSlicePanel::new(ns.clone(), 1.0, 1.0),
+                x,
+                y,
+                iced_core::Length::Fixed(w),
+                iced_core::Length::Fixed(h),
+            )
+        });
+        let scale = phys.1 as f32 / 768.0;
+        let dx0 = (473.0 * scale).ceil() as u32 + 2;
+        let dx1 = (893.0 * scale).floor() as u32 - 2;
+        let dy0 = (259.0 * scale).ceil() as u32 + 2;
+        let dy1 = (509.0 * scale).floor() as u32 - 2;
+        let mid_y = (dy0 + dy1) / 2;
+        let mid_x = (dx0 + dx1) / 2;
+        for x in dx0..dx1 {
+            let i = ((mid_y * phys.0 + x) * 4) as usize;
+            assert_eq!(
+                (px_dlg[i + 2], px_dlg[i + 1], px_dlg[i]),
+                (26, 34, 56),
+                "LobbyNineSlice vert seam at {phys:?} x={x}"
+            );
+        }
+        for y in dy0..dy1 {
+            let i = ((y * phys.0 + mid_x) * 4) as usize;
+            assert_eq!(
+                (px_dlg[i + 2], px_dlg[i + 1], px_dlg[i]),
+                (26, 34, 56),
+                "LobbyNineSlice horiz seam at {phys:?} y={y}"
+            );
+        }
+    }
+
+    // 3. HUD TiledSprite (BG_RESOURCE_BAR and BG_UNIT_INFO_TRANSLUCENT) at 2560x1440 (logical 2048x1152, 1.25x).
+    let tile_tex = ee_iced::Rgba {
+        width: 88,
+        height: 70,
+        pixels: vec![120, 120, 115, 255].into_iter().cycle().take(88 * 70 * 4).collect(),
+        scale: 1,
+    };
+    let tile_handle = tile_tex.handle();
+    let px_hud = render((2560, 1440), (2048, 1152), iced_core::Color::from_rgb8(255, 0, 255), &|size| {
+        let r1 = theme::scale_frac_rect([0.175, 0.90416664, 0.825625, 0.94166666], size);
+        let r2 = theme::scale_frac_rect([0.0, 0.7208, 0.17, 0.9417], size);
+        iced_widget::Stack::new()
+            .push(theme::place(
+                ee_iced::TiledSprite::tiled(tile_handle.clone(), 6.1597633, 1.0),
+                r1.x,
+                r1.y,
+                iced_core::Length::Fixed(r1.width),
+                iced_core::Length::Fixed(r1.height),
+            ))
+            .push(theme::place(
+                ee_iced::TiledSprite::tiled(tile_handle.clone(), 3.0909, 3.7857),
+                r2.x,
+                r2.y,
+                iced_core::Length::Fixed(r2.width),
+                iced_core::Length::Fixed(r2.height),
+            ))
+            .width(iced_core::Length::Fill)
+            .height(iced_core::Length::Fill)
+            .into()
+    });
+    for x in 460u32..2100 {
+        let i = ((1325 * 2560 + x) * 4) as usize;
+        assert_eq!((px_hud[i + 2], px_hud[i + 1], px_hud[i]), (120, 120, 115), "HUD resource bar seam at x={x}");
+    }
+    for x in 10u32..420 {
+        let i = ((1200 * 2560 + x) * 4) as usize;
+        assert_eq!((px_hud[i + 2], px_hud[i + 1], px_hud[i]), (120, 120, 115), "HUD unit panel vert seam at x={x}");
+    }
+    for y in 1045u32..1350 {
+        let i = ((y * 2560 + 200) * 4) as usize;
+        assert_eq!((px_hud[i + 2], px_hud[i + 1], px_hud[i]), (120, 120, 115), "HUD unit panel horiz seam at y={y}");
+    }
 }

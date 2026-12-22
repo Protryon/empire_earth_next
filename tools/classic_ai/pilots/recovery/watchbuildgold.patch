@@ -1,0 +1,34 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -688,6 +688,31 @@
+         end
+     end
+     if log_demand then
++        if view.epoch == 1 and view.stock.gold < (tiers[2].gold or 0) then
++            local foes = ai.memory{enemy = true, armed = true}
++            local tx, ty = R.town(view)
++            local seen = {}
++            for k,c in ipairs(rm.centres) do
++                for _,id in ipairs(c.u) do
++                    local u = ai.unit(id)
++                    if u and u.kind == "gold" and not seen[id] and (u.amount or 0) > 0 then
++                        seen[id] = true
++                        local dist, nearest
++                        for _,e in ipairs(foes) do
++                            local d = R.d2(u.x, u.y, e.x, e.y)
++                            if not dist or d < dist then dist, nearest = d, e end
++                        end
++                        local name = nearest and tostring(nearest.type) or "-"
++                        local pos = nearest and string.format("%d,%d",nearest.x,nearest.y) or "-"
++                        print(string.format("classic_lua gold.site mine=%d x=%d y=%d active=%d claim=%d recent=%d enemy=%d drop=%d jobs=%d stock=%d want=%d near=%s at=%s d2=%d town=%s,%s",
++                            id,u.x,u.y,c.active and 1 or 0,R.in_claim(view,memory,u.x,u.y) and 1 or 0,
++                            R.danger_at(memory,u.x,u.y) and 1 or 0,R.enemy_near(u.x,u.y) and 1 or 0,
++                            R.drop_near(u.x,u.y,6,false) and 1 or 0,R.gatherers(id),view.stock.gold,
++                            wanted.gold,name,pos,dist or -1,tostring(tx),tostring(ty)))
++                    end
++                end
++            end
++        end
+         local function row(t)
+             return string.format("%d/%d/%d/%d/%d", t.food, t.wood, t.stone, t.gold, t.iron)
+         end

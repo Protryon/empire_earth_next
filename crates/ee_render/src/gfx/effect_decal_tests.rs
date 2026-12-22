@@ -59,11 +59,11 @@ fn the_decal_sets_up_grows_fades_and_ages() {
     }
     assert!(h.calls.contains(&"queue 0".to_string()));
     let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DECAL);
     h.media = 9;
     // the media's result is ignored
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::default(), &mut h), 0);
     assert_eq!((back.ambient.size, back.ambient.age, back.ambient.hidden), (2.0, r.ambient.age, 0.0));
 }
 
@@ -92,13 +92,18 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             x.drawn(EeGfxEffect3DOp::SetUp.draws(), |l| effect2d(EeGfxEffect3DOp::SetUp, &mut r, &g, &mut h, l)),
             0
         );
+        // Fixed orientation consumes only the brightness draw.
+        let mut expected = ee_base::random::URandom::new(1);
+        expected.generate();
+        assert_eq!(h.random.random_seed(), expected.seed);
         assert_eq!((r.bounding_radius, r.particle.yaw, r.particle.brightness), (3.0, 0.0, 0.5));
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Queue.draws(), |l| effect2d(EeGfxEffect3DOp::Queue, &mut r, &g, &mut h, l)),
             0
         );
-        assert!(r.particle.moved);
-        assert_eq!(r.particle.draw_position.x, 0.1);
+        assert!(r.display_particle().moved);
+        assert_eq!(r.display_particle().draw_position.x, 0.1);
+        assert_eq!((r.particle.age, r.particle.last_time), (0.0, 0.0));
         x.drawn(EeGfxEffect3DOp::DrawPass6.draws(), |l| effect2d(EeGfxEffect3DOp::DrawPass6, &mut r, &g, &mut h, l));
         assert_eq!(
             x.calls[0],
@@ -115,8 +120,9 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
             0
         );
-        assert_eq!(r.position.x, 0.1);
-        assert!(!r.particle.moved);
+        assert_eq!(r.display_position(r.position).x, 0.1);
+        assert_eq!(r.position.x, 0.0);
+        assert!(!r.display_particle().moved);
         h.tick.now = 2000.0;
         assert_eq!(
             x.drawn(EeGfxEffect3DOp::Step.draws(), |l| effect2d(EeGfxEffect3DOp::Step, &mut r, &g, &mut h, l)),
@@ -125,11 +131,11 @@ fn the_particle_moves_in_the_queue_and_steps_to_the_move() {
     }
     assert_eq!(h.calls.iter().filter(|c| *c == "move").count(), 1);
     let mut f = Mem::default();
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, 0, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Save, &mut r, &mut f, SaveVersion::default(), &mut h), 0);
     let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_2D);
     back.position = Ge3DPoint { x: 9.0, y: 8.0, z: 7.0 };
     h.tick.duration = 1500;
-    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect2d_file(EeGfxEffect3DOp::Load, &mut back, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!((back.particle.draw_position, back.particle.duration), (back.position, 1500.0));
     assert_eq!(back.particle.velocity, r.particle.velocity);
 }

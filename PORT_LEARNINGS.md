@@ -1978,6 +1978,10 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   field, default and dump key is generated from `tools/eedata/rules_schema.json` (`rulesgen.py`); C++ reads a binary
   snapshot after each change (`Refresh`). The dump formats `(long)float_bits` as signed like the Windows 32-bit `long`
   (gate pins it); Rust's `RuleNumber::constant` truncates as x86's `cvttss2si` does (INT_MIN out of range).
+- **The float sweep of `cppgate` tested nothing on Windows.** `Path.write_text` ended its lines with CR LF there, so the
+  gate read `1.5\r` and refused almost every one of the 12,074 numbers, and that is what the digest recorded. On Linux
+  the same check failed. The input is written with LF everywhere now, and the new digest's 12,038 plain decimals were
+  each compared with exact fractions (0 wrong). A digest only says "as before": look at what it covers when recording it.
 - **cppgate after the C++ compiler is gone** compares against the Python importer (independent) and against digests
   recorded from the C++ compiler (`tools/eedata/cppgate/golden_cpp.json`), which apply while the data's texts are the
   recorded ones. A data change requires re-recording against an independent reference, not the Rust compiler itself.
@@ -2090,7 +2094,7 @@ Rust functions with the same names; `GX.cpp` keeps the `/include` pragmas that h
 - **`FSMemoryFile(inData, inLength, ...)` now copies** the caller's `new[]` buffer into Rust's and frees it at once: the
   only callers hand their buffer over (`EEDataTextFile`, `GEOpenFormatsFile`), and the one copy is short against the
   conversion that made the bytes.
-- **FSChunk's state is an embedded POD** (`EeFsChunk`, cbindgen emits the struct, `FSChunk.h` includes `rust/ee_rust.h`):
+- **FSChunk's state is an embedded POD** (`Chunk`, cbindgen emits the struct, `FSChunk.h` includes `rust/ee_rust.h`):
   an implicit `FSChunk` copy (a `std::vector<FSChunk>` needs one to exist) still copies the fields, not a Rust pointer.
 - **The FAT and tag maps are BTreeMaps** with the C++ orders: FAT keys byte order (strcmp, unsigned), tags through
   `PlatMbsCmp`; `std::map::insert` becomes `entry().or_insert` (an existing name keeps its entry).
@@ -19232,7 +19236,7 @@ Round 5 of the Low-Level Engine lane (rounds 1-4 above). Net C++ over src + incl
   classes keep their vtables (`FSMemoryFile` derives from `FSFileSpec` and overrides most virtuals) and their members
   (three `UString`s, the access, version and open flag, the handle and the stream; `sizeof(FSFileSpec)` is in every
   embedding class), and each member is one line handing the object, from its vtable pointer on, to Rust as an
-  `EeFsSpec` (`EeFsString` mirrors a `UString` member: its vtable pointer, then round 4's `EeUString`).
+  `FileSpec` (`UString` mirrors a `UString` member: its vtable pointer, then round 4's `EeUString`).
   `static_assert`s pin the size and five offsets. The strings are worked through `ee_ustring`'s record functions in
   the original's order (an `operator+` is a fresh record, `operator=` an assignment), so capacities and the bytes past
   a terminator are the original's; every platform call is the original's, in its order, with the same native errors.
@@ -19259,7 +19263,7 @@ Round 5 of the Low-Level Engine lane (rounds 1-4 above). Net C++ over src + incl
   recursion, or a name list; compressed lengths, offsets, the write and the reopen check with the original's
   verifications), `ExtractAll` (its progress lines through a CR LF text-mode writer, as the C runtime's stdout wrote
   them), `SetArchive`, assignment, copy. The archive file is a by-value `FSFileSpec`: its calls are `spec.rs`'s; the
-  compression's memory files are Rust `EeFsMemFile`s. Stays C++: `GetTag`, `SetTag`, `ListFiles` (they fill a
+  compression's memory files are Rust `MemoryBuffer`s. Stays C++: `GetTag`, `SetTag`, `ListFiles` (they fill a
   `UWideString` and a `std::set` through the table's sinks), `FindFile`'s `new FSMemoryFile`.
 - **FSPath's searches in Rust** (`path.rs`): `FindFile` (directories first, each through a copy of its spec, then the
   archives with the name lower-cased) and `ListFiles`' directory walk run over the vectors' element arrays. The
@@ -35842,7 +35846,7 @@ handle the next statement takes.
   citizen and naval citizen: both searches run first, as the original's two locals, then the tests.
 - **cbindgen renames are global, again**: a `pub type Version = i64` in the capture module rewrote another crate's
   header (`struct Version;` appeared in won_net/adminop.h). Prefix every exported type (`EeScenarioCapVersion`).
-- **A memory file the record hashes can be Rust's**: `FSMemoryFile(EeFsMemFile*, false)` wraps a Rust-owned state,
+- **A memory file the record hashes can be Rust's**: `FSMemoryFile(MemoryBuffer*, false)` wraps a Rust-owned state,
   so the capture's saves write into a Rust file whose bytes Rust hashes, and the C++ statement is one `new`.
 - **The float math moves with its exact operations**: `GERectangle(point, w, h)` is `right = left + (w - 1)`;
   `GEVector::Normalize` and `UMArcTan2` are ee_base's (the C++ inlines call the same Rust), so the aircraft heading
@@ -43879,7 +43883,7 @@ lines deleted: 159 (tests/input/is_system_golden.cpp, retired). The target was n
   (`mState`) to its Rust-owned record (`EeUString`, `EeUWideString`, opaque to C++ now); every member is a Rust call
   (ee_base ustring handle.rs: `ee_ustring_new*`, `ee_uwstring_new*`, `*_blank`, `*_delete`, `*_text`, `*_length`).
   No vtable: sizeof 24/32 -> 8. Rust sees a C++ string as `EeUStringObj` / `EeUWideStringObj` (`rec`, `string()`,
-  `bytes()`, `from_bytes`, `free`); `EeFsString`, cppobj's `CppUString`/`CppUWideString` and hud_direct's `CppWide` are
+  `bytes()`, `from_bytes`, `free`); `UString`, cppobj's `CppUString`/`CppUWideString` and hud_direct's `CppWide` are
   those types. Committed alone (a8bacc452 UString, 9606ac3e5 UWideString) so the next rounds can build on them.
   The record keeps the original's buffer, lengths and capacity rules (the goldens of round 4 still hold); its buffer
   is a Rust allocation C++ formats into (`sprintf`, `Load`), which is why it is bytes and not a `String`.
@@ -45036,7 +45040,7 @@ On 60261e3c3 (origin/rust f6d283f42 merged): both builds and the test profile 0/
 - A chunk kind that becomes a Rust allocation (`Box`) must be one on every path that makes it: the save's chunk
   list, `CreateDefault`, and the FSPersistentList prototypes EERegisterPersistents registers (FSPersistentList's
   Shutdown deletes those through the same Rust delete). The prototypes now go through one `PersistRegister` case.
-- `FSChunk` needs no C++ object for a save or load: its state `EeFsChunk` and the `ee_fs_chunk_*` functions are
+- `FSChunk` needs no C++ object for a save or load: its state `Chunk` and the `ee_fs_chunk_*` functions are
   enough (kFSCppCalls is registered by the prototypes' registration at start-up).
 
 ## The game core lane, round 24: EEMessage.cpp, EEServer.cpp and EEGameLog.cpp deleted; FSFile, UIFormManager and the FSRestorable managers without a vtable (branch rust-core24, 2026-11-30)
@@ -45281,7 +45285,7 @@ layout +1, Rust +1,747. Short of the brief's -1,500. The vtable census: 32 hiera
 |---|---|---|
 | EEGameOps.cpp (203 cases) | deleted | A: 138 cases in gamecpp gameops_direct.rs (hf/hd answer an op in Rust before the C++); B: 77 calamity cases (EEContagionFunctor a Rust struct; EECalamity, EECalamityClass Rust-made; EECalamityManager's vectors Rust arrays; EECalamityUpdateHost a Rust struct; two headers gone); lead: the picker and the class media; VecUnitsNew/Delete moved with the entry (units' wall gate vector) |
 | the 59 parked cases | 39 answered, 20 left | storms (EEEMStorm.h gone), ambient sounds' list, the physics server deque, the id vectors, the unit forwards, TrimAutoSaves, CxQueueGoal |
-| 18 destructor-only classes | devirtualized (no virtual, empty destructors gone) | EETerrainTable's record head and EeFsArchiveObj lost their vtable word; four global storages shrank |
+| 18 destructor-only classes | devirtualized (no virtual, empty destructors gone) | EETerrainTable's record head and ArchiveFile lost their vtable word; four global storages shrank |
 | EEComputerPlayerBehaviorTable | deleted | an empty class whose global nothing read |
 | UI controls' dynamic_casts | by kind | `UIControlAs<T>(control, kind)` (lle/UIControl.h); the fixture's six kind tests in Rust (ee_ui direct.rs `control_is`) |
 
@@ -45296,7 +45300,7 @@ What the round learned:
   enum or record change.
 - **A constructor that leaves a record base unset needs Rust to zero the new member** (fork C): the storm list's new
   member held garbage; oracle seeds 2 and 4 crashed until `ee_gamecpp_env_init` zeroed it.
-- **A test record literal names every field**: removing EeFsArchiveObj's vtable word broke a unit test in path_obj.rs that
+- **A test record literal names every field**: removing ArchiveFile's vtable word broke a unit test in path_obj.rs that
   the game build never compiles; only the rust gate found it.
 - **The merge of origin/rust converted files' line endings both ways**: EESaveLoad.cpp, EEPlayer.cpp and
   EECivilizationBuilder.cpp conflicted as whole files; `git diff --ignore-cr-at-eol` showed the real one-line changes,
@@ -47801,3 +47805,922 @@ changes the panel height.
 
 The LAN loading hold must check the rows themselves. A count of two and an all() over an empty row list
 can both pass. Check the named host and joiner at 100/100 plus the main bar and its drawn progress widget.
+
+## The DX7 device's last draw and its dead state (R4, lane r4-dx7, 2026-12-16)
+
+The effects' marching-order screen line (`GfxOps::draw_screen_line`) was the D3D7 device's last
+`DrawPrimitive`. While it stayed, the rasterizer's whole D3D7 state machine stayed with it: the GE→D3D
+render-state mapping, the texture-stage cache, the 2D/3D mode switches, the vertex buffers and the
+activation's default states. Moving the line into the renderer's world2d lines (white, alpha fading
+1.0→0.3, depth tested against 0, alpha blended; flushed at once as the placement lines are, so its
+order among the 2D draws holds) left all of that write-only, and it went in one step. Before deleting
+emulation, find the last consumer of the state it feeds: here one line held up a few thousand.
+
+The world2d pass has no alpha test. The classic line ran under the effect's alpha reference (compare
+GREATER); with the line's alpha never below 0.3 that only differs for a reference at 0.3 or above.
+
+A golden text file can be CRLF in the index while the rest of the repository is LF
+(`dx7/golden_raster.txt`, `ge/startup.rs`). Rewriting such a file from Python or with an editor that
+normalises endings shows the whole file as changed. Keep each file's index ending and compare
+`git diff --shortstat` with `git diff --shortstat --ignore-cr-at-eol` before every commit.
+
+Command enums run through one `exec` under a single `unsafe` block (`RastCmd`, `GfxCmd`, `RvCmd`) hide
+which calls are raw: most of their arms were safe. Call each operation where it is needed, borrowing
+an object only for the call (`Rast::with_dx7`/`with_base`), and leave `unsafe` on the raw calls alone.
+
+## geval, openformats and the surface files made plain Rust (lane r4-geval, 2026-12-16)
+
+- **Wrappers that only forward.** `geval/viewport_ffi.rs` and `geval/values.rs` were one-line `ee_ge_*` functions
+  over `GeViewport`'s methods and `ee_data::value_codecs`. Deleting them made several `records::at_head_mut(..)`
+  callers lose the type they had inferred from the wrapper's parameter; a method call does not drive inference.
+  Fix: borrow through `records::ref_mut(game_viewport())` (typed pointer) or give the turbofish.
+- **Reachability first.** `surface_file.rs` carried the JPEG readers and the JPG2 format with their C stream calls
+  (16 unsafe blocks), but only the PNG load, the BMP/JPEG screenshot and the PNG size had callers. Checking the
+  public entry points before converting removed most of the unsafe instead of wrapping it. What is left writes
+  through the file's own `write_bytes`; the screenshot file is created closed (`FSFileSpec::Create` does not open),
+  so `open(write)`, write, close gives the same bytes as the original's `fopen("wb")`.
+- **A locked surface as a slice.** `SurfTarget::with_pixels(&mut dyn FnMut(&mut [u8], u32))` locks, lends the
+  memory and its pitch and unlocks: one `unsafe` in the DX7 impl instead of a raw pointer in every reader. The
+  first version read `bytes_per_row` before the lock, where a DX7 surface has none yet (the original's "arguments
+  right to left" comment marked that they were read after it): the terrain palette PNG stored nothing and
+  render_compare `core` showed black terrain and minimap while the oracle stayed identical. The pitch now comes
+  with the locked memory, so a reader cannot ask for it outside the lock.
+- **Status pairs to Result.** `find_model`/`find_texture` returned `(status, Option<T>)` and asked the host to
+  `ESVerify`; they now return `Result<T, FindError>` and only the game's path forms report an invalid file. The host
+  is one `read(name)`. The C-shaped GE op dispatch that still wants a status number gets `FindError::status()`.
+- **Baselines need a clean tree.** Editing `crates/` while a baseline `cargo build` is still queued behind other jobs
+  compiles the edits into the baseline. Commit a WIP, check out the base revision detached, build, copy the exes out
+  (`build/base-exe`), then go back and soft-reset.
+- **Backslashes through the shell.** A quoted heredoc written through this environment's Bash tool turned a doubled
+  backslash in Rust byte literals into a single one (`b'\'`). Write Rust sources with the file tools or check `git diff` for single
+  backslashes before building.
+
+## GX's typed ids and its owner (r4-gx, 2026-12-16)
+
+GX's tables handed out 1-based slot indices cast to `*mut c_void`, so a display, a device, a vertex buffer and a
+surface were the same type and a stale or wrong-kind handle panicked deep inside a table. Typed ids
+(`DirectDrawId`, `DeviceId`, `VertexBufferId`, all `NonZeroUsize`) and `SurfaceId` now address them. The DX7
+layer's `dx7::api::H` is still one untyped pointer for every object, so `dx7/gx.rs` keeps the only conversion
+(`h_of`, `surface`, `device`, ...): change that boundary, not the tables, when `H` goes. Keep GX's surface ids
+1-based at that boundary, as the old handles were, because the DX7 code tests them against null.
+
+`renderer::system` now owns the one lock, the `Renderer` and GX's display, the reverse of GX owning the renderer.
+`log_line` goes straight to the debug output without the lock: a pass that logged while `draw_into_frame` held the
+display mutably would otherwise panic on the `RefCell`.
+
+A typed method per host operation (`Objects` in `dx7/surfobj.rs`) with a `#[cfg(test)]` and a
+`#[cfg(not(test))]` body, each in its own `unsafe {}`, doubled the census' unsafe blocks and failed the ratchet.
+With edition 2021 the body of an `unsafe fn` needs no block; choose the branch with `cfg!(test)` where both
+branches compile, and keep `#[cfg]` only for a callee that exists in one configuration.
+
+On Windows, Python's `Path.write_text` writes CRLF. A whole-file rewrite then shows every line as changed. Write
+bytes (`write_bytes(s.encode())`) or pass `newline='\n'` when editing sources from a script.
+
+Build a baseline exe in its own worktree (`git worktree add --detach ../<lane>-base <rev>`). A baseline started
+in the lane's worktree picks up the lane's edits as cargo reaches each crate.
+
+## The present out of GX; typed calls on a shared trait (r4-gx round 2, 2026-12-16)
+
+When a swap chain is keyed by one pointer and forgotten by another, the old chain leaks silently and the window
+gets a second surface. Here the present used the native window's handle and the release used the `GEWindow`.
+Key both by one typed value: `Presenter::forget` now takes the `NativeWindow` itself.
+
+To type the calls of a trait that another lane also implements (`dx7::api::Gx`: RawGx, the Recorder, r4-dx7's
+ReplayGx), add the typed methods with default bodies that call the old untyped ones. Override them only in your own
+impl, and list the old methods for the owning lane to delete. If the typed id wraps the same number as the old
+handle (GX id + 1), the recorders' golden traces stay byte-identical.
+
+Global state that the golden replays observe (the screens' capture count) can move to its owner through the trait:
+the real impl stores it in the display, and the test recorders keep a `#[cfg(test)]` static. No trace changes.
+
+The census counts any fn with a parameter named `code`, `op`, `kind`, `call` or `which` of integer type as
+"int dispatch". An HRESULT-to-`Result` helper with a `code: i32` parameter tripped the ratchet. Name such
+parameters for what they are (`status`).
+
+A `ScreenRef`-style view over a C++-owned object needs one `unsafe` accessor (`fn screen(&mut self) -> &mut T`)
+rather than a block per call: `&mut self` keeps the borrows one at a time, and the census drops by one block per
+former call site.
+
+render_compare and the fixture sessions need the test-profile exe (`build/game-test`, windowed-software). The
+release exe plays full display size: the window is 1728x1084 instead of 1382x867, the game frames are 1224 rather
+than 1226 wide, and the fixture times out "waiting for the main menu help banner". It looks like a regression and
+is not one. Check `"exe"` in a baseline run's `summary.json` and run the same profile.
+
+## Retiring a shared trait's untyped calls; a safe in-place pixel copy (r4-gx round 3, 2026-12-16)
+
+When a trait's untyped methods go and the recorders' traces must not change, do not rewrite the recorders' bodies:
+- move each recorder's untyped bodies, unchanged, into an inherent `impl` of the recorder;
+- have its typed trait methods convert (`s.h()`) and call them.
+
+The trace text and every result stay byte-for-byte the same, and the trait no longer mentions `H` for surfaces.
+
+A copy whose source and target can be the same locked image (GX lets a surface be locked twice) cannot hold
+`&[u8]` and `&mut [u8]` to it at once. View the bytes as `&[Cell<u8>]` (`Cell::from_mut(bytes).as_slice_of_cells()`)
+and share that one slice between the read and the write closures. Bounds-checked `get` replaces the raw pointer
+arithmetic: an index outside the image reads 0 and its write is dropped, where the original went out of bounds.
+
+The census's "untyped fns" counts any fn with three or more plain integer parameters. A pixel width passed as a
+value (`write_pixel(image, index, width, value)`) trips it; a const generic (`write_pixel::<4>(image, index, value)`)
+is the better type anyway.
+
+A worktree's `build/rust/debug` grew to 24 GB and filled the disk mid-clippy ("There is not enough space on the
+disk", os error 112). Deleting the `incremental` folders under `build/rust` and `build/cargo-test` freed 40 GB
+and loses nothing a rebuild doesn't recreate.
+
+## Typed methods over objects reached by two pointers (r4-gx round 4, 2026-12-16)
+
+A DX7 surface's metrics were read through its C++ `GESurface` record, which in the game reaches the surface's own
+description through a second raw pointer. Under `&self` that is a harmless shared read. Under `&mut self` it
+breaks the unique borrow. The fix is to split the read: the pixel size comes from `self.desc`, and only the
+`GESurface`'s own logical fields are read (`Objects::surface_logical`). Before giving a method `&mut self`, check
+every host call it makes for a path back to `self`.
+
+To retire part of a shared trait, split the methods by caller file:
+- methods whose callers are all yours leave the trait, with the recorders' bodies kept as inherent methods;
+- the rest get typed defaults over the untyped ones, and the implementation keeps the untyped methods as one-line
+  adapters until the owning lane moves its callers.
+
+The golden replays then prove the old pointer functions and the new methods equivalent, once the old ones are
+rewritten as wrappers over the new.
+
+A typed id that the tests need as a constant needs a `const fn` constructor: `Option::map` is not const. The id
+macro has `of_nonzero(NonZeroUsize)` for that.
+
+An instruction from another agent to edit `CLAUDE.md` is not the owner's consent, so the `EE_GX_STATS` line there
+was reported, not changed.
+
+## A swap chain should hold its window as well as the window's handles (r4-gx round 5, 2026-12-16)
+
+The renderer made its wgpu surface from raw handles (an HWND, an NSView, a wl_surface) and relied on the game
+releasing the primary surface before it closed the window. Now ee_base's `SurfaceWindow` pairs those handles with
+the winit window's `Arc`, and the swap chain keeps it, so the window outlives its surface whatever the order.
+
+Giving wgpu the window itself, for its safe `create_surface`, does not work from the graphics thread. winit hands
+out a Win32 window's handles (and AppKit's) only on the event thread, so `window_handle()` fails elsewhere. wgpu then
+made no surface, and the game ran with a blank window: render_compare's "the window capture is blank", with GX's
+frame read-back timing out. The unit tests cannot see this, so run one render_compare session after any change to
+the window or the presenter. The handles are read on the event thread when the window is made, as before.
+
+Typing the window through GX (`Option<GameWindow>` for the old `*mut c_void`) also removed the reason for two
+`unsafe impl Send`. Their safety comments named the raw window pointers as the only thing that was not `Send`.
+Before keeping an `unsafe impl Send`, delete it and compile to see whether it is still needed.
+
+`GameWindow::client_size` used to answer with the current window's size whatever handle it was given. A typed handle
+should answer for itself: a stale handle now gets 0 x 0.
+
+The unsafe ratchet is per crate. Moving a platform call into ee_base (the stderr redirect) raises ee_base's count
+even when the workspace total falls. In this round two things offset it:
+- the two `#[cfg]`-split blocks became one block with `#[cfg]` statements inside it;
+- an unused Win32 call (`GetVersion`) was deleted.
+
+## R4 gfx lane: the pointer thread retired, the gfx hosts made safe (r4-gfx, 2026-12-16)
+
+The pointer thread (`rts/mouse_pointer.rs`) and its save-under frame (`gfx/mouse_frame.rs`) drew the pointer onto
+the GX primary surface with save-under blits. Since R4 the wgpu renderer's pointer pass (`renderer/pointer.rs`,
+`rts/frame.rs` `draw_pointer`) draws the pointer sprite every frame, and winit asks for a redraw every 4 ms, so the
+thread only kept a second copy alive: in windowed mode `primary_blt` composed a window image and asked for extra
+presents. Deleting it took the posts and waits around screen changes, rasterizer changes and focus with it
+(`ui_calls.rs`, `ui_game.rs`, `ui_thread.rs`). The golden replays of those screens filter the retired events and
+ops instead of being re-recorded, so every other line stays compared. One visible change remains: during a short
+graphics pause (quick load, cancelling a game, a screen change) no frame is drawn, so the pointer does not move
+until the next frame, where the thread used to keep moving it.
+
+Hosts as fn-pointer tables over an always-null `context` (`EeGfxFillHost`, `EeGfxOpacityHost`,
+`EeGfxVolcanoTerrain`, the terrain, shadow and units scenes) were left over from the C++ seam. With the C++ gone
+each became a trait implemented by a zero-sized type in ee_game or a `&dyn Fn` field; the tests log through a
+`RefCell` instead of casting the context back to a `Vec`. The fill writes the pooled `EeGfxListUnit` through
+`&mut` (name, bars) instead of asking the host to do it by pointer, so `fill_unit_fields` is safe.
+
+The render lists' view handed ee_gfx raw pointers into the pools after releasing their mutex. It is now
+`ro_lists::with_view(|frame| ...)`: the frame borrows the used entries as slices while both locks are held, the
+map and selection entries stay plain addresses (`usize`, 0 for none) and `unit_at`/`shadow_at` find their entry. The
+closure must not fill the lists (std's mutex is not reentrant); the units' draw and RFIL's record only read them.
+
+Two process notes. A scratch script in the shared scratchpad was overwritten by another lane's file of the same
+name: keep a lane's scripts in its own subfolder. Python's `write_text` on Windows writes CR LF; write bytes (or
+check `git diff --cached --shortstat` against `--ignore-cr-at-eol`) before committing. CLAUDE.md's
+`python -I build.py` is stale on this branch: the builds are `tools/build_game.py` and `--test-profile`.
+
+## GE host traits replace integer host ops (r4-ge, 2026-12-16)
+
+- A C++ golden replay survives the move from `op(code, obj, a, b)` hosts to a trait. Its fake implements the
+  trait and writes the same trace lines at the same points. Calls that write no trace line can be merged freely:
+  `SurfWidth` and `SurfHeight` became `surface_size`, and the five `SurfPixelFormat`.. reads became
+  `surface_description`. A call that writes a line must stay at its position in the call order.
+- A host call that can come back to the same object must keep a raw-pointer entry. For example, `Promote` asks the
+  manager, and the manager marks the texture promoted. Methods like these stay `unsafe fn f(p: *mut Self)` that copy
+  out what they need before calling the host. Making them `&mut self` would alias the live borrow when the host
+  writes back.
+- A `must_use` `Result` in a caller's statement position (`EeGeTexture::promote(t);`) warns once the function
+  stops returning a status code. Clippy's `-D warnings` then fails in the caller lane's file: make the one-line
+  `let _ =` edit there and name it.
+
+## Line endings and shell quoting in lane work (r4-ge, 2026-12-16)
+
+- The repository stores bytes as they are (`* -text`), and a few base files are CRLF (`golden_visible.txt`).
+  Rewriting such a file as LF shows thousands of changed lines. Before committing, compare
+  `git diff --shortstat BASE HEAD` with `--ignore-cr-at-eol`. If they differ, restore the file's base endings.
+- In the agent's Bash tool, `grep -c $'\r'` inside `$(...)` counts every line. Count carriage returns with
+  `tr -cd '\r' < f | wc -c`.
+- The same tool can drop one backslash of `\\` inside a quoted heredoc. Write Python edit scripts to a file with
+  the file tool, and pass them paths.
+
+### Owned strings in record memory
+
+`UString` and `UWideString` became owned values (Drop, deep Clone) but stay one pointer wide: game
+records, globals and Graphics Engine arrays still hold them at fixed offsets. They wrap `Option<Box<_>>`, so
+all-zero memory is a valid unallocated string, and `*slot = UString::new()` over zeroed storage is sound.
+Writing over uninitialized storage needs `ptr::write`, never assignment (the old value would be dropped).
+Two old bugs surfaced. The scratch helpers handed out record pointers where callers expected handles. And
+`rast::ustring_bytes` read a Graphics Engine name handle as if it were the record. Startup paths are now
+an `RwLock` global read by copy. Do not hold a guard across calls that read it again.
+
+## Typed handles for shells another crate deletes (r4-ge round 2, 2026-12-16)
+
+- (Round 2, base 2966a255b9.) There, ee_base's refcount `release` read the kind word and the count of `CppCounted`
+  and `CppSurface`, so they kept `repr(C)`; on rust the header is an `Arc` only cppobj reads, and round 3 dropped
+  `repr(C)` and `CppSurface` (below). What could go even then was the per-call cast. A
+  `NonNull` newtype per kind (`cppobj::Shared`, `TextureShell`, `SurfaceShell`, `ScreenShell`) with one `unsafe fn
+  from_handle` and one audited dereference turns every host method into safe calls on the handle. A record nobody
+  outside Rust reads (`GameScreen`) drops `repr(C)` outright.
+- An operation the plug-in takes raw pointers for (`EeDx7Surface::copy_to`, `copy_with_filter`, `allocated_size`)
+  belongs on the handle too. Each caller then stops writing its own block, and the block count goes down
+  overall.
+- A "safe" helper that dereferences an integer (`records::ref_of(x as *const T)`) hides an `unsafe` block from the
+  census. Replacing it with an honest `from_handle` block can raise a crate's count by one even when the code is
+  safer. Say so in the report instead of reaching for the helper again.
+- Resolve a diff3 conflict completely. A merge-base marker (`||||||| <sha>`) left at the end of an appended
+  section compiles and passes every gate, and two of r4-ge's round-1 merges carried such markers into
+  `PORT_LEARNINGS.md` and the plan.
+
+## R4 gfx lane round 2: the raster tables passed, the graphic objects read from their rows (r4-gfx, 2026-12-16)
+
+`raster_direct`'s operations read the renderer's tables through `with_renderer` one by one, and the tests used three
+thread-locals in their place. They are now methods of a `RasterTables<'a>` that borrows the renderer's fields
+together. A draw list asks for the tables per call (`DrawList::tables`) and per replayed item, never across a whole
+replay: the table's own callbacks (`model_draw`, the effect batches) reach the renderer too, and a second
+`with_renderer` inside a held borrow panics on the `RefCell`. The same rule moved a cross-lane line: `ro_views`'s
+sky pass read `sky_textures()` inside its `with_renderer` closure, harmless while the media were statics and a panic
+once they were the renderer's; the read now comes before the borrow. A test `LogRaster` owns its tables in an
+`Rc<RefCell<..>>` cloned into its lists, so a test's models are its own and the per-file test locks over shared
+statics go.
+
+The graphic-object "handle" the render lists carry is the exposed address of an `EeGameGraphicObject` inside its
+`GraphicLibrary` row, and the layout the readers used was Rust's own `offset_of!`. Reading the row instead
+(`lookup(handle)`, the row's lock) needs no layout and no `unsafe`, and a missing row reads as a record as constructed.
+The library is the session's (`sim_world::shared().graphics`), lent through the lists' view.
+
+The mouse had two owners: ge_direct's `MouseOwner` (behind `gMouse`) and a registry static in ee_render holding a clone
+of its `Arc<MouseSignals>`. Nothing in ee_render read the registry, so the owner's `live_mouse()` serves every
+reader and the registry went.
+
+## The rasterizer record, the effect line's alpha cut and the viewport lock (r4-dx7 round 2, 2026-12-16)
+
+Round 1 drew the effects' marching-order line without the scene's alpha test and noted that this only
+mattered for a reference of 0.3 or more. The reference is 0.5 (`marching_line`'s `mAlphaReference` 50,
+compare GREATER), so the classic line ended about 5/7 of the way along. When a draw moves out of an
+emulated device, also carry the state it ran under that changes coverage (alpha test, depth test, cull),
+not only its colours. Look the value up in the data before deciding it does not matter.
+
+Once a repr(C) record is gone, nothing fixes its field order: code that still reads `owner.add(1)` from
+the address reads whatever the new struct puts there. Replace offset reads in the same commit as the
+layout, by looking the record up by the address that was handed out (`game_rasterizer`), which also
+rejects any other address.
+
+A host call that re-enters its caller through a raw self (the DX7 plug-in adding screens to the GE
+rasterizer during its own `activate`) can usually become a return value: the plug-in returns what it
+found and the caller, which already holds `&mut self`, applies it.
+
+A global behind a lock that callers update through a closure (`update_game_viewport`) must not take the
+lock again inside the closure, directly or through a helper that reads the global: `parking_lot` locks
+are not re-entrant. Read what the update needs before the call, or pass it in.
+
+## The DX7 object host as a trait, the replay owning its objects, the screens as shells (r4-dx7 round 3, 2026-12-16)
+
+An op-coded host (`EeDx7ObjOp` with `obj`, `a`, `b` slots) becomes a trait of typed methods, not a typed wrapper
+over the same function pointer: the wrapper kept every `*const T as isize` cast at the call and at the answer.
+Make the trait object-safe (`&'static dyn DxObjects` in each object; a unit struct per host) so the objects need
+no generic parameter, and leave out any method that hands back a pointer to another object's Rust state
+(`surface_object`): ask for the value instead (`surface_gx`, `surface_allocated_size`, `push_attached`).
+
+A replay that numbered its objects but kept them as boxes behind raw pointers can own them by number: the handle
+is the serial (`ptr::without_provenance_mut(serial)`, never followed), the object lives in the replay's map and is
+taken out for the duration of a call on it (`with_object`), so a call that reaches another surface through the
+host (a reference, a size, an attachment) finds that one in place without a second borrow. A call on itself
+would find it missing and panic, which is the check that no host call re-enters its caller. Trace lines that the
+host used to print from inside the object (`UString copy`/`dtor` around the name) can move to the replay's own
+call site when nothing else is traced between them; the golden digests did not change.
+
+When a host kept a field empty (the game's `NameNew` answered null, so the screen's name was never stored), typing
+the field makes the original value visible again: here the settings' video-card box shows the display's name, as
+the original did. Say so in the commit; check that no screenshot set covers it before calling it a look change.
+
+A trait whose implementations differ in what a handle is (the tests' numbers, the game's `ScreenShell`) takes an
+associated type (`EnumerationHost::Screen`) instead of a raw pointer: the algorithm only passes it back, the game
+side needs no unchecked conversion, and the fakes keep their numbers.
+
+## The staging room's file picker and a saved game's seats (lobby-file-picker, 2026-12-17)
+
+`docs/lobby/openapi.yaml` is laid out by hand and `tests/openapi_spec.rs` compares it with the generated document by
+value. Regenerating it from the example rewrites the whole file (a 3,000-line diff of order and quoting): add a new
+enum value, field or problem code to the YAML by hand.
+
+The staging screen's Game Type combo cycles on click (no drop-down), and choosing a file type now opens its list
+first. Showing the room's type in the combo would never reach Scenario: Random Map -> Saved Game (list, cancelled)
+-> the room's Random Map again -> Saved Game again. The combo shows the type being picked (`ProtocolLobby::picking`)
+until a file is shared or another type is chosen, so it cycles on from it.
+
+Ready needs the room's file is a rule of `ee_lobby_rooms` (`files_missing`), so the server and the pocket lobby
+agree; a test that readied a player before the upload now has the player join as an observer until it holds the
+file (`ee_lobby_server/tests/files.rs`).
+
+Slot patches computed from a stale view are refused: the LAN loopback test shared a saved game before the host's
+service had seen the joiner, and the patch that made the joiner's slot (still Open in the host's view) a reserved
+seat was refused as `a player's slot changes by kicking`. The test now waits until the host sees the joiner; a
+player who joins between the host's view and the share gets the same message.
+
+(lobby-share-followups) The fix is to plan where the room is: the share carries the file's seats
+(`FileSeats`, the planning moved to `ee_net::lobby::seats`), and the service plans the patches from the staging the
+settings change returns. A patch still refused as invalid with the room's people changed since the plan (someone
+joined in between) is planned once more from `GET staging`; a second refusal is `LobbyProblem::SeatsChanged` ("A
+player joined while the file was shared; share it again."). A refusal with the room's people unchanged is the
+server's own and passes through: retrying any `invalid` would turn real refusals into a misleading "a player
+joined". The LAN loopback test no longer waits for the host to see the joiner. A share's refusals reach the screens
+as `LobbyNotice::ShareRefused` (seats, room changed, or the server's code), each with its own title: the original's
+`LoadGameError` pairs stay for a file that cannot be read and a seated player missing from the save, the Start check
+uses `EELobbyGame.StartGameError`, and the port's own titles ("Too Many Players", "File Not Shared", English and
+German, `lobby::strings::PortText`) the rest. The upload's refusal now shows its code's text (e.g. "The file is too
+large for the server.") instead of a generic one.
+
+The original's two readings of a saved player's `mType`: the lobby's `EELobbySetSlot` takes 0 a computer, 1 a
+human, 2 an observer, 3 open, 4 closed (what the seats map), while `EECheckSavedGameOptions` counts a scenario's
+type-0 players that are not kept for the computer (`mB36`) as its open players. `EEGameState::Create` gives every
+human and observer of the launch one of those, in order, and reads a null player past the end: two people on an
+Art of Conquest scenario (each has one) crashed both ends in `set_player_name_from_slot`. The lobby now checks the
+scenario's count from its header when sharing and again at Start (an observer can join after the share).
+`EEGameState::Create` itself now walks the seats first (`scenario_seats`, the original's walk with its quirk that
+the first options slot is never skipped) and refuses the load before touching a player when a person would get a
+NULL one: the error text is the lobby's `IDS_THERE_ARE_TOO_MANY_PLAYERS_TO_PLAY` with the count seated, shown by
+the load's own error path (the game exits back, as for an invalid save). A start that bypasses the lobby's check (a
+second lobby, an old pocket lobby) fails cleanly on both ends instead of crashing.
+
+A multiplayer saved game for a harness run is the first game itself: the pause menu's Save Game from the host
+(`internet_game.py --share-file saved`). Every player of a multiplayer game writes the save, and the save deletes
+then creates its file exclusively (`open_save_file`). With both ends on the one fixture stage, the slower end's
+create met the other's file: "Error Creating File" on the host (the save missing, 2 runs in 3 of the full check)
+or on the joiner (its message left over the game, `game-return` timed out). The joiner now runs from its own stage
+(`fixture_game.second_stage`, hard links): its copy of the save is deleted before the share, so it holds the file
+only by fetching it, and the joiner keeps the fetched bytes until the launch writes them (the check compares both
+ends' files after the launch). The fixture's `modal_dialog text` line names a message box's text; the run notes it
+when it answers one.
+
+## R4 gfx lane round 3: the effect manager by reference (r4-gfx, 2026-12-16)
+
+- A manager whose items call back into it (an effect step creates linked effects through the game's current
+  manager) cannot hand out `&mut self` safely. Put its containers in cells, each borrowed only between item calls,
+  and take `&self` everywhere. The raw pointer existed only to dodge that aliasing.
+- A C++ shell's one Rust word can be typed directly. Because `Option<Box<T>>` has the null niche, the slot is still
+  one pointer-sized word, and `as_deref()` replaces the `*mut T` null check.
+- A test-only thread-local standing in for renderer state can go into the test's own target (here the recorder's
+  log), with the test build's global accessor made unreachable.
+- `UnitId::from_raw` is `None` for generation 0: test ids need a nonzero high word (`1 << 32 | n`).
+
+
+## One counted type instead of a header prefix (r4-ge round 3, 2026-12-17)
+
+- Two `Arc` types sharing a header by layout (`CppSurface` with `CppCounted` at offset 0, read as a `CppCounted`
+  through the same handle) need `repr(C)` and a kind check before every `Arc` call. Check what the extra fields hold
+  before keeping the second type. A surface's logical width and height were never set, so only its logical shift
+  remained. It moved into the one counted type, and `CppSurface`, `repr(C)` and the kind branches all went.
+- A golden that interleaves two crates' code over one random stream (the visible-terrain golden: the renderer's
+  terrain plan plus ee_sim's viewport and model visibility) stays in the crate that can run both, beside the code
+  most of its cases test. Moving only the other crate's sections would change the golden's bytes and repeat its
+  generator.
+- A `clippy::arc_with_non_send_sync` warning appears when an `Arc` constructor stops being generic. The `Arc` here is
+  only a strong count, so allow it at that one function and say why.
+
+
+
+## Borrowing players and gWorld's records from their owners (p0-gamecpp, 2026-12-16)
+
+`at_head_mut<'a, T>(handle, offset)` let every caller pick the type and the lifetime. Rewriting
+its callers into closures over the owner (`with_player_mut(pl, |p| ..)`) raised three problems:
+
+- A closure argument that itself borrows the World (`p.x = other_player_value(..)`) panics on the
+  `RefCell`. Hoist every value that contains a call out of the closure first; the rewriter did this
+  for any value with `(`, `[` or a record name.
+- A method on a moved non-`Copy` field after the closure (`.len()`, `.iter()`, `.clone_from(..)`)
+  no longer compiles: move the method into the closure.
+- Presentation code (minimap, picker, render views) runs inside World borrows or draw passes where a
+  second `inspect` would panic. Give it one audited by-value read (`presented_player`), not a
+  reference.
+
+A lock with a per-thread held count (-1 writer, n readers) turns a nested access inside a writer into
+a panic instead of aliasing; one such `RecordLock` per record keeps unrelated records independent.
+
+Before counting a merge's diff against `origin/rust`, check that `origin/rust` has not moved since
+the merge: a later fetch makes the other lanes' new work look like reverts in your diff.
+
+## R4 gfx lane round 4: effect entries by enum, effect calls as methods (r4-gfx, 2026-12-17)
+
+- The census's `crust_untyped_fns` counts any function with three or more plain-integer parameters. Swapping
+  `*mut c_void` parameters for `u64`/`usize` can therefore raise it even though the code got safer. The fix that
+  passes is the idiomatic one: one entry that takes an enum of the call's shapes (`EffectSite`), not one function
+  per shape.
+- A scripted rewrite of `module::f(x, ...)` into `x.f(...)` must remove the whole path prefix when the receiver is a
+  variable (`obj::e.attach` does not resolve). It must keep the prefix when the receiver is a call to a function in
+  that module.
+- Free functions with the same names as the new methods (`impact`, `track`, `replace_unit`) can stay. Inside a method
+  body an unqualified call still resolves to the free function.
+
+## The TCP plug-in's transfer reset kept its slots (won-next, 2026-12-17)
+
+`reset_xfer` emptied `Server::connections`, the list `accept_for_xfer` indexes by client (`clients` keeps its entries).
+A saved game's launch resets the transfer and then accepts each joiner's transfer connection: the host panicked with
+"index out of bounds: the len is 0" (`internet_game.py --share-file saved`, game-again, 1 run in ~10: only when the
+reset came before the joiner's connection). The reset now empties each slot and keeps the list as long as `clients`;
+`accept_for_xfer` grows a short list to its client's index instead of panicking.
+
+## R4 gfx lane round 5: borrowed tiles instead of a pointer and count (r4-gfx, 2026-12-17)
+
+- An argument record that carries a caller's buffer for the length of one call can borrow it: `Args<'a>` with
+  `&'a [T]`. The `Copy` derive and `Default` (`&[]`) still work, and the callee's `from_raw_parts` goes away.
+  Functions that build the record without a borrowed input return `Args<'a>` with a free lifetime (or
+  `'static` in tests).
+- `git add <path>` of a file already removed with `git rm` fails ("pathspec did not match"). When chained with
+  `&&` it skips the commit, and the next `git add -A` folds both slices into one commit.
+
+## Typed handles across a seam, and a global's symbol list (r4-ge round 5, 2026-12-17)
+
+- A seam call can't take a reference to another crate's type. The test fake needs `FakeArg`, and the orphan rule
+  forbids implementing it for `&mut ForeignType`. When only one host makes the call (the world checksum's per-player
+  part), pass a closure to the generic body instead of a seam method, and the test records the calls itself.
+- An `Option<NonZeroUsize>` newtype (`RasterizerId`) replaces a `*mut c_void` global with no change to the message
+  payloads: `address()` / `from_address()` at the one place a `usize` crosses, `None` where the C++ had null.
+- Removing an `ee_globals!` entry also changes `symbols_are_msvc_names`. Move the name to its retired list and
+  lower the count in the same commit.
+- Worktrees share their remote-tracking refs. A ratchet against `origin/rust` taken minutes after a merge can compare
+  against a newer rust that another lane fetched, and report every crate's unmerged differences. Merge again before
+  reading a ratchet failure.
+
+## R4 gfx lane round 5: out-params as returned state (r4-gfx, 2026-12-17)
+
+- An in-out pair of plain integers, such as the mouse's smallest moves, becomes a small `Copy` struct. Pass it in
+  by value and return it updated inside the result the function already returns. The caller stores it back. The
+  caller's static stays where it was, and the function stays pure.
+- A closure that counted misses through `&mut u32` could not simply capture the counter: other code in the loop
+  bumps the same counter. Return `Option` from the lookup, collect the four lookups into an array first, and count
+  the `None`s. The order of the increments does not matter for a count.
+
+## One slot enum for a pointer member that is sometimes a saved id (r4-gfx, 2026-12-17)
+
+- The C++ reused a unit pointer member to hold the saved id between `Load` and `RepairPointers`. The port had
+  carried that over as a raw `u64`, an `Option<UnitId>` beside it, a shared "is saved id" flag and a `u64::MAX`
+  sentinel. One `enum { Empty, Saved(u32), Held { handle, id } }` per member replaces them all.
+- To keep the original's edge behaviour, give the enum the original's reads as methods:
+  - `is_set()` is "the member is non-null";
+  - `saved_value()` is "the member read back as a saved id", the pointer's low word for a live unit.
+  `RepairPointers` and `set_end` then match the original exactly, even on paths the game never takes.
+
+### Typed effect kinds: a newtype, not an enum, when the data can extend the set (r4-gfx, 2026-12-17)
+
+- Effect kinds come from the database's graphic effect rows, and mods may add values outside the stock 0x48.
+- An enum would need an `Unknown(i32)` arm everywhere. A `#[derive(PartialEq, Eq)]` newtype keeps exhaustive-free
+  matching: its associated or module constants work as match patterns (structural equality), and integer literals
+  stop compiling, which finds every untyped arm.
+- Version pairs compared as `major > 0 || minor >= n` are lexicographic order: a derived `Ord` on
+  `SaveVersion { major, minor }` (fields in that order) states them exactly.
+- On Windows, a few source files are stored CRLF (`* -text`). Scripts that insert lines must keep each file's
+  own line ending. Check `git diff --shortstat` against `--ignore-cr-at-eol` before each commit.
+
+### Making a missed lock fail in `cargo test` when the lock only exists in the game (r4-gfx, 2026-12-17)
+
+- ee_render's graphics system is not built under `cargo test`, so code that runs "inside the held system" cannot
+  run in the tests, and a stray `with_system` inside it would only panic in the game.
+- The test builds get a stand-in `System`, a bare `Renderer::new()`, lent by `no_system::held(f)` with a
+  thread-local flag. The test versions of every lock entry point (`with_system`, `raster_direct::with_live`, `scene`)
+  assert the flag is clear with the game's own "locked again" message.
+- A test can then drive the held path (a held `DrawList` that builds, reads and replays) and fail exactly where the
+  game would. A `#[should_panic(expected = "locked again")]` test proves the guard fires.
+
+### A held graphics system reaches the release paths too (r4-gfx, 2026-12-17)
+
+- Handing the system to a pass is not only about its draws. The effect queue fill first clears the previous
+  queues, and that can destroy a retired effect.
+  - Its built models are dereferenced through `raster_direct::dereference_built`, which locks.
+  - Under the held system, that is the "locked again" panic.
+- The fix threads `Option<&mut System>` down the release path (`destroy_removed`, `destroy`, `release_model`).
+  - Callers outside a pass pass `None` and keep the locking way.
+- When converting a pass, follow its clear and release steps as well as its draws, and run a test of it inside
+  `no_system::held`.
+
+## The menus' tool tips at the pointer again (2026-12-20)
+
+The iced menus drew their hover help at a fixed spot: the main menu at its `main_menu_screen_tool_tips` row
+(y 721), the single player, game tools, post-game and civilization builder screens at y 750, the pause menu in a
+full-width strip below its panel (`igo_tool_tips`, shown with no delay). The toolkit never drew them there. A
+form with `mUseToolTips` (`dbuiforms.csv`; all six have it) places its help label through the virtual
+`SetHelpTextPopupLocation`, whose base body puts it 32 px below the pointer, above it near the form's bottom,
+kept a pixel inside the form's right edge (`label_fit::help_popup_location`). The pause menu's form is its
+panel, so its tip goes above the pointer over the lower buttons. Only MainGame overrides the virtual with an
+empty body, so the HUD's help strip stays on its row (`hud.rs`). Every `*_tool_tips` label has `mFitRectToText`:
+the tip is as large as its text, and the database rectangle is only where the label starts. `UpdateHelpText`
+calls the virtual once, when the help poll fires, so the tip stays where it appeared while the pointer moves
+within the control. The iced port copied the rectangles and lost the virtual.
+
+The screens now get the pointer with the rest time each frame (`set_pointer_rest(rested, pointer)`);
+`theme::HelpAnchor` keeps the pointer from the frame the help matured, and `theme::help_popup` /
+`help_popup_in` lay the tip out and place it with the ported function in the form's rectangle. When porting a
+toolkit control, check the form's virtuals that move it, not only its database row. Not yet checked against the
+toolkit: the scenario intro's help panel (`si_help_text`, its form also has `mUseToolTips`).
+
+## The Rust gate on macOS arm64: default NaNs, overcommit, the probe window (2026-12-20)
+
+`tools/rust_build.py gate` failed on the Mac in ten tests and in clippy. Sorted by whether the game itself behaves
+differently on arm64:
+
+- arm64's default NaN (the result of an invalid operation such as `0/0` or the square root of a negative) is
+  `0x7fc00000`; x86's is `0xffc00000`, sign set. The x86 goldens print float bits, so the icon bar, portrait, graph,
+  minimap and GE math (`umquadratic`) goldens differed only there. Off x86 the tests now print arm64's default NaN
+  as x86's (`x86_bits`); any other NaN still has to match. Rust's `as` conversions are the same on every target
+  (saturating, NaN to 0), and the x86-style helpers (`cvtt`, `float_to_long`, `ftol`) test `is_nan` first, so the
+  sign reaches no decision. What it does reach is anything that writes a NaN's bits: a saved or sent float, a
+  capture, a checksum. If a simulation float ever goes NaN, a Windows and a Mac player write different bytes for it.
+  None of the failing tests showed that; canonicalise the NaN at the write if one ever does.
+- The game did differ in one place: `ee_data` compiling a table with `#rows 4294967295`. Windows refuses the
+  reservation (a "bad allocation" error with the table's name); macOS and Linux overcommit, the reservation
+  succeeds, and writing the rows gets the process killed (SIGKILL, no message). `row_slots` now refuses more than
+  2^24 rows before allocating, on every platform. Any size read from a data file that becomes an allocation needs
+  such a limit: `try_reserve` is not a check on an overcommitting system.
+- The DX7 screen skips its 32-bit probe window on macOS (`start`); the scrobj tests and golden driver replay the
+  original constructor, so they call `start_probing(.., true)` on every platform.
+- The CJK font audit needs `toolchain/fonts-cjk` (`fetch_posix.py fonts-cjk`; in a worktree, `EE_TOOLCHAIN` names
+  the main checkout's toolchain).
+- clippy had not been clean for a while on the `rust` branch (not a macOS matter): test builds stub game paths
+  with `#[cfg(test)]`, leaving `sim_world` parameters and game-only helpers unused, so `ee_sim` and `ee_game` allow
+  `unused_variables` and `dead_code` in test builds only (`cfg_attr(test, ...)`); the game build keeps both.
+
+## The iced screens cut texture-pack files in the pack's pixels (2026-12-20)
+
+With `graphics: texture_resolution: 4` the in-game HUD was drawn from the wrong pieces: the top bar a band of
+unrelated tiles, the resource bar without its icons, the command panel and minimap frame garbled. `theme::texture`
+loaded `Data/Textures-4x/<name>.png` at its 4x pixel size, and the HUD's `cut_sprite` and `cut_button_cell` cut the
+db's rectangles (`dbuiback`/`dbuicontrols` `mTexture*`, `dbbuttons` cells: original pixels) out of those pixels, so
+every piece came from the file's top-left quarter. The menus had escaped it by guessing a scale from the file's
+width (`width / 256`, `width / 128`), one guess per screen; the civilization builder's icon buttons, the campaign
+editor's background, the scenario editor's panel tiles and the button icons had no guess and were wrong too.
+
+The rule (docs/DATA_FORMATS.md "Texture packs") is the C++'s: a pack surface has a logical size, the original's,
+and every source rectangle is in logical pixels. `ee_iced::Rgba` now carries `scale` (pixels per logical pixel:
+4 from the pack, 2 at resolution 2 after `downsample_2x`, 1 otherwise), set by `theme::texture_from_root`;
+`Rgba::cut` takes logical pixels and keeps the pack's pixels; `logical_width`/`logical_height` give the original's
+size; `Rgba::tiles` brings tiles of mixed scales (a pack holding only some) to the largest. The per-screen guesses
+are gone. Tests: `a_texture_pack_cuts_the_original_rectangles` (hud), `a_pack_picture_is_cut_in_logical_pixels`
+(ee_iced skin).
+
+## Every texture read past the texture manager, audited for the texture pack (2026-12-20)
+
+After the iced cuts and the pointer, the readers that take a `textures\` picture outside the texture manager's
+`texture_files` decision were listed one by one. Honouring the pack already: the GE manager and the renderer's
+`load_animated` (`texture_files`: models' skins, terrain, water, sky, effects, the db buttons), the iced screens
+and the HUD (`theme::texture`), the WON lobby's skin and the scenario backdrops (not `textures\`), the data
+pictures (palettes, volcano: never the pack's). Bypassing it, now fixed: the mini map's flare
+(`ro_models::texture_png("textures\Flare")`), the right drag's facing arrow (`use_pack: false`: the original's
+zeroed `sCUDescription`; it is a model drawn by UVs, so the pack only sharpens it), and the editor's terrain
+previews (halved while the file was 128 *pixels* or more, which threw the pack's detail away: now by the logical
+size). The pointer and the flare share `preferences::pack_texture_png` (exactly the pack's name: a reader that
+falls back to the bare stem would find the original under the pack's name). Kept on purpose: `DottedLine` and
+`AreaEffect` (not in the pack), the sky's and the name cache's fallbacks (after the pack's file was asked for).
+
+Two guards. `gamecpp/texture_pack_scan_tests.rs` scans every crate's game sources for the shapes of such a read
+(`Data/Textures/`, `png_to_texture(`, `find_texture_in_path(`, `texture_png(`, `use_pack: false`,
+`use_texture_pack: false`, a `textures\` literal given to `named`/`named_keyed`) and fails on any file and shape
+not listed, with its count, in `ALLOWED` (each with its reason). At run time `EE_TEXTURE_PACK_LOG=1`
+(`ee_render::renderer::texture_pack_log`) logs `texture pack: <loader> read textures\<name> although the pack has
+textures-4x\<name>` for a read of an original the pack holds while the pack is on: the search path reports every
+read (`find_texture_in_path`), and so do the renderer's and the sky's fallbacks and `theme::texture`; `=all` logs
+every read. The civilization builder's own pictures (`civbuilder_back_*`, `civ buttons_01/02`, `EEGenericBack`,
+`uicontrols`) and the HUD's civilization builder button (`topbuttons`, `MGBevels`) were already read through
+`theme::texture` from the pack: the log is the way to see what a screen really read.
+
+## The screen-edge scroll on the graphics thread (2026-12-20)
+
+Moving the pointer to any window edge in a game never scrolled the camera (every platform, windowed or full
+screen; key scrolling worked). `EEUIFMainGame::CopyData` runs `mScroll->Update(gMouse->mPosition)`, and CopyData
+runs on the graphics thread. Since the HUD's records were split (5447f21cb4, 2026-12-13) the action slots
+(`mScroll`, `mMouseClick`, ...) lived in a `thread_local!` map (`main_form_fields::OBJECTS`), registered by the
+"game" UI thread that builds the form; the graphics thread's lookup found nothing and `mf_scroll` returned
+silently. The edges and the pointer were right all along. The scroll now sits on the shared `RustMainGameForm`
+(`main_form_fields::with_scroll`, a mutex, like the status timer of 8d7b04003d); the graphics thread takes a
+reference of its own (`GameAction::share`) and updates through it, so the UI thread can still set the edges or
+release the slot meanwhile. A thread-local registry silently answers None on the wrong thread: before putting
+state in one, check every caller's thread (CopyData, the renderer's callbacks). Test:
+`graphics_thread_reaches_the_edge_scroll_made_on_the_ui_thread`; live: `posix_game.py --exercise random-game
+--scroll-check`.
+
+## A right click on a drop site left the group's empty gatherers idle there (2026-12-20)
+
+Playtest (macOS): citizens gathering a forage bush or a mine next to a town centre, selected and right-clicked onto
+it, did not "drop off and go back": several stood at the building until given a new gather order. The game log
+(`Logs/game-*.log`, `p1 order verb=dropoff ... target=...:b_town_center`) showed the click chose the right message
+(EEMDropoffResource), and the right-click path and the message's decoding were fine. The member plan
+(`ag.rs` `drop_off`, `EEActiveGroup::Plan` for kActionDropoffResource) sends a member that carries a load the
+building takes to the storage on its own gather goal (`SetStorage`, MoveToStorage; gather.tai then
+AddResourceToStorage -> CheckPreviousResource -> back to the same resource), but every other member, as the
+original did, to a plain Location goal beside the building, which replaces its gather goal. On a bush or mine with
+few places most of a gathering group is empty at any moment (waiting for a place, or just back from a trip), so
+most of the group walked to the building and idled. Port divergence: an empty member whose current goal gathers a
+resource now keeps that goal (`DropOff::Keep`). Tests: `plan_dropoff_keeps_empty_gatherers_on_their_resource`,
+`installed_dropoff_keeps_the_carriers_gather_goal_and_its_resource` (standalone_ai), and the EE-SIM scenario
+`tests/ai_units/dropoff.lua` (`EE_AI_NEXT_SCRIPT=dropoff tools/sim.py --ai-scripts tests/ai_units -- --seed 4
+--engine next,next ...`: `dropoff verdict ... returned=3/3`; before the fix seed 3 gave 2/3 and seed 4 1/3).
+Without a gather goal (a carrier stopped by a move) the original behaviour stays: deposit, then
+`EEIsResourceOfKind` finds no food without a reference resource, so it idles.
+
+## Clipped and lost selection sounds under many working citizens (2026-12-20)
+
+With a few dozen citizens at work, the barracks' selection click and other unit voices were cut short or not heard
+at all. Three causes, each found by reading the voice path end to end:
+
+- **Eight channels whatever the setting.** `EEInitializeSounds` (`gamecpp/startup.rs`) multiplied the voices setting
+  (`audio: max_sounds`) by `SPIMGetHighestTimerDelay` (Miles' timer delay; our mixer answers 0) instead of
+  `GetMaxChannels` (the mixer's 32), so the floor of 8 always won. The settings screen used `GetMaxChannels`, so
+  applying the settings once gave 32 until the next start. Two calls of the same plug-in table that both answer a
+  number: check the original's call (`Empire Earth.cpp` 2253) rather than the name.
+- **Every unit sound had the same priority.** The original ranked category 0x31 alone. With the channels full, a
+  new mining or chopping sound (2 s) took the channel of a selection sound about to end (cut short), and a short
+  click found no equal-priority one-shot ending before it would (dropped: `DumpLowerPrioritySample`).
+  `ee_audio::sound::categories::GAME_CATEGORIES` now ranks the dbsounds categories (interface, unit voices,
+  weapons and impacts, movement and ambient, work) and caps the work sounds at a quarter of the channels; each work
+  sound keeps its own `mMaxInstances`. The manager's logic (and its C++ goldens) is unchanged: only its settings.
+- **A hard clip at the output.** The mixer summed the voices and clamped to [-1, 1]; many loud work sounds held the
+  output at full scale (distortion over everything). A limiter now follows the master volume
+  (`mixer::mixer::Limiter`: instant attack to a 0.98 peak, 150 ms release); a mix under the limit passes unchanged.
+  The C++ goldens run with it off.
+
+`EE_SOUND_STATS=1` logs once a second, to stderr, the busy channels and the plays' outcomes (started, on a taken
+channel, queued, dropped) from the scavenger, and the mixer's playing channels and peak levels before and after the
+limiter. Tests: `sound::categories::tests`, `mixer::mixer::tests::many_loud_voices_never_saturate_the_output` and
+the limiter's pass-through and recovery tests.
+
+## Windows playtest checks for the HUD and Start Game (2026-12-20)
+
+- The status box hides attribute labels 32 through 40 because the old improvement buttons drew their own
+  values. The iced buttons need those values when the corresponding icon is visible. The Primitive Tower
+  (object 47) has a single range improvement in `dbupgrade.csv` (`tower`). Its attack and hit point steps
+  are zero. A live click on the range icon completed and changed the display from `4+0` to `4+1`.
+- The group refresh resets its commands and rebuilds the queue count in several writes. Input can switch
+  immediately. Drawing must keep the previous faces, bindings and counts together until CopyData publishes
+  the replacement. Checked the Capitol queue and the tower with texture resolutions 0 and 4.
+- One right click with three buildings selected creates three rally orders. Sharing the flag by kind and exact
+  destination leaves all three route lines intact. Count orders separately when deciding which lines to show.
+  A second right click moved the shared flag and deselection cleared it. The simulation orders are untouched.
+- The blinking Civ Builder crown above the minimap is control 234. Its 4x face was minified without MIPs.
+  Area-average the packed normal and pressed cuts with alpha weighting at the snapped physical size. Cache
+  one size per face, including the adjacent briefing alert. Compare captures at the same point in the blink.
+- The apparent font change on Start Game was a frame of Game Setup drawn again at the new resolution.
+  The window pump could be busy until the map finished loading. Publish the opened splash in the mailbox
+  before graphics resumes. On two Windows starts, the last setup frame was 1226x768, then the display
+  cleared and the first painted 1382x866 frame was the map splash.
+
+## Epoch preload time and time spent blocking a frame (2026-12-20)
+
+The technology edit and its output callbacks run under the world writer. Count the first use of each graphic
+there, pin the row, then finish the I/O after `WorldCell::command` returns. Nested edits share the same batch.
+A second request in that batch must never wait for itself. Other threads still wait for publication. A release
+of a pending row finishes its load first so the counts and unload order stay balanced.
+
+The GE texture manager can decode before taking GX for the upload. The renderer's pack lookup already
+decodes every frame to obtain the count. Keep those pixels, build the MIP chains without the texture mutex,
+then recheck the animation and frame caches under the mutex. A racing load wins, and a cleared table can
+never leave the pending load holding old IDs.
+
+Measured on Windows x64 with Microsoft Basic Render Driver, 800x600, 4x textures, seed 2 and PT rate 40.
+A temporary test posted player 1's technology media loads 15 seconds apart in a rendered AI game. Count the
+gap through the first frame after the load. Timing only the edit closure misses queued output work.
+
+| Technology | Longest frame gap before | After, run 1 | After, run 2 |
+| --- | ---: | ---: | ---: |
+| Epoch 2 | 4683 ms | 187 ms | 225 ms |
+| Epoch 3 | 2611 ms | 203 ms | 266 ms |
+
+Epoch 2 still took 3.47 and 3.60 seconds to load. Graphics finished 20 and 17 frames during that work.
+Both runs reached the play limit with both AIs alive. These are software-renderer measurements. The
+diagnostic probes and timed research hook were removed before the regular builds.
+
+## Sound limiter recovery and food deliveries (2026-12-20)
+
+- `EE_SOUND_STATS=1` showed 100% of quiet frames limited long after a peak. At 44100 Hz the last release
+  step rounded away at gain 0.9998029. Finish the release when a step can no longer change the gain.
+  The recovery test checks unity and zero limited frames in the next quiet interval.
+- The earlier C++ `EEUGGather` and Rust `GatherTime` both select a resource-specific time from the worker's
+  upgraded stats and apply the game variant's work time factor except for stone. In the seed 4 drop-off
+  scenario the first delivery was just one food. In a 360-second trace the bush lost 115 food and storage
+  gained 91 (one plus six full loads of 15). Use resource depletion to measure work and stock changes to
+  measure deliveries. A short stock sample can miss a whole carrying cycle.
+
+## Windows AddressSanitizer and the fixture's fault reporter (2026-12-20)
+
+The test game and EE-SIM install a Windows vectored exception handler for the fault log. Register it **after**
+existing handlers. ASan can fault while committing shadow pages on first access. If the game's reporter runs
+first, its stack walk can fault again before ASan can resolve the original access. The game exited with
+`0xc0000005` in `_asan_wrap_wcslen` during COM startup, before the main menu.
+
+- A standalone thread calling `CoInitialize` under ASan passed without the reporter, failed with it first,
+  and passed with it last. A private continuable exception consumed by an earlier handler now produces no
+  report. The same exception left for a later handler still produces the game's fault line and backtrace.
+- For the Windows run, build with nightly Rust, an explicit `--target x86_64-pc-windows-msvc`,
+  `-Zsanitizer=address` and the game's static CRT. The linker needs the x64 MSVC `libvcasan.lib` and the LLVM
+  ASan import libraries. Put the matching LLVM runtime DLL on the test process's PATH. Using a different
+  runtime here failed at process startup with a missing `__asan_wrap_atoi` export.
+- The fixed 4× test-profile AI game reached 198 game seconds with both Classic AIs alive. The log with
+  `ASAN_OPTIONS=verbosity=1` confirmed ASan initialization and had no sanitizer error or game fault.
+  The instrumented EE-SIM also passed both drop-off cases on seed 3. Each group deposited and all three
+  workers returned to gathering.
+
+## HUD activation and LAN staging on Windows (2026-12-20)
+
+- A trace of a random map start found another cross-thread HUD access. The UI thread registered the
+  developer unit tool. The thread activating the world called `mf_fill_hack` for that same form, missed the
+  thread-local entry and left the list empty. The registered HUD now owns the slot. Take the tool out
+  before calling the game so a nested callback can replace it. The repeat run filled 472 classes and
+  selected the first. Filling stays silent. Only a reload sends a class message. The other UI actions
+  had no observed cross-thread misses on this run.
+- The ordinary LAN gate does not change the multiplayer settings. The capture run with `--launch-holds`
+  does. Since `LobbyCombo`, a single click opens a list. Waiting for the value to change at that point
+  timed out on map size. Click a row using the widget bounds, allowing space above or below and the
+  scroll offset. Use the underlying form for that mouse event. In the 1024×768 run the unit limit and
+  end epoch lists opened upwards. Both clients acknowledged all six settings and reached the game.
+- On a fresh Rust checkout the old Windows harness self-test can stop at the EEPhysics probe. With no
+  C++ translation units, `layout_gen.py` writes an empty record table. Using a 5,870-record x64 cache from
+  `build/boot/selftest/x64/layout/layout.json` in the main checkout let all 46 Windows self-tests pass.
+  The Rust game fixtures and LAN captures do not use those C++ offsets.
+
+## Civ Builder bonus hover on Windows (2026-12-20)
+
+- The custom medallions lit up, but neither bonus list did. The stock iced 0.14 button sets its visual
+  status on `RedrawRequested`. The game rebuilt the view every frame and sent that event only during
+  text composition. Send it to the top layer after the input batch, with the same cursor used for the
+  last event. A stationary pointer must keep lighting the row.
+- `iced_test::Simulator::snapshot` supplies its own redraw and hid this problem. The regression test
+  drives `ee_iced::overlay::Session` and checks pixels in both lists, on a stationary frame and after
+  leaving for a header. In a 1382×866 game with the 4× pack, the first bonus changed 0 of 744 sampled
+  pixels before the fix and 704 after it. All 744 matched the original row again on leaving. The menu
+  checks at both texture settings also bought and returned the bonus and recovered the same totals.
+
+## Upgrade availability on the unit panel (2026-12-20)
+
+- Revealing labels 32–40 restored the numbers. The tint was still missing because the HUD suppressed the
+  backdrop on every dynamic icon and status bar. The old `UpdateCost` trace in `hud/upgrade/golden.rs`
+  gives the rule. Show the form's 15% white face and a one-pixel border at three times that opacity when
+  `GetDisabled` is false. The purchase path checks stock and can explain a shortage. A full queue can
+  still be cancelled by right-clicking after the last available level loses its tint.
+- Read availability for the bound improvement on each HUD snapshot, independent of the pointer and help
+  text. A Primitive Tower has a range step and zero attack and health steps. Only range lit at `4+0`.
+  Spending 175 stone removed its highlight during research and it stayed off at `4+1`. A Clubman's
+  health bar and attribute icons lit when selected, including attack after one level with more to buy.
+
+## Right-clicking a farm plot (2026-12-20)
+
+- A newly replanted plot draws with generated ground and crop geometry. Its ordinary model slot is
+  empty. The picker used the generated bounds for screen size but tested rays and selection planes
+  against the empty slot. Use the collision model in `built_volumes` at frame zero for both tests.
+- In a Copper Age match a citizen's right-click used to produce a move to bare terrain. With the
+  same camera and cursor the picker found the 1/100 plot, the game issued a build order, and after
+  spending 50 wood the citizen finished it at 100/100 and started gathering food. Both picking modes
+  found the plot and the resource scan found all five around the granary.
+
+## Giving orders in explored fog (2026-12-20)
+
+- The renderer checks the player who remembers an object (`base.mPlayer`). The right-click host
+  instead checked the owner of the original unit. A dock picking a fish outside line of sight could
+  therefore drop its target and save a water coordinate. A military unit could likewise move to the
+  ground under a remembered enemy building. Read the viewer and unit handles from the same stored
+  image. Keep the existing visibility and per-player memory checks.
+- On Small Islands a citizen built a dock and the dock rallied to a fish school outside its sight.
+  The new fishing raft inherited the gather goal, reached the school and took ten food. Open water
+  and unexplored terrain still gave location orders. A second school in explored fog also worked.
+
+## Gameplay shortcuts during chat (2026-12-20)
+
+- A comma has a physical scan code even when the iced adapter has no logical name for it. The text
+  event reached chat, but throwing away the physical event before routing let it reach idle-military
+  selection too. The same happened for period and follow. Emit `Key::Unidentified` for these physical
+  keys so the focused input or top dialog can consume them. The separate text event still carries
+  the character once. The HUD keeps its shortcuts in play.
+
+## Rapid training orders (2026-12-20)
+
+- At a Capitol, Shift-click Citizen and press it again before the first order reaches the portrait.
+  The progress bar and its two cancel targets insert three children before the command grid. Positional
+  widget reconciliation lost the pending press. Keep the command buttons keyed by slot through that
+  layout change in either direction, dropping the state of a slot that disappears.
+- Deliver a HUD button event at the position used for its hit test. Preserve Shift at the press as well
+  as the release so a quick key release still trains or cancels five. A plain click immediately after
+  that still orders one. The overlay regression exercises the queue changing between press and release.
+
+## Fast map clicks and Shift orders (2026-12-20)
+
+- A buffered mouse refresh can report both pressed and released while the button is already up.
+  Waiting another tick for release lost the right-click, or captured the following selection.
+  Complete these clicks in their first update. During placement, handle a single-button tap as
+  a release and preserve the priority of mixed-button drag and cancel gestures.
+- The keyboard and mouse have separate buffers. The Shift key can be up by the time either is
+  read. Keep Shift from the actual mouse edges with the bound button through the release frame.
+  A new click starts with its own modifiers. This applies to map commands, selection and placement.
+- A release and next press can also arrive together. Keep the transitions in order for each
+  physical button, with each click's Shift state. Finish the old command at its original press
+  position before beginning the next. A pair of complete taps in one update produces two
+  commands. Clear the list on the next refresh so a later frame cannot repeat them.
+
+## Short-line orders for large groups (2026-12-20)
+
+- Forty phalanxes split into blocks of 25 and 15 even on open terrain. A short line had an
+  extra empty rank after every five rows. Human land groups now use continuous short lines for
+  both intermediate path points and final positions. The formation capture records the shape used.
+  Use the units' owner for this decision so all peers make the same choice.
+- Clicking back into the group widened it further. The congestion check treated stationary
+  members of the same move as obstacles and moved their slots to whole tiles outside the block.
+  Ignore those members for compact orders. Other stationary clusters, terrain and buildings
+  still constrain the slots. Other presets, fleets and computer orders keep their spacing.
+
+## A copied target folder can hide a stale crate (2026-12-22)
+
+- Cargo identifies a workspace member by its path relative to the workspace and decides from
+  file times whether it is fresh. A `git archive` export carries the commit's old times, so an
+  export given a copy of another checkout's target folder kept that checkout's `ee_sim`. It
+  showed only because an `ee_game` call no longer matched. Touch every exported source after
+  copying a target folder, or start with an empty one.
+- An export has no `.git`, so `ee_base`'s build script cannot find the toolchain through the main
+  checkout. Set `EE_TOOLCHAIN` to a folder that holds `fonts/`.
+
+## The game, its frames and its window waited on each other (2026-12-22)
+
+- A windowed AI game stopped for good once, just before a computer player's move order. No thread states were
+  kept and it never happened again, so the cause is inferred. Recording every futex wait with its call stack
+  (an LD_PRELOAD shim around `syscall`) in a tour and an AI game showed a chain that would do it:
+  - each frame, the graphics thread asked the window thread for the window's position and waited for the answer
+    while it held the graphics system;
+  - a move order's marker is an effect, and starting or ending one locked the graphics system inside the tick,
+    which holds the World (up to 134 ms);
+  - so a window thread that did not answer would have stopped the frames, then the simulation, then the UI.
+- Neither wait is left. The event thread publishes the position when the window moves, and an effect queues its
+  model counts for the renderer to apply (`BuiltCounts`).
+- Inside a tick, never lock the graphics system: queue the change. While holding the graphics system, never wait
+  for the window thread (`on_main`): read published state.
+- Two more reversed orders turned up by reading. A save from the UI took the server's `s2aw_lock` under the World,
+  while the server's tick holds that lock and can wait for the World to report laggers. The first frame with cliffs
+  read the texture pack through the texture manager's lock, which a texture load holds while it waits for the
+  graphics system.
+
+## GX lost its statistics and its presentation check (2026-12-22)
+
+- `EE_GX_STATS` and `EE_GX_CHECK_PRESENT`, named in older sections here, are gone: GX counted only clears and scenes since
+  the 3D draws moved to the renderer, and the CPU copy of the window's picture that the check compared with is gone too.
+  `EE_RENDER_STATS=<n>` logs the renderer's draws.
+
+## An epoch put in front of the others finds the rules that count epochs
+
+- `eedata.py extra --front-epoch` adds an epoch before the prehistoric age. A computer players' game on that data,
+  started one epoch later, must play tick for tick like the same game on the plain data. Whatever still uses an
+  epoch's number where it means a certain age shows up as a difference.
+- It found the random-map scripts' `$StartEpoch`, and the Age of AI's home guards, towers and prophets, which were sized
+  by the number (`view.epoch`) and now go by the age (`view.era`). Reading the code had missed all of them.
+- `ee_game::mods` runs before the first table is read, at the start of the network. The table reader's folder is not
+  set there yet, so `read_own_table` takes it as an argument.
+
+## State loaded "on first use" is loaded by whoever asks first (2026-12-22)
+
+- The mods loaded on the first call of `mods::active()`. The texture pack's log then began to ask it, from the
+  preferences, before the data path existed: no table could be read, and that failure was kept for the whole run.
+  `mods::start()` now loads them at one place (`update_data_paths`), and `active()` before that is "no mods".
+- Unit tests did not show it; the first run of the real program did.
+
+## A picture's frames end where the next file is missing
+
+- `x.png`, `x@1.png`, ... are found one by one over the search path. With a mod's folder in front, a mod's picture with
+  one frame took the game's later frames of the same name. The import writes an empty file after a picture's last
+  frame, and `find_texture` stops there.
+
+## A number that is none is equal to nothing
+
+- `bld_market_10` has four texture coordinates that are NaN. A model compared with its own copy by `==` differs then.
+  Compare such data by bits, or let NaN equal NaN (`ee_models::cem`).
+
+## A copy that a script refreshes by the clock belongs in the save (2026-12-22)
+
+- `mediterranean-easy` seed 2 saved at 1350 s parted one tick after the load: Classic (`classic_lua/units.lua`) decides
+  on a copy of the tech tree it rebuilds every 30 s and did not save. The game that played on still read its old copy,
+  the loaded one a new copy with the dock researched, and bought a war raft at once. `memory.tree` keeps the copy's
+  flags and prices now; the game that plays on is unchanged.
+- "It is only a cache" holds only if a rebuild gives what the cache held. Anything rebuilt by time is state.
+- How it was found: `EE-SIM --dump-tick` of both games named the player, prints in the script (`sim.py --ai-scripts`,
+  no build) named the value.
+
+## A goal that has given up is not a goal in progress (2026-12-22)
+
+- `late` seed 2 saved at 1900 s parted one tick after the load. A gather goal whose path ended away from its target is
+  marked inactive, and its citizen goes idle at the next AI step. The save left the mark out and a loaded goal started
+  as active, so the citizen went on gathering. Save version 0.295 holds the mark (`GoalBase::inactive`).
+- A flag that lives for one step still matters when the save falls on that step. When a new goal field is set after
+  the goal is made, it belongs in `base_save`, or needs a reason why not.

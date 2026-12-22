@@ -4,9 +4,9 @@
 use super::TerrainField;
 use crate::app::capture_record::Record;
 use crate::world::map_fields::EeUnitsRtsMapFields;
-use ee_base::math::ffi::ee_ge_um_arccos;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
+use ee_base::math::um::um_arccos;
 
 impl crate::world::Map {
     /// Count corners at least 0.4 above the lowest one, ignoring holes in the tile grid.
@@ -33,35 +33,75 @@ impl crate::world::Map {
     }
 }
 
-/// Resolve the slope first, then record it after releasing the map.
-pub(crate) fn terrain_tilt(map: crate::units::rec::MapSource, transform: &GeTransformation, axis: SlopeAxis) -> f32 {
-    let result = map.read(|_, m| slope(&m.terrain, transform, axis)).expect("terrain map");
-    capture_slope(axis, transform, result);
+/// A movement decision uses one terrain for both axes. Emit the selected
+/// capture records in pitch, roll order after releasing the terrain.
+pub(crate) fn sample_slopes(
+    source: crate::units::rec::MapSource,
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    transform: &GeTransformation,
+    pitch: bool,
+    roll: bool,
+    sim_world: &crate::World,
+) -> (f32, f32) {
+    let (angles, recording) = source
+        .read(
+            owner,
+            |world, map| (slopes(&map.terrain, transform, pitch, roll), world.shared.recording.clone()),
+            sim_world,
+        )
+        .expect("terrain map");
+    if pitch {
+        record_tilt(recording.clone(), angles.0, transform, SlopeAxis::Pitch);
+    }
+    if roll {
+        record_tilt(recording, angles.1, transform, SlopeAxis::Roll);
+    }
+    angles
+}
+
+fn slopes(terrain: &TerrainField, t: &GeTransformation, pitch: bool, roll: bool) -> (f32, f32) {
+    (
+        if pitch { slope(terrain, t, SlopeAxis::Pitch) } else { 0.0 },
+        if roll { slope(terrain, t, SlopeAxis::Roll) } else { 0.0 },
+    )
+}
+
+pub(crate) fn sample_tilt(
+    world: &crate::World,
+    map: crate::units::rec::MapSource,
+    transform: &GeTransformation,
+    axis: SlopeAxis,
+) -> (f32, std::sync::Arc<crate::app::capture::Recording>) {
+    let terrain = &map.select(world).expect("terrain map").terrain;
+    (slope(terrain, transform, axis), world.shared.recording.clone())
+}
+
+pub(crate) fn record_tilt(
+    owner: std::sync::Arc<crate::app::capture::Recording>,
+    result: f32,
+    transform: &GeTransformation,
+    axis: SlopeAxis,
+) -> f32 {
+    if owner.active() {
+        let mut record = Record::for_recording(u32::from_le_bytes(*b"MAPP"), owner);
+        write_slope(&mut record, axis, transform, result);
+        record.commit();
+    }
     result
 }
 
-#[cfg(not(test))]
-pub(crate) fn project(map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
-    let at = Ge3DPoint::new(x, y, z);
-    let point =
-        crate::units::rec::MapSource::terrain(map).read(|_, m| ground_point(&m.terrain, &at)).expect("terrain map");
+pub(crate) fn project_in(world: &crate::World, map: u64, [x, y, z]: [f32; 3]) -> [f32; 3] {
+    use crate::units::rec::MapSource;
+    let source = MapSource::order_terrain(map);
+    let map = source.select(world).expect("terrain map");
+    let point = ground_point(&map.terrain, &Ge3DPoint::new(x, y, z));
     [point.x, point.y, point.z]
 }
 
-#[cfg(not(test))]
-pub(crate) fn closest_tile([x, y, z]: [f32; 3]) -> (u64, i32, i32) {
-    crate::units::rec::MapSource::terrain(0)
-        .read(|_, m| {
-            let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
-            let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
-            (handle, tx, ty)
-        })
-        .expect("terrain map")
-}
-
-#[cfg(not(test))]
-pub(crate) fn mesh_z(x: f32, y: f32) -> f32 {
-    crate::units::rec::MapSource::terrain(0).read(|_, m| m.terrain.mesh_z(x, y)).expect("terrain map")
+pub(crate) fn closest_tile_in(m: &crate::world::Map, [x, y, z]: [f32; 3]) -> (u64, i32, i32) {
+    let (tx, ty) = m.terrain.closest_tile_to_point(Ge3DPoint::new(x, y, z));
+    let handle = m.tile(i64::from(tx as u32), i64::from(ty as u32)).map_or(0, |tile| tile.as_handle());
+    (handle, tx, ty)
 }
 
 /// `kSlopeScale` (0x441cf8: GetTerrainPitch / GetTerrainRoll).
@@ -115,7 +155,7 @@ pub fn slope(terrain: &TerrainField, t: &GeTransformation, axis: SlopeAxis) -> f
     let d = apply_vector(t, back);
     behind = Ge3DPoint::new(behind.x + d.x, behind.y + d.y, behind.z + d.z);
     let back_ground = ground_point(terrain, &behind);
-    ee_ge_um_arccos((front_ground.z - back_ground.z) * MP_SLOPE_SCALE) - MP_QUARTER_TURN
+    um_arccos((front_ground.z - back_ground.z) * MP_SLOPE_SCALE) - MP_QUARTER_TURN
 }
 fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, result: f32) {
     r.u32(axis as u32);
@@ -127,12 +167,13 @@ fn write_slope(r: &mut Record, axis: SlopeAxis, location: &GeTransformation, res
     r.f32(result);
 }
 
-/// MAPP: transformation in row order with the exact bits of all 16 floats.
-pub fn capture_slope(axis: SlopeAxis, location: &GeTransformation, result: f32) {
-    if let Some(mut r) = Record::begin(u32::from_le_bytes(*b"MAPP")) {
-        write_slope(&mut r, axis, location, result);
-        r.commit();
-    }
+/// Use the editor's published map, which can differ from the active simulation map.
+pub fn editor_pitch(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    location: &GeTransformation,
+    sim_world: &crate::World,
+) -> f32 {
+    sample_slopes(crate::units::rec::MapSource::Published, owner, location, true, false, sim_world).0
 }
 
 #[cfg(test)]
@@ -177,6 +218,44 @@ mod tests {
         let at = Ge3DPoint::new(-0.25, 7.5, -3.5);
         assert_eq!(ground_point(&terrain, &at), at);
     }
+    #[test]
+    fn movement_samples_only_the_enabled_axes() {
+        let mut terrain = TerrainField::default();
+        terrain.create_flat_mesh(8, 8);
+        for x in 7..=9 {
+            for y in 7..=9 {
+                terrain.set_z(x, y, (x + 2 * y) as f32 * 0.125);
+            }
+        }
+        let mut t = GeTransformation::IDENTITY;
+        t.m[0][3] = 8.0;
+        t.m[1][3] = 8.0;
+        let p = slope(&terrain, &t, SlopeAxis::Pitch);
+        let r = slope(&terrain, &t, SlopeAxis::Roll);
+        assert_eq!(slopes(&terrain, &t, true, false), (p, 0.0));
+        assert_eq!(slopes(&terrain, &t, false, true), (0.0, r));
+        assert_eq!(slopes(&terrain, &t, true, true), (p, r));
+
+        let mut world = crate::World::new();
+        world.set_standalone_rate(2, 1.);
+        let mut map = Box::new(crate::world::Map::new(1.));
+        map.terrain = terrain;
+        world.install_map(map);
+        assert_eq!(project_in(&world, 0, [8., 8., 99.]), [8., 8., 3.]);
+        let store = crate::world::game_hooks::WorldStore::new(world);
+        assert_eq!(
+            store.inspect(|sim_world| sample_slopes(
+                crate::units::rec::MapSource::Order,
+                &store,
+                &t,
+                true,
+                true,
+                sim_world
+            )),
+            (p, r)
+        );
+    }
+
     #[test]
     fn slope_keeps_row_order_and_float_bits() {
         let mut location = GeTransformation::default();

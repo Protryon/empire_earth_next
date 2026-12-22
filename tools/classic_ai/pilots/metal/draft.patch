@@ -1,0 +1,315 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4106,6 +4106,270 @@
+     end
+ end
+
++-- A large raiding party can open up a working mine behind one tower.
++-- Use sightings to choose the objective. Only commit to a fight when
++-- both the building and the troops that can bring it down are there.
++local Metal = {}
++
++do
++    local function breaker(kind)
++        return kind == "inf02_sampson" or kind == "siege04_ram" or kind == "siege06_heavy_ram" or TAC.SIEGE[kind]
++    end
++
++    local function tower(u)
++        return u.type:sub(1, 14) == "b_guard_tower_"
++    end
++
++    local function overlaps(site, target, other, radius)
++        return d2(target.x, target.y, other.x, other.y) <= radius * radius
++            or d2(site.x, site.y, other.x, other.y) <= radius * radius
++    end
++
++    local function isolated(site, target, towers)
++        for _, other in ipairs(towers) do
++            if other.id ~= target.id and overlaps(site, target, other, R.tower_radius(cls(other.type))) then return false end
++        end
++        return true
++    end
++
++    -- A Settlement alone may have been abandoned. Look for two recent
++    -- contacts at the same patch. Skip crowded bases if enumerating
++    -- all known defences would run past the planning budget.
++    local function objective(view, player)
++        local contacts = ai.memory{player = player, category = "citizen", since = view.time - 120000, limit = 96}
++        if #contacts < 2 then return end
++        local towers = ai.memory{enemy = true, buildings = true, armed = true, limit = 65}
++        if #towers > 64 or #towers == 0 then return end
++        local best, score, target
++        for _, kind in ipairs({"gold", "iron"}) do
++            for _, id in ipairs(ai.resources{kind = kind, limit = 16}) do
++                local u = R.unit(id)
++                if u and (u.amount or 0) > 0 and R.gatherers(id) == 0 then
++                    local n = 0
++                    for _, c in ipairs(contacts) do
++                        if d2(u.x, u.y, c.x, c.y) <= 9 then n = n + 1 end
++                        if n >= 6 then break end
++                    end
++                    if n >= 2 and ai.reach(view.town_x, view.town_y, u.x, u.y) then
++                        for _, b in ipairs(towers) do
++                            local distance = d2(u.x, u.y, b.x, b.y)
++                            if b.player == player and tower(b) and distance <= G.TOWER_AVOID ^ 2
++                                    and isolated(u, b, towers) and ai.reach(view.town_x, view.town_y, b.x, b.y) then
++                                local value = n * 600 - d2(view.town_x, view.town_y, b.x, b.y) - b.hp - 10 * distance
++                                if not score or value > score then best, score, target = u, value, b end
++                            end
++                        end
++                    end
++                end
++                if G.over_share(650) then return end
++            end
++        end
++        return best, target
++    end
++
++    -- Train a single counter while the raiders are forming, or for
++    -- the next party. Use only a free producer and the normal reserves.
++    function Metal.prepare(view, memory, a, raid)
++        if view.time < (a.ore_check or 0) or view.threat_strength > 0 or a.push_hold then return end
++        a.ore_check = view.time + 20000
++        local pool = G.role(a, "pool")
++        if not ((pool and #pool.units >= 9) or (raid and #raid.units >= 10)) then return end
++        local fled = memory.militia and memory.militia.home_evacuation
++        if fled and view.time - fled < M.RAID.gap_ms then return end
++        for _, e in ipairs(view.enemies or {}) do
++            if objective(view, e.player) then
++                a.ore_until = view.time + 30000
++                return
++            end
++        end
++    end
++
++    function Metal.train(view, memory, a)
++        if not a.ore_until or view.time >= a.ore_until or view.threat_strength > 0
++            or view.population_cap - view.population < 4 or a.push_hold then return end
++        for _, kind in ipairs({"siege06_heavy_ram", "siege04_ram", "inf02_sampson"}) do
++            local t = U.class_tech(view, kind)
++            if t and t.producible and not t.obsolete then
++                local producers = U.producers(view, kind, true)
++                if #producers > 0 then
++                    if #ai.units{type = kind} + (U.state(memory).waiting[kind] or 0) >= 2 or U.in_production(view, kind) then
++                        a.ore_until = nil
++                        return
++                    end
++                    if not U.can_afford(view, memory, U.cost(kind), 1, kind) then return end
++                    for _, u in ipairs(producers) do
++                        if u.queue == 0 and ai.train(u.id, kind, 1) == "ok" then
++                            a.ore_until, a.ore_check = nil, view.time + 120000
++                            print(string.format("classic_lua metal.order class=%s", kind))
++                            return
++                        end
++                    end
++                    return
++                end
++            end
++        end
++    end
++
++    local function escorts(view, a, ids)
++        local n = 0
++        for _, id in ipairs(ids) do
++            local u = R.unit(id)
++            if u and breaker(u.type) then n = n + 1 end
++        end
++        -- Group membership is exclusive. G.add transfers these units
++        -- from a waiting group when the raid starts.
++        for _, group in ipairs(G.all(a)) do
++            if group.role == "army" and group.phase == "wait" and not group.sea and not group.air then
++                for _, id in ipairs(group.units) do
++                    if n >= 3 or #ids >= M.RAID.max then return n end
++                    local u = R.unit(id)
++                    if u and breaker(u.type) and not u.inside and (u.action == "idle" or u.action == "move")
++                            and d2(view.town_x, view.town_y, u.x, u.y) <= 30 * 30 then
++                        ids[#ids + 1], n = id, n + 1
++                    end
++                end
++            end
++        end
++        return n
++    end
++
++    -- A ship already firing on the tower can support a land raid.
++    -- Keep the ship with its fleet, under its normal retreat orders.
++    local function bombardment(b)
++        for _, id in ipairs(ai.units{category = "ship", near = {b.x, b.y, 16}, limit = 16}) do
++            local u = R.unit(id)
++            if u and u.action == "attack" and u.target == b.id and not u.inside and (u.attack or 0) > 0
++                    and d2(b.x, b.y, u.x, u.y) <= ((u.range or 0) // 100) ^ 2
++                    and ai.can_hurt(u.type, b.type) then return id end
++        end
++    end
++
++    function Metal.plan(view, a, player, ids)
++        local site, b = objective(view, player)
++        if not site then return end
++        local n = escorts(view, a, ids)
++        if n == 0 and not bombardment(b) and not (#ids >= 24 and b.hp <= 400) then return end
++        return site, {id = b.id, x = b.x, y = b.y, siege = n, patch = site.id}
++    end
++
++    -- Epoch upgrades can replace the building in place. Only follow
++    -- a visible replacement belonging to the same enemy at that tile.
++    local function visible(g, b)
++        local u = ai.unit(b.id)
++        if u and u.player == g.target and tower(u) and u.x == b.x and u.y == b.y then return u end
++        for _, id in ipairs(ai.seen{player = g.target, category = "building", armed = true, near = {b.x, b.y, 0}}) do
++            u = ai.unit(id)
++            if u and tower(u) and u.x == b.x and u.y == b.y then
++                print(string.format("classic_lua metal.replace old=%d new=%d", b.id, id))
++                b.id = id
++                return u
++            end
++        end
++    end
++
++    -- Keep the siege on the tower. At most half the party fights
++    -- reinforcements, with up to three soldiers on each nearby threat.
++    local function orders(units, target, guards, limit)
++        local goals, counts = {}, {}
++        for _, u in ipairs(units) do
++            local goal, nearest = target.id
++            if limit > 0 and not breaker(u.type) then
++                for _, guard in ipairs(guards) do
++                    local d = d2(u.x, u.y, guard.x, guard.y)
++                    if d <= 64 and (not nearest or d < nearest) and (counts[guard.id] or 0) < 3
++                            and ai.can_hurt(u.type, guard.type) then
++                        goal, nearest = guard.id, d
++                    end
++                end
++            end
++            if nearest then counts[goal], limit = (counts[goal] or 0) + 1, limit - 1 end
++            if u.action ~= "attack" or u.target ~= goal then
++                goals[goal] = goals[goal] or {}
++                goals[goal][#goals[goal] + 1] = u.id
++            end
++        end
++        for _, guard in ipairs(guards) do
++            if goals[guard.id] then ai.attack(goals[guard.id], guard.id) end
++        end
++        return not goals[target.id] or ai.attack(goals[target.id], target.id) == "ok"
++    end
++
++    local function end_attack(g)
++        g.breach, g.manual, g.way_t, g.aims = nil, false, 0, {}
++    end
++
++    function Metal.assault(view, a)
++        local g = G.get(a, a.ore_raid)
++        if not g or not g.breach then a.ore_raid = nil; return end
++        local b, now = g.breach, view.time
++        if g.task ~= "raid" then end_attack(g); return end
++        if not g.cx or (not b.at and d2(g.cx, g.cy, b.x, b.y) > 15 * 15) or now < (b.check or 0) then return end
++        b.check = now + 2000
++        local target, site = visible(g, b), R.unit(b.patch)
++        if not target then
++            local tile = ai.tile(b.x, b.y)
++            if tile and tile.visible then
++                print(string.format("classic_lua metal.clear patch=%d tower=%d", b.patch, b.id))
++                end_attack(g)
++                if site then g.x, g.y = site.x, site.y end
++            elseif b.at then
++                print(string.format("classic_lua metal.lost patch=%d tower=%d", b.patch, b.id))
++                end_attack(g)
++                G.retreat(view, a, g, g.home_x, g.home_y)
++            end
++            return
++        end
++
++        local units, near, siege, strength = {}, 0, 0, 0
++        for _, id in ipairs(g.units) do
++            local u = R.unit(id)
++            if u and not u.inside and not G.committed[id] and (u.attack or 0) > 0 and ai.can_hurt(u.type, target.type) then
++                units[#units + 1] = u
++                if d2(u.x, u.y, b.x, b.y) <= 17 * 17 then
++                    near, strength = near + 1, strength + u.hp * u.attack
++                    if breaker(u.type) then siege = siege + 1 end
++                end
++            end
++        end
++        local guards, foe, covered = {}, 0, false
++        for _, id in ipairs(ai.seen{enemy = true, armed = true, near = {b.x, b.y, 10}}) do
++            local u = R.unit(id)
++            if u and u.category == "building" then
++                if id ~= b.id and overlaps(site or b, b, u, R.tower_radius(u)) then covered = true end
++            elseif u then
++                foe = foe + u.hp * (u.attack or 0)
++                if u.category == "soldier" and #guards < 12 and d2(b.x, b.y, u.x, u.y) <= 49 then
++                    guards[#guards + 1] = u
++                end
++            end
++        end
++        local ship = siege == 0 and bombardment(target)
++        local finish = near >= 24 and foe == 0 and target.hp <= 400 and strength >= 2 * target.hp * target.attack
++        local fight = near >= 8 and strength >= 2 * foe and (siege > 0 or ship or finish)
++        if b.at and near >= 10 and strength >= foe and target.hp * 2 < b.start_hp then fight = true end
++        if not fight or covered or not site or (b.at and now - b.at >= 60000) then
++            if b.at or covered or not site then
++                print(string.format("classic_lua metal.abort tower=%d hp=%d near=%d siege=%d foe=%d covered=%d",
++                    b.id, target.hp, near, siege, foe, covered and 1 or 0))
++                end_attack(g)
++                G.retreat(view, a, g, g.home_x, g.home_y)
++            end
++            return
++        end
++        if not orders(units, target, guards, #g.units // 2) then
++            end_attack(g)
++            G.retreat(view, a, g, g.home_x, g.home_y)
++            return
++        end
++        if not b.at then
++            print(string.format("classic_lua metal.engage group=%d patch=%d tower=%d hp=%d near=%d siege=%d foe=%d ship=%d",
++                g.id, b.patch, b.id, target.hp, near, siege, foe, ship or 0))
++            b.at, b.start_hp = now, target.hp
++        end
++        g.manual = true
++    end
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+     local o = M.RAID
+@@ -4121,6 +4385,11 @@
+     end
+     a.raid_t = view.time
+     local g = G.role(a, "raid")
++    local mines = view.epoch >= 2 and not memory.t.deathmatch and view.threat_strength == 0
++    if mines then
++        Metal.prepare(view, memory, a, g)
++        Metal.train(view, memory, a)
++    end
+     if g ~= nil then
+         -- Fleeing changes the task immediately. Give the forced move a
+         -- full leg to clear the fight before returning control to the pool.
+@@ -4188,6 +4457,8 @@
+     for k = 1, n do
+         ids[k] = pool.units[k]
+     end
++    local metal, breach
++    if mines then metal, breach = Metal.plan(view, a, e.player, ids) end
+     g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
+                      home_y = view.town_y})
+     G.add(a, g, ids)
+@@ -4197,6 +4468,12 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
++    if metal then
++        a.ore_raid, g.breach = g.id, breach
++        g.x, g.y, g.same_land = breach.x, breach.y, true
++        print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d tower=%d where=%d,%d siege=%d",
++            g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids, breach.id, breach.x, breach.y, breach.siege))
++    end
+     if warning then
+         warning.answered, g.same_land = true, true
+         print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
+@@ -4552,6 +4829,7 @@
+     -- instruction budget)
+     a.step_max = GROUPS_A_STEP
+     a.step_used_k = GROUPS_USED_K
++    if a.ore_raid then Metal.assault(view, a) end
+     G.step(view, a, U.tree_work(view))
+     if tactics then
+         local all = G.all(a)

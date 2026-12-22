@@ -10,8 +10,8 @@ with MSVC x86 natural alignment; its size is checked against the source's static
           importer writes overlay.DEFAULTS or zero
   pad     alignment padding: not in the text, zero
 
-Which members the game reads is decided by the sources (tools/eedata/census.py lists every read of every record
-member); an exported field must have a real name, never an offset name (checked here).
+Which members the game reads is decided by the sources (docs/DATA_FORMATS.md 8.4);
+an exported field must have a real name, never an offset name (checked here).
 
 Field types: s8 u8 s16 u16 s32 u32 f32 bool (one byte), str (char[N], NUL-terminated text), raw (bytes; unused
 only), pad, pair_f32 (two floats). count > 1 makes an array (str: N).
@@ -82,9 +82,11 @@ def _rust_fields(name):
     Rust types: i8/u8/i16/u16/i32/u32/f32 and the c_* integers; a scalar `u8` is a one-byte bool (a Rust `bool`
     cannot hold any byte the file may carry, so the records declare their flags `u8`); `[u8; N]` or `[c_char; N]`
     is char[N] (text when the game reads it, bytes when not); `[DbFlag; N]` (tables.rs: a u8) is bool[N]; other arrays `[T; N]`. `///` lines above a field are
-    its comment."""
+    its comment. An array size may name a `const NAME: usize = <literal>;` of the same file."""
     rname = overlay.RUST_STRUCTS[name]
     text = (ROOT / overlay.STRUCT_SOURCES[name]).read_text(encoding='utf-8')
+    consts = dict(re.findall(r'^\s*(?:pub(?:\([\w:]+\))?\s+)?const\s+(\w+)\s*:\s*usize\s*=\s*([0-9a-fA-FxX_]+)\s*;',
+                             text, re.M))
     m = re.search(r'#\[repr\(C\)\](?:\s*#\[[^\]]*\])*\s*pub\s+struct\s+' + rname + r'\s*\{', text)
     if not m:
         raise SystemExit(f'struct {name} not found (Rust struct {rname} in {overlay.STRUCT_SOURCES[name]})')
@@ -110,6 +112,7 @@ def _rust_fields(name):
             t = 'char' if elem in ('u8', 'c_char', 'i8') else 'bool' if elem == 'DbFlag' else elem
             if t not in RUST_TYPES:
                 raise SystemExit(f'{name}.{n}: unknown Rust type {elem}')
+            cnt = consts.get(cnt.strip(), cnt).replace('_', '')
             out.append((RUST_TYPES[t], _rust_member(n), _eval_size(cnt), ' '.join(doc)))
         doc = []
     return out
@@ -323,8 +326,9 @@ def generate():
             refs[fn] = {'table': r['table'], 'none': list(r.get('none', []))}
             if r.get('never'):
                 refs[fn]['never'] = True
+            if r.get('from_one'):
+                refs[fn]['from_one'] = True
         t['refs'] = refs
-        t['id_names'] = overlay.ID_NAMES.get(name, overlay.ID_DEFAULT)
         tables[name] = t
     return dict(format=FORMAT_VERSION, generator='tools/eedata/specgen.py', tables=tables,
                 row_names={t: {str(k): v for k, v in r.items()} for t, r in overlay.ROW_NAMES.items()},

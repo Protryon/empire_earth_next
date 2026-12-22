@@ -14,10 +14,6 @@ fn insert_unit(world: &mut crate::World, id: u32, kind: u8) -> (UnitId, u64) {
     world.units_mut().insert(u, kind == crate::units::kinds::EE_OBJECT_COMPLEX_UNIT)
 }
 
-fn addr<T>(v: &T) -> usize {
-    v as *const T as usize
-}
-
 fn id_of(world: &crate::World, id: UnitId, key: SavedId) -> i64 {
     saved_id(world, &UnitView::from_world_id(world, id).unwrap(), key).unwrap()
 }
@@ -45,13 +41,15 @@ fn ids_from_pointer_members() {
         u.complex.mConversionEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 0xffff_ffff };
         u.complex.mHealEffect = crate::world::unit_fields::EeUnitsEffectHandle { mValue: 3 };
     }
-    // Verify safe UnitView::of_id_in resolves the arena unit directly.
+    // Verify safe UnitView::from_world_id resolves the arena unit directly.
     {
-        let t = crate::world::WorldRead::begin();
-        let v = UnitView::of_id_in(&t, &world, u_id).expect("unit view");
+        let v = UnitView::from_world_id(&world, u_id).expect("unit view");
         assert_eq!(v.id(), 5);
     }
     assert_eq!(id_of(&world, u_id, SavedId::HomeBase), 9);
+    assert_eq!(id_of(&world, u_id, SavedId::BlockingUnit), NONE_ID);
+    world.units_mut().get_mut(u_id).unwrap().complex.mBlockingUnit = Some(transport_id);
+    assert_eq!(id_of(&world, u_id, SavedId::BlockingUnit), 11);
     assert_eq!(id_of(&world, u_id, SavedId::Owner), NONE_ID);
     assert_eq!(id_of(&world, u_id, SavedId::Container), 11);
     world.class_mut(tclass_id).unwrap().fields.mTransportCapacity = 0;
@@ -79,9 +77,10 @@ fn queries_and_fallbacks() {
     let mut stats = UnitClassUpgrade::new(None);
     stats.fields.mMaxHitPoints = 250;
     stats.fields.mPower = 12;
+    let stats = world.register_upgrade(stats);
     {
         let u = world.units_mut().get_mut(u_id).unwrap();
-        u.unit.mStats = crate::ids::StatsHandle::from_raw(addr(&*stats));
+        u.unit.mStats = crate::ids::StatsHandle::from_u64(stats);
         u.complex.mCollisionTile.mX = 3;
         u.complex.mCollisionTile.mY = -4;
         u.complex.mInitialContactLocation = ee_base::math::types::Ge3DPoint { x: 1.0, y: 2.0, z: 3.5 };
@@ -179,4 +178,25 @@ fn release_uses_the_retained_generation_and_skips_absent_links() {
     let (replacement, _) = insert_unit(&mut world, 11, 2);
     assert_ne!(owner, replacement);
     assert_eq!(RetainedLink::Owner.retained_in(&world, handle), Some(0));
+    assert!(world.units_mut().set_holders(replacement, 2));
+    assert!(RetainedLink::Owner.apply(&mut world, handle).is_none());
+    assert_eq!(world.units().get(unit).unwrap().complex.mOwner, None);
+    assert_eq!(world.units().get(replacement).unwrap().reference_count, 2);
+}
+
+#[test]
+fn only_last_holder_needs_the_retained_link_during_destruction() {
+    let mut world = crate::World::new();
+    let (unit, handle) = insert_unit(&mut world, 10, 2);
+    let (target, other) = insert_unit(&mut world, 11, 1);
+    assert!(world.units_mut().set_holders(target, 2));
+    let cx = &mut world.units_mut().get_mut(unit).unwrap().complex;
+    cx.mLastAttacker = Some(target);
+    cx.mOwner = Some(target);
+    assert!(RetainedLink::LastAttacker.apply(&mut world, handle).is_none());
+    assert_eq!(world.units().get(unit).unwrap().complex.mLastAttacker, None);
+    assert_eq!(world.units().get(target).unwrap().reference_count, 1);
+    let last = RetainedLink::Owner.apply(&mut world, handle).unwrap();
+    assert_eq!(last.unit, other);
+    assert_eq!(world.units().get(unit).unwrap().complex.mOwner, Some(target));
 }

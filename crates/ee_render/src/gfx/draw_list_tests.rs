@@ -10,20 +10,29 @@ fn reads() -> SceneReads {
 
 #[test]
 fn the_getters_follow_the_lists_own_changes() {
-    let mut l = DrawList::new(Resources::Log { texture_32bit: false, vertices: Vec::new() }, reads());
+    let mut l = DrawList::new(
+        Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
+        reads(),
+    );
     assert_eq!(l.get_fog(), 0);
     l.set_fog(1);
-    l.set_zbuffer(3);
-    l.set_blending(4, 5);
+    l.set_zbuffer(ZBufferMode::TestAndWrite);
+    l.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     l.set_ambient(EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
-    assert_eq!((l.get_fog(), l.get_zbuffer(), l.get_blending()), (1, 3, (4, 5)));
+    assert_eq!(
+        (l.get_fog(), l.get_zbuffer(), l.get_blending()),
+        (1, ZBufferMode::TestAndWrite, (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha))
+    );
     assert_eq!(l.get_ambient(), EeGfxColor { red: 0.5, green: 0.25, blue: 1.0 });
     assert_eq!(l.items().len(), 4);
 }
 
 #[test]
 fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
-    let mut l = DrawList::new(Resources::Log { texture_32bit: false, vertices: Vec::new() }, reads());
+    let mut l = DrawList::new(
+        Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() },
+        reads(),
+    );
     l.set_fog(1);
     l.lighting(EeGfxLighting::FogOff);
     assert_eq!(l.get_fog(), 0);
@@ -34,7 +43,8 @@ fn a_lighting_set_up_changes_the_answers_as_the_rasterizer() {
 fn the_fog_factor_is_the_pickers_and_turns_the_fog_off() {
     let mut r = reads();
     r.state.set_fog_range(10.0, 20.0);
-    let mut l = DrawList::new(Resources::Log { texture_32bit: false, vertices: Vec::new() }, r);
+    let mut l =
+        DrawList::new(Resources::Log { tables: Default::default(), texture_32bit: false, vertices: Vec::new() }, r);
     let at = Ge3DPoint::new(0.0, 15.0, 0.0);
     // not linear: 1, the fog left as it is
     l.set_fog(2);
@@ -55,7 +65,7 @@ fn a_replay_logs_what_direct_calls_logged() {
     let mut l = DrawList::new(x.resources(), x.scene_reads());
     l.set_alpha_ref(0.5);
     let fog = l.get_fog();
-    l.set_zbuffer(2);
+    l.set_zbuffer(ZBufferMode::TestOnly);
     l.lighting(EeGfxLighting::White);
     let value = l.fog_factor(&Ge3DPoint::new(1.0, 2.0, 3.0), fog);
     l.model_transform(m, &t);
@@ -96,4 +106,112 @@ fn raster_text_stops_at_the_first_nul() {
     assert_eq!(visible_text(b""), b"");
     assert_eq!(visible_text("café".as_bytes()), "café".as_bytes());
     assert_eq!(visible_text(b"label\0padding"), b"label");
+}
+
+#[test]
+fn replayed_texts_end_at_their_first_nul() {
+    assert_eq!(visible_text(b"goal\0tail"), b"goal");
+    assert_eq!(visible_text(b"unit"), b"unit");
+    assert_eq!(visible_text(b""), b"");
+}
+
+/// A raster table whose replay calls do nothing and whose reads answer defaults.
+fn quiet_table() -> EeGfxRaster {
+    EeGfxRaster {
+        lighting: |_, _| {},
+        model_draw: |_, _, _| {},
+        camera: || GeTransformation::IDENTITY,
+        depth_range: |_, _, _| {},
+        camera_yaw: || 0.0,
+        frame_view: |_| (GeViewport::default(), false),
+        draw_text: |_, _, _, _, _| {},
+        load_texture: |_, _, _| EeGfxTexture::NONE,
+        screen_line: |_, _, _, _, _, _, _| 0,
+        texture_32bit: || true,
+        bar_set: |_, _, _, _| {},
+        bar_draw: |_, _| {},
+        screen_lines: |_, _, _, _| {},
+        label: |_, _| {},
+        camera_inverse: |_| GeTransformation::IDENTITY,
+        camera_pitch: || 0.0,
+        batch_draw: |_, _, _, _| {},
+        can_modulate_alpha: || true,
+        lighting_inputs: |_| EeGfxLightingInputs::default(),
+    }
+}
+
+#[test]
+fn a_held_list_builds_reads_and_replays_in_its_system_without_locking() {
+    crate::gfx::raster::no_system::held(|system| {
+        system.renderer().scene_state_mut().culling = CullMode::Ccw;
+        let (culling, model, count) = quiet_table().drawn_in(system, true, |l| {
+            let model = l.create_model(ModelCounts { polygons: 2, vertices: 4, sub_models: 0 }, "held", 1);
+            l.set_alpha_ref(0.5);
+            l.set_fog(1);
+            (l.get_culling(), model, l.vertex_count(model))
+        });
+        assert_eq!(culling, CullMode::Ccw, "the reads are the held renderer's scene state");
+        assert!(matches!(model, EeGfxModel::Built(_)));
+        assert_eq!(count, 4);
+        let scene = system.renderer().scene_state_mut();
+        assert_eq!((scene.alpha_ref, scene.fog_state), (0.5, 1), "replayed into the held renderer");
+    });
+}
+
+#[test]
+fn replay_keeps_typed_states_and_their_device_values() {
+    use crate::renderer::lights::SceneLights;
+    use crate::renderer::models::{Blend, Compare};
+
+    crate::gfx::raster::no_system::held(|system| {
+        quiet_table().drawn_in(system, true, |list| {
+            list.set_culling(CullMode::Cw);
+            list.set_blending(BlendFactor::InvDestAlpha, BlendFactor::DestColor);
+            list.set_zbuffer(ZBufferMode::TestAndWrite);
+            list.set_zcompare(CompareFunction::LessEqual);
+            assert_eq!(list.get_culling(), CullMode::Cw);
+            assert_eq!(list.get_zcompare(), CompareFunction::LessEqual);
+        });
+        let state = system.renderer().scene_state().model_state(&SceneLights::default());
+        assert_eq!(state.culling, 1);
+        assert_eq!(state.blend, Blend::Other(7, 8));
+        assert_eq!(state.depth.test, Some(Compare::LessEqual));
+        assert!(state.depth.write);
+    });
+}
+
+#[test]
+fn frame_texture_load_uses_the_held_library() {
+    let mut table = quiet_table();
+    table.load_texture = |library, name, _| {
+        assert_eq!(format!("{library:p}"), name);
+        EeGfxTexture::NONE
+    };
+    crate::gfx::raster::no_system::held(|system| {
+        let expected = format!("{:p}", system.renderer().media().textures.as_ref());
+        table.drawn_in(system, false, |list| {
+            let _ = list.load_texture(&expected, &Default::default());
+        });
+    });
+}
+
+#[test]
+fn frame_media_is_read_from_the_held_renderer() {
+    use crate::gfx::{ro_terrain, shadows};
+
+    crate::gfx::raster::no_system::held(|system| {
+        let (cloud, star) = ro_terrain::sky_textures(system);
+        assert!(cloud.is_none() && star.is_none());
+        let quad = quiet_table().drawn_in(system, false, shadows::create_shadow_model);
+        assert!(matches!(quad, EeGfxModel::Built(_)));
+        assert_eq!(shadows::shadow_model(system), quad);
+        quiet_table().drawn_in(system, false, shadows::release_shadow_model);
+        assert_eq!(shadows::shadow_model(system), EeGfxModel::NULL);
+    });
+}
+
+#[test]
+#[should_panic(expected = "locked again")]
+fn a_lock_inside_a_held_system_fails_the_test() {
+    crate::gfx::raster::no_system::held(|_| quiet_table().effect(&Default::default(), true, |_| ()));
 }

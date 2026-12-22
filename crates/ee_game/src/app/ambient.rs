@@ -77,7 +77,6 @@ impl Default for EeAppAmbientFields {
 }
 
 /// `EEAmbientSound`'s plain members (the sound object and the instance stay C++).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EeAppAmbientSoundFields {
     pub mSoundID: i32,
@@ -141,7 +140,7 @@ pub struct EeAppAmbientRecord {
 pub trait AmbientHost {
     fn sounds(&mut self) -> usize;
     /// the slot's record (the C++ object's base)
-    fn sound(&mut self, slot: usize) -> *mut EeAppAmbientSoundFields;
+    fn sound(&mut self, slot: usize) -> &mut EeAppAmbientSoundFields;
     /// `mRandom.Generate()`
     fn random(&mut self) -> f32;
     /// `gSoundManager->Play(the slot's sample, volume, pan, pitch, false, NULL)`
@@ -170,10 +169,10 @@ pub trait AmbientHost {
 
 /// One slot's record behind its pointer: copied out, changed, stored back, never held across a host call.
 fn get<H: AmbientHost + ?Sized>(h: &mut H, slot: usize) -> EeAppAmbientSoundFields {
-    *crate::gamecpp::records::at_head_mut(h.sound(slot) as usize, 0)
+    *h.sound(slot)
 }
 fn put<H: AmbientHost + ?Sized>(h: &mut H, slot: usize, s: &EeAppAmbientSoundFields) {
-    *crate::gamecpp::records::at_head_mut(h.sound(slot) as usize, 0) = *s;
+    *h.sound(slot) = *s;
 }
 
 /// `EEAmbientSound::Init`: the slot from its database record, silent.

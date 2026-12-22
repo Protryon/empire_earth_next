@@ -1,17 +1,12 @@
 """The rules documents (docs/DATA_FORMATS.md 8.8): named settings that were literals in the game code, as YAML next
-to the db tables. The game reads them in Rust (rust/crates/ee_data/src/rules.rs, ee/EERules.h), whose defaults, from
-rules_schema.json, are the original's values; this module writes the same values as the vanilla documents (references as ids) and
-validates documents (every key known, every reference an id of its table). `eedata.py cppgate` checks that the C++
-defaults and the vanilla documents dump identically.
+to the db tables (data/db). The game reads them in Rust (crates/ee_data/src/rules.rs), whose defaults, for a key left
+out, come from rules_schema.json; this module validates them (every key known, every reference an id of its table).
 
   combat.yaml       the damage function's constants, the elevation rule's categories, morale, regeneration ticks
   gameoptions.yaml  map sizes, speeds, difficulties (with the damage table rule), unit limit, wonders
   civbuilder.yaml   what each civilization builder attribute raises; the special powers category
   civpowers.yaml    what granting each civ power does
   aipersonalities.yaml  the computer players' personalities (epoch pressure, economy tuning) and their assignment
-
-The code constants the vanilla values name (kUnitType*, kTech*, kSound*, kGraphicEffect*, IDS_*) are read from the
-C++ headers, so the two sides cannot name different rows.
 """
 import json
 import pathlib
@@ -32,150 +27,15 @@ ACTIONS = SCHEMA['enums']['action']['names']
 WORLD_VALUE = re.compile(r'^([a-z][a-z0-9_]*)\.(F|F2|L|L2)$')
 
 
-def _consts(header, prefix):
-    """{name: value} of the `kPrefix... = n` enumerators / `#define IDS_... n` of a header."""
-    text = (ROOT / header).read_text(encoding='latin-1')
-    out = {n: int(v, 0) for n, v in re.findall(r'\b(' + prefix + r'\w*)\s*=\s*(0x[0-9a-fA-F]+|\d+)', text)}
-    out.update({n: int(v, 0) for n, v in re.findall(r'#define\s+(' + prefix + r'\w*)\s+(0x[0-9a-fA-F]+|\d+)', text)})
-    return out
-
-
-def _f(x):
-    """A float32 as the shortest decimal (the converter's float form)."""
-    import struct
-    return scalars.format_f32(struct.unpack('<I', struct.pack('<f', x))[0])
-
-
-class _Ids:
-    """Row integers -> ids, per table (the export's ids)."""
-    def __init__(self, ids):
-        self.ids = ids
-
-    def __call__(self, table, key):
-        try:
-            return self.ids[table][key]
-        except KeyError:
-            raise TextError(f'rules: the vanilla value {key} names no listed row of {table}') from None
-
-
-# ---------------------------------------------------------------- the vanilla documents
-
-HEAD = '# {name}: Empire Earth: The Art of Conquest rules (tools/eedata/rules.py; the game: EERules.cpp). {what}\n' \
-       '# A key left out keeps the game\'s default (the value written here).\n' \
-       'eedata: {name}\nformat: {format}\n'
-
-
-def combat(ids, spec):
-    ut = _consts('crates/ee_sim/src/unit_ids.rs', 'kUnitType')
-    cats = lambda xs: '[' + ', '.join(xs) + ']'
-    return HEAD.format(name='combat', format=spec['format'],
-                       what='The damage function and its neighbours.') + f"""damage:                            # one function for a direct hit, splash damage and the trample
-  minimum: 1                       # the least damage of a direct or splash hit that gets through
-  fanatic_factor: fanaticism.F2    # attack factor of a fanatic attacker (direct hits; a number or <dbworld id>.F|F2|L|L2)
-  elevation_step: {_f(1.0)}              # the elevation factor moves damage by at least this much (direct, splash)
-  ally_factor: {_f(0.0)}                 # a direct hit on an own or allied unit does ceil(damage x this) ...
-  herd_ally_factor: {_f(0.1)}            # ... or this when the attacker is a herd animal
-  dead_food_share: {_f(0.25)}           # a land food source killed by a non-citizen keeps this share of its food
-  trample_damage: 1                # a moving unit tramples a stopped enemy for this much ...
-  trample_threshold: {_f(1.0)}           # ... when its to-hit x (attack - armour) is above this
-elevation:                         # the high/low ground factor (dbworld high_ground_*, low_ground_*): unit categories
-  attackers: {cats(['land', 'land_citizen'])}
-  launchers: {cats(['projectile', 'bomb', 'missile', 'torpedo'])}   # count as their launcher's category
-  targets: {cats(['land', 'building', 'land_citizen', 'land_priest', 'building19', 'land15', 'land_military_hero',
-                  'land_transport', 'fortress', 'mining_building', 'building_priest', 'gate'])}
-morale:
-  positive_factor: {_f(0.8)}           # positive morale takes this share off a time (reload, build ...)
-  negative_factor: {_f(0.6)}           # negative morale adds this share
-  buildings: [{ids('dbobjects', ut['kUnitTypeHouse'])}]           # the unit types morale from buildings counts
-ticks:
-  regeneration: 1000               # ms between hit point regenerations and garrison heals
-  power_regeneration: 5000         # ms between power regenerations
-"""
-
-
 # the computer players' cheats (ee/EERules.h EEAICheat, by bit): a difficulty's ai_cheats lists the ones it keeps
 AI_CHEATS = tuple(SCHEMA['enums']['ai_cheat']['names'])
 
 
-def gameoptions(ids, spec):
-    s = _consts('crates/ee_base/src/string_ids.rs', 'IDS_')
-    sizes = [('tiny', 42), ('small', 58), ('medium', 75), ('large', 105), ('huge', 160), ('gigantic', 220)]
-    out = [HEAD.format(name='gameoptions', format=spec['format'],
-                       what='The lobby\'s option lists and limits; an option is its entry\'s position.')]
-    out.append('map_sizes:\n')
-    for k, (sid, tiles) in enumerate(sizes):
-        out.append(f'  - id: {sid}\n    name: {s["IDS_MAP_SIZE_FIRST"] + k}               # the lobby\'s text '
-                   f'(a Language.rc string id)\n    tiles: {tiles}\n    script_size: {k}                '
-                   f'# the random map scripts\' size class (MapSize, 0 tiny .. 5 gigantic)\n')
-    out.append('map_size_default: small\n')
-    out.append('speeds:\n')
-    for sid, name, factor in [('slow', 'IDS_INGAME_SLOW', 'game_speed_slow_normal.F'),
-                              ('normal', 'IDS_STANDARD', 'game_speed_slow_normal.F2'),
-                              ('fast', 'IDS_INGAME_FAST', 'game_speed_fast_fastest.F'),
-                              ('very_fast', 'IDS_VERY_FAST', 'game_speed_fast_fastest.F2'),
-                              ('fastest', 'IDS_VERY_FAST', '4.0')]:
-        out.append(f'  - id: {sid}\n    name: {s[name]}\n    factor: {factor}\n')
-    out.append('speed_default: normal\n')
-    out.append('difficulties:                      # the damage table: the scale when exactly one side is "human" '
-               '(EEPlayer::IsHuman)\n')
-    for sid, name, level, target, attacker in [
-            ('easy', 'IDS_LOBBY_EASY', 0, 'difficulty_damage_scale.F', 'difficulty_damage_scale.F2'),
-            ('medium', 'IDS_LOBBY_MEDIUM', 1, _f(1.0), _f(1.0)),
-            ('hard', 'IDS_LOBBY_HARD', 2, 'difficulty_damage_scale.F2', 'difficulty_damage_scale.F')]:
-        out.append(f'  - id: {sid}\n    name: {s[name]}\n    ai_level: {level}                    '
-                   f'# the computer players\' records: 0 easy, 1 medium, 2 hard\n'
-                   f'    damage_scale_human_target: {target}\n    damage_scale_human_attacker: {attacker}\n'
-                   f'    ai_cheats: []                  # the computer players\' cheats this difficulty keeps '
-                   f'(docs/AI_RESEARCH.md; none: a fair game; any of {", ".join(AI_CHEATS)})\n')
-    out.append('unit_limit:\n  minimum: unit_limit_range.L\n  maximum: unit_limit_range.L2\n  step: 50\n'
-               '  default: unit_limit_default.L\n')
-    out.append('wonders_for_victory:\n  maximum: wonders_for_victory_max.L\n  default: 3\n')
-    out.append('defeat_without_recovery: true      # out with no citizens, no other units and no built town centre '
-               'or capitol to train one (false: every vital unit and building gone, the original)\n')
-    return ''.join(out)
-
-
-CIV_ATTRIBUTES = [   # the original's switch (EECivilizationManager::ApplyUpgradeLevel): id, level, applies
-    ('attack', 1, [{'stat': 'attack'}]),
-    ('hit_points', 2, [{'stat': 'hit_points'}]),
-    ('reload_time', 3, [{'stat': 'reload_time'}]),
-    ('armor', 4, [{'stat': 'armor'}]),
-    ('range', 5, [{'stat': 'range'}, {'stat': 'line_of_sight'}]),
-    ('speed', 6, [{'stat': 'speed'}]),
-    ('flight_time', 7, [{'stat': 'flight_time'}]),
-    ('area_effect', 8, [{'stat': 'area_effect'}]),
-    ('gather_stone_gold', 9, [{'stat': 'gather_time', 'slot': 5, 'except_category': 'naval_citizen'},
-                              {'stat': 'gather_time', 'slot': 4, 'except_category': 'naval_citizen'}]),
-    ('gather_slot_0', 10, [{'stat': 'gather_time', 'slot': 0}]),
-    ('gather_slot_2', 11, [{'stat': 'gather_time', 'slot': 2}]),
-    ('gather_slot_6', 12, [{'stat': 'gather_time', 'slot': 6}]),
-    ('gather_slot_1', 13, [{'stat': 'gather_time', 'slot': 1}]),
-    ('gather_slot_3', 14, [{'stat': 'gather_time', 'slot': 3}]),
-    ('build_time', 15, [{'stat': 'build_time'}]),
-    ('conversion', 16, [{'stat': 'conversion'}]),
-    ('fishing', 17, [{'stat': 'gather_time', 'slot': 4, 'only_category': 'naval_citizen'}]),
-    ('repair_rate', 18, [{'stat': 'repair_rate'}]),
-    ('area_effect_scale', 19, [{'stat': 'area_effect_scale'}]),
-    ('high_ground', 20, [{'stat': 'high_ground'}]),
-    ('population', 21, [{'stat': 'population'}]),
-    ('cost', 23, [{'stat': 'cost'}]),
-]
-
-
-def attribute_ids():
-    """{level: attribute id} of the vanilla attributes (the export names dbcivilization's levels by them)."""
-    pw = _consts('crates/ee_sim/src/tech_consts.rs', 'kCivPower')
-    out = {lv: aid for aid, lv, _ in CIV_ATTRIBUTES}
-    out.update({pw['kCivPowerFlamingArrows'] + k: n for k, n in enumerate(POWER_IDS)})
-    return out
-
-
 def attribute_levels(texts):
-    """{attribute id: level} from civbuilder.yaml when texts has it, else the vanilla attributes."""
-    t = texts.get('civbuilder')
-    if t is None:
-        return {v: k for k, v in attribute_ids().items()}
-    doc = parse_yaml(t.decode('utf-8'))
+    """{attribute id: level} from civbuilder.yaml."""
+    if 'civbuilder' not in texts:
+        raise TextError('civbuilder: referenced by dbcivilization, but it has no text here')
+    doc = parse_yaml(texts['civbuilder'].decode('utf-8'))
     out = {}
     for a in doc.get('attributes') or []:
         if isinstance(a, dict) and isinstance(a.get('id'), str):
@@ -183,172 +43,7 @@ def attribute_levels(texts):
     return out
 
 
-POWER_IDS = ['flaming_arrows', 'slavery', 'priest_tower', 'crusaders', 'fanaticism', 'emissaries', 'exploration',
-             'insurance', 'metallurgy', 'advanced_mining', 'pathfinding', 'camouflage', 'bundeswehr', 'sas',
-             'paratroopers', 'market', 'cyber_ninja', 'missile_base', 'cloaking', 'adaptation', 'expansionism',
-             'conquistadors', 'just_in_time_manufacturing']
-
-
-def civbuilder(ids, spec):
-    pw = _consts('crates/ee_sim/src/tech_consts.rs', 'kCivPower')
-    s = _consts('crates/ee_base/src/string_ids.rs', 'IDS_')
-    out = [HEAD.format(name='civbuilder', format=spec['format'],
-                       what='What each civilization builder attribute raises.')]
-    out.append("""# An upgrade is a category (dbcivilization) and a level; the level is an attribute here, the category's
-# mLevels[level - 1] its value and bonus. applies: stats (C++ primitives) with a mode: share (the stat's own rule:
-# a share of the class's base value, the original's), add (+ value) or multiply (x (1 + value)); gather_time takes
-# a slot (0 .. 6); only_category / except_category limit an apply to unit classes of a category; power: a civ power.
-attributes:
-""")
-    rows = CIV_ATTRIBUTES + [(POWER_IDS[k], pw['kCivPowerFlamingArrows'] + k,
-                              [{'stat': 'power', 'power': ids('dbcivpowers', k)}]) for k in range(23)]
-    for aid, level, applies in rows:
-        name = (s['IDS_CIV_BONUS_BASE'] if level <= 0x25 else s['IDS_CIV_POWER_BASE']) + level
-        out.append(f'  - id: {aid}\n    level: {level}\n    name: {name}\n    applies:\n')
-        for ap in applies:
-            first = True
-            for k, v in ap.items():
-                out.append(('      - ' if first else '        ') + f'{k}: {v}\n')
-                first = False
-    out.append(f"""powers_category:                   # the special powers category appended to dbcivilization's
-  id: special_powers               # (the keyed .civ files name its upgrades special_powers.<attribute>)
-  name: {s['IDS_SPECIAL_POWERS']}
-  unit_set: {ids('dbunitset', 0x66)}
-  cost: special_powers_category_cost.L
-  level_value: {_f(0.01)}
-""")
-    return ''.join(out)
-
-
-def civpowers(ids, spec):
-    t = _consts('crates/ee_sim/src/tech_tree_ids.rs', 'kTech')
-    ut = _consts('crates/ee_sim/src/unit_ids.rs', 'kUnitType')
-    snd = _consts('crates/ee_sim/src/game_ids.rs', 'kSound')
-    gfx = _consts('crates/ee_sim/src/game_ids.rs', 'kGraphicEffect')
-    out = [HEAD.format(name='civpowers', format=spec['format'],
-                       what='What granting a civ power does, after its mTechnology is researched.')]
-    out.append("""# effects: C++ primitives. research_if_researched (if_researched, tech), load_sound (sound), load_effect (effect),
-# pulse_sight (unit_type: a sight pulse of the power's mAmount around each), set_mining_limit (the power's
-# mMiningLimit), enable_camouflage, allow_tech (tech), disallow_tech (tech: also made obsolete).
-powers:
-""")
-    tech = lambda n: ids('dbtechtree', t[n])
-
-    def research(a, b):
-        return [('do', 'research_if_researched'), ('if_researched', tech(a)), ('tech', tech(b))]
-
-    def sound(n):
-        return [('do', 'load_sound'), ('sound', ids('dbsounds', snd[n]))]
-
-    def effect(n):
-        return [('do', 'load_effect'), ('effect', ids('dbgfxeffects', gfx[n] if isinstance(n, str) else n))]
-
-    powers = [
-        (0, [research('kTechSimpleBowmanResearch', 'kTechSimpleBowmanFlamingResearch'),
-             research('kTechCompositeBowUpgrade', 'kTechCompositeBowFlamingUpgrade'),
-             research('kTechLongBowUpgrade', 'kTechLongBowFlamingUpgrade')]),
-        (1, [sound('kSoundSlavery')]),
-        (2, [sound('kSoundPriestTowerConvert'), effect(247), effect(256)]),
-        (3, [research('kTechShortSwordUpgrade', 'kTechShortSwordUpgradeCrusaders'),
-             research('kTechLongSwordUpgrade', 'kTechLongSwordUpgradeCrusaders'),
-             research('kTechKnightUpgrade', 'kTechKnightUpgradeCrusaders')]),
-        (6, [[('do', 'pulse_sight'), ('unit_type', ids('dbobjects', ut['kUnitTypeTownCenter']))],
-             [('do', 'pulse_sight'), ('unit_type', ids('dbobjects', ut['kUnitTypeCapitol']))]]),
-        (9, [[('do', 'set_mining_limit')]]),
-        (11, [[('do', 'enable_camouflage')]]),
-        (12, [sound('kSoundLightning'), sound('kSoundThunder2'), effect('kGraphicEffectLightningUnit'),
-              effect('kGraphicEffectDustEffect'), effect('kGraphicEffectDisintegrationAreaEffectIntermediate')]),
-        (20, [[('do', 'disallow_tech'), ('tech', tech('kTechSettlement'))],
-              [('do', 'allow_tech'), ('tech', tech('kTechTownCenter'))]]),
-    ]
-    for row, effects in powers:
-        out.append(f'  - power: {ids("dbcivpowers", row)}\n    effects:\n')
-        for e in effects:
-            for i, (k, v) in enumerate(e):
-                out.append(('      - ' if i == 0 else '        ') + f'{k}: {v}\n')
-    return ''.join(out)
-
-
-# the personalities the game defaults to (ee/EERules.h EEAIPersonalityRules): (id, comment, what differs from
-# AI_DEFAULTS, the balanced values)
-AI_DEFAULTS = dict(start='0.3', full='0.8', stone_span='30', surplus='1000', low_stock='150', citizens='0.7', moves='3',
-                   demand_split='true', coast_fishing='true', forage_patches='true', claim_needed='true', army='0.25',
-                   floor='0.1', militia='true', militia_towers='true', prearmy='4', attacks='false', naval_flee='true',
-                   safe_bonus='0.25', town_centers='2', trainers='2', patch_expand='true', stone_attacks='false')
-AI_PERSONALITIES = [('balanced', 'the tuning the benchmarks settled on (docs/AI_RESEARCH.md 8.10-8.27)',
-                     dict()),
-                    ('tall', 'tech: saves for the next epoch early and hard',
-                     dict(start='0.15', full='0.5', army='0.2')),
-                    ('wide', 'boom: grows its workforce, advances late',
-                     dict(start='0.6', full='1.0', citizens='0.8', army='0.15')),
-                    ('aggressive', 'rush: a large standing army, a middling epoch pace',
-                     dict(start='0.4', full='0.9', army='0.5', floor='0.3', prearmy='0', attacks='true', stone_attacks='true',
-                          safe_bonus='0', trainers='0')),
-                    ('classic', 'TEMPORARY: the original\'s decisions where a rule holds them (docs/AI_RESEARCH.md 8.28)',
-                     dict(start='1.0', full='100.0', stone_span='0', surplus='100000000', low_stock='0', citizens='0.0', moves='0',
-                          demand_split='false', coast_fishing='false', forage_patches='false', claim_needed='false',
-                          army='0.0', floor='0.0', militia='false', militia_towers='false', prearmy='0', attacks='true',
-                          naval_flee='false', safe_bonus='0', town_centers='0', trainers='0', patch_expand='false',
-                          stone_attacks='true'))]
 AI_FLOOR = ('food', 'wood', 'stone', 'gold', 'iron')
-
-
-def aipersonalities(ids, spec):
-    out = [HEAD.format(name='aipersonalities', format=spec['format'],
-                       what="The computer players' personalities: the tuning of their decisions outside dbcpbehavior.")]
-    lines = ['personalities:']
-    for pid, what, differs in AI_PERSONALITIES:
-        v = dict(AI_DEFAULTS, **differs)
-        start, full, citizens, army, floor, prearmy = v['start'], v['full'], v['citizens'], v['army'], v['floor'], v['prearmy']
-        lines += [f'  - id: {pid:<24}# {what}',
-                  '    epoch_pressure:              # the elapsed share of the epoch timer (dbcpbehavior rows 28/29)',
-                  f'      start: {start:<22}# a paid epoch advance is asked for from here ...',
-                  f'      full: {full:<23}# ... and its cost is wholly reserved from here',
-                  f'      stone_span: {v["stone_span"]:<17}# the Prehistoric instead: the game time over this many minutes (0: the timer)',
-                  f'      safe_bonus: {v["safe_bonus"]:<17}# from the Stone Age: this much more while no stronger enemy is near the town',
-                  '    economy:',
-                  f'      surplus: {v["surplus"]:<20}# a resource with more in stock ...',
-                  '      surplus_cut: 0.5             # ... gets this share of its gatherers',
-                  f'      low_stock: {v["low_stock"]:<18}# a resource with less in stock ...',
-                  '      floor:                       # ... at least this share of the gatherers',
-                  '        food: 0.1',
-                  '        wood: 0.25',
-                  '        stone: 0.05',
-                  '        gold: 0.05',
-                  '        iron: 0.05',
-                  f'      max_citizen_share: {citizens:<10}# the citizen target: at most this share of the pop cap',
-                  '      wood_slots: 15               # the gatherers wood takes (trees are not resource-center units)',
-                  f'      moves_per_cycle: {v["moves"]:<12}# busy gatherers moved to a short resource per 10 s',
-                  f'      demand_split: {v["demand_split"]:<15}# gatherers by the tiered demand less the stock (false: the needs ledger)',
-                  f'      coast_fishing: {v["coast_fishing"]:<14}# from the Stone Age: a dock and up to 8 fishing boats off any coast',
-                  f'      forage_patches: {v["forage_patches"]:<13}# about mining_limit a patch, settlements on patches, hunting, 32 boats',
-                  f'      claim_needed: {v["claim_needed"]:<15}# claim the next epoch\'s missing stone/gold/iron; no reserve when unreachable',
-                  f'      early_town_centers: {v["town_centers"]:<9}# before Bronze: settlements upgraded below this many town centres, no capitol (0: the timers)',
-                  f'      early_trainers: {v["trainers"]:<13}# before Copper: at most this many barracks and archery ranges each (0: no cap)',
-                  f'      patch_expand: {v["patch_expand"]:<15}# before Copper: the claim range grows when no forage patch is left in it',
-                  '    military:',
-                  f'      standing_army: {army:<14}# the army kept per worker (up to the military share of the pop cap)',
-                  f'      army_floor: {floor:<17}# while it is short: up to this much more floor share on its unit\'s costs',
-                  f'      militia: {v["militia"]:<20}# an attack group on the citizens: nearby soldiers and citizens fight '
-                  'when the odds allow, else the citizens run',
-                  f'      militia_towers: {v["militia_towers"]:<13}# ... the built towers near the attack count, and citizens run to a tower',
-                  f'      prehistoric_army: {prearmy:<11}# the Prehistoric army cap unless a stronger enemy is near (0: none)',
-                  f'      prehistoric_attacks: {v["attacks"]:<8}# attack groups against an enemy in the Prehistoric',
-                  f'      stone_attacks: {v["stone_attacks"]:<14}# ... and in the Stone Age',
-                  f'      naval_flee: {v["naval_flee"]:<17}# units under warship fire they cannot answer leave']
-    lines.append('assign: [balanced]                 # computer player n takes entry (n - 1) mod the count')
-    out.append('\n'.join(lines) + '\n')
-    return ''.join(out)
-
-
-GENERATORS = {'combat': combat, 'gameoptions': gameoptions, 'civbuilder': civbuilder, 'civpowers': civpowers,
-              'aipersonalities': aipersonalities}
-
-
-def export(ids, spec):
-    """{doc: text bytes} of the vanilla rules documents; ids: the export's {table: {key: id}}."""
-    i = _Ids(ids)
-    return {n: GENERATORS[n](i, spec).encode('utf-8') for n in DOCS}
 
 
 # ---------------------------------------------------------------- validation

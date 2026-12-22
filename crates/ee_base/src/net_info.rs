@@ -7,68 +7,47 @@ use std::ffi::CStr;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, ToSocketAddrs};
 
-/// Sentinel returned by [`parse_ipv4`] for invalid addresses (`INADDR_NONE`).
+/// The value `inet_addr` gave for a text that is no address (`INADDR_NONE`), for callers that keep that sentinel.
 pub const INADDR_NONE: u32 = 0xFFFF_FFFF;
 
-/// Copies `text` and its NUL terminator into `out`; returns `false` if it does not fit.
-fn write_cstr_slice(text: &[u8], out: &mut [u8]) -> bool {
-    if text.len() >= out.len() {
-        return false;
-    }
-    out[..text.len()].copy_from_slice(text);
-    out[text.len()] = 0;
-    true
-}
-
 /// This machine's host name (`gethostname`).
-pub fn host_name_bytes() -> Vec<u8> {
+pub fn host_name() -> Vec<u8> {
     gethostname::gethostname().to_string_lossy().into_owned().into_bytes()
 }
 
-/// Copies this machine's host name as a NUL-terminated string into `out`; returns `false` if it does not fit.
-pub fn get_host_name(out: &mut [u8]) -> bool {
-    let host = host_name_bytes();
-    write_cstr_slice(&host, out)
-}
-
-/// Resolves a host name to up to `addresses.len()` unique IPv4 addresses in network byte order.
-/// Returns the number of addresses written.
-pub fn resolve_ipv4(name: &[u8], addresses: &mut [u32]) -> u32 {
+/// A host name's unique IPv4 addresses in network byte order, in the resolver's order (the text up to a NUL); empty
+/// when it resolves to none.
+pub fn resolve_ipv4(name: &[u8]) -> Vec<u32> {
     let end = name.iter().position(|&b| b == 0).unwrap_or(name.len());
     // An empty name is no host (Windows' getaddrinfo would return local addresses for it).
     let found = std::str::from_utf8(&name[..end])
         .ok()
         .filter(|host| !host.is_empty())
         .and_then(|host| (host, 0u16).to_socket_addrs().ok());
-    let mut n = 0usize;
+    let mut addresses = Vec::new();
     for address in found.into_iter().flatten() {
         let SocketAddr::V4(v4) = address else { continue };
-        let addr = u32::from_ne_bytes(v4.ip().octets());
-        if n == addresses.len() {
-            break;
-        }
-        if !addresses[..n].contains(&addr) {
-            addresses[n] = addr;
-            n += 1;
+        let address = u32::from_ne_bytes(v4.ip().octets());
+        if !addresses.contains(&address) {
+            addresses.push(address);
         }
     }
-    n as u32
+    addresses
 }
 
-/// Reverse-resolves a network-order IPv4 address (`getnameinfo` with `NI_NAMEREQD`) into `out` (NUL-terminated).
-pub fn reverse_lookup(address: u32, out: &mut [u8]) -> bool {
+/// The name of a network-order IPv4 address (`getnameinfo` with `NI_NAMEREQD`); None when it has none.
+pub fn reverse_lookup(address: u32) -> Option<Vec<u8>> {
     let mut host = [0u8; 1025]; // NI_MAXHOST
-    if out.is_empty() || !name_of_ipv4(address, &mut host) {
-        return false;
+    if !name_of_ipv4(address, &mut host) {
+        return None;
     }
-    let found = CStr::from_bytes_until_nul(&host).map_or(&[][..], CStr::to_bytes);
-    write_cstr_slice(&found[..found.len().min(out.len() - 1)], out);
-    true
+    Some(CStr::from_bytes_until_nul(&host).map_or(&[][..], CStr::to_bytes).to_vec())
 }
 
 #[cfg(unix)]
 fn name_of_ipv4(address: u32, host: &mut [u8]) -> bool {
-    // SAFETY: `libc::sockaddr_in` is a plain C struct; `getnameinfo` writes at most `host.len()` bytes.
+    // SAFETY: `sockaddr_in` is plain data (zero is valid) and lives through the call with its own size;
+    // `getnameinfo` writes at most `host.len()` bytes; no service is asked for (null, 0)
     unsafe {
         let mut native: libc::sockaddr_in = std::mem::zeroed();
         #[cfg(target_vendor = "apple")]
@@ -100,7 +79,8 @@ fn name_of_ipv4(address: u32, host: &mut [u8]) -> bool {
         sin_zero: [0; 8],
     };
     let at: *const SOCKADDR_IN = &native;
-    // SAFETY: valid `SOCKADDR_IN` and `host` buffer of their respective lengths; no service requested.
+    // SAFETY: the address lives through the call with its own size; `getnameinfo` writes at most `host.len()` bytes;
+    // no service is asked for (null, 0). Without Winsock started it only fails
     unsafe {
         getnameinfo(
             at.cast(),
@@ -114,14 +94,14 @@ fn name_of_ipv4(address: u32, host: &mut [u8]) -> bool {
     }
 }
 
-/// Parses a dotted IPv4 address ("a.b.c.d", surrounding ASCII whitespace allowed) into network byte order;
-/// returns [`INADDR_NONE`] on failure.
-pub fn parse_ipv4(text: &[u8]) -> u32 {
+/// A dotted IPv4 address ("a.b.c.d", surrounding ASCII whitespace allowed, the text up to a NUL) in network byte
+/// order; None when the text is not one.
+pub fn parse_ipv4(text: &[u8]) -> Option<u32> {
     let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
     std::str::from_utf8(&text[..end])
         .ok()
         .and_then(|t| t.trim_matches(|c: char| c.is_ascii_whitespace()).parse::<Ipv4Addr>().ok())
-        .map_or(INADDR_NONE, |a| u32::from_ne_bytes(a.octets()))
+        .map(|a| u32::from_ne_bytes(a.octets()))
 }
 
 /// Formats a network-order IPv4 address as `"a.b.c.d"`.
@@ -178,34 +158,28 @@ mod tests {
     #[test]
     fn parse_and_format_ipv4() {
         let lo = 0x7F00_0001u32.to_be();
-        assert_eq!(parse_ipv4(b"127.0.0.1"), lo);
-        assert_eq!(parse_ipv4(b"  127.0.0.1\t"), lo);
-        assert_eq!(parse_ipv4(b"127.0.0.1\0junk"), lo);
+        assert_eq!(parse_ipv4(b"127.0.0.1"), Some(lo));
+        assert_eq!(parse_ipv4(b"  127.0.0.1\t"), Some(lo));
+        assert_eq!(parse_ipv4(b"127.0.0.1\0junk"), Some(lo));
         assert_eq!(format_ipv4(lo), b"127.0.0.1");
         for bad in [&b""[..], b"127.1", b"256.0.0.1", b"not-an-ip"] {
-            assert_eq!(parse_ipv4(bad), INADDR_NONE);
+            assert_eq!(parse_ipv4(bad), None);
         }
     }
 
     #[test]
     fn host_name_and_resolve_loopback() {
-        let mut buf = [0u8; 256];
-        assert!(get_host_name(&mut buf));
-        assert!(!get_host_name(&mut [0u8; 1]));
-        let mut addrs = [0u32; 4];
-        assert_eq!(resolve_ipv4(b"127.0.0.1", &mut addrs), 1);
-        assert_eq!(addrs[0], 0x7F00_0001u32.to_be());
-        assert_eq!(resolve_ipv4(b"", &mut addrs), 0);
-        assert_eq!(resolve_ipv4(b"no-such-host.invalid", &mut addrs), 0);
+        assert!(!host_name().is_empty());
+        assert_eq!(resolve_ipv4(b"127.0.0.1"), [0x7F00_0001u32.to_be()]);
+        assert!(resolve_ipv4(b"").is_empty());
+        assert!(resolve_ipv4(b"no-such-host.invalid").is_empty());
     }
 
     #[test]
-    fn reverse_lookup_truncates_safely() {
-        let mut short = [0u8; 4];
-        // On some minimal containers 127.0.0.1 may or may not have a reverse entry; empty slice always fails.
-        assert!(!reverse_lookup(0x7F00_0001u32.to_be(), &mut []));
-        if reverse_lookup(0x7F00_0001u32.to_be(), &mut short) {
-            assert_eq!(short[3], 0);
+    fn reverse_lookup_has_no_nul() {
+        // On some minimal containers 127.0.0.1 may or may not have a reverse entry.
+        if let Some(name) = reverse_lookup(0x7F00_0001u32.to_be()) {
+            assert!(!name.contains(&0));
         }
     }
 }

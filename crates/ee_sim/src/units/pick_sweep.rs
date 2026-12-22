@@ -115,9 +115,7 @@ pub(super) const FILL_TAG: u32 = u32::from_le_bytes(*b"USFL");
 
 /// `EEWorld::GetPlayerIndex` uses the last match and -1 for none.
 pub(super) fn player_index(view: &WorldView<'_>, player: u64) -> i32 {
-    (0..view.num_players() as usize)
-        .rfind(|&i| view.player(i).map_or(0, |p| p.handle()) == player)
-        .map_or(-1, |i| i as i32)
+    (0..view.num_players() as usize).rfind(|&i| view.player_handle(i).unwrap_or(0) == player).map_or(-1, |i| i as i32)
 }
 
 /// The two sweep inputs follow the same linked lists. Retain empty slots
@@ -131,7 +129,7 @@ impl SelectionInputs {
     pub(crate) fn read<'a>(world: &'a crate::World, view: WorldView<'a>) -> Self {
         let (picks, fills) = (0..view.num_players() as usize)
             .map(|i| {
-                let Some(owner) = view.player(i) else { return (None, None) };
+                let Some(owner) = view.in_arena(world).player(i) else { return (None, None) };
                 let player = owner.handle();
                 let index = player_index(&view, player);
                 let mut picks = List { player, index, ids: Vec::new() };
@@ -175,28 +173,30 @@ mod tests {
     }
 
     #[test]
-    fn live_selection_rows_match_the_refreshing_store_in_both_sweeps() {
+    fn live_selection_rows_match_the_records_in_both_sweeps() {
         use crate::units::store::{EeUnitRecord, EE_UNIT_COMPLEX_SELF};
         let mut world = crate::World::new();
         let mut expected = Vec::new();
         let list = || vec![Some(List { player: 11, index: 0, ids: vec![1, 2, 99] })];
-        world.with_unit_store_ctx(|store, _| {
-            for (id, player) in [(1, 11), (2, 22)] {
-                store.insert(EeUnitRecord {
-                    id,
-                    player,
-                    object: 100 + u64::from(id),
-                    built: 1,
-                    valid: 1,
-                    hit_points: 10,
-                    object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
-                    complex: EE_UNIT_COMPLEX_SELF,
-                    ..Default::default()
-                });
-            }
-            sweep_records(Sweep::Pick, &list(), store, |row| expected.push((PICK_TAG, row)));
-            sweep_records(Sweep::Fill, &list(), store, |row| expected.push((FILL_TAG, row)));
-        });
+        let mut rows = std::collections::BTreeMap::new();
+        for (id, player) in [(1, 11), (2, 22)] {
+            let row = EeUnitRecord {
+                id,
+                player,
+                built: 1,
+                valid: 1,
+                hit_points: 10,
+                object_kind: crate::units::kinds::EE_OBJECT_COMPLEX_UNIT,
+                complex: EE_UNIT_COMPLEX_SELF,
+                goal_kind: -1,
+                ..Default::default()
+            };
+            crate::units::store::stage(&mut world, row);
+            assert_eq!(world.unit_record(id), Some(row));
+            rows.insert(id, row);
+        }
+        sweep_records(Sweep::Pick, &list(), &mut rows, |row| expected.push((PICK_TAG, row)));
+        sweep_records(Sweep::Fill, &list(), &mut rows, |row| expected.push((FILL_TAG, row)));
         let sample = SelectionInputs { picks: list(), fills: list() };
         assert_eq!(sample.records(&world), expected);
     }

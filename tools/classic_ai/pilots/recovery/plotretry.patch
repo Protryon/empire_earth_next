@@ -1,0 +1,39 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -791,13 +791,16 @@
+         return find_production_site(view, memory, class)
+     elseif class == C.farm or class == C.robotic_farm then
+-        -- an unbuilt farm foundation of the granary
+-        local regular = view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch and not R.state(memory).uses_fishing
+-        local job = regular and M.state(memory).farm_job
+-        local waiting = job and view.time - job.time < 90000 and R.unit(job.id)
+-        if waiting and (waiting.built or waiting.hp ~= 1) then waiting = nil end
++        -- Allow one retry. After two orders to an untouched remote
++        -- plot, try another group of fields for the next two minutes.
++        local job = memory.bm and memory.bm.farm_job
++        local hold = job and job.retry and view.time < job.time + 120000 and R.unit(job.id)
++        if hold and (hold.built or hold.hp ~= 1) then hold = nil end
++        if hold then
++            print(string.format("classic_lua farm.wait plot=%d age=%d", job.id, view.time - job.time))
++        end
+         for _, id in ipairs(ai.units{type = class}) do
+             local u = R.unit(id)
+             if u ~= nil and not u.built and u.hp == 1
+-                    and (not waiting or d2(u.x, u.y, waiting.x, waiting.y) > 32) then
++                    and (not hold or d2(hold.x, hold.y, u.x, u.y) > 32) then
+                 return u.x, u.y, id
+             end
+@@ -858,6 +861,11 @@
+         if fid ~= nil then
+             local code = ai.repair({w.id}, fid)
+-            if code == "ok" and view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch and not R.state(memory).uses_fishing then
+-                M.state(memory).farm_job = {id = fid, time = view.time}
++            if code == "ok" and view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch
++                    and not R.state(memory).uses_fishing and view.town_x >= 0
++                    and d2(view.town_x, view.town_y, x, y) > 18 ^ 2 then
++                local bm = M.state(memory)
++                local last = bm.farm_job
++                local retry = last and last.id == fid and view.time - last.time < 60000
++                bm.farm_job = {id = fid, time = view.time, retry = retry}
+             end
+         else

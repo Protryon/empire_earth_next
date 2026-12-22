@@ -1,0 +1,78 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -849,4 +849,39 @@
+ local IDLE_A_PASS = 12   -- the idle citizens placed a pass (every 10 s; the rest at the next: the instruction budget)
+
++local function short_ore(view, memory, worker)
++    local rm, tx, ty = R.state(memory), view.town_x, view.town_y
++    if tx < 0 or view.epoch < 2 or view.epoch > 13 or memory.t.deathmatch or #rm.lists.wood < 20
++            or math.min(view.stock.iron,view.stock.gold) >= 200 or R.d2(worker.x,worker.y,tx,ty) > 16^2
++            or R.danger_at(memory, worker.x, worker.y) or require("lib.groups").over_share(650) then return end
++    local local_ore = R.memo("home_ores", function()
++        local found = {}
++        for _, c in ipairs(rm.centres) do
++            if c.active then
++                for _, id in ipairs(c.u) do
++                    local u = R.unit(id)
++                    if u and (u.kind == "gold" or u.kind == "iron")
++                            and view.stock[u.kind] < 200 and (u.amount or 0) > 0
++                            and R.d2(u.x,u.y,tx,ty) <= 12^2 and R.gatherers(id) < T.b(memory,"mining_limit")
++                            and not R.danger_at(memory,u.x,u.y) and R.enemy_near(u.x,u.y)
++                            and R.drop_near(u.x,u.y,6,false) and R.check_home_mine(memory,u) then
++                        found[#found+1] = u
++                    end
++                end
++            end
++        end
++        return found
++    end)
++    local best,score
++    for _, u in ipairs(local_ore) do
++        if R.d2(worker.x,worker.y,u.x,u.y)<=12^2 and R.gatherers(u.id)<T.b(memory,"mining_limit")
++               and ai.reach(worker.x,worker.y,u.x,u.y) and not R.tower_risk(memory,worker,u)
++               and not R.danger_at(memory,(worker.x+u.x)//2,(worker.y+u.y)//2) then
++            local cost = view.stock[u.kind] + R.gatherers(u.id)*15
++            if not score or cost < score then best,score=u,cost end
++        end
++    end
++    return best
++end
++
+ local function assign_idle_gatherers(view, memory, idle)
+     local rm = R.state(memory)
+@@ -866,8 +901,12 @@
+         local sent = false
+         for _, r in ipairs(order) do
+-            local res = r == "wood" and R.find_forest_target(view, memory, 1, u)
++            local home = r == "wood" and short_ore(view, memory, u)
++            local res = home or r == "wood" and R.find_forest_target(view, memory, 1, u)
+                 or R.find_resource_target(view, memory, r, u, false)
+             if res ~= nil then
+-                R.send_to_gather(memory, u.id, res)
++                if R.send_to_gather(memory, u.id, res) and home then
++                    print(string.format("classic_lua mine.return worker=%d patch=%d kind=%s pos=%d,%d from=%d,%d",
++                        u.id,res.id,res.kind,res.x,res.y,u.x,u.y))
++                end
+                 sent = true
+                 break
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -981,8 +981,8 @@
+ -- across several regions. During a food shortage, recheck nearby
+ -- fields against remembered buildings and the weapons visible now.
+-local function recheck_field(memory, u)
++local function recheck_field(memory, u, metal)
+     local until_ms = memory.rm and memory.rm.recover_until
+     local x, y = memory.town_x, memory.town_y
+-    if not until_ms or sStep.time >= until_ms or not x or x < 0 or d2(x, y, u.x, u.y) > 18 ^ 2 then
++    if (not metal and (not until_ms or sStep.time >= until_ms)) or not x or x < 0 or d2(x, y, u.x, u.y) > 18 ^ 2 then
+         return false
+     end
+@@ -1002,3 +1002,7 @@
+         return ai.reach(x, y, u.x, u.y)
+     end)
++end
++
++function M.check_home_mine(memory, u)
++    return recheck_field(memory, u, true)
+ end

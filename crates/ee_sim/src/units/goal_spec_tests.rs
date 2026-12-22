@@ -24,8 +24,7 @@ fn explore_patrol_and_ground() {
     assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_EXPLORE, true, GoalAction::NewExplore, 0, 0)));
     let s = EeGoalSpec::Patrol { b1c: false };
     assert_eq!(plan_of(&s), Some(GoalPlan::new(GOAL_PATROL, false, GoalAction::PatrolNewEmpty, 0, 0)));
-    let s =
-        EeGoalSpec::PatrolRoute { route: crate::units::host::HostRef(0x5000 as *mut c_void), target: 8, b1c: false };
+    let s = EeGoalSpec::PatrolRoute { route: crate::units::host::PatrolRef(0x5000), target: 8, b1c: false };
     let p = plan_of(&s).unwrap();
     assert_eq!((p.kind, p.op, p.a, p.b), (GOAL_PATROL, GoalAction::NewPatrol, 0x5000, 0x800));
     let s = EeGoalSpec::AttackGround { point: [1.5, 2.5, 3.5], b1c: false };
@@ -87,12 +86,15 @@ fn unload_and_cast_take_longs() {
 #[test]
 fn gather_resolves_both_ids_in_the_borrowed_world() {
     let spec = EeGoalSpec::Gather { resource: 7, dropoff: 8, b1c: false };
-    crate::units::ffi::ee_units_register(7, 0x700usize as *mut c_void);
-    crate::units::ffi::ee_units_register(8, 0x800usize as *mut c_void);
-    crate::world::game_hooks::with_world(|w| {
-        assert_eq!(plan_in(w, &spec), plan_of(&spec));
-        assert_eq!(plan_in(&crate::World::new(), &spec).unwrap().a, 0);
+    let mut world = crate::World::new();
+    let [resource, dropoff] = [7, 8].map(|id| {
+        let (_, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.unit_ids.register(id, handle as usize);
+        handle
     });
+    assert_eq!(plan_in(&world, &spec), Some(GoalPlan { a: resource, b: dropoff, ..plan_of(&spec).unwrap() }));
+    let absent = plan_in(&crate::World::new(), &spec).unwrap();
+    assert_eq!((absent.a, absent.b), (0, 0));
 }
 
 #[test]
@@ -105,7 +107,7 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
         Gather { resource: 7, dropoff: 8, b1c: true },
         Heal { target: 7, b1c: true },
         Patrol { b1c: true },
-        PatrolRoute { route: crate::units::host::HostRef(std::ptr::null_mut()), target: 7, b1c: true },
+        PatrolRoute { route: crate::units::host::PatrolRef(0), target: 7, b1c: true },
         Location { point: [1., 2., 3.], forced: false, rotating: true, facing: 0.75, group_movement: true },
         Unload { first: 7, tile: [3., 2.], b1c: false },
         Move { point: [3., 2.], b1c: false },
@@ -125,14 +127,60 @@ fn dry_goal_tags_follow_wire_order_and_match_the_live_goal_kinds() {
 fn missing_required_target_does_not_allocate_a_goal() {
     use crate::units::goal_obj;
     let before = goal_obj::ee_units_goal_counter();
-    assert!(new_goal(&EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: true }).is_null());
+    assert_eq!(
+        crate::world::game_hooks::with_world_mut(|sim_world| new_goal(
+            &EeGoalSpec::Heal { target: EE_UNIT_ID_NONE, b1c: true },
+            sim_world
+        )),
+        None
+    );
     assert_eq!(goal_obj::ee_units_goal_counter(), before);
-    let goal = new_goal(&EeGoalSpec::Explore { b1c: true }) as usize as u64;
-    let fields = goal_obj::goal_base(goal).unwrap();
+    let goal =
+        crate::world::game_hooks::with_world_mut(|sim_world| new_goal(&EeGoalSpec::Explore { b1c: true }, sim_world))
+            .expect("exploration goal");
+    let fields =
+        crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::goal_base(Some(goal), sim_world)).unwrap();
     assert_eq!(fields.kind, GOAL_EXPLORE);
     assert!(fields.b1c);
     assert_eq!(goal_obj::ee_units_goal_counter(), before.wrapping_add(1));
-    goal_obj::dealloc(goal);
+    crate::world::game_hooks::with_world_mut(|sim_world| goal_obj::dealloc(Some(goal), sim_world));
+}
+
+#[test]
+fn combat_and_gather_constructors_retain_the_resolved_target_before_the_borrow_ends() {
+    use crate::world::{GoalKind, Unit};
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let (key, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let unit = world.units_mut().get_mut(key).unwrap();
+    unit.rts.mTileX = 4;
+    unit.rts.mTileY = -2;
+    world.unit_ids.register(8, target as usize);
+    let initial = world.units().holders(key).unwrap();
+    for (index, spec) in [
+        EeGoalSpec::AttackUnit { attacker: EE_UNIT_ID_NONE, target: 8, b1c: true, convert: true },
+        EeGoalSpec::Heal { target: 8, b1c: true },
+        EeGoalSpec::Gather { resource: 8, dropoff: EE_UNIT_ID_NONE, b1c: true },
+    ]
+    .iter()
+    .enumerate()
+    {
+        let (id, pending) = Order::Spec(spec).prepare_in(&mut world).unwrap();
+        assert!(pending.is_none());
+        let goal = world.goals().get(id).unwrap();
+        assert!(goal.b1c);
+        match (&goal.state, index) {
+            (GoalKind::AttackUnit(attack), 0) => {
+                assert_eq!((attack.attacker, attack.target, attack.convert), (0, target, 1));
+                assert_eq!(attack.tile, [4, -2]);
+                assert_eq!(attack.location.map(f32::from_bits), [4.5, -1.5, 0.]);
+            }
+            (GoalKind::Heal(heal), 1) => assert_eq!(heal.target, target),
+            (GoalKind::Gather(gather), 2) => assert_eq!(gather.handles(), (target, 0)),
+            _ => panic!("uninitialized goal"),
+        }
+        assert_eq!(world.units().holders(key).unwrap() - initial, (index + 1) as u32);
+    }
 }
 
 #[test]
@@ -142,18 +190,57 @@ fn location_is_seeded_with_movement_flags_and_no_deferred_callback() {
     p.group_movement = Some(true);
     p.i[2] = 1;
     p.i[3] = 0x1ff;
-    let (_, _, deferred) = prepare(p.clone(), false);
-    assert_eq!(deferred.as_ref(), Some(&p));
-    let (seed, arg, deferred) = prepare(p, true);
+    let (_, deferred) = Order::Plan(&p).prepare_in(&mut world).unwrap();
+    assert_eq!(deferred, Some(Constructor::Plan(p.clone())));
+    world.goals_mut().enable_fixture_orders();
+    let (id, deferred) = Order::Plan(&p).prepare_in(&mut world).unwrap();
     assert!(deferred.is_none());
-    let id = seed.insert_in(&mut world, arg, true).unwrap();
-    let goal = world.goals().get_raw(id).unwrap();
+    let goal = world.goals().get(id).unwrap();
     assert!(goal.b1c);
     let crate::world::GoalKind::Location(l) = &goal.state else { panic!() };
     assert_eq!(l.location.map(f32::to_bits), [2.5, 3.25, -0.0].map(f32::to_bits));
     assert_eq!(l.yaw, 1.5);
     assert!(l.forced_move && l.should_face && l.auto_waypoint && l.group_movement);
     assert_eq!(l.group_path_state, 255);
+}
+
+#[test]
+fn loaded_transport_holds_its_original_carrier_until_tile_search_publishes_the_body() {
+    use crate::world::{GoalKind, Unit, UnitClass};
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let class_id = crate::ids::ClassId::new(1);
+    let mut class = UnitClass::new();
+    class.fields.mCategory = 0x12;
+    class.fields.mUnloadRange = 3.25;
+    world.unit_classes_mut().insert(class_id, class);
+    let (passenger, _) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let mut ship = Box::new(Unit::new(true));
+    ship.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    ship.unit.mUnitClass = Some(class_id);
+    ship.complex.mCargo.push(Some(passenger));
+    let (carrier, handle) = world.units_mut().insert(ship, true);
+    world.units_mut().get_mut(carrier).unwrap().unit.mComplexUnit = Some(carrier);
+    world.unit_ids.register(7, handle as usize);
+    let holders = world.units().holders(carrier).unwrap();
+    let spec = EeGoalSpec::Unload { first: 7, tile: [8.0, 11.0], b1c: true };
+    let pending = Order::Spec(&spec).prepare_in(&mut world).unwrap();
+    let goal = pending.0;
+    assert!(matches!(&pending.1, Some(Constructor::Unload(_))));
+    assert!(matches!(&world.goals().get(goal).unwrap().state, GoalKind::Empty));
+    assert_eq!(world.units().holders(carrier), Some(holders + 1));
+    world.unit_ids.register(7, 0);
+    let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
+    assert_eq!(
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| finish(&owner, pending, sim_world)),
+        goal
+    );
+    let owner: &dyn crate::world::game_hooks::GameWorld = &owner;
+    owner.inspect(|world| {
+        let GoalKind::Unload(u) = &world.goals().get(goal).unwrap().state else { panic!("completed unload order") };
+        assert_eq!((u.transport(), u.destination()), (handle, (8, 11)));
+        assert_eq!(world.units().holders(carrier), Some(holders + 1));
+    });
 }
 
 #[test]
@@ -177,7 +264,33 @@ fn a_transport_uses_saved_cargo_but_assigns_the_live_complex_unit() {
     world.units_mut().get_mut(loaded).unwrap().complex.mCargo.push(Some(live));
     assert!(can_unload_in(&world, 42));
     assert!(!can_unload_in(&world, u32::MAX));
-    assert_eq!(transport_assignment(&world, 0, 42).1, actor);
+    assert_eq!(transport_assignment(&world, None, 42).1, actor);
     world.units_mut().remove(live);
-    assert_eq!(transport_assignment(&world, 0, 42).1, 0);
+    assert_eq!(transport_assignment(&world, None, 42).1, 0);
+}
+
+#[test]
+fn explicit_patient_resolves_live_ids_without_requiring_a_present_spec_target() {
+    use crate::units::unit_queries::UnitQueries;
+    use crate::world::{GoalKind, Unit};
+    let mut world = crate::World::new();
+    world.goals_mut().enable_fixture_orders();
+    let (key, target) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+    let initial = world.units().holders(key).unwrap();
+    let patient = UnitQueries::order(8).unit;
+    let spec = EeGoalSpec::Heal { target: 8, b1c: true };
+    assert!(Order::Spec(&spec).prepare_in(&mut world).is_none());
+    let (empty, pending) = Construction::Heal { patient, arg: false }.prepare_in(&mut world).unwrap();
+    assert!(pending.is_none());
+    let GoalKind::Heal(state) = &world.goals().get(empty).unwrap().state else { panic!("empty healing order") };
+    assert_eq!(state.target, 0);
+    world.unit_ids.register(8, target as usize);
+    let (bound, pending) = Construction::Heal { patient, arg: true }.prepare_in(&mut world).unwrap();
+    assert!(pending.is_none());
+    assert_eq!(world.units().holders(key), Some(initial + 1));
+    world.unit_ids.register(8, 0);
+    let record = world.goals().get(bound).unwrap();
+    assert!(record.b1c);
+    let GoalKind::Heal(state) = &record.state else { panic!("bound healing order") };
+    assert_eq!(state.target, target);
 }

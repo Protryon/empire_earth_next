@@ -5,6 +5,8 @@ use super::*;
 /// A world of sub sectors by tile: `subs[(x, y)]`, the ones with room for the gatherer, the heights.
 #[derive(Default)]
 struct World {
+    reads: usize,
+    change_after_try: Option<([i32; 2], u64)>,
     tiles: Vec<[i32; 2]>,
     unit: ([f32; 2], [i32; 2]),
     start: u64,
@@ -18,10 +20,7 @@ struct World {
     placed: Vec<[i32; 2]>,
 }
 
-impl SpotWorld for World {
-    fn resource_tiles(&mut self, _resource: u64) -> Vec<[i32; 2]> {
-        self.tiles.clone()
-    }
+impl SpotMap for World {
     fn unit_place(&mut self, _unit: u64) -> ([f32; 2], [i32; 2]) {
         self.unit
     }
@@ -41,12 +40,32 @@ impl SpotWorld for World {
         self.flag_reads += 1;
         self.flags
     }
-    fn tile_height(&mut self, x: i32, y: i32) -> Option<f32> {
-        (!self.no_tile.contains(&[x, y])).then_some(x as f32 * 0.25)
+    fn placement(&mut self, unit: u64, tile: [i32; 2]) -> Option<Placement> {
+        (!self.no_tile.contains(&tile)).then_some(Placement {
+            tile,
+            class: UnitClassHandle::from_u64(unit),
+            height: tile[0] as f32 * 0.25,
+        })
     }
-    fn place_on_tile(&mut self, _unit: u64, x: i32, y: i32, io: &mut [f32; 3]) -> bool {
-        self.placed.push([x, y]);
-        if self.room.contains(&[x, y]) {
+}
+
+impl SpotWorld for World {
+    type Map<'w> = Self;
+    fn read<R>(&mut self, f: impl FnOnce(&mut Self::Map<'_>) -> R) -> R {
+        self.reads += 1;
+        f(self)
+    }
+    fn resource_tiles(&mut self, _resource: u64) -> Vec<[i32; 2]> {
+        self.tiles.clone()
+    }
+    fn place_on_tile(&mut self, unit: u64, site: &Placement, io: &mut [f32; 3]) -> bool {
+        assert_eq!(UnitClassHandle::from_u64(unit), site.class);
+        let [x, y] = site.tile;
+        self.placed.push(site.tile);
+        if let Some((at, next)) = self.change_after_try.take() {
+            self.subs.iter_mut().find(|(tile, _)| *tile == at).unwrap().1 = next;
+        }
+        if self.room.contains(&site.tile) {
             io[0] = x as f32 + 0.5;
             io[1] = y as f32 + 0.5;
             true
@@ -54,6 +73,21 @@ impl SpotWorld for World {
             false
         }
     }
+}
+
+#[test]
+fn a_failed_placement_can_change_the_next_subsector() {
+    let mut w = World {
+        tiles: vec![[1, 1], [2, 2], [3, 3], [4, 4]],
+        start: 7,
+        subs: vec![([1, 1], 8), ([2, 2], 7), ([3, 3], 8), ([4, 4], 7)],
+        room: vec![[3, 3], [4, 4]],
+        change_after_try: Some(([3, 3], 7)),
+        ..Default::default()
+    };
+    assert_eq!(find_spot(&mut w, 1, 2), Some([3.5, 3.5, 0.75]));
+    assert_eq!(w.placed, [[2, 2], [3, 3]]);
+    assert_eq!(w.reads, 2); // sort in the first scan, reread only after failed placement
 }
 
 #[test]

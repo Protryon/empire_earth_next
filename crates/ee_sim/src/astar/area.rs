@@ -11,7 +11,7 @@
 //! area is made).
 
 use crate::astar::area_geom::EeHullRect;
-use crate::astar::continent_grid::EePoint;
+use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::{self, EeHullPoint};
 use crate::astar::sparse::{PointList, SparseArray};
 
@@ -104,7 +104,7 @@ impl EeAStarAreaRecord {
 
     /// `RemoveTile(tile)`: the tile removed and, when it was there, the hull rebuilt (the region bounds kept);
     /// whether it was there.
-    pub fn remove_tile(&mut self, set: &mut SparseArray, tile: EePoint) -> bool {
+    pub fn remove_tile(&mut self, set: &mut SparseArray, tile: TilePoint) -> bool {
         let removed = set.remove(tile);
         if removed {
             self.rebuild_hull(set);
@@ -135,7 +135,7 @@ mod tests {
 
     fn set_of(points: &[(i32, i32)]) -> SparseArray {
         let mut set = SparseArray::new();
-        let points: Vec<EePoint> = points.iter().map(|&(x, y)| EePoint { x, y }).collect();
+        let points: Vec<TilePoint> = points.iter().map(|&(x, y)| TilePoint { x, y }).collect();
         set.create(&points);
         set
     }
@@ -213,10 +213,10 @@ mod tests {
         let mut r = EeAStarAreaRecord::default();
         r.update_hull(&set, 1);
         let before = r.hull_points().to_vec();
-        assert!(!r.remove_tile(&mut set, EePoint { x: 9, y: 9 }));
+        assert!(!r.remove_tile(&mut set, TilePoint { x: 9, y: 9 }));
         assert_eq!(r.hull_points(), &before[..]);
-        assert!(r.remove_tile(&mut set, EePoint { x: 4, y: 4 }));
-        assert!(!set.contains(EePoint { x: 4, y: 4 }));
+        assert!(r.remove_tile(&mut set, TilePoint { x: 4, y: 4 }));
+        assert!(!set.contains(TilePoint { x: 4, y: 4 }));
         assert!(!r.hull_points().contains(&p(4, 4)));
         // the region bounds are not updated by RemoveTile
         assert_eq!(r.bounds, EeHullRect { bottom: 4, left: 0, right: 4, top: 0 });

@@ -1,0 +1,26 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1580,7 +1580,12 @@
+         if g.slots ~= nil and #g.slots > 0 then
+             -- A formed land attack need not wait ten minutes for every requested class.
+             local expired = view.time >= (g.deadline or 0)
++            -- Keep filling a partial force while the town evacuates.
++            -- A full group or the ordinary request deadline can still
++            -- end the wait during a prolonged siege.
++            local fled = memory.militia and memory.militia.home_evacuation
+             local release = not expired and view.epoch >= 2 and g.role == "army" and g.mission == 2
++                and (not fled or view.time - fled >= M.RAID.gap_ms)
+                 and not g.air and not g.sea and g.phase == "wait" and #g.units >= 12
+                 and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
+                 and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
+@@ -4143,10 +4148,6 @@
+     end
+     local pool = G.role(a, "pool")
+     if not pool then return end
+-    -- After an outnumbered evacuation, give the pool one raid interval
+-    -- to cover the workers. An existing party still gets its orders.
+-    local fled = memory.militia and memory.militia.home_evacuation
+-    if fled and view.time - fled < o.gap_ms then return end
+     -- A scout may find exposed workers long before it finds their town.
+     -- In the spear opening send seven to a reachable gathering spot
+     -- away from known towers and leave at least three at home. Skip

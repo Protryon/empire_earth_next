@@ -11,6 +11,27 @@ use crate::units::uu_tiles;
 /// A tile (x, y): the C++'s `U2DPoint<long>` / `EETileCoordinate`.
 pub type Tile = [i32; 2];
 
+#[test]
+fn coverage_walks_the_footprint_in_column_order_and_stops_at_the_first_match() {
+    let mut calls = Vec::new();
+    assert!(effect_in_square([2, 4], 2, |x, y| {
+        calls.push([x, y]);
+        x == 3
+    }));
+    assert_eq!(calls, [[2, 4], [2, 5], [3, 4]]);
+}
+
+/// Check an existing unit's tile or every tile under a proposed class.
+#[derive(Clone, Copy)]
+pub enum AreaSite {
+    Unit(u64),
+    Footprint(i32, Tile),
+}
+
+pub(super) fn effect_in_square([x, y]: Tile, size: i32, mut covered: impl FnMut(i32, i32) -> bool) -> bool {
+    (x..x + size).any(|i| (y..y + size).any(|j| covered(i, j)))
+}
+
 /// "No tile" (`mTownCenterTile`'s none, a unit off the map).
 /// cbindgen:ignore
 pub(crate) const CP_NO_TILE: i32 = -10000;
@@ -21,7 +42,8 @@ pub struct OwnedPlacement {
     pub unit_type: i32,
     pub tile: Tile,
     pub hit_points: i32,
-    pub complex: bool,
+    pub complex: u64,
+    pub foundation: Option<Tile>,
     pub land_building: bool,
     pub wall: bool,
 }
@@ -64,11 +86,70 @@ pub struct EeCpUnitInfo {
     pub player: u64,
 }
 
+/// Only construction falls back to the target land mass when the
+/// starting tile has no continent. Other callers still query connectivity.
+#[derive(Clone, Copy)]
+pub enum CitizenTarget {
+    Site { tile: Tile, land_mass: u16 },
+    Tile(Tile),
+    Unit(u64),
+}
+
+/// Preflight checks for an ordered list of building footprints.
+#[derive(Clone, Copy)]
+pub enum Block {
+    Square,
+    Walkable,
+    Runway { center: Tile, length: i32 },
+}
+
+impl Block {
+    pub(super) fn footprint(
+        self,
+        tile: Tile,
+        size: i32,
+        walkable: impl FnOnce() -> bool,
+        facing: impl FnOnce(Tile) -> Option<i32>,
+    ) -> Option<(Tile, [i32; 2])> {
+        match self {
+            Self::Square => Some((tile, [size; 2])),
+            Self::Walkable => walkable().then_some((tile, [size; 2])),
+            Self::Runway { center, length } => {
+                let [x, y] = tile;
+                let offset = -2 - size;
+                match facing(center)? {
+                    0 => Some(([x - 1, y - 1], [size + 2, length])),
+                    1 => Some(([x - 1, y - offset - length - 1], [size + 2, length])),
+                    2 => Some(([x - 1, y - 1], [length, size + 2])),
+                    3 => Some(([x - offset - length - 1, y - 1], [length, size + 2])),
+                    _ => None,
+                }
+            }
+        }
+    }
+}
+
+/// Check reachability before initializing threat memory. Anti-air and
+/// direct threat queries need no land connection.
+#[derive(Clone, Copy)]
+pub enum SiteAccess<'a> {
+    Unrestricted,
+    Land { from: Tile, continent: u16 },
+    Perimeter { tiles: &'a [Tile], continent: u16 },
+}
+
+/// Without a town continent, retry on the next placement search.
+/// A disconnected shore completes the search without changing stored sites.
+#[derive(Debug, PartialEq, Eq)]
+pub enum SiteShore {
+    MissingTown,
+    Disconnected,
+    Adjacent(Vec<Tile>),
+}
+
 /// A unit-rectangle filter of `EEGetUnitsInRectangle` (with the computer player and the rectangle).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RectFilter {
-    /// `EEAnyUnit`
-    Any = 0,
     /// `EECPRCLiveBuildingInRectangle`: the player's living houses
     LiveHouse = 1,
     /// `EECPRCBuildingInRectangle`: the player's living, unfinished houses
@@ -203,71 +284,121 @@ pub(super) fn runway(airport: u64, mut unit: impl FnMut(u64) -> EeCpUnitInfo) ->
     }
 }
 
+/// Strict placement on islands and planets skips gate proximity checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SiteSafety {
+    /// Only a failed side connection permits a second pass over corners.
+    Disconnected,
+    Blocked,
+    Clear,
+    OpenMap,
+}
+
+/// One observation of the town and rules for a placement phase. A player
+/// may have an epoch before its placement object is installed.
+#[derive(Clone, Copy, Debug)]
+pub struct Layout {
+    pub has_gaia: bool,
+    pub era: Option<ee_data::era::Era>,
+    pub drop_off_distance: i32,
+    pub tower_spacing: f32,
+    pub center: Option<Tile>,
+    pub map_flags: Option<u32>,
+}
+
+impl Layout {
+    pub fn town(self) -> Tile {
+        self.center.expect("ee_sim::cp: placement town tile")
+    }
+}
+
+/// A missing class has no footprint. A valid zero-sized class is distinct.
+#[derive(Clone, Copy, Debug)]
+pub struct Building {
+    pub size: Option<i32>,
+    pub range: f32,
+    pub kind: Option<i32>,
+}
+
+/// Snapshot the order once, but read tiles only up to the next placement
+/// attempt. That attempt may change the map before we visit another area.
+pub struct CandidateAreas<T> {
+    town: Tile,
+    remaining: Option<std::vec::IntoIter<T>>,
+}
+
+impl<T> CandidateAreas<T> {
+    pub fn new(town: Tile) -> Self {
+        Self { town, remaining: None }
+    }
+
+    pub fn exhausted(&self) -> bool {
+        self.remaining.as_ref().is_some_and(|areas| areas.as_slice().is_empty())
+    }
+
+    pub fn next_open<R>(
+        &mut self,
+        ordered: impl FnOnce(Tile) -> Vec<T>,
+        inspect: impl FnMut(T) -> Option<R>,
+    ) -> Option<R> {
+        self.remaining.get_or_insert_with(|| ordered(self.town).into_iter()).find_map(inspect)
+    }
+}
+
+#[test]
+fn placement_skips_closed_areas_and_resumes_at_the_first_unexamined_one() {
+    let mut areas = CandidateAreas::new([3, 4]);
+    let mut visited = Vec::new();
+    let chosen = areas.next_open(
+        |town| {
+            assert_eq!(town, [3, 4]);
+            vec![5, 4, 1]
+        },
+        |id| {
+            visited.push(id);
+            (id == 4).then_some(id)
+        },
+    );
+    assert_eq!(chosen, Some(4));
+    assert_eq!(visited, [5, 4]);
+    assert!(!areas.exhausted());
+    let last = areas.next_open(
+        |_| panic!("already ordered"),
+        |id| {
+            visited.push(id);
+            Some(id)
+        },
+    );
+    assert_eq!(last, Some(1));
+    assert_eq!(visited, [5, 4, 1]);
+    assert!(areas.exhausted());
+}
+
 /// The placement's and centres' world. Units, players, towns, continents, choke points and resource centres are
-/// handles (the C++ objects' addresses; 0: none).
+/// handles (0: none).
 pub trait PlaceHost {
     // ---- the computer player
     /// `mPlayerID`
     fn player_id(&mut self) -> u32;
     /// the player's `EEPlayer*`
     fn player_handle(&mut self) -> u64;
-    /// `mTechnologies->mCurrentEpoch`
-    fn epoch(&mut self) -> i32;
-    /// `mDropOffDistance`, `mTowerSpacing`
-    fn drop_off_distance(&mut self) -> i32;
-    fn tower_spacing(&mut self) -> f32;
-    /// the placement's `mTownCenterTile`
-    fn town(&mut self) -> Tile;
-    fn set_town(&mut self, tile: Tile);
-    /// `GetCitizenPassability()`
-    fn passability(&mut self) -> i32;
-    /// `mUnitClassUpgrades[class]->mRange`
-    fn range(&mut self, class: i32) -> f32;
-    /// `GetTechTree()->Get(id)`'s `mData->mKind` (None: no node)
-    fn tech_kind(&mut self, id: i32) -> Option<i32>;
-    /// `gCivPowersManager.HasPower(player, kCivPowerPathfinding)`
-    fn has_pathfinding(&mut self) -> bool;
+    fn layout(&mut self) -> Layout;
+    fn building(&mut self, class: i32) -> Building;
+    /// Own wonders, in player-list order.
+    fn wonders(&mut self) -> Vec<u64>;
     /// `EECPClaimRangeOn(player)`, `EECPClaimRange(player)`
     fn claim_range_on(&mut self) -> bool;
     fn claim_range(&mut self) -> i32;
-    /// the units from `mFirstUnit` (their list's order)
-    fn own_units(&mut self) -> Vec<u64>;
-
-    /// Ordered snapshot for searches that do not issue commands or run
-    /// callbacks between units.
-    fn owned_placements(&mut self) -> Vec<OwnedPlacement> {
-        self.own_units()
-            .into_iter()
-            .map(|handle| {
-                let u = self.unit(handle);
-                OwnedPlacement {
-                    unit_type: u.unit_type,
-                    tile: u.tile,
-                    hit_points: u.hit_points,
-                    complex: u.complex != 0,
-                    land_building: u.land_building != 0,
-                    wall: u.wall != 0,
-                }
-            })
-            .collect()
-    }
+    /// Player-list order for scans that never run callbacks between units.
+    fn owned_placements(&mut self) -> Vec<OwnedPlacement>;
     /// `EEGetPlayerUnitsOfType(type, player id, units)` on `units` as it is
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>);
-    /// `gWorld.mPlayers[0]`'s units from its `mFirstUnit` (None: no player 0)
-    fn nature_units(&mut self) -> Option<Vec<u64>>;
-    fn dock_inputs(&mut self, class: i32) -> Option<DockInputs> {
-        if !self.class_exists(class) {
-            return None;
-        }
-        let nature = self.nature_units()?;
-        let docks = existing_docks(class, self.owned_placements());
-        Some(DockInputs { nature, docks, size: self.class_tile_size(class) })
-    }
+    fn dock_inputs(&mut self, class: i32) -> Option<DockInputs>;
     fn runway_end(&mut self, airport: u64) -> (u32, Tile) {
         runway(airport, |handle| self.unit(handle))
     }
-    /// `mTowns`: per town (None for a null entry) its `mContinent` and `GetHullCenter()`
-    fn towns(&mut self) -> Vec<Option<(u16, Tile)>>;
+    /// Town continents ordered by distance from the starting tile.
+    fn next_town_shore(&mut self, towns: &mut CandidateAreas<(u64, Tile)>) -> Option<(Tile, Vec<Tile>)>;
     /// `mResourceCenters` (0 for a null entry)
     fn centers(&mut self) -> Vec<u64>;
 
@@ -278,13 +409,6 @@ pub trait PlaceHost {
     fn center_active(&mut self, center: u64) -> bool;
     /// `mUnits` reordered (the same ids)
     fn center_set_order(&mut self, center: u64, ids: &[u32]);
-    /// `mUnits.clear()` (the references stay: the original's Restore dropped them unreleased)
-    fn center_clear_units(&mut self, center: u64);
-    /// `AddUnit(unit)`: referenced, pushed
-    fn center_add_unit(&mut self, center: u64, unit: u64);
-    /// Restore's main unit: `mUnit` from its saved id `id` (`dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(id))`,
-    /// referenced) unless it is -1 (then none); 3 when the unit is gone, else 0
-    fn center_restore_main(&mut self, center: u64, id: u32) -> i32;
     /// Borrows the live resource centre identified by `center` from the host's owned lists.
     fn with_center_mut(&mut self, _center: u64, _f: &mut dyn FnMut(&mut crate::cp::lists::CpCenter)) {
         panic!("PlaceHost::with_center_mut not implemented");
@@ -293,95 +417,56 @@ pub trait PlaceHost {
     // ---- units and classes
     /// the unit registered under a handle id (`EEUnitHandle::Get`; 0: none)
     fn resolve(&mut self, id: u32) -> u64;
-    /// `gWorld.mPlayers[0] != NULL`
-    fn has_player0(&mut self) -> bool;
-    /// `gWorld.GetUnit(id)`
-    fn world_unit(&mut self, id: u32) -> u64;
     fn unit(&mut self, unit: u64) -> EeCpUnitInfo;
     /// Compare the drop site against the centre's stored unit ids.
     fn within_drop_distance(&mut self, site: u64, ids: &[u32], area: f32) -> bool;
-    /// `EEUnitClassCount()`, `gUnitClassTable[class] != NULL`, its `GetTileSize()`, `mTerrainTypes[terrain]`
-    fn class_count(&mut self) -> u32;
-    fn class_exists(&mut self, class: i32) -> bool;
-    fn class_tile_size(&mut self, class: i32) -> i32;
-    fn can_stand(&mut self, class: i32, tile: Tile) -> bool;
     /// No placement callbacks can intervene during this footprint scan.
     fn border_open(&mut self, builder: i32, tiles: &[Tile], site: bool) -> bool;
-    /// `gUnitClassTable[class]->GetTechnology()`
-    fn class_technology(&mut self, class: i32) -> i32;
 
     // ---- the map
-    /// `gWorld.mMap != NULL`, its `mMapCharacteristics`
-    fn has_map(&mut self) -> bool {
-        self.map_flags().is_some()
-    }
-    fn map_flags(&mut self) -> Option<u32>;
-    /// `GetTileAtLocation(tile)`'s `mTerrainType` (None: no tile)
-    fn tile_terrain(&mut self, t: Tile) -> Option<i32>;
-    /// `GetTileAtLocation(tile)`: Some(whether its `mUnits` is NULL), None: no tile
-    fn tile_free(&mut self, t: Tile) -> Option<bool>;
-    fn is_edge(&mut self, t: Tile) -> bool;
+    /// Resolve all members and candidate tiles under the same map borrow.
+    fn center_tile(&mut self, center: u64) -> Option<Tile>;
 
     // ---- the continent manager
-    fn largest_continent(&mut self, kind: i32) -> i32;
-    /// `GetContinentFromID(id)`, `GetContinentByID(id)`, `GetContinentAt(x, y)`, the continent's `GetID()`
-    fn continent_from_id(&mut self, id: u16) -> u64;
-    fn continent_by_id(&mut self, id: u16) -> u64;
-    fn continent_at(&mut self, t: Tile) -> u64;
-    fn continent_id(&mut self, continent: u64) -> u16;
-    /// `mTileFlags[a * mFlagsWidth + b]`
-    fn continent_flag(&mut self, a: u16, b: u16) -> bool;
-    /// continent `c`'s `GetShoreNextTo(id, tiles)` on `tiles` as it is
-    fn shore_next_to(&mut self, continent: u64, id: u16, tiles: &mut Vec<Tile>);
-    /// continent `c`'s `GetShoreTiles()`, `GetHullCenter()`
-    fn shore_tiles(&mut self, continent: u64) -> Vec<Tile>;
-    /// a continent's (or, `choke`, a choke point's) `GetHullCenter()`
-    fn hull_center(&mut self, area: u64, choke: bool) -> Tile;
-    fn are_connected(&mut self, a: u64, b: u64, flags: i32) -> bool;
-    /// `GetContinent(tile, kAIPathLandMass)`, `GetContinent(unit, kAIPathLandMass)`, `GetContinentID(x, y)`
+    fn shore_at(&mut self, t: Tile) -> Vec<Tile>;
+    fn citizen_connected(&mut self, from: Tile, target: CitizenTarget) -> bool;
+    /// `GetContinent(tile, kAIPathLandMass)`
     fn tile_continent(&mut self, t: Tile) -> u16;
-    fn unit_continent(&mut self, unit: u64) -> u16;
-    fn continent_id_at(&mut self, t: Tile) -> u16;
-    /// `GetChokePointAt(tile) != NULL`, `GetHillAt(tile) != NULL`
-    fn choke_at(&mut self, t: Tile) -> bool;
-    fn hill_at(&mut self, t: Tile) -> bool;
-    /// `GetPathAreaAt(tile)`, `GetPathAreaAt(unit)`
-    fn path_area_at(&mut self, t: Tile) -> u64;
-    fn unit_path_area(&mut self, unit: u64) -> u64;
-    /// `GetChokePoints(list, id, true)`; a choke point's `GetHullBounds()`, `GetTileSet().BuildPointList(tiles, 1)` on
-    /// `tiles` as it is
-    fn choke_points(&mut self, id: u16) -> Vec<u64>;
-    fn hull_bounds(&mut self, area: u64) -> Rect;
-    fn choke_point_tiles(&mut self, choke: u64, tiles: &mut Vec<Tile>);
+    /// Check the space dock footprint first, then living citizens and their path areas.
+    fn has_builder_for(&mut self, tile: Tile, class: i32) -> bool;
+    /// Nearby choke handles in search order. Building checks can re-enter
+    /// gameplay, so resolve the matching tiles again on each iteration.
+    fn next_open_choke(
+        &mut self,
+        chokes: &mut CandidateAreas<u64>,
+        class: i32,
+        units: &mut Vec<u64>,
+    ) -> Option<Vec<Tile>>;
 
     // ---- the rest of the world
-    /// `EEPlayerBlockTakes(player, type, x, y, w, h, 0)`
-    fn block_takes(&mut self, unit_type: i32, x: i32, y: i32, w: i32, h: i32) -> bool;
-    /// `EEGetFacingQuarter(x, y)`
-    fn facing_quarter(&mut self, t: Tile) -> i32;
-    /// `EECPNextSiteThreat(player, x, y, false, NULL) != 0`
-    fn site_threat(&mut self, t: Tile) -> bool;
-    /// `EEGetTileUnitOfType(tile, type) != NULL`
-    fn tile_unit_of_type(&mut self, t: Tile, unit_type: i32) -> bool;
-    /// `EEGetUnitsInRectangle(rect, units, filter, true)` on `units` as it is
-    fn units_in_rect(&mut self, rect: Rect, filter: RectFilter, units: &mut Vec<u64>);
+    /// Stop at the first open block so that threats are evaluated before
+    /// recording placement checks for any later candidate.
+    fn next_open_block(
+        &mut self,
+        class: i32,
+        size: i32,
+        block: Block,
+        tiles: &mut std::slice::Iter<'_, Tile>,
+    ) -> Option<Tile>;
+    /// A strict class also checks terrain and the farm's forage restriction.
+    fn site_safety(&mut self, t: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety;
     /// `gPhysics->GetRandom(0, max)`
     fn random(&mut self, max: i32) -> i32;
-    /// `EEIsSpaceDockSiteOpen(x, y, player)`
-    fn space_dock_open(&mut self, t: Tile) -> bool;
     /// the order `std::sort` puts elements with these keys in (comparator: key less)
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize>;
 
     // ---- the area effects
     /// `gAEManager.HasAreaEffect(kind, x, y, player)`
-    fn has_area_effect(&mut self, kind: i32, x: i32, y: i32, player: u32) -> bool;
-    /// the unit's first morale-from-buildings effect's `GetRadius()` (None: none)
-    fn morale_radius(&mut self, unit: u64) -> Option<f32>;
-    /// the same effect after `MarkDirty()`, `Recount(0)`: its `GetLevel()`, `mTemplate->mMaxLevel`, `GetRadius()`
-    fn morale_recount(&mut self, unit: u64) -> Option<(i32, i32, f32)>;
+    fn has_area_effect(&mut self, kind: i32, site: AreaSite, player: u32) -> bool;
+    /// Recount morale. With a resource anchor, also collect the house search inputs.
+    fn housing(&mut self, main: u64, anchor: Option<u64>) -> super::resource_center::Housing;
     /// the class upgrade's `mAreaEffectTemplates[0..4]`, a template's `mRadius`
-    fn effect_templates(&mut self, class: i32) -> [u32; 4];
-    fn template_radius(&mut self, template: u32) -> f32;
+    fn effect_radii(&mut self, class: i32) -> [Option<f32>; 4];
 
     // ---- the tile lists (`units::uu_tiles`)
     /// `EEGetSquareRingTiles(x, y, radius, tiles)`
@@ -389,18 +474,12 @@ pub trait PlaceHost {
     // defaults: no game, no record)
     /// `unit->Reference()`
     fn unit_reference(&mut self, _unit: u64) {}
-    /// `unit->Dereference()`
-    fn unit_dereference(&mut self, _unit: u64) {}
     /// `EEUnitHandleID(unit)` (the unit's id: what a handle to it holds)
     fn unit_handle(&mut self, unit: u64) -> u32 {
         self.unit(unit).id
     }
-    /// `dynamic_cast<EEComplexUnit*>(gWorld.GetUnit(id))` as its `EEUnit*` (0 none)
-    fn world_complex_unit(&mut self, id: u32) -> u64 {
-        self.world_unit(id)
-    }
-    /// an `EECPPlaceScope(method, player)` opened (0: none)
-    fn scope_open(&mut self, _method: u32) -> u64 {
+    /// Open a placement scope and record the optional first unit argument (0xfffffffe if missing).
+    fn scope_open(&mut self, _method: u32, _unit: Option<u64>) -> u64 {
         0
     }
     /// whether the scope records
@@ -408,8 +487,6 @@ pub trait PlaceHost {
         false
     }
     fn scope_word(&mut self, _scope: u64, _word: u32) {}
-    /// `U(unit)`: its id (0xfffffffe none)
-    fn scope_unit(&mut self, _scope: u64, _unit: u64) {}
     fn scope_close(&mut self, _scope: u64) {}
 
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {

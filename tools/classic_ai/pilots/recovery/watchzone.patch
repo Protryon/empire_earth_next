@@ -1,0 +1,34 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -843,6 +843,9 @@
+                 for _, z in ipairs(rm.danger) do
+                     if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+                         run[#run + 1] = id
++                        print(string.format("classic_lua recall.site worker=%d job=%s action=%s at=%d,%d target=%d goal=%d,%d town=%d,%d zone=%d,%d since=%d r2=%d",
++                            id, r, u.action or "-", u.x, u.y, u.target or -1, u.tx or -1, u.ty or -1, view.town_x, view.town_y,
++                            z.x, z.y, z.t, z.flee_radius2 or FLEE_RANGE * FLEE_RANGE))
+                         break
+                     end
+                 end
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1072,6 +1072,19 @@
+     M.add_gatherers(res.id, 1)
+     M.remove_gatherer(rm, id)
+     M.add_gatherer(rm, id, res.kind)
++    if rm.danger and #rm.danger > 0 then
++        local u, a = ai.unit(id), ai.unit(res.id)
++        if u and a and u.category == "citizen" then
++            local from, dest = false, false
++            for _, z in ipairs(rm.danger) do
++                local r2 = z.flee_radius2 or 64
++                if M.d2(u.x, u.y, z.x, z.y) <= r2 then from = true end
++                if M.d2(a.x, a.y, z.x, z.y) <= r2 then dest = true end
++            end
++            print(string.format("classic_lua recall.job worker=%d job=%s at=%d,%d target=%d goal=%d,%d from=%d dest=%d",
++                id, res.kind, u.x, u.y, res.id, a.x, a.y, from and 1 or 0, dest and 1 or 0))
++        end
++    end
+     -- On the approach the citizen can report move with no target. Keep
+     -- the accepted assignment until another job or a recall replaces it.
+     if MINERALS[res.kind] then

@@ -1,0 +1,16 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -415,10 +415,12 @@
+             break
+         end
+         local risk = lost_near(view, memory, b, tx, ty)
++        local local_only = risk
+         local best, bd, bk
+         for k, w in ipairs(workers) do
+             local dd = R.d2(w.x, w.y, b.x, b.y)
+-            if (bd == nil or dd < bd) and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
++            if (not local_only or dd <= 12 * 12) and (bd == nil or dd < bd)
++                and (b.type == C.dock or ai.reach(w.x, w.y, b.x, b.y)) then
+                 best, bd, bk = w, dd, k
+             end
+         end

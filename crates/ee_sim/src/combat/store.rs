@@ -7,21 +7,10 @@ use crate::combat::goals::{EeCombatConditionIn, EeCombatStepIn};
 use crate::combat::shots::EeCombatHealWorkIn;
 use crate::combat::walks::EeCombatHandle;
 
-/// Keep related record lookups on one world borrow. Host tests can provide their own
-/// isolated world without installing a simulation or changing another test's reads.
-pub(super) fn read_records<R>(#[cfg(test)] fixture: Option<&crate::World>, read: impl FnOnce(&crate::World) -> R) -> R {
-    #[cfg(test)]
-    if let Some(world) = fixture {
-        return read(world);
-    }
-    crate::combat::world_views::read_world(read)
-}
-
 /// Fields used by combat queries and goal evaluation.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredUnit {
-    /// the `RTSUnit*` the record is of (the `EEUnit*`'s address)
+    /// the handle of the unit the record is of
     pub object: u64,
     /// `mPlayer` (the player object of the list that holds the unit: `RTSPlayer::InsertUnit` sets both)
     pub player: u64,
@@ -70,12 +59,11 @@ pub struct EeCombatStoredUnit {
     pub cloak_radius: i32,
     /// `EEUnit::mResourceAmount`
     pub resource_amount: i32,
-    /// `mStats` (the `EEUnitClassUpgrade*`'s address, 0: none): the stats table's key ([`stats_of_in`])
+    /// `mStats` (the upgrade's handle, 0: none): the stats table's key ([`stats_of_in`])
     pub stats: u64,
 }
 
 /// Stats used by combat, with floats represented by their bits.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStoredStats {
     /// `mScale`, `mRange`, `mMaxVelocity`, `mAttack`
@@ -109,8 +97,8 @@ pub struct EeCombatStoredPlayer {
 }
 
 /// `EEUnitClass::IsCrusader()`'s unit types (`kUnitTypeInf04ShortSwordCrusader` .. `kUnitTypeCav06KnightCrusader`).
-const CRUSADER_FIRST: u32 = 0x2e6;
-const CRUSADER_LAST: u32 = 0x2e9;
+const CRUSADER_FIRST: u32 = ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as u32;
+const CRUSADER_LAST: u32 = ee_data::known::unit::CAV06_KNIGHT_CRUSADER as u32;
 
 /// The record of a unit object in `w` (`None` for 0 or unknown; in unit tests checks the fixture's overrides first).
 pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatStoredUnit> {
@@ -121,7 +109,12 @@ pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatSt
     if let Some(u) = w.combat_records.units.get(&object).copied() {
         return Some(u);
     }
-    let u = w.units().get_by_handle(object)?;
+    Some(unit_record(w, w.units().get_by_handle(object)?))
+}
+
+/// The caller already resolved the arena generation in this borrow.
+pub(super) fn unit_record(w: &crate::World, u: &crate::world::Unit) -> EeCombatStoredUnit {
+    let object = u.as_handle();
     let object_kind = u.rts.mObjectKind.mValue;
     let mut out = EeCombatStoredUnit {
         object,
@@ -179,7 +172,7 @@ pub fn unit_of_in(w: &crate::World, object: EeCombatHandle) -> Option<EeCombatSt
         out.flight_time = u.complex.mFlightTime;
         out.cloak_timer = u.complex.mCloaked;
     }
-    Some(out)
+    out
 }
 
 /// The diplomacy table of a player object in `w` (`None` for 0 or unknown; in unit tests checks overrides first).

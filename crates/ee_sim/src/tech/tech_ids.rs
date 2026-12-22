@@ -2,8 +2,15 @@
 //! mapping as one catalog. Loading another file replaces the lookup tables
 //! before publishing its final block count.
 
+use super::nodes::{fill_from_record, EeTechTreeRecord};
 use super::store;
+use super::tree::{class_cost_factor, class_costs};
+use crate::ids::{TechNodeId, TechTreeId};
+use crate::world::unit_class_fields::ButtonHandle;
+use ee_data::era::{Era, Eras};
+use ee_data::saved_rows::Rows;
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// The original's epoch count (`kTechEpochAll`).
 pub const EE_TECH_DEFAULT_EPOCH_COUNT: i32 = 15;
@@ -15,12 +22,20 @@ const IDS_RANDOM_EPOCH: i32 = 30160;
 pub(super) struct EpochCatalog {
     pub(super) count: i32,
     node_epochs: BTreeMap<i32, i32>,
-    titles: Vec<i32>,
+    titles: Arc<Vec<i32>>,
+    eras: Eras,
+    rows: Arc<Rows>,
 }
 
 impl Default for EpochCatalog {
     fn default() -> Self {
-        Self { count: EE_TECH_DEFAULT_EPOCH_COUNT, node_epochs: BTreeMap::new(), titles: Vec::new() }
+        Self {
+            count: EE_TECH_DEFAULT_EPOCH_COUNT,
+            node_epochs: BTreeMap::new(),
+            titles: Arc::default(),
+            eras: Eras::default(),
+            rows: Arc::default(),
+        }
     }
 }
 
@@ -33,73 +48,198 @@ impl EpochCatalog {
     }
 
     fn title_id(&self, epoch: i32) -> i32 {
+        self.labels().title_id(epoch)
+    }
+
+    fn labels(&self) -> EpochTitles {
+        EpochTitles {
+            count: self.count,
+            titles: self.titles.clone(),
+            first: IDS_EPOCH_NAME_FIRST,
+            random: IDS_RANDOM_EPOCH,
+        }
+    }
+}
+
+/// An immutable list of display strings from one database revision. A reload
+/// replaces its table without invalidating an in-progress form or load message.
+#[derive(Debug, Clone)]
+pub struct EpochTitles {
+    pub count: i32,
+    titles: Arc<Vec<i32>>,
+    first: i32,
+    random: i32,
+}
+
+impl EpochTitles {
+    /// A contiguous string table with the random label at the end. Out-of-range
+    /// saved selections still use the table's own base when looking up labels.
+    pub fn sequential(count: i32, first: i32) -> Self {
+        Self { count, titles: Arc::default(), first, random: first.wrapping_add(count) }
+    }
+
+    /// Localized title IDs followed by the separate random choice.
+    pub fn from_ids(titles: Vec<i32>, random: i32) -> Self {
+        Self { count: titles.len() as i32, titles: Arc::new(titles), first: IDS_EPOCH_NAME_FIRST, random }
+    }
+
+    pub fn title_id(&self, epoch: i32) -> i32 {
         if super::tree::is_epoch_id(epoch, self.count) {
             if let Some(&title) = self.titles.get(epoch as usize).filter(|&&title| title != 0) {
                 return title;
             }
         }
         if epoch == self.count {
-            return IDS_RANDOM_EPOCH;
+            return self.random;
         }
-        IDS_EPOCH_NAME_FIRST.wrapping_add(epoch)
+        self.first.wrapping_add(epoch)
     }
 }
 
-/// `EEEpochCount()`.
-pub fn epoch_count() -> i32 {
-    store::with(|s, _| s.epochs.count)
+/// One complete file record, read before borrowing the world to publish it.
+pub struct DatabaseEntry {
+    pub record: EeTechTreeRecord,
+    pub classes: Vec<u32>,
+    pub button: ButtonHandle,
 }
 
-/// `EEIsEpochID`: an epoch's id is its position.
-pub fn is_epoch_id(id: i32) -> bool {
-    super::tree::is_epoch_id(id, epoch_count())
-}
-
-/// `EETechTreeEpochOf`: an epoch's own id, else the block the node was loaded in, else -1.
-pub fn epoch_of(id: i32) -> i32 {
-    store::with(|s, _| s.epochs.epoch_of(id))
-}
-
-pub use epoch_count as ee_tech_epoch_count;
-pub use epoch_of as ee_tech_epoch_of;
-
-/// Sets the epoch count (the tech tree file's block count, `EETechTree::Load`).
-pub fn ee_tech_set_epoch_count(count: i32) {
-    store::with_mut(|s| s.epochs.count = count);
-}
-
-/// A new file clears the names and nodes. The previous count stays in effect until load completes.
-pub fn ee_tech_clear_node_epochs() {
-    store::with_mut(|s| {
-        s.epochs.node_epochs.clear();
-        s.epochs.titles.clear();
-    });
-}
-
-/// Records gTechTree's epoch title string (`EETechTreeEpoch::Load`).
-pub fn ee_tech_set_epoch_title(epoch: i32, title: i32) {
-    if epoch < 0 {
-        return;
+impl store::TechStore {
+    pub fn epoch_titles(&self) -> EpochTitles {
+        self.epochs.labels()
     }
-    store::with_mut(|s| {
-        let t = &mut s.epochs.titles;
-        if t.len() <= epoch as usize {
-            t.resize(epoch as usize + 1, 0);
+
+    /// Count from this database, which can differ from an individual tree's list length.
+    pub fn epoch_count(&self) -> i32 {
+        self.epochs.count
+    }
+
+    /// The era of an epoch's place (`None`: no such epoch): what a rule about an epoch asks.
+    pub fn era(&self, epoch: i32) -> Option<Era> {
+        self.epochs.eras.at(epoch)
+    }
+
+    /// The era as the computer players' scripts have it (lib/era.lua). What is no epoch, such as the random choice of
+    /// the game options, keeps its number.
+    pub fn era_number(&self, epoch: i32) -> i32 {
+        self.era(epoch).map_or(epoch, |era| era as i32)
+    }
+
+    /// The eras of the loaded epochs, by their ids.
+    pub fn set_eras(&mut self, eras: Eras) {
+        self.epochs.eras = eras;
+    }
+
+    /// The rows of the loaded tables, for the files that hold their numbers.
+    pub fn rows(&self) -> &Arc<Rows> {
+        &self.epochs.rows
+    }
+
+    pub fn set_rows(&mut self, rows: Rows) {
+        self.epochs.rows = Arc::new(rows);
+    }
+
+    /// `EEIsEpochID` in this database: an epoch's id is its position.
+    pub fn is_epoch_id(&self, id: i32) -> bool {
+        super::tree::is_epoch_id(id, self.epochs.count)
+    }
+
+    /// `EETechTreeEpochOf` in this database: an epoch's own id, else the block the node was loaded in, else -1.
+    pub fn epoch_of(&self, id: i32) -> i32 {
+        self.epochs.epoch_of(id)
+    }
+
+    /// Loaded title string, default epoch name, or the game options' random epoch in this database.
+    pub fn epoch_title_id(&self, epoch: i32) -> i32 {
+        self.epochs.title_id(epoch)
+    }
+
+    /// Keep the previous epoch count until the entire file has been read.
+    pub fn begin_database(&mut self) {
+        self.epochs.node_epochs.clear();
+        self.epochs.titles = Arc::default();
+    }
+
+    pub fn finish_database(&mut self, tree: TechTreeId, count: i32) {
+        self.epochs.count = count;
+        let t = self.tree_fields_mut(tree);
+        t.mStartEpoch = 0;
+        t.mIsLoaded = false;
+        t.mEndEpoch = count.wrapping_sub(1);
+    }
+
+    /// Allocate before the first file operation on the block, like Epoch::Load.
+    pub fn prepare_epoch(&mut self, tree: TechTreeId, index: usize) -> TechNodeId {
+        self.grow_epochs(tree, index + 1);
+        let epoch = self.tree_fields(tree).epochs()[index];
+        let data = self.new_data();
+        let fields = self.fields_mut(epoch);
+        fields.mData = Some(data);
+        fields.mTree = Some(tree);
+        epoch
+    }
+
+    pub fn prepare_node(&mut self, epoch: TechNodeId) -> TechNodeId {
+        let node = self.new_node(false);
+        let data = self.new_data();
+        let tree = self.fields(epoch).mTree;
+        let fields = self.fields_mut(node);
+        fields.mData = Some(data);
+        fields.mTree = tree;
+        node
+    }
+
+    pub fn load_database_epoch(&mut self, epoch: TechNodeId, entry: DatabaseEntry) {
+        let DatabaseEntry { record, classes, button } = entry;
+        let (n, d) = self.node_and_data_mut(epoch).expect("allocated epoch data");
+        d.classes.classes = classes;
+        fill_from_record(n, &mut d.fields, &record, true);
+        n.mButton = button;
+        self.epochs.set_title(record.mID, record.mTitleID);
+    }
+
+    pub fn load_database_node(&mut self, node: TechNodeId, entry: DatabaseEntry) {
+        let DatabaseEntry { record, classes, button } = entry;
+        let initial_epoch = self.epochs.epoch_of(record.mID);
+        let (n, d) = self.node_and_data_mut(node).expect("allocated node data");
+        d.classes.classes = classes;
+        fill_from_record(n, &mut d.fields, &record, false);
+        let factors = [record.mFactor1, record.mFactor2, record.mFactor3, record.mFactor4];
+        let costs = &mut d.classes.costs;
+        for (k, &class) in d.classes.classes.iter().enumerate() {
+            if !costs.iter().any(|&(key, _)| key == class as i32) {
+                let table = class_costs(&d.fields.mCosts, class_cost_factor(k as u32, &factors));
+                costs.push((class as i32, table));
+            }
         }
-        t[epoch as usize] = title;
-    });
+        n.mEpoch = initial_epoch;
+        n.mButton = button;
+    }
+
+    /// The containing file block determines the epoch. Like std::map::insert,
+    /// a repeated id leaves the first node in the epoch's ordered list.
+    pub fn index_database_node(&mut self, epoch: TechNodeId, epoch_id: i32, node: TechNodeId) {
+        let id = self.node_data(node).expect("loaded node").fields.mID;
+        self.fields_mut(node).mEpoch = epoch_id;
+        self.register_node_epoch(id, epoch_id);
+        self.lists_mut(epoch).expect("epoch lists").nodes.entry(id).or_insert(node);
+    }
+
+    pub(crate) fn register_node_epoch(&mut self, id: i32, epoch: i32) {
+        self.epochs.node_epochs.insert(id, epoch);
+    }
 }
 
-/// Loaded title string, default epoch name, or the game options' random epoch.
-pub fn ee_tech_epoch_title_id(epoch: i32) -> i32 {
-    store::with(|s, _| s.epochs.title_id(epoch))
-}
-
-/// Records the epoch block a node was loaded in (`EERegisterTechNode`).
-pub fn ee_tech_register_node(id: i32, epoch: i32) {
-    store::with_mut(|s| {
-        s.epochs.node_epochs.insert(id, epoch);
-    });
+impl EpochCatalog {
+    fn set_title(&mut self, epoch: i32, title: i32) {
+        if epoch < 0 {
+            return;
+        }
+        let titles = Arc::make_mut(&mut self.titles);
+        if titles.len() <= epoch as usize {
+            titles.resize(epoch as usize + 1, 0);
+        }
+        titles[epoch as usize] = title;
+    }
 }
 
 #[cfg(test)]
@@ -113,6 +253,8 @@ mod tests {
         first.tech_mut().epochs.count = 16;
         first.tech_mut().epochs.node_epochs.insert(5000, 15);
         first.clear();
+        assert_eq!(first.tech().epoch_count(), 16);
+        assert_eq!(other.tech().epoch_count(), EE_TECH_DEFAULT_EPOCH_COUNT);
         assert_eq!(first.tech().epochs.epoch_of(15), 15);
         assert_eq!(first.tech().epochs.epoch_of(5000), 15);
         assert_eq!(first.tech().epochs.title_id(16), IDS_RANDOM_EPOCH);
@@ -122,25 +264,93 @@ mod tests {
     }
 
     #[test]
+    fn database_blocks_own_node_ids_and_keep_the_first_class_cost() {
+        let mut s = store::TechStore::default();
+        let tree = s.global_tree();
+        s.begin_database();
+        let epoch = s.prepare_epoch(tree, 3);
+        s.load_database_epoch(
+            epoch,
+            DatabaseEntry {
+                record: EeTechTreeRecord { mID: 3, mTitleID: 40003, ..Default::default() },
+                classes: vec![],
+                button: ButtonHandle::NONE,
+            },
+        );
+        assert_eq!(s.epochs.count, EE_TECH_DEFAULT_EPOCH_COUNT);
+        let mut add = || {
+            let node = s.prepare_node(epoch);
+            s.load_database_node(
+                node,
+                DatabaseEntry {
+                    record: EeTechTreeRecord { mID: 1074, mCost3: 15, mFactor1: 0.5, ..Default::default() },
+                    classes: vec![40, 41, 40],
+                    button: ButtonHandle::NONE,
+                },
+            );
+            s.index_database_node(epoch, 3, node);
+            node
+        };
+        let first = add();
+        let duplicate = add();
+        assert_ne!(first, duplicate);
+        s.finish_database(tree, 4);
+        assert_eq!(s.tree_fields(tree).mEndEpoch, 3);
+        assert_eq!(s.epochs.title_id(3), 40003);
+        assert_eq!(s.tree_get(tree, 1074), Some(first));
+        assert_eq!(s.fields(first).mEpoch, 3);
+        let costs = &s.node_data(first).unwrap().classes.costs;
+        assert_eq!(costs.len(), 2);
+        assert_eq!((costs[0].0, costs[0].1[3]), (40, 15));
+        assert_eq!((costs[1].0, costs[1].1[3]), (41, 7));
+    }
+
+    #[test]
+    fn displayed_titles_keep_their_count_and_strings_across_database_reloads() {
+        let mut store = store::TechStore::default();
+        store.epochs.count = 3;
+        store.epochs.set_title(1, 45001);
+        let displayed = store.epochs.labels();
+        store.epochs.set_title(1, 46001);
+        assert_eq!(displayed.title_id(1), 45001);
+        assert_eq!(store.epoch_title_id(1), 46001);
+        store.begin_database();
+        store.epochs.count = 4;
+        assert_eq!(displayed.count, 3);
+        assert_eq!(displayed.title_id(1), 45001);
+        assert_eq!(displayed.title_id(3), IDS_RANDOM_EPOCH);
+        assert_eq!(store.epoch_title_id(3), IDS_EPOCH_NAME_FIRST + 3);
+    }
+
+    #[test]
+    fn a_negative_epoch_uses_the_catalogs_fallback_base() {
+        let titles = EpochTitles::sequential(6, 600);
+        assert_eq!(titles.title_id(-2), 598);
+        assert_eq!(titles.title_id(6), 606);
+        assert_eq!(titles.title_id(7), 607);
+        assert_eq!(store::TechStore::default().epoch_title_id(-2), 30143);
+    }
+
+    #[test]
     fn epochs_and_nodes() {
-        assert_eq!(epoch_count(), EE_TECH_DEFAULT_EPOCH_COUNT);
-        assert!(is_epoch_id(0) && is_epoch_id(14) && !is_epoch_id(15) && !is_epoch_id(-1));
-        assert_eq!(epoch_of(3), 3);
-        assert_eq!(epoch_of(1074), -1);
-        ee_tech_register_node(1074, 0);
-        ee_tech_register_node(5080, 4);
-        assert_eq!(ee_tech_epoch_of(1074), 0);
-        assert_eq!(ee_tech_epoch_of(5080), 4);
-        assert_eq!(ee_tech_epoch_title_id(3), 30148);
-        ee_tech_set_epoch_title(3, 40003);
-        assert_eq!(ee_tech_epoch_title_id(3), 40003);
-        assert_eq!(ee_tech_epoch_title_id(15), 30160);
-        assert_eq!(ee_tech_epoch_title_id(16), 30161);
-        ee_tech_set_epoch_count(16);
-        assert!(is_epoch_id(15));
-        ee_tech_set_epoch_count(EE_TECH_DEFAULT_EPOCH_COUNT);
-        ee_tech_clear_node_epochs();
-        assert_eq!(epoch_of(5080), -1);
-        assert_eq!(ee_tech_epoch_title_id(3), 30148);
+        let mut s = store::TechStore::default();
+        assert_eq!(s.epoch_count(), EE_TECH_DEFAULT_EPOCH_COUNT);
+        assert!(s.is_epoch_id(0) && s.is_epoch_id(14) && !s.is_epoch_id(15) && !s.is_epoch_id(-1));
+        assert_eq!(s.epoch_of(3), 3);
+        assert_eq!(s.epoch_of(1074), -1);
+        s.register_node_epoch(1074, 0);
+        s.register_node_epoch(5080, 4);
+        assert_eq!(s.epoch_of(1074), 0);
+        assert_eq!(s.epoch_of(5080), 4);
+        assert_eq!(s.epoch_title_id(3), 30148);
+        s.epochs.set_title(3, 40003);
+        assert_eq!(s.epoch_title_id(3), 40003);
+        assert_eq!(s.epoch_title_id(15), 30160);
+        assert_eq!(s.epoch_title_id(16), 30161);
+        s.epochs.count = 16;
+        assert!(s.is_epoch_id(15));
+        s.begin_database();
+        assert_eq!(s.epoch_of(5080), -1);
+        assert_eq!(s.epoch_title_id(3), 30148);
     }
 }

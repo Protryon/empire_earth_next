@@ -31,6 +31,37 @@ pub const EE_UNITS_STATS_SHUTDOWN: u32 = 1;
 pub const EE_UNITS_STATS_LOADING: u32 = 2;
 pub const EE_UNITS_STATS_EDITOR: u32 = 4;
 
+/// The conditions sampled when a series is written. Loading takes
+/// precedence over the editor's exceptions for history and epoch series.
+#[derive(Clone, Copy, Default)]
+pub struct RecordContext {
+    pub shutdown: bool,
+    pub loading: bool,
+    pub editor: bool,
+    pub game_screen_active: bool,
+}
+
+impl RecordContext {
+    pub(crate) fn flags(self) -> u32 {
+        if self.shutdown {
+            EE_UNITS_STATS_SHUTDOWN
+        } else if self.loading {
+            EE_UNITS_STATS_LOADING
+        } else if self.editor && !self.game_screen_active {
+            EE_UNITS_STATS_EDITOR
+        } else {
+            0
+        }
+    }
+
+    /// A saved group reset can address a player awaiting slot installation.
+    pub fn saved_group_reset(self, world: &mut crate::World, player: u64, time: u32) {
+        if let Some(player) = world.player_by_handle_mut(player) {
+            player.stats_store.raise(0x15, 1, time, self.flags());
+        }
+    }
+}
+
 /// One point (`EEStatisticsPoint`: the value, the game time).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsStatPoint {
@@ -197,6 +228,9 @@ pub fn load(stats: &mut EeUnitsPlayerStats, end_time: &mut u32, prim: &mut impl 
             result = prim.read_ulong(&mut points);
         }
         if result == 0 {
+            if prim.remaining_bytes().is_some_and(|n| points as usize > n / 8) {
+                return 1;
+            }
             s.points.resize(points as usize, EeUnitsStatPoint::default());
         }
         let mut p: u32 = 0;
@@ -261,10 +295,19 @@ impl Tribute {
         tributes[at] = tributes[at].wrapping_add(self.amount as u32);
     }
 
+    /// Receiving a network tribute does not debit the sender. A script
+    /// issuing its own tribute pays explicitly before the same ledger entries.
+    pub(crate) fn transfer_in(self, world: &mut crate::World, sender: u64, recipient: u64) {
+        self.record_in(world, sender, false);
+        super::player_kind::add_resource_in(world, recipient, self.resource, self.amount);
+        self.record_in(world, recipient, true);
+    }
+
     /// Update the lifetime total even when gameplay statistics are suppressed.
-    #[cfg(not(test))]
-    pub fn record(self, player: u64, received: bool) {
-        series(player, 0x11 + i32::from(received)).write(SeriesChange::Tribute(self, received));
+    pub(crate) fn record_in(self, world: &mut crate::World, player: u64, received: bool) {
+        use super::player::PlayerMutation;
+        Record { series: series(player, 0x11 + i32::from(received)), change: SeriesChange::Tribute(self, received) }
+            .apply_in(world);
     }
 }
 
@@ -290,63 +333,68 @@ impl SeriesChange {
     }
 }
 
-#[cfg(not(test))]
 pub struct PlayerSeries {
-    player: u64,
+    player: super::player_units::Roster,
     index: usize,
 }
 
-#[cfg(not(test))]
-pub fn series(player: u64, index: i32) -> PlayerSeries {
-    PlayerSeries { player, index: index as usize }
+pub fn series(player: impl Into<super::player_units::Roster>, index: i32) -> PlayerSeries {
+    PlayerSeries { player: player.into(), index: index as usize }
 }
 
-#[cfg(not(test))]
 impl PlayerSeries {
-    pub fn set(self, value: i32) {
-        self.write(SeriesChange::Set(value as u32));
-    }
-    pub fn raise(self, amount: i32) {
-        self.write(SeriesChange::Raise(amount as u32));
-    }
-    pub fn lower(self, amount: i32) {
-        self.write(SeriesChange::Lower(amount as u32));
+    pub(crate) fn set_in(self, world: &mut crate::World, value: i32) {
+        use super::player::PlayerMutation;
+        Record { series: self, change: SeriesChange::Set(value as u32) }.apply_in(world);
     }
 
-    fn write(self, change: SeriesChange) {
-        use super::player_native::PlayerMutation;
-        if self.player == 0 {
-            return;
-        }
-        // Access the independent UI registration before taking the world guard.
-        let editor = crate::world::game_hooks::shared().editor.in_editor();
-        Record { series: self, change, editor }.apply();
+    pub(crate) fn raise_in(self, world: &mut crate::World, amount: i32) {
+        use super::player::PlayerMutation;
+        Record { series: self, change: SeriesChange::Raise(amount as u32) }.apply_in(world);
+    }
+    pub(super) fn lower_in(self, world: &mut crate::World, amount: i32) {
+        use super::player::PlayerMutation;
+        Record { series: self, change: SeriesChange::Lower(amount as u32) }.apply_in(world);
     }
 }
 
-#[cfg(not(test))]
+/// Both report counters belong to the same message and simulation time.
+pub fn report(world: &mut crate::World, player: u64, first: i32, second: i32) {
+    series(player, 0x14).set_in(world, first);
+    series(player, 0x15).set_in(world, second);
+}
+
+pub fn record_hotkey(world: &mut crate::World) {
+    if let Some(player) =
+        crate::world::WorldView::from_world(world).and_then(|view| view.current_player().map(|p| p.handle()))
+    {
+        series(player, 0x14).raise_in(world, 1);
+    }
+}
+
 struct Record {
     series: PlayerSeries,
     change: SeriesChange,
-    editor: bool,
 }
 
-#[cfg(not(test))]
-impl super::player_native::PlayerMutation for Record {
+impl super::player::PlayerMutation for Record {
     type Output = ();
     fn apply_in(self, world: &mut crate::World) {
+        let player = self.series.player.resolve(world);
+        if player == 0 {
+            return;
+        }
+        let editor = world.editor.active;
         let state = crate::world::WorldView::from_world(world);
-        let flags = if ee_base::util::system::ee_util_shutdown_in_progress() {
-            EE_UNITS_STATS_SHUTDOWN
-        } else if state.as_ref().is_some_and(|v| v.loading_saved_game()) {
-            EE_UNITS_STATS_LOADING
-        } else if self.editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
-            EE_UNITS_STATS_EDITOR
-        } else {
-            0
-        };
-        let time = state.map_or(0, |v| v.game_time() as u32);
-        if let Some(pl) = world.player_by_handle_mut(self.series.player) {
+        let flags = RecordContext {
+            shutdown: world.shared.shutting_down(),
+            loading: state.as_ref().map_or(world.native_restore, |v| v.loading_saved_game()),
+            editor,
+            game_screen_active: state.as_ref().is_none_or(|v| v.game_screen_active()),
+        }
+        .flags();
+        let time = world.game_time_ms();
+        if let Some(pl) = world.player_by_handle_mut(player) {
             self.change.record(pl, self.series.index, time, flags);
         }
     }
@@ -362,11 +410,11 @@ pub struct EeUnitsStatsRecordTail {
     pub team: u32,
     pub end_time: u32,
     pub resources: [u32; 7],
-    pub score: u32,
-    pub economy_score: u32,
-    pub epoch_score: u32,
-    pub military_score: u32,
-    pub tech_score: u32,
+    pub score: i32,
+    pub economy_score: i32,
+    pub epoch_score: i32,
+    pub military_score: i32,
+    pub tech_score: i32,
     pub slot: u8,
     pub is_local: bool,
     pub is_human: bool,

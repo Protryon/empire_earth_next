@@ -6,6 +6,7 @@
 -- space class, once the space dock is researched, with space on the map); the air explorers (num_air_explorers of the
 -- fastest air class once the first attack has started and the airport is researched).
 -- require("classic_lua.explore").
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
@@ -83,6 +84,41 @@ local function draft(view, memory, ex, class)
     end
 end
 
+-- The ordinary exploration manager waits for metal. A Canine Scout
+-- costs food and can find the first mines before either metal arrives.
+local function canine(view, memory, ex)
+    local dog = "domestic_wolf"
+    local id = R.of_type(dog)[1]
+    if id then
+        ex.ids[#ex.ids + 1] = id
+        ai.take({id})
+        print(string.format("classic_lua scout.dog id=%d", id))
+        return true
+    end
+    -- Pay for one scout per opening. A slow training queue must not
+    -- trigger another order, and a dead dog should not drain the town.
+    if ex.dog_time then return view.time - ex.dog_time < 120000 end
+    local tech = U.class_tech(view, dog)
+    if not tech or not tech.producible or tech.obsolete then return false end
+    if U.in_production(view, dog) then return true end
+    -- Keep enough food for the first batch of ten citizens and a
+    -- replacement. A poorer start buys its scout after that batch.
+    local food = U.cost(T.C.citizen).food or 0
+    local price = U.cost(dog).food or 0
+    if view.stock.food < price then return true end
+    if view.stock.food < price + 11 * food and #ai.units{category = "citizen"} < 15 then return true end
+    local towns = ai.units{type = {T.C.capitol, T.C.town_center}, built = true, limit = 1}
+    if #towns == 0 then return false end
+    local code, _, n = ai.train(towns, dog, 1)
+    if code == "ok" and (n or 0) > 0 then
+        R.touch(towns[1])
+        ex.dog_time = view.time
+        print("classic_lua scout.train domestic_wolf")
+        return true
+    end
+    return false
+end
+
 function M.step(view, memory)
     local cp = memory.cp
     local ex = memory.ex
@@ -90,7 +126,8 @@ function M.step(view, memory)
         ex = {ids = {}, next = 0}
         memory.ex = ex
     end
-    if view.time < ex.next or not cp.explore_enabled then
+    local opening = memory.spears and view.era == ERA.prehistoric
+    if view.time < ex.next or not (cp.explore_enabled or opening) then
         return
     end
     ex.next = view.time + 30000
@@ -115,7 +152,8 @@ function M.step(view, memory)
             land = land + 1
         end
     end
-    if land < T.b(memory, "num_land_explorers") then
+    local dog = opening and land == 0 and canine(view, memory, ex)
+    if cp.explore_enabled and not dog and land < T.b(memory, "num_land_explorers") then
         local class = best_class(view)
         if class ~= nil then
             -- the personnel's draft: a free unit of the class, else one requested (picked up when it is trained)
@@ -124,7 +162,7 @@ function M.step(view, memory)
     end
     -- the sea explorers: the dock researched, water on the map (gDCGameSpeed: the water tiles)
     local dock = U.class_tech(view, "b_dock")
-    if sea < T.b(memory, "num_sea_explorers") and dock ~= nil and dock.researched and not dock.obsolete
+    if cp.explore_enabled and sea < T.b(memory, "num_sea_explorers") and dock ~= nil and dock.researched and not dock.obsolete
             and (memory.t.water_tiles or 0) > 0 then
         local class = best_sea_class(view)
         if class ~= nil then
@@ -134,7 +172,7 @@ function M.step(view, memory)
     -- the space explorers: as many as the sea explorers (the C++ reads num_sea_explorers here), once the space dock
     -- is researched, with space on the map
     local sdock = U.class_tech(view, "b_space_dock")
-    if space < T.b(memory, "num_sea_explorers") and sdock ~= nil and sdock.researched and not sdock.obsolete
+    if cp.explore_enabled and space < T.b(memory, "num_sea_explorers") and sdock ~= nil and sdock.researched and not sdock.obsolete
             and (memory.t.space_tiles or 0) > 0 then
         local class = best_domain_class(view, "space")
         if class ~= nil then
@@ -143,7 +181,7 @@ function M.step(view, memory)
     end
     -- the air explorers: once the first attack has started, the airport researched
     local airport = U.class_tech(view, "b_airport")
-    if cp.attack_started and air < T.b(memory, "num_air_explorers") and airport ~= nil and airport.researched
+    if cp.explore_enabled and cp.attack_started and air < T.b(memory, "num_air_explorers") and airport ~= nil and airport.researched
             and not airport.obsolete then
         local class = best_domain_class(view, "air")
         if class ~= nil then

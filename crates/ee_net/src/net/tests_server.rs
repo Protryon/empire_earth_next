@@ -11,9 +11,14 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use crate::net::ffi::EeNetMmOp;
+use ee_base::fs;
+
+use crate::net::msgmgr::BLOCK;
 use crate::net::qhost::*;
 use crate::net::server::*;
+
+/// A file: the record's number.
+type File = usize;
 
 const GOLDEN: &str = include_str!("golden_server.txt");
 
@@ -114,6 +119,9 @@ impl Replay {
 }
 
 impl QHost for Replay {
+    type Event = usize;
+    type Thread = usize;
+    type File = File;
     fn time(&self) -> u32 {
         self.num("0".into()) as u32
     }
@@ -126,26 +134,25 @@ impl QHost for Replay {
     fn fpu_check(&self) {
         self.num("3".into());
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> usize {
         id(&self.op("4".into()))
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &usize) {
         self.num(format!("5 e{e}"));
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &usize) {
         self.num(format!("6 e{e}"));
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &usize) {
         self.num(format!("7 e{e}"));
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
-        self.num(format!("8 e{e} {timeout}")) as i32
+    fn event_wait(&self, e: &usize, timeout: u32) -> Wait {
+        Wait::from_status(self.num(format!("8 e{e} {timeout}")) as i32)
     }
-    fn thread_new(&self, kind: u32, _obj: usize, out: &mut Thr) -> i32 {
+    fn thread_new(&self, kind: u32, _obj: usize) -> Option<usize> {
         let answer = self.op(format!("9 {kind}"));
         let (t, r) = answer.split_once(' ').unwrap();
         let k = id(t);
-        *out = k;
         let host = self.clone();
         let handle = std::thread::spawn(move || {
             ME.with(|m| m.set(k));
@@ -166,12 +173,12 @@ impl QHost for Replay {
             host.switch_to(next.parse().unwrap(), true);
         });
         self.0.threads.lock().unwrap().insert(k, handle);
-        r.parse().unwrap()
+        (r.parse::<i32>().unwrap() == ERROR_OK).then_some(k)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &usize, name: &str) {
         self.num(format!("10 t{t} {name}"));
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: usize) {
         self.num(format!("11 t{t}"));
         let handle = self.0.threads.lock().unwrap().remove(&t);
         if let Some(h) = handle {
@@ -197,28 +204,28 @@ impl QHost for Replay {
     fn deliver(&self, _kind: u32, _m: Msg) -> i32 {
         self.fail("the recorder delivers to the server".into())
     }
-    fn file_create(&self, _f: FileH) -> i32 {
+    fn file_create(&self, _f: File) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_delete(&self, _f: FileH) -> i32 {
+    fn file_delete(&self, _f: File) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_open(&self, _f: FileH, _access: u32) -> i32 {
+    fn file_open(&self, _f: File, _access: FileAccess) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_close(&self, _f: FileH) {
+    fn file_close(&self, _f: File) {
         self.fail("no record file".into())
     }
-    fn file_write(&self, _f: FileH, _data: &[u8]) -> i32 {
+    fn file_write(&self, _f: File, _data: &[u8]) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_write_u32(&self, _f: FileH, _value: u32) -> i32 {
+    fn file_write_u32(&self, _f: File, _value: u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read_u32(&self, _f: FileH, _value: &mut u32) -> i32 {
+    fn file_read_u32(&self, _f: File, _value: &mut u32) -> fs::Result<()> {
         self.fail("no record file".into())
     }
-    fn file_read(&self, _f: FileH, _buf: &mut [u8]) -> i32 {
+    fn file_read(&self, _f: File, _buf: &mut [u8]) -> fs::Result<usize> {
         self.fail("no record file".into())
     }
 }
@@ -227,12 +234,114 @@ fn mtok(m: Msg) -> String {
     format!("m{m}")
 }
 
-impl ServerHost for Replay {
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
-        let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
-        self.num(format!("s0 {} {timeout}", list.join(","))) as i32
+/// The message manager's calls out as the record numbers them (the old host op codes)
+mod mm_op {
+    pub const MSG_REFERENCE: u32 = 0;
+    pub const MSG_DEREFERENCE: u32 = 1;
+    pub const MSG_TYPE: u32 = 2;
+    pub const MSG_IS_RESPONSE: u32 = 3;
+    pub const MSG_SLOT: u32 = 4;
+    pub const MSG_SEND_TO: u32 = 5;
+    pub const MSG_TICK: u32 = 6;
+    pub const NEW_RESPONSE: u32 = 7;
+    pub const PROCESS_SYSTEM_MESSAGE: u32 = 12;
+    pub const RESET_CLIENT_CONNECTION: u32 = 17;
+    pub const XFER_STATUS: u32 = 18;
+    pub const XFER_SEND: u32 = 19;
+    pub const FILE_CLONE: u32 = 20;
+    pub const FILE_FREE: u32 = 21;
+    pub const FILE_IS_OPEN: u32 = 22;
+    pub const FILE_OPEN: u32 = 23;
+    pub const FILE_CLOSE: u32 = 24;
+    pub const FILE_LENGTH: u32 = 25;
+    pub const FILE_READ: u32 = 26;
+    pub const FILE_NAME: u32 = 27;
+}
+
+impl Replay {
+    fn mm_msg(&self, o: u32, m: Msg) -> i64 {
+        self.num(format!("x{o} {}", mtok(m)))
     }
-    fn thread_priority(&self, t: Thr) {
+    fn mm_file(&self, o: u32, f: File) -> i64 {
+        self.num(format!("x{o} f{f}"))
+    }
+}
+
+impl ManagerHost for Replay {
+    type File = File;
+    fn msg_reference(&self, m: Msg) {
+        self.mm_msg(mm_op::MSG_REFERENCE, m);
+    }
+    fn msg_dereference(&self, m: Msg) {
+        self.mm_msg(mm_op::MSG_DEREFERENCE, m);
+    }
+    fn msg_type(&self, m: Msg) -> u8 {
+        self.mm_msg(mm_op::MSG_TYPE, m) as u8
+    }
+    fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool {
+        self.num(format!("x{} {} {}", mm_op::MSG_IS_RESPONSE, mtok(sent), mtok(resp))) != 0
+    }
+    fn msg_slot(&self, m: Msg) -> u8 {
+        self.mm_msg(mm_op::MSG_SLOT, m) as u8
+    }
+    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+        self.num(format!("x{} {slot} {}", mm_op::MSG_SEND_TO, mtok(m))) as u32
+    }
+    fn msg_tick(&self, m: Msg) -> u32 {
+        self.mm_msg(mm_op::MSG_TICK, m) as u32
+    }
+    fn new_response(&self, kind: u8, m: Msg) -> Msg {
+        id(&self.op(format!("x{} {kind} {}", mm_op::NEW_RESPONSE, mtok(m))))
+    }
+    fn process_system_message(&self, m: Msg) {
+        self.mm_msg(mm_op::PROCESS_SYSTEM_MESSAGE, m);
+    }
+    fn reset_client_connection(&self, slot: u8) {
+        self.num(format!("x{} {slot}", mm_op::RESET_CLIENT_CONNECTION));
+    }
+    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
+        self.num(format!("x{} {slot} {percent} {id} {status}", mm_op::XFER_STATUS));
+    }
+    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
+        self.num(format!("x{} {slot} {status} {}", mm_op::XFER_SEND, hex(data))) != 0
+    }
+    fn file_clone(&self, spec: File) -> File {
+        id(&self.op(format!("x{} f{spec}", mm_op::FILE_CLONE)))
+    }
+    fn file_free(&self, f: File) {
+        self.mm_file(mm_op::FILE_FREE, f);
+    }
+    fn file_is_open(&self, f: File) -> bool {
+        self.mm_file(mm_op::FILE_IS_OPEN, f) != 0
+    }
+    fn file_open(&self, f: File) -> bool {
+        self.mm_file(mm_op::FILE_OPEN, f) != 0
+    }
+    fn file_close(&self, f: File) {
+        self.mm_file(mm_op::FILE_CLOSE, f);
+    }
+    fn file_length(&self, f: File) -> u32 {
+        self.mm_file(mm_op::FILE_LENGTH, f) as u32
+    }
+    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32> {
+        let ans = self.op(format!("x{} f{f}", mm_op::FILE_READ));
+        let (r, bytes) = ans.split_once(' ').unwrap();
+        let bytes = unhex(bytes);
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        let r: i64 = r.parse().unwrap();
+        (r >= 0).then_some(r as u32)
+    }
+    fn file_name(&self, f: File) -> Vec<u8> {
+        self.op(format!("x{} f{f}", mm_op::FILE_NAME)).into_bytes()
+    }
+}
+
+impl ServerHost for Replay {
+    fn wait_any(&self, events: &[&usize], timeout: u32) -> WaitAny {
+        let list: Vec<String> = events.iter().map(|e| format!("e{e}")).collect();
+        WaitAny::from_status(self.num(format!("s0 {} {timeout}", list.join(","))) as i32)
+    }
+    fn thread_priority(&self, t: &usize) {
         self.num(format!("s1 t{t}"));
     }
     fn sleep(&self, ms: u32) {
@@ -241,46 +350,8 @@ impl ServerHost for Replay {
     fn sim_mode(&self) -> bool {
         self.num("s3".into()) != 0
     }
-    fn mm(&self, op: EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        let o = op as u32;
-        match op {
-            EeNetMmOp::MsgReference
-            | EeNetMmOp::MsgDereference
-            | EeNetMmOp::MsgType
-            | EeNetMmOp::MsgSlot
-            | EeNetMmOp::MsgTick
-            | EeNetMmOp::ProcessSystemMessage => self.num(format!("x{o} {}", mtok(a))) as isize,
-            EeNetMmOp::MsgIsResponse => self.num(format!("x{o} {} {}", mtok(a), mtok(b))) as isize,
-            EeNetMmOp::MsgSendTo => self.num(format!("x{o} {a} {}", mtok(b))) as isize,
-            EeNetMmOp::NewResponse => id(&self.op(format!("x{o} {a} {}", mtok(b)))) as isize,
-            EeNetMmOp::LastTick | EeNetMmOp::CtsProcessed | EeNetMmOp::AvgPhysics => self.num(format!("x{o}")) as isize,
-            EeNetMmOp::SetLastTick | EeNetMmOp::ResetClientConnection => self.num(format!("x{o} {a}")) as isize,
-            EeNetMmOp::XferStatus => self.num(format!("x{o} {a} {b} {c} {d}")) as isize,
-            EeNetMmOp::FileClone => id(&self.op(format!("x{o} f{a}"))) as isize,
-            EeNetMmOp::FileFree
-            | EeNetMmOp::FileIsOpen
-            | EeNetMmOp::FileOpen
-            | EeNetMmOp::FileClose
-            | EeNetMmOp::FileLength => self.num(format!("x{o} f{a}")) as isize,
-            _ => self.fail(format!("mm op {o} is the server's own")),
-        }
-    }
-    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        let o = EeNetMmOp::XferSend as u32;
-        self.num(format!("x{o} {slot} {status} {}", hex(data))) != 0
-    }
-    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
-        let o = EeNetMmOp::FileRead as u32;
-        let ans = self.op(format!("x{o} f{f}"));
-        let (r, bytes) = ans.split_once(' ').unwrap();
-        let bytes = unhex(bytes);
-        buf[..bytes.len()].copy_from_slice(&bytes);
-        let r: i64 = r.parse().unwrap();
-        (r >= 0).then_some(r as u32)
-    }
-    fn mm_file_name(&self, f: usize) -> Vec<u8> {
-        let o = EeNetMmOp::FileName as u32;
-        self.op(format!("x{o} f{f}")).into_bytes()
+    fn manager(&self) -> &dyn ManagerHost<File = File> {
+        self
     }
     fn protocol_count(&self) -> u32 {
         self.num("s6".into()) as u32
@@ -290,7 +361,7 @@ impl ServerHost for Replay {
         *out = 1;
         a.split(' ').next().unwrap().parse().unwrap()
     }
-    fn publish(&self, _protocol: usize, events: &[Ev; 3], server: &mut usize, allow: bool) -> i32 {
+    fn publish(&self, _protocol: usize, events: [&usize; 3], server: &mut usize, allow: bool) -> i32 {
         let a = self.op(format!("s8 p e{},e{},e{} {}", events[0], events[1], events[2], allow as u32));
         let (r, v) = a.split_once(' ').unwrap();
         if id(v) != 0 {
@@ -513,7 +584,8 @@ fn replay(lines: Vec<String>) {
                     "pause" => s.pause_game(true),
                     "unpause" => s.pause_game(false),
                     "s2aw" => {
-                        r = s.send_to_all_and_wait(id(w[1]), n(2), n(3)) as i64;
+                        // The send thread can wait for the world inside a tick, and the caller can hold the world.
+                        r = s.while_a_tick_holds_the_queue(|| s.send_to_all_and_wait(id(w[1]), n(2), n(3)) as i64);
                     }
                     "allow" => s.allow_new_players(w[1] == "1"),
                     "interval" => s.set_send_interval(n(1)),
@@ -523,8 +595,7 @@ fn replay(lines: Vec<String>) {
                     "resume" => s.set_event(SvEvent::ResumeMigratedGame),
                     "setct" => s.set_field(SvSet::CurrentCommunicationsTick, n(1)),
                     "xfer" => {
-                        let mut x = 0;
-                        r = if s.xfer_file_to_client(id(w[1]), 5, n(3) as u8, &mut x) { 0 } else { 0x10 };
+                        r = if s.xfer_file_to_client(id(w[1]), 5, n(3) as u8).is_some() { 0 } else { 0x10 };
                     }
                     "abortxfer" => s.abort_xfer(n(1)),
                     "checksum" => s.log_checksum_response(n(1), n(2), SLOT_SERVER),
@@ -540,8 +611,8 @@ fn replay(lines: Vec<String>) {
                         } as i32 as i64
                     }
                     "locksct" => {
-                        s.lock_send_communications_tick();
-                        s.unlock_send_communications_tick();
+                        let _tick = s.lock_send_communications_tick();
+                        s.with_communications_tick(|| ());
                     }
                     "slot" => {
                         if w[2] == "1" {

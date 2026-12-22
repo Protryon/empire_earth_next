@@ -4,7 +4,11 @@
 //! `EeMapObjects` / `MapHead`, manual 3-pointer doppelganger buffers, and raw visibility word
 //! allocations with plain Rust `Map` and `Tile` structs owned by `World`.
 
-use crate::ids::TilePos;
+use crate::ids::{KeyKind, MapHandle, TilePos};
+
+/// A map's effect region table, kept by the renderer's effects (`ee_render` `effect_obj::EffectRegions`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct EffectRegionsId(pub std::num::NonZeroU32);
 use crate::world::map_fields::{EeMapColoredRectangle, EeMapTileRun, EeUnitsMapFields, EeUnitsRtsMapFields};
 
 /// Visibility words per tile for `players` (two players per 32-bit word).
@@ -28,7 +32,18 @@ pub struct Tile {
     visibility: Vec<u32>,
     /// Building doppelgangers visible on this tile.
     doppelgangers: Vec<crate::ids::DoppelgangerId>,
+    /// See [`tile_handle`]. 0 while the map is not installed.
+    handle: u64,
 }
+
+/// The handle of a tile: its installed map's serial and its place in the dense array.
+fn tile_handle(map: MapHandle, index: usize) -> u64 {
+    let serial = map.raw_u64() & ((1 << 48) - 1);
+    assert!(serial < 1 << 24 && index < (1 << TILE_INDEX_BITS) - 1, "a tile past the range of the handles");
+    (KeyKind::Tile as u64) << 48 | serial << TILE_INDEX_BITS | (index as u64 + 1)
+}
+
+const TILE_INDEX_BITS: u32 = 24;
 
 impl Tile {
     /// Creates a zeroed tile with `vis_words` cleared visibility words.
@@ -40,13 +55,16 @@ impl Tile {
             units: Vec::new(),
             visibility: vec![0u32; vis_words],
             doppelgangers: Vec::new(),
+            handle: 0,
         }
     }
 
-    /// Stable address of this tile inside `Map`'s fixed tile buffer (for transitional handle callers).
+    /// The tile's handle, which names its installed map and its index. A tile of a map that was never installed has
+    /// none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        std::ptr::from_ref(self) as usize as u64
+        debug_assert!(self.handle != 0, "a tile has no handle before its map is installed");
+        self.handle
     }
 
     /// Terrain kind (`mTerrainType`).
@@ -115,15 +133,6 @@ impl Tile {
         self.units.insert(0, unit);
     }
 
-    /// Prepends `unit` to the front of this tile's unit list, referencing `unit` when non-zero.
-    pub fn add_unit(&mut self, unit: u64) {
-        #[cfg(not(test))]
-        if unit != 0 {
-            crate::units::unit_calls::shims::reference(unit as usize);
-        }
-        self.add_unit_raw(unit);
-    }
-
     /// Removes the first occurrence of `unit` from this tile's unit list (without touching refcounts).
     pub fn remove_unit_raw(&mut self, unit: u64) -> bool {
         if let Some(pos) = self.units.iter().position(|&u| u == unit) {
@@ -134,27 +143,9 @@ impl Tile {
         }
     }
 
-    /// Removes the first occurrence of `unit` from this tile's unit list, dereferencing it when non-zero.
-    pub fn remove_unit(&mut self, unit: u64) -> bool {
-        let removed = self.remove_unit_raw(unit);
-        #[cfg(not(test))]
-        if removed && unit != 0 {
-            crate::units::unit_calls::shims::dereference(unit as usize);
-        }
-        removed
-    }
-
-    /// Clears all units from this tile, dereferencing each non-zero unit in list order.
-    pub fn remove_all_units(&mut self) {
-        let removed = std::mem::take(&mut self.units);
-        #[cfg(not(test))]
-        for u in removed {
-            if u != 0 {
-                crate::units::unit_calls::shims::dereference(u as usize);
-            }
-        }
-        #[cfg(test)]
-        let _ = removed;
+    /// The caller releases these holders in list order after the tile borrow ends.
+    pub fn take_units(&mut self) -> Vec<u64> {
+        std::mem::take(&mut self.units)
     }
 
     /// Replaces the unit handle at `index` in place (save/load pointer fixup; does not change refcounts).
@@ -238,67 +229,51 @@ impl Tile {
     }
 }
 
-/// The state a renderer keeps per map (the simulation never reads it): one value of the renderer's own type, set
-/// when the map is made and dropped with it.
-#[derive(Default)]
-pub struct MapRenderSlot(Option<Box<dyn std::any::Any + Send + Sync>>);
-
-impl MapRenderSlot {
-    /// The slot's value, replacing any.
-    pub fn set<T: std::any::Any + Send + Sync>(&mut self, value: T) {
-        self.0 = Some(Box::new(value));
-    }
-
-    /// The value, if one of type `T` is set.
-    pub fn get<T: std::any::Any>(&self) -> Option<&T> {
-        self.0.as_ref().and_then(|v| v.downcast_ref())
-    }
-
-    /// The value to change, if one of type `T` is set.
-    pub fn get_mut<T: std::any::Any>(&mut self) -> Option<&mut T> {
-        self.0.as_mut().and_then(|v| v.downcast_mut())
-    }
-
-    /// The value dropped.
-    pub fn clear(&mut self) {
-        self.0 = None;
-    }
-}
-
-impl std::fmt::Debug for MapRenderSlot {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(if self.0.is_some() { "MapRenderSlot(set)" } else { "MapRenderSlot(empty)" })
-    }
+/// Names one region table of one map. Two are equal only while the same table is in place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitRegionsId {
+    map: Option<MapHandle>,
+    /// The map had made this many tables when it made this one.
+    made: u32,
 }
 
 /// Owned game map (`EEMap` + `RTSMap`) stored inside [`World`](crate::world::World).
 #[derive(Debug)]
 pub struct Map {
+    /// The session that installed the map records its edits, even while
+    /// another map is being staged.
+    pub(crate) recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
     /// Engine map scalars (dimensions, tile size, `mSize`, player count, tiles-created flag).
     pub rts: EeUnitsRtsMapFields,
     /// Game map scalars (characteristics, base/cliff terrain, checksum cursor, tile counters).
     pub fields: EeUnitsMapFields,
     /// Dense tile array (`mTileArray`), allocated once per `reserve_tiles(count)`.
     tiles: Vec<Tile>,
+    /// EETM stores exact tile memberships. They can differ from the
+    /// source's current class footprint, including after upgrades.
+    restored_images: std::collections::BTreeMap<crate::ids::DoppelgangerId, Vec<u32>>,
     /// Row-major `size * size` grid mapping `(x, y)` to an index into `tiles` (`None` outside the diamond).
     grid: Vec<Option<u32>>,
     /// Number of visibility words per tile (`(players + 1) / 2`).
     words_per_tile: usize,
     /// Owned unit spatial regions (`EEMap::mUnitRegions`).
     unit_regions: Option<Box<crate::combat::regions::EeCombatUnitRegions>>,
-    /// Effect spatial regions handle (`*mut c_void` stored as `usize`; 0 = null).
-    effect_regions: usize,
-    /// The map's terrain (`mTerrainMesh`'s height field, tiles and colours; its drawing half is the renderer's,
-    /// `render`).
+    /// How many region tables this map has made.
+    unit_regions_made: u32,
+    /// Derived from placed units on first use after standalone setup or restore.
+    pub(crate) standalone_influence: Option<Box<crate::cp::influence::EeCpInfluence>>,
+    /// The effects' spatial regions (`EEMap::mEffectRegions`).
+    effect_regions: Option<EffectRegionsId>,
+    /// The terrain height field, tiles and colours used by the simulation.
     pub terrain: crate::terrain::TerrainField,
-    /// The renderer's per-map state (its terrain's: textures, colours, the visible frame), opaque to the simulation.
-    pub render: MapRenderSlot,
-    /// Shared by terrain updates and the graphics snapshot.
-    pub colored_rectangles: std::sync::Mutex<Vec<EeMapColoredRectangle>>,
+    /// Highlights over tiles, in the order they were added. The renderer draws a copy.
+    pub colored_rectangles: Vec<EeMapColoredRectangle>,
     /// Continent outline tile runs (`mTileRuns`).
     pub tile_runs: Vec<EeMapTileRun>,
     /// Legacy `mL1955EC` member (zeroed on construct).
     pub l1955ec: i32,
+    /// Issued by the world that installed the map.
+    key: Option<MapHandle>,
 }
 
 impl Default for Map {
@@ -308,29 +283,72 @@ impl Default for Map {
 }
 
 impl Map {
+    /// The installing session records terrain edits even on a staged map.
+    pub fn recording(&self) -> Option<&crate::app::capture::Recording> {
+        self.recording.as_deref()
+    }
+
+    pub(crate) fn recording_owner(&self) -> Option<&std::sync::Arc<crate::app::capture::Recording>> {
+        self.recording.as_ref()
+    }
+
     /// Creates an empty map with the given tile scale (`mF1955F4`).
     pub fn new(scale: f32) -> Self {
         let rts = EeUnitsRtsMapFields { mF1955F4: scale, ..Default::default() };
         Self {
+            recording: None,
             rts,
             fields: EeUnitsMapFields::default(),
             tiles: Vec::new(),
+            restored_images: Default::default(),
             grid: Vec::new(),
             words_per_tile: 0,
             unit_regions: None,
-            effect_regions: 0,
+            unit_regions_made: 0,
+            standalone_influence: None,
+            effect_regions: None,
             terrain: crate::terrain::TerrainField::default(),
-            render: MapRenderSlot::default(),
-            colored_rectangles: std::sync::Mutex::default(),
+            colored_rectangles: Vec::new(),
             tile_runs: Vec::new(),
             l1955ec: 0,
+            key: None,
         }
     }
 
-    /// Stable address of this `Box<Map>` for transitional handle callers.
+    /// The handle [`World::install_map`](crate::world::World::install_map) gave the map. A map that was never
+    /// installed has none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        std::ptr::from_ref(self) as usize as u64
+        debug_assert!(self.key.is_some(), "a map has no handle before it is installed");
+        MapHandle::opt_u64(self.key)
+    }
+
+    pub(super) fn key(&self) -> Option<MapHandle> {
+        self.key
+    }
+
+    pub(super) fn set_key(&mut self, key: MapHandle) {
+        self.key = Some(key);
+        self.name_tiles();
+    }
+
+    fn name_tiles(&mut self) {
+        let Some(key) = self.key else { return };
+        for (index, tile) in self.tiles.iter_mut().enumerate() {
+            tile.handle = tile_handle(key, index);
+        }
+    }
+
+    /// Set the playable diamond and player count as in RTSMap::Create.
+    /// Width and height are the mesh dimensions. Their sum determines the
+    /// side of the tile grid. Reserve tiles after changing these fields.
+    pub fn configure_dimensions(&mut self, width: i32, height: i32, players: u32) {
+        self.rts.mL195608 = height - 1;
+        self.rts.mL195614 = width;
+        self.rts.mSize = width + height;
+        self.rts.mL195610 = height;
+        self.rts.mU19561C = players;
+        self.rts.mL19560C = self.rts.mSize + width - 1;
     }
 
     /// Map side length in tiles (`mSize`).
@@ -426,11 +444,27 @@ impl Map {
         self.tiles.get_mut(idx)
     }
 
+    #[cfg(not(test))]
+    pub(crate) fn link_restored_image(&mut self, index: u32, id: crate::ids::DoppelgangerId) {
+        self.tiles[index as usize].add_doppelganger(id);
+        self.restored_images.entry(id).or_default().push(index);
+    }
+
+    /// Detach every recorded alias before the source is released or
+    /// callbacks can inspect the tiles. New images use their live footprint.
+    pub(crate) fn unlink_restored_image(&mut self, id: crate::ids::DoppelgangerId) -> bool {
+        let Some(tiles) = self.restored_images.remove(&id) else { return false };
+        for index in tiles {
+            self.tiles[index as usize].remove_doppelganger(id);
+        }
+        true
+    }
+
     /// Clears all tile unit lists and drops the tile array and grid.
     pub fn clear_tiles(&mut self) {
-        for tile in &mut self.tiles {
-            tile.remove_all_units();
-        }
+        self.standalone_influence = None;
+        debug_assert!(self.tiles.iter().all(Tile::is_units_empty), "release tile holders before clearing the grid");
+        self.restored_images.clear();
         self.tiles.clear();
         self.grid.clear();
         self.fields.mNextTile = 0;
@@ -445,19 +479,22 @@ impl Map {
         self.tiles = (0..count).map(|_| Tile::with_visibility_words(wpt)).collect();
         self.fields.mNextTile = 0;
         self.fields.mTileArrayCount = count as _;
+        self.name_tiles();
     }
 
     /// Allocates a cleared `size * size` tile grid (`None` everywhere).
     pub fn reset_grid(&mut self, count: usize) {
+        self.standalone_influence = None;
         self.grid = vec![None; count];
     }
 
-    /// Takes the next reserved tile, sets its height, and returns its dense index and handle.
+    /// Takes the next reserved tile, sets its height, and returns its dense index and handle (0 before the
+    /// map is installed).
     pub fn take_next_tile(&mut self, height: f32) -> Option<(u32, u64)> {
         let next = self.fields.mNextTile as usize;
         let tile = self.tiles.get_mut(next)?;
         tile.height = height;
-        let handle = tile.as_handle();
+        let handle = tile.handle;
         self.fields.mNextTile = (next + 1) as _;
         Some((next as u32, handle))
     }
@@ -470,20 +507,10 @@ impl Map {
         }
     }
 
-    /// Finds the dense index of `tile_handle` inside `self.tiles` (pointer arithmetic within the dense slice).
+    /// The dense index of `tile_handle` if it names one of this map's tiles.
     pub fn array_index_of_handle(&self, tile_handle: u64) -> Option<u32> {
-        if tile_handle == 0 || self.tiles.is_empty() {
-            return None;
-        }
-        let base = self.tiles.as_ptr() as usize;
-        let stride = std::mem::size_of::<Tile>();
-        let end = base + self.tiles.len() * stride;
-        let addr = tile_handle as usize;
-        if addr >= base && addr < end && (addr - base).is_multiple_of(stride) {
-            Some(((addr - base) / stride) as u32)
-        } else {
-            None
-        }
+        let index = (tile_handle & ((1 << TILE_INDEX_BITS) - 1)).checked_sub(1)?;
+        self.tiles.get(index as usize).filter(|tile| tile.handle == tile_handle).map(|_| index as u32)
     }
 
     /// Resizes every tile's visibility words for `players`, keeping existing visibility data.
@@ -513,36 +540,39 @@ impl Map {
     /// Allocates a fresh unit regions table of `side * side` regions of `size` tiles, dropping any previous table.
     #[inline]
     pub fn init_unit_regions(&mut self, side: u32, size: i32) {
+        self.standalone_influence = None;
         self.unit_regions = Some(Box::new(crate::combat::regions::EeCombatUnitRegions::new(side, size)));
+        self.unit_regions_made += 1;
     }
 
     /// Drops the owned unit spatial regions table, if any.
     #[inline]
     pub fn clear_unit_regions(&mut self) {
+        self.standalone_influence = None;
         self.unit_regions = None;
     }
 
-    /// Transitional raw address of the owned unit regions (`0` if none).
+    /// Which region table the map has now (`None` without one).
     #[inline]
-    pub fn unit_regions_handle(&self) -> usize {
-        self.unit_regions.as_deref().map_or(0, |r| std::ptr::from_ref(r) as usize)
+    pub fn unit_regions_id(&self) -> Option<UnitRegionsId> {
+        self.unit_regions.as_ref()?;
+        Some(UnitRegionsId { map: self.key, made: self.unit_regions_made })
     }
 
+    /// The renderer's effect region table for this map (none before the map's regions are made).
     #[inline]
-    pub fn effect_regions_handle(&self) -> usize {
+    pub fn effect_regions(&self) -> Option<EffectRegionsId> {
         self.effect_regions
     }
 
     #[inline]
-    pub fn set_effect_regions_handle(&mut self, handle: usize) {
-        self.effect_regions = handle;
+    pub fn set_effect_regions(&mut self, regions: Option<EffectRegionsId>) {
+        self.effect_regions = regions;
     }
 
-    /// Remove expired highlights and copy the live ones in drawing order.
+    /// The live highlights in drawing order, without the expired ones.
     pub fn colored_rectangle_snapshot(&self) -> Vec<EeMapColoredRectangle> {
-        let mut active = self.colored_rectangles.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        active.retain(|rectangle| rectangle.mOpacity != 0.0);
-        active.iter().rev().copied().collect()
+        self.colored_rectangles.iter().rev().filter(|rectangle| rectangle.mOpacity != 0.0).copied().collect()
     }
 }
 
@@ -551,14 +581,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn snapshots_drop_expired_highlights_without_reversing_stored_order() {
-        let map = Map::default();
+    fn playable_edges_follow_the_diamond() {
+        use crate::terrain::ground::is_edge_tile;
+        let mut map = Map::new(1.);
+        map.configure_dimensions(7, 5, 3);
+        map.terrain.create_flat_mesh(7, 5);
+        assert_eq!(map.size(), 12);
+        assert_eq!(map.player_count(), 3);
+        assert_eq!(map.rts.mL195614, 7);
+        assert_eq!(map.terrain.edges(), [map.rts.mL195608, map.rts.mL195610, map.rts.mL19560C, map.rts.mL195610]);
+        for (x, y) in [(2, 2), (9, 9), (1, 6), (6, 1)] {
+            assert!(is_edge_tile(&map.rts, x, y));
+        }
+        assert!(!is_edge_tile(&map.rts, 5, 5));
+        assert!(!is_edge_tile(&map.rts, 6, 6));
+    }
+
+    #[test]
+    fn map_dimensions_preserve_native_arithmetic_for_degenerate_inputs() {
+        let mut map = Map::new(1.);
+        map.configure_dimensions(-1, 0, 0);
+        assert_eq!((map.rts.mSize, map.rts.mL195608, map.rts.mL19560C), (-1, -1, -3));
+        assert_eq!((map.rts.mL195614, map.rts.mL195610), (-1, 0));
+    }
+
+    #[test]
+    fn snapshots_draw_the_latest_highlight_first_and_skip_expired_ones() {
+        let mut map = Map::default();
         let rect = |opacity| EeMapColoredRectangle { mOpacity: opacity, ..Default::default() };
-        map.colored_rectangles.lock().unwrap().extend([rect(0.5), rect(0.0), rect(1.0)]);
+        map.colored_rectangles.extend([rect(0.5), rect(0.0), rect(1.0)]);
         let expected = [rect(1.0), rect(0.5)];
         assert_eq!(map.colored_rectangle_snapshot(), expected);
         assert_eq!(map.colored_rectangle_snapshot(), expected);
-        assert_eq!(*map.colored_rectangles.lock().unwrap(), [rect(0.5), rect(1.0)]);
     }
 
     #[test]
@@ -579,7 +633,7 @@ mod tests {
         t.set_unit_at(1, 100);
         assert_eq!(t.units(), &[30, 100]);
 
-        t.remove_all_units();
+        assert_eq!(t.take_units(), [30, 100]);
         assert!(t.is_units_empty());
     }
 
@@ -594,7 +648,7 @@ mod tests {
         for _ in 0..4097 {
             assert_eq!(tile.unit_snapshot(), [8, 4]);
         }
-        tile.remove_all_units();
+        assert_eq!(tile.take_units(), [8, 4]);
         assert!(tile.unit_snapshot().is_empty());
         assert_eq!(outer, [7, 4]);
     }
@@ -636,6 +690,7 @@ mod tests {
     #[test]
     fn map_reserve_grid_and_handle_lookup() {
         let mut m = Map::new(1.0);
+        crate::World::new().name_map(&mut m);
         m.rts.mSize = 4;
         m.rts.mU19561C = 4;
         m.reserve_tiles(16);

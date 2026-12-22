@@ -1,0 +1,38 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -767,6 +767,22 @@
+
+ -- EECPRMFleeRaids: recall gatherers for 30 s. Older saves and ordinary
+ -- raids use the original eight tiles. Local recalls use four.
++-- If a worker at the town already has a job taking them out of danger,
++-- avoid pulling them back onto the same threatened tiles.
++local function walking_out(view, memory, u, zones)
++    if not targeted_retreat(memory) or u.action ~= "gather" or not u.tx or not u.ty
++        or u.tx < 0 or u.ty < 0 or R.d2(view.town_x, view.town_y, u.x, u.y) > 9
++        or R.danger_at(memory, u.tx, u.ty) then return false end
++    for _, z in ipairs(zones) do
++        local r2 = z.flee_radius2 or FLEE_RANGE * FLEE_RANGE
++        if R.d2(u.x, u.y, z.x, z.y) <= r2 then
++            if R.d2(view.town_x, view.town_y, z.x, z.y) > r2
++                or (u.x - z.x) * (u.tx - u.x) + (u.y - z.y) * (u.ty - u.y) <= 0 then return false end
++        end
++    end
++    return true
++end
++
+ function M.flee(view, memory)
+     end_pursuit(view, memory)
+     local rm = R.state(memory)
+@@ -842,7 +858,11 @@
+             if u ~= nil and u.category == "citizen" and u.inside == nil then
+                 for _, z in ipairs(rm.danger) do
+                     if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or FLEE_RANGE * FLEE_RANGE) then
+-                        run[#run + 1] = id
++                        if walking_out(view, memory, u, rm.danger) then
++                            print(string.format("classic_lua recall.leave worker=%d job=%s at=%d,%d goal=%d,%d", id, r, u.x, u.y, u.tx, u.ty))
++                        else
++                            run[#run + 1] = id
++                        end
+                         break
+                     end
+                 end

@@ -4,12 +4,13 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::{EeGfxParticleTick, RANDOM_TESTS};
+use crate::gfx::effect_state::{EeGfxParticleTick, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 use ee_base::math::types::GeVector;
 
 #[derive(Default)]
 struct Host {
+    random: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     base: i32,
     unit: EeGfxEmitterUnit,
@@ -17,17 +18,20 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.random.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.base
     }
     fn queue(&mut self, index: u32) {
@@ -47,7 +51,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -64,7 +67,7 @@ impl Effect3DHost for Host {
     fn effect_duration(&mut self) -> u32 {
         750
     }
-    fn emitter_place(&mut self) {
+    fn emitter_place(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
         self.calls.push("place".into());
     }
     fn emitter_unit(&mut self, _tag_point: u32) -> EeGfxEmitterUnit {
@@ -77,7 +80,7 @@ impl Effect3DHost for Host {
         self.calls.push("line".into());
         0
     }
-    fn effect_queue(&mut self) -> i32 {
+    fn effect_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.base
     }
     fn march_media(&mut self) {
@@ -86,17 +89,16 @@ impl Effect3DHost for Host {
     fn march_ends(&mut self, from: &Ge3DPoint, to: &Ge3DPoint) -> [Ge3DPoint; 2] {
         [*from, *to]
     }
-    fn march_set_unit(&mut self, which: u32, id: u32) {
-        self.calls.push(format!("unit {which} {id}"));
+    fn march_set_unit(&mut self, end: LineEnd, id: u32) {
+        self.calls.push(format!("unit {} {id}", end as u32));
     }
-    fn march_unit_id(&mut self, which: u32) -> i32 {
-        self.ids[which as usize]
+    fn march_unit_id(&mut self, end: LineEnd) -> i32 {
+        self.ids[end as usize]
     }
 }
 
 fn call(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host, x: &mut LogRaster) -> i32 {
-    // SAFETY: a live record, only referenced through the pointer during the call
-    unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) }
+    x.drawn(op.draws(), |l| effect3d(op, r, g, h, l))
 }
 
 #[test]
@@ -114,7 +116,6 @@ fn a_particle_starts_at_its_point_with_the_clock_and_duration() {
 
 #[test]
 fn a_particle_sets_up_its_radius_and_media() {
-    let _turn = RANDOM_TESTS.lock();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
     let mut h = Host::default();
     let g = EeGfxGraphicFacts { size: 2.5, int_param1: 1, param2: 0.5, ..Default::default() };
@@ -157,17 +158,16 @@ fn a_particle_loads_its_position_and_duration_after_its_state() {
     r.transformation.m[0][3] = 4.0;
     let mut h = Host::default();
     let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 3, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_PARTICLE_3D);
     l.transformation.m[0][3] = 4.0;
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!((l.particle.age, l.particle.draw_position.x, l.particle.duration), (12.0, 4.0, 750.0));
     assert_eq!(h.calls, vec!["media"]);
 }
 
 #[test]
 fn an_emitter_draws_nothing_and_moves_itself_without_a_unit() {
-    let _turn = RANDOM_TESTS.lock();
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_EMITTER);
     r.aged.location = Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 };
     let mut h = Host::default();
@@ -223,13 +223,13 @@ fn a_marching_line_saves_its_units_ids() {
     r.march.time = 5.0;
     let mut h = Host { ids: [-1, 9], ..Default::default() };
     let mut f = Mem::default();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!(f.items, vec![5.0f32.to_bits(), 0, 0, 1, 9]);
     let mut l = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_MARCHING_LINE);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, 1, 0, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 0, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 0);
     assert_eq!(l.march.time, 5.0);
     assert_eq!(h.calls, vec!["unit 1 9"]);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, 1, 0, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 3, &mut l, &mut f, SaveVersion::new(1, 0), &mut h), 3);
 }
 
 #[derive(Default)]

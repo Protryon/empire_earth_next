@@ -1,73 +1,185 @@
 //! Live unit-list traversal for the computer player.
+use super::CpHandle;
 use crate::cp::Selection;
-use crate::world::{PlayerView, UnitView, WorldRead};
+use crate::world::{PlayerView, UnitView};
+use crate::World;
 
 /// Resolve the head together with the first scan. Once a callback can run,
 /// resume with the prefetched successor, never from a re-read list head.
-pub(super) enum Scan<'t> {
-    Head(&'t WorldRead, u64),
-    Next(Option<UnitView<'t>>),
-    Tile(&'t WorldRead, &'t [u64]),
+pub(super) enum Scan {
+    Head(u64),
+    Next(Option<crate::ids::UnitId>),
 }
 
 /// A borrowed walk can be paired with a second list for an uninterrupted
 /// comparison. Only the cursor survives between callbacks.
-pub(super) struct Walk<'w, 's, 't> {
+pub(super) struct Walk<'w, 's> {
     world: &'w crate::World,
-    cursor: &'s mut Scan<'t>,
+    cursor: &'s mut Scan,
 }
 
-impl<'s, 't> Selection for &'s mut Scan<'t> {
-    type Matched<'w> = Walk<'w, 's, 't>;
+impl<'s> Selection for &'s mut Scan {
+    type Matched<'w> = Walk<'w, 's>;
 
     fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
         Some(Walk { world, cursor: self })
     }
 }
 
-impl<'t> Iterator for Walk<'_, '_, 't> {
-    type Item = UnitView<'t>;
+impl<'w> Iterator for Walk<'w, '_> {
+    type Item = UnitView<'w>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let unit = match *self.cursor {
-            Scan::Head(token, handle) => UnitView::of_handle_in(token, self.world, handle),
-            Scan::Next(next) => next,
-            Scan::Tile(token, ref mut handles) => {
-                while let Some((&handle, rest)) = handles.split_first() {
-                    *handles = rest;
-                    if let Some(unit) = UnitView::of_handle_in(token, self.world, handle) {
-                        return Some(unit);
-                    }
-                }
-                return None;
-            }
+            Scan::Head(handle) => UnitView::from_world_handle(self.world, handle),
+            Scan::Next(next) => UnitView::from_world_id(self.world, next?),
         };
-        *self.cursor = Scan::Next(unit.and_then(|unit| unit.next_in(self.world)));
+        *self.cursor = Scan::Next(unit.and_then(|unit| unit.next_in(self.world)?.unit_id()));
         unit
     }
 }
 
-impl<'t> Scan<'t> {
-    pub(super) fn new(token: &'t WorldRead, player: &PlayerView<'_>) -> Self {
-        Self::Head(token, player.player().objects.mFirstUnit.raw() as u64)
-    }
-
-    /// Visit tile occupants in prepend order, skipping missing handles.
-    pub(super) fn on_tile(token: &'t WorldRead, tile: crate::world::TileView<'t>) -> Self {
-        Self::Tile(token, tile.as_tile().units())
-    }
-
-    /// Advance along player links: read the successor before processing
-    /// the current unit. Skip nonmatches under the same borrow and release
-    /// the World before the caller can invoke a host callback.
-    pub(super) fn next_matching<R>(
-        &mut self,
-        mut select: impl FnMut(&crate::World, UnitView<'t>) -> Option<R>,
-    ) -> Option<R> {
-        if matches!(self, Self::Head(_, 0) | Self::Next(None)) {
+/// Walk the published player's list under an uninterrupted arena borrow.
+/// Both records stay tied to the World and cannot escape into a callback.
+pub(super) fn living<'w>(
+    world: &'w crate::World,
+    player: PlayerView<'w>,
+) -> impl Iterator<Item = (UnitView<'w>, UnitView<'w>)> + 'w {
+    player.units_in(world).filter_map(move |unit| {
+        if unit.hit_points() <= 0 {
             return None;
         }
-        self.read(|world, mut units| units.find_map(|unit| select(world, unit))).flatten()
+        Some((unit, unit.complex_unit_in(world)?))
+    })
+}
+
+/// Only a running standalone session can use installed seats directly.
+/// During game setup a staged player must wait for roster publication.
+#[derive(Clone, Copy)]
+pub(crate) enum Roster<'w> {
+    Published(crate::world::view::ArenaView<'w>),
+    Installed(&'w World),
+}
+
+impl<'w> Roster<'w> {
+    pub(crate) fn current(world: &'w World) -> Option<Self> {
+        if let Some(view) = crate::world::WorldView::from_world(world) {
+            return Some(Self::Published(view));
+        }
+        #[cfg(not(test))]
+        if world.ai_schedule.installed {
+            return Some(Self::Installed(world));
+        }
+        world.standalone_speed().map(|_| Self::Installed(world))
+    }
+
+    pub(super) fn num_players(self) -> u64 {
+        match self {
+            Self::Published(view) => view.num_players(),
+            Self::Installed(_) => crate::ids::PlayerId::MAX_SLOTS as u64,
+        }
+    }
+
+    pub(crate) fn player(self, slot: usize) -> Option<PlayerView<'w>> {
+        match self {
+            Self::Published(view) => view.player(slot),
+            Self::Installed(world) => PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot)?),
+        }
+    }
+
+    pub(super) fn computer(self, player: PlayerView<'_>) -> Option<CpHandle> {
+        match self {
+            Self::Published(_) => CpHandle::published(player),
+            Self::Installed(_) => CpHandle::for_player(player.player()),
+        }
+    }
+
+    pub(super) fn time(self) -> i32 {
+        match self {
+            Self::Published(view) => view.game_time() as i32,
+            Self::Installed(world) => world.saved_physics().mGameTime,
+        }
+    }
+}
+
+/// Memory and Lua targets resolve a player's current hash bucket. Saved
+/// IDs may refer to another generation of the unit while a map reloads.
+pub(super) fn roster_unit(world: &World, id: i32) -> Option<UnitView<'_>> {
+    Roster::current(world)?.unit(world, crate::ids::SavedUnitId::new(id as u32))
+}
+
+impl Roster<'_> {
+    pub(crate) fn unit<'w>(self, world: &'w World, id: crate::ids::SavedUnitId) -> Option<UnitView<'w>> {
+        let slot = id.player_slot();
+        if u64::from(slot) >= self.num_players() {
+            return None;
+        }
+        let player = self.player(usize::from(slot))?;
+        let bucket = player.player().buckets[id.raw() as usize & 0x7f];
+        let handle = crate::units::player_units::find_bucket_unit(world.units(), bucket, id.raw());
+        UnitView::from_world_handle(world, handle as u64)
+    }
+}
+
+#[test]
+fn remembered_tower_does_not_resolve_a_saved_unit_before_publication() {
+    let mut world = crate::World::new();
+    let saved = 0x0100_0007;
+    let (key, _) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    world.units_mut().get_mut(key).unwrap().rts.mUnitID = saved;
+    world.units_mut().register_saved_id(crate::ids::SavedUnitId::new(saved), key);
+    assert_eq!(UnitView::from_world_saved_id(&world, saved).unwrap().unit_id(), Some(key));
+    assert!(roster_unit(&world, saved as i32).is_none());
+    let mut player = Box::new(crate::world::Player::new());
+    let mut current = Box::new(crate::world::Unit::new(true));
+    current.rts.mUnitID = saved;
+    let (live, handle) = world.units_mut().insert(current, false);
+    player.buckets[7].first = handle as usize;
+    player.buckets[7].count = 1;
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
+    assert!(roster_unit(&world, saved as i32).is_none());
+    world.set_standalone_rate(1, 1.);
+    assert_eq!(roster_unit(&world, saved as i32).unwrap().unit_id(), Some(live));
+}
+
+/// Citizens can hunt by attacking an animal directly or gathering it.
+/// Only follow the live target in this World's current goal record.
+pub(super) fn citizen_target<'w>(world: &'w crate::World, citizen: &UnitView<'_>) -> Option<UnitView<'w>> {
+    use crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
+    use crate::units::gather::GOAL_GATHER;
+    let goal = world.goals().get(citizen.complex_fields().mActiveGoal?)?;
+    let target = match (goal.kind, &goal.state) {
+        (GOAL_GATHER, _) => crate::units::gather::resource_of_in(world, citizen.active_goal_id()),
+        (GOAL_ATTACK_UNIT, crate::world::GoalKind::AttackUnit(a)) => a.target,
+        _ => return None,
+    };
+    UnitView::from_world_handle(world, target)
+}
+
+#[test]
+fn citizen_hunting_uses_the_active_goal_in_the_supplied_world() {
+    use crate::combat::goal_dispatch::GOAL_ATTACK_UNIT;
+    use crate::world::{GoalKind, Unit};
+    let mut world = crate::World::new();
+    let (id, citizen) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    world.units_mut().get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    let (_, prey) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+    let goal = world.goals_mut().alloc(GOAL_ATTACK_UNIT, false, 0);
+    world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = Some(goal);
+    world.goals_mut().get_mut(goal).unwrap().state =
+        GoalKind::AttackUnit(crate::combat::goal_attack::EeCombatAttackGoal { target: prey, ..Default::default() });
+    let citizen = UnitView::from_world_handle(&world, citizen).unwrap();
+    assert_eq!(citizen_target(&world, &citizen).unwrap().handle(), prey);
+    assert!(citizen_target(&crate::World::new(), &citizen).is_none());
+}
+
+impl Scan {
+    pub(super) fn new(player: &PlayerView<'_>) -> Self {
+        Self::Head(player.player().objects.mFirstUnit.raw() as u64)
+    }
+
+    pub(super) fn exhausted(&self) -> bool {
+        matches!(self, Self::Head(0) | Self::Next(None))
     }
 }
 
@@ -81,45 +193,102 @@ fn scan_prefetches_one_successor_and_reads_later_links_after_the_host() {
     let (soldier, second) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     let (cargo, last) = units.insert(Box::new(crate::world::Unit::new(true)), false);
     units.get_mut(tree).unwrap().rts.mNext = Some(soldier);
-    crate::ai::ai_world_read(|token| {
-        let mut cursor = Scan::Head(token, start);
-        assert_eq!((&mut cursor).select_in(&world).unwrap().next().unwrap().handle(), start);
-        let units = world.units_mut();
-        units.get_mut(tree).unwrap().rts.mNext = None;
-        units.get_mut(soldier).unwrap().rts.mNext = Some(cargo);
-        let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.handle()).collect();
-        assert_eq!(visited, [second, last]);
-        assert!(matches!(cursor, Scan::Next(None)));
-    });
+    let mut cursor = Scan::Head(start);
+    assert_eq!((&mut cursor).select_in(&world).unwrap().next().unwrap().handle(), start);
+    let units = world.units_mut();
+    units.get_mut(tree).unwrap().rts.mNext = None;
+    units.get_mut(soldier).unwrap().rts.mNext = Some(cargo);
+    let visited: Vec<_> = (&mut cursor).select_in(&world).unwrap().map(|u| u.handle()).collect();
+    assert_eq!(visited, [second, last]);
+    assert!(matches!(cursor, Scan::Next(None)));
+}
+
+#[cfg(test)]
+struct ScanOwner(std::sync::Mutex<crate::World>);
+
+#[cfg(test)]
+impl crate::world::game_hooks::GameWorld for ScanOwner {
+    fn read(&self, _: &'static std::panic::Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+        f(&self.0.try_lock().expect("non-reentrant scan"));
+    }
+    fn write(&self, _: &'static std::panic::Location<'static>, _: &mut dyn FnMut(&mut crate::World)) {
+        panic!("unit scans only read the supplied world");
+    }
+}
+
+#[cfg(test)]
+fn scan_world() -> (ScanOwner, u64, u64) {
+    let mut world = crate::World::new();
+    let units = world.units_mut();
+    let (tree, first) = units.insert(Box::new(crate::world::Unit::new(false)), false);
+    let (soldier, second) = units.insert(Box::new(crate::world::Unit::new(true)), true);
+    units.get_mut(tree).unwrap().rts.mNext = Some(soldier);
+    (ScanOwner(std::sync::Mutex::new(world)), first, second)
 }
 
 #[test]
 fn tile_scan_skips_stale_entries_without_entering_the_player_chain() {
-    let f = crate::world::view_tests::fixture();
+    let (local, tree, soldier) = scan_world();
     let mut tile = crate::world::map::Tile::default();
-    tile.add_unit_raw(f.tree_addr as u64);
+    tile.add_unit_raw(tree);
     tile.add_unit_raw(0);
-    tile.add_unit_raw(f.soldier_addr as u64);
-    crate::ai::ai_world_read(|token| {
-        let mut scan = Scan::on_tile(token, crate::world::TileView::from_tile(&tile));
-        assert_eq!(scan.next_matching(|_, u| Some(u.handle())), Some(f.soldier_addr as u64));
-        assert_eq!(scan.next_matching(|_, u| Some(u.handle())), Some(f.tree_addr as u64));
-        assert!(scan.next_matching(|_, u| Some(u.handle())).is_none());
-    });
+    tile.add_unit_raw(soldier);
+    let world = local.0.lock().unwrap();
+    let handles: Vec<_> =
+        crate::world::TileView::from_tile(&tile).units_in(&world).flatten().map(|u| u.handle()).collect();
+    assert_eq!(handles, [soldier, tree]);
 }
 
 #[test]
 fn paired_scans_keep_separate_heads_and_stop_after_the_last_consumed_link() {
-    let f = crate::world::view_tests::fixture();
-    crate::ai::ai_world_read(|token| {
-        let player = PlayerView::of(token, f.player_addr as u64).unwrap();
-        let mut first = Scan::new(token, &player);
-        let mut second = Scan::new(token, &player);
-        let pair = (&mut first, &mut second).read(|_, (mut a, mut b)| {
+    let (local, tree, soldier) = scan_world();
+    let owner: &dyn crate::world::game_hooks::GameWorld = &local;
+    let mut player = crate::world::Player::new();
+    assert!(Scan::new(&PlayerView::from_player(&player)).exhausted());
+    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(tree as usize);
+    let view = PlayerView::from_player(&player);
+    let mut first = Scan::new(&view);
+    let mut second = Scan::new(&view);
+    let pair = owner.inspect(|world| {
+        (&mut first, &mut second).read_in(world, |_, (mut a, mut b)| {
             let _ = a.next();
             (a.next().map(|u| u.handle()), b.next().map(|u| u.handle()))
-        });
-        assert_eq!(pair, Some((Some(f.soldier_addr as u64), Some(f.tree_addr as u64))));
-        assert_eq!(second.next_matching(|_, u| Some(u.handle())), Some(f.soldier_addr as u64));
+        })
     });
+    assert_eq!(pair, Some((Some(soldier), Some(tree))));
+    assert!(first.exhausted());
+    assert!(!second.exhausted());
+    let remaining = owner.inspect(|world| (&mut second).select_in(world).unwrap().next().map(|u| u.handle()));
+    assert_eq!(remaining, Some(soldier));
+    assert!(second.exhausted());
+}
+
+#[test]
+fn living_walk_skips_dead_and_missing_complex_links_without_losing_the_next_unit() {
+    let mut world = crate::World::new();
+    let units = world.units_mut();
+    let (dead, head) = units.insert(Box::new(crate::world::Unit::new(true)), false);
+    let (missing, _) = units.insert(Box::new(crate::world::Unit::new(false)), false);
+    let (alive, handle) = units.insert(Box::new(crate::world::Unit::new(true)), false);
+    let (target, complex) = units.insert(Box::new(crate::world::Unit::new(true)), false);
+    for id in [dead, alive, target] {
+        units.get_mut(id).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    }
+    units.get_mut(missing).unwrap().rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_UNIT;
+    let u = units.get_mut(dead).unwrap();
+    u.rts.mNext = Some(missing);
+    u.unit.mHitPoints = 0;
+    u.unit.mComplexUnit = Some(dead);
+    let u = units.get_mut(missing).unwrap();
+    u.rts.mNext = Some(alive);
+    u.unit.mHitPoints = 100;
+    u.unit.mComplexUnit = None;
+    let u = units.get_mut(alive).unwrap();
+    u.unit.mHitPoints = 1;
+    u.unit.mComplexUnit = Some(target);
+    let mut player = crate::world::Player::new();
+    player.objects.mFirstUnit = crate::units::player_objects::UnitPtrHandle::from_raw(head as usize);
+    let pairs: Vec<_> =
+        living(&world, PlayerView::from_player(&player)).map(|(u, c)| (u.handle(), c.handle())).collect();
+    assert_eq!(pairs, [(handle, complex)]);
 }

@@ -1,0 +1,21 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -574,13 +574,16 @@
+         end
+     end
+     local near = math.min(13, limit)
+-    search(4, near, true)
+-    if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
++    if not memory.bm or not memory.bm.compact then
++        search(4, near, true)
++        if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
++    end
+     local detail = ""
+     if (plots or 0) < 4 then
+         -- On a cramped coast try the exact footprints without an extra
+         -- border. A miss lets start_building expand a small claim.
+         search(4, limit, false)
++        M.state(memory).compact = not plots and R.site_budget_spent() or nil
+         if plots and plots < 4 then
+             if claim < R.CLAIM_MAX then return nil end
+             local wait

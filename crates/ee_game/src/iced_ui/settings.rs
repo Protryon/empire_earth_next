@@ -1,19 +1,20 @@
 //! The game settings screen (form 5, `game_settings_screen`) in iced: the collage background, the framed silver
 //! panels (`EEGenericBack`), the three tabs (Video, Audio, Interface), and all original and port-added controls.
 //!
-//! State changes are synced to the settings model and dispatched through `screens::settings_form`
+//! State changes are synced to the settings model and dispatched through `menu::settings_form`
 //! (`SettingsHost`), so OK/Cancel/Reset Defaults and live audio/video changes behave identically to the toolkit form.
 
+use ee_base::util::strings;
 use ee_iced::{Element, FlatButton, PanelSkin, SkinnedCombo, SkinnedPanel, SkinnedSlider, SkinnedToggle, UiRenderer};
 use iced_core::{Color, Length, Size};
 use iced_widget::{container, Space, Stack};
 
 use super::theme::{self, ControlSkins, DESIGN};
-use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout};
+use super::toolkit_text::{Align, ControlFont, FontCache, TextLayout, ToggleBox};
 use super::ui_db::{ScreenFonts, UiDb};
-use crate::screens::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
-use crate::screens::settings_form::{SettingsHost, EE_SCREENS_GAME_NOT_KOREAN};
-use crate::screens::settings_model::SettingsAct;
+use crate::menu::settings::{graphics_quality, quality_preset, EeScreensGraphics, EE_SCREENS_QUALITY_CUSTOM};
+use crate::menu::settings_form::SettingsHost;
+use crate::menu::settings_model::SettingsAct;
 
 // Control indices on form 5 (dbuicontrols and the port's settings controls).
 const CTL_VIDEO_TAB: u32 = 1;
@@ -42,7 +43,7 @@ pub const CTL_SHADOWS: u32 = 86;
 pub const CTL_CLOUDS: u32 = 87;
 pub const CTL_AUTOSAVE_MINUTES: u32 = 91;
 pub const CTL_AUTOSAVE_COUNT: u32 = 94;
-pub const CTL_BATTLEFIELD_AMBIENTS: u32 = crate::screens::settings::BATTLEFIELD_AMBIENTS;
+pub const CTL_BATTLEFIELD_AMBIENTS: u32 = crate::menu::settings::BATTLEFIELD_AMBIENTS;
 pub const CTL_TEXTURE_RESOLUTION: u32 = 111;
 pub const CTL_WINDOW_MODE: u32 = 112;
 pub const CTL_UI_SCALE: u32 = 113;
@@ -65,7 +66,7 @@ pub enum Tab {
     Interface,
 }
 
-/// Which detail level radio is selected (2 = High, 1 = Medium, 0 = Low, matching `screens::settings`).
+/// Which detail level radio is selected (2 = High, 1 = Medium, 0 = Low, matching `menu::settings`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DetailLevel {
     High = 2,
@@ -141,6 +142,7 @@ pub enum Message {
     MuteInBackground(bool),
     OutputDevice(usize),
     // Interface tab
+    Language(usize),
     SideScroll(i32),
     GrabScroll(i32),
     ZoomOut(usize),
@@ -166,12 +168,12 @@ impl Action {
     /// Only queue operations supported by an existing control. In particular a fixture command
     /// must never create a new control through the model's setters.
     pub(super) fn from_fixture(
-        model: &crate::screens::settings_model::SettingsControls,
+        model: &crate::menu::settings_model::SettingsControls,
         control: u32,
         input: super::FixtureAct,
     ) -> Option<Self> {
         use super::FixtureAct;
-        use crate::screens::settings_model::{Kind, TRIGGER_BUTTON_UP};
+        use crate::menu::settings_model::{Kind, TRIGGER_BUTTON_UP};
         let row = model.controls.get(&control)?;
         let act = match (row.kind, input) {
             (Kind::Combo | Kind::List, FixtureAct::Pick(line)) if (line as usize) < row.lines.len() => {
@@ -382,12 +384,12 @@ pub struct Texts {
     pub initial: InitialState,
 }
 
-fn read_str(host: &mut impl SettingsHost, id: u32) -> String {
-    String::from_utf8_lossy(&host.string(id)).into_owned()
+fn read_str(host: &mut impl SettingsHost, id: u32, sim_world: &mut ee_sim::World) -> String {
+    String::from_utf8_lossy(&host.string(id, sim_world)).into_owned()
 }
 
-fn read_range(host: &mut impl SettingsHost, first: u32, last: u32) -> Vec<String> {
-    (first..=last).map(|id| read_str(host, id)).collect()
+fn read_range(host: &mut impl SettingsHost, first: u32, last: u32, sim_world: &mut ee_sim::World) -> Vec<String> {
+    (first..=last).map(|id| read_str(host, id, sim_world)).collect()
 }
 
 fn combo_sel(host: &mut impl SettingsHost, ctl: u32, max_len: usize) -> usize {
@@ -401,9 +403,10 @@ fn combo_sel(host: &mut impl SettingsHost, ctl: u32, max_len: usize) -> usize {
 
 impl Texts {
     /// Reads all localized strings and current control values from `host` (called on the UI thread when form 5 opens).
-    pub fn read(host: &mut impl SettingsHost, in_game: bool) -> Texts {
-        let mut output_devices = vec![read_str(host, 33148)];
-        output_devices.extend(host.output_devices().iter().map(|name| String::from_utf8_lossy(name).into_owned()));
+    pub fn read(host: &mut impl SettingsHost, in_game: bool, sim_world: &mut ee_sim::World) -> Texts {
+        let mut output_devices = vec![read_str(host, 33148, sim_world)];
+        output_devices
+            .extend(host.output_devices(sim_world).iter().map(|name| String::from_utf8_lossy(name).into_owned()));
 
         let model_detail = if host.radio(CTL_MODEL_RADIOS[2]) {
             DetailLevel::Low
@@ -427,19 +430,19 @@ impl Texts {
             MusicQuality::High
         };
 
-        let window_modes = read_range(host, 33110, 33111);
-        let ui_scales = read_range(host, 33112, 33119);
-        let render_resolutions = read_range(host, 33120, 33123);
-        let texture_resolutions = read_range(host, 33100, 33102);
-        let frame_rates = read_range(host, 33124, 33127);
-        let texture_filterings = read_range(host, 33128, 33130);
-        let brightnesses = read_range(host, 33131, 33137);
-        let qualities = read_range(host, 33160, 33165);
-        let zoom_outs = read_range(host, 33138, 33146);
+        let window_modes = read_range(host, 33110, 33111, sim_world);
+        let ui_scales = read_range(host, 33112, 33119, sim_world);
+        let render_resolutions = read_range(host, 33120, 33123, sim_world);
+        let texture_resolutions = read_range(host, 33100, 33102, sim_world);
+        let frame_rates = read_range(host, 33124, 33127, sim_world);
+        let texture_filterings = read_range(host, 33128, 33130, sim_world);
+        let brightnesses = read_range(host, 33131, 33137, sim_world);
+        let qualities = read_range(host, 33160, 33165, sim_world);
+        let zoom_outs = read_range(host, 33138, 33146, sim_world);
 
         let initial = InitialState {
             in_game,
-            show_blood_visible: host.call_with(EE_SCREENS_GAME_NOT_KOREAN, 0, 0) != 0,
+            show_blood_visible: host.show_blood_allowed(sim_world),
             window_mode: combo_sel(host, CTL_WINDOW_MODE, window_modes.len()),
             ui_scale: combo_sel(host, CTL_UI_SCALE, ui_scales.len()),
             render_resolution: combo_sel(host, CTL_RENDER_RESOLUTION, render_resolutions.len()),
@@ -481,23 +484,23 @@ impl Texts {
 
         Texts {
             tab: Tab::Video,
-            video_tab: read_str(host, 7006),
-            audio_tab: read_str(host, 7007),
-            interface_tab: read_str(host, 7008),
-            ok: read_str(host, 7021),
-            cancel: read_str(host, 7004),
-            restore_defaults: read_str(host, 30268),
-            video_title: read_str(host, 7010),
-            graphics_options_title: read_str(host, 7014),
-            show_blood: read_str(host, 7020),
-            model_detail: read_str(host, 7136),
-            effect_detail: read_str(host, 7137),
-            high: read_str(host, 7024),
-            medium: read_str(host, 7138),
-            low: read_str(host, 7025),
-            shadows: read_str(host, 7143),
-            clouds: read_str(host, 7144),
-            battlefield_ambients: read_str(host, 5852),
+            video_tab: read_str(host, 7006, sim_world),
+            audio_tab: read_str(host, 7007, sim_world),
+            interface_tab: read_str(host, 7008, sim_world),
+            ok: read_str(host, 7021, sim_world),
+            cancel: read_str(host, 7004, sim_world),
+            restore_defaults: read_str(host, 30268, sim_world),
+            video_title: read_str(host, 7010, sim_world),
+            graphics_options_title: read_str(host, 7014, sim_world),
+            show_blood: read_str(host, 7020, sim_world),
+            model_detail: read_str(host, 7136, sim_world),
+            effect_detail: read_str(host, 7137, sim_world),
+            high: read_str(host, 7024, sim_world),
+            medium: read_str(host, 7138, sim_world),
+            low: read_str(host, 7025, sim_world),
+            shadows: read_str(host, 7143, sim_world),
+            clouds: read_str(host, 7144, sim_world),
+            battlefield_ambients: read_str(host, 5852, sim_world),
             window_modes,
             ui_scales,
             render_resolutions,
@@ -506,69 +509,69 @@ impl Texts {
             texture_filterings,
             brightnesses,
             qualities,
-            audio_title: read_str(host, 7022),
-            music_volume: read_str(host, 7027),
-            music_quality: read_str(host, 7023),
-            off: read_str(host, 7026),
-            min: read_str(host, 7028),
-            max: read_str(host, 7029),
-            sound_fx_title: read_str(host, 7030),
-            sound_volume: read_str(host, 7031),
-            test_sound: read_str(host, 7073),
-            master_volume: read_str(host, 33147),
-            max_sounds: read_str(host, 7032),
-            best: read_str(host, 7016),
-            performance: read_str(host, 7017),
-            ambient_sounds: read_str(host, 7083),
-            mute_in_background: read_str(host, 33149),
+            audio_title: read_str(host, 7022, sim_world),
+            music_volume: read_str(host, 7027, sim_world),
+            music_quality: read_str(host, 7023, sim_world),
+            off: read_str(host, 7026, sim_world),
+            min: read_str(host, 7028, sim_world),
+            max: read_str(host, 7029, sim_world),
+            sound_fx_title: read_str(host, 7030, sim_world),
+            sound_volume: read_str(host, 7031, sim_world),
+            test_sound: read_str(host, 7073, sim_world),
+            master_volume: read_str(host, 33147, sim_world),
+            max_sounds: read_str(host, 7032, sim_world),
+            best: read_str(host, 7016, sim_world),
+            performance: read_str(host, 7017, sim_world),
+            ambient_sounds: read_str(host, 7083, sim_world),
+            mute_in_background: read_str(host, 33149, sim_world),
             output_devices,
-            interface_title: read_str(host, 7047),
-            side_scroll: read_str(host, 7051),
-            grab_scroll: read_str(host, 7072),
-            slow: read_str(host, 7052),
-            fast: read_str(host, 7053),
-            mouse_sensitivity: read_str(host, 7054),
-            mouse_orientation: read_str(host, 7048),
-            right_handed: read_str(host, 7049),
-            left_handed: read_str(host, 7050),
-            save_options_title: read_str(host, 7158),
-            autosave_freq: read_str(host, 7159),
-            autosaves_to_keep: read_str(host, 7160),
-            off_number: read_str(host, 30280),
+            interface_title: read_str(host, 7047, sim_world),
+            side_scroll: read_str(host, 7051, sim_world),
+            grab_scroll: read_str(host, 7072, sim_world),
+            slow: read_str(host, 7052, sim_world),
+            fast: read_str(host, 7053, sim_world),
+            mouse_sensitivity: read_str(host, 7054, sim_world),
+            mouse_orientation: read_str(host, 7048, sim_world),
+            right_handed: read_str(host, 7049, sim_world),
+            left_handed: read_str(host, 7050, sim_world),
+            save_options_title: read_str(host, 7158, sim_world),
+            autosave_freq: read_str(host, 7159, sim_world),
+            autosaves_to_keep: read_str(host, 7160, sim_world),
+            off_number: read_str(host, 30280, sim_world),
             zoom_outs,
-            help_video_tab: read_str(host, 8517),
-            help_audio_tab: read_str(host, 8518),
-            help_interface_tab: read_str(host, 8519),
-            help_window_mode: read_str(host, 33150),
-            help_ui_scale: read_str(host, 33151),
-            help_render_res: read_str(host, 33152),
-            help_texture_res: read_str(host, 33103),
-            help_frame_rate: read_str(host, 33153),
-            help_filtering: read_str(host, 33154),
-            help_brightness: read_str(host, 33155),
-            help_show_blood: read_str(host, 8525),
-            help_quality: read_str(host, 33166),
-            help_model_detail: read_str(host, 8589),
-            help_effect_detail: read_str(host, 8590),
-            help_shadows: read_str(host, 8595),
-            help_clouds: read_str(host, 8596),
-            help_ambients: read_str(host, 5853),
-            help_music_vol: read_str(host, 8526),
-            help_music_qual: read_str(host, 8528),
-            help_sound_vol: read_str(host, 8527),
-            help_test_sound: read_str(host, 8535),
-            help_master_vol: read_str(host, 33157),
-            help_max_sounds: read_str(host, 8529),
-            help_ambient_sounds: read_str(host, 8598),
-            help_mute_bg: read_str(host, 33159),
-            help_output_device: read_str(host, 33158),
-            help_side_scroll: read_str(host, 8530),
-            help_grab_scroll: read_str(host, 8533),
-            help_zoom_out: read_str(host, 33156),
-            help_mouse_sens: read_str(host, 8531),
-            help_mouse_orient: read_str(host, 8532),
-            help_autosave_freq: read_str(host, 8554),
-            help_autosave_keep: read_str(host, 8555),
+            help_video_tab: read_str(host, 8517, sim_world),
+            help_audio_tab: read_str(host, 8518, sim_world),
+            help_interface_tab: read_str(host, 8519, sim_world),
+            help_window_mode: read_str(host, 33150, sim_world),
+            help_ui_scale: read_str(host, 33151, sim_world),
+            help_render_res: read_str(host, 33152, sim_world),
+            help_texture_res: read_str(host, 33103, sim_world),
+            help_frame_rate: read_str(host, 33153, sim_world),
+            help_filtering: read_str(host, 33154, sim_world),
+            help_brightness: read_str(host, 33155, sim_world),
+            help_show_blood: read_str(host, 8525, sim_world),
+            help_quality: read_str(host, 33166, sim_world),
+            help_model_detail: read_str(host, 8589, sim_world),
+            help_effect_detail: read_str(host, 8590, sim_world),
+            help_shadows: read_str(host, 8595, sim_world),
+            help_clouds: read_str(host, 8596, sim_world),
+            help_ambients: read_str(host, 5853, sim_world),
+            help_music_vol: read_str(host, 8526, sim_world),
+            help_music_qual: read_str(host, 8528, sim_world),
+            help_sound_vol: read_str(host, 8527, sim_world),
+            help_test_sound: read_str(host, 8535, sim_world),
+            help_master_vol: read_str(host, 33157, sim_world),
+            help_max_sounds: read_str(host, 8529, sim_world),
+            help_ambient_sounds: read_str(host, 8598, sim_world),
+            help_mute_bg: read_str(host, 33159, sim_world),
+            help_output_device: read_str(host, 33158, sim_world),
+            help_side_scroll: read_str(host, 8530, sim_world),
+            help_grab_scroll: read_str(host, 8533, sim_world),
+            help_zoom_out: read_str(host, 33156, sim_world),
+            help_mouse_sens: read_str(host, 8531, sim_world),
+            help_mouse_orient: read_str(host, 8532, sim_world),
+            help_autosave_freq: read_str(host, 8554, sim_world),
+            help_autosave_keep: read_str(host, 8555, sim_world),
             initial,
         }
     }
@@ -577,9 +580,9 @@ impl Texts {
 /// The dialog covers Settings without removing it from the stack. Its Yes callback changes the
 /// model on the UI thread, so the graphics thread needs a new snapshot even though the form stayed open.
 #[cfg(not(test))]
-pub(crate) fn defaults_restored(host: &mut impl SettingsHost, in_game: bool) {
+pub(crate) fn defaults_restored(host: &mut impl SettingsHost, in_game: bool, sim_world: &mut ee_sim::World) {
     // Reading the host takes the mailbox lock for individual controls. Publish only after the read.
-    let texts = Texts::read(host, in_game);
+    let texts = Texts::read(host, in_game, sim_world);
     super::mailbox(|m| queue_restored(m, texts));
 }
 
@@ -633,18 +636,21 @@ pub struct SettingsScreen {
     texts: Texts,
     tab: Tab,
     state: InitialState,
+    language: usize,
+    saved_language: usize,
+    save_failed: bool,
     help: Option<String>,
     /// The toolkit's fonts for the labels (`toolkit_text`).
     fonts: FontCache,
 }
 
-// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `screens::ui_manager::PORT_CONTROLS`),
+// Design rectangles at 1024 x 768 (`dbuiback.csv`, `dbuicontrols.csv`, `ui_runtime::ui_manager::PORT_CONTROLS`),
 // converted with inclusive `ee_base::plat_ui::layout::Layout::calculate` (`0..=1023`, `0..=767`, exclusive right/bottom = +1).
 /// The form (`dbuiforms`).
 pub const FORM_SETTINGS: u32 = 5;
 
 /// The form's controls that draw text (`dbuicontrols` form 5 by `mFormIndex`; 111..=123 are the port's, added past
-/// the database as copies of a template control: `screens::ui_manager`).
+/// the database as copies of a template control: `ui_runtime::ui_manager`).
 const TEXT_CONTROLS: [u32; 69] = [
     0, 1, 2, 3, 11, 13, 18, 19, 23, 24, 26, 27, 28, 29, 31, 32, 33, 34, 36, 37, 38, 40, 41, 42, 43, 47, 48, 50, 51, 52,
     53, 54, 55, 57, 58, 60, 61, 63, 64, 65, 66, 74, 75, 76, 77, 78, 79, 80, 81, 86, 87, 89, 90, 92, 93, 95, 110, 111,
@@ -654,10 +660,10 @@ const TEXT_CONTROLS: [u32; 69] = [
 /// The fonts of the form's text controls, from their `dbuicontrols` records (a port control's from its template's).
 fn fonts(db: &UiDb) -> Result<ScreenFonts, String> {
     let (own, added): (Vec<u32>, Vec<u32>) =
-        TEXT_CONTROLS.iter().partition(|&&c| crate::screens::ui_manager::settings_control_template(c).is_none());
+        TEXT_CONTROLS.iter().partition(|&&c| crate::ui_runtime::ui_manager::settings_control_template(c).is_none());
     let mut fonts = db.screen_fonts(&[(FORM_SETTINGS, &own)])?;
     for index in added {
-        let template = crate::screens::ui_manager::settings_control_template(index).expect("an added control");
+        let template = crate::ui_runtime::ui_manager::settings_control_template(index).expect("an added control");
         fonts.insert(FORM_SETTINGS, index, db.row_font(template)?);
     }
     Ok(fonts)
@@ -689,10 +695,24 @@ impl SettingsScreen {
 
     pub fn new(assets: Assets, texts: Texts) -> SettingsScreen {
         let state = texts.initial.clone();
-        SettingsScreen { assets, tab: texts.tab, texts, state, help: None, fonts: FontCache::default() }
+        let language = strings::preferred_language();
+        SettingsScreen {
+            language,
+            saved_language: language,
+            save_failed: false,
+            assets,
+            tab: texts.tab,
+            texts,
+            state,
+            help: None,
+            fonts: FontCache::default(),
+        }
     }
 
     pub fn set_texts(&mut self, texts: Texts) {
+        self.language = strings::preferred_language();
+        self.saved_language = self.language;
+        self.save_failed = false;
         self.state = texts.initial.clone();
         self.tab = texts.tab;
         self.texts = texts;
@@ -737,8 +757,27 @@ impl SettingsScreen {
                 };
                 Action::new(control, Click)
             }
-            Message::Ok => Action::new(CTL_OK, Click),
-            Message::Cancel => Action::new(CTL_CANCEL, Click),
+            Message::Language(index) => {
+                if index < strings::languages().len() {
+                    self.language = index;
+                    self.save_failed = false;
+                }
+                return None;
+            }
+            Message::Ok => {
+                if self.language != self.saved_language && !strings::save_language(self.language) {
+                    self.save_failed = true;
+                    self.tab = Tab::Interface;
+                    return None;
+                }
+                self.saved_language = self.language;
+                Action::new(CTL_OK, Click)
+            }
+            Message::Cancel => {
+                self.language = self.saved_language;
+                self.save_failed = false;
+                Action::new(CTL_CANCEL, Click)
+            }
             Message::RestoreDefaults => Action::new(CTL_RESTORE_DEFAULTS, Click),
             Message::Hover(h) => {
                 self.help = h.filter(|s| !s.is_empty());
@@ -974,7 +1013,7 @@ impl SettingsScreen {
                     px(RECT_VIDEO_TAB),
                     self.font(1),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Video))
@@ -989,7 +1028,7 @@ impl SettingsScreen {
                     px(RECT_AUDIO_TAB),
                     self.font(2),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Audio))
@@ -1004,7 +1043,7 @@ impl SettingsScreen {
                     px(RECT_INTERFACE_TAB),
                     self.font(3),
                     0.0,
-                    true,
+                    ToggleBox::Scaled,
                     Color::WHITE,
                 ))
                 .on_press(Message::SelectTab(Tab::Interface))
@@ -1069,6 +1108,8 @@ impl SettingsScreen {
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
         let tk = self.text_layout(size);
+        // the check boxes and radio buttons draw their 20 px column at the window's height scale
+        let sy = size.height / DESIGN.height;
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
         let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
             match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
@@ -1237,7 +1278,7 @@ impl SettingsScreen {
                         px([590.0, 341.0, 800.0, 361.0]),
                         self.font(13),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::ShowBlood(!self.state.show_blood))
@@ -1283,7 +1324,7 @@ impl SettingsScreen {
                         px([320.0, y0, 500.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::ModelDetail(lvl))
@@ -1310,7 +1351,7 @@ impl SettingsScreen {
                         px([590.0, y0, 780.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::EffectDetail(lvl))
@@ -1328,7 +1369,7 @@ impl SettingsScreen {
                     px([590.0, 590.0, 780.0, 610.0]),
                     self.font(86),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::Shadows(!self.state.shadows))
@@ -1343,7 +1384,7 @@ impl SettingsScreen {
                     px([590.0, 620.0, 780.0, 640.0]),
                     self.font(87),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::Clouds(!self.state.clouds))
@@ -1363,7 +1404,7 @@ impl SettingsScreen {
                 px([590.0, 650.0, 780.0, 670.0]),
                 self.font(110),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::BattlefieldAmbients(!self.state.battlefield_ambients))
@@ -1447,7 +1488,7 @@ impl SettingsScreen {
                         px([552.0, y0, 772.0, y1]),
                         self.font(control),
                         0.0,
-                        false,
+                        ToggleBox::column(sy),
                         Color::WHITE,
                     ))
                     .on_press(Message::MusicQuality(q))
@@ -1559,7 +1600,7 @@ impl SettingsScreen {
                 px([552.0, 383.0, 772.0, 403.0]),
                 self.font(66),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::AmbientSounds(!self.state.ambient_sounds))
@@ -1579,7 +1620,7 @@ impl SettingsScreen {
                 px([552.0, 410.0, 772.0, 430.0]),
                 self.font(122),
                 0.0,
-                false,
+                ToggleBox::column(sy),
                 Color::WHITE,
             ))
             .on_press(Message::MuteInBackground(!self.state.mute_in_background))
@@ -1621,6 +1662,8 @@ impl SettingsScreen {
             theme::place(el, r.x, r.y, Length::Fixed(r.width), Length::Fixed(r.height))
         };
         let tk = self.text_layout(size);
+        // the check boxes and radio buttons draw their 20 px column at the window's height scale
+        let sy = size.height / DESIGN.height;
         let px = |r: [f32; 4]| theme::scale_rect(r, size);
         let tk_label = |s: &str, control: u32, align: Align, r: [f32; 4]| -> Element<'a, Message, R> {
             match tk.label(s, px(r), self.font(control), 0.0, align, false, Color::WHITE) {
@@ -1757,7 +1800,7 @@ impl SettingsScreen {
                     px([552.0, 210.0, 772.0, 230.0]),
                     self.font(53),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::RightHanded(true))
@@ -1772,7 +1815,7 @@ impl SettingsScreen {
                     px([552.0, 240.0, 772.0, 260.0]),
                     self.font(54),
                     0.0,
-                    false,
+                    ToggleBox::column(sy),
                     Color::WHITE,
                 ))
                 .on_press(Message::RightHanded(false))
@@ -1829,6 +1872,39 @@ impl SettingsScreen {
             num_box(self.state.autosave_count.to_string(), 95, [625.0, 420.0, 675.0, 440.0]),
             [625.0, 420.0, 675.0, 440.0],
         ));
+
+        // Only the active CJK region's fonts are loaded. Use the Latin name for other regions.
+        let active = strings::active_language();
+        let names: Vec<_> = strings::languages()
+            .iter()
+            .enumerate()
+            .map(|(i, lang)| {
+                if i != active {
+                    if let Some(name) = &lang.english_name {
+                        return name.clone();
+                    }
+                }
+                lang.name.clone()
+            })
+            .collect();
+        let title = [253.0, 465.0, 772.0, 491.0];
+        layers.push(place(
+            tk_label(strings::resource_string(33181).unwrap_or_default(), 90, Align::Center, title),
+            title,
+        ));
+        let rect = [382.0, 494.0, 642.0, 517.0];
+        let label = tk.combo(&names[self.language], px(rect), self.font(118), 2.0, Color::WHITE);
+        layers.push(place(
+            SkinnedCombo::new(combo_skin.clone(), "language", names, self.language, Message::Language)
+                .placed_label(label)
+                .into(),
+            rect,
+        ));
+        if self.save_failed || self.language != active {
+            let note = [173.0, 526.0, 851.0, 556.0];
+            let text = strings::resource_string(if self.save_failed { 33183 } else { 33182 }).unwrap_or_default();
+            layers.push(place(tk_label(text, 90, Align::Center, note), note));
+        }
     }
 }
 

@@ -5,6 +5,141 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere
 #![allow(clippy::unnecessary_cast, clippy::useless_conversion)]
 
+use super::place_host::{distance_squared, Layout, Rect, SiteShore, Tile};
+use crate::astar::cm::{EeAStarCmRecord, EeAStarCmTable};
+use crate::astar::cm_query::PathRegion;
+use crate::astar::continent_grid::TilePoint;
+use crate::astar::{cm_queries, objects};
+
+/// Keep both continent queries and the connectivity record in their
+/// original order. Missing site origins skip the second continent query.
+pub(super) fn citizen_connected(
+    world: &crate::World,
+    cm: &EeAStarCmRecord,
+    player: u64,
+    from: Tile,
+    target: super::place_host::CitizenTarget,
+) -> bool {
+    use super::place_host::CitizenTarget;
+    let start = cm.continent_at_in(world, TilePoint { x: from[0], y: from[1] });
+    let end = match target {
+        CitizenTarget::Site { tile: [x, y], land_mass } if start == 0 => {
+            return cm.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass) == land_mass
+        }
+        CitizenTarget::Site { tile: [x, y], .. } | CitizenTarget::Tile([x, y]) => TilePoint { x, y },
+        CitizenTarget::Unit(unit) => {
+            let (_, x, y) = cm_queries::unit_facts_in(world, unit);
+            TilePoint { x, y }
+        }
+    };
+    let to = cm.continent_at_in(world, end);
+    let flags = crate::units::player_body::citizen_passability_in(world, player);
+    cm_queries::are_connected(world, start, to, flags)
+}
+
+/// Read the largest water or space body, its adjacency flags and the
+/// neighbouring shore in one pass. The caller appends to its existing sites.
+pub(super) fn site_shore_in(world: &crate::World, cm: &EeAStarCmRecord, [x, y]: Tile, kind: i32) -> SiteShore {
+    let kind_id = cm.largest_continent_in(world, kind) as u16;
+    let coast = cm.table_at(EeAStarCmTable::Continents, usize::from(kind_id));
+    let land = cm.continent_at_in(world, TilePoint { x, y });
+    if land == 0 {
+        return SiteShore::MissingTown;
+    }
+    let id = objects::inspect_continent_in(world, land, |c| c.id).unwrap_or(0);
+    if !cm.adjacent(usize::from(kind_id), usize::from(id)) {
+        return SiteShore::Disconnected;
+    }
+    let mut tiles = Vec::new();
+    append_shore(&mut tiles, Terrain::from_world(world).shore_tiles(coast), id, |[x, y], neighbor| {
+        cm_queries::is_next_to_area(world, cm, x, y, neighbor)
+    });
+    SiteShore::Adjacent(tiles)
+}
+
+fn hull_center(world: &crate::World, area: u64) -> Tile {
+    let center = objects::inspect_area_in(world, area, |a, _| a.hull_center).unwrap_or_default();
+    [center.x, center.y]
+}
+
+/// Rank by the continent's hull, retaining each town's own centre for the
+/// later shore search. Towns can share a continent.
+pub(super) fn town_continents_in(
+    world: &crate::World,
+    cm: Option<&EeAStarCmRecord>,
+    player: &crate::world::Player,
+    from: Tile,
+) -> Vec<(u64, Tile)> {
+    let towns: Vec<_> = towns_in(world, player)
+        .into_iter()
+        .flatten()
+        .filter(|(id, _)| *id != 0)
+        .map(|(id, center)| (cm.map_or(0, |r| r.continent_of_id(id)), center))
+        .collect();
+    let keys: Vec<_> = towns.iter().map(|&(c, _)| distance_squared(from, hull_center(world, c))).collect();
+    sort_order(&keys).into_iter().map(|i| towns[i as usize]).collect()
+}
+
+/// Sort all choke points before filtering by proximity. Removing distant
+/// candidates first would alter the original sort's tie order.
+pub(super) fn tower_chokes_in(
+    world: &crate::World,
+    cm: &EeAStarCmRecord,
+    player: &crate::world::Player,
+    town: Tile,
+) -> Vec<u64> {
+    let at = cm.continent_at_in(world, TilePoint { x: town[0], y: town[1] });
+    let id = objects::inspect_continent_in(world, at, |c| c.id).unwrap_or(0);
+    let mut handles = Vec::new();
+    cm_queries::choke_points(world, cm, id, true, &mut handles);
+    if handles.is_empty() {
+        return handles;
+    }
+    let centers: Vec<_> = handles.iter().map(|&h| hull_center(world, h)).collect();
+    let keys: Vec<_> = centers.iter().map(|&center| distance_squared(town, center)).collect();
+    let towns = towns_in(world, player);
+    sort_order(&keys)
+        .into_iter()
+        .map(|i| i as usize)
+        .filter(|&i| towns.iter().any(|t| distance_squared(t.map_or([0, 0], |(_, center)| center), centers[i]) < 50))
+        .map(|i| handles[i])
+        .collect()
+}
+
+fn footprint(world: &crate::World, handle: u64) -> ([i32; 2], u32, i32) {
+    let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
+    let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
+    ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
+}
+
+/// A placement check for an earlier choke can re-enter gameplay. Resolve
+/// the next bounds, attack range, occupants and tiles together afterwards.
+/// The original rectangle walk appends to the list across choke points.
+pub(super) fn open_choke_tiles_in(
+    world: &crate::World,
+    player: &crate::world::Player,
+    choke: u64,
+    class: i32,
+    units: &mut Vec<u64>,
+) -> Vec<Tile> {
+    let b = objects::inspect_area_in(world, choke, |a, _| a.hull_bounds).unwrap_or_default();
+    let mut area = Rect { left: b.left, top: b.top, right: b.right, bottom: b.bottom };
+    let range =
+        player.objects.upgrades.get(class as usize).and_then(|&id| world.upgrade(id)).map_or(0.0, |u| u.fields.mRange);
+    area.grow(ee_base::random::float_to_long(range * 2.0), true);
+    if let Some(regions) = crate::units::rec::MapSource::Order.select(world).and_then(|map| map.unit_regions_ref()) {
+        let bounds = (area.left, area.top, area.right, area.bottom);
+        crate::units::uu_reads::units_in_rectangle(regions, bounds, |handle| footprint(world, handle), |_| true, units);
+    }
+    if units.iter().any(|&handle| {
+        crate::world::UnitView::from_world_handle(world, handle)
+            .is_some_and(|u| u.hit_points() > 0 && u.class_in(world).map_or(0, |c| c.unit_type() as i32) == class)
+    }) {
+        return Vec::new();
+    }
+    crate::astar::cm_io::area_tile_points_in(world, choke).into_iter().map(|p| [p.x, p.y]).collect()
+}
+
 /// `kAreaEffectMoraleFromBuildings` (ee/EEAreaEffectKindIDs.h)
 #[cfg(not(test))]
 const AREA_EFFECT_MORALE_FROM_BUILDINGS: i64 = 5;
@@ -69,11 +204,16 @@ pub(super) fn owned_placements_in(
         .map(|u| {
             let class = u.class_in(w);
             let (x, y) = u.tile_xy();
+            let complex = u.complex_unit_in(w);
             super::place_host::OwnedPlacement {
                 unit_type: class.map_or(0, |c| c.unit_type() as i32),
                 tile: [x as i32, y as i32],
                 hit_points: u.hit_points() as i32,
-                complex: u.complex_unit_in(w).is_some(),
+                complex: complex.map_or(0, |unit| unit.handle()),
+                foundation: complex.filter(|c| c.hit_points() == 1 && !c.is_built()).map(|c| {
+                    let (x, y) = c.tile_xy();
+                    [x as i32, y as i32]
+                }),
                 land_building: class.is_some_and(|c| c.unit_class().fields.mIsLandBuildingClass),
                 wall: class.is_some_and(|c| c.unit_class().fields.mIsWall),
             }
@@ -132,20 +272,15 @@ pub(super) fn houses_in_rect(
     units: &mut Vec<u64>,
 ) {
     let Some(regions) = world.map().and_then(|m| m.unit_regions_ref()) else { return };
-    let footprint = |handle| {
-        let Some(u) = world.units().get_by_handle(handle) else { return Default::default() };
-        let size = u.unit.mUnitClass.and_then(|class| world.class(class)).map_or(0, |c| c.fields.mTileSize);
-        ([u.rts.mTileX, u.rts.mTileY], u.rts.mUnitID, size)
-    };
     let keep = |handle| {
         crate::world::UnitView::from_world_handle(world, handle).is_some_and(|u| {
             u.player_in(world).map_or(0, |p| p.handle()) == player
-                && u.class_in(world).is_some_and(|c| c.unit_type() == 0x25)
+                && u.class_in(world).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::B_HOUSE)
                 && (include_built || !u.is_built())
                 && u.hit_points() > 0
         })
     };
-    crate::units::uu_reads::units_in_rectangle(regions, rect, footprint, keep, units);
+    crate::units::uu_reads::units_in_rectangle(regions, rect, |h| footprint(world, h), keep, units);
 }
 
 /// The class table exists even during setup, before the map has been installed.
@@ -156,6 +291,23 @@ impl super::Selection for Grid {
 
     fn select_in(self, world: &crate::World) -> Option<Terrain<'_>> {
         Some(Terrain::from_world(world))
+    }
+}
+
+/// These facts are stable until the next callback. Sample them together,
+/// including when the player is staged and has no placement object yet.
+pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> Layout {
+    let grid = Terrain::from_world(world);
+    let cp = player.computer().expect("computer player");
+    Layout {
+        has_gaia: world.player(crate::ids::PlayerId::new(0).unwrap()).is_some(),
+        era: world
+            .tech()
+            .era(player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch)),
+        drop_off_distance: cp.fields.mDropOffDistance as i32,
+        tower_spacing: cp.fields.mTowerSpacing,
+        center: cp.objects.placement.as_ref().map(|p| p.town),
+        map_flags: grid.map.map(|m| m.fields.mMapCharacteristics),
     }
 }
 
@@ -181,6 +333,44 @@ pub(crate) struct Terrain<'w> {
 impl<'w> Terrain<'w> {
     pub fn from_world(world: &'w crate::World) -> Self {
         Self { world, classes: world.unit_classes(), map: world.map() }
+    }
+
+    pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
+        let terrain = tile_in(self.map?, tile)?.terrain_type();
+        (terrain >= 0).then_some(terrain)
+    }
+
+    pub(super) fn shore_tiles(self, continent: u64) -> Vec<Tile> {
+        objects::inspect_continent_in(self.world, continent, |c| {
+            c.lists().map_or(&[][..], |l| l.shore()).iter().map(|p| [p.x, p.y]).collect()
+        })
+        .unwrap_or_default()
+    }
+
+    /// Published slots may differ from the installed arena during a load.
+    /// Use the same roster and map for the entire adjacency request.
+    pub(super) fn adjacent_footprints(self, ids: &[i32]) -> Vec<(Tile, i32)> {
+        let Some(roster) = crate::ai::MatchRoster::current(self.world) else { return Vec::new() };
+        ids.iter()
+            .filter_map(|&id| {
+                let u = roster.unit(self.world, crate::ids::SavedUnitId::new(id as u32))?;
+                if !u.valid() || u.tile_in(self.world).is_none() {
+                    return None;
+                }
+                let (x, y) = u.tile_xy();
+                let size = u.class_in(self.world).map_or(0, |c| c.unit_class().fields.mTileSize);
+                Some(([x as i32, y as i32], size))
+            })
+            .collect()
+    }
+
+    /// Preserve the ring order of PathAreaAt captures even for repeated tiles.
+    pub(super) fn path_region(self, tiles: &[Tile]) -> u16 {
+        let Some(cm) = crate::astar::world_view::search_terrain(self.world) else { return 0 };
+        super::events::dominant_region(tiles.iter().map(|&[x, y]| {
+            let area = cm.area_at_in(self.world, cm_queries::CmArea::PathArea, TilePoint { x, y });
+            objects::inspect_path_area_in(self.world, area, |a| a.id).unwrap_or(0)
+        }))
     }
 
     /// Herd targets retain the original reverse region order and duplicate
@@ -218,51 +408,163 @@ mod game {
     use super::*;
 
     impl<'w> Terrain<'w> {
-        pub fn terrain(&self, tile: [i32; 2]) -> Option<i32> {
-            let terrain = tile_in(self.map?, tile)?.terrain_type();
-            (terrain >= 0).then_some(terrain)
-        }
-
         pub fn walkable(self, index: i32) -> impl Fn([i32; 2]) -> bool + 'w {
             let class = super::SiteClass(index).select_in(self.world);
             move |tile| class.zip(self.terrain(tile)).is_some_and(|(c, t)| c.fields.mTerrainTypes[t as usize])
         }
-
-        pub fn houses(
-            &self,
-            bounds: crate::units::uu_reads::TileRect,
-            player: u64,
-            include_built: bool,
-            units: &mut Vec<u64>,
-        ) {
-            houses_in_rect(self.world, bounds, player, include_built, units)
-        }
     }
 
-    /// Read the ordered list while the unit is live. Recounting can call
-    /// back into the simulation, so return just the matching typed handle.
+    /// Resolve the ordered list before mutating the effect during the recount.
     pub(crate) fn morale_effect(
-        unit: u64,
-        records: &crate::tech::area_records::AreaRecords,
+        unit: crate::world::UnitView<'_>,
+        records: &crate::tech::area_records::AreaEffects,
     ) -> Option<crate::ids::AreaEffectHandle> {
-        crate::cp::read_unit(unit, |_, u| {
-            if !u.is_complex() {
-                return None;
-            }
-            u.complex_fields()
-                .mAreaEffects
-                .items()
-                .iter()
-                .copied()
-                .find(|e| records.fields(e.raw()).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
-        })
-        .flatten()
+        if !unit.is_complex() {
+            return None;
+        }
+        unit.complex_fields()
+            .mAreaEffects
+            .items()
+            .iter()
+            .copied()
+            .find(|&e| records.fields(e).mKind as i64 == AREA_EFFECT_MORALE_FROM_BUILDINGS)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn incomplete_placement_world_has_no_roster_or_path_regions() {
+        let world = crate::World::new();
+        let grid = Terrain::from_world(&world);
+        assert_eq!(grid.path_region(&[[0, 1], [3, 2]]), 0);
+        assert!(grid.adjacent_footprints(&[2, 3, 2]).is_empty());
+    }
+
+    #[test]
+    fn only_sites_fall_back_to_land_mass_for_an_absent_start_continent() {
+        use crate::cp::place_host::CitizenTarget;
+        let w = crate::World::new();
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 1;
+        cm.height = 1;
+        cm.continent_ids = Some(Box::new([1]));
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 11];
+        let tile = [0, 0];
+        let missing = [-1, 0];
+        assert!(citizen_connected(&w, &cm, 0, missing, CitizenTarget::Site { tile, land_mass: 0 }));
+        assert!(!citizen_connected(&w, &cm, 0, missing, CitizenTarget::Site { tile, land_mass: 1 }));
+        assert!(!citizen_connected(&w, &cm, 0, missing, CitizenTarget::Tile(tile)));
+        assert!(citizen_connected(&w, &cm, 0, tile, CitizenTarget::Tile(tile)));
+    }
+
+    #[test]
+    fn shore_distinguishes_missing_towns_disconnected_and_adjacent_coasts() {
+        let mut w = crate::World::new();
+        let mut cm = EeAStarCmRecord::new();
+        cm.width = 2;
+        cm.height = 2;
+        cm.continent_ids = Some(Box::new([1, 1, 2, 2]));
+        cm.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, 11, 22];
+        let mut land = Box::<objects::EeAStarContinentObj>::default();
+        land.rec.id = 1;
+        land.rec.category = 1;
+        w.areas_mut().insert_continent_for_test(11, land);
+        let mut sea = Box::<objects::EeAStarContinentObj>::default();
+        sea.rec.id = 2;
+        sea.rec.category = 2;
+        for y in 0..2 {
+            sea.rec.lists_mut().add_shore_tile(crate::astar::hull::EeHullPoint { x: 1, y });
+        }
+        w.areas_mut().insert_continent_for_test(22, sea);
+        assert_eq!(site_shore_in(&w, &cm, [-1, 0], 2), SiteShore::MissingTown);
+        assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Disconnected);
+        cm.flags_width = 3;
+        let mut flags = Box::new([false; 9]);
+        flags[7] = true;
+        cm.tile_flags = Some(flags);
+        assert_eq!(site_shore_in(&w, &cm, [0, 0], 2), SiteShore::Adjacent(vec![[1, 1], [1, 0]]));
+    }
+
+    #[test]
+    fn chokes_are_ranked_by_center_but_tiles_are_read_after_build_callbacks() {
+        use crate::units::player_lists::PlayerList;
+        let mut w = crate::World::new();
+        let mut cm = EeAStarCmRecord::new();
+        cm.tables_mut().tables[EeAStarCmTable::ChokePoints as usize] = vec![0, 11, 22, 33];
+        let mut player = Box::new(crate::world::Player::new_computer());
+        let owner_handle = w.name_player(&mut player);
+        let town = w.towns_mut().alloc_town(owner_handle).1;
+        let row = w.towns_mut().get_mut(town).unwrap();
+        row.town.mContinent = 1;
+        row.area.area.hull_center.x = 2;
+        player.lists = Some(Box::default());
+        player.lists.as_mut().unwrap()[PlayerList::Towns].push(town);
+        assert_eq!(town_continents_in(&w, Some(&cm), &player, [0, 0]), [(0, [2, 0])]);
+        for (handle, x) in [(11, 1), (22, 20), (33, 3)] {
+            w.areas_mut().insert_herd_for_test(handle, 9);
+            objects::with_area_in(&mut w, handle, |area, _| area.hull_center.x = x).unwrap();
+        }
+        assert_eq!(tower_chokes_in(&w, &cm, &player, [0, 0]), [11, 33]);
+        objects::with_area_in(&mut w, 33, |_, tiles| tiles.set.create(&[TilePoint { x: 4, y: 6 }])).unwrap();
+        let mut units = Vec::new();
+        assert_eq!(open_choke_tiles_in(&w, &player, 33, 4, &mut units), [[4, 6]]);
+        let class = crate::ids::ClassId::new(4);
+        let mut tower = crate::world::UnitClass::new();
+        tower.fields.mUnitType = 4;
+        w.unit_classes_mut().insert(class, tower);
+        let mut building = Box::new(crate::world::Unit::new(true));
+        building.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        building.unit.mHitPoints = 2;
+        building.unit.mUnitClass = Some(class);
+        units.push(w.units_mut().insert(building, false).1);
+        assert!(open_choke_tiles_in(&w, &player, 33, 4, &mut units).is_empty());
+    }
+    #[test]
+    fn installed_tower_blocks_a_choke_only_while_alive_and_in_range() {
+        use crate::world::{game_hooks::GameSession, view_tests::FakeWorld, Map, Player, Unit, UnitClass, WorldView};
+        let mut w = crate::World::new();
+        let mut map = Box::new(Map::new(1.));
+        map.rts.mSize = 8;
+        map.init_unit_regions(2, 4);
+        let player = Player::new_computer();
+        let class = crate::ids::ClassId::new(4);
+        let mut tower = UnitClass::new();
+        tower.fields.mUnitType = 4;
+        w.unit_classes_mut().insert(class, tower);
+        let mut unit = Box::new(Unit::new(true));
+        unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        unit.unit.mUnitClass = Some(class);
+        unit.rts.mTileX = 3;
+        unit.rts.mTileY = 2;
+        unit.unit.mHitPoints = 1;
+        let (key, handle) = w.units_mut().insert(unit, false);
+        map.unit_regions_mut().unwrap().add(0, 0, handle);
+        w.install_map(map);
+        w.areas_mut().insert_herd_for_test(33, 9);
+        objects::with_area_in(&mut w, 33, |area, tiles| {
+            let b = &mut area.hull_bounds;
+            b.left = 2;
+            b.top = 2;
+            b.right = 2;
+            b.bottom = 2;
+            tiles.set.create(&[TilePoint { x: 2, y: 2 }]);
+        })
+        .unwrap();
+        let open = |world: &crate::World| open_choke_tiles_in(world, &player, 33, 4, &mut Vec::new());
+        w.set_standalone_rate(2, 1.);
+        assert_eq!(open(&w), [[2, 2]]);
+        w.units_mut().get_mut(key).unwrap().rts.mTileX = 2;
+        assert!(open(&w).is_empty());
+        w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 0;
+        assert_eq!(open(&w), [[2, 2]]);
+        w.units_mut().get_mut(key).unwrap().unit.mHitPoints = 1;
+        let header = FakeWorld::default();
+        GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
+        assert_eq!(open(&w), [[2, 2]]);
+    }
 
     #[test]
     fn human_roster_excludes_nature_computers_and_unloaded_slots() {
@@ -389,8 +691,32 @@ mod tests {
         assert_eq!(scan.len(), 2);
         assert_eq!((scan[0].tile[0], scan[1].tile[0]), (21, 9));
         assert_eq!((scan[0].unit_type, scan[0].hit_points), (77, 40));
-        assert!(scan[0].complex && scan[0].land_building && scan[0].wall);
-        assert!(!scan[1].complex);
+        assert_eq!(scan[0].complex, handle);
+        assert!(scan[0].land_building && scan[0].wall);
+        assert_eq!(scan[1].complex, 0);
+    }
+
+    #[test]
+    fn placement_layout_observes_staged_player_changes_at_phase_boundaries() {
+        let mut world = crate::World::new();
+        let mut player = crate::world::Player::new_computer();
+        let fields = &mut player.computer_mut().unwrap().fields;
+        fields.mDropOffDistance = 9;
+        fields.mTowerSpacing = 0.5;
+        let first = layout_in(&world, &player);
+        let mut placement = super::super::placement::EeCpPlacementObj::new(world.name_player(&mut player));
+        placement.town = [13, 17];
+        let computer = player.computer_mut().unwrap();
+        computer.objects.placement = Some(placement.into());
+        computer.fields.mDropOffDistance = 12;
+        world.set_player(crate::ids::PlayerId::new(0).unwrap(), Box::new(crate::world::Player::new()));
+        let second = layout_in(&world, &player);
+        assert!(!first.has_gaia);
+        assert!(second.has_gaia);
+        assert_eq!(first.center, None);
+        assert_eq!(first.map_flags, None);
+        assert_eq!((first.drop_off_distance, first.tower_spacing), (9, 0.5));
+        assert_eq!((second.town(), second.drop_off_distance), ([13, 17], 12));
     }
 
     #[test]
@@ -443,8 +769,9 @@ mod tests {
         use crate::units::player_lists::PlayerList;
         let mut w = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
-        let town = w.towns_mut().alloc_town(player.as_handle()).1;
-        let stale = w.towns_mut().alloc_town(player.as_handle()).1;
+        let owner_handle = w.name_player(&mut player);
+        let town = w.towns_mut().alloc_town(owner_handle).1;
+        let stale = w.towns_mut().alloc_town(owner_handle).1;
         w.towns_mut().remove_town(stale).unwrap();
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 13;

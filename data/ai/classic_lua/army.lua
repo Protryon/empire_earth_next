@@ -10,6 +10,7 @@
 -- 1 defence), mission (0 none, 1 defend, 2 attack, 3 aid), the Personnel slots, the phase (wait, gather, task).
 -- lib.groups moves and fights it: attack (a territory target, then what it meets), defend (a place and a radius).
 -- require("classic_lua.army").
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
@@ -39,7 +40,7 @@ local KIND_SPECIAL, KIND_SIEGE, KIND_ARTILLERY, KIND_HERO, KIND_ANTI_TANK, KIND_
 local KIND_ANTI_SUB_HELICOPTER, KIND_MECH_ZEUS, KIND_SUBMARINE = 0x1c, 0x1e, 0x15
 local KIND_CARRIER = 0xf                -- kAIKindAircraftCarrier
 local CARRIER = "s11_enterprise_aircraft_carrier"
-local SPACE_CARRIER = "sp15_space_carrier"           -- kUnitTypeSp15SpaceCarrier   -- kUnitTypeS11EnterpriseAircraftCarrier
+local SPACE_CARRIER = C.space_carrier
 -- EECPUGatherCarrierFightersCount's carrier fighters (the three the data has)
 local FIGHTERS = {"a_carrierfighter11_corsair1", "a_carrierfighter12_f_14", "a_carrierfighter13_avenger"}
 
@@ -745,7 +746,7 @@ end
 -- original: mNavalUnitWeight); thousandths. DEVIATION: the town values' rule (a target town 1.5 x the player's
 -- worth: 0.2-0.4) is not ported (the target's town values are not known)
 local function air_share(view, memory, f, target)
-    if view.epoch < 9 then
+    if view.era < ERA.atomic_ww1 then
         return 0
     end
     local t = memory.t
@@ -1409,6 +1410,7 @@ end
 -- The sub-groups
 
 local function set_place(g, task, x, y, radius, target)
+    g.patrol_left = nil
     g.task = task
     g.x, g.y = x, y
     g.radius = radius or 0
@@ -1484,7 +1486,7 @@ local function create_group(view, memory, kind, mission, target, why, naval, dom
     -- in the first two epochs (AI_RESEARCH 8.82)
     local p = memory.t.personality
     if why ~= "defend" and target ~= nil and target ~= 0 and target ~= view.player
-            and ((view.epoch <= 0 and not p.prehistoric_attacks) or (view.epoch == 1 and not p.stone_attacks)) then
+            and ((view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)) then
         return nil
     end
     local sel = preset or select_units(view, memory, kind, target, naval, domain)
@@ -1577,7 +1579,16 @@ local function fill_requests(view, memory)
     local used = {}
     for _, g in ipairs(G.all(mem)) do
         if g.slots ~= nil and #g.slots > 0 then
-            if view.time >= (g.deadline or 0) then
+            -- A formed land attack need not wait ten minutes for every requested class.
+            local expired = view.time >= (g.deadline or 0)
+            local release = not expired and view.era >= ERA.copper and g.role == "army" and g.mission == 2
+                and not g.air and not g.sea and g.phase == "wait" and #g.units >= 12
+                and view.time - g.phase_t >= 180000 and g.state ~= "fighting" and view.town_x >= 0
+                and #ai.seen{enemy = true, armed = true, near = {view.town_x, view.town_y, GUARD_RADIUS}} == 0
+            if release then
+                print(string.format("classic_lua army.release id=%d filled=%d cancelled=%d", g.id, #g.units, #g.slots))
+            end
+            if expired or release then
                 -- Cancel: the open slots go, and one production order each with them
                 for _, sl in ipairs(g.slots) do
                     if sl.asked then
@@ -1727,11 +1738,12 @@ end
 local function continent_point(view, x, y)
     local here = ai.tile(x, y)
     local cont = here ~= nil and here.continent or nil
+    if not cont or cont == 0 then return end
     local m = ai.map()
     for _ = 1, 8 do
         local px, py = ai.random(0, m.width - 1), ai.random(0, m.height - 1)
         local t = ai.tile(px, py)
-        if t ~= nil and t.land and (cont == nil or t.continent == cont) then
+        if t and t.continent == cont then
             return px, py
         end
     end
@@ -1747,6 +1759,32 @@ local function add_to_package(memory, town_id, g)
             end
         end
         pk.groups[#pk.groups + 1] = g.id
+    end
+end
+
+-- Redirect only ordinary patrols headed far from home. Give priority to
+-- an exposed work site, then to the largest local cluster of citizens.
+local function worker_post(view, memory, g)
+    if g.mission ~= 1 or view.era < ERA.copper or memory.t.deathmatch then return end
+    local x, y = R.town(view)
+    local radius = 2 * GUARD_RADIUS
+    if not x or R.d2(x, y, g.x, g.y) <= radius * radius then return end
+    local best, score
+    for _, d in ipairs(R.drops(true)) do
+        if d.built and R.d2(x, y, d.x, d.y) <= radius * radius and ai.reach(x, y, d.x, d.y) then
+            local n = #ai.units{category = "citizen", near = {d.x, d.y, 8}, limit = 24}
+            if n >= 3 then
+                local enemies = ai.seen{enemy = true, armed = true, near = {d.x, d.y, GUARD_RADIUS}, limit = 1}
+                local weight = n + (#enemies > 0 and 24 or 0)
+                if not score or weight > score then
+                    best, score = d, weight
+                end
+            end
+        end
+    end
+    if best then
+        set_place(g, "defend", best.x, best.y, GUARD_RADIUS, 0)
+        return "workers"
     end
 end
 
@@ -1832,17 +1870,31 @@ local function sea_point(body)
     return ai.area_point(body, ai.random(1, 0x7fffffff))
 end
 
+local function patrol_distance(g, x, y)
+    return math.max(math.abs(x - g.x), math.abs(y - g.y))
+end
+
 -- AssignSeaTask: FindSeaTarget finds nothing (the original's); a quarter of the time a known unit of the target
 -- player on the sub-group's water (its main continent); else a random point of that water (the defend tasks of
 -- ChooseTask: scenario only, none); else the water by the town. DEVIATION (fog): the known units are those
 -- remembered (ai.memory)
 local function assign_sea_task(view, memory, g)
     local x, y = g.cx or g.x, g.cy or g.y
-    -- (GetMainContinent: the water body under the sub-group, else the largest; a spaceship sub-group's: its space
-    -- region, AssignSpaceTask)
+    -- A fleet straddling a headland or a planet can have its centre on
+    -- land. Use a member's region before falling back to the largest sea.
     local here = (x ~= nil and x >= 0) and ai.area(x, y) or nil
     local want = g.spaceship and 4 or 2
     local body = (here ~= nil and here.category == want) and here.id or 0
+    if body == 0 then
+        for _, id in ipairs(g.units) do
+            local u = R.unit(id)
+            local area = u and not u.inside and ai.area(u.x, u.y)
+            if area and area.category == want then
+                x, y, body = u.x, u.y, area.id
+                break
+            end
+        end
+    end
     if body == 0 and not g.spaceship then
         body = memory.t.largest_sea or 0
     end
@@ -1875,10 +1927,15 @@ local function assign_sea_task(view, memory, g)
         local px, py = sea_point(body)
         if px ~= nil then
             set_place(g, "defend", px, py, GUARD_RADIUS, 0)
+            g.patrol_left = patrol_distance(g, x, y)
             why = "sea"
         end
     end
-    if why == nil then
+    if why == nil and g.spaceship then
+        -- A water site near the town cannot be a space rally point.
+        set_place(g, "defend", x, y, GUARD_RADIUS, 0)
+        why = "return"
+    elseif why == nil then
         local rx, ry = rally_point(view)
         local sites = rx ~= nil and ai.water_sites(rx, ry, {max = 1}) or {}
         if #sites > 0 then
@@ -1893,9 +1950,22 @@ local function assign_sea_task(view, memory, g)
         g.y, #g.units))
 end
 
+-- A landing's beach and a flare may be inland. Only commit a fleet to
+-- a point in the same water or space region as its lead ship.
+local function fleet_can_reach(g, x, y)
+    local target = ai.area(x, y)
+    if not target or target.category ~= (g.spaceship and 4 or 2) then return false end
+    local ship = R.unit(g.units[1])
+    local here = ship and ai.area(ship.x, ship.y)
+    return here and here.id == target.id
+end
+
 -- AssignLandTask: an attack (mission 0 or 2) goes for the target's territory (the weakest region first); else the
 -- defence ladder; else back to the rally point. A sea sub-group: AssignSeaTask
 local function assign_task(view, memory, g)
+    if g.sea and g.goto_x ~= nil and not fleet_can_reach(g, g.goto_x, g.goto_y) then
+        g.goto_x, g.goto_y = nil, nil
+    end
     if g.goto_x ~= nil then
         -- (an attack-location task: CombatManager::Attack's, the flare's or the landing's cover)
         g.mission = 2
@@ -1939,6 +2009,7 @@ local function assign_task(view, memory, g)
     end
     if why == nil then
         why = defence_task(view, memory, g)
+        if why then why = worker_post(view, memory, g) or why end
     end
     if why == nil then
         local rx, ry = rally_point(view)
@@ -2041,7 +2112,8 @@ local function cross_step(view, memory, g)
             print(string.format("classic_lua army.cross id=%d board ships=%d units=%d", g.id, #ships, #g.units))
             -- CoverLanding: the air, sea and space groups sent to cover the beach
             if L.site_x ~= nil then
-                M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover"})
+                M.attack_at(view, memory, L.site_x, L.site_y, {air = true, sea = true, space = true, why = "cover",
+                    water_x = L.water_x, water_y = L.water_y})
             end
             return
         end
@@ -2363,6 +2435,41 @@ local function air_update(view, memory, g)
     air_step(view, memory, g)
 end
 
+-- A ship waiting at a dock can block the only exit for the next hull.
+-- Pick a nearby assembly point once, along an open ray in the same area.
+local function clear_dock(g)
+    local u = R.unit(g.units[1])
+    if not u or u.inside or u.action ~= "idle" then return end
+    g.dock_checked = true
+    for _, id in ipairs(ai.units{category = "building", near = {u.x, u.y, 6}}) do
+        local dock = R.unit(id)
+        if dock and (dock.type == T.C.dock or dock.type == T.C.navy_yard or dock.type == T.C.space_dock) then
+            local area = ai.area(u.x, u.y)
+            if not area or area.category ~= (g.spaceship and 4 or 2) then return end
+            local best, bx, by = 0
+            for _, dir in ipairs({{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {1, -1}, {-1, 1}, {-1, -1}}) do
+                local dx, dy = dir[1], dir[2]
+                local steps = (dx == 0 or dy == 0) and 8 or 6
+                local x, y = u.x + dx * steps, u.y + dy * steps
+                local dist = d2(x, y, dock.x, dock.y)
+                if dist > best and dist >= 64 then
+                    local open = true
+                    for i = steps, 1, -1 do
+                        local t = ai.area(u.x + dx * i, u.y + dy * i)
+                        if not t or t.id ~= area.id then
+                            open = false
+                            break
+                        end
+                    end
+                    if open then best, bx, by = dist, x, y end
+                end
+            end
+            if bx then set_place(g, "defend", bx, by, g.radius, 0) end
+            return
+        end
+    end
+end
+
 local function update_groups(view, memory)
     local mem = army(memory)
     -- (the transports the crossings hold, for the ferries)
@@ -2381,9 +2488,12 @@ local function update_groups(view, memory)
             if g.phase == "wait" then
                 if #g.slots == 0 then
                     g.phase, g.phase_t = "gather", view.time
+                elseif g.sea and not g.dock_checked and g.state == "arrived" and #g.units > 0 then
+                    clear_dock(g)
                 end
             elseif g.phase == "gather" then
                 local rx, ry = rally_point(view)
+                if g.sea then rx, ry = g.x, g.y end
                 local all = true
                 for _, id in ipairs(g.units) do
                     local u = R.unit(id)
@@ -2394,6 +2504,15 @@ local function update_groups(view, memory)
                 if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
                     g.phase = "task"
                     assign_task(view, memory, g)
+                    -- A small force can die defending home before its first
+                    -- 30-second attack sample. Keep each line under 400 bytes.
+                    if not g.sea and g.task == "attack" then
+                        for first = 1, #g.units, 24 do
+                            print(string.format("classic_lua army.roster id=%d lost=%d at=%d,%d units=%s",
+                                g.id, g.lost or 0, g.x, g.y,
+                                table.concat(g.units, ",", first, math.min(first + 23, #g.units))))
+                        end
+                    end
                 end
             elseif g.phase == "task" and #g.units > 0 and (g.crossing ~= nil or needs_crossing(view, memory, g)) then
                 cross_step(view, memory, g)
@@ -2407,9 +2526,12 @@ local function update_groups(view, memory)
                     assign_task(view, memory, g)
                 elseif g.task == "defend" and g.mission ~= 3 and g.state ~= "fighting"
                         and (g.sea or g.state == "arrived") and view.time >= (g.task_check or 0) then
-                    -- IsLocationTaskValid: at its place (and its check time past) a defence task is dropped half
-                    -- the time, else looked at again in 10-120 s (a sea sub-group's place: done once looked at)
-                    if g.sea or ai.random(0, 1) == 0 then
+                    -- A random patrol can take longer than its check timer.
+                    -- Keep the destination while the fleet is closing on it.
+                    local left = g.sea and g.patrol_left and g.cx and patrol_distance(g, g.cx, g.cy)
+                    if left and g.state == "moving" and left <= g.patrol_left - 3 then
+                        g.patrol_left, g.task_check = left, view.time + 30000
+                    elseif g.sea or ai.random(0, 1) == 0 then
                         assign_task(view, memory, g)
                     else
                         g.task_check = view.time + ai.random(10, 120) * 1000
@@ -2513,7 +2635,7 @@ local function check_naval(view, memory)
         if have < limit then
             local target = random_enemy()
             local p = t.personality
-            local peace = (view.epoch <= 0 and not p.prehistoric_attacks) or (view.epoch == 1 and not p.stone_attacks)
+            local peace = (view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)
             if target ~= nil and not peace then
                 -- (ChooseUnitsToKill: the room the group needs beyond the unit allowance)
                 kill_citizens(limit - have - units_available(view, memory), "naval")
@@ -2531,7 +2653,7 @@ local function check_naval(view, memory)
                 carriers = carriers + 1
             end
         end
-        if view.epoch >= 10 and carriers > 0 then
+        if view.era >= ERA.atomic_ww2 and carriers > 0 then
             local wanted
             if t.deathmatch then
                 wanted = T.by_difficulty(memory, b.carrier_fighters_dm_easy, b.carrier_fighters_dm_medium,
@@ -2545,8 +2667,8 @@ local function check_naval(view, memory)
                 wanted = wanted - (U.state(memory).waiting[name] or 0)
             end
             if wanted > 0 then
-                local class = view.epoch == 10 and "a_carrierfighter11_corsair1"
-                    or view.epoch == 11 and "a_carrierfighter12_f_14" or "a_carrierfighter13_avenger"
+                local class = view.era == ERA.atomic_ww2 and "a_carrierfighter11_corsair1"
+                    or view.era == ERA.atomic_modern and "a_carrierfighter12_f_14" or "a_carrierfighter13_avenger"
                 U.request(view, memory, class, wanted)
             end
         end
@@ -3490,7 +3612,7 @@ end
 -- available, a group of 1-4 cruisers
 function M.epoch_reached(view, memory)
     local t = memory.t
-    if view.epoch ~= 9 or (t.epoch_start or 0) >= 9 then
+    if view.era ~= ERA.atomic_ww1 or (t.era_start or 0) >= ERA.atomic_ww1 then
         return
     end
     local enemy = random_enemy()
@@ -3514,7 +3636,7 @@ end
 -- share of the unit limit (Easy all, Medium 75%, Hard 50%); while under it, the nearest groups of the wanted kinds
 -- (land, air, sea, space) up to the first that is not attacking already are sent at the tile; else the nearest
 -- attacking group with no active task or within ~17 tiles; none sent and the share not reached: a new attack group
--- (when allowed). DEVIATIONS: the space map's transport rule and the near-water filter are not ported
+-- (when allowed). Fleets cover the water beside a landing. The space map's transport rule is not ported.
 function M.attack_at(view, memory, x, y, opts)
     local a = army(memory)
     local needed = unit_limit(view, memory)
@@ -3531,7 +3653,12 @@ function M.attack_at(view, memory, x, y, opts)
             end
         end
     end
+    local function destination(g)
+        if g.sea and opts.water_x ~= nil then return opts.water_x, opts.water_y end
+        return x, y
+    end
     local function kind_ok(g)
+        if g.sea and not fleet_can_reach(g, destination(g)) then return false end
         if g.space or g.spaceship then
             return opts.space
         elseif g.air then
@@ -3568,7 +3695,7 @@ function M.attack_at(view, memory, x, y, opts)
         end
     else
         for _, g in ipairs(by_distance(attacking)) do
-            if g.x < 0 or d2(g.cx or g.x, g.cy or g.y, x, y) <= 300 then
+            if kind_ok(g) and (g.x < 0 or d2(g.cx or g.x, g.cy or g.y, x, y) <= 300) then
                 selected[#selected + 1] = g
                 break
             end
@@ -3582,7 +3709,8 @@ function M.attack_at(view, memory, x, y, opts)
             g.goto_x, g.goto_y = x, y
             assign_air_task(view, memory, g)
         else
-            set_place(g, "attack", x, y, 0, enemy)
+            local tx, ty = destination(g)
+            set_place(g, "attack", tx, ty, 0, enemy)
         end
     end
     if #selected == 0 and ok and opts.allow_new then
@@ -3755,7 +3883,7 @@ local function attack(view, memory)
             choice = list[ai.random(1, #list)]
         end
         local p = memory.t.personality
-        local peace = (view.epoch <= 0 and not p.prehistoric_attacks) or (view.epoch == 1 and not p.stone_attacks)
+        local peace = (view.era <= ERA.prehistoric and not p.prehistoric_attacks) or (view.era == ERA.stone and not p.stone_attacks)
         if not peace then
             create_group(view, memory, 0, 2, choice, "attack")
             icbm_at_player(memory, choice)
@@ -3845,7 +3973,9 @@ local function kill_for_military(view, memory)
     end
     a.next_kill = view.time + KILL_MS
     local cap = view.population_cap
-    if cap <= 0 then
+    -- The worker share reserves room for the army. With empty
+    -- population slots there is no reason to delete a worker.
+    if cap <= 0 or (memory.t.personality.demand_split and view.population < cap) then
         return
     end
     local ids = ai.units{category = "citizen"}
@@ -3943,8 +4073,9 @@ end
 -- A raid is a lib.groups raid (the enemy's gatherers and fishing boats away from its known towers, soldiers only
 -- near, home when the seen soldiers and towers there are 1.5 times its strength) made of the pool's soldiers: from
 -- the Stone Age and RAID.start, when the pool holds RAID.min, all but RAID.keep of them (RAID.max at most) go at the
--- nearest enemy with a known town on its land, at its gather spots as last seen (lib.groups note_spots). The raid
--- is over when it fled, has nowhere left to go, is down to a third or has been out RAID.out_ms; its soldiers go
+-- nearest enemy with a known town on its land, at its gather spots as last seen (lib.groups note_spots). Without
+-- a known town, a threatened mine can prompt one raid on the tower owner's exposed gather spot. A raid ends
+-- after escaping, running out of places, losing two thirds of the party or reaching RAID.out_ms. The survivors go
 -- back to the engine and the pool takes them in again. The next raid after RAID.gap_ms. Unit-level commands only
 -- (lib.groups: ai.move, ai.attack).
 M.RAID = {start = 20 * 60000, min = 16, max = 40, keep = 2, gap_ms = 60000, out_ms = 420000, check_ms = 5000,
@@ -3953,7 +4084,7 @@ M.RAID = {start = 20 * 60000, min = 16, max = 40, keep = 2, gap_ms = 60000, out_
 local RAID_ROUTE_AVOID = 8   -- (lib.raid's)
 local SPOTS_MS = 2000   -- the gather spots noted every 2 s (one ai.seen over the enemies' citizens and boats)
 
-local function raid_target(view)
+local function raid_target(view, memory, a)
     local best, bd
     for _, e in ipairs(view.enemies or {}) do
         -- (on its land only: the raid walks)
@@ -3964,7 +4095,18 @@ local function raid_target(view)
             end
         end
     end
-    return best
+    if best then return best end
+    -- A worker can discover a hostile tower before anyone sees the town.
+    -- Allow one raid on that player's exposed gatherers per mine warning.
+    for _, t in ipairs(memory.worker_towers or {}) do
+        if not t.answered and view.time < (t.mine_until or 0) then
+            for _, e in ipairs(view.enemies or {}) do
+                if e.player == t.player and G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y}) then
+                    return e, t
+                end
+            end
+        end
+    end
 end
 
 local function raid_step(view, memory)
@@ -3983,41 +4125,87 @@ local function raid_step(view, memory)
     a.raid_t = view.time
     local g = G.role(a, "raid")
     if g ~= nil then
+        -- Fleeing changes the task immediately. Give the forced move a
+        -- full leg to clear the fight before returning control to the pool.
+        if g.task == "retreat" and #g.units > 0 then
+            if not g.escape_t then
+                g.escape_t = view.time
+                a.next_raid = view.time + o.gap_ms
+                print(string.format("classic_lua army.raid escape id=%d units=%d", g.id, #g.units))
+            end
+            local elapsed = view.time - g.escape_t
+            if elapsed < G.MOVE_MS or (elapsed < o.gap_ms and g.cx and
+                #ai.seen{enemy = true, armed = true, near = {g.cx, g.cy, G.ENGAGE}, limit = 1} > 0) then
+                return
+            end
+        end
         local alive = #g.units
         local over = g.task ~= o.task or g.state == "arrived" or alive * 3 < (g.raid_n or 0)
             or view.time - (g.raid_sent or 0) >= o.out_ms
         if over then
-            print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s", view.time - (g.raid_sent or 0),
+            print(string.format("classic_lua army.raid done ms=%d sent=%d back=%d why=%s task=%s", view.time - (g.raid_sent or 0),
                 g.raid_n or 0, alive, g.task ~= o.task and "fled" or (g.state == "arrived" and "nowhere"
-                or (alive * 3 < (g.raid_n or 0) and "spent" or "time"))))
-            G.disband(a, g)
-            a.next_raid = view.time + o.gap_ms
+                or (alive * 3 < (g.raid_n or 0) and "spent" or "time")), g.task))
+            G.disband(a, g, g.escape_t ~= nil and g.task == "retreat")
+            if not g.escape_t then a.next_raid = view.time + o.gap_ms end
         end
         return
     end
-    if view.epoch < 1 or view.time < o.start or view.time < (a.next_raid or 0) or a.push_hold then
+    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_raid or 0) or a.push_hold then
         return   -- (a push out, or one about to go: AI_RESEARCH 8.94)
     end
     local pool = G.role(a, "pool")
-    if pool == nil or #pool.units < o.min then
-        return
+    if not pool then return end
+    -- After an outnumbered evacuation, give the pool one raid interval
+    -- to cover the workers. An existing party still gets its orders.
+    local fled = memory.militia and memory.militia.home_evacuation
+    if fled and view.time - fled < o.gap_ms then return end
+    -- A scout may find exposed workers long before it finds their town.
+    -- In the spear opening send seven to a reachable gathering spot
+    -- away from known towers and leave at least three at home. Skip
+    -- the town fallback when dispatching this smaller party.
+    local e, warning, x, y
+    if memory.spears and view.era == ERA.stone and view.threat_strength == 0
+        and #pool.units >= 10 and pool.state == "arrived" then
+        for _, enemy in ipairs(view.enemies or {}) do
+            local gx, gy = G.raid_place(view, a, enemy.player, -1, -1, {view.town_x, view.town_y})
+            if gx and (gx ~= enemy.town_x or gy ~= enemy.town_y) then
+                e, x, y = enemy, gx, gy
+                break
+            end
+        end
     end
-    local e = raid_target(view)
+    if not e then
+        if #pool.units < o.min then return end
+        e, warning = raid_target(view, memory, a)
+    end
     if e == nil then
         return
     end
-    local n = math.min(o.max, #pool.units - o.keep)
+    -- A retreating group can rejoin the pool while the raiders are
+    -- still closing on town. Keep it available if the enemy inside
+    -- the claim already matches our entire army.
+    if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+    local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
     local ids = {}
     for k = 1, n do
         ids[k] = pool.units[k]
     end
-    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = -1, y = -1, home_x = view.town_x,
+    g = G.create(a, {task = o.task, role = "raid", target = e.player, x = x or -1, y = y or -1, home_x = view.town_x,
                      home_y = view.town_y})
     G.add(a, g, ids)
+    if x then
+        g.same_land = true
+        print(string.format("classic_lua spear.party n=%d x=%d y=%d", n, x, y))
+    end
     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
     g.raid_n, g.raid_sent = #ids, view.time
-    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", #ids, e.player, e.town_x,
-        e.town_y, #pool.units))
+    if warning then
+        warning.answered, g.same_land = true, true
+        print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
+    end
+    print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", #ids, e.player, e.town_x or -1,
+        e.town_y or -1, #pool.units))
 end
 
 -- New (AI_RESEARCH 8.94): the push. The raids kill gatherers but never take a town, and close games ran to the time
@@ -4212,7 +4400,7 @@ local function push_step(view, memory)
         end
         return
     end
-    if view.epoch < 1 or view.time < o.start or view.time < (a.next_push or 0) then
+    if view.era < ERA.stone or view.time < o.start or view.time < (a.next_push or 0) then
         a.push_hold = nil
         return
     end
@@ -4367,7 +4555,7 @@ function M.step(view, memory)
     -- instruction budget)
     a.step_max = GROUPS_A_STEP
     a.step_used_k = GROUPS_USED_K
-    G.step(view, a)
+    G.step(view, a, U.tree_work(view))
     if tactics then
         local all = G.all(a)
         -- JUDGE's way home: a retreat (lib.groups: a forced move, then a defence there), the attack mission over (the
@@ -4392,6 +4580,12 @@ function M.step(view, memory)
         a.groups[g.id] = g
     end
     if view.time % 60000 < 1000 and not G.over_share(800) then
+        if memory.t.space and view.era == ERA.space then
+            print(string.format("classic_lua fleet docks=%d carriers=%d corvettes=%d fighters=%d capitals=%d",
+                #ai.units{type = C.space_dock, built = true}, #ai.units{type = SPACE_CARRIER},
+                #ai.units{type = "sp15_space_corvette"}, #ai.units{type = "sp15_space_fighter"},
+                #ai.units{type = "sp15_capital_ship"}))
+        end
         local n, units, slots = 0, 0, 0
         for _, g in ipairs(G.all(a)) do
             n = n + 1

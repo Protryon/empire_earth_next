@@ -1,10 +1,10 @@
 //! Shared UI input bindings. The first control, form and manager bind their keys to the system
 //! devices. A left-handed mouse swaps the two logical button bindings together.
 
-use super::ffi;
+use super::entity::Entity;
 use super::hotkey::{HotKeyEvent, ScanCode};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::RwLock;
+use super::InputError;
+use std::sync::{Mutex, RwLock};
 
 /// The shared UI keys (`UIControl`'s statics in the constructor's order: Space, Enter, Control, Alt, End, Home, the
 /// arrows, Delete, Backspace, the keypad's End, Home, arrows, Del and Enter, X, C, V, Insert) by their key codes.
@@ -49,17 +49,17 @@ pub enum UiKey {
 
 const COUNT: usize = UiKey::MouseWheel as usize + 1;
 struct Bindings {
-    slots: [usize; COUNT],
+    slots: [Option<Entity>; COUNT],
     left_handed: bool,
 }
 
 impl Bindings {
     const fn empty() -> Self {
-        Self { slots: [0; COUNT], left_handed: false }
+        Self { slots: [None; COUNT], left_handed: false }
     }
 
-    fn fetch_controls(&mut self, mut lookup: impl FnMut(ScanCode) -> usize) {
-        if self.slots[UiKey::Space as usize] != 0 {
+    fn fetch_controls(&mut self, mut lookup: impl FnMut(ScanCode) -> Option<Entity>) {
+        if self.slots[UiKey::Space as usize].is_some() {
             return;
         }
         for (slot, scan) in self.slots.iter_mut().zip(CONTROL_KEYS) {
@@ -67,16 +67,14 @@ impl Bindings {
         }
     }
 
-    fn fetch_mouse(&mut self, mut lookup: impl FnMut(u32) -> usize) {
-        use crate::lle_enums::ISMouseEntity as M;
-        if self.slots[UiKey::LeftMouse as usize] != 0 {
+    fn fetch_mouse(&mut self, mut lookup: impl FnMut(u32) -> Option<Entity>) {
+        use crate::lle_enums::MouseEntity as M;
+        if self.slots[UiKey::LeftMouse as usize].is_some() {
             return;
         }
-        for (slot, entity) in [
-            (UiKey::LeftMouse, M::kMouseLeftButton),
-            (UiKey::RightMouse, M::kMouseRightButton),
-            (UiKey::MouseWheel, M::kMouseZAxis),
-        ] {
+        for (slot, entity) in
+            [(UiKey::LeftMouse, M::LeftButton), (UiKey::RightMouse, M::RightButton), (UiKey::MouseWheel, M::ZAxis)]
+        {
             self.slots[slot as usize] = lookup(entity as u32);
         }
     }
@@ -97,24 +95,23 @@ fn write() -> std::sync::RwLockWriteGuard<'static, Bindings> {
 
 /// The first control looks up all shared keys in constructor order.
 pub fn fetch_control_keys() {
-    write().fetch_controls(|scan| ffi::binding(scan).0);
+    write().fetch_controls(|scan| Entity::key(scan).ok().flatten());
 }
 
 pub fn fetch_tab_key() {
-    write().slots[UiKey::Tab as usize] = ffi::binding(ScanCode(0x0f)).0;
+    write().slots[UiKey::Tab as usize] = Entity::key(ScanCode(0x0f)).ok().flatten();
 }
 
-const SHIFT: ScanCode = ScanCode(crate::lle_enums::ISKeyCode::kKeyShift as u32);
+const SHIFT: ScanCode = ScanCode(crate::lle_enums::KeyCode::Shift as u32);
 
 pub fn fetch_shift_key() {
-    write().slots[UiKey::Shift as usize] = ffi::binding(SHIFT).0;
+    write().slots[UiKey::Shift as usize] = Entity::key(SHIFT).ok().flatten();
 }
 
 /// Physics queries the live keyboard independently of any form bindings.
 /// A missing keyboard or failed lookup must not end the player's Shift mode.
 pub fn shift_key_up() -> bool {
-    let (handle, result) = ffi::binding(SHIFT);
-    result == super::devices::ERROR_OK && EntityHandle(handle).value() == 0
+    Entity::key(SHIFT).is_ok_and(|shift| shift.map_or(0, Entity::value) == 0)
 }
 
 /// Look up the buttons and wheel during game startup. As in the original input
@@ -122,7 +119,7 @@ pub fn shift_key_up() -> bool {
 /// Settings changes subsequently swap the logical buttons under this same lock.
 pub fn initialize_mouse_buttons(left: bool) {
     let mut bindings = write();
-    bindings.fetch_mouse(ffi::mouse_binding);
+    bindings.fetch_mouse(Entity::mouse);
     bindings.left_handed = left;
 }
 
@@ -131,88 +128,78 @@ pub fn set_mouse_left_handed(left: bool) {
     write().set_left_handed(left);
 }
 
-pub fn key(slot: UiKey) -> usize {
+/// The entity bound to a shared key (`None` before its lookup or for a failed one).
+pub fn key(slot: UiKey) -> Option<Entity> {
     KEYS.read().unwrap_or_else(|e| e.into_inner()).slots[slot as usize]
 }
 
-/// Device table entry shared with legacy callers. Invalid or unbound handles read as released.
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct EntityHandle(pub usize);
-
-impl EntityHandle {
-    pub fn keyboard(scan: ScanCode) -> Self {
-        Self(ffi::binding(scan).0)
-    }
-
-    pub fn mouse(index: u32) -> Self {
-        Self(ffi::mouse_binding(index))
-    }
-
-    pub fn value(self) -> i32 {
-        ffi::key_value(self.0)
-    }
-
-    pub fn normalized_value(self) -> i32 {
-        ffi::normalized_value(self.0)
-    }
-
-    pub fn test(self, event: HotKeyEvent) -> bool {
-        ffi::key_test(self.0, event)
-    }
-}
-
+/// An unbound key reads as released.
 impl UiKey {
     pub fn value(self) -> i32 {
-        EntityHandle(key(self)).value()
+        key(self).map_or(0, Entity::value)
     }
 
     pub fn normalized_value(self) -> i32 {
-        EntityHandle(key(self)).normalized_value()
+        key(self).map_or(0, Entity::normalized_value)
     }
 
     pub fn test(self, event: HotKeyEvent) -> bool {
-        EntityHandle(key(self)).test(event)
+        key(self).is_some_and(|e| e.test(event))
+    }
+
+    pub fn shifted_click(self) -> bool {
+        key(self).is_some_and(Entity::shifted_click)
     }
 }
 
 /// A screen may select a key or mouse axis in one call and query it in later calls.
 /// Only the descriptor is cached. Values and edge transitions always read the current device.
+/// An unbound binding reads as released.
 #[derive(Default)]
-pub struct CachedBinding(AtomicUsize);
+pub struct CachedBinding(Mutex<Option<Entity>>);
 
 impl CachedBinding {
     pub const fn empty() -> Self {
-        Self(AtomicUsize::new(0))
+        Self(Mutex::new(None))
     }
 
-    pub fn bind_key(&self, scan: ScanCode) -> i32 {
-        let (handle, result) = ffi::binding(scan);
-        self.0.store(handle, Ordering::Relaxed);
-        result
+    fn get(&self) -> Option<Entity> {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn set(&self, entity: Option<Entity>) {
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = entity;
+    }
+
+    /// Binds the system keyboard's key (unbound for a code without a key, or on the lookup's error).
+    pub fn bind_key(&self, scan: ScanCode) -> Result<(), InputError> {
+        let entity = Entity::key(scan);
+        self.set(entity.ok().flatten());
+        entity.map(|_| ())
     }
 
     pub fn bind_mouse(&self, button: u32) {
-        self.0.store(ffi::mouse_binding(button), Ordering::Relaxed);
+        self.set(Entity::mouse(button));
     }
 
     pub fn clear(&self) {
-        self.0.store(0, Ordering::Relaxed);
+        self.set(None);
     }
 
     pub fn is_bound(&self) -> bool {
-        self.0.load(Ordering::Relaxed) != 0
+        self.get().is_some()
     }
 
     pub fn value(&self) -> i32 {
-        EntityHandle(self.0.load(Ordering::Relaxed)).value()
+        self.get().map_or(0, Entity::value)
     }
 
     pub fn normalized_value(&self) -> i32 {
-        EntityHandle(self.0.load(Ordering::Relaxed)).normalized_value()
+        self.get().map_or(0, Entity::normalized_value)
     }
 
     pub fn test(&self, event: HotKeyEvent) -> bool {
-        EntityHandle(self.0.load(Ordering::Relaxed)).test(event)
+        self.get().is_some_and(|e| e.test(event))
     }
 }
 
@@ -249,7 +236,7 @@ pub fn pressed(which: UiKeyPress) -> bool {
         Query::Value(k) => k.value(),
         Query::Pressed(k) => i32::from(k.test(HotKeyEvent::JustPressed)),
         Query::Released(k) => i32::from(k.test(HotKeyEvent::JustUnpressed)),
-        Query::NumLockOff => i32::from(crate::plat_winit::exports::PlatKeyIsToggled(VK_NUMLOCK) == 0),
+        Query::NumLockOff => i32::from(!crate::plat_winit::key_toggled(VK_NUMLOCK)),
     })
 }
 
@@ -295,16 +282,16 @@ mod tests {
         let mut scans = Vec::new();
         bindings.fetch_controls(|scan| {
             scans.push(scan.0);
-            scan.0 as usize
+            Some(Entity::Key(scan.0 as u8))
         });
         assert_eq!(
             scans,
             [57, 28, 224, 226, 207, 199, 203, 205, 200, 208, 211, 14, 79, 71, 75, 77, 72, 80, 83, 156, 45, 46, 47, 210]
         );
-        assert_eq!(bindings.slots[Space as usize], 57);
-        assert_eq!(bindings.slots[NumEnter as usize], 156);
-        assert_eq!(bindings.slots[Insert as usize], 210);
-        assert_eq!(bindings.slots[Tab as usize], 0);
+        assert_eq!(bindings.slots[Space as usize], Some(Entity::Key(57)));
+        assert_eq!(bindings.slots[NumEnter as usize], Some(Entity::Key(156)));
+        assert_eq!(bindings.slots[Insert as usize], Some(Entity::Key(210)));
+        assert_eq!(bindings.slots[Tab as usize], None);
         bindings.fetch_controls(|_| panic!("already bound"));
     }
 
@@ -314,19 +301,20 @@ mod tests {
         let mut lookups = Vec::new();
         bindings.fetch_mouse(|i| {
             lookups.push(i);
-            100 + i as usize
+            Some(Entity::Mouse(i as u8))
         });
         assert_eq!(lookups, [3, 4, 2]);
         bindings.fetch_mouse(|_| panic!("already bound"));
-        let buttons = |b: &Bindings| [LeftMouse, RightMouse, MouseWheel].map(|k| b.slots[k as usize]);
+        let buttons =
+            |b: &Bindings| [LeftMouse, RightMouse, MouseWheel].map(|k| b.slots[k as usize].unwrap().index().0);
         bindings.set_left_handed(false);
-        assert_eq!(buttons(&bindings), [103, 104, 102]);
+        assert_eq!(buttons(&bindings), [3, 4, 2]);
         bindings.set_left_handed(true);
-        assert_eq!(buttons(&bindings), [104, 103, 102]);
+        assert_eq!(buttons(&bindings), [4, 3, 2]);
         bindings.set_left_handed(true);
-        assert_eq!(buttons(&bindings), [104, 103, 102]);
+        assert_eq!(buttons(&bindings), [4, 3, 2]);
         bindings.set_left_handed(false);
-        assert_eq!(buttons(&bindings), [103, 104, 102]);
+        assert_eq!(buttons(&bindings), [3, 4, 2]);
     }
 
     /// Each query checks the same short-circuit order as the original form calls.

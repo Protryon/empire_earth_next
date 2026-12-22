@@ -9,17 +9,20 @@
 //!   a long line), a line splitting at '{' and '}' into exactly two tokens starting an entry; with validation it
 //!   lists every bad entry (`mImportErrors`) and stops, then it applies the entries up to the first bad one.
 //!
-//! The elements stay the C++ objects of the lists ([`Lists`]); their texts, the players, the file and the error
-//! messages (the language's formats) are the host's ([`Text`]). Version 0 files name effects "<id>_<name>".
+//! A document borrows its scenario records together. Validation pauses at each error
+//! so localization can run outside the borrow. Version 0 files name effects "<id>_<name>".
 
-use crate::scenario::lists::{self, Element, Lists, ScenarioElementKind};
+use super::fields::EeScenarioEffectFields;
+use super::lists::ScenarioElementKind;
 use ee_base::plat_core::utf8;
 
-/// An element's text by slot: an effect's `mDescription`, `mMessage`, `mNewName`; a condition's `mChatText`.
-pub const EE_SCENARIO_TEXT_DESCRIPTION: u32 = 0;
-pub const EE_SCENARIO_TEXT_MESSAGE: u32 = 1;
-pub const EE_SCENARIO_TEXT_NEW_NAME: u32 = 2;
-pub const EE_SCENARIO_TEXT_CHAT: u32 = 3;
+#[derive(Clone, Copy)]
+pub(super) enum TextSlot {
+    Description,
+    Message,
+    NewName,
+    Chat,
+}
 
 /// The import's error messages (`mImportErrors`), each the language's format (`IDS_IS_INVALID_TOKEN`,
 /// `IDS_IS_INVALID_EFFECT_ID_FOR_TOKEN`, `IDS_IS_INVALID_EFFECT_TYPE_TO_BE_TOKEN`,
@@ -52,11 +55,20 @@ const MEDIA_SEND_CHAT: u32 = 3;
 const OBJECT_CLASS_NAME: u32 = 10;
 const CONDITION_CHAT: u32 = 7;
 
-/// The C++ side: the elements' texts, the players, the file, the error list, the media strings.
-pub trait Text {
-    fn text(&mut self, slot: u32, element: Element) -> Vec<u8>;
-    fn set_text(&mut self, slot: u32, element: Element, text: &[u8]);
-    fn players(&mut self) -> u32;
+pub(super) trait Text {
+    type Key: Copy;
+    fn elements(&self, list: ScenarioElementKind) -> &[Self::Key];
+    fn id(&self, key: Self::Key) -> u32;
+    fn name(&self, key: Self::Key) -> Vec<u8>;
+    fn set_name(&mut self, key: Self::Key, name: &[u8]);
+    fn effect(&self, key: Self::Key) -> Option<&EeScenarioEffectFields>;
+    fn condition_type(&self, key: Self::Key) -> Option<u32>;
+    fn find(&self, list: ScenarioElementKind, id: i32) -> Option<Self::Key> {
+        self.elements(list).iter().copied().find(|&key| self.id(key) == id as u32)
+    }
+    fn text(&mut self, slot: TextSlot, element: Self::Key) -> Vec<u8>;
+    fn set_text(&mut self, slot: TextSlot, element: Self::Key, text: &[u8]);
+    fn players(&self) -> u32;
     fn player_name(&mut self, player: u32) -> Option<Vec<u8>>;
     fn set_player_name(&mut self, player: u32, name: &[u8]);
     /// false on a write error
@@ -64,7 +76,6 @@ pub trait Text {
     fn eof(&mut self) -> bool;
     fn read_line(&mut self) -> Option<Vec<u8>>;
     fn clear_errors(&mut self);
-    fn error(&mut self, kind: u32, id: i32, line: &[u8], name: &[u8]);
     fn media(&mut self, slot: u32) -> Vec<u8>;
     fn set_media(&mut self, slot: u32, text: &[u8]);
 }
@@ -111,21 +122,16 @@ fn atoi(s: &[u8]) -> i32 {
     value.clamp(i32::MIN as i64, i32::MAX as i64) as i32
 }
 
-/// The effect's text the file holds (empty for one with none).
-fn effect_text<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, e: Element) -> Vec<u8> {
-    let mut info = (0u32, 0u32, 0u32);
-    l.with_effect(e, &mut |f| info = (f.mType, f.mMediaAction, f.mObjectAction));
-    let (kind, media, object) = info;
-    if kind == EFFECT_MEDIA {
-        match media {
-            MEDIA_CHANGE_TEXT => t.text(EE_SCENARIO_TEXT_DESCRIPTION, e),
-            MEDIA_SEND_DIALOGUE | MEDIA_SEND_CHAT => t.text(EE_SCENARIO_TEXT_MESSAGE, e),
-            _ => Vec::new(),
-        }
-    } else if kind == EFFECT_OBJECT && object == OBJECT_CLASS_NAME {
-        t.text(EE_SCENARIO_TEXT_NEW_NAME, e)
-    } else {
-        Vec::new()
+/// The field exported for this effect, if it has translatable text.
+fn effect_slot(fields: &EeScenarioEffectFields) -> Option<TextSlot> {
+    match fields.mType {
+        EFFECT_MEDIA => match fields.mMediaAction {
+            MEDIA_CHANGE_TEXT => Some(TextSlot::Description),
+            MEDIA_SEND_DIALOGUE | MEDIA_SEND_CHAT => Some(TextSlot::Message),
+            _ => None,
+        },
+        EFFECT_OBJECT if fields.mObjectAction == OBJECT_CLASS_NAME => Some(TextSlot::NewName),
+        _ => None,
     }
 }
 
@@ -136,46 +142,37 @@ fn write_entry<T: Text + ?Sized>(t: &mut T, id: u32, kind: &[u8], name: &[u8], t
 
 /// `ExportText`: the media strings, the effects' and conditions' texts, the players' names; 9 on a write error
 /// (the players' loop goes on after one).
-pub fn export<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T) -> i32 {
+pub(super) fn export<T: Text + ?Sized>(t: &mut T) -> i32 {
     let mut result = media_export(t);
     if result != 0 {
         return result;
     }
-    let mut i = 0;
-    while i < l.count(ScenarioElementKind::Effects) && result == 0 {
-        let e = l.at(ScenarioElementKind::Effects, i);
-        i += 1;
-        if e.is_null() {
-            continue;
-        }
-        let text = effect_text(l, t, e);
-        if text.is_empty() {
-            continue;
-        }
-        let (id, name) = (l.id(ScenarioElementKind::Effects, e), l.name(ScenarioElementKind::Effects, e));
-        if !write_entry(t, id, b"Effect", &name, &text) {
-            result = 9;
-        }
-    }
-    let mut i = 0;
-    while i < l.count(ScenarioElementKind::Conditions) && result == 0 {
-        let c = l.at(ScenarioElementKind::Conditions, i);
-        i += 1;
-        if c.is_null() {
-            continue;
-        }
-        let mut is_chat = false;
-        l.with_condition(c, &mut |f| is_chat = f.mType == CONDITION_CHAT);
-        if !is_chat {
-            continue;
-        }
-        let text = t.text(EE_SCENARIO_TEXT_CHAT, c);
-        if text.is_empty() {
-            continue;
-        }
-        let (id, name) = (l.id(ScenarioElementKind::Conditions, c), l.name(ScenarioElementKind::Conditions, c));
-        if !write_entry(t, id, b"Condition", &name, &text) {
-            result = 9;
+    for (list, label) in [
+        (ScenarioElementKind::Effects, b"Effect".as_slice()),
+        (ScenarioElementKind::Conditions, b"Condition".as_slice()),
+    ] {
+        for index in 0..t.elements(list).len() {
+            if result != 0 {
+                break;
+            }
+            let key = t.elements(list)[index];
+            let slot = if list == ScenarioElementKind::Effects {
+                let Some(slot) = t.effect(key).and_then(effect_slot) else { continue };
+                slot
+            } else {
+                if t.condition_type(key) != Some(CONDITION_CHAT) {
+                    continue;
+                }
+                TextSlot::Chat
+            };
+            let text = t.text(slot, key);
+            if text.is_empty() {
+                continue;
+            }
+            let (id, name) = (t.id(key), t.name(key));
+            if !write_entry(t, id, label, &name, &text) {
+                result = 9;
+            }
         }
     }
     let mut p: u32 = 1;
@@ -201,14 +198,14 @@ fn trim(text: &mut Vec<u8>) {
 }
 
 /// The file's entries: each "{tag}" line's tag and the text after it.
-pub struct Entries {
-    pub lines: Vec<Vec<u8>>,
-    pub texts: Vec<Vec<u8>>,
+struct Entries {
+    lines: Vec<Vec<u8>>,
+    texts: Vec<Vec<u8>>,
 }
 
 /// `ImportTriggerText`'s read: the entries, or 9 for a file whose texts and tags do not pair up. Text before the
 /// first entry and lines of three or more tokens are dropped.
-pub fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, i32> {
+fn read_entries<T: Text + ?Sized>(t: &mut T) -> Result<Entries, i32> {
     let mut e = Entries { lines: Vec::new(), texts: Vec::new() };
     let mut text: Vec<u8> = Vec::new();
     let mut in_entry = false;
@@ -284,95 +281,106 @@ fn take(parsed: (i32, Option<Vec<u8>>), name: &mut Vec<u8>) -> i32 {
     parsed.0
 }
 
-/// Whether the effect takes a text (`ExportText`'s kinds).
-fn effect_has_text<L: Lists + ?Sized>(l: &mut L, e: Element) -> bool {
-    let mut has = false;
-    l.with_effect(e, &mut |f| {
-        has = f.mType == EFFECT_MEDIA
-            && matches!(f.mMediaAction, MEDIA_CHANGE_TEXT | MEDIA_SEND_DIALOGUE | MEDIA_SEND_CHAT)
-            || f.mType == EFFECT_OBJECT && f.mObjectAction == OBJECT_CLASS_NAME;
-    });
-    has
+#[derive(Debug)]
+pub struct ValidationError {
+    pub(super) kind: u32,
+    pub(super) id: i32,
+    pub(super) line: Vec<u8>,
+    pub(super) name: Vec<u8>,
 }
 
-/// `ValidateText`: an error for every entry that is not a media string's, names no element of a kind that takes a
-/// text, names it differently, or names no player but nature; 9 when there are any.
-pub fn validate<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, lines: &[Vec<u8>], kind: u32) -> i32 {
-    let mut name: Vec<u8> = Vec::new();
-    let mut errors = false;
-    t.clear_errors();
-    for line in lines {
-        if media_slot(line).is_some() {
-            continue;
+/// Validation preserves the previous name across lines, including names
+/// immediately before a localization callback.
+#[derive(Default)]
+pub(super) struct Import {
+    entries: Option<Entries>,
+    index: usize,
+    name: Vec<u8>,
+    failed: bool,
+}
+
+impl Import {
+    pub(super) fn resume<T: Text + ?Sized>(
+        &mut self,
+        t: &mut T,
+        kind: u32,
+        check: bool,
+    ) -> Result<i32, ValidationError> {
+        if self.entries.is_none() {
+            self.entries = Some(match read_entries(t) {
+                Ok(entries) => entries,
+                Err(status) => return Ok(status),
+            });
+            if check {
+                t.clear_errors();
+            }
         }
-        let (error, id, scenario_name) = if let Some(p) = parse_effect(line, kind) {
-            let id = take(p, &mut name);
-            let e = lists::find(l, ScenarioElementKind::Effects, id);
-            if e.is_null() {
-                (EE_SCENARIO_TEXT_ERROR_EFFECT_ID, id, Vec::new())
-            } else if effect_has_text(l, e) {
-                let n = l.name(ScenarioElementKind::Effects, e);
-                if utf8::compare(&name, &n) == 0 {
-                    continue;
+        let entries = self.entries.as_ref().unwrap();
+        if check {
+            while let Some(line) = entries.lines.get(self.index) {
+                self.index += 1;
+                if let Some(error) = validate_line(t, line, kind, &mut self.name) {
+                    self.failed = true;
+                    return Err(error);
+                }
+            }
+        }
+        if self.failed {
+            return Ok(9);
+        }
+        Ok(apply(t, &entries.lines, &entries.texts, kind))
+    }
+}
+
+fn validate_line<T: Text + ?Sized>(t: &T, line: &[u8], kind: u32, name: &mut Vec<u8>) -> Option<ValidationError> {
+    if media_slot(line).is_some() {
+        return None;
+    }
+    let (error, id, scenario_name) = if let Some(p) = parse_effect(line, kind) {
+        let id = take(p, name);
+        match t.find(ScenarioElementKind::Effects, id) {
+            None => (EE_SCENARIO_TEXT_ERROR_EFFECT_ID, id, Vec::new()),
+            Some(e) if t.effect(e).and_then(effect_slot).is_some() => {
+                let n = t.name(e);
+                if utf8::compare(name, &n) == 0 {
+                    return None;
                 }
                 (EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, 0, n)
-            } else {
-                (EE_SCENARIO_TEXT_ERROR_EFFECT_TYPE, 0, Vec::new())
             }
-        } else if let Some(p) = parse_condition(line) {
-            let id = take(p, &mut name);
-            let c = lists::find(l, ScenarioElementKind::Conditions, id);
-            if c.is_null() {
-                (EE_SCENARIO_TEXT_ERROR_CONDITION_ID, id, Vec::new())
-            } else {
-                let mut is_chat = false;
-                l.with_condition(c, &mut |f| is_chat = f.mType == CONDITION_CHAT);
-                if is_chat {
-                    let n = l.name(ScenarioElementKind::Conditions, c);
-                    if utf8::compare(&name, &n) == 0 {
-                        continue;
-                    }
-                    (EE_SCENARIO_TEXT_ERROR_CONDITION_NAME, 0, n)
-                } else {
-                    (EE_SCENARIO_TEXT_ERROR_CONDITION_TYPE, 0, Vec::new())
+            Some(_) => (EE_SCENARIO_TEXT_ERROR_EFFECT_TYPE, 0, Vec::new()),
+        }
+    } else if let Some(p) = parse_condition(line) {
+        let id = take(p, name);
+        match t.find(ScenarioElementKind::Conditions, id) {
+            None => (EE_SCENARIO_TEXT_ERROR_CONDITION_ID, id, Vec::new()),
+            Some(c) if t.condition_type(c) == Some(CONDITION_CHAT) => {
+                let n = t.name(c);
+                if utf8::compare(name, &n) == 0 {
+                    return None;
                 }
+                (EE_SCENARIO_TEXT_ERROR_CONDITION_NAME, 0, n)
             }
-        } else if let Some(p) = parse_player(line) {
-            let id = take(p, &mut name);
-            if id != 0 && (id as u32) < t.players() {
-                continue;
-            }
-            (EE_SCENARIO_TEXT_ERROR_PLAYER, id, Vec::new())
-        } else {
-            (EE_SCENARIO_TEXT_ERROR_TOKEN, 0, Vec::new())
-        };
-        t.error(error, id, line, &scenario_name);
-        errors = true;
-    }
-    if errors {
-        9
+            Some(_) => (EE_SCENARIO_TEXT_ERROR_CONDITION_TYPE, 0, Vec::new()),
+        }
+    } else if let Some(p) = parse_player(line) {
+        let id = take(p, name);
+        if id != 0 && (id as u32) < t.players() {
+            return None;
+        }
+        (EE_SCENARIO_TEXT_ERROR_PLAYER, id, Vec::new())
     } else {
-        0
-    }
+        (EE_SCENARIO_TEXT_ERROR_TOKEN, 0, Vec::new())
+    };
+    Some(ValidationError { kind: error, id, line: line.to_vec(), name: scenario_name })
 }
 
 /// `ImportText`: each entry to the media strings, else the effect, condition or player it names renamed and its
 /// text set; stops with 9 at an unknown token or id, or an element whose kind takes no text (an effect is renamed
 /// first). A player number out of range is skipped.
-pub fn apply<L: Lists + ?Sized, T: Text + ?Sized>(
-    l: &mut L,
-    t: &mut T,
-    lines: &[Vec<u8>],
-    texts: &[Vec<u8>],
-    kind: u32,
-) -> i32 {
+fn apply<T: Text + ?Sized>(t: &mut T, lines: &[Vec<u8>], texts: &[Vec<u8>], kind: u32) -> i32 {
     let mut name: Vec<u8> = Vec::new();
-    let mut result: i32 = 0;
     let none: Vec<u8> = Vec::new();
     for (i, line) in lines.iter().enumerate() {
-        if result != 0 {
-            break;
-        }
         // a last text the file did not end (no final new line): the original read past its list; empty here
         let text = texts.get(i).unwrap_or(&none);
         if let Some(slot) = media_slot(line) {
@@ -381,85 +389,51 @@ pub fn apply<L: Lists + ?Sized, T: Text + ?Sized>(
         }
         if let Some(p) = parse_effect(line, kind) {
             let id = take(p, &mut name);
-            let e = lists::find(l, ScenarioElementKind::Effects, id);
-            result = 0;
-            if e.is_null() {
-                result = 9;
-                continue;
-            }
-            l.set_name(ScenarioElementKind::Effects, e, &name);
-            let mut info = (0u32, 0u32, 0u32);
-            l.with_effect(e, &mut |f| info = (f.mType, f.mMediaAction, f.mObjectAction));
-            let (kind, media, object) = info;
-            if kind == EFFECT_MEDIA {
-                match media {
-                    MEDIA_CHANGE_TEXT => t.set_text(EE_SCENARIO_TEXT_DESCRIPTION, e, text),
-                    MEDIA_SEND_DIALOGUE | MEDIA_SEND_CHAT => t.set_text(EE_SCENARIO_TEXT_MESSAGE, e, text),
-                    _ => result = 9,
-                }
-            } else if kind == EFFECT_OBJECT {
-                if object == OBJECT_CLASS_NAME {
-                    t.set_text(EE_SCENARIO_TEXT_NEW_NAME, e, text);
-                } else {
-                    result = 9;
+            let Some(e) = t.find(ScenarioElementKind::Effects, id) else {
+                return 9;
+            };
+            t.set_name(e, &name);
+            if let Some(fields) = t.effect(e) {
+                if let Some(slot) = effect_slot(fields) {
+                    t.set_text(slot, e, text);
+                } else if matches!(fields.mType, EFFECT_MEDIA | EFFECT_OBJECT) {
+                    return 9;
                 }
             }
             continue;
         }
         if let Some(p) = parse_condition(line) {
             let id = take(p, &mut name);
-            let c = lists::find(l, ScenarioElementKind::Conditions, id);
-            result = 0;
-            let mut is_chat = false;
-            if !c.is_null() {
-                l.with_condition(c, &mut |f| is_chat = f.mType == CONDITION_CHAT);
+            let Some(c) = t.find(ScenarioElementKind::Conditions, id) else {
+                return 9;
+            };
+            if t.condition_type(c) != Some(CONDITION_CHAT) {
+                return 9;
             }
-            if is_chat {
-                l.set_name(ScenarioElementKind::Conditions, c, &name);
-                t.set_text(EE_SCENARIO_TEXT_CHAT, c, text);
-            } else {
-                result = 9;
-            }
+            t.set_name(c, &name);
+            t.set_text(TextSlot::Chat, c, text);
             continue;
         }
         let Some(p) = parse_player(line) else {
-            result = 9;
-            continue;
+            return 9;
         };
         let id = take(p, &mut name) as u32;
-        result = 0;
         if id == 0 || id >= t.players() {
             continue;
         }
         if t.player_name(id).is_some() {
             t.set_player_name(id, &name);
         } else {
-            result = 9;
+            return 9;
         }
     }
-    result
-}
-
-/// `ImportTriggerText`: the file's entries, validated first on request, then applied.
-pub fn import<L: Lists + ?Sized, T: Text + ?Sized>(l: &mut L, t: &mut T, kind: u32, check: bool) -> i32 {
-    let entries = match read_entries(t) {
-        Ok(e) => e,
-        Err(r) => return r,
-    };
-    if check {
-        let r = validate(l, t, &entries.lines, kind);
-        if r != 0 {
-            return r;
-        }
-    }
-    apply(l, t, &entries.lines, &entries.texts, kind)
+    0
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioObjectFields};
-    use crate::scenario::manager::{EeScenarioManagerFields, EeScenarioTimedQueue};
+    use crate::scenario::fields::EeScenarioConditionFields;
 
     /// An element: its name, id and numbers.
     #[derive(Default)]
@@ -476,14 +450,13 @@ mod tests {
         els: Vec<El>,
         conditions: Vec<usize>,
         effects: Vec<usize>,
-        manager: EeScenarioManagerFields,
-        timed: EeScenarioTimedQueue,
     }
 
     /// The elements' texts (by element, then slot), the players, a file read as `fgets` reads it (511 bytes or
     /// through a new line) and written, the errors, the media strings.
     #[derive(Default)]
     struct Host {
+        lists: Mock,
         texts: Vec<[Vec<u8>; 4]>,
         players: Vec<Option<Vec<u8>>>,
         input: Vec<u8>,
@@ -496,22 +469,16 @@ mod tests {
         media: [Vec<u8>; 4],
     }
 
-    fn el(n: usize) -> Element {
-        (n + 1) as Element
-    }
-    fn un(e: Element) -> usize {
-        e as usize - 1
-    }
     fn s(b: &[u8]) -> String {
         String::from_utf8_lossy(b).into_owned()
     }
 
-    impl Mock {
-        fn list(&mut self, list: ScenarioElementKind) -> &mut Vec<usize> {
-            if list == ScenarioElementKind::Conditions {
-                &mut self.conditions
-            } else {
-                &mut self.effects
+    fn import(t: &mut Host, kind: u32, check: bool) -> i32 {
+        let mut import = Import::default();
+        loop {
+            match import.resume(t, kind, check) {
+                Ok(status) => return status,
+                Err(e) => t.errors.push((e.kind, e.id, s(&e.line), s(&e.name))),
             }
         }
     }
@@ -524,93 +491,37 @@ mod tests {
         }
     }
 
-    impl Lists for Mock {
-        fn count(&mut self, list: ScenarioElementKind) -> usize {
-            self.list(list).len()
-        }
-        fn at(&mut self, list: ScenarioElementKind, index: usize) -> Element {
-            self.list(list).get(index).map_or(std::ptr::null_mut(), |&n| el(n))
-        }
-        fn set(&mut self, _: ScenarioElementKind, _: usize, _: Element) {
-            unimplemented!()
-        }
-        fn insert(&mut self, _: ScenarioElementKind, _: usize, _: Element) {
-            unimplemented!()
-        }
-        fn erase(&mut self, _: ScenarioElementKind, _: usize) {
-            unimplemented!()
-        }
-        fn push(&mut self, _: ScenarioElementKind, _: Element) {
-            unimplemented!()
-        }
-        fn create(&mut self, _: ScenarioElementKind) -> Element {
-            unimplemented!()
-        }
-        fn copy(&mut self, _: ScenarioElementKind, _: usize, _: Element) {
-            unimplemented!()
-        }
-        fn destroy(&mut self, _: ScenarioElementKind, _: Element) {
-            unimplemented!()
-        }
-        fn name(&mut self, _: ScenarioElementKind, e: Element) -> Vec<u8> {
-            self.els[un(e)].name.clone()
-        }
-        fn set_name(&mut self, _: ScenarioElementKind, e: Element, name: &[u8]) {
-            self.els[un(e)].name = name.to_vec();
-        }
-        fn id(&mut self, _: ScenarioElementKind, e: Element) -> u32 {
-            self.els[un(e)].id
-        }
-        fn set_id(&mut self, _: ScenarioElementKind, _: Element, _: u32) {
-            unimplemented!()
-        }
-        fn with_condition(&mut self, e: Element, f: &mut dyn FnMut(&mut EeScenarioConditionFields)) {
-            f(&mut self.els[un(e)].condition);
-        }
-        fn with_effect(&mut self, e: Element, f: &mut dyn FnMut(&mut EeScenarioEffectFields)) {
-            f(&mut self.els[un(e)].effect);
-        }
-        fn with_object(&mut self, _: Element, _: &mut dyn FnMut(&mut EeScenarioObjectFields)) {
-            unimplemented!()
-        }
-        fn with_effect_objects(&mut self, _: Element, _: &mut dyn FnMut(&mut [u32])) {
-            unimplemented!()
-        }
-        fn entry_count(&mut self, _: Element, _: bool) -> usize {
-            unimplemented!()
-        }
-        fn with_entry(&mut self, _: Element, _: bool, _: usize, _: &mut dyn FnMut(&mut u32)) {
-            unimplemented!()
-        }
-        fn resource(&mut self, _: usize) -> Vec<u8> {
-            unimplemented!()
-        }
-        fn set_anchor(&mut self, _: Element, _: i32, _: i32) {
-            unimplemented!()
-        }
-        fn load_media(
-            &mut self,
-            _: Option<crate::world::PlayerView<'_>>,
-            _: crate::scenario::manager::EeScenarioUnitClassMedia,
-        ) {
-            unimplemented!()
-        }
-        fn with_manager(&mut self, f: &mut dyn FnMut(&mut EeScenarioManagerFields)) {
-            f(&mut self.manager);
-        }
-        fn with_timed(&mut self, f: &mut dyn FnMut(&mut EeScenarioTimedQueue)) {
-            f(&mut self.timed);
-        }
-    }
-
     impl Text for Host {
-        fn text(&mut self, slot: u32, e: Element) -> Vec<u8> {
-            self.texts[un(e)][slot as usize].clone()
+        type Key = usize;
+        fn elements(&self, list: ScenarioElementKind) -> &[usize] {
+            if list == ScenarioElementKind::Conditions {
+                &self.lists.conditions
+            } else {
+                &self.lists.effects
+            }
         }
-        fn set_text(&mut self, slot: u32, e: Element, text: &[u8]) {
-            self.texts[un(e)][slot as usize] = text.to_vec();
+        fn id(&self, e: usize) -> u32 {
+            self.lists.els[e].id
         }
-        fn players(&mut self) -> u32 {
+        fn name(&self, e: usize) -> Vec<u8> {
+            self.lists.els[e].name.clone()
+        }
+        fn set_name(&mut self, e: usize, name: &[u8]) {
+            self.lists.els[e].name = name.to_vec();
+        }
+        fn effect(&self, e: usize) -> Option<&EeScenarioEffectFields> {
+            Some(&self.lists.els[e].effect)
+        }
+        fn condition_type(&self, e: usize) -> Option<u32> {
+            Some(self.lists.els[e].condition.mType)
+        }
+        fn text(&mut self, slot: TextSlot, e: usize) -> Vec<u8> {
+            self.texts[e][slot as usize].clone()
+        }
+        fn set_text(&mut self, slot: TextSlot, e: usize, text: &[u8]) {
+            self.texts[e][slot as usize] = text.to_vec();
+        }
+        fn players(&self) -> u32 {
             self.players.len() as u32
         }
         fn player_name(&mut self, p: u32) -> Option<Vec<u8>> {
@@ -648,9 +559,6 @@ mod tests {
         }
         fn clear_errors(&mut self) {
             self.errors.clear();
-        }
-        fn error(&mut self, kind: u32, id: i32, line: &[u8], name: &[u8]) {
-            self.errors.push((kind, id, s(line), s(name)));
         }
         fn media(&mut self, slot: u32) -> Vec<u8> {
             self.media[slot as usize].clone()
@@ -699,7 +607,7 @@ mod tests {
 
     /// Effects 0 (none), 5 (change text), 2 (dialogue), 3 (class name), 4 (a media action without a text);
     /// conditions 9 (chat), 6 (chat, no text), 1 (another kind); players nature, 1, none, 3.
-    fn scenario() -> (Mock, Host) {
+    fn scenario() -> Host {
         let mut l = Mock::default();
         let mut t = Host {
             players: vec![Some(b"World".to_vec()), Some(b"Human".to_vec()), None, Some(b"Comp".to_vec())],
@@ -714,13 +622,14 @@ mod tests {
         condition(&mut l, &mut t, 6, "<F>", CONDITION_CHAT, "");
         condition(&mut l, &mut t, 1, "<G>", 2, "other kind");
         t.media = [b"hint".to_vec(), b"after".to_vec(), b"".to_vec(), b"do".to_vec()];
-        (l, t)
+        t.lists = l;
+        t
     }
 
     #[test]
     fn export_writes_the_media_the_texts_and_the_players() {
-        let (mut l, mut t) = scenario();
-        assert_eq!(export(&mut l, &mut t), 0);
+        let mut t = scenario();
+        assert_eq!(export(&mut t), 0);
         assert_eq!(
             s(&t.out),
             "{1_After Math}\nafter\n\n{0_Hints}\nhint\n\n{3_Instructions}\ndo\n\n{2_History}\n\n\n\
@@ -731,29 +640,29 @@ mod tests {
 
     #[test]
     fn export_stops_at_a_write_error_but_the_players_loop_goes_on() {
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         t.fail_writes_after = Some(9);
-        assert_eq!(export(&mut l, &mut t), 9);
+        assert_eq!(export(&mut t), 9);
         // the media's eight writes and the first effect's line, its text not written; then the two players' lines
         assert_eq!(t.writes, 9 + 1 + 2);
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         t.fail_writes_after = Some(2);
-        assert_eq!(export(&mut l, &mut t), 9);
+        assert_eq!(export(&mut t), 9);
         assert_eq!(t.writes, 3);
     }
 
     #[test]
     fn an_export_imports_back_unchanged() {
-        let (mut l, mut t) = scenario();
-        export(&mut l, &mut t);
-        let (mut l2, mut t2) = scenario();
+        let mut t = scenario();
+        export(&mut t);
+        let mut t2 = scenario();
         for texts in t2.texts.iter_mut() {
             *texts = Default::default();
         }
         t2.media = Default::default();
         t2.players[1] = Some(b"x".to_vec());
         t2.file(&t.out);
-        assert_eq!(import(&mut l2, &mut t2, 1, true), 0);
+        assert_eq!(import(&mut t2, 1, true), 0);
         assert!(t2.errors.is_empty());
         assert_eq!(
             t2.texts,
@@ -769,9 +678,9 @@ mod tests {
 
     #[test]
     fn a_text_loses_two_final_new_lines_at_most() {
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         t.file(b"junk before\n{0_Hints}\na\n\n\n\n{2_History}\n\xc3\xbc\n{3_Instructions}\n\n");
-        assert_eq!(import(&mut l, &mut t, 1, false), 0);
+        assert_eq!(import(&mut t, 1, false), 0);
         assert_eq!(t.media[0], b"a\n\n");
         assert_eq!(t.media[2], "\u{fc}".as_bytes());
         assert_eq!(t.media[3], b"");
@@ -779,29 +688,29 @@ mod tests {
 
     #[test]
     fn long_lines_are_read_511_bytes_at_a_time() {
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         let (a, b) = ("a".repeat(600), "b".repeat(511));
         t.file(format!("{{2_History}}\n{a}\n{b}{{3_Effect:<C>}}\nafter\n").as_bytes());
-        assert_eq!(import(&mut l, &mut t, 1, true), 0);
+        assert_eq!(import(&mut t, 1, true), 0);
         assert_eq!(s(&t.media[2]), format!("{a}\n{b}"));
         assert_eq!(s(&t.texts[3][2]), "after");
     }
 
     #[test]
     fn lines_of_three_tokens_are_dropped_and_two_start_an_entry() {
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         t.file(b"{0_Hints}\none\na{b}c\n{a}{b}\n{}\n");
-        assert_eq!(import(&mut l, &mut t, 1, false), 0);
+        assert_eq!(import(&mut t, 1, false), 0);
         // a line of fewer than two tokens is appended whole, braces included
         assert_eq!(t.media[0], b"one\n{}");
         t.file(b"x{y\n");
-        assert_eq!(import(&mut l, &mut t, 1, true), 9);
+        assert_eq!(import(&mut t, 1, true), 9);
         assert_eq!(t.errors, vec![(EE_SCENARIO_TEXT_ERROR_TOKEN, 0, "x".into(), "".into())]);
     }
 
     #[test]
     fn validation_lists_every_bad_entry() {
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         t.file(
             "{3_Effect:Renamed}\nt\n{0_Player Name:Z}\n{4_Player Name:Y}\n{3_Player Name:ok}\n{7_Bogus}\n\
              {99_Effect:x}\n{4_Effect:<D>}\n{99_Condition:x}\n{1_Condition:<G>}\n{9_Condition:Wrong}\n\
@@ -809,7 +718,7 @@ mod tests {
                 .as_bytes(),
         );
         let before = t.media.clone();
-        assert_eq!(import(&mut l, &mut t, 1, true), 9);
+        assert_eq!(import(&mut t, 1, true), 9);
         assert_eq!(t.media, before);
         let e = |k, id, line: &str, name: &str| (k, id, line.to_string(), name.to_string());
         assert_eq!(
@@ -832,53 +741,53 @@ mod tests {
 
     #[test]
     fn applying_stops_at_the_first_bad_entry_an_effect_renamed_first() {
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         t.file(
             b"{3_Effect:New}\nnew class\n{0_Player Name:Z}\n{9_Player Name:Y}\n{3_Player Name:P3}\n\
               {4_Effect:Media}\nx\n{0_Hints}\nlate\n",
         );
-        assert_eq!(import(&mut l, &mut t, 1, false), 9);
-        assert_eq!(s(&l.els[3].name), "New");
+        assert_eq!(import(&mut t, 1, false), 9);
+        assert_eq!(s(&t.lists.els[3].name), "New");
         assert_eq!(s(&t.texts[3][2]), "new class");
         assert_eq!(t.players[3].as_deref(), Some(&b"P3"[..]));
         // the media effect whose action takes no text: renamed, then the stop
-        assert_eq!(s(&l.els[4].name), "Media");
+        assert_eq!(s(&t.lists.els[4].name), "Media");
         assert_eq!(t.media[0], b"hint");
         // a missing player in range stops too
         t.file(b"{2_Player Name:P2}\n{0_Hints}\nlate\n");
-        assert_eq!(import(&mut l, &mut t, 1, false), 9);
+        assert_eq!(import(&mut t, 1, false), 9);
         assert_eq!(t.media[0], b"hint");
     }
 
     #[test]
     fn version_0_names_effects_by_the_first_underscore() {
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         let file = b"{5_<A>}\nzero\n{2_Effect:<B>}\nzero two\n{9_Condition:<E>}\nxx\n";
         t.file(file);
-        assert_eq!(import(&mut l, &mut t, 0, true), 9);
+        assert_eq!(import(&mut t, 0, true), 9);
         assert_eq!(t.errors[0], (EE_SCENARIO_TEXT_ERROR_EFFECT_NAME, 0, "2_Effect:<B>".into(), "<B>".into()));
         assert_eq!(t.errors[1], (EE_SCENARIO_TEXT_ERROR_EFFECT_ID, 9, "9_Condition:<E>".into(), "".into()));
         t.file(file);
-        assert_eq!(import(&mut l, &mut t, 0, false), 9);
+        assert_eq!(import(&mut t, 0, false), 9);
         assert_eq!(s(&t.texts[1][0]), "zero");
-        assert_eq!(s(&l.els[2].name), "Effect:<B>");
+        assert_eq!(s(&t.lists.els[2].name), "Effect:<B>");
         // "<id>_" alone: the name of the entry before is kept
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         t.file(b"{5_Renamed}\none\n{2_}\ntwo\n");
-        assert_eq!(import(&mut l, &mut t, 0, false), 0);
-        assert_eq!(s(&l.els[2].name), "Renamed");
+        assert_eq!(import(&mut t, 0, false), 0);
+        assert_eq!(s(&t.lists.els[2].name), "Renamed");
         assert_eq!(s(&t.texts[2][1]), "two");
     }
 
     #[test]
     fn a_file_without_a_final_new_line_gives_its_last_entry_no_text() {
-        let (mut l, mut t) = scenario();
+        let mut t = scenario();
         t.file(b"{0_Hints}\none\n{2_History}\nlast");
-        assert_eq!(import(&mut l, &mut t, 1, true), 0);
+        assert_eq!(import(&mut t, 1, true), 0);
         assert_eq!(t.media[0], b"one");
         assert_eq!(t.media[2], b"");
         t.file(b"");
-        assert_eq!(import(&mut l, &mut t, 1, true), 0);
+        assert_eq!(import(&mut t, 1, true), 0);
     }
 
     #[test]

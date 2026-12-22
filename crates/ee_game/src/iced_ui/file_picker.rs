@@ -6,7 +6,7 @@
 //! label, a scrollable file list box (with toolkit blue selection highlight), and three framed [`FlatButton`]s
 //! (Load, Cancel, Delete — opacity 0.75 on forms 13 & 20, 1.0 on form 4). The forms are model-backed
 //! (`iced_ui::nav`): their file lists are the screen's model, and a button's press runs its control's event, the one
-//! its form's factory made (`screens::save_load`; form 4's Cancel opens the form the load was made for) or the one the
+//! its form's factory made (`menu::save_load`; form 4's Cancel opens the form the load was made for) or the one the
 //! screen's opener hung on it (the lobby's load screen on form 4's).
 
 use ee_iced::{Element, FlatButton, PanelSkin, ProbeWrap, SkinnedPanel, UiRenderer};
@@ -96,10 +96,10 @@ impl FilePickerKind {
         let at = self.buttons().iter().position(|&c| c == control)?;
         let id = self.button_events()[at];
         let event = match self {
-            FilePickerKind::LoadGame => crate::screens::save_load::sp_load_event_for(id),
-            FilePickerKind::Scenario => crate::screens::save_load::scenario_load_event_for(id),
+            FilePickerKind::LoadGame => crate::menu::save_load::sp_load_event_for(id),
+            FilePickerKind::Scenario => crate::menu::save_load::scenario_load_event_for(id),
             FilePickerKind::InGameLoad => {
-                crate::screens::factories::save_load_event_for(id, game.screen_active, game.in_editor)
+                crate::ui_runtime::factories::save_load_event_for(id, game.screen_active, game.in_editor)
             }
         };
         (event != 0).then_some(event)

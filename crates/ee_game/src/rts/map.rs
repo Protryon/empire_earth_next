@@ -14,27 +14,13 @@ pub fn tile_size() -> f32 {
     f32::from_bits(TILE_SIZE.load(Ordering::Relaxed))
 }
 
-/// Borrows the live [`Map`] at transitional handle `map`.
-///
-/// # Safety
-/// `map` is a live `Map` owned by `World`.
-#[inline]
-pub unsafe fn map_ref<'a>(map: usize) -> &'a Map {
-    crate::gamecpp::records::at_head_mut(map, 0)
+pub(crate) fn read_terrain<R>(
+    handle: usize,
+    read: impl FnOnce(&ee_sim::terrain::TerrainField) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
+    crate::gamecpp::global_objects::with_map(handle, |map| read(&map.terrain), sim_world)
 }
-
-/// Borrows the live [`Map`] at transitional handle `map`.
-#[inline]
-pub fn map<'a>(map: usize) -> &'a Map {
-    crate::gamecpp::records::at_head_mut(map, 0)
-}
-
-/// Mutably borrows the live [`Map`] at transitional handle `map`.
-#[inline]
-pub fn map_mut<'a>(map: usize) -> &'a mut Map {
-    crate::gamecpp::records::at_head_mut(map, 0)
-}
-
 /// Initialize the map and publish the tile size used by terrain edits.
 pub fn new_map(scale: f32) -> Box<Map> {
     let map = Box::new(Map::new(scale));
@@ -48,12 +34,7 @@ pub fn create(m: &mut Map, width: i32, height: i32, players: u32, create_tiles: 
     let mut left = height - 1;
     let mut left_shrinking = true;
     let mut right_growing = true;
-    m.rts.mL195608 = height - 1;
-    m.rts.mL195614 = width;
-    m.rts.mSize = width + height;
-    m.rts.mL195610 = height;
-    m.rts.mU19561C = players;
-    m.rts.mL19560C = m.rts.mSize + width - 1;
+    m.configure_dimensions(width, height, players);
     m.rts.mB195620 = true;
     m.rts.mF1955F8 = 84.0;
     m.rts.mF1955FC = 42.0;
@@ -98,6 +79,7 @@ mod tests {
     #[test]
     fn create_makes_the_diamond_of_tiles() {
         let mut m = new_map(1.0);
+        ee_sim::World::new().name_map(&mut m);
         create(&mut m, 2, 3, 4, true);
         assert_eq!(m.rts.mSize, 5);
         assert_eq!((m.rts.mL195608, m.rts.mL195614, m.rts.mL195610, m.rts.mU19561C, m.rts.mL19560C), (2, 2, 3, 4, 6));

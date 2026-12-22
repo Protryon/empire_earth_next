@@ -115,6 +115,21 @@ def data_tree(a):
     return exe_boot.data_tree()
 
 
+def second_stage(name):
+    """build/fixture_game/<STAGE>-<name>: a second install staged from the run's STAGE (hard links, the folders the
+    game writes into copied), for an instance that must not share the first one's writable folders (two players
+    saving one multiplayer game each write Saved Games/<name>.ees: in one folder the second create fails)."""
+    import exe_boot
+    d = STAGE.parent / f'{STAGE.name}-{name}'
+    if d.resolve().parent != (ROOT / 'build' / 'fixture_game').resolve():
+        raise ValueError('the stage must stay inside build/fixture_game')
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    exe_boot.stage_tree(STAGE, d)   # the exe and config.yaml with the root's files
+    return d
+
+
 def stage(a, tree):
     """build/fixture_game/stage: the exe and the data tree (exe_boot.stage_tree: hard links, the folders the game
     writes into copied) and a fresh config.yaml with the run's pins."""
@@ -126,7 +141,7 @@ def stage(a, tree):
     STAGE.mkdir(parents=True)
     shutil.copy(a.exe, STAGE / EXE)
     exe_boot.stage_tree(tree, STAGE)
-    # the stage's Data/ai and Data/db are this checkout's data/ai and data/db, whatever the tree holds (a shared tree
+    # the stage's Data/ai, Data/lang and Data/db are this checkout's data/ai, data/lang and data/db, whatever the tree holds (a shared tree
     # can lag: one built before the "classic" key left the lobby's Classic without an AI, and the computers stood
     # idle). open_data.json is copied first, so recording the hashes never writes through a hard link into the tree
     meta = STAGE / 'open_data.json'
@@ -138,6 +153,7 @@ def stage(a, tree):
     import open_data
     open_data.refresh_scripts(STAGE)
     open_data.refresh_db(STAGE)
+    open_data.refresh_languages(STAGE)
     pins = ['audio.music.enabled=true']   # as game_session.py: the mixer runs (the null device without audio)
     if a.pt_rate:
         pins += [f'network.pt_rate.min={a.pt_rate}', f'network.pt_rate.max={a.pt_rate}']
@@ -163,10 +179,12 @@ def stage(a, tree):
 class Game(fixture_driver.Game):
     """The staged exe under the fixture; captures are window captures on Windows (fixture_driver.capture_frame)."""
 
-    def __init__(self, a, out, label=None):
+    def __init__(self, a, out, label=None, stage=None):
+        # stage: another staged tree for this instance (second_stage), else the run's STAGE
+        root = stage or STAGE
         env = harness_slot.game_env(os.environ, getattr(a, 'slot', None), label)
         for name in ('EE_TEST_TIME_FACTOR', 'EE_TEST_SEED', 'EE_TEST_NO_HUMAN_DEFEAT', 'EE_GX_NULL3D', 'EE_SIM_CAPTURE', 'EE_CONFIG',
-                     'EE_DATA_ROOT', 'EE_RENDER_STATS', 'EE_TEST_FAKE_ADAPTER'):
+                     'EE_DATA_ROOT', 'EE_RENDER_STATS'):
             env.pop(name, None)   # only this run's switches
         env.update(getattr(a, 'extra_env', None) or {})   # a driver's own test switches (lan_game.py)
         if getattr(a, 'session', None) and a.session.get('render_stats'):
@@ -182,8 +200,8 @@ class Game(fixture_driver.Game):
             # (renderer/terrain_state.rs: set but empty, EE_SIM_CAPTURE opens no capture file)
             env['EE_SIM_CAPTURE'] = ''
         if not WINDOWS:
-            env['EE_DATA_ROOT'] = str(STAGE)
-        super().__init__(out, [str(STAGE / EXE)], env, cwd=str(STAGE), deadline=time.monotonic() + a.timeout)
+            env['EE_DATA_ROOT'] = str(root)
+        super().__init__(out, [str(root / EXE)], env, cwd=str(root), deadline=time.monotonic() + a.timeout)
 
     def capture(self, name):
         return fixture_driver.capture_frame(self, name)
@@ -783,8 +801,9 @@ def pclick(g, form, x, y, what, settle=1.5):
     # Hovering can replace or remove the help label, changing the probe indices. Resolve the target
     # from the state after moving the pointer. The help label is transparent to a real click.
     seq = g.command(f'pointer {form} {int(x)} {int(y)} 0')
-    st = g.wait(lambda s: s['command'] >= seq and s['form'] == form and s.get('iced_top_form') == form,
-                what, 30)
+    g.wait(lambda s: s['command'] >= seq, what, 30)
+    wait_iced_synced(g, what)
+    st = g.wait(lambda s: s['form'] == form and s.get('iced_top_form') == form, what, 30)
     under = []
     for i, w in st['iced'].items():
         if w['key'] == 'editor_help_label':
@@ -1270,8 +1289,25 @@ def widget(g, form, key, what):
     raise RuntimeError(f'{what}: no iced widget {key!r} on form {form}: {keys}')
 
 
-def click_widget(g, coverage, form, key, what, timeout=60):
+def settled_widget(g, form, key, what, timeout=10):
+    """widget(), once two listings in a row (0.25 s apart) put the same keys at the same indexes: `iclick` names an
+    index, and a listing read while a screen still lays out its widgets (the main menu right after it shows) can
+    point the index at another widget (Single Player for MultiPlayer)."""
     i, listing = widget(g, form, key, what)
+    end = time.monotonic() + timeout
+    while True:
+        time.sleep(0.25)
+        j, again = widget(g, form, key, what)
+        same = {n: w['key'] for n, w in again.items()} == {n: w['key'] for n, w in listing.items()}
+        if same and i == j:
+            return i, again
+        if time.monotonic() > end:
+            raise RuntimeError(f'{what}: the iced widgets of form {form} did not settle in {timeout} s')
+        i, listing = j, again
+
+
+def click_widget(g, coverage, form, key, what, timeout=60):
+    i, listing = settled_widget(g, form, key, what)
     seq = fixture_driver._command(g, f'iclick {form} {i}', ('iced-clicked',), what, timeout)
     if coverage is not None:
         screen = 'editor' if form in EDITOR_FORMS else str(form)
@@ -1309,6 +1345,49 @@ def capture_pointer(g, form, key=None):
         left, top, width, height = listing[i]['rect']
         x, y = int(left + width / 2), int(top + height / 2)
     fixture_driver._command(g, f'pointer {form} {x} {y} 0', ('pointer-moved',), f'capture pointer {form}')
+
+
+def capture_pointer_position(g):
+    previous = g.pointer_at
+    if previous is None:
+        # Windows starts centered without a fixture pointer command. Save that position
+        # before capture_pointer records (0, 0) as the last explicit pointer.
+        width, height = fixture_driver.window_state(g)['window'] or (1024, 768)
+        previous = width // 2, height // 2
+    return previous
+
+
+def capture_game_tools(g, ms):
+    """Park outside the menu for the capture, then leave the pointer clear of editor edge scrolling."""
+    previous = capture_pointer_position(g)
+    capture_pointer(g, EDITORS)
+    g.wait(lambda s: 'iced_help 0' in g.raw(), 'Game Tools help closed', 30)
+    ms('game-tools', EDITORS)
+    editor_pointer_back(g, EDITORS, 'game tools', previous)
+
+
+def capture_civ_builder(g, ms):
+    """Check a real bonus hover separately from the idle builder and file list captures."""
+    previous = capture_pointer_position(g)
+    index, listing = widget(g, CIV_BUILDER, 'available_list', 'hover a civilization bonus')
+    left, top, width, height = map(round, listing[index]['rect'])
+    # The first purchasable row is below the category header (center 24px down a 416px list at 768p).
+    x, y = left + 2 * width // 3, top + round(24 * height / 416)
+    fixture_driver._command(g, f'pointer {CIV_BUILDER} {x} {y} 0', ('pointer-moved',), 'hover first bonus')
+    wait_iced_synced(g, 'first bonus hovered')
+    (g.out / 'diagnostics').mkdir(exist_ok=True)
+    hovered = fixture_driver.capture_frame(g, 'diagnostics/civ-builder-hover')
+    capture_pointer(g, CIV_BUILDER)
+    idle = ms('civ-builder', CIV_BUILDER)
+    assert_civ_builder_list_not_blank(idle)
+    # Sample the opposite end of the row so the moving cursor alone cannot pass the check.
+    dy = max(1, round(4 * height / 416))
+    box = (left + width // 12, y - dy, left + width // 3, y + dy)
+    n, total = changed(idle, hovered, box, step=1)
+    if n <= total // 2:
+        raise RuntimeError(f'civ-builder: first bonus did not highlight on hover ({n}/{total} pixels changed)')
+    g.note(f'CIV BUILDER HOVER PASS: {n}/{total} pixels changed')
+    return previous
 
 
 def editor_pointer_back(g, form, what, at=None):
@@ -1359,7 +1438,8 @@ def editor_toggle_hide_ui(g, coverage, form, what):
     """Toggle Hide UI and check both the game view and the panels on the Triggers tab."""
     seq = click_widget(g, coverage, form, ('et_chk_hide_ui', 'se_chk_hide_ui'), what, 30)
     g.wait(lambda s: s['command'] >= seq, what, 30)
-    time.sleep(1.5)
+    # The command can finish while iced still publishes the previous panel list.
+    wait_iced_synced(g, what)
     hide = what.endswith(' on')
     view = ' '.join(editor_step(g, form, 'view'))
     if f'hidden={int(hide)}' not in view:
@@ -1439,16 +1519,25 @@ def chat_input_view(raw):
 
 
 def forced_dialogs(g, cov, results):
+    # The menu behind a dialog retains the help banner visible when it opens.
+    # Restore the original cursor over the dialog only after the menu has lost hover.
+    previous = capture_pointer_position(g)
+    capture_pointer(g, MAIN)
+    wait_iced_synced(g, 'main menu before dialogs')
+    g.wait(lambda s: 'iced_help 0' in g.raw(), 'main menu help closed', 30)
     for name, kind, mode, close_key in FORCED_DIALOGS:
         g.wait(lambda s: s['form'] == MAIN, f'the main menu for {name}', 60)
         seq = fixture_driver._command(g, f'dialog {MAIN} {kind}', ('dialog-shown',), name, 60)
         g.wait(lambda s: s['command'] >= seq and s['form'] == MESSAGE_BOX, f'{name}: the message box', 60)
         widget(g, MESSAGE_BOX, close_key, name)
+        editor_pointer_back(g, MESSAGE_BOX, name, previous)
         time.sleep(1)
         milestone(g, results, name, MESSAGE_BOX, view=modal_dialog_view)
         if results[-1]['view'] != f'modal_dialog:{mode}':
             raise RuntimeError(f'{name}: the run shows {results[-1]["view"]!r}, not modal_dialog:{mode}')
+        capture_pointer(g, MESSAGE_BOX)
         press(g, cov, MESSAGE_BOX, close_key, (MAIN,), f'{name} closed by {close_key}')
+    editor_pointer_back(g, MAIN, 'main menu after dialogs', previous)
 
 
 def random_map_combo(g, cov, results):
@@ -1593,14 +1682,10 @@ def iced_tour(g, a, summary):
     # the game tools: the civilization builder, the scenario editor and its tabs, the campaign editor
     press(g, cov, MAIN, 'game_tools', (EDITORS,), 'game tools')
     # This view has no hovered tool. The menu's center pointer would open Scenario Editor help.
-    previous_pointer = g.pointer_at
-    capture_pointer(g, EDITORS)
-    g.wait(lambda s: 'iced_help 0' in g.raw(), 'Game Tools help closed', 30)
-    ms('game-tools', EDITORS)
-    editor_pointer_back(g, EDITORS, 'game tools', previous_pointer)
+    capture_game_tools(g, ms)
     press(g, cov, EDITORS, 'civ_builder', (CIV_BUILDER,), 'civilization builder', 120)
     time.sleep(2)
-    assert_civ_builder_list_not_blank(ms('civ-builder', CIV_BUILDER))
+    before_civ = capture_civ_builder(g, ms)
     seq_name = g.command(f'screenevent {CIV_BUILDER} {EV["cb_show_name"]}')
     g.wait(lambda s: s['command'] >= seq_name and s['form'] == CIV_NAME, 'civilization name dialog', 60)
     time.sleep(0.5)
@@ -1612,6 +1697,7 @@ def iced_tour(g, a, summary):
     press(g, cov, CIV_BUILDER, 'load_civ', (CIV_LOAD,), 'civilization load dialog')
     ms('civ-load', CIV_LOAD, differ='civ-save')
     press(g, cov, CIV_LOAD, 'load_cancel', (CIV_BUILDER,), 'load dialog cancelled')
+    editor_pointer_back(g, CIV_BUILDER, 'civilization builder', before_civ)
     press(g, cov, CIV_BUILDER, 'exit_civ', (EDITORS, MAIN), 'civilization builder closed', 120)
     time.sleep(0.5)
     if g.state()['form'] == MAIN:

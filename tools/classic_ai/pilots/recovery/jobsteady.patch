@@ -1,0 +1,21 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -1153,7 +1153,17 @@
+         print(string.format("classic_lua labor.jobs patches=%d fields=%d hunt=%d wood=%d boats=%d",
+             patches, fields, hunt, wood, view.boats))
+     end
+-    return patches + fields + hunt + wood
++    -- A raid can briefly close a field or a metal patch. Remember the
++    -- high point in the current and previous two-minute windows for
++    -- recruitment only. The assignment pass still skips dangerous jobs.
++    local jobs = patches + fields + hunt + wood
++    local window = view.time // 120000
++    if rm.job_window ~= window then
++        rm.prior_jobs = rm.job_window == window - 1 and rm.peak_jobs or 0
++        rm.job_window, rm.peak_jobs = window, 0
++    end
++    rm.peak_jobs = math.max(rm.peak_jobs, jobs)
++    return math.max(rm.prior_jobs, rm.peak_jobs)
+ end
+
+ -- End-of-step snapshot. Read the same field exclusions and tower

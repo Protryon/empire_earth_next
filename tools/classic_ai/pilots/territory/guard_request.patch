@@ -1,0 +1,82 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -117,6 +117,7 @@
+     end
+     R.add_costs(memory, U().ledger_cost(class), 1)
+     print(string.format("classic_lua build.queue %s e=%d", class, t.epoch))
++    return item
+ end
+
+ -- DropObsoleteRequests
+@@ -456,6 +457,49 @@
+     end
+     return nil
+ end
++
++-- A tower requested by the economy has a particular crew to protect.
++-- A different drop site can become the builder's first choice while the
++-- order waits, and the original crew may have moved on.
++local function crew_tower_site(view, memory, class, request)
++    if not request or view.epoch < 2 or memory.t.deathmatch then return end
++    local tx, ty = R.town(view)
++    local u = R.unit(request)
++    if not tx or not u or R.gatherers(request) == 0 or not R.in_claim(view, memory, u.x, u.y)
++        or R.danger_at(memory, u.x, u.y) or not ai.reach(tx, ty, u.x, u.y) then
++        return
++    end
++    local info = R.class_of(class)
++    local range = (info.range or 0) // 100
++    if range < 3 then return end
++    local offset = (info.size or 0) // 2
++    local spacing = T.b(memory, "tower_spacing_k") * range // 1000
++    -- Leave room for the miners. Prefer the town side of the patch.
++    local sites = {}
++    for i, delta in ipairs({{3, 0}, {-3, 0}, {0, 3}, {0, -3}, {2, 2}, {-2, 2}, {2, -2}, {-2, -2}}) do
++        local x, y = u.x + delta[1], u.y + delta[2]
++        if x >= offset and y >= offset then
++            sites[#sites + 1] = {x = x - offset, y = y - offset, distance = d2(tx, ty, x, y), order = i}
++        end
++    end
++    table.sort(sites, function(a, b)
++        if a.distance ~= b.distance then return a.distance < b.distance end
++        return a.order < b.order
++    end)
++    for _, site in ipairs(sites) do
++        local x, y = site.x, site.y
++        -- These eight single-tile checks do not use up the general
++        -- ring searches that other construction requests rely on.
++        if not M.tower_near(view, x, y, spacing * spacing) and not R.enemy_near(x, y)
++            and not R.danger_at(memory, x, y) and ai.reach(tx, ty, x, y)
++            and ai.find_site(class, x, y, {max = 0, margin = true}) then
++            print(string.format("classic_lua tower.guard target=%d site=%d,%d workers=%d", request, x, y,
++                R.gatherers(request)))
++            return x, y
++        end
++    end
++end
++
+
+ -- FindTowerSite: an island map's coasts first; then the centres with a drop site, the active ones nearest the town
+ -- first; then the gates; then the choke points by the towns
+@@ -783,7 +827,8 @@
+     end
+     local x, y, fid = req.x, req.y, nil
+     if x == 0 and y == 0 then
+-        x, y, fid = M.find_site(view, memory, class)
++        x, y = crew_tower_site(view, memory, class, req.guard)
++        if not x then x, y, fid = M.find_site(view, memory, class) end
+     end
+     if x == nil then
+         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -315,7 +315,8 @@
+                 if u ~= nil and R.gatherers(u.id) > 0 and R.in_claim(view, memory, u.x, u.y)
+                     and not B().tower_near(view, u.x, u.y, 64) then
+                     rm.guard_last = view.time
+-                    B().queue(view, memory, tower, false, true)
++                    local req = B().queue(view, memory, tower, false, true)
++                    if req and view.epoch >= 2 and not memory.t.deathmatch then req.guard = u.id end
+                     return
+                 end
+             end

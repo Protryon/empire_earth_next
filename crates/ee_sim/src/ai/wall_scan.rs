@@ -1,5 +1,5 @@
 //! Wall checks use the RTS map only after publication. Collect the full
-//! EEGetUnitsOn(Tile) output for capture even after finding a match.
+//! EEGetUnitsOn(Tile) ids for capture even after finding a match.
 
 use crate::world::{ClassView, MapView, UnitView};
 
@@ -8,14 +8,14 @@ pub(super) fn scan<'w, R>(
     published: u64,
     tiles: &[[i32; 2]],
     mut choose: impl FnMut(UnitView<'w>, ClassView<'w>) -> Option<R>,
-) -> (Vec<u64>, Option<R>) {
+) -> (Vec<u32>, Option<R>) {
     let mut units = Vec::new();
     let mut found = None;
     if let Some(map) = MapView::from_world_handle(world, published) {
         for &[x, y] in tiles {
             let Some(tile) = map.tile(x.into(), y.into()) else { continue };
             for u in tile.units_in(world).flatten() {
-                units.push(u.handle());
+                units.push(u.id());
                 if found.is_none() {
                     if let Some(class) = u.class_in(world) {
                         found = choose(u, class);
@@ -33,7 +33,8 @@ mod tests {
 
     #[test]
     fn only_the_published_grid_contributes_and_capture_keeps_all_entries_in_order() {
-        let f = crate::world::view_tests::fixture();
+        let sim_world = &mut crate::World::new();
+        let f = crate::world::view_tests::fixture(sim_world);
         crate::world::game_hooks::with_world_mut(|world| {
             let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
             tile.add_unit_raw(f.soldier_addr as u64);
@@ -49,7 +50,7 @@ mod tests {
             });
             assert_eq!(found, Some(0x0100_0002));
             assert_eq!(visits, 1);
-            assert_eq!(units, [f.soldier_addr as u64, f.tree_addr as u64].repeat(2));
+            assert_eq!(units, [0x0100_0002, 0x0100_0001].repeat(2));
         });
     }
 }

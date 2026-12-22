@@ -1,11 +1,11 @@
-//! Replays `tests/util/util_golden.cpp`'s trace of the original `UGraph.cpp` and `U2DFractal.cpp` over the C interface
-//! of the Rust objects: every operation line is applied, and the state lines the driver printed after it must be
+//! Replays `tests/util/util_golden.cpp`'s trace of the original `UGraph.cpp` and `U2DFractal.cpp` on the Rust
+//! objects: every operation line is applied, and the state lines the driver printed after it must be
 //! what the Rust objects print. `golden_util.txt` is the head of the trace (checked in);
 //! `EE_UTIL_GOLDEN=<file> cargo test -p ee_util --lib golden -- --nocapture` replays a whole one.
 
 use crate::util::*;
 
-fn series_state(s: &EeUtilSeries) -> String {
+fn series_state(s: &GraphSeries) -> String {
     let c = s.color();
     let r = s.range();
     let pts = s.points();
@@ -28,12 +28,12 @@ fn series_state(s: &EeUtilSeries) -> String {
 }
 
 #[derive(Default, Clone)]
-struct Graph {
-    graph: EeUtilGraph,
+struct GraphSlot {
+    graph: Graph,
     strings: [String; 3],
 }
 
-fn graph_state(slot: usize, g: &Graph, out: &mut Vec<String>) {
+fn graph_state(slot: usize, g: &GraphSlot, out: &mut Vec<String>) {
     let r = g.graph.range();
     let n = g.graph.len();
     out.push(format!(
@@ -45,7 +45,7 @@ fn graph_state(slot: usize, g: &Graph, out: &mut Vec<String>) {
     }
 }
 
-fn fractal_rows(f: &EeUtilFractal, d: u32, out: &mut Vec<String>) {
+fn fractal_rows(f: &Fractal, d: u32, out: &mut Vec<String>) {
     for x in 0..d {
         let mut row = String::from(" ");
         for y in 0..d {
@@ -58,9 +58,9 @@ fn fractal_rows(f: &EeUtilFractal, d: u32, out: &mut Vec<String>) {
 /// Replays a trace; returns the number of operations checked.
 fn replay(text: &str) -> usize {
     let lines: Vec<&str> = text.lines().collect();
-    let mut series: Vec<EeUtilSeries> = Vec::new();
-    let mut graphs: Vec<Graph> = Vec::new();
-    let mut fractal: Option<(EeUtilFractal, u32)> = None;
+    let mut series: Vec<GraphSeries> = Vec::new();
+    let mut graphs: Vec<GraphSlot> = Vec::new();
+    let mut fractal: Option<(Fractal, u32)> = None;
     let mut checked = 0;
     let mut at = 0;
     while at < lines.len() {
@@ -74,12 +74,12 @@ fn replay(text: &str) -> usize {
         let mut series_slot = None;
         match w[0] {
             "seq" => {
-                series = vec![EeUtilSeries::default(); 6];
-                graphs = vec![Graph::default(); 4];
+                series = vec![GraphSeries::default(); 6];
+                graphs = vec![GraphSlot::default(); 4];
                 continue;
             }
             "snew" => {
-                series[u(1)] = EeUtilSeries::default();
+                series[u(1)] = GraphSeries::default();
                 series_slot = Some(u(1));
             }
             "scopy" | "sasg" => {
@@ -88,7 +88,7 @@ fn replay(text: &str) -> usize {
                 series_slot = Some(u(1));
             }
             "sadd" => {
-                series[u(1)].add_point(EeUtilPoint { x: n(2) as _, y: n(3) as _ });
+                series[u(1)].add_point(GraphPoint { x: n(2) as _, y: n(3) as _ });
                 series_slot = Some(u(1));
             }
             "sclr" => {
@@ -100,7 +100,7 @@ fn replay(text: &str) -> usize {
                 series_slot = Some(u(1));
             }
             "scol" => {
-                let c = EeUtilColor { red: hex(2), green: hex(3), blue: hex(4) };
+                let c = GraphColor { red: hex(2), green: hex(3), blue: hex(4) };
                 series[u(1)].set_color(c);
                 series_slot = Some(u(1));
             }
@@ -114,7 +114,7 @@ fn replay(text: &str) -> usize {
                 series_slot = Some(u(1));
             }
             "gnew" => {
-                graphs[u(1)] = Graph::default();
+                graphs[u(1)] = GraphSlot::default();
                 graph_state(u(1), &graphs[u(1)], &mut out);
             }
             "gcopy" => {
@@ -161,7 +161,7 @@ fn replay(text: &str) -> usize {
             }
             "frac" => {
                 let d = n(1) as u32;
-                let mut f = EeUtilFractal::new(d);
+                let mut f = Fractal::new(d);
                 f.compute(hex(2), hex(3), n(4) as u32);
                 fractal_rows(&f, d, &mut out);
                 fractal = Some((f, d));

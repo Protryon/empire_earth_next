@@ -1,5 +1,6 @@
 //! Resolve only the requested records. Collection snapshots own their
 //! contents so the World is released before the first primitive write.
+use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::units::save_prim::SaveIo;
 use crate::units::unit_save::*;
 use crate::world::view::UnitView;
@@ -29,13 +30,34 @@ pub(super) enum RetainedLink {
     Owner,
 }
 impl RetainedLink {
-    pub(super) fn retained_in(self, world: &crate::World, source: u64) -> Option<u64> {
+    pub(super) fn clear(self) -> UnitEdit {
+        match self {
+            Self::LastAttacker => UnitEdit::ClearLastAttacker,
+            Self::Owner => UnitEdit::ClearOwner,
+        }
+    }
+
+    fn retained_in(self, world: &crate::World, source: u64) -> Option<u64> {
         let cx = &world.units().get_by_handle(source)?.complex;
         let id = match self {
             Self::LastAttacker => cx.mLastAttacker,
             Self::Owner => cx.mOwner,
         }?;
         Some(world.units().handle_of(id).unwrap_or_default())
+    }
+}
+
+/// Only a final release requires the original link to remain visible for
+/// a destructor. Otherwise clear the link in the same edit that found it.
+impl RecordUpdate for RetainedLink {
+    type Output = Option<super::cu_records::FinalRelease>;
+    fn apply(self, world: &mut crate::World, source: u64) -> Self::Output {
+        let handle = self.retained_in(world, source)?;
+        if let Some(last) = super::cu_records::FinalRelease::take(world, handle) {
+            return Some(last);
+        }
+        self.clear().apply(super::rec::unit_mut_in(world, source)?);
+        None
     }
 }
 
@@ -78,6 +100,7 @@ pub(super) fn saved_id(world: &crate::World, u: &UnitView<'_>, key: SavedId) -> 
         SavedId::Command => u.command_type(),
         SavedId::GatheredResource => saved_unit_id(world, u.gathered_resource_id()),
         SavedId::LastAttacker => saved_unit_id(world, u.last_attacker_id()),
+        SavedId::BlockingUnit => saved_unit_id(world, u.complex_fields().mBlockingUnit),
         SavedId::Owner => saved_unit_id(world, u.owner_id()),
         SavedId::Mine => saved_unit_id(world, u.mine_id()),
         SavedId::Herd => world.areas().herd_fields(u.herd_handle()).map_or(0, |f| u32::from(f.mID)),

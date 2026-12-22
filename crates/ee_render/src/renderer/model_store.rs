@@ -9,6 +9,9 @@
 
 use std::collections::{HashSet, VecDeque};
 
+use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use glam::Vec3;
+
 use crate::geval::viewport::GeViewport;
 
 use super::gltf_mesh::{LoadedModel, LoadedNode, ModelBounds};
@@ -32,10 +35,8 @@ impl ViewPlane {
     /// `GePlane::is_point_on_or_above`.
     #[inline]
     pub fn is_on_or_above(&self, point: [f32; 3]) -> bool {
-        let dx = point[0] - self.point[0];
-        let dy = point[1] - self.point[1];
-        let dz = point[2] - self.point[2];
-        dx * self.normal[0] + dy * self.normal[1] + dz * self.normal[2] >= 0.0
+        let offset = Vec3::from(point) - Vec3::from(self.point);
+        offset.dot(Vec3::from(self.normal)) >= 0.0
     }
 }
 
@@ -122,10 +123,11 @@ impl ModelView {
         if !(cam[1] + r >= self.front_clip) || !(cam[1] - r <= self.rear_clip) {
             return false;
         }
+        let cam = Vec3::from(cam);
         let planes = [self.left_plane, self.right_plane, self.top_plane, self.bottom_plane];
         for plane in planes {
-            let pt = [cam[0] + plane.normal[0] * r, cam[1] + plane.normal[1] * r, cam[2] + plane.normal[2] * r];
-            if !plane.is_on_or_above(pt) {
+            let pt = cam + Vec3::from(plane.normal) * r;
+            if !plane.is_on_or_above(pt.to_array()) {
                 return false;
             }
         }
@@ -187,14 +189,12 @@ impl ModelView {
     }
 }
 
-/// Applies a row-major 4x4 affine transform to a 3D point (matching `GeTransformation::apply_point` arithmetic order).
+/// GE sums x in z-y-x order and the other coordinates in x-z-y order.
+/// Use the shared transform for culling and opacity so they agree near a boundary.
 #[inline]
 fn apply_point(m: &[[f32; 4]; 4], p: [f32; 3]) -> [f32; 3] {
-    [
-        p[2] * m[0][2] + p[1] * m[0][1] + p[0] * m[0][0] + m[0][3],
-        p[0] * m[1][0] + p[2] * m[1][2] + p[1] * m[1][1] + m[1][3],
-        p[0] * m[2][0] + p[2] * m[2][2] + p[1] * m[2][1] + m[2][3],
-    ]
+    let point = GeTransformation { m: *m }.apply_point(Ge3DPoint::new(p[0], p[1], p[2]));
+    [point.x, point.y, point.z]
 }
 
 /// Transforms an axis-aligned bounding box by `t`, returning `(min, max)` matching `GeBoundingBox::transform`.
@@ -210,32 +210,15 @@ fn transform_bounds(bounds: ModelBounds, t: &[[f32; 4]; 4]) -> ([f32; 3], [f32; 
         [b[0], a[1], b[2]],
         [b[0], b[1], a[2]],
     ];
-    let mut minimum = [0.0f32; 3];
-    let mut maximum = [0.0f32; 3];
-    for (index, corner) in corners.into_iter().enumerate() {
-        let p = apply_point(t, corner);
-        if index == 0 {
-            minimum = p;
-            maximum = p;
-            continue;
-        }
-        if minimum[0] > p[0] {
-            minimum[0] = p[0];
-        } else if maximum[0] < p[0] {
-            maximum[0] = p[0];
-        }
-        if p[1] < minimum[1] {
-            minimum[1] = p[1];
-        } else if p[1] > maximum[1] {
-            maximum[1] = p[1];
-        }
-        if p[2] < minimum[2] {
-            minimum[2] = p[2];
-        } else if p[2] > maximum[2] {
-            maximum[2] = p[2];
-        }
+    let mut minimum = Vec3::from(apply_point(t, corners[0]));
+    let mut maximum = minimum;
+    for &corner in &corners[1..] {
+        let p = Vec3::from(apply_point(t, corner));
+        // Strict comparisons retain the first signed zero and ignore later NaNs.
+        minimum = Vec3::select(p.cmplt(minimum), p, minimum);
+        maximum = Vec3::select(p.cmpgt(maximum), p, maximum);
     }
-    (minimum, maximum)
+    (minimum.to_array(), maximum.to_array())
 }
 
 /// Per-material runtime override applied during a [`ModelStore`] walk (unset fields fall back to [`LoadedMaterial`]).

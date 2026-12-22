@@ -13,23 +13,6 @@ fn set(row: &mut ClassRow, off: usize, value: i32) {
 }
 
 #[test]
-fn effects_are_retained_individually_in_constructor_order() {
-    let mut ids = [0; EFFECTS];
-    ids[..4].copy_from_slice(&[1, 0, 2, 1]);
-    let events = std::cell::RefCell::new(Vec::new());
-    let effects = retained_effects(
-        ids,
-        |id| {
-            events.borrow_mut().push(id as i32);
-            id as u64
-        },
-        |handle| events.borrow_mut().push(-(handle as i32)),
-    );
-    assert_eq!(&effects[..4], &[1, 0, 2, 1]);
-    assert_eq!(&events.borrow()[..7], &[1, -1, 0, 2, -2, 1, -1]);
-}
-
-#[test]
 fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
     let mut r = row(0, 2);
     set(&mut r, offset_of!(D, mNumAttributes), 3);
@@ -43,6 +26,19 @@ fn fill_uses_animal_epoch_and_stops_at_first_calamity() {
     assert!(input.has_tech_node && input.has_animal && input.has_calamity_powers);
     assert_eq!((input.animal_id, input.tech_epoch), (77, 9));
     assert!(!input.has_patrol_action);
+}
+
+#[test]
+fn class_rows_own_enabled_data_and_preserve_empty_slots() {
+    let mut source = [row(1, 2).0, row(-1, 2).0, row(0, 1).0];
+    let rows = ClassRows::decode(&source);
+    source[0].fill(0);
+    assert_eq!(rows.slots, Some(3));
+    assert_eq!(rows.specs.len(), 2);
+    assert_eq!(rows.specs[0].row.integer(offset_of!(D, mUnitType)), 1);
+    assert_eq!(rows.specs[1].kind, 0);
+    assert_eq!(ClassRows::decode(&[]).slots, Some(0));
+    assert_eq!(ClassRows::default().slots, None);
 }
 
 #[test]
@@ -130,7 +126,7 @@ fn each_class_flag_comes_from_its_own_unit_set_and_clears_on_refresh() {
         ];
         assert_eq!(actual, std::array::from_fn(|i| i == active));
     }
-    world.unit_classes_mut().set_slot(id, 0);
+    world.unit_classes_mut().set_slot(id, None);
     assert_eq!(apply_unit_sets(world.unit_classes_mut(), handle), None);
 }
 
@@ -153,7 +149,7 @@ fn class_construction_keeps_research_and_names_through_registration() {
     set(&mut row, offset_of!(D, mNumAttributes), 1);
     set(&mut row, offset_of!(D, mAttributes), 1337);
     row.initialize(table.by_handle_mut(handle).unwrap());
-    table.set_slot(ClassId::new(0), handle);
+    table.set_slot(ClassId::new(0), Some(handle));
     let class = table.by_handle(handle).unwrap();
     assert_eq!(class.ai_script_name_len(), 3);
     assert_eq!(class.name_str(), "Gold");
@@ -190,12 +186,11 @@ fn missing_script_defers_publication_and_reuses_a_recursive_load() {
     };
     let waiting = pending(&first).publish(&mut world, None).expect("file load required");
     assert!(world.class(ClassId::new(1)).is_none());
-    let script = world.scripts.get_or_publish(b"same", Some(Box::default())).unwrap();
-    let handle = std::ptr::from_ref(script) as usize;
+    let handle = world.scripts.get_or_publish(b"same", Some(Box::default())).unwrap().0;
     assert!(waiting.publish(&mut world, Some(Box::default())).is_none());
     assert!(pending(&second).publish(&mut world, None).is_none());
     for id in [1, 3] {
-        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript.raw(), handle);
+        assert_eq!(world.class(ClassId::new(id)).unwrap().links.mAIScript, handle);
     }
     assert!(world.class(ClassId::new(2)).is_none());
 }

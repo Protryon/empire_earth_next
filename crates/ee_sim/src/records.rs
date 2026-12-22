@@ -1,7 +1,4 @@
-//! The records C++ classes derive from or embed (the data records pass, docs/progress/headers.md "How to add a
-//! record"). Their C declarations, and those of the types they name, go to `include/rust/sim/records.h`
-//! (xtask split.rs), a header that declares no function, so a class header that includes only it is not rebuilt
-//! by a change to a function. A record is listed here by a `pub use` of its definition, or defined here.
+//! Shared simulation records and reexports used by the game and simulation crates.
 
 #![allow(non_snake_case)]
 
@@ -30,14 +27,14 @@ pub use crate::scenario::fields::{
 };
 pub use crate::scenario::manager::EeScenarioManagerFields;
 pub use crate::tech::area_effect::{
-    EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectManagerFields, EeAreaEffectTemplateFields,
-    EeAreaEffectTemplateLinks, EeAreaEffectTemplateList,
+    EeAreaEffectCount, EeAreaEffectFields, EeAreaEffectList, EeAreaEffectTemplateFields, EeAreaEffectTemplateLinks,
+    EeAreaEffectTemplateList,
 };
 pub use crate::tech::calamity_class::EeCalamityClassFields;
 pub use crate::tech::calamity_record::{EeCalamityFields, EeCalamityLinks, EeCalamityTail, EeCalamityTile};
 pub use crate::tech::contagion_functor::EeContagionFunctorFields;
 pub use crate::tech::nodes::{EeTechNodeFields, EeTechTreeFields};
-pub use crate::units::group_obj::EeUnitsGroup;
+
 pub use crate::units::obj_fields::{EeUnitsComplexDopFields, EeUnitsGhostFields};
 pub use crate::units::physics_save::EeUnitsPhysicsSaved;
 pub use crate::units::player_civ::{EeCivUpgradeList, EeGameCivFields};
@@ -78,22 +75,7 @@ pub use crate::units::player_save::EeUnitsPlayerSaveIo;
 pub use crate::units::player_stats::{EeUnitsPlayerStatistics, EeUnitsPlayerStats, EeUnitsStatPoint};
 pub use crate::units::waypoints::{EeUnitsWaypoint, EeUnitsWaypoints};
 
-// ---- the game core's records (defined here; game core rounds 18-19)
-// The game core's data records (the data records pass, census/PLAN.md): the plain members of the game's C++
-// classes as `#[repr(C)]` records the classes derive from, emitted by cbindgen into `rust/sim/records.h` (a header
-// of records only: no functions, so a class header includes it without depending on the FFI). C++ keeps reading
-// the members by name; Rust reads them typed, through the record's address (the world layout's `rts_world_fields`
-// and `world_fields` offsets for the world).
-//
-// - [`EeRtsWorldFields`]: `RTSWorld`'s plain members (its first base, after the vtable pointer);
-// - [`EeWorldFields`]: `EEWorld`'s plain members (its second base, after `RTSWorld`); the game options, the voting,
-//   the camera control and the `GE` math members stay C++ members of the class;
-// - [`EeGameStateFields`]: `EEGameState`'s plain members (its second base, after `TSLockable`); the options, the map
-//   centre last; the checksum and the file spec stay C++ members;
-// - [`EeServerFields`], [`EeClientFields`]: the session objects' plain tails (votes, loads, selection ids, flags);
-// - [`EeEnvironmentFields`]: the weather manager's numbers. Storms live in the world's environment.
-
-use crate::world::cxx as x;
+// The world, session and weather records retain offset checks here and in ee_game.
 use ee_base::math::types as m;
 
 /// `RTSWorld`'s plain members, their C++ names and types (ee/EEWorld.h; was +0x74..+0xd8 of the original).
@@ -101,11 +83,9 @@ use ee_base::math::types as m;
 #[derive(Clone, Copy, Debug)]
 pub struct EeRtsWorldFields {
     /// the players by index (`mNumPlayers` used; the rest 0)
-    pub mPlayers: [*mut x::EeCxxWorldPlayer; 17],
-    /// made by the constructor (`CreateReadWriteLock`)
-    pub mLock: *mut x::EeCxxReadWriteLock,
-    /// deleted through its vtable by the destructor
-    pub mMap: *mut x::EeCxxMap,
+    pub mPlayers: [usize; 17],
+    /// the installed map's handle (0: none)
+    pub mMap: usize,
     /// 1.0 (EEPWorldHelper's "TheGameSpeed")
     pub mGameSpeed: f32,
     pub mCameraYaw: f32,
@@ -129,13 +109,14 @@ pub struct EeWorldFields {
     /// Preserve record offsets. The shared World owns the placement lock.
     pub mReservedGhostLock: usize,
     /// what ee/EEEffectManager.h calls gEffectManager
-    pub mEffectManager: *mut x::EeCxxEffectManager,
-    pub mInfluenceTable: *mut x::EeCxxInfluenceTable,
+    pub mEffectManager: usize,
+    /// Preserve record offsets. World owns the live influence table.
+    pub mReservedInfluenceTable: usize,
     /// "The Scenario Manager"
-    pub mScenarioManager: *mut x::EeCxxScenarioManager,
-    pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
+    pub mScenarioManager: usize,
+    pub mEnvironmentManager: usize,
     /// the saved calamities (its +0xc is the contagion manager)
-    pub mCalamityHelper: *mut x::EeCxxCalamityHelper,
+    pub mCalamityHelper: usize,
     /// all 1
     pub mUB30: [i32; 10],
     /// 2
@@ -146,8 +127,8 @@ pub struct EeWorldFields {
     /// "TheTimeOfDay"
     pub mTimeOfDay: f32,
     pub mWindYaw: f32,
-    /// 15
-    pub mCollisionDetectionFlags: i32,
+    /// Preserve offsets after moving collision settings into the simulation.
+    pub mReservedCollisionFlags: i32,
     pub mUB80: i32,
     /// the local player's index
     pub mCurrentPlayer: i32,
@@ -196,11 +177,11 @@ pub struct EeWorldFields {
 #[derive(Clone, Copy, Debug)]
 pub struct EeGameStateFields {
     /// `Create`: new EEMap
-    pub mMap: *mut x::EeCxxMap,
-    pub mScenarioManager: *mut x::EeCxxScenarioManager,
-    pub mEnvironmentManager: *mut x::EeCxxEnvironmentManager,
-    pub mEffectManager: *mut x::EeCxxEffectManager,
-    pub mCalamityHelper: *mut x::EeCxxCalamityHelper,
+    pub mMap: usize,
+    pub mScenarioManager: usize,
+    pub mEnvironmentManager: usize,
+    pub mEffectManager: usize,
+    pub mCalamityHelper: usize,
     /// `Init`: 1.0
     pub mZoom: f32,
     /// `Init`: 0.35
@@ -231,7 +212,7 @@ pub struct EeGameStateFields {
     pub mMapCenter: m::Ge3DPoint,
     /// the state's read-write lock (TSLockable's until LLE/UI round 13): made by the first Init, freed by the
     /// destructor (gamecpp state.rs); the loader writes under it, the world's setup reads
-    pub mLock: *mut x::EeCxxReadWriteLock,
+    pub mLock: usize,
 }
 
 /// `EEServer`'s plain members, in the class's order (ee/EEServer.h; the original's +0x22c..+0x34d): the votes, the
@@ -291,10 +272,10 @@ pub struct EeClientFields {
     pub mWasBooted: bool,
 }
 
-/// `EEEnvironmentManager`'s plain members (its colours last), in the class's order (ee/EEEnvironmentManager.h; the
+/// `EEEnvironmentManager`'s numeric prefix, in the class's order (ee/EEEnvironmentManager.h; the
 /// original's +0x30..+0x59; the manager's second base, after `FSPersistent`; gamecpp weather.rs).
 #[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct EeEnvironmentFields {
     pub mState: i32,
     pub mWind: f32,
@@ -314,17 +295,20 @@ pub struct EeEnvironmentFields {
     /// the storm colours (`gStormColor` on a reset; Load and Save: the colour's own)
     pub mC18: m::GeColor,
     pub mC24: m::GeColor,
+    /// Kept through loading, activation and teardown. Only the preceding
+    /// weather values are serialized by the manager's field-wise codec.
+    pub environment: std::sync::Arc<crate::world::environment::Environment>,
 }
 
 impl Default for EeGameStateFields {
     /// All zero (no objects made).
     fn default() -> Self {
         Self {
-            mMap: core::ptr::null_mut(),
-            mScenarioManager: core::ptr::null_mut(),
-            mEnvironmentManager: core::ptr::null_mut(),
-            mEffectManager: core::ptr::null_mut(),
-            mCalamityHelper: core::ptr::null_mut(),
+            mMap: 0,
+            mScenarioManager: 0,
+            mEnvironmentManager: 0,
+            mEffectManager: 0,
+            mCalamityHelper: 0,
             mZoom: 0.0,
             mTimeOfDay: 0.0,
             mGameSpeed: 0.0,
@@ -345,18 +329,17 @@ impl Default for EeGameStateFields {
             mB501: false,
             mRevealMap: false,
             mMapCenter: m::Ge3DPoint::default(),
-            mLock: core::ptr::null_mut(),
+            mLock: 0,
         }
     }
 }
 
 impl Default for EeRtsWorldFields {
-    /// All zero (no players, no map, no lock).
+    /// All zero (no players, no map).
     fn default() -> Self {
         Self {
-            mPlayers: [core::ptr::null_mut(); 17],
-            mLock: core::ptr::null_mut(),
-            mMap: core::ptr::null_mut(),
+            mPlayers: [0; 17],
+            mMap: 0,
             mGameSpeed: 0.0,
             mCameraYaw: 0.0,
             mCameraPitch: 0.0,
@@ -374,18 +357,18 @@ impl Default for EeWorldFields {
     fn default() -> Self {
         Self {
             mReservedGhostLock: 0,
-            mEffectManager: core::ptr::null_mut(),
-            mInfluenceTable: core::ptr::null_mut(),
-            mScenarioManager: core::ptr::null_mut(),
-            mEnvironmentManager: core::ptr::null_mut(),
-            mCalamityHelper: core::ptr::null_mut(),
+            mEffectManager: 0,
+            mReservedInfluenceTable: 0,
+            mScenarioManager: 0,
+            mEnvironmentManager: 0,
+            mCalamityHelper: 0,
             mUB30: [0; 10],
             mUB58: 0,
             mReservedAreaIds: [0; 2],
             mSavedGameSpeed: 0.0,
             mTimeOfDay: 0.0,
             mWindYaw: 0.0,
-            mCollisionDetectionFlags: 0,
+            mReservedCollisionFlags: 0,
             mUB80: 0,
             mCurrentPlayer: 0,
             mNumberOfWondersToWin: 0,
@@ -424,7 +407,7 @@ mod tests {
     #[test]
     fn the_records_are_plain_c_layouts() {
         // the pointers first, then the 32-bit members (as the C++ compiles them on Windows: `long` is 32-bit)
-        assert_eq!(std::mem::offset_of!(EeRtsWorldFields, mLock), 17 * std::mem::size_of::<usize>());
+        assert_eq!(std::mem::offset_of!(EeRtsWorldFields, mMap), 17 * std::mem::size_of::<usize>());
         assert_eq!(std::mem::offset_of!(EeWorldFields, mUB30), 6 * std::mem::size_of::<usize>());
         let l = std::mem::size_of::<i32>();
         assert_eq!(std::mem::offset_of!(EeWorldFields, mSavedGameSpeed), 6 * std::mem::size_of::<usize>() + 13 * l);

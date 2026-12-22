@@ -1,0 +1,20 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -567,10 +567,17 @@
+         return a.id < b.id
+     end)
++    -- Under a stronger attack at home, reserve the gold for soldiers
++    -- once each idle Temple has started its next support unit.
++    local immediate = memory.spears and view.epoch >= 2
++        and (q.class == "priest" or q.class == "prophet" or q.class == "emissary")
++        and view.threat_strength > 0 and view.threat_strength >= view.army_strength
+     local made, j = 0, 1
+     for _ = 1, count do
++        if immediate and (made == #units or units[j].queue ~= 0) then break end
+         local code = ai.train(units[j].id, q.class, 1)
+         if code ~= "ok" then
+             break
+         end
++        if immediate then R.touch(units[j].id) end
+         made = made + 1
+         j = j + 1

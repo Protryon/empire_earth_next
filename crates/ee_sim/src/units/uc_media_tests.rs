@@ -1,6 +1,30 @@
 use super::*;
 
 #[test]
+fn media_snapshot_pins_only_catalogs_and_rechecks_slots_for_unload() {
+    use crate::ids::ClassId;
+    use crate::world::UnitClass;
+    let mut w = crate::World::new();
+    let other = crate::World::new();
+    let mut class = UnitClass::new();
+    class.links.mModel = GraphicObjectHandle::from_raw(91);
+    let slot = ClassId::new(4);
+    let handle = w.unit_classes_mut().insert(slot, class);
+    let shared = std::sync::Arc::downgrade(&w.shared);
+    let ClassMediaWork { catalog: owner, links, data, .. } = ClassSource::Handle(Some(handle)).snapshot(&w).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&data, w.data()));
+    assert!(std::sync::Arc::ptr_eq(&owner, &w.shared.areas));
+    assert!(!std::sync::Arc::ptr_eq(&owner, &other.shared.areas));
+    w.unit_classes_mut().insert(slot, UnitClass::new());
+    assert_eq!(links.mModel.raw(), 91);
+    assert!(ClassSource::Slot(4).snapshot(&w).unwrap().links.mModel.is_null());
+    assert!(ClassSource::Slot(usize::MAX).snapshot(&w).is_none());
+    drop(w);
+    assert!(shared.upgrade().is_none());
+    drop((owner, data));
+}
+
+#[test]
 fn class_media_visits_present_assets_in_order_for_load_and_unload() {
     let sound = SoundObjectHandle::from_raw;
     let links = EeUnitsUnitClassLinks {
@@ -29,24 +53,38 @@ fn class_media_visits_present_assets_in_order_for_load_and_unload() {
 
 #[test]
 fn buttons_skip_missing_nodes_and_load_calamities_even_for_computers() {
+    let mut world = crate::World::new();
+    let store = world.tech_mut();
+    let tree = store.new_tree();
+    let epoch = store.new_node(true);
+    let id = store.new_data();
+    let fields = &mut store.data_mut(id).unwrap().fields;
+    fields.mID = 0;
+    fields.mKind = 5;
+    store.fields_mut(epoch).mData = Some(id);
     let button = ButtonHandle::from_raw(40);
+    store.fields_mut(epoch).mButton = button;
+    store.tree_fields_mut(tree).epochs_mut().push(epoch);
     for human in [true, false] {
-        let mut log = vec![];
-        let mut commands = vec![];
-        research_assets(
-            &[8, 9],
-            [1, 2, 0x32, 7, 0, 0, 0, 0, 0],
-            |id| (id == 9).then_some((button, Some(12))),
-            || human,
-            |asset| log.push(asset),
-            |command| commands.push(command),
-        );
+        let mut scan = ResearchButtons {
+            data: world.data().clone(),
+            tree: Some(tree),
+            human,
+            research: vec![8, 0, 0].into_iter(),
+            commands: [1, 2, 0x32, 7, 0, 0, 0, 0, 0],
+        };
+        for calamity in [12, 19] {
+            world.tech_mut().data_mut(id).unwrap().fields.mCalamity = calamity;
+            assert_eq!(
+                scan.next(&world),
+                Some(ResearchAsset::Node { button: human.then_some(button), calamity: Some(calamity) })
+            );
+        }
         if human {
-            assert_eq!(log, [ResearchAsset::Button(button), ResearchAsset::Calamity(12)]);
-            assert_eq!(commands, [2, 7]);
+            let Some(ResearchAsset::Commands(commands)) = scan.next(&world) else { panic!() };
+            assert_eq!(command_buttons(commands).collect::<Vec<_>>(), [2, 7]);
         } else {
-            assert_eq!(log, [ResearchAsset::Calamity(12)]);
-            assert!(commands.is_empty());
+            assert!(scan.next(&world).is_none());
         }
     }
 }
@@ -58,7 +96,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
     dependencies(
         0x42,
         true,
-        |index| matches!(index, 0 | 4).then_some(0x99),
+        std::array::from_fn(|index| matches!(index, 0 | 4).then_some(crate::ids::ClassId::new(0x99))),
         (0..EE_UNIT_CLASS_EFFECTS).map(|index| {
             visited.push(index);
             if index == 1 {
@@ -81,7 +119,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
             Dependency::Graphic(0xd5),
             Dependency::Graphic(0xd6),
             Dependency::Graphic(0xf5),
-            Dependency::Unit(0x99),
+            Dependency::Related(crate::ids::ClassId::new(0x99)),
             Dependency::Effect(4)
         ]
     );
@@ -91,7 +129,7 @@ fn an_airport_marks_its_runways_and_flags_then_related_classes_and_effects() {
 fn unloading_a_granary_unloads_its_farms() {
     for kind in [0x34, 0x2ba] {
         let mut log = vec![];
-        dependencies(kind, false, |_| None, [], |dep, load| log.push((dep, load)));
+        dependencies(kind, false, [None; 6], [], |dep, load| log.push((dep, load)));
         assert_eq!(log, [(Dependency::Unit(0x2a), false)]);
     }
 }
@@ -104,7 +142,7 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
     let tree = world.tech_mut().new_tree();
     let mut player = Box::new(Player::new());
     player.objects.mTechnologies = Some(tree);
-    let handle = player.as_handle();
+    let handle = world.name_player(&mut player);
     world.set_player(PlayerId::new(2).unwrap(), player);
     let id = ClassId::new(8);
     let mut class = UnitClass::new();
@@ -120,19 +158,25 @@ fn upgrade_media_detaches_research_order_and_retains_commands_without_a_tree() {
         panic!()
     };
     assert_eq!(base, class);
-    let Some(ClassMedia::Buttons { tree: selected, research, commands }) =
+    let Some(ClassMedia::Buttons(ResearchButtons { tree: selected, research, commands, human, .. })) =
         ClassMedia::resolve(&world, &upgrade, handle, true)
     else {
         panic!()
     };
     world.unit_classes_mut().by_handle_mut(class).unwrap().set_research(0, 11);
     assert_eq!(selected, Some(tree));
-    assert_eq!(research, [9, 3]);
+    assert_eq!(
+        human,
+        super::super::player_kind::kind_of(&world, handle) == super::super::player_kind::EeUnitsPlayerKindTag::Human
+    );
+    assert_eq!(research.as_slice(), [9, 3]);
     assert_eq!(commands[0], 26);
-    let Some(ClassMedia::Buttons { tree, research, commands }) = ClassMedia::resolve(&world, &upgrade, 0, true) else {
+    let Some(ClassMedia::Buttons(ResearchButtons { tree, research, commands, .. })) =
+        ClassMedia::resolve(&world, &upgrade, 0, true)
+    else {
         panic!()
     };
-    assert!(tree.is_none() && research.is_empty());
+    assert!(tree.is_none() && research.as_slice().is_empty());
     assert_eq!(commands[0], 26);
 }
 

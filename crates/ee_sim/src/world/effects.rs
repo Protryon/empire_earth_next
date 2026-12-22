@@ -1,17 +1,72 @@
-//! The graphic effects as the simulation asks for them: a narrow interface over the effect manager, which lives in
-//! ee_render (ee_gfx ffi_manager.rs) where ee_sim may not reach.
-//!
-//! The units, their goals and the calamities make, find and destroy effects (`gEffectManager->CreateUnitEffect`,
-//! `GetEffect`, `DestroyEffect`, ...: 60 calls in their C++). A body that moves into ee_sim makes those calls through
-//! [`effects`]: the [`Effects`] the game registered at start-up (ee_game's `ee_rust_init` registers ee_render's,
-//! `ee_render::gfx::sim_effects`, which works on the game's current manager), or [`NoEffects`] before that and in
-//! tests that register none. The interface speaks in handles ([`EffectHandle`], `EEEffectHandle`'s u32), never in
-//! effect pointers, so no reference into the renderer's objects lives in simulation code.
-//!
-//! The effects never feed back into the simulation's state except through these answers (the result of an entry
-//! point, whether an effect lives and its kind), as in the C++.
+//! Simulation effect requests. Unit and graphic handles belong to the issuing
+//! session and are only valid during immediate output delivery. Presentation
+//! can reenter after the arena borrow ends. A standalone owner may drop these
+//! events and never needs to install a renderer.
 
+#[cfg(test)]
+use super::game_hooks::GameWorld;
+use super::graphic_effects::{GraphicEffectId, GraphicKind};
+#[cfg(test)]
+use super::outputs::MediaRequest;
+use super::outputs::Output;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
+use ee_base::random::URandom;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// The effect and volcano sequences start independently at one and span
+/// match resets in this session. Neither draws from the physics generator.
+/// Only the main effect sequence contributes to EFST capture. The effect
+/// managers draw from it, one after the other in the order of their steps.
+/// The state is one seed per sequence and nothing spans two draws.
+#[derive(Debug)]
+pub struct EffectRandom {
+    stream: AtomicU32,
+    jitter: AtomicU32,
+}
+
+impl Default for EffectRandom {
+    fn default() -> Self {
+        Self { stream: AtomicU32::new(1), jitter: AtomicU32::new(1) }
+    }
+}
+
+impl EffectRandom {
+    pub fn random(&self) -> f32 {
+        let mut draw = 0.0;
+        self.stream.update(Ordering::AcqRel, Ordering::Acquire, |seed| {
+            let mut series = URandom { seed };
+            draw = series.generate();
+            series.seed
+        });
+        draw
+    }
+
+    pub fn random_float(&self, min: f32, max: f32) -> f32 {
+        self.random() * (max - min) + min
+    }
+
+    /// Effects round to the nearest integer, unlike the gameplay integer generator.
+    pub fn random_long(&self, min: i32, max: i32) -> i32 {
+        ee_base::math::um::lrintf(self.random() * max.wrapping_sub(min) as f32 + min as f32).min(max)
+    }
+
+    pub fn random_seed(&self) -> u32 {
+        self.stream.load(Ordering::Acquire)
+    }
+
+    pub fn set_random_seed(&self, seed: u32) {
+        self.stream.store(seed, Ordering::Release);
+    }
+
+    /// The volcano's sequence, which moves the points of its mesh.
+    pub fn jitter_seed(&self) -> u32 {
+        self.jitter.load(Ordering::Acquire)
+    }
+
+    pub fn set_jitter_seed(&self, seed: u32) {
+        self.jitter.store(seed, Ordering::Release);
+    }
+}
 
 /// An effect's handle (`EEEffectHandle`: the effect record's u32; 0 is none, `kNoEffectHandle`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -27,7 +82,7 @@ impl EffectHandle {
 }
 
 /// Where an entry point puts the effect: one variant per `EEEffectManager::Create*` method, with its arguments.
-/// Units are their addresses (`EEUnit*`), as the C++ passes them.
+/// Units are their handles.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EffectPlace<'a> {
     /// `CreateUnitEffect`: on a unit (the light glow keeps its unit; the particle emitter's tag point; the command
@@ -53,7 +108,7 @@ pub enum EffectPlace<'a> {
     Weather { tiles: &'a [[i32; 2]] },
 }
 
-/// One entry point's call: the graphic effect (`EEGraphicEffect*`, its address) and where it goes.
+/// One entry point's call: the graphic effect (its handle) and where it goes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EffectRequest<'a> {
     pub graphic_effect: u64,
@@ -61,221 +116,275 @@ pub struct EffectRequest<'a> {
 }
 
 /// What a `Create*` method answers: its result (10 for a kind it does not make or one without the living units it
-/// needs, else the set-up's) and the new effect's handle ([`EffectHandle::NONE`] when it made none).
+/// needs, else the admission result) and the new effect's handle ([`EffectHandle::NONE`] when it made none).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EffectCreated {
     pub result: i32,
     pub handle: EffectHandle,
 }
 
-/// The effect manager's entry points and the effect reads the simulation's code makes, on the game's current
-/// manager (`gEffectManager`).
-pub trait Effects: Sync {
-    /// `Create*`: the entry point for the request's place.
-    fn create(&self, request: &EffectRequest) -> EffectCreated;
-    /// `DestroyEffect`: the handle queued for the manager's next update (nothing for an unknown handle).
-    fn destroy(&self, handle: EffectHandle);
-    /// `GetEffect(handle)->GetKind()`: the living effect's kind, `None` when no effect has the handle.
-    fn kind(&self, handle: EffectHandle) -> Option<i32>;
-    /// `GetEffect(handle)->SetLocalTo(player)`: shown only to the player and not saved; false when no effect has
-    /// the handle.
-    fn set_local_to(&self, handle: EffectHandle, player: i32) -> bool;
-    /// The damage controller's finished flag (`mRecord->damaged.finished = true`: the fire put out); false when no
-    /// effect has the handle.
-    fn finish_damaged(&self, handle: EffectHandle) -> bool;
-
-    /// `GetEffect(handle) != NULL`
-    fn exists(&self, handle: EffectHandle) -> bool {
-        self.kind(handle).is_some()
-    }
-}
-
-/// The effects before any are registered (and in the tests that register none): every entry point makes nothing
-/// (result 10, as the manager answers for a kind it does not make) and no handle names an effect.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct NoEffects;
-
-/// `EEEffectManager`'s result for an entry point that makes nothing.
+/// The manager's result when the requested effect was not made.
 pub const EFFECT_NOT_MADE: i32 = 10;
 
-impl Effects for NoEffects {
-    fn create(&self, _: &EffectRequest) -> EffectCreated {
-        EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE }
+/// An icon was admitted by the issuing session. The visual adapter may
+/// discard a stale generation, but never re-evaluates its gameplay policy.
+/// Unreserved effects keep their original allocation point after setup.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AreaIcon {
+    pub source: crate::ids::UnitId,
+    pub unit: u64,
+    pub kind: GraphicKind,
+    pub graphic_effect: GraphicEffectId,
+    pub reserved: Option<EffectHandle>,
+}
+
+impl EffectRequest<'_> {
+    /// Resolve the request's optional legacy handle at the simulation boundary.
+    pub fn graphic_id(&self) -> Option<GraphicEffectId> {
+        GraphicEffectId::from_handle(self.graphic_effect as usize)
     }
-    fn destroy(&self, _: EffectHandle) {}
-    fn kind(&self, _: EffectHandle) -> Option<i32> {
-        None
+
+    pub fn admission(&self, world: &crate::World) -> Option<super::effect_store::EffectPlan> {
+        self.prepare(world, false).map(|(plan, _)| plan)
     }
-    fn set_local_to(&self, _: EffectHandle, _: i32) -> bool {
-        false
-    }
-    fn finish_damaged(&self, _: EffectHandle) -> bool {
-        false
+
+    // Only the unit icons require authoritative admission for unreserved
+    // requests. Keep the legacy registration point for visual effects.
+    fn prepare(
+        &self,
+        world: &crate::World,
+        one_shot: bool,
+    ) -> Option<(super::effect_store::EffectPlan, Option<AreaIcon>)> {
+        use super::effect_store::{unit_plan, EffectEntry};
+        let (entry, from, to) = match self.place {
+            EffectPlace::Unit { unit, .. } => (EffectEntry::Unit, unit, 0),
+            EffectPlace::BetweenUnits { from, to } => (EffectEntry::BetweenUnits, from, to),
+            EffectPlace::UnitToPoint { unit, .. } => (EffectEntry::UnitToPoint, unit, 0),
+            EffectPlace::Placed { .. } => (EffectEntry::Placed, 0, 0),
+            EffectPlace::Transformation(_) => (EffectEntry::Transformation, 0, 0),
+            EffectPlace::Line(_) => (EffectEntry::Line, 0, 0),
+            EffectPlace::Between { .. } => (EffectEntry::Between, 0, 0),
+            EffectPlace::Weather { .. } => (EffectEntry::Weather, 0, 0),
+            EffectPlace::ImpactDecal { .. } | EffectPlace::TrackDecal { .. } => return None,
+        };
+        if one_shot && entry != EffectEntry::Unit {
+            return None;
+        }
+        let table = &world.shared.graphic_effects;
+        let (kind, level) = table
+            .read(self.graphic_effect as usize, |row| (row.fields.mKind, row.fields.mDetailLevel as u32))
+            .unwrap_or_default();
+        let kind = GraphicKind(kind);
+        let icon = entry == EffectEntry::Unit && kind.is_area_icon();
+        if one_shot && !icon {
+            return None;
+        }
+        let source = super::UnitView::from_world_handle(world, from);
+        let plan = unit_plan(
+            entry,
+            kind,
+            icon || level <= table.detail(),
+            source.as_ref(),
+            super::UnitView::from_world_handle(world, to).as_ref(),
+        );
+        let icon = (icon && plan.create).then(|| AreaIcon {
+            source: source.and_then(|view| view.unit_id()).expect("admitted icon source"),
+            unit: from,
+            kind,
+            graphic_effect: self.graphic_id().expect("an admitted icon has a graphic effect"),
+            reserved: None,
+        });
+        Some((plan, icon))
     }
 }
 
-/// The game can register only a stateless adapter. All effect data stays with its renderer.
-pub struct Provider(&'static dyn Effects);
-
-impl Provider {
-    pub fn new<T: Effects + 'static>(adapter: &'static T) -> Self {
-        const { assert!(std::mem::size_of::<T>() == 0, "effects adapter must be stateless") };
-        Self(adapter)
+impl crate::World {
+    /// Reserve the logical handle under the same borrow as the gameplay
+    /// change that requested it. Presentation receives it after commit.
+    pub fn create_effect(&mut self, request: EffectRequest<'static>) -> EffectCreated {
+        self.request_effect(request, true)
     }
-}
 
-/// Load the unit's graphic effect and its linked media.
-pub fn load_media(effect: usize, load: bool) {
-    let shared = super::game_hooks::shared();
-    shared.graphic_effects.load(&shared.graphics, effect, load, false);
-}
-pub fn release_media(effect: usize) {
-    super::game_hooks::shared().graphic_effects.release(effect);
-}
-pub fn retain_media(effect: usize) {
-    super::game_hooks::shared().graphic_effects.retain(effect);
-}
+    fn request_effect(&mut self, request: EffectRequest<'static>, retained: bool) -> EffectCreated {
+        let mut reserved = None;
+        if let Some((plan, icon)) = request.prepare(self, !retained) {
+            if !plan.create {
+                return EffectCreated { result: plan.result, handle: EffectHandle::NONE };
+            }
+            if retained {
+                reserved = Some(EffectHandle(self.shared.effect_handles.reserve()));
+            }
+            if let Some(mut icon) = icon {
+                icon.reserved = reserved;
+                #[cfg(not(test))]
+                self.attach_offline_icon(icon);
+                self.outputs.push(Output::AreaIcon(icon));
+                return EffectCreated { result: 0, handle: reserved.unwrap_or_default() };
+            }
+        }
+        #[cfg(not(test))]
+        self.launch_offline(request, reserved);
+        self.outputs.push(Output::Effect { request, reserved });
+        EffectCreated { result: 0, handle: reserved.unwrap_or_default() }
+    }
 
-/// The registered effects, else [`NoEffects`].
-pub fn effects() -> &'static dyn Effects {
-    super::game_hooks::hooks().map_or(&NoEffects as &dyn Effects, |hooks| hooks.effects.0)
+    pub fn destroy_effect(&mut self, handle: EffectHandle) {
+        #[cfg(not(test))]
+        self.cancel_offline(handle);
+        self.outputs.push(Output::DestroyEffect(handle));
+    }
+
+    /// Queue a presentation event while resolving the effect in this world.
+    /// Delivery waits until the current arena borrow ends.
+    pub(crate) fn emit_effect(&mut self, request: EffectRequest<'static>) {
+        self.request_effect(request, false);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
+    use crate::world::game_hooks::TestOwner;
+    use std::panic::Location;
     use std::sync::Mutex;
 
-    /// A fake manager: handles from 1, each effect's kind (the graphic effect's address here), its local player and
-    /// finished flag; the destroyed handles; every call logged.
-    #[derive(Default)]
-    struct Fake {
-        state: Mutex<FakeState>,
+    fn request(id: u64) -> EffectRequest<'static> {
+        EffectRequest { graphic_effect: id, place: EffectPlace::Placed { at: Ge3DPoint::default() } }
     }
 
-    #[derive(Default)]
-    struct FakeState {
-        next: u32,
-        effects: BTreeMap<u32, (i32, Option<i32>, bool)>,
-        destroyed: Vec<u32>,
-        log: Vec<String>,
+    #[test]
+    fn standalone_requests_are_ordered_and_session_local() {
+        let first: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
+        let other: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
+        first.update(|sim_world| MediaRequest::effect(request(1)).submit(first, sim_world));
+        first.update(|w| w.destroy_effect(EffectHandle(9)));
+        assert_eq!(other.update(crate::World::take_outputs), None);
+        assert_eq!(
+            first.update(crate::World::take_outputs).unwrap(),
+            [Output::Effect { request: request(1), reserved: None }, Output::DestroyEffect(EffectHandle(9))]
+        );
     }
 
-    impl Effects for Fake {
-        fn create(&self, request: &EffectRequest) -> EffectCreated {
-            let mut s = self.state.lock().unwrap();
-            s.log.push(format!("{:?}", request.place));
-            if request.graphic_effect == 0 {
-                return EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE };
+    fn placed(owner: &dyn GameWorld, detail: i32) -> EffectRequest<'static> {
+        let table = owner.inspect(|world| world.shared.graphic_effects.clone());
+        let fields =
+            ee_data::tables::EeDataGraphicEffectFields { mKind: 2, mDetailLevel: detail, ..Default::default() };
+        request(table.fixture(fields, 0) as u64)
+    }
+
+    #[test]
+    fn admission_rejects_unknown_and_filtered_effects_without_spending_handles() {
+        let owner: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
+        let missing = EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE };
+        assert_eq!(owner.update(|w| w.create_effect(request(7))), missing);
+        let table = owner.inspect(|world| world.shared.graphic_effects.clone());
+        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 9, ..Default::default() };
+        let attachment = EffectRequest {
+            graphic_effect: table.fixture(fields, 0) as u64,
+            place: EffectPlace::Unit { unit: 42, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        assert_eq!(owner.update(|w| w.create_effect(attachment)), missing);
+        let placed_request = placed(owner, 1);
+        assert_eq!(owner.update(|w| w.create_effect(placed_request)), EffectCreated::default());
+        assert_eq!(owner.update(crate::World::take_outputs), None);
+        let request = placed(owner, 0);
+        let id = owner.update(|w| w.create_effect(request)).handle;
+        assert_eq!(id, EffectHandle(1));
+        owner.update(|w| w.destroy_effect(id));
+        assert_eq!(
+            owner.update(crate::World::take_outputs).unwrap(),
+            [Output::Effect { request, reserved: Some(id) }, Output::DestroyEffect(id)]
+        );
+    }
+
+    #[test]
+    fn area_icon_admission_freezes_the_generation_before_delivery_and_reserves_only_retained_handles() {
+        let mut world = crate::World::new();
+        let mut source = Box::new(crate::world::Unit::new(true));
+        source.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        let (id, unit) = world.units_mut().insert(source, false);
+        let table = world.shared.graphic_effects.clone();
+        table.set_detail(0);
+        let fields = ee_data::tables::EeDataGraphicEffectFields { mKind: 0xf, mDetailLevel: 2, ..Default::default() };
+        let graphic_effect = table.fixture(fields, 0);
+        let request = EffectRequest {
+            graphic_effect: graphic_effect as u64,
+            place: EffectPlace::Unit { unit, keeps_unit: false, tag_point: 0, goal_index: 0 },
+        };
+        assert_eq!(world.create_effect(request).result, EFFECT_NOT_MADE);
+        world.emit_effect(request);
+        assert_eq!(world.take_outputs(), None);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        MediaRequest::effect(request).queue(&mut world);
+        let retained = world.create_effect(request).handle;
+        assert_eq!(retained, EffectHandle(1));
+        let source = world.units_mut().remove(id).unwrap().unit;
+        let (replacement, reused) = world.units_mut().insert(source, false);
+        assert_eq!(unit, reused);
+        assert_ne!(id, replacement);
+        let icon = AreaIcon {
+            unit,
+            source: id,
+            kind: GraphicKind(0xf),
+            graphic_effect: GraphicEffectId::from_handle(graphic_effect).unwrap(),
+            reserved: None,
+        };
+        assert_eq!(
+            world.take_outputs().unwrap(),
+            [Output::AreaIcon(icon), Output::AreaIcon(AreaIcon { reserved: Some(retained), ..icon })]
+        );
+    }
+
+    #[test]
+    fn one_shots_and_releases_keep_order_without_spending_handles() {
+        let owner: &dyn GameWorld = &TestOwner(Mutex::new(crate::World::new()));
+        let graphic = placed(owner, 0);
+        let events = owner.update(|world| {
+            let first = world.create_effect(graphic);
+            world.emit_effect(graphic);
+            world.destroy_effect(first.handle);
+            let second = world.create_effect(graphic);
+            assert_eq!((first.handle, second.handle), (EffectHandle(1), EffectHandle(2)));
+            world.take_outputs().unwrap()
+        });
+        assert_eq!(
+            events,
+            [
+                Output::Effect { request: graphic, reserved: Some(EffectHandle(1)) },
+                Output::Effect { request: graphic, reserved: None },
+                Output::DestroyEffect(EffectHandle(1)),
+                Output::Effect { request: graphic, reserved: Some(EffectHandle(2)) },
+            ]
+        );
+    }
+
+    struct Immediate(TestOwner);
+    impl GameWorld for Immediate {
+        fn read(&self, at: &'static Location<'static>, f: &mut dyn FnMut(&crate::World)) {
+            self.0.read(at, f);
+        }
+        fn write(&self, at: &'static Location<'static>, f: &mut dyn FnMut(&mut crate::World)) {
+            let mut events = None;
+            self.0.write(at, &mut |w| {
+                f(w);
+                events = w.take_outputs();
+            });
+            let owner: &dyn GameWorld = self;
+            for event in events.unwrap_or_default() {
+                if let Output::Effect { request, reserved: Some(EffectHandle(1)) } = event {
+                    assert_eq!(owner.update(|w| w.create_effect(request)).handle, EffectHandle(2));
+                }
             }
-            s.next += 1;
-            let h = s.next;
-            s.effects.insert(h, (request.graphic_effect as i32, None, false));
-            EffectCreated { result: 0, handle: EffectHandle(h) }
         }
-        fn destroy(&self, handle: EffectHandle) {
-            let mut s = self.state.lock().unwrap();
-            if s.effects.remove(&handle.0).is_some() {
-                s.destroyed.push(handle.0);
-            }
-        }
-        fn kind(&self, handle: EffectHandle) -> Option<i32> {
-            self.state.lock().unwrap().effects.get(&handle.0).map(|e| e.0)
-        }
-        fn set_local_to(&self, handle: EffectHandle, player: i32) -> bool {
-            let mut s = self.state.lock().unwrap();
-            s.effects.get_mut(&handle.0).map(|e| e.1 = Some(player)).is_some()
-        }
-        fn finish_damaged(&self, handle: EffectHandle) -> bool {
-            let mut s = self.state.lock().unwrap();
-            s.effects.get_mut(&handle.0).map(|e| e.2 = true).is_some()
-        }
-    }
-
-    // a unit body's use: the fire put out (EEContagionManager's): finished when it is the damage controller, else
-    // destroyed; the handle cleared
-    fn put_out(e: &dyn Effects, fire: &mut EffectHandle, damaged_kind: i32) {
-        if fire.is_none() {
-            return;
-        }
-        match e.kind(*fire) {
-            Some(k) if k == damaged_kind => {
-                e.finish_damaged(*fire);
-            }
-            Some(_) => e.destroy(*fire),
-            None => {}
-        }
-        *fire = EffectHandle::NONE;
     }
 
     #[test]
-    fn no_effects_make_nothing() {
-        let e = NoEffects;
-        assert_eq!(super::super::game_hooks::shared().graphic_effects.get(15), 0);
-        let r = e.create(&EffectRequest { graphic_effect: 5, place: EffectPlace::Placed { at: Ge3DPoint::default() } });
-        assert_eq!(r, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
-        assert_eq!(e.kind(EffectHandle(1)), None);
-        assert!(!e.exists(EffectHandle(1)));
-        assert!(!e.set_local_to(EffectHandle(1), 2));
-        assert!(!e.finish_damaged(EffectHandle(1)));
-        e.destroy(EffectHandle(1));
-    }
-
-    #[test]
-    fn a_fake_answers_by_handle() {
-        let f = Fake::default();
-        let tiles = [[1, 2], [3, 4]];
-        let places = [
-            EffectPlace::Unit { unit: 0x10, keeps_unit: true, tag_point: 2, goal_index: 1 },
-            EffectPlace::BetweenUnits { from: 0x10, to: 0x20 },
-            EffectPlace::UnitToPoint { unit: 0x10, at: Ge3DPoint { x: 1.0, y: 2.0, z: 3.0 }, goal_index: 0 },
-            EffectPlace::Transformation(GeTransformation::default()),
-            EffectPlace::Line(Ge3DLine::default()),
-            EffectPlace::Between { from: Ge3DPoint::default(), to: Ge3DPoint { x: 1.0, y: 0.0, z: 0.0 } },
-            EffectPlace::Weather { tiles: &tiles },
-        ];
-        let handles: Vec<EffectHandle> =
-            places.iter().map(|&place| f.create(&EffectRequest { graphic_effect: 0x30, place }).handle).collect();
-        assert_eq!(handles, (1..=7).map(EffectHandle).collect::<Vec<_>>());
-        assert_eq!(f.state.lock().unwrap().log.len(), 7);
-        assert!(f.state.lock().unwrap().log[6].contains("[1, 2], [3, 4]"));
-        // no graphic effect: nothing made
-        let none =
-            f.create(&EffectRequest { graphic_effect: 0, place: EffectPlace::Placed { at: Ge3DPoint::default() } });
-        assert_eq!(none, EffectCreated { result: EFFECT_NOT_MADE, handle: EffectHandle::NONE });
-        assert!(f.set_local_to(handles[0], 3));
-        assert_eq!(f.state.lock().unwrap().effects[&1].1, Some(3));
-        assert_eq!(f.kind(handles[1]), Some(0x30));
-        assert!(!f.exists(EffectHandle(99)));
-    }
-
-    #[test]
-    fn a_body_over_the_interface() {
-        let f = Fake::default();
-        let damaged =
-            f.create(&EffectRequest { graphic_effect: 0x3e, place: EffectPlace::Placed { at: Ge3DPoint::default() } });
-        let burning =
-            f.create(&EffectRequest { graphic_effect: 0x40, place: EffectPlace::Placed { at: Ge3DPoint::default() } });
-        let mut fire = damaged.handle;
-        put_out(&f, &mut fire, 0x3e);
-        assert_eq!(fire, EffectHandle::NONE);
-        assert!(f.state.lock().unwrap().effects[&damaged.handle.0].2);
-        let mut fire = burning.handle;
-        put_out(&f, &mut fire, 0x3e);
-        assert_eq!(f.state.lock().unwrap().destroyed, vec![burning.handle.0]);
-        assert!(!f.exists(burning.handle));
-        // a gone effect: nothing, the handle cleared
-        let mut fire = burning.handle;
-        put_out(&f, &mut fire, 0x3e);
-        assert!(fire.is_none());
-    }
-
-    #[test]
-    fn an_unregistered_game_has_no_effects() {
-        let request = EffectRequest { graphic_effect: 7, place: EffectPlace::Placed { at: Ge3DPoint::default() } };
-        let provider = Provider::new(&NoEffects);
-        assert_eq!(effects().create(&request), provider.0.create(&request));
-        assert_eq!(effects().create(&request).result, EFFECT_NOT_MADE);
+    fn reentrant_requests_reserve_distinct_handles() {
+        let owner: &dyn GameWorld = &Immediate(TestOwner(Mutex::new(crate::World::new())));
+        let placed_request = placed(owner, 0);
+        assert_eq!(
+            owner.update(|w| w.create_effect(placed_request)),
+            EffectCreated { result: 0, handle: EffectHandle(1) }
+        );
     }
 }

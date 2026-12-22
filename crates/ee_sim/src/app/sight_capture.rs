@@ -1,16 +1,12 @@
-//! Record the outermost sight operation on each thread after the visibility
-//! and terrain updates. MAPS is independent and always precedes TSGT.
-//! Only the active thread set lives in the writer. Arguments and the
+//! Record the outermost sight operation after the visibility and terrain
+//! updates. MAPS is independent and always precedes TSGT.
+//! The World knows whether an operation is open. Arguments and the
 //! recording owner stay with the operation, including through reentry.
 
 use super::capture;
 use super::capture_record::{tag, Fnv, Payload};
 use crate::terrain::TerrainField;
-use crate::units::rec::MapSource;
-use crate::world::{MapView, TileView, WorldView};
-use std::collections::HashSet;
-use std::sync::Mutex;
-use std::thread::{current, ThreadId};
+use crate::world::{ArenaView, MapView, TileView, WorldRead, WorldView};
 
 /// The replay wire format uses these numbers for the original sight operations.
 #[repr(u32)]
@@ -37,29 +33,6 @@ pub enum Sight {
 }
 
 use Sight::*;
-
-#[derive(Default)]
-pub(super) struct Scopes(Mutex<HashSet<ThreadId>>);
-
-struct Outer<'a>(&'a Scopes, ThreadId);
-
-impl Scopes {
-    fn enter(&self) -> Option<Outer<'_>> {
-        let id = current().id();
-        if self.0.lock().unwrap().insert(id) {
-            Some(Outer(self, id))
-        } else {
-            None
-        }
-    }
-}
-
-impl Drop for Outer<'_> {
-    fn drop(&mut self) {
-        let Self(scopes, id) = self;
-        scopes.0.lock().unwrap().remove(id);
-    }
-}
 
 /// The tiles from floor(c) - reach to floor(c) + reach on both axes (left, right, bottom, top): `Around`
 fn around(x: f32, y: f32, radius: f32, clamp: i64) -> [i64; 4] {
@@ -147,14 +120,40 @@ pub(crate) struct Scope {
     args: [f32; 5],
 }
 
-pub fn whole(kind: Sight, player: u64, run: impl FnOnce()) {
-    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(run)
+/// Clone only the live writer. A sight operation can reenter map code.
+pub fn map_recording(view: Option<ArenaView<'_>>) -> Option<std::sync::Arc<capture::Recording>> {
+    let recording = view?.map()?.as_map().recording_owner()?;
+    recording.active().then(|| recording.clone())
+}
+
+pub fn whole(
+    token: &WorldRead,
+    owner: Option<&capture::Recording>,
+    kind: Sight,
+    player: u64,
+    world: &mut crate::World,
+    run: impl FnOnce(&mut crate::World),
+) {
+    Scope { kind, player, tile: 0, at: [-1, -1], value: 0, args: [0.; 5] }.run(token, owner, world, run)
+}
+
+/// Whole-map fog and exploration never reenter. An enclosing sight
+/// operation still suppresses the nested TSGT exactly as for a circle.
+pub(crate) fn record_pass(world: &crate::World, view: Option<WorldView<'_>>, kind: Sight, player: u64) {
+    let Some(owner) = map_recording(view.map(|v| v.in_arena(world))) else { return };
+    if !std::sync::Arc::ptr_eq(&owner, &world.shared.recording) || world.capture_scopes.sight.get() {
+        return;
+    }
+    let Some(map) = world.map().and_then(|map| published_map(view, map)) else { return };
+    let id = world.player_by_handle(player).map_or(u32::MAX, |p| p.rts.mPlayerID);
+    let record = Scope::circle(kind, player, [0.; 5]).capture_sight(map, id);
+    owner.commit(tag(b"TSGT"), &record.0);
 }
 
 /// Captures refer to the active map only once the game publishes it.
 /// A different editor map can remain installed during game testing.
 fn published_map<'a>(view: Option<WorldView<'_>>, active: &'a crate::world::Map) -> Option<MapView<'a>> {
-    (view?.rts().get().mMap.addr() as u64 == active.as_handle()).then(|| MapView::from_map(active))
+    (view?.map_handle()? == active.as_handle()).then(|| MapView::from_map(active))
 }
 
 impl Scope {
@@ -168,25 +167,33 @@ impl Scope {
     pub(crate) fn circle(kind: Sight, player: u64, args: [f32; 5]) -> Self {
         Self { kind, player, tile: 0, at: [-1, -1], value: 0, args }
     }
-    pub(crate) fn run(self, run: impl FnOnce()) {
-        let Some(owner) = capture::active_recording() else { return run() };
-        let outer = owner.sight.enter();
-        run();
+    pub(crate) fn run(
+        self,
+        token: &WorldRead,
+        owner: Option<&capture::Recording>,
+        world: &mut crate::World,
+        run: impl FnOnce(&mut crate::World),
+    ) {
+        let Some(owner) = owner.filter(|r| r.active()) else { return run(world) };
+        // Another session's operation leaves this World's scopes alone.
+        let outer = std::ptr::eq(owner, world.shared.recording.as_ref()) && !world.capture_scopes.sight.replace(true);
+        run(world);
+        if outer {
+            world.capture_scopes.sight.set(false);
+        }
         let maps = matches!(self.kind, MapAdd | MapRemove);
-        if (outer.is_none() && !maps) || !crate::world::game_hooks::is_installed() {
+        if !outer && !maps {
             return;
         }
-        // The published map may be absent during loading. Resolve both the map
-        // and its tile under one owner, then release it before calling the writer.
-        let Some((map_record, sight)) = MapSource::Active(0).read(|world, map| {
-            let Some(map) = published_map(WorldView::from_world(world), map) else { return (None, None) };
-            let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
-            let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
-            let sight = outer.is_some().then(|| self.capture_sight(map, player));
-            (map_record, sight)
-        }) else {
+        // Resolve the initiating publication again after any nested map edits.
+        // Output tokens carry the header only. The caller already owns the arena.
+        if !std::ptr::eq(owner, world.shared.recording.as_ref()) {
             return;
-        };
+        }
+        let Some(map) = world.map().and_then(|map| published_map(token.view(), map)) else { return };
+        let player = world.player_by_handle(self.player).map_or(u32::MAX, |p| p.rts.mPlayerID);
+        let map_record = maps.then(|| capture_map(map, player, self.args, self.value != 0, self.kind == MapRemove));
+        let sight = outer.then(|| self.capture_sight(map, player));
         if let Some(r) = map_record {
             owner.commit(tag(b"MAPS"), &r.0);
         }
@@ -262,18 +269,53 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unpublished_sight_still_runs_nested_updates_without_emitting_records() {
+        let mut updates = 0;
+        let mut world = crate::World::new();
+        let data = capture::tests::recorded_on("sight", world.shared.recording.clone(), |recording| {
+            let token = WorldRead::unpublished();
+            whole(&token, Some(recording), Snapshot, 0, &mut world, |world| {
+                updates += 1;
+                assert!(world.capture_scopes.sight.get());
+                Scope::near(0, [1., 1.], 2., false, true).run(&token, Some(recording), world, |_| updates += 1);
+            });
+        });
+        assert!(!world.capture_scopes.sight.get());
+        assert_eq!(updates, 2);
+        assert!(data.is_empty());
+    }
+
+    #[test]
+    fn output_token_captures_only_while_the_published_map_is_active() {
+        let mut world = crate::World::new();
+        let mut header = crate::world::view_tests::FakeWorld::default();
+        let mut map = Box::new(crate::world::Map::new(1.0));
+        header.rts.mMap = world.name_map(&mut map) as usize;
+        world.install_map(map);
+        crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+        let token = WorldRead::for_outputs(&world);
+        let data = capture::tests::recorded_on("main", world.shared.recording.clone(), |owner| {
+            whole(&token, Some(owner), PrepareSave, 0, &mut world, |_| {});
+            whole(&token, Some(owner), PrepareSave, 0, &mut world, |w| {
+                w.install_map(Box::new(crate::world::Map::new(2.0)));
+            });
+        });
+        assert_eq!(data.windows(4).filter(|bytes| *bytes == b"TSGT").count(), 1);
+    }
+
+    #[test]
     fn sight_waits_for_publication_of_the_active_map() {
         use crate::world::view_tests::FakeWorld;
         let mut header = FakeWorld::default();
         let mut world = crate::World::new();
         let mut old = Box::new(crate::world::Map::new(1.0));
         let mut active = Box::new(crate::world::Map::new(2.0));
-        let old_ptr = std::ptr::from_mut(old.as_mut()).cast();
-        let active_ptr = std::ptr::from_mut(active.as_mut()).cast();
+        let old_ptr = world.name_map(&mut old) as usize;
+        let active_ptr = world.name_map(&mut active) as usize;
         world.install_map(old);
         world.install_map(active);
         assert!(published_map(None, world.map().unwrap()).is_none());
-        for (published, expect_sight) in [(std::ptr::null_mut(), false), (old_ptr, false), (active_ptr, true)] {
+        for (published, expect_sight) in [(0, false), (old_ptr, false), (active_ptr, true)] {
             header.rts.mMap = published;
             let map = published_map(Some(WorldView::fixture(&header)), world.map().unwrap());
             assert_eq!(map.is_some(), expect_sight);
@@ -283,6 +325,7 @@ mod tests {
     #[test]
     fn sight_hash_only_reads_tiles_owned_by_the_map() {
         let mut map = crate::world::Map::new(1.0);
+        crate::World::new().name_map(&mut map);
         map.rts.mSize = 4;
         map.rts.mU19561C = 4;
         map.reserve_tiles(16);
@@ -300,14 +343,9 @@ mod tests {
     }
 
     #[test]
-    fn the_scopes_nest_and_only_the_outermost_is_outer() {
-        let scopes = Scopes::default();
-        let first = scopes.enter().unwrap();
-        assert!(scopes.enter().is_none());
+    fn a_scope_keeps_its_operations_arguments() {
         let tile = Scope::tile(TileAdd, 0, 0, [2, 3]);
         assert_eq!((tile.kind, tile.at), (TileAdd, [2, 3]));
-        drop(first);
-        assert!(scopes.enter().is_some());
         let add = Scope::near(4, [1., 2.], 3., true, true);
         assert_eq!((add.kind, add.player, add.args, add.value), (MapAdd, 4, [1., 2., 0., 0., 3.], 1));
         let remove = Scope::near(4, [1., 2.], 3., false, false);
@@ -328,22 +366,5 @@ mod tests {
         // a radius out of range reaches one tile; a centre out of range is at 0
         assert_eq!(around(1e9, -1e9, -1.0, 32), [-1, 1, -1, 1]);
         assert_eq!(around(f32::NAN, 2.0, f32::NAN, -1), [-1, 1, 1, 3]);
-    }
-
-    #[test]
-    fn concurrent_scopes_do_not_suppress_other_threads() {
-        let scopes = Scopes::default();
-        let first = scopes.enter().unwrap();
-        std::thread::scope(|s| {
-            s.spawn(|| {
-                let _other = scopes.enter().unwrap();
-                assert!(scopes.enter().is_none());
-            })
-            .join()
-            .unwrap()
-        });
-        assert!(scopes.enter().is_none());
-        drop(first);
-        assert!(scopes.enter().is_some());
     }
 }

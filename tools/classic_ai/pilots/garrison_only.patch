@@ -1,0 +1,30 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -151,4 +151,8 @@
+     else
+         t = tech(view, id)
++        if view.epoch >= 2 and t and t.kind == 9 then
++            -- Leave promotions to garrisoning. Discard old requests from the save.
++            return true
++        end
+         -- The storage upgrade can stay available while the queue forbids
+         -- another purchase. A garrison or lost building can release it now.
+@@ -193,5 +197,5 @@
+     rs.candidates = {}
+     for _, t in ipairs(ai.techs{epoch = view.epoch}) do
+-        if is_wanted(t) and not t.researched then
++        if is_wanted(t) and not t.researched and (view.epoch < 2 or t.kind ~= 9) then
+             rs.candidates[#rs.candidates + 1] = t.id
+         end
+@@ -342,4 +346,11 @@
+         rs.started = true
+     end
++    if view.epoch >= 2 and not rs.garrison_only then
++        rs.garrison_only = true
++        for k = #rs.candidates, 1, -1 do
++            local t = tech(view, rs.candidates[k])
++            if t and t.kind == 9 then table.remove(rs.candidates, k) end
++        end
++    end
+     if rs.epoch ~= view.epoch then
+         rs.epoch = view.epoch

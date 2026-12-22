@@ -1,0 +1,33 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -960,6 +960,30 @@
+     end
+     if memory.spears and view.epoch == 0 then
+         require("classic_lua.spears").home(view, memory, ids, records, idle)
++    end
++    if view.epoch >= 2 and not memory.t.deathmatch and #idle > 1 and rm.danger and #rm.danger > 0 then
++        local safe, exposed = {}, {}
++        local diff = false
++        for _, u in ipairs(idle) do
++            local nearby = false
++            for _, z in ipairs(rm.danger) do
++                if R.d2(u.x, u.y, z.x, z.y) <= (z.flee_radius2 or 64) then
++                    nearby = true
++                    break
++                end
++            end
++            if nearby then
++                exposed[#exposed + 1] = u
++            else
++                if #exposed > 0 then diff = true end
++                safe[#safe + 1] = u
++            end
++        end
++        if diff then
++            print(string.format("classic_lua recall.idle ready=%d exposed=%d", #safe, #exposed))
++            for _, u in ipairs(exposed) do safe[#safe + 1] = u end
++            idle = safe
++        end
+     end
+     local function take()
+         return table.remove(idle, 1)

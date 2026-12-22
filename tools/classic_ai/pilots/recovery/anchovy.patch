@@ -1,0 +1,39 @@
+--- a/classic_lua/sea.lua
++++ b/classic_lua/sea.lua
+@@ -452,5 +452,5 @@
+         if u and not u.inside and view.time >= (s.adrift[id] or 0) then
+             local dd,nearest = clear(u.x,u.y)
+-            if dd <= 9^2 then
++            if dd <= 10^2 then
+                 local here = ai.tile(u.x,u.y)
+                 local best, bx, by = dd + 3^2
+@@ -468,6 +468,27 @@
+                     end
+                 end
+-                if bx and ai.move({id}, bx, by, {forced=true})=="ok" then
+-                    s.adrift[id] = view.time + 15000
++                local alt, cost
++                local R = require("classic_lua.resource")
++                if here and here.sea then
++                    local cap = require("classic_lua.tune").b(memory,"mining_limit")
++                    local dock = R.nearest_dock(u)
++                    for _, fid in ipairs(R.state(memory).fish) do
++                        if G.over_share(760) then break end
++                        local q = R.unit(fid)
++                        if q and (q.amount or 0)>0 and R.gatherers(fid)<cap and d2(q.x,q.y,u.x,u.y) <= 24^2
++                               and clear(q.x,q.y)>12^2 and clear((u.x+q.x)//2,(u.y+q.y)//2)>=dd then
++                            local spot = ai.tile(q.x,q.y)
++                            local trip = d2(q.x,q.y,u.x,u.y)
++                            if dock then trip = trip + 2*d2(q.x,q.y,dock.x,dock.y) end
++                            if spot and spot.sea==here.sea and (not cost or cost>trip) then alt,cost=q,trip end
++                        end
++                    end
++                end
++                if alt and R.send_to_gather(memory, id, alt) then
++                    s.adrift[id] = view.time + 12000
++                    evaded = evaded + 1
++                    print(string.format("classic_lua sea.change boat=%d from=%d,%d to=%d,%d site=%d",id,u.x,u.y,alt.x,alt.y,alt.id))
++                elseif bx and ai.move({id}, bx, by, {forced=true})=="ok" then
++                    s.adrift[id] = view.time + 16000
+                     evaded = evaded + 1
+                     print(string.format("classic_lua sea.withdraw boat=%d from=%d,%d to=%d,%d enemy=%s pos=%d,%d d=%d clear=%d",

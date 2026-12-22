@@ -34,8 +34,8 @@ impl Mock {
 }
 
 impl CuHost for Mock {
-    fn graphic_components(&mut self, graphic: u64) -> GraphicComponents {
-        assert_eq!(graphic, 30);
+    fn graphic_components(&mut self, graphic: &crate::units::cu_body::AnimationModel) -> GraphicComponents {
+        assert_eq!(graphic.handle, 30);
         assert_eq!(self.ops().last(), Some(&Trace::SetGraphicModel));
         self.components.take().expect("one media snapshot")
     }
@@ -45,7 +45,16 @@ impl CuHost for Mock {
         change.apply(&mut self.record);
     }
 
-    fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, _c: i64, f: &mut [f32; 4]) -> i64 {
+    fn record(
+        &mut self,
+        op: Trace,
+        unit: u64,
+        a: u64,
+        b: i64,
+        _c: i64,
+        f: &mut [f32; 4],
+        _sim_world: &crate::World,
+    ) -> i64 {
         assert_eq!(unit, op.subject(1));
         self.log.push((op, a, b));
         if op == Trace::RandomPointAhead {
@@ -64,20 +73,21 @@ impl CuHost for Mock {
 }
 
 impl CuCargoHost for Mock {
-    fn find_placement(&mut self, _p: &Placement, _m: &mut [[f32; 4]; 4]) -> bool {
+    fn find_placement(&mut self, _p: &Placement, _m: &mut [[f32; 4]; 4], _sim_world: &crate::World) -> bool {
         unreachable!()
     }
 }
 
 #[test]
 fn taking_off_the_map_walks_the_parts_and_the_viewers() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Peer(Query::NextPart), 1, 2)
         .answer(Trace::Read(Query::NumPlayers), 0, 3)
         .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
         .answer(Trace::PlayerViews, 2, 1)
         .answer(Trace::Read(Query::IdleOffMap), 0, 1);
-    take_off_map(&mut h, 1);
+    take_off_map(&mut h, 1, sim_world);
     assert_eq!(h.count(Trace::PartSetAway), 2);
     // players 1 and 2 of three, for each of the two parts
     assert_eq!(h.count(Trace::PlayerViews), 4);
@@ -87,36 +97,79 @@ fn taking_off_the_map_walks_the_parts_and_the_viewers() {
 }
 
 #[test]
+fn refresh_rechecks_selection_before_advancing_the_player_scan() {
+    let sim_world = &mut crate::World::new();
+    let mut h = Mock::default()
+        .sequence(Trace::Read(Query::NumPlayers), 0, &[3, 1])
+        .answer(Trace::Read(Query::PlayerAt(0)), 0, 70)
+        .answer(Trace::PlayerViews, 1, 1)
+        .answer(Trace::PlayerSelectedViews, 1, 1);
+    take_off_map(&mut h, 1, sim_world);
+    let changes: Vec<_> = h
+        .log
+        .into_iter()
+        .filter(|(op, _, _)| {
+            matches!(
+                op,
+                Trace::PlayerViews
+                    | Trace::PlayerUpdateSelection
+                    | Trace::PlayerSelectedViews
+                    | Trace::PlayerClearSelectedViewed
+            )
+        })
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            (Trace::PlayerViews, 1, 70),
+            (Trace::PlayerUpdateSelection, 1, 70),
+            (Trace::PlayerSelectedViews, 1, 70),
+            (Trace::PlayerClearSelectedViewed, 1, 70)
+        ]
+    );
+}
+
+#[test]
 fn the_water_state_by_level_or_kind() {
-    let state = |h: &Mock| h.log.iter().filter(|e| e.0 == Trace::SetWaterState).map(|e| e.2).collect::<Vec<_>>();
-    let base = || {
-        Mock::default()
-            .answer(Trace::Read(Query::Class(ClassField::Domains)), 0, 4)
-            .answer(Trace::UnitTile, 0, 5)
-            .answer(Trace::TileTerrain, 5, 10)
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 1;
+    map.reserve_tiles(1);
+    map.reset_grid(1);
+    let (idx, _) = map.take_next_tile(0.).unwrap();
+    map.set_grid_slot(0, 0, Some(idx));
+    world.install_map(map);
+    let id = crate::ids::ClassId::new(1);
+    world.unit_classes_mut().insert(id, crate::world::UnitClass::new());
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
+    unit.unit.mUnitClass = Some(id);
+    let (key, handle) = world.units_mut().insert(unit, true);
+    let mut update = |domains, kind, terrain, level, on_tile| {
+        let cls = world.unit_classes_mut().get_mut(id).unwrap();
+        cls.fields.mDomains = domains;
+        cls.fields.mWaterKind = kind;
+        let tile = world.map_mut().unwrap().tile_mut(0, 0).unwrap();
+        tile.set_terrain_type(terrain);
+        tile.set_ai_value(level);
+        world.units_mut().get_mut(key).unwrap().complex.mWaterState = 7;
+        crate::units::step::UnitStep::for_tick(&mut world, handle).update_water_state(on_tile);
+        world.units().get(key).unwrap().complex.mWaterState
     };
-    let mut h = base().answer(Trace::TileLevel, 5, 1).answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 2);
-    update_water_state(&mut h, 1, true);
-    assert_eq!(state(&h), [2]);
-    let mut h = base().answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 2);
-    update_water_state(&mut h, 1, true);
-    assert_eq!(state(&h), [3]);
-    let mut h = base().answer(Trace::TileLevel, 5, -1).answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 1);
-    update_water_state(&mut h, 1, true);
-    assert_eq!(state(&h), [0]);
-    let mut h = base().answer(Trace::TileTerrain, 5, 3);
-    update_water_state(&mut h, 1, true);
-    assert!(state(&h).is_empty(), "land keeps its state");
-    let mut h = base().answer(Trace::Read(Query::Class(ClassField::WaterKind)), 0, 1);
-    update_water_state(&mut h, 1, false);
-    assert_eq!(state(&h), [2]);
-    let mut h = Mock::default();
-    update_water_state(&mut h, 1, false);
-    assert_eq!(state(&h), [0]);
+    assert_eq!(update(4, 2, 10, 1, true), 2);
+    assert_eq!(update(4, 2, 10, 0, true), 3);
+    assert_eq!(update(4, 1, 10, -1, true), 0);
+    assert_eq!(update(4, 1, 3, 0, true), 7);
+    assert_eq!(update(0, 1, 10, 0, true), 7);
+    assert_eq!(update(8, 2, 12, 1, true), 2);
+    assert_eq!(update(4, 1, 3, -1, false), 2);
+    assert_eq!(update(0, 1, 10, 0, false), 0);
 }
 
 #[test]
 fn load_media_copies_the_models_orbitals_and_wheels() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Model, 0, 30).answer(Trace::IsLandBuilding, 0, 1);
     h.components = Some(GraphicComponents {
         turrets: 2,
@@ -126,37 +179,68 @@ fn load_media_copies_the_models_orbitals_and_wheels() {
     h.record.mTurretAngles = vec![3.0];
     h.record.mNumOrbitals = 1;
     h.record.mOrbitals.push(EeUnitsOrbital { angle: 1.5, ..Default::default() });
-    load_media(&mut h, 1, false);
+    finish_media(&mut h, 1, false, sim_world);
     assert_eq!(h.count(Trace::LoadButtons), 0, "a land building loads no buttons here");
     assert_eq!(h.record.mTurretAngles, [0.0, 0.0]);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (2, 1));
     assert_eq!((h.record.mOrbitals[0].angle, h.record.mOrbitals[1].speed), (0.25, 1.0));
     assert_eq!((h.record.mWheels[0].angle, h.record.mWheels[0].radius), (0.0, 3.0));
     h.components = Some(GraphicComponents::default());
-    load_media(&mut h, 1, false);
+    finish_media(&mut h, 1, false, sim_world);
     assert_eq!((h.record.mNumOrbitals, h.record.mNumWheels), (0, 0));
     assert!(h.record.mOrbitals.is_empty() && h.record.mWheels.is_empty() && h.record.mTurretAngles.is_empty());
     let mut h = Mock::default();
-    load_media(&mut h, 1, true);
+    finish_media(&mut h, 1, true, sim_world);
     assert_eq!(h.ops().last(), Some(&Trace::SetFoundationModel));
 }
 
 #[test]
+fn repeating_a_disable_preserves_the_original_reason() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(26), Some((unit, 0)));
+    assert_eq!(UnitStep::for_tick(&mut world, unit).disable(28), None);
+    let fields = &world.units().get(id).unwrap().complex;
+    assert!(fields.mIsDisabled);
+    assert_eq!(fields.mDisabledReason, 26);
+    UnitStep::for_tick(&mut world, unit).enable(0);
+    assert!(!world.units().get(id).unwrap().complex.mIsDisabled);
+}
+
+#[test]
 fn disabling_an_air_base_and_the_time_warp() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Class(ClassField::AirTrafficType)), 0, 2)
         .answer(Trace::IsAirBase, 0, 1)
         .sequence(Trace::Read(Query::Disabled), 0, &[0, 1]);
-    set_disabled(&mut h, 1, true, 0x1a);
+    set_disabled(&mut h, 1, true, 0x1a, sim_world);
     assert!(h.log.contains(&(Trace::AtcRemoveAirport, 0, 2)));
     assert_eq!(h.count(Trace::SetTimeWarp), 1);
     let mut h = Mock::default();
-    set_disabled(&mut h, 1, false, 0);
+    set_disabled(&mut h, 1, false, 0, sim_world);
     assert_eq!(h.ops(), [Trace::Read(Query::Disabled)], "no change");
 }
 
 #[test]
+fn revealing_a_unit_clears_both_cloak_flags_and_clocks() {
+    let mut world = crate::World::new();
+    let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let fields = &mut world.units_mut().get_mut(key).unwrap().complex;
+    fields.mIsCloakable = true;
+    fields.mIsCloaked = true;
+    fields.mCamouflageTimer = 8;
+    fields.mU32C = 3;
+    crate::units::step::UnitStep::for_tick(&mut world, handle).clear_camouflage();
+    let fields = &world.units().get(key).unwrap().complex;
+    assert!(!fields.mIsCloakable && !fields.mIsCloaked);
+    assert_eq!((fields.mCamouflageTimer, fields.mU32C), (0, 0));
+}
+
+#[test]
 fn the_camouflage_clock() {
+    let sim_world = &mut crate::World::new();
     let base = || {
         Mock::default()
             .answer(Trace::HasCamouflage, 0, 1)
@@ -166,36 +250,44 @@ fn the_camouflage_clock() {
             .answer(Trace::CamouflageTiming, 0, 77)
     };
     let mut h = base();
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
+    assert_eq!(h.count(Trace::CamouflageSet), 1);
+    assert_eq!(h.count(Trace::CamouflageTiming), 1);
+    assert_eq!(h.count(Trace::CamouflageTiming2), 0);
     assert!(h.log.contains(&(Trace::SetCamouflageTimer, 0, 77)), "going idle starts the clock");
     let mut h = base().answer(Trace::CommandType, 0, 5000).answer(Trace::ScriptAction, 0x77, 2001).answer(
         Trace::CamouflageTiming2,
         0,
         42,
     );
-    update_camouflage(&mut h, 1, CamouflageCommand::Script(0x77));
+    update_camouflage(&mut h, 1, CamouflageCommand::Script(0x77), sim_world);
     assert_eq!(h.count(Trace::ScriptAction), 1);
     assert_eq!(h.count(Trace::CommandType), 1);
+    assert_eq!(h.count(Trace::CamouflageTiming2), 1);
+    assert_eq!(h.count(Trace::CamouflageTiming), 0);
     assert!(h.log.contains(&(Trace::SetU32C, 0, 42)));
     let mut h = base();
-    update_camouflage(&mut h, 1, CamouflageCommand::Current);
+    update_camouflage(&mut h, 1, CamouflageCommand::Current, sim_world);
+    assert_eq!(h.count(Trace::CamouflageTiming), 0);
+    assert_eq!(h.count(Trace::CamouflageTiming2), 0);
     assert_eq!(h.count(Trace::SetCamouflageTimer), 0);
     let mut h = base().answer(Trace::Read(Query::VitalBuildings), 0, 0);
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
     assert_eq!(h.count(Trace::SetClearCloaked), 1);
     let mut h = Mock::default();
-    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000));
+    update_camouflage(&mut h, 1, CamouflageCommand::Requested(5000), sim_world);
     assert_eq!(h.ops(), [Trace::HasCamouflage, Trace::SetCamouflageTimer, Trace::SetU32C]);
 }
 
 #[test]
 fn a_released_resource_calls_its_waiting_gatherer() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default()
         .answer(Trace::Read(Query::Gathered), 0, 9)
         .answer(Trace::Read(Query::GatheredValid), 0, 1)
         .answer(Trace::Read(Query::HasCommand), 0, 1)
         .answer(Trace::WaitingGatherer, 0, 8);
-    set_gathered_resource(&mut h, 1, 7);
+    set_gathered_resource(&mut h, 1, 7, sim_world);
     assert!(h.log.contains(&(Trace::UnitStartAction, 8, 8008)));
     assert!(h.log.contains(&(Trace::Dereference, 9, 0)));
     assert!(h.ops().ends_with(&[Trace::Link(Link::GatheredResource), Trace::ReferenceOther, Trace::SetGathering]));
@@ -203,9 +295,10 @@ fn a_released_resource_calls_its_waiting_gatherer() {
 
 #[test]
 fn play_effect_switches_the_research_media() {
+    let sim_world = &mut crate::World::new();
     let mut h =
         Mock::default().answer(Trace::Read(Query::Research), 0, 300).answer(Trace::Read(Query::WorldClearing), 0, 1);
-    play_effect(&mut h, 1, 100000);
+    play_effect(&mut h, 1, 100000, sim_world);
     assert_eq!(h.count(Trace::UnloadResearchMedia), 1);
     assert_eq!(h.count(Trace::PostLoadTechnology), 0);
     assert!(h.log.contains(&(Trace::SetResearch, 0, 100000)));
@@ -213,20 +306,21 @@ fn play_effect_switches_the_research_media() {
 
 #[test]
 fn halt_flee_link_and_clear() {
+    let sim_world = &mut crate::World::new();
     let mut h = Mock::default().answer(Trace::Read(Query::Class(ClassField::Circles)), 0, 1);
-    halt(&mut h, 1);
+    halt(&mut h, 1, sim_world);
     assert!(h.log.contains(&(Trace::StartAction, 0, 1008)));
     let mut h = Mock::default().answer(Trace::RandomPointAhead, 0, 1);
-    flee_after_calamity(&mut h, 1, 0);
+    flee_after_calamity(&mut h, 1, 0, sim_world);
     assert!(h.log.contains(&(Trace::StartAction, 0, 8000)));
     let mut h =
         Mock::default().answer(Trace::Read(Query::PreviousPart), 0, 4).answer(Trace::Read(Query::PreviousNext), 0, 1);
-    link_part(&mut h, 1, 6);
+    link_part(&mut h, 1, 6, sim_world);
     assert_eq!(h.count(Trace::Dereference), 2);
     assert!(h.log.contains(&(Trace::Link(Link::PreviousPart), 6, 0)));
     let mut h =
         Mock::default().sequence(Trace::FirstQueueLen, 0, &[2, 2, 2]).answer(Trace::Read(Query::HasClass), 0, 1);
-    clear_goal_queue(&mut h, 1, 0);
+    clear_goal_queue(&mut h, 1, 0, sim_world);
     assert_eq!(h.count(Trace::AbandonGoal), 2);
     assert_eq!(h.ops().last(), Some(&Trace::RefreshActiveGoal));
 }
@@ -243,9 +337,10 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
     for kind in [ACTION_WAIT_FOR_OPEN_POSITION, ACTION_IDLE as u32] {
         script.actions.insert(kind as i32, Box::new(Action::new(kind)));
     }
-    let script = world.scripts.get_or_publish(b"worker", Some(script)).unwrap();
+    let mut class = crate::world::UnitClass::new();
+    class.links.mAIScript = script.install(&mut world, b"worker");
     let [wait, idle] = [ACTION_WAIT_FOR_OPEN_POSITION as i32, ACTION_IDLE as i32]
-        .map(|kind| crate::ids::ActionHandle::from_raw(std::ptr::from_ref(script.actions[&kind].as_ref()) as usize));
+        .map(|kind| crate::ids::ActionHandle::from_u64(crate::units::script::class_action(&world, &class, kind)));
     let mut resource = Box::new(Unit::new(false));
     resource.rts.mUnitID = 24;
     resource.rts.mIsValid = true;
@@ -269,6 +364,24 @@ fn releasing_a_resource_counts_down_before_search_and_rejects_recycled_links() {
 }
 
 #[test]
+fn stale_waiting_candidates_leave_the_current_resource_ready_to_detach() {
+    use crate::units::step::UnitStep;
+    let mut world = crate::World::new();
+    let (id, resource) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+    let (worker, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+    UnitStep::new(&mut world, handle, false).acquire_resource(resource);
+    world.units_mut().set_gathering(handle, false);
+    let search = WaitingSearch { old: resource, units: vec![0, u64::MAX], sample: 0.7 };
+    match UnitStep::new(&mut world, handle, false).detach_after_search(0, Some(search)) {
+        None => {}
+        Some(ResourcePause::Wake(other)) => panic!("stale waiting candidate {other}"),
+        Some(ResourcePause::Release(last)) => panic!("unexpected last release of {}", last.unit),
+    }
+    assert_eq!(world.units().holders(id), Some(1));
+    assert!(world.units().get(worker).unwrap().complex.mGatheredResource.is_none());
+}
+
+#[test]
 fn gathering_acquires_one_holder_and_one_user_for_the_linked_resource() {
     use crate::units::step::UnitStep;
     let mut world = crate::World::new();
@@ -282,4 +395,309 @@ fn gathering_acquires_one_holder_and_one_user_for_the_linked_resource() {
     assert!(world.units().get(worker).unwrap().complex.mGatheredResource.is_none());
     assert_eq!(world.units().holders(id), Some(2));
     assert_eq!(world.units_mut().resource_users(resource), 1);
+}
+
+#[test]
+fn relinking_parts_preserves_links_until_their_last_release() {
+    use crate::units::step::UnitStep;
+    for last in [false, true] {
+        let mut world = crate::World::new();
+        let mut insert = || world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        let (a, old) = insert();
+        let (b, new) = insert();
+        let (piece, unit) = insert();
+        attach_part(&mut UnitStep::for_tick(&mut world, unit), old);
+        let mut link = PartLink::Detach;
+        if last {
+            world.units_mut().release_holder(a).unwrap();
+            world.units_mut().release_holder(piece).unwrap();
+            let next = link.advance(UnitStep::for_tick(&mut world, unit), new, false).unwrap();
+            assert_eq!(next.unit, unit);
+            assert_eq!(world.units().get(a).unwrap().complex.mNextPart, Some(piece));
+            let prev = link.advance(UnitStep::for_tick(&mut world, unit), new, false).unwrap();
+            assert_eq!(prev.unit, old);
+            assert_eq!(world.units().get(a).unwrap().complex.mNextPart, None);
+            assert_eq!(world.units().get(piece).unwrap().complex.mPreviousPart, Some(a));
+        }
+        assert!(link.advance(UnitStep::for_tick(&mut world, unit), new, false).is_none());
+        assert_eq!(world.units().get(a).unwrap().complex.mNextPart, None);
+        assert_eq!(world.units().get(piece).unwrap().complex.mPreviousPart, Some(b));
+        assert_eq!(world.units().get(b).unwrap().complex.mNextPart, Some(piece));
+        assert_eq!(world.units().holders(b), Some(2));
+    }
+}
+
+#[test]
+fn linked_parts_retain_both_generations_before_the_first_deactivation() {
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(3);
+    world.unit_classes_mut().insert(class, crate::world::UnitClass::new());
+    let (previous_id, previous) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+    let mut piece = crate::world::Unit::new(true);
+    piece.unit.mUnitClass = Some(class);
+    piece.rts.mUnitID = 77;
+    let (id, unit) = world.units_mut().insert(Box::new(piece), false);
+    let step = crate::units::step::UnitStep::new(&mut world, unit, false);
+    assert!(PartLink::Detach.advance(step, previous, true).is_none());
+    assert_eq!(world.units().get(id).unwrap().complex.mPreviousPart, Some(previous_id));
+    assert_eq!(world.units().get(previous_id).unwrap().complex.mNextPart, Some(id));
+    assert_eq!(world.units().holders(previous_id), Some(2));
+    assert_eq!(world.units().holders(id), Some(3));
+    assert_eq!(crate::app::active_ffi::active_list_in(&world, crate::app::active::StepList::Deactivate), [77]);
+}
+
+#[test]
+fn replacing_a_resource_keeps_the_link_through_the_last_release() {
+    use crate::units::step::UnitStep;
+    use crate::world::Unit;
+    for last in [false, true] {
+        let mut world = crate::World::new();
+        let (old, previous) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        let (new, next) = world.units_mut().insert(Box::new(Unit::new(false)), false);
+        // Resource users are keyed by the saved unit ID, independently of arena slots.
+        world.units_mut().get_mut(old).unwrap().rts.mUnitID = 7;
+        world.units_mut().get_mut(new).unwrap().rts.mUnitID = 8;
+        let (worker, handle) = world.units_mut().insert(Box::new(Unit::new(true)), true);
+        UnitStep::new(&mut world, handle, false).acquire_resource(previous);
+        if last {
+            assert_eq!(world.units_mut().release_holder(old), Some(1));
+        }
+        let mut step = UnitStep::new(&mut world, handle, false);
+        assert_eq!(step.release_resource(), Some(0));
+        let release = step.detach_resource(next);
+        assert_eq!(release.is_some(), last);
+        assert_eq!(world.units_mut().resource_users(previous), 0);
+        if last {
+            assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(old));
+            assert_eq!(world.units().holders(new), Some(1));
+            world.units_mut().remove(old);
+            UnitStep::new(&mut world, handle, false).install_resource(next);
+        } else {
+            assert_eq!(world.units().holders(old), Some(1));
+        }
+        assert_eq!(world.units().get(worker).unwrap().complex.mGatheredResource, Some(new));
+        assert_eq!(world.units().holders(new), Some(2));
+        assert_eq!(world.units_mut().resource_users(next), 1);
+    }
+}
+
+#[test]
+fn departure_rechecks_effects_after_each_destructor_before_stowing() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut row = UnitClass::new();
+    row.fields.mCategory = CATEGORY_LAND_CITIZEN as u32;
+    world.unit_classes_mut().insert(class, row);
+    let mut piece = Box::new(Unit::new(true));
+    piece.unit.mUnitClass = Some(class);
+    piece.complex.mCollisionState = 5;
+    piece.complex.mConversionEffect.mValue = 11;
+    piece.complex.mHealEffect.mValue = 12;
+    piece.complex.mFireEffect.mValue = 13;
+    piece.complex.mIsTinted = true;
+    let (id, unit) = world.units_mut().insert(piece, true);
+    let mut departure = Cleanup::Begin;
+    let next = |stage: &mut Cleanup, world: &mut crate::World| {
+        stage.advance(UnitStep::for_tick(world, unit), CleanupEnd::Detached)
+    };
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Deselect(part) if part==unit));
+    assert_eq!(world.units().get(id).unwrap().complex.mCollisionState, 0);
+    // Deselect can move the part. The retained height is the new one.
+    world.units_mut().get_mut(id).unwrap().physical_model.location.m[2][3] = 10.;
+    assert!(matches!(next(&mut departure,&mut world),CleanupCall::Move(part,z) if part==unit && z==10.));
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!(cx.mConversionEffect.mValue, 11);
+    cx.mHealEffect.mValue = 22;
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
+    let cx = &mut world.units_mut().get_mut(id).unwrap().complex;
+    assert_eq!(cx.mConversionEffect.mValue, u32::MAX);
+    assert!(cx.mIsTinted);
+    cx.mFireEffect.mValue = 23;
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(23))]));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mHealEffect.mValue, u32::MAX);
+    assert!(!cx.mIsTinted);
+    assert_eq!(cx.mFireEffect.mValue, 23);
+    assert!(matches!(next(&mut departure, &mut world), CleanupCall::Done(None)));
+    assert_eq!(world.units().get(id).unwrap().complex.mFireEffect.mValue, 0);
+}
+
+#[test]
+fn off_map_finish_uses_the_latest_reason_after_effect_cleanup() {
+    use crate::units::{
+        cu_cargo::Stow, player_lists::EeUnitsOffMapInfo, player_objects::RtsUnitHandle, step::UnitStep,
+    };
+    let mut world = crate::World::new();
+    let owner = crate::ids::PlayerId::new(1).unwrap();
+    let mut piece = Box::new(crate::world::Unit::new(true));
+    piece.rts.mPlayer = Some(owner);
+    let (_, unit) = world.units_mut().insert(piece, true);
+    let mut player = Box::new(crate::world::Player::new());
+    player
+        .lists
+        .get_or_insert_with(Default::default)
+        .off_map
+        .push(EeUnitsOffMapInfo { mUnit: RtsUnitHandle::from_raw(unit as usize), ..Default::default() });
+    world.set_player(owner, player);
+    for (destination, reason) in
+        [(CleanupEnd::Spell(3), 3), (CleanupEnd::Cargo { carrier: 0, method: Stow::Garrison }, 7)]
+    {
+        let result = Cleanup::Finish.advance(UnitStep::for_tick(&mut world, unit), destination);
+        assert!(matches!(result, CleanupCall::Done(None)));
+        assert_eq!(world.player(owner).unwrap().lists.as_ref().unwrap().off_map[0].mReason, reason);
+    }
+}
+
+#[test]
+fn killing_preserves_motion_and_keeps_goals_until_effect_callbacks_return() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    let mut world = crate::World::new();
+    let goal = world.goals_mut().alloc(0, true, 12);
+    let mut piece = Box::new(Unit::new(true));
+    piece.complex.mConversionEffect.mValue = u32::MAX;
+    piece.complex.mHealEffect.mValue = 22;
+    piece.complex.mIsTinted = true;
+    piece.complex.mVelocity = 5.;
+    piece.complex.mGoalState = Some(goal);
+    piece.complex.mActiveGoal = Some(goal);
+    let (id, unit) = world.units_mut().insert(piece, true);
+    let mut departure = Cleanup::Release(AttachedEffect::Conversion);
+    let mut next = |world: &mut crate::World| departure.advance(UnitStep::for_tick(world, unit), CleanupEnd::Killed);
+    assert!(matches!(next(&mut world), CleanupCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(22))]));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mHealEffect.mValue, 22);
+    assert_eq!(cx.mGoalState, Some(goal));
+    assert_eq!(cx.mActiveGoal, Some(goal));
+    assert!(cx.mIsTinted);
+    assert!(matches!(next(&mut world), CleanupCall::Done(None)));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mHealEffect.mValue, u32::MAX);
+    assert!(!cx.mIsTinted);
+    assert_eq!(cx.mVelocity, 5.);
+    assert_eq!(cx.mGoalState, None);
+    assert_eq!(cx.mActiveGoal, None);
+}
+
+#[test]
+fn reactivation_retains_the_airport_once_and_preserves_cloak_tint() {
+    use crate::units::step::UnitStep;
+    use crate::world::{Player, Unit, UnitClass};
+    for cloaked in [true, false] {
+        let mut world = crate::World::new();
+        let control = world.atcs_mut().insert(Default::default());
+        let owner = crate::ids::PlayerId::new(1).unwrap();
+        let mut player = Box::new(Player::new());
+        player.objects.mAirTraffic[0] = Some(control);
+        world.set_player(owner, player);
+        let class_id = crate::ids::ClassId::new(1);
+        let mut class = UnitClass::new();
+        class.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+        class.fields.mAirTrafficType = 1;
+        world.unit_classes_mut().insert(class_id, class);
+        let mut piece = Box::new(Unit::new(true));
+        piece.unit.mUnitClass = Some(class_id);
+        piece.rts.mPlayer = Some(owner);
+        piece.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+        piece.complex.mIsDisabled = true;
+        piece.complex.mIsTinted = true;
+        piece.complex.mCloaked = if cloaked { 10 } else { 0 };
+        let (key, unit) = world.units_mut().insert(piece, true);
+        UnitStep::for_tick(&mut world, unit).enable(3);
+        UnitStep::for_tick(&mut world, unit).enable(0);
+        let cx = &world.units().get(key).unwrap().complex;
+        assert!(!cx.mIsDisabled);
+        assert_eq!(cx.mDisabledReason, 3);
+        assert_eq!(cx.mIsTinted, cloaked);
+        assert_eq!(world.atcs().get(control).unwrap().slots.len(), 1);
+        assert_eq!(world.units().holders(key), Some(2));
+    }
+}
+
+#[test]
+fn releasing_one_graphic_leaves_the_other_effects_and_tint_alone() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    let mut world = crate::World::new();
+    let mut piece = Box::new(Unit::new(true));
+    piece.complex.mConversionEffect.mValue = 11;
+    piece.complex.mHealEffect.mValue = 12;
+    piece.complex.mFireEffect.mValue = 13;
+    piece.complex.mIsTinted = true;
+    let (id, unit) = world.units_mut().insert(piece, true);
+    let mut cleanup = Cleanup::Release(AttachedEffect::Conversion);
+    let mut next = |world: &mut crate::World| cleanup.advance(UnitStep::for_tick(world, unit), CleanupEnd::Single);
+    assert!(matches!(next(&mut world), CleanupCall::Commit));
+    assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(11))]));
+    assert_eq!(world.units().get(id).unwrap().complex.mConversionEffect.mValue, 11);
+    assert!(matches!(next(&mut world), CleanupCall::Done(None)));
+    let cx = &world.units().get(id).unwrap().complex;
+    assert_eq!(cx.mConversionEffect.mValue, u32::MAX);
+    assert_eq!(cx.mHealEffect.mValue, 12);
+    assert_eq!(cx.mFireEffect.mValue, 13);
+    assert!(cx.mIsTinted);
+}
+
+#[test]
+fn cloak_removal_keeps_the_owner_and_ignores_negative_handles() {
+    use crate::units::step::UnitStep;
+    use crate::world::{effects::EffectHandle, outputs::Output, Unit};
+    for recycle in [false, true] {
+        let mut world = crate::World::new();
+        let mut piece = Box::new(Unit::new(true));
+        piece.complex.mCloaked = u32::MAX;
+        let (key, unit) = world.units_mut().insert(piece, true);
+        let next = |cleanup: &mut Cleanup, world: &mut crate::World| {
+            cleanup.advance(UnitStep::for_tick(world, unit), CleanupEnd::Single)
+        };
+        assert!(matches!(next(&mut Cleanup::ReleaseCloak, &mut world), CleanupCall::Done(None)));
+        assert_eq!(world.units().get(key).unwrap().complex.mCloaked, u32::MAX);
+        world.units_mut().get_mut(key).unwrap().complex.mCloaked = 8;
+        let mut cleanup = Cleanup::ReleaseCloak;
+        assert!(matches!(next(&mut cleanup, &mut world), CleanupCall::Commit));
+        assert!(matches!(world.take_outputs().unwrap().as_slice(), [Output::DestroyEffect(EffectHandle(8))]));
+        assert_eq!(world.units().get(key).unwrap().complex.mCloaked, 8);
+        if recycle {
+            let mut replacement = world.units_mut().remove(key).unwrap().unit;
+            replacement.complex.mCloaked = 12;
+            assert_eq!(world.units_mut().insert(replacement, true).1, unit);
+        }
+        assert!(matches!(next(&mut cleanup, &mut world), CleanupCall::Done(None)));
+        assert_eq!(world.units().get_by_handle(unit).unwrap().complex.mCloaked, if recycle { 12 } else { 0 });
+        if !recycle {
+            assert!(matches!(next(&mut Cleanup::ReleaseCloak, &mut world), CleanupCall::Done(None)));
+            assert!(world.take_outputs().is_none());
+        }
+    }
+}
+
+#[test]
+fn claim_refresh_waits_for_airport_queues_and_preserves_classless_units() {
+    use crate::units::step::UnitStep;
+    use crate::world::{Unit, UnitClass};
+    let mut world = crate::World::new();
+    let class = crate::ids::ClassId::new(1);
+    let mut airport = UnitClass::new();
+    airport.fields.mCategory = crate::unit_ids::EEUnitCategory::kUnitCategoryBuilding as u32;
+    airport.fields.mAirTrafficType = 1;
+    world.unit_classes_mut().insert(class, airport);
+    let goal = world.goals_mut().alloc(2, false, 0);
+    let mut piece = Box::new(Unit::new(true));
+    piece.complex.mGoalState = Some(goal);
+    let (key, _) = world.units_mut().insert(piece, false);
+    assert!(!UnitStep::retained(&mut world, key).refresh_after_claim());
+    assert_eq!(world.units().get(key).unwrap().complex.mGoalState, Some(goal));
+    world.units_mut().get_mut(key).unwrap().unit.mUnitClass = Some(class);
+    assert!(UnitStep::retained(&mut world, key).refresh_after_claim());
+    assert_eq!(world.units().get(key).unwrap().complex.mGoalState, Some(goal));
+    world.unit_classes_mut().get_mut(class).unwrap().fields.mAirTrafficType = 0;
+    assert!(!UnitStep::retained(&mut world, key).refresh_after_claim());
+    assert!(world.units().get(key).unwrap().complex.mGoalState.is_none());
 }

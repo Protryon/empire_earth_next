@@ -1,0 +1,38 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -893,6 +893,35 @@
+     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
+         local u = M.unit(id)
+         if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
++            -- Look for another reachable job near town after a raid.
++            -- Planning keeps the ordinary crew size. Only orders change.
++            if not inspect and unit and memory.t.personality.demand_split and view.epoch >= 2 and view.epoch <= 13
++                    and not memory.t.deathmatch and not memory.t.island and not memory.t.planets
++                    and M.danger_at(memory, u.x, u.y) then
++                local sites = M.memo("wood_shelter", function()
++                    local list = {}
++                    for _, site in ipairs(ai.resources{kind="wood", near={tx,ty,24}, limit=36}) do
++                        local tree = M.unit(site)
++                        if tree and not M.danger_at(memory, tree.x, tree.y) and not M.enemy_near(tree.x, tree.y) then
++                            for _, drop in ipairs(M.drops(false)) do
++                                if drop.built and d2(drop.x, drop.y, tree.x, tree.y) <= 8 * 8
++                                        and not M.danger_at(memory, drop.x, drop.y)
++                                        and not M.tower_risk(memory, drop, tree, true) then
++                                    list[#list+1] = tree
++                                    break
++                                end
++                            end
++                        end
++                    end
++                    return list
++                end)
++                for _, other in ipairs(sites) do
++                    if ai.reach(unit.x, unit.y, other.x, other.y) and not M.tower_risk(memory, unit, other, true) then
++                        print(string.format("classic_lua forest.change first=%d next=%d count=%d", id, other.id, count))
++                        return other
++                    end
++                end
++            end
+             return u
+         end
+     end

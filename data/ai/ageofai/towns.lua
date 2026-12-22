@@ -66,13 +66,14 @@
 -- unload tile: towns.lua's outpost keeps phases 1-4), the empty transport's scouting trip (phase 4: here an island's
 -- mines are known only once explored), THE LANDING'S AIR TRANSPORT (a transport helicopter: no API), the FIRST COME
 -- turn-backs (the outpost's own ferry only), the stranded citizens' rescue and citizens_useful, the islands log.
+local ERA = require("lib.era")
 local V = require("lib.view")
 local N = require("lib.navy")
 local T = require("ageofai.territories")   -- [territories.c] the front's guard, the territory a site is in
 local S = require("ageofai.settings")
 local M = {}
 
-local FARM_EPOCH = 2
+local FARM_ERA = ERA.copper
 local TN_PROJ = 24
 local TN_SPREAD_WORKERS = 15
 local TN_SPREAD_BUILDING = 50
@@ -1595,7 +1596,7 @@ local function tn_plan(mem, memory, view, budget, hc, now)
         end
     end
     local why = nil
-    if view.epoch < FARM_EPOCH then
+    if view.era < FARM_ERA then
         why = "before_copper"
     elseif view.citizens < 20 then
         why = "fewer_than_20_workers"
@@ -3043,7 +3044,7 @@ local function ex_plan(mem, memory, view, order, now)
     if why == nil then
         if not S.landing then
             why = "landing_off"
-        elseif view.epoch < FARM_EPOCH or now < S.expand_minute * 60000 then
+        elseif view.era < FARM_ERA or now < S.expand_minute * 60000 then
             why = "too_early"
         end
     end

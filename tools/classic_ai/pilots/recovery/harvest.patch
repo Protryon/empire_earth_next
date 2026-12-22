@@ -1,0 +1,25 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -671,4 +671,22 @@
+         for _, r in ipairs(RES) do
+             placed = placed + wanted[r]
++        end
++        if gatherers - placed >= 10 and view.time % 30000 < 5000 then
++            local function tally(built)
++                local n, ok, danger, enemy, staffed, reach, tower = 0,0,0,0,0,0,0
++                for _, id in ipairs(ai.units{type=farm,built=built}) do
++                    local u = R.unit(id)
++                    if u then
++                        n=n+1
++                        if built and R.gatherers(id)>0 then staffed=staffed+1
++                        elseif R.danger_at(memory,u.x,u.y) then danger=danger+1
++                        elseif R.enemy_near(u.x,u.y) then enemy=enemy+1
++                        elseif not ai.reach(view.town_x,view.town_y,u.x,u.y) then reach=reach+1
++                        else ok=ok+1 end
++                    end
++                end
++                return string.format("%d/%d/%d/%d/%d/%d",n,ok,danger,enemy,staffed,reach)
++            end
++            print(string.format("classic_lua food.plots live=%s plan=%s food=%d wood=%d extra=%d",tally(true),tally(false),#rm.lists.food,#rm.lists.wood,gatherers-placed))
+         end
+         if vacancies == 0 and gatherers - placed >= 10

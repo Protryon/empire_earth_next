@@ -1,0 +1,13 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -580,7 +580,9 @@
+             if empty >= 8 then
+                 local tiers = demand(view, memory)
+                 local batch = PRIORITY_CITIZENS * (U().cost(C.citizen).food or 0)
+-                return view.stock.food >= math.max(batch, tiers[1].food) + tiers[2].food
++                print(string.format("classic_lua granary.budget food=%d orders=%d batch=%d advance=%d",
++                    view.stock.food, tiers[1].food, batch, tiers[2].food))
++                return view.stock.food >= tiers[1].food + tiers[2].food
+             end
+         end
+     end

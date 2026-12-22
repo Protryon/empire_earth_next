@@ -17,9 +17,8 @@ regex as `tools/port/unsafe_census.py`, so totals match `extern_c_fn` 1-to-1).
 | File | Function | Reason |
 | --- | --- | --- |
 | `ee_game/src/fixture/comms.rs` | `EETestCommsRefresh` | TestPresentation.dll presentation bridge (`test_profile`, until bridge retired) |
-| `ee_game/src/sim_driver/fault.rs` | `fault` | POSIX `sigaction` signal handler (`libc::siginfo_t`) |
-| `ee_sim/src/ai/lua_host.rs` | `lua_allocate` | C Lua `lua_newstate` custom allocator (`lua_Alloc`) |
-| `ee_sim/src/ai/lua_sort.rs` | `alloc` | C Lua `lua_newstate` allocator in `#[cfg(test)]` (`lua_Alloc`) |
+| `ee_game_platform/src/fault.rs` | `fault` | POSIX `sigaction` signal handler (`libc::siginfo_t`) |
+| `ee_lua/src/allocator.rs` | `lua_allocate` | C Lua `lua_newstate` custom allocator (`lua_Alloc`) |
 
 ## (b) Rust-only seams (burn down)
 

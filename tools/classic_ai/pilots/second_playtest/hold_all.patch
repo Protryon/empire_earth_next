@@ -1,0 +1,9 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -427,5 +427,5 @@
+             local mounted = MOUNTED[R.class_of(u.type).family] == true
+             local d = R.d2(u.x, u.y, target.x, target.y)
+-            local free = u.action ~= "attack" or u.target == target.id or mounted or (#troops >= 5 and d <= 9)
++            local free = u.action ~= "attack" or u.target == target.id or mounted or (#troops >= 5 and d <= 9 and (u.range or 0) >= RANGED_REACH)
+             if free and ai.can_hurt(u.type, target.type) and ai.reach(u.x, u.y, target.x, target.y) then
+                 available[#available + 1] = {unit = u, mounted = mounted, travel = d * 1000 // (u.speed * u.speed)}

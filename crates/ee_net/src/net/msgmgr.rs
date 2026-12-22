@@ -21,18 +21,16 @@ use std::collections::{BTreeMap, VecDeque};
 use std::ops::Bound::{Excluded, Unbounded};
 use std::sync::Mutex;
 
-use crate::net::rlock::RLock;
+use parking_lot::ReentrantMutex;
 
 /// A C++ `NEMessage*` (0: none).
 pub type Msg = usize;
-/// A C++ `FSFileSpec*`, the transfer's own copy (`Host::file_clone`).
-pub type File = usize;
 
 pub const SLOT_SERVER: u8 = 0xfe;
 pub const SLOT_NONE: u8 = 0xff;
 pub const NONE32: u32 = 0xffff_ffff;
 const RING: usize = 50;
-const BLOCK: usize = 0x400;
+pub const BLOCK: usize = 0x400;
 
 pub const MSG_COMMUNICATIONS_TICK: u8 = 0x26;
 pub const MSG_PAUSE_GAME: u8 = 0x33;
@@ -41,6 +39,8 @@ pub const MSG_SERVER_IS_ALIVE: u8 = 0x3a;
 
 /// The manager's calls out, in the original's terms.
 pub trait Host {
+    /// A file (`FSFileSpec*`): the transfer's own copy (`Host::file_clone`) or the spec it copies.
+    type File: Copy;
     fn msg_reference(&self, m: Msg);
     fn msg_dereference(&self, m: Msg);
     fn msg_type(&self, m: Msg) -> u8;
@@ -70,17 +70,17 @@ pub trait Host {
     fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8);
     /// An `NEMXferMessage(status, data)` exported and sent by the protocol's `XferSendTo`: true when it went
     fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool;
-    fn file_clone(&self, spec: usize) -> File;
-    fn file_free(&self, f: File);
-    fn file_is_open(&self, f: File) -> bool;
+    fn file_clone(&self, spec: Self::File) -> Self::File;
+    fn file_free(&self, f: Self::File);
+    fn file_is_open(&self, f: Self::File) -> bool;
     /// `Open(kFileAccessRead) == kErrorOK`
-    fn file_open(&self, f: File) -> bool;
-    fn file_close(&self, f: File);
-    fn file_length(&self, f: File) -> u32;
+    fn file_open(&self, f: Self::File) -> bool;
+    fn file_close(&self, f: Self::File);
+    fn file_length(&self, f: Self::File) -> u32;
     /// `Read(buf, 0x400, size) == kErrorOK`, the size read
-    fn file_read(&self, f: File, buf: &mut [u8; BLOCK]) -> Option<u32>;
+    fn file_read(&self, f: Self::File, buf: &mut [u8; BLOCK]) -> Option<u32>;
     /// `GetFile()` without its terminating zero
-    fn file_name(&self, f: File) -> Vec<u8>;
+    fn file_name(&self, f: Self::File) -> Vec<u8>;
 }
 
 #[derive(Default, Clone)]
@@ -102,8 +102,8 @@ struct Client {
 }
 
 #[derive(Clone, Copy)]
-struct Xfer {
-    file: File,
+struct Xfer<F> {
+    file: F,
     bytes_sent: u32,
     length: u32,
     state: u32,
@@ -124,17 +124,17 @@ struct SState {
     force_ct: bool,
 }
 
-struct XState {
-    xfers: BTreeMap<u8, VecDeque<Xfer>>,
+struct XState<F> {
+    xfers: BTreeMap<u8, VecDeque<Xfer<F>>>,
     next_id: u32,
 }
 
 pub struct MsgMgr<H: Host> {
     pub host: H,
-    s_lock: RLock,
-    x_lock: RLock,
+    s_lock: ReentrantMutex<()>,
+    x_lock: ReentrantMutex<()>,
     s: Mutex<SState>,
-    x: Mutex<XState>,
+    x: Mutex<XState<H::File>>,
 }
 
 impl SState {
@@ -152,8 +152,8 @@ impl<H: Host> MsgMgr<H> {
     pub fn new(host: H) -> Self {
         MsgMgr {
             host,
-            s_lock: RLock::new(),
-            x_lock: RLock::new(),
+            s_lock: ReentrantMutex::new(()),
+            x_lock: ReentrantMutex::new(()),
             s: Mutex::new(SState {
                 sent: vec![Sent::default(); RING],
                 current: 0,
@@ -172,7 +172,7 @@ impl<H: Host> MsgMgr<H> {
         f(&mut self.s.lock().unwrap_or_else(|e| e.into_inner()))
     }
 
-    fn with_x<R>(&self, f: impl FnOnce(&mut XState) -> R) -> R {
+    fn with_x<R>(&self, f: impl FnOnce(&mut XState<H::File>) -> R) -> R {
         let _g = self.x_lock.lock();
         f(&mut self.x.lock().unwrap_or_else(|e| e.into_inner()))
     }
@@ -185,7 +185,7 @@ impl<H: Host> MsgMgr<H> {
                 self.host.msg_dereference(m);
             }
         }
-        let files: Vec<File> =
+        let files: Vec<H::File> =
             self.with_x(|x| std::mem::take(&mut x.xfers).into_values().flatten().map(|t| t.file).collect());
         for f in files {
             self.host.file_free(f);
@@ -202,7 +202,7 @@ impl<H: Host> MsgMgr<H> {
     }
 
     /// `AddXfer`: the new transfer's id, or None for a slot with no queue (kErrorNotFound)
-    pub fn add_xfer(&self, spec: usize, user_data: u32, slot: u8) -> Option<u32> {
+    pub fn add_xfer(&self, spec: H::File, user_data: u32, slot: u8) -> Option<u32> {
         let _g = self.x_lock.lock();
         if !self.with_x(|x| x.xfers.contains_key(&slot)) {
             return None;
@@ -384,7 +384,7 @@ impl<H: Host> MsgMgr<H> {
         self.with_x(|x| x.xfers.get(&slot).and_then(|q| q.front()).is_some_and(|t| t.id == id))
     }
 
-    fn update_front(&self, slot: u8, id: u32, f: impl FnOnce(&mut Xfer)) {
+    fn update_front(&self, slot: u8, id: u32, f: impl FnOnce(&mut Xfer<H::File>)) {
         self.with_x(|x| {
             if let Some(t) = x.xfers.get_mut(&slot).and_then(|q| q.front_mut()).filter(|t| t.id == id) {
                 f(t);
@@ -408,7 +408,7 @@ impl<H: Host> MsgMgr<H> {
     }
 
     /// The end block after a failed or short read: the end sent, the status reported, the transfer done
-    fn end_xfer(&self, t: &Xfer, status: u8) {
+    fn end_xfer(&self, t: &Xfer<H::File>, status: u8) {
         self.host.xfer_send(t.slot, 2, &[]);
         self.host.xfer_status(t.slot, 100, t.id, status);
         if self.front_is(t.slot, t.id) {
@@ -450,7 +450,7 @@ impl<H: Host> MsgMgr<H> {
         work
     }
 
-    fn start_xfer(&self, t: Xfer) {
+    fn start_xfer(&self, t: Xfer<H::File>) {
         if self.host.file_is_open(t.file) {
             self.host.file_close(t.file);
         }
@@ -483,7 +483,7 @@ impl<H: Host> MsgMgr<H> {
         }
     }
 
-    fn send_block(&self, t: Xfer) {
+    fn send_block(&self, t: Xfer<H::File>) {
         let mut buf = [0u8; BLOCK];
         let Some(read) = self.host.file_read(t.file, &mut buf) else {
             self.end_xfer(&t, 4);

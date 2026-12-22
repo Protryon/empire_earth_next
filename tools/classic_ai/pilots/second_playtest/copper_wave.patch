@@ -1,0 +1,28 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -254,8 +254,8 @@
+     elseif full_strength < required then
+         if not remote and #citizens > 0 then
+-            -- From Bronze on, let idle buildings replace the rearguard
++            -- From Copper on, let idle buildings replace the rearguard
+             -- during a mass evacuation. Repeated hits must not extend the
+             -- window or let a handful of workers spend the next advance.
+-            if army_only and memory.spears and memory.cp.epoch >= 3 and #citizens > DEFENDERS
++            if army_only and memory.spears and #citizens > DEFENDERS
+                     and #raiders > DEFENDERS and #raiders > #soldiers
+                     and (not mi.guard_until or time - mi.guard_until >= RELIEF_MS) then
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -396,5 +396,11 @@
+     end
+     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
+-    if memory.t.personality.claim_needed then
++    -- If a major evacuation empties the mine, save the Bronze budget
++    -- for the advance and for defenders who can start right away.
++    -- A Temple can still spend the surplus or wait out the alarm.
++    local support = memory.spears and view.epoch == 2 and share == 1000 and memory.militia
++        and view.time < (memory.militia.guard_until or 0)
++        and (class == "priest" or class == "prophet" or class == "emissary")
++    if memory.t.personality.claim_needed and not support then
+         local rm = R.state(memory)
+         -- If the iron crew leaves while saving for Copper, keep paying

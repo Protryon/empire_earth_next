@@ -3,6 +3,8 @@
 //! original's: a Rust list the record owns, `effect_orbit.rs`'s) posed at the angles the draw keeps (all 0, as the
 //! original's never set).
 
+use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
@@ -12,23 +14,16 @@ use crate::gfx::effect_orbit::EeGfxOrbitals;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile, OK};
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_AND_WRITE};
 
 /// `kEffect2DVortex`.
-pub const EE_GFX_EFFECT_KIND_VORTEX: i32 = 0x31;
+pub const EE_GFX_EFFECT_KIND_VORTEX: EffectKind = EffectKind(0x31);
 
 /// The record's orbitals (made on first use).
 ///
 /// # Safety
 /// As `sp`.
-fn orbitals<'a>(r: &mut EeGfxEffectRecord) -> &'a mut EeGfxOrbitals {
-    // SAFETY: the function's contract; the list is the record's own Box, freed with it
-    unsafe {
-        if r.orbit.orbitals.is_null() {
-            r.orbit.orbitals = Box::into_raw(Box::default());
-        }
-        &mut *r.orbit.orbitals
-    }
+fn orbitals(r: &mut EeGfxEffectRecord) -> &mut EeGfxOrbitals {
+    r.orbit.orbitals.get_or_insert_with(Box::default)
 }
 
 /// The vortex's virtuals.
@@ -51,7 +46,7 @@ pub fn vortex<H: Effect2DHost>(
                 r.sprite.start = Ge3DPoint::default();
                 r.position = p;
             }
-            h.move_to_point(r.position);
+            h.move_to_position(r);
             0
         }
         // 0xe790f: the media at age 0 and spin 0.1; the radius
@@ -68,7 +63,7 @@ pub fn vortex<H: Effect2DHost>(
         }
         // 0xe787e: the frame, age, spin and position for the draw, render queue 3
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -85,8 +80,8 @@ pub fn vortex<H: Effect2DHost>(
         EeGfxEffect3DOp::DrawPass5 => {
             let model = h.object_model();
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBUFFER_TEST_AND_WRITE);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestAndWrite);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::Unit);
             let s = r.sprite;
@@ -133,7 +128,7 @@ pub fn vortex<H: Effect2DHost>(
             if g.has_unit && h.has_complex() {
                 let l = h.unit_location();
                 r.position = Ge3DPoint { x: l.m[0][3], y: l.m[1][3], z: l.m[2][3] };
-                h.move_to_point(r.position);
+                h.move_to_position(r);
             }
             let count = r.orbit.count;
             for i in 0..count.max(0) as usize {

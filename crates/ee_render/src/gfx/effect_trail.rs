@@ -3,6 +3,8 @@
 //! target (the weapon tag point, the target's model point, the breath's mouth point and the unit's scaled location)
 //! and hand them over in the record; the rest is here.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 use ee_base::math::um;
 
@@ -10,14 +12,18 @@ use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_sprite::EeGfxEffectSprite;
-use crate::gfx::effect_state::{identity, load_point, random, save_point, EeGfxEffectRecord, EffectFile, OK};
+use crate::gfx::effect_state::{identity, load_point, save_point, EeGfxEffectRecord, EffectFile, OK};
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_ONE, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DWinterBreath`, `kEffect2DLinearProjectile`.
-pub const EE_GFX_EFFECT_KIND_WINTER_BREATH: i32 = 0x16;
-pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: i32 = 0x30;
+pub const EE_GFX_EFFECT_KIND_WINTER_BREATH: EffectKind = EffectKind(0x16);
+pub const EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE: EffectKind = EffectKind(0x30);
+
+/// Whether `kind` is one of this file's: the winter breath or the 2D projectile.
+pub fn is_trail(kind: EffectKind) -> bool {
+    kind == EE_GFX_EFFECT_KIND_WINTER_BREATH || kind == EE_GFX_EFFECT_KIND_LINEAR_PROJECTILE
+}
 
 /// The breath's rise per ms (before the 0.04 scale).
 const BREATH_RISE: f32 = 0.0007;
@@ -29,7 +35,7 @@ const BREATH_RISE: f32 = 0.0007;
 fn set_position<H: Effect2DHost>(r: &mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
     // SAFETY: the function's contract
     r.position = p;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
 }
 
 fn alpha_ref(g: &EeGfxGraphicFacts) -> f32 {
@@ -96,7 +102,7 @@ pub fn trail<H: Effect2DHost>(
                 set_position(r, p, h);
                 r.bounding_radius = g.size;
             }
-            let rotation = random() * 6.283_185_5;
+            let rotation = h.effect_random().random() * 6.283_185_5;
             let s = &mut r.sprite;
             s.age = 0.0;
             s.rotation = rotation;
@@ -135,7 +141,7 @@ pub fn trail<H: Effect2DHost>(
         }
         // 0xe844d / 0xe3504: the age (the path's progress and frame) and position for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -156,8 +162,8 @@ pub fn trail<H: Effect2DHost>(
             let model = h.model();
             x.set_alpha_ref(alpha_ref(g));
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);

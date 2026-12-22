@@ -14,6 +14,7 @@
 //! `golden_sound.txt` holds the C++ implementation's behaviour (scenario scripts over a fake mixer, and MSVC
 //! `std::sort` permutations), dumped by a throwaway driver before the C++ was replaced.
 
+pub mod categories;
 pub mod conductor;
 pub mod conductorobj;
 pub mod manager;

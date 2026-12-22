@@ -200,11 +200,11 @@ Names are proposals. Every call takes integers, strings and tables of them.
 | `ai.unit(id)` | a record, or nil (dead, gone, or not seen) | own and allied units: every field; others: the fields of §2.3 that are marked seen |
 | `ai.get(ids, fields)` | a table of arrays, `{hp = {...}, x = {...}}`; nil where an id is invalid | the cheap way to read many units |
 | `ai.seen{...}` | ids of other players' units seen now | keys: `player`, `enemy = true`, `category`, `type`, `near`, `armed = true`, `limit` |
-| `ai.memory{...}` | the enemy memory's records (§2.5) | keys as `ai.seen`, plus `since` (ms) |
+| `ai.memory{...}` | remembered enemies (§2.5) | `player`, `category`, `type`, `near`, `armed`, `buildings`, `since` (ms), `limit` |
 | `ai.resources{...}` | ids of resource units (trees, mines, bushes, animals, fish) on explored tiles | `kind` (`food`, `wood`, `stone`, `gold`, `iron`), `source` (`bush`, `hunt`, `tree`, `mine`, `fish`, `farm`), `near`, `has_room = true` (the gatherers sent to it are fewer than its places: `EECPNextHasRoom`), `limit` |
 | `ai.resource(id)` | `id`, `kind`, `source`, `amount` (as last seen), `x`, `y`, `places` (the gatherers it holds), `workers` (sent: `EECPNextAssigned`), `drop` (the nearest own drop site id), `drop_distance` | |
-| `ai.tile(x, y)` | `explored`, `visible`, `land`, `water`, `shore`, `continent` (land id), `sea` (water id), `height`, `forest`, `danger` (§4.4) | nil off the map |
-| `ai.class(type)` | static class data: `category`, `cost` (per resource), `pop`, `hp`, `attack`, `range`, `sight`, `speed`, `armor`, `damage_kind`, `producer` (class ids), `epoch`, `capacity` (transport, garrison), `size` | from the db tables, never fogged; it may be cached per game |
+| `ai.tile(x, y)` | `explored`, `visible` and, on explored tiles, `terrain`, `continent` (land id) and `sea` (water id) | nil off the map |
+| `ai.class(type)` | `category`, `cost` (per resource), `pop`, `hp`, `attack`, `range`, `base_range`, `sight`, `speed`, `epoch`, `garrison`, `transport`, `size` | Both ranges use hundredths of a tile. `base_range` comes from the class data. Query `range` again after improvements for the player's current reach. |
 | `ai.damage(attacker_type, target_type)` | the hit factor (percent, an integer) | combat.yaml, which a human can read too |
 | `ai.stock()`, `ai.pop()` | the per-resource map; `{used, cap}` | also in the view |
 | `ai.queue(building)` | the building's queue: `{tech, class, progress_pct}`..., and its rally point | own buildings |
@@ -271,6 +271,13 @@ C++ summary if its cost says so (§8, L4).
 - **Saved** in the next state (a new state block version).
 
 **Lua** reads it with `ai.memory{...}` and may keep any aggregate it likes in its own memory (an army estimate, say).
+
+The `armed` filter uses the remembered unit type and the observer's class
+attack value, before limiting the number of matches. A nonzero attack
+matches `armed=true` and zero matches `armed=false`. Both filters skip
+unknown types without attack data. Omitting the filter keeps all three.
+This lets a player distinguish a remembered tower from a farm without
+checking the current state of a hidden unit.
 
 ## 3. The command API
 
@@ -397,7 +404,7 @@ route skips:
 | `ai.train(building, type, n)` | ResearchTechnology (the unit's tech) | a built own producer of the class; n 1..5 (the queue's own limit) | n queued; `cannot_afford` (nothing queued), `pop_cap`, `busy` (queue full) |
 | `ai.research(building, tech)` | ResearchTechnology | the epoch is a tech at the town centre or capitol | |
 | `ai.cancel(building, tech)` | RemoveTechnology | | refunded |
-| `ai.improve(type, what)` | ImproveUnit | `range`, `attack`, `hit_points`, `speed`, `armor`... | |
+| `ai.improve(unit, n)` | ImproveUnit | Use a unit ID and numeric attribute index, e.g. 11 for range. | Check the next level with `ai.improve_cost(class, "range")`. |
 | `ai.stance(ids, stance)` | SetUnitBehavior | `aggressive`, `defensive`, `stand`, `passive` (the behaviour table's names) | |
 | `ai.formation(ids, kind)` | ChangeFormation | | |
 | `ai.stop(ids)` | HaltSelectedGroup | | |
@@ -442,10 +449,12 @@ These are today's reasons (AI_LUA_PLAN §3.2), plus the per-unit ones.
   - in the micro step (§5), 100 commands and 800 unit-orders;
   - past either, the command is refused `limit`;
   - the charges (§2.1) bound the cost before the limits do.
-- **The trace:** one line per command while the trace is on, e.g.
-  `next.cmd attack n=12 target=50331702 result=ok`, with the ids hashed (FNV) and the first 4 listed. The 30 s
-  `next.view` line gets the counts of commands, unit-orders, queries and charges. Lines are written only when the
-  trace is on, as today.
+- **Command traces** record the result, arguments, count, first ID and a checksum of the selection in `next.cmd`.
+  In `584845b47a` an accepted group containing a land citizen also emits `next.members` before that receipt
+  for moves, attacks, stops, gathering, building, repairs, walls and garrison orders. Each line holds at most
+  48 admitted unit IDs in order. Mixed groups include the soldiers. Match the player, time, verb and checksum,
+  then verify the count and first ID. `next.death` includes the citizen or fishing boat ID. See the
+  [worker log reader](CLASSIC_WORKER_TESTS.md#reading-a-playtest) for the checks.
 - **Today's verbs:** they keep `results[]` until they are deleted. The primitives never use it.
 
 ## 4. Helpers
@@ -456,7 +465,7 @@ Each helper is a C++ function behind one Lua call. Each has a fixed charge, and 
 |---|---|---|---|
 | `ai.find_site(type, near = {x, y} or a resource id, {rings, safe, adjacent})` | a buildable tile for the class: EECanPlaceOnTile over rings; `adjacent` = the free tile nearest a resource's units (EECPNextAdjacentSite); `safe` = not `EECPNextBuildUnsafe` | EECPNextTactics.cpp (build), EECPBuildManager `FindSite`, `FindShoreSite`, `FindTowerSite` | 5-30k |
 | `ai.can_place(type, x, y)` | bool + reason | EECanPlaceOnTile (EEAreaUtilities.h:20) | 300 |
-| `ai.reach(a, b, {kind})` | same land continent / sea; a unit's continent | `gContinentManager->GetContinentID` (EEAIContinentManager.h) | 100 |
+| `ai.reach(x1, y1, x2, y2)` | true when both points share a land region | Uses the nearest land region within three tiles when an endpoint has none | 100 |
 | `ai.path_len(a, b, {kind})` | path length in tiles, or nil when there is none | the sector A* (`EEAIAStarMachine` over path sectors): coarse, cached per step | 2-10k |
 | `ai.route(a, b, {avoid = "threat" or "lost", kind})` | waypoints (at most 16) on an 8-tile-cell A* with the danger costs (§4.3) | new; Age of AI `ar_route` (armies.c:595) is the model | 5k + 10 a cell |
 | `ai.danger(x, y)`, `ai.danger_box(x1, y1, x2, y2)` | the danger layers' values (§4.4) | new | 50 / 5 a cell |
@@ -785,8 +794,11 @@ Code:
 - **The enemy memory** is updated once a game second from `EECPUnitsMicroTick`, not from the strategy step.
 - **`ai.stance(ids, n)`** takes the behaviour table's row: 0 scout, 1 stand_ground, 2 guard, 3 harass, 4 cautious,
   5 aggressive (`dbunitbehavior.csv`).
-- **TEST ONLY, with `EE_AI_TEST_SPAWN=1`:** `ai.test_spawn(type, x, y, player)` (the cheat's `EEMHackANewUnit`) and
-  `ai.test_town(player)` (a town centre or capitol, fog ignored).
+- **Test fixtures with `EE_AI_TEST_SPAWN=1`** can call `ai.test_spawn(type, x, y, player)`
+  (the cheat's `EEMHackANewUnit`), `ai.test_town(player)` (a town centre or capitol)
+  and `ai.test_tile(x, y)` (the terrain and path regions at the exact tile).
+  The latter two queries ignore fog and return nil outside test sessions.
+  The fixture checks dry land before spawning units. Ordinary `ai.tile` still respects fog.
 
 **Built** (§2-§6): `me`, `time`, `players`, `map`, `units`, `unit`, `get`, `seen`, `memory`, `resources`, `tile`,
 `class`, `events`, `can_place`, `reach`, `strength`, `move`, `attack`, `attack_ground`, `gather`, `build` (returns the
@@ -811,6 +823,12 @@ foundation's id, which the script holds), `repair`, `garrison`, `load`, `unload`
   - `lib.units.move_route(ids, x, y, opts)` gives the waypoints as queued moves.
 - **`ai.find_site(type, x, y, {min = 0, max = 12, safe = false})`** -> the nearest explored tile, ring by ring, where
   `EECanPlaceOnTile` takes the class. With `safe`, only a tile where the threat is 0.
+  `far = true` reverses the rings. `margin = true` requires a clear tile around the footprint.
+  For a Granary or Improved Granary, `farms = true` returns `x, y, plots` for the reachable site with the most
+  plantable fields, breaking ties in ring order. The origin must be explored. The whole granary footprint,
+  requested margin and each counted field must be explored. The preview uses the current farm type and
+  checks occupancy as planting does. It skips zero-plot sites. Other building types keep their usual return
+  values. Moving workers and later replants can change the final count.
 - **Commands:** `heal`, `rally` (a tile or a unit), `cancel`, `improve(unit, n)`, `formation`, `pack`, `dropoff`,
   `farm` and `cast`, each through its human message.
 - **`data/ai/lib/units.lua`:** `STANCE`, `d2`, `alive`, `centre`, `nearest`, `move_route`.
@@ -930,18 +948,25 @@ citizens that fled a raid back to their spot this way (AI_RESEARCH §8.41).
 **The classic port's queries (2026-11-10, `data/ai/classic_lua/`, its ORIGIN map):** what the classic computer player reads
 from data, so that a script can make its decisions with the same numbers:
 - `ai.tuning()` -> `difficulty` (0 easy .. 2 hard), `deathmatch`, `all_managers` (the resource setting 5),
-  `epoch_start` / `epoch_end`, the map's `island` / `planets` / `waterless` / `space`, `population_limit` (the game's;
+  `epoch_start` / `epoch_end`, their eras `era_start` / `era_end`, `epoch_count`, the map's `island` / `planets` / `waterless` / `space`, `population_limit` (the game's;
   the computer player's cap with popband is the view's `population_cap`); `cheats` (cost, reveal, epochs, extra,
   popband, catchup, retire: whether each is on for the seat); `personality` (aipersonalities.yaml as EECPPersonality
   picks it, with EE_AI_PERSONALITY and the TEST ONLY EE_AI_EXP switches folded in); `behavior` (every dbcpbehavior
   value EEComputerPlayer::Init copies, by a snake_case name, plus the population cap weights, the epoch advance scale
   the mining limit and the carrier fighters to keep, `carrier_fighters_easy`..`_hard` and `carrier_fighters_dm_*`). Floats are thousandths, under keys ending in `_k`.
+- `ai.difficulty()` (port) -> the seat's AI level now (0 easy .. 2 hard): a change in the game (the host's, in
+  Diplomacy) moves it, `ai.tuning()`'s `difficulty` and `cheats` stay the ones at that call; classic_lua's `tune.load`
+  checks it each step and reads `ai.tuning()` again when it differs.
 - `ai.techs{epoch = n, id = tech}` -> the tech tree's nodes of epochs n..0 (the current epoch by default), latest
   epoch first as GetEpochNodeIDs collects them: `id`, `name`, `epoch`, `kind`, `makes` (the class), `counts_toward_epoch`,
   `researched`, `available`, `obsolete`, `obsolete_epoch`, `producers` (class names), `plain_producer` (a producer that
   is no citizen and whose own tech is no epoch: the classic research manager's IsWanted), `cost` (as the player pays
   it), `producible` (CanProduce without the cost), `affordable` (with it), `citizen_upgrade` (the researched event
   improves a citizen's gathering). Never fogged: a human reads the tech tree.
+- `ai.tech_allowed(id)` checks the computer player's current permission to queue this numeric technology ID.
+  It returns false for an unknown ID. A technology can still be listed as available while an existing
+  order holds its permission. Check this immediately before issuing the order. The producer, research
+  prerequisites, queue and purchase cost still matter.
 - `ai.epoch(n)` -> epoch n's node: `id`, `name`, `required_sol`, `current_sol`, `cost`, `available`, `researched`.
 - `ai.gatherers()` -> `{[resource id] = n}`: the own citizens and boats whose gather goal is that resource, whoever
   holds them (`ai.resource`'s `workers` counts the classic runners' lists, which never hold a script's units).
@@ -986,7 +1011,9 @@ from data, so that a script can make its decisions with the same numbers:
   tiles `{{x, y}, ...}` when done (empty: no way), false for a handle not held: the classic wall planner's way from
   the enemy's centre to the own town, the path manager's request on its coarse graph with the wall planner modifier
   (the enemy's influence costs) and a citizen's terrain (EECPWallManager::StartNextWall). Asynchronous: the request
-  runs over the next game ticks. One at a time per player; not saved (a loaded game forgets it).
+  runs over the next game ticks. Each player can hold one request. Reading a finished route consumes it.
+  A save keeps the Lua request number and any unread result. An unfinished search is reattached to its path
+  manager request on load. Older saves omit the request, so an old handle can return `false` after loading.
 - `ai.wall_line(x1, y1, x2, y2)` -> `{{x, y}, ...}`: the tiles a wall from (x1, y1) to (x2, y2) lays, in order
   (EEGetWallLine).
 - `ai.wall_stretches(x1, y1, x2, y2)` -> blocked, `{{ax, ay, bx, by, len, level}, ...}`: the classic wall planner's
@@ -1079,7 +1106,7 @@ frigates asks the reserve for it (`memory.priority_spend`, AI_RESEARCH §8.50).
 **Not built yet:**
 - the engine pathfinder overlay (§4.3, step 2);
 - what the port's modules asked for (UPSTREAM's interface gaps): a tribute-received event, an offer channel between
-  AIs, `ai.resign`, `ai.class`'s damage class / hit factors, aircraft launched from their
+  AIs, `ai.class`'s damage class / hit factors, aircraft launched from their
   airport by `ai.attack`, `ai.resource(id)` (documented, not bound), `ai.tile`'s continent under the fog;
 - the per-step command limits are counted per game ms, so a step and a micro in the same tick share them;
 - the deletion of `EECPNextArmy.cpp` once rush and balanced run on lib.groups; the engine's unload fixes (L6's
@@ -1107,3 +1134,5 @@ frigates asks the reserve for it (`memory.priority_spend`, AI_RESEARCH §8.50).
     killing for safety: bowmen out-shoot clubmen anyway, and the 1.5 s flee leaves them too little time to shoot. It
     shows the API, not a tuned tactic.
 - **Builds:** `build.py --sim` and `--test-profile windowed-software` link 0/0; luatest 136 checks, 0 failed.
+
+`ai.resign()` returns the ordinary command result (`ok` on the first resignation), removes only the calling computer from its team, and announces its defeat. It works independently of automatic victory being enabled, like a human resignation. The script runs the transition deterministically on every simulation peer; it does not send an extra network command.

@@ -1,0 +1,8 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4273,5 +4273,4 @@
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
+-    n = M.deployment(view, memory, pool, n)
+     local ids = {}
+     for k = 1, n do

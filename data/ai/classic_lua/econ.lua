@@ -3,6 +3,7 @@
 -- the claimed centres, the patch settlements and the site towers of economy.forage_patches), the assignment every
 -- 10 s (RebalanceGatherers, then the idle citizens by resource: food by hunt, bushes, farms, fish), the resource
 -- check every 15 s. require("classic_lua.econ").
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local C = T.C
@@ -28,7 +29,7 @@ end
 -- wood the personality's wood_slots; food also what works farms, fish and game (forage_patches: the game near home
 -- up to 12), and the coast boats to come. nil: the sum
 
-local HUNT_RANGE, HUNT_SLOTS = 45, 12
+local HUNT_RANGE, HUNT_SLOTS = R.HUNT_RANGE, R.HUNT_SLOTS
 
 -- the food gatherers outside the centres: boats, farmers, hunters; the game within 45 tiles (EECPRMFoodOutsideCenters)
 local function food_outside(view, memory)
@@ -77,7 +78,7 @@ end
 function M.coast_boats_wanted_now(view, memory)
     local rm = R.state(memory)
     local p = memory.t.personality
-    if rm.uses_fishing or not p.coast_fishing or view.epoch < 1 then
+    if rm.uses_fishing or not p.coast_fishing or view.era < ERA.stone then
         return 0
     end
     local tx, ty = R.town(view)
@@ -172,9 +173,8 @@ function M.gather_capacity_now(view, memory, which, untapped)
             end
             local boats = M.coast_boats_wanted(view, memory)
             if boats > 0 then
-                local have = #ai.units{type = T.fishing_boat_class(view.epoch)}
-                if boats > have then
-                    cap = cap + boats - have
+                if boats > view.boats then
+                    cap = cap + boats - view.boats
                 end
             end
         end
@@ -191,10 +191,10 @@ end
 
 local function request_boats(view, memory)
     local wanted = M.coast_boats_wanted(view, memory)
-    local boat = T.fishing_boat_class(view.epoch)
+    local boat = T.fishing_boat_class(view.era)
     if wanted == 0 then
         -- RequestFishingBoats(1): unless one exists or is requested
-        if #ai.units{type = boat} == 0 and not U().is_requested(memory, boat) and not U().in_production(view, boat) then
+        if view.boats == 0 and not U().is_requested(memory, boat) and not U().in_production(view, boat) then
             U().request(view, memory, boat, 1)
         end
         return
@@ -206,7 +206,7 @@ local function request_boats(view, memory)
     end
     -- (EECPRMRequestBoats' count: the boats it has, requested or being made; fixed in the C++ too, AI_RESEARCH 8.56)
     local um = U().state(memory)
-    if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and #ai.units{type = boat} < wanted then
+    if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and view.boats < wanted then
         U().request(view, memory, boat, 1)
     end
 end
@@ -216,6 +216,36 @@ end
 
 local SETTLE_MS, GUARD_MS = 20000, 30000
 
+-- Place storage against the resource. A diagonal corner still makes
+-- some of the six gatherers walk between deliveries.
+local function drop_site(view, memory, class, target, radius)
+    local align = B().patch_drop(memory, class)
+    local blocked = align and target.kind == "iron" and B().blocked_tiles(view, memory, class) or nil
+    local function usable(x, y)
+        return x and not (blocked and blocked[x .. "," .. y])
+            and (not align or not B().stalled_site(view, memory, class, x, y))
+    end
+    if align then
+        local tx, ty = R.town(view)
+        if tx then
+            local s = math.max(1, R.class_of(class).size or 1)
+            local r = math.max(1, R.class_of(target.type).size or 1)
+            local best, x, y
+            for _, off in ipairs({{-s, 0}, {0, -s}, {r, 0}, {0, r}}) do
+                local ax, ay = target.x + off[1], target.y + off[2]
+                local d = R.d2(ax, ay, tx, ty)
+                if ax >= 0 and ay >= 0 and (not best or d < best) and usable(ax, ay) and ai.can_place(class, ax, ay) then
+                    best, x, y = d, ax, ay
+                end
+            end
+            if not x then x, y = require("lib.place").spot(class, {target.id}, tx, ty, blocked) end
+            if usable(x, y) then return x, y end
+        end
+    end
+    local x, y = R.find_site(class, target.x, target.y, {min = 2, max = radius, margin = true})
+    if usable(x, y) then return x, y end
+end
+
 -- EECPRMSettlePatches: a settlement by the forage patch (and the worked mines) of an active centre in the claim range
 -- with no drop site within 3 tiles, nearest the town first, one every 20 s
 local function settle_patches(view, memory)
@@ -223,24 +253,25 @@ local function settle_patches(view, memory)
     if not rm.settle_enabled then
         return
     end
-    local t = U().class_tech(view, C.settlement)
+    local storage, t = U().drop_class(view)
     if t == nil or not t.producible then
         return
     end
     if rm.settle_last ~= nil and view.time - rm.settle_last < SETTLE_MS then
         return
     end
-    if B().is_queued(memory, C.settlement) or U().has_unfinished(C.settlement) then
+    if B().is_queued(memory, storage) or U().has_unfinished(storage) then
         return
     end
     local tx, ty = R.town(view)
     if tx == nil then
         return
     end
+    local kinds = memory.spears and view.era == ERA.prehistoric and {"food"} or {"food", "stone", "gold", "iron"}
     local best, bd
     for _, c in ipairs(rm.centres) do
         if c.active then
-            for _, r in ipairs({"food", "stone", "gold", "iron"}) do
+            for _, r in ipairs(kinds) do
                 local u = R.find_resource_unit(c, r)
                 if u ~= nil and (r ~= "food" or u.type == C.forage_bush) and (r == "food" or R.gatherers(u.id) > 0)
                     and R.in_claim(view, memory, u.x, u.y) and not R.drop_near(u.x, u.y, 3, r == "food")
@@ -256,14 +287,13 @@ local function settle_patches(view, memory)
     if best == nil then
         return
     end
-    -- EECPRMPatchSite: rings 2 .. 5 round the patch, with a margin
-    local x, y = R.find_site(C.settlement, best.x, best.y, {min = 2, max = 5, margin = true})
+    local x, y = drop_site(view, memory, storage, best, 5)
     if x == nil then
         R.claim_expand(view, memory)
         return
     end
     rm.settle_last = view.time
-    B().queue(view, memory, C.settlement, false, false, x, y)
+    B().queue(view, memory, storage, false, false, x, y)
 end
 
 -- EECPRMGuardSites: a tower for each worked site of an active centre in the claim range with none within 8 tiles, one
@@ -273,7 +303,7 @@ local function guard_sites(view, memory)
     if rm.guard_last ~= nil and view.time - rm.guard_last < GUARD_MS then
         return
     end
-    local tower = T.tower_class(view.epoch)
+    local tower = T.tower_class(view.era)
     local t = U().class_tech(view, tower)
     if t == nil or not t.producible or B().is_queued(memory, tower) or U().has_unfinished(tower) then
         return
@@ -285,7 +315,8 @@ local function guard_sites(view, memory)
                 if u ~= nil and R.gatherers(u.id) > 0 and R.in_claim(view, memory, u.x, u.y)
                     and not B().tower_near(view, u.x, u.y, 64) then
                     rm.guard_last = view.time
-                    B().queue(view, memory, tower, false, true)
+                    local req = B().queue(view, memory, tower, false, true)
+                    if req and view.era >= ERA.copper and not memory.t.deathmatch then req.guard = u.id end
                     return
                 end
             end
@@ -301,6 +332,34 @@ end
 -- the nearest drop site (any drop within the distance counts); the site is the rings 2 .. the distance round the
 -- resource (the centre's FindBuildSite and FindWoodSite are not ported apart)
 local SETTLE_FOR_MS, SETTLE_FOR_STALE = 4000, 120000
+
+-- A crew working a mine at home should unload next to it. Save wood for
+-- the first dock while the opening still depends on berries and fishing.
+local function close_iron(view, memory, storage, res, first_food)
+    if not res or res.kind ~= "iron" or R.gatherers(res.id) < 3 then return false end
+    if first_food and view.stock.wood < 400 + (U().cost(storage).wood or 0) then return false end
+    return R.in_claim(view, memory, res.x, res.y) and not R.enemy_near(res.x, res.y)
+        and not R.danger_at(memory, res.x, res.y)
+        and not B().is_queued(memory, storage) and not U().has_unfinished(storage)
+end
+
+-- Only a flush placement earns the exception to normal spacing.
+-- A mine with a blocked edge can still get a regular drop site later.
+local function storage_fits(storage, res, x, y, radius, close, first_food)
+    if not x then return false end
+    local dist = R.d2(x, y, res.x, res.y)
+    if close then
+        local edge = math.max(R.class_of(storage).size or 1, R.class_of(res.type).size or 1)
+        if dist <= edge * edge then return true end
+        if first_food or R.drop_near(res.x, res.y, radius, false) then return false end
+    end
+    if dist > radius * radius then return false end
+    for _, d in ipairs(R.drops(false)) do
+        if R.d2(d.x, d.y, x, y) * 16 <= radius * radius * 9 then return false end
+    end
+    return true
+end
+
 local function settlement_for(view, memory)
     local rm = R.state(memory)
     if not rm.settle_enabled or view.time < (rm.settle_for_next or 0) then
@@ -315,8 +374,8 @@ local function settlement_for(view, memory)
             rm.settle_for[k] = nil
         end
     end
-    local t = U().class_tech(view, C.settlement)
-    if t == nil or not t.producible or not U().can_afford(view, memory, U().cost(C.settlement), 1, C.settlement) then
+    local storage, t = U().drop_class(view)
+    if t == nil or not t.producible or not U().can_afford(view, memory, U().cost(storage), 1, storage) then
         return
     end
     local r = T.b(memory, 'drop_off_distance')
@@ -325,36 +384,35 @@ local function settlement_for(view, memory)
         return
     end
     local cols = ai.get(ids, {'gathers', 'target'})
+    local first_food = memory.spears and view.era == ERA.prehistoric
+    local check_target = B().patch_drop(memory, storage)
     local tried = {}   -- (a resource tested once a call: its gatherers share the answer; the late game's 120 gatherers
                        -- tested each blew the step's budget)
     for k = 1, #ids do
         local kind, target = cols.gathers[k], cols.target[k]
-        if kind ~= nil and target ~= nil and rm.settle_for[kind] == nil and not tried[target] then
+        if kind ~= nil and target ~= nil and (not first_food or kind == "food" or kind == "iron")
+                and rm.settle_for[kind] == nil and not tried[target] then
             tried[target] = true
             local res = R.unit(target)
             local c = res ~= nil and R.class_of(res.type) or nil
-            if res ~= nil and c.family ~= 0x11 and res.type ~= C.farm and res.type ~= C.robotic_farm
-                    and not R.drop_near(res.x, res.y, r, kind == 'food') then
+            local close = kind == "iron" and close_iron(view, memory, storage, res, first_food)
+            if res ~= nil and (not check_target or res.kind == kind)
+                    and c.family ~= 0x11 and res.type ~= C.farm and res.type ~= C.robotic_farm
+                    and (not first_food or kind == "food" or close)
+                    and not R.drop_near(res.x, res.y, close and 2 or r, kind == 'food') then
                 local ok = true
                 if kind == 'wood' then
                     ok = #ai.resources{kind = 'wood', near = {res.x, res.y, 3}, limit = 5} >= 5
                 end
                 if ok then
-                    local x, y = R.find_site(C.settlement, res.x, res.y, {min = 2, max = r, margin = true})
-                    if x ~= nil and R.d2(x, y, res.x, res.y) <= r * r then
-                        local near = false
-                        for _, d in ipairs(R.drops(false)) do
-                            if R.d2(d.x, d.y, x, y) * 16 <= r * r * 9 then
-                                near = true
-                            end
-                        end
-                        if not near then
-                            local code = ai.build({ids[k]}, C.settlement, x, y)
-                            if code == 0 or code == true or code == 'ok' then
-                                rm.settle_for[kind] = {x = x, y = y, t = view.time}
-                                print(string.format('classic_lua settlement.order resource=%s x=%d y=%d', kind, x, y))
-                                return
-                            end
+                    local x, y = drop_site(view, memory, storage, res, r)
+                    if storage_fits(storage, res, x, y, r, close, first_food) then
+                        local code = ai.build({ids[k]}, storage, x, y)
+                        if code == 0 or code == true or code == 'ok' then
+                            rm.settle_for[kind] = {x = x, y = y, t = view.time}
+                            print(string.format("classic_lua settlement.order resource=%s x=%d y=%d patch=%d,%d workers=%d",
+                                kind, x, y, res.x, res.y, R.gatherers(target)))
+                            return
                         end
                     end
                 end
@@ -385,7 +443,7 @@ local function activate_needed(view, memory)
                 end
             end
         end
-        local wanted = view.epoch <= 0 and 3 or 5
+        local wanted = view.era <= ERA.prehistoric and 3 or 5
         if p.claim_range then
             settle_patches(view, memory)
             guard_sites(view, memory)
@@ -406,7 +464,7 @@ local function activate_needed(view, memory)
             end
             if best ~= nil then
                 best.active = true
-            elseif p.patch_expand and p.claim_range and patches == 0 and view.epoch < 2 then
+            elseif p.patch_expand and p.claim_range and patches == 0 and view.era < ERA.copper then
                 R.claim_expand(view, memory)
             end
         end
@@ -446,6 +504,8 @@ end
 -- EECPRMGetDemand: tier 1 the next citizens (15 at most), the standing army's shortfall, the first two buildings of
 -- each build queue; tier 2 the pending epoch by its pressure; tier 3 the other unit requests, the research, the rest
 -- of the build queues
+local PRIORITY_CITIZENS = 15
+
 local function demand(view, memory)
     local tiers = {{}, {}, {}}
     for t = 1, 3 do
@@ -462,11 +522,13 @@ local function demand(view, memory)
         end
     end
     local um = U().state(memory)
-    local missing = U().wanted_citizens(view, memory) - U().workers(view, memory)
-    if missing > 15 then
-        missing = 15
+    -- Keep food production ready for the next batch of replacements.
+    -- This affects gatherer demand only. Hiring still requires openings.
+    local batch = PRIORITY_CITIZENS
+    if not U().hire_for_jobs(memory) then
+        batch = math.min(batch, U().wanted_citizens(view, memory) - U().workers(view, memory))
     end
-    add(1, U().cost(C.citizen), missing)
+    add(1, U().cost(C.citizen), batch)
     local fav = memory.cp.favorite_land
     if fav ~= nil then
         local target = memory.t.personality.standing_army_k * U().workers(view, memory) // 1000
@@ -476,7 +538,7 @@ local function demand(view, memory)
         end
         add(1, U().cost(fav), short)
     end
-    for e = 1, 15 do
+    for e = 1, #um.req do
         for _, q in ipairs(um.req[e]) do
             if q.class ~= C.citizen then
                 add(3, U().cost(q.class), q.n)
@@ -484,7 +546,7 @@ local function demand(view, memory)
         end
     end
     local bm = B().state(memory)
-    for e = 1, 15 do
+    for e = 1, #bm.q do
         for k, q in ipairs(bm.q[e]) do
             add(k <= 2 and 1 or 3, U().cost(q.class), 1)
         end
@@ -492,9 +554,9 @@ local function demand(view, memory)
     local rs = memory.rs
     if rs ~= nil then
         local tree = U().tree(view)
-        for e = 1, 15 do
+        for e = 1, #rs.ids do
             for _, id in ipairs(rs.ids[e]) do
-                if id >= 15 then
+                if id >= memory.t.epoch_count then
                     local t = tree.byId[id]
                     if t ~= nil then
                         add(3, t.cost, 1)
@@ -512,6 +574,61 @@ local function demand(view, memory)
     return tiers
 end
 
+-- A raid can leave an entire ring of finished fields unstaffed.
+-- Wait for a better site only if we can feed the next batch of
+-- citizens, supply immediate orders and still afford the advance.
+-- Return the figures at decision time. The periodic demand sample
+-- can be nearly 30 seconds old when the builder chooses a site.
+function M.can_wait_for_fields(view, memory)
+    local farm = memory.civ and memory.civ.farm_type or C.farm
+    local empty = 0
+    for _, id in ipairs(ai.units{type = farm, built = true}) do
+        if R.gatherers(id) == 0 then
+            empty = empty + 1
+            if empty >= 8 then
+                local tiers = demand(view, memory)
+                local batch = PRIORITY_CITIZENS * (U().cost(C.citizen).food or 0)
+                local need = math.max(batch, tiers[1].food) + tiers[2].food
+                return view.stock.food >= need, string.format(" food=%d need=%d orders=%d batch=%d advance=%d",
+                    view.stock.food, need, tiers[1].food, batch, tiers[2].food)
+            end
+        end
+    end
+    return false, string.format(" empty=%d", empty)
+end
+
+-- A single untouched Granary under attack can block all extra food
+-- production. Once it has blocked demand for three minutes, try one
+-- backup near town. Leave enough wood for another normal Granary.
+local function backup_granary(view, memory, rm)
+    if memory.t.deathmatch then return end
+    local list = ai.units{type = C.granary, built = false, limit = 2}
+    if #list ~= 1 then return end
+    local b = R.unit(list[1])
+    if not b or b.pending or b.built then return end
+    if b.hp ~= 1 then
+        rm.wait_granary = nil
+        return
+    end
+    local wait = rm.wait_granary
+    if not wait or wait.id ~= b.id then
+        rm.wait_granary = {id = b.id, since = view.time}
+        return
+    end
+    if wait.requested or view.time - wait.since < 180000 then return end
+    if view.stock.wood < 2 * (U().cost(C.granary).wood or 0) then return end
+    if not R.danger_at(memory, b.x, b.y) and not R.enemy_near(b.x, b.y) then return end
+    -- The caller already ruled out a queued Granary. Only bypass the
+    -- check for the unfinished building, once for this foundation.
+    local request = B().queue(view, memory, C.granary, true, false)
+    if request then
+        request.backup_of = b.id
+        wait.requested = true
+        rm.granary_more_t = view.time
+        print(string.format("classic_lua granary.second id=%d age=%d", b.id, view.time - wait.since))
+    end
+end
+
 -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a
 -- quarter of the demand, capped by the capacity; what the caps leave goes to the heaviest with room
 local function split_by_demand(view, memory)
@@ -519,16 +636,24 @@ local function split_by_demand(view, memory)
     activate_needed(view, memory)
     local gatherers = R.total_gatherers(rm)
     local tiers = demand(view, memory)
-    local nofood = view.epoch > 13
-    local weight, total = {}, 0
+    local nofood = view.era > ERA.nano
+    local weight, total, food_short = {}, 0, false
     for _, r in ipairs(RES) do
         weight[r] = 0
         if not (r == "food" and nofood) then
             local want = tiers[1][r] + tiers[2][r] + tiers[3][r] // 2
             local short = want - view.stock[r]
+            if r == "food" then food_short = short > 0 end
             weight[r] = (short > 0 and short or 0) + want // 4
             total = total + weight[r]
         end
+    end
+    -- An empty field has no farmer in food_outside yet. Give spare
+    -- woodcutters a path back to those fields after a raid.
+    local vacancies = 0
+    local log_demand = view.time % 30000 < 5000
+    if food_short and gatherers > 0 and view.era >= ERA.copper and not rm.uses_fishing then
+        vacancies = #R.farms(memory, true, 8, log_demand)
     end
     local wanted = {food = 0, wood = 0, stone = 0, gold = 0, iron = 0}
     if gatherers > 0 then
@@ -545,6 +670,7 @@ local function split_by_demand(view, memory)
         local room, left = {}, gatherers
         for _, r in ipairs(RES) do
             room[r] = M.gather_capacity(view, memory, r)
+            if r == "food" then room[r] = room[r] + vacancies end
             local base = (r == "food" and nofood) and 0 or floor[r] // 2
             local part = total > 0 and (1000 - floorsum) * weight[r] // total or 0
             local share = ((base + part) * gatherers + 500) // 1000
@@ -572,29 +698,41 @@ local function split_by_demand(view, memory)
             left = left - 1
         end
     end
+    if memory.spears and view.era == ERA.prehistoric then
+        wanted = require("classic_lua.spears").wanted(gatherers)
+    end
     rm.wanted = wanted
-    -- New (AI_RESEARCH 8.99): the gatherers past every resource's room (60-90 of 150-180 citizens on wood, a wood
-    -- stock of 5,000-11,000) go to farms: with 10 or more spare and food at its room, one more granary (whose
-    -- foundations are the farms) a minute, beyond the building counts' granary_max. Food income +13% (64 seeds)
-    if gatherers > 0 and view.epoch >= 2 and not rm.uses_fishing then
+    -- Extra Granaries beyond the regular building count are for a real
+    -- food shortfall. Finish most of the last ring before starting another.
+    local more = "none"
+    if food_short and gatherers > 0 and view.era >= ERA.copper and not rm.uses_fishing then
         local placed = 0
+        local farm = memory.civ and memory.civ.farm_type or C.farm
         for _, r in ipairs(RES) do
             placed = placed + wanted[r]
         end
-        if gatherers - placed >= 10 and weight.food > 0 and wanted.food >= M.gather_capacity(view, memory, "food")
-                and not B().is_queued(memory, C.granary) and not U().has_unfinished(C.granary)
-                and view.time - (rm.granary_more_t or -60000) >= 60000 then
+        if vacancies > 0 then more = "vacancies"
+        elseif gatherers - placed < 10 then more = "labor"
+        elseif wanted.food < M.gather_capacity(view, memory, "food") then more = "capacity"
+        elseif B().is_queued(memory, C.granary) then more = "queued"
+        elseif U().has_unfinished(C.granary) then
+            more = "building"
+            backup_granary(view, memory, rm)
+        elseif view.time - (rm.granary_more_t or -60000) < 60000 then more = "cooldown"
+        elseif #ai.units{type = farm, built = false, limit = 4} >= 4 then more = "unfinished"
+        else
+            more = "request"
             rm.granary_more_t = view.time
             B().queue(view, memory, C.granary, false, false)
             print(string.format("classic_lua granary.more spare=%d", gatherers - placed))
         end
     end
-    if view.time % 30000 < 5000 then
+    if log_demand then
         local function row(t)
             return string.format("%d/%d/%d/%d/%d", t.food, t.wood, t.stone, t.gold, t.iron)
         end
-        print(string.format("classic_lua demand t1=%s t2=%s t3=%s wanted=%s of=%d", row(tiers[1]), row(tiers[2]), row(tiers[3]),
-            row(wanted), gatherers))
+        print(string.format("classic_lua demand t1=%s t2=%s t3=%s wanted=%s of=%d vacant=%d granary=%s",
+            row(tiers[1]), row(tiers[2]), row(tiers[3]), row(wanted), gatherers, vacancies, more))
     end
 end
 
@@ -633,7 +771,7 @@ local function update_wanted(view, memory)
             if need >= 0 then
                 local w = (need * gatherers * 2 + total) // (2 * total)   -- UMFloatToLong: round to nearest
                 if r == "food" then
-                    if view.epoch > 13 then
+                    if view.era > ERA.nano then
                         w, need = 0, 0
                     end
                 elseif r ~= "wood" then
@@ -687,7 +825,7 @@ local function update_wanted(view, memory)
                 w = (w * p.surplus_cut_k + 500) // 1000
             elseif stock < p.low_stock then
                 local floor = ((p.floor_k[r] + armyfloor[r]) * gatherers + 500) // 1000
-                if r == "food" and view.epoch > 13 then
+                if r == "food" and view.era > ERA.nano then
                     floor = 0
                 end
                 if w < floor then
@@ -727,11 +865,22 @@ local function rebalance(view, memory, records)
     end
     local moves, max = 0, memory.t.personality.moves_per_cycle or 0
     for _, r in ipairs(RES) do
-        while moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
+        local keep_food = memory.spears and view.era == ERA.prehistoric and r == "food"
+        while not keep_food and moves < max and #rm.lists[r] > rm.wanted[r] + 1 do
             local id = rm.lists[r][#rm.lists[r]]
             local u = records[id]
             if u == nil or u.category == "boat" or u.action == "build" then
                 break
+            end
+            -- Keep this only on the current scan's worker record.
+            -- A miner can move to wood in either assignment pass.
+            if (r == "gold" or r == "iron") and u.action == "gather" and u.target then
+                local site = R.unit(u.target)
+                if site and site.kind == r then
+                    local wood = rm.lists.wood
+                    local last = records[wood[#wood]]
+                    u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+                end
             end
             ai.stop({id})
             R.add_idle(rm, id)
@@ -739,6 +888,12 @@ local function rebalance(view, memory, records)
             moves = moves + 1
         end
     end
+end
+
+local function log_wood_order(rm, u, tree, pass)
+    local old = u.released
+    print(string.format("classic_lua crew.%s worker=%d kind=%s mine=%d tree=%d crew=%d want=%d wood=%d wantwood=%d tail=%s",
+        pass, u.id, old.kind, u.target, tree.id, old.crew, rm.wanted[old.kind], old.wood, rm.wanted.wood, old.tail))
 end
 
 -- AssignIdleGatherers: each idle citizen to the most under-served of gold, iron, stone, wood (the C++ port's order)
@@ -750,7 +905,7 @@ local function assign_idle_gatherers(view, memory, idle)
         if k > IDLE_A_PASS then
             break
         end
-        local order = {"gold", "iron", "stone", "wood"}
+        local order = memory.spears and view.era == ERA.prehistoric and {"wood"} or {"gold", "iron", "stone", "wood"}
         table.sort(order, function(a, b)
             local da, db = rm.wanted[a] - #rm.lists[a], rm.wanted[b] - #rm.lists[b]
             if da ~= db then
@@ -764,22 +919,52 @@ local function assign_idle_gatherers(view, memory, idle)
             local res = r == "wood" and R.find_forest_target(view, memory, 1, u)
                 or R.find_resource_target(view, memory, r, u, false)
             if res ~= nil then
-                R.send_to_gather(memory, u.id, res)
+                if R.send_to_gather(memory, u.id, res) and u.released and res.kind == "wood" then
+                    log_wood_order(rm, u, res, "fallback")
+                end
                 sent = true
                 break
             end
         end
-        -- DEVIATION (fog): with nothing known to gather the citizen explores (the C++ classic's forest finder and
-        -- centres read the whole map; the port sees what it has explored, a town centre's few tiles at the start)
-        if not sent and u.action ~= "explore" then
+        -- In the spear opening one idle citizen checks local patches.
+        -- Leave long-range exploration to the dog, even while it trains.
+        if not sent and u.action ~= "explore" and not (memory.spears and view.era == ERA.prehistoric) then
             ai.explore({u.id})
             R.touch(u.id)
         end
     end
 end
 
+-- Let the forced move finish before AssignIdleBoats sends the boat
+-- back out. Lost towers and stalled moves must release the boat too.
+local function release_boats(view, memory)
+    if not memory.boat_escape then return end
+    local active = false
+    for _, id in ipairs(ai.keys(memory.boat_escape)) do
+        local escape = memory.boat_escape[id]
+        local tower, boat = ai.unit(escape.tower), ai.unit(id)
+        local protected = tower and tower.player == memory.me and (tower.attack or 0) > 0
+        local range = protected and tower.range or 0
+        local safe = boat and range > 0 and R.d2(tower.x, tower.y, boat.x, boat.y) * 10000 <= range^2
+        if not boat or range == 0 or safe or view.time >= escape.until_ms then
+            memory.boat_escape[id] = nil
+            if boat then
+                print(string.format("classic_lua sea.arrival boat=%d tower=%d pos=%d,%d under=%d action=%s"
+                    .. " center=%d,%d range=%d reason=%s",
+                    id, escape.tower, boat.x, boat.y, safe and 1 or 0, boat.action or "-",
+                    tower and tower.x or -1, tower and tower.y or -1, range,
+                    safe and "covered" or (range == 0 and "tower_lost" or "timeout")))
+            end
+        else
+            active = true
+        end
+    end
+    if not active then memory.boat_escape = nil end
+end
+
 -- AssignGatherers: every 10 s
 local function assign_gatherers(view, memory)
+    release_boats(view, memory)
     local rm = R.state(memory)
     local ids = R.refresh_lists(memory)
     local records = {}
@@ -804,16 +989,19 @@ local function assign_gatherers(view, memory)
             if kind ~= nil and u.target ~= nil then
                 local t = R.unit(u.target)
                 if t ~= nil and t.kind ~= nil then
-                    kind = t.kind   -- (the resource's own kind: a farm's or a bush's food)
+                    kind = t.kind
+                elseif t ~= nil and (t.type == C.farm or t.type == C.robotic_farm) then
+                    -- A farm is a player building, so it lacks a neutral
+                    -- resource's kind. The worker may still carry wood.
+                    kind = "food"
                 end
             end
             if kind ~= nil and kind ~= key then
                 table.remove(list, k)
                 R.add_gatherer(rm, u.id, kind)
             elseif u ~= nil and u.category == "boat" and key ~= "idle" and u.action ~= "gather" then
-                -- a boat off its fish (the engine's naval flight: EECPRMNavalFlee gives the classic's own lists
-                -- AddIdleGatherer, the script's lists are the port's): back to the idle list, where AssignIdleBoats
-                -- sends it to fish again
+                -- A boat off its fish rejoins the idle list. A retreating
+                -- boat stays there until it reaches cover or times out.
                 table.remove(list, k)
                 R.add_gatherer(rm, u.id, "idle")
             end
@@ -824,7 +1012,7 @@ local function assign_gatherers(view, memory)
             local u = records[id]
             if u ~= nil and u.inside == nil then
                 if u.category == "boat" then
-                    if key == "idle" then   -- (the classic: every boat of the idle list, whatever it does)
+                    if key == "idle" and not (memory.boat_escape and memory.boat_escape[id]) then
                         boats[#boats + 1] = u
                     end
                 elseif F().busy(memory, u.id) then
@@ -836,6 +1024,9 @@ local function assign_gatherers(view, memory)
                 end
             end
         end
+    end
+    if memory.spears and view.era == ERA.prehistoric then
+        require("classic_lua.spears").home(view, memory, ids, records, idle)
     end
     local function take()
         return table.remove(idle, 1)
@@ -858,6 +1049,7 @@ local function assign_gatherers(view, memory)
                         local target = R.find_farm(view, memory, needs_drop, near, idle[1])
                         while target ~= nil and wanted > 0 and #idle > 0 do
                             if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+                                if R.tower_risk(memory, idle[1], target) then break end
                                 local u = take()
                                 R.send_to_gather(memory, u.id, target)
                                 wanted = wanted - 1
@@ -870,18 +1062,19 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 then
                         -- the idle farms
                         for _, f in ipairs(R.farms(memory, true, math.min(wanted, #idle))) do
-                            local u = take()
-                            if u == nil then
-                                break
+                            local u = idle[1]
+                            if u == nil then break end
+                            if not R.tower_risk(memory, u, f) then
+                                take()
+                                R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
+                                wanted = wanted - 1
                             end
-                            R.send_to_gather(memory, u.id, {id = f.id, kind = "food"})
-                            wanted = wanted - 1
                         end
                     end
                     if wanted > 0 then
                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), true)) do
                             local u = idle[1]
-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) then
+                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and not R.tower_risk(memory, u, a) then
                                 take()
                                 R.send_to_gather(memory, u.id, a)
                                 wanted = wanted - 1
@@ -897,7 +1090,7 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 then
                         for _, a in ipairs(R.find_mines(view, memory, math.min(wanted, #idle), false)) do
                             local u = idle[1]
-                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) then
+                            if u ~= nil and ai.reach(u.x, u.y, a.x, a.y) and not R.tower_risk(memory, u, a) then
                                 take()
                                 R.send_to_gather(memory, u.id, a)
                                 wanted = wanted - 1
@@ -907,12 +1100,13 @@ local function assign_gatherers(view, memory)
                     if wanted > 0 and not rm.uses_fishing then
                         -- the unfinished farms: the citizens build them
                         for _, f in ipairs(R.farms(memory, false, math.min(wanted, #idle))) do
-                            local u = take()
-                            if u == nil then
-                                break
+                            local u = idle[1]
+                            if u == nil then break end
+                            if not R.tower_risk(memory, u, f) then
+                                take()
+                                ai.repair({u.id}, f.id)
+                                wanted = wanted - 1
                             end
-                            ai.repair({u.id}, f.id)
-                            wanted = wanted - 1
                         end
                     end
                     if wanted > 0 and fishes(view, memory) then
@@ -941,8 +1135,11 @@ local function assign_gatherers(view, memory)
                     if target ~= nil then
                         local n = math.min(wanted, #idle)
                         while n > 0 and #idle > 0 do
+                            if R.tower_risk(memory, idle[1], target) then break end
                             local u = take()
-                            R.send_to_gather(memory, u.id, target)
+                            if R.send_to_gather(memory, u.id, target) and u.released then
+                                log_wood_order(rm, u, target, "demand")
+                            end
                             n = n - 1
                         end
                     end
@@ -951,6 +1148,7 @@ local function assign_gatherers(view, memory)
                     local n = math.min(wanted, #idle)
                     while target ~= nil and n > 0 and #idle > 0 do
                         if R.gatherers(target.id) < T.b(memory, "mining_limit") then
+                            if R.tower_risk(memory, idle[1], target) then break end
                             local u = take()
                             R.send_to_gather(memory, u.id, target)
                             n = n - 1
@@ -1023,7 +1221,7 @@ local function dock_check(view, memory)
         return
     end
     rm.next_dock_check = view.time + DOCK_CHECK_MS
-    if view.epoch < 1 or memory.t.waterless then
+    if view.era < ERA.stone or memory.t.waterless then
         return
     end
     local tech = U().class_tech(view, C.dock)
@@ -1040,8 +1238,8 @@ local function dock_check(view, memory)
     if #ai.units{type = C.dock, built = true} == 0 or fishes(view, memory) then
         return
     end
-    local boat = T.fishing_boat_class(view.epoch)
-    if #ai.units{type = boat} == 0 and not U().is_requested(memory, boat) and not U().in_production(view, boat) then
+    local boat = T.fishing_boat_class(view.era)
+    if view.boats == 0 and not U().is_requested(memory, boat) and not U().in_production(view, boat) then
         U().request(view, memory, boat, 1)
         print("classic_lua dock.stone scout")
     end
@@ -1068,22 +1266,14 @@ end
 local ISLAND_FOOD_MS = 30000
 local FISH_NEAR, FISH_LOW, FISH_RICH, DOCKS_MAX, BUSH_LOW = 12, 1500, 1800, 3, 3000
 
-local function fishing_boats()
-    local n = 0
-    for _, c in ipairs({"s02_fishing_boat_stone", "s04_fishing_boat_bronze", "s11_fishing_boat_modern"}) do
-        n = n + #ai.units{type = c}
-    end
-    return n
-end
-
 local function island_boats(view, memory)
     if #ai.units{type = C.dock, built = true} == 0 or not fishes(view, memory) then
         return
     end
-    local boat = T.fishing_boat_class(view.epoch)
+    local boat = T.fishing_boat_class(view.era)
     local um = U().state(memory)
     local wanted = M.coast_boats_wanted(view, memory)
-    if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and fishing_boats() < wanted then
+    if (um.waiting[boat] or 0) == 0 and not U().in_production(view, boat) and view.boats < wanted then
         U().request(view, memory, boat, 1)
     end
 end
@@ -1241,7 +1431,7 @@ local function island_food(view, memory)
         return
     end
     rm.next_island_food = view.time + ISLAND_FOOD_MS
-    if view.epoch < 1 or not F().water_map(memory) then
+    if view.era < ERA.stone or not F().water_map(memory) then
         return
     end
     island_stuck_docks(view, memory)
@@ -1265,6 +1455,9 @@ function M.update(view, memory)
     end
     R.spend_income(view, memory)
     dock_check(view, memory)
+    if memory.spears and view.era == ERA.stone then
+        require("classic_lua.spears").boats(view, memory, M.coast_boats_wanted)
+    end
     island_food(view, memory)
     F().step(view, memory)
     settlement_for(view, memory)

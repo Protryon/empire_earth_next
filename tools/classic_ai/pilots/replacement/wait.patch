@@ -1,0 +1,13 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4244,10 +4244,4 @@
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
+-    local short, ready, training = M.relief(view, memory, pool, n)
+-    if short > 0 then
+-        print(string.format("classic_lua relief.raid units=%d ready=%d training=%d short=%d", n, ready, training, short))
+-        n = n - short
+-        if n < 7 then return end
+-    end
+     local ids = {}
+     for k = 1, n do

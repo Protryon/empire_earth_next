@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::GoalId;
 
 #[derive(Debug, PartialEq)]
 enum Event {
@@ -23,7 +24,7 @@ enum Event {
     ActionChanged,
     Remains,
     Ground([f32; 3], bool),
-    Retarget(u64, u64),
+    Retarget(Option<GoalId>, u64),
     BaseAction,
     Population(i32),
     Hide,
@@ -40,7 +41,8 @@ enum Event {
 use Event::*;
 
 #[derive(Default)]
-pub(super) struct Shot {
+pub(super) struct Shot<'a> {
+    _owner: std::marker::PhantomData<&'a ()>,
     state: Flight,
     impact: Impact,
     death_sound: bool,
@@ -56,126 +58,138 @@ pub(super) struct Shot {
     chance: f32,
     tick: i32,
     position_z: f32,
+    tile_x: i32,
     physics: bool,
     after_fire: Option<Flight>,
+    goal_after_draw: Option<i32>,
     after_step: Option<Flight>,
     events: Vec<Event>,
 }
 
-impl Shot {
+impl Shot<'_> {
     fn new(command: u32) -> Self {
         Self { state: Flight { command, ..Default::default() }, ..Default::default() }
     }
-    pub(super) fn flight(&self) -> Flight {
+    pub(super) fn flight(&self, _sim_world: &mut crate::World) -> Flight {
         self.state
     }
-    pub(super) fn impact(&self) -> Impact {
-        self.impact
+    fn run(&mut self, execute: impl FnOnce(&mut Self, ShotStart, &mut crate::World) -> ShotEnd) {
+        let start = ShotStart { flight: self.state, impact: self.impact, target: self.target };
+        let end = execute(self, start, &mut crate::World::new());
+        self.finish(end);
     }
-    pub(super) fn splash(&mut self, effect: u64, at: [f32; 3]) {
-        self.events.push(Splash(effect, at));
+    fn tick_shot(&mut self, timer: FlightTimer, sim_world: &mut crate::World) {
+        let tile_x = self.tile_x;
+        let end = advance(self, tile_x, timer, sim_world);
+        self.finish(end);
     }
-    pub(super) fn place_for_death(&mut self, at: [f32; 3], project: bool) {
-        self.events.push(Place(at, project));
+    fn finish(&mut self, end: ShotEnd) {
+        match end {
+            ShotEnd::Action => {}
+            ShotEnd::Retire => self.retire_missile(),
+            ShotEnd::Motion(timer) => {
+                if let Some(transform) = self.finish_motion(timer) {
+                    self.water_plane(transform);
+                }
+            }
+        }
     }
-    pub(super) fn death_effect(&mut self, effect: u64) {
-        assert_eq!(effect, self.impact.death);
-        self.events.push(DeathEffect);
-    }
-    pub(super) fn death_sound(&mut self) {
+    pub(super) fn begin_impact(&mut self, effect: Option<ImpactEffect>) {
+        match effect {
+            Some(ImpactEffect::Splash { graphic, at }) => self.events.push(Splash(graphic, at)),
+            Some(ImpactEffect::Death { graphic, at, project }) => {
+                assert_eq!(graphic, self.impact.death);
+                self.events.push(Place(at, project));
+                self.events.push(DeathEffect);
+            }
+            None => {}
+        }
         if self.death_sound {
             self.events.push(Sound);
         }
+        self.events.push(PhysicsAction(2));
     }
-    pub(super) fn physics_action(&mut self, action: u32) {
-        self.events.push(PhysicsAction(action));
+    pub(super) fn animate(&mut self, animation: ShotAnimation, _sim_world: &mut crate::World) -> Flight {
+        if let ShotAnimation::Impact(effect) = animation {
+            self.begin_impact(effect);
+        }
+        self.events.push(Animation(animation.index()));
+        match animation {
+            ShotAnimation::Impact(_) => self.events.push(DropPath),
+            ShotAnimation::Rotting => self.events.push(Rot(self.rotting_time)),
+        }
+        self.state
     }
-    pub(super) fn set_animation(&mut self, animation: i32) {
-        self.events.push(Animation(animation));
-    }
-    pub(super) fn drop_path(&mut self) {
-        self.events.push(DropPath);
-    }
-    pub(super) fn begin_rotting(&mut self) {
-        self.events.push(Rot(self.rotting_time));
-    }
-    pub(super) fn unload(&mut self, x: i32, y: i32) {
+    pub(super) fn unload(&mut self, x: i32, y: i32, _sim_world: &mut crate::World) {
         self.events.push(Unload(x, y));
     }
-    pub(super) fn has_cargo(&self) -> bool {
-        self.cargo != 0
+    pub(super) fn kill_cargo(&mut self, _sim_world: &mut crate::World) {
+        if self.cargo != 0 {
+            self.events.push(KillCargo);
+        }
     }
-    pub(super) fn kill_cargo(&mut self) {
-        self.events.push(KillCargo);
-    }
-    pub(super) fn fire(&mut self) {
+    pub(super) fn fire(&mut self, _sim_world: &mut crate::World) {
         self.events.push(Fire);
         if let Some(next) = self.after_fire.take() {
             self.state = next;
         }
     }
-    pub(super) fn untint(&mut self) {
-        self.events.push(Untint);
-    }
-    pub(super) fn sight(&self) -> f32 {
-        self.sight
-    }
-    pub(super) fn sight_here(&mut self, on: bool) {
-        self.events.push(Sight(on));
-    }
-    pub(super) fn clear_health(&mut self) {
+    pub(super) fn settle_projectile(&mut self, _sim_world: &mut crate::World) -> i32 {
+        if self.state.untints_target() {
+            self.events.push(Untint);
+        }
+        if self.sight > 0. {
+            self.events.push(Sight(false));
+        }
         self.state.health = 0;
         self.events.push(ClearHealth);
-    }
-    pub(super) fn flammable(&self) -> bool {
-        self.in_set
-    }
-    pub(super) fn random(&mut self) -> f32 {
-        self.events.push(Random);
-        self.draw
-    }
-    pub(super) fn try_fire(&mut self, roll: IgnitionRoll) {
-        self.events.push(Chance);
-        if roll.succeeds(self.chance) {
-            self.events.push(Cast);
+        if self.sight > 0. {
+            self.events.push(Sight(true));
         }
+        if self.in_set && self.state.unit_type == TYPE_FLAMING_ARROW {
+            self.events.push(Random);
+            if let Some(goal) = self.goal_after_draw {
+                self.state.goal = goal;
+            }
+            self.events.push(Chance);
+            if IgnitionRoll::from_draw(self.draw).succeeds(self.chance) {
+                self.events.push(Cast);
+            }
+        }
+        self.state.goal
     }
-    pub(super) fn start_action(&mut self, action: i32) {
+    pub(super) fn start_action(&mut self, action: i32, _sim_world: &mut crate::World) {
         self.events.push(Start(action));
     }
-    pub(super) fn action_changed(&mut self) {
+    pub(super) fn action_changed(&mut self, _sim_world: &mut crate::World) {
         self.events.push(ActionChanged);
     }
-    pub(super) fn leaves_remains(&self) -> bool {
-        self.remains
+    pub(super) fn create_remains(&mut self, _sim_world: &mut crate::World) {
+        if self.remains {
+            self.events.push(Remains);
+        }
     }
-    pub(super) fn create_remains(&mut self) {
-        self.events.push(Remains);
+
+    pub(super) fn attack_ground(&mut self, at: [f32; 3], _sim_world: &mut crate::World) {
+        self.events.push(Ground(at, false));
     }
-    pub(super) fn target(&self) -> AttackTarget {
-        self.target
-    }
-    pub(super) fn attack_ground(&mut self, at: [f32; 3], flag: bool) {
-        self.events.push(Ground(at, flag));
-    }
-    pub(super) fn retarget(&mut self, goal: u64, target: u64) {
+    pub(super) fn retarget(&mut self, goal: Option<GoalId>, target: u64, _sim_world: &mut crate::World) {
         self.events.push(Retarget(goal, target));
     }
-    pub(super) fn base_action(&mut self) {
+    pub(super) fn base_action(&mut self, _sim_world: &mut crate::World) {
         self.events.push(BaseAction);
     }
-    pub(super) fn goal_location(&self) -> ([f32; 3], bool) {
-        self.attack_location
+    pub(super) fn switch_to_ground(&mut self, goal: Option<GoalId>, _sim_world: &mut crate::World) {
+        assert_eq!(goal, self.target.goal);
+        self.events.push(Ground(self.attack_location.0, self.attack_location.1));
     }
-    pub(super) fn release_population(&mut self) {
+    pub(super) fn retire_missile(&mut self) {
         if self.charge > 0 {
             self.events.push(Population(self.charge));
         }
-    }
-    pub(super) fn hide_minimap(&mut self) {
         self.events.push(Hide);
     }
-    pub(super) fn step_physics(&mut self) {
+    pub(super) fn step_physics(&mut self, _sim_world: &mut crate::World) {
         if self.physics {
             self.events.push(Step);
             if let Some(next) = self.after_step.take() {
@@ -183,34 +197,32 @@ impl Shot {
             }
         }
     }
-    pub(super) fn orbitals(&mut self) {
+    pub(super) fn orbitals(&mut self, _sim_world: &mut crate::World) {
         self.events.push(Orbitals);
     }
-    pub(super) fn effects(&mut self) {
+    pub(super) fn effects(&mut self, _sim_world: &mut crate::World) {
         self.events.push(Effects);
     }
-    pub(super) fn refresh_sound(&mut self) {
+    pub(super) fn refresh_sound(&mut self, _sim_world: &mut crate::World) {
         self.events.push(SoundRefresh);
     }
-    pub(super) fn update_rotting(&mut self) {
-        self.events.push(RotTick);
+    pub(super) fn finish_motion(&mut self, timer: FlightTimer) -> Option<[[f32; 4]; 4]> {
+        if self.state.command == A_UNIT_ROTTING {
+            self.events.push(RotTick);
+        }
+        if let Some(value) = timer.fade(self.state.command, || self.position_z) {
+            self.events.push(Opacity(value));
+        }
+        let (time, cloak) = timer.changes(self.state, self.tick.max(1));
+        if let Some(value) = time {
+            self.events.push(FlightTime(value));
+        }
+        if let Some(value) = cloak {
+            self.events.push(Cloak(value));
+        }
+        (matches!(timer, FlightTimer::Torpedo) && self.state.location[2] > 0.).then_some([[0.; 4]; 4])
     }
-    pub(super) fn elapsed(&self) -> i32 {
-        self.tick.max(1)
-    }
-    pub(super) fn position_z(&self) -> f32 {
-        self.position_z
-    }
-    pub(super) fn opacity(&mut self, value: f32) {
-        self.events.push(Opacity(value));
-    }
-    pub(super) fn set_flight(&mut self, value: i32) {
-        self.events.push(FlightTime(value));
-    }
-    pub(super) fn set_cloak(&mut self, value: i32) {
-        self.events.push(Cloak(value));
-    }
-    pub(super) fn water_plane(&mut self) {
+    pub(super) fn water_plane(&mut self, _transform: [[f32; 4]; 4]) {
         self.events.push(WaterPlane);
     }
 }
@@ -224,7 +236,7 @@ fn a_projectile_hit_on_land() {
     m.death_sound = true;
     m.sight = 2.;
     m.remains = true;
-    projectile_action(&mut m);
+    m.run(projectile_action);
     assert_eq!(
         m.events,
         [
@@ -246,6 +258,15 @@ fn a_projectile_hit_on_land() {
 }
 
 #[test]
+fn an_empty_parachute_finishes_unloading_without_kills() {
+    let mut shot = Shot::new(A_HIT_TARGET);
+    shot.state.unit_type = TYPE_PARACHUTE_BOMB;
+    shot.run(projectile_action);
+    assert!(shot.events.contains(&Unload(0, 0)));
+    assert!(!shot.events.contains(&KillCargo));
+}
+
+#[test]
 fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
     let mut m = Shot::new(A_HIT_TARGET);
     m.state.location = [7.75, 2.25, -0.5];
@@ -253,7 +274,7 @@ fn a_splash_uses_the_waterline_but_cargo_uses_the_original_tile() {
     m.state.unit_type = TYPE_PARACHUTE_BOMB;
     m.impact = Impact { tile_height: -1., splash: 10, death: 11, position: m.state.location };
     m.cargo = 2;
-    projectile_action(&mut m);
+    m.run(projectile_action);
     assert_eq!(
         m.events,
         [
@@ -276,8 +297,19 @@ fn firing_can_replace_the_goal_before_untint_and_death() {
     m.state.goal = GOAL_ATTACK_GROUND;
     m.state.unit_type = TYPE_BOMB_FOR_SAS;
     m.after_fire = Some(Flight { goal: GOAL_ATTACK_UNIT, ..m.state });
-    projectile_action(&mut m);
+    m.run(projectile_action);
     assert_eq!(m.events[3..], [Fire, Untint, ClearHealth, Start(A_DEAD), ActionChanged]);
+}
+
+#[test]
+fn the_goal_after_the_ignition_draw_controls_the_death_action() {
+    let mut m = Shot::new(A_HIT_TARGET);
+    m.state.goal = GOAL_ATTACK_UNIT;
+    m.state.unit_type = TYPE_FLAMING_ARROW;
+    m.in_set = true;
+    m.goal_after_draw = Some(GOAL_ATTACK_GROUND);
+    m.run(projectile_action);
+    assert!(m.events.ends_with(&[Random, Chance, Cast, Start(A_DYING), ActionChanged]));
 }
 
 #[test]
@@ -288,7 +320,7 @@ fn flaming_arrows_draw_once_only_for_eligible_targets_before_reading_the_chance(
         m.in_set = eligible;
         m.draw = roll;
         m.chance = 25.;
-        projectile_action(&mut m);
+        m.run(projectile_action);
         assert_eq!(m.events.contains(&Cast), cast);
         assert_eq!(m.events.iter().filter(|e| **e == Random).count(), usize::from(eligible));
         if eligible {
@@ -303,16 +335,16 @@ fn flaming_arrows_draw_once_only_for_eligible_targets_before_reading_the_chance(
 fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() {
     for (missile, health, want) in [
         (false, 0, vec![Ground([4., 7., 2.5], false)]),
-        (false, 5, vec![Retarget(61, 97)]),
+        (false, 5, vec![Retarget(Some(GoalId::fixture(61)), 97)]),
         (true, 0, vec![Start(A_DYING), ActionChanged]),
-        (true, 5, vec![Retarget(61, 97)]),
+        (true, 5, vec![Retarget(Some(GoalId::fixture(61)), 97)]),
     ] {
         let mut m = Shot::new(A_SELECT_NEW_TARGET);
-        m.target = AttackTarget { goal: 61, health, tile: [4., 7., 2.5], container: 97 };
+        m.target = AttackTarget { goal: Some(GoalId::fixture(61)), health, tile: [4., 7., 2.5], container: 97 };
         if missile {
-            missile_action(&mut m)
+            m.run(missile_action)
         } else {
-            projectile_action(&mut m)
+            m.run(projectile_action)
         }
         assert_eq!(m.events, want);
     }
@@ -322,14 +354,14 @@ fn a_dead_target_leaves_its_tile_but_a_live_target_redirects_to_its_container() 
 fn the_other_actions() {
     let mut m = Shot::new(A_UNIT_ROTTING);
     m.rotting_time = 4000;
-    projectile_action(&mut m);
+    m.run(projectile_action);
     assert_eq!(m.events, [Animation(5), Rot(4000)]);
     let mut m = Shot::new(A_ADVANCE as u32);
-    missile_action(&mut m);
+    m.run(missile_action);
     assert_eq!(m.events, [BaseAction]);
     let mut m = Shot::new(A_SWITCH_TO_ATTACK_GROUND);
     m.attack_location = ([1., 2., 3.], true);
-    missile_action(&mut m);
+    m.run(missile_action);
     assert_eq!(m.events, [Ground([1., 2., 3.], true), Start(A_ADVANCE), ActionChanged]);
 }
 
@@ -345,39 +377,51 @@ fn missile_hit_releases_population_after_action_change_and_before_hiding() {
         m.state.unit_type = ty;
         m.state.health = hp;
         m.charge = cost;
-        missile_action(&mut m);
+        m.run(missile_action);
         assert_eq!(m.events[3..], expected);
     }
 }
 
 #[test]
 fn a_physics_step_can_change_the_order_and_flight_timer() {
+    let sim_world = &mut crate::World::new();
     let mut m = Shot::new(A_ADVANCE as u32);
     m.physics = true;
     m.tick = 50;
     m.after_step = Some(Flight { command: A_UNIT_ROTTING, flight_time: 100, ..Default::default() });
-    projectile_update(&mut m);
+    m.tick_shot(FlightTimer::Projectile, sim_world);
     assert_eq!(m.events, [Step, Orbitals, Effects, SoundRefresh, RotTick, FlightTime(150)]);
     let mut m = Shot::new(A_FADING_OUT_IN_SPACE);
     m.physics = true;
-    m.state.tile_x = OFF_MAP;
+    m.tile_x = OFF_MAP;
     m.position_z = -3.;
-    projectile_update(&mut m);
+    m.tick_shot(FlightTimer::Projectile, sim_world);
     assert_eq!(m.events, [Orbitals, Effects, SoundRefresh, Opacity(1.0 - -3.0 * -0.16666667), FlightTime(1)]);
 }
 
 #[test]
+fn flight_timers_preserve_signed_cloak_checks_and_wrapping_projectile_time() {
+    let inactive = Flight { flight_time: 0, cloak: u32::MAX as i32, ..Default::default() };
+    assert_eq!(FlightTimer::Missile.changes(inactive, 5), (None, None));
+    let falling = Flight { flight_time: -2, cloak: 1, ..Default::default() };
+    assert_eq!(FlightTimer::Missile.changes(falling, 5), (Some(0), Some(0)));
+    let rising = Flight { flight_time: i32::MAX, cloak: 5, ..Default::default() };
+    assert_eq!(FlightTimer::Projectile.changes(rising, 1), (Some(i32::MIN), None));
+}
+
+#[test]
 fn the_missile_and_torpedo_ticks() {
+    let sim_world = &mut crate::World::new();
     let mut m = Shot::new(0);
     m.state.flight_time = 20;
     m.state.cloak = 1000;
     m.state.location[2] = 0.25;
     m.tick = 40;
-    torpedo_update(&mut m);
+    m.tick_shot(FlightTimer::Torpedo, sim_world);
     assert_eq!(m.events, [Effects, SoundRefresh, FlightTime(0), Cloak(960), WaterPlane]);
     let mut m = Shot::new(0);
     m.state.cloak = i32::MIN;
-    missile_update(&mut m);
+    m.tick_shot(FlightTimer::Missile, sim_world);
     assert_eq!(m.events, [Effects, SoundRefresh]);
 }
 #[test]
@@ -431,6 +475,27 @@ fn the_shots_plain_reads_come_from_the_unit_store() {
     assert_eq!(record.command, 6002);
     assert_eq!(record.location, [1., 2., -0.5]);
     assert_eq!((record.goal, record.unit_type, record.health), (-1, 0x2d5, 12));
-    assert_eq!((record.tile_x, record.flight_time, record.cloak), (-10000, 77, i32::MIN + 5));
+    assert_eq!((record.flight_time, record.cloak), (77, i32::MIN + 5));
     assert_eq!(Flight::read(&world, 0x701).command, 0);
+}
+
+#[test]
+fn shot_entries_freeze_only_the_initial_state_before_physics() {
+    let mut world = crate::World::new();
+    let mut unit = Box::new(crate::world::Unit::new(true));
+    unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+    unit.rts.mTileX = OFF_MAP;
+    unit.unit.mHitPoints = 91;
+    let (id, handle) = world.units_mut().insert(unit, false);
+    let query = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
+    let action = ShotAction::read(&query.resolve(&world), true);
+    let tick = ShotTick::read(&world, world.units().get(id).unwrap());
+    let unit = world.units_mut().get_mut(id).unwrap();
+    unit.rts.mTileX = 32;
+    unit.unit.mHitPoints = 0;
+    assert_eq!((action.start.flight.health, action.before), (91, 0));
+    assert_eq!((tick.tile_x, tick.before), (OFF_MAP, 0));
+    let live = ShotAction::read(&query.resolve(&world), false);
+    let live_tick = ShotTick::read(&world, world.units().get(id).unwrap());
+    assert_eq!((live_tick.tile_x, live.start.flight.health), (32, 0));
 }

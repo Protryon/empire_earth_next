@@ -5,73 +5,104 @@
 //! "TEST UI cast <enum> <result> at <x> <y>", then every second while a calamity of that class lives "TEST UI
 //! calamity <enum> alive <ms>", and "TEST UI calamity <enum> ended" (or "... timeout" after 90 s).
 
-use crate::gamecpp::records::visit_player_units;
+use crate::gamecpp::records::{read_unit_in, visit_player_units_in, UnitKey};
+use ee_sim::tech::calamity_class::{target_kind, ClassKey, EE_CALAMITY_TARGET_LOCATION, EE_CALAMITY_TARGET_UNIT};
+use ee_sim::tech::calamity_record::{CastOrder, CastTarget};
 use ee_sim::world::WorldView;
 
 use super::host::{self, Call, EeFixtureOp as Op};
 
 /// The local player's first living unit, the caster.
-fn caster(world: &WorldView) -> Option<u32> {
-    let p = world.current_player()?;
+fn caster(_owner: &crate::sim_world::WorldCell, world: &WorldView, sim_world: &ee_sim::World) -> Option<usize> {
+    let p = world.in_arena(sim_world).current_player()?;
     let mut first = None;
-    visit_player_units(&p, |_, u| {
-        if first.is_none() && u.complex_unit_handle() != 0 && u.hit_points() > 0 {
-            first = Some(u.id());
-        }
-    });
+    visit_player_units_in(
+        &p,
+        |_, u| {
+            if first.is_none() && u.complex_unit_handle() != 0 && u.hit_points() > 0 {
+                first = Some(u.handle() as usize);
+            }
+        },
+        sim_world,
+    );
     first
 }
 
 /// The other players' living unit nearest a tile (a unit calamity's target).
-fn target(world: &WorldView, x: i64, y: i64) -> Option<u32> {
-    let current = world.current_player().map(|p| p.handle());
+fn target(
+    _owner: &crate::sim_world::WorldCell,
+    world: &WorldView,
+    x: i64,
+    y: i64,
+    sim_world: &ee_sim::World,
+) -> Option<u32> {
+    let current = world.current_player_handle();
     let mut best: Option<(u32, i64)> = None;
     for k in 1..world.num_players() as usize {
-        let Some(p) = world.player(k) else { continue };
+        let Some(p) = world.in_arena(sim_world).player(k) else { continue };
         if Some(p.handle()) == current {
             continue;
         }
-        visit_player_units(&p, |_, u| {
-            let (ux, uy) = u.tile_xy();
-            let (dx, dy) = (ux - x, uy - y);
-            let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
-            if u.complex_unit_handle() != 0 && u.hit_points() > 0 && best.is_none_or(|(_, b)| d < b) {
-                best = Some((u.id(), d));
-            }
-        });
+        visit_player_units_in(
+            &p,
+            |_, u| {
+                let (ux, uy) = u.tile_xy();
+                let (dx, dy) = (ux - x, uy - y);
+                let d = dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy));
+                if u.complex_unit_handle() != 0 && u.hit_points() > 0 && best.is_none_or(|(_, b)| d < b) {
+                    best = Some((u.id(), d));
+                }
+            },
+            sim_world,
+        );
     }
     best.map(|(id, _)| id)
 }
 
-pub fn run(class_enum: i64, offset: i64) {
+pub fn run(owner: &'static crate::sim_world::WorldCell, class_enum: i64, offset: i64) {
     let mut result = "no-class";
     let (mut x, mut y) = (0i64, 0i64);
-    host::with_write_lock(|scope| {
-        let count = Call::new(Op::CalamityCount).go();
-        for row in 0..count {
-            let c = Call::new(Op::CalamityClass).i(&[row]).run();
-            if c.result == 0 || c.i(1) != class_enum {
+    if !host::world_ready() {
+        return;
+    }
+    owner.command(|sim_world| {
+        let scope = crate::sim_world::WorldScope::outputs(sim_world);
+        let Some(world) = scope.view() else { return };
+        if crate::gamecpp::persist_parts::calamity_owner(world.fields().get().mCalamityHelper).is_none() {
+            return;
+        }
+        for row in 0..sim_world.calamity_classes.class_count() {
+            let Some(class) = sim_world.calamity_classes.class(ClassKey::Index(row)) else { continue };
+            if i64::from(class.kind as u32) != class_enum {
                 continue;
             }
-            let Some(world) = scope.view() else { break };
-            let Some(caster) = caster(&world).filter(|_| world.map().is_some()) else {
+            let Some(caster) = caster(owner, &world, sim_world).filter(|_| world.map_handle().is_some()) else {
                 result = "no-caster";
                 break;
             };
-            let camera = Call::new(Op::Camera).run();
+            let camera = Call::new(Op::Camera).run(owner, sim_world);
             x = camera.f(0) as i32 as i64 + offset;
             y = camera.f(1) as i32 as i64;
-            let player = world.current_player().map_or(0, |p| i64::from(p.id()));
-            let kind = c.i(2);
-            let cast = if kind == 3 {
-                target(&world, x, y).is_some_and(|id| {
-                    Call::new(Op::CalamityCast).i(&[row, i64::from(caster), player, 0, i64::from(id)]).go() != 0
-                })
-            } else if kind == 2 {
-                Call::new(Op::CalamityCast).i(&[row, i64::from(caster), player, 1, x, y]).go() != 0
-            } else {
-                Call::new(Op::CalamityCast).i(&[row, i64::from(caster), player, 2]).go() != 0
+            let player = world.in_arena(sim_world).current_player().map_or(0, |p| p.id());
+            let destination = match target_kind(class.kind) {
+                EE_CALAMITY_TARGET_UNIT => target(owner, &world, x, y, sim_world).map(CastTarget::Unit),
+                EE_CALAMITY_TARGET_LOCATION => Some(CastTarget::Location(x as i32, y as i32)),
+                _ => Some(CastTarget::Global),
             };
+            let pending = destination.and_then(|target| {
+                read_unit_in(
+                    UnitKey::Handle(caster),
+                    |_, unit| Some(CastOrder { class: row, caster: unit.rts.mUnitID, player, target }),
+                    sim_world,
+                )
+            });
+            let cast = pending.is_some_and(|cast| {
+                let admission = {
+                    let w = &mut *sim_world;
+                    cast.issue(w)
+                };
+                admission.finish(owner, sim_world)
+            });
             result = if cast { "cast" } else { "refused" };
             break;
         }
@@ -82,7 +113,18 @@ pub fn run(class_enum: i64, offset: i64) {
     }
     for _ in 0..90 {
         host::sleep_ms(1000);
-        let alive = host::with_read_lock(|_| Call::new(Op::CalamityAlive).i(&[class_enum]).go()).unwrap_or(-1);
+        let alive = host::world_ready()
+            .then(|| {
+                let _guard = crate::sim_world::WorldScope::read_guard();
+                owner.inspect(std::panic::Location::caller(), |world| {
+                    world.active_casts.iter().rev().find_map(|cast| {
+                        let class = world.calamity_classes.class(ClassKey::Handle(cast.links.mClass as u64))?;
+                        (class.kind == class_enum as i32).then_some(cast.fields.mTimeAlive as i32)
+                    })
+                })
+            })
+            .flatten()
+            .unwrap_or(-1);
         if alive < 0 {
             host::stderr(&format!("TEST UI calamity {class_enum} ended\n"));
             return;

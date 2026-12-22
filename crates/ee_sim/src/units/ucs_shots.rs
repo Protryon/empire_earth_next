@@ -1,5 +1,6 @@
 //! Unit creation, launch, flight effects, and target footprints.
 //! The simulation reads the launcher upgrade before applying the launch edits.
+use crate::ids::UnitClassHandle;
 use crate::units::uc_anim::*;
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
@@ -8,13 +9,14 @@ use ee_base::math::types::{Ge3DPoint, GeColor, GeTransformation, GeVector};
 use ee_base::math::um::{um_arccos, um_arctan2, um_cos};
 
 pub(crate) struct CargoLaunch {
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     target: u64,
     at: [f32; 3],
     cargo: u64,
 }
 
+#[cfg(test)]
 #[derive(Default)]
 pub(crate) struct Footprint {
     pub origin: [i32; 2],
@@ -38,42 +40,209 @@ impl LaunchSnapshot {
     }
 }
 
-pub(crate) trait ShotHost: UcHost {
-    fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32);
-    fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher;
-    fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
-        let mut t = GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut t.m);
-        (t, self.launcher(unit))
-    }
-    fn missile_input(&mut self, unit: u64) -> (f32, GeTransformation) {
-        let pitch = self.launcher(unit).pitch;
-        let mut t = GeTransformation::IDENTITY;
-        self.read_transform(unit, &mut t.m);
-        (pitch, t)
-    }
-    fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
-        for edit in edits {
-            self.edit_unit(unit, edit);
+/// Read the dispatch class, then only the launch parameters for its kind.
+/// Arc capture and movement are both deferred until the borrow ends.
+enum Launch {
+    Bomb(LaunchSnapshot),
+    Missile(LaunchSnapshot),
+    Projectile {
+        transform: GeTransformation,
+        arc: Option<(crate::combat::EeCombatBallisticIn, super::uu_line::CombatCapture)>,
+    },
+}
+
+impl Launch {
+    fn read(world: &crate::World, class: Option<UnitClassHandle>, unit: u64, to: [f32; 3]) -> Option<Self> {
+        use super::kinds::*;
+        let kinds = super::uck_dispatch::class_kinds(world, class);
+        if kinds & EE_CLASS_KIND_BOMB != 0 {
+            Some(Self::Bomb(LaunchSnapshot::read(world, unit)))
+        } else if kinds & EE_CLASS_KIND_MISSILE != 0 {
+            Some(Self::Missile(LaunchSnapshot::read(world, unit)))
+        } else if kinds & EE_CLASS_KIND_PROJECTILE != 0 {
+            let (transform, input) = projectile_input(world, unit, to);
+            let arc = input.map(|i| (i, super::uu_line::CombatCapture::new(&world.shared.recording)));
+            Some(Self::Projectile { transform, arc })
+        } else {
+            None
         }
     }
-    fn trail(&mut self, class: u64) -> u64;
-    fn ripple(&mut self, class: u64) -> u64;
-    fn detailed(&mut self, effect: u64) -> bool;
-    fn is_complex(&mut self, target: u64) -> bool;
-    fn flight(&mut self, unit: u64) -> (i32, f32);
-    fn update(&mut self, class: u64, unit: u64);
+
+    fn begin(self, edit: impl FnMut(UnitEdit)) -> LaunchEvent {
+        match self {
+            Self::Missile(LaunchSnapshot { transform, launcher }) => {
+                let mut rotation = GeTransformation::IDENTITY;
+                rotation.set_orientation(RotationOrder::Ypr, 0., launcher.pitch, 0.);
+                LaunchEvent::Missile(transform.compose(&rotation))
+            }
+            Self::Bomb(LaunchSnapshot { transform, launcher }) => {
+                let (direction, yaw) = forward(&transform);
+                let pitch = (um_arccos(-direction.z) - HALF_PI + launcher.pitch).clamp(-HALF_PI, 0.);
+                LaunchStep::Flight { transform, yaw, pitch, speed: launcher.speed.unwrap_or_default(), reached: true }
+                    .advance(edit)
+            }
+            Self::Projectile { transform, arc: Some((input, capture)) } => LaunchEvent::Arc(transform, input, capture),
+            Self::Projectile { transform, arc: None } => {
+                let (_, yaw) = forward(&transform);
+                LaunchStep::Flight { transform, yaw, pitch: 0., speed: 0., reached: false }.advance(edit)
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn apply<H: ShotHost + ?Sized>(self, h: &mut H, unit: u64, sim_world: &mut crate::World) -> bool {
+        let mut event = self.begin(|edit| h.edit_unit(unit, edit, sim_world));
+        loop {
+            match event.deliver(h, unit, sim_world) {
+                Ok(reached) => return reached,
+                Err(step) => event = step.advance(|edit| h.edit_unit(unit, edit, sim_world)),
+            }
+        }
+    }
+}
+
+enum LaunchStep {
+    MissileTimers,
+    Flight { transform: GeTransformation, yaw: f32, pitch: f32, speed: f32, reached: bool },
+}
+
+impl LaunchStep {
+    fn advance(self, mut edit: impl FnMut(UnitEdit)) -> LaunchEvent {
+        match self {
+            Self::MissileTimers => {
+                edit(UnitEdit::LaunchTimers);
+                edit(UnitEdit::Velocity(0.));
+                LaunchEvent::Done
+            }
+            Self::Flight { mut transform, yaw, pitch, speed, reached } => {
+                let velocity = um_cos(pitch) * speed;
+                edit(UnitEdit::FlightTime(0));
+                edit(UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0. }));
+                edit(UnitEdit::ProjectileStart(position(&transform)));
+                edit(UnitEdit::Velocity(velocity));
+                transform.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.);
+                LaunchEvent::Move(transform, reached)
+            }
+        }
+    }
+}
+
+enum LaunchEvent {
+    Arc(GeTransformation, crate::combat::EeCombatBallisticIn, super::uu_line::CombatCapture),
+    Missile(GeTransformation),
+    Move(GeTransformation, bool),
+    Done,
+}
+
+impl LaunchEvent {
+    fn deliver(
+        self,
+        h: &mut (impl ShotHost + ?Sized),
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) -> Result<bool, LaunchStep> {
+        match self {
+            Self::Arc(transform, input, capture) => {
+                let (reached, pitch) = h.resolve_arc(input, capture);
+                let (_, yaw) = forward(&transform);
+                Err(LaunchStep::Flight { transform, yaw, pitch, speed: input.speed, reached })
+            }
+            Self::Missile(transform) => {
+                h.update_unit_tile(unit, &transform.m, sim_world);
+                Err(LaunchStep::MissileTimers)
+            }
+            Self::Move(transform, reached) => {
+                h.update_unit_tile(unit, &transform.m, sim_world);
+                Ok(reached)
+            }
+            Self::Done => Ok(true),
+        }
+    }
+}
+
+#[cfg(not(test))]
+pub fn launch_projectile(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    location: [f32; 3],
+    sim_world: &mut crate::World,
+) -> bool {
+    use super::eu_more::UnitRecords;
+    let mut host = crate::units::uc_body::game::Game::for_owner(owner);
+    // Bombs and unarmed projectiles need no callback before setting their
+    // velocity. A missile instead moves before initializing the live timers.
+    let mut resume: Option<LaunchStep> = None;
+    loop {
+        let event = host.records.records(
+            |world| {
+                let edit = |world: &mut crate::World, change: UnitEdit| {
+                    change.apply_in(world, unit);
+                };
+                Some(match resume.take() {
+                    None => Launch::read(world, class, unit, location)?.begin(|change| edit(world, change)),
+                    Some(step) => step.advance(|change| edit(world, change)),
+                })
+            },
+            sim_world,
+        );
+        let Some(event) = event else { return false };
+        match event.deliver(&mut host, unit, sim_world) {
+            Ok(reached) => return reached,
+            Err(next) => resume = Some(next),
+        }
+    }
+}
+
+/// Resolve the source and its firing arc while the projectile placement is still borrowed.
+/// The ballistic capture is committed after releasing the world.
+fn projectile_input(
+    world: &crate::World,
+    unit: u64,
+    to: [f32; 3],
+) -> (GeTransformation, Option<crate::combat::EeCombatBallisticIn>) {
+    let Some(u) = crate::units::rec::unit_in(world, unit) else { return (GeTransformation::IDENTITY, None) };
+    let transform = u.physical_model.location;
+    let Some(launcher) = u.complex.mLauncherClass.and_then(|id| world.class(id)) else { return (transform, None) };
+    let player = crate::units::rec::player_handle_in(world, u.rts.mPlayer);
+    let stats = world
+        .player_by_handle(player)
+        .and_then(|p| p.objects.upgrades.get(launcher.fields.mUnitType as usize))
+        .copied()
+        .unwrap_or(0);
+    let source = world.units().handle_of_opt(u.complex.mOwner);
+    (transform, Some(crate::units::uu_fill::ballistic_input(world, source, stats, position(&transform), to)))
+}
+
+pub(crate) trait ShotHost: PlacementHost {
+    #[cfg(not(test))]
+    fn initialize_flight(&mut self, unit: u64, missile: bool, sim_world: &mut crate::World) -> bool;
+    #[cfg(test)]
+    fn initialize_flight(&mut self, unit: u64, missile: bool, sim_world: &mut crate::World) -> bool {
+        let [x, y, z] = self.physical_position(unit, sim_world);
+        self.edit_unit(unit, UnitEdit::Contact(Ge3DPoint { x, y, z }), sim_world);
+        self.edit_unit(unit, if missile { UnitEdit::Velocity(0.) } else { UnitEdit::FullSpeed }, sim_world);
+        !missile || self.unit_type_id(unit, sim_world) != UNIT_TYPE_CP_ICBM
+    }
+
+    fn resolve_arc(
+        &mut self,
+        input: crate::combat::EeCombatBallisticIn,
+        capture: super::uu_line::CombatCapture,
+    ) -> (bool, f32);
+    #[cfg(test)]
     fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]);
-    fn first_cargo(&mut self, unit: u64) -> u64;
-    fn unload(&mut self, unit: u64, cargo: u64);
-    fn launch_cargo(&mut self, launch: CargoLaunch);
+    fn unload_first(&mut self, unit: u64, sim_world: &mut crate::World) -> u64;
+    fn launch_cargo(&mut self, launch: CargoLaunch, sim_world: &mut crate::World);
+    #[cfg(test)]
     fn tile(&mut self, unit: u64) -> u64;
+    #[cfg(test)]
     fn footprint(&mut self, unit: u64) -> Footprint;
 }
 
 const ACTION_ADVANCE: u32 = 10003;
-const UNIT_TYPE_CP_ICBM: u32 = 0x2ee;
-const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: u32 = 0x305;
+const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
+const UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT: u32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT as u32;
 const GOAL_ATTACK_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8;
 /// the flight animation
 const ANIMATION_FLIGHT: u32 = 0xd;
@@ -83,61 +252,53 @@ fn position(t: &GeTransformation) -> [f32; 3] {
     [t.m[0][3], t.m[1][3], t.m[2][3]]
 }
 
-/// The new shot's start: `BaseUnitCreated`, its contact location
-fn created<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>) {
-    let (class, unit) = (s.class, s.unit);
-    base_unit_created(s.h, class, unit);
-    let [x, y, z] = s.h.physical_position(unit);
-    s.h.edit_unit(unit, UnitEdit::Contact(Ge3DPoint { x, y, z }));
+/// Action startup may change the model and the live class. Sample both
+/// after it returns, before flight animation can re-enter the simulation.
+fn initialize_flight_in(world: &mut crate::World, unit: u64, missile: bool) -> bool {
+    let Some(row) = world.units().get_by_handle(unit) else { return true };
+    let [x, y, z] = position(&row.physical_model.location);
+    UnitEdit::Contact(Ge3DPoint { x, y, z }).apply_in(world, unit);
+    let speed = if missile { UnitEdit::Velocity(0.) } else { UnitEdit::FullSpeed };
+    speed.apply_in(world, unit);
+    !missile
+        || !super::rec::unit_and_class_in(world, unit)
+            .and_then(|(_, class)| class)
+            .is_some_and(|class| class.fields.mUnitType == UNIT_TYPE_CP_ICBM)
 }
 
 /// The flight's start: the flight animation, advancing
-fn advance<H: ShotHost + ?Sized>(s: &mut UnitContext<'_, H>) {
-    s.h.play_animation(s.unit, ANIMATION_FLIGHT);
-    s.h.start_unit_action(s.unit, ACTION_ADVANCE);
-    s.h.class_action_changed(s.class, s.unit);
+fn advance<H: UcHost + ?Sized>(s: &mut UnitContext<'_, H>, sim_world: &mut crate::World) {
+    s.h.play_animation(s.unit, ANIMATION_FLIGHT, sim_world);
+    s.h.start_unit_action(s.unit, ACTION_ADVANCE, sim_world);
+    s.h.class_action_changed(s.class, s.unit, sim_world);
 }
 
 /// `ProjectileUnitCreated(unit)`: its start point recorded, full speed, advancing.
-pub(crate) fn projectile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub(crate) fn projectile_created<H: ShotHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let mut s = UnitContext { h, class, unit };
-    created(&mut s);
-    s.h.edit_unit(unit, UnitEdit::FullSpeed);
-    advance(&mut s);
+    base_unit_created(s.h, class, unit, sim_world);
+    s.h.initialize_flight(unit, false, sim_world);
+    advance(&mut s, sim_world);
 }
 
 /// `MissileUnitCreated(unit)`: its start point recorded, stopped; all but the ICBM advancing.
-pub(crate) fn missile_created<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub(crate) fn missile_created<H: ShotHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let mut s = UnitContext { h, class, unit };
-    created(&mut s);
-    s.h.edit_unit(unit, UnitEdit::Velocity(0.));
-    if s.h.unit_type_id(unit) == UNIT_TYPE_CP_ICBM {
+    base_unit_created(s.h, class, unit, sim_world);
+    if !s.h.initialize_flight(unit, true, sim_world) {
         return;
     }
-    advance(&mut s);
-}
-
-/// The launch's end: the flight time reset, the orientation, the start point, the speed, the turned placement
-fn launch<H: ShotHost + ?Sized>(
-    s: &mut UnitContext<'_, H>,
-    t: &mut GeTransformation,
-    yaw: f32,
-    pitch: f32,
-    velocity: f32,
-) {
-    let unit = s.unit;
-    let start = position(t);
-    s.h.launch_edits(
-        unit,
-        [
-            UnitEdit::FlightTime(0),
-            UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch, roll: 0.0 }),
-            UnitEdit::ProjectileStart(start),
-            UnitEdit::Velocity(velocity),
-        ],
-    );
-    t.set_orientation(RotationOrder::Ypr, yaw, pitch, 0.0);
-    s.h.update_unit_tile(unit, &t.m);
+    advance(&mut s, sim_world);
 }
 
 /// The unit's forward direction (its transformation's y axis) and the yaw it gives
@@ -146,104 +307,124 @@ fn forward(t: &GeTransformation) -> (GeVector, f32) {
     (direction, um_arctan2(-direction.x, direction.y))
 }
 
-/// `ProjectileLaunchProjectile(unit, location)`: the projectile launched at the ballistic pitch for its launcher's
-/// stats; whether there is one.
-pub(crate) fn projectile_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64, location: [f32; 3]) -> bool {
-    let mut s = UnitContext { h, class, unit };
-    let mut t = GeTransformation::IDENTITY;
-    s.h.read_transform(unit, &mut t.m);
-    let (result, angle) = s.h.pitch(unit, position(&t), location);
-    let (_, yaw) = forward(&t);
-    let speed = s.h.launcher(unit).speed.unwrap_or_default();
-    launch(&mut s, &mut t, yaw, angle, um_cos(angle) * speed);
-    result
+/// A dead projectile suppresses both effects. A stationary one can still
+/// make ripples. Check detail only after releasing the class records.
+pub(super) struct ProjectileEffects {
+    trail: Option<super::uc_view::ClassEffect>,
 }
 
-/// `BombLaunchProjectile(unit, location)`: the bomb dropped along its carrier's heading, pitched down by the
-/// launcher's tilt (0 to -90 degrees), with the launch speed's horizontal part; true.
-pub(crate) fn bomb_launch<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let mut s = UnitContext { h, class, unit };
-    let (mut t, launcher) = s.h.launch_input(unit);
-    let speed = launcher.speed.unwrap_or_default();
-    let (direction, yaw) = forward(&t);
-    let tilt = launcher.pitch;
-    // held to 0..-90 degrees (a NaN stays one, as in the original's two tests)
-    let pitch = (um_arccos(-direction.z) - HALF_PI + tilt).clamp(-HALF_PI, 0.0);
-    launch(&mut s, &mut t, yaw, pitch, um_cos(pitch) * speed);
-    true
-}
-
-/// `MissileLaunchProjectile(unit, location)`: the missile tilted to its launcher's launch pitch, its launch delay and
-/// a 300 s lifetime started; true.
-pub(crate) fn missile_launch<H: ShotHost + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
-    let mut rotation = GeTransformation::IDENTITY;
-    let (pitch, here) = h.missile_input(unit);
-    rotation.set_orientation(RotationOrder::Ypr, 0.0, pitch, 0.0);
-    let t = here.compose(&rotation);
-    h.update_unit_tile(unit, &t.m);
-    h.launch_edits(unit, [UnitEdit::LaunchTimers, UnitEdit::Velocity(0.)]);
-    true
-}
-
-/// `ProjectileUpdateEffects(unit)`: a living projectile's trail (when moving) and ripples, as the effect detail
-/// allows them.
-pub(crate) fn projectile_effects<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    if !h.living(unit) {
-        return;
+impl ProjectileEffects {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: &crate::world::UnitClass,
+    ) -> Option<Self> {
+        if unit.unit.mHitPoints <= 0 {
+            return None;
+        }
+        let trail = class.links.mTrailEffect;
+        let trail = (!trail.is_null() && unit.complex.mVelocity != 0.)
+            .then(|| super::uc_view::ClassEffect::new(world, trail.raw() as u64));
+        Some(Self { trail })
     }
-    let trail = h.trail(class);
-    if trail != 0 && h.unit_velocity(unit) != 0.0 && h.detailed(trail) {
-        update_trail(h, class, unit);
-    }
-    let ripple = h.ripple(class);
-    if ripple != 0 && h.detailed(ripple) {
-        update_ripples(h, class, unit);
-    }
-}
 
-/// `BombUpdate(unit)`: an SAS explosive's target blinks red every half second while it attacks; then the
-/// projectile's update.
-pub(crate) fn bomb_update<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let s = UnitContext { h, class, unit };
-    if s.h.unit_type_id(unit) == UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
-        let goal = s.h.current_goal(s.unit);
-        if goal != 0 && s.h.goal_type(goal) == GOAL_ATTACK_UNIT {
-            let attacked = s.h.attack_unit_target(goal);
-            if attacked != 0 && s.h.is_complex(attacked) {
-                let target = attacked;
-                let time = (s.h.flight(unit).0 as u32) % 1000;
-                if time > 500 {
-                    s.h.edit_unit(target, UnitEdit::Tinted(true));
-                    s.h.edit_unit(target, UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 }));
-                } else {
-                    s.h.edit_unit(target, UnitEdit::Tinted(false));
-                }
-            }
+    pub(super) fn emit(
+        self,
+        h: &mut (impl UnitActionHost + ?Sized),
+        class: Option<UnitClassHandle>,
+        unit: u64,
+        sim_world: &mut crate::World,
+    ) {
+        if self.trail.is_some_and(|link| link.detailed()) {
+            update_trail(h, class, unit, sim_world);
+        }
+        // A trail emission may have changed the unit or its ripple timer.
+        if let Some(step) = h.ripple_step(class, unit.into(), true, sim_world) {
+            step.advance(h, class, unit, sim_world);
         }
     }
-    s.h.update(class, unit);
+}
+
+/// The SAS bomb flashes the attacked unit before the projectile step.
+/// Resolve the goal generation and the current unit class together.
+pub(super) struct BombBlink {
+    target: u64,
+    tinted: bool,
+}
+
+impl BombBlink {
+    pub(super) fn read(
+        world: &crate::World,
+        unit: &crate::world::Unit,
+        class: &crate::world::UnitClass,
+    ) -> Option<Self> {
+        if class.fields.mUnitType != UNIT_TYPE_BOMB_FOR_SAS_EXPLOSIVE_EXPERT {
+            return None;
+        }
+        let goal = world.goals().get(unit.complex.mGoalState?)?;
+        if goal.kind != GOAL_ATTACK_UNIT {
+            return None;
+        }
+        let crate::world::GoalKind::AttackUnit(attack) = &goal.state else {
+            return None;
+        };
+        let target = attack.target;
+        let victim = world.units().get_by_handle(target)?;
+        if victim.rts.mObjectKind.mValue != super::kinds::EE_OBJECT_COMPLEX_UNIT {
+            return None;
+        }
+        Some(Self { target, tinted: (unit.complex.mFlightTime as u32) % 1000 > 500 })
+    }
+
+    pub(super) fn apply(self, world: &mut crate::World) {
+        UnitEdit::Tinted(self.tinted).apply_in(world, self.target);
+        if self.tinted {
+            UnitEdit::Color(GeColor { red: 0.9, green: 0., blue: 0.2 }).apply_in(world, self.target);
+        }
+    }
 }
 
 /// `LaunchStoredMissile(unit)`: a carrier's first cargo unit (a bomb) dropped at its target and set moving.
-pub(crate) fn launch_stored<H: ShotHost + ?Sized>(h: &mut H, class: u64, unit: u64) {
+pub(crate) fn launch_stored<H: ShotHost + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
     let s = UnitContext { h, class, unit };
-    if s.h.passenger_count(unit) == 0 {
+    #[cfg(not(test))]
+    let Some((target, location)) =
+        crate::combat::cg_context::with_stored_query_for(s.h.action_owner(), unit, None, |query| {
+            crate::combat::leaves::DropPlan::stored_missile(query, unit, sim_world)
+        })
+    else {
         return;
-    }
-    let (target, location) = s.h.find_drop(unit);
-    let cargo = s.h.first_cargo(unit);
-    s.h.unload(unit, cargo);
-    s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo });
-    s.h.play_animation(cargo, ANIMATION_FLIGHT);
-    s.h.start_unit_action(cargo, ACTION_ADVANCE);
-    s.h.unit_action_changed(cargo);
+    };
+    #[cfg(test)]
+    let (target, location) = {
+        if s.h.passenger_count(unit, sim_world) == 0 {
+            return;
+        }
+        s.h.find_drop(unit)
+    };
+    let cargo = s.h.unload_first(unit, sim_world);
+    s.h.launch_cargo(CargoLaunch { class, unit, target, at: location, cargo }, sim_world);
+    s.h.play_animation(cargo, ANIMATION_FLIGHT, sim_world);
+    s.h.start_unit_action(cargo, ACTION_ADVANCE, sim_world);
+    s.h.unit_action_changed(cargo, sim_world);
 }
 
 /// `EEIsOnTargetTiles(unit, target)`: whether the unit stands on one of the target's tiles (every part of a
 /// multi-part target, its whole footprint).
-pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target: u64) -> bool {
-    let s = UnitContext { h, class: 0, unit: 0 };
-    let mut part = s.h.complex_handle(target);
+#[cfg(test)]
+pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    sim_world: &crate::World,
+) -> bool {
+    let s = UnitContext { h, class: None, unit: 0 };
+    let mut part = s.h.complex_handle(target, sim_world);
     let tile = s.h.tile(unit);
     let mut result = false;
     if part == 0 {
@@ -281,79 +462,26 @@ pub(crate) fn on_target_tiles<H: ShotHost + ?Sized>(h: &mut H, unit: u64, target
 #[cfg(not(test))]
 mod game {
     use super::*;
-    use crate::units::{rec, uc_body::game::Game};
-    impl ShotHost for Game {
-        fn pitch(&mut self, unit: u64, from: [f32; 3], to: [f32; 3]) -> (bool, f32) {
-            let mut pitch = 0.;
-            let ok = crate::units::uc_host_fwd::ballistic(unit, from, to, &mut pitch).unwrap_or(0) != 0;
-            (ok, pitch)
+    use crate::units::uc_body::game::SessionGame;
+    impl ShotHost for SessionGame<'_> {
+        fn initialize_flight(&mut self, unit: u64, missile: bool, sim_world: &mut crate::World) -> bool {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(|world| initialize_flight_in(world, unit, missile), sim_world)
         }
-        fn launcher(&mut self, unit: u64) -> crate::units::player_upgrades::Launcher {
-            self.launch_input(unit).1
+        fn resolve_arc(
+            &mut self,
+            input: crate::combat::EeCombatBallisticIn,
+            capture: crate::units::uu_line::CombatCapture,
+        ) -> (bool, f32) {
+            let mut line = crate::units::uu_line::game::Game::for_owner(self.records.owner);
+            crate::units::uu_fill::resolve_ballistic(&mut line, input, capture)
         }
-        fn launch_input(&mut self, unit: u64) -> (GeTransformation, crate::units::player_upgrades::Launcher) {
-            let state = crate::units::player_units::UnitQuery::Unit(unit)
-                .read(LaunchSnapshot::read)
-                .expect("live launch world");
-            (state.transform, state.launcher)
+        fn unload_first(&mut self, unit: u64, sim_world: &mut crate::World) -> u64 {
+            crate::units::cu_cargo::unload_stored(self.records.owner, unit, sim_world)
         }
-        fn missile_input(&mut self, unit: u64) -> (f32, GeTransformation) {
-            let (transform, launcher) = self.launch_input(unit);
-            (launcher.pitch, transform)
-        }
-        fn launch_edits<const N: usize>(&mut self, unit: u64, edits: [UnitEdit; N]) {
-            crate::units::step::UnitStep::live(unit, |step| {
-                for edit in edits {
-                    edit.apply_in(step.world, unit);
-                }
-            });
-        }
-        fn trail(&mut self, class: u64) -> u64 {
-            rec::with_class(class, |c| c.links().mTrailEffect.raw() as u64).unwrap_or_default()
-        }
-        fn ripple(&mut self, class: u64) -> u64 {
-            rec::with_class(class, |c| c.links().mRippleEffect.raw() as u64).unwrap_or_default()
-        }
-        fn detailed(&mut self, effect: u64) -> bool {
-            crate::units::uc_view::effect_detailed(effect)
-        }
-        fn is_complex(&mut self, target: u64) -> bool {
-            rec::with_read(|t| rec::unit_view(t, target).is_some_and(|v| v.is_complex()))
-        }
-        fn flight(&mut self, unit: u64) -> (i32, f32) {
-            rec::with_unit(unit, |u| (u.complex.mFlightTime, u.complex.mProjectileStart.z)).unwrap_or_default()
-        }
-        fn update(&mut self, class: u64, unit: u64) {
-            crate::combat::shots::game::projectile_update(self.capture, class, unit);
-        }
-        fn find_drop(&mut self, unit: u64) -> (u64, [f32; 3]) {
-            let mut at = [0.; 3];
-            let target = crate::combat::cg_query::ee_units_cgq_find_drop_location(unit, 0, &mut at);
-            (target, at)
-        }
-        fn first_cargo(&mut self, unit: u64) -> u64 {
-            rec::with_read(|t| rec::unit_view(t, unit).map_or(0, |u| u.cargo_handle(0)))
-        }
-        fn unload(&mut self, unit: u64, cargo: u64) {
-            crate::units::cu_cargo::unload_cargo_now(&mut crate::units::cu_body::game::Game::default(), unit, cargo);
-        }
-        fn launch_cargo(&mut self, launch: CargoLaunch) {
+        fn launch_cargo(&mut self, launch: CargoLaunch, sim_world: &mut crate::World) {
             let CargoLaunch { class, unit, target, at, cargo } = launch;
-            launch_shot(&mut Game::default(), class, unit, target, at, cargo);
-        }
-        fn tile(&mut self, unit: u64) -> u64 {
-            rec::TileSource::Unit(unit).handle()
-        }
-        fn footprint(&mut self, unit: u64) -> Footprint {
-            rec::with_unit_and_class(unit, |world, u, c| {
-                let size = c.map_or(0, |c| c.fields.mTileSize);
-                Footprint {
-                    origin: [u.rts.mTileX, u.rts.mTileY],
-                    size,
-                    single_tile: if size == 1 { rec::tile_handle_in(world, u.rts.mTile) } else { 0 },
-                }
-            })
-            .unwrap_or_default()
+            launch_shot(self, class, unit, target, at, cargo, sim_world);
         }
     }
 }

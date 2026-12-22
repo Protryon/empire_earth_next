@@ -1,0 +1,51 @@
+--- a/army.lua
++++ b/army.lua
+@@ -3964,7 +3964,7 @@
+ local RAID_ROUTE_AVOID = 8   -- (lib.raid's)
+ local SPOTS_MS = 2000   -- the gather spots noted every 2 s (one ai.seen over the enemies' citizens and boats)
+
+-local function raid_target(view, memory, a)
++local function raid_target(view)
+     local best, bd
+     for _, e in ipairs(view.enemies or {}) do
+         -- (on its land only: the raid walks)
+@@ -3975,18 +3975,7 @@
+             end
+         end
+     end
+-    if best then return best end
+-    -- A worker can discover a hostile tower before anyone sees the town.
+-    -- Allow one raid on that player's exposed gatherers per mine warning.
+-    for _, t in ipairs(memory.worker_towers or {}) do
+-        if not t.answered and view.time < (t.mine_until or 0) then
+-            for _, e in ipairs(view.enemies or {}) do
+-                if e.player == t.player and G.raid_place(view, a, e.player, -1, -1, {view.town_x, view.town_y}) then
+-                    return e, t
+-                end
+-            end
+-        end
+-    end
++    return best
+ end
+
+ local function raid_step(view, memory)
+@@ -4038,7 +4027,7 @@
+     if pool == nil or #pool.units < o.min then
+         return
+     end
+-    local e, warning = raid_target(view, memory, a)
++    local e = raid_target(view)
+     if e == nil then
+         return
+     end
+@@ -4052,10 +4041,6 @@
+     G.add(a, g, ids)
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
+-    if warning then
+-        warning.answered, g.same_land = true, true
+-        print(string.format("classic_lua army.raid response id=%d tower=%d,%d", g.id, warning.x, warning.y))
+-    end
+     print(string.format("classic_lua army.raid sent=%d enemy=%d town=%d,%d pool=%d", #ids, e.player, e.town_x or -1,
+         e.town_y or -1, #pool.units))
+ end

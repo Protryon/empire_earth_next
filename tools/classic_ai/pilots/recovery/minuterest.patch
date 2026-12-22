@@ -1,0 +1,32 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -373,6 +373,7 @@
+     for _, r in ipairs(RES) do
+         local rate = math.min(plan.rate[r], recent.rate[r])
+         if (reserved[r] or 0) > view.stock[r] and rate == 0 then return end
++        if (r == "gold" or r == "iron") and #R.state(memory).lists[r] == 0 then rate = 0 end
+         floor[r] = math.max(0, (reserved[r] or 0) - rate * left // 60000)
+     end
+     return floor
+@@ -454,6 +455,21 @@
+         else
+             for _, r in ipairs(RES) do
+                 if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
++                    -- A paying crew can be between orders. Keep that metal
++                    -- until a full minute of receipts has gone by without it.
++                    if view.epoch >= 2 and share == 1000 and (r == "gold" or r == "iron")
++                        and memory.civ and memory.civ.advancing and not memory.t.deathmatch
++                        and not memory.t.island and not memory.t.planets then
++                        local income = M.state(memory).deliveries
++                        if income and (income.last[r] or 0) > 0 then
++                            R.memo("interrupted", function()
++                                print(string.format("classic_lua budget.pause kind=%s rate=%d need=%d",
++                                    r, income.last[r], (reserved[r] or 0) - view.stock[r]))
++                                return true
++                            end)
++                            break
++                        end
++                    end
+                     -- Report the first check per step that can dip into Bronze
+                     -- savings. Only the command receipt proves a purchase.
+                     if view.epoch == 2 and not citizen and share == 1000 and memory.civ and memory.civ.advancing

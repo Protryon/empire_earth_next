@@ -1,0 +1,66 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -884,14 +884,14 @@
+ -- FindForestTarget: a tree of the forest nearest the town centre on the unit's land. DEVIATION: the port takes the
+ -- explored tree nearest the town (the original walks the continent manager's forests nearest first, single trees
+ -- only for fewer than 8 gatherers)
+-function M.find_forest_target(view, memory, count, unit)
++function M.find_forest_target(view, memory, count, unit, inspect)
+     local tx, ty = town(view)
+     if tx == nil then
+         return nil
+     end
+     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
+         local u = M.unit(id)
+-        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u) then
++        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
+             return u
+         end
+     end
+@@ -977,8 +977,8 @@
+     return best
+ end
+
+-local function field_status(memory, u)
+-    if u.built and M.gatherers(u.id) > 0 then return "staffed" end
++local function field_status(memory, u, assigned)
++    if u.built and (assigned or M.gatherers(u.id)) > 0 then return "staffed" end
+     if M.danger_at(memory, u.x, u.y) then return "recent" end
+     if M.enemy_near(u.x, u.y) then return "enemy" end
+     return "free"
+@@ -1109,13 +1109,16 @@
+     if not tx then return 0 end
+     local origin = {x = tx, y = ty}
+     local limit = T.b(memory, "mining_limit")
++    -- Take a private count. Rebalancing may free jobs later in this
++    -- step, before the assignment pass takes its own snapshot.
++    local assigned = ai.gatherers()
+     local patches, fields, hunt, wood = 0, 0, 0, 0
+     for _, c in ipairs(rm.centres) do
+         if c.active then
+             for _, id in ipairs(c.u) do
+                 local u = M.unit(id)
+                 if u and (u.amount or 0) > 0 and (u.kind ~= "food" or view.epoch <= 13) then
+-                    local n = M.gatherers(id)
++                    local n = assigned[id] or 0
+                     local open = patch_status(memory, origin, c, u, n, limit) == "open"
+                     patches = patches + (open and limit or math.min(n, limit))
+                 end
+@@ -1127,7 +1130,7 @@
+         for _, id in ipairs(M.of_type(farm)) do
+             local u = M.unit(id)
+             if u and u.built then
+-                local status = field_status(memory, u)
++                local status = field_status(memory, u, assigned[id] or 0)
+                 if status == "staffed" or status == "free" then fields = fields + 1 end
+             end
+         end
+@@ -1145,7 +1148,7 @@
+     -- Forest jobs are real while the town uses its wood. Once the
+     -- stock is in surplus, the idle pass cannot create new jobs.
+     local p = memory.t.personality
+-    if view.epoch == 0 or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin) then
++    if view.epoch == 0 or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin, true) then
+         wood = p.wood_slots
+         if view.stock.wood < p.surplus then wood = math.max(wood, #rm.lists.wood) end
+     end

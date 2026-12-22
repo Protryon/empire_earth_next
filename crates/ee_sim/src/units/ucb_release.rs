@@ -8,6 +8,7 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::uc_body::*;
 use crate::units::uc_create::*;
 use ee_base::math::transform::RotationOrder;
@@ -24,20 +25,20 @@ const ACTION_ATTACK_ENEMY_UNIT: u32 = 2001;
 const ACTION_ATTACK_LOCATION: u32 = 2002;
 const ACTION_TRACK_ENEMY_UNIT: u32 = 2011;
 const ACTION_WAIT_FOR_RELOAD: u32 = 2021;
+#[cfg(test)]
 const ACTION_UNIT_ROTTING: u32 = 6002;
 const ACTION_RESOURCES_ROTTING: u32 = 6001;
 const ACTION_CONVERT_ENEMY_UNIT: u32 = 2004;
-const UNIT_TYPE_PARATROOPER_PLANE: i64 = 0x2e1;
-const UNIT_TYPE_NAVY_YARD: i64 = 0x41;
-const UNIT_TYPE_DOCK: i64 = 0x24;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
-const UNIT_TYPE_CAMERA_OBJECT: i64 = 0x167;
+const UNIT_TYPE_PARATROOPER_PLANE: i64 = ee_data::known::unit::A_PARATROOPER_PLANE as i64;
+const UNIT_TYPE_NAVY_YARD: i64 = ee_data::known::unit::B_NAVY_YARD as i64;
+const UNIT_TYPE_DOCK: i64 = ee_data::known::unit::B_DOCK as i64;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
+const UNIT_TYPE_CAMERA_OBJECT: i64 = ee_data::known::unit::X_CAMERA_OBJECT as i64;
 const CATEGORY_NAVAL_BUILDING: i64 = 0x15;
 const CATEGORY_SPACE_BUILDING: i64 = 0x20;
 const CATEGORY_AIRPLANE: i64 = 3;
 const CATEGORY_PLANET_SPACESHIP: i64 = 0x22;
-const GOAL_HEAL_UNIT: u8 = crate::unit_ids::EEUnitGoalKind::kGoalHealUnit as u8;
 /// `kBuildingLift` (a building sits just above the ground)
 const BUILDING_LIFT: f32 = 0.001;
 /// the yaws of the four map quarters (kQuarterYaws; the exiting unit's by its base's facing)
@@ -51,7 +52,7 @@ pub struct Passenger {
     healed: bool,
     human: bool,
     detached: bool,
-    goal: u64,
+    goal: Option<GoalId>,
     family: i64,
     category: i64,
     paratrooper: bool,
@@ -75,44 +76,66 @@ pub enum Rally {
     Other,
 }
 
-pub trait UcbRust {
-    fn passenger_at(&self, unit: u64, index: usize) -> u64;
-    fn passenger(&self, cargo: u64) -> Passenger;
-    fn computer_player(&self, unit: u64) -> bool;
-    fn shift_mode(&self, unit: u64, queue: usize) -> bool;
-    fn clear_orders(&mut self, cargo: u64, refresh: bool);
-    fn queue_length(&self, unit: u64, queue: usize) -> usize;
-    fn queued(&self, unit: u64, queue: usize, index: usize) -> u64;
-    fn rally(&self, goal: u64) -> Rally;
-    fn alive(&self, target: u64) -> bool;
-    fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64;
-    fn exit(&self, unit: u64) -> Exit;
-    fn find_passenger(&mut self, unit: u64, id: u32) -> u64;
-    fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]>;
-    fn scale_passenger(&mut self, cargo: u64, height: f32);
-    fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64;
-    fn return_to_base(&mut self, unit: u64, cargo: u64);
-    fn set_home(&mut self, cargo: u64, base: u64);
-    fn clear_built(&mut self, unit: u64);
-    fn airport_quarter(&mut self, unit: u64) -> i32;
-    fn navy_yard_facing(&mut self, unit: u64) -> i32;
-    fn space_dock_yaw(&mut self, unit: u64) -> f32;
-    fn quarter(&mut self, at: [i32; 2]) -> i32;
-    fn runway(&mut self, unit: u64) -> ([i32; 2], i32);
-    fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool);
+pub trait BuildingActions: UcbRust + TickHost {
+    #[cfg(not(test))]
+    fn attach_mine(&mut self, mine: u64, origin: [i32; 2], size: i32, sim_world: &mut crate::World);
+    #[cfg(test)]
     fn try_mine(&mut self, mine: u64, other: u64) -> bool;
+    fn return_to_base(&mut self, unit: u64, cargo: u64, sim_world: &mut crate::World);
+    /// Returns whether regeneration should run after any healing work.
+    #[cfg(test)]
+    fn update_healing(&mut self, class: Option<UnitClassHandle>, unit: u64) -> bool;
+}
+
+pub trait UcbRust {
+    #[cfg(test)]
+    fn select_passenger(&mut self, unit: u64, naval: bool, sim_world: &mut crate::World) -> Option<Departure>;
+    #[cfg(test)]
+    fn passenger(&self, cargo: u64) -> Passenger;
+    #[cfg(test)]
+    fn clear_orders(&mut self, cargo: u64, refresh: bool);
+    #[cfg(test)]
+    fn queued_order(&self, unit: u64, slot: (usize, usize)) -> Option<RallyOrder>;
+    #[cfg(test)]
+    fn alive(&self, target: u64) -> bool;
+    fn unload_goal(&mut self, cargo: u64, at: [i32; 2], sim_world: &mut crate::World) -> GoalId;
+    #[cfg(test)]
+    fn exit(&self, unit: u64) -> Exit;
+    #[cfg(test)]
+    fn position_passenger(&mut self, unit: u64, id: u32, matrix: &mut GeTransformation, position: &mut [f32; 3]);
+    fn unload(
+        &mut self,
+        unit: u64,
+        id: u32,
+        location: &GeTransformation,
+        yaw: f32,
+        sim_world: &mut crate::World,
+    ) -> (u64, ReleaseOrders);
+    fn set_home(&mut self, cargo: u64, base: u64, sim_world: &mut crate::World);
+    fn clear_built(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn finish_building(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
+    #[cfg(test)]
+    fn quarter(&mut self, at: [i32; 2]) -> i32;
+    #[cfg(test)]
+    fn runway(&mut self, unit: u64) -> ([i32; 2], i32);
+    #[cfg(test)]
+    fn base_surrounding(
+        &mut self,
+        objects: (Option<UnitClassHandle>, u64),
+        tiles: &mut Vec<[i32; 2]>,
+        corners: i64,
+        append: bool,
+    );
+    #[cfg(test)]
     fn disabled(&mut self, unit: u64) -> bool;
+    #[cfg(test)]
     fn moving(&mut self, unit: u64) -> bool;
-    fn turn_turrets(&mut self, unit: u64);
-    fn is_medic(&mut self, class: u64) -> bool;
-    fn heal_search(&mut self, unit: u64);
-    fn work(&mut self, unit: u64, goal: u64);
-    fn regenerates(&mut self, unit: u64) -> bool;
-    fn regenerate_power(&mut self, class: u64, unit: u64);
-    fn converting(&mut self, unit: u64) -> bool;
-    fn end_conversion(&mut self, class: u64, unit: u64);
+    fn turn_turrets(&mut self, unit: u64, sim_world: &mut crate::World);
+    fn converting(&mut self, unit: u64, sim_world: &crate::World) -> bool;
+    fn end_conversion(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World);
 
     /// `ee_units_uu_block_ring(corners, x, y, width, height, tiles, append, 0)`
+    #[cfg(test)]
     fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool);
 }
 
@@ -132,117 +155,432 @@ fn family_queue(family: i64, paratrooper: bool) -> usize {
     }
 }
 
-/// `BuildingSelectUnitToRelease(unit)`: the first fully healed garrisoned unit that should leave picked as the
-/// exiting unit; whether one was.
-pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
-    let count = h.passenger_count(unit);
-    for i in 0..count {
-        let cargo = h.passenger_at(unit, i as usize);
-        let p = h.passenger(cargo);
-        if !p.healed {
-            continue;
-        }
-        let queue = family_queue(p.family, p.paratrooper);
-        let leave = p.human && !h.shift_mode(unit, queue) && h.first_queued_goal(unit, queue) != 0;
-        let selected = leave || p.goal != 0;
-        if selected {
-            h.edit_unit(unit, UnitEdit::ExitingUnit(p.id));
-            if p.goal != 0 && p.human && !p.detached {
-                h.clear_orders(cargo, true);
+fn passenger_state(w: &crate::World, u: &crate::world::Unit, class: Option<&crate::world::UnitClass>) -> Passenger {
+    let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
+    let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
+    let player = u.rts.mPlayer.and_then(|id| w.player(id));
+    Passenger {
+        id: u.rts.mUnitID as i32,
+        healed: u.unit.mHitPoints as i64 == hp,
+        human: player.is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human),
+        detached: u.complex.mIsDetachedFromAI,
+        goal: u.complex.mGoalState,
+        family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
+        category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
+        paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
+        unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
+    }
+}
+
+/// Goal identity, type and position belong to the same version of a queue.
+/// A zero entry is distinct from running past the end of the queue.
+#[derive(Clone, Copy)]
+pub struct RallyOrder {
+    goal: Option<GoalId>,
+    rally: Rally,
+    last: bool,
+}
+
+impl RallyOrder {
+    fn read(world: &crate::World, unit: u64, (queue, index): (usize, usize)) -> Option<Self> {
+        use crate::unit_ids::EEUnitGoalKind as K;
+        let entries = super::rec::unit_in(world, unit)?.owned_goal_queue(queue)?;
+        let goal = entries.goal(index)?;
+        let k = super::goal_obj::goal_kind_at_in(world, goal);
+        let rally = if k == K::kGoalAttackUnit as u8 {
+            Rally::Attack
+        } else if k == K::kGoalExplore as u8 {
+            Rally::Explore
+        } else if k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8 {
+            Rally::Location
+        } else {
+            Rally::Other
+        };
+        Some(Self { goal, rally, last: index + 1 == entries.len() })
+    }
+
+    pub(super) fn first(world: &crate::World, unit: u64) -> Option<Rally> {
+        Self::read(world, unit, (1, 0)).filter(|order| order.goal.is_some()).map(|order| order.rally)
+    }
+}
+
+pub struct Departure {
+    cargo: u64,
+    id: Option<i32>,
+    refresh: bool,
+    rally: Option<Rally>,
+}
+
+/// Borrow the full garrison for the selection. Only order cleanup and
+/// starting exploration can re-enter the simulation.
+trait Garrison {
+    fn count(&self, unit: u64) -> usize;
+    fn occupant(&self, unit: u64, index: usize) -> Option<(u64, Passenger)>;
+    fn computer(&self, unit: u64) -> bool;
+    fn rally_ready(&mut self, unit: u64, queue: usize) -> bool;
+    fn first_rally(&self, unit: u64) -> Option<Rally>;
+
+    fn choose(&mut self, unit: u64, naval: bool) -> Option<Departure> {
+        for index in 0..self.count(unit) {
+            let Some((cargo, p)) = self.occupant(unit, index) else { continue };
+            if !p.healed {
+                continue;
+            }
+            if naval {
+                let ready = p.human
+                    && [cargo, unit].into_iter().any(|h| self.first_rally(h).is_some_and(|r| r != Rally::Other));
+                if ready || (self.computer(unit) && p.goal.is_some()) {
+                    return Some(Departure { cargo, id: Some(p.id), refresh: false, rally: None });
+                }
+                continue;
+            }
+            let leave = p.human && self.rally_ready(unit, family_queue(p.family, p.paratrooper));
+            let id = (leave || p.goal.is_some()).then_some(p.id);
+            let refresh = p.goal.is_some() && p.human && !p.detached;
+            let rally = if refresh { None } else { self.first_rally(cargo) };
+            if id.is_some() || rally.is_some() {
+                return Some(Departure { cargo, id, refresh, rally });
             }
         }
-        let goal = h.queued(cargo, 1, 0);
-        if goal != 0 {
-            let explore = h.rally(goal) == Rally::Explore;
+        None
+    }
+}
+
+impl Garrison for &crate::World {
+    fn count(&self, unit: u64) -> usize {
+        super::rec::unit_in(self, unit).map_or(0, |u| u.complex.mCargo.len())
+    }
+    fn occupant(&self, unit: u64, index: usize) -> Option<(u64, Passenger)> {
+        let id = super::rec::unit_in(self, unit)?.complex.mCargo.get(index).copied().flatten()?;
+        let u = self.units().get(id)?;
+        Some((u.as_handle(), passenger_state(self, u, u.unit.mUnitClass.and_then(|id| self.class(id)))))
+    }
+    fn computer(&self, unit: u64) -> bool {
+        crate::world::UnitView::from_world_handle(self, unit)
+            .and_then(|u| u.player_in(self))
+            .is_some_and(|p| p.computer_player_handle() != 0)
+    }
+    fn rally_ready(&mut self, unit: u64, queue: usize) -> bool {
+        super::goals::with_queue_in(self, unit, queue, |q| {
+            let shift = crate::world::UnitView::from_world_handle(self, q.unit)
+                .and_then(|u| u.player_in(self))
+                .is_some_and(|p| p.player().fields.mShiftMode);
+            !shift && q.goal(0).unwrap_or_default().is_some()
+        })
+        .unwrap_or(false)
+    }
+    fn first_rally(&self, unit: u64) -> Option<Rally> {
+        RallyOrder::first(self, unit)
+    }
+}
+
+/// Reserve the departing passenger before dropping the world borrow. Clearing
+/// either goal queue can release references and re-enter the simulation.
+pub(super) fn reserve_departure(world: &mut crate::World, unit: u64, naval: bool) -> Option<Departure> {
+    let choice = (&*world).choose(unit, naval)?;
+    if let Some(id) = choice.id {
+        UnitEdit::ExitingUnit(id).apply_in(world, unit);
+    }
+    Some(choice)
+}
+
+#[cfg(test)]
+fn select<H: UcHost + UcbRust + ?Sized>(h: &mut H, unit: u64, naval: bool, sim_world: &mut crate::World) -> bool {
+    let Some(choice) = h.select_passenger(unit, naval, sim_world) else { return false };
+    if let Some(id) = choice.id {
+        h.edit_unit(unit, UnitEdit::ExitingUnit(id), sim_world);
+    }
+    finish_selection(h, unit, choice, sim_world);
+    true
+}
+
+pub(super) fn finish_selection<H: UcHost + UcbRust + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    choice: Departure,
+    sim_world: &mut crate::World,
+) {
+    let Departure { cargo, refresh, rally, .. } = choice;
+    #[cfg(not(test))]
+    let rally = super::goals::QueuePass::clear_passenger(h.action_owner(), cargo, unit, refresh, rally, sim_world);
+    #[cfg(test)]
+    let rally = if refresh {
+        h.clear_orders(cargo, true);
+        h.queued_order(cargo, (1, 0)).filter(|order| order.goal.is_some()).map(|order| order.rally)
+    } else {
+        rally
+    };
+    if let Some(rally) = rally {
+        #[cfg(test)]
+        {
             h.clear_orders(cargo, false);
             let id = h.passenger(cargo).id;
-            h.edit_unit(unit, UnitEdit::ExitingUnit(id));
-            if explore {
-                h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA);
-                h.unit_action_changed(cargo);
-            }
-            return true;
+            h.edit_unit(unit, UnitEdit::ExitingUnit(id), sim_world);
         }
-        if selected {
-            return true;
+        if rally == Rally::Explore {
+            h.start_unit_action(cargo, ACTION_FIND_UNEXPLORED_AREA, sim_world);
+            h.unit_action_changed(cargo, sim_world);
         }
     }
-    false
 }
 
-fn rally_goal(h: &(impl UcbRust + ?Sized), unit: u64) -> bool {
-    let goal = h.queued(unit, 1, 0);
-    goal != 0 && h.rally(goal) != Rally::Other
+#[cfg(test)]
+pub fn select_to_release<H: UcHost + UcbRust + ?Sized>(
+    h: &mut H,
+    _class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    select(h, unit, false, sim_world)
 }
 
-/// The first healed ship with a rally order or a computer-controlled goal can leave.
-pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(h: &mut H, _class: u64, unit: u64) -> bool {
-    let count = h.passenger_count(unit);
-    for i in 0..count {
-        let cargo = h.passenger_at(unit, i as usize);
-        let p = h.passenger(cargo);
-        if !p.healed {
-            continue;
+#[cfg(test)]
+pub fn naval_select_to_release<H: UcHost + UcbRust + ?Sized>(
+    h: &mut H,
+    _class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    select(h, unit, true, sim_world)
+}
+
+/// A suitable attack on a live target can be cloned. Otherwise issue a move order.
+fn attack_destination(world: &crate::World, goal: Option<GoalId>, suits: bool) -> Option<[i32; 2]> {
+    let target = world.goals().get(goal).and_then(|g| match &g.state {
+        crate::world::GoalKind::AttackUnit(attack)
+            if g.kind == crate::unit_ids::EEUnitGoalKind::kGoalAttackUnit as u8 =>
+        {
+            super::rec::unit_in(world, attack.target)
         }
-        let ready = p.human && (rally_goal(h, cargo) || rally_goal(h, unit));
-        if ready || (h.computer_player(unit) && p.goal != 0) {
-            h.edit_unit(unit, UnitEdit::ExitingUnit(p.id));
-            return true;
-        }
+        _ => None,
+    });
+    match target {
+        Some(u) if suits && u.unit.mHitPoints > 0 => None,
+        Some(u) => Some([u.rts.mTileX, u.rts.mTileY]),
+        None => Some([0, 0]),
     }
-    false
 }
 
 /// A copy of a rally goal for `cargo`: an attack it suits on a living target cloned, else a move to the target's
 /// tile; another goal it suits cloned, else a move to its location (`position` keeps it)
-fn copy_goal<H: UcHost + UcbRust + ?Sized>(h: &mut H, goal: u64, cargo: u64, position: &mut [f32; 3]) -> u64 {
-    if goal != 0 && h.rally(goal) == Rally::Attack {
-        let attack = goal;
-        if h.goal_suits(attack, cargo) && h.attack_unit_target(attack) != 0 && {
-            let target = h.attack_unit_target(attack);
-            h.alive(target)
-        } {
-            h.clone_goal(attack)
+fn copy_goal<H: crate::units::uc_body::UnitActionHost + UcbRust + ?Sized>(
+    h: &mut H,
+    order: RallyOrder,
+    cargo: u64,
+    position: &mut [f32; 3],
+    sim_world: &mut crate::World,
+) -> Option<GoalId> {
+    let goal = order.goal;
+    if goal.is_some() && order.rally == Rally::Attack {
+        let suits = h.goal_suits(goal, cargo, sim_world);
+        // Suitability can change the target. Resolve the attack and the fallback tile together afterward.
+        #[cfg(not(test))]
+        let destination = h.map_records(|world| attack_destination(world, goal, suits), sim_world);
+        #[cfg(test)]
+        let destination = {
+            let target = h.attack_unit_target(goal);
+            if suits && target != 0 && h.alive(target) {
+                None
+            } else {
+                Some(h.tile_coords(target, sim_world))
+            }
+        };
+        if let Some(tile) = destination {
+            let [x, y] = tile.map(|v| v as f32);
+            Some(h.new_location_2d([x, y], sim_world))
         } else {
-            let target = h.attack_unit_target(attack);
-            let [x, y] = h.tile_coords(target).map(|v| v as f32);
-            h.new_location_2d([x, y])
+            h.clone_goal(goal, sim_world)
         }
-    } else if h.goal_suits(goal, cargo) {
-        h.clone_goal(goal)
+    } else if h.goal_suits(goal, cargo, sim_world) {
+        h.clone_goal(goal, sim_world)
     } else {
-        h.read_goal_location(goal, position);
-        h.new_location(*position)
+        h.read_goal_location(goal, position, sim_world);
+        Some(h.new_location(*position, sim_world))
     }
 }
 
 /// A paratrooper plane's drop at `target`: an unload where the tile is free, else a move there
-fn drop_goal<H: UcHost + UcbRust + ?Sized>(h: &mut H, cargo: u64, target: [f32; 3], last: bool) -> u64 {
-    if last && crate::units::uc_rest::tile_free(h, floor_unsigned(target[0]), floor_unsigned(target[1])) {
-        h.unload_goal(cargo, [target[0] as i32, target[1] as i32])
+fn drop_goal<H: UcHost + UcbRust + ?Sized>(
+    h: &mut H,
+    cargo: u64,
+    target: [f32; 3],
+    last: bool,
+    sim_world: &mut crate::World,
+) -> GoalId {
+    if last && crate::units::uc_rest::tile_free(h, floor_unsigned(target[0]), floor_unsigned(target[1]), sim_world) {
+        h.unload_goal(cargo, [target[0] as i32, target[1] as i32], sim_world)
     } else {
-        h.new_location(target)
+        h.new_location(target, sim_world)
+    }
+}
+
+impl Exit {
+    fn read(world: &crate::World, unit: u64) -> Self {
+        let Some((u, class)) = super::rec::unit_and_class_in(world, unit) else { return Self::default() };
+        Self {
+            id: u.complex.mExitingUnitID as u32,
+            traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
+            facing: u.complex.mFacing as u32,
+            category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
+            unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
+        }
+    }
+}
+
+pub enum ReleaseOrders {
+    Own(RallyOrder),
+    Return,
+    Rally { queue: usize, goal: Option<GoalId> },
+    Drop(GoalId),
+    Takeoff,
+}
+
+impl ReleaseOrders {
+    /// Unloading can change both the passenger and the building. Resolve
+    /// the current passenger before orienting it and choosing rally orders.
+    pub(super) fn landed(world: &mut crate::World, unit: u64, cargo: u64, yaw: f32) -> Self {
+        UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0., roll: 0. }).apply_in(world, cargo);
+        if let Some(id) = world.units().id_of_handle(cargo) {
+            super::uu_cloak::assign_planet(world, id);
+        }
+        Self::read(world, unit, cargo)
+    }
+
+    fn read(world: &crate::World, unit: u64, cargo: u64) -> Self {
+        let exit = Exit::read(world, unit);
+        if let Some(order) = RallyOrder::read(world, cargo, (1, 0)) {
+            return Self::Own(order);
+        }
+        let p =
+            super::rec::unit_and_class_in(world, cargo).map(|(u, c)| passenger_state(world, u, c)).unwrap_or_default();
+        Self::for_passenger(exit, p, |queue| {
+            super::goals::with_queue_in(world, unit, queue, |q| q.goal(0)).flatten().flatten()
+        })
+    }
+
+    fn for_passenger(exit: Exit, p: Passenger, first: impl FnOnce(usize) -> Option<GoalId>) -> Self {
+        let carrier = matches!(exit.category, CATEGORY_NAVAL_BUILDING | CATEGORY_SPACE_BUILDING) && exit.traffic != 0;
+        let queue = if carrier {
+            1
+        } else if exit.unit_type == UNIT_TYPE_NAVY_YARD {
+            2
+        } else if matches!(p.category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP) {
+            family_queue(p.family, p.paratrooper)
+        } else {
+            0
+        };
+        let mut goal = if queue == 0 { None } else { first(queue) };
+        if !p.human || goal.is_none() {
+            if p.goal.is_some() {
+                goal = p.goal;
+            }
+            if goal.is_none() {
+                return Self::Return;
+            }
+        }
+        if !p.detached && (p.human || p.goal.is_none()) {
+            Self::Rally { queue, goal }
+        } else if let Some(own) = p.goal.filter(|_| !p.human && p.unit_type == UNIT_TYPE_PARATROOPER_PLANE) {
+            Self::Drop(own)
+        } else {
+            Self::Takeoff
+        }
+    }
+}
+
+/// Goal cloning, assigning and clearing can all change the next entry.
+fn next_order<H: UcHost + UcbRust + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    slot: (usize, usize),
+    sim_world: &crate::World,
+) -> Option<RallyOrder> {
+    #[cfg(test)]
+    {
+        h.queued_order(unit, slot)
+    }
+    #[cfg(not(test))]
+    h.map_records(|world| RallyOrder::read(world, unit, slot), sim_world)
+}
+
+/// A model tag is evaluated outside the world borrow. The passenger frame
+/// and both scale factors must refer to the same manifest entry.
+struct PassengerExit {
+    cargo: u64,
+    frame: u32,
+    carrier_scale: Option<f32>,
+    flight: Option<(f32, f32)>,
+}
+
+impl PassengerExit {
+    fn read(world: &crate::World, unit: u64, id: u32) -> Option<Self> {
+        let cargo = super::cu_records::Query::Passenger(i64::from(id)).get(world, unit) as u64;
+        let (passenger, class) = super::rec::unit_and_class_in(world, cargo)?;
+        let scale = |u: &crate::world::Unit| {
+            world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)).map(|s| s.fields.mScale)
+        };
+        Some(Self {
+            cargo,
+            frame: passenger.physical_model.frame,
+            carrier_scale: scale(super::rec::unit_in(world, unit)?),
+            flight: scale(passenger).zip(class.map(|c| c.fields.mCruiseAltitude)),
+        })
     }
 }
 
 /// `ReleaseUnit(unit)`: the exiting unit placed at the exit (runway, water or tag point), given the building's
 /// rally goals or its own (else loaded back) and sent off from this home base.
-pub fn release_unit<H: UcCreateRust + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let mut position = [0.0f32; 3];
-    let mut t = GeTransformation::IDENTITY;
-    h.read_transform(unit, &mut t.m);
-    let mut queue = 0usize;
-    let exit = h.exit(unit);
+pub fn release_unit<H: UcCreateRust + BuildingActions + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
+    #[cfg(not(test))]
+    let (mut t, exit, [x, y], size, height, passenger) = h.map_records(
+        |world| {
+            let exit = Exit::read(world, unit);
+            let record = super::rec::unit_in(world, unit);
+            let t = record.map_or(GeTransformation::IDENTITY, |u| u.physical_model.location);
+            let at = record.map_or([0, 0], |u| [u.rts.mTileX, u.rts.mTileY]);
+            let size = world.unit_classes().by_handle(class).map_or(0, |c| c.fields.mTileSize);
+            let height = if exit.traffic == 3 || exit.id == u32::MAX {
+                0.
+            } else {
+                super::rec::TileSource::Unit(unit).in_world(world).map_or(0., |tile| tile.height())
+            };
+            let passenger = if exit.id == u32::MAX || matches!(exit.traffic, 1 | 3) {
+                None
+            } else {
+                PassengerExit::read(world, unit, exit.id)
+                    .map(|passenger| (passenger, crate::units::host_fwd::UnitModel::linked(world, record)))
+            };
+            (t, exit, at, size as f32, height, passenger)
+        },
+        sim_world,
+    );
+    #[cfg(test)]
+    let (mut t, exit, [x, y], size, height) = {
+        let mut t = GeTransformation::IDENTITY;
+        h.read_transform(unit, &mut t.m, sim_world);
+        let exit = h.exit(unit);
+        if exit.id == u32::MAX {
+            return;
+        }
+        (
+            t,
+            exit,
+            h.tile_coords(unit, sim_world),
+            h.class_profile(class, sim_world).tile_size as f32,
+            if exit.traffic == 3 { 0. } else { h.unit_ground_height(unit) },
+        )
+    };
     let cargo_id = exit.id;
     if cargo_id == u32::MAX {
         return;
     }
     let water = exit.traffic == 3;
-    let size = h.class_profile(class).tile_size as f32;
-    let [x, y] = h.tile_coords(unit);
-    position[0] = x as f32 + size * 0.5;
-    position[1] = y as f32 + size * 0.5;
-    position[2] = if water { 0.0 } else { h.unit_ground_height(unit) };
+    let mut position = [x as f32 + size * 0.5, y as f32 + size * 0.5, height];
     let yaw;
     if exit.traffic == 1 || water {
         yaw = FACING_YAWS[exit.facing.min(3) as usize];
@@ -252,117 +590,120 @@ pub fn release_unit<H: UcCreateRust + UcbRust + ?Sized>(h: &mut H, class: u64, u
         }
     } else {
         yaw = t.orientation().yaw;
-        let points = h.weapon_points(unit);
-        let cargo = h.find_passenger(unit, cargo_id);
-        if cargo != 0 {
-            if points.is_some() {
-                if let Some(at) = h.project_exit(unit, cargo, &mut t) {
-                    position = at;
+        #[cfg(test)]
+        h.position_passenger(unit, cargo_id, &mut t, &mut position);
+        #[cfg(not(test))]
+        if let Some((exit, model)) = passenger {
+            let mounts = model.graphics.weapons(model.handle, model.animation);
+            if let Some(tag) = mounts.chain(0, exit.frame) {
+                if let Some(scale) = exit.carrier_scale {
+                    crate::geom::graphic::scale(&mut t, scale);
                 }
+                let point = t.apply_point(tag.offset());
+                position = [point.x, point.y, point.z];
             }
-            h.scale_passenger(cargo, position[2]);
+            if let Some((scale, cruise)) = exit.flight {
+                h.edit_unit(exit.cargo, UnitEdit::ModelScale(scale * ((position[2] * 0.5) / cruise + 0.5)), sim_world);
+            }
         }
     }
     t.m[0][3] = position[0];
     t.m[1][3] = position[1];
     t.m[2][3] = position[2];
     t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-    let cargo = h.unload(unit, cargo_id, &t);
-    h.edit_unit(cargo, UnitEdit::Orientation(ee_base::math::types::GeOrientation { yaw, pitch: 0.0, roll: 0.0 }));
-    h.set_land_planet(cargo);
-    // Unloading can invoke unit callbacks. Re-read the building before choosing a rally queue.
-    let exit = h.exit(unit);
-    let category = exit.category;
-    let carrier = (category == CATEGORY_NAVAL_BUILDING || category == CATEGORY_SPACE_BUILDING) && exit.traffic != 0;
-    let mut goal = 0u64;
-    if h.queue_length(cargo, 1) != 0 {
-        let mut i = 0usize;
-        while i < h.queue_length(cargo, 1) {
-            let queued = h.queued(cargo, 1, i);
-            let copy = copy_goal(h, queued, cargo, &mut position);
-            h.queue_goal(cargo, copy);
-            i += 1;
-        }
-    } else {
-        let p = h.passenger(cargo);
-        if carrier {
-            queue = 1;
-        } else if exit.unit_type == UNIT_TYPE_NAVY_YARD {
-            queue = 2;
-        } else if matches!(p.category, CATEGORY_AIRPLANE | CATEGORY_PLANET_SPACESHIP) {
-            queue = family_queue(p.family, p.paratrooper);
-        }
-        if queue != 0 {
-            goal = h.first_queued_goal(unit, queue);
-        }
-        if !p.human || goal == 0 {
-            if p.goal != 0 {
-                goal = p.goal;
-            }
-            if goal == 0 {
-                h.return_to_base(unit, cargo);
-                h.edit_unit(unit, UnitEdit::ExitingUnit(-1));
-                return;
+    let (cargo, orders) = h.unload(unit, cargo_id, &t, yaw, sim_world);
+    match orders {
+        ReleaseOrders::Own(first) => {
+            let mut own_order = Some(first);
+            let mut i = 0;
+            while let Some(queued) = own_order {
+                let copy = copy_goal(h, queued, cargo, &mut position, sim_world);
+                h.queue_goal(cargo, copy, sim_world);
+                i += 1;
+                own_order = next_order(h, cargo, (1, i), sim_world);
             }
         }
-        if !p.detached && (p.human || p.goal == 0) {
-            h.clear_goal_queue(cargo);
+        ReleaseOrders::Return => {
+            h.return_to_base(unit, cargo, sim_world);
+            h.edit_unit(unit, UnitEdit::ExitingUnit(-1), sim_world);
+            return;
+        }
+        ReleaseOrders::Rally { queue, mut goal } => {
+            h.clear_goal_queue(cargo, sim_world);
             let mut i = 0usize;
-            while i < h.queue_length(unit, queue) {
-                let rally = h.queued(unit, queue, i);
+            while let Some(rally) = next_order(h, unit, (queue, i), sim_world) {
                 if queue == 4 {
-                    if rally != 0 {
+                    if rally.goal.is_some() {
                         let mut target = [0.0f32; 3];
-                        let last = i + 1 == h.queue_length(unit, 4);
-                        h.read_goal_location(rally, &mut target);
-                        goal = drop_goal(h, cargo, target, last);
+                        h.read_goal_location(rally.goal, &mut target, sim_world);
+                        goal = Some(drop_goal(h, cargo, target, rally.last, sim_world));
                     }
                 } else {
-                    goal = copy_goal(h, rally, cargo, &mut position);
+                    goal = copy_goal(h, rally, cargo, &mut position, sim_world);
                 }
-                h.queue_goal(cargo, goal);
+                h.queue_goal(cargo, goal, sim_world);
                 i += 1;
             }
-        } else if !p.human && p.unit_type == UNIT_TYPE_PARATROOPER_PLANE && p.goal != 0 {
+        }
+        ReleaseOrders::Takeoff => {}
+        ReleaseOrders::Drop(own) => {
             let mut target = [0.0f32; 3];
-            let own = p.goal;
-            h.read_goal_location(own, &mut target);
-            let copy = drop_goal(h, cargo, target, true);
-            h.queue_goal(cargo, copy);
+            h.read_goal_location(Some(own), &mut target, sim_world);
+            let copy = drop_goal(h, cargo, target, true, sim_world);
+            h.queue_goal(cargo, Some(copy), sim_world);
         }
     }
-    h.set_home(cargo, unit);
-    h.start_unit_action(cargo, ACTION_TAKEOFF);
-    h.unit_action_changed(cargo);
-    h.edit_unit(unit, UnitEdit::ExitingUnit(-1));
+    h.set_home(cargo, unit, sim_world);
+    h.start_unit_action(cargo, ACTION_TAKEOFF, sim_world);
+    h.unit_action_changed(cargo, sim_world);
+    h.edit_unit(unit, UnitEdit::ExitingUnit(-1), sim_world);
 }
 
 /// `BuildingUnitCreated(unit)`: a new building set up (built, its resource stock, regeneration); an airport turned
 /// to its map quarter, a navy yard's facing, a space dock's yaw.
-pub fn unit_created<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    h.clear_built(unit);
-    crate::units::uc_create::base_unit_created(h, class, unit);
-    h.edit_unit(unit, UnitEdit::ResourceFrom(class));
-    h.edit_unit(unit, UnitEdit::RegenerationTimer(1000));
-    let unit_type = h.class_profile(class).unit_type;
-    if unit_type == UNIT_TYPE_AIRPORT {
-        let mut t = GeTransformation::IDENTITY;
-        h.read_transform(unit, &mut t.m);
-        let quarter = h.airport_quarter(unit);
-        h.edit_unit(unit, UnitEdit::Facing(quarter as u32));
-        let yaw = FACING_YAWS[quarter as usize];
-        t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        h.edit_unit(unit, UnitEdit::Transform(t.m));
-    } else if unit_type == UNIT_TYPE_NAVY_YARD {
-        let facing = h.navy_yard_facing(unit);
-        h.edit_unit(unit, UnitEdit::Facing(facing as u32));
-    } else if unit_type == UNIT_TYPE_SPACE_DOCK {
-        let mut t = GeTransformation::IDENTITY;
-        h.read_transform(unit, &mut t.m);
-        let yaw = h.space_dock_yaw(unit);
-        t.set_orientation(RotationOrder::Ypr, yaw, 0.0, 0.0);
-        h.edit_unit(unit, UnitEdit::Transform(t.m));
-    }
+pub fn unit_created<H: UcHost + UcbRust + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
+    h.clear_built(unit, sim_world);
+    crate::units::uc_create::base_unit_created(h, class, unit, sim_world);
+    h.finish_building(class, unit, sim_world);
+}
+
+/// The setup edits have no callbacks between the stock, timer and orientation.
+/// The airport and dock keep the translation produced by the creation action.
+fn finish_building<S>(
+    site: &mut S,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    mut edit: impl FnMut(&mut S, u64, UnitEdit),
+    facing: impl FnOnce(&mut S) -> BuildingFacing,
+) {
+    edit(site, unit, UnitEdit::ResourceFrom(class));
+    edit(site, unit, UnitEdit::RegenerationTimer(1000));
+    let (mut t, yaw) = match facing(site) {
+        BuildingFacing::Airport(t, quarter) => {
+            edit(site, unit, UnitEdit::Facing(quarter as u32));
+            (t, FACING_YAWS[quarter as usize])
+        }
+        BuildingFacing::NavyYard(value) => {
+            edit(site, unit, UnitEdit::Facing(value as u32));
+            return;
+        }
+        BuildingFacing::Dock(t, yaw) => (t, yaw),
+        BuildingFacing::Unchanged => return,
+    };
+    t.set_orientation(RotationOrder::Ypr, yaw, 0., 0.);
+    edit(site, unit, UnitEdit::Transform(t.m));
+}
+
+enum BuildingFacing {
+    Airport(GeTransformation, i32),
+    NavyYard(i32),
+    Dock(GeTransformation, f32),
+    Unchanged,
 }
 
 /// The attack frame's fire for the attacking commands (`track`: the tracking one too)
@@ -375,224 +716,274 @@ fn is_firing_command(command: u32, track: bool) -> bool {
 
 /// `UpdateArmed(unit)`: an armed building's tick (physics, turrets, timers, animation, sound), its fire on the
 /// attack frame; disabled ones and standing foundations skipped.
-pub fn update_armed<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) {
-    let (frame, physics) = if let Some((t, physics)) = h.armed_tick(class, unit) {
-        if t.skip_armed() {
+pub fn update_armed<H: TickHost + UcbRust + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) {
+    #[cfg(not(test))]
+    let Some((frame, physics)) = h.start_tick(class, unit, TickStart::Armed, sim_world) else {
+        return;
+    };
+    #[cfg(test)]
+    let (frame, physics) = {
+        let frame = h.animation_frame(unit, sim_world);
+        if h.disabled(unit) && h.living(unit, sim_world) {
             return;
         }
-        (t.frame, physics)
-    } else {
-        let frame = h.animation_frame(unit);
-        if h.disabled(unit) && h.living(unit) {
+        if h.foundation(unit, sim_world) && h.living(unit, sim_world) && !h.moving(unit) {
             return;
         }
-        if h.foundation(unit) && h.living(unit) && !h.moving(unit) {
-            return;
-        }
-        (frame, h.class_profile(class).physics && h.tile_coords(unit)[0] != -10000)
+        (frame, h.class_profile(class, sim_world).physics && h.tile_coords(unit, sim_world)[0] != -10000)
     };
     if physics {
-        h.step_physics(class, unit);
-        h.turn_turrets(unit);
+        h.step_physics(class, unit, sim_world);
+        h.turn_turrets(unit, sim_world);
     }
-    h.advance_orbitals(unit);
-    h.advance_camouflage(class, unit);
-    h.advance_combat_timers(unit);
-    let attack = crate::units::uc_anim::animate(h, class, unit);
-    crate::units::uc_body::refresh_sound(h, class, unit);
-    let command = h.unit_command(unit);
+    h.advance_orbitals(unit, sim_world);
+    h.advance_camouflage(class, unit, sim_world);
+    h.advance_combat_timers(unit, sim_world);
+    let attack = crate::units::uc_anim::animate(h, class, unit, sim_world);
+    let command = h.finish_tick(unit.into(), Some(class), Some(CommandTick::Body), sim_world);
     if is_firing_command(command, true) {
-        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
-    } else if command == ACTION_UNIT_ROTTING {
-        h.advance_rot(unit);
+        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame, sim_world);
     }
 }
 
 /// `PriestVirtualB8(unit)`: the temple's tick (its physics, effects, timers, animation, healing, regeneration,
 /// power), its fire on the attack frame or its conversion; the conversion's effects hidden otherwise.
 /// Return true when the final operation is a conversion. No cleanup follows it.
-pub fn priest_update<H: UcHost + UcbRust + ?Sized>(h: &mut H, class: u64, unit: u64) -> bool {
-    let (frame, physics) = UnitTick::remember(h, class, unit);
+pub fn priest_update<H: BuildingActions + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    unit: u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    let (frame, physics) = UnitTick::remember(h, class, unit, sim_world);
     if physics {
-        h.step_physics(class, unit);
-        h.turn_turrets(unit);
-        h.advance_orbitals(unit);
+        h.step_physics(class, unit, sim_world);
+        h.turn_turrets(unit, sim_world);
+        h.advance_orbitals(unit, sim_world);
     }
-    h.advance_effects(class, unit);
-    h.advance_combat_timers(unit);
-    h.advance_camouflage(class, unit);
-    let attack = crate::units::uc_anim::animate(h, class, unit);
-    crate::units::uc_body::refresh_sound(h, class, unit);
-    if h.is_medic(class) {
-        h.heal_search(unit);
-        let goal = h.current_goal(unit);
-        if goal != 0 && h.goal_type(goal) == GOAL_HEAL_UNIT {
-            h.work(unit, goal);
-        }
+    h.advance_effects(class, unit, sim_world);
+    h.advance_combat_timers(unit, sim_world);
+    h.advance_camouflage(class, unit, sim_world);
+    let attack = crate::units::uc_anim::animate(h, class, unit, sim_world);
+    crate::units::uc_body::refresh_sound(h, class, unit, sim_world);
+    #[cfg(not(test))]
+    h.heal(unit, crate::units::uc_anim::Healing::Priest(class), sim_world);
+    #[cfg(test)]
+    if h.update_healing(class, unit) {
+        crate::units::uc_anim::regenerate(h, class, unit, sim_world);
     }
-    if h.regenerates(unit) {
-        crate::units::uc_anim::regenerate(h, class, unit);
-    }
-    h.regenerate_power(class, unit);
-    let command = h.unit_command(unit);
+    let command = h.finish_tick(unit.into(), None, Some(CommandTick::Priest { class }), sim_world);
     if is_firing_command(command, false) {
-        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame);
+        crate::units::uc_anim::fire_on_attack_frame(h, class, unit, attack, frame, sim_world);
     } else if command == ACTION_CONVERT_ENEMY_UNIT {
         return true;
     } else if command == ACTION_RESOURCES_ROTTING {
         return false;
-    } else if command == ACTION_UNIT_ROTTING {
-        h.advance_rot(unit);
     }
-    if h.converting(unit) {
-        h.edit_unit(unit, UnitEdit::ClearConversionStart);
+    if h.converting(unit, sim_world) {
+        h.edit_unit(unit, UnitEdit::ClearConversionStart, sim_world);
     }
-    h.end_conversion(class, unit);
+    h.end_conversion(class, unit, sim_world);
     false
 }
 
 /// `BuildingCreateUnitAt(t, ...)`: docks and navy yards on the water plane, others (not the camera object) lifted
 /// just above it.
-pub fn create_unit_at<H: UcHost + ?Sized>(
+pub fn create_unit_at<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     m: [[f32; 4]; 4],
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    let mut t = GeTransformation { m };
-    let unit_type = h.class_profile(class).unit_type;
+    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix, sim_world);
+    let t = building_transform(GeTransformation { m }, placement.profile.unit_type);
+    create_placed(h, class, t, placement, foundation, creator, sim_world)
+}
+
+fn building_transform(mut t: GeTransformation, unit_type: i64) -> GeTransformation {
     if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
         t.m[2][3] = 0.0;
     } else if unit_type != UNIT_TYPE_CAMERA_OBJECT {
         t.m[2][3] += BUILDING_LIFT;
     }
-    base_create_unit_at(h, class, t.m, player, foundation, creator)
+    t
+}
+
+pub(super) fn building_site(
+    unit_type: i64,
+    [x, y]: [i32; 2],
+    project: impl FnOnce([f32; 3]) -> Option<[f32; 3]>,
+) -> [f32; 3] {
+    let center = [x as f32 + 0.5, y as f32 + 0.5, 0.0];
+    if matches!(unit_type, UNIT_TYPE_DOCK | UNIT_TYPE_NAVY_YARD) {
+        return center;
+    }
+    let Some(mut ground) = project(center) else {
+        return [-10000., -10000., 0.];
+    };
+    ground[2] += BUILDING_LIFT;
+    ground
 }
 
 /// `BuildingCreateUnit(x, y, ...)`: a building on a tile's centre (docks and navy yards at water level, off-map
 /// tiles at the -10000 sentinel).
-pub fn create_unit<H: UcHost + ?Sized>(
+#[allow(clippy::too_many_arguments)]
+pub fn create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
     let mut t = GeTransformation::IDENTITY;
-    let unit_type = h.class_profile(class).unit_type;
-    let cx = x as i32 as f32 + 0.5;
-    let cy = y as i32 as f32 + 0.5;
-    if unit_type == UNIT_TYPE_DOCK || unit_type == UNIT_TYPE_NAVY_YARD {
-        t.m[0][3] = cx;
-        t.m[1][3] = cy;
-        t.m[2][3] = 0.0;
-    } else if h.tile_at([x as i32, y as i32]) != 0 {
-        let mut ground = [cx, cy, 0.0f32];
-        let map = h.world_map();
-        ground = h.project_ground(map, ground);
-        ground[2] += BUILDING_LIFT;
-        t.m[0][3] = ground[0];
-        t.m[1][3] = ground[1];
-        t.m[2][3] = ground[2];
-    } else {
-        t.m[0][3] = -10000.0;
-        t.m[1][3] = -10000.0;
+    let tile = [x as i32, y as i32];
+    let mut point = [0.; 3];
+    let placement = h.placement_world(class, player as usize, PlacementSite::Building(tile, &mut point), sim_world);
+    [t.m[0][3], t.m[1][3], t.m[2][3]] = point;
+    create_placed(h, class, t, placement, foundation, creator, sim_world)
+}
+
+/// Mining scans use widened bounds, unlike the wrapping footprint traversal.
+fn mine_tiles([x, y]: [i32; 2], size: i32) -> impl Iterator<Item = [i32; 2]> {
+    let (x, y, size) = (i64::from(x), i64::from(y), i64::from(size));
+    (x..x + size).flat_map(move |i| (y..y + size).map(move |j| [i as i32, j as i32]))
+}
+
+/// No callback runs until the first eligible deposit is linked. Test each
+/// deposit at its own position, not the tile that contained its handle.
+fn mine_deposit(world: &crate::World, mine: u64, origin: [i32; 2], size: i32) -> Option<u64> {
+    use super::rec::{self, MapSource};
+    let published = MapSource::Published.select(world).map_or(0, |m| m.as_handle());
+    let map = MapSource::Active(published).select(world)?;
+    for [x, y] in mine_tiles(origin, size) {
+        let Some(tile) = map.tile(x.into(), y.into()) else { continue };
+        for &other in tile.units() {
+            let Some(u) = rec::unit_in(world, other) else { continue };
+            let at = (i64::from(u.rts.mTileX), i64::from(u.rts.mTileY));
+            if super::eu_body::gather_class_in(world, (mine, other), at, (false, false)).is_some() {
+                return Some(other);
+            }
+        }
     }
-    base_create_unit_at(h, class, t.m, player, foundation, creator)
+    None
 }
 
 /// `MiningBuildingCreateUnitAt(t, ...)`: a mine (a building) tied to the first resource under its footprint it can
 /// gather.
-pub fn mining_create_unit_at<H: UcHost + UcbRust + ?Sized>(
+pub fn mining_create_unit_at<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     m: [[f32; 4]; 4],
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    let x = i64::from(floor(m[0][3]));
-    let y = i64::from(floor(m[1][3]));
-    let size = i64::from(h.class_profile(class).tile_size);
-    let mine = create_unit_at(h, class, m, player, foundation, creator);
-    let mut found = false;
-    let mut i = x;
-    while i < x + size && !found {
-        let mut j = y;
-        while j < y + size && !found {
-            let tile = h.tile_at([i as i32, j as i32]);
-            j += 1;
-            if tile == 0 {
-                continue;
-            }
-            for other in h.snapshot_units(tile) {
-                if other != 0 && h.try_mine(mine, other) {
-                    found = true;
-                    break;
-                }
-            }
+    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix, sim_world);
+    create_mine(h, class, GeTransformation { m }, placement, foundation, creator, sim_world)
+}
+
+fn create_mine<H: PlacementHost + BuildingActions + ?Sized>(
+    h: &mut H,
+    class: Option<UnitClassHandle>,
+    t: GeTransformation,
+    placement: PlacementWorld,
+    foundation: bool,
+    creator: u64,
+    sim_world: &mut crate::World,
+) -> u64 {
+    let origin = [floor(t.m[0][3]), floor(t.m[1][3])];
+    let size = placement.profile.tile_size;
+    let t = building_transform(t, placement.profile.unit_type);
+    let mine = create_placed(h, class, t, placement, foundation, creator, sim_world);
+    #[cfg(not(test))]
+    h.attach_mine(mine, origin, size, sim_world);
+    #[cfg(test)]
+    for xy in mine_tiles(origin, size) {
+        let tile = h.tile_at(xy);
+        if tile != 0 && h.snapshot_units(tile).into_iter().any(|other| other != 0 && h.try_mine(mine, other)) {
+            break;
         }
-        i += 1;
     }
     mine
 }
 
 /// `MiningBuildingCreateUnit(x, y, ...)`: a mine on a tile, at the tile's height (0 off the map).
-pub fn mining_create_unit<H: UcHost + UcbRust + ?Sized>(
+#[allow(clippy::too_many_arguments)]
+pub fn mining_create_unit<H: PlacementHost + BuildingActions + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     x: i64,
     y: i64,
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
     let mut t = GeTransformation::IDENTITY;
-    let tile = h.tile_at([x as i32, y as i32]);
+    let placement =
+        h.placement_world(class, player as usize, PlacementSite::Mine([x as i32, y as i32], &mut t.m[2][3]), sim_world);
     t.m[0][3] = x as i32 as f32;
     t.m[1][3] = y as i32 as f32;
-    t.m[2][3] = if tile != 0 { h.ground_height(tile) } else { 0.0 };
-    mining_create_unit_at(h, class, t.m, player, foundation, creator)
+    create_mine(h, class, t, placement, foundation, creator, sim_world)
 }
 
 /// `SpaceBuildingCreateUnitAt(t, ...)` / `SpaceBuildingCreateUnit(x, y, ...)`: a space building at the cruise
 /// altitude.
-pub fn space_create_unit<H: UcHost + ?Sized>(
+pub fn space_create_unit<H: PlacementHost + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     t: &mut GeTransformation,
     player: i64,
     foundation: bool,
     creator: u64,
+    sim_world: &mut crate::World,
 ) -> u64 {
-    t.m[2][3] = h.class_profile(class).cruise;
-    base_create_unit_at(h, class, t.m, player, foundation, creator)
+    let placement = h.placement_world(class, player as usize, PlacementSite::Matrix, sim_world);
+    t.m[2][3] = placement.profile.cruise;
+    create_placed(h, class, *t, placement, foundation, creator, sim_world)
 }
 
 /// `BuildingGetSurroundingTiles(unit, tiles, corners, append)`: the tiles around a building; an airport's include
 /// its runway (four times its size toward its facing).
+#[cfg(test)]
 pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
     h: &mut H,
-    class: u64,
+    class: Option<UnitClassHandle>,
     unit: u64,
     tiles: &mut Vec<[i32; 2]>,
     corners: i64,
     append: bool,
+    sim_world: &mut crate::World,
 ) {
-    let (mut top, mut left, mut bottom, mut right) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
     if !append {
         tiles.clear();
     }
-    if h.class_profile(class).unit_type != UNIT_TYPE_AIRPORT {
+    if h.class_profile(class, sim_world).unit_type != UNIT_TYPE_AIRPORT {
         h.base_surrounding((class, unit), tiles, corners, append);
         return;
     }
     let ([x, y], size) = h.runway(unit);
-    match h.quarter([x, y]) {
+    let ring = runway_ring([x, y], size, h.quarter([x, y]));
+    h.block_ring(corners as i32, ring, tiles, append);
+}
+
+/// The runway is four class tiles long. Retain the original floating
+/// point bounds and floor order for each orientation.
+fn runway_ring([x, y]: [i32; 2], size: i32, quarter: i32) -> [i32; 4] {
+    let (mut top, mut left, mut bottom, mut right) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    match quarter {
         0 => {
             left = x as f32;
             right = x.wrapping_add(size) as f32;
@@ -619,8 +1010,7 @@ pub fn surrounding_tiles<H: UcHost + UcbRust + ?Sized>(
         }
         _ => {}
     }
-    let ring = [floor(left), floor(bottom), floor(right - left), floor(bottom - top).wrapping_neg()];
-    h.block_ring(corners as i32, ring, tiles, append);
+    [floor(left), floor(bottom), floor(right - left), floor(bottom - top).wrapping_neg()]
 }
 
 /// `EEGetWallPiecePart(index, flag)`: the model part of a wall piece kind (0..8) and whether it is a corner (0, 2,
@@ -640,218 +1030,148 @@ pub fn wall_piece_part(index: i64) -> (i64, bool) {
 pub(crate) mod game {
     use super::*;
 
-    use crate::units::uc_body::game::Game;
-    use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, unit_geom::with_unit, uu_cloak};
-    use crate::units::{goals, player_kind::EeUnitsPlayerKindTag};
-    fn tile(unit: u64) -> [i32; 2] {
-        with_unit(unit, |u| {
-            let (x, y) = u.tile_xy();
-            [x as i32, y as i32]
-        })
-        .unwrap_or_default()
+    use crate::units::{cu_body, cu_world, rec, uc_rest, ucn_noted, ucp_people, uu_cloak};
+    fn tile(world: &crate::World, unit: u64) -> [i32; 2] {
+        rec::unit_in(world, unit).map(|u| [u.rts.mTileX, u.rts.mTileY]).unwrap_or_default()
     }
-    impl UcbRust for Game {
-        fn passenger_at(&self, unit: u64, index: usize) -> u64 {
-            with_unit(unit, |u| u.cargo_handle(index)).unwrap_or_default()
+    impl BuildingActions for crate::units::uc_body::game::SessionGame<'_> {
+        fn attach_mine(&mut self, mine: u64, origin: [i32; 2], size: i32, sim_world: &mut crate::World) {
+            use crate::units::{
+                cu_records::{Link, Query},
+                step::StepUnit,
+            };
+            cu_world::replace_link(
+                self.records.owner,
+                StepUnit::ComplexOf(mine),
+                |world, complex| {
+                    let next = mine_deposit(world, mine, origin, size)?;
+                    Some(cu_world::LinkChange {
+                        previous: Query::Mine.get(world, complex) as u64,
+                        next,
+                        link: Link::Mine,
+                    })
+                },
+                sim_world,
+            );
         }
-        fn passenger(&self, cargo: u64) -> Passenger {
-            rec::with_unit_and_class(cargo, |w, u, class| {
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                let hp = w.upgrade(stats).map_or(0, |stats| stats.fields.mMaxHitPoints as i64);
-                let player = u.rts.mPlayer.and_then(|id| w.player(id));
-                Passenger {
-                    id: u.rts.mUnitID as i32,
-                    healed: u.unit.mHitPoints as i64 == hp,
-                    human: player.is_some_and(|p| p.kind.mKind == EeUnitsPlayerKindTag::Human),
-                    detached: u.complex.mIsDetachedFromAI,
-                    goal: u.complex.mGoalState.map_or(0, crate::ids::GoalId::to_raw),
-                    family: class.map_or(0, |c| i64::from(c.fields.mFamily)),
-                    category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
-                    paratrooper: class.is_some_and(|c| c.fields.mIsParatrooperBomber),
-                    unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
-                }
-            })
-            .unwrap_or_default()
-        }
-        fn computer_player(&self, unit: u64) -> bool {
-            with_unit(unit, |u| u.player().is_some_and(|p| p.computer_player_handle() != 0)).unwrap_or_default()
-        }
-        fn shift_mode(&self, unit: u64, queue: usize) -> bool {
-            let owner = goals::with_queue(unit, queue, |q| q.unit).unwrap_or(0);
-            with_unit(owner, |u| u.player().is_some_and(|p| p.player().fields.mShiftMode)).unwrap_or_default()
-        }
-        fn clear_orders(&mut self, cargo: u64, refresh: bool) {
-            goals::clear_queue(cargo, 0);
-            if refresh {
-                goals::refresh_both(cargo);
-            }
-        }
-        fn queue_length(&self, unit: u64, queue: usize) -> usize {
-            goals::queue_len(unit, queue).unwrap_or_default()
-        }
-        fn queued(&self, unit: u64, queue: usize, index: usize) -> u64 {
-            goals::with_queue(unit, queue, |q| q.goal(index).unwrap_or_default()).unwrap_or_default()
-        }
-        fn rally(&self, goal: u64) -> Rally {
-            use crate::unit_ids::EEUnitGoalKind as K;
-            let k = crate::units::goal_obj::goal_kind_at(goal as usize);
-            if k == K::kGoalAttackUnit as u8 {
-                Rally::Attack
-            } else if k == K::kGoalExplore as u8 {
-                Rally::Explore
-            } else if k == K::kGoalLocation as u8 || k == K::kGoalHealUnit as u8 {
-                Rally::Location
-            } else {
-                Rally::Other
-            }
-        }
-        fn alive(&self, target: u64) -> bool {
-            rec::with_unit(target, |u| u.unit.mHitPoints > 0).unwrap_or_default()
-        }
-        fn unload_goal(&mut self, cargo: u64, at: [i32; 2]) -> u64 {
-            crate::units::uc_host_fwd::new_unload(cargo, at)
-        }
-        fn exit(&self, unit: u64) -> Exit {
-            rec::with_unit_and_class(unit, |_, u, class| Exit {
-                id: u.complex.mExitingUnitID as u32,
-                traffic: class.map_or(0, |c| c.fields.mAirTrafficType),
-                facing: u.complex.mFacing as u32,
-                category: class.map_or(0, |c| i64::from(c.fields.mCategory)),
-                unit_type: class.map_or(0, |c| i64::from(c.fields.mUnitType)),
-            })
-            .unwrap_or_default()
-        }
-        fn find_passenger(&mut self, unit: u64, id: u32) -> u64 {
-            cu_world::find_passenger(&mut cu_body::game::Game::default(), unit, i64::from(id))
-        }
-        fn project_exit(&self, unit: u64, cargo: u64, matrix: &mut GeTransformation) -> Option<[f32; 3]> {
-            let tag = *self.tags.first()?;
-            if let Some(scale) = rec::with_unit_stats(unit, |s| s.mScale) {
-                crate::geom::graphic::scale(matrix, scale);
-            }
-            let frame = crate::units::host_fwd::unit_frame(cargo);
-            let point = matrix.apply_point(crate::world::game_hooks::shared().models.tag_chain(tag, frame).offset());
-            Some([point.x, point.y, point.z])
-        }
-        fn scale_passenger(&mut self, cargo: u64, height: f32) {
-            if let Some((scale, cruise)) = rec::with_unit_and_class(cargo, |w, u, class| {
-                let stats = crate::ids::StatsHandle::opt_u64(u.unit.mStats);
-                Some((w.upgrade(stats)?.fields.mScale, class?.fields.mCruiseAltitude))
-            })
-            .flatten()
-            {
-                self.edit_unit(cargo, UnitEdit::ModelScale(scale * ((height * 0.5) / cruise + 0.5)));
-            }
-        }
-        fn unload(&mut self, unit: u64, id: u32, location: &GeTransformation) -> u64 {
-            cu_body::game::unload_cargo_by_id_matrix(unit, i64::from(id), &location.m)
-        }
-        fn return_to_base(&mut self, unit: u64, cargo: u64) {
-            crate::units::cu_cargo::load_cargo(&mut cu_body::game::Game::default(), unit, cargo, false, false);
-            if let Some(atc) = with_unit(cargo, crate::units::uc_view::air_traffic).flatten() {
-                crate::units::atc::host_remove_from_takeoff_queues(
-                    atc,
-                    std::ptr::with_exposed_provenance_mut(cargo as usize),
-                );
-            }
-        }
-        fn set_home(&mut self, cargo: u64, base: u64) {
-            cu_world::set_home_base(&mut cu_body::game::Game::default(), cargo, base)
-        }
-        fn clear_built(&mut self, unit: u64) {
-            cu_body::game::clear_built(unit);
-        }
-        fn airport_quarter(&mut self, unit: u64) -> i32 {
-            let at = tile(unit);
-            self.quarter(at)
-        }
-        fn navy_yard_facing(&mut self, unit: u64) -> i32 {
-            let [x, y] = tile(unit);
-            ucn_noted::navy_yard_facing(x, y)
-        }
-        fn space_dock_yaw(&mut self, unit: u64) -> f32 {
-            let [x, y] = tile(unit);
-            uu_cloak::space_dock_yaw(&mut uu_cloak::game::Game, x.wrapping_add(1), y.wrapping_add(1))
-        }
-        fn quarter(&mut self, at: [i32; 2]) -> i32 {
-            ucn_noted::facing_quarter(at[0], at[1])
-        }
-        fn runway(&mut self, unit: u64) -> ([i32; 2], i32) {
-            let mut first = rec::complex_handle(unit);
-            while let Some(previous) = with_unit(first, |u| u.previous_part_handle()).filter(|&p| p != 0) {
-                first = previous
-            }
-            with_unit(first, |u| {
-                let (x, y) = u.tile_xy();
-                ([x as i32, y as i32], u.class().map_or(0, |k| k.tile_size() as i32))
-            })
-            .unwrap_or_default()
-        }
-        fn base_surrounding(&mut self, objects: (u64, u64), tiles: &mut Vec<[i32; 2]>, corners: i64, append: bool) {
-            uc_rest::game::collect_surrounding(objects, corners, append, tiles);
-        }
-        fn try_mine(&mut self, mine: u64, other: u64) -> bool {
-            let Some(at) = with_unit(other, |u| u.tile_xy()) else { return false };
-            if !crate::units::eu_body::game::run_can_gather((mine, other), at, (false, false)) {
-                return false;
-            }
-            cu_world::set_mine(&mut cu_body::game::Game::default(), rec::complex_handle(mine), other);
-            true
-        }
-        fn disabled(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mIsDisabled).unwrap_or(false)
-        }
-        fn moving(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mCurrentPhysicsAction == 2).unwrap_or(false)
-        }
-        fn turn_turrets(&mut self, unit: u64) {
-            let model = crate::units::host_fwd::unit_model(unit);
-            if crate::world::game_hooks::shared().graphics.turret_count(model) != 0 {
-                crate::units::uc_anim::turn_turrets(
-                    &mut crate::units::uc_body::game::Game::default(),
-                    rec::unit_class_handle(unit),
-                    unit,
-                )
-            }
-        }
-        fn is_medic(&mut self, class: u64) -> bool {
-            rec::with_class(class, |k| k.unit_class().fields.mIsMedic).unwrap_or(false)
-        }
-        fn heal_search(&mut self, unit: u64) {
-            ucp_people::game::heal_search(unit);
-        }
-        fn work(&mut self, unit: u64, goal: u64) {
-            crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::Work, (unit, 0));
-        }
-        fn regenerates(&mut self, unit: u64) -> bool {
-            rec::with_unit_stats(unit, |s| s.mRegeneration as i32 > 0).unwrap_or(false)
-        }
-        fn regenerate_power(&mut self, class: u64, unit: u64) {
-            crate::units::cls_status_host::ee_units_st_power(class, unit);
-        }
-        fn converting(&mut self, unit: u64) -> bool {
-            with_unit(unit, |u| u.complex_fields().mConversionStartTime != 0).unwrap_or(false)
-        }
-        fn end_conversion(&mut self, class: u64, unit: u64) {
-            cu_world::release_conversion_effect(&mut cu_body::game::Game::default(), unit);
-            ucp_people::game::hide_effects(class, unit);
-        }
-
-        fn block_ring(&mut self, corners: i32, ring: [i32; 4], tiles: &mut Vec<[i32; 2]>, append: bool) {
-            crate::units::uu_ffi::block_ring(corners, ring[0], ring[1], ring[2], ring[3], tiles, append, false);
+        fn return_to_base(&mut self, unit: u64, cargo: u64, sim_world: &mut crate::World) {
+            crate::units::cu_cargo::load_cargo(
+                &mut cu_body::game::Game::for_owner(self.records.owner),
+                unit,
+                cargo,
+                false,
+                false,
+                sim_world,
+            );
+            crate::units::atc::cancel_takeoff(self.records.owner, cargo, sim_world);
         }
     }
 
-    /// Give the body the caller's tile buffer, preserving append order across nested calls.
-    pub(crate) fn collect_surrounding(objects: (u64, u64), corners: i64, append: bool, tiles: &mut Vec<[i32; 2]>) {
-        surrounding_tiles(&mut Game::default(), objects.0, objects.1, tiles, corners, append);
+    impl UcbRust for crate::units::uc_body::game::SessionGame<'_> {
+        fn unload_goal(&mut self, cargo: u64, at: [i32; 2], sim_world: &mut crate::World) -> GoalId {
+            crate::units::goal_calls::unload_in(self.records.owner, false, cargo, at, sim_world)
+        }
+        fn unload(
+            &mut self,
+            unit: u64,
+            id: u32,
+            location: &GeTransformation,
+            yaw: f32,
+            sim_world: &mut crate::World,
+        ) -> (u64, ReleaseOrders) {
+            crate::units::cu_cargo::release_from_building(self.records.owner, unit, id, &location.m, yaw, sim_world)
+        }
+        fn set_home(&mut self, cargo: u64, base: u64, sim_world: &mut crate::World) {
+            cu_world::set_home_base(&mut cu_body::game::Game::for_owner(self.records.owner), cargo, base, sim_world)
+        }
+        fn clear_built(&mut self, unit: u64, sim_world: &mut crate::World) {
+            cu_body::game::clear_built(self.records.owner, unit, sim_world);
+        }
+        fn finish_building(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
+            use crate::units::eu_more::UnitRecords;
+            self.records.records(
+                |world| {
+                    finish_building(
+                        world,
+                        class,
+                        unit,
+                        |world, unit, edit| {
+                            edit.apply_in(world, unit);
+                        },
+                        |world| {
+                            let kind = ClassProfile::in_world(world, class).unwrap_or_default().unit_type;
+                            let matrix = || {
+                                rec::unit_in(world, unit)
+                                    .map_or(GeTransformation::IDENTITY, |u| u.physical_model.location)
+                            };
+                            match kind {
+                                UNIT_TYPE_AIRPORT => {
+                                    let [x, y] = tile(world, unit);
+                                    BuildingFacing::Airport(matrix(), ucn_noted::facing_quarter_in(world, x, y))
+                                }
+                                UNIT_TYPE_NAVY_YARD => {
+                                    let [x, y] = tile(world, unit);
+                                    BuildingFacing::NavyYard(ucn_noted::navy_yard_facing_in(world, x, y))
+                                }
+                                UNIT_TYPE_SPACE_DOCK => {
+                                    let [x, y] = tile(world, unit);
+                                    BuildingFacing::Dock(
+                                        matrix(),
+                                        uu_cloak::space_dock_yaw(&mut &*world, x.wrapping_add(1), y.wrapping_add(1)),
+                                    )
+                                }
+                                _ => BuildingFacing::Unchanged,
+                            }
+                        },
+                    );
+                },
+                sim_world,
+            );
+        }
+        fn turn_turrets(&mut self, unit: u64, sim_world: &mut crate::World) {
+            self.update_turrets(unit, sim_world);
+        }
+
+        fn converting(&mut self, unit: u64, sim_world: &crate::World) -> bool {
+            rec::with_unit_in(self.records.owner, unit, |u| u.complex.mConversionStartTime != 0, sim_world)
+                .unwrap_or(false)
+        }
+        fn end_conversion(&mut self, class: Option<UnitClassHandle>, unit: u64, sim_world: &mut crate::World) {
+            cu_world::release_conversion_effect(
+                &mut cu_body::game::Game::for_owner(self.records.owner),
+                unit,
+                sim_world,
+            );
+            ucp_people::game::hide_effects(self, class, unit, sim_world);
+        }
     }
 
-    /// `EEGetWallPiecePart(index, flag)`.
-    pub fn ee_units_ucb_wall_piece_part(index: i32, flag: &mut bool) -> i32 {
-        let (part, corner) = wall_piece_part(i64::from(index));
-        *flag = corner;
-        part as i32
+    pub(crate) fn collect_surrounding(
+        world: &crate::World,
+        objects: (Option<UnitClassHandle>, u64),
+        corners: i32,
+        append: bool,
+        tiles: &mut Vec<[i32; 2]>,
+    ) {
+        let airport = world
+            .unit_classes()
+            .by_handle(objects.0)
+            .is_some_and(|c| i64::from(c.fields.mUnitType) == UNIT_TYPE_AIRPORT);
+        if !airport {
+            return uc_rest::game::base_ring(world, objects, corners, append, tiles);
+        }
+        if !append {
+            tiles.clear();
+        }
+        let ([x, y], size) = uc_rest::linked_parts(world, objects.1)
+            .next()
+            .map(|head| {
+                let size = head.unit.mUnitClass.and_then(|id| world.class(id)).map_or(0, |c| c.fields.mTileSize);
+                ([head.rts.mTileX, head.rts.mTileY], size)
+            })
+            .unwrap_or_default();
+        let ring = runway_ring([x, y], size, ucn_noted::facing_quarter_in(world, x, y));
+        crate::units::uu_ffi::block_ring_in(world, corners, ring, tiles, append, false);
     }
 }
 

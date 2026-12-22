@@ -15,7 +15,15 @@ info:
     through the relay (`GET /v1/games/{gameId}/relay`, a WebSocket upgrade); its binary frames are
     `[u8 channel][u16 peer, big-endian][payload]`, channel 0 = game stream, 1 = transfer stream, 2 = control.
 
-    Errors are RFC 9457 problem details with a stable `code` (see the Problem schema).
+    Errors are RFC 9457 problem details with a stable `code` (see the Problem schema). Besides the responses listed
+    for each operation, any request may be refused 429 (`rate_limited`, with `Retry-After`: the per-address ceiling) and
+    any request body over the server's limit 413 (`too_large`); an operation that needs the bearer token answers 401
+    (`unauthorized`) without a valid one.
+
+    A LAN host serves its one game with the same game, staging, file and event routes from a pocket lobby in its own
+    process, over plain HTTP on the LAN. It has no accounts (`GET /v1/info` has `lan`): a player joins by name
+    (`POST /v1/lan/join`), the launch carries the host's address (`direct`) instead of a relay ticket, and the routes it
+    does not serve (accounts, rooms, users, the relay) answer 404 `not_found`.
   license:
     name: Same as the repository
 servers:
@@ -37,6 +45,7 @@ tags:
   - name: files
   - name: events
   - name: relay
+  - name: lan
 
 paths:
   /v1/info:
@@ -87,7 +96,7 @@ paths:
     patch:
       tags: [accounts]
       operationId: updateMe
-      summary: Change the password or the email.
+      summary: Change the password or the email (a new email is unverified; a verification mail goes out).
       requestBody:
         required: true
         content:
@@ -100,7 +109,86 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Account" }
         "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+    delete:
+      tags: [accounts]
+      operationId: deleteMe
+      summary: Delete the account (the current password is required); every session ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeleteAccount" }
+      responses:
+        "204": { description: Deleted. }
+        "401": { $ref: "#/components/responses/Problem" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+
+  /v1/accounts/me/verification-mail:
+    post:
+      tags: [accounts]
+      operationId: sendVerificationMail
+      summary: Mail a new verification token to the account's email.
+      responses:
+        "202": { description: "Sent (at most one mail per address a minute; none when already verified)." }
+        "401": { $ref: "#/components/responses/Problem" }
+        "501": { $ref: "#/components/responses/Problem" }
+
+  /v1/email-verifications:
+    post:
+      tags: [accounts]
+      operationId: verifyEmail
+      summary: Confirm an email with the token from the verification mail (one use, 24 hours).
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/VerifyEmail" }
+      responses:
+        "204": { description: Verified. }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "501": { $ref: "#/components/responses/Problem" }
+
+  /v1/password-resets:
+    post:
+      tags: [accounts]
+      operationId: requestPasswordReset
+      summary: Mail a password reset token to the account with this email, if there is one.
+      description: Always 202, whether an account has the address or not. At most one mail per address a minute.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RequestPasswordReset" }
+      responses:
+        "202": { description: Accepted. }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "501": { $ref: "#/components/responses/Problem" }
+
+  /v1/password-resets/confirmations:
+    post:
+      tags: [accounts]
+      operationId: resetPassword
+      summary: Set a new password with the token from the reset mail (one use, 24 hours); every session ends.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResetPassword" }
+      responses:
+        "204": { description: Reset. }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
+        "501": { $ref: "#/components/responses/Problem" }
 
   /v1/session:
     post:
@@ -120,6 +208,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Session" }
         "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "426": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
     delete:
@@ -157,6 +246,7 @@ paths:
               schema: { $ref: "#/components/schemas/Room" }
         "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
 
   /v1/rooms/{roomId}/members:
     get:
@@ -172,6 +262,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UserSummary" }
+        "404": { $ref: "#/components/responses/Problem" }
     post:
       tags: [rooms]
       operationId: joinRoom
@@ -189,6 +280,7 @@ paths:
         "204": { description: Joined. }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/rooms/{roomId}/members/me:
     delete:
@@ -213,6 +305,8 @@ paths:
       responses:
         "202": { description: Sent; delivered as a chat event. }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
 
   /v1/users/{userId}/messages:
@@ -230,6 +324,7 @@ paths:
         "202": { description: Sent. }
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
 
   /v1/users:
@@ -250,6 +345,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/UserSummary" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/friends:
     get:
@@ -273,6 +369,7 @@ paths:
       responses:
         "204": { description: Added. }
         "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [users]
       operationId: removeFriend
@@ -289,6 +386,8 @@ paths:
         - { name: userId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
       responses:
         "204": { description: Ignored (no chat or invites from them). }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
     delete:
       tags: [users]
       operationId: unignoreUser
@@ -308,6 +407,9 @@ paths:
             schema: { $ref: "#/components/schemas/Report" }
       responses:
         "202": { description: Recorded. }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
 
   /v1/games:
     get:
@@ -329,6 +431,7 @@ paths:
               schema:
                 type: array
                 items: { $ref: "#/components/schemas/GameSummary" }
+        "422": { $ref: "#/components/responses/Problem" }
     post:
       tags: [games]
       operationId: hostGame
@@ -344,7 +447,6 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Staging" }
-        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}:
@@ -371,6 +473,7 @@ paths:
       responses:
         "204": { description: Dissolved. }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/players:
     post:
@@ -393,6 +496,7 @@ paths:
         "403": { $ref: "#/components/responses/Problem" }
         "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/players/me:
     delete:
@@ -402,6 +506,7 @@ paths:
         - { name: gameId, in: path, required: true, schema: { $ref: "#/components/schemas/Id" } }
       responses:
         "204": { description: Left. }
+        "404": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/players/{userId}:
     delete:
@@ -415,6 +520,8 @@ paths:
       responses:
         "204": { description: Removed. }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/settings:
     patch:
@@ -435,6 +542,8 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Staging" }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/slots/{slot}:
@@ -460,7 +569,9 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Staging" }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/ready:
     put:
@@ -475,6 +586,10 @@ paths:
             schema: { $ref: "#/components/schemas/SetReady" }
       responses:
         "204": { description: Set. }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/messages:
     post:
@@ -490,6 +605,9 @@ paths:
             schema: { $ref: "#/components/schemas/GameChatText" }
       responses:
         "202": { description: Sent. }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
         "429": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/launch:
@@ -502,6 +620,7 @@ paths:
       responses:
         "202": { description: Launching. }
         "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "409": { $ref: "#/components/responses/Problem" }
 
   /v1/games/{gameId}/relay:
@@ -525,6 +644,7 @@ paths:
           schema: { type: string, enum: [websocket], description: The WebSocket upgrade. }
       responses:
         "101": { description: Switching protocols (WebSocket). }
+        "400": { description: Not a WebSocket upgrade (the ticket stays unused). }
         "401": { $ref: "#/components/responses/Problem" }
         "410": { $ref: "#/components/responses/Problem" }
 
@@ -537,6 +657,7 @@ paths:
       responses:
         "200": { description: The server has it. }
         "404": { description: Not stored. }
+        "422": { description: Not a SHA-256. }
     put:
       tags: [files]
       operationId: uploadFile
@@ -555,8 +676,11 @@ paths:
             schema: { type: string, contentMediaType: application/octet-stream }
       responses:
         "201": { description: Stored. }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
         "413": { $ref: "#/components/responses/Problem" }
         "422": { $ref: "#/components/responses/Problem" }
+        "429": { $ref: "#/components/responses/Problem" }
     get:
       tags: [files]
       operationId: downloadFile
@@ -568,7 +692,14 @@ paths:
           content:
             application/octet-stream:
               schema: { type: string, contentMediaType: application/octet-stream }
+        "206":
+          description: The requested range.
+          content:
+            application/octet-stream:
+              schema: { type: string, contentMediaType: application/octet-stream }
         "404": { $ref: "#/components/responses/Problem" }
+        "416": { description: The range is outside the file. }
+        "422": { $ref: "#/components/responses/Problem" }
 
   /v1/events:
     get:
@@ -587,6 +718,32 @@ paths:
             text/event-stream:
               itemSchema: { $ref: "#/components/schemas/Event" }
         "401": { $ref: "#/components/responses/Problem" }
+
+  /v1/lan/join:
+    post:
+      tags: [lan]
+      operationId: lanJoin
+      security: []
+      summary: "A LAN pocket lobby only: join its game's lobby by name; the session is valid for that game only."
+      description: >-
+        Answers a session token for the bearer scheme (no refresh token). Then join the game itself
+        (`POST /v1/games/{gameId}/players`, with the same password). The session ends when the player leaves the game,
+        is kicked, or the lobby ends.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LanJoin" }
+      responses:
+        "200":
+          description: Joined.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LanSession" }
+        "403": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "409": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
 
 components:
   securitySchemes:
@@ -632,6 +789,7 @@ components:
       enum:
         - bad_credentials
         - name_taken
+        - email_taken
         - weak_password
         - terms_not_accepted
         - client_too_old
@@ -648,6 +806,9 @@ components:
         - too_large
         - rate_limited
         - invalid
+        - bad_token
+        - mail_unavailable
+        - not_in_saved_game
 
     ServerInfo:
       type: object
@@ -667,6 +828,16 @@ components:
           format: int32
           minimum: 0
           description: The terms' version; `CreateAccount.acceptTermsVersion` must name it.
+        passwordResetByEmail:
+          type: boolean
+          description: |-
+            Whether the server sends mail: email verification and password reset by email. Without mail, an admin
+            resets passwords.
+        lan:
+          $ref: "#/components/schemas/LanServer"
+          description: |-
+            Set by a LAN host's pocket lobby (no accounts: players join by name with `POST /v1/lan/join`); absent on
+            the lobby server.
 
     NewsItem:
       type: object
@@ -680,11 +851,15 @@ components:
     CreateAccount:
       type: object
       description: A new account (the terms of use must be accepted).
-      required: [name, password, acceptTermsVersion]
+      required: [name, password, email, acceptTermsVersion]
       properties:
         name: { type: string, minLength: 3, maxLength: 16, pattern: "^[A-Za-z0-9_ .-]+$" }
         password: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
-        email: { type: string, format: email, maxLength: 254, description: Optional; only for password reset. }
+        email:
+          type: string
+          format: email
+          maxLength: 254
+          description: Required and unique (without regard to case); verified by mail when the server sends mail.
         acceptTermsVersion:
           type: integer
           format: int32
@@ -693,21 +868,55 @@ components:
 
     UpdateAccount:
       type: object
-      description: A change of the password (the current one is required) or of the email (null removes it).
+      description: |-
+        A change of the password or of the email; either needs the current password. The email can change, not be
+        removed; a new one is unverified until confirmed.
       properties:
         currentPassword: { type: string, writeOnly: true }
         newPassword: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
-        email: { type: [string, "null"], format: email, maxLength: 254 }
+        email: { type: string, format: email, maxLength: 254 }
 
     Account:
       type: object
       description: The signed-in account.
-      required: [id, name, created]
+      required: [id, name, email, emailVerified, created]
       properties:
         id: { $ref: "#/components/schemas/Id" }
         name: { type: string }
-        email: { type: [string, "null"] }
+        email: { type: string }
+        emailVerified:
+          type: boolean
+          description: Whether the owner confirmed the email (always false on a server that sends no mail, unless an admin set it).
         created: { type: string, format: date-time }
+
+    DeleteAccount:
+      type: object
+      description: "`DELETE /v1/accounts/me`: the account's current password, to delete it."
+      required: [password]
+      properties:
+        password: { type: string, writeOnly: true }
+
+    VerifyEmail:
+      type: object
+      description: "`POST /v1/email-verifications`: the token from a verification mail."
+      required: [token]
+      properties:
+        token: { type: string, writeOnly: true }
+
+    RequestPasswordReset:
+      type: object
+      description: "`POST /v1/password-resets`: mail a reset token to the account with this email, if there is one."
+      required: [email]
+      properties:
+        email: { type: string, format: email, maxLength: 254 }
+
+    ResetPassword:
+      type: object
+      description: "`POST /v1/password-resets/confirmations`: the token from a reset mail and the new password."
+      required: [token, newPassword]
+      properties:
+        token: { type: string, writeOnly: true }
+        newPassword: { type: string, minLength: 8, maxLength: 128, writeOnly: true }
 
     SignIn:
       description: Sign in with a password, or refresh with a refresh token.
@@ -933,7 +1142,7 @@ components:
     SlotKind:
       type: string
       description: Who is in a staging slot.
-      enum: [open, closed, human, computer, observer]
+      enum: [open, closed, human, computer, observer, reserved]
 
     Slot:
       type: object
@@ -944,11 +1153,21 @@ components:
         kind: { $ref: "#/components/schemas/SlotKind" }
         user: { $ref: "#/components/schemas/UserSummary" }
         computerDifficulty: { type: integer, format: int32, minimum: 0 }
+        computerEngine:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            port: a computer's AI, the game's engine choice (0 the classic, 1 random, 2 + k the AI manifest's entry k;
+            none: the classic).
         team: { type: integer, format: int32, minimum: 0, description: 0 = no team. }
         color: { type: integer, format: int32, minimum: 0, description: An index into the game's player colours. }
         civilization: { type: [string, "null"], description: "The civilization's name; null: the default." }
         ready: { type: boolean }
         hasFiles: { type: boolean }
+        reservedName:
+          type: string
+          description: The saved game's player a reserved seat (or the player in it) is kept for.
 
     SlotPatch:
       type: object
@@ -956,9 +1175,20 @@ components:
       properties:
         kind: { $ref: "#/components/schemas/SlotKind" }
         computerDifficulty: { type: integer, format: int32, minimum: 0 }
+        computerEngine:
+          type: integer
+          format: int32
+          minimum: 0
+          description: |-
+            port: a computer's AI, the game's engine choice (0 the classic, 1 random, 2 + k the AI manifest's entry k;
+            none: the classic).
         team: { type: integer, format: int32, minimum: 0 }
         color: { type: integer, format: int32, minimum: 0 }
         civilization: { type: [string, "null"], description: "Null: back to the default civilization." }
+        reservedName:
+          type: string
+          maxLength: 32
+          description: "The saved game's player a reserved seat is kept for (the host's, with `kind: reserved`)."
 
     Staging:
       type: object
@@ -984,18 +1214,57 @@ components:
         ready: { type: boolean }
 
     Launch:
+      description: |-
+        The launch: this player's peer number and how it reaches the game's traffic (`LaunchRoute`).
+
+        On the wire the route's fields sit beside `gameId` and `peer`: `ticket` and `relay` for the relay (the lobby
+        server), `direct` for direct sockets (a LAN host's pocket lobby).
+      allOf:
+        - $ref: "#/components/schemas/LaunchRoute"
+        - type: object
+          required: [gameId, peer]
+          properties:
+            gameId: { $ref: "#/components/schemas/Id" }
+            peer:
+              type: integer
+              format: int32
+              minimum: 0
+              description: This player's peer number (0 = the host).
+
+    LaunchRoute:
+      description: How a launched player reaches the game's traffic.
+      oneOf:
+        - type: object
+          description: Through the lobby server's relay.
+          required: [ticket, relay]
+          properties:
+            ticket: { type: string, description: "Single use, short-lived." }
+            relay: { type: string, format: uri, description: The relay's wss:// URL. }
+        - type: object
+          description: Straight to the host's sockets (LAN and Direct Connect).
+          required: [direct]
+          properties:
+            direct: { $ref: "#/components/schemas/DirectRoute" }
+
+    DirectRoute:
       type: object
-      description: "The launch: how this player reaches the game's relay."
-      required: [gameId, ticket, relay, peer]
+      description: The host's game sockets, as a LAN player reaches them.
+      required: [host, gamePort, transferPort]
       properties:
-        gameId: { $ref: "#/components/schemas/Id" }
-        ticket: { type: string, description: "Single use, short-lived." }
-        relay: { type: string, format: uri, description: The relay's wss:// URL. }
-        peer:
+        host:
+          type: string
+          example: 192.168.1.20
+          description: The host's address (IPv4 or IPv6) as this player reaches it.
+        gamePort:
           type: integer
           format: int32
           minimum: 0
-          description: This player's peer number on the relay (0 = the host).
+          description: The game's datagram port (33334 plus the port offset).
+        transferPort:
+          type: integer
+          format: int32
+          minimum: 0
+          description: The transfer stream's port (33335 plus the port offset).
 
     RelayControl:
       description: |-
@@ -1144,3 +1413,38 @@ components:
       properties:
         type: { type: string, enum: [session_ended] }
         reason: { $ref: "#/components/schemas/SessionEndReason" }
+
+    LanServer:
+      type: object
+      description: "What a LAN pocket lobby says about itself (`ServerInfo.lan`): its game, its host, whether a password is needed."
+      required: [gameId, host, passwordProtected]
+      properties:
+        gameId: { $ref: "#/components/schemas/Id", description: The one game this lobby serves. }
+        host: { type: string, description: The host's LAN name. }
+        passwordProtected: { type: boolean, description: Whether joining needs the game's password. }
+
+    LanJoin:
+      type: object
+      description: "`POST /v1/lan/join`: a LAN name and the game's password, if it has one."
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 16
+          description: |-
+            The player's LAN name: unique in the game (compared case-insensitively), no control characters, no spaces
+            at either end.
+        password: { type: string, maxLength: 32, writeOnly: true }
+
+    LanSession:
+      type: object
+      description: |-
+        The session a LAN join opens: the bearer token for this game's lobby, and the member it stands for. It has no
+        refresh token and lasts until the player leaves the game or the lobby ends.
+      required: [accessToken, id, name, gameId]
+      properties:
+        accessToken: { type: string }
+        id: { $ref: "#/components/schemas/Id", description: The player's id in this game. }
+        name: { type: string, description: The player's LAN name. }
+        gameId: { $ref: "#/components/schemas/Id", description: "The game to join next (`POST /v1/games/{gameId}/players`)." }

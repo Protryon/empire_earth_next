@@ -2,17 +2,16 @@
 //! countdowns a class's `Update` runs every tick (`EEComplexUnit::UpdateReloadTimer`, `UpdateTargetSearchTimer`,
 //! `UpdateHealSearchTimer`, the rotting countdowns `UpdateRottingAwayTime` and `UpdateResourcesRotting`),
 //! `EEUnitClass::RegeneratePower` and `UpdateCamouflageTimer`'s arithmetic (the timers as a decision whose events the
-//! C++ applies: the mini map moves, the cloak chain's setters, the writes; the cloak fade), over the unit store's
-//! record.
+//! C++ applies: the mini map moves, the cloak chain's setters, the writes; the cloak fade).
 //!
-//! Each leaf reads the unit's record and returns what the C++ writes back through the member's holder (which reports
-//! it to the store again): no leaf writes the store itself, so the holder stays the one writer.
+//! Each leaf takes the unit's members and returns what its caller writes back.
 //!
 //! Determinism (RUST_PLAN 2.1): the C++ `long` arithmetic as wrapping `i64` (the values are game milliseconds, far
 //! from either width's limit, so 32 and 64-bit `long` agree); the heal timer's one `f32` subtraction and division in
 //! the C++ order; no random draw.
 
-use crate::units::store::EeUnitRecord;
+pub(crate) use super::cu_records::FinalRelease;
+use super::rec::UnitRef;
 
 /// `UpdateReloadTimer` / `UpdateTargetSearchTimer`: a timer above 0 counted down by the tick, not below 0; `None`
 /// when it is not above 0 (the C++ returns without a write).
@@ -40,7 +39,7 @@ pub fn rot_countdown(time: i64, tick_ms: i64) -> i64 {
     time.wrapping_sub(tick_ms).max(0)
 }
 
-/// What `RegeneratePower` reads besides the unit's record: the unit's stats (`mStats->mPowerRegeneration`,
+/// What `RegeneratePower` reads besides the unit's members: the unit's stats (`mStats->mPowerRegeneration`,
 /// `->mPower`), the world's cinematic flag, the rules' interval and the tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeUnitsPowerIn {
@@ -61,15 +60,23 @@ pub struct EeUnitsPowerOut {
     pub regen_timer: i64,
 }
 
-/// `EEUnitClass::RegeneratePower` over the unit's record (its power, its regeneration timer, whether it is built,
-/// its class's land-building flag).
-pub fn regenerate_power(r: &EeUnitRecord, inp: &EeUnitsPowerIn) -> EeUnitsPowerOut {
+/// The members `RegeneratePower` reads: the unit's power and regeneration timer, and whether it is a land building
+/// still to be built.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EeUnitsPowerUnit {
+    pub power: i64,
+    pub regen_timer: i64,
+    pub unbuilt: bool,
+}
+
+/// `EEUnitClass::RegeneratePower`.
+pub fn regenerate_power(r: &EeUnitsPowerUnit, inp: &EeUnitsPowerIn) -> EeUnitsPowerOut {
     let mut out = EeUnitsPowerOut::default();
-    if inp.regeneration <= 0 || inp.in_cinematic != 0 || (r.land_building != 0 && r.built == 0) {
+    if inp.regeneration <= 0 || inp.in_cinematic != 0 || r.unbuilt {
         return out;
     }
     out.write = 1;
-    let mut remaining = r.power_regen_timer.wrapping_sub(inp.tick_ms);
+    let mut remaining = r.regen_timer.wrapping_sub(inp.tick_ms);
     if remaining <= 0 {
         let mut value = inp.regeneration.wrapping_add(r.power);
         if value > inp.max_power {
@@ -83,107 +90,29 @@ pub fn regenerate_power(r: &EeUnitRecord, inp: &EeUnitsPowerIn) -> EeUnitsPowerO
     out
 }
 
-/// The leaves' reads of the store. A stepped unit can be out of the store (a killed unit leaves its player's list
-/// before it leaves the stepped list: USCK counted up to 4 in seed 2's game), so the C++ hands the member's value
-/// too: the record's is used when the record is that object's, and a record that differs from the member is
-/// counted (`mismatches`: USCK adds them; the holders keep the two equal).
-#[derive(Default, Debug)]
-pub struct Reads {
-    pub mismatches: u32,
-    pub unrecorded: u32,
+/// Commands name live units by registry ID. Resolve them under the same
+/// borrow as the step so an action cannot race replacement of the mapping.
+pub(crate) enum StepUnit {
+    Handle(u64),
+    /// A simple unit or building may hold a separate complex record.
+    ComplexOf(u64),
+    Live(u32),
+    /// Saved effects reference the player's hash bucket, not the live registry.
+    Saved(u32),
+    SavedComplex(u32),
+    /// After an effect, resolve only the original generation. A stale key yields no unit.
+    Retained(crate::ids::UnitId),
 }
 
-/// The record of `object` under `id`, if any.
-pub(crate) fn record_of<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    id: u32,
-    object: u64,
-) -> Option<&EeUnitRecord> {
-    store.get(id).filter(|r| r.object == object)
-}
-
-/// Both timers read the same unit before any callback can change it. Each
-/// timer contributes separately to USCK, even when no write is needed.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) struct CombatWrites {
-    pub reload: Option<i64>,
-    pub target_search: Option<i64>,
-}
-
-pub(super) fn combat_countdowns<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    reads: &mut Reads,
-    id: u32,
-    object: u64,
-    reload: i64,
-    target_search: i64,
-    tick_ms: i64,
-) -> CombatWrites {
-    let (reload, target_search) = match record_of(store, id, object) {
-        Some(r) => {
-            reads.mismatches += u32::from(r.reload_timer != reload);
-            reads.mismatches += u32::from(r.target_search_timer != target_search);
-            (r.reload_timer, r.target_search_timer)
-        }
-        None => {
-            reads.unrecorded += 2;
-            (reload, target_search)
-        }
-    };
-    CombatWrites { reload: countdown(reload, tick_ms), target_search: countdown(target_search, tick_ms) }
-}
-
-/// `UpdateHealSearchTimer` over the store (`member` the C++ member's value).
-pub fn step_heal<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    reads: &mut Reads,
-    id: u32,
-    object: u64,
-    member: f32,
-    tick_time: f32,
-) -> Option<f32> {
-    let timer = match record_of(store, id, object) {
-        Some(r) => {
-            reads.mismatches += u32::from(r.heal_search_timer != member.to_bits());
-            f32::from_bits(r.heal_search_timer)
-        }
-        None => {
-            reads.unrecorded += 1;
-            member
-        }
-    };
-    heal_countdown(timer, tick_time)
-}
-
-/// `RegeneratePower` over the store: `member` holds the C++ members' power, timer, built and land-building flags
-/// (the record used instead when there is one).
-pub fn step_power<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    reads: &mut Reads,
-    id: u32,
-    object: u64,
-    member: &EeUnitRecord,
-    inp: &EeUnitsPowerIn,
-) -> EeUnitsPowerOut {
-    match record_of(store, id, object) {
-        Some(r) => {
-            let same = r.power == member.power
-                && r.power_regen_timer == member.power_regen_timer
-                && r.built == member.built
-                && r.land_building == member.land_building;
-            reads.mismatches += u32::from(!same);
-            regenerate_power(r, inp)
-        }
-        None => {
-            reads.unrecorded += 1;
-            regenerate_power(member, inp)
-        }
+impl From<u64> for StepUnit {
+    fn from(handle: u64) -> Self {
+        Self::Handle(handle)
     }
 }
 
-/// Unit identity, diagnostics and the mutable store belong to one transaction.
+/// Unit identity and the world it is in belong to one transaction.
 /// A step must finish before any gameplay callbacks can run.
-pub(super) struct UnitStep<'w> {
+pub(crate) struct UnitStep<'w> {
     pub world: &'w mut crate::World,
     pub handle: u64,
     pub key: Option<crate::ids::UnitId>,
@@ -192,17 +121,53 @@ pub(super) struct UnitStep<'w> {
 }
 
 impl<'w> UnitStep<'w> {
-    pub(super) fn new(world: &'w mut crate::World, handle: u64, capture: bool) -> Self {
-        let key = world.units().id_of_handle(handle);
-        let id = key.and_then(|id| world.units().get(id)).map_or(0, |u| u.rts.mUnitID);
+    pub(super) fn new(world: &'w mut crate::World, unit: impl Into<UnitRef>, capture: bool) -> Self {
+        let unit = unit.into();
+        let row = unit.id_in(world.units()).and_then(|id| Some((id, world.units().get(id)?)));
+        let id = row.map_or(0, |(_, u)| u.rts.mUnitID);
+        let key = row.map(|(key, _)| key);
+        Self { world, handle: unit.handle, key, id, capture }
+    }
+
+    /// The step of a unit named by its handle, or resolved earlier in its update. A resolved unit that has gone
+    /// since keeps its handle and has no key.
+    pub(crate) fn for_tick(world: &'w mut crate::World, unit: impl Into<UnitRef>) -> Self {
+        let capture = world.shared.recording.active();
+        Self::new(world, unit, capture)
+    }
+
+    /// This step's unit for a later phase, or for a query under the same borrow.
+    pub(crate) fn unit(&self) -> UnitRef {
+        UnitRef { handle: self.handle, id: self.key }
+    }
+
+    pub(crate) fn retained(world: &'w mut crate::World, key: crate::ids::UnitId) -> Self {
+        let capture = world.shared.recording.active();
+        let row = world.units().get(key);
+        let (handle, id) = row.map_or((0, 0), |u| (u.as_handle(), u.rts.mUnitID));
+        let key = row.map(|_| key);
         Self { world, handle, key, id, capture }
     }
 
+    /// Resolve a live, saved or retained identity in the caller's current edit.
+    pub(crate) fn resolve(world: &'w mut crate::World, unit: impl Into<StepUnit>) -> Self {
+        let handle = match unit.into() {
+            StepUnit::Retained(key) => return Self::retained(world, key),
+            StepUnit::Handle(handle) => handle,
+            StepUnit::ComplexOf(handle) => super::rec::complex_handle_in(world, handle),
+            StepUnit::Saved(id) => super::uu_cases::saved_order_unit(world, id),
+            StepUnit::SavedComplex(id) => {
+                use super::unit_queries::{SavedComplex, UnitAddress};
+                SavedComplex(id).handle(world)
+            }
+            StepUnit::Live(id) => super::ffi::UnitLookup::Live.resolve_in(world, id) as u64,
+        };
+        Self::for_tick(world, handle)
+    }
+
+    #[cfg(test)]
     pub(super) fn live<R>(handle: u64, apply: impl FnOnce(UnitStep<'_>) -> R) -> R {
-        crate::world::game_hooks::with_world_mut(|world| {
-            let capture = world.recording.active();
-            apply(UnitStep::new(world, handle, capture))
-        })
+        crate::world::game_hooks::with_world_mut(|world| apply(UnitStep::for_tick(world, handle)))
     }
 }
 
@@ -222,51 +187,6 @@ pub fn resources_rot(time: i64, amount: i64, tick_ms: i64) -> (i64, Option<i64>)
         t %= 4000;
     }
     (t, a)
-}
-
-/// `UpdateRottingAwayTime` over the store (`member`: the C++ member's time): the new time.
-pub fn step_rotting<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    reads: &mut Reads,
-    id: u32,
-    object: u64,
-    member: i64,
-    tick_ms: i64,
-) -> i64 {
-    let time = match record_of(store, id, object) {
-        Some(r) => {
-            reads.mismatches += u32::from(r.rotting_away_time != member);
-            r.rotting_away_time
-        }
-        None => {
-            reads.unrecorded += 1;
-            member
-        }
-    };
-    rot_countdown(time, tick_ms)
-}
-
-/// `UpdateResourcesRotting` over the store (`member_*`: the C++ members' time and resource amount).
-pub fn step_resources_rotting<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    reads: &mut Reads,
-    id: u32,
-    object: u64,
-    member_time: i64,
-    member_amount: i64,
-    tick_ms: i64,
-) -> (i64, Option<i64>) {
-    let (time, amount) = match record_of(store, id, object) {
-        Some(r) => {
-            reads.mismatches += u32::from(r.rotting_away_time != member_time || r.resource_amount != member_amount);
-            (r.rotting_away_time, r.resource_amount)
-        }
-        None => {
-            reads.unrecorded += 1;
-            (member_time, member_amount)
-        }
-    };
-    resources_rot(time, amount, tick_ms)
 }
 
 /// Changes applied in sequence. The minimap visibility check happens when
@@ -395,32 +315,6 @@ pub fn cloak_fade(opacity: f32, cloaked: bool, tick_time: f32, pulse: bool, game
     o
 }
 
-/// `UpdateCamouflageTimer`'s timers over the store (`member_timer`: the C++ member's camouflage timer; the second
-/// timer is not in the store).
-#[allow(clippy::too_many_arguments)]
-pub fn step_camouflage<S: crate::units::store::StoreLookup + ?Sized>(
-    store: &mut S,
-    reads: &mut Reads,
-    id: u32,
-    object: u64,
-    member_timer: u32,
-    second: u32,
-    no_vital: bool,
-    tick_ms: i64,
-) -> Vec<CamouflageEvent> {
-    let timer = match record_of(store, id, object) {
-        Some(r) => {
-            reads.mismatches += u32::from(r.camouflage_timer != i64::from(member_timer));
-            r.camouflage_timer as u32
-        }
-        None => {
-            reads.unrecorded += 1;
-            member_timer
-        }
-    };
-    camouflage(timer, second, no_vital, tick_ms)
-}
-
 #[cfg(test)]
 mod round11_tests {
     use super::*;
@@ -432,26 +326,6 @@ mod round11_tests {
         assert_eq!(resources_rot(3900, 50, 125), (25, Some(49)));
         assert_eq!(resources_rot(8000, 50, 125), (125, Some(48)));
         assert_eq!(resources_rot(3900, 0, 125), (25, Some(0)));
-    }
-
-    #[test]
-    fn the_rotting_leaves_read_the_record() {
-        let mut world = crate::World::new();
-        let (mut s, _) = world.unit_store_parts();
-        s.insert(EeUnitRecord {
-            id: 3,
-            object: 0x30,
-            rotting_away_time: 1000,
-            resource_amount: 7,
-            ..Default::default()
-        });
-        let mut reads = Reads::default();
-        assert_eq!(step_rotting(&mut s, &mut reads, 3, 0x30, 1000, 125), 875);
-        assert_eq!(step_rotting(&mut s, &mut reads, 3, 0x30, 50, 125), 875);
-        assert_eq!(reads.mismatches, 1);
-        assert_eq!(step_rotting(&mut s, &mut reads, 4, 0x40, 50, 125), 0);
-        assert_eq!(reads.unrecorded, 1);
-        assert_eq!(step_resources_rotting(&mut s, &mut reads, 3, 0x30, 1000, 7, 3125), (125, Some(6)));
     }
 
     fn codes(v: &[CamouflageEvent]) -> Vec<(u32, u32)> {
@@ -510,97 +384,11 @@ mod round11_tests {
             (499.0f32 * 0.000_333_333_33f32 + 0.2).to_bits()
         );
     }
-
-    #[test]
-    fn the_camouflage_leaf_reads_the_record() {
-        let mut world = crate::World::new();
-        let (mut s, _) = world.unit_store_parts();
-        s.insert(EeUnitRecord { id: 5, object: 0x50, camouflage_timer: 1000, ..Default::default() });
-        let mut reads = Reads::default();
-        assert_eq!(codes(&step_camouflage(&mut s, &mut reads, 5, 0x50, 1000, 0, false, 125)), vec![(9, 875), (7, 0)]);
-        assert_eq!((reads.mismatches, reads.unrecorded), (0, 0));
-        let mut world = crate::World::new();
-        let events = world.with_unit_store_ctx(|s, d| step_camouflage(s, &mut d.reads, 9, 0x90, 1000, 0, true, 125));
-        assert_eq!(world.unit_diagnostics.reads.unrecorded, 1);
-        assert_eq!(events.len(), 5);
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_store_leaves_read_the_record_and_count_differences() {
-        let mut world = crate::World::new();
-        let (mut s, _) = world.unit_store_parts();
-        s.insert(EeUnitRecord {
-            id: 7,
-            object: 0x70,
-            reload_timer: 500,
-            target_search_timer: 0,
-            heal_search_timer: 1.0f32.to_bits(),
-            power: 10,
-            power_regen_timer: 100,
-            built: 1,
-            ..Default::default()
-        });
-        let mut reads = Reads::default();
-        let writes = CombatWrites { reload: Some(375), target_search: None };
-        assert_eq!(combat_countdowns(&mut s, &mut reads, 7, 0x70, 500, 0, 125), writes);
-        assert_eq!((reads.mismatches, reads.unrecorded), (0, 0));
-        assert_eq!(combat_countdowns(&mut s, &mut reads, 7, 0x70, 900, 0, 125), writes);
-        assert_eq!(reads.mismatches, 1);
-        // A recycled ID or a missing record falls back to both live members.
-        assert_eq!(
-            combat_countdowns(&mut s, &mut reads, 7, 0x99, 900, 100, 125),
-            CombatWrites { reload: Some(775), target_search: Some(0) }
-        );
-        assert_eq!(
-            combat_countdowns(&mut s, &mut reads, 8, 0x80, 50, 0, 125),
-            CombatWrites { reload: Some(0), target_search: None }
-        );
-        assert_eq!(reads.unrecorded, 4);
-        assert_eq!(step_heal(&mut s, &mut reads, 7, 0x70, 1.0, 125.0), Some(1.0 - 125.0 / 1000.0));
-        let inp = EeUnitsPowerIn { regeneration: 5, max_power: 100, in_cinematic: 0, interval: 5000, tick_ms: 125 };
-        let member = EeUnitRecord { power: 10, power_regen_timer: 100, built: 1, ..Default::default() };
-        let o = step_power(&mut s, &mut reads, 7, 0x70, &member, &inp);
-        assert_eq!((o.write, o.set_power, o.power, o.regen_timer), (1, 1, 15, 5000));
-        assert_eq!(reads.mismatches, 1);
-    }
-
-    #[test]
-    fn combat_timers_share_one_record_refresh() {
-        struct Probe {
-            record: EeUnitRecord,
-            reads: usize,
-        }
-        impl crate::units::store::StoreLookup for Probe {
-            fn get(&mut self, id: u32) -> Option<&EeUnitRecord> {
-                self.reads += 1;
-                (self.record.id == id).then_some(&self.record)
-            }
-            fn by_object(&mut self, _: u64) -> Option<&EeUnitRecord> {
-                unreachable!()
-            }
-        }
-        let mut probe = Probe {
-            record: EeUnitRecord {
-                id: 7,
-                object: 0x70,
-                reload_timer: 0,
-                target_search_timer: 350,
-                ..Default::default()
-            },
-            reads: 0,
-        };
-        let mut reads = Reads::default();
-        assert_eq!(
-            combat_countdowns(&mut probe, &mut reads, 7, 0x70, 125, 0, 100),
-            CombatWrites { reload: None, target_search: Some(250) }
-        );
-        assert_eq!((probe.reads, reads.mismatches, reads.unrecorded), (1, 2, 0));
-    }
 
     #[test]
     fn countdowns_stop_at_zero_and_skip_idle_timers() {
@@ -628,8 +416,8 @@ mod tests {
         assert_eq!(heal_countdown(0.7, 124.99).unwrap().to_bits(), want.to_bits());
     }
 
-    fn unit(power: i64, timer: i64) -> EeUnitRecord {
-        EeUnitRecord { power, power_regen_timer: timer, built: 1, ..Default::default() }
+    fn unit(power: i64, regen_timer: i64) -> EeUnitsPowerUnit {
+        EeUnitsPowerUnit { power, regen_timer, unbuilt: false }
     }
 
     #[test]
@@ -650,10 +438,145 @@ mod tests {
         let none = EeUnitsPowerOut::default();
         assert_eq!(regenerate_power(&unit(40, 1000), &EeUnitsPowerIn { regeneration: 0, ..inp }), none);
         assert_eq!(regenerate_power(&unit(40, 1000), &EeUnitsPowerIn { in_cinematic: 1, ..inp }), none);
-        let site = EeUnitRecord { land_building: 1, built: 0, ..unit(40, 1000) };
+        let site = EeUnitsPowerUnit { unbuilt: true, ..unit(40, 1000) };
         assert_eq!(regenerate_power(&site, &inp), none);
-        // a built land building regenerates
-        let built = EeUnitRecord { land_building: 1, ..unit(40, 1000) };
-        assert_eq!(regenerate_power(&built, &inp).write, 1);
+    }
+
+    #[test]
+    fn a_saved_walker_requires_standalone_admission_and_the_current_player_bucket() {
+        use crate::ids::{PlayerId, SavedUnitId};
+        let mut world = crate::World::new();
+        let player = PlayerId::new(1).unwrap();
+        let saved = SavedUnitId::from_parts(player, 17).raw();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = saved;
+        unit.rts.mPlayer = Some(player);
+        let (key, handle) = world.units_mut().insert(unit, false);
+        let mut seat = Box::new(crate::world::Player::new());
+        let slot = saved as usize & 127;
+        seat.buckets[slot].first = handle as usize;
+        seat.buckets[slot].count = 1;
+        world.set_player(player, seat);
+        let walker = || StepUnit::Saved(saved);
+        {
+            let step = UnitStep::resolve(&mut world, walker());
+
+            assert!(step.key.is_none());
+            step.world.set_standalone_rate(16, 1.);
+        }
+        {
+            let step = UnitStep::resolve(&mut world, walker());
+
+            assert!(step.key.is_none());
+            step.world.install_map(Box::new(crate::world::Map::new(1.)));
+        }
+        {
+            let step = UnitStep::resolve(&mut world, walker());
+
+            assert_eq!(step.key, Some(key));
+            step.world.player_mut(player).unwrap().buckets[slot].count = 0;
+        }
+        assert!(UnitStep::resolve(&mut world, walker()).key.is_none());
+    }
+
+    #[test]
+    fn saved_effect_cannot_retain_a_live_id_outside_the_player_bucket() {
+        let mut world = crate::World::new();
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(false)), false);
+        world.unit_ids.register(10, handle as usize);
+        let holders = world.units().holders(key);
+        {
+            let mut step = UnitStep::resolve(&mut world, StepUnit::Saved(10));
+
+            assert_eq!(step.handle, 0);
+            assert_eq!(step.retain(), None);
+            assert_eq!(step.world.units().holders(key), holders);
+        }
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::SavedComplex(10)).handle, 0);
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::Live(10)).key, Some(key));
+    }
+
+    #[test]
+    fn a_mine_step_follows_the_complex_link_and_rejects_a_retired_target() {
+        let mut world = crate::World::new();
+        let (key, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        let mut site = Box::new(crate::world::Unit::new(false));
+        site.unit.mComplexUnit = Some(key);
+        let (_, mine) = world.units_mut().insert(site, false);
+        {
+            let step = UnitStep::resolve(&mut world, StepUnit::ComplexOf(mine));
+
+            assert_eq!((step.key, step.handle), (Some(key), handle));
+            step.world.units_mut().remove(key).unwrap();
+        }
+        assert_eq!(UnitStep::resolve(&mut world, StepUnit::ComplexOf(mine)).handle, 0);
+    }
+
+    #[test]
+    fn a_retained_generation_never_rebinds_to_a_reused_slot() {
+        let mut world = crate::World::new();
+        let mut unit = Box::new(crate::world::Unit::new(true));
+        unit.rts.mUnitID = 71;
+        let key = world.units_mut().insert(unit, false).0;
+        {
+            let step = UnitStep::resolve(&mut world, StepUnit::Retained(key));
+
+            assert_eq!((step.key, step.id), (Some(key), 71));
+            step.world.units_mut().remove(key).unwrap();
+            step.world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
+        }
+        {
+            let step = UnitStep::resolve(&mut world, StepUnit::Retained(key));
+
+            assert_eq!((step.key, step.handle, step.id), (None, 0, 0));
+        }
+    }
+
+    #[test]
+    fn borrowed_unit_step_isolates_two_worlds_with_identical_unit_slots() {
+        let make_world = |unit_id: u32, initial_power: i32| {
+            let mut world = crate::World::new();
+            let mut u = Box::new(crate::world::Unit::new(true));
+            u.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
+            u.rts.mUnitID = unit_id;
+            u.complex.mPower = initial_power;
+            let (uid, handle) = world.units_mut().insert(u, true);
+            (world, uid, handle)
+        };
+
+        let global_units_before = crate::world::game_hooks::with_world(|w| w.units().len());
+        let (mut world_a, uid_a, handle_a) = make_world(0x1001, 10);
+        let (mut world_b, uid_b, handle_b) = make_world(0x2002, 20);
+        assert_eq!(uid_a, uid_b);
+
+        let seen_a = {
+            let step = UnitStep::resolve(&mut world_a, handle_a);
+
+            assert_eq!(step.key, Some(uid_a));
+            assert_eq!(step.id, 0x1001);
+            step.world.units_mut().get_mut(uid_a).unwrap().complex.mPower = 111;
+            step.id
+        };
+        let seen_b = {
+            let step = UnitStep::resolve(&mut world_b, handle_b);
+
+            assert_eq!(step.key, Some(uid_b));
+            assert_eq!(step.id, 0x2002);
+            step.world.units_mut().get_mut(uid_b).unwrap().complex.mPower = 222;
+            step.id
+        };
+        assert_eq!((seen_a, seen_b), (0x1001, 0x2002));
+
+        let power_a = world_a.units().get(uid_a).unwrap().complex.mPower;
+        let power_b = world_b.units().get(uid_b).unwrap().complex.mPower;
+        assert_eq!(power_a, 111);
+        assert_eq!(power_b, 222);
+
+        let global_units_after = crate::world::game_hooks::with_world(|w| {
+            assert!(w.units().get_by_handle(handle_a).is_none());
+            assert!(w.units().get_by_handle(handle_b).is_none());
+            w.units().len()
+        });
+        assert_eq!(global_units_before, global_units_after);
     }
 }

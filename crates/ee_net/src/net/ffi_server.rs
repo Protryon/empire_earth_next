@@ -1,15 +1,19 @@
-//! Safe handle-table API of `NESynchronousServer` whole in Rust (`server.rs`).
+//! The lock-step server's handle and the game's services (`server.rs`, `NESynchronousServer` whole in Rust).
 
-use ee_base::lle_enums::ESError;
+use std::num::NonZeroUsize;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Weak};
 
-use crate::net::ffi::{EeNetMmHostFn, EeNetMmOp, EeNetQHostFn, MessageIo, QFfiHost};
-use crate::net::ffi_comms::{comms_of, EeNetComms};
+use ee_base::fs::{self, FileHandle};
+
+use crate::net::ffi::{MessageIo, QueueAdapter, QueueServices};
+use crate::net::ffi_comms::CommsId;
 use crate::net::ffi_protocol::*;
+use crate::net::handles::{NetError, Table};
+use crate::net::msgmgr::BLOCK;
 use crate::net::native;
 use crate::net::qhost::*;
-use crate::net::server::{Server, ServerArgs, ServerHost};
+use crate::net::server::{ManagerHost, Server, ServerArgs, ServerHost};
 
 /// The messages' flags the server reads
 #[repr(u32)]
@@ -19,80 +23,7 @@ pub enum EeNetSvMsgFlag {
     IsAvailableToSend = 1,
 }
 
-/// The server's calls out; a, b, c, d as each op says, the answer as isize.
-#[repr(u32)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeNetSvOp {
-    /// events, their count, a timeout -> TSEvent::WaitAny (the index, kTSWaitTimeout, kTSWaitFailed)
-    WaitAny = 0,
-    /// a thread: SetPriority(PLAT_PRIORITY_TIME_CRITICAL)
-    ThreadPriority = 1,
-    /// ms: PlatSleep
-    Sleep = 2,
-    /// -> gPlatSimMode
-    SimMode = 3,
-    /// -> NEProtocol::GetCount()
-    ProtocolCount = 6,
-    /// an NEProtocol** -> NEProtocol::GetProtocol(0, out)
-    ProtocolGet = 7,
-    /// protocol, the three events (input, xfer input, xfer accept), an NEServer**, allow -> Publish's result
-    Publish = 8,
-    /// protocol, server, allow: AllowNewConnections
-    AllowNewConnections = 9,
-    /// protocol, server: AcceptForXfer
-    AcceptForXfer = 10,
-    /// protocol, start -> SearchForGame
-    SearchForGame = 11,
-    /// server, slot, data, size -> SendTo
-    ServerSendTo = 12,
-    /// server, a 0x200-byte buffer, a uint32_t* size, a uint32_t* index -> ReceiveFrom
-    ServerReceiveFrom = 13,
-    /// server: Close()
-    ServerClose = 14,
-    /// a message -> GetType()
-    MsgType = 15,
-    /// a message, a slot: SetOriginatingSlot
-    MsgSetOriginatingSlot = 16,
-    /// a message -> GetCanSendWhilePaused()
-    MsgCanSendWhilePaused = 17,
-    /// an engine message, a member (NEMRecord's numbering) -> its value (the players' inputs: their count)
-    MsgGet = 18,
-    /// a tick, an input -> AddPlayerInput
-    MsgAddInput = 21,
-    /// a message, an id: SetSendToAllAndWaitMessageID
-    MsgSetS2awId = 22,
-    /// slot, booted, exiting: BootPlayer
-    BootPlayer = 25,
-    /// -> ServerSlot28()
-    ServerSlot28 = 26,
-    /// -> IsMigrating()
-    IsMigrating = 27,
-    /// BeforeRemovingPlayers()
-    BeforeRemovingPlayers = 28,
-    /// HandleReconnectWaitTimedOut()
-    HandleReconnectWaitTimedOut = 29,
-    /// a player -> GetPlayerSendToSlot
-    PlayerSendToSlot = 30,
-    /// a message -> FilterPlayerInput
-    FilterPlayerInput = 31,
-    /// a message: PrepareLocalInput
-    PrepareLocalInput = 32,
-    /// a player -> IsPlayerPresent
-    IsPlayerPresent = 33,
-    /// a message: ProcessSystemMessage
-    ProcessSystemMessage = 35,
-    /// a message -> GetOriginatingSlot()
-    MsgSlot = 37,
-    /// a message, a slot: SetForSpecificSlot
-    MsgSetForSpecificSlot = 38,
-    /// a message -> GetIsAvailableToSend()
-    MsgIsAvailableToSend = 39,
-    /// TEST ONLY: the server's physics tick -> the fixture's `commhold` tick the communications ticks stop at (0:
-    /// none; always 0 in a production game)
-    TestPhysicsTickHold = 40,
-}
-
-/// The fields the accessors read (`ee_net_sv_get`)
+/// The fields the accessors read (`sv_get`)
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetSvGet {
@@ -118,7 +49,7 @@ pub enum EeNetSvGet {
     TempOutOfSynchPTs = 19,
 }
 
-/// The fields the accessors write (`ee_net_sv_set`)
+/// The fields the accessors write (`sv_set`)
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetSvSet {
@@ -131,7 +62,7 @@ pub enum EeNetSvSet {
     Ping = 6,
 }
 
-/// The events the inline members set (`ee_net_sv_set_event`)
+/// The events the inline members set (`sv_set_event`)
 #[repr(u32)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EeNetSvEvent {
@@ -141,11 +72,66 @@ pub enum EeNetSvEvent {
     ForceNextCt = 3,
 }
 
-/// Server callbacks. The slot list belongs to the tuner for the duration of the call.
-#[derive(Clone, Copy)]
-pub struct ServerCallbacks {
-    pub call: fn(ctx: usize, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize,
-    pub report_laggers: fn(ctx: usize, slots: &[u8], warning: bool),
+/// What the game serves the lock-step server and its message manager: its messages' members, flags and responses,
+/// the transfer files, and the game's `EEServer` members. The protocol, the clock, the events and the threads are
+/// the engine's own; the messages' reference counts are the queues' ([`QueueServices`]).
+pub trait ServerServices: Send + Sync {
+    /// `GetType()`
+    fn msg_type(&self, m: Msg) -> u8;
+    /// `SetOriginatingSlot(slot)` (`originating`) or `SetForSpecificSlot(slot)`
+    fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8);
+    /// One of the message's virtual flags
+    fn msg_flag(&self, m: Msg, flag: EeNetSvMsgFlag) -> bool;
+    /// `GetOriginatingSlot()`
+    fn msg_slot(&self, m: Msg) -> u8;
+    /// An engine message's member `i` (`NEMRecord`'s numbering): its value, the players' inputs' count for the inputs
+    fn msg_get(&self, m: Msg, i: u32) -> u32;
+    /// `NEMCommunicationsTick::AddPlayerInput(input)`
+    fn msg_add_input(&self, tick: Msg, input: Msg) -> i32;
+    /// `SetSendToAllAndWaitMessageID(id)`
+    fn msg_set_s2aw_id(&self, m: Msg, id: u32);
+    /// `sent->IsResponse(resp)`
+    fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool;
+    /// The response of a kind (tick, pause, unpause) to the server's message, from the server's slot (one reference)
+    fn new_response(&self, kind: u8, sent: Msg) -> Msg;
+    /// A copy of the transfer's `FSFileSpec` (the names, closed, read)
+    fn file_clone(&self, spec: FileHandle) -> FileHandle;
+    /// The copy deleted
+    fn file_free(&self, f: FileHandle);
+    fn file_is_open(&self, f: FileHandle) -> bool;
+    /// `Open(kFileAccessRead) == kErrorOK`
+    fn file_open(&self, f: FileHandle) -> bool;
+    fn file_close(&self, f: FileHandle);
+    fn file_length(&self, f: FileHandle) -> u32;
+
+    // the game's EEServer
+    /// `BootPlayer(slot, booted, exiting)`
+    fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool);
+    /// `ServerSlot28()`
+    fn server_slot28(&self) -> bool;
+    /// TEST ONLY: the fixture's `commhold` tick the communications ticks stop at, the server standing at `pt`
+    /// (`None` in a production game)
+    fn test_physics_tick_hold(&self, pt: u32) -> Option<u32>;
+    /// `IsMigrating()`
+    fn is_migrating(&self) -> bool;
+    /// `BeforeRemovingPlayers()`
+    fn before_removing_players(&self);
+    /// `HandleReconnectWaitTimedOut()`
+    fn handle_reconnect_wait_timed_out(&self);
+    /// `GetPlayerSendToSlot(player)`
+    fn player_send_to_slot(&self, player: u8) -> u8;
+    /// `FilterPlayerInput(m)`
+    fn filter_player_input(&self, m: Msg) -> bool;
+    /// `PrepareLocalInput(m)`
+    fn prepare_local_input(&self, m: Msg);
+    /// `IsPlayerPresent(player)`
+    fn is_player_present(&self, player: u8) -> bool;
+    /// The lagging slots (the list is the tuner's for the call), a warning or the boot
+    fn report_laggers(&self, slots: &[u8], warning: bool);
+    /// `ProcessSystemMessage(m)`
+    fn process_system_message(&self, m: Msg);
+    /// `HandleXferStatus(slot, percent, id, status)`
+    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8);
 }
 
 /// The constructor's arguments (NESynchronousServer's).
@@ -162,7 +148,6 @@ pub struct EeNetSvArgs {
     pub current_communications_tick: u32,
     pub current_physics_tick: u32,
     pub allow_new_connections: bool,
-    pub tcp: bool,
     pub name: Vec<u8>,
     pub announce: bool,
     pub network_adapter: u32,
@@ -173,9 +158,11 @@ const SERVICE: &[u8] = b"EEService";
 /// `kMessageXferMessage` (NEMessage.h)
 const MSG_XFER_MESSAGE: u8 = 0x10;
 
-/// The server's own protocol state (with `tcp`): the constructor's publish arguments, the protocol and published
-/// server it got.
-struct SvTcp {
+/// The game's server: the game's [`ServerServices`], the engine's protocol (the constructor's publish arguments, the
+/// protocol and the published server it got), clock, events and threads.
+pub struct SvFfiHost {
+    services: Box<dyn ServerServices>,
+    q: QueueAdapter,
     name: Vec<u8>,
     announce: bool,
     adapter: u32,
@@ -183,43 +170,16 @@ struct SvTcp {
     server: AtomicUsize,
 }
 
-impl SvTcp {
+impl SvFfiHost {
     fn p(&self) -> usize {
         self.protocol.load(SeqCst)
     }
 }
 
-pub struct SvFfiHost {
-    ctx: usize,
-    callbacks: ServerCallbacks,
-    mm: EeNetMmHostFn,
-    q: QFfiHost,
-    tcp: Option<SvTcp>,
-}
-
-impl SvFfiHost {
-    fn mm_tcp(&self, t: &SvTcp, op: EeNetMmOp, a: usize, b: usize, _c: usize, _d: usize) -> Option<isize> {
-        let server = t.server.load(SeqCst);
-        match op {
-            EeNetMmOp::MsgSendTo => {
-                let mut data = self.msg_export_bytes(b);
-                let r = ee_net_pr_send_to(t.p(), server, false, a as u32, &mut data);
-                Some(r as u32 as isize)
-            }
-            EeNetMmOp::ResetClientConnection => {
-                ee_net_pr_reset(t.p(), server, false, a as u32);
-                Some(0)
-            }
-            EeNetMmOp::MsgTick => Some(self.msg_get(a, 0) as isize),
-            _ => None,
-        }
-    }
-    fn call(&self, op: EeNetSvOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        (self.callbacks.call)(self.ctx, op, a, b, c, d)
-    }
-}
-
 impl QHost for SvFfiHost {
+    type Event = native::Event;
+    type Thread = native::Thread;
+    type File = FileHandle;
     fn time(&self) -> u32 {
         self.q.time()
     }
@@ -232,28 +192,28 @@ impl QHost for SvFfiHost {
     fn fpu_check(&self) {
         self.q.fpu_check()
     }
-    fn event_new(&self) -> Ev {
+    fn event_new(&self) -> native::Event {
         self.q.event_new()
     }
-    fn event_free(&self, e: Ev) {
+    fn event_free(&self, e: &native::Event) {
         self.q.event_free(e)
     }
-    fn event_set(&self, e: Ev) {
+    fn event_set(&self, e: &native::Event) {
         self.q.event_set(e)
     }
-    fn event_clear(&self, e: Ev) {
+    fn event_clear(&self, e: &native::Event) {
         self.q.event_clear(e)
     }
-    fn event_wait(&self, e: Ev, timeout: u32) -> i32 {
+    fn event_wait(&self, e: &native::Event, timeout: u32) -> Wait {
         self.q.event_wait(e, timeout)
     }
-    fn thread_new(&self, kind: u32, obj: usize, out: &mut Thr) -> i32 {
-        self.q.thread_new(kind, obj, out)
+    fn thread_new(&self, kind: u32, obj: usize) -> Option<native::Thread> {
+        self.q.thread_new(kind, obj)
     }
-    fn thread_name(&self, t: Thr, name: &str) {
+    fn thread_name(&self, t: &native::Thread, name: &str) {
         self.q.thread_name(t, name)
     }
-    fn thread_free(&self, t: Thr) {
+    fn thread_free(&self, t: native::Thread) {
         self.q.thread_free(t)
     }
     fn msg_reference(&self, m: Msg) {
@@ -274,191 +234,104 @@ impl QHost for SvFfiHost {
     fn deliver(&self, kind: u32, m: Msg) -> i32 {
         self.q.deliver(kind, m)
     }
-    fn file_create(&self, f: FileH) -> i32 {
+    fn file_create(&self, f: FileHandle) -> fs::Result<()> {
         self.q.file_create(f)
     }
-    fn file_delete(&self, f: FileH) -> i32 {
+    fn file_delete(&self, f: FileHandle) -> fs::Result<()> {
         self.q.file_delete(f)
     }
-    fn file_open(&self, f: FileH, access: u32) -> i32 {
+    fn file_open(&self, f: FileHandle, access: FileAccess) -> fs::Result<()> {
         self.q.file_open(f, access)
     }
-    fn file_close(&self, f: FileH) {
+    fn file_close(&self, f: FileHandle) {
         self.q.file_close(f)
     }
-    fn file_write(&self, f: FileH, data: &[u8]) -> i32 {
+    fn file_write(&self, f: FileHandle, data: &[u8]) -> fs::Result<()> {
         self.q.file_write(f, data)
     }
-    fn file_write_u32(&self, f: FileH, value: u32) -> i32 {
+    fn file_write_u32(&self, f: FileHandle, value: u32) -> fs::Result<()> {
         self.q.file_write_u32(f, value)
     }
-    fn file_read_u32(&self, f: FileH, value: &mut u32) -> i32 {
+    fn file_read_u32(&self, f: FileHandle, value: &mut u32) -> fs::Result<()> {
         self.q.file_read_u32(f, value)
     }
-    fn file_read(&self, f: FileH, buf: &mut [u8]) -> i32 {
+    fn file_read(&self, f: FileHandle, buf: &mut [u8]) -> fs::Result<usize> {
         self.q.file_read(f, buf)
     }
 }
 
 impl ServerHost for SvFfiHost {
-    fn wait_any(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.tcp.is_some() {
-            return native::wait_any(events, timeout);
-        }
-        self.call(EeNetSvOp::WaitAny, events.as_ptr() as usize, events.len(), timeout as usize, 0) as i32
+    fn wait_any(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+        native::wait_any(events, timeout)
     }
     fn real_time(&self) -> u32 {
-        if self.tcp.is_some() {
-            return native::real_time();
-        }
-        self.time()
+        native::real_time()
     }
-    fn wait_any_real(&self, events: &[Ev], timeout: u32) -> i32 {
-        if self.tcp.is_some() {
-            return native::wait_any_real(events, timeout);
-        }
-        self.wait_any(events, timeout)
+    fn wait_any_real(&self, events: &[&native::Event], timeout: u32) -> WaitAny {
+        native::wait_any_real(events, timeout)
     }
-    fn thread_priority(&self, t: Thr) {
-        if self.tcp.is_some() {
-            return native::thread_priority(t);
-        }
-        self.call(EeNetSvOp::ThreadPriority, t, 0, 0, 0);
+    fn thread_priority(&self, t: &native::Thread) {
+        native::thread_priority(t)
     }
     fn sleep(&self, ms: u32) {
-        if self.tcp.is_some() {
-            return native::sleep(ms);
-        }
-        self.call(EeNetSvOp::Sleep, ms as usize, 0, 0, 0);
+        native::sleep(ms)
     }
     fn sleep_real(&self, ms: u32) {
-        if self.tcp.is_some() {
-            return native::sleep_real(ms);
-        }
-        self.sleep(ms);
+        native::sleep_real(ms)
     }
     fn sim_mode(&self) -> bool {
-        if self.tcp.is_some() {
-            return ee_base::plat_core::sim::gPlatSimMode.get() != 0;
-        }
-        self.call(EeNetSvOp::SimMode, 0, 0, 0, 0) != 0
+        ee_base::plat_core::sim::SIM_MODE.get() != 0
     }
-    fn mm(&self, op: EeNetMmOp, a: usize, b: usize, c: usize, d: usize) -> isize {
-        if let Some(t) = &self.tcp {
-            if let Some(r) = self.mm_tcp(t, op, a, b, c, d) {
-                return r;
-            }
-        }
-        (self.mm)(self.ctx, op, a, b, c, d)
-    }
-    fn mm_xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
-        if let Some(t) = &self.tcp {
-            let server = t.server.load(SeqCst);
-            let x = self.msg_new(MSG_XFER_MESSAGE, &[status as u32, data.len() as u32]);
-            if !data.is_empty() {
-                (self.q.io.set_transfer_data)(x, data);
-            }
-            let mut exported = self.msg_export_bytes(x);
-            self.msg_dereference(x);
-            let r = ee_net_pr_send_to(t.p(), server, true, slot as u32, &mut exported);
-            return r == 0;
-        }
-        (self.mm)(self.ctx, EeNetMmOp::XferSend, slot as usize, status as usize, data.as_ptr() as usize, data.len())
-            != 0
-    }
-    fn mm_file_read(&self, f: usize, buf: &mut [u8; 0x400]) -> Option<u32> {
-        let (status, count) = (self.q.io.file_read)(f, buf);
-        (status == 0).then_some(count)
-    }
-    fn mm_file_name(&self, f: usize) -> Vec<u8> {
-        let mut name = (self.q.io.file_name)(f);
-        name.truncate(512);
-        name
+    fn manager(&self) -> &dyn ManagerHost<File = FileHandle> {
+        self
     }
     fn protocol_count(&self) -> u32 {
-        if self.tcp.is_some() {
-            return ee_net_pr_count();
-        }
-        self.call(EeNetSvOp::ProtocolCount, 0, 0, 0, 0) as u32
+        pr_count()
     }
     fn protocol_get(&self, out: &mut usize) -> i32 {
-        if let Some(t) = &self.tcp {
-            let r = ee_net_pr_get(0, out);
-            t.protocol.store(*out, SeqCst);
-            return r;
-        }
-        self.call(EeNetSvOp::ProtocolGet, out as *mut usize as usize, 0, 0, 0) as i32
+        let r = pr_get(0, out);
+        self.protocol.store(*out, SeqCst);
+        r
     }
-    fn publish(&self, protocol: usize, events: &[Ev; 3], server: &mut usize, allow: bool) -> i32 {
-        if let Some(t) = &self.tcp {
-            let r = ee_net_pr_publish(protocol, SERVICE, &t.name, 2, *events, server, allow, t.announce, t.adapter);
-            t.server.store(*server, SeqCst);
-            return r;
-        }
-        let e = events.as_ptr() as usize;
-        self.call(EeNetSvOp::Publish, protocol, e, server as *mut usize as usize, allow as usize) as i32
+    fn publish(&self, protocol: usize, events: [&native::Event; 3], server: &mut usize, allow: bool) -> i32 {
+        let r = pr_publish(protocol, SERVICE, &self.name, 2, events, server, allow, self.announce, self.adapter);
+        self.server.store(*server, SeqCst);
+        r
     }
     fn allow_new_connections(&self, protocol: usize, server: usize, allow: bool) {
-        if self.tcp.is_some() {
-            ee_net_pr_allow_new_connections(protocol, server, allow);
-            return;
-        }
-        self.call(EeNetSvOp::AllowNewConnections, protocol, server, allow as usize, 0);
+        pr_allow_new_connections(protocol, server, allow);
     }
     fn accept_for_xfer(&self, protocol: usize, server: usize) {
-        if self.tcp.is_some() {
-            let mut connection = 0;
-            ee_net_pr_accept(protocol, server, true, &mut connection);
-            return;
-        }
-        self.call(EeNetSvOp::AcceptForXfer, protocol, server, 0, 0);
+        let mut connection = 0;
+        pr_accept(protocol, server, true, &mut connection);
     }
     fn search_for_game(&self, protocol: usize, start: bool) -> i32 {
-        if self.tcp.is_some() {
-            return ee_net_pr_search_for_game(protocol, SERVICE, start);
-        }
-        self.call(EeNetSvOp::SearchForGame, protocol, start as usize, 0, 0) as i32
+        pr_search_for_game(protocol, SERVICE, start)
     }
     fn server_send_to(&self, server: usize, slot: u8, data: &mut [u8]) -> i32 {
-        if let Some(t) = &self.tcp {
-            return ee_net_pr_send_to(t.p(), server, false, slot as u32, data);
-        }
-        self.call(EeNetSvOp::ServerSendTo, server, slot as usize, data.as_mut_ptr() as usize, data.len()) as i32
+        pr_send_to(self.p(), server, false, slot as u32, data)
     }
     fn server_receive_from(&self, server: usize, buf: &mut [u8], size: &mut u32, index: &mut u32) -> i32 {
-        if let Some(t) = &self.tcp {
-            let n = 0x200.min(buf.len());
-            return ee_net_pr_receive_from(t.p(), server, &mut buf[..n], size, index);
-        }
-        let (b, s, i) = (buf.as_mut_ptr() as usize, size as *mut u32 as usize, index as *mut u32 as usize);
-        self.call(EeNetSvOp::ServerReceiveFrom, server, b, s, i) as i32
+        let n = 0x200.min(buf.len());
+        pr_receive_from(self.p(), server, &mut buf[..n], size, index)
     }
     fn server_close(&self, server: usize) {
-        if let Some(t) = &self.tcp {
-            ee_net_pr_close(t.p(), server, true);
-            return;
-        }
-        self.call(EeNetSvOp::ServerClose, server, 0, 0, 0);
+        pr_close(self.p(), server, true);
     }
     fn msg_type(&self, m: Msg) -> u8 {
-        self.call(EeNetSvOp::MsgType, m, 0, 0, 0) as u8
+        self.services.msg_type(m)
     }
     fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
-        let op = if originating { EeNetSvOp::MsgSetOriginatingSlot } else { EeNetSvOp::MsgSetForSpecificSlot };
-        self.call(op, m, slot as usize, 0, 0);
+        self.services.msg_set_slot(m, originating, slot)
     }
     fn msg_flag(&self, m: Msg, f: crate::net::server::MsgFlag) -> bool {
-        let op = match f {
-            EeNetSvMsgFlag::CanSendWhilePaused => EeNetSvOp::MsgCanSendWhilePaused,
-            EeNetSvMsgFlag::IsAvailableToSend => EeNetSvOp::MsgIsAvailableToSend,
-        };
-        self.call(op, m, 0, 0, 0) != 0
+        self.services.msg_flag(m, f)
     }
     fn msg_slot(&self, m: Msg) -> u8 {
-        self.call(EeNetSvOp::MsgSlot, m, 0, 0, 0) as u8
+        self.services.msg_slot(m)
     }
     fn msg_get(&self, m: Msg, i: u32) -> u32 {
-        self.call(EeNetSvOp::MsgGet, m, i as usize, 0, 0) as u32
+        self.services.msg_get(m, i)
     }
     fn msg_new(&self, message_type: u8, values: &[u32]) -> Msg {
         (self.q.io.make_fixed)(message_type, values)
@@ -467,354 +340,713 @@ impl ServerHost for SvFfiHost {
         (self.q.io.player_input)(m, i, out)
     }
     fn msg_add_input(&self, tick: Msg, input: Msg) -> i32 {
-        self.call(EeNetSvOp::MsgAddInput, tick, input, 0, 0) as i32
+        self.services.msg_add_input(tick, input)
     }
     fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
-        self.call(EeNetSvOp::MsgSetS2awId, m, id as usize, 0, 0);
+        self.services.msg_set_s2aw_id(m, id)
     }
     fn msg_export_bytes(&self, m: Msg) -> Vec<u8> {
         (self.q.io.export)(m)
     }
     fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
-        self.call(EeNetSvOp::BootPlayer, slot as usize, was_booted as usize, game_is_exiting as usize, 0);
+        self.services.boot_player(slot, was_booted, game_is_exiting)
     }
     fn server_slot28(&self) -> bool {
-        self.call(EeNetSvOp::ServerSlot28, 0, 0, 0, 0) != 0
+        self.services.server_slot28()
     }
     fn test_physics_tick_hold(&self, pt: u32) -> Option<u32> {
-        // 0: no hold (every host's answer to an op it does not know)
-        u32::try_from(self.call(EeNetSvOp::TestPhysicsTickHold, pt as usize, 0, 0, 0)).ok().filter(|&at| at != 0)
+        // 0: no hold
+        self.services.test_physics_tick_hold(pt).filter(|&at| at != 0)
     }
     fn is_migrating(&self) -> bool {
-        self.call(EeNetSvOp::IsMigrating, 0, 0, 0, 0) != 0
+        self.services.is_migrating()
     }
     fn before_removing_players(&self) {
-        self.call(EeNetSvOp::BeforeRemovingPlayers, 0, 0, 0, 0);
+        self.services.before_removing_players()
     }
     fn handle_reconnect_wait_timed_out(&self) {
-        self.call(EeNetSvOp::HandleReconnectWaitTimedOut, 0, 0, 0, 0);
+        self.services.handle_reconnect_wait_timed_out()
     }
     fn player_send_to_slot(&self, player: u8) -> u8 {
-        self.call(EeNetSvOp::PlayerSendToSlot, player as usize, 0, 0, 0) as u8
+        self.services.player_send_to_slot(player)
     }
     fn filter_player_input(&self, m: Msg) -> bool {
-        self.call(EeNetSvOp::FilterPlayerInput, m, 0, 0, 0) != 0
+        self.services.filter_player_input(m)
     }
     fn prepare_local_input(&self, m: Msg) {
-        self.call(EeNetSvOp::PrepareLocalInput, m, 0, 0, 0);
+        self.services.prepare_local_input(m)
     }
     fn is_player_present(&self, player: u8) -> bool {
-        self.call(EeNetSvOp::IsPlayerPresent, player as usize, 0, 0, 0) != 0
+        self.services.is_player_present(player)
     }
     fn report_laggers(&self, slots: &[u8], warning: bool) {
-        (self.callbacks.report_laggers)(self.ctx, slots, warning);
+        self.services.report_laggers(slots, warning)
     }
     fn process_system_message(&self, m: Msg) {
-        self.call(EeNetSvOp::ProcessSystemMessage, m, 0, 0, 0);
+        self.services.process_system_message(m)
     }
 }
 
-/// Opaque handle to `NESynchronousServer` (1-based; 0 is null).
-pub type EeNetServer = usize;
-
-static SERVER_TABLE: Mutex<Vec<Option<Arc<Server<SvFfiHost>>>>> = Mutex::new(Vec::new());
-
-fn alloc_server(s: Arc<Server<SvFfiHost>>) -> EeNetServer {
-    let mut t = SERVER_TABLE.lock().unwrap_or_else(|e| e.into_inner());
-    let h = if let Some(i) = t.iter().position(Option::is_none) {
-        t[i] = Some(s.clone());
-        i + 1
-    } else {
-        t.push(Some(s.clone()));
-        t.len()
-    };
-    s.set_handle(h);
-    h
-}
-
-/// Bind to this exact transport. A reused numeric slot must never receive
-/// local input intended for a previous communications session.
-pub fn downgrade(handle: EeNetServer) -> std::sync::Weak<Server<SvFfiHost>> {
-    sv(handle).as_ref().map(Arc::downgrade).unwrap_or_default()
-}
-
-fn sv(s: EeNetServer) -> Option<Arc<Server<SvFfiHost>>> {
-    let idx = s.checked_sub(1)?;
-    SERVER_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get(idx).and_then(|slot| slot.clone())
-}
-
-/// `NESynchronousServer`'s constructor as the game calls it.
-#[allow(clippy::too_many_arguments)]
-pub fn ee_net_sv_new_game(
-    ctx: usize,
-    host: ServerCallbacks,
-    mmhost: EeNetMmHostFn,
-    qhost: EeNetQHostFn,
-    io: &'static MessageIo,
-    comms: EeNetComms,
-    max_players: u8,
-    default_send_interval: u32,
-    pts_per_ct: u8,
-    max_pts_per_second: u32,
-    min_pts_per_second: u32,
-    cost_factor: f32,
-    max_send_interval: u32,
-    send_interval_increment: u32,
-    send_interval_decrement: u32,
-    current_communications_tick: u32,
-    current_physics_tick: u32,
-    name: &[u8],
-    allow_new_connections: bool,
-    announce: bool,
-    network_adapter: u32,
-) -> EeNetServer {
-    let args = EeNetSvArgs {
-        max_players,
-        default_send_interval,
-        pts_per_ct,
-        max_pts_per_second,
-        min_pts_per_second,
-        cost_factor,
-        max_send_interval,
-        send_interval_increment,
-        send_interval_decrement,
-        current_communications_tick,
-        current_physics_tick,
-        allow_new_connections,
-        tcp: true,
-        name: name.to_vec(),
-        announce,
-        network_adapter,
-    };
-    ee_net_sv_new(ctx, host, mmhost, qhost, io, &args, comms)
-}
-
-/// The constructor (published or not: `ee_net_sv_get(s, GameWasPublished)`).
-#[allow(clippy::too_many_arguments)]
-pub fn ee_net_sv_new(
-    ctx: usize,
-    host: ServerCallbacks,
-    mmhost: EeNetMmHostFn,
-    qhost: EeNetQHostFn,
-    io: &'static MessageIo,
-    a: &EeNetSvArgs,
-    comms: EeNetComms,
-) -> EeNetServer {
-    let tcp = a.tcp.then(|| SvTcp {
-        name: a.name.clone(),
-        announce: a.announce,
-        adapter: a.network_adapter,
-        protocol: AtomicUsize::new(0),
-        server: AtomicUsize::new(0),
-    });
-    let q = QFfiHost { ctx, f: qhost, io, native: a.tcp };
-    let h = SvFfiHost { ctx, callbacks: host, mm: mmhost, q, tcp };
-    let sa = ServerArgs {
-        max_players: a.max_players,
-        default_send_interval: a.default_send_interval,
-        pts_per_ct: a.pts_per_ct,
-        max_pts_per_second: a.max_pts_per_second,
-        min_pts_per_second: a.min_pts_per_second,
-        cost_factor: a.cost_factor,
-        max_send_interval: a.max_send_interval,
-        send_interval_increment: a.send_interval_increment,
-        send_interval_decrement: a.send_interval_decrement,
-        current_communications_tick: a.current_communications_tick,
-        current_physics_tick: a.current_physics_tick,
-        allow_new_connections: a.allow_new_connections,
-    };
-    alloc_server(Server::new(h, comms_of(comms), sa))
-}
-
-/// The destructor's work, then the object freed.
-pub fn ee_net_sv_free(s: EeNetServer) {
-    let taken = s
-        .checked_sub(1)
-        .and_then(|idx| SERVER_TABLE.lock().unwrap_or_else(|e| e.into_inner()).get_mut(idx).and_then(Option::take));
-    if let Some(srv) = taken {
-        srv.release();
+/// The message manager's calls out: the protocol server's sends and resets, the transfer message and the file
+/// reads here, the reference counts the queues', the rest the game's.
+impl ManagerHost for SvFfiHost {
+    type File = FileHandle;
+    fn msg_reference(&self, m: Msg) {
+        self.q.msg_reference(m)
+    }
+    fn msg_dereference(&self, m: Msg) {
+        self.q.msg_dereference(m)
+    }
+    fn msg_type(&self, m: Msg) -> u8 {
+        self.services.msg_type(m)
+    }
+    fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool {
+        self.services.msg_is_response(sent, resp)
+    }
+    fn msg_slot(&self, m: Msg) -> u8 {
+        self.services.msg_slot(m)
+    }
+    fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
+        let mut data = (self.q.io.export)(m);
+        pr_send_to(self.p(), self.server.load(SeqCst), false, slot as u32, &mut data) as u32
+    }
+    fn msg_tick(&self, m: Msg) -> u32 {
+        self.services.msg_get(m, 0)
+    }
+    fn new_response(&self, kind: u8, m: Msg) -> Msg {
+        self.services.new_response(kind, m)
+    }
+    fn process_system_message(&self, m: Msg) {
+        self.services.process_system_message(m)
+    }
+    fn reset_client_connection(&self, slot: u8) {
+        pr_reset(self.p(), self.server.load(SeqCst), false, slot as u32);
+    }
+    fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
+        self.services.xfer_status(slot, percent, id, status)
+    }
+    fn xfer_send(&self, slot: u8, status: u8, data: &[u8]) -> bool {
+        let server = self.server.load(SeqCst);
+        let x = (self.q.io.make_fixed)(MSG_XFER_MESSAGE, &[status as u32, data.len() as u32]);
+        if !data.is_empty() {
+            (self.q.io.set_transfer_data)(x, data);
+        }
+        let mut exported = (self.q.io.export)(x);
+        self.q.msg_dereference(x);
+        pr_send_to(self.p(), server, true, slot as u32, &mut exported) == 0
+    }
+    fn file_clone(&self, spec: FileHandle) -> FileHandle {
+        self.services.file_clone(spec)
+    }
+    fn file_free(&self, f: FileHandle) {
+        self.services.file_free(f)
+    }
+    fn file_is_open(&self, f: FileHandle) -> bool {
+        self.services.file_is_open(f)
+    }
+    fn file_open(&self, f: FileHandle) -> bool {
+        self.services.file_open(f)
+    }
+    fn file_close(&self, f: FileHandle) {
+        self.services.file_close(f)
+    }
+    fn file_length(&self, f: FileHandle) -> u32 {
+        self.services.file_length(f)
+    }
+    fn file_read(&self, f: FileHandle, buf: &mut [u8; BLOCK]) -> Option<u32> {
+        (self.q.io.file_read)(f, buf).ok().map(|n| n as u32)
+    }
+    fn file_name(&self, f: FileHandle) -> Vec<u8> {
+        let mut name = (self.q.io.file_name)(f);
+        name.truncate(512);
+        name
     }
 }
 
-pub fn sv_main_thread(s: EeNetServer) -> u32 {
-    sv(s).map_or(0, |srv| srv.main_thread())
-}
-pub fn sv_send_thread(s: EeNetServer) -> u32 {
-    sv(s).map_or(0, |srv| srv.send_thread())
-}
-pub fn sv_xfer_thread(s: EeNetServer) -> u32 {
-    sv(s).map_or(0, |srv| srv.xfer_thread())
-}
-pub fn sv_playback_thread(s: EeNetServer) -> u32 {
-    sv(s).map_or(0, |srv| srv.playback_thread())
+/// A handle to the lock-step server (`NESynchronousServer`): never null, never reused. A freed server's calls do
+/// nothing: its reads answer `None` and its operations [`NetError::Gone`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ServerId(NonZeroUsize);
+
+static SERVERS: Table<Server<SvFfiHost>> = Table::new();
+
+/// The game's physics seams pass the server to its communications tick.
+impl ee_base::seam::FakeArg for ServerId {}
+
+impl ServerId {
+    /// `NESynchronousServer`'s constructor as the game calls it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_game(
+        services: Box<dyn ServerServices>,
+        queue: Box<dyn QueueServices>,
+        io: MessageIo,
+        comms: CommsId,
+        max_players: u8,
+        default_send_interval: u32,
+        pts_per_ct: u8,
+        max_pts_per_second: u32,
+        min_pts_per_second: u32,
+        cost_factor: f32,
+        max_send_interval: u32,
+        send_interval_increment: u32,
+        send_interval_decrement: u32,
+        current_communications_tick: u32,
+        current_physics_tick: u32,
+        name: &[u8],
+        allow_new_connections: bool,
+        announce: bool,
+        network_adapter: u32,
+    ) -> Self {
+        let args = EeNetSvArgs {
+            max_players,
+            default_send_interval,
+            pts_per_ct,
+            max_pts_per_second,
+            min_pts_per_second,
+            cost_factor,
+            max_send_interval,
+            send_interval_increment,
+            send_interval_decrement,
+            current_communications_tick,
+            current_physics_tick,
+            allow_new_connections,
+            name: name.to_vec(),
+            announce,
+            network_adapter,
+        };
+        Self::new(services, queue, io, &args, comms)
+    }
+
+    /// The constructor (published or not: `get(GameWasPublished)`).
+    pub fn new(
+        services: Box<dyn ServerServices>,
+        queue: Box<dyn QueueServices>,
+        io: MessageIo,
+        a: &EeNetSvArgs,
+        comms: CommsId,
+    ) -> Self {
+        let h = SvFfiHost {
+            services,
+            q: QueueAdapter { services: queue, io },
+            name: a.name.clone(),
+            announce: a.announce,
+            adapter: a.network_adapter,
+            protocol: AtomicUsize::new(0),
+            server: AtomicUsize::new(0),
+        };
+        let sa = ServerArgs {
+            max_players: a.max_players,
+            default_send_interval: a.default_send_interval,
+            pts_per_ct: a.pts_per_ct,
+            max_pts_per_second: a.max_pts_per_second,
+            min_pts_per_second: a.min_pts_per_second,
+            cost_factor: a.cost_factor,
+            max_send_interval: a.max_send_interval,
+            send_interval_increment: a.send_interval_increment,
+            send_interval_decrement: a.send_interval_decrement,
+            current_communications_tick: a.current_communications_tick,
+            current_physics_tick: a.current_physics_tick,
+            allow_new_connections: a.allow_new_connections,
+        };
+        let server = Server::new(h, comms.state(), sa);
+        let id = Self(SERVERS.insert(server.clone()));
+        server.set_handle(id.raw());
+        id
+    }
+
+    /// The handle a thread entry was given (`QHost::thread_new`'s object).
+    pub(crate) fn from_raw(raw: usize) -> Option<Self> {
+        NonZeroUsize::new(raw).map(Self)
+    }
+
+    fn raw(self) -> usize {
+        self.0.get()
+    }
+
+    fn live(self) -> Option<Arc<Server<SvFfiHost>>> {
+        SERVERS.get(self.0)
+    }
+
+    /// An operation on the live server: [`NetError::Gone`] (nothing done) when there is none.
+    fn op(self, f: impl FnOnce(&Server<SvFfiHost>)) -> Result<(), NetError> {
+        self.live().map(|srv| f(&srv)).ok_or(NetError::Gone)
+    }
+
+    /// Bind to this exact transport: a later server never receives local input meant for this one.
+    pub fn downgrade(self) -> Weak<Server<SvFfiHost>> {
+        self.live().as_ref().map(Arc::downgrade).unwrap_or_default()
+    }
+
+    /// The destructor's work, then the object freed.
+    pub fn free(self) {
+        if let Some(server) = SERVERS.take(self.0) {
+            server.release();
+        }
+    }
+
+    pub fn main_thread(self) -> Option<u32> {
+        self.live().map(|srv| srv.main_thread())
+    }
+    pub fn send_thread(self) -> Option<u32> {
+        self.live().map(|srv| srv.send_thread())
+    }
+    pub fn xfer_thread(self) -> Option<u32> {
+        self.live().map(|srv| srv.xfer_thread())
+    }
+    pub fn playback_thread(self) -> Option<u32> {
+        self.live().map(|srv| srv.playback_thread())
+    }
+    pub fn start_threads(self) -> Result<(), NetError> {
+        self.op(|srv| srv.start_threads(self.raw()))
+    }
+    pub fn stop_threads(self) -> Result<(), NetError> {
+        self.op(|srv| srv.stop_threads())
+    }
+    pub fn get(self, field: EeNetSvGet) -> Option<u32> {
+        self.live().map(|srv| srv.field(field))
+    }
+    pub fn set(self, field: EeNetSvSet, value: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.set_field(field, value))
+    }
+    pub fn protocol(self) -> Option<usize> {
+        self.live().map(|srv| srv.protocol())
+    }
+    pub fn server(self) -> Option<usize> {
+        self.live().map(|srv| srv.server())
+    }
+    pub fn set_event(self, which: EeNetSvEvent) -> Result<(), NetError> {
+        self.op(|srv| srv.set_event(which))
+    }
+    pub fn allow_new_players(self, allow: bool) -> Result<(), NetError> {
+        self.op(|srv| srv.allow_new_players(allow))
+    }
+    pub fn clear_send_to_slot_array(self) -> Result<(), NetError> {
+        self.op(|srv| srv.clear_send_to_slot_array())
+    }
+    pub fn set_send_to_slot_for_player(self, player: u8, slot: u8) -> Result<(), NetError> {
+        self.op(|srv| srv.set_send_to_slot_for_player(player, slot))
+    }
+    pub fn send_to_slot_for_player(self, player: u8) -> Option<u8> {
+        self.live().map(|srv| srv.send_to_slot_for_player(player))
+    }
+    pub fn set_send_interval(self, interval: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.set_send_interval(interval))
+    }
+    pub fn start_waiting_for_reconnects(self, time: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.start_waiting_for_reconnects(time))
+    }
+    /// Keep this transport and the tick guard alive until the edit returns.
+    pub fn with_communications_tick<R>(self, apply: impl FnOnce() -> R) -> Option<R> {
+        Some(self.live()?.with_communications_tick(apply))
+    }
+    /// Keep the original server's lock through callbacks that may change the active session.
+    pub fn lock_send_communications_tick(self) -> Option<super::server::TickGuard> {
+        Some(self.live()?.lock_send_communications_tick())
+    }
+    pub fn sim_communications_tick(self) -> Result<(), NetError> {
+        self.op(|srv| srv.sim_communications_tick())
+    }
+    pub fn record_playback_mode(self) -> Option<u8> {
+        self.live().map(|srv| srv.record_playback_mode())
+    }
+    pub fn abort_xfer(self, id: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.abort_xfer(id))
+    }
+    /// `BroadcastMessage`: the first failed send's status as [`NetError::Engine`].
+    pub fn broadcast_message(self, msg: usize) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.broadcast_message(msg))
+    }
+    pub fn message_manager_current_number(self) -> Option<u32> {
+        self.live().map(|srv| srv.mm().current_number())
+    }
+    pub fn set_message_manager_lowest_cts(self, ct: u32) -> Result<(), NetError> {
+        self.op(|srv| srv.mm().set_lowest_cts(ct))
+    }
+    pub fn log_checksum_response(self, tick: u32, checksum: u32, slot: u8) -> Result<(), NetError> {
+        self.op(|srv| srv.log_checksum_response(tick, checksum, slot))
+    }
+    pub fn log_response(self, msg: usize) -> Result<(), NetError> {
+        self.op(|srv| srv.log_response(msg))
+    }
+    pub fn pause_game(self, pause: bool) -> Result<(), NetError> {
+        self.op(|srv| srv.pause_game(pause))
+    }
+    /// `ProcessLocalUserInput`: the input queued, or released when it may not be sent now.
+    pub fn process_local_user_input(self, msg: usize, player: u8) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.process_local_user_input(msg, player))
+    }
+    pub fn register_slot(self, slot: u8) -> Result<(), NetError> {
+        self.op(|srv| srv.register_slot(slot))
+    }
+    pub fn unregister_slot(self, slot: u8) -> Result<(), NetError> {
+        self.op(|srv| srv.unregister_slot(slot))
+    }
+    pub fn remove_player_from_game_in_progress(
+        self,
+        slot: u8,
+        was_booted: bool,
+        is_oos: bool,
+        game_is_exiting: bool,
+    ) -> Result<(), NetError> {
+        self.op(|srv| srv.remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting))
+    }
+    /// `SearchForGame`: the plug-in's status as [`NetError::Engine`] when it failed.
+    pub fn search_for_game(self, start: bool) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.search_for_game(start))
+    }
+    pub fn send_message_to(self, slot: u8, msg: usize, guaranteed: bool) -> Option<u32> {
+        self.live().map(|srv| srv.send_message_to(slot, msg, guaranteed))
+    }
+    pub fn send_message_to_all(self, msg: usize, guaranteed: bool) -> Option<u32> {
+        self.live().map(|srv| srv.send_message_to_all(msg, guaranteed))
+    }
+    /// `SendToAllAndWait`: queued for the next tick.
+    pub fn send_to_all_and_wait(self, msg: usize, timeout: u32, retries: u32) -> Result<(), NetError> {
+        NetError::check(self.live().ok_or(NetError::Gone)?.send_to_all_and_wait(msg, timeout, retries))
+    }
+    /// Queue the producer's reference, or drop it if the server has already closed.
+    pub fn enqueue_owned(
+        self,
+        message: crate::net::server::OwnedMessage,
+        timeout: u32,
+        retries: u32,
+    ) -> Result<(), NetError> {
+        self.op(|server| server.enqueue_owned(message, timeout, retries))
+    }
+    /// `ResetXfer`: protocol 0's reset of the published server's file transfer.
+    pub fn reset_xfer(self) -> Result<(), NetError> {
+        self.op(|srv| pr_reset(srv.protocol(), srv.server(), true, 0))
+    }
+    pub fn tune_server(self) -> Option<bool> {
+        self.live().map(|srv| srv.tune_server())
+    }
+    /// `XferFileToClient`: the transfer's id, or [`NetError::XferRefused`] when the slot takes no transfer.
+    pub fn xfer_file_to_client(self, spec: FileHandle, user_data: u32, slot: u8) -> Result<u32, NetError> {
+        let srv = self.live().ok_or(NetError::Gone)?;
+        srv.xfer_file_to_client(spec, user_data, slot).ok_or(NetError::XferRefused)
+    }
+    pub fn queue_lengths(self) -> Option<(u32, u32)> {
+        self.live().map(|srv| {
+            let (i, w) = srv.queue_lengths();
+            (i as u32, w as u32)
+        })
+    }
 }
 
-pub fn ee_net_sv_start_threads(s: EeNetServer) {
-    if let Some(srv) = sv(s) {
-        srv.start_threads(s);
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::net::ffi::tests::{io, Call as QueueCall, Log as QueueLog};
+    use crate::net::server::MsgFlag;
+    use std::sync::Mutex;
+
+    /// One typed call the server or its message manager made on the game.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    enum Call {
+        Type(Msg),
+        SetSlot(Msg, bool, u8),
+        Flag(Msg, MsgFlag),
+        Slot(Msg),
+        Get(Msg, u32),
+        AddInput(Msg, Msg),
+        SetS2awId(Msg, u32),
+        IsResponse(Msg, Msg),
+        NewResponse(u8, Msg),
+        Clone(FileHandle),
+        Free(FileHandle),
+        IsOpen(FileHandle),
+        Open(FileHandle),
+        Close(FileHandle),
+        Length(FileHandle),
+        Boot(u8, bool, bool),
+        Slot28,
+        Hold(u32),
+        Migrating,
+        BeforeRemoving,
+        ReconnectTimedOut,
+        SendToSlot(u8),
+        Filter(Msg),
+        Prepare(Msg),
+        Present(u8),
+        Laggers(Vec<u8>, bool),
+        System(Msg),
+        XferStatus(u8, u8, u32, u8),
     }
-}
-pub fn ee_net_sv_stop_threads(s: EeNetServer) {
-    if let Some(srv) = sv(s) {
-        srv.stop_threads();
+
+    /// Logs every call in order; each answer is derived from the call so a wrong forward shows.
+    #[derive(Default)]
+    struct Log(Mutex<Vec<Call>>);
+
+    impl Log {
+        fn push(&self, call: Call) {
+            self.0.lock().unwrap().push(call);
+        }
     }
-}
-pub fn ee_net_sv_get(s: EeNetServer, field: EeNetSvGet) -> u32 {
-    sv(s).map_or(0, |srv| srv.field(field))
-}
-pub fn ee_net_sv_set(s: EeNetServer, field: EeNetSvSet, value: u32) {
-    if let Some(srv) = sv(s) {
-        srv.set_field(field, value);
+
+    impl ServerServices for Arc<Log> {
+        fn msg_type(&self, m: Msg) -> u8 {
+            self.push(Call::Type(m));
+            m as u8 + 1
+        }
+        fn msg_set_slot(&self, m: Msg, originating: bool, slot: u8) {
+            self.push(Call::SetSlot(m, originating, slot));
+        }
+        fn msg_flag(&self, m: Msg, flag: MsgFlag) -> bool {
+            self.push(Call::Flag(m, flag));
+            flag == MsgFlag::IsAvailableToSend
+        }
+        fn msg_slot(&self, m: Msg) -> u8 {
+            self.push(Call::Slot(m));
+            m as u8 + 2
+        }
+        fn msg_get(&self, m: Msg, i: u32) -> u32 {
+            self.push(Call::Get(m, i));
+            m as u32 * 100 + i
+        }
+        fn msg_add_input(&self, tick: Msg, input: Msg) -> i32 {
+            self.push(Call::AddInput(tick, input));
+            -(input as i32)
+        }
+        fn msg_set_s2aw_id(&self, m: Msg, id: u32) {
+            self.push(Call::SetS2awId(m, id));
+        }
+        fn msg_is_response(&self, sent: Msg, resp: Msg) -> bool {
+            self.push(Call::IsResponse(sent, resp));
+            sent + 1 == resp
+        }
+        fn new_response(&self, kind: u8, sent: Msg) -> Msg {
+            self.push(Call::NewResponse(kind, sent));
+            sent + 1000
+        }
+        fn file_clone(&self, spec: FileHandle) -> FileHandle {
+            self.push(Call::Clone(spec));
+            crate::net::ffi::tests::file()
+        }
+        fn file_free(&self, f: FileHandle) {
+            self.push(Call::Free(f));
+        }
+        fn file_is_open(&self, f: FileHandle) -> bool {
+            self.push(Call::IsOpen(f));
+            false
+        }
+        fn file_open(&self, f: FileHandle) -> bool {
+            self.push(Call::Open(f));
+            true
+        }
+        fn file_close(&self, f: FileHandle) {
+            self.push(Call::Close(f));
+        }
+        fn file_length(&self, f: FileHandle) -> u32 {
+            self.push(Call::Length(f));
+            0x1234
+        }
+        fn boot_player(&self, slot: u8, was_booted: bool, game_is_exiting: bool) {
+            self.push(Call::Boot(slot, was_booted, game_is_exiting));
+        }
+        fn server_slot28(&self) -> bool {
+            self.push(Call::Slot28);
+            true
+        }
+        fn test_physics_tick_hold(&self, pt: u32) -> Option<u32> {
+            self.push(Call::Hold(pt));
+            (pt != 1).then_some(pt / 2)
+        }
+        fn is_migrating(&self) -> bool {
+            self.push(Call::Migrating);
+            false
+        }
+        fn before_removing_players(&self) {
+            self.push(Call::BeforeRemoving);
+        }
+        fn handle_reconnect_wait_timed_out(&self) {
+            self.push(Call::ReconnectTimedOut);
+        }
+        fn player_send_to_slot(&self, player: u8) -> u8 {
+            self.push(Call::SendToSlot(player));
+            player + 10
+        }
+        fn filter_player_input(&self, m: Msg) -> bool {
+            self.push(Call::Filter(m));
+            m.is_multiple_of(2)
+        }
+        fn prepare_local_input(&self, m: Msg) {
+            self.push(Call::Prepare(m));
+        }
+        fn is_player_present(&self, player: u8) -> bool {
+            self.push(Call::Present(player));
+            player < 8
+        }
+        fn report_laggers(&self, slots: &[u8], warning: bool) {
+            self.push(Call::Laggers(slots.to_vec(), warning));
+        }
+        fn process_system_message(&self, m: Msg) {
+            self.push(Call::System(m));
+        }
+        fn xfer_status(&self, slot: u8, percent: u8, id: u32, status: u8) {
+            self.push(Call::XferStatus(slot, percent, id, status));
+        }
     }
-}
-pub fn ee_net_sv_protocol(s: EeNetServer) -> usize {
-    sv(s).map_or(0, |srv| srv.protocol())
-}
-pub fn ee_net_sv_server(s: EeNetServer) -> usize {
-    sv(s).map_or(0, |srv| srv.server())
-}
-pub fn ee_net_sv_set_event(s: EeNetServer, which: EeNetSvEvent) {
-    if let Some(srv) = sv(s) {
-        srv.set_event(which);
+
+    fn host() -> (SvFfiHost, Arc<Log>, Arc<QueueLog>) {
+        let log = Arc::new(Log::default());
+        let queue = Arc::new(QueueLog::default());
+        let h = SvFfiHost {
+            services: Box::new(log.clone()),
+            q: QueueAdapter { services: Box::new(queue.clone()), io: io() },
+            name: b"game".to_vec(),
+            announce: false,
+            adapter: 0,
+            protocol: AtomicUsize::new(0),
+            server: AtomicUsize::new(0),
+        };
+        (h, log, queue)
     }
-}
-pub fn ee_net_sv_allow_new_players(s: EeNetServer, allow: bool) {
-    if let Some(srv) = sv(s) {
-        srv.allow_new_players(allow);
+
+    /// Every call on a handle that names no server: reads `None`, operations [`NetError::Gone`], nothing done.
+    fn assert_gone(gone: ServerId) {
+        assert!(gone.with_communications_tick(|| panic!("retired server ran a world edit")).is_none());
+        assert_eq!(gone.get(EeNetSvGet::GameWasPublished), None);
+        assert_eq!(gone.set(EeNetSvSet::Ping, 1), Err(NetError::Gone));
+        assert_eq!(gone.record_playback_mode(), None);
+        assert_eq!(gone.protocol(), None);
+        assert_eq!(gone.server(), None);
+        assert_eq!(gone.send_to_slot_for_player(1), None);
+        assert_eq!(gone.message_manager_current_number(), None);
+        assert_eq!(gone.queue_lengths(), None);
+        assert_eq!(gone.tune_server(), None);
+        assert_eq!(gone.main_thread(), None);
+        assert_eq!(gone.process_local_user_input(5, 0), Err(NetError::Gone));
+        assert_eq!(gone.broadcast_message(5), Err(NetError::Gone));
+        assert_eq!(gone.search_for_game(true), Err(NetError::Gone));
+        assert_eq!(gone.send_message_to(1, 5, true), None);
+        assert_eq!(gone.send_message_to_all(5, true), None);
+        assert_eq!(gone.send_to_all_and_wait(5, 1, 1), Err(NetError::Gone));
+        assert_eq!(gone.xfer_file_to_client(FileHandle::NULL, 2, 3), Err(NetError::Gone));
+        assert!(gone.downgrade().upgrade().is_none());
+        assert_eq!(gone.pause_game(true), Err(NetError::Gone));
+        assert_eq!(gone.start_threads(), Err(NetError::Gone));
+        assert_eq!(gone.register_slot(1), Err(NetError::Gone));
+        assert_eq!(gone.log_response(5), Err(NetError::Gone));
+        assert_eq!(gone.reset_xfer(), Err(NetError::Gone));
+        assert_eq!(gone.sim_communications_tick(), Err(NetError::Gone));
+        gone.free();
     }
-}
-pub fn ee_net_sv_clear_send_to_slot_array(s: EeNetServer) {
-    if let Some(srv) = sv(s) {
-        srv.clear_send_to_slot_array();
+
+    /// A freed server's entry reads as never made (`handles.rs` tests the table); a real one needs a registered
+    /// protocol, which the protocol tests' stand-in plug-in owns.
+    #[test]
+    fn a_never_made_server_is_gone() {
+        assert_gone(ServerId::from_raw(usize::MAX).unwrap());
+        assert!(ServerId::from_raw(0).is_none());
     }
-}
-pub fn ee_net_sv_set_send_to_slot_for_player(s: EeNetServer, player: u8, slot: u8) {
-    if let Some(srv) = sv(s) {
-        srv.set_send_to_slot_for_player(player, slot);
+
+    /// The server's calls on the game reach it once each, in order, with their arguments, and their answers come
+    /// back unchanged; a hold at tick 0 is no hold.
+    #[test]
+    fn server_calls_keep_their_order_arguments_and_answers() {
+        let (h, log, queue) = host();
+        assert_eq!(ServerHost::msg_type(&h, 4), 5);
+        h.msg_set_slot(4, true, 3);
+        h.msg_set_slot(4, false, 0xfe);
+        assert!(!h.msg_flag(4, MsgFlag::CanSendWhilePaused));
+        assert!(h.msg_flag(4, MsgFlag::IsAvailableToSend));
+        assert_eq!(ServerHost::msg_slot(&h, 4), 6);
+        assert_eq!(h.msg_get(4, 3), 403);
+        assert_eq!(h.msg_add_input(4, 9), -9);
+        h.msg_set_s2aw_id(4, 77);
+        h.boot_player(2, true, false);
+        assert!(h.server_slot28());
+        assert_eq!(h.test_physics_tick_hold(40), Some(20));
+        assert_eq!(h.test_physics_tick_hold(1), None);
+        assert_eq!(h.test_physics_tick_hold(0), None);
+        assert!(!h.is_migrating());
+        h.before_removing_players();
+        h.handle_reconnect_wait_timed_out();
+        assert_eq!(h.player_send_to_slot(3), 13);
+        assert!(h.filter_player_input(6));
+        h.prepare_local_input(6);
+        assert!(!h.is_player_present(9));
+        h.report_laggers(&[1, 4], true);
+        ServerHost::process_system_message(&h, 5);
+        use Call::*;
+        assert_eq!(
+            *log.0.lock().unwrap(),
+            [
+                Type(4),
+                SetSlot(4, true, 3),
+                SetSlot(4, false, 0xfe),
+                Flag(4, MsgFlag::CanSendWhilePaused),
+                Flag(4, MsgFlag::IsAvailableToSend),
+                Slot(4),
+                Get(4, 3),
+                AddInput(4, 9),
+                SetS2awId(4, 77),
+                Boot(2, true, false),
+                Slot28,
+                Hold(40),
+                Hold(1),
+                Hold(0),
+                Migrating,
+                BeforeRemoving,
+                ReconnectTimedOut,
+                SendToSlot(3),
+                Filter(6),
+                Prepare(6),
+                Present(9),
+                Laggers(vec![1, 4], true),
+                System(5),
+            ]
+        );
+        assert!(queue.calls.lock().unwrap().is_empty());
     }
-}
-pub fn ee_net_sv_send_to_slot_for_player(s: EeNetServer, player: u8) -> u8 {
-    sv(s).map_or(0, |srv| srv.send_to_slot_for_player(player))
-}
-pub fn ee_net_sv_set_send_interval(s: EeNetServer, interval: u32) {
-    if let Some(srv) = sv(s) {
-        srv.set_send_interval(interval);
+
+    /// The message manager's calls: reference counts go to the queues' services, the tick is the message's first
+    /// member, the file reads and names are the message I/O's, the rest the game's, all in the manager's order.
+    #[test]
+    fn manager_calls_keep_their_order_arguments_and_answers() {
+        let (h, log, queue) = host();
+        let m = h.manager();
+        m.msg_reference(4);
+        assert_eq!(m.msg_type(4), 5);
+        assert!(m.msg_is_response(4, 5));
+        assert_eq!(m.msg_slot(4), 6);
+        assert_eq!(m.msg_tick(4), 400);
+        assert_eq!(m.new_response(0x26, 4), 1004);
+        m.process_system_message(4);
+        m.xfer_status(1, 50, 9, 2);
+        let spec = crate::net::ffi::tests::file();
+        let copy = m.file_clone(spec);
+        assert_ne!(copy, spec);
+        assert!(!m.file_is_open(copy));
+        assert!(m.file_open(copy));
+        assert_eq!(m.file_length(copy), 0x1234);
+        let mut block = [0; BLOCK];
+        assert_eq!(m.file_read(copy, &mut block), Some(0));
+        assert!(m.file_name(copy).is_empty());
+        m.file_close(copy);
+        m.file_free(copy);
+        m.msg_dereference(4);
+        use Call::*;
+        assert_eq!(
+            *log.0.lock().unwrap(),
+            [
+                Type(4),
+                IsResponse(4, 5),
+                Slot(4),
+                Get(4, 0),
+                NewResponse(0x26, 4),
+                System(4),
+                XferStatus(1, 50, 9, 2),
+                Clone(spec),
+                IsOpen(copy),
+                Open(copy),
+                Length(copy),
+                Close(copy),
+                Free(copy),
+            ]
+        );
+        spec.free();
+        copy.free();
+        assert_eq!(*queue.calls.lock().unwrap(), [QueueCall::Reference(4), QueueCall::Dereference(4)]);
     }
-}
-pub fn ee_net_sv_start_waiting_for_reconnects(s: EeNetServer, time: u32) {
-    if let Some(srv) = sv(s) {
-        srv.start_waiting_for_reconnects(time);
-    }
-}
-pub fn ee_net_sv_lock_send_communications_tick(s: EeNetServer) {
-    if let Some(srv) = sv(s) {
-        srv.lock_send_communications_tick();
-    }
-}
-pub fn ee_net_sv_unlock_send_communications_tick(s: EeNetServer) {
-    if let Some(srv) = sv(s) {
-        srv.unlock_send_communications_tick();
-    }
-}
-pub fn ee_net_sv_sim_communications_tick(s: EeNetServer) {
-    if let Some(srv) = sv(s) {
-        srv.sim_communications_tick();
-    }
-}
-pub fn ee_net_sv_record_playback_mode(s: EeNetServer) -> u8 {
-    sv(s).map_or(1, |srv| srv.record_playback_mode())
-}
-pub fn ee_net_sv_abort_xfer(s: EeNetServer, id: u32) {
-    if let Some(srv) = sv(s) {
-        srv.abort_xfer(id);
-    }
-}
-pub fn ee_net_sv_broadcast_message(s: EeNetServer, msg: usize) -> i32 {
-    sv(s).map_or(0, |srv| srv.broadcast_message(msg))
-}
-pub fn ee_net_sv_message_manager_current_number(s: EeNetServer) -> u32 {
-    sv(s).map_or(0, |srv| srv.mm().current_number())
-}
-pub fn ee_net_sv_set_message_manager_lowest_cts(s: EeNetServer, ct: u32) {
-    if let Some(srv) = sv(s) {
-        srv.mm().set_lowest_cts(ct);
-    }
-}
-pub fn ee_net_sv_log_checksum_response(s: EeNetServer, tick: u32, checksum: u32, slot: u8) {
-    if let Some(srv) = sv(s) {
-        srv.log_checksum_response(tick, checksum, slot);
-    }
-}
-pub fn ee_net_sv_log_response(s: EeNetServer, msg: usize) -> i32 {
-    if let Some(srv) = sv(s) {
-        srv.log_response(msg);
-    }
-    0
-}
-pub fn ee_net_sv_pause_game(s: EeNetServer, pause: bool) {
-    if let Some(srv) = sv(s) {
-        srv.pause_game(pause);
-    }
-}
-pub fn ee_net_sv_process_local_user_input(s: EeNetServer, msg: usize, player: u8) -> i32 {
-    sv(s).map_or(0, |srv| srv.process_local_user_input(msg, player))
-}
-pub fn ee_net_sv_register_slot(s: EeNetServer, slot: u8) {
-    if let Some(srv) = sv(s) {
-        srv.register_slot(slot);
-    }
-}
-pub fn ee_net_sv_unregister_slot(s: EeNetServer, slot: u8) {
-    if let Some(srv) = sv(s) {
-        srv.unregister_slot(slot);
-    }
-}
-pub fn ee_net_sv_remove_player_from_game_in_progress(
-    s: EeNetServer,
-    slot: u8,
-    was_booted: bool,
-    is_oos: bool,
-    game_is_exiting: bool,
-) {
-    if let Some(srv) = sv(s) {
-        srv.remove_player_from_game_in_progress(slot, was_booted, is_oos, game_is_exiting);
-    }
-}
-pub fn ee_net_sv_search_for_game(s: EeNetServer, start: bool) -> i32 {
-    sv(s).map_or(0, |srv| srv.search_for_game(start))
-}
-pub fn ee_net_sv_send_message_to(s: EeNetServer, slot: u8, msg: usize, guaranteed: bool) -> u32 {
-    sv(s).map_or(0, |srv| srv.send_message_to(slot, msg, guaranteed))
-}
-pub fn ee_net_sv_send_message_to_all(s: EeNetServer, msg: usize, guaranteed: bool) -> u32 {
-    sv(s).map_or(0, |srv| srv.send_message_to_all(msg, guaranteed))
-}
-pub fn ee_net_sv_send_to_all_and_wait(s: EeNetServer, msg: usize, timeout: u32, retries: u32) -> i32 {
-    sv(s).map_or(0, |srv| srv.send_to_all_and_wait(msg, timeout, retries))
-}
-/// Queue the producer's reference, or drop it if the server has already closed.
-pub fn enqueue_owned(s: EeNetServer, message: crate::net::server::OwnedMessage, timeout: u32, retries: u32) {
-    if let Some(server) = sv(s) {
-        server.enqueue_owned(message, timeout, retries);
-    }
-}
-pub fn ee_net_sv_tune_server(s: EeNetServer) -> bool {
-    sv(s).is_some_and(|srv| srv.tune_server())
-}
-pub fn ee_net_sv_xfer_file_to_client(s: EeNetServer, spec: usize, user_data: u32, slot: u8, id: &mut u32) -> i32 {
-    let Some(srv) = sv(s) else {
-        return ESError::kErrorNotFound as i32;
-    };
-    let mut x = 0;
-    if !srv.xfer_file_to_client(spec, user_data, slot, &mut x) {
-        return ESError::kErrorNotFound as i32;
-    }
-    *id = x;
-    ESError::kErrorOK as i32
-}
-pub fn ee_net_sv_queue_lengths(s: EeNetServer) -> (u32, u32) {
-    sv(s).map_or((0, 0), |srv| {
-        let (i, w) = srv.queue_lengths();
-        (i as u32, w as u32)
-    })
 }

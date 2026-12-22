@@ -1,0 +1,63 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -106,14 +106,39 @@
+ end
+
+--- Allow two tiles beyond weapon range for movement and unit footprints,
+--- with at least three tiles for melee. Range is in hundredths of a tile.
+-local function exposed(c, raiders)
+-    for _, r in ipairs(raiders) do
+-        local reach = math.max(3, 2 + (r.range or 0) / 100)
+-        if near(c, r.x, r.y, reach) then return true end
++-- Keep the per-pair test small. A crowded defense can reach
++-- thousands of checks in one 300,000-instruction micro step.
++local function exposed(x, y, raiders, reach2)
++    for i = 1, #raiders do
++        local r = raiders[i]
++        local dx, dy = x - r.x, y - r.y
++        if dx * dx + dy * dy <= reach2[i] then return true end
+     end
+     return false
+ end
+
++local function exposed_workers(citizens, victim, raiders)
++    -- Range is in hundredths of a tile. Allow two tiles for movement
++    -- and unit footprints, with at least three tiles for melee.
++    local reach2 = {}
++    for i, r in ipairs(raiders) do
++        local reach = math.max(3, 2 + (r.range or 0) / 100)
++        reach2[i] = reach * reach
++    end
++    -- Grouped workers can share a tile. Cache both safe and unsafe
++    -- results, keeping the victim exception specific to that worker.
++    local tiles, pull = {}, {}
++    for _, c in ipairs(citizens) do
++        local x, y = c.x, c.y
++        local column = tiles[x]
++        if not column then
++            column = {}
++            tiles[x] = column
++        end
++        if column[y] == nil then column[y] = exposed(x, y, raiders, reach2) end
++        if c.id == victim.id or column[y] then pull[#pull + 1] = c end
++    end
++    return pull
++end
++
+ local function targeted_retreat(memory)
+     return memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch
+@@ -340,11 +365,7 @@
+             and targeted_retreat(memory)
+         if targeted then
+-            local pull = {}
+-            for _, c in ipairs(citizens) do
+-                if c.id == victim.id or exposed(c, raiders) then pull[#pull + 1] = c end
+-            end
+-            citizens = pull
+-            if fallback and #pull >= LARGE_GROUP then hx, hy = away(pull, raiders, x, y, hx, hy, memory) end
+-            print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #pull))
++            citizens = exposed_workers(citizens, victim, raiders)
++            if fallback and #citizens >= LARGE_GROUP then hx, hy = away(citizens, raiders, x, y, hx, hy, memory) end
++            print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #citizens))
+         end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,

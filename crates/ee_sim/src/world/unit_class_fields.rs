@@ -9,8 +9,6 @@
 #![allow(non_snake_case)]
 
 use crate::ids::{BehaviorId, ClassId};
-use crate::units::obj_fields::EeCxxGraphicObject;
-use std::os::raw::c_void;
 
 /// `EEUnitClass`'s plain members (ee/EEUnit.h), in the class's order.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -197,22 +195,8 @@ pub struct EeUnitsUnitClassFields {
     pub mIsLandBuildingClass: bool,
 }
 
-/// The C++ classes the links point to (opaque; written `class X` / `struct X` in the generated header).
-pub struct EeCxxGraphicEffect {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxButtonObject {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxSoundObject {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxPhysicsModel {
-    _opaque: [u8; 0],
-}
-
 macro_rules! define_opaque_handle {
-    ($($(#[$meta:meta])* $name:ident => $target:ty;)*) => {
+    ($($(#[$meta:meta])* $name:ident;)*) => {
         $(
             $(#[$meta])*
             #[repr(transparent)]
@@ -240,24 +224,6 @@ macro_rules! define_opaque_handle {
                 pub const fn from_raw(raw: usize) -> Self {
                     Self(raw)
                 }
-
-                /// Wraps a mutable raw pointer (`null` -> [`Self::NONE`]).
-                #[inline]
-                pub fn from_ptr(ptr: *mut $target) -> Self {
-                    Self(ptr as usize)
-                }
-
-                /// Returns the mutable raw pointer (null when [`Self::NONE`]).
-                #[inline]
-                pub fn as_ptr(self) -> *mut $target {
-                    std::ptr::with_exposed_provenance_mut(self.0)
-                }
-
-                /// Casts the underlying raw pointer to `*mut U`.
-                #[inline]
-                pub fn cast<U>(self) -> *mut U {
-                    self.as_ptr().cast()
-                }
             }
         )*
     };
@@ -266,19 +232,25 @@ pub(crate) use define_opaque_handle;
 
 define_opaque_handle! {
     /// Opaque handle to a class's AI script (`EEUnitAction::GetScript`).
-    AiScriptHandle => c_void;
+    AiScriptHandle;
     /// Opaque handle to a `EEGraphicEffect`.
-    GraphicEffectHandle => EeCxxGraphicEffect;
+    GraphicEffectHandle;
     /// Opaque handle to a `EEGraphicObject`.
-    GraphicObjectHandle => EeCxxGraphicObject;
+    GraphicObjectHandle;
     /// Opaque handle to a `EEButtonObject`.
-    ButtonHandle => EeCxxButtonObject;
+    ButtonHandle;
     /// Opaque handle to a `EESoundObject`.
-    SoundObjectHandle => EeCxxSoundObject;
-    /// Opaque handle to a `EEPhysicsModel`.
-    PhysicsModelHandle => EeCxxPhysicsModel;
+    SoundObjectHandle;
     /// Opaque handle to an `EEUCUpgradeTable` entry (`EeDataUpgradeFields`).
-    UpgradeDataHandle => ee_data::tables::EeDataUpgradeFields;
+    UpgradeDataHandle;
+}
+
+impl crate::ids::IssuedKey for AiScriptHandle {
+    const KIND: crate::ids::KeyKind = crate::ids::KeyKind::Script;
+
+    fn from_issued(value: core::num::NonZeroUsize) -> Self {
+        Self(value.get())
+    }
 }
 
 /// `EEUnitClass`'s handle and ID members (units round 11; were C++ members of ee/EEUnit.h), the third base of
@@ -337,7 +309,7 @@ pub struct EeUnitsUnitClassLinks {
     /// the class it packs/unpacks into (EEMPackUnpack)
     pub mPackedClass: Option<ClassId>,
     /// the class's physics model
-    pub mPhysicsModel: PhysicsModelHandle,
+    pub mPhysicsModel: Option<crate::units::pm::Kind>,
     /// the record's upgrade table (`EEUCUpgradeTable::sTable`'s entry: its Rust record)
     pub mImprovements: UpgradeDataHandle,
     /// the units' default behaviour (EEUnitBehavior::sTable[record->mBehavior])
@@ -501,7 +473,7 @@ mod links_tests {
 
     #[test]
     fn the_effects_are_one_array_and_the_media_follow() {
-        let p = size_of::<*mut c_void>();
+        let p = size_of::<usize>();
         assert_eq!(
             offset_of!(EeUnitsUnitClassLinks, mBloodStainEffect) - offset_of!(EeUnitsUnitClassLinks, mAttachedEffect),
             28 * p
@@ -514,27 +486,30 @@ mod links_tests {
     #[test]
     fn the_slots_follow_the_constructors_order() {
         let mut l = EeUnitsUnitClassLinks::default();
-        let base = &raw const l as usize;
-        let at = |p: &mut GraphicEffectHandle| p as *mut _ as usize - base;
-        assert_eq!(at(l.effect_slot(0)), offset_of!(EeUnitsUnitClassLinks, mDeathEffect));
-        assert_eq!(at(l.effect_slot(9)), offset_of!(EeUnitsUnitClassLinks, mImpactBloodEffect));
-        assert_eq!(at(l.effect_slot(10)), offset_of!(EeUnitsUnitClassLinks, mAttachedEffect));
-        assert_eq!(at(l.effect_slot(11)), offset_of!(EeUnitsUnitClassLinks, mEffect090));
-        assert_eq!(at(l.effect_slot(12)), offset_of!(EeUnitsUnitClassLinks, mCreationEffect));
-        assert_eq!(at(l.effect_slot(18)), offset_of!(EeUnitsUnitClassLinks, mSpecialAttackEffect));
-        assert_eq!(at(l.effect_slot(24)), offset_of!(EeUnitsUnitClassLinks, mMoraleEffect));
-        assert_eq!(at(l.effect_slot(28)), offset_of!(EeUnitsUnitClassLinks, mBloodStainEffect));
-        let rel = |p: &mut Option<ClassId>| p as *mut _ as usize - base;
-        assert_eq!(rel(l.related_slot(4)), offset_of!(EeUnitsUnitClassLinks, mPackedClass));
-        assert_eq!(rel(l.related_slot(5)), offset_of!(EeUnitsUnitClassLinks, mRemainsClass));
+        for i in 0..29 {
+            *l.effect_slot(i) = GraphicEffectHandle::from_raw(100 + i);
+        }
+        let effects = [
+            (0, l.mDeathEffect),
+            (9, l.mImpactBloodEffect),
+            (10, l.mAttachedEffect),
+            (11, l.mEffect090),
+            (12, l.mCreationEffect),
+            (18, l.mSpecialAttackEffect),
+            (24, l.mMoraleEffect),
+            (28, l.mBloodStainEffect),
+        ];
+        for (i, effect) in effects {
+            assert_eq!(effect, GraphicEffectHandle::from_raw(100 + i), "effect {i}");
+        }
+        *l.related_slot(4) = Some(ClassId::new(4));
+        *l.related_slot(5) = Some(ClassId::new(5));
+        assert_eq!((l.mPackedClass, l.mRemainsClass), (Some(ClassId::new(4)), Some(ClassId::new(5))));
     }
 
     #[test]
     fn the_records_ids_follow_the_constructors_order() {
-        // SAFETY: the record is plain numbers and bytes: all zero is a value
-        let mut r: ee_data::tables::DbUnitClass = unsafe { std::mem::zeroed() };
-        r.mHealEffect = 3;
-        r.mUnusedFireTrailEffect = 4;
+        let mut r = ee_data::tables::DbUnitClass { mHealEffect: 3, mUnusedFireTrailEffect: 4, ..Default::default() };
         r.mAttachedEffect = 11;
         r.mPulseCannonEffect = 24;
         r.mMoraleEffect = 25;

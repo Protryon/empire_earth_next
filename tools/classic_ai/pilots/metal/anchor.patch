@@ -1,0 +1,43 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4165,6 +4165,29 @@
+         if stop then
+             print(string.format("classic_lua metal.leave patch=%d held=%d n=%d", patch, view.time - h.created, #h.units))
+             G.disband(a, h)
++        else
++            local target
++            for _, cat in ipairs({"soldier", "citizen", "building"}) do
++                for _, id in ipairs(ai.seen{enemy = true, category = cat, near = {u.x, u.y, 4}}) do
++                    local enemy = R.unit(id)
++                    if enemy and (cat ~= "building" or enemy.type == C.settlement) then target = id; break end
++                end
++                if target then break end
++            end
++            local back, fight = {}, {}
++            for _, id in ipairs(h.units) do
++                local v = R.unit(id)
++                if v and not v.inside then
++                    if d2(v.x, v.y, u.x, u.y) > 36 or not target and
++                            (v.action == "attack" or d2(v.x, v.y, u.x, u.y) > 9) then
++                        back[#back + 1] = id
++                    elseif target and (v.action ~= "attack" or v.target ~= target) then
++                        fight[#fight + 1] = id
++                    end
++                end
++            end
++            if #back > 0 then ai.move(back, u.x, u.y, {forced = true}) end
++            if #fight > 0 then ai.attack(fight, target) end
+         end
+         return
+     end
+@@ -4178,8 +4201,9 @@
+         end
+     end
+     if #guard < 4 then return end
+-    local group = G.create(a, {role = "ore", task = "defend", x = u.x, y = u.y, radius = 5, units = guard})
++    local group = G.create(a, {role = "ore", task = "defend", manual = true, x = u.x, y = u.y, radius = 5, units = guard})
+     group.ore, group.release = patch, view.time + 150000
++    ai.move(guard, u.x, u.y, {forced = true})
+     g.raid_n, g.ore = g.raid_n - #guard, nil
+     print(string.format("classic_lua metal.hold group=%d patch=%d pos=%d,%d n=%d", group.id, patch, u.x, u.y, #guard))
+ end

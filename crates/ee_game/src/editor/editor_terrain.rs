@@ -1,0 +1,237 @@
+//! The terrain palette owns its sorted table rows and thumbnails. The model holds the selected
+//! type, colour, paint mode and current preview. The tab owns its active brush stroke.
+
+mod preview;
+pub(crate) use preview::Preview;
+mod rows;
+use crate::editor::editor_form::SharedEditorModel;
+pub(crate) use rows::TerrainRow;
+
+use super::editor_elevation::{BrushHost, BrushPick};
+use super::editor_setnx::{Tables, Terrain};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum TerrainChange {
+    Load(i32),
+    Unload(i32),
+}
+
+pub(super) trait TerrainHost {
+    fn post(&mut self, change: TerrainChange, world: &mut ee_sim::World);
+}
+
+const IDS_SE_TERRAIN: i32 = 20508;
+const IDS_BULLDOZER: i32 = 20510;
+const IDS_TERRAIN_TYPE: u32 = 20511;
+const IDS_TERRAIN_COLOR: u32 = 20542;
+
+const ID_TERRAIN_BUTTON: u32 = 0xc8;
+const ID_BITMAP: u32 = 0xc9;
+const ID_MOUNTAINS_BUTTON: u32 = 0xca;
+const ID_TYPE_LABEL: u32 = 0xcb;
+const ID_TYPE_LIST: u32 = 0xcc;
+const ID_COLOR_LABEL: u32 = 0xce;
+const ID_COLOR_LIST: u32 = 0xcf;
+
+/// Painting mode shared by the editor, its paint area and the legacy radio callbacks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TerrainPaintMode {
+    #[default]
+    Terrain,
+    Bulldozer,
+}
+
+impl TerrainPaintMode {
+    pub const fn control_id(self) -> u32 {
+        match self {
+            Self::Terrain => ID_TERRAIN_BUTTON,
+            Self::Bulldozer => ID_MOUNTAINS_BUTTON,
+        }
+    }
+
+    pub(crate) fn from_radio(id: u32) -> Option<Self> {
+        match id {
+            ID_TERRAIN_BUTTON => Some(Self::Terrain),
+            ID_MOUNTAINS_BUTTON => Some(Self::Bulldozer),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct TerrainSelection {
+    pub mode: TerrainPaintMode,
+    pub kind: Option<u32>,
+    pub colour: Option<u32>,
+    pub kind_top: usize,
+    pub colour_top: usize,
+}
+
+pub(crate) const PALETTE_ROWS: usize = 5;
+
+/// The paint area's action (`CreatePaintAction`): none, a terrain (its id, the colour type's id), the bulldozer.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum PaintAction {
+    None,
+    Terrain(i32, i32),
+    Bulldozer,
+}
+
+#[derive(Default)]
+pub struct TerrainTab {
+    form: usize,
+    terrains: Vec<Terrain>,
+    pub(crate) entries: Vec<(String, String)>,
+    pub(crate) ramps: Vec<Vec<[f32; 3]>>,
+    /// the editor's colours: their terrain type index and id
+    colours: Vec<(usize, i32)>,
+    /// each terrain's colour set (the colour list's line)
+    pub(crate) sets: Vec<i32>,
+    pub(crate) previews: std::sync::Arc<[Option<iced_core::image::Handle>]>,
+    #[cfg(not(test))]
+    pub(crate) canvas: crate::editor::editor_paint::live::Canvas,
+    model: SharedEditorModel,
+}
+
+impl TerrainTab {
+    pub(crate) fn from_tables(tables: Tables, form: usize, model: SharedEditorModel) -> Self {
+        let sets = tables.colour_rows();
+        let mut t = TerrainTab {
+            form,
+            model,
+            terrains: tables.terrains,
+            colours: tables.colours.into_iter().map(|c| (c.index, c.id)).collect(),
+            ..Default::default()
+        };
+        t.model.lock().terrain = TerrainSelection {
+            mode: TerrainPaintMode::Terrain,
+            kind: (!t.terrains.is_empty()).then_some(0),
+            colour: sets.first().copied().map(|set| set as u32),
+            colour_top: (sets.first().copied().unwrap_or_default() as usize).saturating_sub(PALETTE_ROWS - 1),
+            kind_top: 0,
+        };
+        t.sets = sets;
+
+        t
+    }
+
+    /// Reserve the six palette slots, world canvas and preview for scripted control queries.
+    pub(crate) fn mount(&self, index: &mut u32) {
+        let mut model = self.model.lock();
+        model.terrain_start = Some(*index);
+        model.terrain_centered = true;
+        *index += TerrainRow::ALL.len() as u32 + 1;
+    }
+
+    /// Use the same filtered, sorted table order for the palette, paint actions and preview.
+    pub(crate) fn load_palette(
+        &mut self,
+        mut entry: impl FnMut(usize) -> (String, String),
+        mut ramp: impl FnMut(usize) -> Vec<[f32; 3]>,
+    ) {
+        self.entries = self.terrains.iter().map(|terrain| entry(terrain.table)).collect();
+        self.ramps = self.colours.iter().map(|&(index, _)| ramp(index)).collect();
+    }
+
+    pub(super) fn enter<H: TerrainHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        self.model.lock().terrain_active = true;
+        let selected = self.model.lock().terrain.kind;
+        self.refresh_preview();
+        if let Some(s) = selected {
+            h.post(TerrainChange::Load(self.terrains[s as usize].id), sim_world);
+        }
+    }
+
+    /// The selected preview persists when the tab closes, but the list no longer shows thumbnails.
+    pub(super) fn leave<H: TerrainHost + ?Sized>(&self, h: &mut H, sim_world: &mut ee_sim::World) {
+        let selected = self.model.lock().terrain.kind;
+        if let Some(s) = selected {
+            if (s as usize) < self.terrains.len() {
+                h.post(TerrainChange::Unload(self.terrains[s as usize].id), sim_world);
+            }
+        }
+        self.model.lock().terrain_active = false;
+    }
+
+    /// `SelectTerrain(line)`: the old terrain unloaded, the new one loaded (none out of range).
+    pub(super) fn select_terrain<H: TerrainHost + ?Sized>(&self, h: &mut H, line: u32, sim_world: &mut ee_sim::World) {
+        let old = self.model.lock().terrain.kind;
+        if let Some(old) = old {
+            h.post(TerrainChange::Unload(self.terrains[old as usize].id), sim_world);
+        }
+        if (line as usize) < self.terrains.len() {
+            self.model.lock().terrain.kind = Some(line);
+            h.post(TerrainChange::Load(self.terrains[line as usize].id), sim_world);
+        } else {
+            self.model.lock().terrain.kind = None;
+        }
+    }
+
+    /// The iced lists supply the chosen row directly. The type list also selects its default colour.
+    pub(super) fn pick_type<H: TerrainHost + ?Sized>(&self, h: &mut H, row: u32, sim_world: &mut ee_sim::World) {
+        if let Some(&set) = self.sets.get(row as usize) {
+            {
+                let mut model = self.model.lock();
+                let terrain = &mut model.terrain;
+                terrain.colour = Some(set as u32);
+                // Selecting a type scrolls its default colour into view.
+                let row = set as usize;
+                terrain.colour_top = terrain.colour_top.clamp(row.saturating_sub(PALETTE_ROWS - 1), row);
+            }
+            self.select_terrain(h, row, sim_world);
+            self.refresh_preview();
+        }
+    }
+
+    pub(crate) fn pick_colour(&self, row: u32) {
+        if (row as usize) < self.colours.len() {
+            self.model.lock().terrain.colour = Some(row);
+            self.refresh_preview();
+        }
+    }
+
+    pub(super) fn update(&self, host: &mut impl BrushHost, world: &ee_sim::World) {
+        if let Some(at) = host.current_mouse(self.form) {
+            self.mouse_move(host, at, world);
+        }
+    }
+
+    pub(super) fn mouse_move(&self, host: &mut impl BrushHost, at: [f32; 2], world: &ee_sim::World) {
+        let centered = self.model.lock().terrain.mode != TerrainPaintMode::Bulldozer;
+        host.highlight(self.form, at, BrushPick::Ground { centered }, world);
+    }
+
+    /// `CreatePaintAction`'s choice: the terrain radio checked, a terrain with its colour type (the selected one, else
+    /// the terrain's own type used as a line, an id 0 past the list's end; none without a selected terrain), else the
+    /// bulldozer.
+    pub fn paint_action(&self) -> (PaintAction, Option<bool>) {
+        let selection = self.model.lock().terrain;
+        if selection.mode == TerrainPaintMode::Bulldozer {
+            return (PaintAction::Bulldozer, Some(false));
+        }
+        let Some(ty) = selection.kind else { return (PaintAction::None, None) };
+        let Some(terrain) = self.terrains.get(ty as usize) else { return (PaintAction::None, None) };
+        let colour = selection.colour.unwrap_or(terrain.colour_type as u32);
+        let colour_id = self.colours.get(colour as usize).map_or(0, |c| c.1);
+        (PaintAction::Terrain(terrain.id, colour_id), Some(true))
+    }
+
+    /// Capture the offset when a stroke begins. Radio changes alone never move a running stroke.
+    pub(crate) fn begin_paint(&self) -> PaintAction {
+        let (action, centered) = self.paint_action();
+        if let Some(centered) = centered {
+            self.model.lock().terrain_centered = centered;
+        }
+        action
+    }
+
+    pub(crate) fn terrain_ids(&self) -> impl Iterator<Item = i32> + '_ {
+        self.terrains.iter().map(|terrain| terrain.id)
+    }
+    pub(crate) fn colour_ids(&self) -> impl Iterator<Item = i32> + '_ {
+        self.colours.iter().map(|&(_, id)| id)
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -58,7 +58,7 @@ impl DrawnHost for Host<'_> {
         self.text.push_str(&format!(" C{}", r as i32));
         r
     }
-    fn model_in_view(&mut self, x: f32, y: f32) -> bool {
+    fn model_in_view(&mut self, x: f32, y: f32, _sim_world: &ee_sim::World) -> bool {
         let r = self.r.next() % 4 != 0;
         let z = x * 0.25 - y * 0.125;
         self.text.push_str(&format!(
@@ -87,6 +87,7 @@ struct Class {
 
 #[test]
 fn the_world_walk_matches_the_cpp() {
+    let sim_world = &mut ee_sim::World::new();
     let mut r = Lcg(1);
     let mut lines = GOLDEN.lines();
     const CATEGORIES: [i32; 5] = [1, 6, 0x16, 0x19, 3];
@@ -163,7 +164,7 @@ fn the_world_walk_matches_the_cpp() {
             scale,
             text: format!("U {unit} {case} |"),
         };
-        let result = unit_drawn(&f, &mut h);
+        let result = unit_drawn(&f, &mut h, sim_world);
         let mut text = h.text;
         text.push_str(&format!(
             " = {} F {}",

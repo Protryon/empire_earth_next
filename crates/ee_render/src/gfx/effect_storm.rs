@@ -1,27 +1,20 @@
-//! The weather storms on the effects' records (`EEE3DStorm`, `EEE3DRain`, `EEE3DSnow`,
-//! `src/Empire Earth/Graphics Thread/EEE3DStorm.cpp`, `EEE3DRain.cpp`, `EEE3DSnow.cpp`): the storm's tiles, centre,
-//! move and bounds, the set-up's centre and radius, the drops and flakes (spawned over random tiles, falling, the
-//! flakes spinning and drifting), the rain's thunder timer, the respawn after a load, Load and Save. The tiles and the
-//! drops are a Rust value the record owns (`EeGfxEffectStorm::lists`, made on first use, freed with the record).
-//! The C++ keeps the sounds, the shared drop and flake models, the draws and every call into the world.
-//!
-//! Simulation state (RUST_PLAN 2.1): the C++'s f32 operations in order, the effects' random draws in the original's
-//! order and count, `lrintf` for `UMFloatToLong`.
+//! Rain and snow presentation. The simulation supplies the moving tiles.
+//! The legacy effect archive stores their positions alongside the drops,
+//! flakes, thunder timer and presentation parameters.
 
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::types::Ge3DPoint;
 use ee_base::math::um;
 
-use crate::gfx::effect_state::{
-    load_point, random, random_float, random_long, save_point, EeGfxEffectRecord, EffectFile,
-};
+use crate::gfx::effect_state::{load_point, save_point, EeGfxEffectRecord, EffectFile, EffectRandom};
 
 /// `kErrorOK`.
 const OK: i32 = 0;
 
 /// The rain (`EEE3DRain`).
-pub const EE_GFX_EFFECT_KIND_RAIN: i32 = 0x2a;
+pub const EE_GFX_EFFECT_KIND_RAIN: EffectKind = EffectKind(0x2a);
 /// The snow (`EEE3DSnow`).
-pub const EE_GFX_EFFECT_KIND_SNOW: i32 = 0x3d;
+pub const EE_GFX_EFFECT_KIND_SNOW: EffectKind = EffectKind(0x3d);
 
 /// The rain's ms to full strength, its spawn density and its thunder delay.
 const RAIN_FADE_TIME: f32 = 6500.0;
@@ -40,10 +33,10 @@ const MAX_NEW_DROPS: u32 = 0x41;
 const MAX_DROPS: usize = 0x578;
 
 /// A storm's state (`EEE3DStorm`'s, `EEE3DRain`'s and `EEE3DSnow`'s plain members).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct EeGfxEffectStorm {
     /// the tiles and the drops (owned: made on first use, freed with the record)
-    pub lists: *mut EeGfxStormLists,
+    pub lists: Option<Box<EeGfxStormLists>>,
     /// `mCenter`: the tiles' mean (saved)
     pub center_x: i32,
     pub center_y: i32,
@@ -72,13 +65,13 @@ pub struct EeGfxEffectStorm {
     /// the rain's `mSoundID`, `mRumbleID1`, `mRumbleID2`: the graphic effect's int params 1-3 (sound object ids)
     pub sounds: [u32; 3],
     /// the drops `Queue` copied for this frame's draw (owned: made by the first queue, freed with the record)
-    pub draws: *mut EeGfxStormDraws,
+    pub draws: Option<Box<EeGfxStormDraws>>,
 }
 
 impl Default for EeGfxEffectStorm {
     fn default() -> EeGfxEffectStorm {
         EeGfxEffectStorm {
-            lists: std::ptr::null_mut(),
+            lists: None,
             center_x: 0,
             center_y: 0,
             fall_speed: 0.0,
@@ -94,7 +87,7 @@ impl Default for EeGfxEffectStorm {
             rumble_delay: 0.0,
             model: crate::gfx::raster::EeGfxModel::NULL,
             sounds: [0; 3],
-            draws: std::ptr::null_mut(),
+            draws: None,
         }
     }
 }
@@ -137,26 +130,26 @@ pub struct EeGfxStormDraws {
 
 /// The world a storm reads and calls into.
 pub trait StormHost {
-    /// the map has the tile (`GetTile`)
-    fn on_map(&mut self, x: i32, y: i32) -> bool;
     /// the tile is deep or shallow water (false off the map)
     fn is_water(&mut self, x: i32, y: i32) -> bool;
     /// the terrain mesh's `GetZ(x, y)`
     fn ground_z(&mut self, x: i32, y: i32) -> f32;
-    /// `EEGetNextTile(from, EEGetTileDirection(from, to), 1)`: the tile one step from `from` towards `to`
-    fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2];
+}
+
+pub trait RainHost: StormHost {
     /// the land ripple placed where a drop hit the water (`CreatePlacedEffect`)
     fn ripple(&mut self, x: f32, y: f32);
 }
 
 /// The storm's tiles over the given ones (the constructor; the record holds the other defaults).
 pub fn storm_new(lists: &mut EeGfxStormLists, tiles: &[[i32; 2]]) {
-    lists.tiles = tiles.to_vec();
+    lists.tiles.clear();
+    lists.tiles.extend_from_slice(tiles);
 }
 
 /// The rain's constructor: the first thunder within 2.25 s.
-pub fn rain_new(r: &mut EeGfxEffectRecord) {
-    r.storm.rumble_delay = random_float(0.0, 0.25) * RAIN_RUMBLE_DELAY;
+pub fn rain_new(rng: &EffectRandom, r: &mut EeGfxEffectRecord) {
+    r.storm.rumble_delay = rng.random_float(0.0, 0.25) * RAIN_RUMBLE_DELAY;
 }
 
 /// The tiles' mean the original divides as unsigned.
@@ -181,63 +174,6 @@ pub fn storm_center<H: StormHost>(r: &mut EeGfxEffectRecord, l: &EeGfxStormLists
     s.center_x = mean(sx, l.tiles.len());
     let z = host.ground_z(s.center_x, s.center_y);
     Some(Ge3DPoint { x: s.center_x as f32, y: s.center_y as f32, z })
-}
-
-/// Extends `b` (left, top, right, bottom) by a tile (`U2DRectangle::Extend`).
-fn extend(b: &mut [i32; 4], t: [i32; 2]) {
-    b[0] = b[0].min(t[0]);
-    b[2] = b[2].max(t[0]);
-    b[1] = b[1].min(t[1]);
-    b[3] = b[3].max(t[1]);
-}
-
-/// `EEE3DStorm::Move`: every tile one step towards its place around the new centre (one that would leave the map
-/// stays), the new centre, the tiles' bounds in `bounds` (left, top, right, bottom; from the old centre), the radius
-/// half the longer side; the point on the terrain at the centre for the C++'s `SetTransformation` (none and nothing
-/// changed without tiles).
-pub fn storm_move<H: StormHost>(
-    r: &mut EeGfxEffectRecord,
-    l: &mut EeGfxStormLists,
-    to: [i32; 2],
-    bounds: &mut [i32; 4],
-    host: &mut H,
-) -> Option<Ge3DPoint> {
-    if l.tiles.is_empty() {
-        return None;
-    }
-    let (cx, cy) = (r.storm.center_x, r.storm.center_y);
-    *bounds = [cx, cy, cx, cy];
-    let mut sx = 0i32;
-    let mut sy = 0i32;
-    for i in (0..l.tiles.len()).rev() {
-        let t = l.tiles[i];
-        let target = [to[0].wrapping_add(t[0].wrapping_sub(cx)), to[1].wrapping_add(t[1].wrapping_sub(cy))];
-        let next = host.step_toward(t, target);
-        if host.on_map(next[0], next[1]) {
-            l.tiles[i] = next;
-        }
-        sx = sx.wrapping_add(l.tiles[i][0]);
-        sy = sy.wrapping_add(l.tiles[i][1]);
-        extend(bounds, l.tiles[i]);
-    }
-    r.storm.center_y = mean(sy, l.tiles.len());
-    r.storm.center_x = mean(sx, l.tiles.len());
-    let z = host.ground_z(r.storm.center_x, r.storm.center_y);
-    let radius = (bounds[2].wrapping_sub(bounds[0]) / 2).max(bounds[3].wrapping_sub(bounds[1]) / 2);
-    r.bounding_radius = radius as f32;
-    Some(Ge3DPoint { x: r.storm.center_x as f32, y: r.storm.center_y as f32, z })
-}
-
-/// `EEE3DStorm::GetBounds`: the tiles' bounding box (false and `bounds` unchanged without tiles).
-pub fn storm_bounds(l: &EeGfxStormLists, bounds: &mut [i32; 4]) -> bool {
-    let Some(&last) = l.tiles.last() else {
-        return false;
-    };
-    *bounds = [last[0], last[1], last[0], last[1]];
-    for t in l.tiles[..l.tiles.len() - 1].iter().rev() {
-        extend(bounds, *t);
-    }
-    true
 }
 
 /// `SetUp` (the rain's and the snow's, one body): the tiles' mean as floats, the radius reaching the farthest tile
@@ -270,23 +206,23 @@ pub fn storm_set_up<H: StormHost>(r: &mut EeGfxEffectRecord, l: &EeGfxStormLists
 
 /// `AddDrop` / `AddFlake`: a drop at a random point of a random tile at the spawn height, falling to the ground (0
 /// over water); a flake also draws its drift.
-pub fn add_drop<H: StormHost>(r: &EeGfxEffectRecord, l: &mut EeGfxStormLists, host: &mut H) {
+pub fn add_drop<H: StormHost>(rng: &EffectRandom, r: &EeGfxEffectRecord, l: &mut EeGfxStormLists, host: &mut H) {
     if l.tiles.is_empty() {
         return;
     }
-    let index = random_long(0, (l.tiles.len() as i32).wrapping_sub(1));
+    let index = rng.random_long(0, (l.tiles.len() as i32).wrapping_sub(1));
     let tile = l.tiles[(index.max(0) as usize).min(l.tiles.len() - 1)];
-    let rx = random_float(0.0, 1.0);
+    let rx = rng.random_float(0.0, 1.0);
     let x = tile[0] as f32 + rx;
-    let ry = random_float(0.0, 1.0);
+    let ry = rng.random_float(0.0, 1.0);
     let y = tile[1] as f32 + ry;
     let water = host.is_water(tile[0], tile[1]);
     let ground_z = if water { 0.0 } else { host.ground_z(tile[0], tile[1]) };
     let angle = ry * TWO_PI;
     let mut drift = Ge3DPoint::default();
     if r.kind == EE_GFX_EFFECT_KIND_SNOW {
-        drift.x = random_float(-1.0, 1.0);
-        drift.y = random_float(-1.0, 1.0);
+        drift.x = rng.random_float(-1.0, 1.0);
+        drift.y = rng.random_float(-1.0, 1.0);
     }
     l.drops.push(EeGfxStormDrop {
         position: Ge3DPoint { x, y, z: r.storm.spawn_height },
@@ -299,20 +235,21 @@ pub fn add_drop<H: StormHost>(r: &EeGfxEffectRecord, l: &mut EeGfxStormLists, ho
 
 /// The rain's thunder timer (`StartSounds`' part): the delay counts down by the tick; when it runs out, the next
 /// is 5 to 14 s away. 0: no thunder; 1 or 2: the graphic effect's rumble sound 1 or 2 plays.
-pub fn rain_rumble(r: &mut EeGfxEffectRecord, tick_time: f32) -> i32 {
+pub fn rain_rumble(rng: &EffectRandom, r: &mut EeGfxEffectRecord, tick_time: f32) -> i32 {
     r.storm.rumble_delay -= tick_time;
     if r.storm.rumble_delay > 0.0 {
         return 0;
     }
-    let which = if random_long(0, 10) > 4 { 1 } else { 2 };
-    r.storm.rumble_delay = um::floor(random_float(0.0, 1.0) * RAIN_RUMBLE_DELAY).wrapping_add(5000) as f32;
+    let which = if rng.random_long(0, 10) > 4 { 1 } else { 2 };
+    r.storm.rumble_delay = um::floor(rng.random_float(0.0, 1.0) * RAIN_RUMBLE_DELAY).wrapping_add(5000) as f32;
     which
 }
 
 /// `UpdateDrops` / `UpdateFlakes`: new drops towards a count that ramps up (6.5 s for rain, 0.5 s for snow), then
 /// keeps growing (at most 65 a tick, none above 1400); the drops fall (the snow by the tick over the game speed,
 /// spinning and drifting), and those below the ground go (a rain drop over water ripples one time in 16).
-fn update_drops<H: StormHost>(
+fn update_drops<H: RainHost>(
+    rng: &EffectRandom,
     r: &mut EeGfxEffectRecord,
     l: &mut EeGfxStormLists,
     tick_time: f32,
@@ -320,28 +257,30 @@ fn update_drops<H: StormHost>(
     host: &mut H,
 ) {
     let snow = r.kind == EE_GFX_EFFECT_KIND_SNOW;
-    let s = r.storm;
+    let s = &r.storm;
+    let (elapsed, density, duration, sustained, spawned, intensity, fall_speed) =
+        (s.elapsed, s.density, s.duration, s.sustained, s.count, s.intensity, s.fall_speed);
     let n = l.tiles.len() as f32;
     let (elapsed_s, target, fade) = if snow {
-        let time = if s.elapsed < SNOW_FADE_TIME { s.elapsed } else { SNOW_FADE_TIME };
-        (tick_time * 0.001 / game_speed, um::lrintf(time * 0.001 * n * s.density * SNOW_DENSITY), SNOW_FADE_TIME)
+        let time = if elapsed < SNOW_FADE_TIME { elapsed } else { SNOW_FADE_TIME };
+        (tick_time * 0.001 / game_speed, um::lrintf(time * 0.001 * n * density * SNOW_DENSITY), SNOW_FADE_TIME)
     } else {
-        let time = if s.elapsed < RAIN_FADE_TIME { s.elapsed } else { RAIN_FADE_TIME };
-        (tick_time * 0.001, um::lrintf(n * time * RAIN_DENSITY * s.density * 0.001), RAIN_FADE_TIME)
+        let time = if elapsed < RAIN_FADE_TIME { elapsed } else { RAIN_FADE_TIME };
+        (tick_time * 0.001, um::lrintf(n * time * RAIN_DENSITY * density * 0.001), RAIN_FADE_TIME)
     };
     let mut extra = 0u32;
-    if s.elapsed > fade {
-        let v = n * (s.density * ((s.elapsed - fade) * 0.001));
+    if elapsed > fade {
+        let v = n * (density * ((elapsed - fade) * 0.001));
         extra = um::lrintf(if v > 0.0 { v } else { 0.0 }) as u32;
     }
     let mut missing = 0u32;
-    if s.duration as f32 > s.elapsed || s.sustained {
-        missing = (target as u32).wrapping_sub(s.count).wrapping_add(extra);
+    if duration as f32 > elapsed || sustained {
+        missing = (target as u32).wrapping_sub(spawned).wrapping_add(extra);
         if (missing as i32) < 0 {
             missing = (missing as i32).wrapping_neg() as u32;
         }
     }
-    let mut count = um::lrintf(missing as f32 * s.intensity) as u32;
+    let mut count = um::lrintf(missing as f32 * intensity) as u32;
     if count >= MAX_NEW_DROPS {
         count = MAX_NEW_DROPS;
     }
@@ -349,19 +288,19 @@ fn update_drops<H: StormHost>(
         count = 0;
     }
     for _ in 0..count {
-        add_drop(r, l, host);
+        add_drop(rng, r, l, host);
         r.storm.count = r.storm.count.wrapping_add(1);
     }
-    let fall = elapsed_s * s.fall_speed;
+    let fall = elapsed_s * fall_speed;
     let mut i = 0;
     while i < l.drops.len() {
         let d = &mut l.drops[i];
         let gone = if snow {
             d.position.z = fall + d.position.z;
             d.angle += SNOW_SPIN;
-            if random() < SNOW_TURN_CHANCE {
-                d.drift.x = random_float(-1.0, 1.0);
-                d.drift.y = random_float(-1.0, 1.0);
+            if rng.random() < SNOW_TURN_CHANCE {
+                d.drift.x = rng.random_float(-1.0, 1.0);
+                d.drift.y = rng.random_float(-1.0, 1.0);
                 d.drift.z = 0.0;
             }
             d.position.x = d.drift.x * SNOW_DRIFT + d.position.x;
@@ -376,7 +315,7 @@ fn update_drops<H: StormHost>(
             continue;
         }
         let d = l.drops.remove(i);
-        if !snow && random_long(0, 15) == 0 && d.water {
+        if !snow && rng.random_long(0, 15) == 0 && d.water {
             host.ripple(d.position.x, d.position.y);
         }
     }
@@ -384,14 +323,15 @@ fn update_drops<H: StormHost>(
 
 /// `Step` (after the rain's sounds): the drops, the storm's age; 7 once its duration has passed unless sustained
 /// (the snow also waits for its last flake).
-pub fn storm_step<H: StormHost>(
+pub fn storm_step<H: RainHost>(
+    rng: &EffectRandom,
     r: &mut EeGfxEffectRecord,
     l: &mut EeGfxStormLists,
     tick_time: f32,
     game_speed: f32,
     host: &mut H,
 ) -> i32 {
-    update_drops(r, l, tick_time, game_speed, host);
+    update_drops(rng, r, l, tick_time, game_speed, host);
     r.storm.elapsed += tick_time;
     let mut res = 0;
     if r.storm.elapsed >= r.storm.duration as f32
@@ -406,28 +346,24 @@ pub fn storm_step<H: StormHost>(
 
 /// `RepairPointers`' part (after the C++ read the graphic effect again): the saved number of drops respawned at
 /// random heights, the storm restored.
-pub fn storm_repair<H: StormHost>(r: &mut EeGfxEffectRecord, l: &mut EeGfxStormLists, host: &mut H) {
+pub fn storm_repair<H: StormHost>(
+    rng: &EffectRandom,
+    r: &mut EeGfxEffectRecord,
+    l: &mut EeGfxStormLists,
+    host: &mut H,
+) {
     for _ in 0..r.storm.loaded {
-        add_drop(r, l, host);
+        add_drop(rng, r, l, host);
     }
     for d in &mut l.drops {
-        d.position.z = random() * r.storm.spawn_height;
+        d.position.z = rng.random() * r.storm.spawn_height;
     }
     r.storm.loaded = 0;
     r.storm.restored = true;
 }
 
 /// `U2DPoint<long>::Load(FSFile&)`: 4 on a closed file.
-fn load_center<F: EffectFile>(f: &mut F, x: &mut i32, y: &mut i32) -> i32 {
-    if !f.is_open() {
-        return 4;
-    }
-    let mut res = f.read_i32(x);
-    if res == OK {
-        res = f.read_i32(y);
-    }
-    res
-}
+use ee_sim::app::storm::archive::{load_footprint, save_footprint};
 
 /// `EEE3DStorm::Load`'s and the leaf's own reads after `EEEffect3D::Load`'s: the age, the tiles, the centre, the
 /// intensity, the sustained flag; the count, the rain's thunder delay, a position (discarded), the radius and the
@@ -435,29 +371,8 @@ fn load_center<F: EffectFile>(f: &mut F, x: &mut i32, y: &mut i32) -> i32 {
 pub fn load_storm<F: EffectFile>(r: &mut EeGfxEffectRecord, l: &mut EeGfxStormLists, f: &mut F) -> i32 {
     let s = &mut r.storm;
     let mut res = f.read_f32(&mut s.elapsed);
-    let mut count = 0u32;
     if res == OK {
-        res = f.read_u32(&mut count);
-    }
-    if res == OK {
-        let mut i = 0;
-        while i < count && res == OK {
-            i += 1;
-            let mut x = 0i32;
-            let mut y = 0i32;
-            res = f.read_i32(&mut x);
-            if res != OK {
-                continue;
-            }
-            res = f.read_i32(&mut y);
-            if res != OK {
-                continue;
-            }
-            l.tiles.push([x, y]);
-        }
-    }
-    if res == OK {
-        res = load_center(f, &mut s.center_x, &mut s.center_y);
+        res = load_footprint(f, &mut l.tiles, &mut s.center_x, &mut s.center_y);
     }
     if res == OK {
         res = f.read_f32(&mut s.intensity);
@@ -492,29 +407,7 @@ pub fn save_storm<F: EffectFile>(r: &EeGfxEffectRecord, l: &EeGfxStormLists, f: 
     let s = &r.storm;
     let mut res = f.write_f32(s.elapsed);
     if res == OK {
-        res = f.write_u32(l.tiles.len() as u32);
-    }
-    if res == OK {
-        for t in &l.tiles {
-            if res != OK {
-                break;
-            }
-            res = f.write_i32(t[0]);
-            if res == OK {
-                res = f.write_i32(t[1]);
-            }
-        }
-    }
-    if res == OK {
-        res = if f.is_open() {
-            let mut v = f.write_i32(s.center_x);
-            if v == OK {
-                v = f.write_i32(s.center_y);
-            }
-            v
-        } else {
-            4
-        };
+        res = save_footprint(f, &l.tiles, [s.center_x, s.center_y]);
     }
     if res == OK {
         res = f.write_f32(s.intensity);
@@ -548,10 +441,51 @@ pub fn storm_draws(l: &EeGfxStormLists, out: &mut [EeGfxStormDraw]) {
     }
 }
 
+/// A weather effect can be omitted by graphics detail or retire before
+/// its storm. The legacy save still needs its geometry at the same handle.
+pub struct ArchivedStorm {
+    pub handle: u32,
+    pub graphic_id: i32,
+    pub rain: bool,
+    pub tiles: Vec<[i32; 2]>,
+    pub center: [i32; 2],
+    pub intensity: f32,
+    pub radius: f32,
+}
+
+impl ArchivedStorm {
+    pub(super) fn save<F: EffectFile>(self, file: &mut F) -> i32 {
+        use crate::gfx::effect_state::{save_3d, save_base};
+        let kind = if self.rain { EE_GFX_EFFECT_KIND_RAIN } else { EE_GFX_EFFECT_KIND_SNOW };
+        let mut record = EeGfxEffectRecord::new(kind);
+        record.handle = self.handle;
+        let [x, y] = self.center;
+        record.tile_x = x;
+        record.tile_y = y;
+        record.transformation.m[0][3] = x as f32;
+        record.transformation.m[1][3] = y as f32;
+        record.bounding_radius = self.radius;
+        record.storm.center_x = x;
+        record.storm.center_y = y;
+        record.storm.intensity = self.intensity;
+        record.storm.sustained = true;
+        let mut result = file.write_u32(kind.0 as u32);
+        if result == OK {
+            result = save_base(&record, file, self.graphic_id, u32::MAX);
+        }
+        if result == OK {
+            result = save_3d(&record, file);
+        }
+        if result == OK {
+            result = save_storm(&record, &EeGfxStormLists { tiles: self.tiles, drops: Vec::new() }, file);
+        }
+        result
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::gfx::effect_state::{random_seed, set_random_seed, RANDOM_TESTS};
     use ee_base::random::URandom;
 
     /// A map of land tiles at height x + y, water where x is 7, 0..20 square; the moves step one tile in x towards
@@ -563,10 +497,6 @@ mod tests {
     }
 
     impl StormHost for World {
-        fn on_map(&mut self, x: i32, y: i32) -> bool {
-            self.calls.push('m');
-            (0..20).contains(&x) && (0..20).contains(&y)
-        }
         fn is_water(&mut self, x: i32, _y: i32) -> bool {
             self.calls.push('w');
             x == 7
@@ -575,10 +505,8 @@ mod tests {
             self.calls.push('z');
             (x + y) as f32
         }
-        fn step_toward(&mut self, from: [i32; 2], to: [i32; 2]) -> [i32; 2] {
-            self.calls.push('s');
-            [from[0] + (to[0] - from[0]).signum(), from[1] + (to[1] - from[1]).signum()]
-        }
+    }
+    impl RainHost for World {
         fn ripple(&mut self, x: f32, y: f32) {
             self.ripples.push((x, y));
         }
@@ -641,7 +569,7 @@ mod tests {
         }
     }
 
-    fn storm(kind: i32, tiles: &[[i32; 2]]) -> (EeGfxEffectRecord, EeGfxStormLists) {
+    fn storm(kind: EffectKind, tiles: &[[i32; 2]]) -> (EeGfxEffectRecord, EeGfxStormLists) {
         let r = EeGfxEffectRecord::new(kind);
         let mut l = EeGfxStormLists::default();
         storm_new(&mut l, tiles);
@@ -655,7 +583,7 @@ mod tests {
     }
 
     #[test]
-    fn defaults_center_and_bounds() {
+    fn defaults_and_center() {
         let (mut r, l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[4, 5], [6, 9], [2, 7]]);
         assert_eq!(r.storm.intensity, 1.0);
         assert_eq!(r.storm.duration, 5000);
@@ -663,33 +591,9 @@ mod tests {
         let p = storm_center(&mut r, &l, &mut w).unwrap();
         assert_eq!((r.storm.center_x, r.storm.center_y), (4, 7));
         assert_eq!(p, Ge3DPoint { x: 4.0, y: 7.0, z: 11.0 });
-        let mut b = [99; 4];
-        assert!(storm_bounds(&l, &mut b));
-        assert_eq!(b, [2, 5, 6, 9]);
         let empty = EeGfxStormLists::default();
-        assert!(!storm_bounds(&empty, &mut b));
-        assert_eq!(b, [2, 5, 6, 9]);
         assert!(storm_center(&mut r, &empty, &mut w).is_none());
         assert_eq!((r.storm.center_x, r.storm.center_y), (4, 7));
-    }
-
-    #[test]
-    fn move_steps_each_tile_once_and_keeps_tiles_on_the_map() {
-        let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_SNOW, &[[0, 0], [2, 0], [1, 2]]);
-        let mut w = World::default();
-        storm_center(&mut r, &l, &mut w);
-        assert_eq!((r.storm.center_x, r.storm.center_y), (1, 0));
-        let mut b = [0; 4];
-        // towards (-5, 3): x would leave the map for the first tile, which stays
-        let p = storm_move(&mut r, &mut l, [-5, 3], &mut b, &mut w).unwrap();
-        assert_eq!(l.tiles, vec![[0, 0], [1, 1], [0, 3]]);
-        // the bounds start at the old centre
-        assert_eq!(b, [0, 0, 1, 3]);
-        assert_eq!((r.storm.center_x, r.storm.center_y), (0, 1));
-        assert_eq!(r.bounding_radius, 1.0);
-        assert_eq!(p, Ge3DPoint { x: 0.0, y: 1.0, z: 1.0 });
-        let mut e = EeGfxStormLists::default();
-        assert!(storm_move(&mut r, &mut e, [3, 3], &mut b, &mut w).is_none());
     }
 
     #[test]
@@ -706,8 +610,8 @@ mod tests {
 
     #[test]
     fn drops_spawn_fall_and_ripple_in_the_original_draw_order() {
-        let _turn = RANDOM_TESTS.lock();
-        set_random_seed(77);
+        let rng = EffectRandom::default();
+        rng.set_random_seed(77);
         let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[7, 1], [3, 2]]);
         r.storm.fall_speed = -40.0;
         r.storm.spawn_height = 10.0;
@@ -716,13 +620,13 @@ mod tests {
         let mut w = World::default();
         let mut g = URandom { seed: 77 };
         // tick 1: elapsed 0: no target, no extra
-        assert_eq!(storm_step(&mut r, &mut l, 100.0, 1.0, &mut w), 0);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), 0);
         assert!(l.drops.is_empty());
-        assert_eq!(random_seed(), 77);
+        assert_eq!(rng.random_seed(), 77);
         // tick 2 at 100 ms: target lrintf(2 * 100 * 0.4 * 1 * 0.001) = 0
         r.storm.elapsed = 5000.0;
         // target lrintf(2 * 5000 * 0.4 * 0.001) = 4
-        assert_eq!(storm_step(&mut r, &mut l, 100.0, 1.0, &mut w), 0);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), 0);
         assert_eq!(r.storm.count, 4);
         assert_eq!(l.drops.len(), 4);
         for d in &l.drops {
@@ -743,7 +647,7 @@ mod tests {
         r.storm.fall_speed = -80.0;
         r.storm.duration = 0;
         let drops = l.drops.clone();
-        assert_eq!(storm_step(&mut r, &mut l, 100.0, 1.0, &mut w), 7);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 100.0, 1.0, &mut w), 7);
         let mut ripples = Vec::new();
         for d in &drops {
             if long(&mut g, 0, 15) == 0 && d.water {
@@ -752,12 +656,12 @@ mod tests {
         }
         assert!(l.drops.is_empty());
         assert_eq!(w.ripples, ripples);
-        assert_eq!(random_seed(), g.seed);
+        assert_eq!(rng.random_seed(), g.seed);
     }
 
     #[test]
     fn missing_count_is_unsigned_and_capped() {
-        let _turn = RANDOM_TESTS.lock();
+        let rng = EffectRandom::default();
         let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[3, 3]]);
         r.storm.density = 1.0;
         r.storm.elapsed = 6500.0;
@@ -767,39 +671,39 @@ mod tests {
         r.storm.duration = 10_000_000;
         let mut w = World::default();
         // target lrintf(1 * 6500 * 0.4 * 0.001) = 3: missing |3 - 10| = 7
-        storm_step(&mut r, &mut l, 0.0, 1.0, &mut w);
+        storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
         assert_eq!(r.storm.count, 17);
         assert_eq!(l.drops.len(), 7);
         // far behind: at most 65
         r.storm.count = 0;
         r.storm.elapsed = 6500.0 + 1_000_000.0;
-        storm_step(&mut r, &mut l, 0.0, 1.0, &mut w);
+        storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
         assert_eq!(r.storm.count, 65);
         // none above 1400 drops
         l.drops.resize(1401, EeGfxStormDrop::default());
-        storm_step(&mut r, &mut l, 0.0, 1.0, &mut w);
+        storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w);
         assert_eq!(r.storm.count, 65);
         // past its duration and not sustained: none
         l.drops.clear();
         r.storm.duration = 0;
         r.storm.elapsed = 10.0;
-        assert_eq!(storm_step(&mut r, &mut l, 0.0, 1.0, &mut w), 7);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w), 7);
         assert!(l.drops.is_empty());
         r.storm.sustained = true;
-        assert_eq!(storm_step(&mut r, &mut l, 0.0, 1.0, &mut w), 0);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 0.0, 1.0, &mut w), 0);
         assert!(!l.drops.is_empty());
     }
 
     #[test]
     fn snow_drifts_spins_and_waits_for_its_last_flake() {
-        let _turn = RANDOM_TESTS.lock();
-        set_random_seed(5);
+        let rng = EffectRandom::default();
+        rng.set_random_seed(5);
         let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_SNOW, &[[2, 2]]);
         r.storm.spawn_height = 3.0;
         r.storm.fall_speed = -1.0;
         let mut w = World::default();
         let mut g = URandom { seed: 5 };
-        add_drop(&r, &mut l, &mut w);
+        add_drop(&rng, &r, &mut l, &mut w);
         let i = long(&mut g, 0, 0);
         assert_eq!(i, 0);
         let rx = g.generate_range(0.0, 1.0);
@@ -812,13 +716,13 @@ mod tests {
         assert_eq!(d.ground_z, 4.0);
         r.storm.duration = 0;
         // game speed 2: half the fall, below the ground 4 from 3 - 0.5: gone, and over (past its duration, no flake)
-        assert_eq!(storm_step(&mut r, &mut l, 1000.0, 2.0, &mut w), 7);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 1000.0, 2.0, &mut w), 7);
         if g.generate() < SNOW_TURN_CHANCE {
             g.generate_range(-1.0, 1.0);
             g.generate_range(-1.0, 1.0);
         }
         assert!(l.drops.is_empty());
-        assert_eq!(random_seed(), g.seed);
+        assert_eq!(rng.random_seed(), g.seed);
         // a flake above the ground drifts and spins
         l.drops.push(EeGfxStormDrop {
             position: Ge3DPoint { x: 1.0, y: 1.0, z: 9.0 },
@@ -827,7 +731,7 @@ mod tests {
             water: false,
             drift: Ge3DPoint { x: 1.0, y: -1.0, z: 0.0 },
         });
-        assert_eq!(storm_step(&mut r, &mut l, 1000.0, 1.0, &mut w), 0);
+        assert_eq!(storm_step(&rng, &mut r, &mut l, 1000.0, 1.0, &mut w), 0);
         let f = l.drops[0];
         assert_eq!(f.position.z, 8.0);
         assert_eq!(f.angle, 0.5 + SNOW_SPIN);
@@ -839,32 +743,32 @@ mod tests {
 
     #[test]
     fn rumble_timer() {
-        let _turn = RANDOM_TESTS.lock();
-        set_random_seed(9);
+        let rng = EffectRandom::default();
+        rng.set_random_seed(9);
         let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_RAIN);
         let mut g = URandom { seed: 9 };
-        rain_new(&mut r);
+        rain_new(&rng, &mut r);
         assert_eq!(r.storm.rumble_delay, g.generate_range(0.0, 0.25) * RAIN_RUMBLE_DELAY);
         r.storm.rumble_delay = 150.0;
-        assert_eq!(rain_rumble(&mut r, 100.0), 0);
+        assert_eq!(rain_rumble(&rng, &mut r, 100.0), 0);
         assert_eq!(r.storm.rumble_delay, 50.0);
-        let which = rain_rumble(&mut r, 100.0);
+        let which = rain_rumble(&rng, &mut r, 100.0);
         assert_eq!(which, if long(&mut g, 0, 10) > 4 { 1 } else { 2 });
         let next = (um::floor(g.generate_range(0.0, 1.0) * RAIN_RUMBLE_DELAY) + 5000) as f32;
         assert_eq!(r.storm.rumble_delay, next);
-        assert_eq!(random_seed(), g.seed);
+        assert_eq!(rng.random_seed(), g.seed);
     }
 
     #[test]
     fn repair_respawns_at_random_heights() {
-        let _turn = RANDOM_TESTS.lock();
-        set_random_seed(31);
+        let rng = EffectRandom::default();
+        rng.set_random_seed(31);
         let (mut r, mut l) = storm(EE_GFX_EFFECT_KIND_RAIN, &[[1, 1], [2, 2]]);
         r.storm.loaded = 3;
         r.storm.spawn_height = 20.0;
         let mut w = World::default();
         let mut g = URandom { seed: 31 };
-        storm_repair(&mut r, &mut l, &mut w);
+        storm_repair(&rng, &mut r, &mut l, &mut w);
         assert_eq!(l.drops.len(), 3);
         for _ in 0..3 {
             long(&mut g, 0, 1);
@@ -877,7 +781,7 @@ mod tests {
         assert_eq!(r.storm.loaded, 0);
         assert!(r.storm.restored);
         assert_eq!(r.storm.count, 0);
-        assert_eq!(random_seed(), g.seed);
+        assert_eq!(rng.random_seed(), g.seed);
     }
 
     #[test]

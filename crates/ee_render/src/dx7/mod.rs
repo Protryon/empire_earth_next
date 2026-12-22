@@ -5,7 +5,6 @@
 //! (each module's tests say how).
 
 pub mod api;
-pub mod draw2d;
 pub mod filter;
 pub mod raster;
 pub mod screen;
@@ -13,15 +12,12 @@ pub mod scrobj;
 pub mod state;
 pub mod surface;
 pub mod surfobj;
-pub mod surfstore;
-/// the vertex layouts and arrays (ee_ge vertarr.rs since R4.3 part 17)
+/// the vertex colour packing (ee_ge vertarr.rs since R4.3 part 17)
 pub use crate::ge::vertarr as vertex;
 
-#[cfg(not(test))]
-pub mod draw_ffi;
 #[cfg(not(test))]
 pub mod gx;
 #[cfg(not(test))]
 pub mod rastobj;
 
-pub use vertex::{float_to_long, rgb_make, rgba, StandardVertexArray, StdColorVertexArray};
+pub use vertex::{pack_argb, pack_rgb, round_to_int};

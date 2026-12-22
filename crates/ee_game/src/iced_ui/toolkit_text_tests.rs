@@ -156,11 +156,11 @@ fn a_check_box_label_starts_past_the_bitmap_column() {
     let f = plain14();
     let rect = Rectangle { x: 590.0, y: 341.0, width: 210.0, height: 20.0 };
     // past the 20 px column (measured on the settings screen: no inset pixel)
-    assert_eq!(toggle_line(&f, "Blood", rect, 0.0, false)[0].x, 20.0);
+    assert_eq!(toggle_line(&f, "Blood", rect, 0.0, ToggleBox::column(1.0))[0].x, 20.0);
     // a radio tab's bitmap scales to its height (25): the label at 25, its text a pixel in
     let tab = Rectangle { x: 229.0, y: 20.0, width: 189.0, height: 26.0 };
-    assert_eq!(toggle_line(&f, "Video", tab, 0.0, true)[0].x, 26.0);
-    let g = toggle_line(&f, "Blood", rect, 0.0, false);
+    assert_eq!(toggle_line(&f, "Video", tab, 0.0, ToggleBox::Scaled)[0].x, 26.0);
+    let g = toggle_line(&f, "Blood", rect, 0.0, ToggleBox::column(1.0));
     assert_eq!(g[0].baseline, label_line(&f, "Blood", rect, 0.0, Align::Left, false)[0].baseline);
 }
 
@@ -221,7 +221,8 @@ fn shadowed_control_font_applies_toolkit_shadow_to_placed_text() {
     let btn = tk.button("OK", rect, shadow_font, 2.0, Color::WHITE).expect("shadowed button");
     assert_eq!(btn.shadow_spec(), Some((Color::BLACK, SHADOW_OFFSET)));
 
-    let toggle = tk.toggle("Private", rect, shadow_font, 0.0, false, Color::WHITE).expect("shadowed toggle");
+    let toggle =
+        tk.toggle("Private", rect, shadow_font, 0.0, ToggleBox::column(1.0), Color::WHITE).expect("shadowed toggle");
     assert_eq!(toggle.shadow_spec(), Some((Color::BLACK, SHADOW_OFFSET)));
 }
 
@@ -321,4 +322,13 @@ fn a_mono_text_is_its_glyphs_drawn_whole_pixels_on_or_off() {
     assert!(f.mono_bitmap(&cjk, color).is_none());
     assert!(f.mono_text(cjk, color).mono_bitmap().is_none());
     assert!(f.mono_text(glyphs, color).mono_bitmap().is_some());
+}
+
+#[test]
+fn a_check_box_label_follows_a_box_drawn_larger_than_the_column() {
+    let f = plain14();
+    let rect = Rectangle { x: 0.0, y: 0.0, width: 300.0, height: 30.0 };
+    // a box drawn 30 px wide (the 20 px column at 1.5 x): the text starts past it, as at 1 x past the 20 px one
+    assert_eq!(toggle_line(&f, "Reveal Map", rect, 0.0, ToggleBox::column(1.5))[0].x, 30.0);
+    assert_eq!(toggle_line(&f, "Reveal Map", rect, 0.0, ToggleBox::Column(20.0))[0].x, 20.0);
 }

@@ -1,0 +1,11 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -902,7 +902,7 @@
+     local p=point(site,target.x,target.y)
+     local covered=p[1]>0 or p[2]>=2
+     local blocked,enemy,total=grade(site,worker.x,worker.y,target)
+-    local delay=not covered or (enemy>0 and blocked>0)
++    local delay=enemy>0 and blocked>0
+     if delay then
+         local marked=M.memo("held",function() return {}end)
+         if not marked[id] then

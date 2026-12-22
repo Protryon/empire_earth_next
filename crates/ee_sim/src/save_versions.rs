@@ -3,8 +3,16 @@
 //! the Rust callers call them directly.
 #![allow(non_snake_case)]
 
+/// The archive being restored determines how to interpret pending effects
+/// and unit scale, independently of the destination world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LoadSource {
+    SavedGame,
+    Scenario,
+}
+
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 283);
+pub const CURRENT: (u32, u32) = (0, 295);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -13,8 +21,8 @@ pub fn EESaveHasLiveState(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 254
 }
 
-/// port (decision D6): from 0.255 a save's strings are UTF-8; an older save's are Windows-1252 and are converted as
-/// they load (USetLegacyTextLoad around the load: EEPSaveGameHeader::Load, EEGameStateLoader::LoadGame)
+/// From 0.255, text uses UTF-8. Older saves decode the header body and
+/// every chunk as Windows-1252 using the version from the save header.
 pub fn EESaveTextIsUtf8(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 255
 }
@@ -151,6 +159,70 @@ pub fn EESaveHasTileTypes(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 283
 }
 
+/// A loaded goal must exhaust its path retries on the same move as the
+/// original. Through 0.283 the base goal record ended at creation time.
+pub fn EESaveHasGoalPathAttempts(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 284
+}
+
+/// A dead animal's model scale affects the point where a gatherer meets it.
+/// Through 0.284 complex ghost records stored only the placement transform.
+pub fn EESaveHasGhostScale(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 285
+}
+
+/// port: from 0.286 a save holds each computer player's own difficulty after its other port blocks (a byte, 0xff for
+/// none: the game's; crate::cp::difficulty)
+pub fn EESaveHasComputerDifficulty(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 286
+}
+
+/// port: from 0.287 the game's options end with Lock Difficulty (a bool after the map name; EEGameOptions::Load, app
+/// game_options.rs): an older save's game had none, off
+pub fn EESaveHasLockDifficulty(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 287
+}
+
+/// From 0.288 a complex unit retains the deadline for its next collision push.
+pub fn EESaveHasPushImmunity(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 288
+}
+
+/// From 0.289 the farm effect retains the crop pose used in projectile collision.
+pub fn EESaveHasFarmSway(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 289
+}
+
+/// Automatic granary orders admitted before a save but still waiting for a tick.
+pub fn EESaveHasPendingReplants(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 290
+}
+
+/// A moving unit can still use its last blocker when it next chooses a target.
+pub fn EESaveHasBlockingUnit(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 291
+}
+
+/// The per-unit Lua block may include the last sampled danger layers.
+pub fn EESaveHasDangerLayers(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 292
+}
+
+/// The ground and crop models can predate a change in terrain height.
+pub fn EESaveHasFarmHeights(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 293
+}
+
+/// Version 294 holds the ids of the rows whose numbers the file uses (ee_data::saved_rows), after the header's checksum.
+pub fn EESaveHasRows(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 294
+}
+
+/// A gather goal whose path ended away from its target is inactive, and its citizen goes idle at the next step.
+pub fn EESaveHasInactiveGoals(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 295
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -184,6 +256,26 @@ mod tests {
         assert!(!EESaveHasActiveGroups(0, 278) && EESaveHasActiveGroups(0, 279) && EESaveHasActiveGroups(1, 0));
         assert!(!EESaveHasUnitsLuaState(0, 279) && EESaveHasUnitsLuaState(0, 280) && EESaveHasUnitsLuaState(1, 0));
         assert!(!EESaveHasTechAllowed(0, 281) && EESaveHasTechAllowed(0, 282) && EESaveHasTechAllowed(1, 0));
+        assert!(!EESaveHasGoalPathAttempts(0, 283));
+        assert!(EESaveHasGoalPathAttempts(0, 284));
+        assert!(EESaveHasGoalPathAttempts(1, 0));
+        assert!(!EESaveHasGhostScale(0, 284) && EESaveHasGhostScale(0, 285) && EESaveHasGhostScale(1, 0));
         assert!(!EESaveHasTileTypes(0, 282) && EESaveHasTileTypes(0, 283) && EESaveHasTileTypes(1, 0));
+        assert!(
+            !EESaveHasComputerDifficulty(0, 285)
+                && EESaveHasComputerDifficulty(0, 286)
+                && EESaveHasComputerDifficulty(1, 0)
+        );
+        assert!(!EESaveHasPushImmunity(0, 287) && EESaveHasPushImmunity(0, 288) && EESaveHasPushImmunity(1, 0));
+        assert!(!EESaveHasFarmSway(0, 288) && EESaveHasFarmSway(0, 289) && EESaveHasFarmSway(1, 0));
+        assert!(!EESaveHasDangerLayers(0, 291) && EESaveHasDangerLayers(0, 292) && EESaveHasDangerLayers(1, 0));
+        assert!(!EESaveHasInactiveGoals(0, 294) && EESaveHasInactiveGoals(0, 295) && EESaveHasInactiveGoals(1, 0));
+        assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));
+        assert!(!EESaveHasFarmHeights(0, 292) && EESaveHasFarmHeights(0, 293) && EESaveHasFarmHeights(1, 0));
+        assert!(!EESaveHasBlockingUnit(0, 290) && EESaveHasBlockingUnit(0, 291) && EESaveHasBlockingUnit(1, 0));
+        assert!(
+            !EESaveHasPendingReplants(0, 289) && EESaveHasPendingReplants(0, 290) && EESaveHasPendingReplants(1, 0)
+        );
+        assert!(!EESaveHasLockDifficulty(0, 286) && EESaveHasLockDifficulty(0, 287) && EESaveHasLockDifficulty(1, 0));
     }
 }

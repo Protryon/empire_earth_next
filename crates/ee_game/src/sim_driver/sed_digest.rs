@@ -6,20 +6,22 @@
 #![allow(clippy::unnecessary_cast)] // c_long and c_ulong are 32 bits on Windows, 64 on LP64
 
 use crate::gamecpp as gc;
-use std::ffi::c_void;
 
 use ee_sim::scenario::lists::ScenarioElementKind;
 
 use super::digest::{hex, Hash};
 use super::sed_host::{self as x, h, ht, num, EeSimDriverSed as O};
 use ee_render::gx::cformat::format_g;
-use ee_sim::scenario::fields::{
-    EeScenarioConditionFields, EeScenarioEffectFields, EeScenarioTConditionWrapper, EeScenarioTEffectWrapper,
-};
+use ee_sim::scenario::fields::{EeScenarioConditionFields, EeScenarioEffectFields};
 use ee_sim::scenario::trigger_members::TriggerList;
 
-fn trigger_id(trigger: usize) -> ee_sim::ids::ScenarioElementId {
-    ee_sim::ids::ScenarioElementId::from_raw(trigger as u64).expect("live trigger")
+use crate::editor::editor_records::Fields;
+use ee_sim::ids::{ScenarioElementId, ScenarioManagerId};
+use ee_sim::scenario::store::ScenarioStore;
+
+fn fields(owner: &'static crate::sim_world::WorldCell, raw: usize, sim_world: &ee_sim::World) -> Fields {
+    Fields::read(owner, ScenarioElementId::from_raw(raw as u64).expect("live element id"), sim_world)
+        .expect("live element")
 }
 
 /// The save's chunks that differ by run though the editor writes none of them: the checksum (1, over the players),
@@ -68,234 +70,392 @@ fn selection_text(s: Option<u32>) -> String {
 
 // ------------------------------------------------------------------------------------------------ the save
 
-/// The save's chunk objects (BuildSaveGameChunks: gamecpp persist_save.rs), each deleted after its line.
-fn chunk_list() -> Vec<usize> {
-    crate::gamecpp::persist_save::build_chunks()
-}
-
 /// The save's body: the game's save chunks (each written as WriteSaveGameChunks writes it) -> one line per chunk:
 /// its tag, length and hash. The header (the date, the time) is not written.
-pub fn save_digest(out: &mut Vec<String>) {
-    for persistent in chunk_list() {
+pub fn save_digest(owner: &crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+    for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let mut chunk = gc::persist_save::Chunk::new();
         let mut file = gc::persistent::MemFile::new(0x400, 1000);
-        let result = chunk.write_persistent(persistent, file.0);
-        out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, result, file.contents())));
-        gc::persistent::delete_handle(persistent);
+        let result = chunk.write_persistent(persistent, file.handle(), sim_world);
+        out.push(format!(
+            "  chunk {}",
+            chunk_text(gc::persistent::tag_of(persistent) as i64, result, &file.contents())
+        ));
+        gc::persistent::delete_handle(persistent, sim_world);
     }
 }
 
 /// A saved file's chunks: the file read whole, its header loaded, then each chunk as written (tags in the order of
 /// the save's list).
-pub fn file_digest(name: &str, out: &mut Vec<String>) {
+pub fn file_digest(
+    owner: &crate::sim_world::WorldCell,
+    name: &str,
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
     let spec = x::scenario_spec(name);
-    if crate::gamecpp::db_text::file_open_read(spec) != 0 {
+    if crate::gamecpp::db_text::file_open_read(spec).is_err() {
         out.push("  missing".into());
-        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
+        gc::file_spec_delete(spec);
         return;
     }
     let mut file = gc::persistent::MemFile::new(1000, 1);
-    let memory = file.0;
-    let header = gc::persist_parts::Header::new();
+    let memory = file.handle();
+    let header = gc::persist_parts::Header::new(sim_world);
     let result = file.load(spec);
-    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+    let _ = spec.close();
     let done = |out: &mut Vec<String>, line: &str| {
         out.push(line.into());
-        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
+        gc::file_spec_delete(spec);
     };
-    if result != 0
-        || gc::persist_parts::ee_gamecpp_hdr_load(
-            header.0 as *mut c_void,
-            core::ptr::with_exposed_provenance_mut::<c_void>(memory as usize),
-        ) != 0
-    {
+    if result != 0 || gc::persist_parts::load_save_header(&header, &mut file, sim_world) != 0 {
         done(out, "  unreadable");
         return;
     }
     let length = file.contents().len() as u32;
-    for persistent in chunk_list() {
+    for persistent in gc::persist_save::build_chunks(owner, sim_world) {
         let start = x::mem_position(memory);
         let mut chunk = gc::persist_save::Chunk::new();
         let read = if (start as u32) < length { chunk.load_from_file(memory) } else { 9 };
         let end = x::mem_position(memory);
-        let data = file.contents().get(start as usize..end as usize).unwrap_or_default();
+        let contents = file.contents();
+        let data = contents.get(start as usize..end as usize).unwrap_or_default();
         out.push(format!("  chunk {}", chunk_text(gc::persistent::tag_of(persistent) as i64, read, data)));
-        gc::persistent::delete_handle(persistent as usize);
+        gc::persistent::delete_handle(persistent as usize, sim_world);
     }
     let end = x::mem_position(memory);
     done(out, &format!("  rest {}", length.wrapping_sub(end as u32)));
 }
 
 /// Preserve the position of a deleted unit in the script's selection line.
-pub fn selection_line() -> String {
+pub fn selection_line(sim_world: &ee_sim::World) -> String {
     let mut line = String::from("  selection");
-    for unit in x::selected_units() {
-        line.push_str(&format!(" {}", gc::unit_id(unit) as u32));
+    for unit in x::selected_units(sim_world) {
+        line.push_str(&format!(" {}", gc::unit_id(unit, sim_world) as u32));
     }
     line
 }
 
 /// The world as the editor left it: the map's tiles and mesh, every player's units, the editor's selection and paint
 /// area, the save's body. Under the world's write lock (a step).
-pub fn digest(label: &str, out: &mut Vec<String>) {
+pub fn digest(owner: &crate::sim_world::WorldCell, label: &str, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
     out.push(format!("digest {label}"));
-    if !crate::sim_world::WorldScope::with_current(|scope| super::digest::world_digest(scope.token(), out)) {
+    if !crate::sim_world::WorldScope::borrowed(sim_world, None)
+        .apply(|scope| super::digest::world_digest(scope.token(), out))
+    {
         return;
     }
-    out.push(selection_line());
+    out.push(selection_line(sim_world));
     out.push(format!("  paint area {}", rect_text(x::editor_snapshot().brush.rect)));
-    save_digest(out);
+    save_digest(owner, out, sim_world);
 }
 
 // ------------------------------------------------------------------------------------------------ the scenario lists
 
 /// The scenario manager's list in `kind` (triggers, conditions, effects, pending effects, objects, areas): its
 /// elements as packed [`ee_sim::ids::ScenarioElementId`] handles.
-pub fn sm_list(list: ScenarioElementKind) -> Vec<usize> {
-    ee_sim::scenario::entry::manager_list(x::sm() as *mut c_void, list)
-        .into_iter()
-        .map(|id| id.to_raw() as usize)
-        .collect()
-}
-
-fn with_effect_fields<R>(e: usize, f: impl FnOnce(&mut EeScenarioEffectFields) -> R) -> R {
-    let id = ee_sim::ids::ScenarioElementId::from_raw(e as u64).expect("live effect id");
-    ee_sim::scenario::store::with_effect_mut(id, |ef| f(&mut ef.mFields)).expect("live effect")
-}
-
-fn with_condition_fields<R>(c: usize, f: impl FnOnce(&mut EeScenarioConditionFields) -> R) -> R {
-    let id = ee_sim::ids::ScenarioElementId::from_raw(c as u64).expect("live condition id");
-    ee_sim::scenario::store::with_condition_mut(id, |cond| f(&mut cond.mFields)).expect("live condition")
-}
-
-fn with_object_fields<R>(o: usize, f: impl FnOnce(&mut ee_sim::scenario::fields::EeScenarioObjectFields) -> R) -> R {
-    let id = ee_sim::ids::ScenarioElementId::from_raw(o as u64).expect("live object id");
-    ee_sim::scenario::store::with_object_mut(id, |obj| f(&mut obj.mFields)).expect("live object")
-}
-
-fn with_trigger_fields<R>(t: usize, f: impl FnOnce(&mut ee_sim::scenario::fields::EeScenarioTriggerFields) -> R) -> R {
-    let id = ee_sim::ids::ScenarioElementId::from_raw(t as u64).expect("live trigger id");
-    ee_sim::scenario::store::with_trigger_mut(id, |tr| f(&mut tr.mFields)).expect("live trigger")
-}
-
-fn with_manager_fields<R>(m: usize, f: impl FnOnce(&mut ee_sim::scenario::manager::EeScenarioManagerFields) -> R) -> R {
-    let mid = ee_sim::ids::ScenarioManagerId::from_raw(m as u64).expect("live manager id");
-    ee_sim::scenario::store::with_manager_mut(mid, |mgr| f(&mut mgr.fields)).expect("live manager")
-}
-
-/// A trigger's condition entry (`EESMTConditionWrapper`, from `ScenarioStore`).
-fn condition_entry(c: usize) -> EeScenarioTConditionWrapper {
-    let id = ee_sim::ids::ScenarioCondEntryId::from_raw(c as u64).expect("live condition entry id");
-    ee_sim::scenario::store::cond_entry(id).expect("live condition entry")
-}
-
-/// A trigger's effect entry (`EESMTEffectWrapper`, from `ScenarioStore`).
-fn effect_entry(e: usize) -> EeScenarioTEffectWrapper {
-    let id = ee_sim::ids::ScenarioEffEntryId::from_raw(e as u64).expect("live effect entry id");
-    ee_sim::scenario::store::eff_entry(id).expect("live effect entry")
+pub fn sm_list(
+    _owner: &'static crate::sim_world::WorldCell,
+    list: ScenarioElementKind,
+    sim_world: &ee_sim::World,
+) -> Vec<usize> {
+    let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(x::sm(sim_world) as u64) else { return Vec::new() };
+    (|world: &ee_sim::World| {
+        let Some(manager) = world.scenario().manager(id) else { return Vec::new() };
+        manager.lists.list(list).iter().map(|id| id.to_raw() as usize).collect()
+    })(sim_world)
 }
 
 /// `gWorld.mGameOptions`.
-pub fn with_game_options<R>(f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R) -> R {
-    // SAFETY: the world's options under the world's write lock (a step)
-    f(gc::records::world_options_mut(gc::records::g_world()))
+pub fn with_game_options<R>(
+    f: impl FnOnce(&mut crate::app::game_options::EeAppOptionsFields) -> R,
+    sim_world: &ee_sim::World,
+) -> R {
+    gc::records::edit_world_options(gc::records::world_handle(&sim_world.shared), f)
 }
 
-fn effect_objects(e: usize) -> Vec<u32> {
-    (0..h(O::EffectObjectCount, e, &[])).map(|k| h(O::EffectObjectAt, e, &[k]) as u32).collect()
+fn effect_objects(owner: &'static crate::sim_world::WorldCell, e: usize, sim_world: &mut ee_sim::World) -> Vec<u32> {
+    (0..h(owner, O::EffectObjectCount, e, &[], sim_world))
+        .map(|k| h(owner, O::EffectObjectAt, e, &[k], sim_world) as u32)
+        .collect()
+}
+
+/// Script setup has no UI callbacks. Resolve the typed lists once, then
+/// finish all related edits before producing output or calling the form.
+enum Setup {
+    Text,
+    Fill,
+    Report,
+}
+impl Setup {
+    fn run(self, _owner: &'static crate::sim_world::WorldCell, raw: usize, sim_world: &mut ee_sim::World) {
+        let Some(manager) = ScenarioManagerId::from_raw(raw as u64) else { return };
+        ({
+            let world = &mut *sim_world;
+            self.apply(world.scenario_mut(), manager)
+        });
+    }
+    fn apply(self, store: &mut ScenarioStore, manager: ScenarioManagerId) {
+        use ScenarioElementKind::*;
+        let Some(m) = store.manager(manager) else { return };
+        let conditions = m.lists.list(Conditions).clone();
+        let effects = m.lists.list(Effects).clone();
+        let rows = |conditions, effects| ScriptLists {
+            conditions,
+            effects,
+            triggers: m.lists.list(Triggers).clone(),
+            objects: m.lists.list(Objects).clone(),
+            areas: m.lists.list(Areas).len() as u32,
+        };
+        match self {
+            Self::Fill => rows(conditions, effects).fill(store, manager),
+            Self::Report => rows(conditions, effects).report(store),
+            Self::Text => Self::text(store, effects, conditions),
+        }
+    }
+    fn text(store: &mut ScenarioStore, ids: Vec<ScenarioElementId>, conditions: Vec<ScenarioElementId>) {
+        // sm text: types and texts on the effects and conditions the script left
+        const MEDIA: u32 = 4; // kSMEffectMedia
+        const OBJECT: u32 = 1; // kSMEffectObject
+        const CHANGE_TEXT: u32 = 1; // kSMMediaActionChangeText
+        let effects: [(u32, u32, &str); 4] = [
+            (MEDIA, CHANGE_TEXT, "Briefing \u{fc}\nsecond line"),
+            (MEDIA, 2, "Hello \u{65e5}\u{672c}"), // kSMMediaActionSendDialogue
+            (OBJECT, 10, "Class X"),              // kSMObjectActionClassName
+            (MEDIA, 3, "chat msg"),               // kSMMediaActionSendChatMessage
+        ];
+        for (id, (kind, action, text)) in ids.into_iter().skip(1).zip(effects) {
+            let effect = store.element_mut(id).unwrap().as_effect_mut().unwrap();
+            effect.mFields.mType = kind;
+            if kind == MEDIA {
+                effect.mFields.mMediaAction = action;
+            } else {
+                effect.mFields.mObjectAction = action;
+            }
+            effect.mDescription.assign_bytes(b"desc only");
+            effect.mMessage.assign_bytes(b"message only");
+            effect.mNewName.assign_bytes(b"new name only");
+            if kind == OBJECT {
+                effect.mNewName.assign_bytes(text.as_bytes());
+            } else if action == CHANGE_TEXT {
+                effect.mDescription.assign_bytes(text.as_bytes());
+            } else {
+                effect.mMessage.assign_bytes(text.as_bytes());
+            }
+        }
+        let chats = ["gg", "multi\nline", "not exported", ""];
+        for (i, (id, text)) in conditions.into_iter().skip(1).zip(chats).enumerate() {
+            let c = store.element_mut(id).unwrap().as_condition_mut().unwrap();
+            c.mFields.mType = if i == 2 { 2 } else { 7 };
+            c.mChatText.assign_bytes(text.as_bytes());
+        }
+    }
+}
+
+struct ScriptLists {
+    conditions: Vec<ScenarioElementId>,
+    effects: Vec<ScenarioElementId>,
+    triggers: Vec<ScenarioElementId>,
+    objects: Vec<ScenarioElementId>,
+    areas: u32,
+}
+
+impl ScriptLists {
+    fn report(self, store: &mut ScenarioStore) {
+        let Self { triggers, conditions, effects, objects, areas } = self;
+        if triggers.len() < 2 || effects.len() < 3 || conditions.len() < 2 {
+            return;
+        }
+        let t = store.element_mut(triggers[0]).unwrap().as_trigger_mut().unwrap();
+        t.mFields.mIsOn = false;
+        t.mFields.mIsLooping = true;
+        t.mFields.mConditionDuration = 7;
+        t.mName.assign_bytes(b"Report One");
+        t.mText.assign_bytes(b"A described trigger");
+        let mut entries = store.trigger_entries(triggers[0]);
+        entries.set_condition(0, true, 1);
+        entries.set_operator(TriggerList::Conditions, 0, 2);
+        entries.set_condition(1, false, conditions.len() as u32 + 3);
+        entries.set_effect(0, 4, 1);
+        entries.set_operator(TriggerList::Effects, 0, 1);
+        entries.set_effect(1, 0, effects.len() as u32 + 2);
+        let f = &mut store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().mFields;
+        f.mType = 1;
+        f.mObjectAction = 10;
+        store.element_mut(effects[2]).unwrap().as_effect_mut().unwrap().mFields.mType = 0;
+        store.element_mut(triggers[1]).unwrap().as_trigger_mut().unwrap().mFields.mIsLooping = true;
+        store.trigger_entries(triggers[1]).set_effect(0, 0, 2);
+        if objects.len() >= 4 && areas >= 4 {
+            store.element_mut(effects[1]).unwrap().as_effect_mut().unwrap().mObjects.items.push(1);
+            store.element_mut(objects[3]).unwrap().as_object_mut().unwrap().mFields.mParent = 2;
+            store.element_mut(objects[1]).unwrap().as_object_mut().unwrap().mFields.mArea = 2;
+            store.element_mut(effects[2]).unwrap().as_effect_mut().unwrap().mFields.mTaskArea = 3;
+        }
+    }
+    fn fill(self, store: &mut ScenarioStore, manager: ScenarioManagerId) {
+        let Self { triggers, conditions, effects, objects, areas } = self;
+        let (nt, nc, ne) = (triggers.len() as u32, conditions.len() as u32, effects.len() as u32);
+        let (no, na) = (objects.len() as u32, areas);
+
+        for (j, &t) in triggers.iter().enumerate() {
+            let j = j as u32;
+            let mut entries = store.trigger_entries(t);
+            entries.set_condition(0, false, ((j + 1) % nc) as u32);
+            entries.set_operator(TriggerList::Conditions, 0, 1);
+            entries.set_condition(1, true, ((j + 2) % nc) as u32);
+            entries.set_effect(0, 0, ((j + 1) % ne) as u32);
+            entries.set_operator(TriggerList::Effects, 0, 1);
+            entries.set_effect(1, 5, ((j + 2) % ne) as u32);
+        }
+        for (j, &c) in conditions.iter().enumerate() {
+            let j = j as u32;
+            let f = &mut store.element_mut(c).unwrap().as_condition_mut().unwrap().mFields;
+            if f.mType != 1 {
+                // kSMConditionObject
+                f.mObjectIndex = (j + 1) % no;
+            }
+            f.mTrigger = if nt != 0 { (j + 1) % nt } else { 0 };
+        }
+        for (j, &e) in effects.iter().enumerate() {
+            let j = j as u32;
+            let effect = store.element_mut(e).unwrap().as_effect_mut().unwrap();
+            let f = &mut effect.mFields;
+            f.mTaskArea = j % na;
+            f.mTargetArea = (j + 1) % na;
+            f.mPlaceArea = (j + 2) % na;
+            f.mLocationArea = (j + 3) % na;
+            f.mObject = j % no;
+            f.mLocationObject = (j + 1) % no;
+            f.mTaskObject = (j + 2) % no;
+            f.mPlaceObject = (j + 3) % no;
+            f.mTargetObject = (j + 4) % no;
+            f.mTrigger = if nt != 0 { (j + 1) % nt } else { 0 };
+
+            let items = &mut effect.mObjects.items;
+            items.clear();
+            let mut o = 0;
+            while o < no {
+                items.push((o + j) % no);
+                o += 2;
+            }
+            store.manager_mut(manager).unwrap().timed.add(j as i32, 1000 * (ne - j), false);
+        }
+        for (j, &o) in objects.iter().enumerate() {
+            let j = j as u32;
+            let f = &mut store.element_mut(o).unwrap().as_object_mut().unwrap().mFields;
+            f.mArea = (j + 2) % na;
+            f.mParent = (j + 1) % no;
+            f.mNearObject = (j + 2) % no;
+        }
+        if ne > 1 {
+            store.add_pending_copy(manager, Some(effects[1]));
+        }
+    }
+}
+
+fn write_lists(store: &ScenarioStore, m: &ee_sim::scenario::store::ScenarioManager, out: &mut Vec<String>) {
+    use ScenarioElementKind::*;
+    let list = |kind| m.lists.list(kind).iter().map(|&id| store.element(id).expect("live element"));
+    for (i, row) in list(Conditions).enumerate() {
+        let f = &row.as_condition().unwrap().mFields;
+        out.push(format!(
+            "  condition {i} {} id {} type {} object {} trigger {}",
+            String::from_utf8_lossy(row.name().bytes()),
+            num(f.mID),
+            num(f.mType),
+            num(f.mObjectIndex),
+            num(f.mTrigger)
+        ));
+    }
+    for (i, row) in list(Effects).chain(list(Pending)).enumerate() {
+        let e = row.as_effect().unwrap();
+        let f = &e.mFields;
+        let mut line = format!(
+            "{}{i} {} id {} areas {} {} {} {} objects {} {} {} {} {} trigger {} list",
+            if i < m.lists.list(Effects).len() { "  effect " } else { "  pending " },
+            String::from_utf8_lossy(e.mName.bytes()),
+            num(f.mID),
+            num(f.mTaskArea),
+            num(f.mTargetArea),
+            num(f.mPlaceArea),
+            num(f.mLocationArea),
+            num(f.mObject),
+            num(f.mLocationObject),
+            num(f.mTaskObject),
+            num(f.mPlaceObject),
+            num(f.mTargetObject),
+            num(f.mTrigger)
+        );
+        for &o in &e.mObjects.items {
+            line += &format!(" {}", num(o));
+        }
+        out.push(line);
+    }
+    for (i, row) in list(Objects).enumerate() {
+        let f = &row.as_object().unwrap().mFields;
+        out.push(format!(
+            "  object {i} {} id {} area {} parent {} near {}",
+            String::from_utf8_lossy(row.name().bytes()),
+            num(f.mL64),
+            num(f.mArea),
+            num(f.mParent),
+            num(f.mNearObject)
+        ));
+    }
+    for (i, row) in list(Areas).enumerate() {
+        out.push(format!(
+            "  area {i} {} id {}",
+            String::from_utf8_lossy(row.name().bytes()),
+            num(row.as_area().unwrap().mFields.mID)
+        ));
+    }
+    let mut line = "  timed".to_string();
+    for entry in &m.timed.entries {
+        line += &format!(" {}@{}", num(entry.mEffectIndex), num(entry.mTime));
+    }
+    out.push(line);
+    let f = &m.fields;
+    out.push(format!(
+        "  next {} {} {} {} {}",
+        num(f.mNextTriggerID),
+        num(f.mNextConditionID),
+        num(f.mNextEffectID),
+        num(f.mNextObjectID),
+        num(f.mNextAreaID)
+    ));
 }
 
 /// The trigger tab's lists, every element's name, id and index references, the trigger entries, the timed effects
 /// and the name lists the screens show.
-pub fn scenario_list_state(out: &mut Vec<String>) {
-    let m = x::sm();
-    for (i, &t) in sm_list(ScenarioElementKind::Triggers).iter().enumerate() {
-        let mut s =
-            format!("  trigger {i} {} id {} c", ht(O::TriggerName, t, 0), num(with_trigger_fields(t, |f| f.mID)));
-        for k in 0..h(O::TriggerConditionCount, t, &[]) {
-            s += &format!(" {}", num(condition_entry(h(O::TriggerConditionAt, t, &[k]) as usize).mValue));
+pub fn scenario_list_state(
+    owner: &'static crate::sim_world::WorldCell,
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
+    let m = x::sm(sim_world);
+    ({
+        let world = &*sim_world;
+        let lists = ee_sim::scenario::store::ScenarioLists::current(world);
+        for i in 0..lists.list(ScenarioElementKind::Triggers).len() {
+            let trigger = lists.trigger(i).expect("live trigger");
+            let name = trigger.mName.bytes_vec();
+            let mut s = format!("  trigger {i} {} id {} c", String::from_utf8_lossy(&name), num(trigger.mFields.mID));
+            for k in 0..trigger.mConditions.items.len() {
+                let c = lists.trigger_condition(i, k).expect("live condition entry");
+                s += &format!(" {}", num(c.mValue));
+            }
+            s += " e";
+            for k in 0..trigger.mEffects.items.len() {
+                let e = lists.trigger_effect(i, k).expect("live effect entry");
+                s += &format!(" {}", num(e.mEffectIndex));
+            }
+            out.push(s);
         }
-        s += " e";
-        for k in 0..h(O::TriggerEffectCount, t, &[]) {
-            s += &format!(" {}", num(effect_entry(h(O::TriggerEffectAt, t, &[k]) as usize).mEffectIndex));
-        }
-        out.push(s);
-    }
-    // (each name read before its element's fields are borrowed: the store takes no nested access)
-    for (i, &c) in sm_list(ScenarioElementKind::Conditions).iter().enumerate() {
-        let name = ht(O::ConditionName, c, 0);
-        with_condition_fields(c, |f| {
-            out.push(format!(
-                "  condition {i} {} id {} type {} object {} trigger {}",
-                name,
-                num(f.mID),
-                num(f.mType),
-                num(f.mObjectIndex),
-                num(f.mTrigger)
-            ));
-        });
-    }
-    let effects = sm_list(ScenarioElementKind::Effects);
-    let mut all = effects.clone();
-    all.extend(sm_list(ScenarioElementKind::Pending));
-    for (i, &e) in all.iter().enumerate() {
-        let name = ht(O::EffectName, e, 0);
-        let mut s = with_effect_fields(e, |f| {
-            format!(
-                "{}{i} {} id {} areas {} {} {} {} objects {} {} {} {} {} trigger {} list",
-                if i < effects.len() { "  effect " } else { "  pending " },
-                name,
-                num(f.mID),
-                num(f.mTaskArea),
-                num(f.mTargetArea),
-                num(f.mPlaceArea),
-                num(f.mLocationArea),
-                num(f.mObject),
-                num(f.mLocationObject),
-                num(f.mTaskObject),
-                num(f.mPlaceObject),
-                num(f.mTargetObject),
-                num(f.mTrigger)
-            )
-        });
-        for o in effect_objects(e) {
-            s += &format!(" {}", num(o));
-        }
-        out.push(s);
-    }
-    for (i, &o) in sm_list(ScenarioElementKind::Objects).iter().enumerate() {
-        let name = ht(O::ObjectName, o, 0);
-        with_object_fields(o, |f| {
-            out.push(format!(
-                "  object {i} {} id {} area {} parent {} near {}",
-                name,
-                num(f.mL64),
-                num(f.mArea),
-                num(f.mParent),
-                num(f.mNearObject)
-            ));
-        });
-    }
-    for (i, &a) in sm_list(ScenarioElementKind::Areas).iter().enumerate() {
-        let id = ee_sim::ids::ScenarioElementId::from_raw(a as u64)
-            .and_then(|aid| ee_sim::scenario::store::with_area(aid, |ar| ar.mFields.mID))
-            .expect("live area");
-        out.push(format!("  area {i} {} id {}", ht(O::AreaName, a, 0), num(id)));
-    }
-    let mut s = "  timed".to_string();
-    for i in 0..h(O::SmTimedCount, m, &[]) {
-        s += &format!(" {}@{}", num(h(O::SmTimedEffect, m, &[i]) as u32), num(h(O::SmTimedTime, m, &[i]) as u32));
-    }
-    out.push(s);
-    with_manager_fields(m, |mf| {
-        out.push(format!(
-            "  next {} {} {} {} {}",
-            num(mf.mNextTriggerID),
-            num(mf.mNextConditionID),
-            num(mf.mNextEffectID),
-            num(mf.mNextObjectID),
-            num(mf.mNextAreaID)
-        ));
+        let manager = world
+            .scenario()
+            .manager(ScenarioManagerId::from_raw(m as u64).expect("live manager id"))
+            .expect("live manager");
+        write_lists(world.scenario(), manager, out);
     });
     const LABELS: [&str; 9] = [
         "triggers",
@@ -309,13 +469,16 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
         "user areas",
     ];
     for debug in 0..2 {
-        let old = with_manager_fields(m, |mf| {
-            let old = mf.mShowDebugIDs;
-            mf.mShowDebugIDs = debug != 0;
-            old
-        });
-        let names = ee_sim::scenario::lists::NameList::ALL.map(x::sm_names);
-        with_manager_fields(m, |mf| mf.mShowDebugIDs = old);
+        let names = {
+            let world = &mut *sim_world;
+            let id = ScenarioManagerId::from_raw(m as u64).expect("live manager id");
+            let store = world.scenario_mut();
+            let old =
+                std::mem::replace(&mut store.manager_mut(id).expect("live manager").fields.mShowDebugIDs, debug != 0);
+            let names = ee_sim::scenario::lists::NameList::ALL.map(|which| x::sm_names(store, id, which));
+            store.manager_mut(id).unwrap().fields.mShowDebugIDs = old;
+            names
+        };
         for (k, list) in names.iter().enumerate() {
             let mut s = format!("  {}", LABELS[k]);
             for n in list {
@@ -326,45 +489,45 @@ pub fn scenario_list_state(out: &mut Vec<String>) {
     }
     let mut s = "  find".to_string();
     for id in 0..8i64 {
-        let c = h(O::SmFindCondition, m, &[id]) as usize;
-        let e = h(O::SmFindEffect, m, &[id]) as usize;
-        let o = h(O::SmFindObject, m, &[id]) as usize;
-        let name = |p: usize, op: O| if p != 0 { ht(op, p, 0) } else { "-".to_string() };
+        let c = h(owner, O::SmFindCondition, m, &[id], sim_world) as usize;
+        let e = h(owner, O::SmFindEffect, m, &[id], sim_world) as usize;
+        let o = h(owner, O::SmFindObject, m, &[id], sim_world) as usize;
+        let name = |p: usize, op: O| if p != 0 { ht(owner, op, p, 0, sim_world) } else { "-".to_string() };
         s += &format!(
             " {id}:{}/{}/{}/{}",
             name(c, O::ConditionName),
             name(e, O::EffectName),
             name(o, O::ObjectName),
-            if o != 0 { h(O::SmObjectIndex, m, &[o as i64]) as i32 } else { -2 }
+            if o != 0 { h(owner, O::SmObjectIndex, m, &[o as i64], sim_world) as i32 } else { -2 }
         );
     }
     out.push(s);
 }
 
 /// Every effect's and condition's name and texts, every player's name.
-pub fn text_elements(out: &mut Vec<String>) {
-    for e in sm_list(ScenarioElementKind::Effects) {
+pub fn text_elements(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &ee_sim::World) {
+    for e in sm_list(owner, ScenarioElementKind::Effects, sim_world) {
         out.push(format!(
             "  effect {} {} |{}|{}|{}|",
-            num(with_effect_fields(e, |f| f.mID)),
-            ht(O::EffectName, e, 0),
-            ht(O::EffectDescription, e, 0),
-            ht(O::EffectMessage, e, 0),
-            ht(O::EffectNewName, e, 0)
+            num(fields(owner, e, sim_world).effect().unwrap().mID),
+            ht(owner, O::EffectName, e, 0, sim_world),
+            ht(owner, O::EffectDescription, e, 0, sim_world),
+            ht(owner, O::EffectMessage, e, 0, sim_world),
+            ht(owner, O::EffectNewName, e, 0, sim_world)
         ));
     }
-    for c in sm_list(ScenarioElementKind::Conditions) {
+    for c in sm_list(owner, ScenarioElementKind::Conditions, sim_world) {
         out.push(format!(
             "  condition {} {} |{}|",
-            num(with_condition_fields(c, |f| f.mID)),
-            ht(O::ConditionName, c, 0),
-            ht(O::ConditionChatText, c, 0)
+            num(fields(owner, c, sim_world).condition().unwrap().mID),
+            ht(owner, O::ConditionName, c, 0, sim_world),
+            ht(owner, O::ConditionChatText, c, 0, sim_world)
         ));
     }
     let mut s = "  players".to_string();
-    for p in 0..gc::map::num_players() {
-        let player = crate::tech_tree::objects::world_player(p);
-        s += &format!(" |{}", if player != 0 { ht(O::PlayerName, player, 0) } else { "-".into() });
+    for p in 0..gc::map::num_players(sim_world) {
+        let player = crate::tech_tree::objects::world_player(p, sim_world);
+        s += &format!(" |{}", if player != 0 { ht(owner, O::PlayerName, player, 0, sim_world) } else { "-".into() });
     }
     out.push(s);
 }
@@ -398,184 +561,102 @@ pub fn text_file_content(index: u64) -> Vec<u8> {
 }
 
 /// `sm text | sm export | sm import FILE KIND VALIDATE`
-pub fn scenario_text_step(w: &[String], out: &mut Vec<String>) {
-    let m = x::sm();
+pub fn scenario_text_step(
+    owner: &'static crate::sim_world::WorldCell,
+    w: &[String],
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
+    let m = x::sm(sim_world);
     let op = w[1].as_str();
     if op == "text" {
-        // sm text: types and texts on the effects and conditions the script left
-        const MEDIA: u32 = 4; // kSMEffectMedia
-        const OBJECT: u32 = 1; // kSMEffectObject
-        const CHANGE_TEXT: u32 = 1; // kSMMediaActionChangeText
-        let effects: [(u32, u32, &str); 4] = [
-            (MEDIA, CHANGE_TEXT, "Briefing \u{fc}\nsecond line"),
-            (MEDIA, 2, "Hello \u{65e5}\u{672c}"), // kSMMediaActionSendDialogue
-            (OBJECT, 10, "Class X"),              // kSMObjectActionClassName
-            (MEDIA, 3, "chat msg"),               // kSMMediaActionSendChatMessage
-        ];
-        let list = sm_list(ScenarioElementKind::Effects);
-        for i in 1..list.len().min(5) {
-            let e = list[i];
-            let (kind, action, text) = effects[i - 1];
-            with_effect_fields(e, |f| {
-                f.mType = kind;
-                if f.mType == MEDIA {
-                    f.mMediaAction = action;
-                } else {
-                    f.mObjectAction = action;
-                }
-            });
-            x::hs(O::EffectSetDescription, e, "desc only");
-            x::hs(O::EffectSetMessage, e, "message only");
-            x::hs(O::EffectSetNewName, e, "new name only");
-            if kind == OBJECT {
-                x::hs(O::EffectSetNewName, e, text);
-            } else if action == CHANGE_TEXT {
-                x::hs(O::EffectSetDescription, e, text);
-            } else {
-                x::hs(O::EffectSetMessage, e, text);
-            }
-        }
-        let chats = ["gg", "multi\nline", "not exported", ""];
-        let list = sm_list(ScenarioElementKind::Conditions);
-        for i in 1..list.len().min(5) {
-            let c = list[i];
-            with_condition_fields(c, |f| f.mType = if i == 3 { 2 } else { 7 }); // kSMConditionChatMessageContains
-            x::hs(O::ConditionSetChatText, c, chats[i - 1]);
-        }
-        text_elements(out);
+        Setup::Text.run(owner, m, sim_world);
+        text_elements(owner, out, sim_world);
         return;
     }
     if op == "export" {
         // sm export: ExportText's result and the file's lines
         let spec = x::text_spec(9);
-        let result = if x::hs(O::SpecFOpen, spec, "w") == 0 { h(O::SmExportText, m, &[spec as i64]) } else { -1 };
-        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+        let result = if x::spec_fopen(spec, "w").is_ok() {
+            x::transfer_text(owner, m, spec, ee_sim::scenario::text_file::Action::Export, sim_world)
+        } else {
+            -1
+        };
+        let _ = spec.close();
         out.push(format!("  export {result}"));
-        if x::hs(O::SpecFOpen, spec, "r") == 0 {
+        if x::spec_fopen(spec, "r").is_ok() {
             append_export_lines(out, &x::spec_text(spec));
-            crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+            let _ = spec.close();
         }
-        gc::h(gc::O::FxFileSpecDelete, spec, &[]);
+        gc::file_spec_delete(spec);
         return;
     }
     // sm import FILE KIND VALIDATE: ImportTriggerText over file FILE; its result, the errors, the texts
     let index = super::options::c_atol(&w[2]) as u32;
     let spec = x::text_spec(index as i64);
-    if x::hs(O::SpecFOpen, spec, "w") == 0 {
+    if x::spec_fopen(spec, "w").is_ok() {
         x::spec_puts(spec, &text_file_content(index as u64));
-        crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
+        let _ = spec.close();
     }
-    h(O::SmClearImportErrors, m, &[]);
+    h(owner, O::SmClearImportErrors, m, &[], sim_world);
     let mut result = -1;
-    if x::hs(O::SpecFOpen, spec, "r") == 0 {
+    if x::spec_fopen(spec, "r").is_ok() {
         let kind = super::options::c_atol(&w[3]) as u32;
         let validate = super::options::c_atol(&w[4]) != 0;
-        result = h(O::SmImportText, m, &[spec as i64, kind as i64, validate as i64]);
+        let action = ee_sim::scenario::text_file::Action::Import { kind, validate };
+        result = x::transfer_text(owner, m, spec, action, sim_world);
     }
-    crate::gamecpp::gameops_direct::file_close(spec, &[], &[]);
-    gc::h(gc::O::FxFileSpecDelete, spec, &[]);
+    let _ = spec.close();
+    gc::file_spec_delete(spec);
     out.push(format!("  import {} {} {} result {result}", w[2], w[3], w[4]));
-    for k in 0..h(O::SmImportErrorCount, m, &[]) {
-        out.push(format!("  error {}", ht(O::SmImportError, m, k)));
+    for k in 0..h(owner, O::SmImportErrorCount, m, &[], sim_world) {
+        out.push(format!("  error {}", ht(owner, O::SmImportError, m, k, sim_world)));
     }
-    text_elements(out);
+    text_elements(owner, out, sim_world);
 }
 
 /// `sm OP LIST [INDEX]`: LIST 0 triggers, 1 conditions, 2 effects, 3 objects, 4 areas; OP new, sort, up, down,
 /// delete, dup; `sm fill`: every element's index references set from its place (each list's size modulo), two
 /// trigger entries of each kind, a timed entry per effect and a pending copy of effect 1; `sm state`: the state.
-pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
-    let m = x::sm();
+pub fn scenario_list_step(
+    owner: &'static crate::sim_world::WorldCell,
+    w: &[String],
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
+    let m = x::sm(sim_world);
     let op = w.get(1).map_or("", |s| s.as_str());
     let k = if w.len() > 2 { super::options::c_atol(&w[2]) } else { 0 };
     let i = if w.len() > 3 { super::options::c_atol(&w[3]) as u32 } else { 0 };
     if op == "state" {
-        scenario_list_state(out);
+        scenario_list_state(owner, out, sim_world);
         return;
     }
     if op == "text" || op == "export" || op == "import" {
-        scenario_text_step(w, out);
+        scenario_text_step(owner, w, out, sim_world);
         return;
     }
     if op == "fill" {
-        let triggers = sm_list(ScenarioElementKind::Triggers);
-        let conditions = sm_list(ScenarioElementKind::Conditions);
-        let effects = sm_list(ScenarioElementKind::Effects);
-        let objects = sm_list(ScenarioElementKind::Objects);
-        let (nt, nc, ne) = (triggers.len() as u32, conditions.len() as u32, effects.len() as u32);
-        let (no, na) = (objects.len() as u32, sm_list(ScenarioElementKind::Areas).len() as u32);
-        for (j, &t) in triggers.iter().enumerate() {
-            let j = j as u32;
-            ee_sim::scenario::store::with_mut(|s| {
-                let id = trigger_id(t);
-                s.set_trigger_condition(id, 0, false, ((j + 1) % nc) as u32);
-                s.set_trigger_operator(id, TriggerList::Conditions, 0, 1);
-                s.set_trigger_condition(id, 1, true, ((j + 2) % nc) as u32);
-                s.set_trigger_effect(id, 0, 0, ((j + 1) % ne) as u32);
-                s.set_trigger_operator(id, TriggerList::Effects, 0, 1);
-                s.set_trigger_effect(id, 1, 5, ((j + 2) % ne) as u32);
-            });
-        }
-        for (j, &c) in conditions.iter().enumerate() {
-            let j = j as u32;
-            with_condition_fields(c, |f| {
-                if f.mType != 1 {
-                    // kSMConditionObject
-                    f.mObjectIndex = (j + 1) % no;
-                }
-                f.mTrigger = if nt != 0 { (j + 1) % nt } else { 0 };
-            });
-        }
-        for (j, &e) in effects.iter().enumerate() {
-            let j = j as u32;
-            with_effect_fields(e, |f| {
-                f.mTaskArea = j % na;
-                f.mTargetArea = (j + 1) % na;
-                f.mPlaceArea = (j + 2) % na;
-                f.mLocationArea = (j + 3) % na;
-                f.mObject = j % no;
-                f.mLocationObject = (j + 1) % no;
-                f.mTaskObject = (j + 2) % no;
-                f.mPlaceObject = (j + 3) % no;
-                f.mTargetObject = (j + 4) % no;
-                f.mTrigger = if nt != 0 { (j + 1) % nt } else { 0 };
-            });
-            h(O::EffectClearObjects, e, &[]);
-            let mut o = 0;
-            while o < no {
-                h(O::EffectPushObject, e, &[((o + j) % no) as i64]);
-                o += 2;
-            }
-            h(O::SmAddTimedEffect, m, &[j as i64, (1000 * (ne - j)) as i64]);
-        }
-        for (j, &o) in objects.iter().enumerate() {
-            let j = j as u32;
-            with_object_fields(o, |f| {
-                f.mArea = (j + 2) % na;
-                f.mParent = (j + 1) % no;
-                f.mNearObject = (j + 2) % no;
-            });
-        }
-        if ne > 1 {
-            h(O::SmAddPendingCopy, m, &[effects[1] as i64]);
-        }
+        Setup::Fill.run(owner, m, sim_world);
         return;
     }
     out.push(format!("  {op} {k} {i}"));
     match op {
         "new" => {
-            h(O::SmNewEntry, m, &[k as i64]);
+            h(owner, O::SmNewEntry, m, &[k as i64], sim_world);
         }
         "sort" => {
-            h(O::SmSortList, m, &[k as i64]);
+            h(owner, O::SmSortList, m, &[k as i64], sim_world);
         }
         "up" | "down" => {
-            h(O::SmMoveEntry, m, &[k as i64, i as i64, (op == "up") as i64]);
+            h(owner, O::SmMoveEntry, m, &[k as i64, i as i64, (op == "up") as i64], sim_world);
         }
-        "delete" => out
-            .push(format!("  deleted {}", if h(O::SmDeleteEntry, m, &[k as i64, i as i64]) != 0 { "1" } else { "0" })),
+        "delete" => out.push(format!(
+            "  deleted {}",
+            if h(owner, O::SmDeleteEntry, m, &[k as i64, i as i64], sim_world) != 0 { "1" } else { "0" }
+        )),
         "dup" => {
-            h(O::SmDuplicateEntry, m, &[k as i64, i as i64]);
+            h(owner, O::SmDuplicateEntry, m, &[k as i64, i as i64], sim_world);
         }
         _ => {}
     }
@@ -585,7 +666,7 @@ pub fn scenario_list_step(w: &[String], out: &mut Vec<String>) {
 
 /// The area screen: its state and centre, the brush group's highlight and paint area, every scenario area's name,
 /// text, select mode, rectangle and anchor.
-pub fn area_digest(out: &mut Vec<String>) {
+pub fn area_digest(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
     let model = x::editor_snapshot();
     let area = model.trigger_area;
     let (flags, r, p) = (area.flags(), area.rectangle, area.point);
@@ -599,25 +680,24 @@ pub fn area_digest(out: &mut Vec<String>) {
         u8::from(brush.shown),
         rect_text(brush.rect)
     ));
-    for (i, &a) in sm_list(ScenarioElementKind::Areas).iter().enumerate() {
-        let area_rect = ee_sim::ids::ScenarioElementId::from_raw(a as u64)
-            .and_then(|id| {
-                ee_sim::scenario::store::with_area(id, |ar| {
-                    let r = ar.mFields.mRect;
-                    [r.mLeft, r.mTop, r.mRight, r.mBottom]
-                })
+    for (i, &a) in sm_list(owner, ScenarioElementKind::Areas, sim_world).iter().enumerate() {
+        let area_rect = ScenarioElementId::from_raw(a as u64)
+            .and_then(|id| Fields::read(owner, id, sim_world)?.area())
+            .map(|area| {
+                let r = area.mRect;
+                [r.mLeft, r.mTop, r.mRight, r.mBottom]
             })
-            .unwrap_or([0.0; 4]);
+            .unwrap_or_default();
         out.push(format!(
             "  area {i} mode={} rect={} {} anchor={} {},{} '{}' '{}'",
-            h(O::AreaSelectMode, a, &[]) as u32,
-            h(O::AreaHasRectangle, a, &[]),
+            h(owner, O::AreaSelectMode, a, &[], sim_world) as u32,
+            h(owner, O::AreaHasRectangle, a, &[], sim_world),
             rect_text(area_rect),
-            h(O::AreaHasAnchor, a, &[]),
-            h(O::AreaAnchorX, a, &[]) as i32,
-            h(O::AreaAnchorY, a, &[]) as i32,
-            ht(O::AreaName, a, 0),
-            ht(O::AreaText, a, 0)
+            h(owner, O::AreaHasAnchor, a, &[], sim_world),
+            h(owner, O::AreaAnchorX, a, &[], sim_world) as i32,
+            h(owner, O::AreaAnchorY, a, &[], sim_world) as i32,
+            ht(owner, O::AreaName, a, 0, sim_world),
+            ht(owner, O::AreaText, a, 0, sim_world)
         ));
     }
 }
@@ -627,7 +707,7 @@ pub fn controls_digest(condition: bool, out: &mut Vec<String>) {
     trigger_controls(&x::editor_snapshot(), condition, out);
 }
 
-fn trigger_controls(model: &crate::screens::editor_form::EditorModel, condition: bool, out: &mut Vec<String>) {
+fn trigger_controls(model: &crate::editor::editor_form::EditorModel, condition: bool, out: &mut Vec<String>) {
     let draft = &model.trigger_draft;
     if condition {
         out.push("  condition controls".into());
@@ -710,7 +790,7 @@ pub fn strip_class(name: String) -> String {
     name.strip_prefix("class ").map(str::to_string).unwrap_or(name)
 }
 
-pub(crate) fn brush_label(row: crate::screens::editor_brush::BrushRow) -> &'static str {
+pub(crate) fn brush_label(row: crate::editor::editor_brush::BrushRow) -> &'static str {
     ee_base::util::strings::resource_string(row.string() as u16).unwrap_or_default()
 }
 
@@ -721,12 +801,12 @@ pub(crate) fn editor_string(id: u32) -> String {
 /// The form query exposes logical controls in design coordinates, including the hidden slider.
 pub(crate) fn elevation_control(
     index: u32,
-    row: crate::screens::editor_elevation::ElevationRow,
+    row: crate::editor::editor_elevation::ElevationRow,
     group: &str,
-    state: crate::screens::editor_elevation::ElevationState,
+    state: crate::editor::editor_elevation::ElevationState,
     text: &str,
 ) -> String {
-    use crate::screens::editor_elevation::{ElevationRow, ElevationTool};
+    use crate::editor::editor_elevation::{ElevationRow, ElevationTool};
     let [x, y, w, h] = row.bounds();
     let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
     let fg = colour(EDITOR_YELLOW);
@@ -757,12 +837,12 @@ pub(crate) fn elevation_control(
 /// Serialize the iced panel in the form query's native control vocabulary.
 pub(crate) fn brush_control(
     index: u32,
-    row: crate::screens::editor_brush::BrushRow,
+    row: crate::editor::editor_brush::BrushRow,
     groups: &str,
     selected: u32,
     text: &str,
 ) -> String {
-    use crate::screens::editor_brush::BrushRow;
+    use crate::editor::editor_brush::BrushRow;
     let [x, y, w, h] = row.bounds();
     let rect = rect_text([x, y, x + w - 1.0, y + h - 1.0]);
     let fg = colour(EDITOR_YELLOW);
@@ -780,11 +860,11 @@ pub(crate) fn brush_control(
 
 fn terrain_control(
     index: u32,
-    row: crate::screens::editor_terrain::TerrainRow,
+    row: crate::editor::editor_terrain::TerrainRow,
     group: &str,
-    mode: crate::screens::editor_terrain::TerrainPaintMode,
+    mode: crate::editor::editor_terrain::TerrainPaintMode,
 ) -> String {
-    use crate::screens::editor_terrain::TerrainRow;
+    use crate::editor::editor_terrain::TerrainRow;
     let [l, t, r, b] = row.bounds();
     let id = row.id();
     let visible = u8::from(row.visible(mode));
@@ -808,11 +888,11 @@ fn terrain_control(
 /// Preserve the script's original form vocabulary, including the elevation selection event.
 fn map_control(
     index: u32,
-    row: crate::screens::editor_map::MapRow,
+    row: crate::editor::editor_map::MapRow,
     group: &str,
-    m: &crate::screens::editor_form::EditorModel,
+    m: &crate::editor::editor_form::EditorModel,
 ) -> String {
-    use crate::screens::editor_map::MapKind;
+    use crate::editor::editor_map::MapKind;
     let (text, lines, selected) = row.value(&m.map, &mut editor_string);
     let [l, t, r, b] = row.bounds();
     let id = row.id;
@@ -854,11 +934,11 @@ fn map_control(
 /// Preserve the external script format for the iced strip, including the original event class names.
 fn toolbar_control(
     index: u32,
-    row: crate::screens::editor_form::ToolbarRow,
+    row: crate::editor::editor_form::ToolbarRow,
     group: &str,
-    state: &crate::screens::editor_form::EditorModel,
+    state: &crate::editor::editor_form::EditorModel,
 ) -> String {
-    use crate::screens::editor_form::*;
+    use crate::editor::editor_form::*;
     let (kind, x, y, help, details) = match row {
         ToolbarRow::Tab(i) => {
             let tab = EDITOR_TABS[i];
@@ -905,9 +985,9 @@ fn unit_status_control(
     i: u32,
     slot: u32,
     group: &str,
-    status: &crate::screens::editor_unit::status::UnitStatus,
+    status: &crate::editor::editor_unit::status::UnitStatus,
 ) -> String {
-    use crate::screens::editor_unit::status::{UnitStatus, ARMOR};
+    use crate::editor::editor_unit::status::{UnitStatus, ARMOR};
     let id = 0x41a + slot;
     let head = |kind: &str| format!("  c{i} {kind} id=0x{id:x} ix={i} g={group}");
     let shown = u8::from(status.shown);
@@ -951,17 +1031,17 @@ fn unit_status_control(
 }
 
 /// Project the model-backed Units panel into the editor replay's original control format.
-fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::EditorModel) -> Option<String> {
-    use crate::screens::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
+fn unit_control(i: u32, group: &str, model: &crate::editor::editor_form::EditorModel) -> Option<String> {
+    use crate::editor::editor_unit::{UnitFilter, UnitPalette, EE_SCREENS_SEUN_IDS_SORT};
     let first = model.unit_start?;
     let panel = first + 19;
-    if (panel..panel + crate::screens::editor_unit::status::SLOTS).contains(&i) {
+    if (panel..panel + crate::editor::editor_unit::status::SLOTS).contains(&i) {
         return Some(unit_status_control(i, i - panel, group, &model.unit_status));
     }
     let cargo = &model.cargo;
     let mode = u8::from(cargo.shown);
     if i == first {
-        let caption = editor_string(crate::screens::editor_unit::EE_SCREENS_SEUN_IDS_CARGO);
+        let caption = editor_string(crate::editor::editor_unit::EE_SCREENS_SEUN_IDS_CARGO);
         return Some(format!("  c{i} UITextLabel id=0x3f3 ix={i} g={group} r=260,613,484,628 m={mode} bg=0.4,0,0,0 b=0 h=0 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{caption}'"));
     }
     if i == first + 14 {
@@ -1024,21 +1104,21 @@ fn unit_control(i: u32, group: &str, model: &crate::screens::editor_form::Editor
 /// class, id, groups, rectangle, display mode, background, border, help string, text colour and font height, texts,
 /// check state, selection and lines, slider value and range, and the trigger events by id.
 pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
-    use crate::screens::editor_brush::BrushRow;
+    use crate::editor::editor_brush::BrushRow;
     let snapshot = x::editor_snapshot();
-    use crate::screens::editor_elevation::ElevationRow;
-    use crate::screens::editor_map::MapRow;
-    use crate::screens::editor_terrain::TerrainRow;
+    use crate::editor::editor_elevation::ElevationRow;
+    use crate::editor::editor_map::MapRow;
+    use crate::editor::editor_terrain::TerrainRow;
     let label = |group: u32| format!("{group}{}", if snapshot.group_enabled(group) { "" } else { "d" });
     let player_groups = [4, 5, 8].map(label);
     let toolbar_group = label(0);
     let effect_group = label(13);
-    let unit_group = label(crate::screens::editor_unit::GROUP);
+    let unit_group = label(crate::editor::editor_unit::GROUP);
     let terrain_group = label(TerrainRow::GROUP as u32);
     let map_group = label(MapRow::GROUP as u32);
     let elevation_group = label(ElevationRow::GROUP as u32);
     let brush_groups = BrushRow::GROUPS.map(|group| label(group as u32)).join(",");
-    use crate::screens::editor_form::{ToolbarRow, TOOLBAR_ROWS};
+    use crate::editor::editor_form::{ToolbarRow, TOOLBAR_ROWS};
     // The toolbar is reserved last. Its end is the logical form length, including
     // model-owned entries that never have native control objects.
     let count = snapshot.toolbar_start.map_or(0, |i| i + TOOLBAR_ROWS);
@@ -1056,7 +1136,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         let selection = [
-            (snapshot.object_selection, crate::screens::editor_object::EE_SCREENS_SEOB_SELECT_UNITS),
+            (snapshot.object_selection, crate::editor::editor_object::EE_SCREENS_SEOB_SELECT_UNITS),
             (snapshot.unit_selection, 0x3f6),
         ]
         .into_iter()
@@ -1076,10 +1156,10 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             .trigger_draft
             .effect_slider_start
             .and_then(|start| i.checked_sub(start))
-            .filter(|&offset| (offset as usize) < crate::screens::editor_tscreen::sliders::COUNT)
+            .filter(|&offset| (offset as usize) < crate::editor::editor_tscreen::sliders::COUNT)
         {
             if group < 0 || group == 13 {
-                let id = crate::screens::editor_tscreen::sliders::FIRST + index;
+                let id = crate::editor::editor_tscreen::sliders::FIRST + index;
                 let slider = snapshot.trigger_draft.effect_sliders[index as usize];
                 let [l, t, r, b] = slider.track.rect;
                 let help = snapshot.trigger_draft.effect_help.string_id(id).unwrap_or(0);
@@ -1087,7 +1167,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::screens::editor_form::PLAYER_INDEX {
+        if i == crate::editor::editor_form::PLAYER_INDEX {
             if group <= 0 {
                 let selector = snapshot.player_selector;
                 let [left, top] = selector.origin;
@@ -1104,9 +1184,9 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::screens::editor_form::MINIMAP_INDEX {
+        if i == crate::editor::editor_form::MINIMAP_INDEX {
             if group <= 0 {
-                use crate::screens::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};
+                use crate::editor::editor_form::{MINIMAP_BORDER, MINIMAP_ID, MINIMAP_RECT};
                 let rect = rect_text(MINIMAP_RECT);
                 let mode = u8::from(snapshot.minimap_visible);
                 out.push(format!("  c{i} EEUIMiniMap id=0x{MINIMAP_ID:x} ix={i} g={toolbar_group} r={rect} m={mode} bg=0,0,0,0 b={MINIMAP_BORDER} h=0"));
@@ -1129,7 +1209,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(id) = snapshot.player_headings.player_row_id(i) {
-            if let Some(player) = crate::screens::editor_players::civs::Civilization::row(id) {
+            if let Some(player) = crate::editor::editor_players::civs::Civilization::row(id) {
                 if group < 0 || group == 4 {
                     let row = &snapshot.player_civs[player];
                     let y = if player == 0 { 74 } else { 130 + 26 * (player - 1) };
@@ -1142,7 +1222,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(player) = crate::screens::editor_players::engine::EngineChoice::row(id) {
+            if let Some(player) = crate::editor::editor_players::engine::EngineChoice::row(id) {
                 if group < 0 || group == 4 {
                     let row = snapshot.player_engines[player];
                     let y = 130 + 26 * (player - 1);
@@ -1157,11 +1237,11 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(field) = crate::screens::editor_players::epochs::EpochField::by_id(id) {
+            if let Some(field) = crate::editor::editor_players::epochs::EpochField::by_id(id) {
                 if group < 0 || group == 4 {
                     let row = snapshot.player_epochs[field.row];
                     let (x, y) = field.origin();
-                    let lines = field.lines(row, editor_string);
+                    let lines = field.lines(row, &snapshot.epoch_titles, editor_string);
                     let label = lines.get(field.index(row) as usize).map_or("", String::as_str);
                     let sel = selection_text(field.highlight(row));
                     let mut line = format!("  c{i} UIComboBox id=0x{id:x} ix={i} g={} r={x},{y},{},{} m={} bg=0,0,0,0 b=0 h=0 tb=1 fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{label}' n={} sel={sel}",player_groups[0],x+174,y+19,u8::from(row.shown),lines.len());
@@ -1175,7 +1255,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(row) = crate::screens::editor_players::citizens_row(id & !1) {
+            if let Some(row) = crate::editor::editor_players::citizens_row(id & !1) {
                 if group < 0 || group == 4 {
                     let settings = snapshot.player_checks[row];
                     let mode = u8::from(settings.show_ai);
@@ -1190,7 +1270,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            use crate::screens::editor_players::PlayerIdentity;
+            use crate::editor::editor_players::PlayerIdentity;
             if let Some(player) = PlayerIdentity::color_row(id) {
                 if group < 0 || group == 4 {
                     let identity = &snapshot.player_identities[player];
@@ -1228,7 +1308,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(field) = crate::screens::editor_players::PlayerResource::by_id(id) {
+            if let Some(field) = crate::editor::editor_players::PlayerResource::by_id(id) {
                 if group < 0 || group == 4 {
                     let (x, y) = field.origin();
                     let (shown, text) = field.read(&snapshot.player_resources);
@@ -1239,7 +1319,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 }
                 continue;
             }
-            if let Some(check) = crate::screens::editor_players::PlayerCheck::by_id(id) {
+            if let Some(check) = crate::editor::editor_players::PlayerCheck::by_id(id) {
                 if group < 0 || group == 4 {
                     let (x, y) = check.origin();
                     let (shown, on) = check.state(&snapshot.player_checks);
@@ -1267,7 +1347,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 let group_name = &player_groups[2];
                 if let Some(slider) = options.slider(id) {
                     let [left, y, right, bottom] = slider.rect;
-                    let event = if id == crate::screens::editor_players::options::UNIT_LIMIT {
+                    let event = if id == crate::editor::editor_players::options::UNIT_LIMIT {
                         "EESEERust"
                     } else {
                         "UIESliderChange"
@@ -1283,7 +1363,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                         0x165 => ("UITextLabel", [725, 166, 774, 179], String::new()),
                         _ => {
                             let index =
-                                crate::screens::editor_players::options::CHECKS.iter().position(|&k| k == id).unwrap();
+                                crate::editor::editor_players::options::CHECKS.iter().position(|&k| k == id).unwrap();
                             let y = 190 + 24 * index;
                             ("UICheckBox", [600, y, 774, y + 19], format!(" k={}", u8::from(options.checks[index])))
                         }
@@ -1309,7 +1389,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         if let Some(control) = snapshot.diplomacy.control_at(i) {
             if group < 0 || group == 8 {
                 if let (Some((row, col)), Some(pair)) = (
-                    crate::screens::editor_players::DiplomacyGrid::position(control),
+                    crate::editor::editor_players::DiplomacyGrid::position(control),
                     snapshot.diplomacy.stance(control),
                 ) {
                     let x = 274 + (col - 1) * 25;
@@ -1327,7 +1407,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
                 out.push(format!(
                     "  c{i} UICheckBox id=0x15e ix={i} g={} r=5,370,154,389 m=1 bg=0.4,0,0,0 b=0 h=0 k={} fg=0.996078,0.968627,0.12549 tr=1 fh=16 '' lines=1 '{}' e1=EEScreenEvent e2=EEScreenEvent",
                     player_groups[1], u8::from(snapshot.display_epochs),
-                    editor_string(crate::screens::editor_players::EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS)
+                    editor_string(crate::editor::editor_players::EE_SCREENS_SEPL_IDS_DISPLAY_EPOCHS)
                 ));
             }
             continue;
@@ -1336,7 +1416,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             if group < 0 || group == 4 {
                 let counts = snapshot.player_counts;
                 let labels =
-                    counts.labels(&editor_string(crate::screens::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS));
+                    counts.labels(&editor_string(crate::editor::editor_players::EE_SCREENS_SEPL_IDS_SE_PLAYERS));
                 let selected = counts.selection().map_or_else(|| "none".to_owned(), |i| i.to_string());
                 let visible = labels.iter().take(6).cloned().collect::<Vec<_>>().join("'|'");
                 out.push(format!(
@@ -1386,7 +1466,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             }
             continue;
         }
-        if i == crate::screens::editor_form::HELP_INDEX {
+        if i == crate::editor::editor_form::HELP_INDEX {
             if group <= 0 {
                 let help = &snapshot.help;
                 let rect = rect_text(help.rect.map(|v| v as f32));
@@ -1401,7 +1481,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         // The status content and fitted bounds are load-thread timing dependent in a full form dump.
-        if i == crate::screens::editor_form::STATUS_INDEX {
+        if i == crate::editor::editor_form::STATUS_INDEX {
             if group <= 0 {
                 out.push(format!("  c{i} the load text g={toolbar_group}"));
             }
@@ -1414,7 +1494,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
             continue;
         }
         if let Some(row) = unit_control(i, &unit_group, &snapshot) {
-            if group < 0 || group as u32 == crate::screens::editor_unit::GROUP {
+            if group < 0 || group as u32 == crate::editor::editor_unit::GROUP {
                 out.push(row);
             }
             continue;
@@ -1428,7 +1508,7 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
         };
         if let Some((page, groups, name, id)) = canvas {
             if group < 0 || group == page {
-                let [l, t, r, b] = crate::screens::editor_paint::bounds();
+                let [l, t, r, b] = crate::editor::editor_paint::bounds();
                 out.push(format!(
                     "  c{i} {name} id=0x{id:x} ix={i} g={groups} r={l},{t},{r},{b} m=1 bg=0,0,0,0 b=0 h=0"
                 ));
@@ -1464,30 +1544,40 @@ pub fn form_digest(first: u32, last: u32, group: i32, out: &mut Vec<String>) {
 
 /// The players as the player tab writes them: names, colours, civilizations, epochs, resource caps, shared line of
 /// sight, game options, the computer players' settings, stances; the world's game options.
-pub fn players_digest(out: &mut Vec<String>) {
-    let n = super::sim_ops::h(super::sim_ops::EeSimDriverSim::NumPlayers, 0, &[]) as u32;
+pub fn players_digest(
+    owner: &'static crate::sim_world::WorldCell,
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
+    let n = super::sim_ops::h(super::sim_ops::EeSimDriverSim::NumPlayers, 0, &[], sim_world) as u32;
     for p in 0..n {
-        let q = crate::tech_tree::objects::world_player(p as i64);
+        let q = crate::tech_tree::objects::world_player(p as i64, sim_world);
         if q == 0 {
             out.push(format!("  player {p} none"));
             continue;
         }
-        let (cur_epoch, start_epoch, end_epoch) =
-            crate::tech_tree::objects::with_tree(crate::tech_tree::objects::player_tree(q), |t| {
-                (t.mCurrentEpoch, t.mStartEpoch, t.mEndEpoch)
-            });
-        let caps: Vec<String> = (2..7).map(|i| (h(O::PlayerResourceCap, q, &[i]) as i32).to_string()).collect();
-        let enemies: String = (0..n).map(|j| (h(O::PlayerEnemy, q, &[j as i64]) as i32).to_string()).collect();
-        let (upgrades, points, shared_los) = ee_sim::units::player::with_player(q as u64, |player| {
-            let civ = &player.civilization;
-            (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
+        let (cur_epoch, start_epoch, end_epoch) = crate::tech_tree::objects::with_tree(
+            crate::tech_tree::objects::player_tree(q, sim_world),
+            |t| (t.mCurrentEpoch, t.mStartEpoch, t.mEndEpoch),
+            sim_world,
+        );
+        let caps: Vec<String> =
+            (2..7).map(|i| (h(owner, O::PlayerResourceCap, q, &[i], sim_world) as i32).to_string()).collect();
+        let enemies: String =
+            (0..n).map(|j| (h(owner, O::PlayerEnemy, q, &[j as i64], sim_world) as i32).to_string()).collect();
+        let (upgrades, points, shared_los) = ({
+            let world = &*sim_world;
+            ee_sim::units::player::with_player_in(world, q as u64, |player| {
+                let civ = &player.civilization;
+                (civ.mPurchasedUpgrades.mCount, civ.mAvailablePoints, player.saved.mSharedLOS)
+            })
         })
         .unwrap_or_default();
         let mut line = format!(
             "  player {p} '{}' colour={} civ='{}' epochs={},{},{} caps={} los={} upgrades={} points={} enemies={enemies}",
-            ht(O::PlayerName, q, 0),
-            colour(gc::pcolor(q)),
-            ht(O::PlayerCivilizationFile, q, 0),
+            ht(owner,O::PlayerName, q, 0, sim_world),
+            colour(gc::pcolor(q, sim_world)),
+            ht(owner,O::PlayerCivilizationFile, q, 0, sim_world),
             cur_epoch,
             start_epoch,
             end_epoch,
@@ -1499,13 +1589,13 @@ pub fn players_digest(out: &mut Vec<String>) {
         if p > 0 {
             line += &format!(
                 " options={},{}",
-                h(O::OptionsPlayerColor, 0, &[p as i64 - 1]) as u32,
-                h(O::OptionsPlayerB36, 0, &[p as i64 - 1])
+                h(owner, O::OptionsPlayerColor, 0, &[p as i64 - 1], sim_world) as u32,
+                h(owner, O::OptionsPlayerB36, 0, &[p as i64 - 1], sim_world)
             );
         }
-        let c = gc::pobj(q).mComputerPlayer.raw();
+        let c = crate::gamecpp::records::with_player(q, |p| p.objects.mComputerPlayer, sim_world).raw();
         if c != 0 {
-            let f = gc::cpf(c);
+            let f = gc::records::with_player(c, |p| p.computer().expect("computer player").fields.clone(), sim_world);
             let flags: String = [
                 f.mActive,
                 f.mIsCheating,
@@ -1523,27 +1613,30 @@ pub fn players_digest(out: &mut Vec<String>) {
         }
         out.push(line);
     }
-    let w = gc::records::g_fields();
-    let rts = gc::records::g_rts();
-    with_game_options(|o| {
-        out.push(format!(
-            "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
+    let w = gc::records::world_fields(&sim_world.shared);
+    let rts = gc::records::world_rts(&sim_world.shared);
+    with_game_options(
+        |o| {
+            out.push(format!(
+                "  world max={} population={} wonders={} victory={} teams={} cheats={} improvements={} carbon={} \
              options={},{},{},{},{}",
-            w.mMaxPlayers,
-            rts.mPopulationLimit,
-            w.mNumberOfWondersToWin as i32,
-            w.mVictoryEnabled as i64,
-            w.mTeamsLocked as i64,
-            w.mCheatsEnabled as i64,
-            w.mUnitImprovementsAllowed as i64,
-            w.mUsingCarbon as i64,
-            o.mUnitLimit as i32,
-            o.mWondersForVictory as i32,
-            o.mVictory as i64,
-            o.mLockTeams as i64,
-            o.mCheatCodes as i64
-        ));
-    });
+                w.mMaxPlayers,
+                rts.mPopulationLimit,
+                w.mNumberOfWondersToWin as i32,
+                w.mVictoryEnabled as i64,
+                w.mTeamsLocked as i64,
+                w.mCheatsEnabled as i64,
+                w.mUnitImprovementsAllowed as i64,
+                w.mUsingCarbon as i64,
+                o.mUnitLimit as i32,
+                o.mWondersForVictory as i32,
+                o.mVictory as i64,
+                o.mLockTeams as i64,
+                o.mCheatCodes as i64
+            ));
+        },
+        sim_world,
+    );
 }
 
 /// The editor's load thread drained: every message posted to it so far handled, as
@@ -1558,21 +1651,21 @@ pub fn sync_load_thread() {
 /// preview bitmap's texture and corner colours, the paint radios, the controls' display modes, the paint area's
 /// centring, the brush group's size, highlight and rectangle.
 pub fn terrain_digest(out: &mut Vec<String>) {
-    use crate::screens::editor_terrain::*;
-    let t = x::tab(2); // kEditorTabTerrain
-                       // SAFETY: the terrain tab's Rust object
-    let get = |what: u32, k: u32| x::ee_screens_setn_get(t, what, k) as i32;
-    let mut s = format!("  terrain selected={} terrains", get(EE_SCREENS_SETN_GET_SELECTED, 0) as u32 as u32 as i32);
-    for k in 0..get(EE_SCREENS_SETN_GET_TERRAIN_COUNT, 0) as u32 {
-        s += &format!(" {}", get(EE_SCREENS_SETN_GET_TERRAIN_ID, k));
+    use crate::editor::editor_terrain::*;
+    let Some(tab) = x::terrain_tab() else {
+        out.push("  terrain selected=0 terrains colors".into());
+        return;
+    };
+    let m = x::editor_snapshot();
+    let mut s = format!("  terrain selected={} terrains", m.terrain.kind.map_or(-1, |row| row as i32));
+    for id in tab.terrain_ids() {
+        s += &format!(" {id}");
     }
     s += " colors";
-    for k in 0..get(EE_SCREENS_SETN_GET_COLOR_COUNT, 0) as u32 {
-        s += &format!(" {}", get(EE_SCREENS_SETN_GET_COLOR_ID, k));
+    for id in tab.colour_ids() {
+        s += &format!(" {id}");
     }
     out.push(s);
-    let Some(tab) = x::terrain_tab() else { return };
-    let m = x::editor_snapshot();
     let state = m.terrain;
     let mut s = format!("  types n={} sel={}:", tab.entries.len(), selection_text(state.kind));
     for (k, (name, _)) in tab.entries.iter().enumerate() {
@@ -1607,12 +1700,12 @@ pub fn terrain_digest(out: &mut Vec<String>) {
         u8::from(state.mode == TerrainPaintMode::Terrain),
         u8::from(state.mode == TerrainPaintMode::Bulldozer)
     );
-    s += &format!(" centered={}", u8::from(x::editor_snapshot().terrain_centered));
-    let brush = x::editor_snapshot().brush;
+    s += &format!(" centered={}", u8::from(m.terrain_centered));
+    let brush = m.brush;
     out.push(format!("{s} {}", brush_text(brush)));
 }
 
-pub(crate) fn brush_text(brush: crate::screens::editor_form::EditorBrush) -> String {
+pub(crate) fn brush_text(brush: crate::editor::editor_form::EditorBrush) -> String {
     format!(
         "brush size={} shown={} centered={} rect={}",
         brush.size,
@@ -1623,8 +1716,8 @@ pub(crate) fn brush_text(brush: crate::screens::editor_form::EditorBrush) -> Str
 }
 
 /// The player tab's two tech lists: each one's techs (ids, in order), lines, selection and the lines CopyData marks.
-pub fn tech_digest(out: &mut Vec<String>) {
-    use crate::screens::editor_players::tech::Side;
+pub fn tech_digest(out: &mut Vec<String>, sim_world: &ee_sim::World) {
+    use crate::editor::editor_players::tech::Side;
     let model = x::editor_snapshot();
     for side in Side::ALL {
         let id = side.id();
@@ -1636,7 +1729,12 @@ pub fn tech_digest(out: &mut Vec<String>) {
             selection_text(list.selected.map(|i| i as u32))
         );
         #[cfg(not(test))]
-        for row in crate::screens::editor_players::tech::live::marks(list, side, model.player_selector.index() as u32) {
+        for row in crate::editor::editor_players::tech::live::marks(
+            list,
+            side,
+            model.player_selector.index() as u32,
+            sim_world,
+        ) {
             s += &format!(" {row}");
         }
         s += " ids";
@@ -1653,7 +1751,7 @@ pub fn tech_digest(out: &mut Vec<String>) {
 }
 
 /// Stable prefix shared with the model replay of the editor script.
-pub(crate) fn form_header(state: &crate::screens::editor_form::EditorModel, units: &str) -> String {
+pub(crate) fn form_header(state: &crate::editor::editor_form::EditorModel, units: &str) -> String {
     format!(
         "  form tab={} eg={} on={} cargo={} sel=[{units}] b={}{} sw={} sus={} hid={} exit={}",
         state.current_tab as i32,
@@ -1672,17 +1770,22 @@ pub(crate) fn form_header(state: &crate::screens::editor_form::EditorModel, unit
 /// The editor form's own state: its tab and control group, the selection and its cargo count, its flags, the mini
 /// map's, help label's and load text's display modes (the load text's text after the load thread is idle), the
 /// brush highlight, the saved view and panel rectangles, the edge scroll's edges.
-pub fn form_state(out: &mut Vec<String>) {
-    sync_load_thread();
+pub fn form_state(out: &mut Vec<String>, sim_world: &ee_sim::World) {
+    // The driver drained the loader before queuing this read. Waiting here
+    // would block the worker on the world held by this UI command.
     let mut units = String::new();
-    for (i, u) in x::selected_units().enumerate() {
+    for (i, u) in x::selected_units(sim_world).enumerate() {
         units += if i == 0 { "" } else { "," };
         if u == 0 {
             units += "null";
         } else {
-            units += &(gc::unit_id(u) as u32).to_string();
+            units += &(gc::unit_id(u, sim_world) as u32).to_string();
             // SAFETY: the editor's selected unit's record
-            units += if gc::records::un_rts_mut(u).mIsEditorSelected { "" } else { "!" };
+            units += if crate::gamecpp::records::with_unit(u, |rec| rec.rts.mIsEditorSelected, sim_world) {
+                ""
+            } else {
+                "!"
+            };
         }
     }
     let state = x::editor_snapshot();
@@ -1703,7 +1806,7 @@ pub fn form_state(out: &mut Vec<String>) {
     }
     out.push(line);
     let mut groups = "  groups".to_string();
-    for group in 0..crate::screens::editor_form::EDITOR_GROUP_COUNT {
+    for group in 0..crate::editor::editor_form::EDITOR_GROUP_COUNT {
         groups += if state.group_enabled(group) { " 1" } else { " 0" };
     }
     out.push(groups);
@@ -1713,56 +1816,19 @@ pub fn form_state(out: &mut Vec<String>) {
 /// described; a NOT and an OR; a wrapper past the conditions and one past the effects; a looping trigger's effect
 /// naming the class; an effect of no type; an object in an effect's list, one a parent, an area an object's and one
 /// an effect's), then the save's result and ScenarioTriggers.txt's lines.
-pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
-    let triggers = sm_list(ScenarioElementKind::Triggers);
-    let effects = sm_list(ScenarioElementKind::Effects);
-    let conditions = sm_list(ScenarioElementKind::Conditions);
-    if setup && triggers.len() >= 2 && effects.len() >= 3 && conditions.len() >= 2 {
-        let t = triggers[0];
-        h(O::TriggerSetIsOn, t, &[0]);
-        h(O::TriggerSetIsLooping, t, &[1]);
-        h(O::TriggerSetConditionDuration, t, &[7]);
-        x::hs(O::TriggerSetName, t, "Report One");
-        x::hs(O::TriggerSetText, t, "A described trigger");
-        ee_sim::scenario::store::with_mut(|s| {
-            let id = trigger_id(t);
-            s.set_trigger_condition(id, 0, true, 1);
-            s.set_trigger_operator(id, TriggerList::Conditions, 0, 2);
-            s.set_trigger_condition(id, 1, false, conditions.len() as u32 + 3);
-            s.set_trigger_effect(id, 0, 4, 1);
-            s.set_trigger_operator(id, TriggerList::Effects, 0, 1);
-            s.set_trigger_effect(id, 1, 0, effects.len() as u32 + 2);
-        });
-        with_effect_fields(effects[1], |f| {
-            f.mType = 1; // kSMEffectObject
-            f.mObjectAction = 10; // kSMObjectActionClassName
-        });
-        with_effect_fields(effects[2], |f| f.mType = 0); // kSMEffectNone
-        let u = triggers[1];
-        h(O::TriggerSetIsLooping, u, &[1]);
-        ee_sim::scenario::store::with_mut(|s| s.set_trigger_effect(trigger_id(u), 0, 0, 2));
-        let objects = sm_list(ScenarioElementKind::Objects);
-        if objects.len() >= 4 && sm_list(ScenarioElementKind::Areas).len() >= 4 {
-            h(O::EffectPushObject, effects[1], &[1]);
-            with_object_fields(objects[3], |f| f.mParent = 2);
-            with_object_fields(objects[1], |f| f.mArea = 2);
-            with_effect_fields(effects[2], |f| f.mTaskArea = 3);
-        }
+pub fn trigger_report(
+    owner: &'static crate::sim_world::WorldCell,
+    setup: bool,
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
+    if setup {
+        Setup::Report.run(owner, x::sm(sim_world), sim_world);
     }
-    out.push(format!(
-        "  result {}",
-        x::form_call(crate::screens::editor_form::EE_SCREENS_SEFM_SAVE_TRIGGERS, 0, 0, None)
-    ));
-    let game_path = ht(O::StartupPath, 0, 0) + "ScenarioTriggers.txt";
-    #[cfg(unix)]
-    let native_path = {
-        use std::os::unix::ffi::OsStringExt;
-        ee_base::plat_core::path::resolve_path(game_path.as_bytes())
-            .map(|bytes| std::path::PathBuf::from(std::ffi::OsString::from_vec(bytes)))
-            .unwrap_or_else(|| std::path::PathBuf::from(&game_path))
-    };
-    #[cfg(not(unix))]
-    let native_path = std::path::PathBuf::from(&game_path);
+    out.push(format!("  result {}", x::save_triggers(sim_world)));
+    let game_path = ht(owner, O::StartupPath, 0, 0, sim_world) + "ScenarioTriggers.txt";
+    let native_path = ee_base::plat_core::path::native_path(game_path.as_bytes())
+        .unwrap_or_else(|_| std::path::PathBuf::from(&game_path));
     let Ok(bytes) = std::fs::read(&native_path) else {
         out.push("  no report".into());
         return;
@@ -1783,43 +1849,37 @@ pub fn trigger_report(setup: bool, out: &mut Vec<String>) {
     }
 }
 
-/// A trigger tab sub-screen's selection (`ee_screens_sets_sub`'s).
-fn sub_selection(k: u32) -> (i32, bool) {
-    let mut selection = 0i32;
-    let mut has = false;
-    // SAFETY: the trigger tab's Rust object
-    x::ee_screens_sets_sub(x::trigger_tab(), k, &mut selection, &mut has);
-    (selection, has)
-}
-
 /// The trigger tab's open trigger: the sub-screen's selection, then the trigger's flags, timer, conditions (not,
 /// condition, operator) and effects (delay, effect, operator).
-pub fn trigger_digest(out: &mut Vec<String>) {
-    let (selection, has) = sub_selection(0); // kSETriggerScreenTrigger
-    let t = h(O::SmGetTrigger, x::sm(), &[selection as i64]) as usize;
+pub fn trigger_digest(_owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &ee_sim::World) {
+    let (selection, has) = x::sub_selection(0); // kSETriggerScreenTrigger
     out.push(format!("  trigger selection={selection} has={}", has as i32));
-    if t == 0 {
-        out.push("  trigger none".into());
-        return;
-    }
-    let mut conditions = String::new();
-    for i in 0..h(O::TriggerGetConditionCount, t, &[]) {
-        let c = condition_entry(h(O::TriggerGetConditionAt, t, &[i]) as usize);
-        conditions += &format!(
-            "{}{}{}/{}",
-            if i == 0 { "" } else { "," },
-            if c.mIsNot { "!" } else { "" },
-            c.mValue,
-            c.mOperator
-        );
-    }
-    let mut effects = String::new();
-    for i in 0..h(O::TriggerGetEffectCount, t, &[]) {
-        let e = effect_entry(h(O::TriggerGetEffectAt, t, &[i]) as usize);
-        effects += &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator);
-    }
-    let (name, text) = (ht(O::TriggerName, t, 0), ht(O::TriggerText, t, 0));
-    with_trigger_fields(t, |f| {
+    (|world: &ee_sim::World| {
+        let lists = ee_sim::scenario::store::ScenarioLists::current(world);
+        let index = selection as u32 as usize;
+        let Some(trigger) = lists.trigger(index) else {
+            out.push("  trigger none".into());
+            return;
+        };
+        let mut conditions = String::new();
+        for i in 0..trigger.mConditions.items.len() {
+            let c = lists.trigger_condition(index, i).expect("live condition entry");
+            conditions += &format!(
+                "{}{}{}/{}",
+                if i == 0 { "" } else { "," },
+                if c.mIsNot { "!" } else { "" },
+                c.mValue,
+                c.mOperator
+            );
+        }
+        let mut effects = String::new();
+        for i in 0..trigger.mEffects.items.len() {
+            let e = lists.trigger_effect(index, i).expect("live effect entry");
+            effects += &format!("{}{}:{}/{}", if i == 0 { "" } else { "," }, e.mDelay, e.mEffectIndex, e.mOperator);
+        }
+        let name = String::from_utf8_lossy(&trigger.mName.bytes_vec()).into_owned();
+        let text = String::from_utf8_lossy(&trigger.mText.bytes_vec()).into_owned();
+        let f = &trigger.mFields;
         out.push(format!(
             "  trigger '{}' text='{}' on={} duration={} looping={} cinematic={} conditions={conditions} effects={effects}",
             name,
@@ -1829,22 +1889,28 @@ pub fn trigger_digest(out: &mut Vec<String>) {
             f.mIsLooping as i32,
             f.mIsInCinematic as i32
         ));
-    });
+    })(sim_world);
 }
 
 /// The trigger tab's open object: the sub-screen's selection, then the scenario object's fields.
-pub fn object_digest(out: &mut Vec<String>) {
-    let (selection, has) = sub_selection(3); // kSETriggerScreenObject
-    let o = h(O::SmGetObject, x::sm(), &[selection as i64 + 1]) as usize;
+pub fn object_digest(
+    owner: &'static crate::sim_world::WorldCell,
+    out: &mut Vec<String>,
+    sim_world: &mut ee_sim::World,
+) {
+    let (selection, has) = x::sub_selection(3); // kSETriggerScreenObject
+    let o = h(owner, O::SmGetObject, x::sm(sim_world), &[selection as i64 + 1], sim_world) as usize;
     out.push(format!("  object selection={selection} has={}", has as i32));
     if o == 0 {
         out.push("  object none".into());
         return;
     }
-    let units: Vec<String> =
-        (0..h(O::ObjectUnitCount, o, &[])).map(|i| (h(O::ObjectUnitAt, o, &[i]) as u32).to_string()).collect();
-    let name = ht(O::ObjectName, o, 0);
-    with_object_fields(o, |f| {
+    let units: Vec<String> = (0..h(owner, O::ObjectUnitCount, o, &[], sim_world))
+        .map(|i| (h(owner, O::ObjectUnitAt, o, &[i], sim_world) as u32).to_string())
+        .collect();
+    let name = ht(owner, O::ObjectName, o, 0, sim_world);
+    {
+        let f = fields(owner, o, sim_world).object().unwrap();
         out.push(format!(
             "  object '{}' map={} units={} count={},{} dynamic={} owner={} family={} class={} parent={} \
              checks={},{},{},{},{},{} area={} near={},{} attribute={},{},{},{} visible={} state={} selected={}",
@@ -1875,7 +1941,7 @@ pub fn object_digest(out: &mut Vec<String>) {
             f.mState,
             f.mSelectedByPlayer
         ));
-    });
+    }
 }
 
 /// The condition has trailing alignment padding. Emit only the sixteen numeric fields and six flags.
@@ -1978,31 +2044,35 @@ fn effect_numbers(f: &EeScenarioEffectFields) -> String {
 }
 
 /// Every condition: its numbers (EeScenarioConditionFields' words, then its six flags) and texts.
-pub fn condition_state(out: &mut Vec<String>) {
-    for (i, &c) in sm_list(ScenarioElementKind::Conditions).iter().enumerate() {
-        let f = with_condition_fields(c, |f| *f);
-        let mut s = format!("  condition {} '{}' n", num(i as u32), ht(O::ConditionName, c, 0));
+pub fn condition_state(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &ee_sim::World) {
+    for (i, &c) in sm_list(owner, ScenarioElementKind::Conditions, sim_world).iter().enumerate() {
+        let f = fields(owner, c, sim_world).condition().unwrap();
+        let mut s = format!("  condition {} '{}' n", num(i as u32), ht(owner, O::ConditionName, c, 0, sim_world));
         s += &condition_numbers(&f);
-        s += &format!(" text '{}' chat '{}'", ht(O::ConditionText, c, 0), ht(O::ConditionChatText, c, 0));
+        s += &format!(
+            " text '{}' chat '{}'",
+            ht(owner, O::ConditionText, c, 0, sim_world),
+            ht(owner, O::ConditionChatText, c, 0, sim_world)
+        );
         out.push(s);
     }
 }
 
 /// Every effect: its numbers (EeScenarioEffectFields' words), texts and objects.
-pub fn effect_state(out: &mut Vec<String>) {
-    for (i, &e) in sm_list(ScenarioElementKind::Effects).iter().enumerate() {
-        let f = with_effect_fields(e, |f| *f);
-        let mut s = format!("  effect {} '{}' n", num(i as u32), ht(O::EffectName, e, 0));
+pub fn effect_state(owner: &'static crate::sim_world::WorldCell, out: &mut Vec<String>, sim_world: &mut ee_sim::World) {
+    for (i, &e) in sm_list(owner, ScenarioElementKind::Effects, sim_world).iter().enumerate() {
+        let f = fields(owner, e, sim_world).effect().unwrap();
+        let mut s = format!("  effect {} '{}' n", num(i as u32), ht(owner, O::EffectName, e, 0, sim_world));
         s += &effect_numbers(&f);
         s += &format!(
             " new '{}' msg '{}' file '{}' desc '{}' text '{}' objects",
-            ht(O::EffectNewName, e, 0),
-            ht(O::EffectMessage, e, 0),
-            ht(O::EffectFileName, e, 0),
-            ht(O::EffectDescription, e, 0),
-            ht(O::EffectText, e, 0)
+            ht(owner, O::EffectNewName, e, 0, sim_world),
+            ht(owner, O::EffectMessage, e, 0, sim_world),
+            ht(owner, O::EffectFileName, e, 0, sim_world),
+            ht(owner, O::EffectDescription, e, 0, sim_world),
+            ht(owner, O::EffectText, e, 0, sim_world)
         );
-        for o in effect_objects(e) {
+        for o in effect_objects(owner, e, sim_world) {
             s += &format!(" {}", num(o));
         }
         out.push(s);
@@ -2028,7 +2098,7 @@ pub fn head_of(text: &[u8], limit: usize) -> &[u8] {
 fn append_export_lines(out: &mut Vec<String>, text: &[u8]) {
     for line in text.split_inclusive(|&b| b == b'\n') {
         for chunk in line.chunks(1023) {
-            let chunk = chunk.split(|&b| b == 0).next().unwrap_or_default();
+            let chunk = ee_base::ustring::until_nul(chunk);
             let end = chunk.iter().rposition(|&b| !matches!(b, b'\n' | b'\r')).map_or(0, |i| i + 1);
             out.push(format!("  | {}", String::from_utf8_lossy(&chunk[..end])));
         }
@@ -2038,6 +2108,36 @@ fn append_export_lines(out: &mut Vec<String>, text: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn script_setup_keeps_pending_effects_separate_and_the_timed_queue_sorted() {
+        use ScenarioElementKind::*;
+        let mut store = ScenarioStore::new();
+        let manager = store.new_manager();
+        for kind in [Triggers, Effects, Conditions, Objects, Areas] {
+            for _ in 0..4 {
+                let id = store.new_element(kind);
+                store.manager_mut(manager).unwrap().lists.list_mut(kind).push(id);
+            }
+        }
+        Setup::Fill.apply(&mut store, manager);
+        Setup::Text.apply(&mut store, manager);
+        Setup::Report.apply(&mut store, manager);
+        let m = store.manager(manager).unwrap();
+        let first = m.lists.list(Triggers)[0];
+        let trigger = store.element(first).unwrap().as_trigger().unwrap();
+        assert_eq!(trigger.mName.bytes(), b"Report One");
+        assert_eq!(store.cond_entry(trigger.mConditions.items[1]).unwrap().mValue, 7);
+        let source = store.element(m.lists.list(Effects)[1]).unwrap().as_effect().unwrap();
+        assert_eq!(source.mDescription.bytes(), "Briefing ü\nsecond line".as_bytes());
+        assert_eq!(source.mObjects.items, [1, 3, 1]);
+        let pending = store.element(m.lists.list(Pending)[0]).unwrap().as_effect().unwrap();
+        assert_eq!(pending.mObjects.items, [1, 3]);
+        let mut out = Vec::new();
+        write_lists(&store, m, &mut out);
+        assert!(out.iter().any(|line| line.starts_with("  pending 4 ") && line.ends_with(" list 1 3")));
+        assert!(out.iter().any(|line| line == "  timed 3@1000 2@2000 1@3000 0@4000"));
+    }
 
     #[test]
     fn scenario_numbers_preserve_signed_words_float_bits_and_flag_packing() {
@@ -2088,10 +2188,10 @@ mod tests {
 
     #[test]
     fn effect_list_dump_tracks_visible_transfers_and_preserves_unresolved_targets() {
-        let mut model = crate::screens::editor_form::EditorModel::default();
+        let mut model = crate::editor::editor_form::EditorModel::default();
         let group = &mut model.trigger_draft.military;
         group.load(vec![vec![], b"Base".to_vec(), b"Tower".to_vec(), b"Camp".to_vec()], vec![2, 99]);
-        let dump = |model: &crate::screens::editor_form::EditorModel| {
+        let dump = |model: &crate::editor::editor_form::EditorModel| {
             let mut out = Vec::new();
             trigger_controls(model, false, &mut out);
             out.into_iter().filter(|line| line.starts_with("  list")).collect::<Vec<_>>()
@@ -2107,8 +2207,8 @@ mod tests {
 
     #[test]
     fn unit_controls_reflect_the_active_editor_filters() {
-        use crate::screens::editor_unit::{UnitFilter, UnitPalette};
-        let mut m = crate::screens::editor_form::EditorModel { unit_start: Some(55), ..Default::default() };
+        use crate::editor::editor_unit::{UnitFilter, UnitPalette};
+        let mut m = crate::editor::editor_form::EditorModel { unit_start: Some(55), ..Default::default() };
         assert!(unit_control(56, "6d", &m).unwrap().contains("g=6d r=0,30,139,49 m=1 bg=0.4,0,0,0 b=0 h=0 k=0"));
         UnitFilter::World.select(&mut m.unit_filters);
         UnitFilter::SORTS[1].select(&mut m.unit_filters);

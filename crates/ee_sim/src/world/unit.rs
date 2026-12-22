@@ -17,17 +17,68 @@ use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 use crate::arena::Arena;
 use crate::geom::collision::CollisionModelId;
-use crate::ids::{SavedUnitId, UnitId};
+use crate::ids::{KeyIssuer, SavedUnitId, UnitHandle, UnitId};
 use crate::records::EeAreaEffectList;
+use crate::world::handle_map::HandleMap;
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsRtsUnitFields, EeUnitsUnitFields};
+
+#[cfg(not(test))]
+#[path = "unit_pool.rs"]
+pub(crate) mod pool_checkpoint;
+
+/// A portable checkpoint cannot resolve a transient or ambiguous unit identity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SavedUnitError {
+    Unregistered,
+    Missing(SavedUnitId),
+    Ambiguous(SavedUnitId),
+}
+
+// Player buckets exclude dying units. Scan the arena once so a retained
+// dying unit is still available and duplicate IDs cannot bind by chance.
+pub(crate) struct UnitsById(BTreeMap<SavedUnitId, Option<UnitId>>);
+
+impl UnitsById {
+    pub(crate) fn read(world: &crate::World) -> Self {
+        let mut ids = BTreeMap::new();
+        for (key, unit) in world.units().iter() {
+            let id = SavedUnitId::new(unit.rts.mUnitID);
+            if id.raw() != u32::MAX {
+                ids.entry(id).and_modify(|slot| *slot = None).or_insert(Some(key));
+            }
+        }
+        Self(ids)
+    }
+
+    pub(crate) fn resolve(&self, id: SavedUnitId) -> Result<UnitId, SavedUnitError> {
+        self.0.get(&id).ok_or(SavedUnitError::Missing(id))?.ok_or(SavedUnitError::Ambiguous(id))
+    }
+
+    pub(crate) fn saved(&self, world: &crate::World, handle: u64) -> Result<SavedUnitId, SavedUnitError> {
+        let unit = world.units().get_by_handle(handle).ok_or(SavedUnitError::Unregistered)?;
+        if unit.rts.mUnitID == u32::MAX {
+            return Err(SavedUnitError::Unregistered);
+        }
+        let id = SavedUnitId::new(unit.rts.mUnitID);
+        self.resolve(id)?;
+        Ok(id)
+    }
+}
 
 /// Select one record from a single arena. Only the legacy saved-ID lookup
 /// may fall back to the plain-state store. A retained ID never does.
 #[derive(Clone, Copy)]
 pub enum UnitKey {
     Handle(u64),
+    /// Published player slot and hash bucket, including staged reloads.
+    PlayerBucket(u32),
     /// Resolve the parent and follow its generational link in the same arena.
     ComplexOf(u64),
+    /// Resolve a passenger in the carrier's current cargo list, including holes.
+    Cargo {
+        carrier: u64,
+        index: usize,
+    },
     /// A building image points to its source unit through the image arena.
     Doppelganger(crate::ids::DoppelgangerId),
     Id(UnitId),
@@ -46,6 +97,37 @@ impl From<UnitId> for UnitKey {
     }
 }
 
+/// A unit resolved once and carried through the phases of its update. The handle names it to code that still takes
+/// handles. The id finds its entry without a search and stops finding it when that unit is removed, so it may cross
+/// a callback. A bare handle converts to a reference that is searched for at each use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UnitRef {
+    pub handle: u64,
+    pub id: Option<UnitId>,
+}
+
+impl From<u64> for UnitRef {
+    fn from(handle: u64) -> Self {
+        Self { handle, id: None }
+    }
+}
+
+impl From<UnitRef> for UnitKey {
+    fn from(unit: UnitRef) -> Self {
+        unit.id.map_or(Self::Handle(unit.handle), Self::Id)
+    }
+}
+
+impl UnitRef {
+    pub(crate) fn id_in(self, units: &Units) -> Option<UnitId> {
+        self.id.or_else(|| units.id_of_handle(self.handle))
+    }
+
+    pub(crate) fn get_in(self, units: &Units) -> Option<&Unit> {
+        units.get(self.id_in(units)?)
+    }
+}
+
 impl From<SavedUnitId> for UnitKey {
     fn from(id: SavedUnitId) -> Self {
         Self::SavedOrLegacy(id)
@@ -57,7 +139,13 @@ impl UnitKey {
         let units = world.units();
         let id = match self {
             Self::Handle(handle) => units.id_of_handle(handle)?,
+            Self::PlayerBucket(id) => {
+                units.id_of_handle(crate::units::player_units::UnitQuery::WorldId(id).resolve(world)?)?
+            }
             Self::ComplexOf(handle) => units.get_by_handle(handle)?.unit.mComplexUnit?,
+            Self::Cargo { carrier, index } => {
+                units.get_by_handle(carrier)?.complex.mCargo.get(index).copied().flatten()?
+            }
             Self::Doppelganger(id) => units.id_of_handle(world.doppelganger(id)?.base.mUnit.raw() as u64)?,
             Self::Id(id) => id,
             Self::SavedOrLegacy(saved) => {
@@ -136,6 +224,7 @@ pub struct PendingComplexUnitRefs {
     pub container: u32,
     pub gathered_resource: u32,
     pub last_attacker: u32,
+    pub blocking_unit: Option<crate::ids::SavedUnitId>,
     pub owner: u32,
     pub mine: u32,
     pub holder: u32,
@@ -176,14 +265,15 @@ pub struct Unit {
     pub physical_model: UnitPhysicalModel,
     /// Temporary saved unit IDs loaded before `RepairPointers` resolves them to [`UnitId`]s.
     pub pending_load_refs: Option<Box<PendingComplexUnitRefs>>,
-    /// Transitional goal-queue pointers kept in sync with `owned_goal_queues` for legacy readers.
-    goal_queues_buf: Vec<usize>,
-    /// Owned goal queues for complex units (heap-pinned so `goal_queues_buf` addresses stay stable across pushes).
-    owned_goal_queues: Vec<std::pin::Pin<Box<crate::units::goals::EeUnitsGoalQueue>>>,
+    /// Goal queues of a complex unit.
+    #[allow(clippy::vec_box)]
+    owned_goal_queues: Vec<Box<crate::units::goals::EeUnitsGoalQueue>>,
     /// Contact unit handles in H5 prepend order (replaces `EeUtilList` + `NODE_POOL`).
     contacts: Vec<u64>,
     /// Whether this unit was constructed as an `EEComplexUnit` (vs a simple `EEUnit`).
     is_complex_alloc: bool,
+    /// Issued by the arena that first took the unit in.
+    key: Option<UnitHandle>,
 }
 
 impl Unit {
@@ -204,17 +294,19 @@ impl Unit {
             waypoints: None,
             physical_model: UnitPhysicalModel::new(),
             pending_load_refs: None,
-            goal_queues_buf: Vec::new(),
             owned_goal_queues: Vec::new(),
             contacts: Vec::new(),
             is_complex_alloc,
+            key: None,
         }
     }
 
-    /// Stable transitional handle (the boxed `Unit`'s address) while Wave C callers migrate to [`UnitId`].
+    /// The handle [`Units::insert`] gave the unit, for callers that do not take a [`UnitId`] yet. A unit outside the
+    /// arena has none.
     #[inline]
     pub fn as_handle(&self) -> u64 {
-        core::ptr::from_ref(self) as usize as u64
+        debug_assert!(self.key.is_some(), "a unit has no handle before it is inserted");
+        UnitHandle::opt_u64(self.key)
     }
 
     /// Whether this allocation was constructed as an `EEComplexUnit`.
@@ -223,70 +315,37 @@ impl Unit {
         self.is_complex_alloc
     }
 
-    /// Read-only pointer to the owned waypoint list (null if none).
+    /// The number of goal queues.
     #[inline]
-    pub fn waypoints_ptr(&self) -> *const crate::units::waypoints::EeUnitsWaypoints {
-        self.waypoints.as_deref().map_or(core::ptr::null(), core::ptr::from_ref)
-    }
-
-    /// Mutable pointer to the owned waypoint list (null if none).
-    #[inline]
-    pub fn waypoints_mut_ptr(&mut self) -> *mut crate::units::waypoints::EeUnitsWaypoints {
-        self.waypoints.as_deref_mut().map_or(core::ptr::null_mut(), core::ptr::from_mut)
-    }
-
-    /// Returns the unit's goal-queue handles in index order.
-    #[inline]
-    pub fn goal_queues(&self) -> &[usize] {
-        &self.goal_queues_buf
-    }
-
-    /// Pushes a goal-queue handle onto the end of `goal_queues_buf`.
-    pub fn push_goal_queue(&mut self, queue: usize) {
-        self.goal_queues_buf.push(queue);
-    }
-
-    /// Pops and returns the last goal-queue handle.
-    pub fn pop_goal_queue(&mut self) -> Option<usize> {
-        self.goal_queues_buf.pop()
-    }
-
-    /// Drains all goal-queue handles in index order.
-    pub fn drain_goal_queues(&mut self) -> Vec<usize> {
-        self.owned_goal_queues.clear();
-        core::mem::take(&mut self.goal_queues_buf)
+    pub fn goal_queue_count(&self) -> usize {
+        self.owned_goal_queues.len()
     }
 
     /// Borrows owned goal queue `index`, if present.
     #[inline]
     pub fn owned_goal_queue(&self, index: usize) -> Option<&crate::units::goals::EeUnitsGoalQueue> {
-        self.owned_goal_queues.get(index).map(|q| q.as_ref().get_ref())
+        self.owned_goal_queues.get(index).map(|q| &**q)
     }
 
     /// Mutably borrows owned goal queue `index`, if present.
     #[inline]
     pub fn owned_goal_queue_mut(&mut self, index: usize) -> Option<&mut crate::units::goals::EeUnitsGoalQueue> {
-        self.owned_goal_queues.get_mut(index).map(|q| q.as_mut().get_mut())
+        self.owned_goal_queues.get_mut(index).map(|q| &mut **q)
     }
 
-    /// Pushes an owned goal queue and mirrors its stable box address in `goal_queues_buf`.
+    /// Pushes an owned goal queue.
     pub fn push_owned_goal_queue(&mut self, queue: Box<crate::units::goals::EeUnitsGoalQueue>) {
-        let pinned = std::pin::Pin::new(queue);
-        let addr = core::ptr::from_ref(pinned.as_ref().get_ref()).addr();
-        self.goal_queues_buf.push(addr);
-        self.owned_goal_queues.push(pinned);
+        self.owned_goal_queues.push(queue);
     }
 
     /// Pops and returns the last owned goal queue.
     pub fn pop_owned_goal_queue(&mut self) -> Option<Box<crate::units::goals::EeUnitsGoalQueue>> {
-        self.goal_queues_buf.pop();
-        self.owned_goal_queues.pop().map(std::pin::Pin::into_inner)
+        self.owned_goal_queues.pop()
     }
 
     /// Drains and returns all owned goal queues in index order.
     pub fn drain_owned_goal_queues(&mut self) -> Vec<Box<crate::units::goals::EeUnitsGoalQueue>> {
-        self.goal_queues_buf.clear();
-        core::mem::take(&mut self.owned_goal_queues).into_iter().map(std::pin::Pin::into_inner).collect()
+        core::mem::take(&mut self.owned_goal_queues)
     }
 
     // ---- Contacts (H5 prepend order, replacing EeUtilList + NODE_POOL) ----
@@ -344,7 +403,7 @@ impl Unit {
 /// One arena slot's entry in [`Units`], pairing the owned `Box<Unit>` with its H6 lifecycle state and holder count.
 #[derive(Debug)]
 pub struct UnitEntry {
-    /// Owned unit payload (boxed so its address remains stable for transitional Wave C callers).
+    /// Owned unit payload (boxed: it moves in and out of the arena whole).
     pub unit: Box<Unit>,
     /// H6 lifecycle state (`Live` or `Dying`).
     pub life: UnitLife,
@@ -525,7 +584,7 @@ impl ContactLocPool {
 }
 
 impl UnitEntry {
-    /// Returns the transitional `u64` handle (heap address) of this entry's unit.
+    /// Returns the `u64` handle of this entry's unit.
     #[inline]
     pub fn handle(&self) -> u64 {
         self.unit.as_handle()
@@ -536,6 +595,8 @@ impl UnitEntry {
 /// and H6 holder-count lifetime tracking.
 #[derive(Debug, Default)]
 pub struct Units {
+    heap_complex_units: bool,
+    check_links: bool,
     /// First unit of the x-sorted world chain.
     pub(crate) chain_first: Option<UnitId>,
     /// Gatherers using each resource, keyed by the RTS unit id. Like the original
@@ -543,16 +604,37 @@ pub struct Units {
     resource_users: BTreeMap<u32, u32>,
     arena: Arena<UnitId, UnitEntry>,
     by_saved_id: BTreeMap<SavedUnitId, UnitId>,
-    by_addr: BTreeMap<u64, UnitId>,
+    by_handle: HandleMap<UnitId>,
+    /// Lives as long as the arena, so no unit gets the handle of an earlier one.
+    pub(super) keys: KeyIssuer<UnitHandle>,
     /// Multi-chunk `mInitialContactLocation` slot pool mirroring `UMemoryPool<EEComplexUnit>`
     /// for fields `EEComplexUnit::Reset` leaves untouched (verified by `PMST` capture).
     contact_loc_pool: ContactLocPool,
 }
 
 impl Units {
+    /// The allocation and chain diagnostics belong to this arena, including across map resets.
+    pub fn configure_diagnostics(&mut self, heap_complex_units: bool, check_links: bool) {
+        self.heap_complex_units = heap_complex_units;
+        self.check_links = check_links;
+    }
+
+    pub(crate) fn checks_links(&self) -> bool {
+        cfg!(test) || self.check_links
+    }
+
+    pub(crate) fn pools_complex_units(&self) -> bool {
+        !self.heap_complex_units
+    }
+
     /// Creates an empty unit arena.
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Snapshot validation must neither insert zero entries nor count them as claims.
+    pub(crate) fn active_resource_users(&self) -> impl Iterator<Item = (u32, u32)> + '_ {
+        self.resource_users.iter().filter_map(|(&id, &count)| (count != 0).then_some((id, count)))
     }
 
     /// Looking up an untracked resource creates its zero count.
@@ -591,8 +673,14 @@ impl Units {
         self.contact_loc_pool.set_size(chunk_size, max_chunks)
     }
 
+    /// Give `unit` the handle it will have in this arena, for a record that links to it before it is inserted.
+    pub fn name(&mut self, unit: &mut Unit) -> u64 {
+        unit.key = Some(self.keys.admit(unit.key, |key| self.by_handle.contains(key.raw() as u64)));
+        unit.as_handle()
+    }
+
     /// Inserts an owned `Box<Unit>` into the arena with `life = UnitLife::Live` and `holders = 1`.
-    /// Returns its generational [`UnitId`] and stable transitional `u64` handle.
+    /// Returns its generational [`UnitId`] and `u64` handle.
     pub fn insert(&mut self, mut unit: Box<Unit>, pooled: bool) -> (UnitId, u64) {
         unit.reference_count = 1;
         let pool_slot = if pooled && unit.is_complex_alloc() {
@@ -602,10 +690,13 @@ impl Units {
         } else {
             None
         };
-        let handle = unit.as_handle();
+        let handle = self.name(&mut unit);
+        let key = unit.key;
         let entry = UnitEntry { unit, life: UnitLife::Live, holders: 1, pooled, saved_id: None, pool_slot };
         let id = self.arena.insert(entry);
-        self.by_addr.insert(handle, id);
+        if let Some(key) = key {
+            self.by_handle.insert(key.raw() as u64, id);
+        }
         (id, handle)
     }
 
@@ -719,15 +810,14 @@ impl Units {
         }
     }
 
-    /// Removes and returns the entry for `id`, cleaning up `by_addr` and `by_saved_id`.
+    /// Removes and returns the entry for `id`, cleaning up `by_handle` and `by_saved_id`.
     pub fn remove(&mut self, id: UnitId) -> Option<UnitEntry> {
         let entry = self.arena.remove(id)?;
         if let Some(slot) = entry.pool_slot {
             self.contact_loc_pool.free(slot, entry.unit.complex.mInitialContactLocation);
         }
-        let handle = entry.handle();
-        if self.by_addr.get(&handle) == Some(&id) {
-            self.by_addr.remove(&handle);
+        if let Some(key) = entry.unit.key {
+            self.by_handle.remove(key.raw() as u64);
         }
         if let Some(saved) = entry.saved_id {
             if self.by_saved_id.get(&saved) == Some(&id) {
@@ -740,7 +830,7 @@ impl Units {
     /// Looks up the [`UnitId`] for a transitional `u64` unit handle.
     #[inline]
     pub fn id_of_handle(&self, handle: u64) -> Option<UnitId> {
-        self.by_addr.get(&handle).copied()
+        self.by_handle.get(handle).copied()
     }
 
     /// Returns the transitional `u64` unit handle for `id`, if present.
@@ -753,6 +843,11 @@ impl Units {
     #[inline]
     pub fn handle_of_opt(&self, id: Option<UnitId>) -> u64 {
         id.and_then(|id| self.handle_of(id)).unwrap_or(0)
+    }
+
+    /// The first live unit of the x-sorted placement chain.
+    pub fn first_placed(&self) -> Option<&Unit> {
+        self.get(self.chain_first?)
     }
 
     /// Looks up a unit by transitional `u64` handle.
@@ -870,7 +965,7 @@ impl Units {
             }
         }
         self.by_saved_id.clear();
-        self.by_addr.clear();
+        self.by_handle.clear();
         self.arena.clear();
         self.contact_loc_pool.release();
         out
@@ -881,6 +976,38 @@ impl Units {
 mod tests {
     use super::*;
     use crate::ids::PlayerId;
+
+    #[test]
+    fn cargo_selection_keeps_holes_and_requires_the_passenger_generation() {
+        let mut world = crate::World::new();
+        let (id, _) = world.units_mut().insert(Box::new(Unit::new(true)), false);
+        let mut vehicle = Box::new(Unit::new(true));
+        vehicle.complex.mCargo = vec![None, Some(id)];
+        let (_, carrier) = world.units_mut().insert(vehicle, false);
+        let key = UnitKey::Cargo { carrier, index: 1 };
+        assert_eq!(key.resolve(&world).unwrap().0, id);
+        for index in [0, 2] {
+            assert!(UnitKey::Cargo { carrier, index }.resolve(&world).is_none());
+        }
+        world.units_mut().remove(id);
+        world.units_mut().insert(Box::new(Unit::new(true)), false);
+        assert!(key.resolve(&world).is_none());
+    }
+
+    #[test]
+    fn a_resolved_reference_stops_finding_a_removed_unit() {
+        let mut units = Units::default();
+        let (id, handle) = units.insert(Box::new(Unit::new(true)), false);
+        let (_, other) = units.insert(Box::new(Unit::new(true)), false);
+        let resolved = UnitRef { handle, id: Some(id) };
+        assert_eq!((resolved.id_in(&units), UnitRef::from(handle).id_in(&units)), (Some(id), Some(id)));
+        units.remove(id);
+        units.insert(Box::new(Unit::new(true)), false);
+        assert!(resolved.get_in(&units).is_none());
+        // The id decides, even when the handle names a live unit.
+        assert!(UnitRef { handle: other, id: Some(id) }.get_in(&units).is_none());
+        assert!(UnitRef::from(other).get_in(&units).is_some());
+    }
 
     #[test]
     fn image_selection_checks_the_image_generation_and_the_source_unit() {
@@ -912,6 +1039,7 @@ mod tests {
         units.set_gathering(gatherer, false);
         assert!(units.resource_users.is_empty(), "a release of an untracked unit adds nothing");
         assert_eq!(units.resource_users(a), 0);
+        assert_eq!(units.active_resource_users().count(), 0);
         assert_eq!(units.resource_users.get(&7), Some(&0), "a read adds the unit at 0");
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users.get(&7), Some(&0), "not below 0");
@@ -923,6 +1051,7 @@ mod tests {
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users(a), 1);
         assert_eq!(units.resource_users(b), 1);
+        assert!(units.active_resource_users().eq([(7, 1), (8, 1)]));
         units.remove(one);
         units.set_gathering(gatherer, false);
         assert_eq!(units.resource_users.get(&7), Some(&1), "a stale link cannot release a new unit's claim");
@@ -1028,19 +1157,23 @@ mod tests {
 
     #[test]
     fn goal_queues_push_pop_and_drain() {
+        let queue = |unit| Box::new(crate::units::goals::EeUnitsGoalQueue { unit, ..Default::default() });
+        let owners = |u: &Unit| -> Vec<u64> {
+            (0..u.goal_queue_count()).map(|index| u.owned_goal_queue(index).unwrap().unit).collect()
+        };
         let mut u = Unit::new(true);
-        assert!(u.goal_queues().is_empty());
+        assert_eq!(u.goal_queue_count(), 0);
 
-        u.push_goal_queue(0x1111);
-        u.push_goal_queue(0x2222);
-        assert_eq!(u.goal_queues(), &[0x1111, 0x2222]);
-        assert_eq!(u.pop_goal_queue(), Some(0x2222));
-        assert_eq!(u.goal_queues(), &[0x1111]);
+        u.push_owned_goal_queue(queue(1));
+        u.push_owned_goal_queue(queue(2));
+        assert_eq!(owners(&u), [1, 2]);
+        assert_eq!(u.pop_owned_goal_queue().map(|q| q.unit), Some(2));
+        assert_eq!(owners(&u), [1]);
 
-        u.push_goal_queue(0x3333);
-        let drained = u.drain_goal_queues();
-        assert_eq!(drained, vec![0x1111, 0x3333]);
-        assert!(u.goal_queues().is_empty());
+        u.push_owned_goal_queue(queue(3));
+        let drained: Vec<_> = u.drain_owned_goal_queues().into_iter().map(|q| q.unit).collect();
+        assert_eq!(drained, [1, 3]);
+        assert_eq!(u.goal_queue_count(), 0);
     }
 
     #[test]

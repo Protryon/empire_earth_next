@@ -169,28 +169,124 @@ fn the_epochs_score_by_time() {
 fn owned_scoring_tracks_top_ups_and_respects_recording_gates() {
     let mut w = world();
     w.players.truncate(3);
-    let mut draws = Vec::new();
-    let mut scoring = Scoring {
-        slots: vec![ScoreData::default(); 3],
-        time: 57,
-        flags: 0,
-        random: |lo: f32, hi: f32| {
-            draws.push((lo, hi));
-            lo + (hi - lo) * 0.5
-        },
-    };
+    let mut arena = crate::World::new();
+    arena.restore_gameplay_seed(27);
+    let mut scoring = Scoring { slots: vec![ScoreData::default(); 3], time: 57, flags: 0, world: &mut arena };
     scoring.set(1, 7, 1000);
     scoring.set_cap(1, 2, 300);
     scoring.set(2, 7, 100);
     scoring.time = 108;
     record_statistics(&mut scoring, &w);
-    assert_eq!(scoring.max(2, 7), 1000);
-    assert_eq!(scoring.cap(2, 2), 340);
-    assert_eq!(scoring.points(2, 7).last(), Some(&(108, 1000)));
+    assert_eq!(scoring.max(2, 7), 557);
+    assert_eq!(scoring.cap(2, 2), 284);
+    assert_eq!(scoring.points(2, 7).last(), Some(&(108, 557)));
     scoring.flags = crate::units::player_stats::EE_UNITS_STATS_LOADING;
     scoring.set(2, 7, 2500);
-    assert_eq!(scoring.last(2, 7), 1000);
-    assert_eq!(draws.len(), 22);
-    assert_eq!(draws[0], (0.5, 1.5));
-    assert_eq!(draws[1], (0.03, 0.06));
+    assert_eq!(scoring.last(2, 7), 557);
+    assert_eq!(scoring.world.gameplay_seed(), 1_565_832_209);
+}
+
+#[test]
+fn session_scoring_preserves_draw_order_and_confines_computer_time_to_the_archive() {
+    use crate::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+    use std::sync::{Arc, Mutex};
+    let mut arena = crate::World::new();
+    arena.restore_gameplay_seed(27);
+    arena.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 10_000,
+        ..arena.shared.clock.saved()
+    });
+    let players = [0, 1, 2].map(|id| {
+        let mut player = Box::new(crate::world::Player::new());
+        player.rts.mPlayerID = id;
+        player.rts.mSlot = id as u8;
+        player.rts.mObserverMode = false;
+        player.saved.mGameResult = 0;
+        player.kind.mKind = if id == 1 { Human } else { Computer };
+        if id == 1 {
+            player.stats_store.set(7, 1000, 57, 0);
+            player.stats_store.set(0x18, 1000, 58, 0);
+            player.saved.mResourceCaps[2] = 300;
+            player.statistics.mEndTime = 9_000;
+        } else if id == 2 {
+            player.names.mName = crate::wide_text::WideText::from_bytes(b"Computer");
+            player.stats_store.set(7, 100, 57, 0);
+        }
+        arena.register_unplaced_player(player)
+    });
+    let settings = ScoreSettings {
+        current: 1,
+        is_scenario: false,
+        starting_resources: [200, 200, 100, 100, 0],
+        default_name: Some(b"Computer"),
+        recording: Default::default(),
+    };
+    let sheet = ScoreSheet::capture(&arena, &players, settings);
+    assert_eq!(sheet.end_time(), 10_000);
+    let draws = Arc::new(Mutex::new(Vec::new()));
+    let trace = draws.clone();
+    arena.observe_draws(move |seed, world| {
+        assert_eq!(world.player_by_handle(players[2]).unwrap().stats_store.last(7), 100);
+        trace.lock().unwrap().push(seed);
+    });
+    let scores = sheet.calculate(&mut arena);
+    arena.ignore_draws();
+    let mut reference = ee_base::random::URandom::new(27);
+    let expected: Vec<_> = (0..22).map(|_| reference.next_in_series()).collect();
+    assert_eq!(*draws.lock().unwrap(), expected);
+    let history =
+        scores.publish(&mut arena, &players, ArchiveSettings { teams: [3; 16], recording: Default::default() });
+    let human = &history.records[history.current_index.unwrap()];
+    assert_eq!(human.tail.end_time, 9_000);
+    assert!(human.tail.is_human && human.tail.is_local);
+    let ai = history.records.iter().find(|r| r.tail.slot == 2).unwrap();
+    assert_eq!(ai.suffix, Some(1));
+    assert_eq!(ai.name, b"Computer");
+    assert_eq!(ai.tail.team, 3);
+    assert_eq!(ai.tail.end_time, 10_000);
+    assert_eq!(ai.statistics.last(0x18), 819);
+    let live = arena.player_by_handle(players[2]).unwrap();
+    assert_eq!(live.stats_store.last(0x18), 0);
+    assert_eq!(live.stats_store.last(7), 557);
+    assert_eq!(live.saved.mResourceCaps[2], 284);
+    assert_eq!(ai.tail.resources[2], 284);
+    assert_eq!(arena.gameplay_seed(), reference.seed);
+}
+
+#[test]
+#[should_panic(expected = "score session changed")]
+fn scoring_cannot_publish_to_a_replacement_session() {
+    let mut original = crate::World::new();
+    let settings = ScoreSettings {
+        current: 0,
+        is_scenario: false,
+        starting_resources: [0; 5],
+        default_name: None,
+        recording: Default::default(),
+    };
+    let sheet = ScoreSheet::capture(&original, &[], settings);
+    let scores = sheet.calculate(&mut original);
+    let mut other = crate::World::new();
+    scores.publish(&mut other, &[], ArchiveSettings { teams: [0; 16], recording: Default::default() });
+}
+
+#[test]
+fn negative_military_score_stays_signed_and_sorts_below_zero() {
+    let mut f = Fake::default();
+    // Player 1 loses 1 building (-15) and 2 units (-10) -> military_score = -25.
+    f.values.insert((1, 1), (1, 1, 0));
+    f.values.insert((1, 4), (2, 2, 0));
+    let mut w = world();
+    w.base = [0; 5];
+    w.level = [0; 5];
+    w.players.truncate(3); // Gaia (0), human (1), computer (2)
+    let r = record_statistics(&mut f, &w);
+    let p1 = r.records.iter().find(|x| x.slot == 1).unwrap();
+    let p2 = r.records.iter().find(|x| x.slot == 2).unwrap();
+    assert_eq!(p1.military_score, -25);
+    assert_eq!(p1.score, -25);
+    assert_eq!(p2.military_score, 0);
+    // Gaia (0) first, then computer (score 0), then human (score -25).
+    let order: Vec<usize> = r.records.iter().map(|x| x.slot).collect();
+    assert_eq!(order, vec![0, 2, 1]);
 }

@@ -5,64 +5,13 @@
 //! C++ `long`/`unsigned long` on every data model) and their order (+0x84 `mAreaEffectScale` .. +0x168
 //! `mIsInitialized` in the original); the two volatile busy flags stay C++ members (a Rust field cannot be volatile).
 //!
-//! The readers (the combat reads through ee_rust's bridge, the update and `ActionChanged` hosts) read the record in
-//! place by the stats object's address ([`stats_of`]): the fourteenth round's table of reported copies (its
-//! `EEUnitStatsScope` at every writer, its versions, its USCK check) is gone. `Init`'s copies from the class's record
-//! ([`init`], [`init_finish`]) and `SetMaxVelocity` ([`set_max_velocity`]) are Rust.
+//! Every reader goes to the record itself. `Init`'s copies from the class's record ([`init`], [`init_finish`]) and
+//! `SetMaxVelocity` ([`set_max_velocity`]) are here.
 
 #![allow(non_snake_case)]
 
 use crate::units::unit_class_fields::EeUnitsUnitClassFields;
 pub use crate::world::stats_fields::EeUnitsUnitClassUpgradeFields;
-
-/// The stats the Rust readers take from a stats object (floats as their bits), read in place ([`stats_of`]).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct EeUnitStatsRecord {
-    /// `mScale`, `mRange`, `mMaxVelocity`, `mAttack` (float bits)
-    pub scale: u32,
-    pub range: u32,
-    pub max_velocity: u32,
-    pub attack: u32,
-    /// `mArmor[6]` (float bits)
-    pub armor: [u32; 6],
-    /// `mGatherTimes[7]`
-    pub gather_times: [i64; 7],
-    /// `mFlightTime`, `mReloadTime`, `mMaxHitPoints`, `mPower`, `mHealingPoints`, `mRegeneration` (`long`s)
-    pub flight_time: i64,
-    pub reload_time: i64,
-    pub max_hit_points: i64,
-    pub power: i64,
-    pub healing_points: i64,
-    pub regeneration: i64,
-    /// `mCanFireOverWalls` (its byte as 0 or 1)
-    pub can_fire_over_walls: u8,
-}
-
-/// Reads the compact [`EeUnitStatsRecord`] from a live stats record.
-pub fn stats_from_fields(f: &EeUnitsUnitClassUpgradeFields) -> EeUnitStatsRecord {
-    EeUnitStatsRecord {
-        scale: f.mScale.to_bits(),
-        range: f.mRange.to_bits(),
-        max_velocity: f.mMaxVelocity.to_bits(),
-        attack: f.mAttack.to_bits(),
-        armor: f.mArmor.map(f32::to_bits),
-        gather_times: f.mGatherTimes.map(i64::from),
-        flight_time: f.mFlightTime as i64,
-        reload_time: f.mReloadTime as i64,
-        max_hit_points: f.mMaxHitPoints as i64,
-        power: f.mPower as i64,
-        healing_points: f.mHealingPoints as i64,
-        regeneration: f.mRegeneration as i64,
-        can_fire_over_walls: u8::from(f.mCanFireOverWalls),
-    }
-}
-
-/// The stats of a stats object (a unit record's `stats`), read from its record in place; None for none.
-///
-/// The object is live while a live unit points to it (its player's upgrades outlive the player's units).
-pub fn stats_of(object: u64) -> Option<EeUnitStatsRecord> {
-    crate::units::rec::with_stats(object, |s| stats_from_fields(&s.upgrade().fields))
-}
 
 /// `EEUnitClassUpgrade::Init`'s copies from the class before `Reapply` (the original's statements in order; the
 /// media setters and `SetRange` stay C++, which write none of these): the gather times, the scale, the speeds, the
@@ -239,24 +188,5 @@ mod tests {
         assert_eq!(u.mInverseAngularAcceleration, 1.0 / (4.0 * ratio));
         // mBC is Init's only
         assert_eq!(u.mBC, 2.0);
-    }
-
-    #[test]
-    fn stats_are_read_in_place() {
-        let c = class();
-        let mut u = crate::world::UnitClassUpgrade::new(None);
-        init(&mut u.fields, &c);
-        u.fields.mRange = 4.5;
-        let object = &*u as *const crate::world::UnitClassUpgrade as u64;
-        let s = stats_of(object).unwrap();
-        assert_eq!(f32::from_bits(s.range), 4.5);
-        assert_eq!(f32::from_bits(s.attack), 7.0);
-        assert_eq!(f32::from_bits(s.armor[1]), -2.0);
-        assert_eq!((s.reload_time, s.max_hit_points, s.power, s.regeneration), (2000, 120, 50, 2));
-        assert_eq!((s.gather_times[6], s.can_fire_over_walls), (7, 1));
-        // a write is seen at the next read (no report)
-        u.fields.mMaxHitPoints = 150;
-        assert_eq!(stats_of(object).unwrap().max_hit_points, 150);
-        assert_eq!(stats_of(0), None);
     }
 }

@@ -58,7 +58,7 @@ better) or --sprt-max seeds (default 64: inconclusive; the W-L-C stands as befor
 the cache the baseline's games are usually free: only the variant's are played.
 
 --queue plays the games on the shared bench queue (tools/bench.py: one daemon for every checkout, started when none
-runs): it picks the slots and ports (--port-base is not used), plays identical games (the same cache key) once for
+runs): it picks the slots, plays identical games (the same cache key) once for
 every bench that asks, and starts the games by --priority (confirm before explore), then first come. --jobs is then
 how many games an --sprt bench has out at once; a fixed bench submits all its games. Killing the bench drops its
 queued games. tools/bench.py pause stops the queue for the gates.
@@ -153,10 +153,10 @@ def tree_hash(data):
         made = json.loads(meta.read_text()) if meta.exists() else {}
     except ValueError:
         made = {"raw": meta.read_bytes().hex()}
-    h.update(json.dumps({k: v for k, v in made.items() if k not in ("ai", "db")}, sort_keys=True).encode())
+    h.update(json.dumps({k: v for k, v in made.items() if k not in ("ai", "db", "lang")}, sort_keys=True).encode())
     h.update(sim.overlay_hash(tree).encode())   # the stage's Data/ai and Data/db: this checkout's (sim.stage_tree)
     for sub in sorted((tree / "Data").iterdir()):
-        if sub.is_dir() and sub.name.lower() in ("ai", "db"):
+        if sub.is_dir() and sub.name.lower() in ("ai", "db", "lang"):
             continue
         h.update(f"{sub.name.lower()}\0".encode())
         h.update((folder_hash(sub, False) if sub.is_dir() else file_hash(sub)).encode())
@@ -294,10 +294,10 @@ BATCHES = {}   # --batch: slot -> sim.Batch
 
 
 def run_one(run, args, slots, out):
-    """a run in the next free slot of this bench (its ports: --port-base + 64 per slot)"""
+    """a run in the next free slot of this bench"""
     slot = slots.get()
     try:
-        return play(run, args, slot, args.port_base + 64 * slots_index(slot), out,
+        return play(run, args, slot, None, out,
                     batch=BATCHES if args.batch else None)
     finally:
         slots.put(slot)
@@ -314,7 +314,7 @@ def slot_batch(batches, slot, stage, args):
 
 
 def play(run, args, slot, port_offset, out, quiet=False, batch=None):
-    """a run in a slot's stage with that port offset, its files in out -> its result (the cached game's, or the one
+    """a run in a slot's stage, its files in out -> its result (the cached game's, or the one
     played; with --cache a finished game is stored). batch: a dict slot -> sim.Batch (--batch, the queue's slot
     workers): the game is played by the slot's EE-SIM process after its last game (EE-SIM --games; the same report and
     trace as alone); a game that fails before its game ran is retried in a process of its own"""

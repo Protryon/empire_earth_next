@@ -4,8 +4,9 @@
 //! live in `ee_sim/src/ai/llm.rs`. All network I/O runs on the game's single Tokio networking runtime
 //! ([`crate::runtime::NetHandle`]) using `reqwest` with `rustls` (`ring` backend) and real wall-clock timeouts.
 //!
-//! `ee_sim` never imports this module directly; `ee_game` registers a thin bridge into `ee_sim::ai::llm` at startup.
+//! `ee_sim` never imports this module directly; `ee_game` dispatches requests and supplies replies at AI tick boundaries.
 
+use std::fmt;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -27,6 +28,32 @@ pub struct LlmPostRequest {
     pub timeout: Duration,
 }
 
+/// Why a request got no answer. Its text is the reply the AI's script receives.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LlmError {
+    /// The HTTP client could not be made.
+    Tls(String),
+    UnsupportedUrl,
+    Timeout,
+    Connect,
+    /// The request or the reading of its answer failed.
+    Request(String),
+}
+
+impl fmt::Display for LlmError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Tls(why) => write!(f, "llm error: tls init failed ({why})"),
+            Self::UnsupportedUrl => f.write_str("llm error: unsupported url (http or https only)"),
+            Self::Timeout => f.write_str("llm error: timeout"),
+            Self::Connect => f.write_str("llm error: connect failed"),
+            Self::Request(why) => write!(f, "llm error: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for LlmError {}
+
 /// Async LLM HTTP/HTTPS client bound to a [`NetHandle`].
 #[derive(Clone, Debug)]
 pub struct LlmClient {
@@ -36,7 +63,7 @@ pub struct LlmClient {
 
 impl LlmClient {
     /// Creates a new [`LlmClient`] that runs requests on `handle` using `reqwest` + `rustls` (`ring`).
-    pub fn new(handle: NetHandle) -> Result<Self, String> {
+    pub fn new(handle: NetHandle) -> Result<Self, LlmError> {
         let http = build_http_client()?;
         Ok(Self { handle, http })
     }
@@ -58,6 +85,12 @@ impl LlmClient {
     }
 }
 
+/// Sample the same cached initialization result that controls dispatch. This
+/// opens no connection and does not start the fallback network runtime.
+pub fn available() -> bool {
+    shared_http_client().is_ok()
+}
+
 /// Dispatches `req` on the active `ee_net` Tokio runtime (`NetHandle` installed via
 /// `ee_net::net::ffi_protocol::initialize_with_runtime`, falling back to a shared `NetRuntime` if no protocol
 /// has been initialized with one).
@@ -76,18 +109,18 @@ pub fn dispatch_on_active_runtime(req: LlmPostRequest, on_complete: impl FnOnce(
     true
 }
 
-fn build_http_client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().use_rustls_tls().build().map_err(|e| format!("llm error: tls init failed ({e})"))
+fn build_http_client() -> Result<reqwest::Client, LlmError> {
+    reqwest::Client::builder().use_rustls_tls().build().map_err(|e| LlmError::Tls(e.to_string()))
 }
 
-fn shared_http_client() -> Result<reqwest::Client, String> {
-    static HTTP: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
+fn shared_http_client() -> Result<reqwest::Client, LlmError> {
+    static HTTP: OnceLock<Result<reqwest::Client, LlmError>> = OnceLock::new();
     HTTP.get_or_init(build_http_client).clone()
 }
 
 fn active_net_handle() -> NetHandle {
     let mut proto = 0usize;
-    if crate::net::ffi_protocol::ee_net_pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
+    if crate::net::ffi_protocol::pr_get(0, &mut proto) == crate::net::qhost::ERROR_OK {
         if let Some(handle) = crate::net::ffi_protocol::protocol_runtime(proto) {
             return handle;
         }
@@ -97,31 +130,28 @@ fn active_net_handle() -> NetHandle {
 }
 
 /// Validates that `url` uses `http://` or `https://` and has a non-empty host.
-fn validate_url(url: &str) -> Result<(), &'static str> {
-    let rest = url
-        .strip_prefix("https://")
-        .or_else(|| url.strip_prefix("http://"))
-        .ok_or("llm error: unsupported url (http or https only)")?;
+fn validate_url(url: &str) -> Result<(), LlmError> {
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).ok_or(LlmError::UnsupportedUrl)?;
     let authority = match rest.find('/') {
         Some(i) => &rest[..i],
         None => rest,
     };
     if authority.is_empty() {
-        return Err("llm error: unsupported url (http or https only)");
+        return Err(LlmError::UnsupportedUrl);
     }
     Ok(())
 }
 
 async fn post_with_client(http: &reqwest::Client, req: &LlmPostRequest) -> String {
-    if let Err(msg) = validate_url(&req.url) {
-        return msg.to_string();
+    if let Err(error) = validate_url(&req.url) {
+        return error.to_string();
     }
     let timeout = if req.timeout.is_zero() { Duration::from_secs(20) } else { req.timeout };
     let mut body = req.body.clone();
     loop {
         let (status, response) = match post_once(http, &req.url, &req.api_key, &body, timeout).await {
             Ok(r) => r,
-            Err(e) => return e,
+            Err(e) => return e.to_string(),
         };
         // a server that does not know reasoning_effort: retry once without it
         if (status == 400 || status == 422) && find(&response, b"reasoning").is_some() {
@@ -141,7 +171,7 @@ async fn post_once(
     api_key: &str,
     body: &[u8],
     timeout: Duration,
-) -> Result<(u16, Vec<u8>), String> {
+) -> Result<(u16, Vec<u8>), LlmError> {
     let mut builder = http.post(url).header(CONTENT_TYPE, "application/json").body(body.to_vec());
     if !api_key.is_empty() {
         builder = builder.header(AUTHORIZATION, format!("Bearer {api_key}"));
@@ -167,17 +197,17 @@ async fn post_once(
 
     match tokio::time::timeout(timeout, send_and_read).await {
         Ok(res) => res,
-        Err(_) => Err("llm error: timeout".to_string()),
+        Err(_) => Err(LlmError::Timeout),
     }
 }
 
-fn classify_reqwest_error(err: reqwest::Error) -> String {
+fn classify_reqwest_error(err: reqwest::Error) -> LlmError {
     if err.is_timeout() {
-        "llm error: timeout".to_string()
+        LlmError::Timeout
     } else if err.is_connect() {
-        "llm error: connect failed".to_string()
+        LlmError::Connect
     } else {
-        format!("llm error: {err}")
+        LlmError::Request(err.to_string())
     }
 }
 

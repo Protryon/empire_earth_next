@@ -1,70 +1,8 @@
-//! storm.rs over a mock host: the name, the fades, the step's states and the route costs.
+//! Exercise storm state transitions against a simulation world without renderer callbacks.
 
-use crate::app::storm::{self, StormHost, STORM_BLIZZARD, STORM_RAIN, STORM_SNOW};
-
-#[derive(Default)]
-struct Mock {
-    request: Option<bool>,
-    path: Vec<i32>,
-    to_back: i32,
-    to_goal: i32,
-    tiles: u32,
-    randoms: Vec<f32>,
-    log: Vec<String>,
-    intensity: f32,
-}
-
-impl StormHost for Mock {
-    fn request(&mut self) -> Option<bool> {
-        self.request
-    }
-    fn take_path(&mut self) {
-        self.log.push("take".into());
-        self.path = vec![1, 2];
-    }
-    fn request_route(&mut self) {
-        self.log.push("route".into());
-    }
-    fn path_len(&mut self) -> usize {
-        self.path.len()
-    }
-    fn distance_squared(&mut self, goal: bool) -> i32 {
-        if goal {
-            self.to_goal
-        } else {
-            self.to_back
-        }
-    }
-    fn pop_path(&mut self) {
-        self.path.pop();
-        self.log.push("pop".into());
-    }
-    fn move_to(&mut self, goal: bool) {
-        self.log.push(format!("move {goal}"));
-    }
-    fn tile_count(&mut self) -> u32 {
-        self.tiles
-    }
-    fn end_effect(&mut self) {
-        self.log.push("end".into());
-    }
-    fn set_effect_intensity(&mut self, intensity: f32) {
-        self.intensity = intensity;
-    }
-    fn game_speed(&mut self) -> f32 {
-        2.0
-    }
-    fn random_range(&mut self, min: f32, max: f32) -> f32 {
-        self.log.push(format!("range {min} {max}"));
-        20000.0
-    }
-    fn random(&mut self) -> f32 {
-        self.randoms.remove(0)
-    }
-    fn reset_color(&mut self) {
-        self.log.push("color".into());
-    }
-}
+use crate::app::storm::{self, StormState, STORM_BLIZZARD, STORM_RAIN, STORM_SNOW};
+use crate::world::game_hooks::{GameSession, TestOwner};
+use crate::world::{view_tests::FakeWorld, WorldView};
 
 #[test]
 fn names_and_the_constructor() {
@@ -78,7 +16,6 @@ fn names_and_the_constructor() {
 
 #[test]
 fn the_fades_step_toward_the_target() {
-    let mut h = Mock::default();
     let mut s = storm::new_fields(STORM_RAIN);
     storm::set_target_intensity(&mut s, 5.0);
     assert_eq!(s.mTargetIntensity, 2.0);
@@ -86,63 +23,103 @@ fn the_fades_step_toward_the_target() {
     assert_eq!(s.mTargetIntensity, 0.0);
     s.mIntensity = 0.0;
     s.mTargetIntensity = 1.0;
-    storm::grow(&mut s, &mut h);
+    storm::grow(&mut s);
     assert_eq!(s.mIntensity, 0.15);
-    storm::grow(&mut s, &mut h);
+    storm::grow(&mut s);
     assert_eq!(s.mIntensity, 0.02 * 0.15 + 0.15);
-    assert_eq!(h.intensity, s.mIntensity);
     s.mIntensity = 0.005;
     s.mTargetIntensity = 0.0;
-    storm::shrink(&mut s, &mut h);
+    storm::shrink(&mut s);
     assert_eq!(s.mIntensity, 0.0);
 }
 
 #[test]
 fn the_step_routes_moves_lingers_and_ends() {
-    let mut h = Mock { request: Some(false), tiles: 100, ..Default::default() };
-    let mut s = storm::new_fields(STORM_RAIN);
-    s.mState = 2;
-    storm::step(&mut s, &mut h, 0);
-    assert_eq!(s.mState, 2);
-    // the intensity fades toward 0.4
-    assert_eq!(s.mTargetIntensity, 0.4);
-    assert_eq!(s.mIntensity, 1.0 - 0.02 * 1.0);
-    h.request = Some(true);
-    storm::step(&mut s, &mut h, 0);
-    assert_eq!(s.mState, 3);
-    // moving: near the path's end it pops, moves to the next; the goal far; a draw above 0.25 keeps moving
-    h.to_back = 4;
-    h.to_goal = 100;
-    h.randoms = vec![0.5];
-    storm::step(&mut s, &mut h, 10);
-    assert_eq!(h.log, vec!["take", "pop", "move false"]);
-    assert_eq!((s.mState, s.mNextMoveTime), (3, 30010));
-    // not yet time: nothing moves; a small storm dies
-    h.tiles = 10;
-    storm::step(&mut s, &mut h, 20);
-    assert_eq!(s.mState, 5);
-    storm::step(&mut s, &mut h, 20);
-    assert_eq!(s.mState, 6);
-    storm::step(&mut s, &mut h, 20);
-    assert_eq!(h.log.last().unwrap(), "end");
-    // at the goal: linger for the drawn stay
-    let mut s = storm::new_fields(STORM_SNOW);
-    s.mState = 3;
-    let mut h = Mock { tiles: 100, to_goal: 9, ..Default::default() };
-    storm::step(&mut s, &mut h, 5);
-    assert_eq!((s.mState, s.mNextMoveTime), (7, 40005));
-    assert_eq!(h.log, vec!["range 15000 45000"]);
-    // route again; the end time
-    s.mState = 8;
-    s.mEndTime = 0;
-    let mut h = Mock::default();
-    storm::step(&mut s, &mut h, 5);
-    assert_eq!(s.mState, 5);
-    assert_eq!(h.log, vec!["route"]);
-    let mut r = storm::new_fields(STORM_RAIN);
-    r.mEndTime = 0;
-    storm::step(&mut r, &mut h, 5);
-    assert_eq!(h.log.last().unwrap(), "color");
+    use crate::astar::request;
+    let mut header = FakeWorld::default();
+    header.rts.mGameSpeed = 2.;
+    let mut world = crate::World::new();
+    let mut map = Box::new(crate::world::Map::new(1.));
+    map.rts.mSize = 4;
+    map.reserve_tiles(16);
+    map.reset_grid(16);
+    for y in 0..4 {
+        for x in 0..4 {
+            let (slot, _) = map.take_next_tile(0.).unwrap();
+            map.set_grid_slot(x, y, Some(slot));
+        }
+    }
+    header.rts.mMap = world.install_map(map) as usize;
+    // An explicit game publication takes precedence over a standalone clock.
+    world.set_standalone_rate(2, 1.);
+    // Installed and published maps can diverge during editor transitions.
+    world.install_map(Box::new(crate::world::Map::new(1.)));
+    let session = GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
+    world.restore_gameplay_seed(6000);
+    let owner = &TestOwner(std::sync::Mutex::new(world));
+    let recording = &session.shared.recording;
+    let mut expected = ee_base::random::URandom::new(6000);
+    let handle = request::new(owner, 1, 0, [1, 0], [10, 0], &[true; 17]);
+    let mut s = StormState {
+        fields: storm::new_fields(STORM_RAIN),
+        request: handle,
+        center: [1, 0],
+        tiles: [[0, 0], [2, 0], [1, 2]].repeat(15),
+        ..Default::default()
+    };
+    s.fields.mState = 2;
+    s.route.goal = [10, 0];
+    let tick = |storm: &mut StormState, time| {
+        owner.0.lock().unwrap().storms.add_state(1, 1, std::mem::take(storm));
+        let step = (owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| {
+                crate::world::environment::Storms::step_storms(owner, 1, time, recording, None, sim_world)
+            })
+            .pop()
+            .unwrap();
+        if !step.expired {
+            owner.0.lock().unwrap().storms.remove_storm(1, 0);
+        }
+        *storm = step.state.clone();
+        step
+    };
+    let output = tick(&mut s, 0).output;
+    assert_eq!(s.fields.mState, 2);
+    assert_eq!(s.fields.mTargetIntensity, 0.4);
+    assert_eq!(output.intensity, Some(1.0 - 0.02));
+    request::set_path(owner, handle, &[(1, 0), (-5, 6)], 2);
+    tick(&mut s, 0);
+    assert_eq!(s.fields.mState, 3);
+    assert_eq!(s.request, 0);
+    assert_eq!(s.path, [[-5, 6], [1, 0]]);
+    assert!(tick(&mut s, 10).moved);
+    assert_eq!(s.path, [[-5, 6]]);
+    assert_eq!(s.tiles, [[0, 0], [1, 1], [0, 3]].repeat(15));
+    assert_eq!(s.center, [0, 1]);
+    assert_eq!(s.area.bounds(), crate::world::environment::StormRect { left: 0, top: 0, right: 1, bottom: 3 });
+    assert!(expected.generate() > 0.25);
+    assert_eq!((s.fields.mState, s.fields.mNextMoveTime), (3, 30010));
+    s.tiles.truncate(10);
+    assert!(!tick(&mut s, 20).moved);
+    assert_eq!(s.fields.mState, 5);
+    assert!(!tick(&mut s, 20).moved);
+    assert!(s.is_over());
+    assert!(tick(&mut s, 20).output.end_effect);
+    let mut snow = StormState { fields: storm::new_fields(STORM_SNOW), tiles: vec![[0, 0]; 100], ..Default::default() };
+    snow.fields.mState = 3;
+    tick(&mut snow, 5);
+    let stay = expected.generate_range(15000., 45000.);
+    assert_eq!((snow.fields.mState, snow.fields.mNextMoveTime), (7, ee_base::math::um::lrintf(stay * 2.) as u32 + 5));
+    assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed);
+    snow.fields.mState = 2;
+    snow.restore([5, 5], &[[5, 5]]);
+    assert_eq!(snow.fields.mState, 8);
+    assert_eq!(snow.center, [5, 5]);
+    snow.fields.mEndTime = 0;
+    assert!(!tick(&mut snow, 5).output.reset_color);
+    assert_eq!(snow.fields.mState, 5);
+    s.fields.mEndTime = 0;
+    assert!(tick(&mut s, 5).output.reset_color);
 }
 
 #[test]
@@ -160,4 +137,30 @@ fn the_route_costs() {
     assert_eq!(storm::rain_cost(true, false, 0xf), 514);
     assert_eq!(storm::rain_cost(true, false, 10), 1);
     assert_eq!(storm::rain_cost(false, false, 1), 101);
+}
+
+#[test]
+fn storm_roll_and_wind_share_the_ordered_stream() {
+    use storm::{advance_wind, roll_for_rain, WindChange};
+    let mut random = ee_base::random::RandomStream::default();
+    random.set_seed(17);
+    let mut expected = ee_base::random::URandom::new(17);
+    assert!(!roll_for_rain(|| random.generate(), 3, 3));
+    assert!(matches!(advance_wind(||random.generate(),0.,3.,1.),WindChange::Step(value) if value==1.));
+    assert_eq!(random.seed(), 17);
+    assert!(roll_for_rain(|| random.generate(), 2, 3));
+    expected.generate();
+    expected.generate();
+    assert_eq!(random.seed(), expected.seed);
+    let target = expected.generate_range(1.25e-06, 1.4285714e-06);
+    let WindChange::Target { target: actual, rate } = advance_wind(|| random.generate(), 1.25e-06, 1.25e-06, 1e-08)
+    else {
+        panic!("new wind target")
+    };
+    assert_eq!(actual, target);
+    assert!(rate.is_some());
+    assert_eq!(random.seed(), expected.seed);
+    random.set_seed(6000);
+    assert!(!roll_for_rain(|| random.generate(), 1, 3));
+    assert_eq!(random.seed(), ee_base::random::URandom::new(6000).next_in_series());
 }

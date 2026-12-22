@@ -5,205 +5,127 @@
 // `c_long` is 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
+use crate::ids::GoalId;
 use crate::units::ffi::UnitLookup;
-use crate::units::goal_spec::resolve;
-use crate::units::uai_fwd_view::{action_changed, start_action};
-use crate::units::{group_host::GameGroups, group_obj::GroupHost};
+use crate::units::{
+    uh_body::OrderAction,
+    unit_queries::{Target, UnitQueries},
+};
 
-/// Resolve a command's unit and its related records before issuing an action.
-/// A missing actor still has a default tile for the town patrol search.
-pub(super) struct Order<'a> {
-    pub(super) world: &'a crate::World,
-    handle: u64,
-}
-
-impl Order<'_> {
-    pub(super) fn unit(&self) -> Option<&crate::world::Unit> {
-        self.world.units().get_by_handle(self.handle)
-    }
-
-    fn complex(&self) -> u64 {
-        self.world.units().handle_of_opt(self.unit().and_then(|unit| unit.unit.mComplexUnit))
-    }
-
-    fn target(&self, id: u32) -> u64 {
+impl Target<'_> {
+    pub(super) fn target(&self, id: u32) -> u64 {
         self.world.unit_ids.resolve(id, UnitLookup::Live) as u64
     }
-
-    fn class(&self, handle: u64) -> u64 {
-        self.world
-            .units()
-            .get_by_handle(handle)
-            .and_then(|u| self.world.class(u.unit.mUnitClass?))
-            .map_or(0, crate::world::UnitClass::as_handle)
-    }
-}
-
-pub(super) fn inspect_order<R>(id: u32, read: impl FnOnce(Order<'_>) -> R) -> R {
-    GameGroups.inspect(|world, _| {
-        let handle = world.unit_ids.resolve(id, UnitLookup::Live) as u64;
-        read(Order { world, handle })
-    })
-}
-
-pub(super) fn can_deliver(unit: u32, site: u32, check_load: bool) -> bool {
-    inspect_order(unit, |order| {
-        crate::units::uh_body::accepts_delivery(
-            order.world,
-            order.handle,
-            order.target(site),
-            check_load.then_some(unit),
-        )
-    })
-}
-
-pub(super) fn rally_targetable(id: u32, seen: bool) -> bool {
-    inspect_order(id, |order| crate::units::uh_body::rally_targetable(order.world, id, order.handle, seen))
-}
-
-/// Resolve the goal and its live route while its owner is still borrowed.
-pub(super) fn unit_goal_patrol_route(id: u32) -> u64 {
-    inspect_order(id, |order| {
-        let Some(goal) = order.unit().and_then(|u| u.complex.mGoalState).and_then(|id| order.world.goals().get(id))
-        else {
-            return 0;
-        };
-        match &goal.state {
-            crate::world::GoalKind::Patrol(p) if goal.kind == 9 && crate::units::goal_obj::registered().is_some() => {
-                p.group_handle()
-            }
-            _ => 0,
-        }
-    })
-}
-
-pub(super) fn unit_load_farm(id: u32) -> u32 {
-    inspect_order(id, |order| {
-        let Some(goal) = order.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| order.world.goals().get(id))
+    pub(super) fn load_farm(&self) -> u32 {
+        let Some(goal) = self.unit().and_then(|u| u.complex.mActiveGoal).and_then(|id| self.world.goals().get(id))
         else {
             return u32::MAX;
         };
         match &goal.state {
-            crate::world::GoalKind::Gather(g) if goal.kind == 6 && crate::units::goal_obj::registered().is_some() => {
-                crate::units::uh_body::farm_id(order.world, g.handles().0)
+            crate::world::GoalKind::Gather(g) if goal.kind == 6 => {
+                crate::units::uh_body::farm_id(self.world, g.handles().0)
             }
             _ => u32::MAX,
         }
-    })
+    }
+    pub(super) fn patrol_route(&self) -> u64 {
+        let Some(goal) = self.unit().and_then(|u| u.complex.mGoalState).and_then(|id| self.world.goals().get(id))
+        else {
+            return 0;
+        };
+        match &goal.state {
+            crate::world::GoalKind::Patrol(p) if goal.kind == 9 => p.group_handle(),
+            _ => 0,
+        }
+    }
 }
 
-impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame {
-    fn start_linked_action(&mut self, id: u32, action: i64) {
-        if let Some(actor) = inspect_order(id, |order| (order.handle != 0).then(|| order.complex())) {
-            start_action(actor, action);
-        }
+impl crate::units::uh_body::game::UhGame<'_> {
+    pub(super) fn can_deliver(&mut self, unit: u32, site: u32, check_load: bool, sim_world: &crate::World) -> bool {
+        UnitQueries::order(unit).inspect_target_for(
+            self.0,
+            |order| {
+                crate::units::uh_body::accepts_delivery(
+                    order.world,
+                    order.handle,
+                    order.target(site),
+                    check_load.then_some(unit),
+                )
+            },
+            sim_world,
+        )
     }
-    fn linked_action_changed(&mut self, id: u32) {
-        if let Some((class, actor)) = inspect_order(id, |order| {
-            let actor = order.complex();
-            (order.handle != 0).then(|| (order.class(actor), actor))
-        }) {
-            action_changed(class, actor);
-        }
+}
+impl crate::units::uh_body::UnitOrders for crate::units::uh_body::game::UhGame<'_> {
+    fn start_unit_action(&mut self, id: u32, action: OrderAction, sim_world: &mut crate::World) {
+        super::cu_body::CommandChange::Order { id, request: action }.run(self.0, sim_world);
     }
-    fn start_unit_action(&mut self, id: u32, action: i64) {
-        let unit = resolve(id);
-        if unit != 0 {
-            start_action(unit, action);
-        }
-    }
-    fn unit_action_changed(&mut self, id: u32) {
-        if let Some((class, unit)) =
-            inspect_order(id, |order| (order.handle != 0).then(|| (order.class(order.handle), order.handle)))
-        {
-            action_changed(class, unit);
-        }
-    }
-    fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2]) -> u64 {
+    fn create_building(&mut self, kind: i32, player: i32, tile: [i32; 2], sim_world: &mut crate::World) -> u64 {
         let Ok(slot) = u16::try_from(kind) else { return 0 };
-        crate::units::uck_dispatch::game::create_from_slot(crate::ids::ClassId::new(slot), tile, player).unwrap_or(0)
-            as u64
-    }
-    fn is_transport(&mut self, id: u32) -> bool {
-        inspect_order(id, |order| {
-            order
-                .unit()
-                .and_then(|u| order.world.class(u.unit.mUnitClass?))
-                .is_some_and(|class| class.fields.is_transport())
-        })
-    }
-    fn add_build_target(&mut self, id: u32, target: u32) {
-        if let Some((actor, target)) =
-            inspect_order(id, |order| (order.handle != 0).then(|| (order.complex(), order.target(target))))
-        {
-            crate::units::cu_cargo::add_build_target(&mut crate::units::cu_body::game::Game::default(), actor, target);
-        }
-    }
-    fn order_repair(&mut self, id: u32, target: u32) {
-        if let Some((actor, target)) =
-            inspect_order(id, |order| (order.handle != 0).then(|| (order.complex(), order.target(target))))
-        {
-            crate::units::cu_cargo::order_repair(&mut crate::units::cu_body::game::Game::default(), actor, target);
-        }
-    }
-    fn set_goal(&mut self, id: u32, goal: u64) {
-        let unit = resolve(id);
-        if unit != 0 {
-            crate::units::goals::ee_units_unit_set_goal(unit, goal, false, 0);
-        }
-    }
-    fn split_casters(&mut self, group: u64, spell: (u64, u64), target: u32) {
-        let target = if target == u32::MAX { 0 } else { resolve(target) };
-        crate::units::ag_host::ee_units_ag_split_calamity_casters(group, spell.0, spell.1, target);
-    }
-    fn is_epoch(&mut self, tech: i64) -> bool {
-        tech >= 0 && tech < i64::from(crate::tech::tech_ids::ee_tech_epoch_count())
-    }
-    fn load_valid(&mut self, goal: u64) -> bool {
-        crate::units::load::is_valid(goal)
-    }
-    fn nearest_town_point(&mut self, unit: u32, town: u64) -> Option<u32> {
-        inspect_order(unit, |order| {
-            let patrol = order.world.towns().get(town)?.town.mPatrolGroup?;
-            let tile = order.unit().map_or([0, 0], |unit| [unit.rts.mTileX, unit.rts.mTileY]);
-            let units = order.world.units();
-            let point = order.world.patrol_groups().get(patrol).map_or(0, |route| route.closest(units, tile));
-            Some(if point == 0 { u32::MAX } else { units.get_by_handle(point).map_or(0, |u| u.rts.mUnitID) })
-        })
-    }
-    fn add_patrol_group(&mut self, player: u64, group: u64) {
-        crate::units::player_lists::player_op(
+        crate::units::uck_dispatch::game::create_from_slot(
+            self.0,
+            crate::ids::ClassId::new(slot),
+            tile,
             player,
-            crate::units::player_lists::PlayerList::Patrols,
-            crate::units::player_lists::ListOp::Add(group),
-        );
+            sim_world,
+        )
+        .unwrap_or(0) as u64
     }
-    fn load_goal(&mut self, id: u32) -> u64 {
-        inspect_order(id, |order| {
-            order.unit().and_then(|u| u.complex.mActiveGoal).map_or(0, crate::ids::GoalId::to_raw)
-        })
+    fn add_build_target(&mut self, id: u32, target: u32, sim_world: &mut crate::World) {
+        super::cu_cargo::BuildOrder::Linked { part: id, target }.append(self.0, sim_world);
     }
-    fn delete_goal(&mut self, goal: u64) {
-        crate::units::goal_obj::delete_goal(goal);
+    fn order_repair(&mut self, id: u32, target: u32, sim_world: &mut crate::World) {
+        super::cu_cargo::BuildOrder::Linked { part: id, target }
+            .repair(&mut super::cu_body::game::Game::for_owner(self.0), sim_world);
     }
-    fn goal_clone(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::clone_goal(goal)
+    fn set_goal(&mut self, id: u32, goal: GoalId, sim_world: &mut crate::World) {
+        crate::units::goals::set_order_goal(self.0, id, goal, sim_world);
     }
-    fn load_tile(&mut self, goal: u64) -> [i32; 2] {
-        crate::units::load::load_unit_tile(goal)
+    fn load_valid(&mut self, goal: GoalId, sim_world: &crate::World) -> bool {
+        crate::units::load::is_valid(self.0, goal, sim_world)
     }
-    fn find_free_farm(&mut self, unit: u64, ring: &mut i32) -> u64 {
-        crate::units::uu_adapt::ee_units_uu_find_free_farm_at(unit, true, ring)
+    fn delete_goal(&mut self, goal: GoalId, sim_world: &mut crate::World) {
+        crate::units::goal_obj::delete_goal_in(self.0, goal, sim_world);
     }
-    fn goal_patrol_group(&mut self, goal: u64) -> u64 {
-        crate::units::goal_obj::invoke(goal, crate::units::rust_goal::GoalAction::PatrolGroup, (0, 0)) as u64
+    fn goal_clone(&mut self, goal: GoalId, sim_world: &mut crate::World) -> Option<GoalId> {
+        crate::units::goal_obj::clone_goal_in(self.0, goal, sim_world)
     }
-    fn unit_blocks(&mut self, first: u32, other: u64) -> bool {
-        let actor = inspect_order(first, |order| {
-            let other = order.world.units().get_by_handle(other)?;
-            let class = order.world.class(other.unit.mUnitClass?)?;
-            (class.fields.mTileSize > 1 && order.handle != 0).then(|| order.complex())
+}
+
+/// A construction order names the original building by saved id, while
+/// farmer orders already carry the complex unit's live id.
+pub(super) enum FarmSearch {
+    Site(u32),
+    Granary { building: u32, first: u32 },
+}
+
+impl FarmSearch {
+    pub(super) fn collect(self, world: &mut crate::World, out: &mut Vec<u32>) -> super::gather_world::FarmNotes {
+        use super::host::EE_UNIT_ID_NONE;
+        out.clear();
+        let mut notes = super::gather_world::FarmNotes::default();
+        let (site, worker) = match self {
+            Self::Site(unit) => (unit, None),
+            Self::Granary { building, first } => {
+                let key = super::rec::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(building));
+                let complex = (building != EE_UNIT_ID_NONE)
+                    .then(|| key.resolve(world))
+                    .flatten()
+                    .and_then(|(id, _)| crate::world::UnitView::from_world_id(world, id))
+                    .and_then(|u| u.complex_unit_in(world))
+                    .map_or(EE_UNIT_ID_NONE, |c| c.id());
+                (complex, Some(first))
+            }
+        };
+        let handle = UnitLookup::Live.resolve_in(world, site) as u64;
+        super::uh_body::collect_farm_ids(handle, out, |ring| {
+            let farm = notes.free_farm(world, handle, ring);
+            (farm != 0).then(|| world.units().get_by_handle(farm).map_or(0, |u| u.rts.mUnitID))
         });
-        actor.is_some_and(|actor| !crate::units::unit_calls::game::is_passable_by(other, actor))
+        if let Some(worker) = worker.filter(|_| !out.is_empty()) {
+            let at = world.unit_record(worker).map_or((0, 0), |u| (u.tile_x, u.tile_y));
+            super::uh_body::sort_farms(world, out, at.0, at.1, false);
+        }
+        notes
     }
 }

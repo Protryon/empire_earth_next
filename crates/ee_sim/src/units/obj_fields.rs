@@ -172,13 +172,20 @@ impl DoppelgangerObj {
 /// Rust-owned `EEGhostUnit` (its record, then its transformation).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GhostObj {
+    /// Created by the placement preview. A fixture can lend an independent
+    /// ghost to the draw list without transferring its media or lifetime.
+    pub(crate) preview_owned: bool,
     pub fields: EeUnitsGhostFields,
     pub transformation: ee_base::math::types::GeTransformation,
 }
 
 impl Default for GhostObj {
     fn default() -> Self {
-        Self { fields: EeUnitsGhostFields::default(), transformation: ee_base::math::types::GeTransformation::IDENTITY }
+        Self {
+            preview_owned: false,
+            fields: EeUnitsGhostFields::default(),
+            transformation: ee_base::math::types::GeTransformation::IDENTITY,
+        }
     }
 }
 
@@ -201,6 +208,8 @@ pub struct GhostSnapshot {
     pub fields: EeUnitsGhostFields,
     pub transformation: ee_base::math::types::GeTransformation,
     pub class: super::ghost_body::Class,
+    /// The displayed player's upgrade at the time this ghost was read.
+    pub upgrade: u64,
 }
 
 /// A single generation check and class lookup serve both drawing and placement.
@@ -213,11 +222,10 @@ pub(super) struct GhostView<'w> {
 
 impl GhostView<'_> {
     pub(super) fn snapshot(self) -> GhostSnapshot {
-        GhostSnapshot {
-            fields: self.ghost.fields,
-            transformation: self.ghost.transformation,
-            class: self.class.unwrap_or_default(),
-        }
+        let class = self.class.unwrap_or_default();
+        let upgrade =
+            super::player_upgrades::at(self.world, self.ghost.fields.mPlayer.raw() as u64, class.kind as u32 as usize);
+        GhostSnapshot { upgrade, fields: self.ghost.fields, transformation: self.ghost.transformation, class }
     }
 }
 
@@ -236,12 +244,8 @@ impl GhostKey {
         Some(GhostView { world, ghost, class })
     }
 
-    pub(crate) fn snapshot_in(self, world: &crate::World) -> Option<GhostSnapshot> {
+    pub fn snapshot_in(self, world: &crate::World) -> Option<GhostSnapshot> {
         self.read(world).map(GhostView::snapshot)
-    }
-
-    pub fn snapshot(self) -> Option<GhostSnapshot> {
-        crate::app::ghosts::inspect(self, |list| list.snapshot())
     }
 }
 
@@ -266,28 +270,14 @@ impl GhostEdit {
             Self::Update(g) | Self::Publish(g) => g,
         }
     }
-    fn apply<R>(self, world: &mut crate::World, id: GhostId, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
+    pub(crate) fn apply<R>(self, world: &mut crate::World, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
+        let id = ghost_id(self.handle())?;
         let result = world.ghost_mut(id).map(edit);
         if matches!(self, Self::Publish(_)) {
             crate::app::ghosts::push_in(world, id);
         }
         result
     }
-}
-
-/// Mutable checked access to a live ghost, optionally publishing it in the same borrow.
-pub fn with_ghost_mut<R>(target: impl Into<GhostEdit>, edit: impl FnOnce(&mut GhostObj) -> R) -> Option<R> {
-    let target = target.into();
-    let id = ghost_id(target.handle())?;
-    crate::world::game_hooks::with_world_mut(|w| target.apply(w, id, edit))
-}
-
-/// The C++ classes these records point to (opaque; `class EEPlayer`, `class EEGraphicObject` in the generated header).
-pub struct EeCxxPlayer {
-    _opaque: [u8; 0],
-}
-pub struct EeCxxGraphicObject {
-    _opaque: [u8; 0],
 }
 
 #[cfg(test)]
@@ -331,6 +321,7 @@ mod tests {
     fn tile_lookup_checks_both_the_owner_and_dense_slot() {
         let mut world = crate::World::new();
         let mut map = Box::new(crate::world::map::Map::new(1.0));
+        world.name_map(&mut map);
         map.reserve_tiles(1);
         let (index, tile) = map.take_next_tile(0.0).unwrap();
         world.install_map(map);
@@ -361,6 +352,26 @@ mod tests {
         assert!(!DoppelgangerView::new(&world, id).unwrap().saved_on(tile));
         world.remove_doppelganger(id);
         assert!(DoppelgangerView::new(&world, id).is_none());
+    }
+
+    #[test]
+    fn each_ghost_snapshot_uses_the_current_player_upgrade_for_its_class() {
+        let mut w = crate::World::new();
+        let slot = crate::ids::ClassId::new(2);
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 1;
+        w.unit_classes_mut().insert(slot, class);
+        let mut player = Box::new(crate::world::Player::new());
+        player.objects.upgrades = vec![0, 41];
+        let owner = w.register_unplaced_player(player);
+        let mut ghost = GhostObj::default();
+        ghost.fields.mPlayer = HumanPlayerHandle::from_raw(owner as usize);
+        ghost.fields.mUnitClass = Some(slot);
+        let id = w.register_ghost(ghost).to_raw();
+        let first = GhostKey::Handle(id).snapshot_in(&w).unwrap();
+        w.player_by_handle_mut(owner).unwrap().objects.upgrades[1] = 42;
+        assert_eq!(first.upgrade, 41);
+        assert_eq!(GhostKey::Handle(id).snapshot_in(&w).unwrap().upgrade, 42);
     }
 
     #[test]

@@ -1,0 +1,17 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -363,6 +363,14 @@
+             if ms > left then left, slow = ms, r end
+         end
+     end
++    -- Improved deliveries can bring payment forward. Spending cannot
++    -- move the deadline later and thereby create its own extra budget.
++    if um.limit_epoch ~= view.epoch then
++        um.pay_by = view.time + left
++    else
++        um.pay_by = math.min(um.pay_by, view.time + left)
++    end
++    left = um.pay_by - view.time
+     if left <= 0 then return end
+     if um.limit_epoch ~= view.epoch or um.limit_resource ~= slow then
+         um.limit_epoch, um.limit_resource = view.epoch, slow

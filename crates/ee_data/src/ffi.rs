@@ -12,7 +12,12 @@ pub type CivKeys = Vec<(Vec<u8>, i32)>;
 /// A keyed .civ text read: its name and its upgrades' keys with their lines; the error's
 /// text on a parse error, a document that is not a mapping or a bad name.
 pub fn civ_read(text: &[u8], w: &[u8]) -> Result<(Vec<u8>, CivKeys), Vec<u8>> {
-    let doc = match text::parse_yaml(text) {
+    // files were saved with a name's U+007F (Ctrl+Backspace types it) as it is, which YAML refuses
+    let doc = text::parse_yaml(text).or_else(|e| match text::escape_unprintable(text) {
+        Some(escaped) => text::parse_yaml(&escaped).map_err(|_| e),
+        None => Err(e),
+    });
+    let doc = match doc {
         Ok(d) if d.kind == Kind::Map => d,
         Ok(_) => {
             let mut e = w.to_vec();
@@ -50,11 +55,6 @@ pub fn game_rules_mut() -> RwLockWriteGuard<'static, Rules> {
     game_rules_lock().write().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The number of unit category names (`rules_gen::UNIT_CATEGORY_NAMES`), for a consistency check in tests.
-pub fn ee_data_rule_category_count() -> usize {
-    crate::generated::rules_gen::UNIT_CATEGORY_NAMES.len()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -76,6 +76,21 @@ mod tests {
         let mut dumped = Vec::new();
         dump_table("dbworld", &bytes, &mut dumped).unwrap();
         assert!(std::str::from_utf8(&dumped).unwrap().starts_with("\"dbworld\":["));
+    }
+
+    #[test]
+    fn a_name_with_a_delete_character_is_read_from_new_and_old_files() {
+        let name = "a\u{7f}b \"é\"\u{9f}".as_bytes();
+        let file = |quoted: &[u8]| [b"eedata: civ\nname: ", quoted, b"\nupgrades:\n  - a\n"].concat();
+        let new = text::quote_text(name);
+        let old = "\"a\u{7f}b \\\"é\\\"\u{9f}\"".as_bytes();
+        assert_ne!(new, old);
+        for quoted in [&new[..], old] {
+            assert_eq!(civ_read(&file(quoted), b"test.civ"), Ok((name.to_vec(), vec![(b"a".to_vec(), 4)])));
+        }
+        // another fault keeps its message
+        let broken = b"name: \"\x7f\nupgrades: [\n";
+        assert_eq!(civ_read(broken, b"test.civ").unwrap_err(), text::parse_yaml(broken).unwrap_err().text);
     }
 
     #[test]

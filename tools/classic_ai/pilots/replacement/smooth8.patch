@@ -1,0 +1,8 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -556,4 +556,4 @@
+ -- Use the actual time between income samples. A long battle can
+ -- interrupt deliveries for a minute even when a mine is operating.
+-local WINDOW = 3 * 60000
++local WINDOW = 8 * 60000
+ local HORIZON = 8

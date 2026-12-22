@@ -9,7 +9,6 @@
 //!   the seed and SplitMix64;
 //! - `units_lua`: the per-unit bindings' Lua helpers (argument readers, result pushers, the units filter);
 //! - `lua_host`: the Lua runtime's state (`EECPLuaState`'s body) over Lua 5.5 (mlua-sys, vendored);
-//! - `lua_sort`: `table.sort` with a fixed pivot choice;
 //! - `binding_trace` (TEST ONLY): the trace of the bindings' calls, the port's golden;
 //! - `units_state`: the per-unit interface's state (`EECPUnitsState`): the held set, the events, the enemy memory,
 //!   the danger layers and the route;
@@ -23,33 +22,39 @@
 
 pub mod binding_trace;
 pub mod chat;
+mod inputs;
+pub use inputs::{Inputs, LuaModules};
 pub mod json;
 pub mod llm;
 // Lua's C API, declared by lua.h: not in the headers
 /// cbindgen:ignore
 pub mod lua_api;
 pub mod lua_host;
-mod lua_sort;
 pub mod lua_value;
 pub mod manifest;
 pub mod military;
 pub mod names;
 pub mod names_db;
 pub mod next_game;
+mod next_resources;
 pub mod next_save;
 mod next_scan;
+pub(crate) use next_scan::Roster as MatchRoster;
 pub mod next_state;
 mod next_sync;
+pub use next_sync::checksum;
+pub(crate) use next_sync::installed_checksum;
+pub(crate) mod command_trade;
 pub mod next_value;
 pub mod personality;
-mod reflex_times;
+pub(crate) mod reflex_times;
 pub mod seat;
 pub mod switches;
 pub mod trace_line;
 mod units_area;
 pub mod units_bind;
 pub mod units_command;
-mod units_events;
+pub(crate) mod units_events;
 pub mod units_lua;
 mod units_research;
 pub mod units_save;
@@ -61,58 +66,70 @@ mod golden;
 #[cfg(test)]
 mod golden_lua;
 
-/// AI services owned by one simulation world. Some callers run while the world
-/// is already borrowed, so these short operations use their own locks.
+/// AI inputs and diagnostics for one world. A script may retain these
+/// across callbacks without keeping the gameplay stream, clock or renderer
+/// alive. Placement receives its own stream from the initiating World.
 #[derive(Debug, Default)]
 pub struct Session {
-    pub game_log: std::sync::Arc<crate::world::game_log::GameLog>,
-    traces: trace_line::Traces,
-    reflexes: reflex_times::ReflexTimes,
-    inbox: chat::Inbox,
+    inputs: std::sync::OnceLock<Inputs>,
+    modules: std::sync::OnceLock<LuaModules>,
+    switches: std::sync::OnceLock<switches::Switches>,
+    pub(crate) recording: std::sync::Arc<crate::app::capture::Recording>,
+    pub(crate) log: std::sync::Arc<crate::world::game_log::GameLog>,
+    trace: personality::TraceFlags,
     names: names_db::Tables,
-    llm: llm::Client,
 }
 
 impl Session {
-    pub(crate) fn clear(&self) {
-        self.inbox.clear();
-        self.llm.clear();
+    pub(crate) fn with_outputs(
+        recording: std::sync::Arc<crate::app::capture::Recording>,
+        log: std::sync::Arc<crate::world::game_log::GameLog>,
+    ) -> Self {
+        Self { recording, log, ..Default::default() }
     }
 }
 
-/// Single shared-read boundary into [`crate::world::WorldRead`] for `ai`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn ai_world_read<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-    crate::units::rec::with_read(f)
-}
-
-/// Typed handle to a live computer player (`EEComputerPlayer*` / `Player` address; 0 = null).
+/// A computer player identity. Resolve against the supplied world before accessing state.
 #[cfg_attr(test, allow(dead_code))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CpHandle(pub(crate) u64);
 
+/// Staged computer players can already have script memory before entering
+/// the roster. Resolve both parts together and never follow a foreign handle.
+impl crate::cp::Selection for CpHandle {
+    type Matched<'w> = (&'w crate::world::Player, &'w crate::cp::objects::EeCpObjects);
+
+    fn select_in(self, world: &crate::World) -> Option<Self::Matched<'_>> {
+        let player = world.player_by_handle(self.0)?;
+        Some((player, &player.computer()?.objects))
+    }
+}
+
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
-    #[inline]
-    pub fn from_ptr(p: *mut std::ffi::c_void) -> Self {
-        Self(p as u64)
+    /// Includes staged players whose script state exists before roster placement.
+    pub fn resolve(world: &crate::World, handle: u64) -> Option<Self> {
+        Self::for_player(world.player_by_handle(handle)?)
+    }
+
+    pub fn for_player(player: &crate::world::Player) -> Option<Self> {
+        player.computer()?;
+        Some(Self(player.as_handle()))
+    }
+
+    /// Published rosters also require the controller link to match its seat.
+    fn published(seat: crate::world::PlayerView<'_>) -> Option<Self> {
+        let cp = Self::for_player(seat.player())?;
+        (seat.computer_player_handle() == cp.0).then_some(cp)
+    }
+
+    pub fn player_handle(self) -> u64 {
+        self.0
     }
 
     #[inline]
     pub(crate) fn is_null(self) -> bool {
         self.0 == 0
-    }
-
-    #[inline]
-    pub(crate) fn as_ptr(self) -> *mut std::ffi::c_void {
-        std::ptr::with_exposed_provenance_mut(self.0 as usize)
-    }
-}
-
-impl From<*mut std::ffi::c_void> for CpHandle {
-    #[inline]
-    fn from(p: *mut std::ffi::c_void) -> Self {
-        Self(p as u64)
     }
 }
 
@@ -123,30 +140,9 @@ impl From<u64> for CpHandle {
     }
 }
 
-/// Shared-read helper for a live player handle inside `ai`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn player_view<'t>(
-    t: &'t crate::world::WorldRead,
-    player: impl Into<CpHandle>,
-) -> Option<crate::world::PlayerView<'t>> {
-    crate::units::rec::player_view(t, player.into().0)
-}
-
-/// Shared-read helper for a live upgrade/stats handle inside `ai`.
-#[cfg_attr(test, allow(dead_code))]
-pub(crate) fn stats_view<'t>(t: &'t crate::world::WorldRead, handle: u64) -> Option<crate::world::StatsView<'t>> {
-    crate::units::rec::stats_view(t, handle)
-}
-
 /// Resolves a transitional unit handle to a typed [`crate::ids::UnitId`] inside an existing [`crate::World`] borrow.
 #[cfg_attr(test, allow(dead_code))]
 #[inline]
 pub(crate) fn unit_id_in(w: &crate::World, handle: u64) -> Option<crate::ids::UnitId> {
     w.units().id_of_handle(handle)
-}
-
-/// Resets a computer player's AI engine to next (`1`) and frees any prior next/units states.
-#[cfg(not(test))]
-pub fn reset_cp_states(cp: u64) {
-    next_game::retire_scripts(CpHandle(cp), units_state::Retirement::Reset);
 }

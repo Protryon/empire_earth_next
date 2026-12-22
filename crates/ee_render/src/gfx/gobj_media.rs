@@ -7,20 +7,27 @@
 //! The game lends the renderer only the fields touched during a load or unload.
 //! Part lists, model handles, texture IDs and tag storage stay with the allocation.
 
-use std::collections::BTreeMap;
-use std::ffi::c_void;
+#[cfg(test)]
+use ee_data::tables::GraphicFramePart;
+pub use ee_sim::geom::graphic::frame_maps;
+use ee_sim::geom::graphic::graphic_frames;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
-use ee_data::tables::{graphic_frame_maps, EeDataGraphicObjectFields, GraphicFramePart, EE_DATA_GRAPHIC_STATES};
+use ee_data::tables::{EeDataGraphicObjectFields, EE_DATA_GRAPHIC_STATES};
 
+use crate::gestate::StageOperation;
 use crate::gfx::effect_orbit::is_orbital_name;
-use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT, STAGE_OP_MODULATE};
+use crate::gfx::raster::{EeGfxTextureLoad, ADDRESSING_WRAP, MIP_FILTER_POINT};
 use crate::gfx::tags::{CacheModels, EeGfxGraphicTags, ScanPoints};
-use crate::model_cache::cache;
+use crate::model_cache::ModelCache;
+use crate::openformats::model_info::ModelInfo;
 use crate::renderer::textures::AnimatedTextureId;
+pub use ee_sim::geom::graphic::PartModels;
+use ee_sim::geom::graphic::{is_turret_name, scan_parts};
 use ee_sim::geom::graphic_store::{EeOrbital, EeTurretPart, GraphicParts};
 use ee_sim::geom::model_handle::ModelHandle;
 use ee_sim::world::unit_fields::EeUnitsWheel;
+use std::sync::Arc;
 
 /// The parts of a graphic object (`EEGraphicObject::mModels`, `mTextures`, the names, the sounds).
 const PARTS: usize = EE_DATA_GRAPHIC_STATES;
@@ -62,14 +69,19 @@ impl GraphicMedia<'_> {
 }
 
 #[derive(Clone, Copy)]
-pub struct EeGfxGobjHost {
+pub struct EeGfxGobjHost<'a> {
+    pub textures: &'a crate::renderer::textures::TextureLibrary,
     pub sound_load: fn(usize),
     pub sound_unload: fn(usize),
     /// The renderer's texture `name` loaded as `load` asks (`gTextureManager->LoadTexture` and the stage settings
     /// made on it): one use of it; None when its file is not found
-    pub load_texture: fn(name: &str, load: &EeGfxTextureLoad) -> Option<AnimatedTextureId>,
+    pub load_texture: fn(
+        &crate::renderer::textures::TextureLibrary,
+        name: &str,
+        load: &EeGfxTextureLoad,
+    ) -> Option<AnimatedTextureId>,
     /// One use of a texture `load_texture` loaded given back (`Dereference`)
-    pub release_texture: fn(texture: AnimatedTextureId),
+    pub release_texture: fn(&crate::renderer::textures::TextureLibrary, texture: AnimatedTextureId),
 }
 
 /// One load's world: the data path the models are found on (`gDataPath`, an `FSPath`), the texture settings
@@ -77,27 +89,16 @@ pub struct EeGfxGobjHost {
 #[derive(Clone, Copy)]
 pub struct EeGfxGobjLoad<'a> {
     pub collision: &'a ee_sim::geom::collision::CollisionStore,
-    pub data_path: *mut c_void,
+    pub data_path: Option<&'a std::sync::Mutex<ee_base::fs::path_obj::FsPath>>,
     pub pixel_depth: u32,
     pub mip_levels_to_drop: u32,
     pub trilinear: bool,
-    pub host: &'a EeGfxGobjHost,
+    pub host: &'a EeGfxGobjHost<'a>,
+    /// The session's model cache the models load into.
+    pub models: &'a ModelCache,
 }
 
 // ---- the decisions (no C++ object)
-
-/// The shared-frame maps of the 14 parts (`std::map<unsigned long, long> theFrames[15]`, the shared model's last):
-/// each slot's entries in frame order, a frame's first value kept (`std::map::insert`); and each part's slot.
-#[allow(clippy::unnecessary_cast)] // c_ulong and c_long are u64 and i64 on LP64
-pub fn frame_maps(parts: &[GraphicFramePart<'_>]) -> (Vec<Vec<(u32, i32)>>, Vec<i32>) {
-    let mut maps: Vec<BTreeMap<u32, i32>> = vec![BTreeMap::new(); PARTS + 1];
-    let slots = graphic_frame_maps(parts, |slot, frame, value| {
-        maps[slot as usize].entry(frame).or_insert(value);
-    });
-    let frames =
-        maps.iter().map(|m| m.iter().map(|(&frame, &offset)| (frame as u32, offset as i32)).collect()).collect();
-    (frames, slots)
-}
 
 /// The parts' texture's mip levels to drop: the record's and the settings' sum (unsigned, as the C++'s mixed sum)
 /// while below the record's maximum, else the maximum.
@@ -120,7 +121,7 @@ pub enum PartKind {
 }
 
 pub fn part_kind(name: &[u8]) -> PartKind {
-    if name.starts_with(b"turret_") {
+    if is_turret_name(name) {
         PartKind::Turret
     } else if is_orbital_name(name) {
         PartKind::Orbital
@@ -129,21 +130,12 @@ pub fn part_kind(name: &[u8]) -> PartKind {
     }
 }
 
-/// The models the part scan walks.
-pub trait PartModels {
-    fn name(&self, model: ModelHandle) -> Vec<u8>;
-    /// `GetInternalTransform(0)`
-    fn internal0(&self, model: ModelHandle) -> GeTransformation;
-    /// The sub-models (the empty slots left out).
-    fn sub_models(&self, model: ModelHandle) -> Vec<ModelHandle>;
-}
-
 /// What the part scan found, in its order.
 pub trait PartSink {
     fn turret(&mut self, position: Ge3DPoint, at: &GeTransformation, model: ModelHandle);
-    fn orbital(&mut self, model: ModelHandle);
+    fn orbital(&mut self, model: ModelHandle, info: &ModelInfo);
     /// A wheel when the model is one (`EEIsWheelModel`).
-    fn maybe_wheel(&mut self, model: ModelHandle);
+    fn maybe_wheel(&mut self, model: ModelHandle, info: &ModelInfo);
 }
 
 impl PartSink for GraphicParts {
@@ -157,14 +149,12 @@ impl PartSink for GraphicParts {
         self.turrets.push(part);
     }
 
-    fn orbital(&mut self, model: ModelHandle) {
-        let info = crate::gfx::effect_reads::model_info(Some(model));
+    fn orbital(&mut self, model: ModelHandle, info: &ModelInfo) {
         let speed = crate::gfx::effect_orbit::orbital_speed(&info.name);
         self.orbitals.push(EeOrbital { mModel: Some(model), mSpeed: speed, mAngle: 0.0 });
     }
 
-    fn maybe_wheel(&mut self, model: ModelHandle) {
-        let info = crate::gfx::effect_reads::model_info(Some(model));
+    fn maybe_wheel(&mut self, model: ModelHandle, info: &ModelInfo) {
         if info.name.len() < 5 || !info.name[..5].eq_ignore_ascii_case(b"wheel") {
             return;
         }
@@ -174,55 +164,54 @@ impl PartSink for GraphicParts {
 }
 
 /// `CollectParts(model, parent)` (0xd76a1): the model under the parent's transformation, then its sub-models under
-/// that one, depth first.
+/// that one, depth first (`info`: a model's record).
 pub fn collect_parts(
     models: &impl PartModels,
+    info: impl Fn(ModelHandle) -> Arc<ModelInfo>,
     sink: &mut impl PartSink,
     model: ModelHandle,
     parent: &GeTransformation,
 ) {
-    let at = parent.compose(&models.internal0(model));
-    match part_kind(&models.name(model)) {
-        PartKind::Turret => sink.turret(at.apply_point(Ge3DPoint::default()), &at, model),
-        PartKind::Orbital => sink.orbital(model),
-        PartKind::Other => sink.maybe_wheel(model),
-    }
-    for sub in models.sub_models(model) {
-        collect_parts(models, sink, sub, &at);
-    }
+    scan_parts(models, model, parent, &mut |model, name, at| match part_kind(name) {
+        PartKind::Turret => sink.turret(at.apply_point(Ge3DPoint::default()), at, model),
+        PartKind::Orbital => sink.orbital(model, &info(model)),
+        PartKind::Other => sink.maybe_wheel(model, &info(model)),
+    });
 }
 
 // ---- the C++ object
 
 /// The model cache's nodes as the part scan reads them.
-struct CacheParts;
+struct CacheParts<'a>(&'a ModelCache);
 
-/// The model's record (its facts as loaded: R4.5b step 4).
-fn info(model: ModelHandle) -> std::sync::Arc<crate::openformats::model_info::ModelInfo> {
-    cache().info(model).unwrap_or_else(crate::openformats::model_info::ModelInfo::constructed)
+impl CacheParts<'_> {
+    /// The model's record (its facts as loaded: R4.5b step 4).
+    fn info(&self, model: ModelHandle) -> Arc<ModelInfo> {
+        self.0.info(model).unwrap_or_else(ModelInfo::constructed)
+    }
 }
 
-impl PartModels for CacheParts {
+impl PartModels for CacheParts<'_> {
     fn name(&self, model: ModelHandle) -> Vec<u8> {
-        info(model).name.clone()
+        self.info(model).name.clone()
     }
     fn internal0(&self, model: ModelHandle) -> GeTransformation {
-        info(model).internal(0).unwrap_or(GeTransformation::IDENTITY)
+        self.info(model).internal(0).unwrap_or(GeTransformation::IDENTITY)
     }
     fn sub_models(&self, model: ModelHandle) -> Vec<ModelHandle> {
-        cache().sub_models(model).into_iter().flatten().collect()
+        self.0.sub_models(model).into_iter().flatten().collect()
     }
 }
 
 fn load_model(load: &EeGfxGobjLoad<'_>, name: &[u8], shared: &[(u32, i32)]) -> Option<ModelHandle> {
-    let model = cache().load(load.collision, load.data_path as usize, name, shared)?;
-    cache().reference(model);
+    let model = load.models.load(load.collision, load.data_path, name, shared).ok()?;
+    load.models.reference(model);
     Some(model)
 }
 
 fn load_texture(host: &EeGfxGobjHost, slot: &mut Option<AnimatedTextureId>, name: &[u8], load: &EeGfxTextureLoad) {
     if slot.is_none() && !name.is_empty() {
-        *slot = (host.load_texture)(&String::from_utf8_lossy(name), load);
+        *slot = (host.load_texture)(host.textures, &String::from_utf8_lossy(name), load);
     }
 }
 
@@ -237,8 +226,8 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
         use_pack: true,
         has_alpha,
         mip_maps,
-        alpha_mode: STAGE_OP_MODULATE,
-        color_mode: STAGE_OP_MODULATE,
+        alpha_mode: StageOperation::Modulate,
+        color_mode: StageOperation::Modulate,
         min_filter: 1,
         mag_filter: 1,
         mip_filter: if load.trilinear { MIP_FILTER_LINEAR } else { MIP_FILTER_POINT },
@@ -250,104 +239,110 @@ fn texture_load(load: &EeGfxGobjLoad<'_>, has_alpha: bool, mip_maps: bool, drop:
 /// `kMipFilterLinear`.
 const MIP_FILTER_LINEAR: u32 = 2;
 
-/// Load the shared resources, per-animation resources, sounds and parts.
-pub fn ee_gfx_gobj_load(obj: &mut GraphicMedia<'_>, sink: &mut impl PartSink, load: &EeGfxGobjLoad<'_>) -> i32 {
-    let host = load.host;
-    let f = obj.fields;
-    let mut result = 0;
-    let tags = obj.tags.get_or_insert_with(Box::default);
-    let parts = std::array::from_fn::<_, PARTS, _>(|i| GraphicFramePart {
-        frame_count: f.mFrameCounts[i],
-        shares: f.mSharesFrames[i],
-        start: f.mStartFrames[i],
-        last: f.mLastFrames[i],
-        model: Some(obj.model_names[i]),
-    });
-    let (frames, slots) = frame_maps(&parts);
-    if obj.model.is_none() && !obj.model_name.is_empty() {
-        *obj.model = load_model(load, obj.model_name, &frames[PARTS]);
-    }
-    if obj.shadow_model.is_none() && !obj.shadow_model_name.is_empty() {
-        *obj.shadow_model = load_model(load, obj.shadow_model_name, &[]);
-        if obj.shadow_model.is_none() {
-            result = 9;
+impl GraphicMedia<'_> {
+    /// Load the shared resources, per-animation resources, sounds and parts.
+    pub fn load_media(&mut self, sink: &mut impl PartSink, load: &EeGfxGobjLoad<'_>) -> i32 {
+        let host = load.host;
+        let f = self.fields;
+        let mut result = 0;
+        let tags = self.tags.get_or_insert_with(Box::default);
+        let (frames, slots) = graphic_frames(f, self.model_names);
+        if self.model.is_none() && !self.model_name.is_empty() {
+            *self.model = load_model(load, self.model_name, &frames[PARTS]);
         }
-    }
-    let bias = f.mMipMapBias;
-    let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
-    let d = texture_load(load, f.mHasAlpha, f.mCreateMipMaps, drop, bias);
-    let shadow = texture_load(load, true, true, 0, bias);
-    load_texture(host, obj.texture, obj.texture_name, &d);
-    load_texture(host, obj.shadow_texture, obj.shadow_texture_name, &shadow);
-    let identity = GeTransformation::IDENTITY;
-    for (part, &slot) in slots.iter().enumerate() {
-        if !obj.texture_names[part].is_empty() {
-            load_texture(host, &mut obj.textures[part], obj.texture_names[part], &d);
-        } else if obj.texture.is_some() {
-            obj.textures[part] = *obj.texture;
-        }
-        let name = obj.model_names[part];
-        if !name.is_empty() {
-            let shares = f.mFrameCounts[part] > 4 && f.mSharesFrames[part];
-            let shared: &[(u32, i32)] = if shares { &frames[slot as usize] } else { &[] };
-            let model = load_model(load, name, shared);
-            obj.models[part] = model;
-            if model.is_none() {
+        if self.shadow_model.is_none() && !self.shadow_model_name.is_empty() {
+            *self.shadow_model = load_model(load, self.shadow_model_name, &[]);
+            if self.shadow_model.is_none() {
                 result = 9;
             }
-        } else {
-            if let Some(shared_model) = *obj.model {
-                cache().reference(shared_model);
+        }
+        let bias = f.mMipMapBias;
+        let drop = mip_levels_to_drop(f.mNumMipLevelsToDrop, load.mip_levels_to_drop, f.mMaxMipLevelsToDrop);
+        let d = texture_load(load, f.mHasAlpha, f.mCreateMipMaps, drop, bias);
+        let shadow = texture_load(load, true, true, 0, bias);
+        load_texture(host, self.texture, self.texture_name, &d);
+        load_texture(host, self.shadow_texture, self.shadow_texture_name, &shadow);
+        let identity = GeTransformation::IDENTITY;
+        for (part, &slot) in slots.iter().enumerate() {
+            if !self.texture_names[part].is_empty() {
+                load_texture(host, &mut self.textures[part], self.texture_names[part], &d);
+            } else if self.texture.is_some() {
+                self.textures[part] = *self.texture;
             }
-            obj.models[part] = *obj.model;
+            let name = self.model_names[part];
+            if !name.is_empty() {
+                let shares = f.mFrameCounts[part] > 4 && f.mSharesFrames[part];
+                let shared: &[(u32, i32)] = if shares { &frames[slot as usize] } else { &[] };
+                let model = load_model(load, name, shared);
+                self.models[part] = model;
+                if model.is_none() {
+                    result = 9;
+                }
+            } else {
+                if let Some(shared_model) = *self.model {
+                    load.models.reference(shared_model);
+                }
+                self.models[part] = *self.model;
+            }
+            if let Some(model) = self.models[part] {
+                let mut out = ScanPoints { default_point: *self.default_point, top: *self.top_point, bar: *self.bar };
+                tags.collect(
+                    &CacheModels(load.models),
+                    part,
+                    model,
+                    &identity,
+                    self.models[0],
+                    f.mLastFrames[5],
+                    &mut out,
+                );
+                *self.default_point = out.default_point;
+                *self.top_point = out.top;
+                *self.bar = out.bar;
+            }
         }
-        if let Some(model) = obj.models[part] {
-            let mut out = ScanPoints { default_point: *obj.default_point, top: *obj.top_point, bar: *obj.bar };
-            tags.collect(&CacheModels(cache()), part, model, &identity, obj.models[0], f.mLastFrames[5], &mut out);
-            *obj.default_point = out.default_point;
-            *obj.top_point = out.top;
-            *obj.bar = out.bar;
+        self.visit_sounds(host.sound_load);
+        if let Some(shared_model) = *self.model {
+            let parts = CacheParts(load.models);
+            collect_parts(&parts, |m| parts.info(m), sink, shared_model, &identity);
         }
+        result
     }
-    obj.visit_sounds(host.sound_load);
-    if let Some(shared_model) = *obj.model {
-        collect_parts(&CacheParts, sink, shared_model, &identity);
-    }
-    result
 }
 
-/// Release each weapon list before its model, then drop the remaining tag
-/// lists before giving up the shared model and textures.
-pub fn ee_gfx_gobj_unload(obj: &mut GraphicMedia<'_>, host: &EeGfxGobjHost) {
-    if let Some(shadow) = obj.shadow_model.take() {
-        cache().dereference(shadow);
-    }
-    for i in 0..PARTS {
-        if let Some(texture) = obj.textures[i].take() {
-            if !obj.texture_names[i].is_empty() {
-                (host.release_texture)(texture);
+impl GraphicMedia<'_> {
+    /// Release each weapon list before its model, then drop the remaining tag
+    /// lists before giving up the shared model and textures.
+    pub fn unload_media(&mut self, host: &EeGfxGobjHost, models: &ModelCache) {
+        if let Some(shadow) = self.shadow_model.take() {
+            models.dereference(shadow);
+        }
+        for i in 0..PARTS {
+            if let Some(texture) = self.textures[i].take() {
+                if !self.texture_names[i].is_empty() {
+                    (host.release_texture)(host.textures, texture);
+                }
+            }
+            if let Some(tags) = self.tags.as_mut() {
+                tags.clear_weapon(&CacheModels(models), i);
+            }
+            if let Some(model) = self.models[i].take() {
+                models.dereference(model);
             }
         }
-        if let Some(tags) = obj.tags.as_mut() {
-            tags.clear_weapon(&CacheModels(cache()), i);
+        if let Some(mut tags) = self.tags.take() {
+            tags.clear(&CacheModels(models));
         }
-        if let Some(model) = obj.models[i].take() {
-            cache().dereference(model);
+        if let Some(model) = self.model.take() {
+            models.dereference(model);
         }
+        if let Some(texture) = self.texture.take() {
+            (host.release_texture)(host.textures, texture);
+        }
+        if let Some(texture) = self.shadow_texture.take() {
+            (host.release_texture)(host.textures, texture);
+        }
+        self.visit_sounds(host.sound_unload);
     }
-    if let Some(mut tags) = obj.tags.take() {
-        tags.clear(&CacheModels(cache()));
-    }
-    if let Some(model) = obj.model.take() {
-        cache().dereference(model);
-    }
-    if let Some(texture) = obj.texture.take() {
-        (host.release_texture)(texture);
-    }
-    if let Some(texture) = obj.shadow_texture.take() {
-        (host.release_texture)(texture);
-    }
-    obj.visit_sounds(host.sound_unload);
 }
 
 #[cfg(test)]

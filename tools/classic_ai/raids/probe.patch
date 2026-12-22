@@ -1,0 +1,84 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -202,6 +202,7 @@
+     if #g.units > (g.started or 0) then
+         g.started = #g.units
+     end
++    local roster = g.role == "raid" and g.task == "raid" and {}
+     -- a group forms at the soldier nearest its centre
+     if g.state == "forming" then
+         local _, cx, cy = members(g)
+@@ -209,6 +210,7 @@
+             local best, bd = nil, nil
+             for _, id in ipairs(g.units) do
+                 local u = ai.unit(id)
++                if roster then roster[#roster + 1] = u and u.id or id end
+                 if u ~= nil and u.inside == nil then
+                     local d = d2(u.x, u.y, cx, cy)
+                     if bd == nil or d < bd then
+@@ -220,6 +222,13 @@
+                 g.way_x, g.way_y = best.x, best.y
+                 ai.move(g.units, best.x, best.y, {forced = true})
+             end
++        end
++    end
++    if roster then
++        if #roster == 0 then roster = g.units end
++        for first = 1, #roster, 28 do
++            print(string.format("trial.roster id=%d units=%s", g.id,
++                table.concat(roster, ",", first, math.min(first + 27, #roster))))
+         end
+     end
+     return #ids
+@@ -676,6 +685,14 @@
+     return x, y
+ end
+
++-- Use the same weapon cutoff as fight(). The engine also exposes siege
++-- and artillery as soldiers, distinguished by the Classic AI kind.
++local function raid_rank(u)
++    local c = ai.class(u.type)
++    if u.category == "siege" or (c and (c.ai_kind == 0x14 or c.ai_kind == 0x10)) then return 3 end
++    return (u.range or 0) >= 150 and 2 or 1
++end
++
+ -- a leg of LEG tiles from the centre towards (x, y), given again when the leg moved 4 tiles or after MOVE_MS
+ local function move(g, cx, cy, x, y, forced)
+     local now = ai.time()
+@@ -861,6 +878,26 @@
+     end
+ end
+
++-- Sample the nearest front and rear relative to the first priority target.
++-- The scorecard retains only the first contact per dispatched raid.
++local function contact(g, recs, target)
++    local front, rear, siege, f, r = 0, 0, 0, nil, nil
++    for _, u in ipairs(recs) do
++        if not M.committed[u.id] then
++            local rank = raid_rank(u)
++            local d = d2(u.x, u.y, target.x, target.y)
++            if rank == 1 then
++                front, f = front + 1, math.min(f or d, d)
++            else
++                rear, r = rear + 1, math.min(r or d, d)
++                if rank == 3 then siege = siege + 1 end
++            end
++        end
++    end
++    print(string.format("trial.contact id=%d front=%d rear=%d siege=%d front2=%d rear2=%d",
++        g.id, front, rear, siege, f or -1, r or -1))
++end
++
+ -- one group's step
+ local function group_step(g, view, mem)
+     local recs, cx, cy, str = members(g)
+@@ -918,6 +955,9 @@
+         end
+     end
+     local cands = candidates(g, cx, cy, g.task == "defend" and 6 or M.ENGAGE)
++    if g.role == "raid" and g.task == "raid" and g.state ~= "fighting" and cands[1] then
++        contact(g, recs, cands[1].u)
++    end
+     local fighting, land = fight(g, recs, cands)
+     if fighting > 0 then
+         set_state(g, "fighting")

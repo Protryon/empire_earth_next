@@ -6,17 +6,14 @@ use crate::ai::json::Value;
 
 /// The engine log uses a 900-byte C string buffer, including the terminator.
 /// Write the debugger and game line before mirroring it to the simulator.
-pub fn write_engine_log(text: &[u8], emit: impl FnOnce(&[u8])) {
+pub fn write_engine_log(log: &crate::world::game_log::GameLog, text: &[u8], debug: impl FnOnce(&[u8])) {
     let text = &text[..text.iter().position(|&c| c == 0).unwrap_or(text.len())];
     let text = &text[..text.len().min(899)];
     let line = [b"EE-AI engine ".as_slice(), text, b"\n"].concat();
-    emit(&line);
-    if ee_base::plat_core::sim::gPlatSimMode.get() != 0 {
-        use std::io::Write;
-        let mut e = std::io::stderr().lock();
-        let _ = e.write_all(b"SIM ");
-        let _ = e.write_all(&line);
-        let _ = e.flush();
+    debug(&line);
+    log.line(&line);
+    if let Some(stream) = log.diagnostics() {
+        stream.write(&[b"SIM ", &line]);
     }
 }
 
@@ -36,6 +33,40 @@ pub struct Entry {
     pub fills_garrison: bool,
     /// "classic": the lobby's Classic plays the first AI so marked (main 2b23546eb; docs/AI_LUA_UNITS.md section 11)
     pub classic: bool,
+    /// Keep a saved choice and its script available without offering it for new games.
+    pub hidden: bool,
+    /// port: "lobby_difficulties": the LAN lobby's player menu offers this AI at these difficulties (gameoptions.yaml
+    /// `difficulties` ids, in this order); none: the menu does not offer it
+    pub lobby_difficulties: Vec<Vec<u8>>,
+}
+
+/// Compare the ordered EARP v1 fields. The lobby menu lists the choices
+/// offered before a match. The selected seat difficulty lives in the save.
+/// Destructure every field so new manifest options require a replay decision.
+pub(super) fn same_replay_catalog(saved: &[Entry], supplied: &[Entry]) -> bool {
+    saved.len() == supplied.len()
+        && saved.iter().zip(supplied).all(|(entry, other)| {
+            let Entry {
+                id,
+                name,
+                script,
+                description,
+                random,
+                sees_all,
+                fills_garrison,
+                classic,
+                hidden: _,
+                lobby_difficulties: _,
+            } = entry;
+            *id == other.id
+                && *name == other.name
+                && *script == other.script
+                && *description == other.description
+                && *random == other.random
+                && *sees_all == other.sees_all
+                && *fills_garrison == other.fills_garrison
+                && *classic == other.classic
+        })
 }
 
 /// Saved seat identifiers match complete manifest ids, including their case.
@@ -155,7 +186,7 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
                     };
                     *slot = s.clone();
                 }
-                b"random" | b"sees_all" | b"fills_garrison" | b"classic" => {
+                b"random" | b"sees_all" | b"fills_garrison" | b"classic" | b"hidden" => {
                     let Value::Bool(b) = v else {
                         problem = cat(&[key, b" must be true or false"]);
                         break;
@@ -164,8 +195,26 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
                         b"random" => ai.random = *b,
                         b"sees_all" => ai.sees_all = *b,
                         b"fills_garrison" => ai.fills_garrison = *b,
+                        b"hidden" => ai.hidden = *b,
                         _ => ai.classic = *b,
                     }
+                }
+                b"lobby_difficulties" => {
+                    let ids = match v {
+                        Value::Array(items) => items
+                            .iter()
+                            .map(|i| match i {
+                                Value::String(id) => Some(id.clone()),
+                                _ => None,
+                            })
+                            .collect::<Option<Vec<_>>>(),
+                        _ => None,
+                    };
+                    let Some(ids) = ids else {
+                        problem = cat(&[key, b" must be an array of difficulty ids"]);
+                        break;
+                    };
+                    ai.lobby_difficulties = ids;
                 }
                 _ => m.log.push(cat(&[&where_, b": unknown key \"", cs(key), b"\" ignored"])),
             }
@@ -197,6 +246,9 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
             continue;
         }
         ai.name = to_game_text(if ai.name.is_empty() { &ai.id } else { &ai.name });
+        if ai.hidden {
+            ai.random = false;
+        }
         m.entries.push(ai);
     }
     m
@@ -205,6 +257,15 @@ pub fn read(document: Result<Value, String>, path: &[u8], script_exists: &mut dy
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn engine_diagnostics_keep_the_original_buffer_and_nul_boundaries() {
+        let log = crate::world::game_log::GameLog::default();
+        write_engine_log(&log, b"one\0two", |line| assert_eq!(line, b"EE-AI engine one\n"));
+        write_engine_log(&log, &[b'a'; 900], |line| {
+            assert_eq!(line, [b"EE-AI engine ".as_slice(), &[b'a'; 899], b"\n"].concat());
+        });
+    }
 
     #[test]
     fn game_text() {

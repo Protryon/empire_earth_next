@@ -7,7 +7,6 @@
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
 /// `EECanConvert`'s inputs (`inPriest`, `inTarget`; every flag 0 or 1).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatCanConvertIn {
     /// the priest's class `IsCrusader`
@@ -63,7 +62,6 @@ pub struct EeCombatCanConvertIn {
 }
 
 /// `EECanConvert`'s result and its out flag (written only when `flag_written`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatCanConvertOut {
     pub result: i32,
@@ -73,7 +71,6 @@ pub struct EeCombatCanConvertOut {
 }
 
 /// `EECanHeal`'s inputs (`inUnit` heals `inTarget`).
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatCanHealIn {
     /// the healer's `mWonderUnitSet` is not 0
@@ -103,7 +100,6 @@ pub const DROP_KIND_TILE: i32 = 2;
 pub const DROP_KIND_NONE: i32 = 3;
 
 /// `EEFindDropLocation`'s inputs: the kind, then the model's (`DROP_KIND_MODEL`) or the tile's (`DROP_KIND_TILE`) values.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDropIn {
     pub kind: i32,
@@ -123,7 +119,6 @@ pub struct EeCombatDropIn {
 }
 
 /// The drop point.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatDropOut {
     pub x: f32,
@@ -131,9 +126,9 @@ pub struct EeCombatDropOut {
     pub z: f32,
 }
 
-const _: () = assert!(std::mem::size_of::<EeCombatCanConvertIn>() == 128);
-const _: () = assert!(std::mem::size_of::<EeCombatCanHealIn>() == 36);
-const _: () = assert!(std::mem::size_of::<EeCombatDropIn>() == 108);
+const _: () = assert!(<EeCombatCanConvertIn as crate::combat::capture::Plain>::WIRE_SIZE == 128);
+const _: () = assert!(<EeCombatCanHealIn as crate::combat::capture::Plain>::WIRE_SIZE == 36);
+const _: () = assert!(<EeCombatDropIn as crate::combat::capture::Plain>::WIRE_SIZE == 108);
 
 /// `EECanConvert`: an enemy, convertible target (resistance, faith, the priests' and buildings' rules, a building
 /// priest's range), not shielded.

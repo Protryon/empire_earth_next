@@ -1,0 +1,55 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -345,35 +345,32 @@
+     um.deliveries = now
+ end
+
++-- Recalculate the time to afford the advance. Keep the slowest
++-- resource intact and spend the others only if they can keep up.
+ local function minutes(view, memory, reserved)
+     local um = M.state(memory)
+     local recent = um.deliveries
+     if not recent or not recent.rate.food then return end
+-    local plan = um.epoch_plan
+-    if not plan or plan.epoch ~= view.epoch then
+-        local delay, slow = 0, "-"
+-        for _, r in ipairs(RES) do
+-            local need = (reserved[r] or 0) - view.stock[r]
+-            if need > 0 then
+-                local rate = recent.rate[r]
+-                if rate == 0 then return end
+-                local ms = (need * 60000 + rate - 1) // rate
+-                if ms > delay then delay, slow = ms, r end
+-            end
+-        end
+-        plan = {epoch = view.epoch, at = view.time + delay, rate = recent.rate}
+-        um.epoch_plan = plan
++    local left, slow = 0, "-"
++    for _, r in ipairs(RES) do
++        local need = (reserved[r] or 0) - view.stock[r]
++        if need > 0 then
++            local rate = recent.rate[r]
++            if rate == 0 then return end
++            local ms = (need * 60000 + rate - 1) // rate
++            if ms > left then left, slow = ms, r end
++        end
++    end
++    if left <= 0 then return end
++    if um.limit_epoch ~= view.epoch or um.limit_resource ~= slow then
++        um.limit_epoch, um.limit_resource = view.epoch, slow
+         print(string.format("classic_lua budget.target from=%d due=%d slow=%s wait=%d rates=%d/%d/%d cost=%d/%d/%d",
+-            view.epoch, plan.at, slow, delay, plan.rate.food, plan.rate.gold, plan.rate.iron,
++            view.epoch, view.time + left, slow, left, recent.rate.food, recent.rate.gold, recent.rate.iron,
+             reserved.food or 0, reserved.gold or 0, reserved.iron or 0))
+     end
+-    local left = plan.at - view.time
+-    if left <= 0 then return end
+     local floor = {}
+     for _, r in ipairs(RES) do
+-        local rate = math.min(plan.rate[r], recent.rate[r])
+-        if (reserved[r] or 0) > view.stock[r] and rate == 0 then return end
+-        floor[r] = math.max(0, (reserved[r] or 0) - rate * left // 60000)
++        floor[r] = math.max(0, (reserved[r] or 0) - recent.rate[r] * left // 60000)
+     end
+     return floor
+ end

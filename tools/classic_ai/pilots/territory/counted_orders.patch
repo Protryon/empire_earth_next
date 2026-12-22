@@ -1,0 +1,13 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -896,6 +896,10 @@
+         local list = rm.lists[key]
+         for k = #list, 1, -1 do
+             local u = records[list[k]]
++            if view.epoch >= 2 and not memory.t.deathmatch and u and u.action == "move" and not u.target
++                and u.category == "citizen" and not u.inside and rm.mine_orders and rm.mine_orders[u.id] then
++                R.add_gatherers(rm.mine_orders[u.id], 1)
++            end
+             if u and u.action == "move" and not u.target and u.category == "citizen" and not u.inside and rm.mine_orders and rm.mine_orders[u.id] then
+                 print(string.format("J.walk id=%d target=%d x=%d y=%d", u.id,rm.mine_orders[u.id],u.x,u.y))
+             end

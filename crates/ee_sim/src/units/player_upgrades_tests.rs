@@ -78,8 +78,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     u.rts.mPlayer = Some(id);
     u.unit.mUnitClass = Some(normal);
     u.complex.mLauncherClass = Some(launcher);
-    let token = crate::world::WorldRead::begin();
-    assert_eq!(crate::units::rec::unit_view_in(&token, &w, handle).unwrap().handle(), handle);
+    assert_eq!(crate::world::UnitView::from_world_handle(&w, handle).unwrap().handle(), handle);
     assert_eq!(class_upgrade_in(&w, handle, 0), Some(OLD_UPGRADE));
     let shot = launcher_in(&w, handle).unwrap();
     assert_eq!(shot.unit_type, 1);
@@ -88,7 +87,7 @@ fn local_arena_views_and_launcher_upgrades_use_only_the_supplied_world() {
     assert_eq!(class_upgrade_in(&w, handle, 0), Some(0));
     assert_eq!(launcher_in(&w, handle).unwrap().speed, None);
     w.units_mut().remove(uid);
-    assert!(crate::units::rec::unit_view_in(&token, &w, handle).is_none());
+    assert!(crate::world::UnitView::from_world_handle(&w, handle).is_none());
     assert_eq!(class_upgrade_in(&w, handle, 0), None);
 }
 
@@ -111,7 +110,15 @@ fn class_and_upgrade_queries_distinguish_missing_slots_from_empty_upgrades() {
     let c = ClassAt(2).read(&w, p).unwrap();
     assert_eq!(
         c,
-        Class { handle, tech: 1025, weight: 2, population: 2, teleporter: true, hero: true, improvements: false }
+        Class {
+            handle: Some(handle),
+            tech: 1025,
+            weight: 2,
+            population: 2,
+            teleporter: true,
+            hero: true,
+            improvements: false
+        }
     );
     assert_eq!(UpgradeAt(3).read(&w, p), None);
     assert_eq!(UpgradeAt(1).read(&w, p), Some(None));
@@ -182,16 +189,33 @@ fn production_and_node_queries_copy_inputs_before_reentry() {
     unit.rts.mPlayer = Some(pid);
     unit.unit.mUnitClass = Some(source_id);
     unit.unit.mComplexUnit = Some(uid);
-    let production = Production { source: handle, made: 4 }.read(&world, 0);
+    let source = crate::units::unit_queries::UnitQueries { unit: handle, class: None };
+    let production = source.resolve(&world).production(4);
     let node = UnitTechnology(handle).read(&world, 0);
     world.units_mut().remove(uid);
-    assert_eq!(production, Some((class, handle, made)));
+    assert_eq!(production, Some(Production { producer_class: class, producer: handle, product_class: Some(made) }));
+    assert_eq!(source.resolve(&world).production(4), None);
     assert_eq!(node, Some((None, 1025)));
 }
 
 #[test]
+fn research_skips_holes_but_visits_classes_without_an_upgrade() {
+    let mut world = crate::World::new();
+    let owner = world.register_unplaced_player(player(NEW_UPGRADE));
+    let first = world.unit_classes_mut().insert(ClassId::new(2), UnitClass::new());
+    let second = world.unit_classes_mut().insert(ClassId::new(4), UnitClass::new());
+    assert_eq!(
+        next_research_class(&world, owner, 0),
+        Some(ResearchClass { index: 2, class: first, upgrade: NEW_UPGRADE })
+    );
+    assert_eq!(next_research_class(&world, owner, 3), Some(ResearchClass { index: 4, class: second, upgrade: 0 }));
+    assert_eq!(next_research_class(&world, owner, 5), None);
+}
+
+#[test]
 fn table_bounds_and_class_presence_are_distinct_during_load() {
-    let owner = with_world_mut(|w| {
+    let mut w = crate::World::new();
+    let owner = {
         let mut class = UnitClass::new();
         class.fields.mUnitType = 42;
         class.fields.mIsComplex = 1;
@@ -199,18 +223,14 @@ fn table_bounds_and_class_presence_are_distinct_during_load() {
         let mut pl = player(OLD_UPGRADE);
         pl.objects.upgrades.extend([0, NEW_UPGRADE]);
         w.register_unplaced_player(pl)
-    });
-    let hole = SlotAt(2).query(owner);
-    assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, 0, None, OLD_UPGRADE));
-    let present = SlotAt(3).query(0);
-    assert_ne!(present.handle, 0);
+    };
+    let hole = SlotAt(2).read(&w, owner);
+    assert_eq!((hole.count, hole.handle, hole.details, hole.upgrade), (4, None, None, OLD_UPGRADE));
+    let present = SlotAt(3).read(&w, 0);
+    assert!(present.handle.is_some());
     assert_eq!(present.details, Some((42, 1)));
-    assert_eq!(SlotAt(4).query(owner).upgrade, 0);
-    assert_eq!(SlotAt(usize::MAX).query(0).details, None);
-    with_world_mut(|w| {
-        drop(w.take_player_by_addr(owner as usize));
-        w.clear_unit_classes();
-    });
+    assert_eq!(SlotAt(4).read(&w, owner).upgrade, 0);
+    assert_eq!(SlotAt(usize::MAX).read(&w, 0).details, None);
 }
 
 #[test]
@@ -223,11 +243,12 @@ fn loaded_media_skips_holes_and_rechecks_counts_after_a_load() {
     let mut p = player(up);
     p.objects.upgrades.push(up);
     let owner = w.register_unplaced_player(p);
-    let media = LoadedMedia(0).read(&w, owner).unwrap();
-    assert_eq!(media, LoadedClass { index: 2, stats: up, class: w.class(id).unwrap().as_handle() });
+    let media = next_loaded_media(&mut w, owner, None).unwrap();
+    assert_eq!(media, LoadedClass { index: 2, stats: up, class: Some(w.class(id).unwrap().as_handle()) });
     w.player_by_handle_mut(owner).unwrap().lists = Some(Box::default());
     w.unit_classes_mut().by_handle_mut(media.class).unwrap().fields.mUnitType = 42;
-    RecordLoadedClass { player: owner, media }.record(&mut w);
+    let next = next_loaded_media(&mut w, owner, Some(media)).unwrap();
+    assert_eq!(next.index, 3);
     let lists = w.player_by_handle(owner).unwrap().lists.as_ref().unwrap();
     assert_eq!(lists[crate::units::player_lists::PlayerList::SoundClasses], [42]);
     assert_eq!(MissingMedia { class: 2, buttons: false }.read(&w, owner), None);
@@ -287,11 +308,11 @@ fn next_upgrade_skips_stale_slots_and_rechecks_the_table_after_changes() {
     p.objects.upgrades.push(second);
     p.objects.upgrades.push(first);
     let owner = world.register_unplaced_player(p);
-    assert_eq!(NextUpgrade(0).read(&world, owner), Some((2, first, None)));
-    assert_eq!(NextUpgrade(3).read(&world, owner), Some((3, second, Some(class))));
-    assert!(NextUpgrade(4).read(&world, owner).is_none());
+    assert_eq!(NextUpgrade(0).find(&world, owner), Some((2, first, None)));
+    assert_eq!(NextUpgrade(3).find(&world, owner), Some((3, second, Some(class))));
+    assert!(NextUpgrade(4).find(&world, owner).is_none());
     world.remove_upgrade(first);
-    assert_eq!(NextUpgrade(0).read(&world, owner), Some((3, second, Some(class))));
+    assert_eq!(NextUpgrade(0).find(&world, owner), Some((3, second, Some(class))));
     world.clear_unit_classes();
-    assert!(NextUpgrade(0).read(&world, owner).is_none());
+    assert!(NextUpgrade(0).find(&world, owner).is_none());
 }

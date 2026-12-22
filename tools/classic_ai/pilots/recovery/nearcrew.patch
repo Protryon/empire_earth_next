@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -916,7 +916,7 @@
+                         if tx then
+                             local clear = {}
+                             for k, worker in ipairs(crew) do
+-                                if loc.action[k] == "build" and d2(loc.x[k], loc.y[k], b.x, b.y) <= 2 then
++                                if loc.action[k] == "build" and d2(loc.x[k], loc.y[k], b.x, b.y) <= 1 then
+                                     clear[#clear + 1] = worker
+                                 end
+                             end

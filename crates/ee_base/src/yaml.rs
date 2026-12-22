@@ -75,11 +75,23 @@ pub fn from_slice<'de, T: Deserialize<'de>>(bytes: &'de [u8]) -> Result<T, Error
     }
 }
 
+/// A value that YAML cannot write: why.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WriteError(String);
+
+impl fmt::Display for WriteError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for WriteError {}
+
 /// `value` as a YAML 1.2 document.
-pub fn to_string<T: Serialize>(value: &T) -> Result<String, String> {
+pub fn to_string<T: Serialize>(value: &T) -> Result<String, WriteError> {
     let mut o = serde_saphyr::SerializerOptions::default();
     o.yaml_12 = true;
-    serde_saphyr::to_string_with_options(value, o).map_err(|e| e.to_string())
+    serde_saphyr::to_string_with_options(value, o).map_err(|e| WriteError(e.to_string()))
 }
 
 /// The byte range a spanned value's text has in the document it was read from (None: not known, e.g. for a value

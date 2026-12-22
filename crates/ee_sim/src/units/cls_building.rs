@@ -1,44 +1,28 @@
-//! The buildings' and the gate's helpers of `EEUnitClass` (R5b.4, the thirty-third round; EEUnitClassBuildings.cpp
-//! until this round): the facings (`EEGetFacingQuarter`, a navy yard's and a dock's side), the gate's pieces' turn
-//! and tiles, the level test of a gate line, and the gate's opening tests (`AreEnemiesNear`, `IsPasserNear`).
-//!
-//! The world is the [`BuildingHost`]: the map's tiles, terrains and mesh, the continent manager, the units near a
-//! point (`EEGetUnitsNear`) and a unit's records, read in place ([`EeUnitsUuUnit`]).
-//!
-//! Determinism (RUST_PLAN 2.1): the C++'s statements and float operations in order, `long` as `i32`, the tile walks'
-//! `unsigned long` coordinates wrapping as the C++'s did.
+//! Building facing and gate terrain checks borrow the map and continent records
+//! for the whole decision. Gate opening also needs nearby unit queries.
 
 #![allow(clippy::unnecessary_cast, clippy::excessive_precision)] // the C++'s float constants as written
 
+use super::rec::MapSource;
 use crate::units::uu::EeUnitsUuUnit;
 use crate::units::uu_tiles::Tile;
+use crate::{world::Map, World};
 use ee_base::math::types::GeVector;
 use ee_base::math::um::um_arctan2;
 
 /// The world the helpers ask (the game's: cls_host.rs).
 pub trait BuildingHost {
     /// a unit's records and pointer members (the unit utilities' read)
-    fn unit(&mut self, obj: u64) -> EeUnitsUuUnit;
-    /// `gWorld.mMap->GetTile(x, y)` (its unsigned bounds test; 0: off the map), its `mTerrainType`,
-    /// `GetNumRaisedCorners(x, y)`, `mTerrainMesh.GetZ(x, y)`, `mTerrainMesh.GetIsSpaceMap()`, `mSize`
-    fn map_tile(&mut self, x: i32, y: i32) -> u64;
-    fn tile_terrain(&mut self, tile: u64) -> i32;
-    fn raised_corners(&mut self, x: i32, y: i32) -> i32;
-    fn mesh_z(&mut self, x: i32, y: i32) -> f32;
-    fn is_space_map(&mut self) -> bool;
-    fn map_size(&mut self) -> i32;
-    /// `gContinentManager.GetContinentAt(x, y)` (0: none), the continent's `GetHullCenter()`
-    fn continent_at(&mut self, x: i32, y: i32) -> u64;
-    fn hull_center(&mut self, continent: u64) -> Tile;
+    fn unit(&mut self, obj: u64, sim_world: &crate::World) -> EeUnitsUuUnit;
     /// `unit->GetPosition(out)` (virtual); `EEGetUnitsNear(point, radius, out)`
     fn position(&mut self, unit: u64) -> [f32; 3];
     fn units_near(&mut self, point: [f32; 3], radius: f32) -> Vec<u64>;
     /// The player's enemy flag and a complex unit's
     /// `mNextPart` (`next`) or `mPreviousPart`
-    fn enemy(&mut self, player: u64, other_id: i32) -> bool;
-    fn part(&mut self, complex: u64, next: bool) -> u64;
+    fn enemy(&mut self, player: u64, other_id: i32, sim_world: &crate::World) -> bool;
+    fn gate_pieces(&mut self, unit: u64) -> [u64; 3];
     /// The occupant and its membership in the gate set.
-    fn gate_unit(&mut self, unit: u64) -> (EeUnitsUuUnit, bool);
+    fn gate_unit(&mut self, unit: u64, sim_world: &crate::World) -> (EeUnitsUuUnit, bool);
 }
 
 /// the quarter of each side (0x4c8ef8) and the steps along the four sides (0x4c8f08)
@@ -54,24 +38,23 @@ const GATE_SEARCH_RADIUS: f32 = 2.5;
 pub(super) const GATE_SET: i32 = 0x62;
 const MOVEMENT_LAND: u8 = 2;
 
+/// A published editor map may be behind the active test map. In that case
+/// no active tile belongs to the published map.
+fn active_grid(world: &World) -> Option<&Map> {
+    let published = MapSource::Published.select(world).map_or(0, Map::as_handle);
+    MapSource::Active(published).select(world)
+}
+
 /// `CountTerrainRun`: how many tiles of `terrain` follow (x, y) in steps of (dx, dy), up to `length` (the tiles'
 /// coordinates are `unsigned long`s); whether all did.
-pub fn terrain_run<H: BuildingHost + ?Sized>(
-    h: &mut H,
-    x: u32,
-    y: u32,
-    dx: i32,
-    dy: i32,
-    length: i32,
-    terrain: i32,
-) -> (bool, i32) {
+fn terrain_run(grid: Option<&Map>, x: u32, y: u32, dx: i32, dy: i32, length: i32, terrain: i32) -> (bool, i32) {
     let (mut tx, mut ty) = (x, y);
     let mut i = 0;
     while i < length {
         tx = tx.wrapping_add(dx as u32);
         ty = ty.wrapping_add(dy as u32);
-        let tile = h.map_tile(tx as i32, ty as i32);
-        if tile == 0 || h.tile_terrain(tile) != terrain {
+        let tile = grid.and_then(|m| m.tile(i64::from(tx as i32), i64::from(ty as i32)));
+        if tile.map(|t| t.terrain_type()) != Some(terrain) {
             break;
         }
         i += 1;
@@ -80,10 +63,11 @@ pub fn terrain_run<H: BuildingHost + ?Sized>(
 }
 
 /// `EEGetDockFacing`: the quarter facing the most space within 6 tiles (half weight to the neighbouring sides).
-pub fn dock_facing<H: BuildingHost + ?Sized>(h: &mut H, x: u32, y: u32) -> i32 {
+pub fn dock_facing(world: &World, x: u32, y: u32) -> i32 {
+    let grid = active_grid(world);
     let mut counts = [0i32; 4];
     for (i, step) in SIDE_STEPS.iter().enumerate() {
-        counts[i] = terrain_run(h, x, y, step[0], step[1], 6, TERRAIN_SPACE).1;
+        counts[i] = terrain_run(grid, x, y, step[0], step[1], 6, TERRAIN_SPACE).1;
     }
     let mut result = 0;
     let mut best = -1;
@@ -99,8 +83,9 @@ pub fn dock_facing<H: BuildingHost + ?Sized>(h: &mut H, x: u32, y: u32) -> i32 {
 
 /// `GetNavyYardFacing`: its map quarter when 5 deep water tiles follow that way, else the next side that has them,
 /// else the side with the longest run.
-pub fn navy_yard_facing<H: BuildingHost + ?Sized>(h: &mut H, x: u32, y: u32) -> i32 {
-    let mut result = facing_quarter(h, x as i32, y as i32);
+pub fn navy_yard_facing(world: &World, x: u32, y: u32) -> i32 {
+    let grid = active_grid(world);
+    let mut result = facing_quarter(world, x as i32, y as i32);
     let mut best = 0;
     let mut side = 0usize;
     while side < 4 {
@@ -114,7 +99,7 @@ pub fn navy_yard_facing<H: BuildingHost + ?Sized>(h: &mut H, x: u32, y: u32) -> 
         // (a quarter not in the table leaves the side at 4: the original read past its steps; the quarter is always
         // one of the four)
         let step = SIDE_STEPS[side & 3];
-        let (all, count) = terrain_run(h, x, y, step[0], step[1], 5, TERRAIN_DEEP_WATER);
+        let (all, count) = terrain_run(grid, x, y, step[0], step[1], 5, TERRAIN_DEEP_WATER);
         if all {
             break;
         }
@@ -136,15 +121,33 @@ pub fn navy_yard_facing<H: BuildingHost + ?Sized>(h: &mut H, x: u32, y: u32) -> 
 
 /// `EEGetFacingQuarter`: the map quarter (0..3) a tile faces from the middle of its continent (space maps) or of
 /// the map.
-pub fn facing_quarter<H: BuildingHost + ?Sized>(h: &mut H, x: i32, y: i32) -> i32 {
+pub fn facing_quarter(world: &World, x: i32, y: i32) -> i32 {
+    let size = world.map().map_or(0, |m| m.rts.mSize);
+    let center = if MapSource::Order.select(world).is_some_and(|m| m.terrain.is_space_map()) {
+        continent_center(world, x, y)
+    } else {
+        None
+    };
+    quarter(x, y, size, center)
+}
+
+fn continent_center(world: &World, x: i32, y: i32) -> Option<Tile> {
+    let manager = super::rec::order_terrain(world)?;
+    let id = manager.continent_id_at_in(world, crate::astar::continent_grid::TilePoint { x, y });
+    let continent = manager.continent_of_id(id);
+    if continent == 0 {
+        return None;
+    }
+    let c = crate::astar::objects::inspect_area_in(world, continent, |ar, _| ar.hull_center).unwrap_or_default();
+    Some([c.x as i32, c.y as i32])
+}
+
+fn quarter(x: i32, y: i32, size: i32, center: Option<Tile>) -> i32 {
     let mut result = 2;
     let (fx, fy) = (x as f32, y as f32);
-    let continent = if h.is_space_map() { h.continent_at(x, y) } else { 0 };
-    let (center_x, center_y, middle_x, middle_y) = if continent != 0 {
-        let c = h.hull_center(continent);
+    let (center_x, center_y, middle_x, middle_y) = if let Some(c) = center {
         (c[0], c[1], c[0] as f32, c[1] as f32)
     } else {
-        let size = h.map_size();
         let middle = size as f32 * 0.5;
         (size / 2, size / 2, middle, middle)
     };
@@ -195,17 +198,8 @@ pub fn wall_gate_tiles(t: Tile, direction: i32) -> Vec<Tile> {
     (-2..=2).map(|i| [x + step[0] * i, y + step[1] * i]).collect()
 }
 
-/// `EEMap::GetMinimumCornerZ` / `GetMaximumCornerZ` (the nested windows.h macros; -1 off the map).
-fn corner_z<H: BuildingHost + ?Sized>(h: &mut H, x: i32, y: i32, highest: bool) -> f32 {
-    if h.map_tile(x, y) == 0 {
-        return -1.0;
-    }
-    let z = [
-        h.mesh_z(x, y),
-        h.mesh_z(x.wrapping_add(1), y),
-        h.mesh_z(x, y.wrapping_add(1)),
-        h.mesh_z(x.wrapping_add(1), y.wrapping_add(1)),
-    ];
+/// Keep the nested comparison order, including ties and unordered heights.
+fn corner_z(z: [f32; 4], highest: bool) -> f32 {
     let pick = |a: f32, b: f32| {
         if highest {
             if a > b {
@@ -223,30 +217,37 @@ fn corner_z<H: BuildingHost + ?Sized>(h: &mut H, x: i32, y: i32, highest: bool) 
 }
 
 /// `EEAreTilesLevel`: every tile on the map, flat or a ramp (0 or 2 raised corners), and the heights within 0.6.
-pub fn tiles_level<H: BuildingHost + ?Sized>(h: &mut H, tiles: &[Tile]) -> bool {
+pub fn tiles_level(world: &World, tiles: &[Tile]) -> bool {
     let mut lowest = 100.0f32;
     let mut highest = -100.0f32;
-    let mut ok = true;
-    for t in tiles {
-        if !ok {
-            break;
+    let grid = active_grid(world);
+    let mesh = MapSource::Order.select(world);
+    for &[x, y] in tiles {
+        let raised = mesh.map_or(0, |m| m.raised_corners(x as u32, y as u32));
+        if grid.and_then(|m| m.tile(x.into(), y.into())).is_none() {
+            return false;
         }
-        let raised = h.raised_corners(t[0], t[1]);
-        if h.map_tile(t[0], t[1]) != 0 {
-            let z = corner_z(h, t[0], t[1], false);
-            if lowest >= z {
-                lowest = z;
-            }
-            let z = corner_z(h, t[0], t[1], true);
-            if highest <= z {
-                highest = z;
-            }
-            ok = raised == 0 || raised == 2;
-        } else {
-            ok = false;
+        let terrain = &mesh.expect("terrain map").terrain;
+        let (x, y) = (x as u32, y as u32);
+        let corners = [
+            terrain.z(x, y),
+            terrain.z(x.wrapping_add(1), y),
+            terrain.z(x, y.wrapping_add(1)),
+            terrain.z(x.wrapping_add(1), y.wrapping_add(1)),
+        ];
+        let z = corner_z(corners, false);
+        if lowest >= z {
+            lowest = z;
+        }
+        let z = corner_z(corners, true);
+        if highest <= z {
+            highest = z;
+        }
+        if !matches!(raised, 0 | 2) {
+            return false;
         }
     }
-    ok && highest - lowest <= 0.6
+    highest - lowest <= 0.6
 }
 
 /// `DistanceSquaredTo` between two complex units' locations (the y difference first).
@@ -263,9 +264,15 @@ fn opening_range(inner_sphere: f32) -> f32 {
 }
 
 /// The gate piece and its next two: whether `other` is within `range` of any of them.
-fn near_gate<H: BuildingHost + ?Sized>(h: &mut H, pieces: &[u64; 3], other: &EeUnitsUuUnit, range: f32) -> bool {
+fn near_gate<H: BuildingHost + ?Sized>(
+    h: &mut H,
+    pieces: &[u64; 3],
+    other: &EeUnitsUuUnit,
+    range: f32,
+    sim_world: &crate::World,
+) -> bool {
     for &piece in pieces {
-        let p = h.unit(piece);
+        let p = h.unit(piece, sim_world);
         if distance_squared(&p, other) <= range {
             return true;
         }
@@ -276,43 +283,42 @@ fn near_gate<H: BuildingHost + ?Sized>(h: &mut H, pieces: &[u64; 3], other: &EeU
 /// The gate piece, its next piece and the one after, and the units near it (from the last).
 fn gate_search<H: BuildingHost + ?Sized>(h: &mut H, unit: u64) -> ([u64; 3], Vec<u64>) {
     let position = h.position(unit);
-    let next = h.part(unit, true);
-    let last = h.part(next, true);
+    let pieces = h.gate_pieces(unit);
     let units = h.units_near(position, GATE_SEARCH_RADIUS);
-    ([unit, next, last], units)
+    (pieces, units)
 }
 
 /// `AreEnemiesNear`: a living enemy unit of the gate set within reach of the gate or its next two pieces.
-pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let me = h.unit(unit);
+pub fn enemies_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> bool {
+    let me = h.unit(unit, sim_world);
     let (pieces, units) = gate_search(h, unit);
     let mut found = false;
     for &other in units.iter().rev() {
         if found {
             break;
         }
-        let (u, member) = h.gate_unit(other);
+        let (u, member) = h.gate_unit(other, sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
-        if !member || u.unit.mHitPoints <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id) {
+        if !member || u.unit.mHitPoints <= 0 || me.player == u.player || !h.enemy(u.player, me.player_id, sim_world) {
             continue;
         }
-        found = near_gate(h, &pieces, &u, opening_range(class.mInnerCollisionSphere));
+        found = near_gate(h, &pieces, &u, opening_range(class.mInnerCollisionSphere), sim_world);
     }
     found
 }
 
 /// `IsPasserNear`: a unit that may pass within reach of the gate or its next two pieces: a mobile land unit the
 /// owner is not hostile to, or an enemy of the gate set.
-pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64) -> bool {
-    let me = h.unit(unit);
+pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64, sim_world: &crate::World) -> bool {
+    let me = h.unit(unit, sim_world);
     let (pieces, units) = gate_search(h, unit);
     let mut found = false;
     for &other in units.iter().rev() {
         if found {
             break;
         }
-        let (u, member) = h.gate_unit(other);
-        let friend = u.player == me.player || !h.enemy(me.player, u.player_id);
+        let (u, member) = h.gate_unit(other, sim_world);
+        let friend = u.player == me.player || !h.enemy(me.player, u.player_id, sim_world);
         let Some(class) = u.class_fields.as_ref() else { continue };
         if u.unit.mHitPoints > 0 {
             let passes = if friend {
@@ -326,8 +332,8 @@ pub fn passer_near<H: BuildingHost + ?Sized>(h: &mut H, unit: u64) -> bool {
             };
             if passes {
                 // the complex unit's location (`GetComplexUnit()`: the unit itself for a complex one)
-                let c = if u.complex != 0 && u.complex != other { h.unit(u.complex) } else { u };
-                if near_gate(h, &pieces, &c, opening_range(class.mInnerCollisionSphere)) {
+                let c = if u.complex != 0 && u.complex != other { h.unit(u.complex, sim_world) } else { u };
+                if near_gate(h, &pieces, &c, opening_range(class.mInnerCollisionSphere), sim_world) {
                     found = true;
                     continue;
                 }

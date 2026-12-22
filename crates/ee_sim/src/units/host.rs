@@ -1,18 +1,12 @@
-//! The world calls a Rust decision makes (RUST_PLAN R5b.4 leaf 5, stage one): the host is the C++ game
-//! (`src/Empire Earth/Units/EEUnitHost.cpp`, `include/ee/EEUnitStore.h`). A decision reads units' plain state from
-//! the store (`store`) and acts through these calls; it gets the objects it acts on as opaque references and never
-//! dereferences them.
-//!
-//! - A group (`EEGroup*`: the sender's selected group, an active group a body builds) is a `HostRef`; its units are
-//!   read as ids (`Host::group_ids`: the group's vector in its order, the game's order).
-//! - A goal is created by the host from a `EeGoalSpec` (the constructor and its arguments, units by id) and comes
-//!   back as a `GoalHandle` that owns it until a host call consumes it or `Host::goal_release` deletes it.
-//!
-//! No Rust reference lives across a host call: the calls take and return plain values.
+//! Unit orders operate on separate player, group, patrol, calamity and load references.
+//! Each reference is resolved by the host for one operation. Calls can run callbacks,
+//! so the decision layer keeps no arena borrow across them. Live goals carry an arena
+//! generation while dry runs use a local vector of simulated goals.
 
-use std::ffi::c_void;
-use std::ptr::NonNull;
-
+use crate::ids::GoalId;
+use crate::units::commands::{CastCheck, CastRequest, Eligibility};
+use crate::units::group::RallySource;
+use crate::units::hack;
 #[cfg(test)]
 use crate::units::players::PlayerRecord;
 use crate::units::store::EeUnitRecord;
@@ -30,7 +24,7 @@ pub enum EeGoalSpec {
     Gather { resource: u32, dropoff: u32, b1c: bool },
     Heal { target: u32, b1c: bool },
     Patrol { b1c: bool },
-    PatrolRoute { route: HostRef, target: u32, b1c: bool },
+    PatrolRoute { route: PatrolRef, target: u32, b1c: bool },
     Location { point: [f32; 3], forced: bool, rotating: bool, facing: f32, group_movement: bool },
     Unload { first: u32, tile: [f32; 2], b1c: bool },
     Move { point: [f32; 2], b1c: bool },
@@ -38,21 +32,322 @@ pub enum EeGoalSpec {
     Build { target: u32, b1c: bool },
 }
 
-/// An object the host owns (a group), as Rust holds it: an address handed back to the host, never read.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct HostRef(pub *mut c_void);
+/// A host reference preserves the entire packed key, including on 32-bit hosts.
+/// Zero means absent. A sweep can use local keys without fabricating addresses.
+macro_rules! order_refs {
+    ($($name:ident),*) => {$(
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct $name(pub(super) u64);
 
-/// A goal the host created; it owns the goal until a host call consumes it or `Host::goal_release` deletes it.
+        impl $name {
+            pub const fn from_raw(raw: u64) -> Self { Self(raw) }
+            pub const fn raw(self) -> u64 { self.0 }
+            pub const fn is_missing(self) -> bool { self.0 == 0 }
+        }
+
+        #[cfg(test)]
+        impl From<usize> for $name {
+            fn from(value: usize) -> Self { Self(value as u64) }
+        }
+    )*};
+}
+order_refs!(PlayerRef, PatrolRef, CalamityRef);
+
+/// A carrier's load goal, which its queue keeps: a live key, or a dry run's place in its own goal list.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LoadGoalRef(Option<GoalKey>);
+
+impl LoadGoalRef {
+    pub const MISSING: Self = Self(None);
+
+    #[cfg(not(test))]
+    fn live(goal: Option<GoalId>) -> Self {
+        Self(goal.map(GoalKey::Live))
+    }
+    #[cfg(not(test))]
+    fn id(self) -> Option<GoalId> {
+        self.0.map(|goal| goal.live())
+    }
+    pub(super) fn simulated(index: usize) -> Self {
+        Self(Some(GoalKey::Simulated(index)))
+    }
+    pub(super) fn index(self) -> usize {
+        self.0.expect("a load goal").simulated()
+    }
+    pub const fn is_missing(self) -> bool {
+        self.0.is_none()
+    }
+}
+
+/// Dry runs address a local vector while live orders retain the entire generation.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroupRef {
+    #[default]
+    Missing,
+    Live(crate::ids::GroupId),
+    Simulated(usize),
+}
+
+impl GroupRef {
+    pub fn is_missing(self) -> bool {
+        matches!(self, Self::Missing)
+    }
+    #[cfg(not(test))]
+    pub(super) fn id(self) -> crate::ids::GroupId {
+        let Self::Live(id) = self else { panic!("live group required") };
+        id
+    }
+    pub(super) fn simulated(self) -> usize {
+        match self {
+            Self::Simulated(index) => index,
+            Self::Missing => 0,
+            Self::Live(_) => panic!("simulated group required"),
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<usize> for GroupRef {
+    fn from(index: usize) -> Self {
+        if index == 0 {
+            Self::Missing
+        } else {
+            Self::Simulated(index)
+        }
+    }
+}
+
+/// Inserting after a path point uses its own route. Other units extend
+/// the current patrol goal, if any.
+pub enum PatrolTarget {
+    Insert(PatrolInsert),
+    Goal(PatrolRef),
+}
+
+pub struct PatrolInsert {
+    pub unit: u32,
+    pub object: u64,
+    pub route: u64,
+    pub sender: u32,
+}
+
+/// The two destination failures displayed by boarding and unloading commands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderWarning {
+    Garrison,
+    Unload,
+}
+
+impl OrderWarning {
+    pub(super) const fn message(self) -> i32 {
+        match self {
+            Self::Garrison => 0x7c3a,
+            Self::Unload => 0x7c3b,
+        }
+    }
+}
+
+/// A part may resolve to a different live carrier. Only the admission
+/// check uses these traits. Taking a goal can change the movement class.
+pub struct LoadCarrier {
+    pub id: u32,
+    pub goal: LoadGoalRef,
+    pub traits: u8,
+}
+
+/// A pending goal is consumed once by an order, a queue or explicit release.
+/// Live and simulated goals cannot be resolved through each other's stores.
 #[derive(Debug, PartialEq, Eq)]
-pub struct GoalHandle(NonNull<c_void>);
+pub struct GoalHandle(GoalKey);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum GoalKey {
+    Live(GoalId),
+    Simulated(usize),
+}
+
+impl GoalKey {
+    #[cfg(not(test))]
+    fn live(self) -> GoalId {
+        let Self::Live(id) = self else { panic!("simulated goal in live order") };
+        id
+    }
+    fn simulated(self) -> usize {
+        let Self::Simulated(index) = self else { panic!("live goal in simulated order") };
+        index
+    }
+}
 
 impl GoalHandle {
-    pub fn as_ptr(&self) -> *mut c_void {
-        self.0.as_ptr()
+    fn live(goal: Option<GoalId>) -> Option<Self> {
+        goal.map(|id| Self(GoalKey::Live(id)))
     }
-    /// The handle of a goal the host just created (null: none)
-    pub fn from_ptr(goal: *mut c_void) -> Option<Self> {
-        NonNull::new(goal).map(GoalHandle)
+
+    #[cfg(not(test))]
+    pub(super) fn id(&self) -> GoalId {
+        self.0.live()
+    }
+
+    pub(super) fn simulated(index: usize) -> Self {
+        Self(GoalKey::Simulated(index))
+    }
+
+    pub(super) fn index(&self) -> usize {
+        self.0.simulated()
+    }
+}
+
+/// Patrol setup, build-queue cleanup and unload checks can run between
+/// constructing the goal and installing it. Other goals are created in
+/// the same edit that publishes the group order.
+pub enum GroupGoal {
+    Create(EeGoalSpec),
+    Prepared(Option<GoalHandle>),
+    /// Select the attacker only after the old goal has been destroyed.
+    Attack {
+        selection: GroupRef,
+        target: u32,
+        convert: bool,
+    },
+}
+
+/// A newly allocated boarding group has no old order to retire. Movement
+/// clears each member's queued builds before retiring the old order.
+#[derive(Clone, Copy)]
+pub enum GroupStart {
+    Replace,
+    ResetPaths,
+    Publish(PlayerRef),
+}
+
+impl GroupGoal {
+    pub(super) fn record(self, host: &mut impl Host, sim_world: &mut crate::World) -> Option<GoalHandle> {
+        match self {
+            Self::Create(spec) => host.goal_new(&spec, sim_world),
+            Self::Prepared(goal) => goal,
+            Self::Attack { selection, target, convert } => {
+                let mut ids = Vec::new();
+                host.group_ids(selection, &mut ids, sim_world);
+                let attacker = ids.first().copied().unwrap_or(EE_UNIT_ID_NONE);
+                host.goal_new(&EeGoalSpec::AttackUnit { attacker, target, convert, b1c: true }, sim_world)
+            }
+        }
+    }
+}
+
+/// A whole selection always produces a group. Formation slots normally
+/// publish only when populated. Attack orders first write the queue flag.
+#[derive(Clone, Copy)]
+pub enum Formation {
+    Whole,
+    Pending,
+    Slot { slot: i32, by_speed: bool },
+    Attack { slot: i32, queued: bool },
+    Resource { target: u32, queued: bool },
+}
+
+impl Formation {
+    pub(super) fn slot(self) -> i32 {
+        match self {
+            Self::Whole | Self::Pending | Self::Resource { .. } => 0,
+            Self::Slot { slot, .. } | Self::Attack { slot, .. } => slot,
+        }
+    }
+
+    pub(super) fn by_speed(self) -> bool {
+        matches!(self, Self::Slot { by_speed: true, .. } | Self::Attack { .. })
+    }
+
+    pub(super) fn transfer(self, empty: bool) -> GroupTransfer {
+        match self {
+            Self::Whole => GroupTransfer::Keep,
+            Self::Slot { .. } | Self::Attack { .. } if empty => GroupTransfer::Release,
+            _ => GroupTransfer::Pending,
+        }
+    }
+}
+
+/// The initial reference remains with the command, moves to the player,
+/// or is dropped for an empty formation slot.
+pub(super) enum GroupTransfer {
+    Keep,
+    Pending,
+    Release,
+}
+
+/// Resolve a group slot together with its eligibility. A dry order has its
+/// own membership and passes the resolved unit on to the live records.
+#[derive(Clone, Copy)]
+pub enum OrderMember {
+    Unit(u32),
+    Slot(GroupRef, usize),
+}
+impl OrderMember {
+    pub(super) fn resolve(self, member: impl FnOnce(GroupRef, usize) -> Option<u32>) -> Option<u32> {
+        match self {
+            Self::Unit(id) => Some(id),
+            Self::Slot(group, index) => member(group, index),
+        }
+    }
+}
+
+/// A live order checks the current first worker and production limits.
+/// The dry command log supplies its own worker and must not sample costs.
+#[derive(Clone, Copy)]
+pub enum BuildingRequest {
+    Group(GroupRef),
+    Preview(u32),
+}
+impl BuildingRequest {
+    pub(super) fn first(self, group_first: impl FnOnce(GroupRef) -> Option<u32>) -> Option<u32> {
+        match self {
+            Self::Group(group) => group_first(group),
+            Self::Preview(worker) => Some(worker),
+        }
+    }
+    pub(super) fn blocked(class: i32, capitols: i32) -> bool {
+        class == super::commands::EE_UNIT_TYPE_CAPITOL && capitols != 0
+    }
+}
+
+/// Membership is frozen before a command or its random draw may reenter.
+pub enum GroupRead<'a> {
+    Ids,
+    Pick,
+    Build(super::commands::BuildJob<'a>),
+    Airport {
+        player: PlayerRef,
+        target: Option<super::rally::AirportTarget>,
+        result: &'a mut Option<(EeUnitRecord, bool)>,
+    },
+}
+
+impl GroupRead<'_> {
+    pub(super) fn needs_draw(&self, ids: &[u32]) -> bool {
+        match self {
+            Self::Ids | Self::Airport { .. } => false,
+            Self::Pick => !ids.is_empty(),
+            Self::Build(job) => job.index < ids.len() && job.random_farm(),
+        }
+    }
+
+    pub(super) fn finish<H: Host>(
+        self,
+        host: &mut H,
+        ids: &[u32],
+        choose: impl FnOnce(&mut H, usize, &mut crate::World) -> Option<usize>,
+        sim_world: &mut crate::World,
+    ) -> Option<u32> {
+        match self {
+            Self::Ids | Self::Airport { .. } => None,
+            Self::Pick if ids.is_empty() => None,
+            Self::Pick => ids.get(choose(host, ids.len(), sim_world)?).copied(),
+            Self::Build(job) => {
+                let worker = *ids.get(job.index)?;
+                job.issue(host, worker, choose, sim_world)?;
+                Some(worker)
+            }
+        }
     }
 }
 
@@ -61,284 +356,406 @@ impl GoalHandle {
 pub trait Host {
     /// A unit's record in the store (a copy: no store lock is held across a host call), None when the unit is in no
     /// player's list.
-    fn unit(&mut self, id: u32) -> Option<EeUnitRecord>;
-    /// The group's units as ids, in the group's order.
-    fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>);
+    fn unit(&mut self, id: u32, sim_world: &crate::World) -> Option<EeUnitRecord> {
+        self.command_unit(id, None, sim_world).record
+    }
+    /// Resolve the listed record, fallback type and optional diplomacy check before any callbacks.
+    fn command_unit(
+        &mut self,
+        id: u32,
+        viewer: Option<u64>,
+        sim_world: &crate::World,
+    ) -> crate::units::group::CommandUnit;
+    fn read_group(
+        &mut self,
+        group: GroupRef,
+        out: &mut Vec<u32>,
+        request: GroupRead<'_>,
+        sim_world: &mut crate::World,
+    ) -> Option<u32>;
+    fn group_ids(&mut self, group: GroupRef, out: &mut Vec<u32>, sim_world: &mut crate::World) {
+        self.read_group(group, out, GroupRead::Ids, sim_world);
+    }
+    /// Snapshot selection and decide whether a listed target can be attacked.
+    fn airport_selection(
+        &mut self,
+        selection: GroupRef,
+        player: PlayerRef,
+        target: Option<super::rally::AirportTarget>,
+        ids: &mut Vec<u32>,
+        sim_world: &mut crate::World,
+    ) -> Option<(EeUnitRecord, bool)>;
+    /// Resolve the selected part and then its complex building in the player's list.
+    fn rally_source(&mut self, id: u32, target: Option<u32>, sim_world: &crate::World) -> Option<RallySource> {
+        let part = self.unit(id, sim_world).filter(|u| u.owner == id >> 24)?;
+        let complex = self.unit_complex_id(part.id, sim_world);
+        let building = self.unit(complex, sim_world)?;
+        let target = match target {
+            Some(id) => Some(self.command_unit(id, Some(building.player), sim_world).target(id)?),
+            None => None,
+        };
+        Some(RallySource { building, target })
+    }
+    /// Capture the post-spread order before the unload constructor may change the group.
+    fn unload_goal(
+        &mut self,
+        group: GroupRef,
+        tile: [f32; 2],
+        ids: &mut Vec<u32>,
+        sim_world: &mut crate::World,
+    ) -> Option<GoalHandle> {
+        self.group_ids(group, ids, sim_world);
+        let first = *ids.first()?;
+        self.goal_new(&EeGoalSpec::Unload { first, tile, b1c: false }, sim_world)
+    }
     /// A new goal, or None when the host builds no goal of that constructor (or a unit it names is gone).
-    fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle>;
-    /// The kind of a goal (`EEUnitGoal::mKind`).
-    fn goal_kind(&mut self, goal: &GoalHandle) -> u8;
+    fn goal_new(&mut self, spec: &EeGoalSpec, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// Deletes a goal no call consumed.
-    fn goal_release(&mut self, goal: GoalHandle);
+    fn goal_release(&mut self, goal: GoalHandle, sim_world: &mut crate::World);
     /// `new EEActiveGroup(player)`
-    fn active_group_new(&mut self, player: HostRef) -> HostRef;
-    /// `EEActiveGroup::Fill(selection, sort, slot)` (its test is `group::fill_members`)
-    fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32);
+    fn active_group_new(&mut self, player: PlayerRef, sim_world: &mut crate::World) -> GroupRef;
+    /// Allocate, fill and transfer the initial group reference according to the order.
+    fn form_group(
+        &mut self,
+        player: PlayerRef,
+        selection: GroupRef,
+        formation: Formation,
+        sim_world: &mut crate::World,
+    ) -> Option<GroupRef>;
     /// `group->Dereference()`: a group nothing took
-    fn group_release(&mut self, group: HostRef);
+    fn group_release(&mut self, group: GroupRef, sim_world: &mut crate::World);
     /// `player->mPendingGroups.push_back(group)` (the player takes the body's reference)
-    fn pending_push(&mut self, player: HostRef, group: HostRef);
+    fn pending_push(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World);
     /// `EEActiveGroup::KeepMobileUnits`
-    fn group_keep_mobile(&mut self, group: HostRef);
-    /// `EEActiveGroup::ClearGoal`
-    fn group_clear_goal(&mut self, group: HostRef);
-    /// `EEActiveGroup::SetGoal(goal, queued)`: the group takes the goal
-    fn group_set_goal(&mut self, group: HostRef, goal: GoalHandle, queued: bool);
-    /// `group->mAction = action`
-    fn group_set_action(&mut self, group: HostRef, action: i32);
-    /// `EEActiveGroup::Plan`
-    fn group_plan(&mut self, group: HostRef);
-    /// `gPhysics->GetRandom(low, high)` (the simulation's draw)
-    fn random(&mut self, low: i32, high: i32) -> i32;
-    /// `player->PlayAcknowledgement(group->GetUnit(index))`
-    fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32);
+    fn group_keep_mobile(&mut self, group: GroupRef, sim_world: &mut crate::World);
+    /// Set the action even when allocation failed. Only a successful
+    /// goal assignment changes the group's queue and movement flags.
+    /// Publish to the pending list when requested, then plan the first
+    /// member before returning control to the caller.
+    fn group_order(
+        &mut self,
+        group: GroupRef,
+        goal: GroupGoal,
+        queued: bool,
+        action: i32,
+        start: GroupStart,
+        sim_world: &mut crate::World,
+    );
+    /// Draw exactly once for a nonempty group, using the original member order.
+    fn acknowledge_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World);
     /// `gWorld.GetMap()->GetHeight(point)` for a point at (x, y)
-    fn map_height(&mut self, x: f32, y: f32) -> f32;
+    fn map_height(&mut self, x: f32, y: f32, sim_world: &crate::World) -> Option<f32>;
     /// `EEActiveGroup::KeepGroundAttackers` (its test is `group::keeps_ground_attacker` over the store)
-    fn group_keep_ground_attackers(&mut self, group: HostRef);
+    fn group_keep_ground_attackers(&mut self, group: GroupRef, sim_world: &mut crate::World);
     /// `EESendGroupCommand(group, target (EE_UNIT_ID_NONE: NULL), player->mPlayerID, command, queue)`: the local
     /// command markers
-    fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32);
+    fn send_group_command(
+        &mut self,
+        group: GroupRef,
+        target: u32,
+        player: PlayerRef,
+        command: i32,
+        queue: i32,
+        sim_world: &mut crate::World,
+    );
     /// `player->PlayAcknowledgement(unit)`
-    fn acknowledge_unit(&mut self, player: HostRef, unit: u32);
-    /// `unit->FindNearestTown()`: None when there is none or it has no patrol group, else its patrol group's point
-    /// nearest to the unit's tile (`GetNearest`; EE_UNIT_ID_NONE: the route has no point)
-    fn town_patrol_point(&mut self, unit: u32) -> Option<u32>;
+    fn acknowledge_unit(&mut self, player: PlayerRef, unit: u32, sim_world: &mut crate::World);
+    /// The first selected unit and, for an implicit target, the closest
+    /// patrol point on its nearest town's route.
+    fn patrol_leader(
+        &mut self,
+        member: OrderMember,
+        nearest: bool,
+        sim_world: &crate::World,
+    ) -> Option<(u32, Option<u32>)>;
     /// `unit->mPatrolGroup->AddPoint(GE2DPoint(target's tile), player->mPlayerID)`
-    fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef);
+    fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: PlayerRef, sim_world: &mut crate::World);
     /// `unit->mPatrolGroup` (a route, for a goal spec's `object`)
-    fn unit_patrol_group(&mut self, unit: u32) -> HostRef;
+    fn unit_patrol_group(&mut self, unit: u32, sim_world: &crate::World) -> PatrolRef;
     /// The listed type or the saved object's class when the unit has left its list.
-    fn command_unit_type(&mut self, unit: u32) -> i64;
-    /// Compare the dry group's object and store predicates in one read.
-    fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32;
-    /// `group->mIsQueued = queued`
-    fn group_set_queued(&mut self, group: HostRef, queued: bool);
-    /// `EEActiveGroup::SpreadAroundResource(target)`
-    fn group_spread_around_resource(&mut self, group: HostRef, target: u32);
+    fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
+        self.command_unit(unit, None, sim_world).unit_type
+    }
     /// `EEActiveGroup::SpreadAroundTile(x, y)`
-    fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64);
+    fn group_spread_around_tile(&mut self, group: GroupRef, tile: [i64; 2], sim_world: &mut crate::World);
     /// `unit->mComplexUnit->AddBuildTarget(target)`, then its `mHasShiftQueuedBuild = true`
-    fn unit_add_build_target(&mut self, unit: u32, target: u32);
+    fn unit_add_build_target(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
     /// `unit->mComplexUnit`'s `OrderRepair(target)`, `StartAction(kActionIdle)`, `mUnitClass->ActionChanged(it)`
-    fn unit_order_repair(&mut self, unit: u32, target: u32);
+    fn unit_order_repair(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
     /// `group->AddMember(unit->mComplexUnit->mComplexUnit, true)`
-    fn group_add_member(&mut self, group: HostRef, unit: u32);
+    fn group_add_member(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World);
     /// `EEActiveGroup::KeepNonCitizens` (its test is `group::keeps_non_citizen` over the store)
-    fn group_keep_non_citizens(&mut self, group: HostRef);
+    fn group_keep_non_citizens(&mut self, group: GroupRef, sim_world: &mut crate::World);
     /// `new EEPPatrolGroup`, `AddPoint(GE2DPoint(x, y), player->mPlayerID)`, `player->AddPatrolGroup(it)`, the
     /// body's reference released
-    fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32);
-    /// `unit->mPatrolGroup->InsertPatrolPointAt(GE2DPoint(x, y), player->mPlayerID, unit)`
-    fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef);
-    /// the route of the unit's current goal when it is a patrol (`EEGoalCast<EEUGPatrol>(unit->GetGoal())`), else null
-    fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef;
+    fn patrol_new_lone(&mut self, player: PlayerRef, x: f32, y: f32, sim_world: &mut crate::World);
+    /// Resolve the selected unit, its type and the route before adding a point.
+    fn patrol_target(
+        &mut self,
+        member: OrderMember,
+        player: PlayerRef,
+        sim_world: &crate::World,
+    ) -> Option<PatrolTarget>;
+    fn patrol_insert_point_at(
+        &mut self,
+        at: PatrolInsert,
+        x: f32,
+        y: f32,
+        player: PlayerRef,
+        sim_world: &mut crate::World,
+    );
     /// `route->AddPoint(GE2DPoint(x, y), player->mPlayerID)`
-    fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef);
+    fn patrol_add_point(&mut self, route: PatrolRef, x: f32, y: f32, player: PlayerRef, sim_world: &mut crate::World);
     /// a new patrol goal's route: `goal->mPatrolGroup->AddPoint(GE2DPoint(x, y), player->mPlayerID)`, then
     /// `player->AddPatrolGroup(goal->mPatrolGroup)`
-    fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef);
+    fn goal_patrol_add_point(
+        &mut self,
+        goal: &GoalHandle,
+        x: f32,
+        y: f32,
+        player: PlayerRef,
+        sim_world: &mut crate::World,
+    );
     /// `EEActiveGroup::SpreadAroundUnit(target, x, y)`
-    fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64);
+    fn group_spread_around_unit(&mut self, group: GroupRef, target: u32, tile: [i64; 2], sim_world: &mut crate::World);
     /// `unit->GetComplexUnit()` as an id (EE_UNIT_ID_NONE: none), read on the object
-    fn unit_complex_id(&mut self, unit: u32) -> u32;
+    fn unit_complex_id(&mut self, unit: u32, sim_world: &crate::World) -> u32;
     /// EEMPathTo's point before its loop (the map's closest tile, a building the unit cannot pass): (x, y) in, the
     /// point the body uses and its height out
-    fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32);
-    /// `EEActiveGroup::ResetUnitsPaths`
-    fn group_reset_paths(&mut self, group: HostRef);
+    fn path_to_point(
+        &mut self,
+        member: OrderMember,
+        x: f32,
+        y: f32,
+        sim_world: &crate::World,
+    ) -> Option<(f32, f32, f32)>;
     /// `EEActiveGroup::KeepCitizens` (its test is `group::keeps_citizen` over the store)
-    fn group_keep_citizens(&mut self, group: HostRef);
+    fn group_keep_citizens(&mut self, group: GroupRef, sim_world: &mut crate::World);
     /// Plan the foundations in build order. The resulting list belongs to the calling order.
-    fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64>;
+    fn wall_plan(
+        &mut self,
+        player: PlayerRef,
+        technology: i32,
+        start: (f32, f32),
+        end: (f32, f32),
+        sim_world: &mut crate::World,
+    ) -> Vec<u64>;
     /// `EEBuildWall(group, pieces)`
-    fn wall_build(&mut self, group: HostRef, pieces: &[u64]);
+    fn wall_build(&mut self, group: GroupRef, pieces: &[u64], sim_world: &mut crate::World);
     /// `EEActiveGroup::SpreadForUnload(x, y)`
-    fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64);
+    fn group_spread_for_unload(&mut self, group: GroupRef, tile: [i64; 2], sim_world: &mut crate::World);
     /// the unit carries cargo it can unload: `(mUnitClass->IsTransport() || mUnitClass->mIsParatrooperBomber) &&
     /// mComplexUnit->GetNumCargoUnits() > 0`, read on the object
-    fn unit_can_unload(&mut self, unit: u32) -> bool;
+    fn unit_can_unload(&mut self, unit: u32, sim_world: &mut crate::World) -> bool;
     /// Select the first carrier with cargo, and assign it to the goal if present.
-    fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32>;
+    fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>, sim_world: &mut crate::World)
+        -> Option<u32>;
     /// `goal->CanUnloadAtDestination()` on an unload goal not yet given
-    fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool;
-    /// `player->mEvents.AddEvent(U2DPoint<long>(x, y), 2, player, 0x7c3b, false)`: "cannot unload there"
-    fn unload_warning(&mut self, player: HostRef, x: i64, y: i64);
-    /// `player->mTechnologies->Get(technology)->mData->mUnitClass` (None: the player has no such node)
-    fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32>;
-    /// `player->mNumCapitols`
-    fn player_num_capitols(&mut self, player: HostRef) -> i32;
-    /// `player->CanProduce(technology, 0x20, 1, true, 3, NULL)`
-    fn can_produce(&mut self, player: HostRef, technology: i32) -> bool;
+    fn goal_can_unload(&mut self, goal: &GoalHandle, sim_world: &mut crate::World) -> bool;
+    /// First worker, technology class and capitol count, subject to production approval for a live group.
+    fn building_technology(
+        &mut self,
+        player: PlayerRef,
+        technology: i32,
+        builder: BuildingRequest,
+        sim_world: &mut crate::World,
+    ) -> Option<(u32, i32, i32)>;
     /// `EECanPlaceOnTile(player, unit_type, x, y, false, 1)`
-    fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool;
+    fn can_place_on_tile(
+        &mut self,
+        player: PlayerRef,
+        unit_type: i32,
+        tile: [i64; 2],
+        sim_world: &crate::World,
+    ) -> bool;
     /// the farms `EEFindFreeFarm(unit, true, &ring)` finds from ring 1 on until it finds none, in order (unit: a
     /// complex unit's id; EE_UNIT_ID_NONE: none)
-    fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>);
-    /// `std::sort` of the farms (complex units' ids) around the tile (x, y): `EETileDistanceLess` (built first, then
+    fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>, sim_world: &mut crate::World);
+    /// Sort around the worker's tile, returning the same coordinates to the dry sweep.
+    /// Compare built first, then
     /// paid for, then the nearer; EEMBuildUnit) or, `greater`, `EEFarmDistanceGreater` (the reverse; EEMSmartFarmers)
-    fn sort_farms(&mut self, farms: &mut [u32], x: i64, y: i64, greater: bool);
+    fn sort_farms(&mut self, farms: &mut [u32], worker: u32, greater: bool, sim_world: &crate::World) -> (i64, i64);
     /// `unit->AddBuildTarget(target)` (a granary's farm: the shift flag is not touched)
-    fn unit_add_farm_target(&mut self, unit: u32, target: u32);
+    fn unit_add_farm_target(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
     /// `unit->OrderRepair(target)`
-    fn unit_order_build(&mut self, unit: u32, target: u32);
+    fn unit_order_build(&mut self, unit: u32, target: u32, sim_world: &mut crate::World);
     /// `unit->StartAction(action)`, then `unit->mUnitClass->ActionChanged(unit)`
-    fn unit_start_action(&mut self, unit: u32, action: i32);
-    /// the farm of the unit's load goal: `EEGoalCast<EEUGGather>(unit->GetLoadGoal())`'s resource when it is a farm,
-    /// its complex unit as an id (EE_UNIT_ID_NONE: no such goal, no resource or not a farm)
-    fn unit_load_farm(&mut self, unit: u32) -> u32;
-    /// `EEGetFarmDropSites(farm, sites)`: the player's granaries at the farm's corners and sides, as ids
-    fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool;
+    fn unit_start_action(&mut self, unit: u32, action: i32, sim_world: &mut crate::World);
+    /// Resolve the worker's gather goal and its farm's drop sites together.
+    /// A farm without a usable site still has an ID for the order trace.
+    fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, sim_world: &crate::World) -> u32;
     /// `target->CanTake(unit, unit->mResourceType)`
-    fn can_take(&mut self, target: u32, unit: u32) -> bool;
+    fn can_take(&mut self, target: u32, unit: u32, sim_world: &crate::World) -> bool;
     /// Non-farm orders require a positive load before checking the destination.
-    fn can_drop_carried(&mut self, target: u32, unit: u32) -> bool {
-        self.unit(unit).is_some_and(|u| u.resource_amount > 0) && self.can_take(target, unit)
+    fn can_drop_carried(&mut self, target: u32, unit: u32, sim_world: &crate::World) -> bool {
+        self.unit(unit, sim_world).is_some_and(|u| u.resource_amount > 0) && self.can_take(target, unit, sim_world)
     }
     /// `unit->SetGatheredResource(NULL)`
-    fn unit_drop_gathered(&mut self, unit: u32);
+    fn unit_drop_gathered(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `EEWorkFarm(farm, unit)`
-    fn work_farm(&mut self, farm: u32, unit: u32);
+    fn work_farm(&mut self, farm: u32, unit: u32, sim_world: &mut crate::World);
     /// `unit->SetGoal(goal, false, 0)`: the unit takes the goal
-    fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle);
-    /// `EEActiveGroup::Finish`
-    fn group_finish(&mut self, group: HostRef);
+    fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle, sim_world: &mut crate::World);
+    /// Queue the group before retiring its goal and publishing completion.
+    fn finish_pending_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World);
     /// the calamity class of the technology's node (`EECalamityManager::GetCalamityClass(node->mData->mCalamity)`):
     /// the class, its `mClassEnum`, its `mIsCastByAllSelected` (None: no node, or no class)
-    fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)>;
-    /// `class->CanCastAt(unit, location, x, y, true, target (EE_UNIT_ID_NONE: NULL))`: 0 when it can
-    fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32;
-    /// `player->mTechnologies->Get(technology)->Contains(unit_type)`
-    fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool;
-    /// `unit->mPower`, read on the object
-    fn unit_power(&mut self, unit: u32) -> i32;
-    /// `class->GetCost()`
-    fn calamity_cost(&mut self, class: HostRef) -> i32;
+    fn calamity_of(
+        &mut self,
+        player: PlayerRef,
+        technology: i32,
+        sim_world: &crate::World,
+    ) -> Option<(CalamityRef, i32, bool)>;
+    /// Check the target and the selected caster before issuing the order.
+    fn cast_member(
+        &mut self,
+        player: PlayerRef,
+        request: CastRequest<OrderMember>,
+        sim_world: &crate::World,
+    ) -> Option<(u32, bool)>;
+    /// Resolve the caster, technology and optional power requirement before dispatch.
+    fn caster(
+        &mut self,
+        player: PlayerRef,
+        technology: i32,
+        unit: u32,
+        check: CastCheck,
+        sim_world: &crate::World,
+    ) -> Option<Eligibility>;
     /// `unit->mPlayer` (the player object, as the bodies' player references are)
-    fn unit_player(&mut self, unit: u32) -> HostRef;
+    fn unit_player(&mut self, unit: u32, sim_world: &crate::World) -> PlayerRef;
     /// `EEActiveGroup::SplitCalamityCasters(class, player's node of the technology, target)`
     fn group_split_calamity_casters(
         &mut self,
-        group: HostRef,
-        class: HostRef,
-        player: HostRef,
+        group: GroupRef,
+        class: CalamityRef,
+        player: PlayerRef,
         technology: i32,
         target: u32,
+        sim_world: &mut crate::World,
     );
     /// `goal->Clone()`
-    fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle>;
+    fn goal_clone(&mut self, goal: &GoalHandle, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// `EEActiveGroup::RemoveUnit(unit)`
-    fn group_remove_unit(&mut self, group: HostRef, unit: u32);
+    fn group_remove_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World);
     /// `unit->ClearGoals(0)`
-    fn unit_clear_goals(&mut self, unit: u32);
-    /// `unit->mHitPoints` read on the object, for a unit the store does not hold
-    fn object_hit_points(&mut self, unit: u32) -> i32;
-    /// The target owner's stance towards the acting player, looked up in one table snapshot.
-    fn hostile_to(&mut self, owner: u64, player: u64) -> bool;
+    fn unit_clear_goals(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `player->mActiveGroup` (null: none)
-    fn player_selection(&mut self, player: HostRef) -> HostRef;
-    /// `EEIsSeenBy(unit, player, true)`, read on the objects
-    fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool;
-    /// `unit->mUnitClass->CanBeAttacked() && EEDamageFactor(unit->mUnitClass->mFamily, index) > 0.0f`
-    fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool;
-    /// A rally target must be visible or have a live image, and have a targetable class.
-    fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool;
-    /// `unit->mComplexUnit->CanAttackClass(target->mUnitClass)`
-    fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool;
+    fn player_selection(&mut self, player: PlayerRef, sim_world: &crate::World) -> GroupRef;
+    /// Visible or remembered target with a usable class, including the
+    /// extra class restriction for aircraft.
+    fn rally_attack(&mut self, target: u32, viewer: PlayerRef, aircraft: Option<u32>, sim_world: &crate::World)
+        -> bool;
     /// `unit->mStats->mMaxHitPoints`
-    fn unit_max_hit_points(&mut self, unit: u32) -> i32;
+    fn unit_max_hit_points(&mut self, unit: u32, sim_world: &crate::World) -> i32;
     /// `unit->mUnitClass->mGarrisonCapacity`
-    fn unit_garrison_capacity(&mut self, unit: u32) -> i32;
+    fn unit_garrison_capacity(&mut self, unit: u32, sim_world: &crate::World) -> i32;
     /// `unit->mTileNode != NULL`
-    fn unit_has_tile_node(&mut self, unit: u32) -> bool;
-    /// `unit->mUnitClass->SharesRallyPoint(unit_type)`
-    fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool;
-    /// `unit->GetNumGoalQueues()`
-    fn unit_num_goal_queues(&mut self, unit: u32) -> usize;
+    fn unit_has_tile_node(&mut self, unit: u32, sim_world: &crate::World) -> bool;
+    /// Scan until an eligible rally member. Recheck the following members after the queue callbacks.
+    fn next_rally_member(
+        &mut self,
+        units: &mut std::vec::IntoIter<u32>,
+        building_type: i64,
+        sim_world: &crate::World,
+    ) -> Option<(u32, i64)>;
     /// `unit->ClearGoalQueue(queue)`
-    fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64);
+    fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World);
     /// `unit->ClearAllGoalQueues()`
-    fn unit_clear_all_goal_queues(&mut self, unit: u32);
+    fn unit_clear_all_goal_queues(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `unit->QueueGoal(goal, queue)`: the unit takes the goal
-    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64);
+    fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64, sim_world: &mut crate::World);
     /// `unit->mGoalQueues[queue].ResetTimer()`, then `AddTime(ms)`
-    fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64);
+    fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64, sim_world: &mut crate::World);
     /// `unit->mGoalState->Clone()` (the unit's active goal)
-    fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle>;
+    fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// EEMSetRallyGoal's garrison: a new load garrison goal with no units (`EEUGRust::NewLoad`); when
     /// `IsLoadGarrisonValid`, the garrison takes it (`SetGoal(goal, 0, 0)`, `StartAction(mMaxVelocity > 0 ?
     /// PrepareToMove : PickedUpLoadableUnits)`, `ActionChanged`) and its clone comes back; else it is deleted (None)
-    fn garrison_rally_load(&mut self, garrison: u32) -> Option<GoalHandle>;
+    fn garrison_rally_load(&mut self, garrison: u32, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// A unit the store does not hold, read on the object (a selected unit already out of its list): its id, hit
     /// points, class category and type (-1: no class), command and tile; None when no unit has the id.
-    fn object_record(&mut self, unit: u32) -> Option<EeUnitRecord>;
+    fn object_record(&mut self, unit: u32, sim_world: &crate::World) -> Option<EeUnitRecord>;
     /// `unit->mUnitClass->mAirTrafficType`
-    fn unit_air_traffic_type(&mut self, unit: u32) -> i32;
+    fn unit_air_traffic_type(&mut self, unit: u32, sim_world: &crate::World) -> i32;
     /// `unit->mGoalQueues[queue].Clear()` (the queue alone: not `ClearGoalQueue`)
-    fn unit_queue_clear(&mut self, unit: u32, queue: i64);
+    fn unit_queue_clear(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World);
     /// `unit->GetPlayer()->mAirTraffic[unit->mUnitClass->mAirTrafficType - 1]->ClearAirportQueue(unit, 0)`
-    fn unit_clear_air_traffic(&mut self, unit: u32);
+    fn unit_clear_air_traffic(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `unit->RefreshGoals()`, then `RefreshActiveGoal()`
-    fn unit_refresh_goals(&mut self, unit: u32);
+    fn unit_refresh_goals(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `unit->ClearBuildTargets()`
-    fn unit_clear_build_targets(&mut self, unit: u32);
+    fn unit_clear_build_targets(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `unit->mUnitClass->ActionChanged(unit)`
-    fn unit_action_changed(&mut self, unit: u32);
+    fn unit_action_changed(&mut self, unit: u32, sim_world: &mut crate::World);
     /// `unit->Halt()`
-    fn unit_halt(&mut self, unit: u32);
+    fn unit_halt(&mut self, unit: u32, sim_world: &mut crate::World);
     /// The class flags the load orders read on the object: `EE_UNITS_LOAD_CAN_GARRISON` (`mUnitClass->mCanGarrison`),
     /// `EE_UNITS_LOAD_TRANSPORT` (`mUnitClass->IsTransport()`), `EE_UNITS_LOAD_MOVES` (`mStats->mMaxVelocity > 0.0f`)
-    fn unit_load_traits(&mut self, unit: u32) -> u8;
-    /// The carrier's load goal of the kind, a goal the carrier owns (null: none): a garrison's `mGoalState`, a
-    /// transport's `GetLoadGoal()`, when its `mKind` is `kind`
-    fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef;
+    fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> u8;
+    /// Resolve the complex carrier and its current load goal in one read.
+    fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier>;
     /// `goal->AddLoadUnits(units)` on a load goal
-    fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]);
+    fn load_goal_add_units(&mut self, goal: LoadGoalRef, units: &[u32], sim_world: &mut crate::World);
     /// `EEUGRust::NewLoad(kind, carrier, units, flag)` (the units sorted by id, no id twice): a goal the host keeps
     /// (the carrier takes it through `unit_take_load_goal`; an invalid garrison goal is never deleted, as the original)
-    fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef;
+    fn load_goal_new(
+        &mut self,
+        kind: u8,
+        carrier: u32,
+        units: &[u32],
+        flag: bool,
+        sim_world: &mut crate::World,
+    ) -> LoadGoalRef;
     /// A load goal's `IsLoadGarrisonValid()` and `GetLoadUnitTile()`
-    fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i32, i32);
+    fn load_goal_fields(&mut self, goal: LoadGoalRef, sim_world: &crate::World) -> (bool, i32, i32);
     /// `goal->Clone()` of a load goal
-    fn load_goal_clone(&mut self, goal: HostRef) -> Option<GoalHandle>;
+    fn load_goal_clone(&mut self, goal: LoadGoalRef, sim_world: &mut crate::World) -> Option<GoalHandle>;
     /// `unit->SetGoal(goal, 0, 0)`: the carrier takes the new load goal
-    fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef);
+    fn unit_take_load_goal(&mut self, unit: u32, goal: LoadGoalRef, sim_world: &mut crate::World);
     /// `player->mEvents.AddEvent(U2DPoint<long>(x, y), 2, player, code, false)`
-    fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32);
+    fn order_warning(&mut self, player: PlayerRef, tile: [i64; 2], warning: OrderWarning, sim_world: &mut crate::World);
     /// `group->AddMember(unit, true)` (a complex unit)
-    fn group_add_unit(&mut self, group: HostRef, unit: u32);
+    fn group_add_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World);
     /// `EEUCTransport::FilterLoadable(&units, transport, &rejected)`: the units the transport cannot take leave
     /// `units` (in order) for `rejected`
-    fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>);
-    /// The player's node of the technology (`player->GetTechTree()->Get(technology)`), None when it has none
-    fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode>;
-    /// `gWorld.mGameOptions.mIsScenarioGame`
-    fn scenario_game(&mut self) -> bool;
-    /// `unit->mUnitClass->SharesResearch(unit_type)`
-    fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool;
-    /// `unit->GetBuildQueueSize()`, `mCurrentResearch`, `mIsDisabled`
-    fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool);
+    fn transport_filter(
+        &mut self,
+        transport: u32,
+        units: &mut Vec<u32>,
+        rejected: &mut Vec<u32>,
+        sim_world: &crate::World,
+    );
     /// `unit->QueueResearch(technology, front)`
-    fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool);
-    /// `player->mHackUnitClass`
-    fn player_hack_class(&mut self, player: HostRef) -> i32;
-    /// `gUnitClassTable[unit_type]`'s `mCategory` and `IsLandBuilding()`, None for no class
-    fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)>;
-    /// A lower-left corner when the player's class footprint fits the published map.
-    fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]>;
+    fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool, sim_world: &mut crate::World);
+    /// Resolve the cheat's effective class, player and optional valid footprint.
+    fn hack_placement(
+        &mut self,
+        sender: PlayerRef,
+        request: hack::Request,
+        sim_world: &crate::World,
+    ) -> (i32, Option<hack::Placement>);
     /// The cheat's unit of the class for the player at the point's ground, facing pi (its reload cleared, its power
     /// full; the creation sound for the current player)
-    fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64);
+    fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, sim_world: &mut crate::World);
 }
 
-/// Commands that can complete a building need access to the initiating input
-/// stream. Query-only hosts and ordinary selection commands need no such access.
+/// Construction commands can create foundations and complete buildings.
 pub trait ConstructionHost: Host {
+    /// A newly placed granary assigns its farms in the first worker's order.
+    fn granary_farms(&mut self, building: u32, first: u32, farms: &mut Vec<u32>, sim_world: &mut crate::World) {
+        let complex = self.unit_complex_id(building, sim_world);
+        self.free_farms(complex, farms, sim_world);
+        if !farms.is_empty() {
+            self.sort_farms(farms, first, false, sim_world);
+        }
+    }
     /// `EEMakeBuilding(player, unit_type, x, y)` as an id (EE_UNIT_ID_NONE: none)
-    fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32;
+    fn make_building(&mut self, player: PlayerRef, unit_type: i32, tile: [i64; 2], sim_world: &mut crate::World)
+        -> u32;
     /// The cheat's building of the class for the player at its lower left corner, built (the creation sound for the
     /// current player)
-    fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64);
+    fn hack_create_building(&mut self, unit_type: i32, tile: [i64; 2], player_id: i64, sim_world: &mut crate::World);
 }
 
 /// `Host::unit_load_traits`' bits
@@ -354,28 +771,20 @@ pub const EE_UNITS_RESEARCH_EPOCH: u8 = 16;
 
 /// The sweep records patrol decisions as part of USGC. Its town hull queries
 /// still run, but only the live host emits independent geometry records.
-pub(super) struct GameHost<C = ()> {
-    commands: C,
+pub(super) struct GameHost<A = ()> {
+    pub(super) owner: A,
+    /// Only a live order host can present markers. Dry sweeps record the orders themselves.
+    pub(super) markers: bool,
     pub(super) town_capture: crate::astar::area_ops::GeometryCapture,
 }
 
 impl GameHost {
-    pub(super) fn live() -> Self {
-        Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
+    pub(super) fn orders<A>(owner: A) -> GameHost<A> {
+        GameHost { owner, markers: true, town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
     }
 
-    pub(super) fn building<C>(commands: C) -> GameHost<C> {
-        GameHost { commands, town_capture: crate::astar::area_ops::GeometryCapture::TopLevel }
-    }
-
-    pub(super) fn for_sweep() -> Self {
-        Self { commands: (), town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
-    }
-}
-
-impl<C: FnMut(crate::units::uu_body::UnitAction)> GameHost<C> {
-    fn replant(&mut self, unit_id: u32) {
-        (self.commands)(crate::units::uu_body::UnitAction::Replant { unit_id });
+    pub(super) fn for_sweep<A>(owner: A) -> GameHost<A> {
+        GameHost { owner, markers: false, town_capture: crate::astar::area_ops::GeometryCapture::Suppressed }
     }
 }
 
@@ -383,620 +792,907 @@ impl<C: FnMut(crate::units::uu_body::UnitAction)> GameHost<C> {
 pub mod game {
     use super::*;
 
-    /// A plain read of the unit `id` (the registry's, as `EEUnitHandleResolve`: None for none or a freed unit) over
-    /// the world views (the units' round 1: the host's plain reads moved here).
     use crate::units::patrol_group as pg;
-
-    /// Runs `f` inside a `WorldRead` token (simulation thread holds the world).
-    fn read_world_view<R>(f: impl FnOnce(&crate::world::WorldRead) -> R) -> R {
-        crate::units::host_fwd::with_world_read(f)
-    }
-
-    /// Runs `f` on a live `PlayerView`.
-    fn with_player<R>(player: HostRef, f: impl FnOnce(crate::world::view::PlayerView<'_>) -> R) -> Option<R> {
-        read_world_view(|t| crate::units::host_fwd::player_view(t, player.0 as u64).map(f))
-    }
-
-    /// Wraps a handle integer as a [`HostRef`].
-    fn href(v: u64) -> HostRef {
-        HostRef(std::ptr::with_exposed_provenance_mut(v as usize))
-    }
-
-    /// Wraps a goal handle integer as a [`GoalHandle`].
-    fn goal_from_u64(v: u64) -> Option<GoalHandle> {
-        GoalHandle::from_ptr(std::ptr::with_exposed_provenance_mut(v as usize))
-    }
-
-    /// The player's id (`mPlayerID`)
-    fn player_id(player: HostRef) -> u32 {
-        with_player(player, |p| p.id()).unwrap_or(0)
-    }
-
-    /// A store on the active group's record (`EeUnitsActiveGroupFields`).
-    fn group_fields(group: HostRef, f: impl FnOnce(&mut crate::units::ag_fields::EeUnitsActiveGroupFields)) {
-        crate::units::group_obj::with_fields_mut(group.0 as usize as u64, f);
-    }
+    use crate::units::player::PlayerQuery;
+    use crate::world::game_hooks::GameWorld;
 
     use crate::units::ag_host::AgGame;
     use crate::units::group_host::GameGroups;
     use crate::units::group_obj::{self as go, GroupHost};
+    use crate::units::unit_queries::UnitQueries;
 
-    /// A group the host handed out (its handle is the group object's address).
-    fn grp(group: HostRef) -> go::G {
-        group.0.cast()
-    }
-
-    /// `EEUnitHandleResolved<EEComplexUnit>(id)` (EEGroup.cpp's `ComplexOf`, `UnitOf`): the registered unit, NULL for
-    /// none
-    fn by_id(id: u32) -> u64 {
-        crate::units::ffi::UnitLookup::Live.resolve(id) as u64
-    }
-
-    fn view_of<R>(id: u32, f: impl FnOnce(&crate::world::UnitView) -> R) -> Option<R> {
-        if id == u32::MAX {
-            return None;
+    impl GameHost<&dyn GameWorld> {
+        /// Route decisions use the selection's current leader. Resolve both
+        /// the slot and the live object before any goal or point creation.
+        fn route_leader<R>(
+            &self,
+            member: OrderMember,
+            plan: impl FnOnce(u32, crate::units::unit_queries::Target<'_>) -> R,
+            sim_world: &crate::World,
+        ) -> Option<R> {
+            (|world: &crate::World| {
+                let id = member.resolve(|group, index| member_in(world, group, index))?;
+                Some(plan(id, UnitQueries::order(id).resolve(world)))
+            })(sim_world)
         }
-        read_world_view(|t| {
-            let u = crate::world::UnitView::of(t, crate::ids::SavedUnitId::new(id))?;
-            Some(f(&u))
-        })
+
+        fn collect_farms(
+            &self,
+            search: crate::units::grp_fwd_view::FarmSearch,
+            out: &mut Vec<u32>,
+            sim_world: &mut crate::World,
+        ) {
+            let notes = search.collect(sim_world, out);
+            notes.publish(sim_world);
+        }
+
+        fn view_of<R>(
+            &self,
+            id: u32,
+            f: impl FnOnce(&crate::World, &crate::world::UnitView) -> R,
+            sim_world: &crate::World,
+        ) -> Option<R> {
+            if id == EE_UNIT_ID_NONE {
+                return None;
+            }
+            let key = crate::units::rec::UnitKey::SavedOrLegacy(crate::ids::SavedUnitId::new(id));
+            crate::units::rec::with_world_unit_in(
+                self.owner,
+                key,
+                |world, id, _| crate::world::UnitView::from_world_id(world, id).as_ref().map(|u| f(world, u)),
+                sim_world,
+            )
+            .flatten()
+        }
+    }
+
+    fn selected_object(world: &crate::World, unit: u32, u: &crate::world::UnitView) -> EeUnitRecord {
+        let class = u.class_in(world);
+        let (x, y) = u.tile_xy();
+        EeUnitRecord {
+            id: unit,
+            hit_points: u.hit_points(),
+            category: class.map_or(-1, |c| c.category() as i64),
+            unit_type: class.map_or(-1, |c| c.unit_type() as i64),
+            command: if u.is_complex() { i64::from(u.command_type()) } else { 0 },
+            tile_x: x,
+            tile_y: y,
+            goal_kind: -1,
+            domains: class.map_or(0, |c| c.domains()),
+            land_building: u8::from(class.is_some_and(|c| c.land_building())),
+            ..EeUnitRecord::default()
+        }
     }
 
     use crate::units::uh_body::{self as uh, game::UhGame};
 
-    impl<C> Host for GameHost<C> {
-        fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
-            GameGroups.inspect(|world, _| world.unit_record(id))
+    /// Freeze IDs before an order can change membership, preserving holes.
+    fn member_ids(world: &crate::World, group: GroupRef, out: &mut Vec<u32>) {
+        out.clear();
+        let GroupRef::Live(group) = group else {
+            return;
+        };
+        out.extend(go::members(world, group).iter().map(|&member| go::command_id(world, member)));
+    }
+
+    fn member_in(world: &crate::World, group: GroupRef, index: usize) -> Option<u32> {
+        let GroupRef::Live(group) = group else {
+            return None;
+        };
+        let &handle = go::members(world, group).get(index)?;
+        Some(go::command_id(world, handle))
+    }
+
+    impl Host for GameHost<&dyn GameWorld> {
+        fn command_unit(
+            &mut self,
+            id: u32,
+            viewer: Option<u64>,
+            sim_world: &crate::World,
+        ) -> crate::units::group::CommandUnit {
+            sim_world.command_unit(id, viewer)
         }
-        fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
-            // Freeze all IDs before an order can change membership.
-            *out = GameGroups.inspect(|world, _| {
-                let Some(group) = world.groups().get_raw(grp(group) as u64) else { return Vec::new() };
-                group
-                    .units
-                    .iter()
-                    .map(|&member| {
-                        if member == 0 {
-                            u32::MAX
-                        } else {
-                            world.units().get_by_handle(member).map_or(0, |unit| unit.rts.mUnitID)
-                        }
-                    })
-                    .collect()
-            });
+        fn airport_selection(
+            &mut self,
+            selection: GroupRef,
+            player: PlayerRef,
+            target: Option<crate::units::rally::AirportTarget>,
+            ids: &mut Vec<u32>,
+            sim_world: &mut crate::World,
+        ) -> Option<(EeUnitRecord, bool)> {
+            let mut result = None;
+            self.read_group(selection, ids, GroupRead::Airport { player, target, result: &mut result }, sim_world);
+            result
         }
-        fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
+        fn rally_source(&mut self, id: u32, target: Option<u32>, sim_world: &crate::World) -> Option<RallySource> {
+            sim_world.rally_source(id, target)
+        }
+        fn unload_goal(
+            &mut self,
+            group: GroupRef,
+            tile: [f32; 2],
+            ids: &mut Vec<u32>,
+            sim_world: &mut crate::World,
+        ) -> Option<GoalHandle> {
+            use crate::units::goal_obj::GoalMutation;
+            use crate::units::goal_spec::{finish, Order};
+            let prepared = (|w: &mut crate::World| {
+                member_ids(w, group, ids);
+                let first = *ids.first()?;
+                Order::Spec(&EeGoalSpec::Unload { first, tile, b1c: false }).prepare_in(w)
+            })(sim_world)?;
+            GoalHandle::live(Some(finish(self.owner, prepared, sim_world)))
+        }
+        fn read_group(
+            &mut self,
+            group: GroupRef,
+            out: &mut Vec<u32>,
+            request: GroupRead<'_>,
+            sim_world: &mut crate::World,
+        ) -> Option<u32> {
+            let mut request = request;
+            let pending = {
+                let world = &*sim_world;
+                member_ids(world, group, out);
+                if let GroupRead::Airport { player, target, result } = &mut request {
+                    **result = target.as_ref().and_then(|target| target.resolve(world, player.raw()));
+                }
+                request.needs_draw(out).then(|| world.defer_gameplay_draw())
+            };
+            request.finish(
+                self,
+                out,
+                |host, len, sim_world| {
+                    let draw = pending?.finish(host.owner, sim_world)?;
+                    Some(ee_base::random::RandomStream::integer_from_draw(draw, 0, len as i32 - 1) as usize)
+                },
+                sim_world,
+            )
+        }
+        fn goal_new(&mut self, spec: &EeGoalSpec, sim_world: &mut crate::World) -> Option<GoalHandle> {
             // SAFETY: the sweep runs on the simulation's thread holding the world (goal_spec.rs)
-            GoalHandle::from_ptr(crate::units::goal_spec::new_goal(spec))
+            GoalHandle::live(crate::units::goal_spec::new_goal_in(self.owner, spec, sim_world))
         }
-        fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
-            // SAFETY: a goal the host created and nothing consumed: its `mKind`
-            crate::units::goal_obj::goal_kind_at(goal.as_ptr() as usize)
-        }
-        fn goal_release(&mut self, goal: GoalHandle) {
-            crate::units::goal_obj::delete_goal(goal.as_ptr() as usize as u64);
+        fn goal_release(&mut self, goal: GoalHandle, sim_world: &mut crate::World) {
+            crate::units::goal_obj::delete_goal_in(self.owner, goal.id(), sim_world);
         }
         // SAFETY (each call below): the references are objects the host handed out (the sender, its selection, a
         // group from active_group_new) and live for the body's call
-        fn active_group_new(&mut self, player: HostRef) -> HostRef {
-            HostRef(go::new(&mut GameGroups, crate::world::group::GroupKind::Active, player.0 as u64, 0).cast())
+        fn active_group_new(&mut self, player: PlayerRef, sim_world: &mut crate::World) -> GroupRef {
+            GroupRef::Live(go::new(
+                &mut GameGroups::for_owner(self.owner),
+                crate::world::group::GroupKind::Active,
+                player.raw(),
+                0,
+                sim_world,
+            ))
         }
-        fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32) {
-            go::fill(&mut GameGroups, grp(group), grp(selection), sort as i64, slot as i64)
+        fn form_group(
+            &mut self,
+            player: PlayerRef,
+            selection: GroupRef,
+            formation: Formation,
+            sim_world: &mut crate::World,
+        ) -> Option<GroupRef> {
+            let GroupRef::Live(selection) = selection else {
+                return None;
+            };
+            let (group, resource) =
+                go::form_group(&mut GameGroups::for_owner(self.owner), player.raw(), selection, formation, sim_world)?;
+            if let Some(target) = resource {
+                crate::units::ag::spread_around_resource(
+                    &mut AgGame { owner: self.owner, markers: self.markers },
+                    group,
+                    target,
+                    sim_world,
+                );
+            }
+            Some(GroupRef::Live(group))
         }
-        fn group_release(&mut self, group: HostRef) {
-            go::dereference(&mut GameGroups, grp(group))
+        fn group_release(&mut self, group: GroupRef, sim_world: &mut crate::World) {
+            go::dereference(&mut GameGroups::for_owner(self.owner), group.id(), sim_world)
         }
-        fn pending_push(&mut self, player: HostRef, group: HostRef) {
-            GameGroups.player_groups_push(player.0 as u64, crate::units::group_obj::GroupList::Pending, group.0 as u64)
+        fn pending_push(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
+            GameGroups::for_owner(self.owner).player_groups_push(
+                player.raw(),
+                crate::units::group_obj::GroupList::Pending,
+                group.id(),
+                sim_world,
+            )
         }
-        fn group_keep_mobile(&mut self, group: HostRef) {
-            crate::units::ag::keep_mobile(&mut AgGame, group.0 as u64)
+        fn group_keep_mobile(&mut self, group: GroupRef, sim_world: &mut crate::World) {
+            crate::units::ag::keep_mobile(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.id(),
+                sim_world,
+            )
         }
-        fn group_clear_goal(&mut self, group: HostRef) {
-            go::clear_goal(&mut GameGroups, grp(group))
+        fn group_order(
+            &mut self,
+            group: GroupRef,
+            goal: GroupGoal,
+            queued: bool,
+            action: i32,
+            start: GroupStart,
+            sim_world: &mut crate::World,
+        ) {
+            let mut game = AgGame { owner: self.owner, markers: self.markers };
+            game.issue(group.id(), goal, queued, action, start, sim_world);
         }
-        fn group_set_goal(&mut self, group: HostRef, goal: GoalHandle, queued: bool) {
-            go::set_goal(&mut GameGroups, grp(group), goal.as_ptr() as usize as u64, queued)
-        }
-        fn group_set_action(&mut self, group: HostRef, action: i32) {
-            group_fields(group, |f| f.mAction = action as _)
-        }
-        fn group_plan(&mut self, group: HostRef) {
-            crate::units::ag::plan(&mut AgGame, group.0 as u64)
-        }
-        fn random(&mut self, low: i32, high: i32) -> i32 {
-            // `gPhysics->GetRandom((long)low, (long)high)` (units round 20: the C++ shims of this impl went)
-            crate::units::uc_view::physics_random_range(low as _, high as _)
-        }
-        fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
-            // SAFETY: a live group the host handed out
-            let unit = go::unit_at(grp(group), index as usize);
-            crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, unit)
+        fn acknowledge_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
+            crate::units::selection::acknowledge_group(self.owner, player.raw(), group.id(), sim_world);
         }
         // SAFETY (each call below): plain values, and objects the host handed out as above; a unit id the host
         // resolves through the registry (the units a body names are alive for its call)
-        fn map_height(&mut self, x: f32, y: f32) -> f32 {
-            uh::map_height(&mut UhGame::default(), x, y)
-        }
-        fn group_keep_ground_attackers(&mut self, group: HostRef) {
-            go::keep(&mut GameGroups, grp(group), 1)
-        }
-        fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
-            crate::world::game_hooks::msg_group_command(
-                group.0 as u64,
-                by_id(target),
-                player_id(player),
-                command,
-                queue,
-            )
-        }
-        fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
-            crate::units::selection::play_acknowledgement(&mut GameGroups, player.0 as u64, by_id(unit))
-        }
-        fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            let object = crate::units::goal_spec::resolve(unit);
-            if object == 0 {
+        fn map_height(&mut self, x: f32, y: f32, sim_world: &crate::World) -> Option<f32> {
+            // The order grid is rectangular but the playable mesh is a
+            // diamond. Only valid tiles own all four points for interpolation.
+            if !(x.is_finite() && y.is_finite() && x >= 0. && y >= 0.) {
                 return None;
             }
-            let town = crate::units::cu_world::find_nearest_town_with_capture(
-                &mut crate::units::cu_body::game::Game::default(),
-                object,
-                self.town_capture,
-            );
-            uh::town_patrol_point(&mut UhGame::default(), unit, town)
+            crate::units::rec::MapSource::Order.read(
+                self.owner,
+                |_, map| {
+                    let terrain = &map.terrain;
+                    terrain.is_valid_tile(x as u32, y as u32).then(|| terrain.mesh_z(x, y))
+                },
+                sim_world,
+            )?
         }
-        fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
-            let route = view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0);
-            let (x, y) = view_of(target, |u| u.tile_xy()).unwrap_or((0, 0));
-            pg::game_add_point(route, x as f32, y as f32, player_id(player))
+        fn group_keep_ground_attackers(&mut self, group: GroupRef, sim_world: &mut crate::World) {
+            go::keep(&mut GameGroups::for_owner(self.owner), group.id(), 1, sim_world)
         }
-        fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
-            href(view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0))
+        fn send_group_command(
+            &mut self,
+            group: GroupRef,
+            target: u32,
+            player: PlayerRef,
+            command: i32,
+            queue: i32,
+            sim_world: &mut crate::World,
+        ) {
+            if self.markers {
+                crate::units::ag_host::MarkerSource::Player { player: player.raw(), target, queue }.send(
+                    group.id(),
+                    command,
+                    sim_world,
+                );
+            }
         }
-        fn command_unit_type(&mut self, unit: u32) -> i64 {
-            GameGroups.inspect(|world, _| world.command_unit_type(unit))
-        }
-        fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
-            GameGroups.inspect(|world, _| filter.check(world, ids))
-        }
-        fn group_set_queued(&mut self, group: HostRef, queued: bool) {
-            group_fields(group, |f| f.mIsQueued = queued)
-        }
-        fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
-            let target = crate::units::ffi::UnitLookup::Live.resolve(target) as u64;
-            crate::units::ag::spread_around_resource(&mut AgGame, group.0 as u64, target)
-        }
-        fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
-            crate::units::ag::spread_around_tile(&mut AgGame, group.0 as u64, x as i32, y as i32, false)
-        }
-        fn unit_add_build_target(&mut self, unit: u32, target: u32) {
-            uh::unit_add_build_target(&mut UhGame::default(), unit, target)
-        }
-        fn unit_order_repair(&mut self, unit: u32, target: u32) {
-            uh::unit_order_repair(&mut UhGame::default(), unit, target)
-        }
-        fn group_add_member(&mut self, group: HostRef, unit: u32) {
-            // `UnitOf(unit)->mComplexUnit->mComplexUnit`
-            let complex = view_of(unit, |u| u.complex_unit_handle()).unwrap_or(0);
-            go::add_member(&mut GameGroups, grp(group), complex, true)
-        }
-        fn group_keep_non_citizens(&mut self, group: HostRef) {
-            go::keep(&mut GameGroups, grp(group), 0)
-        }
-        fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
-            uh::patrol_new_lone(&mut UhGame::default(), player.0 as usize as u64, x, y)
-        }
-        fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
-            let object = crate::units::ffi::UnitLookup::Live.resolve(unit);
-            let route = view_of(unit, |u| u.patrol_group_handle()).unwrap_or(0);
-            pg::game_insert_at(route, x, y, player_id(player), object as u64)
-        }
-        fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
-            href(crate::units::grp_fwd_view::unit_goal_patrol_route(unit))
-        }
-        fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
-            pg::game_add_point(route.0 as usize as u64, x, y, player_id(player))
-        }
-        fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
-            // a goal the host created and nothing consumed yet
-            uh::goal_patrol_add_point(
-                &mut UhGame::default(),
-                goal.as_ptr() as usize as u64,
-                x,
-                y,
-                player.0 as usize as u64,
+        fn acknowledge_unit(&mut self, player: PlayerRef, unit: u32, sim_world: &mut crate::World) {
+            crate::units::selection::Speaker::Live(unit).play(
+                &mut GameGroups::for_owner(self.owner),
+                player.raw(),
+                sim_world,
             )
         }
-        fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
-            let target = crate::units::ffi::UnitLookup::Live.resolve(target) as u64;
-            crate::units::ag::spread_around_unit(&mut AgGame, group.0 as u64, target, x as i32, y as i32)
+        fn patrol_leader(
+            &mut self,
+            member: OrderMember,
+            nearest: bool,
+            sim_world: &crate::World,
+        ) -> Option<(u32, Option<u32>)> {
+            self.route_leader(
+                member,
+                |unit, order| {
+                    let point = if nearest { order.town_patrol_point(self.town_capture) } else { None };
+                    (unit, point)
+                },
+                sim_world,
+            )
         }
-        fn unit_complex_id(&mut self, unit: u32) -> u32 {
+        fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: PlayerRef, sim_world: &mut crate::World) {
+            pg::PatrolAppend::Target { unit, target }.issue(self.owner, player.raw(), sim_world)
+        }
+        fn unit_patrol_group(&mut self, unit: u32, sim_world: &crate::World) -> PatrolRef {
+            PatrolRef(self.view_of(unit, |_, u| u.patrol_group_handle(), sim_world).unwrap_or(0))
+        }
+        fn group_spread_around_tile(&mut self, group: GroupRef, [x, y]: [i64; 2], sim_world: &mut crate::World) {
+            crate::units::ag::spread_around_tile(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.id(),
+                [x as i32, y as i32],
+                false,
+                sim_world,
+            )
+        }
+        fn unit_add_build_target(&mut self, unit: u32, target: u32, sim_world: &mut crate::World) {
+            uh::unit_add_build_target(&mut UhGame(self.owner), unit, target, sim_world)
+        }
+        fn unit_order_repair(&mut self, unit: u32, target: u32, sim_world: &mut crate::World) {
+            uh::unit_order_repair(&mut UhGame(self.owner), unit, target, sim_world)
+        }
+        fn group_add_member(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
+            go::CommandMember::Linked(unit).join(self.owner, group.id(), sim_world)
+        }
+        fn group_keep_non_citizens(&mut self, group: GroupRef, sim_world: &mut crate::World) {
+            go::keep(&mut GameGroups::for_owner(self.owner), group.id(), 0, sim_world)
+        }
+        fn patrol_new_lone(&mut self, player: PlayerRef, x: f32, y: f32, sim_world: &mut crate::World) {
+            uh::patrol_new_lone(&mut UhGame(self.owner), player.raw(), x, y, sim_world)
+        }
+        fn patrol_target(
+            &mut self,
+            member: OrderMember,
+            player: PlayerRef,
+            sim_world: &crate::World,
+        ) -> Option<PatrolTarget> {
+            self.route_leader(
+                member,
+                |unit, order| {
+                    if order.world.command_unit(unit, None).unit_type == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
+                        let route = order.world.command_member(unit).map_or(0, |u| u.patrol_group_handle());
+                        PatrolTarget::Insert(PatrolInsert {
+                            unit,
+                            object: order.handle,
+                            route,
+                            sender: order.sender_id(player.raw()),
+                        })
+                    } else {
+                        PatrolTarget::Goal(PatrolRef(order.patrol_route()))
+                    }
+                },
+                sim_world,
+            )
+        }
+        fn patrol_insert_point_at(
+            &mut self,
+            at: PatrolInsert,
+            x: f32,
+            y: f32,
+            _: PlayerRef,
+            sim_world: &mut crate::World,
+        ) {
+            pg::game_insert_at(self.owner, at.route, x, y, at.sender, at.object, sim_world)
+        }
+        fn patrol_add_point(
+            &mut self,
+            route: PatrolRef,
+            x: f32,
+            y: f32,
+            player: PlayerRef,
+            sim_world: &mut crate::World,
+        ) {
+            pg::PatrolAppend::Tile { group: route.raw(), at: [x as i32, y as i32] }.issue(
+                self.owner,
+                player.raw(),
+                sim_world,
+            )
+        }
+        fn goal_patrol_add_point(
+            &mut self,
+            goal: &GoalHandle,
+            x: f32,
+            y: f32,
+            player: PlayerRef,
+            sim_world: &mut crate::World,
+        ) {
+            // a goal the host created and nothing consumed yet
+            uh::goal_patrol_add_point(&mut UhGame(self.owner), Some(goal.id()), x, y, player.raw(), sim_world)
+        }
+        fn group_spread_around_unit(
+            &mut self,
+            group: GroupRef,
+            target: u32,
+            [x, y]: [i64; 2],
+            sim_world: &mut crate::World,
+        ) {
+            let target = crate::units::ag::SpreadTarget::Live(target);
+            crate::units::ag::spread_around_unit(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.id(),
+                target,
+                [x as i32, y as i32],
+                sim_world,
+            )
+        }
+        fn unit_complex_id(&mut self, unit: u32, sim_world: &crate::World) -> u32 {
             // `GetComplexUnit()`: `mComplexUnit`
-            view_of(unit, |u| u.complex_unit().map_or(EE_UNIT_ID_NONE, |c| c.id())).unwrap_or(EE_UNIT_ID_NONE)
+            self.view_of(unit, |world, u| u.complex_unit_in(world).map_or(EE_UNIT_ID_NONE, |c| c.id()), sim_world)
+                .unwrap_or(EE_UNIT_ID_NONE)
         }
-        fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
-            uh::path_to_point(&mut UhGame::default(), first, x, y)
+        fn path_to_point(
+            &mut self,
+            member: OrderMember,
+            x: f32,
+            y: f32,
+            sim_world: &crate::World,
+        ) -> Option<(f32, f32, f32)> {
+            self.route_leader(member, |_, order| order.path_to_point(x, y), sim_world)
         }
-        fn group_reset_paths(&mut self, group: HostRef) {
-            go::reset_units_paths(&mut GameGroups, grp(group))
+        fn group_keep_citizens(&mut self, group: GroupRef, sim_world: &mut crate::World) {
+            go::keep(&mut GameGroups::for_owner(self.owner), group.id(), 2, sim_world)
         }
-        fn group_keep_citizens(&mut self, group: HostRef) {
-            go::keep(&mut GameGroups, grp(group), 2)
+        fn wall_plan(
+            &mut self,
+            player: PlayerRef,
+            technology: i32,
+            start: (f32, f32),
+            end: (f32, f32),
+            sim_world: &mut crate::World,
+        ) -> Vec<u64> {
+            let mut pieces = Vec::new();
+            crate::units::uu_ffi::plan_wall_in(
+                self.owner,
+                ([start.0, start.1], [end.0, end.1]),
+                crate::units::uu_ffi::WallSource::Technology { player: player.raw(), technology },
+                crate::units::uu_world::WallPlacement::Foundation,
+                false,
+                &mut pieces,
+                sim_world,
+            );
+            pieces
         }
-        fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
-            uh::wall_plan(&mut UhGame::default(), player.0 as usize as u64, technology, start, end)
+        fn wall_build(&mut self, group: GroupRef, pieces: &[u64], sim_world: &mut crate::World) {
+            crate::units::uu_ffi::build_wall(self.owner, group.id().to_raw(), pieces, sim_world)
         }
-        fn wall_build(&mut self, group: HostRef, pieces: &[u64]) {
-            crate::units::uu_ffi::build_wall(group.0 as u64, pieces)
+        fn group_spread_for_unload(&mut self, group: GroupRef, [x, y]: [i64; 2], sim_world: &mut crate::World) {
+            crate::units::ag::spread_around_tile(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.id(),
+                [x as i32, y as i32],
+                true,
+                sim_world,
+            )
         }
-        fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {
-            crate::units::ag::spread_around_tile(&mut AgGame, group.0 as u64, x as i32, y as i32, true)
+        fn unit_can_unload(&mut self, unit: u32, sim_world: &mut crate::World) -> bool {
+            self.choose_transport(&[unit], None, sim_world).is_some()
         }
-        fn unit_can_unload(&mut self, unit: u32) -> bool {
-            GameGroups.inspect(|world, _| crate::units::goal_spec::can_unload_in(world, unit))
-        }
-        fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
-            let (unit, assignment) = GameGroups.inspect(|world, _| {
+        fn choose_transport(
+            &mut self,
+            ids: &[u32],
+            goal: Option<&GoalHandle>,
+            sim_world: &mut crate::World,
+        ) -> Option<u32> {
+            let (unit, assignment) = (|world: &crate::World| {
                 let id = ids.iter().copied().find(|&id| crate::units::goal_spec::can_unload_in(world, id))?;
-                let assignment =
-                    goal.map(|g| crate::units::goal_spec::transport_assignment(world, g.as_ptr() as usize as u64, id));
+                let assignment = goal.map(|g| crate::units::goal_spec::transport_assignment(world, g.id(), id));
                 Some((id, assignment))
-            })?;
+            })(sim_world)?;
             // SetTransport can release the old transport and re-enter the world.
             if let Some((call, complex)) = assignment {
-                call.invoke((complex, 0));
+                call.invoke_in(self.owner, (complex, 0), sim_world);
             }
             Some(unit)
         }
-        fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
+        fn goal_can_unload(&mut self, goal: &GoalHandle, sim_world: &mut crate::World) -> bool {
             // SAFETY: as above
-            crate::units::goal_spec::can_unload(goal.as_ptr() as usize as u64)
+            crate::units::goal_spec::can_unload_goal_in(self.owner, goal.id(), sim_world)
         }
-        fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
-            self.player_event(player, x, y, 0x7c3b)
-        }
-        fn technology_unit_class(&mut self, player: HostRef, technology: i32) -> Option<i32> {
-            with_player(player, |p| {
-                let node = p.tech_tree()?.node(i64::from(technology))?;
-                Some(node.data().map_or(-1, |d| d.mUnitClass))
+        fn building_technology(
+            &mut self,
+            player: PlayerRef,
+            technology: i32,
+            builder: BuildingRequest,
+            sim_world: &mut crate::World,
+        ) -> Option<(u32, i32, i32)> {
+            use std::ops::ControlFlow::{Break, Continue};
+            let player = player.raw();
+            sim_world.prepare_update(|world| {
+                let Some(unit) = builder.first(|group| member_in(world, group, 0)) else { return Break(None) };
+                let Some((class, capitols)) =
+                    crate::units::commands::BuildingTechnology(technology).read(world, player)
+                else {
+                    return Break(None);
+                };
+                let choice = (unit, class, capitols);
+                if matches!(builder, BuildingRequest::Preview(_)) {
+                    return Break(Some(choice));
+                }
+                if BuildingRequest::blocked(class, capitols) {
+                    return Break(None);
+                }
+                // CanProduce may initialize a computer player's population cap.
+                Continue(move |world: &mut crate::World| {
+                    crate::units::player_kind::can_produce_in(
+                        world,
+                        player,
+                        (technology, ee_data::known::unit::CITIZEN as _, 1),
+                        true,
+                        3,
+                        None,
+                    )
+                    .then_some(choice)
+                })
             })
-            .flatten()
         }
-        fn player_num_capitols(&mut self, player: HostRef) -> i32 {
-            with_player(player, |p| p.player().saved.mNumCapitols).unwrap_or(0)
-        }
-        // `c_long` is 32 bits on Windows and 64 elsewhere: the cast is needed there
-        #[allow(clippy::unnecessary_cast)]
-        fn can_produce(&mut self, player: HostRef, technology: i32) -> bool {
-            // CanProduce(technology, 0x20, 1, true, 3, NULL): the player's kind's body (player_kind.rs)
-            crate::units::player_kind::can_produce(
-                player.0 as usize as u64,
-                (technology as i32, 0x20, 1),
-                true,
-                3,
-                None,
-            )
-        }
-        fn can_place_on_tile(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
+        fn can_place_on_tile(
+            &mut self,
+            player: PlayerRef,
+            unit_type: i32,
+            [x, y]: [i64; 2],
+            sim_world: &crate::World,
+        ) -> bool {
             // EECanPlaceOnTile(player, type, x, y, false, true) (uu_ffi.rs)
-            crate::units::uu_ffi::ee_units_uu_can_place_unit_on_tile(
-                player.0 as usize as u64,
-                0,
+            crate::units::uu_ffi::can_build_at(
+                self.owner,
+                player.raw(),
                 unit_type,
-                x as i32,
-                y as i32,
-                0,
-                1,
-                None,
-            ) != 0
-        }
-        fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
-            uh::free_farms(&mut UhGame::default(), unit, out)
-        }
-        fn sort_farms(&mut self, farms: &mut [u32], x: i64, y: i64, greater: bool) {
-            uh::sort_farms(&mut UhGame::default(), farms, x, y, greater)
-        }
-        fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
-            crate::units::cu_cargo::add_build_target(
-                &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit),
-                by_id(target),
+                [x as i32, y as i32],
+                true,
+                sim_world,
             )
         }
-        fn unit_order_build(&mut self, unit: u32, target: u32) {
-            crate::units::cu_cargo::order_repair(
-                &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit),
-                by_id(target),
+        fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>, sim_world: &mut crate::World) {
+            self.collect_farms(crate::units::grp_fwd_view::FarmSearch::Site(unit), out, sim_world)
+        }
+        fn sort_farms(
+            &mut self,
+            farms: &mut [u32],
+            worker: u32,
+            greater: bool,
+            sim_world: &crate::World,
+        ) -> (i64, i64) {
+            UnitQueries::order(worker).inspect_target_for(
+                self.owner,
+                |order| {
+                    let at = order.world.unit_record(worker).map_or((0, 0), |u| (u.tile_x, u.tile_y));
+                    uh::sort_farms(order.world, farms, at.0, at.1, greater);
+                    at
+                },
+                sim_world,
             )
         }
-        fn unit_start_action(&mut self, unit: u32, action: i32) {
-            uh::unit_start_action(&mut UhGame::default(), unit, action)
+        fn unit_add_farm_target(&mut self, unit: u32, target: u32, sim_world: &mut crate::World) {
+            crate::units::cu_cargo::BuildOrder::Live { unit, target }.append(self.owner, sim_world);
         }
-        fn unit_load_farm(&mut self, unit: u32) -> u32 {
-            crate::units::grp_fwd_view::unit_load_farm(unit)
+        fn unit_order_build(&mut self, unit: u32, target: u32, sim_world: &mut crate::World) {
+            crate::units::cu_cargo::BuildOrder::Live { unit, target }
+                .repair(&mut crate::units::cu_body::game::Game::for_owner(self.owner), sim_world);
         }
-        fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool {
-            uh::farm_drop_sites(&mut UhGame::default(), farm, out)
+        fn unit_start_action(&mut self, unit: u32, action: i32, sim_world: &mut crate::World) {
+            uh::unit_start_action(&mut UhGame(self.owner), unit, action, sim_world)
         }
-        fn can_take(&mut self, target: u32, unit: u32) -> bool {
-            crate::units::grp_fwd_view::can_deliver(unit, target, false)
+        fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, sim_world: &crate::World) -> u32 {
+            sites.clear();
+            let mut notes = crate::units::gather_world::FarmNotes::default();
+            let farm = UnitQueries::order(unit).inspect_target_for(
+                self.owner,
+                |order| {
+                    let farm = order.load_farm();
+                    if farm != EE_UNIT_ID_NONE {
+                        let handles = notes.drop_sites(order.world, order.target(farm));
+                        sites.extend(uh::ids_of(order.world, &handles));
+                    }
+                    farm
+                },
+                sim_world,
+            );
+            notes.publish(sim_world);
+            farm
         }
-        fn can_drop_carried(&mut self, target: u32, unit: u32) -> bool {
-            crate::units::grp_fwd_view::can_deliver(unit, target, true)
+        fn can_take(&mut self, target: u32, unit: u32, sim_world: &crate::World) -> bool {
+            UhGame(self.owner).can_deliver(unit, target, false, sim_world)
         }
-        fn unit_drop_gathered(&mut self, unit: u32) {
-            crate::units::cu_misc::set_gathered_resource(
-                &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit),
+        fn can_drop_carried(&mut self, target: u32, unit: u32, sim_world: &crate::World) -> bool {
+            UhGame(self.owner).can_deliver(unit, target, true, sim_world)
+        }
+        fn unit_drop_gathered(&mut self, unit: u32, sim_world: &mut crate::World) {
+            crate::units::cu_misc::replace_resource(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                crate::units::step::StepUnit::Live(unit),
                 0,
-            )
-        }
-        fn work_farm(&mut self, farm: u32, unit: u32) {
-            // `EEWorkFarm(ComplexOf(farm), ComplexOf(unit))` (uu_body.rs)
-            // SAFETY: registered units are live
-            crate::units::uu_body::work_farm(&mut crate::units::uu_body::game::host(), by_id(farm), by_id(unit));
-        }
-        fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
-            // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
-            let object = crate::units::goal_spec::resolve(unit);
-            crate::units::goals::set_goal(
-                object,
-                goal.as_ptr() as usize as u64,
-                false,
-                0,
-                &mut crate::units::goals::Goals,
+                sim_world,
             );
         }
-        fn group_finish(&mut self, group: HostRef) {
-            go::finish(&mut GameGroups, grp(group))
+        fn work_farm(&mut self, farm: u32, unit: u32, sim_world: &mut crate::World) {
+            crate::units::uu_body::work_farm(
+                &mut crate::units::uu_body::game::Game::for_owner(self.owner),
+                farm,
+                unit,
+                sim_world,
+            );
         }
-        fn calamity_of(&mut self, player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {
+        fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle, sim_world: &mut crate::World) {
+            // the unit's SetGoal(goal, 0, 0) (goals.rs); the unit takes the goal
+            crate::units::goals::set_order_goal(self.owner, unit, goal.id(), sim_world);
+        }
+        fn finish_pending_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
+            GameGroups::for_owner(self.owner).end_order(
+                group.id(),
+                go::OrderEnd::FinishPending(player.raw()),
+                sim_world,
+            );
+        }
+        fn calamity_of(
+            &mut self,
+            player: PlayerRef,
+            technology: i32,
+            sim_world: &crate::World,
+        ) -> Option<(CalamityRef, i32, bool)> {
             let (class, class_enum, all) =
-                uh::calamity_of(&mut UhGame::default(), player.0 as usize as u64, technology);
-            (class != 0).then_some((href(class), class_enum, all))
+                uh::calamity_of(&mut UhGame(self.owner), player.raw(), technology, sim_world);
+            (class != 0).then_some((CalamityRef(class), class_enum, all))
         }
-        fn calamity_can_cast_at(&mut self, class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
-            uh::calamity_can_cast_at(&mut UhGame::default(), class.0 as usize as u64, unit, x, y, target)
+        fn cast_member(
+            &mut self,
+            player: PlayerRef,
+            request: CastRequest<OrderMember>,
+            sim_world: &crate::World,
+        ) -> Option<(u32, bool)> {
+            (|world: &crate::World| {
+                let request = request.resolve(|group, index| member_in(world, group, index))?;
+                Some((request.unit, request.read(world, player.raw())))
+            })(sim_world)
         }
-        fn technology_contains(&mut self, player: HostRef, technology: i32, unit_type: i64) -> bool {
-            // `mTechnologies->Get(technology)->Contains(unit_type)` (nodes.rs)
-            with_player(player, |p| {
-                p.tech_tree()
-                    .and_then(|tree| tree.node(i64::from(technology)))
-                    .is_some_and(|n| n.contains_class(unit_type as i32))
-            })
-            .unwrap_or(false)
+        fn caster(
+            &mut self,
+            player: PlayerRef,
+            technology: i32,
+            unit: u32,
+            check: CastCheck,
+            sim_world: &crate::World,
+        ) -> Option<Eligibility> {
+            {
+                let world = sim_world;
+                crate::units::commands::Caster { unit, technology, check }.read(world, player.raw())
+            }
         }
-        fn unit_power(&mut self, unit: u32) -> i32 {
-            view_of(unit, |u| u.complex_fields().mPower).unwrap_or(0)
-        }
-        fn calamity_cost(&mut self, class: HostRef) -> i32 {
-            crate::tech::calamity_record::class_snapshot(crate::tech::calamity_class::ClassKey::Handle(
-                class.0 as usize as u64,
-            ))
-            .map_or(0, |c| c.cost)
-        }
-        fn unit_player(&mut self, unit: u32) -> HostRef {
+        fn unit_player(&mut self, unit: u32, sim_world: &crate::World) -> PlayerRef {
             // the unit's mPlayer
-            href(view_of(unit, |u| u.player().map_or(0, |p| p.handle())).unwrap_or(0))
+            PlayerRef(
+                self.view_of(unit, |world, u| u.player_in(world).map_or(0, |p| p.handle()), sim_world).unwrap_or(0),
+            )
         }
         fn group_split_calamity_casters(
             &mut self,
-            group: HostRef,
-            class: HostRef,
-            player: HostRef,
+            group: GroupRef,
+            class: CalamityRef,
+            player: PlayerRef,
             technology: i32,
             target: u32,
+            sim_world: &mut crate::World,
         ) {
-            uh::group_split_calamity_casters(
-                &mut UhGame::default(),
-                group.0 as usize as u64,
-                class.0 as usize as u64,
-                player.0 as usize as u64,
-                technology,
-                target,
-            )
-        }
-        fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle> {
-            // SAFETY: a goal the host created and nothing consumed
-            goal_from_u64(crate::units::goal_spec::clone(goal.as_ptr() as usize as u64))
-        }
-        fn group_remove_unit(&mut self, group: HostRef, unit: u32) {
-            // `UnitOf(unit)->GetComplexUnit()`
-            let complex = view_of(unit, |u| u.complex_unit_handle()).unwrap_or(0);
-            go::remove_unit(&mut GameGroups, grp(group), complex)
-        }
-        fn unit_clear_goals(&mut self, unit: u32) {
-            crate::units::cu_life::clear_goals(&mut crate::units::cu_body::game::Game::default(), by_id(unit), 0)
-        }
-        fn object_hit_points(&mut self, unit: u32) -> i32 {
-            view_of(unit, |u| u.unit_fields().mHitPoints).unwrap_or(0)
-        }
-        fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
-            use crate::units::player::PlayerQuery;
-            crate::units::players::HostileTo(player).query(owner)
-        }
-        fn player_selection(&mut self, player: HostRef) -> HostRef {
-            // `static_cast<EEGroup*>(mActiveGroup)` (the group base at offset 0: EEWorldLayout.cpp checks it)
-            let g = crate::units::host_fwd::with_player(player.0 as u64, |p| p.objects.mActiveGroup.cast())
-                .unwrap_or(std::ptr::null_mut());
-            HostRef(g)
-        }
-        fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
-            // `EECombatIsSeenBy(UnitOf(unit), player, true)` (cg_query.rs)
-            // SAFETY: a registered unit and a live player
-            crate::combat::cg_query::ee_units_cgq_is_seen_by(by_id(unit), player.0 as u64, true)
-        }
-        fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
-            let object = crate::units::goal_spec::resolve(unit);
-            if object == 0 {
-                return false;
-            }
-            crate::units::rec::with_unit_and_class(object, |world, _, cls| {
-                cls.is_some_and(|c| {
-                    !c.fields.mIsFlare
-                        && world.unit_classes().damage_factor(c.fields.mFamily as i32, damage_index as i32) > 0.
-                })
-            })
-            .unwrap_or(false)
-        }
-        fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
-            crate::units::grp_fwd_view::rally_targetable(unit, seen)
-        }
-        fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
-            let class = view_of(target, |u| u.class().map_or(0, |c| c.handle())).unwrap_or(0);
-            crate::units::ag_host::can_attack_class(by_id(unit), class)
-        }
-        fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
-            view_of(unit, |u| u.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints)).unwrap_or(0)
-        }
-        fn unit_garrison_capacity(&mut self, unit: u32) -> i32 {
-            view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mGarrisonCapacity)).unwrap_or(0)
-        }
-        fn unit_has_tile_node(&mut self, unit: u32) -> bool {
-            view_of(unit, |u| u.has_tile_node()).unwrap_or(false)
-        }
-        fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool {
-            view_of(unit, |u| {
-                u.class().is_some_and(|c| {
-                    crate::units::cls_answers::shares_rally_point(&c.unit_class().fields, unit_type as u64)
-                })
-            })
-            .unwrap_or(false)
-        }
-        fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
-            // mGoalQueues.size()
-            view_of(unit, |u| u.goal_queues().len()).unwrap_or(0)
-        }
-        fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
-            // (the queue an `unsigned long`)
-            crate::units::cu_misc::clear_goal_queue(
-                &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit),
-                queue as u32 as i64,
-            )
-        }
-        fn unit_clear_all_goal_queues(&mut self, unit: u32) {
-            crate::units::cu_small::clear_all_goal_queues(
-                &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit),
+            crate::units::ag::split_calamity_casters(
+                &mut AgGame { owner: self.owner, markers: self.markers },
+                group.id(),
+                crate::units::ag::CastOrder { player: player.raw(), class: class.raw(), technology, target },
+                sim_world,
             );
         }
-        fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
-            // SAFETY: the unit takes the goal the host created
-            crate::units::ag_host::queue_goal(by_id(unit), goal.as_ptr() as usize as u64, queue as i32)
+        fn goal_clone(&mut self, goal: &GoalHandle, sim_world: &mut crate::World) -> Option<GoalHandle> {
+            // SAFETY: a goal the host created and nothing consumed
+            GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal.id(), sim_world))
         }
-        fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
-            // the queue's ResetTimer, then AddTime((unsigned long)ms) (goals.rs)
-            let now = crate::units::goals::game_time_now();
-            crate::units::goals::with_queue(crate::units::goal_spec::resolve(unit), queue as usize, |q| {
-                q.reset_timer();
-                q.add_time(ms as i32, now);
-            });
+        fn group_remove_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
+            // `UnitOf(unit)->GetComplexUnit()`
+            let complex = self.view_of(unit, |world, u| u.complex_unit_handle_in(world), sim_world).unwrap_or(0);
+            go::remove_unit(&mut GameGroups::for_owner(self.owner), group.id(), complex, sim_world)
         }
-        fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
-            // mGoalState->Clone()
-            let goal = view_of(unit, |u| u.goal_handle()).unwrap_or(0);
-            if goal == 0 {
+        fn unit_clear_goals(&mut self, unit: u32, sim_world: &mut crate::World) {
+            crate::units::cu_life::clear_actor_goals(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                crate::units::step::StepUnit::Live(unit),
+                0,
+                sim_world,
+            );
+        }
+        fn player_selection(&mut self, player: PlayerRef, sim_world: &crate::World) -> GroupRef {
+            {
+                let world = sim_world;
+                crate::world::PlayerView::from_world_handle(world, player.raw()).map_or(GroupRef::default(), |p| {
+                    p.player().objects.mActiveGroup.map_or(GroupRef::Missing, GroupRef::Live)
+                })
+            }
+        }
+        fn rally_attack(
+            &mut self,
+            target: u32,
+            viewer: PlayerRef,
+            aircraft: Option<u32>,
+            sim_world: &crate::World,
+        ) -> bool {
+            UnitQueries::order(target).inspect_target_for(
+                self.owner,
+                |order| order.rally_attack(target, viewer.raw(), aircraft),
+                sim_world,
+            )
+        }
+        fn unit_max_hit_points(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
+            self.view_of(unit, |_, u| u.stats().map_or(0, |s| s.upgrade().fields.mMaxHitPoints), sim_world).unwrap_or(0)
+        }
+        fn unit_garrison_capacity(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
+            self.view_of(
+                unit,
+                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.mGarrisonCapacity),
+                sim_world,
+            )
+            .unwrap_or(0)
+        }
+        fn unit_has_tile_node(&mut self, unit: u32, sim_world: &crate::World) -> bool {
+            self.view_of(unit, |_, u| u.has_tile_node(), sim_world).unwrap_or(false)
+        }
+        fn next_rally_member(
+            &mut self,
+            units: &mut std::vec::IntoIter<u32>,
+            building_type: i64,
+            sim_world: &crate::World,
+        ) -> Option<(u32, i64)> {
+            if units.len() == 0 {
                 return None;
             }
-            // SAFETY: the unit's live goal
-            goal_from_u64(crate::units::goal_spec::clone(goal))
-        }
-        fn garrison_rally_load(&mut self, garrison: u32) -> Option<GoalHandle> {
-            goal_from_u64(uh::garrison_rally_load(&mut UhGame::default(), garrison))
-        }
-        fn object_record(&mut self, unit: u32) -> Option<EeUnitRecord> {
-            // a unit the store does not hold, read on the object (rally.rs `selected`): the fields
-            // EEMClearAirportCommands and EEMStopActiveGroup read
-            view_of(unit, |u| {
-                let class = u.class();
-                let (x, y) = u.tile_xy();
-                EeUnitRecord {
-                    id: unit,
-                    hit_points: u.hit_points(),
-                    category: class.map_or(-1, |c| c.category() as i64),
-                    unit_type: class.map_or(-1, |c| c.unit_type() as i64),
-                    command: if u.is_complex() { i64::from(u.command_type()) } else { 0 },
-                    tile_x: x,
-                    tile_y: y,
-                    goal_kind: -1,
-                    domains: class.map_or(0, |c| c.domains()),
-                    land_building: u8::from(class.is_some_and(|c| c.land_building())),
-                    ..EeUnitRecord::default()
+            units.find_map(|unit| {
+                let category = sim_world.rally_member_category(unit, building_type)?;
+                if crate::units::rally::needs_rally_queue(building_type, category)
+                    && sim_world.command_member(unit)?.goal_queue_count_in(sim_world) < 2
+                {
+                    return None;
                 }
+                Some((unit, category))
             })
         }
-        fn unit_air_traffic_type(&mut self, unit: u32) -> i32 {
-            view_of(unit, |u| u.class().map_or(0, |c| c.unit_class().fields.mAirTrafficType)).unwrap_or(0)
+        fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World) {
+            let index = queue as u32;
+            let actor = crate::units::goals::QueuePass::clear_order(self.owner, unit, index as usize, sim_world);
+            crate::units::cu_misc::finish_queue_clear(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                actor,
+                index,
+                sim_world,
+            );
         }
-        fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
-            crate::units::goals::clear_queue(crate::units::goal_spec::resolve(unit), queue as usize);
+        fn unit_clear_all_goal_queues(&mut self, unit: u32, sim_world: &mut crate::World) {
+            crate::units::cu_small::clear_actor_queues(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                crate::units::goals::QueueActor::Live(unit),
+                sim_world,
+            );
         }
-        fn unit_clear_air_traffic(&mut self, unit: u32) {
+        fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64, sim_world: &mut crate::World) {
+            crate::units::goals::queue_and_refresh(
+                self.owner,
+                UnitQueries::order(unit),
+                crate::units::goals::QueueEntry { index: queue as i32 as usize, goal: Some(goal.id()) },
+                sim_world,
+            )
+        }
+        fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64, sim_world: &mut crate::World) {
             use crate::units::{
-                host_fwd::{class_fields_opt, p, with_player},
-                rec,
+                goal_obj::GoalMutation,
+                goals::{QueueCommand, TimerUpdate},
             };
-            let object = crate::units::goal_spec::resolve(unit);
-            let player = rec::unit_player_handle(object);
-            let idx = class_fields_opt(rec::unit_class_handle(object)).map_or(0, |k| k.mAirTrafficType as usize - 1);
-            if let Some(atc) = with_player(player, |pl| pl.objects.mAirTraffic[idx]).flatten() {
-                crate::units::atc::host_clear_airport_queue(atc, p(object), 0);
+            let update = TimerUpdate::Restart { delay: ms as i32 };
+            (unit, QueueCommand::Timer { index: queue as usize, update }).commit_for(self.owner, sim_world);
+        }
+        fn unit_goal_clone(&mut self, unit: u32, sim_world: &mut crate::World) -> Option<GoalHandle> {
+            // mGoalState->Clone()
+            let goal = self.view_of(unit, |_, u| u.goal_id(), sim_world).flatten()?;
+            // SAFETY: the unit's live goal
+            GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal, sim_world))
+        }
+        fn garrison_rally_load(&mut self, garrison: u32, sim_world: &mut crate::World) -> Option<GoalHandle> {
+            GoalHandle::live(uh::garrison_rally_load(&mut UhGame(self.owner), garrison, sim_world))
+        }
+        fn object_record(&mut self, unit: u32, sim_world: &crate::World) -> Option<EeUnitRecord> {
+            self.view_of(unit, |world, u| selected_object(world, unit, u), sim_world)
+        }
+        fn unit_air_traffic_type(&mut self, unit: u32, sim_world: &crate::World) -> i32 {
+            self.view_of(
+                unit,
+                |world, u| u.class_in(world).map_or(0, |c| c.unit_class().fields.mAirTrafficType),
+                sim_world,
+            )
+            .unwrap_or(0)
+        }
+        fn unit_queue_clear(&mut self, unit: u32, queue: i64, sim_world: &mut crate::World) {
+            crate::units::goals::clear_order_queue(self.owner, unit, queue as usize, sim_world);
+        }
+        fn unit_clear_air_traffic(&mut self, unit: u32, sim_world: &mut crate::World) {
+            crate::units::atc::clear_order(self.owner, unit, sim_world);
+        }
+        fn unit_refresh_goals(&mut self, unit: u32, sim_world: &mut crate::World) {
+            use crate::units::{goal_obj::GoalMutation, goals::QueueCommand};
+            (unit, QueueCommand::Refresh).commit_for(self.owner, sim_world);
+        }
+        fn unit_clear_build_targets(&mut self, unit: u32, sim_world: &mut crate::World) {
+            use crate::units::{
+                cu_world::{drain_build_targets, BuildQueueStep},
+                step::StepUnit,
+            };
+            drain_build_targets(self.owner, StepUnit::Live(unit), BuildQueueStep::Start, sim_world);
+        }
+        fn unit_action_changed(&mut self, unit: u32, sim_world: &mut crate::World) {
+            UnitQueries::order(unit)
+                .inspect_target_for(
+                    self.owner,
+                    |order| crate::units::uck_kinds::ActionChange::for_unit(order.world, order.handle),
+                    sim_world,
+                )
+                .deliver(self.owner, sim_world);
+        }
+        fn unit_halt(&mut self, unit: u32, sim_world: &mut crate::World) {
+            use crate::units::{
+                cu_world::{drain_build_targets, BuildQueueStep},
+                step::StepUnit,
+            };
+            let handle = drain_build_targets(self.owner, StepUnit::Live(unit), BuildQueueStep::Start, sim_world);
+            crate::units::cu_misc::finish_halt(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                handle,
+                sim_world,
+            );
+        }
+        fn unit_load_traits(&mut self, unit: u32, sim_world: &crate::World) -> u8 {
+            UnitQueries::order(unit).inspect_target_for(self.owner, |order| order.load_traits(), sim_world)
+        }
+        fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier> {
+            self.view_of(
+                part,
+                |world, unit| {
+                    let id = unit.complex_unit_in(world)?.id();
+                    if id == EE_UNIT_ID_NONE {
+                        return None;
+                    }
+                    let carrier = UnitQueries::order(id).resolve(world);
+                    Some(LoadCarrier {
+                        id,
+                        goal: LoadGoalRef::live(carrier.load_goal(kind)),
+                        traits: carrier.load_traits(),
+                    })
+                },
+                sim_world,
+            )?
+        }
+        fn load_goal_add_units(&mut self, goal: LoadGoalRef, units: &[u32], sim_world: &mut crate::World) {
+            if units.is_empty() {
+                return;
+            }
+            let Some(goal) = goal.id() else { return };
+            crate::units::goal_calls::append_load_order(
+                self.owner,
+                crate::units::load::AddPassengers::Registered(goal, units),
+                sim_world,
+            );
+        }
+        fn load_goal_new(
+            &mut self,
+            kind: u8,
+            carrier: u32,
+            units: &[u32],
+            flag: bool,
+            sim_world: &mut crate::World,
+        ) -> LoadGoalRef {
+            LoadGoalRef::live(Some(crate::units::goal_calls::load_order(
+                self.owner, kind, flag, carrier, units, sim_world,
+            )))
+        }
+        fn load_goal_fields(&mut self, goal: LoadGoalRef, sim_world: &crate::World) -> (bool, i32, i32) {
+            crate::units::load::order_fields(self.owner, goal.id(), sim_world)
+        }
+        fn load_goal_clone(&mut self, goal: LoadGoalRef, sim_world: &mut crate::World) -> Option<GoalHandle> {
+            // SAFETY: a live load goal the unit's queue holds
+            GoalHandle::live(crate::units::goal_spec::clone_in(self.owner, goal.id(), sim_world))
+        }
+        fn unit_take_load_goal(&mut self, unit: u32, goal: LoadGoalRef, sim_world: &mut crate::World) {
+            crate::units::goals::set_order_goal(self.owner, unit, goal.id().expect("a load goal"), sim_world);
+        }
+        fn order_warning(
+            &mut self,
+            player: PlayerRef,
+            [x, y]: [i64; 2],
+            warning: OrderWarning,
+            sim_world: &mut crate::World,
+        ) {
+            use crate::units::{player::PlayerEdit, player_events::EventBatch};
+            let player = player.raw();
+            let mut batch = EventBatch::message(player, (x as i32, y as i32), warning.message());
+            while let Some(boundary) = PlayerEdit::run(self.owner, player, |edit| batch.advance(edit.world), sim_world)
+            {
+                boundary.deliver(self.owner, sim_world);
             }
         }
-        fn unit_refresh_goals(&mut self, unit: u32) {
-            // RefreshGoals, then RefreshActiveGoal (goals.rs)
-            let object = crate::units::goal_spec::resolve(unit);
-            crate::units::goals::refresh_both(object);
+        fn group_add_unit(&mut self, group: GroupRef, unit: u32, sim_world: &mut crate::World) {
+            go::CommandMember::Live(unit).join(self.owner, group.id(), sim_world)
         }
-        fn unit_clear_build_targets(&mut self, unit: u32) {
-            crate::units::cu_world::clear_build_targets(&mut crate::units::cu_body::game::Game::default(), by_id(unit))
-        }
-        fn unit_action_changed(&mut self, unit: u32) {
-            let complex = by_id(unit);
-            crate::units::uck_kinds::game::action_changed(crate::units::rec::unit_class_handle(complex), complex);
-        }
-        fn unit_halt(&mut self, unit: u32) {
-            crate::units::cu_misc::halt(&mut crate::units::cu_body::game::Game::default(), by_id(unit))
-        }
-        fn unit_load_traits(&mut self, unit: u32) -> u8 {
-            uh::unit_load_traits(&mut UhGame::default(), unit)
-        }
-        fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef {
-            href(uh::unit_load_goal(&mut UhGame::default(), unit, kind))
-        }
-        fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
-            uh::load_goal_add_units(&mut UhGame::default(), goal.0 as usize as u64, units)
-        }
-        fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef {
-            href(uh::load_goal_new(&mut UhGame::default(), kind, carrier, units, flag))
-        }
-        fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i32, i32) {
-            uh::load_goal_fields(&mut UhGame::default(), goal.0 as usize as u64)
-        }
-        fn load_goal_clone(&mut self, goal: HostRef) -> Option<GoalHandle> {
-            // SAFETY: a live load goal the unit's queue holds
-            goal_from_u64(crate::units::goal_spec::clone(goal.0 as usize as u64))
-        }
-        fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
-            let object = crate::units::goal_spec::resolve(unit);
-            crate::units::goals::set_goal(object, goal.0 as usize as u64, false, 0, &mut crate::units::goals::Goals);
-        }
-        fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
-            use crate::units::host_fwd::{add_event, NO_SOURCE};
-            add_event(player.0 as u64, x as i32, y as i32, NO_SOURCE, 2, code);
-        }
-        fn group_add_unit(&mut self, group: HostRef, unit: u32) {
-            let complex = crate::units::ffi::UnitLookup::Live.resolve(unit) as u64;
-            go::add_member(&mut GameGroups, grp(group), complex, true)
-        }
-        fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>) {
+        fn transport_filter(
+            &mut self,
+            transport: u32,
+            units: &mut Vec<u32>,
+            rejected: &mut Vec<u32>,
+            sim_world: &crate::World,
+        ) {
             // the kept ids in place, the rejected as the first `gone` of a zeroed buffer as long as the units
-            let (kept, out) = uh::transport_filter(&mut UhGame::default(), transport, units);
+            let (kept, out) = crate::units::ucn_noted::filter_order(self.owner, transport, units, sim_world);
             let gone = units.len() - kept.len().min(units.len());
             let mut buffer = vec![0u32; units.len()];
             for (slot, id) in buffer.iter_mut().zip(out) {
@@ -1007,78 +1703,134 @@ pub mod game {
             units.copy_from_slice(&kept[..n]);
             rejected.extend_from_slice(&buffer[..gone]);
         }
-        fn research_node(&mut self, player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
-            let (bits, kind) = uh::research_node(&mut UhGame::default(), player.0 as usize as u64, technology);
-            (bits & EE_UNITS_RESEARCH_FOUND != 0).then_some(crate::units::research::ResearchNode {
-                kind,
-                hero: bits & EE_UNITS_RESEARCH_HERO != 0,
-                bundeswehr: bits & EE_UNITS_RESEARCH_BUNDESWEHR != 0,
-                makes_unit: bits & EE_UNITS_RESEARCH_MAKES_UNIT != 0,
-                epoch: bits & EE_UNITS_RESEARCH_EPOCH != 0,
-            })
-        }
-        fn scenario_game(&mut self) -> bool {
-            crate::world::view::world_options(false).mIsScenarioGame
-        }
-        fn unit_shares_research(&mut self, unit: u32, unit_type: i64) -> bool {
-            view_of(unit, |u| {
-                u.class().is_some_and(|c| crate::units::cls_answers::shares_research(&c.unit_class().fields, unit_type))
-            })
-            .unwrap_or(false)
-        }
-        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-            // GetBuildQueueSize(), mCurrentResearch, mIsDisabled
-            view_of(unit, |u| {
-                (u.build_queue_len(), u.complex_fields().mCurrentResearch, u.complex_fields().mIsDisabled)
-            })
-            .unwrap_or((0, 0, false))
-        }
-        fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            crate::units::cu_more::queue_research(
-                &mut crate::units::cu_body::game::Game::default(),
-                by_id(unit),
+        fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool, sim_world: &mut crate::World) {
+            crate::units::cu_cargo::queue_order(
+                &mut crate::units::cu_body::game::Game::for_owner(self.owner),
+                unit,
                 technology,
                 front,
+                sim_world,
             );
         }
-        fn player_hack_class(&mut self, player: HostRef) -> i32 {
-            with_player(player, |p| p.player().fields.mHackUnitClass as i32).unwrap_or(0)
+        fn hack_placement(
+            &mut self,
+            sender: PlayerRef,
+            request: hack::Request,
+            sim_world: &crate::World,
+        ) -> (i32, Option<hack::Placement>) {
+            request.read(sim_world, sender.raw())
         }
-        fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
-            let slot = crate::units::rec::ClassRef::at(usize::try_from(unit_type).ok()?)?;
-            let class = crate::units::uc_create::ClassProfile::read(slot)?;
-            Some((class.category as u32, class.land_building))
-        }
-        fn building_origin(&mut self, player_id: i64, unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-            crate::units::host_fwd::placement_upgrade(
-                player_id,
-                crate::units::host_fwd::Placement::Origin(unit_type, center),
-            )
-            .origin
-        }
-        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
-            uh::hack_create_unit(&mut UhGame::default(), unit_type, x, y, player_id)
+        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, sim_world: &mut crate::World) {
+            uh::hack_create_unit(&mut UhGame(self.owner), unit_type, x, y, player_id, sim_world)
         }
     }
 
-    impl<C: FnMut(crate::units::uu_body::UnitAction)> ConstructionHost for GameHost<C> {
-        fn make_building(&mut self, player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
-            let building = crate::units::uu_body::game::place(
-                player.0 as usize as u64,
-                unit_type,
-                [x as i32, y as i32],
-                &mut self.commands,
-            );
-            uh::building_id(&mut UhGame::default(), building)
+    impl crate::units::research::ResearchRead for &crate::World {
+        fn research_node(
+            &mut self,
+            player: PlayerRef,
+            technology: i32,
+        ) -> Option<crate::units::research::ResearchNode> {
+            let world = *self;
+            let player = player.raw();
+            let node = uh::ResearchOptions(technology).read(world, player)?;
+            Some(crate::units::research::ResearchNode {
+                kind: node.kind,
+                hero: node.hero,
+                scenario: node.hero && crate::units::player::Scenario.read(world, player),
+                bundeswehr: node.bundeswehr,
+                makes_unit: node.makes_unit,
+                epoch: node.epoch,
+            })
+        }
+        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
+            let world = *self;
+            world
+                .command_member(unit)
+                .map(|u| {
+                    let complex = u.complex_unit_in(world).map_or(EE_UNIT_ID_NONE, |c| c.id());
+                    let selected = world.unit_record(unit).unwrap_or_else(|| selected_object(world, unit, &u));
+                    crate::units::research::Candidate::check(
+                        complex,
+                        Some(selected),
+                        building_type,
+                        || {
+                            u.class_in(world).is_some_and(|c| {
+                                crate::units::cls_answers::shares_research(&c.unit_class().fields, building_type)
+                            })
+                        },
+                        // The fallback object record deliberately has built=0.
+                        || world.unit_record(complex).is_some_and(|record| record.built != 0),
+                    )
+                })
+                .unwrap_or(crate::units::research::Candidate { complex: EE_UNIT_ID_NONE, eligible: false })
+        }
+        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
+            // GetBuildQueueSize(), mCurrentResearch, mIsDisabled
+            self.command_member(unit)
+                .map(|u| (u.build_queue_len(), u.complex_fields().mCurrentResearch, u.complex_fields().mIsDisabled))
+                .unwrap_or((0, 0, false))
         }
 
-        fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64) {
-            uh::hack_create_building(&mut UhGame::default(), unit_type, x, y, player_id, |unit| {
-                let complex = crate::units::rec::complex_handle(unit);
-                crate::units::cu_body::game::set_built_with_input(complex, true, false, true, |unit_id| {
-                    self.replant(unit_id);
-                });
-            })
+        fn building(&mut self, id: u32) -> Option<i64> {
+            self.unit_record(id).filter(|u| u.owner == id >> 24 && u.hit_points > 0).map(|u| u.unit_type)
+        }
+        fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>) {
+            member_ids(self, selection, ids);
+        }
+        fn alive(&mut self, id: u32) -> bool {
+            self.unit_record(id)
+                .map_or_else(|| self.command_member(id).is_some_and(|u| u.hit_points() > 0), |u| u.hit_points > 0)
+        }
+    }
+
+    impl ConstructionHost for GameHost<&dyn GameWorld> {
+        fn granary_farms(&mut self, building: u32, first: u32, farms: &mut Vec<u32>, sim_world: &mut crate::World) {
+            self.collect_farms(crate::units::grp_fwd_view::FarmSearch::Granary { building, first }, farms, sim_world)
+        }
+
+        fn make_building(
+            &mut self,
+            player: PlayerRef,
+            unit_type: i32,
+            [x, y]: [i64; 2],
+            sim_world: &mut crate::World,
+        ) -> u32 {
+            let building = crate::units::uu_body::game::place(
+                self.owner,
+                player.raw(),
+                unit_type,
+                [x as i32, y as i32],
+                sim_world,
+            );
+            if building == 0 {
+                return EE_UNIT_ID_NONE;
+            }
+            UnitQueries { unit: building, class: None }.inspect_target_for(
+                self.owner,
+                |target| target.unit().map_or(0, |u| u.rts.mUnitID),
+                sim_world,
+            )
+        }
+
+        fn hack_create_building(
+            &mut self,
+            unit_type: i32,
+            [x, y]: [i64; 2],
+            player_id: i64,
+            sim_world: &mut crate::World,
+        ) {
+            uh::hack_create_building(
+                &mut UhGame(self.owner),
+                unit_type,
+                x,
+                y,
+                player_id,
+                |complex, sim_world| {
+                    crate::units::cu_body::game::complete_building(self.owner, complex, false, true, sim_world);
+                },
+                sim_world,
+            )
         }
     }
 }
@@ -1088,68 +1840,54 @@ pub(crate) mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    #[test]
-    fn construction_routes_replants_to_the_active_sender() {
-        use crate::units::uu_body::UnitAction;
-        let mut sent = Vec::new();
-        let mut first = GameHost::building(|action| sent.push(action));
-        let mut other = Vec::new();
-        let mut second = GameHost::building(|action| other.push(action));
-        first.replant(17);
-        second.replant(9);
-        first.replant(42);
-        assert!(matches!(other[..], [UnitAction::Replant { unit_id: 9 }]));
-        assert!(matches!(sent[..], [UnitAction::Replant { unit_id: 17 }, UnitAction::Replant { unit_id: 42 }]));
-    }
-
     /// A host call as the mock saw it (goals by kind)
     #[derive(Debug, PartialEq)]
     pub(crate) enum Call {
-        NewGroup(HostRef, HostRef),
-        Fill(HostRef, HostRef, i32, i32),
-        Release(HostRef),
-        Pending(HostRef, HostRef),
-        KeepMobile(HostRef),
-        ClearGoal(HostRef),
+        NewGroup(PlayerRef, GroupRef),
+        Fill(GroupRef, GroupRef, i32, i32),
+        Release(GroupRef),
+        Pending(PlayerRef, GroupRef),
+        KeepMobile(GroupRef),
+        ClearGoal(GroupRef),
         GoalNew(u32, u8),
-        SetGoal(HostRef, u8, bool),
-        SetAction(HostRef, i32),
-        Plan(HostRef),
+        SetGoal(GroupRef, u8, bool),
+        SetAction(GroupRef, i32),
+        Plan(GroupRef),
         Random(i32, i32),
-        Acknowledge(HostRef, HostRef, i32),
+        Acknowledge(PlayerRef, GroupRef, i32),
         MapHeight(u32, u32),
-        KeepGround(HostRef),
-        Send(HostRef, u32, HostRef, i32, i32),
-        AcknowledgeUnit(HostRef, u32),
+        KeepGround(GroupRef),
+        Send(GroupRef, u32, PlayerRef, i32, i32),
+        AcknowledgeUnit(PlayerRef, u32),
         TownPoint(u32),
-        AddUnitTile(u32, u32, HostRef),
+        AddUnitTile(u32, u32, PlayerRef),
         Route(u32),
         ObjectType(u32),
-        Queued(HostRef, bool),
-        SpreadResource(HostRef, u32),
-        SpreadTile(HostRef, i64, i64),
+        Queued(GroupRef, bool),
+        SpreadResource(GroupRef, u32),
+        SpreadTile(GroupRef, i64, i64),
         AddBuildTarget(u32, u32),
         OrderRepair(u32, u32),
-        AddMember(HostRef, u32),
-        KeepNonCitizens(HostRef),
-        LonePatrol(HostRef, u32, u32),
-        InsertPoint(u32, u32, u32, HostRef),
+        AddMember(GroupRef, u32),
+        KeepNonCitizens(GroupRef),
+        LonePatrol(PlayerRef, u32, u32),
+        InsertPoint(u32, u32, u32, PlayerRef),
         GoalRoute(u32),
-        AddPoint(HostRef, u32, u32, HostRef),
-        GoalAddPoint(u8, u32, u32, HostRef),
-        SpreadUnit(HostRef, u32, i64, i64),
+        AddPoint(PatrolRef, u32, u32, PlayerRef),
+        GoalAddPoint(u8, u32, u32, PlayerRef),
+        SpreadUnit(GroupRef, u32, i64, i64),
         ComplexOf(u32),
         PathPoint(u32, u32, u32),
-        ResetPaths(HostRef),
-        KeepCitizens(HostRef),
+        ResetPaths(GroupRef),
+        KeepCitizens(GroupRef),
         /// player, technology, the points' bits
-        WallPlan(HostRef, i32, [u32; 4]),
-        WallBuild(HostRef, Vec<u64>),
-        SpreadUnload(HostRef, i64, i64),
+        WallPlan(PlayerRef, i32, [u32; 4]),
+        WallBuild(GroupRef, Vec<u64>),
+        SpreadUnload(GroupRef, i64, i64),
         CanUnload(u32),
         SetTransport(u8, u32),
         CanUnloadThere(u8),
-        UnloadWarning(HostRef, i64, i64),
+        UnloadWarning(PlayerRef, i64, i64),
         /// a location goal's facing and group movement flag
         Location(u32, u8, u8),
         TechClass(i32),
@@ -1168,24 +1906,24 @@ pub(crate) mod tests {
         DropGathered(u32),
         WorkFarm(u32, u32),
         UnitSetGoal(u32, u8),
-        Finish(HostRef),
+        Finish(GroupRef),
         CalamityOf(i32),
         CanCast(u32, i32, i32, u32),
         Contains(i64),
         Power(u32),
         Cost,
         UnitPlayer(u32),
-        Split(HostRef, i32, u32),
+        Split(GroupRef, i32, u32),
         Clone(u8),
-        RemoveUnit(HostRef, u32),
+        RemoveUnit(GroupRef, u32),
         ClearGoals(u32),
         ObjectHitPoints(u32),
         /// a cast goal's integers
         Ints([i64; 3]),
         /// a goal's arguments: (ctor, unit a, unit b, the point's bits, flag a, object)
         Spec(u32, u32, u32, [u32; 3], u8, usize),
-        PlayerSelection(HostRef),
-        SeenBy(u32, HostRef),
+        PlayerSelection(PlayerRef),
+        SeenBy(u32, PlayerRef),
         GhostSeen(u32),
         Attackable(u32, i64),
         Targetable(u32),
@@ -1214,8 +1952,8 @@ pub(crate) mod tests {
         AddLoadUnits(usize, Vec<u32>),
         NewLoad(u8, u32, Vec<u32>, bool),
         TakeLoadGoal(u32, usize),
-        Event(HostRef, i64, i64, i32),
-        AddUnit(HostRef, u32),
+        Event(PlayerRef, i64, i64, i32),
+        AddUnit(GroupRef, u32),
         Filter(u32, Vec<u32>),
         QueueResearch(u32, i32, bool),
         /// the cheat's unit (type, the point's bits, player id) and building (type, corner, player id)
@@ -1320,15 +2058,52 @@ pub(crate) mod tests {
         pub map_size: i64,
     }
 
+    impl crate::units::commands::CastChecks for MockHost {
+        type Player = PlayerRef;
+        fn target_matches(&mut self, request: CastRequest) -> bool {
+            let unit = request.unit;
+            let [x, y] = request.tile;
+            self.calls.push(Call::CanCast(unit, x, y, request.target));
+            self.cast_at.get(&unit).copied().unwrap_or(1) == 0
+        }
+        fn eligible(
+            &mut self,
+            player: PlayerRef,
+            caster: crate::units::commands::Caster,
+            sim_world: &crate::World,
+        ) -> bool {
+            self.caster(player, caster.technology, caster.unit, caster.check, sim_world)
+                .is_some_and(|status| status.allowed())
+        }
+    }
+
     impl Host for MockHost {
-        fn unit(&mut self, id: u32) -> Option<EeUnitRecord> {
-            self.units.get(&id).copied()
+        fn command_unit(
+            &mut self,
+            id: u32,
+            viewer: Option<u64>,
+            _sim_world: &crate::World,
+        ) -> crate::units::group::CommandUnit {
+            let record = self.units.get(&id).copied();
+            let hostile = record
+                .zip(viewer)
+                .is_some_and(|(u, p)| u.player != p && crate::units::players::hostile_to(&self.players, u.player, p));
+            let unit_type =
+                record.map_or_else(|| self.object_types.get(&id).map_or(-1, |&kind| i64::from(kind)), |u| u.unit_type);
+            crate::units::group::CommandUnit { record, hostile, unit_type }
         }
-        fn group_ids(&mut self, group: HostRef, out: &mut Vec<u32>) {
+        fn read_group(
+            &mut self,
+            group: GroupRef,
+            out: &mut Vec<u32>,
+            request: GroupRead<'_>,
+            sim_world: &mut crate::World,
+        ) -> Option<u32> {
             out.clear();
-            out.extend(self.groups.get(&(group.0 as usize)).into_iter().flatten());
+            out.extend(self.groups.get(&(group.simulated())).into_iter().flatten());
+            request.finish(self, out, |host, len, _sim_world| Some(host.random(0, len as i32 - 1) as usize), sim_world)
         }
-        fn goal_new(&mut self, spec: &EeGoalSpec) -> Option<GoalHandle> {
+        fn goal_new(&mut self, spec: &EeGoalSpec, _sim_world: &mut crate::World) -> Option<GoalHandle> {
             let trace = crate::units::dry::goal_trace(*spec);
             self.calls.push(Call::GoalNew(trace.tag, trace.first as u8));
             if self.specs {
@@ -1352,54 +2127,779 @@ pub(crate) mod tests {
             }
             let kind = trace.kind;
             self.live += 1;
-            GoalHandle::from_ptr(std::ptr::without_provenance_mut(usize::from(kind) + 1))
+            Some(GoalHandle::simulated(usize::from(kind)))
         }
-        fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
-            ((goal.as_ptr() as usize) - 1) as u8
-        }
-        fn goal_release(&mut self, _goal: GoalHandle) {
+        fn goal_release(&mut self, _goal: GoalHandle, _sim_world: &mut crate::World) {
             self.live -= 1;
         }
-        fn active_group_new(&mut self, player: HostRef) -> HostRef {
+        fn active_group_new(&mut self, player: PlayerRef, _sim_world: &mut crate::World) -> GroupRef {
             self.made += 1;
-            let group = HostRef((0x1000 + self.made) as *mut c_void);
-            self.groups.insert(group.0 as usize, Vec::new());
+            let group = GroupRef::from(0x1000 + self.made);
+            self.groups.insert(group.simulated(), Vec::new());
             self.calls.push(Call::NewGroup(player, group));
             group
         }
-        fn group_fill(&mut self, group: HostRef, selection: HostRef, sort: i32, slot: i32) {
+        fn form_group(
+            &mut self,
+            player: PlayerRef,
+            selection: GroupRef,
+            formation: Formation,
+            sim_world: &mut crate::World,
+        ) -> Option<GroupRef> {
+            let group = self.active_group_new(player, sim_world);
+            let slot = formation.slot();
             let ids = self.fills.get(&slot).cloned().unwrap_or_default();
-            self.groups.insert(group.0 as usize, ids);
-            self.calls.push(Call::Fill(group, selection, sort, slot));
+            let empty = ids.is_empty();
+            self.groups.insert(group.simulated(), ids);
+            self.calls.push(Call::Fill(group, selection, i32::from(formation.by_speed()), slot));
+            if let Formation::Attack { queued, .. } = formation {
+                self.calls.push(Call::Queued(group, queued));
+            }
+            match formation.transfer(empty) {
+                GroupTransfer::Keep => (),
+                GroupTransfer::Pending => self.pending_push(player, group, sim_world),
+                GroupTransfer::Release => {
+                    self.group_release(group, sim_world);
+                    return None;
+                }
+            }
+            if let Formation::Resource { target, queued } = formation {
+                self.calls.push(Call::Queued(group, queued));
+                if !self.mobile.is_empty() {
+                    if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
+                        ids.retain(|id| self.mobile.contains(id));
+                    }
+                }
+                self.calls.push(Call::SpreadResource(group, target));
+            }
+            Some(group)
         }
-        fn group_release(&mut self, group: HostRef) {
-            self.groups.remove(&(group.0 as usize));
+        fn group_release(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
+            self.groups.remove(&(group.simulated()));
             self.calls.push(Call::Release(group));
         }
-        fn pending_push(&mut self, player: HostRef, group: HostRef) {
+        fn pending_push(&mut self, player: PlayerRef, group: GroupRef, _sim_world: &mut crate::World) {
             self.calls.push(Call::Pending(player, group));
         }
-        fn group_keep_mobile(&mut self, group: HostRef) {
+        fn group_keep_mobile(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
             let mobile = self.mobile.clone();
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
                 ids.retain(|id| mobile.contains(id));
             }
             self.calls.push(Call::KeepMobile(group));
         }
-        fn group_clear_goal(&mut self, group: HostRef) {
-            self.calls.push(Call::ClearGoal(group));
-        }
-        fn group_set_goal(&mut self, group: HostRef, goal: GoalHandle, queued: bool) {
-            let kind = self.goal_kind(&goal);
-            self.goal_release(goal);
-            self.calls.push(Call::SetGoal(group, kind, queued));
-        }
-        fn group_set_action(&mut self, group: HostRef, action: i32) {
+        fn group_order(
+            &mut self,
+            group: GroupRef,
+            goal: GroupGoal,
+            queued: bool,
+            action: i32,
+            start: GroupStart,
+            sim_world: &mut crate::World,
+        ) {
+            if matches!(start, GroupStart::ResetPaths) {
+                self.calls.push(Call::ResetPaths(group));
+            }
+            if !matches!(start, GroupStart::Publish(_)) {
+                self.calls.push(Call::ClearGoal(group));
+            }
+            let goal = goal.record(self, sim_world);
+            if let Some(goal) = goal {
+                let kind = self.goal_kind(&goal);
+                self.goal_release(goal, sim_world);
+                self.calls.push(Call::SetGoal(group, kind, queued));
+            }
             self.calls.push(Call::SetAction(group, action));
-        }
-        fn group_plan(&mut self, group: HostRef) {
+            if let GroupStart::Publish(player) = start {
+                self.pending_push(player, group, sim_world);
+            }
             self.calls.push(Call::Plan(group));
         }
+        fn acknowledge_group(&mut self, player: PlayerRef, group: GroupRef, _sim_world: &mut crate::World) {
+            let count = self.groups.get(&(group.simulated())).map_or(0, Vec::len);
+            if count != 0 {
+                let index = self.random(0, count as i32 - 1);
+                self.calls.push(Call::Acknowledge(player, group, index));
+            }
+        }
+        fn map_height(&mut self, x: f32, y: f32, _sim_world: &crate::World) -> Option<f32> {
+            self.calls.push(Call::MapHeight(x.to_bits(), y.to_bits()));
+            Some(self.height)
+        }
+        fn group_keep_ground_attackers(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
+            let ground = self.ground.clone();
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
+                ids.retain(|id| ground.contains(id));
+            }
+            self.calls.push(Call::KeepGround(group));
+        }
+        fn send_group_command(
+            &mut self,
+            group: GroupRef,
+            target: u32,
+            player: PlayerRef,
+            command: i32,
+            queue: i32,
+            _sim_world: &mut crate::World,
+        ) {
+            self.calls.push(Call::Send(group, target, player, command, queue));
+        }
+        fn acknowledge_unit(&mut self, player: PlayerRef, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::AcknowledgeUnit(player, unit));
+        }
+        fn patrol_leader(
+            &mut self,
+            member: OrderMember,
+            nearest: bool,
+            _sim_world: &crate::World,
+        ) -> Option<(u32, Option<u32>)> {
+            let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
+            let point = if nearest {
+                self.calls.push(Call::TownPoint(unit));
+                self.town_point
+            } else {
+                None
+            };
+            Some((unit, point))
+        }
+        fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: PlayerRef, _sim_world: &mut crate::World) {
+            self.calls.push(Call::AddUnitTile(unit, target, player));
+        }
+        fn unit_patrol_group(&mut self, unit: u32, _sim_world: &crate::World) -> PatrolRef {
+            self.calls.push(Call::Route(unit));
+            PatrolRef::from(self.routes.get(&unit).copied().unwrap_or(0))
+        }
+        fn command_unit_type(&mut self, unit: u32, sim_world: &crate::World) -> i64 {
+            if let Some(record) = self.unit(unit, sim_world) {
+                return record.unit_type;
+            }
+            self.calls.push(Call::ObjectType(unit));
+            self.object_types.get(&unit).map_or(-1, |&kind| i64::from(kind))
+        }
+        fn group_spread_around_tile(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {
+            self.calls.push(Call::SpreadTile(group, x, y));
+        }
+        fn unit_add_build_target(&mut self, unit: u32, target: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::AddBuildTarget(unit, target));
+            self.leave(unit);
+        }
+        fn unit_order_repair(&mut self, unit: u32, target: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::OrderRepair(unit, target));
+        }
+        fn group_add_member(&mut self, group: GroupRef, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::AddMember(group, unit));
+        }
+        fn group_keep_non_citizens(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
+            let keep = self.non_citizens.clone();
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
+                ids.retain(|id| keep.contains(id));
+            }
+            self.calls.push(Call::KeepNonCitizens(group));
+        }
+        fn patrol_new_lone(&mut self, player: PlayerRef, x: f32, y: f32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::LonePatrol(player, x.to_bits(), y.to_bits()));
+        }
+        fn patrol_target(
+            &mut self,
+            member: OrderMember,
+            _: PlayerRef,
+            sim_world: &crate::World,
+        ) -> Option<PatrolTarget> {
+            let unit = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
+            if self.command_unit_type(unit, sim_world) == crate::units::select::EE_UNIT_TYPE_PATH_POINT {
+                return Some(PatrolTarget::Insert(PatrolInsert { unit, object: 0, route: 0, sender: 0 }));
+            }
+            self.calls.push(Call::GoalRoute(unit));
+            Some(PatrolTarget::Goal(PatrolRef::from(self.goal_routes.get(&unit).copied().unwrap_or(0))))
+        }
+        fn patrol_insert_point_at(
+            &mut self,
+            at: PatrolInsert,
+            x: f32,
+            y: f32,
+            player: PlayerRef,
+            _sim_world: &mut crate::World,
+        ) {
+            self.calls.push(Call::InsertPoint(at.unit, x.to_bits(), y.to_bits(), player));
+        }
+        fn patrol_add_point(
+            &mut self,
+            route: PatrolRef,
+            x: f32,
+            y: f32,
+            player: PlayerRef,
+            _sim_world: &mut crate::World,
+        ) {
+            self.calls.push(Call::AddPoint(route, x.to_bits(), y.to_bits(), player));
+        }
+        fn goal_patrol_add_point(
+            &mut self,
+            goal: &GoalHandle,
+            x: f32,
+            y: f32,
+            player: PlayerRef,
+            _sim_world: &mut crate::World,
+        ) {
+            let kind = self.goal_kind(goal);
+            self.calls.push(Call::GoalAddPoint(kind, x.to_bits(), y.to_bits(), player));
+        }
+        fn group_spread_around_unit(
+            &mut self,
+            group: GroupRef,
+            target: u32,
+            [x, y]: [i64; 2],
+            _sim_world: &mut crate::World,
+        ) {
+            // the spread keeps the ids in `mobile` when it is set
+            if !self.mobile.is_empty() {
+                let mobile = self.mobile.clone();
+                if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
+                    ids.retain(|id| mobile.contains(id));
+                }
+            }
+            self.calls.push(Call::SpreadUnit(group, target, x, y));
+        }
+        fn unit_complex_id(&mut self, unit: u32, _sim_world: &crate::World) -> u32 {
+            self.calls.push(Call::ComplexOf(unit));
+            self.complex_of.get(&unit).copied().unwrap_or(unit)
+        }
+        fn path_to_point(
+            &mut self,
+            member: OrderMember,
+            x: f32,
+            y: f32,
+            _sim_world: &crate::World,
+        ) -> Option<(f32, f32, f32)> {
+            let first = member.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
+            self.calls.push(Call::PathPoint(first, x.to_bits(), y.to_bits()));
+            Some(self.path_point.unwrap_or((x, y, 0.0)))
+        }
+        fn group_keep_citizens(&mut self, group: GroupRef, _sim_world: &mut crate::World) {
+            let keep = self.citizens.clone();
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
+                ids.retain(|id| keep.contains(id));
+            }
+            self.calls.push(Call::KeepCitizens(group));
+        }
+        fn wall_plan(
+            &mut self,
+            player: PlayerRef,
+            technology: i32,
+            start: (f32, f32),
+            end: (f32, f32),
+            _sim_world: &mut crate::World,
+        ) -> Vec<u64> {
+            let bits = [start.0.to_bits(), start.1.to_bits(), end.0.to_bits(), end.1.to_bits()];
+            self.calls.push(Call::WallPlan(player, technology, bits));
+            std::mem::take(&mut self.wall_pieces)
+        }
+        fn wall_build(&mut self, group: GroupRef, pieces: &[u64], _sim_world: &mut crate::World) {
+            self.calls.push(Call::WallBuild(group, pieces.to_vec()));
+        }
+        fn group_spread_for_unload(&mut self, group: GroupRef, [x, y]: [i64; 2], _sim_world: &mut crate::World) {
+            self.calls.push(Call::SpreadUnload(group, x, y));
+        }
+        fn unit_can_unload(&mut self, unit: u32, _sim_world: &mut crate::World) -> bool {
+            self.calls.push(Call::CanUnload(unit));
+            self.cargo.contains(&unit)
+        }
+        fn choose_transport(
+            &mut self,
+            ids: &[u32],
+            goal: Option<&GoalHandle>,
+            sim_world: &mut crate::World,
+        ) -> Option<u32> {
+            let unit = ids.iter().copied().find(|&id| self.unit_can_unload(id, sim_world))?;
+            if let Some(goal) = goal {
+                let kind = self.goal_kind(goal);
+                self.calls.push(Call::SetTransport(kind, unit));
+            }
+            Some(unit)
+        }
+        fn goal_can_unload(&mut self, goal: &GoalHandle, _sim_world: &mut crate::World) -> bool {
+            let kind = self.goal_kind(goal);
+            self.calls.push(Call::CanUnloadThere(kind));
+            self.unload_there
+        }
+        fn building_technology(
+            &mut self,
+            _player: PlayerRef,
+            technology: i32,
+            builder: BuildingRequest,
+            _sim_world: &mut crate::World,
+        ) -> Option<(u32, i32, i32)> {
+            let first = builder.first(|group| self.groups.get(&(group.simulated()))?.first().copied())?;
+            self.calls.push(Call::TechClass(technology));
+            let class = self.tech_classes.get(&technology).copied()?;
+            if class == crate::units::commands::EE_UNIT_TYPE_CAPITOL {
+                self.calls.push(Call::Capitols);
+            }
+            if matches!(builder, BuildingRequest::Group(_)) {
+                if BuildingRequest::blocked(class, self.capitols) {
+                    return None;
+                }
+                self.calls.push(Call::CanProduce(technology));
+                if !self.produce {
+                    return None;
+                }
+            }
+            Some((first, class, self.capitols))
+        }
+        fn can_place_on_tile(
+            &mut self,
+            _player: PlayerRef,
+            unit_type: i32,
+            [x, y]: [i64; 2],
+            _sim_world: &crate::World,
+        ) -> bool {
+            self.calls.push(Call::CanPlace(unit_type, x, y));
+            self.place
+        }
+        fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>, _sim_world: &mut crate::World) {
+            self.calls.push(Call::FreeFarms(unit));
+            out.clear();
+            out.extend(&self.free);
+        }
+        fn sort_farms(
+            &mut self,
+            farms: &mut [u32],
+            worker: u32,
+            greater: bool,
+            sim_world: &crate::World,
+        ) -> (i64, i64) {
+            let (x, y) = self.unit(worker, sim_world).map_or((0, 0), |u| (u.tile_x, u.tile_y));
+            self.calls.push(Call::SortFarms(farms.to_vec(), x, y, greater));
+            if greater {
+                farms.sort_by(|a, b| b.cmp(a));
+            } else {
+                farms.sort();
+            }
+            (x, y)
+        }
+        fn unit_add_farm_target(&mut self, unit: u32, target: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::AddFarm(unit, target));
+        }
+        fn unit_order_build(&mut self, unit: u32, target: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::OrderBuild(unit, target));
+            self.leave(unit);
+        }
+        fn unit_start_action(&mut self, unit: u32, action: i32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::StartAction(unit, action));
+        }
+        fn farm_route(&mut self, unit: u32, sites: &mut Vec<u32>, _sim_world: &crate::World) -> u32 {
+            self.calls.push(Call::LoadFarm(unit));
+            let farm = self.load_farms.get(&unit).copied().unwrap_or(EE_UNIT_ID_NONE);
+            sites.clear();
+            if farm != EE_UNIT_ID_NONE {
+                self.calls.push(Call::DropSites(farm));
+                sites.extend(self.drop_sites.get(&farm).into_iter().flatten());
+            }
+            farm
+        }
+        fn can_take(&mut self, target: u32, unit: u32, _sim_world: &crate::World) -> bool {
+            self.calls.push(Call::CanTake(target, unit));
+            self.takes.contains(&unit)
+        }
+        fn unit_drop_gathered(&mut self, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::DropGathered(unit));
+        }
+        fn work_farm(&mut self, farm: u32, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::WorkFarm(farm, unit));
+        }
+        fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle, sim_world: &mut crate::World) {
+            let kind = self.goal_kind(&goal);
+            self.goal_release(goal, sim_world);
+            self.calls.push(Call::UnitSetGoal(unit, kind));
+        }
+        fn finish_pending_group(&mut self, player: PlayerRef, group: GroupRef, sim_world: &mut crate::World) {
+            self.pending_push(player, group, sim_world);
+            self.calls.push(Call::Finish(group));
+        }
+        fn calamity_of(
+            &mut self,
+            _player: PlayerRef,
+            technology: i32,
+            _sim_world: &crate::World,
+        ) -> Option<(CalamityRef, i32, bool)> {
+            self.calls.push(Call::CalamityOf(technology));
+            self.calamity.map(|(class, class_enum, all)| (CalamityRef(class as u64), class_enum, all))
+        }
+        fn cast_member(
+            &mut self,
+            player: PlayerRef,
+            request: CastRequest<OrderMember>,
+            sim_world: &crate::World,
+        ) -> Option<(u32, bool)> {
+            let request = request.resolve(|group, index| self.groups.get(&(group.simulated()))?.get(index).copied())?;
+            Some((request.unit, request.allowed(self, player, sim_world)))
+        }
+        fn caster(
+            &mut self,
+            _player: PlayerRef,
+            _technology: i32,
+            unit: u32,
+            check: CastCheck,
+            sim_world: &crate::World,
+        ) -> Option<Eligibility> {
+            let kind = if matches!(check, CastCheck::Split(_)) {
+                1
+            } else {
+                let hp = self.unit(unit, sim_world).map_or_else(
+                    || {
+                        self.calls.push(Call::ObjectHitPoints(unit));
+                        i64::from(self.object_hp.get(&unit).copied().unwrap_or(0))
+                    },
+                    |u| u.hit_points,
+                );
+                if hp <= 0 || matches!(check, CastCheck::RejectedTarget) {
+                    return None;
+                }
+                self.command_unit_type(unit, sim_world)
+            };
+            self.calls.push(Call::Contains(kind));
+            let contains = self.contains.contains(&kind);
+            let power = (contains && !matches!(check, CastCheck::All)).then(|| {
+                self.calls.push(Call::Power(unit));
+                self.calls.push(Call::Cost);
+                (self.power.get(&unit).copied().unwrap_or(0), self.cost)
+            });
+            Some(Eligibility { kind, contains, power })
+        }
+        fn unit_player(&mut self, unit: u32, _sim_world: &crate::World) -> PlayerRef {
+            self.calls.push(Call::UnitPlayer(unit));
+            PlayerRef(0x9000)
+        }
+        fn group_split_calamity_casters(
+            &mut self,
+            group: GroupRef,
+            _class: CalamityRef,
+            _player: PlayerRef,
+            technology: i32,
+            target: u32,
+            _sim_world: &mut crate::World,
+        ) {
+            // the split keeps the ids in `mobile` when it is set
+            if !self.mobile.is_empty() {
+                let mobile = self.mobile.clone();
+                if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
+                    ids.retain(|id| mobile.contains(id));
+                }
+            }
+            self.calls.push(Call::Split(group, technology, target));
+        }
+        fn goal_clone(&mut self, goal: &GoalHandle, _sim_world: &mut crate::World) -> Option<GoalHandle> {
+            let kind = self.goal_kind(goal);
+            self.calls.push(Call::Clone(kind));
+            self.live += 1;
+            Some(GoalHandle::simulated(usize::from(kind)))
+        }
+        fn group_remove_unit(&mut self, group: GroupRef, unit: u32, _sim_world: &mut crate::World) {
+            if let Some(ids) = self.groups.get_mut(&(group.simulated())) {
+                if let Some(at) = ids.iter().position(|&id| id == unit) {
+                    ids.remove(at);
+                }
+            }
+            self.calls.push(Call::RemoveUnit(group, unit));
+        }
+        fn unit_clear_goals(&mut self, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::ClearGoals(unit));
+        }
+        fn player_selection(&mut self, player: PlayerRef, _sim_world: &crate::World) -> GroupRef {
+            self.calls.push(Call::PlayerSelection(player));
+            GroupRef::from(self.selections.get(&(player.0 as usize)).copied().unwrap_or(0))
+        }
+        fn airport_selection(
+            &mut self,
+            selection: GroupRef,
+            player: PlayerRef,
+            target: Option<crate::units::rally::AirportTarget>,
+            ids: &mut Vec<u32>,
+            sim_world: &mut crate::World,
+        ) -> Option<(EeUnitRecord, bool)> {
+            ids.clear();
+            if !selection.is_missing() {
+                self.group_ids(selection, ids, sim_world);
+            }
+            let request = target?;
+            let (target, hostile) = self.command_unit(request.id, Some(player.raw()), sim_world).target(request.id)?;
+            let attack = hostile
+                && {
+                    self.calls.push(Call::SeenBy(target.id, player));
+                    self.seen.contains(&target.id)
+                }
+                && {
+                    self.calls.push(Call::Attackable(target.id, i64::from(request.damage_index)));
+                    self.attackable.contains(&target.id) || request.any_visible
+                };
+            Some((target, attack))
+        }
+        fn rally_attack(
+            &mut self,
+            unit: u32,
+            viewer: PlayerRef,
+            aircraft: Option<u32>,
+            _sim_world: &crate::World,
+        ) -> bool {
+            self.calls.push(Call::SeenBy(unit, viewer));
+            if !self.seen.contains(&unit) {
+                self.calls.push(Call::GhostSeen(unit));
+                if self.off_tiles.contains(&unit) || !self.ghosts.contains(&unit) {
+                    return false;
+                }
+            }
+            self.calls.push(Call::Targetable(unit));
+            self.targetable.contains(&unit)
+                && aircraft.is_none_or(|actor| {
+                    self.calls.push(Call::CanAttackClass(actor, unit));
+                    self.attackable.contains(&unit)
+                })
+        }
+        fn unit_max_hit_points(&mut self, unit: u32, _sim_world: &crate::World) -> i32 {
+            self.calls.push(Call::MaxHitPoints(unit));
+            self.max_hp.get(&unit).copied().unwrap_or(0)
+        }
+        fn unit_garrison_capacity(&mut self, unit: u32, _sim_world: &crate::World) -> i32 {
+            self.calls.push(Call::GarrisonCapacity(unit));
+            self.garrison_capacity.get(&unit).copied().unwrap_or(0)
+        }
+        fn unit_has_tile_node(&mut self, unit: u32, _sim_world: &crate::World) -> bool {
+            self.calls.push(Call::TileNode(unit));
+            !self.off_tiles.contains(&unit)
+        }
+        fn next_rally_member(
+            &mut self,
+            units: &mut std::vec::IntoIter<u32>,
+            building_type: i64,
+            sim_world: &crate::World,
+        ) -> Option<(u32, i64)> {
+            units.find_map(|unit| {
+                let selected = self.command_unit(unit, None, sim_world);
+                if selected.unit_type != building_type {
+                    self.calls.push(Call::SharesRally(unit, building_type));
+                    if !self.shares_rally.contains(&unit) {
+                        return None;
+                    }
+                }
+                let category = selected.record.map_or(-1, |u| u.category);
+                if crate::units::rally::needs_rally_queue(building_type, category) {
+                    self.calls.push(Call::NumQueues(unit));
+                    if self.num_queues.get(&unit).copied().unwrap_or(2) < 2 {
+                        return None;
+                    }
+                }
+                Some((unit, category))
+            })
+        }
+        fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {
+            self.calls.push(Call::ClearQueue(unit, queue));
+        }
+        fn unit_clear_all_goal_queues(&mut self, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::ClearAllQueues(unit));
+        }
+        fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64, sim_world: &mut crate::World) {
+            let kind = self.goal_kind(&goal);
+            self.goal_release(goal, sim_world);
+            self.calls.push(Call::QueueGoal(unit, kind, queue));
+        }
+        fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64, _sim_world: &mut crate::World) {
+            self.calls.push(Call::QueueTimer(unit, queue, ms));
+        }
+        fn unit_goal_clone(&mut self, unit: u32, _sim_world: &mut crate::World) -> Option<GoalHandle> {
+            self.calls.push(Call::GoalStateClone(unit));
+            let kind = self.units.get(&unit).map_or(0, |u| u.goal_kind as u8);
+            self.live += 1;
+            Some(GoalHandle::simulated(usize::from(kind)))
+        }
+        fn garrison_rally_load(&mut self, garrison: u32, _sim_world: &mut crate::World) -> Option<GoalHandle> {
+            self.calls.push(Call::GarrisonLoad(garrison));
+            if !self.garrison_valid {
+                return None;
+            }
+            self.live += 1;
+            Some(GoalHandle::simulated(12))
+        }
+        fn object_record(&mut self, unit: u32, _sim_world: &crate::World) -> Option<EeUnitRecord> {
+            self.calls.push(Call::ObjectRecord(unit));
+            self.objects.get(&unit).copied()
+        }
+        fn unit_air_traffic_type(&mut self, unit: u32, _sim_world: &crate::World) -> i32 {
+            self.air_traffic.get(&unit).copied().unwrap_or(0)
+        }
+        fn unit_queue_clear(&mut self, unit: u32, queue: i64, _sim_world: &mut crate::World) {
+            self.calls.push(Call::QueueClear(unit, queue));
+        }
+        fn unit_clear_air_traffic(&mut self, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::ClearAirTraffic(unit));
+        }
+        fn unit_refresh_goals(&mut self, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::RefreshGoals(unit));
+        }
+        fn unit_clear_build_targets(&mut self, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::ClearBuildTargets(unit));
+        }
+        fn unit_action_changed(&mut self, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::ActionChanged(unit));
+        }
+        fn unit_halt(&mut self, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::Halt(unit));
+        }
+        fn unit_load_traits(&mut self, unit: u32, _sim_world: &crate::World) -> u8 {
+            self.load_traits.get(&unit).copied().unwrap_or(0)
+        }
+        fn load_carrier(&mut self, part: u32, kind: u8, sim_world: &crate::World) -> Option<LoadCarrier> {
+            let id = self.unit_complex_id(part, sim_world);
+            if id == EE_UNIT_ID_NONE {
+                return None;
+            }
+            self.calls.push(Call::LoadGoal(id, kind));
+            let goal = self.load_goals.get(&id).map_or(LoadGoalRef::MISSING, |&at| LoadGoalRef::simulated(at));
+            Some(LoadCarrier { id, goal, traits: self.unit_load_traits(id, sim_world) })
+        }
+        fn load_goal_add_units(&mut self, goal: LoadGoalRef, units: &[u32], _sim_world: &mut crate::World) {
+            self.calls.push(Call::AddLoadUnits(goal.index(), units.to_vec()));
+        }
+        fn load_goal_new(
+            &mut self,
+            kind: u8,
+            carrier: u32,
+            units: &[u32],
+            flag: bool,
+            _sim_world: &mut crate::World,
+        ) -> LoadGoalRef {
+            self.calls.push(Call::NewLoad(kind, carrier, units.to_vec(), flag));
+            let at = 0x9001 + self.load_fields.len();
+            self.load_fields.insert(at, self.new_load);
+            LoadGoalRef::simulated(at)
+        }
+        fn load_goal_fields(&mut self, goal: LoadGoalRef, _sim_world: &crate::World) -> (bool, i32, i32) {
+            self.load_fields.get(&goal.index()).copied().unwrap_or((false, 0, 0))
+        }
+        fn load_goal_clone(&mut self, _goal: LoadGoalRef, _sim_world: &mut crate::World) -> Option<GoalHandle> {
+            self.calls.push(Call::Clone(7));
+            self.live += 1;
+            Some(GoalHandle::simulated(7))
+        }
+        fn unit_take_load_goal(&mut self, unit: u32, goal: LoadGoalRef, _sim_world: &mut crate::World) {
+            self.calls.push(Call::TakeLoadGoal(unit, goal.index()));
+        }
+        fn order_warning(
+            &mut self,
+            player: PlayerRef,
+            [x, y]: [i64; 2],
+            warning: OrderWarning,
+            _sim_world: &mut crate::World,
+        ) {
+            self.calls.push(match warning {
+                OrderWarning::Unload => Call::UnloadWarning(player, x, y),
+                OrderWarning::Garrison => Call::Event(player, x, y, warning.message()),
+            });
+        }
+        fn group_add_unit(&mut self, group: GroupRef, unit: u32, _sim_world: &mut crate::World) {
+            self.calls.push(Call::AddUnit(group, unit));
+            self.groups.entry(group.simulated()).or_default().push(unit);
+        }
+        fn transport_filter(
+            &mut self,
+            transport: u32,
+            units: &mut Vec<u32>,
+            rejected: &mut Vec<u32>,
+            _sim_world: &crate::World,
+        ) {
+            self.calls.push(Call::Filter(transport, units.clone()));
+            let gone: Vec<u32> = units.iter().copied().filter(|u| self.unloadable.contains(u)).collect();
+            units.retain(|u| !gone.contains(u));
+            rejected.extend(gone);
+        }
+        fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool, _sim_world: &mut crate::World) {
+            self.calls.push(Call::QueueResearch(unit, technology, front));
+        }
+        fn hack_placement(
+            &mut self,
+            _sender: PlayerRef,
+            request: hack::Request,
+            _sim_world: &crate::World,
+        ) -> (i32, Option<hack::Placement>) {
+            let unit_type = request.class(|| self.hack_class);
+            let Some(&(category, building)) =
+                self.classes.get(&unit_type).filter(|_| (unit_type as u32 as usize) < self.class_count)
+            else {
+                return (unit_type, None);
+            };
+            let placement = request.placement(category, building, |_| {
+                hack::building_origin(request.center, self.scale, |x, y| {
+                    (0..self.map_size).contains(&x) && (0..self.map_size).contains(&y)
+                })
+            });
+            (unit_type, placement)
+        }
+        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64, _sim_world: &mut crate::World) {
+            self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player_id));
+        }
+    }
+    impl crate::units::research::ResearchRead for MockHost {
+        fn research_node(
+            &mut self,
+            _player: PlayerRef,
+            technology: i32,
+        ) -> Option<crate::units::research::ResearchNode> {
+            self.research_nodes
+                .get(&technology)
+                .map(|node| crate::units::research::ResearchNode { scenario: self.scenario, ..*node })
+        }
+        fn research_candidate(&mut self, unit: u32, building_type: i64) -> crate::units::research::Candidate {
+            let sim_world = &mut crate::World::new();
+            let complex = self.unit_complex_id(unit, sim_world);
+            let selected = crate::units::rally::selected(self, unit, sim_world);
+            let shares = self.shares_research.contains(&unit);
+            crate::units::research::Candidate::check(
+                complex,
+                selected,
+                building_type,
+                || shares,
+                || crate::units::rally::selected(self, complex, sim_world).is_some_and(|record| record.built != 0),
+            )
+        }
+        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
+            self.research_states.get(&unit).copied().unwrap_or((0, 100000, false))
+        }
+
+        fn building(&mut self, id: u32) -> Option<i64> {
+            let sim_world = &mut crate::World::new();
+            crate::units::group::world_unit(self, id, sim_world).filter(|u| u.hit_points > 0).map(|u| u.unit_type)
+        }
+        fn members(&mut self, selection: GroupRef, ids: &mut Vec<u32>) {
+            let sim_world = &mut crate::World::new();
+            self.group_ids(selection, ids, sim_world);
+        }
+        fn alive(&mut self, id: u32) -> bool {
+            let sim_world = &mut crate::World::new();
+            crate::units::rally::selected(self, id, sim_world).is_some_and(|u| u.hit_points > 0)
+        }
+    }
+
+    impl ConstructionHost for MockHost {
+        fn make_building(
+            &mut self,
+            _player: PlayerRef,
+            unit_type: i32,
+            [x, y]: [i64; 2],
+            _sim_world: &mut crate::World,
+        ) -> u32 {
+            self.calls.push(Call::MakeBuilding(unit_type, x, y));
+            self.building
+        }
+        fn hack_create_building(
+            &mut self,
+            unit_type: i32,
+            [x, y]: [i64; 2],
+            player_id: i64,
+            _sim_world: &mut crate::World,
+        ) {
+            self.calls.push(Call::HackBuilding(unit_type, x, y, player_id));
+        }
+    }
+
+    impl MockHost {
         fn random(&mut self, low: i32, high: i32) -> i32 {
             self.calls.push(Call::Random(low, high));
             if self.draws.is_empty() {
@@ -1408,473 +2908,9 @@ pub(crate) mod tests {
                 self.draws.remove(0)
             }
         }
-        fn play_acknowledgement(&mut self, player: HostRef, group: HostRef, index: i32) {
-            self.calls.push(Call::Acknowledge(player, group, index));
+        fn goal_kind(&mut self, goal: &GoalHandle) -> u8 {
+            goal.index() as u8
         }
-        fn map_height(&mut self, x: f32, y: f32) -> f32 {
-            self.calls.push(Call::MapHeight(x.to_bits(), y.to_bits()));
-            self.height
-        }
-        fn group_keep_ground_attackers(&mut self, group: HostRef) {
-            let ground = self.ground.clone();
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                ids.retain(|id| ground.contains(id));
-            }
-            self.calls.push(Call::KeepGround(group));
-        }
-        fn send_group_command(&mut self, group: HostRef, target: u32, player: HostRef, command: i32, queue: i32) {
-            self.calls.push(Call::Send(group, target, player, command, queue));
-        }
-        fn acknowledge_unit(&mut self, player: HostRef, unit: u32) {
-            self.calls.push(Call::AcknowledgeUnit(player, unit));
-        }
-        fn town_patrol_point(&mut self, unit: u32) -> Option<u32> {
-            self.calls.push(Call::TownPoint(unit));
-            self.town_point
-        }
-        fn patrol_add_unit_tile(&mut self, unit: u32, target: u32, player: HostRef) {
-            self.calls.push(Call::AddUnitTile(unit, target, player));
-        }
-        fn unit_patrol_group(&mut self, unit: u32) -> HostRef {
-            self.calls.push(Call::Route(unit));
-            HostRef(self.routes.get(&unit).copied().unwrap_or(0) as *mut c_void)
-        }
-        fn command_unit_type(&mut self, unit: u32) -> i64 {
-            if let Some(record) = self.unit(unit) {
-                return record.unit_type;
-            }
-            self.calls.push(Call::ObjectType(unit));
-            self.object_types.get(&unit).map_or(-1, |&kind| i64::from(kind))
-        }
-        fn check_members(&self, ids: &mut Vec<u32>, filter: crate::units::group::MemberFilter) -> u32 {
-            // The dry fixture models commandable non-citizens able to attack ground.
-            let object = !matches!(filter, crate::units::group::MemberFilter::Citizens);
-            filter.retain(ids, |id| (self.units.get(&id).copied(), object))
-        }
-        fn group_set_queued(&mut self, group: HostRef, queued: bool) {
-            self.calls.push(Call::Queued(group, queued));
-        }
-        fn group_spread_around_resource(&mut self, group: HostRef, target: u32) {
-            // the spread keeps the ids in `mobile` when it is set (a unit that cannot reach the resource leaves)
-            if !self.mobile.is_empty() {
-                let mobile = self.mobile.clone();
-                if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                    ids.retain(|id| mobile.contains(id));
-                }
-            }
-            self.calls.push(Call::SpreadResource(group, target));
-        }
-        fn group_spread_around_tile(&mut self, group: HostRef, x: i64, y: i64) {
-            self.calls.push(Call::SpreadTile(group, x, y));
-        }
-        fn unit_add_build_target(&mut self, unit: u32, target: u32) {
-            self.calls.push(Call::AddBuildTarget(unit, target));
-            self.leave(unit);
-        }
-        fn unit_order_repair(&mut self, unit: u32, target: u32) {
-            self.calls.push(Call::OrderRepair(unit, target));
-        }
-        fn group_add_member(&mut self, group: HostRef, unit: u32) {
-            self.calls.push(Call::AddMember(group, unit));
-        }
-        fn group_keep_non_citizens(&mut self, group: HostRef) {
-            let keep = self.non_citizens.clone();
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                ids.retain(|id| keep.contains(id));
-            }
-            self.calls.push(Call::KeepNonCitizens(group));
-        }
-        fn patrol_new_lone(&mut self, player: HostRef, x: f32, y: f32) {
-            self.calls.push(Call::LonePatrol(player, x.to_bits(), y.to_bits()));
-        }
-        fn patrol_insert_point_at(&mut self, unit: u32, x: f32, y: f32, player: HostRef) {
-            self.calls.push(Call::InsertPoint(unit, x.to_bits(), y.to_bits(), player));
-        }
-        fn unit_goal_patrol_route(&mut self, unit: u32) -> HostRef {
-            self.calls.push(Call::GoalRoute(unit));
-            HostRef(self.goal_routes.get(&unit).copied().unwrap_or(0) as *mut c_void)
-        }
-        fn patrol_add_point(&mut self, route: HostRef, x: f32, y: f32, player: HostRef) {
-            self.calls.push(Call::AddPoint(route, x.to_bits(), y.to_bits(), player));
-        }
-        fn goal_patrol_add_point(&mut self, goal: &GoalHandle, x: f32, y: f32, player: HostRef) {
-            let kind = self.goal_kind(goal);
-            self.calls.push(Call::GoalAddPoint(kind, x.to_bits(), y.to_bits(), player));
-        }
-        fn group_spread_around_unit(&mut self, group: HostRef, target: u32, x: i64, y: i64) {
-            // the spread keeps the ids in `mobile` when it is set
-            if !self.mobile.is_empty() {
-                let mobile = self.mobile.clone();
-                if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                    ids.retain(|id| mobile.contains(id));
-                }
-            }
-            self.calls.push(Call::SpreadUnit(group, target, x, y));
-        }
-        fn unit_complex_id(&mut self, unit: u32) -> u32 {
-            self.calls.push(Call::ComplexOf(unit));
-            self.complex_of.get(&unit).copied().unwrap_or(unit)
-        }
-        fn path_to_point(&mut self, first: u32, x: f32, y: f32) -> (f32, f32, f32) {
-            self.calls.push(Call::PathPoint(first, x.to_bits(), y.to_bits()));
-            self.path_point.unwrap_or((x, y, 0.0))
-        }
-        fn group_reset_paths(&mut self, group: HostRef) {
-            self.calls.push(Call::ResetPaths(group));
-        }
-        fn group_keep_citizens(&mut self, group: HostRef) {
-            let keep = self.citizens.clone();
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                ids.retain(|id| keep.contains(id));
-            }
-            self.calls.push(Call::KeepCitizens(group));
-        }
-        fn wall_plan(&mut self, player: HostRef, technology: i32, start: (f32, f32), end: (f32, f32)) -> Vec<u64> {
-            let bits = [start.0.to_bits(), start.1.to_bits(), end.0.to_bits(), end.1.to_bits()];
-            self.calls.push(Call::WallPlan(player, technology, bits));
-            std::mem::take(&mut self.wall_pieces)
-        }
-        fn wall_build(&mut self, group: HostRef, pieces: &[u64]) {
-            self.calls.push(Call::WallBuild(group, pieces.to_vec()));
-        }
-        fn group_spread_for_unload(&mut self, group: HostRef, x: i64, y: i64) {
-            self.calls.push(Call::SpreadUnload(group, x, y));
-        }
-        fn unit_can_unload(&mut self, unit: u32) -> bool {
-            self.calls.push(Call::CanUnload(unit));
-            self.cargo.contains(&unit)
-        }
-        fn choose_transport(&mut self, ids: &[u32], goal: Option<&GoalHandle>) -> Option<u32> {
-            let unit = ids.iter().copied().find(|&id| self.unit_can_unload(id))?;
-            if let Some(goal) = goal {
-                let kind = self.goal_kind(goal);
-                self.calls.push(Call::SetTransport(kind, unit));
-            }
-            Some(unit)
-        }
-        fn goal_can_unload(&mut self, goal: &GoalHandle) -> bool {
-            let kind = self.goal_kind(goal);
-            self.calls.push(Call::CanUnloadThere(kind));
-            self.unload_there
-        }
-        fn unload_warning(&mut self, player: HostRef, x: i64, y: i64) {
-            self.calls.push(Call::UnloadWarning(player, x, y));
-        }
-        fn technology_unit_class(&mut self, _player: HostRef, technology: i32) -> Option<i32> {
-            self.calls.push(Call::TechClass(technology));
-            self.tech_classes.get(&technology).copied()
-        }
-        fn player_num_capitols(&mut self, _player: HostRef) -> i32 {
-            self.calls.push(Call::Capitols);
-            self.capitols
-        }
-        fn can_produce(&mut self, _player: HostRef, technology: i32) -> bool {
-            self.calls.push(Call::CanProduce(technology));
-            self.produce
-        }
-        fn can_place_on_tile(&mut self, _player: HostRef, unit_type: i32, x: i64, y: i64) -> bool {
-            self.calls.push(Call::CanPlace(unit_type, x, y));
-            self.place
-        }
-        fn free_farms(&mut self, unit: u32, out: &mut Vec<u32>) {
-            self.calls.push(Call::FreeFarms(unit));
-            out.clear();
-            out.extend(&self.free);
-        }
-        fn sort_farms(&mut self, farms: &mut [u32], x: i64, y: i64, greater: bool) {
-            self.calls.push(Call::SortFarms(farms.to_vec(), x, y, greater));
-            if greater {
-                farms.sort_by(|a, b| b.cmp(a));
-            } else {
-                farms.sort();
-            }
-        }
-        fn unit_add_farm_target(&mut self, unit: u32, target: u32) {
-            self.calls.push(Call::AddFarm(unit, target));
-        }
-        fn unit_order_build(&mut self, unit: u32, target: u32) {
-            self.calls.push(Call::OrderBuild(unit, target));
-            self.leave(unit);
-        }
-        fn unit_start_action(&mut self, unit: u32, action: i32) {
-            self.calls.push(Call::StartAction(unit, action));
-        }
-        fn unit_load_farm(&mut self, unit: u32) -> u32 {
-            self.calls.push(Call::LoadFarm(unit));
-            self.load_farms.get(&unit).copied().unwrap_or(EE_UNIT_ID_NONE)
-        }
-        fn farm_drop_sites(&mut self, farm: u32, out: &mut Vec<u32>) -> bool {
-            self.calls.push(Call::DropSites(farm));
-            out.clear();
-            out.extend(self.drop_sites.get(&farm).into_iter().flatten());
-            !out.is_empty()
-        }
-        fn can_take(&mut self, target: u32, unit: u32) -> bool {
-            self.calls.push(Call::CanTake(target, unit));
-            self.takes.contains(&unit)
-        }
-        fn unit_drop_gathered(&mut self, unit: u32) {
-            self.calls.push(Call::DropGathered(unit));
-        }
-        fn work_farm(&mut self, farm: u32, unit: u32) {
-            self.calls.push(Call::WorkFarm(farm, unit));
-        }
-        fn unit_set_goal(&mut self, unit: u32, goal: GoalHandle) {
-            let kind = self.goal_kind(&goal);
-            self.goal_release(goal);
-            self.calls.push(Call::UnitSetGoal(unit, kind));
-        }
-        fn group_finish(&mut self, group: HostRef) {
-            self.calls.push(Call::Finish(group));
-        }
-        fn calamity_of(&mut self, _player: HostRef, technology: i32) -> Option<(HostRef, i32, bool)> {
-            self.calls.push(Call::CalamityOf(technology));
-            self.calamity.map(|(class, class_enum, all)| (HostRef(class as *mut c_void), class_enum, all))
-        }
-        fn calamity_can_cast_at(&mut self, _class: HostRef, unit: u32, x: i32, y: i32, target: u32) -> i32 {
-            self.calls.push(Call::CanCast(unit, x, y, target));
-            self.cast_at.get(&unit).copied().unwrap_or(1)
-        }
-        fn technology_contains(&mut self, _player: HostRef, _technology: i32, unit_type: i64) -> bool {
-            self.calls.push(Call::Contains(unit_type));
-            self.contains.contains(&unit_type)
-        }
-        fn unit_power(&mut self, unit: u32) -> i32 {
-            self.calls.push(Call::Power(unit));
-            self.power.get(&unit).copied().unwrap_or(0)
-        }
-        fn calamity_cost(&mut self, _class: HostRef) -> i32 {
-            self.calls.push(Call::Cost);
-            self.cost
-        }
-        fn unit_player(&mut self, unit: u32) -> HostRef {
-            self.calls.push(Call::UnitPlayer(unit));
-            HostRef(0x9000 as *mut c_void)
-        }
-        fn group_split_calamity_casters(
-            &mut self,
-            group: HostRef,
-            _class: HostRef,
-            _player: HostRef,
-            technology: i32,
-            target: u32,
-        ) {
-            // the split keeps the ids in `mobile` when it is set
-            if !self.mobile.is_empty() {
-                let mobile = self.mobile.clone();
-                if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                    ids.retain(|id| mobile.contains(id));
-                }
-            }
-            self.calls.push(Call::Split(group, technology, target));
-        }
-        fn goal_clone(&mut self, goal: &GoalHandle) -> Option<GoalHandle> {
-            let kind = self.goal_kind(goal);
-            self.calls.push(Call::Clone(kind));
-            self.live += 1;
-            GoalHandle::from_ptr(std::ptr::without_provenance_mut(usize::from(kind) + 1))
-        }
-        fn group_remove_unit(&mut self, group: HostRef, unit: u32) {
-            if let Some(ids) = self.groups.get_mut(&(group.0 as usize)) {
-                if let Some(at) = ids.iter().position(|&id| id == unit) {
-                    ids.remove(at);
-                }
-            }
-            self.calls.push(Call::RemoveUnit(group, unit));
-        }
-        fn unit_clear_goals(&mut self, unit: u32) {
-            self.calls.push(Call::ClearGoals(unit));
-        }
-        fn object_hit_points(&mut self, unit: u32) -> i32 {
-            self.calls.push(Call::ObjectHitPoints(unit));
-            self.object_hp.get(&unit).copied().unwrap_or(0)
-        }
-        fn hostile_to(&mut self, owner: u64, player: u64) -> bool {
-            crate::units::players::hostile_to(&self.players, owner, player)
-        }
-        fn player_selection(&mut self, player: HostRef) -> HostRef {
-            self.calls.push(Call::PlayerSelection(player));
-            HostRef(self.selections.get(&(player.0 as usize)).copied().unwrap_or(0) as *mut c_void)
-        }
-        fn unit_seen_by(&mut self, unit: u32, player: HostRef) -> bool {
-            self.calls.push(Call::SeenBy(unit, player));
-            self.seen.contains(&unit)
-        }
-        fn unit_attackable(&mut self, unit: u32, damage_index: i64) -> bool {
-            self.calls.push(Call::Attackable(unit, damage_index));
-            self.attackable.contains(&unit)
-        }
-        fn rally_targetable(&mut self, unit: u32, seen: bool) -> bool {
-            if !seen {
-                self.calls.push(Call::GhostSeen(unit));
-                if self.off_tiles.contains(&unit) || !self.ghosts.contains(&unit) {
-                    return false;
-                }
-            }
-            self.calls.push(Call::Targetable(unit));
-            self.targetable.contains(&unit)
-        }
-        fn unit_can_attack_class(&mut self, unit: u32, target: u32) -> bool {
-            self.calls.push(Call::CanAttackClass(unit, target));
-            self.attackable.contains(&target)
-        }
-        fn unit_max_hit_points(&mut self, unit: u32) -> i32 {
-            self.calls.push(Call::MaxHitPoints(unit));
-            self.max_hp.get(&unit).copied().unwrap_or(0)
-        }
-        fn unit_garrison_capacity(&mut self, unit: u32) -> i32 {
-            self.calls.push(Call::GarrisonCapacity(unit));
-            self.garrison_capacity.get(&unit).copied().unwrap_or(0)
-        }
-        fn unit_has_tile_node(&mut self, unit: u32) -> bool {
-            self.calls.push(Call::TileNode(unit));
-            !self.off_tiles.contains(&unit)
-        }
-        fn unit_shares_rally_point(&mut self, unit: u32, unit_type: i64) -> bool {
-            self.calls.push(Call::SharesRally(unit, unit_type));
-            self.shares_rally.contains(&unit)
-        }
-        fn unit_num_goal_queues(&mut self, unit: u32) -> usize {
-            self.calls.push(Call::NumQueues(unit));
-            self.num_queues.get(&unit).copied().unwrap_or(2)
-        }
-        fn unit_clear_goal_queue(&mut self, unit: u32, queue: i64) {
-            self.calls.push(Call::ClearQueue(unit, queue));
-        }
-        fn unit_clear_all_goal_queues(&mut self, unit: u32) {
-            self.calls.push(Call::ClearAllQueues(unit));
-        }
-        fn unit_queue_goal(&mut self, unit: u32, goal: GoalHandle, queue: i64) {
-            let kind = self.goal_kind(&goal);
-            self.goal_release(goal);
-            self.calls.push(Call::QueueGoal(unit, kind, queue));
-        }
-        fn unit_queue_timer(&mut self, unit: u32, queue: i64, ms: i64) {
-            self.calls.push(Call::QueueTimer(unit, queue, ms));
-        }
-        fn unit_goal_clone(&mut self, unit: u32) -> Option<GoalHandle> {
-            self.calls.push(Call::GoalStateClone(unit));
-            let kind = self.units.get(&unit).map_or(0, |u| u.goal_kind as u8);
-            self.live += 1;
-            GoalHandle::from_ptr(std::ptr::without_provenance_mut(usize::from(kind) + 1))
-        }
-        fn garrison_rally_load(&mut self, garrison: u32) -> Option<GoalHandle> {
-            self.calls.push(Call::GarrisonLoad(garrison));
-            if !self.garrison_valid {
-                return None;
-            }
-            self.live += 1;
-            GoalHandle::from_ptr(std::ptr::without_provenance_mut(12 + 1))
-        }
-        fn object_record(&mut self, unit: u32) -> Option<EeUnitRecord> {
-            self.calls.push(Call::ObjectRecord(unit));
-            self.objects.get(&unit).copied()
-        }
-        fn unit_air_traffic_type(&mut self, unit: u32) -> i32 {
-            self.air_traffic.get(&unit).copied().unwrap_or(0)
-        }
-        fn unit_queue_clear(&mut self, unit: u32, queue: i64) {
-            self.calls.push(Call::QueueClear(unit, queue));
-        }
-        fn unit_clear_air_traffic(&mut self, unit: u32) {
-            self.calls.push(Call::ClearAirTraffic(unit));
-        }
-        fn unit_refresh_goals(&mut self, unit: u32) {
-            self.calls.push(Call::RefreshGoals(unit));
-        }
-        fn unit_clear_build_targets(&mut self, unit: u32) {
-            self.calls.push(Call::ClearBuildTargets(unit));
-        }
-        fn unit_action_changed(&mut self, unit: u32) {
-            self.calls.push(Call::ActionChanged(unit));
-        }
-        fn unit_halt(&mut self, unit: u32) {
-            self.calls.push(Call::Halt(unit));
-        }
-        fn unit_load_traits(&mut self, unit: u32) -> u8 {
-            self.load_traits.get(&unit).copied().unwrap_or(0)
-        }
-        fn unit_load_goal(&mut self, unit: u32, kind: u8) -> HostRef {
-            self.calls.push(Call::LoadGoal(unit, kind));
-            HostRef(self.load_goals.get(&unit).copied().unwrap_or(0) as *mut c_void)
-        }
-        fn load_goal_add_units(&mut self, goal: HostRef, units: &[u32]) {
-            self.calls.push(Call::AddLoadUnits(goal.0 as usize, units.to_vec()));
-        }
-        fn load_goal_new(&mut self, kind: u8, carrier: u32, units: &[u32], flag: bool) -> HostRef {
-            self.calls.push(Call::NewLoad(kind, carrier, units.to_vec(), flag));
-            let at = 0x9001 + self.load_fields.len();
-            self.load_fields.insert(at, self.new_load);
-            HostRef(at as *mut c_void)
-        }
-        fn load_goal_fields(&mut self, goal: HostRef) -> (bool, i32, i32) {
-            self.load_fields.get(&(goal.0 as usize)).copied().unwrap_or((false, 0, 0))
-        }
-        fn load_goal_clone(&mut self, _goal: HostRef) -> Option<GoalHandle> {
-            self.calls.push(Call::Clone(7));
-            self.live += 1;
-            GoalHandle::from_ptr(std::ptr::without_provenance_mut(7 + 1))
-        }
-        fn unit_take_load_goal(&mut self, unit: u32, goal: HostRef) {
-            self.calls.push(Call::TakeLoadGoal(unit, goal.0 as usize));
-        }
-        fn player_event(&mut self, player: HostRef, x: i64, y: i64, code: i32) {
-            self.calls.push(Call::Event(player, x, y, code));
-        }
-        fn group_add_unit(&mut self, group: HostRef, unit: u32) {
-            self.calls.push(Call::AddUnit(group, unit));
-            self.groups.entry(group.0 as usize).or_default().push(unit);
-        }
-        fn transport_filter(&mut self, transport: u32, units: &mut Vec<u32>, rejected: &mut Vec<u32>) {
-            self.calls.push(Call::Filter(transport, units.clone()));
-            let gone: Vec<u32> = units.iter().copied().filter(|u| self.unloadable.contains(u)).collect();
-            units.retain(|u| !gone.contains(u));
-            rejected.extend(gone);
-        }
-        fn research_node(&mut self, _player: HostRef, technology: i32) -> Option<crate::units::research::ResearchNode> {
-            self.research_nodes.get(&technology).copied()
-        }
-        fn scenario_game(&mut self) -> bool {
-            self.scenario
-        }
-        fn unit_shares_research(&mut self, unit: u32, _unit_type: i64) -> bool {
-            self.shares_research.contains(&unit)
-        }
-        fn unit_research_state(&mut self, unit: u32) -> (usize, i32, bool) {
-            self.research_states.get(&unit).copied().unwrap_or((0, 100000, false))
-        }
-        fn unit_queue_research(&mut self, unit: u32, technology: i32, front: bool) {
-            self.calls.push(Call::QueueResearch(unit, technology, front));
-        }
-        fn player_hack_class(&mut self, _player: HostRef) -> i32 {
-            self.hack_class
-        }
-        fn unit_class_info(&mut self, unit_type: i32) -> Option<(u32, bool)> {
-            if unit_type as u32 as usize >= self.class_count {
-                return None;
-            }
-            self.classes.get(&unit_type).copied()
-        }
-        fn building_origin(&mut self, _player_id: i64, _unit_type: i32, center: [f32; 2]) -> Option<[i64; 2]> {
-            crate::units::hack::building_origin(center, self.scale, |x, y| {
-                (0..self.map_size).contains(&x) && (0..self.map_size).contains(&y)
-            })
-        }
-        fn hack_create_unit(&mut self, unit_type: i32, x: f32, y: f32, player_id: i64) {
-            self.calls.push(Call::HackUnit(unit_type, x.to_bits(), y.to_bits(), player_id));
-        }
-    }
-    impl ConstructionHost for MockHost {
-        fn make_building(&mut self, _player: HostRef, unit_type: i32, x: i64, y: i64) -> u32 {
-            self.calls.push(Call::MakeBuilding(unit_type, x, y));
-            self.building
-        }
-        fn hack_create_building(&mut self, unit_type: i32, x: i64, y: i64, player_id: i64) {
-            self.calls.push(Call::HackBuilding(unit_type, x, y, player_id));
-        }
-    }
-
-    impl MockHost {
         /// a unit of `leave_on_order` leaves every group (once)
         fn leave(&mut self, unit: u32) {
             if let Some(at) = self.leave_on_order.iter().position(|&id| id == unit) {
@@ -1887,18 +2923,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn live_goals_preserve_generations_and_reject_simulated_indices() {
+        let id = GoalId::from_parts(17, 4);
+        let goal = GoalHandle::live(Some(id)).unwrap();
+        assert_eq!(goal.0, GoalKey::Live(id));
+        assert_ne!(goal, GoalHandle::simulated(17));
+        assert_eq!(GoalHandle::simulated(0).index(), 0);
+    }
+
+    #[test]
     fn goals_and_groups_through_a_host() {
+        let sim_world = &mut crate::World::new();
         let mut host = MockHost::default();
         host.groups.insert(0x10, vec![0x0100_0002, 0x0100_0001]);
         let mut ids = vec![7];
-        host.group_ids(HostRef(0x10 as *mut c_void), &mut ids);
+        host.group_ids(GroupRef::Simulated(0x10), &mut ids, sim_world);
         assert_eq!(ids, vec![0x0100_0002, 0x0100_0001]);
-        host.group_ids(HostRef(0x20 as *mut c_void), &mut ids);
+        host.group_ids(GroupRef::Simulated(0x20), &mut ids, sim_world);
         assert!(ids.is_empty());
-        let goal = host.goal_new(&EeGoalSpec::Explore { b1c: false }).unwrap();
+        let goal = host.goal_new(&EeGoalSpec::Explore { b1c: false }, sim_world).unwrap();
         assert_eq!(host.goal_kind(&goal), 10);
-        host.goal_release(goal);
+        host.goal_release(goal, sim_world);
         assert_eq!(host.live, 0);
-        assert!(GoalHandle::from_ptr(std::ptr::null_mut()).is_none());
+        assert!(GoalHandle::live(None).is_none());
     }
 }

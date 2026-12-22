@@ -11,105 +11,16 @@
 //! kind, a link out of the arena, an index the loader cannot resolve, or arrays of another size than the count give
 //! `None`.
 
+use super::search_save::{write_flags, write_ints, SearchFields};
 use crate::astar::graph::{GraphKind, GraphNode, GraphStorage, Obj, NIL};
+use crate::units::save_prim::NativeFields;
 
 const VERSION: u32 = 1;
+const NODE_BYTES: usize = 1 + 9 * 4; // object tag followed by nine words
 
 const OBJ_NONE: u8 = 0;
 const OBJ_LIVE: u8 = 1;
 const OBJ_FREE: u8 = 2;
-
-struct Writer(Vec<u8>);
-
-impl Writer {
-    fn u32(&mut self, v: u32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    fn i32(&mut self, v: i32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    fn u8(&mut self, v: u8) {
-        self.0.push(v);
-    }
-    fn ints(&mut self, v: &Option<Vec<i32>>) {
-        match v {
-            None => self.u8(0),
-            Some(v) => {
-                self.u8(1);
-                self.u32(v.len() as u32);
-                for &x in v {
-                    self.i32(x);
-                }
-            }
-        }
-    }
-    fn bytes(&mut self, v: &Option<Vec<u8>>) {
-        match v {
-            None => self.u8(0),
-            Some(v) => {
-                self.u8(1);
-                self.u32(v.len() as u32);
-                self.0.extend_from_slice(v);
-            }
-        }
-    }
-}
-
-struct Reader<'a> {
-    data: &'a [u8],
-    at: usize,
-}
-
-impl Reader<'_> {
-    fn take(&mut self, n: usize) -> Option<&[u8]> {
-        let end = self.at.checked_add(n)?;
-        let s = self.data.get(self.at..end)?;
-        self.at = end;
-        Some(s)
-    }
-    fn u32(&mut self) -> Option<u32> {
-        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-    fn i32(&mut self) -> Option<i32> {
-        Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-    fn u8(&mut self) -> Option<u8> {
-        Some(self.take(1)?[0])
-    }
-    fn flag(&mut self) -> Option<bool> {
-        match self.u8()? {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        }
-    }
-    fn len(&mut self) -> Option<usize> {
-        let n = self.u32()? as usize;
-        // every element takes at least one byte: a count past the end is a bad buffer, not an allocation
-        if n > self.data.len() - self.at {
-            return None;
-        }
-        Some(n)
-    }
-    fn ints(&mut self) -> Option<Option<Vec<i32>>> {
-        if !self.flag()? {
-            return Some(None);
-        }
-        let n = self.len()?;
-        let mut v = Vec::with_capacity(n);
-        for _ in 0..n {
-            v.push(self.i32()?);
-        }
-        Some(Some(v))
-    }
-    fn bytes(&mut self) -> Option<Option<Vec<u8>>> {
-        if !self.flag()? {
-            return Some(None);
-        }
-        let n = self.len()?;
-        Some(Some(self.take(n)?.to_vec()))
-    }
-}
 
 impl GraphStorage {
     /// The nodes on the free list (a node there twice, or a cycle, ends the walk).
@@ -133,31 +44,31 @@ impl GraphStorage {
     /// The storage as bytes (the module's format).
     pub fn to_bytes(&self) -> Vec<u8> {
         let free = self.free_nodes();
-        let mut w = Writer(Vec::new());
-        w.u32(VERSION);
-        w.u32(self.kind as u32);
-        w.u32(self.nodes.len() as u32);
+        let mut w = Vec::new();
+        w.extend(VERSION.to_le_bytes());
+        w.extend((self.kind as u32).to_le_bytes());
+        w.extend((self.nodes.len() as u32).to_le_bytes());
         for (n, &f) in self.nodes.iter().zip(&free) {
-            w.u8(if f {
+            w.push(if f {
                 OBJ_FREE
             } else if n.object == 0 {
                 OBJ_NONE
             } else {
                 OBJ_LIVE
             });
-            w.i32(n.parent);
-            w.i32(n.next);
-            w.i32(n.prev);
-            w.i32(n.index);
-            w.u32(n.cost);
-            w.i32(n.path_cost);
-            w.i32(n.estimate);
-            w.i32(n.x);
-            w.i32(n.y);
+            w.extend(n.parent.to_le_bytes());
+            w.extend(n.next.to_le_bytes());
+            w.extend(n.prev.to_le_bytes());
+            w.extend(n.index.to_le_bytes());
+            w.extend(n.cost.to_le_bytes());
+            w.extend(n.path_cost.to_le_bytes());
+            w.extend(n.estimate.to_le_bytes());
+            w.extend(n.x.to_le_bytes());
+            w.extend(n.y.to_le_bytes());
         }
-        w.i32(self.free);
-        w.ints(&self.closed_table);
-        w.ints(&self.open_table);
+        w.extend(self.free.to_le_bytes());
+        write_ints(&mut w, self.closed_table.as_deref());
+        write_ints(&mut w, self.open_table.as_deref());
         for v in [
             self.closed_list,
             self.open_list,
@@ -167,27 +78,27 @@ impl GraphStorage {
             self.path_cursor,
             self.current,
         ] {
-            w.i32(v);
+            w.extend(v.to_le_bytes());
         }
-        w.bytes(&self.flags);
-        w.ints(&self.node_map);
-        w.i32(self.count);
-        w.i32(self.bucket_count);
-        w.i32(self.old_count);
-        w.0
+        write_flags(&mut w, self.flags.as_deref());
+        write_ints(&mut w, self.node_map.as_deref());
+        w.extend(self.count.to_le_bytes());
+        w.extend(self.bucket_count.to_le_bytes());
+        w.extend(self.old_count.to_le_bytes());
+        w
     }
 
     /// A storage of `kind` from `to_bytes`' bytes, each live node's object from `object_of` (its index; 0: none,
     /// which refuses the bytes); `None` for any other bytes (see the module's comment).
     pub fn from_bytes(kind: GraphKind, data: &[u8], object_of: &mut dyn FnMut(i32) -> Obj) -> Option<GraphStorage> {
-        let mut r = Reader { data, at: 0 };
+        let mut r = NativeFields(data);
         if r.u32()? != VERSION || r.u32()? != kind as u32 {
             return None;
         }
-        let count = r.len()?;
+        let count = r.count(NODE_BYTES)?;
         let mut nodes = Vec::with_capacity(count);
         for _ in 0..count {
-            let tag = r.u8()?;
+            let [tag] = r.take()?;
             let mut n = GraphNode {
                 object: 0,
                 parent: r.i32()?,
@@ -224,12 +135,12 @@ impl GraphStorage {
         s.path = r.i32()?;
         s.path_cursor = r.i32()?;
         s.current = r.i32()?;
-        s.flags = r.bytes()?;
+        s.flags = r.flags()?;
         s.node_map = r.ints()?;
         s.count = r.i32()?;
         s.bucket_count = r.i32()?;
         s.old_count = r.i32()?;
-        if r.at != data.len() || !s.links_valid() {
+        if !r.0.is_empty() || !s.links_valid() {
             return None;
         }
         Some(s)
@@ -342,7 +253,9 @@ mod tests {
         let b = s.to_bytes();
         let load = |d: &[u8]| GraphStorage::from_bytes(GraphKind::Hashed, d, &mut object_of);
         assert!(GraphStorage::from_bytes(GraphKind::Terrain, &b, &mut object_of).is_none(), "another kind");
-        assert!(load(&b[..b.len() - 1]).is_none(), "short");
+        for end in 0..b.len() {
+            assert!(load(&b[..end]).is_none(), "truncated after {end} bytes");
+        }
         let mut long = b.clone();
         long.push(0);
         assert!(load(&long).is_none(), "long");
@@ -359,6 +272,5 @@ mod tests {
             GraphStorage::from_bytes(GraphKind::Hashed, &b, &mut |_| 0).is_none(),
             "an object the loader cannot find"
         );
-        assert!(load(&[]).is_none(), "empty");
     }
 }

@@ -1,0 +1,11 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4197,7 +4197,7 @@
+     if not best then return end
+     local siege, extra = Metal.escorts(view, memory, ids)
+     if siege == 0 then
+-
++        Metal.order(view, memory)
+         if not (false) then return end
+     end
+     for _, id in ipairs(extra) do ids[#ids + 1] = id end

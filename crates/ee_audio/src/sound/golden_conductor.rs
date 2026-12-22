@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
-use crate::sound::conductor::{Conductor, ConductorFields, Embellishment, Host, Score, Timing};
+use crate::sound::conductor::{result_code, Conductor, ConductorFields, Embellishment, Host, Score, Timing, OK};
 
 #[derive(Default)]
 struct Fake {
@@ -206,24 +206,32 @@ impl Run {
                 let id = || int(1) as i32;
                 let (r, dump): (String, u8) = match t[0] {
                     "load" => {
-                        let (r, out) = c.load_score(h, f, t[1].as_bytes(), false);
-                        (format!("{r} id {}", out.unwrap_or(-99)), 2)
+                        let r = c.load_score(h, f, t[1].as_bytes(), false);
+                        let out = r.ok().flatten();
+                        (format!("{} id {}", result_code(r), out.unwrap_or(-99)), 2)
                     }
-                    "unload" => (c.unload_score(h, f, id()).to_string(), 2),
-                    "play" => (c.play(h, f, id()).to_string(), 1),
-                    "queue" => (c.queue(h, f, id()).to_string(), 1),
-                    "stop" => (Conductor::stop(h, f).to_string(), 1),
-                    "trans" => (c.transition_to(h, f, id(), int(2) as u32).to_string(), 1),
-                    "state" => (c.set_state(h, f, int(1) as u32).to_string(), 2),
+                    "unload" => (result_code(c.unload_score(h, f, id())).to_string(), 2),
+                    "play" => (result_code(c.play(h, f, id())).to_string(), 1),
+                    "queue" => (result_code(c.queue(h, f, id())).to_string(), 1),
+                    "stop" => {
+                        Conductor::stop(h, f);
+                        (OK.to_string(), 1)
+                    }
+                    "trans" => (result_code(c.transition_to(h, f, id(), int(2) as u32)).to_string(), 1),
+                    "state" => (result_code(c.set_state(h, f, int(1) as u32)).to_string(), 2),
                     "vol" => {
                         let v = f32::from_bits(u32::from_str_radix(t[1], 16).unwrap());
-                        (Conductor::set_volume(h, f, v).to_string(), 1)
+                        Conductor::set_volume(h, f, v);
+                        (OK.to_string(), 1)
                     }
-                    "int" => (Conductor::set_intensity(h, f, int(1) as u32, int(2) != 0).to_string(), 1),
-                    "cgc" => (Conductor::set_channel_group_count(f, int(1) as u32).to_string(), 1),
+                    "int" => {
+                        Conductor::set_intensity(h, f, int(1) as u32, int(2) != 0);
+                        (OK.to_string(), 1)
+                    }
+                    "cgc" => (result_code(Conductor::set_channel_group_count(f, int(1) as u32)).to_string(), 1),
                     "get" => (format!("S{}", label(c.score(id()))), 0),
-                    "getid" => (c.score_id(c.score(id())).to_string(), 0),
-                    "cur" => (Conductor::currently_playing(f).to_string(), 0),
+                    "getid" => (c.score(id()).and_then(|s| c.score_id(s)).unwrap_or(-1).to_string(), 0),
+                    "cur" => (Conductor::currently_playing(f).unwrap_or(-1).to_string(), 0),
                     "secondary" => {
                         let s = c.score(id());
                         if s.is_some() {

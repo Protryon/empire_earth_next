@@ -1,0 +1,32 @@
+--- a/lib/groups.lua
++++ b/lib/groups.lua
+@@ -747,4 +747,13 @@
+     end
+     if #idle > 0 then
++        if g.sea then
++            local goal, leg = ai.area(x, y), ai.area(lx, ly)
++            local lead = ai.unit(idle[1])
++            local body = lead and ai.area(lead.x, lead.y)
++            local function valid(t)
++                return t and t.category == (g.spaceship and 4 or 2) and body and t.id == body.id and 1 or 0
++            end
++            print(string.format("trial.sail id=%d phase=%s goal=%d leg=%d", g.id, g.phase, valid(goal), valid(leg)))
++        end
+         ai.move(idle, lx, ly, {forced = forced and true or false})
+     end
+@@ -1040,4 +1049,7 @@
+         end
+         if near(cx, cy, g.x, g.y, M.ARRIVE) then
++            if g.sea and g.phase == "task" and g.state ~= "arrived" then
++                print(string.format("trial.arrive id=%d at=%d,%d", g.id, g.x, g.y))
++            end
+             set_state(g, "arrived")
+             local strays = {}
+@@ -1070,4 +1082,7 @@
+     -- attack and raid
+     if g.x < 0 or near(cx, cy, g.x, g.y, M.ARRIVE) then
++        if g.sea and g.phase == "task" and g.state ~= "arrived" then
++            print(string.format("trial.arrive id=%d at=%d,%d", g.id, g.x, g.y))
++        end
+         local nx, ny = nil, nil
+         if g.task == "raid" then

@@ -1,0 +1,9 @@
+seed,policy,orders,fled,fled_within_3s,without_delivery,credited,recent_orders,recent_fled,recent_fled_within_3s,recent_without_delivery,recent_credited
+305,control,1295,1027,51,1179,6079,518,472,27,493,435
+305,wood,971,727,59,805,7894,0,0,0,0,0
+320,control,1142,936,122,1046,3630,475,429,87,464,165
+320,wood,707,450,65,587,5235,0,0,0,0,0
+325,control,1934,1672,651,1650,12255,593,544,244,550,1635
+325,wood,1160,527,149,724,23948,0,0,0,0,0
+1627443,control,980,523,64,663,10230,194,112,11,130,2610
+1627443,wood,929,496,112,624,9225,0,0,0,0,0

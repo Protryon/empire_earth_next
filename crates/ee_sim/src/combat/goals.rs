@@ -41,7 +41,6 @@ pub const EE_COMBAT_CONDITION_NONE: i32 = 0;
 pub const EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT: i32 = 1;
 
 /// One lazy read and its answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatRead {
     /// Capture tag
@@ -52,7 +51,6 @@ pub struct EeCombatRead {
 
 /// A trigger test's reads (the capture's CBTC layout). The store fills everything above `reads`; the test logs its
 /// lazy reads.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCombatConditionIn {
     /// Capture tag
@@ -121,7 +119,6 @@ pub struct EeCombatConditionIn {
 }
 
 /// A trigger test's outcome.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatConditionOut {
     /// the test's value (`bool` 0/1; the shots' `long`)
@@ -149,7 +146,6 @@ enum Step {
     FiringHigh = 14,
 }
 /// One operation of a step, its argument and (a read) its answer.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStepOp {
     /// Capture tag
@@ -160,7 +156,6 @@ pub struct EeCombatStepOp {
 
 /// A goal step's reads and its plan (the capture's CBGS layout). The store fills everything above `count`; the step
 /// logs its operations.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeCombatStepIn {
     /// CombatGoal capture tag
@@ -235,40 +230,78 @@ const A_TURN_TO_FACE_HEALEE: u32 = 16002;
 const GOAL_ATTACK_UNIT: i32 = 2;
 const FAMILY_BUILDING: u32 = 3;
 const OFF_MAP: i32 = -10000;
-const TURNING_ANIMATION: i32 = 0xd;
-const HIGH_FIRING_ANIMATION: i32 = 8;
+pub(super) const TURNING_ANIMATION: i32 = 0xd;
+pub(super) const HIGH_FIRING_ANIMATION: i32 = 8;
 
-pub(super) trait Triggers {
+#[derive(Clone, Copy)]
+pub(super) enum FacingCheck {
+    Target,
+    Arch,
+    Moving,
+    Point,
+}
+impl FacingCheck {
+    fn tag(self) -> Read {
+        match self {
+            Self::Target => Read::Faces,
+            Self::Arch => Read::FacesArch,
+            Self::Moving => Read::FacesMoving,
+            Self::Point => Read::FacesPoint,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ReachTest {
+    Range,
+    Weapon,
+    Path,
+}
+impl ReachTest {
+    fn tag(self) -> Read {
+        match self {
+            Self::Range => Read::InRangeToHit,
+            Self::Weapon => Read::InReach,
+            Self::Path => Read::StillReachable,
+        }
+    }
+}
+
+/// Only queries which can share the goal record's borrow.
+pub(super) trait LocalConditions {
+    type Surface;
+    fn surface(&mut self, water: bool) -> Self::Surface;
+    type Aim;
+    type Reach;
+    fn reach(&mut self, test: ReachTest) -> Self::Reach;
+    fn aim(&mut self, check: FacingCheck) -> Self::Aim;
     fn line_of_sight(&mut self) -> f32;
-    fn in_range_to_hit(&mut self) -> bool;
-    fn in_reach(&mut self) -> bool;
     fn seen(&mut self) -> bool;
-    fn faces_arch(&mut self) -> bool;
-    fn faces(&mut self) -> bool;
-    fn faces_moving(&mut self) -> bool;
     fn distance_squared(&mut self) -> f32;
-    fn bordering(&mut self) -> bool;
-    fn line_blocked(&mut self) -> bool;
     fn gate_closed(&mut self) -> bool;
-    fn still_reachable(&mut self) -> bool;
-    fn enemy_in_range(&mut self) -> bool;
-    fn base(&mut self) -> i32;
-    fn can_reach_tile(&mut self) -> bool;
-    fn faces_point(&mut self) -> bool;
     fn heal_in_range(&mut self) -> bool;
+    fn bordering(&mut self) -> bool;
+    fn enemy_in_range(&mut self) -> bool;
     fn repairable(&mut self) -> bool;
-    fn impact_unit(&mut self) -> bool;
-    fn targetable(&mut self) -> bool;
-    fn ground_impact(&mut self) -> bool;
-    fn water_impact(&mut self) -> bool;
+}
+pub(super) trait Triggers {
+    type Aim;
+    fn faces(&mut self, check: FacingCheck, aim: Self::Aim) -> bool;
+    type Reach;
+    fn resolve_reach(&mut self, pending: Self::Reach, sim_world: &mut crate::World) -> bool;
+    fn line_blocked(&mut self, sim_world: &crate::World) -> bool;
+    fn base(&mut self, sim_world: &mut crate::World) -> i32;
+    fn can_reach_tile(&mut self, sim_world: &mut crate::World) -> bool;
+    type Surface;
+    fn finish_impact(&mut self, surface: Self::Surface, sim_world: &mut crate::World) -> bool;
 }
 /// The record and the host: every lazy read goes through here, logged in order.
-struct Reads<'a, H: Triggers> {
+struct Reads<'a, H> {
     rec: &'a mut EeCombatConditionIn,
     host: &'a mut H,
 }
 
-impl<H: Triggers> Reads<'_, H> {
+impl<H> Reads<'_, H> {
     fn record(&mut self, tag: Read, value: u32) {
         let code = tag as i32;
         if let Ok(at) = usize::try_from(self.rec.reads) {
@@ -288,26 +321,120 @@ impl<H: Triggers> Reads<'_, H> {
         self.record(tag, value.to_bits());
         value
     }
-    fn base(&mut self) -> i32 {
-        let result = self.host.base();
+    fn base(&mut self, sim_world: &mut crate::World) -> i32
+    where
+        H: Triggers,
+    {
+        let result = self.host.base(sim_world);
         self.record(Read::Base, result as u32);
         result
     }
 }
 
-pub(super) fn condition(
+pub(super) enum Condition<A, R, S> {
+    Surface { water: bool, sample: S },
+    Reach(ReachTest, R),
+    Done(bool),
+    Facing(FacingCheck, A),
+    Deferred,
+}
+
+/// Resolve local decisions while the records are borrowed. Carry the
+/// selected impact, reach or aim into the callback phase.
+pub(super) fn prepare<H: LocalConditions>(
     kind: CombatGoal,
     rec: &mut EeCombatConditionIn,
-    host: &mut impl Triggers,
+    host: &mut H,
+) -> Condition<H::Aim, H::Reach, H::Surface> {
+    let i = *rec;
+    let mut r = Reads { rec, host };
+    let result = match (kind, i.event) {
+        (CombatGoal::Projectile | CombatGoal::Missile | CombatGoal::Torpedo, T_PROJECTILE_HIT_GROUND) => {
+            return Condition::Surface { water: false, sample: r.host.surface(false) }
+        }
+        (CombatGoal::Projectile | CombatGoal::Missile, T_PROJECTILE_HIT_WATER) => {
+            return Condition::Surface { water: true, sample: r.host.surface(true) }
+        }
+        (CombatGoal::AttackUnit, T_UNIT_IN_WEAPON_RANGE) => {
+            let test = if i.convert != 0 && i.crusader != 0 { ReachTest::Range } else { ReachTest::Weapon };
+            return Condition::Reach(test, r.host.reach(test));
+        }
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_REACHABLE) => {
+            return Condition::Reach(ReachTest::Path, r.host.reach(ReachTest::Path))
+        }
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_NO_LONGER_VISIBLE) => {
+            (i.human != 0 || i.range > r.float(Read::LineOfSight, H::line_of_sight)) && !r.flag(Read::Seen, H::seen)
+        }
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_LEFT_LOS) => {
+            let minimum = r.float(Read::LineOfSight, H::line_of_sight);
+            if i.range > minimum {
+                !r.flag(Read::Seen, H::seen)
+            } else {
+                r.float(Read::DistanceSquared, H::distance_squared) > minimum * minimum
+            }
+        }
+        (CombatGoal::AttackUnit, T_UNIT_ON_TILE_BORDERING_TARGET) => r.flag(Read::Bordering, H::bordering),
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_IN_LOS) => r.flag(Read::EnemyInRange, H::enemy_in_range),
+        (CombatGoal::AttackUnit, T_TARGET_IS_SPECIAL_ENEMY) => r.flag(Read::GateClosed, H::gate_closed),
+        (CombatGoal::Heal, T_HEALEE_NO_LONGER_VISIBLE) => !(i.human == 0 || r.flag(Read::Seen, H::seen)),
+        (CombatGoal::Heal, T_HEALEE_IN_HEALING_RANGE) => r.flag(Read::HealInRange, H::heal_in_range),
+        (CombatGoal::Heal, T_TARGET_NEEDS_HEALING) => {
+            // the original divides the hit points as floats (a `long` over a `long` promoted to float)
+            r.flag(Read::Repairable, H::repairable)
+                && i.target_hp as f32 / i.target_max_hp as f32 <= i.heal_threshold
+                && (i.target_same_player != 0 || i.target_enemy_of == 0)
+        }
+
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_MOVING) => {
+            if i.target_complex != 0 && i.target_velocity > 0. {
+                return Condition::Facing(FacingCheck::Moving, r.host.aim(FacingCheck::Moving));
+            }
+            false
+        }
+        (CombatGoal::AttackUnit, T_FACING_ENEMY_UNIT) | (CombatGoal::Heal, T_FACING_HEALEE) => {
+            return Condition::Facing(FacingCheck::Target, r.host.aim(FacingCheck::Target))
+        }
+        (CombatGoal::AttackUnit, T_ENEMY_UNIT_INSIDE_FIRING_ARCH) => {
+            return Condition::Facing(FacingCheck::Arch, r.host.aim(FacingCheck::Arch))
+        }
+        (CombatGoal::AttackGround, T_LOCATION_INSIDE_FIRING_ARCH) => {
+            return Condition::Facing(FacingCheck::Point, r.host.aim(FacingCheck::Point))
+        }
+        _ => return Condition::Deferred,
+    };
+    Condition::Done(result)
+}
+
+pub(super) fn condition<H: Triggers>(
+    kind: CombatGoal,
+    rec: &mut EeCombatConditionIn,
+    host: &mut H,
+    pending: Condition<H::Aim, H::Reach, H::Surface>,
+    sim_world: &mut crate::World,
 ) -> EeCombatConditionOut {
     let mut r = Reads { rec, host };
+    match pending {
+        Condition::Reach(test, pending) => {
+            return goal_out(r.flag(test.tag(), |h| h.resolve_reach(pending, sim_world)))
+        }
+        Condition::Done(answer) => return goal_out(answer),
+        Condition::Facing(check, aim) => {
+            let answer = r.flag(check.tag(), |h| h.faces(check, aim));
+            return goal_out(if matches!(check, FacingCheck::Moving) { !answer } else { answer });
+        }
+        Condition::Surface { water, sample } => {
+            let tag = if water { Read::WaterImpact } else { Read::GroundImpact };
+            return goal_out(r.flag(tag, |h| h.finish_impact(sample, sim_world)));
+        }
+        Condition::Deferred => {}
+    }
     match kind {
-        CombatGoal::AttackUnit => goal_out(attack_unit(&mut r)),
-        CombatGoal::AttackGround => goal_out(attack_ground(&mut r)),
-        CombatGoal::Heal => goal_out(heal(&mut r)),
-        CombatGoal::Projectile => shot(&mut r, false),
-        CombatGoal::Missile => shot(&mut r, true),
-        CombatGoal::Torpedo => torpedo(&mut r),
+        CombatGoal::AttackUnit => goal_out(attack_unit(&mut r, sim_world)),
+        CombatGoal::AttackGround => goal_out(attack_ground(&mut r, sim_world)),
+        CombatGoal::Heal => goal_out(heal(&mut r, sim_world)),
+        CombatGoal::Projectile => shot(&mut r, false, sim_world),
+        CombatGoal::Missile => shot(&mut r, true, sim_world),
+        CombatGoal::Torpedo => torpedo(&mut r, sim_world),
     }
 }
 
@@ -321,50 +448,23 @@ fn goal_base(event: u32) -> bool {
 }
 
 /// `EEUGAttackUnit::EvaluateCondition`.
-fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
+fn attack_unit<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
     match i.event {
         // a living target falls through to the hidden test (the original's switch)
         T_ENEMY_UNIT_DESTROYED => i.target_hp <= 0 || i.target_tile[0] == OFF_MAP || undetectable(&i),
         T_ENEMY_UNIT_UNDETECTABLE => undetectable(&i),
         T_UNIT_NOT_ON_MAP => i.target_tile[0] == OFF_MAP,
-        T_UNIT_IN_WEAPON_RANGE => {
-            if i.convert != 0 && i.crusader != 0 {
-                r.flag(Read::InRangeToHit, H::in_range_to_hit)
-            } else {
-                r.flag(Read::InReach, H::in_reach)
-            }
-        }
-        T_ENEMY_UNIT_NO_LONGER_VISIBLE => {
-            (i.human != 0 || i.range > r.float(Read::LineOfSight, H::line_of_sight)) && !r.flag(Read::Seen, H::seen)
-        }
-        T_ENEMY_UNIT_INSIDE_FIRING_ARCH => r.flag(Read::FacesArch, H::faces_arch),
-        T_ENEMY_UNIT_LEFT_LOS => {
-            let minimum = r.float(Read::LineOfSight, H::line_of_sight);
-            if i.range > minimum {
-                !r.flag(Read::Seen, H::seen)
-            } else {
-                r.float(Read::DistanceSquared, H::distance_squared) > minimum * minimum
-            }
-        }
-        T_ENEMY_UNIT_MOVING => {
-            i.target_complex != 0 && i.target_velocity > 0.0 && !r.flag(Read::FacesMoving, H::faces_moving)
-        }
-        T_FACING_ENEMY_UNIT => r.flag(Read::Faces, H::faces),
         T_READY_TO_FIRE_AGAIN => i.reload_timer >= i.reload_time,
-        T_UNIT_ON_TILE_BORDERING_TARGET => r.flag(Read::Bordering, H::bordering),
         T_ATTACKER_IS_RANGED_UNIT => i.range > 1.0,
         T_TARGET_IS_NOT_DEFENSIVE_BUILDING => {
             i.has_target != 0 && i.target_land_building != 0 && i.target_attack == 0.0
         }
-        T_BLOCKED_BY_WALL => i.fire_over_walls == 0 && r.flag(Read::LineBlocked, H::line_blocked),
+        T_BLOCKED_BY_WALL => i.fire_over_walls == 0 && r.flag(Read::LineBlocked, |h| h.line_blocked(sim_world)),
         T_ENEMY_IS_BUILDING => i.target_family == FAMILY_BUILDING,
         T_CEASE_FIRE => !(i.target_same_player == 0 && i.target_enemy != 0) && i.herd == 0,
         T_ENEMY_UNIT_MOVED => i.target_tile != i.goal_tile,
-        T_TARGET_IS_SPECIAL_ENEMY => r.flag(Read::GateClosed, H::gate_closed),
         T_ENEMY_UNIT_HAS_NOT_MOVED_ONE_TILE => i.target_tile == i.goal_tile,
-        T_ENEMY_UNIT_REACHABLE => r.flag(Read::StillReachable, H::still_reachable),
-        T_ENEMY_UNIT_IN_LOS => r.flag(Read::EnemyInRange, H::enemy_in_range),
         event => goal_base(event),
     }
 }
@@ -380,11 +480,10 @@ fn undetectable(i: &EeCombatConditionIn) -> bool {
 }
 
 /// `EEUGAttackGround::EvaluateCondition`.
-fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
+fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
     match i.event {
-        T_LOCATION_IN_WEAPON_RANGE => r.flag(Read::CanReachTile, H::can_reach_tile),
-        T_LOCATION_INSIDE_FIRING_ARCH => r.flag(Read::FacesPoint, H::faces_point),
+        T_LOCATION_IN_WEAPON_RANGE => r.flag(Read::CanReachTile, |h| h.can_reach_tile(sim_world)),
         T_ATTACKER_IS_RANGED_UNIT => i.range > 1.0,
         T_READY_TO_FIRE_AGAIN => i.reload_timer == 0,
         T_FLY_OFF_MAP_AFTER_ATTACK => i.paratrooper_bomber != 0,
@@ -393,85 +492,119 @@ fn attack_ground<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
 }
 
 /// `EEUGHealUnit::EvaluateCondition`.
-fn heal<H: Triggers>(r: &mut Reads<'_, H>) -> bool {
+fn heal<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> bool {
     let i = *r.rec;
     match i.event {
-        T_HEALEE_NO_LONGER_VISIBLE => !(i.human == 0 || r.flag(Read::Seen, H::seen)),
         T_HEALEE_DESTROYED => i.target_hp <= 0,
-        T_FACING_HEALEE => r.flag(Read::Faces, H::faces),
         T_GOAL_IS_HEAL => true,
-        T_HEALEE_IN_HEALING_RANGE => r.flag(Read::HealInRange, H::heal_in_range),
-        T_TARGET_NEEDS_HEALING => {
-            // the original divides the hit points as floats (a `long` over a `long` promoted to float)
-            r.flag(Read::Repairable, H::repairable)
-                && i.target_hp as f32 / i.target_max_hp as f32 <= i.heal_threshold
-                && (i.target_same_player != 0 || i.target_enemy_of == 0)
+        _ => r.base(sim_world) != 0,
+    }
+}
+
+/// This condition may mutate the launcher and replace the projectile's
+/// current goal. A torpedo delegates it to its nested missile condition.
+pub(super) enum ImpactTest {
+    Projectile,
+    Missile,
+}
+
+impl ImpactTest {
+    pub(super) fn select(kind: CombatGoal, event: u32) -> Option<Self> {
+        match (kind, event) {
+            (CombatGoal::Projectile, T_PROJECTILE_HIT_UNIT) => Some(Self::Projectile),
+            (CombatGoal::Missile, T_PROJECTILE_HIT_UNIT) => Some(Self::Missile),
+            _ => None,
         }
-        _ => r.base() != 0,
+    }
+
+    pub(super) fn resolve(
+        self,
+        rec: &mut EeCombatConditionIn,
+        found: bool,
+        targetable: impl FnOnce() -> bool,
+    ) -> EeCombatConditionOut {
+        let missile = matches!(self, Self::Missile);
+        let mut r = Reads { rec, host: &mut () };
+        r.record(Read::ImpactUnit, u32::from(found));
+        if !found {
+            return goal_out(missile && r.rec.cloaked == 0);
+        }
+        let attack = missile || r.flag(Read::Targetable, |_| targetable());
+        EeCombatConditionOut {
+            result: 1,
+            action: if attack { EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT } else { EE_COMBAT_CONDITION_NONE },
+        }
     }
 }
 
 /// `EEUCProjectile::EvaluateCondition` (`missile` false) and `EEUCMissile::EvaluateCondition`.
-fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool) -> EeCombatConditionOut {
+fn shot<H: Triggers>(r: &mut Reads<'_, H>, missile: bool, sim_world: &mut crate::World) -> EeCombatConditionOut {
     let i = *r.rec;
-    let mut action = EE_COMBAT_CONDITION_NONE;
     let flag = match i.event {
-        T_PROJECTILE_HIT_UNIT => {
-            if r.flag(Read::ImpactUnit, H::impact_unit) {
-                // the missile attacks whatever it hit; the projectile only a unit its class may target
-                if missile || r.flag(Read::Targetable, H::targetable) {
-                    action = EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT;
-                }
-                true
-            } else {
-                // a missile whose lifetime ran out (mCloaked 0) hits nothing
-                missile && i.cloaked == 0
-            }
-        }
         T_DYING_ANIMATION_FINISHED | T_RESOURCES_ROTTED_AWAY | T_UNIT_ROTTED_AWAY => {
-            i.goal_kind == GOAL_ATTACK_UNIT || r.base() != 0
+            i.goal_kind == GOAL_ATTACK_UNIT || r.base(sim_world) != 0
         }
         T_FLIGHT_TIME_ALARM if !missile => i.flight_time >= i.flight_time_max,
-        T_PROJECTILE_HIT_GROUND => r.flag(Read::GroundImpact, H::ground_impact),
         T_UNIT_TARGET_NO_LONGER_VALID => {
             i.goal_kind == GOAL_ATTACK_UNIT && (i.target_hp < 1 || (i.target_complex != 0 && i.target_container != 0))
         }
-        T_PROJECTILE_HIT_WATER => r.flag(Read::WaterImpact, H::water_impact),
         T_NEW_TARGET_SELECTED => true,
         T_UNIT_HIT_SPACE if missile => false,
         // the base class's test, its `long` returned as it is
-        _ => return EeCombatConditionOut { result: r.base(), action },
+        _ => return EeCombatConditionOut { result: r.base(sim_world), action: EE_COMBAT_CONDITION_NONE },
     };
-    EeCombatConditionOut { result: i32::from(flag), action }
+    goal_out(flag)
 }
 
 /// `EEUCTorpedo::EvaluateCondition` (the other triggers: `EEUCMissile`'s test, a host read).
-fn torpedo<H: Triggers>(r: &mut Reads<'_, H>) -> EeCombatConditionOut {
+fn torpedo<H: Triggers>(r: &mut Reads<'_, H>, sim_world: &mut crate::World) -> EeCombatConditionOut {
     let result = match r.rec.event {
-        T_PROJECTILE_HIT_GROUND => i32::from(r.flag(Read::GroundImpact, H::ground_impact)),
         T_PROJECTILE_HIT_WATER => 0,
-        _ => r.base(),
+        _ => r.base(sim_world),
     };
     EeCombatConditionOut { result, action: EE_COMBAT_CONDITION_NONE }
 }
 
 // ---- the steps
 
+#[derive(Clone, Copy)]
+pub(super) enum ShotSource {
+    Unit,
+    Ground { over_walls: bool },
+}
+/// No callback separates a path release from its accompanying timer
+/// and goal changes. A turn can run an animation before reaching this phase.
+#[derive(Clone, Copy)]
+pub(super) enum PathEnd {
+    Turn,
+    FaceGround,
+    Attack,
+}
+
+impl PathEnd {
+    pub(super) fn apply(self, mut step: crate::units::step::UnitStep<'_>, goal: Option<crate::ids::GoalId>) {
+        if let Some(unit) = step.key.and_then(|id| step.world.units_mut().get_mut(id)) {
+            match self {
+                Self::Turn => {}
+                Self::FaceGround => unit.complex.mCurrentPhysicsAction = 1,
+                Self::Attack => unit.complex.mTargetSearchTimer = 0,
+            }
+        }
+        step.drop_path();
+        if matches!(self, Self::Attack) {
+            crate::units::goal_calls::set_path_attempts_in(step.world, goal, 0);
+        }
+    }
+}
+
 pub(super) trait Actions {
-    fn physics_action(&mut self, arg: i32);
-    fn faces(&mut self) -> bool;
-    fn animation(&mut self) -> i32;
-    fn set_animation(&mut self, arg: i32);
-    fn drop_path(&mut self);
-    fn retarget_gate(&mut self);
-    fn attack_frame_set(&mut self) -> i32;
-    fn sound_frame(&mut self, arg: i32) -> i32;
-    fn frame(&mut self) -> i32;
-    fn fire_shot(&mut self);
-    fn reload_timer(&mut self, arg: i32);
-    fn search_timer(&mut self, arg: i32);
-    fn path_attempts(&mut self, arg: i32);
-    fn firing_high(&mut self) -> bool;
+    /// Resolve the sampled aim after the stop. Return the current animation only when turning is needed.
+    fn turn_animation(&mut self) -> Option<i32>;
+    fn set_animation(&mut self, arg: i32, sim_world: &mut crate::World);
+    fn drop_path(&mut self, end: PathEnd);
+    fn retarget_gate(&mut self, sim_world: &mut crate::World);
+    fn shot_frames(&mut self, source: ShotSource) -> (i32, i32);
+    fn fire_or_reload(&mut self, sound: i32, reload: i32, sim_world: &mut crate::World) -> i32;
 }
 struct Plan<'a, H: Actions> {
     rec: &'a mut EeCombatStepIn,
@@ -487,80 +620,108 @@ impl<H: Actions> Plan<'_, H> {
         }
         self.rec.count = self.rec.count.wrapping_add(1);
     }
-    fn stop(&mut self) {
-        self.host.physics_action(1);
-        self.log(Step::PhysicsAction, 1, 0);
-    }
-    fn drop_path(&mut self) {
-        self.host.drop_path();
+    fn drop_path(&mut self, end: PathEnd) {
+        self.host.drop_path(end);
+        match end {
+            PathEnd::Turn => {}
+            PathEnd::FaceGround => self.log(Step::PhysicsAction, 1, 0),
+            PathEnd::Attack => self.log(Step::SearchTimer, 0, 0),
+        }
         self.log(Step::DropPath, 0, 0);
+        if matches!(end, PathEnd::Attack) {
+            self.log(Step::PathAttempts, 0, 0);
+        }
     }
-    fn set_animation(&mut self, set: i32) {
-        self.host.set_animation(set);
+    fn set_animation(&mut self, set: i32, sim_world: &mut crate::World) {
+        self.host.set_animation(set, sim_world);
         self.log(Step::SetAnimation, set, 0);
     }
-    fn face(&mut self) {
-        self.stop();
-        let faces = self.host.faces();
-        self.log(Step::Faces, 0, faces.into());
-        if !faces {
-            let animation = self.host.animation();
+    fn face(&mut self, sim_world: &mut crate::World) {
+        let turn = self.host.turn_animation();
+        self.log(Step::PhysicsAction, 1, 0);
+        self.log(Step::Faces, 0, turn.is_none().into());
+        if let Some(animation) = turn {
             self.log(Step::Animation, 0, animation);
             if animation != TURNING_ANIMATION {
-                self.set_animation(TURNING_ANIMATION);
+                self.set_animation(TURNING_ANIMATION, sim_world);
             }
         }
-        self.drop_path();
+        self.drop_path(PathEnd::Turn);
     }
-    fn fire(&mut self, set: i32) {
-        let sound = self.host.sound_frame(set);
+    fn fire(&mut self, source: ShotSource, sim_world: &mut crate::World) {
+        let (set, sound) = self.host.shot_frames(source);
+        self.log(Step::PhysicsAction, 1, 0);
+        match source {
+            ShotSource::Unit => self.log(Step::AttackFrameSet, 0, set),
+            ShotSource::Ground { over_walls: true } => {
+                self.log(Step::FiringHigh, 0, (set == HIGH_FIRING_ANIMATION).into())
+            }
+            ShotSource::Ground { over_walls: false } => {}
+        }
         self.log(Step::SoundFrame, set, sound);
-        self.set_animation(set);
-        let frame = self.host.frame();
+        self.set_animation(set, sim_world);
+        let frame = self.host.fire_or_reload(sound, self.rec.reload_time, sim_world);
         self.log(Step::Frame, 0, frame);
         if sound == frame {
-            self.host.fire_shot();
             self.log(Step::FireShot, 0, 0);
         } else {
-            let reload = self.rec.reload_time;
-            self.host.reload_timer(reload);
-            self.log(Step::ReloadTimer, reload, 0);
+            self.log(Step::ReloadTimer, self.rec.reload_time, 0);
         }
-        self.host.search_timer(0);
-        self.log(Step::SearchTimer, 0, 0);
-        self.drop_path();
-        self.host.path_attempts(0);
-        self.log(Step::PathAttempts, 0, 0);
+        self.drop_path(PathEnd::Attack);
     }
 }
-pub(super) fn step(kind: CombatGoal, rec: &mut EeCombatStepIn, host: &mut impl Actions) {
+#[derive(Clone, Copy)]
+pub(super) enum StepAction {
+    None,
+    Retarget,
+    Face,
+    FaceGround,
+    Fire(ShotSource),
+}
+
+impl StepAction {
+    pub(super) fn select(kind: CombatGoal, record: &EeCombatStepIn) -> Self {
+        match (kind, record.command) {
+            (CombatGoal::AttackUnit, A_CHANGE_TARGET_FOR_SPECIAL_ENEMY) => Self::Retarget,
+            (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT) | (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE) => Self::Face,
+            (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT) => Self::Fire(ShotSource::Unit),
+            (CombatGoal::AttackGround, A_FACE_LOCATION) => Self::FaceGround,
+            (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT | A_ATTACK_LOCATION) => {
+                Self::Fire(ShotSource::Ground { over_walls: record.fire_over_walls != 0 })
+            }
+            _ => Self::None,
+        }
+    }
+
+    /// The command and the animation at the instant physics stops must
+    /// refer to the same unit. No animation or model callback runs here.
+    pub(super) fn stop(self, step: &mut crate::units::step::UnitStep<'_>) -> i32 {
+        if !matches!(self, Self::Face | Self::Fire(_)) {
+            return 0;
+        }
+        step.key.and_then(|id| step.world.units_mut().get_mut(id)).map_or(0, |u| {
+            u.complex.mCurrentPhysicsAction = 1;
+            u.complex.mAnimation as i32
+        })
+    }
+}
+
+pub(super) fn step(
+    action: StepAction,
+    rec: &mut EeCombatStepIn,
+    host: &mut impl Actions,
+    sim_world: &mut crate::World,
+) {
     let mut p = Plan { rec, host };
-    match (kind, p.rec.command) {
-        (CombatGoal::AttackUnit, A_CHANGE_TARGET_FOR_SPECIAL_ENEMY) => {
-            p.host.retarget_gate();
+    match action {
+        StepAction::Retarget => {
+            p.host.retarget_gate(sim_world);
             p.log(Step::RetargetGate, 0, 0);
         }
-        (CombatGoal::AttackUnit, A_FACE_ENEMY_UNIT) | (CombatGoal::Heal, A_TURN_TO_FACE_HEALEE) => p.face(),
-        (CombatGoal::AttackUnit, A_ATTACK_ENEMY_UNIT) => {
-            p.stop();
-            let set = p.host.attack_frame_set();
-            p.log(Step::AttackFrameSet, 0, set);
-            p.fire(set);
-        }
-        (CombatGoal::AttackGround, A_FACE_LOCATION) => {
-            p.stop();
-            p.drop_path();
-        }
-        (CombatGoal::AttackGround, A_ATTACK_ENEMY_UNIT | A_ATTACK_LOCATION) => {
-            p.stop();
-            let high = p.rec.fire_over_walls != 0 && {
-                let firing = p.host.firing_high();
-                p.log(Step::FiringHigh, 0, firing.into());
-                firing
-            };
-            p.fire(if high { HIGH_FIRING_ANIMATION } else { 0 });
-        }
-        _ => {}
+        StepAction::Face => p.face(sim_world),
+        StepAction::Fire(source) => p.fire(source, sim_world),
+        StepAction::FaceGround => p.drop_path(PathEnd::FaceGround),
+        StepAction::None => {}
     }
 }
 
@@ -573,12 +734,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_records_are_the_capture_layout() {
+    fn the_encoded_lengths_match_the_captures() {
         // every field 4 bytes, no padding (ee/EECombatFormulas.h's capture writes the bytes)
-        assert_eq!(std::mem::size_of::<EeCombatRead>(), 8);
-        assert_eq!(std::mem::size_of::<EeCombatConditionIn>(), 39 * 4 + 4 * 8);
-        assert_eq!(std::mem::size_of::<EeCombatConditionOut>(), 8);
-        assert_eq!(std::mem::size_of::<EeCombatStepOp>(), 12);
-        assert_eq!(std::mem::size_of::<EeCombatStepIn>(), 7 * 4 + 12 * 12);
+        assert_eq!(<EeCombatRead as crate::combat::capture::Plain>::WIRE_SIZE, 8);
+        assert_eq!(<EeCombatConditionIn as crate::combat::capture::Plain>::WIRE_SIZE, 39 * 4 + 4 * 8);
+        assert_eq!(<EeCombatConditionOut as crate::combat::capture::Plain>::WIRE_SIZE, 8);
+        assert_eq!(<EeCombatStepOp as crate::combat::capture::Plain>::WIRE_SIZE, 12);
+        assert_eq!(<EeCombatStepIn as crate::combat::capture::Plain>::WIRE_SIZE, 7 * 4 + 12 * 12);
     }
 }

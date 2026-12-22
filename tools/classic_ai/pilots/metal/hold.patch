@@ -1,0 +1,66 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4144,6 +4144,47 @@
+ end
+
+
++-- Leave a small party only where a raid has already made contact.
++-- Break off under pressure and keep the main raid free to move on.
++local function hold_metal(view, memory, g)
++    local a = army(memory)
++    local h = G.role(a, "ore")
++    if not h and not (g and g.ore) then return end
++    local patch = (h or g).ore
++    local u = R.unit(patch)
++    if not h and (g.task ~= "raid" or #g.units < 11 or g.breach or not g.cx
++            or not u or d2(g.cx, g.cy, u.x, u.y) > 100) then return end
++    local stop = not u or (u.amount or 0) <= 0 or (h and (#h.units < 3 or view.time >= h.release))
++    if not stop then
++        local evac = memory.militia and memory.militia.home_evacuation
++        stop = (evac and view.time - evac < 60000) or
++            #ai.memory{enemy = true, buildings = true, armed = true, near = {u.x, u.y, 8}, limit = 1} > 0 or
++            #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 9}, limit = 2} >= 2
++    end
++    if h then
++        if stop then
++            print(string.format("classic_lua metal.leave patch=%d held=%d n=%d", patch, view.time - h.created, #h.units))
++            G.disband(a, h)
++        end
++        return
++    end
++    if stop then return end
++    local guard = {}
++    for _, id in ipairs(g.units) do
++        local s = R.unit(id)
++        if s and not s.inside and (s.attack or 0) > 0 and d2(u.x, u.y, s.x, s.y) <= 7 * 7 then
++            guard[#guard + 1] = id
++            if #guard == 5 then break end
++        end
++    end
++    if #guard < 4 then return end
++    local group = G.create(a, {role = "ore", task = "defend", x = u.x, y = u.y, radius = 5, units = guard})
++    group.ore, group.release = patch, view.time + 150000
++    g.raid_n, g.ore = g.raid_n - #guard, nil
++    print(string.format("classic_lua metal.hold group=%d patch=%d pos=%d,%d n=%d", group.id, patch, u.x, u.y, #guard))
++end
++
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+     local o = M.RAID
+@@ -4159,6 +4200,7 @@
+     end
+     a.raid_t = view.time
+     local g = G.role(a, "raid")
++    hold_metal(view, memory, g)
+     if g ~= nil then
+         -- Fleeing changes the task immediately. Give the forced move a
+         -- full leg to clear the fight before returning control to the pool.
+@@ -4237,6 +4279,7 @@
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
+     g.raid_n, g.raid_sent = #ids, view.time
+     if metal then
++        g.ore = metal.id
+         g.x, g.y, g.same_land = metal.x, metal.y, true
+         print(string.format("classic_lua metal.send group=%d patch=%d kind=%s pos=%d,%d enemy=%d force=%d",
+             g.id, metal.id, metal.kind, metal.x, metal.y, e.player, #ids))

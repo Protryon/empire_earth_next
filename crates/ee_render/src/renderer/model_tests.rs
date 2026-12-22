@@ -395,6 +395,8 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     let sampler = TerrainSampler::default();
     assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1);
     assert!(pass.holds(mesh) && meshes.take_data(mesh).is_none(), "uploaded once");
+    assert_eq!(pass.upload_stats().gpu_buffer_creations, 3);
+    pass.begin_frame();
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     // (0.25 + 0.5) x (1, 0.5, 0) = (0.75, 0.375, 0): (191, 96, 0)
     let p = pixel(&pixels, size, 2, 4);
@@ -409,6 +411,7 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert_eq!(pixel(&pixels, size, 0, 4), [255, 0, 0, 255], "blended to the right: the left column uncovered");
     assert!(near(pixel(&pixels, size, 7, 4)[2], 191), "covered");
+    assert_eq!(pass.upload_stats().gpu_buffer_creations, 0, "same capacity");
 
     // unlit and added: the vertex colour (white) alone, added over what is there; no depth write
     let added = d.state(ModelState {
@@ -459,6 +462,20 @@ fn the_models_pass_draws_lit_blended_frames_with_the_scene_s_states() {
     assert_eq!(pass.draw(&d, sampler, &mut meshes, &mut textures, &targets), 1, "one draw call");
     let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
     assert!(near(pixel(&pixels, size, 1, 4)[2], 191) && near(pixel(&pixels, size, 6, 4)[2], 191));
+
+    // A later partial flush uses the second piece as local instance zero.
+    pass.begin_frame();
+    test_gpu::fill(&gpu, &color, [255, 0, 0, 255]);
+    clear_depth(&gpu, &depth_view, 1.0);
+    assert_eq!(pass.draw_range(&d, 1..2, sampler, &mut meshes, &mut textures, &targets), 1);
+    let pixels = capture::read_texture(&gpu.device, &gpu.queue, &color).expect("a read-back");
+    assert_eq!(pixel(&pixels, size, 1, 4), [255, 0, 0, 255]);
+    assert!(near(pixel(&pixels, size, 6, 4)[2], 191));
+    assert_eq!(pass.upload_stats().gpu_buffer_creations, 0, "shorter flush");
+
+    pass.retain_meshes(&[mesh].into_iter().collect());
+    pass.draw(&d, sampler, &mut meshes, &mut textures, &targets);
+    assert_eq!(pass.upload_stats().gpu_buffer_creations, 3, "new map");
 
     // colour key: a textured piece with alpha == 0 discards even when alpha testing is off
     let tex_zero_alpha = textures.insert(
@@ -806,8 +823,8 @@ fn gltf_loads_multi_material_morph_and_submodel_into_meshtable() {
 fn gltf_shared_frames_lods_and_engine_preload_behavior() {
     use super::gltf_mesh::cem_to_mesh;
     use super::Renderer;
-    use crate::ge::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts};
     use ee_base::math::types::{Ge3DPoint, GeVector};
+    use ee_sim::geom::model_store::{CemFrame, CemMaterial, CemModel, CemPolygons, Counts};
 
     // Shared frame test: frame 0 aliases frame 1 (`shared = [(0, 1)]`)
     let bytes = multi_material_hierarchy_gltf();
@@ -820,22 +837,25 @@ fn gltf_shared_frames_lods_and_engine_preload_behavior() {
 
     // Multi-LOD CemModel conversion
     let cem = CemModel {
-        result: 0,
+        result: Ok(()),
         counts: Some(Counts { polygon: 2, vertex: 4, tag_point: 0, material: 1, frame: 1, sub_model: 0, lod: 2 }),
         name: b"lod_test".to_vec(),
-        center: vec![0.5, 0.5, 0.0],
+        center: Ge3DPoint::new(0.5, 0.5, 0.0),
         lods: vec![
             CemPolygons { created: None, indices: vec![0, 1, 2, 0, 2, 3] },
             CemPolygons { created: Some(1), indices: vec![0, 1, 3] },
         ],
         materials: vec![CemMaterial {
             name: b"m0".to_vec(),
-            values: vec![1, 0, 2, 0, 1, 0, 4],
+            texture_index: 1,
+            lod_ranges: vec![(0, 2), (0, 1)],
+            vertex_start: 0,
+            vertex_count: 4,
             texture_filename: b"t0".to_vec(),
         }],
         tag_point_names: vec![],
         frames: vec![CemFrame {
-            radius: Some(1.0),
+            radius: 1.0,
             target: 0,
             points: vec![
                 Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 },
@@ -846,8 +866,8 @@ fn gltf_shared_frames_lods_and_engine_preload_behavior() {
             normals: vec![GeVector { x: 0.0, y: 0.0, z: 1.0 }; 4],
             uvs: vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             tag_points: vec![],
-            transform: vec![],
-            bbox: vec![],
+            transform: ee_base::math::types::GeTransformation::IDENTITY,
+            bbox: [Ge3DPoint { x: 0.0, y: 0.0, z: 0.0 }, Ge3DPoint { x: 1.0, y: 1.0, z: 1.0 }],
         }],
         sub_models: vec![],
     };
@@ -2046,15 +2066,18 @@ fn effects_draw_never_mutates_static_model_store_or_models_pass_pieces() {
     assert!(ren.model_store().is_static(static_id));
 
     let tex_static = Some(
-        ren.textures_mut()
+        ren.texture_library()
+            .textures()
             .insert(Image { width: 1, height: 1, rgba: vec![200, 180, 160, 255] }, TextureLoad::default()),
     );
     let tex_effect = Some(
-        ren.textures_mut().insert(Image { width: 1, height: 1, rgba: vec![255, 64, 0, 255] }, TextureLoad::default()),
+        ren.texture_library()
+            .textures()
+            .insert(Image { width: 1, height: 1, rgba: vec![255, 64, 0, 255] }, TextureLoad::default()),
     );
     assert_ne!(tex_static, tex_effect);
     let held = |ren: &mut Renderer, tex| {
-        Some(MaterialTexture::current(ren.animated_textures_mut().insert(vec![tex], 0, TextureStage::default())))
+        Some(MaterialTexture::current(ren.texture_library().animated().insert(vec![tex], 0, TextureStage::default())))
     };
     let (held_static, held_effect) = (held(&mut ren, tex_static), held(&mut ren, tex_effect));
 

@@ -92,10 +92,10 @@ impl PartSink for Found {
         assert_eq!((at.x(), at.y(), at.z()), (position.x, position.y, position.z));
         self.0.push(format!("turret {} at {} {} {}", model.index(), position.x, position.y, position.z));
     }
-    fn orbital(&mut self, model: ModelHandle) {
+    fn orbital(&mut self, model: ModelHandle, _: &crate::openformats::model_info::ModelInfo) {
         self.0.push(format!("orbital {}", model.index()));
     }
-    fn maybe_wheel(&mut self, model: ModelHandle) {
+    fn maybe_wheel(&mut self, model: ModelHandle, _: &crate::openformats::model_info::ModelInfo) {
         self.0.push(format!("other {}", model.index()));
     }
 }
@@ -103,7 +103,13 @@ impl PartSink for Found {
 #[test]
 fn the_part_scan_walks_depth_first_under_the_combined_transformations() {
     let mut found = Found::default();
-    collect_parts(&Models, &mut found, h(1), &translation(10.0, 0.0, 0.0));
+    collect_parts(
+        &Models,
+        |_| crate::openformats::model_info::ModelInfo::constructed(),
+        &mut found,
+        h(1),
+        &translation(10.0, 0.0, 0.0),
+    );
     assert_eq!(
         found.0,
         vec![
@@ -122,9 +128,10 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
     static SOUNDS: Mutex<Vec<i32>> = Mutex::new(Vec::new());
     static TEXTURES: Mutex<Vec<u64>> = Mutex::new(Vec::new());
     let host = EeGfxGobjHost {
+        textures: &Default::default(),
         sound_load: |s| SOUNDS.lock().unwrap().push(s as i32),
         sound_unload: |s| SOUNDS.lock().unwrap().push(-(s as i32)),
-        load_texture: |name, _| {
+        load_texture: |_, name, _| {
             AnimatedTextureId::from_raw(match name {
                 "shared" => 1,
                 "shadow" => 2,
@@ -132,15 +139,16 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
                 _ => panic!("unexpected texture {name}"),
             })
         },
-        release_texture: |id| TEXTURES.lock().unwrap().push(id.to_raw()),
+        release_texture: |_, id| TEXTURES.lock().unwrap().push(id.to_raw()),
     };
     let load = EeGfxGobjLoad {
         collision: &ee_sim::geom::collision::CollisionStore::new(),
-        data_path: std::ptr::null_mut(),
+        data_path: None,
         pixel_depth: 32,
         mip_levels_to_drop: 0,
         trilinear: false,
         host: &host,
+        models: &crate::model_cache::ModelCache::new(),
     };
     let mut a = [0; PARTS];
     let mut b = a;
@@ -168,11 +176,11 @@ fn graphic_media_unload_releases_shared_texture_once_and_clears_tag_views() {
         sounds: [&a, &b],
     };
     obj.texture_names[3] = b"own";
-    assert_eq!(ee_gfx_gobj_load(&mut obj, &mut Found::default(), &load), 0);
+    assert_eq!(obj.load_media(&mut Found::default(), &load), 0);
     assert!(obj.tags.is_some());
     assert_eq!(obj.textures[3].unwrap().to_raw(), 3);
     assert_eq!(obj.textures[4].unwrap().to_raw(), 1);
-    ee_gfx_gobj_unload(&mut obj, &host);
+    obj.unload_media(&host, load.models);
     assert!(obj.tags.is_none());
     assert!(obj.textures.iter().all(Option::is_none));
     assert_eq!(*TEXTURES.lock().unwrap(), [3, 1, 2]);

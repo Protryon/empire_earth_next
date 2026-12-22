@@ -88,7 +88,7 @@ fn minimap_matches_the_cpp_golden() {
         log.i(h as i64);
         log.i(w as i64);
         log.i(size as i64);
-        let t = transforms(h, w, size);
+        let t = transforms(MapExtent { height: h, width: w, size });
         // the C++ glue: the grid's update, the unit surface locked
         log.t("uiupdate S25 S16 S11");
         log.t("out");

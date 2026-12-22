@@ -1,0 +1,356 @@
+use super::golden::{Field, Io, Op, Trace};
+use super::*;
+
+/// One recorded call: `(op, a, b)`, the result, the io before and after (io calls), the payload (texts, tiles).
+struct Call {
+    head: [i64; 4],
+    io: Option<(Io, Io)>,
+    payload: Option<Vec<u8>>,
+}
+
+fn io_of(v: &[i64]) -> Io {
+    Io {
+        f: [
+            f32::from_bits(v[0] as u32),
+            f32::from_bits(v[1] as u32),
+            f32::from_bits(v[2] as u32),
+            f32::from_bits(v[3] as u32),
+        ],
+        n: [v[4], v[5]],
+    }
+}
+
+fn parse(field: &str) -> Call {
+    let (nums, payload) = match field.find(" x") {
+        Some(i) => {
+            let hex = &field[i + 2..];
+            let bytes = (0..hex.len() / 2).map(|k| u8::from_str_radix(&hex[2 * k..2 * k + 2], 16).unwrap()).collect();
+            (&field[..i], Some(bytes))
+        }
+        None => (field, None),
+    };
+    let v: Vec<i64> = nums.split(' ').map(|x| x.parse().unwrap()).collect();
+    let io = if v.len() == 16 { Some((io_of(&v[4..10]), io_of(&v[10..16]))) } else { None };
+    Call { head: [v[0], v[1], v[2], v[3]], io, payload }
+}
+
+/// The recorded calls of one golden line: each must come in order, answered with its result.
+struct Replay {
+    calls: Vec<Call>,
+    at: usize,
+    line: usize,
+}
+
+impl Replay {
+    fn next(&mut self, op: Op, a: i64, b: i64) -> &Call {
+        let line = self.line;
+        let at = self.at;
+        let want = self.calls.get(at).unwrap_or_else(|| panic!("line {line}: extra {op:?}"));
+        assert_eq!([op as i64, a, b], want.head[..3], "line {line}: call {at}, {op:?}");
+        self.at += 1;
+        &self.calls[at]
+    }
+}
+
+impl Trace for Replay {
+    fn op(&mut self, op: Op, a: i64, b: i64, io: &mut Io) -> i64 {
+        let line = self.line;
+        let mine = *io;
+        let want = self.next(op, a, b);
+        if let Some((before, after)) = want.io {
+            assert_eq!(mine.f.map(f32::to_bits), before.f.map(f32::to_bits), "line {line}: io in of {op:?}");
+            assert_eq!(mine.n, before.n, "line {line}: io in of {op:?}");
+            *io = after;
+        }
+        want.head[3]
+    }
+    fn text_set(&mut self, text: &[u8]) {
+        let line = self.line;
+        let want = self.next(Op::TextSet, text.len() as i64, 0);
+        assert_eq!(want.payload.as_deref(), Some(text), "line {line}: the held text");
+    }
+    fn text_get(&mut self) -> Vec<u8> {
+        let len = self.next(Op::TextGet, 0, 0).head[3];
+        self.next(Op::TextGet, len, 0).payload.clone().unwrap()
+    }
+    fn wall_tiles(&mut self, tiles: &[[i32; 2]]) {
+        let line = self.line;
+        let bytes: Vec<u8> = tiles.iter().flat_map(|t| t.iter().flat_map(|v| v.to_le_bytes())).collect();
+        let want = self.next(Op::PreviewWall, tiles.len() as i64, 0);
+        assert_eq!(want.payload.as_deref(), Some(&bytes[..]), "line {line}: the wall's tiles");
+    }
+}
+
+/// `EEUIFMainGame::DrawPolygons` (0x26550c), which the game no longer has: the bottom panels (and with a selected
+/// unit the unit panels) unless the main game form is in the no-scroll mode, then the base's drawing.
+fn draw_polygons(h: &mut Replay) -> i64 {
+    if h.a(Op::MainUiState, 0) != EE_SCREENS_MF_STATE_NO_SCROLL {
+        for id in [0x74, 0x73, 0x72] {
+            h.a(Op::DrawBackground, id);
+        }
+        if h.t(Op::UnitSelected) {
+            for id in [0x6f, 0x70, 0x71] {
+                h.a(Op::DrawBackground, id);
+            }
+        }
+    }
+    h.a(Op::Base, 4)
+}
+
+const GOLDEN: &str = include_str!("../golden_main_form.txt");
+
+/// `build/sc24/mf/driver.cpp 1 N golden`: per call (C: `CopyData`, S: `RefreshStatus`, D: `DisplayChatLine`,
+/// I: `ShowInformation`), the new host's ops and answers; the driver checked them against the original's calls
+/// (cut from 3fcc1992).
+#[test]
+fn golden_main_form() {
+    let world = &mut World::new();
+    let mut kinds = std::collections::BTreeMap::new();
+    for (k, line) in GOLDEN.lines().enumerate() {
+        let (kind, rest) = line.split_at(1);
+        let calls = rest.split('|').skip(1).map(parse).collect();
+        let mut h = Replay { calls, at: 0, line: k + 1 };
+        match kind {
+            "C" => {
+                let result = copy_data(&mut h, world);
+                assert_eq!(result, h.calls[h.at - 1].head[3], "line {}: CopyData's result", k + 1);
+            }
+            "S" => refresh_status(&mut h, world),
+            "D" => display_chat_line(&mut h),
+            _ => show_information(&mut h, world),
+        }
+        assert_eq!(h.at, h.calls.len(), "line {}: calls missing", k + 1);
+        *kinds.entry(kind.to_string()).or_insert(0) += 1;
+    }
+    for kind in ["C", "S", "D", "I"] {
+        assert!(kinds.get(kind).copied().unwrap_or(0) >= 200, "{kinds:?}");
+    }
+}
+
+/// Every call and its answers from a table (a -1 answers any a; then 0); the held text, the walls previewed.
+#[derive(Default)]
+struct Log {
+    countdowns: Vec<(i64, u32)>,
+    calls: Vec<(Op, i64, i64)>,
+    answers: Vec<(Op, i64, i64)>,
+    text: Vec<u8>,
+    walls: Vec<Vec<[i32; 2]>>,
+    io: Io,
+}
+
+impl Trace for Log {
+    fn op(&mut self, op: Op, a: i64, b: i64, io: &mut Io) -> i64 {
+        self.calls.push((op, a, b));
+        if matches!(op, Op::Fps | Op::MouseTile | Op::WallStart) {
+            *io = self.io;
+        }
+        match op {
+            Op::NumTeams => return self.countdowns.len() as i64,
+            Op::Countdown => {
+                let (winner, seconds) = self.countdowns[a as usize];
+                io.n[0] = seconds.into();
+                return winner;
+            }
+            _ => {}
+        }
+        self.answers.iter().find(|x| x.0 == op && (x.1 == a || x.1 == -1)).map_or(0, |x| x.2)
+    }
+    fn text_set(&mut self, text: &[u8]) {
+        self.text = text.to_vec();
+    }
+    fn text_get(&mut self) -> Vec<u8> {
+        self.text.clone()
+    }
+    fn wall_tiles(&mut self, tiles: &[[i32; 2]]) {
+        self.walls.push(tiles.to_vec());
+    }
+}
+
+#[test]
+fn ceil_rounds_up_from_nearest() {
+    assert_eq!(um_ceil(59.5), 60);
+    assert_eq!(um_ceil(60.0), 60);
+    assert_eq!(um_ceil(60.4), 61);
+    assert_eq!(um_ceil(2.5), 3);
+    assert_eq!(um_ceil(-3.5), -3);
+}
+
+/// The frame rate's text is the held text (the string's), ": " and the ceiling.
+#[test]
+fn frame_rate_text() {
+    let world = &mut World::new();
+    let mut h = Log {
+        answers: vec![(Op::Field, Field::ClockMode as i64, 2)],
+        io: Io { f: [59.2, 0.0, 0.0, 0.0], n: [0, 0] },
+        ..Default::default()
+    };
+    refresh_status(&mut h, world);
+    assert!(h.calls.contains(&(Op::TextString, EE_SCREENS_MF_IDS_FPS, 0)));
+    // (this Log's string call leaves the population's "0/0" held)
+    assert_eq!(h.text, b"0/0: 60");
+}
+
+/// A text shown whole on the first free line: one Display, no rest.
+#[test]
+fn chat_shown_whole_once() {
+    let mut h = Log { answers: vec![(Op::ChatLength, -1, 10), (Op::ChatDisplay, -1, 10)], ..Default::default() };
+    display_chat_line(&mut h);
+    let displays: Vec<_> = h.calls.iter().filter(|o| o.0 == Op::ChatDisplay).collect();
+    assert_eq!(displays, [&(Op::ChatDisplay, EE_SCREENS_MF_CTL_CHAT_LINE1.into(), 0)]);
+    assert!(!h.calls.iter().any(|o| o.0 == Op::ChatRest));
+}
+
+/// The wall mode's drag previews every tile from the start to the mouse's.
+#[test]
+fn wall_drag_previews_the_line() {
+    let world = &mut World::new();
+    let mut h = Log {
+        answers: vec![
+            (Op::Field, Field::UiState as i64, EE_SCREENS_MF_STATE_WALL),
+            (Op::Field, Field::WallState as i64, 1),
+        ],
+        io: Io { f: [2.5, 2.5, 0.0, 0.0], n: [5, 2] },
+        ..Default::default()
+    };
+    copy_data(&mut h, world);
+    assert_eq!(h.walls, [vec![[2, 2], [3, 2], [4, 2], [5, 2]]]);
+}
+
+const GOLDEN_MODES: &str = include_str!("../golden_main_form_modes.txt");
+
+/// `build/sc25/mf/driver.cpp 1 N golden`: per call (K the constructor, E `SetEntityGroup`, U `SetUIState`, H
+/// `SetHotKeyMode`, B `BuildUnit`, G `StartGate`, W `StartWall`, A `StartCalamity`, F `StartFlare`, P `StartPatrol`)
+/// with its arguments, the new host's ops and answers; the driver checked them against the original's calls (cut
+/// from 7f5a8b0a).
+#[test]
+fn golden_main_form_modes() {
+    let world = &mut World::new();
+    let mut kinds = std::collections::BTreeMap::new();
+    for (k, line) in GOLDEN_MODES.lines().enumerate() {
+        let mut fields = line.split('|');
+        let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
+        let (kind, a, b) = (head[0], head[1].parse::<i64>().unwrap(), head[2].parse::<i64>().unwrap());
+        let calls = fields.map(parse).collect();
+        let mut h = Replay { calls, at: 0, line: k + 1 };
+        match kind {
+            "K" => construct(&mut h, world),
+            "E" => set_entity_group(&mut h, a, world),
+            "U" => set_ui_state(&mut h, a, world),
+            "H" => set_hot_key_mode(&mut h, a as u32),
+            "B" => build_unit(&mut h, a, b, world),
+            "G" => start_gate(&mut h, a, world),
+            "W" => start_wall(&mut h, a, world),
+            "A" => start_calamity(&mut h, a, world),
+            "F" => start_targeting(&mut h, EE_SCREENS_MF_STATE_FLARE, world),
+            _ => start_targeting(&mut h, EE_SCREENS_MF_STATE_PATROL, world),
+        }
+        assert_eq!(h.at, h.calls.len(), "line {}: calls missing", k + 1);
+        *kinds.entry(kind.to_string()).or_insert(0) += 1;
+    }
+    for kind in ["K", "E", "U", "H", "B", "G", "W", "A", "F", "P"] {
+        assert!(kinds.get(kind).copied().unwrap_or(0) >= 20, "{kinds:?}");
+    }
+}
+
+/// The hot key table: 40 control group keys, then 73 more, every event a code or none.
+#[test]
+fn hot_key_table() {
+    let keys = hot_keys();
+    assert_eq!(keys.len(), 113);
+    assert_eq!(
+        keys[0].events,
+        [EE_SCREENS_HK_SELECT_GROUP, EE_SCREENS_MF_NO_EVENT, EE_SCREENS_MF_NO_EVENT, EE_SCREENS_HK_SELECT_GROUP_ADD]
+    );
+    assert!(keys.iter().all(|k| k.modifiers[2] == 0x7fff));
+    assert_eq!(keys.iter().filter(|k| k.always).count(), 9);
+}
+
+const GOLDEN_MEMBERS: &str = include_str!("../golden_main_form_members.txt");
+
+/// `build/sc28/mf/driver.cpp 1 N golden`: per call (a `Activate`, d `Deactivate`, o `Open`, c `Close`, p
+/// `DrawPolygons`, m `UpdateBackgroundMedia`, s `ShowAllBackgrounds`, h `HideAllBackgrounds`, x `HideMessages`, t
+/// `SetPauseText`, i `Pause`/`ResumeInformation`, q `SetChatTop`, r `RefreshSavedGroups`, u `UpdateIconBar`) with
+/// its argument, the new host's ops and answers; the driver checked them against the original's calls (cut from
+/// 2cac466f).
+#[test]
+fn golden_main_form_members() {
+    let world = &mut World::new();
+    let mut kinds = std::collections::BTreeMap::new();
+    for (k, line) in GOLDEN_MEMBERS.lines().enumerate() {
+        let mut fields = line.split('|');
+        let head: Vec<&str> = fields.next().unwrap().split(' ').collect();
+        let (kind, a) = (head[0], head[1].parse::<i64>().unwrap());
+        // The old media loader mirrored each epoch texture onto 23 toolkit bitmaps.
+        // Check the retired writes against the original recording separately.
+        let (retired, calls): (Vec<_>, Vec<_>) = fields.map(parse).partition(|op| matches!(op.head[0], 130 | 141));
+        // Opening the panel used to cache a toolkit background pointer.
+        let retired: Vec<_> = retired.into_iter().filter(|op| op.head != [130, 0, 0, 0]).collect();
+        if !retired.is_empty() {
+            let expected =
+                (103..=106).chain([100]).map(|id| [141, id, 8, 0]).chain((107..=124).map(|id| [141, id, 4, 0]));
+            assert!(retired.into_iter().map(|op| op.head).eq(expected), "line {}", k + 1);
+        }
+        let mut h = Replay { calls, at: 0, line: k + 1 };
+        match kind {
+            "a" => activate(&mut h, world),
+            "d" => deactivate(&mut h, world),
+            "o" => open(&mut h, world),
+            "c" => close(&mut h, world),
+            "p" => {
+                let result = draw_polygons(&mut h);
+                assert_eq!(result, h.calls[h.at - 1].head[3], "line {}: DrawPolygons' result", k + 1);
+            }
+            "m" => HudUpdate::BackgroundMedia { only_if_visible: a != 0 }.apply(&mut h, world),
+            "s" | "h" => HudUpdate::BackgroundVisibility(kind == "s").apply(&mut h, world),
+            "x" => HudUpdate::HideMessages.apply(&mut h, world),
+            "t" => HudUpdate::PauseText { victory: a != 0 }.apply(&mut h, world),
+            "i" => HudUpdate::PauseInformation(a != 0).apply(&mut h, world),
+            "q" => HudUpdate::ChatTop(a).apply(&mut h, world),
+            "r" => refresh_saved_groups(&mut h, world),
+            "u" => HudUpdate::IconBar.apply(&mut h, world),
+            _ => panic!("unknown form replay action {kind}"),
+        }
+        assert_eq!(h.at, h.calls.len(), "line {}: calls missing", k + 1);
+        *kinds.entry(kind.to_string()).or_insert(0) += 1;
+    }
+    for kind in ["a", "d", "o", "c", "p", "m", "s", "h", "x", "t", "i", "q", "r", "u"] {
+        assert!(kinds.get(kind).copied().unwrap_or(0) >= 20, "{kinds:?}");
+    }
+}
+
+/// `HideAllBackgrounds` hides 0x67..=0x7c, then 0x64, 0x65, 0x90, 0x8f, 0x91; `ShowAllBackgrounds` skips 0x6b and
+/// the unit panels.
+#[test]
+fn backgrounds_shown_and_hidden() {
+    let mut log = Log::default();
+    hide_all_backgrounds(&mut log);
+    let hidden: Vec<i64> = log.calls.iter().filter(|o| o.0 == Op::Background).map(|o| o.1).collect();
+    assert_eq!(hidden.len(), 27);
+    assert_eq!(&hidden[22..], &[0x64, 0x65, 0x90, 0x8f, 0x91]);
+    let mut log = Log::default();
+    show_all_backgrounds(&mut log);
+    let shown: Vec<i64> = log.calls.iter().filter(|o| o.0 == Op::Background).map(|o| o.1).collect();
+    assert!(!shown.contains(&0x6b) && !shown.contains(&0x70) && shown.contains(&0x72));
+    assert_eq!(shown.len(), 22 - 4 + 4);
+}
+
+#[test]
+fn wonder_rows_keep_match_order_for_ties_and_only_show_the_first_five() {
+    let world = &mut World::new();
+    let mut h =
+        Log { countdowns: vec![(10, 99), (77, 42), (13, 42), (15, 7), (16, 81), (17, 0)], ..Default::default() };
+    wonder_countdowns(&mut h, world);
+    let labels: Vec<_> = h
+        .calls
+        .iter()
+        .filter_map(|&(op, winner, seconds)| (op == Op::TextWonder).then_some((winner, seconds)))
+        .collect();
+    assert_eq!(labels, [(17, 0), (15, 7), (77, 42), (13, 42), (16, 81)]);
+    h.calls.clear();
+    h.countdowns = vec![(77, 99)];
+    wonder_countdowns(&mut h, world);
+    assert!(h.calls.contains(&(Op::TextWonder, 77, 99)));
+    for index in 1..5 {
+        assert!(h.calls.contains(&(Op::SetMode, i64::from(EE_SCREENS_MF_CTL_WONDER) + index, 0)));
+    }
+}

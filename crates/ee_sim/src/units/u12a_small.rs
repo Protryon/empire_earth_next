@@ -3,105 +3,211 @@
 //! (`SetLocationXY`, `SetLocation`, `SetTransformation`), `SetScaledModel`, `IsInReach` with its CBQR record,
 //! `SetOwner` and `ClearHolder`. The record functions also cover garrison, collision and squared distances.
 
+#[cfg(not(test))]
+use super::{
+    dop_records::RecordUpdate,
+    pm::{PushMove, PushResult},
+};
 use crate::combat::cg_query::CaptureScope;
 use crate::units::cu_body::CuHost;
-use crate::units::cu_records::{Change, Link, Query};
+use crate::units::cu_records::{Link, Query};
 use crate::world::unit_fields::EeUnitsComplexUnitFields;
 
-fn allocate(heap: bool) -> u64 {
-    crate::units::eu_more::allocate_unit(true, !heap)
-}
-
-fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
-    h.move_to_location(unit, update_tiles, [x, y]);
+fn move_to<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool, sim_world: &mut crate::World) {
+    h.move_to_location(unit, update_tiles, [x, y], sim_world);
 }
 
 /// `SetLocationXY(x, y, update tiles)`: the unit moved, then its model's 2D location.
-pub fn set_location_xy<H: CuHost + ?Sized>(h: &mut H, unit: u64, x: f32, y: f32, update_tiles: bool) {
-    move_to(h, unit, x, y, update_tiles);
-    commit_position(h, unit, x, y, None);
+pub fn set_location_xy<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    x: f32,
+    y: f32,
+    update_tiles: bool,
+    sim_world: &mut crate::World,
+) {
+    move_to(h, unit, x, y, update_tiles, sim_world);
+    commit_position(h, unit, x, y, None, sim_world);
 }
 
 /// `SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
-pub fn set_location<H: CuHost + ?Sized>(h: &mut H, unit: u64, p: [f32; 3], update_tiles: bool) {
-    move_to(h, unit, p[0], p[1], update_tiles);
-    commit_position(h, unit, p[0], p[1], Some(p[2]));
+pub fn set_location<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    p: [f32; 3],
+    update_tiles: bool,
+    sim_world: &mut crate::World,
+) {
+    move_to(h, unit, p[0], p[1], update_tiles, sim_world);
+    commit_position(h, unit, p[0], p[1], Some(p[2]), sim_world);
 }
 
 /// Tile movement can change contacts and animation. Update the physical model
-/// and the unit store's position only after those callbacks finish.
-fn commit_position<H: CuHost + ?Sized>(_h: &mut H, unit: u64, x: f32, y: f32, z: Option<f32>) {
-    let position = crate::units::uc_body::UnitEdit::Position(x, y, z);
+/// only after those callbacks finish.
+fn commit_position<H: CuHost + ?Sized>(
+    _h: &mut H,
+    unit: u64,
+    x: f32,
+    y: f32,
+    z: Option<f32>,
+    sim_world: &mut crate::World,
+) {
     #[cfg(test)]
-    _h.edit_unit(unit, position);
+    _h.edit_unit(unit, crate::units::uc_body::UnitEdit::Position(x, y, z), sim_world);
     #[cfg(not(test))]
-    super::step::UnitStep::live(unit, |step| {
-        position.apply_in(step.world, unit);
-    });
+    Position::Point([x, y], z).place(_h, unit, sim_world);
+}
+
+#[cfg(not(test))]
+pub(super) fn push_to<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    push: PushMove,
+    sim_world: &mut crate::World,
+) -> PushResult {
+    move_to(h, unit, push.xy[0], push.xy[1], true, sim_world);
+    Position::Contact(push).place(h, unit, sim_world)
+}
+
+/// Keep the position and the post-contact push state together.
+/// Starting a shuffle can replace the model. Resume only the frame/time
+/// update in that case, without overwriting a pose changed by the callback.
+#[cfg(not(test))]
+enum Position {
+    Point([f32; 2], Option<f32>),
+    Contact(PushMove),
+    Shuffled(PushMove),
+}
+
+#[cfg(not(test))]
+impl RecordUpdate for &mut Position {
+    type Output = Option<PushResult>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        use super::uc_body::UnitEdit;
+        let mut step = super::step::UnitStep::for_tick(world, unit);
+        match self {
+            Position::Point([x, y], z) => {
+                UnitEdit::Position(*x, *y, *z).apply_in(step.world, unit);
+                Some(PushResult::default())
+            }
+            Position::Contact(push) => {
+                UnitEdit::Position(push.xy[0], push.xy[1], None).apply_in(step.world, unit);
+                let result = step.apply_push(*push, false);
+                if result.is_none() {
+                    *self = Position::Shuffled(*push);
+                }
+                result
+            }
+            Position::Shuffled(push) => step.apply_push(*push, true),
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl Position {
+    fn place(mut self, h: &mut (impl CuHost + ?Sized), unit: u64, sim_world: &mut crate::World) -> PushResult {
+        loop {
+            if let Some(result) = self.commit_in(h.world_owner(), unit, sim_world) {
+                return result;
+            }
+            super::cu_body::set_animation(h, unit, 0xd, -1, true, sim_world);
+        }
+    }
 }
 
 /// Move to the matrix translation before applying the model transform.
-pub fn set_transformation<H: CuHost + ?Sized>(h: &mut H, unit: u64, m: &[[f32; 4]; 4], update: bool) {
-    move_to(h, unit, m[0][3], m[1][3], update);
-    h.pm_set_location(unit, m);
+pub fn set_transformation<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    m: &[[f32; 4]; 4],
+    update: bool,
+    sim_world: &mut crate::World,
+) {
+    place_transform(h, unit, m, update, sim_world);
+}
+
+/// Movement may retire the unit. Return the matrix that was actually
+/// installed, or the missing-model capture value if the unit went away.
+pub(super) fn place_transform<H: CuHost + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    m: &[[f32; 4]; 4],
+    update: bool,
+    sim_world: &mut crate::World,
+) -> [[f32; 4]; 4] {
+    move_to(h, unit, m[0][3], m[1][3], update, sim_world);
+    if h.pm_set_location(unit, m, sim_world) {
+        *m
+    } else {
+        [[0.; 4]; 4]
+    }
 }
 
 /// `SetScaledModel(model)`: the model, scaled by the class's tile size.
-pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64) {
-    h.set_scaled_model(unit, model);
+pub fn set_scaled_model<H: CuHost + ?Sized>(h: &mut H, unit: u64, model: u64, sim_world: &mut crate::World) {
+    h.set_scaled_model(unit, model, sim_world);
 }
 
 /// `EEComplexUnit::Create()`: a pool unit reset to its defaults.
-pub fn create<H: CuHost + ?Sized>(h: &mut H, heap: bool) -> u64 {
-    let unit = allocate(heap);
-    h.reset_rts(unit);
-    h.reset_unit(unit);
-    h.reset_complex(unit);
-    unit
+pub fn create<H: CuHost + ?Sized>(h: &mut H, sim_world: &mut crate::World) -> u64 {
+    #[cfg(not(test))]
+    {
+        super::cu_life::UnitReset::Create.allocate(h.world_owner(), sim_world)
+    }
+    #[cfg(test)]
+    {
+        let unit = crate::units::eu_more::allocate_unit(true, sim_world);
+        h.reset_rts(unit, sim_world);
+        h.reset_unit(unit, sim_world);
+        h.reset_complex(unit, sim_world);
+        unit
+    }
 }
 
 /// Initialize only after publishing the new unit to its arena.
-fn create_init(heap: bool, init: impl FnOnce(u64)) -> u64 {
-    let unit = allocate(heap);
+fn create_init(unit: u64, init: impl FnOnce(u64)) -> u64 {
     init(unit);
     unit
 }
 
 /// `IsInReach(target)`: the combat reach inside a host-read scope; the outermost read is recorded with the weapon
 /// tag point before and after.
-pub(crate) fn is_in_reach<H: CuHost + ?Sized>(scope: CaptureScope, h: &mut H, unit: u64, target: u64) -> bool {
-    let tag_before = h.read_record(unit, Query::WeaponTag);
-    let reach = h.in_reach(unit, target);
-    if !scope.query {
-        h.capture_in_reach(unit, target, (reach, tag_before));
+pub(crate) fn is_in_reach<H: CuHost + ?Sized>(
+    scope: CaptureScope,
+    h: &mut H,
+    unit: u64,
+    target: u64,
+    sim_world: &mut crate::World,
+) -> bool {
+    #[cfg(not(test))]
+    {
+        crate::combat::cg_query::cgq_in_reach(h.world_owner(), unit, target, scope, sim_world)
     }
-    reach
+    #[cfg(test)]
+    {
+        let tag_before = h.read_record(unit, Query::WeaponTag, sim_world);
+        let reach = h.in_reach(unit, target, sim_world);
+        if !scope.query {
+            h.capture_in_reach(unit, target, (reach, tag_before), sim_world);
+        }
+        reach
+    }
 }
 
 /// `SetOwner(owner)`: a different owner replaces the old one (dereferenced) and is referenced.
-pub fn set_owner<H: CuHost + ?Sized>(h: &mut H, unit: u64, owner: u64) {
-    let old = h.read_record(unit, Query::Owner) as u64;
-    if old != owner {
-        if old != 0 {
-            h.dereference(unit, old);
-        }
-        h.write_record(unit, Change::Link(Link::Owner, owner));
-        h.reference_other(unit, owner);
-    }
+pub fn set_owner<H: CuHost + ?Sized>(h: &mut H, unit: u64, owner: u64, sim_world: &mut crate::World) {
+    super::cu_world::set_link(h, unit, owner, Query::Owner, Link::Owner, sim_world);
 }
 
 /// `ClearHolder()`: the holder dereferenced and forgotten.
-pub fn clear_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64) {
-    let holder = h.read_record(unit, Query::Holder) as u64;
-    if holder != 0 {
-        h.dereference(unit, holder);
-    }
-    h.write_record(unit, Change::Link(Link::Holder, 0));
+pub fn clear_holder<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crate::World) {
+    super::cu_body::release_links(h, unit, &[super::cu_body::LinkSlot::Holder], sim_world);
 }
 
 /// `HasEffect(kind)`: whether an area effect of a kind acts on the unit (`GetEffect` into a dummy).
-pub fn has_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64) -> bool {
-    crate::units::cu_world::get_effect(h, unit, kind).is_some()
+pub fn has_effect<H: CuHost + ?Sized>(h: &mut H, unit: u64, kind: i64, sim_world: &mut crate::World) -> bool {
+    crate::units::cu_world::get_effect(h, unit, kind, sim_world).is_some()
 }
 
 /// `ClearGarrison()`.
@@ -132,54 +238,58 @@ pub fn distance_squared_to_tile(from: [f32; 2], tile_x: i32, tile_y: i32) -> f32
     dy * dy + dx * dx
 }
 
-/// Whether `EE_UNIT_POOL` asks for heap units (its value starts with `0`): a debugging aid (a pool slot is reused
-/// at once, so AddressSanitizer cannot see a unit released one reference too early).
-pub fn pool_off(value: Option<&[u8]>) -> bool {
-    value.is_some_and(|v| v.first() == Some(&b'0'))
-}
-
 #[cfg(not(test))]
 pub mod game {
     use super::*;
     use crate::units::cu_body::game::Game;
-    use std::sync::OnceLock;
-
-    fn heap() -> bool {
-        static OFF: OnceLock<bool> = OnceLock::new();
-        *OFF.get_or_init(|| pool_off(std::env::var_os("EE_UNIT_POOL").as_ref().map(|v| v.as_encoded_bytes())))
-    }
-
     /// Allocate a complex unit according to the pool debugging setting.
-    pub fn create_unit() -> u64 {
-        create(&mut Game::default(), heap())
-    }
-
-    /// Safe handle-based `EEComplexUnit::SetTransformation(m, update_tiles)`.
-    pub(crate) fn set_transformation_of(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        set_transformation(&mut Game::default(), unit, m, update_tiles);
+    pub fn create_unit(owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) -> u64 {
+        create(&mut Game::for_owner(owner), sim_world)
     }
 
     /// `EEComplexUnit::SetTransformation(transformation, update tiles)`: the unit moved to the transformation's x and
     /// y (its row-major matrix's translation), then its model's transformation.
-    pub fn ee_units_cu_set_transformation(unit: u64, m: &[[f32; 4]; 4], update_tiles: bool) {
-        set_transformation_of(unit, m, update_tiles);
+    pub fn set_transformation_of(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        m: &[[f32; 4]; 4],
+        update_tiles: bool,
+        sim_world: &mut crate::World,
+    ) {
+        set_transformation(&mut Game::for_owner(owner), unit, m, update_tiles, sim_world);
     }
 
     /// `EEComplexUnit::SetLocation(point, update tiles)`: the unit moved, then its model's 3D location.
-    pub fn cu_set_location(unit: u64, x: f32, y: f32, z: f32, update_tiles: bool) {
-        set_location(&mut Game::default(), unit, [x, y, z], update_tiles);
+    pub fn cu_set_location(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        unit: u64,
+        x: f32,
+        y: f32,
+        z: f32,
+        update_tiles: bool,
+        sim_world: &mut crate::World,
+    ) {
+        set_location(&mut Game::for_owner(owner), unit, [x, y, z], update_tiles, sim_world);
     }
 
     /// `EEComplexUnit::Create(class, transformation, player, goal queue count)`: the new unit.
-    pub fn cu_create_init(class: u64, transformation: &[[f32; 4]; 4], player: u64, goal_queues: u32) -> u64 {
-        create_init(heap(), |unit| {
+    pub fn cu_create_init(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<crate::ids::UnitClassHandle>,
+        transformation: &[[f32; 4]; 4],
+        player: u64,
+        goal_queues: u32,
+        sim_world: &mut crate::World,
+    ) -> u64 {
+        create_init(crate::units::cu_life::UnitReset::Construct.allocate(owner, sim_world), |unit| {
             crate::units::cu_life::init(
-                &mut Game::default(),
+                &mut Game::for_owner(owner),
                 unit,
                 class,
                 *transformation,
                 player,
                 i64::from(goal_queues),
+                sim_world,
             );
         })
     }
@@ -210,18 +320,27 @@ mod tests {
     }
 
     impl CuHost for Rec {
-        fn affecting_effects(&mut self, _: u64) -> Vec<crate::ids::AreaEffectHandle> {
-            (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw).collect()
-        }
-        fn affecting_template(
-            &mut self,
-            effect: crate::ids::AreaEffectHandle,
-        ) -> (i32, Option<crate::ids::AreaGraphicHandle>) {
-            self.templates.push(effect.raw());
-            (5, None)
+        fn affecting_graphic(&mut self, _unit: u64, kind: i64, _sim_world: &mut crate::World) -> Option<usize> {
+            crate::units::cu_world::matching_graphic(
+                (1..=2).filter_map(crate::ids::AreaEffectHandle::from_raw),
+                kind,
+                |effect| {
+                    self.templates.push(effect.raw());
+                    (5, None)
+                },
+            )
         }
 
-        fn record(&mut self, op: Trace, unit: u64, a: u64, b: i64, c: i64, f: &mut [f32; 4]) -> i64 {
+        fn record(
+            &mut self,
+            op: Trace,
+            unit: u64,
+            a: u64,
+            b: i64,
+            c: i64,
+            f: &mut [f32; 4],
+            _sim_world: &crate::World,
+        ) -> i64 {
             self.log.push((op, unit, a, b, c, [f[0], f[1], f[2]]));
             self.answers.iter().find(|e| e.0 == op).map_or(0, |e| e.1)
         }
@@ -233,14 +352,15 @@ mod tests {
 
     #[test]
     fn the_location_setters_move_the_unit_before_its_model() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        set_location_xy(&mut r, 1, 2.5, 3.5, true);
+        set_location_xy(&mut r, 1, 2.5, 3.5, true, sim_world);
         assert_eq!(
             r.log,
             [(Trace::MoveToLocation, 1, 0, 1, 0, [2.5, 3.5, 0.0]), (Trace::SetModelXY, 1, 0, 0, 0, [2.5, 3.5, 0.0])]
         );
         let mut r = Rec::default();
-        set_location(&mut r, 1, [4.0, 5.0, 6.0], false);
+        set_location(&mut r, 1, [4.0, 5.0, 6.0], false, sim_world);
         assert_eq!(
             r.log,
             [(Trace::MoveToLocation, 1, 0, 0, 0, [4.0, 5.0, 0.0]), (Trace::SetModelXYZ, 1, 0, 0, 0, [4.0, 5.0, 6.0])]
@@ -249,29 +369,32 @@ mod tests {
         let mut matrix = [[0.0; 4]; 4];
         matrix[0][3] = 7.0;
         matrix[1][3] = 8.0;
-        set_transformation(&mut r, 1, &matrix, true);
+        assert_eq!(place_transform(&mut r, 1, &matrix, true, sim_world), matrix);
         assert_eq!(
             r.log,
             [
                 (Trace::MoveToLocation, 1, 0, 1, 0, [7.0, 8.0, 0.0]),
-                (Trace::TPmSetLocation, 1, std::ptr::from_ref(&matrix) as usize as u64, 0, 0, [0.0; 3])
+                (Trace::TPmSetLocation, 1, 0, 0, 0, [7.0, 8.0, 0.0])
             ]
         );
         let mut r = Rec::default();
-        set_scaled_model(&mut r, 1, 0x80);
+        set_scaled_model(&mut r, 1, 0x80, sim_world);
         assert_eq!(ops(&r), [Trace::SetPlacedModel, Trace::SetTileScale]);
         assert_eq!(r.log[0].2, 0x80);
     }
 
     #[test]
     fn the_pool_bodies_in_the_originals_order() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec::default();
-        let heap = create(&mut r, true);
+        crate::units::rec::with_units_mut(|arena| arena.configure_diagnostics(true, false));
+        let heap = create(&mut r, sim_world);
+        crate::units::rec::with_units_mut(|arena| arena.configure_diagnostics(false, false));
         assert_eq!(ops(&r), [Trace::ResetRts, Trace::ResetUnit, Trace::ResetComplex]);
         assert!(r.log.iter().all(|e| e.1 == heap));
         let mut observed = None;
         let args = (0x90, 0x91, 0x92, 3);
-        let pool = create_init(false, |unit| {
+        let pool = create_init(crate::units::eu_more::allocate_unit(true, sim_world), |unit| {
             assert!(crate::units::rec::with_unit(unit, |_| ()).is_some());
             observed = Some((unit, args));
         });
@@ -287,26 +410,26 @@ mod tests {
                 assert!(entry.unit.rts.mIsNodeFreed);
             }
         });
-        assert!(pool_off(Some(b"0")) && pool_off(Some(b"0x")) && !pool_off(Some(b"1")) && !pool_off(None));
-        assert!(!pool_off(Some(b"")));
     }
 
     #[test]
     fn the_reach_is_recorded_only_by_the_outermost_read() {
+        let sim_world = &mut crate::World::new();
         let mut r =
             Rec { answers: vec![(Trace::Read(Query::WeaponTag), 3), (Trace::InReach, 1)], ..Default::default() };
-        assert!(is_in_reach(CaptureScope::default(), &mut r, 1, 9));
+        assert!(is_in_reach(CaptureScope::default(), &mut r, 1, 9, sim_world));
         assert_eq!(ops(&r), [Trace::Read(Query::WeaponTag), Trace::InReach, Trace::TCaptureInReach,]);
         assert_eq!(r.log[2], (Trace::TCaptureInReach, 1, 9, 1, 3, [0.0; 3]));
         let mut r = Rec::default();
-        assert!(!is_in_reach(CaptureScope::default().in_query(), &mut r, 1, 9));
+        assert!(!is_in_reach(CaptureScope::default().in_query(), &mut r, 1, 9, sim_world));
         assert_eq!(ops(&r), [Trace::Read(Query::WeaponTag), Trace::InReach]);
     }
 
     #[test]
     fn the_owner_and_the_holder_are_released_before_they_change() {
+        let sim_world = &mut crate::World::new();
         let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x30)], ..Default::default() };
-        set_owner(&mut r, 1, 0x40);
+        set_owner(&mut r, 1, 0x40, sim_world);
         assert_eq!(
             r.log.iter().map(|e| (e.0, e.2)).collect::<Vec<_>>(),
             [
@@ -317,20 +440,20 @@ mod tests {
             ]
         );
         let mut r = Rec { answers: vec![(Trace::Read(Query::Owner), 0x40)], ..Default::default() };
-        set_owner(&mut r, 1, 0x40);
+        set_owner(&mut r, 1, 0x40, sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::Owner)]);
         let mut r = Rec::default();
-        set_owner(&mut r, 1, 0x40);
+        set_owner(&mut r, 1, 0x40, sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::Owner), Trace::Link(Link::Owner), Trace::ReferenceOther]);
         let mut r = Rec { answers: vec![(Trace::Read(Query::Holder), 0x50)], ..Default::default() };
-        clear_holder(&mut r, 1);
+        clear_holder(&mut r, 1, sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::Holder), Trace::Dereference, Trace::Link(Link::Holder)]);
         assert_eq!(r.log[1].2, 0x50);
         let mut r = Rec::default();
-        clear_holder(&mut r, 1);
+        clear_holder(&mut r, 1, sim_world);
         assert_eq!(ops(&r), [Trace::Read(Query::Holder), Trace::Link(Link::Holder)]);
         let mut r = Rec::default();
-        assert!(has_effect(&mut r, 1, 5) && !has_effect(&mut r, 1, 6));
+        assert!(has_effect(&mut r, 1, 5, sim_world) && !has_effect(&mut r, 1, 6, sim_world));
         assert_eq!(r.templates, [1, 1, 2]);
     }
 

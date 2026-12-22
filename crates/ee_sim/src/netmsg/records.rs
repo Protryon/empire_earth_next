@@ -11,7 +11,6 @@
 
 use crate::netmsg::classes::*;
 use crate::netmsg::schema::{Field, Kind};
-use std::ffi::c_char;
 
 /// `GetCanSendWhilePaused` answers true.
 pub const EE_NETMSG_RECORD_PAUSED: u8 = 1;
@@ -25,7 +24,7 @@ const PAUSED: u8 = EE_NETMSG_RECORD_PAUSED;
 const WHEN_OUT: u8 = EE_NETMSG_RECORD_WHEN_OUT;
 
 /// One record type: its codec class, its message type when the class has several (0: the class's one type in
-/// `TYPES`), its flags, its label (NUL-terminated: `GetMessageLabel` hands it to C++); round 5: its members that are
+/// `TYPES`), its flags, its label (`GetMessageLabel`); round 5: its members that are
 /// not on the wire (after the wire's), its send-to-all-and-wait member (0: none) and its response rule (`IsResponse`:
 /// the response's type, 0 for none, then this message's member and the response's, equal as 32-bit integers).
 pub struct RecordType {
@@ -62,131 +61,133 @@ const fn select_units(message_type: u8, label: &'static str) -> RecordType {
 
 /// The record types, by codec class (a `rec` row: the class's one message type in `TYPES`; a `rec_type` row names
 /// its type).
-pub static RECORD_TYPES: [RecordType; 108] = [
-    rec(EE_NETMSG_ADD_REMOVE_RESOURCES, PAUSED, "Add Remove Resources\0"),
-    rec(EE_NETMSG_ATTACK_PLAYERS, 0, "Attack Players\0"),
-    rec(EE_NETMSG_CAMERA_LOCATION_INFO, 0, "Camera Location\0"),
-    rec(EE_NETMSG_CHANGE_SELECTED_UNIT_COLLISION_SPHERE, 0, "ChangeSelectedUnitCollisionSphere\0"),
-    rec(EE_NETMSG_CHEAT_CODE, 0, "Cheat Code\0"),
-    rec(EE_NETMSG_EDICT_PRE_PROPOSAL, 0, "Edict Pre-Proposal\0"),
-    rec(EE_NETMSG_EDICT_PRE_PROPOSAL_RESPONSE, 0, "Edict Pre-Proposal Response\0"),
-    rec(EE_NETMSG_ENTER_SHIFT_MODE, 0, "Enter Shift Mode\0"),
-    rec(EE_NETMSG_GAME_SPEED, 0, "Game Speed\0"),
-    rec(EE_NETMSG_HALT_SELECTED_GROUP, 0, "Halt Selected Group\0"),
-    rec(EE_NETMSG_INCREMENT_EPIC, 0, "Increment Epic\0"),
-    rec(EE_NETMSG_INCREMENT_RALLY_TIMER, 0, "Increment Rally Timer\0"),
-    rec(EE_NETMSG_LAG_STATUS, WHEN_OUT, "Lag Status\0"),
-    rec(EE_NETMSG_LOAD_MAIN_SCREEN, PAUSED | WHEN_OUT, "Load Main Screen\0"),
-    rec(EE_NETMSG_LOAD_MAIN_SCREEN_RESPONSE, PAUSED | WHEN_OUT, "Load Main Screen Response\0"),
-    rec(EE_NETMSG_LOAD_OR_SAVE_GAME_RESPONSE, PAUSED | WHEN_OUT, "Load or Save Repsponse\0"),
-    rec(EE_NETMSG_LOAD_PERCENT, 0, "Load Percent\0"),
-    rec(EE_NETMSG_LOAD_UNIT_DATA, PAUSED, "Load Unit Data\0"),
-    rec(EE_NETMSG_MIGRATION_SLOT_INFO, WHEN_OUT, "Migration Slot Info\0"),
-    rec(EE_NETMSG_PAY_TRIBUTE, PAUSED, "Pay Tribute\0"),
-    rec(EE_NETMSG_PLAYER_INFORMATION, PAUSED, "Player Information\0"),
-    rec(EE_NETMSG_RECORD_FRAMES, 0, "Record Frames\0"),
-    rec(EE_NETMSG_REMOVE_IMPROVEMENT, 0, "Remove Improvement\0"),
-    rec(EE_NETMSG_REMOVE_UNIT_FROM_SELECTED_GROUP, PAUSED | WHEN_OUT, "Remove Unit From Selected Group\0"),
-    rec(EE_NETMSG_RETURN_TO_BASE, 0, "Return To Base\0"),
-    rec(EE_NETMSG_SAVED_GROUP_ADD_SELECTION, PAUSED | WHEN_OUT, "Add Selection To Saved Group\0"),
-    rec(EE_NETMSG_SAVED_GROUP_CLEAR, 0, "Clear Saved Group\0"),
-    rec(EE_NETMSG_SAVED_GROUP_CREATE, 0, "Create Saved Group\0"),
-    rec(EE_NETMSG_SAVED_GROUP_SELECT, PAUSED | WHEN_OUT, "Select Saved Group\0"),
-    rec(EE_NETMSG_SCRAMBLE_AIRCRAFT, 0, "Scramble Aircraft\0"),
-    rec(EE_NETMSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, PAUSED, "Select Custom Player For Chat\0"),
-    rec(EE_NETMSG_SELECT_PLAYER_CHAT_TYPE, PAUSED, "Select Player Chat Type\0"),
-    rec(EE_NETMSG_SELECT_UNIT, PAUSED | WHEN_OUT, "Select Unit\0"),
-    rec(EE_NETMSG_SEND_FLARE, 0, "Send Flare\0"),
-    rec(EE_NETMSG_SET_AIRPORT_COMMAND, 0, "Set Airport Command\0"),
-    rec(EE_NETMSG_SET_DIPLOMATIC_STANCE, PAUSED, "Set Diplomatic Stance\0"),
-    rec(EE_NETMSG_SET_WATER_LEVEL, 0, "Set Water Level\0"),
-    rec(EE_NETMSG_SNAP_TO_DAYLIGHT, 0, "Snap to Daylight\0"),
-    rec(EE_NETMSG_TOGGLE_COLLISION_DETECTION, 0, "Toggle Collision Detection\0"),
-    rec(EE_NETMSG_TOGGLE_DAY_NIGHT, 0, "Toggle Day/Night\0"),
-    rec(EE_NETMSG_UPDATE_PING_STAT, PAUSED, "Update Ping Stat\0"),
-    rec(EE_NETMSG_ZOOM_INFO, 0, "Zoom Info\0"),
+pub static RECORD_TYPES: [RecordType; 109] = [
+    rec(EE_NETMSG_ADD_REMOVE_RESOURCES, PAUSED, "Add Remove Resources"),
+    rec(EE_NETMSG_ATTACK_PLAYERS, 0, "Attack Players"),
+    rec(EE_NETMSG_CAMERA_LOCATION_INFO, 0, "Camera Location"),
+    rec(EE_NETMSG_CHANGE_SELECTED_UNIT_COLLISION_SPHERE, 0, "ChangeSelectedUnitCollisionSphere"),
+    rec(EE_NETMSG_CHEAT_CODE, 0, "Cheat Code"),
+    rec(EE_NETMSG_EDICT_PRE_PROPOSAL, 0, "Edict Pre-Proposal"),
+    rec(EE_NETMSG_EDICT_PRE_PROPOSAL_RESPONSE, 0, "Edict Pre-Proposal Response"),
+    rec(EE_NETMSG_ENTER_SHIFT_MODE, 0, "Enter Shift Mode"),
+    rec(EE_NETMSG_GAME_SPEED, 0, "Game Speed"),
+    rec(EE_NETMSG_HALT_SELECTED_GROUP, 0, "Halt Selected Group"),
+    rec(EE_NETMSG_INCREMENT_EPIC, 0, "Increment Epic"),
+    rec(EE_NETMSG_INCREMENT_RALLY_TIMER, 0, "Increment Rally Timer"),
+    rec(EE_NETMSG_LAG_STATUS, WHEN_OUT, "Lag Status"),
+    rec(EE_NETMSG_LOAD_MAIN_SCREEN, PAUSED | WHEN_OUT, "Load Main Screen"),
+    rec(EE_NETMSG_LOAD_MAIN_SCREEN_RESPONSE, PAUSED | WHEN_OUT, "Load Main Screen Response"),
+    rec(EE_NETMSG_LOAD_OR_SAVE_GAME_RESPONSE, PAUSED | WHEN_OUT, "Load or Save Repsponse"),
+    rec(EE_NETMSG_LOAD_PERCENT, 0, "Load Percent"),
+    rec(EE_NETMSG_LOAD_UNIT_DATA, PAUSED, "Load Unit Data"),
+    rec(EE_NETMSG_MIGRATION_SLOT_INFO, WHEN_OUT, "Migration Slot Info"),
+    rec(EE_NETMSG_PAY_TRIBUTE, PAUSED, "Pay Tribute"),
+    rec(EE_NETMSG_PLAYER_INFORMATION, PAUSED, "Player Information"),
+    rec(EE_NETMSG_RECORD_FRAMES, 0, "Record Frames"),
+    rec(EE_NETMSG_REMOVE_IMPROVEMENT, 0, "Remove Improvement"),
+    rec(EE_NETMSG_REMOVE_UNIT_FROM_SELECTED_GROUP, PAUSED | WHEN_OUT, "Remove Unit From Selected Group"),
+    rec(EE_NETMSG_RETURN_TO_BASE, 0, "Return To Base"),
+    rec(EE_NETMSG_SAVED_GROUP_ADD_SELECTION, PAUSED | WHEN_OUT, "Add Selection To Saved Group"),
+    rec(EE_NETMSG_SAVED_GROUP_CLEAR, 0, "Clear Saved Group"),
+    rec(EE_NETMSG_SAVED_GROUP_CREATE, 0, "Create Saved Group"),
+    rec(EE_NETMSG_SAVED_GROUP_SELECT, PAUSED | WHEN_OUT, "Select Saved Group"),
+    rec(EE_NETMSG_SCRAMBLE_AIRCRAFT, 0, "Scramble Aircraft"),
+    rec(EE_NETMSG_SELECT_CUSTOM_PLAYER_FOR_CHAT, PAUSED, "Select Custom Player For Chat"),
+    rec(EE_NETMSG_SELECT_PLAYER_CHAT_TYPE, PAUSED, "Select Player Chat Type"),
+    rec(EE_NETMSG_SELECT_UNIT, PAUSED | WHEN_OUT, "Select Unit"),
+    rec(EE_NETMSG_SEND_FLARE, 0, "Send Flare"),
+    rec(EE_NETMSG_SET_AIRPORT_COMMAND, 0, "Set Airport Command"),
+    rec(EE_NETMSG_SET_DIPLOMATIC_STANCE, PAUSED, "Set Diplomatic Stance"),
+    rec(EE_NETMSG_SET_WATER_LEVEL, 0, "Set Water Level"),
+    rec(EE_NETMSG_SNAP_TO_DAYLIGHT, 0, "Snap to Daylight"),
+    rec(EE_NETMSG_TOGGLE_COLLISION_DETECTION, 0, "Toggle Collision Detection"),
+    rec(EE_NETMSG_TOGGLE_DAY_NIGHT, 0, "Toggle Day/Night"),
+    rec(EE_NETMSG_UPDATE_PING_STAT, PAUSED, "Update Ping Stat"),
+    rec(EE_NETMSG_ZOOM_INFO, 0, "Zoom Info"),
     // the member-less ones
-    rec(EE_NETMSG_CLEAR_AIRPORT_COMMANDS, 0, "Clear Airport Commands\0"),
-    rec(EE_NETMSG_DISBAND, 0, "Disband\0"),
-    rec(EE_NETMSG_GAME_RESTARTING, PAUSED | WHEN_OUT, "Game Restarting\0"),
-    rec(EE_NETMSG_GO_FANATIC, 0, "Go Fanatic\0"),
-    rec(EE_NETMSG_J_I_T_MANUFACTURING, 0, "JIT Manufacturing\0"),
-    rec(EE_NETMSG_RESIGN, PAUSED | WHEN_OUT, "Resign\0"),
-    rec(EE_NETMSG_SELF_DESTRUCT, 0, "Self Destruct\0"),
-    rec(EE_NETMSG_UNSELECT_ALL_UNITS, PAUSED | WHEN_OUT, "Unselect All Units\0"),
-    rec(EE_NETMSG_EXPLORE, 0, "Explore\0"),
-    rec(EE_NETMSG_STOP_ACTIVE_GROUP, 0, "Stop Active Group\0"),
-    rec(EE_NETMSG_MAKE_WORLD_VISIBLE, 0, "Make World Visible\0"),
+    rec(EE_NETMSG_CLEAR_AIRPORT_COMMANDS, 0, "Clear Airport Commands"),
+    rec(EE_NETMSG_DISBAND, 0, "Disband"),
+    rec(EE_NETMSG_GAME_RESTARTING, PAUSED | WHEN_OUT, "Game Restarting"),
+    rec(EE_NETMSG_GO_FANATIC, 0, "Go Fanatic"),
+    rec(EE_NETMSG_J_I_T_MANUFACTURING, 0, "JIT Manufacturing"),
+    rec(EE_NETMSG_RESIGN, PAUSED | WHEN_OUT, "Resign"),
+    rec(EE_NETMSG_SELF_DESTRUCT, 0, "Self Destruct"),
+    rec(EE_NETMSG_UNSELECT_ALL_UNITS, PAUSED | WHEN_OUT, "Unselect All Units"),
+    rec(EE_NETMSG_EXPLORE, 0, "Explore"),
+    rec(EE_NETMSG_STOP_ACTIVE_GROUP, 0, "Stop Active Group"),
+    rec(EE_NETMSG_MAKE_WORLD_VISIBLE, 0, "Make World Visible"),
     // round 4: the unit orders (the physics' order log reads them through the record)
-    rec(EE_NETMSG_ADD_PATROL_POINT, 0, "Add Patrol Point\0"),
-    rec(EE_NETMSG_ATTACK_GROUND, 0, "Attack Ground\0"),
-    rec(EE_NETMSG_ATTACK_UNIT, 0, "Attack Unit\0"),
-    rec(EE_NETMSG_BUILD_GATE, 0, "Build Gate\0"),
-    rec(EE_NETMSG_BUILD_UNIT, 0, "Build Unit\0"),
-    rec(EE_NETMSG_BUILD_WALL, 0, "Build Wall\0"),
-    rec(EE_NETMSG_CHANGE_FORMATION, 0, "ChangeFormation\0"),
-    rec(EE_NETMSG_DROPOFF_RESOURCE, 0, "Dropoff Resource\0"),
-    rec(EE_NETMSG_GATHER_RESOURCE, 0, "Gather Resource\0"),
-    rec(EE_NETMSG_HEAL_UNIT, 0, "Heal Unit\0"),
-    rec(EE_NETMSG_IMMEDIATE_CARGO_UNLOAD, 0, "Immediate Cargo Unload\0"),
-    rec(EE_NETMSG_IMPROVE_UNIT, 0, "Upgrade Unit\0"),
-    rec(EE_NETMSG_LOAD_GARRISON, 0, "Load Unit(s) Into Garrison\0"),
-    rec(EE_NETMSG_LOAD_TRANSPORT, 0, "Load Unit(s) Into Transport\0"),
-    rec(EE_NETMSG_PACK_UNPACK, 0, "Pack Unpack\0"),
-    rec(EE_NETMSG_PATH_TO, 0, "Path To\0"),
-    rec(EE_NETMSG_REPAIR_UNIT, 0, "Repair Unit\0"),
-    rec(EE_NETMSG_RESEARCH_TECHNOLOGY, 0, "Research Technology\0"),
-    rec(EE_NETMSG_SET_RALLY_GOAL, 0, "Set Rally Goal\0"),
-    rec(EE_NETMSG_SET_UNIT_BEHAVIOR, 0, "Set Unit Behavior\0"),
-    rec(EE_NETMSG_UNLOAD_TRANSPORT, 0, "Unload Unit(s) From Transport\0"),
+    rec(EE_NETMSG_ADD_PATROL_POINT, 0, "Add Patrol Point"),
+    rec(EE_NETMSG_ATTACK_GROUND, 0, "Attack Ground"),
+    rec(EE_NETMSG_ATTACK_UNIT, 0, "Attack Unit"),
+    rec(EE_NETMSG_BUILD_GATE, 0, "Build Gate"),
+    rec(EE_NETMSG_BUILD_UNIT, 0, "Build Unit"),
+    rec(EE_NETMSG_BUILD_WALL, 0, "Build Wall"),
+    rec(EE_NETMSG_CHANGE_FORMATION, 0, "ChangeFormation"),
+    rec(EE_NETMSG_DROPOFF_RESOURCE, 0, "Dropoff Resource"),
+    rec(EE_NETMSG_GATHER_RESOURCE, 0, "Gather Resource"),
+    rec(EE_NETMSG_HEAL_UNIT, 0, "Heal Unit"),
+    rec(EE_NETMSG_IMMEDIATE_CARGO_UNLOAD, 0, "Immediate Cargo Unload"),
+    rec(EE_NETMSG_IMPROVE_UNIT, 0, "Upgrade Unit"),
+    rec(EE_NETMSG_LOAD_GARRISON, 0, "Load Unit(s) Into Garrison"),
+    rec(EE_NETMSG_LOAD_TRANSPORT, 0, "Load Unit(s) Into Transport"),
+    rec(EE_NETMSG_PACK_UNPACK, 0, "Pack Unpack"),
+    rec(EE_NETMSG_PATH_TO, 0, "Path To"),
+    rec(EE_NETMSG_REPAIR_UNIT, 0, "Repair Unit"),
+    rec(EE_NETMSG_RESEARCH_TECHNOLOGY, 0, "Research Technology"),
+    rec(EE_NETMSG_SET_RALLY_GOAL, 0, "Set Rally Goal"),
+    rec(EE_NETMSG_SET_UNIT_BEHAVIOR, 0, "Set Unit Behavior"),
+    rec(EE_NETMSG_UNLOAD_TRANSPORT, 0, "Unload Unit(s) From Transport"),
     // round 4: the Lua AI's stack messages with members
-    rec(EE_NETMSG_EXCHANGE_RESOURCES, 0, "Exchange Resources\0"),
-    rec(EE_NETMSG_HACK_A_NEW_UNIT, 0, "Hack A New Unit\0"),
-    rec(EE_NETMSG_KILL_UNIT, 0, "Delete Unit\0"),
-    rec(EE_NETMSG_LOCK_UNLOCK, 0, "Lock Unlock\0"),
-    rec(EE_NETMSG_REMOVE_TECHNOLOGY, 0, "Remove Technology\0"),
-    rec(EE_NETMSG_SMART_FARMERS, 0, "Smart Farmers\0"),
+    rec(EE_NETMSG_EXCHANGE_RESOURCES, 0, "Exchange Resources"),
+    rec(EE_NETMSG_HACK_A_NEW_UNIT, 0, "Hack A New Unit"),
+    rec(EE_NETMSG_KILL_UNIT, 0, "Delete Unit"),
+    rec(EE_NETMSG_LOCK_UNLOCK, 0, "Lock Unlock"),
+    rec(EE_NETMSG_REMOVE_TECHNOLOGY, 0, "Remove Technology"),
+    rec(EE_NETMSG_SMART_FARMERS, 0, "Smart Farmers"),
     // round 4: the out-of-line constructors elsewhere, the other readers' types, the selection toggles
-    rec(EE_NETMSG_CAST_CALAMITY, 0, "Cast Calamity\0"),
-    rec(EE_NETMSG_CIV_TIMER_EXPIRED, 0, "Civ Timer Expired\0"),
-    rec(EE_NETMSG_EDICT_PROPOSAL, 0, "Edict Proposal\0"),
-    rec(EE_NETMSG_EDICT_VOTE, 0, "Edict Vote\0"),
-    rec(EE_NETMSG_EXIT_SHIFT_MODE, 0, "Exit Shift Mode\0"),
-    rec(EE_NETMSG_NEW_EDICT_ENACTED, 0, "New Edict Enabled\0"),
-    rec(EE_NETMSG_PATROL, 0, "Patrol\0"),
-    rec(EE_NETMSG_REPLANT_FARMS, 0, "Replant Farms\0"),
-    rec(EE_NETMSG_REPORT_STATISTICS, 0, "Report Statistics\0"),
-    rec(EE_NETMSG_SELECT_PATROL_GROUP, 0, "Select Patrol Group\0"),
-    rec(EE_NETMSG_START_LOADING_RESPONSE, PAUSED | WHEN_OUT, "Start Loading Response\0"),
-    rec_type(EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP, 0x49, PAUSED | WHEN_OUT, "Add Unit To Selected Group\0"),
-    rec_type(EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP, 0x76, PAUSED | WHEN_OUT, "Always Add Units To Selected Group\0"),
-    rec_type(EE_NETMSG_END_CINEMATIC, 0x9d, 0, "End Cinematic\0"),
+    rec(EE_NETMSG_CAST_CALAMITY, 0, "Cast Calamity"),
+    rec(EE_NETMSG_CIV_TIMER_EXPIRED, 0, "Civ Timer Expired"),
+    rec(EE_NETMSG_EDICT_PROPOSAL, 0, "Edict Proposal"),
+    rec(EE_NETMSG_EDICT_VOTE, 0, "Edict Vote"),
+    rec(EE_NETMSG_EXIT_SHIFT_MODE, 0, "Exit Shift Mode"),
+    rec(EE_NETMSG_NEW_EDICT_ENACTED, 0, "New Edict Enabled"),
+    rec(EE_NETMSG_PATROL, 0, "Patrol"),
+    rec(EE_NETMSG_REPLANT_FARMS, 0, "Replant Farms"),
+    rec(EE_NETMSG_REPORT_STATISTICS, 0, "Report Statistics"),
+    rec(EE_NETMSG_SELECT_PATROL_GROUP, 0, "Select Patrol Group"),
+    rec(EE_NETMSG_START_LOADING_RESPONSE, PAUSED | WHEN_OUT, "Start Loading Response"),
+    rec_type(EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP, 0x49, PAUSED | WHEN_OUT, "Add Unit To Selected Group"),
+    rec_type(EE_NETMSG_ADD_UNIT_TO_SELECTED_GROUP, 0x76, PAUSED | WHEN_OUT, "Always Add Units To Selected Group"),
+    rec_type(EE_NETMSG_END_CINEMATIC, 0x9d, 0, "End Cinematic"),
     // round 4: the types with one string member
-    rec(EE_NETMSG_CHAT, 0, "Chat\0"),
-    rec(EE_NETMSG_FULL_GAME_OPTIONS, 0, "Full Game Options\0"),
-    rec(EE_NETMSG_FULL_PLAYER_INFORMATION, PAUSED, "Full Player Information\0"),
-    rec(EE_NETMSG_GAME_OPTIONS, 0, "Game Options\0"),
-    rec(EE_NETMSG_IN_GAME_CHAT, PAUSED | WHEN_OUT, "In Game Chat\0"),
-    rec(EE_NETMSG_PLAYER_SLOT_INFO, WHEN_OUT, "Player Slot Info\0"),
+    rec(EE_NETMSG_CHAT, 0, "Chat"),
+    rec(EE_NETMSG_FULL_GAME_OPTIONS, 0, "Full Game Options"),
+    rec(EE_NETMSG_FULL_PLAYER_INFORMATION, PAUSED, "Full Player Information"),
+    rec(EE_NETMSG_GAME_OPTIONS, 0, "Game Options"),
+    rec(EE_NETMSG_IN_GAME_CHAT, PAUSED | WHEN_OUT, "In Game Chat"),
+    rec(EE_NETMSG_PLAYER_SLOT_INFO, WHEN_OUT, "Player Slot Info"),
     // round 5: the eight with a list, a blob or a rule
-    select_units(0x4e, "Select Units\0"),
-    select_units(0x4f, "Add Units To Selected Group\0"),
-    select_units(0x50, "Remove Units From Selected Group\0"),
-    rec(EE_NETMSG_SELECT_THESE_UNITS, PAUSED | WHEN_OUT, "Select These Units\0"),
-    rec_type(EE_NETMSG_CIV_UPGRADES, 0x7e, PAUSED, "Civilization Builder requesting upgrades from server\0"),
+    select_units(0x4e, "Select Units"),
+    select_units(0x4f, "Add Units To Selected Group"),
+    select_units(0x50, "Remove Units From Selected Group"),
+    rec(EE_NETMSG_SELECT_THESE_UNITS, PAUSED | WHEN_OUT, "Select These Units"),
+    rec_type(EE_NETMSG_CIV_UPGRADES, 0x7e, PAUSED, "Civilization Builder requesting upgrades from server"),
     rec_type(
         EE_NETMSG_CIV_UPGRADES,
         0x7f,
         PAUSED | WHEN_OUT,
-        "Civilization Builder upgrades validated and purchased from server\0",
+        "Civilization Builder upgrades validated and purchased from server",
     ),
     // the wait id is member 6; the response (0x9a) answers this request's tick (member 3) with its member 1
     RecordType {
         wait_field: 6,
         response: (0x9a, 3, 1),
-        ..rec(EE_NETMSG_LOAD_OR_SAVE_GAME, PAUSED | WHEN_OUT, "Load or Save\0")
+        ..rec(EE_NETMSG_LOAD_OR_SAVE_GAME, PAUSED | WHEN_OUT, "Load or Save")
     },
-    rec(EE_NETMSG_START_LOADING, PAUSED, "Start Loading\0"),
+    rec(EE_NETMSG_START_LOADING, PAUSED, "Start Loading"),
+    // port
+    rec(EE_NETMSG_COMPUTER_AI, 0, "Computer AI"),
 ];
 
 /// The record type of a message type, if it is one: a row naming the type, else the row of the type's class.
@@ -227,6 +228,48 @@ pub const EE_NETMSG_RECORD_FIELD_LIST: u8 = 7;
 pub const EE_NETMSG_RECORD_FIELD_BLOB: u8 = 8;
 /// A member that is not on the wire, as bytes (the box selection's rectangle).
 pub const EE_NETMSG_RECORD_FIELD_RAW: u8 = 9;
+
+/// A fixed numeric argument supplied by the local AI or the network sender.
+/// The record layout determines the conversion and the number of low bytes.
+#[derive(Clone, Copy)]
+pub enum NumericValue {
+    Integer(i64),
+    Floats([f32; 3]),
+}
+
+impl NumericValue {
+    pub fn forms(self) -> (i64, f32, bool) {
+        match self {
+            Self::Integer(i) => (i, i as f32, i != 0),
+            Self::Floats([x, ..]) => (x as i64, x, x != 0.0),
+        }
+    }
+
+    pub fn write(self, field: EeNetMsgRecordField, record: &mut [u8]) -> bool {
+        let start = field.offset as usize;
+        let (integer, float, boolean) = self.forms();
+        match field.kind {
+            EE_NETMSG_RECORD_FIELD_INTEGER => {
+                let n = field.size as usize;
+                record[start..start + n].copy_from_slice(&integer.to_le_bytes()[..n]);
+            }
+            EE_NETMSG_RECORD_FIELD_BOOL => record[start] = u8::from(boolean),
+            EE_NETMSG_RECORD_FIELD_FLOAT => record[start..start + 4].copy_from_slice(&float.to_le_bytes()),
+            EE_NETMSG_RECORD_FIELD_POINT | EE_NETMSG_RECORD_FIELD_VECTOR => {
+                let xyz = match self {
+                    Self::Integer(_) => [0.; 3],
+                    Self::Floats(values) => values,
+                };
+                for (chunk, x) in record[start..start + field.size as usize].as_chunks_mut::<4>().0.iter_mut().zip(xyz)
+                {
+                    chunk.copy_from_slice(&x.to_le_bytes());
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+}
 
 fn field_kind(kind: Kind) -> Option<u8> {
     Some(match kind {
@@ -296,9 +339,9 @@ pub fn ee_netmsg_record_flags(message_type: u8) -> u8 {
     record_type(message_type).map_or(0, |r| r.flags)
 }
 
-/// A record type's debug label (`GetMessageLabel`), a static C string; "" for any other type.
-pub fn ee_netmsg_record_label(message_type: u8) -> *const c_char {
-    record_type(message_type).map_or("\0", |r| r.label).as_ptr().cast::<c_char>()
+/// A record type's debug label (`GetMessageLabel`), "" for any other type.
+pub fn ee_netmsg_record_label(message_type: u8) -> &'static str {
+    record_type(message_type).map_or("", |r| r.label)
 }
 
 /// Member `index` of a record class (1 = the first after the selection id; NONE past the last).
@@ -416,7 +459,7 @@ mod tests {
             assert!(lists <= 1, "{}", c.name);
             let size: usize = c.fields[1..].iter().chain(r.locals.iter()).map(|f| record_bytes(f.kind)).sum();
             assert!(size <= EE_NETMSG_RECORD_BYTES, "{}", c.name);
-            assert!(r.label.ends_with('\0') && !r.label[..r.label.len() - 1].contains('\0'));
+            assert!(!r.label.is_empty() && !r.label.contains('\0'));
             for i in 1..c.fields.len() as u32 {
                 assert_ne!(record_field(r.class, i).kind, EE_NETMSG_RECORD_FIELD_NONE, "{}", c.name);
             }
@@ -489,7 +532,7 @@ mod tests {
         // no type
         assert_eq!(ee_netmsg_record_class(0x40), u32::MAX);
         assert_eq!(ee_netmsg_record_flags(0x40), 0);
-        let label = |t| record_type(t).map_or("", |r| r.label.trim_end_matches('\0'));
+        let label = |t| record_type(t).map_or("", |r| r.label);
         assert_eq!(label(0x44), "Pay Tribute");
         assert_eq!(label(0x4d), "Path To");
         assert_eq!(label(0x5c), "Delete Unit");
@@ -599,7 +642,7 @@ mod tests {
             (0x88, 0, 9, 0),
             (0x89, 0, 9, 0),
             (0x79, 0, 5, 0),
-            (0xa9, 1, 53, 0),
+            (0xa9, 1, 53, 1), // port: + Lock Difficulty (1)
             (0x60, 1, 13, 0),
             (0x91, 0, 5, 0),
             (0x5f, 0, 9, 0),
@@ -632,7 +675,7 @@ mod tests {
             (0x4d, 0, 21, 0),
             (0x73, 0, 9, 0),
             (0x44, 0, 26, 0),
-            (0x5b, 1, 17, 23),
+            (0x5b, 1, 17, 27), // port: + the computer difficulty (4)
             (0xaa, 0, 21, 0),
             (0x6a, 1, 8, 0),
             (0x6d, 0, 6, 0),

@@ -1,0 +1,60 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3909,6 +3909,12 @@
+             local h = a.hits[e.unit]
+             if h ~= nil then
+                 a.hits[e.unit] = nil
++                if e.killer and view.time - h.t <= 10000 and view.epoch >= 2 and not memory.t.deathmatch then
++                    local losses = a.crew_losses or {}
++                    if #losses >= 24 then table.remove(losses, 1) end
++                    losses[#losses + 1] = {x = h.x, y = h.y, t = view.time}
++                    a.crew_losses = losses
++                end
+                 local key = (h.x // REGION) * 1000 + h.y // REGION
+                 a.deaths[key] = (a.deaths[key] or 0) + 1
+                 if a.deaths[key] > CITIZEN_DEATHS then
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -378,6 +378,18 @@
+ -- ---------------------------------------------------------------------------------------------------------------
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
++-- Count only recent deaths for which the AI saw the civilian's last hit.
++local function lost_near(view, memory, b, tx, ty)
++    local losses = memory.army and memory.army.crew_losses
++    if not losses or not tx or R.d2(tx, ty, b.x, b.y) <= 24 * 24 then return false end
++    for i = #losses, 1, -1 do
++        local h = losses[i]
++        if view.time - h.t > 120000 then break end
++        if R.d2(h.x, h.y, b.x, b.y) <= 6 * 6 then return true end
++    end
++    return false
++end
++
+ local function repair_buildings(view, memory)
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -397,10 +409,12 @@
+             workers[#workers + 1] = u
+         end
+     end
++    local tx, ty = R.town(view)
+     for _, b in ipairs(damaged) do
+         if #workers == 0 then
+             break
+         end
++        local risk = lost_near(view, memory, b, tx, ty)
+         local best, bd, bk
+         for k, w in ipairs(workers) do
+             local dd = R.d2(w.x, w.y, b.x, b.y)
+@@ -409,6 +423,10 @@
+             end
+         end
+         if best ~= nil then
++            if risk then
++                print(string.format("classic_lua crew.risk id=%d type=%s x=%d y=%d built=%s worker=%d wx=%d wy=%d",
++                    b.id, b.type, b.x, b.y, tostring(b.built), best.id, best.x, best.y))
++            end
+             table.remove(workers, bk)
+             ai.repair({best.id}, b.id)
+         end

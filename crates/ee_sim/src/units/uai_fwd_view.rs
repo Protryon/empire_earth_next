@@ -5,72 +5,49 @@
 #![allow(clippy::unnecessary_cast)]
 
 use ee_base::math::types::GeTransformation;
-use std::ffi::c_void;
-
-pub(crate) fn p(h: u64) -> *mut c_void {
-    std::ptr::with_exposed_provenance_mut(h as usize)
-}
-
-/// `mUnitClass`
-pub(crate) fn class_of(unit: u64) -> u64 {
-    crate::units::rec::unit_class_handle(unit)
-}
-
-/// `class->ActionChanged(unit)` (its inline body's one call)
-pub(crate) fn action_changed(class: u64, unit: u64) {
-    crate::units::uck_kinds::game::action_changed(class, unit);
-}
 
 /// `unit->StartAction(action)`
-pub(crate) fn start_action(unit: u64, action: i64) {
-    crate::units::cu_body::start_action(&mut crate::units::cu_body::game::Game::default(), unit, action as i32 as i64);
+pub(crate) fn start_action(
+    owner: &dyn crate::world::game_hooks::GameWorld,
+    unit: u64,
+    action: i64,
+    sim_world: &mut crate::World,
+) {
+    crate::units::cu_body::start_action(
+        &mut crate::units::cu_body::game::Game::for_owner(owner),
+        unit,
+        action as i32 as i64,
+        sim_world,
+    );
 }
 
-/// `unit->FindPassenger(id)`
-pub(crate) fn find_passenger(unit: u64, id: u32) -> u64 {
-    crate::units::cu_world::find_passenger(&mut crate::units::cu_body::game::Game::default(), unit, i64::from(id))
+/// The model lookup can reenter graphics services. Keep only the frame and pose
+/// from the same unit read as the optional naval classification.
+pub(super) struct SinkingModel {
+    models: crate::geom::model_library::ModelReader,
+    position: [f32; 3],
+    model: Option<crate::geom::model_handle::ModelHandle>,
+    frame: u32,
+    location: GeTransformation,
+    scale: f32,
 }
 
-/// `unit->DistanceSquared3D(point)`
-pub(super) fn distance_3d(unit: u64, point: [f32; 3]) -> f32 {
-    crate::units::uc_rest::game::distance_3d(unit, point)
-}
-
-/// `player->NoticeForeignUnit(unit)`: a player meets another when it first sees a unit of a non-gaia player.
-pub(crate) fn notice_foreign(player: u64, unit: u64) {
-    let owner = crate::units::cu_fwd_view::owner(unit);
-    let non_gaia = crate::units::rec::with_player(owner, |p| p.id() != 0).unwrap_or(false);
-    if non_gaia {
-        crate::units::player::with_player_mut(crate::units::player::PlayerLookup::SlotOf(player), |p| {
-            if p.saved.mCombatState == 0 {
-                p.saved.mCombatState = 1;
-            }
-        });
+impl SinkingModel {
+    pub(super) fn read(target: super::unit_queries::Target<'_>) -> Self {
+        let (position, model, frame, location, scale) = target
+            .unit()
+            .map(|u| {
+                let pm = &u.physical_model;
+                (super::uu_cases::unit_position_in(target.world, u), pm.model, pm.frame, pm.location, pm.scale)
+            })
+            .unwrap_or(([0.; 3], None, 0, GeTransformation { m: [[0.; 4]; 4] }, 1.));
+        Self { models: target.world.shared.models.clone(), position, model, frame, location, scale }
     }
-}
 
-/// `EEDamageFactor(row, column)`
-pub(super) fn damage_factor(row: i32, column: i32) -> f32 {
-    crate::combat::damage_table::ee_combat_damage_factor(row, column)
-}
-
-/// `EEUGRust::NewAttackUnit(attacker, target, arg, false)`
-pub(crate) fn new_attack(attacker: u64, target: u64, arg: bool) -> usize {
-    crate::units::goal_calls::attack(arg, attacker, target, false) as usize
-}
-
-/// The internal transform and bounding box come from one model frame.
-pub(super) fn sunk_top_z(unit: u64) -> f32 {
-    let (position, model, frame, m, scale) = crate::units::player_units::UnitQuery::Unit(unit)
-        .read(|world, handle| {
-            let u = crate::units::rec::unit_in(world, handle)?;
-            let pm = &u.physical_model;
-            Some((super::uu_cases::unit_position_in(world, u), pm.model, pm.frame, pm.location.m, pm.scale))
-        })
-        .flatten()
-        .unwrap_or(([0.; 3], None, 0, [[0.; 4]; 4], 1.));
-    let snapshot = crate::world::game_hooks::shared().models.frame(model, frame);
-    let transform =
-        crate::units::cls_condition::sunk_transform(position, GeTransformation { m }, snapshot.internal, scale);
-    snapshot.bounds.transform(&transform).top_right_back.z
+    pub(super) fn top_z(self) -> f32 {
+        let snapshot = self.models.frame(self.model, self.frame);
+        let transform =
+            crate::units::cls_condition::sunk_transform(self.position, self.location, snapshot.internal, self.scale);
+        snapshot.bounds.transform(&transform).top_right_back.z
+    }
 }

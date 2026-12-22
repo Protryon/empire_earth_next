@@ -1,18 +1,15 @@
 //! Pointer input in client pixels. While the game owns the pointer, only raw
 //! device motion feeds its relative axes. The lobby uses the window cursor.
-use std::ffi::{c_int, c_void};
 use std::time::{Duration, Instant};
 
 use winit::dpi::PhysicalPosition;
-use winit::event::{DeviceEvent, ElementState, MouseButton, MouseScrollDelta, WindowEvent};
+use winit::event::{DeviceEvent, ElementState, MouseButton as WinitButton, MouseScrollDelta, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{CursorGrabMode, CursorIcon};
 
-use super::{on_main, set_last_error, window::PlatWindow};
-use crate::plat_ui::event::{
-    PlatInputEvent, PlatMouseData, PLAT_EVENT_MOUSE_DOWN, PLAT_EVENT_MOUSE_MOVE, PLAT_EVENT_MOUSE_UP,
-    PLAT_EVENT_MOUSE_WHEEL,
-};
+use super::on_main;
+use super::window::{GameWindow, WindowError};
+use crate::plat_ui::event::{Event, Modifiers, MouseButton, MouseButtonEvent};
 
 type Point = PhysicalPosition<i32>;
 
@@ -51,15 +48,16 @@ pub(super) struct Mouse {
 }
 
 impl Mouse {
-    fn button(&mut self, button: MouseButton, down: bool, now: Instant) -> (u32, u32) {
-        let id = match button {
-            MouseButton::Left => 1,
-            MouseButton::Middle => 2,
-            MouseButton::Right => 3,
-            MouseButton::Back => 4,
-            MouseButton::Forward => 5,
-            MouseButton::Other(n) => return (u32::from(n), 1),
+    fn button(&mut self, button: WinitButton, down: bool, now: Instant) -> (MouseButton, u32) {
+        let button = match button {
+            WinitButton::Left => MouseButton::Left,
+            WinitButton::Middle => MouseButton::Middle,
+            WinitButton::Right => MouseButton::Right,
+            WinitButton::Back => MouseButton::Back,
+            WinitButton::Forward => MouseButton::Forward,
+            WinitButton::Other(n) => return (MouseButton::Other(n), 1),
         };
+        let id = button.number() as usize;
         let slot = &mut self.clicks[id - 1];
         if down {
             self.buttons |= 1 << (id - 1);
@@ -76,34 +74,25 @@ impl Mouse {
         } else {
             self.buttons &= !(1 << (id - 1));
         }
-        (id as u32, slot.map_or(1, |last| u32::from(last.count)))
+        (button, slot.map_or(1, |last| u32::from(last.count)))
     }
 
-    fn data(&self, modifiers: u32) -> PlatMouseData {
-        PlatMouseData {
-            x: self.position.x,
-            y: self.position.y,
-            delta_x: 0,
-            delta_y: 0,
-            button: 0,
-            clicks: 0,
-            wheel: 0.0,
-            modifiers,
+    fn button_input(&mut self, button: WinitButton, state: ElementState, modifiers: Modifiers) -> Event {
+        let down = state == ElementState::Pressed;
+        let (button, clicks) = self.button(button, down, Instant::now());
+        let event = MouseButtonEvent { x: self.position.x, y: self.position.y, button, clicks, modifiers };
+        if down {
+            Event::MouseDown(event)
+        } else {
+            Event::MouseUp(event)
         }
     }
 
-    fn button_input(&mut self, button: MouseButton, state: ElementState, modifiers: u32) -> (u32, PlatMouseData) {
-        let down = state == ElementState::Pressed;
-        let mut data = self.data(modifiers);
-        (data.button, data.clicks) = self.button(button, down, Instant::now());
-        (if down { PLAT_EVENT_MOUSE_DOWN } else { PLAT_EVENT_MOUSE_UP }, data)
+    fn wheel(&self, notches: f32, modifiers: Modifiers) -> Event {
+        Event::MouseWheel { x: self.position.x, y: self.position.y, notches, modifiers }
     }
 
-    pub(super) fn event(&mut self, event: &WindowEvent, modifiers: u32) -> Vec<PlatInputEvent> {
-        packet(self.window_input(event, modifiers))
-    }
-
-    fn window_input(&mut self, event: &WindowEvent, modifiers: u32) -> Option<(u32, PlatMouseData)> {
+    pub(super) fn event(&mut self, event: &WindowEvent, modifiers: Modifiers) -> Option<Event> {
         if let Some(x11) = &mut self.x11 {
             match *event {
                 WindowEvent::CursorLeft { .. } => x11.outside = true,
@@ -139,38 +128,33 @@ impl Mouse {
                 self.position = Point::new(position.x as i32, position.y as i32);
                 if !self.relative {
                     self.click_position = self.position;
-                    let mut data = self.data(modifiers);
-                    if self.tracking {
-                        data.delta_x = self.position.x.saturating_sub(old.x);
-                        data.delta_y = self.position.y.saturating_sub(old.y);
-                    }
+                    let (dx, dy) = if self.tracking {
+                        (self.position.x.saturating_sub(old.x), self.position.y.saturating_sub(old.y))
+                    } else {
+                        (0, 0)
+                    };
                     self.tracking = true;
-                    return Some((PLAT_EVENT_MOUSE_MOVE, data));
+                    return Some(Event::MouseMove { x: self.position.x, y: self.position.y, dx, dy, modifiers });
                 }
             }
             WindowEvent::MouseInput { button, state, .. } => {
                 return Some(self.button_input(button, state, modifiers));
             }
             WindowEvent::MouseWheel { delta, .. } => {
-                let mut data = self.data(modifiers);
-                data.wheel = match delta {
+                let notches = match delta {
                     MouseScrollDelta::LineDelta(_, lines) => lines,
                     // The original Cocoa and Wayland backends use ten logical
                     // pixels per notch. The input device applies the 120x scale.
                     MouseScrollDelta::PixelDelta(p) => (p.y / self.scale.unwrap_or(1.0) / 10.0) as f32,
                 };
-                return Some((PLAT_EVENT_MOUSE_WHEEL, data));
+                return Some(self.wheel(notches, modifiers));
             }
             _ => {}
         }
         None
     }
 
-    pub(super) fn device(&mut self, event: &DeviceEvent, modifiers: u32) -> Vec<PlatInputEvent> {
-        packet(self.device_input(event, modifiers))
-    }
-
-    fn device_input(&mut self, event: &DeviceEvent, modifiers: u32) -> Option<(u32, PlatMouseData)> {
+    pub(super) fn device(&mut self, event: &DeviceEvent, modifiers: Modifiers) -> Option<Event> {
         if self.unfocused {
             return None;
         }
@@ -190,16 +174,14 @@ impl Mouse {
                     }
                     if x11.grabbed && x11.outside {
                         let button = match button {
-                            1 => MouseButton::Left,
-                            2 => MouseButton::Middle,
-                            3 => MouseButton::Right,
+                            1 => WinitButton::Left,
+                            2 => WinitButton::Middle,
+                            3 => WinitButton::Right,
                             4 | 5 if state == ElementState::Pressed => {
-                                let mut data = self.data(modifiers);
-                                data.wheel = if button == 4 { 1.0 } else { -1.0 };
-                                return Some((PLAT_EVENT_MOUSE_WHEEL, data));
+                                return Some(self.wheel(if button == 4 { 1.0 } else { -1.0 }, modifiers));
                             }
-                            8 => MouseButton::Back,
-                            9 => MouseButton::Forward,
+                            8 => WinitButton::Back,
+                            9 => WinitButton::Forward,
                             _ => return None,
                         };
                         return Some(self.button_input(button, state, modifiers));
@@ -211,31 +193,29 @@ impl Mouse {
         }
         if self.relative {
             if let DeviceEvent::MouseMotion { delta: (x, y) } = *event {
-                let mut data = self.data(modifiers);
-                data.delta_x = x as i32;
-                data.delta_y = y as i32;
-                self.click_position.x = self.click_position.x.saturating_add(data.delta_x);
-                self.click_position.y = self.click_position.y.saturating_add(data.delta_y);
-                return Some((PLAT_EVENT_MOUSE_MOVE, data));
+                let (dx, dy) = (x as i32, y as i32);
+                self.click_position.x = self.click_position.x.saturating_add(dx);
+                self.click_position.y = self.click_position.y.saturating_add(dy);
+                return Some(Event::MouseMove { x: self.position.x, y: self.position.y, dx, dy, modifiers });
             }
         }
         None
     }
 }
 
-fn packet(input: Option<(u32, PlatMouseData)>) -> Vec<PlatInputEvent> {
-    let Some((event_type, mouse)) = input else { return Vec::new() };
-    let mut out = PlatInputEvent::zeroed();
-    out.event_type = event_type;
-    out.data = mouse.into();
-    vec![out]
+/// The last pointer position in client pixels and the left, right and middle button bits.
+pub fn mouse_state() -> ([i32; 2], u32) {
+    mouse_state_at(false)
 }
 
-/// The lobby asks for the last client position when returning to the game.
-/// Winit has no global pointer query. For a null window, project that position
-/// onto the desktop where the compositor provides a window origin.
-pub fn PlatMouseGetState(window: *mut PlatWindow) -> ([i32; 2], u32) {
-    let global = window.is_null();
+/// As [`mouse_state`], with the position projected onto the desktop where the compositor
+/// provides a window origin. Winit has no global pointer query. The lobby asks for this
+/// position when returning to the game.
+pub fn mouse_desktop_state() -> ([i32; 2], u32) {
+    mouse_state_at(true)
+}
+
+fn mouse_state_at(global: bool) -> ([i32; 2], u32) {
     on_main(move |_, state| {
         let mut p = state.mouse.position;
         if global {
@@ -249,16 +229,16 @@ pub fn PlatMouseGetState(window: *mut PlatWindow) -> ([i32; 2], u32) {
     .unwrap_or_default()
 }
 
-pub fn PlatMouseSetRelative(relative: c_int) -> c_int {
+/// Grabs the pointer for raw relative motion, or releases it. Raw motion still
+/// works when the system refuses to confine the pointer, which is the error case.
+pub fn set_mouse_relative(enable: bool) -> Result<(), WindowError> {
     on_main(move |_, state| {
-        let Some(w) = &state.window else { return 0 };
-        let enable = relative != 0;
+        let Some(w) = &state.window else { return Err(WindowError::new("no game window")) };
         let grab = if enable {
             w.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined))
         } else {
             w.set_cursor_grab(CursorGrabMode::None)
         };
-        // Raw motion still works on systems that cannot confine the pointer.
         if state.mouse.relative != enable {
             state.mouse.click_position = state.mouse.position;
             state.mouse.clicks.fill(None);
@@ -273,54 +253,44 @@ pub fn PlatMouseSetRelative(relative: c_int) -> c_int {
         state.mouse.relative = enable;
         state.mouse.tracking = false;
         w.set_cursor_visible(!enable && !state.mouse.hidden);
-        if let Err(error) = grab {
-            set_last_error(error.to_string().as_bytes());
-            return 0;
-        }
-        1
+        grab.map_err(|error| WindowError::new(error.to_string()))
     })
-    .unwrap_or_default()
+    .unwrap_or_else(|| Err(WindowError::no_event_loop()))
 }
 
-pub fn PlatMouseWarp(window: *mut PlatWindow, x: i32, y: i32) {
-    if window.is_null() {
-        return;
-    }
-    on_main(move |_, state| {
-        if let Some(w) = &state.window {
+impl GameWindow {
+    /// Moves the pointer to a client position.
+    pub fn warp_mouse(self, x: i32, y: i32) -> Result<(), WindowError> {
+        on_main(move |_, state| {
+            let Some(w) = &state.window else { return Err(WindowError::new("no game window")) };
             let target = Point::new(x, y);
-            match w.set_cursor_position(target) {
-                Ok(()) => {
-                    state.mouse.position = target;
-                    state.mouse.click_position = target;
-                    state.mouse.tracking = false;
-                }
-                Err(error) => set_last_error(error.to_string().as_bytes()),
-            }
-        }
-    });
+            w.set_cursor_position(target).map_err(|error| WindowError::new(error.to_string()))?;
+            state.mouse.position = target;
+            state.mouse.click_position = target;
+            state.mouse.tracking = false;
+            Ok(())
+        })
+        .unwrap_or_else(|| Err(WindowError::no_event_loop()))
+    }
 }
 
 /// The platform cursor stays hidden while the game owns relative motion.
-pub fn PlatCursorShow(show: c_int) {
+pub fn show_cursor(show: bool) {
     on_main(move |_, state| {
-        state.mouse.hidden = show == 0;
+        state.mouse.hidden = !show;
         if let Some(w) = &state.window {
             w.set_cursor_visible(!state.mouse.hidden && !state.mouse.relative);
         }
     });
 }
 
-/// The lobby resets the system pointer before handing input back to the game.
-/// Its only cursor is the default arrow, identified by a null handle.
-pub fn PlatCursorSet(cursor: *mut c_void) {
-    if cursor.is_null() {
-        on_main(|_, state| {
-            if let Some(w) = &state.window {
-                w.set_cursor(CursorIcon::Default);
-            }
-        });
-    }
+/// Restores the default arrow. The lobby resets the pointer before handing input back to the game.
+pub fn reset_cursor() {
+    on_main(|_, state| {
+        if let Some(w) = &state.window {
+            w.set_cursor(CursorIcon::Default);
+        }
+    });
 }
 
 #[cfg(test)]
@@ -328,10 +298,22 @@ mod tests {
     use super::*;
     use winit::event::{DeviceId, TouchPhase};
 
-    fn read(input: Option<(u32, PlatMouseData)>, kind: u32) -> PlatMouseData {
-        let (event_type, data) = input.unwrap();
-        assert_eq!(event_type, kind);
-        data
+    const NONE: Modifiers = Modifiers::empty();
+
+    /// A motion's position, movement and modifiers.
+    fn motion(event: Option<Event>) -> (i32, i32, i32, i32, Modifiers) {
+        match event {
+            Some(Event::MouseMove { x, y, dx, dy, modifiers }) => (x, y, dx, dy, modifiers),
+            other => panic!("not a motion: {other:?}"),
+        }
+    }
+
+    /// A wheel event's notches.
+    fn notches(event: Option<Event>) -> f32 {
+        match event {
+            Some(Event::MouseWheel { notches, .. }) => notches,
+            other => panic!("not a wheel: {other:?}"),
+        }
     }
 
     fn moved(x: f64, y: f64) -> WindowEvent {
@@ -342,48 +324,48 @@ mod tests {
     fn relative_and_client_motion_are_mutually_exclusive() {
         let mut mouse = Mouse::default();
         let raw = DeviceEvent::MouseMotion { delta: (-3., 4.) };
-        assert!(mouse.device(&raw, 0).is_empty());
-        let first = read(mouse.window_input(&moved(56.2, 17.), 0), PLAT_EVENT_MOUSE_MOVE);
-        assert_eq!((first.x, first.y, first.delta_x, first.delta_y), (56, 17, 0, 0));
-        let next = read(mouse.window_input(&moved(53., 18.), 1), PLAT_EVENT_MOUSE_MOVE);
-        assert_eq!((next.delta_x, next.delta_y, next.modifiers), (-3, 1, 1));
+        assert!(mouse.device(&raw, NONE).is_none());
+        assert_eq!(motion(mouse.event(&moved(56.2, 17.), NONE)), (56, 17, 0, 0, NONE));
+        let (.., dx, dy, modifiers) = motion(mouse.event(&moved(53., 18.), Modifiers::SHIFT));
+        assert_eq!((dx, dy, modifiers), (-3, 1, Modifiers::SHIFT));
         mouse.relative = true;
-        assert!(mouse.event(&moved(61., 12.), 0).is_empty());
-        let delta = read(mouse.device_input(&raw, 2), PLAT_EVENT_MOUSE_MOVE);
-        assert_eq!((delta.delta_x, delta.delta_y, delta.modifiers), (-3, 4, 2));
-        mouse.event(&WindowEvent::Focused(false), 0);
-        assert!(mouse.device(&raw, 0).is_empty());
-        mouse.event(&WindowEvent::Focused(true), 0);
-        assert_eq!(mouse.device(&raw, 0).len(), 1);
+        assert!(mouse.event(&moved(61., 12.), NONE).is_none());
+        let (.., dx, dy, modifiers) = motion(mouse.device(&raw, Modifiers::CONTROL));
+        assert_eq!((dx, dy, modifiers), (-3, 4, Modifiers::CONTROL));
+        mouse.event(&WindowEvent::Focused(false), NONE);
+        assert!(mouse.device(&raw, NONE).is_none());
+        mouse.event(&WindowEvent::Focused(true), NONE);
+        assert!(mouse.device(&raw, NONE).is_some());
     }
 
     #[test]
     fn button_numbering_masks_and_focus_loss() {
         let mut mouse = Mouse::default();
-        mouse.event(&moved(8., 11.), 0);
+        mouse.event(&moved(8., 11.), NONE);
         let press =
             |button| WindowEvent::MouseInput { device_id: DeviceId::dummy(), button, state: ElementState::Pressed };
-        for (id, button) in [
-            (1, MouseButton::Left),
-            (2, MouseButton::Middle),
-            (3, MouseButton::Right),
-            (4, MouseButton::Back),
-            (5, MouseButton::Forward),
+        let modifiers = Modifiers::SHIFT | Modifiers::CONTROL;
+        for (expected, button) in [
+            (MouseButton::Left, WinitButton::Left),
+            (MouseButton::Middle, WinitButton::Middle),
+            (MouseButton::Right, WinitButton::Right),
+            (MouseButton::Back, WinitButton::Back),
+            (MouseButton::Forward, WinitButton::Forward),
         ] {
-            let data = read(mouse.window_input(&press(button), 3), PLAT_EVENT_MOUSE_DOWN);
-            assert_eq!((data.button, data.clicks, data.modifiers, data.x, data.y), (id, 1, 3, 8, 11));
+            assert_eq!(
+                mouse.event(&press(button), modifiers),
+                Some(Event::MouseDown(MouseButtonEvent { x: 8, y: 11, button: expected, clicks: 1, modifiers }))
+            );
         }
         assert_eq!(mouse.buttons & 7, 7);
         let release = WindowEvent::MouseInput {
             device_id: DeviceId::dummy(),
-            button: MouseButton::Middle,
+            button: WinitButton::Middle,
             state: ElementState::Released,
         };
-        let up = mouse.event(&release, 0);
-        assert_eq!(up.len(), 1);
-        assert_eq!(up[0].event_type, PLAT_EVENT_MOUSE_UP);
+        assert!(matches!(mouse.event(&release, NONE), Some(Event::MouseUp(up)) if up.button == MouseButton::Middle));
         assert_eq!(mouse.buttons & 7, 5);
-        mouse.event(&WindowEvent::Focused(false), 0);
+        mouse.event(&WindowEvent::Focused(false), NONE);
         assert_eq!(mouse.buttons, 0);
         assert!(mouse.clicks.iter().all(Option::is_none));
     }
@@ -392,28 +374,32 @@ mod tests {
     fn press_and_release_share_the_click_count() {
         let mut mouse = Mouse::default();
         let now = Instant::now();
-        let button = MouseButton::Right;
-        assert_eq!(mouse.button(button, true, now), (3, 1));
-        assert_eq!(mouse.button(button, false, now), (3, 1));
-        assert_eq!(mouse.button(button, true, now), (3, 2));
-        assert_eq!(mouse.button(button, false, now), (3, 2));
+        let button = WinitButton::Right;
+        let right = MouseButton::Right;
+        assert_eq!(mouse.button(button, true, now), (right, 1));
+        assert_eq!(mouse.button(button, false, now), (right, 1));
+        assert_eq!(mouse.button(button, true, now), (right, 2));
+        assert_eq!(mouse.button(button, false, now), (right, 2));
         mouse.relative = true;
-        mouse.device(&DeviceEvent::MouseMotion { delta: (33., 0.) }, 0);
-        assert_eq!(mouse.button(button, true, now), (3, 1));
-        assert_eq!(mouse.button(button, true, now + Duration::from_millis(500)), (3, 1));
+        mouse.device(&DeviceEvent::MouseMotion { delta: (33., 0.) }, NONE);
+        assert_eq!(mouse.button(button, true, now), (right, 1));
+        assert_eq!(mouse.button(button, true, now + Duration::from_millis(500)), (right, 1));
+        assert_eq!(mouse.button(WinitButton::Other(9), true, now), (MouseButton::Other(9), 1));
     }
 
     #[test]
     fn wheel_uses_notches_and_the_last_physical_position() {
         let mut mouse = Mouse { scale: Some(2.), ..Default::default() };
-        mouse.event(&moved(125., 43.), 0);
+        mouse.event(&moved(125., 43.), NONE);
         for (delta, expected) in [
             (MouseScrollDelta::LineDelta(7., 1.25), 1.25),
             (MouseScrollDelta::PixelDelta(PhysicalPosition::new(0., -10.)), -0.5),
         ] {
             let wheel = WindowEvent::MouseWheel { device_id: DeviceId::dummy(), delta, phase: TouchPhase::Moved };
-            let data = read(mouse.window_input(&wheel, 4), PLAT_EVENT_MOUSE_WHEEL);
-            assert_eq!((data.x, data.y, data.wheel, data.modifiers), (125, 43, expected, 4));
+            assert_eq!(
+                mouse.event(&wheel, Modifiers::ALT),
+                Some(Event::MouseWheel { x: 125, y: 43, notches: expected, modifiers: Modifiers::ALT })
+            );
         }
     }
 
@@ -428,18 +414,17 @@ mod tests {
         let axis = WindowEvent::AxisMotion { device_id: DeviceId::dummy(), axis: 0, value: 40. };
         for with_axis in [true, false, true] {
             for _ in 0..100 {
-                let data = read(mouse.device_input(&raw, 0), PLAT_EVENT_MOUSE_MOVE);
-                assert_eq!(data.delta_x, 40);
-                assert!(mouse.device(&raw, 0).is_empty());
+                assert_eq!(motion(mouse.device(&raw, NONE)).2, 40);
+                assert!(mouse.device(&raw, NONE).is_none());
                 if with_axis {
-                    assert!(mouse.event(&axis, 0).is_empty());
+                    assert!(mouse.event(&axis, NONE).is_none());
                 }
             }
         }
         // A window axis also ends a group on a server with single delivery.
         for _ in 0..2 {
-            assert_eq!(mouse.device(&raw, 0).len(), 1);
-            mouse.event(&axis, 0);
+            assert!(mouse.device(&raw, NONE).is_some());
+            mouse.event(&axis, NONE);
         }
     }
 
@@ -453,37 +438,34 @@ mod tests {
         };
         for state in [ElementState::Pressed, ElementState::Released] {
             for _ in 0..2 {
-                assert!(mouse.device(&DeviceEvent::Button { button: 4, state }, 0).is_empty());
+                assert!(mouse.device(&DeviceEvent::Button { button: 4, state }, NONE).is_none());
             }
-            assert_eq!(mouse.event(&wheel, 0).len(), usize::from(state.is_pressed()));
+            assert_eq!(mouse.event(&wheel, NONE).is_some(), state.is_pressed());
         }
-        assert_eq!(read(mouse.window_input(&wheel, 0), PLAT_EVENT_MOUSE_WHEEL).wheel, 1.);
+        assert_eq!(notches(mouse.event(&wheel, NONE)), 1.);
     }
 
     #[test]
     fn x11_buttons_continue_at_the_grab_boundary() {
         let mut mouse = x11_mouse(true);
         let device_id = DeviceId::dummy();
-        mouse.event(&WindowEvent::CursorLeft { device_id }, 0);
+        mouse.event(&WindowEvent::CursorLeft { device_id }, NONE);
         for button in [1, 3, 5] {
             for state in [ElementState::Pressed, ElementState::Released] {
                 let event = DeviceEvent::Button { button, state };
-                let first = mouse.device_input(&event, 1);
-                if button == 5 {
-                    if state.is_pressed() {
-                        assert_eq!(read(first, PLAT_EVENT_MOUSE_WHEEL).wheel, -1.);
-                    } else {
-                        assert!(first.is_none());
-                    }
-                } else {
-                    let kind = if state.is_pressed() { PLAT_EVENT_MOUSE_DOWN } else { PLAT_EVENT_MOUSE_UP };
-                    assert_eq!(read(first, kind).button, button);
+                let first = mouse.device(&event, Modifiers::SHIFT);
+                match (button, first) {
+                    (5, first) if state.is_pressed() => assert_eq!(notches(first), -1.),
+                    (5, first) => assert!(first.is_none()),
+                    (_, Some(Event::MouseDown(e))) if state.is_pressed() => assert_eq!(e.button.number(), button),
+                    (_, Some(Event::MouseUp(e))) if !state.is_pressed() => assert_eq!(e.button.number(), button),
+                    (_, other) => panic!("{button} {state:?}: {other:?}"),
                 }
-                assert!(mouse.device(&event, 1).is_empty());
+                assert!(mouse.device(&event, Modifiers::SHIFT).is_none());
             }
         }
         assert_eq!(mouse.buttons, 0);
-        mouse.event(&WindowEvent::CursorEntered { device_id }, 0);
-        assert!(mouse.device(&DeviceEvent::Button { button: 1, state: ElementState::Pressed }, 0).is_empty());
+        mouse.event(&WindowEvent::CursorEntered { device_id }, NONE);
+        assert!(mouse.device(&DeviceEvent::Button { button: 1, state: ElementState::Pressed }, NONE).is_none());
     }
 }

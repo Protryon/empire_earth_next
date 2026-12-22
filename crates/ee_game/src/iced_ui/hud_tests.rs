@@ -216,7 +216,7 @@ impl HudHost for FakeHudHost {
         self.status_bars.get(&control).copied()
     }
 
-    fn improvement_help(&mut self, ctl: &ControlDef) -> Option<String> {
+    fn improvement_help(&mut self, ctl: &ControlDef, _sim_world: &mut ee_sim::World) -> Option<String> {
         self.improvement_help.get(&ctl.index).cloned()
     }
 
@@ -269,7 +269,7 @@ fn sprite_cut_handles_normal_and_flipped_uv_rects() {
             pixels.extend_from_slice(&[x * 60, y * 120, 0, 255]);
         }
     }
-    let tex = Rgba { width: 4, height: 2, pixels };
+    let tex = Rgba { width: 4, height: 2, pixels, scale: 1 };
 
     let normal = cut_sprite(&tex, [0, 0, 4, 2]);
     assert_eq!((normal.width, normal.height), (4, 2));
@@ -286,6 +286,49 @@ fn sprite_cut_handles_normal_and_flipped_uv_rects() {
     let flipped_hv = cut_sprite(&tex, [4, 2, 0, 0]);
     assert_eq!((flipped_hv.width, flipped_hv.height), (4, 2));
     assert_eq!((flipped_hv.pixels[0], flipped_hv.pixels[1]), (180, 120));
+}
+
+/// `picture` as a texture pack file: each pixel `k` x `k` times, `k` pixels to a logical one.
+fn pack_file(picture: &Rgba, k: u32) -> Rgba {
+    let mut pixels = Vec::new();
+    for y in 0..picture.height * k {
+        for x in 0..picture.width * k {
+            let i = (((y / k) * picture.width + x / k) * 4) as usize;
+            pixels.extend_from_slice(&picture.pixels[i..i + 4]);
+        }
+    }
+    Rgba { width: picture.width * k, height: picture.height * k, pixels, scale: k }
+}
+
+/// A 256 x 192 atlas whose every pixel is distinct: (x, y, x ^ y).
+fn atlas_256() -> Rgba {
+    let pixels = (0..192u32).flat_map(|y| (0..256u32).flat_map(move |x| [x as u8, y as u8, (x ^ y) as u8, 255]));
+    Rgba { width: 256, height: 192, pixels: pixels.collect(), scale: 1 }
+}
+
+#[test]
+fn a_texture_pack_cuts_the_original_rectangles() {
+    // The playtest: with `texture_resolution: 4` the HUD cut its db rectangles (`dbuiback` `mTexture*`, original
+    // pixels) out of the 4x pack file's pixels, so every piece was a part of the file's top-left quarter. A cut is in
+    // logical pixels: the pack's piece is the original's piece, 4x (or 2x) as fine.
+    let original = atlas_256();
+    for k in [2, 4] {
+        let pack = pack_file(&original, k);
+        assert_eq!((pack.logical_width(), pack.logical_height()), (256, 192));
+        // the top bar's mirrored cut (`(199, 70, -1, 140)`), a plain one, a vertical flip
+        for uv in [[199, 70, -1, 140], [0, 70, 200, 140], [59, 129, 186, 164], [40, 40, 0, 0]] {
+            let want = pack_file(&cut_sprite(&original, uv), k);
+            let got = cut_sprite(&pack, uv);
+            assert_eq!(got, want, "uv {uv:?} at {k}x");
+        }
+        // `EEButtonObject` cells (`dbbuttons`): 40 x 40 at (col * 41 + 1, row * 41 + 1)
+        for (col, row) in [(0, 0), (3, 2), (5, 3)] {
+            assert_eq!(cut_button_cell(&pack, col, row), pack_file(&cut_button_cell(&original, col, row), k));
+        }
+    }
+    // a standalone icon under 256 logical pixels wide stays one (its 1-pixel border cut off), at any scale
+    let icon = original.cut(0..64, 0..64);
+    assert_eq!(cut_button_cell(&pack_file(&icon, 4), 0, 0), pack_file(&cut_button_cell(&icon, 0, 0), 4));
 }
 
 #[test]
@@ -314,8 +357,9 @@ fn minimap_source_seam_supports_empty_cpu_and_gpu_texture() {
 
 #[test]
 fn snapshot_read_idle_and_unit_selected_mirror_form11() {
+    let sim_world = &mut ee_sim::World::new();
     let mut idle_host = FakeHudHost::idle();
-    let idle = Snapshot::read(&mut idle_host);
+    let idle = Snapshot::read(&mut idle_host, sim_world);
     // Backgrounds are in draw priority order; unit info panel is hidden when idle.
     assert!(idle.backgrounds.iter().any(|b| b.id == BG_TOP_BAR_TILEABLE));
     assert!(idle.backgrounds.iter().any(|b| b.id == BG_RESOURCE_BAR));
@@ -328,7 +372,7 @@ fn snapshot_read_idle_and_unit_selected_mirror_form11() {
     assert!(matches!(idle.minimap.source, MinimapSource::CpuPixels { width: 16, height: 16, .. }));
 
     let mut sel_host = FakeHudHost::with_unit_selected();
-    let sel = Snapshot::read(&mut sel_host);
+    let sel = Snapshot::read(&mut sel_host, sim_world);
     assert!(sel.backgrounds.iter().any(|b| b.id == BG_UNIT_INFO_TRANSLUCENT));
     assert!(!sel.backgrounds.iter().any(|b| b.id == BG_NO_UNIT_INFO));
     assert_eq!(sel.controls.iter().find(|c| c.index == CTL_UNIT_NAME).map(|c| c.text.as_str()), Some("Citizen"));
@@ -339,8 +383,9 @@ fn snapshot_read_idle_and_unit_selected_mirror_form11() {
 
 #[test]
 fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
-    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
 
     // Verify every button with a dedicated toolkit event matches the toolkit's event constants.
     let expected_events: &[(u32, Action)] = &[
@@ -371,6 +416,7 @@ fn update_dispatches_all_controls_and_matches_toolkit_event_table() {
 
 #[test]
 fn hit_rects_pass_through_transparent_center_viewport_at_800x600_and_1920x1080() {
+    let sim_world = &mut ee_sim::World::new();
     for viewport in [Size::new(800.0, 600.0), Size::new(1024.0, 768.0), Size::new(1920.0, 1080.0)] {
         let mut host = FakeHudHost::idle();
         // Turn on floating chat lines and win/lose banner: they must STILL pass clicks through to the 3D world!
@@ -379,7 +425,7 @@ fn hit_rects_pass_through_transparent_center_viewport_at_800x600_and_1920x1080()
         host.labels.insert(CTL_WIN_LOSE, "Victory!".to_owned());
         host.labels.insert(CTL_CHAT_LINE_FIRST, "Player 1: hello".to_owned());
 
-        let screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+        let screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
         let rects = screen.hit_rects(viewport);
 
         // Center 3D world & upper-left chat region stay transparent to mouse clicks.
@@ -396,7 +442,7 @@ fn hit_rects_pass_through_transparent_center_viewport_at_800x600_and_1920x1080()
 
         // Selecting a unit adds the unit-info & command-card hit rects, while center world stays free.
         let mut sel_host = FakeHudHost::with_unit_selected();
-        let sel_screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut sel_host));
+        let sel_screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut sel_host, sim_world));
         let sel_rects = sel_screen.hit_rects(viewport);
         assert!(is_point_in_rects(Point::new(viewport.width * 0.08, viewport.height * 0.80), &sel_rects));
         assert!(is_point_in_rects(Point::new(viewport.width * 0.24, viewport.height * 0.88), &sel_rects));
@@ -406,11 +452,12 @@ fn hit_rects_pass_through_transparent_center_viewport_at_800x600_and_1920x1080()
 
 #[test]
 fn layout_bounds_fit_viewport_at_800x600_and_1920x1080() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
     host.visible_ctls.insert(CTL_CIV_BUILDER);
     host.visible_ctls.insert(CTL_BRIEFING);
     host.visible_ctls.insert(CTL_PREV_MESSAGES);
-    let screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
 
     for viewport in [Size::new(800.0, 600.0), Size::new(1920.0, 1080.0)] {
         let probed = collect_probes(&screen, viewport);
@@ -439,11 +486,12 @@ fn layout_bounds_fit_viewport_at_800x600_and_1920x1080() {
 
 #[test]
 fn simulator_clicks_top_bar_and_quick_buttons() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::idle();
     host.visible_ctls.insert(CTL_CIV_BUILDER);
     host.visible_ctls.insert(CTL_BRIEFING);
     host.visible_ctls.insert(CTL_PREV_MESSAGES);
-    let screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
     let size = DESIGN;
 
     for (key, ctl) in [
@@ -464,8 +512,9 @@ fn simulator_clicks_top_bar_and_quick_buttons() {
 
 #[test]
 fn simulator_clicks_command_card_cancel_and_control_groups() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
-    let screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
     let size = DESIGN;
 
     for (key, ctl) in [
@@ -483,9 +532,10 @@ fn simulator_clicks_command_card_cancel_and_control_groups() {
 
 #[test]
 fn simulator_hover_renders_and_clears_the_help_strip() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut host = FakeHudHost::idle();
-    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
     let p = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
     let initial = render_screen_rgba(&screen);
     let mut sim = sim_of(&screen, DESIGN);
@@ -504,23 +554,71 @@ fn simulator_hover_renders_and_clears_the_help_strip() {
     assert!(render_screen_rgba(&screen) == initial);
 }
 
+/// The portraits of a large selection reach under the help strip: its backdrop must darken them too.
+#[test]
+fn the_help_strip_covers_the_portraits_of_a_large_selection() {
+    let sim_world = &mut ee_sim::World::new();
+    theme::load_test_fonts();
+    let mut host = FakeHudHost::with_unit_selected();
+    host.visible_ctls.insert(CTL_UNIT_ICON_BAR);
+    let mut assets = Assets::synthetic();
+    let tables = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    let bar = tables.controls.into_iter().find(|c| c.index == CTL_UNIT_ICON_BAR).unwrap();
+    assets.sprites.insert(bar.normal.clone().expect("the portrait frame"), image::Handle::from_rgba(1, 1, vec![0; 4]));
+    assets.db.controls.push(bar);
+    let mut snap = Snapshot::read_with_db(&mut host, &assets.db, sim_world);
+    let white = image::Handle::from_rgba(1, 1, vec![255; 4]);
+    assets.button_cache.lock().unwrap().handles.insert(0, Some(white));
+    snap.unit_icon_bar = UnitIconBarSnapshot {
+        icon_w: 36.0,
+        icon_h: 36.0,
+        spacing: 1.0,
+        slots: (0..20).map(|_| LiveUnitIcon { button_id: 0, health: 1.0, marked: false }).collect(),
+    };
+    let mut screen = HudScreen::new(assets, snap);
+    let p = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
+    let plain = render_screen_rgba(&screen);
+    screen.set_pointer(p, true, DESIGN, 10);
+    screen.set_pointer(p, true, DESIGN, 11);
+    let help = screen.button_help.clone().unwrap();
+    let def = &screen.assets.db.controls[screen.ctl_by_index[&CTL_HELP_INFO]];
+    let strip = screen.control_rect(def, &help, DESIGN);
+    let hovered = render_screen_rgba(&screen);
+    // the portraits' lower part, to the right of the short text
+    let y = strip.y as usize + 4;
+    let mut portraits = 0;
+    for x in (strip.x + 100.0) as usize..(strip.x + strip.width) as usize - 1 {
+        let at = (y * DESIGN.width as usize + x) * 4;
+        if plain[at] > 200 {
+            portraits += 1;
+            assert!(hovered[at] < 100, "x {x}: {} stayed {}", plain[at], hovered[at]);
+        }
+    }
+    assert!(portraits > 0, "no bright portrait under the strip {strip:?}");
+}
+
 // =====================================================================================================================
 // Level 3: Deterministic iced_tiny_skia Pixel Goldens
 // =====================================================================================================================
 
 #[test]
 fn pixels_idle_selected_and_topbar_states() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let assets = Assets::synthetic();
     let size = DESIGN;
 
     let mut idle_host = FakeHudHost::idle();
-    let idle_screen = HudScreen::new(assets.clone(), Snapshot::read(&mut idle_host));
+    let idle_screen = HudScreen::new(assets.clone(), Snapshot::read(&mut idle_host, sim_world));
     let mut idle_sim = sim_of(&idle_screen, size);
     golden::check(&mut idle_sim, "hud_idle");
 
     let mut sel_host = FakeHudHost::with_unit_selected();
-    let sel_screen = HudScreen::new(assets.clone(), Snapshot::read(&mut sel_host));
+    let sel_screen = HudScreen::new(assets.clone(), Snapshot::read(&mut sel_host, sim_world));
     let mut sel_sim = sim_of(&sel_screen, size);
     golden::check(&mut sel_sim, "hud_selected");
 
@@ -546,15 +644,16 @@ fn pixels_idle_selected_and_topbar_states() {
     top_host.labels.insert(CTL_GAME_CLOCK, "05:30".to_owned());
     top_host.labels.insert(CTL_WIN_LOSE, "Victory!".to_owned());
     top_host.labels.insert(CTL_CHAT_LINE_FIRST, "Ally: Attack now!".to_owned());
-    let top_screen = HudScreen::new(assets, Snapshot::read(&mut top_host));
+    let top_screen = HudScreen::new(assets, Snapshot::read(&mut top_host, sim_world));
     let mut top_sim = sim_of(&top_screen, size);
     golden::check(&mut top_sim, "hud_topbar_chat");
 }
 
 #[test]
 fn r38_gpu_minimap_seam_overrides_and_falls_back() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::idle();
-    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
 
     // Initially using CPU fallback (`classic` / headless).
     assert_eq!(screen.gpu_minimap_revision(), 0);
@@ -586,8 +685,9 @@ fn r38_gpu_minimap_seam_overrides_and_falls_back() {
 
 #[test]
 fn unit_selected_detail_status_bar_and_icon_bar_render() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
-    let mut snap = Snapshot::read(&mut host);
+    let mut snap = Snapshot::read(&mut host, sim_world);
     // Attach detailed status bar + unit icon bar slots and verify clean layout/rendering.
     if let Some(hp) = snap.controls.iter_mut().find(|c| c.index == CTL_HP_BAR) {
         hp.status_detail = Some(StatusBarDetail {
@@ -616,8 +716,9 @@ fn unit_selected_detail_status_bar_and_icon_bar_render() {
 
 #[test]
 fn simulator_minimap_left_click_drag_and_right_click_capture_the_view_layout() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::idle();
-    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
     let size = DESIGN;
     let probed = collect_probes(&screen, size);
     let mm = probed.iter().find(|p| p.key == "hud_minimap").expect("hud_minimap probe");
@@ -676,6 +777,7 @@ fn simulator_minimap_left_click_drag_and_right_click_capture_the_view_layout() {
 
 #[test]
 fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
     host.visible_ctls.insert(CTL_UNIT_ICON_BAR);
     let mut db = Form11Db::builtin();
@@ -698,7 +800,7 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
     });
     let mut assets = Assets::synthetic();
     assets.db = db.clone();
-    let mut snap = Snapshot::read_with_db(&mut host, &db);
+    let mut snap = Snapshot::read_with_db(&mut host, &db, sim_world);
     snap.unit_icon_bar = UnitIconBarSnapshot {
         icon_w: 36.0,
         icon_h: 36.0,
@@ -766,9 +868,79 @@ fn simulator_unit_icon_bar_clicks_reach_toolkit_action() {
 }
 
 #[test]
+fn the_next_train_click_survives_the_first_orders_progress_bar() {
+    let mut host = FakeHudHost::with_building_selected();
+    let snapshot = Snapshot::read(&mut host, &mut ee_sim::World::new());
+    let mut screen = HudScreen::new(Assets::synthetic(), snapshot.clone());
+    let probes = collect_probes(&screen, DESIGN);
+    let citizen = probes.iter().find(|p| p.key == "hud_cmd_1").unwrap().bounds.center();
+    let mut session = ee_iced::overlay::Session::default();
+    let mut renderer = iced_tiny_skia::Renderer::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
+    let mut frame = |screen: &mut HudScreen, input: Vec<Event>| {
+        session.push_at(input, citizen);
+        let layer = ee_iced::Layer { key: FORM_MAIN_GAME, initial_focus: None, element: screen.view(DESIGN) };
+        // At draw time the real pointer has moved off the panel.
+        let messages =
+            session.run(&mut renderer, DESIGN, Point::ORIGIN, vec![layer], &mut iced_core::clipboard::Null, |_, _| ());
+        messages.into_iter().filter_map(|m| screen.update(m)).collect::<Vec<_>>()
+    };
+    let shift = Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT));
+    let plain = Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::empty()));
+    let down = Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left));
+    let up = Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left));
+    let train = |shift| Action::Command { control: CTL_ACTION_FIRST, right_button: false, shift };
+
+    // Press again before the game publishes the new queue. Release after the portrait changed.
+    assert_eq!(frame(&mut screen, vec![shift, down.clone(), up.clone(), plain, down.clone()]), [train(true)]);
+    let mut training = snapshot.clone();
+    training.portrait_progress.training = Some(0.01);
+    training.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap().queue_count = 5;
+    screen.set_snapshot(training);
+    assert_eq!(frame(&mut screen, vec![up.clone()]), [train(false)]);
+
+    // The last item finishing while the next click is held must work in the other direction too.
+    assert!(frame(&mut screen, vec![down.clone()]).is_empty());
+    screen.set_snapshot(snapshot.clone());
+    assert_eq!(frame(&mut screen, vec![up.clone()]), [train(false)]);
+
+    // A different command in this position must never inherit the old button's press.
+    assert!(frame(&mut screen, vec![down]).is_empty());
+    let mut replaced = snapshot;
+    let slot = replaced.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap();
+    slot.index = CTL_ACTION_FIRST + 4;
+    screen.set_snapshot(replaced);
+    assert!(frame(&mut screen, vec![up]).is_empty());
+}
+
+#[test]
+fn releasing_shift_just_before_the_train_button_keeps_that_click_batched() {
+    let mut host = FakeHudHost::with_building_selected();
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, &mut ee_sim::World::new()));
+    let probes = collect_probes(&screen, DESIGN);
+    let citizen = probes.iter().find(|p| p.key == "hud_cmd_1").unwrap().bounds.center();
+    for button in [mouse::Button::Left, mouse::Button::Right] {
+        let mut sim = sim_of(&screen, DESIGN);
+        sim.point_at(citizen);
+        sim.simulate([
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::SHIFT)),
+            Event::Mouse(mouse::Event::ButtonPressed(button)),
+            Event::Keyboard(keyboard::Event::ModifiersChanged(keyboard::Modifiers::empty())),
+            Event::Mouse(mouse::Event::ButtonReleased(button)),
+            Event::Mouse(mouse::Event::ButtonPressed(button)),
+            Event::Mouse(mouse::Event::ButtonReleased(button)),
+        ]);
+        let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
+        let train =
+            |shift| Action::Command { control: CTL_ACTION_FIRST, right_button: button == mouse::Button::Right, shift };
+        assert_eq!(actions, [train(true), train(false)]);
+    }
+}
+
+#[test]
 fn simulator_sprite_button_right_click_and_shift_click_reach_toolkit_action() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
-    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
     let size = DESIGN;
     let probed = collect_probes(&screen, size);
     let cmd1 = probed.iter().find(|p| p.key == "hud_cmd_1").expect("hud_cmd_1 probe");
@@ -829,7 +1001,51 @@ fn form11_db_fails_loudly_on_missing_or_corrupt_csv_tables() {
 }
 
 #[test]
+fn upgrade_tint_and_border_follow_the_available_stat_without_hover() {
+    let mut assets = Assets::synthetic();
+    assets.db = Form11Db::parse_bytes(
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
+    )
+    .unwrap();
+    // Leave the art transparent to measure the button face and its one-pixel edge over black.
+    assets.status_icons.clear();
+    let mut snap = Snapshot::default();
+    let mut samples = Vec::new();
+    for index in [CTL_UPGRADE_FIRST, CTL_HP_BAR] {
+        let rect_frac = assets.db.controls.iter().find(|ctl| ctl.index == index).unwrap().rect_frac;
+        let rect = frac_to_rect(rect_frac, DESIGN);
+        samples.push((rect.x.round() as usize, rect.y.round() as usize + 5));
+        let mut ctl = LiveControl { index, rect_frac, ..Default::default() };
+        if index == CTL_HP_BAR {
+            ctl.status_detail =
+                Some(StatusBarDetail { enabled: true, value_bottom: "65/65".into(), ..Default::default() });
+        } else {
+            ctl.attr_icons = (Some(0), Some(1));
+        }
+        snap.controls.push(ctl);
+    }
+    for available in [Some(CTL_UPGRADE_FIRST), Some(CTL_HP_BAR), None] {
+        for ctl in &mut snap.controls {
+            ctl.upgrade_available = Some(ctl.index) == available;
+        }
+        let pixels = render_hud_rgba(assets.clone(), snap.clone());
+        for (ctl, &(x, y)) in snap.controls.iter().zip(&samples) {
+            let red = |dx: usize| pixels[4 * (y * DESIGN.width as usize + x + dx)];
+            if ctl.upgrade_available {
+                assert!((36..=40).contains(&red(3)), "tint on {}", ctl.index);
+                assert!(red(0) > red(3) * 2, "border on {}", ctl.index);
+                assert_eq!(red(1), red(3));
+            } else {
+                assert_eq!((red(0), red(3)), (0, 0), "plain stat {}", ctl.index);
+            }
+        }
+    }
+}
+
+#[test]
 fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_moves() {
+    let sim_world = &mut ee_sim::World::new();
     let db = Form11Db::parse_bytes(
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
@@ -841,8 +1057,13 @@ fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_mov
         host.visible_ctls.insert(index);
         host.help_ids.insert(index, IDS_HELP_CHAT);
         host.improvement_help.insert(index, "+ 25".into());
-        let help = |host: &mut FakeHudHost| {
-            Snapshot::read_with_db(host, &db).controls.into_iter().find(|ctl| ctl.index == index).unwrap().help
+        let mut help = |host: &mut FakeHudHost| {
+            Snapshot::read_with_db(host, &db, sim_world)
+                .controls
+                .into_iter()
+                .find(|ctl| ctl.index == index)
+                .unwrap()
+                .help
         };
         assert_eq!(help(&mut host), "+ 25");
         host.improvement_help.remove(&index);
@@ -852,14 +1073,20 @@ fn hovered_improvements_replace_static_help_and_restore_it_after_the_pointer_mov
 
 #[test]
 fn help_uses_the_database_string_unless_a_writer_overrides_it() {
+    let sim_world = &mut ee_sim::World::new();
     let db = Form11Db::parse_bytes(
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuicontrols.csv")),
     )
     .unwrap();
     let mut host = FakeHudHost::idle();
-    let help = |host: &mut FakeHudHost| {
-        Snapshot::read_with_db(host, &db).controls.into_iter().find(|c| c.index == CTL_DIPLOMACY).unwrap().help
+    let mut help = |host: &mut FakeHudHost| {
+        Snapshot::read_with_db(host, &db, sim_world)
+            .controls
+            .into_iter()
+            .find(|c| c.index == CTL_DIPLOMACY)
+            .unwrap()
+            .help
     };
     host.help_ids.clear();
     assert_eq!(help(&mut host), "Diplomacy");
@@ -869,15 +1096,15 @@ fn help_uses_the_database_string_unless_a_writer_overrides_it() {
 
 #[test]
 fn top_bar_events_match_toolkit_event_for_control() {
-    use crate::screens::factories::control_event_for;
-    use crate::screens::main_game::is_main_game_event;
+    use crate::hud::main_game::is_main_game_event;
+    use crate::ui_runtime::factories::control_event_for;
     for (ctl_ev, expected) in [
-        (23, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_DIPLOMACY),
-        (24, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
-        (25, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_CHAT),
-        (26, crate::screens::main_game::EE_SCREENS_MG_DISPLAY_OPTIONS),
-        (204, crate::screens::main_game::EE_SCREENS_MG_FLARE),
-        (249, crate::screens::main_game::EE_SCREENS_MG_PREVIOUS_MESSAGES),
+        (23, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_DIPLOMACY),
+        (24, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_CIV_BUILDER),
+        (25, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_CHAT),
+        (26, crate::hud::main_game::EE_SCREENS_MG_DISPLAY_OPTIONS),
+        (204, crate::hud::main_game::EE_SCREENS_MG_FLARE),
+        (249, crate::hud::main_game::EE_SCREENS_MG_PREVIOUS_MESSAGES),
     ] {
         let ev = control_event_for(ctl_ev, true, false);
         assert_eq!(ev, expected, "control event {ctl_ev}");
@@ -887,83 +1114,59 @@ fn top_bar_events_match_toolkit_event_for_control() {
 
 #[test]
 fn command_click_uses_captured_shift_and_hit_test() {
-    use crate::screens::status_button::{
-        self, ButtonHost, EE_SCREENS_SB_OP_CAN_PRODUCE, EE_SCREENS_SB_OP_CLASS_LAND_BUILDING,
-        EE_SCREENS_SB_OP_CLASS_PRESENT, EE_SCREENS_SB_OP_IS_COMMAND, EE_SCREENS_SB_OP_MOUSE_INSIDE,
-        EE_SCREENS_SB_OP_NODE_CLASS, EE_SCREENS_SB_OP_NODE_KIND, EE_SCREENS_SB_OP_RELEASE_MOUSE, EE_SCREENS_SB_OP_SEND,
-        EE_SCREENS_SB_OP_SHIFT, EE_SCREENS_SB_SEND_REMOVE, EE_SCREENS_SB_SEND_RESEARCH,
-    };
+    let sim_world = &mut ee_sim::World::new();
+    use crate::hud::status_button::{self, tests::FakeButton, ButtonMessage};
 
-    struct MockUnitTrainHost {
-        live_shift: bool,
-        sends: Vec<(i64, i64)>,
-        can_produce_counts: Vec<i64>,
-    }
+    let button = |live_shift| FakeButton { shift: Some(live_shift), ..Default::default() };
 
-    impl MockUnitTrainHost {
-        fn new(live_shift: bool) -> Self {
-            Self { live_shift, sends: Vec::new(), can_produce_counts: Vec::new() }
-        }
-    }
-
-    impl ButtonHost for MockUnitTrainHost {
-        fn op(&mut self, op: u32, a: i64, b: i64, _c: i64) -> i64 {
-            match op {
-                EE_SCREENS_SB_OP_IS_COMMAND => 0,
-                EE_SCREENS_SB_OP_NODE_KIND => 1,
-                EE_SCREENS_SB_OP_NODE_CLASS => 7,
-                EE_SCREENS_SB_OP_CLASS_PRESENT => 1,
-                EE_SCREENS_SB_OP_CLASS_LAND_BUILDING => 0,
-                EE_SCREENS_SB_OP_MOUSE_INSIDE | EE_SCREENS_SB_OP_RELEASE_MOUSE => panic!("iced owns the pointer"),
-                EE_SCREENS_SB_OP_SHIFT => self.live_shift as i64,
-                EE_SCREENS_SB_OP_CAN_PRODUCE => {
-                    self.can_produce_counts.push(a);
-                    1
-                }
-                EE_SCREENS_SB_OP_SEND => {
-                    self.sends.push((a, b));
-                    0
-                }
-                _ => 0,
-            }
-        }
-    }
-
-    fn dispatch_to_status_button(click: ButtonClick, host: &mut MockUnitTrainHost) {
+    fn dispatch_to_status_button(click: ButtonClick, host: &mut FakeButton, sim_world: &mut ee_sim::World) {
         let Some(Action::Command { right_button, shift, .. }) = action_for_control_click(110, click) else {
             panic!("expected a research command");
         };
-        status_button::dispatch_hud_click(host, right_button, shift);
+        status_button::dispatch_hud_click(host, right_button, shift, sim_world);
     }
 
     // Shift+left-click queues 5 units even when live key state reports Shift is not held.
-    let mut host = MockUnitTrainHost::new(false);
-    dispatch_to_status_button(ButtonClick { right_button: false, shift: true, ..Default::default() }, &mut host);
-    assert_eq!(host.can_produce_counts, vec![5]);
-    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 1)]);
+    let mut host = button(false);
+    dispatch_to_status_button(
+        ButtonClick { right_button: false, shift: true, ..Default::default() },
+        &mut host,
+        sim_world,
+    );
+    assert_eq!(host.produce_counts, vec![5]);
+    assert_eq!(host.messages, [ButtonMessage::Research { five: true }]);
 
     // Unshifted left-click queues 1 unit even when live key state reports Shift is held.
-    let mut host = MockUnitTrainHost::new(true);
-    dispatch_to_status_button(ButtonClick { right_button: false, shift: false, ..Default::default() }, &mut host);
-    assert_eq!(host.can_produce_counts, vec![1]);
-    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 0)]);
+    let mut host = button(true);
+    dispatch_to_status_button(
+        ButtonClick { right_button: false, shift: false, ..Default::default() },
+        &mut host,
+        sim_world,
+    );
+    assert_eq!(host.produce_counts, vec![1]);
+    assert_eq!(host.messages, [ButtonMessage::Research { five: false }]);
 
     // Shift+right-click cancels 5 queued units even when live key state reports Shift is not held.
-    let mut host = MockUnitTrainHost::new(false);
-    dispatch_to_status_button(ButtonClick { right_button: true, shift: true, ..Default::default() }, &mut host);
-    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_REMOVE, 1)]);
+    let mut host = button(false);
+    dispatch_to_status_button(
+        ButtonClick { right_button: true, shift: true, ..Default::default() },
+        &mut host,
+        sim_world,
+    );
+    assert_eq!(host.messages, [ButtonMessage::CancelResearch { five: true }]);
 
     // Direct toolkit calls still use live key state.
-    let mut host = MockUnitTrainHost::new(true);
-    status_button::button_up(&mut host);
-    assert_eq!(host.can_produce_counts, vec![5]);
-    assert_eq!(host.sends, vec![(EE_SCREENS_SB_SEND_RESEARCH, 1)]);
+    let mut host = button(true);
+    status_button::button_up_with_modifiers(&mut host, Default::default(), sim_world);
+    assert_eq!(host.produce_counts, vec![5]);
+    assert_eq!(host.messages, [ButtonMessage::Research { five: true }]);
 }
 
 #[test]
 fn covering_dialog_clips_hud_text() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let mut snap = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+    let mut snap = Snapshot::read(&mut FakeHudHost::with_unit_selected(), sim_world);
     assert!(snap.text_clip_rects.is_empty());
 
     // Simulate the Diplomacy dialog (`[45, 50, 980, 650]` over `1023 x 767`) covering the HUD status box text.
@@ -1001,10 +1204,11 @@ fn controls_take_their_fonts_from_their_dbuicontrols_records() {
 /// (`hud-training-queue`: the count on the trained unit's button).
 #[test]
 fn pixels_one_unit_several_units_building_and_training_queue() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let assets = Assets::synthetic();
 
-    let one = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+    let one = Snapshot::read(&mut FakeHudHost::with_unit_selected(), sim_world);
     assert!(one.unit_icon_bar.slots.is_empty());
     let one_hash = golden::check(&mut sim_of(&HudScreen::new(assets.clone(), one), DESIGN), "hud_one_unit");
 
@@ -1019,7 +1223,7 @@ fn pixels_one_unit_several_units_building_and_training_queue() {
     group_assets.db.controls.push(bar_def);
     let mut several_host = FakeHudHost::with_unit_selected();
     several_host.visible_ctls.insert(CTL_UNIT_ICON_BAR);
-    let mut several = Snapshot::read_with_db(&mut several_host, &group_assets.db);
+    let mut several = Snapshot::read_with_db(&mut several_host, &group_assets.db, sim_world);
     several.unit_icon_bar = UnitIconBarSnapshot {
         icon_w: 36.0,
         icon_h: 36.0,
@@ -1036,13 +1240,13 @@ fn pixels_one_unit_several_units_building_and_training_queue() {
     let several_hash = golden::check(&mut sim_of(&several_screen, DESIGN), "hud_several_units");
 
     let mut building_host = FakeHudHost::with_building_selected();
-    let building = Snapshot::read(&mut building_host);
+    let building = Snapshot::read(&mut building_host, sim_world);
     assert_eq!(building.controls.iter().find(|c| c.index == CTL_UNIT_NAME).map(|c| c.text.as_str()), Some("Capitol"));
     assert!(building.controls.iter().all(|c| c.queue_count == 0));
     let building_hash = golden::check(&mut sim_of(&HudScreen::new(assets.clone(), building), DESIGN), "hud_building");
 
     building_host.queue_counts.insert(CTL_ACTION_FIRST, 1);
-    let queue = Snapshot::read(&mut building_host);
+    let queue = Snapshot::read(&mut building_host, sim_world);
     assert_eq!(queue.controls.iter().find(|c| c.index == CTL_ACTION_FIRST).map(|c| c.queue_count), Some(1));
     let queue_hash = golden::check(&mut sim_of(&HudScreen::new(assets, queue), DESIGN), "hud_training_queue");
 
@@ -1056,6 +1260,7 @@ fn pixels_one_unit_several_units_building_and_training_queue() {
 
 #[test]
 fn a_portrait_swaps_the_icon_and_both_bars_together_and_hides_them_on_deselection() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_building_selected();
     let icon =
         |snapshot: &Snapshot| snapshot.controls.iter().find(|c| c.index == CTL_PORTRAIT).and_then(|c| c.button_icon_id);
@@ -1063,26 +1268,27 @@ fn a_portrait_swaps_the_icon_and_both_bars_together_and_hides_them_on_deselectio
         icon_id: Some(42),
         progress: PortraitProgress { training: Some(0.75), improvement: Some(0.25) },
     };
-    let building = Snapshot::read(&mut host);
+    let building = Snapshot::read(&mut host, sim_world);
     assert_eq!(icon(&building), Some(42));
     assert_eq!(building.portrait_progress, host.portrait.progress);
 
     host.visible_ctls.remove(&CTL_PORTRAIT);
-    let hidden = Snapshot::read(&mut host);
+    let hidden = Snapshot::read(&mut host, sim_world);
     assert_eq!(icon(&hidden), None);
     assert_eq!(hidden.portrait_progress, PortraitProgress::default());
 
     host.visible_ctls.insert(CTL_PORTRAIT);
     host.portrait = PortraitFace { icon_id: Some(7), ..Default::default() };
-    let next = Snapshot::read(&mut host);
+    let next = Snapshot::read(&mut host, sim_world);
     assert_eq!(icon(&next), Some(7));
     assert_eq!(next.portrait_progress, PortraitProgress::default());
 }
 
 #[test]
 fn portrait_halves_dispatch_and_update_help_independently() {
+    let sim_world = &mut ee_sim::World::new();
     assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, CTL_PORTRAIT));
-    let mut snapshot = Snapshot::read(&mut FakeHudHost::with_building_selected());
+    let mut snapshot = Snapshot::read(&mut FakeHudHost::with_building_selected(), sim_world);
     snapshot.portrait_progress = PortraitProgress { training: Some(0.7), improvement: Some(0.3) };
     snapshot.portrait_help = ["Cancel training".into(), "Cancel improvement".into()];
     let mut screen = HudScreen::new(Assets::synthetic(), snapshot);
@@ -1140,9 +1346,11 @@ fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
     // The opaque resource bar covers the first pass of the bottom frame corners.
     let bar = assets.db.backgrounds.iter().find(|b| b.id == BG_RESOURCE_BAR).unwrap();
     let BgFillSpec::Tiled { cut, .. } = &bar.fill else { panic!("expected a tiled resource bar") };
-    assets.sprites.insert(cut.clone(), Rgba { width: 8, height: 8, pixels: [0, 0, 0, 255].repeat(64) }.handle());
+    assets
+        .sprites
+        .insert(cut.clone(), Rgba { width: 8, height: 8, pixels: [0, 0, 0, 255].repeat(64), scale: 1 }.handle());
     snapshot.backgrounds.push(LiveBackground { id: BG_RESOURCE_BAR, rect_frac: [0.25, 0.55, 0.5, 0.65] });
-    let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64) }.handle();
+    let white = Rgba { width: 8, height: 8, pixels: [255, 255, 255, 128].repeat(64), scale: 1 }.handle();
     for (i, id) in frames.into_iter().chain([BG_EPOCH_LEFT_BOOKEND]).enumerate() {
         let bg = assets.db.backgrounds.iter().find(|b| b.id == id).unwrap();
         let BgFillSpec::Bitmap(cut) = &bg.fill else { panic!("expected a frame sprite") };
@@ -1166,6 +1374,7 @@ fn only_panel_frame_sprites_composite_their_edge_shadows_twice() {
 
 #[test]
 fn scenario_lines_scroll_inside_the_retail_panel_and_clip_under_a_dialog() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut assets = Assets::synthetic();
     let mut db = Form11Db::parse_bytes(
@@ -1179,7 +1388,7 @@ fn scenario_lines_scroll_inside_the_retail_panel_and_clip_under_a_dialog() {
     assets.db = db;
     let mut host = FakeHudHost::idle();
     host.visible_ctls.insert(CTL_DIALOG_MESSAGE);
-    let mut snap = Snapshot::read_with_db(&mut host, &assets.db);
+    let mut snap = Snapshot::read_with_db(&mut host, &assets.db, sim_world);
     assert_eq!(snap.controls.len(), 1);
     snap.dialog = DialogFrame {
         lines: vec!["First line".into(), "A different second line".into()].into(),
@@ -1198,8 +1407,9 @@ fn scenario_lines_scroll_inside_the_retail_panel_and_clip_under_a_dialog() {
 
 #[test]
 fn portrait_training_progress_overlay_renders_only_when_active() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
-    let idle_snap = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+    let idle_snap = Snapshot::read(&mut FakeHudHost::with_unit_selected(), sim_world);
     assert_eq!(idle_snap.portrait_progress, PortraitProgress::default());
 
     let mut active_snap = idle_snap.clone();
@@ -1230,32 +1440,15 @@ fn portrait_training_progress_overlay_renders_only_when_active() {
 
 #[test]
 fn right_click_on_a_market_command_preserves_shift_without_toolkit_redispatch() {
-    use crate::screens::status_button::*;
+    let sim_world = &mut ee_sim::World::new();
+    use crate::hud::status_button::{dispatch_hud_click, tests::FakeButton, ButtonMessage, Trade};
 
-    #[derive(Default)]
-    struct Market(Vec<(i64, i64, i64)>);
-    impl ButtonHost for Market {
-        fn op(&mut self, op: u32, a: i64, b: i64, c: i64) -> i64 {
-            match op {
-                EE_SCREENS_SB_OP_IS_COMMAND | EE_SCREENS_SB_OP_CAN_AFFORD_TRADE => 1,
-                EE_SCREENS_SB_OP_BUTTON => 0x5dc,
-                EE_SCREENS_SB_OP_DECODE_TRADE => 3,
-                EE_SCREENS_SB_OP_BUTTON_UP | EE_SCREENS_SB_OP_SHIFT | EE_SCREENS_SB_OP_RELEASE_MOUSE => {
-                    panic!("iced owns the pointer and modifiers")
-                }
-                EE_SCREENS_SB_OP_SEND => {
-                    self.0.push((a, b, c));
-                    0
-                }
-                _ => 0,
-            }
-        }
-    }
-
-    let mut market = Market::default();
-    dispatch_hud_click(&mut market, true, true);
-    dispatch_hud_click(&mut market, true, false);
-    assert_eq!(market.0, vec![(EE_SCREENS_SB_SEND_EXCHANGE, 3, 1), (EE_SCREENS_SB_SEND_EXCHANGE, 3, 0)]);
+    let mut market = FakeButton { command: Some(0x5dc), ..Default::default() };
+    dispatch_hud_click(&mut market, true, true, sim_world);
+    dispatch_hud_click(&mut market, true, false, sim_world);
+    let trade = Trade { resource: 1, sell: true };
+    let exchange = |shift| ButtonMessage::Exchange { trade, shift };
+    assert_eq!(market.messages, [exchange(true), exchange(false)]);
 }
 
 #[test]
@@ -1271,7 +1464,7 @@ fn saved_groups_and_idle_citizens_use_dedicated_hud_actions() {
         action_for_control(CTL_IDLE_CITIZEN),
         Some(Action::SelectIdle { unit: IdleUnit::Citizen, shift: false })
     );
-    assert_eq!(IdleUnit::Citizen.event(), crate::screens::factories::control_event_for(138, true, false));
+    assert_eq!(IdleUnit::Citizen.event(), crate::ui_runtime::factories::control_event_for(138, true, false));
     assert_eq!(action_for_control_click(CTL_IDLE_CITIZEN, click), None);
 }
 
@@ -1306,7 +1499,7 @@ fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
         if get("mEventType") != "1008" {
             continue;
         }
-        let expected = crate::screens::factories::control_event_for(get("mEventID").parse().unwrap(), true, false);
+        let expected = crate::ui_runtime::factories::control_event_for(get("mEventID").parse().unwrap(), true, false);
         let action = action_for_control_click(index, ButtonClick { shift: true, ..Default::default() });
         let event = match action.expect("bound button") {
             Action::MainGameEvent(e) | Action::OptionsEvent(e) => e,
@@ -1321,8 +1514,9 @@ fn every_visible_form_11_button_up_binding_dispatches_its_database_event() {
 
 #[test]
 fn only_enabled_bars_offer_an_upgrade_action() {
+    let sim_world = &mut ee_sim::World::new();
     for enabled in [false, true] {
-        let mut snapshot = Snapshot::read(&mut FakeHudHost::with_unit_selected());
+        let mut snapshot = Snapshot::read(&mut FakeHudHost::with_unit_selected(), sim_world);
         let hp = snapshot.controls.iter_mut().find(|ctl| ctl.index == CTL_HP_BAR).unwrap();
         hp.status_detail = Some(StatusBarDetail { enabled, ..Default::default() });
         let screen = HudScreen::new(Assets::synthetic(), snapshot);
@@ -1353,9 +1547,10 @@ fn upgrade_slots_accept_both_buttons_and_unbound_clicks_are_inert() {
 
 #[test]
 fn unaffordable_production_allows_shift_right_cancel_only_when_queued() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
     for count in [0, 3] {
-        let mut snapshot = Snapshot::read(&mut host);
+        let mut snapshot = Snapshot::read(&mut host, sim_world);
         let button = snapshot.controls.iter_mut().find(|c| c.index == CTL_ACTION_FIRST).unwrap();
         button.disabled = true;
         button.queue_count = count;
@@ -1382,6 +1577,7 @@ fn unaffordable_production_allows_shift_right_cancel_only_when_queued() {
 
 #[test]
 fn fitted_hud_labels_match_the_game_at_1024_by_640() {
+    let sim_world = &mut ee_sim::World::new();
     theme::load_test_fonts();
     let mut db = Form11Db::parse_bytes(
         include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/db/dbuiback.csv")),
@@ -1396,7 +1592,7 @@ fn fitted_hud_labels_match_the_game_at_1024_by_640() {
     assert_eq!(fitted_label(&fonts, clock, "0", (1023.0, 639.0), 1200.0), Some([830.0, 1.0, 843.0, 15.0]));
     let mut host = FakeHudHost::idle();
     host.visible_ctls.extend([14, 15]);
-    let snapshot = Snapshot::read_with_db(&mut host, &db);
+    let snapshot = Snapshot::read_with_db(&mut host, &db, sim_world);
     let color = |i| snapshot.controls.iter().find(|c| c.index == i).unwrap().player_color;
     assert_eq!(color(14), Some([0.2, 0.3, 0.4]));
     assert_eq!(color(15), None);
@@ -1408,8 +1604,9 @@ fn fitted_hud_labels_match_the_game_at_1024_by_640() {
 
 #[test]
 fn cancel_mode_binds_both_button_releases_in_iced() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakeHudHost::with_unit_selected();
-    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
     let probes = collect_probes(&screen, DESIGN);
     let pos = probes.iter().find(|p| p.key == "hud_cancel_mode").unwrap().bounds.center();
     for button in [mouse::Button::Left, mouse::Button::Right] {
@@ -1423,6 +1620,43 @@ fn cancel_mode_binds_both_button_releases_in_iced() {
         let actions: Vec<_> = sim.into_messages().filter_map(|m| screen.update(m)).collect();
         assert_eq!(actions, [Action::MainGameEvent(EE_SCREENS_MG_CANCEL_UI_MODE)]);
     }
+}
+
+#[test]
+fn small_alerts_use_the_whole_source_area_without_a_transparent_fringe() {
+    // Three texels to two: the shared middle texel contributes half to each result.
+    let source = [255, 0, 0, 255, 0, 255, 0, 0, 0, 0, 255, 255];
+    let image::Handle::Rgba { pixels, .. } = filter_alert([3, 1], &source, [2, 1]) else { unreachable!() };
+    assert_eq!(pixels.as_ref(), &[255, 0, 0, 170, 0, 0, 255, 170]);
+    let mut source = [[0, 0, 0, 255]; 16];
+    source[0] = [240, 128, 64, 255];
+    let image::Handle::Rgba { pixels, .. } = filter_alert([4, 4], source.as_flattened(), [1, 1]) else {
+        unreachable!()
+    };
+    assert_eq!(pixels.as_ref(), &[15, 8, 4, 255]);
+}
+
+#[test]
+fn minimap_alerts_cache_their_snapped_size_and_keep_native_faces_at_full_resolution() {
+    let mut assets = Assets::synthetic();
+    let rect = Rectangle { x: 1., y: 2., width: 42., height: 48. };
+    let index = CTL_LARGE_CIV_BUILDER_ALERT;
+    let cut = SpriteCut { texture: "mgbevels".into(), uv: [0, 158, 32, 190] };
+    let pack = image::Handle::from_rgba(128, 128, vec![255; 128 * 128 * 4]);
+    assets.sprites.insert(cut.clone(), pack.clone());
+    let face = |index, scale| assets.button_sprite(index, &cut, rect, scale).unwrap();
+    let small = face(index, 1.);
+    assert!(matches!(small, image::Handle::Rgba { width: 42, height: 48, .. }));
+    assert_eq!(small.id(), face(index, 1.).id());
+    let large = face(index, 2.);
+    assert!(matches!(large, image::Handle::Rgba { width: 84, height: 96, .. }));
+    assert_ne!(small.id(), large.id());
+    assert_eq!(assets.button_cache.lock().unwrap().alerts.len(), 1);
+    assert_eq!(pack.id(), face(index, 4.).id());
+    assert_eq!(pack.id(), face(CTL_CIV_BUILDER, 1.).id());
+    let original = image::Handle::from_rgba(32, 32, vec![255; 32 * 32 * 4]);
+    assets.sprites.insert(cut.clone(), original.clone());
+    assert_eq!(assets.button_sprite(index, &cut, rect, 0.5).unwrap().id(), original.id());
 }
 
 #[test]
@@ -1447,11 +1681,12 @@ fn lag_indicators_take_each_players_colour_and_reuse_their_texture() {
 
 #[test]
 fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_removal() {
+    let sim_world = &mut ee_sim::World::new();
     for slot in [0, 1, 2, 206, 207, 208, 209, 210, 225, 227, 244, 253] {
         assert!(!crate::iced_ui::creates_toolkit_control(FORM_MAIN_GAME, slot));
     }
     let mut host = FakeHudHost::idle();
-    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host));
+    let mut screen = HudScreen::new(Assets::synthetic(), Snapshot::read(&mut host, sim_world));
     let point = collect_probes(&screen, DESIGN).into_iter().find(|p| p.key == "hud_diplomacy").unwrap().bounds.center();
     let help = |s: &HudScreen| s.controls().find(|ctl| ctl.index == CTL_HELP_INFO).map(|ctl| ctl.text.clone());
     screen.set_pointer(point, true, DESIGN, 1);
@@ -1460,11 +1695,11 @@ fn model_buttons_show_fitted_help_only_after_rest_and_drop_it_on_cover_or_remova
     assert_eq!(help(&screen).as_deref(), Some("Diplomacy"));
     // Hover changes restart the delay. Snapshot changes refresh text in place.
     host.improvement_help.insert(CTL_DIPLOMACY, "changed price".into());
-    screen.set_snapshot(Snapshot::read(&mut host));
+    screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     screen.set_pointer(point, true, DESIGN, 2);
     assert_eq!(help(&screen).as_deref(), Some("changed price"));
     host.improvement_help.remove(&CTL_DIPLOMACY);
-    screen.set_snapshot(Snapshot::read(&mut host));
+    screen.set_snapshot(Snapshot::read(&mut host, sim_world));
     screen.set_pointer(point, false, DESIGN, 3);
     assert!(screen.button_help.is_none());
     screen.set_pointer(point, true, DESIGN, 4);

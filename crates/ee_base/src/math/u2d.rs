@@ -1,10 +1,9 @@
-//! The `U2DPoint`/`U2DRectangle` template members that ran as algorithms (`include/lle/U2DPoint.h`,
-//! `U2DRectangle.h`, the exe's header view): the tiles a line crosses (`U2DPoint<long>::GetLineTiles`) and a
-//! rectangle's closest point (`U2DRectangle<float>::GetClosestPoint`, with `GetClosestCorner`,
-//! `GetClosestPointOnSegment` and `ProjectOnSegment`), in the C++'s float operations and order. The C++ templates
-//! forward their one instantiation each here.
+//! The original's `U2DPoint`/`U2DRectangle` template members that ran as algorithms: the tiles a line crosses
+//! (`U2DPoint<long>::GetLineTiles`) and a rectangle's closest point (`U2DRectangle<float>::GetClosestPoint`, with
+//! `GetClosestCorner`, `GetClosestPointOnSegment` and `ProjectOnSegment`), in the original's float operations and
+//! order.
 
-use crate::fs::cppfile::CppFile;
+use crate::fs::{Error, FileIo, Result};
 
 use crate::math::types::{Ge3DLine, Ge3DPoint, GeVector};
 
@@ -132,9 +131,6 @@ pub fn rect_closest_point(r: R, point: P) -> P {
     }
 }
 
-/// The C++ `kErrorNotOpen`.
-const ERROR_NOT_OPEN: i32 = 4;
-
 /// The rectangle's members in their order (bottom, left, right, top), as `U2DRectangle<long>` or `<float>` holds
 /// them.
 enum RectFields<'a> {
@@ -143,31 +139,29 @@ enum RectFields<'a> {
 }
 
 /// `U2DRectangle<T>::Load` / `Save`: left, top, right, bottom through the file's typed calls (`Read(long&)`'s
-/// 32-bit copy, or `Read(float&)`), the first error ending it; `kErrorNotOpen` when the file is not open.
-fn rect_io(file: &mut CppFile, open: bool, mut fields: RectFields<'_>, write: bool) -> i32 {
+/// 32-bit copy, or `Read(float&)`), the first error ending it (the fields after it untouched); `NotOpen` when the
+/// file is not open.
+fn rect_io(file: &mut (impl FileIo + ?Sized), open: bool, mut fields: RectFields<'_>, write: bool) -> Result<()> {
     if !open {
-        return ERROR_NOT_OPEN;
+        return Err(Error::NotOpen);
     }
     for i in [1, 3, 2, 0] {
-        let status = match (&mut fields, write) {
-            (RectFields::Long(r), false) => file.read_i32(&mut r[i]),
-            (RectFields::Long(r), true) => file.write_i32(r[i]),
-            (RectFields::Float(r), false) => file.read_f32(&mut r[i]),
-            (RectFields::Float(r), true) => file.write_f32(r[i]),
-        };
-        if status != 0 {
-            return status;
+        match (&mut fields, write) {
+            (RectFields::Long(r), false) => r[i] = file.read_i32()?,
+            (RectFields::Long(r), true) => file.write_i32(r[i])?,
+            (RectFields::Float(r), false) => r[i] = file.read_f32()?,
+            (RectFields::Float(r), true) => file.write_f32(r[i])?,
         }
     }
-    0
+    Ok(())
 }
 
 /// Rectangle storage is bottom, left, right, top. The stream uses left, top, right, bottom.
-pub fn rect_io_long(file: &mut CppFile, open: bool, rect: &mut [i32; 4], write: bool) -> i32 {
+pub fn rect_io_long(file: &mut (impl FileIo + ?Sized), open: bool, rect: &mut [i32; 4], write: bool) -> Result<()> {
     rect_io(file, open, RectFields::Long(rect), write)
 }
 
-pub fn rect_io_float(file: &mut CppFile, open: bool, rect: &mut [f32; 4], write: bool) -> i32 {
+pub fn rect_io_float(file: &mut (impl FileIo + ?Sized), open: bool, rect: &mut [f32; 4], write: bool) -> Result<()> {
     rect_io(file, open, RectFields::Float(rect), write)
 }
 
@@ -176,31 +170,28 @@ enum PointFields<'a> {
     Float(&'a mut [f32; 2]),
 }
 
-fn point_io(file: &mut CppFile, mut fields: PointFields<'_>, write: bool) -> i32 {
+fn point_io(file: &mut (impl FileIo + ?Sized), mut fields: PointFields<'_>, write: bool) -> Result<()> {
     if !file.is_open() {
-        return ERROR_NOT_OPEN;
+        return Err(Error::NotOpen);
     }
     for i in 0..2 {
-        let status = match (&mut fields, write) {
-            (PointFields::Long(p), false) => file.read_i32(&mut p[i]),
-            (PointFields::Long(p), true) => file.write_i32(p[i]),
-            (PointFields::Float(p), false) => file.read_f32(&mut p[i]),
-            (PointFields::Float(p), true) => file.write_f32(p[i]),
-        };
-        if status != 0 {
-            return status;
+        match (&mut fields, write) {
+            (PointFields::Long(p), false) => p[i] = file.read_i32()?,
+            (PointFields::Long(p), true) => file.write_i32(p[i])?,
+            (PointFields::Float(p), false) => p[i] = file.read_f32()?,
+            (PointFields::Float(p), true) => file.write_f32(p[i])?,
         }
     }
-    0
+    Ok(())
 }
 
-/// Safe `U2DPoint<long>::Load` (`write` false) and `Save` over a `CppFile`.
-pub fn point_io_long(file: &mut CppFile, point: &mut [i32; 2], write: bool) -> i32 {
+/// Safe `U2DPoint<long>::Load` (`write` false) and `Save` over a file.
+pub fn point_io_long(file: &mut (impl FileIo + ?Sized), point: &mut [i32; 2], write: bool) -> Result<()> {
     point_io(file, PointFields::Long(point), write)
 }
 
-/// Safe `U2DPoint<float>::Load` (`write` false) and `Save` over a `CppFile`.
-pub fn point_io_float(file: &mut CppFile, point: &mut [f32; 2], write: bool) -> i32 {
+/// Safe `U2DPoint<float>::Load` (`write` false) and `Save` over a file.
+pub fn point_io_float(file: &mut (impl FileIo + ?Sized), point: &mut [f32; 2], write: bool) -> Result<()> {
     point_io(file, PointFields::Float(point), write)
 }
 
@@ -210,21 +201,21 @@ mod tests {
 
     #[test]
     fn a_point_goes_x_then_y_and_asks_whether_the_file_is_open() {
-        use crate::fs::cppfile::tests::with_file;
+        use crate::fs::game_file::tests::with_file;
         let mut longs: [i32; 2] = [-3, 7];
-        let ((), m) = with_file(&[], |mut f| {
-            assert_eq!(point_io(&mut f, PointFields::Long(&mut longs), true), 0);
+        let ((), m) = with_file(&[], |f| {
+            assert_eq!(point_io(f, PointFields::Long(&mut longs), true), Ok(()));
         });
         assert_eq!(m.log, ["is_open", "write_i32 -3", "write_i32 7"]);
         let mut back: [i32; 2] = [0, 0];
-        let ((), _) = with_file(&m.data, |mut f| {
-            assert_eq!(point_io(&mut f, PointFields::Long(&mut back), false), 0);
+        let ((), _) = with_file(&m.data, |f| {
+            assert_eq!(point_io(f, PointFields::Long(&mut back), false), Ok(()));
         });
         assert_eq!(back, longs);
         // a short file: x read, y's error returned and y untouched
         let mut floats = [0.0f32, 9.0];
-        let ((), m) = with_file(&1.5f32.to_bits().to_le_bytes(), |mut f| {
-            assert_eq!(point_io(&mut f, PointFields::Float(&mut floats), false), 0x12);
+        let ((), m) = with_file(&1.5f32.to_bits().to_le_bytes(), |f| {
+            assert_eq!(point_io(f, PointFields::Float(&mut floats), false), Err(Error::EndOfFile));
         });
         assert_eq!(floats, [1.5, 9.0]);
         assert_eq!(m.log, ["is_open", "read_f32", "read_f32"]);
@@ -270,23 +261,23 @@ mod tests {
 
     #[test]
     fn a_rectangle_loads_and_saves_left_top_right_bottom() {
-        use crate::fs::cppfile::tests::with_file;
+        use crate::fs::game_file::tests::with_file;
         // bottom, left, right, top in memory; left, top, right, bottom in the file
         let mut longs: [i32; 4] = [4, 1, 3, -2];
-        let ((), m) = with_file(&[], |mut f| {
-            assert_eq!(rect_io_long(&mut f, true, &mut longs, true), 0);
+        let ((), m) = with_file(&[], |f| {
+            assert_eq!(rect_io_long(f, true, &mut longs, true), Ok(()));
         });
         assert_eq!(m.log, ["write_i32 1", "write_i32 -2", "write_i32 3", "write_i32 4"]);
         let mut back: [i32; 4] = [0; 4];
-        let ((), m) = with_file(&m.data, |mut f| {
-            assert_eq!(rect_io_long(&mut f, true, &mut back, false), 0);
+        let ((), m) = with_file(&m.data, |f| {
+            assert_eq!(rect_io_long(f, true, &mut back, false), Ok(()));
         });
         assert_eq!((back, m.log.len()), (longs, 4));
         // a short file: the first error, the fields after it untouched; not open: 4 and nothing read
         let mut floats: [f32; 4] = [9.0; 4];
-        let ((), m) = with_file(&1.5f32.to_bits().to_le_bytes(), |mut f| {
-            assert_eq!(rect_io_float(&mut f, true, &mut floats, false), 0x12);
-            assert_eq!(rect_io_float(&mut f, false, &mut floats, false), 4);
+        let ((), m) = with_file(&1.5f32.to_bits().to_le_bytes(), |f| {
+            assert_eq!(rect_io_float(f, true, &mut floats, false), Err(Error::EndOfFile));
+            assert_eq!(rect_io_float(f, false, &mut floats, false), Err(Error::NotOpen));
         });
         assert_eq!(floats, [9.0, 1.5, 9.0, 9.0]);
         assert_eq!(m.log, ["read_f32", "read_f32"]);

@@ -1,7 +1,6 @@
 //! `EEInfluenceTable` (RTTI EEInfluenceTable > RTSRegionTable<std::pair<unsigned long, long> >, 0xa5589..0xa5c31)
 //! whole in Rust: per map region (9 x 9 tiles) and player, the summed influence (`EEUnitClass::mInfluence`, +0x244)
-//! of the units there, and the total. The C++ class is a shim over this object (ee/EEInfluenceTable.h) that keeps
-//! `mRegionSize` for the readers that divide tile coordinates by it.
+//! of the units there, and the total. The live world owns the table and its region size.
 //!
 //! The original held a `std::vector<std::pair<player, value>>` per region with `players + 1` entries (`Init` pushed
 //! `(i, 0)` for each player, then the total); the pairs' first members were the indices, so the values are one flat
@@ -19,7 +18,8 @@ use ee_base::random::float_to_long;
 
 use crate::world::{PlayerView, WorldView};
 
-/// The table (the C++ shim's `mTable`).
+/// Region totals in tile order.
+#[derive(Debug, PartialEq, Eq)]
 pub struct EeCpInfluence {
     regions_x: u32,
     regions_y: u32,
@@ -184,7 +184,12 @@ pub fn enemy_indices(
 }
 
 /// [`enemy_indices`] over the world's views: `player`'s slot of `world`.
-pub fn world_enemies(world: &WorldView<'_>, player: u32, players: u32, with_first: bool) -> Option<Vec<usize>> {
+pub fn world_enemies(
+    world: &crate::world::ArenaView<'_>,
+    player: u32,
+    players: u32,
+    with_first: bool,
+) -> Option<Vec<usize>> {
     let me: Option<PlayerView<'_>> = world.player(player as usize);
     enemy_indices(
         players,
@@ -205,7 +210,7 @@ pub(crate) enum InfluenceChange {
     Remove,
 }
 
-pub(crate) struct UnitInfluence {
+struct UnitInfluence {
     player: u32,
     value: i32,
     tile: (i32, i32),
@@ -226,23 +231,115 @@ impl InfluenceChange {
         Some(UnitInfluence { player, value, tile, add: matches!(self, Self::Place | Self::Enter(..)) })
     }
 
-    /// Resolve the table, owner, class and position in the same generation.
-    #[cfg(not(test))]
-    pub(crate) fn prepare(self, handle: u64) -> Option<(usize, UnitInfluence)> {
-        #[cfg(not(feature = "test-world"))]
-        if !crate::world::game_hooks::is_installed() {
+    /// Snapshot the class and player before borrowing the destination table.
+    /// Only completed region scans publish movement, after any nested releases.
+    pub(crate) fn apply_in(self, world: &mut crate::World, handle: u64) -> bool {
+        let Some(Some(movement)) = crate::cp::read_unit_in(world, handle, |world, unit| self.read(world, unit)) else {
+            return false;
+        };
+        let table = if WorldView::from_world(world).is_some() {
+            world.live_influence.as_mut()
+        } else {
+            world.map_mut().and_then(|m| m.standalone_influence.as_deref_mut())
+        };
+        let Some(table) = table.filter(|t| movement.player < t.players()) else { return false };
+        movement.apply(table);
+        true
+    }
+}
+
+impl crate::World {
+    /// Start an empty table at game setup or after the editor changes maps.
+    pub fn create_influence_table(&mut self) {
+        self.live_influence = WorldView::from_world(self).and_then(|view| {
+            let map = self.map_by_handle(view.map_handle()?)?;
+            Some(EeCpInfluence::new(map.size() as u32, EeCpInfluence::INSTALLED_SIZE, view.num_players() as u32))
+        });
+    }
+
+    pub fn clear_influence_table(&mut self) {
+        self.live_influence = None;
+    }
+}
+
+impl EeCpInfluence {
+    const INSTALLED_SIZE: i32 = 9;
+
+    /// Area geometry can be rebuilt before the first influence query.
+    /// Use the same region width without eagerly indexing the unit roster.
+    pub(crate) fn region_size_in(world: &crate::World) -> i32 {
+        if WorldView::from_world(world).is_some() {
+            return world.live_influence.as_ref().map_or(0, Self::region_size);
+        }
+        if !world.standalone_match() {
+            return 0;
+        }
+        world
+            .map()
+            .filter(|map| map.unit_regions_ref().is_some())
+            .map_or(0, |map| map.standalone_influence.as_deref().map_or(Self::INSTALLED_SIZE, Self::region_size))
+    }
+
+    /// Rebuild at the first standalone query. Both new and restored maps start
+    /// empty. Walk the arena in slot order and exclude units still off the map.
+    pub(crate) fn ensure_installed(world: &mut crate::World) -> Option<()> {
+        if world.map()?.standalone_influence.is_none() {
+            let table = Self::from_placement(world)?;
+            world.map_mut()?.standalone_influence = Some(Box::new(table));
+        }
+        Some(())
+    }
+
+    /// A checkpoint may omit the cache only between complete movements.
+    /// A pending leave/enter pair can temporarily disagree with placement.
+    pub(crate) fn matches_placement(&self, world: &crate::World) -> bool {
+        Self::from_placement(world).as_ref() == Some(self)
+    }
+
+    fn from_placement(world: &crate::World) -> Option<Self> {
+        use crate::ids::PlayerId;
+        let map = world.map()?;
+        map.unit_regions_ref()?;
+        let side = u32::try_from(map.size()).ok()?;
+        if side == 0 || (side as usize).checked_mul(side as usize)? > map.grid_len() {
             return None;
         }
-        crate::cp::read_unit(handle, |world, unit| {
-            let movement = self.read(world, unit)?;
-            let (table, _) = crate::world::WorldView::from_world(world)?.influence_table()?;
-            Some((std::ptr::from_ref(table) as usize, movement))
-        })?
+        // WCreateInfluenceTable uses nine tiles per region. Include empty
+        // player slots so sparse rosters keep their original indices.
+        let mut table = Self::new(side, Self::INSTALLED_SIZE, PlayerId::MAX_SLOTS as u32);
+        for (id, record) in world.units().iter() {
+            if record.rts.mTileNode.is_none() || record.rts.mTile.and_then(|pos| map.tile_at_pos(pos)).is_none() {
+                continue;
+            }
+            let Some(unit) = crate::world::UnitView::from_world_id(world, id).filter(|u| u.is_unit()) else {
+                continue;
+            };
+            if let Some(change) = InfluenceChange::Place.read(world, unit).filter(|v| v.player < table.players()) {
+                change.apply(&mut table);
+            }
+        }
+        Some(table)
+    }
+
+    pub(crate) fn installed_enemy_sum(&self, world: &crate::World, player: u32, r: EeCpRect) -> i32 {
+        use crate::ids::PlayerId;
+        let Some(me) = PlayerId::from_index(player as usize).and_then(|id| world.player(id)) else { return 0 };
+        enemy_indices(
+            self.players(),
+            true,
+            Some(me.as_handle()),
+            |i| {
+                let p = world.player(PlayerId::from_index(i)?)?;
+                Some((p.as_handle(), p.raw_id()))
+            },
+            |id| me.saved.mEnemies.get(id as usize).is_some_and(|&v| v != 0),
+        )
+        .map_or(0, |enemies| self.sum_enemy_value(&enemies, r))
     }
 }
 
 impl UnitInfluence {
-    pub(crate) fn apply(self, table: &mut EeCpInfluence) {
+    fn apply(self, table: &mut EeCpInfluence) {
         let (x, y) = self.tile;
         if self.add {
             table.add(self.player, self.value, x, y);

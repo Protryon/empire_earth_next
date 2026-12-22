@@ -26,10 +26,10 @@ M.ENGAGE = 12          -- attack, raid: the seen enemies this near the group's c
 M.RAID_SOLDIER = 6     -- a raid fights soldiers only this near
 M.CITIZEN_RANGE = 20   -- an attack goes for the citizens it sees this near (before buildings)
 M.BOAT_RANGE = 7       -- ranged units shoot at boats and ships this near the centre
-M.TOWER_AVOID = 9      -- a raid leaves targets this near a known tower alone
+M.TOWER_AVOID = 9      -- a raid avoids gather spots this near a known tower
 M.SHIP_AVOID = 10      -- units that cannot shoot keep this far from a warship
 M.ARRIVE = 6           -- a group this near its place has arrived
-M.LEG = 14             -- a move goes this far ahead of the group's centre
+M.LEG = 14             -- a land move goes this far ahead of the group's centre
 M.FORM_MS = 20000      -- the longest a group forms
 M.MOVE_MS = 10000      -- a move is given again after this long
 M.SCOUT_STUCK_MS = 45000
@@ -217,6 +217,9 @@ function M.add(mem, g, ids)
                 end
             end
             if best ~= nil then
+                -- Assemble a fleet at the ship nearest its centre. The
+                -- default town rally can be inland, outside ship movement.
+                if g.sea and g.phase == "wait" then g.x, g.y = best.x, best.y end
                 g.way_x, g.way_y = best.x, best.y
                 ai.move(g.units, best.x, best.y, {forced = true})
             end
@@ -226,10 +229,10 @@ function M.add(mem, g, ids)
 end
 
 -- the soldiers go back to the engine (the classic commander)
-function M.disband(mem, g)
+function M.disband(mem, g, keep_orders)
     M.init(mem)
     if #g.units > 0 then
-        ai.stop(g.units)
+        if not keep_orders then ai.stop(g.units) end
         ai.release(g.units)
     end
     mem.groups[g.id] = nil
@@ -385,7 +388,7 @@ end
 
 -- the known enemy towers (armed buildings in the memory) near a tile
 local function tower_near(x, y, r)
-    local t = ai.memory{buildings = true, near = {x, y, r}, limit = 8}
+    local t = ai.memory{buildings = true, near = {x, y, r}}
     for _, m in ipairs(t) do
         local c = ai.class(m.type)
         if c ~= nil and (c.attack or 0) > 0 then
@@ -423,6 +426,7 @@ local function candidates(g, cx, cy, radius)
     if g.task == "push" and g.cover_max ~= nil then
         pdefs = defences_near(cx, cy, M.LEASH_SCAN, M.PUSH_COVER)
     end
+    local raid_defs
     local fx, fy = g.focus_x or -1, g.focus_y or -1
     for _, id in ipairs(ids) do
         local u = ai.unit(id)
@@ -431,10 +435,19 @@ local function candidates(g, cx, cy, radius)
             if kind ~= nil then
                 local dist = isqrt(d2(u.x, u.y, cx, cy))
                 local p = priority(g.task, kind, dist, u.type)
-                if p ~= nil and (g.task ~= "raid" or kind == "soldier" or not tower_near(u.x, u.y, M.TOWER_AVOID)) then
-                    if (kind == "ship" or kind == "boat") and dist > M.BOAT_RANGE then
+                if p ~= nil and g.task == "raid" and kind ~= "soldier" then
+                    -- Use actual weapon reach plus a tile for a moving target.
+                    -- The wider avoidance radius is for planning destinations.
+                    -- Record cover even if a boat just left targeting range.
+                    raid_defs = raid_defs or defences_near(cx, cy, M.LEASH_SCAN, 1)
+                    if defended(raid_defs, u.x, u.y) then
+                        out.protected = out.protected or {}
+                        out.protected[u.id] = true
                         p = nil
                     end
+                end
+                if (kind == "ship" or kind == "boat") and dist > M.BOAT_RANGE then
+                    p = nil
                 end
                 if p ~= nil and kind == "wall" and fx >= 0 and math.abs(u.x - fx) <= 1 and math.abs(u.y - fy) <= 1 then
                     p = (u.x == fx and u.y == fy) and -2 or -1
@@ -489,6 +502,20 @@ end
 -- gives each member a target among the candidates: a unit keeps its aim while it is still a candidate; melee units
 -- never take a ship or boat. Returns the members fighting, and whether a land target exists
 local function fight(g, recs, cands)
+    -- A target running into cover can still have a live attack order.
+    -- Only cancel the raid's own pursuit, using the soldier's current id.
+    local protected = cands.protected
+    if protected then
+        local stop = {}
+        for _, u in ipairs(recs) do
+            local aim = g.aims[u.id]
+            if protected[aim] and not M.committed[u.id] then
+                if u.action == "attack" and u.target == aim then stop[#stop + 1] = u.id end
+                g.aims[u.id] = nil
+            end
+        end
+        if #stop > 0 then ai.stop(stop) end
+    end
     if #cands == 0 then
         return 0, nil
     end
@@ -684,7 +711,9 @@ local function move(g, cx, cy, x, y, forced)
     end
     local dist = isqrt(d2(cx, cy, x, y))
     local lx, ly = x, y
-    if dist > M.LEG then
+    -- The straight leg can fall on land between two water or space
+    -- tiles. Give the engine the real destination so it can route around it.
+    if not g.sea and dist > M.LEG then
         lx = cx + (x - cx) * M.LEG // dist
         ly = cy + (y - cy) * M.LEG // dist
     end
@@ -747,7 +776,7 @@ end
 
 -- the enemy's gather spot last seen with no known tower near, else its town (view.enemies). `from` {x, y}: only the
 -- places a walk from there reaches (a raid landed on an island: g.same_land)
-local function enemy_place(view, mem, player, not_x, not_y, from)
+function M.raid_place(view, mem, player, not_x, not_y, from)
     local function ok(x, y)
         return from == nil or ai.reach(from[1], from[2], x, y)
     end
@@ -766,7 +795,7 @@ local function enemy_place(view, mem, player, not_x, not_y, from)
         end
     end
     for _, e in ipairs(view.enemies or {}) do
-        if e.player == player and e.town_x >= 0 and not near(e.town_x, e.town_y, not_x, not_y, M.ARRIVE)
+        if e.player == player and (e.town_x or -1) >= 0 and not near(e.town_x, e.town_y, not_x, not_y, M.ARRIVE)
                 and ok(e.town_x, e.town_y) then
             return e.town_x, e.town_y
         end
@@ -928,10 +957,12 @@ local function group_step(g, view, mem)
             end
         end
         if others then
-            if land ~= nil then
-                move(g, cx, cy, land.u.x, land.u.y, false)
-            else
+            -- A fleet can fire at a shore target. Sending its members
+            -- to the target's land tile cancels their attacks.
+            if land == nil then
                 avoid_ships(g, recs, cands)
+            elseif not g.sea then
+                move(g, cx, cy, land.u.x, land.u.y, false)
             end
         end
         return
@@ -981,7 +1012,9 @@ local function group_step(g, view, mem)
             end
             return
         end
-        if g.state == "arrived" then
+        -- Resume a fleet patrol after a fight. Leaving it in "fighting"
+        -- resets its waypoint timer on every step and blocks task review.
+        if g.state == "arrived" or (g.sea and g.state == "fighting") then
             set_state(g, "moving")
         end
         move(g, cx, cy, g.x, g.y, false)
@@ -1001,12 +1034,14 @@ local function group_step(g, view, mem)
     if g.x < 0 or near(cx, cy, g.x, g.y, M.ARRIVE) then
         local nx, ny = nil, nil
         if g.task == "raid" then
-            nx, ny = enemy_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
+            nx, ny = M.raid_place(view, mem, g.target, g.x, g.y, g.same_land and {cx, cy} or nil)
         end
         if g.task == "push" then
             nx, ny = push_place(g, cx, cy)
         end
-        if nx == nil and g.task ~= "raid" and not (g.task == "push" and g.cover_max ~= nil) then
+        -- Ships and space fleets get their next patrol from the army.
+        -- Do not turn a completed naval attack into a walk to the enemy town.
+        if nx == nil and not g.sea and g.task ~= "raid" and not (g.task == "push" and g.cover_max ~= nil) then
             -- the target's nearest unit seen within 30 tiles, else its town as last seen
             local f = {enemy = true, near = {cx, cy, 30}}
             if g.target ~= 0 then
@@ -1048,16 +1083,18 @@ end
 -- - mem.step_used_k: no further group once the call has used that share (in thousandths) of its instruction budget
 --   (ai.used; a large game's groups of 40-60 soldiers passed the budget with 8 groups a step). The first group of a
 --   step always steps
-local function over_share(k)
+local function over_share(k, setup)
     if k == nil or ai.used == nil then
         return false
     end
     local used, budget = ai.used()
-    return budget ~= nil and budget > 0 and used * 1000 > budget * k
+    return budget ~= nil and budget > 0 and (used - (setup or 0)) * 1000 > budget * k
 end
 M.over_share = over_share
 
-function M.step(view, mem)
+-- Exclude this call's one-off setup from the soft group cutoff. The Lua
+-- host still charges every instruction against the hard limit.
+function M.step(view, mem, setup)
     M.init(mem)
     M.note_spots(mem)
     local all = M.all(mem)
@@ -1073,7 +1110,7 @@ function M.step(view, mem)
         local first = (mem.step_next or 0) % #all
         local done = 0
         for k = 0, max - 1 do
-            if k > 0 and over_share(mem.step_used_k) then
+            if k > 0 and over_share(mem.step_used_k, setup) then
                 break
             end
             group_step(all[(first + k) % #all + 1], view, mem)
@@ -1085,6 +1122,13 @@ function M.step(view, mem)
         for _, g in ipairs(M.all(mem)) do
             print(string.format("group id=%d task=%s state=%s units=%d str=%d x=%d y=%d tx=%d ty=%d lost=%d", g.id, g.task,
                 g.state, #g.units, g.strength or 0, g.cx or -1, g.cy or -1, g.x, g.y, g.lost or 0))
+            -- Keep each roster below the 400-byte script trace limit even with ten-digit IDs.
+            if g.task == "attack" then
+                for first = 1, #g.units, 28 do
+                    print(string.format("group.roster id=%d home=%d,%d units=%s", g.id, view.town_x, view.town_y,
+                        table.concat(g.units, ",", first, math.min(first + 27, #g.units))))
+                end
+            end
         end
     end
 end

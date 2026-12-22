@@ -61,7 +61,10 @@ pub struct Ref {
     pub field: &'static str,
     pub table: &'static str,
     pub none: &'static [i32],
+    /// The text `never` is the table's count: a place past every row's.
     pub never: bool,
+    /// The record counts the places from 1; 0, the text `none`, is no row.
+    pub from_one: bool,
 }
 
 /// A field that follows from the position (epochs.yaml): a * position + b where left out.
@@ -129,6 +132,12 @@ pub fn find_table(name: &[u8]) -> Option<&'static Table> {
 /// A table that must exist in the specs (the names in code).
 pub fn table(name: &str) -> &'static Table {
     find_table(name.as_bytes()).expect("the table is in specs.json")
+}
+
+impl Default for crate::generated::specs_gen::records::EEUnitClassRecord {
+    fn default() -> Self {
+        <Self as bytemuck::Zeroable>::zeroed()
+    }
 }
 
 #[cfg(test)]

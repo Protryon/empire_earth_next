@@ -15,14 +15,17 @@
 // the C longs' widths differ by platform (a cast to the same type on Windows)
 #![allow(clippy::unnecessary_cast)]
 
+use crate::gfx::effect_reads::{EffectScope, GraphicEffectId};
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation, GeVector};
 use ee_sim::world::view::{PlayerSlots, PlayerUnitScan};
-use ee_sim::world::{UnitView, WorldRead};
+use ee_sim::world::UnitView;
 
-use crate::gfx::effect_manager::EeGfxEffectEntry;
 use crate::gfx::effect_obj::{self as obj};
-use crate::gfx::effect_reads::{self, Gobj, GraphicEffect};
-use crate::gfx::ffi_manager::{self as mgr, EeGfxCaptureOp, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use crate::gfx::effect_reads::{self, Gobj};
+use crate::gfx::manager_obj::{self as mgr, EeGfxEffectArgs, EeGfxEffectManager, EFMU, EFST};
+use ee_sim::world::effect_store::EffectEntry;
+
+use crate::gfx::effect_kinds::EffectKind;
 
 const EFSW: u32 = mgr::tag(b"EFSW");
 
@@ -37,87 +40,110 @@ enum Entry {
     Line,
 }
 
-/// One case: the kind, the entry, the kind whose graphic effects it borrows (0: its own), made by the armed unit.
-struct Case(i32, Entry, i32, bool);
+/// One case: the kind made through `entry` from the graphic effects of its own kind or the kind it `borrows`, on the
+/// armed unit when `armed`.
+#[derive(Clone, Copy)]
+struct Case {
+    kind: EffectKind,
+    entry: Entry,
+    borrows: Option<EffectKind>,
+    armed: bool,
+}
+
+impl Case {
+    const fn new(kind: i32, entry: Entry) -> Self {
+        Self { kind: EffectKind(kind), entry, borrows: None, armed: false }
+    }
+    const fn borrowing(self, kind: i32) -> Self {
+        Self { borrows: Some(EffectKind(kind)), ..self }
+    }
+    const fn armed(self) -> Self {
+        Self { armed: true, ..self }
+    }
+    /// The kind whose graphic effects the case is made from.
+    fn source(self) -> EffectKind {
+        self.borrows.unwrap_or(self.kind)
+    }
+}
 
 use Entry::*;
 
 /// The swept cases, in the capture's order (see tools/sim_capture.py's effects profile).
 const SWEEP: &[Case] = &[
-    Case(0x18, OnUnit, 0, false),
-    Case(0x18, AtPoint, 0, false),
-    Case(0x1b, AtPoint, 0, false),
-    Case(0x21, BetweenUnits, 0, false),
-    Case(0x23, OnUnit, 0, false),
-    Case(0x25, BetweenPoints, 0, false),
-    Case(0x26, BetweenUnits, 0, false),
-    Case(0x27, OnUnit, 0, false),
-    Case(0x33, UnitToPoint, 0, false),
-    Case(0x3f, OnUnit, 0, false),
-    Case(0x42, OnUnit, 0, false),
-    Case(0x43, UnitToPoint, 0x18, false),
-    Case(0x44, OnUnit, 0x3f, false),
-    Case(0x45, OnUnit, 0, false),
-    Case(0x46, OnUnit, 0, false),
+    Case::new(0x18, OnUnit),
+    Case::new(0x18, AtPoint),
+    Case::new(0x1b, AtPoint),
+    Case::new(0x21, BetweenUnits),
+    Case::new(0x23, OnUnit),
+    Case::new(0x25, BetweenPoints),
+    Case::new(0x26, BetweenUnits),
+    Case::new(0x27, OnUnit),
+    Case::new(0x33, UnitToPoint),
+    Case::new(0x3f, OnUnit),
+    Case::new(0x42, OnUnit),
+    Case::new(0x43, UnitToPoint).borrowing(0x18),
+    Case::new(0x44, OnUnit).borrowing(0x3f),
+    Case::new(0x45, OnUnit),
+    Case::new(0x46, OnUnit),
     // the other 3D kinds an entry point makes (not 0x39: its first row faults in GetMedia from its SetUp)
-    Case(0x24, OnUnit, 0, false),
-    Case(0x28, OnUnit, 0, false),
-    Case(0x47, OnUnit, 0, false),
-    Case(0x3c, AtPoint, 0, false),
-    Case(0x02, OnUnit, 0, false),
-    Case(0x02, AtPoint, 0, false),
-    Case(0x40, BetweenUnits, 0, false),
-    Case(0x40, UnitToPoint, 0, false),
-    Case(0x41, OnUnit, 0, false),
-    Case(0x41, UnitToPoint, 0, false),
-    Case(0x34, OnUnit, 0, false),
-    Case(0x35, OnUnit, 0, false),
-    Case(0x29, OnUnit, 0, false),
-    Case(0x2b, OnUnit, 0, false),
-    Case(0x2b, AtPoint, 0, false),
-    Case(0x2c, OnUnit, 0, false),
-    Case(0x1e, OnUnit, 0, false),
-    Case(0x3a, OnUnit, 0, false),
-    Case(0x3a, AtPoint, 0, false),
-    Case(0x3b, OnUnit, 0, false),
-    Case(0x3b, AtPoint, 0, false),
-    Case(0x20, AtPoint, 0, false),
+    Case::new(0x24, OnUnit),
+    Case::new(0x28, OnUnit),
+    Case::new(0x47, OnUnit),
+    Case::new(0x3c, AtPoint),
+    Case::new(0x02, OnUnit),
+    Case::new(0x02, AtPoint),
+    Case::new(0x40, BetweenUnits),
+    Case::new(0x40, UnitToPoint),
+    Case::new(0x41, OnUnit),
+    Case::new(0x41, UnitToPoint),
+    Case::new(0x34, OnUnit),
+    Case::new(0x35, OnUnit),
+    Case::new(0x29, OnUnit),
+    Case::new(0x2b, OnUnit),
+    Case::new(0x2b, AtPoint),
+    Case::new(0x2c, OnUnit),
+    Case::new(0x1e, OnUnit),
+    Case::new(0x3a, OnUnit),
+    Case::new(0x3a, AtPoint),
+    Case::new(0x3b, OnUnit),
+    Case::new(0x3b, AtPoint),
+    Case::new(0x20, AtPoint),
     // the 2D kinds (not 0x09, 0x14, 0x30 on an unarmed unit: their start faults without weapon tag points)
-    Case(0x03, OnUnit, 0, false),
-    Case(0x04, OnUnit, 0, false),
-    Case(0x05, OnUnit, 0, false),
-    Case(0x06, OnUnit, 0, false),
-    Case(0x07, OnUnit, 0, false),
-    Case(0x08, OnUnit, 0, false),
-    Case(0x0a, OnUnit, 0, false),
-    Case(0x0d, OnUnit, 0, false),
-    Case(0x0e, OnUnit, 0, false),
-    Case(0x0f, OnUnit, 0, false),
-    Case(0x10, OnUnit, 0, false),
-    Case(0x12, OnUnit, 0, false),
-    Case(0x2e, OnUnit, 0, false),
-    Case(0x2f, OnUnit, 0, false),
-    Case(0x06, AtPoint, 0, false),
-    Case(0x08, AtPoint, 0, false),
-    Case(0x0b, AtPoint, 0, false),
-    Case(0x12, AtPoint, 0, false),
-    Case(0x22, AtPoint, 0, false),
-    Case(0x2e, AtPoint, 0, false),
-    Case(0x31, AtPoint, 0, false),
-    Case(0x32, AtPoint, 0, false),
-    Case(0x16, BetweenUnits, 0, false),
-    Case(0x22, Transformation, 0, false),
-    Case(0x32, Transformation, 0, false),
-    Case(0x0c, Line, 0, false),
-    Case(0x2e, Line, 0, false),
+    Case::new(0x03, OnUnit),
+    Case::new(0x04, OnUnit),
+    Case::new(0x05, OnUnit),
+    Case::new(0x06, OnUnit),
+    Case::new(0x07, OnUnit),
+    Case::new(0x08, OnUnit),
+    Case::new(0x0a, OnUnit),
+    Case::new(0x0d, OnUnit),
+    Case::new(0x0e, OnUnit),
+    Case::new(0x0f, OnUnit),
+    Case::new(0x10, OnUnit),
+    Case::new(0x12, OnUnit),
+    Case::new(0x2e, OnUnit),
+    Case::new(0x2f, OnUnit),
+    Case::new(0x06, AtPoint),
+    Case::new(0x08, AtPoint),
+    Case::new(0x0b, AtPoint),
+    Case::new(0x12, AtPoint),
+    Case::new(0x22, AtPoint),
+    Case::new(0x2e, AtPoint),
+    Case::new(0x31, AtPoint),
+    Case::new(0x32, AtPoint),
+    Case::new(0x16, BetweenUnits),
+    Case::new(0x22, Transformation),
+    Case::new(0x32, Transformation),
+    Case::new(0x0c, Line),
+    Case::new(0x2e, Line),
     // the three weapon-point kinds on the armed unit (none: the cases are skipped)
-    Case(0x09, OnUnit, 0, true),
-    Case(0x14, BetweenUnits, 0, true),
-    Case(0x14, UnitToPoint, 0, true),
-    Case(0x30, BetweenUnits, 0, true),
-    Case(0x30, UnitToPoint, 0, true),
+    Case::new(0x09, OnUnit).armed(),
+    Case::new(0x14, BetweenUnits).armed(),
+    Case::new(0x14, UnitToPoint).armed(),
+    Case::new(0x30, BetweenUnits).armed(),
+    Case::new(0x30, UnitToPoint).armed(),
     // the square marching icons with the circular ones' graphic effects
-    Case(0x0f, OnUnit, 0x10, false),
+    Case::new(0x0f, OnUnit).borrowing(0x10),
 ];
 
 /// A swept unit: on the map, alive, with stats (and a tile node), its complex unit placed.
@@ -165,26 +191,29 @@ impl PlayerUnitScan for SweepUnits {
 
 /// Run after the simulation stops. Resolve the manager through the registered game
 /// so the driver cannot pass a stale manager from a previous game.
-pub fn ee_gfx_effects_sweep(token: &WorldRead) {
+pub fn sweep(world: &ee_sim::world::WorldRead, sim_world: &mut ee_sim::World) {
     let w = mgr::mworld();
-    let m = (w.current)();
-    if m.is_null() {
-        return;
-    }
+    let Some(m) = (w.current)(world) else { return };
+    let session = m.session();
+    let token = EffectScope { graphics: &m.graphics, world, session: &session };
     let tags = [EFSW, EFST, EFMU];
-    (w.capture)(EeGfxCaptureOp::Only(&tags));
-    (w.capture)(EeGfxCaptureOp::Exclusive(true));
+    let recording = &session.recording;
+    recording.only(&tags);
+    recording.exclusive(true);
     let graphic = obj::world().unit_graphic;
     let mut scan = SweepUnits::default();
-    assert!(token.scan_player_units(PlayerSlots::Installed, 1, &mut scan), "the world");
+    assert!(
+        ee_sim::world::WorldRead::borrowed(sim_world).scan_player_units(PlayerSlots::Installed, 1, &mut scan),
+        "the world"
+    );
     let SweepUnits { units, candidates } = scan;
     let mut armed = None;
     for (source, anim, weapon) in candidates {
-        let model = graphic(std::ptr::null_mut(), source.handle);
+        let model = graphic(m.units(), source.handle, sim_world);
         if model == 0 {
             continue;
         }
-        if let Some(list) = Gobj(model as usize).weapon_tags(anim) {
+        if let Some(list) = Gobj::of(&session.graphics, model as usize).as_ref().and_then(|g| g.weapon_tags(anim)) {
             if (weapon as usize) < list.len() {
                 armed = Some(source);
             }
@@ -192,46 +221,45 @@ pub fn ee_gfx_effects_sweep(token: &WorldRead) {
     }
     if let Some(first) = units[0] {
         let b = units[1].unwrap_or(first);
-        let detail = (w.effect_detail)(-1);
-        (w.effect_detail)(0xff);
-        for case in SWEEP {
-            let &Case(kind, entry, borrowed, needs_arms) = case;
-            let a = if needs_arms {
-                let Some(armed) = armed else { continue };
-                armed
-            } else {
-                first
-            };
-            let source = if borrowed != 0 { borrowed } else { kind };
-            let mut rows = 0;
-            let count = (obj::world().graphic_effect_count)();
-            let mut row = 0u32;
-            while row < count && rows < 2 {
-                let g = (obj::world().graphic_effect_by_id)(row);
-                if g == 0 || GraphicEffect(g as usize).fields().mKind as i32 != source {
+        token.session.graphic_effects.with_capture_detail(|| {
+            for case in SWEEP {
+                let a = if case.armed {
+                    let Some(armed) = armed else { continue };
+                    armed
+                } else {
+                    first
+                };
+                let mut rows = 0;
+                let count = token.session.graphic_effects.count();
+                let mut row = 0u32;
+                while row < count && rows < 2 {
+                    let g = token.session.graphic_effects.id(row);
+                    if g.is_none() || EffectKind(token.graphic(g).fields().mKind) != case.source() {
+                        row += 1;
+                        continue;
+                    }
+                    rows += 1;
+                    sweep_case(token, &m, case.kind, case.entry, g, row, [a, b], sim_world);
                     row += 1;
-                    continue;
                 }
-                rows += 1;
-                sweep_case(token, m, kind, entry, g, row, [a, b]);
-                row += 1;
             }
-        }
-        (w.effect_detail)(i64::from(detail));
+        });
     }
-    (w.capture)(EeGfxCaptureOp::Exclusive(false));
-    (w.capture)(EeGfxCaptureOp::Only(&[]));
+    recording.exclusive(false);
+    recording.only(&[]);
 }
 
 /// One case's creation, steps, save, copy, destruction and record.
+#[allow(clippy::too_many_arguments)]
 fn sweep_case(
-    token: &ee_sim::world::WorldRead,
-    m: *mut EeGfxEffectManager,
-    kind: i32,
+    token: EffectScope<'_>,
+    m: &EeGfxEffectManager,
+    kind: EffectKind,
     entry: Entry,
-    g: u64,
+    g: Option<GraphicEffectId>,
     row: u32,
     [a, b]: [Endpoint; 2],
+    sim_world: &mut ee_sim::World,
 ) {
     let w = mgr::mworld();
     // As in the live constructors, only a selected endpoint needs a tile.
@@ -240,67 +268,70 @@ fn sweep_case(
     let location = a.location;
     let (a, b) = (a.handle, b.handle);
     let mut handle = 0u32;
-    let own_kind = GraphicEffect(g as usize).fields().mKind;
-    GraphicEffect(g as usize).set_kind(kind as _);
+    token.graphic(g).lend_kind(Some(kind.graphic()));
     let mut args = EeGfxEffectArgs { graphic_effect: g, ..EeGfxEffectArgs::default() };
     match entry {
         OnUnit => {
-            args.entry = EeGfxEffectEntry::Unit;
+            args.entry = EffectEntry::Unit;
             args.unit = a;
         }
         AtPoint => {
-            args.entry = EeGfxEffectEntry::Placed;
+            args.entry = EffectEntry::Placed;
             args.at = at;
         }
         BetweenUnits => {
-            args.entry = EeGfxEffectEntry::BetweenUnits;
+            args.entry = EffectEntry::BetweenUnits;
             args.unit = a;
             args.to_unit = b;
         }
         UnitToPoint => {
-            args.entry = EeGfxEffectEntry::UnitToPoint;
+            args.entry = EffectEntry::UnitToPoint;
             args.unit = a;
             args.at = to;
         }
         Transformation => {
-            args.entry = EeGfxEffectEntry::Transformation;
+            args.entry = EffectEntry::Transformation;
             args.transformation = location;
         }
         Line => {
-            args.entry = EeGfxEffectEntry::Line;
+            args.entry = EffectEntry::Line;
             args.line = Ge3DLine { start: at, direction: GeVector { x: to.x - at.x, y: to.y - at.y, z: to.z - at.z } };
         }
         BetweenPoints => {
-            args.entry = EeGfxEffectEntry::Between;
+            args.entry = EffectEntry::Between;
             args.at = at;
             args.to = to;
         }
     }
-    let result = mgr::create_with(token, m, &args, &mut handle);
-    GraphicEffect(g as usize).set_kind(own_kind);
-    for _ in 0..3 {
-        mgr::ee_gfx_manager_update(token, m);
+    let (result, made) = m.create_in(token, &args, None, sim_world);
+    if let Some(made) = made {
+        handle = made;
     }
-    let made = mgr::ee_gfx_manager_find(m, handle);
+    token.graphic(g).lend_kind(None);
+    for _ in 0..3 {
+        m.update(token.world, (obj::world().tick)(token), sim_world);
+    }
+    let made = m.find(handle);
     let (mut load, mut repair) = (-1, -1);
     let mut lengths = [0u32; 2];
     let mut hashes = [mgr::FNV_START; 2];
     let mut bytes = Vec::new();
-    if !made.is_null() {
+    if let Some(made) = made {
         let first = (w.memory_file)();
-        // SAFETY: a live effect; the memory file
-        unsafe { obj::ee_gfx_effect_save(token, made, &first, w.save_major, w.save_minor) };
-        let copy = mgr::ee_gfx_effect_new_loaded(kind as u32);
+        made.save(token, &first, w.save_version, sim_world);
+        let copy = obj::EffectId::new_loaded(
+            (obj::world().regions)(sim_world),
+            obj::effect_units(made),
+            token.graphics.clone(),
+            kind,
+        );
         let second = (w.memory_file)();
-        if !copy.is_null() {
+        if let Some(copy) = copy {
             (w.memory_file_rewind)(first.context);
-            // SAFETY: the copy; the memory files
-            unsafe {
-                load = obj::ee_gfx_effect_load(token, copy, &first, w.save_major, w.save_minor);
-                repair = obj::ee_gfx_effect_repair(token, copy);
-                obj::ee_gfx_effect_save(token, copy, &second, w.save_major, w.save_minor);
-            }
-            obj::ee_gfx_effect_release_resources(copy);
+            load = copy.load(token, &first, w.save_version, sim_world);
+            repair = copy.repair(token, sim_world);
+            copy.save(token, &second, w.save_version, sim_world);
+            copy.release_resources(sim_world);
         }
         for (i, f) in [&first, &second].into_iter().enumerate() {
             let data = mgr::memory_bytes(f);
@@ -314,26 +345,26 @@ fn sweep_case(
         (w.memory_file_free)(second.context);
     }
     for _ in 0..40 {
-        mgr::ee_gfx_manager_update(token, m);
+        m.update(token.world, (obj::world().tick)(token), sim_world);
     }
     if handle != 0 {
-        mgr::ee_gfx_manager_destroy(m, handle);
+        m.destroy(handle);
     }
-    mgr::ee_gfx_manager_update(token, m);
+    m.update(token.world, (obj::world().tick)(token), sim_world);
     let mut words = vec![
-        kind as u32,
+        kind.0 as u32,
         row,
         entry as u32,
         result as u32,
         u32::from(handle != 0),
-        u32::from(!made.is_null()),
+        u32::from(made.is_some()),
         load as u32,
         repair as u32,
     ];
     for i in 0..2 {
         words.extend_from_slice(&[lengths[i], hashes[i] as u32, (hashes[i] >> 32) as u32]);
     }
-    mgr::commit(EFSW, &words, &bytes);
+    token.session.recording.commit(EFSW, &mgr::capture_payload(&words, &bytes));
 }
 
 #[cfg(test)]
@@ -342,6 +373,6 @@ pub(crate) mod tests {
 
     /// The cases as (kind, entry, borrowed kind, armed).
     pub(crate) fn cases() -> Vec<(i32, u32, i32, bool)> {
-        SWEEP.iter().map(|&Case(k, e, b, a)| (k, e as u32, b, a)).collect()
+        SWEEP.iter().map(|c| (c.kind.0, c.entry as u32, c.borrows.map_or(0, |k| k.0), c.armed)).collect()
     }
 }

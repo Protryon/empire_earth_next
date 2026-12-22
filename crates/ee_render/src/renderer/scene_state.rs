@@ -5,6 +5,7 @@
 //! [`ModelState`]. Each field holds the last value set, as GE's record did. DX7's filters and GE's records serve the
 //! old UI's 2D draws only (iced Phase 3 deletes them).
 
+use crate::gestate::{BlendFactor, CompareFunction, CullMode, ZBufferMode};
 use ee_base::math::types::GeRectangle;
 
 use crate::renderer::lights::SceneLights;
@@ -34,14 +35,14 @@ pub struct SceneState {
     pub fog_state: u32,
     pub fog: FogAttributes,
     /// (source, destination)
-    pub blending: (u32, u32),
-    pub z_buffer: u32,
-    pub z_compare: u32,
+    pub blending: (BlendFactor, BlendFactor),
+    pub z_buffer: ZBufferMode,
+    pub z_compare: CompareFunction,
     pub alpha_testing: u32,
-    pub alpha_compare: u32,
+    pub alpha_compare: CompareFunction,
     pub alpha_ref: f32,
     pub shading_color_source: u32,
-    pub culling: u32,
+    pub culling: CullMode,
     pub specular: u32,
     pub color_keying: u32,
     /// the viewport last set by a 3D scene (`SetViewport`): its view rectangle and depth range (near, far)
@@ -50,6 +51,8 @@ pub struct SceneState {
     /// the water's ripple (`SetWaterRippleEffect`) and its clock (`TransformToCamera`'s `sWaterTime`)
     pub ripple: Ripple,
     water_time: f32,
+    /// the terrains' water animation clock (`sWaterLastTime`), shared by every map's terrain
+    pub terrain_water: crate::renderer::terrain_state::WaterClock,
 }
 
 impl Default for SceneState {
@@ -63,20 +66,21 @@ impl Default for SceneState {
             computed_ambient: [1.0; 3],
             fog_state: 0,
             fog: FogAttributes { kind: 0, color: [1.0; 3], start: 0.0, end: 1.0, scale: 1.0 },
-            blending: (0, 0),
-            z_buffer: 0,
-            z_compare: 0,
+            blending: (BlendFactor::Zero, BlendFactor::Zero),
+            z_buffer: ZBufferMode::Disabled,
+            z_compare: CompareFunction::Never,
             alpha_testing: 0,
-            alpha_compare: 0,
+            alpha_compare: CompareFunction::Never,
             alpha_ref: 0.0,
             shading_color_source: 0,
-            culling: 0,
+            culling: CullMode::None,
             specular: 0,
             color_keying: 0,
             view_rectangle: GeRectangle::default(),
             depth_range: (0.0, 1.0),
             ripple: Ripple::default(),
             water_time: 0.0,
+            terrain_water: Default::default(),
         }
     }
 }
@@ -136,7 +140,7 @@ impl SceneState {
     /// ambient as the device took it (each channel a byte).
     pub fn model_state(&self, lights: &SceneLights) -> ModelState {
         let lighting = (self.lighting != 0).then(|| {
-            let byte = |v: f32| crate::geval::vertarr::float_to_long(v * 255.0).clamp(0, 255) as f32 / 255.0;
+            let byte = |v: f32| crate::geval::vertarr::unit_to_byte(v).clamp(0, 255) as f32 / 255.0;
             Lighting { ambient: self.computed_ambient.map(byte), lights: lights.model_lights() }
         });
         let fog = (self.fog_state == 1).then(|| Fog {
@@ -145,22 +149,28 @@ impl SceneState {
             color: self.fog.color.map(|c| (c * 255.0) as i32 as u8),
         });
         let blend = match self.blending {
-            (4, 5) => Blend::Alpha,
-            (1, 1) => Blend::Add,
-            (a, b) => Blend::Other(a, b),
+            (BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha) => Blend::Alpha,
+            (BlendFactor::One, BlendFactor::One) => Blend::Add,
+            (a, b) => Blend::Other(a as u32, b as u32),
         };
         ModelState {
             lighting,
             vertex_color: self.shading_color_source != 0,
             fog,
             blend,
-            depth: Depth::from_ge(self.z_buffer, self.z_compare, self.depth_range),
-            alpha_test: (self.alpha_testing != 0)
-                .then(|| (Compare::from_ge(self.alpha_compare), (self.alpha_ref * 255.0) as i32 as f32)),
-            culling: self.culling,
+            depth: Depth::from_ge(self.z_buffer as u32, self.z_compare as u32, self.depth_range),
+            alpha_test: self.alpha_test(),
+            culling: self.culling as u32,
             color_key: self.color_keying != 0,
             specular: self.specular != 0,
         }
+    }
+
+    /// The alpha test (`SetAlphaTesting`, its compare and reference): the test and the reference in 0..255
+    /// (`(ref * 255)` truncated, as the device took it); None when off.
+    pub fn alpha_test(&self) -> Option<(Compare, f32)> {
+        (self.alpha_testing != 0)
+            .then(|| (Compare::from_ge(self.alpha_compare as u32), (self.alpha_ref * 255.0) as i32 as f32))
     }
 
     /// `Light(mesh)`: the terrain's lights (the computed ambient and `lights`), none with no visible tile row.
@@ -188,6 +198,13 @@ impl SceneState {
     /// The water clock back at 0 (a new map).
     pub fn restart_water_time(&mut self) {
         self.water_time = 0.0;
+    }
+
+    /// TEST ONLY (the renderer's reference scenes: `ee_game` fixture/scene.rs's freeze): the terrains' water
+    /// animation restarted: the next step runs from time 0 and frame 0, so its frame is the frozen clock's own (its
+    /// whole periods since 0), whatever maps and frames ran before.
+    pub fn restart_terrain_water(&mut self) {
+        self.terrain_water = crate::renderer::terrain_state::WaterClock::Restarted;
     }
 }
 

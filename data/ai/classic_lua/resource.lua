@@ -6,12 +6,14 @@
 --
 -- Memory (memory.rm): needs / wanted (by resource name), lists (the gatherers by resource and "idle", ids in order),
 -- centres (the resource centres: {u = resource ids, active, x, y}), grouped (resource id -> centre index), mines (the
--- huntable animals), fish, the timers.
+-- huntable animals), mine_orders (worker id -> accepted mineral target), fish, the timers.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local C = T.C
 
 local M = {}
 
+M.HUNT_RANGE, M.HUNT_SLOTS = 45, 12
 M.RES = {"food", "wood", "stone", "gold", "iron"}
 local RES = M.RES
 local MINERALS = {stone = true, gold = true, iron = true}
@@ -141,8 +143,14 @@ function M.add_gatherers(id, n)
     map[id] = (map[id] or 0) + n
 end
 
--- the class record cache of this game (the family, the attack): not saved, rebuilt on demand
+-- Class lookups count against the group scheduler's work limit. Keep
+-- exactly the records already read by this player across a reload.
 local sClass = {}
+function M.bind_classes(memory)
+    memory.class_cache = memory.class_cache or {}
+    sClass = memory.class_cache
+end
+
 local function class_of(name)
     local c = sClass[name]
     if c == nil then
@@ -225,6 +233,7 @@ end
 -- the gatherer lists (AddGatherer / RemoveGatherer / AddIdleGatherer / CitizenLost)
 
 function M.remove_gatherer(rm, id)
+    if rm.mine_orders then rm.mine_orders[id] = nil end
     for _, list in pairs(rm.lists) do
         remove_value(list, id)
     end
@@ -237,12 +246,40 @@ function M.add_gatherer(rm, id, r)
             return
         end
     end
+    -- The economy can also discover a change of job during its list scan.
+    if rm.mine_orders then rm.mine_orders[id] = nil end
     list[#list + 1] = id
 end
 
 function M.add_idle(rm, id)
     M.remove_gatherer(rm, id)
     M.add_gatherer(rm, id, "idle")
+end
+
+-- Transfer a whole levy in one pass per list. Repeated add_idle calls
+-- would scan the full workforce for every citizen joining a large battle.
+function M.add_idle_batch(rm, ids)
+    if #ids == 0 then return end
+    if #ids == 1 then return M.add_idle(rm, ids[1]) end
+    local last = {}
+    for i, id in ipairs(ids) do
+        last[id] = i
+        if rm.mine_orders then rm.mine_orders[id] = nil end
+    end
+    for _, list in pairs(rm.lists) do
+        local kept = 0
+        for _, id in ipairs(list) do
+            if not last[id] then
+                kept = kept + 1
+                list[kept] = id
+            end
+        end
+        for i = #list, kept + 1, -1 do list[i] = nil end
+    end
+    local idle = rm.lists.idle
+    for i, id in ipairs(ids) do
+        if last[id] == i then idle[#idle + 1] = id end
+    end
 end
 
 -- the gatherers listed: drops the dead; new citizens and boats on the idle list (UnitAdded / AddAllUnits)
@@ -260,6 +297,7 @@ function M.refresh_lists(memory)
     for key, list in pairs(rm.lists) do
         for k = #list, 1, -1 do
             if not alive[list[k]] then
+                if rm.mine_orders then rm.mine_orders[list[k]] = nil end
                 table.remove(list, k)
             else
                 known[list[k]] = true
@@ -509,6 +547,7 @@ end
 -- the claim range (economy.forage_patches with the claim range: EECPClaimRange / EECPClaimExpand)
 
 local CLAIM, CLAIM_STEP, CLAIM_MAX = 25, 5, 45
+M.CLAIM_MAX = CLAIM_MAX
 
 function M.claim_range(memory)
     local rm = M.state(memory)
@@ -541,6 +580,115 @@ function M.in_claim(view, memory, x, y)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- Remember guard towers that actually fired on an own citizen. Only public
+-- attack events with a visible attacker call this. Expire stale sightings.
+local CHECK_CROSSING = true
+local TOWER_MS, MINE_BAN_MS = 120000, 600000
+
+-- The real route can cross tower fire even when the straight line is
+-- clear. Pause that mine for ten minutes or until the tower is seen gone.
+function M.note_mine(memory, tower, time, worker, live)
+    local orders = memory.rm and memory.rm.mine_orders
+    local mine = orders and orders[worker]
+    if not mine then return end
+    if live and live.action ~= "move" and (live.action ~= "gather" or live.target ~= mine) then
+        orders[worker] = nil
+        return
+    end
+    tower.mines = tower.mines or {}
+    if time >= (tower.mines[mine] or 0) then
+        print(string.format("classic_lua tower.mine id=%d tower=%d,%d", mine, tower.x, tower.y))
+    end
+    if time >= (tower.mine_until or 0) then tower.answered = nil end
+    tower.mine_until = time + MINE_BAN_MS
+    tower.mines[mine] = tower.mine_until
+    tower.until_ms = math.max(tower.until_ms, tower.mine_until)
+end
+
+function M.tower_radius(tower)
+    return math.max(1, ((tower.range or 0) + 99) // 100) + 1
+end
+
+function M.note_tower(memory, tower, time, worker, live)
+    local list = memory.worker_towers or {}
+    memory.worker_towers = list
+    local radius = M.tower_radius(tower)
+    local seen
+    for k = #list, 1, -1 do
+        local t = list[k]
+        if t.until_ms <= time then
+            table.remove(list, k)
+        elseif t.x == tower.x and t.y == tower.y then
+            seen = t
+        end
+    end
+    if not seen then
+        seen = {x = tower.x, y = tower.y}
+        list[#list + 1] = seen
+        print(string.format("classic_lua tower.note x=%d y=%d radius=%d", tower.x, tower.y, radius))
+    end
+    seen.until_ms, seen.radius = math.max(seen.until_ms or 0, time + TOWER_MS), radius
+    seen.id, seen.player = tower.id, tower.player
+    M.note_mine(memory, seen, time, worker, live)
+end
+
+local function mine_blocked(t, id)
+    local expires = t.mines and t.mines[id]
+    return expires and sStep.time < expires
+end
+
+-- A worker sent home from an outpost can pass a distant tower on
+-- the way to a mine next to town. Keep the warning for long trips.
+-- Only allow a short local approach, with the tower's entire reach
+-- at least six tiles outside the twelve-tile home area.
+local function local_mine_trip(memory, unit, target, tower)
+    if not memory.cp or (memory.cp.era or 0) < ERA.copper or memory.t.deathmatch
+            or (target.kind ~= "iron" and target.kind ~= "gold") then return false end
+    local x, y = memory.town_x, memory.town_y
+    return x and x >= 0 and d2(x, y, unit.x, unit.y) <= 12 ^ 2
+        and d2(x, y, target.x, target.y) <= 12 ^ 2
+        and d2(unit.x, unit.y, target.x, target.y) <= 12 ^ 2
+        and d2(x, y, tower.x, tower.y) > (18 + tower.radius) ^ 2
+        and ai.reach(unit.x, unit.y, target.x, target.y)
+        and ai.reach(x, y, target.x, target.y)
+end
+
+-- The direct segment is an estimate. Let workers already under fire move
+-- toward safety if their distance from the tower increases throughout.
+function M.tower_risk(memory, unit, target, inspect)
+    if not memory.worker_towers or not target then return false end
+    if not unit then
+        for _, t in ipairs(memory.worker_towers) do
+            if mine_blocked(t, target.id) then return true end
+        end
+        return false
+    end
+    local dx, dy = target.x - unit.x, target.y - unit.y
+    local len2 = dx * dx + dy * dy
+    for _, t in ipairs(memory.worker_towers) do
+        if sStep.time < t.until_ms then
+            local r2 = t.radius * t.radius
+            local x, y = t.x - unit.x, t.y - unit.y
+            local along = x * dx + y * dy
+            local cross = x * dy - y * dx
+            local at_site = d2(target.x, target.y, t.x, t.y) <= r2
+            local crosses = CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2
+            if at_site or crosses or (mine_blocked(t, target.id) and not local_mine_trip(memory, unit, target, t)) then
+                if inspect then
+                    return true, at_site and "tower" or crosses and "crossing" or "warning"
+                end
+                if memory.tower_log ~= sStep.time then
+                    memory.tower_log = sStep.time
+                    print(string.format("classic_lua tower.skip kind=%s site=%d from=%d,%d to=%d,%d tower=%d,%d",
+                        target.kind or target.type or "?", at_site and 1 or 0, unit.x, unit.y, target.x, target.y, t.x, t.y))
+                end
+                return true
+            end
+        end
+    end
+    return false
+end
+
 -- the danger checks
 
 -- EECPBuildManager::HasEnemyNear: armed enemy units in the box of a region (9 tiles) round a tile. With the
@@ -670,7 +818,7 @@ function M.find_farm(view, memory, needs_drop, near, unit)
             elseif tx ~= nil then
                 ok = ai.reach(tx, ty, u.x, u.y)
             end
-            ok = ok and has_room(memory, u)
+            ok = ok and has_room(memory, u) and not M.tower_risk(memory, unit, u)
             if ok and needs_drop and not M.drop_near(u.x, u.y, r, true) then
                 ok = false   -- (inNeedsDropSite: the centre has a drop site)
             end
@@ -698,16 +846,22 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             return near
         end
     end
+    -- During the spear opening keep the first miners near a working drop
+    -- site. Prefer the shortest delivery trip among safe, claimed mines.
+    local prefer_drop = memory.spears and view.era <= ERA.stone and r == "iron" and unit and claim_pass
+    local closest, distance
     local n = #rm.centres
     for k = 1, n do
         local c = rm.centres[backwards and n - k + 1 or k]
-        if c.active then
+        -- A mine found by the home scout may still be inactive. Only
+        -- relax that requirement inside the claim, before Stone.
+        if c.active or (prefer_drop and view.era == ERA.prehistoric) then
             local u
             -- a unit with room (the first with room, else the first)
             for _, id in ipairs(c.u) do
                 local v = M.unit(id)
                 if v ~= nil and v.kind == r and (v.amount or 0) > 0 then
-                    if has_room(memory, v) then
+                    if has_room(memory, v) and not M.tower_risk(memory, unit, v) then
                         u = v
                         break
                     end
@@ -716,24 +870,30 @@ function M.find_resource_target(view, memory, r, unit, backwards, claim_pass)
             if u ~= nil and not M.enemy_near(u.x, u.y) and not M.danger_at(memory, u.x, u.y)
                 and (not claim_pass or M.in_claim(view, memory, u.x, u.y))
                 and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
-                return u
+                if not prefer_drop then return u end
+                for _, d in ipairs(M.drops(false)) do
+                    local dd = d2(d.x, d.y, u.x, u.y)
+                    if d.built and (not distance or dd < distance) then
+                        closest, distance = u, dd
+                    end
+                end
             end
         end
     end
-    return nil
+    return closest
 end
 
 -- FindForestTarget: a tree of the forest nearest the town centre on the unit's land. DEVIATION: the port takes the
 -- explored tree nearest the town (the original walks the continent manager's forests nearest first, single trees
 -- only for fewer than 8 gatherers)
-function M.find_forest_target(view, memory, count, unit)
+function M.find_forest_target(view, memory, count, unit, inspect)
     local tx, ty = town(view)
     if tx == nil then
         return nil
     end
     for _, id in ipairs(ai.resources{kind = "wood", near = {tx, ty, 60}, limit = 12}) do
         local u = M.unit(id)
-        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) then
+        if u ~= nil and (unit == nil or ai.reach(unit.x, unit.y, u.x, u.y)) and not M.tower_risk(memory, unit, u, inspect) then
             return u
         end
     end
@@ -752,14 +912,29 @@ local function docks()
     return out
 end
 
--- FindNearestDock / FindFish: the fish nearest the dock with room and no dock within 8 tiles of it first, else any
--- with room
+-- Do not send an idle boat to fish near a known enemy warship.
+local function exposed_fish(u)
+    local ships = M.memo("fishing_threats", function()
+        local result = {}
+        for _, m in ipairs(ai.memory{enemy = true, armed = true}) do
+            if class_of(m.type).category == "ship" then result[#result + 1] = m end
+        end
+        return result
+    end)
+    for _, m in ipairs(ships) do
+        if d2(u.x, u.y, m.x, m.y) <= 100 then return true end
+    end
+    return false
+end
+
+-- The spear opening minimizes the return trip. Other openings prefer
+-- fish outside the eight-tile radius of all docks, then any with room.
 function M.find_fish(memory, dock)
     local rm = M.state(memory)
     local list = {}
     for _, id in ipairs(rm.fish) do
         local u = M.unit(id)
-        if u ~= nil and (u.amount or 0) > 0 then
+        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and exposed_fish(u)) then
             list[#list + 1] = u
         end
     end
@@ -770,9 +945,10 @@ function M.find_fish(memory, dock)
         end
         return a.id < b.id
     end)
-    local ds = docks()
+    local ds = not memory.spears and docks()
     for _, u in ipairs(list) do
         if has_room(memory, u) then
+            if memory.spears then return u end
             local free = true
             for _, d in ipairs(ds) do
                 if d2(d.x, d.y, u.x, u.y) <= 64 then
@@ -803,20 +979,43 @@ function M.nearest_dock(unit)
     return best
 end
 
--- the farms: GetIdleFarms (built, nobody working) / GetUnfinishedFarms
-function M.farms(memory, built, max)
+local function field_status(memory, u, assigned)
+    if u.built and (assigned or M.gatherers(u.id)) > 0 then return "staffed" end
+    if M.danger_at(memory, u.x, u.y) then return "recent" end
+    if M.enemy_near(u.x, u.y) then return "enemy" end
+    return "free"
+end
+
+-- Count only fields that workers can return to safely. Use this same
+-- list to assign gatherers and builders when the raid has passed.
+function M.farms(memory, built, max, trace)
     local out = {}
+    local sites = trace and built and {}
+    local omitted, partial = 0, 0
     local farm = memory.civ ~= nil and memory.civ.farm_type or C.farm
     for _, id in ipairs(ai.units{type = farm}) do
         if #out >= max then
+            partial = 1
             break
         end
         local u = M.unit(id)
         if u ~= nil and u.built == built then
-            if not built or M.gatherers(u.id) == 0 then
-                out[#out + 1] = u
+            local status = field_status(memory, u)
+            if status == "free" then out[#out + 1] = u end
+            -- Capture the actual vacancy decision, before orders change
+            -- the crew counts. Never extend the search for the trace.
+            if sites and status ~= "staffed" then
+                if #sites < 8 then
+                    sites[#sites + 1] = string.format("%d:%d,%d:%s", id, u.x, u.y, status)
+                else
+                    omitted = omitted + 1
+                end
             end
         end
+    end
+    if sites and #sites > 0 then
+        print(string.format("classic_lua supply.plots vacant=%d partial=%d omitted=%d sites=%s",
+            #out, partial, omitted, table.concat(sites, "/")))
     end
     return out
 end
@@ -875,7 +1074,143 @@ function M.send_to_gather(memory, id, res)
     M.add_gatherers(res.id, 1)
     M.remove_gatherer(rm, id)
     M.add_gatherer(rm, id, res.kind)
+    -- On the approach the citizen can report move with no target. Keep
+    -- the accepted assignment until another job or a recall replaces it.
+    if MINERALS[res.kind] then
+        rm.mine_orders = rm.mine_orders or {}
+        rm.mine_orders[id] = res.id
+        for _, t in ipairs(memory.worker_towers or {}) do
+            if mine_blocked(t, res.id) then
+                print(string.format("classic_lua tower.local worker=%d patch=%d kind=%s tower=%d,%d",
+                    id, res.id, res.kind, t.x, t.y))
+                break
+            end
+        end
+    end
     return true
+end
+
+local function patch_status(memory, origin, c, u, n, limit)
+    if (u.amount or 0) <= 0 then return "empty" end
+    if not c.active then return "inactive" end
+    if n >= limit then return "full" end
+    local blocked, why = M.tower_risk(memory, origin, u, true)
+    if blocked then return why end
+    if M.danger_at(memory, u.x, u.y) then return "recent" end
+    if M.enemy_near(u.x, u.y) then return "enemy" end
+    if not ai.reach(origin.x, origin.y, u.x, u.y) then return "disconnected" end
+    return "open"
+end
+
+-- Count land jobs separately from fishing boats. An occupied job still
+-- counts during an alarm, but a lost worker leaves no opening at a
+-- dangerous site until it is safe to send a replacement.
+function M.land_jobs(view, memory)
+    local rm = M.state(memory)
+    local tx, ty = town(view)
+    if not tx then return 0, 0, 0, 0 end
+    local origin = {x = tx, y = ty}
+    local limit = T.b(memory, "mining_limit")
+    -- Take a private count. Rebalancing may free jobs later in this
+    -- step, before the assignment pass takes its own snapshot.
+    local assigned = ai.gatherers()
+    local patches, fields, hunt, wood = 0, 0, 0, 0
+    for _, c in ipairs(rm.centres) do
+        if c.active then
+            for _, id in ipairs(c.u) do
+                local u = M.unit(id)
+                if u and (u.amount or 0) > 0 and (u.kind ~= "food" or view.era <= ERA.nano) then
+                    local n = assigned[id] or 0
+                    local open = patch_status(memory, origin, c, u, n, limit) == "open"
+                    patches = patches + (open and limit or math.min(n, limit))
+                end
+            end
+        end
+    end
+    if view.era <= ERA.nano then
+        local farm = memory.civ and memory.civ.farm_type or C.farm
+        for _, id in ipairs(M.of_type(farm)) do
+            local u = M.unit(id)
+            if u and u.built then
+                local status = field_status(memory, u, assigned[id] or 0)
+                if status == "staffed" or (status == "free" and ai.reach(tx, ty, u.x, u.y)) then
+                    fields = fields + 1
+                end
+            end
+        end
+        -- Same local hunting allowance as the food planner.
+        for _, id in ipairs(rm.mines) do
+            local u = M.unit(id)
+            if u and (u.amount or 0) > 0 and d2(tx, ty, u.x, u.y) <= M.HUNT_RANGE * M.HUNT_RANGE
+                and not M.herd_banned(memory, u.x, u.y) and not M.danger_at(memory, u.x, u.y)
+                and not M.enemy_near(u.x, u.y) and ai.reach(tx, ty, u.x, u.y) then
+                hunt = hunt + 1
+                if hunt == M.HUNT_SLOTS then break end
+            end
+        end
+    end
+    -- Allow for the forest before the opening scout finds it. Until
+    -- the stock recovers count active cutters up to four crews. Idle
+    -- workers sent to trees must not create unbounded hiring demand.
+    local p = memory.t.personality
+    if view.era == ERA.prehistoric or #rm.lists.wood > 0 or M.find_forest_target(view, memory, 0, origin, true) then
+        wood = p.wood_slots
+        if view.stock.wood < p.surplus then
+            wood = math.max(wood, math.min(#rm.lists.wood, 4 * p.wood_slots))
+        end
+    end
+    return patches, fields, hunt, wood
+end
+
+-- End-of-step snapshot. Read the same field exclusions and tower
+-- warnings the job search uses, without queuing work or consuming its
+-- rate-limited tower log. A route from town is a reference point only.
+function M.supply(view, memory)
+    if view.era < ERA.copper or view.era > ERA.nano or memory.t.deathmatch or view.town_x < 0 then return end
+    local over = require("lib.groups").over_share
+    if over(750) then return end
+    local rm = memory.rm
+    local spare = M.total_gatherers(rm)
+    for _, r in ipairs(RES) do spare = spare - rm.wanted[r] end
+    local farm = memory.civ and memory.civ.farm_type or C.farm
+    local finished = {staffed = 0, free = 0, recent = 0, enemy = 0}
+    local plots = {free = 0, recent = 0, enemy = 0}
+    for i, id in ipairs(ai.units{type = farm}) do
+        if i % 8 == 0 and over(850) then return end
+        local u = M.unit(id)
+        if u then
+            local counts = u.built and finished or plots
+            local status = field_status(memory, u)
+            counts[status] = counts[status] + 1
+        end
+    end
+    print(string.format("classic_lua supply.fields staffed=%d free=%d recent=%d enemy=%d unfinished=%d open=%d hit=%d unsafe=%d spare=%d",
+        finished.staffed, finished.free, finished.recent, finished.enemy,
+        plots.free + plots.recent + plots.enemy, plots.free, plots.recent, plots.enemy, spare))
+
+    local origin = {x = view.town_x, y = view.town_y}
+    local limit = T.b(memory, "mining_limit")
+    -- Centres are ordered by distance to town. Limit each line to
+    -- eight sites and indicate when there are more beyond the sample.
+    local sites = {gold = {}, iron = {}}
+    local omitted = {gold = 0, iron = 0}
+    for _, c in ipairs(rm.centres) do
+        if over(850) then return end
+        for _, id in ipairs(c.u) do
+            local u = M.unit(id)
+            local out = u and sites[u.kind]
+            if out and #out >= 8 then
+                omitted[u.kind] = omitted[u.kind] + 1
+            elseif out then
+                local n = M.gatherers(id)
+                out[#out + 1] = string.format("%d:%d,%d:%d:%s", id, u.x, u.y, n, patch_status(memory, origin, c, u, n, limit))
+            end
+        end
+    end
+    for _, r in ipairs({"gold", "iron"}) do
+        print(string.format("classic_lua supply.mines kind=%s want=%d assigned=%d limit=%d from=%d,%d omitted=%d sites=%s",
+            r, rm.wanted[r], #rm.lists[r], limit, origin.x, origin.y, omitted[r], table.concat(sites[r], "/")))
+    end
 end
 
 return M

@@ -1,55 +1,47 @@
 //! The continent manager's regions block in a saved game's file (AI Thread cluster round 8; was EEAIContinentSave.cpp's
 //! EESaveContinentRegions, EELoadContinentRegions, EEContinentRegionsPending and the block it kept for
-//! EERestoreContinentRegions): a 32-bit size, then the bytes of `cm_io::write_regions`. A load keeps the block until
+//! EERestoreContinentRegions): a 32-bit size, then the bytes of `cm_io::write_regions_in`. A load keeps the block until
 //! the regions are put back at the game's start (`cm_restore.rs`); a failed read keeps none.
 
-use std::ffi::c_void;
+use ee_base::fs::{Error, FsFile, FsWrite, Result};
 
-use ee_base::fs::{CppFile, FsFile, FsWrite};
-
-use crate::astar::cm::EeAStarCmRecord;
-
-/// `kErrorOK`, `kErrorBeyondEnd` (lle/LowLevelEngineCore.h)
-const ERROR_OK: i32 = 0;
-const ERROR_BEYOND_END: i32 = 0xa;
-
-/// Writes the block: its size, then its bytes (none for an empty one) -> the file's result.
-pub fn save(file: &mut impl FsWrite, bytes: &[u8]) -> i32 {
-    let mut result = file.write_u32(bytes.len() as u32);
-    if result == ERROR_OK && !bytes.is_empty() {
-        result = file.write_bytes(bytes).0;
+/// Writes the block: its size, then its bytes (none for an empty one).
+pub fn save(file: &mut impl FsWrite, bytes: &[u8]) -> Result<()> {
+    file.write_u32(bytes.len() as u32)?;
+    if !bytes.is_empty() {
+        file.write_bytes(bytes)?;
     }
-    result
+    Ok(())
 }
 
-/// Reads a block (its size, then its bytes; a short read is `kErrorBeyondEnd`) -> the result and the bytes (none
-/// after a failure).
-pub fn load(file: &mut impl FsFile) -> (i32, Vec<u8>) {
-    let mut size = 0u32;
-    let mut result = file.read_u32(&mut size);
+/// The most [`read_sized`] reads at once.
+const PIECE: usize = 64 << 10;
+
+/// `size` bytes, or `None` when the file holds fewer. It reads piece by piece, so a damaged size allocates no more
+/// than the file holds.
+pub(super) fn read_sized(file: &mut impl FsFile, size: usize) -> Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
-    if result == ERROR_OK && size > 0 {
-        bytes.resize(size as usize, 0);
-        let (status, read) = file.read_bytes(&mut bytes);
-        result = status;
-        if result == ERROR_OK && read != size {
-            result = ERROR_BEYOND_END;
+    while bytes.len() < size {
+        let start = bytes.len();
+        bytes.resize(size.min(start + PIECE), 0);
+        if file.read_bytes(&mut bytes[start..])? != bytes.len() - start {
+            return Ok(None);
         }
     }
-    if result != ERROR_OK {
-        bytes.clear();
-    }
-    (result, bytes)
+    Ok(Some(bytes))
 }
 
-impl EeAStarCmRecord {
-    /// `EESaveContinentRegions`: the manager's regions into the save.
-    ///
-    /// # Safety
-    /// `file` is the save's `FSFile*`, open for writing.
-    pub fn save_regions(&self, file: *mut c_void) -> i32 {
-        save(&mut CppFile(file), &crate::astar::cm_io::write_regions(self))
-    }
+/// Reads a block: its size, then its bytes (a short read is `BeyondEnd`).
+pub fn load(file: &mut impl FsFile) -> Result<Vec<u8>> {
+    let size = file.read_u32()?;
+    read_sized(file, size as usize)?.ok_or(Error::BeyondEnd)
+}
+
+/// Capture the manager registered by this save's world and the areas it owns.
+/// The caller writes these bytes only after releasing the world borrow.
+pub fn encode_regions(world: &crate::World) -> Vec<u8> {
+    let manager = world.continent_record.as_deref().expect("registered continent manager");
+    super::cm_io::write_regions_in(world, manager)
 }
 
 /// Install a block read by [`load`] into this save's destination world.
@@ -75,30 +67,24 @@ mod tests {
     }
 
     impl FsFile for Mem {
-        fn read_u32(&mut self, v: &mut u32) -> i32 {
-            if self.at + 4 > self.data.len() {
-                return ERROR_BEYOND_END;
-            }
-            *v = u32::from_le_bytes(self.data[self.at..self.at + 4].try_into().unwrap());
-            self.at += 4;
-            ERROR_OK
-        }
-        fn read_bytes(&mut self, out: &mut [u8]) -> (i32, u32) {
+        fn read_bytes(&mut self, out: &mut [u8]) -> Result<usize> {
             let k = out.len().min(self.data.len() - self.at);
             out[..k].copy_from_slice(&self.data[self.at..self.at + k]);
             self.at += k;
-            (ERROR_OK, k as u32)
+            Ok(k)
+        }
+        fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
+            if self.at + out.len() > self.data.len() {
+                return Err(Error::BeyondEnd);
+            }
+            self.read_bytes(out).map(drop)
         }
     }
 
     impl FsWrite for Mem {
-        fn write_u32(&mut self, v: u32) -> i32 {
-            self.data.extend_from_slice(&v.to_le_bytes());
-            ERROR_OK
-        }
-        fn write_bytes(&mut self, d: &[u8]) -> (i32, u32) {
+        fn write_bytes(&mut self, d: &[u8]) -> Result<usize> {
             self.data.extend_from_slice(d);
-            (ERROR_OK, d.len() as u32)
+            Ok(d.len())
         }
     }
 
@@ -115,14 +101,44 @@ mod tests {
     #[test]
     fn a_block_reads_back_as_written() {
         let mut m = Mem { data: Vec::new(), at: 0 };
-        assert_eq!(save(&mut m, b"regions"), ERROR_OK);
+        assert_eq!(save(&mut m, b"regions"), Ok(()));
         assert_eq!(m.data, [7, 0, 0, 0, b'r', b'e', b'g', b'i', b'o', b'n', b's']);
-        assert_eq!(load(&mut m), (ERROR_OK, b"regions".to_vec()));
+        assert_eq!(load(&mut m), Ok(b"regions".to_vec()));
         // an empty block is its size alone
         let mut e = Mem { data: Vec::new(), at: 0 };
-        save(&mut e, b"");
+        save(&mut e, b"").unwrap();
         assert_eq!(e.data, [0, 0, 0, 0]);
-        assert_eq!(load(&mut e), (ERROR_OK, Vec::new()));
+        assert_eq!(load(&mut e), Ok(Vec::new()));
+    }
+
+    #[test]
+    fn a_block_of_several_pieces_reads_back() {
+        for size in [PIECE - 1, PIECE, PIECE + 1, 2 * PIECE + 7] {
+            let bytes: Vec<u8> = (0..size).map(|i| ((i * 31) >> 3) as u8).collect();
+            let mut m = Mem { data: Vec::new(), at: 0 };
+            save(&mut m, &bytes).unwrap();
+            m.data.push(0xee);
+            assert_eq!(load(&mut m), Ok(bytes));
+            assert_eq!(m.at, 4 + size, "the next field is untouched");
+        }
+    }
+
+    /// Found by fuzzing (docs/progress/fuzzing.md): the declared size was allocated before a byte was read.
+    #[test]
+    fn a_damaged_size_reads_no_further_than_the_file() {
+        struct Longest(Mem, usize);
+        impl FsFile for Longest {
+            fn read_bytes(&mut self, out: &mut [u8]) -> Result<usize> {
+                self.1 = self.1.max(out.len());
+                self.0.read_bytes(out)
+            }
+            fn read_value(&mut self, out: &mut [u8]) -> Result<()> {
+                self.0.read_value(out)
+            }
+        }
+        let mut m = Longest(Mem { data: vec![0xff, 0xff, 0xff, 0xff, 1, 2, 3], at: 0 }, 0);
+        assert_eq!(load(&mut m), Err(Error::BeyondEnd));
+        assert_eq!(m.1, PIECE);
     }
 
     #[test]
@@ -130,11 +146,11 @@ mod tests {
         let mut m = Mem { data: vec![9, 0, 0, 0, 1, 2, 3], at: 0 };
         let mut world = crate::World::new();
         stage_regions(&mut world, vec![8, 9]);
-        let (result, bytes) = load(&mut m);
-        assert_eq!(result, ERROR_BEYOND_END);
-        stage_regions(&mut world, bytes);
+        let result = load(&mut m);
+        assert_eq!(result, Err(Error::BeyondEnd));
+        stage_regions(&mut world, result.unwrap_or_default());
         assert!(take_regions(&mut world).is_none());
         let mut none = Mem { data: vec![1, 0], at: 0 };
-        assert_eq!(load(&mut none).0, ERROR_BEYOND_END);
+        assert_eq!(load(&mut none), Err(Error::BeyondEnd));
     }
 }

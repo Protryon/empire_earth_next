@@ -158,6 +158,7 @@ def cmd_game(a: argparse.Namespace) -> int:
         for name in ("ee-aoc", "ee-sim"):
             src = out_dir / name
             if src.is_file():
+                (game_dir / name).unlink(missing_ok=True)   # never write through a hard link
                 shutil.copy2(src, game_dir / name)
 
     exe = out_dir / "ee-aoc"

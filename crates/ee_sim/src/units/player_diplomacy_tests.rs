@@ -1,4 +1,5 @@
 use super::*;
+
 use crate::units::player::EeUnitsPlayerFields;
 use crate::units::player_save::EeUnitsPlayerSaved;
 use crate::units::player_stats::EeUnitsPlayerStats;
@@ -6,6 +7,9 @@ use crate::units::player_stats::EeUnitsPlayerStats;
 /// Two players: this one (id 1) and the other (address 7, id 2) with its stance toward this one; every call but the
 /// reads is logged.
 struct World {
+    borrows: usize,
+    powers: usize,
+    stance_after_sharing: Option<u32>,
     saved: std::rc::Rc<std::cell::RefCell<EeUnitsPlayerSaved>>,
     other_stance: u32,
     save_vis: bool,
@@ -14,59 +18,90 @@ struct World {
     log: Vec<String>,
 }
 
+fn redraw(world: &mut World, _: &mut crate::World) {
+    world.log.push("redraw".into());
+}
+
 impl PlayerHost for World {
     fn share_bonus(&mut self, remove: bool) {
         self.log.push(format!("share {remove}"));
     }
-    fn redraw_minimap(&mut self) {
-        self.log.push("redraw".into());
-    }
-
-    fn diplomacy(&mut self) -> &mut dyn Diplomacy {
-        self
-    }
-    fn request_sharing(&mut self, other: u64, add: bool) {
+    fn request_sharing(
+        &mut self,
+        _: &dyn crate::world::game_hooks::GameWorld,
+        other: u64,
+        add: bool,
+        _sim_world: &mut crate::World,
+    ) {
+        if let Some(stance) = self.stance_after_sharing.take() {
+            self.other_stance = stance;
+        }
         self.log.push(format!("request {other} {add}"));
     }
 }
 
 impl Diplomacy for World {
-    fn view(&self, p: u64, _: usize) -> View {
+    type Records<'w> = World;
+    fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R, _sim_world: &mut crate::World) -> R {
+        self.borrows += 1;
+        body(self)
+    }
+    fn sight(&mut self, _: &dyn GameWorld, p: u64, on: bool, scope: SightScope, _sim_world: &mut crate::World) {
+        let land = scope == SightScope::Land;
+        self.log.push(format!("sight {p} {on} {land}"));
+        if scope == SightScope::UnitsAndEvents {
+            self.log.push(format!("events {p} {on}"));
+        }
+    }
+    fn clear_view(&mut self, _sim_world: &mut crate::World) {
+        self.log.push("clear selection".into());
+    }
+}
+
+impl Relations for World {
+    fn enemy_sight_powers(&self) -> usize {
+        self.powers
+    }
+
+    fn reconcile(&mut self, other: u64, change: TeamChange) -> bool {
+        self.view(other, change.toward()).stance == 0
+    }
+    fn view(&self, p: u64, toward: usize) -> View {
         let other = p == 7;
         View {
             id: if other { 2 } else { 1 },
             save_vis: self.save_vis,
-            stance: if other { self.other_stance } else { 0 },
+            stance: if other {
+                self.other_stance
+            } else {
+                self.saved.borrow().mEnemies.get(toward).copied().unwrap_or(0)
+            },
         }
-    }
-    fn sight(&mut self, p: u64, on: bool, land: bool) {
-        self.log.push(format!("sight {p} {on} {land}"));
     }
     fn ally(&mut self, p: u64, other: u64, add: bool) {
         self.log.push(format!("ally {p} {other} {add}"));
     }
-    fn events(&mut self, p: u64, show: bool) {
-        self.log.push(format!("events {p} {show}"));
-    }
-    fn refresh_local(&mut self, other: u64) {
-        if other == self.current || self.current == 0 {
-            self.log.push("visibility".into());
-        }
-    }
     fn viewing(&self, _: u64) -> bool {
         self.viewed_other
-    }
-    fn clear_view(&mut self) {
-        self.log.push("clear selection".into());
     }
     fn reset_wonders(&mut self, other: u64) {
         self.log.push(format!("timers {other}"));
     }
-    fn store_stance(&mut self, target: usize, stance: u32) {
+    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) {
+        if matches!(phase, StancePhase::Finish {other} if other == self.current || self.current == 0) {
+            self.log.push("visibility".into());
+        }
         if let Some(slot) = self.saved.borrow_mut().mEnemies.get_mut(target) {
             *slot = stance;
         }
         self.log.push("store".into());
+        if matches!(phase, StancePhase::Finish { .. }) {
+            self.share_bonus(true);
+            self.share_bonus(false);
+        }
+    }
+    fn share_sight(&mut self, enabled: bool) {
+        self.saved.borrow_mut().mSharedLOS = enabled;
     }
     fn set_sharer(&mut self, other: u64, add: bool) {
         self.log.push(format!("sharers {other} {add}"));
@@ -76,20 +111,64 @@ impl Diplomacy for World {
 #[test]
 fn sight_links_are_rechecked_after_each_callback() {
     let flipped = std::cell::Cell::new(false);
-    let mut applied = Vec::new();
-    walk_sight(
-        |previous| match previous {
-            0 => Some((10, false)),
-            10 => Some((20, true)),
-            20 if !flipped.get() => Some((30, true)),
-            _ => None,
-        },
-        |u| {
-            applied.push(u);
-            flipped.set(true);
-        },
-    );
-    assert_eq!(applied, [20]);
+    let step = |previous| match previous {
+        0 => Some((10, false)),
+        10 => Some((20, true)),
+        20 if !flipped.get() => Some((30, true)),
+        _ => None,
+    };
+    assert_eq!(next_affected(0, step), Some(20));
+    flipped.set(true);
+    assert_eq!(next_affected(20, step), None);
+}
+
+#[test]
+fn reciprocal_stance_is_rechecked_after_sharing() {
+    let sim_world = &mut crate::World::new();
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut w = world(0);
+    w.stance_after_sharing = Some(1);
+    let mut r = Records::new();
+    r.fields.mWonderState.powers = vec![5];
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw, sim_world));
+    assert_eq!(w.log, ["request 7 false", "visibility", "store", "share true", "share false", "redraw"]);
+}
+
+#[test]
+fn removing_a_duplicate_sight_sharer_keeps_the_later_entry() {
+    use crate::units::player_lists::PlayerList;
+    let mut w = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new());
+    p.lists = Some(Box::default());
+    let me = w.register_unplaced_player(p);
+    struct Session(std::sync::Mutex<crate::World>, std::sync::atomic::AtomicUsize);
+    use std::{panic::Location, sync::atomic::Ordering};
+    impl GameWorld for Session {
+        fn read(&self, _: &'static Location<'static>, _: &mut dyn FnMut(&crate::World)) {
+            panic!("scan outside sight edit");
+        }
+        fn write(&self, _: &'static Location<'static>, apply: &mut dyn FnMut(&mut crate::World)) {
+            self.1.fetch_add(1, Ordering::Relaxed);
+            apply(&mut self.0.try_lock().unwrap());
+        }
+    }
+    let owner = Session(std::sync::Mutex::new(w), Default::default());
+    let refs = crate::units::player::refs_of(&owner, me).unwrap();
+    with_ref(&refs, |p| {
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.sight_sharer(&owner, 7, true, sim_world));
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.sight_sharer(&owner, 8, true, sim_world));
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.sight_sharer(&owner, 7, true, sim_world));
+        (&owner as &dyn crate::world::game_hooks::GameWorld)
+            .update(|sim_world| p.sight_sharer(&owner, 7, false, sim_world));
+    });
+    // No buildings means neither scan has to yield for a callback.
+    assert_eq!(owner.1.into_inner(), 4);
+    let w = owner.0.into_inner().unwrap();
+    let lists = w.player_by_handle(me).unwrap().lists.as_deref().unwrap();
+    assert_eq!(lists[PlayerList::SightSharers], [8, 7]);
 }
 
 struct Records {
@@ -108,6 +187,7 @@ impl Records {
         let saved = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *self.saved)));
         let fields = std::rc::Rc::new(std::cell::RefCell::new(std::mem::take(&mut *self.fields)));
         w.saved = saved.clone();
+        w.powers = fields.borrow().mWonderState.powers.iter().filter(|&&p| p == POWER_ENEMY_SIGHT).count();
         let mut p = Player {
             h: w,
             backing: crate::units::player::PlayerBacking::Test {
@@ -123,15 +203,27 @@ impl Records {
 }
 
 fn world(other_stance: u32) -> World {
-    World { saved: Default::default(), other_stance, save_vis: true, viewed_other: false, current: 0, log: Vec::new() }
+    World {
+        borrows: 0,
+        powers: 0,
+        stance_after_sharing: None,
+        saved: Default::default(),
+        other_stance,
+        save_vis: true,
+        viewed_other: false,
+        current: 0,
+        log: Vec::new(),
+    }
 }
 
 #[test]
 fn a_mutual_alliance_moves_both_players_sight_and_lists_the_allies() {
+    let sim_world = &mut crate::World::new();
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = world(0);
     let mut r = Records::new();
     r.fields.mWonderState.powers = vec![5, 3, 5];
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw, sim_world));
     assert_eq!(r.saved.mEnemies[2], 0);
     assert_eq!(
         w.log,
@@ -161,33 +253,39 @@ fn a_mutual_alliance_moves_both_players_sight_and_lists_the_allies() {
 
 #[test]
 fn a_one_sided_alliance_only_changes_the_stance() {
+    let sim_world = &mut crate::World::new();
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw, sim_world));
     assert_eq!(r.saved.mEnemies[2], 0);
+    assert_eq!(w.borrows, 1);
     assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
     // without a map the ally is listed at once
     let mut w = world(1);
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, false));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, false, redraw, sim_world));
+    assert_eq!(w.borrows, 1);
     assert_eq!(w.log[0], "ally 0 7 true");
     // the same stance: nothing
     let mut w = world(1);
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, false));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, false, redraw, sim_world));
     assert!(w.log.is_empty());
 }
 
 #[test]
 fn breaking_a_mutual_alliance_drops_the_allies_and_the_viewed_unit() {
+    let sim_world = &mut crate::World::new();
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = world(0);
     w.viewed_other = true;
     w.current = 7;
     let mut r = Records::new();
     r.saved.mEnemies[2] = 0;
     r.fields.mWonderState.powers = vec![5];
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 2, true));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 2, true, redraw, sim_world));
     assert_eq!(r.saved.mEnemies[2], 2);
     assert_eq!(
         w.log,
@@ -212,21 +310,25 @@ fn breaking_a_mutual_alliance_drops_the_allies_and_the_viewed_unit() {
 
 #[test]
 fn without_the_saved_visibility_only_the_stance_changes() {
+    let sim_world = &mut crate::World::new();
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = world(0);
     w.save_vis = false;
     w.current = 99;
     let mut r = Records::new();
-    r.run(&mut w, |p| p.set_diplomatic_stance(7, 0, true));
+    r.run(&mut w, |p| p.set_diplomatic_stance(owner, 7, 0, true, redraw, sim_world));
     assert_eq!(w.log, ["store", "share true", "share false", "redraw"]);
 }
 
 #[test]
 fn sight_sharers_and_the_shared_line_of_sight() {
+    let sim_world = &mut crate::World::new();
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = world(0);
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        p.sight_sharer(7, true);
-        p.sight_sharer(7, false);
+        p.sight_sharer(owner, 7, true, sim_world);
+        p.sight_sharer(owner, 7, false, sim_world);
     });
     assert_eq!(
         w.log,
@@ -242,27 +344,55 @@ fn sight_sharers_and_the_shared_line_of_sight() {
     w.log.clear();
     r.saved.mSharedLOS = true;
     r.run(&mut w, |p| {
-        p.set_shared_los(true);
-        p.set_shared_los(false);
+        p.set_shared_los(true, sim_world);
+        p.set_shared_los(false, sim_world);
     });
     assert!(!r.saved.mSharedLOS);
     assert_eq!(w.log, ["sight 0 false false", "events 0 false", "sight 0 true false", "events 0 true"]);
 }
 
 #[test]
-fn only_mutual_stance_transitions_change_teams() {
+fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
+    let sim_world = &mut crate::World::new();
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut w = world(1);
     let mut r = Records::new();
     r.run(&mut w, |p| {
-        assert!(p.change_stance([1, 2], 7, 0, true).is_none());
-        assert!(p.change_stance([1, 2], 7, 1, true).is_none());
+        let change = p.change_stance(
+            owner,
+            [1, 2],
+            7,
+            0,
+            true,
+            |w, _sim_world| {
+                assert_eq!(w.log.last().unwrap(), "share false");
+                w.other_stance = 0;
+            },
+            sim_world,
+        );
+        assert!(matches!(change, Some(TeamChange::Ally(1, 2))));
+        assert!(p
+            .change_stance(owner, [1, 2], 7, 0, true, |_, _| panic!("unchanged stance must not redraw"), sim_world)
+            .is_none());
+    });
+}
+
+#[test]
+fn only_mutual_stance_transitions_change_teams() {
+    let sim_world = &mut crate::World::new();
+    let owner = &crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
+    let mut w = world(1);
+    let mut r = Records::new();
+    r.run(&mut w, |p| {
+        assert!(p.change_stance(owner, [1, 2], 7, 0, true, redraw, sim_world).is_none());
+        assert!(p.change_stance(owner, [1, 2], 7, 1, true, redraw, sim_world).is_none());
     });
     w.other_stance = 0;
     r.run(&mut w, |p| {
-        assert!(matches!(p.change_stance([1, 2], 7, 0, true), Some(TeamChange::Ally(1, 2))));
-        assert!(p.change_stance([1, 2], 7, 0, true).is_none());
-        assert!(matches!(p.change_stance([1, 2], 7, 1, true), Some(TeamChange::Break(1, 2))));
-        assert!(p.change_stance([1, 2], 7, 2, true).is_none());
+        assert!(matches!(p.change_stance(owner, [1, 2], 7, 0, true, redraw, sim_world), Some(TeamChange::Ally(1, 2))));
+        assert!(p.change_stance(owner, [1, 2], 7, 0, true, redraw, sim_world).is_none());
+        assert!(matches!(p.change_stance(owner, [1, 2], 7, 1, true, redraw, sim_world), Some(TeamChange::Break(1, 2))));
+        assert!(p.change_stance(owner, [1, 2], 7, 2, true, redraw, sim_world).is_none());
     });
 }
 
@@ -283,9 +413,82 @@ fn load_uses_each_staged_players_own_sight_setting_and_archive_order() {
     old.saved.mEnemies[2] = 1;
     w.set_player(crate::ids::PlayerId::new(1).unwrap(), old);
     w.player_by_handle_mut(c).unwrap().saved.mEnemies[2] = 1;
-    super::RestoreSight(&[c as usize, a as usize, b as usize]).restore(&mut w);
+    super::restore_shared_sight(&mut w, &[c as usize, a as usize, b as usize]);
     let allies = |p| &w.player_by_handle(p).unwrap().lists.as_deref().unwrap()[PlayerList::Allies];
     assert_eq!(allies(a), &[c, b]);
     assert!(allies(b).is_empty());
     assert_eq!(allies(c), &[a]);
+}
+
+#[test]
+fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_live() {
+    use crate::app::teams_ffi::all_in;
+    let mut w = crate::World::new();
+    let mut first = Box::new(crate::world::Player::new());
+    let mut second = Box::new(crate::world::Player::new());
+    let (a, b) = (w.name_player(&mut first), w.name_player(&mut second));
+    second.saved.mEnemies[1] = 1;
+    w.set_player(crate::ids::PlayerId::from_index(1).unwrap(), first);
+    w.set_player(crate::ids::PlayerId::from_index(2).unwrap(), second);
+    let join = || Reconcile { other: b, change: TeamChange::Ally(1, 2) };
+    assert!(!join().apply_in(&mut w));
+    assert!(all_in(&w).is_empty());
+    w.player_by_handle_mut(b).unwrap().saved.mEnemies[1] = 0;
+    assert!(join().apply_in(&mut w));
+    assert_eq!(all_in(&w), &[vec![1, 2]]);
+    Departure::Finished { local: false, won: true, scenario: true, time: 93 }.record(&mut w, a, 1);
+    assert_eq!(all_in(&w), &[vec![2]]);
+    let former = w.player_by_handle(a).unwrap();
+    assert!(former.rts.mSeesAll);
+    assert_eq!(former.statistics.mEndTime, 93);
+    assert!(!former.saved.mDisconnected);
+    Departure::Disconnected.record(&mut w, b, 2);
+    assert!(w.player_by_handle(b).unwrap().saved.mDisconnected);
+    // Removing the final player keeps an empty team in the retail list.
+    assert_eq!(all_in(&w), &[Vec::<u32>::new()]);
+}
+
+#[test]
+fn each_phase_stores_its_stance() {
+    let mut w = crate::World::new();
+    let player = w.register_unplaced_player(Box::new(crate::world::Player::new()));
+    publish_stance(&mut w, player, (2, 1), StancePhase::BeforeSight);
+    assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 1);
+    publish_stance(&mut w, player, (2, 0), StancePhase::Finish { other: 7 });
+    assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 0);
+}
+
+#[test]
+fn disconnect_checks_observer_status_before_marking_out() {
+    let mut w = crate::World::new();
+    let mut p = Box::new(crate::world::Player::new());
+    p.rts.mObserverMode = true;
+    let pl = w.register_unplaced_player(p);
+    Departure::Disconnected.record(&mut w, pl, 1);
+    assert!(!w.player_by_handle(pl).unwrap().saved.mDisconnected);
+}
+
+#[test]
+fn guard_blocks_only_a_local_loss_and_finishing_keeps_the_network_slot() {
+    let mut world = crate::World::new();
+    world.defeat_guard.configure(true);
+    let mut seat = Box::new(crate::world::Player::new());
+    seat.rts.mObserverMode = false;
+    seat.rts.mSlot = 9;
+    seat.rts.mSeesAll = false;
+    let player = world.name_player(&mut seat);
+    world.set_player(crate::ids::PlayerId::new(1).unwrap(), seat);
+    crate::app::teams_ffi::append_in(&mut world, vec![vec![1]]);
+    let finish = |local| Departure::Finished { won: false, scenario: true, local, time: 731 };
+    assert!(!finish(true).record(&mut world, player, 1));
+    assert!(crate::app::teams_ffi::contains_in(&world, 0, 1));
+    assert!(!world.player_by_handle(player).unwrap().rts.mObserverMode);
+    assert!(finish(false).record(&mut world, player, 1));
+    assert!(!crate::app::teams_ffi::contains_in(&world, 0, 1));
+    let seat = world.player_by_handle(player).unwrap();
+    assert!(seat.rts.mObserverMode);
+    assert!(!seat.rts.mSeesAll);
+    assert!(!seat.saved.mDisconnected);
+    assert_eq!((seat.statistics.mEndTime, seat.rts.mSlot), (731, 9));
+    assert_eq!(world.defeat_guard.hits(), 1);
 }

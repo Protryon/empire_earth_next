@@ -1,0 +1,292 @@
+//! main_form_calls.rs over the recording fake: each call's shims, in the original's order.
+
+use super::*;
+use crate::sim_world::WorldScope;
+use crate::ui_host::game_cpp::Fake;
+
+const AT: [f32; 2] = [1.0, 2.0];
+
+/// Runs `test` with a host over `fake` and a call that has a session.
+fn run<R>(fake: &mut Fake, test: impl FnOnce(&mut Host<'_, '_, Fake>, &mut World) -> R) -> R {
+    let scope = WorldScope::read();
+    let mut rec = FormCallHead::new(&scope);
+    rec.owner = Some(crate::sim_world::cell());
+    rec.session = Some(Default::default());
+    test(&mut Host { c: fake, rec: &mut rec }, &mut World::new())
+}
+
+/// The shims one call runs.
+fn calls<R>(test: impl FnOnce(&mut Host<'_, '_, Fake>, &mut World) -> R) -> String {
+    let mut fake = Fake::default();
+    run(&mut fake, test);
+    fake.calls()
+}
+
+/// A call whose form is gone has no session. The camera's targets, the ghosts and the previews belong to one.
+#[test]
+fn a_stale_form_leaves_another_sessions_targets_and_ghosts_alone() {
+    let scope = WorldScope::read();
+    let mut rec = FormCallHead::new(&scope);
+    let mut fake = Fake::default();
+    let h = &mut Host { c: &mut fake, rec: &mut rec };
+    let world = &mut World::new();
+    h.clear_camera_targets(world);
+    h.stop_following(world);
+    h.preview_placement(world);
+    h.preview_ghosts(world);
+    h.ghost_of_node(world);
+    h.ghost_of_calamity(world);
+    h.lock_ghosts();
+    h.clear_ghosts(world);
+    h.unlock_ghosts();
+    // the gate's direction stays the caller's
+    assert_eq!(h.preview_gate(AT, 5, world), 5);
+    assert_eq!(h.preview_gate_at_mouse(6, world), 6);
+    assert!(fake.log.is_empty());
+}
+
+#[test]
+fn the_mouse_and_the_keys() {
+    let mut f = Fake::default();
+    f.answer("mouse_left_down", &[1]).answer("mouse_right_just_unpressed", &[1]);
+    let buttons = run(&mut f, |h, _| h.buttons());
+    assert_eq!(buttons.left, ButtonState { held: true, ..Default::default() });
+    assert_eq!(buttons.right, ButtonState { released: true, ..Default::default() });
+    assert_eq!(f.log.len(), 6);
+    let mut f = Fake::default();
+    f.answer("key_exists", &[1]).answer("key_just_pressed", &[1]);
+    assert_eq!(run(&mut f, |h, _| h.key(42)), Some(KeyState { held: false, just_pressed: true }));
+    assert_eq!(run(&mut f, |h, _| h.key(42)), None);
+    let mut f = Fake::default();
+    f.answer("mf_mouse_x", &[5]);
+    // (a form that is gone has the normal mode)
+    assert_eq!(run(&mut f, |h, _| h.mouse_and_mode()), ([5.0, 0.0], MouseMode::Normal));
+    assert_eq!(
+        calls(|h, _| h.reset_mouse([1.0, 2.0, 3.0, 4.0])),
+        "mouse_shift_off()\nmouse_set_pointer(0)\nmouse_set_bounds(1.0, 2.0, 3.0, 4.0)"
+    );
+}
+
+#[test]
+fn the_mouse_modes_reads() {
+    let mut f = Fake::default();
+    f.answer("picked_owner_hostile", &[1]).answer("picked_seen_by_current", &[1]);
+    assert!(run(&mut f, |h, world| h.picked_hostile_seen(world)));
+    assert_eq!(run(&mut Fake::default(), |h, world| h.picked_id(world)), 0);
+    let mut f = Fake::default();
+    f.answer("mf_first_selected", &[1]).answer("mf_has_first", &[1]);
+    assert_eq!(run(&mut f, |h, world| h.hold_first(world)), FirstSelected { found: true, present: true });
+    assert_eq!(f.calls(), "mf_first_clear(form)\nmf_first_selected(form)\nmf_has_first(form)");
+    let mut f = Fake::default();
+    f.answer("first_distance_squared", &[16]).answer("first_min_range", &[4]);
+    assert!(run(&mut f, |h, world| h.first_in_range([1.0, 2.0, 3.0], world)));
+    assert_eq!(f.log[0], "first_distance_squared(form, 1.0, 2.0, 3.0)");
+    let mut f = Fake::default();
+    f.answer("ghost_count", &[3]).answer("ghost_tile_x", &[9]).answer("ghost_tile_y", &[-2]);
+    assert_eq!(run(&mut f, |h, world| h.ghost_count(world)), 3);
+    assert_eq!(run(&mut f, |h, world| h.ghost_tile(1, world)), [9, -2]);
+    // the point: the map point, or the tile (from -10000)
+    let mut f = Fake::default();
+    f.answer("md_point", &[1]).answer("md_point_x", &[5]).answer("md_point_z", &[2]);
+    assert_eq!(run(&mut f, |h, world| h.point(AT, world)), (true, [5.0, 0.0, 2.0]));
+    assert!(f.calls().starts_with("md_point_reset()\nmd_point(form, 1.0, 2.0)"));
+    let mut f = Fake::default();
+    assert_eq!(run(&mut f, |h, world| h.point_tile(AT, world)), (false, [0, 0]));
+    assert_eq!(f.calls(), "md_point_xy(form, 1.0, 2.0, out, out)");
+    let mut f = Fake::default();
+    f.answer("md_can_convert", &[1]).answer("md_in_range", &[1]);
+    let check = run(&mut f, |h, world| h.can_convert(2, true, world));
+    assert_eq!(check, ConversionCheck { converts: true, in_range: true });
+    let mut f = Fake::default();
+    f.answer("md_damage", &[2]);
+    assert_eq!(run(&mut f, |h, world| h.damage_factor(1, 2, world)), 2.0);
+    assert_eq!(f.calls(), "md_damage(form, 1, 2)");
+}
+
+#[test]
+fn the_mouse_modes_actions() {
+    assert_eq!(calls(|h, world| h.switch_ui_state(3, world)), "mf_set_ui_state(form, 3)");
+    assert_eq!(calls(|h, world| h.cancel_placement(world)), "mf_has_wall(form)\nmf_gate_cancel(form)");
+    assert_eq!(calls(|h, world| h.add_event([7, 8], 5, world)), "player_add_event(7, 8, 5)");
+    assert_eq!(calls(|h, world| h.send_unload([7, 8], world)), "md_send_unload(form, 7, 8)");
+    assert_eq!(calls(|h, world| h.send_rally(AT, 7, true, world)), "md_send_rally(form, 1.0, 2.0, 7, 1)");
+    assert_eq!(calls(|h, world| h.send_convert(true, world)), "md_send_convert(form, true)");
+    assert_eq!(
+        calls(|h, world| h.show_order(AT, OrderTarget::PickedComplex, world)),
+        "md_has_picked(form)\nmd_order_at_none(1.0, 2.0)"
+    );
+    assert_eq!(
+        calls(|h, world| h.show_calamity_effect([1.0, 2.0, 3.0], world)),
+        "md_calamity_effect(form, 1.0, 2.0, 3.0)"
+    );
+    let mut f = Fake::default();
+    f.answer("end_cinematic_event_new", &[9]);
+    run(&mut f, |h, _| h.end_cinematic());
+    assert_eq!(f.calls(), "end_cinematic_event_new()\npost_event(EventKey(9))\nevent_dereference(EventKey(9))");
+    let mut f = Fake::default();
+    f.out("gate_preview", 3);
+    assert_eq!(run(&mut f, |h, world| h.preview_gate(AT, 7, world)), 3);
+    assert_eq!(f.calls(), "mf_gate_create_ghost(form)\ngate_preview(form, 1.0, 2.0, out)");
+}
+
+#[test]
+fn the_pick_and_the_panel_groups() {
+    let mut f = Fake::default();
+    f.answer("mf_pick", &[5]).answer("mf_picked_is_wall", &[1]);
+    assert_eq!(run(&mut f, |h, world| h.pick_under_mouse(world)), Picked::Wall);
+    assert_eq!(run(&mut Fake::default(), |h, world| h.pick_under_mouse(world)), Picked::Nothing);
+    assert_eq!(
+        calls(|h, world| {
+            assert!(!h.group_wants_refresh(world));
+            h.select_group(world);
+        }),
+        "mf_current_group(form)\nmf_group_wants_refresh(form)\nmf_current_group(form)"
+    );
+    // the statistics group: refresh and select are its own, reset and wants-refresh nothing
+    let mut f = Fake::default();
+    f.answer("mf_current_group", &[1, 1, 1, 1]);
+    run(&mut f, |h, world| {
+        assert!(!h.group_wants_refresh(world));
+        h.reset_group(world);
+        h.refresh_group(world);
+        h.select_group(world);
+    });
+    assert_eq!(
+        f.calls(),
+        "mf_current_group(form)\nmf_current_group(form)\nmf_current_group(form)\nrefresh_statistics()\nmf_current_group(form)\nselect_statistics()"
+    );
+    for kind in 2..=5 {
+        let mut f = Fake::default();
+        f.answer("mf_current_group", &[kind, kind]);
+        run(&mut f, |h, world| {
+            h.refresh_group(world);
+            h.select_group(world);
+        });
+        assert_eq!(f.calls(), "mf_current_group(form)\nmf_current_group(form)");
+    }
+}
+
+#[test]
+fn the_dialog_message() {
+    let mut f = Fake::default();
+    f.answer("mf_info_has_button", &[0, 1]);
+    run(&mut f, |h, world| {
+        assert!(!h.message_has_button(world));
+        assert!(h.message_has_button(world));
+    });
+    assert_eq!(f.calls(), "mf_info_has_button(form)\nmf_info_has_button(form)");
+    let mut f = Fake::default();
+    f.answer("mf_info_portrait_id", &[31]);
+    run(&mut f, |h, world| h.show_message_portrait(world));
+    assert_eq!(f.calls(), "mf_info_portrait_id(form)");
+}
+
+#[test]
+fn a_hot_key_makes_an_event_for_each_code() {
+    let mut f = Fake::default();
+    f.answer("screen_event_new", &[50, 51]);
+    let key = FormHotKey { key: 1, modifiers: [2, 3, 4], events: [EE_SCREENS_MF_NO_EVENT, 3, 4, 0], always: true };
+    run(&mut f, |h, _| h.add_hot_key(&key));
+    assert_eq!(
+        f.calls(),
+        "screen_event_new(3)\nscreen_event_new(4)\nscreen_event_new(0)\nmf_add_hot_key(form, 1, 2, 3, 4, \
+         [None, Some(EventKey(50)), Some(EventKey(51)), None], 0, true)"
+    );
+}
+
+#[test]
+fn the_held_units_nodes_and_media() {
+    let mut f = Fake::default();
+    f.answer("mf_unit", &[5]).answer("unit_has_complex", &[1]);
+    assert_eq!(run(&mut f, |h, world| h.hold_unit(3, world)), HeldUnit::Complex);
+    assert_eq!(f.calls(), "mf_unit_load(form, 3)\nmf_unit(form)\nunit_has_complex(5)");
+    let mut f = Fake::default();
+    f.answer("selected_count", &[2]).answer("mf_has_caster", &[1]);
+    assert!(run(&mut f, |h, world| h.hold_caster(world)));
+    assert_eq!(f.calls(), "selected_count()\nmf_caster_first(form)\nmf_has_caster(form)");
+    let mut f = Fake::default();
+    f.answer("mf_has_node", &[1, 1]).answer("mf_node_class_exists", &[1]);
+    assert!(run(&mut f, |h, world| h.hold_node(5, world)));
+    assert!(run(&mut f, |h, world| h.node_has_class(world)));
+    assert_eq!(f.calls(), "mf_node_load(form, 5)\nmf_has_node(form)\nmf_has_node(form)\nmf_node_class_exists(form)");
+    let mut f = Fake::default();
+    f.answer("current_player", &[1]);
+    run(&mut f, |h, world| h.refresh_saved_group(215, world));
+    assert_eq!(f.calls(), "current_player()\nplayer_group(3)");
+}
+
+#[test]
+fn the_gate_and_the_wall() {
+    // the gate's wall search answers the wall's direction
+    let mut f = Fake::default();
+    f.answer("mf_find_gate_wall", &[1, 0]).out("mf_find_gate_wall", 3);
+    assert_eq!(run(&mut f, |h, world| h.find_gate_wall([10, 11], 2, world)), Some(3));
+    assert_eq!(f.calls(), "mf_tile_x(10)\nmf_tile_y(11)\nmf_find_gate_wall(out)");
+    assert_eq!(run(&mut f, |h, world| h.find_gate_wall([10, 11], 2, world)), None);
+    // the wall's preview: each tile, then the running placement's wall or the form's
+    assert_eq!(
+        calls(|h, world| h.preview_wall(&[[1, 2], [3, 4]], world)),
+        "mf_tiles_clear()\nmf_tile_x(1)\nmf_tile_y(2)\nmf_tiles_add()\nmf_tile_x(3)\nmf_tile_y(4)\nmf_tiles_add()\n\
+         mf_has_wall(form)\nmf_preview_wall_form(form)"
+    );
+    let mut f = Fake::default();
+    f.answer("mf_has_wall", &[1]);
+    run(&mut f, |h, world| h.preview_wall(&[], world));
+    assert_eq!(f.calls(), "mf_tiles_clear()\nmf_has_wall(form)\nmf_preview_wall_call(form)");
+    assert_eq!(calls(|h, world| h.end_gate(world)), "mf_gate_terminate(form)");
+    assert_eq!(calls(|h, world| h.end_wall(world)), "mf_wall_terminate(form)");
+}
+
+#[test]
+fn the_rest_of_the_form() {
+    let mut f = Fake::default();
+    f.answer("graphics", &[1]);
+    run(&mut f, |h, _| h.post_ui_render_object());
+    assert_eq!(f.calls(), "graphics()\ngfx_clear_render_objects()\ngfx_push_ui_render_object()");
+    assert_eq!(
+        calls(|h, world| h.hold_wonder_countdown(9, 30, world)),
+        "mf_wonder_format()\nmf_wonder_print(form, 9, 30)"
+    );
+    // (the shims that take one call with the arguments passed on)
+    for (name, seen) in [
+        ("sc_mg_pointer(1)", calls(|h, _| h.set_pointer(1))),
+        ("md_tile_seen(form)", calls(|h, world| h.tile_seen(world))),
+        ("md_pick(form, 1.0, 2.0)", calls(|h, world| h.pick(AT, world))),
+        ("md_preview(form)", calls(|h, world| h.preview_ghosts(world))),
+        ("md_calamity_check(form, 1.0, 2.0)", calls(|h, world| h.check_calamity(AT, world))),
+        ("md_in_game_view(form, 1.0, 2.0)", calls(|h, _| h.in_game_view(AT))),
+        ("md_entity_enabled(form, 1)", calls(|h, _| h.entity_group_enabled(1))),
+        ("md_set_entity_group(form, 1)", calls(|h, world| h.select_entity_group(1, world))),
+        ("md_gate_clear(form)", calls(|h, world| h.clear_gate_ghosts(world))),
+        ("mf_poll(form)", calls(|h, _| h.poll())),
+        ("mf_scroll(form)", calls(|h, world| h.scroll_at_edges(world))),
+        ("mf_population()", calls(|h, world| h.population(world))),
+        ("mf_lag_color(form, 1, 2)", calls(|h, world| h.color_lag_icon(1, 2, world))),
+        ("mf_label_player_color(form, 1, 2)", calls(|h, world| h.color_label(1, 2, world))),
+        ("mf_play_sound(1)", calls(|h, _| h.play_sound(1))),
+        ("mf_media_get(form, 1)\nmf_has_media(form)", calls(|h, _| h.hold_media(1))),
+        ("mf_media_old_load(form)\nmf_has_media_old(form)", calls(|h, _| h.hold_old_media())),
+        ("mf_calamity_load(form, 1)\nmf_has_calamity(form)", calls(|h, world| h.hold_calamity(1, world))),
+        ("sc_mg_show_dialog()", calls(|h, _| h.post_show_dialog())),
+        ("hud_icon_bar_update()", calls(|h, world| h.update_icon_bar(world))),
+    ] {
+        assert_eq!(seen, name);
+    }
+}
+
+#[test]
+fn hud_gestures_do_not_query_toolkit_controls() {
+    assert_eq!(calls(|h, _| h.mode_captured()), "");
+}
+
+#[test]
+fn the_messages_the_host_builds() {
+    use crate::hud::hud_sends::{airport, attack_ground, flare};
+    let sent = |message| format!("hud_send({message:?})");
+    assert_eq!(
+        calls(|h, _| h.send_airport(AirportCommand::Bomber, AT, 3, true)),
+        sent(airport(AirportCommand::Bomber, AT, 3, true))
+    );
+    assert_eq!(calls(|h, _| h.send_attack_ground(AT)), sent(attack_ground(AT)));
+    assert_eq!(calls(|h, _| h.send_flare([4, -5])), sent(flare([4, -5])));
+}

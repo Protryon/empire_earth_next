@@ -1,0 +1,29 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -636,4 +636,19 @@
+ end
+
++local function nearby_mine(memory, worker, patch, tower)
++    if not memory.cp or memory.cp.epoch < 2 or memory.t.deathmatch or not memory.town_x or memory.town_x < 0
++        or (patch.kind ~= "gold" and patch.kind ~= "iron") then return false end
++    local x, y = memory.town_x, memory.town_y
++    if d2(x, y, worker.x, worker.y) > 144 or d2(x, y, patch.x, patch.y) > 144
++        or d2(worker.x, worker.y, patch.x, patch.y) > 144 or d2(x, y, tower.x, tower.y) <= (18 + tower.radius)^2
++        or not ai.reach(worker.x, worker.y, patch.x, patch.y) or not ai.reach(x, y, patch.x, patch.y) then return false end
++    if sStep.local_mine ~= patch.id then
++        sStep.local_mine = patch.id
++        print(string.format("classic_lua tower.local patch=%d kind=%s from=%d,%d to=%d,%d tower=%d,%d", patch.id, patch.kind,
++            worker.x, worker.y, patch.x, patch.y, tower.x, tower.y))
++    end
++    return true
++end
++
+ -- The direct segment is an estimate. Let workers already under fire move
+ -- toward safety if their distance from the tower increases throughout.
+@@ -655,5 +670,5 @@
+             local cross = x * dy - y * dx
+             local at_site = d2(target.x, target.y, t.x, t.y) <= r2
+-            if at_site or mine_blocked(t, target.id)
++            if at_site or (mine_blocked(t, target.id) and not nearby_mine(memory, unit, target, t))
+                 or (CHECK_CROSSING and along > 0 and along < len2 and cross * cross <= r2 * len2) then
+                 if memory.tower_log ~= sStep.time then

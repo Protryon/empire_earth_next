@@ -1,15 +1,16 @@
 use super::*;
 use crate::gfx::raster::LogRaster;
-use std::sync::Mutex;
 
-/// The media are one set of statics: one test at a time.
-static LOCK: Mutex<()> = Mutex::new(());
+fn no_models(_: &mut System, _: bool) {}
 
-fn no_models(_: bool) {}
+fn no_effects(_: &mut System) {}
 
-fn no_effects(context: *mut c_void) {
-    // SAFETY: the tests pass a Vec<String>
-    unsafe { (*(context as *mut Vec<String>)).push("effects".into()) }
+fn test_object() -> Gobj {
+    let session = ee_sim::world::game_hooks::SharedWorld::default();
+    let mut rows = ee_sim::geom::graphic_store::GraphicTable::default();
+    let handle = rows.push(crate::gfx::effect_reads::tests::graphic_allocation(Default::default()), &session.collision);
+    session.graphics.retire(session.graphics.replace(rows, |_| {}));
+    Gobj::of(&session.graphics, handle).unwrap()
 }
 
 fn unit() -> EeGfxRenderUnit<'static> {
@@ -21,7 +22,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         transformation: t,
         player_color: c(0.5, 0.25, 0.125),
         tint_color: c(0.0, 0.5, 1.0),
-        object: 0x10 as EeGfxObject,
+        object: Some(test_object()),
         model: EeGfxModel::test_loaded(0x20),
         texture: EeGfxTexture::for_test(0x30),
         center: Ge3DPoint::default(),
@@ -29,7 +30,7 @@ fn unit() -> EeGfxRenderUnit<'static> {
         drawn: true,
         alpha_ref: 0.5,
         object_opacity: 0.8,
-        object2: std::ptr::null_mut(),
+        object2: None,
         model2: EeGfxModel::NULL,
         texture2: EeGfxTexture::NONE,
         drawn2: false,
@@ -65,21 +66,19 @@ fn unit() -> EeGfxRenderUnit<'static> {
 }
 
 struct Frame<'a> {
-    vp: ee_sim::world::camera_targets::FrameViewport,
+    vp: crate::camera::FrameViewport,
     units: Vec<EeGfxRenderUnit<'a>>,
     units0: Vec<u32>,
     selected: Vec<u32>,
-    log: Vec<String>,
 }
 
 impl<'a> Frame<'a> {
     fn new(units: Vec<EeGfxRenderUnit<'a>>) -> Frame<'a> {
         let all = (0..units.len() as u32).collect::<Vec<_>>();
-        Frame { vp: Default::default(), units, units0: all.clone(), selected: all, log: Vec::new() }
+        Frame { vp: Default::default(), units, units0: all.clone(), selected: all }
     }
     fn scene(&mut self) -> EeGfxUnitsScene<'_> {
         EeGfxUnitsScene {
-            context: &mut self.log as *mut Vec<String> as *mut c_void,
             viewport: &self.vp,
             orthographic: false,
             cinematic: false,
@@ -105,7 +104,7 @@ impl<'a> Frame<'a> {
             ghosts: &[],
             debug_unit: -1,
             debug_text: &[],
-            draw_effects: no_effects,
+            draw_effects: &no_effects,
             models: no_models,
         }
     }
@@ -113,7 +112,6 @@ impl<'a> Frame<'a> {
 
 #[test]
 fn the_media_are_loaded_and_released() {
-    let _g = LOCK.lock().unwrap();
     let mut x = LogRaster::default();
     x.drawn(false, |d| {
         load_media(d, 2);
@@ -125,15 +123,18 @@ fn the_media_are_loaded_and_released() {
     assert_eq!(textures[0], "texture textures\\DottedLine 16 false 0 0 2");
     assert_eq!(textures[1], "texture textures\\UnitCommandConfirmation 16 true 1 1 2");
     assert_eq!(textures.len(), 6);
-    assert_eq!(x.model(get(RING_MODEL)).triangles.len(), 10);
-    assert_eq!(x.model(get(SELECTION0 + 2)).opacities, vec![1.0; 20]);
-    assert!(!command_texture(1).is_none() && !line_texture().is_none());
+    assert_eq!(x.model(kept(&x, RING_MODEL)).triangles.len(), 10);
+    assert_eq!(x.model(kept(&x, SELECTION0 + 2)).opacities, vec![1.0; 20]);
+    {
+        let media = &x.tables.borrow().media;
+        assert!(!command_texture_in(media, 1).is_none() && !media.units_textures[LINE_TEXTURE].is_none());
+    }
     x.drawn(false, |d| {
         release_media(d);
         0
     });
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("dereference")).count(), 4);
-    assert!(command_texture(0).is_none());
+    assert!(command_texture_in(&x.tables.borrow().media, 0).is_none());
 }
 
 #[test]
@@ -163,7 +164,6 @@ fn air_units_get_the_small_ring_and_ground_units_one_by_size() {
 
 #[test]
 fn the_area_effect_ring_colours_one_segment_per_strength_point() {
-    let _g = LOCK.lock().unwrap();
     let mut x = LogRaster::default();
     x.drawn(false, |d| {
         load_media(d, 0);
@@ -179,7 +179,7 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
         draw_rings(d, &l, 0.0);
         0
     });
-    assert!(x.calls.contains(&format!("store {} 21 0", crate::gfx::raster::log_id(get(RING_MODEL)))));
+    assert!(x.calls.contains(&format!("store {} 21 0", crate::gfx::raster::log_id(kept(&x, RING_MODEL)))));
     assert_eq!(x.calls.iter().filter(|c| c.starts_with("draw")).count(), 1);
     x.drawn(false, |d| {
         release_media(d);
@@ -190,7 +190,7 @@ fn the_area_effect_ring_colours_one_segment_per_strength_point() {
 #[test]
 fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let mut u = unit();
-    u.object2 = 0x40 as EeGfxObject;
+    u.object2 = Some(test_object());
     u.model2 = EeGfxModel::test_loaded(0x50);
     u.drawn2 = true;
     u.second_full_opacity = true;
@@ -199,7 +199,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let models = [Some(ee_sim::geom::model_handle::ModelHandle::new(0x60, std::num::NonZeroU32::MIN))];
     u.wheel_angles = &angles;
     u.wheel_models = &models;
-    let mut f = Frame::new(vec![u]);
+    let mut f = Frame::new(vec![u.clone()]);
     let mut s = f.scene();
     s.model_detail = 1;
     let mut x = LogRaster::default();
@@ -210,7 +210,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
     let want = [
         "alpharef 0.5",
         "zbuffer 2",
-        "group 16 0.5 0.25 0.125 2",
+        &format!("group {} 0.5 0.25 0.125 2", u.object.as_ref().unwrap().handle()),
         "opacity 0.5",
         "own texture",
         "frame textures 32 48",
@@ -218,7 +218,7 @@ fn a_unit_model_takes_its_detail_opacity_and_second_model() {
         "frame 4",
         "draw 0.4",
         "texture",
-        "group 64 0.5 0.25 0.125 0",
+        &format!("group {} 0.5 0.25 0.125 0", u.object2.as_ref().unwrap().handle()),
         "transform 10 20 1",
         "opacity 1",
         "draw 0.8",
@@ -258,13 +258,17 @@ fn a_tinted_unit_is_drawn_in_its_fog_band_and_the_fog_put_back() {
 #[test]
 fn the_scene_skips_the_rings_and_bars_in_cinematics() {
     let mut f = Frame::new(vec![unit()]);
+    let log = std::cell::RefCell::new(Vec::new());
+    let effects = |_: &mut System| log.borrow_mut().push("effects");
     let mut s = f.scene();
     s.cinematic = true;
+    s.draw_effects = &effects;
     let mut x = LogRaster { alpha_ref: 0.75, ..LogRaster::default() };
-    render_scene(&s, |draws, f| x.drawn(draws, f));
+    // in a held system, which nothing in the scene may lock again
+    crate::gfx::raster::no_system::held(|g| render_scene(&s, g, |_, draws, f| x.drawn(draws, f)));
     assert!(!x.calls.iter().any(|c| c.starts_with("depth")));
     assert_eq!(x.calls.last().unwrap(), "alpharef 0.75");
-    assert_eq!(f.log, ["effects"]);
+    assert_eq!(*log.borrow(), ["effects"]);
 }
 
 #[test]
@@ -320,4 +324,9 @@ fn a_placement_outlines_land_buildings_in_batches() {
         0
     });
     assert!(x.calls.is_empty());
+}
+
+/// The model `x`'s media keep in slot `i`.
+fn kept(x: &LogRaster, i: usize) -> EeGfxModel {
+    crate::gfx::ro_media::model(x.tables.borrow().media.units_models[i])
 }

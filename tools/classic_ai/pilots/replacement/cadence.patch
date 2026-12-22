@@ -1,0 +1,57 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -573,4 +573,7 @@
+             break
+         end
++        if view.epoch >= 2 and R.class_of(q.class).category == "soldier" and M.is_military_class(q.class) then
++            M.state(memory).last_soldier = view.time
++        end
+         made = made + 1
+         j = j + 1
+@@ -594,4 +597,32 @@
+     end
+     return n
++end
++
++-- A training request is not a replacement. While saving for an age,
++-- let an idle barracks start one local soldier after a minute with
++-- no new land orders. Leave the last two citizens' food alone.
++local function cover_order(view, memory, class, cost)
++    local um = M.state(memory)
++    if not um.enabled or view.epoch < 2 or memory.t.deathmatch or view.town_x < 0
++            or view.time - (um.last_soldier or 0) < 60000 then return false end
++    if R.class_of(class).category ~= "soldier" or not M.is_military_class(class) then return false end
++    local share, need = M.reserve_share(view, memory)
++    if share < 1000 or not need then return false end
++    local stock = view.stock
++    if stock.food < 2 * (M.cost(C.citizen).food or 0) + (cost.food or 0) then return false end
++    for _, r in ipairs(RES) do
++        if (cost[r] or 0) > stock[r] then return false end
++    end
++    local gold = (need.gold or 0) - stock.gold
++    local iron = (need.iron or 0) - stock.iron
++    if math.max(gold, iron) < 300 then return false end
++    for _, u in ipairs(M.producers(view, class, true)) do
++        if u.queue == 0 and R.d2(view.town_x, view.town_y, u.x, u.y) <= 576 then
++            local tech = M.class_tech(view, class)
++            local live = tech and ai.techs{id=tech.id}[1]
++            if live and live.affordable and live.producible then return u.id end
++        end
++    end
++    return false
+ end
+
+@@ -666,4 +697,13 @@
+                             q.n = q.n - made
+                         end
++                    else
++                        local id = cover_order(view, memory, q.class, cost)
++                        if id and ai.train(id, q.class, 1) == "ok" then
++                            R.touch(id)
++                            um.last_soldier = view.time
++                            um.waiting[q.class] = math.max(0, (um.waiting[q.class] or 0) - 1)
++                            q.n, room = q.n - 1, room - size
++                            print(string.format("classic_lua relief.train type=%s producer=%d", q.class, id))
++                        end
+                     end
+                     k = k + 1

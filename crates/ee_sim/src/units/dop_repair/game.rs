@@ -1,252 +1,211 @@
 //! Bind the pointer repair to the live unit and its owning player.
 
 use super::*;
-use crate::ids::PatrolGroupId;
 use crate::units::cu_body::game::Game;
-use crate::units::dop_records::{RecordEdit, RecordUpdate};
-use crate::units::{cu_body, goal_calls, goal_obj, goals, host_fwd, player_lists, rec, tech_cases};
-use crate::world::unit_fields::behavior_id_from_index;
-use crate::world::{game_hooks as world, unit::PendingComplexUnitRefs};
+use crate::units::dop_records::RecordUpdate;
+use crate::units::{cu_body, goals, host_fwd, player_lists, rec};
+
+use crate::units::player_units::wonders::{Pause, Pending};
+use crate::world::preload::PreloadPost;
+use std::ops::ControlFlow;
 
 struct Repair {
-    unit: u64,
-    version: Version,
+    walk: GoalRepairs,
+    stranded: bool,
 }
 
-impl GoalRepair for Repair {
-    fn queues(&self) -> usize {
-        goals::unit_queues(self.unit).len()
-    }
-    fn goal(&self, queue: usize, index: usize) -> Option<u64> {
-        goals::with_queue(self.unit, queue, |q| q.goal(index)).flatten()
-    }
-    fn repair(&mut self, goal: u64) -> i32 {
-        goal_obj::invoke(
-            goal,
-            crate::units::rust_goal::GoalAction::Repair,
-            (self.version.major.into(), self.version.minor.into()),
-        ) as i32
-    }
-    fn kind(&self, goal: u64) -> u8 {
-        goal_obj::goal_kind_at(goal as usize)
-    }
-    fn restore_attacker(&mut self, goal: u64) {
-        use crate::combat::goal_attack::*;
-        if ee_combat_attack_of(goal).attacker != self.unit {
-            set_attacker(goal, self.unit);
-        }
-    }
-    fn repatrol(&mut self) {
-        crate::units::player_rest::add_to_repatrol(
-            &mut crate::units::player_rest::game::Game,
-            self.player(),
-            self.unit,
-        );
-    }
-    fn auto(&self, goal: u64) -> bool {
-        goal_calls::ee_units_location_goal_of(goal).auto_waypoint
-    }
-    fn resume_build(&mut self, goal: u64) {
-        self.edit(UnitEdit::CurrentResearch(crate::units::build::technology(goal)));
-    }
-    fn clear(&mut self, queue: usize) {
-        goals::clear_queue(self.unit, queue);
-    }
-    fn idle_after_failure(&mut self) {
-        if self.has_class() && self.command() != 6000 {
-            cu_body::start_action(&mut Game::default(), self.unit, ACTION_IDLE);
-            if self.read(|u| u.complex.mCurrentPhysicsAction) != PHYSICS_ACTION_REPAIRED {
-                self.edit(UnitEdit::PhysicsAction(PHYSICS_ACTION_REPAIRED));
-            }
-        }
-    }
+enum Stage {
+    Goals(Returned),
+    Ghost(links::CreatedAttacker),
+    Model,
+    Research,
+    Wonder(Option<Pending>),
+    Links,
+    Tail(RepairTail),
 }
 
-pub(crate) fn model_parts(unit: u64) -> i64 {
-    let model = host_fwd::unit_model(unit);
-    world::shared().graphics.turret_count(model) as i64
+enum Work {
+    RepairGoal(Option<crate::ids::GoalId>, crate::units::goal_obj::GoalCall),
+    Clear(usize),
+    Idle,
+    Create(crate::units::world_save::GhostInit),
+    Frame(i64),
+    Load(PreloadPost),
+    Wonder(Pause),
+    Tail(RepairTail, TailWork),
+    Publish(Stage),
 }
 
 impl Repair {
-    fn read<R: Default>(&self, f: impl FnOnce(&Unit) -> R) -> R {
-        rec::with_unit(self.unit, f).unwrap_or_default()
+    // Repair uses the stats graphic, even while the linked model is a foundation.
+    fn stats_model(world: &crate::World, handle: u64) -> host_fwd::UnitModel {
+        let record = rec::unit_in(world, handle);
+        let model = record.and_then(|u| world.upgrade(crate::ids::StatsHandle::opt_u64(u.unit.mStats)));
+        host_fwd::UnitModel::from_record(world, record, model.map_or(0, |stats| stats.links.mModel.raw() as u64))
     }
-    fn pending(&self, f: impl FnOnce(&PendingComplexUnitRefs) -> u32) -> u32 {
-        self.read(|u| u.pending_load_refs().map_or(0, f))
-    }
-    fn player(&self) -> u64 {
-        rec::unit_player_handle(self.unit)
-    }
-    fn has_class(&self) -> bool {
-        self.read(|u| u.unit.mUnitClass.is_some())
-    }
-    fn edit(&self, edit: UnitEdit) {
-        RecordEdit::Unit(edit).commit(self.unit);
-    }
-    fn command(&self) -> u32 {
-        goal_obj::with_world_read(|t| rec::unit_view(t, self.unit).map_or(0, |u| u.command_type()))
-    }
-
-    fn patrol(&self, result: i32) -> i32 {
-        let saved = self.pending(|p| p.patrol_group);
-        if saved == u32::MAX {
-            self.edit(UnitEdit::Patrol(None));
-            return result;
+    fn repair_model(world: &mut crate::World, unit: u64) -> Option<i64> {
+        let model = host_fwd::UnitModel::linked(world, rec::unit_in(world, unit));
+        let parts = model.graphics.turret_count(model.handle);
+        if let Some(u) = rec::unit_mut_in(world, unit) {
+            UnitEdit::ResizeTurrets(parts).apply(u);
         }
-        let group = crate::units::player_body::patrol_group(
-            &mut crate::units::group_host::GameGroups,
-            self.player(),
-            saved.into(),
-        );
-        self.edit(UnitEdit::Patrol(PatrolGroupId::from_raw(group)));
-        if let Some(id) = self.read(|u| u.complex.mPatrolGroup) {
-            crate::units::patrol_group::reference(id.to_raw());
-            result
-        } else {
-            3
-        }
-    }
-    fn research(&self) {
-        let current = self.read(|u| u.complex.mCurrentResearch);
-        if current == TECH_NONE {
-            self.edit(UnitEdit::ProductionTime(0));
-        } else if current < TECH_LIMIT && !tech_cases::repair_technology(self.unit, current, false) {
-            self.edit(UnitEdit::CurrentResearch(TECH_NONE));
-            self.edit(UnitEdit::ProductionTime(0));
-        }
-        if crate::units::cls_dispatch::class_is_land_building(rec::unit_class_handle(self.unit)) {
-            let current = self.read(|u| u.complex.mCurrentResearch);
-            if current != TECH_NONE && current < TECH_LIMIT {
-                tech_cases::repair_technology(self.unit, current, true);
-            }
-        }
-        let queue = self.read(|u| u.complex.mBuildQueue.clone());
-        let restored = repair_build_queue(queue, |tech| tech_cases::repair_technology(self.unit, tech, true));
-        self.edit(UnitEdit::BuildQueue(restored));
+        let model = Self::stats_model(world, unit);
+        let (start, last) = model
+            .graphics
+            .fields(model.handle)
+            .map(|g| (g.mStartFrames[model.animation], g.mLastFrames[model.animation]))
+            .unwrap_or_default();
+        (last <= model.frame).then_some(i64::from(start))
     }
 
-    fn gathered_and_owner(&self) -> bool {
-        if let Some(gathered) = links::Resource::Gathered.commit(self.unit) {
-            crate::units::cu_misc::set_gathered_resource(&mut Game::default(), self.unit, gathered);
-        }
-        let allow_ghosts = crate::save_versions::EESaveHasGhosts(self.version.major, self.version.minor);
-        match (links::References { allow_ghosts }).commit(self.unit) {
-            std::ops::ControlFlow::Continue(missing_owner) => missing_owner,
-            std::ops::ControlFlow::Break(init) => {
-                let unit = init.create();
-                links::CreatedAttacker { unit, record: init.record }.commit(self.unit)
-            }
-        }
-    }
-    fn model_and_wonder(&self) {
-        let parts = model_parts(self.unit) as usize;
-        self.edit(UnitEdit::ResizeTurrets(parts));
-        let model = host_fwd::unit_stats_model(self.unit) as u64;
-        let (anim, frame) = self.read(|u| (u.complex.mAnimation as usize, u.physical_model.frame));
-        let (start, last) =
-            rec::with_graphic_fields(model, |g| (g.mStartFrames[anim], g.mLastFrames[anim])).unwrap_or_default();
-        if last <= frame {
-            crate::units::cu_small::set_animation_frame(&mut Game::default(), self.unit, start as i64);
-        }
-        let research = self.read(|u| u.complex.mCurrentResearch);
-        if research != TECH_NONE {
-            host_fwd::preload_post(crate::world::preload::MediaPost::LoadTechnology, self.player(), research);
-        }
-        let tech = rec::with_unit_class(self.unit, |_, class| class.fields.mTechnology).unwrap_or_default();
-        let node = host_fwd::tech_node_ptr(self.player(), i64::from(tech));
-        let kind = rec::with_node_data(node, |d| d.fields.mKind);
-        let (hp, built) = self.read(|u| (u.unit.mHitPoints, u.complex.mIsBuilt));
-        if let Some(loading) = wonder_timer(self.version, kind, hp, built) {
-            let refs = crate::units::player::refs_of(self.player()).expect("a player host");
-            crate::units::player::with_ref(&refs, |p| p.add_wonder(self.unit, loading));
-        }
-    }
-    fn held_and_holder(&self, stranded: bool) {
-        links::Held.commit(self.unit);
-        if stranded {
-            player_lists::player_op(
-                self.player(),
-                player_lists::PlayerList::Stranded,
-                player_lists::ListOp::Add(self.unit),
-            );
-        }
-    }
-
-    fn behavior_and_resources(&self) {
-        let index = self.pending(|p| p.behavior);
-        let current = self.read(|u| u.complex.mBehavior);
-        let class = rec::with_unit_class(self.unit, |_, class| class.links.mBehavior).flatten();
-        self.edit(UnitEdit::Behavior(behavior(self.version, index, current, class, behavior_id_from_index)));
-        if self.player() != 0 {
-            let model = host_fwd::unit_stats_model(self.unit) as u64;
-            let (anim, tag) = self.read(|u| (u.complex.mAnimation as usize, u.complex.mWeaponTagPoint));
-            let part = world::shared().graphics.part(model, anim, crate::geom::graphic::Tags::Count);
-            if part.tag_count.is_some_and(|count| count as u32 <= tag) {
-                self.edit(UnitEdit::WeaponTag(0));
-            }
-        }
-        if let Some(last) = links::Resource::Last.commit(self.unit) {
-            crate::units::cu_world::set_last_resource(&mut Game::default(), self.unit, last);
-        }
-    }
-
-    fn effects_and_goals(&self, auto: bool) {
-        let (hp, saved) = self.read(|u| (u.unit.mHitPoints, u.complex.mNumAreaEffects));
-        if hp < 1 {
-            crate::tech::area_records::release_list(self.unit, crate::tech::area_effect::UnitEffectList::Generated);
-            self.edit(UnitEdit::ClearReleasedEffects);
-        } else {
-            crate::units::cu_world::make_area_effects(&mut Game::default(), self.unit);
-            if crate::save_versions::EESaveHasRunningState(self.version.major, self.version.minor) {
-                self.edit(UnitEdit::AreaEffects(saved));
-            }
-        }
-        goals::refresh_both(self.unit);
-        if auto {
-            trim_waypoints(goals::queue_len(self.unit, 0).unwrap_or(0), || {
-                let goal = goals::with_queue(self.unit, 0, |q| q.goal(q.len().wrapping_sub(1))).flatten().unwrap_or(0);
-                if goal == 0 || self.kind(goal) != Goal::kGoalLocation as u8 || !self.auto(goal) {
-                    return false;
+    fn restore_behavior(&self, world: &mut crate::World, unit: u64) {
+        let Some((u, class)) = rec::unit_and_class_in(world, unit) else {
+            return;
+        };
+        let restored = restored_behavior(world, u, class, (self.walk.version.major, self.walk.version.minor));
+        let player = rec::player_handle_in(world, u.rts.mPlayer);
+        let Some(u) = rec::unit_mut_in(world, unit) else {
+            return;
+        };
+        UnitEdit::Behavior(restored).apply(u);
+        if player != 0 {
+            let model = Self::stats_model(world, unit);
+            let count = model.graphics.weapon_count(model.handle, model.animation);
+            if count.is_some_and(|count| count <= model.weapon_tag as u32) {
+                if let Some(u) = rec::unit_mut_in(world, unit) {
+                    UnitEdit::WeaponTag(0).apply(u);
                 }
-                goals::pop_delete_queue(self.unit, 0, false);
-                true
-            });
+            }
         }
-        let rot = rec::with_unit_class(self.unit, |_, class| class.fields.mRottingTime).unwrap_or(0);
-        if rot < self.read(|u| u.complex.mRottingAwayTime) {
-            self.edit(UnitEdit::RottingTime(rot));
+    }
+
+    fn restore_links(&self, world: &mut crate::World, unit: u64) {
+        links::Held.apply(world, unit);
+        if self.stranded {
+            let player = crate::units::player_units::Roster::OwnerOf(unit).resolve(world);
+            player_lists::append_stranded(world, player, vec![unit]);
         }
-        if self.version.major == 0 && self.version.minor <= 0xca {
-            RecordEdit::ClassDeletability.commit(self.unit);
-        }
-        let category = rec::with_unit_class(self.unit, |_, class| class.fields.mCategory).unwrap_or(0);
-        if matches!(category, 6 | 0x16) && self.command() == 6001 && self.read(|u| u.unit.mResourceAmount) != 0 {
-            self.edit(UnitEdit::Resource(0));
+        self.restore_behavior(world, unit);
+        links::Resource::Last.apply(world, unit);
+    }
+}
+
+/// Keep progressing in the current world until a callback, a media post,
+/// or a pending output requires leaving it. Rebind by handle on return.
+impl RecordUpdate for (&mut Repair, Stage) {
+    type Output = Option<Work>;
+
+    fn apply(self, world: &mut crate::World, unit: u64) -> Self::Output {
+        let (repair, mut stage) = self;
+        let version = repair.walk.version;
+        loop {
+            stage = match stage {
+                Stage::Goals(returned) => match (&mut repair.walk, returned).apply(world, unit) {
+                    GoalWork::Repair(goal, call) => return Some(Work::RepairGoal(goal, call)),
+                    GoalWork::Clear(queue) => return Some(Work::Clear(queue)),
+                    GoalWork::Idle => return Some(Work::Idle),
+                    GoalWork::Classless => return None,
+                    GoalWork::Ready { missing_transport, references } => {
+                        repair.stranded = missing_transport;
+                        match references {
+                            ControlFlow::Continue(missing_owner) => repair.stranded |= missing_owner,
+                            ControlFlow::Break(init) => return Some(Work::Create(init)),
+                        }
+                        Stage::Model
+                    }
+                },
+                Stage::Ghost(ghost) => {
+                    repair.stranded |= ghost.apply(world, unit);
+                    Stage::Model
+                }
+                Stage::Model => {
+                    if let Some(frame) = Repair::repair_model(world, unit) {
+                        return Some(Work::Frame(frame));
+                    }
+                    Stage::Research
+                }
+                Stage::Research => {
+                    if let Some(post) = research_post(world, unit) {
+                        return Some(Work::Load(post));
+                    }
+                    Stage::Wonder(None)
+                }
+                Stage::Wonder(pending) => {
+                    let power = pending.or_else(|| repair_wonder(world, unit, version));
+                    if let Some(call) = power.and_then(|power| power.advance(world)) {
+                        return Some(Work::Wonder(call));
+                    }
+                    Stage::Links
+                }
+                Stage::Links => {
+                    repair.restore_links(world, unit);
+                    Stage::Tail(RepairTail::begin(world, unit, version))
+                }
+                Stage::Tail(mut tail) => {
+                    let work = tail.advance(world, unit, version, repair.walk.auto)?;
+                    return Some(Work::Tail(tail, work));
+                }
+            };
+            if world.has_outputs() {
+                return Some(Work::Publish(stage));
+            }
         }
     }
 }
 
-/// Repair may call back into the world through goals, media and reference
-/// changes. Only the saved IDs needed for the next step are fetched at a time.
-pub(crate) fn repair_pointers(unit: u64, major: u32, minor: u32) -> i64 {
-    let version = Version { major, minor };
-    let mut repair = Repair { unit, version };
-    if repair.read(|u| u.complex.mCommand.is_none() && u.unit.mUnitClass.is_some()) {
-        cu_body::start_action(&mut Game::default(), unit, ACTION_IDLE);
+impl PendingRepair {
+    pub fn finish(self, owner: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
+        let Self { unit, version, phase } = self;
+        if matches!(phase, RepairPhase::StartIdle) {
+            cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE, sim_world);
+        }
+        if crate::save_versions::EESaveHasGhosts(version.major, version.minor) {
+            use crate::units::world_save::{request_ghost, GhostRequest};
+            if let Some(id) = links::missing_owner(sim_world, unit) {
+                if let GhostRequest::Create(init) = request_ghost(sim_world, id) {
+                    let handle = crate::units::u12a_small::game::create_unit(owner, sim_world);
+                    init.apply(sim_world, handle);
+                }
+            }
+        }
+        let mut repair = Repair { walk: GoalRepairs::new(version, phase), stranded: false };
+        let mut stage = Stage::Goals(Returned::Start);
+        while let Some(work) = (&mut repair, stage).commit_in(owner, unit, sim_world) {
+            stage = match work {
+                Work::RepairGoal(goal, call) => {
+                    let status = call.invoke_in(owner, (version.major.into(), version.minor.into()), sim_world) as i32;
+                    Stage::Goals(Returned::Goal { goal, status })
+                }
+                Work::Clear(queue) => {
+                    goals::clear_queue_in(owner, unit, queue, sim_world);
+                    Stage::Goals(Returned::Cleared(queue))
+                }
+                Work::Idle => {
+                    cu_body::start_action(&mut Game::for_owner(owner), unit, ACTION_IDLE, sim_world);
+                    Stage::Goals(Returned::Idled)
+                }
+                Work::Create(init) => Stage::Ghost(links::CreatedAttacker {
+                    unit: crate::units::u12a_small::game::create_unit(owner, sim_world),
+                    init,
+                }),
+                Work::Frame(start) => {
+                    crate::units::cu_small::set_animation_frame(&mut Game::for_owner(owner), unit, start, sim_world);
+                    Stage::Research
+                }
+                Work::Load(post) => {
+                    post.post(sim_world);
+                    Stage::Wonder(None)
+                }
+                Work::Wonder(call) => Stage::Wonder(Some(call.resume(owner, sim_world))),
+                Work::Publish(next) => next,
+                Work::Tail(tail, work) => {
+                    match work {
+                        TailWork::Effects(work) => work.deliver(owner, sim_world),
+                        TailWork::Pop => goals::pop_delete_queue(owner, unit, 0, false, sim_world),
+                    }
+                    Stage::Tail(tail)
+                }
+            };
+        }
     }
-    if !repair.has_class() {
-        repair.edit(UnitEdit::ClearClassless);
-        return repair_goals(&mut repair, version, false).0.into();
-    }
-    links::CitizensAndCargo.commit(unit);
-    let (result, auto) = repair_goals(&mut repair, version, true);
-    let result = repair.patrol(result);
-    let missing_transport = links::Parts.commit(unit);
-    repair.research();
-    let missing_owner = repair.gathered_and_owner();
-    repair.model_and_wonder();
-    repair.held_and_holder(missing_transport || missing_owner);
-    repair.behavior_and_resources();
-    repair.effects_and_goals(auto);
-    result.into()
 }

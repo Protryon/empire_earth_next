@@ -1,0 +1,55 @@
+--- a/classic_lua/main.lua
++++ b/classic_lua/main.lua
+@@ -285,6 +285,34 @@
+     return {}
+ end
+
++-- Follow the creation event and the first tick of script ownership separately.
++local function entry(memory, worker, source, time)
++    local u = ai.unit(worker)
++    if not u then
++        print(string.format("classic_lua arrival.gone id=%d source=%s t=%d", worker, source, time))
++        return
++    end
++    local x, y = u.x, u.y
++    local ids = ai.seen{enemy=true, armed=true, near={x, y, 12}, limit=32}
++    local soldiers = ai.units{category="soldier", near={x, y, 8}, limit=32}
++    local nearest, at, exposed = 9999, "-", 0
++    for _, id in ipairs(ids) do
++        local t = ai.unit(id)
++        if t then
++            local d = R.d2(x, y, t.x, t.y)
++            if d < nearest then
++                nearest, at = d, string.format("%s:%d,%d:%d", t.type, t.x, t.y, t.range or 0)
++            end
++            local r = math.max(3, 2 + (t.range or 0) / 100)
++            if d <= r*r then exposed = exposed + 1 end
++        end
++    end
++    print(string.format("classic_lua arrival.entry id=%d source=%s t=%d at=%d,%d home=%d,%d near=%d foe=%s close=%d"
++        .. " soldiers=%d inside=%d held=%s doing=%s hp=%d recent=%d", worker, source, time, x, y, memory.town_x,
++        memory.town_y, nearest, at, exposed, #soldiers, u.inside or 0, u.held or "-", u.action or "-", u.hp or -1,
++        R.danger_at(memory, x, y) and 1 or 0))
++end
++
+ local function events(view, memory)
+     local cp = memory.cp
+     local list = memory.hits or {}
+@@ -295,6 +323,9 @@
+     end
+     MIL.on_events(memory, fresh, view.time)   -- (the micro step answered the others)
+     for _, e in ipairs(list) do
++        if e.kind == "created" and (e.type == T.C.citizen or e.type == T.C.female_citizen) then
++            entry(memory, e.unit, "created", e.time)
++        end
+         if e.kind == "attacked" then
+             cp.last_damaged = view.time
+             local u = ai.unit(e.unit)
+@@ -538,6 +569,7 @@
+     end
+     -- the citizens and boats are the script's (the classic runners never take them)
+     local free = ai.units{category = "citizen", held = "engine"}
++    for _, id in ipairs(free) do entry(memory, id, "free", view.time) end
+     for _, id in ipairs(ai.units{category = "boat", held = "engine"}) do
+         free[#free + 1] = id
+     end

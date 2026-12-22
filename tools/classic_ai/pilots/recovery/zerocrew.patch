@@ -1,0 +1,14 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -839,4 +839,11 @@
+                     local wood = rm.lists.wood
+                     local last = records[wood[#wood]]
++                    if view.epoch >= 2 and view.epoch <= 13 and not memory.t.deathmatch
++                            and rm.wanted[r] == 0 and view.stock[r] < 200 and view.stock.wood >= 300
++                            and not u.waiting and not R.danger_at(memory, site.x, site.y) then
++                        print(string.format("classic_lua crew.hold worker=%d kind=%s mine=%d crew=%d wood=%d wantwood=%d",
++                            id, r, u.target, #rm.lists[r], #wood, rm.wanted.wood))
++                        break
++                    end
+                     u.released = {kind=r, crew=#rm.lists[r], wood=#wood, tail=last and last.action or "none"}
+                 end

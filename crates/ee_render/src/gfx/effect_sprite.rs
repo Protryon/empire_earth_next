@@ -5,6 +5,10 @@
 //! record's `sprite` (the water ripple's the aged record's, as before); the C++ host keeps the graphic object, the
 //! animation sound and the unit's tag points, weapon point and model point; the draws go through the rasterizer table.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
+use crate::gfx::effect_reads::TagKind;
+use crate::gfx::effect_state::SaveVersion;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 use ee_base::math::um;
@@ -13,21 +17,20 @@ use crate::gfx::draw_list::{DrawList, SpriteKind};
 use crate::gfx::effect_2d::Effect2DHost;
 use crate::gfx::effect_rising::{EeGfxEffect3DOp, EeGfxGraphicFacts};
 use crate::gfx::effect_state::{
-    aged_step, load_aged, load_point, random, random_float, save_aged, save_point, EeGfxEffectRecord, EffectFile,
-    EE_GFX_EFFECT_ASK_BLOCKED, OK,
+    aged_step, load_aged, load_point, save_aged, save_point, EeGfxEffectRecord, EffectFile, EE_GFX_EFFECT_ASK_BLOCKED,
+    OK,
 };
 use crate::gfx::effects::EeGfxColor;
 use crate::gfx::lighting::EeGfxLighting;
-use crate::gfx::raster::{BLEND_INV_SRC_ALPHA, BLEND_ONE, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
 
 /// `kEffect2DImpact` .. the kinds of this file.
-pub const EE_GFX_EFFECT_KIND_IMPACT: i32 = 6;
-pub const EE_GFX_EFFECT_KIND_IMPACT_BLOOD: i32 = 7;
-pub const EE_GFX_EFFECT_KIND_LIGHTNING: i32 = 8;
-pub const EE_GFX_EFFECT_KIND_MUZZLE_FLASH: i32 = 9;
-pub const EE_GFX_EFFECT_KIND_PLASMA_PULSE: i32 = 0xa;
-pub const EE_GFX_EFFECT_KIND_FIRE_TRAIL: i32 = 0xe;
-pub const EE_GFX_EFFECT_KIND_PULSE_WAVE: i32 = 0x2f;
+pub const EE_GFX_EFFECT_KIND_IMPACT: EffectKind = EffectKind(6);
+pub const EE_GFX_EFFECT_KIND_IMPACT_BLOOD: EffectKind = EffectKind(7);
+pub const EE_GFX_EFFECT_KIND_LIGHTNING: EffectKind = EffectKind(8);
+pub const EE_GFX_EFFECT_KIND_MUZZLE_FLASH: EffectKind = EffectKind(9);
+pub const EE_GFX_EFFECT_KIND_PLASMA_PULSE: EffectKind = EffectKind(0xa);
+pub const EE_GFX_EFFECT_KIND_FIRE_TRAIL: EffectKind = EffectKind(0xe);
+pub const EE_GFX_EFFECT_KIND_PULSE_WAVE: EffectKind = EffectKind(0x2f);
 
 /// The fire trail's rise per ms (0x43fc38).
 const FIRE_TRAIL_RISE: f32 = 0.000_200_000_01;
@@ -90,7 +93,7 @@ pub struct EeGfx2DPoint {
 fn set_position<H: Effect2DHost>(r: &mut EeGfxEffectRecord, p: Ge3DPoint, h: &mut H) {
     // SAFETY: the function's contract
     r.position = p;
-    h.move_to_point(r.position);
+    h.move_to_position(r);
 }
 
 /// A transformation's translation (`GE3DPoint(const GETransformation&)`).
@@ -151,14 +154,13 @@ pub fn sprite<H: Effect2DHost>(
     }
 }
 
-/// `Load` (`load`) or `Save` of a sprite after `EEEffect2D`'s (whose result each ignores); `major`/`minor` the file's
+/// `Load` (`load`) or `Save` of a sprite after `EEEffect2D`'s (whose result each ignores); `version` the file's
 /// version.
 pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
     load: bool,
     r: &mut EeGfxEffectRecord,
     f: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
     h: &mut H,
 ) -> i32 {
     let kind = r.kind;
@@ -182,7 +184,7 @@ pub fn sprite_file<H: Effect2DHost, F: EffectFile>(
                     return res;
                 }
                 res = f.read_f32(&mut s.life);
-                if res == OK && (major > 0 || minor >= 0xf5) {
+                if res == OK && version >= SaveVersion::minor(0xf5) {
                     res = f.read_u32(&mut s.tag_index);
                 } else {
                     s.tag_index = 0;
@@ -306,7 +308,7 @@ fn impact_follow<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFac
     }
     // SAFETY: the function's contract
     let index = r.sprite.tag_index;
-    let p = h.tag_point(6, index);
+    let p = h.tag_point(TagKind::IMPACT, index);
     if p.has {
         {
             r.sprite.start = p.point;
@@ -336,7 +338,7 @@ fn impact<H: Effect2DHost>(
         }
         // 0xe458e: the muzzle flash at the weapon tag point; 0
         EeGfxEffect3DOp::SetUp if kind == EE_GFX_EFFECT_KIND_MUZZLE_FLASH => {
-            let start = h.weapon_point(3);
+            let start = h.weapon_point();
             r.sprite.start = start;
             h.object_media();
             let first = h.frames(0).start;
@@ -362,7 +364,7 @@ fn impact<H: Effect2DHost>(
                 s.frame = first;
             }
             if g.has_unit {
-                let count = h.tag_count(6);
+                let count = h.tag_count(TagKind::IMPACT);
                 if count > 0 {
                     r.sprite.tag_index = g.game_time_bits % count as u32;
                     impact_follow(r, g, h);
@@ -376,7 +378,7 @@ fn impact<H: Effect2DHost>(
         }
         // 0xe11ca: the frame and start for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -403,8 +405,8 @@ fn impact_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     let model = h.model();
     x.set_alpha_ref(alpha_ref(g));
     let fog = x.get_fog();
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_blending(BLEND_ONE, BLEND_ONE);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::One, BlendFactor::One);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::White);
     let texture = h.object_texture(0);
@@ -417,7 +419,12 @@ fn impact_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts
     let t = at(camera, &p);
     if g.int_param1 != 0 {
         let mut spin = GeTransformation::default();
-        spin.set_orientation(RotationOrder::Ypr, 0.0, 0.0, random_float(0.0, 3.141_592_7));
+        spin.set_orientation(
+            RotationOrder::Ypr,
+            0.0,
+            0.0,
+            r.frame_random(g.game_time_bits).generate_range(0.0, 3.141_592_7),
+        );
         let mut spin = at(spin, &translation(&t));
         spin.m[3] = [0.0, 0.0, 0.0, 1.0];
         x.model_transform(model, &spin);
@@ -441,8 +448,8 @@ fn blood_draw<H: Effect2DHost>(r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts,
     let camera = x.camera();
     let model = h.model();
     x.set_alpha_ref(alpha_ref(g));
-    x.set_zbuffer(ZBUFFER_TEST_ONLY);
-    x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+    x.set_zbuffer(ZBufferMode::TestOnly);
+    x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
     x.set_shading_source(0);
     x.lighting(EeGfxLighting::Unit);
     let texture = h.object_texture(0);
@@ -561,7 +568,7 @@ fn lightning<H: Effect2DHost>(
         }
         // 0xe2a0b: the frame for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 r.sprite.draw_frame = r.sprite.frame;
                 h.queue(4);
@@ -577,8 +584,8 @@ fn lightning<H: Effect2DHost>(
             let fog = x.get_fog();
             let frame = r.sprite.draw_frame;
             if frame == 0 || frame == 2 {
-                x.set_zbuffer(ZBUFFER_TEST_ONLY);
-                x.set_blending(BLEND_ONE, BLEND_ONE);
+                x.set_zbuffer(ZBufferMode::TestOnly);
+                x.set_blending(BlendFactor::One, BlendFactor::One);
                 x.set_shading_source(0);
                 x.lighting(EeGfxLighting::White);
                 let texture = h.object_texture(0);
@@ -647,7 +654,7 @@ fn plasma<H: Effect2DHost>(
         }
         // 0xe5804 (the fire trail's too): the frame and position for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -664,8 +671,8 @@ fn plasma<H: Effect2DHost>(
             let model = h.model();
             x.set_alpha_ref(alpha_ref(g));
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
@@ -743,7 +750,7 @@ fn pulse_wave<H: Effect2DHost>(
         }
         // 0xe5d39: the age and radius for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;
@@ -760,8 +767,8 @@ fn pulse_wave<H: Effect2DHost>(
             let model = h.model();
             x.set_alpha_ref(alpha_ref(g));
             let fog = x.get_fog();
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_ONE, BLEND_ONE);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::One, BlendFactor::One);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::White);
             let texture = h.object_texture(0);
@@ -857,7 +864,7 @@ fn ripple<H: Effect2DHost>(
         }
         // 0xe7ecd: the age for the draw, render queue 3
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 r.aged.draw_age = r.aged.age;
                 h.queue(3);
@@ -906,7 +913,7 @@ fn fire_trail<H: Effect2DHost>(
     match op {
         // 0xe0d38: age 0, a random rotation
         EeGfxEffect3DOp::Create => {
-            let rotation = random() * 6.283_185_5;
+            let rotation = h.effect_random().random() * 6.283_185_5;
             let s = &mut r.sprite;
             s.age = 0.0;
             s.draw_age = 0.0;
@@ -926,7 +933,7 @@ fn fire_trail<H: Effect2DHost>(
         }
         // 0xe5804: the age and position for the draw, render queue 4
         EeGfxEffect3DOp::Queue => {
-            let res = h.base_queue();
+            let res = h.base_queue(r);
             if res == 0 {
                 {
                     let s = &mut r.sprite;

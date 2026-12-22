@@ -7,133 +7,44 @@
 //! vector. `from_bytes` takes only what `to_bytes` wrote: a short or long buffer, a wrong version or kind, a link
 //! out of the arena, or tables of the wrong size give `None`.
 
+use super::search_save::{write_flags, write_ints, SearchFields};
 use crate::astar::storage::{AStarRect, Node, Storage, StorageKind, NIL};
+use crate::units::save_prim::NativeFields;
 
 const VERSION: u32 = 1;
+const NODE_BYTES: usize = 8 * 4; // eight words per tile node
 
-struct Writer(Vec<u8>);
-
-impl Writer {
-    fn u32(&mut self, v: u32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    fn i32(&mut self, v: i32) {
-        self.0.extend_from_slice(&v.to_le_bytes());
-    }
-    fn bool(&mut self, v: bool) {
-        self.0.push(v as u8);
-    }
-    fn rect(&mut self, r: &AStarRect) {
-        self.i32(r.bottom);
-        self.i32(r.left);
-        self.i32(r.right);
-        self.i32(r.top);
-    }
-    fn ints(&mut self, v: &Option<Vec<i32>>) {
-        match v {
-            None => self.bool(false),
-            Some(v) => {
-                self.bool(true);
-                self.u32(v.len() as u32);
-                for &x in v {
-                    self.i32(x);
-                }
-            }
-        }
-    }
-    fn bytes(&mut self, v: &Option<Vec<u8>>) {
-        match v {
-            None => self.bool(false),
-            Some(v) => {
-                self.bool(true);
-                self.u32(v.len() as u32);
-                self.0.extend_from_slice(v);
-            }
-        }
+fn write_rect(out: &mut Vec<u8>, r: AStarRect) {
+    for value in [r.bottom, r.left, r.right, r.top] {
+        out.extend(value.to_le_bytes());
     }
 }
 
-struct Reader<'a> {
-    data: &'a [u8],
-    at: usize,
-}
-
-impl Reader<'_> {
-    fn take(&mut self, n: usize) -> Option<&[u8]> {
-        let end = self.at.checked_add(n)?;
-        let s = self.data.get(self.at..end)?;
-        self.at = end;
-        Some(s)
-    }
-    fn u32(&mut self) -> Option<u32> {
-        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-    fn i32(&mut self) -> Option<i32> {
-        Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-    fn bool(&mut self) -> Option<bool> {
-        match self.take(1)?[0] {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        }
-    }
-    fn len(&mut self) -> Option<usize> {
-        let n = self.u32()? as usize;
-        // every element takes at least one byte: a count past the end is a bad buffer, not an allocation
-        if n > self.data.len() - self.at {
-            return None;
-        }
-        Some(n)
-    }
-    fn rect(&mut self) -> Option<AStarRect> {
-        Some(AStarRect { bottom: self.i32()?, left: self.i32()?, right: self.i32()?, top: self.i32()? })
-    }
-    fn ints(&mut self) -> Option<Option<Vec<i32>>> {
-        if !self.bool()? {
-            return Some(None);
-        }
-        let n = self.len()?;
-        let mut v = Vec::with_capacity(n);
-        for _ in 0..n {
-            v.push(self.i32()?);
-        }
-        Some(Some(v))
-    }
-    fn bytes(&mut self) -> Option<Option<Vec<u8>>> {
-        if !self.bool()? {
-            return Some(None);
-        }
-        let n = self.len()?;
-        Some(Some(self.take(n)?.to_vec()))
-    }
-}
-
-fn kind_code(kind: StorageKind) -> u32 {
-    kind as u32
+fn read_rect(r: &mut NativeFields<'_>) -> Option<AStarRect> {
+    Some(AStarRect { bottom: r.i32()?, left: r.i32()?, right: r.i32()?, top: r.i32()? })
 }
 
 impl Storage {
     /// The storage as bytes (the module's format).
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut w = Writer(Vec::new());
-        w.u32(VERSION);
-        w.u32(kind_code(self.kind));
-        w.u32(self.nodes.len() as u32);
+        let mut w = Vec::new();
+        w.extend(VERSION.to_le_bytes());
+        w.extend((self.kind as u32).to_le_bytes());
+        w.extend((self.nodes.len() as u32).to_le_bytes());
         for n in &self.nodes {
-            w.i32(n.parent);
-            w.i32(n.next);
-            w.i32(n.prev);
-            w.u32(n.cost);
-            w.i32(n.path_cost);
-            w.i32(n.estimate);
-            w.i32(n.x);
-            w.i32(n.y);
+            w.extend(n.parent.to_le_bytes());
+            w.extend(n.next.to_le_bytes());
+            w.extend(n.prev.to_le_bytes());
+            w.extend(n.cost.to_le_bytes());
+            w.extend(n.path_cost.to_le_bytes());
+            w.extend(n.estimate.to_le_bytes());
+            w.extend(n.x.to_le_bytes());
+            w.extend(n.y.to_le_bytes());
         }
-        w.i32(self.free);
-        w.rect(&self.bounds);
-        w.ints(&self.closed_table);
-        w.ints(&self.open_table);
+        w.extend(self.free.to_le_bytes());
+        write_rect(&mut w, self.bounds);
+        write_ints(&mut w, self.closed_table.as_deref());
+        write_ints(&mut w, self.open_table.as_deref());
         for v in [
             self.fast_closed,
             self.fast_open,
@@ -143,25 +54,25 @@ impl Storage {
             self.path_cursor,
             self.current,
         ] {
-            w.i32(v);
+            w.extend(v.to_le_bytes());
         }
-        w.bytes(&self.flags);
-        w.i32(self.width);
-        w.i32(self.height);
-        w.i32(self.bucket_count);
-        w.bool(self.has_bounds);
-        w.ints(&self.node_map);
-        w.rect(&self.dirty);
-        w.0
+        write_flags(&mut w, self.flags.as_deref());
+        w.extend(self.width.to_le_bytes());
+        w.extend(self.height.to_le_bytes());
+        w.extend(self.bucket_count.to_le_bytes());
+        w.push(u8::from(self.has_bounds));
+        write_ints(&mut w, self.node_map.as_deref());
+        write_rect(&mut w, self.dirty);
+        w
     }
 
     /// A storage of `kind` from `to_bytes`' bytes; `None` for any other bytes (see the module's comment).
     pub fn from_bytes(kind: StorageKind, data: &[u8]) -> Option<Storage> {
-        let mut r = Reader { data, at: 0 };
-        if r.u32()? != VERSION || r.u32()? != kind_code(kind) {
+        let mut r = NativeFields(data);
+        if r.u32()? != VERSION || r.u32()? != kind as u32 {
             return None;
         }
-        let count = r.len()?;
+        let count = r.count(NODE_BYTES)?;
         let mut nodes = Vec::with_capacity(count);
         for _ in 0..count {
             nodes.push(Node {
@@ -178,7 +89,7 @@ impl Storage {
         let mut s = Storage::new(kind);
         s.nodes = nodes;
         s.free = r.i32()?;
-        s.bounds = r.rect()?;
+        s.bounds = read_rect(&mut r)?;
         s.closed_table = r.ints()?;
         s.open_table = r.ints()?;
         s.fast_closed = r.i32()?;
@@ -188,14 +99,14 @@ impl Storage {
         s.path = r.i32()?;
         s.path_cursor = r.i32()?;
         s.current = r.i32()?;
-        s.flags = r.bytes()?;
+        s.flags = r.flags()?;
         s.width = r.i32()?;
         s.height = r.i32()?;
         s.bucket_count = r.i32()?;
-        s.has_bounds = r.bool()?;
+        s.has_bounds = r.flag().ok()?;
         s.node_map = r.ints()?;
-        s.dirty = r.rect()?;
-        if r.at != data.len() || !s.links_valid() {
+        s.dirty = read_rect(&mut r)?;
+        if !r.0.is_empty() || !s.links_valid() {
             return None;
         }
         Some(s)
@@ -299,7 +210,9 @@ mod tests {
         let s = filled(StorageKind::Hashed, GridKind::Hashed);
         let b = s.to_bytes();
         assert!(Storage::from_bytes(StorageKind::Bounded, &b).is_none(), "another kind");
-        assert!(Storage::from_bytes(StorageKind::Hashed, &b[..b.len() - 1]).is_none(), "short");
+        for end in 0..b.len() {
+            assert!(Storage::from_bytes(StorageKind::Hashed, &b[..end]).is_none(), "truncated after {end} bytes");
+        }
         let mut long = b.clone();
         long.push(0);
         assert!(Storage::from_bytes(StorageKind::Hashed, &long).is_none(), "long");
@@ -312,6 +225,5 @@ mod tests {
         let mut count = b.clone();
         count[8..12].copy_from_slice(&u32::MAX.to_le_bytes()); // a node count past the buffer
         assert!(Storage::from_bytes(StorageKind::Hashed, &count).is_none(), "count");
-        assert!(Storage::from_bytes(StorageKind::Hashed, &[]).is_none(), "empty");
     }
 }

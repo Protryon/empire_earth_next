@@ -1,0 +1,33 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -338,4 +338,30 @@
+     end
+     local share, reserved = M.reserve_share(view, memory)
++    -- Before the advance is queued, protect half its price from surplus
++    -- land soldier purchases, with an immediate exception for home defense.
++    if not reserved and view.epoch >= 2 and view.epoch < memory.t.epoch_end
++        and class and R.class_of(class).category == "soldier" and view.town_x >= 0
++        and view.citizens >= 60 and memory.civ and memory.civ.epoch_t
++        and view.time - memory.civ.epoch_t >= 120000 then
++        local goal = math.max(24, (memory.t.personality.standing_army_k * M.workers(view, memory) + 999) // 1000)
++        if #ai.units{category="soldier", limit=goal} >= goal then
++            local next_age = ai.epoch(view.epoch + 1)
++            if next_age and next_age.cost then
++                for _, r in ipairs(RES) do
++                    local payment = (cost[r] or 0) * n
++                    if payment > 0 and view.stock[r] - payment < (next_age.cost[r] or 0) // 2 then
++                        if #ai.seen{enemy=true, armed=true, near={view.town_x, view.town_y, 32}, limit=1} == 0 then
++                            if view.time >= (memory.cp.buffer_log or 0) then
++                                memory.cp.buffer_log = view.time + 30000
++                                print(string.format("classic_lua trial.buffer class=%s resource=%s", class, r))
++                            end
++                            return false
++                        end
++                        break
++                    end
++                end
++            end
++        end
++    end
+     if reserved == nil or share <= 0 then
+         return true

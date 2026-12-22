@@ -1,0 +1,9 @@
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -908,5 +908,5 @@
+     for _, id in ipairs(rm.fish) do
+         local u = M.unit(id)
+-        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and exposed_fish(u)) then
++        if u ~= nil and (u.amount or 0) > 0 and not (memory.spears and (M.danger_at(memory,u.x,u.y) or exposed_fish(u))) then
+             list[#list + 1] = u
+         end

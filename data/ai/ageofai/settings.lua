@@ -1,6 +1,7 @@
 -- Age of AI port: the settings ([ai_base] of upstream's config/ageofai.ini at the commit in UPSTREAM). See UPSTREAM
 -- for the licence (GPL-3.0, Grille and the Age of AI contributors) and the per-file map.
 -- Integers only (percent where upstream has a share). Where the port deviates, the line says so.
+local ERA = require("lib.era")
 return {
     -- budget (econ.c)
     military_start_share = 30,      -- percent of the start stock into the military account
@@ -48,7 +49,7 @@ return {
     bunkers = true,                 -- a Fortress by the drop site nearest the base from the Copper Age once citizens
                                     -- were hurt three times in two minutes; the citizens hit shelter in it (bunker.c)
     tower_bait = true,              -- a citizen hit by a raider walks behind the nearest tower ...
-    tower_bait_epoch = 3,           -- ... up to this epoch (upstream: up to the Bronze Age)
+    tower_bait_era = ERA.bronze,    -- ... up to this era (upstream: up to the Bronze Age)
     early_core = 2, early_dist = 4,
     early_army = false,             -- off as shipped (upstream's variant B, measured "not clearly better than
                                     -- A", off): no army in the first epoch - towers, bait and militia hold the town
@@ -189,8 +190,7 @@ return {
                                     -- it splits it (every other AI takes a side), the veto (a grudge: a war declared
                                     -- within pride/20 minutes, an opinion below -30)
     surrender = true,               -- no citizens for 60 s and none trainable (or 3 minutes at all), the army under
-                                    -- half the strongest enemy's: it gives up. ENGINE GAP: no ai.resign - the
-                                    -- decision is traced, the player stays in
+                                    -- half the strongest enemy's: it resigns through ai.resign().
     vassal_tribute_every = 3,       -- minutes between a vassal's tributes to its lord ...
     vassal_tribute_share = 0,       -- ... percent of each resource at most (0: off, as upstream's rules pay only
                                     -- the capitulation's promise; the 3 minutes / a quarter are the language model's bounds)

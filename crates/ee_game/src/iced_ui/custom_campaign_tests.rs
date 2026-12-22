@@ -38,9 +38,9 @@ fn selection_fires_once_before_confirmation() {
     model.list_append(list, b"Second");
     model.set_selection_event(list, EVENT_SELECT);
     model.list_select(list, 0, false);
-    let actions = [Action::SelectCampaign(1), Action::SelectCampaign(1), Action::Event(EE_SCREENS_CC_OK)];
+    let actions = [Action::SelectCampaign(1), Action::SelectCampaign(1), Action::Accept];
     let events: Vec<_> = actions.into_iter().filter_map(|action| action.apply(&mut model)).collect();
-    assert_eq!(events, [EVENT_SELECT, EE_SCREENS_CC_OK]);
+    assert_eq!(events, [Command::SelectionChanged, Command::Accept]);
     assert_eq!(model.list_selection(list), 1);
 }
 
@@ -52,8 +52,8 @@ fn update_dispatches_select_ok_and_cancel() {
     assert_eq!(s.selected(), Some(2));
     assert_eq!(s.update(Message::SelectCampaign(99)), None);
     assert_eq!(s.selected(), Some(2));
-    assert_eq!(s.update(Message::Ok), Some(Action::Event(EE_SCREENS_CC_OK)));
-    assert_eq!(s.update(Message::Cancel), Some(Action::Event(EE_SCREENS_CC_CANCEL)));
+    assert_eq!(s.update(Message::Ok), Some(Action::Accept));
+    assert_eq!(s.update(Message::Cancel), Some(Action::Cancel));
 }
 
 #[test]
@@ -130,12 +130,15 @@ fn pixels_first_and_second_selected() {
 }
 
 #[test]
-fn emitted_events_are_valid_toolkit_custom_campaign_events() {
-    use crate::screens::custom_campaign::is_custom_campaign_event;
+fn custom_campaign_buttons_issue_typed_commands() {
+    use crate::menu::custom_campaign::is_custom_campaign_event;
     let mut s = CustomCampaignDialog::new(Assets::synthetic(), sample_snapshot(Some(0)));
     assert!(is_custom_campaign_event(EVENT_SELECT));
-    assert!(matches!(s.update(Message::Ok), Some(Action::Event(ev)) if is_custom_campaign_event(ev)));
-    assert!(matches!(s.update(Message::Cancel), Some(Action::Event(ev)) if is_custom_campaign_event(ev)));
+    assert_eq!(s.update(Message::Ok).unwrap().apply(&mut super::super::nav::Model::default()), Some(Command::Accept));
+    assert_eq!(
+        s.update(Message::Cancel).unwrap().apply(&mut super::super::nav::Model::default()),
+        Some(Command::Cancel)
+    );
 }
 
 #[test]

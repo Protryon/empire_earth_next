@@ -1,0 +1,6 @@
+seed,seat,policy,start_ms,end_ms,moves,combat_without_delivery,moving,last_militia,before_contact,drop,town,tower,toward_or_sideways,disconnected,recent,enemy_near_goal,hit_within_5s,died_near_hit,died_near_goal,start,crossing,destination,clear,more,less,same
+518,1,control,6600146,9000017,211,94,84,80,62,34,4,24,31,0,23,11,46,57,5,51,9,0,2,21,34,7
+543,1,control,6600146,7830035,54,32,25,24,15,12,3,0,7,0,7,7,4,12,6,11,2,0,2,3,6,6
+546,2,control,4200161,9000017,177,47,45,43,33,22,8,3,12,0,8,7,24,31,2,28,2,0,3,5,23,5
+549,2,control,6600146,9000017,176,113,112,112,98,58,18,22,65,0,40,50,78,92,4,96,2,0,0,43,42,13
+549,2,guardwalk,6600146,9000017,233,219,206,207,173,135,29,9,141,0,51,41,147,162,8,171,2,0,0,87,64,22

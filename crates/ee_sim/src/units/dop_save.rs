@@ -66,15 +66,11 @@ pub(super) fn turrets(file: &mut impl SaveIo, n: i32, mut angle: impl FnMut(usiz
     }
     r
 }
-pub(super) fn queues<H: SaveIo>(file: &mut H, n: usize, mut save: impl FnMut(&mut H, usize) -> i32) -> i32 {
-    let mut r = file.write_ulong(n as u32);
-    for i in 0..n {
-        if r != 0 {
-            break;
-        }
-        r = save(file, i);
+pub(super) fn queues(file: &mut impl SaveIo, n: usize) -> Result<super::goals::QueueSave, i32> {
+    match file.write_ulong(n as u32) {
+        0 => Ok(super::goals::QueueSave::new(n)),
+        status => Err(status),
     }
-    r
 }
 
 pub(super) fn ignored(file: &mut impl SaveIo, n: usize, mut target: impl FnMut(usize) -> EeUnitsIgnoredTarget) -> i32 {

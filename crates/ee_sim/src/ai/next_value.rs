@@ -84,6 +84,7 @@ pub struct Threat {
 pub struct Enemy {
     pub player: i32,
     pub epoch: i32,
+    pub era: i32,
     pub seen_army: i32,
     pub seen_strength: i32,
     pub last_seen: i32,
@@ -127,6 +128,10 @@ pub struct View {
     pub epoch: i32,
     pub epoch_start: i32,
     pub last_epoch: i32,
+    /// How many epochs the data has.
+    pub epoch_count: i32,
+    /// The era of `epoch` (`TechStore::era_number`).
+    pub era: i32,
     pub advancing: i32,
     pub stock: [i32; RESOURCES],
     pub income: [i32; RESOURCES],
@@ -181,21 +186,21 @@ impl MapBuilder {
     pub fn new() -> MapBuilder {
         MapBuilder(Vec::new())
     }
-    pub fn set(&mut self, key: &str, v: Value) -> &mut Self {
-        let k = OwnedKey::Str(key.as_bytes().to_vec());
+    pub fn set(&mut self, key: &'static str, v: Value) -> &mut Self {
+        let k = OwnedKey::Name(key);
         match crate::order::search_by(&self.0, |(x, _)| x.as_key().cmp(&k.as_key())) {
             Ok(i) => self.0[i].1 = v,
             Err(i) => self.0.insert(i, (k, v)),
         }
         self
     }
-    pub fn int(&mut self, key: &str, v: i32) -> &mut Self {
+    pub fn int(&mut self, key: &'static str, v: i32) -> &mut Self {
         self.set(key, Value::Int(v as i64))
     }
-    pub fn flag(&mut self, key: &str, v: i32) -> &mut Self {
+    pub fn flag(&mut self, key: &'static str, v: i32) -> &mut Self {
         self.set(key, Value::Bool(v != 0))
     }
-    pub fn text(&mut self, key: &str, v: &[u8]) -> &mut Self {
+    pub fn text(&mut self, key: &'static str, v: &[u8]) -> &mut Self {
         self.set(key, Value::Str(v.to_vec()))
     }
     pub fn done(self) -> Value {
@@ -222,6 +227,8 @@ pub fn to_value(view: &View, results: &[OrderResult], class_name: &mut dyn FnMut
         .int("epoch", view.epoch)
         .int("epoch_start", view.epoch_start)
         .int("last_epoch", view.last_epoch)
+        .int("epoch_count", view.epoch_count)
+        .int("era", view.era)
         .flag("advancing", view.advancing)
         .set("stock", resources(&view.stock))
         .set("income", resources(&view.income))
@@ -312,6 +319,7 @@ pub fn to_value(view: &View, results: &[OrderResult], class_name: &mut dyn FnMut
         let mut e = MapBuilder::new();
         e.int("player", n.player)
             .int("epoch", n.epoch)
+            .int("era", n.era)
             .int("seen_army", n.seen_army)
             .int("seen_strength", n.seen_strength)
             .int("last_seen", n.last_seen)

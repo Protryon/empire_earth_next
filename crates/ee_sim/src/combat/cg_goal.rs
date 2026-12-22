@@ -27,242 +27,412 @@ pub(crate) mod game {
     use crate::combat::{
         cg_query::*,
         cg_view,
-        goals::{self, Actions, CombatGoal, Triggers},
+        goal_objects::GoalRecord,
+        goals::{self, Actions, CombatGoal, FacingCheck, LocalConditions, Triggers},
+        reads::WeaponReach,
         store,
-        world_views::{read_world, stats_in, write_unit},
+        world_views::stats_in,
     };
-    use crate::units::{cu_body::game::Game, cu_fwd_view, ucn_noted};
+    use crate::ids::GoalId;
+    use crate::units::{cu_body::game::Game, step::UnitStep};
+    use crate::world::game_hooks::GameWorld;
     use crate::world::view::UnitView;
 
-    struct Context {
+    #[derive(Clone, Copy)]
+    pub(crate) struct GoalConditionCall {
+        pub kind: CombatGoal,
+        pub unit: u64,
+        pub event: u32,
+        pub goal: Option<GoalId>,
+        pub class: Option<crate::ids::UnitClassHandle>,
+    }
+
+    #[derive(Clone, Copy)]
+    pub(crate) struct GoalStepCall {
+        pub kind: CombatGoal,
+        pub unit: u64,
+        pub goal: Option<GoalId>,
+    }
+
+    struct Context<'a> {
+        owner: &'a dyn GameWorld,
         kind: CombatGoal,
         unit: u64,
-        goal: u64,
-        class: u64,
+        class: Option<crate::ids::UnitClassHandle>,
         event: u32,
-        impact: u64,
+        target: u64,
+        ground: Option<[f32; 2]>,
+        location: Option<GeTransformation>,
     }
 
-    fn class_of(unit: u64) -> Option<u64> {
-        read_world(|w| UnitView::from_world_handle(w, unit)?.class_in(w).map(|k| k.handle()))
-    }
-    fn complex_of(target: u64) -> u64 {
-        read_world(|w| UnitView::from_world_handle(w, target).map_or(0, |t| t.complex_unit_handle_in(w)))
+    enum PendingReach {
+        Path(ReachCheck),
+        Weapon(WeaponReach),
     }
 
-    impl Context {
-        fn target(&self) -> u64 {
-            if self.kind == CombatGoal::Heal {
-                crate::combat::goal_heal::ee_combat_heal_target(self.goal)
-            } else {
-                crate::combat::goal_attack::ee_combat_attack_of(self.goal).target
+    struct Borrowed<'w> {
+        goal: Option<GoalId>,
+        state: GoalRecord<'w>,
+        class: Option<crate::ids::UnitClassHandle>,
+        unit: u64,
+        target: u64,
+        kind: CombatGoal,
+    }
+
+    impl LocalConditions for Borrowed<'_> {
+        type Surface = crate::units::ucs_impact::PreparedImpact;
+        fn surface(&mut self, water: bool) -> Self::Surface {
+            Self::Surface::read(self.state.world, self.class, self.unit, water)
+        }
+        type Aim = Option<Aim>;
+        type Reach = PendingReach;
+        fn reach(&mut self, test: goals::ReachTest) -> PendingReach {
+            let w = self.state.world;
+            match test {
+                goals::ReachTest::Path => PendingReach::Path(ReachCheck::read(self.state, self.unit, self.goal)),
+                goals::ReachTest::Range => PendingReach::Weapon(WeaponReach::conversion(w, self.unit, self.target)),
+                goals::ReachTest::Weapon => PendingReach::Weapon(WeaponReach::read(w, self.unit, self.target)),
             }
         }
-        fn faces_target(&self, target: u64, tolerance: bool) -> bool {
-            class_of(self.unit)
-                .is_some_and(|class| ucn_noted::ee_units_ucn_faces_target(class, self.unit, target, tolerance))
+        fn aim(&mut self, check: FacingCheck) -> Option<Aim> {
+            let w = self.state.world;
+            let at = match check {
+                FacingCheck::Point => {
+                    let point = self.state.ground().point();
+                    AimAt::Point([point.x, point.y])
+                }
+                FacingCheck::Moving => AimAt::Target(
+                    UnitView::from_world_handle(w, self.target).map_or(0, |u| u.complex_unit_handle_in(w)),
+                ),
+                _ => AimAt::Target(self.target),
+            };
+            let class = UnitView::from_world_handle(w, self.unit)?.class_in(w)?.handle();
+            Some(Aim::read(w, (Some(class), self.unit), w.units().get_by_handle(self.unit)?, at))
         }
-    }
-
-    impl Triggers for Context {
         fn line_of_sight(&mut self) -> f32 {
-            read_world(|w| {
-                let u = UnitView::from_world_handle(w, self.unit)?;
-                Some(stats_in(w, &u)?.upgrade().fields.mLineOfSight + u.sight())
-            })
-            .unwrap_or_default()
-        }
-        fn in_range_to_hit(&mut self) -> bool {
-            let unit = self.unit;
-            let target = self.target();
-            crate::combat::cg_context::with_stored_query(unit, 0, |h| {
-                crate::combat::leaves::in_range_to_hit(h, unit, target)
-            })
-        }
-        fn in_reach(&mut self) -> bool {
-            crate::units::u12a_small::is_in_reach(Default::default(), &mut Game::default(), self.unit, self.target())
+            let w = self.state.world;
+            UnitView::from_world_handle(w, self.unit).map_or(0., |u| crate::combat::query_views::sight_range(w, &u))
         }
         fn seen(&mut self) -> bool {
-            ee_units_cgq_is_seen_by(
-                self.target(),
-                crate::units::rec::unit_player_handle(self.unit),
-                self.kind == CombatGoal::Heal,
-            )
-        }
-        fn faces_arch(&mut self) -> bool {
-            self.faces_target(self.target(), true)
-        }
-        fn faces(&mut self) -> bool {
-            self.faces_target(self.target(), false)
-        }
-        fn faces_moving(&mut self) -> bool {
-            self.faces_target(complex_of(self.target()), true)
+            let w = self.state.world;
+            let player =
+                UnitView::from_world_handle(w, self.unit).and_then(|u| u.player_in(w)).map_or(0, |p| p.handle());
+            crate::combat::leaves::seen_by_in(w, self.target, Some(player), self.kind == CombatGoal::Heal)
         }
         fn distance_squared(&mut self) -> f32 {
             use crate::units::unit_geom::{distance_squared_y_first, physical_xy, target_xy};
-            use crate::world::goal::GoalKind;
-            read_world(|w| {
-                let target =
-                    match (self.kind == CombatGoal::Heal, crate::combat::goal_objects::goal_kind_in(w, self.goal)) {
-                        (true, Some(GoalKind::Heal(heal))) => heal.target,
-                        (false, Some(GoalKind::AttackUnit(attack))) => attack.target,
-                        _ => 0,
-                    };
-                let from = physical_xy(w.units().get_by_handle(self.unit));
-                distance_squared_y_first(from, target_xy(w, w.units().get_by_handle(target)))
-            })
-        }
-        fn bordering(&mut self) -> bool {
-            crate::units::cu_small::reach(&mut Game::default(), self.unit, self.target(), true)
-        }
-        fn line_blocked(&mut self) -> bool {
-            crate::units::uu_line::line_blocked_in_game(self.unit, self.target())
+            let w = self.state.world;
+            let from = physical_xy(w.units().get_by_handle(self.unit));
+            distance_squared_y_first(from, target_xy(w, w.units().get_by_handle(self.target)))
         }
         fn gate_closed(&mut self) -> bool {
-            cgq_gate_closed(self.unit, self.goal)
-        }
-        fn still_reachable(&mut self) -> bool {
-            cgq_still_reachable(self.unit, self.goal)
-        }
-        fn enemy_in_range(&mut self) -> bool {
-            cgq_is_enemy_within_range(self.unit)
-        }
-        fn base(&mut self) -> i32 {
-            match self.kind {
-                CombatGoal::Heal => i32::from(heal_location_condition(
-                    self.event,
-                    || GeTransformation { m: cg_view::cg_location(self.unit) },
-                    |m| cg_view::cg_set_transformation(self.unit, m),
-                )),
-                CombatGoal::Torpedo => {
-                    condition(CombatGoal::Missile, self.unit, self.event, cgq_shot_target(self.unit), 0, self.class)
-                }
-                _ => crate::units::cls_host::ee_units_cls_base_condition(self.class, self.unit, self.event),
-            }
-        }
-        fn can_reach_tile(&mut self) -> bool {
-            let p = crate::combat::goal_objects::ee_combat_ground_target_point(self.goal);
-            let (x, y) = ground_tile(p.x, p.y);
-            crate::units::cu_world::can_reach_tile(&mut Game::default(), self.unit, x, y)
-        }
-        fn faces_point(&mut self) -> bool {
-            class_of(self.unit).is_some_and(|class| {
-                let p = crate::combat::goal_objects::ee_combat_ground_target_point(self.goal);
-                ucn_noted::ee_units_ucn_faces_point(class, self.unit, p.x, p.y, true)
-            })
+            crate::combat::reads::gate_closed(self.state, self.unit)
         }
         fn heal_in_range(&mut self) -> bool {
-            cgq_heal_in_range(self.unit, self.target())
+            crate::combat::reads::heal_in_range(self.state.world, self.unit, self.target)
+        }
+        fn bordering(&mut self) -> bool {
+            crate::combat::world::on_tile_bordering(self.state.world, self.unit, self.target)
+        }
+        fn enemy_in_range(&mut self) -> bool {
+            let world = self.state.world;
+            crate::combat::reads::search_enemies(world, world.units().get_by_handle(self.unit).expect("a live unit"))
         }
         fn repairable(&mut self) -> bool {
-            let target = self.target();
-            read_world(|w| {
-                let u = UnitView::from_world_handle(w, target)?;
-                let hp = u.hit_points();
-                Some(hp > 0 && hp < stats_in(w, &u)?.max_hit_points() && u.is_built())
-            })
-            .unwrap_or(false)
-        }
-        fn impact_unit(&mut self) -> bool {
-            self.impact = ucn_noted::ee_units_ucn_impact_unit(self.unit);
-            self.impact != 0
-        }
-        fn targetable(&mut self) -> bool {
-            crate::units::uu_ffi::ee_units_uu_targetable(self.unit, class_of(self.impact).unwrap_or_default(), 0) != 0
-        }
-        fn ground_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(self.class, self.unit, false)
-        }
-        fn water_impact(&mut self) -> bool {
-            crate::units::uck_dispatch::game::check_impact(self.class, self.unit, true)
-        }
-    }
-    impl Actions for Context {
-        fn physics_action(&mut self, action: i32) {
-            write_unit(self.unit, |u| u.complex.mCurrentPhysicsAction = action as u32);
-        }
-        fn faces(&mut self) -> bool {
-            self.faces_target(self.target(), false)
-        }
-        fn animation(&mut self) -> i32 {
-            read_world(|w| {
-                UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.complex_fields().mAnimation as i32)
-            })
-        }
-        fn set_animation(&mut self, index: i32) {
-            crate::units::cu_body::set_animation(&mut Game::default(), self.unit, i64::from(index), -1, false);
-        }
-        fn drop_path(&mut self) {
-            crate::units::waypoints::ee_units_waypoints_drop(self.unit);
-        }
-        fn retarget_gate(&mut self) {
-            crate::units::goal_obj::invoke(self.goal, crate::units::rust_goal::GoalAction::RetargetGate, (0, 0));
-        }
-        fn attack_frame_set(&mut self) -> i32 {
-            cu_fwd_view::attack_frame_set(self.unit)
-        }
-        fn sound_frame(&mut self, set: i32) -> i32 {
-            let model = crate::units::host_fwd::unit_model(self.unit);
-            crate::units::rec::with_graphic_fields(model, |g| g.mSound1Frames[set as usize] as i32).unwrap_or(0)
-        }
-        fn frame(&mut self) -> i32 {
-            read_world(|w| UnitView::from_world_handle(w, self.unit).map_or(0, |u| u.model_frame_in(w) as i32))
-        }
-        fn fire_shot(&mut self) {
-            if let Some(class) = class_of(self.unit) {
-                ucn_noted::ee_units_ucn_fire_shot(class, self.unit);
-            }
-        }
-        fn reload_timer(&mut self, time: i32) {
-            crate::units::cu_world::refresh_reload_timer(&mut Game::default(), self.unit, i64::from(time));
-        }
-        fn search_timer(&mut self, time: i32) {
-            write_unit(self.unit, |u| {
-                if u.complex.mTargetSearchTimer != time {
-                    u.complex.mTargetSearchTimer = time;
-                }
-            });
-        }
-        fn path_attempts(&mut self, count: i32) {
-            crate::units::goal_calls::ee_units_goal_set_path_attempts(self.goal, count);
-        }
-        fn firing_high(&mut self) -> bool {
-            read_world(|w| UnitView::from_world_handle(w, self.unit).is_some_and(|u| u.complex_fields().mIsFiringHigh))
+            let w = self.state.world;
+            let Some(u) = UnitView::from_world_handle(w, self.target) else { return false };
+            let hp = u.hit_points();
+            hp > 0 && stats_in(w, &u).is_some_and(|s| hp < s.max_hit_points()) && u.is_built()
         }
     }
 
-    pub(crate) fn condition(kind: CombatGoal, unit: u64, event: u32, target: u64, goal: u64, class: u64) -> i32 {
-        let mut record = goals::EeCombatConditionIn::default();
-        read_world(|w| {
+    impl Triggers for Context<'_> {
+        type Aim = Option<Aim>;
+        fn faces(&mut self, check: FacingCheck, aim: Option<Aim>) -> bool {
+            aim.is_some_and(|a| a.faces(!matches!(check, FacingCheck::Target)))
+        }
+        type Reach = PendingReach;
+        fn resolve_reach(&mut self, pending: PendingReach, sim_world: &mut crate::World) -> bool {
+            match pending {
+                PendingReach::Path(check) => check.resolve(self.owner, sim_world),
+                PendingReach::Weapon(weapon) => {
+                    crate::combat::cg_context::with_stored_query_for(self.owner, self.unit, None, |h| {
+                        weapon.resolve(h, self.unit, self.target, Default::default(), sim_world)
+                    })
+                }
+            }
+        }
+        fn line_blocked(&mut self, sim_world: &crate::World) -> bool {
+            crate::units::uu_line::line_blocked_for(self.owner, self.unit, self.target, sim_world)
+        }
+        fn base(&mut self, sim_world: &mut crate::World) -> i32 {
+            match self.kind {
+                CombatGoal::Heal => i32::from(heal_location_condition(
+                    self.event,
+                    || self.location.expect("facing completion has a sampled transform"),
+                    |m| cg_view::cg_set_transformation(self.owner, self.unit, m, sim_world),
+                )),
+                CombatGoal::Torpedo => condition_for_owner(
+                    self.owner,
+                    GoalConditionCall {
+                        kind: CombatGoal::Missile,
+                        unit: self.unit,
+                        event: self.event,
+                        goal: None,
+                        class: self.class,
+                    },
+                    sim_world,
+                ),
+                CombatGoal::Missile | CombatGoal::Projectile => crate::units::cls_host::ee_units_cls_base_condition(
+                    self.owner, self.class, self.unit, self.event, sim_world,
+                ),
+                CombatGoal::AttackGround | CombatGoal::AttackUnit => {
+                    unreachable!("attack goals have no class condition")
+                }
+            }
+        }
+        fn can_reach_tile(&mut self, sim_world: &mut crate::World) -> bool {
+            let [x, y] = self.ground.expect("attack ground has a point");
+            let (x, y) = ground_tile(x, y);
+            crate::units::cu_world::can_reach_tile(&mut Game::for_owner(self.owner), self.unit, x, y, sim_world)
+        }
+        type Surface = crate::units::ucs_impact::PreparedImpact;
+        fn finish_impact(&mut self, surface: Self::Surface, sim_world: &mut crate::World) -> bool {
+            surface.finish(self.owner, sim_world)
+        }
+    }
+
+    struct ActionContext<'a> {
+        owner: &'a dyn GameWorld,
+        unit: u64,
+        goal: Option<GoalId>,
+        turn: Option<i32>,
+        frames: (i32, i32),
+        path: Option<goals::PathEnd>,
+    }
+
+    impl Actions for ActionContext<'_> {
+        fn turn_animation(&mut self) -> Option<i32> {
+            self.turn
+        }
+        fn set_animation(&mut self, index: i32, sim_world: &mut crate::World) {
+            crate::units::cu_body::set_animation(
+                &mut Game::for_owner(self.owner),
+                self.unit,
+                i64::from(index),
+                -1,
+                false,
+                sim_world,
+            );
+        }
+        fn drop_path(&mut self, end: goals::PathEnd) {
+            self.path = Some(end);
+        }
+        fn retarget_gate(&mut self, sim_world: &mut crate::World) {
+            crate::units::goal_obj::invoke_in(
+                self.owner,
+                self.goal,
+                crate::units::rust_goal::GoalAction::RetargetGate,
+                (0, 0),
+                sim_world,
+            );
+        }
+        fn shot_frames(&mut self, _: goals::ShotSource) -> (i32, i32) {
+            self.frames
+        }
+        fn fire_or_reload(&mut self, sound: i32, reload: i32, sim_world: &mut crate::World) -> i32 {
+            crate::combat::world::ShotTrigger::Animation { sound, reload }.run(self.owner, self.unit, sim_world)
+        }
+    }
+
+    impl GoalConditionCall {
+        fn sample(self, state: GoalRecord<'_>, record: &mut goals::EeCombatConditionIn) -> u64 {
+            let Self { kind, unit, event, .. } = self;
+            let w = state.world;
+            let target = state.target(kind, unit);
             let complex = if target == 0 {
                 0
             } else {
                 UnitView::from_world_handle(w, target).map_or(0, |u| u.complex_unit_handle_in(w))
             };
-            store::fill_condition(w, &mut record, kind as i32, unit, event, target, complex);
-        });
-        record.human = i32::from(cu_fwd_view::human(cu_fwd_view::owner(unit)) != 0);
-        if kind == CombatGoal::AttackUnit {
-            let attack = crate::combat::goal_attack::ee_combat_attack_of(goal);
-            record.goal_tile = attack.tile;
-            record.convert = i32::from(attack.convert != 0);
+            store::fill_condition(w, record, kind as i32, unit, event, target, complex);
+            record.human = i32::from(
+                w.units()
+                    .get_by_handle(unit)
+                    .and_then(|u| u.rts.mPlayer)
+                    .and_then(|id| crate::world::PlayerView::from_slot_in(w, id))
+                    .is_some_and(|p| p.player().is_human()),
+            );
+            if kind == CombatGoal::AttackUnit {
+                let attack = state.attack();
+                record.goal_tile = attack.tile;
+                record.convert = i32::from(attack.convert != 0);
+            }
+            target
         }
-        let mut ctx = Context { kind, unit, goal, class, event, impact: 0 };
-        let out = goals::condition(kind, &mut record, &mut ctx);
-        if out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT {
-            let new = crate::units::goal_calls::attack(false, unit, ctx.impact, false);
-            crate::units::goals::ee_units_unit_set_goal(unit, new, false, 0);
+    }
+
+    struct Impact {
+        out: goals::EeCombatConditionOut,
+        order: Option<crate::units::goals::PendingCombatOrder>,
+        recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
+    }
+
+    impl GoalConditionCall {
+        fn impact(
+            self,
+            w: &mut crate::World,
+            test: goals::ImpactTest,
+            record: &mut goals::EeCombatConditionIn,
+        ) -> Impact {
+            let unit = self.unit;
+
+            self.sample(GoalRecord::in_world(w, self.goal), record);
+            let recording = w.shared.recording.active().then(|| w.shared.recording.clone());
+            let found = crate::combat::reads::impact_in(w, unit);
+            if recording.is_some() {
+                crate::combat::capture_units::game::capture_impact(w, w.units().id_of_handle(unit), found);
+            }
+            let out = test.resolve(record, found != 0, || {
+                w.units().get_by_handle(found).is_some() && crate::combat::reads::targetable_in(w, unit, found)
+            });
+            let order = (out.action == goals::EE_COMBAT_CONDITION_ATTACK_IMPACT_UNIT)
+                .then(|| crate::units::goals::CombatOrder::Attack { target: found, flag: false }.begin(w, unit));
+            Impact { out, order, recording }
         }
-        crate::combat::capture_fold::ee_combat_capture_condition(&record, &out);
+    }
+
+    pub(crate) fn condition_for_owner(
+        owner: &dyn GameWorld,
+        call: GoalConditionCall,
+        sim_world: &mut crate::World,
+    ) -> i32 {
+        let GoalConditionCall { kind, unit, event, goal, class } = call;
+        let mut record = goals::EeCombatConditionIn::default();
+        let (recording, out) = if let Some(test) = goals::ImpactTest::select(kind, event) {
+            // Capture the pre-impact order before the collision walk. Only
+            // destruction or binding callbacks can interrupt replacement.
+            let Impact { out, order, recording } = call.impact(sim_world, test, &mut record);
+            if let Some(order) = order {
+                order.finish(owner, sim_world);
+            }
+            (recording, out)
+        } else {
+            let (recording, ctx_input, pending) = crate::combat::goal_objects::read_goal(
+                owner,
+                goal,
+                |state| {
+                    let w = state.world;
+                    let target = call.sample(state, &mut record);
+                    let recording = w.shared.recording.active().then(|| w.shared.recording.clone());
+                    let ground = (kind == CombatGoal::AttackGround).then(|| {
+                        let p = state.ground().point();
+                        [p.x, p.y]
+                    });
+                    let location = (kind == CombatGoal::Heal && event == 9015).then(|| GeTransformation {
+                        m: UnitView::from_world_handle(w, unit).map_or([[0.; 4]; 4], |u| u.transform_in(w)),
+                    });
+                    let pending =
+                        goals::prepare(kind, &mut record, &mut Borrowed { goal, state, unit, target, kind, class });
+                    (recording, (target, ground, location), pending)
+                },
+                sim_world,
+            );
+            let (target, ground, location) = ctx_input;
+            let mut ctx = Context { owner, kind, unit, class, event, target, ground, location };
+            (recording, goals::condition(kind, &mut record, &mut ctx, pending, sim_world))
+        };
+        if let Some(recording) = recording {
+            crate::combat::capture_fold::capture_condition(&recording, &record, &out);
+        }
         out.result
     }
 
-    pub(crate) fn step(kind: CombatGoal, unit: u64, goal: u64, target: u64) {
+    struct ActionSample {
+        recording: Option<std::sync::Arc<crate::app::capture::Recording>>,
+        action: goals::StepAction,
+        turn: Option<(Option<Aim>, i32)>,
+        frames: Option<(i32, crate::units::host_fwd::UnitModel)>,
+        released: bool,
+    }
+
+    impl GoalStepCall {
+        fn advance(
+            self,
+            world: &mut crate::World,
+            record: &mut goals::EeCombatStepIn,
+            path: Option<goals::PathEnd>,
+        ) -> Option<ActionSample> {
+            let Self { kind, unit, goal } = self;
+            let mut step = UnitStep::for_tick(world, unit);
+            if let Some(end) = path {
+                end.apply(step, goal);
+                return None;
+            }
+            use goals::StepAction;
+            let target = GoalRecord::in_world(step.world, goal).target(kind, unit);
+            store::fill_step(step.world, record, kind as i32, unit, target);
+            let recording = step.capture.then(|| step.world.shared.recording.clone());
+            let action = StepAction::select(kind, record);
+            if matches!(action, StepAction::FaceGround) {
+                goals::PathEnd::FaceGround.apply(step, goal);
+                return Some(ActionSample { recording, action, turn: None, frames: None, released: true });
+            }
+            let animation = action.stop(&mut step);
+            let w = step.world;
+            let turn = matches!(action, StepAction::Face).then(|| {
+                let state = GoalRecord::in_world(w, goal);
+                let aim = Borrowed { goal, state, unit, target, kind, class: None }.aim(FacingCheck::Target);
+                (aim, animation)
+            });
+            let frames = if let StepAction::Fire(source) = action {
+                let u = step.key.and_then(|id| w.units().get(id));
+                let set = match source {
+                    goals::ShotSource::Unit => crate::units::uc_anim::UnitGraphic::attack_set(w, u) as i32,
+                    goals::ShotSource::Ground { over_walls: true } if u.is_some_and(|u| u.complex.mIsFiringHigh) => {
+                        goals::HIGH_FIRING_ANIMATION
+                    }
+                    goals::ShotSource::Ground { .. } => 0,
+                };
+                Some((set, crate::units::host_fwd::UnitModel::linked(w, u)))
+            } else {
+                None
+            };
+            // With no aim or animation there is no callback before the
+            // turn releases its path. Pending outputs still run first.
+            let released = matches!(turn, Some((None, goals::TURNING_ANIMATION))) && !w.has_outputs();
+            if released {
+                goals::PathEnd::Turn.apply(UnitStep::for_tick(w, unit), goal);
+            }
+            Some(ActionSample { recording, action, turn, frames, released })
+        }
+    }
+
+    pub(crate) fn step_for_owner(owner: &dyn GameWorld, call: GoalStepCall, sim_world: &mut crate::World) {
+        let GoalStepCall { unit, goal, .. } = call;
         let mut record = goals::EeCombatStepIn::default();
-        read_world(|w| store::fill_step(w, &mut record, kind as i32, unit, target));
-        goals::step(kind, &mut record, &mut Context { kind, unit, goal, class: 0, event: 0, impact: 0 });
-        if crate::app::capture_record::active() {
-            crate::app::capture_record::commit(TAG_CBGS, &crate::combat::captured::bytes_of(&record));
+        let mut path = None;
+        let mut capture = None;
+        while let Some(ActionSample { recording, action, turn, frames, released }) =
+            call.advance(sim_world, &mut record, path.take())
+        {
+            capture = recording;
+            // Turret geometry, sound frames and capture observers run after
+            // releasing the unit. Animations may replace it before path release.
+            let turn = turn.and_then(|(aim, animation)| (!aim.is_some_and(|a| a.faces(false))).then_some(animation));
+            let frames = frames.map_or((0, 0), |(set, model)| {
+                let sound = model.graphics.fields(model.handle).map_or(0, |g| g.mSound1Frames[set as usize] as i32);
+                (set, sound)
+            });
+            let mut context = ActionContext { owner, unit, goal, turn, frames, path: None };
+            goals::step(action, &mut record, &mut context, sim_world);
+            if released || context.path.is_none() {
+                break;
+            }
+            path = context.path;
+        }
+        if let Some(recording) = capture {
+            recording.commit(TAG_CBGS, &crate::combat::captured::bytes_of(&record));
         }
     }
 }

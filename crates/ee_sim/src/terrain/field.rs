@@ -8,13 +8,13 @@
 //! Reads of a point or a tile go through the row table unchecked, as the header's inlines did (an index off its row
 //! is the caller's error, as it was).
 
+use std::cell::Cell;
 use std::fmt;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use ee_base::fs::field_io::FieldIo;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
 use ee_base::math::um::lrintf;
-use ee_base::util::fractal::EeUtilFractal;
+use ee_base::util::fractal::Fractal;
 
 use crate::terrain::mesh::{self, GeTerrainLoad, GeTmTile};
 use crate::terrain::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};
@@ -38,38 +38,33 @@ pub enum MapEdge {
     Bottom,
 }
 
-/// The colour fractal a point's colour is picked by (`U2DFractal(64, 0.0f, 10.5f, seed)`).
-pub trait ColourFractal: Send + Sync {
-    /// `GetValue(x, y)`.
-    fn value(&self, x: u32, y: u32) -> f32;
-    /// `ComputeFractal(0.0f, 10.5f, seed)`.
-    fn compute(&mut self, seed: u32);
-}
-
-impl ColourFractal for EeUtilFractal {
-    fn value(&self, x: u32, y: u32) -> f32 {
-        EeUtilFractal::value(self, x, y)
-    }
-    fn compute(&mut self, seed: u32) {
-        EeUtilFractal::compute(self, 0.0, 10.5, seed);
-    }
-}
+const COLOUR_PERIOD: u32 = 64;
 
 /// The quantized normal of `v` (`GEVector::GetQuantizedVersion`), the C++'s verify (and NULL) when none.
 fn quantized(v: GeVector) -> Option<&'static GeVector> {
-    let q = ee_base::math::ffi::quantized_vector(v);
+    let q = ee_base::math::quantized::quantized_vector(v);
     if q.is_none() {
         ee_base::error::verify("GE3DPoint.h", 383, "theVector != NULL");
     }
     q
 }
 
-/// Last frame's terrain visibility statistics published by the renderer for ambient audio and UI reads.
+/// Tile bounds and row count from a single rendered frame.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct VisibleWindow {
+    pub origin: (u32, u32),
+    pub size: (u32, u32),
+    pub rows: u32,
+}
+
+/// Last frame's terrain visibility, for ambient audio and UI reads. The renderer writes it while it reads the map it
+/// draws, so these are cells: whoever holds the map's world is the only one there.
 #[derive(Debug, Default)]
 struct VisibilityStats {
-    num_visible_tiles: AtomicU32,
-    visible_water_bits: AtomicU32,
-    visible_space_bits: AtomicU32,
+    window: Cell<VisibleWindow>,
+    num_visible_tiles: Cell<u32>,
+    visible_water: Cell<f32>,
+    visible_space: Cell<f32>,
 }
 
 /// The terrain of a map.
@@ -82,8 +77,10 @@ pub struct TerrainField {
     planes: [Ge3DPlane; 4],
     /// left, top, right, bottom: x + y, y - x, x + y, x - y on each edge
     edges: [i32; 4],
+    // Terrain and minimap sample the same map-local vertex palette.
+    color_table: Box<[[f32; 3]; 256]>,
     color_sets: Vec<Vec<u32>>,
-    fractal: Option<Box<dyn ColourFractal>>,
+    fractal: Option<Fractal>,
     fractal_seed: u32,
     space_tile_count: u32,
     water_texture_scale: f32,
@@ -118,6 +115,7 @@ impl Default for TerrainField {
             tile_rows: Vec::new(),
             planes,
             edges: [0; 4],
+            color_table: Box::new([[1.0; 3]; 256]),
             color_sets: Vec::new(),
             fractal: None,
             fractal_seed: 0,
@@ -134,18 +132,31 @@ impl Default for TerrainField {
 }
 
 impl TerrainField {
-    /// `GETerrainMesh()`'s terrain: empty, with a 64 x 64 colour fractal seeded from the clock (1 under the
-    /// simulation capture, `EE_SIM_CAPTURE`: TEST ONLY, the app lane's MAPC and MMPX).
-    pub fn new() -> Self {
-        let seed = if std::env::var_os("EE_SIM_CAPTURE").is_some() { 1 } else { ee_base::time::ee_time_get() };
-        let mut fractal = Box::new(EeUtilFractal::new(64));
-        ColourFractal::compute(fractal.as_mut(), seed);
-        Self::with_fractal(seed, fractal)
+    /// `SetColorTable(colors)`: up to 256 colours, the rest white.
+    pub fn set_color_table(&mut self, colors: &[[f32; 3]]) {
+        for (i, slot) in self.color_table.iter_mut().enumerate() {
+            *slot = colors.get(i).copied().unwrap_or([1.0; 3]);
+        }
     }
 
-    /// An empty terrain over the given fractal, already computed from `seed`.
-    pub fn with_fractal(seed: u32, fractal: Box<dyn ColourFractal>) -> Self {
-        Self { fractal: Some(fractal), fractal_seed: seed, ..Self::default() }
+    /// `GetVertexColor(x, y)`: the colour table's entry of the terrain point's index.
+    pub fn vertex_color(&self, x: u32, y: u32) -> [f32; 3] {
+        self.color_table[self.point(x, y).color_table_index as usize]
+    }
+
+    /// Empty terrain with a 64 x 64 colour fractal using the caller's visual seed.
+    pub fn new(seed: u32) -> Self {
+        let mut field = Self { fractal: Some(Fractal::new(COLOUR_PERIOD)), fractal_seed: seed, ..Self::default() };
+        field.compute_colour_fractal();
+        field
+    }
+
+    /// `U2DFractal` uses the raw seed, including zero. A map without
+    /// terrain keeps its empty colour field even when loading a seed.
+    fn compute_colour_fractal(&mut self) {
+        if let Some(fractal) = &mut self.fractal {
+            fractal.compute(0.0, 10.5, self.fractal_seed);
+        }
     }
 
     /// The view the queries read: the rows and the four planes.
@@ -441,7 +452,7 @@ impl TerrainField {
     pub fn set_color_set(&mut self, x: u32, y: u32, set: ColorSetId) {
         let id = set.0;
         let count = self.color_sets[id as usize].len() as u32;
-        let value = self.fractal.as_ref().map_or(0.0, |f| f.value(x & 63, y & 63));
+        let value = self.fractal.as_ref().map_or(0.0, |f| f.value(x % COLOUR_PERIOD, y % COLOUR_PERIOD));
         let index = lrintf(value * (count as f32 - 1.0));
         let color = self.color_sets[id as usize].get(index as usize).copied().unwrap_or(0);
         self.point_mut(x, y).color_table_index = color as u8;
@@ -475,12 +486,11 @@ impl TerrainField {
 
     /// `Load(major, minor, file)`: the map size (then a flat mesh of it), each tile's texture set (an id whose
     /// `valid_sets` entry is 0, an unregistered set, becomes 0) and water info, each point's height and colour, the
-    /// fractal seed (the fractal recomputed from it), then every normal; returns the first read error.
-    pub fn load(&mut self, io: &mut impl FieldIo, valid_sets: &[u8; 256]) -> i32 {
-        let result = mesh::load_size(io, &mut self.playable_width, &mut self.playable_height);
-        if result != 0 {
-            return result;
-        }
+    /// fractal seed (the fractal recomputed from it), then every normal; returns the first read error, or `Failed`
+    /// when a height gives no normal (a damaged file's NaN, infinity or a height near the largest f32: those points
+    /// keep the flat mesh's normal).
+    pub fn load(&mut self, io: &mut impl FieldIo, valid_sets: &[u8; 256]) -> ee_base::fs::Result<()> {
+        mesh::load_size(io, &mut self.playable_width, &mut self.playable_height)?;
         let (w, h) = (self.playable_width, self.playable_height);
         self.create_flat_mesh(w, h);
         let mut state = GeTerrainLoad {
@@ -496,48 +506,60 @@ impl TerrainField {
         self.maximum_z = state.maximum_z;
         self.fractal_seed = state.fractal_seed;
         if state.compute_fractal {
-            if let Some(f) = self.fractal.as_mut() {
-                f.compute(state.fractal_seed);
-            }
+            self.compute_colour_fractal();
         }
+        let mut normals = Ok(());
         for j in 0..self.point_rows.len() {
             let (start, count) = (self.point_rows[j].start, self.point_rows[j].count);
             for i in 0..count {
-                self.compute_vertex_normal(start.wrapping_add(i), j as u32);
+                let x = start.wrapping_add(i);
+                let normal = mesh::vertex_normal(&self.point_rows, x, j as u32);
+                match ee_base::math::quantized::quantized_vector(normal) {
+                    Some(normal) => self.point_mut(x, j as u32).normal = Some(normal),
+                    None => normals = Err(ee_base::fs::Error::Failed),
+                }
             }
         }
-        result
+        result.and(normals)
     }
 
     /// `Save(file)`: the map size, the tiles, the points and the fractal seed; returns the first write error.
-    pub fn save(&self, io: &mut impl FieldIo) -> i32 {
+    pub fn save(&self, io: &mut impl FieldIo) -> ee_base::fs::Result<()> {
         mesh::save(io, &self.view(), (self.playable_width, self.playable_height), self.fractal_seed)
+    }
+
+    pub fn set_visible_window(&self, window: VisibleWindow) {
+        self.visibility.window.set(window);
+    }
+
+    pub fn visible_window(&self) -> VisibleWindow {
+        self.visibility.window.get()
     }
 
     /// Publishes the last frame's visible tile count from the renderer.
     pub fn set_visible_tile_count(&self, count: u32) {
-        self.visibility.num_visible_tiles.store(count, Ordering::Relaxed);
+        self.visibility.num_visible_tiles.set(count);
     }
 
     /// Publishes the last frame's visible water and space shares from the renderer.
     pub fn set_visible_percentages(&self, water: f32, space: f32) {
-        self.visibility.visible_water_bits.store(water.to_bits(), Ordering::Relaxed);
-        self.visibility.visible_space_bits.store(space.to_bits(), Ordering::Relaxed);
+        self.visibility.visible_water.set(water);
+        self.visibility.visible_space.set(space);
     }
 
     /// The last frame's visible tile count (`NumVisibleTiles`).
     pub fn num_visible_tiles(&self) -> u32 {
-        self.visibility.num_visible_tiles.load(Ordering::Relaxed)
+        self.visibility.num_visible_tiles.get()
     }
 
     /// The last frame's visible water tile share (`VisibleWaterPercentage`).
     pub fn visible_water_percentage(&self) -> f32 {
-        f32::from_bits(self.visibility.visible_water_bits.load(Ordering::Relaxed))
+        self.visibility.visible_water.get()
     }
 
     /// The last frame's visible space tile share (`VisibleSpacePercentage`).
     pub fn visible_space_percentage(&self) -> f32 {
-        f32::from_bits(self.visibility.visible_space_bits.load(Ordering::Relaxed))
+        self.visibility.visible_space.get()
     }
 }
 

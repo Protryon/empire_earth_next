@@ -1,15 +1,14 @@
-//! The tile sight (the object-storage plan's lane P): `RTSTile::AddSight`/`RemoveSight`/`SetVisibility`, EEPlayer's
-//! shared and own sight of a tile, the sight circles and ring steps (EESightRings.cpp), `RTSMap::FogSeen`/
-//! `ExploreUnseen` and `EEMap::PrepareSave`'s visibility pass. The C++ bodies in their statement order over a
-//! [`SightWorld`]: the game's reads the world views (ee_sim::world; tile_sight_host.rs), the world calls that stay
-//! C++ (the doppelganger manager, the mini map, the terrain mesh, the statistics) are its host operations.
+//! Tile visibility, shared sight, circle traversal and whole-map visibility edits.
+//! A player transition commits one visibility word before its doppelganger
+//! callback. Resume against the live alliance list after that callback.
 //!
-//! The visibility words: two players a word, each player's count in its 16-bit half (`GetVisibility` masks the low
-//! byte of it).
+//! Two players share a visibility word. The count uses the low byte of the
+//! player's 16-bit half, but increment and decrement operate on the word.
 
 use crate::units::load::um_floor;
 use crate::units::physics::lrintf;
-use std::sync::OnceLock;
+use crate::world::{PlayerView, WorldView};
+use crate::World;
 
 /// Tile visibility is tested against the published player, which can still
 /// be staged during setup. A missing tile never counts, even with sees-all.
@@ -53,206 +52,302 @@ pub(crate) fn sees_tile_in(world: &crate::World, player: u64, [x, y]: [i32; 2], 
     }
 }
 
-/// What the tile sight reads and calls (players and tiles are their addresses, 0 none).
-pub trait SightWorld {
-    /// `gWorld.mMap->GetTile(x, y)` (0 off the map)
-    fn tile(&mut self, x: i64, y: i64) -> u64;
-    /// the map's `mSize`, its `mU19561C` (the players its words are for)
-    fn map_size(&mut self) -> i64;
-    fn map_players(&mut self) -> u64;
-    /// the tile's `mVisibility[w]` (0 while it has none), and the write
-    fn word(&mut self, tile: u64, w: usize) -> u32;
-    fn set_word(&mut self, tile: u64, w: usize, value: u32);
-    /// the player's `mPlayerID`, `mSharedLOS`, `mEnemies[id]`, `mAllies` (its length, entry i)
-    fn player_id(&mut self, player: u64) -> u32;
-    fn shared_los(&mut self, player: u64) -> bool;
-    fn enemy(&mut self, player: u64, id: u32) -> u64;
-    fn allies(&mut self, player: u64) -> usize;
-    fn ally(&mut self, player: u64, i: usize) -> u64;
-    /// `gWorld.GetCurrentPlayer()`; `gWorld.mPlayers[i]`
-    fn current_player(&mut self) -> u64;
-    fn world_player(&mut self, i: usize) -> u64;
-    /// `gDoppelgangerManager.TileShown(tile, x, y, player)` / `TileHidden(tile, player)`
-    fn tile_shown(&mut self, tile: u64, x: i64, y: i64, player: u64);
-    fn tile_hidden(&mut self, tile: u64, player: u64);
-    /// the player's `mSavedGroups.Reset(0x18, 1)` (a first sighting)
-    fn first_sighting(&mut self, player: u64);
-    /// `gMiniMap->CountCellOn/Off(x, y)`, then the terrain mesh's `ReferenceTile/DereferenceTile(x, y)`
-    fn show(&mut self, on: bool, x: i64, y: i64);
-}
-
 /// The largest radius the rings cover (`kMaxSightRadius`)
 const MAX_SIGHT_RADIUS: f32 = 32.0;
 
-/// `gSightRings[r]`: the tile offsets at a ceiling distance of r (0..=32) from a centre, built as
-/// `EEBuildSightRings` built them (x outer, y inner, -32..=32; the distance through a double `sqrt`).
-pub fn sight_rings() -> &'static [Vec<(f32, f32)>; 33] {
-    static RINGS: OnceLock<[Vec<(f32, f32)>; 33]> = OnceLock::new();
-    RINGS.get_or_init(|| {
-        let mut rings: [Vec<(f32, f32)>; 33] = std::array::from_fn(|_| Vec::new());
-        for x in -32i32..=32 {
-            for y in -32i32..=32 {
-                let distance = f64::from(x * x + y * y).sqrt() as f32;
-                let mut ring = um_floor(distance);
-                if distance != ring as f32 {
-                    ring += 1;
-                }
-                if ring <= 32 {
-                    rings[ring as usize].push((x as f32, y as f32));
-                }
+/// The original scan visits x first and y second. For integer offsets the
+/// ceiling of the distance is the first radius whose square covers the tile.
+type Ring = &'static [(f32, f32)];
+
+const fn ring<const R: i32, const N: usize>() -> [(f32, f32); N] {
+    let mut points = [(0., 0.); N];
+    let mut used = 0;
+    let mut x = -R;
+    while x <= R {
+        let mut y = -R;
+        while y <= R {
+            let square = x * x + y * y;
+            if square <= R * R && (R == 0 || square > (R - 1) * (R - 1)) {
+                points[used] = (x as f32, y as f32);
+                used += 1;
             }
+            y += 1;
         }
-        rings
-    })
+        x += 1;
+    }
+    assert!(used == N);
+    points
 }
 
-/// `GetVisibility(id)`
-fn visibility<W: SightWorld + ?Sized>(w: &mut W, tile: u64, id: u32) -> u32 {
-    (w.word(tile, (id >> 1) as usize) >> ((id & 1) << 4)) & 0xff
+/// Immutable sight offsets for every supported radius. Array lengths are
+/// checked during compilation, with no runtime initialization or allocation.
+pub fn sight_rings() -> &'static [Ring; 33] {
+    static RINGS: [Ring; 33] = [
+        &ring::<0, 1>(),
+        &ring::<1, 4>(),
+        &ring::<2, 8>(),
+        &ring::<3, 16>(),
+        &ring::<4, 20>(),
+        &ring::<5, 32>(),
+        &ring::<6, 32>(),
+        &ring::<7, 36>(),
+        &ring::<8, 48>(),
+        &ring::<9, 56>(),
+        &ring::<10, 64>(),
+        &ring::<11, 60>(),
+        &ring::<12, 64>(),
+        &ring::<13, 88>(),
+        &ring::<14, 84>(),
+        &ring::<15, 96>(),
+        &ring::<16, 88>(),
+        &ring::<17, 104>(),
+        &ring::<18, 108>(),
+        &ring::<19, 120>(),
+        &ring::<20, 128>(),
+        &ring::<21, 116>(),
+        &ring::<22, 144>(),
+        &ring::<23, 136>(),
+        &ring::<24, 140>(),
+        &ring::<25, 168>(),
+        &ring::<26, 160>(),
+        &ring::<27, 168>(),
+        &ring::<28, 164>(),
+        &ring::<29, 176>(),
+        &ring::<30, 192>(),
+        &ring::<31, 180>(),
+        &ring::<32, 208>(),
+    ];
+    &RINGS
 }
 
-/// `RTSTile::SetVisibility(value, player)`: the value in the player's half, the other half kept
-pub fn set_visibility<W: SightWorld + ?Sized>(w: &mut W, tile: u64, value: u32, player: u64) {
-    let id = w.player_id(player);
-    let at = (id >> 1) as usize;
-    let keep = 0xffffu32 << (((id.wrapping_add(1)) & 1) << 4);
-    let word = (w.word(tile, at) & keep) | (value << ((id & 1) << 4));
-    w.set_word(tile, at, word);
+fn player_id(world: &World, player: u64) -> usize {
+    world.player_by_handle(player).map_or(0, |p| p.raw_id() as usize)
 }
 
-/// `RTSTile::AddSight(player)` (`on`) and `RemoveSight(player)`
-pub fn tile_sight<W: SightWorld + ?Sized>(w: &mut W, on: bool, tile: u64, player: u64) {
-    let id = w.player_id(player);
-    let v = visibility(w, tile, id);
-    let at = (id >> 1) as usize;
-    let shift = (id & 1) << 4;
-    if on {
-        if v != 0 {
-            let word = w.word(tile, at).wrapping_add(1u32 << shift);
-            w.set_word(tile, at, word);
-        } else {
-            set_visibility(w, tile, 2, player);
-        }
-    } else if v > 1 {
-        let word = w.word(tile, at).wrapping_add((-1i32 << shift) as u32);
-        w.set_word(tile, at, word);
+fn set_visibility(tile: &mut crate::world::Tile, id: usize, value: u32) {
+    let shift = (id & 1) * 16;
+    if let Some(word) = tile.visibility_words_mut().get_mut(id >> 1) {
+        *word = (*word & !(0xffff << shift)) | (value << shift);
     }
 }
 
-/// EEPlayer's sight of a tile: `AddSharedSight(tile, x, y)`, `RemoveSharedSight(tile)` (`shared`), `AddOwnSight`,
-/// `RemoveOwnSight`
-pub fn player_sight<W: SightWorld + ?Sized>(w: &mut W, on: bool, shared: bool, player: u64, tile: u64, x: i64, y: i64) {
-    if tile == 0 {
+fn first_sighting(world: &mut World, player: u64) {
+    use crate::units::player_stats::{EE_UNITS_STATS_EDITOR, EE_UNITS_STATS_LOADING, EE_UNITS_STATS_SHUTDOWN};
+    if player == 0 {
         return;
     }
-    if on {
-        let id = w.player_id(player);
-        if visibility(w, tile, id) == 0 {
-            w.first_sighting(player);
-        }
-    }
-    apply(w, on, player, tile, x, y);
-    if !shared || !w.shared_los(player) {
-        return;
-    }
-    let count = w.allies(player);
-    for i in (0..count).rev() {
-        let ally = w.ally(player, i);
-        if w.shared_los(ally) {
-            apply(w, on, ally, tile, x, y);
-        }
-    }
-}
-
-/// one player's count at the tile and the doppelganger manager's view of it
-fn apply<W: SightWorld + ?Sized>(w: &mut W, on: bool, player: u64, tile: u64, x: i64, y: i64) {
-    tile_sight(w, on, tile, player);
-    if on {
-        w.tile_shown(tile, x, y, player);
+    let editor = world.editor.active;
+    let state = crate::world::WorldView::from_world(world);
+    let flags = if world.shared.shutting_down() {
+        EE_UNITS_STATS_SHUTDOWN
+    } else if state.as_ref().map_or(world.native_restore, |v| v.loading_saved_game()) {
+        EE_UNITS_STATS_LOADING
+    } else if editor && !state.as_ref().is_some_and(|v| v.game_screen_active()) {
+        EE_UNITS_STATS_EDITOR
     } else {
-        w.tile_hidden(tile, player);
+        0
+    };
+    let time = world.game_time_ms();
+    if let Some(pl) = world.player_by_handle_mut(player) {
+        pl.stats_store.raise(0x18, 1, time, flags);
     }
 }
 
-/// `EEPlayer::IsAlliedWith(b)` of `a`
-fn allied<W: SightWorld + ?Sized>(w: &mut W, a: u64, b: u64) -> bool {
-    if a == b {
+fn change_count(w: &mut World, tile: u64, player: u64, on: bool, track_first: bool) {
+    let id = player_id(w, player);
+    let count = w
+        .map_for_tile(tile)
+        .and_then(|map| map.tile_by_array_index(map.array_index_of_handle(tile)? as usize))
+        .map_or(0, |tile| tile.visibility(id));
+    if track_first && on && count == 0 {
+        first_sighting(w, player);
+    }
+    // Reads can refer to an editor map, but only the active map accepts
+    // visibility writes, including during a publication change.
+    let Some(map) = w.map_mut() else { return };
+    let Some(index) = map.array_index_of_handle(tile) else { return };
+    let Some(tile) = map.tile_by_array_index_mut(index as usize) else { return };
+    if on && count == 0 {
+        set_visibility(tile, id, 2);
+    } else if let Some(word) = tile.visibility_words_mut().get_mut(id >> 1) {
+        let delta = 1u32 << ((id & 1) * 16);
+        if on {
+            *word = word.wrapping_add(delta);
+        } else if count > 1 {
+            *word = word.wrapping_sub(delta);
+        }
+    }
+}
+
+pub(super) fn tile_at(world: &World, view: Option<WorldView<'_>>, [x, y]: [i32; 2]) -> u64 {
+    let map = match view {
+        Some(view) => world.map_by_handle(view.map_handle().unwrap_or(0)),
+        None => world.map(),
+    };
+    map.and_then(|m| m.tile(x.into(), y.into())).map_or(0, crate::world::Tile::as_handle)
+}
+
+pub(super) fn local_player(world: &World, view: Option<WorldView<'_>>) -> u64 {
+    match view {
+        Some(view) => view.current_player_handle().unwrap_or(0),
+        None => WorldView::from_world(world).and_then(|v| v.current_player_handle()).unwrap_or(0),
+    }
+}
+
+pub(super) fn shows(world: &World, local: u64, player: u64) -> bool {
+    if local == player {
         return true;
     }
-    let (ia, ib) = (w.player_id(a), w.player_id(b));
-    w.enemy(a, ib) == 0 && w.enemy(b, ia) == 0
+    let Some(a) = PlayerView::from_world_handle(world, local) else { return false };
+    let Some(b) = PlayerView::from_world_handle(world, player) else { return false };
+    a.shared_los() && b.shared_los() && a.enemy(b.id() as usize) == 0 && b.enemy(a.id() as usize) == 0
 }
 
-/// whether the current player sees `player`'s sight: it is that player, or an ally both sharing line of sight
-fn shows<W: SightWorld + ?Sized>(w: &mut W, player: u64) -> bool {
-    let current = w.current_player();
-    current == player || (allied(w, current, player) && w.shared_los(current) && w.shared_los(player))
+/// Cache the viewer decision for one sweep only. The map and destination
+/// tile, unlike the viewer, must be resolved again after every notification.
+pub(super) struct SweepView {
+    player: u64,
+    visible: Option<bool>,
 }
 
-/// one ring entry's tile around (cx, cy): its coordinates and handle
-fn ring_tile<W: SightWorld + ?Sized>(w: &mut W, offset: (f32, f32), cx: f32, cy: f32) -> (f32, f32, i64, i64, u64) {
-    let x = offset.0 + cx;
-    let y = offset.1 + cy;
-    let tx = i64::from(um_floor(x));
-    let ty = i64::from(um_floor(y));
-    (x, y, tx, ty, w.tile(tx, ty))
-}
-
-/// `EEAddSightCircle` (`on`) / `EERemoveSightCircle(x, y, radius, player)`: every tile within the radius (at most
-/// 32)
-pub fn circle<W: SightWorld + ?Sized>(w: &mut W, on: bool, x: f32, y: f32, radius: f32, player: u64) {
-    let mut r = i64::from(lrintf(radius));
-    let show = shows(w, player);
-    let max = i64::from(lrintf(MAX_SIGHT_RADIUS));
-    if r > max {
-        r = max;
+impl SweepView {
+    pub fn new(player: u64) -> Self {
+        Self { player, visible: None }
     }
-    let rings = sight_rings();
-    for ring in 0..=r {
-        for &offset in &rings[ring as usize] {
-            let (_, _, tx, ty, tile) = ring_tile(w, offset, x, y);
-            if tile != 0 {
-                player_sight(w, on, true, player, tile, tx, ty);
-                if show {
-                    w.show(on, tx, ty);
+
+    pub fn visible(&mut self, w: &World, view: Option<WorldView<'_>>) -> bool {
+        *self.visible.get_or_insert_with(|| shows(w, local_player(w, view), self.player))
+    }
+}
+
+enum Recipient {
+    CountOnly,
+    Owner { shared: bool },
+    Allies { remaining: Option<usize> },
+    Done,
+}
+
+pub(super) struct Change {
+    player: u64,
+    tile: Option<u64>,
+    pub at: [i32; 2],
+    pub on: bool,
+    next: Recipient,
+}
+
+impl Change {
+    pub fn count_only(on: bool, tile: u64, player: u64) -> Self {
+        Self { player, tile: Some(tile), at: [-1, -1], on, next: Recipient::CountOnly }
+    }
+    pub fn player(on: bool, shared: bool, player: u64, tile: Option<u64>, at: [i32; 2]) -> Self {
+        Self { player, tile, at, on, next: Recipient::Owner { shared } }
+    }
+
+    /// Advance to the next doppelganger callback, skipping nonsharing allies.
+    /// Sample the original alliance count only after the owner's callback.
+    pub fn advance(&mut self, w: &mut World, view: Option<WorldView<'_>>) -> Option<(u64, u64)> {
+        self.advance_count(w, view, true)
+    }
+
+    /// Loading already restored the exploration statistics. Rebuild the
+    /// visibility counts and reveal images without awarding a first sighting.
+    pub(super) fn restore_next(&mut self, world: &mut World) -> Option<(u64, u64)> {
+        self.advance_count(world, None, false)
+    }
+
+    fn advance_count(&mut self, w: &mut World, view: Option<WorldView<'_>>, track_first: bool) -> Option<(u64, u64)> {
+        let tile = *self.tile.get_or_insert_with(|| tile_at(w, view, self.at));
+        if tile == 0 {
+            return None;
+        }
+        let (recipient, first) = match std::mem::replace(&mut self.next, Recipient::Done) {
+            Recipient::CountOnly => {
+                change_count(w, tile, self.player, self.on, false);
+                return None;
+            }
+            Recipient::Owner { shared } => {
+                self.next = if shared { Recipient::Allies { remaining: None } } else { Recipient::Done };
+                (self.player, true)
+            }
+            Recipient::Allies { remaining } => {
+                let source = PlayerView::from_world_handle(w, self.player)?;
+                let n = match remaining {
+                    Some(n) => n,
+                    None if source.shared_los() => source.allies_len(),
+                    None => return None,
+                };
+                let (i, ally) = (0..n).rev().find_map(|i| {
+                    let ally = source.ally_handle(i);
+                    w.player_by_handle(ally).is_some_and(|p| p.saved.mSharedLOS).then_some((i, ally))
+                })?;
+                self.next = if i == 0 { Recipient::Done } else { Recipient::Allies { remaining: Some(i) } };
+                (ally, false)
+            }
+            Recipient::Done => return None,
+        };
+        change_count(w, tile, recipient, self.on, first && track_first);
+        Some((tile, recipient))
+    }
+    /// A sweep resolves its tile exactly once, even if callbacks later
+    /// change the map. A missing tile has no display notification.
+    pub fn has_tile(&self) -> bool {
+        self.tile.is_some_and(|tile| tile != 0)
+    }
+
+    pub fn done(&self) -> bool {
+        matches!(self.next, Recipient::Done)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum MapPass {
+    Fog(u64),
+    Explore(u64),
+    PrepareSave,
+}
+
+impl MapPass {
+    /// No callbacks occur while walking the grid, so all player indices
+    /// and the active grid stay valid for the full pass.
+    pub fn run(self, w: &mut World, view: Option<WorldView<'_>>) {
+        let Some(map) = w.map() else { return };
+        if view.is_some_and(|v| v.map_handle().unwrap_or(0) != map.as_handle()) {
+            return;
+        }
+        let size = map.size();
+        match self {
+            Self::Fog(player) | Self::Explore(player) => {
+                let id = player_id(w, player);
+                let fog = matches!(self, Self::Fog(_));
+                let map = w.map_mut().unwrap();
+                for x in 0..size {
+                    for y in 0..size {
+                        let Some(tile) = map.tile_mut(x, y) else { continue };
+                        if (tile.visibility(id) > 0) == fog {
+                            set_visibility(tile, id, 1);
+                        }
+                    }
                 }
             }
-        }
-    }
-}
-
-/// `EEAddSightRingStep` (`on`: the outer two rings around the new centre the old one did not see) and
-/// `EERemoveSightRingStep` (around the old centre, the tiles the new one does not see)
-#[allow(clippy::too_many_arguments)] // the C++ signature's
-pub fn ring_step<W: SightWorld + ?Sized>(
-    w: &mut W,
-    on: bool,
-    old_x: f32,
-    old_y: f32,
-    new_x: f32,
-    new_y: f32,
-    radius: f32,
-    player: u64,
-) {
-    let show = shows(w, player);
-    let radius = if radius > MAX_SIGHT_RADIUS { MAX_SIGHT_RADIUS } else { radius };
-    let r = i64::from(lrintf(radius));
-    let squared = r as f32 * r as f32;
-    let ((cx, cy), (ox, oy)) = if on { ((new_x, new_y), (old_x, old_y)) } else { ((old_x, old_y), (new_x, new_y)) };
-    let rings = sight_rings();
-    for ring in r - 1..=r {
-        if ring < 0 {
-            continue;
-        }
-        for &offset in &rings[ring as usize] {
-            let (x, y, tx, ty, tile) = ring_tile(w, offset, cx, cy);
-            if tile != 0 {
-                let dx = x - ox;
-                let dy = y - oy;
-                if dx * dx + dy * dy > squared {
-                    player_sight(w, on, true, player, tile, tx, ty);
-                    if show {
-                        w.show(on, tx, ty);
+            Self::PrepareSave => {
+                let ids: Vec<_> = (1..map.player_count() as usize)
+                    .map(|i| {
+                        let player = match view {
+                            Some(view) => view.player_handle(i).unwrap_or(0),
+                            None => crate::ids::PlayerId::from_index(i).map_or(0, |id| w.player_handle(id)),
+                        };
+                        player_id(w, player)
+                    })
+                    .collect();
+                let map = w.map_mut().unwrap();
+                for y in 0..size {
+                    for x in 0..size {
+                        let Some(tile) = map.tile_mut(x, y) else { continue };
+                        for &id in &ids {
+                            if tile.visibility(id) == 1 {
+                                set_visibility(tile, id, 0);
+                            }
+                        }
                     }
                 }
             }
@@ -260,65 +355,53 @@ pub fn ring_step<W: SightWorld + ?Sized>(
     }
 }
 
-/// `EEMoveSightCircle`: a step of at most one tile updates only the outer rings, a longer one redoes the circle
-pub fn move_circle<W: SightWorld + ?Sized>(
-    w: &mut W,
-    old_x: f32,
-    old_y: f32,
-    new_x: f32,
-    new_y: f32,
+/// Precompute geometry only. Resolve each tile against the current map after
+/// the previous tile's callbacks. A move samples local visibility twice.
+#[derive(Clone, Copy)]
+pub(super) struct Sweep {
+    pub on: bool,
+    center: [f32; 2],
+    exclude: Option<[f32; 2]>,
     radius: f32,
-    player: u64,
-) {
-    let dx = old_x - new_x;
-    let dy = old_y - new_y;
-    if dx < -1.0 || dx > 1.0 || dy < -1.0 || dy > 1.0 {
-        circle(w, true, new_x, new_y, radius, player);
-        circle(w, false, old_x, old_y, radius, player);
-    } else {
-        ring_step(w, true, old_x, old_y, new_x, new_y, radius, player);
-        ring_step(w, false, old_x, old_y, new_x, new_y, radius, player);
-    }
 }
-
-/// `RTSMap::FogSeen(player)` (`fog`: a seen or explored tile becomes explored) and `ExploreUnseen(player)` (an
-/// unexplored tile becomes explored); x outer, as the C++ walked
-pub fn fog_or_explore<W: SightWorld + ?Sized>(w: &mut W, fog: bool, player: u64) {
-    let size = w.map_size();
-    for x in 0..size {
-        for y in 0..size {
-            let tile = w.tile(x, y);
-            if tile == 0 {
-                continue;
-            }
-            let id = w.player_id(player);
-            let v = visibility(w, tile, id);
-            if (fog && v > 0) || (!fog && v == 0) {
-                set_visibility(w, tile, 1, player);
-            }
+impl Sweep {
+    pub fn circle(on: bool, center: [f32; 2], radius: f32) -> Self {
+        Self { on, center, radius, exclude: None }
+    }
+    pub fn ring(on: bool, old: [f32; 2], new: [f32; 2], radius: f32) -> Self {
+        let (center, other) = if on { (new, old) } else { (old, new) };
+        Self { on, center, radius, exclude: Some(other) }
+    }
+    pub fn movement(old: [f32; 2], new: [f32; 2], radius: f32) -> [Self; 2] {
+        let dx = old[0] - new[0];
+        let dy = old[1] - new[1];
+        if dx.abs() > 1.0 || dy.abs() > 1.0 {
+            [Self::circle(true, new, radius), Self::circle(false, old, radius)]
+        } else {
+            [Self::ring(true, old, new, radius), Self::ring(false, old, new, radius)]
         }
     }
-}
-
-/// `EEMap::PrepareSave`'s pass: every explored but unseen tile of each player but player 0 back to unexplored (y
-/// outer)
-pub fn prepare_save<W: SightWorld + ?Sized>(w: &mut W) {
-    let size = w.map_size();
-    for y in 0..size {
-        for x in 0..size {
-            let tile = w.tile(x, y);
-            if tile == 0 {
-                continue;
-            }
-            let players = w.map_players();
-            for i in 1..players {
-                let player = w.world_player(i as usize);
-                let id = w.player_id(player);
-                if visibility(w, tile, id) == 1 {
-                    set_visibility(w, tile, 0, player);
+    pub fn tiles(self) -> impl Iterator<Item = [i32; 2]> {
+        let r = if self.exclude.is_some() && self.radius > MAX_SIGHT_RADIUS {
+            lrintf(MAX_SIGHT_RADIUS)
+        } else {
+            lrintf(self.radius).min(lrintf(MAX_SIGHT_RADIUS))
+        };
+        let start = if self.exclude.is_some() { r.saturating_sub(1).max(0) } else { 0 };
+        let squared = r as f32 * r as f32;
+        (start..=r).flat_map(|i| sight_rings()[i as usize].iter()).filter_map(move |&(ox, oy)| {
+            let x = ox + self.center[0];
+            let y = oy + self.center[1];
+            if let Some([other_x, other_y]) = self.exclude {
+                let dx = x - other_x;
+                let dy = y - other_y;
+                let outside = dx * dx + dy * dy > squared;
+                if !outside {
+                    return None;
                 }
             }
-        }
+            Some([um_floor(x), um_floor(y)])
+        })
     }
 }
 

@@ -1,15 +1,13 @@
 //! The game's named integer constants (the effect kinds of ee/EEEffectKindIDs.h, the graphic effect and sound table
 //! indices of ee/EEGraphicEffect.h and ee/EESoundObject.h, ee/EEImprovementIDs.h, ee/EEPersistentTag.h,
 //! ee/EEResourceType.h, ee/EEStormType.h, ee/EEAIKindIDs.h, the terrain types of ee/EEMap.h,
-//! the calamities of ee/EECalamityManager.h and the damage forms of ee/EERules.h), as plain (unscoped) C enums for the
-//! C++ headers; each comment gives the evidence for its name, "(provisional name)" marks an inferred one.
+//! the calamities of ee/EECalamityManager.h and the damage forms of ee/EERules.h).
+//! Comments identify the evidence for each name. "(provisional name)" marks an inference.
 #![allow(non_camel_case_types, clippy::enum_variant_names, clippy::upper_case_acronyms)]
 
 /// Effect class kinds (EEEffect::mKind, the ctor argument; EEGraphicEffect::mKind = the kind a graphic-effect record
 /// creates): EEEffectManager.cpp creates each class by kind (load, create, copy switches); names from the RTTI class
 /// created (EEE prefix dropped).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEEffectKind {
     /// RTTI EEE3DIcon: EEEffectManager.cpp case 0x2 creates it
@@ -133,8 +131,6 @@ pub enum EEEffectKind {
 }
 
 /// dbgfxeffects.dat effects by table index (EEGraphicEffect::Get; LoadTable 0x4d6e9e fills sEffects in file order)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEGraphicEffectID {
     /// dbgfxeffects.dat record 13 (file order = sEffects index; +0x68 = 13) name 'Land Ripple'; its sites call EEGraphicEffect::Get
@@ -202,8 +198,6 @@ pub enum EEGraphicEffectID {
 }
 
 /// dbsounds.dat sounds by table index (EESoundObject::Get; LoadTable 0x4da680 fills gSoundObjects in file order)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EESoundID {
     /// dbsounds.dat record 8 (file order = gSoundObjects index; +0x68 = 8) name 'Flare' (sounds\flare-8.wav); its sites call EESoundObject::Get
@@ -248,8 +242,6 @@ pub enum EESoundID {
 
 /// Unit-class improvement kinds (the EEUnitClassImprovement switches, EEUIBUpgrade::mAttribute): names from
 /// EEUnitClassImprovement::GetName (Language.rc strings); the armour kinds as setrilo unit_class_upgrade.h UpgradeKind.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEImprovementKind {
     /// EEUnitClassImprovement::GetName case 0: IDS_AREA_EFFECT
@@ -287,8 +279,6 @@ pub enum EEImprovementKind {
 /// FSPersistent::mTagID of the saved-game chunks (EEGameStateLoader::RestorePersistents switches on it; each
 /// FSPersistent subclass passes its tag): names from the class (ctor, dynamic_cast); setrilo game_load.h SavedChunkType
 /// agrees.
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEPersistentTag {
     /// RTTI EEPChecksum: tag 1
@@ -316,8 +306,6 @@ pub enum EEPersistentTag {
 }
 
 /// EEUnit/EEUnitClass mResourceType (also the player's resource index, EEPlayer::AddResource).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEResourceType {
     /// EEUnit::Init/ResetEEUnit store 0; `!= 0` tests 'is a resource' (EEUCResource::SimpleUnitCreated sets the amount only then) (provisional name)
@@ -338,8 +326,6 @@ pub enum EEResourceType {
 
 /// EEEMStorm::mType: EEEMStorm::GetTypeName names each type (names from its strings; setrilo environment_manager.h
 /// StormType agrees for 0..4).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEStormType {
     /// EEEMStorm::GetTypeName case 0: "Unknown"
@@ -355,8 +341,6 @@ pub enum EEStormType {
 }
 
 /// EEAIArea::mAreaType (+0x64): the area class each creator stores; EECPILocation::mType uses the same ids (Update 0x480a57 re-finds the area of that class at the tile)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEAIAreaKind {
     /// the EEAIArea ctor 0x4110cb stores 0; EECPILocation::Update 0x480a57 stores 0 when no area is found (provisional name)
@@ -372,8 +356,6 @@ pub enum EEAIAreaKind {
 }
 
 /// EEAIContinent::mCategory (+0x11a): the terrain class of a continent; EEAIAStarContinentGoal::AcceptTile 0x41575c takes it from the fill's first tile (also the path-area/sector goals' copies and the manager's category filters)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEAIContinentCategory {
     /// unset (EEAIAStarContinentGoal ctor 0x4155c0 / CreateContinent 0x4156b2 reset; AcceptTile 0x41575c classifies the first tile while 0); as a filter any category (GetLargestContinent 0x422952; GetRandomContinent 0x422dc8: any but the map edge) (provisional name)
@@ -389,8 +371,6 @@ pub enum EEAIContinentCategory {
 }
 
 /// The region ids a path area carries (EEAIPathArea +0x84..+0x8a): EEAIContinentManager::CreatePathAreaKind 0x4204ea grows one kind per pass (EEAIAStarPathAreaGoal::mMode); GetContinent 0x422b86, GetAdjacentAreaID 0x421a18 and EEAIContinent::GetShoreInRegions select the id by it
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEAIPathKind {
     /// setrilo ai_continents.h:153; GetContinent 0x422b86: mLandMassID; CreatePathAreaKind 0x4204ea: not terrain 1 / 0xc
@@ -400,8 +380,6 @@ pub enum EEAIPathKind {
 }
 
 /// The AI's kind of a tile and of the path area / sub-sector grown from it (EEAIGetTileKind 0x41ed2c, EEAIAStarPathAreaGoal::AcceptTile, EEAIAStarPathSectorGoal::ClassifyTile; EEAIPathArea::mKind, EEAIPathSubSector::mKind); shore / near-shore by the manager's tile value (UpdateTileValues 0x4231d7: < 0 a shore tile, > 0 next to shore tiles)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEAITileKind {
     /// setrilo ai_continents.h:149 '4 forest'; EEAIAStarPathAreaGoal::CreateAreas 0x417510 makes an EEAIForest for it; EEAIPathSubSector::GetBlockingUnit 0x42bf45: a tree
@@ -409,8 +387,6 @@ pub enum EEAITileKind {
 }
 
 /// Tile terrain types (RTSTile::mTerrainType = dbterrain.dat record +0x78, plus the water kinds EETile::SetTerrainType derives from the height)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EETerrainType {
     /// EETile::SetTerrainType 0x5214bf: a tile below -0.75 elevation unit becomes 1; setrilo ai_astar.h '2 deep water for type 1'
@@ -430,8 +406,6 @@ pub enum EETerrainType {
 /// game's callers of GetCalamityClass(const&) pass converted temporaries (`x - 6`, the literal 7), so the parameter
 /// is a distinct type, and EECalamity::Load's long picks the unsigned long overload. Values from the class switch in
 /// LoadCalamityClasses (1, 2, 5, 6, 11, 12 have no class).
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EECalamityEnum {
     kCalamityEarthquake = 3,
@@ -457,8 +431,6 @@ pub enum EECalamityEnum {
 }
 
 /// How a hit's damage is formed (EEUnitClass::ComputeDamage)
-/// cbindgen:enum-class=false
-#[repr(C)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EEDamageForm {
     /// a unit's or projectile's hit (EEUnitClass::ApplyHit)

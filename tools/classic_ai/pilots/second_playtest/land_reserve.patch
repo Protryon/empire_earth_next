@@ -1,0 +1,13 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -375,5 +375,9 @@
+     end
+     -- economy.claim_needed: an advance that cannot be reached reserves nothing (a resource short with no gatherer)
+-    if memory.t.personality.claim_needed then
++    -- If the miners flee while saving for Bronze on land, let the
++    -- economy and land defenders spend those savings. Temples and
++    -- warships still need a surplus to train.
++    local kind = memory.spears and view.epoch == 2 and share == 1000 and class and R.class_of(class).category
++    if memory.t.personality.claim_needed and kind ~= "priest" and kind ~= "ship" then
+         local rm = R.state(memory)
+         -- If the iron crew leaves while saving for Copper, keep paying

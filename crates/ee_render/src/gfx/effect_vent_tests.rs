@@ -3,11 +3,13 @@
 use super::*;
 use crate::gfx::effect_beam::EeGfxBeamUnit;
 use crate::gfx::effect_rising::{effect3d, effect3d_file};
-use crate::gfx::effect_state::EffectFile;
+use crate::gfx::effect_state::SaveVersion;
+use crate::gfx::effect_state::{EffectFile, EffectRandom};
 use crate::gfx::raster::{EeGfxModel, EeGfxTexture, LogRaster};
 
 #[derive(Default)]
 struct Host {
+    rng: std::sync::Arc<EffectRandom>,
     calls: Vec<String>,
     queue_result: i32,
     unit: EeGfxVentUnit,
@@ -16,6 +18,9 @@ struct Host {
 }
 
 impl Effect3DHost for Host {
+    fn effect_random(&self) -> std::sync::Arc<EffectRandom> {
+        self.rng.clone()
+    }
     fn unit_position(&mut self) -> Ge3DPoint {
         self.calls.push("position".into());
         Ge3DPoint { x: 10.0, y: 20.0, z: 3.0 }
@@ -23,11 +28,11 @@ impl Effect3DHost for Host {
     fn model_height(&mut self) -> f32 {
         0.0
     }
-    fn move_to(&mut self, _at: Ge3DPoint) {
+    fn move_to(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord, _at: Ge3DPoint) {
         self.calls.push("move".into());
     }
     fn create_line(&mut self, _s: &Ge3DPoint, _d: &GeVector, _l: u32) {}
-    fn base_queue(&mut self) -> i32 {
+    fn base_queue(&mut self, _r: &mut crate::gfx::effect_state::EeGfxEffectRecord) -> i32 {
         self.queue_result
     }
     fn queue(&mut self, index: u32) {
@@ -49,7 +54,6 @@ impl Effect3DHost for Host {
     fn model_at(&mut self, _index: u32) -> EeGfxModel {
         EeGfxModel::NULL
     }
-    fn shot_hit(&mut self, _at: Ge3DPoint) {}
     fn beam_start(&mut self) -> Ge3DPoint {
         Ge3DPoint::default()
     }
@@ -132,8 +136,7 @@ fn host() -> Host {
 
 fn run(op: EeGfxEffect3DOp, r: &mut EeGfxEffectRecord, g: &EeGfxGraphicFacts, h: &mut Host) -> (i32, Vec<String>) {
     let mut x = LogRaster::default();
-    // SAFETY: a live record, no other reference during the call
-    let res = unsafe { x.drawn(op.draws(), |l| effect3d(op, r, g, h, l)) };
+    let res = x.drawn(op.draws(), |l| effect3d(op, r, g, h, l));
     (res, x.calls)
 }
 
@@ -208,11 +211,18 @@ fn the_jets_animate_and_place_their_sub_effects() {
     let mut h = host();
     let g = facts();
     run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    // Tag, speed, next sub-effect time, then z/y/x, even at zero spread.
+    let mut expected = ee_base::random::URandom::new(1);
+    for _ in 0..6 {
+        expected.generate();
+    }
+    assert_eq!(h.rng.random_seed(), expected.seed);
     // the first sub-effect at once at the vent (no spread), the next after 100 ms
     assert_eq!(h.calls.iter().filter(|c| c.starts_with("place")).collect::<Vec<_>>(), ["place 1 2 3"]);
     h.calls.clear();
     run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
     assert!(!h.calls.iter().any(|c| c.starts_with("place")));
+    assert_eq!(h.rng.random_seed(), expected.seed);
     run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("place")));
     // the frames wrap at the count
@@ -227,6 +237,24 @@ fn the_jets_animate_and_place_their_sub_effects() {
     h.calls.clear();
     run(EeGfxEffect3DOp::Step, &mut r, &EeGfxGraphicFacts { flag1: true, ..g }, &mut h);
     assert!(h.calls.iter().any(|c| c.starts_with("offsets")));
+}
+
+#[test]
+fn linked_vent_draws_coordinates_in_zyx_order_from_the_host() {
+    let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
+    let mut h = host();
+    h.rng.set_random_seed(93);
+    let mut expected = ee_base::random::URandom::new(93);
+    let g = EeGfxGraphicFacts { param4: 2.0, param7: 120.0, param8: 4.0, ..facts() };
+    run(EeGfxEffect3DOp::Step, &mut r, &g, &mut h);
+    expected.generate(); // tag
+    let jet = &jets(&mut r)[0];
+    assert_eq!(jet.speed, expected.generate_range(g.param3, g.param4));
+    assert_eq!(jet.next_sub, expected.generate_range(g.param6, g.param7));
+    let [z, y, x] = [3.0, 2.0, 1.0].map(|base| (0.5 - expected.generate()) * g.param8 + base);
+    assert!(h.calls.contains(&format!("place {x} {y} {z}")));
+    assert_eq!(h.rng.random_seed(), expected.seed);
+    assert_eq!(host().rng.random_seed(), 1);
 }
 
 #[test]
@@ -293,8 +321,8 @@ impl EffectFile for NoFile {
 fn the_vent_loads_its_media_and_saves_the_base() {
     let mut r = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_DAMAGE_VENT);
     let mut h = host();
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut r, &mut NoFile, 0, 268, &mut h), 3);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Load, 5, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 3);
     assert_eq!(h.calls, ["media"]);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut NoFile, 0, 268, &mut h), 5);
-    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut NoFile, 0, 268, &mut h), 0);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 5, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 5);
+    assert_eq!(effect3d_file(EeGfxEffect3DOp::Save, 0, &mut r, &mut NoFile, SaveVersion::minor(268), &mut h), 0);
 }

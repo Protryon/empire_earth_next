@@ -1,0 +1,177 @@
+//! Lobby text by resource and name. The installed catalog overlays English at first use.
+
+use ee_base::util::strings as language;
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+/// One language's lobby texts: `(resource, name)` to the text.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LobbyStrings {
+    texts: HashMap<(String, String), String>,
+}
+
+impl LobbyStrings {
+    /// The text of `name` in `resource` (None: no such entry).
+    pub fn get(&self, resource: &str, name: &str) -> Option<&str> {
+        self.texts.get(&(resource.to_owned(), name.to_owned())).map(String::as_str)
+    }
+
+    /// The number of texts.
+    pub fn len(&self) -> usize {
+        self.texts.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.texts.is_empty()
+    }
+}
+
+fn read_lobby(path: &std::path::Path) -> Result<LobbyStrings, String> {
+    let mut reader = csv::Reader::from_path(path).map_err(|e| e.to_string())?;
+    if reader.headers().map_err(|e| e.to_string())?.iter().ne(["resource", "key", "text"]) {
+        return Err("expected resource,key,text".into());
+    }
+    let mut entries = LobbyStrings::default();
+    for row in reader.deserialize::<(String, String, String)>() {
+        let (resource, key, text) = row.map_err(|e| e.to_string())?;
+        if resource.is_empty()
+            || key.is_empty()
+            || text.contains('\0')
+            || entries.texts.insert((resource, key), text).is_some()
+        {
+            return Err("invalid or duplicate lobby entry".into());
+        }
+    }
+    Ok(entries)
+}
+
+pub(crate) fn load_lobby(root: &std::path::Path, tag: &str) -> LobbyStrings {
+    let mut s = LobbyStrings::default();
+    for name in std::iter::once("en").chain((tag != "en").then_some(tag)) {
+        let file = root.join(name).join("lobby.csv");
+        if name != "en" && !file.exists() {
+            continue;
+        }
+        match read_lobby(&file) {
+            Ok(rows) => s.texts.extend(rows.texts),
+            Err(e) => eprintln!("{}: {e}", file.display()),
+        }
+    }
+    s
+}
+
+pub fn strings() -> &'static LobbyStrings {
+    static STRINGS: OnceLock<LobbyStrings> = OnceLock::new();
+    STRINGS
+        .get_or_init(|| load_lobby(language::language_root(), &language::languages()[language::active_language()].tag))
+}
+
+/// The text of `name` in `resource`, from the installed language; the id (`resource.name`) when it has none.
+pub fn text(resource: &str, name: &str) -> String {
+    strings().get(resource, name).map_or_else(|| format!("{resource}.{name}"), str::to_owned)
+}
+
+/// Expand only marks in the installed text. User names and comments are literal,
+/// even when they contain strings that look like links or color codes.
+pub fn chat_line(template: &str, [l1, l2, l3]: [&str; 3], [s1, s2]: [&str; 2]) -> String {
+    let mut out = String::new();
+    let mut rest = template;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(stripped) = after.strip_prefix('<') {
+            out.push('<');
+            rest = stripped;
+            continue;
+        }
+        let Some(end) = after.find('>') else {
+            out.push_str(&rest[start..]);
+            return out;
+        };
+        match &after[..end] {
+            "l1" => out.push_str(l1),
+            "l2" => out.push_str(l2),
+            "l3" => out.push_str(l3),
+            "s1" => out.push_str(s1),
+            "s2" => out.push_str(s2),
+            _ => {}
+        }
+        rest = &after[end + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A text with its `<s1>`, `<s2>` ... markers replaced by `args` in order.
+pub fn fill(text: &str, args: &[&str]) -> String {
+    let mut out = text.to_owned();
+    for (i, arg) in args.iter().enumerate() {
+        out = out.replace(&format!("<s{}>", i + 1), arg);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn installed_lobby_uses_translations_and_english_fallback() {
+        let root = language::language_root();
+        let en = load_lobby(root, "en");
+        assert_eq!(en.get("ServerListCtrl", "JoinGame"), Some("Join Game"));
+        assert_eq!(load_lobby(root, "unknown"), en);
+        let de = load_lobby(root, "de");
+        assert_ne!(de.get("ServerListCtrl", "JoinGame"), en.get("ServerListCtrl", "JoinGame"));
+        for lang in language::languages() {
+            let path = root.join(&lang.tag).join("lobby.csv");
+            let translation = read_lobby(&path).unwrap();
+            for key in en.texts.keys() {
+                assert!(translation.texts.contains_key(key), "{}: {key:?}", lang.tag);
+            }
+        }
+    }
+
+    #[test]
+    fn entries_are_read_by_resource_and_name() {
+        let s = strings();
+        assert_eq!(s.get("ServerListCtrl", "JoinGame"), Some("Join Game"));
+        assert_eq!(s.get("ServerListCtrl", "ListSummary"), Some("Games: <s1> (<s2>)"));
+        assert_eq!(s.get("GameStagingCtrl", "NotReady"), Some("Not Ready"));
+        assert_eq!(s.get("GameOptionsCtrl", "MapSize3"), Some("Medium"));
+        assert_eq!(s.get("ServerListCtrl", "Add"), Some("(Add \""));
+        assert_eq!(s.get("ServerListCtrl", "Nothing"), None);
+        assert!(s.len() > 300);
+    }
+
+    #[test]
+    fn a_translation_has_the_same_ids() {
+        let de = load_lobby(language::language_root(), "de");
+        let en = strings();
+        let join = de.get("ServerListCtrl", "JoinGame").expect("the German Join Game");
+        assert_ne!(join, en.get("ServerListCtrl", "JoinGame").unwrap());
+    }
+
+    #[test]
+    fn markers_fill_in_order() {
+        assert_eq!(fill("Games: <s1> (<s2>)", &["3", "LAN"]), "Games: 3 (LAN)");
+        assert_eq!(fill("no markers", &["x"]), "no markers");
+    }
+
+    #[test]
+    fn a_missing_text_shows_its_id() {
+        assert_eq!(text("NoSuchResource", "NoSuchName"), "NoSuchResource.NoSuchName");
+    }
+
+    #[test]
+    fn getting_started_description_is_complete() {
+        let s = strings();
+        assert_eq!(
+            s.get("GettingStartedCtrl", "DescText"),
+            Some(
+                "Welcome to Sierra.com. If you want to play on the LAN or connect directly, \
+                 hit the 'Other Multiplayer' button.  If you need more help, hit the 'help' button."
+            )
+        );
+    }
+}

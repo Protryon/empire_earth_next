@@ -2,13 +2,13 @@
 
 use super::*;
 use crate::iced_ui::{nav, ScreenId};
-use crate::screens::menus::EE_SCREENS_OP_OPEN_FORM;
-use crate::screens::post_game::{
+use crate::menu::menus::EE_SCREENS_OP_OPEN_FORM;
+use crate::menu::post_game::{
     dispatch_model, event_for_control, EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR, EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP,
-    EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN, EE_SCREENS_TEXT_PGS_SEND,
-    EE_SCREENS_TEXT_PGS_SERVER,
+    EE_SCREENS_GAME_PGS_PAGE, EE_SCREENS_GAME_PGS_PROTOCOL, EE_SCREENS_PGS_OPEN, EE_SCREENS_TEXT_PGS_CAMPAIGN,
+    EE_SCREENS_TEXT_PGS_SEND, EE_SCREENS_TEXT_PGS_SERVER,
 };
-use crate::screens::settings_form::EE_SCREENS_OP_CLOSE_FORM;
+use crate::menu::settings_form::EE_SCREENS_OP_CLOSE_FORM;
 use ee_sim::units::player_stats::EeUnitsStatPoint;
 use iced_core::{Settings, Theme};
 use iced_test::simulator::Simulator;
@@ -46,14 +46,14 @@ struct FakePostGameHost {
 }
 
 impl PostGameHost for FakePostGameHost {
-    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32) -> u32 {
+    fn call(&mut self, op: u32, a: u32, _b: u32, _c: u32, _d: u32, _sim_world: &mut ee_sim::World) -> u32 {
         self.actions.push(match op {
             EE_SCREENS_GAME_PGS_PAGE => return self.saved_page,
             EE_SCREENS_GAME_PGS_PROTOCOL => CampaignAction::Protocol,
-            crate::screens::post_game::EE_SCREENS_GAME_PGS_SET_PAGE => CampaignAction::Page(a),
-            crate::screens::post_game::EE_SCREENS_GAME_PGS_SCI_DELETE => CampaignAction::Cleanup,
-            crate::screens::post_game::EE_SCREENS_GAME_PGS_SAVE => CampaignAction::Save,
-            crate::screens::post_game::EE_SCREENS_GAME_PGS_REJOIN => CampaignAction::Rejoin,
+            crate::menu::post_game::EE_SCREENS_GAME_PGS_SET_PAGE => CampaignAction::Page(a),
+            crate::menu::post_game::EE_SCREENS_GAME_PGS_SCI_DELETE => CampaignAction::Cleanup,
+            crate::menu::post_game::EE_SCREENS_GAME_PGS_SAVE => CampaignAction::Save,
+            crate::menu::post_game::EE_SCREENS_GAME_PGS_REJOIN => CampaignAction::Rejoin,
             EE_SCREENS_GAME_PGS_CAMPAIGN_SETUP => CampaignAction::Setup,
             EE_SCREENS_GAME_PGS_CAMPAIGN_CLEAR => CampaignAction::Clear,
             EE_SCREENS_OP_CLOSE_FORM => CampaignAction::Close,
@@ -63,7 +63,7 @@ impl PostGameHost for FakePostGameHost {
         0
     }
 
-    fn text(&mut self, which: u32, arg: u32) -> Option<Vec<u8>> {
+    fn text(&mut self, which: u32, arg: u32, _sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
         match which {
             EE_SCREENS_TEXT_PGS_SERVER => self.server.clone(),
             EE_SCREENS_TEXT_PGS_CAMPAIGN => Some(b"Greek".to_vec()),
@@ -73,27 +73,27 @@ impl PostGameHost for FakePostGameHost {
         }
     }
 
-    fn put_text(&mut self, which: u32, arg: u32, text: &[u8]) -> u32 {
+    fn put_text(&mut self, which: u32, arg: u32, text: &[u8], _sim_world: &mut ee_sim::World) -> u32 {
         assert_eq!(which, EE_SCREENS_TEXT_PGS_SEND);
         self.actions.push(CampaignAction::Send(arg, text.to_vec()));
         0
     }
 
-    fn reload_campaign(&mut self, campaign: &[u8]) -> bool {
+    fn reload_campaign(&mut self, campaign: &[u8], _sim_world: &mut ee_sim::World) -> bool {
         assert_eq!(campaign, b"Greek");
         self.actions.push(CampaignAction::Load);
         self.campaign_loads
     }
 
-    fn history(&mut self) -> EeScreensPgsHistory {
+    fn history(&mut self, _sim_world: &ee_sim::World) -> EeScreensPgsHistory {
         self.history
     }
 
-    fn series(&mut self, record: u32, index: u32) -> Vec<EeUnitsStatPoint> {
+    fn series(&mut self, record: u32, index: u32) -> &[EeUnitsStatPoint] {
         assert!(record > 0 && record < self.history.records);
         assert!(matches!(index, 3 | 4 | 12..=14));
         self.series_reads.push((record, index));
-        self.points.get(&(record, index)).cloned().unwrap_or_default()
+        self.points.get(&(record, index)).map_or(&[], Vec::as_slice)
     }
 
     fn record(&mut self, index: u32) -> EeScreensPgsRecord {
@@ -239,6 +239,7 @@ fn next_graph_wraps_around_three_graphs() {
 
 #[test]
 fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
+    let sim_world = &mut ee_sim::World::new();
     let mut rec1 = EeScreensPgsRecord {
         colour: [0.1, 0.5, 0.9],
         result: 1,
@@ -279,7 +280,7 @@ fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
         saved_page: 4, // Economy -> clamped to Summary in scenario mode
         ..Default::default()
     };
-    let t = Texts::read(&mut host);
+    let t = Texts::read(&mut host, sim_world);
     assert!(t.victory);
     assert_eq!(t.initial_tab, Tab::Summary);
     assert_eq!(t.players.len(), 1);
@@ -295,6 +296,7 @@ fn texts_read_computes_stats_and_handles_victory_and_scenario_clamp() {
 
 #[test]
 fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
+    let sim_world = &mut ee_sim::World::new();
     let mut first = EeScreensPgsRecord::default();
     first.values[12] = 3;
     let mut host = FakePostGameHost {
@@ -313,7 +315,7 @@ fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
     put(1, 14, &[(0, 4), (20, 9), (30, 2)]);
     put(2, 13, &[(5, 8)]);
 
-    let t = Texts::read(&mut host);
+    let t = Texts::read(&mut host, sim_world);
     assert_eq!(t.players[0].epoch_times, [Some(0), Some(30), None, Some(50)]);
     assert_eq!(t.players[1].epoch_times, [None; 4]);
     let graphs = &t.timeline_graphs;
@@ -325,6 +327,7 @@ fn epoch_and_timeline_points_come_from_record_histories_without_a_form() {
 
 #[test]
 fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_form_events() {
+    let sim_world = &mut ee_sim::World::new();
     use CampaignAction::*;
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { is_campaign: true, ..Default::default() },
@@ -332,7 +335,7 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
         ..Default::default()
     };
     let event = screen(true).update(Message::Exit).unwrap();
-    assert_eq!(dispatch_model(&mut host, event), Some(0));
+    assert_eq!(dispatch_model(&mut host, event, sim_world), Some(0));
     assert_eq!(host.actions, [Load, Setup, Open(ScreenId::CampaignScenario)]);
 
     // The UI thread replaces form 25 with the requested screen, retaining the campaign menu below it.
@@ -348,13 +351,14 @@ fn campaign_exit_swaps_the_summary_for_scenario_selection_without_installing_for
 
     host.campaign_loads = false;
     host.actions.clear();
-    assert_eq!(dispatch_model(&mut host, event), Some(0));
+    assert_eq!(dispatch_model(&mut host, event, sim_world), Some(0));
     assert_eq!(host.actions, [Load, Clear, Close]);
 }
 
 #[test]
 fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
-    use crate::screens::post_game::EE_SCREENS_PGS_CLOSE;
+    let sim_world = &mut ee_sim::World::new();
+    use crate::menu::post_game::EE_SCREENS_PGS_CLOSE;
     use CampaignAction::*;
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { records: 2, is_scenario: true, ..Default::default() },
@@ -368,7 +372,7 @@ fn summary_lifecycle_keeps_preferences_and_uses_no_form_controls() {
         EE_SCREENS_PGS_UNCHECKED,
         EE_SCREENS_PGS_CLOSE,
     ] {
-        assert_eq!(dispatch_model(&mut host, ev), Some(0));
+        assert_eq!(dispatch_model(&mut host, ev, sim_world), Some(0));
     }
     assert_eq!(host.actions, [Page(1), Cleanup, Page(2), Save, Rejoin]);
 }
@@ -394,6 +398,7 @@ fn reporting_host() -> FakePostGameHost {
 
 #[test]
 fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
+    let sim_world = &mut ee_sim::World::new();
     use CampaignAction::*;
     let mut host = reporting_host();
     for (record, kills, losses) in [(1, 7, 3), (2, 5, 6), (3, 4, 1)] {
@@ -414,7 +419,7 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
         bytes.extend_from_slice(tail);
         Send(1234, bytes)
     };
-    assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN), Some(0));
+    assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN, sim_world), Some(0));
     assert_eq!(
         host.actions,
         [
@@ -431,6 +436,7 @@ fn summary_reports_finished_games_in_record_order_with_graph_maxima() {
 
 #[test]
 fn summary_skips_report_graphs_when_no_report_will_be_sent() {
+    let sim_world = &mut ee_sim::World::new();
     use CampaignAction::*;
     let mut hosts = std::array::from_fn::<_, 5, _>(|_| reporting_host());
     hosts[0].history.victory_enabled = false;
@@ -439,7 +445,7 @@ fn summary_skips_report_graphs_when_no_report_will_be_sent() {
     hosts[3].records[2].result = 0;
     hosts[4].server = None;
     for mut host in hosts {
-        assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN), Some(0));
+        assert_eq!(dispatch_model(&mut host, EE_SCREENS_PGS_OPEN, sim_world), Some(0));
         assert!(host.series_reads.is_empty());
         assert_eq!(host.actions, [Page(1), Cleanup]);
     }
@@ -462,16 +468,17 @@ fn summary_navigation_uses_the_original_control_events() {
 
 #[test]
 fn scenario_summary_aligns_the_six_remaining_tabs_and_ignores_hidden_economy() {
+    let sim_world = &mut ee_sim::World::new();
     let mut host = FakePostGameHost {
         history: EeScreensPgsHistory { is_scenario: true, ..Default::default() },
         saved_page: 4,
         ..Default::default()
     };
     let mut s = screen(true);
-    s.set_texts(Texts::read(&mut host));
+    s.set_texts(Texts::read(&mut host, sim_world));
     assert_eq!(s.update(Message::SelectTab(Tab::Economy)), None);
     assert_eq!(s.active_tab(), Tab::Summary);
-    assert_eq!(dispatch_model(&mut host, Tab::Economy.event()), Some(0));
+    assert_eq!(dispatch_model(&mut host, Tab::Economy.event(), sim_world), Some(0));
     assert!(host.actions.is_empty());
 
     let mut renderer = Cpu::new(iced_core::Font::DEFAULT, iced_core::Pixels(16.0));
@@ -497,9 +504,9 @@ fn scenario_summary_aligns_the_six_remaining_tabs_and_ignores_hidden_economy() {
 
     // Reopening after a random map restores the full tab layout and the saved Economy page.
     host.history.is_scenario = false;
-    s.set_texts(Texts::read(&mut host));
+    s.set_texts(Texts::read(&mut host, sim_world));
     assert_eq!(s.active_tab(), Tab::Economy);
-    assert_eq!(dispatch_model(&mut host, Tab::Economy.event()), Some(0));
+    assert_eq!(dispatch_model(&mut host, Tab::Economy.event(), sim_world), Some(0));
     assert_eq!(host.actions, [CampaignAction::Page(4)]);
     let found = ee_iced::probe::probe(s.view::<Cpu>(SIZE), SIZE, &mut renderer);
     for def in TABS {
@@ -645,10 +652,112 @@ fn the_help_key_follows_the_hovered_help_and_the_banner_waits_its_delay() {
     assert_eq!(s.help_key(), Some(a), "the same control keeps its key");
     s.update(Message::Hover(Some("Help B".to_owned())));
     assert_ne!(s.help_key(), Some(a), "another control starts the wait again");
-    s.set_pointer_rest(std::time::Duration::from_millis(799));
+    s.set_pointer_rest(std::time::Duration::from_millis(799), iced_core::Point::new(512.0, 384.0));
     assert!(simulator(&s).find("Help B").is_err(), "no help before the delay");
-    s.set_pointer_rest(std::time::Duration::from_millis(800));
+    s.set_pointer_rest(std::time::Duration::from_millis(800), iced_core::Point::new(512.0, 384.0));
     simulator(&s).find("Help B").expect("the banner after the delay");
     s.update(Message::Hover(None));
     assert_eq!(s.help_key(), None);
+}
+
+#[test]
+fn negative_military_score_renders_signed_without_bar_or_gold_star() {
+    use ee_sim::app::statistics::{ArchiveSettings, ArchivedPlayer, ScoreSettings, ScoreSheet, StatsHistory};
+    use ee_sim::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
+
+    let mut arena = ee_sim::World::new();
+    arena.restore_gameplay_seed(11);
+    arena.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
+        mGameTime: 10_000,
+        ..arena.shared.clock.saved()
+    });
+    let players = [0, 1, 2].map(|id| {
+        let mut player = Box::new(ee_sim::world::Player::new());
+        player.rts.mPlayerID = id;
+        player.rts.mSlot = id as u8;
+        player.rts.mObserverMode = false;
+        player.saved.mGameResult = 0;
+        player.kind.mKind = if id == 1 { Human } else { Computer };
+        if id == 2 {
+            // One building lost, no kills or army -> military_score = -15.
+            player.names.mName = ee_sim::wide_text::WideText::from_bytes(b"Computer");
+            player.stats_store.set(1, 1, 100, 0);
+        }
+        arena.register_unplaced_player(player)
+    });
+    let settings = ScoreSettings {
+        current: 1,
+        is_scenario: false,
+        starting_resources: [0; 5],
+        default_name: Some(b"Computer"),
+        recording: Default::default(),
+    };
+    let sheet = ScoreSheet::capture(&arena, &players, settings);
+    let scores = sheet.calculate(&mut arena);
+    let history =
+        scores.publish(&mut arena, &players, ArchiveSettings { teams: [0; 16], recording: Default::default() });
+    let stats_history = StatsHistory {
+        records: history
+            .records
+            .into_iter()
+            .map(|mut p| {
+                if p.tail.slot == 2 {
+                    p.tail.color = [1.0, 0.0, 0.0];
+                } else if p.tail.slot == 1 {
+                    p.tail.color = [0.0, 0.2, 1.0];
+                }
+                ArchivedPlayer {
+                    name: p.name,
+                    name_suffix: Vec::new(),
+                    statistics: p.statistics,
+                    statistics_end_time: p.statistics_end_time,
+                    tail: p.tail,
+                }
+            })
+            .collect(),
+        ..StatsHistory::default()
+    };
+
+    let records: Vec<EeScreensPgsRecord> =
+        (0..stats_history.records.len()).map(|i| crate::menu::post_game_calls::record(&stats_history, i)).collect();
+    let names: Vec<String> =
+        stats_history.records.iter().map(|r| String::from_utf8_lossy(&r.name).into_owned()).collect();
+    let mut host = FakePostGameHost {
+        history: EeScreensPgsHistory { records: records.len() as u32, current_record: 1, ..Default::default() },
+        records,
+        names,
+        ..Default::default()
+    };
+    let sim_world = &mut ee_sim::World::new();
+    let texts = Texts::read(&mut host, sim_world);
+    assert_eq!(texts.players.len(), 2);
+    // Human (score 0) sorts ahead of Computer (score -15).
+    let computer = &texts.players[1];
+    assert_eq!(format!("{}", computer.summary[0]), "-15", "negative military score must stay signed");
+    assert_eq!(format!("{}", texts.players[0].summary[0]), "0");
+
+    // Rendering the Summary tab must succeed with negative scores (bar fill/star rules verified below).
+    theme::load_test_fonts();
+    let screen = PostGameScreen::new(Assets::synthetic(), texts);
+    let mut ui = simulator(&screen);
+    ui.snapshot(&Theme::Dark).expect("post-game summary snapshot");
+}
+
+#[test]
+fn signed_summary_bar_metrics_never_fill_or_award_star_for_negative_scores() {
+    // Negative against zero: no fill, no gold star.
+    assert_eq!(BarColumnRange { min: -15, max: 0, prefer_low: false }.metrics(-15), (0.0, false));
+    // All negative: no fill, no gold star.
+    let all_neg = BarColumnRange { min: -15, max: -5, prefer_low: false };
+    assert_eq!(all_neg.metrics(-15), (0.0, false));
+    assert_eq!(all_neg.metrics(-5), (0.0, false));
+    // Negative against positive leader: negative gets 0 fill/no star, leader gets full bar + star.
+    let mixed = BarColumnRange { min: -15, max: 100, prefer_low: false };
+    assert_eq!(mixed.metrics(-15), (0.0, false));
+    assert_eq!(mixed.metrics(50), (0.5, false));
+    assert_eq!(mixed.metrics(100), (1.0, true));
+    // Prefer-low columns (losses) still reward the minimum.
+    let losses = BarColumnRange { min: 0, max: 10, prefer_low: true };
+    assert_eq!(losses.metrics(0), (0.0, true));
+    assert_eq!(losses.metrics(10), (1.0, false));
 }

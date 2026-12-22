@@ -19,11 +19,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import fixture_game as fg
 import slot
 
-# ee_base::plat_ui::event. Each check consumes only events logged after its own request.
-RESIZE, FOCUS_IN, FOCUS_OUT = 3, 4, 5
-KEY_DOWN, KEY_UP, TEXT = 9, 10, 11
-MOVE, DOWN, UP, WHEEL = 13, 14, 15, 16
-EVENT = re.compile(r"EE-WINDOW-EVENT (\d+) \(key (\d+)/(\d+), text '(.*?)'\) ui (\d) window (\d+)x(\d+)")
+# ee_base::plat_ui::event::Event's variants, as the game's EE_WINDOW_EVENT_LOG prints them (Debug).
+# Each check consumes only events logged after its own request.
+RESIZE, FOCUS_IN, FOCUS_OUT = 'Resized', 'FocusGained', 'FocusLost'
+KEY_DOWN, KEY_UP, TEXT = 'KeyDown', 'KeyUp', 'Text'
+MOVE, DOWN, UP, WHEEL = 'MouseMove', 'MouseDown', 'MouseUp', 'MouseWheel'
+# (variant, its fields as Debug prints them, ui, width, height)
+EVENT = re.compile(r"EE-WINDOW-EVENT (\w+)(.*) ui (\d) window (\d+)x(\d+)\r?$", re.M)
+KEY_FIELDS = re.compile(r'scan_code: (\d+), virtual_key: (\d+)')
+SIZE_FIELDS = re.compile(r'width: (\d+), height: (\d+)')
+TEXT_FIELD = re.compile(r'^\("(.*)"\)$')
 
 
 class Display:
@@ -165,7 +170,7 @@ def exercise(g, x, evidence):
         while True:
             g.check_alive()
             events = EVENT.findall(g.game_output()[start:])
-            kinds = [int(row[0]) for row in events]
+            kinds = [row[0] for row in events]
             evidence['events'][label] = events
             if all(kind in kinds for kind in expected):
                 # Check the whole burst, including packets delivered on a later event-loop pass.
@@ -236,8 +241,7 @@ def exercise(g, x, evidence):
     grab('grab-after', True)
     for label, target in [('resized', (size[0] + 80, size[1] + 60)), ('restored', size)]:
         events = check(label, lambda: x.resize(target), [RESIZE])
-        # log_line prints the first two event data words as key fields for every event type.
-        actual = next((int(row[1]), int(row[2])) for row in events if int(row[0]) == RESIZE)
+        actual = next(tuple(map(int, SIZE_FIELDS.search(row[1]).groups())) for row in events if row[0] == RESIZE)
         if actual != target:
             raise RuntimeError(f'{label} expected {target} pixels, got {actual}')
         frame(label)
@@ -248,11 +252,13 @@ def exercise(g, x, evidence):
     before = frame('before-text')
     for char, scan in [('a', 30), ('b', 48), ('c', 46)]:
         events = check(char, lambda: x.press(ord(char), key=True), [KEY_DOWN, TEXT, KEY_UP])
-        for kind, code, vk, text, *_ in events:
-            if int(kind) == TEXT and text != char:
-                raise RuntimeError(f'expected committed {char!r}, got {text!r}')
-            if int(kind) in (KEY_DOWN, KEY_UP) and (int(code), int(vk)) != (scan, ord(char.upper())):
-                raise RuntimeError(f'unexpected key codes for {char}: {code}/{vk}')
+        for kind, fields, *_ in events:
+            if kind == TEXT and TEXT_FIELD.match(fields).group(1) != char:
+                raise RuntimeError(f'expected committed {char!r}, got {fields}')
+            if kind in (KEY_DOWN, KEY_UP):
+                code, vk = map(int, KEY_FIELDS.search(fields).groups())
+                if (code, vk) != (scan, ord(char.upper())):
+                    raise RuntimeError(f'unexpected key codes for {char}: {code}/{vk}')
     after = frame('typed')
     changed, _ = fg.changed(before, after, (left, top, left + w, top + h), step=1)
     evidence['changed_pixels'] = changed

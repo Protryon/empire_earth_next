@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 import io
 import json
+import re
 from pathlib import Path
 import runpy
 import subprocess
@@ -19,7 +20,7 @@ def rows(text, **extra):
 
 
 class CensusTests(unittest.TestCase):
-    def test_unit_services_and_physics_models_are_declaration_specific(self):
+    def test_trait_services_and_declaration_specific_physics_models(self):
         sites = rows('', **{'units/player.rs': """
             static PLAYER_HOST: std::sync::OnceLock<&'static dyn PlayerServices> = init();
             static OTHER: std::sync::OnceLock<&'static dyn PlayerServices> = init();
@@ -29,19 +30,127 @@ class CensusTests(unittest.TestCase):
             static LOCK: Mutex<[Kind; 12]> = init();
         """})
         self.assertEqual({s['name']: s['category'] for s in sites}, {
-            'PLAYER_HOST': 'service', 'OTHER': 'ambiguous', 'MODELS': 'immutable',
+            'PLAYER_HOST': 'service', 'OTHER': 'service', 'MODELS': 'immutable',
             'EXTRA': 'ambiguous', 'LOCK': 'mutable',
         })
 
+    def test_simulation_has_no_workspace_host_dependency(self):
+        # Cargo resolves renamed and inherited dependencies. Inspect all platform
+        # declarations, including build scripts, without fetching dependencies.
+        packages = json.loads(subprocess.check_output(
+            ['cargo', 'metadata', '--format-version=1', '--no-deps', '--offline'],
+            cwd=sim['ROOT'], text=True, encoding='utf-8'))['packages']
+        graph = {p['name']: p['dependencies'] for p in packages}
+        pending = [('ee_sim',)]
+        seen = set()
+        while pending:
+            path = pending.pop()
+            if path[-1] in seen:
+                continue
+            seen.add(path[-1])
+            for edge in graph[path[-1]]:
+                target = edge['name']
+                if target not in graph or edge['kind'] == 'dev':
+                    continue
+                chain = (*path, target)
+                self.assertFalse(target in {'ee_game', 'ee_render', 'ee_audio', 'ee_iced', 'ee_net'}
+                                 or target.startswith(('ee_net_', 'ee_won_')), ' -> '.join(chain))
+                pending.append(chain)
+
     def test_workspace_global_storage(self):
         # Keep the absolute limit even when the PR base predates the cleanup.
-        # Remove the exception once the remaining test callers pass an owner.
         sites = sim['census'](sim['sources'](sim['ROOT']))
         for site in sites:
+            if site['scope'] == 'production':
+                self.assertEqual(site['category'], 'immutable', site)
             if site['category'] in ('mutable', 'ambiguous'):
                 self.assertEqual((site['scope'], site['path'], site['name'], site['type'], site['category']),
                                  ('test', SRC + 'world/game_hooks.rs', 'TEST_WORLD', 'WorldAccess', 'mutable'),
                                  site)
+
+    def test_process_input_calls_exclude_comments_and_test_helpers(self):
+        sites = rows('''
+            fn read() { std::env::var_os("A"); game_hooks::is_installed(); }
+            fn poll() { ee_base::time::ee_time_get(); active.then(std::time::Instant::now); ee_util_shutdown_in_progress(); }
+            fn fail() { std::process::exit(3); }
+            // std::env::vars()
+            #[cfg(test)]
+            fn helper() { std::env::var("B"); }
+        ''')
+        counts = sim['summarize'](sites)
+        self.assertEqual(counts['production']['process_exit'], 1)
+        self.assertEqual(counts['production']['shutdown'], 1)
+        self.assertEqual(counts['production']['wall_clock'], 2)
+        self.assertEqual(counts['production']['environment'], 1)
+        self.assertEqual(counts['production']['registration'], 1)
+        self.assertEqual(counts['test']['environment'], 1)
+
+    def test_shared_database_calls_and_local_rows(self):
+        sites = rows('''
+            use ee_data::{tables::ee_data_world_entry as entry, world_constants::EEWorldConstant};
+            use ee_data::tables::{ee_data_list_count, EeDataList};
+            use ee_data::ffi as database;
+            use ee_data::db_tables;
+            fn load() {
+                database::game_rules_mut();
+                db_tables::terrains();
+                ee_data::ffi::game_rules();
+                ee_data::db_tables::animals();
+                entry(2);
+                for i in 0..ee_data_list_count(EeDataList::UnitBehaviors) {}
+                SimulationData::capture();
+                rule.as_float();
+                world.data.entry(2);
+                ee_data::tables::graphic_object_default();
+            }
+            #[cfg(test)]
+            fn fixture() { ee_data::tables::game_variant(1); }
+        ''')
+        counts = sim['summarize'](sites)
+        self.assertEqual(counts['production']['shared_data'], 8)
+        self.assertEqual(counts['test']['shared_data'], 1)
+
+    def test_no_implicit_world_access_in_production(self):
+        scanner = runpy.run_path(str(Path(__file__).with_name('unsafe_census.py')))
+        files = (('ee_sim', path, text) for path, text in sim['sources'](sim['ROOT']))
+        self.assertEqual(list(scanner['world_sites'](files)), [])
+
+    def production_methods(self, trait):
+        source = (sim['ROOT'] / SRC / 'world/game_hooks.rs').read_text(encoding='utf-8')
+        code = sim['clean'](source)
+        self.assertNotRegex(code, r'\bstruct\s+GameHooks\b')
+        owner = re.search(rf'\btrait\s+{trait}\b[^{{;]*\{{', code)
+        self.assertIsNotNone(owner)
+        start = owner.end() - 1
+        end = sim['end_of'](code, start, '')
+        fixtures = list(sim['test_ranges'](code, source))
+        methods = re.compile(r'\bfn\s+\w+[^;{]*[;{]')
+        return [''.join(m[0].split()) for m in methods.finditer(code, start + 1, end - 1)
+                if not sim['inside'](m.start(), fixtures)]
+
+    def test_fixture_variant_does_not_hide_a_following_production_static(self):
+        sites = rows('''
+            enum Access {
+                Live,
+                #[cfg(any(test, feature = "test-world"))]
+                Fixture,
+            }
+            static STATE: Mutex<u32> = Mutex::new(0);
+        ''')
+        self.assertEqual(sim['summarize'](sites)['production']['mutable'], 1)
+
+    def test_game_owner_only_selects_the_store(self):
+        # An owner must never receive a gameplay closure to run, repeat or skip.
+        self.assertEqual(self.production_methods('GameWorld'), [
+            "fnaccess(&self,caller:&'staticLocation<'static>)->Access<'_>;",
+        ])
+
+    def test_output_sink_has_only_header_projection_and_batch_delivery(self):
+        self.assertEqual(self.production_methods('OutputSink'), [
+            "fnscenario_header(&self,_change:ScenarioHeader){",
+            "fndeliver(&self,batch:OutputBatch<'_>);",
+            "fndeliver_in(&self,batch:OutputBatch<'_>,_world:&mutcrate::World){",
+        ])
 
     def test_legacy_combat_folders_hold_mutable_batches(self):
         sites = rows('', **{'combat/capture_fold.rs': 'static FOLDERS: [Folder; 6] = init();'})
@@ -122,20 +231,37 @@ class CensusTests(unittest.TestCase):
         self.assertEqual([s['scope'] for s in fixture], ['test', 'production', 'production'])
         self.assertEqual(sim['summarize'](fixture)['test']['mutable'], 1)
 
+        self.assert_fixture_owners('ee_sim', 'test-world', {'ee_game', 'ee_render'}, implies=['test-rng'])
+
+    def test_draw_observers_are_only_a_dev_dependency(self):
+        # ee_sim's own tests enable it for themselves; the others get it through test-world.
+        self.assert_fixture_owners('ee_sim', 'test-rng', {'ee_sim'}, through={'test-world': ['test-rng']})
+
+    def test_output_records_do_not_carry_immediate_reply_slots(self):
+        for source in ('world/outputs.rs', 'units/audio.rs'):
+            raw = (sim['ROOT'] / SRC / source).read_text(encoding='utf-8')
+            code = sim['clean'](raw)
+            tests = list(sim['test_ranges'](code, raw))
+            for m in re.finditer(r'\b(?:OnceLock|OnceCell|Reply|SyncSender|Sender|FnOnce)\b', code):
+                self.assertTrue(sim['inside'](m.start(), tests), (source, m[0]))
+
+    def assert_fixture_owners(self, crate, feature, expected, implies=(), through=None):
         # Check every workspace manifest for accidental activation by normal
         # dependencies, feature forwarding, platform overrides or defaults.
         owners = set()
         root = sim['ROOT']
         for path in [root / 'Cargo.toml', *root.glob('crates/*/Cargo.toml')]:
             manifest = tomllib.loads(path.read_text(encoding='utf-8'))
-            if path.parent.name == 'ee_sim':
-                self.assertEqual(manifest['features'].pop('test-world'), [])
-            support = manifest.get('dev-dependencies', {}).get('ee_sim', {})
-            if isinstance(support, dict) and 'test-world' in support.get('features', []):
+            if path.parent.name == crate:
+                self.assertEqual(manifest['features'].pop(feature), list(implies))
+                for other, features in (through or {}).items():
+                    self.assertEqual(manifest['features'].pop(other), features)
+            support = manifest.get('dev-dependencies', {}).get(crate, {})
+            if isinstance(support, dict) and feature in support.get('features', []):
                 owners.add(path.parent.name)
-                support['features'].remove('test-world')
-            self.assertNotIn('test-world', json.dumps(manifest), str(path))
-        self.assertEqual(owners, {'ee_game', 'ee_render'})
+                support['features'].remove(feature)
+            self.assertNotIn(feature, json.dumps(manifest), str(path))
+        self.assertEqual(owners, expected)
 
     def test_tests_and_out_of_line_modules(self):
         decl = "static SLOT: AtomicU32 = 0;"
@@ -214,7 +340,8 @@ class CensusTests(unittest.TestCase):
             with redirect_stdout(log):
                 for decl, expected in [
                     ('#[cfg(test)] static A: Mutex<X> = x;', 0),
-                    ('static A: OnceLock<u64> = x;', 0),
+                    ('static A: OnceLock<u64> = x;', 1),
+                    ('static A: [u32; 1] = [1];', 0),
                     ('static A: OnceLock<fn()> = x;', 1),
                     ('static A: OnceLock<Unknown> = x;', 1),
                     ('static A: AtomicBool = x;', 1),

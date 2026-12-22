@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -566,7 +566,7 @@
+     local farm = memory.civ and memory.civ.farm_type or C.farm
+     local width = (ai.class(farm) or {}).size or 0
+     if width <= 0 or width > 4 then return end
+-    local cap, floor = 20, 4
++    local cap, floor = 20, 3
+     cap = math.min(claim, cap)
+     local cap2 = cap * cap
+     local centres = {{x = tx, y = ty, id = 0, dist = 0}}

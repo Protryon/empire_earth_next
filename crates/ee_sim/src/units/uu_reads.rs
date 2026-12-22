@@ -7,6 +7,13 @@ use ee_base::math::types::GeVector;
 
 use crate::combat::regions::EeCombatUnitRegions;
 
+/// UI target filters have no attacking unit. The selected unit's class
+/// supplies the complete decision while the caller still holds it.
+pub fn targetable_class(class: &crate::world::UnitClass) -> bool {
+    let input = super::uh_body::target_class(crate::world::ClassView::from_class(class));
+    crate::combat::leaves::targetable(&input)
+}
+
 // the unit categories (ee/EEUnitClassIDs.h)
 const CATEGORY_AMBIENT: u64 = 0;
 const CATEGORY_RESOURCE: u64 = 1;
@@ -57,9 +64,10 @@ pub fn is_unit_movable(hit_points: i64, category: u64, class_max_velocity: f32) 
     }
 }
 
-/// `EEIsSameResearch`: the same technology, or the twins 0x432 and 0x5ab.
+/// `EEIsSameResearch`: the same technology, or the two citizens.
 pub fn is_same_research(first: i32, second: i32) -> bool {
-    first == second || (first == 0x432 && second == 0x5ab) || (first == 0x5ab && second == 0x432)
+    use ee_data::known::tech::{CITIZEN, FEMALE_CITIZEN};
+    first == second || matches!((first, second), (CITIZEN, FEMALE_CITIZEN) | (FEMALE_CITIZEN, CITIZEN))
 }
 
 /// `EEGetResourceIndex`: a resource's column (wood 0, stone 1, gold 2, iron 3; food 5 off the map, else 6 for a
@@ -113,11 +121,57 @@ pub(super) fn cloaked_from_viewer(world: &crate::World, unit: &crate::world::Uni
         .is_some_and(|viewer| cloaked_enemy_in(world, unit, viewer.handle()))
 }
 
-#[cfg(not(test))]
-pub(super) fn cloaked_enemy(unit: u64) -> bool {
-    crate::units::player_units::UnitQuery::Unit(unit)
-        .read(|world, handle| world.units().get_by_handle(handle).is_some_and(|u| cloaked_from_viewer(world, u)))
-        .unwrap_or(false)
+/// Return the published slot's lead unit, preserving the distinct
+/// sentinels for an empty slot (-1) and an unresolved live handle (0).
+pub fn current_lead_unit_id(world: &crate::World) -> i64 {
+    let Some(view) = crate::world::WorldView::from_world(world) else { return -1 };
+    let Some(player) = usize::try_from(view.current_player_index())
+        .ok()
+        .and_then(|index| view.rts().get().mPlayers.get(index).copied())
+        .map(|handle| handle as u64)
+        .filter(|&handle| handle != 0)
+    else {
+        return -1;
+    };
+    let Some(p) = world.player_by_handle(player) else { return 0 };
+    let unit_id = |handle| world.units().get_by_handle(handle).map_or(0, |u| u.rts.mUnitID);
+    let first = world
+        .groups()
+        .get_raw(p.objects.mSelectedGroup.map_or(0, crate::ids::GroupId::to_raw))
+        .and_then(|g| g.units.first())
+        .map(|&u| unit_id(u));
+    let viewed = p.objects.mSelectedViewedUnit.raw() as u64;
+    lead_unit_id(first, (viewed != 0).then(|| unit_id(viewed))).map_or(-1, i64::from)
+}
+
+/// A volcano clears the footprint before installation. For an even size,
+/// the positive side has one fewer tile. Preserve the original sort's tie order.
+pub struct VolcanoSite {
+    pub area: [f32; 4],
+    pub(super) square: [i32; 4],
+}
+
+impl VolcanoSite {
+    pub fn new([x, y]: [i32; 2], size: i32) -> Self {
+        let half = size / 2;
+        let left = x.wrapping_sub(half);
+        let top = y.wrapping_sub(half);
+        let extent = half - i32::from(size % 2 == 0);
+        Self {
+            area: [left as f32, top as f32, x.wrapping_add(extent) as f32, y.wrapping_add(extent) as f32],
+            square: [left, top, size, size],
+        }
+    }
+    pub(super) fn order_ring(&self, tiles: &mut [[i32; 2]]) {
+        let [left, top, size, _] = self.square;
+        let right = left.wrapping_add(size).wrapping_sub(1);
+        let distance = |&[x, y]: &[i32; 2]| {
+            let dx = right.wrapping_sub(x);
+            let dy = top.wrapping_sub(y);
+            dx.wrapping_mul(dx).wrapping_add(dy.wrapping_mul(dy))
+        };
+        super::msvc_sort::sort_by(tiles, |a, b| distance(a) < distance(b));
+    }
 }
 
 /// `EEGetLeadUnitID`: the viewed unit's id, else the selected group's first unit's (None: -1).
@@ -214,6 +268,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn targetable_class_uses_the_supplied_record() {
+        let mut class = crate::world::UnitClass::new();
+        class.fields.mUnitType = 43;
+        class.fields.mCategory = 2;
+        assert!(targetable_class(&class));
+        class.fields.mCategory = CATEGORY_PROJECTILE as u32;
+        assert!(!targetable_class(&class));
+    }
+
+    #[test]
     fn movable_units_are_alive_and_not_fixed() {
         assert!(is_unit_movable(5, 5, 0.0));
         assert!(!is_unit_movable(0, 5, 1.0));
@@ -264,7 +328,18 @@ mod tests {
     }
 
     #[test]
+    fn volcano_footprints_sort_from_the_upper_right_tile() {
+        let site = VolcanoSite::new([4, 5], 4);
+        assert_eq!(site.area, [2., 3., 5., 6.]);
+        assert_eq!(VolcanoSite::new([4, 5], 3).area, [3., 4., 5., 6.]);
+        let mut tiles = [[1, 7], [6, 4], [5, 2], [2, 2]];
+        site.order_ring(&mut tiles);
+        assert_eq!(tiles, [[5, 2], [6, 4], [2, 2], [1, 7]]);
+    }
+
+    #[test]
     fn cloaked_enemies_and_the_lead_unit() {
+        assert_eq!(current_lead_unit_id(&crate::World::new()), -1);
         assert!(is_cloaked_enemy(true, true, true, false, true));
         assert!(!is_cloaked_enemy(true, false, true, false, true));
         assert!(!is_cloaked_enemy(true, true, true, true, true));

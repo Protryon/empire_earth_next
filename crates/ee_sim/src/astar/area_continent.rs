@@ -64,83 +64,98 @@ impl<'w> Pair<'w> {
     }
 }
 
-/// Both objects and the capture owner must belong to the same world. Commit
-/// only after releasing that borrow, including for a nested continent fallback.
-fn query<R: Default>(a: u64, b: u64, kind: Geometry, body: impl FnOnce(Pair<'_>, Option<&mut Record>) -> R) -> R {
-    let mut record = None;
-    let result = crate::world::game_hooks::with_world(|w| {
-        let pair = Pair::read(w, a, b)?;
+/// Build geometry records in query order against the same arena snapshot.
+/// The caller releases its borrow before flushing them to the session.
+#[derive(Default)]
+pub(crate) struct Measurements(Vec<Record>);
+
+impl Measurements {
+    fn query<R: Default>(
+        &mut self,
+        w: &crate::World,
+        a: u64,
+        b: u64,
+        kind: Geometry,
+        body: impl FnOnce(Pair<'_>, Option<&mut Record>) -> R,
+    ) -> R {
+        let Some(pair) = Pair::read(w, a, b) else { return R::default() };
         let kind = match kind {
             Geometry::ClosestPoints if pair.first.area.area_type == CONTINENT => Geometry::ContinentClosestPoints,
-            _ if pair.second.is_none() => return None,
+            _ if pair.second.is_none() => return R::default(),
             other => other,
         };
-        record = w.recording.active().then(|| Record::geometry(kind, w.recording.clone()));
-        Some(body(pair, record.as_mut()))
-    });
-    if let Some(record) = record {
-        record.commit();
+        let mut record = w.shared.recording.active().then(|| Record::geometry(kind, w.shared.recording.clone()));
+        let result = body(pair, record.as_mut());
+        if let Some(record) = record {
+            self.0.push(record)
+        }
+        result
     }
-    result.unwrap_or_default()
-}
 
-pub(crate) fn hull_distance_squared(a: u64, b: u64) -> f32 {
-    query(a, b, Geometry::HullDistance, |pair, record| {
-        let other = pair.second.expect("both hulls resolved");
-        area_ops::measure_hulls(&pair.first.area, &other.area, record)
-    })
-}
+    pub(crate) fn hull_distance_squared(&mut self, w: &crate::World, a: u64, b: u64) -> f32 {
+        self.query(w, a, b, Geometry::HullDistance, |pair, record| {
+            let other = pair.second.expect("both hulls resolved");
+            area_ops::measure_hulls(&pair.first.area, &other.area, record)
+        })
+    }
 
-pub fn closest_points_of(this: u64, other: u64) -> (bool, (EeHullPoint, EeHullPoint)) {
-    query(this, other, Geometry::ClosestPoints, |pair, record| pair.closest(record))
-}
+    pub(crate) fn closest_points(&mut self, w: &crate::World, a: u64, b: u64) -> (bool, (EeHullPoint, EeHullPoint)) {
+        self.query(w, a, b, Geometry::ClosestPoints, |pair, record| pair.closest(record))
+    }
 
-/// `EEAIArea::GetClosestPoints` / `EEAIContinent::GetClosestPoints` for the C++ (the slot of `this`'s kind).
-pub fn ee_astar_area_closest_points_of(
-    this: u64,
-    other: u64,
-    out_this: &mut EeHullPoint,
-    out_other: &mut EeHullPoint,
-) -> bool {
-    let (r, (a, b)) = closest_points_of(this, other);
-    *out_this = a;
-    *out_other = b;
-    r
+    pub(crate) fn commit(self) {
+        for record in self.0 {
+            record.commit();
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::astar::{cm::EeAStarCmTable, continent_grid::EePoint};
+    use crate::astar::{cm::EeAStarCmTable, continent_grid::TilePoint};
 
     #[test]
     fn continents_use_shore_only_when_both_shores_exist() {
-        let a = objects::new_object(EeAStarCmTable::Continents);
-        let b = objects::new_object(EeAStarCmTable::Continents);
+        let mut world = crate::World::new();
+        let closest_points_of = |w: &crate::World, a, b| {
+            let mut query = Measurements::default();
+            let result = query.closest_points(w, a, b);
+            query.commit();
+            result
+        };
+        let hull_distance_squared = |w: &crate::World, a, b| {
+            let mut query = Measurements::default();
+            let result = query.hull_distance_squared(w, a, b);
+            query.commit();
+            result
+        };
+        let (_, a) = world.areas_mut().alloc(EeAStarCmTable::Continents);
+        let (_, b) = world.areas_mut().alloc(EeAStarCmTable::Continents);
         for (h, x) in [(a, 0), (b, 10)] {
-            objects::with_area(h, |rec, tiles| {
+            objects::with_area_in(&mut world, h, |rec, tiles| {
                 rec.area_type = CONTINENT;
                 tiles.set.create(&[
-                    EePoint { x, y: 0 },
-                    EePoint { x, y: 3 },
-                    EePoint { x: x + 2, y: 0 },
-                    EePoint { x: x + 2, y: 3 },
+                    TilePoint { x, y: 0 },
+                    TilePoint { x, y: 3 },
+                    TilePoint { x: x + 2, y: 0 },
+                    TilePoint { x: x + 2, y: 3 },
                 ]);
                 rec.update_hull(&tiles.set, 1);
             })
             .unwrap();
         }
         let shore = EeHullPoint::new(0, 3);
-        objects::with_continent(a, |c| c.lists_mut().add_shore_tile(shore)).unwrap();
-        let fallback = closest_points_of(a, b);
+        objects::with_continent_in(&mut world, a, |c| c.lists_mut().add_shore_tile(shore)).unwrap();
+        let fallback = closest_points_of(&world, a, b);
         assert!(fallback.0);
         assert_ne!(fallback.1 .0, shore);
-        objects::with_continent(b, |c| c.lists_mut().add_shore_tile(EeHullPoint::new(10, 1))).unwrap();
-        assert_eq!(closest_points_of(a, b).1 .0, shore);
-        assert!(hull_distance_squared(a, b) > 0.);
-        objects::free_object(b);
-        assert_eq!(closest_points_of(a, b), Default::default());
-        assert_eq!(hull_distance_squared(a, b), 0.);
-        objects::free_object(a);
+        objects::with_continent_in(&mut world, b, |c| c.lists_mut().add_shore_tile(EeHullPoint::new(10, 1))).unwrap();
+        assert_eq!(closest_points_of(&world, a, b).1 .0, shore);
+        assert!(hull_distance_squared(&world, a, b) > 0.);
+        assert!(world.areas_mut().free_by_handle(b));
+        assert_eq!(closest_points_of(&world, a, b), Default::default());
+        assert_eq!(hull_distance_squared(&world, a, b), 0.);
+        assert!(world.areas_mut().free_by_handle(a));
     }
 }

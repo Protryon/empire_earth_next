@@ -52,12 +52,11 @@ game):
 ```
 python -I tools/open_data.py build build/open_data/tree       # the tree (about 4 minutes)
 python -I tools/open_data.py sync build/open_data/tree        # Data/db and Data/ai from data/db and data/ai (seconds)
-python -I tools/open_data.py db-regen                         # data/db converted again from retail (tools/eedata)
 python -I tools/open_data.py pack build/ee-aoc-data.zip       # the bundle: the tree, fonts/, README.txt
 ```
 
-`python -I tools/eedata/eedata.py check` compares `data/db` with a fresh conversion of retail and lists every
-difference. The media are too large for git: GitHub Releases hold them, in two parts, the media (`pack --part
+`data/db` is the source of the tables and rules: edit it there, then run `python -I tools/eedata/eedata.py check`,
+which compiles and validates all of it. The media are too large for git: GitHub Releases hold them, in two parts, the media (`pack --part
 media`: models, the original textures, sounds, music, fonts) and the 4x textures (`Data/Textures-4x`,
 tools/upscale). `python -I tools/fetch_data.py` (a home-made git LFS) unpacks the newest of each straight into
 `data/`, beside `data/db` and `data/ai`, which it never touches; `data/.fetched.json` records each part's release
@@ -128,8 +127,9 @@ game, telemetry and, on macOS, window captures), through a UI fixture the game c
 ```
 python -I tools/harness/posix_game.py --exercise random-game --play-seconds 60     # evidence: build/posix_game/<time>/
 python -I tools/harness/posix_game.py --exercise ai-game --ai-players 2 --max-game-seconds 1800 --capture-every 120
-python -I tools/xbuild.py game --sanitize address                                  # -> build/xbuild/<target>/game-address/
-python -I tools/harness/posix_game.py --exe build/xbuild/macos-arm64/game-address/ee-aoc --exercise ai-game --play-seconds 120
+# AddressSanitizer (nightly Rust only; xbuild.py --sanitize refuses)
+RUSTFLAGS=-Zsanitizer=address cargo +nightly build --release -p ee_game --bin ee-aoc \n    --target aarch64-apple-darwin --target-dir build/cargo-address
+python -I tools/harness/posix_game.py --exe build/cargo-address/aarch64-apple-darwin/release/ee-aoc --exercise ai-game --play-seconds 120
 ```
 
 ## Testing
@@ -151,7 +151,7 @@ records telemetry, all on a GPU-less VM. See `tools/harness/README.md`.
 window, no rendering, no sound, the menus and lobby driven in-process the way the harness drives them, and the
 physics thread sending its own communications ticks back to back instead of waiting for the clock. A seeded 2-AI
 Hard Small game of 45 game minutes takes 13-17 s (4-7 s of it the game itself) instead of the harness's ~170 s,
-and prints the harness's `EE-AI` trace for the same seed (`platform/PlatSim.h`, `rust/crates/ee_game/src/sim_driver`):
+and prints the harness's `EE-AI` trace for the same seed (`crates/ee_base/src/plat_core/sim.rs`, `crates/ee_game/src/sim_driver`):
 
 ```
 python -I tools/sim.py -- --seed 3 --difficulty Hard --game-seconds 2700 --cheats none --report r.json --ai-trace --trace t.txt
@@ -233,10 +233,21 @@ epoch, citizens, army, buildings, population and resources every `--sample-secon
 seconds of start-up, menus, lobby, loading and game). See PORT_LEARNINGS.md "The
 headless simulation" for what it shares with the game and where it differs.
 
+**What a tick costs** (`tools/sim_perf.py`, Linux perf). `cost` compares the user-mode instructions a tick takes in
+two or more builds, over the same seeded games. The count moves far less than a time does while other work loads
+the machine, but it is not exact: four runs of one build spread by up to 2% (2026-12-22). Repeat the command and
+compare means before judging a change under about 1%, and confirm a speedup with a timed run on an idle machine.
+`profile` samples one game.
+
+```
+python -I tools/sim_perf.py cost BASE/ee-sim build/game/ee-sim --sudo
+python -I tools/sim_perf.py profile --build --sudo --from 600    # -> build/sim/perf/<time>/self.txt, inclusive.txt
+```
+
 **The scripted scenario editor gate**: `python -I tools/sim_editor.py` opens the scenario editor in EE-SIM, runs
 `tools/sim_editor/script.txt` (the editor's actions: maps, terrain, elevation, units, walls, gates, a quick save) and
 compares the world's digests with `tools/sim_editor/expected.txt` (`--update` rewrites it; the commands:
-`rust/crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too.
+`crates/ee_game/src/sim_driver/sed_steps.rs`). The harness's editor tour (`tools/harness/fixture_game.py --exercise editor`) opens it in the real game too.
 
 **Several games a process.** `EE-SIM.exe --games FILE` (or `-`: stdin) plays one game a line, one after the other, in
 one process: the start-up is paid once, each game is left as a player leaves it (CancelGame, the post-game summary)
@@ -275,7 +286,7 @@ python3 -I tools/ai_scorecard.py build/sim/bench/base
 `--data open` takes `build/open_data/tree` when there is one, else `build/data-root` (tools/fetch_data.py, without
 the 4x textures: `data/` with the media). Every run's stage gets this checkout's `data/db` and `data/ai`, so a pull needs no new data unless a
 media release changed (then `tools/fetch_data.py --without textures-4x`); after a pull:
-`python3 -I tools/xbuild.py sim --incremental` (a header change: a full build). A crash prints `EE-SIM FAULT signal ...`
+`python3 -I tools/xbuild.py sim`. A crash prints `EE-SIM FAULT signal ...`
 frames as `ee-sim(+0xOFFSET)` in the run's err.txt: `addr2line -f -C -e build/xbuild/linux-x86_64/game/ee-sim
 0xOFFSET`. The cross-platform check (the same seeds on Windows and Linux, the same data release and scripts):
 
@@ -286,13 +297,15 @@ python -I tools/sim_compare.py WINDOWS_BENCH LINUX_BENCH     # build/sim/bench/x
 
 The cross-platform determinism gate (docs/MODERNIZATION_PLAN.md G10, `tools/sim_xplat.py`) compares tick by tick: the
 oracle's game (2 AIs, Hard) per seed with EE-SIM's per-communications-tick checksum lines and the final state dump.
-`.github/workflows/sim-xplat.yml` (dispatch it, or push the `sim-xplat` branch) plays seeds 2-3 on Linux x86_64 and
-macOS arm64 on the released media, uploads each run (`xplat-<platform>`) and compares the two (`xplat-compare`, the
-job summary). Set a Windows run beside them:
+`.github/workflows/sim-xplat.yml` plays seeds 2-3 on Windows x86_64, Linux x86_64 and macOS arm64 on one media release,
+uploads each platform's checksum lines, traces and reports (`xplat-<platform>`, never the data) and compares every
+pair (the `compare` job's summary). Start it by hand (Actions > sim-xplat, or `gh workflow run sim-xplat.yml -f
+seeds=2,3 -f game_seconds=2700`; GitHub offers it once the file is on the default branch). It has not run yet. To set
+a local run beside a CI run:
 
 ```
 python -I tools/sim_xplat.py run                          # build/sim_xplat/windows-x86_64 (the released media)
-python -I tools/sim_xplat.py fetch [RUN_ID]               # build/sim_xplat/ci-RUN_ID/{linux-x86_64,macos-arm64}
+python -I tools/sim_xplat.py fetch [RUN_ID]               # build/sim_xplat/ci-RUN_ID/<platform>, the newest finished run by default
 python -I tools/sim_xplat.py compare build/sim_xplat/windows-x86_64 build/sim_xplat/ci-RUN_ID
 ```
 

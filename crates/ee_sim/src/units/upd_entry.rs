@@ -1,9 +1,12 @@
 //! Entry points for class updates and action changes. Callers snapshot the unit
 //! identity before entering either sequence. Only the update may defer a conversion.
+
 /// The unit identity copied before dispatch. Updates and notes can re-enter the World.
+use super::rec::UnitRef;
+
 #[derive(Clone, Copy)]
 pub struct UpdateTarget {
-    pub unit: u64,
+    pub unit: UnitRef,
     pub id: u32,
     /// The physical model frame before the first update operation.
     pub frame: u32,
@@ -11,39 +14,55 @@ pub struct UpdateTarget {
 
 impl UpdateTarget {
     pub(crate) fn from_unit(unit: &crate::world::Unit) -> Self {
-        Self { unit: unit.as_handle(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
-    }
-
-    #[cfg(not(test))]
-    pub(crate) fn of(unit: u64) -> Self {
-        crate::units::rec::with_unit(unit, Self::from_unit).expect("a live unit")
+        Self { unit: unit.as_handle().into(), id: unit.rts.mUnitID, frame: unit.physical_model.frame }
     }
 }
 
+/// The action and its notes use the identity and session that selected the
+/// class. Retain only a weak session identity across action callbacks.
 #[cfg(not(test))]
-impl UpdateTarget {
-    fn record(self, queries: crate::units::unit_queries::UnitQueries) -> Option<crate::units::store::EeUnitRecord> {
-        queries.inspect_link(|world, _| world.update_record(self.id, self.unit))
+pub(crate) struct ActionEntry {
+    target: Option<UpdateTarget>,
+    session: std::sync::Weak<crate::world::game_hooks::SharedWorld>,
+    pub(crate) capture: bool,
+}
+
+#[cfg(not(test))]
+impl ActionEntry {
+    pub(super) fn read(source: &super::unit_queries::Target<'_>) -> Self {
+        let shared = &source.world.shared;
+        Self {
+            target: source.unit().map(UpdateTarget::from_unit),
+            session: std::sync::Arc::downgrade(shared),
+            capture: shared.recording.active(),
+        }
     }
 
-    /// Record reads validate the original unit identity after each callback.
-    pub(super) fn update(self, class: u64, sequence: crate::units::update::UpdateSequence) -> bool {
-        use crate::units::{unit_queries::UnitQueries, update_steps::LiveUpdate};
-        let queries = UnitQueries { unit: self.unit, class };
-        let mut run = LiveUpdate { queries, conversion_due: false };
-        sequence.run(self.frame, &mut run, &mut || self.record(queries));
-        run.conversion_due
-    }
-
-    pub(crate) fn action_changed(self, class: u64, sequence: crate::units::actions::ActionSequence) {
+    pub(crate) fn run(
+        &self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        class: Option<crate::ids::UnitClassHandle>,
+        sequence: crate::units::actions::ActionSequence,
+        sim_world: &mut crate::World,
+    ) {
+        let target = self.target.expect("a live unit");
+        let host = crate::units::unit_queries::ActionQueries { unit: target.unit.handle, class, owner };
+        let Some(session) = self.session.upgrade() else { return };
+        let capture = self.capture;
         action_scope(
-            self,
-            crate::units::notes::ee_units_note_action_begin,
-            |target| {
-                let host = crate::units::unit_queries::UnitQueries { unit: target.unit, class };
-                sequence.run(host, &mut || target.record(host));
+            target,
+            sim_world,
+            |id, world| {
+                if capture {
+                    world.unit_notes().action_begin(id);
+                }
             },
-            crate::units::notes::ee_units_note_action_end,
+            |_, world| sequence.run(host, owner, &session, capture, world),
+            |world| {
+                if capture {
+                    world.unit_notes().action_end();
+                }
+            },
         );
     }
 }
@@ -51,13 +70,14 @@ impl UpdateTarget {
 /// Keep both notes around the entire action, including any early return.
 fn action_scope<R>(
     target: UpdateTarget,
-    begin: impl FnOnce(u32),
-    action: impl FnOnce(UpdateTarget) -> R,
-    end: impl FnOnce(),
+    world: &mut crate::World,
+    begin: impl FnOnce(u32, &crate::World),
+    action: impl FnOnce(UpdateTarget, &mut crate::World) -> R,
+    end: impl FnOnce(&crate::World),
 ) -> R {
-    begin(target.id);
-    let outcome = action(target);
-    end();
+    begin(target.id, world);
+    let outcome = action(target, world);
+    end(world);
     outcome
 }
 
@@ -67,27 +87,29 @@ mod tests {
     #[test]
     fn target_retains_the_original_unit_id_and_pre_animation_frame() {
         let mut unit = Box::new(crate::world::Unit::new(true));
+        let handle = crate::world::unit::Units::new().name(&mut unit);
         unit.rts.mUnitID = 33;
         unit.physical_model.frame = u32::MAX;
         let target = UpdateTarget::from_unit(&unit);
         unit.rts.mUnitID = 88;
         unit.physical_model.frame = 7;
         assert_eq!(target.id, 33);
-        assert_eq!(target.unit, unit.as_handle());
+        assert_eq!(target.unit.handle, handle);
         assert_eq!(target.frame, u32::MAX);
     }
     #[test]
     fn action_changed_is_bracketed_by_its_notes() {
         let events = std::cell::RefCell::new(Vec::new());
-        let target = UpdateTarget { unit: 32, id: 33, frame: 17 };
+        let target = UpdateTarget { unit: 32.into(), id: 33, frame: 17 };
         let handled = action_scope(
             target,
-            |id| events.borrow_mut().push(format!("begin {id}")),
-            |UpdateTarget { id, unit, .. }| {
-                events.borrow_mut().push(format!("action {id} {unit}"));
+            &mut crate::World::new(),
+            |id, _| events.borrow_mut().push(format!("begin {id}")),
+            |UpdateTarget { id, unit, .. }, _| {
+                events.borrow_mut().push(format!("action {id} {}", unit.handle));
                 false
             },
-            || events.borrow_mut().push("end".to_owned()),
+            |_| events.borrow_mut().push("end".to_owned()),
         );
         assert!(!handled);
         assert_eq!(events.into_inner(), ["begin 33", "action 33 32", "end"]);

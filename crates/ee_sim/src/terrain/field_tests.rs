@@ -1,29 +1,14 @@
 //! `field.rs`'s rules, each pinned (the renderer's former `tmobj_golden.rs` replayed the whole of the original
 //! class over the field and the renderer's mesh together).
 
-use std::sync::{Arc, Mutex};
-
 use super::*;
-use ee_base::fs::field_io::{BufferIo, END_OF_FILE};
+use ee_base::fs::field_io::BufferIo;
+const END_OF_FILE: ee_base::fs::Result<()> = Err(ee_base::fs::Error::EndOfFile);
 
-/// A fractal that answers 0.5 everywhere and logs what it is asked.
-struct Half(Arc<Mutex<Vec<String>>>);
-
-impl ColourFractal for Half {
-    fn value(&self, x: u32, y: u32) -> f32 {
-        self.0.lock().unwrap().push(format!("value {x} {y}"));
-        0.5
-    }
-    fn compute(&mut self, seed: u32) {
-        self.0.lock().unwrap().push(format!("compute {seed}"));
-    }
-}
-
-fn field(w: i32, h: i32) -> (TerrainField, Arc<Mutex<Vec<String>>>) {
-    let log = Arc::default();
-    let mut f = TerrainField::with_fractal(5000, Box::new(Half(Arc::clone(&log))));
+fn field(w: i32, h: i32) -> TerrainField {
+    let mut f = TerrainField::new(5000);
     f.create_flat_mesh(w, h);
-    (f, log)
+    f
 }
 
 fn valid_points(f: &TerrainField, side: u32) -> Vec<(u32, u32)> {
@@ -51,7 +36,7 @@ fn a_new_field_is_empty_with_the_default_planes_and_range() {
 
 #[test]
 fn the_flat_mesh_is_a_diamond_of_up_normals_at_height_zero() {
-    let (mut f, _) = field(3, 2);
+    let mut f = field(3, 2);
     assert_eq!(f.tile_row_count(), 5);
     let points = valid_points(&f, 8);
     let expected: u32 = mesh::flat_mesh(3, 2).point_rows.iter().map(|&(s, e)| e - s + 1).sum();
@@ -75,7 +60,7 @@ fn the_flat_mesh_is_a_diamond_of_up_normals_at_height_zero() {
 
 #[test]
 fn tile_edits_follow_the_header() {
-    let (mut f, _) = field(4, 4);
+    let mut f = field(4, 4);
     assert!(f.is_valid_tile(4, 3));
     f.reference_tile(4, 3);
     assert_eq!(f.tile(4, 3).reference_count, 2, "a first reference counts two");
@@ -105,7 +90,7 @@ fn tile_edits_follow_the_header() {
 
 #[test]
 fn set_is_space_on_row_zero_recomputes_no_shoreline() {
-    let (mut f, _) = field(3, 3);
+    let mut f = field(3, 3);
     let x = f.tile_rows()[0].start;
     // a neighbour's water info that a shoreline pass would rewrite
     f.set_water_info(x, 1, 0x1e);
@@ -115,13 +100,12 @@ fn set_is_space_on_row_zero_recomputes_no_shoreline() {
 
 #[test]
 fn colour_sets_pick_by_the_fractal_and_the_water_by_depth() {
-    let (mut f, log) = field(2, 2);
+    let mut f = field(2, 2);
     let colors: [u32; 5] = [10, 11, 12, 13, 14];
     assert_eq!(f.register_color_set(&colors), ColorSetId(0));
-    let (x, y) = valid_points(&f, 6)[2];
+    let (x, y) = (3, 0);
     f.set_color_set(x, y, ColorSetId(0));
-    assert_eq!(*log.lock().unwrap(), vec![format!("value {} {}", x & 63, y & 63)]);
-    // 0.5 * (5 - 1) = 2
+    // Seed 5000 gives 0.47056… at (3, 0), rounding to index 2 of 5.
     assert_eq!(f.point(x, y).color_table_index, 12);
     f.set_color_index(x, y, 200);
     assert_eq!(f.point(x, y).color_table_index, 200);
@@ -134,7 +118,7 @@ fn colour_sets_pick_by_the_fractal_and_the_water_by_depth() {
 
 #[test]
 fn the_water_colours_recolour_underwater_points() {
-    let (mut f, _) = field(3, 3);
+    let mut f = field(3, 3);
     let colors: [u32; 3] = [7, 8, 9];
     f.register_color_set(&colors);
     let (x, y) = valid_points(&f, 8)[4];
@@ -149,7 +133,7 @@ fn the_water_colours_recolour_underwater_points() {
 
 #[test]
 fn a_saved_field_loads_back_with_its_heights_tiles_and_normals() {
-    let (mut p, _) = field(4, 3);
+    let mut p = field(4, 3);
     let points = valid_points(&p, 10);
     for (k, &(x, y)) in points.iter().enumerate() {
         p.set_z(x, y, k as f32 * 0.25 - 1.0);
@@ -158,13 +142,15 @@ fn a_saved_field_loads_back_with_its_heights_tiles_and_normals() {
     let (tx, ty) = *points.iter().find(|&&(x, y)| p.is_valid_tile(x, y)).unwrap();
     p.set_water_info(tx, ty, 0x1e);
     let mut out = BufferIo::writer();
-    assert_eq!(p.save(&mut out), 0);
-    let (mut q, log) = field(1, 1);
+    assert_eq!(p.save(&mut out), Ok(()));
+    let mut q = TerrainField::new(42);
+    assert_ne!(q.fractal, p.fractal);
     let mut valid = [0u8; 256];
     valid[0] = 1;
     let mut input = BufferIo::reader(out.bytes.clone());
-    assert_eq!(q.load(&mut input, &valid), 0);
-    assert_eq!(*log.lock().unwrap(), vec![format!("compute {}", p.fractal_seed())]);
+    assert_eq!(q.load(&mut input, &valid), Ok(()));
+    assert_eq!(q.fractal_seed(), p.fractal_seed());
+    assert_eq!(q.fractal, p.fractal);
     assert_eq!(valid_points(&q, 10), points);
     for &(x, y) in &points {
         assert_eq!(q.z(x, y), p.z(x, y));
@@ -178,31 +164,84 @@ fn a_saved_field_loads_back_with_its_heights_tiles_and_normals() {
     assert_eq!(q.load(&mut short, &valid), END_OF_FILE);
 }
 
+/// Found by fuzzing (docs/progress/fuzzing.md): such a height ended the process in `GetQuantizedVersion`'s verify.
+#[test]
+fn a_loaded_height_without_a_normal_fails_the_load() {
+    let p = field(1, 1);
+    let mut out = BufferIo::writer();
+    assert_eq!(p.save(&mut out), Ok(()));
+    // the points follow the size and the tiles; each is a height and a colour byte, and the seed comes last
+    let points = valid_points(&p, 8).len();
+    let first = out.bytes.len() - 4 - 5 * points;
+    for z in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, f32::MAX] {
+        let mut bytes = out.bytes.clone();
+        bytes[first..first + 4].copy_from_slice(&z.to_le_bytes());
+        let mut q = TerrainField::new(42);
+        assert_eq!(q.load(&mut BufferIo::reader(bytes), &[1; 256]), Err(ee_base::fs::Error::Failed), "{z}");
+        assert!(valid_points(&q, 8).iter().all(|&(x, y)| q.point(x, y).normal.is_some()));
+    }
+}
+
 #[test]
 fn a_loaded_tile_naming_an_unregistered_set_reads_zero() {
-    let (mut p, _) = field(3, 3);
+    let mut p = field(3, 3);
     let tiles: Vec<(u32, u32)> = valid_points(&p, 8).into_iter().filter(|&(x, y)| p.is_valid_tile(x, y)).collect();
     p.set_texture_set(tiles[0].0, tiles[0].1, 1);
     p.set_texture_set(tiles[1].0, tiles[1].1, 2);
     let mut out = BufferIo::writer();
-    assert_eq!(p.save(&mut out), 0);
-    let (mut q, _) = field(1, 1);
+    assert_eq!(p.save(&mut out), Ok(()));
+    let mut q = field(1, 1);
     // sets 0 and 2 registered, 1 a NULL slot
     let mut valid = [0u8; 256];
     valid[0] = 1;
     valid[2] = 1;
     let mut input = BufferIo::reader(out.bytes);
-    assert_eq!(q.load(&mut input, &valid), 0);
+    assert_eq!(q.load(&mut input, &valid), Ok(()));
     assert_eq!(q.tile(tiles[0].0, tiles[0].1).texture_set_id, 0, "the NULL slot is not registered");
     assert_eq!(q.tile(tiles[1].0, tiles[1].1).texture_set_id, 2);
 }
 
 #[test]
-fn a_seeded_field_computes_its_fractal_once() {
-    let log = Arc::default();
-    let f = TerrainField::with_fractal(42, Box::new(Half(Arc::clone(&log))));
-    assert_eq!(f.fractal_seed(), 42);
-    assert!(log.lock().unwrap().is_empty(), "with_fractal takes it computed");
-    drop(f);
-    assert_eq!(Arc::strong_count(&log), 1);
+fn colour_samples_wrap_every_64_points_in_both_directions() {
+    let mut f = field(72, 72);
+    let palette: Vec<u32> = (0..256).collect();
+    let set = f.register_color_set(&palette);
+    for (x, y, expected) in [(32, 39, 110), (39, 32, 137)] {
+        for (dx, dy) in [(0, 0), (64, 0), (0, 64), (64, 64)] {
+            f.set_color_set(x + dx, y + dy, set);
+            assert_eq!(f.point(x + dx, y + dy).color_table_index, expected);
+        }
+    }
+}
+
+#[test]
+fn zero_is_a_real_seed_and_an_uninitialized_map_has_no_noise() {
+    let mut zero = TerrainField::new(0);
+    let mut one = TerrainField::new(1);
+    let mut empty = TerrainField::default();
+    let palette: Vec<u32> = (0..256).collect();
+    for (f, expected) in [(&mut zero, 15), (&mut one, 198), (&mut empty, 0)] {
+        f.create_flat_mesh(2, 2);
+        let set = f.register_color_set(&palette);
+        f.set_color_set(3, 0, set);
+        assert_eq!(f.point(3, 0).color_table_index, expected);
+    }
+}
+
+#[test]
+fn terrain_keeps_its_callers_colour_seed() {
+    let capture = TerrainField::new(1);
+    let live = TerrainField::new(1234);
+    assert_eq!(capture.fractal_seed(), 1);
+    assert_eq!(live.fractal_seed(), 1234);
+}
+
+#[test]
+fn visible_window_belongs_to_the_rendered_map() {
+    let first = TerrainField::new(5000);
+    let other = TerrainField::new(5000);
+    let window = VisibleWindow { origin: (4, 7), size: (24, 19), rows: 17 };
+    first.set_visible_window(window);
+    assert_eq!(first.visible_window(), window);
+    assert_eq!(other.visible_window(), VisibleWindow::default());
 }

@@ -1,0 +1,4 @@
+changed_seat,seed,policy,result,end_ms,last_sample_ms,epoch,boats,army,strength,buildings,idle,workers,working,tail_gathered,gathered,enemy_epoch,enemy_boats,enemy_army,enemy_strength,enemy_buildings,enemy_idle,enemy_workers,enemy_working,enemy_tail_gathered,enemy_gathered,verified_ticks,verified_events
+2,370,target,cap,10800761,10800020,7,14,70,2399292,169,0,229,240,8706,226163,5,5,26,134188,155,18,232,180,7318,178384,10544,101805
+1,371,target,win,9814946,9810044,7,11,163,5515954,203,0,232,243,9665,167619,2,0,0,0,25,0,3,0,114,53657,10544,84892
+2,371,target,cap,10800761,10800020,7,6,69,1535443,170,0,237,243,9297,179109,6,5,32,196966,178,0,237,241,9033,148383,10544,82099

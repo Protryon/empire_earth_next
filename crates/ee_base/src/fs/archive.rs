@@ -9,9 +9,9 @@ use std::collections::BTreeMap;
 use crate::codec::compression;
 use crate::plat_core::utf8;
 
-use crate::fs::file::{FsFile, FsWrite};
-use crate::fs::memfile::EeFsMemFile;
-use crate::fs::status;
+use crate::fs::error::{Error, Result};
+use crate::fs::file::{read_claimed, FsFile, FsWrite};
+use crate::fs::memfile::MemoryBuffer;
 
 /// cbindgen:ignore
 pub const ARCHIVE_IDENTIFIER: u32 = 0x7373_6172; // 'ssar'
@@ -80,63 +80,39 @@ fn tag_bytes(key: &TagKey) -> &[u8] {
     &key.0[..length.min(key.0.len())]
 }
 
-fn write_tag<F: FsWrite + ?Sized>(file: &mut F, key: &TagKey) -> i32 {
+fn write_tag<F: FsWrite + ?Sized>(file: &mut F, key: &TagKey) -> Result<()> {
     let bytes = tag_bytes(key);
-    let result = file.write_u32(bytes.len() as u32);
-    if result != status::OK {
-        return result;
+    file.write_u32(bytes.len() as u32)?;
+    if file.write_bytes(bytes)? < bytes.len() {
+        return Err(Error::Failed);
     }
-    let (result, written) = file.write_bytes(bytes);
-    if result == status::OK && (written as usize) < bytes.len() {
-        return status::FAILED;
-    }
-    result
+    Ok(())
 }
 
-/// `UWideString::Load`: a size, then that many bytes, kept up to the first NUL. Reads into `out`; failure leaves
-/// it empty.
-fn read_tag<F: FsFile + ?Sized>(file: &mut F, out: &mut Vec<u8>) -> i32 {
-    out.clear();
-    let mut size = 0u32;
-    let mut result = file.read_u32(&mut size);
-    if result == status::OK {
-        let mut bytes = vec![0u8; size as usize];
-        let (read_result, read) = file.read_bytes(&mut bytes);
-        result = read_result;
-        if result == status::OK {
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            out.extend_from_slice(&bytes[..end]);
-            if read != size {
-                result = status::FAILED;
-            }
-        }
-    }
-    if result != status::OK {
-        out.clear();
-    }
-    result
+/// `UWideString::Load`: a size, then that many bytes, kept up to the first NUL.
+fn read_tag<F: FsFile + ?Sized>(file: &mut F) -> Result<Vec<u8>> {
+    let size = file.read_u32()?;
+    let mut bytes = Vec::new();
+    read_claimed(&mut bytes, size as usize, Error::Failed, |out| file.read_bytes(out))?;
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    bytes.truncate(end);
+    Ok(bytes)
 }
 
-/// `UString::Load`: a length (0 reads nothing and gives an empty string), then that many bytes up to the first NUL.
-fn read_ustring<F: FsFile + ?Sized>(file: &mut F, out: &mut Vec<u8>) -> i32 {
-    out.clear();
-    let mut length = 0u32;
-    let mut result = file.read_u32(&mut length);
-    if result == status::OK && length != 0 {
-        let mut bytes = vec![0u8; length as usize];
-        let (read_result, read) = file.read_bytes(&mut bytes);
-        result = read_result;
-        if result == status::OK && read == length {
-            let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
-            out.extend_from_slice(&bytes[..end]);
-        } else if result == status::OK {
-            result = status::FAILED;
-        }
+/// A narrow text as [`crate::ustring::load_text`] reads one, unconverted: a length (0 reads nothing and gives an empty string), then that many bytes up to the first NUL.
+fn read_name<F: FsFile + ?Sized>(file: &mut F) -> Result<Vec<u8>> {
+    let length = file.read_u32()?;
+    if length == 0 {
+        return Ok(Vec::new());
     }
-    result
+    let mut bytes = Vec::new();
+    read_claimed(&mut bytes, length as usize, Error::Failed, |out| file.read_bytes(out))?;
+    let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
+    bytes.truncate(end);
+    Ok(bytes)
 }
 
-/// `UString::Tokenize("*")` on bytes: splits at `*`, skipping empty tokens.
+/// Splits at `*`, skipping empty tokens.
 pub fn tokenize_star(pattern: &[u8]) -> Vec<Vec<u8>> {
     let mut tokens = Vec::new();
     let mut start = None;
@@ -154,7 +130,7 @@ pub fn tokenize_star(pattern: &[u8]) -> Vec<Vec<u8>> {
     tokens
 }
 
-/// `UString::Find`: the first position at or after `start` where `needle` occurs, `haystack.len()` when not found.
+/// The first position at or after `start` where `needle` occurs, `haystack.len()` when not found.
 fn find_from(haystack: &[u8], needle: &[u8], start: usize) -> usize {
     if needle.len() <= haystack.len().wrapping_sub(start) {
         for i in start..=haystack.len() - needle.len() {
@@ -223,7 +199,7 @@ impl Archive {
         }
     }
 
-    /// `ComputeFATSize`: a dword plus, per file, the `UString` save size and three dwords.
+    /// `ComputeFATSize`: a dword plus, per file, the name's saved size and three dwords.
     pub fn fat_size(&self) -> u32 {
         let mut size: u32 = 4;
         for name in self.fat.keys() {
@@ -246,156 +222,89 @@ impl Archive {
         let mut offset = offset;
         for entry in self.fat.values_mut() {
             entry.start = offset as i32;
-            entry.end = if entry.length > 0 { offset as i32 + entry.length - 1 } else { offset as i32 };
-            offset = offset.wrapping_add(entry.length as u32);
+            // unsigned words in the file: a member may lie past 2 GiB
+            let next = offset.wrapping_add(entry.length as u32);
+            entry.end = if entry.length > 0 { next.wrapping_sub(1) } else { offset } as i32;
+            offset = next;
         }
     }
 
     /// `WriteHeader`.
-    pub fn write_header<F: FsWrite + ?Sized>(&self, file: &mut F) -> i32 {
-        let mut result = file.write_u32(ARCHIVE_IDENTIFIER);
-        if result != status::OK {
-            return result;
-        }
-        result = file.write_u32(ARCHIVE_VERSION);
-        if result == status::OK {
-            result = file.write_u32(ARCHIVE_RESERVED);
-        }
-        result
+    pub fn write_header<F: FsWrite + ?Sized>(&self, file: &mut F) -> Result<()> {
+        file.write_u32(ARCHIVE_IDENTIFIER)?;
+        file.write_u32(ARCHIVE_VERSION)?;
+        file.write_u32(ARCHIVE_RESERVED)
     }
 
     /// `ReadHeader`.
-    pub fn read_header<F: FsFile + ?Sized>(&self, file: &mut F) -> i32 {
-        let mut value = 0u32;
-        let mut result = file.read_u32(&mut value);
-        if result != status::OK {
-            return result;
+    pub fn read_header<F: FsFile + ?Sized>(&self, file: &mut F) -> Result<()> {
+        if file.read_u32()? != ARCHIVE_IDENTIFIER {
+            return Err(Error::Failed);
         }
-        if value != ARCHIVE_IDENTIFIER {
-            return status::FAILED;
+        if file.read_u32()? != ARCHIVE_VERSION {
+            return Err(Error::Failed);
         }
-        result = file.read_u32(&mut value);
-        if result != status::OK {
-            return result;
+        if file.read_u32()? != ARCHIVE_RESERVED {
+            return Err(Error::Failed);
         }
-        if value != ARCHIVE_VERSION {
-            return status::FAILED;
-        }
-        result = file.read_u32(&mut value);
-        if result == status::OK && value != ARCHIVE_RESERVED {
-            result = status::FAILED;
-        }
-        result
+        Ok(())
     }
 
-    /// `WriteFAT`: returns the first write error.
-    pub fn write_fat<F: FsWrite + ?Sized>(&self, file: &mut F) -> i32 {
-        let mut result = file.write_u32(self.fat_size() - 4);
+    /// `WriteFAT`: stops at the first write error.
+    pub fn write_fat<F: FsWrite + ?Sized>(&self, file: &mut F) -> Result<()> {
+        file.write_u32(self.fat_size() - 4)?;
         for (name, entry) in &self.fat {
-            if result != status::OK {
-                break;
-            }
-            // `UString::Save`: length with the terminator, then the bytes and the terminator
+            // the name: length with the terminator, then the bytes and the terminator
             let mut bytes = name.clone();
             bytes.push(0);
-            result = file.write_u32(bytes.len() as u32);
-            if result == status::OK {
-                let (r, written) = file.write_bytes(&bytes);
-                result = r;
-                if result == status::OK && (written as usize) < bytes.len() {
-                    result = status::FAILED;
-                }
+            file.write_u32(bytes.len() as u32)?;
+            if file.write_bytes(&bytes)? < bytes.len() {
+                return Err(Error::Failed);
             }
-            if result == status::OK {
-                result = file.write_u32(entry.start as u32);
-            }
-            if result == status::OK {
-                result = file.write_u32(entry.end as u32);
-            }
-            if result == status::OK {
-                result = file.write_u32(entry.length as u32);
-            }
+            file.write_u32(entry.start as u32)?;
+            file.write_u32(entry.end as u32)?;
+            file.write_u32(entry.length as u32)?;
         }
-        result
+        Ok(())
     }
 
-    /// `ReadFAT`.
-    pub fn read_fat<F: FsFile + ?Sized>(&mut self, file: &mut F) -> i32 {
-        let mut fat_size = 0u32;
-        let mut result = file.read_u32(&mut fat_size);
-        if result != status::OK {
-            return result;
-        }
+    /// `ReadFAT`: stops at the first read error (the entry being read is dropped).
+    pub fn read_fat<F: FsFile + ?Sized>(&mut self, file: &mut F) -> Result<()> {
+        let fat_size = file.read_u32()?;
         let mut position = 0u32;
-        let mut name = Vec::new();
-        while position < fat_size && result == status::OK {
-            result = read_ustring(file, &mut name);
-            if result != status::OK {
-                continue;
-            }
-            // the original's count: the name's strlen + 5 (not the stored length)
-            let mut next = position.wrapping_add(name.len() as u32).wrapping_add(5);
-            let mut entry = FatEntry { start: 0, end: 0, length: 0 };
-            let mut value = 0u32;
-            result = file.read_u32(&mut value);
-            entry.start = value as i32;
-            if result == status::OK {
-                next = next.wrapping_add(4);
-                result = file.read_u32(&mut value);
-                entry.end = value as i32;
-                if result == status::OK {
-                    next = next.wrapping_add(4);
-                    result = file.read_u32(&mut value);
-                    entry.length = value as i32;
-                    if result == status::OK {
-                        next = next.wrapping_add(4);
-                        self.fat.entry(name.clone()).or_insert(entry);
-                    }
-                }
-            }
-            position = next;
+        while position < fat_size {
+            let name = read_name(file)?;
+            // the original's count: the name's strlen + 5 (not the stored length), then the three dwords
+            position = position.wrapping_add(name.len() as u32).wrapping_add(5);
+            let start = file.read_u32()? as i32;
+            let end = file.read_u32()? as i32;
+            let length = file.read_u32()? as i32;
+            position = position.wrapping_add(12);
+            self.fat.entry(name).or_insert(FatEntry { start, end, length });
         }
-        result
+        Ok(())
     }
 
-    /// `WriteTags`: the last tag's write status.
-    pub fn write_tags<F: FsWrite + ?Sized>(&self, file: &mut F) -> i32 {
-        let mut result = file.write_u32(self.tags.len() as u32);
-        if result != status::OK {
-            return result;
-        }
+    /// `WriteTags`: every tag written; the last tag's write error (the count's stops at once).
+    pub fn write_tags<F: FsWrite + ?Sized>(&self, file: &mut F) -> Result<()> {
+        file.write_u32(self.tags.len() as u32)?;
+        let mut result = Ok(());
         for (key, value) in &self.tags {
-            result = write_tag(file, key);
-            if result == status::OK {
-                result = write_tag(file, &TagKey::new(value));
-            }
+            result = write_tag(file, key).and_then(|()| write_tag(file, &TagKey::new(value)));
         }
         result
     }
 
-    /// `ReadTags`.
-    pub fn read_tags<F: FsFile + ?Sized>(&mut self, file: &mut F) -> i32 {
+    /// `ReadTags`: stops at the first read error.
+    pub fn read_tags<F: FsFile + ?Sized>(&mut self, file: &mut F) -> Result<()> {
         self.tags.clear();
-        let mut count = 0u32;
-        let mut result = file.read_u32(&mut count);
-        if result != status::OK {
-            return result;
+        let count = file.read_u32()?;
+        for _ in 0..count {
+            let name = read_tag(file)?;
+            let value = read_tag(file)?;
+            self.set_tag(&name, &value);
         }
-        let mut name = Vec::new();
-        let mut value = Vec::new();
-        let mut i = 0;
-        while i < count && result == status::OK {
-            i += 1;
-            result = read_tag(file, &mut name);
-            if result != status::OK {
-                continue;
-            }
-            result = read_tag(file, &mut value);
-            if result == status::OK {
-                self.set_tag(&name, &value);
-            }
-        }
-        result
+        Ok(())
     }
 
     /// `GetTag`: the value, `None` when absent.
@@ -413,23 +322,26 @@ impl Archive {
     }
 
     /// `ReadFATFile`: a memory file for one archive member, decompressed when compressed. An entry outside the view
-    /// fails with an empty file (C++ read past the mapping); the status of a failed decompression is returned with
+    /// fails with an empty file (C++ read past the mapping); the error of a failed decompression is returned with
     /// the (partial) file, as C++ did.
-    pub fn read_member(view: &[u8], entry: FatEntry) -> (i32, EeFsMemFile) {
+    pub fn read_member(view: &[u8], entry: FatEntry) -> (MemoryBuffer, Result<()>) {
         let start = entry.start as u32 as usize;
         let length = entry.length as u32 as usize;
         let Some(data) = start.checked_add(length).and_then(|end| view.get(start..end)) else {
-            return (status::FAILED, EeFsMemFile::over(Vec::new().into_boxed_slice(), 1000, true));
+            return (MemoryBuffer::over(Vec::new().into_boxed_slice(), 1000, true), Err(Error::Failed));
         };
         let (result, buffer) = if compression::is_compressed(data) {
-            let (_, size) = compression::decompressed_size(data);
-            let mut buffer = vec![0u8; size as usize].into_boxed_slice();
-            let (code, _) = compression::decompress(data, &mut buffer);
-            (code, buffer)
+            match compression::output_buffer(data) {
+                Ok(mut buffer) => {
+                    let result = compression::decompress(data, &mut buffer);
+                    (result.map(drop).map_err(Error::from), buffer.into_boxed_slice())
+                }
+                Err(error) => (Err(error.into()), Box::default()),
+            }
         } else {
-            (status::OK, data.to_vec().into_boxed_slice())
+            (Ok(()), data.to_vec().into_boxed_slice())
         };
-        (result, EeFsMemFile::over(buffer, 1000, true))
+        (MemoryBuffer::over(buffer, 1000, true), result)
     }
 
     /// `ListFiles`' selection: the names matching a `*` pattern, in order.
@@ -442,6 +354,7 @@ impl Archive {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fs::error::status_code;
     use crate::fs::file::tests::ScriptFile;
 
     fn hex(s: &str) -> Vec<u8> {
@@ -472,24 +385,22 @@ mod tests {
         archive.set_tag(b"Empty", b"");
         archive.set_tag(b"Zeta", b"9");
         for (name, data) in files {
-            let mut f = EeFsMemFile::new(1000, true, 1);
-            f.write(data);
-            let (r, length) = f.compress(level);
-            assert_eq!(r, 0);
+            let mut f = MemoryBuffer::new(1000, true, 1);
+            f.write(data).unwrap();
+            let length = f.compress(level).unwrap();
             archive.fat_insert(name.as_bytes(), FatEntry { start: 0, end: 0, length: length as i32 });
         }
         archive.set_file_offsets(archive.tags_size() + archive.fat_size() + 12);
-        let mut out = EeFsMemFile::new(1000, true, 1);
-        assert_eq!(archive.write_header(&mut out), 0);
-        assert_eq!(archive.write_fat(&mut out), 0);
-        assert_eq!(archive.write_tags(&mut out), 0);
+        let mut out = MemoryBuffer::new(1000, true, 1);
+        assert_eq!(archive.write_header(&mut out), Ok(()));
+        assert_eq!(archive.write_fat(&mut out), Ok(()));
+        assert_eq!(archive.write_tags(&mut out), Ok(()));
         for (name, data) in files {
-            let mut f = EeFsMemFile::new(1000, true, 1);
-            f.write(data);
-            let (r, length) = f.compress(level);
-            assert_eq!(r, 0);
+            let mut f = MemoryBuffer::new(1000, true, 1);
+            f.write(data).unwrap();
+            let length = f.compress(level).unwrap();
             assert_eq!(length as i32, archive.fat_find(name.as_bytes()).unwrap().length);
-            out.write(f.contents());
+            out.write(f.contents()).unwrap();
         }
         (archive, out.contents().to_vec())
     }
@@ -521,10 +432,10 @@ mod tests {
         for (name, g) in [("rec4k", 3usize), ("flat1k", 2), ("txt2k", 2)] {
             let bytes = hex(&golden("arch-file", name)[0][2]);
             let mut archive = Archive::new();
-            let mut f = EeFsMemFile::over(bytes.clone().into_boxed_slice(), 1000, true);
-            assert_eq!(archive.read_header(&mut f), 0);
-            assert_eq!(archive.read_fat(&mut f), 0);
-            assert_eq!(archive.read_tags(&mut f), 0);
+            let mut f = MemoryBuffer::over(bytes.clone().into_boxed_slice(), 1000, true);
+            assert_eq!(archive.read_header(&mut f), Ok(()));
+            assert_eq!(archive.read_fat(&mut f), Ok(()));
+            assert_eq!(archive.read_tags(&mut f), Ok(()));
             assert_eq!(archive.get_tag(b"Name"), Some(&b"Foo Bar"[..]));
             assert_eq!(golden("arch-tag", name)[0][3], "Foo Bar");
             assert_eq!(archive.get_tag(b"Empty"), None);
@@ -541,12 +452,12 @@ mod tests {
                 let name = line[2].to_lowercase();
                 match archive.fat_find(name.as_bytes()) {
                     Some(entry) => {
-                        let (code, file) = Archive::read_member(&bytes, entry);
-                        assert_eq!(code.to_string(), line[3]);
+                        let (file, result) = Archive::read_member(&bytes, entry);
+                        assert_eq!(status_code(&result).to_string(), line[3]);
                         assert_eq!(file.length().to_string(), line[4]);
                         assert_eq!(hex(&line[5]), file.contents());
                     }
-                    None => assert_eq!(line[3], status::NOT_FOUND.to_string()),
+                    None => assert_eq!(line[3], Error::NotFound.code().to_string()),
                 }
             }
         }
@@ -558,10 +469,16 @@ mod tests {
         let mut wrong = bytes.clone();
         wrong[0] = b'X';
         let archive = Archive::new();
-        assert_eq!(archive.read_header(&mut ScriptFile::with(wrong)).to_string(), golden("arch-badmagic", "")[0][1]);
+        assert_eq!(
+            status_code(&archive.read_header(&mut ScriptFile::with(wrong))).to_string(),
+            golden("arch-badmagic", "")[0][1]
+        );
         let mut wrong = bytes;
         wrong[4] = 2;
-        assert_eq!(archive.read_header(&mut ScriptFile::with(wrong)).to_string(), golden("arch-badversion", "")[0][1]);
+        assert_eq!(
+            status_code(&archive.read_header(&mut ScriptFile::with(wrong))).to_string(),
+            golden("arch-badversion", "")[0][1]
+        );
     }
 
     #[test]
@@ -590,12 +507,20 @@ mod tests {
         a.set_file_offsets(100);
         assert_eq!(a.fat_find(b"a").unwrap(), FatEntry { start: 100, end: 100, length: 0 });
         assert_eq!(a.fat_find(b"b").unwrap(), FatEntry { start: 100, end: 102, length: 3 });
+        // the words past 2 GiB
+        let mut a = Archive::new();
+        a.fat_insert(b"a", FatEntry { start: 0, end: 0, length: i32::MAX });
+        a.fat_insert(b"b", FatEntry { start: 0, end: 0, length: 3 });
+        a.set_file_offsets(100);
+        assert_eq!(a.fat_find(b"a").unwrap().end as u32, 0x7fff_ffff + 99);
+        let b = a.fat_find(b"b").unwrap();
+        assert_eq!((b.start as u32, b.end as u32), (0x7fff_ffff + 100, 0x7fff_ffff + 102));
     }
 
     #[test]
     fn read_member_rejects_entries_outside_the_view() {
-        let (code, file) = Archive::read_member(&[0, 1, 2], FatEntry { start: 10, end: 11, length: 2 });
-        assert_eq!(code, status::FAILED);
+        let (file, result) = Archive::read_member(&[0, 1, 2], FatEntry { start: 10, end: 11, length: 2 });
+        assert_eq!(result, Err(Error::Failed));
         assert_eq!(file.length(), 0);
     }
 
@@ -632,13 +557,13 @@ mod tests {
         // garbage that would be read if the size bound failed
         bytes.extend_from_slice(&999u32.to_le_bytes());
         let mut f = ScriptFile::with(bytes);
-        assert_eq!(archive.read_fat(&mut f), 0);
+        assert_eq!(archive.read_fat(&mut f), Ok(()));
         assert_eq!(archive.fat_len(), 1);
         assert_eq!(archive.fat_find(b"a").unwrap(), FatEntry { start: 1, end: 2, length: 3 });
         // a failing name read ends the loop with its error
         let mut archive = Archive::new();
         let mut f = ScriptFile::with(vec![100, 0, 0, 0]);
-        assert_eq!(archive.read_fat(&mut f), status::END_OF_FILE);
+        assert_eq!(archive.read_fat(&mut f), Err(Error::EndOfFile));
         assert_eq!(archive.fat_len(), 0);
     }
 
@@ -648,12 +573,12 @@ mod tests {
         a.fat_insert(b"a", FatEntry { start: 1, end: 2, length: 3 });
         for failing in 0..5 {
             let mut f = ScriptFile::failing_at(failing);
-            assert_eq!(a.write_fat(&mut f), status::FAILED, "op {failing}");
+            assert_eq!(a.write_fat(&mut f), Err(Error::Failed), "op {failing}");
         }
         let mut a = Archive::new();
         a.set_tag(b"a", b"b");
         let mut f = ScriptFile::failing_at(0);
-        assert_eq!(a.write_tags(&mut f), status::FAILED);
+        assert_eq!(a.write_tags(&mut f), Err(Error::Failed));
     }
 
     #[test]
@@ -663,5 +588,36 @@ mod tests {
         let b = a.clone();
         a.clear_fat();
         assert_eq!(b.fat_len(), 1);
+    }
+
+    /// A name or tag length of 4 GB in a file of a few bytes: refused at the first missing byte, no more allocated
+    /// than one step.
+    #[test]
+    fn a_claimed_length_past_the_end_is_refused() {
+        for read in [read_name::<MemoryBuffer>, read_tag::<MemoryBuffer>] {
+            for length in [9u32, 0x7fff_ffff, u32::MAX] {
+                let mut data = length.to_le_bytes().to_vec();
+                data.extend(b"abc");
+                let mut file = MemoryBuffer::over(data.into_boxed_slice(), 16, false);
+                assert_eq!(read(&mut file), Err(Error::EndOfFile), "{length:#x}");
+            }
+        }
+        // the table and the tags stop there
+        let mut file = MemoryBuffer::over(Box::new([0xff; 12]), 16, false);
+        assert_eq!(Archive::new().read_fat(&mut file), Err(Error::EndOfFile));
+        let mut file = MemoryBuffer::over(Box::new([0xff; 12]), 16, false);
+        assert_eq!(Archive::new().read_tags(&mut file), Err(Error::EndOfFile));
+    }
+
+    /// A member whose header claims more than its bytes can expand to is an empty file and an error.
+    #[test]
+    fn a_member_with_an_impossible_size_is_refused() {
+        let mut view = b"PK01\xff\xff\xff\xff\0\0\0\0".to_vec();
+        view.extend([0, 6, 0, 0, 0]);
+        let entry = FatEntry { start: 0, end: 0, length: view.len() as i32 };
+        let (file, result) = Archive::read_member(&view, entry);
+        assert_eq!((file.length(), result), (0, Err(Error::Compression)));
+        let mut block = MemoryBuffer::over(view.into_boxed_slice(), 16, false);
+        assert_eq!(block.decompress(), Err(Error::Compression));
     }
 }

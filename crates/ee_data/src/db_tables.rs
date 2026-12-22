@@ -1,99 +1,47 @@
-//! The database's tables of game objects (were the `static std::vector<T*>` members of EETerrainTable.cpp's classes:
-//! `EETerrainTable::sTable`, `sCliffTable`, `EEAnimal::sTable`, `EETerrainColorTable::sTable`, and
-//! `EEButtonObject::sTable`; and EEDataPreLoading.cpp's `gMediaTable`).
+//! The database's tables of game objects (`EEAnimal::sTable`, `EEButtonObject::sTable`) and the index of the loaded
+//! graphics (EEDataPreLoading.cpp's `gMediaTable`). The game owns its terrain tables (`gamecpp/db_media.rs`).
 
+use crate::keys::KeyIssuer;
 use crate::tables::EeDataAnimalFields;
-use std::collections::BTreeMap;
-use std::ffi::c_void;
 use std::sync::{Arc, RwLock};
 
-/// A table of object pointers owned by Rust (stored as opaque addresses so `ee_data` stays 100% safe), with an index
-/// of the addresses it holds ([`EeDbPtrTable::contains`] without a scan).
-pub struct EeDbPtrTable(RwLock<PtrTable>);
+/// The loaded graphic rows' keys by media index. The rows belong to the session's graphic library, which issues the
+/// keys. An empty row has key 0.
+#[derive(Default)]
+pub struct MediaTable(RwLock<Vec<usize>>);
 
-struct PtrTable {
-    items: Vec<usize>,
-    /// each non-null address in `items` and how many slots hold it
-    held: BTreeMap<usize, u32>,
-}
-
-impl PtrTable {
-    fn hold(&mut self, p: usize) {
-        if p != 0 {
-            *self.held.entry(p).or_insert(0) += 1;
-        }
-    }
-    fn release(&mut self, p: usize) {
-        if let Some(n) = self.held.get_mut(&p) {
-            *n -= 1;
-            if *n == 0 {
-                self.held.remove(&p);
-            }
-        }
-    }
-}
-
-impl EeDbPtrTable {
-    pub const fn new() -> EeDbPtrTable {
-        EeDbPtrTable(RwLock::new(PtrTable { items: Vec::new(), held: BTreeMap::new() }))
-    }
-
-    /// `resize(n, NULL)`: new elements null, the storage kept when it shrinks.
-    pub fn resize(&self, n: usize) {
-        let mut t = self.0.write().unwrap();
-        while t.items.len() > n {
-            let p = t.items.pop().unwrap_or(0);
-            t.release(p);
-        }
-        t.items.resize(n, 0);
+impl MediaTable {
+    /// Replace the whole table.
+    pub fn replace(&self, keys: Vec<usize>) {
+        *self.0.write().unwrap() = keys;
     }
 
     pub fn len(&self) -> usize {
-        self.0.read().unwrap().items.len()
+        self.0.read().unwrap().len()
     }
 
     pub fn is_empty(&self) -> bool {
-        self.0.read().unwrap().items.is_empty()
+        self.0.read().unwrap().is_empty()
     }
 
-    /// The element `i` (null past the table).
-    pub fn at(&self, i: usize) -> *mut c_void {
-        self.0.read().unwrap().items.get(i).copied().unwrap_or(0) as *mut c_void
+    /// The row at `index` (0: empty or past the table).
+    pub fn at(&self, index: usize) -> usize {
+        self.0.read().unwrap().get(index).copied().unwrap_or(0)
     }
 
-    /// Whether some element is the object whose handle (address) is `handle` (never for 0).
-    pub fn contains(&self, handle: u64) -> bool {
-        handle != 0 && self.0.read().unwrap().held.contains_key(&(handle as usize))
+    /// Whether `key` is in the table now.
+    pub fn contains(&self, key: usize) -> bool {
+        key != 0 && self.0.read().unwrap().contains(&key)
     }
 
-    /// Sets the element `i` (a no-op past the table).
-    pub fn set(&self, i: usize, p: *mut c_void) {
-        let mut t = self.0.write().unwrap();
-        if let Some(&old) = t.items.get(i) {
-            t.release(old);
-            t.items[i] = p as usize;
-            t.hold(p as usize);
-        }
-    }
-
-    /// Snapshot of all pointers in the table.
-    pub fn snapshot(&self) -> Vec<*mut c_void> {
-        self.0.read().unwrap().items.iter().map(|&p| p as *mut c_void).collect()
+    pub fn snapshot(&self) -> Vec<usize> {
+        self.0.read().unwrap().clone()
     }
 }
 
-impl Default for EeDbPtrTable {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-static TERRAINS: EeDbPtrTable = EeDbPtrTable::new();
-static CLIFF_TERRAINS: EeDbPtrTable = EeDbPtrTable::new();
 static ANIMALS: AnimalTable = AnimalTable(RwLock::new(Vec::new()));
-static TERRAIN_COLORS: EeDbPtrTable = EeDbPtrTable::new();
-static BUTTONS: ButtonTable = ButtonTable(RwLock::new(ButtonRows { rows: Vec::new(), indices: BTreeMap::new() }));
-static MEDIA: EeDbPtrTable = EeDbPtrTable::new();
+static BUTTONS: ButtonTable = ButtonTable(RwLock::new(ButtonRows { rows: Vec::new(), keys: KeyIssuer::new() }));
+static MEDIA: MediaTable = MediaTable(RwLock::new(Vec::new()));
 
 /// Each command image owns its renderer reference and immutable database metadata.
 pub trait Button: Send + Sync {
@@ -105,8 +53,19 @@ pub trait Button: Send + Sync {
 
 #[derive(Default)]
 struct ButtonRows {
-    rows: Vec<Option<Arc<dyn Button>>>,
-    indices: BTreeMap<usize, usize>,
+    rows: Vec<Option<ButtonRow>>,
+    keys: KeyIssuer<ButtonKey>,
+}
+
+/// A loaded button and the key its slot got for it.
+#[derive(Clone)]
+struct ButtonRow {
+    key: ButtonKey,
+    button: Arc<dyn Button>,
+}
+
+crate::issued_keys! {
+    ButtonKey = Button;
 }
 
 /// Resolve identities to shared owners before calling any media services.
@@ -114,44 +73,46 @@ struct ButtonRows {
 pub struct ButtonTable(RwLock<ButtonRows>);
 
 impl ButtonTable {
-    fn handle(row: &Arc<dyn Button>) -> usize {
-        Arc::as_ptr(row).cast::<()>() as usize
+    /// Keep the game in control of media teardown, including texture release.
+    pub(crate) fn simulation_rows(&self) -> Vec<Option<crate::tables::ButtonRef>> {
+        self.0
+            .read()
+            .unwrap()
+            .rows
+            .iter()
+            .map(|slot| slot.as_ref().map(|r| (r.key.raw(), Arc::downgrade(&r.button))))
+            .collect()
     }
 
     pub fn reset(&self, count: usize) {
-        let next = ButtonRows { rows: vec![None; count], indices: BTreeMap::new() };
-        let old = std::mem::replace(&mut *self.0.write().unwrap(), next);
+        let old = std::mem::replace(&mut self.0.write().unwrap().rows, vec![None; count]);
         // Texture destruction may itself look up another database object.
-        for row in old.rows {
+        for row in old {
             drop(row);
         }
     }
 
     pub fn set(&self, index: usize, row: impl Button + 'static) {
-        let row: Arc<dyn Button> = Arc::new(row);
+        let button: Arc<dyn Button> = Arc::new(row);
         let mut table = self.0.write().unwrap();
-        let Some(slot) = table.rows.get_mut(index) else { return };
-        let handle = Self::handle(&row);
-        let old = slot.replace(row);
-        if let Some(previous) = &old {
-            table.indices.remove(&Self::handle(previous));
-        }
-        table.indices.insert(handle, index);
+        let ButtonRows { rows, keys } = &mut *table;
+        let Some(slot) = rows.get_mut(index) else { return };
+        let old = slot.replace(ButtonRow { key: keys.issue(), button });
+        // The old row's destructor may look at this table.
         drop(table);
         drop(old);
     }
 
     pub fn at(&self, index: usize) -> usize {
-        self.0.read().unwrap().rows.get(index).and_then(Option::as_ref).map_or(0, Self::handle)
+        self.0.read().unwrap().rows.get(index).and_then(Option::as_ref).map_or(0, |row| row.key.raw())
     }
 
     pub fn lookup(&self, handle: usize) -> Option<Arc<dyn Button>> {
-        let table = self.0.read().unwrap();
-        table.rows[*table.indices.get(&handle)?].clone()
+        self.0.read().unwrap().rows.iter().flatten().find(|row| row.key.raw() == handle).map(|row| row.button.clone())
     }
 
     pub fn snapshot(&self) -> Vec<Arc<dyn Button>> {
-        self.0.read().unwrap().rows.iter().flatten().cloned().collect()
+        self.0.read().unwrap().rows.iter().flatten().map(|row| row.button.clone()).collect()
     }
 }
 
@@ -170,6 +131,10 @@ pub struct Animal {
 pub struct AnimalTable(RwLock<Vec<Animal>>);
 
 impl AnimalTable {
+    pub(crate) fn simulation_rows(&self) -> Vec<(EeDataAnimalFields, usize)> {
+        self.0.read().unwrap().iter().map(|row| (row.fields, row.media)).collect()
+    }
+
     pub fn push(&self, row: Animal) {
         self.0.write().unwrap().push(row);
     }
@@ -213,24 +178,9 @@ pub fn find_animal_id(unit_type: i32) -> Option<i32> {
     ANIMALS.find_id(unit_type)
 }
 
-/// `EETerrainTable::sTable` (db\dbterrain.dat's terrains by index).
-pub fn terrains() -> &'static EeDbPtrTable {
-    &TERRAINS
-}
-
-/// `EETerrainTable::sCliffTable` (db\dbcliffterrain.dat's cliff terrains).
-pub fn cliff_terrains() -> &'static EeDbPtrTable {
-    &CLIFF_TERRAINS
-}
-
 /// `EEAnimal::sTable` (db\dbanimals.dat's animal types).
 pub fn animals() -> &'static AnimalTable {
     &ANIMALS
-}
-
-/// `EETerrainColorTable::sTable` (the colour palette's entries).
-pub fn terrain_colors() -> &'static EeDbPtrTable {
-    &TERRAIN_COLORS
 }
 
 /// `EEButtonObject::sTable` (db\dbbuttons.dat's button images by index).
@@ -238,8 +188,8 @@ pub fn buttons() -> &'static ButtonTable {
     &BUTTONS
 }
 
-/// `gMediaTable` (db\dbgraphics.dat's graphic objects by media index, `EEMedia*`s: `EEMedia::Get`).
-pub fn media() -> &'static EeDbPtrTable {
+/// `gMediaTable` (dbgraphics' graphic rows by media index: `EEMedia::Get`).
+pub fn media() -> &'static MediaTable {
     &MEDIA
 }
 
@@ -314,30 +264,14 @@ mod tests {
     }
 
     #[test]
-    fn a_table_grows_sets_and_shrinks() {
-        let t = EeDbPtrTable::new();
-        assert!(t.at(0).is_null());
-        t.resize(3);
-        let mut x = 5u8;
-        t.set(1, &mut x as *mut u8 as *mut c_void);
-        assert_eq!(t.len(), 3);
-        assert!(t.at(0).is_null() && !t.at(1).is_null() && t.at(3).is_null());
-        t.resize(0);
-        assert!(t.is_empty());
-    }
-
-    #[test]
-    fn the_index_follows_sets_and_shrinks() {
-        let t = EeDbPtrTable::new();
-        let (x, y) = (0x10u64, 0x20u64);
-        let at = |h: u64| std::ptr::without_provenance_mut::<u8>(h as usize).cast();
-        t.resize(3);
-        t.set(0, at(x));
-        t.set(2, at(x));
-        assert!(t.contains(x) && !t.contains(y) && !t.contains(0));
-        t.set(0, at(y));
-        assert!(t.contains(x) && t.contains(y), "slot 2 still holds x");
-        t.resize(1);
-        assert!(!t.contains(x) && t.contains(y));
+    fn the_media_table_holds_only_the_last_catalog() {
+        let t = MediaTable::default();
+        assert_eq!((t.at(0), t.is_empty()), (0, true));
+        t.replace(vec![0, 7, 7]);
+        assert_eq!((t.len(), t.at(0), t.at(2), t.at(3)), (3, 0, 7, 0));
+        assert!(t.contains(7) && !t.contains(8) && !t.contains(0));
+        t.replace(vec![8]);
+        assert!(!t.contains(7) && t.contains(8));
+        assert_eq!(t.snapshot(), [8]);
     }
 }

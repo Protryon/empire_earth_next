@@ -1,0 +1,62 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -117,6 +117,36 @@
+
+ local function targeted_retreat(memory)
+     return memory.cp and memory.cp.epoch >= 2 and not memory.t.deathmatch
++end
++
++-- Compare the average positions of the workers actually going and the
++-- attackers. Only change a fallback pointing back into the raid or across
++-- water, and only when a clear drop on the workers' side is available.
++local function away(workers, raiders, x, y, hx, hy, memory)
++    local cx, cy, rx, ry = 0, 0, 0, 0
++    for _, c in ipairs(workers) do cx, cy = cx + c.x, cy + c.y end
++    for _, r in ipairs(raiders) do rx, ry = rx + r.x, ry + r.y end
++    local n = #workers
++    local dx, dy = cx * #raiders - rx * n, cy * #raiders - ry * n
++    local function ahead(a, b)
++        return (a * n - cx) * dx + (b * n - cy) * dy > 0
++    end
++    if ahead(hx, hy) and ai.reach(x, y, hx, hy) then return hx, hy end
++    local best, ax, ay
++    for _, d in ipairs(R.drops(false)) do
++        local dd = R.d2(x, y, d.x, d.y)
++        if d.built and dd > MILITIA_RANGE * MILITIA_RANGE and (best == nil or dd < best)
++            and ahead(d.x, d.y) and ai.reach(x, y, d.x, d.y)
++            and not R.danger_at(memory, d.x, d.y)
++            and #ai.seen{enemy=true, armed=true, near={d.x, d.y, 8}, limit=1} == 0 then
++            best, ax, ay = dd, d.x, d.y
++        end
++    end
++    if best then
++        print(string.format("classic_lua militia.away n=%d from=%d,%d to=%d,%d", n, hx, hy, ax, ay))
++        return ax, ay
++    end
++    return hx, hy
+ end
+
+ -- EECPRMMilitia: the citizens within 10 tiles and the soldiers within 30 not attacking (and the built towers within
+@@ -282,12 +312,14 @@
+         if not remote and #citizens > 0 then cover_retreat(mi, time, soldiers, raiders, x, y) end
+         local hx, hy
+         local tx, ty = memory.town_x, memory.town_y
++        local fallback = false
+         if shelter(memory, tower, victim, raiders) then
+             hx, hy = tower.x, tower.y
+         elseif tx ~= nil and tx >= 0 and not near(victim, tx, ty, HOME_RANGE) then
+             hx, hy = tx, ty
+         else
+             local far
++            fallback = true
+             for _, d in ipairs(R.drops(false)) do
+                 local dd = R.d2(d.x, d.y, x, y)
+                 if d.built and (far == nil or dd > far) then
+@@ -311,6 +343,7 @@
+                 if c.id == victim.id or exposed(c, raiders) then pull[#pull + 1] = c end
+             end
+             citizens = pull
++            if fallback and #pull > 0 then hx, hy = away(pull, raiders, x, y, hx, hy, memory) end
+             print(string.format("classic_lua militia.focus at=%d,%d nearby=%d pulled=%d", x, y, nearby, #pull))
+         end
+         print(string.format("classic_lua militia run citizens=%d soldiers=%d raiders=%d odds=%.2f tower=%d", hx ~= nil and #citizens or 0,

@@ -29,6 +29,9 @@ simulation with the reference bit for bit.
 
 ## Where it stands
 
+The C++ columns below are 0 since the cargo-only build. For the unsafe and C-style patterns left in the Rust, use
+`python -I tools/port/unsafe_census.py` ([idiomatic.md](idiomatic.md) reads its counts).
+
 Measure it with `tools/port_metrics.py`. The progress table in RUST_PLAN.md is history.
 
 ```
@@ -50,7 +53,7 @@ The current figures per area are in each lane's progress file (below).
 
 | Branch | Role |
 |---|---|
-| `rust` | Staging. Every port round merges here and is pushed as soon as it passes the staging check: both builds link `0 unresolved, 0 duplicates`, the headers are current, `resurrect_check` and rustfmt pass. |
+| `rust` | Staging. Every port round merges here and is pushed as soon as it passes the staging check: both builds link without errors, `resurrect_check` and rustfmt pass. |
 | `main` | Gated. It takes a `rust` tip only after the **full check**, gates included, passes on that tip. Then `main` is merged back into `rust`. |
 | `rust-<lane><N>` | One port round, in its own worktree: `git worktree add -b rust-units22 ../empire_earth_next-units22 origin/rust`. |
 
@@ -65,8 +68,6 @@ The current figures per area are in each lane's progress file (below).
 | File | How to resolve it |
 |---|---|
 | `PORT_LEARNINGS.md` | The union: `python -I tools/port/pl_union.py PORT_LEARNINGS.md`. |
-| `rust/cbindgen.toml` | The union of list entries: `python -I tools/port/cbindgen_union.py rust/cbindgen.toml` (it checks the file still parses). |
-| `include/rust/*` | Take either side, then regenerate: `python -I tools/rust_build.py header`. |
 | A file one side converted CRLF↔LF | It conflicts as a whole file. **Never take one side.** Do a three-way merge on normalized line endings, then check no binding or case was lost; the link catches only some losses. |
 | Code | Keep both sides' intent. A file the other side deleted stays deleted (resurrect_check). |
 
@@ -94,7 +95,7 @@ in their own worktrees, merged back with `--no-ff`.
 | Scenario/RTS | `EEMap`/`EETile`, the scenario manager and editor | [progress/scenario-rts.md](progress/scenario-rts.md) |
 | LLE/UI | the Low-Level Engine, the UI toolkit, `EEGraphics`, `EEUserInterface`, `EEScreens` | [progress/ui-cluster.md](progress/ui-cluster.md) |
 | Game core | `EEAction`, messages, `EEServer`/`EEClient`, the managers, the data loaders, physics | [progress/game-leaves.md](progress/game-leaves.md) |
-| WON | the lobby and Internet code: WONGUI, WONLobby, WONCommon, WONRouting, Communications | [progress/r6-won-internet-code.md](progress/r6-won-internet-code.md) and PORT_LEARNINGS "R6 WON" |
+| WON | the lobby and Internet code: WONGUI, WONLobby, WONCommon, WONRouting, Communications | [progress/r6-won-internet-code.md](progress/r6-won-internet-code.md) and PORT_LEARNINGS "R6 WON"; the Internet half is being removed ([progress/won-internet-removal.md](progress/won-internet-removal.md)) |
 | Dependencies | crate swaps from MODERNIZATION_PLAN | [progress/deps.md](progress/deps.md) |
 
 The other files in docs/progress are finished steps. [progress/README.md](progress/README.md) sorts them.
@@ -168,9 +169,12 @@ In the main checkout, on `rust`:
 1. Fetch, then fast-forward to `origin/rust`.
 2. `git merge --no-ff <tip>`. A conflict in `PORT_LEARNINGS.md` alone: resolve it with `tools/port/pl_union.py` and
    commit. Any other conflict: `git merge --abort`, and the conflict goes back to the lane (step 0 above).
-3. Run `resurrect_check`, the headers check and `cargo fmt --check`.
-4. Build `--sim` and the test profile. All three exes must link `0 unresolved, 0 duplicates`.
+3. Run `resurrect_check` and `cargo fmt --all --check`.
+4. Run `tools/build_game.py` and `tools/build_game.py --test-profile`. All the exes must link without errors.
 5. Fetch again and confirm `origin/rust` is still an ancestor, then push.
+
+`resurrect_check` looks only at C and C++ files, so it cannot see a Rust file that a merge brought back. Check those
+with `git diff --stat` against both parents.
 
 A docs-only change can be fast-forwarded onto `origin/rust` without the builds.
 
@@ -206,13 +210,17 @@ Every worktree's `build/` grows to 10–30 GB, and capture runs reach 18 GB. Sev
 
 ## The patterns
 
+Patterns 1 to 5 are the record of how the C++ was moved. The paths and tools in them (`include/rust/`,
+`rust/<crate>/<module>.h`, cbindgen, the `.cpp` and `.h` files) went with the C++ on 2026-12-07. The code they produced
+is in `crates/`. For the shape new code should have, see [idiomatic.md](idiomatic.md).
+
 ### 1. Data as Rust records
 
 A class's plain fields become a `#[repr(C)]` Rust record, which cbindgen emits into a records-only header
 (`include/rust/<crate>/records.h`). The C++ class inherits or embeds it.
 - C++ keeps direct field access; Rust gets typed fields. **No accessor functions.**
 - The recipe is in [progress/headers.md](progress/headers.md), "How to add a record".
-- Record offsets inside C++ classes are checked at start-up (`ee_base/record_head.rs`, `world/heads.rs`).
+- Record offsets inside a simulation object are the `offset_of!` of its `#[repr(C)]` head (`ee_sim/src/world/heads.rs`).
 - Find candidates with `python -I tools/port/records_census/census.py`. It writes `build/records_census/census.json`:
   host field cases and field-only bridges, by file, whose field already lives in a record.
 - After the fields go, the containers (vectors, deques, ULists) become Rust-owned, behind handles.
@@ -260,8 +268,8 @@ Run the Rust tests from the workspace root. The workspace gate includes the WON,
 The focused commands below help isolate failures. `tools/xbuild.py` builds and stages binaries and bundles the macOS
 app. The old C++ test drivers have been retired.
 
-Replay tests supply scripted host responses. Check live dispatch separately with `tools/won_host_coverage.py -v`
-and exercise the lobby in the two-instance LAN gate. When an operation moves to a typed interface, keep any
+Replay tests supply scripted host responses. Exercise the live lobby in the two-instance LAN gate
+(`tools/harness/lan_game.py`). When an operation moves to a typed interface, keep any
 replay-only variant under `#[cfg(test)]` and preserve the numbers of recorded operations.
 
 ## The checks
@@ -272,21 +280,38 @@ The **full check** before a `main` merge runs all of them.
 
 | Check | Command | Pass |
 |---|---|---|
-| Builds | `python -I tools/build_game.py` and `python -I tools/build_game.py --test-profile` | `build/game/{EE-AOC,EE-SIM}.exe` and `build/game-test/EE-AOC.exe` built cleanly |
-| Rust gate | `python -I tools/rust_build.py gate` (tests, clippy, rustfmt) | `rust gate: PASS` |
-| Merge check | `python -I tools/port/resurrect_check.py <merge commit>` | `resurrect check: PASS`. It fails when a merge brings back a file one side deleted. |
+| Builds | `python -I tools/build_game.py` (both programs) and `python -I tools/build_game.py --test-profile` | `build/game/{EE-AOC,EE-SIM}.exe` and `build/game-test/EE-AOC.exe` built cleanly |
+| Rust gate | `python -I tools/rust_build.py gate` (simulation dependencies, tests, clippy, rustfmt) | `rust gate: PASS` |
+| Merge check | `python -I tools/port/resurrect_check.py <merge commit>` | `resurrect check: PASS`. It fails when a merge brings back a C or C++ file one side deleted. |
 | Oracle | `python -I tools/sim_oracle.py run NAME --seeds 2-7 --jobs 2`, then `python -I tools/sim_oracle.py compare ref NAME` | all six seeds `identical`. `ref` is the shared reference in the main checkout's `build/rust_oracle`, taken on a `rust` tip: merge `origin/rust` before comparing. |
 | Captures | `python -I tools/sim_capture.py run NAME --profile P --jobs 2`, then `... check NAME --profile P` | `sim capture: PASS`. Rounds run `oracle` and `late`, plus the profiles whose tags cover the code they changed: units → `units`, `transport`; effects → `effects`, `calamity`; scenario → `scenario`; groups → `groups`. The profiles and their tags are in `tools/sim_capture.py` `PROFILES`. A capture run is large (transport about 18 GB): delete it once read. |
 | Saveload matrix | `python -I tools/sim_oracle.py saveload NAME --settings oracle,calamity,late,space,next,plains-medium-3ai --seeds 2 --at 1000,1900 --jobs 2 --clean --expect tools/saveload_expect.txt` | `saveload expect: PASS` |
 | Plain saveload (full check only) | `python -I tools/sim_oracle.py saveload NAME --seeds 2-7 --at 600,1350,2100 --jobs 2 --clean` | 17 of 18 `identical` is normal |
 | Scenarios | `python -I tools/scenario_check.py --jobs 2` | all pass (currently 28/28) |
 | Editor (when editor code changed) | `python -I tools/sim_editor.py` | PASS |
-| WON | `python -I tools/won_host_coverage.py -v` and `cargo test -p ee_won_core -p ee_won_net -p ee_won_lobby -p ee_lobby_api` | `won_host_coverage: PASS` and all tests pass |
+| Lobby | `cargo test -p ee_lobby_api -p ee_lobby_client -p ee_lobby_pocket -p ee_lobby_rooms -p ee_lobby_server -p ee_lobby_bot` (the server's, client's and bot's with `EE_LOBBY_TEST_DATABASE_URL`) | all tests pass |
 | Network | `cargo test -p ee_net -p ee_net_tcp` | All tests pass. Check `RESULT PASS lan-game` in the live gate too. |
 | Data (when tables, rules or the text compiler changed) | `python -I tools/eedata/eedata.py check` and `cppgate` | PASS |
 | Live gates | `bash tools/gates.sh` | `GATES PASS` (tour, a 2-AI game, a LAN game) |
 | UI tours (when UI input, selection, orders or the editor UI changed) | `fixture_game.py --exercise editor` and `--exercise random-game --box-select --orders --seed 7`, through `tools/harness/slot.py run` | `RESULT PASS` |
 | WON LAN pictures (WON rounds) | `python -I tools/lan_capture_compare.py A B` with the baseline and candidate `lan_game.py --out` directories | Inspect any reported lobby differences. Only the blinking caret and the slot digit in the game name should vary. |
+
+The Rust gate starts with `python -I tools/rust_build.py sim-deps`. Run it separately to check the
+[simulation boundary](progress/ee-sim-deterministic-engine.md) without compiling. Cargo resolves
+`ee_sim` with its default features for all targets, including normal and build dependencies and
+excluding dev dependencies. Only `ee_base`, `ee_data`, `ee_lua` and `ee_models` may appear as other workspace
+packages, even indirectly. Production uses the model records alone. The renderer and simulation
+tests enable the `ee_models/gltf` feature to decode assets. The guard excludes `gltf`, `serde_json`,
+`tokio` and `reqwest` from production. A failure prints a dependency path. Keep the lockfile current.
+
+The separate platform report lists known third-party windowing, desktop and network utilities
+still pulled in by `ee_base`. They remain cleanup work. A pass only verifies the Cargo package
+boundary. Run `python -I tools/sim_deps_tests.py` for the guard's offline regression tests.
+
+After workspace tests the gate runs `cargo run --locked -p ee_sim --example standalone_physics`.
+This fixture advances independent sessions for 4,096 ticks and checks three in-memory restores.
+It compares ordered events and individual state fields alongside the lockstep checksum.
+It exercises a subset of gameplay. Keep running integrated scenario, capture and save/load checks.
 
 The editor gate uses the simulation staged by `tools/build_game.py` in `build/game/`. The expected digest follows
 the current editor model. It retains the modeled controls and drops the old toolkit controls. The map list includes
@@ -297,8 +322,7 @@ and the negative NaN spelling on the hidden effect label are normalized in the c
 
 **Known flakes:** rerun alone once before calling one a failure.
 - `gates.sh`: the tour's read-back time-out or blank capture.
-- Under load, rerun the async WON replay with `cargo test -p ee_won_net --test golden_asyncop` or the Network
-  Engine socket tests with `cargo test -p ee_net -- --test-threads=1`.
+- Under load, rerun the Network Engine socket tests with `cargo test -p ee_net -- --test-threads=1`.
 - `scenario_check`'s corrupt case under load.
 - The `space` capture.
 
@@ -318,7 +342,8 @@ These are the ones that keep coming back:
   Port the compare too (units round 21, the transport capture).
 - **Line endings.** Git Bash `sed -i` turns CRLF files into LF; edit CRLF sources with Python byte replaces. A file
   converted on one side conflicts as a whole file (see "Conflicts").
-- **Build reports.** `build.py` can report `exe: ok` while a Rust crate failed. Always run the rust gate.
+- **Build reports.** The old `build.py` could report `exe: ok` while a Rust crate failed. A build proves only that the
+  programs link. Always run the rust gate.
 - **Layouts across ABIs.** The MSVC and Itanium ABIs lay out tail padding differently: clang on macOS puts a
   byte-aligned member into a base's tail padding, MSVC doesn't. Name padding that Rust uses as a field (PR #10, the
   `RefCount` kind slot). On LP64, `long` is 64 bits.
@@ -330,8 +355,8 @@ These are the ones that keep coming back:
   ties included, until a re-baseline window.
 - **Text formats.** A change such as config.yaml's `%YAML 1.2` header can change WON replay output.
   Inspect each difference and establish its cause before proposing a new reference.
-- **Reading the code.** `__FILE__` reads `C:\EEX\...` because sources are staged under `build/eex`. Don't set
-  `EE_ORIG_SRC_ROOT`, and never stage into `C:\`.
+- **Reading the notes.** `C:\EEX\...` and `build/eex` in older notes are the C++ build's staged sources. Cargo
+  compiles the sources where they are.
 
 ## Tools
 
@@ -341,10 +366,10 @@ These are the ones that keep coming back:
 | `tools/port/resurrect_check.py MERGE` | Files a merge brought back after one side deleted them. |
 | `tools/port/gemini_sweep.py handles\|hoist\|release\|ops\|tls\|all` | The bug patterns of the fast end of the port (2026-12-01..05): handle-table values dereferenced as pointers, an op's argument read before its `match`, a member released by a free fn and the type's `Drop`, op variants sent that no arm matches, object tables made `thread_local`. Candidates only: each hit needs a verdict. `hoist` and `tls` compare with d1e58522c (`--base`). |
 | `tools/port/unsafe_census.py` | The per-crate census and ratchet: unsafe forms, "crust" forms and global World access (`[world]`: `world_hook`, `world_token`, `world_wrapped`; `--world-sites [CRATE]` lists them; docs/progress/world-threading-plan.md). `--selftest` checks the tool. |
-| `tools/port/vtable_census.py OUT.json` | The polymorphic C++ classes: family, area, virtuals, overrides, Rust mentions. |
-| `tools/port/records_census/census.py` | C++ fields against Rust records: host field cases and bridges that can go. |
+| `tools/port/vtable_census.py`, `records_census/census.py`, `cbindgen_union.py`, `tools/rust_includes.py` | C++-era tools with no input left: they read C++ classes, headers and `rust/cbindgen.toml`. |
+| `tools/port/sim_globals.py --ratchet BASE` | The simulation's global state; pull requests run it (ci.yml). |
+| `tools/port/sim_locks.py` | No lock in `ee_sim` outside tests and a shrinking list of files; `--list` prints what is left ([progress/sim-no-locks.md](progress/sim-no-locks.md)). Part of the gate. |
 | `tools/port/pl_union.py FILE` | A PORT_LEARNINGS conflict, resolved by union. |
-| `tools/port/cbindgen_union.py FILE` | A `rust/cbindgen.toml` conflict, resolved by union of list entries. |
-| `tools/rust_build.py` | `gate` (workspace tests, clippy `-D warnings`, rustfmt `--check`). |
+| `tools/rust_build.py` | `gate` (language catalogs, `sim-deps`, `sim_locks.py`, workspace tests, the standalone replay, clippy `-D warnings`, rustfmt `--check`); `sim-deps` alone. |
 | `tools/build_game.py`, `tools/xbuild.py` | Cargo build wrappers (`build/game/`, `build/game-test/`, and macOS `.app` bundling). |
 | `tools/ge_census.py`, `winapi_census.py` | Censuses: the Graphics Engine, Win32 API use. |

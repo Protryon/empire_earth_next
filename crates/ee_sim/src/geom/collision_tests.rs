@@ -177,10 +177,10 @@ fn generate_into_store(
         has_parent,
         center,
         lod_count,
-        materials,
-        lod_indices,
-        vertex_arrays,
-        frames,
+        materials: materials.into(),
+        lod_indices: lod_indices.into(),
+        vertex_arrays: vertex_arrays.into(),
+        frames: frames.into(),
         sub_models,
     })
 }

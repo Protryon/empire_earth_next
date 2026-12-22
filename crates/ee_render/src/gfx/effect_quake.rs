@@ -5,9 +5,10 @@
 //! (`quake.model`, released by the C++ with the effect). The constructor's two points arrive in the record's
 //! `shot.path.start` and `shot.location` (`EEE3DRust`'s two-point constructor).
 //!
-//! Step, Load and Save are simulation-side (the growth and the timers are saved); `Queue` stops a growing crack that
-//! reached space (its hold time), as the original did. RUST_PLAN 2.1: the C++'s f32 operations in its order.
+//! Growth and timers are saved, so the effect step checks for space even when the crack is off screen.
 
+use crate::gestate::{BlendFactor, ZBufferMode};
+use crate::gfx::effect_kinds::EffectKind;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPoint, GeTransformation, GeVector};
 use ee_base::math::um;
@@ -18,12 +19,12 @@ use crate::gfx::effect_state::{EeGfxEffectRecord, EffectFile};
 use crate::gfx::effects::EeGfxTexCoord;
 use crate::gfx::lighting::EeGfxLighting;
 use crate::gfx::mesh::{EeGfxMeshTriangle, EeGfxMeshVertex, EE_GFX_MESH_COORD, EE_GFX_MESH_POINT};
-use crate::gfx::quake::{build_rows, hold_time, queue_rows, segment_polygons, EeGfxQuakeRow, EE_GFX_QUAKE_ROW_U};
-use crate::gfx::raster::{EeGfxModel, BLEND_INV_SRC_ALPHA, BLEND_SRC_ALPHA, ZBUFFER_TEST_ONLY};
+use crate::gfx::quake::{build_rows, hold_time, rows, segment_polygons, EE_GFX_QUAKE_ROW_U};
+use crate::gfx::raster::EeGfxModel;
 use crate::renderer::built_models::ModelCounts;
 
 /// `kEffect3DEarthquake`
-pub const EE_GFX_EFFECT_KIND_EARTHQUAKE: i32 = 0x1a;
+pub const EE_GFX_EFFECT_KIND_EARTHQUAKE: EffectKind = EffectKind(0x1a);
 
 const OK: i32 = 0;
 /// `kHeightEpsilon` (EECPAttackSubGroup.cpp): the reshaped rows' lift over the ground.
@@ -124,6 +125,21 @@ fn build<H: Effect3DHost>(r: &mut EeGfxEffectRecord, h: &mut H, x: &mut DrawList
     OK
 }
 
+/// Sample the middle vertex of each distinct row. Ground projection only
+/// changes z, so the transformed x/y are already the tile coordinates.
+fn reaches_space(q: &EeGfxEffectQuake, t: &GeTransformation, h: &mut impl Effect3DHost) -> bool {
+    for row in rows(q.distance, q.segment_count as usize) {
+        let point = t.apply_point(Ge3DPoint { x: 0.0, y: row.y, z: 0.0 });
+        if h.space_tile(um::floor_unsigned(point.x), um::floor_unsigned(point.y)) {
+            return true;
+        }
+        if row.y == q.distance {
+            break;
+        }
+    }
+    false
+}
+
 /// The crack's virtuals.
 ///
 /// # Safety
@@ -160,7 +176,7 @@ pub fn quake<H: Effect3DHost>(
             {
                 r.transformation = t;
             }
-            h.move_to(Ge3DPoint { x: r.transformation.x(), y: r.transformation.y(), z: r.transformation.z() });
+            h.move_to_transformation(r);
             r.bounding_radius = length;
             OK
         }
@@ -179,19 +195,16 @@ pub fn quake<H: Effect3DHost>(
             q.speed = q.length / g.duration as f32;
             build(r, h, x)
         }
-        // 0x4ecf53: the rows reshaped over the ground up to the front; a growing crack over space stops and holds
+        // 0x4ecf53: the rows reshaped over the ground up to the front
         EeGfxEffect3DOp::Queue => {
-            let result = h.base_queue();
+            let result = h.base_queue(r);
             if result != OK {
                 return result;
             }
             let (t, q) = (r.transformation, r.quake);
-            let mut rows = vec![EeGfxQuakeRow::default(); q.segment_count as usize];
-            queue_rows(q.distance, &mut rows);
             let mut coords = vec![EeGfxMeshVertex::default(); q.segment_count.wrapping_add(1).wrapping_mul(5) as usize];
-            let mut over_space = false;
             let mut point = Ge3DPoint::default();
-            for (s, row) in rows.iter().enumerate() {
+            for (s, row) in rows(q.distance, q.segment_count as usize).enumerate() {
                 let vertex = s as u32 * 5 + 5;
                 point.y = row.y;
                 for i in 0..5u32 {
@@ -200,9 +213,6 @@ pub fn quake<H: Effect3DHost>(
                     let ground = h.ground_point(&t.apply_point(point));
                     point.z = ground.z + HEIGHT_EPSILON;
                     x.set_vertex_point(q.model, vertex + i, &point);
-                    if i == 2 && h.space_tile(um::floor_unsigned(ground.x), um::floor_unsigned(ground.y)) {
-                        over_space = true;
-                    }
                 }
                 for (i, u) in EE_GFX_QUAKE_ROW_U.iter().enumerate() {
                     let c = &mut coords[vertex as usize + i];
@@ -211,11 +221,6 @@ pub fn quake<H: Effect3DHost>(
                 }
             }
             x.store_mesh(q.model, &coords, &[]);
-            if q.growing && over_space {
-                let s = &mut r.quake;
-                s.hold_time = hold_time(q.length, q.distance, q.speed);
-                s.growing = false;
-            }
             x.model_normals(q.model);
             x.model_bounds(q.model);
             h.queue(0);
@@ -224,8 +229,8 @@ pub fn quake<H: Effect3DHost>(
         // 0x4ed384: alpha blended, z tested only, under the terrain's light
         EeGfxEffect3DOp::DrawPass2 => {
             x.set_alpha_ref(if g.has_object { g.alpha_ref } else { 0.0 });
-            x.set_zbuffer(ZBUFFER_TEST_ONLY);
-            x.set_blending(BLEND_SRC_ALPHA, BLEND_INV_SRC_ALPHA);
+            x.set_zbuffer(ZBufferMode::TestOnly);
+            x.set_blending(BlendFactor::SrcAlpha, BlendFactor::InvSrcAlpha);
             x.set_shading_source(0);
             x.lighting(EeGfxLighting::Terrain);
             x.model_draw(r.quake.model, 1.0)
@@ -238,6 +243,9 @@ pub fn quake<H: Effect3DHost>(
                 if q.distance > q.length {
                     q.growing = false;
                     q.hold_time = 15000.0;
+                } else if reaches_space(q, &r.transformation, h) {
+                    q.growing = false;
+                    q.hold_time = hold_time(q.length, q.distance, q.speed);
                 }
                 OK
             } else if q.closing {

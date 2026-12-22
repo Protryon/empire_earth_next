@@ -1,0 +1,98 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -435,6 +435,62 @@
+     return nil
+ end
+
++-- Spend the existing tower request at the largest uncovered work site.
++-- Include old tower classes and unfinished towers to avoid duplicate coverage.
++local function worksite(view, memory, class)
++    local range = math.max(3, (ai.class(class).range or 0) // 100)
++    local spacing = T.b(memory, "tower_spacing_k") * range // 1000
++    local guards = {}
++    for _, id in ipairs(ai.units{category = "building"}) do
++        local u = R.unit(id)
++        if u and u.type:find("^b_guard_tower_") then
++            guards[#guards + 1] = {x = u.x, y = u.y, radius = math.max(1, (u.range or 0) // 100)}
++        end
++    end
++    local function covered(x, y, radius)
++        for _, t in ipairs(guards) do
++            local r = radius or t.radius
++            if d2(x, y, t.x, t.y) <= r * r then return true end
++        end
++        return false
++    end
++    local ids = ai.units{category = "citizen", action = "gather"}
++    if #ids < 4 then return end
++    local cols = ai.get(ids, {"x", "y", "inside"})
++    local cells, workers = {}, {}
++    for i, id in ipairs(ids) do
++        local x, y = cols.x[i], cols.y[i]
++        if x and not cols.inside[i] and not covered(x, y) then
++            local k = (x // range) * 10000 + y // range
++            local c = cells[k] or {n = 0, x = 0, y = 0, key = k}
++            c.n, c.x, c.y = c.n + 1, c.x + x, c.y + y
++            cells[k] = c
++            workers[#workers + 1] = {x = x, y = y}
++        end
++    end
++    local list = {}
++    for _, k in ipairs(ai.keys(cells)) do
++        if cells[k].n >= 3 then list[#list + 1] = cells[k] end
++    end
++    table.sort(list, function(a, b)
++        if a.n ~= b.n then return a.n > b.n end
++        return a.key < b.key
++    end)
++    local bx, by, best = nil, nil, 3
++    for i = 1, math.min(4, #list) do
++        local c = list[i]
++        local x, y = R.find_site(class, c.x // c.n, c.y // c.n, {min = 1, max = range - 1, margin = true})
++        if x and not covered(x, y, spacing) and not R.enemy_near(x, y) then
++            local n = 0
++            for _, w in ipairs(workers) do
++                if d2(x, y, w.x, w.y) <= range * range then n = n + 1 end
++            end
++            if n > best then bx, by, best = x, y, n end
++        end
++    end
++    if bx then return bx, by, best end
++end
++
+ -- FindTowerSite: an island map's coasts first; then the centres with a drop site, the active ones nearest the town
+ -- first; then the gates; then the choke points by the towns
+ local function find_tower_site(view, memory, class)
+@@ -446,6 +502,10 @@
+     local cx, cy = coast_tower_site(view, memory, class)
+     if cx ~= nil then
+         return cx, cy
++    end
++    if view.epoch >= 2 and class == T.tower_class(view.epoch) then
++        local x, y, n = worksite(view, memory, class)
++        if x then return x, y, nil, n end
+     end
+     local order = {}
+     for _, c in ipairs(rm.centres) do
+@@ -718,9 +778,9 @@
+     if #avail == 0 then
+         return false
+     end
+-    local x, y, fid = req.x, req.y, nil
++    local x, y, fid, coverage = req.x, req.y
+     if x == 0 and y == 0 then
+-        x, y, fid = M.find_site(view, memory, class)
++        x, y, fid, coverage = M.find_site(view, memory, class)
+     end
+     if x == nil then
+         -- New (AI_RESEARCH 8.88): a farm request with no farm foundation left is done. Its foundation was built by
+@@ -748,6 +808,9 @@
+             local code, reason, n, id = ai.build({w.id}, class, x, y)
+             if code ~= "ok" then
+                 return false
++            end
++            if coverage then
++                print(string.format("trial.worksite x=%d y=%d workers=%d", x, y, coverage))
+             end
+         end
+         return true

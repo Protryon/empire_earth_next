@@ -45,7 +45,9 @@ pub struct EeScenarioManagerFields {
     pub mB234: bool,
     pub mIsMovingCamera: bool,
     pub mShowDebugIDs: bool,
-    pub mIsShowingDialog: bool,
+    /// In-flight presentation, transient like the original showing flag.
+    pub mShowingDialog: Option<super::round::DialogId>,
+    /// Transient request consumed after the round capture, cleared on reset.
     pub mIsEndingCinematic: bool,
 }
 
@@ -170,7 +172,7 @@ pub fn reset(f: &mut EeScenarioManagerFields, q: &mut EeScenarioTimedQueue) {
     f.mStartY = 0.0;
     q.entries.clear();
     f.mShowDebugIDs = false;
-    f.mIsShowingDialog = false;
+    f.mShowingDialog = None;
     f.mIsEndingCinematic = false;
     f.mB234 = true;
 }
@@ -187,13 +189,13 @@ fn load_elements<S: Stream>(q: &mut Seq<S>, kind: ScenarioElementKind) {
     }
 }
 
-/// `EEScenarioManager::Load` after its `Reset`: the first error. The timed effects go into `push` (the queue, by
-/// one short borrow each).
+/// Load after reset, retaining each complete timed entry even if a later read fails.
+/// The metadata scanner passes `None` to skip storing the queue.
 pub fn load<S: Stream>(
     s: &mut S,
     f: &mut EeScenarioManagerFields,
     minor: u32,
-    push: &mut dyn FnMut(EeScenarioTimedEntry),
+    mut timed: Option<&mut Vec<EeScenarioTimedEntry>>,
 ) -> i32 {
     let mut q = Seq::new(s);
     load_elements(&mut q, ScenarioElementKind::Triggers);
@@ -212,7 +214,14 @@ pub fn load<S: Stream>(
         if !q.ok() {
             return q.r;
         }
-        push(EeScenarioTimedEntry { mEffectIndex: effect, mTime: time, mIsInCinematic: cinematic, mHasRun: false });
+        if let Some(entries) = &mut timed {
+            entries.push(EeScenarioTimedEntry {
+                mEffectIndex: effect,
+                mTime: time,
+                mIsInCinematic: cinematic,
+                mHasRun: false,
+            });
+        }
         i += 1;
     }
     load_elements(&mut q, ScenarioElementKind::Pending);
@@ -419,7 +428,8 @@ mod tests {
             mTime: 9.0,
             mSavedCameraMode: 4,
             mNextAreaID: 8,
-            mIsShowingDialog: true,
+            mShowingDialog: Some(super::super::round::DialogId(1)),
+            mIsEndingCinematic: true,
             ..Default::default()
         };
         let mut q = EeScenarioTimedQueue { entries: vec![entry(1, 1, false, false)] };
@@ -463,6 +473,16 @@ mod tests {
     }
 
     #[test]
+    fn pending_cinematic_exit_keeps_the_legacy_manager_stream() {
+        let (mut f, timed, mut baseline) = sample();
+        let (_, _, mut pending) = sample();
+        assert_eq!(save(&mut baseline, &f, &timed, 0x14), 0);
+        f.mIsEndingCinematic = true;
+        assert_eq!(save(&mut pending, &f, &timed, 0x14), 0);
+        assert_eq!(baseline.data, pending.data);
+    }
+
+    #[test]
     fn the_manager_round_trips_without_its_built_ins() {
         let (f, timed, mut b) = sample();
         assert_eq!(save(&mut b, &f, &timed, 0x14), 0);
@@ -473,7 +493,7 @@ mod tests {
         r.data = b.data.clone();
         let mut g = EeScenarioManagerFields::default();
         let mut got = Vec::new();
-        assert_eq!(load(&mut r, &mut g, 0x14, &mut |e| got.push(e)), 0);
+        assert_eq!(load(&mut r, &mut g, 0x14, Some(&mut got)), 0);
         assert_eq!(g, f);
         assert_eq!(got, timed);
         assert_eq!(r.elements, b.elements);
@@ -489,7 +509,7 @@ mod tests {
         let mut r = fresh();
         r.data = b.data.clone();
         let mut g = EeScenarioManagerFields::default();
-        assert_eq!(load(&mut r, &mut g, 0x13, &mut |_| {}), 0);
+        assert_eq!(load(&mut r, &mut g, 0x13, None), 0);
         assert_eq!((g.mIsMovingCamera, g.mStartX, g.mStartY, g.mShowDebugIDs), (false, 0.0, 0.0, true));
         assert_eq!(r.at, r.data.len());
     }
@@ -503,7 +523,7 @@ mod tests {
         r.fail_element_after = Some(3);
         let mut g = EeScenarioManagerFields::default();
         let mut got = Vec::new();
-        assert_eq!(load(&mut r, &mut g, 0x14, &mut |e| got.push(e)), 9);
+        assert_eq!(load(&mut r, &mut g, 0x14, Some(&mut got)), 9);
         assert_eq!(r.elements[0], vec![10, 11]);
         assert_eq!(r.elements[1], vec![0, 20]);
         assert_eq!(r.elements[2], vec![0]);
@@ -514,7 +534,7 @@ mod tests {
         // the five sections (5 counts, 6 elements), the timed count, one entry and the next one's index
         r.data = b.data[..5 * 4 + 6 * 4 + 4 + 9 + 4].to_vec();
         let mut got = Vec::new();
-        assert_eq!(load(&mut r, &mut g, 0x14, &mut |e| got.push(e)), 9);
+        assert_eq!(load(&mut r, &mut g, 0x14, Some(&mut got)), 9);
         assert_eq!(got, vec![timed[0]]);
     }
 }

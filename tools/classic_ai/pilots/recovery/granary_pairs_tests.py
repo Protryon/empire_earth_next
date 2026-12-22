@@ -1,0 +1,132 @@
+"""Run the queue trace checks with python3 -I from the checkout."""
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import granary_pairs as gp
+
+
+def build(ms, verb="queue", seat=2):
+    return f"EE-AI {ms} p{seat} next next.print classic_lua build.{verb} b_granary | f=15"
+
+
+class Granaries(unittest.TestCase):
+    def test_identical_ticks_allow_only_unpaid_refill_records(self):
+        prefix = "EE-AI 10 p2 next next.print classic_lua "
+        trim = prefix + "labor.trim pending=5 paid=0 cut=2 | f=30"
+        add = prefix + "labor.reopen pending=3 paid=0 add=1 | f=30"
+        jobs = prefix + "labor.jobs fields=12 land_target=39"
+        summary = prefix + "t=1 cit=23/39 need=-10/20/30/40/50 adv=true | f=30"
+        extra = summary.replace("-10/", "40/")
+        order = "EE-AI 10 p2 next next.cmd train n=1 a=1074 first=99 result=ok"
+        base = [trim, order, jobs, summary]
+        changed = [trim, add, jobs, order, extra]
+        gp.check_refills(base, changed, 2)
+        with self.assertRaises(ValueError):
+            gp.check_refills(base, [trim, jobs, order, extra], 2)
+        with self.assertRaises(ValueError):
+            gp.check_refills(base, [trim.replace("cut=2", "cut=5"), add, order, jobs, extra], 2)
+        for wrong in (changed[1:], changed[:-1], changed + [order], [trim, add, extra],
+                      changed[:-1] + [extra.replace("40/20", "41/20")],
+                      changed[:-1] + [extra.replace("40/20", "40/21")],
+                      changed[:-1] + [extra.replace("40/20", "540/20")],
+                      [line.replace("fields=12", "fields=11") for line in changed],
+                      [line.replace("first=99", "first=98") for line in changed],
+                      [line.replace("pending=3", "pending=0") for line in changed],
+                      [line.replace("add=1", "add=3") for line in changed]):
+            with self.assertRaises(ValueError):
+                gp.check_refills(base, wrong, 2)
+        with self.assertRaises(ValueError):
+            gp.check_refills(base, changed, 1)
+
+    def test_only_accept_complete_extra_skip_with_strict_event_order(self):
+        queued = build(10).replace(" |", " e=2 |")
+        second = queued.replace("build.queue b_granary e=2", "granary.second id=9 age=181000")
+        skip = second.replace("second id=9 age=181000", "skip id=9 reason=no_home_site")
+        done = build(15, "start")
+        other = build(11, seat=1)
+        events = [queued, second, other, skip, done]
+        self.assertEqual(gp.skipped_orders([other], [other]), 0)
+        self.assertEqual(gp.skipped_orders([other], events, 2), 1)
+        for seat, changed in ((None, events), (1, events), (2, events[:-1]), (2, events[1:]),
+                              (2, [queued, second, other, skip.replace("id=9", "id=10"), done]),
+                              (2, [queued, second, skip, done]), (2, [other, *events]),
+                              (2, [queued, second, other, "EE-AI 15 p2 next next.cmd build", skip, done])):
+            with self.assertRaises(ValueError):
+                gp.skipped_orders([other], changed, seat)
+
+    def test_blocked_plot_rechecks_and_cooldown(self):
+        queue = build(10).replace(" |", " e=2 |")
+        block = build(10).replace("build.queue b_granary", "granary.blocked id=7 fields=5")
+        skip = build(15).replace("build.queue b_granary", "granary.skip id=7 reason=reopened")
+        done = build(15, "start")
+        demand = build(60009).replace("build.queue b_granary", "demand of=80 granary=unfinished")
+        cool = demand.replace("unfinished", "cooldown")
+        extra = [queue, block, skip, done]
+        for why in ("reopened", "no_home_site"):
+            events = [queue, block, skip.replace("reopened", why), done, cool]
+            self.assertEqual(gp.skipped_orders([demand], events, 2, blocked=True), 1)
+            with self.assertRaises(ValueError):
+                gp.skipped_orders([demand], events, 2)
+        for before, after in (
+            (demand, [cool]), (demand, [*extra, cool.replace("of=80", "of=81")]),
+            (demand, [*extra, cool.replace("f=15", "f=20")]),
+            (demand.replace("60009", "60010"), [*extra, cool.replace("60009", "60010")]),
+            (demand, [queue, block.replace("fields=5", "fields=12"), skip, done, cool]),
+            (demand, [queue, block, skip.replace("id=7", "id=8"), done, cool]),
+            (demand, [queue, block, skip, build(16, "start"), cool]),
+        ):
+            with self.assertRaises(ValueError):
+                gp.skipped_orders([before], after, 2, blocked=True)
+
+    def test_module_list_requires_every_change_and_excludes_unrelated_edits(self):
+        old = {"civ.lua": "old", "build.lua": "same"}
+        new = {"civ.lua": "new", "build.lua": "same"}
+        gp.check_modules(old, new, ["civ.lua"])
+        for expected in (["build.lua"], ["build.lua", "civ.lua"]):
+            with self.assertRaisesRegex(ValueError, "expected changes"):
+                gp.check_modules(old, new, expected)
+        with self.assertRaisesRegex(ValueError, "expected changes"):
+            gp.check_modules(old, dict(new, extra="added"), ["civ.lua"])
+
+    def test_at_cutoff(self):
+        lines = [build(10, seat=1), build(12), build(15, "start"), build(18), build(30, "start")]
+        self.assertEqual(list(gp.orders(lines, 2, 25)), [(12, 15), (18, None)])
+
+    def test_overlap(self):
+        with self.assertRaisesRegex(ValueError, "overlapping"):
+            list(gp.orders([build(10), build(12)], 2, 25))
+
+    def test_stall_requeues_a_replacement_in_front(self):
+        lines = [build(10), build(12, "stalled"), build(12, "start"), build(15, "start")]
+        self.assertEqual(list(gp.orders(lines, 2, 25)), [(12, 12), (10, 15)])
+
+    def test_missing_request(self):
+        with self.assertRaisesRegex(ValueError, "missing"):
+            list(gp.orders([build(12, "start")], 2, 25))
+
+    def test_only_credit_the_verified_store(self):
+        lines = [build(10), build(10, "start"), build(12),
+                 "EE-AI 15 p2 next next.print classic_lua granary.site x=61 y=26 plots=4",
+                 "EE-AI 15 p2 next next.cmd build n=1 a=52 b=33 result=ok",
+                 build(15, "start"), "EE-GAME 16 p2 granary x=61 y=26 planted=4",
+                 "EE-AI 18 p2 - deposit unit=22 res=2 amount=15 store=33",
+                 "EE-AI 19 p2 - deposit unit=22 res=2 amount=15 store=34",
+                 build(20), "EE-AI 30 p2 - deposit unit=23 res=2 amount=15 store=33"]
+        with TemporaryDirectory() as tmp:
+            log = Path(tmp) / "game.log"
+            log.write_text("\n".join(lines) + "\n")
+            dropped, started, pending = gp.sites(log, 2, 25)
+        self.assertIsNone(dropped["store"])
+        self.assertEqual(dropped["observed_wait_ms"], 0)
+        self.assertEqual((started["store"], started["planted"], started["food"]), (33, 4, 15))
+        self.assertEqual((started["observed_wait_ms"], started["first_ms"]), (3, 18))
+        self.assertIsNone(started["food_5m"])
+        self.assertIsNone(pending["dequeued_ms"])
+        self.assertEqual(pending["observed_wait_ms"], 5)
+
+
+if __name__ == "__main__":
+    unittest.main()

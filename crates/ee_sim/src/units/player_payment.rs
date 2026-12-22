@@ -1,0 +1,375 @@
+//! One live account per operation. Price inputs are immutable while stock,
+//! income and statistics can change between resource debits.
+use super::*;
+use crate::tech::pricing::PreparedCost;
+
+#[derive(Clone, Copy)]
+pub struct Price {
+    pub node: u64,
+    pub unit_class: i32,
+}
+
+/// Raw prices do not open an economy capture scope. A caller combining
+/// admission and payment keeps both operations on its current ledger.
+impl Price {
+    fn check(self, world: &crate::World, player: u64, count: i32, check: Afford) -> bool {
+        self.node != 0 && PriceCheck { price: self, check, count }.read(world, player)
+    }
+    pub fn can_afford_scaled(self, world: &crate::World, player: u64, scale: f32, count: i32) -> bool {
+        self.check(world, player, count, Afford::Scaled(scale))
+    }
+    pub fn can_afford_single(self, world: &crate::World, player: u64, count: i32) -> bool {
+        self.check(world, player, count, Afford::Single)
+    }
+    pub fn can_afford(self, world: &crate::World, player: u64, count: i32) -> bool {
+        self.check(world, player, count, Afford::Either)
+    }
+}
+
+pub(super) enum Afford {
+    Scaled(f32),
+    Single,
+    Either,
+}
+
+pub(super) struct PriceCheck {
+    pub price: Price,
+    pub check: Afford,
+    pub count: i32,
+}
+impl PlayerQuery for PriceCheck {
+    type Output = bool;
+    fn read(self, world: &crate::World, player: u64) -> bool {
+        self.check.test(&mut Account::new(world, player, self.price), self.count)
+    }
+}
+
+impl Afford {
+    pub(super) fn test(self, account: &mut impl Funds, count: i32) -> bool {
+        match self {
+            Self::Scaled(scale) => account.covers_scaled(scale, count),
+            Self::Single => account.covers_single(count),
+            Self::Either => account.covers_scaled(1., count) || account.covers_single(count),
+        }
+    }
+}
+
+pub(super) enum Payment {
+    Technology(f32),
+    Improvement(f32),
+    Refund { fraction: f32, improvement: Option<f32> },
+}
+
+impl Payment {
+    pub(super) fn apply(self, account: &mut impl Ledger) {
+        match self {
+            Self::Technology(fraction) => account.pay(fraction),
+            Self::Improvement(scale) => account.pay_improvement(scale),
+            Self::Refund { fraction, improvement } => {
+                for i in 2..7 {
+                    let cost = account.cost(i);
+                    let cost = improvement.map_or(cost, |scale| trunc_long(cost as f32 * scale + 0.0001));
+                    let amount = trunc_long(account.scale_cost(cost) as f32 * fraction);
+                    account.add(i, amount);
+                }
+            }
+        }
+    }
+}
+
+pub(super) trait Funds {
+    fn cost(&mut self, resource: i32) -> i32;
+    fn scale_cost(&mut self, cost: i32) -> i32;
+    fn cap(&self, resource: i32) -> i32;
+    fn metals(&self) -> Metals;
+    fn metallurgy(&mut self) -> bool;
+    fn node_info(&mut self) -> Node;
+    fn stats_last(&self, series: usize) -> u32;
+    /// `ScaleCost((long)(GetCost(r) * scale + 0.0001f)) * count`
+    fn scaled_cost(&mut self, resource: i32, scale: f32, count: i32) -> i32 {
+        let cost = self.cost(resource) as f32 * scale + 0.0001;
+        self.scale_cost(trunc_long(cost)).wrapping_mul(count)
+    }
+
+    /// `CanAffordScaled`: every resource covers its scaled cost (with metallurgy iron and gold together).
+    fn covers_scaled(&mut self, scale: f32, count: i32) -> bool {
+        let mut result = true;
+        let mut i: i32 = 2;
+        while i < 7 && result {
+            let amount = self.cap(i);
+            result = amount >= self.scaled_cost(i, scale, count);
+            if !result && (i == 6 || i == 5) && self.metallurgy() {
+                let cost = self.scaled_cost(IRON, scale, count).wrapping_add(self.scaled_cost(GOLD, scale, count));
+                if self.metals().covers(cost) {
+                    result = true;
+                }
+            }
+            i += 1;
+        }
+        result
+    }
+
+    /// `CanAffordSingleResource`: the node's cost resource alone (or any one of the five, or iron and gold together
+    /// with metallurgy) covers the cost, and the required statistic is reached.
+    fn covers_single(&mut self, count: i32) -> bool {
+        let n = self.node_info();
+        let mut result = false;
+        if n.cost_resource == 0 || n.required_value == 0 {
+            return false;
+        }
+        if n.cost_resource != 1 && {
+            let have = self.cap(n.cost_resource);
+            let cost = self.cost(n.cost_resource);
+            have >= self.scale_cost(cost).wrapping_mul(count)
+        } {
+            result = true;
+        } else {
+            let mut i: i32 = 2;
+            while i < 7 && !result {
+                let amount = self.cap(i);
+                let cost = self.cost(i);
+                result = amount >= self.scale_cost(cost).wrapping_mul(count);
+                if !result && (i == 6 || i == 5) && self.metallurgy() {
+                    let iron = self.cost(IRON) as f32 + 0.0001;
+                    let iron = self.scale_cost(trunc_long(iron)).wrapping_mul(count);
+                    let gold = self.cost(GOLD) as f32 + 0.0001;
+                    let cost = iron.wrapping_add(self.scale_cost(trunc_long(gold)).wrapping_mul(count));
+                    if self.metals().covers(cost) {
+                        result = true;
+                    }
+                }
+                i += 1;
+            }
+        }
+        if result {
+            let last = usize::try_from(n.required_statistic).map_or(0, |s| self.stats_last(s));
+            if last < n.required_value as u32 {
+                result = false;
+            }
+        }
+        result
+    }
+}
+
+pub(super) trait Ledger: Funds {
+    fn take(&mut self, resource: i32, amount: i32);
+    fn add(&mut self, resource: i32, amount: i32);
+    fn lower_stat(&mut self, series: i32, value: i32);
+    /// `TakeResource` of iron and gold for `cost`, the larger of the two paying what the other cannot.
+    fn take_gold_and_iron(&mut self, cost: i32, metals: Metals) {
+        let (larger, smaller, balance) =
+            if metals.gold >= metals.iron { (GOLD, IRON, metals.iron) } else { (IRON, GOLD, metals.gold) };
+        self.take(larger, cost.wrapping_sub(balance));
+        // The first debit may have changed the other balance.
+        let remaining = self.cap(smaller);
+        self.take(smaller, remaining);
+    }
+
+    /// `ScaleCost((long)(GetCost(r) * fraction))` (`Pay`'s: no `+ 0.0001f`)
+    fn pay_cost(&mut self, resource: i32, fraction: f32) -> i32 {
+        let cost = self.cost(resource) as f32 * fraction;
+        self.scale_cost(trunc_long(cost))
+    }
+
+    /// `EEPlayer::Pay`: a single resource's cost when it can be paid so (and the required statistic lowered), else
+    /// each resource's, iron and gold covering each other with metallurgy.
+    fn pay(&mut self, fraction: f32) {
+        if self.covers_single(1) {
+            let n = self.node_info();
+            if n.cost_resource == 1 {
+                for i in 2..7 {
+                    let cost = self.pay_cost(i, fraction);
+                    if self.cap(i) >= cost {
+                        self.take(i, cost);
+                        break;
+                    }
+                }
+            } else {
+                let cost = self.pay_cost(n.cost_resource, fraction);
+                let resource = n.cost_resource;
+                if cost > self.cap(resource) {
+                    if (resource == 5 || resource == 6) && self.metals().covers(cost) && self.metallurgy() {
+                        let metals = self.metals();
+                        self.take_gold_and_iron(cost, metals);
+                    }
+                } else {
+                    self.take(resource, cost);
+                }
+            }
+            self.lower_stat(n.required_statistic, n.required_value);
+            return;
+        }
+        let mut insufficient = false;
+        let mut only_interchangeable = true;
+        for i in 2..7 {
+            let cost = self.pay_cost(i, fraction);
+            if cost <= self.cap(i) {
+                continue;
+            }
+            insufficient = true;
+            if i != 6 && i != 5 {
+                only_interchangeable = false;
+                break;
+            }
+        }
+        if insufficient {
+            if only_interchangeable && self.metallurgy() {
+                let gold = self.pay_cost(GOLD, fraction);
+                let iron = self.pay_cost(IRON, fraction);
+                let cost = gold.wrapping_add(iron);
+                let metals = self.metals();
+                if metals.covers(cost) {
+                    self.take_gold_and_iron(cost, metals);
+                    for i in 2..7 {
+                        if i != 5 && i != 6 {
+                            let other = self.pay_cost(i, fraction);
+                            self.take(i, other);
+                        }
+                    }
+                }
+            }
+        } else {
+            for i in 2..7 {
+                let cost = self.pay_cost(i, fraction);
+                if cost > self.cap(i) {
+                    return;
+                }
+                self.take(i, cost);
+            }
+        }
+    }
+
+    /// `EEPlayer::PayImprovement`: each resource's cost at the queued level; a short gold or iron paid by the other.
+    fn pay_improvement(&mut self, scale: f32) {
+        for i in 2..7 {
+            let cost = self.scaled_cost(i, scale, 1);
+            let balance = self.cap(i);
+            if balance.wrapping_sub(cost) < 0 {
+                if i == IRON || i == GOLD {
+                    let other = if i == IRON { GOLD } else { IRON };
+                    self.take(other, cost.wrapping_sub(balance));
+                    let remaining = self.cap(i);
+                    self.take(i, remaining);
+                }
+            } else {
+                self.take(i, cost);
+            }
+        }
+    }
+}
+
+pub(super) struct Account<W> {
+    world: W,
+    player: u64,
+    price: Price,
+    prepared: Option<PreparedCost>,
+}
+
+impl<W> Account<W> {
+    pub(super) fn new(world: W, player: u64, price: Price) -> Self {
+        Self { world, player, price, prepared: None }
+    }
+}
+
+fn balance(saved: &EeUnitsPlayerSaved, resource: i32) -> i32 {
+    usize::try_from(resource).ok().and_then(|r| saved.mResourceCaps.get(r).copied()).unwrap_or(0)
+}
+
+impl<W: std::borrow::Borrow<crate::World>> Account<W> {
+    fn player(&self) -> &crate::world::Player {
+        self.world.borrow().player_by_handle(self.player).expect("live resource owner")
+    }
+}
+
+impl<W: std::borrow::Borrow<crate::World>> Funds for Account<W> {
+    fn cost(&mut self, resource: i32) -> i32 {
+        // A single-resource check may reject the node without ever pricing
+        // it. Prepare lazily and record each actual GetCost in the original order.
+        let price = self.prepared.get_or_insert_with(|| {
+            let id = crate::ids::TechNodeId::from_raw(self.price.node).expect("live node");
+            PreparedCost::in_world(self.world.borrow(), id, self.price.unit_class)
+        });
+        price.resource(resource, 1.)
+    }
+    fn scale_cost(&mut self, cost: i32) -> i32 {
+        self.player().computer.as_deref().map_or(cost, |cp| cp.fields.scale_cost(cost))
+    }
+    fn cap(&self, resource: i32) -> i32 {
+        balance(&self.player().saved, resource)
+    }
+    fn metals(&self) -> Metals {
+        Metals::read(&self.player().saved)
+    }
+    fn metallurgy(&mut self) -> bool {
+        crate::units::player_civ::has_power_in(self.world.borrow(), self.player, METALLURGY)
+    }
+    fn node_info(&mut self) -> Node {
+        crate::ids::TechNodeId::from_raw(self.price.node)
+            .and_then(|id| NodeInfo(id).read(self.world.borrow(), self.player))
+            .unwrap_or_default()
+    }
+    fn stats_last(&self, series: usize) -> u32 {
+        self.player().stats_store.last(series)
+    }
+}
+
+const METALLURGY: i32 = crate::tech_consts::EECivPowerID::kCivPowerMetallurgy as i32;
+
+impl Ledger for Account<&mut crate::World> {
+    fn take(&mut self, resource: i32, amount: i32) {
+        crate::units::player_kind::charge_resource_in(self.world, self.player, resource, amount);
+    }
+    fn add(&mut self, resource: i32, amount: i32) {
+        crate::units::player_kind::add_resource_in(self.world, self.player, resource, amount);
+    }
+    fn lower_stat(&mut self, series: i32, value: i32) {
+        crate::units::player_stats::series(self.player, series).lower_in(self.world, value);
+    }
+}
+
+#[cfg(test)]
+pub(super) struct TestAccount<'a, 'p, H: PlayerHost + ?Sized> {
+    pub player: &'a mut Player<'p, H>,
+    pub price: Price,
+}
+
+#[cfg(test)]
+impl<H: PlayerHost + ?Sized> Funds for TestAccount<'_, '_, H> {
+    fn cost(&mut self, resource: i32) -> i32 {
+        self.player.h.cost(self.price.node, resource, self.price.unit_class)
+    }
+    fn scale_cost(&mut self, cost: i32) -> i32 {
+        self.player.h.scale_cost(cost)
+    }
+    fn cap(&self, resource: i32) -> i32 {
+        let PlayerBacking::Test { saved, .. } = &self.player.backing else { unreachable!() };
+        balance(&saved.borrow(), resource)
+    }
+    fn metals(&self) -> Metals {
+        let PlayerBacking::Test { saved, .. } = &self.player.backing else { unreachable!() };
+        Metals::read(&saved.borrow())
+    }
+    fn metallurgy(&mut self) -> bool {
+        self.player.h.civ_power(METALLURGY)
+    }
+    fn node_info(&mut self) -> Node {
+        self.player.h.node_info(self.price.node)
+    }
+    fn stats_last(&self, series: usize) -> u32 {
+        let PlayerBacking::Test { stats, .. } = &self.player.backing else { unreachable!() };
+        stats.map_or(0, |s| s.last(series))
+    }
+}
+
+#[cfg(test)]
+impl<H: PlayerHost + ?Sized> Ledger for TestAccount<'_, '_, H> {
+    fn take(&mut self, resource: i32, amount: i32) {
+        self.player.h.take(resource, amount);
+    }
+    fn add(&mut self, resource: i32, amount: i32) {
+        self.player.h.add(resource, amount);
+    }
+    fn lower_stat(&mut self, series: i32, value: i32) {
+        self.player.h.lower_stat(series, value);
+    }
+}

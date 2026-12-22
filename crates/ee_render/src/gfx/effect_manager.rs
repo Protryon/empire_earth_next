@@ -1,148 +1,18 @@
-//! The effect manager's algorithms (`EEEffectManager`, `src/Empire Earth/Graphics Thread/EEEffectManager.cpp`) over its
-//! containers (`effect_store.rs`): which effect an entry point creates for a graphic effect's kind (the detail
-//! test, the units a kind needs, the result codes, the multi-effect that is never saved), the registration after a
-//! creation (`SetUp`, then `AddEffect` under a new handle), `AddEffect`/`RemoveEffect`, `DestroyQueued`,
-//! `ClearEffects`, `RepairPointers`' walk, `Load` and `Save` (the handle counter, the effects by kind, the goal
-//! markers, the destruction queue) and `Update`'s step loop.
-//!
-//! The effects are still C++ objects (opaque pointers here): their constructors, `SetUp`, `Step`, `Load`, `Save`,
-//! `RepairPointers` and references are the host's, as are the goal markers. The host also reads and writes an
-//! effect's kind, handle and saved flag (the record's). No borrow of the store is held across a host call: each
-//! store operation is a short `with`, since a step, a set-up or a load creates and destroys effects in between.
-//!
-//! This is simulation state (RUST_PLAN 2.1): the list order is the order the tick steps the effects in, and the
-//! handles and the queue are saved. Every call is the original's, in its order: an effect removed by the update or
-//! the destruction queue is released twice (once for `AddEffect`'s reference, once in `RemoveEffect`).
+//! Effect registration, persistence and record operations. The simulation
+//! drives each update, including goal markers and queued destruction.
+//! Only borrow the store for one operation at a time. A release or step
+//! can enqueue work and create more effects in this same manager.
 
+use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_state::EffectFile;
-use crate::gfx::effect_store::{EffectPtr, EffectStore};
+use crate::gfx::effect_state::SaveVersion;
+use ee_sim::world::effect_store::tracer::Projectile;
+use ee_sim::world::effect_store::{EffectAction, EffectKey as EffectPtr, EffectStore, EffectTick, EffectUpdate};
 
 /// `kNoEffectHandle`.
 const NO_HANDLE: u32 = 0;
 /// `Step`'s and `RepairPointers`' "remove me".
 const REMOVE: i32 = 7;
-/// An entry point's "not this kind / not without a unit".
-const REFUSED: i32 = 10;
-/// `kEffect3DMultiEffect`: created unsaved.
-const MULTI_EFFECT: i32 = 0x3b;
-
-/// The manager's creation entry points (the effects' constructors differ by entry; the C++ keeps them).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EeGfxEffectEntry {
-    /// `CreateUnitEffect`: on a unit
-    Unit = 0,
-    /// `CreateEffectBetweenUnits`: from a unit to a unit
-    BetweenUnits = 1,
-    /// `CreateEffect`: from a unit to a point
-    UnitToPoint = 2,
-    /// `CreatePlacedEffect`: at a point
-    Placed = 3,
-    /// `CreateTransformationEffect`: at a transformation
-    Transformation = 4,
-    /// `CreateLineEffect`: along a line
-    Line = 5,
-    /// `CreateEffectBetween`: between two points
-    Between = 6,
-    /// `CreateWeatherEffect`: over tiles
-    Weather = 7,
-}
-
-/// What an entry point does for a kind: create the effect (saved or not), or return `result`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EeGfxEffectPlan {
-    pub create: bool,
-    pub saved: bool,
-    pub result: i32,
-}
-
-/// The units a kind needs to be created by an entry point.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Needs {
-    Nothing,
-    /// a living (complex) first unit
-    From,
-    /// both units living
-    Both,
-}
-
-/// The kinds an entry point creates and the units each needs (None: the entry's default).
-fn needs(entry: EeGfxEffectEntry, kind: i32) -> Option<Needs> {
-    use EeGfxEffectEntry::*;
-    use Needs::*;
-    match entry {
-        Unit => match kind {
-            4 | 5 | 6 | 7 | 3 | 14 | 13 | 8 | 2 | 0x28 | 0x2e | 0x41 | 0x3f | 0x3e | 0x3b | 0x3a | 0x44 => {
-                Some(Nothing)
-            }
-            9 | 18 | 10 | 16 | 15 | 0x18 | 0x27 | 0x24 | 0x23 | 0x1e | 0x29 | 0x34 | 0x2f | 0x2c | 0x2b | 0x35
-            | 0x42 | 0x47 | 0x46 | 0x45 => Some(From),
-            _ => None,
-        },
-        // muzzle blast, tracers, 2D projectile, tracer beam: both; winter breath: the first; shells: none
-        BetweenUnits => match kind {
-            0x14 | 0x21 | 0x30 | 0x40 => Some(Both),
-            0x16 => Some(From),
-            0x26 => Some(Nothing),
-            _ => None,
-        },
-        // muzzle blast, 2D projectile, citizen beam, tracer beam, pulse cannon ball: the unit; confirmation: none
-        UnitToPoint => match kind {
-            0x14 | 0x30 | 0x33 | 0x40 | 0x43 => Some(From),
-            0x41 => Some(Nothing),
-            _ => None,
-        },
-        Placed => match kind {
-            2 | 6 | 8 | 0xb | 0x12 | 0x18 | 0x1b | 0x20 | 0x22 | 0x2b | 0x2e | 0x31 | 0x32 | 0x39 | 0x3a | 0x3b
-            | 0x3c => Some(Nothing),
-            _ => None,
-        },
-        Transformation => match kind {
-            0x22 | 0x32 => Some(Nothing),
-            _ => None,
-        },
-        Line => match kind {
-            0xc | 0x2e | 0x39 | 0x3a | 0x3b => Some(Nothing),
-            _ => None,
-        },
-        // earthquake, 3D projectile, marching line
-        Between => match kind {
-            0x1a | 0x25 | 0x2d => Some(Nothing),
-            _ => None,
-        },
-        // rain, snow
-        Weather => match kind {
-            0x2a | 0x3d => Some(Nothing),
-            _ => None,
-        },
-    }
-}
-
-/// The entry point's choice for a graphic effect of `kind`: nothing above the detail setting (0); a kind the entry
-/// does not create (10, but 0 for the point pair and the weather); a kind without the living units it needs (10);
-/// else create it (the multi-effect unsaved).
-pub fn plan(entry: EeGfxEffectEntry, kind: i32, detail_ok: bool, from_alive: bool, to_alive: bool) -> EeGfxEffectPlan {
-    let none = |result| EeGfxEffectPlan { create: false, saved: true, result };
-    if !detail_ok {
-        return none(0);
-    }
-    let units_ok = match needs(entry, kind) {
-        None => {
-            let default = match entry {
-                EeGfxEffectEntry::Between | EeGfxEffectEntry::Weather => 0,
-                _ => REFUSED,
-            };
-            return none(default);
-        }
-        Some(Needs::Nothing) => true,
-        Some(Needs::From) => from_alive,
-        Some(Needs::Both) => from_alive && to_alive,
-    };
-    if !units_ok {
-        return none(REFUSED);
-    }
-    EeGfxEffectPlan { create: true, saved: kind != MULTI_EFFECT, result: 0 }
-}
-
 /// The store, borrowed for one operation at a time.
 pub trait StoreAccess {
     fn with<R>(&mut self, f: impl FnOnce(&mut EffectStore) -> R) -> R;
@@ -150,97 +20,103 @@ pub trait StoreAccess {
 
 /// The effects and the goal markers as the manager calls them (the C++'s).
 pub trait ManagerHost {
-    fn kind(&mut self, e: EffectPtr) -> i32;
+    fn kind(&mut self, e: EffectPtr) -> EffectKind;
     fn handle(&mut self, e: EffectPtr) -> u32;
+    fn loaded_registration(&mut self, e: EffectPtr) -> (u32, Option<Projectile>) {
+        (self.handle(e), None)
+    }
     fn set_handle(&mut self, e: EffectPtr, handle: u32);
     fn saved(&mut self, e: EffectPtr) -> bool;
     fn set_saved(&mut self, e: EffectPtr, saved: bool);
     /// `UReferenceCounter::Reference`
     fn reference(&mut self, e: EffectPtr);
     /// `EEEffect::Release` (may delete the effect)
-    fn release(&mut self, e: EffectPtr);
-    fn set_up(&mut self, e: EffectPtr) -> i32;
-    fn step(&mut self, e: EffectPtr) -> i32;
-    fn repair(&mut self, e: EffectPtr) -> i32;
+    fn release(&mut self, e: EffectPtr, sim_world: &mut ee_sim::World);
+    fn set_up(&mut self, e: EffectPtr, sim_world: &mut ee_sim::World) -> i32;
+    fn step(&mut self, e: EffectPtr, tick: EffectTick, sim_world: &mut ee_sim::World) -> i32;
+    fn repair(&mut self, e: EffectPtr, sim_world: &mut ee_sim::World) -> i32;
     /// the effect's graphic effect is above the detail setting
     fn above_detail(&mut self, e: EffectPtr) -> bool;
     /// a load-time effect of a saved kind (0: a kind that has none)
-    fn new_loaded(&mut self, kind: u32) -> EffectPtr;
-    fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F) -> i32;
-    fn save<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F) -> i32;
-    fn goals_update(&mut self);
+    fn new_loaded(&mut self, kind: EffectKind, _sim_world: &ee_sim::World) -> EffectPtr;
+    fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> i32;
+    fn save<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, sim_world: &mut ee_sim::World) -> i32;
+    fn goals_update(&mut self, sim_world: &mut ee_sim::World);
     fn goals_load<F: EffectFile>(&mut self, file: &mut F) -> i32;
     fn goals_repair(&mut self) -> i32;
 }
 
 /// `AddEffect`: the effect first in the list, indexed under a new handle (`new_handle`) or its own, referenced.
-pub fn add_effect<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr, new_handle: bool) {
-    let own = h.handle(e);
-    let handle = s.with(|s| s.add(e, new_handle, own));
+fn add_effect<S: StoreAccess, H: ManagerHost>(
+    s: &mut S,
+    h: &mut H,
+    e: EffectPtr,
+    new_handle: bool,
+    (own, projectile): (u32, Option<Projectile>),
+) {
+    let handle = s.with(|s| s.admit(e, new_handle, own, projectile));
     h.set_handle(e, handle);
     h.reference(e);
 }
 
 /// `RemoveEffect`: unlinked and released.
-pub fn remove_effect<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr) {
+pub fn remove_effect<S: StoreAccess, H: ManagerHost>(
+    s: &mut S,
+    h: &mut H,
+    e: EffectPtr,
+    sim_world: &mut ee_sim::World,
+) {
     s.with(|s| s.unlink(e));
-    h.release(e);
+    h.release(e, sim_world);
 }
 
 /// The registration of an entry point's new effect (null: none, 0): unsaved when the plan says so, set up, added
 /// under a new handle even when the set-up fails; returns the set-up's result and the handle (`None`: no effect).
-pub fn create<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, e: EffectPtr, saved: bool) -> (i32, Option<u32>) {
+pub fn create<S: StoreAccess, H: ManagerHost>(
+    s: &mut S,
+    h: &mut H,
+    e: EffectPtr,
+    saved: bool,
+    reserved: Option<u32>,
+    projectile: Option<Projectile>,
+    sim_world: &mut ee_sim::World,
+) -> (i32, Option<u32>) {
     if e == 0 {
         return (0, None);
     }
     if !saved {
         h.set_saved(e, false);
     }
-    let result = h.set_up(e);
-    add_effect(s, h, e, true);
+    let result = h.set_up(e, sim_world);
+    if let Some(handle) = reserved {
+        h.set_handle(e, handle);
+    }
+    let own = h.handle(e);
+    add_effect(s, h, e, reserved.is_none(), (own, projectile));
     (result, Some(h.handle(e)))
 }
 
-/// `DestroyQueued`: every queued handle leaves the queue; an effect still indexed under it is released, removed
-/// and unindexed. Returns 3 or 9 for the last handle looked at (9: no handle), 0 for an empty queue.
-pub fn destroy_queued<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) -> i32 {
-    let mut result = 0;
-    while let Some(handle) = s.with(|s| s.take_destroyed()) {
-        result = 9;
-        if handle != NO_HANDLE {
-            result = 3;
-            let e = s.with(|s| s.find(handle));
-            if e != 0 {
-                h.release(e);
-                remove_effect(s, h, e);
-                s.with(|s| s.erase(handle));
-            }
-        }
-    }
-    result
-}
-
 /// `ClearEffects`: every indexed effect, in handle order, released, removed and unindexed.
-pub fn clear<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) {
+pub fn clear<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, sim_world: &mut ee_sim::World) {
     while let Some((handle, e)) = s.with(|s| s.at_or_after(0)) {
-        h.release(e);
-        remove_effect(s, h, e);
+        h.release(e, sim_world);
+        remove_effect(s, h, e, sim_world);
         s.with(|s| s.erase(handle));
     }
 }
 
 /// `RepairPointers`: each effect in handle order repairs its pointers; one whose unit is gone (7) or that is above
 /// the detail setting is released, removed and unindexed; the walk stops at another error. Then the goal markers'.
-pub fn repair<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) -> i32 {
+pub fn repair<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H, sim_world: &mut ee_sim::World) -> i32 {
     let mut result = 0;
     let mut cursor: u64 = 0;
     while result == 0 {
         let Some((handle, e)) = s.with(|s| s.at_or_after(cursor)) else { break };
         cursor = handle as u64 + 1;
-        result = h.repair(e);
+        result = h.repair(e, sim_world);
         if result == REMOVE || h.above_detail(e) {
-            h.release(e);
-            remove_effect(s, h, e);
+            h.release(e, sim_world);
+            remove_effect(s, h, e, sim_world);
             s.with(|s| s.erase(handle));
             result = 0;
         }
@@ -259,8 +135,8 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
     s: &mut S,
     h: &mut H,
     file: &mut F,
-    major: u32,
-    minor: u32,
+    version: SaveVersion,
+    sim_world: &mut ee_sim::World,
 ) -> i32 {
     // the original's local starts uninitialized (the counter of a failed read is garbage there)
     let mut last: u32 = 0;
@@ -284,12 +160,13 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
         if result != 0 {
             return result;
         }
-        let e = h.new_loaded(kind);
+        let e = h.new_loaded(EffectKind(kind as i32), sim_world);
         if e != 0 {
-            result = h.load(e, file);
+            result = h.load(e, file, sim_world);
             let handle = h.handle(e);
-            let new_handle = major == 0 && minor <= 0xc8 && (handle == NO_HANDLE || handle > last);
-            add_effect(s, h, e, new_handle);
+            let new_handle = version <= SaveVersion::minor(0xc8) && (handle == NO_HANDLE || handle > last);
+            let registration = h.loaded_registration(e);
+            add_effect(s, h, e, new_handle, registration);
         }
         i += 1;
     }
@@ -314,7 +191,13 @@ pub fn load<S: StoreAccess, H: ManagerHost, F: EffectFile>(
 
 /// `Save`: the handle counter, the saved effects' count, each saved effect in handle order (its kind, then its own
 /// save: a write error can be overwritten by the next effect's result), the destruction queue.
-pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H, file: &mut F) -> i32 {
+pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(
+    s: &mut S,
+    h: &mut H,
+    file: &mut F,
+    mut absent: Vec<super::effect_storm::ArchivedStorm>,
+    sim_world: &mut ee_sim::World,
+) -> i32 {
     let last = s.with(|s| s.last_handle());
     let mut result = file.write_u32(last);
     if result != 0 {
@@ -324,10 +207,10 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H,
     let mut cursor: u64 = 0;
     while let Some((handle, e)) = s.with(|s| s.at_or_after(cursor)) {
         cursor = handle as u64 + 1;
-        effects.push(e);
+        effects.push((handle, e));
     }
-    let mut count: i32 = 0;
-    for &e in &effects {
+    let mut count = absent.len() as i32;
+    for &(_, e) in &effects {
         if h.saved(e) {
             count = count.wrapping_add(1);
         }
@@ -336,15 +219,22 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H,
     if result != 0 {
         return result;
     }
-    for &e in &effects {
+    absent.sort_by_key(|storm| std::cmp::Reverse(storm.handle));
+    for (handle, e) in effects {
+        while absent.last().is_some_and(|storm| storm.handle < handle) {
+            result = absent.pop().unwrap().save(file);
+        }
         if !h.saved(e) {
             continue;
         }
-        let kind = h.kind(e) as u32;
+        let kind = h.kind(e).0 as u32;
         result = file.write_u32(kind);
         if result == 0 {
-            result = h.save(e, file);
+            result = h.save(e, file, sim_world);
         }
+    }
+    for storm in absent.into_iter().rev() {
+        result = storm.save(file);
     }
     if result == 0 {
         let queued = s.with(|s| s.destroyed_len()) as u32;
@@ -359,21 +249,29 @@ pub fn save<S: StoreAccess, H: ManagerHost, F: EffectFile>(s: &mut S, h: &mut H,
     result
 }
 
-/// `Update`: the goal markers, the destruction queue, then every effect in list order (the next one taken before
-/// the step); one whose step returns 7 is unindexed, removed and released.
-pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) {
-    h.goals_update();
-    destroy_queued(s, h);
-    let mut e = s.with(|s| s.head());
-    while e != 0 {
-        let next = s.with(|s| s.next(e));
-        if h.step(e) == REMOVE {
-            let handle = h.handle(e);
-            s.with(|s| s.erase(handle));
-            remove_effect(s, h, e);
-            h.release(e);
+/// Drive the simulation's plan without holding store references across
+/// callbacks. The current record is live until both releases complete.
+pub fn update<S: StoreAccess, H: ManagerHost>(
+    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    s: &mut S,
+    h: &mut H,
+    tick: EffectTick,
+    sim_world: &mut ee_sim::World,
+) {
+    let mut update = EffectUpdate::new(tick);
+    while let Some(action) = s.with(|store| update.advance(store)) {
+        match action {
+            EffectAction::UpdateGoals => h.goals_update(sim_world),
+            EffectAction::Release(effect) => h.release(effect, sim_world),
+            EffectAction::AreaIcon(effect) => {
+                // Presentation cannot extend or shorten this lifetime.
+                h.step(effect, update.step_icon(owner, sim_world), sim_world);
+            }
+            EffectAction::Step(effect, time) => {
+                let finished = (h.step(effect, time, sim_world) == REMOVE).then(|| h.handle(effect));
+                update.finish_step(owner, finished, sim_world);
+            }
         }
-        e = next;
     }
 }
 
@@ -381,6 +279,14 @@ pub fn update<S: StoreAccess, H: ManagerHost>(s: &mut S, h: &mut H) {
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+    fn destroy_queued(s: &mut Plain, h: &mut Host, sim_world: &mut ee_sim::World) -> i32 {
+        let mut queue = ee_sim::world::effect_store::DestroyQueue::default();
+        while let Some(effect) = queue.next_release(&mut s.0) {
+            h.release(effect, sim_world);
+        }
+        queue.result()
+    }
 
     struct Plain(EffectStore);
 
@@ -425,8 +331,8 @@ mod tests {
     }
 
     impl ManagerHost for Host {
-        fn kind(&mut self, e: EffectPtr) -> i32 {
-            self.fx[&e].kind
+        fn kind(&mut self, e: EffectPtr) -> EffectKind {
+            EffectKind(self.fx[&e].kind)
         }
         fn handle(&mut self, e: EffectPtr) -> u32 {
             self.fx[&e].handle
@@ -444,7 +350,7 @@ mod tests {
         fn reference(&mut self, e: EffectPtr) {
             self.fx.get_mut(&e).unwrap().refs += 1;
         }
-        fn release(&mut self, e: EffectPtr) {
+        fn release(&mut self, e: EffectPtr, _sim_world: &mut ee_sim::World) {
             self.log.push(format!("release {e}"));
             let f = self.fx.get_mut(&e).expect("released after delete");
             f.refs -= 1;
@@ -453,11 +359,11 @@ mod tests {
                 self.log.push(format!("delete {e}"));
             }
         }
-        fn set_up(&mut self, e: EffectPtr) -> i32 {
+        fn set_up(&mut self, e: EffectPtr, _sim_world: &mut ee_sim::World) -> i32 {
             self.log.push(format!("setup {e}"));
             self.fx[&e].kind
         }
-        fn step(&mut self, e: EffectPtr) -> i32 {
+        fn step(&mut self, e: EffectPtr, _: EffectTick, _sim_world: &mut ee_sim::World) -> i32 {
             self.log.push(format!("step {e}"));
             let f = self.fx.get_mut(&e).unwrap();
             let spawn = f.spawns.take();
@@ -468,20 +374,20 @@ mod tests {
             }
             r
         }
-        fn repair(&mut self, e: EffectPtr) -> i32 {
+        fn repair(&mut self, e: EffectPtr, _sim_world: &mut ee_sim::World) -> i32 {
             self.log.push(format!("repair {e}"));
             self.fx[&e].repair
         }
         fn above_detail(&mut self, e: EffectPtr) -> bool {
             self.fx[&e].above
         }
-        fn new_loaded(&mut self, kind: u32) -> EffectPtr {
-            if kind == 0x11 || kind > 0x47 {
+        fn new_loaded(&mut self, kind: EffectKind, _sim_world: &ee_sim::World) -> EffectPtr {
+            if kind.0 == 0x11 || kind.0 as u32 > 0x47 {
                 return 0;
             }
-            self.new_fx(Fx { kind: kind as i32, saved: true, ..Fx::default() })
+            self.new_fx(Fx { kind: kind.0, saved: true, ..Fx::default() })
         }
-        fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F) -> i32 {
+        fn load<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, _sim_world: &mut ee_sim::World) -> i32 {
             let mut handle = 0;
             let mut r = file.read_u32(&mut handle);
             let mut data = 0;
@@ -493,7 +399,7 @@ mod tests {
             f.data = data;
             r
         }
-        fn save<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F) -> i32 {
+        fn save<F: EffectFile>(&mut self, e: EffectPtr, file: &mut F, _sim_world: &mut ee_sim::World) -> i32 {
             let f = self.fx[&e].clone();
             let r = file.write_u32(f.handle);
             if r != 0 {
@@ -501,7 +407,7 @@ mod tests {
             }
             file.write_u32(f.data)
         }
-        fn goals_update(&mut self) {
+        fn goals_update(&mut self, _sim_world: &mut ee_sim::World) {
             self.log.push("goals".into());
         }
         fn goals_load<F: EffectFile>(&mut self, file: &mut F) -> i32 {
@@ -584,76 +490,77 @@ mod tests {
         v
     }
 
-    fn made(s: &mut Plain, h: &mut Host, kind: i32) -> EffectPtr {
+    fn made(s: &mut Plain, h: &mut Host, kind: i32, sim_world: &mut ee_sim::World) -> EffectPtr {
         let e = h.new_fx(Fx { kind, saved: true, ..Fx::default() });
-        let p = plan(EeGfxEffectEntry::Placed, kind, true, false, false);
-        create(s, h, e, p.saved);
+        let p = ee_sim::world::effect_store::plan(
+            ee_sim::world::effect_store::EffectEntry::Placed,
+            ee_sim::world::graphic_effects::GraphicKind(kind),
+            true,
+            false,
+            false,
+        );
+        create(s, h, e, p.saved, None, None, sim_world);
         e
     }
 
     #[test]
-    fn plans_follow_the_entry_points() {
-        use EeGfxEffectEntry::*;
-        let c = |saved| EeGfxEffectPlan { create: true, saved, result: 0 };
-        let n = |result| EeGfxEffectPlan { create: false, saved: true, result };
-        // above the detail setting: nothing, 0, whatever the kind
-        assert_eq!(plan(Unit, 4, false, true, true), n(0));
-        assert_eq!(plan(Unit, 99, false, true, true), n(0));
-        // unknown kinds: 10, but 0 for the point pair and the weather
-        for entry in [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line] {
-            assert_eq!(plan(entry, 0x11, true, true, true), n(10), "{entry:?}");
-            assert_eq!(plan(entry, -1, true, true, true), n(10), "{entry:?}");
-        }
-        assert_eq!(plan(Between, 0x11, true, true, true), n(0));
-        assert_eq!(plan(Weather, 4, true, true, true), n(0));
-        // a unit's kinds with and without the living unit
-        assert_eq!(plan(Unit, 4, true, false, false), c(true));
-        assert_eq!(plan(Unit, 9, true, false, false), n(10));
-        assert_eq!(plan(Unit, 9, true, true, false), c(true));
-        assert_eq!(plan(Unit, 0x3b, true, false, false), c(false));
-        // two units: both, the first, none
-        assert_eq!(plan(BetweenUnits, 0x40, true, true, false), n(10));
-        assert_eq!(plan(BetweenUnits, 0x40, true, true, true), c(true));
-        assert_eq!(plan(BetweenUnits, 0x16, true, true, false), c(true));
-        assert_eq!(plan(BetweenUnits, 0x26, true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, 0x41, true, false, false), c(true));
-        assert_eq!(plan(UnitToPoint, 0x43, true, false, false), n(10));
-        assert_eq!(plan(Placed, 0x3b, true, false, false), c(false));
-        assert_eq!(plan(Placed, 0x3c, true, false, false), c(true));
-        assert_eq!(plan(Line, 0x3b, true, false, false), c(false));
-        assert_eq!(plan(Transformation, 0x32, true, false, false), c(true));
-        assert_eq!(plan(Between, 0x2d, true, false, false), c(true));
-        assert_eq!(plan(Weather, 0x3d, true, false, false), c(true));
-        // every kind each entry creates (the C++ switches' cases)
-        let count = |entry| (-1..0x60).filter(|&k| needs(entry, k).is_some()).count();
-        assert_eq!(
-            [Unit, BetweenUnits, UnitToPoint, Placed, Transformation, Line, Between, Weather].map(count),
-            [37, 6, 6, 17, 2, 5, 3, 2]
-        );
-    }
-
-    #[test]
     fn creation_sets_up_then_adds_under_a_new_handle() {
+        let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(create(&mut s, &mut h, 0, true), (0, None));
+        assert_eq!(create(&mut s, &mut h, 0, true, None, None, sim_world), (0, None));
         let a = h.new_fx(Fx { kind: 0x3b, saved: true, handle: 77, ..Fx::default() });
-        assert_eq!(create(&mut s, &mut h, a, false), (0x3b, Some(1)));
+        assert_eq!(create(&mut s, &mut h, a, false, None, None, sim_world), (0x3b, Some(1)));
         assert_eq!(h.log, vec![format!("unsaved {a}"), format!("setup {a}")]);
         assert!(!h.fx[&a].saved);
         assert_eq!(h.fx[&a].refs, 2);
-        let b = made(&mut s, &mut h, 6);
+        let b = made(&mut s, &mut h, 6, sim_world);
         assert_eq!(h.fx[&b].handle, 2);
         assert_eq!(list(&s), vec![b, a]);
     }
 
     #[test]
-    fn update_steps_newest_first_and_removes_finished_effects() {
+    fn a_failed_visual_setup_does_not_change_a_projectile_deadline() {
+        let sim_world = &mut ee_sim::World::new();
+        use ee_sim::world::effect_store::tracer::{ProjectileClock, ShotFlight};
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        let a = made(&mut s, &mut h, 4);
-        let b = made(&mut s, &mut h, 5);
-        let c = made(&mut s, &mut h, 6);
+        let e = h.new_fx(Fx { kind: 0x21, ..Fx::default() });
+        let shot = ProjectileClock::Shot(ShotFlight { position: 0., speed: 0.5 }).bind(None, None);
+        assert_eq!(create(&mut s, &mut h, e, true, None, Some(shot), sim_world), (0x21, Some(1)));
+        let owner = &crate::gfx::effect_obj::tests::MockUnits;
+        for count in [1, 1, 0] {
+            update(owner, &mut s, &mut h, EffectTick { tick_time: 1., ..Default::default() }, sim_world);
+            assert_eq!(s.0.count(), count);
+        }
+        assert!(!h.fx.contains_key(&e));
+    }
+
+    #[test]
+    fn a_reserved_effect_keeps_its_handle_even_on_setup_failure() {
+        let sim_world = &mut ee_sim::World::new();
+        let mut s = Plain(EffectStore::new());
+        let mut h = Host::default();
+        s.0.set_last_handle(12);
+        let fx = h.new_fx(Fx { kind: 3, ..Fx::default() });
+        assert_eq!(create(&mut s, &mut h, fx, true, Some(12), None, sim_world), (3, Some(12)));
+        assert_eq!(s.0.find(12), fx);
+        let next = made(&mut s, &mut h, 5, sim_world);
+        assert_eq!(h.fx[&next].handle, 13);
+        s.0.queue_destroy(12);
+        assert_eq!(destroy_queued(&mut s, &mut h, sim_world), 3);
+        assert_eq!(s.0.find(12), 0);
+        assert_eq!(list(&s), vec![next]);
+    }
+
+    #[test]
+    fn update_steps_newest_first_and_removes_finished_effects() {
+        let sim_world = &mut ee_sim::World::new();
+        let mut s = Plain(EffectStore::new());
+        let mut h = Host::default();
+        let a = made(&mut s, &mut h, 4, sim_world);
+        let b = made(&mut s, &mut h, 5, sim_world);
+        let c = made(&mut s, &mut h, 6, sim_world);
         h.fx.get_mut(&b).unwrap().steps = vec![7];
         h.fx.get_mut(&c).unwrap().spawns = Some(8);
         // the queue: a's handle, a handle with no effect, no handle
@@ -661,10 +568,10 @@ mod tests {
         s.0.queue_destroy(40);
         s.0.queue_destroy(0);
         h.log.clear();
-        update(&mut s, &mut h);
+        update(&crate::gfx::effect_obj::tests::MockUnits, &mut s, &mut h, EffectTick::default(), sim_world);
         // the effect c's step made, registered after the walk
         for e in std::mem::take(&mut h.spawned) {
-            create(&mut s, &mut h, e, true);
+            create(&mut s, &mut h, e, true, None, None, sim_world);
         }
         assert_eq!(
             h.log,
@@ -686,25 +593,26 @@ mod tests {
         assert_eq!(s.0.destroyed_len(), 0);
         // the queue's result: the last handle looked at
         s.0.queue_destroy(3);
-        assert_eq!(destroy_queued(&mut s, &mut h), 3);
+        assert_eq!(destroy_queued(&mut s, &mut h, sim_world), 3);
         s.0.queue_destroy(0);
-        assert_eq!(destroy_queued(&mut s, &mut h), 9);
-        assert_eq!(destroy_queued(&mut s, &mut h), 0);
+        assert_eq!(destroy_queued(&mut s, &mut h, sim_world), 9);
+        assert_eq!(destroy_queued(&mut s, &mut h, sim_world), 0);
     }
 
     #[test]
     fn repair_drops_lost_and_detailed_effects_and_stops_at_errors() {
+        let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        let a = made(&mut s, &mut h, 4);
-        let b = made(&mut s, &mut h, 5);
-        let c = made(&mut s, &mut h, 6);
-        let d = made(&mut s, &mut h, 7);
+        let a = made(&mut s, &mut h, 4, sim_world);
+        let b = made(&mut s, &mut h, 5, sim_world);
+        let c = made(&mut s, &mut h, 6, sim_world);
+        let d = made(&mut s, &mut h, 7, sim_world);
         h.fx.get_mut(&a).unwrap().repair = 7;
         h.fx.get_mut(&b).unwrap().above = true;
         h.fx.get_mut(&c).unwrap().repair = 3;
         h.log.clear();
-        assert_eq!(repair(&mut s, &mut h), 3);
+        assert_eq!(repair(&mut s, &mut h, sim_world), 3);
         assert_eq!(
             h.log,
             vec![
@@ -723,27 +631,75 @@ mod tests {
         h.fx.get_mut(&c).unwrap().repair = 0;
         h.goals = 4;
         h.log.clear();
-        assert_eq!(repair(&mut s, &mut h), 4);
+        assert_eq!(repair(&mut s, &mut h, sim_world), 4);
         assert_eq!(h.log, vec![format!("repair {c}"), format!("repair {d}"), "goals repair".to_string()]);
-        clear(&mut s, &mut h);
+        clear(&mut s, &mut h, sim_world);
         assert_eq!((s.0.count(), s.0.list_len()), (0, 0));
         assert!(h.fx.is_empty());
     }
 
     #[test]
+    fn invisible_storm_preserves_archive_order_and_round_trips_in_the_existing_codec() {
+        let sim_world = &mut ee_sim::World::new();
+        use crate::gfx::{effect_state as state, effect_storm as storm};
+        let mut store = Plain(EffectStore::new());
+        let mut host = Host::default();
+        made(&mut store, &mut host, 4, sim_world);
+        store.0.set_last_handle(2);
+        made(&mut store, &mut host, 6, sim_world);
+        store.0.queue_destroy(1);
+        let tiles = vec![[1, 2], [3, 4], [1, 2]];
+        for (rain, graphic_id, kind) in
+            [(true, 0x54, storm::EE_GFX_EFFECT_KIND_RAIN), (false, 0xac, storm::EE_GFX_EFFECT_KIND_SNOW)]
+        {
+            let archive = storm::ArchivedStorm {
+                handle: 2,
+                graphic_id,
+                rain,
+                tiles: tiles.clone(),
+                center: [1, 2],
+                radius: 3.,
+                intensity: 0.5,
+            };
+            let mut file = Mem::default();
+            assert_eq!(save(&mut store, &mut host, &mut file, vec![archive], sim_world), 0);
+            // The original serializer writes the graphic ID as signed
+            // and the reader consumes exactly those four bytes unsigned.
+            assert_eq!(
+                &file.items[..7],
+                &[('u', 3), ('i', 3), ('u', 4), ('u', 1), ('u', 0), ('u', kind.0 as u32), ('i', graphic_id as u32)]
+            );
+            file.items[6].0 = 'u';
+            file.at = 6;
+            let mut record = state::EeGfxEffectRecord::new(kind);
+            let mut base = state::EeGfxEffectLoaded::default();
+            assert_eq!(state::load_base(&mut record, &mut file, &mut base), 0);
+            assert_eq!((record.handle, base.graphic_effect_id, base.unit_id), (2, graphic_id as u32, u32::MAX));
+            assert_eq!(state::load_3d(&mut record, &mut file), 0);
+            let mut lists = storm::EeGfxStormLists::default();
+            assert_eq!(storm::load_storm(&mut record, &mut lists, &mut file), 0);
+            assert_eq!(lists.tiles, tiles);
+            assert_eq!((record.storm.center_x, record.storm.center_y, record.storm.intensity), (1, 2, 0.5));
+            assert_eq!(&file.items[file.at..], &[('u', 6), ('u', 3), ('u', 0), ('u', 1), ('u', 1)]);
+            assert_eq!(store.0.find(2), 0);
+        }
+    }
+
+    #[test]
     fn save_and_load_round_trip() {
+        let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        let a = made(&mut s, &mut h, 4);
-        let b = made(&mut s, &mut h, 0x3b);
-        let c = made(&mut s, &mut h, 6);
+        let a = made(&mut s, &mut h, 4, sim_world);
+        let b = made(&mut s, &mut h, 0x3b, sim_world);
+        let c = made(&mut s, &mut h, 6, sim_world);
         assert!(!h.fx[&b].saved);
         h.fx.get_mut(&a).unwrap().data = 11;
         h.fx.get_mut(&c).unwrap().data = 33;
         s.0.queue_destroy(9);
         s.0.queue_destroy(2);
         let mut f = Mem::default();
-        assert_eq!(save(&mut s, &mut h, &mut f), 0);
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), 0);
         assert_eq!(
             f.items,
             vec![
@@ -764,7 +720,7 @@ mod tests {
         f.items.insert(8, ('i', 0));
         let mut t = Plain(EffectStore::new());
         let mut g = Host::default();
-        assert_eq!(load(&mut t, &mut g, &mut f, 0, 0x10c), 0);
+        assert_eq!(load(&mut t, &mut g, &mut f, SaveVersion::minor(0x10c), sim_world), 0);
         assert_eq!(t.0.last_handle(), 3);
         let l = list(&t);
         assert_eq!(
@@ -777,6 +733,7 @@ mod tests {
 
     #[test]
     fn old_saves_give_handles_anew_and_errors_stop_the_load() {
+        let sim_world = &mut ee_sim::World::new();
         // 0.200 and before: an effect without a handle or past the counter takes a new one
         let file = |items: Vec<(char, u32)>| Mem { items, ..Mem::default() };
         // two effects (no handle; handle 9 past the counter 5), then kind 0x11, which has no load-time effect and
@@ -797,7 +754,7 @@ mod tests {
         ];
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(load(&mut s, &mut h, &mut file(items2.clone()), 0, 0xc8), 0);
+        assert_eq!(load(&mut s, &mut h, &mut file(items2.clone()), SaveVersion::minor(0xc8), sim_world), 0);
         let got: Vec<_> = list(&s).iter().map(|e| (h.fx[e].kind, h.fx[e].handle)).collect();
         assert_eq!(got, vec![(4, 7), (4, 6)]);
         assert_eq!(s.0.last_handle(), 7);
@@ -805,41 +762,48 @@ mod tests {
         // later saves keep the handles
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        assert_eq!(load(&mut s, &mut h, &mut file(items2), 0, 0xc9), 0);
+        assert_eq!(load(&mut s, &mut h, &mut file(items2), SaveVersion::minor(0xc9), sim_world), 0);
         let got: Vec<_> = list(&s).iter().map(|e| (h.fx[e].kind, h.fx[e].handle)).collect();
         assert_eq!(got, vec![(4, 9), (4, 0)]);
         // an effect's failed load: it is still added, and the load stops there
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
         let mut f = file(vec![('u', 5), ('i', 2), ('u', 4), ('u', 3)]);
-        assert_eq!(load(&mut s, &mut h, &mut f, 0, 0x10c), 5);
+        assert_eq!(load(&mut s, &mut h, &mut f, SaveVersion::minor(0x10c), sim_world), 5);
         assert_eq!(s.0.list_len(), 1);
         // a failed counter read still sets the counter (to the local's value)
         let mut s = Plain(EffectStore::new());
         s.0.set_last_handle(9);
-        assert_eq!(load(&mut s, &mut h, &mut file(vec![]), 0, 0x10c), 5);
+        assert_eq!(load(&mut s, &mut h, &mut file(vec![]), SaveVersion::minor(0x10c), sim_world), 5);
         assert_eq!(s.0.last_handle(), 0);
         // a negative count loads nothing and goes on to the goals
         let mut s = Plain(EffectStore::new());
         assert_eq!(
-            load(&mut s, &mut h, &mut file(vec![('u', 1), ('i', (-2i32) as u32), ('i', 0), ('u', 0)]), 0, 0x10c),
+            load(
+                &mut s,
+                &mut h,
+                &mut file(vec![('u', 1), ('i', (-2i32) as u32), ('i', 0), ('u', 0)]),
+                SaveVersion::minor(0x10c),
+                sim_world
+            ),
             0
         );
     }
 
     #[test]
     fn a_save_error_can_be_overwritten_by_the_next_effect() {
+        let sim_world = &mut ee_sim::World::new();
         let mut s = Plain(EffectStore::new());
         let mut h = Host::default();
-        made(&mut s, &mut h, 4);
-        made(&mut s, &mut h, 5);
+        made(&mut s, &mut h, 4, sim_world);
+        made(&mut s, &mut h, 5, sim_world);
         // the first effect's kind write fails; the second's succeed: the save goes on to the queue
         let mut f = Mem { fail_at: Some(2), ..Mem::default() };
-        assert_eq!(save(&mut s, &mut h, &mut f), 0);
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), 0);
         assert_eq!(f.items, vec![('u', 2), ('i', 2), ('u', 5), ('u', 2), ('u', 0), ('u', 0)]);
         // the last effect's error stops it before the queue
         let mut f = Mem { fail_at: Some(5), ..Mem::default() };
-        assert_eq!(save(&mut s, &mut h, &mut f), 5);
+        assert_eq!(save(&mut s, &mut h, &mut f, Vec::new(), sim_world), 5);
         assert_eq!(f.items.len(), 5);
     }
 }

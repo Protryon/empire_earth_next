@@ -4,11 +4,9 @@
 // the record keeps the C++ member names
 #![allow(non_snake_case)]
 
-use std::ffi::c_void;
-
 use ee_base::math::types::{Ge2DPoint, Ge3DPoint, GeTransformation};
 
-use crate::units::group_obj::EeUnitsGroup;
+use crate::ids::{GoalId, GroupId, ScenarioElementId};
 
 /// The run's values (`EESMEffectRun`'s second base): the calamity's point, the camera move's end and start, the task
 /// placement's point, the unit's transformation and the terrain's roll and pitch, the facing's transformation and
@@ -27,13 +25,13 @@ pub struct EeScenarioRunState {
     pub mCreateLocation: Ge2DPoint,
     pub mCreateTransform: GeTransformation,
     /// Active group for the current task.
-    pub mGroup: *mut EeUnitsGroup,
+    pub mGroup: Option<GroupId>,
     /// The calamity's class.
     pub mCalamity: u64,
     /// The load goal may be reused from the target unit.
-    pub mGoal: u64,
-    pub mGroupGoal: u64,
-    pub mUnitGoal: u64,
+    pub mGoal: Option<GoalId>,
+    pub mGroupGoal: Option<GoalId>,
+    pub mUnitGoal: Option<GoalId>,
     /// the run's Rust lists (allocated lazily on first use)
     lists: Option<Box<EeScenarioRunLists>>,
 }
@@ -51,6 +49,10 @@ pub struct EeScenarioRunLists {
 }
 
 impl EeScenarioRunState {
+    pub(super) fn task_group(&self) -> GroupId {
+        self.mGroup.expect("group created for task")
+    }
+
     /// The run's lists, made at their first use.
     pub fn lists(&mut self) -> &mut EeScenarioRunLists {
         self.lists.get_or_insert_with(Box::default)
@@ -74,11 +76,11 @@ impl Default for EeScenarioRunState {
             mGround: i,
             mCreateLocation: Ge2DPoint::default(),
             mCreateTransform: i,
-            mGroup: std::ptr::null_mut(),
+            mGroup: None,
             mCalamity: 0,
-            mGoal: 0,
-            mGroupGoal: 0,
-            mUnitGoal: 0,
+            mGoal: None,
+            mGroupGoal: None,
+            mUnitGoal: None,
             lists: None,
         }
     }
@@ -91,7 +93,8 @@ pub fn ee_scenario_run_state_new() -> EeScenarioRunState {
 
 /// Temporary values owned by one invocation of an effect.
 pub struct EeScenarioRun {
-    pub ctx: crate::scenario::entry::EeScenarioHostContext,
+    pub effect: ScenarioElementId,
+    pub object: Option<ScenarioElementId>,
     pub state: EeScenarioRunState,
     pub text: crate::wide_text::WideText,
     pub wall_pieces: Vec<u64>,
@@ -99,9 +102,10 @@ pub struct EeScenarioRun {
 
 impl EeScenarioRun {
     /// Creates a new effect run for `effect`.
-    pub fn new(effect: *mut c_void) -> Self {
+    pub fn new(effect: ScenarioElementId) -> Self {
         Self {
-            ctx: crate::scenario::entry::EeScenarioHostContext { effect, ..Default::default() },
+            effect,
+            object: None,
             state: ee_scenario_run_state_new(),
             text: crate::wide_text::WideText::new(),
             wall_pieces: Vec::new(),

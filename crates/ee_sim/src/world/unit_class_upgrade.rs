@@ -5,10 +5,8 @@
 //! and every unit's `mStats` points to its player's upgrade for its class.
 
 use std::mem::offset_of;
-use std::sync::atomic::AtomicBool;
 
 use crate::ids::ClassId;
-use crate::units::stats::{stats_from_fields, EeUnitStatsRecord};
 use crate::wide_text::WideText;
 use crate::world::heads::UnitClassUpgradeHead;
 use crate::world::stats_fields::{EeUnitsUnitClassUpgradeFields, EeUnitsUnitClassUpgradeLinks};
@@ -27,8 +25,11 @@ pub struct UnitClassUpgrade {
     pub total_cost: i32,
     /// `mName`: the upgraded class's name (a civilization's or a scenario's rename).
     name: WideText,
-    pub is_loading_media: AtomicBool,
-    pub is_loading_buttons: AtomicBool,
+    /// A load of its media or buttons has begun and not finished.
+    pub(crate) loading_media: bool,
+    pub(crate) loading_buttons: bool,
+    /// The world's handle for this record while it is registered.
+    pub(super) key: Option<crate::ids::StatsHandle>,
 }
 
 const _: () = {
@@ -54,8 +55,9 @@ impl UnitClassUpgrade {
             levels: [1; 16],
             total_cost: 0,
             name: WideText::new(),
-            is_loading_media: AtomicBool::new(false),
-            is_loading_buttons: AtomicBool::new(false),
+            loading_media: false,
+            loading_buttons: false,
+            key: None,
         })
     }
 
@@ -69,11 +71,6 @@ impl UnitClassUpgrade {
     #[inline]
     pub fn name_mut(&mut self) -> &mut WideText {
         &mut self.name
-    }
-
-    /// Reads the compact [`EeUnitStatsRecord`] snapshot from `self.fields`.
-    pub fn stats_record(&self) -> EeUnitStatsRecord {
-        stats_from_fields(&self.fields)
     }
 
     /// Typed class id of the owning `UnitClass` (`mUnitClass`).
@@ -122,15 +119,10 @@ mod tests {
 
     #[test]
     fn upgrade_allocates_initializes_levels_and_drops_cleanly() {
-        let mut upg = UnitClassUpgrade::new(None);
+        let upg = UnitClassUpgrade::new(None);
         assert_eq!(upg.levels, [1; 16]);
         assert_eq!(upg.total_cost, 0);
         assert!(!upg.name().is_null());
-        upg.fields.mMaxHitPoints = 250;
-        upg.fields.mCanFireOverWalls = true;
-        let rec = upg.stats_record();
-        assert_eq!(rec.max_hit_points, 250);
-        assert_eq!(rec.can_fire_over_walls, 1);
     }
 
     #[test]

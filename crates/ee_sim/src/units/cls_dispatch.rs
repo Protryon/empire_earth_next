@@ -1,32 +1,31 @@
 //! Unit-class properties resolved from the live category and kind flags.
+use crate::ids::UnitClassHandle;
 use crate::units::kinds::*;
 
 /// Ordinary clicks ignore ambient objects. Group selection may include a path point.
 pub fn pickable(category: usize, unit_type: u32, flare: bool) -> bool {
     let kinds = EE_UNIT_CLASS_KINDS.get(category).copied().unwrap_or(0);
-    kinds & EE_CLASS_KIND_AMBIENT == 0 && (kinds & EE_CLASS_KIND_BUILDING == 0 || (!flare && unit_type != 0x16e))
+    kinds & EE_CLASS_KIND_AMBIENT == 0
+        && (kinds & EE_CLASS_KIND_BUILDING == 0 || (!flare && unit_type as i32 != ee_data::known::unit::VOLCANO))
 }
 
 pub fn selectable(category: usize, unit_type: u32, flare: bool) -> bool {
     if EE_UNIT_CLASS_KINDS.get(category).is_some_and(|k| k & EE_CLASS_KIND_AMBIENT != 0) {
-        unit_type == 0xdf
+        unit_type as i32 == ee_data::known::unit::PATHPOINT
     } else {
         pickable(category, unit_type, flare)
     }
 }
 
-pub fn unload_failed_text(class: u64) -> i32 {
-    crate::units::rec::with_class(class, |c| {
-        let kinds = class_kinds_of(c.category() as u32);
-        if kinds & EE_CLASS_KIND_FORTRESS != 0 {
-            0x7c39
-        } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
-            0x7c38
-        } else {
-            0
-        }
-    })
-    .unwrap_or(0)
+pub(crate) fn unload_message(category: u32) -> i32 {
+    let kinds = class_kinds_of(category);
+    if kinds & EE_CLASS_KIND_FORTRESS != 0 {
+        0x7c39
+    } else if kinds & EE_CLASS_KIND_TRANSPORT != 0 {
+        0x7c38
+    } else {
+        0
+    }
 }
 
 pub fn is_building(category: usize) -> bool {
@@ -40,8 +39,9 @@ pub fn flies_over(category: usize, domains: u8) -> bool {
     })
 }
 
-pub fn class_flies_over(class: u64) -> bool {
-    crate::units::rec::with_class(class, |c| flies_over(c.category() as usize, c.domains())).unwrap_or(false)
+pub fn class_flies_over(class: impl Into<Option<UnitClassHandle>>, world: &crate::World) -> bool {
+    crate::world::ClassView::from_world_handle(world, class)
+        .is_some_and(|c| flies_over(c.category() as usize, c.domains()))
 }
 
 /// Aircraft require air traffic control and exclude building classes.
@@ -54,8 +54,8 @@ pub fn is_aircraft(c: &crate::world::UnitClass) -> bool {
         && !is_land_building(category as usize)
 }
 
-pub fn class_is_land_building(class: u64) -> bool {
-    crate::units::rec::with_class(class, |c| is_land_building(c.category() as usize)).unwrap_or(false)
+pub fn class_is_land_building(class: Option<UnitClassHandle>, world: &crate::World) -> bool {
+    crate::world::ClassView::from_world_handle(world, class).is_some_and(|c| is_land_building(c.category() as usize))
 }
 
 /// Fortresses override the naval and space exclusions before the base building test.

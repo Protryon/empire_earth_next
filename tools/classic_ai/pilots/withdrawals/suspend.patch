@@ -1,0 +1,30 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -615,6 +615,9 @@
+                     local at_home = targeted_retreat(memory) and memory.town_x and memory.town_x >= 0
+                         and near(v, memory.town_x, memory.town_y, FLEE_RANGE)
+                     add_zone(memory, v.x, v.y, time, at_home)
++                    if at_home and not boat then
++                        memory.shelling = {x = a.x, y = a.y, range = a.range or 0, t = time}
++                    end
+                 end
+             end
+             if v ~= nil and a ~= nil and v.category == "citizen" and a.player ~= nil and a.player > 0
+@@ -730,10 +733,16 @@
+         end
+     end
+     if #run > 0 then
++        local hx, hy = view.town_x, view.town_y
++        local shell = memory.shelling
++        if shell and view.time - shell.t < 30000 then
++            print(string.format("classic_lua flee.shelling n=%d at=%d,%d range=%d", #run, shell.x, shell.y, shell.range))
++            return
++        end
+         for _, id in ipairs(run) do
+             R.add_idle(rm, id)
+         end
+-        retreat(memory, run, view.town_x, view.town_y, view.time)
++        retreat(memory, run, hx, hy, view.time)
+         print(string.format("classic_lua flee n=%d zones=%d", #run, #rm.danger))
+     end
+ end

@@ -6,7 +6,7 @@
 //! `SetDiplomaticStance`) and drops it with the player object (`~RTSPlayer`); the capture's USCK check compares the
 //! world's players with it.
 //!
-//! Determinism: a `BTreeMap` by the object's address, read by key only; plain stores of the C++ values.
+//! Determinism: a `BTreeMap` by the player's handle, read by key only; plain stores of the C++ values.
 
 use std::collections::BTreeMap;
 
@@ -41,6 +41,10 @@ impl Players {
     /// The player object goes. True when it had a table.
     pub fn drop_player(&mut self, object: u64) -> bool {
         self.players.remove(&object).is_some()
+    }
+
+    pub(super) fn hostile_to(&self, owner: u64, player: u64) -> bool {
+        hostile_to(&self.players, owner, player)
     }
 
     pub fn get(&self, object: u64) -> Option<&PlayerRecord> {
@@ -104,17 +108,6 @@ pub(super) fn hostile_to(records: &BTreeMap<u64, PlayerRecord>, owner: u64, play
     records.get(&owner).and_then(|p| p.enemies.get(me.id as usize)).is_some_and(|&value| value != 0)
 }
 
-#[cfg(not(test))]
-pub(super) struct HostileTo(pub u64);
-
-#[cfg(not(test))]
-impl super::player::PlayerQuery for HostileTo {
-    type Output = bool;
-    fn read(self, w: &crate::World, owner: u64) -> bool {
-        hostile_to(&w.unit_players.players, owner, self.0)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +149,8 @@ mod tests {
         let mut p = Players::new();
         p.set(0x100, rec(1));
         p.set(0x200, rec(2));
+        assert!(p.hostile_to(0x100, 0x200));
+        assert!(!p.hostile_to(0x100, 0x300));
         assert_eq!(p.enemy(0x100, 1), Some(0));
         assert_eq!(p.enemy(0x100, 2), Some(1));
         assert_eq!(p.enemy(0x100, 17), None);
@@ -164,6 +159,8 @@ mod tests {
         let mut allied = rec(1);
         allied.enemies[2] = 0;
         p.set(0x100, allied);
+        assert!(!p.hostile_to(0x100, 0x200));
+        assert!(p.hostile_to(0x200, 0x100));
         assert_eq!(p.enemy(0x100, 2), Some(0));
         assert_eq!(p.check(&[(0x100, allied), (0x200, rec(2))]), 0);
         assert_eq!(p.check(&[(0x100, rec(1)), (0x400, rec(4))]), 2);

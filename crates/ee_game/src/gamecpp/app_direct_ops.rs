@@ -12,527 +12,359 @@ pub(crate) use stubs::*;
 mod stubs {
 
     use super::super::P;
+    use ee_base::fs::FileHandle;
 
-    pub(crate) fn data_path_find_file(_: P, _: &mut P) -> i32 {
+    pub(crate) fn data_path_find_file(_: P, _: &mut FileHandle, _sim_world: &mut ee_sim::World) -> i32 {
         0
     }
-    pub(crate) fn st_player_is_local_name(_: P) -> bool {
+    pub(crate) fn st_player_is_local_name(_: P, _sim_world: &mut ee_sim::World) -> bool {
         false
     }
-    pub(crate) fn message_show_error(_: P, _: P) {}
-    pub(crate) fn window_resize(_: u32, _: u32) {}
+    pub(crate) fn message_show_error(_: P, _: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn window_resize(_: u32, _: u32, _sim_world: &mut ee_sim::World) {}
     pub(crate) fn display_logical_size(_: &mut i32, _: &mut i32) -> i32 {
         0
     }
-    pub(crate) fn game_size_from_preferences() {}
+    pub(crate) fn game_size_from_preferences(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn screen_mode_count(_: u32) -> u32 {
         0
     }
-    pub(crate) fn screen_set_mode(_: u32, _: u32) {}
+    pub(crate) fn screen_set_mode(_: &ee_render::renderer::system::Graphics, _: u32, _: u32) {}
     pub(crate) fn screen_current_mode_index() -> i64 {
         0
     }
-    pub(crate) fn data_archive_present() -> bool {
+    pub(crate) fn data_archive_present(_sim_world: &mut ee_sim::World) -> bool {
         false
     }
-    pub(crate) fn pl_add_pending_units(_: P, _: bool, _: bool) {}
-    pub(crate) fn mouse_pointer_post_surface() {}
-    pub(crate) fn mouse_set_window_bounds() {}
-    pub(crate) fn gfx_effects_sort_media() {}
+    pub(crate) fn pl_add_pending_units(
+        _: &crate::sim_world::WorldCell,
+        _: P,
+        _: bool,
+        _: bool,
+        _sim_world: &mut ee_sim::World,
+    ) {
+    }
+    pub(crate) fn mouse_set_window_bounds(_sim_world: &mut ee_sim::World) {}
     pub(crate) fn screen_mode(_: u32, _: Option<u32>) -> ee_render::dx7::screen::VideoMode {
         Default::default()
     }
     pub(crate) fn screen_desktop_rect() -> ee_base::math::types::GeRectangle {
         Default::default()
     }
-    pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
+    pub(crate) fn window_client_origin(_sim_world: &mut ee_sim::World) -> ee_base::math::types::Ge2DPoint {
         Default::default()
     }
-    pub(crate) fn new_data_preloading() {}
-    pub(crate) fn preload_delete() {}
-    pub(crate) fn new_user_interface(_: ee_sim::rmap::object::GeneratorCatalog) {}
-    pub(crate) fn user_interface_delete() {}
-    pub(crate) fn w_delete_influence(_: P) {}
-    pub(crate) fn w_create_influence_table(_: P, _: P) {}
-    pub(crate) fn st_delete_effects(_: P) {}
-    pub(crate) fn w_set_effect_manager(_: P, _: P) {}
-    pub(crate) fn tech_apply_saved(_: P) {}
-    pub(crate) fn pref_set_rasterizer_name() {}
-    pub(crate) fn rasterizer_is_preferred() -> bool {
+    pub(crate) fn new_data_preloading(_: &'static crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn preload_delete(_: &crate::preload_queue::PreloadQueue, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn new_user_interface(
+        _: &'static crate::sim_world::WorldCell,
+        _: ee_sim::rmap::object::GeneratorCatalog,
+        _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+    }
+    pub(crate) fn user_interface_delete(_sim_world: &mut ee_sim::World) {}
+    pub(crate) fn st_delete_effects(_: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn w_set_effect_manager(_: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn pref_set_rasterizer_name(_sim_world: &mut ee_sim::World) {}
+    pub(crate) fn rasterizer_is_preferred(_sim_world: &mut ee_sim::World) -> bool {
         false
     }
-    pub(crate) fn rast_activate_screen(_: bool, _: u32) -> i64 {
+    pub(crate) fn rast_activate_screen(
+        _: &ee_render::renderer::system::Graphics,
+        _: bool,
+        _: ee_render::gestate::PixelFormatId,
+        _sim_world: &mut ee_sim::World,
+    ) -> i64 {
         0
     }
-    pub(crate) fn screen_capture() -> i64 {
+    pub(crate) fn screen_capture(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) -> i64 {
         0
     }
-    pub(crate) fn screen_release_window() {}
-    pub(crate) fn st_new_environment_manager() -> P {
+    pub(crate) fn screen_release_window(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn st_delete_scenario(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn w_delete_scenario(_: &crate::sim_world::WorldCell, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn w_create_minimap(_: &crate::rts::minimap::Published, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn ge_initialize(_: &ee_render::renderer::system::Graphics, _sim_world: &mut ee_sim::World) -> i64 {
         0
     }
-    pub(crate) fn st_delete_scenario(_: P) {}
-    pub(crate) fn w_delete_scenario(_: P) {}
-    pub(crate) fn w_create_minimap(_: P) {}
-    pub(crate) fn ge_initialize() -> i64 {
+    pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32, _sim_world: &mut ee_sim::World) -> i64 {
         0
     }
-    pub(crate) fn create_game_window(_: f32, _: f32, _: u32, _: u32, _: u32) -> i64 {
-        0
+    pub(crate) fn delete_game_window(_sim_world: &mut ee_sim::World) {}
+    pub(crate) fn st_delete_map(_: &crate::sim_world::WorldCell, _: P, _sim_world: &mut ee_sim::World) {}
+    pub(crate) fn new_graphics(
+        _: &'static crate::sim_world::WorldCell,
+        _: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
     }
-    pub(crate) fn delete_game_window() {}
-    pub(crate) fn st_delete_map(_: P) {}
-    pub(crate) fn new_graphics() {}
 }
 
 #[cfg(not(test))]
 mod imp {
-    use core::ffi::c_void;
-    use core::ptr::addr_of;
 
-    use ee_base::fs::path_obj::EeFsPath;
-    use ee_base::fs::spec::{EeFsSpec, EeFsString, TempSpec};
-    use ee_base::ustring::{ee_ustring_startup_path, EeUStringObj};
-    use ee_render::dx7::gx::{RawGx, RawHost};
-    use ee_render::ge::cppobj;
-    use ee_render::ge::smallobj::{ee_ge_win_resize, ee_ge_win_size};
+    use ee_base::fs::FileHandle;
+    use ee_base::ustring::startup_path;
+    use ee_render::dx7::gx::RawHost;
 
     use super::super::global_objects as gobj;
-    use super::super::globals as g;
     use super::super::rast::rast_on;
     use super::super::records as rec;
     use super::super::{wstr, P};
 
     /// cbindgen:ignore
     mod sys {
-        pub(crate) use crate::rts::mouse_pointer::ee_rts_mouse_pointer_post;
-        pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_construct;
-        pub(crate) use crate::screens::ui_objects_ffi::ee_screens_ui_destroy;
+        pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_construct;
+        pub(crate) use crate::ui_runtime::ui_objects_ffi::ee_screens_ui_destroy;
 
-        pub(crate) use ee_base::plat_core::message::PlatMessageShow;
-        pub(crate) use ee_base::plat_sys::file::imp::PlatPathGetAttributes;
-        pub(crate) use ee_base::plat_winit::exports::PlatWindowGetDisplayLogicalSize;
-        pub(crate) use ee_render::gfx::geffect_table::ee_gfx_geffect_sort_media;
-        pub(crate) use ee_render::gx::ffi::gx_game_size;
+        pub(crate) use ee_base::plat_core::message::show_message;
+        pub(crate) use ee_base::plat_winit::primary_display_logical_size;
+        pub(crate) use ee_render::gx::ffi::game_size;
     }
 
-    #[inline]
-    fn ptr<T>(h: usize) -> *mut T {
-        core::ptr::with_exposed_provenance_mut(h)
-    }
-
-    #[inline]
-    fn cptr<T>(h: usize) -> *const T {
-        core::ptr::with_exposed_provenance(h)
-    }
-
-    fn startup(directory: bool) -> *const EeFsString {
-        ee_ustring_startup_path(directory) as *const EeFsString
-    }
-
-    fn path_of(path: usize) -> *mut EeFsPath {
-        super::super::cppobj_counted::<EeFsPath>(path)
-    }
-
-    fn ustring_global_bytes(g: *const c_void) -> Vec<u8> {
-        wstr::narrow::bytes(g as usize)
-    }
-
-    fn game_window_rust() -> *mut ee_render::ge::smallobj::EeGeWin {
-        super::super::cppobj_plain(g::get!(gGameWindow) as usize)
+    /// `gGameWindow`, which these calls need made.
+    fn made_game_window() -> ee_render::ge::cppobj::WindowShell {
+        super::super::game_window().expect("the game window")
     }
 
     enum AppCmd<'a> {
-        DataPathFindFile(P, &'a mut P),
+        DataPathFindFile(P, &'a mut FileHandle),
         StPlayerIsLocalName(P),
         MessageShowError(P, P),
         WindowResize(u32, u32),
         GameSizeFromPreferences,
-        DataAddArchive(P),
+        DataAddArchive(crate::menu::file_archive::ArchiveKey),
         DataArchivePresent,
-        PlAddPendingUnits(P, bool, bool),
-        MousePointerPostSurface,
+
         MouseSetWindowBounds,
         WindowClientOrigin(&'a mut ee_base::math::types::Ge2DPoint),
-        NewDataPreLoading,
-        PreloadDelete,
-        NewUserInterface(ee_sim::rmap::object::GeneratorCatalog),
-        UserInterfaceDelete,
-        WDeleteInfluence(P),
-        WCreateInfluenceTable(P, P),
+        PreloadDelete(&'a crate::preload_queue::PreloadQueue),
         StDeleteEffects(P),
-        WSetEffectManager(P, P),
-        TechApplySaved(P),
+        WSetEffectManager(P),
         PrefSetRasterizerName,
         RasterizerIsPreferred,
-        RastActivateScreen(bool, u32),
-        ScreenCapture,
-        ScreenReleaseWindow(u32),
-        StNewEnvironmentManager,
-        StDeleteScenario(P),
-        WDeleteScenario(P),
-        WCreateMiniMap(P),
-        GeInitialize,
+        RastActivateScreen(&'a ee_render::renderer::system::Graphics, bool, ee_render::gestate::PixelFormatId),
+        ScreenCapture(&'a ee_render::renderer::system::Graphics),
+        ScreenReleaseWindow(&'a ee_render::renderer::system::Graphics, u32),
+        WCreateMiniMap(&'a crate::rts::minimap::Published),
+        GeInitialize(&'a ee_render::renderer::system::Graphics),
         CreateGameWindow(f32, f32, u32, u32, u32),
         DeleteGameWindow,
-        StDeleteMap(P),
-        NewGraphics,
+        StDeleteMap(&'a crate::sim_world::WorldCell, P),
     }
 
-    fn exec(cmd: AppCmd<'_>) -> i64 {
-        // SAFETY: each arm operates on live game/startup/world objects owned by the game globals
-        unsafe {
-            match cmd {
-                AppCmd::DataPathFindFile(name_h, out) => {
-                    let name = ee_base::ustring::OwnedUString::from_bytes(&wstr::bytes(name_h));
-                    let mut dir = TempSpec::startup();
-                    let mut spec: *mut EeFsSpec = core::ptr::null_mut();
-                    let r = crate::gamecpp::startup::with_data_path(|path| path.find_file(&name, &mut spec, &mut dir.0))
-                        .unwrap_or(ee_base::fs::status::NOT_FOUND) as i64;
-                    *out = spec as P;
-                    r
+    fn exec(cmd: AppCmd<'_>, sim_world: &mut ee_sim::World) -> i64 {
+        match cmd {
+            AppCmd::DataPathFindFile(name_h, out) => {
+                let name = wstr::bytes(name_h);
+                let found = crate::gamecpp::startup::with_data_path(|path| path.find_owned(&name))
+                    .unwrap_or(Err(ee_base::fs::Error::NotFound));
+                let (spec, r) = match found {
+                    Ok(found) => (found.into_handle(), 0),
+                    Err(error) => (FileHandle::NULL, error.code()),
+                };
+                *out = spec;
+                r as i64
+            }
+            AppCmd::StPlayerIsLocalName(pl) => {
+                let owned = std::ffi::CString::new(crate::civilization::profile::Text::Name.read(pl as u64, sim_world))
+                    .unwrap_or_default();
+                let other = wstr::c_string(gobj::settings_addr() + gobj::SET_PLAYER_NAME);
+                let other = other.as_deref().unwrap_or(c"");
+                (ee_base::plat_core::string::compare_ignore_case(owned.as_bytes(), other.to_bytes()) == 0) as i64
+            }
+            AppCmd::MessageShowError(text_h, title_h) => {
+                // The platform dialog can process nested UI events that change either string.
+                let text = wstr::c_string(text_h);
+                let title = wstr::c_string(title_h);
+                // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
+                sys::show_message(text.as_deref().unwrap_or(c""), title.as_deref().unwrap_or(c""), 1 | 4 | 8);
+                0
+            }
+            AppCmd::WindowResize(w, h) => {
+                made_game_window().get().resize(w, h);
+                0
+            }
+            AppCmd::GameSizeFromPreferences => {
+                // game_size is ee_render's arithmetic: it cannot reach the settings again
+                gobj::with_settings_mut(|s| {
+                    (s.mGameWindowWidth, s.mGameWindowHeight) = sys::game_size(s.mUIScale as u32, !s.mFullScreen);
+                });
+                0
+            }
+            AppCmd::DataAddArchive(archive) => {
+                crate::gamecpp::startup::with_data_path_mut(|data| {
+                    crate::menu::file_archive::with(archive, |a| data.add_archive(a, true))
+                });
+                0
+            }
+            AppCmd::DataArchivePresent => {
+                let mut path = startup_path(false).to_vec();
+                path.extend_from_slice(&startup_path(true));
+                path.extend_from_slice(b"data\\data");
+                // `gU530B88`, the saved-game extension: set once to ".ssa" at start-up
+                path.extend_from_slice(b".ssa");
+                ee_base::plat_sys::game_file::attributes(&path).is_ok() as i64
+            }
+            AppCmd::MouseSetWindowBounds => {
+                let (width, height) = super::super::published_window_size().expect("the game window");
+                let (w, h) = (width as f32, height as f32);
+                crate::rts::mouse::with(|m| {
+                    m.set_bounds(ee_base::math::types::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h }, false)
+                });
+                0
+            }
+            AppCmd::WindowClientOrigin(out) => {
+                if let Some(window) = super::super::game_window() {
+                    *out = *window.get().origin();
                 }
-                AppCmd::StPlayerIsLocalName(pl) => {
-                    let owned = std::ffi::CString::new(ee_sim::units::player_objects::player_name(pl as u64))
-                        .unwrap_or_default();
-                    let other = wstr::c_string(gobj::settings() as usize + gobj::SET_PLAYER_NAME);
-                    let other = other.as_deref().unwrap_or(c"");
-                    (ee_base::plat_core::string::PlatMbsICmp(owned.as_bytes(), other.to_bytes()) == 0) as i64
+                0
+            }
+            AppCmd::PreloadDelete(preload) => {
+                crate::preload::ee_preload_destruct(preload);
+                0
+            }
+            AppCmd::StDeleteEffects(p) => {
+                crate::sim_world::WorldScope::outputs(sim_world)
+                    .apply(|scope| crate::gamecpp::fx_world::free_slot(scope.token(), p, sim_world));
+                0
+            }
+            AppCmd::WSetEffectManager(mgr) => {
+                let old = rec::world_fields(&sim_world.shared).mEffectManager as P;
+                crate::sim_world::WorldScope::outputs(sim_world)
+                    .apply(|scope| crate::gamecpp::fx_world::free_slot(scope.token(), old, sim_world));
+                rec::with_world_fields_mut(&sim_world.shared, |r| r.mEffectManager = mgr);
+                // the state transfers its unique, live manager slot here
+                if let Some(active) = crate::gamecpp::fx_world::manager_in(mgr) {
+                    active.activate();
                 }
-                AppCmd::MessageShowError(text_h, title_h) => {
-                    // The platform dialog can process nested UI events that change either string.
-                    let text = wstr::c_string(text_h);
-                    let title = wstr::c_string(title_h);
-                    // PLAT_MESSAGE_ERROR (1) | PLAT_MESSAGE_SYSTEM_MODAL (4) | PLAT_MESSAGE_FOREGROUND (8)
-                    sys::PlatMessageShow(
-                        text.as_ref().map_or(core::ptr::null(), |s| s.as_ptr()),
-                        title.as_ref().map_or(core::ptr::null(), |s| s.as_ptr()),
-                        1 | 4 | 8,
-                    );
-                    0
-                }
-                AppCmd::WindowResize(w, h) => {
-                    ee_ge_win_resize(game_window_rust(), w, h);
-                    0
-                }
-                AppCmd::GameSizeFromPreferences => {
-                    let pr = gobj::settings();
-                    sys::gx_game_size(
-                        (*pr).mUIScale as u32,
-                        !(*pr).mFullScreen,
-                        core::ptr::addr_of_mut!((*pr).mGameWindowWidth),
-                        core::ptr::addr_of_mut!((*pr).mGameWindowHeight),
-                    );
-                    0
-                }
-                AppCmd::DataAddArchive(archive) => {
-                    let _guard = crate::gamecpp::startup::DATA_PATH_ACCESS.lock().unwrap();
-                    let data = g::get!(gDataPath);
-                    if !data.is_null() {
-                        crate::screens::file_archive::with(archive, |a| (*path_of(data as usize)).add_archive(a, true));
-                    }
-                    0
-                }
-                AppCmd::DataArchivePresent => {
-                    let mut path = (*startup(false)).bytes().to_vec();
-                    path.extend_from_slice((*startup(true)).bytes());
-                    path.extend_from_slice(b"data\\data");
-                    path.extend_from_slice(&ustring_global_bytes(addr_of!(gobj::gU530B88).cast()));
-                    path.push(0);
-                    (sys::PlatPathGetAttributes(path.as_ptr().cast()) != u32::MAX) as i64
-                }
-                AppCmd::PlAddPendingUnits(pl, a, b) => {
-                    ee_sim::units::player_units::add_pending_units(pl as u64, a, b);
-                    0
-                }
-                AppCmd::MousePointerPostSurface => {
-                    let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                    let surf = super::super::rast::rast_on(sid).primary_surface();
-                    sys::ee_rts_mouse_pointer_post(0x405, surf);
-                    0
-                }
-                AppCmd::MouseSetWindowBounds => {
-                    let win = g::get!(gGameWindow) as usize;
-                    let w = ee_ge_win_size(cppobj::plain(win), false) as f32;
-                    let h = ee_ge_win_size(cppobj::plain(win), true) as f32;
-                    ee_render::gfx::input_views::set_mouse_bounds(
-                        ee_base::records::GeRectangle { left: 0.0, top: 0.0, right: w, bottom: h },
-                        false,
-                    );
-                    0
-                }
-                AppCmd::WindowClientOrigin(out) => {
-                    let window = game_window_rust();
-                    if !window.is_null() {
-                        *out = *ee_render::ge::smallobj::ee_ge_win_origin(window);
-                    }
-                    0
-                }
-                AppCmd::NewDataPreLoading => {
-                    g::set!(gDataPreLoading, crate::preload::ee_preload_construct(0));
-                    0
-                }
-                AppCmd::PreloadDelete => {
-                    let ptr = g::swap!(gDataPreLoading, core::ptr::null_mut());
-                    crate::preload::ee_preload_destruct(ptr);
-                    0
-                }
-                AppCmd::NewUserInterface(generators) => {
-                    let ptr = sys::ee_screens_ui_construct(generators);
-                    g::set!(gUserInterface, ptr.cast());
-                    0
-                }
-                AppCmd::UserInterfaceDelete => {
-                    let ptr = g::swap!(gUserInterface, core::ptr::null_mut());
-                    if !ptr.is_null() {
-                        sys::ee_screens_ui_destroy(ptr.cast());
-                    }
-                    0
-                }
-                AppCmd::WDeleteInfluence(w) => {
-                    let tbl = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
-                    if !tbl.is_null() {
-                        drop(Box::from_raw(tbl));
-                    }
-                    0
-                }
-                AppCmd::WCreateInfluenceTable(w, map_h) => {
-                    let old = rec::world(w).mInfluenceTable as *mut InfluenceTableObj;
-                    if !old.is_null() {
-                        drop(Box::from_raw(old));
-                    }
-                    let map_size = crate::rts::map::map_ref(map_h).rts.mSize;
-                    let num_players = rec::world_rts(w).mNumPlayers;
-                    let new_tbl = Box::into_raw(Box::new(InfluenceTableObj {
-                        table: Box::new(ee_sim::cp::influence::EeCpInfluence::new(
-                            map_size as u32,
-                            9,
-                            num_players as u32,
-                        )),
-                        region_size: 9,
-                        num_players,
-                    }));
-                    rec::world(w).mInfluenceTable = new_tbl.cast();
-                    0
-                }
-                AppCmd::StDeleteEffects(p) => {
-                    if p != 0 {
-                        let b = Box::from_raw(p as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager);
-                        crate::sim_world::WorldScope::with_current(|scope| {
-                            ee_render::gfx::ffi_manager::ee_gfx_manager_free(scope.token(), *b)
-                        });
-                    }
-                    0
-                }
-                AppCmd::WSetEffectManager(w, mgr) => {
-                    let old = rec::world(w).mEffectManager as *mut *mut ee_render::gfx::ffi_manager::EeGfxEffectManager;
-                    if !old.is_null() {
-                        let b = Box::from_raw(old);
-                        crate::sim_world::WorldScope::with_current(|scope| {
-                            ee_render::gfx::ffi_manager::ee_gfx_manager_free(scope.token(), *b)
-                        });
-                    }
-                    rec::world(w).mEffectManager = ptr(mgr);
-                    0
-                }
-                AppCmd::TechApplySaved(p) => {
-                    ee_sim::tech::nodes::ee_tech_walk_tree(
-                        &crate::tech_tree::host::Game,
-                        ee_sim::tech::nodes::EeTechTreeOp::ApplySavedState,
-                        crate::tech_tree::objects::live_tree(p),
-                        i32::from(rec::g_fields().mLoadingSavedGame),
-                        1,
-                        None,
-                    );
-                    0
-                }
-                AppCmd::PrefSetRasterizerName => {
-                    let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
-                        as *const EeUStringObj;
-                    let dst =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *mut EeUStringObj;
-                    (*dst).assign_bytes((*rname).bytes());
-                    0
-                }
-                AppCmd::RasterizerIsPreferred => {
-                    let rast = g::get!(gRasterizer) as *const *mut ee_render::ge::rastobj::EeGeRasterizer;
-                    let rname = ee_render::ge::rastobj::ee_ge_rast_get(*rast, ee_render::ge::rastobj::EeGeRastVal::Name)
-                        as *const EeUStringObj;
-                    let pref =
-                        (addr_of!(gobj::gGamePreferences) as usize + gobj::SET_RASTERIZER_NAME) as *const EeUStringObj;
-                    let a_ptr = (*rname).string();
-                    let b_ptr = (*pref).string();
-                    let eq = if a_ptr.is_null() || b_ptr.is_null() {
-                        a_ptr.is_null() && b_ptr.is_null()
-                    } else {
-                        (*rname).bytes() == (*pref).bytes()
-                    };
-                    i64::from(eq)
-                }
-                AppCmd::RastActivateScreen(full, format) => {
-                    let rast = g::get!(gRasterizer) as *const [*mut c_void; 2];
-                    let dx7 = (*rast)[1] as *mut ee_render::dx7::rastobj::EeDx7Rasterizer;
-                    let win = g::get!(gGameWindow);
-                    let win_rust = game_window_rust();
-                    let (sid, mode) = gobj::with_pref(|p| (p.mScreenID as u32, p.mScreenMode as u32));
-                    let Some(manager) = crate::gamecpp::texture_manager::current() else {
-                        return ee_base::fs::status::NOT_FOUND as i64;
-                    };
-                    ee_render::dx7::rastobj::ee_dx7r_activate_screen(
-                        dx7,
-                        sid,
-                        manager.address(),
-                        win,
-                        ee_ge_win_size(win_rust, false) as u32,
-                        ee_ge_win_size(win_rust, true) as u32,
-                        mode,
-                        full,
-                        format,
-                    ) as i64
-                }
-                AppCmd::ScreenCapture => {
-                    let (sid, full) = gobj::with_pref(|p| (p.mScreenID as u32, p.mFullScreen));
-                    rast_on(sid)
-                        .with_display(|screen| {
+                0
+            }
+            AppCmd::PrefSetRasterizerName => {
+                rast_on(0).with_name(|name| gobj::set_rasterizer_name(name.as_bytes()));
+                0
+            }
+            AppCmd::RasterizerIsPreferred => {
+                let preferred = gobj::rasterizer_name();
+                let eq = rast_on(0).with_name(|name| name.as_bytes() == preferred.bytes());
+                i64::from(eq)
+            }
+            AppCmd::RastActivateScreen(graphics, full, format) => {
+                let window = made_game_window();
+                let (sid, mode) = gobj::with_settings(|p| (p.mScreenID as u32, p.mScreenMode as u32));
+                graphics.with_gx(|gx| {
+                    rast_on(sid).with_pair(|base, dx7| {
+                        let (width, height) = super::super::published_window_size().expect("the game window");
+                        dx7.activate_screen(gx, base, sid, window, width, height, mode, full, format)
+                    })
+                }) as i64
+            }
+            AppCmd::ScreenCapture(graphics) => {
+                let (sid, full) = gobj::with_settings(|p| (p.mScreenID as u32, p.mFullScreen));
+                rast_on(sid)
+                    .with_display(|screen| {
+                        graphics.with_gx(|gx| {
                             ee_render::dx7::scrobj::EeDx7Screen::capture(
                                 screen,
-                                &mut RawGx,
+                                gx,
                                 &mut RawHost,
-                                g::get!(gGameWindow),
+                                super::super::game_window().expect("the game window"),
                                 full,
-                            ) as i64
-                        })
-                        .expect("capture requires a display")
-                }
-                AppCmd::ScreenReleaseWindow(sid) => {
-                    rast_on(sid).with_display(|screen| {
+                            )
+                        }) as i64
+                    })
+                    .expect("capture requires a display")
+            }
+            AppCmd::ScreenReleaseWindow(graphics, sid) => {
+                rast_on(sid).with_display(|screen| {
+                    graphics.with_gx(|gx| {
                         ee_render::dx7::scrobj::EeDx7Screen::release(
                             screen,
-                            &mut RawGx,
+                            gx,
                             &mut RawHost,
-                            g::get!(gGameWindow),
-                        );
+                            super::super::game_window().expect("the game window"),
+                        )
                     });
-                    0
-                }
-                AppCmd::StNewEnvironmentManager => {
-                    let obj = Box::into_raw(Box::new(core::mem::zeroed::<ee_sim::records::EeEnvironmentFields>()));
-                    super::super::weather::ee_gamecpp_env_init(obj.cast());
-                    obj as usize as i64
-                }
-                AppCmd::StDeleteScenario(p) | AppCmd::WDeleteScenario(p) => {
-                    let target =
-                        if matches!(cmd, AppCmd::WDeleteScenario(_)) { rec::world(p).mScenarioManager as P } else { p };
-                    if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(target as u64) {
-                        ee_sim::scenario::entry::destroy_manager::<crate::gamecpp::scenario_host::Game>(id);
+                });
+                0
+            }
+            AppCmd::WCreateMiniMap(minimap) => {
+                let map = rec::world_rts(&sim_world.shared).mMap;
+                crate::rts::minimap::install(minimap, sim_world);
+                super::super::minimap::ee_gamecpp_minimap_set_map(minimap, map as P, sim_world);
+                0
+            }
+            AppCmd::GeInitialize(graphics) => graphics.with_gx(|gx| ee_render::ge::startup::initialize_game(gx)) as i64,
+            AppCmd::CreateGameWindow(x, y, w, h, flags) => {
+                let title = "Empire Earth: The Art of Conquest";
+                match ee_render::ge::game_hosts::create_game_window(x, y, w, h, title, flags) {
+                    Some(window) => {
+                        // (the original overwrote a previous window without deleting it)
+                        std::mem::forget(super::super::set_game_window(Some(window)));
+                        0
                     }
-                    0
+                    None => 1,
                 }
-                AppCmd::WCreateMiniMap(w) => {
-                    let map = (*(cptr::<ee_sim::records::EeRtsWorldFields>(w))).mMap;
-                    crate::rts::minimap::install();
-                    super::super::minimap::ee_gamecpp_minimap_set_map(map as P);
-                    0
-                }
-                AppCmd::GeInitialize => ee_render::ge::startup::ee_ge_initialize(g::get!(gInstance)) as i64,
-                AppCmd::CreateGameWindow(x, y, w, h, flags) => {
-                    let mut win = g::get!(gGameWindow);
-                    let r = ee_render::ge::game_hosts::ee_dx7sc_game_create_window(
-                        x,
-                        y,
-                        w,
-                        h,
-                        "Empire Earth: The Art of Conquest",
-                        flags,
-                        &mut win,
-                    ) as i64;
-                    g::set!(gGameWindow, win);
-                    r
-                }
-                AppCmd::DeleteGameWindow => {
-                    let win = g::swap!(gGameWindow, core::ptr::null_mut());
-                    ee_render::ge::game_hosts::ge_win_delete(win);
-                    0
-                }
-                AppCmd::StDeleteMap(p) => {
-                    super::super::map_more::map_delete(ptr(p));
-                    0
-                }
-                AppCmd::NewGraphics => {
-                    let sid = gobj::with_pref(|p| p.mScreenID as u32);
-                    let obj = Box::into_raw(Box::<crate::rts::graphics::EeRtsGraphicsFields>::default());
-                    crate::rts::graphics::construct_direct(
-                        obj as usize,
-                        g::get!(gRasterizer) as usize,
-                        sid,
-                        g::get!(gMouse) as usize,
-                        0,
-                    );
-                    g::set!(gGraphics, obj.cast());
-                    0
-                }
+            }
+            AppCmd::DeleteGameWindow => {
+                drop(super::super::set_game_window(None));
+                0
+            }
+            AppCmd::StDeleteMap(owner, p) => {
+                super::super::map_more::map_delete(owner, p as usize, sim_world);
+                0
             }
         }
     }
 
-    pub(crate) fn data_path_find_file(name: P, out: &mut P) -> i32 {
-        exec(AppCmd::DataPathFindFile(name, out)) as i32
+    pub(crate) fn data_path_find_file(name: P, out: &mut FileHandle, sim_world: &mut ee_sim::World) -> i32 {
+        exec(AppCmd::DataPathFindFile(name, out), sim_world) as i32
     }
-    pub(crate) fn st_player_is_local_name(pl: P) -> bool {
-        exec(AppCmd::StPlayerIsLocalName(pl)) != 0
+    pub(crate) fn st_player_is_local_name(pl: P, sim_world: &mut ee_sim::World) -> bool {
+        exec(AppCmd::StPlayerIsLocalName(pl), sim_world) != 0
     }
-    pub(crate) fn message_show_error(text: P, title: P) {
-        exec(AppCmd::MessageShowError(text, title));
+    pub(crate) fn message_show_error(text: P, title: P, sim_world: &mut ee_sim::World) {
+        exec(AppCmd::MessageShowError(text, title), sim_world);
     }
-    pub(crate) fn window_resize(w: u32, h: u32) {
-        exec(AppCmd::WindowResize(w, h));
+    pub(crate) fn window_resize(w: u32, h: u32, sim_world: &mut ee_sim::World) {
+        exec(AppCmd::WindowResize(w, h), sim_world);
     }
     pub(crate) fn display_logical_size(w: &mut i32, h: &mut i32) -> i32 {
-        let Some(size) = sys::PlatWindowGetDisplayLogicalSize(core::ptr::null_mut()) else { return 0 };
+        let Some(size) = sys::primary_display_logical_size() else { return 0 };
         (*w, *h) = size;
         1
     }
-    pub(crate) fn game_size_from_preferences() {
-        exec(AppCmd::GameSizeFromPreferences);
+    pub(crate) fn game_size_from_preferences(sim_world: &mut ee_sim::World) {
+        exec(AppCmd::GameSizeFromPreferences, sim_world);
     }
     pub(crate) fn screen_mode_count(sid: u32) -> u32 {
         rast_on(sid).with_display(|screen| screen.mode_count()).unwrap_or_default()
     }
-    pub(crate) fn screen_set_mode(sid: u32, idx: u32) {
+    pub(crate) fn screen_set_mode(graphics: &ee_render::renderer::system::Graphics, sid: u32, idx: u32) {
         rast_on(sid).with_display(|screen| {
-            screen.set_mode(&mut RawGx, &mut RawHost, idx);
+            graphics.with_gx(|gx| screen.set_mode(gx, &mut RawHost, idx));
         });
     }
     pub(crate) fn screen_current_mode_index() -> i64 {
-        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
         rast_on(sid).with_display(|screen| i64::from(screen.current_mode)).unwrap_or_default()
     }
-    pub(crate) fn data_add_archive(archive: P) {
-        exec(AppCmd::DataAddArchive(archive));
+    pub(crate) fn data_add_archive(archive: crate::menu::file_archive::ArchiveKey, sim_world: &mut ee_sim::World) {
+        exec(AppCmd::DataAddArchive(archive), sim_world);
     }
-    pub(crate) fn data_archive_present() -> bool {
-        exec(AppCmd::DataArchivePresent) != 0
+    pub(crate) fn data_archive_present(sim_world: &mut ee_sim::World) -> bool {
+        exec(AppCmd::DataArchivePresent, sim_world) != 0
     }
-    pub(crate) fn pl_add_pending_units(pl: P, a: bool, b: bool) {
-        exec(AppCmd::PlAddPendingUnits(pl, a, b));
+    pub(crate) fn pl_add_pending_units(
+        owner: &crate::sim_world::WorldCell,
+        pl: P,
+        a: bool,
+        b: bool,
+        sim_world: &mut ee_sim::World,
+    ) {
+        ee_sim::units::player_units::add_pending_units(owner, pl as u64, a, b, sim_world);
     }
-    pub(crate) fn mouse_pointer_post_surface() {
-        exec(AppCmd::MousePointerPostSurface);
-    }
-    pub(crate) fn mouse_set_window_bounds() {
-        exec(AppCmd::MouseSetWindowBounds);
-    }
-    pub(crate) fn gfx_effects_sort_media() {
-        let rows: Vec<_> = ee_data::db_tables::media()
-            .snapshot()
-            .into_iter()
-            .map(|p| {
-                let kind = crate::preload_media::graphic_object_fields_by_handle(p as u64).map(|fields| fields.mKind);
-                (p as usize, kind)
-            })
-            .collect();
-        sys::ee_gfx_geffect_sort_media(&rows);
+    pub(crate) fn mouse_set_window_bounds(sim_world: &mut ee_sim::World) {
+        exec(AppCmd::MouseSetWindowBounds, sim_world);
     }
     /// With no index, return the current mode. Missing screens and unavailable
     /// modes report the zero mode used by the headless renderer.
@@ -540,7 +372,7 @@ mod imp {
         rast_on(sid).with_display(|screen| screen.video_mode(index.unwrap_or(screen.current_mode))).unwrap_or_default()
     }
     pub(crate) fn screen_desktop_rect() -> ee_base::math::types::GeRectangle {
-        let sid = gobj::with_pref(|p| p.mScreenID as u32);
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
         rast_on(sid)
             .with_display(|screen| {
                 let [bottom, left, right, top] = *screen.desktop_rectangle();
@@ -548,95 +380,118 @@ mod imp {
             })
             .unwrap_or_default()
     }
-    pub(crate) fn window_client_origin() -> ee_base::math::types::Ge2DPoint {
+    pub(crate) fn window_client_origin(sim_world: &mut ee_sim::World) -> ee_base::math::types::Ge2DPoint {
         let mut origin = ee_base::math::types::Ge2DPoint::default();
-        exec(AppCmd::WindowClientOrigin(&mut origin));
+        exec(AppCmd::WindowClientOrigin(&mut origin), sim_world);
         origin
     }
-    pub(crate) fn new_data_preloading() {
-        exec(AppCmd::NewDataPreLoading);
+    pub(crate) fn new_data_preloading(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+        crate::preload::ee_preload_construct(owner, ee_base::ts::ThreadPriority::Normal, sim_world);
     }
-    pub(crate) fn preload_delete() {
-        exec(AppCmd::PreloadDelete);
+    pub(crate) fn preload_delete(preload: &crate::preload_queue::PreloadQueue, sim_world: &mut ee_sim::World) {
+        exec(AppCmd::PreloadDelete(preload), sim_world);
     }
-    pub(crate) fn new_user_interface(generators: ee_sim::rmap::object::GeneratorCatalog) {
-        exec(AppCmd::NewUserInterface(generators));
+    pub(crate) fn new_user_interface(
+        owner: &'static crate::sim_world::WorldCell,
+        generators: ee_sim::rmap::object::GeneratorCatalog,
+        session: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+        sys::ee_screens_ui_construct(owner, generators, session);
     }
-    pub(crate) fn user_interface_delete() {
-        exec(AppCmd::UserInterfaceDelete);
+    pub(crate) fn user_interface_delete(sim_world: &mut ee_sim::World) {
+        if let Some(ui) = crate::ui_runtime::ui_objects::ui() {
+            sys::ee_screens_ui_destroy(&ui, sim_world);
+        }
     }
-    pub(crate) fn w_delete_influence(w: P) {
-        exec(AppCmd::WDeleteInfluence(w));
+    pub(crate) fn st_delete_effects(p: P, sim_world: &mut ee_sim::World) {
+        exec(AppCmd::StDeleteEffects(p), sim_world);
     }
-    pub(crate) fn w_create_influence_table(w: P, map: P) {
-        exec(AppCmd::WCreateInfluenceTable(w, map));
+    pub(crate) fn w_set_effect_manager(mgr: P, sim_world: &mut ee_sim::World) {
+        exec(AppCmd::WSetEffectManager(mgr), sim_world);
     }
-    pub(crate) fn st_delete_effects(p: P) {
-        exec(AppCmd::StDeleteEffects(p));
+    pub(crate) fn pref_set_rasterizer_name(sim_world: &mut ee_sim::World) {
+        exec(AppCmd::PrefSetRasterizerName, sim_world);
     }
-    pub(crate) fn w_set_effect_manager(w: P, mgr: P) {
-        exec(AppCmd::WSetEffectManager(w, mgr));
+    pub(crate) fn rasterizer_is_preferred(sim_world: &mut ee_sim::World) -> bool {
+        exec(AppCmd::RasterizerIsPreferred, sim_world) != 0
     }
-    pub(crate) fn tech_apply_saved(p: P) {
-        exec(AppCmd::TechApplySaved(p));
+    pub(crate) fn rast_activate_screen(
+        graphics: &ee_render::renderer::system::Graphics,
+        full: bool,
+        format: ee_render::gestate::PixelFormatId,
+        sim_world: &mut ee_sim::World,
+    ) -> i64 {
+        exec(AppCmd::RastActivateScreen(graphics, full, format), sim_world)
     }
-    pub(crate) fn pref_set_rasterizer_name() {
-        exec(AppCmd::PrefSetRasterizerName);
+    pub(crate) fn screen_capture(
+        graphics: &ee_render::renderer::system::Graphics,
+        sim_world: &mut ee_sim::World,
+    ) -> i64 {
+        exec(AppCmd::ScreenCapture(graphics), sim_world)
     }
-    pub(crate) fn rasterizer_is_preferred() -> bool {
-        exec(AppCmd::RasterizerIsPreferred) != 0
+    pub(crate) fn screen_release_window(
+        graphics: &ee_render::renderer::system::Graphics,
+        sim_world: &mut ee_sim::World,
+    ) {
+        release_window_on(graphics, gobj::with_settings(|p| p.mScreenID as u32), sim_world);
     }
-    pub(crate) fn rast_activate_screen(full: bool, format: u32) -> i64 {
-        exec(AppCmd::RastActivateScreen(full, format))
+    pub(crate) fn release_window_on(
+        graphics: &ee_render::renderer::system::Graphics,
+        screen: u32,
+        sim_world: &mut ee_sim::World,
+    ) {
+        exec(AppCmd::ScreenReleaseWindow(graphics, screen), sim_world);
     }
-    pub(crate) fn screen_capture() -> i64 {
-        exec(AppCmd::ScreenCapture)
+    pub(crate) fn st_delete_scenario(owner: &crate::sim_world::WorldCell, p: P, sim_world: &mut ee_sim::World) {
+        if let Some(id) = ee_sim::ids::ScenarioManagerId::from_raw(p as u64) {
+            crate::gamecpp::scenario_host::release_media(
+                owner,
+                ee_sim::scenario::manager_compose::MediaRelease::retire(id),
+                sim_world,
+            );
+        }
     }
-    pub(crate) fn screen_release_window() {
-        release_window_on(gobj::with_pref(|p| p.mScreenID as u32));
+    pub(crate) fn w_delete_scenario(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+        st_delete_scenario(owner, crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager, sim_world);
     }
-    pub(crate) fn release_window_on(screen: u32) {
-        exec(AppCmd::ScreenReleaseWindow(screen));
+    pub(crate) fn w_create_minimap(minimap: &crate::rts::minimap::Published, sim_world: &mut ee_sim::World) {
+        exec(AppCmd::WCreateMiniMap(minimap), sim_world);
     }
-    pub(crate) fn st_new_environment_manager() -> P {
-        exec(AppCmd::StNewEnvironmentManager) as P
+    pub(crate) fn ge_initialize(
+        graphics: &ee_render::renderer::system::Graphics,
+        sim_world: &mut ee_sim::World,
+    ) -> i64 {
+        exec(AppCmd::GeInitialize(graphics), sim_world)
     }
-    pub(crate) fn st_delete_scenario(p: P) {
-        exec(AppCmd::StDeleteScenario(p));
+    pub(crate) fn create_game_window(x: f32, y: f32, w: u32, h: u32, flags: u32, sim_world: &mut ee_sim::World) -> i64 {
+        exec(AppCmd::CreateGameWindow(x, y, w, h, flags), sim_world)
     }
-    pub(crate) fn w_delete_scenario(w: P) {
-        exec(AppCmd::WDeleteScenario(w));
+    pub(crate) fn delete_game_window(sim_world: &mut ee_sim::World) {
+        exec(AppCmd::DeleteGameWindow, sim_world);
     }
-    pub(crate) fn w_create_minimap(w: P) {
-        exec(AppCmd::WCreateMiniMap(w));
+    pub(crate) fn st_delete_map(owner: &crate::sim_world::WorldCell, p: P, sim_world: &mut ee_sim::World) {
+        exec(AppCmd::StDeleteMap(owner, p), sim_world);
     }
-    pub(crate) fn ge_initialize() -> i64 {
-        exec(AppCmd::GeInitialize)
-    }
-    pub(crate) fn create_game_window(x: f32, y: f32, w: u32, h: u32, flags: u32) -> i64 {
-        exec(AppCmd::CreateGameWindow(x, y, w, h, flags))
-    }
-    pub(crate) fn delete_game_window() {
-        exec(AppCmd::DeleteGameWindow);
-    }
-    pub(crate) fn st_delete_map(p: P) {
-        exec(AppCmd::StDeleteMap(p));
-    }
-    pub(crate) fn new_graphics() {
-        exec(AppCmd::NewGraphics);
+    pub(crate) fn new_graphics(
+        owner: &'static crate::sim_world::WorldCell,
+        shared: &std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
+    ) {
+        let sid = gobj::with_settings(|p| p.mScreenID as u32);
+        let obj = crate::rts::graphics::allocate();
+        crate::rts::graphics::construct_direct(
+            owner,
+            shared.clone(),
+            obj,
+            crate::gamecpp::rast::current(),
+            sid,
+            ee_base::ts::ThreadPriority::Normal,
+        );
     }
 
-    pub(crate) fn scenario_manager_new() -> *mut c_void {
-        let id = ee_sim::scenario::store::new_manager();
-        let handle = id.to_raw() as usize as *mut c_void;
-        ee_sim::scenario::entry::reset_manager(id);
-        handle
-    }
-
-    #[repr(C)]
-    struct InfluenceTableObj {
-        table: Box<ee_sim::cp::influence::EeCpInfluence>,
-        region_size: i32,
-        num_players: u32,
+    pub(crate) fn scenario_manager_new(
+        _owner: &crate::sim_world::WorldCell,
+        sim_world: &mut ee_sim::World,
+    ) -> ee_sim::ids::ScenarioManagerId {
+        ee_sim::scenario::entry::create_manager(sim_world)
     }
 }

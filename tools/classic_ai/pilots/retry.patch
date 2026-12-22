@@ -1,0 +1,49 @@
+--- a/classic_lua/research.lua
++++ b/classic_lua/research.lua
+@@ -116,5 +116,5 @@
+ -- DEVIATION: a human's order queues at the back, so the port cancels the citizens queued behind the current one
+ -- (refunded), orders the epoch and queues them again: the epoch starts after the current citizen, as the classic's
+-local function order(view, id, uid, epoch)
++local function order(view, id, uid, epoch, retry)
+     if epoch then
+         local u = R.unit(uid)
+@@ -137,4 +137,13 @@
+     local code = ai.research(uid, id)
+     R.touch(uid)
++    if retry then
++        -- A refused storage order can stay pending for an entire epoch.
++        -- Keep the request but retry at most once per tech tree refresh.
++        if code == "ok" then
++            retry[id] = nil
++        else
++            retry[id] = view.time + 30000
++        end
++    end
+     return code == "ok"
+ end
+@@ -154,4 +163,11 @@
+             return false
+         end
++    end
++    local retry
++    if view.epoch >= 2 and t.kind == 9 then
++        local rs = M.state(memory)
++        rs.storage_retry = rs.storage_retry or {}
++        retry = rs.storage_retry
++        if view.time < (retry[id] or 0) then return false end
+     end
+     local U_ = U()
+@@ -168,5 +184,5 @@
+                             return false
+                         end
+-                        return order(view, id, uid, epoch)
++                        return order(view, id, uid, epoch, retry)
+                     end
+                 end
+@@ -177,5 +193,5 @@
+                         return false
+                     end
+-                    return order(view, id, units[1], epoch)
++                    return order(view, id, units[1], epoch, retry)
+                 end
+             end

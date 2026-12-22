@@ -1,0 +1,10 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4256,6 +4256,7 @@
+     if b.at and near >= 10 and support == 0 and strength >= foe and target.hp * 2 < b.start_hp then
+         good = true
+     end
++    if not b.at and foe > 0 then good = false end
+     if not good or (b.at and now - b.at >= 60000) then
+         print(string.format("classic_lua metal.check tower=%d hp=%d near=%d siege=%d foe=%d support=%d str=%d",
+             b.id, target.hp, near, siege, foe, support, strength))

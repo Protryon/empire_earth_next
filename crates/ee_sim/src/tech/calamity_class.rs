@@ -1,6 +1,4 @@
-//! The calamity classes' own data and the per-class virtuals around their Rust `Start`/`Stop`/`Update`
-//! (`src/Empire Earth/Calamities/EECalamityClass.cpp`; the twenty `EECC*` classes are gone, their world steps are the
-//! host's, `EECalamityUpdate.cpp`).
+//! Calamity class data, simulation snapshots and resource lifetimes.
 //!
 //! Every class's numbers are one record, [`EeCalamityClassFields`], that `EECalamityClass` derives from: the base
 //! members with their C++ names and types, then the union of the subclasses' numbers (each name is one class's
@@ -14,8 +12,7 @@
 //!   above 0), [`fill`]: the numbers `Initialize` computed from the db record and the effects;
 //! - [`ClassSnapshot::assets`] and [`ClassSnapshot::releases`]: `LoadMedia`'s, `UnloadMedia`'s and the destructor's steps in each class's order;
 //! - [`sound_mode`]: `PlaySound`; [`functor_kind`]: the contagion functor `Initialize` made; [`target_kind`]: the
-//!   base class the manager makes for the kind (the subclasses are gone: their world steps are EECalamityUpdate.cpp's);
-//! - [`run`]: the parameters and sounds `Start`, `Stop` and `Update` handed to the Rust bodies;
+//!   base class the manager makes for the kind;
 //! - [`reset`]: `Reset(calamity)`; [`cast_fields`] and [`targets_by_functor`]: `IsValidLocation` and `IsValidTarget`.
 //!
 //! Arithmetic as the C++ (RUST_PLAN 2.1): the `unsigned long` sums wrap, the conversions to `float` round to nearest,
@@ -24,12 +21,8 @@
 // the records keep the C++ member names; c_long/c_ulong are 32 bits on Windows: the casts are needed elsewhere
 #![allow(non_snake_case, clippy::unnecessary_cast)]
 
-use crate::tech::calamity_start::EE_CALAMITY_POSITIVE;
-use crate::tech::calamity_update::{
-    kind, EeCalamityParams, EE_CALAMITY_BLOCKED_BY_IMMUNITY, EE_CALAMITY_EFFECT1, EE_CALAMITY_EFFECT2,
-    EE_CALAMITY_SECONDARY_SOUND, EE_CALAMITY_SOUND,
-};
-use crate::world::unit_class_fields::{EeCxxGraphicEffect, EeCxxSoundObject};
+use super::calamity_update::kind;
+use super::contagion_functor::{ContagionFunctor, EeContagionFunctorFields};
 
 /// One record of `db\dbcalamity.dat` as `EECalamityManager::LoadCalamityClasses` reads it (`EECalamityData`, the C++
 /// name of this record; 236 bytes on every target). Gap-free, from the file itself (36 records of 0xec bytes): the
@@ -242,12 +235,52 @@ pub struct ClassSnapshot {
     pub cast: crate::tech::calamity_cast::EeCalamityCast,
     pub handle: u64,
     pub kind: i32,
+    pub lifetime: f32,
     pub range: i32,
     pub cost: i32,
     pub cast_by_all: bool,
     pub unit_set: u32,
+    pub class_flags: u32,
+    pub radius_tiles: u32,
+    pub area_delay: u32,
+    pub area_time2: i32,
+    /// Initial values only. A running helper owns its discrete update count.
+    pub functor: Option<ContagionFunctor>,
+    /// Opaque compatibility identity. Standalone classes can have a functor without a game allocation.
+    pub functor_handle: u64,
     pub unit_class: i32,
     pub radii: [f32; 2],
+    pub radius: f32,
+    pub damage: i32,
+    pub start_size: f32,
+    pub storm_delay: u32,
+    pub storm_tick_time: u32,
+    pub volcano_delay: u32,
+    pub meteor_minimum_interval: f32,
+    pub meteor_maximum_interval: f32,
+    pub crack_count: i32,
+    pub quake_tick_time: i32,
+    pub quake_shake: i32,
+    pub quake_duration: f32,
+    pub quake_shake_interval: f32,
+    pub quake_volume: f32,
+    pub quake_quake_volume: f32,
+    pub quake_minimum_factor: f32,
+    pub quake_quake_minimum_factor: f32,
+    pub quake_speed: f32,
+    pub quake_falloff: f32,
+    pub quake_source_speed: f32,
+    pub sight_bonus: f32,
+    pub morale_delay: i32,
+    pub bomb_time2: u32,
+    pub bomb_time3: u32,
+    /// Search radius for returning to a free tile, separate from casting range.
+    pub placement_range: i32,
+    pub teleport_hold_time: i32,
+    pub teleport_damage_share: f32,
+    pub warp_depart_time: i32,
+    pub warp_away_time: i32,
+    pub positive: bool,
     pub effects: [u64; 4],
     pub sounds: [u64; 2],
 }
@@ -268,16 +301,56 @@ impl ClassSnapshot {
             ..Default::default()
         };
         cast_fields(fields, &mut cast, 0xc); // kTerrainSpace
+        let kind = functor_kind(fields.mClassEnum);
+        let functor = (kind != EE_CALAMITY_FUNCTOR_NONE)
+            .then(|| ContagionFunctor::from_fields(fields, EeContagionFunctorFields::new(fields, kind)));
         Self {
             cast,
             handle,
             kind: fields.mClassEnum,
+            lifetime: fields.mLifeTime,
             range: fields.mRange,
             cost: fields.mCost,
             cast_by_all: fields.mIsCastByAllSelected,
             unit_set: fields.mUnitSet,
+            class_flags: fields.mClassFlags,
+            radius_tiles: fields.mRadiusTiles,
+            area_delay: fields.mEffect1Duration,
+            area_time2: fields.mEffect2Time,
+            functor,
+            functor_handle: fields.mFunctor as u64,
             unit_class: fields.mUnitClassIndex,
             radii: [fields.mMinimumRadius, fields.mMaximumRadius],
+            radius: fields.mRadius,
+            damage: fields.mDamage,
+            start_size: fields.mStartSize,
+            storm_delay: fields.mStormDelay,
+            storm_tick_time: fields.mTickTime as u32,
+            volcano_delay: fields.mVolcanoDelay,
+            meteor_minimum_interval: fields.mMinimumInterval,
+            meteor_maximum_interval: fields.mMaximumInterval,
+            crack_count: fields.mCrackCount,
+            quake_tick_time: fields.mTickTime,
+            quake_shake: fields.mShake,
+            quake_duration: fields.mDuration,
+            quake_shake_interval: fields.mShakeInterval,
+            quake_volume: fields.mVolume,
+            quake_quake_volume: fields.mQuakeVolume,
+            quake_minimum_factor: fields.mMinimumFactor,
+            quake_quake_minimum_factor: fields.mQuakeMinimumFactor,
+            quake_speed: fields.mSpeed,
+            quake_falloff: fields.mFalloff,
+            quake_source_speed: fields.mSourceSpeed,
+            sight_bonus: fields.mSightBonus,
+            morale_delay: fields.mEffectDuration,
+            bomb_time2: fields.mEffectTime2,
+            bomb_time3: fields.mEffectTime3,
+            placement_range: fields.mPlacementRange,
+            teleport_hold_time: fields.mHoldTime,
+            teleport_damage_share: fields.mDamageShare,
+            warp_depart_time: fields.mDepartTime,
+            warp_away_time: fields.mAwayTime,
+            positive: fields.mPositive,
             effects: [fields.mGraphicEffect1, fields.mGraphicEffect2, fields.mGraphicEffect3, fields.mGraphicEffect4]
                 .map(|p| p as u64),
             sounds: [fields.mSound as u64, fields.mSecondarySound as u64],
@@ -342,6 +415,12 @@ pub struct EeCalamityClassFields {
     pub mEffectDuration: i32,
     /// The area effects' and the leprosy's first effect's duration.
     pub mEffect1Duration: u32,
+    /// Height offset from the hurricane's second graphic or the volcano's first graphic.
+    pub mStartSize: f32,
+    /// The hurricane starts after its first graphic finishes.
+    pub mStormDelay: u32,
+    /// The volcano starts at its first graphic's mTime1.
+    pub mVolcanoDelay: u32,
     pub mEffect2Time: i32,
     pub mEffectTime2: u32,
     pub mEffectTime3: u32,
@@ -376,14 +455,14 @@ pub struct EeCalamityClassFields {
     pub mMaximumInterval: f32,
     pub mSightBonus: f32,
     /// the record's effects +0x94..+0xa0
-    pub mGraphicEffect1: *mut EeCxxGraphicEffect,
-    pub mGraphicEffect2: *mut EeCxxGraphicEffect,
-    pub mGraphicEffect3: *mut EeCxxGraphicEffect,
-    pub mGraphicEffect4: *mut EeCxxGraphicEffect,
+    pub mGraphicEffect1: usize,
+    pub mGraphicEffect2: usize,
+    pub mGraphicEffect3: usize,
+    pub mGraphicEffect4: usize,
     /// the record's sounds +0xd4, +0xd8
-    pub mSound: *mut EeCxxSoundObject,
-    pub mSecondarySound: *mut EeCxxSoundObject,
-    pub mFunctor: *mut EeCxxContagionFunctor,
+    pub mSound: usize,
+    pub mSecondarySound: usize,
+    pub mFunctor: usize,
 }
 
 impl Default for EeCalamityClassFields {
@@ -415,6 +494,9 @@ impl Default for EeCalamityClassFields {
             mHoldTime: 0,
             mEffectDuration: 0,
             mEffect1Duration: 0,
+            mStartSize: 0.0,
+            mStormDelay: 0,
+            mVolcanoDelay: 0,
             mEffect2Time: 0,
             mEffectTime2: 0,
             mEffectTime3: 0,
@@ -442,32 +524,26 @@ impl Default for EeCalamityClassFields {
             mMinimumInterval: 0.0,
             mMaximumInterval: 0.0,
             mSightBonus: 0.0,
-            mGraphicEffect1: std::ptr::null_mut(),
-            mGraphicEffect2: std::ptr::null_mut(),
-            mGraphicEffect3: std::ptr::null_mut(),
-            mGraphicEffect4: std::ptr::null_mut(),
-            mSound: std::ptr::null_mut(),
-            mSecondarySound: std::ptr::null_mut(),
-            mFunctor: std::ptr::null_mut(),
+            mGraphicEffect1: 0,
+            mGraphicEffect2: 0,
+            mGraphicEffect3: 0,
+            mGraphicEffect4: 0,
+            mSound: 0,
+            mSecondarySound: 0,
+            mFunctor: 0,
         }
     }
 }
 
-/// `EEContagionFunctor` (opaque; rust/cbindgen.toml's rename)
-pub struct EeCxxContagionFunctor {
-    _opaque: [u8; 0],
-}
-
 /// What the C++ knows of the class's effects and sounds when it asks: which are set
 /// (`EE_CALAMITY_MEDIA_EFFECT1 << i`, `EE_CALAMITY_MEDIA_SOUND`, `EE_CALAMITY_MEDIA_SECONDARY_SOUND`), each
-/// effect's `mDuration`, `GetSize()` and `mTime1`, and the game variant's earthquake damage factor.
+/// effect's `mDuration`, `GetSize()` and `mTime1`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct EeCalamityClassMedia {
     pub present: u32,
     pub duration: [u32; 4],
     pub size: [f32; 4],
     pub time1: [u32; 4],
-    pub quake_damage_factor: f32,
 }
 
 /// [`EeCalamityClassMedia::present`]: effect 1 (effect `i` is this shifted by `i - 1`).
@@ -608,6 +684,8 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.mChance = data.mFloatParam2;
         }
         kind::HURRICANE => {
+            out.mStartSize = media.size[1];
+            out.mStormDelay = if media.has(1) { duration(1) } else { 0 };
             out.mDamage = data.mIntParam1 as i32;
             out.mArea = data.mIntParam6 as i32;
             out.mTickTime = data.mIntParam2 as i32;
@@ -660,7 +738,9 @@ pub fn fill(out: &mut EeCalamityClassFields, data: &EeCalamityData, media: &EeCa
             out.mAwayTime = if media.has(2) { duration(2) as i32 } else { 3000 };
         }
         kind::VOLCANO => {
-            out.mLifeTime = (duration(1) as u32).wrapping_add(media.time1[0] as u32) as f32;
+            out.mStartSize = media.size[0];
+            out.mVolcanoDelay = media.time1[0];
+            out.mLifeTime = duration(1).wrapping_add(out.mVolcanoDelay) as f32;
             out.mL48 = data.mIntParam6 as i32;
             out.mUnitClassIndex = data.mUnitClassIndex as i32;
             out.mL3C = data.mIntParam2 as i32;
@@ -747,7 +827,6 @@ pub enum ClassAsset {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Release {
-    Effect(u64),
     Sample(u64),
     Functor,
 }
@@ -788,25 +867,18 @@ impl ClassSnapshot {
         };
         items.into_iter().flatten().filter(|asset| !matches!(asset, Effect(0) | Sound(0)))
     }
-    pub fn releases(&self) -> impl Iterator<Item = Release> {
-        use Release::*;
-        let [e1, e2, e3, e4] = self.effects.map(Effect);
-        let items = match self.kind {
-            kind::AREA_EFFECT | kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => ordered([e2, e1, e3, Functor]),
-            kind::CLOAKING => ordered([e1]),
-            kind::DROP_OBJECT | kind::LOGIC_BOMB => ordered([e1, e2, e3]),
-            kind::EARTHQUAKE => ordered([e2, e1]),
-            kind::FIRE => ordered([Functor, e1, e2]),
-            kind::HURRICANE => ordered([e2, e3, e1]),
-            kind::LEPROSY => ordered([e1, Functor]),
-            kind::MORALE => ordered([e1]),
-            kind::PLAGUE => ordered([e1, Functor]),
-            kind::TELEPORT => ordered([e1, e2]),
-            kind::TIME_WARP => ordered([e1, e2, e3, e4]),
-            kind::VOLCANO => ordered([Sample(self.sounds[0]), e1, e2, e3, e4]),
-            _ => ordered([]),
-        };
-        items.into_iter().flatten().filter(|asset| !matches!(asset, Effect(0) | Sample(0)))
+    /// What the class owns. Its effects belong to the db table.
+    pub fn releases(&self) -> Option<Release> {
+        match self.kind {
+            kind::AREA_EFFECT
+            | kind::AE_EXTRA_DAMAGE
+            | kind::AE_MIND_CONTROL
+            | kind::FIRE
+            | kind::LEPROSY
+            | kind::PLAGUE => Some(Release::Functor),
+            kind::VOLCANO => Some(Release::Sample(self.sounds[0])).filter(|asset| *asset != Release::Sample(0)),
+            _ => None,
+        }
     }
 }
 #[test]
@@ -846,138 +918,6 @@ pub enum Phase {
     Start,
     Stop,
     Update { elapsed: f32 },
-}
-
-/// [`EeCalamityClassRun::sounds`]: the run gets the class's sound.
-pub const EE_CALAMITY_RUN_SOUND: u32 = 1;
-/// [`EeCalamityClassRun::sounds`]: the run gets the class's secondary sound.
-pub const EE_CALAMITY_RUN_SECONDARY_SOUND: u32 = 2;
-
-/// What one of the class's `Start`, `Stop` or `Update` hands its Rust body: the parameters, which of the class's
-/// sounds (`EE_CALAMITY_RUN_*`), and whether it runs at all (the classes whose `Stop` was empty).
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct EeCalamityClassRun {
-    pub params: EeCalamityParams,
-    pub sounds: u32,
-    pub runs: bool,
-}
-
-fn run_sounds(class_enum: i32) -> u32 {
-    match class_enum {
-        kind::MORALE | kind::TELEPORT | kind::TIME_WARP => EE_CALAMITY_RUN_SOUND | EE_CALAMITY_RUN_SECONDARY_SOUND,
-        kind::CONSCRIPTION
-        | kind::LINE_OF_SIGHT
-        | kind::METEOR_STORM
-        | kind::PLAGUE
-        | kind::SPECIAL_ATTACK
-        | kind::SPECIAL_LOCATION => 0,
-        _ => EE_CALAMITY_RUN_SOUND,
-    }
-}
-
-/// Select the sounds and parameters for the current phase.
-pub fn run(fields: &EeCalamityClassFields, media: &EeCalamityClassMedia, phase: Phase) -> EeCalamityClassRun {
-    let class_enum = fields.mClassEnum as i32;
-    let mut sounds = run_sounds(class_enum);
-    if media.present & EE_CALAMITY_MEDIA_SOUND == 0 {
-        sounds &= !EE_CALAMITY_RUN_SOUND;
-    }
-    if media.present & EE_CALAMITY_MEDIA_SECONDARY_SOUND == 0 {
-        sounds &= !EE_CALAMITY_RUN_SECONDARY_SOUND;
-    }
-    let mut p = EeCalamityParams {
-        class_enum,
-        lifetime: fields.mLifeTime,
-        flags: (if fields.mIsBlockedByImmunity { EE_CALAMITY_BLOCKED_BY_IMMUNITY } else { 0 })
-            | (if sounds & EE_CALAMITY_RUN_SOUND != 0 { EE_CALAMITY_SOUND } else { 0 })
-            | (if sounds & EE_CALAMITY_RUN_SECONDARY_SOUND != 0 { EE_CALAMITY_SECONDARY_SOUND } else { 0 }),
-        ..EeCalamityParams::default()
-    };
-    let effect1 = if media.has(1) { EE_CALAMITY_EFFECT1 } else { 0 };
-    let effect2 = if media.has(2) { EE_CALAMITY_EFFECT2 } else { 0 };
-    let mut runs = true;
-    if matches!(phase, Phase::Update { .. }) {
-        match class_enum {
-            kind::AREA_EFFECT | kind::LEPROSY => p.area_delay = fields.mEffect1Duration as u32,
-            kind::AE_EXTRA_DAMAGE | kind::AE_MIND_CONTROL => {
-                p.flags |= effect2;
-                p.area_delay = fields.mEffect1Duration as u32;
-                p.area_time2 = fields.mEffect2Time as i32;
-            }
-            kind::EARTHQUAKE => {
-                p.quake_damage = fields.mDamage as i32;
-                p.quake_tick_time = fields.mTickTime as i32;
-                p.quake_shake = fields.mShake as i32;
-                p.quake_duration = fields.mDuration;
-                p.quake_radius = fields.mRadius;
-                p.quake_shake_interval = fields.mShakeInterval;
-                p.quake_volume = fields.mVolume;
-                p.quake_quake_volume = fields.mQuakeVolume;
-                p.quake_minimum_factor = fields.mMinimumFactor;
-                p.quake_quake_minimum_factor = fields.mQuakeMinimumFactor;
-                p.quake_speed = fields.mSpeed;
-                p.quake_falloff = fields.mFalloff;
-                p.quake_damage_factor = media.quake_damage_factor;
-            }
-            kind::HURRICANE => {
-                if media.has(1) {
-                    p.flags |= EE_CALAMITY_EFFECT1;
-                    p.storm_delay = media.duration[0];
-                }
-                p.storm_damage = fields.mDamage as i32;
-                p.storm_tick_time = fields.mTickTime as u32;
-                p.storm_radius = fields.mRadius;
-            }
-            kind::LOGIC_BOMB => {
-                p.flags |= effect2;
-                p.bomb_time2 = fields.mEffectTime2 as u32;
-                p.bomb_time3 = fields.mEffectTime3 as u32;
-            }
-            kind::METEOR_STORM => {
-                p.meteor_minimum_interval = fields.mMinimumInterval;
-                p.meteor_maximum_interval = fields.mMaximumInterval;
-            }
-            kind::MORALE => p.morale_delay = fields.mEffectDuration as i32,
-            kind::TELEPORT => p.teleport_hold_time = fields.mHoldTime as i32,
-            kind::TIME_WARP => {
-                p.warp_depart_time = fields.mDepartTime as i32;
-                p.warp_away_time = fields.mAwayTime as i32;
-            }
-            kind::VOLCANO => p.volcano_delay = media.time1[0],
-            _ => {}
-        }
-    } else {
-        match class_enum {
-            kind::AREA_EFFECT
-            | kind::AE_EXTRA_DAMAGE
-            | kind::AE_MIND_CONTROL
-            | kind::DROP_OBJECT
-            | kind::FIRE
-            | kind::LOGIC_BOMB
-            | kind::TIME_WARP => p.flags |= effect1,
-            kind::EARTHQUAKE => p.quake_source_speed = fields.mSourceSpeed,
-            kind::HURRICANE => {
-                p.start_size = media.size[1];
-                p.flags |= effect1;
-            }
-            kind::LINE_OF_SIGHT => p.sight_bonus = fields.mSightBonus,
-            kind::MORALE => {
-                p.flags |= effect1;
-                if fields.mPositive {
-                    p.flags |= EE_CALAMITY_POSITIVE;
-                }
-            }
-            kind::VOLCANO => p.start_size = media.size[0],
-            _ => {}
-        }
-        if matches!(phase, Phase::Stop) {
-            runs = !matches!(
-                class_enum,
-                kind::CONSCRIPTION | kind::METEOR_STORM | kind::SPECIAL_ATTACK | kind::SPECIAL_LOCATION
-            );
-        }
-    }
-    EeCalamityClassRun { params: p, sounds, runs }
 }
 
 /// The calamity's members a class's `Reset(calamity)` reads and sets, in and out, and the target unit's view.

@@ -11,15 +11,11 @@
 
 use crate::astar::goals::{View, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
 use crate::astar::storage::AStarRect;
-use std::ffi::c_void;
+use crate::ids::UnitId;
+use ee_data::era::Era;
 
 /// `EEMap.h`'s shallow water terrain.
 pub(crate) const TERRAIN_SHALLOW_WATER: i32 = 10;
-/// `kTechEpochAtomicWW1`: from this epoch a walker keeps two tiles from blockers.
-pub(crate) const EPOCH_ATOMIC_WW1: i32 = 9;
-
-/// A unit as the view names it (`EEComplexUnit*`, opaque here).
-pub type Unit = *mut c_void;
 
 /// `EEAIAStarView::ArePassableExcept`'s skip (`kSkipNone`, `kSkipWalls`, `kSkipTrees`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,21 +25,22 @@ pub enum Skip {
     Trees = 2,
 }
 
-/// The view queries the modifiers make (`ee/EEAIAStarView.h`).
+/// The view queries the modifiers make (`ee/EEAIAStarView.h`). A goal without a unit, or whose unit is gone, has no
+/// walker.
 pub trait ModView: View {
     fn ai_value(&mut self, x: i32, y: i32) -> i32;
     fn tile_flag(&mut self, x: i32, y: i32) -> i32;
-    fn can_move_on(&mut self, walker: Unit, terrain: i32) -> bool;
-    fn are_passable(&mut self, walker: Unit, x: i32, y: i32, skip: Skip) -> bool;
-    fn formation_rank(&mut self, walker: Unit) -> i32;
+    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: i32) -> bool;
+    fn are_passable(&mut self, walker: Option<UnitId>, x: i32, y: i32, skip: Skip) -> bool;
+    fn formation_rank(&mut self, walker: Option<UnitId>) -> i32;
     /// `HasStepBlocker`: a stopped collidable unit on the tile that blocks the walker's step (`sea`: at sea)
-    fn step_blocker(&mut self, walker: Unit, sea: bool, x: i32, y: i32) -> bool;
+    fn step_blocker(&mut self, walker: Option<UnitId>, sea: bool, x: i32, y: i32) -> bool;
     /// `GetUnitRegionState`: -1 no region, 0 empty, 1 with units
     fn unit_region_state(&mut self, x: i32, y: i32) -> i32;
-    fn epoch(&mut self, walker: Unit) -> i32;
-    fn is_alone(&mut self, walker: Unit) -> bool;
-    fn water_state(&mut self, walker: Unit) -> i32;
-    fn is_sea_going(&mut self, walker: Unit) -> bool;
+    fn era(&mut self, walker: Option<UnitId>) -> Option<Era>;
+    fn is_alone(&mut self, walker: Option<UnitId>) -> bool;
+    fn water_state(&mut self, walker: Option<UnitId>) -> i32;
+    fn is_sea_going(&mut self, walker: Option<UnitId>) -> bool;
     fn has_hill(&mut self, x: i32, y: i32) -> bool;
     /// one draw of the physics stream: `Generate() <= chance`
     fn random_at_most(&mut self, chance: f32) -> bool;
@@ -73,7 +70,7 @@ pub(crate) fn contains(r: &AStarRect, x: i32, y: i32) -> bool {
 #[derive(Clone, Copy, Debug)]
 pub struct EeAStarStepGoal {
     /// `mUnit`
-    pub walker: Unit,
+    pub walker: Option<UnitId>,
     /// `mAvoidUnits`
     pub avoid_units: bool,
     /// `mIsBounded`
@@ -83,8 +80,8 @@ pub struct EeAStarStepGoal {
 }
 
 /// 0x40f53b (`EEAIPathGoalModifierBase::GetStepCost`): a sea (`sea`) or space walker's step cost: 10/14, x5 onto a
-/// blocker, +6 for a turn, x2 per blocked tile within 1 (2 from epoch 9 when unbounded; x3 at far corners) when
-/// avoiding units, plus the slope or x2 in a narrow passage for a ranked walker.
+/// blocker, +6 for a turn, x2 per blocked tile within 1 (2 from the first atomic age when unbounded; x3 at far corners)
+/// when avoiding units, plus the slope or x2 in a narrow passage for a ranked walker.
 #[allow(clippy::too_many_arguments)]
 pub fn step_cost<V: ModView + ?Sized>(
     view: &mut V,
@@ -114,7 +111,7 @@ pub fn step_cost<V: ModView + ?Sized>(
     }
 
     if goal.avoid_units {
-        if view.epoch(walker) >= EPOCH_ATOMIC_WW1 && !goal.is_bounded {
+        if view.era(walker) >= Some(Era::AtomicWw1) && !goal.is_bounded {
             margin = 2;
         }
         let empty = view.unit_region_state(x, y) == 0
@@ -177,7 +174,7 @@ pub fn step_cost<V: ModView + ?Sized>(
 
 /// The water state test: a tile flagged by the continent manager is taken in state 2 only when the flag is not
 /// negative, never in state 3.
-fn water_state_allows<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i32, y: i32) -> bool {
+fn water_state_allows<V: ModView + ?Sized>(view: &mut V, walker: Option<UnitId>, x: i32, y: i32) -> bool {
     let flag = view.tile_flag(x, y);
     if flag != 0 {
         match view.water_state(walker) {
@@ -191,7 +188,7 @@ fn water_state_allows<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i32, y
 
 /// 0x40f9bb (`EEAIPathGoalModifierBase::IsPassable`): not a map edge, terrain the walker can move on, every unit
 /// passable, and its water state agreeing with the tile flag.
-pub fn is_passable<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i32, y: i32) -> bool {
+pub fn is_passable<V: ModView + ?Sized>(view: &mut V, walker: Option<UnitId>, x: i32, y: i32) -> bool {
     if view.is_edge(x, y) {
         return false;
     }
@@ -207,7 +204,7 @@ pub fn is_passable<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i32, y: i
 
 /// 0x40fce5 (`EEAIBPGModifierEnemyIsAttackableByUnit::CanEnter`): `is_passable` with the water state tested only for
 /// a sea-going walker.
-pub fn attacker_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i32, y: i32) -> bool {
+pub fn attacker_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Option<UnitId>, x: i32, y: i32) -> bool {
     if view.is_edge(x, y) {
         return false;
     }
@@ -226,7 +223,7 @@ pub fn attacker_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i3
 
 /// 0x40fdc3 (`EEAIBPGModifierWallsDoNotBlock::CanEnter`): not a map edge, terrain the walker can move on, every unit
 /// but walls passable.
-pub fn walls_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i32, y: i32) -> bool {
+pub fn walls_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Option<UnitId>, x: i32, y: i32) -> bool {
     if view.is_edge(x, y) {
         return false;
     }
@@ -239,7 +236,7 @@ pub fn walls_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i32, 
 
 /// 0x41083c (`EEAIGPGModifierComputerPlayerWallPather::CanEnter`): not a map edge, shallow water or terrain the
 /// walker can move on, every unit but trees passable.
-pub fn wall_pather_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Unit, x: i32, y: i32) -> bool {
+pub fn wall_pather_can_enter<V: ModView + ?Sized>(view: &mut V, walker: Option<UnitId>, x: i32, y: i32) -> bool {
     if view.is_edge(x, y) {
         return false;
     }

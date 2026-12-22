@@ -1,0 +1,23 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4110,7 +4110,7 @@
+ -- sightings, and leave guarded camps to pushes. Prefer fresh groups
+ -- of workers, then the closest known metal drop.
+ local function ore_goal(view, memory, e)
+-    if view.epoch < 2 or memory.t.deathmatch then return end
++    if view.epoch < 2 or memory.t.deathmatch or view.threat_strength > 0 then return end
+     local best, priority
+     for _, r in ipairs({"gold", "iron"}) do
+         for _, id in ipairs(ai.resources{kind = r}) do
+@@ -4130,8 +4130,9 @@
+                 local home = d2(view.town_x, view.town_y, u.x, u.y)
+                 local troops = #ai.seen{enemy = true, category = "soldier", near = {u.x, u.y, 8}, limit = 12}
+                 local recent = army(memory).last_mine
+-                if towers == 0 and (known >= 2 or (storage > 0 and not R.drop_near(u.x, u.y, 4, false)))
+-                    and (not recent or recent.id ~= u.id or view.time - recent.t >= 180000 or known >= 2) then
++                if towers == 0 and troops < 2 and (known >= 2 or
++                    (storage > 0 and home <= 900 and not R.drop_near(u.x, u.y, 4, false)))
++                    and (not recent or recent.id ~= u.id or view.time - recent.t >= 240000) then
+                     local score = 1200 * known - 360 * troops - home
+                     if not best or score > priority or (score == priority and id < best.id) then
+                         best, priority = u, score

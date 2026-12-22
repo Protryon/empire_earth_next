@@ -11,6 +11,8 @@
 //! Ids are `Copy`, `Clone`, `Eq`, `PartialEq`, `Ord`, `PartialOrd`, `Hash`, `Debug`, and never convert to or from raw
 //! pointers.
 
+pub use ee_data::keys::{IssuedKey, KeyIssuer, KeyKind};
+
 use core::fmt;
 use core::hash::Hash;
 
@@ -260,8 +262,6 @@ define_generational_id! {
     ScenarioEffEntryId;
     /// Generational key for an air traffic controller (`EeUnitsAtc`).
     AtcId;
-    /// Generational key for a scenario dialog message (`EESMDialogMessage`).
-    ScenarioMessageId;
     /// Generational key for a scenario manager (`ScenarioManager`) in `ScenarioStore`.
     ScenarioManagerId;
     /// Generational key for a path request (`EEAutoPathRequest`) in the world's path-request arena.
@@ -272,15 +272,51 @@ define_generational_id! {
     GhostId;
 }
 
+impl GoalId {
+    /// A key no arena hands out, for test hosts that never store the goal. It resolves to nothing, like a stale key.
+    #[cfg(test)]
+    pub(crate) const fn fixture(tag: u32) -> Self {
+        Self::from_parts(tag, u32::MAX)
+    }
+
+    /// The number a test host's trace holds for a goal: the fixture's tag, 0 for no goal.
+    #[cfg(test)]
+    pub(crate) fn tag(goal: impl Into<Option<Self>>) -> u64 {
+        goal.into().map_or(0, |goal| u64::from(goal.index()))
+    }
+
+    /// The fixture a test trace's number stands for; 0 is no goal.
+    #[cfg(test)]
+    pub(crate) fn tagged(tag: u64) -> Option<Self> {
+        (tag != 0).then(|| Self::fixture(u32::try_from(tag).expect("a fixture tag has 32 bits")))
+    }
+}
+
 macro_rules! define_opaque_handle {
-    ($($(#[$meta:meta])* $name:ident;)*) => {
+    ($($(#[$meta:meta])* $name:ident $(= $kind:ident)?;)*) => {
         $(
             $(#[$meta])*
             #[derive(Copy, Clone, Eq, PartialEq, Ord, PartialOrd, Hash, Debug)]
             pub struct $name(core::num::NonZeroUsize);
 
+            $(
+                impl IssuedKey for $name {
+                    const KIND: KeyKind = KeyKind::$kind;
+
+                    fn from_issued(value: core::num::NonZeroUsize) -> Self {
+                        Self(value)
+                    }
+                }
+
+                impl From<$name> for core::num::NonZeroUsize {
+                    fn from(key: $name) -> Self {
+                        key.0
+                    }
+                }
+            )?
+
             impl $name {
-                /// Wraps a non-zero raw address handle, returning `None` for `0`.
+                /// Wraps a non-zero raw handle, returning `None` for `0`.
                 #[inline]
                 pub const fn from_raw(raw: usize) -> Option<Self> {
                     match core::num::NonZeroUsize::new(raw) {
@@ -307,7 +343,14 @@ macro_rules! define_opaque_handle {
                     self.0.get() as u64
                 }
 
-                /// Unwraps an optional handle to its `usize` address (`0` for `None`).
+                /// The handle a test's own number stands for. No table need have issued it.
+                #[cfg(test)]
+                #[allow(dead_code)]
+                pub(crate) const fn fixture(tag: usize) -> Self {
+                    Self::from_raw(tag).expect("0 is no handle")
+                }
+
+                /// Unwraps an optional handle to its `usize` value (`0` for `None`).
                 #[inline]
                 pub const fn opt_raw(opt: Option<Self>) -> usize {
                     match opt {
@@ -316,7 +359,7 @@ macro_rules! define_opaque_handle {
                     }
                 }
 
-                /// Unwraps an optional handle to its `u64` address (`0` for `None`).
+                /// Unwraps an optional handle to its `u64` value (`0` for `None`).
                 #[inline]
                 pub const fn opt_u64(opt: Option<Self>) -> u64 {
                     match opt {
@@ -332,24 +375,72 @@ macro_rules! define_opaque_handle {
 define_opaque_handle! {
     /// Non-zero handle to a unit's tile-chain link node (`RTSUnitLink`).
     TileNodeHandle;
+    /// A unit, from its insertion in the arena on. Saves use [`SavedUnitId`].
+    UnitHandle = Unit;
+    /// A player, installed in a slot or not.
+    PlayerHandle = Player;
+    /// An installed map.
+    MapHandle = Map;
+    /// A unit class, registered or pending.
+    UnitClassHandle = UnitClass;
     /// Non-zero handle to a player's unit-class upgrade record (`UnitClassUpgrade`).
-    StatsHandle;
+    StatsHandle = Upgrade;
     /// Non-zero handle to a unit's active script action (`EEUnitAction`).
-    ActionHandle;
+    ActionHandle = ScriptAction;
     /// Retained effect in a unit or manager list.
-    AreaEffectHandle;
-    /// An area effect's retained source template.
-    AreaTemplateHandle;
+    AreaEffectHandle = AreaEffect;
     /// An area effect's retained complex unit.
     AreaOwnerHandle;
     /// A template's graphic effect.
     AreaGraphicHandle;
     /// A template's sound media.
     AreaMediaHandle;
+    /// A calamity cast while it is staged or active.
+    CastHandle = Cast;
+    /// A computer player's resource centre.
+    CenterHandle = ResourceCenter;
     /// Non-zero handle to a computer-player herd (`EEHerd`).
-    HerdHandle;
-    /// Non-zero handle to a sound-manager node (`SoundInstance`).
+    HerdHandle = Herd;
+    /// A computer player's town.
+    TownHandle = Town;
+    /// A continent-manager area, sector or sub-sector.
+    AreaHandle = PathingArea;
+    /// Logical voice ID issued by this world, independent of the sound device.
     SoundInstanceHandle;
+}
+
+/// What a player lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
+/// passes on. The integer forms go with the last `player: u64`.
+pub trait PlayerKey: Copy {
+    fn key(self) -> Option<PlayerHandle>;
+}
+
+impl PlayerKey for PlayerHandle {
+    #[inline]
+    fn key(self) -> Option<PlayerHandle> {
+        Some(self)
+    }
+}
+
+impl PlayerKey for Option<PlayerHandle> {
+    #[inline]
+    fn key(self) -> Option<PlayerHandle> {
+        self
+    }
+}
+
+impl PlayerKey for u64 {
+    #[inline]
+    fn key(self) -> Option<PlayerHandle> {
+        PlayerHandle::from_u64(self)
+    }
+}
+
+impl PlayerKey for usize {
+    #[inline]
+    fn key(self) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(self)
+    }
 }
 
 #[cfg(test)]

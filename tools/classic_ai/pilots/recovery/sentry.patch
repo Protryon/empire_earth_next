@@ -1,0 +1,43 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2470,4 +2470,33 @@
+ end
+
++local function last_defenders(view, memory, g)
++    if view.epoch < 2 or memory.t.deathmatch or g.kind ~= 0 or g.mission ~= 2 or g.sea or g.air
++            or #g.units >= 12 or g.goto_x or g.wonder_id or not g.deadline or view.time < g.deadline
++            or view.time >= g.deadline + 120000 or view.town_x < 0 or not memory.civ or not memory.civ.advancing then
++        return false
++    end
++    if g.hold_until and view.time < g.hold_until then return true end
++    local x, y, n, seen = view.town_x, view.town_y, 0, {}
++    for _, id in ipairs(g.units) do
++        local u = R.unit(id)
++        if u and not u.inside and d2(x, y, u.x, u.y) <= 144 then n = n + 1 end
++        seen[id] = true
++    end
++    if n == 0 or 2 * n < #g.units then return false end
++    local cover = 0
++    for _, id in ipairs(ai.units{category="soldier", near={x, y, 18}}) do
++        if not seen[id] then
++            local u = R.unit(id)
++            if u and not u.inside and (u.attack or 0) > 0 then cover = cover + 1 end
++        end
++    end
++    if cover >= n or cover >= 6 then return false end
++    if not g.hold_until then
++        print(string.format("classic_lua army.last id=%d n=%d near=%d left=%d", g.id, #g.units, n, cover))
++    end
++    g.hold_until = view.time + 5000
++    return true
++end
++
+ local function update_groups(view, memory)
+     local mem = army(memory)
+@@ -2501,5 +2530,5 @@
+                     end
+                 end
+-                if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
++                if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) and not last_defenders(view, memory, g) then
+                     g.phase = "task"
+                     assign_task(view, memory, g)

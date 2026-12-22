@@ -1,6 +1,7 @@
 //! Typed trigger editing and evaluation over the scenario store.
 //! All arena borrows end before condition callbacks or timed effects run.
 
+#[cfg(test)]
 use super::host::Host;
 use super::store::{self, ScenarioStore};
 use super::stream::EeScenarioEntry;
@@ -43,76 +44,81 @@ impl ScenarioStore {
             }
         }
     }
+}
 
-    pub fn set_trigger_condition(&mut self, t: ScenarioElementId, index: usize, is_not: bool, condition: u32) {
-        let id = self.trigger(t).mConditions.items[index];
-        let c = self.cond_entry_mut(id).expect("live condition entry");
+impl store::TriggerEntries<'_> {
+    fn len(&self, kind: TriggerList) -> usize {
+        match kind {
+            Conditions => self.trigger.mConditions.items.len(),
+            Effects => self.trigger.mEffects.items.len(),
+        }
+    }
+
+    pub fn set_condition(&mut self, index: usize, is_not: bool, condition: u32) {
+        let id = self.trigger.mConditions.items[index];
+        let c = self.conditions.get_mut(id).expect("live condition entry");
         c.mIsNot = is_not;
         c.mValue = condition;
     }
 
-    pub fn set_trigger_effect(&mut self, t: ScenarioElementId, index: usize, delay: u32, effect: u32) {
-        let id = self.trigger(t).mEffects.items[index];
-        let e = self.eff_entry_mut(id).expect("live effect entry");
+    pub fn set_effect(&mut self, index: usize, delay: u32, effect: u32) {
+        let id = self.trigger.mEffects.items[index];
+        let e = self.effects.get_mut(id).expect("live effect entry");
         e.mDelay = delay;
         e.mEffectIndex = effect;
     }
 
     /// A nonterminal operator at the end adds the next blank wrapper.
-    pub fn set_trigger_operator(&mut self, t: ScenarioElementId, k: TriggerList, index: usize, op: i32) {
-        let append = op != 0 && self.entry_count(t, k).checked_sub(1) == Some(index);
+    pub fn set_operator(&mut self, k: TriggerList, index: usize, op: i32) {
+        let append = op != 0 && self.len(k).checked_sub(1) == Some(index);
         match k {
             Conditions => {
                 if append {
-                    let next = self.new_cond_entry();
-                    self.trigger_mut(t).mConditions.items.push(next);
+                    let next = self.conditions.insert(Default::default());
+                    self.trigger.mConditions.items.push(next);
                 }
-                let id = self.trigger(t).mConditions.items[index];
-                self.cond_entry_mut(id).expect("live condition entry").mOperator = op;
+                let id = self.trigger.mConditions.items[index];
+                self.conditions.get_mut(id).expect("live condition entry").mOperator = op;
             }
             Effects => {
                 if append {
-                    let next = self.new_eff_entry();
-                    self.trigger_mut(t).mEffects.items.push(next);
+                    let next = self.effects.insert(Default::default());
+                    self.trigger.mEffects.items.push(next);
                 }
-                let id = self.trigger(t).mEffects.items[index];
-                self.eff_entry_mut(id).expect("live effect entry").mOperator = op;
+                let id = self.trigger.mEffects.items[index];
+                self.effects.get_mut(id).expect("live effect entry").mOperator = op;
             }
         }
     }
 
-    pub(super) fn put_trigger_entry(
-        &mut self,
-        t: ScenarioElementId,
-        k: TriggerList,
-        index: usize,
-        entry: EeScenarioEntry,
-    ) {
+    pub(super) fn put(&mut self, k: TriggerList, index: usize, entry: EeScenarioEntry) {
         match k {
-            Conditions => self.set_trigger_condition(t, index, entry.first != 0, entry.value),
-            Effects => self.set_trigger_effect(t, index, entry.first, entry.value),
+            Conditions => self.set_condition(index, entry.first != 0, entry.value),
+            Effects => self.set_effect(index, entry.first, entry.value),
         }
-        self.set_trigger_operator(t, k, index, entry.op);
+        self.set_operator(k, index, entry.op);
     }
 
-    pub fn delete_trigger_entry(&mut self, t: ScenarioElementId, k: TriggerList, index: usize) {
+    pub fn delete(&mut self, k: TriggerList, index: usize) {
         match k {
             Conditions => {
-                let id = self.trigger(t).mConditions.items[index];
-                self.remove_cond_entry(id);
-                self.trigger_mut(t).mConditions.items.remove(index);
+                let id = self.trigger.mConditions.items[index];
+                self.conditions.remove(id);
+                self.trigger.mConditions.items.remove(index);
             }
             Effects => {
-                let id = self.trigger(t).mEffects.items[index];
-                self.remove_eff_entry(id);
-                self.trigger_mut(t).mEffects.items.remove(index);
+                let id = self.trigger.mEffects.items[index];
+                self.effects.remove(id);
+                self.trigger.mEffects.items.remove(index);
             }
         }
-        if index == self.entry_count(t, k) {
-            self.set_trigger_operator(t, k, index - 1, super::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END);
+        if index == self.len(k) {
+            self.set_operator(k, index - 1, super::ids::EE_SCENARIO_SM_TRIGGER_OPERATOR_END);
         }
     }
+}
 
+impl ScenarioStore {
     /// Preserve the destination's first wrappers and condition start time.
     pub fn copy_trigger(&mut self, to: ScenarioElementId, from: ScenarioElementId) {
         if let Some((dst, src)) = self.get2_mut(to, from) {
@@ -123,11 +129,11 @@ impl ScenarioStore {
         }
         for k in [Conditions, Effects] {
             while self.entry_count(to, k) > 1 {
-                self.delete_trigger_entry(to, k, 1);
+                self.trigger_entries(to).delete(k, 1);
             }
             for i in 0..self.entry_count(from, k) {
                 let entry = self.trigger_entry(from, k, i);
-                self.put_trigger_entry(to, k, i, entry);
+                self.trigger_entries(to).put(k, i, entry);
             }
         }
         let mut fields = self.trigger(from).mFields;
@@ -137,13 +143,22 @@ impl ScenarioStore {
     }
 }
 
-fn evaluate(
-    host: &mut impl Host,
-    t: ScenarioElementId,
-    time: f32,
-    cinematic: impl FnOnce() -> bool,
-) -> Vec<trigger::EeScenarioTimedEffect> {
-    let (mut state, conditions, effects) = store::with(|s| {
+/// Owned entries selected by the scheduler. A condition can change the
+/// trigger while running, but it cannot retroactively change this chain.
+#[derive(Debug, PartialEq)]
+pub(super) struct Evaluation {
+    state: EeScenarioTriggerState,
+    conditions: Vec<EeScenarioConditionEntry>,
+    effects: Vec<EeScenarioEffectEntry>,
+}
+
+pub(super) struct Outcome {
+    state: EeScenarioTriggerState,
+    pub(super) timed: Vec<trigger::EeScenarioTimedEffect>,
+}
+
+impl Evaluation {
+    pub(super) fn read(s: &ScenarioStore, t: ScenarioElementId) -> Self {
         let tr = s.trigger(t);
         let n = &tr.mFields;
         let state = EeScenarioTriggerState {
@@ -172,38 +187,383 @@ fn evaluate(
                 EeScenarioEffectEntry { op: e.mOperator, delay: e.mDelay, effect: e.mEffectIndex }
             })
             .collect::<Vec<_>>();
-        (state, conditions, effects)
-    });
-    let mut timed = Vec::new();
-    trigger::evaluate(host, &mut state, cinematic(), &conditions, &effects, time, &mut timed);
-    store::with_trigger_mut(t, |tr| {
-        tr.mFields.mIsOn = state.is_on;
-        tr.mFields.mHasFired = state.has_fired;
-        tr.mFields.mConditionStartTime = state.condition_start_time as _;
-    })
-    .expect("live trigger");
-    timed
+        Self { state, conditions, effects }
+    }
+
+    #[cfg(test)]
+    pub(super) fn evaluate(
+        mut self,
+        host: &mut impl Host,
+        time: f32,
+        cinematic: bool,
+        sim_world: &mut crate::World,
+    ) -> Outcome {
+        let mut timed = Vec::new();
+        trigger::evaluate(
+            host,
+            &mut self.state,
+            cinematic,
+            &self.conditions,
+            &self.effects,
+            time,
+            &mut timed,
+            sim_world,
+        );
+        Outcome { state: self.state, timed }
+    }
 }
 
-#[cfg(not(test))]
-pub(super) fn evaluate_trigger(
-    host: &mut impl Host,
-    t: ScenarioElementId,
-    time: f32,
-    world: crate::world::WorldView<'_>,
-) {
-    let timed = evaluate(host, t, time, || world.in_cinematic());
-    if timed.is_empty() {
-        return;
-    }
-    super::entry::edit_current_scenario(|store, mid| {
-        let cinematic = store.element(t).and_then(|e| e.as_trigger()).is_some_and(|tr| tr.mFields.mIsInCinematic);
-        if let Some(mgr) = store.manager_mut(mid) {
-            for effect in timed {
+impl Outcome {
+    /// Write only the fields owned by Evaluate. Queued effects use the
+    /// post-callback cinematic flag and the currently published manager.
+    pub(super) fn commit(
+        self,
+        store: &mut ScenarioStore,
+        id: ScenarioElementId,
+        manager: Option<crate::ids::ScenarioManagerId>,
+    ) {
+        let fields = &mut store.trigger_mut(id).mFields;
+        fields.mIsOn = self.state.is_on;
+        fields.mHasFired = self.state.has_fired;
+        fields.mConditionStartTime = self.state.condition_start_time;
+        let cinematic = fields.mIsInCinematic;
+        if let Some(mgr) = manager.and_then(|id| store.manager_mut(id)) {
+            for effect in self.timed {
                 mgr.timed.add(effect.effect as i32, effect.time, cinematic);
             }
         }
-    });
+    }
+}
+
+/// Inputs supplied by the caller for one trigger in a standalone scenario.
+/// The manager's simulation clock supplies elapsed time in milliseconds.
+#[derive(Clone, Copy, Debug)]
+pub struct OfflineTrigger {
+    pub manager: crate::ids::ScenarioManagerId,
+    pub difficulty: i32,
+    pub time_of_day: f32,
+    pub cinematic: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TriggerError {
+    MissingSession,
+    MissingManager,
+    MissingTrigger,
+    UnsupportedCondition { index: u32, kind: u32 },
+}
+
+// Parent selection and proximity both evaluate other objects. Validate
+// dependencies before rebuilding any lists. Only an edge to an active
+// ancestor is a cycle, two checks may legitimately share the same target.
+#[cfg(not(test))]
+pub(super) fn supported_object(
+    lists: &store::ScenarioLists<'_>,
+    geography: &super::area::Geography<'_, '_>,
+    index: u32,
+) -> bool {
+    enum Visit {
+        Enter(u32),
+        Leave(u32),
+    }
+    let mut pending = Vec::new();
+    let mut visited = std::collections::BTreeMap::new();
+    let mut next = Some(Visit::Enter(index));
+    while let Some(visit) = next.take().or_else(|| pending.pop()) {
+        let index = match visit {
+            Visit::Leave(id) => {
+                visited.insert(id, true);
+                continue;
+            }
+            Visit::Enter(id) => id,
+        };
+        if let Some(&done) = visited.get(&index) {
+            if done {
+                continue;
+            }
+            return false;
+        }
+        let Some(object) = lists.object(index as usize) else { continue };
+        let f = &object.mFields;
+        if f.mVisibleByCheck != 0 && !geography.has_map() {
+            return false;
+        }
+        if f.mInAreaCheck != 0
+            && lists.area(f.mArea as usize).is_some_and(|area| {
+                let a = &area.mFields;
+                a.mSelectMode == 1 && !a.is_unset() && !a.is_off_map()
+            })
+            && !geography.has_continents()
+        {
+            return false;
+        }
+        let parent = !f.mIsSelectOnMap && (f.mIsDynamic || object.mUnits.items.is_empty()) && f.mParent != 0;
+        if !parent && f.mNearCheck == 0 {
+            continue;
+        }
+        visited.insert(index, false);
+        pending.push(Visit::Leave(index));
+        if f.mNearCheck != 0 {
+            pending.push(Visit::Enter(f.mNearObject));
+        }
+        if parent {
+            if lists.object(f.mParent as usize).is_none() {
+                return false;
+            }
+            pending.push(Visit::Enter(f.mParent));
+        }
+    }
+    true
+}
+
+#[cfg(not(test))]
+impl OfflineTrigger {
+    /// Evaluate one trigger in list order and append its timed effects. Returns
+    /// whether this evaluation fired. The caller advances the manager clock
+    /// and runs due effects separately. An unsupported condition stops this
+    /// trigger before committing state or drawing an effect group.
+    pub fn evaluate(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: usize,
+        sim_world: &mut crate::World,
+    ) -> Result<bool, TriggerError> {
+        self.evaluate_with_inputs(owner, index, Default::default(), sim_world)
+    }
+
+    /// Use the session's A* manager for continent area checks without
+    /// installing an address in the world. Sparse tables reference areas
+    /// in this same world. Recursive object checks share this record.
+    pub fn evaluate_with_continents(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: usize,
+        continents: &crate::astar::cm::EeAStarCmRecord,
+        sim_world: &mut crate::World,
+    ) -> Result<bool, TriggerError> {
+        self.evaluate_with_inputs(
+            owner,
+            index,
+            super::round::OfflineInputs { continents: Some(continents), ..Default::default() },
+            sim_world,
+        )
+    }
+
+    /// Evaluate a trigger against the current installed seats with explicit match rules.
+    pub fn evaluate_with_inputs(
+        self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        index: usize,
+        inputs: super::round::OfflineInputs<'_>,
+        sim_world: &mut crate::World,
+    ) -> Result<bool, TriggerError> {
+        use super::round::{OfflineRun, RoundError};
+        match OfflineRun::Trigger(self, index).drive(owner, inputs, sim_world) {
+            Ok(super::round::Completed::Trigger(fired)) => Ok(fired),
+            Err(RoundError::MissingSession) => Err(TriggerError::MissingSession),
+            Err(RoundError::Trigger(error)) => Err(error),
+            _ => unreachable!("a single trigger cannot advance the round"),
+        }
+    }
+
+    pub(super) fn start(self, world: &crate::World, index: usize) -> Result<OfflineCheck, TriggerError> {
+        use super::lists::ScenarioElementKind::Triggers;
+        let store = world.scenario();
+        let lists = store::ScenarioLists::new(store, Some(self.manager));
+        let time = lists.manager().ok_or(TriggerError::MissingManager)?.fields.mTime;
+        let id = *lists.list(Triggers).get(index).ok_or(TriggerError::MissingTrigger)?;
+        lists.trigger(index).ok_or(TriggerError::MissingTrigger)?;
+        let input = Evaluation::read(store, id);
+        Ok(OfflineCheck { trigger: self, index, id, check: TriggerCheck::new(input, time, self.cinematic) })
+    }
+}
+
+#[cfg(not(test))]
+pub(super) struct OfflineCheck {
+    trigger: OfflineTrigger,
+    index: usize,
+    id: ScenarioElementId,
+    check: TriggerCheck,
+}
+
+#[derive(Debug, PartialEq)]
+pub(super) enum TriggerCall {
+    Condition { id: ScenarioElementId, seed: Option<u32>, check: super::condition::Evaluation },
+    Draw(i32),
+}
+
+/// Keep the selected wrappers and timestamp across callbacks. Both schedulers
+/// resolve the next condition against the current manager after a callback.
+pub(super) struct TriggerCheck {
+    time: f32,
+    input: Evaluation,
+    chain: Option<trigger::Chain>,
+    fired: bool,
+    chosen: i32,
+}
+
+impl TriggerCheck {
+    pub(super) fn new(input: Evaluation, time: f32, cinematic: bool) -> Self {
+        let chain = trigger::Chain::start(&input.state, cinematic);
+        Self { time, input, chain, fired: false, chosen: 0 }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        scene: super::world_views::ScenarioContext<'_>,
+        difficulty: i32,
+    ) -> Result<std::ops::ControlFlow<Outcome, TriggerCall>, TriggerError> {
+        use super::condition::Evaluation as Condition;
+        use std::ops::ControlFlow::{Break, Continue};
+
+        if let Some(mut chain) = self.chain.take() {
+            while let Some(index) = chain.next(&self.input.conditions) {
+                let lists = match scene.offline {
+                    Some(trigger) => store::ScenarioLists::new(world.scenario(), Some(trigger.manager)),
+                    None => store::ScenarioLists::current(world),
+                };
+                if scene.offline.is_some() && lists.manager().is_none() {
+                    return Err(TriggerError::MissingManager);
+                }
+                let Some((id, test)) = lists.condition_test(index as usize) else {
+                    // Missing conditions read as -1 in the game, before negation.
+                    chain.answer(&self.input.conditions, false);
+                    continue;
+                };
+                let seed = scene.capturing().then(|| scene.seed(world));
+                let day = if test.kind == super::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour {
+                    scene.time_of_day()
+                } else {
+                    0.
+                };
+                let check = Condition::prepare(&lists, id, test, day, difficulty);
+                #[cfg(not(test))]
+                if let Some(trigger) = scene.offline {
+                    use super::condition::EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE;
+                    let records = super::world_views::ScenarioRecords::installed(world, trigger);
+                    let unsupported = match &check {
+                        // The base population limit comes from the game options header.
+                        Condition::Players(c) if c.kind == EE_SCENARIO_CONDITION_PLAYER_ATTRIBUTE => {
+                            (c.attribute == 8 && !records.supports_population(c.player, scene.inputs.population))
+                                || (c.uses_player_attribute
+                                    && c.other_attribute == 8
+                                    && !records.supports_population(c.other_player, scene.inputs.population))
+                        }
+                        Condition::Object(object) => {
+                            let mut geography = records.geography();
+                            geography.continents = scene.inputs.continents;
+                            !supported_object(&lists, &geography, *object)
+                        }
+                        _ => false,
+                    };
+                    if unsupported {
+                        return Err(TriggerError::UnsupportedCondition { index, kind: test.kind });
+                    }
+                }
+                let value = match check {
+                    Condition::Ready(result) if seed.is_none() => result,
+                    Condition::Players(c) if seed.is_none() && c.fixed_players() => {
+                        super::world_views::fixed_player_condition(world, scene, &c)
+                    }
+                    Condition::Chat { needle, message } if seed.is_none() => {
+                        super::object_reads::chat_contains(needle, message)
+                    }
+                    check => {
+                        self.chain = Some(chain);
+                        return Ok(Continue(TriggerCall::Condition { id, seed, check }));
+                    }
+                };
+                chain.answer(&self.input.conditions, value);
+            }
+            self.fired = chain.finish(&mut self.input.state, self.time);
+            if self.fired {
+                let last = trigger::last_group(&self.input.effects);
+                if last > 0 {
+                    return Ok(Continue(TriggerCall::Draw(last)));
+                }
+            }
+        }
+        let mut outcome = Outcome { state: self.input.state, timed: Vec::new() };
+        if self.fired {
+            trigger::schedule(&self.input.effects, self.time, &mut outcome.timed, self.chosen);
+        }
+        Ok(Break(outcome))
+    }
+
+    pub(super) fn answer(&mut self, result: bool) {
+        self.chain.as_mut().expect("pending condition").answer(&self.input.conditions, result);
+    }
+
+    #[cfg(not(test))]
+    pub(super) fn resume(
+        &mut self,
+        scene: super::world_views::ScenarioContext<'_>,
+        call: TriggerCall,
+        sim_world: &mut crate::World,
+    ) {
+        match call {
+            TriggerCall::Condition { id, seed, check } => {
+                self.answer(super::entry::game::resolve_condition(scene, id, seed, check, sim_world));
+            }
+            TriggerCall::Draw(last) => self.chosen = scene.draw(0, last, sim_world),
+        }
+    }
+}
+
+#[cfg(not(test))]
+impl OfflineCheck {
+    fn scene<'a>(
+        trigger: OfflineTrigger,
+        shared: &'a crate::world::game_hooks::SharedWorld,
+        inputs: super::round::OfflineInputs<'a>,
+    ) -> super::world_views::ScenarioContext<'a> {
+        super::world_views::ScenarioContext {
+            inputs,
+            offline: Some(trigger),
+            shared: Some(shared),
+            recording: Some(&shared.recording),
+            ..Default::default()
+        }
+    }
+
+    pub(super) fn advance(
+        &mut self,
+        world: &mut crate::World,
+        inputs: super::round::OfflineInputs<'_>,
+    ) -> Result<std::ops::ControlFlow<bool, TriggerCall>, TriggerError> {
+        use super::lists::ScenarioElementKind::Triggers;
+        use std::ops::ControlFlow::{Break, Continue};
+        let shared = world.shared.clone();
+        let scene = Self::scene(self.trigger, &shared, inputs);
+        let outcome = match self.check.advance(world, scene, self.trigger.difficulty)? {
+            Continue(call) => return Ok(Continue(call)),
+            Break(outcome) => outcome,
+        };
+        // A draw can replace the trigger. Commit only to the original generation.
+        let store = world.scenario_mut();
+        let manager = store.manager(self.trigger.manager).ok_or(TriggerError::MissingManager)?;
+        if manager.lists.list(Triggers).get(self.index) != Some(&self.id)
+            || store.element(self.id).and_then(|e| e.as_trigger()).is_none()
+        {
+            return Err(TriggerError::MissingTrigger);
+        }
+        outcome.commit(store, self.id, Some(self.trigger.manager));
+        Ok(Break(self.check.fired))
+    }
+
+    pub(super) fn resume(
+        &mut self,
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        shared: &crate::world::game_hooks::SharedWorld,
+        inputs: super::round::OfflineInputs<'_>,
+        call: TriggerCall,
+        sim_world: &mut crate::World,
+    ) {
+        let mut scene = Self::scene(self.trigger, shared, inputs);
+        scene.owner = Some(owner);
+        self.check.resume(scene, call, sim_world);
+    }
 }
 
 #[cfg(test)]

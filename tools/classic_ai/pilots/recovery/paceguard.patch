@@ -1,0 +1,10 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -499,6 +499,7 @@
+         return false
+     end
+     if n ~= 1 or not class or (not citizen and R.class_of(class).category ~= "soldier") then return false end
++    if not citizen and view.army_count >= 6 and view.threat_strength <= view.army_strength then return false end
+     local ready = false
+     for _, u in ipairs(M.producers(view, class, true)) do
+         if u.queue == 0 then ready = true; break end

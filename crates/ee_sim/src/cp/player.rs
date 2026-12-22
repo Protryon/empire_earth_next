@@ -76,7 +76,19 @@ impl EeCpFields {
             _ => self.mPopLimitAdjustmentMedium as f32 * 0.01,
         }
     }
-    /// `GetIslandExpansionTimer` 0x2ed01: the difficulty's, else 60 s.
+    pub(super) fn begin_island_expansion(&mut self, now: u32) -> bool {
+        self.mNextIslandExpansionTime = self.island_expansion_timer().wrapping_mul(60_000).wrapping_add(now);
+        self.lists().centers.is_empty()
+    }
+
+    pub(super) fn finish_center_restore(&mut self, now: u32, ok: bool) {
+        if ok {
+            self.rebase_expansion_time(now);
+        }
+        self.after_restore(ok);
+    }
+
+    /// `GetIslandExpansionTimer` uses the current difficulty and falls back to 60 s.
     pub fn island_expansion_timer(&self) -> u32 {
         match self.mDifficulty {
             EASY => self.mIslandExpansionTimerEasy as u32,
@@ -122,22 +134,9 @@ impl EeCpFields {
         }
     }
 
-    /// `SetNextAttackTime` 0x3d4cd: a random number of minutes (`random(min, max)`, the game's generator: the
-    /// initial delay before the first attack, the frequency after), plus the epoch span's share, scaled by the
-    /// deathmatch or difficulty modifier, clamped to the bounds, added to `time`; the later ones mark the attack
-    /// started.
-    pub fn set_next_attack_time(
-        &mut self,
-        time: u32,
-        epochs: i32,
-        deathmatch: bool,
-        random: &mut dyn FnMut(i32, i32) -> i32,
-    ) {
-        let (lo, hi) = self.attack_interval();
-        self.apply_attack_time(time, epochs, deathmatch, random(lo, hi));
-    }
-
-    pub(super) fn attack_interval(&self) -> (i32, i32) {
+    /// `SetNextAttackTime` 0x3d4cd draws a number of minutes from this range (the initial delay before the first
+    /// attack, the frequency after). [`Self::apply_attack_time`] takes the draw.
+    pub(crate) fn attack_interval(&self) -> (i32, i32) {
         if self.mIsStarted {
             (self.mAttackFrequencyMin, self.mAttackFrequencyMax)
         } else {
@@ -145,7 +144,9 @@ impl EeCpFields {
         }
     }
 
-    pub(super) fn apply_attack_time(&mut self, time: u32, epochs: i32, deathmatch: bool, mut minutes: i32) {
+    /// The drawn `minutes` plus the epoch span's share, scaled by the deathmatch or difficulty modifier, clamped to the
+    /// bounds and added to `time`. The later ones mark the attack started.
+    pub(crate) fn apply_attack_time(&mut self, time: u32, epochs: i32, deathmatch: bool, mut minutes: i32) {
         let (low, high);
         if !self.mIsStarted {
             minutes = minutes.wrapping_add((self.mInitialAttackDelayPerEpoch as i32).wrapping_mul(epochs as i32));

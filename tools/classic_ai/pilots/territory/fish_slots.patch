@@ -1,0 +1,11 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -217,7 +217,7 @@
+                 local d = R.unit(id)
+                 if d and not R.exposed_fish(d) then clear = clear + 1 end
+             end
+-            local wait = false
++            local wait = have >= safe
+             print(string.format("classic_lua fish.request have=%d wanted=%d safe=%d docks=%d clear=%d wait=%d",
+                 have, wanted, safe, built, clear, wait and 1 or 0))
+             if wait then return end

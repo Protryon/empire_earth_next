@@ -1,10 +1,9 @@
 //! The JPEG decoder (R6 WON round 41, moved here from ee_won_gui when libjpeg left the tree): libjpeg 6b's decode
 //! in Rust, as WONGUI's JPGDecoder ran it, with JPGDecoder's settings: the default decompression parameters (the
 //! slow integer IDCT, fancy upsampling, no scaling, no quantization, no block smoothing needed by complete files),
-//! JPGDecoder's source manager (4 KB reads through an [`Input`], a fake end of image after the data, a fatal error
-//! on an empty file, skips past the buffer, whose status is thrown) and its error manager (a fatal error is
-//! [`Stop::Fail`]). Its users: WONGUI's JPGDecoder (ee_won_gui imgdec.rs, over the C++ FileReader) and the Graphics
-//! Engine's JPG and JPG2 surface files (ee_render openformats surface_file.rs, over a byte slice).
+//! JPGDecoder's source manager (4 KB reads, a fake end of image after the data, a fatal error on an empty file, an
+//! error for a skip past the end) and its error manager (a fatal error is [`JpegError::Malformed`]). Its users: the
+//! lobby's and the scenario introduction's pictures.
 //!
 //! What is libjpeg's here, statement for statement where it decides the output: the marker reader (jdmarker.c:
 //! SOI, SOF0/1/2/9/10, DHT, DQT, DRI, SOS, the JFIF APP0 and Adobe APP14 markers, the skipped APPn, COM, DNL and DAC
@@ -26,42 +25,61 @@
 //! bit-exact output (ee_won_gui's golden_jpeg.txt, the lobby captures). Once the whole Rust port is done, replace
 //! it with a maintained library decoder (e.g. the `zune-jpeg` crate) and re-record what depends on its pixels.
 
-/// Why a decode stopped: libjpeg's fatal error (the longjmp), or a status of the input's (WONGUI: a FileReader
-/// status the C++ throws).
+/// Why a file gives no picture.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Stop {
-    Fail,
-    Throw(i32),
+pub enum JpegError {
+    /// libjpeg's fatal error: not a JPEG, a damaged one, or a kind JPGDecoder does not read.
+    Malformed,
+    /// A segment longer than the file.
+    PastEnd,
+    /// More than [`MAX_SAMPLES`] samples, or far more than the file has bytes for.
+    TooLarge,
 }
 
-type R<T> = Result<T, Stop>;
-
-/// What the decoder reads through (JPGDecoder: FileReader's `ReadMaxBytes`, the count and a status Check throws for,
-/// and `SkipBytes`).
-pub trait Input {
-    fn read_max(&mut self, out: &mut [u8]) -> (usize, i32);
-    fn skip(&mut self, n: u32) -> i32;
+impl std::fmt::Display for JpegError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            JpegError::Malformed => "not a JPEG file the game can read",
+            JpegError::PastEnd => "a segment runs past the end of the file",
+            JpegError::TooLarge => "too large",
+        })
+    }
 }
 
-/// A byte slice as a FileReader over memory reads it (a skip past the end is the reader's past-end status, 1).
+impl std::error::Error for JpegError {}
+
+type R<T> = Result<T, JpegError>;
+
+/// The samples a picture may have: 2^30, as a PNG's (`png.rs`). A header of a few bytes can claim 65500 x 65500
+/// pixels, and the planes are allocated from it before any of their data is read.
+const MAX_SAMPLES: u64 = 1 << 30;
+
+/// And more than so many for each byte of the file, past the first [`FREE_SAMPLES`]: a picture cut short is still shown,
+/// but some hundred bytes may not claim gigabytes. Huffman coding takes a bit or more for each block of 64, one block
+/// standing for up to 171 samples of a picture (4 x 4 luma, two colours), so a whole picture stays far below.
+const SAMPLES_PER_BYTE: u64 = 4096;
+const FREE_SAMPLES: u64 = 1 << 24;
+
+/// The file's bytes and how far they are read.
 pub struct SliceInput<'a> {
     pub data: &'a [u8],
     pub pos: usize,
 }
 
-impl Input for SliceInput<'_> {
-    fn read_max(&mut self, out: &mut [u8]) -> (usize, i32) {
-        let n = out.len().min(self.data.len() - self.pos);
-        out[..n].copy_from_slice(&self.data[self.pos..self.pos + n]);
+impl SliceInput<'_> {
+    fn read_max(&mut self, out: &mut [u8]) -> usize {
+        let rest = self.data.get(self.pos..).unwrap_or_default();
+        let n = out.len().min(rest.len());
+        out[..n].copy_from_slice(&rest[..n]);
         self.pos += n;
-        (n, 0)
+        n
     }
-    fn skip(&mut self, n: u32) -> i32 {
-        if self.pos + n as usize > self.data.len() {
-            return 1;
+    fn skip(&mut self, n: usize) -> R<()> {
+        match self.pos.checked_add(n) {
+            Some(end) if end <= self.data.len() => self.pos = end,
+            _ => return Err(JpegError::PastEnd),
         }
-        self.pos += n as usize;
-        0
+        Ok(())
     }
 }
 
@@ -120,7 +138,7 @@ fn derive(t: &HuffTbl, is_dc: bool) -> R<Derived> {
     for l in 1..=16 {
         let i = t.bits[l] as usize;
         if p + i > 256 {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         for _ in 0..i {
             huffsize[p] = l as u8;
@@ -139,7 +157,7 @@ fn derive(t: &HuffTbl, is_dc: bool) -> R<Derived> {
             code = code.wrapping_add(1);
         }
         if (code as i32) >= (1i32 << si) {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         code <<= 1;
         si += 1;
@@ -169,7 +187,7 @@ fn derive(t: &HuffTbl, is_dc: bool) -> R<Derived> {
         }
     }
     if is_dc && t.huffval[..numsymbols].iter().any(|&s| s > 15) {
-        return Err(Stop::Fail);
+        return Err(JpegError::Malformed);
     }
     Ok(d)
 }
@@ -228,13 +246,13 @@ pub struct Picture {
 /// Tries to allocate `n` values (a failed allocation is libjpeg's JERR_OUT_OF_MEMORY).
 fn alloc<T: Clone>(n: usize, v: T) -> R<Vec<T>> {
     let mut out = Vec::new();
-    out.try_reserve_exact(n).map_err(|_| Stop::Fail)?;
+    out.try_reserve_exact(n).map_err(|_| JpegError::Malformed)?;
     out.resize(n, v);
     Ok(out)
 }
 
-struct Dec<'a, I: Input> {
-    input: &'a mut I,
+struct Dec<'a, 'd> {
+    input: &'a mut SliceInput<'d>,
     buf: Box<[u8; 4096]>,
     pos: usize,
     len: usize,
@@ -274,8 +292,8 @@ struct Dec<'a, I: Input> {
     multi_scan: bool,
 }
 
-impl<'a, I: Input> Dec<'a, I> {
-    fn new(input: &'a mut I) -> Self {
+impl<'a, 'd> Dec<'a, 'd> {
+    fn new(input: &'a mut SliceInput<'d>) -> Self {
         Dec {
             input,
             buf: Box::new([0; 4096]),
@@ -319,13 +337,10 @@ impl<'a, I: Input> Dec<'a, I> {
     // ---- the source manager (JPGDecoder.cpp's fill_input_buffer, skip_input_data)
 
     fn fill(&mut self) -> R<()> {
-        let (mut n, s) = self.input.read_max(&mut self.buf[..]);
-        if s != 0 {
-            return Err(Stop::Throw(s));
-        }
+        let mut n = self.input.read_max(&mut self.buf[..]);
         if n == 0 {
             if self.start_of_file {
-                return Err(Stop::Fail);
+                return Err(JpegError::Malformed);
             }
             self.buf[0] = 0xff;
             self.buf[1] = M_EOI as u8;
@@ -356,12 +371,8 @@ impl<'a, I: Input> Dec<'a, I> {
         if bytes as usize <= have {
             self.pos += bytes as usize;
         } else {
-            let rest = bytes as u32 - have as u32;
             self.pos = self.len;
-            let s = self.input.skip(rest);
-            if s != 0 {
-                return Err(Stop::Throw(s));
-            }
+            self.input.skip(bytes as usize - have)?;
         }
         Ok(())
     }
@@ -404,13 +415,13 @@ impl<'a, I: Input> Dec<'a, I> {
         self.width = self.two()? as u32;
         let n = self.byte()?;
         if self.saw_sof {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         if self.height == 0 || self.width == 0 || n <= 0 {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         if length - 8 != n * 3 {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         self.comps.clear();
         for _ in 0..n {
@@ -431,18 +442,18 @@ impl<'a, I: Input> Dec<'a, I> {
 
     fn get_sos(&mut self) -> R<()> {
         if !self.saw_sof {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         let length = self.two()?;
         let n = self.byte()?;
         if length != n * 2 + 6 || n < 1 || n as usize > MAX_COMPS_IN_SCAN {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         self.scan_comps.clear();
         for _ in 0..n {
             let cc = self.byte()?;
             let c = self.byte()?;
-            let ci = self.comps.iter().position(|k| k.id == cc).ok_or(Stop::Fail)?;
+            let ci = self.comps.iter().position(|k| k.id == cc).ok_or(JpegError::Malformed)?;
             self.scan_comps.push(ci);
             self.comps[ci].dc_tbl = ((c >> 4) & 15) as usize;
             self.comps[ci].ac_tbl = (c & 15) as usize;
@@ -468,7 +479,7 @@ impl<'a, I: Input> Dec<'a, I> {
             }
             length -= 1 + 16;
             if count > 256 || count > length {
-                return Err(Stop::Fail);
+                return Err(JpegError::Malformed);
             }
             let mut huffval = [0u8; 256];
             for v in huffval.iter_mut().take(count as usize) {
@@ -477,7 +488,7 @@ impl<'a, I: Input> Dec<'a, I> {
             length -= count;
             let (ac, index) = if index & 0x10 != 0 { (true, index - 0x10) } else { (false, index) };
             if !(0..4).contains(&index) {
-                return Err(Stop::Fail);
+                return Err(JpegError::Malformed);
             }
             let t = Some(HuffTbl { bits, huffval });
             if ac {
@@ -487,7 +498,7 @@ impl<'a, I: Input> Dec<'a, I> {
             }
         }
         if length != 0 {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         Ok(())
     }
@@ -499,7 +510,7 @@ impl<'a, I: Input> Dec<'a, I> {
             let prec = n >> 4;
             let n = (n & 15) as usize;
             if n >= 4 {
-                return Err(Stop::Fail);
+                return Err(JpegError::Malformed);
             }
             let mut q = self.quant_tbls[n].unwrap_or([0; 64]);
             for &z in NATURAL_ORDER.iter().take(64) {
@@ -512,14 +523,14 @@ impl<'a, I: Input> Dec<'a, I> {
             }
         }
         if length != 0 {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         Ok(())
     }
 
     fn get_dri(&mut self) -> R<()> {
         if self.two()? != 4 {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         self.restart_interval = self.two()? as u32;
         Ok(())
@@ -556,7 +567,7 @@ impl<'a, I: Input> Dec<'a, I> {
                     let c = self.byte()?;
                     let c2 = self.byte()?;
                     if c != 0xff || c2 != M_SOI {
-                        return Err(Stop::Fail);
+                        return Err(JpegError::Malformed);
                     }
                     self.unread_marker = c2;
                 } else {
@@ -567,7 +578,7 @@ impl<'a, I: Input> Dec<'a, I> {
             match m {
                 M_SOI => {
                     if self.saw_soi {
-                        return Err(Stop::Fail);
+                        return Err(JpegError::Malformed);
                     }
                     self.restart_interval = 0;
                     self.saw_jfif = false;
@@ -579,7 +590,7 @@ impl<'a, I: Input> Dec<'a, I> {
                 0xc2 => self.get_sof(true, false)?,
                 0xc9 => self.get_sof(false, true)?,
                 0xca => self.get_sof(true, true)?,
-                0xc3 | 0xc5..=0xc7 | 0xc8 | 0xcb | 0xcd..=0xcf => return Err(Stop::Fail),
+                0xc3 | 0xc5..=0xc7 | 0xc8 | 0xcb | 0xcd..=0xcf => return Err(JpegError::Malformed),
                 M_SOS => {
                     self.get_sos()?;
                     self.unread_marker = 0;
@@ -596,7 +607,7 @@ impl<'a, I: Input> Dec<'a, I> {
                 M_APP0 | M_APP14 => self.get_appn(m)?,
                 0xe1..=M_APP15 => self.skip_variable()?,
                 M_RST0..=M_RST7 | M_TEM => {}
-                _ => return Err(Stop::Fail),
+                _ => return Err(JpegError::Malformed),
             }
             self.unread_marker = 0;
         }
@@ -606,13 +617,18 @@ impl<'a, I: Input> Dec<'a, I> {
 
     fn initial_setup(&mut self) -> R<()> {
         if self.height > MAX_DIMENSION || self.width > MAX_DIMENSION {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         if self.precision != 8 || self.comps.len() > MAX_COMPONENTS {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         if self.comps.iter().any(|c| !(1..=4).contains(&c.h) || !(1..=4).contains(&c.v)) {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
+        }
+        let samples = u64::from(self.width) * u64::from(self.height) * self.comps.len() as u64;
+        let justified = FREE_SAMPLES.max(self.input.data.len() as u64 * SAMPLES_PER_BYTE);
+        if samples > MAX_SAMPLES.min(justified) {
+            return Err(JpegError::TooLarge);
         }
         self.max_h = self.comps.iter().map(|c| c.h).max().unwrap_or(1);
         self.max_v = self.comps.iter().map(|c| c.v).max().unwrap_or(1);
@@ -694,7 +710,7 @@ impl<'a, I: Input> Dec<'a, I> {
                 } else if mh % c.h == 0 && mv % c.v == 0 {
                     5
                 } else {
-                    return Err(Stop::Fail);
+                    return Err(JpegError::Malformed);
                 })
             })
             .collect()
@@ -706,13 +722,13 @@ impl<'a, I: Input> Dec<'a, I> {
         if self.scan_comps.len() > 1 {
             let blocks: usize = self.scan_comps.iter().map(|&ci| self.comps[ci].h * self.comps[ci].v).sum();
             if blocks > MAX_BLOCKS_IN_MCU {
-                return Err(Stop::Fail);
+                return Err(JpegError::Malformed);
             }
         }
         for &ci in &self.scan_comps {
             if self.comps[ci].quant.is_none() {
                 let t = self.comps[ci].tq;
-                self.comps[ci].quant = Some(if t < 4 { self.quant_tbls[t] } else { None }.ok_or(Stop::Fail)?);
+                self.comps[ci].quant = Some(if t < 4 { self.quant_tbls[t] } else { None }.ok_or(JpegError::Malformed)?);
             }
         }
         // the derived tables by number: DC 0..3, AC 4..7
@@ -728,7 +744,7 @@ impl<'a, I: Input> Dec<'a, I> {
                 bad = true;
             }
             if bad {
-                return Err(Stop::Fail);
+                return Err(JpegError::Malformed);
             }
             for &ci in &self.scan_comps {
                 for k in self.ss..=self.se {
@@ -772,7 +788,7 @@ impl<'a, I: Input> Dec<'a, I> {
         } else {
             &None
         };
-        derive(t.as_ref().ok_or(Stop::Fail)?, dc)
+        derive(t.as_ref().ok_or(JpegError::Malformed)?, dc)
     }
 
     // ---- the bit buffer (jdhuff.c jpeg_fill_bit_buffer and the macros)
@@ -1160,11 +1176,11 @@ impl<'a, I: Input> Dec<'a, I> {
     /// scan read. Then (for a decode) the single scan read and the markers to the end of image.
     fn run(&mut self, decode: bool) -> R<()> {
         if !self.read_markers()? {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         self.initial_setup()?;
         if self.arith {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         let (space, _) = self.color_spaces();
         let n = self.comps.len();
@@ -1175,7 +1191,7 @@ impl<'a, I: Input> Dec<'a, I> {
             _ => n >= 1,
         };
         if !ok || n == 2 {
-            return Err(Stop::Fail);
+            return Err(JpegError::Malformed);
         }
         self.upsamplers()?;
         for c in &mut self.comps {
@@ -1195,7 +1211,7 @@ impl<'a, I: Input> Dec<'a, I> {
             self.decode_scan(&derived)?;
             // jpeg_finish_decompress: the markers to the end of image (another scan is JERR_EOI_EXPECTED)
             if self.read_markers()? {
-                return Err(Stop::Fail);
+                return Err(JpegError::Malformed);
             }
         }
         Ok(())
@@ -1531,7 +1547,7 @@ fn odd(t0: i32, t1: i32, t2: i32, t3: i32) -> (i32, i32, i32, i32) {
 }
 
 /// `JPGDecoder::DoGetAttrib`: the size, or why not.
-pub fn attributes<I: Input>(input: &mut I) -> R<(u32, u32)> {
+pub fn attributes(input: &mut SliceInput) -> R<(u32, u32)> {
     let mut d = Dec::new(input);
     d.run(false)?;
     Ok((d.width, d.height))
@@ -1539,14 +1555,14 @@ pub fn attributes<I: Input>(input: &mut I) -> R<(u32, u32)> {
 
 /// The size and libjpeg's `output_components` (what `jpeg_read_header` and `jpeg_start_decompress` report), or why
 /// not.
-pub fn info<I: Input>(input: &mut I) -> R<(u32, u32, usize)> {
+pub fn info(input: &mut SliceInput) -> R<(u32, u32, usize)> {
     let mut d = Dec::new(input);
     d.run(false)?;
     Ok((d.width, d.height, d.output_components()))
 }
 
 /// libjpeg's decode of the whole file (the output rows), or why not.
-pub fn decode<I: Input>(input: &mut I) -> R<Picture> {
+pub fn decode(input: &mut SliceInput) -> R<Picture> {
     let mut d = Dec::new(input);
     d.run(true)?;
     d.output()
@@ -1554,7 +1570,7 @@ pub fn decode<I: Input>(input: &mut I) -> R<Picture> {
 
 /// `JPGDecoder::DoDecodeRaw`'s pixels: libjpeg's rows as the decoder packed them (greyscale expanded to the three
 /// channels, otherwise the first three samples of each run of three, red the high byte), no alpha.
-pub fn decode_argb<I: Input>(input: &mut I) -> R<(u32, u32, Vec<u32>)> {
+pub fn decode_argb(input: &mut SliceInput) -> R<(u32, u32, Vec<u32>)> {
     let p = decode(input)?;
     let (w, h) = (p.width as usize, p.height as usize);
     let mut px = alloc(w * h, 0u32)?;

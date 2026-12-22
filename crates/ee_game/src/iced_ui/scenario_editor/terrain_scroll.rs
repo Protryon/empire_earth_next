@@ -1,7 +1,7 @@
 //! The terrain lists have five 16-pixel rows inside their 85-pixel frames.
 //! Both use the same 20-pixel arrows, track and thumb at the 1024x768 design size.
 use super::{ListScroll, ListScrollCall, CTL_TERRAIN_COLOR_LIST, CTL_TERRAIN_TYPE_LIST};
-use crate::screens::editor_terrain::{TerrainSelection, PALETTE_ROWS};
+use crate::editor::editor_terrain::{TerrainSelection, PALETTE_ROWS};
 
 const TRACK: i32 = 658;
 const TRAVEL: i32 = 21;

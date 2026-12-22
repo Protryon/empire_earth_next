@@ -27,7 +27,7 @@ fn texture() -> Rgba {
             pixels.extend_from_slice(&[r / k, g / k, b / k, 255]);
         }
     }
-    Rgba { width, height, pixels }
+    Rgba { width, height, pixels, scale: 1 }
 }
 
 fn skin() -> ButtonSkin {
@@ -35,6 +35,7 @@ fn skin() -> ButtonSkin {
     ButtonSkin {
         normal: Slices::cut(&t, 84..147, 0..84),
         pressed: Slices::cut(&t, 84..147, 85..169),
+        hovered: None,
         font: iced_core::Font::with_name("Fira Sans"),
         text_size: 20.0,
         text_color: Color::WHITE,
@@ -195,4 +196,32 @@ fn focused_button_activates_on_enter_and_space_and_draws_focus_ring() {
     let mut focused_ui = simulator(button(true).focused(true));
     let focused_hash = check(&mut focused_ui, "skinned_button_focused");
     assert_ne!(plain, focused_hash);
+}
+
+#[test]
+fn a_brightened_picture_lights_its_colour_and_keeps_its_alpha() {
+    let picture = Rgba { width: 2, height: 1, pixels: vec![100, 50, 200, 128, 0, 10, 20, 255], scale: 2 };
+    let lit = picture.brightened(1.5);
+    assert_eq!(lit.pixels, vec![150, 75, 255, 128, 0, 15, 30, 255]);
+    assert_eq!((lit.width, lit.height, lit.scale), (2, 1, 2));
+}
+
+#[test]
+fn an_unlabelled_button_with_a_hover_frame_lights_up_under_the_pointer() {
+    // the civilization builder's medallions: no label, so only a hover frame shows the pointer over them
+    let t = texture();
+    let skin = ButtonSkin { hovered: Some(Slices::cut(&t.brightened(1.5), 84..147, 0..84)), ..skin() };
+    let make = || SkinnedButton::new(skin.clone(), "medallion", "").on_press(Msg::Go);
+    let mut plain_ui = simulator(make());
+    let plain = check(&mut plain_ui, "skinned_button_unlabelled_plain");
+    let mut ui = simulator(make());
+    ui.point_at(INSIDE);
+    ui.simulate([moved(INSIDE)]);
+    let hovered = check(&mut ui, "skinned_button_unlabelled_hovered");
+    assert_ne!(plain, hovered, "the hover frame shows");
+    // a button that cannot be pressed keeps its normal frame
+    let mut idle = simulator(SkinnedButton::new(skin.clone(), "medallion", ""));
+    idle.point_at(INSIDE);
+    idle.simulate([moved(INSIDE)]);
+    assert_eq!(check(&mut idle, "skinned_button_unlabelled_plain"), plain);
 }

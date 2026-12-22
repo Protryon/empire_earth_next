@@ -5,18 +5,18 @@ use super::super::actions::SetupAction;
 #[cfg(not(test))]
 use super::super::random_map;
 use super::super::{civ_builder, civ_choice};
-use crate::screens::civ_builder_model::CivBuilderForms;
+use crate::civilization::civ_builder_model::CivBuilderForms;
 
 #[cfg(not(test))]
-pub(crate) fn read_random_map_snapshot() -> random_map::Snapshot {
-    let host = &mut crate::screens::lobby_form_ffi::LobbyFormHost::new(0);
-    crate::screens::lobby_form::read_options(host, random_map::Snapshot::read)
+pub(crate) fn read_random_map_snapshot(sim_world: &mut ee_sim::World) -> random_map::Snapshot {
+    let host = &mut crate::lobby::lobby_form_ffi::LobbyFormHost::new(0);
+    crate::lobby::lobby_form::read_options(host, random_map::Snapshot::read, sim_world)
 }
 
 // Each snapshot borrows the model once. Reading a row must not reenter the mailbox via the builder host.
 impl civ_builder::CivUiHost for CivBuilderForms {
     fn string(&mut self, id: u32) -> String {
-        String::from_utf8_lossy(&crate::screens::game_calls::string(id)).into_owned()
+        String::from_utf8_lossy(&crate::ui_host::game_calls::string(id)).into_owned()
     }
 
     fn label_text(&mut self, form: u32, control: u32) -> String {
@@ -42,7 +42,7 @@ impl civ_builder::CivUiHost for CivBuilderForms {
     }
 
     fn is_power_level(&mut self, level: u32) -> bool {
-        ee_sim::tech::civ::ee_tech_civ_is_power_level(level)
+        ee_sim::tech::civ::is_power_level(&ee_data::ffi::game_rules(), level)
     }
 
     fn file_list(&mut self, form: u32, control: u32) -> (Vec<String>, Option<usize>) {
@@ -60,11 +60,11 @@ impl civ_builder::CivUiHost for CivBuilderForms {
     }
 
     fn is_locked(&mut self) -> bool {
-        crate::screens::civ_whole::state().locked
+        crate::civilization::civ_whole::state().locked
     }
 }
 
-/// The builder's snapshot from its model (its forms are model-backed: `screens::civ_builder_model`), with the
+/// The builder's snapshot from its model (its forms are model-backed: `civilization::civ_builder_model`), with the
 /// dialog identified by the screen being read.
 #[cfg(not(test))]
 pub(crate) fn read_civ_builder_snapshot(screen: super::super::ScreenId) -> civ_builder::Snapshot {
@@ -73,24 +73,24 @@ pub(crate) fn read_civ_builder_snapshot(screen: super::super::ScreenId) -> civ_b
 }
 
 #[cfg(not(test))]
-fn dispatch_civ_builder_action(action: civ_builder::Action) {
-    use crate::screens::civ_builder::{
+fn dispatch_civ_builder_action(action: civ_builder::Action, sim_world: &mut ee_sim::World) {
+    use crate::civilization::civ_builder::{
         EE_SCREENS_CB_POTENTIAL_SELECTED, EE_SCREENS_CB_PURCHASE, EE_SCREENS_CB_PURCHASED_SELECTED,
         EE_SCREENS_CB_RETURNED,
     };
     match action {
         civ_builder::Action::Event(event) => {
-            crate::screens::civ_builder_ffi::dispatch(event);
+            crate::civilization::civ_builder_ffi::dispatch(event, sim_world);
         }
         civ_builder::Action::BuyUpgrade { line } => {
             crate::iced_ui::with_civ_builder(|m| m.available.select(line, false));
-            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_POTENTIAL_SELECTED);
-            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASE);
+            crate::civilization::civ_builder_ffi::dispatch(EE_SCREENS_CB_POTENTIAL_SELECTED, sim_world);
+            crate::civilization::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASE, sim_world);
         }
         civ_builder::Action::ReturnUpgrade { line } => {
             crate::iced_ui::with_civ_builder(|m| m.bought.select(line, false));
-            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASED_SELECTED);
-            crate::screens::civ_builder_ffi::dispatch(EE_SCREENS_CB_RETURNED);
+            crate::civilization::civ_builder_ffi::dispatch(EE_SCREENS_CB_PURCHASED_SELECTED, sim_world);
+            crate::civilization::civ_builder_ffi::dispatch(EE_SCREENS_CB_RETURNED, sim_world);
         }
         civ_builder::Action::SetEditText { form: form_id, control, text } => {
             crate::iced_ui::with_civ_builder(|m| {
@@ -104,7 +104,7 @@ fn dispatch_civ_builder_action(action: civ_builder::Action) {
                 }
             });
             if let Some(ev) = event {
-                crate::screens::civ_builder_ffi::dispatch(ev);
+                crate::civilization::civ_builder_ffi::dispatch(ev, sim_world);
             }
         }
         civ_builder::Action::Scroll { form: form_id, control, offset } => {
@@ -117,9 +117,9 @@ fn dispatch_civ_builder_action(action: civ_builder::Action) {
     }
 }
 
-impl civ_choice::CivChoiceUiHost for crate::screens::civ_choice::CivChoiceForm {
+impl civ_choice::CivChoiceUiHost for crate::civilization::civ_choice::CivChoiceForm {
     fn string(&mut self, id: u32) -> String {
-        String::from_utf8_lossy(&crate::screens::game_calls::string(id)).into_owned()
+        String::from_utf8_lossy(&crate::ui_host::game_calls::string(id)).into_owned()
     }
 
     fn civ_list(&mut self) -> (Vec<Vec<u8>>, Option<usize>) {
@@ -132,7 +132,7 @@ impl civ_choice::CivChoiceUiHost for crate::screens::civ_choice::CivChoiceForm {
     }
 
     fn is_power_level(&mut self, level: u32) -> bool {
-        ee_sim::tech::civ::ee_tech_civ_is_power_level(level)
+        ee_sim::tech::civ::is_power_level(&ee_data::ffi::game_rules(), level)
     }
 
     fn is_visible(&mut self, control: u32) -> bool {
@@ -157,26 +157,14 @@ pub(crate) fn read_civ_choice_snapshot() -> civ_choice::Snapshot {
 
 /// One setup action (the UI's lock held).
 #[cfg(not(test))]
-pub(super) fn run_setup_action(action: SetupAction) {
+pub(super) fn run_setup_action(action: SetupAction, sim_world: &mut ee_sim::World) {
     match action {
-        // the lobby's form is model-backed (screens::lobby_model): its controls are the model's, the event's control
-        // its index
-        SetupAction::LobbyEvent { control, event } => {
-            crate::screens::lobby_form_ffi::dispatch_on(event, control);
-        }
-        SetupAction::LobbyCombo { control, selection, event } => {
-            crate::screens::lobby_form_ffi::set_line(control, selection);
-            crate::screens::lobby_form_ffi::dispatch_on(event, control);
-        }
-        SetupAction::LobbyCheckbox { control, checked, event } => {
-            crate::screens::lobby_form_ffi::set_checked(control, checked);
-            crate::screens::lobby_form_ffi::dispatch_on(event, control);
-        }
-        SetupAction::LobbyAct { control, act } => crate::screens::lobby_form_ffi::act(control, act),
-        SetupAction::CivBuilder(act) => dispatch_civ_builder_action(act),
+        SetupAction::RandomMap(command) => crate::lobby::lobby_form_ffi::run_setup(command, sim_world),
+        SetupAction::LobbyAct { control, act } => crate::lobby::lobby_form_ffi::act(control, act, sim_world),
+        SetupAction::CivBuilder(act) => dispatch_civ_builder_action(act, sim_world),
         SetupAction::CivChoice(act) => match act {
-            civ_choice::Action::SelectCiv(line) => crate::screens::civ_choice_ffi::click_line(line),
-            civ_choice::Action::Event(event) => crate::screens::civ_choice_ffi::event(event),
+            civ_choice::Action::SelectCiv(line) => crate::civilization::civ_choice_ffi::click_line(line, sim_world),
+            civ_choice::Action::Event(event) => crate::civilization::civ_choice_ffi::event(event, sim_world),
         },
     }
 }
@@ -214,7 +202,7 @@ mod tests {
 
     #[test]
     fn civ_choice_snapshot_reads_loading_and_selection_without_mutating_the_model() {
-        let mut model = crate::screens::civ_choice::CivChoiceForm {
+        let mut model = crate::civilization::civ_choice::CivChoiceForm {
             label: b"Loading".to_vec(),
             label_shown: true,
             ..Default::default()

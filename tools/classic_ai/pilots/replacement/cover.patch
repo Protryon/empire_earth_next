@@ -1,0 +1,85 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -2469,4 +2469,63 @@
+ end
+
++-- Only count local soldiers that can take the next fight. An order on
++-- the request list has no buyer yet. Each producer can finish one unit
++-- before a second has to wait its turn.
++function M.relief(view, memory, leaving, count)
++    if view.epoch < 2 or memory.t.deathmatch or view.town_x < 0 or count < 6 then return 0 end
++    local last = memory.militia and memory.militia.home_evacuation
++    if (not last or view.time - last >= 240000) and view.threat_strength <= 0 then return 0 end
++    local away = {}
++    for i = 1, count do away[leaving.units[i]] = true end
++    for _, other in ipairs(G.all(army(memory))) do
++        if other.task == "attack" or other.role == "raid" or other.role == "push" then
++            for _, id in ipairs(other.units) do away[id] = true end
++        end
++    end
++    local target, ready, training = math.min(12, (count + 1) // 2), 0, 0
++    local near = {view.town_x, view.town_y, 24}
++    for _, id in ipairs(ai.units{category = "soldier", armed = true, near = near}) do
++        if not away[id] then
++            local unit = R.unit(id)
++            if unit and not unit.inside and (unit.speed or 0) > 0 then
++                ready = ready + 1
++                if ready >= target then return 0 end
++            end
++        end
++    end
++    local buildings = ai.units{category = "building", built = true, near = near}
++    if #buildings > 0 then
++        local active = ai.get(buildings, {"producing"}).producing
++        local tech = U.tree(view).byId
++        for i = 1, #buildings do
++            local t = tech[active[i]]
++            if t and t.makes and U.is_military_class(t.makes) and cls(t.makes).category == "soldier" then
++                training = training + 1
++            end
++        end
++    end
++    return math.max(0, target - ready - training), ready, training
++end
++
++function M.wait_for_relief(view, memory, g)
++    if g.sea or g.mission ~= 2 then return false end
++    if g.relief_at and view.time < g.relief_at then return true end
++    local short, ready, training = M.relief(view, memory, g, #g.units)
++    if short == 0 or (g.relief and view.time - g.relief >= 180000) then
++        if g.relief then
++            print(string.format("classic_lua relief.release id=%d waited=%d short=%d", g.id, view.time - g.relief, short))
++            g.relief, g.relief_at = nil, nil
++        end
++        return false
++    end
++    if not g.relief then
++        print(string.format("classic_lua relief.wait id=%d units=%d ready=%d training=%d short=%d",
++            g.id, #g.units, ready, training, short))
++        g.relief = view.time
++    end
++    g.relief_at = view.time + 5000
++    return true
++end
++
+ local function update_groups(view, memory)
+     local mem = army(memory)
+@@ -2500,5 +2559,6 @@
+                     end
+                 end
+-                if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS) then
++                if #g.units > 0 and (all or view.time - g.phase_t >= GATHER_MS)
++                        and not M.wait_for_relief(view, memory, g) then
+                     g.phase = "task"
+                     assign_task(view, memory, g)
+@@ -4184,4 +4244,10 @@
+     if view.threat_strength > 0 and view.threat_strength >= view.army_strength then return end
+     local n = math.min(o.max, #pool.units - o.keep, x and 7 or o.max)
++    local short, ready, training = M.relief(view, memory, pool, n)
++    if short > 0 then
++        print(string.format("classic_lua relief.raid units=%d ready=%d training=%d short=%d", n, ready, training, short))
++        n = n - short
++        if n < 7 then return end
++    end
+     local ids = {}
+     for k = 1, n do

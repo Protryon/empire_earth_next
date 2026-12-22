@@ -10,8 +10,8 @@ fn registry() -> Registry {
     r
 }
 
-fn make(h: i32, b: i32, i: i32, u: i32, a: i32) -> Box<PlatFont> {
-    create(&registry(), b"synth", h, b, i, u, a).unwrap()
+fn make(h: i32, b: i32, i: i32, u: i32, a: i32) -> Font {
+    create(&registry(), b"synth", h, b != 0, i != 0, u != 0, a != 0).unwrap()
 }
 
 fn fnv(p: &[u8]) -> u64 {
@@ -24,7 +24,7 @@ fn fnv(p: &[u8]) -> u64 {
 }
 
 /// Runs `f` on the glyph the golden's cell `c` (a Windows-1252 byte of the GDI port's 256-cell table) holds.
-fn with_cell<R>(font: &PlatFont, c: usize, f: impl FnOnce(&Glyph) -> R) -> R {
+fn with_cell<R>(font: &Font, c: usize, f: impl FnOnce(&Glyph) -> R) -> R {
     font.with_glyph(utf8::cp1252_to_codepoint(c as u8), f)
 }
 
@@ -139,7 +139,7 @@ fn draw_case(
     c: u32,
     op: bool,
     bg: u32,
-    clip: Option<PlatFontRect>,
+    clip: Option<FontRect>,
     flags: u32,
     h: i32,
     b: i32,
@@ -156,7 +156,7 @@ fn draw_case(
 fn draws_match_the_golden_hashes() {
     let draws: Vec<&str> = GOLDEN.lines().filter(|l| l.starts_with("draw ")).collect();
     let hash = |s: &str| s.rsplit(' ').next().unwrap().to_string();
-    let rect = PlatFontRect { left: 2, top: 3, right: 30, bottom: 12 };
+    let rect = FontRect { left: 2, top: 3, right: 30, bottom: 12 };
     let cases = [
         draw_case(b"ABC", 1, 1, 0x102030, false, 0, None, 0, -12, 0, 0, 1),
         draw_case(b"ABC", 1, 1, 0xAA2030, true, 0x000011, None, 0, -12, 0, 0, 0),
@@ -188,38 +188,9 @@ fn a_latin1_string_draws_the_same_as_its_cp1252_bytes_did() {
 
 #[test]
 fn empty_clip_draws_nothing() {
-    let c = draw_case(
-        b"AB",
-        1,
-        1,
-        0,
-        true,
-        0,
-        Some(PlatFontRect { left: 5, top: 5, right: 5, bottom: 9 }),
-        0,
-        -12,
-        0,
-        0,
-        1,
-    );
+    let c =
+        draw_case(b"AB", 1, 1, 0, true, 0, Some(FontRect { left: 5, top: 5, right: 5, bottom: 9 }), 0, -12, 0, 0, 1);
     assert!(c.iter().all(|&b| b == 0x55));
-}
-
-#[test]
-fn scaled_returns_self_at_or_below_one_and_caches() {
-    let golden_scaled: Vec<&str> = GOLDEN.lines().filter(|l| l.starts_with("scaled")).collect();
-    let reg = registry();
-    let f = create(&reg, b"synth", -12, 0, 0, 0, 1).unwrap();
-    assert_eq!(f.scaled(&reg, 1.0), &*f as *const PlatFont);
-    assert_eq!(f.scaled(&reg, 0.5), &*f as *const PlatFont);
-    let a = f.scaled(&reg, 1.5);
-    assert_ne!(a, &*f as *const PlatFont);
-    assert_eq!(f.scaled(&reg, 1.5), a);
-    let height = f.scaled.lock().unwrap().get(&((1.5f32 * 64.0).round() as i32)).unwrap().metrics.height;
-    let expect: i32 = golden_scaled[0].split_whitespace().nth(1).unwrap().parse().unwrap();
-    assert_eq!(height, expect);
-    // NaN is not > 1.01: the same font, as the C's !(scale > 1.01f)
-    assert_eq!(f.scaled(&reg, f32::NAN), &*f as *const PlatFont);
 }
 
 #[test]
@@ -251,23 +222,8 @@ fn register_refuses_non_fonts() {
 }
 
 #[test]
-fn struct_layouts_match_the_header_shape() {
-    use std::mem::{offset_of, size_of};
-    assert_eq!(size_of::<PlatFontTarget>(), 32);
-    assert_eq!(offset_of!(PlatFontTarget, pitch), 8);
-    assert_eq!(offset_of!(PlatFontTarget, flags), 20);
-    assert_eq!(offset_of!(PlatFontTarget, scale), 24);
-}
-
-#[test]
-fn exports_refuse_nulls_and_null_font_scaled() {
-    unsafe {
-        assert_eq!(PlatFontRegister(std::ptr::null(), 0, 0, FONT.as_ptr().cast(), FONT.len() as u32), 0);
-        assert_eq!(PlatFontRegister(c"x".as_ptr(), 0, 0, std::ptr::null(), 50), 0);
-        assert_eq!(PlatFontRegister(c"x".as_ptr(), 0, 0, FONT.as_ptr().cast(), 10), 0);
-        assert!(PlatFontScaled(std::ptr::null(), 2.0).is_null());
-        PlatFontDestroy(std::ptr::null_mut());
-    }
+fn register_refuses_short_data() {
+    assert!(!register_font(b"x", false, false, &FONT[..10]));
 }
 
 #[test]
@@ -306,7 +262,7 @@ fn liberation_fonts_against_a_cpp_dump() {
         let name = label[0];
         let h: i32 = label[1][1..].parse().unwrap();
         let b: i32 = label[2][1..].parse().unwrap();
-        let f = create(&reg, name.as_bytes(), h, b, 0, 0, 1).unwrap();
+        let f = create(&reg, name.as_bytes(), h, b != 0, false, false, true).unwrap();
         let vals: Vec<i32> = p[3..12].iter().map(|t| t.parse().unwrap()).collect();
         let m = f.metrics();
         assert_eq!(

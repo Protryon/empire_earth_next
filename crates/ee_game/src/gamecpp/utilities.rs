@@ -2,17 +2,18 @@
 //! sound, the load or sync failure's report (with the game state's checksum), the display devices' list, a graphic
 //! object's frame sound, the camera-space point, the click confirmation effect, the ground or tile under a screen
 //! point, the first selected unit and leaving the game. Each C++ call or member is a one-statement case of
-//! EEGameUtilities.cpp's `EECore10OpD` ([`super::EeGameCpp`]'s `Du` ops).
+//! EEGameUtilities.cpp's `EECore10OpD`.
 //!
 //! None of it is simulation code: the sounds, the report, the devices, the camera point and the effects run on the
 //! UI and graphics threads (only a live game reaches them: the tour).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 
-use ee_base::math::types::Ge3DPoint;
+use ee_base::error::checksum::ErrorChecksum;
+use ee_base::math::types::{Ge2DPoint, Ge3DPoint};
 
-use super::{pa, ptr, P};
+use super::P;
 
 /// `kGraphicEffectCommandConfirmationMouseClickNoUnit`, `...Unit`.
 const EFFECT_CLICK_NO_UNIT: i64 = 0xd1;
@@ -21,18 +22,15 @@ const EFFECT_CLICK_UNIT: i64 = 0xd3;
 const SERVER_OPEN: i64 = 0;
 const SERVER_RUNNING: i64 = 3;
 const SERVER_PAUSED: i64 = 4;
-/// The video memory assumed at least (three buffers of 640 x 480 x 16 bits, about).
-const VIDEO_MEMORY_MINIMUM: u32 = 0x3e8000;
 
 /// `GEVideoMode`.
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EeGamecppVideoMode {
     pub width: u32,
     pub height: u32,
     pub refresh_rate: u32,
     pub bit_count: u32,
-    pub pixel_format: u32,
+    pub pixel_format: ee_render::gestate::PixelFormatId,
 }
 
 impl From<ee_render::dx7::screen::VideoMode> for EeGamecppVideoMode {
@@ -53,27 +51,16 @@ fn c_string(bytes: &[u8]) -> std::ffi::CString {
     std::ffi::CString::new(&bytes[..end]).unwrap_or_default()
 }
 
-/// `EEPlayForLocalPlayer`: the sound played when the player is the local one; the instance, or -1.
-pub fn ee_gamecpp_play_for_local(player: *mut c_void, sound: *mut c_void) -> u32 {
-    if player as P == super::records::world_current_player(super::records::g_world()) && !sound.is_null() {
-        let Some(s) = crate::preload_media::sound_obj(sound as usize) else { return u32::MAX };
-        let sm = super::globals::get!(gSoundManager) as usize;
-        return ee_audio::sound::managerobj::ee_sound_manager_play(sm, s.sample(), s.fields().mVolume, 0.0, 1.0, false);
-    }
-    u32::MAX
-}
-
-/// Populates `checksum_handle` (a `*mut *mut EeErrorChecksum`) with `gWorld.Checksum` + UI random seed.
-pub(crate) fn world_checksum(checksum_handle: P) {
+/// Adds `gWorld.Checksum` and the UI's random seed to `checksum`.
+pub(crate) fn world_checksum(checksum: &mut ErrorChecksum, sim_world: &ee_sim::World) {
     #[cfg(not(test))]
     {
-        crate::rts::world::ffi::checksum_direct(super::global_objects::gWorld.as_mut_ptr() as usize, checksum_handle);
+        crate::rts::world::ffi::checksum_direct(super::records::world_handle(&sim_world.shared), checksum, sim_world);
         let seed = super::records::user_interface().seed();
-        let c = *super::records::at_head_mut::<*mut ee_base::error::checksum::EeErrorChecksum>(checksum_handle, 0);
-        super::records::ref_mut(c).add(b"EEWorld", seed);
+        checksum.add(b"EEWorld", seed);
     }
     #[cfg(test)]
-    let _ = checksum_handle;
+    let _ = checksum;
 }
 
 /// The text a report appends after the checksum: `ok`, else whether the errors are listed (verbose) or not.
@@ -88,29 +75,22 @@ pub fn checksum_verdict(ok: bool, verbose: bool) -> &'static [u8] {
 }
 
 /// `EEReportLoadFailure`: the message in the main game form; with a checksum, the game state's checksum (under the
-/// world's read lock when asked) and whether it matches, its differences logged in verbose mode.
-pub fn ee_gamecpp_report_load_failure(message: &CStr, lock: bool, checksum: *mut c_void) {
+/// world's read lock when asked) and whether it matches `expected`, its differences logged in verbose mode.
+pub fn report_load_failure(message: &CStr, lock: bool, expected: Option<&ErrorChecksum>, sim_world: &ee_sim::World) {
     let mut text = message.to_bytes().to_vec();
-    let expected = checksum as P;
-    if expected != 0 {
-        // SAFETY: live expected checksum (`*mut *mut EeErrorChecksum`)
-        let expected_ref = super::records::at_head_mut::<ee_base::error::checksum::EeErrorChecksum>(
-            *super::records::at_head_mut::<usize>(expected as usize, 0),
-            0,
-        );
-        let verbose = expected_ref.verbose;
-        let mut state = ee_base::error::checksum::EeErrorChecksum::new(verbose);
-        let mut state_ptr: *mut ee_base::error::checksum::EeErrorChecksum = &mut state;
+    if let Some(expected) = expected {
+        let verbose = expected.verbose;
+        let mut state = ErrorChecksum::new(verbose);
         if lock {
             super::world_read_lock(true);
         }
-        world_checksum(&mut state_ptr as *mut *mut ee_base::error::checksum::EeErrorChecksum as P);
+        world_checksum(&mut state, sim_world);
         if lock {
             super::world_read_lock(false);
         }
         let total = state.total();
         text.extend_from_slice(format!(" Game state checksum: {total} ").as_bytes());
-        let (ok, errors) = expected_ref.compare(&state);
+        let (ok, errors) = expected.compare(&state);
         text.extend_from_slice(checksum_verdict(ok, verbose));
         if !ok {
             let mut debug = text.clone();
@@ -126,7 +106,7 @@ pub fn ee_gamecpp_report_load_failure(message: &CStr, lock: bool, checksum: *mut
             }
         }
     }
-    if crate::gamecpp::globals::have!(gUIManager) {
+    if crate::ui_runtime::ui_objects::ready_manager().is_some() {
         #[cfg(not(test))]
         {
             let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());
@@ -148,14 +128,6 @@ pub fn mode_listed(mode: &EeGamecppVideoMode, last: &EeGamecppVideoMode, support
         && mode.width >= 640
         && mode.height >= 480
         && (mode.bit_count != last.bit_count || mode.height != last.height || mode.width != last.width)
-}
-
-/// Whether three buffers of the mode fit the video memory (when it is known).
-pub fn mode_fits(mode: &EeGamecppVideoMode, memory: Option<u32>) -> bool {
-    match memory {
-        Some(m) => m >= (mode.bit_count / 8).wrapping_mul(mode.height).wrapping_mul(mode.width).wrapping_mul(3),
-        None => true,
-    }
 }
 
 /// A mode's name ("640 x 480 x 16 Bit").
@@ -198,20 +170,20 @@ pub fn display_clear() {
 }
 
 /// `EEEnumerateDisplayDevices`: every rasterizer that activates, its screens, and their 16-bit (and supported
-/// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
-pub fn ee_gamecpp_enumerate_display_devices() {
+/// 32-bit) modes of at least 640 x 480; nothing while one is active.
+pub fn enumerate_display_devices(graphics: &ee_render::renderer::system::Graphics) {
     let mut last = EeGamecppVideoMode {
-        pixel_format: ee_render::gestate::GEPixelFormatID::kPixelFormatA8R8G8B8 as u32,
+        pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8,
         ..EeGamecppVideoMode::default()
     };
-    use ee_render::ge::rastobj::{ee_ge_rast_active, ee_ge_rast_list};
-    if !ee_ge_rast_active().is_null() {
+    use ee_render::ge::rastobj::{active, list};
+    if active().is_some() {
         return;
     }
     display_clear();
-    for i in 0..ee_ge_rast_list(2, std::ptr::null_mut(), 0) as usize as i64 {
-        let rasterizer = ee_ge_rast_list(3, std::ptr::null_mut(), i as usize);
-        if super::rast::rast_of(rasterizer, 0).activate() != 0 {
+    for i in 0..list::count() as i64 {
+        let rasterizer = list::get(i as usize);
+        if graphics.with_gx(|gx| super::rast::rast_of(rasterizer, 0).activate(gx)) != 0 {
             continue;
         }
         let name = super::rast::rast_of(rasterizer, 0).name();
@@ -220,15 +192,8 @@ pub fn ee_gamecpp_enumerate_display_devices() {
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
             let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(on_screen);
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
-            let (r, mut memory) = on_screen.total_video_memory();
-            let known = r == 0;
-            if memory < VIDEO_MEMORY_MINIMUM {
-                memory = VIDEO_MEMORY_MINIMUM;
-            }
             for (k, mode) in modes {
-                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32)
-                    && mode_fits(&mode, known.then_some(memory))
-                {
+                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32) {
                     screen.modes.push(DisplayMode { name: mode_name(&mode).into_bytes(), mode, index: k });
                 }
                 last = mode;
@@ -236,213 +201,237 @@ pub fn ee_gamecpp_enumerate_display_devices() {
             screens.push(screen);
         }
         display_list(|d| d.push(DisplayRasterizer { name, screens, index: i as u32 }));
-        super::rast::rast_of(rasterizer, 0).deactivate();
+        graphics.with_gx(|gx| super::rast::rast_of(rasterizer, 0).deactivate(gx));
     }
 }
 
 /// The volume, pan and pitch of a sound at a location (falloff 4).
-fn parameters(sound: P, location: P) -> [f32; 3] {
-    let volume = crate::gamecpp::gameops_direct::so_volume_f(sound, &[], &[]) as f32;
-    let pt = *super::records::at_head_mut::<[f32; 3]>(location, 0);
-    super::compute_sound(volume, pt)
+fn parameters(
+    sound: ee_sim::world::unit_class_fields::SoundObjectHandle,
+    location: &Ge3DPoint,
+    sim_world: &ee_sim::World,
+) -> [f32; 3] {
+    let volume = crate::gamecpp::gameops_direct::so_volume(sound);
+    super::compute_sound(volume, [location.x, location.y, location.z], sim_world)
 }
 
 /// `PlayAnimationSound`: an animation frame's sound at a location started, restarted or updated; the referenced
 /// instance now playing (the given one when nothing changes).
-pub fn ee_gamecpp_play_animation_sound(
-    location: *const c_void,
-    graphic: *mut c_void,
+pub fn play_animation_sound(
+    loc: &Ge3DPoint,
+    go: P,
     animation: i32,
-    node: *mut c_void,
+    node: P,
     frame: u32,
     start: bool,
-) -> *mut c_void {
-    let (loc, go, node) = (location as P, graphic as P, node as P);
+    sim_world: &ee_sim::World,
+) -> P {
     let mut result = node;
     if node != 0 {
-        crate::gamecpp::gameops_direct::node_reference(node, &[], &[]);
+        ee_audio::sound::objects::node_reference(node);
     }
     let anim = animation as usize;
-    let sm = super::globals::get!(gSoundManager) as usize;
+    // the manager and the node (`None` without either: the C++ answered the defaults)
+    let playing = ee_audio::sound::managerobj::current().zip(ee_audio::sound::managerobj::Node::from_raw(node));
+    let node_sample = || playing.and_then(|(m, n)| m.node_sample_id(n)).unwrap_or(u32::MAX) as i64;
+    let node_looping = || playing.and_then(|(m, n)| m.node_is_looping(n)).unwrap_or(false);
+    let set_parameters = |[v, pan, pitch]: [f32; 3]| {
+        if let Some((m, n)) = playing {
+            let _ = m.node_set_parameters(n, v, pan, pitch);
+        }
+    };
     let Some(Some([(first, first_frame), (second, second_frame)])) = crate::preload_media::with_graphic(go, |record| {
         Some([
             (*record.mSounds1.get(anim)?, record.fields.mSound1Frames[anim]),
             (record.mSounds2[anim], record.fields.mSound2Frames[anim]),
         ])
+        .map(|sounds| {
+            sounds.map(|(sound, frame)| (ee_sim::world::unit_class_fields::SoundObjectHandle::from_raw(sound), frame))
+        })
     }) else {
-        return result as *mut c_void;
+        return result;
     };
     if start {
         let sound = if frame == first_frame {
             first
         } else if frame != second_frame {
-            return result as *mut c_void;
+            return result;
         } else {
             second
         };
-        if sound == 0 {
-            return result as *mut c_void;
+        if sound.is_null() {
+            return result;
         }
-        if super::app_direct::sound_sample(sound)
-            == ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, node) as i64
-        {
-            let [v, pan, pitch] = parameters(sound, loc);
-            if ee_audio::sound::managerobj::ee_sound_manager_node_is_looping(sm, node) {
-                ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sm, node, v, pan, pitch);
-                return result as *mut c_void;
+        if super::app_direct::sound_sample(sound) == node_sample() {
+            let [v, pan, pitch] = parameters(sound, loc, sim_world);
+            if node_looping() {
+                set_parameters([v, pan, pitch]);
+                return result;
             }
             if node != 0 {
-                crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
+                ee_audio::sound::objects::node_dereference(node);
             }
-            result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
+            result = crate::gamecpp::gameops_direct::so_play_node(sound, [v, pan, pitch]);
         } else {
-            let finish = !ee_audio::sound::managerobj::ee_sound_manager_node_is_looping(sm, node);
-            ee_audio::sound::managerobj::ee_sound_manager_stop_node(sm, node, finish);
+            let finish = !node_looping();
+            if let Some((m, n)) = playing {
+                m.stop_node(n, finish);
+            }
             // the reference taken above dropped, as the same-sample branch does
             if node != 0 {
-                crate::gamecpp::gameops_direct::node_dereference(node, &[], &[]);
+                ee_audio::sound::objects::node_dereference(node);
             }
-            let [v, pan, pitch] = parameters(sound, loc);
-            result = crate::gamecpp::gameops_direct::so_play_node(sound, &[], &[v, pan, pitch]) as P;
+            let [v, pan, pitch] = parameters(sound, loc, sim_world);
+            result = crate::gamecpp::gameops_direct::so_play_node(sound, [v, pan, pitch]);
         }
     } else if node != 0 {
-        let sample = ee_audio::sound::managerobj::ee_sound_manager_node_sample_id(sm, node) as i64;
+        let sample = node_sample();
         let mut sound = first;
-        if sound == 0 || sample != super::app_direct::sound_sample(sound) {
+        if sound.is_null() || sample != super::app_direct::sound_sample(sound) {
             sound = second;
-            if sound == 0 || sample != super::app_direct::sound_sample(sound) {
-                sound = 0;
+            if sound.is_null() || sample != super::app_direct::sound_sample(sound) {
+                sound = ee_sim::world::unit_class_fields::SoundObjectHandle::NONE;
             }
         }
-        if sound != 0 {
-            let [v, pan, pitch] = parameters(sound, loc);
-            ee_audio::sound::managerobj::ee_sound_manager_node_set_parameters(sm, node, v, pan, pitch);
+        if !sound.is_null() {
+            set_parameters(parameters(sound, loc, sim_world));
         }
     }
-    result as *mut c_void
+    result
 }
 
 /// `EEOrderAtCursor`: the click confirmation at the ground point under the cursor.
-pub fn ee_gamecpp_order_at_cursor(screen: *const c_void, unit: *mut c_void) {
-    let mut point = Ge3DPoint::new(0.0, 0.0, 0.0);
-    let mut tile: P = 0;
-    ee_gamecpp_point_unit_or_tile(
-        screen,
-        &mut tile as *mut P as *mut *mut c_void,
-        core::ptr::from_mut(&mut point).cast::<c_void>(),
-        true,
-    );
-    ee_gamecpp_make_click_effect(core::ptr::from_ref(&point).cast::<c_void>(), unit);
+pub fn order_at_cursor(
+    owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    screen: &Ge2DPoint,
+    unit: P,
+    sim_world: &mut ee_sim::World,
+) {
+    let point = point_unit_or_tile(*screen, true, sim_world).position;
+    make_click_effect(owner, session, &point, unit, sim_world);
 }
 
 /// `EEMakeCalamityEffect`: the local-only click confirmation on a unit or on the ground.
-pub fn ee_gamecpp_make_click_effect(location: *const c_void, unit: *mut c_void) {
-    let u = unit as P;
-    let mut at = *super::records::at_head_mut::<Ge3DPoint>(location as P, 0);
+pub fn make_click_effect(
+    _owner: &crate::sim_world::WorldCell,
+    session: &ee_sim::world::game_hooks::SharedWorld,
+    location: &Ge3DPoint,
+    u: P,
+    sim_world: &mut ee_sim::World,
+) {
+    let mut at = *location;
     let graphic = if u == 0 {
-        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_NO_UNIT], &[]) as usize;
-        at.z = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[at.x, at.y]) as f32;
+        let graphic = session.graphic_effects.id(EFFECT_CLICK_NO_UNIT as u32);
+        at.z = super::map::terrain_in(sim_world).mesh_z(at.x, at.y);
         graphic
     } else {
-        let graphic = crate::gamecpp::gameops_direct::gfx_effect_get(0, &[EFFECT_CLICK_UNIT], &[]) as usize;
-        if crate::gamecpp::gameops_direct::un_tile_node(u, &[], &[]) as usize != 0 {
-            crate::gamecpp::gameops_direct::un_position(crate::gamecpp::records::complex_of(u), &[ptr(&mut at)], &[]);
+        let graphic = session.graphic_effects.id(EFFECT_CLICK_UNIT as u32);
+        let target = if crate::gamecpp::gameops_direct::has_tile_node(u, sim_world) {
+            crate::gamecpp::records::complex_of_in(u, sim_world)
         } else {
-            crate::gamecpp::gameops_direct::un_position(u, &[ptr(&mut at)], &[]);
-        }
+            u
+        };
+        at = crate::gamecpp::gameops_direct::unit_position(target, sim_world);
         graphic
     };
-    let mut handle: u32 = 0;
-    crate::gamecpp::gameops_direct::eff_at(u, &[ptr(&mut at), pa(graphic), ptr(&mut handle), 0], &[]);
-    let flare = crate::gamecpp::gameops_direct::eff_get(0, &[handle as i64], &[]) as usize;
-    let record = *super::records::at_head_mut(flare, 0);
-    let local = crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world());
-    let id = crate::gamecpp::records::pl_rts_mut(local).mPlayerID;
-    super::fx_world::ee_gamecpp_fw_set_local(record, id as i32);
+    let made = super::fx_world::create(
+        graphic,
+        super::fx_world::EffectSite::UnitToPoint { unit: u as u64, at, goal_index: 0 },
+        sim_world,
+    );
+    let flare = super::fx_world::find(made.handle.unwrap_or(0), sim_world);
+    let local = crate::gamecpp::map::local_player(sim_world);
+    let id = super::records::player_rts(local, sim_world).mPlayerID;
+    super::fx_world::set_local(flare, id as i32);
 }
 
-/// `gWorld.mMap`.
-fn world_map() -> *mut c_void {
-    crate::gamecpp::records::g_rts().mMap.cast()
+/// `EEGetFirstSelectedUnit`: the local player's first selected unit; None when nothing is selected.
+pub fn first_selected_unit(
+    _owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    sim_world: &ee_sim::World,
+) -> Option<u64> {
+    let player = crate::gamecpp::map::local_player(sim_world);
+    super::message::with_selected_members(player, |members| members.first().copied(), sim_world)
 }
 
-/// `EEGetFirstSelectedUnit`: the local player's first selected unit; false when nothing is selected.
-pub fn ee_gamecpp_first_selected_unit(out: &mut *mut c_void) -> bool {
-    let group = crate::gamecpp::pobj(crate::gamecpp::records::world_current_player(crate::gamecpp::records::g_world()))
-        .mSelectedGroup
-        .raw();
-    if crate::gamecpp::sim_calls::group_len(group) == 0 {
-        return false;
+/// A miss still has a position and may have a closest tile. Only a direct
+/// intersection with a playable tile counts as a hit.
+pub(crate) struct GroundPick<'w, T> {
+    pub hit: bool,
+    pub position: T,
+    pub tile: Option<&'w ee_sim::world::Tile>,
+}
+
+fn resolve_ground_pick<T>(
+    world: &ee_sim::World,
+    (key, position): (P, Option<T>),
+    closest: impl FnOnce() -> (P, T),
+) -> GroundPick<'_, T> {
+    if let Some((position, tile)) = position.zip(world.tile_by_handle(key as u64)) {
+        return GroundPick { hit: true, position, tile: Some(tile) };
     }
-    *out = super::group_unit(group, 0) as *mut c_void;
-    true
+    let (key, position) = closest();
+    GroundPick { hit: false, position, tile: world.tile_by_handle(key as u64) }
 }
 
-/// `EEPointUnitOrTileXY`: the tile under a screen point (the visible tile picked first); false when only the plain
-/// map lookup hit.
-pub fn ee_gamecpp_point_tile_xy(
-    screen: *const c_void,
-    tile: *mut *mut c_void,
-    x: *mut i32,
-    y: *mut i32,
-    flag: bool,
-) -> bool {
-    let picked = super::map_more::ee_gamecpp_mx_pick_tile(world_map(), screen.cast(), x, y, flag) as P;
-    let found = picked != 0;
-    let out_tile = if found {
-        picked as *mut c_void
-    } else {
-        super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), x, y)
-    };
-    // SAFETY: the caller's out pointer
-    *super::records::at_head_mut(tile as usize, 0) = out_tile;
-    found
+pub(crate) fn point_tile_xy(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, [i32; 2]> {
+    point_tile_xy_on(super::map::map_in(world), screen, water, world)
 }
 
-/// `EEPointUnitOrTile`: the ground point under a screen point; without a pick the tile centre at terrain height,
-/// and false.
-pub fn ee_gamecpp_point_unit_or_tile(
-    screen: *const c_void,
-    tile: *mut *mut c_void,
-    out: *mut c_void,
-    flag: bool,
-) -> bool {
-    let at = super::map_more::ee_gamecpp_mx_location_at(world_map(), screen.cast(), out.cast(), flag) as P;
-    if at != 0 {
-        // SAFETY: the caller's out pointer
-        *super::records::at_head_mut(tile as usize, 0) = at as *mut c_void;
-        return true;
-    }
-    let (mut x, mut y): (i32, i32) = (0, 0);
-    let t = super::map::ee_gamecpp_map_tile_at(world_map(), screen.cast(), &mut x, &mut y) as P;
-    let px = x as f32 + 0.5;
-    let py = y as f32 + 0.5;
-    let pz = crate::gamecpp::gameops_direct::mesh_z_f(0, &[], &[px, py]) as f32;
-    *super::records::ref_mut(tile) = t as *mut c_void;
-    *super::records::at_head_mut::<Ge3DPoint>(out as P, 0) = Ge3DPoint::new(px, py, pz);
-    false
+pub(super) fn point_tile_xy_on(
+    map: P,
+    screen: Ge2DPoint,
+    water: bool,
+    world: &ee_sim::World,
+) -> GroundPick<'_, [i32; 2]> {
+    let (key, position) = super::map_more::pick_tile(map, screen, water, world);
+    resolve_ground_pick(world, (key, position.map(|(x, y)| [x, y])), || {
+        let (tile, x, y) = super::map::closest_tile(map, screen, world);
+        (tile, [x, y])
+    })
+}
+
+/// On a miss use the centre of the closest tile at terrain height.
+pub(crate) fn point_unit_or_tile(screen: Ge2DPoint, water: bool, world: &ee_sim::World) -> GroundPick<'_, Ge3DPoint> {
+    point_unit_or_tile_on(super::map::map_in(world), screen, water, world)
+}
+
+pub(super) fn point_unit_or_tile_on(
+    map: P,
+    screen: Ge2DPoint,
+    water: bool,
+    world: &ee_sim::World,
+) -> GroundPick<'_, Ge3DPoint> {
+    resolve_ground_pick(world, super::map_more::location_at(map, screen, water, world), || {
+        let (tile, x, y) = super::map::closest_tile(map, screen, world);
+        let px = x as f32 + 0.5;
+        let py = y as f32 + 0.5;
+        let pz = crate::rts::map::read_terrain(map, |t| t.mesh_z(px, py), world);
+        (tile, Ge3DPoint::new(px, py, pz))
+    })
 }
 
 /// `EEExitGame`: a client removes itself (the server lost) or tells the server; the server posts the removal of
 /// every player when the game is open, running or paused.
-pub fn ee_gamecpp_exit_game() {
+pub fn exit_game(sim_world: &mut ee_sim::World) {
     if super::net::global().is_client() {
-        if ee_net::net::ffi_client::ee_net_cl_connection(super::net::global().client) != 0 {
-            if super::session_objs::with_client_tail(super::globals::get!(gCommunications) as P, |t| t.mIsServerLost) {
-                let me = crate::gamecpp::records::world(crate::gamecpp::records::g_world()).mCurrentPlayer;
-                super::session_objs::remove_player(me as u8, false, false, true);
+        if super::net::global().client.and_then(|c| c.connection()).is_some_and(|c| c != 0) {
+            if super::session_objs::with_current_client(|t| t.mIsServerLost) {
+                let me = crate::gamecpp::records::world_fields(&sim_world.shared).mCurrentPlayer;
+                super::session_objs::remove_player(me as u8, false, false, true, sim_world);
             } else {
                 let val: u32 = 1;
                 let msg = crate::lle::nemsg::make_fixed(36, &[val]);
-                super::net::global().local_input(msg, 0xff);
+                super::net::global().local_input(msg, 0xff).ok();
             }
         }
     } else {
         let state = super::net::global().sv_get(ee_net::net::ffi_server::EeNetSvGet::GameState) as i64;
         if state == SERVER_OPEN || state == SERVER_RUNNING || state == SERVER_PAUSED {
             let action = super::app_direct::remove_player_action(0xfe, true);
-            super::post_action(action);
-            super::game_actions_cpp_host::release(action);
+            super::post_action(action, sim_world);
+            super::game_actions_cpp_host::release(action, sim_world);
         }
     }
 }
@@ -450,6 +439,40 @@ pub fn ee_gamecpp_exit_game() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn direct_pick_keeps_the_original_tile_when_a_replacement_map_is_staged() {
+        let mut world = ee_sim::World::new();
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        world.name_map(&mut map);
+        map.reserve_tiles(1);
+        let (_, key) = map.take_next_tile(3.0).unwrap();
+        world.install_map(map);
+        world.install_map(Box::new(ee_sim::world::Map::new(1.0)));
+        let pick = resolve_ground_pick(&world, (key as P, Some([2, 4])), || panic!("unexpected fallback"));
+        assert!(pick.hit);
+        assert_eq!(pick.position, [2, 4]);
+        assert_eq!(pick.tile.unwrap().as_handle(), key);
+    }
+
+    #[test]
+    fn mesh_intersection_outside_the_grid_uses_the_closest_tile_but_reports_a_miss() {
+        let mut world = ee_sim::World::new();
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        world.name_map(&mut map);
+        map.reserve_tiles(1);
+        let (_, key) = map.take_next_tile(3.0).unwrap();
+        world.install_map(map);
+        let pick = resolve_ground_pick(&world, (0, Some([-1, 0])), || (key as P, [0, 0]));
+        assert!(!pick.hit);
+        assert_eq!(pick.position, [0, 0]);
+        assert_eq!(pick.tile.unwrap().height(), 3.0);
+
+        let empty = resolve_ground_pick(&world, (0, None), || (0, [3, 5]));
+        assert!(!empty.hit);
+        assert!(empty.tile.is_none());
+        assert_eq!(empty.position, [3, 5]);
+    }
 
     fn mode(width: u32, height: u32, bit_count: u32) -> EeGamecppVideoMode {
         EeGamecppVideoMode { width, height, bit_count, ..EeGamecppVideoMode::default() }
@@ -463,9 +486,6 @@ mod tests {
         assert!(mode_listed(&mode(640, 480, 32), &none, true));
         assert!(!mode_listed(&mode(320, 240, 16), &none, false));
         assert!(!mode_listed(&mode(800, 600, 16), &mode(800, 600, 16), false));
-        assert!(mode_fits(&mode(800, 600, 16), Some(VIDEO_MEMORY_MINIMUM)));
-        assert!(!mode_fits(&mode(1600, 1200, 32), Some(VIDEO_MEMORY_MINIMUM)));
-        assert!(mode_fits(&mode(1600, 1200, 32), None));
         assert_eq!(mode_name(&mode(1024, 768, 32)), "1024 x 768 x 32 Bit");
         assert_eq!(std::mem::size_of::<EeGamecppVideoMode>(), 5 * std::mem::size_of::<u32>());
     }
