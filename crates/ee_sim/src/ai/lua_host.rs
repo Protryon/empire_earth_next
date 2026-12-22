@@ -1090,6 +1090,12 @@ impl LuaHost {
             host.close();
             host.fail(Status::NoState, e);
         }
+        // A gameplay script keeps up to 4 MB and throws away a view and many unit records each step. Fewer collections
+        // cost memory only. No script can see them: there is no `collectgarbage`, finalizer or weak table
+        // (`lua_setmetatable_fn`), and at the memory limit Lua collects before it fails.
+        if host.is_open() && host.host().config.world.is_some() {
+            host.ctx().set_gc_pause(400);
+        }
         host
     }
 

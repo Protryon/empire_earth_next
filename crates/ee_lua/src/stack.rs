@@ -104,6 +104,8 @@ impl<'a> Context<'a> {
         };
         fn at_panic(f: Function) [] => |l| { lua_atpanic(l, f.0); };
         fn set_hook(func: Option<Hook>, mask: i32, count: i32) [assert!(mask == 0 || (mask == LUA_MASKCOUNT && count > 0));] => |l| lua_sethook(l, func.map(|h| h.0), mask, count);
+        /// The collector starts a cycle when the memory has grown to `percent` of what the last one left (Lua: 250).
+        fn set_gc_pause(percent: i32) [assert!((100..=1000).contains(&percent));] => |l| { lua_gc(l, LUA_GCPARAM, LUA_GCPPAUSE, percent); };
         fn abs_index(idx: i32) -> i32 [self.index(idx);] => |l| lua_absindex(l, idx);
         fn get_top() -> i32 [] => |l| lua_gettop(l);
         fn set_top(idx: i32) [self.check_top(idx);] => |l| lua_settop(l, idx);
