@@ -462,3 +462,26 @@ followfix onecrew +
 joinfix onecrew +
 frontbuild followfix +
 frontstore followfix +
+huntwatch - militia@1bf0016232 +
+herdfall - militia@1bf0016232 +
+herdshot - militia@1bf0016232 +
+fixnote - civ@1bf0016232 +
+fixtower - civ@1bf0016232 +
+fixwalk - civ@1bf0016232 +
+campfixnote herdshot civ@1bf0016232 +fixnote
+campfixtower herdshot civ@1bf0016232 +fixtower
+campfixwalk herdshot civ@1bf0016232 +fixwalk
+herdtrack worktrace militia@1bf0016232 +herdshot +
+campfieldtrace herdshot econ@1bf0016232 +fieldtrace
+campfieldwait herdshot econ@1bf0016232 +fieldwait
+campfieldstall herdshot econ@1bf0016232 +fieldstall
+pricewatch - econ@1bf0016232 +
+priceplot - econ@1bf0016232 +
+workplot - econ@1bf0016232 +
+paidplot - econ@1bf0016232 +
+clearacre - econ@1bf0016232 +
+keepacre - econ@1bf0016232 +
+thinacre - econ@1bf0016232 +
+satedacre - econ@1bf0016232 +
+slowacre - econ@1bf0016232 +
+nearacre - econ@1bf0016232 +

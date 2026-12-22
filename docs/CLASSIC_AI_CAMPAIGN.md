@@ -9,6 +9,12 @@ narrower rules saved workers in the earlier problem areas.
 The next candidate only defers a second long walk while
 the building is still under construction.
 
+[One farm](CLASSIC_FARM_HELPERS.md) received 56 orders to
+build. On 49 of those orders the town lacked enough wood
+for a new plot. Waiting for the first builder cut 190 orders
+across six follow-up games with little change to staffing.
+Food delivered fell by 989. We kept the current farm rule.
+
 ## Town attacks
 
 On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)
