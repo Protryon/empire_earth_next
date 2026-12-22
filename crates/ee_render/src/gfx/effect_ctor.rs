@@ -384,7 +384,7 @@ fn between_units(
 /// linked effects along it; rain and snow over the tiles, centred on them; the water ripple at a transformation, the
 /// battlefield decal at its point.
 pub(crate) fn construct(
-    units: &'static obj::EffectOwner,
+    units: &'static obj::SharedOwner,
     token: EffectScope<'_>,
     a: &EeGfxEffectArgs,
     fields: &EeDataGraphicEffectFields,

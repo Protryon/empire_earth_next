@@ -479,7 +479,9 @@ mod tests {
         assert_eq!(graphics.part(all, 0, Tags::Kind(9)).tag_count, Some(1));
         let row = graphics.lookup(all as usize).unwrap();
         assert_eq!(row.models().unwrap().points.bar, Ge3DPoint::new(0.5, 0., 2.));
-        assert_eq!(row.models().unwrap().tags.attacks(), [Ge3DPoint::new(1.5, 0., 0.); 2]);
+        // Every animation without a model of its own shows the main one, attack point included.
+        let attacks = [Ge3DPoint::new(1.5, 0., 0.); ee_data::tables::EE_DATA_GRAPHIC_STATES];
+        assert_eq!(row.models().unwrap().tags.attacks(), attacks);
     }
 
     fn row() -> Arc<GraphicRow> {

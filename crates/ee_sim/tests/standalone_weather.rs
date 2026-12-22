@@ -7,6 +7,7 @@ use ee_sim::records::EeEnvironmentFields;
 use ee_sim::units::physics_save::EeUnitsPhysicsSaved;
 use ee_sim::world::environment::{StormProjection, StormRect};
 use ee_sim::world::game_hooks::WorldStore;
+use std::rc::Rc;
 #[path = "../examples/support/climate.rs"]
 mod climate;
 use climate::install_terrain;
@@ -534,10 +535,9 @@ mod offline_weather {
         offline::{advance, Inputs, Outcome},
         WeatherManager,
     };
-    use std::sync::Arc;
 
     struct Replay {
-        store: Arc<WorldStore>,
+        store: Rc<WorldStore>,
         climate: Climate,
         time_of_day: f32,
         yaw: f32,
@@ -551,7 +551,7 @@ mod offline_weather {
         }
 
         fn start_at(time: f32, ticks: u32) -> Self {
-            let store = Arc::new(WorldStore::new(World::new()));
+            let store = Rc::new(WorldStore::new(World::new()));
             reseed(&store, 27);
             store.update(|world| {
                 world.install_legacy_physics(EeUnitsPhysicsSaved {
@@ -586,7 +586,7 @@ mod offline_weather {
 
         fn checkpoint(&self) -> Self {
             let bytes = self.climate.save(&self.store).unwrap();
-            let store = Arc::new(WorldStore::new(World::new()));
+            let store = Rc::new(WorldStore::new(World::new()));
             let target = store.shared();
             let saved = self.store.shared().clock.saved();
             store.update(|world| world.install_legacy_physics(saved));
@@ -1174,9 +1174,8 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
             WeatherManager,
         },
     };
-    use std::sync::Arc;
 
-    let live = Arc::new(extended_route(false).store);
+    let live = Rc::new(extended_route(false).store);
     let seat = Seat::human(PlayerId::new(1).unwrap());
     let roster = Roster { seats: vec![seat], teams: vec![] };
     live.update(|world| roster.install(world)).unwrap();
@@ -1209,7 +1208,7 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
         let mut world = World::new();
         archive.roster.install(&mut world).unwrap();
         archive.install_terrain_and_units(&mut world).unwrap();
-        let store = Arc::new(WorldStore::new(world));
+        let store = Rc::new(WorldStore::new(world));
         let server = archive.restore_turn(&store, Some((manager, schedule.max_storms))).unwrap();
         assert_eq!(save(&store, &server), bytes);
         (store, server)

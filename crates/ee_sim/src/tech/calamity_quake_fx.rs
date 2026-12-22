@@ -107,7 +107,7 @@ mod tests {
     use crate::{
         tech::calamity_class::ClassSnapshot,
         world::{
-            game_hooks::{Access, GameWorld, OutputBatch, OutputSink, WorldStore},
+            game_hooks::{Access, GameWorld, LocalHost, WorldStore},
             heads::CalamityHead,
             outputs::Output,
             Unit,
@@ -123,13 +123,16 @@ mod tests {
 
     impl GameWorld for Scene {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
 
-    impl OutputSink for Scene {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.outputs.lock().unwrap().extend(batch.into_records());
+    impl LocalHost for Scene {
+        fn store(&self) -> &WorldStore {
+            &self.store
+        }
+        fn deliver(&self, batch: Vec<Output>) {
+            self.outputs.lock().unwrap().extend(batch);
         }
     }
 
@@ -183,15 +186,15 @@ mod tests {
         }
         impl GameWorld for Retire {
             fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-                Access::Connected { store: &self.store, sink: self }
+                Access::Connected(self)
             }
         }
-        impl OutputSink for Retire {
-            fn deliver(&self, batch: OutputBatch<'_>) {
-                self.store.update(|world| self.deliver_in(batch, world));
+        impl LocalHost for Retire {
+            fn store(&self) -> &WorldStore {
+                &self.store
             }
-            fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-                assert_eq!(batch.into_records(), [beam(12, Ge3DPoint::default(), Ge3DPoint::new(0., 6., 8.))]);
+            fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+                assert_eq!(batch, [beam(12, Ge3DPoint::default(), Ge3DPoint::new(0., 6., 8.))]);
                 {
                     let world = &mut *sim_world;
                     {

@@ -42,11 +42,11 @@ pub(crate) struct World {
     separate: bool,
     footprint: (i32, i32),
     direct_reach: bool,
-    continents: HashMap<u64, u64>,
+    continents: HashMap<u64, AreaHandle>,
     continent_reads: Vec<u64>,
-    adjacent: Option<(u64, u64)>,
-    connected: Option<(u64, (u64, u64))>,
-    connection_reads: Vec<(u64, (u64, u64))>,
+    adjacent: Option<(AreaHandle, AreaHandle)>,
+    connected: Option<(u64, (AreaHandle, AreaHandle))>,
+    connection_reads: Vec<(u64, (AreaHandle, AreaHandle))>,
     blocked: Vec<usize>,
     corners: Vec<[i32; 4]>,
     paths: Vec<AttackPath>,
@@ -120,8 +120,8 @@ impl WorldHost for World {
     fn linked_reach(&mut self, unit: u64, target: u64) -> bool {
         self.continent_reads.extend([unit, target]);
         linked_reach(
-            self.continents.get(&unit).copied().unwrap_or(0),
-            self.continents.get(&target).copied().unwrap_or(0),
+            self.continents.get(&unit).copied(),
+            self.continents.get(&target).copied(),
             |from, to| self.adjacent == Some((from, to)),
             |from, to| {
                 let pair = (target, (from, to));
@@ -199,12 +199,12 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
     let mut cm = EeAStarCmRecord::new();
     cm.width = 4;
     cm.height = 4;
-    let mut continents = vec![0];
+    let mut continents = vec![None];
     let mut tiles = vec![0; 16];
     for i in 1..=2 {
         let (_, h) = w.areas_mut().alloc(Table::Continents);
         w.areas_mut().continent_mut(h).unwrap().rec.id = i;
-        continents.push(h);
+        continents.push(Some(h));
         tiles[usize::from(i) * 4 + 1] = i;
     }
     cm.continent_ids = Some(tiles.into());
@@ -235,7 +235,7 @@ fn installed_target_reach_uses_the_directed_continent_link_after_a_failed_path()
 
 #[test]
 fn reach_tries_the_direct_test_the_link_then_the_connection_with_the_target() {
-    let (from, to) = (0x10, 0x20);
+    let (from, to) = (AreaHandle::fixture(0x10), AreaHandle::fixture(0x20));
     let mut w = World { direct_reach: true, ..Default::default() };
     assert!(can_reach_unit(&mut w, UNIT, TARGET));
     assert!(w.continent_reads.is_empty());

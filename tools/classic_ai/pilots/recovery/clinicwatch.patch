@@ -1,0 +1,64 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4496,4 +4496,56 @@
+ end
+
++-- Measure idle soldiers and completed hospitals during a quiet guard shift.
++local function survey_hospitals(view, memory, a)
++    if view.era < ERA.copper or view.town_x < 0 or memory.t.deathmatch
++            or view.time ~= a.pool_t or G.over_share(700) then return end
++    local x, y = view.town_x, view.town_y
++    local ids = ai.units{category = "soldier", near = {x, y, 20}, limit = 80}
++    if #ids == 0 then return end
++    local hospitals = ai.units{type = C.hospital, built = true, near = {x, y, 24}, limit = 8}
++    if #hospitals == 0 then return end
++    local sites = {}
++    for _, site in ipairs(hospitals) do
++        local h = ai.unit(site)
++        if h and (h.hp or 0) > 0 and not R.danger_at(memory, h.x, h.y)
++            and #ai.seen{enemy=true, armed=true, near={h.x,h.y,8},limit=1} == 0 then
++            sites[#sites+1] = h
++        end
++    end
++    if #sites == 0 then return end
++    local g, hold = G.role(a, "pool"), {}
++    if g then
++        for _, id in ipairs(g.units) do hold[id] = "pool" end
++    end
++    for _, id in ipairs(ai.units{category="soldier", held="engine", near={x,y,20},limit=80}) do
++        hold[id] = "free"
++    end
++    local col = ai.get(ids, {"hp", "hp_max"})
++    for i, id in ipairs(ids) do
++        local hp, mx = col.hp[i], col.hp_max[i]
++        if hp and mx and hp > 0 and hp < mx then
++            local u = ai.unit(id)
++            if u and not u.inside and (u.speed or 0) > 0 then
++                local site, best
++                for _, h in ipairs(sites) do
++                    local d = R.d2(u.x, u.y, h.x, h.y)
++                    if (not best or d < best) and ai.reach(u.x, u.y, h.x, h.y)
++                            and not R.tower_risk(memory, u, h, true) then
++                        site, best = h, d
++                    end
++                end
++                if site then
++                    local tech = U.class_tech(view, u.type)
++                    print(string.format("classic_lua clinic.survey id=%d cls=%s hp=%d mx=%d site=%d d=%d base=%d action=%s job=%s state=%s warn=%d busy=%d old=%d",
++                        id, u.type, hp, mx, site.id, best, R.d2(x,y,site.x,site.y), u.action or "-", hold[id] or "other",
++                        g and g.state or "-", view.threat_strength or 0, G.committed[id] and 1 or 0,
++                        tech and tech.obsolete and 1 or 0))
++                end
++            end
++        end
++        if i % 8 == 0 and G.over_share(820) then break end
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+@@ -4596,3 +4648,4 @@
+             slots, #ai.keys(a.packages), unit_allowance(view, memory), units_available(view, memory)))
+     end
++    survey_hospitals(view, memory, a)
+ end

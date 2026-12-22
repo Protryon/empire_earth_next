@@ -342,16 +342,19 @@ fn casts_pin_only_the_emitting_database_and_record_creation_after_start() {
         index.replace_classes(vec![row(31), None, row(11)]);
     }
 
-    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use crate::world::game_hooks::{Access, LocalHost, WorldStore};
     struct Session(WorldStore);
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            for output in batch.into_records() {
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.0
+        }
+        fn deliver(&self, batch: Vec<Output>) {
+            for output in batch {
                 if let Output::ObserveOrder(OrderObservation::Begin { .. }) = output {
                     self.0.shared().recording.commit(u32::from_le_bytes(*b"CALT"), b"start");
                 }
@@ -472,7 +475,7 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
             upgrade_media::{Request, UpgradeRequest},
         },
         world::{
-            game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+            game_hooks::{Access, LocalHost, WorldStore},
             outputs::Output,
             Player, Unit,
         },
@@ -484,15 +487,15 @@ fn sound_unload_selects_caster_before_the_consumer_can_transfer_it() {
     }
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            for output in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            for output in batch {
                 if matches!(output, Output::SoundMedia { .. }) {
                     {
                         let world = &mut *sim_world;
@@ -1162,20 +1165,20 @@ fn targeted_launch_uses_bound_units_without_another_edit_or_read() {
 fn bomb_checks_protection_after_the_begin_observer_returns() {
     use crate::app::capture::tests::recorded_on;
     use crate::tech::calamity_update::kind;
-    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use crate::world::game_hooks::{Access, LocalHost, WorldStore};
     use crate::world::outputs::Output;
     struct Session(WorldStore, crate::ids::UnitId);
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.0.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.0
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            for output in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            for output in batch {
                 if matches!(output, Output::ObserveOrder(OrderObservation::Begin { .. })) {
                     {
                         let world = &mut *sim_world;
@@ -1222,21 +1225,21 @@ fn bomb_preserves_the_launch_point_across_reentrant_capture() {
     use crate::tech::calamity_update::kind;
     use crate::world::{
         effects::EffectPlace,
-        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        game_hooks::{Access, LocalHost, WorldStore},
         outputs::Output,
     };
     struct Session(WorldStore, crate::ids::UnitId, std::sync::Mutex<Vec<&'static str>>);
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.0.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.0
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            for output in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            for output in batch {
                 let event = match output {
                     Output::ObserveOrder(OrderObservation::Begin { .. }) => "begin",
                     Output::ObserveOrder(OrderObservation::StartPoint(at)) => {
@@ -1299,7 +1302,7 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     use crate::app::capture::tests::recorded_on;
     use crate::tech::calamity_update::kind;
     use crate::world::{
-        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        game_hooks::{Access, LocalHost, WorldStore},
         outputs::Output,
         Unit,
     };
@@ -1312,15 +1315,15 @@ fn bomb_mark_precedes_disable_and_the_effect_can_relink_the_target() {
     }
     impl GameWorld for Session {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Session {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Session {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            for record in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            for record in batch {
                 let (_, _, fields, links) = {
                     let w = &mut *sim_world;
                     w.active_casts.order(0).unwrap()
@@ -1462,21 +1465,21 @@ fn missing_plague_helper_advances_in_one_edit_but_capture_sees_the_old_age() {
     use crate::app::capture::tests::recorded_on;
     use crate::tech::calamity_update::kind;
     use crate::world::{
-        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        game_hooks::{Access, LocalHost, WorldStore},
         outputs::Output,
     };
     struct Probe(WorldStore, std::sync::Mutex<Vec<f32>>);
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Probe {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.0.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Probe {
+        fn store(&self) -> &WorldStore {
+            &self.0
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            for record in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            for record in batch {
                 if let Output::ObserveOrder(OrderObservation::HelperUpdate { id, present }) = record {
                     assert_eq!((id, present), (9, false));
                     let age = {
@@ -1650,21 +1653,21 @@ fn jump_capture_can_kill_the_caster_after_hold_without_repeating_either_action()
     use crate::app::capture::tests::recorded_on;
     use crate::tech::calamity_update::kind;
     use crate::world::{
-        game_hooks::{Access, OutputBatch, OutputSink, WorldStore},
+        game_hooks::{Access, LocalHost, WorldStore},
         outputs::Output,
     };
     struct Probe(WorldStore);
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Probe {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.0.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Probe {
+        fn store(&self) -> &WorldStore {
+            &self.0
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            for record in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            for record in batch {
                 if let Output::ObserveOrder(OrderObservation::TeleportJump) = record {
                     {
                         let w = &mut *sim_world;
@@ -1754,20 +1757,20 @@ fn morale_without_a_reserved_effect_releases_its_counter_and_link_in_one_edit() 
 fn captured_quiet_cast_registers_only_after_started() {
     use crate::app::capture::tests::recorded_on;
     use crate::tech::calamity_update::kind;
-    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use crate::world::game_hooks::{Access, LocalHost, WorldStore};
     use crate::world::outputs::Output;
     struct Probe(WorldStore, std::sync::Mutex<Vec<OrderObservation>>);
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
-            Access::Connected { store: &self.0, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Probe {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.0.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Probe {
+        fn store(&self) -> &WorldStore {
+            &self.0
         }
-        fn deliver_in(&self, batch: OutputBatch<'_>, sim_world: &mut crate::World) {
-            for output in batch.into_records() {
+        fn deliver_in(&self, batch: Vec<Output>, sim_world: &mut crate::World) {
+            for output in batch {
                 if let Output::ObserveOrder(event) = output {
                     let active = {
                         let w = &mut *sim_world;

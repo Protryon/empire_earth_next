@@ -2927,7 +2927,7 @@ fn wall_rebuild_scheduling_only_waits_for_observable_boundaries() {
 
 #[test]
 fn quiet_answer_uses_the_opening_edit_but_pending_delivery_precedes_the_consumer() {
-    use crate::world::game_hooks::{Access, OutputBatch, OutputSink, WorldStore};
+    use crate::world::game_hooks::{Access, LocalHost, WorldStore};
     use std::sync::atomic::{AtomicUsize, Ordering};
     struct Probe {
         store: WorldStore,
@@ -2936,14 +2936,14 @@ fn quiet_answer_uses_the_opening_edit_but_pending_delivery_precedes_the_consumer
     impl GameWorld for Probe {
         fn access(&self, _: &'static std::panic::Location<'static>) -> Access<'_> {
             self.edits.fetch_add(1, Ordering::Relaxed);
-            Access::Connected { store: &self.store, sink: self }
+            Access::Connected(self)
         }
     }
-    impl OutputSink for Probe {
-        fn deliver(&self, batch: OutputBatch<'_>) {
-            self.store.update(|world| self.deliver_in(batch, world));
+    impl LocalHost for Probe {
+        fn store(&self) -> &WorldStore {
+            &self.store
         }
-        fn deliver_in(&self, _: OutputBatch<'_>, world: &mut crate::World) {
+        fn deliver_in(&self, _: Vec<crate::world::outputs::Output>, world: &mut crate::World) {
             let manager = world.path_manager.as_mut().unwrap().queues_mut().unwrap();
             assert!(!manager.updating_regions, "wall clock scheduled before output");
             manager.lcc = 17;

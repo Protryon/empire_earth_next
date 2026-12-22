@@ -1,5 +1,8 @@
 //! Game starts and the UI loop run against the original queue owner.
 
+use crate::iced_ui::civ_builder::FORM_CIV_BUILDER;
+use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
+use crate::ui_host::scr_direct;
 use crate::ui_runtime::ui_game;
 use crate::ui_runtime::ui_thread::UiHost;
 
@@ -33,6 +36,14 @@ impl ui_game::CivilizationBuilder for GameHost<'_> {
             reload,
             sim_world,
         );
+    }
+    fn builder_music(&mut self) -> Vec<u8> {
+        let mut music = Vec::new();
+        scr_direct::form_music(FORM_CIV_BUILDER, EeScreensShimOut::of(&mut music));
+        music
+    }
+    fn set_builder_music(&mut self, music: &[u8]) {
+        scr_direct::form_set_music(FORM_CIV_BUILDER, EeScreensShimText::of(music));
     }
 }
 
