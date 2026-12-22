@@ -521,12 +521,15 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     });
     fixture.world.fields.mScenarioManager = manager.to_raw() as usize;
     let header = fixture.world.publish_installed();
+    let sim_manager =
+        |lists: &crate::scenario::store::ScenarioLists<'_>| lists.manager().map(|m| m.lists.list(Objects).to_vec());
     let read = |op| read_world(|sim_world| read_from(fixture_scene(Some(header)), op, sim_world));
     fixture_scene(None).owner().update(|sim_world| {
         fixture_scene(Some(header)).records(
             |records| {
-                assert!(records.current_lists().manager().is_none());
-                assert!(records.lists().manager().is_some());
+                // The header is the World's own: the caller's manager and the current one are the same.
+                let installed = sim_manager(&records.lists()).expect("published manager");
+                assert_eq!(sim_manager(&records.current_lists()), Some(installed));
                 assert_eq!(records.endpoints([None, Some(u32::MAX)]), [None; 2]);
                 assert!(records.geography().tile(-1, -1).is_none());
             },
