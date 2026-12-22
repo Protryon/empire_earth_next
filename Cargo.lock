@@ -1254,7 +1254,6 @@ name = "ee_base"
 version = "0.1.0"
 dependencies = [
  "arboard",
- "backtrace",
  "bytemuck",
  "csv",
  "gethostname",
@@ -1310,6 +1309,7 @@ dependencies = [
 name = "ee_game"
 version = "0.1.0"
 dependencies = [
+ "backtrace",
  "csv",
  "ee_audio",
  "ee_base",
@@ -1547,6 +1547,7 @@ dependencies = [
  "ee_data",
  "ee_lua",
  "ee_models",
+ "ee_sim",
  "libc",
  "parking_lot",
  "serde",

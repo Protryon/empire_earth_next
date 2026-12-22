@@ -89,9 +89,9 @@ const CTL_RALLY_ATOMIC: u32 = 210;
 pub const CTL_CONTROL_GROUP_FIRST: u32 = 212;
 pub const CTL_CONTROL_GROUP_COUNT: usize = 10;
 pub const CTL_UNIT_ICON_BAR: u32 = 222;
-pub const CTL_DIALOG_MESSAGE: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32;
+pub const CTL_DIALOG_MESSAGE: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_MESSAGE;
 pub use super::hud_model::dialog::Frame as DialogFrame;
-pub const CTL_DIALOG_PORTRAIT: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32;
+pub const CTL_DIALOG_PORTRAIT: u32 = crate::hud::main_form::EE_SCREENS_MF_CTL_DIALOG_PORTRAIT;
 pub const CTL_HIDDEN_UNITS: u32 = 225;
 pub const CTL_MINIMAP_FLARE: u32 = 227;
 const CTL_BEHAVIOR_STAND_GROUND: u32 = 228;
@@ -1985,7 +1985,7 @@ pub(crate) fn model_button(slot: u32) -> bool {
 
 /// RefreshStatus visits player 1 through 8 in descending slot order.
 pub(crate) fn is_lag_icon(slot: u32) -> bool {
-    let first = crate::hud::main_form::EE_SCREENS_MF_CTL_LAG_LAST as u32;
+    let first = crate::hud::main_form::EE_SCREENS_MF_CTL_LAG_LAST;
     (first..first + 8).contains(&slot)
 }
 

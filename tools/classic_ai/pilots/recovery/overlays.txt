@@ -274,3 +274,18 @@ foundation - build@ffa9bb8ac1
 keepstone bulwark +
 eraspace - build@f1ac24a243
 erarange eraspace civ@f1ac24a243
+quarry bulwark econ@3483d3b760 +
+pierwatch - militia@3483d3b760 +
+pier pierwatch econ@3483d3b760 +
+equalwatch pierwatch +equalpier
+equalpier pier +
+inletwatch pierwatch +
+inlet inletwatch econ@3483d3b760 +pier +
+breakwater - militia@f2a454d330 econ@f2a454d330
+rangejobs breakwater civ@f1ac24a243 +
+yardhold breakwater units@f1ac24a243 +
+dockfire breakwater units@f1ac24a243 +
+dwell breakwater +
+moored breakwater +
+berth breakwater +
+campus - civ@f2a454d330 +

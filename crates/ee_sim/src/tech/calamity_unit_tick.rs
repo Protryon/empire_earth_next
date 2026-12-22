@@ -334,13 +334,7 @@ impl<'a> Update<'a> {
         }
     }
 
-    fn deliver(
-        &mut self,
-        event: Event,
-        elapsed: f32,
-        random: &ee_base::random::RandomStream,
-        sim_world: &mut crate::World,
-    ) -> Option<i32> {
+    fn deliver(&mut self, event: Event, elapsed: f32, sim_world: &mut crate::World) -> Option<i32> {
         let step = &mut self.step;
         let owner = step.owner;
         match event {
@@ -403,7 +397,7 @@ impl<'a> Update<'a> {
             }
             Event::Disease(event) => {
                 let Phase::Disease(cast) = &mut self.phase else { unreachable!() };
-                if !cast.deliver(step, elapsed, event, random, sim_world) {
+                if !cast.deliver(step, elapsed, event, sim_world) {
                     return Some(cast.finish(step, sim_world));
                 }
             }
@@ -459,11 +453,7 @@ enum Boundary {
 impl CalamityTick {
     #[cfg(test)]
     pub(super) fn update_units(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<Completed> {
-        let random = {
-            let world = &*sim_world;
-            world.shared.random.clone()
-        };
-        match self.sweep(owner, &random, sim_world)? {
+        match self.sweep(owner, sim_world)? {
             Next::Unit(completed) => Some(completed),
             Next::Outside(snapshot) => {
                 panic!("unexpected outside order {}", snapshot.1)
@@ -474,12 +464,7 @@ impl CalamityTick {
     /// Read the next live slot under the same edit as its quiet gameplay.
     /// A capture retains the original snapshot, but looks up the class only
     /// after the observer returns. Draws use the session admitted for this pass.
-    pub(super) fn sweep(
-        &mut self,
-        owner: &dyn GameWorld,
-        random: &ee_base::random::RandomStream,
-        sim_world: &mut crate::World,
-    ) -> Option<Next> {
+    pub(super) fn sweep(&mut self, owner: &dyn GameWorld, sim_world: &mut crate::World) -> Option<Next> {
         let db = self.db.clone();
         let elapsed = self.elapsed;
         let mut observed = None;
@@ -552,7 +537,7 @@ impl CalamityTick {
                 Boundary::Deliver(event) => event,
             };
             let current = pending.as_mut().expect("a pending spell produced the event");
-            if let Some(result) = current.deliver(event, elapsed, random, sim_world) {
+            if let Some(result) = current.deliver(event, elapsed, sim_world) {
                 return Some(Next::Unit(Completed {
                     handle: current.step.handle,
                     kind: current.kind,

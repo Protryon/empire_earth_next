@@ -14,7 +14,7 @@ fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
     let shared = store.shared();
     store.update(|world| {
         world.set_standalone_rate(2, 1.);
-        world.shared.random.set_seed(7);
+        world.restore_gameplay_seed(7);
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
             mTicksToProcess: 2,
             mTimeOfDayRuns: true,
@@ -26,7 +26,7 @@ fn wire_order_controls_the_daylight_applied_by_the_offline_tick() {
     for kind in [TOGGLE, SNAP] {
         server.cursor.pending_daylight.push(DaylightCommand::decode(kind).unwrap());
     }
-    assert_eq!(shared.random.seed(), 7);
+    assert_eq!(store.inspect(|world| world.gameplay_seed()), 7);
     assert!(shared.clock.saved().mTimeOfDayRuns);
     assert_eq!(server.time_of_day, 0.75);
     let stopped = server.step(&store, None, Turn::default()).tick.unwrap().unwrap();

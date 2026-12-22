@@ -1708,7 +1708,6 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
     use crate::tech::calamity_update::kind;
     let mut world = crate::World::new();
     let db = world.shared.environment.calamities.clone();
-    let rng = world.shared.random.clone();
     let sight = ClassSnapshot { handle: 12, kind: kind::LINE_OF_SIGHT, lifetime: 100., ..Default::default() };
     let storm = ClassSnapshot { handle: 13, kind: kind::HURRICANE, ..sight };
     world.calamity_classes.replace_classes(vec![Some(sight), Some(storm)]);
@@ -1720,12 +1719,11 @@ fn quiet_sweep_hands_off_the_original_disaster_before_any_later_spell() {
     let owner = CountEdits(std::sync::Mutex::new((world, 0)));
     let mut tick = CalamityTick::begin(&db, 3.);
     let Some(unit_tick::Next::Outside((handle, kind, fields, _))) =
-        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| tick.sweep(&owner, &rng, sim_world))
+        (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| tick.sweep(&owner, sim_world))
     else {
         panic!("expected the hurricane before the second sight cast");
     };
     assert_eq!((tick.slot, handle, kind, fields.mTimeAlive), (1, expected, kind::HURRICANE, 0.));
-    assert_eq!(std::sync::Arc::strong_count(&rng), 2);
     let state = owner.0.lock().unwrap();
     assert_eq!(state.1, 1);
     assert_eq!([0, 1, 2].map(|i| state.0.active_casts.order(i).unwrap().2.mTimeAlive), [3., 0., 0.]);
@@ -1860,7 +1858,7 @@ fn the_first_cast_edit_resets_viewers_once_even_on_an_empty_tick() {
     let store = WorldStore::new(world);
     let mut tick = CalamityTick::begin(&db, 1.);
     assert!((&store as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| tick.sweep(&store, &store.shared().random, sim_world))
+        .update(|sim_world| tick.sweep(&store, sim_world))
         .is_none());
     store.update(|world| {
         assert!(world.player(nature).unwrap().fields.mEarthquakeShaken);
@@ -1868,11 +1866,11 @@ fn the_first_cast_edit_resets_viewers_once_even_on_an_empty_tick() {
         world.player_mut(last).unwrap().fields.mEarthquakeShaken = true;
     });
     assert!((&store as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| tick.sweep(&store, &store.shared().random, sim_world))
+        .update(|sim_world| tick.sweep(&store, sim_world))
         .is_none());
     assert!(store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
     assert!((&store as &dyn crate::world::game_hooks::GameWorld)
-        .update(|sim_world| CalamityTick::begin(&db, 1.).sweep(&store, &store.shared().random, sim_world))
+        .update(|sim_world| CalamityTick::begin(&db, 1.).sweep(&store, sim_world))
         .is_none());
     assert!(!store.inspect(|world| world.player(last).unwrap().fields.mEarthquakeShaken));
 }

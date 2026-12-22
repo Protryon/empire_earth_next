@@ -29,12 +29,12 @@ fn first_tick_consumes_only_its_own_pending_seed_before_any_random_draw() {
     let mut restored = Driver::new(123);
     let mut other = Driver::new(123);
     let tick = reference.store.shared().clock.saved().mCurrentTick;
-    restored.store.shared().random.set_seed(456);
+    restored.store.update(|world| world.restore_gameplay_seed(456));
     restored.store.update(|world| world.fixups.restore_tick(tick, 123));
     other.store.update(|world| world.fixups.restore_tick(tick, 789));
     let expected = reference.step(false);
     assert_eq!(restored.step(false), expected);
-    assert_eq!(other.store.shared().random.seed(), 123);
+    assert_eq!(other.store.inspect(|world| world.gameplay_seed()), 123);
     assert_ne!(other.step(false).seed, expected.seed);
     assert_eq!(restored.step(false), reference.step(false));
 }
@@ -77,7 +77,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
     let mut connected = Driver::new(123);
     let mut standalone = Driver::new(123);
     let mut unrelated = Driver::new(456);
-    let draws = RandomStream::default();
+    let mut draws = RandomStream::default();
     draws.set_seed(123);
     let mut yaw = 0.;
     let mut stock = 24;
@@ -122,7 +122,7 @@ fn standalone_and_connected_ticks_match_through_a_mid_fire_reload() {
         // Preserve the previous host's draw order independently of both drivers.
         let tick_draw = ee_base::math::um::lrintf(draws.generate());
         assert_eq!(actual.clock.mTickRandom, tick_draw);
-        let (angle, wind) = actual.clock.advance_wind(yaw, &draws);
+        let (angle, wind) = actual.clock.advance_wind(yaw, draws.generate());
         assert_eq!((actual.weather.yaw, actual.weather.wind), (angle, wind));
         yaw = angle;
         if n % 8 == 1 {
@@ -227,7 +227,7 @@ fn lockstep_uses_the_linked_actors_live_fields_without_drawing_randomness() {
         world.units_mut().get_by_handle_mut(handles[0]).unwrap().unit.mHitPoints += 7;
         let sum = ChecksumParts::read(world, 1, frame.processed).finish(0, 0, 0);
         assert_eq!(sum, frame.checksum.wrapping_add(7));
-        assert_eq!(world.shared.random.seed(), frame.seed);
+        assert_eq!(world.gameplay_seed(), frame.seed);
     });
 }
 
@@ -400,11 +400,9 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
     let store = WorldStore::new(World::new());
     let shared = store.shared();
     store.update(|world| world.collision_settings.set_unit(16));
-    shared.trace_draws(Default::default(), i32::MAX);
-    let trace = shared.random.trace_units().unwrap();
     for (expected_ticks, ids) in [(1, &[][..]), (2, &AMBIENT[..])] {
         store.update(|world| active_set_list_in(world, StepList::Update, ids));
-        trace.set_unit(42);
+        store.update(|world| world.label_draws(42));
         let mut updates = UnitUpdates::new(None, &shared.recording);
         let mut phases = 0;
         while let Some(phase) = store.update(|sim_world| updates.run(&store, sim_world)) {
@@ -414,7 +412,7 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
         updates.finish(shared.clock.saved().mNumTicksDone).unwrap();
         assert_eq!(phases, ids.len().max(1));
         assert_eq!(store.inspect(World::tick_count), expected_ticks);
-        assert_eq!(trace.unit(), 42);
+        assert_eq!(store.inspect(World::draw_label), 42);
     }
 }
 
@@ -672,9 +670,9 @@ fn terminal_tick_consumes_the_draw_without_admitting_active_units() {
         clock.mGameStarted = true;
         clock.mGameOver = true;
     });
-    let seed = shared.random.seed();
+    let seed = store.inspect(World::gameplay_seed);
     assert!(TickDriver::begin(&store, 7).is_none());
-    assert_ne!(shared.random.seed(), seed);
+    assert_ne!(store.inspect(World::gameplay_seed), seed);
     assert!(shared.clock.saved().mGameStarted);
     assert_eq!(shared.clock.saved().mTicksToProcess, 0);
     assert_eq!(store.inspect(|world| active_list_in(world, StepList::Activate)), AMBIENT);
@@ -692,7 +690,7 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
     }
     let shared = first.store.shared();
     let untouched = other.store.shared();
-    let seed = untouched.random.seed();
+    let seed = other.store.inspect(World::gameplay_seed);
     let tick = TickDriver::begin(first.store.as_ref(), 5).unwrap();
     assert_eq!(tick.clock_ms(), 241_000.);
     assert!(tick.needs_civilization_inputs());
@@ -728,7 +726,7 @@ fn civil_and_weather_boundaries_resample_the_clock_in_the_admitted_session() {
         .update(|sim_world| completion.after_effects().after_calamities(sim_world).after_log(false, &0, sim_world));
     assert!(ai.is_none());
     first.store.update(|sim_world| completion.finish(10, sim_world));
-    assert_eq!(untouched.random.seed(), seed);
+    assert_eq!(other.store.inspect(World::gameplay_seed), seed);
     assert_eq!(untouched.clock.saved().mGameClock, 240_000.);
     assert!(untouched.clock.saved().mResourceTimerPending);
 
@@ -863,17 +861,17 @@ fn server_repairs_before_input_and_never_overwrites_unspent_ticks() {
     let step = server.step(store, Some(batch(0)), Turn::default());
     assert_eq!(step.skipped_dumps, ["unused"]);
     assert!(step.tick.unwrap().is_none());
-    assert_eq!(shared.random.seed(), 234);
+    assert_eq!(store.inspect(World::gameplay_seed), 234);
     assert_eq!(shared.clock.saved().mCurrentTick, 40);
     // A stale multiplayer seed must not overwrite the later tick repair.
     assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
-    assert_eq!(shared.random.seed(), 234);
+    assert_eq!(store.inspect(World::gameplay_seed), 234);
     store.update(|world| world.set_loaded_seed(Some(345)));
     assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
-    assert_eq!(shared.random.seed(), 345);
-    shared.random.set_seed(456);
+    assert_eq!(store.inspect(World::gameplay_seed), 345);
+    store.update(|world| world.restore_gameplay_seed(456));
     assert!(server.step(store, None, Turn::default()).tick.unwrap().is_none());
-    assert_eq!(shared.random.seed(), 456);
+    assert_eq!(store.inspect(World::gameplay_seed), 456);
     let first = server.step(store, Some(batch(2)), Turn::default());
     assert!(first.tick.unwrap().is_some());
     assert!(first.skipped_dumps.is_empty());
@@ -963,24 +961,16 @@ fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
     store.update(|world| active_set_list_in(world, StepList::Update, &[unit]));
     let shared = store.shared();
     let mut updates = UnitUpdates::new(None, &shared.recording);
-    shared.trace_draws(Default::default(), i32::MAX);
-    let trace = shared.random.trace_units().unwrap();
+    let label = || store.inspect(World::draw_label);
     let mut entered = false;
     while let Some(phase) = store.update(|sim_world| updates.run(store, sim_world)) {
-        let before = trace.unit();
+        let before = label();
         store.update(|world| phase.prepare(world));
-        if before == 0 && trace.unit() == unit {
-            let nested = shared.random.trace_units().unwrap();
-            nested.set_unit(99);
-            assert_eq!(trace.unit(), 99);
-            drop(nested);
-            assert_eq!(trace.unit(), unit);
-            entered = true;
-        }
+        entered |= before == 0 && label() == unit;
     }
     updates.finish(shared.clock.saved().mNumTicksDone).unwrap();
     assert!(entered);
-    assert_eq!(trace.unit(), 0);
+    assert_eq!(label(), 0);
 }
 
 #[test]
@@ -1002,10 +992,10 @@ fn weak_script_access_cannot_consume_a_physics_tick() {
     let shared = driver.store.shared();
     set_fixture_clock(&driver.store, |clock| clock.mTicksToProcess = 1);
     let before = shared.clock.saved();
-    let seed = shared.random.seed();
+    let seed = driver.store.inspect(World::gameplay_seed);
     assert!(TickDriver::begin(&weak, 42).is_none());
     assert_eq!(shared.clock.saved(), before);
-    assert_eq!(shared.random.seed(), seed);
+    assert_eq!(driver.store.inspect(World::gameplay_seed), seed);
     assert!(TickDriver::begin(driver.store.as_ref(), 42).is_some());
 }
 
@@ -1015,12 +1005,9 @@ fn tick_keeps_the_manufacturing_delay_installed_before_the_draw() {
     let driver = Driver::new(37);
     let store = &driver.store;
     let shared = store.shared();
-    let weak = Arc::downgrade(store);
-    shared.random.set_trace(Some(Arc::new(move |_, _| {
-        weak.upgrade().unwrap().update(|world| world.install_data(Arc::default()));
-    })));
+    store.update(|world| world.observe_draws(|_, world| world.install_data(Arc::default())));
     let tick = TickDriver::begin(store.as_ref(), 5).unwrap();
-    shared.random.set_trace(None);
+    store.update(World::ignore_draws);
     let (resources, _) = store.update(|sim_world| tick.civilization(CivilizationInputs::default(), sim_world));
     // The original table delays manufacturing until 264s. The empty replacement has no delay.
     assert!(!store.update(|sim_world| resources.after_civilization(sim_world).resources_due));
@@ -1043,7 +1030,7 @@ fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
                         let saved = world.saved_physics();
                         assert_eq!(saved.mGameTime, 500);
                         assert_eq!(saved.mTicksToProcess, u32::from(unit_id.raw() == 123));
-                        world.shared.random.set_seed(unit_id.raw());
+                        world.restore_gameplay_seed(unit_id.raw());
                     });
                 }
             }
@@ -1058,20 +1045,20 @@ fn pending_output_can_reseed_before_both_tick_and_wind_draws() {
         world.request_replant(123);
     });
     let tick = TickDriver::begin(&owner, 14).unwrap();
-    let expected = RandomStream::default();
+    let mut expected = RandomStream::default();
     expected.set_seed(123);
     assert_eq!(shared.clock.saved().mTickRandom, ee_base::math::um::lrintf(expected.generate()));
-    assert_eq!(shared.random.seed(), expected.seed());
+    assert_eq!(owner.0.inspect(World::gameplay_seed), expected.seed());
 
     let weather = owner.0.update(|sim_world| {
         tick.civilization(CivilizationInputs::default(), sim_world).0.after_civilization(sim_world)
     });
     owner.0.update(|world| world.request_replant(456));
     expected.set_seed(456);
-    let (yaw, wind) = shared.clock.saved().advance_wind(0., &expected);
+    let (yaw, wind) = shared.clock.saved().advance_wind(0., expected.generate());
     let (storms, sample) = weather.weather_connected(0., 0., None, &owner.0, &owner);
     assert_eq!((sample.yaw, sample.wind), (yaw, wind));
-    assert_eq!(shared.random.seed(), expected.seed());
+    assert_eq!(owner.0.inspect(World::gameplay_seed), expected.seed());
     assert!(owner.0.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
 }
 
@@ -1089,7 +1076,7 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
                 if matches!(output, ee_sim::world::outputs::Output::ProposeReplant { .. }) {
                     self.0.update(|world| {
                         *world = World::new();
-                        world.shared.random.set_seed(72);
+                        world.restore_gameplay_seed(72);
                         world.storms.install_manager(1);
                     });
                 }
@@ -1098,7 +1085,6 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
     }
     for wind in [false, true] {
         let owner = Replacing(WorldStore::default());
-        let original = owner.0.shared();
         owner.0.update(|world| {
             world.set_physics_rate(2, 1.);
             world.admit_live_batch(1);
@@ -1110,7 +1096,6 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
                 tick.civilization(CivilizationInputs::default(), sim_world).0.after_civilization(sim_world)
             })
         });
-        let seed = original.random.seed();
         owner.0.update(|world| world.request_replant(123));
         if let Some(weather) = weather {
             let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
@@ -1120,8 +1105,7 @@ fn replacing_the_arena_during_output_cancels_the_pending_draw() {
         } else {
             assert!(TickDriver::begin(&owner, 14).is_none());
         }
-        assert_eq!(original.random.seed(), seed);
-        assert_eq!(owner.0.inspect(|world| world.shared.random.seed()), 72);
+        assert_eq!(owner.0.inspect(|world| world.gameplay_seed()), 72);
     }
 }
 
@@ -1136,9 +1120,8 @@ fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
             world.set_physics_rate(2, 1.);
             world.admit_live_batch(1);
         });
-        let during_draw = Arc::downgrade(&store);
-        shared.random.set_trace(Some(Arc::new(move |_, _| {
-            during_draw.upgrade().unwrap().update(|world| {
+        store.update(|world| {
+            world.observe_draws(move |_, world| {
                 let mut saved = world.shared.clock.saved();
                 assert_eq!((saved.mGameTime, saved.mTicksToProcess), (500, 1));
                 if replace {
@@ -1151,9 +1134,9 @@ fn tick_draw_can_reenter_before_debt_is_consumed_and_replace_the_arena() {
                     world.install_legacy_physics(saved);
                 }
             });
-        })));
+        });
         let tick = TickDriver::begin(store.as_ref(), 14);
-        shared.random.set_trace(None);
+        store.update(World::ignore_draws);
         let saved = store.inspect(|world| world.shared.clock.saved());
         if replace {
             assert!(tick.is_none());
@@ -1185,7 +1168,6 @@ fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
     let weather = store.update(|sim_world| {
         tick.civilization(CivilizationInputs::default(), sim_world).0.after_civilization(sim_world)
     });
-    let original = store.shared().random.seed();
     store.update(|world| {
         *world = World::new();
         world.storms.install_manager(1);
@@ -1194,11 +1176,10 @@ fn weather_cannot_reuse_a_manager_slot_from_a_replacement_world() {
             ..world.shared.clock.saved()
         });
     });
-    let before = store.inspect(|world| (world.shared.clock.saved(), world.shared.random.seed()));
+    let before = store.inspect(|world| (world.shared.clock.saved(), world.gameplay_seed()));
     let manager = WeatherManager::Installed { manager: 1, schedule: Default::default() };
     let (storms, sample) = store.update(|sim_world| weather.weather(0.1, 0.25, Some(manager), sim_world));
     assert_eq!((sample.yaw, sample.daylight, sample.environment_ms), (0.25, None, None));
     assert!(store.update(|sim_world| storms.advance_storms(sim_world).1.is_none()));
-    assert_eq!(store.shared().random.seed(), original);
-    assert_eq!(store.inspect(|world| (world.shared.clock.saved(), world.shared.random.seed())), before);
+    assert_eq!(store.inspect(|world| (world.shared.clock.saved(), world.gameplay_seed())), before);
 }

@@ -598,7 +598,6 @@ impl EeContagionHelper {
         w: &mut ContagionSession<'_, W>,
         params: &EeContagionParams,
         elapsed: f32,
-        random: &ee_base::random::RandomStream,
         sim_world: &mut crate::World,
     ) {
         let owner = w.owner;
@@ -612,7 +611,7 @@ impl EeContagionHelper {
         while let Some(pause) = spread.advance(sim_world) {
             match pause {
                 SpreadPause::Draw { unit, id } => {
-                    spread.scan.as_mut().unwrap().previous = Some((unit, id, random.generate_in(sim_world)));
+                    spread.scan.as_mut().unwrap().previous = Some((unit, id, sim_world.draw()));
                 }
                 SpreadPause::Infect(unit) => {
                     spread.session.infect(spread.helper.functor, unit, spread.helper.calamity, sim_world)

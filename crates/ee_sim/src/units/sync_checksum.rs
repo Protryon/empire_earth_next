@@ -133,16 +133,16 @@ mod tests {
     #[test]
     fn normal_checks_are_session_local_and_do_not_advance_the_random_stream() {
         let mut world = World::new();
-        let other = World::new();
+        let mut other = World::new();
         world.install_legacy_physics(crate::units::physics_save::EeUnitsPhysicsSaved {
             mCurrentTick: 7,
             ..world.saved_physics()
         });
-        world.shared.random.set_seed(u32::MAX);
-        other.shared.random.set_seed(19);
+        world.restore_gameplay_seed(u32::MAX);
+        other.restore_gameplay_seed(19);
         let check = || ChecksumParts::read(&world, 1, 5).finish(0, 0, 0);
         assert_eq!(check(), 11);
-        other.shared.random.generate();
+        other.draw();
         assert_eq!(check(), 11);
         assert_eq!(world.gameplay_seed(), u32::MAX);
     }
@@ -159,7 +159,7 @@ mod tests {
         let active = world.groups_mut().alloc(crate::world::group::Group { units: vec![handle], ..Default::default() });
         p.objects.mActiveGroup = Some(active);
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
-        world.shared.random.set_seed(9);
+        world.restore_gameplay_seed(9);
         assert_eq!(compute(&mut world, 0, 3), 22);
         assert_eq!(compute(&mut world, 0x200, 3), 41);
         let published = crate::world::view_tests::FakeWorld::default();
@@ -194,7 +194,7 @@ mod tests {
         }
         let (_, next) = world.units_mut().insert(second, true);
         world.units_mut().chain_first = Some(id);
-        world.shared.random.set_seed(7);
+        world.restore_gameplay_seed(7);
         assert_eq!(ChecksumParts::read(&world, 0x20, 3).finish(0, 0, 0), 10);
         world.units_mut().get_mut(id).unwrap().tile_node =
             Some(crate::world::unit::RtsUnitLink { next: next as usize, prev: 0 });

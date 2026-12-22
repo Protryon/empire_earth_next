@@ -191,7 +191,7 @@ mod tests {
     #[test]
     fn unrendered_shot_uses_session_points_and_preserves_physics_seed() {
         let mut world = crate::World::new();
-        world.shared.random.set_seed(321);
+        world.restore_gameplay_seed(321);
         let mut table = GraphicTable::default();
         let mut graphic = GraphicAllocation {
             record: Default::default(),
@@ -237,7 +237,7 @@ mod tests {
         let mut flight = ShotFlight::launch(&path, 50_000);
         assert_eq!(flight.step(&path, 20., false), ShotStep::Travel(end));
         assert!(matches!(flight.step(&path, 1., false), ShotStep::Hit(_)));
-        assert_eq!(world.shared.random.seed(), 321);
+        assert_eq!(world.gameplay_seed(), 321);
 
         // An ordinary effect request supplies the whole clock. There is no
         // visual record to provide a position, a speed, or a retirement flag.

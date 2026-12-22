@@ -820,7 +820,7 @@ fn area_templates_keep_their_owner_but_recheck_each_upgrade_slot() {
 fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     let mut world = crate::World::new();
     let expected = ee_base::random::URandom::new(17);
-    world.shared.random.set_seed(expected.seed);
+    world.restore_gameplay_seed(expected.seed);
     let mut class = crate::world::UnitClass::new();
     class.fields.mUnitType = UNIT_TYPE_CITIZEN as u32;
     let id = crate::ids::ClassId::new(3);
@@ -840,7 +840,7 @@ fn citizen_choice_defers_the_draw_and_preserves_the_missing_class_fallback() {
     let ordinary = Product::admit(query.resolve(&world), 0).unwrap();
     assert_eq!(ordinary.scale, 1.);
     assert!(!ordinary.citizen);
-    assert_eq!(world.shared.random.seed(), expected.seed);
+    assert_eq!(world.gameplay_seed(), expected.seed);
 }
 
 #[test]

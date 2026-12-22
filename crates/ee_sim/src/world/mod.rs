@@ -28,6 +28,7 @@ pub mod outputs;
 pub mod player;
 pub mod player_fields;
 pub mod preload;
+pub mod random;
 pub mod restore;
 pub mod state;
 pub mod stats_fields;

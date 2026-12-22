@@ -38,14 +38,14 @@ fn random_human_precedes_random_resource_and_rejected_attribute_draws_nothing() 
         ..Default::default()
     });
     let mut day = 0.;
-    let random = &owner.shared().random;
-    random.set_seed(73);
+    let seed = || owner.inspect(|world| world.gameplay_seed());
+    owner.update(|world| world.restore_gameplay_seed(73));
     assert_eq!(
         (&owner as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut day, sim_world)),
         Err(EffectError::UnsupportedAttribute(8))
     );
-    assert_eq!(random.seed(), 73);
+    assert_eq!(seed(), 73);
     owner.update(|w| w.scenario_mut().element_mut(id).unwrap().as_effect_mut().unwrap().mFields.mPlayerAttribute = 0);
     (&owner as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| apply_offline(&owner, &mut rules, id, false, &mut day, sim_world))
@@ -53,7 +53,7 @@ fn random_human_precedes_random_resource_and_rejected_attribute_draws_nothing() 
     let mut draws = ee_base::random::URandom::new(73);
     let selected = if draws.generate_int(0, 1) == 0 { 5 } else { 1 };
     let resource = [4, 5, 3, 2, 6][draws.generate_int(2, 6) as usize - 2];
-    assert_eq!(random.seed(), draws.seed);
+    assert_eq!(seed(), draws.seed);
     owner.inspect(|w| {
         for (slot, p) in w.players() {
             let mut expected = [0; 7];
@@ -133,22 +133,17 @@ fn random_resource_rebinds_the_player_after_the_rng_observer_returns() {
     let owner = Arc::new(owner);
 
     let slot = PlayerId::new(1).unwrap();
-    let random = &owner.shared().random;
-    random.set_trace_in(move |_, _, world: &mut crate::World| {
-        {
-            let w = &mut *world;
-            {
-                let mut replacement = Box::new(Player::new());
-                replacement.rts.mPlayerID = 1;
-                replacement.saved.mResourceCaps.fill(80);
-                w.set_player(slot, replacement);
-            }
-        };
+    owner.update(|world| {
+        world.observe_draws(move |_, world| {
+            let mut replacement = Box::new(Player::new());
+            replacement.rts.mPlayerID = 1;
+            replacement.saved.mResourceCaps.fill(80);
+            world.set_player(slot, replacement);
+        });
     });
     (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| apply_offline(owner.as_ref(), &mut rules, id, false, &mut 0., sim_world))
         .unwrap();
-    random.set_trace(None);
     owner.inspect(|w| {
         let resources = &w.player(slot).unwrap().saved.mResourceCaps[2..];
         assert_eq!(resources.iter().sum::<i32>(), 403);
@@ -252,13 +247,13 @@ fn daylight_switch_does_not_reset_the_phase_or_change_the_rate() {
 
 #[test]
 fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_by_seat() {
-    let sim_world = &mut crate::World::new();
     let (owner, mut victory, id) =
         fixture(EeScenarioEffectFields { mType: 2, mPlayer: 3, mPlayerAction: 9, ..Default::default() });
     let mut day = 0.;
     let inputs = Default::default();
-    let random = &owner.shared().random;
-    random.set_seed(41);
+    let shared = owner.shared();
+    let seed = || owner.inspect(|world| world.gameplay_seed());
+    owner.update(|world| world.restore_gameplay_seed(41));
     let mut call = owner.update(|world| {
         let effect = TimedEffect::new(id, false);
         assert!(effect.advance(world, &mut victory, &mut day, inputs, None).unwrap().is_none());
@@ -269,12 +264,12 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
         fields.mPlayerAttributeAmount = 21;
         TimedEffect::new(id, false).advance(world, &mut victory, &mut day, inputs, None).unwrap().unwrap()
     });
-    assert_eq!(random.seed(), 41);
+    assert_eq!(seed(), 41);
     let mut rng = ee_base::random::URandom::new(41);
     for slot in [1, 5] {
         let resource = [4, 5, 3, 2, 6][rng.generate_int(2, 6) as usize - 2];
-        let effect = call.run(&owner, &owner.shared(), inputs, sim_world).unwrap();
-        assert_eq!(random.seed(), rng.seed);
+        let effect = owner.update(|world| call.run(&owner, &shared, inputs, world)).unwrap();
+        assert_eq!(seed(), rng.seed);
         let next = owner.update(|world| {
             let next = effect.advance(world, &mut victory, &mut day, inputs, None).unwrap();
             let mut expected = [0; 7];
@@ -288,7 +283,7 @@ fn deterministic_effects_finish_in_the_schedule_borrow_and_random_edits_resume_b
         }
         call = next.unwrap();
     }
-    assert_eq!(random.seed(), rng.seed);
+    assert_eq!(seed(), rng.seed);
 }
 
 #[test]
@@ -297,7 +292,7 @@ fn a_weak_script_link_cannot_admit_an_independent_effect() {
     let (owner, mut rules, id) = fixture(Default::default());
     let store = std::sync::Arc::new(owner);
     let weak = std::sync::Arc::downgrade(&store);
-    let seed = store.shared().random.seed();
+    let seed = store.inspect(|world| world.gameplay_seed());
     assert_eq!(apply_offline(&weak, &mut rules, id, false, &mut 0., sim_world), Err(EffectError::MissingSession));
-    assert_eq!(store.shared().random.seed(), seed);
+    assert_eq!(store.inspect(|world| world.gameplay_seed()), seed);
 }
