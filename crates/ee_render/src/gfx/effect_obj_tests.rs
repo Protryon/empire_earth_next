@@ -881,6 +881,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let sim_world = &mut ee_sim::World::new();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
+    sim_world.shared = session.clone();
     let token = EffectScope {
         graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
