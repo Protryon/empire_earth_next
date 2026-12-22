@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Repair crews and metal storage
+
+On [649–664](CLASSIC_REPAIRS_AND_STORAGE.md#fresh-maps-649664),
+keeping helpers away from uncovered land attacks reduced deaths
+following repairs at recently hit sites from 132 to 43. Two more
+towns reached Bronze, three fewer reached Middle. Retest this
+rule alongside the next withdrawal change. Neither change to the
+gold search earned a place in the default.
+
 ## Buildings under attack
 
 From Copper onward, Classic skips threatened sites as it searches

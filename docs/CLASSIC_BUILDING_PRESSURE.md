@@ -7,6 +7,9 @@ this cut repeat foundation losses by 70%. The change does not alter
 repair orders, worker allocation or relief forces. The tests below
 measure those choices separately.
 
+See the [follow-up on repair crews and metal storage](CLASSIC_REPAIRS_AND_STORAGE.md)
+for the next 32 openings and the checks on individual orders.
+
 ## Where Classic was losing workers
 
 The [initial screen](classic_pressure_original.csv) covers both seats on
