@@ -32,8 +32,7 @@ pub(super) const PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO: i64 = 10040;
 pub(super) const PS_IDS_ERROR_CREATING_FILE: i64 = 10049;
 pub(super) const PS_IDS_ERROR_SAVING_FILE: i64 = 10050;
 pub(super) const PS_IDS_INVALID_FILE_NAME: i64 = 10068;
-pub(super) const PS_IDS_FILE_NEEDS_OTHER_CONTENT: i64 =
-    ee_base::string_ids::IDS_FILE_NEEDS_OTHER_CONTENT as i64;
+pub(super) const PS_IDS_FILE_NEEDS_OTHER_CONTENT: i64 = ee_base::string_ids::IDS_FILE_NEEDS_OTHER_CONTENT as i64;
 pub(super) const PS_KEESL_SAVE_GAME_INVALID: i64 = 0x1bf1;
 
 /// The chunk tags (ee/EEPersistentTag.h): `kPersistentChecksum` .. `kPersistentCalamities`.

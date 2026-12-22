@@ -1262,7 +1262,13 @@ fn load_database(
     sim_world: &mut ee_sim::World,
 ) {
     let publish_data = |sim_world: &mut ee_sim::World| {
-        let data = std::sync::Arc::new(ee_data::tables::SimulationData::capture());
+        let mut data = ee_data::tables::SimulationData::capture();
+        data.civilizations = crate::mods::active().for_simulation(|| {
+            crate::civilization::civ_load::premades(&ee_sim::tech::capture_rec::CivilizationFiles::from_world(
+                sim_world,
+            ))
+        });
+        let data = std::sync::Arc::new(data);
         cell.ui.set_chat_time(&data);
         sim_world.install_data(data);
     };
@@ -1341,6 +1347,10 @@ fn load_database(
     // Complete all gameplay inputs before premade civilizations and units.
     publish_data(sim_world);
     load_table(k, |f, sim_world| load_civ_table(f, CivFile::Premade, sim_world), 1138, sim_world);
+    if !crate::mods::active().civilizations.is_empty() {
+        // (again, with the premade civilizations' files)
+        publish_data(sim_world);
+    }
     let directory = super::OwnedSpec::new();
     let directory = directory.handle();
     // the user folders: data\Campaigns, data\Saved Games, data\Scenarios, Users, Users\default, its civilizations

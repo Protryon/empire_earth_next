@@ -340,7 +340,7 @@ pub(crate) enum TurnInput<'a> {
 /// Only clock sampling and civilization file I/O leave the tick driver.
 pub enum Request {
     StartProfile,
-    Civilization { player: u64, path: &'static [u8] },
+    Civilization { player: u64, path: crate::cp::events::CivilizationFile },
     EndProfile,
 }
 

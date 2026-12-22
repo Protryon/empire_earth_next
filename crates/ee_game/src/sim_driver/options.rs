@@ -363,9 +363,6 @@ fn local_seat(o: &mut Options) -> Result<(), String> {
         if o.local_ai.is_empty() || o.computers != 1 {
             return Err("--opponent-civ needs --local-ai and --ai 1".into());
         }
-        if ee_sim::cp::events::named_civilization(&o.opponent_civ).is_none() {
-            return Err(format!("unknown premade opponent civilization '{}'", o.opponent_civ));
-        }
     }
     if o.local_ai.is_empty() {
         if !o.local_civ.is_empty() {

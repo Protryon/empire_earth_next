@@ -71,6 +71,10 @@ pub fn tag_key(tag: &str) -> String {
 }
 
 impl CivilizationMods {
+    pub const fn none() -> Self {
+        Self { traits: Vec::new(), tags: Vec::new(), declared: Vec::new(), premades: Vec::new() }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.traits.is_empty() && self.tags.is_empty() && self.declared.is_empty()
     }
@@ -85,7 +89,7 @@ impl CivilizationMods {
     pub fn premade_of(&self, upgrades: &[u32]) -> Option<&str> {
         let mut sorted = upgrades.to_vec();
         sorted.sort_unstable();
-        self.premades.iter().find(|(_, own)| *own == sorted).map(|(file, _)| file.as_str())
+        self.premades.iter().find(|(_, own)| !own.is_empty() && *own == sorted).map(|(file, _)| file.as_str())
     }
 
     /// The tags of a premade civilization, by its file's name: that name, and what mods gave it.
@@ -96,8 +100,8 @@ impl CivilizationMods {
     }
 
     /// The traits that these tags give.
-    pub fn traits_of<'a>(&'a self, tags: &'a [String]) -> impl Iterator<Item = &'a Trait> {
-        self.traits.iter().filter(|t| t.tags.iter().any(|tag| tags.contains(tag)))
+    pub fn traits_of(&self, tags: &[String]) -> Vec<&Trait> {
+        self.traits.iter().filter(|t| t.tags.iter().any(|tag| tags.contains(tag))).collect()
     }
 
     /// The names of the civilizations that computer players may take in an epoch.
@@ -121,8 +125,8 @@ mod tests {
         };
         let tags = mods.tags_of("Great Britain");
         assert_eq!(tags, ["great_britain", "island"]);
-        assert_eq!(mods.traits_of(&tags).map(|t| t.name.as_str()).collect::<Vec<_>>(), ["a/1", "a/3"]);
-        assert_eq!(mods.traits_of(&mods.tags_of("China")).count(), 0);
+        assert_eq!(mods.traits_of(&tags).iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), ["a/1", "a/3"]);
+        assert_eq!(mods.traits_of(&mods.tags_of("China")).len(), 0);
     }
 
     #[test]
