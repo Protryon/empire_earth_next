@@ -218,13 +218,13 @@ impl GoalHost for Markers<'_> {
         super::manager_obj::goal_create(self.token, marker, player, sim_world)
     }
     fn destroy(&mut self, effect: u32) {
-        super::manager_obj::goal_destroy(effect, self.token.world)
+        super::manager_obj::goal_destroy(self.token, effect)
     }
     fn move_line(&mut self, effect: u32, from: &Ge3DPoint, to: &Ge3DPoint) {
-        super::manager_obj::goal_move_line(self.token.world, effect, from, to)
+        super::manager_obj::goal_move_line(self.token, effect, from, to)
     }
     fn move_icon(&mut self, effect: u32, to: &Ge3DPoint) {
-        super::manager_obj::goal_move_icon(self.token.world, effect, to)
+        super::manager_obj::goal_move_icon(self.token, effect, to)
     }
 }
 

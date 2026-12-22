@@ -1624,7 +1624,7 @@ mod tests {
     #[test]
     fn a_final_media_request_collects_a_row_retired_while_it_was_in_flight() {
         let library = GraphicLibrary::new();
-        let media = ee_render::media::GameMedia::new();
+        let media = ee_render::media::GameMedia::default();
         let retained = Arc::downgrade(&media.textures);
         let mut table = GraphicTable::with_media(Arc::new(Loader(media)));
         let mut object = graphic_new(Box::new(std::array::from_fn(|_| Box::default())));

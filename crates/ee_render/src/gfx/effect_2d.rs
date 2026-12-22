@@ -283,7 +283,7 @@ impl Effect2DHost for EeGfxEffect2DHost<'_> {
     }
     fn draw_blood(&mut self) -> bool {
         // `gDrawBlood`
-        (crate::gfx::effect_obj::world().answers2d.effect_visibility)().blood
+        (self.call.effect.world().answers2d.effect_visibility)().blood
     }
     fn has_complex(&mut self) -> bool {
         self.unit.with_views(self.world, |v| effect_views::has_complex(v.world, v.source()))

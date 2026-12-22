@@ -742,7 +742,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::place(token, ripple, Ge3DPoint::new(x, y, 0.0), self.world);
     }
     fn rain_media(&mut self, r: &mut crate::gfx::effect_state::EeGfxEffectRecord) {
-        crate::gfx::effect_obj::a_rain_media(r.storm.sounds)
+        crate::gfx::effect_obj::a_rain_media(self.unit.token, r.storm.sounds)
     }
     fn rain_sounds(&mut self, r: &crate::gfx::effect_state::EeGfxEffectRecord, start: bool, rumble: i32) {
         (self.rain_sounds)(self.call, r, start, rumble, self.world)

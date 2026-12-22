@@ -8,11 +8,12 @@
 
 use ee_base::fs::FileHandle;
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
+use ee_render::gfx::effect_arena::LiveEffects;
 use ee_render::gfx::effect_common::EeGfxEffectFile;
-use ee_render::gfx::effect_obj::{register_effect_world, EeGfxEffectTick, EeGfxEffectWorld};
+use ee_render::gfx::effect_obj::{EeGfxEffectTick, EeGfxEffectWorld};
 use ee_render::gfx::effect_reads::GraphicEffectId;
 use ee_render::gfx::effect_state::SaveVersion;
-use ee_render::gfx::manager_obj::{register_manager_world, EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
+use ee_render::gfx::manager_obj::{EeGfxEffectArgs, EeGfxEffectManager, EeGfxManagerWorld};
 use ee_sim::world::effect_store::EffectEntry;
 
 use super::effect_host;
@@ -85,7 +86,6 @@ fn world() -> EeGfxEffectWorld {
         in_view,
         tick,
         screen,
-        terrain,
         raster: super::ro_raster::raster_table(),
         unit_graphic,
         storm: effect_host::storms(),
@@ -112,6 +112,10 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &m
 pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
     manager_in(super::records::world_fields(&sim_world.shared).mEffectManager as P)
 }
+/// The game's manager as a read of the world sees it.
+pub(crate) fn published(world: &ee_sim::world::WorldRead<'_>) -> Option<std::sync::Arc<EeGfxEffectManager>> {
+    manager_in(world.view()?.fields().get().mEffectManager as P)
+}
 fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)))
 }
@@ -125,7 +129,7 @@ fn memory_file_free(file: FileHandle) {
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: effect_host::damaged_tick,
-        current: |world| manager_in(world.view()?.fields().get().mEffectManager as P),
+        current: published,
         goals: &effect_host::Markers,
         memory_file,
         memory_file_data: |file| super::with_mem_bytes(file, <[u8]>::to_vec),
@@ -138,10 +142,9 @@ fn manager_world() -> EeGfxManagerWorld {
     }
 }
 
-/// Registers the effects' world and the manager's. `world::init` calls it.
-pub(crate) fn register_effect_worlds() {
-    register_effect_world(Box::leak(Box::new(world())));
-    register_manager_world(Box::leak(Box::new(manager_world())));
+/// No effects yet, answered by the game's adapters here.
+pub(crate) fn live_effects() -> LiveEffects {
+    LiveEffects::new(world(), manager_world())
 }
 
 // ---- the effects' file over an FSFile (each the FSFile call of that type)

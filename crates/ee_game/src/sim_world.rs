@@ -874,19 +874,21 @@ impl WorldCell {
                 Output::FinishFire(handle) => {
                     use ee_render::gfx::effect_state::EE_GFX_EFFECT_KIND_DAMAGED;
                     let read = ee_sim::world::WorldRead::for_outputs(sim_world);
-                    match RenderEffects::kind(&read, handle) {
-                        Some(EE_GFX_EFFECT_KIND_DAMAGED) => {
-                            RenderEffects::finish_damaged(&read, handle);
+                    if let Some(effects) = crate::gamecpp::fx_world::published(&read) {
+                        match effects.kind(handle.0) {
+                            Some(EE_GFX_EFFECT_KIND_DAMAGED) => effects.finish_damaged(handle.0),
+                            Some(_) => effects.destroy(handle.0),
+                            None => {}
                         }
-                        Some(_) => RenderEffects::destroy(&read, handle),
-                        None => {}
                     }
                 }
                 #[cfg(not(test))]
-                Output::DestroyEffect(handle) => ee_render::gfx::sim_effects::RenderEffects::destroy(
-                    &ee_sim::world::WorldRead::for_outputs(sim_world),
-                    handle,
-                ),
+                Output::DestroyEffect(handle) => {
+                    let read = ee_sim::world::WorldRead::for_outputs(sim_world);
+                    if let Some(effects) = crate::gamecpp::fx_world::published(&read) {
+                        effects.destroy(handle.0);
+                    }
+                }
                 #[cfg(not(test))]
                 Output::PlayerAlert(alert) => self.alerts.deliver(alert, &mut sim_world.minimap),
                 #[cfg(test)]

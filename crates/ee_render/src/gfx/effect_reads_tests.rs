@@ -187,7 +187,7 @@ fn world(owner: &dyn ee_sim::world::game_hooks::GameWorld, _kind: EffectKind) ->
     GRAPHIC.with(|g| g.set(graphic as u64));
     let kept = graphic as u64;
     World {
-        graphics: Default::default(),
+        graphics: crate::gfx::effect_obj::tests::stage(),
         session: ee_sim::world::game_hooks::test_shared().effect_resources().clone(),
         owner,
         token: ee_sim::world::WorldRead::unpublished_for(owner),

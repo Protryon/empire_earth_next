@@ -38,21 +38,17 @@ impl GoalQueries for EmptySelection {
     }
 }
 
-fn world_once() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let w = Box::leak(Box::new(EeGfxManagerWorld {
-            damaged_tick: |_, _, _, _, _, _| never(),
-            current: |_| None,
-            goals: &EmptySelection,
-            memory_file: || never(),
-            memory_file_data: |_| never(),
-            memory_file_rewind: |_| never(),
-            memory_file_free: |_| never(),
-            save_version: SaveVersion::minor(0x100),
-        }));
-        register_manager_world(w);
-    });
+pub(crate) fn game() -> EeGfxManagerWorld {
+    EeGfxManagerWorld {
+        damaged_tick: |_, _, _, _, _, _| never(),
+        current: |_| None,
+        goals: &EmptySelection,
+        memory_file: || never(),
+        memory_file_data: |_| never(),
+        memory_file_rewind: |_| never(),
+        memory_file_free: |_| never(),
+        save_version: SaveVersion::minor(0x100),
+    }
 }
 
 #[test]
@@ -78,8 +74,7 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
 fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     let sim_world = &mut ee_sim::World::new();
     let (_l, g, _o) = setup();
-    let graphics = &std::sync::Arc::<crate::gfx::raster::Graphics>::default();
-    world_once();
+    let graphics = &obj::tests::stage();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
     let token = EffectScope {
@@ -110,7 +105,7 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     m.destroy(1);
     assert_eq!(m.count(true), 1);
     // the update destroys the first; the second, an explosion without parts, ends at its first step (7)
-    m.update(token.world, (obj::world().tick)(token), sim_world);
+    m.update(token.world, (token.effects().world().tick)(token), sim_world);
     assert_eq!((m.count(false), m.count(true)), (0, 0));
     assert!(m.find(1).is_none() && m.find(2).is_none());
     assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(3)));

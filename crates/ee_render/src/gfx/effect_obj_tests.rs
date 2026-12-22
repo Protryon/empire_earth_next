@@ -1,10 +1,10 @@
 //! effect_obj.rs' tests: effects as Rust objects over a fake world (every C++ call logged, in order): their
 //! references and lifetime, the map's regions and the marching line's tiles, the base queues, the unit swaps, a
 //! repair, a save and load round trip of a kind with no state of its own (the explosion's 2D parts), the render
-//! queues. The effects' world is one registration per test binary, so the tests share it behind a lock.
+//! queues. The log is one per test binary, so the tests share it behind a lock.
 
 use ee_base::fs::FileHandle;
-use std::sync::{Mutex, MutexGuard, Once};
+use std::sync::{Mutex, MutexGuard};
 
 use super::*;
 use crate::gfx::effect_reads::tests::FGobj;
@@ -85,8 +85,9 @@ fn regions() -> Option<EffectRegionsId> {
 }
 
 /// A graphics owner with regions of 4 x 4 regions of 10 tiles ([`regions`]).
-fn stage() -> Arc<crate::gfx::raster::Graphics> {
-    let graphics = Arc::<crate::gfx::raster::Graphics>::default();
+pub(crate) fn stage() -> Arc<crate::gfx::raster::Graphics> {
+    let effects = LiveEffects::new(game(), crate::gfx::manager_obj::tests::game());
+    let graphics = Arc::new(crate::gfx::raster::Graphics::new(crate::media::GameMedia::new(effects)));
     let id = graphics.media().effects.create_regions(4, 10);
     assert_eq!(Some(id), regions());
     graphics
@@ -112,86 +113,74 @@ fn tick(_: EffectScope<'_>) -> EeGfxEffectTick {
 fn screen(_: bool) -> u32 {
     0
 }
-fn terrain() -> &'static ee_sim::terrain::TerrainField {
-    Box::leak(Box::default())
-}
 
-fn world_once() {
-    static ONCE: Once = Once::new();
-    ONCE.call_once(|| {
-        let w = Box::leak(Box::new(EeGfxEffectWorld {
-            effect_graphic: |_, _, load| log(format!("load {load}")),
-            media_load,
-            media_unload,
-            sound_release,
-            sound_object_unload,
-            sound_object_load: |_| never(),
-            loading_saved_game: loading,
-            regions: |_| regions(),
-            tile_seen,
-            doppelganger,
-            in_view,
-            tick,
-            screen,
-            terrain: |_| terrain(),
-            // a raster table of answers never called (the tests draw nothing)
-            raster: Box::leak(Box::new(EeGfxRaster {
-                lighting: |_, _| never(),
-                model_draw: |_, _, _| never(),
-                camera: || never(),
-                depth_range: |_, _, _| never(),
-                camera_yaw: || never(),
-                frame_view: |_| never(),
-                draw_text: |_, _, _, _, _| never(),
-                load_texture: |_, _, _| never(),
-                screen_line: |_, _, _, _, _, _, _| never(),
-                texture_32bit: || never(),
-                bar_set: |_, _, _, _| never(),
-                bar_draw: |_, _| never(),
-                screen_lines: |_, _, _, _| never(),
-                label: |_, _| never(),
-                camera_inverse: |_| never(),
-                camera_pitch: || never(),
-                batch_draw: |_, _, _, _| never(),
-                can_modulate_alpha: || never(),
-                lighting_inputs: |_| never(),
-            })),
-            unit_graphic: crate::gfx::effect_reads::tests::unit_graphic,
-            storm: crate::gfx::effect_common::EeGfxStormHost {
-                is_water: |_, _, _| never(),
-                ground_z: |_, _, _| never(),
-            },
-            answers3d: EeGfxEffectAnswers3D {
-                animation_sound: |_, _, _, _| never(),
-                wall_gate_posts: |_, _| never(),
-                wall_piece: |_, _, _, _| never(),
-                volcano_build: |_, _, _, _, _, _, _| never(),
-                farm_drop_site: |_, _| never(),
-                farm_set_variant: |_, _, _| never(),
-                farm_doppelganger_any: |_, _| never(),
-                farm_doppelganger: |_, _| never(),
-                farm_opacity: |_, _, _, _| never(),
-                ground_point: |_, _| never(),
-                rain_sounds: |_, _, _, _, _| never(),
-                emitter_sound: |_, _, _, _, _| never(),
-            },
-            answers2d: EeGfxEffectAnswers2D {
-                confirm_goal: |_, _, _, _| never(),
-                animation_sound: |_, _, _, _, _, _| never(),
-                effect_visibility: || never(),
-                tile_blocked: |_, _, _| never(),
-                ground_point: |_, _| never(),
-                glow_area: |_, _| never(),
-            },
-        }));
-        register_effect_world(w);
-    });
+fn game() -> EeGfxEffectWorld {
+    EeGfxEffectWorld {
+        effect_graphic: |_, _, load| log(format!("load {load}")),
+        media_load,
+        media_unload,
+        sound_release,
+        sound_object_unload,
+        sound_object_load: |_| never(),
+        loading_saved_game: loading,
+        regions: |_| regions(),
+        tile_seen,
+        doppelganger,
+        in_view,
+        tick,
+        screen,
+        // a raster table of answers never called (the tests draw nothing)
+        raster: Box::leak(Box::new(EeGfxRaster {
+            lighting: |_, _| never(),
+            model_draw: |_, _, _| never(),
+            camera: || never(),
+            depth_range: |_, _, _| never(),
+            camera_yaw: || never(),
+            frame_view: |_| never(),
+            draw_text: |_, _, _, _, _| never(),
+            load_texture: |_, _, _| never(),
+            screen_line: |_, _, _, _, _, _, _| never(),
+            texture_32bit: || never(),
+            bar_set: |_, _, _, _| never(),
+            bar_draw: |_, _| never(),
+            screen_lines: |_, _, _, _| never(),
+            label: |_, _| never(),
+            camera_inverse: |_| never(),
+            camera_pitch: || never(),
+            batch_draw: |_, _, _, _| never(),
+            can_modulate_alpha: || never(),
+            lighting_inputs: |_| never(),
+        })),
+        unit_graphic: crate::gfx::effect_reads::tests::unit_graphic,
+        storm: crate::gfx::effect_common::EeGfxStormHost { is_water: |_, _, _| never(), ground_z: |_, _, _| never() },
+        answers3d: EeGfxEffectAnswers3D {
+            animation_sound: |_, _, _, _| never(),
+            wall_gate_posts: |_, _| never(),
+            wall_piece: |_, _, _, _| never(),
+            volcano_build: |_, _, _, _, _, _, _| never(),
+            farm_drop_site: |_, _| never(),
+            farm_set_variant: |_, _, _| never(),
+            farm_doppelganger_any: |_, _| never(),
+            farm_doppelganger: |_, _| never(),
+            farm_opacity: |_, _, _, _| never(),
+            ground_point: |_, _| never(),
+            rain_sounds: |_, _, _, _, _| never(),
+            emitter_sound: |_, _, _, _, _| never(),
+        },
+        answers2d: EeGfxEffectAnswers2D {
+            confirm_goal: |_, _, _, _| never(),
+            animation_sound: |_, _, _, _, _, _| never(),
+            effect_visibility: || never(),
+            tile_blocked: |_, _, _| never(),
+            ground_point: |_, _| never(),
+            glow_area: |_, _| never(),
+        },
+    }
 }
 
 /// The lock, a fresh log, one graphic effect (id 42) and its graphic object.
 pub(crate) fn setup() -> (MutexGuard<'static, ()>, TestEffect, Box<FGobj>) {
     let guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    world_once();
     take();
     *TILES.lock().unwrap() = true;
     let o = Box::<FGobj>::default();
@@ -220,7 +209,7 @@ fn facts(
     op: EeGfxEffect3DOp,
     sim_world: &ee_sim::World,
 ) -> EeGfxGraphicFacts {
-    let tick = (world().tick)(token);
+    let tick = (token.effects().world().tick)(token);
     fx(e, |o| facts_at(token, o.head.graphic_effect, attached_unit(token, &o.head), o.record.kind, op, tick, sim_world))
 }
 

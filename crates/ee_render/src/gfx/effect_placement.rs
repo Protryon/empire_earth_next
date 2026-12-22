@@ -63,7 +63,7 @@ impl DecalHost for &EeGfxDecalHost<'_> {
         }
     }
     fn next(&mut self, effect: usize) -> usize {
-        crate::gfx::effect_obj::current_next(effect, self.token.world)
+        crate::gfx::effect_obj::current_next(self.token, effect)
     }
     fn matches(&mut self, effect: usize, test: &dyn Fn(&EeGfxEffectRecord) -> bool) -> bool {
         crate::gfx::effect_obj::with_key_record(self.token, effect, |r| test(r)).unwrap_or(false)

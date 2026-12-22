@@ -367,6 +367,9 @@ pub(crate) mod no_system {
     pub struct Graphics(crate::media::GameMedia);
 
     impl Graphics {
+        pub fn new(media: crate::media::GameMedia) -> Self {
+            Self(media)
+        }
         pub fn media(&self) -> &crate::media::GameMedia {
             &self.0
         }

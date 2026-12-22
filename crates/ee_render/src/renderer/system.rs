@@ -264,7 +264,7 @@ mod tests {
 
     #[test]
     fn a_closed_display_draws_nothing() {
-        let graphics = Graphics::new(crate::media::GameMedia::new());
+        let graphics = Graphics::new(crate::media::GameMedia::default());
         graphics.access(|g| {
             let all = GeRectangle { bottom: 8.0, left: 0.0, right: 8.0, top: 0.0 };
             assert!(!g.make_frame((8, 8), true));

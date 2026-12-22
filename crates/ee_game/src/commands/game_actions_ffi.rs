@@ -186,13 +186,16 @@ impl OrderHost for CommandContext<'_> {
         player: u32,
         world: &mut World,
     ) {
-        use ee_render::gfx::manager_obj;
+        use crate::gamecpp::fx_world;
         let unit = UnitHandle::opt_u64(on);
         let made = WorldScope::outputs(world).apply(|scope| {
-            manager_obj::target_marker(scope.token(), unit, Ge3DPoint { x, y, z }, effect as u32, world)
+            let effects = fx_world::published(scope.token())?;
+            effects.target_marker(scope.token(), unit, Ge3DPoint { x, y, z }, effect as u32, world)
         });
         // no effect was made: 0 is none's handle
-        manager_obj::set_local(&ee_sim::world::WorldRead::borrowed(world), made.unwrap_or(0), player as i32);
+        if let Some(effects) = fx_world::published(&ee_sim::world::WorldRead::borrowed(world)) {
+            effects.set_local(made.unwrap_or(0), player as i32);
+        }
     }
 
     fn player(&mut self, world: &World) -> Option<PlayerHandle> {

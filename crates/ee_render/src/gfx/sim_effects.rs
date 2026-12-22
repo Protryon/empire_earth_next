@@ -2,7 +2,6 @@
 //! requests already carry their session handle. Other effects receive one
 //! from the same sequence during registration, after their setup runs.
 
-use crate::gfx::effect_kinds::EffectKind;
 use crate::gfx::effect_reads::EffectScope;
 use ee_sim::world::effects::{EffectHandle, EffectPlace, EffectRequest};
 
@@ -61,7 +60,7 @@ pub fn args_of<'a>(request: &EffectRequest<'a>) -> Option<EeGfxEffectArgs<'a>> {
 /// of allocating one. Run them synchronously in the manager's creation order.
 fn place_decal(token: EffectScope<'_>, request: &EffectRequest, sim_world: &mut ee_sim::World) {
     use crate::gfx::effect_obj;
-    let visibility = (effect_obj::world().answers2d.effect_visibility)();
+    let visibility = (token.effects().world().answers2d.effect_visibility)();
     let Some(effect) = request.graphic_id() else { return };
     if !visibility.battlefield {
         return;
@@ -80,16 +79,6 @@ fn place_decal(token: EffectScope<'_>, request: &EffectRequest, sim_world: &mut 
 pub struct RenderEffects;
 
 impl RenderEffects {
-    /// The living effect's record under the handle on the current manager, changed by `f`; `None` without one.
-    fn with_record<R>(
-        world: &ee_sim::world::WorldRead<'_>,
-        handle: EffectHandle,
-        f: impl FnOnce(&mut crate::gfx::effect_state::EeGfxEffectRecord) -> R,
-    ) -> Option<R> {
-        let manager = fm::current(world)?;
-        crate::gfx::effect_obj::with_record(manager.effect(manager.find(handle.0)?), f)
-    }
-
     pub fn create(
         token: EffectScope<'_>,
         request: &EffectRequest,
@@ -100,38 +89,14 @@ impl RenderEffects {
             place_decal(token, request, sim_world);
             return;
         };
-        if let Some(m) = fm::current(token.world) {
+        if let Some(m) = fm::current(token) {
             m.create_in(token, &args, reserved.map(|id| id.0), sim_world);
         }
     }
 
     pub fn create_icon(token: EffectScope<'_>, icon: ee_sim::world::effects::AreaIcon, sim_world: &mut ee_sim::World) {
-        if let Some(manager) = fm::current(token.world) {
+        if let Some(manager) = fm::current(token) {
             manager.create_icon(token, icon, sim_world);
         }
-    }
-
-    pub fn destroy(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) {
-        if let Some(m) = fm::current(world) {
-            m.destroy(handle.0)
-        }
-    }
-
-    pub fn kind(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) -> Option<EffectKind> {
-        Self::with_record(world, handle, |r| r.kind)
-    }
-
-    // EEEffect::SetLocalTo
-    pub fn set_local_to(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle, player: i32) -> bool {
-        Self::with_record(world, handle, |r| {
-            r.saved = false;
-            r.local_only = true;
-            r.player = player;
-        })
-        .is_some()
-    }
-
-    pub fn finish_damaged(world: &ee_sim::world::WorldRead<'_>, handle: EffectHandle) -> bool {
-        Self::with_record(world, handle, |r| r.damaged.finished = true).is_some()
     }
 }

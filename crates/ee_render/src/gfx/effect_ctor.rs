@@ -15,7 +15,7 @@ use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::world::UnitView;
 
-use crate::gfx::effect_obj::{self as obj, world, EffectArg, EffectRef};
+use crate::gfx::effect_obj::{self as obj, EffectArg, EffectRef};
 use crate::gfx::effect_reads::{self, Gobj};
 use crate::gfx::effect_rising::EeGfxEffect3DOp;
 use crate::gfx::effect_state::{EeGfxAmbientNew, EeGfxEffectRecord};
@@ -130,7 +130,7 @@ pub(crate) fn geometry(
 }
 
 fn graphic(token: EffectScope<'_>, e: EffectRef<'_>, unit: u64, sim_world: &ee_sim::World) -> Option<Gobj> {
-    Gobj::of(&token.session.graphics, (world().unit_graphic)(obj::effect_units(e), unit, sim_world) as usize)
+    Gobj::of(&token.session.graphics, (e.world().unit_graphic)(obj::effect_units(e), unit, sim_world) as usize)
 }
 
 fn launch_projectile(
@@ -186,7 +186,7 @@ fn weapon_point(token: EffectScope<'_>, unit: u64, site: WeaponSite, sim_world: 
 /// The 2D particle's start at a point, moving along `velocity` when given, for its graphic effect's duration from now.
 fn start_particle(token: EffectScope<'_>, e: EffectRef<'_>, at: Ge3DPoint, velocity: Option<Ge3DPoint>) {
     e.set_position(at);
-    let now = (world().tick)(token).game_clock;
+    let now = (e.world().tick)(token).game_clock;
     let duration = token.graphic(obj::graphic_effect_of(e)).fields().mDuration as f32;
     edit(e, |r| {
         r.particle.draw_position = at;
@@ -392,7 +392,7 @@ pub(crate) fn construct<'a>(
     sim_world: &mut ee_sim::World,
 ) -> (EffectRef<'a>, Option<Projectile>) {
     let kind = EffectKind(fields.mKind as i32);
-    let e = EffectRef::new((world().regions)(sim_world), units, token.graphics);
+    let e = EffectRef::new((token.effects().world().regions)(sim_world), units, token.graphics);
     let g = a.graphic_effect;
     if let Geometry::Launch(launch) = geometry {
         return (e, Some(launch_projectile(token, e, a, fields, launch, sim_world)));

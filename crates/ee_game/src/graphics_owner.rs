@@ -5,7 +5,7 @@ use ee_render::renderer::system::Graphics;
 use std::sync::{Arc, Mutex};
 
 pub(crate) fn start() -> Arc<Graphics> {
-    Arc::new(Graphics::new(ee_render::media::GameMedia::new()))
+    Arc::new(Graphics::new(ee_render::media::GameMedia::new(crate::gamecpp::fx_world::live_effects())))
 }
 
 pub(crate) struct RunGraphics(Mutex<Option<Arc<Graphics>>>);
@@ -88,7 +88,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "the graphics system is locked again")]
     fn nested_access_fails_before_waiting_for_the_same_display() {
-        let owner = Graphics::new(ee_render::media::GameMedia::new());
+        let owner = Graphics::new(ee_render::media::GameMedia::default());
         owner.access(|_| owner.access(|_| ()));
     }
 }

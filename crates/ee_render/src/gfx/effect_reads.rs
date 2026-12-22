@@ -317,13 +317,18 @@ pub struct EffectScope<'a> {
     pub session: &'a ee_sim::world::game_hooks::EffectResources,
 }
 
-/// Borrow terrain for the current operation. The session token can outlive
+/// The map's terrain, borrowed for the current operation. The session token can outlive
 /// this borrow and never grants access to the simulation arena on its own.
 pub(super) fn terrain(world: &ee_sim::World) -> &ee_sim::terrain::TerrainField {
-    (crate::gfx::effect_obj::world().terrain)(world)
+    &ee_sim::world::WorldView::from_world(world).and_then(|view| view.map()).expect("effect map").as_map().terrain
 }
 
 impl<'a> EffectScope<'a> {
+    /// The live effects of the scope's graphics.
+    pub(crate) fn effects(self) -> &'a super::effect_arena::LiveEffects {
+        &self.graphics.media().effects
+    }
+
     pub fn graphic(self, id: Option<GraphicEffectId>) -> GraphicEffect<'a> {
         GraphicEffect(id, &self.session.graphic_effects, &self.session.graphics)
     }
