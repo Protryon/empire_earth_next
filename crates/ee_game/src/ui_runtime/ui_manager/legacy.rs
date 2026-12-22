@@ -1,6 +1,21 @@
-//! Reconstruct the historical settings and lobby edits and virtual input calls for the C++ replay.
+//! The recorded calls' numbers, and the historical settings and lobby edits and virtual input calls of the C++ replay.
 
 use super::*;
+
+// the constructor's and the editor start's calls
+pub const EE_SCREENS_UM_OP_LOAD_DATABASE: u32 = 2;
+pub const EE_SCREENS_UM_OP_FORMS: u32 = 6;
+pub const EE_SCREENS_UM_OP_MUSIC: u32 = 7;
+/// a 1 locks, 0 unlocks.
+pub const EE_SCREENS_UM_OP_LOBBY_LOCK: u32 = 10;
+pub const EE_SCREENS_UM_OP_EDITOR_ON: u32 = 11;
+pub const EE_SCREENS_UM_OP_NEW_SERVER: u32 = 12;
+pub const EE_SCREENS_UM_OP_LOBBY_DEFAULTS: u32 = 13;
+/// a 0 the human's name, 1 the computers'.
+pub const EE_SCREENS_UM_OP_NAME: u32 = 14;
+pub const EE_SCREENS_UM_OP_CITIZENS: u32 = 15;
+pub const EE_SCREENS_UM_OP_SET_PLAYER: u32 = 16;
+pub const EE_SCREENS_UM_OP_SERVER_LOAD: u32 = 17;
 
 /// `gISKeyboard->GetEntity(key a)->JustPressed()` (a an `EE_SCREENS_UM_KEY_*`).
 pub const EE_SCREENS_UM_OP_KEY_PRESSED: u32 = 20;
@@ -21,20 +36,18 @@ pub const EE_SCREENS_UM_KEY_F9: i64 = 3;
 /// `EEUIManager::UpdateKeyboard` (0x6750a9): F9 just pressed outside text entry (and not while a saved game loads)
 /// posts the screenshot and ends the update (0); otherwise the base manager's keyboard update. (The original first
 /// stopped a playing movie on Escape, Return or Space; no movie plays.)
-pub fn update_keyboard(h: &mut impl UiHost, sim_world: &mut ee_sim::World) -> i64 {
-    if h.op(EE_SCREENS_UM_OP_KEYS_FREE, 0, 0, 0, sim_world) != 0
-        && h.op(EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_KEY_F9, 0, 0, sim_world) != 0
-    {
-        h.op(EE_SCREENS_UM_OP_POST_F9, 0, 0, 0, sim_world);
+pub fn update_keyboard(h: &mut impl RecordHost) -> i64 {
+    if h.op(EE_SCREENS_UM_OP_KEYS_FREE, 0) != 0 && h.op(EE_SCREENS_UM_OP_KEY_PRESSED, EE_SCREENS_UM_KEY_F9) != 0 {
+        h.op(EE_SCREENS_UM_OP_POST_F9, 0);
         return 0;
     }
-    h.op(EE_SCREENS_UM_OP_BASE_KEYBOARD, 0, 0, 0, sim_world)
+    h.op(EE_SCREENS_UM_OP_BASE_KEYBOARD, 0)
 }
 
 /// `EEUIManager::UpdateMouse` (0x6751ab): the base manager's mouse update. (The original first stopped a playing
 /// movie on a left or right press; no movie plays.)
-pub fn update_mouse(h: &mut impl UiHost, sim_world: &mut ee_sim::World) -> i64 {
-    h.op(EE_SCREENS_UM_OP_BASE_MOUSE, 0, 0, 0, sim_world)
+pub fn update_mouse(h: &mut impl RecordHost) -> i64 {
+    h.op(EE_SCREENS_UM_OP_BASE_MOUSE, 0)
 }
 
 /// `UIControlsTable::AddControlLike(this, ...)` of the [`EeScreensManagerControl`] at c.
@@ -70,8 +83,61 @@ const ENGINE_ROW_TOP: f32 = 0.104_302_48;
 const ENGINE_ROW_STEP: f32 = 0.039_113_43;
 const ENGINE_ROW_HEIGHT: f32 = 0.024_771_84;
 
-pub(super) trait RecordHost: UiHost {
+/// A host that answers the numbered calls. Some carry a record's words.
+pub(super) trait RecordHost {
     fn record(&mut self, op: u32, a: i64, b: i64, words: Vec<u32>) -> i64;
+    fn op(&mut self, op: u32, a: i64) -> i64 {
+        self.record(op, a, 0, Vec::new())
+    }
+}
+
+impl<T: RecordHost> ManagerHost for T {
+    fn load_database(&mut self, _: &mut World) {
+        self.op(EE_SCREENS_UM_OP_LOAD_DATABASE, 0);
+    }
+    fn attach_forms(&mut self, _: &mut World) {
+        self.op(EE_SCREENS_UM_OP_FORMS, 0);
+    }
+    fn set_music_volume(&mut self) {
+        self.op(EE_SCREENS_UM_OP_MUSIC, 0);
+    }
+}
+
+impl<T: RecordHost> EditorHost for T {
+    fn lock_options(&mut self, _: &mut World) {
+        self.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 1);
+    }
+    fn unlock_options(&mut self, _: &mut World) {
+        self.op(EE_SCREENS_UM_OP_LOBBY_LOCK, 0);
+    }
+    fn enter_editor(&mut self, _: &mut World) {
+        self.op(EE_SCREENS_UM_OP_EDITOR_ON, 0);
+    }
+    fn replace_server(&mut self) {
+        self.op(EE_SCREENS_UM_OP_NEW_SERVER, 0);
+    }
+    fn set_default_options(&mut self, _: &mut World) {
+        self.op(EE_SCREENS_UM_OP_LOBBY_DEFAULTS, 0);
+    }
+    fn load_name(&mut self, name: EditorName) {
+        self.op(EE_SCREENS_UM_OP_NAME, name as i64);
+    }
+    fn starting_citizens(&mut self) -> u32 {
+        self.op(EE_SCREENS_UM_OP_CITIZENS, 0) as u32
+    }
+    fn set_player(&mut self, p: EditorPlayer, _: &World) {
+        // the slot, the colour, the type, the citizens, then a byte each: local, ready, the name
+        let flags = u32::from_le_bytes([p.human as u8, 1, !p.human as u8, 0]);
+        self.record(
+            EE_SCREENS_UM_OP_SET_PLAYER,
+            0,
+            0,
+            vec![p.slot, p.slot, p.human as u32, p.starting_citizens, flags],
+        );
+    }
+    fn start_loading(&mut self) {
+        self.op(EE_SCREENS_UM_OP_SERVER_LOAD, 0);
+    }
 }
 
 fn add_like(h: &mut impl RecordHost, c: EeScreensManagerControl) {
@@ -104,7 +170,7 @@ fn move_h(h: &mut impl RecordHost, first: i32, last: i32, left_delta: f32, right
     );
 }
 
-pub(super) fn add_port_controls(h: &mut impl RecordHost, sim_world: &mut ee_sim::World) {
+pub(super) fn add_port_controls(h: &mut impl RecordHost) {
     // the settings' texture resolution combo box, in the video tab's right column below the weather effects check
     // box: a copy of the video card combo box (151) with the strings 33100..33102
     add_like(
@@ -154,7 +220,7 @@ pub(super) fn add_port_controls(h: &mut impl RecordHost, sim_world: &mut ee_sim:
     // combo box like the citizens combo (2629) and a label like the citizens label (2645)
     let left = 0.4282 - LOBBY_PLAYER_SHRINK;
     let right = 0.5200 - LOBBY_PLAYER_SHRINK;
-    let lines = (h.op(EE_SCREENS_UM_OP_ENGINE_COUNT, 0, 0, 0, sim_world) as u32).min(ENGINE_LIST_LINES_MAX);
+    let lines = (h.op(EE_SCREENS_UM_OP_ENGINE_COUNT, 0) as u32).min(ENGINE_LIST_LINES_MAX);
     add_like(
         h,
         EeScreensManagerControl {

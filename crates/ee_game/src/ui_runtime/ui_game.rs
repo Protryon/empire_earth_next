@@ -321,6 +321,8 @@ pub trait UiQueue: UiHost {
     fn receive(&mut self) -> Option<Posted>;
     /// The next message starts: the session's presentation clock moves to now.
     fn begin_message(&mut self) {}
+    /// The screen capture of message 0x41b, waited for here: the graphics thread enters the World to draw it.
+    fn take_capture(&mut self, capture: usize, plain: bool, world: &mut ReleasedWorld<'_>);
     /// Queue lock released. Dispatch through the same owner that supplied the message.
     fn dispatch(&mut self, message: Posted, sim_world: &mut ee_sim::World);
 }
@@ -338,6 +340,7 @@ fn dispatch_queued(h: &mut (impl GameLoader + UiQueue), message: Posted, world: 
         0x410 => close_scenario_editor(h, world),
         0x411 => enter_editor_request(h, message.first as i64 > 0, world),
         0x412 => cancel_game(h, world),
+        0x41b => h.take_capture(message.first, message.second as i64 > 0, world),
         0x428 => restart_game(h, world),
         _ => world.command(|world| h.dispatch(message, world)),
     }
@@ -450,9 +453,6 @@ pub const EE_SCREENS_UG_OP_LOAD_ERROR: u32 = 80;
 pub const EE_SCREENS_UG_OP_EDITOR_PAUSES: u32 = 81;
 /// `gGraphics->mIsPaused`.
 pub const EE_SCREENS_UG_OP_GRAPHICS_PAUSED: u32 = 82;
-/// The civilization builder form's music: a 0 kept (`GetMusicFileName()`), a 1 none (`SetMusicFileName("")`), a 2
-/// the kept one put back.
-pub const EE_SCREENS_UG_OP_CB_MUSIC: u32 = 83;
 /// `gUIManager->LockUIForCopyData()` (a 1) or `UnlockUIForCopyData()` (a 0).
 pub const EE_SCREENS_UG_OP_COPY_LOCK: u32 = 84;
 /// `gWorld.mGameOptions.CanBuyCivilization()`.
@@ -468,6 +468,9 @@ pub const EE_SCREENS_UG_OP_CIV_CHOOSE: u32 = 88;
 pub trait CivilizationBuilder: UiHost {
     fn edit_civilization(&mut self, sim_world: &mut ee_sim::World);
     fn create_civilization(&mut self, civ: usize, reload: bool, sim_world: &mut ee_sim::World);
+    /// The music the builder's screen plays.
+    fn builder_music(&mut self) -> Vec<u8>;
+    fn set_builder_music(&mut self, music: &[u8]);
 }
 /// The computer players' AI from the world's game options' engine choices (a scenario's or the editor's seats).
 pub const EE_SCREENS_UG_OP_APPLY_ENGINES: u32 = 91;
@@ -687,12 +690,12 @@ pub fn show_civilization_builder(
     edit: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    op(h, EE_SCREENS_UG_OP_CB_MUSIC, 0, sim_world);
+    let music = h.builder_music();
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 1, sim_world);
     op(h, EE_SCREENS_UG_OP_COPY_LOCK, 1, sim_world);
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 1, sim_world);
     if flag || edit {
-        op(h, EE_SCREENS_UG_OP_CB_MUSIC, 1, sim_world);
+        h.set_builder_music(b"");
     }
     if edit {
         if op(h, EE_SCREENS_UG_OP_CAN_BUY_CIV, 0, sim_world) != 0
@@ -706,7 +709,7 @@ pub fn show_civilization_builder(
     } else {
         h.create_civilization(civ as usize, flag, sim_world);
     }
-    op(h, EE_SCREENS_UG_OP_CB_MUSIC, 2, sim_world);
+    h.set_builder_music(&music);
     op(h, EE_SCREENS_UG_OP_WORLD_LOCK, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_COPY_LOCK, 0, sim_world);
     op(h, EE_SCREENS_UG_OP_GRAPHICS, 0, sim_world);

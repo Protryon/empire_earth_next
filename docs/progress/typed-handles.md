@@ -63,17 +63,57 @@ Counts from `grep -rnE "class: u64" crates/ee_sim/src --include=*.rs | wc -l`, 
 
 The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the class of a calamity (see "Traps"), and one in the test host `uc_mock.rs` is a graphic effect.
 
+## Units: `UnitHandle`
+
+The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4fec742cd`). The form is the same for the rest of `ee_sim`:
+
+- `UnitHandle` where a unit is certain, `Option<UnitHandle>` where none is allowed. A handle can be stale: no number is issued twice, so a late handle finds nothing. `UnitId`, the arena's key, stays a different type.
+- The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle`, an `Option<UnitHandle>`, or still a `u64`.
+- `Units::key_of(id)` and `UnitView::key()` give a unit's handle. `handle_of` and `UnitView::handle()` still give the `u64`.
+- An active group is `Option<GroupId>`, not the number of its handle.
+- At a border to code that still uses `u64`, convert in the call: `UnitHandle::from_u64(x)` on the way in, `.raw_u64()` or `UnitHandle::opt_u64(x)` on the way out. Do not give the other side a second version of its function.
+- `UnitHandle` sorts as the `u64` did, and `None` before every handle, as 0 did (`unit_handles_sort_as_their_numbers` in `ids.rs`). A sort or a `BTreeMap` keyed on a unit may change its type.
+- Tests take a handle from `units_mut().insert_unit(..)`, or an unissued one from `UnitHandle::fixture(n)`.
+
+To delete at the end:
+
+| What | Where | Goes when |
+| --- | --- | --- |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0: `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+
+The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
+
+## Areas, towns and herds
+
+An `EEAIArea*` could be a pathing area (continent, path sector, path sub sector, path area, forest, hill, choke point, rectangle), a computer player's herd or a town. They live in three tables and have three handles in `ids.rs`: `AreaHandle`, `HerdHandle` and `TownHandle`. The path search uses them throughout:
+
+- `AreaRef` is the enum of the three. It is for the places that take any of them: the map's list of areas by serial number, and the functions over the record they share (`contains_in`, `area_bytes`, `AreaSample::at`). A list that holds only pathing areas is a `Vec<Option<AreaHandle>>`. Its entry 0 is always `None`, and a freed id leaves a `None` behind.
+- The neighbour lists of continents, sectors and sub sectors also hold `Option<AreaHandle>`. A damaged save can file a neighbour that does not exist, and the bytes written back must be the same.
+- A lookup in one table takes `impl HandleKey<AreaHandle>` (or `HerdHandle`, `TownHandle`): the handle, an `Option` of it, or still a `u64`. A function over the shared record takes `impl AreaKey`: any of the handles, their `Option`s, `AreaRef`, or still a `u64`. A `u64` is looked up in the towns, then the pathing areas, then the herds, as before.
+- An `AreaRef` can be stale like any handle. Its kind says where to look, not that the object is there: `area_ref_in` answers that.
+
+To delete at the end:
+
+| What | Where | Goes when |
+| --- | --- | --- |
+| `impl HandleKey<_> for u64` | `ids.rs` | this count is 0 (125 now): `git grep -hP '\b(\w+_)?(area\|town\|herd\|forest\|continent\|sector\|sub)s?\d?: *&?(mut )?(\[\|Vec<\|Option<\|&\[)*(u64\|usize)\b' -- crates/ee_sim/src/{units,cp,scenario}` |
+| `impl AreaKey for u64` | `astar/objects.rs` | the same |
+
 ## Players, slice by slice
 
-`player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, `cp/`, `scenario/` with `tech/` and `combat/`, and `units/` last.
+`player: u64` becomes `PlayerHandle`, or `Option<PlayerHandle>` where the old code could pass 0. The order is the network session, the network commands, `ai/`, then `cp/`, `scenario/` and `tech/` together, and `units/` last. `combat/` goes with the path search.
 
 - Typed getters stand beside the integer ones until the last integer caller is gone: `Player::handle` beside `as_handle`, `World::player_key` beside `player_handle`, `PlayerView::key` beside `handle`, `WorldView::player_key` beside `player_handle`, `Roster::resolve_key` beside `resolve`. Changing an integer getter in place spread one slice over 153 files.
 - `PlayerKey` (`ids.rs`) lets a lookup take a `PlayerHandle`, an `Option<PlayerHandle>` or, for now, an integer. Deleting its integer forms at the end finds every caller that is left.
 - List what 0 means in a function before you type its argument. `Some(0)` and `None` were sometimes two answers: `conversion_owner` in `scenario/event.rs` uses `Some(0)` for "the published slot is empty", which becomes `Some(None)`.
 - An improvement for a unit whose owner slot holds no player no longer asks `can_buy`, so it writes no decision trace line. Asking on behalf of player 0 was an accident of the zero handle.
 - `CpHandle`, a computer player's seat, holds a `PlayerHandle` and has no default. A script host without a seat has no bindings either, so the two are one `Option` in its `Config`.
+- In `cp/` the computer player's context (`EeCpPlaceCtx`) and the capture scopes hold a `PlayerHandle`, so no function checks it again.
+- `PlayerQuery::read` in `units/player.rs` still takes a `u64`. The eight queries in `scenario/` and `tech/` that implement it convert at that edge until `units/` is done.
+- `register_unplaced_player` and `name_player` still return a `u64`, because their callers are mostly the tests of `units/`. The tests converted here wrap the result.
+- A file import in `tech/civ_session.rs` takes `impl Into<Roster>`: the campaign may call it without a player.
 
-Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1057 with the network commands and `ai/` done.
+Counts of `grep -rnE "\bplayer: u64" crates/ee_sim/src`: 1,096 at `306193242a`, 1,066 on `d03c25206b` with the network commands and `ai/` done, 911 with `cp/`, `scenario/` and `tech/`.
 
 ## Traps
 

@@ -44,7 +44,7 @@ pub type EeScenarioCapVersion = (u32, u32);
 pub enum CaptureSave {
     Element(ScenarioElementKind, ScenarioElementId),
     Manager(ScenarioManagerId),
-    Groups(u64),
+    Groups(crate::ids::PlayerHandle),
 }
 
 /// One detached sample of scene fields used together by capture records.
@@ -91,7 +91,7 @@ pub(super) trait CaptureWorld {
     }
 
     fn seed(&mut self, sim_world: &crate::World) -> u32;
-    fn scene(&mut self) -> CaptureScene;
+    fn scene(&mut self, sim_world: &crate::World) -> CaptureScene;
     fn player_count(&mut self, sim_world: &crate::World) -> usize;
 }
 
@@ -157,8 +157,8 @@ impl<'w, W: CaptureWorld> R<'w, W> {
         self.w.commit(self.r);
     }
     /// The manager (0: none).
-    fn manager(&mut self) -> u64 {
-        self.w.scene().manager
+    fn manager(&mut self, sim_world: &crate::World) -> u64 {
+        self.w.scene(sim_world).manager
     }
     fn serialize<T>(
         &mut self,
@@ -236,8 +236,8 @@ impl<'a, F: CaptureFiles> Archive<'a, F> {
         self.save(CaptureSave::Manager(manager));
     }
 
-    fn player(&mut self, player: u64) {
-        let state = capture_player(self.world, player, 0);
+    fn player(&mut self, player: crate::ids::PlayerHandle) {
+        let state = capture_player(self.world, Some(player), 0);
         for v in state.resources {
             self.record.i32(v);
         }
@@ -283,7 +283,7 @@ fn timed(r: &mut Record, m: Option<&ScenarioManager>) {
 
 /// SMCE: a condition's Evaluate.
 pub(super) fn condition<W: CaptureWorld>(w: &mut W, condition: u64, result: bool, seed: u32, sim_world: &crate::World) {
-    let m = w.scene().manager;
+    let m = w.scene(sim_world).manager;
     let now = w.seed(sim_world);
     emit(
         w,
@@ -392,7 +392,7 @@ pub(super) fn object_end<W: CaptureWorld>(
     before: &EeScenarioCapObjectBefore,
     sim_world: &crate::World,
 ) {
-    let manager = w.scene().manager;
+    let manager = w.scene(sim_world).manager;
     let now = w.seed(sim_world);
     emit(
         w,
@@ -529,7 +529,7 @@ pub(super) fn effect<W: CaptureWorld>(
     version: EeScenarioCapVersion,
     sim_world: &mut crate::World,
 ) {
-    let scene = w.scene();
+    let scene = w.scene(sim_world);
     let now = w.seed(sim_world);
     emit(
         w,
@@ -659,7 +659,7 @@ pub(super) fn effect_world<W: CaptureWorld>(
     version: EeScenarioCapVersion,
     sim_world: &mut crate::World,
 ) {
-    let m = w.scene().manager;
+    let m = w.scene(sim_world).manager;
     if m == 0 {
         return;
     }
@@ -703,7 +703,7 @@ pub(super) fn effect_tail(
     world: &crate::World,
     lists: &ScenarioLists<'_>,
     effect: &super::fields::EeScenarioEffectFields,
-    players: &[u64],
+    players: &[Option<crate::ids::PlayerHandle>],
 ) {
     effect_units(record, world, lists, effect);
     effect_players(record, world, players);
@@ -711,11 +711,11 @@ pub(super) fn effect_tail(
 }
 
 /// The roster and groups belong to the same generation as the manager tail.
-fn effect_players(r: &mut Record, world: &crate::World, players: &[u64]) {
+fn effect_players(r: &mut Record, world: &crate::World, players: &[Option<crate::ids::PlayerHandle>]) {
     r.u32(players.len() as u32);
     for &player in players {
-        r.u32((player != 0) as u32);
-        if player == 0 {
+        r.u32(b(player.is_some()));
+        if player.is_none() {
             continue;
         }
 
@@ -832,12 +832,12 @@ pub(super) fn round_in(
     world: &mut crate::World,
     files: &mut impl CaptureFiles,
     manager: ScenarioManagerId,
-    view: Option<crate::world::WorldView<'_>>,
+    header: Option<crate::world::view::Header>,
     version: EeScenarioCapVersion,
 ) -> RoundRecords {
     let rounds = world.scenario_mut().next_capture_round();
     let save = rounds.is_multiple_of(120).then(|| round_save_in(world, files, manager, version));
-    let cinematic = view.is_some_and(|view| view.in_cinematic());
+    let cinematic = header.is_some_and(|header| header.of(world).in_cinematic());
     let now = world.gameplay_seed();
     let mut round = Record::payload(tag(b"SMUP"));
     let lists = ScenarioLists::new(world.scenario(), Some(manager));
@@ -883,7 +883,7 @@ pub(super) fn player_attribute<W: CaptureWorld>(
     let slot = usize::try_from(player)
         .ok()
         .filter(|&i| i < crate::world::view::EE_WORLD_PLAYER_SLOTS)
-        .and_then(|i| r.w.source().0.roster_slot(i));
+        .and_then(|i| r.w.source().0.roster_slot(i, sim_world));
     if let Some(slot) = slot {
         r.serialize(
             version,
@@ -900,7 +900,7 @@ pub(super) fn player_attribute<W: CaptureWorld>(
         r.u32(0);
     }
     // Group serialization can reenter. Sample the current pending list afterwards.
-    let m = r.manager();
+    let m = r.manager(sim_world);
     if let Some(manager) = ScenarioManagerId::from_raw(m) {
         r.serialize(version, |archive| archive.saved_list(manager, ScenarioElementKind::Pending), sim_world);
     }
@@ -930,7 +930,7 @@ pub(super) fn placement<W: CaptureWorld>(
     seed: u32,
     sim_world: &crate::World,
 ) {
-    let manager = w.scene().manager;
+    let manager = w.scene(sim_world).manager;
     let now = w.seed(sim_world);
     emit(
         w,
@@ -985,7 +985,7 @@ pub(super) fn unit_change<W: CaptureWorld>(
             None
         }
     };
-    let manager = ScenarioManagerId::from_raw(r.manager());
+    let manager = ScenarioManagerId::from_raw(r.manager(sim_world));
     if manager.is_some() || unit.is_some() {
         r.serialize(
             version,

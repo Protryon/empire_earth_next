@@ -1,0 +1,31 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4496,7 +4496,28 @@
+ end
+
++-- The engine forwards the old IDs of upgraded soldiers for ten
++-- minutes. Refresh the group's own list while both IDs still work.
++-- Otherwise a living soldier can stay held after the group loses it.
++local function refresh_members(view, memory, a)
++    if view.time < (a.next_ids or 0) or G.over_share(700) then return end
++    a.next_ids = view.time + 30000
++    for _, g in ipairs(G.all(a)) do
++        if #g.units > 0 then
++            local cols = ai.get(g.units, {"id", "player"})
++            for k, old in ipairs(g.units) do
++                local id = cols.id[k]
++                if id and id ~= old and cols.player[k] == memory.me then
++                    g.units[k] = id
++                    g.aims[old] = nil
++                end
++            end
++        end
++    end
++end
++
+ function M.step(view, memory)
+     local a = army(memory)
+     G.init(a)
++    refresh_members(view, memory, a)
+     pool_step(view, memory)
+     push_step(view, memory)

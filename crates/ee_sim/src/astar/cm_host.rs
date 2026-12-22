@@ -4,7 +4,8 @@
 
 use crate::astar::continent_grid::TilePoint;
 use crate::astar::hull::EeHullPoint;
-use crate::astar::objects;
+use crate::astar::objects::{self, AreaKey};
+use crate::ids::AreaRef;
 use crate::world::{MapView, TileView};
 
 const AREA_FOREST: i32 = 3;
@@ -14,21 +15,22 @@ fn tile(world: &crate::World, x: i32, y: i32) -> Option<TileView<'_>> {
     MapView::from_world(world)?.tile(i64::from(x), i64::from(y))
 }
 
-pub(crate) fn contains_in(world: &crate::World, h: u64, p: TilePoint) -> bool {
+pub(crate) fn contains_in(world: &crate::World, h: impl AreaKey, p: TilePoint) -> bool {
     super::area_ops::area_contains_in(world, h, p, super::area_ops::GeometryCapture::TopLevel)
 }
 
-pub fn area_create_in(world: &mut crate::World, h: u64, points: &[TilePoint]) {
+pub fn area_create_in(world: &mut crate::World, h: impl AreaKey, points: &[TilePoint]) {
     objects::rebuild_hull_in(world, h, Some(points));
 }
 
-pub(crate) fn remove_tile_in(world: &mut crate::World, h: u64, p: EeHullPoint) -> bool {
-    let Some(area_type) = objects::remove_tile_in(world, h, p) else {
+pub(crate) fn remove_tile_in(world: &mut crate::World, h: impl AreaKey, p: EeHullPoint) -> bool {
+    let area = h.find(world.areas(), world.towns());
+    let Some(area_type) = objects::remove_tile_in(world, area, p) else {
         return false;
     };
     if area_type == AREA_FOREST {
         let wood = crate::astar::world_view::tile_resource_kind_in(world, tile(world, p.x, p.y));
-        if let Some(forest) = world.areas_mut().forest_mut(h) {
+        if let Some(forest) = world.areas_mut().forest_mut(area.and_then(AreaRef::pathing)) {
             forest.rec.remove_resource(wood);
         }
     }

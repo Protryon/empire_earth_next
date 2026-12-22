@@ -265,23 +265,21 @@ pub(crate) fn show_dialog(
     let _ = (view, owner, id, sim_world);
     #[cfg(not(test))]
     {
-        crate::gamecpp::scenario_host::show_dialog(owner, view, scenario_id(view), id, sim_world);
+        crate::gamecpp::scenario_host::show_dialog(owner, scenario_id(view), id, sim_world);
     }
     #[cfg(test)]
     panic!("no world in the tests");
 }
 /// The timer may call back before returning its actual frequency. Sample
-/// the receiving worker's multiplier afterwards, without entering World.
+/// the receiving worker's multiplier afterwards.
 #[cfg(not(test))]
-fn program_rate(p: &EePhysicsObject, interval: f32) -> (u32, f32) {
+fn program_rate(p: &EePhysicsObject, interval: f32, sim_world: &ee_sim::World) -> (u32, f32) {
     let frequency = sys::physics_set_speed(p, interval);
-    let header = p.owner.publication();
-    let records = ee_sim::world::WorldRead::records_only(&header);
-    (frequency, records.view().expect("published RTS header").game_speed())
+    (frequency, crate::gamecpp::records::world_rts(&sim_world.shared).mGameSpeed)
 }
 
 #[cfg(test)]
-fn program_rate(_: &EePhysicsObject, _: f32) -> (u32, f32) {
+fn program_rate(_: &EePhysicsObject, _: f32, _: &ee_sim::World) -> (u32, f32) {
     panic!("no engine in the tests")
 }
 
@@ -294,7 +292,7 @@ pub(crate) fn set_frame_rate(
     interval: f32,
     sim_world: &mut ee_sim::World,
 ) {
-    let (frequency, speed) = program_rate(p, interval);
+    let (frequency, speed) = program_rate(p, interval, sim_world);
     sim_world.admit_timer_rate(receiver, frequency, speed);
 }
 
@@ -853,10 +851,8 @@ fn out_of_synch_checksum(
 /// `GetTimeString`: the game speed and the elapsed game time ("<speed> hh:mm:ss"; three digits of hours past 99).
 #[cfg(not(test))]
 pub(crate) fn physics_time_string(p: &EePhysicsObject) -> String {
-    format_game_clock(
-        p.shared.clock.saved().mGameClock,
-        WorldScope::session(p.owner).view().expect("the world's layout").game_speed(),
-    )
+    let status = p.owner.status.latest();
+    format_game_clock(status.physics.game_clock, status.game_speed)
 }
 
 fn format_game_clock(time: f32, speed: f32) -> String {
@@ -940,9 +936,7 @@ fn apply_daylight(p: &EePhysicsObject, command: DaylightCommand) {
     // Commit before waiting for the writer. A concurrent scenario may
     // restart the cycle before we project the snapped hour.
     if let Some(hour) = p.shared.clock.deliver_daylight(command) {
-        gc::world_write_lock(true);
-        crate::gamecpp::world::set_time_of_day(hour, &p.shared);
-        gc::world_write_lock(false);
+        p.owner.command(|sim_world| crate::gamecpp::world::set_time_of_day(hour, sim_world));
     }
 }
 
@@ -1097,7 +1091,7 @@ fn advance_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick: TickDriver<'
     {
         chat(IDS_JUST_IN_TIME_MANUFANUFACTURING_IS_NOW);
     }
-    let area = update_weather(weather, frame.owner).after_weather_connected(frame.owner.tick_store(), frame.owner);
+    let area = update_weather(weather, frame.owner).after_weather_connected(frame.owner);
     if area.area_due {
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
             sys::record_area_tick(frame.owner, &p.shared, PhysicsTick::AREA_PERIOD_MS, sim_world)
@@ -1160,7 +1154,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                 return;
             };
             let mut profile = None;
-            while let Some(request) = decisions.run(frame.owner.tick_store()) {
+            while let Some(request) = decisions.run(frame.owner) {
                 match request {
                     Request::StartProfile => profile = Some(std::time::Instant::now()),
                     Request::Civilization { player, path } => {
@@ -1189,7 +1183,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
         let difficulty = crate::gamecpp::global_objects::with_settings(|p| p.mComputerPlayerDifficultyLevel);
         let shared = p.shared.clone();
         frame.owner.update(std::panic::Location::caller(), |sim_world| {
-            crate::gamecpp::scenario_host::update_manager(manager, difficulty, view, frame.owner, &shared, sim_world)
+            crate::gamecpp::scenario_host::update_manager(manager, difficulty, frame.owner, &shared, sim_world)
         })
     };
     #[cfg(test)]
@@ -1200,7 +1194,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
     });
     frame.owner.update(std::panic::Location::caller(), |sim_world| present_outcome(frame, check, sim_world));
     let end_ms = time();
-    let game_started = completion.finish_connected(end_ms, frame.owner.tick_store(), frame.owner);
+    let game_started = completion.finish_connected(end_ms, frame.owner);
     if game_started {
         let options = *view.game_options().get();
         if (campaign_name_length(world_handle(&p.shared)) > 0 && options.mCampaignChecksum > 0)
@@ -1544,7 +1538,9 @@ fn check_shift_mode(p: &EePhysicsObject, frame: PhysicsFrame<'_>) {
 
 /// Publish the weather before the environment manager advances its storms.
 fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell) -> PathStep<'a> {
-    let manager = crate::gamecpp::records::world_fields(&owner.shared()).mEnvironmentManager as usize;
+    let fields = owner
+        .inspect(std::panic::Location::caller(), |sim_world| crate::gamecpp::records::world_fields(&sim_world.shared));
+    let manager = fields.mEnvironmentManager as usize;
     let input = if manager == 0 {
         None
     } else {
@@ -1552,17 +1548,17 @@ fn update_weather<'a>(step: WeatherStep<'a>, owner: &crate::sim_world::WorldCell
             crate::gamecpp::records::with_environment(manager, |e| ee_sim::app::storm::StormSchedule::from(e));
         Some(WeatherManager::Installed { manager, schedule })
     };
-    let time_of_day = crate::gamecpp::records::world_fields(&owner.shared()).mTimeOfDay;
-    let yaw = crate::gamecpp::records::world_fields(&owner.shared()).mWindYaw;
-    let (storms, weather) = step.weather_connected(time_of_day, yaw, input, owner.tick_store(), owner);
-    if let Some(next) = weather.daylight {
-        crate::gamecpp::world::set_time_of_day(next, &owner.shared());
-    }
-    crate::gamecpp::records::with_world_fields_mut(&owner.shared(), |r| {
-        r.mWindYaw = weather.yaw;
-        r.mWindDirection = weather.wind;
+    let (storms, weather) = step.weather_connected(fields.mTimeOfDay, fields.mWindYaw, input, owner);
+    let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| {
+        if let Some(next) = weather.daylight {
+            crate::gamecpp::world::set_time_of_day(next, sim_world);
+        }
+        crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
+            r.mWindYaw = weather.yaw;
+            r.mWindDirection = weather.wind;
+        });
+        storms.advance_storms(sim_world)
     });
-    let (paths, update) = owner.update(std::panic::Location::caller(), |sim_world| storms.advance_storms(sim_world));
     if let Some(update) = update {
         owner.update(std::panic::Location::caller(), |sim_world| {
             crate::gamecpp::weather::publish_storms(update, sim_world)

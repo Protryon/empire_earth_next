@@ -11,10 +11,10 @@ fn the_name_of_a_locked_gate() {
     unit_name(&mut f, &mut BoxCallHead::default(), false, world);
     assert_eq!(
         f.calls(),
-        "sb_suffix_clear()\nsb_name_empty_fill(box)\nsb_text_class_name(box)\nsb_is_gate_fill(box)\nsb_gate_locked(box)\n\
-         sb_suffix_locked()\nsb_text_append_suffix(box)"
+        "sb_name_empty_fill(box)\nsb_text_class_name(box)\nsb_is_gate_fill(box)\nsb_gate_locked(box)\n\
+         sb_text_append_suffix(box, true)"
     );
     let mut f = Fake::default();
     unit_name(&mut f, &mut BoxCallHead::default(), true, world);
-    assert_eq!(f.calls(), "sb_suffix_clear()\nsb_name_empty(box)\nsb_text_stats_name(box)\nsb_is_gate(box)");
+    assert_eq!(f.calls(), "sb_name_empty(box)\nsb_text_stats_name(box)\nsb_is_gate(box)");
 }

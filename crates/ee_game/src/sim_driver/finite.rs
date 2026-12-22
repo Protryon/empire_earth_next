@@ -39,7 +39,7 @@ impl Scan {
 
 /// The first float of the sim state that is not finite, named ("unit 123 mHeight=nan"), or None.
 pub fn first_non_finite(sim_world: &mut ee_sim::World) -> Option<String> {
-    let status = gc::records::PhysicsStatus::sample(&sim_world.shared.clock);
+    let status = gc::records::PhysicsStatus::of(sim_world);
     if !status.game_clock.is_finite() {
         return Some(format!("physics mGameClock={}", hexf(f64::from(status.game_clock))));
     }

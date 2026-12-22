@@ -9,6 +9,7 @@
 //! its owner through [`WorldRecord`]: gWorld's record lock in the game, the test's own record in the tests. Reads
 //! are copies; no player or map call runs while it is borrowed.
 
+use super::roster::Roster;
 use ee_sim::records::EeRtsWorldFields;
 use ee_sim::units::player_body::TreeBinding;
 
@@ -73,7 +74,13 @@ const PLAYERS: usize = 17;
 /// The world's record (`RTSWorld`'s first base), borrowed from its owner for one change. `edit` must not reach the
 /// world again: the game's record lock panics a nested access.
 pub trait WorldRecord {
+    /// Change anything but the player slots and their count.
     fn edit_record<R>(&mut self, world: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R;
+}
+
+/// The player slots of the world's record, which the network reads as well ([`super::roster`]).
+pub trait WorldRoster: WorldRecord {
+    fn edit_roster<R>(&mut self, edit: impl FnOnce(&mut Roster<'_>) -> R, sim_world: &mut ee_sim::World) -> R;
 }
 
 #[cfg(not(test))]
@@ -94,7 +101,7 @@ fn record<C: WorldRecord>(c: &mut C, world: usize) -> EeRtsWorldFields {
 fn player<C: WorldRecord>(c: &mut C, world: usize, i: usize) -> usize {
     record(c, world).mPlayers[i] as usize
 }
-fn set_player_slot<C: WorldRecord + PlayerLifecycle>(
+fn set_player_slot<C: WorldRoster + PlayerLifecycle>(
     c: &mut C,
     world: usize,
     i: usize,
@@ -113,8 +120,8 @@ fn set_player_slot<C: WorldRecord + PlayerLifecycle>(
     }
     #[cfg(test)]
     {
-        c.edit_record(world, |r| r.mPlayers[i] = p);
-        let _ = binding;
+        let _ = (world, binding);
+        c.edit_roster(|r| r.set_player(i, p), sim_world);
         None
     }
 }
@@ -124,14 +131,13 @@ fn count<C: WorldRecord>(c: &mut C, world: usize) -> u32 {
 }
 
 /// `RTSWorld::RTSWorld` initializes an empty world with the default population limit.
-pub fn construct<C: WorldRecord>(c: &mut C, world: usize) {
+pub fn construct<C: WorldRoster>(c: &mut C, world: usize, sim_world: &mut ee_sim::World) {
+    c.edit_roster(|r| r.clear(), sim_world);
     c.edit_record(world, |r| {
-        r.mPlayers = [0; PLAYERS];
         r.mGameSpeed = 1.0;
         r.mCameraYaw = 0.0;
         r.mMap = 0;
         r.mCameraPitch = 0.0;
-        r.mNumPlayers = 0;
         r.mPopulationLimit = crate::app::game_options::DEFAULT_UNIT_LIMIT as i32;
     });
 }
@@ -172,7 +178,7 @@ fn update_population_limit(world: usize, recount: bool, sim_world: &mut ee_sim::
 }
 
 /// `RTSWorld::Clear`: every player deleted, then the map.
-pub fn clear<C: WorldCpp + WorldRecord + PlayerLifecycle>(c: &mut C, world: usize, sim_world: &mut ee_sim::World) {
+pub fn clear<C: WorldCpp + WorldRoster + PlayerLifecycle>(c: &mut C, world: usize, sim_world: &mut ee_sim::World) {
     for i in 0..PLAYERS {
         let p = player(c, world, i);
         if p != 0 {
@@ -244,7 +250,7 @@ pub(crate) fn unit(roster: &EeRtsWorldFields, id: u32, sim_world: &ee_sim::World
 }
 
 /// `RTSWorld::SetPlayer`: the old player deleted unless it is the same one.
-pub fn set_player<C: WorldRecord + PlayerLifecycle>(
+pub fn set_player<C: WorldRoster + PlayerLifecycle>(
     c: &mut C,
     world: usize,
     index: usize,
@@ -271,8 +277,8 @@ pub fn set_player<C: WorldRecord + PlayerLifecycle>(
 }
 
 /// `RTSWorld::SetNumPlayers`: the count, then the limit re-split with a recount (a virtual).
-pub fn set_num_players<C: WorldCpp + WorldRecord>(c: &mut C, world: usize, n: u32, sim_world: &mut ee_sim::World) {
-    c.edit_record(world, |r| r.mNumPlayers = n);
+pub fn set_num_players<C: WorldCpp + WorldRoster>(c: &mut C, world: usize, n: u32, sim_world: &mut ee_sim::World) {
+    c.edit_roster(|r| r.set_count(n), sim_world);
     c.update_population_limit(world, true, sim_world);
 }
 
@@ -292,12 +298,10 @@ pub fn g_world_unit(id: u32, sim_world: &ee_sim::World) -> usize {
 #[cfg(not(test))]
 pub(crate) mod ffi {
     use super::*;
-    use ee_base::seam::Live as Ffi;
-
     /// `RTSWorld::RTSWorld`.
-    pub fn construct_direct(world: usize, shared: &ee_sim::world::game_hooks::SharedWorld) {
+    pub fn construct_direct(owner: &crate::sim_world::WorldCell, world: usize, sim_world: &mut ee_sim::World) {
         crate::sim_world::mark_lock_ready(true);
-        construct(&mut SessionRecord(shared), world)
+        construct(&mut WorldHost(owner), world, sim_world)
     }
 
     struct WorldHost<'a>(&'a crate::sim_world::WorldCell);
@@ -315,7 +319,7 @@ pub(crate) mod ffi {
                 let arena = &mut *sim_world;
                 if let Some(slot) = change.slot {
                     let player = change.handle as usize;
-                    crate::gamecpp::records::with_world_rts_mut(&arena.shared, |r| r.mPlayers[slot.index()] = player);
+                    self.0.edit_roster(|r| r.set_player(slot.index(), player), arena);
                 }
                 change.install(arena)
             };
@@ -333,6 +337,12 @@ pub(crate) mod ffi {
     impl WorldRecord for WorldHost<'_> {
         fn edit_record<R>(&mut self, world: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R {
             SessionRecord(&self.0.shared()).edit_record(world, edit)
+        }
+    }
+
+    impl WorldRoster for WorldHost<'_> {
+        fn edit_roster<R>(&mut self, edit: impl FnOnce(&mut Roster<'_>) -> R, sim_world: &mut ee_sim::World) -> R {
+            self.0.edit_roster(edit, sim_world)
         }
     }
 
@@ -381,9 +391,13 @@ pub(crate) mod ffi {
     }
 
     /// `RTSWorld::SetNumPlayers`.
-    pub fn set_num_players_direct(world: usize, n: u32, sim_world: &mut ee_sim::World) {
-        SessionRecord(&sim_world.shared).edit_record(world, |r| r.mNumPlayers = n);
-        Ffi.update_population_limit(world, true, sim_world);
+    pub fn set_num_players_direct(
+        owner: &crate::sim_world::WorldCell,
+        world: usize,
+        n: u32,
+        sim_world: &mut ee_sim::World,
+    ) {
+        set_num_players(&mut WorldHost(owner), world, n, sim_world);
     }
 }
 
@@ -400,6 +414,7 @@ mod tests {
     struct Host {
         c: Fake,
         w: RefCell<Box<World>>,
+        present: crate::rts::roster::Present,
     }
 
     impl Host {
@@ -412,6 +427,12 @@ mod tests {
         fn edit_record<R>(&mut self, world: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R {
             assert_eq!(world, 1);
             edit(&mut self.w.borrow_mut())
+        }
+    }
+
+    impl WorldRoster for Host {
+        fn edit_roster<R>(&mut self, edit: impl FnOnce(&mut Roster<'_>) -> R, _: &mut ee_sim::World) -> R {
+            self.present.edit(&mut self.w.borrow_mut(), edit)
         }
     }
 
@@ -438,7 +459,7 @@ mod tests {
     }
 
     fn host(w: Box<World>) -> Host {
-        Host { c: Fake::default(), w: RefCell::new(w) }
+        Host { c: Fake::default(), w: RefCell::new(w), present: Default::default() }
     }
 
     fn world() -> Box<World> {
@@ -522,10 +543,82 @@ mod tests {
         assert!(c.c.calls().contains("map_delete(113)"));
     }
 
+    /// The roster of an installed World, changed as the game does: through its session.
+    struct Installed<'a>(&'a crate::sim_world::WorldCell);
+
+    impl WorldRecord for Installed<'_> {
+        fn edit_record<R>(&mut self, _: usize, edit: impl FnOnce(&mut EeRtsWorldFields) -> R) -> R {
+            crate::gamecpp::records::with_world_rts_mut(&self.0.shared(), edit)
+        }
+    }
+    impl WorldRoster for Installed<'_> {
+        fn edit_roster<R>(&mut self, edit: impl FnOnce(&mut Roster<'_>) -> R, sim_world: &mut ee_sim::World) -> R {
+            self.0.edit_roster(edit, sim_world)
+        }
+    }
+    impl PlayerLifecycle for Installed<'_> {
+        fn player_delete(&mut self, _: usize, _: &mut ee_sim::World) {}
+        fn player_clear(&mut self, _: usize, _: &mut ee_sim::World) {}
+    }
+    impl WorldCpp for Installed<'_> {
+        fn map_delete(&mut self, _: usize, _: &mut ee_sim::World) {}
+        fn update_population_limit(&mut self, _: usize, _: bool, _: &mut ee_sim::World) {}
+    }
+
+    /// The network's thread reads the mask while this one still has the World, so the reader cannot have waited for it.
+    #[test]
+    fn the_network_sees_each_roster_change_without_the_world() {
+        let cell = crate::sim_world::WorldCell::isolated();
+        let seen = || {
+            std::thread::scope(|threads| {
+                let reader = threads.spawn(|| (0..=u8::MAX).filter(|&i| cell.present.has(i)).collect::<Vec<_>>());
+                reader.join().unwrap()
+            })
+        };
+        let c = &mut Installed(&cell);
+        cell.update(std::panic::Location::caller(), |world| {
+            construct(c, 1, world);
+            assert!(seen().is_empty());
+            // a new game: a filled slot counts once the count reaches it
+            set_player(c, 1, 0, 10, TreeBinding::Keep, world);
+            set_player(c, 1, 1, 11, TreeBinding::Keep, world);
+            assert!(seen().is_empty());
+            set_num_players(c, 1, 2, world);
+            assert_eq!(seen(), [0, 1]);
+            // a player joins, and leaves
+            set_player(c, 1, 2, 12, TreeBinding::Keep, world);
+            set_num_players(c, 1, 3, world);
+            assert_eq!(seen(), [0, 1, 2]);
+            set_player(c, 1, 1, 0, TreeBinding::Keep, world);
+            assert_eq!(seen(), [0, 2]);
+            // a load clears the world, then installs the saved players with their holes
+            clear(c, 1, world);
+            assert!(seen().is_empty());
+            set_num_players(c, 1, 17, world);
+            for (slot, player) in [(0, 20), (3, 23), (16, 36)] {
+                set_player(c, 1, slot, player, TreeBinding::Keep, world);
+            }
+            assert_eq!(seen(), [0, 3, 16]);
+            // shutdown
+            clear(c, 1, world);
+            assert!(seen().is_empty());
+        });
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    fn a_record_edit_cannot_change_the_roster_behind_the_mask() {
+        let cell = crate::sim_world::WorldCell::isolated();
+        let edit = std::panic::AssertUnwindSafe(|| {
+            crate::gamecpp::records::with_world_rts_mut(&cell.shared(), |r| r.mNumPlayers = 3)
+        });
+        assert!(std::panic::catch_unwind(edit).is_err());
+    }
+
     #[test]
     fn construction_leaves_an_empty_world_with_the_default_limit() {
         let mut c = host(world());
-        construct(&mut c, 1);
+        construct(&mut c, 1, &mut ee_sim::World::new());
         let r = **c.w.borrow();
         assert_eq!((r.mGameSpeed, r.mNumPlayers, r.mPopulationLimit), (1.0, 0, 2000));
         assert!(r.mMap == 0 && r.mPlayers.iter().all(|p| *p == 0));

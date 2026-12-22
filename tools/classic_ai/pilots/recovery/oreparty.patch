@@ -1,0 +1,57 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -4110,4 +4110,42 @@
+ end
+
++-- Look for another work site without assuming that a busy rival
++-- is actually mining. Only the seen citizens, remembered buildings
++-- and known resources are available.
++local function raid_opening(view, a, player)
++    local spots = a.gspots and a.gspots[player]
++    if not spots then return end
++    local tx, ty = view.town_x, view.town_y
++    local best, score, why
++    for _, k in ipairs(ai.keys(spots)) do
++        local p = spots[k]
++        local age = view.time - p.t
++        if age <= 180000 and ai.reach(tx, ty, p.x, p.y) then
++            local ground = ai.area(p.x, p.y)
++            local good = ground and ground.category == 1
++            if good then
++                for _, b in ipairs(ai.memory{enemy = true, buildings = true, near = {p.x, p.y, G.TOWER_AVOID}}) do
++                    if (cls(b.type).attack or 0) > 0 then good = false break end
++                end
++            end
++            if good then
++                local value, kind = 180000 - age, "recent"
++                for _, resource in ipairs({"iron", "gold"}) do
++                    for _, id in ipairs(ai.resources{kind = resource, near = {p.x, p.y, 5}, limit = 2}) do
++                        local mine = ai.unit(id)
++                        if mine and (mine.amount or 0) > 0 then
++                            value, kind = value + 180000, resource
++                            break
++                        end
++                    end
++                    if kind ~= "recent" then break end
++                end
++                if not score or value > score then best, score, why = p, value, kind end
++            end
++        end
++    end
++    if best then return best.x, best.y, why end
++end
++
+ local function raid_step(view, memory)
+     local a = army(memory)
+@@ -4203,4 +4241,11 @@
+     end
+     g.route, g.route_avoid = true, RAID_ROUTE_AVOID   -- (lib.groups: the legs by ai.route round the known towers)
++    if view.era >= ERA.copper and not warning and U.hire_for_jobs(memory) then
++        local gx, gy, tag = raid_opening(view, a, e.player)
++        if gx then
++            g.x, g.y = gx, gy
++            print(string.format("classic_lua party.aim id=%d target=%d,%d reason=%s", g.id, gx, gy, tag))
++        end
++    end
+     g.raid_n, g.raid_sent = #ids, view.time
+     if view.era >= ERA.copper then

@@ -52,7 +52,7 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
     }
     fn camera(&self, world: &mut World, act: impl FnOnce(&mut crate::gamecpp::camera_io::CameraIoHost, &mut World)) {
         if let Some(owner) = self.rec.owner.filter(|_| self.has_session()) {
-            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world.shared.clone(), owner, &owner.camera);
+            let mut camera = crate::gamecpp::camera_io::CameraIoHost::new(world, owner, &owner.camera);
             act(&mut camera, world);
         }
     }
@@ -67,7 +67,7 @@ impl<'scope, C: Cpp> Host<'_, 'scope, C> {
 
 impl<C: Cpp> StatusHost for Host<'_, '_, C> {
     fn wonder_countdowns(&mut self, world: &mut World) -> Vec<(i64, u32)> {
-        self.rec.owner.map(|owner| crate::civilization::wonder_countdowns(owner, world)).unwrap_or_default()
+        self.rec.owner.map(|_| crate::civilization::wonder_countdowns(world)).unwrap_or_default()
     }
 }
 
@@ -87,7 +87,6 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_text_time(self.rec);
     }
     fn hold_wonder_countdown(&mut self, winner: i64, seconds: u32, world: &mut World) {
-        self.c.mf_wonder_format();
         self.c.mf_wonder_print(self.rec, winner, seconds.into(), world);
     }
     fn hold_epoch_title(&mut self, world: &mut World) {
@@ -327,11 +326,11 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         self.c.mf_set_gate_direction(self.rec, direction);
     }
     fn find_gate_wall(&mut self, tile: [i64; 2], direction: i64, world: &mut World) -> Option<i64> {
-        self.c.mf_tile_x(tile[0]);
-        self.c.mf_tile_y(tile[1]);
         let mut direction = direction as i32;
         let owner = self.rec.owner.expect("main form session");
-        self.c.mf_find_gate_wall(OutL::of(&mut direction), world, owner).then_some(direction.into())
+        self.c
+            .mf_find_gate_wall(tile.map(|t| t as i32), OutL::of(&mut direction), world, owner)
+            .then_some(direction.into())
     }
     fn preview_gate_at_mouse(&mut self, direction: i64, world: &mut World) -> i64 {
         if !self.has_session() {
@@ -364,16 +363,10 @@ impl<C: Cpp> FormHost for Host<'_, '_, C> {
         [self.c.mf_wall_start_x(self.rec), self.c.mf_wall_start_y(self.rec)]
     }
     fn preview_wall(&mut self, tiles: &[[i32; 2]], world: &mut World) {
-        self.c.mf_tiles_clear();
-        for &[x, y] in tiles {
-            self.c.mf_tile_x(x.into());
-            self.c.mf_tile_y(y.into());
-            self.c.mf_tiles_add();
-        }
         if self.c.mf_has_wall(self.rec) {
-            self.c.mf_preview_wall_call(self.rec, world);
+            self.c.mf_preview_wall_call(self.rec, tiles, world);
         } else {
-            self.c.mf_preview_wall_form(self.rec, world);
+            self.c.mf_preview_wall_form(self.rec, tiles, world);
         }
     }
     fn preview_placement(&mut self, world: &mut World) {

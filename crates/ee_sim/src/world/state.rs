@@ -140,7 +140,6 @@ pub struct World {
     /// Original map seed for opening AI scripts, independent of the running physics RNG.
     pub(crate) ai_game_seed: u32,
     pub(crate) ai_inbox: crate::ai::chat::Inbox,
-    pub(crate) reflexes: crate::ai::reflex_times::ReflexTimes,
     /// The AI database follows the world. Chat resets per game.
     pub(crate) ai_session: std::sync::Arc<crate::ai::Session>,
     pub(crate) ai_traces: crate::ai::trace_line::Traces,
@@ -352,7 +351,6 @@ impl World {
             llm: Default::default(),
             ai_inbox: Default::default(),
             ai_game_seed: 0,
-            reflexes: Default::default(),
             towns: TownTable::default(),
             area_ids: Default::default(),
             scenario: ScenarioStore::new(),

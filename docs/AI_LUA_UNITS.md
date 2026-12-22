@@ -911,6 +911,12 @@ took (`memory.hits`) for the raid answer.
 **The EENU save check (2026-11-09):** with `EE_AI_SAVE_CHECK=1` every save of the units block decodes into a fresh
 state and encodes it again; `next.savecheck units=same|DIFFERENT bytes= held= events= memory= trades=` in the trace.
 
+**What a script keeps outside `memory` (2026-12-22):** a loaded game has the memory and nothing else. With
+`EE_AI_RELOAD=1` every turn runs in a new script host restored from the memory, as after a load, so a script that
+decides on a module local plays another game. Play a seed with and without it (`tools/sim.py --checksum-trace FILE`):
+the first line that differs is the turn that read the local. `ai.class` answers with the player's improvements, so its
+records are no constants either: read them through `lib/classes.lua` when they are kept.
+
 **Foundations and fields (2026-11-09):** `ai.build`'s foundation lives in the player's pending list until a builder
 reaches it (not in the world's unit lookup): `ai.unit(id)` now finds it there (the record says `pending = true`,
 `built = false`), so a script can wait for its building instead of ordering it again (17 empty granary

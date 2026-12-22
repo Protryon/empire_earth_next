@@ -6,10 +6,12 @@
 
 use std::cell::Cell;
 use std::collections::{HashMap, VecDeque};
+use std::future::{poll_fn, Future};
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use ee_base::net_info;
@@ -17,7 +19,7 @@ use ee_net_tcp::host::{
     Adapter, Event, Host, Sock, SocketError, ANY, MAX_BACKLOG, SOCK_DGRAM, SOCK_INVALID, SOCK_STREAM,
 };
 use ee_net_tcp::plugin::{status_code, Connection, ProtocolError, Server, Tcp};
-use tokio::net::{TcpSocket, TcpStream, UdpSocket};
+use tokio::net::{TcpListener, TcpSocket, TcpStream, UdpSocket};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -81,6 +83,47 @@ fn signal_slot(slot: &EventSlot) {
 type AcceptedQueue = Arc<Mutex<VecDeque<(Arc<TcpStream>, SocketAddrV4)>>>;
 type BoundUdp = (Arc<UdpSocket>, bool, Option<Arc<Notify>>);
 
+/// A socket and the tokio task that waits on it. Dropping this drops the socket at once, on the caller's thread. An
+/// aborted task keeps what it owns until a worker gets to it, and the next session binds the same port before that.
+struct Watcher<T> {
+    socket: Arc<Mutex<Option<T>>>,
+    task: JoinHandle<()>,
+}
+
+impl<T: Send + 'static> Watcher<T> {
+    fn spawn<F: Future<Output = ()> + Send + 'static>(
+        handle: &NetHandle,
+        socket: T,
+        run: impl FnOnce(WatchedSocket<T>) -> F,
+    ) -> Self {
+        let socket = Arc::new(Mutex::new(Some(socket)));
+        let task = handle.spawn(run(WatchedSocket(Arc::clone(&socket))));
+        Self { socket, task }
+    }
+}
+
+impl<T> Drop for Watcher<T> {
+    fn drop(&mut self) {
+        let socket = self.socket.lock().unwrap_or_else(|e| e.into_inner()).take();
+        drop(socket);
+        self.task.abort();
+    }
+}
+
+/// The task's side of a [`Watcher`].
+struct WatchedSocket<T>(Arc<Mutex<Option<T>>>);
+
+impl<T> WatchedSocket<T> {
+    /// Waits for `poll` on the socket; `None` once the socket is closed.
+    async fn wait<R>(&self, mut poll: impl FnMut(&T, &mut Context<'_>) -> Poll<R>) -> Option<R> {
+        poll_fn(|cx| match self.0.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            Some(socket) => poll(socket, cx).map(Some),
+            None => Poll::Ready(None),
+        })
+        .await
+    }
+}
+
 struct ListenerEntry {
     local_addr: SocketAddrV4,
     non_blocking: bool,
@@ -88,20 +131,20 @@ struct ListenerEntry {
     incoming: AcceptedQueue,
     notify: Arc<Notify>,
     closed: Arc<AtomicBool>,
-    accept_task: JoinHandle<()>,
+    accept_task: Watcher<TcpListener>,
 }
 
 struct StreamEntry {
     stream: Arc<TcpStream>,
     non_blocking: bool,
-    watcher: Option<JoinHandle<()>>,
+    watcher: Option<Watcher<Arc<TcpStream>>>,
     rearm: Option<Arc<Notify>>,
 }
 
 struct UdpEntry {
     socket: Arc<UdpSocket>,
     non_blocking: bool,
-    watcher: Option<JoinHandle<()>>,
+    watcher: Option<Watcher<Arc<UdpSocket>>>,
     rearm: Option<Arc<Notify>>,
 }
 
@@ -114,26 +157,12 @@ enum SocketEntry {
 }
 
 impl SocketEntry {
-    fn shutdown_tasks(&mut self) {
-        match self {
-            SocketEntry::StreamListening(l) => {
-                l.closed.store(true, Ordering::SeqCst);
-                l.accept_task.abort();
-                l.notify.notify_waiters();
-            }
-            SocketEntry::StreamConnected(c) => {
-                if let Some(t) = c.watcher.take() {
-                    t.abort();
-                }
-                c.rearm = None;
-            }
-            SocketEntry::UdpBound(u) => {
-                if let Some(t) = u.watcher.take() {
-                    t.abort();
-                }
-                u.rearm = None;
-            }
-            SocketEntry::StreamUnbound { .. } | SocketEntry::UdpUnbound { .. } => {}
+    /// Closes the socket (its [`Watcher`]'s too) and wakes a caller blocked in `accept`.
+    fn close(self) {
+        if let SocketEntry::StreamListening(ListenerEntry { closed, notify, accept_task, .. }) = self {
+            closed.store(true, Ordering::SeqCst);
+            drop(accept_task);
+            notify.notify_waiters();
         }
     }
 }
@@ -220,10 +249,9 @@ impl TokioHost {
 impl Drop for TokioHost {
     fn drop(&mut self) {
         let mut table = self.sockets.lock().unwrap_or_else(|e| e.into_inner());
-        for entry in table.values_mut() {
-            entry.shutdown_tasks();
+        for (_, entry) in table.drain() {
+            entry.close();
         }
-        table.clear();
     }
 }
 
@@ -258,8 +286,8 @@ impl Host for TokioHost {
             table.remove(&socket)
         };
         match removed {
-            Some(mut entry) => {
-                entry.shutdown_tasks();
+            Some(entry) => {
+                entry.close();
                 true
             }
             None => {
@@ -393,11 +421,10 @@ impl Host for TokioHost {
         let ev_task = Arc::clone(&event);
         let inc_task = Arc::clone(&incoming);
         let not_task = Arc::clone(&notify);
-        let closed_task = Arc::clone(&closed);
 
-        let accept_task = self.handle.spawn(async move {
-            loop {
-                match listener.accept().await {
+        let accept_task = Watcher::spawn(&self.handle, listener, |listener| async move {
+            while let Some(accepted) = listener.wait(TcpListener::poll_accept).await {
+                match accepted {
                     Ok((stream, SocketAddr::V4(peer))) => {
                         {
                             let mut q = inc_task.lock().unwrap_or_else(|e| e.into_inner());
@@ -408,9 +435,6 @@ impl Host for TokioHost {
                     }
                     Ok(_) => continue,
                     Err(_) => {
-                        if closed_task.load(Ordering::SeqCst) {
-                            break;
-                        }
                         // Back off briefly on transient accept errors (e.g. EMFILE).
                         tokio::time::sleep(Duration::from_millis(5)).await;
                     }
@@ -434,7 +458,7 @@ impl Host for TokioHost {
             }
             _ => {
                 closed.store(true, Ordering::SeqCst);
-                accept_task.abort();
+                drop(accept_task);
                 set_last_error(SocketError::NotASocket);
                 false
             }
@@ -776,23 +800,17 @@ impl Host for TokioHost {
                 true
             }
             Some(SocketEntry::StreamConnected(c)) => {
-                if let Some(t) = c.watcher.take() {
-                    t.abort();
-                }
+                c.watcher = None;
                 c.rearm = None;
                 if mask == 0 {
                     return true;
                 }
                 let event = Arc::clone(event);
                 c.non_blocking = true;
-                let stream = Arc::clone(&c.stream);
                 let rearm = Arc::new(Notify::new());
                 let rearm_task = Arc::clone(&rearm);
-                let task = self.handle.spawn(async move {
-                    loop {
-                        if stream.readable().await.is_err() {
-                            break;
-                        }
+                let task = Watcher::spawn(&self.handle, Arc::clone(&c.stream), |stream| async move {
+                    while let Some(Ok(())) = stream.wait(|stream, cx| stream.poll_read_ready(cx)).await {
                         event.set();
                         rearm_task.notified().await;
                     }
@@ -802,23 +820,17 @@ impl Host for TokioHost {
                 true
             }
             Some(SocketEntry::UdpBound(u)) => {
-                if let Some(t) = u.watcher.take() {
-                    t.abort();
-                }
+                u.watcher = None;
                 u.rearm = None;
                 if mask == 0 {
                     return true;
                 }
                 let event = Arc::clone(event);
                 u.non_blocking = true;
-                let udp = Arc::clone(&u.socket);
                 let rearm = Arc::new(Notify::new());
                 let rearm_task = Arc::clone(&rearm);
-                let task = self.handle.spawn(async move {
-                    loop {
-                        if udp.readable().await.is_err() {
-                            break;
-                        }
+                let task = Watcher::spawn(&self.handle, Arc::clone(&u.socket), |udp| async move {
+                    while let Some(Ok(())) = udp.wait(|udp, cx| udp.poll_recv_ready(cx)).await {
                         event.set();
                         rearm_task.notified().await;
                     }

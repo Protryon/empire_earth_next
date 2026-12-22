@@ -9,12 +9,10 @@ use std::panic::Location;
 pub fn update<T>(session: &dyn GameWorld, edit: impl FnOnce(&mut World) -> T) -> T {
     let caller = Location::caller();
     match session.access(caller) {
-        Access::Connected { store, sink } => {
-            let (result, outputs) = store.commit_at(caller, edit);
-            if let Some(outputs) = outputs {
-                sink.deliver(outputs);
-            }
-            result
+        Access::Connected(host) => {
+            let (mut edit, mut result) = (Some(edit), None);
+            host.commit(caller, &mut |world| result = Some(edit.take().unwrap()(world)));
+            result.unwrap()
         }
         Access::Standalone(store) => store.update(edit),
         _ => panic!("expected a game session"),
@@ -24,7 +22,12 @@ pub fn update<T>(session: &dyn GameWorld, edit: impl FnOnce(&mut World) -> T) ->
 #[track_caller]
 pub fn inspect<T>(session: &dyn GameWorld, read: impl FnOnce(&World) -> T) -> T {
     match session.access(Location::caller()) {
-        Access::Standalone(store) | Access::Connected { store, .. } => store.inspect(read),
+        Access::Standalone(store) => store.inspect(read),
+        Access::Connected(host) => {
+            let (mut read, mut result) = (Some(read), None);
+            host.read(Location::caller(), &mut |world| result = Some(read.take().unwrap()(world)));
+            result.unwrap()
+        }
         _ => panic!("expected a game session"),
     }
 }

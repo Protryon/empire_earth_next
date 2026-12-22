@@ -7,11 +7,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
+use crate::gamecpp::database;
 use ee_audio::sound::conductorobj::{ConductorError, ConductorId};
 use ee_audio::sound::managerobj::{Node, SoundManagerId};
 use ee_base::fs::{FileHandle, FsFile};
 use ee_base::ustring::ByteText;
-use ee_data::db_tables::media;
 use ee_data::keys::KeyIssuer;
 use ee_data::media::MediaUse;
 use ee_sim::ids::SoundInstanceHandle;
@@ -221,7 +221,7 @@ fn replace_graphics(
         None => (0, Some(GraphicTable::default())),
     };
     let Some(table) = table else { return result };
-    let old = session.graphics.replace(table, |next| media().replace(next.keys()));
+    let old = session.graphics.replace(table, |next| database::edit(|data| data.media = next.keys()));
     session.graphics.retire(old);
     release_retired(&session.graphics);
     result
@@ -439,12 +439,12 @@ fn conductor() -> Option<ConductorId> {
 /// `EEMedia::GetCount()`: the media table's size (the area effects' capture).
 #[cfg(not(test))]
 pub(crate) fn media_count() -> u64 {
-    media().len() as u64
+    database::data().media.len() as u64
 }
 
 /// `EEMedia::Get(index)`: the media table's entry, NULL past its end.
 pub(crate) fn media_get(index: u64) -> P {
-    usize::try_from(index).map_or(0, |index| media().at(index))
+    usize::try_from(index).map_or(0, |index| database::data().media_handle(index))
 }
 
 /// `media->LoadMedia()` (`load`) or `UnloadMedia()`: the kind's body.
@@ -629,7 +629,7 @@ static MEDIA_LOCK: parking_lot::ReentrantMutex<()> = parking_lot::const_reentran
 /// `EEDumpGraphicObjectTable`: each graphic object still loaded, with its file name and use count.
 pub fn dump_graphic_objects(file: FileHandle) {
     print(file, b"\n\n**********Graphic Object Table*********\n\n");
-    for object in media().snapshot() {
+    for &object in &database::data().media {
         if let Some(row) = graphic_row(object) {
             let count = row.usage.count() as i32;
             if count > 0 {
@@ -1105,7 +1105,7 @@ pub fn load_music(file: FileHandle) -> i32 {
     let mut result = 0;
     if let Ok(record) = &override_song {
         let song = EeGameMusicObject::from_record(record, next.keys.issue());
-        for _ in &ee_data::ffi::game_rules().epochs {
+        for _ in &database::data().rules.epochs {
             next.add_epoch([Arc::clone(&song)]);
         }
     } else {
@@ -1119,10 +1119,10 @@ pub fn load_music(file: FileHandle) -> i32 {
                 let key = next.keys.issue();
                 songs.push(EeGameMusicObject::from_record(&ee_data::tables::DbMusic::from_bytes(row), key));
                 let flags = ee_data::tables::music_epochs(&ee_data::tables::DbMusic::from_bytes(row));
-                ee_data::ffi::game_rules_mut().set_music_from_flags(index as i32, &flags);
+                database::edit(|data| data.rules.set_music_from_flags(index as i32, &flags));
             },
         );
-        for epoch in &ee_data::ffi::game_rules().epochs {
+        for epoch in &database::data().rules.epochs {
             next.add_rows(&songs, &epoch.music);
         }
     }

@@ -32,15 +32,15 @@ fn regions(grid_ids: [u16; 4], recycled: bool) -> Vec<u8> {
 fn check_queries(world: &World, terrain: &EeAStarCmRecord) {
     let continent = terrain.continent_of_id(1);
     let sector = terrain.sector_at(0, 0);
-    assert_ne!(sector, 0);
-    assert_eq!(terrain.tables().area(1), continent);
+    assert!(sector.is_some());
+    assert_eq!(terrain.tables().area(1), continent.map(ee_sim::ids::AreaRef::Pathing));
     assert_eq!(cm_io::area_tile_count_in(world, continent), 4);
     for x in 0..2 {
         let id = x as usize + 1;
         let path = terrain.table_at(Table::PathAreas, id);
         let sub = terrain.table_at(Table::PathSubSectors, id);
-        assert_ne!(sub, 0);
-        assert_eq!(terrain.tables().area(id as u32 + 1), path);
+        assert!(sub.is_some());
+        assert_eq!(terrain.tables().area(id as u32 + 1), path.map(ee_sim::ids::AreaRef::Pathing));
         assert_eq!(cm_io::area_tile_points_in(world, path), column(x));
         for point in column(x) {
             assert_eq!(terrain.sector_at(point.x, point.y), sector);
@@ -123,11 +123,11 @@ fn recycled_ids_survive_restore_and_misfiled_tiles_reject_the_whole_installation
     assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
     let mut allocator = restored.as_ref().clone();
     assert_eq!(allocator.last_sub_sector_id, 3);
-    assert_eq!(allocator.table(Table::PathSubSectors)[3], 0);
+    assert_eq!(allocator.table(Table::PathSubSectors)[3], None);
     assert_eq!(allocator.new_sub_sector_id(), 3);
     assert_eq!(allocator.new_sub_sector_id(), 4);
     assert_eq!(allocator.next_path_area_id, 5);
-    assert_eq!(allocator.table(Table::PathAreas)[3..], [0, 0]);
+    assert_eq!(allocator.table(Table::PathAreas)[3..], [None, None]);
     assert_eq!(allocator.new_path_area_id(), 4);
     assert_eq!(allocator.new_path_area_id(), 3);
     assert_eq!(allocator.new_path_area_id(), 5);
@@ -252,8 +252,8 @@ fn released_lookup_grids_preserve_pending_path_hashes_and_sparse_queries() {
             let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut target).unwrap();
             assert_eq!(terrain.sub_sector_ids.is_some(), cached_subs);
             assert_eq!(terrain.continent_ids.is_some(), cached_continents);
-            assert_eq!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 0 }) == 0, diamond);
-            assert_ne!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 1 }), 0);
+            assert_eq!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 0 }).is_none(), diamond);
+            assert!(terrain.find_sub_sector_in(&target, TilePoint { x: 2, y: 1 }).is_some());
             assert_eq!(TerrainArchive::save(&target).unwrap(), bytes);
 
             target.set_standalone_rate(1, 1.);
@@ -483,7 +483,7 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     group.mTarget = NO_UNIT;
     group.mGrazeAreaID = 2;
     source.area_ids.herd = 8;
-    source.player_mut(gaia).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds].push(h);
+    source.player_mut(gaia).unwrap().lists.get_or_insert_with(Default::default)[PlayerList::Herds].push(h.raw_u64());
     grid.last_serial = 41;
     grid.tables_mut().add_area(41, h);
     pm::install_standalone(&mut source, grid);
@@ -498,11 +498,11 @@ fn herd_serial_rejoins_the_installed_terrain_even_before_the_first_birth() {
     setup(&mut destination);
     let terrain = TerrainArchive::decode(&bytes).unwrap().install(&mut destination).unwrap();
     assert_eq!(terrain.last_serial, 41);
-    assert_eq!(terrain.tables().area(41), 0);
+    assert_eq!(terrain.tables().area(41), None);
     check_queries(&destination, &terrain);
     UnitArchive::decode(&saved).unwrap().install(&mut destination).unwrap();
     let restored = destination.player(gaia).unwrap().lists.as_ref().unwrap()[PlayerList::Herds][0];
-    assert_ne!(restored, h);
+    assert_ne!(restored, h.raw_u64());
     assert_eq!(cm_io::area_bytes(&destination, restored), area);
     let recaptured = UnitArchive::capture(&destination).unwrap();
     assert_eq!(recaptured.encode().unwrap(), saved);

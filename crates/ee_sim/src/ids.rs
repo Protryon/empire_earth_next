@@ -443,10 +443,139 @@ impl PlayerKey for usize {
     }
 }
 
+/// What a unit lookup takes: a handle, a handle that may be missing, or the integer that code not yet converted
+/// passes on. The integer form goes with the last `unit: u64`. A handle outlives its unit and then finds nothing.
+pub trait UnitHandleKey: Copy {
+    fn key(self) -> Option<UnitHandle>;
+}
+
+impl UnitHandleKey for UnitHandle {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        Some(self)
+    }
+}
+
+impl UnitHandleKey for Option<UnitHandle> {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        self
+    }
+}
+
+impl UnitHandleKey for u64 {
+    #[inline]
+    fn key(self) -> Option<UnitHandle> {
+        UnitHandle::from_u64(self)
+    }
+}
+
+/// What a lookup of a herd, a town or a pathing area takes: the handle, a handle that may be missing, or the integer
+/// that code not yet converted passes on. The integer forms go with the last `u64` that names one of them.
+pub trait HandleKey<H>: Copy {
+    fn key(self) -> Option<H>;
+}
+
+macro_rules! handle_keys {
+    ($($name:ident)*) => {
+        $(
+            impl HandleKey<$name> for $name {
+                #[inline]
+                fn key(self) -> Option<$name> {
+                    Some(self)
+                }
+            }
+
+            impl HandleKey<$name> for Option<$name> {
+                #[inline]
+                fn key(self) -> Option<$name> {
+                    self
+                }
+            }
+
+            impl HandleKey<$name> for u64 {
+                #[inline]
+                fn key(self) -> Option<$name> {
+                    $name::from_u64(self)
+                }
+            }
+        )*
+    };
+}
+
+handle_keys! { AreaHandle HerdHandle TownHandle }
+
+/// An area of any owner: the three share their record (`EEAIArea`), and the map's serial table lists all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AreaRef {
+    Pathing(AreaHandle),
+    Herd(HerdHandle),
+    Town(TownHandle),
+}
+
+impl AreaRef {
+    pub fn pathing(self) -> Option<AreaHandle> {
+        match self {
+            Self::Pathing(area) => Some(area),
+            _ => None,
+        }
+    }
+
+    pub fn herd(self) -> Option<HerdHandle> {
+        match self {
+            Self::Herd(herd) => Some(herd),
+            _ => None,
+        }
+    }
+
+    /// The number of the handle, for interfaces that still take one.
+    pub const fn raw_u64(self) -> u64 {
+        match self {
+            Self::Pathing(area) => area.raw_u64(),
+            Self::Herd(herd) => herd.raw_u64(),
+            Self::Town(town) => town.raw_u64(),
+        }
+    }
+}
+
+impl From<AreaHandle> for AreaRef {
+    fn from(area: AreaHandle) -> Self {
+        Self::Pathing(area)
+    }
+}
+
+impl From<HerdHandle> for AreaRef {
+    fn from(herd: HerdHandle) -> Self {
+        Self::Herd(herd)
+    }
+}
+
+impl From<TownHandle> for AreaRef {
+    fn from(town: TownHandle) -> Self {
+        Self::Town(town)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    /// Lists sorted by a unit's handle keep the order they had as `u64`, where 0 was "no unit".
+    #[test]
+    fn unit_handles_sort_as_their_numbers() {
+        let raw = [0, 1, 2, 9, 10, 0x1000, u64::from(u32::MAX), u64::from(u32::MAX) + 1, 1 << 63, u64::MAX];
+        for a in raw {
+            for b in raw {
+                let [x, y] = [a, b].map(UnitHandle::from_u64);
+                assert_eq!(x.cmp(&y), a.cmp(&b), "{a} and {b}");
+                if let (Some(x), Some(y)) = (x, y) {
+                    assert_eq!(x.cmp(&y), a.cmp(&b), "{a} and {b}");
+                }
+                assert_eq!(UnitHandle::opt_u64(x), a);
+            }
+        }
+    }
 
     #[test]
     fn class_id_round_trips() {

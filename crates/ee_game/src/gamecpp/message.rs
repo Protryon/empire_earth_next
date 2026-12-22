@@ -220,8 +220,8 @@ pub(crate) fn civ_upgrades_requested(
 ) {
     use ee_sim::tech::civ_file::{RequestRules, UpgradeRequest};
     let index = get_byte(m, 1);
-    let requester = world_player(i64::from(index), sim_world) as u64;
-    let local = current(sim_world) as u64;
+    let requester = ee_sim::ids::PlayerHandle::from_raw(world_player(i64::from(index), sim_world));
+    let local = ee_sim::ids::PlayerHandle::from_raw(current(sim_world));
     let name = super::mrecord::string(m);
     let upgrades = civ_upgrades(m);
     let request = UpgradeRequest { name: &name, upgrades: &upgrades };
@@ -446,7 +446,7 @@ pub(super) fn apply_selection(
         if unit != 0 {
             if center_camera {
                 let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
-                let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
+                let mut camera = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
                 camera.set_changed();
                 camera.set_location(location, false, true, sim_world);
                 shared.camera.set_following(false);
@@ -533,7 +533,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         }
         let cp = ee_sim::ai::CpHandle::for_player(seat)?;
         let old = ee_sim::ai::next_game::engine_ai_of(seat);
-        ee_sim::cp::difficulty::set_in(world, cp.player_handle().raw_u64(), Some(difficulty));
+        ee_sim::cp::difficulty::set_in(world, cp.player_handle(), Some(difficulty));
         Some((cp, name_id, old))
     })(sim_world) else {
         return;
@@ -580,9 +580,8 @@ pub fn msg_start_loading(
     owner: &crate::sim_world::WorldCell,
     sim_world: &mut ee_sim::World,
 ) {
-    if ee_base::plat_core::sim::SIM_SEED_SET.get() != 0 {
+    if let Some(seed) = ee_base::plat_core::sim::sim_seed() {
         // TEST ONLY: the headless simulation's seed (platform/PlatSim.h; the harness's --seed pin)
-        let seed = ee_base::plat_core::sim::SIM_SEED.get() as i32;
         super::mrecord::set_field(m, 2, &seed.to_le_bytes());
     }
     md::lobby_read_lock(sim_world);
@@ -697,8 +696,7 @@ pub fn msg_world_act(
             md::ui_set_load_percent(player as i32, percent as u32);
         }
         WorldCommand::Zoom { zoom } => {
-            super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
-                .set_zoom(zoom, sim_world);
+            super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera).set_zoom(zoom, sim_world);
         }
         WorldCommand::RecordFrames { slow } => {
             // slow or normal playback
@@ -791,7 +789,7 @@ pub fn msg_world_act(
         WorldCommand::ChatLog { sender } => {
             let text = super::mrecord::string(m);
             crate::game_log::ee_game_log_chat(
-                shared,
+                sim_world,
                 super::records::player_rts(sender, sim_world).mPlayerID as u32,
                 &text,
             );

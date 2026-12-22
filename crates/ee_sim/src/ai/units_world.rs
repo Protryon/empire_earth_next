@@ -51,7 +51,7 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
     let scope = crate::cp::place_capture::placement_in(
         world,
         &g.me.view(world).expect("registered player").player().ai_session().recording,
-        g.me_handle.0.raw_u64(),
+        g.me_handle.0,
         kind as u32,
     );
     let epoch = g
@@ -75,8 +75,8 @@ pub(super) fn epoch_class(world: &crate::World, g: &CommandSeat<'_>, kind: Forti
 /// another player is in the regions around the tile (one tile on small island and planet maps), idle searchers aside.
 /// Without enemy influence there is none to look for.
 pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_>, x: i32, y: i32) -> bool {
-    let published = g.t.view();
-    let (map, table, size) = if let Some(view) = published {
+    let (map, table, size) = if let Some(header) = g.t.header() {
+        let view = header.of(world);
         let Some((map, table)) = view.in_arena(world).map().zip(world.live_influence.as_ref()) else { return false };
         (map, table, table.region_size())
     } else {
@@ -99,7 +99,7 @@ pub(in crate::ai) fn enemy_near_all(world: &mut crate::World, g: &CommandSeat<'_
         bottom: bottom / size,
     };
     let pid = g.me.id();
-    let count = match published {
+    let count = match g.t.view_in(world) {
         Some(view) => crate::cp::ffi::influence_enemies(table, &view.in_arena(world), pid, regions, true, true),
         None => table.installed_enemy_sum(world, pid, regions),
     };

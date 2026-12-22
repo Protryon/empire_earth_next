@@ -1,5 +1,8 @@
 //! Game starts and the UI loop run against the original queue owner.
 
+use crate::iced_ui::civ_builder::FORM_CIV_BUILDER;
+use crate::ui_host::game_cpp::{EeScreensShimOut, EeScreensShimText};
+use crate::ui_host::scr_direct;
 use crate::ui_runtime::ui_game;
 use crate::ui_runtime::ui_thread::UiHost;
 
@@ -33,6 +36,14 @@ impl ui_game::CivilizationBuilder for GameHost<'_> {
             reload,
             sim_world,
         );
+    }
+    fn builder_music(&mut self) -> Vec<u8> {
+        let mut music = Vec::new();
+        scr_direct::form_music(FORM_CIV_BUILDER, EeScreensShimOut::of(&mut music));
+        music
+    }
+    fn set_builder_music(&mut self, music: &[u8]) {
+        scr_direct::form_set_music(FORM_CIV_BUILDER, EeScreensShimText::of(music));
     }
 }
 
@@ -88,6 +99,10 @@ impl ui_game::UiQueue for GameHost<'_> {
         self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
     }
 
+    fn take_capture(&mut self, capture: usize, plain: bool, _: &mut crate::sim_world::ReleasedWorld<'_>) {
+        crate::ui_runtime::ui_message_calls::take_capture(&mut crate::ui_host::game_cpp::Ffi, capture, plain);
+    }
+
     fn dispatch(&mut self, message: ee_base::ts::Posted, sim_world: &mut ee_sim::World) {
         crate::ui_runtime::ui_thread_ffi::ee_screens_ui_message(self.0, message, sim_world);
     }
@@ -110,7 +125,9 @@ impl UiHost for GameHost<'_> {
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_PLAYER && b == ui_game::EE_SCREENS_UG_PLAYER_CENTRES {
-            if let Some(cp) = crate::hud::hud_views::computer_player(a as u32, sim_world) {
+            if let Some(cp) = crate::hud::hud_views::computer_player(a as u32, sim_world)
+                .and_then(ee_sim::ids::PlayerHandle::from_u64)
+            {
                 ee_sim::cp::player_game::refresh_resource_centers_in(self.0.owner, cp, sim_world);
             }
             return 0;

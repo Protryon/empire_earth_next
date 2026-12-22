@@ -753,9 +753,7 @@ impl GoalOrder {
     fn dispatch(self, action: GoalAction) -> Dispatch {
         use crate::units::rust_goal::BodySnapshot;
         let Some(record) = self.base else { return Dispatch::Kind(0) };
-        if matches!(action, GoalAction::Save | GoalAction::Load)
-            && record.kind != crate::units::rust_goal::GOAL_HEAL_UNIT
-        {
+        if matches!(action, GoalAction::Save | GoalAction::Load) {
             return Dispatch::Archive(record.kind, record.into());
         }
         match (record.kind, self.body) {
@@ -1909,7 +1907,7 @@ mod tests {
             assert!(base.b1c);
             assert!(matches!(
                 resolve_dispatch(goals.get(heal), action),
-                Dispatch::Kind(crate::units::rust_goal::GOAL_HEAL_UNIT)
+                Dispatch::Archive(crate::units::rust_goal::GOAL_HEAL_UNIT, _)
             ));
         }
     }
@@ -2109,7 +2107,7 @@ mod tests {
                 f(&mut self.0.try_lock().expect("no outstanding goal world borrow"));
             }
         }
-        const CONTINENT: u64 = 0xc201;
+        const CONTINENT: crate::ids::AreaHandle = crate::ids::AreaHandle::fixture(0xc201);
         let make_world = |target: TilePoint| {
             let cell = Owner(std::sync::Mutex::new(World::new()));
             let owner: &dyn crate::world::game_hooks::GameWorld = &cell;
@@ -2126,7 +2124,7 @@ mod tests {
                     rec.width = 8;
                     rec.height = 8;
                     rec.continent_ids = Some(vec![1u16; 64].into_boxed_slice());
-                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, CONTINENT];
+                    rec.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(CONTINENT)];
                 }
                 let pid = crate::ids::PlayerId::new(1).unwrap();
                 let mut player = Box::new(crate::world::Player::new());

@@ -12,6 +12,7 @@ use ee_sim::{
     world::{game_hooks::WorldStore, Unit, UnitClass},
     World,
 };
+use std::rc::Rc;
 
 fn definitions(roster: &Roster) -> (World, [TechNodeId; 3]) {
     let mut world = World::new();
@@ -167,7 +168,7 @@ fn training_ground(world: &mut World) {
     grid.height = 16;
     grid.continent_ids = Some(vec![1; 256].into());
     let continent = world.areas_mut().alloc(EeAStarCmTable::Continents).1;
-    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![0, continent];
+    grid.tables_mut().tables[EeAStarCmTable::Continents as usize] = vec![None, Some(continent)];
     pm::install_standalone(world, grid);
     world.population_rules =
         Some(PopulationRules { player_limit: 30, deathmatch: false, lobby_difficulty: 0, wonders_to_win: 1 });
@@ -228,12 +229,11 @@ fn trained_unit_placement_requires_the_installed_continent_and_usable_terrain() 
     assert!(!store.inspect(|sim_world| find_placement_of_in(&store, &request, &mut matrix, sim_world)));
 }
 
-fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
+fn training_session() -> (std::rc::Rc<WorldStore>, u64) {
     use ee_sim::{
         ids::StatsHandle,
         units::player::{refs_of, with_ref},
     };
-    use std::sync::Arc;
     let slot = PlayerId::new(1).unwrap();
     let id = SavedUnitId::from_parts(slot, 7);
     let (mut source, _) = definitions(&Roster { seats: vec![Seat::human(slot)], teams: vec![] });
@@ -258,7 +258,7 @@ fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
     let (key, handle) = source.units_mut().insert(unit, false);
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     source.set_standalone_rate(10, 1.);
-    let store = Arc::new(WorldStore::new(source));
+    let store = Rc::new(WorldStore::new(source));
     with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
@@ -266,7 +266,7 @@ fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
     (store, handle)
 }
 
-fn production_step(session: &std::sync::Arc<WorldStore>) {
+fn production_step(session: &std::rc::Rc<WorldStore>) {
     use ee_sim::units::tick_driver::offline::{advance, Inputs};
     session.update(|world| {
         world.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
@@ -301,7 +301,6 @@ fn research_completion_starts_the_following_paid_order_on_the_same_tick() {
 
 #[test]
 fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
-    use std::sync::Arc;
     let slot = PlayerId::new(1).unwrap();
     let id = SavedUnitId::from_parts(slot, 7);
     let configure = |world: &mut World| {
@@ -348,7 +347,7 @@ fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
     dest.tech_mut().tree_fields_mut(tree).mPlayerIndex = 1;
     archive.install(&mut dest).unwrap();
     dest.restore_clock(&clock).unwrap();
-    let restored = Arc::new(WorldStore::new(dest));
+    let restored = Rc::new(WorldStore::new(dest));
 
     // The tick finishing the first technology starts the next one, but
     // cannot spend that tick's time a second time on the new order.
@@ -379,7 +378,6 @@ fn paid_research_ticks_across_restore_and_unlocks_the_next_epoch_once() {
 
 #[test]
 fn an_installed_training_order_spawns_after_restore_without_another_charge() {
-    use std::sync::Arc;
     let slot = PlayerId::new(1).unwrap();
     let id = SavedUnitId::from_parts(slot, 7);
     let trained = SavedUnitId::from_parts(slot, 8);
@@ -398,7 +396,7 @@ fn an_installed_training_order_spawns_after_restore_without_another_charge() {
     training_ground(&mut dest);
     UnitArchive::decode(&bytes).unwrap().install(&mut dest).unwrap();
     dest.set_standalone_rate(10, 1.);
-    let restored = Arc::new(WorldStore::new(dest));
+    let restored = Rc::new(WorldStore::new(dest));
     let points = [store, restored].map(|session| {
         production_step(&session);
         session.inspect(|world| {
@@ -481,7 +479,7 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
     UnitArchive::decode(&units).unwrap().install(&mut world).unwrap();
     world.restore_clock(&clock).unwrap();
     waiting(&world, 3000);
-    let restored = std::sync::Arc::new(WorldStore::new(world));
+    let restored = std::rc::Rc::new(WorldStore::new(world));
     let results = [store, restored].map(|session| {
         for remaining in [2000, 1000] {
             production_step(&session);
@@ -502,7 +500,6 @@ fn no_legal_spawn_tile_preserves_the_paid_order_until_its_retry() {
 
 #[test]
 fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
-    use std::sync::Arc;
     let slot = PlayerId::new(1).unwrap();
     let producer = SavedUnitId::from_parts(slot, 7);
     let configure = |world: &mut World| {
@@ -553,7 +550,7 @@ fn trained_unit_and_following_paid_order_survive_a_fresh_restart() {
     UnitArchive::decode(&units).unwrap().install(&mut world).unwrap();
     world.restore_clock(&clock).unwrap();
     assert_eq!(snapshot(&world), (roster, units, clock));
-    let restored = Arc::new(WorldStore::new(world));
+    let restored = Rc::new(WorldStore::new(world));
     for (remaining, next) in [(100, 9), (0, 10), (0, 10)] {
         for session in [&live, &restored] {
             production_step(session);

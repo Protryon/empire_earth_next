@@ -12,7 +12,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 296);
+pub const CURRENT: (u32, u32) = (0, 299);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -228,6 +228,30 @@ pub fn EESaveHasReplacedUnits(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 296
 }
 
+/// A priest's or hospital's heal goal has its base record (its order flag, path attempts, inactive mark) and the point
+/// it goes to. Through 0.296 a loaded one was a fresh order to (0, 0).
+pub fn EESaveHasHealGoals(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 297
+}
+
+/// The roll a hit gave a spaceship, and whether a unit is packed or was given a build with Shift (its order then ends
+/// without the search for more work).
+pub fn EESaveHasUnitRoll(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 297
+}
+
+/// Each player's population bonus and gatherer limit, which scenario triggers set, its instant building cheat, and
+/// which technologies and epochs it is allowed and has available. A load before gave each player the values of its
+/// civilization and no cheat, unlocked an epoch under research, and gave out the next epoch's technologies early.
+pub fn EESaveHasPlayerRules(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 298
+}
+
+/// The formations that several groups of a player hold together. A load before gave each group its own.
+pub fn EESaveHasSharedFormations(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 299
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -276,6 +300,12 @@ mod tests {
         assert!(!EESaveHasDangerLayers(0, 291) && EESaveHasDangerLayers(0, 292) && EESaveHasDangerLayers(1, 0));
         assert!(!EESaveHasInactiveGoals(0, 294) && EESaveHasInactiveGoals(0, 295) && EESaveHasInactiveGoals(1, 0));
         assert!(!EESaveHasReplacedUnits(0, 295) && EESaveHasReplacedUnits(0, 296) && EESaveHasReplacedUnits(1, 0));
+        assert!(!EESaveHasUnitRoll(0, 296) && EESaveHasUnitRoll(0, 297) && EESaveHasUnitRoll(1, 0));
+        assert!(!EESaveHasPlayerRules(0, 297) && EESaveHasPlayerRules(0, 298) && EESaveHasPlayerRules(1, 0));
+        assert!(
+            !EESaveHasSharedFormations(0, 298) && EESaveHasSharedFormations(0, 299) && EESaveHasSharedFormations(1, 0)
+        );
+        assert!(!EESaveHasHealGoals(0, 296) && EESaveHasHealGoals(0, 297) && EESaveHasHealGoals(1, 0));
         assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));
         assert!(!EESaveHasFarmHeights(0, 292) && EESaveHasFarmHeights(0, 293) && EESaveHasFarmHeights(1, 0));
         assert!(!EESaveHasBlockingUnit(0, 290) && EESaveHasBlockingUnit(0, 291) && EESaveHasBlockingUnit(1, 0));

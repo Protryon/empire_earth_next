@@ -1,8 +1,6 @@
 //! Rust panics abort the process (`panic = "abort"`), and a GUI exe has no stderr: the hook hands the message to the
 //! game's log first (PORT_LEARNINGS "wgpu errors are Rust panics").
 
-#![deny(unsafe_op_in_unsafe_fn)]
-
 use std::panic::{self, Location};
 
 /// The log line for a panic. Interior NULs are dropped.

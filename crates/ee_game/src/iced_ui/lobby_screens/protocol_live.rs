@@ -5,6 +5,9 @@
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
+use ee_lobby_api::GameMode;
+
+use crate::lobby::game_files::{self, FileSeats};
 use crate::lobby::strings;
 
 use super::backend::{LobbyBackend, NoService};
@@ -47,7 +50,8 @@ pub(in super::super) fn active() -> bool {
     crate::lobby::shell::on_internet_page()
 }
 
-/// Runs `f` on the session (made on first use, with no service when none was installed).
+/// Runs `f` on the session (made on first use, with no service when none was installed). `f` reads no file and takes
+/// no other lock: the fixture's thread waits here with the World held.
 pub(in super::super) fn with<T>(f: impl FnOnce(&mut Session) -> T) -> T {
     let mut guard = session();
     let lobby = guard.get_or_insert_with(|| {
@@ -109,36 +113,67 @@ fn in_game(presence: ee_lobby_api::Presence) -> bool {
     matches!(presence, ee_lobby_api::Presence::InStaging | ee_lobby_api::Presence::InGame)
 }
 
-/// A staging room command the live host carries out (the Internet's and the LAN page's): the host's file picker
-/// lists the game type's files.
-pub(super) fn carry_out_staging<B: LobbyBackend>(lobby: &mut ProtocolLobby<B>, command: StagingCommand) {
-    if let StagingCommand::ListFiles(mode) = command {
-        lobby.show_game_files(mode, crate::lobby::game_files::list(mode));
+/// A command's file work done (the Internet's and the LAN page's), for the lobby to show or share: the files are
+/// read before the lobby is taken again.
+pub(super) enum FileWork {
+    /// The host's file picker lists the game type's files.
+    Picker { mode: GameMode, files: Vec<String> },
+    /// The chosen file, a saved game's seats from its header.
+    Share { mode: GameMode, name: String, bytes: Vec<u8>, seats: FileSeats },
+    /// The chosen file cannot be read (said on stderr).
+    Unreadable,
+}
+
+impl FileWork {
+    /// The work a staging room command asks for.
+    pub(super) fn of_staging(command: StagingCommand) -> Option<Self> {
+        match command {
+            StagingCommand::None => None,
+            StagingCommand::ListFiles(mode) => Some(Self::Picker { mode, files: game_files::list(mode) }),
+        }
+    }
+
+    /// The work a dialog command asks for.
+    pub(super) fn of_dialog(command: DialogCommand, sim_world: &ee_sim::World) -> Option<Self> {
+        let DialogCommand::ShareFile { mode, name } = command else { return None };
+        let bytes = match game_files::read(mode, &name) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                eprintln!("lobby: the file {name}: {error}");
+                return Some(Self::Unreadable);
+            }
+        };
+        let Some(seats) = game_files::file_seats(mode, &name, sim_world) else {
+            eprintln!("lobby: the {mode:?} {name}: its header cannot be read");
+            return Some(Self::Unreadable);
+        };
+        eprintln!("lobby: sharing the {mode:?} {name} ({} bytes, {seats:?})", bytes.len());
+        Some(Self::Share { mode, name, bytes, seats })
+    }
+
+    pub(super) fn hand_to<B: LobbyBackend>(self, lobby: &mut ProtocolLobby<B>) {
+        match self {
+            Self::Picker { mode, files } => lobby.show_game_files(mode, files),
+            Self::Share { mode, name, bytes, seats } => lobby.share_file(mode, &name, bytes, Some(&seats)),
+            Self::Unreadable => lobby.show_file_error(),
+        }
     }
 }
 
-/// A dialog command the live host carries out: the chosen file read (a saved game's seats from its header) and
-/// shared with the game's players.
-pub(super) fn carry_out_dialog<B: LobbyBackend>(
-    lobby: &mut ProtocolLobby<B>,
-    command: DialogCommand,
-    sim_world: &ee_sim::World,
-) {
-    use crate::lobby::game_files;
-    let DialogCommand::ShareFile { mode, name } = command else { return };
-    let bytes = match game_files::read(mode, &name) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            eprintln!("lobby: the file {name}: {error}");
-            return lobby.show_file_error();
-        }
-    };
-    let Some(seats) = game_files::file_seats(mode, &name, sim_world) else {
-        eprintln!("lobby: the {mode:?} {name}: its header cannot be read");
-        return lobby.show_file_error();
-    };
-    eprintln!("lobby: sharing the {mode:?} {name} ({} bytes, {seats:?})", bytes.len());
-    lobby.share_file(mode, &name, bytes, Some(&seats));
+/// An action on the Internet game's staging room.
+pub(in super::super) fn staging_action(action: super::super::lobby_staging::Action) {
+    let command = with(|l| l.staging_action(action));
+    if let Some(work) = FileWork::of_staging(command) {
+        with(|l| work.hand_to(l));
+    }
+}
+
+/// An action on the Internet page's dialog.
+pub(in super::super) fn dialogs_action(action: super::super::lobby_dialogs::Action, sim_world: &ee_sim::World) {
+    let command = with(|l| l.dialogs_action(action));
+    if let Some(work) = FileWork::of_dialog(command, sim_world) {
+        with(|l| work.hand_to(l));
+    }
 }
 
 /// The lobby's texts for the Internet screen.
