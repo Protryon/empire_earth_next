@@ -1111,7 +1111,6 @@ shims! {
     fn sbt_text_string(rec: &mut FormCallHead, id: i64) = ui14a_direct::sbt_text_string;
     @sim_world: &ee_sim::World; fn sbt_node_hot_key(node: usize) -> usize = uit_globals::sbt_node_hot_key;
     @sim_world: &ee_sim::World; fn sbt_text_upgrade_name(rec: &mut FormCallHead, class: i64) = ui15a_direct::sbt_text_upgrade_name;
-    fn sbt_text_length(rec: &FormCallHead) -> i64 = tk_direct::sbt_text_length;
     @sim_world: &ee_sim::World; fn sbt_trade_price(resource: i64, buy: bool) -> i64 = ui14a_direct::sbt_trade_price;
     fn sbt_main_group_l1c(value: i64) = ui14a_direct::sbt_main_group_l1c;
     fn sbt_main_group_reset() = ui14a_direct::sbt_main_group_reset;

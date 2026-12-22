@@ -1,194 +1,200 @@
-//! The main game form's command buttons' presses (`EEUIFMGStatusButton::ButtonUp`, `Command` and `MouseRButtonUp`;
-//! `User Interface Thread/EEUIFMGStatusButton.cpp`).
+//! The main game form's command buttons: their presses, their faces and their help.
 //!
 //! A button is either a command (an `EEButtonObject` index) or a tech tree node (a unit to build or train, a
-//! technology to research, a calamity). The decisions are here; every read of the world and every call is one host
-//! op ([`ButtonHost`], `EE_SCREENS_SB_OP_*`) on the button, asked where and as often as the original asked it. The
-//! messages the presses send are one op with their kind (`EE_SCREENS_SB_SEND_*`) and arguments.
+//! technology to research, a calamity). The decisions are here; [`ButtonHost`] reads the world and acts.
+
+use ee_sim::World;
 
 use crate::hud::command_panel::{
     self, command_mode, EeScreensButtonFacts, EeScreensButtonUnit, EE_SCREENS_BUTTON_FANATIC, EE_SCREENS_BUTTON_JIT,
     EE_SCREENS_BUTTON_POWER, EE_SCREENS_BUTTON_PRODUCE, EE_SCREENS_BUTTON_TRADE, EE_SCREENS_BUTTON_UNLOAD,
 };
-use crate::hud::main_form::{
-    EeScreensMainFormIo, EE_SCREENS_MF_FIELD_CURSOR_LOCKED, EE_SCREENS_MF_OP_CHAT_LOG_ERROR,
-    EE_SCREENS_MF_OP_MAIN_BACKGROUND, EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, EE_SCREENS_MF_OP_PLAY_SOUND,
-    EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, EE_SCREENS_MF_OP_RESOURCE, EE_SCREENS_MF_OP_SET_FIELD,
-    EE_SCREENS_MF_OP_TEXT_STRING,
-};
-use crate::input::mouse_modes::{EE_SCREENS_MF_OP_MD_FIRST, EE_SCREENS_MF_OP_MD_POINTER, EE_SCREENS_MF_OP_MD_UI_STATE};
 
-/// The host: one op on the button with up to three arguments and its answer.
-pub trait ButtonHost {
-    fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64;
+/// A market trade: 100 of a resource (`mResourceCaps`' index) bought or sold for gold.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Trade {
+    pub resource: i64,
+    pub sell: bool,
 }
 
-/// The button's `mIsCommand`.
-pub const EE_SCREENS_SB_OP_IS_COMMAND: u32 = 1;
-/// The button's `mButton` (its `EEButtonObject` index).
-pub const EE_SCREENS_SB_OP_BUTTON: u32 = 2;
-/// The main game form's entity group a enabled (c != 0) or disabled, then its background b made visible or hidden.
-pub const EE_SCREENS_SB_OP_PANEL: u32 = 3;
-/// `gUIManager->Fn26FA6A()` (a = 0) or `Fn26FA55()` (a = 1).
-pub const EE_SCREENS_SB_OP_MAIN_GROUP: u32 = 4;
-/// The local player's selected group's unit count; -1 without a group.
-pub const EE_SCREENS_SB_OP_GROUP_COUNT: u32 = 5;
-/// Whether the selected group's unit a is set.
-pub const EE_SCREENS_SB_OP_UNIT: u32 = 6;
-/// The selected unit a's class's `mUnitType`.
-pub const EE_SCREENS_SB_OP_UNIT_TYPE: u32 = 7;
-/// The selected unit a's `mPower` (b = 0) or `GetPower()` (b = 1).
-pub const EE_SCREENS_SB_OP_UNIT_POWER: u32 = 8;
-/// `gFortressUnloadCost`.
-pub const EE_SCREENS_SB_OP_UNLOAD_COST: u32 = 9;
-/// `EEGetFirstSelectedUnit`: 1 when it found one (the host keeps it as the transport).
-pub const EE_SCREENS_SB_OP_FIRST_SELECTED: u32 = 10;
-/// The transport's class's `mCategory`.
-pub const EE_SCREENS_SB_OP_FIRST_CATEGORY: u32 = 11;
-/// The transport's class's `mUnitType`.
-pub const EE_SCREENS_SB_OP_FIRST_TYPE: u32 = 12;
-/// A message sent (`gCommunications->ProcessLocalUserInput`): a = `EE_SCREENS_SB_SEND_*`, b and c its arguments.
-pub const EE_SCREENS_SB_OP_SEND: u32 = 13;
-/// The form's `mIsCursorLocked = true`.
-pub const EE_SCREENS_SB_OP_LOCK_CURSOR: u32 = 14;
-/// `gMouse->mPointer = a`.
-pub const EE_SCREENS_SB_OP_POINTER: u32 = 15;
-/// The form's `SetUIState(a)`.
-pub const EE_SCREENS_SB_OP_UI_STATE: u32 = 16;
-/// The form's cancel button shown (`kMainGameCancelUIMode`).
-pub const EE_SCREENS_SB_OP_SHOW_CANCEL: u32 = 17;
-/// The main game form's `mRefreshGroup = true` when there is one.
-pub const EE_SCREENS_SB_OP_REFRESH_GROUP: u32 = 18;
-/// The form's `StartPatrol()`.
-pub const EE_SCREENS_SB_OP_START_PATROL: u32 = 19;
-/// The form's `StartFlare()`.
-pub const EE_SCREENS_SB_OP_START_FLARE: u32 = 20;
-/// `gGameResources`.
-pub const EE_SCREENS_SB_OP_GAME_RESOURCES: u32 = 21;
-/// `gPhysics->GetGameClock()` (f32 bits).
-pub const EE_SCREENS_SB_OP_GAME_CLOCK: u32 = 22;
-/// A world table long value (a: the key).
-pub const EE_SCREENS_SB_OP_WORLD_LONG: u32 = 23;
-/// The string a into the chat log (`gResource->GetString`, `gUserInterface->AddChatLogEntry(..., 0)`).
-pub const EE_SCREENS_SB_OP_CHAT_STRING: u32 = 24;
-/// Whether the current player can make the market trade of the button a (the original's `EECanAffordTrade`: the
-/// adapter's, [`form_op`]).
-pub const EE_SCREENS_SB_OP_CAN_AFFORD_TRADE: u32 = 25;
-/// The market button a decoded ([`decode_trade`], the original's `EEDecodeTradeButton`): -1 when it is none (b 0),
-/// else (or b 1) the resource * 2 + the sell flag.
-pub const EE_SCREENS_SB_OP_DECODE_TRADE: u32 = 26;
-/// `UIControl::ShiftKeyPressed()`.
-pub const EE_SCREENS_SB_OP_SHIFT: u32 = 27;
-/// `EESoundObject::Get(a)`'s sample played (`gSoundManager->Play`).
-pub const EE_SCREENS_SB_OP_SOUND: u32 = 28;
-/// The button's technology's node's data `mKind`.
-pub const EE_SCREENS_SB_OP_NODE_KIND: u32 = 29;
-/// The node's data `mUnitClass`.
-pub const EE_SCREENS_SB_OP_NODE_CLASS: u32 = 30;
-/// Whether `gUnitClassTable[a]` is set.
-pub const EE_SCREENS_SB_OP_CLASS_PRESENT: u32 = 31;
-/// The class a is a land building (`IsLandBuilding()` and not a naval building).
-pub const EE_SCREENS_SB_OP_CLASS_LAND_BUILDING: u32 = 32;
-/// The class a's `mCategory` is the gate's.
-pub const EE_SCREENS_SB_OP_CLASS_GATE: u32 = 33;
-/// The node's data `mMakesUnit`.
-pub const EE_SCREENS_SB_OP_NODE_MAKES_UNIT: u32 = 34;
-/// The form's `BuildUnit(mUnitID, mTechnology)`.
-pub const EE_SCREENS_SB_OP_BUILD_UNIT: u32 = 35;
-/// The form's `StartWall(mTechnology)`.
-pub const EE_SCREENS_SB_OP_START_WALL: u32 = 36;
-/// The form's `StartGate(mTechnology)`.
-pub const EE_SCREENS_SB_OP_START_GATE: u32 = 37;
-/// The current player's `CanProduce(mTechnology, mUnitType, a, true, 3, &reason)` (the host keeps the reason).
-pub const EE_SCREENS_SB_OP_CAN_PRODUCE: u32 = 38;
-/// `TMGetTime()`.
-pub const EE_SCREENS_SB_OP_TIME: u32 = 39;
-/// The button's `mLastErrorTime`.
-pub const EE_SCREENS_SB_OP_LAST_ERROR: u32 = 40;
-/// The button's `mLastErrorTime = a`.
-pub const EE_SCREENS_SB_OP_SET_LAST_ERROR: u32 = 41;
-/// The kept reason into the chat log (`gUserInterface->AddChatLogEntry(reason, 0)`).
-pub const EE_SCREENS_SB_OP_CHAT_REASON: u32 = 42;
-/// The string a as the kept reason (`gResource->GetString`).
-pub const EE_SCREENS_SB_OP_REASON_STRING: u32 = 43;
-/// The node's calamity's class's `GetCost()`.
-pub const EE_SCREENS_SB_OP_CALAMITY_COST: u32 = 44;
-/// The node's `Contains(a)` (a unit type).
-pub const EE_SCREENS_SB_OP_NODE_CONTAINS: u32 = 45;
-/// The form's `StartCalamity(mTechnology)`.
-pub const EE_SCREENS_SB_OP_START_CALAMITY: u32 = 46;
-/// `UIButton::ButtonUp()`.
-pub const EE_SCREENS_SB_OP_BASE_BUTTON_UP: u32 = 47;
-/// `ReleaseCapturedMouse()`.
-pub const EE_SCREENS_SB_OP_RELEASE_MOUSE: u32 = 48;
-/// The button's (virtual) `ButtonUp()`.
-pub const EE_SCREENS_SB_OP_BUTTON_UP: u32 = 49;
-/// The mouse is in the button's rectangle.
-pub const EE_SCREENS_SB_OP_MOUSE_INSIDE: u32 = 50;
+impl Trade {
+    /// The resource and the amount it takes: 100 of the resource to sell, or a purchase's price in gold.
+    fn needs(self, price: i64) -> (i64, i64) {
+        if self.sell {
+            (self.resource, 100)
+        } else {
+            (RESOURCE_GOLD, price)
+        }
+    }
+}
 
-/// The button's `mShowCount = a != 0`.
-pub const EE_SCREENS_SB_OP_SET_SHOW_COUNT: u32 = 51;
-/// The button's `mCount`.
-pub const EE_SCREENS_SB_OP_COUNT: u32 = 52;
-/// The queue count a as the build queue's text ("%ld").
-#[cfg(test)]
-pub const EE_SCREENS_SB_OP_COUNT_TEXT: u32 = 53;
-/// The node's data `GetCalamity()`.
-pub const EE_SCREENS_SB_OP_NODE_CALAMITY: u32 = 54;
-/// The calamity manager's class a's `GetCost()` (unchecked, as `CopyData`).
-pub const EE_SCREENS_SB_OP_CALAMITY_CLASS_COST: u32 = 55;
-/// `gUnitSetManager.GetSet(0x2f)->Contains(a)` (the fanatics' set).
-pub const EE_SCREENS_SB_OP_IN_FANATIC_SET: u32 = 56;
-/// The selected unit a's `IsCloaked()`.
-pub const EE_SCREENS_SB_OP_UNIT_CLOAKED: u32 = 57;
-/// The button's `mAvailable = a != 0`.
-pub const EE_SCREENS_SB_OP_SET_AVAILABLE: u32 = 58;
-/// Whether the button has its `mButtonObject`.
-pub const EE_SCREENS_SB_OP_HAS_OBJECT: u32 = 59;
-/// The button's `GetState()`.
-pub const EE_SCREENS_SB_OP_STATE: u32 = 60;
-/// The button's bitmaps: 1 normal is pressed, 2 focused is pressed, 4 no pressed bitmap.
-pub const EE_SCREENS_SB_OP_BITMAPS: u32 = 61;
-/// The icon drawn (a = `EE_SCREENS_BUTTON_ICON_*`): none (`mDrawIcon = false`), or the button object's pressed or
-/// face bitmap set to the icon over the button's rectangle and `mDrawIcon = true`.
-pub const EE_SCREENS_SB_OP_ICON: u32 = 62;
-/// `UIButton::CopyData()`'s result.
-pub const EE_SCREENS_SB_OP_BASE_COPY_DATA: u32 = 63;
-/// The current player's `CanProduce(mTechnology, mUnitType, 1, true, 3, NULL)` (`CopyData`'s, no reason).
-pub const EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET: u32 = 64;
+/// A message a press sends to the simulation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ButtonMessage {
+    /// The first selected unit unloads where it stands.
+    Unload,
+    Stop,
+    Disband,
+    SelfDestruct,
+    Patrol,
+    ReplantFarms,
+    ClearAirport,
+    Explore,
+    Lock(bool),
+    Pack(bool),
+    GoFanatic,
+    JustInTime,
+    Exchange {
+        trade: Trade,
+        shift: bool,
+    },
+    /// The button's technology, or five of its units.
+    Research {
+        five: bool,
+    },
+    CancelResearch {
+        five: bool,
+    },
+}
 
-/// `EEMUnloadTransport(the transport's id, tile x, tile y)`.
-pub const EE_SCREENS_SB_SEND_UNLOAD: i64 = 1;
-/// `EEMStopActiveGroup`.
-pub const EE_SCREENS_SB_SEND_STOP: i64 = 2;
-/// `EEMDisband`.
-pub const EE_SCREENS_SB_SEND_DISBAND: i64 = 3;
-/// `EEMSelfDestruct`.
-pub const EE_SCREENS_SB_SEND_SELF_DESTRUCT: i64 = 4;
-/// `EEMPatrol(-1)`.
-pub const EE_SCREENS_SB_SEND_PATROL: i64 = 5;
-/// `EEMReplantFarms(-1)`.
-pub const EE_SCREENS_SB_SEND_REPLANT: i64 = 6;
-/// `EEMClearAirportCommands`.
-pub const EE_SCREENS_SB_SEND_CLEAR_AIRPORT: i64 = 7;
-/// `EEMExplore`.
-pub const EE_SCREENS_SB_SEND_EXPLORE: i64 = 8;
-/// `EEMLockUnlock(b != 0)`.
-pub const EE_SCREENS_SB_SEND_LOCK: i64 = 9;
-/// `EEMPackUnpack(b != 0)`.
-pub const EE_SCREENS_SB_SEND_PACK: i64 = 10;
-/// `EEMGoFanatic`.
-pub const EE_SCREENS_SB_SEND_FANATIC: i64 = 11;
-/// `EEMJITManufacturing`.
-pub const EE_SCREENS_SB_SEND_JIT: i64 = 12;
-/// `EEMExchangeResources(sell, resource, shift)`: b = resource * 2 + sell, c = shift.
-pub const EE_SCREENS_SB_SEND_EXCHANGE: i64 = 13;
-/// `EEMResearchTechnology(mUnitID, mTechnology, b != 0)`.
-pub const EE_SCREENS_SB_SEND_RESEARCH: i64 = 14;
-/// `EEMRemoveTechnology(mUnitID, mTechnology, false, b != 0)`.
-pub const EE_SCREENS_SB_SEND_REMOVE: i64 = 15;
+/// A text of the help.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpText {
+    /// The language's string.
+    String(i64),
+    /// The hot key of the command's button (none without one).
+    ObjectHotKey,
+    /// The hot key of the node (none without one).
+    NodeHotKey,
+    /// The current player's upgrade name of the class at the table index.
+    UpgradeName(i64),
+    /// The node's cost for the shown unit.
+    Cost,
+}
 
-// the original's constants (the C++ host asserts them against its names)
+/// How the toolkit's button looked; the HUD draws its own hover and press.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ButtonLook {
+    pub state: u32,
+    pub normal_is_pressed: bool,
+    pub focused_is_pressed: bool,
+    pub no_pressed: bool,
+}
+
+/// The button, its technology's node, the selection and the calls a press makes.
+pub trait ButtonHost {
+    fn is_command(&mut self) -> bool;
+    /// Its `EEButtonObject` index.
+    fn button(&mut self) -> u32;
+
+    // the node
+    fn node_present(&mut self, world: &World) -> bool;
+    fn node_kind(&mut self, world: &World) -> i32;
+    /// The table index of the class the node makes.
+    fn node_class(&mut self, world: &World) -> i64;
+    fn node_makes_unit(&mut self, world: &World) -> bool;
+    fn node_contains(&mut self, unit_type: i64, world: &World) -> bool;
+    fn node_name_id(&mut self, world: &World) -> i32;
+    fn node_calamity(&mut self, world: &World) -> u32;
+    /// The power the node's calamity costs.
+    fn node_calamity_cost(&mut self, world: &World) -> i64;
+    fn calamity_cost(&mut self, calamity: u32) -> i32;
+
+    // the class at a table index
+    fn class_present(&mut self, class: i64, world: &World) -> bool;
+    fn class_is_land_building(&mut self, class: i64, world: &World) -> bool;
+    fn class_is_gate(&mut self, class: i64, world: &World) -> bool;
+    /// Whether the current player's upgrade of the class has a name.
+    fn class_upgrade_named(&mut self, class: i64, world: &World) -> bool;
+    fn class_population(&mut self, class: i64, world: &World) -> i32;
+    fn class_name_id(&mut self, class: i64, world: &World) -> i64;
+
+    // the selected group
+    /// `None` without a group.
+    fn group_count(&mut self, world: &World) -> Option<u32>;
+    fn has_unit(&mut self, index: u32, world: &World) -> bool;
+    fn unit_type(&mut self, index: u32, world: &World) -> i64;
+    /// The power the unit holds, as the unload counts it.
+    fn held_power(&mut self, index: u32, world: &World) -> i64;
+    fn power(&mut self, index: u32, world: &World) -> i64;
+    fn is_cloaked(&mut self, index: u32, world: &World) -> bool;
+    fn is_priest(&mut self, index: u32, world: &World) -> bool;
+    fn conversion_cost(&mut self, index: u32, world: &World) -> i32;
+    fn in_fanatic_set(&mut self, unit_type: i64, world: &World) -> bool;
+    /// Take the first selected unit as the transport; whether there is one.
+    fn find_transport(&mut self, world: &mut World) -> bool;
+    fn transport_category(&mut self, world: &World) -> i64;
+    fn transport_type(&mut self, world: &World) -> i64;
+
+    // the game
+    fn unload_cost(&mut self) -> i64;
+    fn game_resources(&mut self, world: &World) -> i32;
+    fn game_clock(&mut self, world: &World) -> f32;
+    /// A number of the world table.
+    fn world_long(&mut self, index: i64) -> i64;
+    /// Whether the current player can produce `count` of the button's technology; a refusal's reason is kept.
+    fn can_produce(&mut self, count: i64, world: &mut World) -> bool;
+    /// The same for one, without the reason.
+    fn can_produce_quietly(&mut self, world: &mut World) -> bool;
+    fn resource(&mut self, resource: i64, world: &mut World) -> i64;
+    fn trade_price(&mut self, trade: Trade, world: &World) -> i64;
+    fn trade(&mut self, button: u32) -> Option<Trade> {
+        decode_trade(button)
+    }
+    /// Whether the current player has 100 of the resource to sell, or the gold the purchase costs.
+    fn can_afford_trade(&mut self, button: u32, world: &mut World) -> bool {
+        let Some(trade) = decode_trade(button) else { return false };
+        let price = if trade.sell { 0 } else { self.trade_price(trade, world) };
+        let (resource, amount) = trade.needs(price);
+        self.resource(resource, world) >= amount
+    }
+    fn shift_held(&mut self) -> bool;
+    fn time(&mut self) -> u32;
+    /// When the button last put a refusal in the chat.
+    fn last_refusal(&mut self) -> u32;
+    fn set_last_refusal(&mut self, time: u32);
+    fn help_text(&mut self, text: HelpText, world: &World) -> Option<Vec<u8>>;
+
+    // what a press does
+    fn send(&mut self, message: ButtonMessage, world: &mut World);
+    fn play_sound(&mut self, sound: i64, world: &mut World);
+    /// A panel of the command group and its background.
+    fn show_panel(&mut self, group: i64, background: i64, shown: bool, world: &mut World);
+    /// Refill the main panel's unit, its flag set or cleared.
+    fn refill_main_group(&mut self, flag: bool);
+    /// Rebuild the command panel at the next refresh.
+    fn refresh_group(&mut self, world: &mut World);
+    fn lock_cursor(&mut self, world: &mut World);
+    fn set_pointer(&mut self, pointer: i64, world: &mut World);
+    fn set_ui_state(&mut self, state: i64, world: &mut World);
+    fn show_cancel(&mut self);
+    fn start_patrol(&mut self, world: &mut World);
+    fn start_flare(&mut self, world: &mut World);
+    fn start_wall(&mut self, world: &mut World);
+    fn start_gate(&mut self, world: &mut World);
+    fn start_calamity(&mut self, world: &mut World);
+    fn build_unit(&mut self, world: &mut World);
+    /// The language's string into the chat log.
+    fn chat_string(&mut self, string: i64);
+    /// The language's string as the kept reason.
+    fn set_reason(&mut self, string: i64, world: &mut World);
+    /// The kept reason into the chat log.
+    fn chat_reason(&mut self, world: &mut World);
+
+    // the button's face
+    fn queued_count(&mut self) -> i64;
+    fn show_queued_count(&mut self, _shown: bool) {}
+    fn set_available(&mut self, available: bool);
+    /// Whether the button has an icon.
+    fn has_object(&mut self) -> bool;
+    fn look(&mut self) -> ButtonLook {
+        ButtonLook::default()
+    }
+    /// The face to draw (`EE_SCREENS_BUTTON_ICON_*`).
+    fn set_icon(&mut self, icon: u32);
+}
+
+// the original's constants
 /// `kUnitTypeTeleporter`.
 pub const EE_SCREENS_SB_TYPE_TELEPORTER: i64 = 0x313;
 /// `kUnitCategoryFortress`.
@@ -202,146 +208,90 @@ pub const EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL: i64 = 75;
 /// `IDS_JUST_IN_TIME_MANUFACTURING_IS_NOT`, `IDS_INSUFFICIENT_POWER`.
 pub const EE_SCREENS_SB_IDS_JIT_NOT_YET: i64 = 31892;
 pub const EE_SCREENS_SB_IDS_INSUFFICIENT_POWER: i64 = 10062;
+/// `kResourceGold` (`mResourceCaps`' index).
+const RESOURCE_GOLD: i64 = 5;
 
-struct Ops<'a, H: ButtonHost>(&'a mut H);
+/// A market button (0x5dc..=0x5e3: buy food, wood, stone, gold, then sell them) as its trade.
+pub fn decode_trade(button: u32) -> Option<Trade> {
+    if !(0x5dc..=0x5e3).contains(&button) {
+        return None;
+    }
+    let k = button - 0x5dc;
+    Some(Trade { resource: [2, 3, 4, 6][(k & 3) as usize], sell: k > 3 })
+}
 
-impl<H: ButtonHost> Ops<'_, H> {
-    fn o(&mut self, op: u32, sim_world: &mut ee_sim::World) -> i64 {
-        self.0.op(op, 0, 0, 0, sim_world)
-    }
-    fn a(&mut self, op: u32, a: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.0.op(op, a, 0, 0, sim_world)
-    }
-    fn send(&mut self, kind: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) {
-        self.0.op(EE_SCREENS_SB_OP_SEND, kind, b, c, sim_world);
-    }
-    fn sound(&mut self, sound: i64, sim_world: &mut ee_sim::World) {
-        self.a(EE_SCREENS_SB_OP_SOUND, sound, sim_world);
-    }
-    /// The targeting mode's tail: the UI state, the cancel button, the group panel refreshed.
-    fn mode(&mut self, ui_state: i64, sim_world: &mut ee_sim::World) {
-        self.a(EE_SCREENS_SB_OP_UI_STATE, ui_state, sim_world);
-        self.o(EE_SCREENS_SB_OP_SHOW_CANCEL, sim_world);
-        self.o(EE_SCREENS_SB_OP_REFRESH_GROUP, sim_world);
-    }
-    /// A refusal: the second sound, and the reason in the chat once per refusal interval.
-    fn refuse(&mut self, sim_world: &mut ee_sim::World) {
-        self.sound(EE_SCREENS_SB_SOUND_BUTTON2, sim_world);
-        let delay = self.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL, sim_world) as u32;
-        let now = self.o(EE_SCREENS_SB_OP_TIME, sim_world) as u32;
-        let last = self.o(EE_SCREENS_SB_OP_LAST_ERROR, sim_world) as u32;
-        if now.wrapping_sub(last) > delay {
-            self.o(EE_SCREENS_SB_OP_CHAT_REASON, sim_world);
-            let now = self.o(EE_SCREENS_SB_OP_TIME, sim_world);
-            self.a(EE_SCREENS_SB_OP_SET_LAST_ERROR, now, sim_world);
-        }
+/// The targeting mode's tail: the UI state, the cancel button, the group panel refreshed.
+fn enter_mode<H: ButtonHost + ?Sized>(h: &mut H, ui_state: i64, world: &mut World) {
+    h.set_ui_state(ui_state, world);
+    h.show_cancel();
+    h.refresh_group(world);
+}
+
+/// A refusal: the second sound, and the reason in the chat once per refusal interval.
+fn refuse<H: ButtonHost + ?Sized>(h: &mut H, world: &mut World) {
+    h.play_sound(EE_SCREENS_SB_SOUND_BUTTON2, world);
+    let delay = h.world_long(EE_SCREENS_SB_WORLD_REFUSAL_INTERVAL) as u32;
+    let now = h.time();
+    if now.wrapping_sub(h.last_refusal()) > delay {
+        h.chat_reason(world);
+        let now = h.time();
+        h.set_last_refusal(now);
     }
 }
 
 /// Explicit click modifier overrides passed by callers that captured modifier state at click time
-/// (for example the iced HUD), falling back to polling `EE_SCREENS_SB_OP_SHIFT` when `None`.
+/// (for example the iced HUD), falling back to the host's Shift when `None`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ClickModifiers {
     pub shift: Option<bool>,
 }
 
-/// `EEUIFMGStatusButton::Command`: a command button pressed.
-pub fn command(host: &mut impl ButtonHost, sim_world: &mut ee_sim::World) {
-    command_with_modifiers(host, ClickModifiers::default(), sim_world);
+fn shift_pressed<H: ButtonHost + ?Sized>(h: &mut H, modifiers: ClickModifiers) -> bool {
+    modifiers.shift.unwrap_or_else(|| h.shift_held())
 }
 
-/// `EEUIFMGStatusButton::Command` with explicit [`ClickModifiers`].
-pub fn command_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) {
-    let mut h = Ops(host);
-    let button = h.o(EE_SCREENS_SB_OP_BUTTON, sim_world) as u32;
+/// A command button pressed.
+pub fn command_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
+    let button = h.button();
     match button {
-        0 => {
-            h.a(EE_SCREENS_SB_OP_MAIN_GROUP, 0, sim_world);
-        }
-        1 => {
-            h.a(EE_SCREENS_SB_OP_MAIN_GROUP, 1, sim_world);
-        }
-        // unload: a selected unit that can (a teleporter needs the unload cost in power)
-        2 => 'unload: {
-            let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT, sim_world);
-            if count < 0 {
-                break 'unload;
-            }
-            let mut found = false;
-            let mut i = 0;
-            while i < count as u32 as i64 && !found {
-                found = h.a(EE_SCREENS_SB_OP_UNIT, i, sim_world) != 0
-                    && !(h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i, sim_world) == EE_SCREENS_SB_TYPE_TELEPORTER
-                        && h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 0, 0, sim_world)
-                            < h.o(EE_SCREENS_SB_OP_UNLOAD_COST, sim_world));
-                i += 1;
-            }
-            if !found {
-                break 'unload;
-            }
-            if h.o(EE_SCREENS_SB_OP_FIRST_SELECTED, sim_world) != 0
-                && h.o(EE_SCREENS_SB_OP_FIRST_CATEGORY, sim_world) == EE_SCREENS_SB_CATEGORY_FORTRESS
-                && h.o(EE_SCREENS_SB_OP_FIRST_TYPE, sim_world) != EE_SCREENS_SB_TYPE_TELEPORTER
-            {
-                h.send(EE_SCREENS_SB_SEND_UNLOAD, 0, 0, sim_world);
-                break 'unload;
-            }
-            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR, sim_world);
-            h.a(EE_SCREENS_SB_OP_POINTER, 0xc, sim_world);
-            h.mode(3, sim_world);
-        }
+        0 => h.refill_main_group(true),
+        1 => h.refill_main_group(false),
+        2 => unload(h, world),
         3 | 0x1f | 0x1c => {
-            let kind = match button {
-                3 => EE_SCREENS_SB_SEND_STOP,
-                0x1f => EE_SCREENS_SB_SEND_DISBAND,
-                _ => EE_SCREENS_SB_SEND_SELF_DESTRUCT,
+            let message = match button {
+                3 => ButtonMessage::Stop,
+                0x1f => ButtonMessage::Disband,
+                _ => ButtonMessage::SelfDestruct,
             };
-            h.send(kind, 0, 0, sim_world);
-            h.a(EE_SCREENS_SB_OP_UI_STATE, 0, sim_world);
+            h.send(message, world);
+            h.set_ui_state(0, world);
         }
         0x1b | 0x22 => {
-            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR, sim_world);
-            h.o(EE_SCREENS_SB_OP_START_PATROL, sim_world);
+            h.lock_cursor(world);
+            h.start_patrol(world);
         }
         0x14 | 0x23 => {
-            h.o(EE_SCREENS_SB_OP_LOCK_CURSOR, sim_world);
-            h.o(EE_SCREENS_SB_OP_START_FLARE, sim_world);
+            h.lock_cursor(world);
+            h.start_flare(world);
         }
-        0x12 => h.send(EE_SCREENS_SB_SEND_PATROL, 0, 0, sim_world),
-        0x13 => h.send(EE_SCREENS_SB_SEND_REPLANT, 0, 0, sim_world),
-        0x16 => h.send(EE_SCREENS_SB_SEND_CLEAR_AIRPORT, 0, 0, sim_world),
-        0x17 => h.send(EE_SCREENS_SB_SEND_EXPLORE, 0, 0, sim_world),
-        0x19 => h.send(EE_SCREENS_SB_SEND_LOCK, 1, 0, sim_world),
-        0x1a => h.send(EE_SCREENS_SB_SEND_LOCK, 0, 0, sim_world),
-        0x1d => {
-            h.0.op(EE_SCREENS_SB_OP_PANEL, 9, 0x97, 1, sim_world);
-        }
-        0x1e => {
-            h.0.op(EE_SCREENS_SB_OP_PANEL, 8, 0x98, 1, sim_world);
-        }
-        0x24 => h.send(EE_SCREENS_SB_SEND_PACK, 1, 0, sim_world),
-        0x25 => h.send(EE_SCREENS_SB_SEND_PACK, 0, 0, sim_world),
-        0x28 => h.send(EE_SCREENS_SB_SEND_FANATIC, 0, 0, sim_world),
-        // just-in-time manufacturing: refused early in a deathmatch
-        0x29 | 0x2a => 'jit: {
-            if h.o(EE_SCREENS_SB_OP_GAME_RESOURCES, sim_world) == 4 {
-                let clock = f32::from_bits(h.o(EE_SCREENS_SB_OP_GAME_CLOCK, sim_world) as u32);
-                let delay = h.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_JIT_DELAY, sim_world) as i32;
-                if clock < delay.wrapping_mul(1000) as f32 {
-                    h.a(EE_SCREENS_SB_OP_CHAT_STRING, EE_SCREENS_SB_IDS_JIT_NOT_YET, sim_world);
-                    break 'jit;
-                }
-            }
-            h.send(EE_SCREENS_SB_SEND_JIT, 0, 0, sim_world);
-            h.o(EE_SCREENS_SB_OP_REFRESH_GROUP, sim_world);
-        }
+        0x12 => h.send(ButtonMessage::Patrol, world),
+        0x13 => h.send(ButtonMessage::ReplantFarms, world),
+        0x16 => h.send(ButtonMessage::ClearAirport, world),
+        0x17 => h.send(ButtonMessage::Explore, world),
+        0x19 => h.send(ButtonMessage::Lock(true), world),
+        0x1a => h.send(ButtonMessage::Lock(false), world),
+        0x1d => h.show_panel(9, 0x97, true, world),
+        0x1e => h.show_panel(8, 0x98, true, world),
+        0x24 => h.send(ButtonMessage::Pack(true), world),
+        0x25 => h.send(ButtonMessage::Pack(false), world),
+        0x28 => h.send(ButtonMessage::GoFanatic, world),
+        0x29 | 0x2a => just_in_time(h, world),
         // the market's trades
         0x5dc..=0x5e3 => {
-            if h.a(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, button as i64, sim_world) != 0 {
-                let decoded = h.a(EE_SCREENS_SB_OP_DECODE_TRADE, button as i64, sim_world);
-                if decoded >= 0 {
-                    let shift = shift_pressed(&mut h, modifiers, sim_world) as i64;
-                    h.send(EE_SCREENS_SB_SEND_EXCHANGE, decoded, shift, sim_world);
+            if h.can_afford_trade(button, world) {
+                if let Some(trade) = h.trade(button) {
+                    let shift = shift_pressed(h, modifiers);
+                    h.send(ButtonMessage::Exchange { trade, shift }, world);
                 }
             }
         }
@@ -349,229 +299,211 @@ pub fn command_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifi
         _ => {
             if let Some(mode) = command_mode(button as _) {
                 if mode.lock_cursor {
-                    h.o(EE_SCREENS_SB_OP_LOCK_CURSOR, sim_world);
-                    h.a(EE_SCREENS_SB_OP_POINTER, mode.pointer as i64, sim_world);
+                    h.lock_cursor(world);
+                    h.set_pointer(mode.pointer as i64, world);
                 }
-                h.mode(mode.ui_state as i64, sim_world);
+                enter_mode(h, mode.ui_state as i64, world);
             }
         }
     }
-    h.sound(EE_SCREENS_SB_SOUND_BUTTON1, sim_world);
+    h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
 }
 
-/// `EEUIFMGStatusButton::CopyData`: the queue count, whether the button is available under its test
-/// ([`command_panel`]'s), and its icon; then `UIButton::CopyData`.
-pub fn copy_data(host: &mut impl ButtonHost, sim_world: &mut ee_sim::World) -> i64 {
-    let mut h = Ops(host);
+/// Unload: a selected unit that can (a teleporter needs the unload cost in power).
+fn unload(h: &mut impl ButtonHost, world: &mut World) {
+    let Some(count) = h.group_count(world) else { return };
+    let mut units = 0..count;
+    if !units.any(|i| {
+        h.has_unit(i, world)
+            && !(h.unit_type(i, world) == EE_SCREENS_SB_TYPE_TELEPORTER && h.held_power(i, world) < h.unload_cost())
+    }) {
+        return;
+    }
+    if h.find_transport(world)
+        && h.transport_category(world) == EE_SCREENS_SB_CATEGORY_FORTRESS
+        && h.transport_type(world) != EE_SCREENS_SB_TYPE_TELEPORTER
+    {
+        h.send(ButtonMessage::Unload, world);
+        return;
+    }
+    h.lock_cursor(world);
+    h.set_pointer(0xc, world);
+    enter_mode(h, 3, world);
+}
+
+/// Just-in-time manufacturing: refused early in a deathmatch.
+fn just_in_time(h: &mut impl ButtonHost, world: &mut World) {
+    if h.game_resources(world) == 4 {
+        let clock = h.game_clock(world);
+        let delay = h.world_long(EE_SCREENS_SB_WORLD_JIT_DELAY) as i32;
+        if clock < delay.wrapping_mul(1000) as f32 {
+            h.chat_string(EE_SCREENS_SB_IDS_JIT_NOT_YET);
+            return;
+        }
+    }
+    h.send(ButtonMessage::JustInTime, world);
+    h.refresh_group(world);
+}
+
+/// The queue count, whether the button is available under its test ([`command_panel`]'s), and its icon.
+pub fn copy_data(h: &mut impl ButtonHost, world: &mut World) {
     let mut facts = EeScreensButtonFacts::default();
     let mut units = Vec::new();
-    h.a(EE_SCREENS_SB_OP_SET_SHOW_COUNT, 0, sim_world);
-    let test = if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) != 0 {
-        command_panel::command_test(h.o(EE_SCREENS_SB_OP_BUTTON, sim_world) as u32)
+    h.show_queued_count(false);
+    let test = if h.is_command() {
+        command_panel::command_test(h.button())
     } else {
-        let count = h.o(EE_SCREENS_SB_OP_COUNT, sim_world);
-        if count != 0 {
-            // Iced reads mCount directly. Keep the old text callback only for captured traces.
-            #[cfg(test)]
-            h.a(EE_SCREENS_SB_OP_COUNT_TEXT, count, sim_world);
-            h.a(EE_SCREENS_SB_OP_SET_SHOW_COUNT, 1, sim_world);
+        if h.queued_count() != 0 {
+            h.show_queued_count(true);
         }
-        let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND, sim_world) as i32;
-        let calamity = h.o(EE_SCREENS_SB_OP_NODE_CALAMITY, sim_world) as u32;
+        let kind = h.node_kind(world);
+        let calamity = h.node_calamity(world);
         let is_calamity = command_panel::tech_is_calamity(kind, calamity);
         if is_calamity {
-            facts.calamity_cost = h.a(EE_SCREENS_SB_OP_CALAMITY_CLASS_COST, calamity as i64, sim_world) as i32;
+            facts.calamity_cost = h.calamity_cost(calamity);
         }
         command_panel::tech_test(is_calamity, facts.calamity_cost)
     };
     match test {
         EE_SCREENS_BUTTON_FANATIC | EE_SCREENS_BUTTON_UNLOAD | EE_SCREENS_BUTTON_POWER => {
-            let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT, sim_world);
-            facts.has_group = count >= 0;
-            facts.unload_cost = h.o(EE_SCREENS_SB_OP_UNLOAD_COST, sim_world) as i32;
-            for i in 0..count.max(0) as u32 as i64 {
-                let mut unit = EeScreensButtonUnit {
-                    present: h.a(EE_SCREENS_SB_OP_UNIT, i, sim_world) != 0,
-                    ..Default::default()
-                };
+            let count = h.group_count(world);
+            facts.has_group = count.is_some();
+            facts.unload_cost = h.unload_cost() as i32;
+            for i in 0..count.unwrap_or(0) {
+                let mut unit = EeScreensButtonUnit { present: h.has_unit(i, world), ..Default::default() };
                 if unit.present {
-                    unit.unit_type = h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i, sim_world) as u32;
-                    unit.power = h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 1, 0, sim_world) as i32;
+                    unit.unit_type = h.unit_type(i, world) as u32;
+                    unit.power = h.power(i, world) as i32;
                     if test == EE_SCREENS_BUTTON_FANATIC {
-                        unit.in_set = h.a(EE_SCREENS_SB_OP_IN_FANATIC_SET, unit.unit_type as i64, sim_world) != 0;
-                        unit.cloaked = h.a(EE_SCREENS_SB_OP_UNIT_CLOAKED, i, sim_world) != 0;
+                        unit.in_set = h.in_fanatic_set(unit.unit_type as i64, world);
+                        unit.cloaked = h.is_cloaked(i, world);
                     } else if test == EE_SCREENS_BUTTON_POWER {
-                        unit.in_node = h.a(EE_SCREENS_SB_OP_NODE_CONTAINS, unit.unit_type as i64, sim_world) != 0;
+                        unit.in_node = h.node_contains(unit.unit_type as i64, world);
                     }
                 }
                 units.push(unit);
             }
         }
         EE_SCREENS_BUTTON_TRADE => {
-            let button = h.o(EE_SCREENS_SB_OP_BUTTON, sim_world);
-            facts.affordable = h.a(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, button, sim_world) != 0;
+            let button = h.button();
+            facts.affordable = h.can_afford_trade(button, world);
         }
         EE_SCREENS_BUTTON_JIT => {
-            facts.game_resources = h.o(EE_SCREENS_SB_OP_GAME_RESOURCES, sim_world) as i32;
-            facts.clock = f32::from_bits(h.o(EE_SCREENS_SB_OP_GAME_CLOCK, sim_world) as u32);
-            facts.jit_delay = h.a(EE_SCREENS_SB_OP_WORLD_LONG, EE_SCREENS_SB_WORLD_JIT_DELAY, sim_world) as u32;
+            facts.game_resources = h.game_resources(world);
+            facts.clock = h.game_clock(world);
+            facts.jit_delay = h.world_long(EE_SCREENS_SB_WORLD_JIT_DELAY) as u32;
         }
-        EE_SCREENS_BUTTON_PRODUCE => facts.can_produce = h.o(EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET, sim_world) != 0,
+        EE_SCREENS_BUTTON_PRODUCE => facts.can_produce = h.can_produce_quietly(world),
         _ => {}
     }
-    let available = command_panel::available(test, &facts, &units);
-    h.a(EE_SCREENS_SB_OP_SET_AVAILABLE, available as i64, sim_world);
-    let has_object = h.o(EE_SCREENS_SB_OP_HAS_OBJECT, sim_world) != 0;
-    let button = h.o(EE_SCREENS_SB_OP_BUTTON, sim_world) as u32;
-    let state = h.o(EE_SCREENS_SB_OP_STATE, sim_world) as u32;
-    let bitmaps = h.o(EE_SCREENS_SB_OP_BITMAPS, sim_world);
-    let icon = command_panel::icon(has_object, button, state, bitmaps & 1 != 0, bitmaps & 2 != 0, bitmaps & 4 != 0);
-    h.a(EE_SCREENS_SB_OP_ICON, icon as i64, sim_world);
-    h.o(EE_SCREENS_SB_OP_BASE_COPY_DATA, sim_world)
+    h.set_available(command_panel::available(test, &facts, &units));
+    let has_object = h.has_object();
+    let button = h.button();
+    let ButtonLook { state, normal_is_pressed, focused_is_pressed, no_pressed } = h.look();
+    let icon = command_panel::icon(has_object, button, state, normal_is_pressed, focused_is_pressed, no_pressed);
+    h.set_icon(icon);
 }
 
-/// `EEUIFMGStatusButton::ButtonUp`: a command, or a tech node (build, wall, gate, research with Shift's five,
-/// research, or a calamity a selected unit can pay).
-pub fn button_up(host: &mut impl ButtonHost, sim_world: &mut ee_sim::World) {
-    button_up_with_modifiers(host, ClickModifiers::default(), sim_world);
-}
-
-/// `EEUIFMGStatusButton::ButtonUp` with explicit [`ClickModifiers`].
-pub fn button_up_with_modifiers(host: &mut impl ButtonHost, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) {
-    let mut h = Ops(host);
-    h.0.op(EE_SCREENS_SB_OP_PANEL, 9, 0x97, 0, sim_world);
-    h.0.op(EE_SCREENS_SB_OP_PANEL, 8, 0x98, 0, sim_world);
-    if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) != 0 {
-        command_with_modifiers(h.0, modifiers, sim_world);
+/// A left press: a command, or a tech node (build, wall, gate, research with Shift's five, research, or a calamity a
+/// selected unit can pay).
+pub fn button_up_with_modifiers(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
+    h.show_panel(9, 0x97, false, world);
+    h.show_panel(8, 0x98, false, world);
+    if h.is_command() {
+        command_with_modifiers(h, modifiers, world);
     } else {
-        tech_up(&mut h, modifiers, sim_world);
+        tech_up(h, modifiers, world);
     }
-    h.o(EE_SCREENS_SB_OP_BASE_BUTTON_UP, sim_world);
 }
 
-fn shift_pressed<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) -> bool {
-    modifiers.shift.unwrap_or_else(|| h.o(EE_SCREENS_SB_OP_SHIFT, sim_world) != 0)
-}
-
-fn tech_up<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) {
-    let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND, sim_world);
+fn tech_up(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
+    let kind = h.node_kind(world);
     if kind == 5 {
-        let cost = h.o(EE_SCREENS_SB_OP_CALAMITY_COST, sim_world);
-        let count = h.o(EE_SCREENS_SB_OP_GROUP_COUNT, sim_world);
-        let mut found = false;
-        let mut i = 0;
-        while count >= 0 && i < count as u32 as i64 && !found {
-            found = h.a(EE_SCREENS_SB_OP_UNIT, i, sim_world) != 0
-                && h.0.op(EE_SCREENS_SB_OP_UNIT_POWER, i, 1, 0, sim_world) >= cost
-                && {
-                    let t = h.a(EE_SCREENS_SB_OP_UNIT_TYPE, i, sim_world);
-                    h.a(EE_SCREENS_SB_OP_NODE_CONTAINS, t, sim_world) != 0
-                };
-            i += 1;
-        }
+        let cost = h.node_calamity_cost(world);
+        let count = h.group_count(world).unwrap_or(0);
+        let found = (0..count).any(|i| {
+            h.has_unit(i, world) && h.power(i, world) >= cost && {
+                let unit_type = h.unit_type(i, world);
+                h.node_contains(unit_type, world)
+            }
+        });
         if found {
-            h.sound(EE_SCREENS_SB_SOUND_BUTTON1, sim_world);
-            h.o(EE_SCREENS_SB_OP_START_CALAMITY, sim_world);
+            h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
+            h.start_calamity(world);
         } else {
-            h.a(EE_SCREENS_SB_OP_REASON_STRING, EE_SCREENS_SB_IDS_INSUFFICIENT_POWER, sim_world);
-            h.refuse(sim_world);
+            h.set_reason(EE_SCREENS_SB_IDS_INSUFFICIENT_POWER, world);
+            refuse(h, world);
         }
         return;
     }
-    let class = h.o(EE_SCREENS_SB_OP_NODE_CLASS, sim_world);
+    let class = h.node_class(world);
     if class > 0 {
-        if h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, class, sim_world) == 0 {
+        if !h.class_present(class, world) {
             return;
         }
-        if h.a(EE_SCREENS_SB_OP_CLASS_LAND_BUILDING, class, sim_world) != 0 {
-            let gate = |h: &mut Ops<H>, sim_world: &mut ee_sim::World| {
-                h.o(EE_SCREENS_SB_OP_NODE_MAKES_UNIT, sim_world) != 0
-                    && h.a(EE_SCREENS_SB_OP_CLASS_GATE, class, sim_world) != 0
-            };
-            if kind != 6 && !gate(h, sim_world) {
-                h.o(EE_SCREENS_SB_OP_BUILD_UNIT, sim_world);
-            } else if kind == 6 {
-                h.o(EE_SCREENS_SB_OP_START_WALL, sim_world);
-            } else if gate(h, sim_world) {
-                h.o(EE_SCREENS_SB_OP_START_GATE, sim_world);
-            } else if kind == 10 {
-                h.o(EE_SCREENS_SB_OP_START_PATROL, sim_world);
-            }
+        if h.class_is_land_building(class, world) {
+            place_building(h, kind, class, world);
             return;
         }
-        if shift_pressed(h, modifiers, sim_world) {
-            if h.a(EE_SCREENS_SB_OP_CAN_PRODUCE, 5, sim_world) != 0 {
-                h.send(EE_SCREENS_SB_SEND_RESEARCH, 1, 0, sim_world);
-                h.sound(EE_SCREENS_SB_SOUND_BUTTON1, sim_world);
+        if shift_pressed(h, modifiers) {
+            if h.can_produce(5, world) {
+                h.send(ButtonMessage::Research { five: true }, world);
+                h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
             }
             return;
         }
     }
-    if h.a(EE_SCREENS_SB_OP_CAN_PRODUCE, 1, sim_world) != 0 {
-        h.send(EE_SCREENS_SB_SEND_RESEARCH, 0, 0, sim_world);
-        h.sound(EE_SCREENS_SB_SOUND_BUTTON1, sim_world);
+    if h.can_produce(1, world) {
+        h.send(ButtonMessage::Research { five: false }, world);
+        h.play_sound(EE_SCREENS_SB_SOUND_BUTTON1, world);
     } else {
-        h.refuse(sim_world);
+        refuse(h, world);
     }
 }
 
-/// `EEUIFMGStatusButton::MouseRButtonUp`: a command runs; a tech node in the button cancels one queued item
-/// (Shift: five, for units only).
-pub fn right_button_up(host: &mut impl ButtonHost, sim_world: &mut ee_sim::World) {
-    right_button_up_with_modifiers(host, ClickModifiers::default(), sim_world);
-}
-
-/// `EEUIFMGStatusButton::MouseRButtonUp` with explicit [`ClickModifiers`].
-pub fn right_button_up_with_modifiers(
-    host: &mut impl ButtonHost,
-    modifiers: ClickModifiers,
-    sim_world: &mut ee_sim::World,
-) {
-    let mut h = Ops(host);
-    h.o(EE_SCREENS_SB_OP_RELEASE_MOUSE, sim_world);
-    if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) != 0 {
-        h.o(EE_SCREENS_SB_OP_BUTTON_UP, sim_world);
+fn place_building(h: &mut impl ButtonHost, kind: i32, class: i64, world: &mut World) {
+    if kind == 6 {
+        h.start_wall(world);
         return;
     }
-    if h.o(EE_SCREENS_SB_OP_MOUSE_INSIDE, sim_world) != 0 {
-        cancel_tech(&mut h, modifiers, sim_world);
+    if !makes_gate(h, class, world) {
+        h.build_unit(world);
+    } else if makes_gate(h, class, world) {
+        h.start_gate(world);
+    } else if kind == 10 {
+        h.start_patrol(world);
     }
 }
 
-fn cancel_tech<H: ButtonHost>(h: &mut Ops<H>, modifiers: ClickModifiers, sim_world: &mut ee_sim::World) {
-    let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND, sim_world);
+fn makes_gate(h: &mut impl ButtonHost, class: i64, world: &World) -> bool {
+    h.node_makes_unit(world) && h.class_is_gate(class, world)
+}
+
+/// A right press on a tech node cancels one queued item (Shift: five, for units only).
+fn cancel_tech(h: &mut impl ButtonHost, modifiers: ClickModifiers, world: &mut World) {
+    let kind = h.node_kind(world);
     if kind != 5 {
-        let class = h.o(EE_SCREENS_SB_OP_NODE_CLASS, sim_world);
-        let mut shift = false;
-        if class > 0 && h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, class, sim_world) != 0 {
-            shift = h.a(EE_SCREENS_SB_OP_CLASS_LAND_BUILDING, class, sim_world) == 0
-                && kind != 6
-                && h.a(EE_SCREENS_SB_OP_CLASS_GATE, class, sim_world) == 0
-                && kind != 10;
-        }
-        let shift = shift && shift_pressed(h, modifiers, sim_world);
-        h.send(EE_SCREENS_SB_SEND_REMOVE, shift as i64, 0, sim_world);
+        let class = h.node_class(world);
+        let unit = class > 0
+            && h.class_present(class, world)
+            && !h.class_is_land_building(class, world)
+            && kind != 6
+            && !h.class_is_gate(class, world)
+            && kind != 10;
+        let five = unit && shift_pressed(h, modifiers);
+        h.send(ButtonMessage::CancelResearch { five }, world);
     }
-    h.o(EE_SCREENS_SB_OP_BASE_BUTTON_UP, sim_world);
 }
 
 /// Iced already hit-tested the slot. A right click executes commands just like a left click,
 /// but cancels queued research. Don't re-read the toolkit's pointer or keyboard state.
-pub(crate) fn dispatch_hud_click(
-    host: &mut impl ButtonHost,
-    right_button: bool,
-    shift: bool,
-    sim_world: &mut ee_sim::World,
-) {
+pub(crate) fn dispatch_hud_click(h: &mut impl ButtonHost, right_button: bool, shift: bool, world: &mut World) {
     let modifiers = ClickModifiers { shift: Some(shift) };
-    if right_button {
-        let mut h = Ops(host);
-        if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) == 0 {
-            cancel_tech(&mut h, modifiers, sim_world);
-            return;
-        }
+    if right_button && !h.is_command() {
+        cancel_tech(h, modifiers, world);
+        return;
     }
-    button_up_with_modifiers(host, modifiers, sim_world);
+    button_up_with_modifiers(h, modifiers, world);
 }
 
 /// The target bound by the command panel when a slot is shown. Identifiers only, so a click
@@ -590,252 +522,7 @@ pub(crate) struct Research {
 }
 
 #[cfg(not(test))]
-pub(crate) use live::{dispatch_live_click, hud_command_help, refresh_commands};
-
-#[cfg(not(test))]
-mod live {
-    use super::*;
-    use crate::hud::main_form_ffi;
-    use crate::iced_ui::hud::CommandFace;
-    use crate::iced_ui::hud_model;
-    use crate::ui_host::{tk_direct, ui14a_direct as game, ui15a_direct};
-    use crate::ui_runtime::{uit_direct, uit_globals};
-
-    struct LiveHost<'a, 'scope> {
-        call: &'a mut crate::hud::hud_direct::FormCallHead<'scope>,
-        target: CommandTarget,
-        last_error: &'a mut u32,
-        face: CommandFace,
-    }
-    impl HelpHost for LiveHost<'_, '_> {
-        fn read_help_text(&mut self, len: usize) -> Vec<u8> {
-            let bytes = self.call.text.bytes();
-            debug_assert_eq!(bytes.len(), len);
-            bytes.to_vec()
-        }
-    }
-
-    impl ButtonHost for LiveHost<'_, '_> {
-        fn op(&mut self, op: u32, a: i64, b: i64, c: i64, sim_world: &mut ee_sim::World) -> i64 {
-            use CommandTarget::{Button, Research};
-            match (op, self.target) {
-                (EE_SCREENS_SB_OP_IS_COMMAND, target) => return i64::from(matches!(target, Button(_))),
-                (EE_SCREENS_SB_OP_BUTTON, Button(index)) => return i64::from(index),
-                (EE_SCREENS_SB_OP_BUTTON, Research(_)) => return 0,
-                // Hover and pressed styling belong to the Iced button. CopyData decides only
-                // whether the object contributes a face and whether that face is dithered.
-                (EE_SCREENS_SB_OP_STATE | EE_SCREENS_SB_OP_BITMAPS | EE_SCREENS_SB_OP_BASE_COPY_DATA, _) => {}
-                (EE_SCREENS_SB_OP_SET_SHOW_COUNT, _) => {}
-                (EE_SCREENS_SB_OP_HAS_OBJECT, _) => return i64::from(self.face.icon_id.is_some()),
-                (EE_SCREENS_SB_OP_ICON, _) => {
-                    if a == i64::from(command_panel::EE_SCREENS_BUTTON_ICON_NONE) {
-                        self.face.icon_id = None;
-                        self.face.disabled = false;
-                    }
-                }
-                (EE_SCREENS_SB_OP_SET_AVAILABLE, _) => self.face.disabled = a == 0,
-                (EE_SCREENS_SB_OP_COUNT, _) => return i64::from(self.face.queue_count),
-                (EE_SCREENS_SB_OP_NODE_CALAMITY, Research(r)) => {
-                    return uit_direct::sbt_node_calamity(
-                        game::research_node(self.call, r.technology, sim_world),
-                        sim_world,
-                    )
-                }
-                (EE_SCREENS_SB_OP_NODE_PRESENT, Research(r)) => {
-                    return i64::from(game::research_node(self.call, r.technology, sim_world) != 0)
-                }
-                (EE_SCREENS_SB_OP_NODE_NAME_ID, Research(r)) => {
-                    return uit_direct::sbt_node_name_id(
-                        game::research_node(self.call, r.technology, sim_world),
-                        sim_world,
-                    )
-                }
-                (EE_SCREENS_SB_OP_CAN_PRODUCE_QUIET, Research(r)) => {
-                    return i64::from(game::can_produce_quiet(self.call, r, sim_world))
-                }
-                (EE_SCREENS_SB_OP_HELP_TEXT, Button(index)) if a == EE_SCREENS_SB_TEXT_OBJECT_HOT_KEY => {
-                    let key = game::mg_object_hot_key(index);
-                    if key == 0 {
-                        return -1;
-                    }
-                    ui15a_direct::sbt_hot_key_name(self.call, key);
-                    return tk_direct::sbt_text_length(self.call);
-                }
-                (EE_SCREENS_SB_OP_HELP_TEXT, Research(r)) if a == EE_SCREENS_SB_TEXT_NODE_HOT_KEY => {
-                    let key = uit_globals::sbt_node_hot_key(
-                        game::research_node(self.call, r.technology, sim_world),
-                        sim_world,
-                    );
-                    if key == 0 {
-                        return -1;
-                    }
-                    ui15a_direct::sbt_hot_key_name(self.call, key);
-                    return tk_direct::sbt_text_length(self.call);
-                }
-                (EE_SCREENS_SB_OP_HELP_TEXT, Research(r)) if a == EE_SCREENS_SB_TEXT_COST => {
-                    game::hud_node_cost(self.call, r, sim_world);
-                    return tk_direct::sbt_text_length(self.call);
-                }
-                (EE_SCREENS_SB_OP_SHOW_CANCEL, _) => {
-                    hud_model::record_visible(crate::iced_ui::hud::CTL_CANCEL_UI_MODE, true);
-                }
-                (EE_SCREENS_SB_OP_TIME, _) => return ee_base::time::current_time() as i64,
-                (EE_SCREENS_SB_OP_LAST_ERROR, _) => return i64::from(*self.last_error),
-                (EE_SCREENS_SB_OP_SET_LAST_ERROR, _) => *self.last_error = a as u32,
-                // The command panel's base buttons have no release sound. The widget owns its press.
-                (EE_SCREENS_SB_OP_BASE_BUTTON_UP, _) => {}
-                (EE_SCREENS_SB_OP_START_FLARE, _) => {
-                    main_form_ffi::ee_screens_main_form_start(self.call, 3, 0, sim_world)
-                }
-                (EE_SCREENS_SB_OP_START_PATROL, _) => {
-                    main_form_ffi::ee_screens_main_form_start(self.call, 4, 0, sim_world)
-                }
-                (
-                    EE_SCREENS_SB_OP_START_GATE | EE_SCREENS_SB_OP_START_WALL | EE_SCREENS_SB_OP_START_CALAMITY,
-                    Research(r),
-                ) => {
-                    let mode = match op {
-                        EE_SCREENS_SB_OP_START_GATE => 0,
-                        EE_SCREENS_SB_OP_START_WALL => 1,
-                        _ => 2,
-                    };
-                    main_form_ffi::ee_screens_main_form_start(self.call, mode, i64::from(r.technology), sim_world);
-                }
-                (EE_SCREENS_SB_OP_BUILD_UNIT, Research(r)) => {
-                    main_form_ffi::ee_screens_main_form_build_unit(
-                        self.call,
-                        i64::from(r.unit_id),
-                        i64::from(r.technology),
-                        sim_world,
-                    );
-                }
-                (EE_SCREENS_SB_OP_NODE_KIND, Research(r)) => {
-                    return uit_direct::sbt_node_kind(
-                        game::research_node(self.call, r.technology, sim_world),
-                        sim_world,
-                    )
-                }
-                (EE_SCREENS_SB_OP_NODE_CLASS, Research(r)) => {
-                    return uit_direct::sbt_node_class(
-                        game::research_node(self.call, r.technology, sim_world),
-                        sim_world,
-                    )
-                }
-                (EE_SCREENS_SB_OP_NODE_MAKES_UNIT, Research(r)) => {
-                    return uit_direct::sbt_node_makes_unit(
-                        game::research_node(self.call, r.technology, sim_world),
-                        sim_world,
-                    )
-                }
-                (EE_SCREENS_SB_OP_NODE_CONTAINS, Research(r)) => {
-                    return i64::from(game::sbt_node_contains(
-                        game::research_node(self.call, r.technology, sim_world),
-                        a,
-                        sim_world,
-                    ))
-                }
-                (EE_SCREENS_SB_OP_CALAMITY_COST, Research(r)) => {
-                    let calamity = ui15a_direct::sbt_node_calamity_class(
-                        game::research_node(self.call, r.technology, sim_world),
-                        sim_world,
-                    );
-                    return if calamity == 0 { 0 } else { game::sbt_calamity_cost(calamity) };
-                }
-                (EE_SCREENS_SB_OP_CAN_PRODUCE, Research(r)) => {
-                    return i64::from(game::can_produce_research(self.call, r, a, sim_world))
-                }
-                (EE_SCREENS_SB_OP_SEND, Research(r)) if a == EE_SCREENS_SB_SEND_RESEARCH => {
-                    game::send_research(r.unit_id, r.technology, b != 0)
-                }
-                (EE_SCREENS_SB_OP_SEND, Research(r)) if a == EE_SCREENS_SB_SEND_REMOVE => {
-                    game::send_remove_research(r.unit_id, r.technology, b != 0)
-                }
-                _ => {
-                    return crate::hud::status_button_ffi::ee_screens_status_button_op(
-                        self.call, op, a, b, c, sim_world,
-                    )
-                }
-            }
-            0
-        }
-    }
-
-    pub(crate) fn dispatch_live_click(
-        form: usize,
-        target: CommandTarget,
-        last_error: &mut u32,
-        right_button: bool,
-        shift: bool,
-        sim_world: &mut ee_sim::World,
-    ) {
-        game::with_form_call(crate::sim_world::WorldScope::outputs(sim_world), form, |call| {
-            dispatch_hud_click(
-                &mut LiveHost { call, target, last_error, face: CommandFace::default() },
-                right_button,
-                shift,
-                sim_world,
-            )
-        });
-    }
-
-    pub(crate) fn hud_command_help(target: CommandTarget, sim_world: &mut ee_sim::World) -> String {
-        game::with_form_call(
-            crate::sim_world::WorldScope::outputs(sim_world),
-            crate::ui_runtime::ui_objects::main_game_word(),
-            |call| {
-                let text = help_bytes(
-                    &mut LiveHost { call, target, last_error: &mut 0, face: CommandFace::default() },
-                    sim_world,
-                );
-                String::from_utf8_lossy(&text).into_owned()
-            },
-        )
-    }
-
-    /// Reuse the current form call after its group refresh. Do all game queries outside
-    /// the mailbox lock, then publish the command panel as one update.
-    pub(crate) fn refresh_commands(call: &mut crate::hud::hud_direct::FormCallHead, sim_world: &mut ee_sim::World) {
-        let mut buttons = hud_model::command_snapshot();
-        for (_, target, face) in &mut buttons {
-            face.icon_id = game::command_icon(*target, sim_world);
-            let mut host = LiveHost { call, target: *target, last_error: &mut 0, face: *face };
-            copy_data(&mut host, sim_world);
-            *face = host.face;
-        }
-        hud_model::publish_commands(buttons);
-    }
-}
-
-/// The help text's held text = a text of kind a (`EE_SCREENS_SB_TEXT_*`) with b; its length in bytes, -1 when there is
-/// none (a button without a hot key).
-pub const EE_SCREENS_SB_OP_HELP_TEXT: u32 = 65;
-/// `EEGetTradePrice(current player, a, b != 0)`.
-pub const EE_SCREENS_SB_OP_TRADE_PRICE: u32 = 68;
-/// The selected group's unit a exists and its class is a priest.
-pub const EE_SCREENS_SB_OP_UNIT_PRIEST: u32 = 69;
-/// `EEGetConversionCost` of the selected group's unit a.
-pub const EE_SCREENS_SB_OP_CONVERSION_COST: u32 = 70;
-/// The button's tech tree node exists.
-pub const EE_SCREENS_SB_OP_NODE_PRESENT: u32 = 71;
-/// The node's `mData->mNameID`.
-pub const EE_SCREENS_SB_OP_NODE_NAME_ID: u32 = 72;
-/// The current player's upgrade of the class at table index a has a name.
-pub const EE_SCREENS_SB_OP_CLASS_UPGRADE_NAMED: u32 = 73;
-/// The class at table index a's `GetPopulationCost()`.
-pub const EE_SCREENS_SB_OP_CLASS_POPULATION: u32 = 74;
-/// The class at table index a's `mNameStringID`.
-pub const EE_SCREENS_SB_OP_CLASS_NAME_ID: u32 = 75;
-
-/// `gResource->GetString(b)`.
-pub const EE_SCREENS_SB_TEXT_STRING: i64 = 1;
-/// The command's button object's hot key's name (none without an object or hot key).
-pub const EE_SCREENS_SB_TEXT_OBJECT_HOT_KEY: i64 = 2;
-/// The node's hot key's name (none without one).
-pub const EE_SCREENS_SB_TEXT_NODE_HOT_KEY: i64 = 3;
-/// The current player's upgrade name of the class at table index b.
-pub const EE_SCREENS_SB_TEXT_UPGRADE_NAME: i64 = 4;
-/// The node's `GetCostString(mUnitType, 1.0f)`.
-pub const EE_SCREENS_SB_TEXT_COST: i64 = 5;
+pub(crate) use super::status_button_ffi::{dispatch_live_click, hud_command_help, refresh_commands};
 
 /// `IDS_TRADE_BUY`, `IDS_TRADE_SELL`, `IDS_TRADE_FOR`, `IDS_RESOURCE_NAME_BASE`, `IDS_RESOURCE_NAME_GOLD`,
 /// `IDS_IMPROVEMENT_POWER`, `IDS_POP_COST`.
@@ -847,23 +534,8 @@ pub const EE_SCREENS_SB_IDS_RESOURCE_NAME_GOLD: i64 = 30119;
 pub const EE_SCREENS_SB_IDS_IMPROVEMENT_POWER: i64 = 30024;
 pub const EE_SCREENS_SB_IDS_POP_COST: i64 = 30469;
 
-/// Help lookups return owned bytes before the next lookup can replace the held text.
-trait HelpHost: ButtonHost {
-    fn read_help_text(&mut self, len: usize) -> Vec<u8>;
-}
-
-impl<H: HelpHost> Ops<'_, H> {
-    /// A text of `kind` with `arg`, `None` when there is none.
-    fn text(&mut self, kind: i64, arg: i64, sim_world: &mut ee_sim::World) -> Option<Vec<u8>> {
-        let len = self.0.op(EE_SCREENS_SB_OP_HELP_TEXT, kind, arg, 0, sim_world);
-        if len < 0 {
-            return None;
-        }
-        Some(self.0.read_help_text(len as usize))
-    }
-    fn string(&mut self, id: i64, sim_world: &mut ee_sim::World) -> Vec<u8> {
-        self.text(EE_SCREENS_SB_TEXT_STRING, id, sim_world).unwrap_or_default()
-    }
+fn string(h: &mut impl ButtonHost, id: i64, world: &World) -> Vec<u8> {
+    h.help_text(HelpText::String(id), world).unwrap_or_default()
 }
 
 /// `" (" + name + ")"` after `out` when there is a non-empty hot key name.
@@ -876,283 +548,83 @@ fn hot_key(out: &mut Vec<u8>, name: Option<Vec<u8>>) {
 }
 
 /// Compute the complete command or technology tooltip, including any hot key.
-fn help_bytes(host: &mut impl HelpHost, sim_world: &mut ee_sim::World) -> Vec<u8> {
-    let mut h = Ops(host);
+pub(super) fn help_bytes(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
-    if h.o(EE_SCREENS_SB_OP_IS_COMMAND, sim_world) != 0 {
-        let button = h.o(EE_SCREENS_SB_OP_BUTTON, sim_world) as u32;
+    if h.is_command() {
+        let button = h.button();
         if (0x5dc..=0x5e3).contains(&button) {
-            // the decode's outputs, resource * 2 + sell, whether it accepted the button or not (b 1)
-            let decoded = h.0.op(EE_SCREENS_SB_OP_DECODE_TRADE, button as i64, 1, 0, sim_world);
-            let (resource, sell) = (decoded >> 1, decoded & 1 != 0);
-            let name =
-                h.string(if sell { EE_SCREENS_SB_IDS_TRADE_SELL } else { EE_SCREENS_SB_IDS_TRADE_BUY }, sim_world);
-            let price = h.0.op(EE_SCREENS_SB_OP_TRADE_PRICE, resource, sell as i64, 0, sim_world) as i32;
-            let cost = h.string(resource + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE, sim_world);
-            // "%s %d %s"
-            out.extend_from_slice(&name);
-            out.extend_from_slice(b" 100 ");
-            out.extend_from_slice(&cost);
-            let cost = h.string(EE_SCREENS_SB_IDS_TRADE_FOR, sim_world);
-            out.push(b' ');
-            out.extend_from_slice(&cost);
-            let cost = h.string(EE_SCREENS_SB_IDS_RESOURCE_NAME_GOLD, sim_world);
-            // " %ld %s"
-            out.extend_from_slice(format!(" {price} ").as_bytes());
-            out.extend_from_slice(&cost);
+            out = trade_help(h, button, world);
         } else {
-            out = h.string(command_panel::command_help_string(button) as i64, sim_world);
+            out.extend(string(h, command_panel::command_help_string(button) as i64, world));
             if command_panel::command_help_priest(button)
-                && h.a(EE_SCREENS_SB_OP_GROUP_COUNT, 0, sim_world) > 0
-                && h.a(EE_SCREENS_SB_OP_UNIT_PRIEST, 0, sim_world) != 0
+                && h.group_count(world).is_some_and(|count| count > 0)
+                && h.is_priest(0, world)
             {
                 out.extend_from_slice(b": ");
-                let power = h.string(EE_SCREENS_SB_IDS_IMPROVEMENT_POWER, sim_world);
-                out.extend_from_slice(&power);
-                out.extend_from_slice(b": ");
-                let cost = h.a(EE_SCREENS_SB_OP_CONVERSION_COST, 0, sim_world) as i32;
-                out.extend_from_slice(cost.to_string().as_bytes());
+                out.extend(string(h, EE_SCREENS_SB_IDS_IMPROVEMENT_POWER, world));
+                out.extend_from_slice(format!(": {}", h.conversion_cost(0, world)).as_bytes());
             }
         }
-        let name = h.text(EE_SCREENS_SB_TEXT_OBJECT_HOT_KEY, 0, sim_world);
+        let name = h.help_text(HelpText::ObjectHotKey, world);
         hot_key(&mut out, name);
-    } else if h.o(EE_SCREENS_SB_OP_NODE_PRESENT, sim_world) != 0 {
-        let index = h.o(EE_SCREENS_SB_OP_NODE_CLASS, sim_world);
-        let has_class = index > 0 && h.a(EE_SCREENS_SB_OP_CLASS_PRESENT, index, sim_world) != 0;
-        let (named, population) = if has_class {
-            let named = h.a(EE_SCREENS_SB_OP_CLASS_UPGRADE_NAMED, index, sim_world) != 0;
-            (named, h.a(EE_SCREENS_SB_OP_CLASS_POPULATION, index, sim_world) as i32)
-        } else {
-            (false, 0)
-        };
-        let kind = h.o(EE_SCREENS_SB_OP_NODE_KIND, sim_world) as i32;
-        let calamity_cost = if kind == 5 { h.o(EE_SCREENS_SB_OP_CALAMITY_COST, sim_world) as i32 } else { 0 };
-        let makes_unit = h.o(EE_SCREENS_SB_OP_NODE_MAKES_UNIT, sim_world) != 0;
-        let name_id = h.o(EE_SCREENS_SB_OP_NODE_NAME_ID, sim_world) as i32;
-        let plan = command_panel::tech_help(has_class, named, population, kind, calamity_cost, makes_unit, name_id);
-        out = match plan.name {
-            1 => h.text(EE_SCREENS_SB_TEXT_UPGRADE_NAME, index, sim_world).unwrap_or_default(),
-            0 => {
-                let id = h.a(EE_SCREENS_SB_OP_CLASS_NAME_ID, index, sim_world);
-                h.string(id, sim_world)
-            }
-            // "%s"
-            _ => h.string(name_id as i64, sim_world),
-        };
-        out.extend_from_slice(b": ");
-        if plan.power {
-            let power = h.string(EE_SCREENS_SB_IDS_IMPROVEMENT_POWER, sim_world);
-            out.extend_from_slice(&power);
-            out.extend_from_slice(format!(": {calamity_cost}").as_bytes());
-        } else {
-            let cost = h.text(EE_SCREENS_SB_TEXT_COST, 0, sim_world).unwrap_or_default();
-            out.extend_from_slice(&cost);
-        }
-        if plan.population {
-            // " %s: %ld" of the (unsigned long) count
-            let pop = h.string(EE_SCREENS_SB_IDS_POP_COST, sim_world);
-            out.push(b' ');
-            out.extend_from_slice(&pop);
-            out.extend_from_slice(format!(": {}", population as u32 as i32).as_bytes());
-        }
-        if plan.unit_name {
-            let name = h.string(name_id as i64, sim_world);
-            out.push(b' ');
-            out.extend_from_slice(&name);
-        }
-        let name = h.text(EE_SCREENS_SB_TEXT_NODE_HOT_KEY, 0, sim_world);
+    } else if h.node_present(world) {
+        out = tech_help(h, world);
+        let name = h.help_text(HelpText::NodeHotKey, world);
         hot_key(&mut out, name);
     }
     out
 }
 
-// ---- the button's ops over the main game form's host (status_button_ffi.rs)
-
-/// The form's host's status button ops: `EE_SCREENS_MF_OP_SB + EE_SCREENS_SB_OP_*`.
-pub const EE_SCREENS_MF_OP_SB: u32 = 256;
-
-/// `kResourceGold` (`mResourceCaps`' index).
-pub const EE_SCREENS_SB_RESOURCE_GOLD: i64 = 5;
-
-/// `EEDecodeTradeButton` (0x26ddb7): a market button (0x5dc..=0x5e3: buy food, wood, stone, gold, then sell them)
-/// as its resource (`mResourceCaps`' index: 2, 3, 4, 6) and whether it sells; `None` for the others.
-pub fn decode_trade(button: i64) -> Option<(i64, bool)> {
-    if !(0x5dc..=0x5e3).contains(&button) {
-        return None;
-    }
-    let k = button - 0x5dc;
-    Some(([2, 3, 4, 6][(k & 3) as usize], k > 3))
+/// "Buy 100 Wood for 90 Gold"
+fn trade_help(h: &mut impl ButtonHost, button: u32, world: &World) -> Vec<u8> {
+    let trade = h.trade(button).unwrap_or_default();
+    let mut out = string(h, if trade.sell { EE_SCREENS_SB_IDS_TRADE_SELL } else { EE_SCREENS_SB_IDS_TRADE_BUY }, world);
+    let price = h.trade_price(trade, world) as i32;
+    out.extend_from_slice(b" 100 ");
+    out.extend(string(h, trade.resource + EE_SCREENS_SB_IDS_RESOURCE_NAME_BASE, world));
+    out.push(b' ');
+    out.extend(string(h, EE_SCREENS_SB_IDS_TRADE_FOR, world));
+    out.extend_from_slice(format!(" {price} ").as_bytes());
+    out.extend(string(h, EE_SCREENS_SB_IDS_RESOURCE_NAME_GOLD, world));
+    out
 }
 
-/// One button op as the form's ops over `form` (the form's host): the shared ones as the form's own, the others as
-/// its status button part.
-pub fn form_op(
-    form: &mut impl FnMut(u32, i64, i64, &mut EeScreensMainFormIo) -> i64,
-    op: u32,
-    a: i64,
-    b: i64,
-    c: i64,
-) -> i64 {
-    let mut io = EeScreensMainFormIo::default();
-    match op {
-        EE_SCREENS_SB_OP_POINTER => form(EE_SCREENS_MF_OP_MD_POINTER, a, 0, &mut io),
-        EE_SCREENS_SB_OP_UI_STATE => form(EE_SCREENS_MF_OP_MD_UI_STATE, a, 0, &mut io),
-        EE_SCREENS_SB_OP_LOCK_CURSOR => {
-            // (the set answers the field; the button's op answers nothing)
-            form(EE_SCREENS_MF_OP_SET_FIELD, EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 1, &mut io);
-            0
+fn tech_help(h: &mut impl ButtonHost, world: &World) -> Vec<u8> {
+    let index = h.node_class(world);
+    let has_class = index > 0 && h.class_present(index, world);
+    let (named, population) =
+        if has_class { (h.class_upgrade_named(index, world), h.class_population(index, world)) } else { (false, 0) };
+    let kind = h.node_kind(world);
+    let calamity_cost = if kind == 5 { h.node_calamity_cost(world) as i32 } else { 0 };
+    let makes_unit = h.node_makes_unit(world);
+    let name_id = h.node_name_id(world);
+    let plan = command_panel::tech_help(has_class, named, population, kind, calamity_cost, makes_unit, name_id);
+    let mut out = match plan.name {
+        1 => h.help_text(HelpText::UpgradeName(index), world).unwrap_or_default(),
+        0 => {
+            let id = h.class_name_id(index, world);
+            string(h, id, world)
         }
-        EE_SCREENS_SB_OP_REFRESH_GROUP => form(EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, 0, 0, &mut io),
-        EE_SCREENS_SB_OP_SOUND => form(EE_SCREENS_MF_OP_PLAY_SOUND, a, 0, &mut io),
-        EE_SCREENS_SB_OP_PANEL => {
-            form(EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, a, (c != 0) as i64, &mut io);
-            form(EE_SCREENS_MF_OP_MAIN_BACKGROUND, b, (c != 0) as i64, &mut io)
-        }
-        EE_SCREENS_SB_OP_FIRST_SELECTED => form(EE_SCREENS_MF_OP_MD_FIRST, 0, 0, &mut io) & 1,
-        EE_SCREENS_SB_OP_CHAT_REASON => form(EE_SCREENS_MF_OP_CHAT_LOG_ERROR, 0, 0, &mut io),
-        EE_SCREENS_SB_OP_REASON_STRING => form(EE_SCREENS_MF_OP_TEXT_STRING, a, 0, &mut io),
-        EE_SCREENS_SB_OP_DECODE_TRADE => match decode_trade(a) {
-            Some((resource, sell)) => resource * 2 + sell as i64,
-            // (the original's outputs are unset then; the presses ask only the market's buttons)
-            None => {
-                if b == 0 {
-                    -1
-                } else {
-                    0
-                }
-            }
-        },
-        EE_SCREENS_SB_OP_CAN_AFFORD_TRADE => match decode_trade(a) {
-            // 100 of the resource to sell, or the gold the purchase costs (the price first)
-            Some((resource, true)) => (form(EE_SCREENS_MF_OP_RESOURCE, resource - 2, 0, &mut io) >= 100) as i64,
-            Some((resource, false)) => {
-                io.n[0] = 0;
-                let cost = form(EE_SCREENS_MF_OP_SB + EE_SCREENS_SB_OP_TRADE_PRICE, resource, 0, &mut io);
-                (form(EE_SCREENS_MF_OP_RESOURCE, EE_SCREENS_SB_RESOURCE_GOLD - 2, 0, &mut io) >= cost) as i64
-            }
-            None => 0,
-        },
-        _ => {
-            io.n[0] = c;
-            form(EE_SCREENS_MF_OP_SB + op, a, b, &mut io)
-        }
+        _ => string(h, name_id as i64, world),
+    };
+    out.extend_from_slice(b": ");
+    if plan.power {
+        out.extend(string(h, EE_SCREENS_SB_IDS_IMPROVEMENT_POWER, world));
+        out.extend_from_slice(format!(": {calamity_cost}").as_bytes());
+    } else {
+        out.extend(h.help_text(HelpText::Cost, world).unwrap_or_default());
     }
+    if plan.population {
+        out.push(b' ');
+        out.extend(string(h, EE_SCREENS_SB_IDS_POP_COST, world));
+        out.extend_from_slice(format!(": {population}").as_bytes());
+    }
+    if plan.unit_name {
+        out.push(b' ');
+        out.extend(string(h, name_id as i64, world));
+    }
+    out
 }
 
 #[cfg(test)]
-mod form_tests {
-
-    use super::*;
-
-    /// Each button op's form ops: (op, a, b, io.n[0]) in order, and the answer (each form op answers op * 10 + 3).
-    fn ops(op: u32, a: i64, b: i64, c: i64) -> (Vec<(u32, i64, i64, i64)>, i64) {
-        let mut log = Vec::new();
-        let r = form_op(
-            &mut |op, a, b, io| {
-                log.push((op, a, b, io.n[0]));
-                op as i64 * 10 + 3
-            },
-            op,
-            a,
-            b,
-            c,
-        );
-        (log, r)
-    }
-
-    #[test]
-    fn shared_ops_are_the_forms() {
-        assert_eq!(ops(EE_SCREENS_SB_OP_POINTER, 7, 0, 0).0, [(EE_SCREENS_MF_OP_MD_POINTER, 7, 0, 0)]);
-        assert_eq!(ops(EE_SCREENS_SB_OP_UI_STATE, 0x15, 0, 0).0, [(EE_SCREENS_MF_OP_MD_UI_STATE, 0x15, 0, 0)]);
-        assert_eq!(
-            ops(EE_SCREENS_SB_OP_LOCK_CURSOR, 0, 0, 0).0,
-            [(EE_SCREENS_MF_OP_SET_FIELD, EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 1, 0)]
-        );
-        assert_eq!(ops(EE_SCREENS_SB_OP_REFRESH_GROUP, 0, 0, 0).0, [(EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, 0, 0, 0)]);
-        assert_eq!(ops(EE_SCREENS_SB_OP_SOUND, 0x208, 0, 0).0, [(EE_SCREENS_MF_OP_PLAY_SOUND, 0x208, 0, 0)]);
-        assert_eq!(
-            ops(EE_SCREENS_SB_OP_PANEL, 9, 0x97, 2).0,
-            [(EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, 9, 1, 0), (EE_SCREENS_MF_OP_MAIN_BACKGROUND, 0x97, 1, 0)]
-        );
-        assert_eq!(
-            ops(EE_SCREENS_SB_OP_PANEL, 8, 0x98, 0).0,
-            [(EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, 8, 0, 0), (EE_SCREENS_MF_OP_MAIN_BACKGROUND, 0x98, 0, 0)]
-        );
-        // MD_FIRST answers found | non-null << 1: the button's op keeps the found bit
-        let first = EE_SCREENS_MF_OP_MD_FIRST as i64 * 10 + 3;
-        assert_eq!(
-            ops(EE_SCREENS_SB_OP_FIRST_SELECTED, 0, 0, 0),
-            (vec![(EE_SCREENS_MF_OP_MD_FIRST, 0, 0, 0)], first & 1)
-        );
-        assert_eq!(ops(EE_SCREENS_SB_OP_CHAT_REASON, 0, 0, 0).0, [(EE_SCREENS_MF_OP_CHAT_LOG_ERROR, 0, 0, 0)]);
-        assert_eq!(ops(EE_SCREENS_SB_OP_REASON_STRING, 10062, 0, 0).0, [(EE_SCREENS_MF_OP_TEXT_STRING, 10062, 0, 0)]);
-    }
-
-    /// The button op's answer over a form host answering `answer(op, a)`.
-    fn answered(op: u32, a: i64, answer: impl Fn(u32, i64) -> i64) -> i64 {
-        form_op(&mut |op, a, _, _| answer(op, a), op, a, 0, 0)
-    }
-
-    #[test]
-    fn the_boundaries() {
-        // 100 to sell is enough; the gold equal to the price is enough
-        assert_eq!(answered(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, 0x5e0, |_, _| 100), 1);
-        assert_eq!(answered(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, 0x5e0, |_, _| 99), 0);
-        assert_eq!(answered(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, 0x5dc, |_, _| 70), 1);
-        let price = EE_SCREENS_MF_OP_SB + EE_SCREENS_SB_OP_TRADE_PRICE;
-        assert_eq!(answered(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, 0x5dc, |op, _| if op == price { 71 } else { 70 }), 0);
-        // a unit found but not answered true: not found
-        assert_eq!(answered(EE_SCREENS_SB_OP_FIRST_SELECTED, 0, |_, _| 2), 0);
-        assert_eq!(answered(EE_SCREENS_SB_OP_FIRST_SELECTED, 0, |_, _| 3), 1);
-    }
-
-    #[test]
-    fn the_market_buttons() {
-        assert_eq!(decode_trade(0x5db), None);
-        assert_eq!(decode_trade(0x5e4), None);
-        let all: Vec<_> = (0x5dc..=0x5e3).map(|b| decode_trade(b).unwrap()).collect();
-        assert_eq!(all, [(2, false), (3, false), (4, false), (6, false), (2, true), (3, true), (4, true), (6, true)]);
-        assert_eq!(ops(EE_SCREENS_SB_OP_DECODE_TRADE, 0x5e1, 0, 0), (vec![], 7));
-        assert_eq!(ops(EE_SCREENS_SB_OP_DECODE_TRADE, 7, 0, 0), (vec![], -1));
-        assert_eq!(ops(EE_SCREENS_SB_OP_DECODE_TRADE, 7, 1, 0), (vec![], 0));
-        // each form op answers op * 10 + 3: the resource (63 * 10 + 3) against 100, against the price
-        let sell = ops(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, 0x5e3, 0, 0);
-        assert_eq!(sell, (vec![(EE_SCREENS_MF_OP_RESOURCE, 4, 0, 0)], 1));
-        let buy = ops(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, 0x5dd, 0, 0);
-        assert_eq!(
-            buy.0,
-            [(EE_SCREENS_MF_OP_SB + EE_SCREENS_SB_OP_TRADE_PRICE, 3, 0, 0), (EE_SCREENS_MF_OP_RESOURCE, 3, 0, 0)]
-        );
-        assert_eq!(
-            buy.1,
-            ((EE_SCREENS_MF_OP_RESOURCE as i64 * 10 + 3)
-                >= ((EE_SCREENS_MF_OP_SB + EE_SCREENS_SB_OP_TRADE_PRICE) as i64 * 10 + 3)) as i64
-        );
-        assert_eq!(ops(EE_SCREENS_SB_OP_CAN_AFFORD_TRADE, 1, 0, 0), (vec![], 0));
-    }
-
-    #[test]
-    fn the_others_are_the_forms_button_part() {
-        let shared = [
-            EE_SCREENS_SB_OP_POINTER,
-            EE_SCREENS_SB_OP_UI_STATE,
-            EE_SCREENS_SB_OP_LOCK_CURSOR,
-            EE_SCREENS_SB_OP_REFRESH_GROUP,
-            EE_SCREENS_SB_OP_SOUND,
-            EE_SCREENS_SB_OP_PANEL,
-            EE_SCREENS_SB_OP_FIRST_SELECTED,
-            EE_SCREENS_SB_OP_CHAT_REASON,
-            EE_SCREENS_SB_OP_REASON_STRING,
-            EE_SCREENS_SB_OP_DECODE_TRADE,
-            EE_SCREENS_SB_OP_CAN_AFFORD_TRADE,
-        ];
-        for op in (1..=EE_SCREENS_SB_OP_CLASS_NAME_ID).filter(|op| !shared.contains(op)) {
-            let (log, r) = ops(op, -5, 6, 77);
-            assert_eq!(log, [(EE_SCREENS_MF_OP_SB + op, -5, 6, 77)], "op {op}");
-            assert_eq!(r, (EE_SCREENS_MF_OP_SB + op) as i64 * 10 + 3);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -366,39 +366,19 @@ fn hud_reads_over_the_views() {
     });
     assert_eq!(ee_sim::world::game_hooks::with_world(|w| selected_icon(0, w)).0, citizen_h);
     assert_eq!(ee_sim::world::game_hooks::with_world(icon_count), 2);
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|w| status_button(
-            &WorldScope::borrowed(w, None),
-            EE_SCREENS_SB_OP_UNIT_TYPE,
-            1
-        )),
-        Some(TYPE_AIRPORT as i64)
-    );
-    assert_eq!(
-        ee_sim::world::game_hooks::with_world(|w| status_button(
-            &WorldScope::borrowed(w, None),
-            EE_SCREENS_SB_OP_UNIT,
-            2
-        )),
-        Some(0)
-    );
-    let mut cpp = crate::ui_host::game_cpp::Fake::default();
-    let mut class_op = |op, slot| {
-        ee_sim::world::game_hooks::with_world_mut(|sim_world| {
-            crate::hud::status_button_calls::call(&mut cpp, &mut form, op, slot, 0, 0, sim_world)
-        })
-    };
-    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_PRESENT, citizen_cid.index() as i64), 0);
-    form.owner = Some(crate::sim_world::cell());
-    let mut class_op = |op, slot| {
-        ee_sim::world::game_hooks::with_world_mut(|sim_world| {
-            crate::hud::status_button_calls::call(&mut cpp, &mut form, op, slot, 0, 0, sim_world)
-        })
-    };
-    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_PRESENT, citizen_cid.index() as i64), 1);
-    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_GATE, airport_cid.index() as i64), 1);
-    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_NAME_ID, citizen_cid.index() as i64), 4321);
-    assert_eq!(class_op(EE_SCREENS_SB_OP_CLASS_PRESENT, citizen_cid.index() as i64 + 65536), 0);
+    ee_sim::world::game_hooks::with_world(|w| {
+        use crate::hud::status_button_calls::{class_is_gate, class_name_id, class_present};
+        let scope = WorldScope::borrowed(w, None);
+        assert_eq!(group_unit_type(&scope, 1), Some(TYPE_AIRPORT as i64));
+        assert_eq!(group_unit_type(&scope, 2), None);
+        let [citizen, airport] = [citizen_cid, airport_cid].map(|class| class.index() as i64);
+        assert!(!class_present(&form, citizen, w));
+        form.owner = Some(crate::sim_world::cell());
+        assert!(class_present(&form, citizen, w));
+        assert!(class_is_gate(&form, airport, w));
+        assert_eq!(class_name_id(&form, citizen, w), 4321);
+        assert!(!class_present(&form, citizen + 65536, w));
+    });
 
     // the main form
     assert_eq!(

@@ -28,7 +28,6 @@ use crate::hud::attributes::EeScreensHudUnit;
 use crate::hud::icon_bar::IconUnit;
 use crate::hud::main_form::*;
 use crate::hud::main_group::*;
-use crate::hud::status_button::*;
 
 use crate::input::hot_keys::*;
 use crate::menu::diplomacy::EeScreensDiplomacyPlayer;
@@ -361,15 +360,15 @@ pub(crate) fn portrait_research(handle: i64, world: &ee_sim::World) -> i64 {
     unit(&scope, handle).map_or(0, |u| u.current_research())
 }
 
-/// The command buttons' part of the form's host (`EEStatusButtonOp`): the selection's reads.
-pub(crate) fn status_button(t: &WorldScope, op: u32, a: i64) -> Option<i64> {
-    let selected = || group(t).and_then(|g| unit(t, g.unit_handle(a as usize) as i64));
-    Some(match op {
-        EE_SCREENS_SB_OP_GROUP_COUNT => group(t).map_or(-1, |g| g.len() as i64),
-        EE_SCREENS_SB_OP_UNIT => selected().is_some() as i64,
-        EE_SCREENS_SB_OP_UNIT_TYPE => selected().map_or(0, |u| unit_type(&u) as i64),
-        _ => return None,
-    })
+/// The selected group's size; `None` without a group.
+pub(crate) fn group_count(t: &WorldScope) -> Option<u32> {
+    group(t).map(|g| g.len() as u32)
+}
+
+/// The type of the selected group's unit; `None` when it is gone.
+pub(crate) fn group_unit_type(t: &WorldScope, index: u32) -> Option<i64> {
+    let unit = unit(t, group(t)?.unit_handle(index as usize) as i64)?;
+    Some(unit_type(&unit) as i64)
 }
 
 /// The mouse modes' reads of the picked unit (`picked`, an `EEUnit*`) and of the first selected unit (`first`, an
