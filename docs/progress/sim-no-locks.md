@@ -274,3 +274,17 @@ Not run on either merge: the oracle, the save and load matrix, the cost comparis
 an editor session. The minimap's display needs the last two.
 
 Not measured: how often a real game publishes a snapshot.
+
+## Live runs (2026-12-22)
+
+On `0237d13ab2` (the World's lock in `ee_game`; before the records' step 4 and the clock), a random game with two computer
+players under Xvfb and lavapipe:
+
+- Run 1, the default texture filtering: four saves, four quick loads, three restarts and two F9 pictures worked. The game
+  froze for 109 s and later for good. The software driver was inside one draw, with the texture tables held, and a tick
+  waited for those tables with the World held. The tick's side goes away with the models lane, the renderer's side is
+  rust-dx1's.
+- Run 2, `graphics.texture_filtering=1`: seven saves, quick loads, F9 pictures and restarts in 13 minutes, no freeze, and
+  a normal exit from the match to the desktop.
+- Run 2 also found that a restart can lose the loaded clock: `ui_game.rs` `clear_map` posts the physics' `Init` and the
+  load follows on another thread, so `Init` can come second. Not fixed here.
