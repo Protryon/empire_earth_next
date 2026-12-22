@@ -127,11 +127,12 @@ pub fn tile_set_terrain_type(t: P, kind: i32, x: i32, y: i32, m: P, sim_world: &
     super::global_objects::edit_map(
         m,
         |map| {
+            let tile_size = map.rts.mF1955F4;
             let terrain = &mut map.terrain;
             terrain.set_is_space(x as u32, y as u32, kind == TL_SPACE);
 
             if height < 0.0 {
-                if height < -(crate::rts::map::tile_size() as f64 * 0.75) {
+                if height < -(tile_size as f64 * 0.75) {
                     kind = TL_DEEP_WATER;
                 } else {
                     let mut count: i32 = 0;

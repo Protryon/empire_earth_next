@@ -203,7 +203,6 @@ fn message_move(
 /// game resumes presentation from the queue on its next unpaused round.
 pub(crate) fn show_dialog(
     owner: &crate::sim_world::WorldCell,
-    view: ee_sim::world::WorldView<'_>,
     manager: ee_sim::ids::ScenarioManagerId,
     id: ee_sim::scenario::round::DialogId,
     sim_world: &mut ee_sim::World,
@@ -212,7 +211,7 @@ pub(crate) fn show_dialog(
         if let Some(tape) = crate::sim_driver::input_tape::current() {
             tape.completed(ee_sim::scenario::round::DialogCompletion { id, paused: dialog_paused() });
         }
-        present_dialog(owner, view, manager, sim_world);
+        present_dialog(owner, manager, sim_world);
     }
 }
 
@@ -223,7 +222,6 @@ fn dialog_paused() -> bool {
 
 fn present_dialog(
     owner: &crate::sim_world::WorldCell,
-    view: ee_sim::world::WorldView<'_>,
     manager: ee_sim::ids::ScenarioManagerId,
     sim_world: &mut ee_sim::World,
 ) {
@@ -231,12 +229,13 @@ fn present_dialog(
     if dialog_paused() {
         return;
     }
+    let header = sim_world.published().expect("active scenario");
     let mut dialog = Dialog::Choose;
     let mut key = None;
     loop {
         let action = {
             let world = &mut *sim_world;
-            let action = dialog.resume(world, manager, view.in_cinematic());
+            let action = dialog.resume(world, manager, header.of(world).in_cinematic());
             if let Finish(_) = action {
                 let id = world.scenario().manager(manager).unwrap().fields.mShowingDialog.expect("posted dialog");
                 owner.route_dialog(key, id);
@@ -289,28 +288,28 @@ fn move_camera_to_start(
 pub(crate) fn update_manager(
     manager: ee_sim::ids::ScenarioManagerId,
     difficulty: i32,
-    view: ee_sim::world::WorldView<'_>,
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
 ) -> ee_sim::units::game_over::VictoryCheck {
     use ee_sim::scenario::{entry, round::RoundAction::*};
     use std::ops::ControlFlow::{Break, Continue};
-    let prefix = sound_prefix(view, shared);
+    let header = sim_world.published().expect("active scenario");
+    let prefix = sound_prefix(header.of(sim_world), shared);
     let mut round = entry::begin_round(
         manager,
         difficulty,
-        view,
+        header,
         owner,
         shared,
-        view.game_speed(),
+        header.of(sim_world).game_speed(),
         shared.clock.saved().mTickSeconds,
     )
     .with_physics(scenario_physics(owner))
     .with_sound_prefix(&prefix);
     loop {
         match round.run(sim_world) {
-            Continue(Dialog) => present_dialog(owner, view, manager, sim_world),
+            Continue(Dialog) => present_dialog(owner, manager, sim_world),
             Continue(Camera) => move_camera_to_start(owner, manager, sim_world),
             Break(check) => return check,
         }
@@ -350,18 +349,18 @@ fn scenario_physics(owner: &crate::sim_world::WorldCell) -> ee_sim::scenario::en
 }
 
 pub(crate) fn prepare_and_apply_pending(
-    view: ee_sim::world::WorldView<'_>,
     owner: &crate::sim_world::WorldCell,
     shared: &ee_sim::world::game_hooks::SharedWorld,
     prepare: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let prefix = sound_prefix(view, shared);
-    let mut startup = ee_sim::scenario::entry::Startup::new(view, owner, shared)
+    let header = sim_world.published().expect("live scenario world");
+    let prefix = sound_prefix(header.of(sim_world), shared);
+    let mut startup = ee_sim::scenario::entry::Startup::new(header, owner, shared)
         .with_physics(scenario_physics(owner))
         .with_sound_prefix(&prefix);
     if prepare {
-        release_media(owner, startup.prepare_media(), sim_world);
+        release_media(owner, startup.prepare_media(sim_world), sim_world);
     }
     while let Some(step) = {
         let world = &mut *sim_world;

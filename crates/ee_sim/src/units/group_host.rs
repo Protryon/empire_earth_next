@@ -180,7 +180,7 @@ mod live {
             }
         }
         fn continent_of(&self, unit: u64) -> u16 {
-            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, unit);
+            let (_, x, y) = crate::astar::cm_queries::unit_facts_in(self, crate::ids::UnitHandle::from_u64(unit));
             crate::units::rec::order_terrain(self)
                 .map_or(0, |r| r.continent_id_at_in(self, crate::astar::continent_grid::TilePoint { x, y }))
         }

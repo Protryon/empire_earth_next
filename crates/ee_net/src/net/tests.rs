@@ -2,10 +2,10 @@
 //! world traces equal the original C++ manager's): each recorded call is made again on a fresh Rust manager whose host
 //! answers from the record, and every op the Rust makes must be the next recorded one, with the same arguments.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 
-use crate::net::msgmgr::{Host, Msg, MsgMgr};
+use crate::net::msgmgr::{Host, Msg, MsgMgr, SLOT_NONE};
 
 /// A file: the record's number.
 type File = usize;
@@ -271,6 +271,10 @@ fn the_golden_sequences_replay() {
 #[derive(Default)]
 struct Log {
     calls: RefCell<Vec<String>>,
+    /// Run when a transfer's file is closed: another thread's work in the middle of a call.
+    on_close: RefCell<Option<Box<dyn Fn()>>>,
+    /// The slot whose answer to the stored messages is being logged.
+    answering: Cell<Option<u8>>,
 }
 
 impl Host for Log {
@@ -285,10 +289,10 @@ impl Host for Log {
         0x41
     }
     fn msg_is_response(&self, _: Msg, _: Msg) -> bool {
-        false
+        self.answering.get().is_some()
     }
     fn msg_slot(&self, _: Msg) -> u8 {
-        0
+        self.answering.get().unwrap_or(0)
     }
     fn msg_send_to(&self, slot: u8, m: Msg) -> u32 {
         self.calls.borrow_mut().push(format!("send {slot} {m}"));
@@ -313,7 +317,9 @@ impl Host for Log {
     fn process_system_message(&self, m: Msg) {
         self.calls.borrow_mut().push(format!("system {m}"));
     }
-    fn force_ct(&self) {}
+    fn force_ct(&self) {
+        self.calls.borrow_mut().push("force ct".to_owned());
+    }
     fn last_ct_message_id(&self) -> u32 {
         0
     }
@@ -338,7 +344,11 @@ impl Host for Log {
     fn file_open(&self, _: File) -> bool {
         true
     }
-    fn file_close(&self, _: File) {}
+    fn file_close(&self, _: File) {
+        if let Some(work) = &*self.on_close.borrow() {
+            work();
+        }
+    }
     fn file_length(&self, _: File) -> u32 {
         0
     }
@@ -376,6 +386,47 @@ fn the_ring_keeps_the_last_fifty_and_release_frees_queued_transfers() {
     assert_eq!(calls.iter().filter(|c| c.starts_with("deref")).count(), 50);
     assert_eq!(calls[0], "deref 1049");
     assert_eq!(calls[50..], ["free file 105".to_string(), "free file 106".to_string()]);
+}
+
+/// The game takes a slot out without the server's tick lock, so a tick can be sent in the middle of it.
+#[test]
+fn a_message_sent_while_a_slot_leaves_is_not_owed_by_it() {
+    let m = std::rc::Rc::new(MsgMgr::new(Log::default()));
+    m.register_slot(0xfe);
+    m.register_slot(3);
+    m.register_slot(4);
+    m.add_xfer(5, 0, 3);
+    let sender = std::rc::Rc::downgrade(&m);
+    *m.host.on_close.borrow_mut() = Some(Box::new(move || {
+        let m = sender.upgrade().unwrap();
+        m.send(1000, true);
+    }));
+    m.unregister_slot(3);
+    // the send thread and the game can both ask for the same player
+    m.unregister_slot(3);
+    assert_eq!(m.num_clients(), 2);
+    // the two that are left answer: nobody else is waited for
+    m.set_force_ct(true);
+    for slot in [0xfe, 4] {
+        m.host.answering.set(Some(slot));
+        m.log_response(99);
+    }
+    let calls = m.host.calls.borrow();
+    assert_eq!(
+        calls.iter().filter(|c| c.starts_with("send") || *c == "force ct").collect::<Vec<_>>(),
+        ["send 4 1000", "force ct"]
+    );
+}
+
+/// A message that only the leaving slot had not answered is answered by its leaving.
+#[test]
+fn a_message_owed_only_by_a_leaving_slot_is_answered() {
+    let m = MsgMgr::new(Log::default());
+    m.register_slot(3);
+    let number = m.send(1000, true);
+    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (1, 3));
+    m.unregister_slot(3);
+    assert_eq!((m.outstanding(number), m.who_has_not_responded(number)), (0, SLOT_NONE));
 }
 
 impl MsgMgr<Log> {

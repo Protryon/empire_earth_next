@@ -38,5 +38,7 @@ pub(crate) mod uit_pick;
 pub(crate) mod uit_sound;
 #[cfg(not(test))]
 pub(crate) mod uit_world;
+pub mod window_events;
+pub(crate) mod window_events_calls;
 pub(crate) mod world_form;
 pub(crate) mod world_stack;

@@ -147,15 +147,7 @@ function M.remembered(now, age, kind)
     return out
 end
 
-local cls_cache = {}
-function M.cls(t)
-    local c = cls_cache[t]
-    if c == nil then
-        c = ai.class(t) or {}
-        cls_cache[t] = c
-    end
-    return c
-end
+M.cls = require("lib.classes").reader("fleet", {})
 -- damage a second x 1000 (attack x 1000 / (reload + 2 s)), as upstream's fl_dps x 1000
 function M.dps(t)
     local c = M.cls(t)
@@ -184,9 +176,15 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- The scan (every 2 s): own warships (records), the enemy ships known, the prey, the coast, the danger zones, the
--- own docks, towers, boats and buildings. Kept in a module local: rebuilt from the engine every tick
+-- own docks, towers, boats and buildings. The squadrons and the navy read the last one between two scans, so the
+-- memory keeps it (mem.scan)
 
 local scan = {}
+
+-- a loaded game: the scan it was saved with
+function M.bind(mem)
+    scan = mem.scan or scan
+end
 
 local function records(ids)
     local out = {}
@@ -225,6 +223,7 @@ function M.scan(view, mem, exclude)
     local s = {t = now, ships = {}, es = {}, ev = {}, ec = {}, dz = {}, boats = {}, bld = {}, docks = {}, towers = {},
                eb = nil, ed = {}}
     scan = s
+    mem.scan = s
     local ex = {}
     for _, id in ipairs(exclude or {}) do
         ex[id] = true

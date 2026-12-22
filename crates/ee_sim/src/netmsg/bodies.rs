@@ -1122,12 +1122,12 @@ impl PlayerOrder {
 /// Timer and chat delivery may change the local seat. Read the published
 /// roster after both, including staged players. Gaia is never locked.
 fn lock_other_civilizations(world: &mut crate::World, local: Option<PlayerHandle>) {
-    let published = crate::world::view::WorldPublication::from_world(world).read();
-    if let Some(view) = published.view() {
-        let current = view.current_player_index();
-        for i in 1..view.num_players() as i64 {
+    if let Some(header) = world.published() {
+        let current = header.of(world).current_player_index();
+        for i in 1..header.of(world).num_players() as i64 {
             if i != current {
-                if let Some(player) = world.player_by_handle_mut(view.player_key(i as usize)) {
+                let player = header.of(world).player_key(i as usize);
+                if let Some(player) = world.player_by_handle_mut(player) {
                     player.saved.mCivilizationLocked = true;
                 }
             }

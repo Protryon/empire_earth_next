@@ -722,7 +722,6 @@ shims! {
     fn lobby_clear_game_list() = es_direct::lobby_clear_game_list;
     fn lobby_rejoin_room(flag: bool) -> bool = es_direct::lobby_rejoin_room;
     fn lobby_info_reset() = es_direct::lobby_info_reset;
-    fn lobby_start_time_now() = es_direct::lobby_start_time_now;
     fn server_allow_new_players(allow: bool) = es_direct::server_allow_new_players;
     fn server_set_game_state(state: u32) = es_direct::server_set_game_state;
     fn lobby_info_load() = es_direct::lobby_info_load;
@@ -816,8 +815,6 @@ shims! {
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn world_dump_media(spec: FileHandle, leaks: bool) = es_direct::world_dump_media;
     @sim_world: &ee_sim::World; fn send_enter_shift() = es_direct::send_enter_shift;
     @sim_world: &ee_sim::World; fn send_exit_shift() = es_direct::send_exit_shift;
-    fn protocol_clear() = es_direct::protocol_clear;
-    fn protocol_load() = ui15a_direct::protocol_load;
     @sim_world: &mut ee_sim::World; fn world_move_player_to_editor() = ui15a_direct::world_move_player_to_editor;
     fn time_of_day() -> ee_base::time::TimeOfDay = crate::gamecpp::time_of_day;
     fn saved_game_extension(out: EeScreensShimOut) = str_direct::saved_game_extension;
@@ -937,7 +934,7 @@ shims! {
     fn conductor_volume() -> f32 = ui15a_direct::conductor_volume;
     fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> = uit_globals::sound_manager;
     fn master_volume() -> f32 = uit_sound::master_volume;
-    // the window events' one-call ops (ui_calls.rs ui_event; the C++ switch until UI lane round 16)
+    // the window events' (window_events_calls.rs)
     fn ui_has_keyboard() -> bool = input_direct::ui_has_keyboard;
     fn ui_has_mouse() -> bool = input_direct::ui_has_mouse;
     fn ui_has_window_and_mouse() -> bool = input_direct::ui_has_window_and_mouse;
@@ -1092,6 +1089,8 @@ shims! {
     fn view_right() -> f32 = obj_direct::view_right;
     fn view_bottom() -> f32 = obj_direct::view_bottom;
     // EEUIManager.cpp's (ui_manager_calls.rs)
+    @sim_world: &mut ee_sim::World; fn um_attach_forms() = crate::ui_runtime::ui_objects_ffi::manager_forms;
+    fn um_music() = ui15a_direct::um_music;
     @sim_world: &mut ee_sim::World; fn um_load_database(manager: ManagerKey) = ui15a_direct::um_load_database;
     @sim_world: &mut ee_sim::World; fn um_set_in_editor(manager: ManagerKey) = uit_direct::um_set_in_editor;
     fn um_clear_multiplayer() = uit_direct::um_clear_multiplayer;
@@ -1522,9 +1521,7 @@ shims! {
     fn tp_ce_question(form: usize, index: u32, text: EeScreensShimText) = scr_direct::tp_ce_question;
     fn tt_spec_installed_directory(spec: FileHandle) = es_direct::tt_spec_installed_directory;
     fn tt_spec_fopen_read(spec: FileHandle) -> ee_base::fs::Result<()> = fs_direct::tt_spec_fopen_read;
-    fn tt_spec_scan_server(spec: FileHandle) = ui15a_direct::tt_spec_scan_server;
-    fn tt_server_host(out: EeScreensShimOut) = es_direct::tt_server_host;
-    fn tt_server_port(out: EeScreensShimOut) = es_direct::tt_server_port;
+    fn tt_server_address(spec: FileHandle, out: EeScreensShimOut) = ui15a_direct::tt_server_address;
     fn tt_cf_files_clear() = str_direct::tt_cf_files_clear;
     fn tt_cf_path_new() = fs_direct::tt_cf_path_new;
     fn tt_cf_directory_reset() = fs_direct::tt_cf_directory_reset;
@@ -1535,23 +1532,12 @@ shims! {
     fn tt_cf_path_dereference() = fs_direct::tt_cf_path_dereference;
     fn tt_lines_count() -> u32 = str_direct::tt_lines_count;
     fn tt_line(index: u32, out: EeScreensShimOut) = str_direct::tt_line;
-    fn tt_list_clear() = ui15a_direct::tt_list_clear;
-    fn tt_adapters_protocol_clear() = es_direct::tt_adapters_protocol_clear;
-    fn tt_adapters_protocol() = ui15a_direct::tt_adapters_protocol;
-    fn tt_adapters_has_protocol() -> bool = es_direct::tt_adapters_has_protocol;
-    fn tt_adapters_enumerate() = ui15a_direct::tt_adapters_enumerate;
-    fn tt_list_count() -> u32 = ui15a_direct::tt_list_count;
-    fn tt_list_item(index: u32, out: EeScreensShimOut) = ui15a_direct::tt_list_item;
+    fn tt_adapters(out: EeScreensShimOut) = ui15a_direct::tt_adapters;
     fn tt_output_devices() -> u32 = es_direct::tt_output_devices;
     fn tt_output_device(index: u32, out: EeScreensShimOut) = es_direct::tt_output_device;
-    fn tt_cs_scenarios() = ui15a_direct::tt_cs_scenarios;
-    fn tt_cs_progress_new() = fs_direct::tt_cs_progress_new;
-    @sim_world: &mut ee_sim::World; fn tt_cs_progress_load() -> i64 = ui15a_direct::tt_cs_progress_load;
-    fn tt_cs_progress_completed() = ui15a_direct::tt_cs_progress_completed;
-    fn tt_cs_progress_delete() = fs_direct::tt_cs_progress_delete;
-    fn tt_cs_progress_format() = str_direct::tt_cs_progress_format;
-    fn tt_cs_progress_print(a: u32, b: u32) = str_direct::tt_cs_progress_print;
-    fn tt_text_out(out: EeScreensShimOut) = str_direct::tt_text_out;
+    fn tt_cs_scenarios(out: EeScreensShimOut) = ui15a_direct::tt_cs_scenarios;
+    @sim_world: &mut ee_sim::World; fn tt_cs_completed(out: EeScreensShimOut) = ui15a_direct::tt_cs_completed;
+    fn tt_cs_progress(completed: u32, scenarios: u32, out: EeScreensShimOut) = str_direct::tt_cs_progress;
     fn tt_generator_display(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_display;
     fn tt_generator_name(index: u32, out: EeScreensShimOut) = es_direct::tt_generator_name;
     fn tt_engine_ai(choice: u64) -> usize = ui15a_direct::tt_engine_ai;
@@ -1902,8 +1888,6 @@ shims! {
     fn uim_delete_error_data(data: usize) = ui14a_direct::uim_delete_error_data;
     fn uim_post_event(event: EventKey) = es_direct::post_event;
     @sim_world: &mut ee_sim::World; fn uim_select_tab(tab: u8, b: i64) = ui15a_direct::uim_select_tab;
-    fn uim_motd(a: usize, b: usize) = str_direct::uim_motd;
-    fn uim_delete_wstring(text: usize) = ui_make::uim_delete_wstring;
     // EEUserInterface.cpp's game host (ui_game_calls.rs)
     @sim_world: &ee_sim::World; fn ug_screen_active(active: bool) = uit_direct::ug_screen_active;
     @sim_world: &mut ee_sim::World; @world_cell: &crate::sim_world::WorldCell; fn ug_path_reset() = ui15a_direct::ug_path_reset;

@@ -17,6 +17,7 @@ use crate::astar::storage::AStarRect;
 use crate::astar::sub_sector_pass::GateCheck;
 use crate::astar::world_view::view_hill_at;
 use crate::astar::world_view::{EeAStarWorldView, SearchView};
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::GameWorld;
 use crate::world::WorldView;
 
@@ -51,7 +52,7 @@ pub(crate) enum Kind {
     BoundedSpace,
     /// `EEAIBPGModifierEnemyIsAttackableByUnit`: the walker and its squared range
     Attackable {
-        unit: u64,
+        unit: UnitHandle,
         range_squared: f32,
     },
     /// `EEAIBPGModifierWallsDoNotBlock`
@@ -105,7 +106,7 @@ pub(super) fn new_for_machine(machine_type: i64, bounded: bool) -> Option<TilePl
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TileModifier {
     kind: Kind,
-    unit: u64,
+    unit: Option<UnitHandle>,
     start: crate::astar::continent_grid::TilePoint,
     avoid_units: bool,
     is_bounded: bool,
@@ -460,12 +461,12 @@ pub(crate) fn sub_sector_links_blocked(
 /// Take both references while deciding that the search is required.
 #[must_use]
 pub(crate) struct AttackModifier {
-    units: [u64; 2],
+    units: [UnitHandle; 2],
     plan: TilePlan,
 }
 
 impl AttackModifier {
-    pub(crate) fn retain(world: &mut crate::World, unit: u64, target: u64) -> Self {
+    pub(crate) fn retain(world: &mut crate::World, unit: UnitHandle, target: UnitHandle) -> Self {
         let units = [unit, target];
         for handle in units {
             if let Some(key) = world.units().id_of_handle(handle) {
@@ -492,7 +493,7 @@ impl AttackModifier {
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| search(self.plan, world)));
         let mut groups = GameGroups::for_owner(owner);
         for unit in self.units {
-            groups.dereference_unit(unit, world);
+            groups.dereference_unit(unit.raw_u64(), world);
         }
         match result {
             Ok(value) => value,

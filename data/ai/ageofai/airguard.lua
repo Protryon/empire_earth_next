@@ -145,15 +145,7 @@ local function isqrt(v)
 end
 
 -- a class by name, cached per game (ai.class is a charge a call)
-local cls_cache = {}
-local function cls(t)
-    local c = cls_cache[t]
-    if c == nil then
-        c = ai.class(t) or {}
-        cls_cache[t] = c
-    end
-    return c
-end
+local cls = require("lib.classes").reader("airguard", {})
 
 -- what a soldier is worth to train (soldier_score): hit points x attack over its price
 local function score(t)
