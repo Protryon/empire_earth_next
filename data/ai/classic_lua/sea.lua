@@ -686,7 +686,7 @@ fleet_step = function(view, memory, s)
     end
     f.t = view.time
     -- (FLEET.size from the Stone Age, FLEET.per_epoch more an epoch after it, FLEET.max at most)
-    local size = math.min(o.max, o.size + o.per_epoch * (view.epoch - 1))
+    local size = math.min(o.max, o.size + o.per_epoch * (view.era - 1))
     local g = claim(memory, size)
     -- the fleet kept: one more warship ordered at a time while short
     if (g == nil and 0 or #g.units) < size and view.time - (f.req_t or 0) >= o.request_ms then

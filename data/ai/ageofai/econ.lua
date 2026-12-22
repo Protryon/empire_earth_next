@@ -890,7 +890,7 @@ local function towers(view, mem, order, above)
             return stone_wanted
         end
     end
-    local max_towers = 4 + S.towers_max_epoch * view.epoch
+    local max_towers = 4 + S.towers_max_epoch * view.era
     if not S.defence_towers or busy or n >= max_towers or view.time - (mem.tower_t or 0) < 60000
             or view.citizens < 8 then
         return stone_wanted
