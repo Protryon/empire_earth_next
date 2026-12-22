@@ -250,7 +250,6 @@ fn the_rest() {
     assert_eq!(put(&mut f, FORM, 0x82, 3, b"x", sim_world, crate::sim_world::cell()), None);
     assert_eq!(f.calls(), "");
     let mut f = Fake::default();
-    f.answer("ll_check_load", &[1]);
     assert_eq!(
         put(&mut f, FORM, EE_SCREENS_TEXT_LE_OPEN_HEADER, 4, b"a\0b", sim_world, crate::sim_world::cell()),
         Some(3)

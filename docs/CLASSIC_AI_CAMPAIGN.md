@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Settlement construction
+
+Classic now [checks the full foundation](CLASSIC_FOUNDATIONS.md)
+against a resource patch, including orders that waited in a queue.
+On 16 fresh maps, unfinished settlements lost at 1 HP fell from 113
+to one. Deliveries rose 4.4% and land citizen losses fell from
+1,301 to 1,062. One map accounted for 141 of those 239 lives.
+Soldier losses rose by 49, with worse military exchange value.
+
 ## Upgraded soldiers
 
 Classic now [updates group membership](CLASSIC_ARMY_IDS.md) while old

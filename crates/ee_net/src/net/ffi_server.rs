@@ -296,6 +296,12 @@ impl ServerHost for SvFfiHost {
     fn publish(&self, protocol: usize, events: [&native::Event; 3], server: &mut usize, allow: bool) -> i32 {
         let r = pr_publish(protocol, SERVICE, &self.name, 2, events, server, allow, self.announce, self.adapter);
         self.server.store(*server, SeqCst);
+        if r != 0 {
+            eprintln!(
+                "network: the game's server could not take its ports (code {r}, system error {})",
+                ee_base::error::native_error()
+            );
+        }
         r
     }
     fn allow_new_connections(&self, protocol: usize, server: usize, allow: bool) {
