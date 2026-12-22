@@ -390,9 +390,8 @@ pub(crate) fn cbh_question(text: EeScreensShimText, form: usize, answer: u32) {
     let line = ee_base::ustring::until_nul(b);
     let yes = Question::Civilization { which: i64::from(answer), form };
     crate::menu::dialog_inputs_ffi::show(
-        crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION,
+        crate::menu::dialog::Display::Question,
         Request::new(line.to_vec(), [Some(Answer::Question(yes)), None]),
-        false,
     );
 }
 

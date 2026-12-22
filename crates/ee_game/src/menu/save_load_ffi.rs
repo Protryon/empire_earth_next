@@ -86,9 +86,8 @@ pub(crate) fn ask_delete(form: u32, control: u32, text: &[u8]) {
     use crate::menu::dialog::request::{Answer, Request};
     let yes = crate::iced_ui::delete_question(form, control).map(Answer::Delete);
     crate::menu::dialog_inputs_ffi::show(
-        crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION,
+        crate::menu::dialog::Display::Question,
         Request::new(text.to_vec(), [yes, None]),
-        false,
     );
 }
 

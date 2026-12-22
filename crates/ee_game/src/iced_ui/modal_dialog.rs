@@ -21,28 +21,28 @@ use super::ui_db::UiDb;
 /// Distinct from `dbuiforms.csv` IDs (`0..40`) and `FORM_SCENARIO_EDITOR` (`u32::MAX`).
 pub const FORM_MODAL_DIALOG: u32 = u32::MAX - 1;
 
-/// Toolkit control indices on `EEUIFError` (matching `menu/dialog.rs::construct` add order).
+/// Toolkit control indices on `EEUIFError` (in the order the original added them to its form).
 pub const CTL_LABEL: u32 = 0;
 pub const CTL_OK: u32 = 1;
 pub const CTL_NO: u32 = 2;
 pub const CTL_CANCEL: u32 = 3;
 pub const CTL_EDIT: u32 = 4;
 
-/// Fractional rectangles from `menu/dialog.rs` (1024 x 768 design).
-const RECT_PANEL: [f32; 4] = [295.0 / 1024.0, 262.0 / 768.0, 730.0 / 1024.0, 506.0 / 768.0];
-const RECT_LABEL: [f32; 4] = [325.0 / 1024.0, 300.0 / 768.0, 699.0 / 1024.0, 460.0 / 768.0];
-const RECT_LABEL_PASSWORD: [f32; 4] = [325.0 / 1024.0, 300.0 / 768.0, 699.0 / 1024.0, 420.0 / 768.0];
-const RECT_EDIT: [f32; 4] = [325.0 / 1024.0, 430.0 / 768.0, 699.0 / 1024.0, 460.0 / 768.0];
+/// Fractional rectangles (1024 x 768 design); `menu/dialog/golden.rs` holds them against the original's layout.
+pub(crate) const RECT_PANEL: [f32; 4] = [295.0 / 1024.0, 262.0 / 768.0, 730.0 / 1024.0, 506.0 / 768.0];
+pub(crate) const RECT_LABEL: [f32; 4] = [325.0 / 1024.0, 300.0 / 768.0, 699.0 / 1024.0, 460.0 / 768.0];
+pub(crate) const RECT_LABEL_PASSWORD: [f32; 4] = [325.0 / 1024.0, 300.0 / 768.0, 699.0 / 1024.0, 420.0 / 768.0];
+pub(crate) const RECT_EDIT: [f32; 4] = [325.0 / 1024.0, 430.0 / 768.0, 699.0 / 1024.0, 460.0 / 768.0];
 
-const RECT_BTN_CENTER: [f32; 4] = [451.0 / 1024.0, 465.0 / 768.0, 573.0 / 1024.0, 491.0 / 768.0];
-const RECT_BTN_Q_YES: [f32; 4] = [388.0 / 1024.0, 465.0 / 768.0, 510.0 / 1024.0, 491.0 / 768.0];
-const RECT_BTN_Q_NO: [f32; 4] = [514.0 / 1024.0, 465.0 / 768.0, 636.0 / 1024.0, 491.0 / 768.0];
-const RECT_BTN_YNC_YES: [f32; 4] = [325.0 / 1024.0, 465.0 / 768.0, 447.0 / 1024.0, 491.0 / 768.0];
-const RECT_BTN_YNC_NO: [f32; 4] = RECT_BTN_CENTER;
-const RECT_BTN_YNC_CANCEL: [f32; 4] = [577.0 / 1024.0, 465.0 / 768.0, 699.0 / 1024.0, 491.0 / 768.0];
+pub(crate) const RECT_BTN_CENTER: [f32; 4] = [451.0 / 1024.0, 465.0 / 768.0, 573.0 / 1024.0, 491.0 / 768.0];
+pub(crate) const RECT_BTN_Q_YES: [f32; 4] = [388.0 / 1024.0, 465.0 / 768.0, 510.0 / 1024.0, 491.0 / 768.0];
+pub(crate) const RECT_BTN_Q_NO: [f32; 4] = [514.0 / 1024.0, 465.0 / 768.0, 636.0 / 1024.0, 491.0 / 768.0];
+pub(crate) const RECT_BTN_YNC_YES: [f32; 4] = [325.0 / 1024.0, 465.0 / 768.0, 447.0 / 1024.0, 491.0 / 768.0];
+pub(crate) const RECT_BTN_YNC_NO: [f32; 4] = RECT_BTN_CENTER;
+pub(crate) const RECT_BTN_YNC_CANCEL: [f32; 4] = [577.0 / 1024.0, 465.0 / 768.0, 699.0 / 1024.0, 491.0 / 768.0];
 
-/// Exact toolkit colours (`menu/dialog.rs` & `menu/shells_dialog.rs`).
-const PARCHMENT_BG: Color = Color::from_rgb(0.91, 0.85, 0.73);
+/// Exact toolkit colours.
+pub(crate) const PARCHMENT_BG: Color = Color::from_rgb(0.91, 0.85, 0.73);
 const TEXT_COLOR: Color = Color::BLACK;
 const BUTTON_BG_COLOR: Color = Color::from_rgba(1.0, 1.0, 1.0, 0.4);
 const BUTTON_PRESSED_BG: Color = Color::from_rgba(0.85, 0.85, 0.85, 0.55);
@@ -50,7 +50,7 @@ const BUTTON_FOCUS_COLOR: Color = Color::from_rgb(0.61, 0.46, 0.0);
 const EDIT_BG_COLOR: Color = Color::WHITE;
 const EDIT_SELECTION_COLOR: Color = Color::from_rgb(0.61, 0.46, 0.0);
 
-/// The `dbuifonts` row `EEUIFError` draws with (`EE_SCREENS_DLG_FONT`: `UIFontTable::CreateClosestFont(0x1c, ...)`,
+/// The `dbuifonts` row `EEUIFError` draws with (`UIFontTable::CreateClosestFont(0x1c, ...)`,
 /// `tahoma_16`), scaled to the window's height over 768.
 const DIALOG_FONT_ROW: u32 = 0x1c;
 
@@ -61,7 +61,7 @@ fn dialog_font(db: &UiDb) -> Result<ControlFont, String> {
 }
 const BUTTON_BORDER: f32 = 1.0;
 
-/// Scales an `EEUIFError` button rectangle (`EE_SCREENS_DLG_CALC`: fractional sides of `size.width`/`size.height`
+/// Scales an `EEUIFError` button rectangle (fractional sides of `size.width`/`size.height`
 /// with exclusive right/bottom edges, e.g. `[388, 465, 510, 491]` -> `x=388, y=465, w=122, h=26` at 1024x768).
 fn dlg_button_rect(frac: [f32; 4], size: Size) -> Rectangle {
     let [x0, y0, x1, y1] = frac;
@@ -72,18 +72,18 @@ fn dlg_button_rect(frac: [f32; 4], size: Size) -> Rectangle {
     Rectangle { x: l, y: t, width: (r - l).max(0.0), height: (b - t).max(0.0) }
 }
 
-/// Which of the 5 `EEUIFError` modes is active (`menu/dialog.rs`).
+/// Which of the 5 `EEUIFError` modes is active (`Display::mode` in `menu/dialog.rs`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogMode {
-    /// Informational message with optional OK button (`EE_SCREENS_DIALOG_MESSAGE`).
+    /// Informational message with optional OK button.
     Message { show_ok: bool },
-    /// Two-button Yes / No confirmation (`EE_SCREENS_DIALOG_QUESTION`).
+    /// Two-button Yes / No confirmation.
     Question,
-    /// Three-button Yes / No / Cancel prompt (`EE_SCREENS_DIALOG_YES_NO_CANCEL`).
+    /// Three-button Yes / No / Cancel prompt.
     YesNoCancel,
-    /// Single-line text or password entry with OK button (`EE_SCREENS_DIALOG_PASSWORD`).
+    /// Single-line text or password entry with OK button.
     Password,
-    /// Single Cancel button (`EE_SCREENS_DIALOG_CANCEL`).
+    /// Single Cancel button.
     Cancel,
 }
 
@@ -103,14 +103,6 @@ pub enum TextAlign {
 }
 
 impl TextAlign {
-    pub const fn from_raw(raw: u32) -> Self {
-        match raw {
-            0 => TextAlign::Left,
-            1 => TextAlign::Center,
-            _ => TextAlign::Right,
-        }
-    }
-
     const fn to_toolkit(self) -> Align {
         match self {
             TextAlign::Left => Align::Left,
@@ -118,18 +110,6 @@ impl TextAlign {
             TextAlign::Right => Align::Right,
         }
     }
-}
-
-/// Read-only view of a Display plan.
-pub trait ModalDialogHost {
-    /// Returns the message label text (control 0).
-    fn label_text(&mut self) -> String;
-    /// Returns the message label alignment (`0` left, `1` center, `2` right).
-    fn label_alignment(&mut self) -> u32;
-    /// Returns `(visible, caption)` for button `control` (`CTL_OK`, `CTL_NO`, or `CTL_CANCEL`).
-    fn button_state(&mut self, control: u32) -> (bool, String);
-    /// Returns `(visible, text, is_password)` for the edit box (`CTL_EDIT`).
-    fn edit_state(&mut self) -> (bool, String, bool);
 }
 
 /// Snapshot of the live `EEUIFError` dialog state (read on the UI thread).
@@ -143,32 +123,6 @@ pub struct Snapshot {
     pub cancel_label: String,
     pub edit_text: String,
     pub is_password: bool,
-}
-
-impl Snapshot {
-    /// Reads all live dialog controls from `host` and derives the active [`DialogMode`].
-    pub fn read(host: &mut impl ModalDialogHost) -> Snapshot {
-        let message = host.label_text();
-        let align = TextAlign::from_raw(host.label_alignment());
-        let (ok_vis, ok_label) = host.button_state(CTL_OK);
-        let (no_vis, no_label) = host.button_state(CTL_NO);
-        let (cancel_vis, cancel_label) = host.button_state(CTL_CANCEL);
-        let (edit_vis, edit_text, is_password) = host.edit_state();
-
-        let mode = if edit_vis {
-            DialogMode::Password
-        } else if ok_vis && no_vis && cancel_vis {
-            DialogMode::YesNoCancel
-        } else if ok_vis && no_vis {
-            DialogMode::Question
-        } else if !ok_vis && !no_vis && cancel_vis {
-            DialogMode::Cancel
-        } else {
-            DialogMode::Message { show_ok: ok_vis }
-        };
-
-        Snapshot { mode, message, align, ok_label, no_label, cancel_label, edit_text, is_password }
-    }
 }
 
 /// Messages produced by the modal dialog widgets.
@@ -413,7 +367,7 @@ impl ModalDialogScreen {
             lines = font.wrap(&self.snapshot.message, wrap_w);
         }
 
-        // Vertical centering matches `dialog.rs::open` for `EE_SCREENS_DIALOG_MESSAGE`.
+        // Vertical centering as the original's `Open` did for a message.
         let y_offset = if center_vertically && !needs_scroll {
             let lines_fit = ((rect.height / line_h).floor() as i32 - 2).max(0) as usize;
             if lines_fit > lines.len() {

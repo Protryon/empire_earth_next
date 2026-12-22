@@ -654,10 +654,10 @@ impl SessionHost for CommandContext<'_> {
     }
     fn show_string(&mut self, id: u32, restart_client: bool) {
         use crate::menu::dialog::request::{Answer, Request};
-        use crate::menu::dialog::EE_SCREENS_DIALOG_MESSAGE;
+        use crate::menu::dialog::Display;
         let text = resource_string(id.into()).unwrap_or_default().to_vec();
         let close = restart_client.then(|| Answer::RestartClient(self.owner.expect("restart session")));
-        crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, Request::new(text, [close, None]), true);
+        crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: true }, Request::new(text, [close, None]));
     }
     fn is_server(&mut self) -> bool {
         net::global().is_server()

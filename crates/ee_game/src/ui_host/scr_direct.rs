@@ -95,20 +95,19 @@ pub(crate) fn header_load(header: usize, file: ee_base::fs::FileHandle, sim_worl
 // DisplayMessage and DisplayQuestion, centred, their callbacks Rust's
 
 use crate::menu::dialog::request::{Answer, Question, Request, ScreenAnswer};
-use crate::menu::dialog::{EE_SCREENS_DIALOG_MESSAGE, EE_SCREENS_DIALOG_QUESTION};
+use crate::menu::dialog::Display;
 use crate::ui_host::scratch::WideSlot as S;
 
 fn question(t: &[u8], answers: [Option<Question>; 2]) {
     crate::menu::dialog_inputs_ffi::show(
-        EE_SCREENS_DIALOG_QUESTION,
+        Display::Question,
         Request::new(t.to_vec(), answers.map(|q| q.map(Answer::Question))),
-        false,
     );
 }
 
 /// `gUIManager->DisplayMessage(text, true, NULL, callback, flag)`.
 fn message(t: &[u8], action: Option<ScreenAnswer>, flag: bool) {
-    crate::menu::dialog_inputs_ffi::show(EE_SCREENS_DIALOG_MESSAGE, Request::screen(t, action), flag);
+    crate::menu::dialog_inputs_ffi::show(Display::Message { show_ok: flag }, Request::screen(t, action));
 }
 
 /// The text of the `UWideString` scratch slot `slot`.
@@ -138,9 +137,8 @@ pub(crate) fn tp_message_close_campaign(t: EeScreensShimText) {
 
 pub(crate) fn tp_question(t: EeScreensShimText) {
     crate::menu::dialog_inputs_ffi::show(
-        EE_SCREENS_DIALOG_QUESTION,
+        Display::Question,
         Request::screen(text(t), Some(ScreenAnswer::RestoreDefaults)),
-        false,
     );
 }
 
@@ -168,9 +166,8 @@ pub(crate) fn tp_save_question(post: u32, t: EeScreensShimText) {
     let Some(save) = crate::menu::question_answers_ffi::SAVE.take() else { return };
     debug_assert_eq!(post != 0, matches!(save, PendingSave::Action(_)));
     crate::menu::dialog_inputs_ffi::show(
-        EE_SCREENS_DIALOG_QUESTION,
+        Display::Question,
         Request::new(text(t).to_vec(), [Some(Answer::Save(save)), None]),
-        false,
     );
 }
 

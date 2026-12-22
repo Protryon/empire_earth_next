@@ -185,9 +185,8 @@ impl LobbyHost for LobbyFormHost {
             TextTarget::BootQuestion => {
                 if let Some(player) = self.boot.take() {
                     crate::menu::dialog_inputs_ffi::show(
-                        crate::menu::dialog::EE_SCREENS_DIALOG_QUESTION,
+                        crate::menu::dialog::Display::Question,
                         crate::menu::dialog::request::Request::boot(text, player),
-                        false,
                     );
                 }
             }
