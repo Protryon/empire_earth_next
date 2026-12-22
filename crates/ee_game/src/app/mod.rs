@@ -25,7 +25,7 @@ pub mod camera;
 pub mod cheat_capture;
 pub mod game_options;
 pub mod map_capture;
-pub use ee_sim::app::minimap;
+pub mod minimap;
 pub mod save_io;
 pub mod settings;
 pub mod settings_ffi;

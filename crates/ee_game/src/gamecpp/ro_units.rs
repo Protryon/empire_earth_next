@@ -69,7 +69,7 @@ impl OpacityHost for Opacity<'_> {
 /// front of the near clipping plane) and whether it is drawn translucent.
 pub(super) fn unit_opacity(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     unit: UnitId,
     stats_scale: f32,
     show_hidden: i32,
@@ -106,7 +106,7 @@ fn ru_units_effects(g: &mut System) {
 /// The frame's render lists drawn by ee_gfx (the models and rings, or the labels) with the scene's settings, in the
 /// graphics system the caller holds (`g`).
 pub fn ee_gamecpp_ru_draw(g: &mut System, session: &ee_sim::world::game_hooks::SharedWorld, labels: bool) {
-    let camera = &session.camera;
+    let camera = &g.renderer().media().camera.clone();
     let (grid_phase, camera_yaw) = {
         let scene = super::render_object::scene_of(g);
         (scene.grid_phase(), scene.environment(|e| e.env.camera_yaw))

@@ -149,7 +149,7 @@ impl VolcanoSite {
         use crate::tech::{calamity_class::ClassKey, calamity_update::kind};
         let target = crate::units::unit_queries::UnitQueries { unit, class: None }.resolve(world);
         let view = target.view()?;
-        let class = world.shared.environment.calamities.class(ClassKey::Index(kind::VOLCANO as u32))?;
+        let class = world.calamity_classes.class(ClassKey::Index(kind::VOLCANO as u32))?;
         Some(Self { radii: class.radii, center: super::unit_geom::position(&view) })
     }
 

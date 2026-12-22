@@ -97,12 +97,8 @@ impl ag::AgRecords for crate::World {
     }
     fn can_cast(&self, u: u64, (calamity, node): (u64, u64)) -> bool {
         let Some((unit, class)) = super::rec::unit_and_class_in(self, u) else { return false };
-        let cost = self
-            .shared
-            .environment
-            .calamities
-            .class(crate::tech::calamity_class::ClassKey::Handle(calamity))
-            .map_or(0, |c| c.cost);
+        let cost =
+            self.calamity_classes.class(crate::tech::calamity_class::ClassKey::Handle(calamity)).map_or(0, |c| c.cost);
         unit.complex.mPower >= cost
             && class.is_some_and(|ty| {
                 crate::ids::TechNodeId::from_raw(node)

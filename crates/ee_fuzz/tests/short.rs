@@ -30,13 +30,23 @@ fn session(names: &[&str]) {
 
 #[test]
 fn network() {
-    session(&["netmsg", "packet_factory", "unit_lists", "tcp_datagrams", "client_receive", "recording", "discovery"]);
+    session(&[
+        "netmsg",
+        "packet_factory",
+        "unit_lists",
+        "commands",
+        "tcp_datagrams",
+        "client_receive",
+        "recording",
+        "discovery",
+    ]);
 }
 
 #[test]
 fn saved_games() {
     session(&["compression", "chunk", "archive", "save_header", "save_file", "save_start", "save_roster"]);
     session(&["save_terrain", "save_regions", "path_storage", "graph_storage", "civ_file"]);
+    session(&["save_effects", "ai_blocks", "input_batches", "match_archive"]);
 }
 
 #[test]
@@ -46,7 +56,7 @@ fn data_text() {
 
 #[test]
 fn media() {
-    session(&["png", "gltf", "glb"]);
+    session(&["png", "jpeg", "gltf", "glb"]);
 }
 
 #[test]

@@ -653,7 +653,7 @@ pub(super) fn restore_all(world: &mut crate::World, player: u64, version: (u32, 
         if let Some(mut note) = scope {
             note.word(result as u32);
             note.center_state(center);
-            note.finish_placement(None);
+            note.finish_placement(world);
         }
         if result != 0 {
             return result;

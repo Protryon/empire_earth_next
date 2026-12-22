@@ -28,6 +28,7 @@
 #[path = "player_wonders.rs"]
 pub(crate) mod wonders;
 
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 pub use crate::world::player_fields::EeUnitsPlayerWonders;
 
@@ -306,11 +307,12 @@ impl UnitQuery {
     }
 }
 
+/// The icon bar's refresh when the local player's active group holds the unit or its passenger.
 pub(crate) fn selected_panel_in(
     world: &crate::World,
     unit: u64,
     passenger: u64,
-) -> Option<&crate::world::ui_posts::UiRegistration> {
+) -> Option<crate::world::ui_posts::IconRefresh> {
     let owner = world.units().get_by_handle(unit)?.rts.mPlayer?;
     let local = crate::world::WorldView::from_world(world)?.current_player()?.handle();
     if world.player_handle(owner) != local {
@@ -318,7 +320,8 @@ pub(crate) fn selected_panel_in(
     }
     let group = world.player_by_handle(local)?.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw);
     let members = &world.groups().get_raw(group as u64)?.units;
-    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger))).then_some(&world.shared.ui)
+    (members.contains(&unit) || (passenger != 0 && members.contains(&passenger)))
+        .then(crate::world::ui_posts::IconRefresh::new)
 }
 
 pub(super) fn counts_death(world: &crate::World, unit: u64) -> bool {
@@ -690,6 +693,12 @@ impl super::player::PlayerQuery for UnitList {
     }
 }
 
+impl From<Option<PlayerHandle>> for Roster {
+    fn from(player: Option<PlayerHandle>) -> Self {
+        Self::Player(PlayerHandle::opt_u64(player))
+    }
+}
+
 impl From<u64> for Roster {
     fn from(player: u64) -> Self {
         Self::Player(player)
@@ -697,6 +706,11 @@ impl From<u64> for Roster {
 }
 
 impl Roster {
+    /// [`Self::resolve`] by the player's own type.
+    pub(crate) fn resolve_key(self, world: &crate::World) -> Option<PlayerHandle> {
+        PlayerHandle::from_u64(self.resolve(world))
+    }
+
     /// Resolve the published header first. A staged player can occupy the
     /// header slot while the installed arena still refers to another player.
     pub(crate) fn resolve(self, world: &crate::World) -> u64 {
@@ -1182,7 +1196,6 @@ enum RosterEdit {
     Released,
     Remove(Removal),
     Account(CapitolChange),
-    Permissions(CapitolChange),
 }
 
 enum RosterResult {
@@ -1198,7 +1211,6 @@ enum RosterResult {
     Wonder(wonders::Pause),
     Site(super::cu_records::FinalRelease),
     Next(Option<RosterCall>),
-    Refresh(CapitolChange, std::sync::Arc<crate::world::ui_posts::UiPosts>),
 }
 impl super::step::UnitStep<'_> {
     fn roster_info(&self) -> EeUnitsPlayerUnit {
@@ -1436,12 +1448,6 @@ impl RosterEdit {
                         walk.edit = Self::Account(CapitolChange::Taken);
                     }
                 }
-                RosterResult::Refresh(change, ui) => {
-                    ui.refresh_group();
-                    // A refresh may replace the tree or the unit. Resolve
-                    // both again without changing the capitol count twice.
-                    walk.edit = Self::Permissions(change);
-                }
             }
         }
     }
@@ -1466,15 +1472,11 @@ impl RosterEdit {
                 }
                 next => return RosterResult::Next(next),
             },
-            Self::Account(change) | Self::Permissions(change) => change,
+            Self::Account(change) => change,
             _ => unreachable!("non-accounting roster edit"),
         };
-        if matches!(self, Self::Permissions(_)) {
-            change.apply_permissions(world, player);
-        } else if change.needs_permissions(world, player, info) {
-            if let Some(ui) = world.shared.ui.current() {
-                return RosterResult::Refresh(change, ui);
-            }
+        if change.needs_permissions(world, player, info) {
+            crate::world::ui_posts::UiPost::RefreshGroup.queue(world);
             change.apply_permissions(world, player);
         }
         if change == CapitolChange::Taken {
@@ -1583,9 +1585,7 @@ impl<'a, H: PlayerHost + ?Sized> Player<'a, H> {
                 if change == CapitolChange::Placed && state.shutdown {
                     return;
                 }
-                if change == CapitolChange::Placed || state.interface {
-                    self.h.refresh_group();
-                }
+                self.h.refresh_group();
                 let obsolete = self.h.obsolete(TECH_SETTLEMENT);
                 change.permissions(obsolete, |id, allowed| self.h.allow(id, allowed));
             }

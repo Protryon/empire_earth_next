@@ -137,7 +137,7 @@ fn init_game(
         }
         // Rust-owned global objects (was Empire Earth.cpp's EE_CONSTRUCT_GLOBAL; constructed in original link order)
         #[cfg(not(test))]
-        gamecpp::global_objects::init_globals(&session.shared.camera, sim_world);
+        gamecpp::global_objects::init_globals(&owner.camera, sim_world);
         // The database tree belongs to the active world's technology store.
         ({
             let world = &mut *sim_world;
@@ -203,6 +203,7 @@ pub mod preload;
 // the pre-loading thread's media objects' bodies (EEGraphicObject, EEGraphicEffect, EESoundObject, EEMusicObject;
 // world lane round 2)
 pub mod preload_media;
+pub(crate) mod preload_queue;
 
 // a player's campaign progress (EECampaignProgress whole; world lane round 1)
 pub mod campaign;

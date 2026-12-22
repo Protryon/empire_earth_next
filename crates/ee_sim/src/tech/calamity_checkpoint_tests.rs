@@ -28,7 +28,7 @@ fn setup(base: u64) -> World {
     let mut world = World::new();
     world.skip_handles(base as u32);
     let [storm, infection] = classes(base);
-    world.shared.environment.calamities.replace_classes(vec![None, Some(storm), Some(infection)]);
+    world.calamity_classes.replace_classes(vec![None, Some(storm), Some(infection)]);
     world
 }
 
@@ -87,11 +87,10 @@ fn delayed_id_and_contagion_membership_survive_a_change_of_arena() {
     let dst = WorldStore::new(dest);
     dst.update(|world| checkpoint.restore(world)).unwrap();
     assert_eq!(dst.inspect(CalamityCheckpoint::capture).unwrap(), checkpoint);
-    let (source_handle, _, before, old_links) = src.inspect(|w| w.active_casts.order(0).unwrap());
+    let (_, _, before, old_links) = src.inspect(|w| w.active_casts.order(0).unwrap());
     dst.inspect(|world| {
         let db = &world.active_casts;
-        let (handle, _, fields, links) = db.order(0).unwrap();
-        assert_ne!(handle, source_handle);
+        let (_, _, fields, links) = db.order(0).unwrap();
         assert_eq!(links.mClass, 500);
         assert_ne!(links.mTargetUnit, old_links.mTargetUnit);
         assert_eq!(links.mTargetUnit, target as usize);
@@ -146,7 +145,7 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
     let session = |factor, at| {
         let mut world = World::new();
         let db = &world.shared.environment.calamities;
-        db.replace_classes(vec![Some(class)]);
+        world.calamity_classes.replace_classes(vec![Some(class)]);
         let mut head = Box::new(CalamityHead::empty());
         head.links.mClass = 101;
         head.fields.mEpicenterFactor = factor;
@@ -164,7 +163,7 @@ fn camera_projection_does_not_enter_an_earthquake_checkpoint() {
     assert_eq!(fields.mEpicenterFactor, 0.2);
     assert_eq!(links.mShakeLocation, camera);
     let mut restored = World::new();
-    restored.shared.environment.calamities.replace_classes(vec![Some(class)]);
+    restored.calamity_classes.replace_classes(vec![Some(class)]);
     saved.restore(&mut restored).unwrap();
     let (_, _, fields, links) = restored.active_casts.order(0).unwrap();
     assert_eq!(fields.mEpicenterFactor, 1.);

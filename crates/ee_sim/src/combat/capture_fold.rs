@@ -68,8 +68,7 @@ impl Default for Fold {
     }
 }
 
-/// A recording owns these accumulators. Its stream lock covers the filter,
-/// the fold and any resulting write, so a batch cannot migrate across worlds.
+/// A recording's writer owns these accumulators, so a batch cannot migrate across worlds.
 pub(crate) struct Folder {
     pub(crate) tag: u32,
     full: bool,

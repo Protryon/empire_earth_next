@@ -4,6 +4,7 @@
 //! target this builds for (no x87, no fused multiply-add).
 #![allow(clippy::needless_range_loop)]
 
+use std::cell::Cell;
 use std::collections::HashMap;
 
 use crate::document::{
@@ -173,16 +174,6 @@ struct Model {
     children: Vec<Model>,
 }
 
-fn floats(d: &Data, a: &Accessor) -> Result<Vec<f32>, Failure> {
-    d.floats(a).ok_or_else(|| Failure(b"an accessor cannot be read".to_vec()))
-}
-
-fn ints(d: &Data, a: &Accessor) -> Result<Vec<u64>, Failure> {
-    // integers below 2^24 are exact; gltf.py reads them the same way. The sources are u8/u16/u32 (checked by the
-    // caller), so the float-to-integer cast never sees a negative or out-of-range value.
-    Ok(floats(d, a)?.iter().map(|&f| f as u64).collect())
-}
-
 // gltf.py compute_bbox
 /// A model vertex as the game stores it: position, normal, texture coordinates.
 type Vertex = [f32; 8];
@@ -276,10 +267,48 @@ type ExtraLod = (Vec<(u32, u32)>, Vec<u64>);
 
 struct Importer<'a, 'b> {
     data: &'b Data<'a>,
+    /// How many numbers may still be made of the file ([`Importer::spend`])
+    left: Cell<u64>,
     channels: HashMap<(usize, TargetPath), Sampler>,
 }
 
-impl Importer<'_, '_> {
+impl<'a, 'b> Importer<'a, 'b> {
+    /// The numbers any file may take, and those more for each byte of its buffers. A few bytes of JSON can ask for an
+    /// accessor of zeros, a morph target or a shared mesh again and again; no real model comes near.
+    const NUMBERS: u64 = 1 << 24;
+    const NUMBERS_PER_BYTE: u64 = 64;
+
+    fn new(data: &'b Data<'a>) -> Self {
+        let bytes: u64 = data.buffers.iter().filter_map(|b| b.data.as_ref()).map(|bytes| bytes.len() as u64).sum();
+        let left = Self::NUMBERS.saturating_add(bytes.saturating_mul(Self::NUMBERS_PER_BYTE));
+        Importer { data, left: Cell::new(left), channels: HashMap::new() }
+    }
+
+    /// Before `numbers` numbers are made: whether the file may have them.
+    fn spend(&self, numbers: u64) -> Result<(), Failure> {
+        let Some(left) = self.left.get().checked_sub(numbers) else {
+            return fail("the model is far larger than its file");
+        };
+        self.left.set(left);
+        Ok(())
+    }
+
+    fn floats(&self, a: &Accessor) -> Result<Vec<f32>, Failure> {
+        self.spend(a.count.saturating_mul(document::num_components(a.ty)))?;
+        self.data.floats(a).ok_or_else(|| Failure(b"an accessor cannot be read".to_vec()))
+    }
+
+    fn ints(&self, a: &Accessor) -> Result<Vec<u64>, Failure> {
+        // integers below 2^24 are exact; gltf.py reads them the same way. The sources are u8/u16/u32 (checked by the
+        // caller), so the float-to-integer cast never sees a negative or out-of-range value.
+        Ok(self.floats(a)?.iter().map(|&f| f as u64).collect())
+    }
+
+    fn indices(&self, a: &Accessor) -> Result<Vec<u64>, Failure> {
+        self.spend(a.count)?;
+        self.data.index_values(a).ok_or_else(|| Failure(b"an accessor cannot be read".to_vec()))
+    }
+
     fn accessor(&self, r: Ref) -> &Accessor {
         &self.data.accessors[r as usize - 1]
     }
@@ -314,31 +343,32 @@ impl Importer<'_, '_> {
             let Some(pa) = attribute(&p.attributes, AttributeKind::Position) else {
                 return fail("a primitive without POSITION");
             };
-            let pos = floats(d, self.accessor(pa.accessor))?;
+            let pos = self.floats(self.accessor(pa.accessor))?;
             let n = pos.len() / 3;
             let nor = match attribute(&p.attributes, AttributeKind::Normal) {
-                Some(a) => floats(d, self.accessor(a.accessor))?,
+                Some(a) => self.floats(self.accessor(a.accessor))?,
                 None => vec![0.0; 3 * n],
             };
             let uv = match attribute(&p.attributes, AttributeKind::Texcoord) {
-                Some(a) => floats(d, self.accessor(a.accessor))?,
+                Some(a) => self.floats(self.accessor(a.accessor))?,
                 None => vec![0.0; 2 * n],
             };
             if nor.len() != 3 * n || uv.len() != 2 * n {
                 return fail("attribute counts differ");
             }
             counts[pi] = n;
+            self.spend((fc as u64).saturating_mul(8 * n as u64))?;
             pverts[pi].resize(fc, Vec::new());
             for f in 0..fc {
                 let (mut fp, mut fn_) = (pos.clone(), nor.clone());
                 if f > 0 {
                     let t = &p.targets[f - 1];
                     let dp = match attribute(t, AttributeKind::Position) {
-                        Some(a) => floats(d, self.accessor(a.accessor))?,
+                        Some(a) => self.floats(self.accessor(a.accessor))?,
                         None => vec![0.0; 3 * n],
                     };
                     let dn = match attribute(t, AttributeKind::Normal) {
-                        Some(a) => floats(d, self.accessor(a.accessor))?,
+                        Some(a) => self.floats(self.accessor(a.accessor))?,
                         None => vec![0.0; 3 * n],
                     };
                     if dp.len() != 3 * n || dn.len() != 3 * n {
@@ -358,7 +388,7 @@ impl Importer<'_, '_> {
             }
             if p.indices != 0 {
                 let a = self.accessor(p.indices);
-                pidx[pi] = d.index_values(a).ok_or_else(|| Failure(b"an accessor cannot be read".to_vec()))?;
+                pidx[pi] = self.indices(a)?;
             } else {
                 pidx[pi] = (0..n as u64).collect();
             }
@@ -441,7 +471,7 @@ impl Importer<'_, '_> {
                 {
                     return fail("EE_model frameFixes does not match the vertices");
                 }
-                let values = floats(d, a)?;
+                let values = self.floats(a)?;
                 let Some((size, base)) = d.sparse_index_bytes(a) else {
                     return fail("EE_model frameFixes does not match the vertices");
                 };
@@ -535,7 +565,7 @@ impl Importer<'_, '_> {
                     break;
                 }
                 let arr = match accessor {
-                    Some(a) => ints(d, a)?,
+                    Some(a) => self.ints(a)?,
                     None => Vec::new(),
                 };
                 let mut ranges = Vec::with_capacity(nmat);
@@ -802,7 +832,7 @@ fn import(mut d: Data, mut resolve: Option<&mut Resolver>) -> Result<Model, Fail
     if document::validate(&d).is_err() {
         return fail("the glTF is not valid (cgltf_validate)");
     }
-    let mut importer = Importer { data: &d, channels: HashMap::new() };
+    let mut importer = Importer::new(&d);
     let Some(root) = root_node(&d) else { return fail("no node with a mesh") };
     let mut above = IDENTITY;
     let mut k = d.nodes[root].parent;
@@ -831,8 +861,8 @@ fn import(mut d: Data, mut resolve: Option<&mut Resolver>) -> Result<Model, Fail
             }
             let s = &an.samplers[ch.sampler as usize - 1];
             let sampler = Sampler {
-                times: floats(&d, importer.accessor(s.input))?,
-                values: floats(&d, importer.accessor(s.output))?,
+                times: importer.floats(importer.accessor(s.input))?,
+                values: importer.floats(importer.accessor(s.output))?,
                 mode: s.interpolation,
             };
             importer.channels.insert((ch.target_node as usize - 1, ch.target_path), sampler);
@@ -1008,6 +1038,21 @@ mod tests {
 
     fn refused(doc: &[u8], resolve: Option<&mut Resolver>) -> Vec<u8> {
         gltf_to_model(doc, resolve, SharedFrames(&[])).unwrap_err().0
+    }
+
+    /// A frame of `{}` costs three bytes of the file, and holds every vertex again.
+    #[test]
+    fn a_model_far_larger_than_its_file_is_refused() {
+        let text = String::from_utf8(triangle_gltf()).unwrap();
+        // the attributes without a buffer view, which are as many zeros as they say
+        let zeros = (0..4).fold(text, |text, view| text.replacen(&format!(r#""bufferView":{view},"#), "", 1));
+        let zeros = zeros.replace(r#"{"componentType":5126,"count":3,"#, r#"{"componentType":5126,"count":3000,"#);
+        let with = |frames: usize| {
+            let targets = format!("[{}{{}}]", "{},".repeat(frames - 2));
+            zeros.replacen(r#"[{"POSITION":3}]"#, &targets, 1).into_bytes()
+        };
+        assert_eq!(gltf_to_model(&with(50), None, SharedFrames(&[])).unwrap().result, Ok(()));
+        assert_eq!(refused(&with(1000), None), b"the model is far larger than its file");
     }
 
     #[test]

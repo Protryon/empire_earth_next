@@ -32,9 +32,6 @@ impl TriggerHost for Host<'_> {
         self.0.camera.set_scene_current(false);
         self.0.camera.set_following(false);
         self.0.camera.set_lists_current(false);
-        if sim_world.shared.minimap.installed() {
-            crate::gamecpp::minimap::refresh_view(sim_world);
-        }
         self.redraw();
     }
     fn entry_names(&mut self, page: usize, sim_world: &mut ee_sim::World) -> Vec<String> {
@@ -61,8 +58,8 @@ impl TriggerHost for Host<'_> {
             sub.set(entry, valid);
         }
     }
-    fn set_storing(&mut self, storing: bool, sim_world: &ee_sim::World) {
-        sim_world.shared.editor.showing_trigger.store(!storing, std::sync::atomic::Ordering::Release);
+    fn set_storing(&mut self, storing: bool) {
+        self.0.owner.ui.showing_trigger.store(!storing, std::sync::atomic::Ordering::Release);
     }
     fn show_debug_ids(&mut self, sim_world: &ee_sim::World) -> bool {
         crate::editor::editor_world::current_manager(sim_world)
@@ -77,7 +74,7 @@ impl TriggerHost for Host<'_> {
 /// All five detail pages live until the last dispatch has returned.
 pub(crate) struct TriggerPages {
     owner: &'static crate::sim_world::WorldCell,
-    camera: std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>,
+    camera: std::sync::Arc<ee_render::camera::GameCamera>,
     // Fields drop in declaration order. The object page releases its selection
     // actions while the area page and the parent tab are still alive.
     trigger: TriggerPage,
@@ -96,7 +93,7 @@ impl TriggerPages {
         let tab = TriggerTab::new(index, model.clone());
         let pages = Self {
             owner,
-            camera: session.camera.clone(),
+            camera: owner.camera.clone(),
             trigger: TriggerPage::new(owner, index, model.clone()),
             condition: ConditionPage::new(index, model.clone(), owner, session.graphic_effects.clone()),
             effect: EffectPage::new(index, model.clone(), owner, session.graphic_effects.clone()),

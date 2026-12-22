@@ -41,11 +41,11 @@ pub struct World {
     pub(crate) live_influence: Option<crate::cp::influence::EeCpInfluence>,
     // ---- WP-A: Unit classes and stats (ClassId -> UnitClass) ----
     unit_classes: UnitClassTable,
-    /// Shared across all upgrades and game resets, like the database they protect.
-    pub(crate) upgrade_locks: std::sync::Arc<crate::units::upgrade_media::UpgradeLocks>,
     /// Whether the current selection message may update the local UI and play sounds.
     pub executing_local_selection: bool,
     pub(super) outputs: Vec<super::outputs::Output>,
+    /// What the game has still to draw on the minimap.
+    pub minimap: crate::app::minimap::Changes,
     #[cfg(not(test))]
     pub(super) queued_endpoints: Vec<super::effect_store::offline::QueuedEndpoints>,
     #[cfg(not(test))]
@@ -71,6 +71,8 @@ pub struct World {
     /// Kept by [`World::clear`], so no player or map gets the handle of an earlier one.
     player_keys: crate::ids::KeyIssuer<crate::ids::PlayerHandle>,
     map_keys: crate::ids::KeyIssuer<crate::ids::MapHandle>,
+    /// The capture's open scopes. They span games with the recording.
+    pub(crate) capture_scopes: crate::app::capture::Scopes,
     /// Computer-player experiment timers and resource-claim state (moved from `cp::timers::STATE`).
     pub cp_timers: crate::cp::timers::State,
 
@@ -153,6 +155,12 @@ pub struct World {
     /// Test-run policy survives map clear until the driver begins its next game.
     pub defeat_guard: crate::units::player_rest::DefeatGuard,
     pub active_casts: crate::tech::calamity_record::ActiveCasts,
+    /// The loaded calamity classes. Clearing the world for another game keeps them.
+    pub calamity_classes: crate::tech::calamity_record::CalamityClasses,
+    /// Not part of a match: a cleared World keeps it.
+    pub editor: super::ui_posts::EditorInput,
+    /// Where the player looks from, for placing sounds. A cleared World keeps it too.
+    pub camera: super::camera_targets::CameraView,
     /// Installed contagions. A staged load has a separate manager until the world switches.
     pub contagions: crate::tech::contagion_store::EeContagionManager,
 
@@ -255,7 +263,6 @@ impl World {
     /// World retains the tables across match resets. Work already admitted
     /// can finish on its own snapshot. The UI needs only its display interval.
     pub fn install_data(&mut self, data: std::sync::Arc<ee_data::tables::SimulationData>) {
-        self.shared.ui.set_chat_time(super::ui_posts::chat_time(&data));
         self.data = data;
         self.reload_range = None;
     }
@@ -289,10 +296,10 @@ impl World {
         let ai_session =
             std::sync::Arc::new(crate::ai::Session::with_outputs(shared.recording.clone(), shared.log.clone()));
         Self {
-            unit_classes: UnitClassTable::with_effects(shared.graphic_effects.clone()),
-            upgrade_locks: Default::default(),
+            unit_classes: Default::default(),
             executing_local_selection: false,
             outputs: Vec::new(),
+            minimap: Default::default(),
             #[cfg(not(test))]
             queued_endpoints: Vec::new(),
             #[cfg(not(test))]
@@ -319,6 +326,7 @@ impl World {
             area_templates: Default::default(),
             tech: crate::tech::store::TechStore::default(),
             doppelgangers: Arena::new(),
+            capture_scopes: Default::default(),
             restorables: Default::default(),
             ghosts: Arena::new(),
             atcs: Arena::new(),
@@ -347,6 +355,9 @@ impl World {
             scenario: ScenarioStore::new(),
             defeat_guard: Default::default(),
             active_casts: Default::default(),
+            calamity_classes: Default::default(),
+            editor: Default::default(),
+            camera: Default::default(),
             contagions: Default::default(),
             tick_count: 0,
             active_lists: crate::app::active::ActiveLists::new(),
@@ -573,10 +584,9 @@ impl World {
             return None;
         }
         let mut upgrade = self.upgrades.remove(handle)?;
-        // A callback may retain the removed upgrade. Release waiters now,
-        // since the loader can no longer find it to publish completion.
-        upgrade.pending_media = None;
-        upgrade.pending_buttons = None;
+        // The loader can no longer find it to finish.
+        upgrade.loading_media = false;
+        upgrade.loading_buttons = false;
         Some(upgrade)
     }
 
@@ -860,7 +870,7 @@ impl World {
             previous.standalone_influence = None;
         }
         map.standalone_influence = None;
-        map.sight_display = Some(crate::app::minimap::SightDisplay::new(self));
+        map.recording = Some(self.shared.recording.clone());
         let handle = self.name_map(&mut map);
         self.maps.push(map);
         handle

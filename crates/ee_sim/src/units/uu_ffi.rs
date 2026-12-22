@@ -1266,9 +1266,8 @@ pub fn path_length_to_in(
 /// `EEComputeSoundParameters` whole: returns `[volume, pan, pitch]`.
 pub fn compute_sound_in(volume: f32, at: [f32; 3], sim_world: &crate::World) -> [f32; 3] {
     let camera = super::audio::sound_camera(sim_world, Some(at));
-    let targets = &sim_world.shared.camera;
     let recording = &sim_world.shared.recording;
-    super::audio::project_audio(targets, recording, camera, volume, at)
+    super::audio::project_audio(&sim_world.camera, recording, camera, volume, at)
 }
 
 /// `EEEditorCanPlace` (72).

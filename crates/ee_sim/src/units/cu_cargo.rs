@@ -287,9 +287,7 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
     fn resolve(self, world: &crate::World, unit: u64) -> Tail {
         match crate::units::rec::unit_in(world, unit).and_then(|u| u.complex.mBuildQueue.last()) {
             Some(entry) => Tail::Technology(i64::from(entry.mTechnology)),
-            None => {
-                Tail::Empty((self.changed && !world.shared.shutting_down()).then(|| ProductionNotice::for_world(world)))
-            }
+            None => Tail::Empty((self.changed && !world.shared.shutting_down()).then(ProductionNotice::new)),
         }
     }
     #[cfg(test)]
@@ -301,7 +299,7 @@ impl crate::units::cu_records::RecordQuery for QueueTail {
         if Query::QueueSize.recorded(peer, &mut read) == 0 {
             Tail::Empty(
                 (self.changed && read(crate::units::cu_records::Trace::ShuttingDown, 0, 0) == 0)
-                    .then(ProductionNotice::recorded),
+                    .then(ProductionNotice::new),
             )
         } else {
             Tail::Technology(Query::BackTech.recorded(peer, read))
@@ -370,7 +368,7 @@ pub fn update_jit<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mut crat
     };
     #[cfg(test)]
     if let Some(notice) = notice {
-        h.post_jit(notice);
+        h.post_jit(notice, sim_world);
     }
 }
 
@@ -661,7 +659,7 @@ impl ProductionQueue {
         let entry = super::cu_records::production_entry(technology, i64::from(flag));
         let edit = if front { Field::PrependProduction(entry) } else { Field::AppendProduction(entry) };
         Change::Field(edit).apply(step.world, unit);
-        let notice = ProductionNotice::for_world(step.world);
+        let notice = ProductionNotice::new();
         HeroSlot::Reserve.apply_node(&mut step, offer.node);
         crate::cp::player_game::pay_in(step.world, offer.player, offer.node, offer.kind, 1.);
         let node = super::tech_cases::nd(offer.node).expect("live node");
@@ -722,7 +720,7 @@ impl ProductionQueue {
         let owner = h.world_owner();
         let (outcome, trace) = self.settle(UnitStep::resolve(sim_world, source));
         match outcome {
-            Outcome::Done(Some(notice)) => h.post_jit(notice),
+            Outcome::Done(Some(notice)) => h.post_jit(notice, sim_world),
             Outcome::Done(None) => {}
             Outcome::StopResearch(unit) => {
                 super::tech_cases::ResearchChange::Cancel.run(owner, unit, sim_world);
@@ -875,7 +873,7 @@ pub fn queue_research<H: CuHost + ?Sized>(
             }
         };
         if changed {
-            h.post_jit(notice);
+            h.post_jit(notice, sim_world);
         }
     }
 }
@@ -1601,7 +1599,7 @@ impl TransferStep {
                         Self::ReleasePassenger { cargo, swap: None }
                     };
                     if let Some(panel) = super::player_units::selected_panel_in(step.world, unit, 0) {
-                        return ControlFlow::Continue((self, TransferCallback::Panel(panel.icon_refresh())));
+                        return ControlFlow::Continue((self, TransferCallback::Panel(panel)));
                     }
                     continue;
                 }
@@ -2319,7 +2317,7 @@ impl TransferCallback {
                 super::u12a_small::game::set_transformation_of(owner, cargo, &location, true, sim_world);
             }
             Self::Release(last) => last.finish(owner, sim_world),
-            Self::Panel(panel) => panel.deliver(),
+            Self::Panel(panel) => panel.deliver(sim_world),
             Self::Idle(cargo) => {
                 super::cu_body::CommandChange::Start { unit: cargo, action: ACTION_IDLE as i32 }.run(owner, sim_world);
                 super::uck_kinds::game::current_action(owner, cargo, false, sim_world);

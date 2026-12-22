@@ -56,9 +56,9 @@ impl MemberTarget {
 }
 
 pub trait CalamityEffects {
-    fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32>;
+    fn select_calamity(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<u32>;
     fn cast_immediate(&mut self, kind: CalamityIndex, request: ImmediateCast, sim_world: &mut crate::World);
-    fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32>;
+    fn task_calamity_target(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<u32>;
     fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, sim_world: &mut crate::World);
 }
 
@@ -246,7 +246,7 @@ impl<'a> CalamityChoices<'a> {
         if handle == 0 {
             return None;
         }
-        let class = w.shared.environment.calamities.class(ClassKey::Handle(handle))?;
+        let class = w.calamity_classes.class(ClassKey::Handle(handle))?;
         if !accepts(target_kind(class.kind), target) {
             return None;
         }
@@ -278,9 +278,10 @@ mod live {
     use crate::units::goal_calls;
 
     impl CalamityEffects for EeScenarioHost<'_> {
-        fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32> {
+        fn select_calamity(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<u32> {
             let state = self.ctx.run_state_mut()?;
-            let snapshot = self.scene.calamities?.class(ClassKey::Index(kind.0));
+            self.scene.shared?;
+            let snapshot = sim_world.calamity_classes.class(ClassKey::Index(kind.0));
             select(state, snapshot)
         }
 
@@ -295,8 +296,8 @@ mod live {
             }
         }
 
-        fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32> {
-            self.select_calamity(kind)
+        fn task_calamity_target(&mut self, kind: CalamityIndex, sim_world: &crate::World) -> Option<u32> {
+            self.select_calamity(kind, sim_world)
         }
 
         fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, sim_world: &mut crate::World) {
@@ -333,7 +334,7 @@ fn first_compatible(nodes: &[i32], mut contains: impl FnMut(i32) -> bool) -> Opt
 use super::effect_trace::Trace;
 #[cfg(test)]
 impl<T: super::host::Host> CalamityEffects for T {
-    fn select_calamity(&mut self, kind: CalamityIndex) -> Option<u32> {
+    fn select_calamity(&mut self, kind: CalamityIndex, _: &crate::World) -> Option<u32> {
         if self.record(Trace::CalClass, &[i64::from(kind.0)]) == 0 {
             return None;
         }
@@ -377,7 +378,7 @@ impl<T: super::host::Host> CalamityEffects for T {
             }
         }
     }
-    fn task_calamity_target(&mut self, kind: CalamityIndex) -> Option<u32> {
+    fn task_calamity_target(&mut self, kind: CalamityIndex, _: &crate::World) -> Option<u32> {
         self.record(Trace::CalTargetKind, &[i64::from(kind.0)]).try_into().ok()
     }
     fn order_calamity(&mut self, caster: u32, player: u32, target: TaskTarget, _sim_world: &mut crate::World) {
@@ -453,12 +454,8 @@ mod tests {
                 },
                 ..Default::default()
             };
-            let scene = super::super::world_views::ScenarioContext {
-                calamities: Some(&world.shared.environment.calamities),
-                ..Default::default()
-            };
-            world.shared.environment.calamities.replace_classes(vec![None, Some(class)]);
-            let live_class = scene.calamities.unwrap().class(crate::tech::calamity_class::ClassKey::Index(1));
+            world.calamity_classes.replace_classes(vec![None, Some(class)]);
+            let live_class = world.calamity_classes.class(crate::tech::calamity_class::ClassKey::Index(1));
             assert_eq!(live_class.unwrap().handle, 9);
             world.shared.recording.clone()
         });

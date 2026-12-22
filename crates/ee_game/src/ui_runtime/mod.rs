@@ -23,6 +23,7 @@ pub(crate) mod ui_message_calls;
 pub mod ui_objects;
 #[cfg(not(test))]
 pub(crate) mod ui_objects_ffi;
+pub(crate) mod ui_posts;
 pub mod ui_thread;
 #[cfg(not(test))]
 pub(crate) mod ui_thread_ffi;

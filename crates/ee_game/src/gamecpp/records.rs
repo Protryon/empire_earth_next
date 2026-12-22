@@ -10,10 +10,7 @@ use ee_sim::world::unit::Unit;
 
 use super::P;
 
-pub use super::global_objects::{
-    calamity_class, calamity_fields, calamity_links, contagion_functor, edit_calamity, edit_calamity_class,
-    edit_contagion_functor, with_calamity,
-};
+pub use super::global_objects::{calamity_class, contagion_functor, edit_calamity_class, edit_contagion_functor};
 pub use super::global_objects::{edit_environment, edit_state, state_record, with_environment, with_state};
 pub use super::global_objects::{edit_options, edit_options_player, options, options_player, with_options};
 pub use super::global_objects::{edit_state_checksum, with_state_checksum};
@@ -117,10 +114,9 @@ pub(crate) fn with_upgrade<R>(
     world.upgrade(s as u64).map(read).expect("live class upgrade")
 }
 
-/// A calamity's remembered tile (x, y).
-pub fn cal_tile(c: P) -> [u32; 2] {
-    let t = with_calamity(c, |h| h.tail.mTilePlaceHolder1);
-    [t.mX, t.mY]
+/// The record of a cast that is active, starting or being released. The world owns it.
+pub(crate) fn calamity(c: P, world: &ee_sim::World) -> &ee_sim::world::heads::CalamityHead {
+    world.active_casts.head(c)
 }
 
 /// The world's game options (`&w->mGameOptions`, an `EEGameOptions*`).

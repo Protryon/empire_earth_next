@@ -56,42 +56,34 @@ pub fn flush_world2d(g: &mut System) {
     }
 }
 
-/// Returns `true` in non-test builds (kept for `iced_ui/bridge/hud.rs`; rendering always uses `wgpu`).
-pub fn is_wgpu_engine() -> bool {
-    #[cfg(not(test))]
-    {
-        true
-    }
-    #[cfg(test)]
-    {
-        false
-    }
-}
-
 /// Syncs the latest minimap pixels + camera trapezoid into the renderer's GPU minimap texture description (R3.8).
+/// Composites them only when either changed. False without a map.
 #[cfg(not(test))]
-fn sync_minimap(g: &mut System, rect_w_frac: f32, rect_h_frac: f32) {
+fn sync_minimap(g: &mut System, rect_w_frac: f32, rect_h_frac: f32) -> bool {
+    use std::hash::{Hash, Hasher};
+    let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return false };
+    let Some(map) = manager.owner.minimap.latest() else { return false };
     let (w, h) = g.renderer().last_size();
     if w == 0 || h == 0 {
-        return;
+        return true;
     }
     let rect_w = if rect_w_frac > 0.0 { w as f32 * rect_w_frac } else { 128.0 };
     let rect_h = if rect_h_frac > 0.0 { h as f32 * rect_h_frac } else { 128.0 };
-    let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
-    let snapshot =
-        manager.session.minimap.visit(|map| crate::hud::mm_direct::minimap_snapshot(map, w, h, rect_w, rect_h));
-    if let Some((width, height, pixels, camera_lines)) = snapshot {
-        let mut desc = ee_render::renderer::minimap::MinimapDesc {
-            width,
-            height,
-            pixels,
+    let camera_lines = crate::hud::mm_direct::camera_lines(&map, &manager.owner.camera, (w, h), (rect_w, rect_h));
+    let mut hash = std::hash::DefaultHasher::new();
+    (map.revision, camera_lines.map(|line| line.map(f32::to_bits))).hash(&mut hash);
+    let revision = hash.finish();
+    if g.renderer().minimap().revision() != revision {
+        g.renderer().update_minimap(ee_render::renderer::minimap::MinimapDesc {
+            width: 128,
+            height: 128,
+            pixels: map.pixels.composite_rgba(),
             camera_lines,
             show_camera_lines: true,
-            revision: 0,
-        };
-        desc.revision = desc.content_hash();
-        g.renderer().update_minimap(desc);
+            revision,
+        });
     }
+    true
 }
 
 /// Result of polling Renderer R3.8's persistent GPU minimap texture (`Renderer::minimap()`).
@@ -109,7 +101,9 @@ pub enum GpuMinimapView {
 /// zero GPU readback, and returns [`GpuMinimapView::Inactive`] before the first minimap upload.
 #[cfg(not(test))]
 pub fn poll_gpu_minimap(g: &mut System, last_revision: u64, rect_w_frac: f32, rect_h_frac: f32) -> GpuMinimapView {
-    sync_minimap(g, rect_w_frac, rect_h_frac);
+    if !sync_minimap(g, rect_w_frac, rect_h_frac) {
+        return GpuMinimapView::Inactive;
+    }
     let mut out = GpuMinimapView::Inactive;
     g.draw_into_frame(&mut |r, targets| {
         if let Some(desc) = r.frame_mut().and_then(|f| f.minimap.take()) {

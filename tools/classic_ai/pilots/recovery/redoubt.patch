@@ -1,0 +1,11 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -620,7 +620,7 @@
+     if not class then return end
+     local id = ai.units{type = class, built = true, limit = 1}[1]
+     if not id then return end
+-    if view.epoch < 2 and not ai.units{type = class, built = true, limit = 3}[3] then return end
++    if view.epoch < 2 and view.time < 1800000 and not ai.units{type = class, built = true, limit = 3}[3] then return end
+     local quote = ai.improve_cost(class, "range")
+     if not quote then return end
+     local tower = R.unit(id)

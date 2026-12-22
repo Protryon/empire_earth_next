@@ -1,4 +1,6 @@
 -- Run from the repository root with Lua 5.5.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua"
 package.loaded["classic_lua.tune"] = {C = {}}
 local R = dofile(root .. "/resource.lua")
@@ -91,7 +93,7 @@ end
 -- Three later workers started from inside town. The warning must
 -- survive a successful local assignment for future outpost workers.
 do
-    local m = {town_x=52, town_y=24, cp={epoch=3}, t={personality={}}}
+    local m = {town_x=52, town_y=24, cp={epoch=3, era=ERA.bronze}, t={personality={}}}
     local rm = R.state(m)
     local site = {id=301, x=61, y=28, amount=500, kind="iron"}
     local from = point(52,27)
@@ -110,7 +112,7 @@ do
     R.note_tower(m, {x=58, y=53, range=500}, 4496180, 1, {action="move"})
     local function find(worker, t)
         R.begin_step{time=t or 4602329}
-        return R.find_resource_target({epoch=m.cp.epoch}, m, site.kind, worker, false)
+        return R.find_resource_target({epoch=m.cp.epoch, era=m.cp.era}, m, site.kind, worker, false)
     end
     assert(find(from) == site and find(point(53,24),4622329)==site and find(point(51,25),4632329)==site)
     assert(R.send_to_gather(m, 2, site) and rm.mine_orders[2]==301)
@@ -126,9 +128,9 @@ do
     assert(not find(from), "town and worker must be connected")
     linked, site.kind = true, "stone"
     assert(not find(from))
-    site.kind, m.cp.epoch = "gold", 1
+    site.kind, m.cp.epoch, m.cp.era = "gold", 1, ERA.stone
     assert(not find(from))
-    m.cp.epoch, m.t.deathmatch = 2, true
+    m.cp.epoch, m.cp.era, m.t.deathmatch = 2, ERA.copper, true
     assert(not find(from))
     m.t.deathmatch = false
     assert(find(from)==site)
@@ -141,7 +143,7 @@ end
 
 -- A tower just outside the route still protects a difficult approach.
 do
-    local m = {town_x=79,town_y=69,cp={epoch=2},t={}}
+    local m = {town_x=79,town_y=69,cp={epoch=2, era=ERA.copper},t={}}
     local site = {id=222,kind="gold",x=76,y=64}
     local t = {x=45,y=50,range=500}
     R.state(m).mine_orders = {[3]=222}

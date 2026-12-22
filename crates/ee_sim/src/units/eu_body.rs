@@ -290,7 +290,7 @@ pub(super) fn selected_refresh_in(
     if rec::player_handle_in(world, record.rts.mPlayer) != local {
         return None;
     }
-    (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(|| world.shared.ui.icon_refresh())
+    (crate::units::cu_records::Query::Selected.get(world, unit) != 0).then(crate::world::ui_posts::IconRefresh::new)
 }
 
 /// Activation is a local list edit. Only a selected unit needs a UI post

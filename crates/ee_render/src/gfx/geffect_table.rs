@@ -3,25 +3,19 @@ use ee_data::tables::EeDataGraphicEffectFields;
 use ee_sim::world::game_hooks::test_shared;
 use ee_sim::world::graphic_effects::GraphicKind;
 
-pub(crate) struct TestEffect(pub usize, std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>);
+pub(crate) struct TestEffect(pub usize);
 impl TestEffect {
     pub(crate) fn new(
         table: &std::sync::Arc<ee_sim::world::graphic_effects::GraphicEffects>,
         fields: EeDataGraphicEffectFields,
         object: usize,
     ) -> Self {
-        Self(table.fixture(fields, object), table.clone())
+        Self(table.fixture(fields, object))
     }
     /// The fixture's id.
     pub(crate) fn id(&self) -> Option<crate::gfx::effect_reads::GraphicEffectId> {
         crate::gfx::effect_reads::GraphicEffectId::from_handle(self.0)
     }
 }
-impl Drop for TestEffect {
-    fn drop(&mut self) {
-        self.1.release(self.0);
-    }
-}
-
 #[path = "geffect_table_tests.rs"]
 mod tests;

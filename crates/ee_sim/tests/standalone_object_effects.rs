@@ -740,7 +740,7 @@ fn location_spell_on_object_prepares_group_without_casting() {
     let mut classes = vec![None; 21];
     for kind in [None, Some(17)] {
         classes[20] = kind.map(|kind| ClassSnapshot { handle: 117, kind, ..Default::default() });
-        s.owner.shared().environment.calamities.replace_classes(classes.clone());
+        s.owner.update(|world| world.calamity_classes.replace_classes(classes.clone()));
         let result = s
             .owner
             .update(|sim_world| apply_offline(&s.owner, &mut s.round.victory, effect, false, &mut 0., sim_world));
@@ -2692,7 +2692,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
                 ..Default::default()
             },
         ));
-        db.replace_classes(rows);
+        s.owner.update(|world| world.calamity_classes.replace_classes(rows));
         reject(&mut s);
         s.owner.update(|world| {
             ReplaceSets(&[DbUnitSet::default(), DbUnitSet { mID: 1, ..Default::default() }]).apply_in(world);

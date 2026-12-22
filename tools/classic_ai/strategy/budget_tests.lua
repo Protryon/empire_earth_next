@@ -1,4 +1,5 @@
 -- Force a cache rebuild on only one side of the same group scheduling decision.
+package.path = "data/ai/?.lua;" .. package.path
 package.loaded["lib.units"] = {}
 package.loaded["classic_lua.tune"] = {C = {}}
 package.loaded["classic_lua.resource"] = {RES = {}}
@@ -25,7 +26,7 @@ local function step(time, epoch, setup, count_setup)
     for id = 1, 3 do
         mem.groups[id] = {id=id, manual=true, units={id}, aims={}}
     end
-    local view = {time=time, epoch=epoch}
+    local view = {time=time, epoch=epoch, era=epoch, epoch_count=15}
     used, visits = 1020000, {}
     assert(U.tree_work(view) == 0)
     local tree = U.tree(view)

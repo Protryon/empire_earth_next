@@ -816,7 +816,7 @@ impl UpgradeAction {
                     super::upgrade_media::game::set_slot(owner, handle, slot, value as u64, sim_world);
                 }
             }
-            UpgradeAction::Panel(panel) => panel.deliver(),
+            UpgradeAction::Panel(panel) => panel.deliver(sim_world),
             UpgradeAction::AreaEffects(work) => work.deliver(owner, sim_world),
         }
     }
@@ -887,16 +887,14 @@ fn upgrade_resumes_after_the_panel_and_refreshes_later_members_after_area_effect
     let after = UpgradeValues { flight: 20, hit_points: 30, kind: 1, unit_type: 7 };
     let mut refresh =
         UpgradeRefresh { members: UpgradeBatch::prepare(&world, player, before, after), ..Default::default() };
-    let ui = std::sync::Arc::new(crate::world::ui_posts::UiPosts::default());
-    world.shared.ui.register(&ui);
     let Some(UpgradeAction::Panel(panel)) = refresh.advance(&mut world, player) else {
         panic!("the selected unit posts its changed health before flight adjustment");
     };
-    let replacement = std::sync::Arc::new(crate::world::ui_posts::UiPosts::default());
-    world.shared.ui.register(&replacement);
-    panel.deliver();
-    assert!(ui.icon_bar_once());
-    assert!(!replacement.icon_bar_once());
+    panel.deliver(&mut world);
+    assert!(matches!(
+        world.take_outputs().unwrap()[..],
+        [crate::world::outputs::Output::Ui(crate::world::ui_posts::UiPost::IconBar)]
+    ));
     let unit = world.units_mut().get_mut(first).unwrap();
     assert_eq!((unit.unit.mHitPoints, unit.complex.mFlightTime), (21, 5));
     unit.complex.mFlightTime = 6;

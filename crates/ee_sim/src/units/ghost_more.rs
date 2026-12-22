@@ -48,7 +48,8 @@ impl crate::app::ghosts::GhostMedia {
         sim_world: &mut crate::World,
     ) -> u64 {
         use super::upgrade_media;
-        let Self { id, placement: initial, queue, .. } = self;
+        use crate::world::preload::{MediaPost, PreloadPost};
+        let Self { id, placement: initial, .. } = self;
         let g = id.to_raw();
         match Media::load(initial.free_camera, no_media) {
             Media::Immediate => {
@@ -62,11 +63,12 @@ impl crate::app::ghosts::GhostMedia {
                     );
                 }
             }
-            Media::Queued => queue.post_media(
-                crate::world::preload::MediaPost::LoadClass,
-                initial.player_id.unwrap_or(0) as i32,
-                class.kind as i32,
-            ),
+            Media::Queued => PreloadPost {
+                kind: MediaPost::LoadClass,
+                player: initial.player_id.unwrap_or(0) as i32,
+                value: class.kind as i32,
+            }
+            .post(sim_world),
             Media::None => {}
         }
         g
@@ -74,7 +76,8 @@ impl crate::app::ghosts::GhostMedia {
 
     pub fn unload(self, world: &dyn crate::world::game_hooks::GameWorld, sim_world: &mut crate::World) {
         use super::upgrade_media;
-        let Self { placement: p, queue, shutdown, .. } = self;
+        use crate::world::preload::{MediaPost, PreloadPost};
+        let Self { placement: p, shutdown, .. } = self;
         match Media::unload(p.free_camera, p.no_media, shutdown.started()) {
             Media::Immediate => {
                 if let Some(upgrade) = p.upgrade {
@@ -88,11 +91,12 @@ impl crate::app::ghosts::GhostMedia {
                 }
             }
             Media::Queued => {
-                queue.post_media(
-                    crate::world::preload::MediaPost::UnloadClass,
-                    p.player_id.unwrap_or(0) as i32,
-                    p.class.kind as i32,
-                );
+                PreloadPost {
+                    kind: MediaPost::UnloadClass,
+                    player: p.player_id.unwrap_or(0) as i32,
+                    value: p.class.kind as i32,
+                }
+                .post(sim_world);
             }
             Media::None => {}
         }

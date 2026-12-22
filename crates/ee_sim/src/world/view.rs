@@ -9,7 +9,7 @@
 // `c_ulong` and `c_long` are 32 bits on Windows and 64 elsewhere: the casts are needed there
 #![allow(clippy::unnecessary_cast)]
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, PlayerHandle, UnitClassHandle};
 use crate::world::game_hooks::{Access, GameWorld, ScriptCommand, WorldStore};
 use crate::world::unit::UnitKey;
 use std::marker::PhantomData;
@@ -1280,14 +1280,15 @@ impl<'t> PlayerView<'t> {
         Some(Self::from_player(player))
     }
     /// Safe view of a player in `world` by its handle (`None` for 0 or an unknown handle).
-    pub fn from_world_handle(world: &'t crate::World, handle: u64) -> Option<Self> {
-        if handle == 0 {
-            return None;
-        }
+    pub fn from_world_handle(world: &'t crate::World, handle: impl crate::ids::PlayerKey) -> Option<Self> {
         world.player_by_handle(handle).map(Self::from_player)
     }
+    /// [`Self::key`] as an integer, for the callers that still pass one.
     pub fn handle(&self) -> u64 {
         self.player.as_handle() as u64
+    }
+    pub fn key(&self) -> PlayerHandle {
+        self.player.handle()
     }
     /// Direct shared reference to the underlying [`crate::world::player::Player`].
     pub fn player(&self) -> &'t crate::world::player::Player {
@@ -1525,9 +1526,12 @@ impl<'t> WorldView<'t> {
         ArenaView { header: self, arena: world }
     }
     /// Published identity only. Reading a handle never follows a pointer.
+    pub fn player_key(&self, index: usize) -> Option<PlayerHandle> {
+        PlayerHandle::from_raw(*self.rts().get().mPlayers.get(index)?)
+    }
+    /// [`Self::player_key`] as an integer, for the callers that still pass one.
     pub fn player_handle(&self, index: usize) -> Option<u64> {
-        let handle = *self.rts().get().mPlayers.get(index)? as u64;
-        (handle != 0).then_some(handle)
+        self.player_key(index).map(PlayerHandle::raw_u64)
     }
     pub fn current_player_handle(&self) -> Option<u64> {
         self.player_handle(usize::try_from(self.current_player_index()).ok()?)
