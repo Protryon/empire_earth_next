@@ -138,7 +138,7 @@ for _, prevent in ipairs({
     function() memory.t.deathmatch = true end,
     function() view.epoch = 1 end,
     function() rm.uses_fishing = true end,
-    function() view.stock.food = 500 end,
+    function() view.stock.food = 750 end,
     function() vacancies = {1} end,
     function() rm.lists.wood[16] = nil end,
     function() extra = true end,
