@@ -1,5 +1,41 @@
 # Classic AI campaign
 
+## Repair assignments
+
+[Tracking distant helpers](CLASSIC_REPAIR_WALKS.md) saved
+204 worker combat deaths in ten selected situations. On
+16 fresh maps the same policy lost an extra town. Both
+narrower rules saved workers in the earlier problem areas.
+The next candidate only defers a second long walk while
+the building is still under construction.
+
+[One farm](CLASSIC_FARM_HELPERS.md) received 56 orders to
+build. On 49 of those orders the town lacked enough wood
+for a new plot. Waiting for the first builder cut 190 orders
+across six follow-up games with little change to staffing.
+Food delivered fell by 989. We kept the current farm rule.
+
+## Town attacks
+
+On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)
+sent 39 parties against towns instead of 27. The enemy lost
+131 more land citizens and we lost 131 more troops. We extended
+eight changed games from 150 to 210 minutes and checked all
+earlier ticks. On 767 Classic won 41 minutes sooner. On 783
+and 790 it gave up two wins. Keep the current attack rule.
+
+[Attack rosters](CLASSIC_ATTACK_ROSTERS.md) now link each party
+to its own hits and losses. Three early attacks got 76 workers
+on 767. On 792 two earlier parties got one worker between them
+and the ordinary attack got 19. All twelve instrumented replays
+matched their original ticks.
+
+[Waiting for 48 departing troops](CLASSIC_FULL_ATTACKS.md)
+kept both wins and saved 40 minutes on 767 and 19 on 779.
+On 792 the first party left about three minutes earlier
+and the victory came 34 minutes later. We tested
+waiting for Dark there and got the original victory back.
+
 ## Copper defense and missing miners
 
 On 745 the town spent 1,235 of its 1,241 gold when the
@@ -9,6 +45,21 @@ blockade made that policy costly. We also tested replacing
 soldiers from the reserve. It saved 37 land citizens across
 four early windows, then lost a town in the longer follow-up.
 Both spending rules remain experimental.
+
+The [same test with more maps](CLASSIC_COPPER_GAPS.md#who-paid-for-the-reserve)
+found a player with no army trying to pay for 13 Spearmen.
+Holding the iron for Bronze cost 59 extra combat deaths.
+In the 745 case the temple alone accounted for 1,075 gold.
+
+## Temple units
+
+Across 64 starts, Classic paid for [177 Prophets](CLASSIC_TEMPLE_CREWS.md)
+and issued no spell commands. Limiting the explicit allocation
+missed a second way the army requests them. On six towns,
+blocking both temple classes as automatic counters saved 59
+combat deaths among land citizens, with 48 fewer military
+units left. One idle Prophet kept 763 going at least 22
+minutes after P1 lost the rest of the town.
 
 ## Warships and army composition
 

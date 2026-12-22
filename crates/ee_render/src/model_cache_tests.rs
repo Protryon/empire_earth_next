@@ -352,6 +352,70 @@ fn a_model_is_cached_with_its_shared_frames() {
     }
 }
 
+/// How far a unit's drawn pose moves at each tick of an animation of 14 frames (20 to 33, as the horseman's attack).
+/// The pose of frame N is at N, a tick is a quarter of a frame, and the walk ends before the last pair of frames.
+/// `list`: the animation shares frames in the unit's row; `model`: in the row whose list the model was loaded with.
+fn pose_steps(list: bool, model: bool) -> Vec<f32> {
+    use ee_data::tables::GraphicFramePart;
+    use ee_sim::units::animate::{animate, EeUnitsAnimateIn};
+    let (mut cem, _) = shared_frames();
+    let pose = |target: usize| CemFrame {
+        target,
+        points: vec![Ge3DPoint::new(target as f32, 0.0, 0.0); 3],
+        ..cem.frames[0].clone()
+    };
+    cem.frames = (0..34).map(pose).collect();
+    cem.counts.as_mut().unwrap().frame = 34;
+    let part = GraphicFramePart { frame_count: 14, shares: model, start: 20, last: 33, model: None };
+    let (maps, _) = ee_sim::geom::graphic::frame_maps(&[part]);
+    let cache = ModelCache::new();
+    let key = ModelKey { name: b"rider".to_vec(), frames: maps.last().unwrap().clone() };
+    let mesh = cache.mesh(cache.store(&key, &cem).unwrap()).unwrap();
+    let at = |frame: u32| mesh.arrays[mesh.frames[frame as usize].unwrap()][0].point[0];
+
+    let mut unit = EeUnitsAnimateIn {
+        loops: true,
+        shares_frames: list,
+        tick_ms: 25,
+        frame: 20,
+        start_frame: 20,
+        last_frame: 33,
+        frame_count: 14,
+        frame_time: 100,
+        ..Default::default()
+    };
+    let mut drawn = vec![at(20)];
+    loop {
+        let tick = animate(&unit);
+        unit.time = tick.time;
+        if tick.set_frame {
+            unit.frame = tick.frame;
+        }
+        if unit.frame == 30 {
+            return drawn.windows(2).map(|w| w[1] - w[0]).collect();
+        }
+        // as the model's vertex shader blends
+        drawn.push(at(tick.next_frame) * tick.fraction + at(unit.frame) * (1.0 - tick.fraction));
+    }
+}
+
+/// An animation that shares frames blends over every second pose, so it moves as evenly as one with all its poses.
+/// It does not with a model that has the frames of another row's list, which a unit got when that row loaded first.
+#[test]
+fn an_animation_moves_evenly_only_with_its_own_rows_frames() {
+    for shares in [false, true] {
+        let steps = pose_steps(shares, shares);
+        assert_eq!(steps.len(), 39);
+        assert!(steps.iter().all(|step| (step - 0.25).abs() < 1e-4), "{shares}: {steps:?}");
+    }
+    // The unit blends over two frames, but the model has the pose between them: one pose ahead, then back.
+    let jumps = pose_steps(true, false);
+    assert!(jumps.iter().any(|&step| step > 1.0) && jumps.iter().any(|&step| step < -0.5), "{jumps:?}");
+    // The unit blends over one frame, but every second frame has the pose before it: a stop, then twice the speed.
+    let stops = pose_steps(false, true);
+    assert!(stops.contains(&0.0) && stops.iter().any(|&step| step > 0.45), "{stops:?}");
+}
+
 /// A frame sharing frame 0's vertices shows frame 0's vertex edit; the others keep their own.
 #[test]
 fn a_vertex_edit_reaches_the_frames_sharing_frame_0() {

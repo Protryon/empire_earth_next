@@ -36,6 +36,11 @@ each row's models, tag points and scan points.
   frames that animations share. The caches knew a model by its name alone, so the list of the row loaded first counted
   for all of them. A model is now keyed by its name and list (`ModelKey`), in the renderer and in the simulation, so
   what is drawn and what is hit are the same frames.
+  - This also corrects what was drawn. An animation that shares frames keeps every second pose, and a unit blends over
+    two frames (`units::animate`), so it moves as evenly as one with all its poses. That holds only while the model has
+    the same list. A unit that got the frames of another row's list moved one pose ahead and then back, or stopped for a
+    frame and then moved twice as fast. Test: `an_animation_moves_evenly_only_with_its_own_rows_frames`.
+  - 12 model names had such rows, among them the horseman and the cataphract. No table needed a change.
 - **The simulation's models are always there.** Before, a row had tag points, radii and triangles only while its media
   was loaded, so a rule could depend on what the renderer happened to hold.
 - **`GraphicTable` is immutable.** A row holds its definition, its geometry and its models, and `ee_sim` takes no lock
@@ -48,5 +53,20 @@ each row's models, tag points and scan points.
 - The renderer reads the library's newest table. A queued drawing keeps its own row, and a row's media is released when
   only the library still holds the row.
 - Appended tables stay until the session ends. A session loads its table at the start and empties it at the end.
+
+### Results
+
+Each commit against its parent, seeds 2-7 for the first two and 2-4 for the others: every trace and every checksum line
+is identical. The models that are always there may change a result in a game where a rule reads a graphic whose media was
+not loaded; none of these games had one. Loading a save at 600, 1,350 and 2,100 s continues identically (seeds 2-4).
+
+EE-SIM before and after the slice, run in turn, the first run of each not counted (median, with the smallest and largest in brackets):
+
+| | Before | After |
+|---|---|---|
+| Loading and 1 s of a game, 6 runs: processor time | 11.1 s (10.74-11.16) | 11.12 s (11.02-11.45) |
+| the same: peak memory | 223 MB (216-227) | 248 MB (246-254) |
+| 900 s of a game, 4 runs: processor time | 25.23 s (24.23-25.36) | 24.67 s (23.26-25.04) |
+| the same: peak memory | 231 MB (226-231) | 253 MB (247-255) |
 
 `tools/port/sim_locks.py`: from 30 names in 6 files to 11 in 3. None of the model files has a lock.

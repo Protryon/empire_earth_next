@@ -1,0 +1,15 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -411,4 +411,12 @@
+         end
+         if best ~= nil then
++            local unsafe, why = false, nil
++            if view.era >= ERA.copper and memory.worker_towers then
++                unsafe, why = R.tower_risk(memory, best, b, true)
++            end
++            if unsafe then
++                print(string.format("classic_lua repair.tower worker=%d from=%d,%d target=%d class=%s at=%d,%d built=%d why=%s",
++                    best.id, best.x, best.y, b.id, b.type, b.x, b.y, b.built and 1 or 0, why))
++            end
+             table.remove(workers, bk)
+             ai.repair({best.id}, b.id)

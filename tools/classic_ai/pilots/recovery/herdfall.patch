@@ -1,0 +1,29 @@
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -708,4 +708,20 @@
+ end
+
++-- A worker can die while moving between animals. A known guard
++-- tower can deny a hunting ground even without a current target.
++local function unsafe_herd(memory, tower, time)
++    if not memory.cp or (memory.cp.era or 0) < ERA.copper then return end
++    local rm = R.state(memory)
++    rm.herd_bans = rm.herd_bans or {}
++    for _, ban in ipairs(rm.herd_bans) do
++        if ban.x == tower.x and ban.y == tower.y then
++            ban.t = time
++            return
++        end
++    end
++    rm.herd_bans[#rm.herd_bans + 1] = {x = tower.x, y = tower.y, t = time}
++    print(string.format("classic_lua herd.tower at=%d,%d", tower.x, tower.y))
++end
++
+ -- The micro step answers hits on citizens and fishing boats.
+ function M.on_events(memory, events, time)
+@@ -724,4 +740,5 @@
+             if enemy_guard_tower(memory, a) then
+                 R.note_tower(memory, a, time, e.unit)
++                unsafe_herd(memory, a, time)
+             end
+             if memory.rm and memory.rm.mine_orders then memory.rm.mine_orders[e.unit] = nil end
