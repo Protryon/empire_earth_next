@@ -85,12 +85,12 @@ pub(crate) fn ensure_next_state(player: &mut crate::world::Player) {
 
 /// One edit of the player's current strategy between two script calls. An
 /// interpreter it displaces is returned, to close outside the world edit.
-fn edit_state<R>(store: &WorldStore, me: CpHandle, edit: impl FnOnce(&mut NextState) -> R) -> R {
-    store.update(|world| LiveNext::for_player(world, me).1.apply(edit))
+fn edit_state<R>(host: &dyn TickHost, me: CpHandle, edit: impl FnOnce(&mut NextState) -> R) -> R {
+    host.edit(|world| LiveNext::for_player(world, me).1.apply(edit))
 }
 
-fn store_lua(store: &WorldStore, me: CpHandle, lua: LuaHost) {
-    drop(edit_state(store, me, |s| s.lua.replace(lua)));
+fn store_lua(host: &dyn TickHost, me: CpHandle, lua: LuaHost) {
+    drop(edit_state(host, me, |s| s.lua.replace(lua)));
 }
 
 pub fn engine_ai_in(
@@ -160,10 +160,10 @@ fn trace(sample: TraceSample, manager: Option<&'static str>, event: &str, text: 
 const NEXT: Option<&'static str> = Some("next");
 
 use super::trace_line::{scope, TraceSample};
-use crate::world::game_hooks::WorldStore;
+use crate::world::game_hooks::TickHost;
 
-fn sample(store: &WorldStore, me: CpHandle) -> TraceSample {
-    store.inspect(|world| TraceSample::capture(world, me))
+fn sample(host: &dyn TickHost, me: CpHandle) -> TraceSample {
+    host.edit(|world| TraceSample::capture(world, me))
 }
 
 struct AssignAi<'a>(CpHandle, &'a [u8]);
@@ -1552,16 +1552,11 @@ impl<'t> Strategy<'t> {
     }
 
     /// The caller closes the trace scope after sampling this turn's activity.
-    pub(crate) fn finish(
-        self,
-        session: &Arc<Session>,
-        scripts: ScriptInputs<'_>,
-        store: &crate::world::game_hooks::WorldStore,
-    ) -> &'static str {
+    pub(crate) fn finish(self, session: &Arc<Session>, scripts: ScriptInputs<'_>, host: &dyn TickHost) -> &'static str {
         let Self { me, id, view, inputs, progress, .. } = self;
         let ViewProgress::Ready(turn) = progress else { unreachable!("unprepared strategy") };
         let saved = inputs.expect("completed strategy").saved;
-        strategy_step(session, me, id, &view, scripts, turn, store);
+        strategy_step(session, me, id, &view, scripts, turn, host);
         saved
     }
 }
@@ -1981,7 +1976,7 @@ fn print(owner: &dyn crate::world::game_hooks::GameWorld, me: CpHandle, text: &C
         Access::Connected { store, .. } | Access::Standalone(store) => sample(store, me),
         Access::StandaloneVm(weak) => {
             let Some(store) = weak.upgrade() else { return };
-            sample(&store, me)
+            sample(store.as_ref(), me)
         }
         Access::ScriptCommand(command) => sample(command.store(), me),
         #[cfg(feature = "test-world")]
@@ -2014,9 +2009,9 @@ fn error(session: &Session, sample: TraceSample, what: &str, status: u32, messag
 }
 
 /// A script's failure, counted in its strategy and reported.
-fn script_error(session: &Session, store: &WorldStore, me: CpHandle, what: &str, status: u32, message: &[u8]) {
-    edit_state(store, me, |s| s.errors += 1);
-    error(session, sample(store, me), what, status, message);
+fn script_error(session: &Session, host: &dyn TickHost, me: CpHandle, what: &str, status: u32, message: &[u8]) {
+    edit_state(host, me, |s| s.errors += 1);
+    error(session, sample(host, me), what, status, message);
 }
 
 /// Whether the player's script has used the per-unit Lua interface.
@@ -2073,7 +2068,7 @@ fn open(
     seed: u64,
     scripts: ScriptInputs<'_>,
     script: &[u8],
-    store: &crate::world::game_hooks::WorldStore,
+    host: &dyn TickHost,
 ) -> bool {
     let mut lua = new_host(session, seed, me, Some(scripts));
     let owner = &scripts.source.binding();
@@ -2082,27 +2077,27 @@ fn open(
     let name = String::from_utf8_lossy(script);
     if !lua.load(Some(owner), Some(&module), false) {
         let (st, e) = last_error(&lua);
-        store_lua(store, me, lua);
-        script_error(session, store, me, "load", st, &e);
+        store_lua(host, me, lua);
+        script_error(session, host, me, "load", st, &e);
         return false;
     }
     let restore =
-        edit_state(store, me, |s| std::mem::take(&mut s.restore).then(|| std::mem::take(&mut s.restore_bytes)));
+        edit_state(host, me, |s| std::mem::take(&mut s.restore).then(|| std::mem::take(&mut s.restore_bytes)));
     if let Some(bytes) = restore {
         if !lua.restore_memory(Some(owner), &bytes) {
             let (st, e) = last_error(&lua);
-            store_lua(store, me, lua);
-            script_error(session, store, me, "restore", st, &e);
+            store_lua(host, me, lua);
+            script_error(session, host, me, "restore", st, &e);
             return false;
         }
-        drop(edit_state(store, me, |s| {
+        drop(edit_state(host, me, |s| {
             s.started = true;
             s.lua.replace(lua)
         }));
-        trace(sample(store, me), NEXT, "next.script", &format!("name={name} restored=1"));
+        trace(sample(host, me), NEXT, "next.script", &format!("name={name} restored=1"));
     } else {
-        store_lua(store, me, lua);
-        trace(sample(store, me), NEXT, "next.script", &format!("name={name}"));
+        store_lua(host, me, lua);
+        trace(sample(host, me), NEXT, "next.script", &format!("name={name}"));
     }
     true
 }
@@ -2134,23 +2129,17 @@ impl ScriptStart {
         }
     }
 
-    fn issue(
-        self,
-        session: &Arc<Session>,
-        me: CpHandle,
-        scripts: ScriptInputs<'_>,
-        store: &crate::world::game_hooks::WorldStore,
-    ) -> bool {
-        let saved = store.inspect(|world| scope(world, "next"));
+    fn issue(self, session: &Arc<Session>, me: CpHandle, scripts: ScriptInputs<'_>, host: &dyn TickHost) -> bool {
+        let saved = host.edit(|world| scope(world, "next"));
         let ok = match self {
             Self::Missing(text) => {
                 engine_log(session, &text);
                 false
             }
             Self::Open { id, script, seed } => {
-                let loaded = open(session, me, seed, scripts, &script, store);
+                let loaded = open(session, me, seed, scripts, &script, host);
                 if !loaded {
-                    let message = edit_state(store, me, |s| {
+                    let message = edit_state(host, me, |s| {
                         s.failed = true;
                         format!(
                             "p{id}: the AI '{}' (script {}) did not load: the seat stands idle",
@@ -2163,7 +2152,7 @@ impl ScriptStart {
                 loaded
             }
         };
-        store.inspect(|world| scope(world, saved));
+        host.edit(|world| scope(world, saved));
         ok
     }
 }
@@ -2183,14 +2172,14 @@ fn trace_step(session: &Session, id: u32, what: &str, view: &Value, orders: &Val
     crate::ai::binding_trace::trace_step(session, id as i64, what, &v, &o);
 }
 
-fn run_orders(store: &WorldStore, session: &Session, me: CpHandle, orders: &Value, what: &str) {
+fn run_orders(host: &dyn TickHost, session: &Session, me: CpHandle, orders: &Value, what: &str) {
     match next_value::run_orders(orders) {
-        Err(m) => script_error(session, store, me, what, STATUS_BAD_VALUE, m.as_bytes()),
+        Err(m) => script_error(session, host, me, what, STATUS_BAD_VALUE, m.as_bytes()),
         Ok((lines, results)) => {
             for (event, text) in lines {
-                trace(sample(store, me), None, event, &text);
+                trace(sample(host, me), None, event, &text);
             }
-            edit_state(store, me, |s| s.results.extend(results));
+            edit_state(host, me, |s| s.results.extend(results));
         }
     }
 }
@@ -2266,23 +2255,23 @@ fn strategy_step(
     view: &View,
     scripts: ScriptInputs<'_>,
     turn: ScriptTurn,
-    store: &crate::world::game_hooks::WorldStore,
+    host: &dyn TickHost,
 ) {
     let StepInputs { mut lua, started, results } = match turn {
         ScriptTurn::Missing(message) => {
-            error(session, sample(store, me), "load", STATUS_NO_FILE, message.as_bytes());
+            error(session, sample(host, me), "load", STATUS_NO_FILE, message.as_bytes());
             return;
         }
         ScriptTurn::Failed => return,
         ScriptTurn::Ready(step) => step,
-        ScriptTurn::Open { script, seed } if open(session, me, seed, scripts, &script, store) => {
-            let Some(step) = edit_state(store, me, |s| s.lua.is_some().then(|| StepInputs::take(s))) else {
+        ScriptTurn::Open { script, seed } if open(session, me, seed, scripts, &script, host) => {
+            let Some(step) = edit_state(host, me, |s| s.lua.is_some().then(|| StepInputs::take(s))) else {
                 return;
             };
             step
         }
         ScriptTurn::Open { .. } => {
-            edit_state(store, me, |s| s.failed = true);
+            edit_state(host, me, |s| s.failed = true);
             return;
         }
     };
@@ -2297,40 +2286,40 @@ fn strategy_step(
     if !started {
         if !lua.entry(Some(owner), c"init", true, &value, 0, &mut orders, &mut found) {
             let (st, e) = last_error(&lua);
-            script_error(session, store, me, "init", st, &e);
+            script_error(session, host, me, "init", st, &e);
         } else {
             trace_step(session, id, "init", &value, &orders);
-            run_orders(store, session, me, &orders, "init");
+            run_orders(host, session, me, &orders, "init");
         }
     }
     let ok = lua.entry(Some(owner), c"step", false, &value, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
-        store_lua(store, me, lua);
-        script_error(session, store, me, "step", st, &e);
+        store_lua(host, me, lua);
+        script_error(session, host, me, "step", st, &e);
         return;
     }
-    store_lua(store, me, lua);
-    let has_shadow = edit_state(store, me, |s| s.shadow.is_some());
+    store_lua(host, me, lua);
+    let has_shadow = edit_state(host, me, |s| s.shadow.is_some());
     trace_step(session, id, "step", &value, &orders);
     if has_shadow {
-        shadow_step(me, &value, &orders, store);
+        shadow_step(me, &value, &orders, host);
     }
-    run_orders(store, session, me, &orders, "step");
+    run_orders(host, session, me, &orders, "step");
 }
 
 /// TEST ONLY: the shadow's step on the live step's view: the orders and the memory after it must equal the live ones
-fn shadow_step(me: CpHandle, view: &Rc<Value>, orders: &Value, store: &crate::world::game_hooks::WorldStore) {
+fn shadow_step(me: CpHandle, view: &Rc<Value>, orders: &Value, host: &dyn TickHost) {
     // Take the shadow and the units' state in one read. Close the shadow only
     // after it, since even dropping an interpreter can run Lua.
-    let Some((mut shadow, used)) = store.inspect(|world| {
+    let Some((mut shadow, used)) = host.edit(|world| {
         let shadow = LiveNext::existing_in(world, me)?.apply(|s| s.shadow.take())?;
         Some((shadow, units_api_used(world, me)))
     }) else {
         return;
     };
     if used {
-        trace(sample(store, me), None, "next.savecheck", "step skipped=units_api");
+        trace(sample(host, me), None, "next.savecheck", "step skipped=units_api");
         return;
     }
     let mut theirs = Value::Nil;
@@ -2338,14 +2327,14 @@ fn shadow_step(me: CpHandle, view: &Rc<Value>, orders: &Value, store: &crate::wo
     let (mut live, mut restored) = (Vec::new(), Vec::new());
     let ok = shadow.entry(None, c"step", false, view, 0, &mut theirs, &mut found)
         && shadow.save_memory(&mut restored)
-        && edit_state(store, me, |s| s.lua.take()).is_some_and(|mut lua| {
+        && edit_state(host, me, |s| s.lua.take()).is_some_and(|mut lua| {
             let saved = lua.save_memory(&mut live);
-            store_lua(store, me, lua);
+            store_lua(host, me, lua);
             saved
         });
     let same = |b: bool| if b { "same" } else { "DIFFERENT" };
     trace(
-        sample(store, me),
+        sample(host, me),
         None,
         "next.savecheck",
         &format!(
@@ -2558,8 +2547,8 @@ impl StrategyLoad {
         Self { player, message }
     }
 
-    pub(crate) fn report(self, store: &WorldStore) {
-        trace(sample(store, self.player), NEXT, "next.load", &self.message);
+    pub(crate) fn report(self, host: &dyn TickHost) {
+        trace(sample(host, self.player), NEXT, "next.load", &self.message);
     }
 }
 
@@ -2648,14 +2637,14 @@ struct MicroError {
 }
 
 impl MicroError {
-    fn report(self, session: &Session, store: &WorldStore) {
+    fn report(self, session: &Session, host: &dyn TickHost) {
         let Self { player: cp, status: st, message: e } = self;
         let status = status_text(st);
         let msg = String::from_utf8_lossy(&e[..e.iter().position(|&c| c == 0).unwrap_or(e.len())]).replace('\n', "|");
         let sim = session.log.diagnostics();
         let trace = trace_on(session);
         if trace || sim.is_some() {
-            let sample = sample(store, cp);
+            let sample = sample(host, cp);
             let (time, id) = (sample.time, sample.id);
             if trace {
                 sample.write(NEXT, b"next.error", format!("in=micro status={status} msg={msg}").as_bytes());

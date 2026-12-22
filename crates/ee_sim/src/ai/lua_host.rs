@@ -166,6 +166,7 @@ enum JobKind {
     Setup,
     Require,
     Entry,
+    #[cfg(test)]
     Run,
     Restore,
 }
@@ -175,7 +176,9 @@ enum JobKind {
 struct Job {
     kind: JobKind,
     text: CString,
+    #[cfg(test)]
     source: Vec<u8>,
+    #[cfg(test)]
     chunk: CString,
     value: Option<Rc<Value>>,
     reset: bool,
@@ -188,7 +191,9 @@ impl Job {
         Job {
             kind,
             text: CString::default(),
+            #[cfg(test)]
             source: Vec::new(),
+            #[cfg(test)]
             chunk: CString::default(),
             value: None,
             reset: false,
@@ -1005,6 +1010,7 @@ fn perform(ctx: LuaCtx<'_>, job: &Job) -> i32 {
             ctx.call(2, 1);
             1
         }
+        #[cfg(test)]
         JobKind::Run => {
             let status = ctx.load_buffer_text(&job.source, &job.chunk);
             if status != LUA_OK {
@@ -1326,6 +1332,7 @@ impl LuaHost {
     }
 
     /// `Run`: a chunk of source text (mode "t") with the budget -> its first result.
+    #[cfg(test)]
     pub(crate) fn run(&mut self, owner: Option<&BindingOwner>, source: &[u8], name: &CStr, out: &mut Value) -> bool {
         *out = Value::Nil;
         if !self.is_open() {

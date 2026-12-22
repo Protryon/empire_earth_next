@@ -14,7 +14,7 @@ use crate::ai::next_game::{
     trace, ScriptInputs,
 };
 use crate::tech::civ_file::Civilization;
-use crate::world::game_hooks::{Access, WorldStore};
+use crate::world::game_hooks::{Access, TickHost, WorldStore};
 use std::{collections::BTreeMap, sync::Arc};
 
 #[must_use]
@@ -88,7 +88,7 @@ impl<'w> AiTick<'w> {
         replies: &mut ReplyReplay,
     ) -> Result<(), &'static str> {
         check_store(self.owner, store)?;
-        let input = TurnInput::Replay { store, catalog, replies, victory: None };
+        let input = TurnInput::Replay { catalog, replies, victory: None };
         let world = self.tick.publication.clone().read_for(store.as_ref());
         let scripts = ScriptInputs::standalone(store, &world, catalog);
         let pending = Decisions { owner: self.owner, run: Some(self.tick.start(scripts)) };
@@ -168,7 +168,7 @@ impl<'w, 's> Decisions<'w, 's> {
                         let Scripts { catalog, replies, .. } = scripts.ok_or(Error::MissingScripts)?;
                         let token = publication.insert(tick.publication.clone().read_for(store.as_ref()));
                         self.run = Some(tick.start(ScriptInputs::standalone(store, token, catalog)));
-                        TurnInput::Replay { store, catalog, replies, victory }
+                        TurnInput::Replay { catalog, replies, victory }
                     }
                 };
                 self.run.as_ref().expect("sampled turn").admit_in(world, input).map_err(Error::Ai)?;
@@ -193,12 +193,12 @@ impl<'w, 's> Decisions<'w, 's> {
 
     /// Run through all internal decisions. Resume only after an external
     /// request returns, including a failed civilization file application.
-    pub fn run(&mut self, store: &crate::world::game_hooks::WorldStore) -> Option<Request> {
+    pub fn run(&mut self, host: &dyn TickHost) -> Option<Request> {
         loop {
-            if let std::ops::ControlFlow::Break(request) = self.run.as_mut().expect("admitted turn").dispatch(store) {
+            if let std::ops::ControlFlow::Break(request) = self.run.as_mut().expect("admitted turn").dispatch(host) {
                 return request;
             }
-            match store.update(|world| self.advance(None, world)).expect("already admitted") {
+            match host.edit(|world| self.advance(None, world)).expect("already admitted") {
                 Advance::Work => {}
                 Advance::Done => return None,
                 Advance::Profile { .. } => unreachable!("profile requires an external clock sample"),

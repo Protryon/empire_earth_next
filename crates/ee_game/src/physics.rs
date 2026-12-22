@@ -1154,7 +1154,7 @@ fn finish_tick(p: &EePhysicsObject, frame: PhysicsFrame<'_>, tick_log: TickLog<'
                 return;
             };
             let mut profile = None;
-            while let Some(request) = decisions.run(frame.owner.tick_store()) {
+            while let Some(request) = decisions.run(frame.owner) {
                 match request {
                     Request::StartProfile => profile = Some(std::time::Instant::now()),
                     Request::Civilization { player, path } => {

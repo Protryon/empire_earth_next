@@ -654,9 +654,9 @@ impl Activity {
         due.then(|| Self::read(world, player, CpHandle(player.key())))
     }
 
-    pub(super) fn write_losses(&self, store: &WorldStore, me: CpHandle) {
+    pub(super) fn write_losses(&self, host: &dyn TickHost, me: CpHandle) {
         let id = self.id;
-        let (lost, lost_near, lost_by) = store.inspect(|world| {
+        let (lost, lost_near, lost_by) = host.edit(|world| {
             counters(world, id, |n| {
                 let v = (n.lost, n.lost_near, n.lost_by);
                 n.lost = [0; 3];
@@ -666,7 +666,7 @@ impl Activity {
             })
         });
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "losses",
             format!(
@@ -676,7 +676,7 @@ impl Activity {
             .as_bytes(),
         );
     }
-    pub(super) fn write(self, store: &WorldStore, me: CpHandle, population: i64) {
+    pub(super) fn write(self, host: &dyn TickHost, me: CpHandle, population: i64) {
         let Activity {
             trace_spending,
             id,
@@ -709,7 +709,7 @@ impl Activity {
             other_health,
         } = self;
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "stats",
             format!(
@@ -724,7 +724,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "sites",
             format!(
@@ -734,7 +734,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "trips",
             format!(
@@ -750,7 +750,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "gatheract",
             format!(
@@ -759,9 +759,9 @@ impl Activity {
             )
             .as_bytes(),
         );
-        let income = store.inspect(|world| counters(world, id, |n| n.income));
+        let income = host.edit(|world| counters(world, id, |n| n.income));
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "income",
             format!("got={} gatherers={}", five(&income[2..7]), five(&trips[2..7])).as_bytes(),
@@ -770,7 +770,7 @@ impl Activity {
             // TEST ONLY: what was bought since the last line
             const KINDS: [&str; 8] =
                 ["citizens", "soldiers", "buildings", "techs", "epochs", "boats", "improve", "other"];
-            let spend = store.inspect(|world| counters(world, id, |n| std::mem::take(&mut n.spend)));
+            let spend = host.edit(|world| counters(world, id, |n| std::mem::take(&mut n.spend)));
             let mut line = String::new();
             for k in 0..8 {
                 if line.len() >= 900 {
@@ -779,11 +779,11 @@ impl Activity {
                 line.push_str(&format!("{}{}={}", if k > 0 { " " } else { "" }, KINDS[k], five(&spend[k])));
             }
             truncate(&mut line, 1023);
-            trace_line(sample(store, me), None, "spend", line.as_bytes());
+            trace_line(sample(host, me), None, "spend", line.as_bytes());
         }
-        store.inspect(|world| counters(world, id, |n| n.income = [0; RESOURCE_IRON + 1]));
+        host.edit(|world| counters(world, id, |n| n.income = [0; RESOURCE_IRON + 1]));
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "food",
             format!(
@@ -793,7 +793,7 @@ impl Activity {
             .as_bytes(),
         );
         trace_line(
-            sample(store, me),
+            sample(host, me),
             None,
             "builders",
             format!(
