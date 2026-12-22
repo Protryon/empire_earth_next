@@ -192,7 +192,8 @@ impl PlayerEdit<'_> {
     #[cfg(not(test))]
     pub(in crate::units) fn buy_and_queue(&mut self, order: Order) {
         let Ok(Some(class)) = CheckBuy(order).read(self.world, self.player) else { return };
-        let scope = crate::cp::player_game::improvement_scope(self.world, self.player, class, order.index);
+        let scope = crate::ids::PlayerHandle::from_u64(self.player)
+            .and_then(|buyer| crate::cp::player_game::improvement_scope(self.world, buyer, class, order.index));
         self.pay_class(class, order.index);
         if let Some(scope) = scope {
             scope.finish_event(self.world);

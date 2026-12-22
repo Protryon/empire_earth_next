@@ -378,10 +378,16 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0, sim_world)
     });
 
-    let town_a = first.update(|sim_world| new_town_in(&first, player_a, 1, sim_world));
-    let town_b = second.update(|sim_world| new_town_in(&second, player_b, 1, sim_world));
-    let herd_a = first.update(|sim_world| new_herd_in(&first, player_a, (3, 1), sim_world));
-    let herd_b = second.update(|sim_world| new_herd_in(&second, player_b, (4, 1), sim_world));
+    let town_a = first
+        .update(|sim_world| new_town_in(&first, ee_sim::ids::PlayerHandle::from_u64(player_a).unwrap(), 1, sim_world));
+    let town_b = second
+        .update(|sim_world| new_town_in(&second, ee_sim::ids::PlayerHandle::from_u64(player_b).unwrap(), 1, sim_world));
+    let herd_a = first.update(|sim_world| {
+        new_herd_in(&first, ee_sim::ids::PlayerHandle::from_u64(player_a).unwrap(), (3, 1), sim_world)
+    });
+    let herd_b = second.update(|sim_world| {
+        new_herd_in(&second, ee_sim::ids::PlayerHandle::from_u64(player_b).unwrap(), (4, 1), sim_world)
+    });
     assert!(second.inspect(|w| w.towns().get(town_a).is_none()));
     assert!(first.inspect(|w| w.towns().get(town_b).is_none()));
     first.update(|sim_world| delete_town_in(&first, town_a, sim_world));

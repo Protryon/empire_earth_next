@@ -867,7 +867,9 @@ impl Construction for crate::World {
     }
     fn pay(&mut self, player: u64, node: u64, fraction: f32) {
         #[cfg(not(test))]
-        crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
+        if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+            crate::cp::player_game::pay_in(self, player, node, 0x20, fraction);
+        }
         #[cfg(test)]
         let _ = (player, node, fraction);
     }

@@ -114,7 +114,9 @@ impl UiHost for GameHost<'_> {
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_PLAYER && b == ui_game::EE_SCREENS_UG_PLAYER_CENTRES {
-            if let Some(cp) = crate::hud::hud_views::computer_player(a as u32, sim_world) {
+            if let Some(cp) = crate::hud::hud_views::computer_player(a as u32, sim_world)
+                .and_then(ee_sim::ids::PlayerHandle::from_u64)
+            {
                 ee_sim::cp::player_game::refresh_resource_centers_in(self.0.owner, cp, sim_world);
             }
             return 0;
