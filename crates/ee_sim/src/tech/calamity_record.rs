@@ -543,7 +543,8 @@ impl ClassSnapshot {
         let catalogs = |s: &crate::world::game_hooks::SharedWorld| (s.graphic_effects.clone(), s.sounds.clone());
         let graphics = sim_world.graphics().clone();
         let (effects, sounds) = match owner.access(std::panic::Location::caller()) {
-            Access::Standalone(store) | Access::Connected { store, .. } => catalogs(&store.shared()),
+            Access::Standalone(store) => catalogs(&store.shared()),
+            Access::Connected(host) => catalogs(host.session()),
             Access::ScriptCommand(command) => catalogs(command.resources()),
             Access::StandaloneVm(weak) => catalogs(&weak.upgrade().expect("closed Lua session").shared()),
             #[cfg(any(test, feature = "test-world"))]
@@ -2152,7 +2153,7 @@ impl RepairedCasts {
         };
         let live = crate::units::player_units::player_unit_in(world, PlayerHandle::opt_u64(player), id)
             .map(|unit| unit.as_handle());
-        let handle = live.unwrap_or_else(|| crate::units::world_save::cast_ghost(world, id));
+        let handle = live.unwrap_or_else(|| crate::units::world_save::held_ghost(world, id));
         let Some(key) = world.units().id_of_handle(handle) else { return 0 };
         world.units_mut().add_holder(key).expect("saved unit holder");
         handle

@@ -72,20 +72,20 @@ impl StormTerrain<'_> {
         terrain.height = size as u32;
         let regions = EeAStarCmTable::Continents;
         let table = &mut terrain.tables_mut().tables[regions as usize];
-        table.push(0);
+        table.push(None);
         for region in self.continents {
             let (_, handle) = world.areas_mut().alloc(regions);
             let area = world.areas_mut().continent_mut(handle).unwrap();
             area.rec.id = table.len() as u16;
             area.rec.category = region.category;
             area.base.tiles.set.create(region.tiles);
-            table.push(handle);
+            table.push(Some(handle));
         }
         let sectors = EeAStarCmTable::PathSectors;
         let subs = EeAStarCmTable::PathSubSectors;
         let tables = &mut terrain.tables_mut().tables;
-        tables[sectors as usize].push(0);
-        tables[subs as usize].push(0);
+        tables[sectors as usize].push(None);
+        tables[subs as usize].push(None);
         for node in self.sectors {
             let (_, sector) = world.areas_mut().alloc(sectors);
             let (_, sub) = world.areas_mut().alloc(subs);
@@ -93,14 +93,14 @@ impl StormTerrain<'_> {
             let parent = world.areas_mut().sector_mut(sector).unwrap();
             parent.center = EeHullPoint::new(node.center[0], node.center[1]);
             parent.id = id;
-            parent.insert_sub(id, sub);
+            parent.insert_sub(id, Some(sub));
             let rec = &mut world.areas_mut().sub_mut(sub).unwrap().rec;
             rec.id = id;
             rec.kind = node.kind;
             rec.location = EeHullPoint::new(node.location[0], node.location[1]);
-            rec.sector = sector;
-            tables[sectors as usize].push(sector);
-            tables[subs as usize].push(sub);
+            rec.sector = Some(sector);
+            tables[sectors as usize].push(Some(sector));
+            tables[subs as usize].push(Some(sub));
         }
         let handles = &tables[subs as usize];
         for (&sub, node) in handles[1..].iter().zip(self.sectors) {
@@ -145,7 +145,7 @@ pub(super) fn routing_hash(world: &crate::World, plain_path: bool) -> Option<u64
     }
     hash.u32(table.len() as u32);
     for &handle in table.iter().skip(1) {
-        if handle == 0 {
+        if handle.is_none() {
             // Zero cannot name a live node. Preserve every occupied ID's
             // original position without altering the dense hash format.
             hash.u16(0);
@@ -161,7 +161,7 @@ pub(super) fn routing_hash(world: &crate::World, plain_path: bool) -> Option<u64
         let point = TilePoint { x: sub.location.x, y: sub.location.y };
         hash.i32(point.x);
         hash.i32(point.y);
-        hash.u8(u8::from(hill_at_in(world, terrain, point) != 0));
+        hash.u8(u8::from(hill_at_in(world, terrain, point).is_some()));
         hash.u32(sub.lists.neighbors.len() as u32);
         for &neighbor in &sub.lists.neighbors {
             hash.u16(areas.sub(neighbor)?.id);
@@ -170,14 +170,14 @@ pub(super) fn routing_hash(world: &crate::World, plain_path: bool) -> Option<u64
     // Storm planners ignore diagonal restrictions. Preserve their hashes,
     // along with older plain searches on graphs without corner links.
     if plain_path {
-        let checked_id = |handle| {
-            if handle == 0 {
+        let checked_id = |handle: Option<crate::ids::AreaHandle>| {
+            if handle.is_none() {
                 return Some(0);
             }
             let id = areas.sub(handle)?.id;
             (terrain.sub_sector_of_id(id) == handle).then_some(id)
         };
-        for &handle in table.iter().skip(1).filter(|&&h| h != 0) {
+        for &handle in table.iter().skip(1).filter(|h| h.is_some()) {
             let sub = areas.sub(handle)?;
             if sub.lists.links.is_empty() {
                 continue;
@@ -186,7 +186,7 @@ pub(super) fn routing_hash(world: &crate::World, plain_path: bool) -> Option<u64
             hash.u32(sub.lists.links.len().try_into().ok()?);
             for link in &sub.lists.links {
                 let peer = terrain.sub_sector_of_id(link.id);
-                if peer == 0 || !sub.lists.neighbors.contains(&peer) {
+                if peer.is_none() || !sub.lists.neighbors.contains(&peer) {
                     return None;
                 }
                 hash.u16(link.id);
@@ -232,7 +232,7 @@ fn pending_plain_routes_bind_diagonal_corners_but_weather_ignores_them() {
     let initial = routing_hash(&world, false).unwrap();
     assert_eq!(routing_hash(&world, true), Some(initial));
     let a = terrain.sub_sector_of_id(1);
-    let link = EeAStarSubSectorLink { id: 4, first: terrain.sub_sector_of_id(2), second: 0 };
+    let link = EeAStarSubSectorLink { id: 4, first: terrain.sub_sector_of_id(2), second: None };
     world.areas_mut().sub_mut(a).unwrap().rec.lists.insert_link(link);
     let linked = routing_hash(&world, true).unwrap();
     assert_ne!(linked, initial);

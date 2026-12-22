@@ -508,9 +508,6 @@ impl PlacementReader for super::uu_cases::View<'_> {
             crate::astar::cm_queries::CmArea::PathArea,
             crate::astar::continent_grid::TilePoint { x, y },
         );
-        if area == 0 {
-            return 0;
-        }
         self.0.areas().path_area(area).map_or(0, |pa| pa.rec.id)
     }
     fn passable(&mut self, obj: u64, by: u64) -> bool {

@@ -145,7 +145,7 @@ pub(super) fn load(
         load_live(&mut ctx, sim_world);
         saved.tile_types = ctx.tile_types;
     }
-    chat_log_io(file, false);
+    chat_log_io(destination.owner, file, false);
     main_form_io(file, major, minor, false)
 }
 
@@ -187,12 +187,12 @@ fn load_fields(f: &mut EePWorldHelperFields, major: u32, minor: u32, file: Pf) {
 }
 
 #[cfg(not(test))]
-fn chat_log_io(file: Pf, save: bool) {
-    crate::menu::chat_log_ffi::chat_log_io(file, save);
+fn chat_log_io(owner: &crate::sim_world::WorldCell, file: Pf, save: bool) {
+    crate::menu::chat_log_ffi::chat_log_io(owner, file, save);
 }
 
 #[cfg(test)]
-fn chat_log_io(_file: Pf, _save: bool) {}
+fn chat_log_io(_owner: &crate::sim_world::WorldCell, _file: Pf, _save: bool) {}
 
 /// `gUIManager->GetMainGameForm()->Load` / `Save`: its two blinking flags (screens hud_more_ffi.rs).
 fn main_form_io(file: Pf, major: u32, minor: u32, save: bool) -> i32 {
@@ -248,7 +248,10 @@ pub(super) fn save(
         }
         save_live(&mut ctx, sim_world);
     }
-    chat_log_io(file, true);
+    let Some(source) = source else {
+        return super::persistent::PF_FAILED as i32;
+    };
+    chat_log_io(source, file, true);
     main_form_io(file, major, minor, true)
 }
 
@@ -297,6 +300,7 @@ fn predicate(feature: SaveFeature) -> fn(u32, u32) -> bool {
         SaveFeature::TileTypes => EESaveHasTileTypes,
         SaveFeature::GhostScale => EESaveHasGhostScale,
         SaveFeature::PlayerRules => EESaveHasPlayerRules,
+        SaveFeature::SharedFormations => EESaveHasSharedFormations,
     }
 }
 
@@ -636,6 +640,9 @@ fn gather_ghosts(owner: &dyn ee_sim::world::game_hooks::GameWorld, sim_world: &e
             if cx != 0 {
                 let launcher = super::records::with_unit(cx, |rec| rec.complex.mOwner, sim_world);
                 add_held_ghost(super::records::unit_handle_opt(launcher, sim_world), &mut dead, &mut simple, sim_world);
+                // the exhausted resource whose load a citizen still carries home: the drop site's bonus asks for it
+                let last = super::records::with_unit(cx, |rec| rec.complex.mLastResource, sim_world);
+                add_held_ghost(super::records::unit_handle_opt(last, sim_world), &mut dead, &mut simple, sim_world);
             }
             let queues = if cx != 0 { crate::gamecpp::gameops_direct::cx_num_goal_queues(cx, sim_world) } else { 0 };
             for q in 0..queues {
@@ -910,6 +917,7 @@ mod tests {
             (TileTypes, 283),
             (GhostScale, 285),
             (PlayerRules, 298),
+            (SharedFormations, 299),
         ] {
             let mut ctx = PwCtx::new(FileHandle::NULL, 0, minor - 1, crate::sim_world::cell());
             assert!(!ctx.has(feature), "{feature:?}");

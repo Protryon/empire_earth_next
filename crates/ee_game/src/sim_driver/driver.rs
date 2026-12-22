@@ -473,7 +473,7 @@ impl Driver {
 
     /// The world's sample (under the world lock: the physics thread's, or the driver's read lock).
     fn take_sample(&self, owner: &crate::sim_world::WorldCell, sim_world: &ee_sim::World) -> Sample {
-        let p = self.game.physics(owner);
+        let p = self.game.physics(owner, sim_world);
         let wall = lock(&self.times).game.map_or(0.0, |g| g.elapsed().as_secs_f64());
         let mut s = Sample { game_ms: p.game_ms, pt: p.pt, wall, players: Vec::new() };
         let Some(w) = ee_sim::world::WorldView::from_world(sim_world) else { return s };
@@ -570,7 +570,7 @@ impl Driver {
 
     /// --dump-tick: the state dumps after the first physics tick at or after their game ms; --assert-finite's check.
     pub fn tick_dump(&self, owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-        let p = self.game.physics(owner);
+        let p = self.game.physics(owner, sim_world);
         let ms = p.game_ms;
         if self.assert_finite() {
             static FIRST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
@@ -608,7 +608,7 @@ impl Driver {
         sim_world: &mut ee_sim::World,
     ) {
         self.game.close_scenario_dialog(owner, sim_world);
-        let physics = self.game.physics(owner);
+        let physics = self.game.physics(owner, sim_world);
         self.checksum_line(owner, physics.pt, sim_world);
         let time = physics.game_ms;
         let options = self.opt().clone();
@@ -819,7 +819,7 @@ impl Driver {
             }
         }
         // the end of the run (tools/harness/ai_game.py's rules)
-        if self.game.physics(owner).game_over {
+        if self.game.physics(owner, sim_world).game_over {
             self.finish_game(owner, scope.token(), shared, "game-end", sim_world);
             return;
         }
@@ -1180,11 +1180,11 @@ impl Driver {
                 self.note(&format!("UI form {top}"));
             }
             last = top;
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             if top == FORM_GAME && p.present && p.timer_running {
                 self.game.set_run(true);
             }
-            self.game.editor_up(&session_cell.shared())
+            self.game.editor_up(session_cell)
         });
         self.game.set_run(false);
         sleep_ms(2000); // the editor's own posted work before the script's first step
@@ -1375,7 +1375,7 @@ impl Driver {
             if !failure.is_empty() {
                 self.fail(&format!("load failed: {failure}"));
             }
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             self.game.top_form() == FORM_GAME
                 && p.present
                 && p.timer_running
@@ -1409,7 +1409,7 @@ impl Driver {
                     session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
                 }
             }
-            let p = self.game.physics(session_cell);
+            let p = self.game.physics_seen(session_cell);
             let what = if !options.campaign.is_empty() {
                 &options.campaign
             } else if scenario {
@@ -1473,7 +1473,7 @@ impl Driver {
         }
         self.game.set_run(false);
         sleep_ms(50);
-        if self.game.physics(session_cell).present {
+        if self.game.physics_seen(session_cell).present {
             // the final state (the physics thread has stopped between two communications ticks)
             let s = session_cell.command(|sim_world| self.take_sample(session_cell, sim_world));
             let mut run = lock(&self.run);

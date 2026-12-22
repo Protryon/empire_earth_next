@@ -12,6 +12,8 @@ pub(crate) struct Gesture {
     pub active: bool,
     pub can_face: bool,
     pub facing: Option<f32>,
+    /// The last map point under the mouse: it stays when the pick ray runs parallel to the press's plane.
+    target: Ge3DPoint,
     #[cfg(not(test))]
     arrow: Option<std::sync::Arc<crate::input::cu_direct::Arrow>>,
 }
@@ -36,6 +38,7 @@ impl Gesture {
     pub fn begin(&mut self, at: Ge2DPoint, point: Ge3DPoint, can_face: bool) {
         let down = Ge2DPoint { x: lrintf(at.x) as f32, y: lrintf(at.y) as f32 };
         self.point = point;
+        self.target = point;
         self.down = down;
         self.rect = GeRectangle::new(down.x, down.y, down.x, down.y);
         self.active = true;
@@ -43,7 +46,9 @@ impl Gesture {
         self.facing = None;
     }
 
-    pub fn update(&mut self, at: Ge2DPoint, target: Ge3DPoint, width: f32) -> Option<f32> {
+    pub fn update(&mut self, at: Ge2DPoint, target: Option<Ge3DPoint>, width: f32) -> Option<f32> {
+        self.target = target.unwrap_or(self.target);
+        let target = self.target;
         let threshold = width * super::DRAG_FRACTION;
         if self.active
             && self.can_face
@@ -64,9 +69,16 @@ impl Gesture {
         self.facing = None;
     }
 
+    /// Whether the gesture has its arrow, and so may face.
+    #[cfg(not(test))]
+    pub fn has_arrow(&self) -> bool {
+        self.arrow.is_some()
+    }
+
+    /// The map point under `at` on the plane of the press.
     #[cfg(not(test))]
     pub fn projected_target(&self, at: Ge2DPoint) -> Option<Ge3DPoint> {
-        self.arrow.as_ref().map(|a| a.project(at, self.point.z))
+        self.arrow.as_ref()?.project(at, self.point.z)
     }
 
     /// The facing arrow, while the drag faces.
@@ -93,14 +105,16 @@ mod tests {
         assert!((from_right - std::f32::consts::FRAC_PI_2).abs() < 0.001);
         assert_eq!(g.facing, None, "a plain group-facing order is not a drag");
         assert_eq!(g.down, Ge2DPoint { x: 1., y: 33. });
-        assert_eq!(g.update(Ge2DPoint { x: 21., y: 33. }, target, 1000.), None);
-        let angle = g.update(Ge2DPoint { x: 22., y: 33. }, target, 1000.).unwrap();
+        assert_eq!(g.update(Ge2DPoint { x: 21., y: 33. }, Some(target), 1000.), None);
+        let angle = g.update(Ge2DPoint { x: 22., y: 33. }, Some(target), 1000.).unwrap();
         assert!((angle - std::f32::consts::FRAC_PI_2).abs() < 0.001);
-        assert_eq!(g.update(down, target, 1000.), Some(angle));
+        assert_eq!(g.update(down, Some(target), 1000.), Some(angle));
+        // no point under the mouse: the last one stays
+        assert_eq!(g.update(down, None, 1000.), Some(angle));
         g.cancel();
         assert!(!g.active);
-        assert_eq!(g.update(Ge2DPoint { x: 22., y: 33. }, target, 1000.), None);
+        assert_eq!(g.update(Ge2DPoint { x: 22., y: 33. }, Some(target), 1000.), None);
         g.begin(down, origin, false);
-        assert_eq!(g.update(Ge2DPoint { x: 22., y: 33. }, target, 1000.), None);
+        assert_eq!(g.update(Ge2DPoint { x: 22., y: 33. }, Some(target), 1000.), None);
     }
 }

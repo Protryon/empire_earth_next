@@ -1,0 +1,14 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -632,4 +632,5 @@
+             local t = M.class_tech(view, list[k].class)
+             if t ~= nil and t.obsolete_epoch < epoch then
++                print(string.format("classic_lua request.closed class=%s n=%d count=%d epoch=%d old=%d", list[k].class, list[k].n, um.waiting[list[k].class] or 0, view.epoch, t and t.obsolete and 1 or 0))
+                 unrequest(memory, um, list[k], list[k].n)
+                 table.remove(list, k)
+@@ -747,4 +748,5 @@
+                 and view.time < (civ.garrison_t or 0) + 30000
+             if t == nil or t.obsolete or q.n == 0 then
++                print(string.format("classic_lua request.closed class=%s n=%d count=%d epoch=%d old=%d", q.class, q.n, um.waiting[q.class] or 0, view.epoch, t and t.obsolete and 1 or 0))
+                 unrequest(memory, um, q, q.n)
+                 table.remove(list, k)

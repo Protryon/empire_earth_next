@@ -467,8 +467,8 @@ fn effect_media_takes_its_choices_and_draw_from_the_same_session() {
 fn retained_media_cannot_use_another_sessions_draws() {
     use super::game_hooks::WorldStore;
     use super::WorldRead;
-    let store = std::sync::Arc::new(WorldStore::default());
-    let vm = std::sync::Arc::downgrade(&store);
+    let store = std::rc::Rc::new(WorldStore::default());
+    let vm = std::rc::Rc::downgrade(&store);
     let token = WorldRead::unpublished_for(&vm);
     let resources = store.shared().effect_resources().clone();
     let effect = resources.graphic_effects.fixture(EeDataGraphicEffectFields { mKind: 4, ..Default::default() }, 0);

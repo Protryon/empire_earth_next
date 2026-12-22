@@ -8,8 +8,8 @@ use crate::menu::dialog::{
 };
 use crate::ui_runtime::ui_objects;
 
-pub(crate) fn show(kind: u32, request: Request, flag: bool) {
-    let mut model = Model::new(request, Display { mode: kind, flag }, |id| {
+pub(crate) fn show(display: Display, request: Request) {
+    let mut model = Model::new(request, display, |id| {
         String::from_utf8_lossy(crate::hud::hud_direct::resource_string(id.into()).unwrap_or_default()).into_owned()
     });
     model.wrap_message();

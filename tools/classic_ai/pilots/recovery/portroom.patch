@@ -1,0 +1,52 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1479,4 +1479,40 @@
+ end
+
++-- An ordinary land army also asks for a naval contingent. Keep
++-- available hulls, then budget for new ones across all such groups.
++local function trim_fleet(view, memory, a, ships)
++    local free, held = {}, {}
++    for _, id in ipairs(ships.ids) do held[id] = true end
++    for _, u in ipairs(own_ships()) do
++        if not held[u.id] and u.held == "engine" and u.inside == nil then
++            free[u.type] = (free[u.type] or 0) + 1
++        end
++    end
++    local room = 2 * #ai.units{type = C.dock, built = true}
++    local function reserve(name, prior)
++        if (free[name] or 0) > 0 then
++            free[name] = free[name] - 1
++            return true
++        end
++        if not prior and room <= 0 then return false end
++        room = room - 1
++        return true
++    end
++    for _, g in ipairs(G.all(a)) do
++        if g.role == "army" and g.sea and not g.spaceship then
++            for _, slot in ipairs(g.slots or {}) do reserve(slot.c, true) end
++        end
++    end
++    local keep = {}
++    for _, slot in ipairs(ships.slots) do
++        if reserve(slot.c, false) then keep[#keep + 1] = slot end
++    end
++    if #keep < #ships.slots then
++        print(string.format("classic_lua fleet.plan wanted=%d keep=%d wood=%d iron=%d", #ships.slots,
++            #keep, view.income.wood or 0, view.income.iron or 0))
++        ships.slots = keep
++    end
++end
++
+ local function create_group(view, memory, kind, mission, target, why, naval, domain, preset)
+     local mem = army(memory)
+@@ -1527,4 +1563,8 @@
+         local part = parts[part_of(cls(c.type))]
+         part.ids[#part.ids + 1] = c.id
++    end
++    if not naval and not preset and #parts.sea.slots > 0 and view.era >= ERA.copper
++            and U.hire_for_jobs(memory) and (#parts.land.slots > 0 or #parts.land.ids > 0) then
++        trim_fleet(view, memory, mem, parts.sea)
+     end
+     local first = nil

@@ -1,0 +1,16 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -3905,5 +3905,6 @@
+     for _, g in ipairs(G.all(a)) do
+         if g.sea and not g.sub and not g.spaceship and g.role == "army" and g.task == "defend"
+-            and g.phase == "wait" and g.state == "arrived" then
++            and ((g.phase == "wait" and g.state == "arrived")
++                or (g.phase == "task" and g.state == "moving" and g.patrol_left)) then
+             for _, id in ipairs(g.units) do
+                 local u = ai.unit(id)
+@@ -3921,4 +3922,5 @@
+     set_place(best, "defend", enemy.x, enemy.y, 6, 0)
+     best.dock_checked = true
++    if best.phase == "task" then best.task_check = view.time + 45000 end
+     a.ship_call = view.time + 45000
+     print(string.format("classic_lua sea.help id=%d n=%d at=%d,%d boat=%d enemy=%d d2=%d phase=%s",

@@ -1,190 +1,117 @@
 use super::*;
+use crate::hud::hud_views::with_test_world;
+use crate::menu::splash::SlotKind;
+use crate::ui_host::game_cpp::Fake;
 
-/// A host whose groups answer distinct values and that records every call.
-#[derive(Default)]
-struct Fake {
-    calls: Vec<String>,
-    view: EeScreensGameView,
-    observer: bool,
-    texts: Vec<(u32, u32, Vec<u8>)>,
-}
-
-impl ViewHost for Fake {
-    fn free_camera(&mut self) -> bool {
-        self.view.free_camera
-    }
-    fn view(&mut self, group: u32, arg: u32, _sim_world: &ee_sim::World) -> EeScreensGameView {
-        self.calls.push(format!("view {group} {arg:#x}"));
-        let mut v = self.view;
-        if group == EE_SCREENS_VIEW_PLAYER {
-            v.observer = self.observer;
-        }
-        if group == EE_SCREENS_VIEW_COLOUR {
-            v.colour = [arg as f32, 0.5, 0.25];
-        }
-        v
-    }
-    fn texts(&mut self, group: u32, arg: u32, _sim_world: &ee_sim::World) -> Vec<u8> {
-        self.calls.push(format!("texts {group} {arg:#x}"));
-        self.texts.iter().find(|t| t.0 == group && t.1 == arg).map(|t| t.2.clone()).unwrap_or_default()
-    }
-    fn conductor(&mut self, c: ConductorId, op: Sound, value: u32) -> u32 {
-        self.calls.push(format!("conductor {} {op:?} {value:#x}", c.raw()));
-        7
-    }
-    fn sound(&mut self, m: SoundManagerId, op: Sound, value: u32) -> u32 {
-        self.calls.push(format!("sound {} {op:?} {value:#x}", m.raw()));
-        9
-    }
-    fn chat_log_count(&mut self) -> u32 {
-        3
-    }
-    fn chat_log_text(&mut self, index: u32, which: u32) -> Vec<u8> {
-        format!("cl{index}.{which}").into_bytes()
-    }
-    fn form_exists(&mut self, id: u32) -> bool {
-        id == 5
-    }
-    fn lobby_slot(&mut self, index: u32, _sim_world: &ee_sim::World) -> (u32, bool, u32, Vec<u8>) {
-        (0x1234 + index, index == 2, 10 + index, format!("slot{index}").into_bytes())
-    }
-    fn set_bar_colour(&mut self, control: u32, colour: [f32; 3]) {
-        self.calls.push(format!("bar {control} {colour:?}"));
-    }
-}
-
-/// Every read op names a group, and its answer comes from that group's fill alone.
-#[test]
-fn reads_fill_their_group_once() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Fake::default();
-    h.view.ghosts = 4;
-    h.view.speed_low = 0.5;
-    h.view.speed_high = 2.0;
-    h.view.speed_step = 0.25;
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_MG_GHOSTS, 0, 0, sim_world), Some(4));
-    assert_eq!(h.calls, ["view 3 0x0"]);
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_MG_SPEED_TABLE, 0, 0, sim_world), Some(0.25f32.to_bits()));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_MG_SPEED_TABLE, 1, 0, sim_world), Some(0.5f32.to_bits()));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_MG_SPEED_TABLE, 2, 0, sim_world), Some(2.0f32.to_bits()));
-    h.calls.clear();
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_CH_OBSERVER, 0, 0, sim_world), Some(0));
-    assert_eq!(h.calls, ["view 4 0xffffffff"]);
-    // an op of the C++ host's
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_PAUSE, 0, 0, sim_world), None);
+fn rasterizers() -> Fake {
+    let mut f = Fake::default();
+    f.answer("gv_rasterizer_count", &[3]).answer("gv_rasterizer_is_current", &[0, 1]);
+    f
 }
 
 #[test]
-fn save_and_camera_controls_read_the_live_flag_without_querying_display_settings() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Fake::default();
-    h.view.free_camera = true;
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_FREE_CAMERA, 0, 0, sim_world), Some(1));
-    h.view.free_camera = false;
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_CAM_FREE, 0, 0, sim_world), Some(0));
-    assert!(h.calls.is_empty());
+fn the_search_for_the_current_rasterizer_ends_at_it() {
+    let mut f = rasterizers();
+    assert_eq!(current_rasterizer(&mut f), 1);
+    assert_eq!(f.calls(), "gv_rasterizer_count()\ngv_rasterizer_is_current(0)\ngv_rasterizer_is_current(1)");
+    // none of them is: the first
+    let mut f = Fake::default();
+    assert_eq!(current_rasterizer(f.answer("gv_rasterizer_count", &[2])), 0);
 }
 
-/// The wheel's and the keys' zoom flags, the float bits, the signed values.
 #[test]
-fn values_are_the_cases_answers() {
-    let v = EeScreensGameView {
-        zoom_enabled: true,
-        settings_zoom_enabled: false,
-        zoom: 1.5,
-        difficulty: -1,
-        current: 3,
-        ..Default::default()
-    };
-    assert_eq!(value(EE_SCREENS_GAME_CAM_ZOOM_ENABLED, 1, &v), 1);
-    assert_eq!(value(EE_SCREENS_GAME_CAM_ZOOM_ENABLED, 0, &v), 0);
-    assert_eq!(value(EE_SCREENS_GAME_CAM_ZOOM, 0, &v), 1.5f32.to_bits());
-    assert_eq!(value(EE_SCREENS_GAME_DIFFICULTY, 0, &v), 0xffff_ffff);
-    assert_eq!(value(EE_SCREENS_GAME_DS_CURRENT, 0, &v), 3);
+fn the_session_is_asked_only_when_there_is_one() {
+    let mut f = Fake::default();
+    assert!(!is_server(&mut f) && !is_client(&mut f) && !is_multiplayer(&mut f) && !cannot_exit(&mut f));
+    assert_eq!((ticks_processed(&mut f), human_count(&mut f)), (0, 0));
+    assert!(f.log.iter().all(|call| call == "gv_comms()"), "{}", f.calls());
 }
 
-/// `GO_HIDE_RESIGN` reads the world only when the current player does not observe.
 #[test]
-fn hide_resign_short_circuits() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Fake { observer: true, ..Default::default() };
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_GO_HIDE_RESIGN, 0, 0, sim_world), Some(1));
-    assert_eq!(h.calls, ["view 4 0xffffffff"]);
-    let mut h = Fake::default();
-    h.view.scenario_game = true;
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_GO_HIDE_RESIGN, 0, 0, sim_world), Some(1));
-    assert_eq!(h.calls, ["view 4 0xffffffff", "view 3 0x0"]);
-    h.view.scenario_game = false;
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_GO_HIDE_RESIGN, 0, 0, sim_world), Some(0));
+fn a_migrating_server_or_a_playback_client_cannot_exit() {
+    let mut f = Fake::default();
+    f.answer("gv_comms", &[1]).answer("gv_is_server", &[1]).answer("gv_server_migrating", &[1]);
+    assert!(cannot_exit(&mut f));
+    assert!(!f.calls().contains("gv_client_playback"));
+    let mut f = Fake::default();
+    f.answer("gv_comms", &[1]).answer("gv_client_playback", &[1]);
+    assert!(cannot_exit(&mut f));
+    assert!(!f.calls().contains("gv_server_migrating"));
 }
 
-/// The sound objects' ops go to the manager or the conductor of the sound group; nothing without them.
 #[test]
-fn sound_ops_on_their_objects() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Fake::default();
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_MASTER_VOLUME, 0x3f00_0000, 0, sim_world), Some(0));
-    assert_eq!(h.calls, ["view 0 0x0"]);
-    h.view.sound_manager = 11;
-    h.view.conductor = 22;
-    h.calls.clear();
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_MASTER_VOLUME, 0x3f00_0000, 0, sim_world), Some(9));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_CHANNELS, 16, 0, sim_world), Some(0));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_SOUND_STOP, 5, 0, sim_world), Some(0));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_GET_CONDUCTOR_STATE, 0, 0, sim_world), Some(7));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_REVERB, 1, 0, sim_world), Some(0));
-    let calls: Vec<_> = h.calls.iter().filter(|c| !c.starts_with("view")).cloned().collect();
-    assert_eq!(
-        calls,
-        [
-            "sound 11 SetMasterVolume 0x3f000000",
-            "sound 11 SetMaxChannels 0x10",
-            "sound 11 Stop 0x5",
-            "conductor 22 State 0x0",
-            "conductor 22 SetReverb 0x1"
-        ]
-    );
+fn the_main_form_may_be_missing() {
+    let mut f = Fake::default();
+    assert_eq!(hot_key_mode(&mut f), 0);
+    assert_eq!(f.calls(), "gv_main_form()");
+    f.answer("gv_header_players", &[4]);
+    f.answer("gv_main_form", &[1]).answer("gv_hot_key_mode", &[2]);
+    assert_eq!((header_players(&mut f), hot_key_mode(&mut f)), (4, 2));
 }
 
-/// The colour op: the splash bar's from the slot's colour.
 #[test]
-fn colour_ops() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut h = Fake::default();
-    assert_eq!(op(&mut h, EE_SCREENS_OP_SS_BAR_PLAYER_COLOUR, 41, 2, sim_world), Some(0));
-    assert_eq!(h.calls, ["view 5 0xc", "bar 41 [12.0, 0.5, 0.25]"]);
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_SS_PLAYER, 2, 0, sim_world), Some(0x36 | 0x100));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_SS_PLAYER, 1, 0, sim_world), Some(0x35));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_GO_FORM_EXISTS, 5, 0, sim_world), Some(1));
-    assert_eq!(op(&mut h, EE_SCREENS_GAME_CL_COUNT, 0, 0, sim_world), Some(3));
+fn each_speed_entry_is_its_own() {
+    let mut f = Fake::default();
+    f.answer("gv_speed_step", &[1]).answer("gv_speed_low", &[2]).answer("gv_speed_high", &[3]);
+    let read = [SpeedEntry::Step, SpeedEntry::Lowest, SpeedEntry::Highest].map(|entry| speed_entry(&mut f, entry));
+    assert_eq!(read, [1., 2., 3.]);
 }
 
-/// The texts: a group's block and the slot of the text in it.
 #[test]
-fn texts_from_their_slots() {
-    let sim_world = &mut ee_sim::World::new();
-    let mut block = Vec::new();
-    for i in 0..19 {
-        block.extend_from_slice(format!("s{i}").as_bytes());
-        block.push(0);
-    }
-    let mut h = Fake {
-        texts: vec![
-            (EE_SCREENS_VIEW_TEXTS_SETTINGS, 0, block),
-            (EE_SCREENS_VIEW_TEXTS_PLAYER, 4, b"Ann\0Rome\0".to_vec()),
-            (EE_SCREENS_VIEW_TEXTS_INTRO, 0, b"b\0h\0hist\0".to_vec()),
-        ],
-        ..Default::default()
-    };
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_RASTERIZER_SETTING, 1, sim_world).unwrap(), b"s1");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_AUDIO_DEVICE, 0, sim_world).unwrap(), b"s2");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_CAMPAIGN, 7, sim_world).unwrap(), b"s9");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_CE_TRANSLATED, 0, sim_world).unwrap(), b"s18");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_DS_CIVILIZATION, 4, sim_world).unwrap(), b"Rome");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_SI_HISTORY, 0, sim_world).unwrap(), b"hist");
-    // a missing player's: empty
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_DS_NAME, 5, sim_world).unwrap(), b"");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_SS_NAME, 3, sim_world).unwrap(), b"slot3");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_CL_TEXT, 1, sim_world).unwrap(), b"cl1.1");
-    assert_eq!(text(&mut h, EE_SCREENS_TEXT_STRING, 1, sim_world), None);
+fn a_world_without_players_has_no_current_one() {
+    let world = &World::new();
+    let fields = ee_sim::records::EeWorldFields { mCurrentPlayer: 3, ..Default::default() };
+    let _world = with_test_world(&Default::default(), &fields);
+    assert_eq!((current_player(world), has_player(world)), (3, false));
+    assert!(!current_airport_selected(world) && !chat_observer(world));
+    assert_eq!(chat_type(world), 0);
+    // a scenario's player has no Resign either
+    let mut f = Fake::default();
+    assert!(!resign_hidden(&mut f, world));
+    assert!(resign_hidden(f.answer("gv_scenario_game", &[1]), world));
+}
+
+#[test]
+fn the_sounds_do_nothing_without_their_objects() {
+    let mut f = Fake::default();
+    assert_eq!((set_conductor_volume(&mut f, 0.5), set_master_volume(&mut f, 0.5)), (0, 0));
+    assert_eq!((conductor_volume(&mut f), master_volume(&mut f), max_channels(&mut f)), (0., 0., 0));
+    set_reverb(&mut f, true);
+    set_conductor_enabled(&mut f, true);
+    set_max_channels(&mut f, 8);
+    stop_sound(&mut f, 1);
+    set_sound_latency(&mut f, 20);
+    assert!(!conductor_enabled(&mut f));
+    assert!(f.log.iter().all(|call| ["gv_has_conductor()", "gv_sound_manager()"].contains(&call.as_str())));
+}
+
+#[test]
+fn a_slot_shows_its_own_colour() {
+    let world = &World::new();
+    let mut f = Fake::default();
+    f.answer("options_player", &[9]).answer("lp_color", &[5]);
+    f.answer("gv_red", &[1]).answer("gv_green", &[2]).answer("gv_blue", &[3]);
+    assert_eq!(slot_colour(&mut f, 2, world), [1., 2., 3.]);
+    let calls = f.calls();
+    assert!(calls.ends_with("gv_red(5)\ngv_green(5)\ngv_blue(5)"), "{calls}");
+    // an empty slot is a slot of kind 0, not the local player's, without a name
+    let mut f = Fake::default();
+    assert_eq!(loading_slot(&mut f, 2, world), SplashSlot { kind: SlotKind::Other, local: false });
+    assert!(slot_name(&mut f, 2, world).is_empty());
+}
+
+#[test]
+fn a_missing_player_has_no_name() {
+    let world = &World::new();
+    let mut f = Fake::default();
+    assert!(player_name(&mut f, 3, world).is_empty() && civilization_name(&mut f, 4, world).is_empty());
+    assert!(current_player_name(&mut f, world).is_empty());
+    assert_eq!(f.calls(), "gt_player(3)\ngt_player(4)\ncurrent_player()");
+}
+
+#[test]
+fn a_text_ends_at_its_first_zero() {
+    let mut f = Fake::default();
+    f.text("gt_game_version", b"v1\0rest");
+    assert_eq!(game_version(&mut f), b"v1");
 }

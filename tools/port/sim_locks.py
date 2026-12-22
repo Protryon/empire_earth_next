@@ -41,7 +41,7 @@ LOCK = re.compile(
 
 ALLOWED = {
     'units/physics_save.rs': 2,
-    "world/game_hooks.rs": 5,
+    "world/game_hooks.rs": 2,
     'world/view/header.rs': 4,
 }
 

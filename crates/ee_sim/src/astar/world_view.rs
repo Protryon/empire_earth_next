@@ -12,7 +12,7 @@ use crate::astar::modifier_obj;
 use crate::astar::modifiers::{ModView, Skip};
 use crate::astar::path_goals::PathView;
 use crate::astar::search_note;
-use crate::ids::{GroupId, UnitHandle, UnitId};
+use crate::ids::{AreaHandle, GroupId, UnitHandle, UnitId};
 use crate::world::{Map, TileView, UnitView, WorldView};
 
 // ---- the C++ facts
@@ -21,8 +21,8 @@ use crate::world::{Map, TileView, UnitView, WorldView};
 use crate::units::unit_calls::game::is_passable_by_in as passable_by;
 
 /// The manager's `GetPathAreaAt` and `GetHillAt` as the view asks them: the queries with their CNTQ records
-/// (cm_queries.rs; 0 before the manager is registered).
-pub(crate) fn view_hill_at(world: &crate::World, x: i32, y: i32) -> u64 {
+/// (cm_queries.rs; none before the manager is registered).
+pub(crate) fn view_hill_at(world: &crate::World, x: i32, y: i32) -> Option<AreaHandle> {
     view_area_at(world, search_terrain(world), crate::astar::cm_queries::CmArea::Hill, x, y)
 }
 
@@ -32,8 +32,8 @@ fn view_area_at(
     kind: crate::astar::cm_queries::CmArea,
     x: i32,
     y: i32,
-) -> u64 {
-    terrain.map_or(0, |r| r.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y }))
+) -> Option<AreaHandle> {
+    terrain?.area_at_in(world, kind, crate::astar::continent_grid::TilePoint { x, y })
 }
 
 #[cfg(test)]
@@ -563,7 +563,7 @@ pub fn ee_astar_tile_flag(world: &crate::World, x: i32, y: i32) -> i32 {
     crate::units::rec::MapSource::Order.select(world).and_then(|map| TileFacts::at(map, x, y)).map_or(0, |tile| tile.ai)
 }
 
-fn path_area_info_in(world: &crate::World, h: u64) -> EeAStarPathAreaInfo {
+fn path_area_info_in(world: &crate::World, h: Option<AreaHandle>) -> EeAStarPathAreaInfo {
     world
         .areas()
         .path_area(h)
@@ -747,7 +747,7 @@ impl ModView for SearchView<'_> {
     }
 
     fn has_hill(&mut self, x: i32, y: i32) -> bool {
-        view_area_at(self.world, self.terrain, crate::astar::cm_queries::CmArea::Hill, x, y) != 0
+        view_area_at(self.world, self.terrain, crate::astar::cm_queries::CmArea::Hill, x, y).is_some()
     }
 
     fn random_at_most(&mut self, chance: f32) -> bool {
@@ -870,7 +870,7 @@ impl AreaView for SearchView<'_> {
                         .get(usize::from(id))
                         .copied()
                 })
-                .unwrap_or(0);
+                .flatten();
             path_area_info_in(world, h)
         };
         note(self, Q_PATH_AREA, i32::from(id), 0, i32::from(info.id), i32::from(info.continent_id), info.kind);
