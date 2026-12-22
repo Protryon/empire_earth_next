@@ -13,8 +13,8 @@
 @@ -877,5 +882,9 @@
              else
                  tried = tried + 1
--                if start_building(view, memory, req) then
-+                local built, blocked = start_building(view, memory, req)
+-                if start_building(view, memory, req, e) then
++                local built, blocked = start_building(view, memory, req, e)
 +                if blocked then
 +                    print(string.format("classic_lua build.blocked %s x=%d y=%d", req.class, req.x, req.y))
 +                    R.remove_costs(memory, U().ledger_cost(req.class), 1)
