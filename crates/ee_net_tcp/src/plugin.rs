@@ -246,7 +246,6 @@ pub struct Tcp<H: Host> {
     pub host: H,
     detected: Mutex<Vec<DetectedGame>>,
     socket_lock: Mutex<()>,
-    xfer_lock: Mutex<()>,
     cipher: Mutex<Cipher>,
     random: Mutex<Option<URandom>>,
     valid: AtomicBool,
@@ -276,7 +275,6 @@ impl<H: Host> Tcp<H> {
             host,
             detected: Mutex::new(Vec::new()),
             socket_lock: Mutex::new(()),
-            xfer_lock: Mutex::new(()),
             cipher: Mutex::new(Cipher::new()),
             random: Mutex::new(None),
             valid: AtomicBool::new(false),
@@ -402,7 +400,6 @@ impl<H: Host> Tcp<H> {
 
     /// A client's file transfer connection, given to its client (by address; the port is not compared).
     pub fn accept_for_xfer(&self, server: &Server) -> Result<Connection, ProtocolError> {
-        let _lock = self.xfer_lock.lock();
         let listener = self.listen_socket.load(Ordering::Relaxed);
         let (socket, peer) = self.host.accept(listener)?;
         let connection = Connection { socket, address: ANY, state: 1 };
@@ -833,8 +830,8 @@ impl<H: Host> Tcp<H> {
         Self::read_result(self.host.recv(self.xfer_socket.load(Ordering::Relaxed), buffer))
     }
 
+    /// The bytes on a client's transfer connection, all of them: waits while its buffer is full, holding no lock.
     pub fn xfer_send_to(&self, server: &Server, index: u32, data: &[u8]) -> Status {
-        let _lock = self.xfer_lock.lock();
         let transfer = server.client(index).and_then(|client| client.transfer).ok_or(ProtocolError::IndexRange)?;
         let socket = transfer.socket;
         let mut remaining = data;

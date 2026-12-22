@@ -842,6 +842,35 @@ fn xfer_send_to_retries_on_would_block() {
 }
 
 #[test]
+fn a_waiting_transfer_does_not_hold_up_an_accept() {
+    let tcp = activated();
+    let server = Arc::new(server_with_transfer(&tcp, 11));
+    server.add_client(sa(1001, 0x0a0b_0c0e)).unwrap();
+    {
+        // The first client reads nothing: every send would block.
+        let mut s = tcp.host.0.lock().unwrap();
+        (s.send_limit, s.last_error) = (Some(-1), Some(SocketError::WouldBlock));
+        s.accepts.push_back((12, sa(5, 0x0a0b_0c0e)));
+    }
+    let sending = std::thread::spawn({
+        let (tcp, server) = (Arc::clone(&tcp), Arc::clone(&server));
+        move || tcp.xfer_send_to(&server, 0, b"abc")
+    });
+    while tcp.host.0.lock().unwrap().sleeps == 0 {
+        std::thread::yield_now();
+    }
+    let (accepted, answer) = std::sync::mpsc::channel();
+    std::thread::spawn({
+        let (tcp, server) = (Arc::clone(&tcp), Arc::clone(&server));
+        move || accepted.send(tcp.accept_for_xfer(&server).map(|connection| connection.socket))
+    });
+    let answer = answer.recv_timeout(std::time::Duration::from_secs(10));
+    tcp.host.0.lock().unwrap().send_limit = None;
+    assert_eq!(sending.join().unwrap(), OK);
+    assert_eq!(answer, Ok(Ok(12)), "the accept waited for the send");
+}
+
+#[test]
 fn xfer_send_to_fails_on_an_error() {
     let tcp = activated();
     let server = server_with_transfer(&tcp, 11);
