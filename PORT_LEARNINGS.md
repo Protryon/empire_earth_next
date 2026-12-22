@@ -48706,3 +48706,13 @@ first, its stack walk can fault again before ASan can resolve the original acces
 
 - `bld_market_10` has four texture coordinates that are NaN. A model compared with its own copy by `==` differs then.
   Compare such data by bits, or let NaN equal NaN (`ee_models::cem`).
+
+## A copy that a script refreshes by the clock belongs in the save (2026-12-22)
+
+- `mediterranean-easy` seed 2 saved at 1350 s parted one tick after the load: Classic (`classic_lua/units.lua`) decides
+  on a copy of the tech tree it rebuilds every 30 s and did not save. The game that played on still read its old copy,
+  the loaded one a new copy with the dock researched, and bought a war raft at once. `memory.tree` keeps the copy's
+  flags and prices now; the game that plays on is unchanged.
+- "It is only a cache" holds only if a rebuild gives what the cache held. Anything rebuilt by time is state.
+- How it was found: `EE-SIM --dump-tick` of both games named the player, prints in the script (`sim.py --ai-scripts`,
+  no build) named the value.
