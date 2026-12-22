@@ -26,7 +26,7 @@ mod k {
     pub const STEP_POWER: u32 = 4;
     pub const STEP_CAMOUFLAGE: u32 = 7;
     pub const STEP_CLOAK_FADE: u32 = 8;
-    pub const T_CAPITOL: u64 = 0x29;
+    pub const T_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
 }
 pub(super) use k::STEP_CLOAK_FADE;
 use k::*;

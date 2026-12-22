@@ -132,10 +132,10 @@ impl Favorites {
             let owner = world.player_by_handle(player).expect("registered player");
             let fields = &owner.computer().expect("computer player").fields;
             let (current, default) = match domain {
-                LAND => (fields.mFavoriteLandType, 20),
-                SEA => (fields.mFavoriteSeaType, 242),
-                AIR => (fields.mFavoriteAirType, 72),
-                _ => (fields.mFavoriteSpaceType, 730),
+                LAND => (fields.mFavoriteLandType, ee_data::known::unit::INF01_CLUBMAN as _),
+                SEA => (fields.mFavoriteSeaType, ee_data::known::unit::S02_STONE_FRIGATE_WAR_RAFT as _),
+                AIR => (fields.mFavoriteAirType, ee_data::known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1 as _),
+                _ => (fields.mFavoriteSpaceType, ee_data::known::unit::SP15_CAPITAL_SHIP as _),
             };
             if selected.is_none() {
                 if self.restore && super::place_world::SiteClass(current as i32).select_in(world).is_some() {

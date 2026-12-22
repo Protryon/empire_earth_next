@@ -103,6 +103,7 @@ pub static TARGETS: &[Target] = &[
     target!("unit_lists", network::unit_lists, seeds::unit_lists, &[], 1024),
     target!("tcp_datagrams", network::tcp_datagrams, seeds::tcp_datagrams, &[], 1024),
     target!("client_receive", network::client_receive, seeds::client_receive, &[], 4096),
+    target!("commands", network::commands, seeds::commands, &[], 1024),
     target!("recording", network::recording, seeds::recording, &[], 1024),
     target!("discovery", network::discovery, seeds::discovery, JSON, 1024),
     target!("compression", saves::compression, seeds::compression, &[], 2048),
@@ -116,6 +117,11 @@ pub static TARGETS: &[Target] = &[
     target!("save_regions", saves::regions, seeds::save_regions, &[], 1024),
     target!("path_storage", saves::path_storage, seeds::path_storage, &[], 1024),
     target!("graph_storage", saves::graph_storage, seeds::graph_storage, &[], 1024),
+    // a new world is some 2 MiB
+    target!("save_effects", saves::effects, seeds::save_effects, &[], 4096, 16 << 20),
+    target!("ai_blocks", saves::ai_blocks, seeds::ai_blocks, &[], 4096),
+    target!("input_batches", saves::input_batches, seeds::input_batches, &[], 4096),
+    target!("match_archive", saves::match_archive, seeds::match_archive, &[], 4096, 16 << 20),
     target!("civ_file", saves::civ_file, seeds::civ_file, YAML, 1024),
     target!("yaml", data::yaml, seeds::yaml, YAML, 4096),
     target!("csv", data::csv, seeds::csv, CSV, 4096),
@@ -125,6 +131,8 @@ pub static TARGETS: &[Target] = &[
     target!("rules", data::rules, seeds::rules, YAML, 8192),
     // 1,032 bytes of samples from one, each up to 98 in the texture and the picture (1-bit grey with a tRNS)
     target!("png", media::png, seeds::png, &[], 131072),
+    // up to 2^24 samples whatever the size, as the raw rows, the planes and the pixels
+    target!("jpeg", media::jpeg, seeds::jpeg, &[], 65536, 256 << 20),
     target!("gltf", media::gltf, seeds::gltf, GLTF, 65536),
     target!("glb", media::glb, seeds::glb, &[], 65536),
     target!("lobby_json", lobby::json, seeds::lobby_json, JSON, 4096),

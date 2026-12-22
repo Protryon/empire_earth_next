@@ -94,6 +94,7 @@ fixed_findings! {
     nested_ticks = "nested-ticks",
     civ_name_length = "civ-name-length",
     png_dimensions = "png-dimensions",
+    jpeg_dimensions = "jpeg-dimensions",
     quoted_delete = "quoted-delete",
     table_row_number = "table-row-number",
     archive_offset_overflow = "archive-offset-overflow",

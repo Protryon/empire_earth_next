@@ -19,22 +19,22 @@ mod k {
     pub const CAT_SPACE_TRANSPORT: u64 = 0x21;
     pub const CAT_PLANET_SPACESHIP: u64 = 0x22;
     pub const AI_AIRCRAFT_CARRIER: u64 = 0xf;
-    pub const T_CITIZEN: u64 = 0x20;
-    pub const T_BARRACKS: u64 = 0x22;
-    pub const T_TOWN_CENTER: u64 = 0x23;
-    pub const T_DOCK: u64 = 0x24;
-    pub const T_CAPITOL: u64 = 0x29;
-    pub const T_ARCHERY_RANGE: u64 = 0x36;
-    pub const T_SIEGE_FACTORY: u64 = 0x3f;
-    pub const T_STABLE: u64 = 0x40;
-    pub const T_NAVY_YARD: u64 = 0x41;
-    pub const T_AIRPORT: u64 = 0x42;
-    pub const T_TANK_FACTORY: u64 = 0x44;
-    pub const T_CYBER_FACTORY: u64 = 0x45;
-    pub const T_FEMALE_CITIZEN: u64 = 0x1e0;
-    pub const T_CYBER_LABORATORY: u64 = 0x24a;
-    pub const T_SP15_SPACE_CARRIER: u64 = 0x2f3;
-    pub const T_SP15_SPACE_FIGHTER: u64 = 0x2f6;
+    pub const T_CITIZEN: u64 = ee_data::known::unit::CITIZEN as u64;
+    pub const T_BARRACKS: u64 = ee_data::known::unit::B_BARRACKS as u64;
+    pub const T_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
+    pub const T_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
+    pub const T_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
+    pub const T_ARCHERY_RANGE: u64 = ee_data::known::unit::B_ARCHERY_RANGE as u64;
+    pub const T_SIEGE_FACTORY: u64 = ee_data::known::unit::B_SIEGE_FACTORY as u64;
+    pub const T_STABLE: u64 = ee_data::known::unit::B_STABLE as u64;
+    pub const T_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
+    pub const T_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
+    pub const T_TANK_FACTORY: u64 = ee_data::known::unit::B_TANK_FACTORY as u64;
+    pub const T_CYBER_FACTORY: u64 = ee_data::known::unit::B_CYBER_FACTORY as u64;
+    pub const T_FEMALE_CITIZEN: u64 = ee_data::known::unit::FEMALE_CITIZEN as u64;
+    pub const T_CYBER_LABORATORY: u64 = ee_data::known::unit::B_CYBER_LABORATORY as u64;
+    pub const T_SP15_SPACE_CARRIER: u64 = ee_data::known::unit::SP15_SPACE_CARRIER as u64;
+    pub const T_SP15_SPACE_FIGHTER: u64 = ee_data::known::unit::SP15_SPACE_FIGHTER as u64;
 }
 use k::*;
 

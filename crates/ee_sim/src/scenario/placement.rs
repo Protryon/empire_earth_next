@@ -59,8 +59,8 @@ pub const EE_SCENARIO_PLACEMENT_RETRY: u32 = 2;
 /// The unset tile coordinate (`kNoArea`, a unit off the map).
 const EE_SCENARIO_NO_TILE: i32 = -10000;
 /// The unit types FindPlacement keeps off open water (0x24 only once its far corner is a candidate).
-const EE_SCENARIO_TYPE_COAST_24: u32 = 0x24;
-const EE_SCENARIO_TYPE_COAST_41: u32 = 0x41;
+const EE_SCENARIO_TYPE_COAST_24: u32 = ee_data::known::unit::B_DOCK as u32;
+const EE_SCENARIO_TYPE_COAST_41: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 
 #[derive(Clone, Copy)]
 enum Target {

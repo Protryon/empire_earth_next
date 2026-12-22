@@ -1300,6 +1300,7 @@ dependencies = [
  "ee_net",
  "ee_net_tcp",
  "ee_sim",
+ "jpeg-encoder",
  "serde",
  "serde_json",
 ]
@@ -1317,6 +1318,7 @@ dependencies = [
  "ee_iced",
  "ee_lobby_api",
  "ee_lobby_client",
+ "ee_mods",
  "ee_net",
  "ee_net_tcp",
  "ee_render",

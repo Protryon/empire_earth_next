@@ -1264,6 +1264,7 @@ fn load_database(
         cell.ui.set_chat_time(&data);
         sim_world.install_data(data);
     };
+    super::db_text::report_mod_problems(sim_world);
     super::db_text::ee_gamecpp_db_load_rules(sim_world);
     let mut k = 0usize;
     for (load, line) in TABLES_1_PRE {

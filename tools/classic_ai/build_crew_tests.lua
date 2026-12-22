@@ -1,4 +1,6 @@
 -- Run from the repository root. An optional argument selects an earlier build.lua.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
@@ -44,8 +46,8 @@ function ai.delete(ids)
 end
 
 local function start(kind)
-    view = {time=5153543, epoch=3}
-    memory = {t={}}
+    view = {time=5153543, epoch=3, era=ERA.bronze}
+    memory = {t={epoch_count=ERA.space + 1}}
     site = {id=33556247, x=35, y=74, hp=1, type=kind or C.settlement, built=false}
     team, near, busy, deleted, refused = {1,2,3,4,5,6,7,8,9}, 8, 8, 0, false
 end

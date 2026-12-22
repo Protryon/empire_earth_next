@@ -77,9 +77,9 @@ pub trait SelectionHost: GroupHost<Records: SelectionRecords> {
 }
 
 /// `kUnitTypePathPoint`, `kUnitTypeVolcano`, `kUnitTypeFarm`
-const TYPE_PATH_POINT: i64 = 0xdf;
-const TYPE_VOLCANO: i64 = 0x16e;
-const TYPE_FARM: i64 = 0x2a;
+const TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
+const TYPE_VOLCANO: i64 = ee_data::known::unit::VOLCANO as i64;
+const TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sound {
     Selection,

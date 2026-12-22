@@ -29,7 +29,7 @@ pub use database::Source;
 pub use emit::Texts;
 use manifest::Mod;
 use script::Session;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use strings::{GameText, ModString, Strings};
 use things::Things;
@@ -81,8 +81,14 @@ impl Loaded {
     }
 }
 
+/// The mod's folder has a `Data` folder in it (in any case, as on Windows).
+fn brings_media(mod_folder: &Path) -> bool {
+    let entries = std::fs::read_dir(mod_folder).into_iter().flatten().flatten();
+    entries.into_iter().any(|e| e.file_name().eq_ignore_ascii_case("Data") && e.path().is_dir())
+}
+
 /// Runs the mods that are on over the game's data. A mod whose script fails is left out with the mods that require
-/// it, and nothing of what it did stays. An error is one of the merge itself: the scripts ran, and the tables they
+/// it, and nothing of what it did stays; so is one with media, which this game does not read yet. An error is one of the merge itself: the scripts ran, and the tables they
 /// left cannot be written or read back.
 pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
     let mut log = Vec::new();
@@ -120,6 +126,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         });
         let result = if let Some(id) = missing {
             Err(format!("it requires {id}, which is not running"))
+        } else if !options.skip_unsupported && brings_media(&m.directory) {
+            Err("its Data folder: this game does not read a mod's models, pictures and sounds yet".to_string())
         } else {
             let before = (session.things.db.snapshot(), session.things.strings.clone());
             session.things.strings.read(&m.directory, &m.folder, m.cosmetic, &mut session.log);

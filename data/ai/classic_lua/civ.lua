@@ -4,6 +4,7 @@
 -- into a town centre, a town centre into a capitol), a house every 59 s. require("classic_lua.civ").
 --
 -- Memory (memory.civ): the timers and flags of the C++ manager.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
@@ -67,7 +68,7 @@ function M.set_next_advance(view, memory, t, actual)
                 minutes_k = minutes_k * 1000 // scale
             end
         end
-        if m - view.epoch >= 3 then
+        if m - view.era >= ERA.bronze then
             minutes_k = minutes_k // 4
         end
     end
@@ -106,10 +107,10 @@ function M.epoch_pressure_k(view, memory)
     local civ = M.state(memory)
     local p = memory.t.personality
     local bonus = 0
-    if SAFE_BONUS and (p.safe_bonus_k or 0) > 0 and view.epoch >= 1 and not U.army_threat(view, memory) then
+    if SAFE_BONUS and (p.safe_bonus_k or 0) > 0 and view.era >= ERA.stone and not U.army_threat(view, memory) then
         bonus = p.safe_bonus_k
     end
-    if view.epoch <= 0 and (p.stone_span_k or 0) > 0 then
+    if view.era <= ERA.prehistoric and (p.stone_span_k or 0) > 0 then
         return view.time * 1000 // (p.stone_span_k * 60) + bonus
     end
     local span = T.epoch_timer_span(memory)
@@ -137,20 +138,20 @@ local function attempt_advance(view, memory)
         local p = t.personality
         local early = (1000 - p.epoch_pressure_start_k) * T.epoch_timer_span(memory) // 1000
         due = due > early and due - early or 0
-        if view.epoch <= 0 and (p.stone_span_k or 0) > 0 then
+        if view.era <= ERA.prehistoric and (p.stone_span_k or 0) > 0 then
             due = p.epoch_pressure_start_k * p.stone_span_k * 60 // 1000
         end
         local bonus = 0
-        if SAFE_BONUS and (p.safe_bonus_k or 0) > 0 and view.epoch >= 1 and not U.army_threat(view, memory) then
+        if SAFE_BONUS and (p.safe_bonus_k or 0) > 0 and view.era >= ERA.stone and not U.army_threat(view, memory) then
             bonus = p.safe_bonus_k
         end
         if bonus > 0 then
-            local sooner = bonus * ((view.epoch <= 0 and (p.stone_span_k or 0) > 0) and p.stone_span_k * 60
+            local sooner = bonus * ((view.era <= ERA.prehistoric and (p.stone_span_k or 0) > 0) and p.stone_span_k * 60
                 or T.epoch_timer_span(memory) // 1000)
             due = due > sooner and due - sooner or 0
         end
     end
-    if view.epoch >= 1 and civ.epoch_t ~= nil and due > civ.epoch_t + ORDER_AFTER_MS
+    if view.era >= ERA.stone and civ.epoch_t ~= nil and due > civ.epoch_t + ORDER_AFTER_MS
             and U.military(view, memory, false) * 1000 >= t.personality.standing_army_k * U.workers(view, memory) then
         due = civ.epoch_t + ORDER_AFTER_MS
     end
@@ -159,7 +160,7 @@ local function attempt_advance(view, memory)
     end
     local missing = e.required_sol - e.current_sol
     if missing > 0 then
-        if memory.spears and view.epoch == 2 then
+        if memory.spears and view.era == ERA.copper then
             require("classic_lua.spears").prepare_bronze(view, memory)
         end
         if not civ.sol_requested and civ.enabled_advance then
@@ -275,9 +276,9 @@ local function check_building_counts(view, memory)
     for _, e in ipairs(T.COUNTED) do
         local class = e.key
         if e.tower then
-            class = T.tower_class(view.epoch)
+            class = T.tower_class(view.era)
         elseif e.anti_air then
-            class = T.anti_air_class(view.epoch)
+            class = T.anti_air_class(view.era)
         elseif e.farm then
             class = civ.farm_type
         elseif e.space_turret then
@@ -499,12 +500,12 @@ local function choose_garrison(view, memory)
     local no_town = #ai.units{type = C.town_center, built = true} + #ai.units{type = C.capitol, built = true} == 0
     -- A paid promotion takes five workers off food just as we start
     -- saving for Stone. Never delay a townless player's only center.
-    if memory.spears and not no_town and not memory.t.fills_garrison and view.epoch == 0 then return end
+    if memory.spears and not no_town and not memory.t.fills_garrison and view.era == ERA.prehistoric then return end
     if not no_town and (U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen)) then
         return
     end
     local early = memory.t.personality.early_town_centers or 0
-    if early > 0 and view.epoch < 3 then
+    if early > 0 and view.era < ERA.bronze then
         if #ai.units{type = C.town_center} + #ai.units{type = C.capitol} >= early then
             return
         end
@@ -556,7 +557,7 @@ local function choose_fortress(view, memory)
     if U.is_requested(memory, C.citizen) or U.is_requested(memory, C.female_citizen) then
         return
     end
-    if (memory.t.personality.early_town_centers or 0) > 0 and view.epoch < 3 then
+    if (memory.t.personality.early_town_centers or 0) > 0 and view.era < ERA.bronze then
         return
     end
     local candidates = ai.units{type = C.town_center, built = true}
@@ -610,6 +611,43 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 -- Update
 
+-- A single improvement covers every guard tower and follows the class
+-- through automatic epoch upgrades. The quote gives the next level,
+-- including queued orders. Recheck it in case a purchase was cancelled.
+local RANGE = 11  -- ai.improve takes the numeric index for "range"
+local function improve_tower_range(view, civ)
+    if view.time % 5000 >= 1000 then return end
+    local class = T.tower_class(view.era)
+    if not class then return end
+    -- Low starts can pay for three towers or two towers and range.
+    -- Protect the first three sites. Stop waiting in Copper or after
+    -- 30 minutes so a town with few sites can improve the towers it has.
+    -- Keep checking a purchase even if the player loses another tower.
+    local need = not civ.tower_class and view.era < ERA.copper and view.time < 30 * 60000 and 3 or 1
+    local towers = ai.units{type = class, built = true, limit = need}
+    if #towers < need then return end
+    local id = towers[1]
+    local quote = ai.improve_cost(class, "range")
+    if not quote then return end
+    local available = quote.level >= 1 and quote.level <= quote.max
+    if available then
+        for _, res in ipairs(R.RES) do
+            if view.stock[res] < quote[res] then return end
+        end
+    end
+    local tower = R.unit(id)
+    if not tower then return end
+    if available or civ.tower_class ~= class or civ.tower_range ~= tower.range then
+        civ.tower_class, civ.tower_range = class, tower.range
+        print(string.format("classic_lua tower.stats class=%s id=%d range=%d level=%d max=%d",
+            class, id, tower.range, quote.level, quote.max))
+    end
+    if available and ai.improve(id, RANGE) == "ok" then
+        print(string.format("classic_lua tower.range class=%s id=%d level=%d price=%d/%d/%d/%d/%d",
+            class, id, quote.level, quote.food, quote.wood, quote.stone, quote.gold, quote.iron))
+    end
+end
+
 function M.update(view, memory)
     local civ = M.state(memory)
     if not civ.first_done then
@@ -643,6 +681,7 @@ function M.update(view, memory)
         civ.advancing = false
         civ.schedule_advance = true
     end
+    improve_tower_range(view, civ)
     U.update(view, memory)
     require("classic_lua.econ").update(view, memory)
     B.update(view, memory)

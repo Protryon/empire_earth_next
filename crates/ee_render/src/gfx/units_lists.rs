@@ -18,7 +18,7 @@ use crate::gfx::ro_units::{
 };
 
 /// `kUnitTypeWaypoint`.
-const UNIT_TYPE_WAYPOINT: u64 = 0x104;
+const UNIT_TYPE_WAYPOINT: u64 = ee_data::known::unit::WAYPOINT as u64;
 
 fn color(c: [f32; 3]) -> EeGfxColor {
     EeGfxColor { red: c[0], green: c[1], blue: c[2] }

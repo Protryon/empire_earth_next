@@ -1,5 +1,13 @@
 # Classic AI campaign
 
+## Guard towers
+
+The [tower range tests](CLASSIC_TOWER_RANGE.md) separate the cost of
+the improvement from the effect of spacing towers farther apart.
+Classic protects the first three sites, lifts that limit in Copper
+or at minute 30, and keeps the original placement distances. Its
+log records the purchase and the actual range after promotion.
+
 ## Third playtest
 
 [The third game against the player](CLASSIC_GAME_3.md) reached

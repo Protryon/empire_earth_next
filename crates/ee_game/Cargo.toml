@@ -22,6 +22,7 @@ iced_widget = { version = "0.14.0", default-features = false, features = ["image
 ee_audio = { path = "../ee_audio" }
 ee_base = { path = "../ee_base" }
 ee_data = { path = "../ee_data" }
+ee_mods = { path = "../ee_mods" }
 ee_net = { path = "../ee_net" }
 ee_net_tcp = { path = "../ee_net_tcp" }
 ee_render = { path = "../ee_render" }

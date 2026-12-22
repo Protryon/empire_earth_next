@@ -31,7 +31,7 @@ use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
 
 /// `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
-pub const EE_FIXTURE_TYPE_PATH_POINT: u64 = 0xdf;
+pub const EE_FIXTURE_TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
 
 #[derive(Clone, Debug, Default)]
 struct BoxState {

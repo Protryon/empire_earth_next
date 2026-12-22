@@ -17,7 +17,7 @@ use crate::units::host::{
 };
 
 const NONE: u32 = u32::MAX;
-const UNIT_TYPE_FARM: u32 = 0x2a;
+const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
 const GOAL_LOAD_GARRISON: u8 = 12;
 const ACTION_PREPARE_TO_MOVE: i64 = 8000;
 const ACTION_PICKED_UP_LOADABLE_UNITS: i64 = 12003;

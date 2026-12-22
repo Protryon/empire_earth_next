@@ -427,18 +427,21 @@ class Content:
         target = ref['table']
         if ref.get('never') and s == 'never':
             return len(self.index(target))
+        first = 1 if ref.get('from_one') else 0
+        if first and s == 'none':
+            return 0
         if ID_RE.match(s):
             idx = self.index(target)
             if s not in idx:
                 raise TextError(f'{where}: {field}: {s!r} is not an id of {target}')
-            v = idx[s]
+            v = idx[s] + first
             lo, hi = scalars.int_range(typ)
             if not lo <= v <= hi:
                 raise TextError(f'{where}: {field}: {s!r} is key {v}, out of range for {typ}')
             return v
         v = scalars.parse_int(s, typ)
         self.index(target)
-        if v not in ref['none'] and v in self.keysets[target]:
+        if v not in ref['none'] and v - first in self.keysets[target]:
             raise TextError(f'{where}: {field}: {s} names a row of {target}: write its id')
         return v
 

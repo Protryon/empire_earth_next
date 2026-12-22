@@ -246,16 +246,16 @@ impl CreationEvent {
     }
 }
 
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_SPACE_DOCK: i64 = 0x2d8;
-const UNIT_TYPE_SPACE_TURRET: i64 = 0x302;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = 0x31f;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = 0x2da;
-const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = 0x33c;
-const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = 0x2dc;
-const UNIT_TYPE_CP_ICBM: u32 = 0x2ee;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = 0x33a;
+const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
+const UNIT_TYPE_SPACE_DOCK: i64 = ee_data::known::unit::B_SPACE_DOCK as i64;
+const UNIT_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
+const UNIT_TYPE_ORBITAL_SPACE_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_SP15_CAPITAL_SHIP: u32 = ee_data::known::unit::SP15_CAPITAL_SHIP as u32;
+const UNIT_TYPE_CAPITAL_SHIP_YAMATO: u32 = ee_data::known::unit::X_CAPITAL_SHIP_YAMATO as u32;
+const UNIT_TYPE_X04_ROMAN_LEGIONNAIRE: u32 = ee_data::known::unit::X04_ROMAN_LEGIONNAIRE as u32;
+const UNIT_TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
+const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
 pub(super) const CATEGORY_BUILDING: i64 = 2;
 const CATEGORY_MINING_BUILDING: i64 = 0x18;
 const CATEGORY_GATE: i64 = 0x19;
@@ -623,8 +623,8 @@ pub(super) fn farm_type_in(world: &crate::World, player: u64) -> u32 {
         Some(world.tech().fields(node).mIsResearched)
     };
     match researched() {
-        Some(true) => 0x33a,
-        Some(false) => 0x2a,
+        Some(true) => ee_data::known::unit::B_ROBOTIC_FARM as _,
+        Some(false) => ee_data::known::unit::B_FARM as _,
         None => 0,
     }
 }
@@ -643,7 +643,14 @@ pub(crate) struct FarmPlot {
 impl FarmPlot {
     #[cfg(not(test))]
     pub(crate) fn approved(&self, world: &mut crate::World, player: u64) -> bool {
-        super::player_kind::can_produce_in(world, player, (self.technology, 0x20, 1), false, 3, None)
+        super::player_kind::can_produce_in(
+            world,
+            player,
+            (self.technology, ee_data::known::unit::CITIZEN as _, 1),
+            false,
+            3,
+            None,
+        )
     }
 
     /// Keep the original 3x3 indices for robotic farm orientations, even

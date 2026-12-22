@@ -183,11 +183,11 @@ pub(crate) const CATEGORY_SUBMERGED_NAVAL: u64 = 0xa;
 pub(crate) const CATEGORY_NAVAL_BUILDING: u64 = 0x15;
 pub(crate) const CATEGORY_GATE: u64 = 0x19;
 pub(crate) const CATEGORY_SEA_ANIMAL: u64 = 0x1b;
-const TYPE_DOCK: u64 = 0x24;
-const TYPE_NAVY_YARD: u64 = 0x41;
-const TYPE_SPACE_DOCK: u64 = 0x2d8;
-const TYPE_SPACE_TURRET: u64 = 0x302;
-const TYPE_ORBITAL_SPACE_STATION: u64 = 0x31f;
+const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
+const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
+const TYPE_SPACE_DOCK: u64 = ee_data::known::unit::B_SPACE_DOCK as u64;
+const TYPE_SPACE_TURRET: u64 = ee_data::known::unit::B_SPACE_TURRET as u64;
+const TYPE_ORBITAL_SPACE_STATION: u64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u64;
 pub(crate) const RESOURCE_WOOD: i64 = 3;
 const TERRAIN_DEEP_WATER: i64 = 1;
 const MOVEMENT_SEA: u8 = 4;
@@ -715,7 +715,7 @@ impl ModView for SearchView<'_> {
         }
     }
 
-    fn epoch(&mut self, walker: Option<UnitId>) -> i32 {
+    fn era(&mut self, walker: Option<UnitId>) -> Option<ee_data::era::Era> {
         let world = self.world;
         let Some(tech) = self
             .unit(walker)
@@ -723,9 +723,9 @@ impl ModView for SearchView<'_> {
             .and_then(|id| world.player(id))
             .and_then(|p| p.objects.mTechnologies)
         else {
-            return 0;
+            return world.tech().era(0);
         };
-        world.tech().tree_fields(tech).mCurrentEpoch as i32
+        world.tech().era(world.tech().tree_fields(tech).mCurrentEpoch)
     }
 
     fn is_alone(&mut self, walker: Option<UnitId>) -> bool {
