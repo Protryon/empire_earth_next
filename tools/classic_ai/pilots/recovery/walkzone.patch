@@ -1,0 +1,12 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -428,5 +428,8 @@
+             -- Nearby helpers can still join, even under attack.
+             local far = view.era >= ERA.copper and bd > 15^2
+-            if far and walking[b.id] then
++            if far and R.danger_at(memory, b.x, b.y) then
++                print(string.format("classic_lua repair.defer worker=%d to=%d class=%s built=%d why=danger",
++                    best.id, b.id, b.type, b.built and 1 or 0))
++            elseif far and walking[b.id] then
+                 print(string.format("classic_lua repair.defer worker=%d to=%d class=%s built=%d walking=%d",
+                     best.id, b.id, b.type, b.built and 1 or 0, walking[b.id]))

@@ -1,5 +1,14 @@
 # Classic AI campaign
 
+## Repair assignments
+
+[Tracking distant helpers](CLASSIC_REPAIR_WALKS.md) saved
+204 worker combat deaths in ten selected situations. On
+16 fresh maps the same policy lost an extra town. Both
+narrower rules saved workers in the earlier problem areas.
+The next candidate only defers a second long walk while
+the building is still under construction.
+
 ## Town attacks
 
 On 32 full maps the [second attack rule](CLASSIC_TOWN_ATTACKS.md)

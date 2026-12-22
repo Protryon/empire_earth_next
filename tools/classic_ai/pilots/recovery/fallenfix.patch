@@ -1,0 +1,53 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -381,4 +381,14 @@
+
+ local function repair_buildings(view, memory)
++    local jobs = memory.repairs or {}
++    memory.repairs = jobs
++    for _, worker in ipairs(ai.keys(jobs)) do
++        local job = jobs[worker]
++        if view.time - job.t > 180000 or not R.unit(worker) then jobs[worker] = nil end
++    end
++    local wait = memory.bad_repairs or {}
++    for _, id in ipairs(ai.keys(wait)) do
++        if view.time >= wait[id] then wait[id] = nil end
++    end
+     local damaged = {}
+     for _, id in ipairs(ai.units{category = "building"}) do
+@@ -411,6 +421,19 @@
+         end
+         if best ~= nil then
+-            table.remove(workers, bk)
+-            ai.repair({best.id}, b.id)
++            local long = view.era >= ERA.copper and bd > 15^2
++            local reason
++            if long then
++                if wait[b.id] then reason = "lost" end
++            end
++            if reason then
++                print(string.format("classic_lua repair.defer worker=%d from=%d,%d to=%d class=%s at=%d,%d built=%d why=%s",
++                    best.id, best.x, best.y, b.id, b.type, b.x, b.y, b.built and 1 or 0, reason))
++            else
++                table.remove(workers, bk)
++                local code = ai.repair({best.id}, b.id)
++                if code == "ok" then
++                    jobs[best.id] = long and {t = view.time, id = b.id} or nil
++                end
++            end
+         end
+     end
+--- a/classic_lua/militia.lua
++++ b/classic_lua/militia.lua
+@@ -726,4 +726,11 @@
+             end
+             if memory.rm and memory.rm.mine_orders then memory.rm.mine_orders[e.unit] = nil end
++            local job = memory.repairs and memory.repairs[e.unit]
++            if job and time - job.t <= 180000 then
++                memory.repairs[e.unit] = nil
++                memory.bad_repairs = memory.bad_repairs or {}
++                memory.bad_repairs[job.id] = time + 150000
++                print(string.format("classic_lua repair.lost worker=%d to=%d age=%d", e.unit, job.id, time - job.t))
++            end
+         end
+         if e.kind == "died" and memory.tower_hits[e.unit] ~= nil then

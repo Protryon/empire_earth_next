@@ -1,0 +1,52 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -412,4 +412,5 @@
+         if best ~= nil then
+             table.remove(workers, bk)
++            R.watch_tower(memory, "idle", best, b)
+             ai.repair({best.id}, b.id)
+         end
+--- a/classic_lua/resource.lua
++++ b/classic_lua/resource.lua
+@@ -656,4 +656,19 @@
+ -- The direct segment is an estimate. Let workers already under fire move
+ -- toward safety if their distance from the tower increases throughout.
++function M.watch_tower(memory, who, worker, b)
++    if not memory.worker_towers or not worker or not b then return end
++    local w, best
++    for _, t in ipairs(memory.worker_towers) do
++        local dd = d2(b.x, b.y, t.x, t.y)
++        if dd <= 32^2 and (not best or dd < best) then w, best = t, dd end
++    end
++    if not w then return end
++    local _, reason = M.tower_risk(memory, worker, b, true)
++    print(string.format("classic_lua repair.approach source=%s id=%d from=%d,%d to=%d class=%s at=%d,%d"
++        .. " built=%d tower=%d,%d r=%d dist2=%d left=%d risk=%s",
++        who, worker.id, worker.x, worker.y, b.id, b.type, b.x, b.y, b.built and 1 or 0,
++        w.x, w.y, w.radius, best, w.until_ms - sStep.time, reason or "-"))
++end
++
+ function M.tower_risk(memory, unit, target, inspect)
+     if not memory.worker_towers or not target then return false end
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -900,4 +900,5 @@
+         used(w.id)
+         if fid ~= nil then
++            R.watch_tower(memory, "request", w, R.unit(fid))
+             ai.repair({w.id}, fid)
+         else
+@@ -932,4 +933,5 @@
+             if w ~= nil then
+                 used(w.id)
++                R.watch_tower(memory, "vacant", w, b)
+                 ai.repair({w.id}, id)
+                 building[id] = true
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -1121,4 +1121,5 @@
+                             if not R.tower_risk(memory, u, f) then
+                                 take()
++                                R.watch_tower(memory, "farm", u, f)
+                                 ai.repair({u.id}, f.id)
+                                 wanted = wanted - 1
