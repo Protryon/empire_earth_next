@@ -312,3 +312,25 @@ rallywatch - militia@f2a454d330 +
 rallyguard rallywatch +
 patrolwatch - militia@f2a454d330 +
 patrolrelief patrolwatch +
+templewatch - units@f2a454d330 +
+templeslots templewatch +
+templeone templeslots +
+nowwatch templewatch +
+nowbatch nowwatch +
+standwatch nowwatch +
+standby standwatch +
+rearwatch templewatch +
+rearline rearwatch +
+coverwatch fixguard +
+cropcover fixguard +
+shorecover fixguard +
+nearcover fixguard +
+shoreyards shorecover build@f2a454d330 +safestudy +safeplants
+orewatch - econ@f2a454d330 +
+oretrace orewatch +
+goldretry - econ@f2a454d330 +
+goldcover shorecover econ@f2a454d330 +goldretry
+standstore shorecover +
+guardstore shorecover +
+plangold goldretry +
+plantrace oretrace +
