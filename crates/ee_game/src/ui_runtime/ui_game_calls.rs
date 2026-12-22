@@ -183,8 +183,8 @@ impl<C: Cpp> StartHost for GameHost<'_, C> {
     fn physics_running(&mut self) -> bool {
         self.c.ug_timer_running(self.ui.owner)
     }
-    fn run_owed_ticks(&mut self) {
-        self.ui.owner.physics().run_owed_ticks();
+    fn run_owed_ticks(&mut self, world: &mut crate::sim_world::ReleasedWorld<'_>) {
+        self.ui.owner.physics().run_owed_ticks(world);
     }
     fn post_physics_init(&mut self) {
         self.c.physics_post_init(self.ui.owner);
