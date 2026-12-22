@@ -10,7 +10,7 @@
 //! `Verify`, `SortTagPoints` and `RemoveScale` went with `GEModel` (R4, r4ds): the lines keep the first three
 //! digests, the C++'s columns for the steps still in use (the volumes, the normals, the graphics transform).
 
-use crate::ge::model_geom::{center, frame_box, graphics_transform, radius, vertex_normals};
+use crate::renderer::model_geom::{center, frame_box, graphics_transform, radius, vertex_normals};
 use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeTransformation};
 
 const GOLDEN: &str = include_str!("golden_model_geom.txt");

@@ -4,11 +4,11 @@
 //! from EERenderObject.cpp's `EECore9OpA`); the methods forward here. Only a game with a window runs these.
 
 use ee_base::math::types::{Ge2DPoint, GeRectangle, GeTransformation};
-use ee_render::ge::viewport::GeViewport;
 use ee_render::gfx::pick::{admits, EeGfxPickAdd, EeGfxPickQuestion, EeGfxPickUnit};
 use ee_render::gfx::pick_walk::{self, EeGfxPickBoxUnit, EeGfxPickEntry, EeGfxPickFindUnit, EeGfxPickView, PickHost};
 use ee_sim::geom::collision::{CollisionModelId, WeakCollisionStore};
 use ee_sim::geom::model_handle::ModelHandle;
+use ee_sim::geom::viewport::GeViewport;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use super::P;

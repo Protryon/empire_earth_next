@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use ee_base::plat_winit::{GameWindow as PlatformWindow, WindowOptions};
 
-use crate::geval::vertarr::round_to_int;
+use crate::renderer::vertex_color::round_to_int;
 
 /// The platform calls a window makes.
 pub trait WindowPlatform: Sync {

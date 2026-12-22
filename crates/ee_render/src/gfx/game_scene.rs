@@ -12,8 +12,8 @@ use parking_lot::Mutex;
 
 use ee_base::math::types::GeVector;
 
-use crate::ge::light::EeGeLight;
 use crate::gfx::capture::SwayClock;
+use crate::gfx::light::Light;
 use crate::gfx::raster::EeGfxTexture;
 use crate::gfx::ro_terrain::EeGfxTerrainTextures;
 use crate::gfx::scene::{self, EeGfxSceneFade};
@@ -133,7 +133,7 @@ impl Default for FrameClocks {
 
 /// The light and its slot in the renderer's scene lights ([`LIGHT_SLOTS`]: none).
 struct SceneLight {
-    light: EeGeLight,
+    light: Light,
     slot: u32,
 }
 
@@ -155,7 +155,7 @@ impl Default for GameScene {
             started: AtomicBool::new(false),
             environment: Mutex::default(),
             clocks: Mutex::default(),
-            light: Mutex::new(SceneLight { light: EeGeLight::new(), slot: 0 }),
+            light: Mutex::new(SceneLight { light: Light::new(), slot: 0 }),
             cliffs: Mutex::default(),
             area: Mutex::default(),
         }
@@ -196,7 +196,7 @@ impl GameScene {
         self.clocks.lock().grid_phase
     }
 
-    pub fn light<R>(&self, edit: impl FnOnce(&mut EeGeLight) -> R) -> R {
+    pub fn light<R>(&self, edit: impl FnOnce(&mut Light) -> R) -> R {
         edit(&mut self.light.lock().light)
     }
 

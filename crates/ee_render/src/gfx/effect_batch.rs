@@ -14,7 +14,6 @@ use std::sync::Mutex;
 
 use ee_base::math::types::{Ge3DPoint, GeTransformation};
 
-use crate::geval::vertarr::{pack_argb, unit_to_byte};
 use crate::gfx::draw_list::{DrawList, GroundQuad, GroundStrip, Sprite, SpriteKind};
 use crate::gfx::effects::{self, EeGfxEffectFog, EeGfxEffectQuad, EeGfxTexCoord};
 use crate::gfx::lighting::EeGfxLighting;
@@ -23,6 +22,7 @@ use crate::gfx::raster::{BuiltSlot, EeGfxModel, EeGfxRaster, EeGfxTexture};
 use crate::renderer::built_models::ModelCounts;
 use crate::renderer::effects::{EffectBatchKind, EffectVertex};
 use crate::renderer::scene_state::SceneState;
+use crate::renderer::vertex_color::{pack_argb, unit_to_byte};
 
 /// A batch's vertices (0x200 quads: its polygon array holds two triangles a quad).
 pub const EE_GFX_BATCH_VERTICES: u32 = 0x800;

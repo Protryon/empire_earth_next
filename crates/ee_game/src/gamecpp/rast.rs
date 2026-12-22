@@ -1,10 +1,10 @@
 //! The 3D scene's draw state, the game's viewport and the maps' drawing resources, as the render objects and the
 //! camera reach them.
 
-use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
 use ee_render::renderer::Renderer;
+use ee_sim::geom::viewport::GeViewport;
 
 /// `gScreenIndex` (a reference to the preferences' `mScreenID`: global_objects.rs).
 pub(crate) fn screen_index() -> u32 {

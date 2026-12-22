@@ -15,7 +15,6 @@
 // `c_ulong` is `u32` here but `u64` on LP64: the casts are needed there
 #![allow(clippy::unnecessary_cast, clippy::needless_range_loop, clippy::approx_constant)]
 
-use crate::geval::viewport::GeViewport;
 use crate::renderer::terrain_visible::{
     update_visible_terrain, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan, TERRAIN_POLYGON_CAPACITY,
     WATER_POLYGON_CAPACITY,
@@ -23,6 +22,7 @@ use crate::renderer::terrain_visible::{
 use crate::renderer::terrain_water::water_texture_indices;
 use ee_base::math::transform::RotationOrder;
 use ee_base::math::types::{Ge3DPlane, Ge3DPoint, GeBoundingBox, GeRectangle, GeTransformation, GeVector};
+use ee_sim::geom::viewport::GeViewport;
 use ee_sim::geom::visibility::model_visible;
 use ee_sim::terrain::mesh::{flat_mesh, GeTmTile};
 use ee_sim::terrain::view::{edge_planes, GeTerrainView, GeTmPoint, GeTmRow};

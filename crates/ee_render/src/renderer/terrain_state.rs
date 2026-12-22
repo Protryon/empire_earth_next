@@ -11,11 +11,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::geval::viewport::GeViewport;
 use crate::renderer::terrain::{PointFacts, PointRect, Ripple, TerrainPoints, WindowUpload};
 use crate::renderer::terrain_visible::{self, GeTextureSetView, GeVisibleInput, TextureOrder, VisiblePlan};
 use crate::renderer::terrain_water::{self, WATER_GRID};
 use crate::renderer::textures::AnimatedTextureId;
+use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::mesh::{self as terrain_mesh, GeTerrainFog};
 use ee_sim::terrain::TerrainField;
 

@@ -1580,7 +1580,7 @@ fn model_draw_state_propagates_animation_and_composes_sparse_overrides() {
     use super::model_store::{
         compose_graphics_transform, MaterialDrawOverride, ModelDrawState, ModelStore, ModelView, NodeOverride,
     };
-    use crate::ge::model_geom;
+    use crate::renderer::model_geom;
     use ee_base::math::types::GeTransformation;
 
     // 1. compose_graphics_transform matches GEModel::PrepareTransforms bit-for-bit

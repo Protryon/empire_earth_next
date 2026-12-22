@@ -27,6 +27,9 @@ pub mod ids;
 pub mod lights;
 pub mod log;
 pub mod minimap;
+pub mod model_geom;
+#[cfg(test)]
+mod model_geom_golden;
 pub mod model_pass;
 pub mod model_store;
 pub mod models;
@@ -53,6 +56,7 @@ pub mod terrain_water;
 pub mod texture_files;
 pub mod texture_pack_log;
 pub mod textures;
+pub mod vertex_color;
 pub mod water;
 pub mod world2d;
 pub mod world2d_pass;

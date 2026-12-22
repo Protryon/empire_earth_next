@@ -106,8 +106,8 @@ pub fn levels(image: Image, load: TextureLoad) -> Vec<Image> {
 /// Like [`levels`], packing the top level and filtering every MIP level in 16-bit `A4R4G4B4` (`DX7Surface` +
 /// `CopyWithFilter` with `kPixelFormatA4R4G4B4`), then expanding each level's 4-bit channels as `nibble * 17` for GPU upload. Matches classic `load_cliff_textures` (`pixel_depth: 16, has_alpha: true`).
 pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
-    use crate::ge::pixel;
     use crate::renderer::filter::{copy_with_filter, Rect};
+    use ee_data::pixel;
     const A4R4G4B4: crate::gestate::PixelFormatId = crate::gestate::PixelFormatId::A4R4G4B4;
 
     if load.opaque {
@@ -121,7 +121,7 @@ pub fn levels_a4r4g4b4(mut image: Image, load: TextureLoad) -> Vec<Image> {
         .as_chunks::<4>()
         .0
         .iter()
-        .map(|&[r, g, b, a]| pixel::pack(A4R4G4B4, u32::from(r), u32::from(g), u32::from(b), u32::from(a)) as u16)
+        .map(|&channels| pixel::pack_channels(A4R4G4B4, channels.map(u32::from)) as u16)
         .collect();
     let half_a4 = |src: &[u16], sw: u32, sh: u32| -> (Vec<u16>, u32, u32) {
         let (dw, dh) = ((sw / 2).max(1), (sh / 2).max(1));

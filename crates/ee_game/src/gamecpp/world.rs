@@ -1520,7 +1520,7 @@ pub fn player_by_slot(slot: u8, sim_world: &ee_sim::World) -> P {
 
 /// Project the screen point onto the orthographic view plane. Both axes
 /// scale with the horizontal half-width, including on non-square displays.
-pub(crate) fn screen_to_world(vp: &ee_render::geval::viewport::GeViewport, [px, py]: [f32; 2]) -> [f32; 3] {
+pub(crate) fn screen_to_world(vp: &ee_sim::geom::viewport::GeViewport, [px, py]: [f32; 2]) -> [f32; 3] {
     let scale = 1.0f32 / vp.half_width;
     let ortho = vp.orthographic_rectangle;
     let size = (ortho.right - ortho.left) * 0.5;
@@ -1570,7 +1570,7 @@ mod tests {
 
     #[test]
     fn screen_projection_centers_the_view_and_inverts_vertical_motion() {
-        let vp = ee_render::geval::viewport::GeViewport {
+        let vp = ee_sim::geom::viewport::GeViewport {
             x_center: 512.0,
             y_center: 384.0,
             half_width: 512.0,

@@ -607,7 +607,7 @@ pub fn unit_opacity_from_facts(
     free_camera: impl FnOnce() -> bool,
     in_cinematic: bool,
     orthographic: bool,
-    viewport: &crate::ge::viewport::GeViewport,
+    viewport: &ee_sim::geom::viewport::GeViewport,
     host: &mut impl OpacityHost,
     sim_world: &ee_sim::World,
 ) -> UnitOpacity {

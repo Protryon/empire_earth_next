@@ -218,7 +218,7 @@ pub struct EeGfxRaster {
     /// the camera's yaw (`gRenderSnapshot.mCameraYaw`)
     pub camera_yaw: fn() -> f32,
     /// `GetScreenPoint`: the world point's place on the screen (the camera, then the main viewport)
-    pub frame_view: fn(&crate::media::GameMedia) -> (crate::geval::viewport::GeViewport, bool),
+    pub frame_view: fn(&crate::media::GameMedia) -> (ee_sim::geom::viewport::GeViewport, bool),
     /// a `GEText` in Tahoma 10, transparent and centred at (`x`, `y`) in `color`, its text the UTF-8
     /// `text`, drawn by `DrawClippedText` clipped to the viewport's view rectangle on the main game form (the scenario
     /// editor's under a free camera)

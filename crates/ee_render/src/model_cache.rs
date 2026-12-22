@@ -672,7 +672,7 @@ impl PlacedModel {
     pub fn visible(
         &self,
         models: &ModelCache,
-        viewport: &crate::geval::viewport::GeViewport,
+        viewport: &ee_sim::geom::viewport::GeViewport,
         orthographic: bool,
     ) -> Option<bool> {
         let info = models.info(self.model?)?;

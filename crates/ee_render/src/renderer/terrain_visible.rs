@@ -14,10 +14,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::geval::viewport::GeViewport;
 use crate::renderer::terrain_state::texture_set_slot;
 use crate::renderer::terrain_volume::tile_rows_in_volume_rows;
 use ee_base::math::types::{Ge3DLine, Ge3DPlane, Ge3DPoint, GeVector};
+use ee_sim::geom::viewport::GeViewport;
 use ee_sim::terrain::view::{floor, GeTerrainView};
 use ee_sim::terrain::GeTmTile;
 
