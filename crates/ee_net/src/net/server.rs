@@ -1496,8 +1496,11 @@ impl<H: ServerHost> Server<H> {
     }
 
     /// SendToAllAndWait: queued for the next tick (referenced), with its answers' timeout and retries
+    ///
+    /// The queue's own lock is enough to append. The send thread holds `s2aw_lock` for a whole tick, in which it can
+    /// wait for the world (the lag report, an input's filter): a caller that holds the world, as a save from the UI
+    /// does, must not wait for it here. The tick takes only the queue's first entry, so an append cannot disturb it.
     pub fn send_to_all_and_wait(&self, m: Msg, timeout: u32, retries: u32) -> i32 {
-        let _l = self.s2aw_lock.lock();
         self.host.msg_reference(m);
         self.with_s2aw(|q| q.push(S2aw { m: QueuedMessage::Referenced(m), timeout, retries }));
         ERROR_OK
@@ -1505,8 +1508,8 @@ impl<H: ServerHost> Server<H> {
 
     /// Transfer the original reference. The producer must never decrement a
     /// non-atomic message count after the communication thread can dequeue it.
+    /// Waits for no tick, as [`Self::send_to_all_and_wait`].
     pub(crate) fn enqueue_owned(&self, message: OwnedMessage, timeout: u32, retries: u32) {
-        let _l = self.s2aw_lock.lock();
         self.with_s2aw(|q| q.push(S2aw { m: QueuedMessage::Owned(message), timeout, retries }));
     }
 
@@ -1859,6 +1862,27 @@ impl<H: ServerHost> Server<H> {
             s += &format!(" {o}");
         }
         s
+    }
+
+    /// `f` while another thread holds `s2aw_lock`, as a tick does: it must not wait for it.
+    #[cfg(test)]
+    pub(crate) fn while_a_tick_holds_the_queue<R>(&self, f: impl FnOnce() -> R) -> R
+    where
+        Self: Sync,
+    {
+        let (held, holding) = std::sync::mpsc::channel();
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                let _tick = self.s2aw_lock.lock();
+                held.send(()).unwrap();
+                finished.recv_timeout(std::time::Duration::from_secs(5)).expect("the call waited for the tick");
+            });
+            holding.recv().unwrap();
+            let result = f();
+            done.send(()).unwrap();
+            result
+        })
     }
 
     /// The queues' lengths (the tests): the incoming inputs, the send-to-all-and-waits

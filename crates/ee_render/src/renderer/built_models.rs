@@ -32,6 +32,43 @@ use super::models::{MeshData, MeshHasher, MeshKey, MeshTable, ModelVertex};
 /// The typed id of a [`BuiltModel`] in [`BuiltModels`].
 pub type BuiltModelId = Id<BuiltModel>;
 
+/// A change of a built model's reference count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CountChange {
+    Reference,
+    Dereference,
+}
+
+/// Reference counts changed by threads that do not hold the renderer. An effect starts and ends inside a simulation
+/// tick, which holds the World: it must not wait there for the frame being drawn. The renderer applies the changes, in
+/// their order, before its next use of the built models. A change to a model that is gone does nothing.
+#[derive(Debug, Default)]
+pub struct BuiltCounts(parking_lot::Mutex<Vec<(BuiltModelId, CountChange)>>);
+
+impl BuiltCounts {
+    pub fn reference(&self, id: BuiltModelId) {
+        self.0.lock().push((id, CountChange::Reference));
+    }
+
+    pub fn dereference(&self, id: BuiltModelId) {
+        self.0.lock().push((id, CountChange::Dereference));
+    }
+
+    /// Applies the changes to `built`: the store entries of the models that went, to drop.
+    #[must_use]
+    pub(crate) fn apply(&self, built: &mut BuiltModels) -> Vec<ModelId> {
+        let changes = std::mem::take(&mut *self.0.lock());
+        let mut gone = Vec::new();
+        for (id, change) in changes {
+            match change {
+                CountChange::Reference => built.reference(id),
+                CountChange::Dereference => gone.extend(built.dereference(id)),
+            }
+        }
+        gone
+    }
+}
+
 /// What a model is made with: its triangles, its vertices and its sub-model slots.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ModelCounts {

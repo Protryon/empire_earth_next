@@ -55,6 +55,8 @@ pub struct GameWindow(NonZeroUsize);
 struct Snapshot {
     id: NonZeroUsize,
     size: PhysicalSize<u32>,
+    /// The client area's logical position on the desktop, as the event thread last read it.
+    position: (i32, i32),
     /// The window's handles, read on the event thread (none in the simulation).
     native: Option<NativeWindow>,
     /// The OS window (none in the simulation); weak, so the snapshot never keeps it open.
@@ -93,6 +95,21 @@ fn take_deferred_visible(id: NonZeroUsize) -> bool {
         HAS_DEFERRED_VISIBLE.store(false, Ordering::Release);
     }
     reveal
+}
+
+/// Publishes where the client area is. The event thread calls it when the window moves, resizes or changes its scale,
+/// so that a frame reads the position without waiting for that thread ([`GameWindow::position`]).
+pub(super) fn moved(window: &Window) {
+    let position = read_position(window);
+    if let Some(info) = snapshot().as_mut() {
+        info.position = position;
+    }
+}
+
+/// The client area's logical position on the desktop, or the origin when the platform does not tell.
+fn read_position(window: &Window) -> (i32, i32) {
+    let position = window.inner_position().map(|p| p.to_logical::<i32>(window.scale_factor())).unwrap_or_default();
+    (position.x, position.y)
 }
 
 pub(super) fn resized(size: PhysicalSize<u32>) {
@@ -250,6 +267,7 @@ impl GameWindow {
             *snapshot() = Some(Snapshot {
                 id,
                 size: size.to_physical(1.0),
+                position: (0, 0),
                 native: None,
                 window: Weak::new(),
                 fullscreen: options.fullscreen,
@@ -290,6 +308,7 @@ impl GameWindow {
             *snapshot() = Some(Snapshot {
                 id,
                 size: window.inner_size(),
+                position: read_position(&window),
                 native,
                 window: Arc::downgrade(&window),
                 fullscreen: options.fullscreen,
@@ -414,12 +433,10 @@ impl GameWindow {
         });
     }
 
-    /// The client area's logical position on the desktop, or the origin when unknown.
+    /// The client area's logical position on the desktop as last published, or the origin when unknown. It never waits
+    /// for the event thread: every frame reads it while the renderer is held.
     pub fn position(self) -> (i32, i32) {
-        let pos = with_window(|w| w.inner_position().ok().map(|p| p.to_logical::<i32>(w.scale_factor())))
-            .flatten()
-            .unwrap_or_default();
-        (pos.x, pos.y)
+        snapshot().as_ref().filter(|info| info.id == self.0).map(|info| info.position).unwrap_or_default()
     }
 
     pub fn minimize(self) {
@@ -544,6 +561,10 @@ mod tests {
         window.set_fullscreen(false);
         window.set_size(1024, 768);
         assert_eq!(window.client_size(), (1024, 768));
+        // A frame reads the published position: no event loop runs here to answer for it.
+        assert_eq!(window.position(), (0, 0));
+        snapshot().as_mut().unwrap().position = (12, -4);
+        assert_eq!(window.position(), (12, -4));
         assert!(GameWindow::create("", None, (0, 600), WindowOptions::default()).is_err());
         window.destroy();
         assert!(GameWindow::current().is_none());
@@ -551,6 +572,8 @@ mod tests {
         // A stale handle cannot close a later window.
         let next = GameWindow::create("", None, (640, 480), WindowOptions::default()).unwrap();
         assert_ne!(next, window);
+        snapshot().as_mut().unwrap().position = (7, 9);
+        assert_eq!((window.position(), next.position()), ((0, 0), (7, 9)));
         window.destroy();
         assert_eq!(GameWindow::current(), Some(next));
         // ... nor answer for it.
