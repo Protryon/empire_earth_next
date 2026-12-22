@@ -136,14 +136,14 @@ pub fn game_state_single() {
     crate::gamecpp::records::edit_g_state_options(|r| r.mIsMultiplayer = false);
 }
 
-/// `gSoundManager`.
+/// The current sound manager's handle (0: none).
 pub fn gv_sound_manager() -> usize {
-    get!(gSoundManager) as usize
+    ee_audio::sound::managerobj::current().map_or(0, |m| m.raw())
 }
 
-/// `gConductor != NULL`.
+/// Whether a mixer is active.
 pub fn gv_has_conductor() -> bool {
-    !get!(gConductor).is_null()
+    ee_audio::sound::mixerobj::active().is_some()
 }
 
 /// `gCommunications != NULL`.
@@ -712,14 +712,14 @@ pub fn gv_rasterizer_count() -> u32 {
 
 /// `gSoundManager->SetLatency(milliseconds)`.
 pub fn sound_set_latency(milliseconds: u32) {
-    if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+    if let Some(manager) = ee_audio::sound::managerobj::current() {
         let _ = manager.set_latency(milliseconds);
     }
 }
 
 /// `gSoundManager->RegisterOneShotSound(sample, id)`.
 pub fn sound_register_one_shot(sample: u32, id: u32) {
-    if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+    if let Some(manager) = ee_audio::sound::managerobj::current() {
         manager.register_one_shot(sample, id);
     }
 }
@@ -800,11 +800,9 @@ pub fn sc_units_first(sim_world: &ee_sim::World) -> usize {
 
 // ---- the mixer's conductor, the rasterizers, the output devices
 
-/// `&gConductor->GetConductor()`.
+/// The active mixer's conductor's handle (0: none).
 pub fn gv_conductor() -> usize {
-    use ee_audio::sound::mixerobj::MixerId;
-    let mixer = get!(gConductor) as usize;
-    MixerId::from_raw(mixer).and_then(MixerId::conductor).map_or(0, ee_audio::sound::conductorobj::ConductorId::raw)
+    ee_audio::sound::mixerobj::active_conductor().map_or(0, ee_audio::sound::conductorobj::ConductorId::raw)
 }
 
 /// `GERasterizer::GetRasterizer(index) == gRasterizer`.

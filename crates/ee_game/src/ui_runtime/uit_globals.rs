@@ -18,11 +18,11 @@ pub(crate) fn ug_has_communications() -> bool {
     have!(gCommunications)
 }
 pub(crate) fn conductor() -> usize {
-    get!(gConductor) as usize
+    ee_audio::sound::mixerobj::active().map_or(0, |m| m.raw())
 }
-/// `gSoundManager` (`None`: no sound manager).
+/// The current sound manager.
 pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
-    crate::gamecpp::globals::sound_manager()
+    ee_audio::sound::managerobj::current()
 }
 pub(crate) fn uim_has_manager() -> bool {
     have!(gUIManager)

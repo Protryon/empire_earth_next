@@ -260,14 +260,14 @@ pub(crate) fn server_sound_load(out_of_synch: bool) -> u32 {
     let raw = sound_name(out_of_synch);
     let name = raw.strip_suffix(b"\0").unwrap_or(raw);
     // (none: u32::MAX, as the C++ kept it)
-    let s = super::globals::sound_manager().and_then(|sm| sm.load(name, 0x31, 1)).unwrap_or(u32::MAX);
+    let s = ee_audio::sound::managerobj::current().and_then(|sm| sm.load(name, 0x31, 1)).unwrap_or(u32::MAX);
     SAMPLE.store(s, Ordering::Relaxed);
     s
 }
 
 /// `gSoundManager->Play(sSample, 1, 0, 1, false, NULL)`.
 pub(crate) fn server_sound_play() {
-    if let Some(sm) = super::globals::sound_manager() {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.play(SAMPLE.load(Ordering::Relaxed), 1.0, 0.0, 1.0, false);
     }
 }

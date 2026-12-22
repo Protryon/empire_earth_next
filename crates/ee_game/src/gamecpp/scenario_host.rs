@@ -154,12 +154,12 @@ use ee_sim::world::outputs::CinematicCue;
 pub(crate) fn present_cinematic(cue: CinematicCue, sim_world: &mut ee_sim::World) {
     match cue {
         CinematicCue::AudioLatency(ms) => {
-            if let Some(m) = g::sound_manager() {
+            if let Some(m) = ee_audio::sound::managerobj::current() {
                 let _ = m.set_latency(ms);
             }
         }
         CinematicCue::StopOneShots => {
-            if let Some(m) = g::sound_manager() {
+            if let Some(m) = ee_audio::sound::managerobj::current() {
                 m.stop_all_one_shots();
             }
         }

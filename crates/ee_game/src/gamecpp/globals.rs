@@ -153,8 +153,6 @@ macro_rules! ee_globals {
 }
 
 ee_globals! {
-    ptr gConductor = "?gConductor@@3PEAVSEMixer@@EA";
-    ptr gSoundManager = "?gSoundManager@@3PEAVSESoundManager@@EA";
     ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
     ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
@@ -227,11 +225,6 @@ macro_rules! swap {
 #[allow(unused_imports)]
 pub(crate) use swap;
 
-/// `gSoundManager` as its handle (`None`: no sound manager).
-pub(crate) fn sound_manager() -> Option<ee_audio::sound::managerobj::SoundManagerId> {
-    ee_audio::sound::managerobj::SoundManagerId::from_raw(get!(gSoundManager) as usize)
-}
-
 #[cfg(test)]
 static TEST_POINTER: PtrSlot = AtomicPtr::new(core::ptr::null_mut());
 
@@ -262,7 +255,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 22);
+        assert_eq!(NAMES.len(), 20);
         for retired in [
             "gDataPath",
             "gPhysics",
@@ -285,6 +278,8 @@ mod tests {
             "gCollisionSphereMode",
             "gEmptyString",
             "gDefaultPlayerColors",
+            "gConductor",
+            "gSoundManager",
         ] {
             assert!(NAMES.iter().all(|(name, _)| *name != retired));
         }

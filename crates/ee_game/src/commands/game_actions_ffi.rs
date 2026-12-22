@@ -951,7 +951,7 @@ fn direct_case(
                 };
                 let snd = crate::preload_media::sound_get(sid);
                 let sample = crate::preload_media::sound_sample_id(snd);
-                if let Some(m) = crate::gamecpp::globals::sound_manager() {
+                if let Some(m) = ee_audio::sound::managerobj::current() {
                     m.play(sample as u32, 1.0, 0.0, 1.0, false);
                 }
                 0

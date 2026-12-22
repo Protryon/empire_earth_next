@@ -381,7 +381,7 @@ mod game {
     static HEIGHT: AtomicI32 = AtomicI32::new(0);
 
     fn music_volume(volume: f32) {
-        if let Some(manager) = crate::gamecpp::globals::sound_manager() {
+        if let Some(manager) = ee_audio::sound::managerobj::current() {
             ee_audio::sound::menu_music::set_volume(manager, volume);
         }
     }

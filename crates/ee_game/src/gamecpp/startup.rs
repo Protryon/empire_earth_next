@@ -12,7 +12,7 @@
 
 use crate::civilization::civ_manager_obj::CivFile;
 use ee_base::fs::FileHandle;
-use std::ffi::{c_void, CStr};
+use std::ffi::CStr;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use ee_base::math::types::GeRectangle;
@@ -463,7 +463,7 @@ fn sound_resolver(path: ee_base::fs::path_obj::SharedPath) -> SoundResolver {
 /// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
 pub fn set_data_paths() {
     super::app_direct::managers_set_path();
-    if let Some(sm) = super::globals::sound_manager() {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_path(sound_path());
     }
 }
@@ -621,7 +621,7 @@ pub fn stop_sounds() {
     super::music_io::request_stop();
     super::ambient_io::game_stop_sounds();
     super::ambient_io::game_set_enabled(false);
-    if let Some(sm) = super::globals::sound_manager() {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.stop_all_one_shots();
     }
 }
@@ -967,7 +967,6 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
         return false;
     }
     let mixer = mixerobj::get(0);
-    super::globals::set!(gConductor, mixer.map_or(0, MixerId::raw) as *mut c_void);
     verify(mixer.is_some(), 0x770);
     verify(mixerobj::use_mixer(mixer).is_ok(), 0x772);
     let c = mixer.and_then(MixerId::conductor);
@@ -990,8 +989,6 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
     // (`SetMusicFolder` always succeeded; without a conductor the call was a no-op that answered OK)
     verify(c.is_none_or(|c| c.set_music_folder(&path).is_ok()), 0x7a4);
     let sm = ee_audio::sound::managerobj::SoundManagerId::create(sound_path(), mixer, 50, 0);
-    super::globals::set!(gSoundManager, sm.raw() as *mut c_void);
-    verify(crate::gamecpp::globals::have!(gSoundManager), 0x7a8);
     // the mixer's channels (`GetMaxChannels`, 32) times the voices setting, as the settings screen computes them
     let channels =
         sm.max_channels().unwrap_or(0) as f32 * crate::gamecpp::records::with_settings(|s| s.mMaxNumberOfSounds);
@@ -1013,8 +1010,7 @@ pub fn ee_gamecpp_startup_sounds(cell: &crate::sim_world::WorldCell) -> bool {
 /// EEDeleteSoundManager: the sound manager destroyed, its memory pool logged and freed with its locks.
 fn delete_sound_manager(voices: &crate::preload_media::Voices) {
     voices.clear();
-    let sm = super::globals::swap!(gSoundManager, core::ptr::null_mut());
-    if let Some(sm) = ee_audio::sound::managerobj::SoundManagerId::from_raw(sm as usize) {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.destroy();
     }
     ee_audio::sound::objects::pool_cleanup();
@@ -1571,7 +1567,7 @@ pub(crate) const NO_SOUND: (u32, u32) = (u32::MAX, u32::MAX);
 /// UI, session and scenario effects share sound category 0x31. The sample and the playing instance
 /// (`None`: no sound manager, or no candidate file loaded and played).
 pub(crate) fn load_sound(name: &[u8], one_shot: bool) -> Option<(u32, u32)> {
-    let sm = super::globals::sound_manager()?;
+    let sm = ee_audio::sound::managerobj::current()?;
     let played = try_sound_names(name, |path| {
         start_sample(
             sm.load(path, 0x31, 1),

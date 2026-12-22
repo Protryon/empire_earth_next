@@ -169,7 +169,7 @@ pub(crate) fn manager_update_ui(sim_world: &mut ee_sim::World) {
                 crate::ui_runtime::cpp_events::dispatch_nav_event(event, sim_world)
             });
         }
-        if let Some(m) = crate::gamecpp::globals::sound_manager() {
+        if let Some(m) = ee_audio::sound::managerobj::current() {
             ee_audio::sound::menu_music::update(m);
         }
     }

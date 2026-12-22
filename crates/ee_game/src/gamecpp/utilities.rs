@@ -243,7 +243,7 @@ pub fn play_animation_sound(
     }
     let anim = animation as usize;
     // the manager and the node (`None` without either: the C++ answered the defaults)
-    let playing = super::globals::sound_manager().zip(ee_audio::sound::managerobj::Node::from_raw(node));
+    let playing = ee_audio::sound::managerobj::current().zip(ee_audio::sound::managerobj::Node::from_raw(node));
     let node_sample = || playing.and_then(|(m, n)| m.node_sample_id(n)).unwrap_or(u32::MAX) as i64;
     let node_looping = || playing.and_then(|(m, n)| m.node_is_looping(n)).unwrap_or(false);
     let set_parameters = |[v, pan, pitch]: [f32; 3]| {

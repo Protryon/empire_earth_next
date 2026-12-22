@@ -412,7 +412,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
         r.mLagStatus = 0;
     });
-    if let Some(sm) = super::globals::sound_manager() {
+    if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_muted(false);
     }
     crate::civilization::civ_whole::free_editable();

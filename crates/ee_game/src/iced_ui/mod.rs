@@ -943,7 +943,7 @@ fn activate_row_music(screen: ScreenId) {
 /// Play the screen's music independently of the toolkit's form stack.
 #[cfg(not(test))]
 fn play_row_music(screen: ScreenId) {
-    if let Some(sound) = crate::gamecpp::globals::sound_manager() {
+    if let Some(sound) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::select(sound, &row_music(screen));
     }
 }

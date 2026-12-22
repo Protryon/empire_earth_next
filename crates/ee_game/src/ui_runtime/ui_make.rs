@@ -107,7 +107,7 @@ pub(crate) fn ui_manager_delete(mgr: *mut c_void, sim_world: &mut ee_sim::World)
     let Some(manager) = crate::ui_runtime::ui_objects::manager_for(mgr as usize) else { return };
     um_delete_editor(mgr as usize, sim_world);
     crate::ui_runtime::ui_objects::forget_manager(&manager);
-    if let Some(m) = crate::gamecpp::globals::sound_manager() {
+    if let Some(m) = ee_audio::sound::managerobj::current() {
         ee_audio::sound::menu_music::release(m);
     }
     drop_form(FormKey::word(crate::ui_runtime::world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME)), sim_world);
