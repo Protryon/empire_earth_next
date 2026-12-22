@@ -1,0 +1,35 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1572,4 +1572,26 @@
+ end
+
++-- A slot can outlast the class requested before an advance.
++local function inspect_slots(view, memory, g)
++    if view.time % 30000 >= 1030 then return end
++    local orders, stale, pending = {}, 0, 0
++    for _, sl in ipairs(g.slots) do
++        if sl.asked then orders[sl.c] = (orders[sl.c] or 0) + 1 end
++    end
++    for _, name in ipairs(ai.keys(orders)) do
++        local tech = U.class_tech(view, name)
++        if tech and tech.obsolete then
++            stale = stale + orders[name]
++        elseif U.is_requested(memory, name) or U.in_production(view, name) then
++            pending = pending + orders[name]
++        end
++    end
++    if stale > 0 or pending < #g.slots then
++        print(string.format("classic_lua army.waiting id=%d age=%d epoch=%d mission=%d navy=%d units=%d slots=%d stale=%d pending=%d",
++            g.id, view.time - (g.phase_t or view.time), view.epoch, g.mission or -1, g.sea and 1 or 0,
++            #g.units, #g.slots, stale, pending))
++    end
++end
++
+ -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
+ -- deadline drops the open slots (Cancel)
+@@ -1580,4 +1602,5 @@
+     for _, g in ipairs(G.all(mem)) do
+         if g.slots ~= nil and #g.slots > 0 then
++            inspect_slots(view, memory, g)
+             -- A formed land attack need not wait ten minutes for every requested class.
+             local expired = view.time >= (g.deadline or 0)

@@ -1,9 +1,26 @@
 # Classic AI campaign
 
+## Warships and army composition
+
+The [naval records](CLASSIC_FLEET_REQUESTS.md) distinguish a
+position in a plan, an accepted order and an active warship.
+Evidence from the human games led to tests of financing,
+assembly and calls for help. Sending waiting ships saved fishing
+boats on one coast. The later land battle there cost 52 more
+citizens.
+
+The [army vacancy checks](CLASSIC_ARMY_VACANCIES.md) found
+ships waiting for companions that had become obsolete. Ending
+the wait early put two ships to work five minutes sooner in
+one replay. In a second set of 16 games it also turned two
+wins into time limits. Keep production cleanup separate from
+the army's deadline.
+
 ## Raid targets and losses
 
-The [raid records](CLASSIC_RAID_TARGETS.md) link the soldiers
-in each party to combat hits and individual deaths. Seven groups
+Classic logs the soldiers in each party from Copper onward.
+The [raid report](CLASSIC_RAID_TARGETS.md) links those members
+to combat hits and individual deaths. Seven groups
 in the first 14 replays targeted unreachable water. Requiring a
 walkable destination increased citizen kills by raiders from 53
 to 59 in the first four tests and from 202 to 214 in another six.

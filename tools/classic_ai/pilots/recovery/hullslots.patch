@@ -1,0 +1,26 @@
+--- a/classic_lua/army.lua
++++ b/classic_lua/army.lua
+@@ -1572,4 +1572,16 @@
+ end
+
++-- Keep the slot for a returning ship. Feed requests to the docks
++-- in small batches, counting the entire pending class across groups.
++local function ask_ship(view, memory, class)
++    if view.era < ERA.copper or not U.hire_for_jobs(memory) then return true end
++    local pending = U.state(memory).waiting[class] or 0
++    if pending < 2 or domain_of(cls(class)) ~= "sea" or not U.is_military_class(class) then return true end
++    local limit = R.memo("army_docks", function()
++        return 2 * math.max(1, #ai.units{type = C.dock, built = true})
++    end)
++    return pending < limit
++end
++
+ -- Personnel's FillRequest: each open slot takes a free unit of its class, else one is ordered (once); the
+ -- deadline drops the open slots (Cancel)
+@@ -1611,5 +1623,5 @@
+                         ids[#ids + 1] = got
+                     else
+-                        if not s.asked then
++                        if not s.asked and ask_ship(view, memory, s.c) then
+                             U.request(view, memory, s.c, 1)
+                             s.asked = true
