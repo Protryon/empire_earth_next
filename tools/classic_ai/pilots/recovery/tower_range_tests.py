@@ -53,6 +53,14 @@ class TowerRangeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "gain range"):
             self.read()
 
+    def test_promotion_while_queued(self):
+        copper = self.lines[6].replace("399000", "370773")
+        self.lines[4] = copper
+        with self.assertRaisesRegex(ValueError, "gain range"):
+            self.read()  # A change of class alone proves nothing.
+        self.lines.insert(4, copper.replace("370773", "325000").replace("range=500", "range=400"))
+        self.assertEqual(self.read()["increase_seen_ms"], 370773)
+
     def test_duplicate_order_or_unpaid_class(self):
         self.lines.insert(2, self.lines[1])
         with self.assertRaisesRegex(ValueError, "unexpected purchase"):

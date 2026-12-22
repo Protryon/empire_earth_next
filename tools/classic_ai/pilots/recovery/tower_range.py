@@ -57,7 +57,10 @@ def read(lines, seat, end, *, candidate, verify_spending=False):
             else:
                 if int(d["level"]) <= int(d["max"]):
                     raise ValueError(f"unpaid class after improvement at {ms}")
-                if completed is None and reach > original and d["class"] == sample["class"]:
+                # The order can transfer to newly promoted towers. Only
+                # compare observations of the same class so an epoch's
+                # natural range increase cannot pass for the improvement.
+                if completed is None and reach > stats.get(d["class"], reach):
                     completed = ms
             stats[d["class"]] = reach
         elif body.startswith("classic_lua tower.range "):

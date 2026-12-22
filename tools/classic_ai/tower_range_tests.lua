@@ -14,11 +14,16 @@ local state = {}
 local class, ready, range = "b_guard_tower_paleo", false, 400
 local quote = {level=1,max=1,food=0,wood=0,stone=175,gold=0,iron=0}
 local calls, attempts, outcome = 0, 0, "cannot_afford"
+local completed = 3
 ai = {
     units = function(q)
-        assert(q.type == class and q.built and q.limit == 1)
+        assert(q.type == class and q.built and (q.limit == 1 or q.limit == 3))
         calls = calls + 1
-        return ready and {71} or {}
+        local ids = {}
+        if ready then
+            for i = 1, math.min(q.limit, completed) do ids[i] = 70 + i end
+        end
+        return ids
     end,
     unit = function(id)
         assert(id == 71 and ready)
@@ -26,7 +31,10 @@ ai = {
     end,
     improve_cost = function(name, what)
         assert(ready and name == class and what == "range")
-        return quote
+        if not quote then return end
+        local snapshot = {}
+        for k, v in pairs(quote) do snapshot[k] = v end
+        return snapshot
     end,
     improve = function(id, index)
         assert(id == 71 and index == 11)
@@ -52,6 +60,7 @@ view.stock.stone = 175
 step(10000, 1)                         -- refused, still eligible
 outcome = "ok"
 step(15000, 2)
+completed = 1                         -- two towers fall during research
 step(20000, 2)                         -- in the queue, range unchanged
 assert(state.tower_range == 400)
 quote.level = 1                        -- cancelled
@@ -59,7 +68,7 @@ step(25000, 3)
 range = 500
 step(85000, 3)
 assert(state.tower_range == 500)
-class, view.epoch = "b_guard_tower_copper", 2
+class, view.epoch, completed = "b_guard_tower_copper", 2, 1
 step(90000, 3)                         -- purchase came along to Copper
 class, view.epoch, range = "b_guard_tower_bronze", 3, 600
 step(95000, 3)
@@ -71,4 +80,15 @@ state, view.stock.stone = {}, 149
 step(105000, 3)                        -- all resources must be present
 view.stock.gold = 2
 step(110000, 4)                        -- first tower in a later epoch
+state, quote.level, view.stock.stone = {}, 1, 630
+class, view.epoch = "b_guard_tower_paleo", 1
+step(115000, 4)                        -- one tower, still building out
+completed = 2
+step(120000, 4)                        -- protect the third tower
+completed = 3
+step(125000, 5)
+state, quote.level, completed = {}, 1, 1
+step(1795000, 5)
+step(1800000, 6)                       -- stalled in Stone, one tower
+step(1805000, 6)
 print("Classic tower range checks passed")
