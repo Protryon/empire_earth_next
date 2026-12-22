@@ -359,10 +359,8 @@ pub fn game_option(args: &[String], index: &mut usize, o: &mut Options, make_dir
 }
 
 fn local_seat(o: &mut Options) -> Result<(), String> {
-    if !o.opponent_civ.is_empty() {
-        if o.local_ai.is_empty() || o.computers != 1 {
-            return Err("--opponent-civ needs --local-ai and --ai 1".into());
-        }
+    if !o.opponent_civ.is_empty() && (o.local_ai.is_empty() || o.computers != 1) {
+        return Err("--opponent-civ needs --local-ai and --ai 1".into());
     }
     if o.local_ai.is_empty() {
         if !o.local_civ.is_empty() {

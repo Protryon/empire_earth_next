@@ -409,7 +409,7 @@ fn empty_and_missing_slots_commit_one_tick_without_an_extra_unit_phase() {
             store.update(|world| phase.prepare(world));
             phases += 1;
         }
-        updates.finish(shared.clock.saved().mNumTicksDone).unwrap();
+        store.inspect(|world| updates.finish(shared.clock.saved().mNumTicksDone, world)).unwrap();
         assert_eq!(phases, ids.len().max(1));
         assert_eq!(store.inspect(World::tick_count), expected_ticks);
         assert_eq!(store.inspect(World::draw_label), 42);
@@ -948,7 +948,7 @@ fn player_timing_is_fixed_in_the_first_sweep_edit() {
     while let Some(phase) = store.update(|sim_world| updates.run(store, sim_world)) {
         store.update(|world| phase.prepare(world));
     }
-    updates.finish(shared.clock.saved().mNumTicksDone).unwrap();
+    store.inspect(|world| updates.finish(shared.clock.saved().mNumTicksDone, world)).unwrap();
     assert_eq!(remaining(), before - 125.);
 }
 
@@ -968,7 +968,7 @@ fn unit_enters_ai_in_the_same_edit_that_resolves_its_registration() {
         store.update(|world| phase.prepare(world));
         entered |= before == 0 && label() == unit;
     }
-    updates.finish(shared.clock.saved().mNumTicksDone).unwrap();
+    store.inspect(|world| updates.finish(shared.clock.saved().mNumTicksDone, world)).unwrap();
     assert!(entered);
     assert_eq!(label(), 0);
 }

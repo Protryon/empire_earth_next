@@ -12,7 +12,7 @@ use crate::scenario::ftol;
 /// `golden_aivar.txt` pins 0 beyond; ee_ge um.rs `lrintf`, measured over the UCRT, the 2^31 case).
 #[inline]
 pub fn lrintf(value: f32) -> i32 {
-    let rounded = value.round_ties_even();
+    let rounded = ee_base::math::um::rint(value);
     // exactly 2^31 is the conversion's i32::MIN, as the UCRT's lrintf answers (ee_ge um.rs lrintf, measured)
     if (-2_147_483_648.0..=2_147_483_648.0).contains(&rounded) {
         rounded as i64 as i32

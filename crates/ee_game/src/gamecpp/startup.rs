@@ -1576,7 +1576,7 @@ mod tests {
             row.record.fields.mKind = 7;
             table.push(row, &session.shared.collision);
         }
-        let handles: Vec<_> = table.indices().keys().copied().collect();
+        let handles: Vec<_> = table.handles().collect();
         drop(session.shared.graphics.replace(table, |_| {}));
         let input = [handles[1], 0, handles[0]];
         sort_effect_media(&other.shared, input);

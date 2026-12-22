@@ -53,7 +53,7 @@ enum CaptureTag {
 }
 
 fn note(world: &crate::World, kind: CaptureTag) -> Note {
-    Note::for_session(kind as u32, &world.unit_diagnostics, &world.shared.recording)
+    Note::of(world, kind as u32)
 }
 
 /// Take the operands and capture inputs from the same world generation.
@@ -146,7 +146,7 @@ impl ResultNote {
                 sim_world,
             );
         }
-        n.commit();
+        n.commit(sim_world);
     }
 }
 
@@ -175,7 +175,7 @@ pub(super) fn can_unload_at(
         sim_world,
     );
     n.i(i64::from(r));
-    n.commit();
+    n.commit(sim_world);
     r
 }
 
@@ -215,7 +215,7 @@ pub(super) fn filter_order(
         },
         sim_world,
     );
-    n.commit();
+    n.commit(sim_world);
     result
 }
 
@@ -274,7 +274,7 @@ pub(super) fn boarding_location(
     });
     n.i(i64::from(r));
     n.p(out);
-    n.commit();
+    n.commit(sim_world);
     out
 }
 
@@ -297,7 +297,7 @@ pub(super) fn rendezvous_tiles(
         sim_world,
     );
     n.t(carrier).t(passenger);
-    n.commit();
+    n.commit(sim_world);
     [carrier, passenger]
 }
 
@@ -326,7 +326,7 @@ pub(super) fn unload_tiles(
         out = initial;
     }
     n.t(out[0]).t(out[1]).t(out[2]);
-    n.commit();
+    n.commit(sim_world);
     out
 }
 
@@ -346,7 +346,7 @@ pub fn height_at_in(world: &crate::World, class: Option<UnitClassHandle>, unit: 
         world,
     );
     n.f(r);
-    n.commit();
+    n.commit(world);
     r
 }
 
@@ -364,7 +364,7 @@ pub(super) fn surrounding_tiles_in(
     }
     k::game::collect_surrounding(world, (class, unit), corners, append, tiles);
     n.ts(tiles);
-    n.commit();
+    n.commit(world);
 }
 
 /// `HasArrived` (note 7).
@@ -372,7 +372,7 @@ pub(super) fn has_arrived_in(world: &crate::World, unit: u64, value: f32) -> boo
     let mut n = note(world, CaptureTag::HasArrived);
     let arrived = k::game::has_arrived(world, unit, value, &mut n);
     n.i(i64::from(arrived));
-    n.commit();
+    n.commit(world);
     arrived
 }
 
@@ -395,7 +395,7 @@ pub(super) fn has_room_in(world: &mut crate::World, class: Option<UnitClassHandl
         crate::cp::player_game::production_limit,
     );
     n.i(i64::from(fits));
-    n.commit();
+    n.commit(world);
     fits
 }
 
@@ -421,7 +421,7 @@ impl Selection {
             );
         }
         n.i(i64::from(selected));
-        n.commit();
+        n.commit(sim_world);
         selected
     }
 }
@@ -478,7 +478,7 @@ pub(super) fn bomb_on_target(
     let launch = launch.with_weapon_tag(model);
     let r = super::uca_air::bomb_on_target(&mut super::uc_body::game::Game::for_owner(owner), unit, launch, sim_world);
     n.i(i64::from(r));
-    n.commit();
+    n.commit(sim_world);
     r
 }
 
@@ -498,7 +498,7 @@ pub(super) fn next_flight_state(
     );
     let r = crate::units::cls_host::ee_units_cls_next_flight_state(owner, unit, sim_world);
     n.i(i64::from(r));
-    n.commit();
+    n.commit(sim_world);
     r
 }
 
@@ -620,7 +620,7 @@ pub(super) fn away_from_goal(
         sim_world,
     );
     n.i(i64::from(r));
-    n.commit();
+    n.commit(sim_world);
     r
 }
 
@@ -812,11 +812,11 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
                     Self::Storage(super::rust_goal::StorageRequest::Cleared)
                 }
                 SearchPause::Publish(notes, next) => {
-                    notes.publish();
+                    notes.publish(sim_world);
                     next
                 }
                 SearchPause::Done(n, result) => {
-                    n.commit();
+                    n.commit(sim_world);
                     return (result, None);
                 }
                 SearchPause::Ring(cursor, more, shuffle) => {
@@ -827,7 +827,7 @@ impl<'c, 'a> CitizenSearch<'c, 'a> {
                         }
                         cursor.ring = Some((n, search));
                     } else {
-                        n.commit();
+                        n.commit(sim_world);
                         let taken = cursor.request.taken;
                         if search.result == 0 && cursor.fixed.is_some() && !taken.is_empty() {
                             let mine = match shuffle {
@@ -866,7 +866,7 @@ pub(super) fn has_gather_point(
         sim_world,
     );
     n.i(i64::from(r));
-    n.commit();
+    n.commit(sim_world);
     r
 }
 
@@ -891,7 +891,7 @@ pub(super) fn can_load(
     );
     let r = boarding.finish(&mut ClsGame::new(owner), sim_world);
     n.i(i64::from(r));
-    n.commit();
+    n.commit(sim_world);
     r
 }
 
@@ -926,7 +926,7 @@ pub(super) fn dock_facing_in(world: &crate::World, x: i32, y: i32) -> i32 {
     n.i(i64::from(x)).i(i64::from(y));
     let result = super::cls_building::dock_facing(world, x as u32, y as u32);
     n.i(i64::from(result));
-    n.commit();
+    n.commit(world);
     result
 }
 
@@ -935,7 +935,7 @@ pub(super) fn navy_yard_facing_in(world: &crate::World, x: i32, y: i32) -> i32 {
     n.i(i64::from(x)).i(i64::from(y));
     let result = super::cls_building::navy_yard_facing(world, x as u32, y as u32);
     n.i(i64::from(result));
-    n.commit();
+    n.commit(world);
     result
 }
 
@@ -948,7 +948,7 @@ pub fn facing_quarter_in(world: &crate::World, x: i32, y: i32) -> i32 {
     let mut n = note(world, CaptureTag::FacingQuarter);
     let result = quarter(world, &mut n, [x, y]);
     n.i(i64::from(result));
-    n.commit();
+    n.commit(world);
     result
 }
 
@@ -962,7 +962,7 @@ pub(super) fn nearest_target_building(world: &crate::World, class: Option<UnitCl
     if n.is_on() {
         n.u(world, result);
     }
-    n.commit();
+    n.commit(world);
     result
 }
 
@@ -1012,7 +1012,7 @@ pub(super) fn wall_gate_fit_in(
     if n.is_on() {
         n.ul(reader.0, units);
     }
-    n.commit();
+    n.commit(reader.0);
     fits
 }
 
@@ -1030,7 +1030,7 @@ pub(crate) fn wall_gate_tiles_into(world: &crate::World, x: i32, y: i32, directi
     list(&mut n, tiles);
     tiles.extend(crate::units::cls_building::wall_gate_tiles([x, y], direction));
     list(&mut n, tiles);
-    n.commit();
+    n.commit(world);
 }
 
 /// `AreEnemiesNear` (note 27) and `IsPasserNear` (note 28).
@@ -1052,7 +1052,7 @@ pub(super) fn gate_near_in(
         super::cls_building::enemies_near(view, unit, sim_world)
     };
     n.i(i64::from(result));
-    n.commit();
+    n.commit(view.0);
     result
 }
 
@@ -1068,7 +1068,7 @@ pub(crate) fn tiles_level_in(world: &crate::World, tiles: &[[i32; 2]]) -> bool {
     let mut n = note(world, CaptureTag::AreTilesLevel);
     let result = level(world, &mut n, tiles);
     n.i(i64::from(result));
-    n.commit();
+    n.commit(world);
     result
 }
 
@@ -1089,7 +1089,7 @@ pub fn turn_gate_part(
         t.set_orientation(ee_base::math::transform::RotationOrder::Ypr, yaw, 0.0, 0.0);
     }
     n.i(i64::from(action)).f(t.yaw());
-    n.commit();
+    n.commit(world);
     action
 }
 
@@ -1106,7 +1106,7 @@ pub(super) fn gate_part(world: &crate::World, UnitQueries { class, unit: gate }:
     n.c(world, class).u(world, gate).i(part as i64);
     let part = crate::units::uc_rest::gate_parts(world, gate)[part as usize];
     n.u(world, part);
-    n.commit();
+    n.commit(world);
     part
 }
 

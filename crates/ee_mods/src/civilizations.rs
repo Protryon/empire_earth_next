@@ -524,7 +524,7 @@ impl Things {
         let Some((picture_button, place_button)) = of(picture).zip(of(place)) else { return Ok(None) };
         let at = |field: &str| buttons.number(place_button as usize, field);
         let (slot, key, name) = (at("mPosition"), at("mHotKey"), buttons.row_name(picture_button as usize));
-        let button = self.add_button(picture_button, slot, key, &name)?;
+        let button = self.add_button(picture_button, crate::upgrade_line::Place { slot, key }, &name)?;
         made.insert((picture.serial, place.serial), button);
         Ok(Some(button))
     }

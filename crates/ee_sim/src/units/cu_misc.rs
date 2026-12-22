@@ -1050,7 +1050,7 @@ where
             #[cfg(not(test))]
             ClaimCall::Search(search, wait) => {
                 // Finish both captures before the draw, even on an empty list.
-                let (old, units) = search.record();
+                let (old, units) = search.record(sim_world);
                 let Some(sample) = wait.finish(owner, sim_world) else { return Some(Ok(None)) };
                 self.stage = ClaimStage::Detach(Some(WaitingSearch { old, units, sample }));
             }

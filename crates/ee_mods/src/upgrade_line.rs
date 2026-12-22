@@ -176,7 +176,7 @@ impl Things {
         let own_button = self.technology_number(new, "mButton");
         let is_button = own_button > 0 && own_button < self.db.tables[BUTTONS].rows.len() as i64;
         let from = if is_button { own_button } else { old_button };
-        let button = self.add_button(from, old_slot, button_key, &new_name)?;
+        let button = self.add_button(from, Place { slot: old_slot, key: button_key }, &new_name)?;
         self.set_technology(new, &[("mObsoletedByDefault", 0), ("mHotKey", old_key), ("mButton", button)]);
         let new_id = self.technology_number(new, "mID");
 
@@ -188,7 +188,7 @@ impl Things {
         // its button: the one of the upgrade into the old unit, else a copy of a unit upgrade's in the slot above
         let button = match into_id {
             Some((_, button)) => button,
-            None => self.add_button(like_button, old_slot + SLOTS_PER_ROW, -1, &upgrade_name)?,
+            None => self.add_button(like_button, Place { slot: old_slot + SLOTS_PER_ROW, key: -1 }, &upgrade_name)?,
         };
         self.set_technology(
             upgrade,
@@ -321,15 +321,21 @@ impl Things {
         row
     }
 
-    pub fn add_button(&mut self, from: i64, slot: i64, key: i64, name: &str) -> Done<i64> {
+    pub fn add_button(&mut self, from: i64, place: Place, name: &str) -> Done<i64> {
         let buttons = self.table_mut(BUTTONS);
         let from = usize::try_from(from).ok().filter(|b| *b < buttons.rows.len()).ok_or("it has no button")?;
         let row = buttons.add_row(from);
         set_text(buttons, row, name)?;
-        buttons.set_number(row, "mPosition", slot);
-        buttons.set_number(row, "mHotKey", key);
+        buttons.set_number(row, "mPosition", place.slot);
+        buttons.set_number(row, "mHotKey", place.key);
         Ok(row as i64)
     }
+}
+
+/// Where a button is on the panel, and its hot key (-1: none).
+pub struct Place {
+    pub slot: i64,
+    pub key: i64,
 }
 
 /// What an upgrade's event does with a technology.

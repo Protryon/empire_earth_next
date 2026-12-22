@@ -79,7 +79,7 @@ impl Clearance {
             let size = world.unit_classes().by_handle(self.class).expect("live volcano class").fields.mTileSize;
             let site = VolcanoSite::new([floor(at.x - 0.5), floor(at.y - 0.5)], size);
             let mut parts = Vec::new();
-            site.collect_units(world, &world.shared.recording, &mut parts);
+            site.collect_units(world, &mut parts);
             (site, parts.into_iter())
         });
         parts.find_map(|part| {

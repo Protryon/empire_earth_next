@@ -143,7 +143,7 @@ impl crate::units::step::UnitStep<'_> {
 impl ActionReads<'_> {
     fn remember_contact(&mut self, tag: ActionNote, sim_world: &mut crate::World) {
         #[cfg(test)]
-        self.note(tag, 0, 0);
+        self.note(tag, 0, 0, sim_world);
         #[cfg(not(test))]
         self.host.step(|step| step.capture_contact(tag), sim_world);
     }
@@ -154,7 +154,7 @@ impl ActionReads<'_> {
         self.remember_contact(ActionNote::ContactFollow, sim_world);
     }
     pub(super) fn return_to_contact(&mut self, queue: bool, sim_world: &mut crate::World) {
-        self.note(ActionNote::ReturnToContact, i64::from(queue), 0);
+        self.note(ActionNote::ReturnToContact, i64::from(queue), 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -173,7 +173,7 @@ impl ActionReads<'_> {
     pub(super) fn next_part_action(&mut self, action: u32, sim_world: &mut crate::World) {
         #[cfg(test)]
         if self.host.has_next_part() {
-            self.note(ActionNote::NextPartAction, i64::from(action), 0);
+            self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
         }
         #[cfg(not(test))]
         {
@@ -181,7 +181,7 @@ impl ActionReads<'_> {
                 .host
                 .inspect_target(
                     |t| {
-                        t.inspect_class(|world, unit, _, _| {
+                        t.inspect_class(|world, unit, _| {
                             Some(world.units().handle_of_opt(unit.complex_fields().mNextPart))
                         })
                     },
@@ -191,7 +191,7 @@ impl ActionReads<'_> {
             if part == 0 {
                 return;
             }
-            self.note(ActionNote::NextPartAction, i64::from(action), 0);
+            self.note(ActionNote::NextPartAction, i64::from(action), 0, sim_world);
             live::start_action(self.owner, part, i64::from(action), sim_world);
             // Starting the part can replace its link or class.
             self.host
@@ -206,7 +206,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn start_idle(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::StartIdle, 0, 0);
+        self.note(ActionNote::StartIdle, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let unit = self.host.unit;
@@ -215,7 +215,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn find_healee(&mut self, sim_world: &mut crate::World) -> Option<u64> {
-        self.note(ActionNote::FindHealee, 0, 0);
+        self.note(ActionNote::FindHealee, 0, 0, sim_world);
         #[cfg(test)]
         {
             self.host.healee
@@ -232,7 +232,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn set_heal_goal(&mut self, healee: u64, queue: bool, sim_world: &mut crate::World) {
-        self.note(ActionNote::SetHealGoal, i64::from(queue), 0);
+        self.note(ActionNote::SetHealGoal, i64::from(queue), 0, sim_world);
         #[cfg(test)]
         let _ = healee;
         #[cfg(not(test))]
@@ -249,7 +249,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn find_storage_goal(&mut self, any: bool, sim_world: &mut crate::World) {
-        self.note(ActionNote::FindStorageGoal, i64::from(any), 0);
+        self.note(ActionNote::FindStorageGoal, i64::from(any), 0, sim_world);
         #[cfg(not(test))]
         {
             let storage = crate::units::rust_goal::StorageRequest::Dispatched { class: self.host.class, any }.find(
@@ -271,7 +271,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn retarget_nearest_building(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::RetargetNearestBuilding, 0, 0);
+        self.note(ActionNote::RetargetNearestBuilding, 0, 0, sim_world);
         #[cfg(not(test))]
         {
             let attack = self.host.inspect_link(
@@ -303,7 +303,7 @@ impl ActionReads<'_> {
     pub(super) fn queue_takeoff(&mut self, sim_world: &mut crate::World) {
         #[cfg(test)]
         if self.host.exiting_unit() != -1 {
-            self.note(ActionNote::QueueTakeoff, 0, 0);
+            self.note(ActionNote::QueueTakeoff, 0, 0, sim_world);
         }
         #[cfg(not(test))]
         {
@@ -311,14 +311,14 @@ impl ActionReads<'_> {
             let Some(request) = self.host.inspect_target(
                 |order| {
                     let exiting =
-                        order.inspect_class(|_, u, _, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default();
+                        order.inspect_class(|_, u, _| Some(u.complex_fields().mExitingUnitID)).unwrap_or_default();
                     (exiting != -1).then(|| order.unit().and_then(|u| takeoff(order.world, u)))
                 },
                 sim_world,
             ) else {
                 return;
             };
-            self.note(ActionNote::QueueTakeoff, 0, 0);
+            self.note(ActionNote::QueueTakeoff, 0, 0, sim_world);
             let units = sim_world.units();
             if let (Some((atc, plane)), Some(airport)) = (request, units.id_of_handle(unit)) {
                 crate::units::atc::host_queue_request(self.owner, atc, airport, plane, 0, sim_world);
@@ -326,7 +326,7 @@ impl ActionReads<'_> {
         }
     }
     pub(super) fn gate_parts_action(&mut self, action: u32, sim_world: &mut crate::World) {
-        self.note(ActionNote::GatePartsAction, i64::from(action), 0);
+        self.note(ActionNote::GatePartsAction, i64::from(action), 0, sim_world);
         #[cfg(not(test))]
         start_doors(
             sim_world,
@@ -339,7 +339,7 @@ impl ActionReads<'_> {
     pub(super) fn set_height(&mut self, height: Height, sim_world: &mut crate::World) {
         #[cfg(test)]
         {
-            self.note(height.note(), 0, 0);
+            self.note(height.note(), 0, 0, sim_world);
             if height == Height::HereAndClearHeading {
                 self.clear_heading(sim_world);
             }
@@ -393,7 +393,7 @@ mod tests {
         let (id, handle) = w.units_mut().insert(u, true);
         let mut expected = crate::units::notes::Notes::default();
         expected.action_begin(10);
-        w.shared.recording.unit_notes().action_begin(10);
+        w.unit_notes().action_begin(10);
         assert_eq!(UnitStep::new(&mut w, handle, true).height_point(Height::NextWaypoint), None);
         let mode = Height::HereAndClearHeading;
         assert_eq!(UnitStep::new(&mut w, handle, true).height_point(mode).unwrap()[0], 4.);
@@ -405,8 +405,8 @@ mod tests {
             expected.action(note as i32, 0, 0);
         }
         expected.action_end();
-        w.shared.recording.unit_notes().action_end();
-        assert_eq!(w.shared.recording.unit_notes().commit(8), expected.commit(8));
+        w.unit_notes().action_end();
+        assert_eq!(w.unit_notes().commit(8), expected.commit(8));
     }
 
     #[test]

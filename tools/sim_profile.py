@@ -2,8 +2,8 @@
 
 It starts EE-SIM.exe in a staged data root as tools/sim.py does, then, every 1/--hz seconds, stops each thread that used
 CPU since the last sample, walks its stack (dbghelp's StackWalk64 over the image's unwind tables) and lets it go on.
-The addresses are named from the exe's .map (build.py writes one beside the exe; the image is /FIXED at 0x400000), the
-system DLLs' from their exports. The report (--out, default build/sim/profile/<time>/profile.txt):
+The addresses are named from the .pdb beside the exe (tools/build_game.py writes it; --pdb names another), with the
+functions the compiler inlined as frames of their own; the system DLLs' from their exports. The report (--out, default build/sim/profile/<time>/profile.txt):
   - per thread its CPU seconds and samples;
   - per function the self samples (the top frame) and the inclusive ones (anywhere on the stack, once a sample),
     for the busiest thread (the physics thread: the game and the computer players run on it) or --thread all;
@@ -41,6 +41,7 @@ TH32CS_SNAPTHREAD = 0x4
 CONTEXT_FULL = 0x10000B
 IMAGE_FILE_MACHINE_AMD64 = 0x8664
 SYMOPT_DEFERRED_LOADS, SYMOPT_UNDNAME = 0x4, 0x2
+PDB_BASE = 0x10000000   # where the .pdb is loaded in its own symbol session, whatever address the process got
 
 
 class THREADENTRY32(ctypes.Structure):
@@ -76,6 +77,16 @@ dbghelp.StackWalk64.argtypes = [wt.DWORD, wt.HANDLE, wt.HANDLE, ctypes.c_void_p,
 dbghelp.SymInitialize.argtypes = [wt.HANDLE, ctypes.c_char_p, wt.BOOL]
 dbghelp.SymFromAddr.argtypes = [wt.HANDLE, ctypes.c_uint64, ctypes.POINTER(ctypes.c_uint64), ctypes.c_void_p]
 dbghelp.SymRefreshModuleList.argtypes = [wt.HANDLE]
+dbghelp.SymLoadModuleExW.restype = ctypes.c_uint64
+dbghelp.SymLoadModuleExW.argtypes = [wt.HANDLE, wt.HANDLE, wt.LPCWSTR, wt.LPCWSTR, ctypes.c_uint64, wt.DWORD,
+                                     ctypes.c_void_p, wt.DWORD]
+dbghelp.SymAddrIncludeInlineTrace.restype = wt.DWORD
+dbghelp.SymAddrIncludeInlineTrace.argtypes = [wt.HANDLE, ctypes.c_uint64]
+dbghelp.SymQueryInlineTrace.argtypes = [wt.HANDLE, ctypes.c_uint64, wt.DWORD, ctypes.c_uint64, ctypes.c_uint64,
+                                        ctypes.POINTER(wt.DWORD), ctypes.POINTER(wt.DWORD)]
+dbghelp.SymFromInlineContext.argtypes = [wt.HANDLE, ctypes.c_uint64, wt.ULONG, ctypes.POINTER(ctypes.c_uint64),
+                                         ctypes.c_void_p]
+k32.K32EnumProcessModules.argtypes = [wt.HANDLE, ctypes.POINTER(ctypes.c_void_p), wt.DWORD, ctypes.POINTER(wt.DWORD)]
 k32.OpenThread.restype = wt.HANDLE
 k32.OpenThread.argtypes = [wt.DWORD, wt.BOOL, wt.DWORD]
 k32.OpenProcess.restype = wt.HANDLE
@@ -131,6 +142,7 @@ class Sampler:
         self.walk_errors = 0
         self.refreshes = 0
         self.final_refresh = False
+        self.image_base = None       # the exe's load address (the image is relocated)
 
     def refresh(self):
         new = False
@@ -141,6 +153,10 @@ class Sampler:
                     self.handles[tid] = h
                     self.cpu[tid] = cpu_time(h) or 0.0
                     new = True
+        if self.image_base is None:
+            first, needed = ctypes.c_void_p(), wt.DWORD()
+            if k32.K32EnumProcessModules(self.hproc, ctypes.byref(first), ctypes.sizeof(first), ctypes.byref(needed)):
+                self.image_base = first.value
         # the modules (the unwinder needs their tables): often while the game starts, then now and then
         self.refreshes += 1
         if new or self.refreshes < 20 or self.refreshes % 10 == 0:
@@ -205,30 +221,48 @@ class Sampler:
         return None
 
 
-def pretty(name):
-    """?Member@Class@@... -> Class::Member (a light MSVC undecoration; the full name stays in stacks.txt)"""
-    m = re.match(r"\?([^@?][^@]*)@((?:[^@?][^@]*@)*)@", name)
-    if not m:
-        return name
-    scopes = [s for s in m[2].split("@") if s]
-    return "::".join(reversed(scopes)) + "::" + m[1] if scopes else m[1]
+def image_size(exe):
+    """SizeOfImage from the exe's PE header"""
+    with open(exe, "rb") as f:
+        f.seek(0x3C)
+        pe = int.from_bytes(f.read(4), "little")
+        f.seek(pe + 24 + 56)
+        return int.from_bytes(f.read(4), "little")
 
 
-def load_map(map_path):
-    import bisect
-    line = re.compile(r'^ [0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]{16})\s+(?:f\s+)?(?:i\s+)?(\S+)?', re.I)
-    syms = []
-    for text in pathlib.Path(map_path).read_text(errors="replace").splitlines():
-        m = line.match(text)
-        if m:
-            syms.append((int(m[2], 16), m[1]))
-    syms.sort()
-    keys = [s[0] for s in syms]
+class Pdb:
+    """The exe's functions by offset in the image, innermost inlined function first."""
 
-    def name(addr):
-        k = bisect.bisect_right(keys, addr) - 1
-        return syms[k][1] if k >= 0 and addr - syms[k][0] < 0x100000 else None
-    return name, (keys[0], keys[-1]) if keys else (0, 0)
+    def __init__(self, pdb, size):
+        self.h = wt.HANDLE(0xEE51)    # a symbol session of its own: any value unique in this process
+        if not dbghelp.SymInitialize(self.h, None, False):
+            sys.exit(f"SymInitialize: error {ctypes.get_last_error()}")
+        if not dbghelp.SymLoadModuleExW(self.h, None, str(pdb), None, PDB_BASE, size, None, 0):
+            sys.exit(f"{pdb}: cannot load the symbols, error {ctypes.get_last_error()}")
+
+    def names(self, offset):
+        addr = PDB_BASE + offset
+        out = []
+        disp = ctypes.c_uint64()
+        n = dbghelp.SymAddrIncludeInlineTrace(self.h, addr)
+        if n:
+            ctx, frame = wt.DWORD(), wt.DWORD()
+            if dbghelp.SymQueryInlineTrace(self.h, addr, 0, addr, addr, ctypes.byref(ctx), ctypes.byref(frame)):
+                for k in range(n):
+                    s = self.info()
+                    if dbghelp.SymFromInlineContext(self.h, addr, ctx.value + k, ctypes.byref(disp), ctypes.byref(s)):
+                        out.append(s.Name.decode(errors="replace"))
+        s = self.info()
+        if dbghelp.SymFromAddr(self.h, addr, ctypes.byref(disp), ctypes.byref(s)):
+            out.append(s.Name.decode(errors="replace"))
+        return out
+
+    @staticmethod
+    def info():
+        s = SYMBOL_INFO()
+        s.SizeOfStruct = 88
+        s.MaxNameLen = 500
+        return s
 
 
 def main():
@@ -237,6 +271,7 @@ def main():
     ap.add_argument("--data", default="open", help="open (default: build/open_data/tree) or a tree directory")
     ap.add_argument("--slot", default="profile")
     ap.add_argument("--exe", type=pathlib.Path, default=sim.DEFAULT_EXE)
+    ap.add_argument("--pdb", type=pathlib.Path, help="the exe's symbols (default: the .pdb beside it)")
     ap.add_argument("--hz", type=float, default=250)
     ap.add_argument("--out", type=pathlib.Path)
     ap.add_argument("--top", type=int, default=60)
@@ -247,6 +282,8 @@ def main():
     ap.add_argument("args", nargs=argparse.REMAINDER)
     a = ap.parse_args()
     args = a.args[1:] if a.args[:1] == ["--"] else a.args
+    exe = a.exe.resolve()
+    pdb = Pdb((a.pdb or exe.with_suffix(".pdb")).resolve(strict=True), image_size(exe))   # before a long run, not after
     out = a.out or sim.ROOT / "build" / "sim" / "profile" / time.strftime("%Y%m%d-%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     if a.ai_scripts:
@@ -257,7 +294,7 @@ def main():
     cfg.unlink(missing_ok=True)
     # the game time over the wall: EE-SIM's progress lines ("[sim   12.3] game s 600 PT ...") on stderr
     marks = []   # (monotonic, game s)
-    proc = subprocess.Popen(sim.command(a.exe.resolve(), stage, args, cfg), stdout=subprocess.DEVNULL,
+    proc = subprocess.Popen(sim.command(exe, stage, args, cfg), stdout=subprocess.DEVNULL,
                             stderr=subprocess.PIPE, text=True, errors="replace")
     sampler = Sampler(proc, a.hz)
     th = threading.Thread(target=sampler.run, daemon=True)
@@ -273,14 +310,19 @@ def main():
     sampler.stop.set()
     th.join()
     wall = time.monotonic() - t0
-    name_of, (lo, hi) = load_map(a.exe.resolve().with_suffix(".map"))
+    base, size = sampler.image_base or 0, image_size(exe)
     names = {}
 
-    def fn(addr):
+    def fns_at(addr):
+        """the functions at an address, innermost first"""
         if addr not in names:
-            n = name_of(addr) if lo <= addr <= hi + 0x100000 else None
-            names[addr] = pretty(n) if n else (sampler.sym(addr) or f"0x{addr:x}")
+            found = pdb.names(addr - base) if base <= addr < base + size else []
+            names[addr] = found or [sampler.sym(addr) or f"0x{addr:x}"]
         return names[addr]
+
+    def functions(pcs):
+        # a caller's address is the one it returns to: the call is the instruction before
+        return [f for k, p in enumerate(pcs) for f in fns_at(p - 1 if k else p)]
 
     def game_s(t):
         g = None
@@ -311,7 +353,7 @@ def main():
             sel.append(pcs)
         self_c, incl = collections.Counter(), collections.Counter()
         for pcs in sel:
-            fns = [fn(p) for p in pcs]
+            fns = functions(pcs)
             self_c[fns[0]] += 1
             for f in set(fns):
                 incl[f] += 1

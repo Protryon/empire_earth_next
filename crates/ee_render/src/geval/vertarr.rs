@@ -6,7 +6,7 @@
 /// value gives the x87 "integer indefinite", `i32::MIN` (x86-64 `lrintf` too; only garbage colours reach this).
 #[inline]
 pub fn round_to_int(value: f32) -> i32 {
-    let rounded = value.round_ties_even();
+    let rounded = ee_base::math::um::rint(value);
     if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
         rounded as i32
     } else {

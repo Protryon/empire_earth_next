@@ -307,7 +307,7 @@ impl EeUnitsGoalHost {
     }
 }
 
-/// The base goal's action, flags, ID, times and number of attempted paths.
+/// The base goal's action, flags, ID, times, number of attempted paths and whether its path's end made it inactive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct GoalBase {
     pub action: u32,
@@ -317,6 +317,7 @@ pub struct GoalBase {
     pub start_time: u32,
     pub creation_time: u32,
     pub path_attempts: i32,
+    pub inactive: bool,
 }
 
 /// `kGoalHealUnit`: its Save and Load write and read no base record (`EEUGHealUnit`'s own)
@@ -355,6 +356,9 @@ pub fn base_load<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &mu
         if result == 0 && has_attempts {
             result = h.read_i32(&mut f.path_attempts);
         }
+        if result == 0 && crate::save_versions::EESaveHasInactiveGoals(major, minor) {
+            result = h.read_bool(&mut f.inactive);
+        }
     }
     result
 }
@@ -379,6 +383,9 @@ pub fn base_save<H: GoalHost + ?Sized>(h: &mut H, major: u32, minor: u32, f: &Go
     }
     if result == 0 && crate::save_versions::EESaveHasGoalPathAttempts(major, minor) {
         result = h.write_i32(f.path_attempts);
+    }
+    if result == 0 && crate::save_versions::EESaveHasInactiveGoals(major, minor) {
+        result = h.write_bool(f.inactive);
     }
     result
 }
@@ -516,6 +523,7 @@ impl GoalUpdate {
                 g.start_time = f.start_time;
                 g.creation_time = f.creation_time;
                 g.path_attempts = f.path_attempts;
+                g.is_active = !f.inactive;
                 return GoalEffect::Restored(BodySnapshot::from_state(&g.state));
             }
         }
@@ -533,6 +541,7 @@ impl From<goal_obj::GoalBaseSnapshot> for GoalBase {
             start_time: g.start_time,
             creation_time: g.creation_time,
             path_attempts: g.path_attempts,
+            inactive: !g.is_active,
         }
     }
 }
@@ -1176,12 +1185,12 @@ impl ExploreHost for OpHost<'_> {
         search: &mut super::explore::Explore,
         sim_world: &mut crate::World,
     ) -> super::explore::RingOutcome {
-        let Some((rings, recording, shuffle)) = read_unit_for(
+        let Some((rings, shuffle)) = read_unit_for(
             self.owner,
             unit,
             |w, u| {
                 let rings = search.rings_in(w, u)?;
-                Some((rings, w.shared.recording.clone(), w.gameplay_shuffle()))
+                Some((rings, w.gameplay_shuffle()))
             },
             sim_world,
         ) else {
@@ -1194,7 +1203,7 @@ impl ExploreHost for OpHost<'_> {
             |host, (x, y), ring, sim_world| {
                 // Capture the ring before shuffling. Later rings retain the initial
                 // session even if a path check or draw observer reenters.
-                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(&recording, x, y, ring)
+                let mut tiles: Vec<_> = crate::units::uu_direct::square_ring_tiles(sim_world, x, y, ring)
                     .into_iter()
                     .map(|t| (t[0], t[1]))
                     .collect();
@@ -1275,7 +1284,7 @@ impl ExploreHost for OpHost<'_> {
         )?;
         if let Some(lighthouse) = lighthouse {
             #[cfg(not(test))]
-            let lighthouse = lighthouse.record() > 0;
+            let lighthouse = lighthouse.record(sim_world) > 0;
             search.lighthouse(lighthouse);
         }
         Some(search)
@@ -2680,7 +2689,7 @@ impl crate::units::gather_world::GatherWorldHost for OpHost<'_> {
     fn choose_farm(&mut self, search: super::gather_world::FarmChoice, sim_world: &mut crate::World) -> Option<u64> {
         use super::goal_obj::GoalMutation;
         let (target, notes) = search.commit_for(self.owner, sim_world);
-        notes.publish();
+        notes.publish(sim_world);
         target
     }
     fn find_mine(

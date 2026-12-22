@@ -217,7 +217,7 @@ mod tests {
         // an older file ends with the name
         assert_eq!(file.as_file_mut().set_position(0, 0, false), Ok(()));
         let mut older = EeGameCivFields { mName: WideText::new(), ..Default::default() };
-        assert_eq!(older.load(0, 294, file), Ok(()));
+        assert_eq!(older.load(0, 295, file), Ok(()));
         assert!(older.mReplacedUnits.is_empty() && older.mName.bytes() == b"Rome");
         assert_eq!(loaded.mPurchasedUpgrades.as_slice(), &[0x10017, 0x30001]);
         assert_eq!((loaded.mAvailablePoints, loaded.mMaxPoints), (u32::MAX, 31));
