@@ -4,13 +4,18 @@
 //! flags as booleans, classes by name. Also the orders' check (every order is refused now: the verbs are
 //! data/ai/lib/verbs.lua's).
 
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::ffi::CStr;
+use std::sync::Arc;
+
+use crate::ai::lua_api::{LuaCtx, Scalar};
 use crate::ai::lua_value::{OwnedKey, Value};
-use crate::ai::names;
 use crate::ai::next_save::OrderResult;
+use crate::ai::{names, names_db, Session};
 
 /// `kNextResources`
 pub const RESOURCES: usize = 5;
-const RESOURCE_NAMES: [&str; RESOURCES] = ["food", "wood", "stone", "gold", "iron"];
 /// `kEECPClaimRange`, `kEECPClaimRangeStep`, `kEECPClaimRangeMax` (ee/EECPTrace.h)
 pub const CLAIM_RANGE: i32 = 25;
 pub const CLAIM_RANGE_STEP: i32 = 5;
@@ -167,229 +172,355 @@ pub struct View {
     pub wood_ready: i32,
 }
 
-/// A map built field by field, its keys kept in the tree's order (`EECPLuaValue::Set`: a key set twice keeps its
-/// last value).
-pub struct MapBuilder(Vec<(OwnedKey, Value)>);
+/// Where the view's table goes: a script's stack ([`StepView::push`]) or a tree (the traces, the save check).
+/// A map's keys come in the tree's order and its field count is the one it is opened with, so the script's table
+/// is the one a pushed tree would give, down to its iteration order.
+trait Table {
+    /// A new map of `fields` fields, or an array of `items`, inside the open one.
+    fn map(&mut self, fields: usize);
+    fn array(&mut self, items: usize);
+    fn fields(&mut self, fields: &[(&'static CStr, Scalar<'_>)]);
+    fn ints(&mut self, items: &[i32]);
+    /// The open table is complete: it becomes the field `key`, or the item `index`, of the one around it.
+    fn close_field(&mut self, key: &'static CStr);
+    fn close_item(&mut self, index: usize);
+}
 
-impl Default for MapBuilder {
-    fn default() -> Self {
-        Self::new()
+/// The script's stack. Nothing here owns memory: a push may raise.
+struct Stack<'l>(LuaCtx<'l>);
+
+impl Table for Stack<'_> {
+    fn map(&mut self, fields: usize) {
+        self.0.create_table(0, fields as i32);
+    }
+    fn array(&mut self, items: usize) {
+        self.0.create_table(items as i32, 0);
+    }
+    fn fields(&mut self, fields: &[(&'static CStr, Scalar<'_>)]) {
+        self.0.set_fields(fields);
+    }
+    fn ints(&mut self, items: &[i32]) {
+        for (i, &v) in items.iter().enumerate() {
+            self.0.push_integer(v as i64);
+            self.0.raw_seti(-2, i as i64 + 1);
+        }
+    }
+    fn close_field(&mut self, key: &'static CStr) {
+        self.0.set_field(-2, key);
+    }
+    fn close_item(&mut self, index: usize) {
+        self.0.raw_seti(-2, index as i64 + 1);
     }
 }
 
-impl MapBuilder {
-    pub fn new() -> MapBuilder {
-        MapBuilder(Vec::new())
+/// The open tables from the outermost, each with the size it was opened with.
+#[derive(Default)]
+struct TreeBuilder(Vec<(Value, usize)>);
+
+impl TreeBuilder {
+    fn field(&mut self, key: &'static CStr, value: Value) {
+        let Some((Value::Map(fields), _)) = self.0.last_mut() else { panic!("a field outside a map") };
+        let key = OwnedKey::Name(key.to_str().expect("a field name"));
+        assert!(fields.last().is_none_or(|(last, _)| last.as_key() < key.as_key()), "{key:?} is out of order");
+        fields.push((key, value));
     }
-    pub fn set(&mut self, key: &'static str, v: Value) -> &mut Self {
-        let k = OwnedKey::Name(key);
-        match crate::order::search_by(&self.0, |(x, _)| x.as_key().cmp(&k.as_key())) {
-            Ok(i) => self.0[i].1 = v,
-            Err(i) => self.0.insert(i, (k, v)),
-        }
-        self
-    }
-    pub fn int(&mut self, key: &'static str, v: i32) -> &mut Self {
-        self.set(key, Value::Int(v as i64))
-    }
-    pub fn flag(&mut self, key: &'static str, v: i32) -> &mut Self {
-        self.set(key, Value::Bool(v != 0))
-    }
-    pub fn text(&mut self, key: &'static str, v: &[u8]) -> &mut Self {
-        self.set(key, Value::Str(v.to_vec()))
-    }
-    pub fn done(self) -> Value {
-        Value::Map(self.0)
+    fn close(&mut self) -> Value {
+        let (value, size) = self.0.pop().expect("an open table");
+        let filled = match &value {
+            Value::Map(fields) => fields.len(),
+            Value::Array(items) => items.len(),
+            _ => unreachable!("an open table"),
+        };
+        assert_eq!(filled, size, "the size a table was opened with");
+        value
     }
 }
 
-fn resources(v: &[i32; RESOURCES]) -> Value {
-    let mut m = MapBuilder::new();
-    for (i, name) in RESOURCE_NAMES.iter().enumerate() {
-        m.int(name, v[i]);
+impl Table for TreeBuilder {
+    fn map(&mut self, fields: usize) {
+        self.0.push((Value::Map(Vec::with_capacity(fields)), fields));
     }
-    m.done()
+    fn array(&mut self, items: usize) {
+        self.0.push((Value::Array(Vec::with_capacity(items)), items));
+    }
+    fn fields(&mut self, fields: &[(&'static CStr, Scalar<'_>)]) {
+        for &(key, value) in fields {
+            let value = match value {
+                Scalar::Bool(b) => Value::Bool(b),
+                Scalar::Int(n) => Value::Int(n),
+                Scalar::Str(s) => Value::Str(s.to_vec()),
+            };
+            self.field(key, value);
+        }
+    }
+    fn ints(&mut self, items: &[i32]) {
+        let Some((Value::Array(open), _)) = self.0.last_mut() else { panic!("items outside an array") };
+        open.extend(items.iter().map(|&v| Value::Int(v as i64)));
+    }
+    fn close_field(&mut self, key: &'static CStr) {
+        let value = self.close();
+        self.field(key, value);
+    }
+    fn close_item(&mut self, index: usize) {
+        let value = self.close();
+        let Some((Value::Array(open), _)) = self.0.last_mut() else { panic!("an item outside an array") };
+        assert_eq!(open.len(), index);
+        open.push(value);
+    }
 }
 
-const BLOCKED: [&str; 6] = ["", "unexplored", "enemy_near", "danger", "area", "tower"];
+fn int(v: i32) -> Scalar<'static> {
+    Scalar::Int(v as i64)
+}
 
-/// `EECPNextViewValue`: the view as the script sees it, with the last step's results. `class_name(type)` is
-/// `EECPNextClassName`.
-pub fn to_value(view: &View, results: &[OrderResult], class_name: &mut dyn FnMut(i32) -> Vec<u8>) -> Value {
-    let mut v = MapBuilder::new();
-    v.int("player", view.player)
-        .int("time", view.time)
-        .int("epoch", view.epoch)
-        .int("epoch_start", view.epoch_start)
-        .int("last_epoch", view.last_epoch)
-        .flag("advancing", view.advancing)
-        .set("stock", resources(&view.stock))
-        .set("income", resources(&view.income))
-        .set("income_total", resources(&view.income_total))
-        .set("reserve", resources(&view.reserve))
-        .set("gatherers", resources(&view.gatherers))
-        .set("wanted", resources(&view.wanted))
-        .int("idle", view.idle)
-        .int("citizens", view.citizens)
-        .int("boats", view.boats)
-        .int("population", view.population)
-        .int("population_cap", view.population_cap)
-        .int("town_x", view.town_x)
-        .int("town_y", view.town_y)
-        .int("claim_range", view.claim_range)
-        .int("claim_range_min", CLAIM_RANGE)
-        .int("claim_range_max", CLAIM_RANGE_MAX)
-        .int("claim_range_step", CLAIM_RANGE_STEP);
-    let mut sites = Vec::new();
-    for (k, s) in view.sites.iter().enumerate() {
-        let mut e = MapBuilder::new();
-        e.int("index", s.index.wrapping_add(1)).int("id", s.id);
-        if (0..RESOURCES as i32).contains(&s.resource) {
-            e.text("resource", RESOURCE_NAMES[s.resource as usize].as_bytes());
-        }
-        e.int("units", s.units)
-            .int("amount", s.amount)
-            .int("room", s.room)
-            .int("workers", s.workers)
-            .int("capacity", s.capacity)
-            .int("x", s.x)
-            .int("y", s.y)
-            .int("distance", s.distance)
-            .flag("claimed", s.claimed)
-            .flag("has_drop", s.has_drop)
-            .set("ready", resources(&s.ready))
-            .set("drop", resources(&s.drop))
-            .flag("has_tower", s.has_tower)
-            .int("danger", s.danger)
-            .flag("patch", s.patch)
-            .set("holds", resources(&s.holds))
-            .flag("explored", s.explored)
-            .flag("home", s.home);
-        if s.blocked > 0 && s.blocked <= 5 {
-            e.text("blocked", BLOCKED[s.blocked as usize].as_bytes());
-        }
-        if let Some(ids) = view.site_units.get(k) {
-            e.set("ids", Value::Array(ids.iter().map(|&i| Value::Int(i as i64)).collect()));
-        }
-        sites.push(e.done());
+fn flag(v: i32) -> Scalar<'static> {
+    Scalar::Bool(v != 0)
+}
+
+fn text(v: &CStr) -> Scalar<'_> {
+    Scalar::Str(v.to_bytes())
+}
+
+/// The field `key`: the amounts by resource name (in the names' order).
+fn resources(out: &mut impl Table, key: &'static CStr, v: &[i32; RESOURCES]) {
+    out.map(RESOURCES);
+    out.fields(&[
+        (c"food", int(v[0])),
+        (c"gold", int(v[3])),
+        (c"iron", int(v[4])),
+        (c"stone", int(v[2])),
+        (c"wood", int(v[1])),
+    ]);
+    out.close_field(key);
+}
+
+const BLOCKED: [&CStr; 6] = [c"", c"unexplored", c"enemy_near", c"danger", c"area", c"tower"];
+
+/// `EECPNextViewValue`: the view as the script sees it, with the last step's results. `class(type)` is
+/// `EECPNextClassName`. The table stays open.
+fn write_view<'a>(view: &'a View, results: &'a [OrderResult], class: impl Fn(i32) -> &'a [u8], out: &mut impl Table) {
+    let class = |t| Scalar::Str(class(t));
+    let has_wood = view.wood_x >= 0;
+    out.map(41 + usize::from(has_wood));
+    out.fields(&[
+        (c"advancing", flag(view.advancing)),
+        (c"army_count", int(view.army_count)),
+        (c"army_strength", int(view.army_strength)),
+        (c"boats", int(view.boats)),
+    ]);
+    out.array(view.buildings.len());
+    for (i, b) in view.buildings.iter().enumerate() {
+        out.map(6);
+        out.fields(&[
+            (c"busy", int(b.busy)),
+            (c"finished", int(b.finished)),
+            (c"queue", int(b.queue)),
+            (c"queued", int(b.queued)),
+            (c"type", class(b.unit_type)),
+            (c"unfinished", int(b.unfinished)),
+        ]);
+        out.close_item(i);
     }
-    v.set("sites", Value::Array(sites));
-    let mut buildings = Vec::new();
-    for b in &view.buildings {
-        let mut e = MapBuilder::new();
-        e.set("type", Value::Str(class_name(b.unit_type)))
-            .int("finished", b.finished)
-            .int("unfinished", b.unfinished)
-            .int("queued", b.queued)
-            .int("busy", b.busy)
-            .int("queue", b.queue);
-        buildings.push(e.done());
-    }
-    v.set("buildings", Value::Array(buildings));
-    let mut soldiers = Vec::new();
-    for s in &view.soldiers {
-        let mut e = MapBuilder::new();
-        e.set("type", Value::Str(class_name(s.unit_type))).int("count", s.count).int("strength", s.strength);
-        soldiers.push(e.done());
-    }
-    v.set("soldiers", Value::Array(soldiers))
-        .int("army_count", view.army_count)
-        .int("army_strength", view.army_strength);
-    let mut threats = Vec::new();
-    for t in &view.threats {
-        let mut e = MapBuilder::new();
-        e.int("player", t.player)
-            .int("count", t.count)
-            .int("strength", t.strength)
-            .int("x", t.x)
-            .int("y", t.y)
-            .int("distance", t.distance);
-        threats.push(e.done());
-    }
-    v.set("threats", Value::Array(threats)).int("threat_strength", view.threat_strength);
-    let mut enemies = Vec::new();
-    for n in &view.enemies {
-        let mut e = MapBuilder::new();
-        e.int("player", n.player)
-            .int("epoch", n.epoch)
-            .int("seen_army", n.seen_army)
-            .int("seen_strength", n.seen_strength)
-            .int("last_seen", n.last_seen)
-            .int("town_x", n.town_x)
-            .int("town_y", n.town_y)
-            .int("towers", n.towers)
-            .int("citizens_seen", n.citizens_seen)
-            .int("citizen_x", n.citizen_x)
-            .int("citizen_y", n.citizen_y)
-            .int("army_x", n.army_x)
-            .int("army_y", n.army_y);
-        enemies.push(e.done());
-    }
-    v.set("enemies", Value::Array(enemies))
-        .set("next_epoch_cost", resources(&view.next_epoch_cost))
-        .set("epoch2_cost", resources(&view.epoch2_cost))
-        .int("sol_missing", view.sol_missing);
-    let mut costs = Vec::new();
-    for c in &view.costs {
-        let mut e = MapBuilder::new();
-        e.set("type", Value::Str(class_name(c.unit_type)))
-            .set("cost", resources(&c.cost))
-            .flag("building", c.building)
-            .flag("military", c.military);
+    out.close_field(c"buildings");
+    out.fields(&[
+        (c"citizens", int(view.citizens)),
+        (c"claim_range", int(view.claim_range)),
+        (c"claim_range_max", int(CLAIM_RANGE_MAX)),
+        (c"claim_range_min", int(CLAIM_RANGE)),
+        (c"claim_range_step", int(CLAIM_RANGE_STEP)),
+    ]);
+    out.array(view.costs.len());
+    for (i, c) in view.costs.iter().enumerate() {
+        out.map(8 + usize::from(c.producer >= 0));
+        out.fields(&[(c"building", flag(c.building))]);
+        resources(out, c"cost", &c.cost);
+        out.fields(&[
+            (c"counts_toward_epoch", flag(c.counts_toward_epoch)),
+            (c"in_production", int(c.in_production)),
+            (c"military", flag(c.military)),
+        ]);
         if c.producer >= 0 {
-            e.set("producer", Value::Str(class_name(c.producer)));
+            out.fields(&[(c"producer", class(c.producer))]);
         }
-        e.int("producers", c.producers)
-            .int("requested", c.requested)
-            .int("in_production", c.in_production)
-            .flag("counts_toward_epoch", c.counts_toward_epoch);
-        costs.push(e.done());
+        out.fields(&[
+            (c"producers", int(c.producers)),
+            (c"requested", int(c.requested)),
+            (c"type", class(c.unit_type)),
+        ]);
+        out.close_item(i);
     }
-    v.set("costs", Value::Array(costs));
-    let mut events = Vec::new();
-    for ev in &view.events {
-        let mut e = MapBuilder::new();
-        if ev.kind as i64 == names::EVENT_TRIBUTE {
-            e.text("kind", names::event_name(ev.kind as i64, c"unknown").to_bytes())
-                .int("player", ev.unit_type)
-                .int("amount", ev.count);
-        } else if ev.kind as i64 == names::EVENT_HELP_REQUEST {
-            e.text("kind", names::event_name(ev.kind as i64, c"unknown").to_bytes())
-                .int("player", ev.unit_type)
-                .int("count", ev.count);
-        } else {
-            e.text("kind", names::event_name(ev.kind as i64, c"unknown").to_bytes())
-                .set("type", Value::Str(class_name(ev.unit_type)))
-                .int("count", ev.count);
+    out.close_field(c"costs");
+    out.array(view.enemies.len());
+    for (i, n) in view.enemies.iter().enumerate() {
+        out.map(13);
+        out.fields(&[
+            (c"army_x", int(n.army_x)),
+            (c"army_y", int(n.army_y)),
+            (c"citizen_x", int(n.citizen_x)),
+            (c"citizen_y", int(n.citizen_y)),
+            (c"citizens_seen", int(n.citizens_seen)),
+            (c"epoch", int(n.epoch)),
+            (c"last_seen", int(n.last_seen)),
+            (c"player", int(n.player)),
+            (c"seen_army", int(n.seen_army)),
+            (c"seen_strength", int(n.seen_strength)),
+            (c"towers", int(n.towers)),
+            (c"town_x", int(n.town_x)),
+            (c"town_y", int(n.town_y)),
+        ]);
+        out.close_item(i);
+    }
+    out.close_field(c"enemies");
+    out.fields(&[(c"epoch", int(view.epoch))]);
+    resources(out, c"epoch2_cost", &view.epoch2_cost);
+    out.fields(&[(c"epoch_start", int(view.epoch_start))]);
+    out.array(view.events.len());
+    for (i, e) in view.events.iter().enumerate() {
+        let kind = (c"kind", text(names::event_name(e.kind as i64, c"unknown")));
+        out.map(3);
+        match e.kind as i64 {
+            names::EVENT_TRIBUTE => out.fields(&[(c"amount", int(e.count)), kind, (c"player", int(e.unit_type))]),
+            names::EVENT_HELP_REQUEST => out.fields(&[(c"count", int(e.count)), kind, (c"player", int(e.unit_type))]),
+            _ => out.fields(&[(c"count", int(e.count)), kind, (c"type", class(e.unit_type))]),
         }
-        events.push(e.done());
+        out.close_item(i);
     }
-    v.set("events", Value::Array(events))
-        .int("free_soldiers", view.free_soldiers)
-        .int("free_strength", view.free_strength)
-        .int("hunt", view.hunt)
-        .int("hunters", view.hunters);
-    if view.wood_x >= 0 {
-        let mut w = MapBuilder::new();
-        w.int("x", view.wood_x)
-            .int("y", view.wood_y)
-            .int("distance", view.wood_distance)
-            .flag("has_drop", view.wood_drop)
-            .flag("ready", view.wood_ready);
-        v.set("wood", w.done());
-    }
-    let mut out = Vec::new();
-    for r in results {
-        let mut e = MapBuilder::new();
+    out.close_field(c"events");
+    out.fields(&[(c"free_soldiers", int(view.free_soldiers)), (c"free_strength", int(view.free_strength))]);
+    resources(out, c"gatherers", &view.gatherers);
+    out.fields(&[(c"hunt", int(view.hunt)), (c"hunters", int(view.hunters)), (c"idle", int(view.idle))]);
+    resources(out, c"income", &view.income);
+    resources(out, c"income_total", &view.income_total);
+    out.fields(&[(c"last_epoch", int(view.last_epoch))]);
+    resources(out, c"next_epoch_cost", &view.next_epoch_cost);
+    out.fields(&[
+        (c"player", int(view.player)),
+        (c"population", int(view.population)),
+        (c"population_cap", int(view.population_cap)),
+    ]);
+    resources(out, c"reserve", &view.reserve);
+    out.array(results.len());
+    for (i, r) in results.iter().enumerate() {
         let reason = if r.reason == 0 { c"none" } else { names::reason_name(r.reason as i64) };
-        e.set("verb", Value::Str(r.verb.clone()))
-            .text("code", names::code_name(r.code as i64).to_bytes())
-            .text("reason", reason.to_bytes())
-            .int("count", r.count);
-        out.push(e.done());
+        out.map(4);
+        out.fields(&[
+            (c"code", text(names::code_name(r.code as i64))),
+            (c"count", int(r.count)),
+            (c"reason", text(reason)),
+            (c"verb", Scalar::Str(&r.verb)),
+        ]);
+        out.close_item(i);
     }
-    v.set("results", Value::Array(out));
-    v.done()
+    out.close_field(c"results");
+    out.array(view.sites.len());
+    for (i, s) in view.sites.iter().enumerate() {
+        let blocked = (1..=5).contains(&s.blocked).then(|| (c"blocked", text(BLOCKED[s.blocked as usize])));
+        let resource =
+            usize::try_from(s.resource).ok().and_then(|r| names::RESOURCES.get(r)).map(|r| (c"resource", text(r)));
+        let ids = view.site_units.get(i);
+        out.map(20 + [blocked.is_some(), resource.is_some(), ids.is_some()].into_iter().filter(|&set| set).count());
+        out.fields(&[(c"amount", int(s.amount))]);
+        out.fields(blocked.as_slice());
+        out.fields(&[
+            (c"capacity", int(s.capacity)),
+            (c"claimed", flag(s.claimed)),
+            (c"danger", int(s.danger)),
+            (c"distance", int(s.distance)),
+        ]);
+        resources(out, c"drop", &s.drop);
+        out.fields(&[
+            (c"explored", flag(s.explored)),
+            (c"has_drop", flag(s.has_drop)),
+            (c"has_tower", flag(s.has_tower)),
+        ]);
+        resources(out, c"holds", &s.holds);
+        out.fields(&[(c"home", flag(s.home)), (c"id", int(s.id))]);
+        if let Some(ids) = ids {
+            out.array(ids.len());
+            out.ints(ids);
+            out.close_field(c"ids");
+        }
+        out.fields(&[(c"index", int(s.index.wrapping_add(1))), (c"patch", flag(s.patch))]);
+        resources(out, c"ready", &s.ready);
+        out.fields(resource.as_slice());
+        out.fields(&[
+            (c"room", int(s.room)),
+            (c"units", int(s.units)),
+            (c"workers", int(s.workers)),
+            (c"x", int(s.x)),
+            (c"y", int(s.y)),
+        ]);
+        out.close_item(i);
+    }
+    out.close_field(c"sites");
+    out.fields(&[(c"sol_missing", int(view.sol_missing))]);
+    out.array(view.soldiers.len());
+    for (i, s) in view.soldiers.iter().enumerate() {
+        out.map(3);
+        out.fields(&[(c"count", int(s.count)), (c"strength", int(s.strength)), (c"type", class(s.unit_type))]);
+        out.close_item(i);
+    }
+    out.close_field(c"soldiers");
+    resources(out, c"stock", &view.stock);
+    out.fields(&[(c"threat_strength", int(view.threat_strength))]);
+    out.array(view.threats.len());
+    for (i, t) in view.threats.iter().enumerate() {
+        out.map(6);
+        out.fields(&[
+            (c"count", int(t.count)),
+            (c"distance", int(t.distance)),
+            (c"player", int(t.player)),
+            (c"strength", int(t.strength)),
+            (c"x", int(t.x)),
+            (c"y", int(t.y)),
+        ]);
+        out.close_item(i);
+    }
+    out.close_field(c"threats");
+    out.fields(&[(c"time", int(view.time)), (c"town_x", int(view.town_x)), (c"town_y", int(view.town_y))]);
+    resources(out, c"wanted", &view.wanted);
+    if has_wood {
+        out.map(5);
+        out.fields(&[
+            (c"distance", int(view.wood_distance)),
+            (c"has_drop", flag(view.wood_drop)),
+            (c"ready", flag(view.wood_ready)),
+            (c"x", int(view.wood_x)),
+            (c"y", int(view.wood_y)),
+        ]);
+        out.close_field(c"wood");
+    }
+}
+
+/// What a step gives the script: the view and the last step's results, with the names of the classes in them.
+pub struct StepView {
+    pub view: View,
+    pub results: Vec<OrderResult>,
+    pub session: Arc<Session>,
+}
+
+impl StepView {
+    /// Pushes the table onto the script's stack.
+    pub(super) fn push(&self, l: LuaCtx<'_>) {
+        let class = |t| match names_db::class_name_ref(&self.session, i64::from(t)) {
+            Cow::Borrowed(name) => name,
+            Cow::Owned(name) => l.copy_bytes(&name),
+        };
+        write_view(&self.view, &self.results, class, &mut Stack(l));
+    }
+
+    pub fn to_value(&self) -> Value {
+        let view = &self.view;
+        let types = (view.buildings.iter().map(|b| b.unit_type))
+            .chain(view.soldiers.iter().map(|s| s.unit_type))
+            .chain(view.costs.iter().flat_map(|c| [c.unit_type, c.producer]))
+            .chain(view.events.iter().map(|e| e.unit_type));
+        let names: BTreeMap<i32, _> =
+            types.map(|t| (t, names_db::class_name_ref(&self.session, i64::from(t)))).collect();
+        let mut tree = TreeBuilder::default();
+        write_view(view, &self.results, |t| &names[&t], &mut tree);
+        tree.close()
+    }
 }
 
 /// A step's orders run: the trace lines (event, text) and the results.
@@ -454,12 +585,15 @@ mod tests {
         String::from_utf8(out).unwrap()
     }
 
+    fn view_text(view: View, results: Vec<OrderResult>) -> String {
+        text(&StepView { view, results, session: Default::default() }.to_value())
+    }
+
     #[test]
     fn a_tribute_event_carries_the_sender_and_amount() {
         let mut view = View::default();
         view.events.push(ViewEvent { kind: names::EVENT_TRIBUTE as i32, unit_type: 3, count: 200 });
-        let v = to_value(&view, &[], &mut |t| format!("c{t}").into_bytes());
-        let t = text(&v);
+        let t = view_text(view, Vec::new());
         assert!(t.contains("events=[{amount=200,kind=\"tribute\",player=3}]"), "{t}");
     }
 
@@ -467,16 +601,8 @@ mod tests {
     fn a_help_request_carries_the_sender_and_count() {
         let mut view = View::default();
         view.events.push(ViewEvent { kind: names::EVENT_HELP_REQUEST as i32, unit_type: 2, count: 3 });
-        let v = to_value(&view, &[], &mut |t| format!("c{t}").into_bytes());
-        let t = text(&v);
+        let t = view_text(view, Vec::new());
         assert!(t.contains("events=[{count=3,kind=\"help_request\",player=2}]"), "{t}");
-    }
-
-    #[test]
-    fn map_keys_sorted_and_replaced() {
-        let mut m = MapBuilder::new();
-        m.int("b", 1).int("a", 2).int("b", 3).flag("c", 0);
-        assert_eq!(text(&m.done()), "{a=2,b=3,c=false}");
     }
 
     #[test]
@@ -496,13 +622,11 @@ mod tests {
         view.site_units.push(vec![41, 42]);
         view.costs.push(ClassCost { unit_type: 7, producer: -1, ..Default::default() });
         view.events.push(ViewEvent { kind: 9, unit_type: 7, count: 1 });
-        let results = [OrderResult { verb: b"?".to_vec(), code: 2, reason: 6, count: 0 }];
-        let v = to_value(&view, &results, &mut |t| format!("c{t}").into_bytes());
-        let t = text(&v);
+        let t = view_text(view, vec![OrderResult { verb: b"?".to_vec(), code: 2, reason: 6, count: 0 }]);
         assert!(t.starts_with("{advancing=false,army_count=0,army_strength=0,boats=0,buildings=[],citizens=0,"), "{t}");
         assert!(t.contains("claim_range_max=45,claim_range_min=25,claim_range_step=5,"));
-        assert!(t.contains("costs=[{building=false,cost={food=0,gold=0,iron=0,stone=0,wood=0},counts_toward_epoch=false,in_production=0,military=false,producers=0,requested=0,type=\"c7\"}]"));
-        assert!(t.contains("events=[{count=1,kind=\"unknown\",type=\"c7\"}]"));
+        assert!(t.contains("costs=[{building=false,cost={food=0,gold=0,iron=0,stone=0,wood=0},counts_toward_epoch=false,in_production=0,military=false,producers=0,requested=0,type=\"dbobjects_7\"}]"));
+        assert!(t.contains("events=[{count=1,kind=\"unknown\",type=\"dbobjects_7\"}]"));
         assert!(t.contains("results=[{code=\"refused\",count=0,reason=\"bad_argument\",verb=\"?\"}]"));
         assert!(t.contains("blocked=\"tower\",capacity=0,claimed=true,"));
         assert!(t.contains("ids=[41,42],index=1,"));

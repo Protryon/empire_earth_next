@@ -22,13 +22,13 @@ use crate::ai::Session;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use crate::ai::lua_host::{self, Config, LuaHost};
+use crate::ai::lua_host::{self, Config, Input, LuaHost};
 use crate::ai::lua_value::{self, OwnedKey, Value};
 use crate::ai::names;
 use crate::ai::next_save;
 use crate::ai::next_state::*;
 use crate::ai::next_value::ViewEvent;
-use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View};
+use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, StepView, Threat, View};
 use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
@@ -1558,7 +1558,7 @@ impl<'t> Strategy<'t> {
         let Self { me, id, view, inputs, progress, .. } = self;
         let ViewProgress::Ready(turn) = progress else { unreachable!("unprepared strategy") };
         let saved = inputs.expect("completed strategy").saved;
-        strategy_step(session, me, id, &view, scripts, turn, store);
+        strategy_step(session, me, id, view, scripts, turn, store);
         saved
     }
 }
@@ -2171,11 +2171,11 @@ fn value_text(v: &Value) -> Vec<u8> {
 }
 
 /// TEST ONLY (EE_AI_BINDING_TRACE): the step's view and orders
-fn trace_step(session: &Session, id: u32, what: &str, view: &Value, orders: &Value) {
+fn trace_step(session: &Session, id: u32, what: &str, step: &StepView, orders: &Value) {
     if !crate::ai::binding_trace::ee_ai_binding_trace_on(session) {
         return;
     }
-    let (v, o) = (value_text(view), value_text(orders));
+    let (v, o) = (value_text(&step.to_value()), value_text(orders));
     crate::ai::binding_trace::trace_step(session, id as i64, what, &v, &o);
 }
 
@@ -2259,7 +2259,7 @@ fn strategy_step(
     session: &Arc<Session>,
     me: CpHandle,
     id: u32,
-    view: &View,
+    view: View,
     scripts: ScriptInputs<'_>,
     turn: ScriptTurn,
     store: &crate::world::game_hooks::WorldStore,
@@ -2283,22 +2283,20 @@ fn strategy_step(
         }
     };
     lua.set_installed_time(scripts.installed_time);
-    let value = {
-        let source = lua.session();
-        Rc::new(next_value::to_value(view, &results, &mut |t| class_name(&source, t)))
-    };
+    let step = Rc::new(StepView { view, results, session: lua.session() });
+    let input = Input::View(step.clone());
     let mut orders = Value::Nil;
     let mut found = false;
     if !started {
-        if !lua.entry(c"init", true, &value, 0, &mut orders, &mut found) {
+        if !lua.entry(c"init", true, &input, 0, &mut orders, &mut found) {
             let (st, e) = last_error(&lua);
             script_error(session, store, me, "init", st, &e);
         } else {
-            trace_step(session, id, "init", &value, &orders);
+            trace_step(session, id, "init", &step, &orders);
             run_orders(store, session, me, &orders, "init");
         }
     }
-    let ok = lua.entry(c"step", false, &value, 0, &mut orders, &mut found);
+    let ok = lua.entry(c"step", false, &input, 0, &mut orders, &mut found);
     if !ok {
         let (st, e) = last_error(&lua);
         store_lua(store, me, lua);
@@ -2307,15 +2305,15 @@ fn strategy_step(
     }
     store_lua(store, me, lua);
     let has_shadow = edit_state(store, me, |s| s.shadow.is_some());
-    trace_step(session, id, "step", &value, &orders);
+    trace_step(session, id, "step", &step, &orders);
     if has_shadow {
-        shadow_step(me, &value, &orders, store);
+        shadow_step(me, &input, &orders, store);
     }
     run_orders(store, session, me, &orders, "step");
 }
 
 /// TEST ONLY: the shadow's step on the live step's view: the orders and the memory after it must equal the live ones
-fn shadow_step(me: CpHandle, view: &Rc<Value>, orders: &Value, store: &crate::world::game_hooks::WorldStore) {
+fn shadow_step(me: CpHandle, view: &Input, orders: &Value, store: &crate::world::game_hooks::WorldStore) {
     // Take the shadow and the units' state in one read. Close the shadow only
     // after it, since even dropping an interpreter can run Lua.
     let Some((mut shadow, used)) = store.inspect(|world| {
@@ -2618,7 +2616,7 @@ use crate::ai::units_state::{MicroDeadline, MICRO_BUDGET, MICRO_NONE};
 
 /// Run only after the scheduler commits the next deadline and releases the World.
 fn micro_script(time: u32, cp: CpHandle, mut lua: LuaHost) -> (LuaHost, Result<Option<MicroDeadline>, MicroError>) {
-    let arg = Rc::new(Value::Map(vec![(OwnedKey::Name("time"), Value::Int(time as i64))]));
+    let arg = Input::Value(Rc::new(Value::Map(vec![(OwnedKey::Name("time"), Value::Int(time as i64))])));
     let mut result = Value::Nil;
     let mut found = false;
     let ok = lua.entry(c"micro", true, &arg, MICRO_BUDGET, &mut result, &mut found);

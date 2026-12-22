@@ -1,4 +1,13 @@
 use super::*;
+
+/// A value a host writes into a table's field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scalar<'a> {
+    Bool(bool),
+    Int(i64),
+    Str(&'a [u8]),
+}
+
 macro_rules! lua_methods {
     ($this:ident,
         $(
@@ -149,6 +158,19 @@ impl<'a> Context<'a> {
         fn get_metatable(idx: i32) -> bool [self.index(idx); self.room(1);] => |l| lua_getmetatable(l, idx) != 0;
         fn get_field(idx: i32, key: &CStr) -> i32 [self.index(idx); self.room(1);] => |l| lua_getfield(l, idx, key.as_ptr());
         fn set_field(idx: i32, key: &CStr) [self.operands(idx, 1);] => |l| lua_setfield(l, idx, key.as_ptr());
+        /// `t[key] = value` for each field in turn, on the table on the top of the stack. The stack is checked once.
+        fn set_fields(fields: &[(&CStr, Scalar<'_>)]) [assert_eq!(self.type_of(-1), LUA_TTABLE); self.room(1);] => |l| {
+            for &(key, value) in fields {
+                match value {
+                    Scalar::Bool(b) => lua_pushboolean(l, i32::from(b)),
+                    Scalar::Int(n) => lua_pushinteger(l, n),
+                    Scalar::Str(s) => {
+                        lua_pushlstring(l, s.as_ptr().cast(), s.len());
+                    }
+                }
+                lua_setfield(l, -2, key.as_ptr());
+            }
+        };
         fn get_table(idx: i32) -> i32 [self.operands(idx, 1);] => |l| lua_gettable(l, idx);
         fn set_table(idx: i32) [self.operands(idx, 2);] => |l| lua_settable(l, idx);
         fn raw_get(idx: i32) -> i32 [self.operands(idx, 1);] => |l| { assert_eq!(lua_type(l, idx), LUA_TTABLE); lua_rawget(l, idx) };

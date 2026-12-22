@@ -14,6 +14,7 @@ pub use ffi::{
     LUA_REGISTRYINDEX, LUA_RIDX_GLOBALS, LUA_TBOOLEAN, LUA_TFUNCTION, LUA_TLIGHTUSERDATA, LUA_TNIL, LUA_TNUMBER,
     LUA_TSTRING, LUA_TTABLE, LUA_TTHREAD, LUA_TUSERDATA,
 };
+pub use stack::Scalar;
 use std::{
     any::Any,
     ffi::{c_char, c_void, CStr},
