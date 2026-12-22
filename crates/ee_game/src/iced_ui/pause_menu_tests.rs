@@ -39,7 +39,7 @@ struct FakeOptionsHost {
 impl FakeOptionsHost {
     /// The menu's open run, then its texts read from the model.
     fn opened(mut self, sim_world: &mut ee_sim::World) -> (Texts, Model) {
-        let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());
+        let state = std::cell::RefCell::new(crate::menu::main_game_options::MainGameOptions::new());
         let open = crate::menu::main_game_options::EE_SCREENS_GO_OPEN;
         assert_eq!(crate::menu::main_game_options::dispatch(&mut self, &state, open, sim_world), Some(0));
         assert!(self.paused_on_open);

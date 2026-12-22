@@ -1,8 +1,8 @@
 //! In-game options on the active iced navigation model. Game effects call the
 //! session services directly. Only the posted Play Scenario flag is shared
-//! across events, and no callback runs while its mutex is held.
+//! across events, and no callback runs while it is borrowed.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::hud::{hud_sends, main_game::MainGameHost};
 use crate::iced_ui::nav::{HotKey, Trigger};
@@ -18,12 +18,14 @@ use crate::ui_runtime::{
     ui_objects_ffi,
 };
 
-/// The Play Scenario event's posted flag (the UI thread's; locked only around its own reads and writes).
-static MAIN_GAME_OPTIONS: Mutex<MainGameOptions> = Mutex::new(MainGameOptions::new());
+thread_local! {
+    /// The Play Scenario event's posted flag (the UI thread's; borrowed only around its own reads and writes).
+    static MAIN_GAME_OPTIONS: RefCell<MainGameOptions> = const { RefCell::new(MainGameOptions::new()) };
+}
 
 /// One of the menu's events and its result; `None` for another form's.
 pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> Option<i32> {
-    crate::menu::main_game_options::dispatch(host, &MAIN_GAME_OPTIONS, event, sim_world)
+    MAIN_GAME_OPTIONS.with(|state| crate::menu::main_game_options::dispatch(host, state, event, sim_world))
 }
 
 /// The menu's open event (`EE_SCREENS_GO_OPEN`, which its opener hangs on the form) run at its screen's push on the

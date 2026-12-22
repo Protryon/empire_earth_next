@@ -1,7 +1,7 @@
 //! Save and load forms on the iced navigation stack. The host hands a pending
 //! save to the network or local action queue and forwards control events.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use ee_sim::World;
 
@@ -16,8 +16,10 @@ use crate::ui_host::{
 };
 use crate::ui_runtime::ui_objects_ffi;
 
-/// The screens' state (the UI thread's; locked only around its own reads and writes).
-static SAVE_LOAD: Mutex<SaveLoad> = Mutex::new(SaveLoad { saved: false });
+thread_local! {
+    /// The screens' state (the UI thread's; borrowed only around its own reads and writes).
+    static SAVE_LOAD: RefCell<SaveLoad> = const { RefCell::new(SaveLoad { saved: false }) };
+}
 
 /// One of the load and save screens' events; false for another form's.
 pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::World) -> bool {
@@ -25,7 +27,7 @@ pub(crate) fn dispatch(host: &mut Form, event: u32, sim_world: &mut ee_sim::Worl
         cancel_load(sim_world);
         return true;
     }
-    is_save_load_event(event) && crate::menu::save_load::dispatch(host, &SAVE_LOAD, event, sim_world)
+    is_save_load_event(event) && SAVE_LOAD.with(|state| crate::menu::save_load::dispatch(host, state, event, sim_world))
 }
 
 /// The load screen's Cancel (`EEUIECancel`, made by the form's factory: `EE_SCREENS_CPP_CANCEL_LOAD`): the form the

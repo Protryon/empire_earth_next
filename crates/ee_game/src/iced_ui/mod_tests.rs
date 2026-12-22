@@ -1512,7 +1512,7 @@ fn every_iced_screen_string_id_resolves_in_real_string_table() {
     let _ = chat_log::Texts::localized(|id| host.resolve(id), b"", true);
     let _ = diplomacy::Snapshot::read(&mut host, sim_world);
     // (the menu's open resolves its renamed buttons' strings: Unpause, Return to Editor)
-    let state = std::sync::Mutex::new(crate::menu::main_game_options::MainGameOptions::new());
+    let state = std::cell::RefCell::new(crate::menu::main_game_options::MainGameOptions::new());
     crate::menu::main_game_options::dispatch(
         &mut host,
         &state,

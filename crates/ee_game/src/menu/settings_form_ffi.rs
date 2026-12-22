@@ -1,6 +1,7 @@
 //! Live settings controls and engine actions for the iced settings screen.
 
-use std::sync::{Arc, Mutex};
+use std::cell::RefCell;
+use std::sync::Arc;
 
 use crate::iced_ui::with_settings;
 use crate::menu::settings::EeScreensVideoMode;
@@ -34,12 +35,14 @@ macro_rules! settings_fields {
     };
 }
 
-/// The form's state (the UI thread's; locked only around its own reads and writes).
-static SETTINGS: Mutex<SettingsForm> = Mutex::new(SettingsForm::new());
+thread_local! {
+    /// The form's state (the UI thread's; borrowed only around its own reads and writes).
+    static SETTINGS: RefCell<SettingsForm> = const { RefCell::new(SettingsForm::new()) };
+}
 
 /// Whether the settings form was opened from an active game (`SettingsForm::in_game`).
 pub(crate) fn is_in_game() -> bool {
-    SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).in_game
+    SETTINGS.with_borrow(|state| state.in_game)
 }
 
 /// Keep the catalog of the manager that started dispatch through any
@@ -67,7 +70,7 @@ pub(crate) fn dispatch(event: u32, sim_world: &mut ee_sim::World) -> Option<i32>
         return None;
     }
     let mut host = SettingsSession::new();
-    let result = crate::menu::settings_form::dispatch(&mut host, &SETTINGS, event, sim_world);
+    let result = SETTINGS.with(|state| crate::menu::settings_form::dispatch(&mut host, state, event, sim_world));
     run_fired(&mut host, sim_world);
     if event == EE_SCREENS_GS_RESTORE_YES {
         crate::iced_ui::settings::defaults_restored(&mut host, is_in_game(), sim_world);
@@ -82,7 +85,7 @@ fn run_fired(host: &mut SettingsSession, sim_world: &mut ee_sim::World) {
     for _ in 0..FIRED_LIMIT {
         let Some((event, control)) = with_settings(|m| m.fired.pop_front()) else { break };
         let outer = with_settings(|m| m.entity.replace(control));
-        crate::menu::settings_form::dispatch(host, &SETTINGS, event, sim_world);
+        SETTINGS.with(|state| crate::menu::settings_form::dispatch(host, state, event, sim_world));
         with_settings(|m| m.entity = outer);
     }
 }
@@ -190,7 +193,7 @@ impl SettingsHost for SettingsSession {
     }
     fn output_devices(&mut self, _sim_world: &mut ee_sim::World) -> Vec<Vec<u8>> {
         // port_show_audio fills the combo once. A later system query can have a different device order.
-        SETTINGS.lock().unwrap_or_else(|e| e.into_inner()).output_devices.clone()
+        SETTINGS.with_borrow(|state| state.output_devices.clone())
     }
     fn combo_data(&mut self, control: u32, line: u32) -> Vec<u8> {
         self.list_data(control, line)

@@ -2,7 +2,7 @@
 //! Each opening resets the Play Scenario button. The first press posts a
 //! follow-up event. That event and later presses enter the scenario picker.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::menu::save_load::{
     EE_SCREENS_SL_LOAD_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_GAME, EE_SCREENS_SL_SAVE_SCREEN_SCENARIO,
@@ -167,7 +167,7 @@ fn ask<H: OptionsHost + ?Sized>(h: &mut H, id: u32, yes: u32, sim_world: &mut ee
 /// `EEUIEMGOEOpenOptionsScreen`: the game paused, the options button's blinking stopped, Pause or Unpause, every
 /// button's event; Save for the host only, restart and the loads in single player only, Exit or Return to Editor,
 /// Resign hidden for an observer or a scenario.
-fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &Mutex<MainGameOptions>, sim_world: &mut ee_sim::World) {
+fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &RefCell<MainGameOptions>, sim_world: &mut ee_sim::World) {
     h.pause();
     h.stop_options_blinking();
     if h.user_paused(sim_world) {
@@ -196,7 +196,7 @@ fn open<H: OptionsHost + ?Sized>(h: &mut H, s: &Mutex<MainGameOptions>, sim_worl
     if single_player {
         h.set_button_event(Button::LoadGame, EE_SCREENS_GO_LOAD_SAVED_GAME);
         h.set_button_event(Button::LoadScenario, EE_SCREENS_GO_LOAD_SCENARIO);
-        s.lock().unwrap().posted = false; // a new Play Scenario event on the button
+        s.borrow_mut().posted = false; // a new Play Scenario event on the button
         h.set_button_event(Button::Restart, EE_SCREENS_GO_RESTART);
     }
     if h.in_editor() {
@@ -229,7 +229,7 @@ fn load_scenario<H: OptionsHost + ?Sized>(h: &mut H, sim_world: &mut ee_sim::Wor
 /// Pause's: `CloseForm`'s; Game Settings': `OpenForm`'s; the rest `kErrorOK`).
 pub fn dispatch<H: OptionsHost + ?Sized>(
     h: &mut H,
-    s: &Mutex<MainGameOptions>,
+    s: &RefCell<MainGameOptions>,
     event: u32,
     sim_world: &mut ee_sim::World,
 ) -> Option<i32> {
@@ -275,7 +275,7 @@ pub fn dispatch<H: OptionsHost + ?Sized>(
         }
         EE_SCREENS_GO_LOAD_SCENARIO => {
             // the first press posts the event again; its later runs load (a single player host's)
-            let posted = std::mem::replace(&mut s.lock().unwrap().posted, true);
+            let posted = std::mem::replace(&mut s.borrow_mut().posted, true);
             if !posted {
                 h.post_event(EE_SCREENS_GO_LOAD_SCENARIO_POSTED);
             } else {

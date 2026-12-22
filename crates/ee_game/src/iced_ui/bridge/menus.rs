@@ -35,7 +35,7 @@ pub(crate) fn read_opened(screen: ScreenId, sim_world: &mut ee_sim::World) -> Op
         ScreenId::RandomMap => OpenedTexts::RandomMap(Box::new(read_random_map_snapshot(sim_world))),
         ScreenId::Campaign => {
             // (its open loaded the campaigns' descriptions into the menus' state)
-            let menus = crate::menu::menus_ffi::MENUS.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let menus = crate::menu::menus_ffi::MENUS.with_borrow(Clone::clone);
             OpenedTexts::Campaign(campaign::Texts::read(&mut host, &menus, sim_world))
         }
         ScreenId::LoadSave => {
@@ -459,7 +459,7 @@ fn run_save_load_event(event: u32, sim_world: &mut ee_sim::World) {
 #[cfg(not(test))]
 fn run_menu_command(command: crate::menu::menus::MenuCommand, sim_world: &mut ee_sim::World) {
     let mut host = crate::menu::menus_ffi::Form::model();
-    crate::menu::menus::execute(&mut host, &crate::menu::menus_ffi::MENUS, command, sim_world);
+    crate::menu::menus_ffi::MENUS.with(|state| crate::menu::menus::execute(&mut host, state, command, sim_world));
 }
 
 /// Front-end actions belong to model screens and run under the UI lock.

@@ -2,7 +2,7 @@
 //! Once a pending save is handed off, subsequent presses are ignored until
 //! the save form activates again. Save completion can arrive synchronously.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use ee_sim::World;
 
@@ -307,8 +307,8 @@ fn ask_overwrite(host: &mut impl SaveLoadHost, pending: Pending, world: &mut Wor
 
 /// Save under the typed name: in a running game the host's save message (asking before an overwrite), in the
 /// editor (or before the game screen) a save action; a name is required; ignored after a save was handed on.
-fn save(host: &mut impl SaveLoadHost, state: &Mutex<SaveLoad>, kind: FileKind, world: &mut World) {
-    if state.lock().unwrap().saved {
+fn save(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, kind: FileKind, world: &mut World) {
+    if state.borrow().saved {
         return;
     }
     // (a saved game's message names the file alone)
@@ -358,10 +358,10 @@ fn over_options(host: &mut impl SaveLoadHost, world: &World) -> bool {
 }
 
 /// One of the screens' events; false for another code (nothing called). No lock is held across a host call.
-pub(crate) fn dispatch(host: &mut impl SaveLoadHost, state: &Mutex<SaveLoad>, event: u32, world: &mut World) -> bool {
+pub(crate) fn dispatch(host: &mut impl SaveLoadHost, state: &RefCell<SaveLoad>, event: u32, world: &mut World) -> bool {
     match event {
         EE_SCREENS_SL_ACTIVATE | EE_SCREENS_SL_SAVED => {
-            state.lock().unwrap().saved = event == EE_SCREENS_SL_SAVED;
+            state.borrow_mut().saved = event == EE_SCREENS_SL_SAVED;
         }
         EE_SCREENS_SL_DELETE | EE_SCREENS_SPL_DELETE => delete(host, SL_LIST, world),
         EE_SCREENS_SCL_DELETE => delete(host, SL_SCENARIO_LIST, world),
@@ -400,7 +400,7 @@ pub(crate) fn dispatch(host: &mut impl SaveLoadHost, state: &Mutex<SaveLoad>, ev
             let name = last_name(host, world);
             let kind = FileKind::of(event == EE_SCREENS_SL_SAVE_SCREEN_SCENARIO);
             fill(host, SL_FORM_SAVE, SL_LIST, kind, &name, world);
-            state.lock().unwrap().saved = false;
+            state.borrow_mut().saved = false;
         }
         EE_SCREENS_SL_DISPLAY_NEW_FILE => {
             if let Some(name) = host.selected(Some(SL_FORM_SAVE), SL_LIST) {

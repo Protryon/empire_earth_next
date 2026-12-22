@@ -10,15 +10,13 @@
 //! print for each host call. The driver relinked over `EEScreens.cpp` and this crate prints the same file, and the same
 //! on seeds 2-4 at ten times the size.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
+use std::rc::Rc;
 
 use super::*;
 use ee_base::plat_core::utf8;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_save_load.txt");
-
-/// The replay's saved flag (the game's is the FFI's static).
-static STATE: Mutex<SaveLoad> = Mutex::new(SaveLoad { saved: false });
 
 #[derive(Default, Clone)]
 struct List {
@@ -29,6 +27,8 @@ struct List {
 
 #[derive(Default)]
 struct Driver {
+    /// The screens' own state; an event the driver sends itself reads it too.
+    state: Rc<RefCell<SaveLoad>>,
     out: Vec<Vec<u8>>,
     // the case's inputs
     free: bool,
@@ -127,13 +127,15 @@ impl Driver {
     }
     fn send(&mut self, sim_world: &mut ee_sim::World) {
         self.line(&format!("sendall #{} 15000 12", self.pending.0));
-        assert!(dispatch(self, &STATE, EE_SCREENS_SL_SAVED, sim_world));
+        let state = self.state.clone();
+        assert!(dispatch(self, &state, EE_SCREENS_SL_SAVED, sim_world));
     }
     fn post(&mut self, sim_world: &mut ee_sim::World) {
         self.line(&format!("postaction #{}", self.pending.0));
         self.pending.1 += 1;
         self.release_pending();
-        assert!(dispatch(self, &STATE, EE_SCREENS_SL_SAVED, sim_world));
+        let state = self.state.clone();
+        assert!(dispatch(self, &state, EE_SCREENS_SL_SAVED, sim_world));
     }
 }
 
@@ -155,7 +157,8 @@ impl SaveLoadHost for Driver {
     }
     fn post_event(&mut self, event: u32, world: &mut ee_sim::World) {
         self.line(&format!("postevent {} 999", event_name(event)));
-        assert!(dispatch(self, &STATE, event, world));
+        let state = self.state.clone();
+        assert!(dispatch(self, &state, event, world));
     }
 
     fn open_screen(&mut self, id: u32, _: &mut World) {
@@ -384,7 +387,6 @@ fn replays_the_cpp_golden() {
         time: 1000,
         ..Default::default()
     };
-    *STATE.lock().unwrap() = SaveLoad::default();
     let mut seen = [0usize; 19];
     for (n, &a) in starts.iter().enumerate() {
         let b = starts.get(n + 1).copied().unwrap_or(lines.len());
@@ -475,7 +477,8 @@ fn replays_the_cpp_golden() {
             }
         } else {
             d.line(&format!("event {}", event_name(code)));
-            assert!(dispatch(&mut d, &STATE, code, sim_world));
+            let state = d.state.clone();
+            assert!(dispatch(&mut d, &state, code, sim_world));
         }
         for i in 0..2 {
             for e in std::mem::take(&mut d.extensions[i]) {

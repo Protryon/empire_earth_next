@@ -8,8 +8,8 @@
 //! what the driver's fakes print for each host call. The driver relinked over `EEScreens.cpp` and this crate prints the
 //! same file, and the same on seeds 2-4 at ten times the size.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::Mutex;
 
 use super::*;
 
@@ -17,8 +17,6 @@ const GOLDEN: &[u8] = include_bytes!("../golden_main_game_options.txt");
 
 /// The buttons' trigger (`lle/UIControl.h`).
 const BUTTON_UP: u32 = 0x3f0;
-
-static STATE: Mutex<MainGameOptions> = Mutex::new(MainGameOptions::new());
 
 fn event_name(event: u32) -> String {
     match event {
@@ -215,6 +213,7 @@ fn words(line: &str) -> Vec<String> {
 
 #[test]
 fn golden_main_game_options() {
+    let state = RefCell::new(MainGameOptions::new());
     let sim_world = &mut ee_sim::World::new();
     let text = String::from_utf8(GOLDEN.to_vec()).unwrap().replace("\r\n", "\n");
     let mut cases: Vec<Vec<&str>> = Vec::new();
@@ -254,7 +253,7 @@ fn golden_main_game_options() {
             }
             "yes" => {
                 let yes = std::mem::take(&mut w.yes);
-                assert!(dispatch(&mut w, &STATE, yes, sim_world).is_some());
+                assert!(dispatch(&mut w, &state, yes, sim_world).is_some());
                 None
             }
             "fire" => {
@@ -268,7 +267,7 @@ fn golden_main_game_options() {
             if action[0] != "fire" {
                 assert_eq!(event_name(e), name, "case {n}");
             }
-            let result = dispatch(&mut w, &STATE, e, sim_world).unwrap();
+            let result = dispatch(&mut w, &state, e, sim_world).unwrap();
             w.line(format!("  result {result}"));
         }
         let after = format!(

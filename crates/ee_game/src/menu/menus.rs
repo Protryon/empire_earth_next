@@ -4,7 +4,7 @@
 //! identifiers at the boundary. Never hold the campaign cache lock over a
 //! host call because opening a screen may synchronously open another.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::menu::single_player::{self, EeScreensSinglePlayerSlot};
 
@@ -432,15 +432,11 @@ pub fn campaign_description(state: &Menus, campaign: usize) -> Vec<u8> {
     }
 }
 
-fn lock(state: &Mutex<Menus>) -> std::sync::MutexGuard<'_, Menus> {
-    state.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// A campaign's description and first scenario from its file (`LoadCampaignInfo`); a campaign that does not load
 /// gets the no-description text and keeps its first scenario.
 fn load_campaign_info<H: MenuHost>(
     host: &mut H,
-    state: &Mutex<Menus>,
+    state: &RefCell<Menus>,
     campaign: BuiltInCampaign,
     sim_world: &mut ee_sim::World,
 ) {
@@ -448,13 +444,13 @@ fn load_campaign_info<H: MenuHost>(
     let index = campaign.index();
     match host.campaign_info(&name, sim_world) {
         Some((description, first)) => {
-            let mut s = lock(state);
+            let mut s = state.borrow_mut();
             s.descriptions[index] = description;
             s.first_scenarios[index] = first;
         }
         None => {
             let text = host.string(IDS_NO_DESCRIPTION_PROVIDED, sim_world);
-            lock(state).descriptions[index] = text;
+            state.borrow_mut().descriptions[index] = text;
         }
     }
 }
@@ -463,14 +459,14 @@ fn load_campaign_info<H: MenuHost>(
 /// the learning campaign), with Please wait while it opens (`StartCampaign`).
 fn start_campaign<H: MenuHost>(
     host: &mut H,
-    state: &Mutex<Menus>,
+    state: &RefCell<Menus>,
     campaign: BuiltInCampaign,
     sim_world: &mut ee_sim::World,
 ) {
     let name = host.text(MenuText::Campaign(campaign), sim_world);
     let index = campaign.index();
     let (description, first) = {
-        let s = lock(state);
+        let s = state.borrow();
         (s.descriptions[index].clone(), s.first_scenarios[index].clone())
     };
     host.set_campaign(CampaignField::Name, &name, sim_world);
@@ -489,13 +485,13 @@ fn start_campaign<H: MenuHost>(
 }
 
 /// Decode an event posted by the driver or a compatibility handler.
-pub fn dispatch<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, event: u32, sim_world: &mut ee_sim::World) -> bool {
+pub fn dispatch<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, event: u32, sim_world: &mut ee_sim::World) -> bool {
     let Some(command) = MenuCommand::from_event(event) else { return false };
     execute(host, state, command, sim_world);
     true
 }
 
-pub fn execute<H: MenuHost>(host: &mut H, state: &Mutex<Menus>, command: MenuCommand, sim_world: &mut ee_sim::World) {
+pub fn execute<H: MenuHost>(host: &mut H, state: &RefCell<Menus>, command: MenuCommand, sim_world: &mut ee_sim::World) {
     match command {
         MenuCommand::MainOpened => {
             // (the copyright label shown, the build label's version and the media dump's two hot keys are the main
@@ -670,7 +666,7 @@ mod tests {
 
     fn run(event: u32, typed: &str, sim_world: &mut ee_sim::World) -> Vec<String> {
         let mut h = Rec { box_text: typed.as_bytes().to_vec(), ..Default::default() };
-        assert!(dispatch(&mut h, &Mutex::default(), event, sim_world));
+        assert!(dispatch(&mut h, &RefCell::default(), event, sim_world));
         h.calls
     }
 
@@ -689,8 +685,8 @@ mod tests {
         let world = &mut ee_sim::World::new();
         let mut iced = Rec { box_text: b"Max".to_vec(), ..Default::default() };
         let mut posted = Rec { box_text: b"Max".to_vec(), ..Default::default() };
-        let direct_state = Mutex::default();
-        let posted_state = Mutex::default();
+        let direct_state = RefCell::default();
+        let posted_state = RefCell::default();
         for (command, event) in [
             (MenuCommand::MainOpened, EE_SCREENS_MAIN_OPEN),
             (MenuCommand::SinglePlayer, EE_SCREENS_MAIN_SINGLE_PLAYER),
@@ -704,7 +700,7 @@ mod tests {
             execute(&mut iced, &direct_state, command, world);
             assert!(dispatch(&mut posted, &posted_state, event, world));
             assert_eq!(iced.calls, posted.calls, "{command:?}");
-            assert_eq!(*lock(&direct_state), *lock(&posted_state), "{command:?}");
+            assert_eq!(*direct_state.borrow(), *posted_state.borrow(), "{command:?}");
         }
     }
 
@@ -733,10 +729,10 @@ mod tests {
     fn events_outside_the_menus_do_nothing() {
         let sim_world = &mut ee_sim::World::new();
         let mut h = Rec::default();
-        assert!(!dispatch(&mut h, &Mutex::default(), 0x0500, sim_world));
+        assert!(!dispatch(&mut h, &RefCell::default(), 0x0500, sim_world));
         assert!(!dispatch(
             &mut h,
-            &Mutex::default(),
+            &RefCell::default(),
             crate::menu::settings_form::EE_SCREENS_GS_OUT_OF_GAME_OPEN,
             sim_world
         ));
@@ -777,13 +773,13 @@ mod tests {
     #[test]
     fn the_play_campaign_screen() {
         let sim_world = &mut ee_sim::World::new();
-        let state = Mutex::default();
+        let state = RefCell::default();
         let mut h = Rec::default();
         // the descriptions are loaded on open (the Pacific campaign's file does not load), then shown and used
         assert!(dispatch(&mut h, &state, EE_SCREENS_PC_OPEN, sim_world));
-        assert_eq!(campaign_description(&state.lock().unwrap(), 1), b"S7124");
-        assert_eq!(campaign_description(&state.lock().unwrap(), 0), b"DT8.0");
-        assert_eq!(campaign_description(&state.lock().unwrap(), 3), b"");
+        assert_eq!(campaign_description(&state.borrow(), 1), b"S7124");
+        assert_eq!(campaign_description(&state.borrow(), 0), b"DT8.0");
+        assert_eq!(campaign_description(&state.borrow(), 3), b"");
         assert!(dispatch(&mut h, &state, EE_SCREENS_PC_CAMPAIGN_1, sim_world));
         assert_eq!(
             h.calls,
@@ -821,7 +817,7 @@ mod tests {
                 "ShowSinglePlayer"
             ]
         );
-        assert_eq!(state.lock().unwrap().first_scenarios[1], b"");
+        assert_eq!(state.borrow().first_scenarios[1], b"");
     }
 
     #[test]

@@ -4,18 +4,20 @@
 
 use crate::iced_ui::custom_campaign::{CTL_CAMPAIGN_LIST, FORM_CUSTOM_CAMPAIGN};
 use crate::ui_runtime::world_form::FormKey;
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use crate::menu::menus::*;
 use crate::menu::single_player::EeScreensSinglePlayerSlot;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimText, Ffi};
 use crate::ui_host::{game_calls, game_texts, game_view};
 
-/// The menus' state (the UI thread's; locked only around its own reads and writes).
-pub(crate) static MENUS: Mutex<Menus> = Mutex::new(Menus {
+thread_local! {
+    /// The menus' state (the UI thread's; borrowed only around its own reads and writes).
+    pub(crate) static MENUS: RefCell<Menus> = const { RefCell::new(Menus {
     descriptions: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
     first_scenarios: [Vec::new(), Vec::new(), Vec::new(), Vec::new()],
-});
+}) };
+}
 
 /// Model-backed menus have no world form.
 pub(crate) struct Form(pub(crate) Option<FormKey>);
@@ -494,7 +496,7 @@ pub(crate) fn ee_screens_event(event: u32, form: Option<FormKey>, sim_world: &mu
     if let Some(result) = crate::menu::debug_sound_ffi::dispatch(event, sim_world) {
         return result;
     }
-    dispatch(&mut host, &MENUS, event, sim_world);
+    MENUS.with(|state| dispatch(&mut host, state, event, sim_world));
     0
 }
 

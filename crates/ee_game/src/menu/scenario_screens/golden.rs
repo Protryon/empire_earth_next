@@ -16,18 +16,18 @@
 //! a movie, or whose open-file count still held one found before, were re-recorded from this port: what is left of
 //! the original's recording is what it does for a scenario without a movie.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::rc::Rc;
 
 use super::*;
 
 const GOLDEN: &[u8] = include_bytes!("../golden_scenario_screens.txt");
 
-/// The replay's sound (the game's is the FFI's static).
-static STATE: Mutex<ScenarioScreens> = Mutex::new(ScenarioScreens::new());
-
 #[derive(Default)]
 struct Driver {
+    /// The screens' own state; an event the driver sends itself reads it too.
+    state: Rc<RefCell<ScenarioScreens>>,
     out: Vec<Vec<u8>>,
     salt: u32,
     loads: bool,
@@ -439,7 +439,8 @@ impl IntroHost for Driver {
     }
     fn post_event(&mut self, event: u32, world: &mut World) {
         self.line(&format!("postevent {} 999", event_name(event)));
-        assert!(dispatch(self, &STATE, event, world));
+        let state = self.state.clone();
+        assert!(dispatch(self, &state, event, world));
     }
     fn queue_event(&mut self, event: u32) {
         self.triggers.push(event);
@@ -587,7 +588,6 @@ fn replays_the_cpp_golden() {
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with(b"case ")).collect();
     assert_eq!(starts.len(), 2000);
     let mut d = Driver { next_sound: 40, ..Default::default() };
-    *STATE.lock().unwrap() = ScenarioScreens::new();
     let mut seen = [0usize; 20];
     for (n, &a) in starts.iter().enumerate() {
         let b = starts.get(n + 1).copied().unwrap_or(lines.len());
@@ -677,7 +677,8 @@ fn replays_the_cpp_golden() {
             if kind != 7 {
                 d.line(&format!("event {}", event_name(KINDS[kind])));
             }
-            assert!(dispatch(&mut d, &STATE, KINDS[kind], sim_world));
+            let state = d.state.clone();
+            assert!(dispatch(&mut d, &state, KINDS[kind], sim_world));
         }
         for code in std::mem::take(&mut d.triggers) {
             d.line(&format!("totrigger {} 19", event_name(code)));

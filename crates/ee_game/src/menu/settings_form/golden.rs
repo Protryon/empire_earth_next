@@ -463,7 +463,7 @@ fn replays_the_cpp_golden() {
     let lines: Vec<&str> = GOLDEN.lines().collect();
     let starts: Vec<usize> = (0..lines.len()).filter(|&i| lines[i].starts_with("case ")).collect();
     assert_eq!(starts.len(), 2000);
-    let state = Mutex::new(SettingsForm::new());
+    let state = RefCell::new(SettingsForm::new());
     let mut d = Driver::default();
     let mut seen = [0usize; 19];
     for (n, &a) in starts.iter().enumerate() {

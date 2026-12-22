@@ -6,7 +6,7 @@
 //!
 //! Intro events are posted without a form.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use ee_base::plat_core::utf8;
 use ee_sim::World;
@@ -442,7 +442,7 @@ fn page(host: &mut impl IntroHost, page: IntroPage, world: &mut World) {
 /// One of the two forms' events; false for another code (nothing called).
 pub(crate) fn dispatch<H: CampaignHost + IntroHost>(
     host: &mut H,
-    state: &Mutex<ScenarioScreens>,
+    state: &RefCell<ScenarioScreens>,
     event: u32,
     world: &mut World,
 ) -> bool {
@@ -506,7 +506,7 @@ fn campaign_event(host: &mut impl CampaignHost, event: u32, world: &mut World) -
 }
 
 /// An event of the scenario intro form; false for another code (nothing called). No lock is held across a host call.
-fn intro_event(host: &mut impl IntroHost, state: &Mutex<ScenarioScreens>, event: u32, world: &mut World) -> bool {
+fn intro_event(host: &mut impl IntroHost, state: &RefCell<ScenarioScreens>, event: u32, world: &mut World) -> bool {
     match event {
         EE_SCREENS_SI_MOUSE => {}
         EE_SCREENS_SI_BACK => {
@@ -545,7 +545,7 @@ fn intro_event(host: &mut impl IntroHost, state: &Mutex<ScenarioScreens>, event:
             host.stop_blinking();
             host.clear_in_game();
             host.clear_loading();
-            let sound = state.lock().unwrap().sound;
+            let sound = state.borrow().sound;
             if let Some(sound) = sound {
                 host.stop_sound(sound, world);
                 host.set_sound_latency(200, world);
@@ -559,21 +559,21 @@ fn intro_event(host: &mut impl IntroHost, state: &Mutex<ScenarioScreens>, event:
         }
         EE_SCREENS_SI_SOUND_OVER => {
             // the briefing sound once, then the briefing page
-            let last = state.lock().unwrap().sound;
+            let last = state.borrow().sound;
             if let Some(sound) = last {
                 host.stop_sound(sound, world);
             }
             host.enable_buttons();
             if host.open_sound() {
                 let sound = host.play_sound(last);
-                state.lock().unwrap().sound = sound;
+                state.borrow_mut().sound = sound;
             }
             host.post_event(EE_SCREENS_SI_BRIEFING, world);
         }
         EE_SCREENS_SI_OPEN => {
             // the map backdrop, the buttons that apply (the movie button for the sound alone: no movie plays), then the
             // sound or the briefing; no media: start at once
-            state.lock().unwrap().sound = None;
+            state.borrow_mut().sound = None;
             host.show_map();
             host.show_background(SC_BACKGROUND_81, false);
             let map = host.open_map();
@@ -716,16 +716,16 @@ mod tests {
     #[test]
     fn the_briefing_sound_is_stopped_only_when_one_plays() {
         let world = &mut World::new();
-        let state = Mutex::new(ScenarioScreens::new());
+        let state = RefCell::new(ScenarioScreens::new());
         let mut h = Sounds { play: Some(7), log: Vec::new() };
         intro_event(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, world);
         assert_eq!(h.log, ["stop 0", "play after Some(0)"]);
-        assert_eq!(state.lock().unwrap().sound, Some(7));
+        assert_eq!(state.borrow().sound, Some(7));
         h.log.clear();
         h.play = None;
         intro_event(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, world);
         assert_eq!(h.log, ["stop 7", "play after Some(7)"]);
-        assert_eq!(state.lock().unwrap().sound, None);
+        assert_eq!(state.borrow().sound, None);
         h.log.clear();
         intro_event(&mut h, &state, EE_SCREENS_SI_SOUND_OVER, world);
         intro_event(&mut h, &state, EE_SCREENS_SI_CLOSE, world);

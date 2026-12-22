@@ -1,7 +1,7 @@
 //! The campaign scenario select and scenario intro forms' host over the C++ calls (`scenario_screens.rs`;
 //! `UI Events/EEScreens.cpp`), their state and the intro's control-event table.
 
-use std::sync::Mutex;
+use std::cell::RefCell;
 
 use ee_sim::World;
 
@@ -14,13 +14,16 @@ use crate::ui_host::{
 };
 use crate::ui_runtime::ui_objects_ffi;
 
-/// The intro's briefing sound (the UI thread's; locked only around its own reads and writes).
-static SCENARIO_SCREENS: Mutex<ScenarioScreens> = Mutex::new(ScenarioScreens::new());
+thread_local! {
+    /// The intro's briefing sound (the UI thread's; borrowed only around its own reads and writes).
+    static SCENARIO_SCREENS: RefCell<ScenarioScreens> = const { RefCell::new(ScenarioScreens::new()) };
+}
 
 /// One of the two forms' events; false for another form's.
 pub(crate) fn dispatch(_host: &mut Form, event: u32, world: &mut World) -> bool {
     is_scenario_event(event)
-        && crate::menu::scenario_screens::dispatch(&mut Form::model(), &SCENARIO_SCREENS, event, world)
+        && SCENARIO_SCREENS
+            .with(|state| crate::menu::scenario_screens::dispatch(&mut Form::model(), state, event, world))
 }
 
 /// A call on a control of the campaign scenario select screen's model.
