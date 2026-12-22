@@ -153,7 +153,6 @@ macro_rules! ee_globals {
 }
 
 ee_globals! {
-    ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
     // the default and first cliff terrains (were EETerrainTable.cpp's; the terrain table's load sets them)
     val gDefaultTerrain: i32 = 0 => "?gDefaultTerrain@@3JA";
     val gFirstCliffTerrain: i32 = 0 => "?gFirstCliffTerrain@@3JA";
@@ -167,14 +166,6 @@ macro_rules! get {
 }
 pub(crate) use get;
 
-/// `gX != NULL`: whether a pointer global is set.
-macro_rules! have {
-    ($g:ident) => {
-        !$crate::gamecpp::globals::get!($g).is_null()
-    };
-}
-pub(crate) use have;
-
 /// `gX = value`.
 macro_rules! set {
     ($g:ident, $value:expr) => {
@@ -183,32 +174,9 @@ macro_rules! set {
 }
 pub(crate) use set;
 
-/// Atomically swap a pointer global with `value`, returning the previous pointer.
-#[allow(unused_macros)]
-macro_rules! swap {
-    ($g:ident, $value:expr) => {
-        $crate::gamecpp::globals::$g.swap($value, core::sync::atomic::Ordering::Relaxed)
-    };
-}
-#[allow(unused_imports)]
-pub(crate) use swap;
-
-#[cfg(test)]
-static TEST_POINTER: PtrSlot = AtomicPtr::new(core::ptr::null_mut());
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_macros_read_and_write_the_storage() {
-        assert!(!have!(TEST_POINTER));
-        assert!(!crate::sim_world::shared().camera.free());
-        set!(TEST_POINTER, 8 as *mut c_void);
-        assert!(have!(TEST_POINTER));
-        set!(TEST_POINTER, core::ptr::null_mut());
-        assert!(!have!(TEST_POINTER));
-    }
 
     #[test]
     fn initial_values() {
@@ -219,7 +187,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 3);
+        assert_eq!(NAMES.len(), 2);
         for retired in [
             "gDataPath",
             "gPhysics",

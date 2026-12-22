@@ -598,11 +598,6 @@ pub(crate) fn write_dump_text(file: FileHandle, text: &str, sim_world: &mut ee_s
     fwrite_bytes(file, text.split('\0').next().unwrap_or_default().as_bytes(), sim_world);
 }
 
-/// Frees `gCheatCodes`.
-pub(crate) fn delete_cheat_codes() {
-    cheats::shutdown();
-}
-
 pub(crate) fn options_player_new() -> P {
     global_objects::opt_slot(global_objects::new_options(), 0)
 }

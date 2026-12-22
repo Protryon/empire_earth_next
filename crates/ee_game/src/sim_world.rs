@@ -144,6 +144,7 @@ pub struct WorldCell {
     // Written once, by the network's start; the UI and network threads read it.
     build: OnceLock<crate::gamecpp::entry::BuildIdentity>,
     pub(crate) farms: crate::gamecpp::session_objs::FarmRoute,
+    pub(crate) cheats: crate::gamecpp::cheats::CheatCodes,
     pub(crate) order_capture: crate::gamecpp::calamity_capture::OrderCapture,
     pub(crate) calamity_classes: crate::gamecpp::calamity_objects::ClassResources,
     #[cfg(not(test))]
@@ -251,6 +252,7 @@ impl WorldCell {
             dialog: Default::default(),
             build: OnceLock::new(),
             farms: Default::default(),
+            cheats: Default::default(),
             order_capture: Default::default(),
             calamity_classes: Default::default(),
             #[cfg(not(test))]
@@ -283,6 +285,7 @@ impl WorldCell {
             dialog: Default::default(),
             build: OnceLock::new(),
             farms: Default::default(),
+            cheats: Default::default(),
             order_capture: Default::default(),
             calamity_classes: Default::default(),
             terrain_views: Default::default(),

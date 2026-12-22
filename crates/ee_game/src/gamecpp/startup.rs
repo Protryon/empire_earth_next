@@ -1425,8 +1425,7 @@ pub fn create_game_objects(
     ee_base::input::bindings::initialize_mouse_buttons(!super::global_objects::with_settings(|p| {
         p.mRightHandMouseOrientation
     }));
-    super::cheats::initialize();
-    verify(crate::gamecpp::globals::have!(gCheatCodes), 0x518);
+    cell.cheats.initialize();
     *game_timer() = Some(std::sync::Arc::new(ee_base::time::Timer::new(std::time::Duration::ZERO, true)));
     register_shutdown(move |_| cell.command(|sim_world| delete_game_objects(cell, sim_world)));
     generators
@@ -1439,7 +1438,7 @@ fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
         let _ = timer.stop(); // the physics may still hold it: it stops now, not when the last holder goes
     }
     super::app_direct::continents_shutdown(owner, sim_world);
-    super::delete_cheat_codes();
+    owner.cheats.shutdown();
     super::delete_ui_manager(sim_world);
     super::mouse_delete();
     super::world::clear_g_world(owner, sim_world);
