@@ -421,7 +421,7 @@ fn cast_holds_the_caster_before_media_and_samples_the_live_target_afterwards() {
         key
     });
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = w.name_player(&mut player) as usize;
+    header.rts.mPlayers[1] = w.name_player(&mut player).raw();
     w.set_player(seat, player);
     GameSession::publish(&mut w, WorldView::fixture(&header).fixture_records());
     let db = w.shared.environment.calamities.clone();

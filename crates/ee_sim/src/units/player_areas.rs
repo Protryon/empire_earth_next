@@ -3,7 +3,7 @@
 //! simulation RNG only when a holder does not settle a multiple-herd tie.
 
 use super::player_rest::TownRefresh;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, PlayerHandle};
 use AreaKind::{Herd, Town};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,14 +26,19 @@ pub(super) enum Reservation {
     Herd { animal: i32, id: u16 },
 }
 
-pub(super) fn reserve(world: &mut crate::World, kind: AreaKind, player: u64, unit: u64) -> Option<Reservation> {
+pub(super) fn reserve(
+    world: &mut crate::World,
+    kind: AreaKind,
+    player: PlayerHandle,
+    unit: u64,
+) -> Option<Reservation> {
     match kind {
         Town => {
             use crate::astar::objects::PlayerArea;
             use crate::cp::town::EeTownFields;
             world.area_ids.town = world.area_ids.town.wrapping_add(1);
             let id = world.area_ids.town;
-            let handle = EeTownFields::allocate(world, player);
+            let handle = EeTownFields::allocate(world, player.raw_u64());
             // A fresh town has no patrol to release. Its counters and continent are already zero.
             let town = &mut world.towns_mut().get_mut(handle).expect("new town").town;
             town.mTownID = id;

@@ -2155,7 +2155,7 @@ impl RepairedCasts {
             Some(_) => return 0,
             None => crate::ids::PlayerId::from_index(slot).and_then(|player| world.player_key(player)),
         };
-        let Some(unit) = crate::units::player_units::player_unit_in(world, PlayerHandle::opt_u64(player), id) else {
+        let Some(unit) = player.and_then(|player| crate::units::player_units::player_unit_in(world, player, id)) else {
             return 0;
         };
         let handle = unit.as_handle();

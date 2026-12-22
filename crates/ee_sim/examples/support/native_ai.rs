@@ -184,7 +184,7 @@ fn saved_micro_loads_nested_modules_before_restoring_the_seat_rng() {
     assert_eq!(store.inspect(schedule::snapshot), later);
     let mut bytes = Vec::new();
     assert!(store.inspect(|sim_world| next_game::next_save(store.as_ref(), cp, &mut bytes, sim_world)));
-    let mut retirement = Some(PlayerRetirement::reset_scripts(player.raw_u64()));
+    let mut retirement = Some(PlayerRetirement::reset_scripts(player));
     while let Some(step) = retirement {
         retirement = store
             .update(|sim_world| step.advance(sim_world).continue_value().unwrap().resume(store.as_ref(), sim_world));

@@ -211,7 +211,7 @@ fn returning_to_the_map_activates_and_sorts_in_one_edit_after_entry() {
     let mut h = Moves::default();
     let to = (9, 0);
     world.borrow_mut().units_mut().get_by_handle_mut(unit).unwrap().complex.mCollisionResolutionCount = 3.0;
-    let origin = MoveOrigin { owner: player, coords: (OFF_MAP, 0), complex: true, ..Default::default() }.prepare(
+    let origin = MoveOrigin { owner: Some(player), coords: (OFF_MAP, 0), complex: true, ..Default::default() }.prepare(
         &mut world.borrow_mut(),
         unit,
         to,
@@ -320,7 +320,7 @@ fn death_clears_resources_only_after_the_last_media_callback() {
     u.rts.mTileX = OFF_MAP as i32;
     let (id, unit) = world.units_mut().insert(u, false);
     let start = UnitStep::for_tick(&mut world, unit).start_death(true);
-    assert!(matches!(start, Some(DepartureStart::OffMap { tile: 0, player: 0 })));
+    assert!(matches!(start, Some(DepartureStart::OffMap { tile: 0, player: None })));
     assert_eq!(world.units().get(id).unwrap().unit.mHitPoints, 5);
     let mut stats = crate::world::UnitClassUpgrade::new(None);
     stats.links.mDeathSound = crate::world::unit_class_fields::SoundObjectHandle::from_raw(55);
@@ -528,7 +528,7 @@ fn movement_reads_links_before_marking_and_only_changes_coordinates() {
             regions: None,
             on_tile: false,
             complex: true,
-            owner: 0,
+            owner: None,
             visibility: MoveVisibility::default()
         }
     );

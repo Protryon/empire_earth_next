@@ -1,4 +1,5 @@
 //! Paid research survives rebuilding both the seat and the producing unit.
+use ee_sim::ids::PlayerHandle;
 use ee_sim::{
     ids::{ClassId, PlayerId, SavedUnitId, TechNodeId},
     unit_ids::EEUnitCategory,
@@ -259,7 +260,7 @@ fn training_session() -> (std::sync::Arc<WorldStore>, u64) {
     source.units_mut().get_mut(key).unwrap().unit.mComplexUnit = Some(key);
     source.set_standalone_rate(10, 1.);
     let store = Arc::new(WorldStore::new(source));
-    with_ref(&refs_of(store.as_ref(), player).unwrap(), |p| {
+    with_ref(&refs_of(store.as_ref(), PlayerHandle::from_u64(player)).unwrap(), |p| {
         store.update(|sim_world| p.add_unit(store.as_ref(), handle, true, sim_world))
     });
     store.update(|w| assert_eq!(w.units_mut().release_holder(key), Some(2)));

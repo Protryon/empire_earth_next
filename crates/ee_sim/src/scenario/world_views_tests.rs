@@ -832,7 +832,9 @@ fn installed_slot_resolves_the_recipient_after_a_creation_callback() {
     };
     let recipient = owner.inspect(|world| scene.roster_slot(2, world)).unwrap();
     let mut replacement = Box::new(Player::new());
-    let handle = crate::ids::PlayerHandle::from_u64(owner.update(|world| world.name_player(&mut replacement))).unwrap();
+    let handle =
+        crate::ids::PlayerHandle::from_u64((owner.update(|world| world.name_player(&mut replacement))).raw_u64())
+            .unwrap();
     let original = owner.update(|world| world.set_player(slot, replacement)).unwrap();
     assert_ne!(original.handle(), handle);
     assert_eq!(owner.update(|sim_world| scene.edit(|phase| phase.roster_slot(2), sim_world)), Some(handle));

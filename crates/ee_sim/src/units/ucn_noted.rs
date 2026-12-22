@@ -8,7 +8,7 @@ use super::{
     ucb_gate::GatePart,
     unit_queries::UnitQueries,
 };
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::units::ucbd_note::Note;
 use crate::world::game_hooks::GameWorld;
 
@@ -388,7 +388,7 @@ pub(super) fn has_room_in(world: &mut crate::World, class: Option<UnitClassHandl
         |world, player| {
             super::player_econ::game::population_in(
                 world,
-                player,
+                PlayerHandle::from_u64(player),
                 super::player_views::TotalPopulation { pending: false, garrisoned: false },
             )
         },

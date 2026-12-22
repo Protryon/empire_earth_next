@@ -219,13 +219,14 @@ mod access_tests {
     fn saves_can_read_unplaced_owners_but_rosters_and_captures_cannot() {
         let mut world = crate::World::new();
         let player =
-            crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new()))).unwrap();
+            crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(Box::new(Player::new())).raw_u64())
+                .unwrap();
         let slot = crate::ids::PlayerId::from_index(2).unwrap();
         world.stage_player(slot, player.raw());
         assert_eq!(Owner::Player(player).select_in(&world).unwrap().handle(), player);
         assert!(Owner::Slot(2).select_in(&world).is_none());
         assert!(Owner::Installed(player).select_in(&world).is_none());
-        world.install_player_from_handle(slot, player.raw_u64());
+        world.install_player_from_handle(slot, player);
         assert_eq!(Owner::Slot(2).select_in(&world).unwrap().handle(), player);
         assert_eq!(Owner::Installed(player).select_in(&world).unwrap().handle(), player);
     }
@@ -284,9 +285,9 @@ mod access_tests {
             let mut cp = Box::new(crate::world::player::ComputerPlayer::new());
             cp.fields.mPopulationCap = cap;
             player.computer = Some(cp);
-            let player_handle = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
+            let player_handle = world.register_unplaced_player(player);
             let slot = crate::ids::PlayerId::from_index(1).unwrap();
-            world.install_player_from_handle(slot, player_handle.raw_u64());
+            world.install_player_from_handle(slot, player_handle);
 
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
@@ -337,8 +338,8 @@ mod access_tests {
             let mut cp = Box::new(crate::world::player::ComputerPlayer::new());
             cp.fields.mPopulationCap = cap;
             player.computer = Some(cp);
-            let player_handle = crate::ids::PlayerHandle::from_u64(world.register_unplaced_player(player)).unwrap();
-            world.install_player_from_handle(slot, player_handle.raw_u64());
+            let player_handle = world.register_unplaced_player(player);
+            world.install_player_from_handle(slot, player_handle);
 
             let mut unit = Box::new(Unit::new(true));
             unit.rts.mObjectKind.mValue = crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;

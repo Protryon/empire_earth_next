@@ -265,7 +265,7 @@ pub(super) fn lua_wonders(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let players = input.players_in(world).map(|player| {
             let p = player.filter(|p| !p.observer())?;
             let tree = p.tech_tree_id()?;
-            let team = crate::units::player_body::team_index(world, p.key().raw_u64()) as i32;
+            let team = crate::units::player_body::team_index(world, p.key()) as i32;
             let count = world
                 .player_by_handle(p.key())
                 .and_then(|pl| pl.lists.as_deref())
@@ -561,7 +561,7 @@ pub(super) fn lua_techs(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
         let [producible, affordable] = s.command().execute(|sim_world| {
             crate::units::player::PlayerEdit::run(
                 s.command().state().owner,
-                me_handle.0.raw_u64(),
+                me_handle.0,
                 |edit| {
                     [false, true].map(|afford| {
                         crate::cp::player_game::can_produce_in(
@@ -1081,7 +1081,7 @@ pub(super) fn lua_improve(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let unit = s.read(|world, state| {
         let unit = g.own_in(world, state, id)?;
         let unit_type = unit.class_in(world)?.unit_type() as u32;
-        let economy = crate::units::player_econ::game::EconomyView { world, player: me_handle.0.raw_u64() };
+        let economy = crate::units::player_econ::game::EconomyView { world, player: Some(me_handle.0) };
         Some((unit.id(), economy.can_buy(unit_type, improvement, None, world)))
     });
     let Some((unit_id, affordable)) = unit else { return result(l, BAD_ARGUMENT, 0, 0) };
@@ -1309,7 +1309,7 @@ impl crate::units::player::PlayerMutation for DiplomacyOrder<'_> {
         };
         let order = crate::units::player_diplomacy::WorldStance {
             ids: [self.sender, self.other],
-            players: [me.raw_u64(), target.key().raw_u64()],
+            players: [me, target.key()],
             stance: u32::from(!self.ally),
             map,
         };
@@ -1322,9 +1322,9 @@ pub(super) fn lua_resign(l: LuaCtx<'_>, input: BindingWorld<'_>) -> i32 {
     let s = StateRef::direct_command(l, input.player);
     let command = s.command();
     let pending = command.execute(|world| {
-        let pending = crate::units::game_over::Resignation::computer(world, input.player.0.raw_u64())?;
+        let pending = crate::units::game_over::Resignation::computer(world, input.player.0)?;
         if let Some((slot, player)) = pending.departed {
-            world.announce_departure(slot, player);
+            world.announce_departure(slot, player.raw_u64());
         }
         command.state().owner.flush_outputs_in(world);
         Some(pending)

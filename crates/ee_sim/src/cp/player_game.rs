@@ -127,7 +127,7 @@ pub(crate) fn recipient<'a, R>(
         ctx.capture = ctx.session.recording.active();
         (Cp { owner, ctx }, values)
     });
-    Some(Recipient { player: PlayerHandle::from_u64(player), computer })
+    Some(Recipient { player: player, computer })
 }
 
 impl<'a> Cp<'a> {
@@ -136,7 +136,7 @@ impl<'a> Cp<'a> {
         player: PlayerHandle,
         sim_world: &crate::World,
     ) -> Option<Self> {
-        recipient(owner, pk::Recipient::Player(player.raw_u64()), |_, _| (), sim_world)?.computer.map(|(cp, ())| cp)
+        recipient(owner, pk::Recipient::Player(Some(player)), |_, _| (), sim_world)?.computer.map(|(cp, ())| cp)
     }
 }
 
@@ -397,7 +397,7 @@ impl PlayerMutation for RecountPopulation<'_> {
             |human| {
                 crate::units::player_econ::game::population_in(
                     world,
-                    human.raw_u64(),
+                    Some(human),
                     TotalPopulation { pending: true, garrisoned: true },
                 )
             },
@@ -524,7 +524,7 @@ pub(crate) fn strategy_population(world: &mut crate::World, me: crate::ai::CpHan
     use std::ops::ControlFlow::{Break, Continue};
     let count = crate::units::player_econ::game::population_in(
         world,
-        me.0.raw_u64(),
+        Some(me.0),
         TotalPopulation { pending: true, garrisoned: false },
     );
     let player = world.player_by_handle(me.0).expect("live player");
@@ -600,7 +600,7 @@ pub(crate) fn can_produce_in(
     let allowed = (0..15).contains(&tech)
         || crate::units::player_econ::game::approved_production(
             world,
-            player.raw_u64(),
+            Some(player),
             (tech, class, count),
             check_cost,
             wonder_mode,
@@ -714,7 +714,7 @@ pub(crate) fn stage_current(
 pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64, sim_world: &mut crate::World) {
     let (owner, player) = (cp.owner, cp.me());
     let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_PLACED, true, Some(unit), sim_world);
-    pk::own_unit_placed(owner, player.raw_u64(), unit, sim_world);
+    pk::own_unit_placed(owner, player, unit, sim_world);
     let kind = UnitArrival::Placed(&cp.session().recording);
     cp.notify(ArrivalNotice { kind, player: cp.cp_handle(), unit }, sim_world);
     scope.finish_event(sim_world);
@@ -723,7 +723,7 @@ pub(crate) fn unit_placed_in(cp: Cp<'_>, unit: u64, sim_world: &mut crate::World
 /// Both unit completion and roster repair pin the active controller in
 /// the first edit, before any callbacks can replace it.
 pub(crate) fn computer_context(world: &crate::World, player: PlayerHandle) -> Option<EeCpPlaceCtx> {
-    let (_, computer) = pk::Recipient::Player(player.raw_u64()).select_in(world)?;
+    let (_, computer) = pk::Recipient::Player(Some(player)).select_in(world)?;
     Some(controller(world, computer?).expect("registered computer player"))
 }
 
@@ -737,7 +737,7 @@ pub(crate) fn unit_completed_in(
     let cp = Cp { owner, ctx };
     let (owner, player) = (cp.owner, cp.me());
     let scope = Scope::open_in(&cp.ctx, owner, cpev::UNIT_COMPLETED, true, Some(unit), sim_world);
-    pk::own_unit_completed(owner, player.raw_u64(), unit, sim_world);
+    pk::own_unit_completed(owner, player, unit, sim_world);
     cp.notify(ArrivalNotice { kind: UnitArrival::Completed(&cp.ctx), player: cp.cp_handle(), unit }, sim_world);
     scope.finish_event(sim_world);
 }
@@ -801,7 +801,7 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool, sim_world: &mu
     let (owner, player) = (cp.owner, cp.me());
     let s = Scope::open_in(&cp.ctx, owner, cpev::UNIT_TAKEN, true, Some(unit), sim_world);
     s.i(swapped as i64);
-    pk::own_unit_taken(owner, player.raw_u64(), unit, swapped, sim_world);
+    pk::own_unit_taken(owner, player, unit, swapped, sim_world);
     let phase = if swapped {
         Departure::Swap
     } else if cp.trace_on() {
@@ -828,7 +828,7 @@ pub(crate) fn unit_taken_in(cp: Cp<'_>, unit: u64, swapped: bool, sim_world: &mu
 pub(crate) struct SwapNotifications {
     slots: std::ops::Range<usize>,
     pairs: Vec<(u64, u64)>,
-    current: Option<u64>,
+    current: Option<PlayerHandle>,
     scope: Option<EeCpPlaceScope>,
 }
 
@@ -858,7 +858,7 @@ impl SwapNotifications {
                 pg::centers_adopt_in(world, &ctx, &centers, new);
             }
         }
-        self.current = Some(player);
+        self.current = player;
         true
     }
 
@@ -890,12 +890,9 @@ impl DamageTaken {
         let (attacker, amount) = (hit.0 as i32, hit.1);
         let (player, computer) = pk::Recipient::Unit(unit).select_in(world)?;
         let Some(computer) = computer else {
-            crate::units::player_body::record_damage(
-                world,
-                PlayerHandle::opt_u64(PlayerHandle::from_u64(player)),
-                hit.0 as usize,
-                amount,
-            );
+            if let Some(player) = player {
+                crate::units::player_body::record_damage(world, player, hit.0 as usize, amount);
+            }
             return None;
         };
         let ctx = controller(world, computer).expect("registered computer player");
@@ -915,7 +912,7 @@ impl DamageTaken {
             unit,
             uid: view.and_then(|u| u.unit_id()),
         };
-        crate::units::player_body::record_damage(world, player.raw_u64(), attacker as usize, amount);
+        crate::units::player_body::record_damage(world, player, attacker as usize, amount);
         let (building, complex) = notice.apply_in(world);
         Some(Self { ctx, scope, unit, attacker, building, complex, steps: ops::damage_steps(category, attacker) })
     }
@@ -1083,7 +1080,7 @@ pub(crate) fn pay_in(world: &mut crate::World, player: PlayerHandle, tech: u64, 
     } else {
         None
     };
-    crate::units::player_econ::game::pay_in(world, player.raw_u64(), tech, unit_type, fraction);
+    crate::units::player_econ::game::pay_in(world, player, tech, unit_type, fraction);
     let Some((payment, epoch)) = trace else { return };
     let facts = crate::tech::tree_objects::from_handle(tech as i64)
         .and_then(|id| world.tech().node_data(id))
@@ -1702,7 +1699,7 @@ impl<'t> Update<'t> {
 
 pub(crate) fn clear_in(cp: Cp<'_>, sim_world: &mut crate::World) {
     let (owner, player) = (cp.owner, cp.me());
-    pk::own_clear(owner, player.raw_u64(), sim_world);
+    pk::own_clear(owner, player, sim_world);
     pg::clear_centers_and_placement(&cp, sim_world);
 }
 
@@ -1786,7 +1783,7 @@ impl PlayerMutation for RestoreRoster {
                 .then(|| u.handle())
             })
             .collect();
-        crate::units::player_lists::append_stranded(world, self.player.raw_u64(), stranded);
+        crate::units::player_lists::append_stranded(world, self.player, stranded);
         let p = world.player_by_handle_mut(self.player).expect("registered player");
         p.computer_mut().expect("computer player").fields.old_expansion_timers(self.version.0, self.version.1);
     }

@@ -778,7 +778,7 @@ pub mod game {
                 let player = rec::player_handle_in(w, owner.rts.mPlayer);
                 player != 0
                     && crate::tech::nodes::PlayerTechnology(class.fields.mTechnology)
-                        .read(w, player)
+                        .read(w, crate::ids::PlayerHandle::from_u64(player))
                         .and_then(|node| w.tech().node_data(node))
                         .is_some_and(|data| data.fields.mKind == 6)
             });

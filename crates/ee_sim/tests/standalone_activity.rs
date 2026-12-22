@@ -1,5 +1,6 @@
 //! Use production registration and queue transfers. The temporary creator
 //! references are released before saving, leaving only roster and list holds.
+use ee_sim::ids::PlayerHandle;
 use ee_sim::{
     app::{
         active::{update_active_units, StepList},
@@ -62,7 +63,7 @@ fn registered_pair(mut world: World, first_class: ClassId) -> WorldStore {
         (key, handle)
     });
     let store = WorldStore::new(world);
-    let refs = refs_of(&store, owner).unwrap();
+    let refs = refs_of(&store, PlayerHandle::from_u64(owner)).unwrap();
     for (key, handle) in actors {
         with_ref(&refs, |p| store.update(|sim_world| p.add_unit(&store, handle, true, sim_world)));
         store.update(|world| assert_eq!(world.units_mut().release_holder(key), Some(2)));
@@ -442,7 +443,9 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
     source.update(|sim_world| update_active_units(&source, sim_world));
     issue_movement_groups(&source);
     let owner = source.inspect(|w| w.player_handle(slot()));
-    source.update(|sim_world| add_pending_units(&source, owner, false, false, sim_world));
+    source.update(|sim_world| {
+        add_pending_units(&source, ee_sim::ids::PlayerHandle::from_u64(owner).unwrap(), false, false, sim_world)
+    });
     let [first, second] = source.update(|w| {
         let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
         let [a, b] = [lists.running[0], lists.running[1]];
@@ -483,8 +486,12 @@ fn finished_groups_retain_once_until_promoted_members_are_released() {
             }
             (w.player_handle(slot()), [a, b])
         });
-        store.update(|sim_world| release_pending_units(store, owner, sim_world));
-        store.update(|sim_world| remove_killed_units(store, owner, sim_world));
+        store.update(|sim_world| {
+            release_pending_units(store, ee_sim::ids::PlayerHandle::from_u64(owner).unwrap(), sim_world)
+        });
+        store.update(|sim_world| {
+            remove_killed_units(store, ee_sim::ids::PlayerHandle::from_u64(owner).unwrap(), sim_world)
+        });
         store.inspect(|w| {
             let lists = w.player(slot()).unwrap().group_lists.as_ref().unwrap();
             assert!(lists.pending.is_empty() && lists.running.is_empty() && lists.finished.is_empty());

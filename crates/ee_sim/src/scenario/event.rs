@@ -229,15 +229,15 @@ pub(super) struct MediaTarget<'a> {
 impl crate::units::player::PlayerQuery for MediaTarget<'_> {
     type Output = Option<EventMedia>;
 
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
-        let player = PlayerHandle::from_u64(player)?;
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
+        let player = player?;
         let class = EventClass::from(world.unit_classes().at(self.effect.mUnitClass as u32 as usize)?);
         let latest = crate::tech::nodes::LatestEffect {
             id: self.id,
             unit_type: class.unit_type as i32,
             kind: self.effect.mKind,
         };
-        if !latest.read(world, player.raw_u64()) {
+        if !latest.read(world, Some(player)) {
             return None;
         }
         let model = NonZeroUsize::new(world.data().media_handle(self.effect.mMediaIndex as u32 as usize));
@@ -276,7 +276,7 @@ pub struct ConversionSource {
 
 impl crate::units::player::PlayerQuery for ConversionSource {
     type Output = Option<(u32, bool)>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.technology).read(world, player)?;
         if world.tech().node_data(node).expect("live node data").fields.mKind != 3 {
             return None;
@@ -445,7 +445,7 @@ impl EventRoster for crate::World {
         EventContext { player, loading: view.map_or(self.native_restore, |w| w.loading_saved_game()) }
     }
     fn tree_node(&self, player: PlayerHandle, technology: i32) -> Option<TechNodeId> {
-        PlayerTechnology(technology).read(self, player.raw_u64())
+        PlayerTechnology(technology).read(self, Some(player))
     }
     fn trait_button(&self, player: PlayerHandle, node: TechNodeId, id: i32) -> Option<i32> {
         if self.data.civilizations.traits.is_empty() {
@@ -462,12 +462,12 @@ impl EventRoster for crate::World {
         Some(TreeTarget { tree: BoundTree::of_node(self, target)?, technology: target })
     }
     fn active_target(&self, player: PlayerHandle, technology: i32) -> Option<TreeTarget<i32>> {
-        Some(TreeTarget { tree: ActiveTree.read(self, player.raw_u64())?, technology })
+        Some(TreeTarget { tree: ActiveTree.read(self, Some(player))?, technology })
     }
     fn media_target(&self, player: PlayerHandle, effect: &EeScenarioEvEffect, id: i32) -> Option<EventMedia> {
         // Model choices determine attack frames and animation durations during
         // native continuation. Sound and button lookups have separate guards.
-        MediaTarget { effect, id }.read(self, player.raw_u64())
+        MediaTarget { effect, id }.read(self, Some(player))
     }
     fn event_slot(&self, event: i32, index: usize) -> (usize, Option<EventStep>) {
         self.tech().events.event_step(event, Some(index), None)
@@ -1019,7 +1019,7 @@ impl EventEdits for crate::World {
         self.tech_mut().tree_fields_mut(tree).mMediaID = media;
     }
     fn conversion_source(&self, player: PlayerHandle, source: ConversionSource) -> Option<(u32, bool)> {
-        source.read(self, player.raw_u64())
+        source.read(self, Some(player))
     }
     fn player_number(&self, player: PlayerHandle) -> u32 {
         self.player_by_handle(player).map_or(0, |p| p.raw_id())

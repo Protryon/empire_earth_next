@@ -6,6 +6,7 @@
 #![allow(clippy::unnecessary_cast)]
 
 use super::cu_transition::{Pause, UnitTransition};
+use crate::ids::PlayerHandle;
 use crate::units::cu_body::*;
 use crate::units::cu_world::AttachedEffect;
 use std::ops::ControlFlow::{self, Break, Continue};
@@ -81,13 +82,13 @@ impl super::cu_records::RecordQuery for ViewerScan {
             world,
             |w, index| (index < count).then(|| Query::PlayerAt(index as u16).get(w, unit)),
             |w, player| {
-                with_player_in(w, PlayerLookup::SlotOf(player as u64), |p| {
+                with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
                     p.objects.mViewedUnit.raw() as u64 == self.part
                 })
                 .unwrap_or(false)
             },
             |w, player| {
-                with_player_in(w, PlayerLookup::SlotOf(player as u64), |p| {
+                with_player_in(w, PlayerLookup::SlotOf(PlayerHandle::from_u64(player as u64)), |p| {
                     p.objects.mSelectedViewedUnit.raw() as u64 == self.part
                 })
                 .unwrap_or(false)

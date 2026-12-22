@@ -2065,7 +2065,7 @@ pub fn active_tree(world: &crate::World, player: impl crate::ids::PlayerKey) -> 
 pub(crate) struct PlayerTechnology(pub i32);
 impl crate::units::player::PlayerQuery for PlayerTechnology {
     type Output = Option<TechNodeId>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         world.tech().tree_get(active_tree(world, player)?, self.0)
     }
 }
@@ -2076,7 +2076,7 @@ pub(crate) struct ScenarioPrerequisite(pub i32);
 
 impl crate::units::player::PlayerQuery for ScenarioPrerequisite {
     type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> bool {
         let Some(n) = PlayerTechnology(self.0).read(world, player) else { return false };
         let store = world.tech();
         let Some(tree) = store.fields(n).mTree else { return false };
@@ -2097,7 +2097,7 @@ pub(crate) struct LatestEffect {
 
 impl crate::units::player::PlayerQuery for LatestEffect {
     type Output = bool;
-    fn read(self, world: &crate::World, player: u64) -> bool {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> bool {
         let Some(tree) = active_tree(world, player) else { return false };
         self.in_tree(world.tech(), tree, &world.tech_class_info)
     }
@@ -2553,7 +2553,7 @@ impl BoundTree {
 pub(crate) struct ActiveTree;
 impl crate::units::player::PlayerQuery for ActiveTree {
     type Output = Option<BoundTree>;
-    fn read(self, world: &crate::World, player: u64) -> Self::Output {
+    fn read(self, world: &crate::World, player: Option<PlayerHandle>) -> Self::Output {
         BoundTree::resolve(world, active_tree(world, player)?)
     }
 }

@@ -1110,7 +1110,7 @@ impl PlayerOrder {
                         resource: i32::from(r),
                         amount: amounts[r as usize] as i32,
                     };
-                    transfer.transfer_in(world, PlayerHandle::opt_u64(from), PlayerHandle::opt_u64(to));
+                    transfer.transfer_in(world, from, to);
                 }
                 return Some(PlayerNotice::Tribute { message, from, to, amounts });
             }
@@ -1258,14 +1258,14 @@ pub struct AcceptedResignation {
 
 impl AcceptedResignation {
     pub fn begin(self, world: &mut crate::World) -> Option<crate::units::game_over::Resignation> {
-        let sender = accepted::sender(world, self.slot)?.as_handle();
+        let sender = accepted::sender(world, self.slot)?.handle();
         let view = crate::world::WorldView::header_of(world)?;
         let input = crate::units::game_over::VictoryInput::from(view);
         crate::units::game_over::Resignation::begin(world, sender, input)
     }
 
     pub fn apply_offline(self, world: &mut crate::World, input: crate::units::game_over::VictoryInput) {
-        let Some(sender) = accepted::sender(world, self.slot).map(|p| p.as_handle()) else { return };
+        let Some(sender) = accepted::sender(world, self.slot).map(|p| p.handle()) else { return };
         if let Some(pending) = crate::units::game_over::Resignation::begin(world, sender, input) {
             pending.finish_offline(world);
         }
@@ -1310,7 +1310,7 @@ impl AcceptedEpoch {
     fn prepare(self, world: &crate::World) -> Option<crate::tech::nodes::EpochAdvance> {
         use crate::units::player::PlayerQuery;
         let sender = accepted::sender(world, self.slot)?;
-        let tree = crate::tech::nodes::ActiveTree.read(world, sender.as_handle())?;
+        let tree = crate::tech::nodes::ActiveTree.read(world, Some(sender.handle()))?;
         Some(tree.prepare_advance(world))
     }
 }
@@ -1797,7 +1797,7 @@ impl Simulation for View<'_> {
         use ee_data::world_constants::EEWorldConstant::kWorldDeleteRefundFactor;
         let player = self.owner(unit)?;
         let class = self.0.class(self.0.units().get_by_handle(unit)?.unit.mUnitClass?)?;
-        let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, player.raw_u64())?;
+        let node = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, Some(player))?;
         Some(DeleteRefund { player, node, factor: self.0.data.entry(kWorldDeleteRefundFactor as u32).mFloatValue })
     }
     fn unit_by_id(&mut self, id: u32) -> u64 {
@@ -1855,8 +1855,7 @@ impl Simulation for View<'_> {
         if !class.fields.mCanDisband {
             return None;
         }
-        let technology =
-            crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, PlayerHandle::opt_u64(player));
+        let technology = crate::tech::nodes::PlayerTechnology(class.fields.mTechnology).read(self.0, player);
         Some(DisbandSource { technology, kind: class.fields.mUnitType as i32 })
     }
     fn packed(&mut self, handle: u64) -> bool {
@@ -2526,8 +2525,10 @@ mod tests {
             world.set_player(crate::ids::PlayerId::new(1).unwrap(), p);
             handle
         });
-        let mut h =
-            h.on(Question::Sender, from as i64).on(Question::ByIndex, to as i64).on(Question::Current, to as i64);
+        let mut h = h
+            .on(Question::Sender, from as i64)
+            .on(Question::ByIndex, to.raw_u64() as i64)
+            .on(Question::Current, to.raw_u64() as i64);
         let mut r = record(
             t::PAY_TRIBUTE,
             &[
@@ -2563,7 +2564,7 @@ mod tests {
             h.world,
             [WorldCommand::TributeText {
                 from: PlayerHandle::from_u64(from),
-                to_player: PlayerHandle::from_u64(to),
+                to_player: Some(to),
                 viewer: 2,
                 order: vec![2, 3, 4, 5, 6],
                 amounts
@@ -2587,7 +2588,7 @@ mod tests {
             assert!(world.set_player(crate::ids::PlayerId::new(2).unwrap(), player).is_none());
             sender
         });
-        (h, sender)
+        (h, sender.raw_u64())
     }
 
     #[test]
@@ -2782,7 +2783,7 @@ mod tests {
         let source = world.register_unplaced_player(staged);
         let mut header = crate::world::view_tests::FakeWorld::default();
         header.rts.mNumPlayers = 3;
-        header.rts.mPlayers[1] = source as usize;
+        header.rts.mPlayers[1] = source.raw();
         header.rts.mPlayers[2] = buyer as usize;
         header.fields.mCurrentPlayer = 2;
         crate::world::game_hooks::GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
@@ -2866,10 +2867,10 @@ mod tests {
         let players = [0, 1, 2, 3].map(|slot| {
             let mut p = Box::new(Player::new());
             p.rts.mPlayerID = slot;
-            header.rts.mPlayers[slot as usize] = world.name_player(&mut p) as usize;
+            header.rts.mPlayers[slot as usize] = world.name_player(&mut p).raw();
             world.register_unplaced_player(p)
         });
-        h.answers.push((Question::Current, players[1] as i64));
+        h.answers.push((Question::Current, players[1].raw_u64() as i64));
         let mut r = record(kind, &[(1, &[0])]);
         let Some(AcceptedEdit::Player(PlayerEdit::Record(edit))) = execute(&mut h, 1, kind, 0, &mut r, &[], sim_world)
         else {

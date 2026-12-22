@@ -105,13 +105,11 @@ impl Choice {
                     Some(_) => PlayerId::from_index(slot)
                         .and_then(|id| world.player(id))
                         .filter(|player| player.lists.is_some())
-                        .map_or(0, crate::world::Player::as_handle),
-                    None => published().rts().get().mPlayers[slot] as u64,
+                        .map(crate::world::Player::handle),
+                    None => crate::ids::PlayerHandle::from_raw(published().rts().get().mPlayers[slot]),
                 };
-                if player != 0 {
-                    if let Some(towns) = StormTowns::read(world, player) {
-                        return Draw::Town(towns);
-                    }
+                if let Some(towns) = player.and_then(|player| StormTowns::read(world, player)) {
+                    return Draw::Town(towns);
                 }
                 largest(1)
             }
@@ -565,7 +563,7 @@ fn standalone_routes_use_installed_towns_and_borrowed_continents_without_registr
     let mut human = Box::<Player>::default();
     human.rts.mPlayerID = 1;
     let owner_handle = world.name_player(&mut human);
-    let (_, town) = world.towns_mut().alloc_town(owner_handle);
+    let (_, town) = world.towns_mut().alloc_town(owner_handle.raw_u64());
     world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
     let mut lists = Box::<EeUnitsPlayerLists>::default();
     lists[PlayerList::Towns].push(town);

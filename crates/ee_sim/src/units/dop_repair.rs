@@ -203,8 +203,7 @@ fn repair_wonder(world: &crate::World, handle: u64, version: Version) -> Option<
         .and_then(|node| world.tech().node_data(node))
         .map(|n| n.fields.mKind);
     let loading = wonder_timer(version, kind, unit.unit.mHitPoints, unit.complex.mIsBuilt)?;
-    let player = super::rec::player_handle_in(world, unit.rts.mPlayer);
-    assert_ne!(player, 0, "a player host");
+    let player = unit.rts.mPlayer.and_then(|id| world.player_key(id)).expect("a player host");
     Some(super::player_units::wonders::Pending::added(player, handle, loading))
 }
 

@@ -38,7 +38,7 @@ fn standalone_physics_commits_only_the_issuing_worlds_pending_groups() {
         let (_, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: holder,
+            player: holder.raw_u64(),
             kind: GroupKind::Active,
             references: 1,
             units: vec![unit],
@@ -285,7 +285,7 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
     use ee_sim::units::player_lists::{EeUnitsPlayerLists, PlayerList};
     first.update(|w| {
         let mut lists = Box::<EeUnitsPlayerLists>::default();
-        lists[PlayerList::Allies].push(player_a);
+        lists[PlayerList::Allies].push(player_a.raw_u64());
         w.player_by_handle_mut(player_a).unwrap().lists = Some(lists);
     });
     assert_eq!(first.update(|w| notify_flare(w, player_a, (1, 1))), 1);
@@ -304,8 +304,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
 
     let mut groups_a = GameGroups::for_owner(&first);
     let mut groups_b = GameGroups::for_owner(&second);
-    let group_a = first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a, 0, sim_world));
-    let group_b = second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b, 0, sim_world));
+    let group_a =
+        first.update(|sim_world| group_obj::new(&mut groups_a, GroupKind::Active, player_a.raw_u64(), 0, sim_world));
+    let group_b =
+        second.update(|sim_world| group_obj::new(&mut groups_b, GroupKind::Active, player_b.raw_u64(), 0, sim_world));
     assert_eq!(first.inspect(|w| group_obj::len(w, group_a)), 0);
     assert_eq!(second.inspect(|w| group_obj::len(w, group_b)), 0);
     first.update(|sim_world| group_obj::add(&mut groups_a, group_a, unit_a, sim_world));
@@ -378,16 +380,10 @@ fn standalone_worlds_keep_classes_groups_areas_and_doppelgangers_isolated_withou
         ee_sim::units::player_body::set_selected_viewed_unit(&mut groups_b, player_b, 0, sim_world)
     });
 
-    let town_a = first
-        .update(|sim_world| new_town_in(&first, ee_sim::ids::PlayerHandle::from_u64(player_a).unwrap(), 1, sim_world));
-    let town_b = second
-        .update(|sim_world| new_town_in(&second, ee_sim::ids::PlayerHandle::from_u64(player_b).unwrap(), 1, sim_world));
-    let herd_a = first.update(|sim_world| {
-        new_herd_in(&first, ee_sim::ids::PlayerHandle::from_u64(player_a).unwrap(), (3, 1), sim_world)
-    });
-    let herd_b = second.update(|sim_world| {
-        new_herd_in(&second, ee_sim::ids::PlayerHandle::from_u64(player_b).unwrap(), (4, 1), sim_world)
-    });
+    let town_a = first.update(|sim_world| new_town_in(&first, player_a, 1, sim_world));
+    let town_b = second.update(|sim_world| new_town_in(&second, player_b, 1, sim_world));
+    let herd_a = first.update(|sim_world| new_herd_in(&first, player_a, (3, 1), sim_world));
+    let herd_b = second.update(|sim_world| new_herd_in(&second, player_b, (4, 1), sim_world));
     assert!(second.inspect(|w| w.towns().get(town_a).is_none()));
     assert!(first.inspect(|w| w.towns().get(town_b).is_none()));
     first.update(|sim_world| delete_town_in(&first, town_a, sim_world));
@@ -861,7 +857,7 @@ fn pending_granary(store: &WorldStore) -> (ee_sim::ids::PlayerId, ee_sim::ids::S
         player.buckets[7].count = 1;
         let holder = world.name_player(&mut player);
         let group = world.groups_mut().alloc(Group {
-            player: holder,
+            player: holder.raw_u64(),
             kind: GroupKind::Active,
             references: 1,
             units: vec![handle],

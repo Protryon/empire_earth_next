@@ -136,7 +136,7 @@ pub(super) fn install(world: &mut World, bytes: &[u8]) -> Result<(), &'static st
         }
     }
     for (id, seat) in saved.seats {
-        let owner = world.player_handle(id);
+        let owner = world.player_key(id).ok_or("missing town player")?;
         town_split::stage_native(world, owner, &seat.rows)?;
         let slots = &mut world.player_mut(id).unwrap().lists.as_mut().unwrap()[PlayerList::Towns];
         let mut handles = std::mem::take(slots).into_iter();

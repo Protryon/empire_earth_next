@@ -467,7 +467,7 @@ fn a_launch_drops_a_vanished_exiting_unit() {
     player.buckets[1].count = 1;
     let mut header = FakeWorld::default();
     header.rts.mNumPlayers = 2;
-    header.rts.mPlayers[1] = world.name_player(&mut player) as usize;
+    header.rts.mPlayers[1] = world.name_player(&mut player).raw();
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(pid, player);
     assert_eq!(UnitStep::new(&mut world, unit, false).departure(false), Departure::Ready(false));

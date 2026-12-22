@@ -393,7 +393,7 @@ fn save_load_and_restore_round_trip_the_helpers_on_their_calamities() {
     player.buckets[0x11].first = u[0] as usize;
     player.buckets[0x11].count = 1;
     record.rts.mNumPlayers = 1;
-    record.rts.mPlayers[0] = arena.update(|world| world.register_unplaced_player(player)) as usize;
+    record.rts.mPlayers[0] = arena.update(|world| world.register_unplaced_player(player)).raw();
     let records = crate::world::WorldView::fixture(&record).fixture_records();
     arena.update(|world| crate::world::game_hooks::GameSession::publish(world, records));
     let source = HelperSource { calamity: 40, functor: 140, class_flags: 0x20 };

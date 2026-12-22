@@ -114,7 +114,7 @@ pub(crate) fn is_dummy_head(link: u64) -> bool {
 /// lookup and debit must both use the player's current technology tree.
 pub(super) fn pay_class(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    player: u64,
+    player: crate::ids::PlayerHandle,
     class: Option<UnitClassHandle>,
     sim_world: &mut crate::World,
 ) {
@@ -129,7 +129,7 @@ pub(super) fn pay_class(
                 .and_then(|p| p.objects.mTechnologies)
                 .and_then(|tree| world.tech().tree_get(tree, technology))
                 .map_or(0, crate::ids::TechNodeId::to_raw);
-            if let Some(player) = crate::ids::PlayerHandle::from_u64(player) {
+            if let Some(player) = Some(player) {
                 crate::cp::player_game::pay_in(world, player, node, 0x20, 1.);
             }
         },

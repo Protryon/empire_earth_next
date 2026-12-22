@@ -140,7 +140,8 @@ fn config() -> ClientConfig {
 
 fn retire(store: &WorldStore) {
     for slot in [2, 3] {
-        let mut retire = Some(PlayerRetirement::reset_scripts(store.inspect(|world| world.player_handle(id(slot)))));
+        let mut retire =
+            Some(PlayerRetirement::reset_scripts(store.inspect(|world| world.player_key(id(slot))).unwrap()));
         while let Some(step) = retire {
             retire =
                 store.update(|sim_world| step.advance(sim_world).continue_value().unwrap().resume(store, sim_world));
@@ -397,7 +398,7 @@ fn computer_home_sites_and_repeat_raids_stay_with_their_own_seat() {
     restored.inspect(|world| {
         let cp = world.computer_player(id(2)).unwrap();
         let home = cp.objects.placement.as_ref().unwrap();
-        assert_eq!(home.player, ee_sim::ids::PlayerHandle::from_u64(world.player_handle(id(2))).unwrap());
+        assert_eq!(home.player, world.player_key(id(2)).unwrap());
         assert_eq!(home.town, [9, 4]);
         assert_eq!(home.rust.types_seen, [17, 31].into());
         assert!(home.rust.site_tiles_collected);

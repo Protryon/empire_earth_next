@@ -34,7 +34,7 @@ pub(super) fn citizen_connected(
         }
     };
     let to = cm.continent_at_in(world, end);
-    let flags = crate::units::player_body::citizen_passability_in(world, player.raw_u64());
+    let flags = crate::units::player_body::citizen_passability_in(world, player);
     cm_queries::are_connected(world, start, to, flags)
 }
 
@@ -508,7 +508,7 @@ mod tests {
         let mut cm = EeAStarCmRecord::new();
         cm.tables_mut().tables[EeAStarCmTable::ChokePoints as usize] = vec![0, 11, 22, 33];
         let mut player = Box::new(crate::world::Player::new_computer());
-        let owner_handle = crate::ids::PlayerHandle::from_u64(w.name_player(&mut player)).unwrap();
+        let owner_handle = w.name_player(&mut player);
         let town = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
         let row = w.towns_mut().get_mut(town).unwrap();
         row.town.mContinent = 1;
@@ -717,9 +717,7 @@ mod tests {
         fields.mDropOffDistance = 9;
         fields.mTowerSpacing = 0.5;
         let first = layout_in(&world, &player);
-        let mut placement = super::super::placement::EeCpPlacementObj::new(
-            crate::ids::PlayerHandle::from_u64(world.name_player(&mut player)).unwrap(),
-        );
+        let mut placement = super::super::placement::EeCpPlacementObj::new(world.name_player(&mut player));
         placement.town = [13, 17];
         let computer = player.computer_mut().unwrap();
         computer.objects.placement = Some(placement.into());
@@ -784,7 +782,7 @@ mod tests {
         use crate::units::player_lists::PlayerList;
         let mut w = crate::World::new();
         let mut player = Box::new(crate::world::Player::new());
-        let owner_handle = crate::ids::PlayerHandle::from_u64(w.name_player(&mut player)).unwrap();
+        let owner_handle = w.name_player(&mut player);
         let town = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
         let stale = w.towns_mut().alloc_town(owner_handle.raw_u64()).1;
         w.towns_mut().remove_town(stale).unwrap();

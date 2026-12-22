@@ -1,4 +1,5 @@
 use super::*;
+use crate::ids::PlayerHandle;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Call {
     ContinentId,
@@ -58,7 +59,7 @@ impl ReloadHost for World {
     fn apply_research(&mut self, _: crate::tech::nodes::BoundTree, research: bool, _sim_world: &mut crate::World) {
         self.observe(TechApplySaved, 0, research as i64, 0);
     }
-    fn unload_player_class(&mut self, _: u64, class: i32, _sim_world: &mut crate::World) {
+    fn unload_player_class(&mut self, _: PlayerHandle, class: i32, _sim_world: &mut crate::World) {
         self.observe(UnloadClassMedia, 0, class as i64, 0);
     }
     fn copy_database(&mut self, tree: crate::ids::TechTreeId, _sim_world: &mut crate::World) {
@@ -108,7 +109,7 @@ impl FootprintRecords for World {
 }
 
 impl MediaCheck for World {
-    fn missing_media(&mut self, _p: u64, class: i32, buttons: bool) -> Option<Vec<u8>> {
+    fn missing_media(&mut self, _p: PlayerHandle, class: i32, buttons: bool) -> Option<Vec<u8>> {
         self.observe(ClassStats, 0, class as i64, 0);
         let stats = *self.stats.get(class as u32 as usize)?;
         if stats == 0 {
@@ -117,7 +118,7 @@ impl MediaCheck for World {
         self.observe(if buttons { ButtonLoads } else { StatsMediaCount }, stats, 0, 0);
         (buttons || !self.media.iter().any(|v| v.0 == stats && v.1 != 0)).then(|| media_warning(b"Archer", buttons, 3))
     }
-    fn media_warning(&mut self, _: u64, text: Vec<u8>) {
+    fn media_warning(&mut self, _: PlayerHandle, text: Vec<u8>) {
         self.warnings.push(std::ffi::CString::from_vec_with_nul(text).unwrap());
     }
 }
@@ -126,7 +127,7 @@ impl TownSearch for World {
         self.observe(ContinentId, 0, x as i64, y as i64);
         self.continent
     }
-    fn nearest_town(&mut self, _player: u64, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
+    fn nearest_town(&mut self, _player: PlayerHandle, (x, y): (i32, i32), continent: Option<u16>) -> u64 {
         closest_in_order((x, y), &self.towns.clone(), |town| {
             if let Some(expected) = continent {
                 self.observe(TownContinent, town, 0, 0);
@@ -155,11 +156,11 @@ fn the_nearest_town_is_the_last_of_equals_from_the_end() {
         ..Default::default()
     };
     // town 11 (distance 4) is found before town 10 (also 4): the strict compare keeps 11
-    assert_eq!(nearest_area(&mut w, 1, 0, 0, false), 11);
+    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, false), 11);
     // on continent 7 only town 11
     w.continent = 7;
-    assert_eq!(nearest_area(&mut w, 1, 0, 0, true), 11);
-    assert_eq!(nearest_area(&mut World::default(), 1, 0, 0, false), 0);
+    assert_eq!(nearest_area(&mut w, PlayerHandle::fixture(1), 0, 0, true), 11);
+    assert_eq!(nearest_area(&mut World::default(), PlayerHandle::fixture(1), 0, 0, false), 0);
 }
 
 #[test]
@@ -216,7 +217,7 @@ fn restore_removes_only_the_first_matching_ally_from_each_retained_player() {
         world.set_player(crate::ids::PlayerId::new(id).unwrap(), player);
         handle
     });
-    remove_ally(&mut world, &players[..2], 5);
+    remove_ally(&mut world, &players[..2].iter().map(|p| p.raw_u64()).collect::<Vec<_>>(), PlayerHandle::fixture(5));
     let allies = |p| &world.player_by_handle(p).unwrap().lists.as_ref().unwrap()[PlayerList::Allies];
     assert_eq!(allies(players[0]), &[4, 5]);
     assert_eq!(allies(players[1]), &[4, 5]);
@@ -381,7 +382,7 @@ fn a_game_result_is_announced_once_for_another_player() {
     pl.saved.mGameResult = 0;
     let player = world.name_player(&mut pl);
     header.fields.mCurrentPlayer = 1;
-    header.rts.mPlayers[1] = player as usize;
+    header.rts.mPlayers[1] = player.raw();
     header.rts.mNumPlayers = 2;
     GameSession::publish(&mut world, WorldView::fixture(&header).fixture_records());
     world.set_player(PlayerId::new(1).unwrap(), pl);
@@ -534,7 +535,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
                         reload.file = MemoryFile::new(ee_base::fs::MemoryBuffer::new(1000, true, 1));
                     }
                     owner.update(|w| {
-                        assert_eq!(w.tech().tree_fields(tree).mPlayer.raw() as u64, player);
+                        assert_eq!(w.tech().tree_fields(tree).mPlayer.raw(), player.raw());
                         assert_eq!(w.upgrade(upgrade).unwrap().fields.mMaxHitPoints, 73);
                         let p = w.player_by_handle_mut(player).unwrap();
                         assert_eq!(p.fields.mPopulationLimitBonus, 11);
@@ -565,7 +566,7 @@ fn the_tech_tree_reloads_through_a_memory_file() {
 #[test]
 fn a_class_not_preloaded_leaves_a_warning() {
     let mut w = World { stats: vec![0x90; 8], ..Default::default() };
-    media_check(&mut w, 1, 7, true);
+    media_check(&mut w, PlayerHandle::fixture(1), 7, true);
     assert_eq!(w.warnings.len(), 1);
     assert_eq!(
         media_warning(b"Archer", true, 3),
@@ -575,7 +576,7 @@ fn a_class_not_preloaded_leaves_a_warning() {
     assert_eq!(&media_warning(b"Archer", false, 3)[..22], b"The unit Archer might ");
     // loaded media: no warning
     let mut w = World { stats: vec![0x90; 8], media: vec![(0x90, 2)], ..Default::default() };
-    media_check(&mut w, 1, 7, false);
+    media_check(&mut w, PlayerHandle::fixture(1), 7, false);
     assert!(w.warnings.is_empty());
 }
 
@@ -650,7 +651,7 @@ fn media_report_owns_player_lines_and_walks_only_pooled_units_in_reverse() {
     p.names.mName = crate::wide_text::WideText::from_bytes(b"Ann");
     p.objects.upgrades = vec![0, handle, 0];
     p.lists.get_or_insert_with(Default::default).warnings = vec![c"one".to_owned(), c"two".to_owned()];
-    let players = [0, world.name_player(&mut p)];
+    let players = [0, world.name_player(&mut p).raw_u64()];
     world.set_player(PlayerId::new(3).unwrap(), p);
     for id in 1..=3 {
         let mut u = Box::new(Unit::new(true));
@@ -677,7 +678,7 @@ fn repatrol_follows_the_current_owner_and_retains_only_new_entries() {
         let mut pl = Box::new(crate::world::Player::new());
         pl.lists = Some(Box::default());
         let handle = world.register_unplaced_player(pl);
-        world.stage_player(slot, handle as usize);
+        world.stage_player(slot, handle.raw());
         slot
     });
     let (id, unit) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
@@ -794,7 +795,7 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
     let mut slots = Vec::new();
     for (x, continent) in [(2, 5), (4, 7)] {
         let owner_handle = world.name_player(&mut owner);
-        let town = world.towns_mut().alloc_town(owner_handle).1;
+        let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
         let record = world.towns_mut().get_mut(town).unwrap();
         record.area.tiles.set.insert(ee_base::sparse::TilePoint { x, y: 1 });
         record.town.mContinent = continent;
@@ -803,7 +804,7 @@ fn nearest_town_reads_one_players_live_slots_in_reverse() {
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([slots[0], 0, slots[1]]);
     let handle = world.register_unplaced_player(owner);
-    let nearest = |continent| NearestTown { point: (3, 1), continent }.read(&world, handle);
+    let nearest = |continent| NearestTown { point: (3, 1), continent }.read(&world, Some(handle));
     assert_eq!(nearest(None), slots[1]);
     assert_eq!(nearest(Some(5)), slots[0]);
     assert_eq!(nearest(Some(8)), 0);
@@ -814,7 +815,7 @@ fn patrol_adoption_rechecks_the_towns_live_link() {
     let mut world = crate::World::new();
     let mut owner = Box::new(crate::world::Player::new());
     let owner_handle = world.name_player(&mut owner);
-    let town = world.towns_mut().alloc_town(owner_handle).1;
+    let town = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
     owner.lists = Some(Box::default());
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([0, town]);
     let player = world.register_unplaced_player(owner);
@@ -832,7 +833,7 @@ fn repair_refresh_rechecks_live_slots_within_the_original_length() {
     owner.kind.mKind = crate::units::player_kind::EeUnitsPlayerKindTag::Computer;
     owner.lists = Some(Box::default());
     let owner_handle = world.name_player(&mut owner);
-    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle).1);
+    let towns = [(); 3].map(|_| world.towns_mut().alloc_town(owner_handle.raw_u64()).1);
     owner.lists.as_mut().unwrap()[PlayerList::Towns].extend([towns[0], 0, towns[1]]);
     let player = world.register_unplaced_player(owner);
     assert_eq!(TownRefresh::Normal.next(&mut world, player, &mut None), None);

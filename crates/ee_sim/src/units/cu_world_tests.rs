@@ -1,5 +1,5 @@
 use super::*;
-use crate::ids::GoalId;
+use crate::ids::{GoalId, PlayerHandle};
 use crate::units::cu_records::{ClassField, Link, Query, Trace};
 use std::collections::BTreeMap;
 
@@ -1028,7 +1028,7 @@ fn nearest_town_reads_the_owners_hulls_in_order_and_preserves_missing_areas() {
     player.rts.mPlayerID = 1;
     let mut town = |x| {
         let owner_handle = world.name_player(&mut player);
-        let handle = world.towns_mut().alloc_town(owner_handle).1;
+        let handle = world.towns_mut().alloc_town(owner_handle.raw_u64()).1;
         let p = EeHullPoint::new;
         world.towns_mut().get_mut(handle).unwrap().area.area.set_hull(&[p(x, 0), p(x + 4, 0), p(x + 4, 4), p(x, 4)]);
         handle
@@ -1296,7 +1296,7 @@ fn squadron_queues_use_the_current_unit_owner_at_the_start_of_each_order() {
     let (id, handle) = world.units_mut().insert(unit, false);
     assert_eq!(SquadronQueues.resolve(&world, handle), 1..=3);
     let power = crate::tech_consts::EECivPowerID::kCivPowerParatroopers as i32;
-    crate::units::player_civ::grant_for_test(&mut world, player, power);
+    crate::units::player_civ::grant_for_test(&mut world, PlayerHandle::from_u64(player).unwrap(), power);
     let queues = SquadronQueues.resolve(&world, handle);
     world.units_mut().get_mut(id).unwrap().rts.mPlayer = None;
     assert_eq!(queues, 1..=4);

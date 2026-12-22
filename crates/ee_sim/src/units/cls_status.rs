@@ -803,8 +803,13 @@ mod tests {
         unit.unit.mHitPoints = 1;
         unit.rts.mPlayer = Some(pid);
         let (id, other) = world.units_mut().insert(unit, true);
-        let mut source =
-            CloakSource { unit: 0, player: handle, position: [0.; 3], concealed: true, hidden_from_viewer: false };
+        let mut source = CloakSource {
+            unit: 0,
+            player: handle.raw_u64(),
+            position: [0.; 3],
+            concealed: true,
+            hidden_from_viewer: false,
+        };
         assert_eq!(source.detector(&world, other), None);
         source.player = 0;
         assert_eq!(source.detector(&world, other), Some(2));
