@@ -48724,3 +48724,14 @@ first, its stack walk can fault again before ASan can resolve the original acces
   as active, so the citizen went on gathering. Save version 0.295 holds the mark (`GoalBase::inactive`).
 - A flag that lives for one step still matters when the save falls on that step. When a new goal field is set after
   the goal is made, it belongs in `base_save`, or needs a reason why not.
+
+## Code that already holds the World cannot be put in the right lock order (2026-12-22)
+
+- The server's send thread holds the tick lock for a whole tick and takes the World to deliver the tick to the host. A
+  player's removal runs inside a physics tick, with the World held, and took the tick lock to unregister the player's
+  slot. One player leaving while a tick was delivered could stop the host's game for good.
+- The connect path was cured by taking the tick lock first. The removal cannot do that: its caller's caller has the
+  World. It takes no tick lock now. What the lock had covered was one count (`num_clients`) changed a step after the
+  slot was gone; it changes in the same step now (`MsgMgr::unregister_slot`).
+- Before taking a lock out, list what it protected: here a tick sent to a slot half gone, a slot number given to
+  another client (the transport never reuses one), and the same player removed twice (the slot is found only once).
