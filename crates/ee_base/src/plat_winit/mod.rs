@@ -130,6 +130,11 @@ impl ApplicationHandler<UserEvent> for App {
         if self.state.window.as_ref().is_none_or(|w| w.id() != id) {
             return;
         }
+        if matches!(event, WindowEvent::Moved(_) | WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. }) {
+            if let Some(window) = &self.state.window {
+                window::moved(window);
+            }
+        }
         let out = match event {
             WindowEvent::RedrawRequested => {
                 (self.redraw)();
