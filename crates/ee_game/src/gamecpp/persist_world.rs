@@ -95,8 +95,8 @@ impl Default for SavedWorld {
 impl SavedWorld {
     pub(super) fn capture(zoom: f32, sim_world: &ee_sim::World) -> Self {
         let snapshot = ee_sim::app::teams_ffi::snapshot_with_wonders(sim_world, 0);
-        let world = crate::gamecpp::records::world_fields(&sim_world.shared);
-        let rts = crate::gamecpp::records::world_rts(&sim_world.shared);
+        let world = sim_world.world_record;
+        let rts = sim_world.rts_record;
         Self {
             teams: snapshot.teams,
             pending_replants: Vec::new(),

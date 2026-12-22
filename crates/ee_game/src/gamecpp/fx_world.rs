@@ -28,7 +28,7 @@ fn media_unload(o: u64) {
     super::media_load(o as P, false);
 }
 fn loading_saved_game(sim_world: &ee_sim::World) -> bool {
-    crate::gamecpp::records::world_fields(&sim_world.shared).mLoadingSavedGame
+    sim_world.world_record.mLoadingSavedGame
 }
 fn regions(world: &ee_sim::World) -> Option<ee_render::gfx::effect_obj::EffectRegionsId> {
     ee_sim::world::WorldView::from_world(world)?.map()?.as_map().effect_regions()
@@ -40,17 +40,17 @@ fn in_view(point: &Ge3DPoint, radius: f32) -> bool {
 
 // Creation and queue construction run outside the admitted update. Read
 // the manager's own session here, including while loading a staged game.
-fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>) -> EeGfxEffectTick {
-    scope.session.clock.effect_tick().map(|timing| with_display(timing, scope.world)).unwrap_or_default()
+fn tick(scope: ee_render::gfx::effect_reads::EffectScope<'_>, world: &ee_sim::World) -> EeGfxEffectTick {
+    scope.session.clock.effect_tick().map(|timing| with_display(timing, world)).unwrap_or_default()
 }
 
-pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::world::WorldRead<'_>) -> EeGfxEffectTick {
+pub(crate) fn with_display(timing: EeGfxEffectTick, world: &ee_sim::World) -> EeGfxEffectTick {
     let (w, viewer) = {
-        let fields = *world.view().expect("effect world").fields().get();
+        let fields = world.world_record;
         (fields.mWindDirection, fields.mCurrentPlayer)
     };
     let wind = Ge3DPoint { x: w.x, y: w.y, z: w.z };
-    let world_speed = world.view().expect("effect world").rts().get().mGameSpeed;
+    let world_speed = world.rts_record.mGameSpeed;
     effect_frame(timing, viewer, wind, world_speed)
 }
 
@@ -110,7 +110,7 @@ pub(crate) fn free_slot(world: &ee_sim::world::WorldRead, slot: P, sim_world: &m
 }
 /// The game's manager (`gWorld.mEffectManager`'s; none between games).
 pub(crate) fn current(sim_world: &ee_sim::World) -> Option<std::sync::Arc<EeGfxEffectManager>> {
-    manager_in(super::records::world_fields(&sim_world.shared).mEffectManager as P)
+    manager_in(sim_world.world_record.mEffectManager as P)
 }
 fn memory_file() -> EeGfxEffectFile {
     file(ee_base::fs::path_obj::new_memory_file(ee_base::fs::MemoryBuffer::new(1000, true, 1)))
@@ -125,7 +125,7 @@ fn memory_file_free(file: FileHandle) {
 fn manager_world() -> EeGfxManagerWorld {
     EeGfxManagerWorld {
         damaged_tick: effect_host::damaged_tick,
-        current: |world| manager_in(world.view()?.fields().get().mEffectManager as P),
+        current,
         goals: &effect_host::Markers,
         memory_file,
         memory_file_data: |file| super::with_mem_bytes(file, <[u8]>::to_vec),

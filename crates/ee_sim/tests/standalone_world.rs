@@ -85,7 +85,7 @@ fn optional_probes_do_not_create_an_implicit_world() {
     assert!(read.with_unit(1, |_| ()).is_none());
     assert!(read.with_unit(ee_sim::ids::SavedUnitId::new(7), |_| ()).is_none());
     assert!(ee_sim::world::GroupView::of(&read, 1).is_none());
-    assert!(read.view().is_none());
+    assert!(read.header().is_none());
 }
 
 #[cfg(feature = "test-world")]

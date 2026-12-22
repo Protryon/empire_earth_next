@@ -375,11 +375,7 @@ pub fn game_count_frame() -> bool {
 pub fn game_update(sim_world: &ee_sim::World) {
     let terrain = super::map::terrain_in(sim_world);
     with_game(|m, counts, host| {
-        ambient::update(
-            m,
-            counts,
-            &mut AmbientIoHost(host.0, Some(terrain), super::records::world_fields(&sim_world.shared).mTimeOfDay),
-        )
+        ambient::update(m, counts, &mut AmbientIoHost(host.0, Some(terrain), sim_world.world_record.mTimeOfDay))
     });
 }
 

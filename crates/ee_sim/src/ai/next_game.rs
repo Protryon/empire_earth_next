@@ -29,6 +29,7 @@ use crate::ai::next_save;
 use crate::ai::next_state::*;
 use crate::ai::next_value::ViewEvent;
 use crate::ai::next_value::{self, ClassCost, Enemy, Site, Soldiers, Threat, View};
+use crate::world::view::WorldPublication;
 use crate::world::{ClassView, PlayerView, UnitView, WorldRead, WorldView};
 use ee_base::math::um;
 
@@ -2044,8 +2045,14 @@ fn engine_log(session: &Session, text: &str) {
     crate::ai::manifest::write_engine_log(&session.log, text.as_bytes(), ee_base::error::debug_out);
 }
 
-fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<ScriptInputs<'_>>) -> LuaHost {
+fn new_host(
+    session: &Arc<Session>,
+    seed: u64,
+    me: CpHandle,
+    scripts: Option<(ScriptInputs<'_>, WorldPublication)>,
+) -> LuaHost {
     let source = session.clone();
+    let (scripts, publication) = scripts.unzip();
     let config = Config {
         session: session.clone(),
         seed,
@@ -2058,7 +2065,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
             }) as lua_host::WriteFn
         }),
         check_memory: true,
-        world: scripts.map(|s| s.world.publication()),
+        world: publication,
         open: scripts.map(|_| (crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn, me)),
     };
     LuaHost::new(config, scripts.map(|s| s.source.binding()).as_ref())
@@ -2080,7 +2087,8 @@ fn open(
     script: &[u8],
     host: &dyn TickHost,
 ) -> bool {
-    let mut lua = new_host(session, seed, me, Some(scripts));
+    let publication = host.edit(|world| WorldPublication::of_token(scripts.world, world));
+    let mut lua = new_host(session, seed, me, Some((scripts, publication)));
     let owner = &scripts.source.binding();
     lua.set_installed_time(scripts.installed_time);
     let module = cstr(script);
@@ -2653,7 +2661,7 @@ pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [
     let admitted = match roster {
         crate::ai::MatchRoster::Published(_) => {
             let player = PlayerView::from_world_handle(world, me.0);
-            crate::world::view::WorldPublication::for_player(player).view_in(world).is_some()
+            WorldPublication::for_player(player).view_in(world).is_some()
         }
         crate::ai::MatchRoster::Installed(_) => {
             roster.player(slot as usize).is_some_and(|p| p.handle() == me.0.raw_u64())

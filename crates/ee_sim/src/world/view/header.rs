@@ -1,20 +1,13 @@
-//! Published headers copy each record under its owner's lock. No borrowed
-//! host record survives the call, and a publication carries no arena access.
+//! The published header: the game's own records of a session, which its World owns, and the token that lets an
+//! operation come back to them after it has changed the World.
 
 use super::{EeAppOptionsFields, EeRtsWorldFields, EeWorldFields};
 use crate::world::game_hooks::{ScenarioHeader, SharedWorld};
+use std::sync::Arc;
 
-use parking_lot::RwLock;
-use std::sync::{Arc, Weak};
-
-/// Show the reader a session's record in place, once. Most readers want one member of it.
-pub type ShowRecord<R> = fn(&SharedWorld, &mut dyn FnMut(&R));
-
-/// A session's copy operations. Each function reads only the supplied owner.
+/// Where a game keeps its options. The host still owns these two records.
 #[derive(Debug)]
 pub struct HeaderReaders {
-    pub rts: ShowRecord<EeRtsWorldFields>,
-    pub fields: ShowRecord<EeWorldFields>,
     pub game_options: fn(&SharedWorld) -> EeAppOptionsFields,
     pub lobby_options: fn(&SharedWorld) -> EeAppOptionsFields,
 }
@@ -30,138 +23,91 @@ impl<T> HeaderValue<T> {
 }
 
 #[derive(Clone, Debug)]
-enum Source {
-    Host { session: Weak<SharedWorld>, readers: &'static HeaderReaders },
-    Standalone(Arc<RwLock<OwnedHeader>>),
+enum Options {
+    Host(&'static HeaderReaders),
+    Owned(Box<[EeAppOptionsFields; 2]>),
 }
 
-/// Numeric identities are used for comparison only. The host reads via
-/// session-bound functions, and standalone games own all four records.
+/// The records a session is published with ([`crate::world::game_hooks::GameSession::publish`]).
 #[derive(Clone, Debug)]
-pub struct WorldRecords {
-    source: Source,
+pub struct PublishedWorld {
+    records: Option<Box<(EeRtsWorldFields, EeWorldFields)>>,
+    options: Options,
 }
 
-impl WorldRecords {
-    pub(super) fn host(session: &Arc<SharedWorld>, readers: &'static HeaderReaders) -> Self {
-        Self { source: Source::Host { session: Arc::downgrade(session), readers } }
+impl PublishedWorld {
+    /// A game fills in the records of its World itself. Only its options stay with the host.
+    pub fn host(readers: &'static HeaderReaders) -> Self {
+        Self { records: None, options: Options::Host(readers) }
     }
 
+    /// A standalone session starts with all four records.
     pub fn standalone(
         rts: EeRtsWorldFields,
         fields: EeWorldFields,
         options: EeAppOptionsFields,
         lobby: EeAppOptionsFields,
     ) -> Self {
-        let owned = Arc::new(RwLock::new(OwnedHeader { rts, fields, options, lobby }));
-        Self { source: Source::Standalone(owned) }
-    }
-
-    pub(super) fn same_source(&self, other: &Self) -> bool {
-        match (&self.source, &other.source) {
-            (Source::Host { session: a, readers: x }, Source::Host { session: b, readers: y }) => {
-                a.ptr_eq(b) && std::ptr::eq(*x, *y)
-            }
-            (Source::Standalone(a), Source::Standalone(b)) => Arc::ptr_eq(a, b),
-            _ => false,
-        }
-    }
-
-    fn standalone_header(&self) -> &RwLock<OwnedHeader> {
-        let Source::Standalone(records) = &self.source else { panic!("expected standalone world records") };
-        records
-    }
-
-    pub fn replace_standalone_rts(&self, rts: EeRtsWorldFields) {
-        self.standalone_header().write().rts = rts;
-    }
-
-    pub fn replace_standalone_fields(&self, fields: EeWorldFields) {
-        self.standalone_header().write().fields = fields;
-    }
-
-    /// Publish changed lobby settings without replacing the source observed by an ongoing grant.
-    pub fn replace_standalone_lobby_options(&self, options: EeAppOptionsFields) {
-        self.standalone_header().write().lobby = options;
-    }
-
-    fn project(&self, change: ScenarioHeader) {
-        match &self.source {
-            Source::Host { session, .. } => {
-                let Some(session) = session.upgrade() else { return };
-                match change {
-                    ScenarioHeader::Speed(speed) => session.rts_record.write().mGameSpeed = speed,
-                    change => change.set_field(&mut session.world_record.write()),
-                }
-            }
-            Source::Standalone(records) => {
-                let header = &mut *records.write();
-                match change {
-                    ScenarioHeader::Speed(speed) => header.rts.mGameSpeed = speed,
-                    change => change.set_field(&mut header.fields),
-                }
-            }
-        }
-    }
-
-    /// Read a record in place; a session that ended reads as an empty record.
-    fn with<R: Default, T>(
-        &self,
-        host: impl FnOnce(&HeaderReaders) -> ShowRecord<R>,
-        owned: impl FnOnce(&OwnedHeader) -> &R,
-        read: impl FnOnce(&R) -> T,
-    ) -> T {
-        match &self.source {
-            Source::Host { session, readers } => {
-                let Some(owner) = session.upgrade() else { return read(&R::default()) };
-                let mut read = Some(read);
-                let mut value = None;
-                host(readers)(&owner, &mut |record| value = read.take().map(|read| read(record)));
-                value.expect("a header reader shows its record once")
-            }
-            Source::Standalone(records) => read(owned(&records.read())),
-        }
-    }
-
-    fn read<T: Default>(
-        &self,
-        host: impl FnOnce(&HeaderReaders, &SharedWorld) -> T,
-        owned: impl FnOnce(&OwnedHeader) -> T,
-    ) -> T {
-        match &self.source {
-            Source::Host { session, readers } => {
-                session.upgrade().map(|owner| host(readers, &owner)).unwrap_or_default()
-            }
-            Source::Standalone(records) => owned(&records.read()),
-        }
+        Self { records: Some(Box::new((rts, fields))), options: Options::Owned(Box::new([options, lobby])) }
     }
 }
 
-impl ScenarioHeader {
-    fn set_field(self, fields: &mut EeWorldFields) {
-        match self {
-            Self::Cinematic(enabled) => fields.mInCinematic = enabled,
-            Self::SavedSpeed(speed) => fields.mSavedGameSpeed = speed,
-            Self::Speed(_) => unreachable!("the game speed is a field of the RTS record"),
-            Self::Daylight(hour) => {
-                let (sun, moon) = crate::scenario::player_effects::daylight(hour);
-                fields.mTimeOfDay = hour;
-                fields.mSunDirection = sun;
-                fields.mMoonDirection = moon;
-            }
-        }
+/// One publication of a World: compared by identity, it says whether the World was published anew.
+#[derive(Clone, Debug)]
+pub(crate) struct Publication {
+    id: Arc<()>,
+    header: Header,
+    options: Options,
+}
+
+impl Publication {
+    pub(super) fn same(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.id, &other.id)
+    }
+
+    pub(super) fn header(&self) -> Header {
+        self.header
     }
 }
 
 impl crate::World {
+    pub(crate) fn publish(&mut self, header: PublishedWorld) {
+        if let Some(records) = header.records {
+            (self.rts_record, self.world_record) = *records;
+        }
+        self.publication = Some(Publication {
+            id: Default::default(),
+            header: Header::of_session(&self.shared),
+            options: header.options,
+        });
+    }
+
     /// Whether a game has published its header. A standalone match can run without one.
     pub fn published(&self) -> Option<Header> {
-        self.published_rts.as_ref().map(Header::new)
+        self.publication.as_ref().map(|p| p.header)
+    }
+
+    /// Change the lobby settings of a standalone session. Its publication stays the same.
+    pub fn set_published_lobby_options(&mut self, lobby: EeAppOptionsFields) {
+        match self.publication.as_mut().map(|p| &mut p.options) {
+            Some(Options::Owned(options)) => options[1] = lobby,
+            _ => panic!("expected standalone world records"),
+        }
     }
 
     /// A scenario's change to the header, visible to its next instruction.
-    pub(crate) fn project_header(&mut self, change: ScenarioHeader) {
-        self.published_rts.as_ref().expect("a scenario requires a published header").records.project(change);
+    pub fn project_header(&mut self, change: ScenarioHeader) {
+        match change {
+            ScenarioHeader::Cinematic(enabled) => self.world_record.mInCinematic = enabled,
+            ScenarioHeader::SavedSpeed(speed) => self.world_record.mSavedGameSpeed = speed,
+            ScenarioHeader::Speed(speed) => self.rts_record.mGameSpeed = speed,
+            ScenarioHeader::Daylight(hour) => {
+                let (sun, moon) = crate::scenario::player_effects::daylight(hour);
+                self.world_record.mTimeOfDay = hour;
+                self.world_record.mSunDirection = sun;
+                self.world_record.mMoonDirection = moon;
+            }
+        }
     }
 }
 
@@ -169,171 +115,156 @@ impl crate::World {
 /// [`Header::of`] reads the World as it is now.
 #[derive(Clone, Copy, Debug)]
 pub struct Header {
+    /// Which session, for the check in [`Header::of`] only.
     session: usize,
 }
 
 impl Header {
-    pub(super) fn new(published: &super::PublishedWorld) -> Self {
-        Self { session: published.clock.session() }
+    pub(super) fn of_session(session: &Arc<SharedWorld>) -> Self {
+        Self { session: Arc::as_ptr(session).addr() }
     }
 
     /// The current records of `world`, which must be the World of the session this header came from.
     #[track_caller]
     pub fn of(self, world: &crate::World) -> super::WorldView<'_> {
-        let published = world.published_rts.as_ref().expect("the World has no published header");
-        debug_assert_eq!(self.session, published.clock.session(), "a header of another session");
-        super::WorldView::at(published)
+        assert!(world.publication.is_some(), "the World has no published header");
+        debug_assert_eq!(self.session, Arc::as_ptr(&world.shared).addr(), "a header of another session");
+        super::WorldView::over(world)
     }
 }
 
 #[derive(Clone, Copy)]
 pub(super) enum HeaderRef<'t> {
-    Published(&'t WorldRecords),
+    World(&'t crate::World),
     #[cfg(test)]
     Fixture(&'t crate::world::view_tests::FakeWorld),
 }
 
-impl HeaderRef<'_> {
+impl<'t> HeaderRef<'t> {
     pub(super) fn handle(self) -> usize {
         match self {
-            Self::Published(records) => match &records.source {
-                Source::Host { session, .. } => session.upgrade().map_or(0, |owner| owner.host_world_id()),
+            Self::World(world) => match world.publication.as_ref().map(|p| &p.options) {
+                Some(Options::Host(_)) => world.shared.host_world_id(),
                 // A world publishes one header, so any handle but zero says all of it.
-                Source::Standalone(_) => 1,
+                Some(Options::Owned(_)) => 1,
+                None => 0,
             },
             #[cfg(test)]
             Self::Fixture(_) => crate::world::view_tests::FAKE_HEADER,
         }
     }
 
-    pub(super) fn with_rts<T>(self, read: impl FnOnce(&EeRtsWorldFields) -> T) -> T {
+    pub(super) fn rts(self) -> &'t EeRtsWorldFields {
         match self {
-            Self::Published(records) => records.with(|r| r.rts, |o| &o.rts, read),
+            Self::World(world) => &world.rts_record,
             #[cfg(test)]
-            Self::Fixture(f) => read(&f.rts),
+            Self::Fixture(f) => &f.rts,
         }
     }
 
-    pub(super) fn with_fields<T>(self, read: impl FnOnce(&EeWorldFields) -> T) -> T {
+    pub(super) fn fields(self) -> &'t EeWorldFields {
         match self {
-            Self::Published(records) => records.with(|r| r.fields, |o| &o.fields, read),
+            Self::World(world) => &world.world_record,
             #[cfg(test)]
-            Self::Fixture(f) => read(&f.fields),
+            Self::Fixture(f) => &f.fields,
         }
     }
 
-    pub(super) fn rts(self) -> EeRtsWorldFields {
-        self.with_rts(|rts| *rts)
-    }
-
-    pub(super) fn fields(self) -> EeWorldFields {
-        self.with_fields(|fields| *fields)
+    fn options(
+        self,
+        host: fn(&HeaderReaders) -> fn(&SharedWorld) -> EeAppOptionsFields,
+        index: usize,
+    ) -> EeAppOptionsFields {
+        match self {
+            Self::World(world) => match world.publication.as_ref().map(|p| &p.options) {
+                Some(Options::Host(readers)) => host(readers)(&world.shared),
+                Some(Options::Owned(options)) => options[index],
+                None => Default::default(),
+            },
+            #[cfg(test)]
+            Self::Fixture(f) => [f.options, f.lobby][index],
+        }
     }
 
     pub(super) fn game_options(self) -> EeAppOptionsFields {
-        match self {
-            Self::Published(records) => records.read(|r, s| (r.game_options)(s), |o| o.options),
-            #[cfg(test)]
-            Self::Fixture(f) => f.options,
-        }
+        self.options(|r| r.game_options, 0)
     }
 
     pub(super) fn lobby_options(self) -> EeAppOptionsFields {
-        match self {
-            Self::Published(records) => records.read(|r, s| (r.lobby_options)(s), |o| o.lobby),
-            #[cfg(test)]
-            Self::Fixture(f) => f.lobby,
-        }
+        self.options(|r| r.lobby_options, 1)
     }
-}
-
-#[derive(Debug)]
-struct OwnedHeader {
-    rts: EeRtsWorldFields,
-    fields: EeWorldFields,
-    options: EeAppOptionsFields,
-    lobby: EeAppOptionsFields,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::world::view::{PublishedWorld, WorldRead};
+    use crate::world::{Map, Player, WorldRead, WorldView};
+    use crate::World;
 
     #[test]
-    fn host_reads_follow_only_the_publishing_session_and_do_not_keep_it_alive() {
+    fn a_games_options_come_from_its_own_session_and_its_records_from_its_world() {
         static READERS: HeaderReaders = HeaderReaders {
-            rts: |s, read| {
-                read(&EeRtsWorldFields { mNumPlayers: if s.shutting_down() { 1 } else { 2 }, ..Default::default() })
+            game_options: |s| EeAppOptionsFields {
+                mDifficulty: if s.shutting_down() { 1 } else { 3 },
+                ..Default::default()
             },
-            fields: |s, read| read(&EeWorldFields { mClearing: s.shutting_down(), ..Default::default() }),
-            game_options: |_| EeAppOptionsFields { mDifficulty: 3, ..Default::default() },
             lobby_options: |_| EeAppOptionsFields { mDifficulty: 7, ..Default::default() },
         };
-        let owner = Arc::new(SharedWorld::default());
-        let other = Arc::new(SharedWorld::default());
-        let publication = PublishedWorld::host(&owner, &READERS);
-        let other_publication = PublishedWorld::host(&other, &READERS);
-        assert!(!publication.records.same_source(&other_publication.records));
-        assert!(publication.records.same_source(&PublishedWorld::host(&owner, &READERS).records));
-        let token = WorldRead::records_only(&publication);
-        let view = token.view().unwrap();
-        let before = view.rts();
-        other.begin_shutdown();
-        assert!(!view.fields().get().mClearing);
-        assert_eq!(view.game_options().get().mDifficulty, 3);
-        assert_eq!(view.lobby_options().get().mDifficulty, 7);
-        owner.begin_shutdown();
-        assert!(view.fields().get().mClearing);
-        assert_eq!(view.num_players(), 1);
-        assert_eq!(before.get().mNumPlayers, 2);
-        drop(owner);
-        assert_eq!(view.handle(), 0);
-        assert_eq!(view.num_players(), 0);
-        assert_eq!(view.game_options().get().mDifficulty, 0);
+        let mut owner = World::new();
+        let mut other = World::new();
+        owner.rts_record.mNumPlayers = 2;
+        owner.publish(PublishedWorld::host(&READERS));
+        other.publish(PublishedWorld::host(&READERS));
+        assert!(!owner.publication.as_ref().unwrap().same(other.publication.as_ref().unwrap()));
+        let header = owner.published().unwrap();
+        other.shared.begin_shutdown();
+        assert_eq!(header.of(&owner).num_players(), 2);
+        assert_eq!(header.of(&owner).game_options().get().mDifficulty, 3);
+        assert_eq!(header.of(&owner).lobby_options().get().mDifficulty, 7);
+        owner.shared.begin_shutdown();
+        assert_eq!(header.of(&owner).game_options().get().mDifficulty, 1);
+        assert_eq!(header.of(&other).num_players(), 0);
     }
 
     #[test]
-    fn retained_standalone_copies_preserve_handles_and_observe_explicit_edits() {
-        let mut rts = EeRtsWorldFields { mNumPlayers: 2, ..Default::default() };
+    fn a_header_reads_the_edits_made_since_it_was_taken() {
+        let mut rts = EeRtsWorldFields { mNumPlayers: 2, mMap: 51, ..Default::default() };
         rts.mPlayers[1] = 41;
-        rts.mMap = 51;
-        let mut fields = EeWorldFields { mScenarioManager: 61, ..Default::default() };
-        let records = WorldRecords::standalone(rts, fields, Default::default(), Default::default());
-        let retained = records.clone();
-        assert!(records.same_source(&retained));
-        assert!(!records.same_source(&WorldRecords::standalone(rts, fields, Default::default(), Default::default())));
-        let header = HeaderRef::Published(&retained);
-        let before = header.rts();
-        assert_eq!(before.mPlayers[1], 41);
-        assert_eq!(before.mMap, 51);
-        assert_eq!(header.fields().mScenarioManager, 61);
-        rts.mNumPlayers = 3;
-        fields.mInCinematic = true;
-        assert_eq!(header.rts().mNumPlayers, 2);
-        assert!(!header.fields().mInCinematic);
-        records.replace_standalone_rts(rts);
-        records.replace_standalone_fields(fields);
-        assert_eq!(header.rts().mNumPlayers, 3);
-        assert!(header.fields().mInCinematic);
-        assert_eq!(before.mNumPlayers, 2);
+        let fields = EeWorldFields { mScenarioManager: 61, ..Default::default() };
+        let mut world = World::new();
+        assert!(world.published().is_none());
+        world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
+        let header = world.published().unwrap();
+        let before = *header.of(&world).rts().get();
+        assert_eq!((before.mPlayers[1], before.mMap), (41, 51));
+        assert_eq!(header.of(&world).fields().get().mScenarioManager, 61);
+        world.rts_record.mNumPlayers = 3;
+        world.world_record.mInCinematic = true;
+        assert_eq!(header.of(&world).num_players(), 3);
+        assert!(header.of(&world).in_cinematic());
+        let first = world.publication.clone().unwrap();
+        world.set_published_lobby_options(EeAppOptionsFields { mDifficulty: 4, ..Default::default() });
+        assert_eq!(header.of(&world).lobby_options().get().mDifficulty, 4);
+        assert!(first.same(world.publication.as_ref().unwrap()));
+        world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
+        assert!(!first.same(world.publication.as_ref().unwrap()));
     }
 
     #[test]
-    fn scenario_edits_change_only_the_owned_header_and_keep_daylight_consistent() {
-        use crate::world::game_hooks::ScenarioHeader;
-        let empty =
-            || WorldRecords::standalone(Default::default(), Default::default(), Default::default(), Default::default());
-        let records = empty();
-        let other = empty();
-        let retained = records.clone();
-        let header = HeaderRef::Published(&retained);
-        records.project(ScenarioHeader::SavedSpeed(1.5));
-        records.project(ScenarioHeader::Speed(2.0));
-        records.project(ScenarioHeader::Cinematic(true));
-        records.project(ScenarioHeader::Daylight(0.75));
-        assert_eq!(header.rts().mGameSpeed, 2.0);
-        let fields = header.fields();
+    fn scenario_edits_change_only_their_world_and_keep_daylight_consistent() {
+        let empty = || {
+            PublishedWorld::standalone(Default::default(), Default::default(), Default::default(), Default::default())
+        };
+        let mut world = World::new();
+        let mut other = World::new();
+        world.publish(empty());
+        other.publish(empty());
+        world.project_header(ScenarioHeader::SavedSpeed(1.5));
+        world.project_header(ScenarioHeader::Speed(2.0));
+        world.project_header(ScenarioHeader::Cinematic(true));
+        world.project_header(ScenarioHeader::Daylight(0.75));
+        assert_eq!(world.rts_record.mGameSpeed, 2.0);
+        let fields = &world.world_record;
         assert!(fields.mInCinematic);
         assert_eq!(fields.mSavedGameSpeed, 1.5);
         assert_eq!(fields.mTimeOfDay, 0.75);
@@ -341,34 +272,32 @@ mod tests {
         let xyz = |v: ee_base::math::types::GeVector| [v.x, v.y, v.z];
         assert_eq!(xyz(fields.mSunDirection), xyz(sun));
         assert_eq!(xyz(fields.mMoonDirection), xyz(moon));
-        assert!(!HeaderRef::Published(&other).fields().mInCinematic);
+        assert!(!other.world_record.mInCinematic);
     }
 
     #[test]
     #[cfg(debug_assertions)]
     fn a_header_refuses_the_world_of_another_session() {
-        let publish = |world: &mut crate::World| {
-            let records = WorldRecords::standalone(
+        let publish = |world: &mut World| {
+            world.publish(PublishedWorld::standalone(
                 Default::default(),
                 Default::default(),
                 Default::default(),
                 Default::default(),
-            );
-            world.published_rts = Some(PublishedWorld::new(records, &world.shared));
+            ));
             world.published().unwrap()
         };
-        let mut old = crate::World::new();
+        let mut old = World::new();
         let header = publish(&mut old);
         assert_eq!(header.of(&old).num_players(), 0);
-        let mut new = crate::World::new();
+        let mut new = World::new();
         publish(&mut new);
         assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| header.of(&new).num_players())).is_err());
     }
 
     #[test]
     fn arena_view_resolves_only_the_published_handles_in_the_supplied_world() {
-        use crate::world::{Map, Player};
-        let mut world = crate::World::new();
+        let mut world = World::new();
         let first = world.install_map(Box::new(Map::new(1.)));
         let active = world.install_map(Box::new(Map::new(1.)));
         assert_ne!(first, active);
@@ -377,22 +306,17 @@ mod tests {
         let mut rts = EeRtsWorldFields { mMap: first as usize, mNumPlayers: 2, ..Default::default() };
         rts.mPlayers[1] = player_id as usize;
         let fields = EeWorldFields { mCurrentPlayer: 1, ..Default::default() };
-        let published = PublishedWorld::new(
-            WorldRecords::standalone(rts, fields, Default::default(), Default::default()),
-            &world.shared,
-        );
-        world.published_rts = Some(published.clone());
+        world.publish(PublishedWorld::standalone(rts, fields, Default::default(), Default::default()));
         world.set_player(crate::ids::PlayerId::new(1).unwrap(), player);
         let token = WorldRead::borrowed(&world);
         let live = token.arena_view().unwrap();
         assert_eq!(live.current_player().unwrap().handle(), player_id);
         assert_eq!(live.map().unwrap().handle(), first);
-        let records = WorldRead::records_only(&published);
-        let header = records.view().unwrap();
+        let header = WorldView::header_of(&world).unwrap();
         assert_eq!(header.current_player_handle(), Some(player_id));
         assert_eq!(header.map_handle(), Some(first));
         assert_eq!(header.in_arena(&world).map().unwrap().handle(), first);
-        let other = crate::World::new();
+        let other = World::new();
         assert!(header.in_arena(&other).current_player().is_none());
         assert!(header.in_arena(&other).map().is_none());
     }

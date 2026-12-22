@@ -2,7 +2,7 @@
 //!
 //! The network asks while it holds its communications tick lock, and another thread can wait for that lock with the
 //! World in hand. So the answer is one atomic word: reading it never waits. Every change of the world's roster goes
-//! through [`Present::edit`], which writes the word before the record is released.
+//! through [`Present::edit`], which writes the word before the World's lock is released.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -51,9 +51,4 @@ impl Present {
 fn mask(record: &EeRtsWorldFields) -> u32 {
     let slots = record.mPlayers.iter().take(record.mNumPlayers as usize).enumerate();
     slots.fold(0, |mask, (slot, player)| mask | u32::from(*player != 0) << slot)
-}
-
-/// Two records name the same players in the same slots.
-pub(crate) fn same(a: &EeRtsWorldFields, b: &EeRtsWorldFields) -> bool {
-    a.mNumPlayers == b.mNumPlayers && a.mPlayers == b.mPlayers
 }

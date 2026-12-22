@@ -79,25 +79,6 @@ impl ClockObservation {
         Self(Arc::downgrade(clock))
     }
 
-    #[cfg(not(test))]
-    pub(crate) fn same_source(&self, other: &Self) -> bool {
-        self.0.ptr_eq(&other.0)
-    }
-
-    /// Which session this observes. The allocation stays reserved while an observation exists.
-    pub(crate) fn session(&self) -> usize {
-        self.0.as_ptr() as usize
-    }
-
-    pub(crate) fn observes(&self, clock: &SessionClock) -> bool {
-        std::ptr::eq(self.0.as_ptr(), clock)
-    }
-
-    /// Header readers see only the published interval.
-    pub(crate) fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.0.upgrade()?.snapshot()
-    }
-
     /// Effects can be constructed during loading before the header goes
     /// live. Only the timing fields are copied, with no clock handle.
     pub fn effect_tick(&self) -> Option<crate::world::effect_store::EffectTick> {
@@ -181,25 +162,13 @@ impl ClockState {
 }
 
 impl crate::world::view::ArenaView<'_> {
-    /// [`WorldView::physics`](crate::world::WorldView::physics) with the World at hand, which answers for its own
-    /// clock without the publication.
     pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {
-        let world = self.world();
-        if self.observes_clock(&world.shared.clock) {
-            world.live_timing().map(|_| world.saved_physics())
-        } else {
-            self.header().physics()
-        }
+        self.world().published_physics()
     }
 
     /// One timing field, 0 without a live clock. The waiting daylight input changes none of them.
     fn timing_field(&self, field: impl Fn(&EeUnitsPhysicsSaved) -> i32) -> i64 {
-        let world = self.world();
-        if self.observes_clock(&world.shared.clock) {
-            world.live_timing().map_or(0, |p| field(p).into())
-        } else {
-            self.header().physics().map_or(0, |p| field(&p).into())
-        }
+        self.world().live_timing().map_or(0, |p| field(p).into())
     }
 
     pub fn game_time(&self) -> i64 {
@@ -495,6 +464,11 @@ impl crate::World {
     /// record or reinitializing physics cancels the previous seed.
     pub fn set_loaded_seed(&mut self, seed: Option<u32>) {
         self.loaded_seed = seed;
+    }
+
+    /// The clock a published header shows, while a worker is registered.
+    pub(crate) fn published_physics(&self) -> Option<EeUnitsPhysicsSaved> {
+        self.live_timing().map(|_| self.saved_physics())
     }
 
     /// The time a random trace reports, while a worker is registered.

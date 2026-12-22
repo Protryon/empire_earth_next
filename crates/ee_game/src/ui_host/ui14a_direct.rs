@@ -413,10 +413,7 @@ pub(crate) fn mm_send_flare(x: i64, y: i64) {
 }
 /// `EENewMRecord(kMessageEndCinematic, {gWorld.mSavedGameSpeed})`.
 pub(crate) fn ev_end_cinematic(sim_world: &ee_sim::World) {
-    send(
-        M::kMessageEndCinematic,
-        &[V::float(crate::gamecpp::records::world_fields(&sim_world.shared).mSavedGameSpeed)],
-    );
+    send(M::kMessageEndCinematic, &[V::float(sim_world.world_record.mSavedGameSpeed)]);
 }
 pub(crate) fn send_saved_group_select(group: u32, center_camera: bool) {
     send(M::kMessageSavedGroupSelect, &[V::integer(group as i64), V::integer(center_camera as i64)]);
@@ -678,7 +675,7 @@ pub(crate) fn pl_gate_highlight(
 ) {
     ee_sim::units::ucb_gate::highlight_gate_walls(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(&sim_world.shared, player as usize) as u64,
+        r::player_at(sim_world, player as usize) as u64,
         i64::from(wall_type),
         sim_world,
     )
@@ -691,7 +688,7 @@ pub(crate) fn pl_gate_unhighlight(
 ) {
     ee_sim::units::ucb_gate::clear_gate_highlights(
         &mut ee_sim::units::ucb_gate::game::OwnedGate(owner),
-        r::player_at(&sim_world.shared, player as usize) as u64,
+        r::player_at(sim_world, player as usize) as u64,
         i64::from(wall_type),
         sim_world,
     )
@@ -1410,7 +1407,7 @@ fn gate_ghost(
         &mut crate::gamecpp::ghost_preview::footprint(owner, &session.ghost_units),
         0.0,
         ee_sim::ids::UnitClassHandle::from_u64(gate.unit_class as u64),
-        r::player_at(&sim_world.shared, gate.player as usize) as u64,
+        r::player_at(sim_world, gate.player as usize) as u64,
         sim_world,
     )
 }

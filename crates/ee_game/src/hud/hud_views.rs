@@ -57,7 +57,7 @@ impl<'t> ScreenWorld<'t> {
         Self {
             #[cfg(test)]
             token: scope.token(),
-            live: scope.view(),
+            live: scope.token().arena().and_then(|world| scope.view_in(world)),
         }
     }
 

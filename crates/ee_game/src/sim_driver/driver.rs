@@ -629,7 +629,7 @@ impl Driver {
             self.game.dump_state(owner, &path, sim_world);
         }
         let scope = crate::sim_world::WorldScope::outputs(sim_world);
-        let world = scope.view();
+        let world = scope.view_in(sim_world);
         let count = world.as_ref().map_or(0, |w| w.num_players() as usize);
         let current = world.as_ref().map_or(-1, |w| w.current_player_index());
         let epochs = world.as_ref().map(|w| crate::game_log::player_epochs(w, count, sim_world)).unwrap_or_default();
@@ -658,7 +658,7 @@ impl Driver {
                 run.results.resize(count, 0);
             }
             for (i, epoch) in epochs.into_iter().enumerate().skip(1) {
-                let p = world.and_then(|w| w.in_arena(sim_world).player(i));
+                let p = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).player(i));
                 let result: u32 = p.as_ref().map_or(0, |p| p.player().saved.mGameResult);
                 let epoch = i64::from(epoch);
                 if epoch >= 0 {
@@ -719,11 +719,11 @@ impl Driver {
                 ticks.next_cast_ms += 300000;
                 let n = ticks.casts;
                 ticks.casts += 1;
-                self.game.cast_calamities(owner, world, n, sim_world);
+                self.game.cast_calamities(owner, scope.header(), n, sim_world);
             }
             if options.unit_sweep && time >= ticks.next_unit_sweep_ms {
                 ticks.next_unit_sweep_ms += 300000;
-                self.game.unit_sweep(&mut ticks.unit_sweep, owner, world, sim_world);
+                self.game.unit_sweep(&mut ticks.unit_sweep, owner, scope.header(), sim_world);
             }
             // the mini map's cells and the tile sight every game minute; --app-sweep's cheat lines at five game
             // minutes and storms at ten
@@ -733,7 +733,7 @@ impl Driver {
             }
             if options.app_sweep && ticks.app_sweeps == 0 && time >= 300000 {
                 ticks.app_sweeps = 1;
-                self.game.capture_cheats(owner, world, &shared.recording, sim_world);
+                self.game.capture_cheats(owner, scope.header(), &shared.recording, sim_world);
             }
             if options.app_sweep && ticks.app_sweeps == 1 && time >= 600000 {
                 ticks.app_sweeps = 2;
@@ -827,7 +827,7 @@ impl Driver {
             let mut alive = 0;
             let mut others_done = true;
             for i in 1..count {
-                let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) else { continue };
+                let Some(p) = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).player(i)) else { continue };
                 if i as i64 == current {
                     continue;
                 }
@@ -855,7 +855,7 @@ impl Driver {
         } else {
             let mut all = count > 1;
             for i in 1..count {
-                if let Some(p) = world.and_then(|w| w.in_arena(sim_world).player(i)) {
+                if let Some(p) = scope.view_in(sim_world).and_then(|w| w.in_arena(sim_world).player(i)) {
                     let result: u32 = p.player().saved.mGameResult;
                     if result == 0 {
                         all = false;
@@ -1328,9 +1328,12 @@ impl Driver {
     /// The world's player count and map (under a scoped shared World read guard).
     fn world_ready(&self, session_cell: &'static crate::sim_world::WorldCell, loaded: bool, expected: usize) -> bool {
         let scope = crate::sim_world::WorldScope::read_session(session_cell);
-        let Some(w) = scope.view() else { return false };
-        let n = w.num_players() as usize;
-        (if loaded { n > 1 } else { n == expected }) && w.map_handle().is_some()
+        let Some(header) = scope.header() else { return false };
+        session_cell.inspect(std::panic::Location::caller(), |world| {
+            let w = header.of(world);
+            let n = w.num_players() as usize;
+            (if loaded { n > 1 } else { n == expected }) && w.map_handle().is_some()
+        })
     }
 
     /// The main menu to the end of the game, then the report -> the exit code (0, 3 at the wall timeout, 5 a save
@@ -1385,14 +1388,15 @@ impl Driver {
         sleep_ms(500);
         let scope = crate::sim_world::WorldScope::write_session(session_cell);
         let (count, current) = {
-            let w = scope.view();
-            let count = w.as_ref().map_or(0, |w| w.num_players() as usize);
-            let current = w.as_ref().map_or(-1, |w| w.current_player_index());
+            let header = scope.header();
+            let (count, current) = session_cell.inspect(std::panic::Location::caller(), |world| {
+                header.map(|h| h.of(world)).map_or((0, -1), |w| (w.num_players() as usize, w.current_player_index()))
+            });
             if loaded {
                 // the saved players carry their flags (the harness's loaded game: no civilization pre-empt)
                 let mut results = vec![0; count];
                 session_cell.inspect(std::panic::Location::caller(), |world| {
-                    if let Some(roster) = w.map(|v| v.in_arena(world)) {
+                    if let Some(roster) = header.map(|h| h.of(world).in_arena(world)) {
                         for (i, r) in results.iter_mut().enumerate().skip(1) {
                             if let Some(p) = roster.player(i) {
                                 *r = p.player().saved.mGameResult;
@@ -1406,7 +1410,9 @@ impl Driver {
         };
         if loaded {
             if !options.load_save.is_empty() {
-                if let Some(local) = scope.view().and_then(|v| v.current_player_handle()) {
+                if let Some(local) = session_cell.inspect(std::panic::Location::caller(), |world| {
+                    scope.view_in(world).and_then(|v| v.current_player_handle())
+                }) {
                     session_cell.command(|world| super::sim_host::restore_local_seat(local, &mut self.opt(), world));
                 }
             }
@@ -1441,7 +1447,7 @@ impl Driver {
         } else {
             // the idle human as the harness's civilization pre-empt leaves it, out of the fighting unless
             // --keep-human
-            if let Some((owner, view)) = scope.owner.zip(scope.view()) {
+            if let Some((owner, view)) = scope.owner.zip(scope.header()) {
                 if !options.local_ai.is_empty() {
                     let result = session_cell.command(|world| self.game.prepare_local_ai(owner, view, &options, world));
                     match result {

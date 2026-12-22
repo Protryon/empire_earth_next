@@ -99,12 +99,9 @@ fn verify(ok: bool, line: u32, expression: &CStr) {
 
 /// `EEPPlayerHelper(EEWorld&)`: for saving, the world's existing players, slot count and current player.
 fn pph_from_world(helper: P, sim_world: &ee_sim::World) {
-    let shared = &sim_world.shared;
-    let found: Vec<P> = (0..17).map(|i| crate::gamecpp::records::player_at(shared, i)).filter(|&pl| pl != 0).collect();
-    let (current, max) = (
-        crate::gamecpp::records::world_fields(shared).mCurrentPlayer,
-        crate::gamecpp::records::world_fields(shared).mMaxPlayers,
-    );
+    let found: Vec<P> =
+        (0..17).map(|i| crate::gamecpp::records::player_at(sim_world, i)).filter(|&pl| pl != 0).collect();
+    let (current, max) = (sim_world.world_record.mCurrentPlayer, sim_world.world_record.mMaxPlayers);
     with_roster(helper, |r| {
         r.players.extend(found);
         let f = &mut r.fields;
@@ -903,7 +900,7 @@ pub fn pch_repair(owner: &dyn ee_sim::world::game_hooks::GameWorld, helper: P, s
 /// contagions.
 pub fn pch_save(source: P, major: u32, minor: u32, file: Pf, sim_world: &ee_sim::World) -> i32 {
     let _source = with_pch(source, |c| c.save_source).expect("calamity save source");
-    let world_helper = crate::gamecpp::records::world_fields(&sim_world.shared).mCalamityHelper as P;
+    let world_helper = sim_world.world_record.mCalamityHelper as P;
     let owner = calamity_owner(world_helper).filter(|_| sim_world.calamity_classes.loaded());
     verify(owner.is_some(), 334, c"a[0] != 0");
     if owner.is_none() {

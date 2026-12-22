@@ -13,7 +13,7 @@ use ee_sim::{
     units::player_kind::EeUnitsPlayerKindTag,
     world::{
         game_hooks::{GameSession, LoadQueue, WorldStore},
-        view::{PublishedWorld, WorldRead, WorldRecords},
+        view::PublishedWorld,
         Player,
     },
     World,
@@ -33,13 +33,9 @@ fn published(owner: &WorldStore) -> ee_sim::world::Header {
     owner.inspect(|world| world.published()).expect("published world")
 }
 
-fn publish(world: &mut World, header: &Header) -> PublishedWorld {
-    let publication = PublishedWorld::new(
-        WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
-        &world.shared,
-    );
-    GameSession::publish(world, publication.clone());
-    publication
+fn publish(world: &mut World, header: &Header) {
+    let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
+    GameSession::publish(world, publication);
 }
 
 #[test]
@@ -56,7 +52,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     store.manager_mut(replacement).unwrap().fields.mGameResult = 1;
     header.fields.mScenarioManager = original.to_raw() as usize;
     header.fields.mInCinematic = true;
-    let publication = publish(&mut world, &header);
+    publish(&mut world, &header);
     let owner = WorldStore::new(world);
     let shared = owner.shared();
 
@@ -64,7 +60,7 @@ fn a_dialog_can_replace_the_manager_and_expose_a_previously_hidden_result() {
     assert!(matches!(owner.update(|sim_world| round.run(sim_world)), Continue(RoundAction::Dialog)));
     header.fields.mScenarioManager = replacement.to_raw() as usize;
     header.fields.mInCinematic = false;
-    publication.records.replace_standalone_fields(header.fields);
+    owner.update(|world| world.world_record = header.fields);
     let Break(check) = owner.update(|sim_world| round.run(sim_world)) else {
         panic!("expected a result after the dialog")
     };
@@ -109,10 +105,9 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     manager.fields.mIsMovingCamera = true;
     manager.messages.resize(2);
     manager.timed.entries.push(EeScenarioTimedEntry { mTime: 100, ..Default::default() });
-    let publication = publish(&mut world, &header);
+    publish(&mut world, &header);
     let owner = WorldStore::new(world);
-    let read = WorldRead::from_store(&owner, &publication);
-    let view = read.view().unwrap();
+    let time_of_day = || owner.inspect(|world| world.published().unwrap().of(world).fields().get().mTimeOfDay);
     let shared = owner.shared();
 
     owner.update(|world| world.storms.install_manager(1));
@@ -142,7 +137,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
         owner.update(|sim_world| startup.apply(step, sim_world));
     }
     assert_eq!(owner.inspect(|world| world.storms.enabled_manager()), None);
-    assert_eq!(view.fields().get().mTimeOfDay, 0.75);
+    assert_eq!(time_of_day(), 0.75);
     owner.inspect(|world| {
         let manager = world.scenario().manager(id).unwrap();
         assert!(!manager.fields.mB234);
@@ -152,7 +147,7 @@ fn pending_and_timed_effects_advance_without_a_game_callback() {
     let header = published(&owner);
     let tick = || owner.update(|sim_world| run_offline_round(id, 1, header, &owner, &shared, 1., 0.1, sim_world));
     tick();
-    assert_eq!(view.fields().get().mTimeOfDay, 0.25);
+    assert_eq!(time_of_day(), 0.25);
     let first = owner.inspect(|world| {
         let manager = world.scenario().manager(id).unwrap();
         assert_eq!((manager.fields.mTime, manager.fields.mTriggerTimer), (100., 0.));
@@ -189,7 +184,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
         header.options.mIsScenarioGame = true;
         let id = world.scenario_mut().new_manager();
         header.fields.mScenarioManager = id.to_raw() as usize;
-        let publication = publish(&mut world, &header);
+        publish(&mut world, &header);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 200, ..world.shared.clock.saved() });
         world.publish_clock();
         for slot in 1..=2 {
@@ -202,7 +197,7 @@ fn a_scripted_win_and_a_last_team_win_finish_the_same_offline_seats() {
             world.set_player(PlayerId::new(slot as u8).unwrap(), player);
             teams_ffi::set_team_in(&mut world, slot as usize - 1, &[slot]);
         }
-        publication.records.replace_standalone_rts(header.rts);
+        world.rts_record = header.rts;
         let owner = WorldStore::new(world);
         let shared = owner.shared();
         let header = published(&owner);
@@ -325,10 +320,7 @@ fn first_tick_restores_the_destination_map_and_discard_is_session_local() {
     let published = install(&mut live, 1);
     let staging = install(&mut live, 2);
     header.rts.mMap = published as usize;
-    let publication = PublishedWorld::new(
-        WorldRecords::standalone(header.rts, header.fields, header.options, header.lobby),
-        &live.shared,
-    );
+    let publication = PublishedWorld::standalone(header.rts, header.fields, header.options, header.lobby);
     GameSession::publish(&mut live, publication);
     let live = WorldStore::new(live);
     let offline = WorldStore::default();

@@ -413,7 +413,7 @@ pub trait MsgHost {
     fn humans(&mut self) -> u8;
 
     fn sender(&mut self, message: u64, sim_world: &crate::World) -> Option<PlayerHandle>;
-    fn player(&mut self, index: i64) -> Option<PlayerHandle>;
+    fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle>;
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> u64;
     fn decision(&mut self, kind: DecisionKind, values: &[i64]);
@@ -544,8 +544,8 @@ impl<H: MsgHost + ?Sized> Body<'_, '_, H> {
     fn group(&mut self, player: Option<PlayerHandle>, sim_world: &crate::World) -> u64 {
         self.h.group(player, sim_world)
     }
-    fn player(&mut self, index: i64) -> Option<PlayerHandle> {
-        self.h.player(index)
+    fn player(&mut self, index: i64, sim_world: &crate::World) -> Option<PlayerHandle> {
+        self.h.player(index, sim_world)
     }
     fn current(&mut self, sim_world: &crate::World) -> Option<PlayerHandle> {
         self.h.current(sim_world)
@@ -786,7 +786,7 @@ fn orders<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, message_type: u8, sim_wo
     let (player, group) = match order.route(&b.m) {
         OrderRoute::Independent => (None, 0),
         OrderRoute::NamedGroup(index) => {
-            let player = b.player(i64::from(index));
+            let player = b.player(i64::from(index), sim_world);
             (player, b.group(player, sim_world))
         }
         OrderRoute::Sender => (b.sender(sim_world), 0),
@@ -1198,7 +1198,7 @@ fn players<H: MsgHost + ?Sized>(
         }
         t::PAY_TRIBUTE => {
             let from = b.sender(sim_world);
-            let to = b.player(b.m.u8(6) as i64);
+            let to = b.player(b.m.u8(6) as i64, sim_world);
             let amounts = tribute_amounts(&b.m);
             let order = tribute_order(b.h, &amounts, false);
             PlayerOrder::Tribute { message: b.message, from, to, amounts, order }
@@ -1290,12 +1290,11 @@ impl GameSpeed {
         world: &mut crate::World,
         receiver: &crate::world::game_hooks::SharedWorld,
         ticks_per_second: u32,
-        header: &mut crate::records::EeRtsWorldFields,
     ) {
         if !std::ptr::eq(receiver, world.shared.as_ref()) {
             return;
         }
-        header.mGameSpeed = self.0;
+        world.rts_record.mGameSpeed = self.0;
         world.set_physics_rate(ticks_per_second, self.0);
     }
 }
@@ -2151,7 +2150,7 @@ mod tests {
         fn sender(&mut self, _message: u64, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::Sender) as u64)
         }
-        fn player(&mut self, _index: i64) -> Option<PlayerHandle> {
+        fn player(&mut self, _index: i64, _sim_world: &crate::World) -> Option<PlayerHandle> {
             PlayerHandle::from_u64(self.answer(Question::ByIndex) as u64)
         }
         fn current(&mut self, _sim_world: &crate::World) -> Option<PlayerHandle> {
@@ -2332,22 +2331,21 @@ mod tests {
         let mut game = crate::World::new();
         let receiver = game.shared.clone();
         let mut world = crate::World::new();
-        let mut header = crate::records::EeRtsWorldFields::default();
         let kind = t::GAME_SPEED;
-        let before = header.mGameSpeed;
-        GameSpeed(2.).apply_live(&mut game, &world.shared, 16, &mut header);
-        assert_eq!(header.mGameSpeed, before);
+        let before = game.rts_record.mGameSpeed;
+        GameSpeed(2.).apply_live(&mut game, &world.shared, 16);
+        assert_eq!(game.rts_record.mGameSpeed, before);
         assert_eq!(game.shared.clock.saved(), Default::default());
         for speed in [1.5f32, 0.875] {
             let mut bytes = record(kind, &[(1, &speed.to_le_bytes())]);
             let Some(AcceptedEdit::Speed(input)) = execute(&mut host, 1, kind, 3, &mut bytes, &[], sim_world) else {
                 panic!("expected speed command")
             };
-            input.apply_live(&mut game, &receiver, 23, &mut header);
+            input.apply_live(&mut game, &receiver, 23);
             let live = &game.shared.clock;
             GameSpeed::decode(&Record::new(kind, &mut bytes)).unwrap().apply_in(&mut world, 23);
             let offline = &world.shared.clock;
-            assert_eq!(header.mGameSpeed, speed);
+            assert_eq!(game.rts_record.mGameSpeed, speed);
             assert_eq!(live.standalone_speed(), None);
             assert_eq!(offline.standalone_speed(), Some(speed));
             assert_eq!(live.saved().mTicksPerGameSecond, 23.0 / speed);

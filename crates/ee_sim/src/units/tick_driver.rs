@@ -8,7 +8,7 @@ use crate::astar::pm::{PathMutation, PathUpdate};
 use crate::tech::calamity_record::CalamityTick;
 use crate::world::environment::StormProjection;
 use crate::world::game_hooks::{GameWorld, TickHost};
-use crate::world::{Player, WorldView};
+use crate::world::Player;
 use ee_data::tables::SimulationData;
 use ee_data::world_constants::EEWorldConstant;
 use std::sync::Arc;
@@ -476,7 +476,7 @@ impl<'a> PlayerUpdate<'a> {
     /// capture result separately so delivery finishes before error handling.
     pub fn update_units(
         self,
-        roster: Option<WorldView<'_>>,
+        roster: Option<crate::world::Header>,
         sim_world: &mut crate::World,
     ) -> (AfterUnits<'a>, Result<(), Divergence>) {
         let owner = self.tick.owner;

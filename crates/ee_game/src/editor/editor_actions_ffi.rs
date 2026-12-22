@@ -17,7 +17,7 @@ use crate::editor::editor_form_ffi;
 use crate::editor::editor_unit_ffi::{send_to_unit_tab, UnitEvent};
 use crate::gamecpp::map::terrain_in;
 use crate::gamecpp::mrecord::{self, EeGamecppMrValue};
-use crate::gamecpp::records::{player_at, uc_at_in, unit_handle_opt_in, with_unit_in, world_rts};
+use crate::gamecpp::records::{player_at, uc_at_in, unit_handle_opt_in, with_unit_in};
 use crate::lle::nemsg;
 use crate::sim_world::WorldCell;
 
@@ -33,7 +33,7 @@ impl Host<'_> {
 }
 
 fn map(world: &World) -> usize {
-    world_rts(&world.shared).mMap
+    world.rts_record.mMap
 }
 
 /// Remove a unit as the bulldozer and the deletion do: a resource emptied first, killed, taken from its player.
@@ -95,7 +95,7 @@ impl SeaHost for Host<'_> {
         crate::gamecpp::map_more::paint_rect(self.owner(), map(world), area, t, x, world);
     }
     fn plant(&mut self, class: i32, tile: [i32; 2], world: &mut World) {
-        let player = player_at(&world.shared, 0);
+        let player = player_at(world, 0);
         if ee_sim::units::uu_ffi::can_build_at(self.owner(), player as u64, class, tile, false, world) {
             let player = crate::gamecpp::player_id(player, world) as i32;
             let class = ee_sim::ids::UnitClassHandle::from_raw(uc_at_in(world, class as usize));
@@ -184,11 +184,11 @@ impl SelectionHost for Selection<'_> {
     }
 
     fn unit(&self, id: SavedUnitId, world: &World) -> Option<UnitId> {
-        let unit = crate::rts::world::unit(&world_rts(&world.shared), id.raw(), world);
+        let unit = crate::rts::world::unit(&world.rts_record, id.raw(), world);
         world.units().id_of_handle(unit as u64)
     }
     fn player_unit(&self, player: PlayerId, id: SavedUnitId, world: &World) -> Option<UnitId> {
-        let player = player_at(&world.shared, player.index());
+        let player = player_at(world, player.index());
         let unit = player_units::player_unit_in(world, player as u64, id.raw())?;
         world.units().id_of_handle(unit.as_handle())
     }

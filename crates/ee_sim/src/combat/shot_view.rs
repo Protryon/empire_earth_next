@@ -807,8 +807,7 @@ mod tests {
         let shot =
             Shot { owner, capture: CaptureScope::default(), unit: ids.shot_handle, class: Some(ids.class_handle) };
         let mut live = crate::World::new();
-        let records = crate::world::WorldView::fixture(&header).fixture_records().records;
-        let published = crate::world::view::PublishedWorld::new(records, &live.shared);
+        let published = crate::world::WorldView::fixture(&header).fixture_records();
         owner.update(|w| {
             w.set_standalone_rate(20, 1.);
             crate::world::game_hooks::GameSession::publish(w, published);

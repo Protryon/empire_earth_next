@@ -295,17 +295,17 @@ enum PlayerAction {
     Timer(TimerAction),
 }
 
-struct PlayerSweep<'a> {
+struct PlayerSweep {
     tick: PlayerTick,
-    roster: Option<crate::world::WorldView<'a>>,
+    roster: Option<crate::world::Header>,
     slots: std::ops::Range<usize>,
     events: Option<super::player_events::EventBatch>,
     validation: Option<super::group_obj::GroupValidation>,
 }
 
-impl<'a> PlayerSweep<'a> {
-    fn new(tick: PlayerTick, roster: Option<crate::world::WorldView<'a>>) -> Self {
-        let count = roster.map_or(crate::ids::PlayerId::MAX_SLOTS, |view| view.num_players() as usize);
+impl PlayerSweep {
+    fn new(tick: PlayerTick, roster: Option<crate::world::Header>, world: &crate::World) -> Self {
+        let count = roster.map_or(crate::ids::PlayerId::MAX_SLOTS, |header| header.of(world).num_players() as usize);
         Self { tick, roster, slots: 0..count, events: None, validation: None }
     }
 
@@ -361,7 +361,7 @@ impl<'a> PlayerSweep<'a> {
             }
         }
         let player = self.slots.find_map(|i| match self.roster {
-            Some(view) => view.player_handle(i),
+            Some(header) => header.of(world).player_handle(i),
             None => world.player(crate::ids::PlayerId::from_index(i)?).map(|p| p.as_handle()),
         })?;
         let (unview, unselect) = ViewedUnits::Begin(self.tick.game_time).read(world, player);
@@ -538,8 +538,8 @@ mod sweep {
     }
 
     pub struct UnitUpdates<'a> {
-        roster: Option<crate::world::WorldView<'a>>,
-        players: Option<PlayerSweep<'a>>,
+        roster: Option<crate::world::Header>,
+        players: Option<PlayerSweep>,
         units: UnitSweep,
         recording: &'a Recording,
         /// The unit the draws before this sweep were for.
@@ -565,9 +565,9 @@ mod sweep {
             if let Resume::Player(state) = std::mem::replace(&mut sweep.resume, Resume::NextUnit) {
                 // Sample timing and the roster in the first edit, after any
                 // shift notification. Keep both through later player callbacks.
-                let players = sweep
-                    .players
-                    .get_or_insert_with(|| PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take()));
+                let players = sweep.players.get_or_insert_with(|| {
+                    PlayerSweep::new(world.saved_physics().player_tick(), sweep.roster.take(), world)
+                });
                 if let Some((player, action)) = players.advance(world, state) {
                     sweep.work = Some(Work::Player(player, Box::new(action)));
                     return;
@@ -592,7 +592,7 @@ mod sweep {
     }
 
     impl<'a> UnitUpdates<'a> {
-        pub fn new(roster: Option<crate::world::WorldView<'a>>, recording: &'a Recording) -> Self {
+        pub fn new(roster: Option<crate::world::Header>, recording: &'a Recording) -> Self {
             Self {
                 roster,
                 players: None,

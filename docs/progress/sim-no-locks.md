@@ -6,7 +6,7 @@ an alias, a trait, `arc_swap` or an atomic used as a lock.
 
 `tools/port/sim_locks.py` keeps it so. `tools/rust_build.py gate` runs it. Its `ALLOWED` table lists the files that
 still name a lock, and its numbers only go down. `--list` prints every site. At the start: 32 files, 124 names. Now:
-6 files, 27 names, and none through a type of a lower crate (it was three).
+4 files, 21 names, and none through a type of a lower crate (it was three).
 
 ## Done
 
@@ -79,54 +79,47 @@ Ordered by what to take next. "Threads" is who really touches it.
 
 | Where | What it guards | Threads | Replacement |
 |---|---|---|---|
-| `world/game_hooks.rs` `rts_record`, `world_record`; `world/view/header.rs` | plain copies of world settings | simulation, UI, network, graphics | World fields, published to `ee_game` once a tick: "The world records and the clock" below |
-| `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | with the records, below. The daylight input arrives with the tick |
+| `units/physics_save.rs` `SessionClock` | the published clock (`arc_swap`) | the simulation writes, others read outside the World | "The world records and the clock", below. The daylight input arrives with the tick |
 | `geom/collision.rs`, `geom/graphic_store.rs`, `geom/model_library.rs` | models loaded on demand | the graphics thread and loaders write, the simulation reads | the libraries in `ee_render`. The World holds an immutable snapshot, replaced at a tick boundary. A load has to reach the simulation at the same tick as now. The lane `sim-models-no-locks` has these three files |
 
 Defaults for the shared state in this table (the coordinator's suggestion, not a decision of the user's; a lock that
 needs a real trade-off is reported first):
 
-- The simulation produces and others display (the clock, the world records): a published snapshot.
+- The simulation produces and others display (the clock): a published snapshot.
 - Others produce and the simulation uses (camera, input): copied in at the start of a tick.
 - Loaded once (sound and effect tables): immutable shared tables.
 - Models loaded on demand: the lock in `ee_game` or `ee_render`. New models reach the simulation at a fixed tick.
 
 ## The world records and the clock
 
-These go with the `WorldStore`. A retained `WorldPublication` reads the records with no World at hand
-(`publication.read().view()`), in 42 files.
+`World::rts_record` and `World::world_record` are plain fields. Nothing reads them without the World: every reader the
+port had with no World at hand turned out to run where one can be passed in or borrowed for the read, so no copy of the
+records is published.
 
-- The records become plain fields of the World. The accessors in `ee_game::gamecpp::global_objects`
-  (`with_world_rts`, `with_world_fields` and their `_mut` forms) take the World instead of its `SharedWorld`: about 130
-  mostly mechanical call sites.
-- `WorldPublication` keeps only which session it belongs to, and `view` takes the World.
-- About 20 callers have no World: `physics.rs`, `server.rs`, `preload.rs`, `world.rs`, the ghost preview, the camera's
-  save and load, `sim_host.rs` and the graphics loop's session record. Each gets the World passed in or reads a copy
-  that `ee_game` publishes.
-- The clock is published the same way: `ee_game` copies it after each edit.
-- The game's options records are still callbacks to the host, not fields.
+- `World::publish` makes a World a game with a header. An operation that edits the World between its reads keeps a
+  `Header`, which holds no record, and `Header::of(world)` reads the World as it is now. A debug build stops if the
+  World belongs to another session than the header.
+- A `WorldRead` or a `WorldScope` has a `Header` and `view_in(world)`. There is no view without a World any more, and
+  none can outlive an edit.
+- `World::project_header` is the one way a scenario changes the records.
+- The two options records are still the host's, read through `HeaderReaders`.
+- The clock is next: `ee_game` copies it after each edit.
 
-The readers move first and the storage last: `WorldRead::view` returns a view with no World at hand, so it cannot
-outlive the lock. Each step lands on its own.
+What other threads read without the World:
 
-1. `scenario/` (done). An operation keeps a `Header` across its edits, and `Header::of(world)` reads the records as they
-   are now. A debug build stops if the World belongs to another session than the header.
-   `World::project_header` is the one way a scenario changes the records; the `OutputSink` no longer has a part in it.
-2. `units/`, `app/`, `netmsg/` (done): `WorldRead::view()` becomes `view_in(world)`.
-3. `ai/` and `netmsg/ai_units.rs` (done): a script binding keeps the header and reads it in the World of each query. A
-   `WorldRead` keeps its publication until step 4, because the script's host is made from it.
-4. The records become fields, `view` and the two locks go, and `ee_game` publishes a copy for its readers with no World.
-5. The clock.
+- The HUD's clock and the headless driver's thread: `gamecpp/status.rs`, a copy of the clock, the game speed and "there
+  is a map" that each World edit leaves when it ends. For display only. Nothing that goes into a message, a save or the
+  simulation may use it.
+- The render passes that hold no World: the frame's snapshot (`ro_views::take_render_snapshot`), with the camera, the
+  cinematic flag, the map and the collision spheres flag. It is taken under the World at the start of the frame.
+- The network, which players are present: `rts/roster.rs`, one atomic bit for each slot, written by the same edit that
+  changes the roster. ee_net asks while it holds its communications tick lock, which another thread can wait for with
+  the World in hand, so the answer must neither wait nor be late. A debug build compares the roster and the bits at the
+  end of every edit.
 
-Readers in `ee_game` with no World at hand:
+A tiled map capture (`gamecpp/render_to.rs`) reads the camera's transformation from the World between two frames. It
+has the World's gate at that point, and its camera moves borrow the World in the same places.
 
-- For display only: `gamecpp/status.rs`, a copy of the clock, the game speed and "there is a map" that each World edit
-  leaves when it ends. The HUD's clock and the headless driver's own thread read it. The collision spheres flag comes
-  with the frame's render snapshot. Nothing that goes into a message, a save or the simulation may use these.
-- Which players are present: `rts/roster.rs`, one atomic bit for each slot, written by the same edit that changes the
-  roster. ee_net asks while it holds its communications tick lock, which another thread can wait for with the World in
-  hand, so the answer must neither wait nor be late. A debug build stops when the roster and the bits differ.
-- All others get the World passed in.
 ## The minimap
 
 Decided by the user (2026-12-22): published snapshots, not the same lock moved to `ee_game`. A map one redraw old is

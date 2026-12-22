@@ -44,8 +44,6 @@ ALLOWED = {
     'geom/graphic_store.rs': 8,
     'geom/model_library.rs': 8,
     'units/physics_save.rs': 2,
-    "world/game_hooks.rs": 2,
-    'world/view/header.rs': 4,
 }
 
 

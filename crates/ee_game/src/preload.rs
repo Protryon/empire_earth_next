@@ -109,7 +109,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
         MESSAGE_START_QUEUEING => state().queueing = true,
         MESSAGE_FLUSH_QUEUE => flush_queue(dispatch),
         MESSAGE_LOAD_CLASS | MESSAGE_UNLOAD_CLASS => media_edit(dispatch, |sim_world| {
-            let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
+            let player = crate::gamecpp::records::player_at(sim_world, parameter1 as isize as usize);
             if player != 0 {
                 if let Ok(index) = u16::try_from(parameter2) {
                     ee_sim::units::upgrade_media::UpgradeRequest::class(
@@ -123,7 +123,7 @@ fn handle_message(dispatch: Dispatch<'_>, message: u32, parameter1: usize, param
             }
         }),
         MESSAGE_LOAD_TECHNOLOGY | MESSAGE_UNLOAD_TECHNOLOGY => media_edit(dispatch, |sim_world| {
-            let player = crate::gamecpp::records::player_at(&sim_world.shared, parameter1 as isize as usize);
+            let player = crate::gamecpp::records::player_at(sim_world, parameter1 as isize as usize);
             if player != 0 {
                 let node = crate::tech_tree::objects::get(
                     crate::tech_tree::objects::player_tree(player, sim_world),
@@ -180,9 +180,7 @@ fn load_game(
     let load_type = crate::gamecpp::records::lobby_options(&owner.shared()).mLoadType as i64;
     let saved = load_type == 4 || load_type == 1 || load_type == 2;
     if saved {
-        owner.command(|sim_world| {
-            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = true)
-        });
+        owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = true);
     }
     let state = crate::gamecpp::state::StagedGame::current();
     let created = owner.command(|sim_world| crate::gamecpp::state::create(owner, state, options.0, error.0, sim_world));
@@ -211,9 +209,7 @@ fn load_game(
     let scope = crate::sim_world::WorldScope::write_guard();
     crate::gamecpp::state::reset(state);
     if saved {
-        owner.command(|sim_world| {
-            crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mLoadingSavedGame = false)
-        });
+        owner.command(|sim_world| sim_world.world_record.mLoadingSavedGame = false);
     }
     drop(scope);
     if launched {

@@ -40,8 +40,6 @@ impl Drop for HostRegistration {
 /// records while the unit arena is already borrowed.
 #[derive(Debug)]
 pub struct SharedWorld {
-    pub rts_record: parking_lot::RwLock<crate::records::EeRtsWorldFields>,
-    pub world_record: parking_lot::RwLock<crate::records::EeWorldFields>,
     pub(super) host_world: std::sync::OnceLock<HostRegistration>,
     pub(crate) shutdown: Arc<Shutdown>,
     /// Spans game resets while this session remains alive.
@@ -133,8 +131,6 @@ impl Default for SharedWorld {
         let environment = Arc::new(super::environment::Environment::default());
         let areas = environment.areas.clone();
         Self {
-            rts_record: Default::default(),
-            world_record: Default::default(),
             host_world: Default::default(),
             shutdown: Default::default(),
             recording: environment.calamities.recording.clone(),
@@ -400,7 +396,8 @@ pub enum Access<'a> {
     Fixture,
 }
 
-/// A scenario's change to the published header, visible to its next instruction.
+/// A scenario's change to the published records, visible to its next
+/// instruction ([`crate::World::project_header`]).
 #[derive(Clone, Copy, Debug)]
 pub enum ScenarioHeader {
     Cinematic(bool),
@@ -991,7 +988,7 @@ impl GameSession {
     /// Publish this session's stable RTS records before host initialization.
     /// Release the arena before database compilation or network callbacks.
     pub fn publish(world: &mut crate::World, records: super::view::PublishedWorld) -> Self {
-        world.published_rts = Some(records);
+        world.publish(records);
         Self { ai: world.ai_session.clone(), shared: world.shared.clone() }
     }
 }

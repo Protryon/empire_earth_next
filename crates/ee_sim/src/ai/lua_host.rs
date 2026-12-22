@@ -1580,7 +1580,7 @@ mod tests {
             }
         }
         let mut gameplay = config(10);
-        gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
+        gameplay.world = Some(crate::world::view::WorldPublication::none());
         let owner = Some(&BindingOwner::Game(&TestOwner));
         let script = LuaHost::new(gameplay, owner);
         let replay = LuaHost::new(config(11), None);
@@ -1611,7 +1611,7 @@ mod tests {
             l.push_cfunction(Function::new::<TestCb<2>>());
             l.set_field(-2, c"seed");
         });
-        gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
+        gameplay.world = Some(crate::world::view::WorldPublication::none());
         let owner = BindingOwner::Standalone(weak.clone());
         let mut script = LuaHost::new(gameplay, Some(&owner));
         // The error jumps out of a live binding, after the edit has committed.
@@ -1641,7 +1641,7 @@ mod tests {
         let weak = Rc::downgrade(&store);
         let mut gameplay = config(12);
         gameplay.session = store.inspect(|world| world.ai_session().clone());
-        gameplay.world = Some(crate::world::WorldRead::unpublished().publication());
+        gameplay.world = Some(crate::world::view::WorldPublication::none());
         let owner = BindingOwner::Standalone(weak.clone());
         thread_local! {
             static DRIVER: RefCell<Option<Rc<WorldStore>>> = const { RefCell::new(None) };
