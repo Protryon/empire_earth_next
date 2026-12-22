@@ -655,7 +655,7 @@ pub mod game {
             if let Some(max) =
                 self.inspect_unit(piece, |_, u| u.stats().map(|s| s.max_hit_points()), sim_world).flatten()
             {
-                let hp = ((max as i32 as f32) * health).round_ties_even() as i32 as i64;
+                let hp = ee_base::math::um::rint((max as i32 as f32) * health) as i32 as i64;
                 eu_body::game::set_hit_points_in(self.0, piece, hp, sim_world);
             }
         }

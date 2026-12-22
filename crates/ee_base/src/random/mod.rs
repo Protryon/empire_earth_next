@@ -52,7 +52,7 @@ impl URandom {
 /// `UMFloatToLong`: `lrintf` in the default rounding mode (round half to even). Out-of-range values are the x86
 /// conversion's "indefinite" value on Windows, but these never occur in the generator's arithmetic.
 pub fn float_to_long(value: f32) -> i32 {
-    value.round_ties_even() as i32
+    crate::math::um::rint(value) as i32
 }
 
 /// The original `URandom`: the seed and the generator's own constants, which `generate` uses (always the constants
@@ -88,7 +88,7 @@ impl LcgRandom {
     pub fn generate_int(&mut self, min: i32, max: i32) -> i32 {
         let limit = max.wrapping_add(1);
         let value = self.generate() * limit.wrapping_sub(min) as f32 + min as f32;
-        let result = value.round_ties_even() as i32;
+        let result = crate::math::um::rint(value) as i32;
         if result == limit {
             max
         } else {

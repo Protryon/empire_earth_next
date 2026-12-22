@@ -476,7 +476,7 @@ pub struct WalkedPiece<M, T> {
 
 /// `lrintf`: the nearest integer, ties to even (the classic's `float_to_long`).
 fn round_even(v: f32) -> i64 {
-    v.round_ties_even() as i64
+    ee_base::math::um::rint(v) as i64
 }
 
 /// The root's level of detail from its size on the screen: `(1 - min(1, size x 800 / width / detail)) x count`,

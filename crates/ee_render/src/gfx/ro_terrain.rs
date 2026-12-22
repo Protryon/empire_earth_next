@@ -295,7 +295,7 @@ pub const STAR_TEXTURE_NAME: &str = r"textures\stars";
 
 /// A vertex colour's bytes as the classic model stored them (`SetColor`, `SetOpacity`: `lrintf(c * 255)`).
 fn color_bytes(c: EeGfxColor, opacity: f32) -> [u8; 4] {
-    let byte = |v: f32| (v * 255.0).round_ties_even().clamp(0.0, 255.0) as u8;
+    let byte = |v: f32| ee_base::math::um::rint(v * 255.0).clamp(0.0, 255.0) as u8;
     [byte(c.red), byte(c.green), byte(c.blue), byte(opacity)]
 }
 
@@ -544,7 +544,7 @@ mod tests {
         assert_eq!(dome.indices, indices16(&SKY_INDICES));
         assert_eq!(dome.indices[105..], [0, 2, 1]);
         assert_eq!((dome.blend, dome.light, dome.texture), (SkyBlend::Opaque, SkyLight::White, None));
-        let byte = |v: f32| (v * 255.0).round_ties_even() as u8;
+        let byte = |v: f32| ee_base::math::um::rint(v * 255.0) as u8;
         assert_eq!(
             dome.vertices[9].color[..3],
             [byte(sky.sky_colors[9].red), byte(sky.sky_colors[9].green), byte(sky.sky_colors[9].blue)]

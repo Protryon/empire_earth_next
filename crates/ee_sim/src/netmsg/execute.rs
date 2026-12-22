@@ -32,7 +32,7 @@ const DISBAND_REFUND: f32 = 0.75;
 /// `UMFloatToLong` (`lrintf`) as the x86-64 build computes it: round half to even, the conversion's "indefinite"
 /// value for NaN or out of range.
 fn lrintf(value: f32) -> i32 {
-    let rounded = value.round_ties_even();
+    let rounded = ee_base::math::um::rint(value);
     if (-2_147_483_648.0..2_147_483_648.0).contains(&rounded) {
         rounded as i32
     } else {
