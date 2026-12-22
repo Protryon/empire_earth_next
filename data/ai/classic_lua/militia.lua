@@ -37,7 +37,13 @@ local function soldiers_of(ids)
     return out, hp, at
 end
 
-local function retreat(memory, ids, x, y, time)
+local function retreat(memory, ids, x, y, time, source, notice)
+    local rm = R.state(memory)
+    local gold, iron = 0, 0
+    if memory.cp and memory.cp.epoch == 2 then
+        gold, iron = #rm.lists.gold, #rm.lists.iron
+    end
+    R.add_idle_batch(rm, ids)
     local mi = memory.militia or {}
     memory.militia = mi
     mi.retreat = mi.retreat or {}
@@ -45,6 +51,14 @@ local function retreat(memory, ids, x, y, time)
         mi.retreat[id] = time
     end
     ai.move(ids, x, y, {forced = true})
+    -- Keep the withdrawal reason next to the move receipt in the game log.
+    if notice then print(notice) end
+    -- Losing the last assigned miner can release the Bronze reserve before
+    -- the next job assignment, even when the workers all survive.
+    if (gold > 0 and #rm.lists.gold == 0) or (iron > 0 and #rm.lists.iron == 0) then
+        print(string.format("classic_lua reserve.empty source=%s gold=%d/%d iron=%d/%d pending=%d",
+            source, gold, #rm.lists.gold, iron, #rm.lists.iron, memory.civ and memory.civ.advancing and 1 or 0))
+    end
 end
 
 -- The economy still avoids new jobs within ten tiles. A smaller recall
@@ -396,8 +410,7 @@ local function militia(memory, victim, attacker_player, time)
             for _, c in ipairs(citizens) do
                 ids[#ids + 1] = c.id
             end
-            R.add_idle_batch(rm, ids)
-            retreat(memory, ids, hx, hy, time)
+            retreat(memory, ids, hx, hy, time, "militia")
         end
         if hx ~= nil and nearby > 0 then
             add_zone(memory, x, y, time, "militia", targeted)
@@ -805,9 +818,8 @@ function M.flee(view, memory)
             end
         end
         if #run > 0 then
-            for _, id in ipairs(run) do R.add_idle(rm, id) end
-            retreat(memory, run, view.town_x, view.town_y, view.time)
-            print(string.format("classic_lua tower.recall gather=%d build=%d other=%d", gather, build, other))
+            retreat(memory, run, view.town_x, view.town_y, view.time, "tower",
+                string.format("classic_lua tower.recall gather=%d build=%d other=%d", gather, build, other))
         end
     end
     -- the herds given up: they expire after 10 minutes; the hunters within their range leave
@@ -850,11 +862,8 @@ function M.flee(view, memory)
         end
     end
     if #run > 0 then
-        for _, id in ipairs(run) do
-            R.add_idle(rm, id)
-        end
-        retreat(memory, run, view.town_x, view.town_y, view.time)
-        print(string.format("classic_lua flee n=%d zones=%d", #run, #rm.danger))
+        retreat(memory, run, view.town_x, view.town_y, view.time, "danger",
+            string.format("classic_lua flee n=%d zones=%d", #run, #rm.danger))
     end
 end
 

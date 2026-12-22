@@ -315,6 +315,15 @@ function M.reserve_share(view, memory)
     return share, e ~= nil and e.cost or nil
 end
 
+-- Which part of the reserve would this purchase spend?
+local function draws_on(stock, cost, n, reserved, share)
+    for _, r in ipairs(RES) do
+        local c = (cost[r] or 0) * n
+        local keep = (reserved[r] or 0) * share // 1000
+        if c > 0 and keep > 0 and stock[r] - c < keep then return r end
+    end
+end
+
 -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
 function M.can_afford(view, memory, cost, n, class, is_epoch)
     if is_epoch and T.cheat(memory, "epochs") then
@@ -391,19 +400,25 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
         else
             for _, r in ipairs(RES) do
                 if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
+                    -- Report the first check per step that can dip into Bronze
+                    -- savings. Only the command receipt proves a purchase.
+                    if view.epoch == 2 and not citizen and share == 1000 and memory.civ and memory.civ.advancing
+                        and (r == "iron" or r == "gold") then
+                        R.memo("reserve_release", function()
+                            local spent = draws_on(view.stock, cost, n, reserved, share)
+                            if not spent then return end
+                            print(string.format("classic_lua reserve.release kind=%s share=%d pending=1 gold=%d iron=%d"
+                                .. " need=%d draw=%s class=%s n=%d", r, share, #rm.lists.gold, #rm.lists.iron,
+                                reserved[r] - view.stock[r], spent, class or "tech", n))
+                            return true
+                        end)
+                    end
                     return true
                 end
             end
         end
     end
-    for _, r in ipairs(RES) do
-        local c = (cost[r] or 0) * n
-        local keep = (reserved[r] or 0) * share // 1000
-        if c > 0 and keep > 0 and view.stock[r] - c < keep then
-            return false
-        end
-    end
-    return true
+    return not draws_on(view.stock, cost, n, reserved, share)
 end
 
 -- ---------------------------------------------------------------------------------------------------------------

@@ -41,6 +41,32 @@ class RetreatsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "changed resource"):
             savings.observe(lines + [lines[0].replace("kind=iron", "kind=gold")], 1)
 
+    def test_playtest_separates_missing_iron_from_spending_gold(self):
+        lines = [
+            "EE-AI 10 p2 next next.print classic_lua reserve.empty source=danger gold=27/27 iron=12/0 "
+            "pending=1 | f=3538 w=38 s=70 g=1306 i=1221",
+            "EE-AI 10 p2 next next.print classic_lua reserve.release kind=iron share=1000 pending=1 "
+            "gold=27 iron=0 need=99 draw=gold class=priest n=2 | f=3553 w=38 s=70 g=1306 i=1221",
+            "EE-AI 10 p2 next next.cmd train a=1076 result=ok | f=3503 w=38 s=70 g=1181 i=1221",
+            "EE-AI 10 p2 next next.cmd train a=1076 result=refused | f=3403 w=38 s=70 g=1181 i=1221",
+            "EE-AI 11 p2 next next.print classic_lua reserve.release kind=iron share=1000 pending=1 "
+            "gold=27 iron=0 need=99 draw=food class=tech n=1",
+        ]
+        row, = savings.observe(lines, 2, details=True)
+        self.assertEqual((row["metal"], row["shortfall"], row["draw"]), ("iron", 99, "gold"))
+        self.assertEqual((row["requested"], row["quantity"], row["orders"]), ("priest", 2, 1))
+        self.assertEqual((row["net_food"], row["net_gold"], row["net_iron"]), (50, 125, 0))
+        accepted = "EE-AI 10 p2 next next.cmd train a=1076 result=ok | f=3453 w=38 s=70 g=1056"
+        second, = savings.observe(lines[:3] + [accepted], 2, details=True)
+        self.assertEqual((second["orders"], second["net_food"], second["net_gold"]), (2, 100, 250))
+        self.assertIsNone(second["net_iron"])
+        self.assertIsNone(row["deposit_ms"])
+        self.assertFalse(savings.observe(lines, 1, details=True))
+        missing, = savings.observe(lines[:1], 2, details=True)
+        self.assertIsNone(missing["shortfall"])
+        self.assertIsNone(missing["net_food"])
+        self.assertEqual(missing["orders"], 0)
+
     def test_exit_requires_identical_members_and_a_different_confirmed_goal(self):
         control = dict(evacuations=[order(20, 2, 3)])
         new = dict(order(20, 3, 2), x=12)
