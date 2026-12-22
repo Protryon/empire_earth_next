@@ -79,7 +79,7 @@ pub(crate) fn directory_checksum(mut directory: FsFileMut<'_>, pattern: &CStr) -
     let mut files = Vec::new();
     loop {
         let name = found.0.file.bytes();
-        if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()) != 0 {
+        if ee_base::plat_core::utf8::compare_folded(name, excluded.as_bytes()).is_ne() {
             files.push(TempSpec::clone_from(&found.0));
         }
         if directory.next_file(&mut found.0).is_err() {
@@ -228,18 +228,8 @@ pub fn entry_is_command(argument: &[u8], command: &[u8]) -> bool {
 
 /// The tokens of `text` between `separators` as byte strings (UString::Tokenize; NestedTokenize with `"` quotes).
 pub fn entry_tokens(text: &[u8], separators: &[u8], quoted: bool) -> Vec<Vec<u8>> {
-    let pairs = if quoted { nested_tokenize(text, separators, b'"', b'"') } else { tokenize(text, separators) };
-    pairs
-        .into_iter()
-        .map(|(first, last)| {
-            let (first, end) = (first as usize, (last as usize).wrapping_add(1));
-            if first < end && end <= text.len() {
-                text[first..end].to_vec()
-            } else {
-                Vec::new()
-            }
-        })
-        .collect()
+    let tokens = if quoted { nested_tokenize(text, separators, b'"', b'"') } else { tokenize(text, separators) };
+    tokens.into_iter().map(<[u8]>::to_vec).collect()
 }
 
 /// What the command line asks (EEParseCommandLine's matches, in order).

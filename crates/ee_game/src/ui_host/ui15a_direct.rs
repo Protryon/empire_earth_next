@@ -1745,14 +1745,9 @@ pub(crate) fn ug_save_error() {
     crate::gamecpp::server_direct::display_message(&message, false, true);
 }
 
-/// `reinterpret_cast<FSFile*>(file)->GetFile().GetLength()`.
-pub(crate) fn ug_file_name_length(file: FileHandle) -> u64 {
-    file.with(|f| f.spec().file.len() as u64)
-}
-
-/// `reinterpret_cast<FSFile*>(file)->GetFile().Find(gScenarioExtension, 0)`.
-pub(crate) fn ug_file_scenario_at(file: FileHandle) -> u64 {
-    file.with(|f| ee_base::ustring::find(&f.spec().file, gobj::gScenarioExtension, 0) as u64)
+/// Whether the file's name holds the scenario extension.
+pub(crate) fn ug_file_is_scenario(file: FileHandle) -> bool {
+    file.with(|f| ee_base::ustring::find(&f.spec().file, gobj::gScenarioExtension, 0).is_some())
 }
 
 /// `SIM_RUN`.

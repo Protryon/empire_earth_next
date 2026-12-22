@@ -41,7 +41,7 @@ fn sorted_rows(mut rows: Vec<(Terrain, i32)>, mut lookup: impl FnMut(i32) -> Opt
         }
         let Some(name) = lookup(b.1) else { return false };
         let first = core::mem::replace(&mut previous, name);
-        ee_base::plat_core::utf8::compare_folded(&first, &previous) < 0
+        ee_base::plat_core::utf8::compare_folded(&first, &previous).is_lt()
     });
     rows.into_iter().map(|row| row.0).collect()
 }

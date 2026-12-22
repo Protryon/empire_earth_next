@@ -1356,7 +1356,7 @@ pub fn tp_ui_manager() -> Option<crate::ui_runtime::ui_objects::ManagerKey> {
 
 /// The post-game summary's campaign name `EqualsIgnoreCase(name)` (`PlatMbsICmp`).
 fn pgs_campaign_is(global: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global) == 0
+    ee_base::plat_core::utf8::compare_folded(&with_cfm(|m| m.campaign_name.clone()), global).is_eq()
 }
 
 /// `->mCampaignName.EqualsIgnoreCase(gCampaignEEDemo)`.

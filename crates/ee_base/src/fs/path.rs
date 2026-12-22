@@ -25,7 +25,7 @@ pub fn path_find(
         let root = startup_directory();
         for d in directories {
             let mut directory = TempSpec::clone_from(&d.0);
-            if directory.0.first_file(&pattern, &mut found.0, &volume, &root).is_ok() {
+            if directory.0.first_file(&pattern, &mut found.0, volume, root).is_ok() {
                 if let Some(out) = out_directory {
                     out.assign(&found.0);
                 }

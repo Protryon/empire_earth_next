@@ -394,18 +394,17 @@ impl FileSpec {
     /// backslash) and file name; the startup directory when the path has 2 bytes or less or no backslash.
     pub fn init_path(&mut self, in_path: &[u8], startup_volume: &[u8], startup_directory: &[u8]) {
         let in_path = until_nul(in_path);
-        let length = in_path.len() as u32;
-        if length > 2 {
+        if in_path.len() > 2 {
             self.volume.assign_bytes(&in_path[..2]);
             if in_path.last() == Some(&b'\\') {
                 self.directory.assign_bytes(&in_path[2..]);
                 self.file.clear();
             } else {
-                let index = find_backwards(in_path, b"\\", u32::MAX);
-                if index != length {
-                    // (a path whose only backslash is its first byte wraps to all the bytes after the volume)
-                    self.directory.assign_bytes(substring(in_path, 2, index.wrapping_sub(1)));
-                    self.file.assign_bytes(&in_path[index as usize + 1..]);
+                if let Some(index) = find_backwards(in_path, b"\\", in_path.len()) {
+                    // (a path whose only backslash is its first byte has all the bytes after the volume here)
+                    let end = if index == 0 { in_path.len() } else { index + 1 };
+                    self.directory.assign_bytes(&in_path[2..end]);
+                    self.file.assign_bytes(&in_path[index + 1..]);
                 } else {
                     self.volume.assign_bytes(startup_volume);
                     self.directory.assign_bytes(startup_directory);
@@ -750,9 +749,11 @@ impl FileSpec {
             out.volume.assign_bytes(self.volume.bytes());
             out.directory.assign_bytes(self.directory.bytes());
         } else {
-            let index = find_backwards(&self.directory, b"\\", (self.directory.len() as u32).wrapping_sub(2));
+            let directory = self.directory.bytes();
+            // (the search starts before the last byte, the directory's own backslash)
+            let above = find_backwards(directory, b"\\", directory.len().wrapping_sub(2));
             out.volume.assign_bytes(self.volume.bytes());
-            out.directory.assign_bytes(substring(&self.directory, 0, index.wrapping_add(1)));
+            out.directory.assign_bytes(above.map_or(directory, |index| &directory[..=index]));
         }
         out.file.assign_bytes(b"");
         reset(out);
@@ -1078,13 +1079,6 @@ fn fits(parts: &[&[u8]]) -> bool {
     parts.iter().fold(0u32, |n, s| n.wrapping_add(s.len() as u32)) <= MAX_PATH
 }
 
-/// `length` bytes of `text` from `start`, as far as it has them.
-fn substring(text: &[u8], start: u32, length: u32) -> &[u8] {
-    let start = (start as usize).min(text.len());
-    let end = start.saturating_add(length as usize).min(text.len());
-    &text[start..end]
-}
-
 /// The fields every output spec of the original reset: closed, no handle or stream (dropped unclosed), read access.
 fn reset(s: &mut FileSpec) {
     abandon(std::mem::take(&mut s.handle));
@@ -1148,7 +1142,11 @@ pub(crate) fn read_text_file(volume: &[u8], directory: &[u8], file: &[u8]) -> Op
 /// backslash) and directory (the rest, with a backslash added) into `out`'s volume and directory.
 pub fn volume_and_directory(in_path: &[u8], out: &mut FileSpec) {
     let in_path = until_nul(in_path);
-    let end = if in_path.starts_with(b"\\\\") { find(in_path, b"\\", 2) as usize } else { in_path.len().min(2) };
+    let end = if in_path.starts_with(b"\\\\") {
+        find(in_path, b"\\", 2).unwrap_or(in_path.len())
+    } else {
+        in_path.len().min(2)
+    };
     let (volume, directory) = in_path.split_at(end);
     out.volume.assign_bytes(volume);
     out.directory.assign_bytes(directory);

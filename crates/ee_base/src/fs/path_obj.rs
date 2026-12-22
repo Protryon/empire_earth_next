@@ -10,7 +10,7 @@ use crate::fs::handle::FileHandle;
 use crate::fs::memfile::MemoryBuffer;
 use crate::fs::path::{path_find, path_list_directories};
 use crate::fs::spec::{startup_directory, startup_volume, FileSpec, FsFileMut, FsFileRef, MemoryFile, TempSpec};
-use crate::ustring::compare as ustring_compare;
+use crate::ustring::compare;
 
 /// A file found on a path: its spec and, for an archive's member, the decompressed bytes. It owns them, so it stays
 /// usable after the path changes.
@@ -215,7 +215,7 @@ impl FsNameList {
     }
 
     pub fn insert(&mut self, name: &CStr) {
-        let at = self.names.binary_search_by(|n| ustring_compare(n.as_bytes(), name.to_bytes()).cmp(&0));
+        let at = self.names.binary_search_by(|n| compare(n.as_bytes(), name.to_bytes()));
         if let Err(i) = at {
             self.names.insert(i, name.to_owned());
         }

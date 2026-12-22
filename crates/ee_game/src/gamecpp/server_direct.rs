@@ -16,7 +16,7 @@ use crate::ui_runtime::{world_form::FormKey, world_stack};
 use ee_base::ustring::until_nul as text;
 
 pub(super) fn mbs_iequal(a: &[u8], b: &[u8]) -> bool {
-    ee_base::plat_core::utf8::compare_folded(text(a), text(b)) == 0
+    ee_base::plat_core::utf8::compare_folded(text(a), text(b)).is_eq()
 }
 
 pub(super) fn mbs_equal(a: &[u8], b: &[u8]) -> bool {

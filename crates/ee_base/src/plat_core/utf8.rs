@@ -4,8 +4,10 @@
 //! `STRAY_BASE + byte` so that no two texts compare equal unless their bytes are, and never a step past a terminator.
 //! Case folding is Unicode's simple lower-case mapping (one character to one character), the same on every system.
 //!
-//! Every function here works on byte slices without a terminator; `string.rs` wraps them for the C API, which works
-//! on NUL-terminated text (a NUL is never a continuation byte, so a sequence can be decoded lazily up to it).
+//! Every function here works on byte slices without a terminator. Goldens: `golden_crt_1252.txt`, replayed by
+//! `utf8_golden.rs`.
+
+use std::cmp::Ordering;
 
 /// A stray byte's character: `STRAY_BASE + byte` (U+DC80..U+DCFF, a range no well-formed text decodes to).
 pub const STRAY_BASE: u32 = 0xDC00;
@@ -118,17 +120,6 @@ pub fn bytes_of_chars(s: &[u8], n: usize) -> usize {
     at
 }
 
-/// The characters in the first `n` bytes; a character started inside them counts (`_mbsnccnt`).
-pub fn chars_in_bytes(s: &[u8], n: usize) -> usize {
-    let mut at = 0;
-    let mut count = 0;
-    while at < n.min(s.len()) {
-        at = next(s, at);
-        count += 1;
-    }
-    count
-}
-
 /// Unicode's simple lower-case mapping of a character, itself when there is none or it is not one character.
 pub fn fold(cp: u32) -> u32 {
     match char::from_u32(cp) {
@@ -157,62 +148,12 @@ pub fn upper(cp: u32) -> u32 {
     }
 }
 
-/// Compares two texts character by character with the case folded: the difference of the first folded characters
-/// that differ (as `_stricmp`), 0 when equal.
-pub fn compare_folded(a: &[u8], b: &[u8]) -> i32 {
-    compare_folded_bytes(a, b, usize::MAX)
-}
-
-/// `compare_folded` over at most `bytes` bytes of each (a character started inside them counts whole).
-pub fn compare_folded_bytes(a: &[u8], b: &[u8], bytes: usize) -> i32 {
-    let (mut ia, mut ib) = (0, 0);
-    while ia < bytes && ib < bytes {
-        let x = if ia < a.len() { decode(&a[ia..]) } else { (0, 1) };
-        let y = if ib < b.len() { decode(&b[ib..]) } else { (0, 1) };
-        let (fx, fy) = (fold(x.0), fold(y.0));
-        if fx != fy {
-            return fx as i32 - fy as i32;
-        }
-        if fx == 0 {
-            return 0;
-        }
-        ia += x.1;
-        ib += y.1;
+/// The order of two texts by their characters with the case folded (`_stricmp`'s); a NUL ends a text.
+pub fn compare_folded(a: &[u8], b: &[u8]) -> Ordering {
+    fn folded(s: &[u8]) -> impl Iterator<Item = u32> + '_ {
+        chars(s).map(|(_, cp, _)| fold(cp)).take_while(|&cp| cp != 0)
     }
-    0
-}
-
-/// `compare_folded` over at most `n` characters of each.
-pub fn compare_folded_chars(a: &[u8], b: &[u8], n: usize) -> i32 {
-    let (mut ia, mut ib) = (0, 0);
-    for _ in 0..n {
-        let x = if ia < a.len() { decode(&a[ia..]) } else { (0, 1) };
-        let y = if ib < b.len() { decode(&b[ib..]) } else { (0, 1) };
-        let (fx, fy) = (fold(x.0), fold(y.0));
-        if fx != fy {
-            return fx as i32 - fy as i32;
-        }
-        if fx == 0 {
-            return 0;
-        }
-        ia += x.1;
-        ib += y.1;
-    }
-    0
-}
-
-/// Byte order (`strcmp`'s, which is code point order for well-formed text): -1, 0 or 1.
-pub fn compare(a: &[u8], b: &[u8]) -> i32 {
-    match a.cmp(b) {
-        std::cmp::Ordering::Less => -1,
-        std::cmp::Ordering::Equal => 0,
-        std::cmp::Ordering::Greater => 1,
-    }
-}
-
-/// `compare` over at most `n` characters of each (`_mbsncmp`).
-pub fn compare_chars(a: &[u8], b: &[u8], n: usize) -> i32 {
-    compare(&a[..bytes_of_chars(a, n)], &b[..bytes_of_chars(b, n)])
+    folded(a).cmp(folded(b))
 }
 
 /// The in-place case change of `s` where the mapping keeps a character's byte length (`_mbslwr`/`_mbsupr`): the
@@ -232,24 +173,9 @@ pub fn map_in_place(s: &mut [u8], map: fn(u32) -> u32) {
     }
 }
 
-/// The offset of the character `cp` in `s`, if any (`_mbschr`).
-pub fn find_char(s: &[u8], cp: u32) -> Option<usize> {
-    chars(s).find(|&(_, c, _)| c == cp).map(|(at, _, _)| at)
-}
-
 /// `_ismbcspace` of a character: the C locale's white space (the layout breaks words only there).
 pub fn is_space(cp: u32) -> bool {
     cp == 0x20 || (0x09..=0x0D).contains(&cp)
-}
-
-/// `_ismbcdigit` of a character: an ASCII digit.
-pub fn is_digit(cp: u32) -> bool {
-    (0x30..=0x39).contains(&cp)
-}
-
-/// `_ismbblead` of a byte: it starts a multi-byte sequence.
-pub fn is_lead(b: u8) -> bool {
-    lead_len(b) > 1
 }
 
 /// Text with every stray byte replaced by U+FFFD (what a display shows).
@@ -310,6 +236,10 @@ pub fn from_cp1252(s: &[u8]) -> Vec<u8> {
     }
     out
 }
+
+#[cfg(test)]
+#[path = "utf8_golden.rs"]
+mod golden;
 
 #[cfg(test)]
 mod tests {
@@ -375,9 +305,6 @@ mod tests {
         assert_eq!(prev(s, 1), 0);
         assert_eq!(bytes_of_chars(s, 2), 3);
         assert_eq!(bytes_of_chars(s, 99), s.len());
-        assert_eq!(chars_in_bytes(s, 2), 2, "a character started inside the bytes counts");
-        assert_eq!(chars_in_bytes(s, 3), 2);
-        assert_eq!(chars_in_bytes(s, 99), 5);
         // stray bytes step one at a time, forwards and backwards
         let t = [b'a', 0x80, 0x80, 0xC3];
         assert_eq!(char_len(&t), 4);
@@ -411,31 +338,19 @@ mod tests {
 
     #[test]
     fn folded_comparison_matches_stricmp_on_ascii_and_folds_latin() {
-        assert_eq!(compare_folded(b"Hello", b"hELLO"), 0);
-        assert!(compare_folded(b"abc", b"ABD") < 0);
-        assert!(compare_folded(b"b", b"A") > 0);
-        assert!(compare_folded(b"_", b"a") < 0, "lower-case folding: '_' before the letters");
-        assert_eq!(compare_folded(b"", b"a"), -97);
-        assert_eq!(compare_folded(b"ab", b"abc"), -99, "a prefix sorts first");
-        assert_eq!(compare_folded("É".as_bytes(), "é".as_bytes()), 0);
-        assert_eq!(compare_folded("ÉCOLE".as_bytes(), "école".as_bytes()), 0);
-        assert!(compare_folded("é".as_bytes(), "z".as_bytes()) > 0, "by code point after folding");
-        assert_eq!(compare_folded("ß".as_bytes(), "ss".as_bytes()), 0xDF - 0x73, "no full folding");
-        assert_eq!(compare_folded_bytes(b"Data\\Units", b"DATA\\Other", 5), 0);
-        assert!(compare_folded_bytes(b"Data\\Units", b"DATA\\Other", 6) > 0);
-        assert_eq!(
-            compare_folded_bytes("ÉA".as_bytes(), "éB".as_bytes(), 2),
-            0,
-            "a character started inside counts whole"
-        );
-        assert_eq!(compare_folded_chars("ÉA".as_bytes(), "éB".as_bytes(), 1), 0);
-        assert!(compare_folded_chars("ÉA".as_bytes(), "éB".as_bytes(), 2) < 0);
-        assert_eq!(compare(b"a", b"b"), -1);
-        assert_eq!(compare("é".as_bytes(), "z".as_bytes()), 1, "byte order is code point order");
-        assert_eq!(compare_chars("éa".as_bytes(), "éb".as_bytes(), 1), 0);
-        assert_eq!(compare_chars("éa".as_bytes(), "éb".as_bytes(), 2), -1);
+        let order = |a: &str, b: &str| compare_folded(a.as_bytes(), b.as_bytes());
+        assert_eq!(order("Hello", "hELLO"), Ordering::Equal);
+        assert_eq!(order("abc", "ABD"), Ordering::Less);
+        assert_eq!(order("b", "A"), Ordering::Greater);
+        assert_eq!(order("_", "a"), Ordering::Less, "lower-case folding: '_' before the letters");
+        assert_eq!(order("", "a"), Ordering::Less);
+        assert_eq!(order("ab", "abc"), Ordering::Less, "a prefix sorts first");
+        assert_eq!(order("ab\0c", "AB"), Ordering::Equal, "a NUL ends a text");
+        assert_eq!(order("ÉCOLE", "école"), Ordering::Equal);
+        assert_eq!(order("é", "z"), Ordering::Greater, "by code point after folding");
+        assert_eq!(order("ß", "ss"), Ordering::Greater, "no full folding");
         // two different stray bytes are different characters
-        assert_ne!(compare_folded(&[0xC3], &[0xC4]), 0);
+        assert_ne!(compare_folded(&[0xC3], &[0xC4]), Ordering::Equal);
     }
 
     #[test]
@@ -453,15 +368,8 @@ mod tests {
     }
 
     #[test]
-    fn predicates_and_search() {
+    fn white_space_is_the_c_locales() {
         assert!(is_space(0x20) && is_space(0x09) && is_space(0x0D) && !is_space(0xA0) && !is_space(b'x' as u32));
-        assert!(is_digit(b'7' as u32) && !is_digit(b'a' as u32) && !is_digit(0x0663));
-        assert!(!is_lead(b'A') && !is_lead(0x80) && is_lead(0xC3) && is_lead(0xF0) && !is_lead(0xFF));
-        let s = "aé€\n".as_bytes();
-        assert_eq!(find_char(s, 0x20AC), Some(3));
-        assert_eq!(find_char(s, b'\n' as u32), Some(6));
-        assert_eq!(find_char(s, 0x82), None, "a trail byte is not a character");
-        assert_eq!(find_char(&[0xC3, b'a'], STRAY_BASE + 0xC3), Some(0));
     }
 
     #[test]
