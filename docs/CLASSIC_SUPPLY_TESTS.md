@@ -89,7 +89,7 @@ The [overlay recipes](../tools/classic_ai/pilots/recovery/overlays.txt)
 give the variant, its parent or `-`, and the steps in order.
 `module@revision` reads the committed file. `+` applies the
 patch for this variant and `+name` reuses another variant's patch.
-All 156 reconstructions matched the original script
+All 170 reconstructions matched the original script
 bytes. The tested seat inherits unchanged files from its control.
 The `game` saves use the 16-module template. The added module in
 the incumbent is inert, with no calls in its army or economy code.
@@ -1965,3 +1965,183 @@ Use the accepted `next.cmd train` receipts for player two at
 the balance after the last accepted command of each batch.
 The reserve log gives the class of the first check. More
 than one class can be trained in that step.
+
+## Testing a backup Granary near home
+
+Use the same [High and Low starts](#testing-the-retry-over-a-whole-match),
+including the 72:00 `clearstore` and 83:08 `turngranary` saves.
+The [results](CLASSIC_BACKUP_GRANARY.md) compare `turngranary`
+with `backupgrain`. The first save has the older control.
+Use the same executable, `EE_AI_EXP` and `moves` as above.
+
+```bash
+backup="$plots/backup"
+lua tools/classic_ai/granary_backup_tests.lua
+python3 -I "$recipes/granary_pairs_tests.py"
+replay_plots "$backup/early" "$living/open/1323416794" "$danger/whole-clearstore" \
+    4320000 turngranary waitgrainturn sparegrainturn stuckgrainturn closegrain insidegrain neargrain || exit 1
+cmp docs/classic_backup_early.csv "$backup/early/positions.csv" || exit 1
+key=1323416794.2.4320
+cmp "$backup/early/turngranary/$key/ticks" "$backup/early/waitgrainturn/$key/ticks" || exit 1
+replay_plots "$backup/check" "$living/open/1323416794" "$danger/whole-clearstore" \
+    4320000 backupgrain || exit 1
+cmp "$backup/check/backupgrain/$key/ticks" "$backup/early/neargrain/$key/ticks" || exit 1
+
+high_replay() {
+    local tag=$1 output=$2
+    python3 -I "$runner/local_trial.py" "$output" --exe "$simLiving" \
+        --source "$late" --candidate-seat 2 --incumbent "$danger/old" \
+        --control "$danger/whole-turngranary" --candidate "$moves/$tag/classic_lua" \
+        --at-ms 4988000 --until-seconds 7200
+}
+trials=()
+for tag in waitgrain sparegrain closegrain insidegrain neargrain backupgrain
+do
+    run="$backup/late/$tag"
+    high_replay "$tag" "$run" || exit 1
+    if [[ $tag != backupgrain ]]; then trials+=(--trial "$tag" "$run"); fi
+done
+cmp "$late/resume-4988000/ticks" "$backup/late/waitgrain/ticks" || exit 1
+cmp "$backup/late/neargrain/ticks" "$backup/late/backupgrain/ticks" || exit 1
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --supply --metal --fishing \
+    --deposits "${trials[@]}" > "$backup/late.csv"
+cmp docs/classic_backup_late.csv "$backup/late.csv" || exit 1
+```
+
+Run the two versions from Prehistoric on High. For the prototype
+verify the reload at 83:08, and for the default at minute 81
+between the first order and the first delivery. `LOADED` is a
+separate load marker. Count only `CT` records when checking the
+number of ticks.
+
+```bash
+for tag in neargrain backupgrain
+do
+    cp -R "$danger/whole-turngranary" "$backup/whole-$tag"
+    cp "$moves/$tag/classic_lua/"*.lua "$backup/whole-$tag/"
+    at=4988000
+    if [[ $tag == backupgrain ]]; then at=4860000; fi
+    python3 -I "$runner/local_duel.py" "$backup/$tag" --exe "$simLiving" \
+        --incumbent "$danger/old" --candidate "$backup/whole-$tag" \
+        --candidate-seat 2 --resources high --opponent-civ "Byzantine Rome" \
+        --local-player-limits --seed 1323416794 --seconds 7200 \
+        --verify-save-at-ms "$at" || exit 1
+done
+cmp "$backup/neargrain/ticks" "$backup/backupgrain/ticks" || exit 1
+python3 -I "$recipes/granary_pairs.py" --label backupgrain --module build.lua --module econ.lua \
+    --pair "$late" "$backup/backupgrain" --positions "$backup/high.csv" --sites "$backup/high-sites.csv"
+python3 -I "$recipes/crew_losses.py" --game control "$late" \
+    --game backupgrain "$backup/backupgrain" > "$backup/high-jobs.csv"
+for table in high high-sites high-jobs
+do
+    cmp "docs/classic_backup_$table.csv" "$backup/$table.csv" || exit 1
+done
+```
+
+For the Low games, inherit the same staged modules as the
+previous default. Use the helper again below for the other
+one-sided trials. The optional fourth argument selects a save
+for later tests.
+
+```bash
+low_start() {
+    local tag=$1 seed=$2 root=$3 seat=$((1 + $2 % 2))
+    local options=()
+    if [[ -n $4 ]]; then options+=(--verify-save-at-ms "$4"); fi
+    if [[ ! -d "$root/$tag-seat" ]]; then
+        mkdir -p "$root"
+        cp -R "$plots/turn-seat" "$root/$tag-seat"
+        cp "$moves/$tag/classic_lua/"*.lua "$root/$tag-seat/"
+    fi
+    python3 -I "$runner/local_duel.py" "$root/$tag/$seed" --exe "$simLiving" \
+        --seed "$seed" --seconds 9000 --random-civ --candidate-seat "$seat" \
+        --incumbent "$danger/whole-livecash" --candidate "$root/$tag-seat" "${options[@]}"
+}
+pairs=()
+for seed in {504..519}
+do
+    low_start backupgrain "$seed" "$backup/low" "" || exit 1
+    pairs+=(--pair "$plots/final/$seed" "$backup/low/backupgrain/$seed")
+done
+python3 -I "$recipes/granary_pairs.py" --label backupgrain --module build.lua --module econ.lua \
+    --audit-skips "${pairs[@]}" --positions "$backup/low.csv" --sites "$backup/low-sites.csv"
+cmp docs/classic_backup_low.csv "$backup/low.csv" || exit 1
+cmp docs/classic_backup_low-sites.csv "$backup/low-sites.csv" || exit 1
+```
+
+`--audit-skips` checks games with identical ticks for the same
+ordered events as usual, allowing only complete additional
+Granary requests with a matching `no_home_site` skip in the
+changed seat. The count is in `extra_skips_same_ticks`. The
+scorer also counts `build.stalled` as a new request at the
+front of the queue, matching `cancel_stalled` in the builder.
+
+## Full games with a different repair or recruitment rule
+
+Use `low_start` above and the [earlier 110-minute saves](#four-positions-with-distant-worker-deaths).
+The tests change only the challenger. `wallcrew` and `covercrew`
+each change the army and civilization managers. `nexthead` changes
+only training. See the [selected maps](CLASSIC_REMOTE_HELPERS.md#fresh-games-with-fewer-distant-helpers).
+
+```bash
+lua "$recipes/wall_repair_tests.lua" "$moves/wallcrew/classic_lua"
+fresh="$helpdir/full"
+for tag in wallcrew covercrew nexthead
+do
+    modules=(--module army.lua --module civ.lua)
+    case $tag in
+        wallcrew) seeds=(506 518 515 517); table=wall_open ;;
+        covercrew) seeds=(505 506 511 518); table=cover_open ;;
+        nexthead) seeds=(517); table=nexthead_open; modules=(--module units.lua) ;;
+    esac
+    pairs=()
+    jobs=()
+    for seed in "${seeds[@]}"
+    do
+        at=""
+        if [[ $tag == wallcrew && ( $seed == 506 || $seed == 518 ) ]]; then at=6600000; fi
+        low_start "$tag" "$seed" "$fresh" "$at" || exit 1
+        source_game="$plots/final/$seed"
+        new_game="$fresh/$tag/$seed"
+        pairs+=(--pair "$source_game" "$new_game")
+        jobs+=(--game control "$source_game" --game "$tag" "$new_game")
+    done
+    python3 -I "$recipes/granary_pairs.py" --label "$tag" "${modules[@]}" "${pairs[@]}" \
+        --positions "$fresh/$table.csv" --sites "$fresh/$table-sites.csv" || exit 1
+    cmp "docs/classic_$table.csv" "$fresh/$table.csv" || exit 1
+    if [[ $tag != nexthead ]]; then
+        python3 -I "$recipes/crew_losses.py" "${jobs[@]}" > "$fresh/$table-jobs.csv"
+        cmp "docs/classic_$table-jobs.csv" "$fresh/$table-jobs.csv" || exit 1
+    fi
+done
+```
+
+The 506 experiment on defenders starts with the wall rule
+already in place. Keep its control separate from the regular
+506 save. The observer checks immediate eligibility for a single
+purchase in the branch where the entire request fits under the
+population cap but fails the cost check. A busy producer or a
+request larger than the remaining population space can leave
+other unfilled orders outside this count.
+
+```bash
+replay_110() {
+    local tag=$1 seed=$2 source=$3 policy=$4 output=$5
+    python3 -I "$runner/local_trial.py" "$output" --exe "$simLiving" \
+        --incumbent "$danger/whole-livecash" --source "$source" --candidate-seat "$((1 + seed % 2))" \
+        --control "$policy" --candidate "$moves/$tag/classic_lua" \
+        --at-ms 6600000 --until-seconds 9000
+}
+source_game="$fresh/wallcrew/506"
+trials=()
+for tag in bankwatch heldguard
+do
+    run="$fresh/guards/$tag/506"
+    replay_110 "$tag" 506 "$source_game" "$fresh/wallcrew-seat" "$run" || exit 1
+    trials+=(--trial "$tag" "$run")
+done
+cmp "$fresh/guards/bankwatch/506/ticks" "$source_game/resume-6600000/ticks" || exit 1
+python3 -I tools/classic_ai/territory_rows.py --withdrawals --supply --metal --fishing \
+    --deposits "${trials[@]}" > "$fresh/guard_506.csv"
+cmp docs/classic_guard_506.csv "$fresh/guard_506.csv" || exit 1
+```

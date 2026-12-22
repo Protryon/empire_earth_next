@@ -1,0 +1,9 @@
+seed,seat,policy,from_ms,through_ms,repair_orders,lost_sites,lost_completed,lost_walls,lost_built_walls,identified,distant,repair,gather,build,attack,recent_repair,hit_before_order,wall,unknown_site,near_site,repair_targets
+505,2,control,0,,210,48,39,0,0,139,24,9,11,1,0,9,6,0,0,8,4
+505,2,covercrew,0,,143,49,39,0,0,86,34,3,22,0,6,3,1,0,0,3,3
+506,1,control,0,,750,67,35,17,16,248,118,92,18,4,2,91,48,63,25,51,19
+506,1,covercrew,0,,764,69,40,2,2,275,67,43,12,1,9,43,19,3,37,4,16
+511,2,control,0,,505,102,44,5,1,163,18,9,6,2,0,9,7,2,1,5,5
+511,2,covercrew,0,,555,121,62,5,1,166,18,6,4,1,6,6,2,2,2,4,6
+518,1,control,0,,284,43,31,8,8,120,47,31,12,0,2,31,30,20,10,15,9
+518,1,covercrew,0,,290,55,40,8,8,87,32,10,18,1,2,10,10,9,0,7,5

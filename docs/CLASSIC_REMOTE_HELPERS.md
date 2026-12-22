@@ -289,3 +289,86 @@ but cannot prove what caused a later farm loss. The only verdict
 possible from these saves alone is that Classic can prevent a
 large fraction of the repeated trips. Games from Prehistoric can
 test the effect of giving up repairs earlier in the match.
+
+## Fresh games with fewer distant helpers
+
+Two rules went back to Prehistoric after the shorter tests. Both
+retain the original builder and regular construction check. They
+limit the extra 31-second pass after a nearby citizen death.
+`wallcrew` applies to distant walls and gates, `covercrew` to
+distant buildings without a friendly soldier nearby. These are
+selected examples with a high number of repair deaths in at
+least one arm. The two groups overlap and should stay separate.
+
+| [Wall test](classic_wall_open.csv) | [Distant deaths after repair](classic_wall_open-jobs.csv) | Of those at known wall or gate targets | Change in all land losses | Change in buildings lost | Change in food | Change in all deposits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 506 | 92 → 27 | 63 → 3 | −45 | +15 | −2,107 | −1,234 |
+| 518 | 31 → 10 | 20 → 9 | −16 | +12 | +2,643 | +4,175 |
+| 515 | 8 → 29 | 2 → 2 | −76 | −118 | +11,208 | +8,993 |
+| 517 | 7 → 11 | 3 → 8 | +44 | +19 | +3,821 | +2,782 |
+
+The difference in **documented wall targets** was 88 → 22.
+Unknown targets went from 36 to 36. A site can remain unknown if
+it survives, so we also count *all* repair targets, 138 → 77.
+The largest fall in total losses came on 515, where known wall
+deaths were unchanged. On 517 most of the increased losses
+occurred closer to home. The change in total deaths by itself
+overstates both the success on 515 and the harm at the wall on
+517. Keep testing the wall rule. We still need to know whether
+the sections buying response time are the ones abandoned early.
+
+The [broader rule](classic_cover_open.csv) cut
+[distant deaths after repair](classic_cover_open-jobs.csv)
+from 141 to 62 across 505, 506, 511 and 518. On 506 it cut that
+count from 92 to 43, but 23 more land workers died in total.
+There were 41 active gatherers left against 204. Every map lost
+more buildings and the group delivered 11,725 less food.
+Keep this version experimental. Its test of defensive cover
+does not tell us the value of completing a particular building.
+
+### The army after the breach
+
+In the wall test on 506, Classic stopped buying soldiers at
+128:12.380. At 128:17.510 it requested Middle Age. Both safe
+iron sites still had six workers apiece. In the final minutes
+Classic had no armed land force despite other units in its
+military count. At the end it had 8,926 food, 2,214 gold and
+1,676 iron. The price was 3,828 food and 1,914 of each metal.
+
+The [observer](../tools/classic_ai/pilots/recovery/bankwatch.patch)
+found an affordable soldier, a request, an idle producer, a stronger
+nearby enemy and an active reserve that blocked the purchase.
+This includes composite bowmen and cataphracts needing gold and
+barbarians and Vikings needing iron. Repeated checks can refer to
+the same soldier. From 110:00, the observer matched the unmodified
+replay on all 2,807 ticks.
+
+A [one-time group](classic_guard_506.csv) tried up to six
+requested troops per age at idle producers when the armed land
+force was empty. Total cost was capped separately by each
+resource delivered during the preceding 60 AI updates. This
+changed the replay immediately in Bronze and paid for a phalanx
+and a short sword. Later it paid for two barbarians and a
+composite bowman. The group ended with zero strength again,
+65 more land losses, 118 fewer active gatherers and 13,537 fewer
+deposits. This tests a purchase rule across both ages. It cannot
+tell us how sending a specific defender in the final minutes
+would have affected the outcome.
+
+### One waiting recruit on 517 from Prehistoric
+
+In the [full 517 comparison](classic_nexthead_open.csv) the
+first change at 60:09.935 was 18 accepted training receipts
+against 20. The town spent 60 less food and 60 less iron that
+step. It paid for Bronze at 80:52.925 and reached it at
+**82:26.519**. The control remained in Copper through minute 150.
+At the end 166 workers remained against 42, including 74 actively
+gathering against 40. Food rose by 13,631, total deposits by
+16,271 and the cost of military losses relative to the enemy
+worsened by 3,020. There were 42 extra land losses. Identified
+combat deaths within 12 tiles fell from 134 to 11, while those
+at least 25 tiles away rose from 68 to 147. This is a promising
+case for controlling prepaid queues. It is one game and includes
+a substantially longer stretch with a large workforce exposed.
+
+[Reproduce these trials](CLASSIC_SUPPLY_TESTS.md#full-games-with-a-different-repair-or-recruitment-rule).
