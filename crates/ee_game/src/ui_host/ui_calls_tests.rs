@@ -118,18 +118,8 @@ fn the_game_starts() {
 }
 
 #[test]
-fn the_builder_music_and_choice() {
+fn the_civilization_choice() {
     let sim_world = &mut ee_sim::World::new();
-    let mut f = Fake::default();
-    f.text("form_music", b"menu.mp3");
-    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 0, 0, sim_world, crate::sim_world::cell());
-    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 1, 0, sim_world, crate::sim_world::cell());
-    ui_game(&mut f, EE_SCREENS_UG_OP_CB_MUSIC, 2, 0, sim_world, crate::sim_world::cell());
-    assert_eq!(
-        f.calls(),
-        "form_music(7, out)\nform_set_music(7, \"\")\n\
-         form_set_music(7, \"menu.mp3\")"
-    );
     let mut f = Fake::default();
     ui_game(&mut f, EE_SCREENS_UG_OP_CIV_CHOOSE, 0, 0, sim_world, crate::sim_world::cell());
     assert_eq!(

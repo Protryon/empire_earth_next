@@ -4,8 +4,6 @@
 //! (`ee_screenscpp_ui_game`, `ee_screenscpp_ui_message`), over the
 //! one-statement shims of [`Cpp`] (`game_cpp.rs`). The hosts' adapters ask these before the C++ host.
 
-use std::sync::Mutex;
-
 use crate::ui_host::game_calls::string;
 use crate::ui_host::game_cpp::{Cpp, EeScreensShimOut as Out, EeScreensShimText as Text};
 use crate::ui_runtime::ui_game::*;
@@ -21,9 +19,6 @@ const STRING_ENGLISH: u32 = 6;
 const STRING_SAVE_GAME_ISNT_VALID: u32 = 7153;
 /// cbindgen:ignore
 const STRING_THERE_WAS_ERROR_TRYING_TO_LOAD: u32 = 10047;
-const FORM_CIV_BUILDER: u32 = 7;
-/// The civilization builder's menu music while the builder runs (`EE_SCREENS_UG_OP_CB_MUSIC`'s static).
-static BUILDER_MUSIC: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 /// `EEUserInterface::PauseGraphics`: the graphics thread paused, waited for.
 pub(crate) fn pause_graphics<C: Cpp + ?Sized>(c: &mut C) {
@@ -265,19 +260,6 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
             c.ambient_stop_sounds();
             c.ambient_pause();
             c.chat_log_clear();
-            0
-        }
-        EE_SCREENS_UG_OP_CB_MUSIC => {
-            // (the UI thread's: the menus' music kept across the builder's run)
-            let mut music = BUILDER_MUSIC.lock().unwrap_or_else(|e| e.into_inner());
-            if a == 0 {
-                music.clear();
-                c.form_music(FORM_CIV_BUILDER, Out::of(&mut music));
-            } else if a == 1 {
-                c.form_set_music(FORM_CIV_BUILDER, Text::of(b""));
-            } else {
-                c.form_set_music(FORM_CIV_BUILDER, Text::of(&music));
-            }
             0
         }
         EE_SCREENS_UG_OP_CIV_CHOOSE => {

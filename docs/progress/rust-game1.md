@@ -9,8 +9,8 @@ Everything about hangs below was found by reading. None of them was reproduced.
 
 | | lock | atomic | set once | thread local |
 |---|---|---|---|---|
-| All of ee_game | 123 | 54 | 25 | 48 |
-| This lane's directories | 19 | 17 | 6 | 19 |
+| All of ee_game | 121 | 54 | 25 | 49 |
+| This lane's directories | 17 | 17 | 6 | 20 |
 
 This lane's directories: `commands`, `sim_driver`, `rts`, `app`, `lobby` (not `launch.rs`), `iced_ui`, `ui_host`.
 
@@ -98,16 +98,15 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `SCROLL_VELOCITY_X`, `_Y` | `commands/game_actions.rs` | UI | - | stay: two numbers, no lock |
 | `OPEN`, `SHOWN` | `lobby/shell.rs` | UI, G | - | stay |
 | `SHELL` | `lobby/shell.rs` | UI, F | nothing | UI state |
-| `LOCK` | `lobby/shell.rs` | UI, G | a drawn lobby frame | goes when G draws the lobby from a snapshot |
+| `LOCK` | `lobby/shell.rs` | UI, G | the game's scene, or its showing | keeps the lobby from opening in the middle of a scene; G can read `SHOWN` once a frame instead. Goes with `RECORDS`: both are in `render()` |
 | `WIDTH`, `HEIGHT` | `lobby/shell.rs` | UI | - | fields of the shell |
 | `LOBBY` | `lobby/lobby_form_ffi.rs` | UI | nothing | UI state |
 | `STRINGS` | `lobby/strings.rs` | any | - | stays: set once |
 | `DRIVER`, `FIRST`, `CLOCK` | `sim_driver` | driver, UI, P | - | `DRIVER` stays (set once); the other two become its fields |
 | `ROTATE`, `MOVE`, `PLACE` | `sim_driver/sed_steps.rs` | UI | - | stay: numbers of the test driver, no lock |
 | `DEPTH` | `app/map_capture.rs` | thread local | - | stays |
-| `BUILDER_CIV` | `ui_host/ui15a_direct.rs` | UI | nothing | a field of the civilization builder |
+| `BUILDER_CIV` | `ui_host/ui15a_direct.rs` | thread local, UI | - | a field of the civilization builder later |
 | (gone) `MF_TILES`, `PLACEMENT`, `SH_KEY`, the saved-game check's options and problems, the campaign editor's lists and files | `ui_host` | - | - | done: arguments and results |
-| `BUILDER_MUSIC` | `ui_host/ui_calls.rs` | UI | the music calls | a field of the civilization builder |
 | `DEBUG_SOUND`, the three `handles!` | `ui_host/scratch/values.rs` | UI | nothing | locals of their callers: they stood for C++ stack variables |
 | the 8 cells; `EDITOR_PATHS`, `PICKER_PATH` | `ui_host/scratch` | thread local | - | return values |
 | `STRINGS`, `SPECS` | `ui_host/str_direct.rs`, `fs_direct.rs` | any | - | stay: set once |

@@ -145,32 +145,33 @@ pub(crate) fn sound_hot_key_alarm() -> SoundObjectHandle {
 // A distinct menu source for an editable civilization. Player and editor
 // identities refer to aligned allocations and cannot have this key.
 pub(crate) const MENU_CIV: usize = 1;
-static BUILDER_CIV: std::sync::LazyLock<std::sync::Mutex<EeGameCivFields>> = std::sync::LazyLock::new(|| {
-    std::sync::Mutex::new(EeGameCivFields {
+// Only the UI thread sets it and shows its builder.
+thread_local! {
+    static BUILDER_CIV: std::cell::RefCell<EeGameCivFields> = std::cell::RefCell::new(EeGameCivFields {
         mName: ee_sim::wide_text::WideText::new(),
         mNoPointsAdded: true,
         mUnchanged: true,
         ..Default::default()
-    })
-});
+    });
+}
 
 pub(crate) fn read_menu_civ<R>(read: impl FnOnce(&EeGameCivFields) -> R) -> R {
-    read(&BUILDER_CIV.lock().unwrap())
+    BUILDER_CIV.with_borrow(read)
 }
 
 pub(crate) fn civ_clear_upgrades() {
-    BUILDER_CIV.lock().unwrap().mPurchasedUpgrades.clear();
+    BUILDER_CIV.with_borrow_mut(|civ| civ.mPurchasedUpgrades.clear());
 }
 
 pub(crate) fn civ_reset_points() {
-    let mut civ = BUILDER_CIV.lock().unwrap();
-    civ.mAvailablePoints = civ.mMaxPoints;
+    BUILDER_CIV.with_borrow_mut(|civ| civ.mAvailablePoints = civ.mMaxPoints);
 }
 
 pub(crate) fn civ_set_points_and_max(points: i32) {
-    let mut civ = BUILDER_CIV.lock().unwrap();
-    civ.mMaxPoints = points as u32;
-    civ.mAvailablePoints = points as u32;
+    BUILDER_CIV.with_borrow_mut(|civ| {
+        civ.mMaxPoints = points as u32;
+        civ.mAvailablePoints = points as u32;
+    });
 }
 
 pub(crate) fn open_civ_builder() {
