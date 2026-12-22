@@ -223,6 +223,7 @@ pub fn log_texture_resolution(resolution: i32) {
 pub(crate) fn resolution_texture_pack(resolution: i32) -> ee_render::renderer::texture_files::TexturePack {
     let (directory, shift, drop) = texture_pack(resolution);
     let mut pack = ee_render::renderer::texture_files::TexturePack::default();
+    pack.kept = Some(&crate::mods::active().pictures).filter(|pictures| !pictures.is_empty());
     pack.set(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
     pack
 }

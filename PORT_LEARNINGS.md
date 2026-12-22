@@ -48682,3 +48682,21 @@ first, its stack walk can fault again before ASan can resolve the original acces
   by the number (`view.epoch`) and now go by the age (`view.era`). Reading the code had missed all of them.
 - `ee_game::mods` runs before the first table is read, at the start of the network. The table reader's folder is not
   set there yet, so `read_own_table` takes it as an argument.
+
+## State loaded "on first use" is loaded by whoever asks first (2026-12-22)
+
+- The mods loaded on the first call of `mods::active()`. The texture pack's log then began to ask it, from the
+  preferences, before the data path existed: no table could be read, and that failure was kept for the whole run.
+  `mods::start()` now loads them at one place (`update_data_paths`), and `active()` before that is "no mods".
+- Unit tests did not show it; the first run of the real program did.
+
+## A picture's frames end where the next file is missing
+
+- `x.png`, `x@1.png`, ... are found one by one over the search path. With a mod's folder in front, a mod's picture with
+  one frame took the game's later frames of the same name. The import writes an empty file after a picture's last
+  frame, and `find_texture` stops there.
+
+## A number that is none is equal to nothing
+
+- `bld_market_10` has four texture coordinates that are NaN. A model compared with its own copy by `==` differs then.
+  Compare such data by bits, or let NaN equal NaN (`ee_models::cem`).
