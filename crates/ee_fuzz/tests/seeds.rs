@@ -59,7 +59,7 @@ fn saved_game_seeds_are_whole() {
             kinds.into_iter().any(read).then_some(()).ok_or("no kind reads it".into())
         }),
         data("save_effects", seeds::save_effects(), |s| {
-            ee_sim::World::new().restore_native_effects(s, (0, 293)).map(drop).map_err(Into::into)
+            ee_sim::World::new().restore_native_effects(s, ee_sim::save_versions::CURRENT).map(drop).map_err(Into::into)
         }),
         data("ai_blocks", seeds::ai_blocks(), |s| {
             use ee_sim::ai::{lua_value, next_save, next_value, units_save};
