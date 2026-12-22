@@ -423,7 +423,8 @@ impl super::step::UnitStep<'_> {
         if !clearance {
             let queued = class
                 .and_then(|c| atc::controller(world, airport, i64::from(c.fields.mAirTrafficType)))
-                .is_some_and(|id| world.atcs().get(id).expect("live AtcId").queue_length(unit) != 0);
+                .zip(world.units().id_of_handle(unit))
+                .is_some_and(|(id, airport)| world.atcs().get(id).expect("live AtcId").queue_length(airport) != 0);
             return Departure::Ready(!queued || exiting == -1);
         }
         if exiting == -1 {
@@ -456,11 +457,13 @@ impl Departure {
         unit: u64,
         sim_world: &mut crate::World,
     ) -> bool {
-        use super::cu_fwd_view::p;
         match self {
             Departure::Ready(ready) => ready,
             Departure::Remove { controller, plane } => {
-                super::atc::host_remove_plane(owner, controller, p(unit), p(plane), sim_world);
+                let units = sim_world.units();
+                if let (Some(airport), Some(plane)) = (units.id_of_handle(unit), units.id_of_handle(plane)) {
+                    super::atc::host_remove_plane(owner, controller, airport, plane, sim_world);
+                }
                 false
             }
         }

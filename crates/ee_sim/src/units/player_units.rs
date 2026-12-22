@@ -168,28 +168,26 @@ pub trait UnitChanges {
 #[cfg(not(test))]
 impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     fn placed(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
-        super::player_kind::unit_placed(owner, self.player as u64, unit, sim_world);
+        super::player_kind::unit_placed(owner, self.handle(), unit, sim_world);
     }
     fn join_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player_areas::Areas;
-        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_town(unit, sim_world);
+        super::player_native::OwnedPlayerAreas { owner, player: self.handle() }.add_unit_to_town(unit, sim_world);
     }
     fn join_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player_areas::Areas;
-        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }.add_unit_to_herd(unit, sim_world);
+        super::player_native::OwnedPlayerAreas { owner, player: self.handle() }.add_unit_to_herd(unit, sim_world);
     }
     fn leave_town(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player_areas::Areas;
-        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }
-            .remove_unit_from_town(unit, sim_world);
+        super::player_native::OwnedPlayerAreas { owner, player: self.handle() }.remove_unit_from_town(unit, sim_world);
     }
     fn leave_herd(&mut self, owner: &dyn crate::world::game_hooks::GameWorld, unit: u64, sim_world: &mut crate::World) {
         use super::player_areas::Areas;
-        super::player_native::OwnedPlayerAreas { owner, player: self.player as u64 }
-            .remove_unit_from_herd(unit, sim_world);
+        super::player_native::OwnedPlayerAreas { owner, player: self.handle() }.remove_unit_from_herd(unit, sim_world);
     }
     fn pulse(&mut self, unit: u64, sim_world: &mut crate::World) {
-        super::player_body::PulseTargets::Exploration { player: self.player as u64, unit }
+        super::player_body::PulseTargets::Exploration { player: self.handle(), unit }
             .run(&super::group_host::GameGroups::for_owner(self.owner), sim_world);
     }
     fn wall(
@@ -204,7 +202,7 @@ impl UnitChanges for crate::units::player::EeUnitsPlayerRefs<'_> {
     fn camouflage(&mut self, on: bool, sim_world: &mut crate::World) {
         super::player_body::camouflage(
             &mut super::group_host::GameGroups::for_owner(self.owner),
-            self.player as u64,
+            self.handle(),
             on,
             sim_world,
         );

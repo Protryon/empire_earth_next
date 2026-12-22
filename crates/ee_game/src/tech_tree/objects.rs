@@ -4,11 +4,10 @@
 //! GetIsObsolete, GetCost, GetBuildTime, LoadMedia and UnloadMedia, its destructor) dispatch here on whether the node
 //! has an epoch's lists.
 
-use std::ffi::c_void;
-
 use ee_sim::ids::{TechNodeId, TechTreeId};
 use ee_sim::tech::nodes::{EeTechNodeDataFields, EeTechNodeFields, EeTechTreeFields};
 use ee_sim::tech::tree_objects as to;
+use ee_sim::units::player_objects::HumanPlayerHandle;
 
 use crate::gamecpp::P;
 
@@ -127,7 +126,7 @@ pub fn ee_gamecpp_tech_obj_cost(
 pub fn ee_gamecpp_tech_obj_media(
     owner: &dyn ee_sim::world::game_hooks::GameWorld,
     node: TechNodeId,
-    player: *mut c_void,
+    player: HumanPlayerHandle,
     load: bool,
     sim_world: &mut ee_sim::World,
 ) {
@@ -156,11 +155,11 @@ pub fn ee_gamecpp_tech_obj_media(
     })(sim_world);
     match plan {
         #[cfg(not(test))]
-        Some(MediaPlan::Unload(media)) => media.apply(owner, player as P, sim_world),
+        Some(MediaPlan::Unload(media)) => media.apply(owner, player.raw(), sim_world),
         Some(MediaPlan::Epoch(nodes)) => {
-            super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player as P, nodes, sim_world)
+            super::host::ee_gamecpp_tech_epoch_load_media(owner, node, player.raw(), nodes, sim_world)
         }
-        Some(MediaPlan::Node(media)) => media.apply(owner, player as P, true, sim_world),
+        Some(MediaPlan::Node(media)) => media.apply(owner, player.raw(), true, sim_world),
         None => (),
     }
 }

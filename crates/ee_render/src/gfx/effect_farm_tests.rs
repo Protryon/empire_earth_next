@@ -403,8 +403,7 @@ fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
             let mut f = Mem::default();
             assert_eq!(farm_file(false, &mut r, &mut f, version, &mut h), OK);
             let mut back = EeGfxEffectRecord::new(EE_GFX_EFFECT_KIND_FARM);
-            let mut other = Host::default();
-            other.unit = h.unit;
+            let mut other = Host { unit: h.unit, ..Default::default() };
             let mut y = LogRaster::default();
             assert_eq!(farm_file(true, &mut back, &mut f, version, &mut other), OK);
             assert_eq!(f.at, f.items.len());

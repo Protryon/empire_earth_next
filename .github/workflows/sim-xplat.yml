@@ -1,0 +1,169 @@
+name: sim-xplat
+
+# The cross-platform determinism gate (docs/MODERNIZATION_PLAN.md G10; tools/sim_xplat.py): the oracle's seeded
+# 2-AI games (ee-sim) on Windows x86_64, Linux x86_64 and macOS arm64, from one commit and one media release, each
+# with its per-communications-tick checksum lines and its final state. Then every pair of platforms is compared tick
+# by tick. The run fails when a platform is missing, the data differ or any tick, AI decision or final state does.
+#
+# By hand only (macOS and Windows minutes cost more than Linux's): Actions > sim-xplat > Run workflow, or
+#   gh workflow run sim-xplat.yml -R Protryon/empire_earth_next --ref rust -f seeds=2,3 -f game_seconds=2700
+# GitHub offers that only once this file is on the default branch.
+#
+# Each platform's checksum lines, traces and reports are uploaded (xplat-<platform>): tools/sim_xplat.py fetch gets
+# them, to compare with a local run. The game data (the media release) never is.
+on:
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: "seeds (comma list or ranges, e.g. 2,3 or 2-7)"
+        default: "2,3"
+      game_seconds:
+        description: "game seconds per game"
+        default: "2700"
+
+permissions:
+  contents: read
+
+jobs:
+  # one media release for every platform, even if a newer one is published while they run
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      media: ${{ steps.media.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Newest media release
+        id: media
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -I tools/sim_xplat.py selftest
+          python -I tools/fetch_data.py --list > releases.txt
+          cat releases.txt
+          tag=$(awk '$1 == "media" { print $2 }' releases.txt)
+          test -n "$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  sim:
+    needs: data
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x86_64
+          - os: ubuntu-latest
+            platform: linux-x86_64
+          - os: macos-latest
+            platform: macos-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # as sim-linux.yml: cpal links ALSA, lavapipe is the Vulkan device
+      - name: Packages (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang lld pkg-config libasound2-dev \
+            mesa-vulkan-drivers libvulkan1
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: toolchain/dl
+          key: ${{ runner.os }}-xplat-dl-${{ hashFiles('tools/fetch_posix.py') }}
+
+      # built-in Liberation fonts embedded by ee_base/build.rs
+      - name: Fetch built-in fonts
+        run: python -I tools/fetch_posix.py fonts
+
+      - name: Build ee-sim
+        run: python -I tools/build_game.py --bin ee-sim -j 4
+
+      # sim_xplat.py plays the checkout's own data/ on CI: the media beside the committed db, lang and ai
+      - name: Data (the media part into data/)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MEDIA: ${{ needs.data.outputs.media }}
+        run: python -I tools/fetch_data.py --without textures-4x --tag "media=$MEDIA"
+
+      - name: Games
+        env:
+          SEEDS: ${{ inputs.seeds }}
+          GAME_SECONDS: ${{ inputs.game_seconds }}
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          python -I tools/sim_xplat.py run --name "$PLATFORM" --seeds "$SEEDS" \
+            --game-seconds "$GAME_SECONDS" --jobs 2
+
+      # the run's own text files by name, so that nothing else can get into the artifact
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xplat-${{ matrix.platform }}
+          if-no-files-found: error
+          path: |
+            build/sim_xplat/${{ matrix.platform }}/xplat.json
+            build/sim_xplat/${{ matrix.platform }}/ct-*.txt
+            build/sim_xplat/${{ matrix.platform }}/final-*.txt
+            build/sim_xplat/${{ matrix.platform }}/trace-*.txt
+            build/sim_xplat/${{ matrix.platform }}/report-*.json
+            build/sim_xplat/${{ matrix.platform }}/log-*.txt
+
+  compare:
+    needs: sim
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: xplat-*
+          path: runs
+
+      # each artifact's folder is one run (runs/xplat-<platform>/xplat.json). sim_xplat.py compares the runs it finds
+      # and only warns when their commit or data differ: here a missing platform and another commit, media release or
+      # length fail too. Its warning about the data is no failure by itself: the hash of data/ai in xplat.json depends
+      # on the platform's file order (open_data.py scripts_hash), and one commit has one data/ai.
+      - name: Compare
+        run: |
+          rc=0
+          python -I tools/sim_xplat.py compare runs > compare.txt 2>&1 || rc=$?
+          python -I - >> compare.txt 2>&1 <<'PY' || rc=1
+          import json, pathlib, sys
+          want = ["linux-x86_64", "macos-arm64", "windows-x86_64"]
+          runs = [json.loads(p.read_text()) for p in sorted(pathlib.Path("runs").glob("xplat-*/xplat.json"))]
+          have = sorted(r["platform"] for r in runs)
+          same = {json.dumps([r["commit"], r["data"]["releases"], r["game_seconds"], r["seeds"]]) for r in runs}
+          if have != want:
+              sys.exit(f"xplat: FAIL (runs from {have}, wanted {want})")
+          if len(same) != 1:
+              sys.exit("xplat: FAIL (the runs differ in commit, media release, length or seeds)")
+          print("xplat: all three platforms ran the same commit, media release, length and seeds")
+          PY
+          cat compare.txt
+          { echo '```'; tail -40 compare.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc

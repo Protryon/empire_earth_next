@@ -6,8 +6,9 @@ use crate::astar::modifier_obj::{TileModifier, TilePlan};
 use crate::astar::modifiers::{self, *};
 use crate::astar::path_goals::{self, *};
 use crate::astar::storage::AStarRect;
+use crate::ids::UnitId;
 
-const W: Unit = 0x10 as Unit;
+const W: Option<UnitId> = Some(UnitId::from_parts(0x10, 1));
 fn wall_plan() -> TileModifier {
     TilePlan::walls().inputs(&crate::astar::path_search::EeAStarPathGoalRec::new())
 }
@@ -105,12 +106,12 @@ impl ModView for World {
         self.q.push(format!("flag {x} {y}"));
         self.flags[y as usize][x as usize]
     }
-    fn can_move_on(&mut self, walker: Unit, terrain: i32) -> bool {
+    fn can_move_on(&mut self, walker: Option<UnitId>, terrain: i32) -> bool {
         assert_eq!(walker, W);
         self.q.push(format!("move {terrain}"));
         terrain != TERRAIN_DEEP_WATER && terrain != TERRAIN_CLIFF && terrain != TERRAIN_SPACE
     }
-    fn are_passable(&mut self, walker: Unit, x: i32, y: i32, skip: Skip) -> bool {
+    fn are_passable(&mut self, walker: Option<UnitId>, x: i32, y: i32, skip: Skip) -> bool {
         assert_eq!(walker, W);
         self.q.push(format!("pass {x} {y} {skip:?}"));
         match self.at(x, y) {
@@ -120,11 +121,11 @@ impl ModView for World {
             _ => true,
         }
     }
-    fn formation_rank(&mut self, _walker: Unit) -> i32 {
+    fn formation_rank(&mut self, _walker: Option<UnitId>) -> i32 {
         self.q.push("rank".into());
         self.rank
     }
-    fn step_blocker(&mut self, _walker: Unit, sea: bool, x: i32, y: i32) -> bool {
+    fn step_blocker(&mut self, _walker: Option<UnitId>, sea: bool, x: i32, y: i32) -> bool {
         self.q.push(format!("blocker {sea} {x} {y}"));
         matches!(self.at(x, y), b'B' | b'b')
     }
@@ -136,19 +137,19 @@ impl ModView for World {
             1
         }
     }
-    fn epoch(&mut self, _walker: Unit) -> i32 {
+    fn epoch(&mut self, _walker: Option<UnitId>) -> i32 {
         self.q.push("epoch".into());
         self.epoch
     }
-    fn is_alone(&mut self, _walker: Unit) -> bool {
+    fn is_alone(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("alone".into());
         self.alone
     }
-    fn water_state(&mut self, _walker: Unit) -> i32 {
+    fn water_state(&mut self, _walker: Option<UnitId>) -> i32 {
         self.q.push("water".into());
         self.water_state
     }
-    fn is_sea_going(&mut self, _walker: Unit) -> bool {
+    fn is_sea_going(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("sea".into());
         self.sea_going
     }
@@ -163,19 +164,19 @@ impl ModView for World {
 }
 
 impl PathView for World {
-    fn crowd_cost(&mut self, _walker: Unit, x: i32, y: i32) -> i32 {
+    fn crowd_cost(&mut self, _walker: Option<UnitId>, x: i32, y: i32) -> i32 {
         self.q.push(format!("crowd {x} {y}"));
         self.crowd
     }
-    fn is_wide(&mut self, _walker: Unit) -> bool {
+    fn is_wide(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("wide".into());
         self.wide
     }
-    fn ignores_formation(&mut self, _walker: Unit) -> bool {
+    fn ignores_formation(&mut self, _walker: Option<UnitId>) -> bool {
         self.q.push("ignores".into());
         self.ignores_formation
     }
-    fn rank_probe_blocked(&mut self, _walker: Unit, continent_id: u16, x: i32, y: i32) -> bool {
+    fn rank_probe_blocked(&mut self, _walker: Option<UnitId>, continent_id: u16, x: i32, y: i32) -> bool {
         self.q.push(format!("probe {continent_id} {x} {y}"));
         self.on(x, y) && self.at(x, y) == b'#'
     }

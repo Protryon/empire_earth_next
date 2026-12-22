@@ -965,7 +965,7 @@ fn citizen_build_targets_preserve_slot_order_gaps_repeated_holders_and_shift() {
 #[test]
 fn projectile_launches_rejoin_the_firing_unit_and_validate_the_original_class() {
     use ee_base::math::types::Ge3DPoint;
-    use ee_sim::{unit_ids::EEUnitCategory, units::pm, world::unit_class_fields::PhysicsModelHandle};
+    use ee_sim::{unit_ids::EEUnitCategory, units::pm};
 
     const SHOT: ClassId = ClassId::new(289);
     const LAUNCHER: ClassId = ClassId::new(6);
@@ -975,8 +975,7 @@ fn projectile_launches_rejoin_the_firing_unit_and_validate_the_original_class() 
         shot.fields.mIsComplex = 1;
         shot.fields.mIsProjectile = true;
         shot.fields.mAcceleration = 4.5;
-        shot.links.mPhysicsModel =
-            PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+        shot.links.mPhysicsModel = Some(pm::Kind::Projectile);
         world.unit_classes_mut().insert(SHOT, shot);
         let mut launcher = UnitClass::new();
         launcher.fields.mUnitType = 87;
@@ -1150,11 +1149,10 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
     for id in [arrival, departure] {
         source.units_mut().get_mut(id).unwrap().unit.mUnitClass = Some(PLANE);
     }
-    let handle = |id| UnitPtrHandle::from_raw(source.units().handle_of(id).unwrap() as usize);
     let slot = Slot {
-        airport: handle(base),
-        landing: [Item { unit: handle(arrival), kind: 1 }].into(),
-        takeoff: [Item { unit: handle(departure), kind: 7 }].into(),
+        airport: base.into(),
+        landing: [Item::new(arrival, 1)].into(),
+        takeoff: [Item::new(departure, 7)].into(),
     };
     let control = source.atcs_mut().get_mut(key).unwrap();
     control.slots.push(slot);
@@ -1180,9 +1178,9 @@ fn airport_controller_rebinds_queues_and_keeps_cargo_weight_separate_from_holder
     let traffic = dest.atcs().get(control).unwrap();
     assert_eq!((traffic.max_cargo, traffic.used_cargo), (5, 4));
     let slot = &traffic.slots[0];
-    for (n, h) in [(1, slot.airport), (2, slot.landing[0].unit), (3, slot.takeoff[0].unit)] {
+    for (n, unit) in [(1, slot.airport), (2, slot.landing[0].unit), (3, slot.takeoff[0].unit)] {
         let id = dest.units().id_by_saved(SavedUnitId::from_parts(seat(), n)).unwrap();
-        assert_eq!(dest.units().handle_of(id), Some(h.raw() as u64));
+        assert_eq!(unit.live(), Some(id));
         assert_eq!(dest.units().holders(id), Some(2));
     }
     assert_eq!(slot.takeoff[0].kind, 7);
@@ -1229,7 +1227,6 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
         unit_ids::{EEUnitActionID::kActionDead, EEUnitCategory},
         units::{ffi::UnitLookup, pm, script},
         world::game_hooks::WorldStore,
-        world::unit_class_fields::PhysicsModelHandle,
     };
     const TREE: ClassId = ClassId::new(342);
     const SHOT: ClassId = ClassId::new(289);
@@ -1246,8 +1243,7 @@ fn retired_projectile_and_tree_keep_only_activity_and_resource_references() {
                 let mut commands = Box::<script::Script>::default();
                 commands.actions.insert(kActionDead as i32, Box::new(script::Action::new(kActionDead as u32)));
                 class.links.mAIScript = commands.install(w, b"spent projectile");
-                class.links.mPhysicsModel =
-                    PhysicsModelHandle::from_ptr(pm::ee_units_pm_model(pm::Kind::Projectile as i32).cast());
+                class.links.mPhysicsModel = Some(pm::Kind::Projectile);
             }
             w.unit_classes_mut().insert(id, class);
         }

@@ -242,7 +242,7 @@ pub(crate) fn ui_game<C: Cpp + ?Sized>(
                 c.fpu_set_precision_53();
             }
             if c.fpu_rounding_mode() != 0 {
-                c.fpu_set_rounding_mode(0);
+                c.fpu_round_to_nearest();
             }
             0
         }

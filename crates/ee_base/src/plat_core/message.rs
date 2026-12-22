@@ -1,5 +1,5 @@
 //! A modal message to the user, a line for a developer, and the system facts the engine asks about. Windows calls
-//! the Win32 functions (`MessageBoxA`, `GetVersion`, `CreateMutexA`...); POSIX has the installed handler, else
+//! the Win32 functions (`MessageBoxA`, `OutputDebugStringA`...); POSIX has the installed handler, else
 //! stderr, and the locale table below.
 
 use std::ffi::CStr;
@@ -58,22 +58,6 @@ fn language_id(locale: Option<&[u8]>) -> u16 {
     LANGUAGES.iter().find(|(prefix, _)| locale.starts_with(prefix)).map_or(0x409, |&(_, id)| id)
 }
 
-/// FNV-1a, 32 bits (the machine id on POSIX).
-#[cfg(any(unix, test))]
-fn fnv1a(bytes: &[u8]) -> u32 {
-    bytes.iter().fold(2_166_136_261, |hash, &b| (hash ^ b as u32).wrapping_mul(16_777_619))
-}
-
-/// The machine id of a machine-id file's first bytes: blanks at the end trimmed; None for an empty file.
-#[cfg(any(all(unix, not(target_os = "macos")), test))]
-fn machine_id_of(content: &[u8]) -> Option<u32> {
-    let mut length = content.len().min(128);
-    while length > 0 && matches!(content[length - 1], b'\n' | b'\r' | b' ') {
-        length -= 1;
-    }
-    (length > 0).then(|| fnv1a(&content[..length]))
-}
-
 /// The lock file of [`single_instance`] on POSIX: "<dir>/<name>-<uid>.lock" (`dir`: TMPDIR or /tmp), and C's
 /// 1023-byte cap of the C++ snprintf.
 #[cfg(any(unix, test))]
@@ -92,50 +76,13 @@ mod imp {
     use super::*;
     use crate::plat_core::sim::SIM_MODE;
     use std::io::Write;
-    use windows_sys::Win32::Foundation::GetLastError;
     use windows_sys::Win32::Globalization::GetUserDefaultLangID;
-    use windows_sys::Win32::Storage::FileSystem::GetVolumeInformationA;
-    use windows_sys::Win32::System::Com::CoUninitialize;
     use windows_sys::Win32::System::Diagnostics::Debug::OutputDebugStringA;
-    use windows_sys::Win32::System::SystemInformation::GetWindowsDirectoryA;
-    use windows_sys::Win32::System::Threading::CreateMutexA;
     use windows_sys::Win32::UI::WindowsAndMessaging::MessageBoxA;
 
     pub fn language() -> u16 {
         // SAFETY: no arguments.
         unsafe { GetUserDefaultLangID() }
-    }
-
-    pub fn shutdown() {
-        // SAFETY: no arguments.
-        unsafe { CoUninitialize() }
-    }
-
-    /// CDKey::GetMachineId: the volume of the Windows directory, its serial (0 when GetVolumeInformation fails).
-    pub fn machine_id() -> Option<u32> {
-        const MAX_PATH: usize = 260;
-        let mut path = [0u8; MAX_PATH];
-        // SAFETY: stack buffers sized to Win32 limits and writable `serial`.
-        unsafe {
-            GetWindowsDirectoryA(path.as_mut_ptr(), MAX_PATH as u32);
-            let path_len = path.iter().position(|&c| c == 0).unwrap_or(MAX_PATH);
-            if path_len >= 2 && path[1] == b':' {
-                let root = [path[0], b':', b'\\', 0];
-                let mut serial = 0u32;
-                GetVolumeInformationA(
-                    root.as_ptr(),
-                    std::ptr::null_mut(),
-                    0,
-                    &mut serial,
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    std::ptr::null_mut(),
-                    0,
-                );
-                return Some(serial);
-            }
-        }
-        None
     }
 
     /// `EE_DEBUG_STDERR` set: debug lines and message boxes also go to stderr, which a console or a redirect can
@@ -176,16 +123,6 @@ mod imp {
         // SAFETY: a NUL-terminated string, borrowed for the call
         unsafe { OutputDebugStringA(text.as_ptr().cast()) };
     }
-
-    pub fn single_instance(name: &CStr) -> bool {
-        // SAFETY: a NUL-terminated name, borrowed for the call; the error read right after on the same thread. The
-        // mutex handle is kept open for the process's lifetime (it is the instance's mark).
-        let (mutex, err) = unsafe {
-            let m = CreateMutexA(std::ptr::null(), 0, name.as_ptr().cast());
-            (m, GetLastError())
-        };
-        !mutex.is_null() && err == 0
-    }
 }
 
 #[cfg(unix)]
@@ -214,34 +151,6 @@ mod imp {
         language_id(locale.as_deref())
     }
 
-    pub fn shutdown() {}
-
-    pub fn machine_id() -> Option<u32> {
-        #[cfg(target_os = "macos")]
-        {
-            let mut uuid = [0u8; 16];
-            let wait = libc::timespec { tv_sec: 1, tv_nsec: 0 };
-            // SAFETY: 16-byte buffer and valid timespec.
-            if unsafe { libc::gethostuuid(uuid.as_mut_ptr(), &wait) } != 0 {
-                return None;
-            }
-            Some(fnv1a(&uuid))
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            // systemd's id, else D-Bus's older copy of it
-            for path in ["/etc/machine-id", "/var/lib/dbus/machine-id"] {
-                let Ok(content) = std::fs::read(path) else {
-                    continue;
-                };
-                if let Some(id) = machine_id_of(&content) {
-                    return Some(id);
-                }
-            }
-            None
-        }
-    }
-
     pub fn show(title: &CStr, text: &CStr, flags: u32) {
         // the headless simulation: stderr (as on Windows), never a box (it has no display, and a box would wait for
         // ever)
@@ -263,8 +172,7 @@ mod imp {
 
     pub fn single_instance(name: &CStr) -> bool {
         use std::os::unix::fs::OpenOptionsExt;
-        // SAFETY: getuid has no preconditions and cannot fail
-        let uid = unsafe { libc::getuid() };
+        let uid = rustix::process::getuid().as_raw();
         let path = single_instance_path(getenv("TMPDIR").as_deref(), name.to_bytes(), uid);
         let path = std::path::PathBuf::from(std::ffi::OsString::from_vec(path));
         let Ok(file) =
@@ -285,17 +193,9 @@ pub fn system_language_id() -> u16 {
     imp::language()
 }
 
-/// The system's part of the game's shutdown (Windows: COM).
-pub fn system_shutdown() {
-    imp::shutdown()
-}
-
-/// A number that identifies the machine (Windows: its system volume's serial), `None` when unknown.
-pub fn machine_id() -> Option<u32> {
-    imp::machine_id()
-}
-
-/// Claims the name for this process: false when another process of the user holds it.
+/// Claims the name for this process: false when another process of the user holds it. Windows claims it with a mutex
+/// it can also release (`ee_game_platform::claim_instance`).
+#[cfg(unix)]
 pub fn single_instance(name: &CStr) -> bool {
     imp::single_instance(name)
 }
@@ -324,23 +224,17 @@ pub fn debug_output(text: &CStr) {
 pub fn redirect_stderr(path: &std::path::Path) -> std::io::Result<()> {
     let file = std::fs::File::create(path)?;
     #[cfg(unix)]
-    use std::os::fd::AsRawFd;
+    rustix::stdio::dup2_stderr(&file)?;
     #[cfg(windows)]
-    use {std::os::windows::io::IntoRawHandle, windows_sys::Win32::System::Console::*};
-    // SAFETY: the file is open and this process's. Windows: its handle becomes standard error's, which keeps it
-    // open for the rest of the run. POSIX: descriptor 2 becomes a copy of the file's, which then closes.
-    let replaced = unsafe {
-        #[cfg(windows)]
-        let replaced = SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) != 0;
-        #[cfg(unix)]
-        let replaced = libc::dup2(file.as_raw_fd(), 2) >= 0;
-        replaced
-    };
-    if replaced {
-        Ok(())
-    } else {
-        Err(std::io::Error::last_os_error())
+    {
+        use std::os::windows::io::IntoRawHandle;
+        use windows_sys::Win32::System::Console::{SetStdHandle, STD_ERROR_HANDLE};
+        // SAFETY: the open file's handle, given up by the `File`: standard error's from now on, and never closed
+        if unsafe { SetStdHandle(STD_ERROR_HANDLE, file.into_raw_handle()) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
     }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -383,22 +277,6 @@ mod tests {
     }
 
     #[test]
-    fn fnv1a_golden() {
-        assert_eq!(fnv1a(b""), 2_166_136_261);
-        assert_eq!(fnv1a(b"a"), 0xe40c292c);
-        assert_eq!(fnv1a(b"foobar"), 0xbf9cf968);
-    }
-
-    #[test]
-    fn machine_id_content() {
-        assert_eq!(machine_id_of(b"abc\n \r"), Some(fnv1a(b"abc")));
-        assert_eq!(machine_id_of(b"\n"), None);
-        assert_eq!(machine_id_of(b""), None);
-        let long = vec![b'x'; 300];
-        assert_eq!(machine_id_of(&long), Some(fnv1a(&long[..128])));
-    }
-
-    #[test]
     fn single_instance_paths() {
         assert_eq!(single_instance_path(None, b"game", 7), b"/tmp/game-7.lock");
         assert_eq!(single_instance_path(Some(b""), b"game", 7), b"/tmp/game-7.lock");
@@ -427,8 +305,7 @@ mod tests {
 
     #[test]
     fn system_facts() {
-        let _ = system_language_id();
-        assert!(machine_id().is_some(), "machine id found");
+        assert_ne!(system_language_id(), 0);
     }
 
     #[cfg(windows)]
@@ -443,13 +320,6 @@ mod tests {
             // a real MessageBoxA would block the test run for ever; the simulation branch writes one line to stderr
             imp::show(c"title", c"text", 0x10);
             SIM_MODE.set(0);
-        }
-
-        #[test]
-        fn single_instance_reports_a_second_copy() {
-            let name = std::ffi::CString::new(format!("ee_plat_core_test_{}", std::process::id())).unwrap();
-            assert!(single_instance(&name));
-            assert!(!single_instance(&name));
         }
     }
 

@@ -581,6 +581,25 @@ fn the_client_golden_replays() {
     }
 }
 
+/// The first recorded sequence, with a transfer read that brings nothing (an error, and the peer gone) put between the
+/// two reads of one record: the read before must not be counted again, and the record still completes.
+#[test]
+fn a_failed_transfer_read_counts_no_bytes() {
+    let partial = |l: &String| l.starts_with("= 0 27 04af805d");
+    let mut s = sequences().into_iter().find(|s| s.iter().any(partial)).expect("a record read in two parts");
+    let read = s.iter().position(partial).unwrap();
+    let wait = read + s[read..].iter().position(|l| l == "op c0 e7,e10,e8 10000").unwrap();
+    let time = s[wait - 1].clone();
+    let mut extra = Vec::new();
+    for result in [1, 9] {
+        extra.extend(["= 2", "op 7 e8", "= 0", "op c15", "= 40", "op c14 13 27"].map(String::from));
+        extra.push(format!("= {result} 27 -"));
+        extra.extend(["op 3", "= 0", "op 0", &time, "op c0 e7,e10,e8 10000"].map(String::from));
+    }
+    s.splice(wait + 1..wait + 1, extra);
+    assert!(std::thread::spawn(move || replay(s)).join().is_ok());
+}
+
 // ---- unit tests without the record: the throttle and the tick replies' rules through a scripted host
 
 #[test]

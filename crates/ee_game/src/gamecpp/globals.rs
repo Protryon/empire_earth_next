@@ -6,7 +6,7 @@
 //! pointers, so the storage is the C++ struct's on every platform; the UI's units fill it at static initialization). Each is exported under the C++ symbol: MSVC's
 //! mangled name on Windows (from the link map), the plain name elsewhere (Itanium does not mangle a global's name).
 //! Rust reads and writes them through `get!`, `have!` and `set!` where a host case only did that, and passes a
-//! few pointers on to a Rust export (gDataPath, gGraphics, gDataPreLoading: reads on the thread that
+//! few pointers on to a Rust export (gDataPath, gGraphics: reads on the thread that
 //! owns the object). Types: a pointer is `*mut c_void` (the C++'s typed
 //! pointer has the same size and alignment), `long` is `c_long` (32 bits on Windows, 64 on LP64), `bool` is `bool`.
 #![allow(non_upper_case_globals)]
@@ -177,11 +177,8 @@ ee_globals! {
     ptr gSoundManager = "?gSoundManager@@3PEAVSESoundManager@@EA";
     ptr gCommunications = "?gCommunications@@3PEAVNESynchronousCommunications@@EA";
     ptr gCheatCodes = "?gCheatCodes@@3PEAVEECheatCodes@@EA";
-    ptr gUIManager = "?gUIManager@@3PEAVUIManager@@EA";
     ptr gMouse = "?gMouse@@3PEAVEEMouse@@EA";
-    ptr gUserInterface = "?gUserInterface@@3PEAVEEUserInterface@@EA";
     ptr gGraphics = "?gGraphics@@3PEAVEEGraphics@@EA";
-    ptr gDataPreLoading = "?gDataPreLoading@@3PEAVEEDataPreLoading@@EA";
     ptr gInstance = "?gInstance@@3PEAUHINSTANCE__@@EA";
     ptr gGameWindow = "?gGameWindow@@3PEAVGEWindow@@EA";
     ptr gEETestFixtureConfigure = "?gEETestFixtureConfigure@@3P6AXXZEA";
@@ -305,7 +302,7 @@ mod tests {
 
     #[test]
     fn symbols_are_msvc_names() {
-        assert_eq!(NAMES.len(), 36);
+        assert_eq!(NAMES.len(), 33);
         for retired in [
             "gDataPath",
             "gPhysics",
@@ -319,6 +316,9 @@ mod tests {
             "gDeferComputerPlayerRestore",
             "gMousePointer",
             "gRasterizer",
+            "gUIManager",
+            "gUserInterface",
+            "gDataPreLoading",
         ] {
             assert!(NAMES.iter().all(|(name, _)| *name != retired));
         }

@@ -317,7 +317,7 @@ fn next_affected(mut previous: u64, mut step: impl FnMut(u64) -> Option<(u64, bo
 impl Diplomacy for EeUnitsPlayerRefs<'_> {
     type Records<'w> = PlayerEdit<'w>;
     fn relations<R>(&mut self, body: impl FnOnce(&mut Self::Records<'_>) -> R, sim_world: &mut crate::World) -> R {
-        PlayerEdit::run(self.owner, self.player as u64, body, sim_world)
+        PlayerEdit::run(self.owner, self.handle(), body, sim_world)
     }
     fn sight(
         &mut self,

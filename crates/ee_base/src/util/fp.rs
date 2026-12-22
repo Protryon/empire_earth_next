@@ -23,7 +23,7 @@ mod imp {
         unsafe { _controlfp(0, 0) & MCW_RC }
     }
     pub fn set_rounding(mode: u32) {
-        // SAFETY: the rounding bits of the calling thread's control word
+        // SAFETY: plain integers; only the rounding bits of the calling thread's control word change
         unsafe { _controlfp(mode, MCW_RC) };
     }
 }
@@ -46,7 +46,7 @@ mod imp {
         MODES.iter().position(|&m| m == mode).map_or(0, |i| (i as u32) << 8)
     }
     pub fn set_rounding(mode: u32) {
-        // SAFETY: one of the four modes
+        // SAFETY: one of the platform's four modes, for the calling thread
         unsafe { fesetround(MODES[((mode & super::MCW_RC) >> 8) as usize]) };
     }
 }
@@ -64,9 +64,10 @@ pub fn rounding() -> u32 {
     imp::rounding()
 }
 
-/// `UMSetFloatingPointRoundingMode`.
-pub fn set_rounding(mode: u32) {
-    imp::set_rounding(mode);
+/// `UMSetFloatingPointRoundingMode(_RC_NEAR)`, the only mode the game sets and the only one Rust's arithmetic is
+/// defined under: a library may have left another one.
+pub fn round_to_nearest() {
+    imp::set_rounding(0);
 }
 
 /// The engines' check before a tick (the network's FpuCheck, the sound manager's): 53-bit precision and
@@ -76,7 +77,7 @@ pub fn check() {
         set_precision(PC_53);
     }
     if rounding() != 0 {
-        set_rounding(0);
+        round_to_nearest();
     }
 }
 
@@ -89,14 +90,14 @@ mod tests {
         assert_eq!(precision(), 0x10000);
         assert_eq!(rounding(), 0);
         for mode in [0x300, 0x100, 0x200, 0] {
-            set_rounding(mode);
+            imp::set_rounding(mode);
             assert_eq!(rounding(), mode);
         }
-        set_rounding(0x100);
+        imp::set_rounding(0x100);
         let down = std::hint::black_box(1.0f32) / std::hint::black_box(3.0f32);
-        set_rounding(0x200);
+        imp::set_rounding(0x200);
         let up = std::hint::black_box(1.0f32) / std::hint::black_box(3.0f32);
-        set_rounding(0);
+        imp::set_rounding(0);
         assert!(down < up, "the mode reaches the arithmetic");
     }
 }

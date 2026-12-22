@@ -591,6 +591,38 @@ function M.can_wait_for_fields(view, memory)
     return false, string.format(" empty=%d", empty)
 end
 
+-- A single untouched Granary under attack can block all extra food
+-- production. Once it has blocked demand for three minutes, try one
+-- backup near town. Leave enough wood for another normal Granary.
+local function backup_granary(view, memory, rm)
+    if memory.t.deathmatch then return end
+    local list = ai.units{type = C.granary, built = false, limit = 2}
+    if #list ~= 1 then return end
+    local b = R.unit(list[1])
+    if not b or b.pending or b.built then return end
+    if b.hp ~= 1 then
+        rm.wait_granary = nil
+        return
+    end
+    local wait = rm.wait_granary
+    if not wait or wait.id ~= b.id then
+        rm.wait_granary = {id = b.id, since = view.time}
+        return
+    end
+    if wait.requested or view.time - wait.since < 180000 then return end
+    if view.stock.wood < 2 * (U().cost(C.granary).wood or 0) then return end
+    if not R.danger_at(memory, b.x, b.y) and not R.enemy_near(b.x, b.y) then return end
+    -- The caller already ruled out a queued Granary. Only bypass the
+    -- check for the unfinished building, once for this foundation.
+    local request = B().queue(view, memory, C.granary, true, false)
+    if request then
+        request.backup_of = b.id
+        wait.requested = true
+        rm.granary_more_t = view.time
+        print(string.format("classic_lua granary.second id=%d age=%d", b.id, view.time - wait.since))
+    end
+end
+
 -- EECPRMSplitByDemand: half the personality's floors first, the rest by the shortfall (demand less stock) plus a
 -- quarter of the demand, capped by the capacity; what the caps leave goes to the heaviest with room
 local function split_by_demand(view, memory)
@@ -677,7 +709,9 @@ local function split_by_demand(view, memory)
         elseif gatherers - placed < 10 then more = "labor"
         elseif wanted.food < M.gather_capacity(view, memory, "food") then more = "capacity"
         elseif B().is_queued(memory, C.granary) then more = "queued"
-        elseif U().has_unfinished(C.granary) then more = "building"
+        elseif U().has_unfinished(C.granary) then
+            more = "building"
+            backup_granary(view, memory, rm)
         elseif view.time - (rm.granary_more_t or -60000) < 60000 then more = "cooldown"
         elseif #ai.units{type = farm, built = false, limit = 4} >= 4 then more = "unfinished"
         else

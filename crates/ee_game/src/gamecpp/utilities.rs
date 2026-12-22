@@ -108,7 +108,7 @@ pub fn report_load_failure(message: &CStr, lock: bool, expected: Option<&ErrorCh
             }
         }
     }
-    if crate::gamecpp::globals::have!(gUIManager) {
+    if crate::ui_runtime::ui_objects::ready_manager().is_some() {
         #[cfg(not(test))]
         {
             let end = text.iter().position(|&b| b == 0).unwrap_or(text.len());

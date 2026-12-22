@@ -1116,15 +1116,13 @@ fn member_checksum_preserves_duplicates_and_wraps_like_the_dump() {
     assert_eq!(dump.selected, Some(expected));
     assert_eq!(PlayerGroups { world: &world, player: &player }.checksum(), 9);
     use crate::units::atc::{EeUnitsAtc, Item, Slot};
-    use crate::units::player_objects::UnitPtrHandle;
     world.units_mut().get_by_handle_mut(first).unwrap().rts.mObjectKind.mValue =
         crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
-    let airport = UnitPtrHandle::from_raw(first as usize);
-    let simple = UnitPtrHandle::from_raw(second as usize);
+    let [airport, simple] = [first, second].map(|handle| world.units().id_of_handle(handle).unwrap());
     let slot = Slot {
-        airport,
-        landing: [Item { unit: simple, kind: 1 }].into(),
-        takeoff: [Item { unit: airport, kind: 3 }].into(),
+        airport: airport.into(),
+        landing: [Item::new(simple, 1)].into(),
+        takeoff: [Item::new(airport, 3)].into(),
     };
     let atc = EeUnitsAtc { slots: vec![slot], max_cargo: 11, used_cargo: 5 };
     player.objects.mAirTraffic[2] = Some(world.atcs_mut().insert(atc));
@@ -1809,7 +1807,7 @@ impl PlayerMutation for Arrange {
         };
         let slots = formations::place_at_in(world, center, group, yaw)
             .into_iter()
-            .map(|s| Slot { position: s.position, unit: s.unit as u64, heading: s.heading })
+            .map(|s| Slot { position: s.position, unit: world.units().handle_of_opt(s.unit), heading: s.heading })
             .collect();
         let active = world.groups().get(group).expect("live group");
         let members = active

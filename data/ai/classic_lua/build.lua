@@ -541,7 +541,7 @@ end
 
 -- Prefer a full ring near town. Search farther only when the inner ring
 -- cannot fit seven fields. The engine checks the actual planting sites.
-local function find_granary_site(view, memory)
+local function find_granary_site(view, memory, backup)
     local retry = memory.bm and memory.bm.granary_retry
     if retry then
         if view.time < retry and require("classic_lua.econ").can_wait_for_fields(view, memory) then
@@ -566,11 +566,22 @@ local function find_granary_site(view, memory)
         -- An older executable can accept the options and return only x,y.
         -- Keep its first valid site without reporting a made-up plot count.
         if sx and (not x or (n or 0) > (plots or 0)) and not R.danger_at(memory, sx, sy)
+                and (not backup or not R.enemy_near(sx, sy))
                 and not M.stalled_site(view, memory, C.granary, sx, sy) then
             x, y, plots = sx, sy, n
         end
     end
     local near = math.min(13, limit)
+    if backup then
+        -- Try the inner ring before looking farther out. Three plots
+        -- near home can produce food while the larger site is cut off.
+        local inner = math.min(8, near)
+        search(4, inner, false)
+        if (plots or 0) < 3 and inner < near then search(inner + 1, near, false) end
+        if not plots or plots < 3 then return nil end
+        print(string.format("classic_lua granary.site x=%d y=%d plots=%d relief=1", x, y, plots))
+        return x, y
+    end
     search(4, near, true)
     if (plots or 0) < 7 and near < limit then search(near + 1, limit, true) end
     local detail = ""
@@ -826,7 +837,11 @@ local function start_building(view, memory, req, epoch_queue)
         return false
     end
     local x, y, fid = req.x, req.y, nil
-    if x == 0 and y == 0 then
+    if req.backup_of then
+        local original = R.unit(req.backup_of)
+        if original and (original.built or original.hp > 1) then return true end
+        x, y = find_granary_site(view, memory, true)
+    elseif x == 0 and y == 0 then
         x, y = crew_tower_site(view, memory, class, req.guard)
         if not x then x, y, fid = M.find_site(view, memory, class) end
     end
@@ -842,6 +857,13 @@ local function start_building(view, memory, req, epoch_queue)
         -- the last Granary search. Give it one fresh turn ahead of them.
         if class == C.granary and epoch_queue > 0 and R.site_budget_spent() and not memory.bm.granary_retry then
             memory.bm.granary_first = epoch_queue
+        end
+        if req.backup_of then
+            -- Retry a search interrupted by the budget. A completed
+            -- search with no local site must not expand the claim.
+            if R.site_budget_spent() then return false end
+            print("classic_lua granary.skip id=" .. req.backup_of .. " reason=no_home_site")
+            return true
         end
         -- no site: with the claim range a farm, granary or settlement claims more land
         if memory.t.personality.claim_range and (class == C.farm or class == C.granary or class == C.settlement) then

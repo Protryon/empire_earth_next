@@ -315,7 +315,7 @@ fn run(mut host: MusicHost) {
             ee_base::util::fp::set_precision(PRECISION_53);
         }
         if ee_base::util::fp::rounding() != 0 {
-            ee_base::util::fp::set_rounding(0);
+            ee_base::util::fp::round_to_nearest();
         }
         let result = Event::wait_any(&events, host.time_to_next_song()).map_or(-1, |i| i as i32);
         let now = ee_base::time::current_time();

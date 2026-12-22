@@ -1269,6 +1269,7 @@ dependencies = [
  "png 0.18.1",
  "raw-window-handle",
  "rfd",
+ "rustix 1.1.6",
  "serde",
  "serde-saphyr",
  "ttf-parser",

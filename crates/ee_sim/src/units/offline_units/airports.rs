@@ -4,8 +4,8 @@ use super::{BTreeMap, BTreeSet, FsFile, FsWrite, MemoryBuffer, PlayerId, SavedUn
 use crate::{
     ids::AtcId,
     units::{
-        atc::{Item, Slot},
-        player_objects::{UnitPtrHandle, EE_UNITS_PLAYER_AIR_TRAFFIC},
+        atc::{Item, Listed, Slot},
+        player_objects::EE_UNITS_PLAYER_AIR_TRAFFIC,
     },
 };
 use ee_base::fs::{self, Error::Failed};
@@ -30,7 +30,10 @@ impl Airport {
 impl Airports {
     pub(super) fn capture(world: &World, ids: &UnitsById, player: Option<PlayerId>) -> Result<Self, &'static str> {
         let mut saved = Self::default();
-        let id = |h: UnitPtrHandle| ids.saved(world, h.raw() as u64).map_err(|_| "unregistered air traffic unit");
+        let id = |unit: Listed| {
+            let handle = world.units().handle_of_opt(unit.live());
+            ids.saved(world, handle).map_err(|_| "unregistered air traffic unit")
+        };
         for (seat, owner) in world.players() {
             if player.is_some_and(|p| p != seat) {
                 continue;
@@ -50,7 +53,7 @@ impl Airports {
                 let mut slots = Vec::new();
                 let mut capacity = 0i32;
                 for slot in &control.slots {
-                    let airport = world.units().get_by_handle(slot.airport.raw() as u64).ok_or("stale airport")?;
+                    let airport = slot.airport.live().and_then(|id| world.units().get(id)).ok_or("stale airport")?;
                     let class = airport.unit.mUnitClass.and_then(|id| world.class(id)).ok_or("classless airport")?;
                     let room = class.fields.mTransportCapacity;
                     capacity = capacity.checked_add(room).ok_or("airport capacity overflow")?;
@@ -159,7 +162,7 @@ impl Airports {
             let mut retain = |id| {
                 let unit = ids.resolve(id).expect("installed air traffic member");
                 world.units_mut().add_holder(unit).unwrap();
-                UnitPtrHandle::from_raw(world.units().handle_of(unit).unwrap() as usize)
+                Listed::Live(unit)
             };
             let slots = rows
                 .iter()

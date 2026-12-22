@@ -18,10 +18,6 @@
         refresh a built tree's Data/ai, Data/lang and Data/db from the repository's data/ai, data/lang and data/db
         in place (a copy; seconds, no rebuild) and record their hashes in its open_data.json ("ai", "lang", "db"). A build
         copies them too; the harness and tools/sim.py never run a tree whose recorded hashes differ.
-  python -I tools/open_data.py db-regen [OUT] [--game DIR] [--base DIR]
-        convert the retail db tables (the same data path as a build) to text with tools/eedata, plus epochs.yaml and
-        the rules documents (rules.py), into OUT (default: the repository's data/db, replacing its tables). The
-        committed data/db is that conversion; eedata.py check reports every difference between the two.
   python -I tools/open_data.py check DIR
         counts per folder of a tree or bundle and the rules it must keep (no data.ssa, no dxm, no binary file that has
         an open replacement, only text tables in Data/db)
@@ -60,13 +56,13 @@ import ssa       # noqa: E402
 TREE = ROOT / 'build' / 'open_data' / 'tree'
 AI_SCRIPTS = ROOT / 'data' / 'ai'   # the next engine's Lua scripts (docs/AI_LUA_PLAN.md 3.2): written here, not retail data
 LANG = ROOT / 'data' / 'lang'
-DB_TEXT = ROOT / 'data' / 'db'      # the db tables as text and the rules documents (committed; db-regen converts retail)
+DB_TEXT = ROOT / 'data' / 'db'      # the db tables as text and the rules documents (the source: edit them there)
 
 
 def converters_hash():
     """A hash of the code that decides a tree's content (this tool, eemodel and dls2sf2, the media's converters): a
     tree built by other code is stale and the harness rebuilds it. tools/eedata is not in it: the tree's Data/db is the
-    repository's data/db (db_hash; a converter change comes with a db-regen of data/db, eedata.py check (d))."""
+    repository's data/db (db_hash)."""
     import hashlib
     h = hashlib.sha256()
     for p in sorted([pathlib.Path(__file__).resolve(), ROOT / 'tools' / 'dls2sf2.py',
@@ -433,11 +429,6 @@ def spell(name, dirs):
     return dirs['\\'.join(parts[:-1]).lower()] + '\\' + parts[-1]
 
 
-def db_tables():
-    spec = json.loads((ROOT / 'tools' / 'eedata' / 'specs.json').read_text(encoding='utf-8'))
-    return spec
-
-
 BUILDING_STALE_S = 30 * 60   # a build folder untouched this long belongs to a builder that died
 
 
@@ -512,7 +503,7 @@ def _build_into(a, out):
                   sources=[dict(place=p.label, files=len(p.names), tags=dict(p.tags)) for p in plcs],
                   shadowed={f'{k[1]} under {k[0]}': v for k, v in sorted(clashes.items())})
     converted = set()   # lower names replaced by an open form
-    # Data/db: the repository's data/db (the committed text tables; db-regen converts retail), none of the retail db
+    # Data/db: the repository's data/db (the source of the tables), none of the retail db
     # folder (its .dat tables, the original converter's logs, a stray "copy of dbgamevariant.dat")
     converted |= {low for low in winner if low.startswith('db\\')}
     # models -> glTF, textures -> PNG (tools/eemodel export: the same data path, resolved as the game does)
@@ -597,45 +588,6 @@ def _build_into(a, out):
     for k, v in report['shadowed'].items():
         print(f'  shadowed: {v} files of {k}', flush=True)
     print(f'tree: {report["files"]} files in {time.time() - t0:.0f} s -> {out}', flush=True)
-
-
-def cmd_db_regen(a):
-    """The retail db tables (the build's data path) -> text into OUT (default the repository's data/db): the tables,
-    epochs.yaml and the rules documents (tools/eedata export_tree). Text files OUT has and the conversion does not
-    make are removed (a table that was dropped)."""
-    import tables
-    out = pathlib.Path(a.out).resolve() if a.out else DB_TEXT
-    if out != DB_TEXT.resolve():
-        outside_repo(out)
-    dirs, plcs = places(a.game, a.base)
-    winner = {}
-    for p in plcs:
-        for low in p.names:
-            winner.setdefault(low, p)
-    spec = db_tables()
-    dbs = {}
-    for t in tables.binary_tables(spec):
-        name = f'db\\{t}.dat'
-        if name not in winner:
-            sys.exit(f'{name} is on no data path place')
-        dbs[t] = winner[name].read(name)
-    texts = tables.export_tree(dbs, spec)   # all at once: the tables reference each other's rows by id
-    out.mkdir(parents=True, exist_ok=True)
-    want = {f'{t}{tables.text_ext(spec, t)}': text for t, text in texts.items()}
-    changed = []
-    for old in [*out.glob('*.csv'), *out.glob('*.yaml')]:
-        if old.name not in want:
-            old.unlink()
-            changed.append(f'removed {old.name}')
-    for name, text in sorted(want.items()):
-        f = out / name
-        if not f.exists() or f.read_bytes() != text:
-            changed.append(('wrote ' if f.exists() else 'added ') + name)
-            f.write_bytes(text)
-    for c in changed:
-        print(f'  {c}')
-    print(f'{out}: {len(want)} files from retail, {len(changed)} changed')
-    return 0
 
 
 def folder_counts(root):
@@ -774,10 +726,6 @@ def main():
     for name in ('sync', 'ai'):
         p = sub.add_parser(name)
         p.add_argument('tree')
-    p = sub.add_parser('db-regen')
-    p.add_argument('out', nargs='?')
-    p.add_argument('--game')
-    p.add_argument('--base')
     a = ap.parse_args()
     if a.cmd == 'build':
         cmd_build(a)
@@ -788,8 +736,6 @@ def main():
         done = sync(a.tree)
         print(f'{a.tree}: ' + (', '.join(f'Data/{x} refreshed' for x in done) or 'Data/ai, Data/lang and Data/db current'))
         return 0
-    if a.cmd == 'db-regen':
-        return cmd_db_regen(a)
     return {'pack': cmd_pack, 'check': cmd_check}[a.cmd](a)
 
 
