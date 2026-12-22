@@ -1,0 +1,101 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -322,6 +322,60 @@
+         local keep = (reserved[r] or 0) * share // 1000
+         if c > 0 and keep > 0 and stock[r] - c < keep then return r end
+     end
++end
++
++-- Timestamp deliveries in game time. A 60-step income window need not
++-- represent a minute. Keep two completed minutes in the saved unit manager.
++local function observe_deliveries(view, um)
++    if view.epoch < 1 or not view.income_total then return end
++    local prev = um.deliveries
++    if prev and view.time - prev.t < 60000 then return end
++    local now = {t = view.time, total = {}, rate = {}, last = {}}
++    for _, r in ipairs(RES) do
++        local value = view.income_total[r]
++        now.total[r] = value
++        if prev then
++            local gain = math.max(0, value - prev.total[r])
++            now.last[r] = gain * 60000 // (view.time - prev.t)
++            if prev.last[r] then
++                now.rate[r] = math.min(now.last[r], (prev.last[r] + now.last[r]) // 2)
++            end
++        end
++    end
++    um.deliveries = now
++end
++
++local function minutes(view, memory, reserved)
++    local um = M.state(memory)
++    local recent = um.deliveries
++    if not recent or not recent.rate.food then return end
++    local plan = um.epoch_plan
++    if not plan or plan.epoch ~= view.epoch then
++        local delay, slow = 0, "-"
++        for _, r in ipairs(RES) do
++            local need = (reserved[r] or 0) - view.stock[r]
++            if need > 0 then
++                local rate = recent.rate[r]
++                if rate == 0 then return end
++                local ms = (need * 60000 + rate - 1) // rate
++                if ms > delay then delay, slow = ms, r end
++            end
++        end
++        plan = {epoch = view.epoch, at = view.time + delay, rate = recent.rate}
++        um.epoch_plan = plan
++        print(string.format("classic_lua budget.target from=%d due=%d slow=%s wait=%d rates=%d/%d/%d cost=%d/%d/%d",
++            view.epoch, plan.at, slow, delay, plan.rate.food, plan.rate.gold, plan.rate.iron,
++            reserved.food or 0, reserved.gold or 0, reserved.iron or 0))
++    end
++    local left = plan.at - view.time
++    if left <= 0 then return end
++    local floor = {}
++    for _, r in ipairs(RES) do
++        local rate = math.min(plan.rate[r], recent.rate[r])
++        if (reserved[r] or 0) > view.stock[r] and rate == 0 then return end
++        floor[r] = math.max(0, (reserved[r] or 0) - rate * left // 60000)
++    end
++    return floor
+ end
+
+ -- CanAfford(class or tech cost, n): the stock covers it, and the classic's rules hold
+@@ -418,7 +472,28 @@
+             end
+         end
+     end
+-    return not draws_on(view.stock, cost, n, reserved, share)
++    local draw = draws_on(view.stock, cost, n, reserved, share)
++    if not draw then return true end
++    if view.epoch < 2 or share ~= 1000 or not memory.civ or not memory.civ.advancing
++        or memory.t.deathmatch or memory.t.island or memory.t.planets then return false end
++    local forecast = R.memo("minute_floor", function()
++        return {floor = minutes(view, memory, reserved)}
++    end)
++    if forecast.used or not forecast.floor or draws_on(view.stock, cost, n, forecast.floor, 1000) then
++        return false
++    end
++    if n ~= 1 or not class or (not citizen and R.class_of(class).category ~= "soldier") then return false end
++    local ready = false
++    for _, u in ipairs(M.producers(view, class, true)) do
++        if u.queue == 0 then ready = true; break end
++    end
++    if not ready then return false end
++    -- One extra allowance per step, even on steps with several managers.
++    forecast.used = true
++    local f = forecast.floor
++    print(string.format("classic_lua budget.offer class=%s n=%d draw=%s floor=%d/%d/%d",
++        class or "tech", n, draw, f.food, f.gold, f.iron))
++    return true
+ end
+
+ -- ---------------------------------------------------------------------------------------------------------------
+@@ -616,6 +691,7 @@
+ -- requests of each epoch to the current one while there is room
+ function M.update(view, memory)
+     local um = M.state(memory)
++    observe_deliveries(view, um)
+     local inprod = in_production_count()
+     local room = view.population_cap - inprod - view.population
+     local requested = M.is_requested(memory, C.citizen) or M.is_requested(memory, C.female_citizen)

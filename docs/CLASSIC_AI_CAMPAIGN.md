@@ -101,6 +101,12 @@ received 1,425 food. Total food rose by 1,584. Every tick
 still matched across the 16 Low games. Only one of those
 games tried the backup search and it found no safe site.
 
+The [income study](CLASSIC_INCOME.md) asks when a town saving
+for a new age can afford to train another worker or soldier.
+Gold limited 31 of the first 51 estimates, iron 18, and food
+two. A purchase can protect today's limiting resource and
+still lead to a late payment if the bottleneck keeps moving.
+
 The [worker histories](CLASSIC_REMOTE_HELPERS.md) link the
 building ID through repeated recalls. Of 440 distant combat
 deaths in the same 16 starts, 174 followed repair orders.
