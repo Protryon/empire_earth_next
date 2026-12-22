@@ -114,6 +114,12 @@ pub fn shift_key_up() -> bool {
     Entity::key(SHIFT).is_ok_and(|shift| shift.map_or(0, Entity::value) == 0)
 }
 
+/// Shift is held, or was pressed and let go between two polls. It reads the live keyboard, not a form's binding.
+pub fn shift_pressed() -> bool {
+    let shift = Entity::key(SHIFT).ok().flatten();
+    shift.is_some_and(|shift| shift.test(HotKeyEvent::JustPressed) || shift.value() != 0)
+}
+
 /// Look up the buttons and wheel during game startup. As in the original input
 /// setup, record the saved orientation without swapping newly bound buttons.
 /// Settings changes subsequently swap the logical buttons under this same lock.

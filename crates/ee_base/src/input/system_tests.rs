@@ -1,6 +1,6 @@
 use super::*;
 use crate::input::bindings::{
-    fetch_shift_key, initialize_mouse_buttons, key, set_mouse_left_handed, shift_key_up, UiKey,
+    fetch_shift_key, initialize_mouse_buttons, key, set_mouse_left_handed, shift_key_up, shift_pressed, UiKey,
 };
 use crate::input::hotkey::{HotKeyEvent, ScanCode};
 
@@ -63,6 +63,33 @@ fn initialize_and_shutdown() {
     assert_eq!(UiKey::RightMouse.value(), 0);
     shutdown(); // nothing left: only the devices again
     assert_eq!(*RELATIVE_CALLS.lock(), vec![true, false, true, false]);
+}
+
+/// The command panel asks for Shift when a command's hot key fires. No form has bound the key by then.
+#[test]
+fn shift_is_seen_without_a_binding() {
+    let _guard = test_system();
+    initialize(false, None, 300);
+    let k = keyboard().unwrap();
+    k.resume_at(0);
+    assert!(!shift_pressed());
+    // the right Shift, held
+    handle_event(DeviceEvent::Key { scan_code: 0x36, down: true });
+    k.refresh_at(10);
+    assert!(shift_pressed());
+    k.refresh_at(20);
+    assert!(shift_pressed());
+    handle_event(DeviceEvent::Key { scan_code: 0x36, down: false });
+    k.refresh_at(30);
+    k.refresh_at(40);
+    assert!(!shift_pressed());
+    // the left one, tapped within a poll
+    handle_event(DeviceEvent::Key { scan_code: 0x2a, down: true });
+    handle_event(DeviceEvent::Key { scan_code: 0x2a, down: false });
+    k.refresh_at(50);
+    assert!(shift_pressed());
+    shutdown();
+    assert!(!shift_pressed());
 }
 
 #[test]

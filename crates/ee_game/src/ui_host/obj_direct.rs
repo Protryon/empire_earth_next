@@ -263,10 +263,8 @@ mod round13 {
 
     // ---- the keys, the settings, the window and the tables' plain reads (LLE/UI round 13)
 
-    use ee_base::input::bindings::{pressed, UiKeyPress};
-
     pub(crate) fn sbt_shift() -> bool {
-        pressed(UiKeyPress::Shift)
+        ee_base::input::bindings::shift_pressed()
     }
     pub(crate) fn sleep(milliseconds: u32) {
         ee_base::plat_core::time::sleep(milliseconds)
