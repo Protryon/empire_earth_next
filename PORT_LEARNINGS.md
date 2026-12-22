@@ -48716,3 +48716,11 @@ first, its stack walk can fault again before ASan can resolve the original acces
 - "It is only a cache" holds only if a rebuild gives what the cache held. Anything rebuilt by time is state.
 - How it was found: `EE-SIM --dump-tick` of both games named the player, prints in the script (`sim.py --ai-scripts`,
   no build) named the value.
+
+## A goal that has given up is not a goal in progress (2026-12-22)
+
+- `late` seed 2 saved at 1900 s parted one tick after the load. A gather goal whose path ended away from its target is
+  marked inactive, and its citizen goes idle at the next AI step. The save left the mark out and a loaded goal started
+  as active, so the citizen went on gathering. Save version 0.295 holds the mark (`GoalBase::inactive`).
+- A flag that lives for one step still matters when the save falls on that step. When a new goal field is set after
+  the goal is made, it belongs in `base_save`, or needs a reason why not.
