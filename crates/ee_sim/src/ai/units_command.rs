@@ -146,10 +146,19 @@ mod tests {
         let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut p)).unwrap();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
+        let order = message(EEMessageID::kMessageAttackUnit, Execution::Borrowed, &[]);
+        // Without a published roster a command finds the installed player.
+        let CommandStep::Dispatch { restore: Some(restore), sender: Some(sender) } =
+            start(CommandSlot { roster: None, player }, &mut world, &order)
+        else {
+            panic!("installed player should resolve")
+        };
+        assert_eq!(sender, player);
+        assert!(restore.restore_in(&mut world).is_none());
+        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
         // An empty published roster takes precedence over installed players.
         let published = crate::world::view_tests::FakeWorld::default();
         let roster = Some(published.publish_in(&mut world));
-        let order = message(EEMessageID::kMessageAttackUnit, Execution::Borrowed, &[]);
         let CommandStep::Dispatch { restore: Some(restore), sender: None } =
             start(CommandSlot { roster, player }, &mut world, &order)
         else {
@@ -159,15 +168,6 @@ mod tests {
         assert!(restore.restore_in(&mut world).is_none());
         assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
         world.player_mut(id).unwrap().objects.mActiveGroup = Some(crate::ids::GroupId::from_parts(14, 1));
-        // Without a published roster the same command finds the installed player.
-        let CommandStep::Dispatch { restore: Some(restore), sender: Some(sender) } =
-            start(CommandSlot { roster: None, player }, &mut world, &order)
-        else {
-            panic!("installed player should resolve")
-        };
-        assert_eq!(sender, player);
-        assert!(restore.restore_in(&mut world).is_none());
-        assert_eq!(world.player(id).unwrap().rts.mSlot, 5);
         let order = message(EEMessageID::kMessageExchangeResources, Execution::Selection, &[]);
         let CommandStep::Complete(Some(group)) = start(CommandSlot { roster, player }, &mut world, &order) else {
             panic!("rejected selection order should restore before cleanup");
