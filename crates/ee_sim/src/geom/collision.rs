@@ -18,7 +18,7 @@
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
 use crate::geom::physical_walk::{line_walk, scaled_walk, GePhysicalMaterial, Models, Placed, TriangleKey};
-use crate::world::unit::Unit;
+use crate::world::unit::{ModelVolumes, Unit};
 use std::sync::Arc;
 
 /// Typed generational handle identifying a [`CollisionModel`] inside [`CollisionStore`].
@@ -177,6 +177,25 @@ impl CollisionStore {
             }
         }
         Self::insert_inner(&mut inner, model)
+    }
+
+    /// Moves the vertices of `id`'s only frame, leaving its triangles and sub-models. Returns `false`, changing
+    /// nothing, when `id` is stale or has another number of vertices.
+    pub fn move_vertices(&self, id: CollisionModelId, points: &[Ge3DPoint], moved: ModelVolumes) -> bool {
+        let mut inner = self.inner.write().unwrap_or_else(|e| e.into_inner());
+        let Some(slot) = inner.slots.get_mut(id.index as usize).filter(|slot| slot.generation == id.generation) else {
+            return false;
+        };
+        let Some(model) = &mut slot.model else { return false };
+        if model.frames.len() != 1 || model.vertex_arrays.first().is_none_or(|v| v.len() != points.len()) {
+            return false;
+        }
+        Arc::make_mut(&mut model.vertex_arrays)[0].copy_from_slice(points);
+        let frame = &mut Arc::make_mut(&mut model.frames)[0];
+        frame.bbox = moved.bbox;
+        frame.radius = moved.radius;
+        model.center = moved.center;
+        true
     }
 
     /// Removes `id` if it is live and its generation matches, invalidating `id` for all future lookups.
