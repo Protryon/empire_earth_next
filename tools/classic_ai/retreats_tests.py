@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pilots.recovery import recalls, refuges, retreats, savings
+from pilots.recovery import priority, recalls, refuges, retreats, savings
 
 
 def order(ms, *workers):
@@ -13,6 +13,18 @@ def order(ms, *workers):
 
 
 class RetreatsTests(unittest.TestCase):
+    def test_first_ready_soldier_counts_only_receipts_after_the_probe(self):
+        message = ("EE-AI 37 p1 next next.print classic_lua reserve.ready temple=priest n=2 "
+                   "soldier=spear count=4 building=111 room=8 | f=40 w=50 s=60 g=70 i=80")
+        train = "EE-AI 37 p1 next next.cmd train a=7 result=ok"
+        lines = [train, message, train, message.replace("priest", "prophet"),
+                 train.replace("p1", "p2"), train.replace("ok", "refused"),
+                 train.replace("a=7", "a=9"), train.replace("37", "38")]
+        info, counts = priority.first_batch(lines, 1, {"7": "spear", "9": "slinger"})
+        self.assertEqual((info["ms"], info["temple"], info["soldier"]), (37, "priest", "spear"))
+        self.assertEqual(counts, dict(requested_soldier=1, accepted=2, refused=1, orders="slinger:1/spear:1"))
+        self.assertEqual(priority.first_batch(lines, 2, {}), ({}, {}))
+
     def test_empty_crew_reserve_release_and_first_metal_afterward(self):
         lines = [
             "EE-AI 1 p1 next next.print classic_lua supply.mines kind=iron sites=80:3,4:1:full/81:4,4:0:recent",

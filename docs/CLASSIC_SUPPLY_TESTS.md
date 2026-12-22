@@ -777,7 +777,7 @@ recall_trials() {
                 --candidate "$danger/move-policies/$tag/classic_lua" \
                 --at-ms "${at}000" --until-seconds "$end" || return 1
             case "$tag" in
-                watchzone|watchguard|watchfire|watchrefuge|watchcash)
+                watchzone|watchguard|watchfire|watchrefuge|watchcash|watchready)
                     cmp "$out/ticks" "$danger/$src/$seed/resume-${at}000/ticks" || return 1 ;;
             esac
             args+=(--trial "$tag" "$out")
@@ -1181,4 +1181,25 @@ done
     compare_reserve_log "$root/base" "$root/new" || exit 1
     python3 -I "$recipes/savings.py" "$root/new/game.log" --player 2
 ) || exit 1
+```
+
+## Temple requests ahead of a soldier
+
+Reuse the [reserve positions](#tracking-the-cost-of-losing-a-mine-crew)
+and [High checkpoint](CLASSIC_FARM_HEIGHTS.md#repeat-the-check).
+The [probe](../tools/classic_ai/pilots/recovery/watchready.patch)
+and [trial](../tools/classic_ai/pilots/recovery/soldierfirst.patch)
+differ by the decision to skip a Temple request during this pass.
+All 12,994 ticks in the observer matched the loaded controls.
+The 22 trials including the observer covered 25,976 ticks.
+The [reader](../tools/classic_ai/pilots/recovery/priority.py)
+requires the same first opportunity in both logs, including
+stock, request, producer and room. It counts subsequent training
+receipts for the same player in that millisecond.
+
+```bash
+recall_trials "$recipes/priority.txt" "$danger/priority" || exit 1
+cmp docs/classic_priority.csv "$danger/priority/positions.csv"
+python3 -I "$recipes/priority.py" "$danger/priority" > "$danger/priority/orders.csv"
+cmp docs/classic_priority_orders.csv "$danger/priority/orders.csv"
 ```

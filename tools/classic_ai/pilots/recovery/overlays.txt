@@ -126,3 +126,5 @@ watchcash - militia@6d348ef447 units@6d348ef447 +
 cashpause - militia@6d348ef447 units@6d348ef447 +
 cashminute cashpause +
 oneload cashminute +
+watchready - units@6d348ef447 +
+soldierfirst watchready +

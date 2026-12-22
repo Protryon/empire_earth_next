@@ -315,3 +315,54 @@ All matched. Exclude only profiling and the new trace lines
 from event comparison. The two full games use the ordinary army
 in both seats. On 496 it had no qualifying withdrawal in Copper.
 The split guard on that map is a separate diagnostic.
+
+## Did the Temple displace an immediate defender?
+
+The [earlier Temple experiments](CLASSIC_RETREATS.md#where-the-bronze-savings-went)
+showed that another building can spend the savings. This time
+we checked whether a later request for an armed land soldier
+had an idle producer. We required a short, unstaffed metal and
+a full reserve while trying to advance from Copper. We excluded
+Deathmatch, islands and planets. When a Temple could use that
+reserve and the soldier could be bought, `soldierfirst` left
+that Temple request for the next production pass. It added no
+orders and kept no extra timer. The rule can apply again.
+
+The [first eight positions](../tools/classic_ai/pilots/recovery/priority.txt)
+had an earlier Temple check following a withdrawal. We added
+490 where Spearmen were checked first, 372 where production
+drew on the reserve without an observed withdrawal, and a High
+game on the playtest map. One of the original eight uses a
+different home guard. A window can start with a mine already
+empty. On 497 the first change came before the withdrawal that
+led us to select the save.
+
+Of the [11 paired replays](classic_priority.csv), 490 and High
+never met the conditions. **In all nine changes the first
+eligible soldier type received exactly the same number of
+orders in that update.** The [accepted orders](classic_priority_orders.csv)
+include requests to other buildings. They count units entering
+a queue, even if they never finished training.
+
+* On 494 the town still bought 17 Spearmen, 23 Macemen and eight
+  Horsemen. It deferred two Priests and two Prophets.
+* On 491 both sides of the comparison ordered just one of the 53
+  requested Spearmen. The trial ordered 25 more Bowmen and two
+  more Samsons as well as an extra ship. It lost 14 fewer land
+  workers but 15 more soldiers. Food collection fell by 425.
+* On 483 the town still bought seven Spearmen. It lost three
+  fewer land workers and 22 more boats. Food collection fell
+  by 748.
+
+Across the ten regular windows the trial lost 11 fewer land
+workers, 13 more boats, 26 fewer soldiers and five fewer buildings.
+Collection fell by 364 including 1,217 less food. Military exchange
+rose by 1,045 and net advantage by 1,654. The entire reduction
+in land deaths depended on 491. On 496 with the split guard the
+trial lost at 109:49.886. Its control had no land workers left at
+the 110-minute limit. The paired sample for that trial is 109:30.
+
+**Keep the current Temple purchase policy.** The proposed
+priority did not help the specific soldier order it was meant
+to protect. The [replay procedure](CLASSIC_SUPPLY_TESTS.md#temple-requests-ahead-of-a-soldier)
+also checks which producer was available.
