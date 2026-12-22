@@ -1,0 +1,10 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -436,5 +436,6 @@
+         if best ~= nil then
+             local a = firing(view, memory, b)
+-            if a and not (b.type == C.dock or a.category == "ship") then
++            if a and not (b.type == C.dock or a.category == "ship"
++                    or (b.type == C.settlement and b.built)) then
+                 print(string.format("classic_lua repair.fire worker=%d id=%d class=%s pos=%d,%d built=%d hp=%d"
+                     .. " attacker=%d enemy=%s from=%d,%d", best.id, b.id, b.type, b.x, b.y, b.built and 1 or 0,

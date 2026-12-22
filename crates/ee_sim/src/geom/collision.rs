@@ -9,14 +9,14 @@
 //! - **Decoded models only:** `CollisionStore` is populated exclusively from decoded `.cem`/glTF
 //!   models in the model cache's store (ee_render `model_cache.rs`) and freed individually when its node goes. Persistent
 //!   models outlive a single game, so `World::clear` does not clear `CollisionStore`.
-//! - **Procedural models:** The farm attaches its ground with a crop sub-model for shot
-//!   intersections. The simulation refreshes these entries when geometry changes and
-//!   removes them when it releases the field. Other generated meshes are visual only.
+//! - **Procedural models:** A farm's ground and crops are not in the store: its unit holds them until the farm ends
+//!   ([`crate::geom::farm::FieldMesh`]). Other generated meshes are visual only.
 //! - **No runtime mutation propagation:** Runtime mutations to a renderer `GEModel` (such as
 //!   `set_transform(Internal)` or direct vertex writes) do **not** propagate to `CollisionStore`.
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeBoundingBox, GeTransformation, GeVector};
 
+use crate::geom::farm::FieldMesh;
 use crate::geom::physical_walk::{line_walk, scaled_walk, GePhysicalMaterial, Models, Placed, TriangleKey};
 use crate::world::unit::Unit;
 use std::sync::Arc;
@@ -249,11 +249,79 @@ fn next_generation(gen: u32) -> u32 {
     }
 }
 
-impl Models for CollisionStore {
-    type M = CollisionModelId;
+/// Where a walk finds its collision models. Every fact of a model that is gone is empty.
+pub trait ModelSource {
+    type Id: Copy;
+    fn with_model<R>(&self, id: Self::Id, f: impl FnOnce(&CollisionModel) -> R) -> Option<R>;
+    fn child_count(&self, id: Self::Id) -> u32;
+    fn child(&self, id: Self::Id, index: u32) -> Self::Id;
+}
+
+impl ModelSource for CollisionStore {
+    type Id = CollisionModelId;
+
+    fn with_model<R>(&self, id: CollisionModelId, f: impl FnOnce(&CollisionModel) -> R) -> Option<R> {
+        CollisionStore::with_model(self, id, f)
+    }
+
+    fn child_count(&self, id: CollisionModelId) -> u32 {
+        CollisionStore::with_model(self, id, |cm| cm.sub_models.len() as u32).unwrap_or(0)
+    }
+
+    fn child(&self, id: CollisionModelId, index: u32) -> CollisionModelId {
+        CollisionStore::with_model(self, id, |cm| cm.sub_models.get(index as usize).copied())
+            .flatten()
+            .unwrap_or(CollisionModelId::NULL)
+    }
+}
+
+/// A model of a walk that can meet a farm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WalkModel {
+    Loaded(CollisionModelId),
+    Ground,
+    Crops,
+}
+
+/// The loaded models and the one farm field a walk meets (none once its farm ended).
+pub struct WalkModels<'a> {
+    pub loaded: &'a CollisionStore,
+    pub field: Option<&'a FieldMesh>,
+}
+
+impl ModelSource for WalkModels<'_> {
+    type Id = WalkModel;
+
+    fn with_model<R>(&self, id: WalkModel, f: impl FnOnce(&CollisionModel) -> R) -> Option<R> {
+        match id {
+            WalkModel::Loaded(id) => self.loaded.with_model(id, f),
+            WalkModel::Ground => self.field.map(|field| f(&field.ground)),
+            WalkModel::Crops => self.field.map(|field| f(&field.crops)),
+        }
+    }
+
+    fn child_count(&self, id: WalkModel) -> u32 {
+        match id {
+            WalkModel::Loaded(id) => self.loaded.child_count(id),
+            WalkModel::Ground => u32::from(self.field.is_some()),
+            WalkModel::Crops => 0,
+        }
+    }
+
+    fn child(&self, id: WalkModel, index: u32) -> WalkModel {
+        match id {
+            WalkModel::Loaded(id) => WalkModel::Loaded(self.loaded.child(id, index)),
+            WalkModel::Ground if index == 0 && self.field.is_some() => WalkModel::Crops,
+            _ => WalkModel::Loaded(CollisionModelId::NULL),
+        }
+    }
+}
+
+impl<S: ModelSource> Models for S {
+    type M = S::Id;
 
     fn is_null(&self, m: Self::M) -> bool {
-        !self.contains(m)
+        self.with_model(m, |_| ()).is_none()
     }
 
     fn has_parent(&self, m: Self::M) -> bool {
@@ -309,11 +377,11 @@ impl Models for CollisionStore {
     }
 
     fn sub_model_count(&self, m: Self::M) -> u32 {
-        self.with_model(m, |cm| cm.sub_models.len() as u32).unwrap_or(0)
+        self.child_count(m)
     }
 
     fn sub_model(&self, m: Self::M, index: u32) -> Self::M {
-        self.with_model(m, |cm| cm.sub_models.get(index as usize).copied()).flatten().unwrap_or(CollisionModelId::NULL)
+        self.child(m, index)
     }
 
     fn lod_count(&self, m: Self::M) -> u32 {
@@ -372,13 +440,17 @@ pub fn units_scaled_walk(
             direction: GeVector { x: f[3], y: f[4], z: f[5] },
         },
     );
-    let this = Placed { location: a.location, model: a.collision_model, scale: a.scale, frame: a.frame };
+    let this =
+        Placed { location: a.location, model: WalkModel::Loaded(a.collision_model), scale: a.scale, frame: a.frame };
+    let field = b.built.as_ref().and_then(|built| built.mesh.as_deref());
+    let (model, frame) =
+        if b.built.is_some() { (WalkModel::Ground, 0) } else { (WalkModel::Loaded(b.collision_model), b.frame) };
     scaled_walk(
-        store,
+        &WalkModels { loaded: store, field },
         &this,
         &b.location,
-        b.built_volumes.map_or(b.collision_model, |v| v.collision_model),
-        if b.built_volumes.is_some() { 0 } else { b.frame },
+        model,
+        frame,
         &l,
         line.is_some(),
         lod,
@@ -445,14 +517,26 @@ mod tests {
         let shot = [0.0, 0.0, 4.0, 0.0, 0.0, -8.0];
         assert!(!units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
         let mesh = unit_cube_model(false, vec![]);
-        farm.physical_model.built_volumes = Some(crate::world::unit::ModelVolumes {
+        let volumes = crate::world::unit::ModelVolumes {
             center: mesh.center,
             radius: mesh.frames[0].radius,
             bbox: mesh.frames[0].bbox,
-            collision_model: store.insert(mesh),
-        });
+        };
+        let mut crops = unit_cube_model(true, vec![]);
+        Arc::make_mut(&mut crops.frames)[0].internal_transform.m[1][3] = 3.0;
+        let field = Arc::new(FieldMesh { ground: mesh, crops });
+        farm.physical_model.built = Some(crate::world::unit::BuiltModel { volumes, mesh: Some(field) });
         assert!(units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
+        // The crops stand three units along y, six at the tile's scale.
+        projectile.physical_model.location.m[1][3] = 6.0;
+        let at_crops = [0.0, 6.0, 4.0, 0.0, 0.0, -8.0];
+        assert!(units_scaled_walk(&store, &projectile, &farm, Some(&at_crops), 2, 1.0));
+        projectile.physical_model.location.m[1][3] = 0.0;
         farm.physical_model.location.m[0][3] = 10.0;
+        assert!(!units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
+        // Once the farm ended, the unit has no triangles left to hit.
+        farm.physical_model.location.m[0][3] = 0.0;
+        farm.physical_model.built.as_mut().unwrap().mesh = None;
         assert!(!units_scaled_walk(&store, &projectile, &farm, Some(&shot), 2, 1.0));
     }
 

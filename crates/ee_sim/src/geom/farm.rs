@@ -5,8 +5,9 @@ use ee_base::math::types::{Ge3DPoint, GeBoundingBox, GeVector};
 use ee_base::math::um;
 
 use super::bounds;
-use super::collision::{CollisionFrame, CollisionMaterial, CollisionModel, CollisionModelId, CollisionStore};
-use crate::world::unit::ModelVolumes;
+use super::collision::{CollisionFrame, CollisionMaterial, CollisionModel};
+use crate::world::unit::{BuiltModel, ModelVolumes};
+use std::sync::Arc;
 
 /// Optional projection of the geometry into the presentation model.
 pub trait FarmMesh {
@@ -223,25 +224,21 @@ impl EeGfxFarmField {
     }
 }
 
-struct Registration {
-    store: CollisionStore,
-    volumes: ModelVolumes,
-    child: Option<CollisionModelId>,
+/// A field's collision geometry: the ground, and the crops as its only sub-model. It never changes; a farm whose
+/// surfaces moved makes another one.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FieldMesh {
+    pub ground: CollisionModel,
+    pub crops: CollisionModel,
 }
 
-impl Drop for Registration {
-    fn drop(&mut self) {
-        self.store.remove(self.volumes.collision_model);
-    }
-}
-
-/// One generated mesh. Its collision handle is valid until it is replaced or dropped.
+/// One generated surface.
 pub struct Surface {
     base_z: f32,
     points: Vec<Ge3DPoint>,
     indices: Vec<u16>,
-    live: Option<Registration>,
-    dirty: bool,
+    /// The bounds and collision model of the points as they are; none once they changed.
+    built: Option<(ModelVolumes, CollisionModel)>,
     placeholder: bool,
 }
 
@@ -273,8 +270,7 @@ impl<'a> Builder<'a> {
                 base_z: 0.0,
                 points: vec![Ge3DPoint::default(); vertices as usize],
                 indices: vec![0; polygons as usize * 3],
-                live: None,
-                dirty: true,
+                built: None,
                 placeholder: false,
             },
             output,
@@ -353,60 +349,47 @@ impl Surface {
             point.z = z;
             mesh.point(i as i64, *point);
         }
-        self.dirty = true;
+        self.built = None;
     }
 
     pub fn radius(&self) -> f32 {
         bounds::radius(bounds::center(&[bounds::frame_box(&self.points)]), &self.points)
     }
-    fn sync(&mut self, store: &CollisionStore, child: Option<CollisionModelId>) -> ModelVolumes {
-        if self.live.as_ref().is_some_and(|r| !r.store.shares_storage(store)) {
-            self.live = None;
-        }
-        if let Some(r) = &self.live {
-            if !self.dirty && r.child == child && store.contains(r.volumes.collision_model) {
-                return r.volumes;
-            }
-        }
-        // The placeholder never had its bounds recomputed before the crops were built.
-        let (bbox, center, radius) = if self.placeholder {
-            (GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0)), Ge3DPoint::default(), 0.0)
-        } else {
-            let bbox = bounds::frame_box(&self.points);
-            let center = bounds::center(&[bbox]);
-            (bbox, center, bounds::radius(center, &self.points))
-        };
-        let model = CollisionModel {
-            has_parent: child.is_none(),
-            center,
-            lod_count: 1,
-            materials: vec![CollisionMaterial {
-                vertex_start: 0,
-                lod_ranges: vec![(0, (self.indices.len() / 3) as u32)],
-            }]
-            .into(),
-            lod_indices: vec![self.indices.clone()].into(),
-            vertex_arrays: vec![self.points.clone()].into(),
-            frames: vec![CollisionFrame {
-                internal_transform: ee_base::math::types::GeTransformation::IDENTITY,
-                radius,
-                bbox,
-                vertex_slot: Some(0),
-            }]
-            .into(),
-            sub_models: child.into_iter().collect(),
-        };
-        let old = self.live.as_ref().map_or(CollisionModelId::NULL, |r| r.volumes.collision_model);
-        let collision_model = store.insert_or_replace(old, model);
-        let volumes = ModelVolumes { collision_model, center, bbox, radius };
-        if let Some(r) = &mut self.live {
-            r.volumes = volumes;
-            r.child = child;
-        } else {
-            self.live = Some(Registration { store: store.shared(), volumes, child });
-        }
-        self.dirty = false;
-        volumes
+    /// The bounds and collision model of the points, made again only after they changed.
+    fn build(&mut self, has_parent: bool) -> &(ModelVolumes, CollisionModel) {
+        let Self { points, indices, placeholder, built, .. } = self;
+        built.get_or_insert_with(|| {
+            // The placeholder never had its bounds recomputed before the crops were built.
+            let (bbox, center, radius) = if *placeholder {
+                let unit = GeBoundingBox::new(Ge3DPoint::default(), Ge3DPoint::new(1.0, 1.0, 1.0));
+                (unit, Ge3DPoint::default(), 0.0)
+            } else {
+                let bbox = bounds::frame_box(points);
+                let center = bounds::center(&[bbox]);
+                (bbox, center, bounds::radius(center, points))
+            };
+            let model = CollisionModel {
+                has_parent,
+                center,
+                lod_count: 1,
+                materials: vec![CollisionMaterial {
+                    vertex_start: 0,
+                    lod_ranges: vec![(0, (indices.len() / 3) as u32)],
+                }]
+                .into(),
+                lod_indices: vec![indices.clone()].into(),
+                vertex_arrays: vec![points.clone()].into(),
+                frames: vec![CollisionFrame {
+                    internal_transform: ee_base::math::types::GeTransformation::IDENTITY,
+                    radius,
+                    bbox,
+                    vertex_slot: Some(0),
+                }]
+                .into(),
+                sub_models: vec![],
+            };
+            (ModelVolumes { center, bbox, radius }, model)
+        })
     }
 }
 
@@ -449,11 +432,12 @@ impl Sway {
     }
 }
 
-/// Simulation geometry retained for the field's lifetime. The ground keeps a stable
-/// handle while a crop replacement invalidates only the child's registration.
+/// Simulation geometry retained for the field's lifetime.
 pub struct FarmGeometry {
     ground: Surface,
     crops: Surface,
+    /// The two surfaces as last built, which the farm's unit holds too.
+    mesh: Option<Arc<FieldMesh>>,
 }
 
 impl FarmGeometry {
@@ -467,11 +451,10 @@ impl FarmGeometry {
                 Ge3DPoint { x: 0.0, y: 0.0001, z: 0.0 },
             ],
             indices: vec![0, 1, 2],
-            live: None,
-            dirty: true,
+            built: None,
             placeholder: true,
         };
-        Self { ground, crops }
+        Self { ground, crops, mesh: None }
     }
     pub fn heights(&self) -> FarmHeights {
         FarmHeights { ground: self.ground.heights(), crops: (!self.crops.placeholder).then(|| self.crops.heights()) }
@@ -479,9 +462,27 @@ impl FarmGeometry {
     pub fn replace_crops(&mut self, crops: Surface) {
         self.crops = crops;
     }
-    pub fn volumes(&mut self, store: &CollisionStore) -> ModelVolumes {
-        let child = self.crops.sync(store, None);
-        self.ground.sync(store, Some(child.collision_model))
+    /// The field for its unit's physical model: the ground's volumes and the mesh of both surfaces.
+    pub fn model(&mut self) -> BuiltModel {
+        let current = self.ground.built.is_some() && self.crops.built.is_some();
+        let (_, crops) = self.crops.build(true);
+        let (volumes, ground) = self.ground.build(false);
+        let mesh = match &mut self.mesh {
+            Some(mesh) if current => mesh,
+            mesh => mesh.insert(Arc::new(FieldMesh { ground: ground.clone(), crops: crops.clone() })),
+        };
+        BuiltModel { volumes: *volumes, mesh: Some(Arc::clone(mesh)) }
+    }
+    /// The field ends: its unit has no triangles from here on, whoever else still holds the mesh. A field another farm
+    /// placed on the unit since stays.
+    pub fn end(mut self, unit: u64, world: &mut crate::World) {
+        let Some(mesh) = self.mesh.take() else { return };
+        let units = world.units_mut();
+        let Some(complex) = units.get_by_handle(unit).and_then(|u| u.unit.mComplexUnit) else { return };
+        let Some(built) = units.get_mut(complex).and_then(|u| u.physical_model.built.as_mut()) else { return };
+        if built.mesh.as_ref().is_some_and(|held| Arc::ptr_eq(held, &mesh)) {
+            built.mesh = None;
+        }
     }
     /// Advance once at most per tick. Only the upper row of each pair moves.
     /// Consumers can mirror the updates without supplying any positions.
@@ -527,7 +528,7 @@ impl FarmGeometry {
             moved(i, *p);
         }
         self.crops.placeholder = false;
-        self.crops.dirty = true;
+        self.crops.built = None;
         true
     }
 }
@@ -565,40 +566,55 @@ mod tests {
     }
 
     #[test]
-    fn farm_collision_tracks_crop_motion_replacement_and_release_without_rendering() {
+    fn farm_collision_tracks_crop_motion_and_replacement_without_rendering() {
         let field = EeGfxFarmField { left: 10.0, top: 20.0, right: 11.0, bottom: 21.0, row_length: 3, tile_size: 2.0 };
-        let store = CollisionStore::new();
         let (ground, _) = Surface::ground(&field, &Flat, None);
         let mut farm = FarmGeometry::new(ground);
-        let root = farm.volumes(&store);
-        let child = || store.with_model(root.collision_model, |m| m.sub_models[0]).unwrap();
-        let dummy = child();
-        assert_eq!(store.len(), 2);
-        assert_eq!(store.with_model(dummy, |m| m.frames[0].radius), Some(0.0));
+        let first = farm.model();
+        let empty = first.mesh.unwrap();
+        assert!(!empty.ground.has_parent && empty.crops.has_parent);
+        assert_eq!(empty.crops.frames[0].radius, 0.0);
+        assert!(Arc::ptr_eq(&farm.model().mesh.unwrap(), &empty));
 
         let (crops, _) = Surface::crops(&field, 2, 0.25, &Flat, None);
         farm.replace_crops(crops);
-        assert!(!store.contains(dummy));
-        assert_eq!(farm.volumes(&store), root);
-        let stalks = child();
-        let points = || store.with_model(stalks, |m| m.vertex_arrays[0].clone()).unwrap();
-        let before = points();
+        let upright = farm.model();
+        assert_eq!(upright.volumes, first.volumes);
+        let before = upright.mesh.unwrap();
         let circle = SwayCircle::new(2.0, 0.5);
         let mut sway = Sway::default();
         assert!(!farm.sway(&circle, &mut sway, 1.0, &field, |_, _| panic!("phase must exceed one")));
         assert!(farm.sway(&circle, &mut sway, 0.25, &field, |_, _| {}));
-        assert_eq!(farm.volumes(&store), root);
-        assert_eq!(child(), stalks);
-        let after = points();
-        assert_ne!(before[0], after[0]);
-        assert_eq!(before[3], after[3]);
-        assert_eq!(store.len(), 2);
+        let swayed = farm.model();
+        assert_eq!(swayed.volumes, first.volumes);
+        let after = swayed.mesh.unwrap();
+        let points = |mesh: &FieldMesh| mesh.crops.vertex_arrays[0].clone();
+        assert_ne!(points(&before)[0], points(&after)[0]);
+        assert_eq!(points(&before)[3], points(&after)[3]);
+        assert!(Arc::ptr_eq(&before.ground.vertex_arrays, &after.ground.vertex_arrays));
+    }
 
-        let next = CollisionStore::new();
-        farm.volumes(&next);
-        assert!(store.is_empty());
-        assert_eq!(next.len(), 2);
-        drop(farm);
-        assert!(next.is_empty());
+    #[test]
+    fn a_farm_that_ends_takes_its_own_mesh_from_its_unit_but_not_a_later_farms() {
+        let field = EeGfxFarmField { left: 0.0, top: 0.0, right: 1.0, bottom: 1.0, row_length: 3, tile_size: 2.0 };
+        let new_farm = || FarmGeometry::new(Surface::ground(&field, &Flat, None).0);
+        let mut world = crate::World::new();
+        let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), true);
+        world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
+        let place = |world: &mut crate::World, built| {
+            world.units_mut().get_mut(id).unwrap().physical_model.built = Some(built);
+        };
+        let (mut old, mut new) = (new_farm(), new_farm());
+        place(&mut world, old.model());
+        place(&mut world, new.model());
+        old.end(handle, &mut world);
+        let held = |world: &crate::World| world.units().get(id).unwrap().physical_model.built.clone().unwrap();
+        // As the picker holds the mesh of its frame.
+        let picked = held(&world).mesh.expect("the later farm's field");
+        let volumes = held(&world).volumes;
+        new.end(handle, &mut world);
+        assert!(held(&world).mesh.is_none());
+        assert_eq!(held(&world).volumes, volumes);
+        assert_eq!(Arc::strong_count(&picked), 1);
     }
 }

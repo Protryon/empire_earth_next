@@ -89,7 +89,7 @@ pub fn restore(world: &mut World, slot: PlayerId, bytes: &[u8]) -> bool {
     else {
         return false;
     };
-    restore_layers(world, CpHandle::from(player.as_handle()), bytes, dimensions(installed_danger_size(world)))
+    restore_layers(world, CpHandle(player.handle()), bytes, dimensions(installed_danger_size(world)))
 }
 
 /// The game restores computer players before assigning their slots.

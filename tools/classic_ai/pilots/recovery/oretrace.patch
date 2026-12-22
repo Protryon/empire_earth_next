@@ -1,0 +1,10 @@
+--- a/classic_lua/econ.lua
++++ b/classic_lua/econ.lua
+@@ -221,5 +221,6 @@
+ local function drop_site(view, memory, class, target, radius)
+     local align = B().patch_drop(memory, class)
+-    local blocked = align and target.kind == "iron" and B().blocked_tiles(view, memory, class) or nil
++    local metal = target.kind == "iron" or target.kind == "gold"
++    local blocked = align and metal and B().blocked_tiles(view, memory, class) or nil
+     local function inspect(x, y)
+         if align and target.kind == "gold" then

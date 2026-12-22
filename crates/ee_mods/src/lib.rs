@@ -10,11 +10,14 @@
 //!   table, kinds    a table's rows by row and field name; the words scripts use for the tables
 //!   database        the tables as the scripts have left them, and the epochs' chain
 //!   things          what a script does to them, by OpenEE64's rules
+//!   upgrade_line    the technologies, effects and buttons of a line of upgrades
+//!   civilizations   the traits, tags and civilizations that scripts declare
 //!   script          the Lua state over `things`
 //!   emit            the changed tables as text
 //!   media, texture  its models, pictures and sounds in the forms the game reads
 #![forbid(unsafe_code)]
 
+mod civilizations;
 mod database;
 mod emit;
 pub mod ini;
@@ -26,9 +29,12 @@ pub mod strings;
 mod table;
 mod texture;
 mod things;
+mod upgrade_line;
 
+use civilizations::Declarations;
 use database::Database;
 pub use database::Source;
+use ee_data::traits::CivilizationMods;
 pub use emit::Texts;
 use manifest::Mod;
 use script::Session;
@@ -70,6 +76,8 @@ pub struct Loaded {
     pub texts: Rc<Texts>,
     /// The strings the mods gave a text.
     pub strings: Vec<ModString>,
+    /// What the mods say of civilizations.
+    pub civilizations: CivilizationMods,
     /// The mods that run, in their order.
     pub running: Vec<RunningMod>,
     /// Every mod found, in the player's order.
@@ -113,7 +121,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         log.push(format!("  on   {} ({} {}, {kind})", m.folder, m.id, m.version));
     }
     let strings = Strings::new(options.language, options.game_text.clone());
-    let things = Things { db: Database::new(base), strings };
+    let things = Things { db: Database::new(base), strings, declared: Declarations::default() };
     let mut session = Session::new(things, runs, options.skip_unsupported);
     session.log = log;
     let mut running = Vec::new();
@@ -127,7 +135,8 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
         let result = if let Some(id) = missing {
             Err(format!("it requires {id}, which is not running"))
         } else {
-            let before = (session.things.db.snapshot(), session.things.strings.clone());
+            let things = &session.things;
+            let before = (things.db.snapshot(), things.strings.clone(), things.declared.clone());
             session.things.strings.read(&m.directory, &m.folder, m.cosmetic, &mut session.log);
             let changed = session.things.db.take_changed();
             let (after, result) = script::run(session);
@@ -143,6 +152,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             if result.is_err() {
                 session.things.db.restore(before.0);
                 session.things.strings = before.1;
+                session.things.declared = before.2;
             }
             session.things.db.add_changed(&changed);
             result
@@ -159,9 +169,12 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             }
         }
     }
-    let Session { things: Things { mut db, strings }, mut log, .. } = session;
+    let Session { mut things, mut log, .. } = session;
+    let added = things.resolve_civilizations(&mut log)?;
+    let Things { mut db, strings, declared } = things;
     let texts = Rc::new(emit::emit(&mut db)?);
     emit::verify(&db, base, &texts)?;
+    let civilizations = civilizations::resolve(&db, &declared, added, &mut log);
     for name in texts.keys() {
         log.push(format!("table {name}: written by the mods"));
     }
@@ -172,7 +185,7 @@ pub fn load(base: &Source, options: &Options) -> Result<Loaded, String> {
             log.push(format!("WARNING: unit \"{name}\" is at place {i} and has the unit type {unit_type}"));
         }
     }
-    Ok(Loaded { texts, strings: strings.given(), running, found, left_out, log })
+    Ok(Loaded { texts, strings: strings.given(), civilizations, running, found, left_out, log })
 }
 
 /// What a mod's scripts may not leave behind; the tables marked as changed are the ones they changed.

@@ -66,6 +66,8 @@ mod golden;
 #[cfg(test)]
 mod golden_lua;
 
+use crate::ids::{PlayerHandle, PlayerKey};
+
 /// AI inputs and diagnostics for one world. A script may retain these
 /// across callbacks without keeping the gameplay stream, clock or renderer
 /// alive. Placement receives its own stream from the initiating World.
@@ -91,8 +93,8 @@ impl Session {
 
 /// A computer player identity. Resolve against the supplied world before accessing state.
 #[cfg_attr(test, allow(dead_code))]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct CpHandle(pub(crate) u64);
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CpHandle(pub(crate) PlayerHandle);
 
 /// Staged computer players can already have script memory before entering
 /// the roster. Resolve both parts together and never follow a foreign handle.
@@ -108,34 +110,29 @@ impl crate::cp::Selection for CpHandle {
 #[cfg_attr(test, allow(dead_code))]
 impl CpHandle {
     /// Includes staged players whose script state exists before roster placement.
-    pub fn resolve(world: &crate::World, handle: u64) -> Option<Self> {
+    pub fn resolve(world: &crate::World, handle: impl PlayerKey) -> Option<Self> {
         Self::for_player(world.player_by_handle(handle)?)
     }
 
     pub fn for_player(player: &crate::world::Player) -> Option<Self> {
         player.computer()?;
-        Some(Self(player.as_handle()))
+        Some(Self(player.handle()))
     }
 
     /// Published rosters also require the controller link to match its seat.
     fn published(seat: crate::world::PlayerView<'_>) -> Option<Self> {
         let cp = Self::for_player(seat.player())?;
-        (seat.computer_player_handle() == cp.0).then_some(cp)
+        (seat.computer_player_key() == Some(cp.0)).then_some(cp)
     }
 
-    pub fn player_handle(self) -> u64 {
+    pub fn player_handle(self) -> PlayerHandle {
         self.0
-    }
-
-    #[inline]
-    pub(crate) fn is_null(self) -> bool {
-        self.0 == 0
     }
 }
 
-impl From<u64> for CpHandle {
+impl From<PlayerHandle> for CpHandle {
     #[inline]
-    fn from(h: u64) -> Self {
+    fn from(h: PlayerHandle) -> Self {
         Self(h)
     }
 }

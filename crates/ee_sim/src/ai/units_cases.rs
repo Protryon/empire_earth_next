@@ -22,7 +22,7 @@ pub(super) fn improve_cost(
     let player = world.player_by_handle(handle)?;
     let class = ClassView::from_class(world.unit_classes().at(ty)?);
     let tech = world.tech();
-    let node = tech.tree_get(player.objects.mTechnologies?, class.technology() as i32)?;
+    let node = tech.tree_get(player.objects.mTechnologies?, world.technology_of(Some(player), class.unit_class()))?;
     let costs = tech.node_data(node)?.fields.mCosts;
     if !tech.is_available(node) || tech.is_obsolete(node) {
         return None;
@@ -59,7 +59,7 @@ impl PlayerMutation for &mut Command<'_, '_> {
         if let Some(selection) = &mut self.selection {
             let g = self.g;
             if let Some(unit) = selection.next_in(world, |world, st, id| g.own_in(world, st, id)?.unit_id()) {
-                let group = crate::units::player_lists::active_group(world, g.me_handle.0);
+                let group = crate::units::player_lists::active_group(world, g.me_handle.0.raw_u64());
                 return Continue(Action::Select(group, unit));
             }
             self.selection = None;
@@ -95,7 +95,7 @@ pub(super) fn exec(
     let state = command.state();
     let owner = state.owner;
     if selection.is_some()
-        && !clear_group(owner, crate::units::player_lists::active_group(sim_world, g.me_handle.0), sim_world)
+        && !clear_group(owner, crate::units::player_lists::active_group(sim_world, g.me_handle.0.raw_u64()), sim_world)
     {
         return;
     }
