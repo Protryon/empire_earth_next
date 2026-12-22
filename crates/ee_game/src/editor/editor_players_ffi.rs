@@ -265,7 +265,7 @@ impl PlayersHost for Host {
 
     fn option_color(&mut self, player: u32, sim_world: &ee_sim::World) -> u32 {
         read(sim_world, player, (EE_SCREENS_SEPL_PV_OPTIONS_COLOR, 0), |world| {
-            with_world_options(&world.shared, |o| o.player_mut(player as i32).map_or(0, |p| p.mColor as u32))
+            with_world_options(&world.shared, |o| o.player_mut(player as i32).map_or(0, |p| p.mColor))
         })
     }
 
@@ -300,7 +300,7 @@ impl PlayersHost for Host {
     fn option_engine(&mut self, player: u32, sim_world: &ee_sim::World) -> u32 {
         read(sim_world, player, (EE_SCREENS_SEPL_PV_OPTIONS_ENGINE, 0), |world| {
             with_world_options(&world.shared, |options| {
-                options.player_mut(player.clamp(1, 16) as i32).expect("clamped editor player").mEngine as u32
+                options.player_mut(player.clamp(1, 16) as i32).expect("clamped editor player").mEngine
             })
         })
     }
@@ -372,7 +372,7 @@ impl PlayersHost for Host {
 
     fn population_limit(&mut self, sim_world: &ee_sim::World) -> i32 {
         traced(sim_world, EE_SCREENS_SEPL_OP_WORLD_GET, [EE_SCREENS_SEPL_WORLD_POPULATION, 0, 0, 0], |world| {
-            world_rts(&world.shared).mPopulationLimit as i32
+            world_rts(&world.shared).mPopulationLimit
         })
     }
 
@@ -440,7 +440,7 @@ impl PlayersHost for Host {
         };
         let args = [number, player as i32, i32::from(full), 0];
         traced(sim_world, EE_SCREENS_SEPL_OP_LOAD_THREAD, args, |world| {
-            let count = || records::epochs(player, world).start as u32;
+            let count = || records::epochs(player, world).start;
             let job = match job {
                 PlayerJob::LoadEpochs => LoadJob::LoadEpochs { player, count: count() },
                 PlayerJob::ReloadTechTree { full } => LoadJob::ReloadTech { player, full },

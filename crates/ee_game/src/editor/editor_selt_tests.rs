@@ -2,7 +2,7 @@ use super::*;
 
 /// What the load thread or a text action asked its host for. Reads that change nothing are not recorded.
 #[derive(Clone, Debug, PartialEq)]
-enum Event {
+enum Step {
     ResetRounding,
     Sleep,
     ReadLock,
@@ -30,12 +30,12 @@ enum Event {
     ShowLoaded(usize),
     ReleaseObject(usize),
 }
-use Event::*;
+use Step::*;
 
 /// The load thread's host: the classes that exist, the terrain and the player it answers with.
 #[derive(Default)]
 struct Loader {
-    log: Vec<Event>,
+    log: Vec<Step>,
     roundings: Vec<u32>,
     player: usize,
     classes: Vec<(u32, PlacementClass)>,
@@ -216,7 +216,7 @@ fn loading_epochs_shows_each_title() {
     assert!(format.windows(2).any(|w| w == b"%s"));
     let line = |epoch: i64| {
         let title = resource_string(30145 + epoch).unwrap();
-        Progress(c_format(&format, &[EeScreensSeltArg::Text(&title), EeScreensSeltArg::Number(2)]))
+        Progress(c_format(format, &[EeScreensSeltArg::Text(title), EeScreensSeltArg::Number(2)]))
     };
     assert_eq!(
         h.log,

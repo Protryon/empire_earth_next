@@ -575,7 +575,7 @@ impl UnitHost for Host<'_> {
             });
             let name = class.map_or(0, |class| i64::from(class.fields.mNameStringID));
             let name = crate::hud::hud_direct::resource_string(name).unwrap_or_default().to_vec();
-            classes::ClassRow { id, rank, name, ..Default::default() }
+            classes::ClassRow { id, rank, name }
         })
     }
 }
