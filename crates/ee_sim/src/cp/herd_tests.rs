@@ -1,5 +1,6 @@
 //! The herd over a fake world: the units by address, a scripted random stream, the calls recorded.
 
+use crate::ids::PlayerHandle;
 use std::collections::BTreeMap;
 
 use ee_data::tables::EeDataAnimalFields;
@@ -8,7 +9,7 @@ use super::file::test_file;
 use super::herd::*;
 
 const HERD: u64 = 0x5000;
-const PLAYER: u64 = 0x7000;
+const PLAYER: PlayerHandle = PlayerHandle::fixture(0x7000);
 const ANIMAL: u64 = 0x9000;
 
 use ee_base::math::types::Ge3DPoint;
@@ -74,7 +75,7 @@ impl World {
             tile_y: y as _,
             hit_points: hp as _,
             growth: 1.0,
-            player: PLAYER,
+            player: Some(PLAYER),
             animal_id: 3,
             initialized: true,
             ..Default::default()
@@ -404,7 +405,7 @@ fn construct_draws_the_birth_timer_then_the_size() {
     let f = herd_of(&mut w, &[], sim_world);
     assert_eq!(w.asked, vec![(100, 200), (4, 9)]);
     assert_eq!((f.mBirthTimer, f.mMaxUnits, f.mRadiusSquared, f.mID), (150, 7, 36, 1));
-    assert_eq!((f.mAnimal, f.mPlayer, f.mAnimalID, f.mIsActive), (ANIMAL, PLAYER, 3, true));
+    assert_eq!((f.mAnimal, f.mPlayer, f.mAnimalID, f.mIsActive), (ANIMAL, PLAYER.raw_u64(), 3, true));
     free(&f);
 }
 

@@ -112,5 +112,5 @@ pub(super) fn ee_gamecpp_tech_epoch_load_media(
         world.tech().fields(epoch).mTree.expect("a live tech tree");
         ee_sim::tech::node_media::NodeMedia::read(world.tech(), epoch)
     };
-    media.apply(owner, player, true, sim_world);
+    media.apply(owner, ee_sim::ids::PlayerHandle::from_raw(player), true, sim_world);
 }

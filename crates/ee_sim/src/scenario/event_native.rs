@@ -1,7 +1,7 @@
 //! Live effects on units, player upgrades, technologies and media.
 //! Unit and technology mutations may re-enter the event engine.
 
-use crate::ids::{StatsHandle, TechNodeId, UnitClassHandle};
+use crate::ids::{PlayerHandle, StatsHandle, TechNodeId, UnitClassHandle};
 use crate::scenario::event::*;
 use crate::units::upgrade_media::MediaSlot;
 use crate::world::ui_posts::UiPost;
@@ -18,11 +18,11 @@ impl EventEffects for EeScenarioEvGame<'_> {
     fn loading(&mut self, world: &crate::World) -> bool {
         self.scene.view(world).map_or(self.native_restore, |w| w.loading_saved_game())
     }
-    fn published_player(&self, index: i32, world: &crate::World) -> Option<u64> {
-        Some(self.scene.view(world)?.player_handle(index as usize).unwrap_or(0))
+    fn published_player(&self, index: i32, world: &crate::World) -> Option<Option<PlayerHandle>> {
+        Some(self.scene.view(world)?.player_key(index as usize))
     }
-    fn current_player(&mut self, world: &crate::World) -> u64 {
-        self.scene.view(world).and_then(|v| v.current_player_handle()).unwrap_or(0)
+    fn current_player(&mut self, world: &crate::World) -> Option<PlayerHandle> {
+        self.scene.view(world).and_then(|v| v.current_player_key())
     }
     fn research(&mut self, target: TreeTarget<TechNodeId>, sim_world: &mut crate::World) -> i32 {
         target.tree.walk_in(self.scene.owner()).research_node_now(target.technology, sim_world)
@@ -83,14 +83,14 @@ impl EventEffects for EeScenarioEvGame<'_> {
     }
     fn replace_queued(
         &mut self,
-        player: u64,
+        player: PlayerHandle,
         class: Option<UnitClassHandle>,
         technology: i32,
         sim_world: &mut crate::World,
     ) {
         crate::units::uu_body::replace_queued_technology(
             &mut crate::units::uu_body::game::Game::for_owner(self.scene.owner()),
-            player,
+            player.raw_u64(),
             class,
             i64::from(technology),
             sim_world,

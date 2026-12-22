@@ -1558,8 +1558,12 @@ impl<'t> WorldView<'t> {
     pub fn player_handle(&self, index: usize) -> Option<u64> {
         self.player_key(index).map(PlayerHandle::raw_u64)
     }
+    pub fn current_player_key(&self) -> Option<PlayerHandle> {
+        self.player_key(usize::try_from(self.current_player_index()).ok()?)
+    }
+    /// [`Self::current_player_key`] as an integer, for the callers that still pass one.
     pub fn current_player_handle(&self) -> Option<u64> {
-        self.player_handle(usize::try_from(self.current_player_index()).ok()?)
+        self.current_player_key().map(PlayerHandle::raw_u64)
     }
     pub fn map_handle(&self) -> Option<u64> {
         let handle = self.records.with_rts(|r| r.mMap) as u64;
