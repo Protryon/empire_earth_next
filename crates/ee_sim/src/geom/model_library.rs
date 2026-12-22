@@ -260,8 +260,15 @@ impl ModelReader {
         self.finish_release(retired);
     }
 
-    /// The original releases first, even when both handles are equal.
+    /// The original releases first, even when both handles are equal: the last user's model is gone then. With other
+    /// users left, placing the same model again changes no count.
     pub fn set_placed_model(&self, slot: &mut Option<ModelHandle>, model: Option<ModelHandle>) -> CollisionModelId {
+        if let Some(placed) = model.filter(|_| *slot == model) {
+            let table = self.0.table.read().unwrap();
+            if let Some(node) = table.get(placed).filter(|node| node.references > 2) {
+                return node.collision_id();
+            }
+        }
         if let Some(old) = slot.take() {
             self.dereference(old);
         }
