@@ -103,23 +103,15 @@ M.opts = {
     repair_ms = 90000,    -- a repairer goes back after this long at most
 }
 
-local CLUSTERS = {}       -- the last scan's raids (rebuilt every game second; not saved: a load rescans)
+local CLUSTERS = {}       -- the last scan's raids (rebuilt every game second; mem.clusters, mem.refuges for a load)
 local REFUGES = {}        -- own built towers and town centres of the last scan: {id, x, y, tower}
 
 local function d2(ax, ay, bx, by)
     return (ax - bx) * (ax - bx) + (ay - by) * (ay - by)
 end
 
--- the class data (cached per game: static)
-local CLASS = {}
-local function class(t)
-    local c = CLASS[t]
-    if c == nil then
-        c = ai.class(t) or {}
-        CLASS[t] = c
-    end
-    return c
-end
+-- the class data (kept from the first look)
+local class = require("lib.classes").reader("defence", {})
 
 function M.configure(opts)
     for k, v in pairs(opts or {}) do
@@ -1000,6 +992,13 @@ end
 
 -- whether the script's claims should leave a site now (hurt_safety; false when it is off)
 local LAST = nil
+
+-- the memory of a loaded game before the first turn
+function M.bind(mem)
+    LAST = mem
+    CLUSTERS, REFUGES = mem.clusters or CLUSTERS, mem.refuges or REFUGES
+end
+
 function M.site_blocked(x, y)
     return M.opts.hurt_safety and LAST ~= nil and M.dangerous(LAST, x, y, ai.time())
 end
@@ -1066,6 +1065,7 @@ function M.micro(mem, events, now, tx, ty, era)
         found.last = now
         cl.camped = now - found.first
     end
+    mem.clusters, mem.refuges = CLUSTERS, REFUGES
     local keep = {}
     for _, c in ipairs(mem.camps) do
         if now - c.last <= 30000 and #keep < 16 then

@@ -352,7 +352,7 @@ impl RoutePlan {
         let window =
             pm_entry::EePathWindow { top: bounds.top, left: bounds.left, bottom: bounds.bottom, right: bounds.right };
         let search = pm_entry::WindowSearch {
-            unit: 0,
+            unit: None,
             from: start.into(),
             to: goal.into(),
             window,

@@ -10,6 +10,7 @@
 //! Each caller keeps its own scope. Manager calls open theirs in `pm::call`. The two bounded
 //! searches open theirs through `bounded`. Only the outermost records.
 
+use crate::ids::UnitHandle;
 use crate::world::game_hooks::GameWorld;
 use std::sync::{Arc, Weak};
 
@@ -134,11 +135,11 @@ fn entries(world: &crate::World, m: &PathManager) -> Vec<Entry> {
 
 /// Resolve the held unit, waypoints and current goal as one snapshot.
 fn write_unit(rec: &mut Record, world: &crate::World, id: u32) {
-    let unit = if id == u32::MAX { 0 } else { super::pm_host::resolve(world, id) };
-    rec.u32(if unit != 0 { id } else { u32::MAX });
-    if unit == 0 {
+    let unit = if id == u32::MAX { None } else { super::pm_host::resolve(world, id) };
+    rec.u32(if unit.is_some() { id } else { u32::MAX });
+    let Some(unit) = unit else {
         return;
-    }
+    };
     if let Some(path) = world.units().get_by_handle(unit).and_then(|u| u.waypoints.as_deref()) {
         rec.u32(path.len() as u32);
         for [x, y, z] in path.locations() {
@@ -360,7 +361,7 @@ pub(crate) fn open_call<'a>(
 pub(super) fn bounded<I, R>(
     owner: &dyn GameWorld,
     kind: u32,
-    unit: u64,
+    unit: Option<UnitHandle>,
     tiles: [(i32, i32); 2],
     select_map: impl FnOnce(&crate::World) -> (u64, I),
     inputs: impl FnOnce(u32, &mut Record),
@@ -435,15 +436,15 @@ mod tests {
             let mut path = Box::<EeUnitsWaypoints>::default();
             path.push_back(EeUnitsWaypoint { location: [1.25, -2., 0.], distance: 1., start_distance: 0. });
             u.waypoints = Some(path);
-            let (_, handle) = world.units_mut().insert(u, false);
-            world.unit_ids.register(7, handle as usize);
-            assert!(world.unit_ids.unregister(7, handle as usize));
+            let (_, handle) = world.units_mut().insert_unit(u, false);
+            world.unit_ids.register(7, handle.raw());
+            assert!(world.unit_ids.unregister(7, handle.raw()));
             handle
         });
         let m = PathManager::default();
         let recording = owner.inspect(|world| world.shared.recording.clone());
         let bytes = recorded_on("path", recording, |_| {
-            let call = PathCall::CompletePath { unit };
+            let call = PathCall::CompletePath { unit: Some(unit) };
             let scope = owner.update(|world| open_call(world, &m, owner, &call)).unwrap();
             close(scope, &m, Some((&call, &PathReply::Done)));
         });

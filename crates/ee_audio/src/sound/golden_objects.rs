@@ -18,7 +18,6 @@ use crate::mixer::{ChannelState, MixerCode, MixerPlugin, MusicSource, OutputSett
 use crate::sound::conductor::result_code;
 use crate::sound::conductor::{ConductorFields, OK};
 use crate::sound::conductorobj::*;
-use crate::sound::fake::code;
 use crate::sound::manager::result_code as sound_code;
 use crate::sound::manager::{FileSpec, NONE};
 use crate::sound::managerobj::*;
@@ -342,6 +341,12 @@ pub(crate) fn next_module() -> ModuleStep {
 fn fail() -> i32 {
     w(|w| std::mem::take(&mut w.fail_next))
 }
+fn mixer_result(value: i32) -> Result<(), MixerCode> {
+    match value {
+        0 => Ok(()),
+        value => Err(MixerCode(value)),
+    }
+}
 fn add_sample(sample: FakeSample) -> Sample {
     w(|w| {
         w.next_sample += 1;
@@ -353,7 +358,7 @@ fn add_sample(sample: FakeSample) -> Sample {
 fn change(s: Sample, f: impl FnOnce(&mut SampleState)) -> Result<(), MixerCode> {
     let r = fail();
     w(|w| w.samples.get_mut(&s.0).map(|s| f(&mut s.state)));
-    code(r)
+    mixer_result(r)
 }
 
 /// The plug-in: its state is the world's, and a sample's label is its handle.
@@ -373,11 +378,11 @@ impl MixerPlugin for FakePlugin {
     }
     fn activate(&self) -> Result<(), MixerCode> {
         t("activate".into());
-        code(fail())
+        mixer_result(fail())
     }
     fn deactivate(&self) -> Result<(), MixerCode> {
         t("deactivate".into());
-        code(fail())
+        mixer_result(fail())
     }
     fn output_rate(&self) -> u32 {
         t("rate".into());
@@ -414,7 +419,7 @@ impl MixerPlugin for FakePlugin {
     }
     fn play_channel(&self, channel: u32) -> Result<(), MixerCode> {
         t(format!("playch{channel}"));
-        code(fail())
+        mixer_result(fail())
     }
     fn stop_channel(&self, channel: u32) {
         t(format!("stopch{channel}"));
@@ -424,7 +429,7 @@ impl MixerPlugin for FakePlugin {
     }
     fn set_channel_sample(&self, channel: u32, s: Sample) -> Result<(), MixerCode> {
         t(format!("setch{channel}:S{}", s.0));
-        code(fail())?;
+        mixer_result(fail())?;
         self.mark_sample_channel(s, channel);
         Ok(())
     }
@@ -499,7 +504,7 @@ impl MixerPlugin for FakePlugin {
     }
     fn set_latency(&self, ms: u32) -> Result<(), MixerCode> {
         t(format!("latency{ms}"));
-        code(w(|w| w.fail_latency))
+        mixer_result(w(|w| w.fail_latency))
     }
 }
 

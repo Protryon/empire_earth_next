@@ -66,7 +66,7 @@ struct UnitPath {
 
 /// Mark the request even if the queue or tile prevents accepting the path.
 /// Release the unit and goal arena before any goal initialization or action callback.
-fn prepare_unit_path(world: &mut crate::World, unit: u64) -> Option<UnitPath> {
+fn prepare_unit_path(world: &mut crate::World, unit: UnitHandle) -> Option<UnitPath> {
     use crate::world::goal::GoalKind;
     let u = world.units().get_by_handle(unit)?;
     let on_tile = u.rts.mTile.is_some();
@@ -103,7 +103,7 @@ pub(super) struct PathCapture {
     pub xy: (f32, f32),
 }
 
-pub(super) fn capture_facts_in(world: &crate::World, unit: u64) -> Option<PathCapture> {
+pub(super) fn capture_facts_in(world: &crate::World, unit: UnitHandle) -> Option<PathCapture> {
     let u = world.units().get_by_handle(unit)?;
     let queued = u.owned_goal_queue(0).map_or(0, |queue| queue.len() as u32);
     use crate::world::goal::{Goal, GoalKind};
@@ -150,12 +150,13 @@ pub(super) fn finish_request_in(world: &mut crate::World, request: u64, path: &[
     true
 }
 
+use crate::ids::UnitHandle;
 use crate::units::{goals, waypoints as wp};
 
 /// A unit's command is fixed when accepting its graph path. A callback
 /// can change the sector table or the goal queue before the next point.
 pub(super) struct UnitRoute {
-    unit: u64,
+    unit: UnitHandle,
     command: UnitPath,
     ids: std::vec::IntoIter<i32>,
     refresh: bool,
@@ -172,22 +173,22 @@ impl RouteAction {
     pub(super) fn deliver(
         self,
         owner: &dyn crate::world::game_hooks::GameWorld,
-        unit: u64,
+        unit: UnitHandle,
         sim_world: &mut crate::World,
     ) {
         match self {
-            Self::Insert(entry) => goals::add_goal_in(owner, unit, entry, 1, sim_world),
-            Self::Set(entry) => goals::unit_set_goal_in(owner, unit, entry, true, sim_world),
+            Self::Insert(entry) => goals::add_goal_in(owner, unit.raw_u64(), entry, 1, sim_world),
+            Self::Set(entry) => goals::unit_set_goal_in(owner, unit.raw_u64(), entry, true, sim_world),
             Self::PrepareMove => {
                 #[cfg(not(test))]
-                crate::units::cu_body::prepare_to_move_in(owner, unit, sim_world);
+                crate::units::cu_body::prepare_to_move_in(owner, unit.raw_u64(), sim_world);
             }
         }
     }
 }
 
 impl UnitRoute {
-    pub(super) fn begin(world: &mut crate::World, unit: u64, mut path: Vec<i32>) -> Option<Self> {
+    pub(super) fn begin(world: &mut crate::World, unit: UnitHandle, mut path: Vec<i32>) -> Option<Self> {
         let command = prepare_unit_path(world, unit)?;
         let refresh = path.len() > 1;
         path.truncate(unit_goal_count(path.len()));
@@ -198,14 +199,14 @@ impl UnitRoute {
     /// The final link refresh precedes the move notification.
     pub(super) fn next(&mut self, world: &mut crate::World) -> Option<RouteAction> {
         if self.delivered && self.command.attack {
-            goals::refresh_both_in(world, self.unit);
+            goals::refresh_both_in(world, self.unit.raw_u64());
         }
         if let Some(id) = self.ids.next() {
             let manager = crate::astar::world_view::search_terrain(world);
             let tile = sub_location_in(world, manager?, id)?;
             let goal = wp::auto_waypoint_in(
                 world,
-                self.unit,
+                self.unit.raw_u64(),
                 wp::WaypointSource::Individual { forced: self.command.forced },
                 [tile.0 as f32 + 0.5, tile.1 as f32 + 0.5, 0.0],
             );
@@ -214,7 +215,7 @@ impl UnitRoute {
             return Some(if self.command.attack { RouteAction::Insert(entry) } else { RouteAction::Set(entry) });
         }
         if std::mem::take(&mut self.refresh) {
-            goals::refresh_both_in(world, self.unit);
+            goals::refresh_both_in(world, self.unit.raw_u64());
         }
         (std::mem::take(&mut self.delivered) && !self.command.attack).then_some(RouteAction::PrepareMove)
     }
@@ -249,13 +250,13 @@ mod tests {
         world.goals_mut().set_kind_state(original, GoalKind::Location(location));
         let mut u = Box::new(crate::world::Unit::new(true));
         u.complex.mGoalState = Some(original);
-        let (id, handle) = world.units_mut().insert(u, false);
+        let (id, handle) = world.units_mut().insert_unit(u, false);
         assert_eq!(prepare_unit_path(&mut world, handle), None);
         assert!(world.goals().get(original).unwrap().b1d);
         let u = world.units_mut().get_mut(id).unwrap();
         u.rts.mTile = Some(crate::ids::TilePos::new(0, 0));
         u.push_owned_goal_queue(Box::new(EeUnitsGoalQueue {
-            unit: handle,
+            unit: handle.raw_u64(),
             goals: vec![Some(original)],
             ..Default::default()
         }));
@@ -282,8 +283,8 @@ mod tests {
         u.complex.mIsPathDone = true;
         u.complex.mNumPathRequests = -2;
         u.complex.mBoundedPathTiles.push(Default::default());
-        let (id, handle) = world.units_mut().insert(u, false);
-        assert_eq!(capture_facts_in(&world, 0), None);
+        let (id, handle) = world.units_mut().insert_unit(u, false);
+        assert_eq!(capture_facts_in(&world, UnitHandle::fixture(1)), None);
         let facts = capture_facts_in(&world, handle).unwrap();
         assert_eq!((facts.done, facts.requests, facts.bounded, facts.kind), (true, -2, 1, -1));
         let other = crate::World::new().goals_mut().alloc(GOAL_LOCATION, false, 0);
