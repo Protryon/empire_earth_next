@@ -40,7 +40,7 @@ setn1 3 40000000 3ba3d70a bf800000 : E4 L4 = 0
 pool 5 : = -
 use 1 : E2 L2 deactivate activate = 0 1 1
 busy 4456450544460060540566464656645546465644465064446544054560046045 : = -
-scav 0 tt0 : fpp=10000 E4 L4 any6/1/1000>-1 E4 L4 sleep1 E4 L4 any6/1/1000>-1 E4 L4 sleep1 E4 L4 any6/1/1000>0 clr6 set5 = 0 0
+scav 0 tt0 : E4 L4 any6/1/1000>-1 E4 L4 sleep1 E4 L4 any6/1/1000>-1 E4 L4 sleep1 E4 L4 any6/1/1000>0 clr6 set5 = 0 0
 load b4.wav 1 4 : E4 L4 = -1
 rate 1000 : E4 L4 = 0
 dump : E4 L4 = 4 0
@@ -51,7 +51,7 @@ load a8.wav 1 4 : E4 L4 = -1
 m1 cload a.sgt : E2 L2 = 0 1
 total 7 : E4 L4 = 0
 m0 ctrans 0 2 1 : E1 L1 = 0
-scav 0 t0 : fpp=10000 E4 L4 any6/1/1000>-1 E4 L4 sleep1 E4 L4 any6/1/1000>0 clr6 set5 = 0 0
+scav 0 t0 : E4 L4 any6/1/1000>-1 E4 L4 sleep1 E4 L4 any6/1/1000>0 clr6 set5 = 0 0
 m1 crate 44100 : = -
 ptime -200 : = -
 delmgr : set6 wait5/4294967295 th-7 ev-5 ev-6 cs-4/0 stopall destroy = -
@@ -84,7 +84,7 @@ getref 5 1 : E9 L9 = 0
 pct 4 00000000 : E9 L9 = 1
 total 5 : E9 L9 = 0
 get 1 : E9 L9 E9 L9 E9 L9 E9 L9 E9 L9 E9 L9 E9 L9 E9 L9 = 0 0 00000000 3f800000 3f800000 -1 0 0
-scav 0 t0 : fpp=10000 E9 L9 any11/1/1000>-1 E9 L9 sleep1 E9 L9 any11/1/1000>0 clr11 set10 = 0 0
+scav 0 t0 : E9 L9 any11/1/1000>-1 E9 L9 sleep1 E9 L9 any11/1/1000>0 clr11 set10 = 0 0
 getmixer 3 : = 10 2 2
 set3 0 3ba3d70a 3f000000 3f000000 : E9 L9 = 0
 playn 6 -1 3fc00000 0 : E9 L9 = 0 -9
@@ -188,7 +188,7 @@ maxch 4 : E26 L26 E26 destroy create4 L26 = 0 3
 m0 cget : = 1 23 3f800000 2 1000
 m1 cload a.sgt : E19 L19 = 0 0
 unload 5 : E26 L26 = 9
-scav 0 ft0 : fpp=10000 E26 L26 any28/1/1000>-2 E26 L26 any28/1/1000>-1 E26 L26 sleep1 E26 L26 any28/1/1000>0 clr28 set27 = 0 0
+scav 0 ft0 : E26 L26 any28/1/1000>-2 E26 L26 any28/1/1000>-1 E26 L26 sleep1 E26 L26 any28/1/1000>0 clr28 set27 = 0 0
 pct 4 3dcccccd : E26 L26 = 1
 left 1000 : E26 L26 = 0
 unload 4 : E26 L26 = 9
@@ -201,7 +201,7 @@ failnext 12 : = -
 mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 0
 m0 cload z.sgt : E18 getseg:z.sgt=99:- L18 = 1 -7
 m0 cscore 0 : E18 L18 = null
-scav 0 tt0 : fpp=10000 E26 L26 any28/1/1000>-1 E26 L26 sleep1 E26 L26 any28/1/1000>-1 E26 L26 sleep1 E26 L26 any28/1/1000>0 clr28 set27 = 0 0
+scav 0 tt0 : E26 L26 any28/1/1000>-1 E26 L26 sleep1 E26 L26 any28/1/1000>-1 E26 L26 sleep1 E26 L26 any28/1/1000>0 clr28 set27 = 0 0
 prio 4 1 : E26 L26 = -1
 ptime 300 : = -
 load m6.wav 0 2 : E26 find:m6.wav L26 = -1
@@ -266,7 +266,7 @@ getmixer 1 : = 0 1 3
 total 5 : E34 L34 = 0
 play -1 3f000000 3e800000 3c23d70a 0 : E34 L34 = -1
 oneshot 2 -1 : E34 L34 = 0
-scav 0 t0 : fpp=10000 E34 L34 any36/1/1000>-1 E34 L34 sleep1 E34 L34 any36/1/1000>0 clr36 set35 = 0 0
+scav 0 t0 : E34 L34 any36/1/1000>-1 E34 L34 sleep1 E34 L34 any36/1/1000>0 clr36 set35 = 0 0
 playn 1 2 3f400000 0 : E34 stopch0 stopch4294967295 setch0:S6 loop:S6=0 vol:S6=3f400000 pan:S6=00000000 pitch:S6=3f800000 playch0 L34 E34 L34 E34 L34 = 1 0
 ptime 800 : = -
 prio 5 1 : E34 L34 = -1
@@ -362,7 +362,7 @@ pool 5 : = -
 load a8.wav 1 4 : E40 find:a8.wav E39 L39 loadwave:a8.wav>S10 E39 L39 dup:S10>S11 E39 L39 dup:S10>S12 E39 L39 dup:S10>S13 L40 = 1
 m0 cstop : E38 L38 = 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 44100
-scav 1 tt0 : fpp=10000 E40 L40 any42/1/1000>-1 E40 busy0 stopch1 setoff:S8=0 L40 sleep1 E40 L40 any42/1/1000>-1 E40 busy0 L40 sleep1 E40 L40 any42/1/1000>0 clr42 set41 = 0 1
+scav 1 tt0 : E40 L40 any42/1/1000>-1 E40 busy0 stopch1 setoff:S8=0 L40 sleep1 E40 L40 any42/1/1000>-1 E40 busy0 L40 sleep1 E40 L40 any42/1/1000>0 clr42 set41 = 0 1
 pct 5 3f800000 : E40 L40 = 8
 load s7.wav 2 1 : E40 L40 = -1
 maxch 2 : E40 L40 E40 stopch0 setoff:S9=0 destroy create2 L40 = 0 8
@@ -385,7 +385,7 @@ get 0 : E40 L40 E40 L40 E40 L40 E40 L40 E40 L40 E40 L40 E40 L40 E40 L40 = 0 0 00
 m0 cunload 0 : E38 L38 = 0
 load a8.wav 0 4 : E40 find:a8.wav L40 = 1
 play 2 3fc00000 3f000000 3f000000 1 : E40 L40 = -1
-scav 0 0 : fpp=10000 E40 L40 any42/1/1000>0 clr42 set41 = 0 0
+scav 0 0 : E40 L40 any42/1/1000>0 clr42 set41 = 0 0
 getref 0 0 : E40 L40 = 0
 delmgr : set42 wait41/4294967295 th-43 ev-41 ev-42 cs-40/0 delwave:S8 E39 L39 delwave:S9 E39 L39 delwave:S10 E39 L39 delwave:S11 E39 L39 delwave:S12 E39 L39 delwave:S13 E39 L39 stopall destroy = -
 nodes : = -
@@ -455,7 +455,7 @@ setpath 0 : = 2 1 1
 getref 0 0 : E50 L50 = 0
 use 0 : E46 L46 deactivate activate = 0 1 1
 failnext 0 : = -
-scav 1 t0 : fpp=10000 E50 L50 any52/1/1000>-1 E50 L50 sleep1 E50 L50 any52/1/1000>0 clr52 set51 = 0 1
+scav 1 t0 : E50 L50 any52/1/1000>-1 E50 L50 sleep1 E50 L50 any52/1/1000>0 clr52 set51 = 0 1
 maxmix 32 : = -
 misc : E50 L50 delay maxch mixahead latency67 = 0 4 32 7 6 1
 delmgr : set52 wait51/4294967295 th-53 ev-51 ev-52 cs-50/0 stopall destroy = -
@@ -495,7 +495,7 @@ refcopy 3 0 : = -
 stop 0 1 : E55 loop:S17=0 L55 = 0
 get 2 : E55 L55 E55 L55 E55 L55 E55 L55 E55 L55 E55 L55 E55 L55 E55 L55 = 1 0 00000000 3f800000 bf000000 2 22056 -1
 stop -1 1 : = 0
-scav 0 tt0 : fpp=10000 E55 L55 any57/1/1000>-1 E55 busy0 stopch0 setoff:S16=0 stopch1 setoff:S14=0 vol:S18=00000000 E54 L54 vol:S17=00000000 E54 L54 L55 sleep1 E55 L55 any57/1/1000>-1 E55 L55 sleep1 E55 L55 any57/1/1000>0 clr57 set56 = 0 0
+scav 0 tt0 : E55 L55 any57/1/1000>-1 E55 busy0 stopch0 setoff:S16=0 stopch1 setoff:S14=0 vol:S18=00000000 E54 L54 vol:S17=00000000 E54 L54 L55 sleep1 E55 L55 any57/1/1000>-1 E55 L55 sleep1 E55 L55 any57/1/1000>0 clr57 set56 = 0 0
 load s2.wav 1 2 : E55 find:s2.wav E54 L54 loadwave:s2.wav>S19 E54 L54 dup:S19>S20 L55 = 3
 stop 3 1 : E55 L55 = 0
 m0 cint 42 1 : E46 L46 = 0
@@ -547,16 +547,16 @@ m0 cint 79 1 : E46 L46 = 0
 load s3.wav 4 0 : E55 L55 = -1
 setpath 0 : = 2 1 1
 misc : E55 L55 delay maxch mixahead latency65 = 0 4 32 7 5 1
-scav 0 tf0 : fpp=10000 E55 L55 any57/1/1000>-1 E55 vol:S16=00000000 E54 L54 setoff:S17=583 setch4:S17 playch4 L55 sleep1 E55 L55 any57/1/1000>-2 E55 L55 any57/1/1000>0 clr57 set56 = 0 0
+scav 0 tf0 : E55 L55 any57/1/1000>-1 E55 vol:S16=00000000 E54 L54 setoff:S17=583 setch4:S17 playch4 L55 sleep1 E55 L55 any57/1/1000>-2 E55 L55 any57/1/1000>0 clr57 set56 = 0 0
 load s7.wav 3 1 : E55 find:s7.wav L55 = 1
 unload 0 : E55 L55 = 9
 refcopy 6 6 : = -
-scav 0 t0 : fpp=10000 E55 L55 any57/1/1000>-1 E55 busy4 L55 sleep1 E55 L55 any57/1/1000>0 clr57 set56 = 0 0
+scav 0 t0 : E55 L55 any57/1/1000>-1 E55 busy4 L55 sleep1 E55 L55 any57/1/1000>0 clr57 set56 = 0 0
 maxmix 32 : = -
 busy 6054056656664004605040450664646045404650554460000565455000666440 : = -
 mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 44100
 failnext 0 : = -
-scav 0 0 : fpp=10000 E55 L55 any57/1/1000>0 clr57 set56 = 0 0
+scav 0 0 : E55 L55 any57/1/1000>0 clr57 set56 = 0 0
 delmgr : set57 wait56/4294967295 th-58 ev-56 ev-57 cs-55/0 E54 L54 delwave:S16 E54 L54 delwave:S17 delwave:S18 E54 L54 delwave:S19 E54 L54 delwave:S20 E54 L54 delwave:S21 E54 L54 delwave:S22 E54 L54 stopall destroy = -
 nodes : E54 L54 E54 L54 = -
 shutdown : unload cs-46/0 E48 L48 deactivate unload cs-48/0 = 0 0
@@ -611,7 +611,7 @@ misc : E64 L64 delay maxch mixahead latency20 = 0 4 32 7 4 1
 pool 5 : = -
 maxch 2 : E64 L64 E64 destroy create2 L64 = 0 4
 deref 1 : = -
-scav 0 tf0 : fpp=10000 E64 L64 any66/1/1000>-1 E64 L64 sleep1 E64 L64 any66/1/1000>-2 E64 L64 any66/1/1000>0 clr66 set65 = 0 0
+scav 0 tf0 : E64 L64 any66/1/1000>-1 E64 L64 sleep1 E64 L64 any66/1/1000>-2 E64 L64 any66/1/1000>0 clr66 set65 = 0 0
 getmixer 3 : = 10 2 2
 setn2 4 3f800000 00000000 00000000 : E64 L64 = 0
 deref 6 : = -
@@ -704,7 +704,7 @@ unload 0 : E79 L79 = 9
 getmixer 2 : = 10 2 2
 misc : E79 L79 delay maxch mixahead latency25 = 0 4 32 7 5 1
 load b4.wav 3 2 : E79 find:b4.wav E78 L78 loadwave:b4.wav>S23 E78 L78 dup:S23>S24 L79 = 0
-scav 0 0 : fpp=10000 E79 L79 any81/1/1000>0 clr81 set80 = 0 0
+scav 0 0 : E79 L79 any81/1/1000>0 clr81 set80 = 0 0
 failnext 3 : = -
 loadfail 0 : = -
 load s3.wav 1 3 : E79 find:s3.wav E78 L78 loadwave:s3.wav>S25 E78 L78 dup:S25>S26 E78 L78 dup:S25>S27 L79 = 1
@@ -740,11 +740,11 @@ stop 1000 1 : E87 L87 = 0
 play 1 3f800000 3f800000 3e800000 1 : E87 L87 = -1
 use 0 : E85 L85 deactivate activate = 0 1 1
 loadfail 1 : = -
-scav 0 t0 : fpp=10000 E87 L87 any89/1/1000>-1 E87 L87 sleep1 E87 L87 any89/1/1000>0 clr89 set88 = 0 0
+scav 0 t0 : E87 L87 any89/1/1000>-1 E87 L87 sleep1 E87 L87 any89/1/1000>0 clr89 set88 = 0 0
 stop 1 1 : E87 L87 = 0
 getn 5 : = -1 0 0 00000000 00000000 -1
 play 1 3f000000 3e800000 3ba3d70a 1 : E87 L87 = -1
-scav 0 0 : fpp=10000 E87 L87 any89/1/1000>0 clr89 set88 = 0 0
+scav 0 0 : E87 L87 any89/1/1000>0 clr89 set88 = 0 0
 dump : E87 L87 = 7 18
 setn3 2 3ba3d70a bf000000 3f800000 : = 0
 load s3.wav 1 3 : E87 L87 = -1
@@ -811,7 +811,7 @@ master 3c23d70a : mastervol=3c23d70a getvol = 0 3c23d70a
 master 3f400000 : mastervol=3f400000 getvol = 0 3f400000
 pool 5 : = -
 mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
-scav 0 tt0 : fpp=10000 E87 L87 any89/1/1000>-1 E87 L87 sleep1 E87 L87 any89/1/1000>-1 E87 L87 sleep1 E87 L87 any89/1/1000>0 clr89 set88 = 0 0
+scav 0 tt0 : E87 L87 any89/1/1000>-1 E87 L87 sleep1 E87 L87 any89/1/1000>-1 E87 L87 sleep1 E87 L87 any89/1/1000>0 clr89 set88 = 0 0
 pool 6 : = -
 deref 2 : = -
 pct 5 3f800000 : E87 L87 = 7
@@ -868,7 +868,7 @@ getmixer 2 : = 10 2 2
 newmgr 4 0 0 : cs+94 chcount cs+95 ev+96m ev+97m th+98/0/0 name98=SoundScavngr E95 L95 = 8 2 1
 mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 0
 mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 0
-scav 0 t0 : fpp=10000 E95 L95 any97/1/1000>-1 E95 L95 sleep1 E95 L95 any97/1/1000>0 clr97 set96 = 0 0
+scav 0 t0 : E95 L95 any97/1/1000>-1 E95 L95 sleep1 E95 L95 any97/1/1000>0 clr97 set96 = 0 0
 oneshot 8 2 : E95 L95 = 0
 idn 1 : = -1 -1
 ptime 300 : = -
@@ -913,7 +913,7 @@ setn3 3 3f800000 3e99999a bf000000 : = 0
 master 3e800000 : mastervol=3e800000 getvol = 0 3e800000
 stopos : E102 L102 = 0
 refcopy 2 5 : = -
-scav 0 0 : fpp=10000 E102 L102 any104/1/1000>0 clr104 set103 = 0 0
+scav 0 0 : E102 L102 any104/1/1000>0 clr104 set103 = 0 0
 m0 cscoreid0 : E99 L99 = -1
 stopn 3 0 : = 0
 rate 5 : E102 L102 = 0
@@ -924,7 +924,7 @@ load s7.wav 1 4 : E102 L102 = -1
 load s3.wav 1 1 : E102 L102 = -1
 get 2 : E102 L102 E102 L102 E102 L102 E102 L102 E102 L102 E102 L102 E102 L102 E102 L102 = 0 0 00000000 3f800000 3f800000 -1 0 0
 vol -1 : E102 L102 = 3f800000
-scav 0 0 : fpp=10000 E102 L102 any104/1/1000>0 clr104 set103 = 0 0
+scav 0 0 : E102 L102 any104/1/1000>0 clr104 set103 = 0 0
 play -1 3ba3d70a 3e800000 00000000 0 : E102 L102 = -1
 failnext 0 : = -
 maxch 2 : E102 L102 E102 destroy create2 L102 = 0 8
@@ -978,7 +978,7 @@ use 0 : E99 L99 deactivate activate = 0 1 1
 stopos : E107 L107 = 0
 m1 cfail 1 0 0 : = -
 failnext 0 : = -
-scav 1 f0 : fpp=10000 E107 L107 any109/1/1000>-2 E107 L107 any109/1/1000>0 clr109 set108 = 0 1
+scav 1 f0 : E107 L107 any109/1/1000>-2 E107 L107 any109/1/1000>0 clr109 set108 = 0 1
 load a8.wav 0 0 : E107 L107 = -1
 delmgr : set109 wait108/4294967295 th-110 ev-108 ev-109 cs-107/0 delwave:S30 E106 L106 delwave:S31 E106 L106 delwave:S32 E106 L106 delwave:S33 E106 L106 stopall destroy = -
 nodes : = -
@@ -1046,7 +1046,7 @@ setn2 4 3c23d70a 3f800000 3c23d70a : E118 L118 = 0
 get 5 : E118 L118 E118 L118 E118 L118 E118 L118 E118 L118 E118 L118 E118 L118 E118 L118 = 0 0 00000000 3f800000 3f800000 -1 0 0
 play 0 3f400000 3ba3d70a 3ba3d70a 0 : E118 L118 = -1
 busy 0504500560066000540554645506400064660450600665400000664600560446 : = -
-scav 0 ff0 : fpp=10000 E118 L118 any120/1/1000>-2 E118 L118 any120/1/1000>-2 E118 L118 any120/1/1000>0 clr120 set119 = 0 0
+scav 0 ff0 : E118 L118 any120/1/1000>-2 E118 L118 any120/1/1000>-2 E118 L118 any120/1/1000>0 clr120 set119 = 0 0
 prio 1 3 : E118 L118 = -1
 busy 0655404046506640445406455465050454054506444045540646546455650550 : = -
 unload 2 : E118 L118 = 9
@@ -1060,7 +1060,7 @@ use 0 : E111 L111 deactivate = 9 1 1
 refcopy 0 6 : = -
 pool 4 : = -
 stop 1 1 : E118 L118 = 0
-scav 0 tt0 : fpp=10000 E118 L118 any120/1/1000>-1 E118 L118 sleep1 E118 L118 any120/1/1000>-1 E118 L118 sleep1 E118 L118 any120/1/1000>0 clr120 set119 = 0 0
+scav 0 tt0 : E118 L118 any120/1/1000>-1 E118 L118 sleep1 E118 L118 any120/1/1000>-1 E118 L118 sleep1 E118 L118 any120/1/1000>0 clr120 set119 = 0 0
 load s2.wav 1 3 : E118 L118 = -1
 failnext 4 : = -
 getn 4 : = -1 0 0 00000000 00000000 -1
@@ -1102,7 +1102,7 @@ m0 cget : = 0 24 3f000000 1 5
 newmgr 3 3 1 : cs+123 cs+124 ev+125m ev+126m th+127/0/0 name127=SoundScavngr E124 L124 = 3 1 2
 unload 2 : E124 L124 = 9
 setn0 1 00000000 3fc00000 00000000 : E124 L124 = 0
-scav 0 0 : fpp=10000 E124 L124 any126/1/1000>0 clr126 set125 = 0 0
+scav 0 0 : E124 L124 any126/1/1000>0 clr126 set125 = 0 0
 delmgr : set126 wait125/4294967295 th-127 ev-125 ev-126 cs-124/0 stopall destroy = -
 nodes : = -
 shutdown : E122 L122 deactivate unload cs-122/0 = 0 0
@@ -1115,7 +1115,7 @@ use 0 : activate = 0 1 1
 m0 cstop : E128 L128 = 0
 use 0 : E128 L128 deactivate activate = 0 1 1
 newmgr 3 4 0 : cs+129 cs+130 ev+131m ev+132m th+133/0/0 name133=SoundScavngr E130 L130 = 4 2 1
-scav 0 0 : fpp=10000 E130 L130 any132/1/1000>0 clr132 set131 = 0 0
+scav 0 0 : E130 L130 any132/1/1000>0 clr132 set131 = 0 0
 set2 1000 00000000 00000000 3f000000 : E130 L130 = 0
 master 3f800000 : mastervol=3f800000 getvol = 0 3f800000
 play -1 3c23d70a 3f000000 40000000 1 : E130 L130 = -1
@@ -1147,7 +1147,7 @@ load m6.wav 2 2 : E130 find:m6.wav L130 = -1
 load s1.wav 0 3 : E130 find:s1.wav E129 L129 loadwave:s1.wav>S42 E129 L129 dup:S42>S43 E129 L129 dup:S42>S44 L130 = 2
 get -1 : E130 L130 E130 L130 E130 L130 E130 L130 E130 L130 E130 L130 E130 L130 = 0 0 00000000 3f800000 3f800000 -1 0 0
 unload 1 : E130 delwave:S39 E129 L129 delwave:S40 E129 L129 delwave:S41 E129 L129 L130 = 0
-scav 1 t0 : fpp=10000 E130 L130 any132/1/1000>-1 E130 L130 sleep1 E130 L130 any132/1/1000>0 clr132 set131 = 0 1
+scav 1 t0 : E130 L130 any132/1/1000>-1 E130 L130 sleep1 E130 L130 any132/1/1000>0 clr132 set131 = 0 1
 play 2 bf000000 3f800000 3ba3d70a 0 : E130 stopch0 stopch4294967295 setch0:S42 loop:S42=0 vol:S42=bf000000 pan:S42=3f800000 pitch:S42=3ba3d70a playch0 L130 E130 L130 = 0
 load s5.wav 2 2 : E130 find:s5.wav E129 L129 loadwave:s5.wav>S45 E129 L129 dup:S45>S46 L130 = 0
 unload 0 : E130 delwave:S45 E129 L129 delwave:S46 E129 L129 L130 = 0
@@ -1232,10 +1232,10 @@ set0 0 3ba3d70a 3c23d70a 3f800000 : E143 L143 = 0
 use 0 : E141 L141 deactivate = 9 0 1
 busy 0604406066666054456660640545546004656060004605005404055660600455 : = -
 use 1 : E141 L141 deactivate activate = 0 1 1
-scav 0 t0 : fpp=10000 E143 L143 any145/1/1000>-1 E143 L143 sleep1 E143 L143 any145/1/1000>0 clr145 set144 = 0 0
+scav 0 t0 : E143 L143 any145/1/1000>-1 E143 L143 sleep1 E143 L143 any145/1/1000>0 clr145 set144 = 0 0
 set0 1 00000000 bf800000 40000000 : E143 L143 = 0
 m1 cplay 4 : E140 L140 = 0
-scav 1 tt0 : fpp=10000 E143 L143 any145/1/1000>-1 E143 L143 sleep1 E143 L143 any145/1/1000>-1 E143 L143 sleep1 E143 L143 any145/1/1000>0 clr145 set144 = 0 1
+scav 1 tt0 : E143 L143 any145/1/1000>-1 E143 L143 sleep1 E143 L143 any145/1/1000>-1 E143 L143 sleep1 E143 L143 any145/1/1000>0 clr145 set144 = 0 1
 prio 4 4 : E143 L143 = -1
 stop 1000 0 : E143 L143 = 0
 pool 6 : = -
@@ -1329,7 +1329,7 @@ stop -1 0 : = 0
 busy 0400646450050066005000040505000406664000460500050640000040065646 : = -
 m0 cstyle : = 0
 setpath 1 : = 1 2 1
-scav 0 0 : fpp=10000 E151 L151 any153/1/1000>0 clr153 set152 = 0 0
+scav 0 0 : E151 L151 any153/1/1000>0 clr153 set152 = 0 0
 pct 5 3f800000 : E151 L151 = 3
 playn 4 1 3f000000 0 : E151 L151 = 0 -9
 prio 3 4 : E151 L151 = -1
@@ -1358,7 +1358,7 @@ busy 6060044544064066504466650456060054054045500554464564566054564455 : = -
 use 0 : E148 musicsrc0 seg-35 seg-36 dmperf-34 dmloader-33 L148 deactivate activate = 0 1 1
 play 4 3f400000 3f000000 3e800000 0 : E151 L151 = -1
 getmixer 3 : = 10 2 1
-scav 0 tt0 : fpp=10000 E151 L151 any153/1/1000>-1 E151 L151 sleep1 E151 L151 any153/1/1000>-1 E151 L151 sleep1 E151 L151 any153/1/1000>0 clr153 set152 = 0 0
+scav 0 tt0 : E151 L151 any153/1/1000>-1 E151 L151 sleep1 E151 L151 any153/1/1000>-1 E151 L151 sleep1 E151 L151 any153/1/1000>0 clr153 set152 = 0 0
 rate 1000 : E151 L151 = 0
 get -1 : E151 L151 E151 L151 E151 L151 E151 L151 E151 L151 E151 L151 E151 L151 = 0 0 00000000 3f800000 3f800000 -1 0 0
 vol 5 : E151 L151 = 3f800000
@@ -1367,7 +1367,7 @@ m0 cint 300 0 : E148 L148 = 0
 load s7.wav 2 1 : E151 find:s7.wav E150 L150 loadwave:s7.wav>S53 L151 = 1
 misc : E151 L151 delay maxch mixahead latency32 = 0 4 32 7 3 1
 play 0 bf800000 00000000 bf800000 1 : E151 stopch0 stopch4294967295 setch0:S50 stopch0 stopch4294967295 setch0:S51 loop:S51=1 setoff:S51=4 vol:S51=bf800000 pan:S51=00000000 pitch:S51=bf800000 playch0 L151 E151 L151 = 0
-scav 1 t0 : fpp=10000 E151 L151 any153/1/1000>-1 E151 stopch0 L151 sleep1 E151 L151 any153/1/1000>0 clr153 set152 = 0 1
+scav 1 t0 : E151 L151 any153/1/1000>-1 E151 stopch0 L151 sleep1 E151 L151 any153/1/1000>0 clr153 set152 = 0 1
 play 0 bf000000 00000000 00000000 1 : E151 stopch0 stopch4294967295 setch0:S50 loop:S50=1 setoff:S50=1700 vol:S50=bf000000 pan:S50=00000000 pitch:S50=00000000 playch0 L151 E151 L151 = 1
 play 0 3ba3d70a 3c23d70a 3e99999a 0 : E151 stopch1 stopch4294967295 setch1:S52 loop:S52=0 vol:S52=3ba3d70a pan:S52=3c23d70a pitch:S52=3e99999a playch1 L151 E151 L151 = 2
 unload 7 : E151 L151 = 9
@@ -1377,7 +1377,7 @@ refcopy 0 7 : = -
 master 3e800000 : mastervol=3e800000 getvol = 0 3e800000
 loadfail 1 : = -
 playn 7 1 3f400000 1 : E151 loop:S53=1 stopch4294967295 vol:S53=3f400000 pan:S53=00000000 pitch:S53=3f800000 L151 E151 L151 E151 L151 = 1 3
-scav 0 tt0 : fpp=10000 E151 L151 any153/1/1000>-1 E151 setoff:S53=583 setch2:S53 playch2 L151 sleep1 E151 L151 any153/1/1000>-1 E151 busy2 L151 sleep1 E151 L151 any153/1/1000>0 clr153 set152 = 0 0
+scav 0 tt0 : E151 L151 any153/1/1000>-1 E151 setoff:S53=583 setch2:S53 playch2 L151 sleep1 E151 L151 any153/1/1000>-1 E151 busy2 L151 sleep1 E151 L151 any153/1/1000>0 clr153 set152 = 0 0
 m0 cfail 0 1 0 : = -
 m0 cint 48 0 : E148 L148 = 0
 unload -1 : E151 L151 = 9
@@ -1416,7 +1416,7 @@ refcopy 6 4 : = -
 maxch 5 : E158 L158 E158 destroy create5 L158 = 0 4
 pool 6 : = -
 getref 1 7 : E158 L158 = 0
-scav 0 0 : fpp=10000 E158 L158 any160/1/1000>0 clr160 set159 = 0 0
+scav 0 0 : E158 L158 any160/1/1000>0 clr160 set159 = 0 0
 setn2 7 40000000 3f800000 3fc00000 : E158 L158 = 0
 master 3c23d70a : mastervol=3c23d70a getvol = 0 3c23d70a
 getref 1 4 : E158 L158 = 0
@@ -1522,7 +1522,7 @@ total 5 : E167 L167 = 0
 m0 ctrans 0 5 0 : E163 L163 = 0
 unload 8 : E167 L167 = 9
 stopos : E167 L167 = 0
-scav 0 t0 : fpp=10000 E167 L167 any169/1/1000>-1 E167 L167 sleep1 E167 L167 any169/1/1000>0 clr169 set168 = 0 0
+scav 0 t0 : E167 L167 any169/1/1000>-1 E167 L167 sleep1 E167 L167 any169/1/1000>0 clr169 set168 = 0 0
 m0 cqueue 0 : E163 L163 = 0
 getmixer 1 : = 10 2 1
 busy 6560044564404505050450040600555055464000555046406546666460604055 : = -
@@ -1537,11 +1537,11 @@ refcopy 7 2 : = -
 oneshot 1 1 : E167 L167 = 0
 m0 cplaying : E163 L163 = -1
 failnext 0 : = -
-scav 0 tt0 : fpp=10000 E167 L167 any169/1/1000>-1 E167 L167 sleep1 E167 L167 any169/1/1000>-1 E167 L167 sleep1 E167 L167 any169/1/1000>0 clr169 set168 = 0 0
+scav 0 tt0 : E167 L167 any169/1/1000>-1 E167 L167 sleep1 E167 L167 any169/1/1000>-1 E167 L167 sleep1 E167 L167 any169/1/1000>0 clr169 set168 = 0 0
 play 1 3e800000 3f800000 3ba3d70a 1 : E167 L167 = -1
 load m6.wav 2 2 : E167 L167 = -1
-scav 0 t0 : fpp=10000 E167 L167 any169/1/1000>-1 E167 L167 sleep1 E167 L167 any169/1/1000>0 clr169 set168 = 0 0
-scav 1 0 : fpp=10000 E167 L167 any169/1/1000>0 clr169 set168 = 0 1
+scav 0 t0 : E167 L167 any169/1/1000>-1 E167 L167 sleep1 E167 L167 any169/1/1000>0 clr169 set168 = 0 0
+scav 1 0 : E167 L167 any169/1/1000>0 clr169 set168 = 0 1
 dump : S54[s2.wav,1036,3f800000,00000000,3f800000,-1,6000,3000,8,22056,0] S55[s2.wav,1036,3f800000,00000000,3f800000,-1,6000,3000,8,22056,0] S56[s2.wav,1036,3f800000,00000000,3f800000,-1,6000,3000,8,22056,0] E167 L167 = 7 33
 m0 cfolder 2 : E163 L163 = 0 @
 play 3 3ba3d70a 3c23d70a bf800000 0 : E167 L167 = -1
@@ -1559,7 +1559,7 @@ load m6.wav 2 3 : E167 L167 = -1
 vol 1 : E167 L167 = 3f800000
 oneshot 1 -1 : E167 L167 = 0
 prio 0 4 : E167 L167 = 0
-scav 0 0 : fpp=10000 E167 L167 any169/1/1000>0 clr169 set168 = 0 0
+scav 0 0 : E167 L167 any169/1/1000>0 clr169 set168 = 0 0
 get 5 : E167 L167 E167 L167 E167 L167 E167 L167 E167 L167 E167 L167 E167 L167 E167 L167 = 0 0 00000000 3f800000 3f800000 -1 0 0
 getmixer 2 : = 10 2 1
 oneshot 2 0 : E167 L167 = 0
@@ -1568,7 +1568,7 @@ m0 cplaying : E163 L163 = -1
 get 5 : E167 L167 E167 L167 E167 L167 E167 L167 E167 L167 E167 L167 E167 L167 E167 L167 = 0 0 00000000 3f800000 3f800000 -1 0 0
 play -1 3e99999a 3fc00000 40000000 0 : E167 L167 = -1
 setn3 1 3ba3d70a 3fc00000 3e800000 : = 0
-scav 0 0 : fpp=10000 E167 L167 any169/1/1000>0 clr169 set168 = 0 0
+scav 0 0 : E167 L167 any169/1/1000>0 clr169 set168 = 0 0
 m0 cplaying : E163 L163 = -1
 use 0 : E163 musicsrc0 seg-44 dmperf-43 dmloader-42 L163 deactivate activate = 0 1 1
 refcopy 6 4 : = -
@@ -1639,12 +1639,12 @@ rate 1000 : E174 L174 = 0
 rate 1 : E174 L174 = 0
 oneshot 0 -1 : E174 L174 = 0
 refcopy 7 3 : = -
-scav 0 0 : fpp=10000 E174 L174 any176/1/1000>0 clr176 set175 = 0 0
+scav 0 0 : E174 L174 any176/1/1000>0 clr176 set175 = 0 0
 m0 ctrans 2 4 1 : E171 L171 = 0
 left 0 : E174 L174 = 0
 failnext 12 : = -
 play 2 40000000 3f000000 00000000 0 : E174 L174 = -1
-scav 0 tt0 : fpp=10000 E174 L174 any176/1/1000>-1 E174 L174 sleep1 E174 L174 any176/1/1000>-1 E174 L174 sleep1 E174 L174 any176/1/1000>0 clr176 set175 = 0 0
+scav 0 tt0 : E174 L174 any176/1/1000>-1 E174 L174 sleep1 E174 L174 any176/1/1000>-1 E174 L174 sleep1 E174 L174 any176/1/1000>0 clr176 set175 = 0 0
 refcopy 2 4 : = -
 use 1 : E171 L171 deactivate = 9 0 1
 m1 creverb 2 : E172 L172 = 0 1
@@ -1664,7 +1664,7 @@ pct 4 3f800000 : E174 L174 = 7
 oneshot 2 1000 : E174 L174 = 0
 stopos : E174 L174 = 0
 getmixer 2 : = 10 2 2
-scav 0 0 : fpp=10000 E174 L174 any176/1/1000>0 clr176 set175 = 0 0
+scav 0 0 : E174 L174 any176/1/1000>0 clr176 set175 = 0 0
 deref 0 : = -
 use 1 : E171 L171 deactivate activate = 0 1 1
 unload 1 : E174 L174 = 9
@@ -1703,7 +1703,7 @@ pool 3 : = -
 get 5 : E180 L180 E180 L180 E180 L180 E180 L180 E180 L180 E180 L180 E180 L180 E180 L180 = 0 0 00000000 3f800000 3f800000 -1 0 0
 playn 1 4 3f400000 1 : E180 L180 = 0 -9
 failnext 1 : = -
-scav 0 tt0 : fpp=10000 E180 L180 any182/1/1000>-1 E180 L180 sleep1 E180 L180 any182/1/1000>-1 E180 L180 sleep1 E180 L180 any182/1/1000>0 clr182 set181 = 0 0
+scav 0 tt0 : E180 L180 any182/1/1000>-1 E180 L180 sleep1 E180 L180 any182/1/1000>-1 E180 L180 sleep1 E180 L180 any182/1/1000>0 clr182 set181 = 0 0
 m0 ctrans 4 5 0 : E178 L178 = 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 busy 0044600005506050450006400000460000040064665000000456400006546005 : = -
@@ -1723,9 +1723,9 @@ prio 2 2 : E180 L180 = 0
 failnext 3 : = -
 playn 5 2 3e800000 0 : E180 L180 = 0 -9
 maxmix 4 : = -
-scav 0 0 : fpp=10000 E180 L180 any182/1/1000>0 clr182 set181 = 0 0
+scav 0 0 : E180 L180 any182/1/1000>0 clr182 set181 = 0 0
 pct 5 00000000 : E180 L180 = 1
-scav 1 t0 : fpp=10000 E180 L180 any182/1/1000>-1 E180 L180 sleep1 E180 L180 any182/1/1000>0 clr182 set181 = 0 1
+scav 1 t0 : E180 L180 any182/1/1000>-1 E180 L180 sleep1 E180 L180 any182/1/1000>0 clr182 set181 = 0 1
 loadfail 0 : = -
 prio 4 3 : E180 L180 = -1
 left 0 : E180 L180 = 0
@@ -1842,7 +1842,7 @@ m0 creverb 2 : E184 L184 = 0 1
 load s5.wav 3 4 : E193 find:s5.wav E192 L192 loadwave:s5.wav>S63 E192 L192 dup:S63>S64 E192 L192 dup:S63>S65 E192 L192 dup:S63>S66 L193 = 1
 prio 5 1 : E193 L193 = -1
 failnext 10 : = -
-scav 0 f0 : fpp=10000 E193 L193 any195/1/1000>-2 E193 L193 any195/1/1000>0 clr195 set194 = 0 0
+scav 0 f0 : E193 L193 any195/1/1000>-2 E193 L193 any195/1/1000>0 clr195 set194 = 0 0
 maxmix 32 : = -
 busy 0065600556056066004660640060045000064006050000606040000050660000 : = -
 setpath 1 : = 1 2 1
@@ -1918,7 +1918,7 @@ idn 0 : = -1 -1
 set2 0 3ba3d70a bf800000 3f000000 : E200 L200 = 0
 mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 m0 cplay 0 : E197 L197 = 0
-scav 1 0 : fpp=10000 E200 L200 any202/1/1000>0 clr202 set201 = 0 1
+scav 1 0 : E200 L200 any202/1/1000>0 clr202 set201 = 0 1
 failnext 0 : = -
 set2 0 40000000 3e800000 bf800000 : E200 L200 = 0
 dump : E200 L200 = 8 37
@@ -2018,7 +2018,7 @@ stop 2 1 : E206 L206 = 0
 play 1 40000000 3f400000 3e99999a 0 : E206 L206 = -1
 play 2 3f400000 3fc00000 40000000 0 : E206 L206 = -1
 getref 1 7 : E206 L206 = 0
-scav 0 t0 : fpp=10000 E206 L206 any208/1/1000>-1 E206 L206 sleep1 E206 L206 any208/1/1000>0 clr208 set207 = 0 0
+scav 0 t0 : E206 L206 any208/1/1000>-1 E206 L206 sleep1 E206 L206 any208/1/1000>0 clr208 set207 = 0 0
 load s7.wav 0 4 : E206 find:s7.wav E205 L205 loadwave:s7.wav>S67 E205 L205 dup:S67>S68 E205 L205 dup:S67>S69 E205 L205 dup:S67>S70 L206 = 0
 setpath 1 : = 1 2 1
 use 0 : E204 L204 deactivate activate = 0 1 1
@@ -2030,7 +2030,7 @@ play 0 40000000 00000000 3ba3d70a 0 : E206 stopch0 stopch4294967295 setch0:S67 l
 failnext 8 : = -
 m0 ctrans 3 5 2 : E204 L204 = 0
 oneshot 1 0 : E206 L206 = 0
-scav 0 tt0 : fpp=10000 E206 busy0 L206 any208/1/1000>-1 E206 busy0 L206 sleep1 E206 L206 any208/1/1000>-1 E206 busy0 L206 sleep1 E206 L206 any208/1/1000>0 clr208 set207 = 0 0
+scav 0 tt0 : E206 busy0 L206 any208/1/1000>-1 E206 busy0 L206 sleep1 E206 L206 any208/1/1000>-1 E206 busy0 L206 sleep1 E206 L206 any208/1/1000>0 clr208 set207 = 0 0
 use 0 : E204 L204 deactivate = 9 1 1
 m0 cstop : E204 L204 = 0
 failnext 10 : = -
@@ -2054,7 +2054,7 @@ setpath 0 : = 2 1 1
 loadfail 1 : = -
 oneshot 2 -1 : E206 L206 = 0
 misc : E206 L206 delay maxch mixahead latency10 = 0 4 4 7 4 1
-scav 1 t0 : fpp=10000 E206 L206 any208/1/1000>-1 E206 L206 sleep1 E206 L206 any208/1/1000>0 clr208 set207 = 0 1
+scav 1 t0 : E206 L206 any208/1/1000>-1 E206 L206 sleep1 E206 L206 any208/1/1000>0 clr208 set207 = 0 1
 unload 0 : E206 L206 = 9
 maxch 7 : E206 L206 E206 destroy create7 L206 = 0 4
 get 0 : E206 L206 E206 L206 E206 L206 E206 L206 E206 L206 E206 L206 E206 L206 E206 L206 = 0 0 00000000 3f800000 3f800000 -1 0 0
@@ -2070,7 +2070,7 @@ playn 1 2 3f800000 1 : E206 L206 = 0 -9
 stop 0 1 : E206 L206 = 0
 stopos : E206 L206 = 0
 setn0 1 00000000 3fc00000 3f400000 : E206 L206 = 0
-scav 0 t0 : fpp=10000 E206 L206 any208/1/1000>-1 E206 L206 sleep1 E206 L206 any208/1/1000>0 clr208 set207 = 0 0
+scav 0 t0 : E206 L206 any208/1/1000>-1 E206 L206 sleep1 E206 L206 any208/1/1000>0 clr208 set207 = 0 0
 use 0 : E204 L204 deactivate = 9 1 1
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 0
 delmgr : set208 wait207/4294967295 th-209 ev-207 ev-208 cs-206/0 stopall destroy = -
@@ -2114,7 +2114,7 @@ newmgr 1 3 1 : cs+213 cs+214 ev+215m ev+216m th+217/0/0 name217=SoundScavngr E21
 vol -1 : E214 L214 = 3f800000
 play 2 3e99999a 3fc00000 40000000 0 : E214 L214 = -1
 setn2 4 00000000 40000000 3c23d70a : E214 L214 = 0
-scav 0 f0 : fpp=10000 E214 L214 any216/1/1000>-2 E214 L214 any216/1/1000>0 clr216 set215 = 0 0
+scav 0 f0 : E214 L214 any216/1/1000>-2 E214 L214 any216/1/1000>0 clr216 set215 = 0 0
 maxch 1 : E214 L214 E214 destroy create1 L214 = 0 3
 load s3.wav 1 4 : E214 L214 = -1
 m0 cfail 1 0 0 : = -
@@ -2129,7 +2129,7 @@ busy 0060450060455606066045040645400600005400050005000606000505400000 : = -
 stopos : E214 L214 = 0
 play 1 3e800000 3c23d70a 40000000 1 : E214 L214 = -1
 play 8 3e800000 bf800000 3f400000 1 : E214 L214 = -1
-scav 1 0 : fpp=10000 E214 L214 any216/1/1000>0 clr216 set215 = 0 1
+scav 1 0 : E214 L214 any216/1/1000>0 clr216 set215 = 0 1
 dump : E214 L214 = 1 38
 load s2.wav 0 4 : E214 find:s2.wav E213 L213 loadwave:s2.wav>S71 L214 = 0
 m0 crender : = none
@@ -2144,7 +2144,7 @@ m0 cscoreid0 : E212 L212 = -1
 load s3.wav 0 4 : E214 find:s3.wav E213 L213 loadwave:s3.wav>S72 L214 = 1
 busy 0065505000605606665550646004600455650004650440040000560000000040 : = -
 busy 4000506460450054000064504454046060040005405054440005056004400600 : = -
-scav 0 0 : fpp=10000 E214 L214 any216/1/1000>0 clr216 set215 = 0 0
+scav 0 0 : E214 L214 any216/1/1000>0 clr216 set215 = 0 0
 load s3.wav 1 4 : E214 L214 = -1
 ptime -200 : = -
 busy 5656544565040644050666065655655045546446455655650466655544606544 : = -
@@ -2274,7 +2274,7 @@ master 3f800000 : mastervol=3f800000 getvol = 0 3f800000
 m1 creverb 0 : E224 L224 = 0 1
 ptime 800 : = -
 m0 cload f.sgt : E223 L223 = 0 0
-scav 1 t0 : fpp=10000 E227 L227 any229/1/1000>-1 E227 L227 sleep1 E227 L227 any229/1/1000>0 clr229 set228 = 0 1
+scav 1 t0 : E227 L227 any229/1/1000>-1 E227 L227 sleep1 E227 L227 any229/1/1000>0 clr229 set228 = 0 1
 play 1 3f000000 3f000000 3fc00000 0 : E227 L227 = -1
 play 2 3e800000 3f400000 3f000000 0 : E227 L227 = -1
 stopos : E227 L227 = 0
@@ -2286,7 +2286,7 @@ m2 cplay 0 : E225 L225 = 0
 vol -1 : E227 L227 = 3f800000
 play 1 3fc00000 3f000000 3e99999a 0 : E227 L227 = -1
 m1 cstop : E224 L224 = 0
-scav 0 tt0 : fpp=10000 E227 L227 any229/1/1000>-1 E227 L227 sleep1 E227 L227 any229/1/1000>-1 E227 L227 sleep1 E227 L227 any229/1/1000>0 clr229 set228 = 0 0
+scav 0 tt0 : E227 L227 any229/1/1000>-1 E227 L227 sleep1 E227 L227 any229/1/1000>-1 E227 L227 sleep1 E227 L227 any229/1/1000>0 clr229 set228 = 0 0
 get 0 : E227 L227 E227 L227 E227 L227 E227 L227 E227 L227 E227 L227 E227 L227 E227 L227 = 0 0 00000000 3f800000 3f800000 -1 0 0
 setn3 0 3f000000 3e99999a 3e800000 : = 0
 getn 3 : = -1 0 0 00000000 00000000 -1
@@ -2303,7 +2303,7 @@ misc : E227 L227 delay maxch mixahead latency47 = 0 4 32 7 8 1
 deref 7 : = -
 load a8.wav 0 1 : E227 find:a8.wav L227 = 0
 deref 3 : = -
-scav 1 ft0 : fpp=10000 E227 L227 any229/1/1000>-2 E227 L227 any229/1/1000>-1 E227 busy0 stopch0 L227 sleep1 E227 L227 any229/1/1000>0 clr229 set228 = 0 1
+scav 1 ft0 : E227 L227 any229/1/1000>-2 E227 L227 any229/1/1000>-1 E227 busy0 stopch0 L227 sleep1 E227 L227 any229/1/1000>0 clr229 set228 = 0 1
 vol 0 : E227 L227 = 40000000
 play 8 3f800000 3e800000 3e99999a 1 : E227 L227 = -1
 maxmix 32 : = -
@@ -2325,7 +2325,7 @@ pool 1 : = -
 oneshot 0 0 : E227 L227 = 0
 use 2 : E223 L223 deactivate activate = 0 1 1
 playn 3 1 3f000000 1 : E227 L227 = 0 -9
-scav 0 tt0 : fpp=10000 E227 L227 any229/1/1000>-1 E227 setoff:S76=583 setch1:S76 playch1 L227 sleep1 E227 L227 any229/1/1000>-1 E227 busy1 L227 sleep1 E227 L227 any229/1/1000>0 clr229 set228 = 0 0
+scav 0 tt0 : E227 L227 any229/1/1000>-1 E227 setoff:S76=583 setch1:S76 playch1 L227 sleep1 E227 L227 any229/1/1000>-1 E227 busy1 L227 sleep1 E227 L227 any229/1/1000>0 clr229 set228 = 0 0
 play 1 3e99999a 40000000 3ba3d70a 0 : E227 L227 = -1
 oneshot 0 -1 : E227 L227 = 0
 setpath 0 : = 2 1 1
@@ -2372,7 +2372,7 @@ setn1 0 40000000 3ba3d70a 3f000000 : E232 L232 = 0
 pct 4 3dcccccd : E232 L232 = 1
 busy 6504440040565566404556606464040464655055640044465044605056405450 : = -
 play 0 3f800000 3c23d70a bf800000 0 : E232 L232 = -1
-scav 0 t0 : fpp=10000 E232 L232 any234/1/1000>-1 E232 L232 sleep1 E232 L232 any234/1/1000>0 clr234 set233 = 0 0
+scav 0 t0 : E232 L232 any234/1/1000>-1 E232 L232 sleep1 E232 L232 any234/1/1000>0 clr234 set233 = 0 0
 left -1 : E232 L232 = 0
 prio 3 2 : E232 L232 = -1
 use 1 : E225 L225 deactivate activate = 0 1 1
@@ -2381,7 +2381,7 @@ use 0 : E224 L224 deactivate activate = 0 1 1
 maxch 2 : E232 L232 E232 destroy create2 L232 = 0 1
 maxmix 32 : = -
 m2 cgroups 7 : E225 L225 = 0 7
-scav 0 ff0 : fpp=10000 E232 L232 any234/1/1000>-2 E232 L232 any234/1/1000>-2 E232 L232 any234/1/1000>0 clr234 set233 = 0 0
+scav 0 ff0 : E232 L232 any234/1/1000>-2 E232 L232 any234/1/1000>-2 E232 L232 any234/1/1000>0 clr234 set233 = 0 0
 loadfail 0 : = -
 delmgr : set234 wait233/4294967295 th-235 ev-233 ev-234 cs-232/0 stopall destroy = -
 nodes : = -
@@ -2436,7 +2436,7 @@ stop 2 0 : E238 L238 = 0
 playn 2 2 bf800000 1 : E238 L238 = 0 -9
 playn 5 7 bf000000 0 : E238 L238 = 0 -9
 pct 2 00000000 : E238 L238 = 1
-scav 0 tt0 : fpp=10000 E238 L238 any240/1/1000>-1 E238 L238 sleep1 E238 L238 any240/1/1000>-1 E238 L238 sleep1 E238 L238 any240/1/1000>0 clr240 set239 = 0 0
+scav 0 tt0 : E238 L238 any240/1/1000>-1 E238 L238 sleep1 E238 L238 any240/1/1000>-1 E238 L238 sleep1 E238 L238 any240/1/1000>0 clr240 set239 = 0 0
 m0 ctrans 4 4 1 : E236 L236 = 0
 left 2 : E238 L238 = 0
 maxmix 32 : = -
@@ -2489,8 +2489,8 @@ m0 cscoreid0 : E242 L242 = -1
 busy 0005600000405500065605040504000550504054000660044564055450464000 : = -
 play 4 3f400000 3f800000 3e99999a 0 : E244 L244 = -1
 play 2 bf800000 3e99999a bf000000 0 : E244 L244 = -1
-scav 0 f0 : fpp=10000 E244 L244 any246/1/1000>-2 E244 L244 any246/1/1000>0 clr246 set245 = 0 0
-scav 0 0 : fpp=10000 E244 L244 any246/1/1000>0 clr246 set245 = 0 0
+scav 0 f0 : E244 L244 any246/1/1000>-2 E244 L244 any246/1/1000>0 clr246 set245 = 0 0
+scav 0 0 : E244 L244 any246/1/1000>0 clr246 set245 = 0 0
 m0 cfolder 1 : E242 L242 = 0 x
 m0 cfolder 0 : E242 L242 = 0 -
 m0 cfail 1 0 0 : = -
@@ -2522,7 +2522,7 @@ m0 cfolder 1 : E242 L242 = 0 x
 play -1 3fc00000 3e800000 00000000 1 : E244 L244 = -1
 prio 1 1 : E244 L244 = 0
 use 0 : E242 L242 deactivate = 9 1 1
-scav 0 t0 : fpp=10000 E244 L244 any246/1/1000>-1 E244 L244 sleep1 E244 L244 any246/1/1000>0 clr246 set245 = 0 0
+scav 0 t0 : E244 L244 any246/1/1000>-1 E244 L244 sleep1 E244 L244 any246/1/1000>0 clr246 set245 = 0 0
 play 1 40000000 3f400000 3f800000 0 : E244 L244 = -1
 play -1 3ba3d70a bf000000 40000000 0 : E244 L244 = -1
 vol 2 : E244 L244 = 3f800000
@@ -2621,7 +2621,7 @@ load s3.wav 0 3 : E253 find:s3.wav E252 L252 loadwave:s3.wav>S80 E252 L252 dup:S
 unload 1 : E253 delwave:S80 E252 L252 delwave:S81 E252 L252 delwave:S82 E252 L252 L253 = 0
 rate 5 : E253 L253 = 0
 busy 4500044445604504055660460644040040540540606000000000000505500554 : = -
-scav 0 f0 : fpp=10000 E253 L253 any255/1/1000>-2 E253 L253 any255/1/1000>0 clr255 set254 = 0 0
+scav 0 f0 : E253 L253 any255/1/1000>-2 E253 L253 any255/1/1000>0 clr255 set254 = 0 0
 stop 1 0 : E253 L253 = 0
 load s2.wav 4 4 : E253 L253 = -1
 load s7.wav 1 4 : E253 find:s7.wav E252 L252 loadwave:s7.wav>S83 E252 L252 dup:S83>S84 E252 L252 dup:S83>S85 E252 L252 dup:S83>S86 L253 = 2
@@ -2629,7 +2629,7 @@ stopn 3 1 : = 0
 stopos : E253 L253 = 0
 getn 1 : = -1 0 0 00000000 00000000 -1
 getmixer 1 : = 0 1 3
-scav 1 t0 : fpp=10000 E253 L253 any255/1/1000>-1 E253 L253 sleep1 E253 L253 any255/1/1000>0 clr255 set254 = 0 1
+scav 1 t0 : E253 L253 any255/1/1000>-1 E253 L253 sleep1 E253 L253 any255/1/1000>0 clr255 set254 = 0 1
 pct 5 3dcccccd : E253 L253 = 1
 load s7.wav 1 3 : E253 find:s7.wav L253 = 2
 load s5.wav 4 3 : E253 L253 = -1
@@ -2731,7 +2731,7 @@ pct 4 3e800000 : E271 L271 = 1
 rate 2 : E271 L271 = 0
 load s3.wav 1 2 : E271 L271 = -1
 oneshot 1 1000 : E271 L271 = 0
-scav 0 ft0 : fpp=10000 E271 L271 any273/1/1000>-2 E271 L271 any273/1/1000>-1 E271 L271 sleep1 E271 L271 any273/1/1000>0 clr273 set272 = 0 0
+scav 0 ft0 : E271 L271 any273/1/1000>-2 E271 L271 any273/1/1000>-1 E271 L271 sleep1 E271 L271 any273/1/1000>0 clr273 set272 = 0 0
 busy 0540000004566650040560006646504406400040044000060450000604066656 : = -
 failnext 0 : = -
 play 1 bf800000 3f800000 3c23d70a 1 : E271 L271 = -1
@@ -2764,8 +2764,8 @@ use 1 : E268 L268 deactivate activate = 0 1 1
 set1 0 3c23d70a 3fc00000 3e800000 : E271 L271 = 0
 idn 1 : = -1 -1
 getmixer 2 : = 10 2 2
-scav 1 tt0 : fpp=10000 E271 L271 any273/1/1000>-1 E271 L271 sleep1 E271 L271 any273/1/1000>-1 E271 L271 sleep1 E271 L271 any273/1/1000>0 clr273 set272 = 0 1
-scav 0 t0 : fpp=10000 E271 L271 any273/1/1000>-1 E271 L271 sleep1 E271 L271 any273/1/1000>0 clr273 set272 = 0 0
+scav 1 tt0 : E271 L271 any273/1/1000>-1 E271 L271 sleep1 E271 L271 any273/1/1000>-1 E271 L271 sleep1 E271 L271 any273/1/1000>0 clr273 set272 = 0 1
+scav 0 t0 : E271 L271 any273/1/1000>-1 E271 L271 sleep1 E271 L271 any273/1/1000>0 clr273 set272 = 0 0
 rate 2 : E271 L271 = 0
 load s1.wav 0 2 : E271 find:s1.wav E270 L270 loadwave:s1.wav>S91 L271 = 1
 maxmix 32 : = -
@@ -2807,7 +2807,7 @@ delmgr : set273 wait272/4294967295 th-274 ev-272 ev-273 cs-271/0 delwave:S91 E27
 newmgr 3 7 1 : cs+275 cs+276 ev+277m ev+278m th+279/0/0 name279=SoundScavngr E276 L276 = 7 1 2
 getmixer 0 : = 0 1 2
 ptime 800 : = -
-scav 0 tt0 : fpp=10000 E276 L276 any278/1/1000>-1 E276 L276 sleep1 E276 L276 any278/1/1000>-1 E276 L276 sleep1 E276 L276 any278/1/1000>0 clr278 set277 = 0 0
+scav 0 tt0 : E276 L276 any278/1/1000>-1 E276 L276 sleep1 E276 L276 any278/1/1000>-1 E276 L276 sleep1 E276 L276 any278/1/1000>0 clr278 set277 = 0 0
 delmgr : set278 wait277/4294967295 th-279 ev-277 ev-278 cs-276/0 stopall destroy = -
 nodes : = -
 shutdown : unload cs-268/0 E269 L269 deactivate unload cs-269/0 = 0 0
@@ -2882,7 +2882,7 @@ setn1 3 3ba3d70a bf000000 3f400000 : E283 pan:S92=3ba3d70a L283 = 0
 idn 1 : = -1 -1
 misc : E283 L283 delay maxch mixahead latency72 = 0 4 32 7 8 1
 stop 1 0 : E283 L283 = 0
-scav 0 tt0 : fpp=10000 E283 L283 any285/1/1000>-1 E283 stopch0 setoff:S92=0 L283 sleep1 E283 L283 any285/1/1000>-1 E283 L283 sleep1 E283 L283 any285/1/1000>0 clr285 set284 = 0 0
+scav 0 tt0 : E283 L283 any285/1/1000>-1 E283 stopch0 setoff:S92=0 L283 sleep1 E283 L283 any285/1/1000>-1 E283 L283 sleep1 E283 L283 any285/1/1000>0 clr285 set284 = 0 0
 ptime -200 : = -
 m0 cload b.sgt : E281 L281 = 0 1
 getn 7 : E283 L283 E283 L283 E283 L283 E283 L283 E283 L283 E283 L283 = 1 1 1 00000000 3f800000 0
@@ -2909,12 +2909,12 @@ use 0 : E281 L281 deactivate activate = 0 1 1
 stopn 5 1 : = 0
 maxch 6 : E283 L283 E283 destroy create6 L283 = 0 8
 m0 cstate 2 : E281 rate dmloader1 resolver dmperf22050 dmvol=3f800000 groove=0 reverb0/00000000/c1200000/447a0000/3a83126f getseg:a.sgt=3:AAA getseg:b.sgt=2:BB musicsrc1 L281 = 0
-scav 1 0 : fpp=10000 E283 L283 any285/1/1000>0 clr285 set284 = 0 1
+scav 1 0 : E283 L283 any285/1/1000>0 clr285 set284 = 0 1
 rate 0 : E283 L283 = 0
 m0 cscore 1 : E281 L281 E281 L281 getrep54 setrep54=2000 getrep54 = 1 0 0 2000 0
 maxmix 32 : = -
 load s7.wav 3 2 : E283 find:s7.wav E282 L282 loadwave:s7.wav>S98 E282 L282 dup:S98>S99 L283 = 3
-scav 1 tt0 : fpp=10000 E283 L283 any285/1/1000>-1 E283 L283 sleep1 E283 L283 any285/1/1000>-1 E283 L283 sleep1 E283 L283 any285/1/1000>0 clr285 set284 = 0 1
+scav 1 tt0 : E283 L283 any285/1/1000>-1 E283 L283 sleep1 E283 L283 any285/1/1000>-1 E283 L283 sleep1 E283 L283 any285/1/1000>0 clr285 set284 = 0 1
 master 3f800000 : mastervol=3f800000 getvol = 0 3f800000
 play 1 40000000 bf800000 3c23d70a 0 : E283 L283 = -1
 prio 0 2 : E283 L283 = 0
@@ -2933,11 +2933,11 @@ ptime 300 : = -
 rate 0 : E283 L283 = 0
 play 1 3f800000 3e800000 3f400000 0 : E283 L283 = -1
 use 0 : E281 musicsrc0 seg-53 seg-54 dmperf-52 dmloader-51 L281 deactivate activate = 0 1 1
-scav 0 0 : fpp=10000 E283 L283 any285/1/1000>0 clr285 set284 = 0 0
+scav 0 0 : E283 L283 any285/1/1000>0 clr285 set284 = 0 0
 busy 6504444565560606466050654656564504505456405566546064056504065550 : = -
 m0 cvol 00000000 : E281 L281 = 0
 use 0 : E281 L281 deactivate activate = 0 1 1
-scav 1 t0 : fpp=10000 E283 L283 any285/1/1000>-1 E283 L283 sleep1 E283 L283 any285/1/1000>0 clr285 set284 = 0 1
+scav 1 t0 : E283 L283 any285/1/1000>-1 E283 L283 sleep1 E283 L283 any285/1/1000>0 clr285 set284 = 0 1
 ptime -200 : = -
 stop 0 1 : E283 L283 = 0
 m0 cint 65 0 : E281 L281 = 0
@@ -2984,9 +2984,9 @@ maxch 1 : E291 L291 E291 destroy create1 L291 = 0 8
 stop -1 0 : = 0
 busy 5506400406004506560500050600506455655650006060004660660066605400 : = -
 play -1 3c23d70a 3f800000 3f000000 0 : E291 L291 = -1
-scav 1 tt0 : fpp=10000 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 1
+scav 1 tt0 : E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 1
 m1 cstate 2 : E289 rate dmloader1 resolver dmperf22050 dmvol=3f800000 groove=0 reverb1/00000000/c1200000/447a0000/3a83126f musicsrc1 L289 = 0
-scav 0 tt0 : fpp=10000 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
+scav 0 tt0 : E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
 load s3.wav 0 0 : E291 L291 = -1
 get 2 : E291 L291 E291 L291 E291 L291 E291 L291 E291 L291 E291 L291 E291 L291 E291 L291 = 0 0 00000000 3f800000 3f800000 -1 0 0
 load b4.wav 1 0 : E291 L291 = -1
@@ -3015,10 +3015,10 @@ playn 6 2 3c23d70a 1 : E291 L291 = 0 -9
 stopos : E291 L291 = 0
 stop 2 1 : E291 L291 = 0
 setn1 1 bf000000 3c23d70a 3f000000 : E291 L291 = 0
-scav 0 t0 : fpp=10000 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
+scav 0 t0 : E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
 load s7.wav 0 1 : E291 find:s7.wav E290 L290 loadwave:s7.wav>S100 L291 = 0
 setn1 1 00000000 bf800000 00000000 : E291 L291 = 0
-scav 0 0 : fpp=10000 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
+scav 0 0 : E291 L291 any293/1/1000>0 clr293 set292 = 0 0
 maxch 7 : E291 L291 E291 destroy create7 L291 = 0 1
 play 3 3e800000 3f800000 40000000 0 : E291 L291 = -1
 rate 5 : E291 L291 = 0
@@ -3028,7 +3028,7 @@ setn1 4 3f400000 00000000 bf000000 : E291 L291 = 0
 failnext 0 : = -
 play -1 bf000000 40000000 3c23d70a 1 : E291 L291 = -1
 use 0 : E289 musicsrc0 dmperf-56 dmloader-55 L289 deactivate activate = 0 1 1
-scav 0 tt0 : fpp=10000 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
+scav 0 tt0 : E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
 play 0 3e99999a bf800000 3f400000 0 : E291 stopch0 stopch4294967295 setch0:S100 loop:S100=0 vol:S100=3e99999a pan:S100=bf800000 pitch:S100=3f400000 playch0 L291 E291 L291 = 0
 load m6.wav 0 1 : E291 find:m6.wav L291 = -1
 total 0 : E291 ptime:S100 L291 = 2000
@@ -3040,7 +3040,7 @@ m0 crender : = none
 master 3e99999a : mastervol=3e99999a getvol = 0 3e99999a
 getref 0 0 : E291 L291 = 0
 mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
-scav 0 t0 : fpp=10000 E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
+scav 0 t0 : E291 L291 any293/1/1000>-1 E291 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
 m1 cplay 4 : E289 L289 = 0
 m1 cscore 4 : E289 L289 = null
 load s7.wav 0 3 : E291 find:s7.wav E290 L290 dup:S100>S101 E290 L290 dup:S100>S102 L291 = 0
@@ -3054,7 +3054,7 @@ set3 0 3c23d70a 3ba3d70a 00000000 : E291 L291 = 0
 playn 1 0 3f000000 0 : E291 stopch0 stopch0 setch0:S100 stopch0 stopch4294967295 setch0:S101 loop:S101=0 vol:S101=3f000000 pan:S101=00000000 pitch:S101=3f800000 playch0 L291 E291 L291 E291 L291 = 1 1
 m0 creverb 0 : E288 L288 = 0 1
 setpath 1 : = 1 2 1
-scav 0 tt0 : fpp=10000 E291 L291 any293/1/1000>-1 E291 busy0 L291 sleep1 E291 L291 any293/1/1000>-1 E291 busy0 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
+scav 0 tt0 : E291 L291 any293/1/1000>-1 E291 busy0 L291 sleep1 E291 L291 any293/1/1000>-1 E291 busy0 L291 sleep1 E291 L291 any293/1/1000>0 clr293 set292 = 0 0
 failnext 3 : = -
 get 0 : E291 L291 E291 L291 E291 L291 E291 L291 E291 L291 E291 L291 E291 L291 E291 L291 = 0 0 00000000 3f800000 3f800000 -1 0 0
 m1 creverb 1 : E289 L289 = 0 1
@@ -3134,10 +3134,10 @@ setpath 1 : = 1 2 1
 stop 2 0 : E303 L303 = 0
 failnext 2 : = -
 m1 cfolder 2 : E296 L296 = 0 @
-scav 0 0 : fpp=10000 E303 L303 any305/1/1000>0 clr305 set304 = 0 0
+scav 0 0 : E303 L303 any305/1/1000>0 clr305 set304 = 0 0
 oneshot 1 2 : E303 L303 = 0
 stop 0 1 : E303 L303 = 0
-scav 0 tt0 : fpp=10000 E303 L303 any305/1/1000>-1 E303 L303 sleep1 E303 L303 any305/1/1000>-1 E303 L303 sleep1 E303 L303 any305/1/1000>0 clr305 set304 = 0 0
+scav 0 tt0 : E303 L303 any305/1/1000>-1 E303 L303 sleep1 E303 L303 any305/1/1000>-1 E303 L303 sleep1 E303 L303 any305/1/1000>0 clr305 set304 = 0 0
 getmixer 0 : = 0 1 2
 left 1 : E303 L303 = 0
 play -1 bf000000 3f400000 3f000000 0 : E303 L303 = -1
@@ -3188,7 +3188,7 @@ init 4 3 1111 : module0/3 cs+307 init1 isvalid module1/3 cs+308 init1 isvalid mo
 use0 : activate = 0
 cfolder0 : E307 L307 = 0
 newmgr 3 6 0 : cs+310 cs+311 ev+312m ev+313m th+314/0/0 name314=SoundScavngr E311 L311 = 6 2 1
-scav 1 tt0 : fpp=10000 E311 L311 any313/1/1000>-1 E311 L311 sleep1 E311 L311 any313/1/1000>-1 E311 L311 sleep1 E311 L311 any313/1/1000>0 clr313 set312 = 0 1
+scav 1 tt0 : E311 L311 any313/1/1000>-1 E311 L311 sleep1 E311 L311 any313/1/1000>-1 E311 L311 sleep1 E311 L311 any313/1/1000>0 clr313 set312 = 0 1
 set1 1 3e800000 3e99999a bf800000 : E311 L311 = 0
 stop 1000 1 : E311 L311 = 0
 getn 4 : = -1 0 0 00000000 00000000 -1
@@ -3206,7 +3206,7 @@ mixer 2 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 vol 5 : E311 L311 = 3f800000
 m0 cscoreid0 : E307 L307 = -1
 load s7.wav 3 1 : E311 L311 = -1
-scav 1 t0 : fpp=10000 E311 L311 any313/1/1000>-1 E311 L311 sleep1 E311 L311 any313/1/1000>0 clr313 set312 = 0 1
+scav 1 t0 : E311 L311 any313/1/1000>-1 E311 L311 sleep1 E311 L311 any313/1/1000>0 clr313 set312 = 0 1
 master bf000000 : mastervol=bf000000 getvol = 0 bf000000
 misc : E311 L311 delay maxch mixahead latency21 = 0 4 32 7 6 1
 m1 cplay 1 : E308 L308 = 0
@@ -3230,17 +3230,17 @@ maxmix 32 : = -
 refcopy 1 7 : = -
 setn0 2 3fc00000 3f400000 3e800000 : E311 vol:S111=3fc00000 L311 = 0
 busy 0006500604604550054004000500600060006400064000064604666000000000 : = -
-scav 1 t0 : fpp=10000 E311 L311 any313/1/1000>-1 E311 busy0 stopch0 busy1 L311 sleep1 E311 L311 any313/1/1000>0 clr313 set312 = 0 1
+scav 1 t0 : E311 L311 any313/1/1000>-1 E311 busy0 stopch0 busy1 L311 sleep1 E311 L311 any313/1/1000>0 clr313 set312 = 0 1
 getref 2 6 : E311 L311 = 0
 dump : S111[s1.wav,106f,3fc00000,00000000,3f800000,0,6000,3017,8,22056,1] S112[s1.wav,106f,3e99999a,3e800000,bf800000,1,6000,3017,8,22056,0] S113[s1.wav,106f,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] S114[s1.wav,106f,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] E311 L311 = 4 65
 left 1 : E311 ptime:S112 L311 = 784
 m0 cstyle : = 0
 set0 0 3ba3d70a 3ba3d70a 3f800000 : E311 vol:S111=3ba3d70a L311 = 0
-scav 0 tt0 : fpp=10000 E311 L311 any313/1/1000>-1 E311 busy1 vol:S111=00000000 E310 L310 L311 sleep1 E311 L311 any313/1/1000>-1 E311 busy1 L311 sleep1 E311 L311 any313/1/1000>0 clr313 set312 = 0 0
+scav 0 tt0 : E311 L311 any313/1/1000>-1 E311 busy1 vol:S111=00000000 E310 L310 L311 sleep1 E311 L311 any313/1/1000>-1 E311 busy1 L311 sleep1 E311 L311 any313/1/1000>0 clr313 set312 = 0 0
 unload 1 : E311 L311 = 9
 pool 2 : = -
 set3 1 bf800000 3e99999a 3f800000 : E311 vol:S112=bf800000 pitch:S112=3f800000 pan:S112=3e99999a L311 = 0
-scav 0 0 : fpp=10000 E311 L311 any313/1/1000>0 clr313 set312 = 0 0
+scav 0 0 : E311 L311 any313/1/1000>0 clr313 set312 = 0 0
 play 2 3e99999a bf000000 3f400000 1 : E311 L311 = -1
 busy 6454440050066045656565560064540556064644606665656640500664565000 : = -
 failnext 7 : = -
@@ -3371,7 +3371,7 @@ m0 cstyle : = 0
 m0 cfail 0 0 0 : = -
 newmgr 2 2 0 : cs+316 cs+317 ev+318m ev+319m th+320/0/0 name320=SoundScavngr E317 L317 = 2 2 1
 m0 cload z.sgt : E315 L315 = 0 1
-scav 1 t0 : fpp=10000 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>0 clr319 set318 = 0 1
+scav 1 t0 : E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>0 clr319 set318 = 0 1
 setn2 5 00000000 3e800000 3fc00000 : E317 L317 = 0
 play 8 40000000 3f400000 3f000000 0 : E317 L317 = -1
 setn0 2 bf000000 3fc00000 bf800000 : E317 L317 = 0
@@ -3389,7 +3389,7 @@ m0 cget : = 0 0 bf000000 1 13
 vol 1 : E317 L317 = 3f800000
 pct 2 3f800000 : E317 L317 = 2
 m0 cget : = 0 0 bf000000 1 13
-scav 0 f0 : fpp=10000 E317 L317 any319/1/1000>-2 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
+scav 0 f0 : E317 L317 any319/1/1000>-2 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
 stop 0 0 : E317 L317 = 0
 m0 cget : = 0 0 bf000000 1 13
 playn 7 1 3f400000 0 : E317 L317 = 0 -9
@@ -3424,24 +3424,24 @@ prio 0 4 : E317 L317 = 0
 m0 cget : = 1 0 bf000000 1 13
 m0 cget : = 1 0 bf000000 1 13
 pct 0 3f800000 : E317 L317 = 9
-scav 0 tt0 : fpp=10000 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
+scav 0 tt0 : E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
 idn 1 : = -1 -1
 play 1 3e800000 3ba3d70a bf800000 1 : E317 L317 = -1
-scav 0 tt0 : fpp=10000 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
+scav 0 tt0 : E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
 pct 1 3e800000 : E317 L317 = 2
 oneshot 0 -1 : E317 L317 = 0
 load s1.wav 2 1 : E317 L317 = -1
 m0 ctrans 0 1 2 : E315 playseg0/4 L315 = 0
 m0 cfolder 2 : E315 L315 = 0 @
-scav 1 tt0 : fpp=10000 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>0 clr319 set318 = 0 1
+scav 1 tt0 : E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>-1 E317 L317 sleep1 E317 L317 any319/1/1000>0 clr319 set318 = 0 1
 idn 5 : = -1 -1
 stop 0 1 : E317 L317 = 0
-scav 0 f0 : fpp=10000 E317 L317 any319/1/1000>-2 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
+scav 0 f0 : E317 L317 any319/1/1000>-2 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
 m0 cstyle : = 0
 stopn 1 1 : = 0
 play 1 3c23d70a bf000000 00000000 0 : E317 L317 = -1
 m0 cstate 2 : E315 rate dmloader1 resolver dmperf44100 dmvol=00000000 groove=0 reverb1/00000000/c1200000/447a0000/3a83126f getseg:f.sgt=4:Fail musicsrc1 L315 = 1
-scav 0 0 : fpp=10000 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
+scav 0 0 : E317 L317 any319/1/1000>0 clr319 set318 = 0 0
 play 4 bf000000 3fc00000 bf000000 0 : E317 L317 = -1
 pool 5 : = -
 failnext 4 : = -
@@ -3464,7 +3464,7 @@ setn1 4 3f400000 3ba3d70a 3ba3d70a : E317 L317 = 0
 load s3.wav 1 3 : E317 find:s3.wav E316 L316 loadwave:s3.wav>S122 E316 L316 dup:S122>S123 E316 L316 dup:S122>S124 L317 = 1
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 44100
 refcopy 2 6 : = -
-scav 0 0 : fpp=10000 E317 L317 any319/1/1000>0 clr319 set318 = 0 0
+scav 0 0 : E317 L317 any319/1/1000>0 clr319 set318 = 0 0
 load b4.wav 0 3 : E317 find:b4.wav E316 L316 loadwave:b4.wav>S125 E316 L316 dup:S125>S126 E316 L316 dup:S125>S127 L317 = 2
 m0 cfail 0 1 0 : = -
 deref 3 : = -
@@ -3492,7 +3492,7 @@ m0 cload a.sgt : E321 L321 = 0 0
 m0 cscore 1 : E321 L321 = null
 m0 cscore 0 : E321 L321 = null
 pct 5 3e800000 : E323 L323 = 1
-scav 0 0 : fpp=10000 E323 L323 any325/1/1000>0 clr325 set324 = 0 0
+scav 0 0 : E323 L323 any325/1/1000>0 clr325 set324 = 0 0
 failnext 6 : = -
 get -1 : E323 L323 E323 L323 E323 L323 E323 L323 E323 L323 E323 L323 E323 L323 = 0 0 00000000 3f800000 3f800000 -1 0 0
 misc : E323 L323 delay maxch mixahead latency3 = 0 4 32 7 1 1
@@ -3500,7 +3500,7 @@ getref 0 4 : E323 L323 = 0
 set2 5 3e800000 3f800000 00000000 : E323 L323 = 0
 setn2 0 3e800000 00000000 bf000000 : E323 L323 = 0
 setn0 3 3f400000 3c23d70a 3c23d70a : E323 L323 = 0
-scav 0 0 : fpp=10000 E323 L323 any325/1/1000>0 clr325 set324 = 0 0
+scav 0 0 : E323 L323 any325/1/1000>0 clr325 set324 = 0 0
 delmgr : set325 wait324/4294967295 th-326 ev-324 ev-325 cs-323/0 delwave:S128 E322 L322 stopall destroy = -
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 m0 cqueue 0 : E321 L321 = 0
@@ -3522,7 +3522,7 @@ m0 cscoreid0 : E321 L321 = -1
 getmixer 1 : = 10 2 1
 use 0 : E321 L321 deactivate = 9 1 1
 unload 0 : E328 L328 = 9
-scav 0 0 : fpp=10000 E328 L328 any330/1/1000>0 clr330 set329 = 0 0
+scav 0 0 : E328 L328 any330/1/1000>0 clr330 set329 = 0 0
 play 2 3c23d70a bf000000 00000000 0 : E328 L328 = -1
 m0 cget : = 0 0 3f800000 1 1000
 m0 cplay 3 : E321 L321 = 0
@@ -3563,7 +3563,7 @@ setn0 6 3f400000 3f800000 3f000000 : E328 L328 = 0
 use 0 : E321 L321 deactivate activate = 0 1 1
 m0 creverb 0 : E321 L321 = 0 1
 play 0 3f400000 3e800000 3e99999a 0 : E328 L328 = -1
-scav 0 0 : fpp=10000 E328 L328 any330/1/1000>0 clr330 set329 = 0 0
+scav 0 0 : E328 L328 any330/1/1000>0 clr330 set329 = 0 0
 oneshot 1 5 : E328 L328 = 0
 setpath 2 : = 1 1 1
 play 2 3ba3d70a 3e800000 bf800000 0 : E328 L328 = -1
@@ -3661,13 +3661,13 @@ oneshot 0 5 : E334 L334 = 0
 getmixer 1 : = 10 2 1
 playn 7 1 bf000000 1 : E334 L334 = 0 -9
 use 0 : E332 L332 deactivate activate = 0 1 1
-scav 0 t0 : fpp=10000 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
+scav 0 t0 : E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
 m0 cscore 0 : E332 L332 = null
 refcopy 0 7 : = -
 oneshot 0 0 : E334 L334 = 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 getn 1 : = -1 0 0 00000000 00000000 -1
-scav 0 t0 : fpp=10000 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
+scav 0 t0 : E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
 loadfail 0 : = -
 load s3.wav 1 2 : E334 L334 = -1
 failnext 3 : = -
@@ -3677,7 +3677,7 @@ getref 2 6 : E334 L334 = 0
 rate 0 : E334 L334 = 0
 m0 cplay 3 : E332 L332 = 0
 master 3c23d70a : mastervol=3c23d70a getvol = 0 3c23d70a
-scav 0 t0 : fpp=10000 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
+scav 0 t0 : E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
 busy 5604540450000665546056040460565050565065060464640056500660405666 : = -
 getmixer 0 : = 0 1 1
 setpath 2 : = 1 1 1
@@ -3697,10 +3697,10 @@ mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 m0 ctrans 0 6 2 : E332 L332 = 0
 load s1.wav 1 0 : E334 L334 = -1
 total 8 : E334 L334 = 0
-scav 1 0 : fpp=10000 E334 L334 any336/1/1000>0 clr336 set335 = 0 1
+scav 1 0 : E334 L334 any336/1/1000>0 clr336 set335 = 0 1
 play 2 3f400000 3e800000 40000000 0 : E334 L334 = -1
 m0 ctrans 0 0 1 : E332 L332 = 0
-scav 0 0 : fpp=10000 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
+scav 0 0 : E334 L334 any336/1/1000>0 clr336 set335 = 0 0
 load a8.wav 1 2 : E334 L334 = -1
 dump : E334 L334 = 8 71
 stopos : E334 L334 = 0
@@ -3714,8 +3714,8 @@ get 2 : E334 L334 E334 L334 E334 L334 E334 L334 E334 L334 E334 L334 E334 L334 E3
 m0 cstate 1 : E332 rate dmloader1 resolver dmperf22050 dmvol=3f800000 groove=0 reverb1/00000000/c1200000/447a0000/3a83126f getseg:a.sgt=3:AAA musicsrc1 L332 = 0
 playn 3 2 3e99999a 1 : E334 L334 = 0 -9
 ptime 800 : = -
-scav 0 t0 : fpp=10000 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
-scav 0 tt0 : fpp=10000 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
+scav 0 t0 : E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
+scav 0 tt0 : E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
 m0 cqueue 0 : E332 playseg65/4 L332 = 0
 prio 0 4 : E334 L334 = 0
 getref 1000 2 : E334 L334 = 0
@@ -3734,8 +3734,8 @@ load m6.wav 1 4 : E334 L334 = -1
 busy 4546040550660640064060006050500504044664044044065060006005446505 : = -
 playn 2 8 3ba3d70a 1 : E334 L334 = 0 -9
 busy 0644054454654645500660605600565056665555660056404064045566040556 : = -
-scav 0 0 : fpp=10000 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
-scav 0 tt0 : fpp=10000 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
+scav 0 0 : E334 L334 any336/1/1000>0 clr336 set335 = 0 0
+scav 0 tt0 : E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>-1 E334 L334 sleep1 E334 L334 any336/1/1000>0 clr336 set335 = 0 0
 stop 0 1 : E334 L334 = 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 left -1 : E334 L334 = 0
@@ -3788,7 +3788,7 @@ stopn 3 1 : = 0
 busy 4545600046605050664440606505540454055050000664056556604660054450 : = -
 oneshot 1 2 : E342 L342 = 0
 get 0 : E342 L342 E342 L342 E342 L342 E342 L342 E342 L342 E342 L342 E342 L342 E342 L342 = 0 0 00000000 3f800000 3f800000 -1 0 0
-scav 0 0 : fpp=10000 E342 L342 any344/1/1000>0 clr344 set343 = 0 0
+scav 0 0 : E342 L342 any344/1/1000>0 clr344 set343 = 0 0
 get 2 : E342 L342 E342 L342 E342 L342 E342 L342 E342 L342 E342 L342 E342 L342 E342 L342 = 0 0 00000000 3f800000 3f800000 -1 0 0
 setn0 6 3c23d70a bf800000 bf000000 : E342 L342 = 0
 mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
@@ -3808,7 +3808,7 @@ loadfail 1 : = -
 play 1 3e800000 3c23d70a 3e800000 0 : E342 L342 = -1
 misc : E342 L342 delay maxch mixahead latency79 = 0 4 32 7 3 1
 play 0 bf800000 3f000000 bf000000 1 : E342 stopch0 stopch4294967295 setch0:S129 stopch0 stopch4294967295 setch0:S130 loop:S130=1 setoff:S130=4 vol:S130=bf800000 pan:S130=3f000000 pitch:S130=bf000000 playch0 L342 E342 L342 = 0
-scav 1 tt0 : fpp=10000 E342 L342 any344/1/1000>-1 E342 stopch0 L342 sleep1 E342 L342 any344/1/1000>-1 E342 L342 sleep1 E342 L342 any344/1/1000>0 clr344 set343 = 0 1
+scav 1 tt0 : E342 L342 any344/1/1000>-1 E342 stopch0 L342 sleep1 E342 L342 any344/1/1000>-1 E342 L342 sleep1 E342 L342 any344/1/1000>0 clr344 set343 = 0 1
 m0 ctrans 1 6 1 : E338 L338 = 0
 failnext 2 : = -
 stopos : E342 L342 = 0
@@ -3881,7 +3881,7 @@ mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 0
 m0 cget : = 0 0 3f800000 1 5
 m0 crender : = none
 newmgr 2 6 1 : cs+349 cs+350 ev+351m ev+352m th+353/0/0 name353=SoundScavngr E350 L350 = 6 1 2
-scav 0 t0 : fpp=10000 E350 L350 any352/1/1000>-1 E350 L350 sleep1 E350 L350 any352/1/1000>0 clr352 set351 = 0 0
+scav 0 t0 : E350 L350 any352/1/1000>-1 E350 L350 sleep1 E350 L350 any352/1/1000>0 clr352 set351 = 0 0
 prio 0 2 : E350 L350 = 0
 pool 1 : = -
 total 1 : E350 L350 = 0
@@ -3963,7 +3963,7 @@ stop 1 0 : E357 L357 = 0
 setn0 1 3f400000 3fc00000 bf000000 : E357 L357 = 0
 m0 cstate 0 : E354 L354 = 0
 m0 crate 44100 : = -
-scav 1 0 : fpp=10000 E357 L357 any359/1/1000>0 clr359 set358 = 0 1
+scav 1 0 : E357 L357 any359/1/1000>0 clr359 set358 = 0 1
 pool 4 : = -
 pool 5 : = -
 unload 1 : E357 L357 = 9
@@ -4079,7 +4079,7 @@ misc : E369 L369 delay maxch mixahead latency51 = 0 4 32 7 5 1
 pct 3 3e800000 : E369 L369 = 1
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 loadfail 0 : = -
-scav 1 0 : fpp=10000 E369 L369 any371/1/1000>0 clr371 set370 = 0 1
+scav 1 0 : E369 L369 any371/1/1000>0 clr371 set370 = 0 1
 failnext 0 : = -
 setpath 0 : = 2 1 1
 m0 cstop : E367 L367 = 0
@@ -4109,7 +4109,7 @@ m0 cplaying : E367 L367 = -1
 stop 5 1 : E369 L369 = 0
 misc : E369 L369 delay maxch mixahead latency93 = 0 4 32 7 4 1
 stop 0 1 : E369 L369 = 0
-scav 0 f0 : fpp=10000 E369 L369 any371/1/1000>-2 E369 L369 any371/1/1000>0 clr371 set370 = 0 0
+scav 0 f0 : E369 L369 any371/1/1000>-2 E369 L369 any371/1/1000>0 clr371 set370 = 0 0
 busy 6664500040556560050466504440656040404506455060064505056660450640 : = -
 stopn 0 1 : = 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
@@ -4218,7 +4218,7 @@ getref 2 0 : E376 L376 = 0
 maxmix 32 : = -
 misc : E376 L376 delay maxch mixahead latency51 = 0 4 32 7 8 1
 prio 4 0 : E376 L376 = -1
-scav 1 f0 : fpp=10000 E376 L376 any378/1/1000>-2 E376 L376 any378/1/1000>0 clr378 set377 = 0 1
+scav 1 f0 : E376 L376 any378/1/1000>-2 E376 L376 any378/1/1000>0 clr378 set377 = 0 1
 getmixer 1 : = 0 1 2
 play 4 bf000000 00000000 bf000000 0 : E376 L376 = -1
 busy 6440455464644564404054006450665544656654454556446406654660660554 : = -
@@ -4272,7 +4272,7 @@ left 0 : E389 L389 = 0
 failnext 0 : = -
 play -1 3fc00000 40000000 3e99999a 0 : E389 L389 = -1
 m1 cstate 0 : E386 L386 = 0
-scav 0 t0 : fpp=10000 E389 L389 any391/1/1000>-1 E389 L389 sleep1 E389 L389 any391/1/1000>0 clr391 set390 = 0 0
+scav 0 t0 : E389 L389 any391/1/1000>-1 E389 L389 sleep1 E389 L389 any391/1/1000>0 clr391 set390 = 0 0
 stopn 5 1 : = 0
 stopos : E389 L389 = 0
 stop -1 0 : = 0
@@ -4333,11 +4333,11 @@ setpath 2 : = 1 1 1
 oneshot 2 1 : E401 L401 = 0
 playn 6 0 40000000 0 : E401 L401 = 0 -9
 m0 creverb 1 : E398 L398 = 0 1
-scav 0 tt0 : fpp=10000 E401 L401 any403/1/1000>-1 E401 L401 sleep1 E401 L401 any403/1/1000>-1 E401 L401 sleep1 E401 L401 any403/1/1000>0 clr403 set402 = 0 0
+scav 0 tt0 : E401 L401 any403/1/1000>-1 E401 L401 sleep1 E401 L401 any403/1/1000>-1 E401 L401 sleep1 E401 L401 any403/1/1000>0 clr403 set402 = 0 0
 play 2 3f400000 3ba3d70a 3f000000 0 : E401 L401 = -1
 unload 0 : E401 L401 = 9
 pct 5 3e800000 : E401 L401 = 1
-scav 0 tf0 : fpp=10000 E401 L401 any403/1/1000>-1 E401 L401 sleep1 E401 L401 any403/1/1000>-2 E401 L401 any403/1/1000>0 clr403 set402 = 0 0
+scav 0 tf0 : E401 L401 any403/1/1000>-1 E401 L401 sleep1 E401 L401 any403/1/1000>-2 E401 L401 any403/1/1000>0 clr403 set402 = 0 0
 ptime 800 : = -
 load s7.wav 1 1 : E401 L401 = -1
 m1 cint 47 1 : E399 L399 = 0
@@ -4420,7 +4420,7 @@ stopos : E413 L413 = 0
 m0 cvol bf000000 : E405 L405 = 0
 busy 0004045040644460606000550050456004545454566045640555404555000040 : = -
 busy 0404665664650464605054404060050664646006650000600556466646650560 : = -
-scav 0 0 : fpp=10000 E413 L413 any415/1/1000>0 clr415 set414 = 0 0
+scav 0 0 : E413 L413 any415/1/1000>0 clr415 set414 = 0 0
 m1 cscoreid0 : E406 L406 = -1
 delmgr : set415 wait414/4294967295 th-416 ev-414 ev-415 cs-413/0 delwave:S166 E412 L412 delwave:S167 E412 L412 stopall destroy = -
 nodes : = -
@@ -4590,15 +4590,15 @@ failnext 7 : = -
 m0 cstyle : = 0
 maxch 6 : E434 L434 E434 destroy create6 L434 = 0 5
 unload 0 : E434 delwave:S168 E433 L433 L434 = 0
-scav 0 tt0 : fpp=10000 E434 L434 any436/1/1000>-1 E434 L434 sleep1 E434 L434 any436/1/1000>-1 E434 L434 sleep1 E434 L434 any436/1/1000>0 clr436 set435 = 0 0
+scav 0 tt0 : E434 L434 any436/1/1000>-1 E434 L434 sleep1 E434 L434 any436/1/1000>-1 E434 L434 sleep1 E434 L434 any436/1/1000>0 clr436 set435 = 0 0
 load a8.wav 1 0 : E434 L434 = -1
 master 3f400000 : mastervol=3f400000 getvol = 0 3f400000
 rate 0 : E434 L434 = 0
 stopn 5 0 : = 0
 maxch 8 : E434 L434 E434 destroy create8 L434 = 0 6
-scav 0 0 : fpp=10000 E434 L434 any436/1/1000>0 clr436 set435 = 0 0
+scav 0 0 : E434 L434 any436/1/1000>0 clr436 set435 = 0 0
 getmixer 0 : = 0 1 1
-scav 0 t0 : fpp=10000 E434 L434 any436/1/1000>-1 E434 L434 sleep1 E434 L434 any436/1/1000>0 clr436 set435 = 0 0
+scav 0 t0 : E434 L434 any436/1/1000>-1 E434 L434 sleep1 E434 L434 any436/1/1000>0 clr436 set435 = 0 0
 pool 1 : = -
 play 2 3e800000 3f800000 3f800000 0 : E434 L434 = -1
 get 5 : E434 L434 E434 L434 E434 L434 E434 L434 E434 L434 E434 L434 E434 L434 E434 L434 = 0 0 00000000 3f800000 3f800000 -1 0 0
@@ -4639,7 +4639,7 @@ refcopy 6 6 : = -
 load s7.wav 0 3 : E441 find:s7.wav E440 L440 loadwave:s7.wav>S169 E440 L440 dup:S169>S170 E440 L440 dup:S169>S171 L441 = 0
 setpath 1 : = 1 2 1
 setn3 2 3fc00000 3c23d70a bf000000 : = 0
-scav 1 f0 : fpp=10000 E441 L441 any443/1/1000>-2 E441 L441 any443/1/1000>0 clr443 set442 = 0 1
+scav 1 f0 : E441 L441 any443/1/1000>-2 E441 L441 any443/1/1000>0 clr443 set442 = 0 1
 setn2 3 3f400000 3f800000 3f800000 : E441 L441 = 0
 failnext 5 : = -
 maxch 9 : E441 L441 E441 destroy create9 L441 = 0 6
@@ -4653,7 +4653,7 @@ failnext 0 : = -
 vol 5 : E441 L441 = 3f800000
 set0 2 3fc00000 bf000000 00000000 : E441 L441 = 0
 rate 5 : E441 L441 = 0
-scav 0 t0 : fpp=10000 E441 L441 any443/1/1000>-1 E441 L441 sleep1 E441 L441 any443/1/1000>0 clr443 set442 = 0 0
+scav 0 t0 : E441 L441 any443/1/1000>-1 E441 L441 sleep1 E441 L441 any443/1/1000>0 clr443 set442 = 0 0
 m1 ctrans 0 3 0 : E439 L439 = 0
 maxmix 4 : = -
 getn 1 : = -1 0 0 00000000 00000000 -1
@@ -4666,10 +4666,10 @@ mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 44100
 deref 1 : = -
 m0 crender : = none
 loadfail 1 : = -
-scav 0 t0 : fpp=10000 E441 L441 any443/1/1000>-1 E441 L441 sleep1 E441 L441 any443/1/1000>0 clr443 set442 = 0 0
+scav 0 t0 : E441 L441 any443/1/1000>-1 E441 L441 sleep1 E441 L441 any443/1/1000>0 clr443 set442 = 0 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 44100
 getn 0 : = -1 0 0 00000000 00000000 -1
-scav 0 t0 : fpp=10000 E441 L441 any443/1/1000>-1 E441 L441 sleep1 E441 L441 any443/1/1000>0 clr443 set442 = 0 0
+scav 0 t0 : E441 L441 any443/1/1000>-1 E441 L441 sleep1 E441 L441 any443/1/1000>0 clr443 set442 = 0 0
 load m6.wav 0 0 : E441 L441 = -1
 left 0 : E441 L441 = 0
 load s3.wav 0 3 : E441 find:s3.wav E440 L440 loadwave:s3.wav>S172 E440 L440 dup:S172>S173 E440 L440 dup:S172>S174 L441 = 1
@@ -4830,7 +4830,7 @@ getn 6 : = -1 0 0 00000000 00000000 -1
 busy 6660560050604606055564665065440666005405665050605046650546000600 : = -
 total 4 : E450 L450 = 0
 dump : E450 L450 = 4 93
-scav 0 t0 : fpp=10000 E450 L450 any452/1/1000>-1 E450 L450 sleep1 E450 L450 any452/1/1000>0 clr452 set451 = 0 0
+scav 0 t0 : E450 L450 any452/1/1000>-1 E450 L450 sleep1 E450 L450 any452/1/1000>0 clr452 set451 = 0 0
 m2 crate 0 : = -
 use 2 : E446 musicsrc0 dmperf-86 dmloader-85 L446 deactivate = 9 0 1
 getref 0 2 : E450 L450 = 0
@@ -4842,13 +4842,13 @@ playn 3 1 00000000 1 : E450 L450 = 0 -9
 master 3ba3d70a : mastervol=3ba3d70a getvol = 0 3ba3d70a
 use 0 : E446 L446 deactivate activate = 0 1 1
 refcopy 1 4 : = -
-scav 0 t0 : fpp=10000 E450 L450 any452/1/1000>-1 E450 L450 sleep1 E450 L450 any452/1/1000>0 clr452 set451 = 0 0
+scav 0 t0 : E450 L450 any452/1/1000>-1 E450 L450 sleep1 E450 L450 any452/1/1000>0 clr452 set451 = 0 0
 m0 cstyle : = 0
 stop 5 1 : E450 L450 = 0
 setn0 4 3e800000 3c23d70a 3f000000 : E450 L450 = 0
 vol 1000 : E450 L450 = 3f800000
 unload -1 : E450 L450 = 9
-scav 0 0 : fpp=10000 E450 L450 any452/1/1000>0 clr452 set451 = 0 0
+scav 0 0 : E450 L450 any452/1/1000>0 clr452 set451 = 0 0
 idn 1 : = -1 -1
 stopos : E450 L450 = 0
 setpath 2 : = 1 1 1
@@ -4876,12 +4876,12 @@ m0 ctrans 1 0 2 : E454 L454 = 0
 m0 cstate 2 : E454 rate dmloader1 resolver dmperf22050 dmvol=3f800000 groove=0 reverb1/00000000/c1200000/447a0000/3a83126f getseg:b.sgt=99:- musicsrc1 L454 = 1
 newmgr 4 0 0 : cs+456 chcount cs+457 ev+458m ev+459m th+460/0/0 name460=SoundScavngr E457 L457 = 8 2 1
 use 1 : E454 musicsrc0 dmperf-88 dmloader-87 L454 deactivate activate = 0 1 1
-scav 0 f0 : fpp=10000 E457 L457 any459/1/1000>-2 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
+scav 0 f0 : E457 L457 any459/1/1000>-2 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
 getmixer 3 : = 10 2 2
 oneshot 1 0 : E457 L457 = 0
 master 3ba3d70a : mastervol=3ba3d70a getvol = 0 3ba3d70a
-scav 0 0 : fpp=10000 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
-scav 1 t0 : fpp=10000 E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 1
+scav 0 0 : E457 L457 any459/1/1000>0 clr459 set458 = 0 0
+scav 1 t0 : E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 1
 loadfail 1 : = -
 m0 cplay 3 : E454 L454 = 0
 stopn 3 1 : = 0
@@ -4905,7 +4905,7 @@ mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 0
 failnext 8 : = -
 m1 ctrans 1 2 0 : E455 L455 = 0
 oneshot 2 5 : E457 L457 = 0
-scav 0 t0 : fpp=10000 E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
+scav 0 t0 : E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
 setn2 4 3f800000 00000000 3e99999a : E457 L457 = 0
 maxch 6 : E457 L457 E457 destroy create6 L457 = 0 8
 m1 cvol 3e800000 : E455 L455 = 0
@@ -4922,15 +4922,15 @@ busy 0006500465660605044066000060564556605605600604650655550064666450 : = -
 maxch 5 : E457 L457 E457 destroy create5 L457 = 0 6
 busy 0000455600400000060554566060600455056000656066540005550000054004 : = -
 maxch 8 : E457 L457 E457 destroy create8 L457 = 0 5
-scav 1 t0 : fpp=10000 E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 1
+scav 1 t0 : E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 1
 set0 0 3e800000 3fc00000 bf000000 : E457 L457 = 0
 busy 4066465466556050550046546554060445660056605654665004406444056655 : = -
 use 1 : E454 L454 deactivate activate = 0 1 1
 refcopy 1 2 : = -
 idn 0 : = -1 -1
 load b4.wav 1 3 : E457 find:b4.wav E456 L456 loadwave:b4.wav>S175 E456 L456 dup:S175>S176 E456 L456 dup:S175>S177 L457 = 0
-scav 0 t0 : fpp=10000 E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
-scav 0 t0 : fpp=10000 E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
+scav 0 t0 : E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
+scav 0 t0 : E457 L457 any459/1/1000>-1 E457 L457 sleep1 E457 L457 any459/1/1000>0 clr459 set458 = 0 0
 busy 4555054455606556506044455506046455444665464045645605640440640006 : = -
 prio 4 0 : E457 L457 = -1
 m0 cstate 1 : E454 rate L454 = 1
@@ -5026,7 +5026,7 @@ failnext 3 : = -
 deref 5 : = -
 master 3fc00000 : mastervol=3fc00000 getvol = 0 3fc00000
 play -1 3f800000 3e800000 3c23d70a 1 : E470 L470 = -1
-scav 0 t0 : fpp=10000 E470 L470 any472/1/1000>-1 E470 L470 sleep1 E470 L470 any472/1/1000>0 clr472 set471 = 0 0
+scav 0 t0 : E470 L470 any472/1/1000>-1 E470 L470 sleep1 E470 L470 any472/1/1000>0 clr472 set471 = 0 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 stopos : E470 L470 = 0
 stop 5 1 : E470 L470 = 0
@@ -5094,7 +5094,7 @@ getmixer 1 : = 10 2 1
 m0 crate 44100 : = -
 use 0 : activate = 0 1 1
 newmgr 1 8 0 : cs+475 cs+476 ev+477m ev+478m th+479/0/0 name479=SoundScavngr E476 L476 = 8 2 1
-scav 0 tf0 : fpp=10000 E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>-2 E476 L476 any478/1/1000>0 clr478 set477 = 0 0
+scav 0 tf0 : E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>-2 E476 L476 any478/1/1000>0 clr478 set477 = 0 0
 master 3e800000 : mastervol=3e800000 getvol = 0 3e800000
 maxmix 4 : = -
 load b4.wav 1 1 : E476 L476 = -1
@@ -5118,7 +5118,7 @@ load a8.wav 0 1 : E476 find:a8.wav E475 L475 loadwave:a8.wav>S184 L476 = 1
 load m6.wav 1 0 : E476 L476 = -1
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 44100
 oneshot 0 5 : E476 L476 = 0
-scav 1 f0 : fpp=10000 E476 L476 any478/1/1000>-2 E476 L476 any478/1/1000>0 clr478 set477 = 0 1
+scav 1 f0 : E476 L476 any478/1/1000>-2 E476 L476 any478/1/1000>0 clr478 set477 = 0 1
 master 00000000 : mastervol=00000000 getvol = 0 00000000
 load s3.wav 1 4 : E476 L476 = -1
 vol 2 : E476 L476 = 3f800000
@@ -5126,7 +5126,7 @@ misc : E476 L476 delay maxch mixahead latency60 = 0 4 4 7 8 1
 play 2 bf800000 40000000 40000000 0 : E476 L476 = -1
 get 5 : E476 L476 E476 L476 E476 L476 E476 L476 E476 L476 E476 L476 E476 L476 E476 L476 = 0 0 00000000 3f800000 3f800000 -1 0 0
 idn 0 : = -1 -1
-scav 0 tt0 : fpp=10000 E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>0 clr478 set477 = 0 0
+scav 0 tt0 : E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>0 clr478 set477 = 0 0
 total 0 : E476 L476 = 0
 pct 0 3f000000 : E476 L476 = 4
 busy 0666065565660050500500450600560605040440406445050000640650040600 : = -
@@ -5135,7 +5135,7 @@ play 1 3f400000 bf000000 00000000 1 : E476 stopch0 stopch4294967295 setch0:S184 
 use 0 : E474 L474 deactivate activate = 0 1 1
 maxch 5 : E476 L476 E476 stopch0 destroy create5 L476 = 0 8
 set1 0 3e99999a 40000000 3c23d70a : E476 pan:S184=3e99999a L476 = 0
-scav 1 tt0 : fpp=10000 E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>0 clr478 set477 = 0 1
+scav 1 tt0 : E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>-1 E476 L476 sleep1 E476 L476 any478/1/1000>0 clr478 set477 = 0 1
 delmgr : set478 wait477/4294967295 th-479 ev-477 ev-478 cs-476/0 delwave:S182 E475 L475 delwave:S183 E475 L475 delwave:S184 E475 L475 stopall destroy = -
 nodes : = -
 shutdown : E474 L474 deactivate unload cs-474/0 = 0 0
@@ -5173,7 +5173,7 @@ total 1 : E484 L484 = 0
 play 0 3f000000 bf800000 bf000000 0 : E484 L484 = -1
 left 5 : E484 L484 = 0
 maxmix 32 : = -
-scav 1 t0 : fpp=10000 E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>0 clr486 set485 = 0 1
+scav 1 t0 : E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>0 clr486 set485 = 0 1
 set3 -1 3e800000 3fc00000 bf000000 : E484 L484 = 0
 getn 6 : = -1 0 0 00000000 00000000 -1
 master 3c23d70a : mastervol=3c23d70a getvol = 0 3c23d70a
@@ -5197,7 +5197,7 @@ misc : E484 L484 delay maxch mixahead latency45 = 0 4 32 7 1 1
 pct 4 00000000 : E484 L484 = 1
 playn 4 -1 3ba3d70a 1 : E484 L484 = 0 -9
 total 8 : E484 L484 = 0
-scav 0 t0 : fpp=10000 E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>0 clr486 set485 = 0 0
+scav 0 t0 : E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>0 clr486 set485 = 0 0
 m1 creverb 2 : E481 L481 = 0 2
 setn0 2 3ba3d70a 3e99999a 3f400000 : E484 L484 = 0
 m0 cplaying : E480 L480 = -1
@@ -5254,7 +5254,7 @@ oneshot 4 -1 : E484 L484 = 0
 misc : E484 L484 delay maxch mixahead latency74 = 0 4 32 7 1 1
 loadfail 0 : = -
 load a8.wav 0 1 : E484 find:a8.wav E483 L483 loadwave:a8.wav>S186 L484 = 1
-scav 0 tt0 : fpp=10000 E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>0 clr486 set485 = 0 0
+scav 0 tt0 : E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>0 clr486 set485 = 0 0
 playn 0 2 3f000000 0 : E484 L484 = 0 -9
 unload 0 : E484 delwave:S185 E483 L483 L484 = 0
 play 1 3c23d70a bf800000 3e99999a 0 : E484 stopch0 stopch4294967295 setch0:S186 L484 = -1
@@ -5268,7 +5268,7 @@ m0 cscore 4 : E480 L480 = null
 setn1 3 bf800000 00000000 3fc00000 : E484 L484 = 0
 use 2 : E480 L480 deactivate = 9 0 1
 play 4 3f400000 3f000000 3fc00000 0 : E484 L484 = -1
-scav 0 t0 : fpp=10000 E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>0 clr486 set485 = 0 0
+scav 0 t0 : E484 L484 any486/1/1000>-1 E484 L484 sleep1 E484 L484 any486/1/1000>0 clr486 set485 = 0 0
 ptime 800 : = -
 delmgr : set486 wait485/4294967295 th-487 ev-485 ev-486 cs-484/0 delwave:S186 E483 L483 stopall destroy = -
 nodes : = -
@@ -5329,16 +5329,16 @@ getn 0 : = -1 0 0 00000000 00000000 -1
 set1 -1 bf000000 40000000 40000000 : E491 L491 = 0
 play 4 3f000000 bf800000 3e99999a 0 : E491 L491 = -1
 refcopy 0 0 : = -
-scav 0 tt0 : fpp=10000 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>0 clr493 set492 = 0 0
+scav 0 tt0 : E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>0 clr493 set492 = 0 0
 m0 cunload 1 : E488 L488 = 3
-scav 1 tt0 : fpp=10000 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>0 clr493 set492 = 0 1
+scav 1 tt0 : E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>0 clr493 set492 = 0 1
 m0 cfolder 2 : E488 L488 = 0 @
 busy 0440440500440555000000000056665006045056050004405006460000440540 : = -
 maxch 4 : E491 L491 E491 destroy create4 L491 = 0 8
 m1 cload a.sgt : E489 L489 = 0 0
 set0 5 3f400000 3f000000 3fc00000 : E491 L491 = 0
 playn 1 1 3f400000 1 : E491 L491 = 0 -9
-scav 0 tt0 : fpp=10000 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>0 clr493 set492 = 0 0
+scav 0 tt0 : E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>-1 E491 L491 sleep1 E491 L491 any493/1/1000>0 clr493 set492 = 0 0
 set3 5 40000000 bf000000 00000000 : E491 L491 = 0
 set3 5 3f800000 3f000000 00000000 : E491 L491 = 0
 failnext 0 : = -
@@ -5369,9 +5369,9 @@ rate 1000 : E498 L498 = 0
 total 6 : E498 L498 = 0
 stopos : E498 L498 = 0
 m0 cstop : E495 L495 = 0
-scav 1 0 : fpp=10000 E498 L498 any500/1/1000>0 clr500 set499 = 0 1
+scav 1 0 : E498 L498 any500/1/1000>0 clr500 set499 = 0 1
 prio 1 4 : E498 L498 = -1
-scav 0 t0 : fpp=10000 E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>0 clr500 set499 = 0 0
+scav 0 t0 : E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>0 clr500 set499 = 0 0
 setpath 2 : = 1 1 1
 deref 0 : = -
 load s5.wav 0 1 : E498 L498 = -1
@@ -5391,7 +5391,7 @@ setn2 1 3f400000 bf000000 3f000000 : E498 L498 = 0
 getref 2 7 : E498 L498 = 0
 m0 cload c.sgt : E495 L495 = 0 2
 playn 4 8 3fc00000 0 : E498 L498 = 0 -9
-scav 0 t0 : fpp=10000 E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>0 clr500 set499 = 0 0
+scav 0 t0 : E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>0 clr500 set499 = 0 0
 m0 cload f.sgt : E495 L495 = 0 1
 idn 7 : = -1 -1
 failnext 8 : = -
@@ -5403,7 +5403,7 @@ idn 0 : = -1 -1
 get 2 : E498 L498 E498 L498 E498 L498 E498 L498 E498 L498 E498 L498 E498 L498 E498 L498 = 0 0 00000000 3f800000 3f800000 -1 0 0
 dump : E498 L498 = 2 100
 load s3.wav 1 1 : E498 L498 = -1
-scav 0 tt0 : fpp=10000 E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>0 clr500 set499 = 0 0
+scav 0 tt0 : E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>0 clr500 set499 = 0 0
 playn 6 6 00000000 0 : E498 L498 = 0 -9
 m0 cload b.sgt : E495 L495 = 0 3
 get 5 : E498 L498 E498 L498 E498 L498 E498 L498 E498 L498 E498 L498 E498 L498 E498 L498 = 0 0 00000000 3f800000 3f800000 -1 0 0
@@ -5416,7 +5416,7 @@ use 1 : E495 L495 deactivate activate = 0 1 1
 deref 3 : = -
 maxch 9 : E498 L498 E498 destroy create9 L498 = 0 2
 busy 0565455445055054006664665054060546640046650056466056605055556550 : = -
-scav 1 t0 : fpp=10000 E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>0 clr500 set499 = 0 1
+scav 1 t0 : E498 L498 any500/1/1000>-1 E498 L498 sleep1 E498 L498 any500/1/1000>0 clr500 set499 = 0 1
 vol -1 : E498 L498 = 3f800000
 setn1 5 3e800000 3c23d70a bf800000 : E498 L498 = 0
 refcopy 3 0 : = -
@@ -5425,7 +5425,7 @@ failnext 12 : = -
 rate 1 : E498 L498 = 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 unload 2 : E498 L498 = 9
-scav 0 f0 : fpp=10000 E498 L498 any500/1/1000>-2 E498 L498 any500/1/1000>0 clr500 set499 = 0 0
+scav 0 f0 : E498 L498 any500/1/1000>-2 E498 L498 any500/1/1000>0 clr500 set499 = 0 0
 deref 1 : = -
 play 8 3f800000 3f400000 3ba3d70a 0 : E498 L498 = -1
 unload -1 : E498 L498 = 9
@@ -5518,7 +5518,7 @@ m1 cscore 0 : E515 L515 = null
 newmgr 1 0 2 : cs+517 chcount cs+518 ev+519m ev+520m th+521/0/0 name521=SoundScavngr E518 L518 = 4 1 1
 oneshot 1 2 : E518 L518 = 0
 total 2 : E518 L518 = 0
-scav 0 0 : fpp=10000 E518 L518 any520/1/1000>0 clr520 set519 = 0 0
+scav 0 0 : E518 L518 any520/1/1000>0 clr520 set519 = 0 0
 mixer 2 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 playn 5 2 3e800000 0 : E518 L518 = 0 -9
 setpath 0 : = 2 1 1
@@ -5537,7 +5537,7 @@ play 2 3ba3d70a 3c23d70a 3f000000 1 : E518 L518 = -1
 play 3 3f400000 40000000 3fc00000 1 : E518 L518 = -1
 set2 1000 3e800000 3e99999a 3e99999a : E518 L518 = 0
 get 1000 : E518 L518 E518 L518 E518 L518 E518 L518 E518 L518 E518 L518 E518 L518 E518 L518 = 0 0 00000000 3f800000 3f800000 -1 0 0
-scav 0 f0 : fpp=10000 E518 L518 any520/1/1000>-2 E518 L518 any520/1/1000>0 clr520 set519 = 0 0
+scav 0 f0 : E518 L518 any520/1/1000>-2 E518 L518 any520/1/1000>0 clr520 set519 = 0 0
 load s5.wav 0 2 : E518 find:s5.wav E517 L517 loadwave:s5.wav>S191 E517 L517 dup:S191>S192 L518 = 0
 pct 2 00000000 : E518 L518 = 1
 unload 0 : E518 delwave:S191 E517 L517 delwave:S192 E517 L517 L518 = 0
@@ -5571,7 +5571,7 @@ m1 cvol 00000000 : E515 L515 = 0
 stop -1 1 : = 0
 load s2.wav 1 2 : E518 L518 = -1
 maxmix 32 : = -
-scav 0 0 : fpp=10000 E518 L518 any520/1/1000>0 clr520 set519 = 0 0
+scav 0 0 : E518 L518 any520/1/1000>0 clr520 set519 = 0 0
 getref 1 3 : E518 L518 = 0
 prio 0 0 : E518 L518 = 0
 left -1 : E518 L518 = 0
@@ -5659,11 +5659,11 @@ delmgr : set533 wait532/4294967295 th-534 ev-532 ev-533 cs-531/0 stopall destroy
 use 0 : E527 musicsrc0 dmperf-96 dmloader-95 L527 deactivate activate = 0 1 1
 m2 cload f.sgt : E529 L529 = 0 1
 newmgr 3 3 1 : cs+535 cs+536 ev+537m ev+538m th+539/0/0 name539=SoundScavngr E536 L536 = 3 1 2
-scav 0 f0 : fpp=10000 E536 L536 any538/1/1000>-2 E536 L536 any538/1/1000>0 clr538 set537 = 0 0
+scav 0 f0 : E536 L536 any538/1/1000>-2 E536 L536 any538/1/1000>0 clr538 set537 = 0 0
 unload 0 : E536 L536 = 9
 stop 5 1 : E536 L536 = 0
 getmixer 2 : = 0 1 3
-scav 0 0 : fpp=10000 E536 L536 any538/1/1000>0 clr538 set537 = 0 0
+scav 0 0 : E536 L536 any538/1/1000>0 clr538 set537 = 0 0
 load s3.wav 3 3 : E536 L536 = -1
 delmgr : set538 wait537/4294967295 th-539 ev-537 ev-538 cs-536/0 stopall destroy = -
 m2 cstate 1 : E529 rate dmloader1! L529 = 1
@@ -5674,9 +5674,9 @@ m1 creverb 2 : E528 L528 = 0 1
 newmgr 3 3 1 : cs+540 cs+541 ev+542m ev+543m th+544/0/0 name544=SoundScavngr E541 L541 = 3 1 2
 m2 creverb 0 : E529 L529 = 0 1
 m2 cstate 1 : E529 rate dmloader1! L529 = 1
-scav 1 0 : fpp=10000 E541 L541 any543/1/1000>0 clr543 set542 = 0 1
+scav 1 0 : E541 L541 any543/1/1000>0 clr543 set542 = 0 1
 dump : E541 L541 = 3 103
-scav 0 tt0 : fpp=10000 E541 L541 any543/1/1000>-1 E541 L541 sleep1 E541 L541 any543/1/1000>-1 E541 L541 sleep1 E541 L541 any543/1/1000>0 clr543 set542 = 0 0
+scav 0 tt0 : E541 L541 any543/1/1000>-1 E541 L541 sleep1 E541 L541 any543/1/1000>-1 E541 L541 sleep1 E541 L541 any543/1/1000>0 clr543 set542 = 0 0
 play 2 00000000 3f400000 3ba3d70a 1 : E541 L541 = -1
 play 6 bf800000 3f800000 3fc00000 0 : E541 L541 = -1
 pct 5 3f000000 : E541 L541 = 2
@@ -5712,7 +5712,7 @@ left 0 : E549 L549 = 0
 load s7.wav 0 1 : E549 find:s7.wav E548 L548 loadwave:s7.wav>S194 L549 = 0
 busy 0506655046450450064060665660554445065454066645600046554404454500 : = -
 set1 -1 bf800000 3ba3d70a 3f800000 : E549 L549 = 0
-scav 1 tt0 : fpp=10000 E549 L549 any551/1/1000>-1 E549 L549 sleep1 E549 L549 any551/1/1000>-1 E549 L549 sleep1 E549 L549 any551/1/1000>0 clr551 set550 = 0 1
+scav 1 tt0 : E549 L549 any551/1/1000>-1 E549 L549 sleep1 E549 L549 any551/1/1000>-1 E549 L549 sleep1 E549 L549 any551/1/1000>0 clr551 set550 = 0 1
 getn 7 : = -1 0 0 00000000 00000000 -1
 pct 3 3dcccccd : E549 L549 = 1
 maxch 1 : E549 L549 E549 destroy create1 L549 = 0 4
@@ -5759,7 +5759,7 @@ rate 0 : E556 L556 = 22056
 use 0 : E553 L553 deactivate activate = 0 1 1
 vol 0 : E556 L556 = bf000000
 m0 crate 0 : = -
-scav 0 0 : fpp=10000 E556 L556 any558/1/1000>0 clr558 set557 = 0 0
+scav 0 0 : E556 L556 any558/1/1000>0 clr558 set557 = 0 0
 stopos : E556 L556 = 0
 failnext 1 : = -
 delmgr : set558 wait557/4294967295 th-559 ev-557 ev-558 cs-556/0 delwave:S195 stopall destroy = -
@@ -5770,7 +5770,7 @@ m0 cfolder 2 : E553 L553 = 0 @
 use 0 : E553 L553 deactivate = 9 1 1
 m0 cplay 1 : E553 L553 = 0
 newmgr 3 5 1 : cs+560 cs+561 ev+562m ev+563m th+564/0/0 name564=SoundScavngr E561 L561 = 5 1 2
-scav 0 0 : fpp=10000 E561 L561 any563/1/1000>0 clr563 set562 = 0 0
+scav 0 0 : E561 L561 any563/1/1000>0 clr563 set562 = 0 0
 stop 1000 1 : E561 L561 = 0
 load b4.wav 2 4 : E561 find:b4.wav E560 L560 loadwave:b4.wav>S196 E560 L560 dup:S196>S197 E560 L560 dup:S196>S198 E560 L560 dup:S196>S199 L561 = 0
 idn 1 : = -1 -1
@@ -5781,7 +5781,7 @@ refcopy 3 6 : = -
 loadfail 0 : = -
 setpath 1 : = 1 2 1
 load m6.wav 2 1 : E561 find:m6.wav L561 = -1
-scav 0 t0 : fpp=10000 E561 L561 any563/1/1000>-1 E561 L561 sleep1 E561 L561 any563/1/1000>0 clr563 set562 = 0 0
+scav 0 t0 : E561 L561 any563/1/1000>-1 E561 L561 sleep1 E561 L561 any563/1/1000>0 clr563 set562 = 0 0
 unload -1 : E561 L561 = 9
 m0 crender : = none
 rate 0 : E561 L561 = 0
@@ -5865,9 +5865,9 @@ m0 cstyle : = 0
 setn1 3 3f000000 3c23d70a 3fc00000 : E577 L577 = 0
 load s1.wav 1 1 : E577 find:s1.wav E576 L576 loadwave:s1.wav>S200 L577 = 0
 idn 5 : = -1 -1
-scav 1 0 : fpp=10000 E577 L577 any579/1/1000>0 clr579 set578 = 0 1
+scav 1 0 : E577 L577 any579/1/1000>0 clr579 set578 = 0 1
 misc : E577 L577 delay maxch mixahead latency57 = 0 4 32 7 4 1
-scav 1 0 : fpp=10000 E577 L577 any579/1/1000>0 clr579 set578 = 0 1
+scav 1 0 : E577 L577 any579/1/1000>0 clr579 set578 = 0 1
 left 1000 : E577 L577 = 0
 prio 2 3 : E577 L577 = -1
 failnext 2 : = -
@@ -5951,7 +5951,7 @@ unload 0 : E590 delwave:S201 E589 L589 delwave:S202 E589 L589 delwave:S203 E589 
 busy 0545040050050540040056054006404056664406464054606540040045566454 : = -
 load s7.wav 2 1 : E590 find:s7.wav E589 L589 loadwave:s7.wav>S206 L590 = 2
 m0 crender : = none
-scav 0 tt0 : fpp=10000 E590 L590 any592/1/1000>-1 E590 L590 sleep1 E590 L590 any592/1/1000>-1 E590 L590 sleep1 E590 L590 any592/1/1000>0 clr592 set591 = 0 0
+scav 0 tt0 : E590 L590 any592/1/1000>-1 E590 L590 sleep1 E590 L590 any592/1/1000>-1 E590 L590 sleep1 E590 L590 any592/1/1000>0 clr592 set591 = 0 0
 getmixer 3 : = 10 2 3
 play 4 3c23d70a 3f000000 3c23d70a 0 : E590 L590 = -1
 load s1.wav 3 3 : E590 find:s1.wav E589 L589 loadwave:s1.wav>S207 L590 = 3
@@ -5972,7 +5972,7 @@ misc : E590 L590 delay maxch mixahead latency16 = 0 4 32 7 1 1
 m2 cstate 2 : E583 rate L583 = 1
 load b4.wav 4 2 : E590 L590 = -1
 getn 3 : = -1 0 0 00000000 00000000 -1
-scav 0 f0 : fpp=10000 E590 L590 any592/1/1000>-2 E590 L590 any592/1/1000>0 clr592 set591 = 0 0
+scav 0 f0 : E590 L590 any592/1/1000>-2 E590 L590 any592/1/1000>0 clr592 set591 = 0 0
 pct 2 3dcccccd : E590 L590 = 1
 load s3.wav 2 0 : E590 L590 = -1
 vol 0 : E590 L590 = 3f800000
@@ -6155,7 +6155,7 @@ m1 cscore 0 : E599 L599 = null
 set3 -1 3f800000 bf000000 00000000 : E602 L602 = 0
 prio 1 4 : E602 L602 = 0
 failnext 6 : = -
-scav 0 t0 : fpp=10000 E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>0 clr604 set603 = 0 0
+scav 0 t0 : E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>0 clr604 set603 = 0 0
 getn 6 : = -1 0 0 00000000 00000000 -1
 ptime 800 : = -
 stopos : E602 L602 = 0
@@ -6172,9 +6172,9 @@ m1 cscore 0 : E599 L599 = null
 load s1.wav 2 0 : E602 L602 = -1
 playn 3 -1 40000000 1 : E602 L602 = 0 -9
 m1 crate 44100 : = -
-scav 0 tt0 : fpp=10000 E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>0 clr604 set603 = 0 0
+scav 0 tt0 : E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>0 clr604 set603 = 0 0
 deref 1 : = -
-scav 1 tt0 : fpp=10000 E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>0 clr604 set603 = 0 1
+scav 1 tt0 : E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>-1 E602 L602 sleep1 E602 L602 any604/1/1000>0 clr604 set603 = 0 1
 play 2 bf800000 3f000000 3e99999a 0 : E602 L602 = -1
 m1 cvol 3fc00000 : E599 L599 = 0
 load a8.wav 3 3 : E602 L602 = -1
@@ -6251,14 +6251,14 @@ mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 m1 cplay 0 : E607 L607 = 0
 use 1 : E607 L607 deactivate activate = 0 1 1
 setpath 1 : = 1 2 1
-scav 0 t0 : fpp=10000 E609 L609 any611/1/1000>-1 E609 L609 sleep1 E609 L609 any611/1/1000>0 clr611 set610 = 0 0
+scav 0 t0 : E609 L609 any611/1/1000>-1 E609 L609 sleep1 E609 L609 any611/1/1000>0 clr611 set610 = 0 0
 m1 ctrans 0 0 0 : E607 L607 = 0
 loadfail 1 : = -
 use 1 : E607 L607 deactivate activate = 0 1 1
 busy 0055654406500504645056066566555040064600054606555656445505456500 : = -
 stopos : E609 L609 = 0
-scav 0 t0 : fpp=10000 E609 L609 any611/1/1000>-1 E609 L609 sleep1 E609 L609 any611/1/1000>0 clr611 set610 = 0 0
-scav 0 ft0 : fpp=10000 E609 L609 any611/1/1000>-2 E609 L609 any611/1/1000>-1 E609 L609 sleep1 E609 L609 any611/1/1000>0 clr611 set610 = 0 0
+scav 0 t0 : E609 L609 any611/1/1000>-1 E609 L609 sleep1 E609 L609 any611/1/1000>0 clr611 set610 = 0 0
+scav 0 ft0 : E609 L609 any611/1/1000>-2 E609 L609 any611/1/1000>-1 E609 L609 sleep1 E609 L609 any611/1/1000>0 clr611 set610 = 0 0
 delmgr : set611 wait610/4294967295 th-612 ev-610 ev-611 cs-609/0 stopall destroy = -
 nodes : = -
 shutdown : unload cs-606/0 E607 L607 deactivate unload cs-607/0 = 0 0
@@ -6336,7 +6336,7 @@ refcopy 6 0 : = -
 m0 crate 0 : = -
 getmixer 0 : = 0 1 2
 pool 2 : = -
-scav 0 tt0 : fpp=10000 E617 L617 any619/1/1000>-1 E617 L617 sleep1 E617 L617 any619/1/1000>-1 E617 L617 sleep1 E617 L617 any619/1/1000>0 clr619 set618 = 0 0
+scav 0 tt0 : E617 L617 any619/1/1000>-1 E617 L617 sleep1 E617 L617 any619/1/1000>-1 E617 L617 sleep1 E617 L617 any619/1/1000>0 clr619 set618 = 0 0
 play 2 3f000000 3ba3d70a 3e99999a 0 : E617 L617 = -1
 maxch 6 : E617 L617 E617 destroy create6 L617 = 0 4
 m0 crate 44100 : = -
@@ -6345,7 +6345,7 @@ stop 5 0 : E617 L617 = 0
 load s2.wav 0 0 : E617 L617 = -1
 busy 4066050066640546655406645446064554050460545605445005555065004446 : = -
 prio 4 3 : E617 L617 = -1
-scav 0 f0 : fpp=10000 E617 L617 any619/1/1000>-2 E617 L617 any619/1/1000>0 clr619 set618 = 0 0
+scav 0 f0 : E617 L617 any619/1/1000>-2 E617 L617 any619/1/1000>0 clr619 set618 = 0 0
 load b4.wav 1 2 : E617 find:b4.wav E616 L616 loadwave:b4.wav>S209 E616 L616 dup:S209>S210 L617 = 1
 m0 ctrans 2 6 0 : E614 L614 = 0
 dump : S208[s5.wav,10d0,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] S209[-,0,3f800000,00000000,3f800000,-1,0,0,0,0,0] S210[-,0,3f800000,00000000,3f800000,-1,0,0,0,0,0] E617 L617 = 6 115
@@ -6483,7 +6483,7 @@ playn 1 3 3e99999a 0 : E634 L634 = 0 -9
 dump : E634 L634 = 8 116
 getmixer 3 : = 10 2 2
 maxch 7 : E634 L634 E634 destroy create7 L634 = 0 8
-scav 0 t0 : fpp=10000 E634 L634 any636/1/1000>-1 E634 L634 sleep1 E634 L634 any636/1/1000>0 clr636 set635 = 0 0
+scav 0 t0 : E634 L634 any636/1/1000>-1 E634 L634 sleep1 E634 L634 any636/1/1000>0 clr636 set635 = 0 0
 get 5 : E634 L634 E634 L634 E634 L634 E634 L634 E634 L634 E634 L634 E634 L634 E634 L634 = 0 0 00000000 3f800000 3f800000 -1 0 0
 delmgr : set636 wait635/4294967295 th-637 ev-635 ev-636 cs-634/0 stopall destroy = -
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
@@ -6655,7 +6655,7 @@ rate 1 : E647 L647 = 0
 loadfail 1 : = -
 deref 0 : = -
 playn 2 1 40000000 0 : E647 L647 = 0 -9
-scav 0 ft0 : fpp=10000 E647 L647 any649/1/1000>-2 E647 L647 any649/1/1000>-1 E647 L647 sleep1 E647 L647 any649/1/1000>0 clr649 set648 = 0 0
+scav 0 ft0 : E647 L647 any649/1/1000>-2 E647 L647 any649/1/1000>-1 E647 L647 sleep1 E647 L647 any649/1/1000>0 clr649 set648 = 0 0
 total 1 : E647 L647 = 0
 busy 4006046006004044604640400000460500006600540405060564005005500400 : = -
 loadfail 1 : = -
@@ -6676,7 +6676,7 @@ getref 5 0 : E647 L647 = 0
 busy 5064006000400450464050066654060500600040000506406404404440004060 : = -
 oneshot 5 1 : E647 L647 = 0
 getn 4 : = -1 0 0 00000000 00000000 -1
-scav 1 0 : fpp=10000 E647 L647 any649/1/1000>0 clr649 set648 = 0 1
+scav 1 0 : E647 L647 any649/1/1000>0 clr649 set648 = 0 1
 getmixer 3 : = 10 2 1
 total 2 : E647 L647 = 0
 m0 cgroups 18 : E644 L644 = 0 18
@@ -6705,7 +6705,7 @@ maxch 7 : E647 L647 E647 destroy create7 L647 = 0 1
 m0 cload a.sgt : E644 L644 = 0 0
 getn 7 : = -1 0 0 00000000 00000000 -1
 getmixer 3 : = 10 2 1
-scav 0 f0 : fpp=10000 E647 L647 any649/1/1000>-2 E647 L647 any649/1/1000>0 clr649 set648 = 0 0
+scav 0 f0 : E647 L647 any649/1/1000>-2 E647 L647 any649/1/1000>0 clr649 set648 = 0 0
 getn 2 : = -1 0 0 00000000 00000000 -1
 use 0 : E644 L644 deactivate = 9 1 1
 vol 2 : E647 L647 = 3f800000
@@ -6713,7 +6713,7 @@ load s1.wav 1 3 : E647 L647 = -1
 play 0 3e800000 3c23d70a 3ba3d70a 0 : E647 L647 = -1
 misc : E647 L647 delay maxch mixahead latency39 = 0 4 4 7 7 1
 playn 7 2 3f000000 0 : E647 L647 = 0 -9
-scav 1 0 : fpp=10000 E647 L647 any649/1/1000>0 clr649 set648 = 0 1
+scav 1 0 : E647 L647 any649/1/1000>0 clr649 set648 = 0 1
 delmgr : set649 wait648/4294967295 th-650 ev-648 ev-649 cs-647/0 stopall destroy = -
 nodes : = -
 shutdown : E644 L644 deactivate unload cs-644/0 = 0 0
@@ -6732,7 +6732,7 @@ maxmix 32 : = -
 m0 cplaying : E651 L651 = -1
 stop 5 1 : E654 L654 = 0
 pool 6 : = -
-scav 0 tt0 : fpp=10000 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
+scav 0 tt0 : E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
 use 0 : E651 L651 deactivate activate = 0 1 1
 busy 6660000646445055044000506000504440004065000500550040004000460000 : = -
 load a8.wav 0 2 : E654 L654 = -1
@@ -6744,7 +6744,7 @@ set3 2 bf800000 3c23d70a 40000000 : E654 L654 = 0
 m0 cload c.sgt : E651 L651 = 0 0
 maxch 7 : E654 L654 E654 destroy create7 L654 = 0 4
 m0 cload a.sgt : E651 L651 = 0 1
-scav 0 0 : fpp=10000 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
+scav 0 0 : E654 L654 any656/1/1000>0 clr656 set655 = 0 0
 playn 0 5 3f800000 0 : E654 L654 = 0 -9
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 load a8.wav 3 1 : E654 L654 = -1
@@ -6763,7 +6763,7 @@ stop 1000 1 : E654 L654 = 0
 pool 1 : = -
 maxch 6 : E654 L654 E654 destroy create6 L654 = 0 7
 unload 0 : E654 L654 = 9
-scav 0 t0 : fpp=10000 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
+scav 0 t0 : E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
 setpath 1 : = 1 2 1
 stop 2 1 : E654 L654 = 0
 failnext 0 : = -
@@ -6775,7 +6775,7 @@ left -1 : E654 L654 = 0
 getmixer 1 : = 0 1 2
 idn 7 : = -1 -1
 get -1 : E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 = 0 0 00000000 3f800000 3f800000 -1 0 0
-scav 0 0 : fpp=10000 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
+scav 0 0 : E654 L654 any656/1/1000>0 clr656 set655 = 0 0
 failnext 0 : = -
 m0 cscore 2 : E651 L651 = null
 load m6.wav 2 0 : E654 L654 = -1
@@ -6812,7 +6812,7 @@ loadfail 1 : = -
 rate 0 : E654 L654 = 0
 stop 1 1 : E654 L654 = 0
 load s3.wav 2 2 : E654 find:s3.wav E653 L653 loadwave:s3.wav>S215 E653 L653 dup:S215>S216 L654 = 0
-scav 0 t0 : fpp=10000 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
+scav 0 t0 : E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
 get 0 : E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 = 0 0 00000000 3f800000 3f800000 -1 0 0
 stopos : E654 L654 = 0
 get 2 : E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 E654 L654 = 0 0 00000000 3f800000 3f800000 -1 0 0
@@ -6820,9 +6820,9 @@ setpath 0 : = 2 1 1
 stopn 0 0 : = 0
 master 3f800000 : mastervol=3f800000 getvol = 0 3f800000
 getn 4 : = -1 0 0 00000000 00000000 -1
-scav 0 tt0 : fpp=10000 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
-scav 0 tt0 : fpp=10000 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
-scav 1 tt0 : fpp=10000 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 1
+scav 0 tt0 : E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
+scav 0 tt0 : E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
+scav 1 tt0 : E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 1
 left 5 : E654 L654 = 0
 dump : S215[s3.wav,10d7,3f800000,00000000,3f800000,-1,6000,3017,8,0,0] S216[s3.wav,10d7,3f800000,00000000,3f800000,-1,6000,3017,8,0,0] E654 L654 = 6 120
 stop 2 1 : E654 L654 = 0
@@ -6831,7 +6831,7 @@ m0 crender : = none
 failnext 0 : = -
 m0 cunload 0 : E651 L651 = 0
 rate 1000 : E654 L654 = 0
-scav 0 tt0 : fpp=10000 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
+scav 0 tt0 : E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>-1 E654 L654 sleep1 E654 L654 any656/1/1000>0 clr656 set655 = 0 0
 loadfail 0 : = -
 m0 cqueue 1 : E651 L651 = 0
 deref 4 : = -
@@ -6937,7 +6937,7 @@ use 1 : E677 musicsrc0 dmperf-107 dmloader-106 L677 deactivate activate = 0 1 1
 m1 creverb 2 : E679 L679 = 0 1
 newmgr 2 0 0 : cs+680 chcount cs+681 ev+682m ev+683m th+684/0/0 name684=SoundScavngr E681 L681 = 8 2 1
 failnext 0 : = -
-scav 0 t0 : fpp=10000 E681 L681 any683/1/1000>-1 E681 L681 sleep1 E681 L681 any683/1/1000>0 clr683 set682 = 0 0
+scav 0 t0 : E681 L681 any683/1/1000>-1 E681 L681 sleep1 E681 L681 any683/1/1000>0 clr683 set682 = 0 0
 getmixer 2 : = 10 2 2
 failnext 0 : = -
 setn2 1 3c23d70a 3f800000 3fc00000 : E681 L681 = 0
@@ -6957,11 +6957,11 @@ m0 cstyle : = 0
 idn 7 : = -1 -1
 playn 1 0 40000000 0 : E681 stopch0 stopch4294967295 setch0:S218 loop:S218=0 vol:S218=40000000 pan:S218=00000000 pitch:S218=3f800000 playch0 L681 E681 L681 E681 L681 = 1 0
 loadfail 0 : = -
-scav 0 0 : fpp=10000 E681 L681 any683/1/1000>0 clr683 set682 = 0 0
-scav 0 0 : fpp=10000 E681 L681 any683/1/1000>0 clr683 set682 = 0 0
+scav 0 0 : E681 L681 any683/1/1000>0 clr683 set682 = 0 0
+scav 0 0 : E681 L681 any683/1/1000>0 clr683 set682 = 0 0
 idn 3 : = -1 -1
 maxmix 32 : = -
-scav 1 tf0 : fpp=10000 E681 L681 any683/1/1000>-1 E681 busy0 L681 sleep1 E681 L681 any683/1/1000>-2 E681 L681 any683/1/1000>0 clr683 set682 = 0 1
+scav 1 tf0 : E681 L681 any683/1/1000>-1 E681 busy0 L681 sleep1 E681 L681 any683/1/1000>-2 E681 L681 any683/1/1000>0 clr683 set682 = 0 1
 m1 cplay 0 : E679 L679 = 0
 stop 0 1 : E681 loop:S218=0 L681 = 0
 get 0 : E681 ptime:S218 L681 E681 L681 E681 L681 E681 L681 E681 L681 E681 L681 E681 L681 E681 L681 = 0 0 00000000 3f800000 40000000 0 0 1526
@@ -6975,7 +6975,7 @@ oneshot 1 -1 : E681 L681 = 0
 load b4.wav 0 1 : E681 find:b4.wav E680 L680 loadwave:b4.wav>S221 L681 = 1
 prio 0 4 : E681 L681 = 0
 stop 1 0 : E681 L681 = 0
-scav 1 tt0 : fpp=10000 E681 L681 any683/1/1000>-1 E681 L681 sleep1 E681 L681 any683/1/1000>-1 E681 L681 sleep1 E681 L681 any683/1/1000>0 clr683 set682 = 0 1
+scav 1 tt0 : E681 L681 any683/1/1000>-1 E681 L681 sleep1 E681 L681 any683/1/1000>-1 E681 L681 sleep1 E681 L681 any683/1/1000>0 clr683 set682 = 0 1
 playn 3 5 bf000000 0 : E681 L681 = 0 -9
 set3 0 3f400000 3f800000 3c23d70a : E681 L681 = 0
 master 3f400000 : mastervol=3f400000 getvol = 0 3f400000
@@ -6988,7 +6988,7 @@ pct 4 3dcccccd : E681 L681 = 1
 load m6.wav 1 1 : E681 find:m6.wav L681 = -1
 master 00000000 : mastervol=00000000 getvol = 0 00000000
 loadfail 0 : = -
-scav 0 0 : fpp=10000 E681 L681 any683/1/1000>0 clr683 set682 = 0 0
+scav 0 0 : E681 L681 any683/1/1000>0 clr683 set682 = 0 0
 delmgr : set683 wait682/4294967295 th-684 ev-682 ev-683 cs-681/0 delwave:S218 delwave:S219 E680 L680 delwave:S220 E680 L680 delwave:S221 E680 L680 stopall destroy = -
 nodes : E680 L680 = -
 shutdown : E677 L677 deactivate unload cs-677/0 unload cs-679/0 = 0 0
@@ -7047,7 +7047,7 @@ getmixer 0 : = 0 1 2
 m1 cscore -1 : E686 L686 = null
 m1 crender : render8/6 = 3f000000
 m1 cunload 2 : E686 L686 = 3
-scav 0 f0 : fpp=10000 E689 L689 any691/1/1000>-2 E689 L689 any691/1/1000>0 clr691 set690 = 0 0
+scav 0 f0 : E689 L689 any691/1/1000>-2 E689 L689 any691/1/1000>0 clr691 set690 = 0 0
 use 0 : E685 musicsrc0 dmperf-111 dmloader-110 L685 deactivate activate = 0 1 1
 m0 crender : = none
 load s7.wav 2 0 : E689 L689 = -1
@@ -7095,14 +7095,14 @@ load a8.wav 0 4 : E694 find:a8.wav E693 L693 loadwave:a8.wav>S222 E693 L693 dup:
 use 0 : E686 L686 deactivate activate = 0 1 1
 get 5 : E694 L694 E694 L694 E694 L694 E694 L694 E694 L694 E694 L694 E694 L694 E694 L694 = 0 0 00000000 3f800000 3f800000 -1 0 0
 use 1 : E685 L685 deactivate activate = 0 1 1
-scav 0 t0 : fpp=10000 E694 L694 any696/1/1000>-1 E694 L694 sleep1 E694 L694 any696/1/1000>0 clr696 set695 = 0 0
+scav 0 t0 : E694 L694 any696/1/1000>-1 E694 L694 sleep1 E694 L694 any696/1/1000>0 clr696 set695 = 0 0
 m1 cgroups 0 : E686 L686 = 0 0
 stopos : E694 L694 = 0
 deref 4 : = -
 playn 2 0 3f400000 1 : E694 stopch0 stopch4294967295 setch0:S222 loop:S222=1 setoff:S222=4 vol:S222=3f400000 pan:S222=00000000 pitch:S222=3f800000 playch0 L694 E694 L694 E694 L694 = 1 0
 set0 0 3c23d70a bf800000 3f800000 : E694 vol:S222=3c23d70a L694 = 0
 dump : S222[a8.wav,10de,3c23d70a,00000000,3f800000,0,6000,3017,8,22056,1] S223[a8.wav,10de,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] S224[a8.wav,10de,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] S225[a8.wav,10de,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] E694 L694 = 7 126
-scav 0 t0 : fpp=10000 E694 L694 any696/1/1000>-1 E694 busy0 L694 sleep1 E694 L694 any696/1/1000>0 clr696 set695 = 0 0
+scav 0 t0 : E694 L694 any696/1/1000>-1 E694 busy0 L694 sleep1 E694 L694 any696/1/1000>0 clr696 set695 = 0 0
 m1 cqueue -1 : E686 L686 = 0
 ptime 300 : = -
 play 4 3c23d70a 3ba3d70a 40000000 1 : E694 L694 = -1
@@ -7167,7 +7167,7 @@ m1 crate 44100 : = -
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 44100
 newmgr 2 4 0 : cs+701 cs+702 ev+703m ev+704m th+705/0/0 name705=SoundScavngr E702 L702 = 4 2 1
 use 2 : E700 L700 deactivate activate = 0 1 1
-scav 0 t0 : fpp=10000 E702 L702 any704/1/1000>-1 E702 L702 sleep1 E702 L702 any704/1/1000>0 clr704 set703 = 0 0
+scav 0 t0 : E702 L702 any704/1/1000>-1 E702 L702 sleep1 E702 L702 any704/1/1000>0 clr704 set703 = 0 0
 getref -1 6 : = 0
 m1 cunload 0 : E699 L699 = 3
 busy 4660446546004045550665564444550606554554054046565454455560000465 : = -
@@ -7315,13 +7315,13 @@ load m6.wav 0 4 : E721 find:m6.wav L721 = -1
 m0 crate 0 : = -
 m0 cint 102 0 : E714 groove=102 L714 = 0
 load s2.wav 3 2 : E721 L721 = -1
-scav 0 f0 : fpp=10000 E721 L721 any723/1/1000>-2 E721 L721 any723/1/1000>0 clr723 set722 = 0 0
+scav 0 f0 : E721 L721 any723/1/1000>-2 E721 L721 any723/1/1000>0 clr723 set722 = 0 0
 playn 7 1 3f400000 0 : E721 stopch0 stopch4294967295 setch0:S245 L721 = 0 -9
 loadfail 0 : = -
 m0 cscore 0 : E714 L714 E714 L714 getrep125 setrep125=0 getrep125 = 0 0 0 0 0
 use 0 : E714 musicsrc0 seg-125 dmperf-124 dmloader-123 L714 deactivate activate = 0 1 1
 deref 3 : = -
-scav 0 0 : fpp=10000 E721 L721 any723/1/1000>0 clr723 set722 = 0 0
+scav 0 0 : E721 L721 any723/1/1000>0 clr723 set722 = 0 0
 load s2.wav 3 2 : E721 L721 = -1
 deref 7 : = -
 get 1000 : E721 L721 E721 L721 E721 L721 E721 L721 E721 L721 E721 L721 E721 L721 E721 L721 = 0 0 00000000 3f800000 3f800000 -1 0 0
@@ -7384,7 +7384,7 @@ play 0 3f800000 3e99999a 3e800000 0 : E727 L727 = -1
 m0 cstyle : = 0
 playn 2 1 00000000 1 : E727 L727 = 0 -9
 pct 2 3f000000 : E727 L727 = 2
-scav 1 t0 : fpp=10000 E727 L727 any729/1/1000>-1 E727 L727 sleep1 E727 L727 any729/1/1000>0 clr729 set728 = 0 1
+scav 1 t0 : E727 L727 any729/1/1000>-1 E727 L727 sleep1 E727 L727 any729/1/1000>0 clr729 set728 = 0 1
 m0 cgroups 1001 : E725 L725 = 5 1000
 m0 cload c.sgt : E725 getseg:c.sgt=99:- L725 = 1 -7
 master bf800000 : mastervol=bf800000 getvol = 0 bf800000
@@ -7405,7 +7405,7 @@ stopn 1 0 : = 0
 load s1.wav 0 4 : E727 find:s1.wav E726 L726 loadwave:s1.wav>S249 E726 L726 dup:S249>S250 E726 L726 dup:S249>S251 E726 L726 dup:S249>S252 L727 = 0
 setpath 0 : = 2 1 1
 busy 6040606500046644046655040046054000060555040606505060004064005000 : = -
-scav 0 0 : fpp=10000 E727 L727 any729/1/1000>0 clr729 set728 = 0 0
+scav 0 0 : E727 L727 any729/1/1000>0 clr729 set728 = 0 0
 maxmix 4 : = -
 play 2 3fc00000 3e99999a 3f800000 0 : E727 L727 = -1
 getn 4 : = -1 0 0 00000000 00000000 -1
@@ -7578,7 +7578,7 @@ use 2 : E739 L739 deactivate activate = 0 1 1
 load s1.wav 4 3 : E746 L746 = -1
 idn 7 : = -1 -1
 stop 1000 0 : E746 L746 = 0
-scav 0 0 : fpp=10000 E746 L746 any748/1/1000>0 clr748 set747 = 0 0
+scav 0 0 : E746 L746 any748/1/1000>0 clr748 set747 = 0 0
 playn 1 5 bf000000 0 : E746 L746 = 0 -9
 setpath 1 : = 1 2 1
 get 0 : E746 L746 E746 L746 E746 L746 E746 L746 E746 L746 E746 L746 E746 L746 E746 L746 = 0 0 00000000 3f800000 3f800000 -1 0 0
@@ -7595,7 +7595,7 @@ busy 4606050456560550054560446656065400405540505550660046450456040454 : = -
 play 1 3c23d70a 40000000 3f400000 1 : E746 stopch1 stopch4294967295 setch1:S260 loop:S260=1 setoff:S260=4 vol:S260=3c23d70a pan:S260=40000000 pitch:S260=3f400000 playch1 L746 E746 L746 = 1
 setn0 1 3e99999a 3fc00000 3ba3d70a : E746 L746 = 0
 getref 1000 5 : E746 L746 = 0
-scav 1 ft0 : fpp=10000 E746 L746 any748/1/1000>-2 E746 L746 any748/1/1000>-1 E746 stopch0 setoff:S256=0 busy1 stopch1 L746 sleep1 E746 L746 any748/1/1000>0 clr748 set747 = 0 1
+scav 1 ft0 : E746 L746 any748/1/1000>-2 E746 L746 any748/1/1000>-1 E746 stopch0 setoff:S256=0 busy1 stopch1 L746 sleep1 E746 L746 any748/1/1000>0 clr748 set747 = 0 1
 m0 cscore 0 : E737 L737 = null
 stop 0 0 : E746 L746 = 0
 maxmix 32 : = -
@@ -7604,7 +7604,7 @@ refcopy 6 4 : = -
 m2 cplay 2 : E739 L739 = 0
 maxch 6 : E746 L746 E746 stopch0 destroy create6 L746 = 0 4
 deref 2 : = -
-scav 0 0 : fpp=10000 E746 L746 any748/1/1000>0 clr748 set747 = 0 0
+scav 0 0 : E746 L746 any748/1/1000>0 clr748 set747 = 0 0
 m1 cstyle : = 0
 load m6.wav 0 4 : E746 find:m6.wav L746 = -1
 setn2 5 40000000 3f000000 3f000000 : E746 L746 = 0
@@ -7660,7 +7660,7 @@ failnext 0 : = -
 stopos : E752 L752 = 0
 m0 cget : = 0 0 3c23d70a 0 1000
 play 3 3c23d70a 3c23d70a 00000000 0 : E752 L752 = -1
-scav 0 tt0 : fpp=10000 E752 L752 any754/1/1000>-1 E752 L752 sleep1 E752 L752 any754/1/1000>-1 E752 L752 sleep1 E752 L752 any754/1/1000>0 clr754 set753 = 0 0
+scav 0 tt0 : E752 L752 any754/1/1000>-1 E752 L752 sleep1 E752 L752 any754/1/1000>-1 E752 L752 sleep1 E752 L752 any754/1/1000>0 clr754 set753 = 0 0
 delmgr : set754 wait753/4294967295 th-755 ev-753 ev-754 cs-752/0 stopall destroy = -
 m0 cscore 3 : E750 L750 = null
 m0 ctrans 1 2 0 : E750 L750 = 0
@@ -7720,7 +7720,7 @@ setn1 4 3c23d70a 3fc00000 3f800000 : E757 L757 = 0
 setn3 1 40000000 3e99999a 3e800000 : = 0
 use 0 : E750 L750 deactivate activate = 0 1 1
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 0
-scav 1 f0 : fpp=10000 E757 L757 any759/1/1000>-2 E757 L757 any759/1/1000>0 clr759 set758 = 0 1
+scav 1 f0 : E757 L757 any759/1/1000>-2 E757 L757 any759/1/1000>0 clr759 set758 = 0 1
 use 0 : E750 L750 deactivate activate = 0 1 1
 total -1 : E757 L757 = 0
 setn3 4 3f400000 bf000000 00000000 : = 0
@@ -7732,7 +7732,7 @@ maxch 8 : E757 L757 E757 stopch0 setoff:S267=0 stopch1 destroy create8 L757 = 0 
 load s2.wav 1 2 : E757 find:s2.wav E756 L756 dup:S267>S272 L757 = 1
 m0 ctrans 0 5 2 : E750 L750 = 0
 m0 ctrans 3 3 0 : E750 L750 = 0
-scav 1 tt0 : fpp=10000 E757 L757 any759/1/1000>-1 E757 L757 sleep1 E757 L757 any759/1/1000>-1 E757 L757 sleep1 E757 L757 any759/1/1000>0 clr759 set758 = 0 1
+scav 1 tt0 : E757 L757 any759/1/1000>-1 E757 L757 sleep1 E757 L757 any759/1/1000>-1 E757 L757 sleep1 E757 L757 any759/1/1000>0 clr759 set758 = 0 1
 play 1 3fc00000 40000000 3f800000 1 : E757 stopch0 stopch0 setch0:S267 stopch0 stopch4294967295 setch0:S272 loop:S272=1 setoff:S272=1691 vol:S272=3fc00000 pan:S272=40000000 pitch:S272=3f800000 playch0 L757 E757 L757 = 2
 getmixer 1 : = 10 2 1
 playn 7 2 bf800000 0 : E757 stopch1 stopch4294967295 setch1:S269 loop:S269=0 vol:S269=bf800000 pan:S269=00000000 pitch:S269=3f800000 playch1 L757 E757 L757 E757 L757 = 1 3
@@ -7895,12 +7895,12 @@ prio 2 4 : E771 L771 = 0
 loadfail 1 : = -
 maxch 5 : E771 L771 E771 destroy create5 L771 = 0 8
 refcopy 7 2 : = -
-scav 0 tt0 : fpp=10000 E771 L771 any773/1/1000>-1 E771 L771 sleep1 E771 L771 any773/1/1000>-1 E771 L771 sleep1 E771 L771 any773/1/1000>0 clr773 set772 = 0 0
-scav 0 0 : fpp=10000 E771 L771 any773/1/1000>0 clr773 set772 = 0 0
+scav 0 tt0 : E771 L771 any773/1/1000>-1 E771 L771 sleep1 E771 L771 any773/1/1000>-1 E771 L771 sleep1 E771 L771 any773/1/1000>0 clr773 set772 = 0 0
+scav 0 0 : E771 L771 any773/1/1000>0 clr773 set772 = 0 0
 stop 1000 1 : E771 L771 = 0
 load s1.wav 0 4 : E771 find:s1.wav E770 L770 loadwave:s1.wav>S276 E770 L770 dup:S276>S277 E770 L770 dup:S276>S278 E770 L770 dup:S276>S279 L771 = 0
 m2 cfail 0 0 0 : = -
-scav 0 tt0 : fpp=10000 E771 L771 any773/1/1000>-1 E771 L771 sleep1 E771 L771 any773/1/1000>-1 E771 L771 sleep1 E771 L771 any773/1/1000>0 clr773 set772 = 0 0
+scav 0 tt0 : E771 L771 any773/1/1000>-1 E771 L771 sleep1 E771 L771 any773/1/1000>-1 E771 L771 sleep1 E771 L771 any773/1/1000>0 clr773 set772 = 0 0
 pct 1 00000000 : E771 L771 = 1
 total 2 : E771 L771 = 0
 mixer 2 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 44100
@@ -7954,7 +7954,7 @@ set2 0 bf000000 3e800000 3fc00000 : E771 pitch:S280=bf000000 L771 = 0
 idn 5 : E771 L771 E771 L771 = 1 1
 playn 5 3 3f400000 0 : E771 L771 = 0 -9
 loadfail 0 : = -
-scav 0 tt0 : fpp=10000 E771 L771 any773/1/1000>-1 E771 busy0 L771 sleep1 E771 L771 any773/1/1000>-1 E771 busy0 L771 sleep1 E771 L771 any773/1/1000>0 clr773 set772 = 0 0
+scav 0 tt0 : E771 L771 any773/1/1000>-1 E771 busy0 L771 sleep1 E771 L771 any773/1/1000>-1 E771 busy0 L771 sleep1 E771 L771 any773/1/1000>0 clr773 set772 = 0 0
 stop 1 0 : E771 L771 = 0
 left 1 : E771 L771 = 0
 misc : E771 L771 delay maxch mixahead latency71 = 0 4 4 7 5 1
@@ -8018,8 +8018,8 @@ load m6.wav 0 2 : E777 L777 = -1
 misc : E777 L777 delay maxch mixahead latency42 = 0 4 4 7 5 1
 m0 ctrans -1 0 1 : E775 L775 = 0
 m0 cgroups 1001 : E775 L775 = 0 1000
-scav 0 tt0 : fpp=10000 E777 L777 any779/1/1000>-1 E777 L777 sleep1 E777 L777 any779/1/1000>-1 E777 L777 sleep1 E777 L777 any779/1/1000>0 clr779 set778 = 0 0
-scav 0 f0 : fpp=10000 E777 L777 any779/1/1000>-2 E777 L777 any779/1/1000>0 clr779 set778 = 0 0
+scav 0 tt0 : E777 L777 any779/1/1000>-1 E777 L777 sleep1 E777 L777 any779/1/1000>-1 E777 L777 sleep1 E777 L777 any779/1/1000>0 clr779 set778 = 0 0
+scav 0 f0 : E777 L777 any779/1/1000>-2 E777 L777 any779/1/1000>0 clr779 set778 = 0 0
 m0 cfail 0 0 0 : = -
 left 1 : E777 L777 = 0
 m0 cint 300 0 : E775 L775 = 0
@@ -8045,7 +8045,7 @@ total 2 : E777 L777 = 0
 load a8.wav 3 3 : E777 L777 = -1
 failnext 0 : = -
 idn 3 : = -1 -1
-scav 0 tt0 : fpp=10000 E777 L777 any779/1/1000>-1 E777 L777 sleep1 E777 L777 any779/1/1000>-1 E777 L777 sleep1 E777 L777 any779/1/1000>0 clr779 set778 = 0 0
+scav 0 tt0 : E777 L777 any779/1/1000>-1 E777 L777 sleep1 E777 L777 any779/1/1000>-1 E777 L777 sleep1 E777 L777 any779/1/1000>0 clr779 set778 = 0 0
 loadfail 0 : = -
 getmixer 2 : = 10 2 1
 delmgr : set779 wait778/4294967295 th-780 ev-778 ev-779 cs-777/0 stopall destroy = -
@@ -8057,7 +8057,7 @@ load s1.wav 1 1 : E782 L782 = -1
 master 3f000000 : mastervol=3f000000 getvol = 0 3f000000
 stopos : E782 L782 = 0
 load s7.wav 0 3 : E782 find:s7.wav E781 L781 loadwave:s7.wav>S284 E781 L781 dup:S284>S285 E781 L781 dup:S284>S286 L782 = 0
-scav 0 0 : fpp=10000 E782 L782 any784/1/1000>0 clr784 set783 = 0 0
+scav 0 0 : E782 L782 any784/1/1000>0 clr784 set783 = 0 0
 busy 0644444040005004655545464444006545566406054045666040600400664055 : = -
 dump : S284[s7.wav,111c,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] S285[s7.wav,111c,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] S286[s7.wav,111c,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] E782 L782 = 6 152
 getref -1 3 : = 0
@@ -8077,7 +8077,7 @@ set2 5 3e800000 bf000000 bf000000 : E782 L782 = 0
 setn1 0 3fc00000 3ba3d70a 3f800000 : E782 L782 = 0
 idn 6 : = -1 -1
 load s2.wav 0 3 : E782 find:s2.wav E781 L781 loadwave:s2.wav>S291 E781 L781 dup:S291>S292 E781 L781 dup:S291>S293 L782 = 2
-scav 1 t0 : fpp=10000 E782 L782 any784/1/1000>-1 E782 L782 sleep1 E782 L782 any784/1/1000>0 clr784 set783 = 0 1
+scav 1 t0 : E782 L782 any784/1/1000>-1 E782 L782 sleep1 E782 L782 any784/1/1000>0 clr784 set783 = 0 1
 vol 1 : E782 L782 = 3f800000
 m0 cint 118 0 : E775 groove=118 L775 = 0
 m0 cgroups 19 : E775 L775 = 5 1000
@@ -8086,7 +8086,7 @@ misc : E782 L782 delay maxch mixahead latency6 = 0 4 32 7 6 1
 pct 4 3f800000 : E782 L782 = 6
 vol 0 : E782 L782 = 3f800000
 set0 2 3f000000 3c23d70a 3f800000 : E782 L782 = 0
-scav 0 tf0 : fpp=10000 E782 L782 any784/1/1000>-1 E782 L782 sleep1 E782 L782 any784/1/1000>-2 E782 L782 any784/1/1000>0 clr784 set783 = 0 0
+scav 0 tf0 : E782 L782 any784/1/1000>-1 E782 L782 sleep1 E782 L782 any784/1/1000>-2 E782 L782 any784/1/1000>0 clr784 set783 = 0 0
 set2 -1 3c23d70a 3f000000 00000000 : E782 L782 = 0
 load a8.wav 1 2 : E782 L782 = -1
 load a8.wav 1 2 : E782 L782 = -1
@@ -8156,19 +8156,19 @@ use 0 : E786 L786 deactivate activate = 0 1 1
 m0 ctrans -1 2 1 : E786 L786 = 0
 m0 cfail 1 0 0 : = -
 newmgr 1 0 0 : cs+787 chcount cs+788 ev+789m ev+790m th+791/0/0 name791=SoundScavngr E788 L788 = 8 2 1
-scav 1 0 : fpp=10000 E788 L788 any790/1/1000>0 clr790 set789 = 0 1
+scav 1 0 : E788 L788 any790/1/1000>0 clr790 set789 = 0 1
 m0 cload f.sgt : E786 L786 = 0 0
 stop 5 1 : E788 L788 = 0
 use 0 : E786 L786 deactivate activate = 0 1 1
 m0 cfail 0 0 0 : = -
-scav 0 t0 : fpp=10000 E788 L788 any790/1/1000>-1 E788 L788 sleep1 E788 L788 any790/1/1000>0 clr790 set789 = 0 0
+scav 0 t0 : E788 L788 any790/1/1000>-1 E788 L788 sleep1 E788 L788 any790/1/1000>0 clr790 set789 = 0 0
 left 1 : E788 L788 = 0
 idn 5 : = -1 -1
 m0 crender : = none
 m0 ctrans 0 4 2 : E786 L786 = 0
 stopos : E788 L788 = 0
 m0 crate 0 : = -
-scav 0 0 : fpp=10000 E788 L788 any790/1/1000>0 clr790 set789 = 0 0
+scav 0 0 : E788 L788 any790/1/1000>0 clr790 set789 = 0 0
 stop 2 0 : E788 L788 = 0
 misc : E788 L788 delay maxch mixahead latency79 = 0 4 32 7 8 1
 playn 4 7 3f000000 0 : E788 L788 = 0 -9
@@ -8253,7 +8253,7 @@ dump : E805 L805 = 8 155
 stopn 0 0 : = 0
 maxch 8 : E805 L805 E805 L805 = 0 8
 use 0 : E793 L793 deactivate activate = 0 1 1
-scav 1 0 : fpp=10000 E805 L805 any807/1/1000>0 clr807 set806 = 0 1
+scav 1 0 : E805 L805 any807/1/1000>0 clr807 set806 = 0 1
 playn 2 1 3f800000 1 : E805 L805 = 0 -9
 delmgr : set807 wait806/4294967295 th-808 ev-806 ev-807 cs-805/0 stopall destroy = -
 use 0 : E793 L793 deactivate activate = 0 1 1
@@ -8276,7 +8276,7 @@ rate 1000 : E810 L810 = 0
 refcopy 5 5 : = -
 m0 cgroups 6 : E793 L793 = 0 6
 m0 cplay 0 : E793 L793 = 0
-scav 0 tt0 : fpp=10000 E810 L810 any812/1/1000>-1 E810 L810 sleep1 E810 L810 any812/1/1000>-1 E810 L810 sleep1 E810 L810 any812/1/1000>0 clr812 set811 = 0 0
+scav 0 tt0 : E810 L810 any812/1/1000>-1 E810 L810 sleep1 E810 L810 any812/1/1000>-1 E810 L810 sleep1 E810 L810 any812/1/1000>0 clr812 set811 = 0 0
 m0 ctrans 1 2 1 : E793 L793 = 0
 pool 3 : = -
 m0 cunload 1 : E793 L793 = 0
@@ -8299,7 +8299,7 @@ newmgr 4 5 1 : cs+817 cs+818 ev+819m ev+820m th+821/0/0 name821=SoundScavngr E81
 m1 ctrans 4 1 1 : E816 L816 = 0
 m1 cload z.sgt : E816 L816 = 0 0
 total 5 : E818 L818 = 0
-scav 0 f0 : fpp=10000 E818 L818 any820/1/1000>-2 E818 L818 any820/1/1000>0 clr820 set819 = 0 0
+scav 0 f0 : E818 L818 any820/1/1000>-2 E818 L818 any820/1/1000>0 clr820 set819 = 0 0
 master 3c23d70a : mastervol=3c23d70a getvol = 0 3c23d70a
 m0 cscore 0 : E815 L815 = null
 setn3 7 3c23d70a 3ba3d70a 3ba3d70a : = 0
@@ -8309,7 +8309,7 @@ misc : E818 L818 delay maxch mixahead latency7 = 0 4 32 7 5 1
 dump : E818 L818 = 5 155
 misc : E818 L818 delay maxch mixahead latency62 = 0 4 32 7 5 1
 left 0 : E818 L818 = 0
-scav 0 tt0 : fpp=10000 E818 L818 any820/1/1000>-1 E818 L818 sleep1 E818 L818 any820/1/1000>-1 E818 L818 sleep1 E818 L818 any820/1/1000>0 clr820 set819 = 0 0
+scav 0 tt0 : E818 L818 any820/1/1000>-1 E818 L818 sleep1 E818 L818 any820/1/1000>-1 E818 L818 sleep1 E818 L818 any820/1/1000>0 clr820 set819 = 0 0
 pct 3 3f800000 : E818 L818 = 5
 getmixer 1 : = 0 1 2
 idn 0 : = -1 -1
@@ -8318,7 +8318,7 @@ busy 5664006000040045464656000400000006604000006004000445556540000466 : = -
 stopos : E818 L818 = 0
 stop 2 0 : E818 L818 = 0
 loadfail 0 : = -
-scav 0 tt0 : fpp=10000 E818 L818 any820/1/1000>-1 E818 L818 sleep1 E818 L818 any820/1/1000>-1 E818 L818 sleep1 E818 L818 any820/1/1000>0 clr820 set819 = 0 0
+scav 0 tt0 : E818 L818 any820/1/1000>-1 E818 L818 sleep1 E818 L818 any820/1/1000>-1 E818 L818 sleep1 E818 L818 any820/1/1000>0 clr820 set819 = 0 0
 ptime -200 : = -
 get 2 : E818 L818 E818 L818 E818 L818 E818 L818 E818 L818 E818 L818 E818 L818 E818 L818 = 0 0 00000000 3f800000 3f800000 -1 0 0
 load s2.wav 3 1 : E818 find:s2.wav E817 L817 loadwave:s2.wav>S298 L818 = 0
@@ -8329,7 +8329,7 @@ refcopy 3 6 : = -
 load s3.wav 2 0 : E818 L818 = -1
 rate 5 : E818 L818 = 0
 stopos : E818 L818 = 0
-scav 0 0 : fpp=10000 E818 L818 any820/1/1000>0 clr820 set819 = 0 0
+scav 0 0 : E818 L818 any820/1/1000>0 clr820 set819 = 0 0
 use 1 : E816 L816 deactivate activate = 0 1 1
 use 0 : E816 L816 deactivate activate = 0 1 1
 pool 6 : = -
@@ -8410,7 +8410,7 @@ mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 0 1 22050
 set1 2 3e800000 3f000000 3f800000 : E826 L826 = 0
 loadfail 0 : = -
 setn1 6 bf800000 40000000 bf800000 : E826 L826 = 0
-scav 1 tf0 : fpp=10000 E826 L826 any828/1/1000>-1 E826 L826 sleep1 E826 L826 any828/1/1000>-2 E826 L826 any828/1/1000>0 clr828 set827 = 0 1
+scav 1 tf0 : E826 L826 any828/1/1000>-1 E826 L826 sleep1 E826 L826 any828/1/1000>-2 E826 L826 any828/1/1000>0 clr828 set827 = 0 1
 stop 1000 1 : E826 L826 = 0
 setn2 5 3e99999a 3f800000 3f000000 : E826 L826 = 0
 master 3e800000 : mastervol=3e800000 getvol = 0 3e800000
@@ -8558,7 +8558,7 @@ load s7.wav 0 3 : E854 find:s7.wav E853 L853 loadwave:s7.wav>S303 E853 L853 dup:
 getn 0 : = -1 0 0 00000000 00000000 -1
 load s5.wav 2 2 : E854 find:s5.wav E853 L853 loadwave:s5.wav>S306 E853 L853 dup:S306>S307 L854 = 1
 unload 0 : E854 delwave:S303 E853 L853 delwave:S304 E853 L853 delwave:S305 E853 L853 L854 = 0
-scav 0 t0 : fpp=10000 E854 L854 any856/1/1000>-1 E854 L854 sleep1 E854 L854 any856/1/1000>0 clr856 set855 = 0 0
+scav 0 t0 : E854 L854 any856/1/1000>-1 E854 L854 sleep1 E854 L854 any856/1/1000>0 clr856 set855 = 0 0
 m1 cstate 2 : E841 rate dmloader1 resolver dmperf44100 dmvol=3f800000 groove=0 reverb1/00000000/c1200000/447a0000/3a83126f musicsrc1 L841 = 0
 ptime 800 : = -
 getref 1000 5 : E854 L854 = 0
@@ -8617,8 +8617,8 @@ playn 4 0 bf800000 1 : E862 stopch2 stopch4294967295 setch2:S310 loop:S310=1 set
 load s5.wav 2 0 : E862 L862 = -1
 play 2 3c23d70a 3c23d70a bf800000 0 : E862 L862 = -1
 ptime 300 : = -
-scav 0 t0 : fpp=10000 E862 L862 any864/1/1000>-1 E862 busy0 busy1 stopch2 vol:S310=00000000 E861 L861 L862 sleep1 E862 L862 any864/1/1000>0 clr864 set863 = 0 0
-scav 0 f0 : fpp=10000 E862 L862 any864/1/1000>-2 E862 L862 any864/1/1000>0 clr864 set863 = 0 0
+scav 0 t0 : E862 L862 any864/1/1000>-1 E862 busy0 busy1 stopch2 vol:S310=00000000 E861 L861 L862 sleep1 E862 L862 any864/1/1000>0 clr864 set863 = 0 0
+scav 0 f0 : E862 L862 any864/1/1000>-2 E862 L862 any864/1/1000>0 clr864 set863 = 0 0
 busy 6460000640000500005050604650000405054006665004050040004400000000 : = -
 master 3f800000 : mastervol=3f800000 getvol = 0 3f800000
 stop 1 0 : E862 stopch1 setoff:S309=0 L862 = 0
@@ -8688,12 +8688,12 @@ m0 cget : = 0 0 3f800000 1 1000
 newmgr 2 2 0 : cs+873 cs+874 ev+875m ev+876m th+877/0/0 name877=SoundScavngr E874 L874 = 2 2 1
 play 0 3e800000 bf000000 3f000000 0 : E874 L874 = -1
 idn 5 : = -1 -1
-scav 0 0 : fpp=10000 E874 L874 any876/1/1000>0 clr876 set875 = 0 0
+scav 0 0 : E874 L874 any876/1/1000>0 clr876 set875 = 0 0
 m0 cfolder 1 : E866 L866 = 0 x
 stopn 4 0 : = 0
 m1 cstate 2 : E867 rate dmloader1 resolver dmperf22050 dmvol=3ee68375 groove=0 reverb1/00000000/c1200000/447a0000/3a83126f getseg:b.sgt=99:- musicsrc1 L867 = 1
 load s2.wav 0 1 : E874 find:s2.wav E873 L873 loadwave:s2.wav>S311 L874 = 0
-scav 1 0 : fpp=10000 E874 L874 any876/1/1000>0 clr876 set875 = 0 1
+scav 1 0 : E874 L874 any876/1/1000>0 clr876 set875 = 0 1
 m1 cplaying : E867 L867 = -1
 m1 cvol 3f400000 : E867 dmvol=3f37d297 L867 = 0
 m1 cqueue 0 : E867 L867 = 0
@@ -8712,7 +8712,7 @@ failnext 1 : = -
 load s1.wav 2 3 : E874 L874 = -1
 play 1 40000000 3ba3d70a 3f400000 0 : E874 stopch0 stopch4294967295 setch0:S312 stopch0 stopch4294967295 setch0:S313 loop:S313=0 vol:S313=40000000 pan:S313=3ba3d70a pitch:S313=3f400000 playch0 L874 E874 L874 = 0
 m0 cunload 0 : E866 L866 = 3
-scav 0 t0 : fpp=10000 E874 L874 any876/1/1000>-1 E874 busy0 L874 sleep1 E874 L874 any876/1/1000>0 clr876 set875 = 0 0
+scav 0 t0 : E874 L874 any876/1/1000>-1 E874 busy0 L874 sleep1 E874 L874 any876/1/1000>0 clr876 set875 = 0 0
 loadfail 0 : = -
 master 3c23d70a : mastervol=3c23d70a getvol = 0 3c23d70a
 load s5.wav 0 1 : E874 find:s5.wav E873 L873 loadwave:s5.wav>S314 L874 = 2
@@ -8748,7 +8748,7 @@ getmixer 0 : = 0 1 2
 stopn 2 0 : = 0
 pct 0 00000000 : E879 L879 = 1
 get 1 : E879 L879 E879 L879 E879 L879 E879 L879 E879 L879 E879 L879 E879 L879 E879 L879 = 0 0 00000000 3f800000 3f800000 -1 0 0
-scav 0 tt0 : fpp=10000 E879 L879 any881/1/1000>-1 E879 L879 sleep1 E879 L879 any881/1/1000>-1 E879 L879 sleep1 E879 L879 any881/1/1000>0 clr881 set880 = 0 0
+scav 0 tt0 : E879 L879 any881/1/1000>-1 E879 L879 sleep1 E879 L879 any881/1/1000>-1 E879 L879 sleep1 E879 L879 any881/1/1000>0 clr881 set880 = 0 0
 setn0 2 3e800000 3f000000 bf000000 : E879 L879 = 0
 getref 1 6 : E879 L879 = 0
 deref 6 : = -
@@ -8758,8 +8758,8 @@ deref 1 : = -
 busy 5556065060060400046445000045445066444405066400005000440444064005 : = -
 m1 cload f.sgt : E867 L867 = 0 1
 busy 0664405054464064456004505040604505600065560540640550044556656045 : = -
-scav 1 0 : fpp=10000 E879 L879 any881/1/1000>0 clr881 set880 = 0 1
-scav 0 tt0 : fpp=10000 E879 L879 any881/1/1000>-1 E879 L879 sleep1 E879 L879 any881/1/1000>-1 E879 L879 sleep1 E879 L879 any881/1/1000>0 clr881 set880 = 0 0
+scav 1 0 : E879 L879 any881/1/1000>0 clr881 set880 = 0 1
+scav 0 tt0 : E879 L879 any881/1/1000>-1 E879 L879 sleep1 E879 L879 any881/1/1000>-1 E879 L879 sleep1 E879 L879 any881/1/1000>0 clr881 set880 = 0 0
 setn0 3 3f400000 3f000000 3e99999a : E879 L879 = 0
 m1 cscore 0 : E867 L867 = null
 stop 1 0 : E879 L879 = 0
@@ -8776,7 +8776,7 @@ mixer 1 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 22050
 play 0 bf800000 00000000 40000000 0 : E879 L879 = -1
 prio 0 3 : E879 L879 = 0
 playn 3 6 bf800000 1 : E879 L879 = 0 -9
-scav 0 0 : fpp=10000 E879 L879 any881/1/1000>0 clr881 set880 = 0 0
+scav 0 0 : E879 L879 any881/1/1000>0 clr881 set880 = 0 0
 delmgr : set881 wait880/4294967295 th-882 ev-880 ev-881 cs-879/0 stopall destroy = -
 m0 crender : render8/6 = 3f000000
 newmgr 1 7 0 : cs+883 cs+884 ev+885m ev+886m th+887/0/0 name887=SoundScavngr E884 L884 = 7 2 1
@@ -8786,9 +8786,9 @@ stop 0 0 : E884 L884 = 0
 getmixer 0 : = 0 1 2
 stop 1 0 : E884 L884 = 0
 busy 5465505055045505004450554460550466406044460044005400450505066044 : = -
-scav 0 tt0 : fpp=10000 E884 L884 any886/1/1000>-1 E884 L884 sleep1 E884 L884 any886/1/1000>-1 E884 L884 sleep1 E884 L884 any886/1/1000>0 clr886 set885 = 0 0
+scav 0 tt0 : E884 L884 any886/1/1000>-1 E884 L884 sleep1 E884 L884 any886/1/1000>-1 E884 L884 sleep1 E884 L884 any886/1/1000>0 clr886 set885 = 0 0
 use 1 : E867 musicsrc0 dmperf-157 dmloader-156 L867 deactivate activate = 0 1 1
-scav 0 t0 : fpp=10000 E884 L884 any886/1/1000>-1 E884 L884 sleep1 E884 L884 any886/1/1000>0 clr886 set885 = 0 0
+scav 0 t0 : E884 L884 any886/1/1000>-1 E884 L884 sleep1 E884 L884 any886/1/1000>0 clr886 set885 = 0 0
 maxch 3 : E884 L884 E884 destroy create3 L884 = 0 7
 playn 5 8 3c23d70a 1 : E884 L884 = 0 -9
 delmgr : set886 wait885/4294967295 th-887 ev-885 ev-886 cs-884/0 stopall destroy = -
@@ -8842,7 +8842,7 @@ load s7.wav 1 2 : E899 L899 = -1
 play 1 3ba3d70a 3f000000 3fc00000 1 : E899 L899 = -1
 stopos : E899 L899 = 0
 oneshot 3 2 : E899 L899 = 0
-scav 1 0 : fpp=10000 E899 L899 any901/1/1000>0 clr901 set900 = 0 1
+scav 1 0 : E899 L899 any901/1/1000>0 clr901 set900 = 0 1
 play 1 3e99999a 3f400000 bf800000 0 : E899 L899 = -1
 getmixer 3 : = 10 2 1
 pct 1 3f800000 : E899 L899 = 1
@@ -8856,7 +8856,7 @@ m0 crate 0 : = -
 left 1 : E899 L899 = 0
 rate 1000 : E899 L899 = 0
 oneshot 2 -1 : E899 L899 = 0
-scav 0 0 : fpp=10000 E899 L899 any901/1/1000>0 clr901 set900 = 0 0
+scav 0 0 : E899 L899 any901/1/1000>0 clr901 set900 = 0 0
 failnext 5 : = -
 playn 3 1 3ba3d70a 0 : E899 L899 = 0 -9
 getmixer 3 : = 10 2 1
@@ -8897,7 +8897,7 @@ set0 1 3f000000 40000000 3f400000 : E899 L899 = 0
 setn1 5 3f000000 3e800000 00000000 : E899 L899 = 0
 m0 creverb 0 : E897 L897 = 0 2
 ptime -200 : = -
-scav 0 tf0 : fpp=10000 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>-2 E899 L899 any901/1/1000>0 clr901 set900 = 0 0
+scav 0 tf0 : E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>-2 E899 L899 any901/1/1000>0 clr901 set900 = 0 0
 misc : E899 L899 delay maxch mixahead latency68 = 0 4 32 7 1 1
 play 0 3c23d70a 3e800000 bf800000 1 : E899 stopch0 stopch4294967295 setch0:S318 loop:S318=1 setoff:S318=4 vol:S318=3c23d70a pan:S318=3e800000 pitch:S318=bf800000 playch0 L899 E899 L899 = 0
 load b4.wav 0 2 : E899 find:b4.wav E898 L898 loadwave:b4.wav>S319 L899 = 1
@@ -8913,15 +8913,15 @@ play 0 bf800000 bf800000 3f000000 0 : E899 L899 = -1
 maxch 3 : E899 L899 E899 destroy create3 L899 = 0 4
 get 0 : E899 L899 E899 L899 E899 L899 E899 L899 E899 L899 E899 L899 E899 L899 E899 L899 = 0 0 00000000 3f800000 3f800000 -1 0 0
 load b4.wav 1 0 : E899 L899 = -1
-scav 1 ft0 : fpp=10000 E899 L899 any901/1/1000>-2 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>0 clr901 set900 = 0 1
+scav 1 ft0 : E899 L899 any901/1/1000>-2 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>0 clr901 set900 = 0 1
 playn 0 6 bf000000 0 : E899 L899 = 0 -9
-scav 0 tt0 : fpp=10000 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>0 clr901 set900 = 0 0
+scav 0 tt0 : E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>0 clr901 set900 = 0 0
 stopn 0 0 : = 0
 mixer 0 : cpu ds getname isvalid msg5 rate = 3e800000 0 FakeMixer 1 1 0
 load m6.wav 1 1 : E899 L899 = -1
 load s7.wav 0 4 : E899 find:s7.wav E898 L898 loadwave:s7.wav>S320 E898 L898 dup:S320>S321 E898 L898 dup:S320>S322 L899 = 2
-scav 0 0 : fpp=10000 E899 L899 any901/1/1000>0 clr901 set900 = 0 0
-scav 0 tt0 : fpp=10000 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>0 clr901 set900 = 0 0
+scav 0 0 : E899 L899 any901/1/1000>0 clr901 set900 = 0 0
+scav 0 tt0 : E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>-1 E899 L899 sleep1 E899 L899 any901/1/1000>0 clr901 set900 = 0 0
 load a8.wav 1 4 : E899 L899 = -1
 delmgr : set901 wait900/4294967295 th-902 ev-900 ev-901 cs-899/0 delwave:S319 E898 L898 delwave:S320 E898 L898 delwave:S321 E898 L898 delwave:S322 E898 L898 stopall destroy = -
 nodes : = -
@@ -8981,7 +8981,7 @@ master 3fc00000 : mastervol=3fc00000 getvol = 0 3fc00000
 load b4.wav 0 3 : E908 find:b4.wav E907 L907 loadwave:b4.wav>S325 E907 L907 dup:S325>S326 E907 L907 dup:S325>S327 L908 = 1
 get -1 : E908 L908 E908 L908 E908 L908 E908 L908 E908 L908 E908 L908 E908 L908 = 0 0 00000000 3f800000 3f800000 -1 0 0
 m0 cstop : E905 L905 = 0
-scav 0 ft0 : fpp=10000 E908 L908 any910/1/1000>-2 E908 L908 any910/1/1000>-1 E908 L908 sleep1 E908 L908 any910/1/1000>0 clr910 set909 = 0 0
+scav 0 ft0 : E908 L908 any910/1/1000>-2 E908 L908 any910/1/1000>-1 E908 L908 sleep1 E908 L908 any910/1/1000>0 clr910 set909 = 0 0
 load m6.wav 1 1 : E908 find:m6.wav L908 = -1
 delmgr : set910 wait909/4294967295 th-911 ev-909 ev-910 cs-908/0 delwave:S323 E907 L907 delwave:S324 E907 L907 delwave:S325 E907 L907 delwave:S326 E907 L907 delwave:S327 E907 L907 stopall destroy = -
 nodes : = -
@@ -8994,7 +8994,7 @@ cfolder0 : E912 L912 = 0
 m0 cfail 0 0 1 : = -
 m0 cstate 0 : E912 L912 = 0
 newmgr 2 4 0 : cs+913 cs+914 ev+915m ev+916m th+917/0/0 name917=SoundScavngr E914 L914 = 4 2 1
-scav 0 t0 : fpp=10000 E914 L914 any916/1/1000>-1 E914 L914 sleep1 E914 L914 any916/1/1000>0 clr916 set915 = 0 0
+scav 0 t0 : E914 L914 any916/1/1000>-1 E914 L914 sleep1 E914 L914 any916/1/1000>0 clr916 set915 = 0 0
 m0 cgroups 9 : E912 L912 = 0 9
 oneshot 1 2 : E914 L914 = 0
 failnext 0 : = -
@@ -9012,21 +9012,21 @@ getn 5 : = -1 0 0 00000000 00000000 -1
 getmixer 1 : = 10 2 1
 unload 0 : E914 delwave:S328 E913 L913 delwave:S329 E913 L913 L914 = 0
 maxmix 4 : = -
-scav 0 t0 : fpp=10000 E914 L914 any916/1/1000>-1 E914 L914 sleep1 E914 L914 any916/1/1000>0 clr916 set915 = 0 0
+scav 0 t0 : E914 L914 any916/1/1000>-1 E914 L914 sleep1 E914 L914 any916/1/1000>0 clr916 set915 = 0 0
 getn 5 : = -1 0 0 00000000 00000000 -1
 play 2 3f000000 3f800000 3c23d70a 0 : E914 L914 = -1
 m0 cstyle : = 0
 load s5.wav 1 1 : E914 find:s5.wav E913 L913 loadwave:s5.wav>S330 L914 = 0
 vol 2 : E914 L914 = 3f800000
-scav 0 t0 : fpp=10000 E914 L914 any916/1/1000>-1 E914 L914 sleep1 E914 L914 any916/1/1000>0 clr916 set915 = 0 0
+scav 0 t0 : E914 L914 any916/1/1000>-1 E914 L914 sleep1 E914 L914 any916/1/1000>0 clr916 set915 = 0 0
 set3 0 3e800000 3e800000 3f000000 : E914 L914 = 0
 getref 2 0 : E914 L914 = 0
 prio 1 1 : E914 L914 = 0
 pct 1 00000000 : E914 L914 = 1
 vol 1000 : E914 L914 = 3f800000
-scav 1 0 : fpp=10000 E914 L914 any916/1/1000>0 clr916 set915 = 0 1
+scav 1 0 : E914 L914 any916/1/1000>0 clr916 set915 = 0 1
 use 0 : E912 L912 deactivate activate = 0 1 1
-scav 1 tf0 : fpp=10000 E914 L914 any916/1/1000>-1 E914 L914 sleep1 E914 L914 any916/1/1000>-2 E914 L914 any916/1/1000>0 clr916 set915 = 0 1
+scav 1 tf0 : E914 L914 any916/1/1000>-1 E914 L914 sleep1 E914 L914 any916/1/1000>-2 E914 L914 any916/1/1000>0 clr916 set915 = 0 1
 use 0 : E912 L912 deactivate activate = 0 1 1
 busy 0044404066656506006050500040046004055065064054064506450050060500 : = -
 dump : S330[s5.wav,114a,3f800000,00000000,3f800000,-1,6000,3017,8,22056,0] E914 L914 = 2 176

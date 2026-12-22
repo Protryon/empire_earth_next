@@ -372,11 +372,8 @@ impl<H: ServerHost> QHost for Back<H> {
     fn verify(&self, unit: u32, line: u32) {
         self.s().host.verify(unit, line)
     }
-    fn fpu_start(&self) {
-        self.s().host.fpu_start()
-    }
-    fn fpu_check(&self) {
-        self.s().host.fpu_check()
+    fn round_to_nearest(&self) {
+        self.s().host.round_to_nearest()
     }
     fn event_new(&self) -> H::Event {
         self.s().host.event_new()
@@ -1458,7 +1455,6 @@ impl<H: ServerHost> Server<H> {
         let mut wait_state = 0u32;
         let mut retries: u32 = 0;
         self.signal(EV_MAIN_STARTED);
-        self.host.fpu_start();
         let events = [
             self.ev(EV_START_GAME),
             self.ev(EV_PAUSE_GAME),
@@ -1475,7 +1471,7 @@ impl<H: ServerHost> Server<H> {
         self.signal(EV_CHANGE_SEND_INTERVAL);
         let mut timeout = WAIT_INFINITE;
         loop {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => {
                     self.host.event_clear(events[0]);
@@ -1626,10 +1622,9 @@ impl<H: ServerHost> Server<H> {
         let mut timeout: i32 = wait(send_interval);
         let mut last_time = self.host.time();
         self.signal(EV_SEND_STARTED);
-        self.host.fpu_start();
         let events = [self.ev(EV_CHANGE_SEND_INTERVAL), self.ev(EV_SEND_EXIT), self.ev(EV_SEND_FORCE_CT)];
         loop {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             let result = self.host.wait_any(&events, timeout as u32);
             let now = self.host.time();
             let drift = last_time.wrapping_sub(now).wrapping_add(send_interval) as i32;

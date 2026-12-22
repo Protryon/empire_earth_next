@@ -80,11 +80,8 @@ impl QHost for ClFfiHost {
     fn verify(&self, unit: u32, line: u32) {
         self.q.verify(unit, line)
     }
-    fn fpu_start(&self) {
-        self.q.fpu_start()
-    }
-    fn fpu_check(&self) {
-        self.q.fpu_check()
+    fn round_to_nearest(&self) {
+        self.q.round_to_nearest()
     }
     fn event_new(&self) -> native::Event {
         self.q.event_new()

@@ -191,11 +191,8 @@ impl<H: ClientHost> QHost for ClientQ<H> {
     fn verify(&self, unit: u32, line: u32) {
         self.c().host.verify(unit, line)
     }
-    fn fpu_start(&self) {
-        self.c().host.fpu_start()
-    }
-    fn fpu_check(&self) {
-        self.c().host.fpu_check()
+    fn round_to_nearest(&self) {
+        self.c().host.round_to_nearest()
     }
     fn event_new(&self) -> H::Event {
         self.c().host.event_new()
@@ -571,7 +568,6 @@ impl<H: ClientHost> Client<H> {
     pub fn main_thread(&self) {
         let mut timeout = WAIT_INFINITE;
         self.host.event_set(self.ev(EV_MAIN_STARTED));
-        self.host.fpu_start();
         let events = [
             self.ev(EV_INCOMING_MESSAGE_AVAILABLE),
             self.ev(EV_MAIN_EXIT),
@@ -579,7 +575,7 @@ impl<H: ClientHost> Client<H> {
             self.ev(EV_MAIN_END_CONNECT),
         ];
         loop {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => {
                     self.host.event_clear(events[0]);
@@ -643,10 +639,9 @@ impl<H: ClientHost> Client<H> {
         let mut timeout: u32 = SILENCE_STEP;
         let mut buffer = [0u8; PACKET_SIZE];
         self.host.event_set(self.ev(EV_RECEIVE_STARTED));
-        self.host.fpu_start();
         let events = [self.ev(EV_INCOMING_PACKET_AVAILABLE), self.ev(EV_RECEIVE_EXIT)];
         loop {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             self.host.real_time();
             match self.host.wait_any_real(&events, timeout) {
                 WaitAny::Set(0) => 'packets: {

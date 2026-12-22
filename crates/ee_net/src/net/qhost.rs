@@ -208,10 +208,8 @@ pub trait QHost {
     /// `ESVERIFY_AT(false, line)` of the original unit (`unit`: 0 NELagLossSimulator.cpp, 1 NERecordPlayback.cpp,
     /// 2 NETimestampedMessage.cpp); the game's verification ends the process
     fn verify(&self, unit: u32, line: u32);
-    /// A thread's start: `UMSetFloatingPointPrecision(kFPPrecision53)`
-    fn fpu_start(&self);
-    /// A thread loop's top: the precision set back to 53 bits and the rounding mode to nearest when they changed
-    fn fpu_check(&self);
+    /// A thread loop's top: the rounding mode set back to nearest when a library changed it
+    fn round_to_nearest(&self);
     /// `TSScheduler::CreateEvent` (manually reset)
     fn event_new(&self) -> Self::Event;
     /// `TSScheduler::DestroyEvent`

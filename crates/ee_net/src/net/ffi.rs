@@ -66,11 +66,8 @@ impl QHost for QueueAdapter {
     fn verify(&self, unit: u32, line: u32) {
         native::verify(unit, line)
     }
-    fn fpu_start(&self) {
-        native::fpu_start()
-    }
-    fn fpu_check(&self) {
-        native::fpu_check()
+    fn round_to_nearest(&self) {
+        native::round_to_nearest()
     }
     fn event_new(&self) -> native::Event {
         native::event_new()

@@ -88,21 +88,6 @@ pub(crate) fn set_locale_all(name: EeScreensShimText) {
     crate::native_runtime::set_startup_locale(name.bytes());
 }
 
-/// `kFPPrecision53`.
-const FP_PRECISION_53: u32 = 0x10000;
-pub(crate) fn fpu_set_precision_53() {
-    ee_base::util::fp::set_precision(FP_PRECISION_53);
-}
-pub(crate) fn fpu_precision_is_53() -> bool {
-    ee_base::util::fp::precision() == FP_PRECISION_53
-}
-pub(crate) fn fpu_rounding_mode() -> u32 {
-    ee_base::util::fp::rounding() as u32
-}
-pub(crate) fn fpu_round_to_nearest() {
-    ee_base::util::fp::round_to_nearest();
-}
-
 /// Refresh the stored client origin before a pointer update.
 pub(crate) fn game_window_client_origin(sim_world: &mut ee_sim::World) {
     crate::gamecpp::app_direct_ops::window_client_origin(sim_world);

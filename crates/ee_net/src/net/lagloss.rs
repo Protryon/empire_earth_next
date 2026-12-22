@@ -182,9 +182,8 @@ impl<H: QHost> LagLoss<H> {
         let mut exiting = false;
         let mut running = true;
         self.thread_started.set(&self.host);
-        self.host.fpu_start();
         while running {
-            self.host.fpu_check();
+            self.host.round_to_nearest();
             match self.queue_changed.wait(&self.host, timeout) {
                 Wait::Set => {
                     self.queue_changed.clear(&self.host);

@@ -268,8 +268,7 @@ impl QHost for Engine {
         // the game's `error_verify` ends the process here
         panic!("verify {unit}:{line} (the game ends the process)");
     }
-    fn fpu_start(&self) {}
-    fn fpu_check(&self) {}
+    fn round_to_nearest(&self) {}
     fn event_new(&self) {}
     fn event_free(&self, (): &()) {}
     fn event_set(&self, (): &()) {}

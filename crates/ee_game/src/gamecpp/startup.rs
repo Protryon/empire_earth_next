@@ -26,8 +26,6 @@ use ee_data::tables::{
 
 /// `keseOK`.
 const KESE_OK: i64 = 0;
-/// float.h `_PC_53`: the FPU's 53-bit precision.
-const PRECISION_53: u32 = ee_base::lle_enums::FloatPrecision::Bits53 as u32;
 /// The start-up's game view (in 1600 x 1200 layout units; .rdata 0x442090..0x4420a8) and the water ripple.
 const START_VIEW: GeRectangle = GeRectangle { bottom: 1085.0, left: 0.0, right: 1600.0, top: 35.0 };
 const START_WATER_RIPPLE: [f32; 3] = [3.1415927, 0.025, 0.05];
@@ -266,16 +264,6 @@ fn stop_physics_timer(owner: &crate::sim_world::WorldCell) {
     }
 }
 
-/// EESetThreadFloatingPoint: the calling thread's FPU at 53-bit precision and round to nearest.
-pub fn configure_thread_precision() {
-    if fp::precision() != PRECISION_53 {
-        fp::set_precision(PRECISION_53);
-    }
-    if fp::rounding() != 0 {
-        fp::round_to_nearest();
-    }
-}
-
 /// EEInitializePart1: the engine (input, threads, timers) started, the display opened and the graphics, sound,
 /// network, database, game objects and user interface initialised; false (after a message box) when the sound fails.
 pub fn initialize_services(
@@ -286,18 +274,18 @@ pub fn initialize_services(
 ) -> bool {
     register_shutdown(super::entry::release_instance_mutex);
     ee_base::ts::initialize();
-    configure_thread_precision();
+    fp::round_to_nearest();
     ee_base::time::system_initialize();
-    configure_thread_precision();
+    fp::round_to_nearest();
     let initialized = initialize_display(cell, sim_world);
     if initialized {
         initialize_graphics(cell, sim_world);
-        configure_thread_precision();
+        fp::round_to_nearest();
         // ISInitialize(gInstance, gGameWindow, gResource, 100, 250): the keys named by the resource strings from 100
         let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
         let key_names = Some(100);
         ee_base::input::system::initialize(window != 0, key_names, 250);
-        configure_thread_precision();
+        fp::round_to_nearest();
         if !ee_gamecpp_startup_sounds(cell) {
             super::window_os_op(0);
             let message = super::OwnedPtr::new(super::str_new(), super::str_free);
@@ -307,14 +295,14 @@ pub fn initialize_services(
             super::app_direct_ops::message_show_error(title.0, message.0, sim_world);
             return false;
         }
-        configure_thread_precision();
+        fp::round_to_nearest();
         super::entry::ee_gamecpp_entry_initialize_network(net_handle.clone(), cell);
         crate::iced_ui::start_lobby_service(&net_handle, cell.build_identity());
-        configure_thread_precision();
+        fp::round_to_nearest();
         load_database(cell, &session.shared, sim_world);
-        configure_thread_precision();
+        fp::round_to_nearest();
         let generators = create_game_objects(cell, session, sim_world);
-        configure_thread_precision();
+        fp::round_to_nearest();
         super::app_direct_ops::new_user_interface(cell, generators, &session.shared);
         verify(crate::ui_runtime::ui_objects::ui().is_some(), 853);
     }
@@ -627,9 +615,9 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
 /// EEInitializePart2: the game threads and the saved game's persistent sections.
 pub fn initialize_runtime(owner: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     start_workers(owner, sim_world);
-    configure_thread_precision();
+    fp::round_to_nearest();
     register_save_chunks();
-    configure_thread_precision();
+    fp::round_to_nearest();
 }
 
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
@@ -753,7 +741,6 @@ pub fn change_screen(
     };
     let graphics = owner.graphics();
     let old_end = window_end(&origin);
-    let precision = fp::precision();
     if super::rast::rast().is_activated() {
         super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &old_end), sim_world);
         super::rast_clear(&graphics, true, screen as u32, &window_rect(&origin, &old_end), sim_world);
@@ -791,10 +778,7 @@ pub fn change_screen(
     let end = window_end(&origin);
     super::rast_clear(&graphics, true, screen as u32, &window_rect(&origin, &end), sim_world);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
-    fp::set_precision(precision);
-    if fp::rounding() != 0 {
-        fp::round_to_nearest();
-    }
+    fp::round_to_nearest();
 }
 
 /// The settings' `mGameBitDepth`, `mTextureBitDepth`.

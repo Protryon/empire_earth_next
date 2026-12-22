@@ -128,10 +128,7 @@ impl QHost for Replay {
     fn verify(&self, unit: u32, line: u32) {
         self.num(format!("1 {unit} {line}"));
     }
-    fn fpu_start(&self) {
-        self.num("2".into());
-    }
-    fn fpu_check(&self) {
+    fn round_to_nearest(&self) {
         self.num("3".into());
     }
     fn event_new(&self) -> usize {

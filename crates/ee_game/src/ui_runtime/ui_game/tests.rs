@@ -409,10 +409,7 @@ impl<R: Record> LoopHost for R {
     fn start_graphics(&mut self) {
         self.ask(Op::GraphicsStart, &[]);
     }
-    fn set_fpu_precision(&mut self) {
-        self.ask(Op::Fpu, &[]);
-    }
-    fn restore_fpu(&mut self) {
+    fn round_to_nearest(&mut self) {
         self.ask(Op::Fpu, &[1]);
     }
     fn time(&mut self) -> u32 {

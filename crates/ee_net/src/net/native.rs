@@ -128,14 +128,9 @@ pub fn verify(unit: u32, line: u32) {
     ee_base::error::verify(file, line, "(ee_net)")
 }
 
-/// `UMSetFloatingPointPrecision(kFPPrecision53)`: a queue thread's start
-pub fn fpu_start() {
-    ee_base::util::fp::set_precision(0x10000)
-}
-
-/// `fp::check()`
-pub fn fpu_check() {
-    ee_base::util::fp::check()
+/// The calling thread rounds to nearest
+pub fn round_to_nearest() {
+    ee_base::util::fp::round_to_nearest()
 }
 
 /// `TSScheduler::CreateThread(out, the thread's body, 0, false)`
