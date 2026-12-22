@@ -151,7 +151,6 @@ mod tests {
         assert_eq!(fake.calls(), "uh_send_load(11)");
         assert_eq!(with_unit_hack_slot(address, Option::take), Some(Some(Default::default())));
         world_form::get(form).unwrap().unregister();
-        crate::hud::main_form_fields::remove_objects(address);
         assert!(with_unit_hack_slot(address, |_| ()).is_none());
     }
 

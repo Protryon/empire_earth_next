@@ -619,11 +619,6 @@ pub(crate) fn pgs_set_page<C: Cpp + ?Sized>(c: &mut C, page: i32) {
     c.sc_pgs_set_page(page);
 }
 
-pub(crate) fn pgs_sci_delete<C: Cpp + ?Sized>(c: &mut C) {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::delete_objects(c, m);
-}
-
 pub(crate) fn pgs_save<C: Cpp + ?Sized>(c: &mut C) {
     c.sc_preferences_save();
 }
@@ -712,14 +707,6 @@ pub(crate) fn show_single_player<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_
     c.rc_show_single_player(sim_world);
 }
 
-pub(crate) fn save_send<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_save_send(sim_world);
-}
-
-pub(crate) fn save_post<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
-    c.rc_save_post(sim_world);
-}
-
 pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut ee_sim::World) {
     // Opening Play Scenario queues a server pause. Cancel can reactivate the
     // HUD before that request takes effect, when Activate still sees a running
@@ -730,19 +717,16 @@ pub(crate) fn open_saved_main_form<C: Cpp + ?Sized>(c: &mut C, sim_world: &mut e
     c.rc_open_saved_main_form();
 }
 
-pub(crate) fn si_blink_off<C: Cpp + ?Sized>(c: &mut C) {
-    crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::set_blinking(c, false);
-}
-
-pub(crate) fn si_open_map<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::open_map(c, m) as u32
-}
-
-pub(crate) fn si_open_sound<C: Cpp + ?Sized>(c: &mut C) -> u32 {
-    let m = crate::menu::sci_calls::get(c);
-    crate::menu::sci_calls::open_sound(c, m) as u32
+/// The main game's briefing button blinking or not, the large briefing alert shown while it blinks.
+pub(crate) fn blink_briefing<C: Cpp + ?Sized>(c: &mut C, blinking: bool) {
+    use crate::hud::main_form::{EE_SCREENS_MF_CTL_BRIEFING, EE_SCREENS_MF_CTL_BRIEFING_ALERT};
+    let form = c.sci_main_form();
+    c.sci_set_info_blinking(form, blinking);
+    if form != 0 {
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING, blinking);
+        c.hud_visible(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+        c.hud_blink(EE_SCREENS_MF_CTL_BRIEFING_ALERT, blinking);
+    }
 }
 
 pub(crate) fn si_get_scenario<C: Cpp + ?Sized>(c: &mut C) -> u32 {

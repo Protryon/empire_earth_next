@@ -22,7 +22,6 @@ use crate::gamecpp::global_objects::{self as gobj};
 use crate::gamecpp::map::tile_height;
 use crate::gamecpp::{cheats, options, persist_save, records as r, server_direct, startup, wstr};
 use crate::hud::main_form_ffi;
-use crate::menu::form_managers::with_sci;
 use crate::preload_media;
 use crate::ui_host::fs_direct;
 use crate::ui_host::game_cpp::{
@@ -261,19 +260,6 @@ pub(crate) fn boot_client_host_gone_new() -> usize {
     boot_action(ee_base::string_ids::IDS_HOST_OF_THIS_GAME_HAS_GONE as i32, false)
 }
 
-pub(crate) fn tp_save_action(name: EeScreensShimText, description: EeScreensShimText) {
-    use crate::menu::dialog::request::PendingSave;
-    let action = crate::gamecpp::game_actions_cpp_host::GameAction::new_with(
-        crate::commands::game_actions::ActionKind::SaveGame,
-        |act| {
-            act.mFlag = true;
-            act.data.file_name = name.bytes().to_vec();
-            act.data.description = description.bytes().to_vec();
-        },
-    );
-    crate::menu::question_answers_ffi::SAVE.set(PendingSave::Action(action));
-}
-
 pub(crate) fn mf_preview_wall_call(rec: &FormCallHead, tiles: &[[i32; 2]], sim_world: &mut ee_sim::World) {
     let (Some(owner), Some(session)) = (rec.owner, rec.session.as_deref()) else { return };
     let wall = rec.o.mWall.as_ref().expect("active wall placement").snapshot();
@@ -287,18 +273,10 @@ pub(crate) fn mf_preview_wall_form(rec: &FormCallHead, tiles: &[[i32; 2]], sim_w
     preview_wall_rust(owner, session, tiles, wall.technology as i32, wall.player as i32, sim_world);
 }
 
-fn copy_intro_media(media: [Vec<u8>; 7]) {
-    let intro = crate::menu::sci_calls::ffi::ee_screens_sci_get() as usize;
-    with_sci(intro, |form| {
-        for (dst, src) in form.mMediaStrings.iter_mut().zip(media) {
-            *dst = crate::menu::form_managers::CampaignManager::text(&src);
-        }
-    });
-}
-
-/// `sci->mMediaStrings = header->mMediaStrings`.
+/// The header's media strings, for the introduction.
 pub(crate) fn intro_media_from_header(header: &crate::gamecpp::persist_parts::Header) {
-    copy_intro_media(header.media(|media| media.each_ref().map(|s| s.bytes().to_vec())));
+    let media = header.media(|media| media.each_ref().map(|s| s.bytes().to_vec()));
+    crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
 }
 
 /// `gCheatCodes->ParseCheatCode(EEShimText(text), *code, *parameter)`.
@@ -1719,7 +1697,7 @@ pub(crate) fn music_pause() {
     crate::gamecpp::music_io::request_pause();
 }
 
-/// `sci->mMediaStrings = gWorld.mScenarioManager->mMediaStrings` (the 7 media strings).
+/// The running scenario's media strings, for the introduction.
 pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
     let Some(mid) = ee_sim::ids::ScenarioManagerId::from_raw(
         crate::gamecpp::records::world_fields(&sim_world.shared).mScenarioManager as usize as u64,
@@ -1731,7 +1709,7 @@ pub(crate) fn uh_intro_media_copy(sim_world: &ee_sim::World) {
         world.scenario().manager(mid).map(|mgr| mgr.media_strings.as_array().map(|s| s.bytes().to_vec()))
     };
     if let Some(media) = media {
-        copy_intro_media(media);
+        crate::iced_ui::with_scenario_intro(|intro| intro.set_media(media));
     }
 }
 

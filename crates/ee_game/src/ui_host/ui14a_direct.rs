@@ -20,7 +20,7 @@ use crate::hud::hud_direct::{BoxCallHead, EeScreensCursorRead as CursorRead, For
 use crate::hud::main_form::HudUpdate;
 use crate::hud::main_form_ffi;
 use crate::hud::main_form_fields::EeScreensMainFormObjects as MfO;
-use crate::hud::main_form_fields::{main_group_key, with_group, with_objects, with_poll};
+use crate::hud::main_form_fields::{action, main_group_key, with_group, with_objects, with_poll};
 use crate::hud::main_group_ffi::Panel;
 
 // ---- the objects the shims' arguments name
@@ -456,22 +456,17 @@ pub(crate) fn mf_calamity_new(rec: &FormCallHead) {
 }
 /// `mBuild->mTechnology = value`.
 pub(crate) fn mf_set_build_tech(rec: &FormCallHead, value: i64) {
-    with_objects(form(rec), |o| {
-        if o.mBuild.handle() != 0 {
-            o.mBuild.fields().mTechnology = value as i32;
-        }
-    });
+    if let Some(build) = action(form(rec), |o| &o.mBuild) {
+        build.fields().mTechnology = value as i32;
+    }
 }
 /// `mCalamity->SetCalamity(calamity, the call's class)`.
 pub(crate) fn mf_calamity_set(rec: &FormCallHead, calamity: i32) {
-    with_objects(form(rec), |o| {
-        if o.mCalamity.handle() == 0 {
-            return;
-        }
-        let mut a = o.mCalamity.fields();
+    if let Some(action) = action(form(rec), |o| &o.mCalamity) {
+        let mut a = action.fields();
         a.mTechnology = calamity;
         a.mCalamityClass = rec.o.mCalamity;
-    });
+    }
 }
 /// `mCalamity->SetCasterID(mCaster->mUnitID)`.
 pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::World) {
@@ -480,11 +475,9 @@ pub(crate) fn mf_calamity_set_caster(rec: &FormCallHead, sim_world: &ee_sim::Wor
         |rec| rec.rts.mUnitID,
         sim_world,
     ) as i32;
-    with_objects(form(rec), |o| {
-        if o.mCalamity.handle() != 0 {
-            o.mCalamity.fields().mCasterID = id;
-        }
-    });
+    if let Some(calamity) = action(form(rec), |o| &o.mCalamity) {
+        calamity.fields().mCasterID = id;
+    }
 }
 /// `(mFirst = the selected group's first unit) != NULL`.
 pub(crate) fn mf_first_from_group(rec: &mut FormCallHead, sim_world: &ee_sim::World) -> bool {

@@ -232,9 +232,7 @@ impl EditorFormHost for Host {
         match request {
             EditorHandle::Tab { shell, group, index } => {
                 crate::gamecpp::startup::select_editor_font(group >= TAB_UNITS);
-                let parts =
-                    if group == TAB_UNITS { crate::input::mouse_modes::EeScreensSeUnitParts::register() } else { 0 };
-                editor_groups_ffi::create(group, shell, parts, index, sim_world)
+                editor_groups_ffi::create(group, shell, index, sim_world)
             }
             EditorHandle::QuickAction => crate::editor::editor_more_direct::editor_quick_action(false),
             EditorHandle::ScreenEvent(code) => Ffi.screen_event_new(code).map_or(0, EventKey::raw),
