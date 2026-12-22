@@ -1978,6 +1978,10 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   field, default and dump key is generated from `tools/eedata/rules_schema.json` (`rulesgen.py`); C++ reads a binary
   snapshot after each change (`Refresh`). The dump formats `(long)float_bits` as signed like the Windows 32-bit `long`
   (gate pins it); Rust's `RuleNumber::constant` truncates as x86's `cvttss2si` does (INT_MIN out of range).
+- **The float sweep of `cppgate` tested nothing on Windows.** `Path.write_text` ended its lines with CR LF there, so the
+  gate read `1.5\r` and refused almost every one of the 12,074 numbers, and that is what the digest recorded. On Linux
+  the same check failed. The input is written with LF everywhere now, and the new digest's 12,038 plain decimals were
+  each compared with exact fractions (0 wrong). A digest only says "as before": look at what it covers when recording it.
 - **cppgate after the C++ compiler is gone** compares against the Python importer (independent) and against digests
   recorded from the C++ compiler (`tools/eedata/cppgate/golden_cpp.json`), which apply while the data's texts are the
   recorded ones. A data change requires re-recording against an independent reference, not the Rust compiler itself.
