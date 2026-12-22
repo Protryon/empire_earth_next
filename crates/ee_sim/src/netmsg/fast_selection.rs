@@ -1,6 +1,7 @@
 //! Fast selection sequencing for live packets and standalone replay.
 use super::Framing;
 use crate::app::capture::Recording;
+use crate::ids::PlayerHandle;
 use crate::netmsg::decisions::{capture_decision, DecisionKind};
 use crate::netmsg::execute::{command_runs, selection_copies, selection_marks_local};
 
@@ -71,25 +72,29 @@ impl FastSelection {
     /// Copy the active selection before remembering its ID. Selection changes
     /// can reenter, so use the viewed unit captured with the old selection.
     #[cfg(not(test))]
-    pub fn copy_local(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64, sim_world: &mut crate::World) {
+    pub fn copy_local(
+        owner: &dyn crate::world::game_hooks::GameWorld,
+        sender: PlayerHandle,
+        sim_world: &mut crate::World,
+    ) {
         use crate::units::{group_host::GameGroups, group_obj, player_body};
         let mut groups = GameGroups::for_owner(owner);
-        let viewed = group_obj::copy_player_selection(&mut groups, sender, sim_world);
-        player_body::set_selected_viewed_unit(&mut groups, sender, viewed, sim_world);
+        let viewed = group_obj::copy_player_selection(&mut groups, sender.raw_u64(), sim_world);
+        player_body::set_selected_viewed_unit(&mut groups, sender.raw_u64(), viewed, sim_world);
     }
 
     /// A rejected command clears the live group before copying it back.
     #[cfg(not(test))]
-    pub fn reset(owner: &dyn crate::world::game_hooks::GameWorld, sender: u64, sim_world: &mut crate::World) {
+    pub fn reset(owner: &dyn crate::world::game_hooks::GameWorld, sender: PlayerHandle, sim_world: &mut crate::World) {
         use crate::units::{group_host::GameGroups, group_obj, player_body};
         let mut groups = GameGroups::for_owner(owner);
-        player_body::unselect_all_units(&mut groups, sender, sim_world);
-        group_obj::copy_player_selection(&mut groups, sender, sim_world);
+        player_body::unselect_all_units(&mut groups, sender.raw_u64(), sim_world);
+        group_obj::copy_player_selection(&mut groups, sender.raw_u64(), sim_world);
     }
 
     /// Finish a selection after unlocking. Keep the original sender even if
     /// execution changed the slot table, and refresh only on a transition.
-    pub fn disable_jit(world: &mut crate::World, sender: u64) -> Option<crate::netmsg::bodies::PlayerNotice> {
+    pub fn disable_jit(world: &mut crate::World, sender: PlayerHandle) -> Option<crate::netmsg::bodies::PlayerNotice> {
         let player = world.player_by_handle_mut(sender)?;
         std::mem::take(&mut player.fields.mJITManufacturing)
             .then_some(crate::netmsg::bodies::PlayerNotice::Jit { sender })
@@ -166,7 +171,7 @@ mod tests {
             let mut player = Box::new(crate::world::Player::new());
             player.fields.mJITManufacturing = true;
             world.set_player(id, player);
-            world.player_handle(id)
+            world.player_key(id).unwrap()
         });
         let Some(crate::netmsg::bodies::PlayerNotice::Jit { sender: recipient }) =
             FastSelection::disable_jit(&mut world, sender)
@@ -177,7 +182,8 @@ mod tests {
         assert!(!world.player_by_handle(sender).unwrap().fields.mJITManufacturing);
         assert!(world.player_by_handle(other).unwrap().fields.mJITManufacturing);
         assert!(FastSelection::disable_jit(&mut world, sender).is_none());
-        assert!(FastSelection::disable_jit(&mut world, 0).is_none());
+        world.take_player(crate::ids::PlayerId::new(1).unwrap());
+        assert!(FastSelection::disable_jit(&mut world, sender).is_none());
     }
 
     fn trace(framing: Framing, fast: u8, server: bool, local: bool) -> Vec<SelectionStep> {

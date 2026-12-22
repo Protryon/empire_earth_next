@@ -60,8 +60,8 @@ impl CaptureWorld for Game<'_> {
         (self.scene, &mut self.files)
     }
 
-    fn seed(&mut self) -> u32 {
-        self.scene.seed()
+    fn seed(&mut self, sim_world: &crate::World) -> u32 {
+        self.scene.seed(sim_world)
     }
     fn scene(&mut self) -> sm_capture::CaptureScene {
         sm_capture::CaptureScene {
@@ -152,8 +152,14 @@ pub(crate) fn ee_scenario_cap_player_attribute(
 }
 
 /// SMTK (the texts as byte slices).
-pub(crate) fn ee_scenario_cap_tokens(scene: ScenarioContext<'_>, text: &[u8], result: &[u8], seed: u32) {
-    sm_capture::tokens(&mut Game::new(scene), text, result, seed);
+pub(crate) fn ee_scenario_cap_tokens(
+    scene: ScenarioContext<'_>,
+    text: &[u8],
+    result: &[u8],
+    seed: u32,
+    sim_world: &crate::World,
+) {
+    sm_capture::tokens(&mut Game::new(scene), text, result, seed, sim_world);
 }
 
 /// SMFP.

@@ -213,27 +213,27 @@ pub fn texture_pack(resolution: i32) -> (Option<&'static CStr>, i32, i32) {
     }
 }
 
-/// `EESetTextureResolution`: the texture manager's pack (and the pack log's, `EE_TEXTURE_PACK_LOG`).
-pub fn apply_texture_resolution(resolution: i32) {
-    let (directory, shift, drop) = texture_pack(resolution);
-    super::texture_manager::set_pack(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
+/// `EESetTextureResolution`: the pack's log (`EE_TEXTURE_PACK_LOG`) told of the resolution in force. The loads read the
+/// settings' ([`settings_texture_pack`]).
+pub fn log_texture_resolution(resolution: i32) {
     ee_render::renderer::texture_pack_log::set_pack(&resolution_texture_pack(resolution));
 }
 
 /// The texture pack of a texture resolution (0, 2 or 4: [`texture_pack`]).
 pub(crate) fn resolution_texture_pack(resolution: i32) -> ee_render::renderer::texture_files::TexturePack {
     let (directory, shift, drop) = texture_pack(resolution);
-    let mut pack = ee_render::renderer::texture_files::TexturePack::default();
+    let kept = Some(&crate::mods::active().pictures).filter(|pictures| !pictures.is_empty());
+    let mut pack = ee_render::renderer::texture_files::TexturePack { kept, ..Default::default() };
     pack.set(directory.map_or(&[][..], CStr::to_bytes), shift, drop);
     pack
 }
 
-/// The texture pack the settings' resolution asks for: the one a texture manager starts with.
+/// The texture pack the settings' resolution asks for: every load's.
 pub(crate) fn settings_texture_pack() -> ee_render::renderer::texture_files::TexturePack {
     resolution_texture_pack(gobj::with_settings(|live| live.mTextureResolution))
 }
 
-/// A `textures\<name>` picture read outside the texture manager (the mouse pointer, the mini map's flare): the pack's
+/// A `textures\<name>` picture read outside the texture library (the mouse pointer, the mini map's flare): the pack's
 /// file (`textures-4x\<name>`, exactly that name on the data path) while the settings' pack is on and has it. None
 /// otherwise: the caller reads the original. The picture's logical size is the original's (docs/DATA_FORMATS.md
 /// "Texture packs"): a caller that measures it must measure in logical pixels, not the file's.
@@ -315,7 +315,7 @@ pub fn load_g_prefs(
         narrow::upper(m);
     }
     apply_port(&owner.graphics());
-    apply_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
+    log_texture_resolution(gobj::with_settings(|live| live.mTextureResolution));
     read_settings(epochs, true);
     0
 }

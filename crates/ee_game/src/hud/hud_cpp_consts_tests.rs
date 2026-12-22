@@ -41,10 +41,10 @@ fn c(name: &str) -> i64 {
                     _ => continue,
                 };
                 let v = match v.strip_prefix("0x") {
-                    Some(h) => i64::from_str_radix(h, 16),
-                    None => v.parse(),
+                    Some(h) => i64::from_str_radix(h, 16).ok(),
+                    None => v.parse().ok().or_else(|| ee_data::known::number_of_path(v)),
                 };
-                if let Ok(v) = v {
+                if let Some(v) = v {
                     t.entry(n.to_string()).or_insert(v);
                 }
             }

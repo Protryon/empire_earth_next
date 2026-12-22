@@ -102,7 +102,7 @@ pub(crate) struct GraphicsSignals {
     pub(crate) queue_done: Option<Event>,
     pub(crate) lock_mode: AtomicI32,
     /// The GE releases other threads made while the graphics thread was live ([`release`]).
-    releases: Mutex<Vec<Release>>,
+    releases: Mutex<Vec<ee_render::ge::cppobj::HeldSurface>>,
 }
 
 pub(crate) fn signals(graphics: GraphicsId) -> Option<Arc<GraphicsSignals>> {
@@ -158,54 +158,34 @@ fn live_signals() -> Option<Arc<GraphicsSignals>> {
     slot.as_ref().filter(|s| !s.stopping && !s.state.pause.paused()).map(|s| Arc::clone(&s.state))
 }
 
-/// A GE object's reference given back from outside the graphics system: its last one destroys it, releasing its
-/// GX surfaces.
-pub(crate) enum Release {
-    /// `GESurface::Dereference()`.
-    Surface(ee_render::ge::cppobj::HeldSurface),
-    /// `GETexture::Dereference()`: the texture manager's count.
-    Texture(ee_render::ge::cppobj::HeldTexture),
-}
-
 impl GraphicsSignals {
     fn owns(&self, graphics: &ee_render::renderer::system::Graphics) -> bool {
         self.owner.as_deref().is_some_and(|owner| std::ptr::eq(owner, graphics))
     }
 }
 
-impl Release {
-    fn run(self, gx: &mut dyn ee_render::dx7::api::Gx) {
-        match self {
-            Release::Surface(held) => held.release(gx),
-            Release::Texture(held) => held.dereference(gx),
-        }
-    }
-}
-
-/// Gives `release` back: now on the graphics thread or with the graphics thread paused or not running; queued for
+/// Gives the reference to `surface` back (its last destroys it and its GX surface): now on the graphics thread or with the graphics thread paused or not running; queued for
 /// the graphics thread's next pass while it is live.
-pub(crate) fn release(graphics: &ee_render::renderer::system::Graphics, release: Release) {
+pub(crate) fn release(graphics: &ee_render::renderer::system::Graphics, surface: ee_render::ge::cppobj::HeldSurface) {
     if !ON_GRAPHICS_THREAD.get() {
         if let Some(state) = live_signals().filter(|state| state.owns(graphics)) {
-            state.releases.lock().unwrap_or_else(|e| e.into_inner()).push(release);
+            state.releases.lock().unwrap_or_else(|e| e.into_inner()).push(surface);
             return;
         }
     }
-    crate::gamecpp::texture_manager::serialized(|| graphics.with_gx(|gx| release.run(gx)));
+    graphics.with_gx(|gx| surface.release(gx));
 }
 
-/// The queued releases run, under the texture manager's lock (a texture's last reference changes its manager).
+/// The queued releases run.
 fn drain_releases(state: &GraphicsSignals) {
     let pending = core::mem::take(&mut *state.releases.lock().unwrap_or_else(|e| e.into_inner()));
     if pending.is_empty() {
         return;
     }
-    crate::gamecpp::texture_manager::serialized(|| {
-        state.owner.as_ref().expect("queued releases belong to a worker").with_gx(|gx| {
-            for release in pending {
-                release.run(gx);
-            }
-        });
+    state.owner.as_ref().expect("queued releases belong to a worker").with_gx(|gx| {
+        for surface in pending {
+            surface.release(gx);
+        }
     });
 }
 
@@ -241,8 +221,6 @@ pub(crate) fn request_pause(pause: bool) -> Result<(), ee_base::ts::Error> {
 pub struct EeRtsGraphicsFields {
     /// the rasterizer's screen
     pub mScreen: u32,
-    /// message 0x40e: the overdraw display mode
-    pub mShowOverdraw: bool,
     /// message 0x401: the thread ends
     pub mIsQuitting: bool,
     /// message 0x40a
@@ -306,15 +284,10 @@ ee_base::seam! {
     fn lobby_lock() = crate::won_glue::entry::lobby_lock;
     fn lobby_unlock() = crate::won_glue::entry::lobby_unlock;
     fn raster_secondary(rasterizer: Option<RasterizerId>, screen: u32) -> Option<SurfaceShell> = crate::rts::ge_direct::raster_secondary;
-    fn raster_vsync(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_vsync;
-    fn raster_overdraw(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
-    fn raster_no_texture(rasterizer: Option<RasterizerId>, on: bool, screen: u32) = crate::rts::ge_direct::raster_debug_mode;
-    fn raster_clear_view(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_clear_view;
     fn raster_begin(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, surface: usize, screen: u32) -> i32 = crate::rts::ge_direct::raster_begin;
     fn raster_end(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_end;
     fn raster_show(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) -> i32 = crate::rts::ge_direct::raster_show;
     fn raster_alpha_ref_zero(system: &mut FrameSystem, rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_alpha_ref_zero;
-    fn raster_text_unlock(rasterizer: Option<RasterizerId>, screen: u32) = crate::rts::ge_direct::raster_text_unlock;
     fn surf_width(surface: SurfaceShell) -> u32 = crate::rts::ge_direct::surf_width;
     fn surf_height(surface: SurfaceShell) -> u32 = crate::rts::ge_direct::surf_height;
 }
@@ -464,7 +437,6 @@ pub fn construct<C: GraphicsCpp, P: GraphicsPlat>(
         f.signals = Arc::clone(&state);
         f.mIsQuitting = false;
         f.mIsSlowPlayback = false;
-        f.mShowOverdraw = false;
         f.mRenderObjectCount = 0;
         let r = p.thread_new(&mut f.mThread, graphics.raw());
         (r, f.mThread.clone())
@@ -640,19 +612,13 @@ fn render_iced_lobby<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId) {
     }
 }
 
-/// `RTSGraphics::HandleMessage`: quit, vsync, pause and resume, the render objects, the rasterizer and the UI
-/// manager, the flags, the debug display modes (the original's 0x40c and 0x40d started and stopped a movie). The bool
-/// messages take the parameter's low bit pattern as the C++'s `(bool)` cast did (any non-zero is true).
+/// `RTSGraphics::HandleMessage`: quit, pause and resume, the render objects, the rasterizer and the slow
+/// playback flag (any non-zero parameter is true).
 pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: u32, first: usize, second: usize) {
     let key = c.fields(graphics);
-    let (screen, signals) = edit(key, |f| (f.mScreen, f.signals.clone()));
-    let on = first != 0;
+    let signals = edit(key, |f| f.signals.clone());
     match message {
         MESSAGE_QUIT => edit(key, |f| f.mIsQuitting = true),
-        0x40b => {
-            let r = c.rasterizer(graphics);
-            c.raster_vsync(r, on, screen)
-        }
         0x402 => {
             // the other threads' releases made before they asked for the pause, while the graphics thread holds the
             // system
@@ -667,16 +633,7 @@ pub fn handle_message<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, message: 
             c.set_rasterizer(graphics, RasterizerId::from_address(first));
             edit(key, |f| f.mScreen = second as u32);
         }
-        0x40a => edit(key, |f| f.mIsSlowPlayback = on),
-        0x40e => {
-            let r = c.rasterizer(graphics);
-            c.raster_overdraw(r, on, screen);
-            edit(key, |f| f.mShowOverdraw = on);
-        }
-        0x40f => {
-            let r = c.rasterizer(graphics);
-            c.raster_no_texture(r, on, screen)
-        }
+        0x40a => edit(key, |f| f.mIsSlowPlayback = first != 0),
         _ => {}
     }
 }
@@ -715,9 +672,6 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
         {
             let _draw_pass = crate::sim_world::enter_render_draw_pass();
             c.scene_starting(system, graphics);
-            if f.mShowOverdraw {
-                c.raster_clear_view(system, rasterizer, screen);
-            }
             c.lobby_lock();
             if !c.lobby_shown() {
                 let surface = c.surface(graphics);
@@ -730,7 +684,6 @@ pub fn render<C: GraphicsCpp>(c: &mut C, graphics: GraphicsId, draw_mouse: bool,
             c.lobby_unlock();
             c.frame_done(system, graphics);
         }
-        c.raster_text_unlock(rasterizer, screen);
         #[cfg(all(feature = "test_profile", not(test)))]
         let after_scene = std::time::Instant::now();
         if result == OK {
@@ -1027,7 +980,6 @@ mod tests {
     fn record() -> Box<EeRtsGraphicsFields> {
         Box::new(EeRtsGraphicsFields {
             mScreen: 2,
-            mShowOverdraw: false,
             signals: Arc::default(),
             session: None,
             mIsQuitting: false,
@@ -1164,17 +1116,16 @@ mod tests {
         let mut f = record();
         let (mut c, _registration) = fake(&mut f);
         handle_message(&mut c, id(), 0x403, 0, 0);
-        handle_message(&mut c, id(), 0x40e, 7, 0);
+        handle_message(&mut c, id(), 0x40a, 7, 0);
         handle_message(&mut c, id(), 0x407, 0x71, 5);
         handle_message(&mut c, id(), 0x401, 0, 0);
         assert!(!f.signals.pause.paused());
         let f = edit(_registration.0, |f| f.clone());
-        assert!(f.mShowOverdraw);
+        assert!(f.mIsSlowPlayback);
         assert_eq!(f.mScreen, 5);
         assert!(f.mIsQuitting);
         let calls = c.calls();
         // (the fake answers no rasterizer: an id is not a number it can make)
-        assert!(calls.contains("raster_overdraw(None, true, 2)"));
         assert!(calls.contains("set_rasterizer(GraphicsId(1), Some(RasterizerId(113)))"));
     }
 
@@ -1201,7 +1152,6 @@ mod tests {
                 "raster_end",
                 "lobby_unlock",
                 "frame_done",
-                "raster_text_unlock",
                 "lobby_lock",
                 "lobby_shown",
                 "raster_show",
@@ -1217,13 +1167,11 @@ mod tests {
     }
 
     #[test]
-    fn capture_clears_overdraw_but_skips_present_and_restores_on_failed_end() {
+    fn capture_skips_present_and_restores_on_failed_end() {
         let mut f = record();
-        f.mShowOverdraw = true;
         let (mut c, _registration) = fake(&mut f);
         c.answer("raster_end", &[FAILED as i64]);
         render(&mut c, id(), false, false);
-        assert_eq!(c.count("raster_clear_view"), 1);
         assert_eq!(c.count("render_scene"), 1);
         assert_eq!(c.count("frame_done"), 1);
         assert_eq!(c.count("raster_show"), 0);

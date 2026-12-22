@@ -11,13 +11,13 @@ use crate::ids::{GoalId, UnitClassHandle};
 use crate::units::cu_records::{Change, ClassField, DeathSwap, Field, FloatField, Link, Query, RecordQuery};
 
 /// `kUnitTypePathPoint`, `kUnitTypeFarm`, `kUnitTypeCitizen`, `kUnitTypeFemaleCitizen`, the granaries
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_FARM: i64 = 0x2a;
-const UNIT_TYPE_CITIZEN: i64 = 0x20;
+const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
+const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
+const UNIT_TYPE_CITIZEN: i64 = ee_data::known::unit::CITIZEN as i64;
 
-const UNIT_TYPE_FEMALE_CITIZEN: i64 = 0x1e0;
-const UNIT_TYPE_GRANARY: i64 = 0x34;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
+const UNIT_TYPE_FEMALE_CITIZEN: i64 = ee_data::known::unit::FEMALE_CITIZEN as i64;
+const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
+const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 /// the building categories of the dead-unit statistics (building, building 19, gate, mining building, fortress)
 const BUILDING_CATEGORIES: [i64; 5] = [2, 0x13, 0x19, 0x18, 0x1d];
 /// `kUnitCategoryPlanetSpaceship`
@@ -534,23 +534,13 @@ pub trait UnitActions {
     fn graphic_num_parts(&mut self, unit: u64, other: &AnimationModel, sim_world: &mut crate::World) -> usize;
 }
 
-/// Resolve the current UI registration at delivery time, after any intervening
-/// payment or technology changes, against the queue owner's world.
-pub struct ProductionNotice {
-    #[cfg(not(test))]
-    target: crate::world::ui_posts::UiTarget,
-}
+/// A production queue changed. The interface hears of it after any intervening
+/// payment or technology changes.
+pub struct ProductionNotice(());
 
 impl ProductionNotice {
-    pub(super) fn for_world(_world: &crate::World) -> Self {
-        Self {
-            #[cfg(not(test))]
-            target: _world.shared.ui.target(),
-        }
-    }
-    #[cfg(test)]
-    pub(super) fn recorded() -> Self {
-        Self {}
+    pub(super) fn new() -> Self {
+        Self(())
     }
 }
 
@@ -561,17 +551,15 @@ pub trait CuHost: UnitProperties + UnitServices + UnitActions {
     #[cfg(test)]
     fn production_edit(&mut self, unit: u64, edit: Field, sim_world: &mut crate::World) -> ProductionNotice {
         self.write_record(unit, Change::Field(edit), sim_world);
-        ProductionNotice::recorded()
+        ProductionNotice::new()
     }
 
     #[cfg(not(test))]
-    fn post_jit(&mut self, notice: ProductionNotice) {
-        if let Some(ui) = notice.target.current() {
-            ui.refresh_group();
-        }
+    fn post_jit(&mut self, _: ProductionNotice, sim_world: &mut crate::World) {
+        crate::world::ui_posts::UiPost::RefreshGroup.queue(sim_world);
     }
     #[cfg(test)]
-    fn post_jit(&mut self, _: ProductionNotice) {}
+    fn post_jit(&mut self, _: ProductionNotice, _: &mut crate::World) {}
 
     #[cfg(test)]
     fn cancel_paths(&mut self, _unit: u64) {}
@@ -1668,7 +1656,7 @@ impl ProductionRecords for super::step::UnitStep<'_> {
     }
     fn edit(&mut self, node: u64, field: Field) -> Option<ProductionNotice> {
         self.change(Change::Field(field));
-        (super::tech_cases::node_class(self.world, node) <= 0).then(|| ProductionNotice::for_world(self.world))
+        (super::tech_cases::node_class(self.world, node) <= 0).then(ProductionNotice::new)
     }
     fn refund(&mut self, node: u64) {
         refund_order(self.world, self.handle, node, 1.);
@@ -1802,7 +1790,7 @@ pub fn start_production<H: CuHost + ?Sized>(h: &mut H, unit: u64, sim_world: &mu
         phase = match action {
             None => return,
             Some(ProductionPause::Notice(notice, next)) => {
-                h.post_jit(notice);
+                h.post_jit(notice, sim_world);
                 next
             }
             Some(ProductionPause::Play { technology, time, citizen }) => {
@@ -2362,7 +2350,7 @@ impl CommandChange {
                 ControlFlow::Continue((actor, pause)) => {
                     match pause {
                         CommandPause::Health(panel) => {
-                            panel.deliver();
+                            panel.deliver(sim_world);
                             if pass.request.is_none() {
                                 return;
                             }

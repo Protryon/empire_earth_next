@@ -19,15 +19,15 @@ fn c_line(line: &[u8]) -> CString {
 }
 
 /// The camera's location moved to (x, y) at once, following the terrain.
-fn camera_to(owner: &dyn ee_sim::world::game_hooks::GameWorld, x: f32, y: f32, sim_world: &mut ee_sim::World) {
-    let mut location = super::camera_io::location(sim_world);
+fn camera_to(owner: &crate::sim_world::WorldCell, x: f32, y: f32, sim_world: &mut ee_sim::World) {
+    let mut location = super::camera_io::location(owner);
     location.x = x;
     location.y = y;
     super::camera_io::set_location(&location, true, true, sim_world, owner);
 }
 
 /// List output records each localized line when capture is active.
-struct Host<'a>(Option<&'a Recording>, Option<&'a dyn ee_sim::world::game_hooks::GameWorld>);
+struct Host<'a>(Option<&'a Recording>, Option<&'a crate::sim_world::WorldCell>);
 
 impl CheatHost for Host<'_> {
     fn string(&mut self, id: u32) -> Vec<u8> {
@@ -171,8 +171,8 @@ impl CheatSweepHost for SweepHost<'_> {
         super::records::with_world_fields_mut(&sim_world.shared, |f| std::mem::replace(&mut f.mCheatsEnabled, on))
     }
 
-    fn camera(&mut self, sim_world: &ee_sim::World) -> [f32; 3] {
-        let location = super::camera_io::location(sim_world);
+    fn camera(&mut self, _: &ee_sim::World) -> [f32; 3] {
+        let location = super::camera_io::location(self.1);
         [location.x, location.y, location.z]
     }
 }

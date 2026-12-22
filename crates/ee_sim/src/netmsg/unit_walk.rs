@@ -1,6 +1,7 @@
 //! A selected member can die or be replaced while its command runs.
 //! Keep the index, never a borrow of the group, across that boundary.
 use super::*;
+use crate::ids::PlayerHandle;
 
 /// Copy wire values only. Resolve actor, group and units together under
 /// the admitting borrow, even when a slot changes between commands.
@@ -52,7 +53,7 @@ pub(super) struct Orders {
     #[cfg(not(test))]
     pending: Option<Pending>,
     group: u64,
-    player: u64,
+    player: Option<PlayerHandle>,
     members: std::ops::Range<u32>,
     walk: Walk,
 }
@@ -70,7 +71,7 @@ impl Step {
         Self { unit, command: Some(command), trace: None, refund: None, repeats: 1 }
     }
 
-    fn disband(v: &mut dyn Simulation, player: u64, unit: u64) -> Self {
+    fn disband(v: &mut dyn Simulation, player: Option<PlayerHandle>, unit: u64) -> Self {
         let hp = i64::from(v.hp(unit));
         let (max, source) =
             if hp > 0 { (i64::from(v.max_hp(unit)), v.disband_source(player, unit)) } else { (1, None) };
@@ -98,7 +99,7 @@ impl Orders {
     fn start(
         v: &mut dyn Simulation,
         input: Input,
-        (player, group): (u64, u64),
+        (player, group): (Option<PlayerHandle>, u64),
         map: PlacementMap,
     ) -> Option<(Self, Option<Action>)> {
         let mut orders = Self {
@@ -158,7 +159,7 @@ impl Orders {
         Some((orders, action))
     }
 
-    fn selected(owner: u64, action: SelectedAction) -> Action {
+    fn selected(owner: Option<PlayerHandle>, action: SelectedAction) -> Action {
         match action {
             SelectedAction::Delete(unit, refund) => Action::Run(Step { refund, ..Step::one(unit, UnitCommand::Kill) }),
             SelectedAction::Replace(Replacement { unit, class, player: player_id }, packed) => {
@@ -239,7 +240,12 @@ pub(super) struct Members {
 }
 
 impl Members {
-    fn start(v: &mut dyn Simulation, input: Input, selection: (u64, u64), map: PlacementMap) -> Option<Self> {
+    fn start(
+        v: &mut dyn Simulation,
+        input: Input,
+        selection: (Option<PlayerHandle>, u64),
+        map: PlacementMap,
+    ) -> Option<Self> {
         let (orders, action) = Orders::start(v, input, selection, map)?;
         Some(Self { orders, action })
     }
@@ -279,7 +285,13 @@ impl Members {
             quote.credit(world);
         }
         if let Some(UnitCommand::Disband { player, source, fraction }) = step.command {
-            crate::units::player_econ::game::refund_in(world, player, source.technology, source.kind, fraction);
+            crate::units::player_econ::game::refund_in(
+                world,
+                PlayerHandle::opt_u64(player),
+                source.technology,
+                source.kind,
+                fraction,
+            );
             const DISBAND_EMITTER: u32 = 0xbc;
             let effect = world.shared.graphic_effects.get(DISBAND_EMITTER);
             world.emit_effect(crate::units::host_fwd::unit_request(step.unit, effect as u64, true));
@@ -303,7 +315,7 @@ impl Members {
         match action {
             #[cfg(not(test))]
             Action::Fanatic { unit, notice: Some(ui) } => {
-                ui.deliver();
+                ui.deliver(sim_world);
                 orders.pending = Some(Pending::Tint(unit));
             }
             #[cfg(not(test))]
@@ -365,10 +377,10 @@ impl Pass {
         let mut members = match self {
             Self::Start { input, slot, map } => {
                 let selection = if matches!(input, Input::Scramble { .. }) {
-                    (0, 0)
+                    (None, 0)
                 } else {
                     let p = command_sender(world, slot)?;
-                    (p.as_handle(), p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+                    (Some(p.handle()), p.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
                 };
                 Members::start(&mut View(world), input, selection, map)?
             }
@@ -389,7 +401,7 @@ impl Pass {
 }
 
 pub(super) enum Feedback {
-    Research(u64),
+    Research(Option<PlayerHandle>),
     Done(Orders),
 }
 
@@ -425,7 +437,7 @@ pub(super) fn live<H: MsgHost + ?Sized>(b: &mut Body<'_, '_, H>, sim_world: &mut
     #[cfg(test)]
     {
         let Some(input) = Input::decode(&b.m) else { return false };
-        let selection = if matches!(input, Input::Scramble { .. }) { (0, 0) } else { b.selection(sim_world) };
+        let selection = if matches!(input, Input::Scramble { .. }) { (None, 0) } else { b.selection(sim_world) };
         let mut next = b.h.inspect(|v| Members::start(v, input, selection, PlacementMap::Published), sim_world);
         while let Some(mut members) = next {
             if members.action.is_none() && matches!(members.orders.walk, Walk::Jit { .. }) {

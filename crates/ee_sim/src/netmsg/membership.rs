@@ -1,6 +1,7 @@
 //! Membership is applied inside the caller's fast-selection scope. Membership
 //! notifications can modify the selection before the next unit or replay pass.
 use super::{accepted, box_ids, t, Record, Simulation, View};
+use crate::ids::PlayerHandle;
 use crate::netmsg::records::EE_NETMSG_RECORD_BYTES;
 use crate::World;
 
@@ -88,7 +89,7 @@ impl AcceptedSelection {
     fn prepare(&self, world: &World) -> Option<Selection> {
         let p = accepted::sender(world, self.slot)?;
         let active = p.objects.mActiveGroup;
-        let mut selection = Selection { player: p.as_handle(), active, ..Default::default() };
+        let mut selection = Selection { player: Some(p.handle()), active, ..Default::default() };
         match self.edit {
             Edit::ToggleOne(id) | Edit::AddOne(id) => selection.unit = accepted::linked_unit(world, id)?,
             Edit::CreateSaved(_) if View(world).group_count(active?.to_raw()) == 0 => return None,
@@ -188,9 +189,20 @@ impl SelectionStep {
             Action::Publish(after) => after.finish(&mut groups, active?, sim_world),
             Action::Toggle { id, remove } => {
                 if remove {
-                    selection::remove_unit_from_selected(&mut groups, player, i64::from(id as i32), sim_world);
+                    selection::remove_unit_from_selected(
+                        &mut groups,
+                        PlayerHandle::opt_u64(player),
+                        i64::from(id as i32),
+                        sim_world,
+                    );
                 } else {
-                    selection::add_unit_to_selected(&mut groups, player, i64::from(id), true, sim_world);
+                    selection::add_unit_to_selected(
+                        &mut groups,
+                        PlayerHandle::opt_u64(player),
+                        i64::from(id),
+                        true,
+                        sim_world,
+                    );
                 }
                 if selection.index == passes as usize {
                     return None;
@@ -198,31 +210,58 @@ impl SelectionStep {
             }
             Action::Once => {
                 match input.edit {
-                    Edit::Replace(ids) => selection::select_units(&mut groups, player, &ids, sim_world),
-                    Edit::Add(ids) => selection::add_units(&mut groups, player, &ids, false, sim_world),
+                    Edit::Replace(ids) => {
+                        selection::select_units(&mut groups, PlayerHandle::opt_u64(player), &ids, sim_world)
+                    }
+                    Edit::Add(ids) => {
+                        selection::add_units(&mut groups, PlayerHandle::opt_u64(player), &ids, false, sim_world)
+                    }
                     Edit::Toggle(ids) => {
                         for _ in 0..passes {
-                            selection::add_units(&mut groups, player, &ids, true, sim_world)
+                            selection::add_units(&mut groups, PlayerHandle::opt_u64(player), &ids, true, sim_world)
                         }
                     }
-                    Edit::AddOne(id) => {
-                        selection::add_unit_to_selected(&mut groups, player, i64::from(id), true, sim_world)
+                    Edit::AddOne(id) => selection::add_unit_to_selected(
+                        &mut groups,
+                        PlayerHandle::opt_u64(player),
+                        i64::from(id),
+                        true,
+                        sim_world,
+                    ),
+                    Edit::Remove(id) => selection::remove_unit_from_selected(
+                        &mut groups,
+                        PlayerHandle::opt_u64(player),
+                        i64::from(id),
+                        sim_world,
+                    ),
+                    Edit::Select(id) => selection::select_unit(
+                        &mut groups,
+                        PlayerHandle::opt_u64(player),
+                        i64::from(id),
+                        true,
+                        true,
+                        sim_world,
+                    ),
+                    Edit::Clear => {
+                        player_body::unselect_all_units(&mut groups, PlayerHandle::opt_u64(player), sim_world)
                     }
-                    Edit::Remove(id) => {
-                        selection::remove_unit_from_selected(&mut groups, player, i64::from(id), sim_world)
-                    }
-                    Edit::Select(id) => {
-                        selection::select_unit(&mut groups, player, i64::from(id), true, true, sim_world)
-                    }
-                    Edit::Clear => player_body::unselect_all_units(&mut groups, player, sim_world),
-                    Edit::ClearSaved(index) => {
-                        player_body::clear_saved_group(&mut groups, player, i32::from(index), sim_world)
-                    }
+                    Edit::ClearSaved(index) => player_body::clear_saved_group(
+                        &mut groups,
+                        PlayerHandle::opt_u64(player),
+                        i32::from(index),
+                        sim_world,
+                    ),
                     Edit::Recall { .. } => group_obj::select_saved_group(&mut groups, active?, saved?, true, sim_world),
                     Edit::CreateSaved(_) => group_obj::assign(&mut groups, saved?, active?, sim_world),
                     Edit::Patrol(_) => {
                         for point in selection.points {
-                            if !selection::try_select_unit(&mut groups, player, point, true, sim_world) {
+                            if !selection::try_select_unit(
+                                &mut groups,
+                                PlayerHandle::opt_u64(player),
+                                point,
+                                true,
+                                sim_world,
+                            ) {
                                 break;
                             }
                         }
@@ -291,7 +330,7 @@ impl Selection {
 #[derive(Default, Debug, PartialEq, Eq)]
 struct Selection {
     index: usize,
-    player: u64,
+    player: Option<PlayerHandle>,
     active: Option<crate::ids::GroupId>,
     saved: Option<crate::ids::GroupId>,
     points: Vec<u64>,
@@ -329,7 +368,10 @@ mod tests {
             let bucket = &mut w.player_mut(slot).unwrap().buckets[id as usize & 0x7f];
             bucket.first = unit as usize;
             bucket.count = 1;
-            assert_eq!(input.prepare(&w), Some(Selection { player, unit, passes: 2, ..Default::default() }));
+            assert_eq!(
+                input.prepare(&w),
+                Some(Selection { player: PlayerHandle::from_u64(player), unit, passes: 2, ..Default::default() })
+            );
         });
         let payload =
             crate::netmsg::decisions::payload(crate::netmsg::decisions::DecisionKind::SelectionPasses, &[1, 2]);
@@ -372,7 +414,7 @@ mod tests {
         world.set_player(player, Box::new(Player::new()));
         let (id, unit) = world.units_mut().insert(Box::new(Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().unit.mComplexUnit = Some(id);
-        let mut pass = Selection { player: world.player_handle(player), unit, passes: 2, ..Default::default() };
+        let mut pass = Selection { player: world.player_key(player), unit, passes: 2, ..Default::default() };
         let toggle = Edit::ToggleOne(23);
         assert!(matches!(pass.advance(&mut world, &toggle), Some(Action::Toggle { id: 23, remove: false })));
         let group = world.groups_mut().alloc(crate::world::Group { units: vec![unit], ..Default::default() });

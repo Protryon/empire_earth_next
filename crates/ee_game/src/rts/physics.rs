@@ -11,6 +11,7 @@ use ee_net::net::ffi_server::ServerId;
 use ee_base::seam::Out;
 
 use crate::physics::{EePhysicsObject, Physics};
+use crate::rts::minimap::WorkingMap;
 use crate::sim_world::WorldScope;
 #[cfg(not(test))]
 use ee_base::fs::ResultCode as _;
@@ -279,7 +280,7 @@ pub trait PhysicsPlat {
     fn sleep(&mut self, milliseconds: u32);
     fn sim_mode(&mut self) -> bool;
     fn sim_run(&mut self) -> bool;
-    fn sim_after_tick(&mut self, physics: &EePhysicsObject);
+    fn sim_after_tick(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap);
     fn verify(&mut self, ok: bool, line: u32, expression: &'static [u8]);
 }
 
@@ -330,12 +331,6 @@ pub(crate) fn install_gameplay_seed(
         let world = &mut *sim_world;
         world.install_gameplay_seed(recipient, seed)
     }
-}
-
-/// `mRandom.Generate()` (was EEPhysics.cpp's `ee_rtsphyscpp_random`).
-#[cfg(test)]
-pub(crate) fn random(physics: &EePhysicsObject) -> f32 {
-    physics.shared.random.generate()
 }
 
 /// The network producer transfers one reference even when shutdown wins.
@@ -501,7 +496,7 @@ pub fn load<C: PhysicsCpp, P: PhysicsPlat>(
 }
 
 /// `RTSPhysics::Save`: the seed, the counters and flags; the first write error.
-pub fn save<C: PhysicsCpp>(c: &mut C, physics: &EePhysicsObject, file: usize) -> i32 {
+pub fn save<C: PhysicsCpp>(c: &mut C, physics: &EePhysicsObject, file: usize, seed: u32) -> i32 {
     let (running, stop, l28, speed, interval, tps, ticks_run, default_tps, slow) = {
         let f = &physics.rts;
         (
@@ -516,7 +511,6 @@ pub fn save<C: PhysicsCpp>(c: &mut C, physics: &EePhysicsObject, file: usize) ->
             f.mSlowPlayback.get(),
         )
     };
-    let seed = physics.shared.random.seed();
     let steps: [&dyn Fn(&mut C) -> i32; 9] = [
         &|c: &mut C| c.write_ulong(file, seed),
         &|c: &mut C| c.write_ulong(file, l28),
@@ -602,6 +596,11 @@ trait TickDriver: PhysicsCpp {
     }
     fn tick(&mut self, physics: &Physics, scope: &WorldScope);
     fn signal_render_now(&mut self, physics: &EePhysicsObject);
+    /// Draw what the simulation changed on the minimap, holding the frame gate.
+    fn draw_minimap(&mut self, _: &EePhysicsObject, _: &mut WorkingMap) {}
+    /// The same between games, in a pause and in the editor, where other threads change the World. Leave it for the
+    /// next pass when one of them has the gate: it may be waiting for this thread to stop.
+    fn draw_idle_minimap(&mut self, _: &EePhysicsObject, _: &mut WorkingMap) {}
     fn ticks_to_process(&self, physics: &EePhysicsObject) -> u32 {
         physics.shared.clock.saved().mTicksToProcess
     }
@@ -614,6 +613,17 @@ impl TickDriver for Ffi {
     }
     fn signal_render_now(&mut self, physics: &EePhysicsObject) {
         crate::rts::graphics::signal_render_now(physics.rts.mGraphics.load(Ordering::Relaxed));
+    }
+    fn draw_minimap(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
+        let owner = physics.owner;
+        owner.update(std::panic::Location::caller(), |world| map.draw(&owner.minimap, world));
+    }
+    fn draw_idle_minimap(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
+        if physics.owner.minimap.pending() {
+            if let Some(_gate) = WorldScope::try_write_guard() {
+                self.draw_minimap(physics, map);
+            }
+        }
     }
 }
 
@@ -629,6 +639,8 @@ fn tick_once<C: TickDriver>(c: &mut C, receiver: &Physics, scope: &WorldScope) {
 fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Physics) -> u32 {
     let physics = receiver.worker();
     let f = &physics.rts;
+    // The minimap belongs to this thread. Everyone else sees what it publishes.
+    let mut map = WorkingMap::default();
     let mut last_time: u32 = 0;
     let (mut message, mut first, mut second) = (0u32, 0usize, 0usize);
     let stop = || f.mStopThread.load(Ordering::Acquire);
@@ -655,6 +667,7 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
             loop {
                 let scope = c.tick_scope(physics);
                 tick_once(c, receiver, &scope);
+                c.draw_minimap(physics, &mut map);
                 if let Some(hook) = c.after_tick_hook() {
                     if let Some(owner) = scope.owner {
                         owner.command(|world| hook(owner, world));
@@ -662,7 +675,7 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                 }
                 let more = c.ticks_to_process(physics) > 0 && running() && !stop();
                 if !more {
-                    p.sim_after_tick(physics);
+                    p.sim_after_tick(physics, &mut map);
                 }
                 drop(scope);
                 if !more {
@@ -713,10 +726,15 @@ fn main_loop<C: TickDriver, P: PhysicsPlat>(c: &mut C, p: &mut P, receiver: &Phy
                     f.finish_tick();
                 }
             }
+            c.draw_minimap(physics, &mut map);
             c.signal_render_now(physics);
             drop(scope);
         } else {
             receiver.idle();
+            // The headless game draws after its ticks only, so that its capture is the same in every run.
+            if !p.sim_mode() {
+                c.draw_idle_minimap(physics, &mut map);
+            }
             c.signal_render_now(physics);
             p.sleep(1);
         }
@@ -853,12 +871,12 @@ impl PhysicsPlat for Plat {
     fn sim_run(&mut self) -> bool {
         ee_base::plat_core::sim::SIM_RUN.get() != 0
     }
-    fn sim_after_tick(&mut self, physics: &EePhysicsObject) {
+    fn sim_after_tick(&mut self, physics: &EePhysicsObject, map: &mut WorkingMap) {
         if let Some(driver) = crate::sim_driver::driver::driver().filter(|d| d.observes_ticks()) {
             let owner = physics.owner;
             let shared = &physics.shared;
             owner.update(std::panic::Location::caller(), |sim_world| {
-                crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, shared, sim_world)
+                crate::sim_driver::ffi::ee_sim_driver_after_tick(driver, owner, shared, map, sim_world)
             });
         }
     }
@@ -901,8 +919,8 @@ pub fn physics_load(physics: &EePhysicsObject, file: usize, sim_world: &mut ee_s
 
 /// `RTSPhysics::Save`.
 #[cfg(not(test))]
-pub fn physics_save(physics: &EePhysicsObject, file: usize) -> i32 {
-    save(&mut Ffi, physics, file)
+pub fn physics_save(physics: &EePhysicsObject, file: usize, seed: u32) -> i32 {
+    save(&mut Ffi, physics, file, seed)
 }
 
 /// `RTSPhysics::SetSpeed`.
@@ -1013,7 +1031,7 @@ mod tests {
         fn sim_run(&mut self) -> bool {
             true
         }
-        fn sim_after_tick(&mut self, _: &EePhysicsObject) {
+        fn sim_after_tick(&mut self, _: &EePhysicsObject, _: &mut WorkingMap) {
             self.note("sim_after_tick".into());
         }
         fn verify(&mut self, ok: bool, line: u32, _e: &'static [u8]) {
@@ -1080,7 +1098,6 @@ mod tests {
              plat:event_wait(4294967295) plat:name"
         );
         assert_eq!(f.mGraphics.load(Ordering::Relaxed), 8);
-        assert_eq!(object.shared.random.seed(), 1);
         assert!(f.mTimer.get().is_some_and(|t| Arc::ptr_eq(&t, &timer)));
         let lock = Arc::downgrade(&f.mServerMessageQueueLock.get().unwrap());
         server_queue_push(&object, 91);
@@ -1126,8 +1143,7 @@ mod tests {
         let f = &object.rts;
         f.mL28.set(4);
         let mut c = Fake::default();
-        object.shared.random.set_seed(99);
-        assert_eq!(save(&mut c, &object, 2), 0);
+        assert_eq!(save(&mut c, &object, 2, 99), 0);
         let writes: Vec<_> = c.log.iter().filter(|l| l.starts_with("write")).cloned().collect();
         assert_eq!(writes.len(), 10);
         assert_eq!(writes[0], "write_ulong(2, 99)");
@@ -1135,7 +1151,7 @@ mod tests {
         assert_eq!(writes[3], "write_float(2, 1.0)");
         let mut c2 = Fake::default();
         c2.answer("write_bool", &[6]);
-        assert_eq!(save(&mut c2, &object, 2), 6);
+        assert_eq!(save(&mut c2, &object, 2, 99), 6);
         assert_eq!(c2.log.iter().filter(|l| l.starts_with("write")).count(), 3);
     }
 
@@ -1227,7 +1243,7 @@ mod tests {
 
     #[test]
     fn random_range_draws_once() {
-        let stream = ee_base::random::RandomStream::default();
+        let mut stream = ee_base::random::RandomStream::default();
         let mut expected = ee_base::random::LcgRandom::default();
         assert_eq!(stream.generate_int(3, 9), 3, "the initial draw rounds to the minimum");
         assert_eq!(stream.seed(), expected.next_in_series());

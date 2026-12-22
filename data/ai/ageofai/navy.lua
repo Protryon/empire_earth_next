@@ -53,6 +53,7 @@
 -- engine); soldiers trained at the base join (ld_capture); the transports go back to the meeting point and bring the
 -- soldiers at home it can spare (4 at least) over while it holds, landing_waves times (ld_wave); a quarter left or
 -- nothing left to attack: released, the transports go home.
+local ERA = require("lib.era")
 local V = require("lib.view")
 local G = require("lib.groups")
 local N = require("lib.navy")
@@ -557,7 +558,7 @@ local function msub_class(view)
     return best
 end
 local function msubs(view, mem, budget)
-    if mem.sq_on ~= true or S.missile_subs == false or view.epoch < 1 then
+    if mem.sq_on ~= true or S.missile_subs == false or view.era < ERA.stone then
         return
     end
     if mem.msub_t ~= nil and view.time - mem.msub_t < 30000 then
@@ -676,7 +677,7 @@ local function sea_fishing_sea()
 end
 -- its finished docks and the sea each stands on (a look every 10 s; the docks' own count is navy_docks')
 local function fishing(view, mem, budget, more)
-    if not S.fishing_boat or view.epoch < 1 or (mem.docks_built or 0) == 0 then
+    if not S.fishing_boat or view.era < ERA.stone or (mem.docks_built or 0) == 0 then
         return
     end
     if mem.fish_t ~= nil and view.time - mem.fish_t < 10000 then

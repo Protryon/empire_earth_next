@@ -1,914 +1,620 @@
-//! The game's actions' host ops composed in Rust (game core round 12): `game_actions.rs` asks one host op at a time
-//! (`EE_SCREENS_GA_OP_*` with its field in i0, the protocol its golden replays); here each is run as one or more
-//! one-statement C++ cases of `ee_screenscpp_ga` (`Actions/EEARust.cpp`), keyed `op << 8 | field` (an op without
-//! fields: the op itself). The sequences the C++ host's compound cases ran (the network's server and client swaps,
-//! the migration, the editor's quick save and load, the chat box's scrolling, the map's and the
-//! group's points) are here, in the original's order, with the C++ objects they needed in between (a file spec, a
-//! memory file, a message, the chat box) handed back and forth as pointers or kept in the host's file statics.
+//! What the game's actions (`game_actions.rs`) ask of the game, one method per question or effect, in families: a
+//! selection ([`SelectHost`]), an order for the selected group ([`OrderHost`]), a build or a calamity
+//! ([`CalamityHost`]), the camera and the edge scroll ([`ViewHost`]), the network session ([`SessionHost`]), the
+//! scenario editor and the saved games ([`EditorHost`]). [`GaHost`] is all of them. The live host is
+//! `game_actions_ffi.rs`; the pure parts of its longer methods are here, where the tests reach them.
 
-use crate::commands::game_actions::*;
+use core::num::NonZeroUsize;
+
 use ee_base::fs::FileHandle;
+use ee_base::math::types::{Ge3DPlane, GeRectangle};
+use ee_base::string_ids::{IDS_HOST_IS_GONE, IDS_YOU_ARE_BEING_PROMOTED_TO_HOST};
+use ee_net::msgid::NESlot;
+use ee_sim::game_ids::{EEGraphicEffectID, EESoundID};
+use ee_sim::ids::{DoppelgangerId, PlayerHandle, UnitClassHandle, UnitHandle};
+use ee_sim::message_ids::EEMessageID;
+use ee_sim::unit_ids::{EEUnitCategory, EEUnitKindFlag};
+use ee_sim::World;
 
-/// The four outputs of one migration-player read. Empty handles compare equal.
-pub(super) fn migration_fields(player: Option<ee_sim::world::PlayerView<'_>>, current: Option<u64>) -> [i64; 4] {
-    let local = i64::from(player.map(|p| p.handle()) == current);
-    let Some(player) = player else { return [0, 0, 0, local] };
-    let p = player.player();
-    [i64::from(p.rts.mSlot), i64::from(p.fields.mBehindFirewall), i64::from(!p.objects.mHumanPlayer.is_null()), local]
+use crate::commands::game_actions::{ActionValue, EeScreensGaFields, ViewCommand};
+use crate::editor::{editor_actions::PaintRef, editor_whole::SewActionRef};
+
+/// A network message by its handle.
+pub type MessageRef = NonZeroUsize;
+/// A tile of the map by its handle.
+pub type TileKey = NonZeroUsize;
+
+/// The box selection and the click that selects.
+pub trait SelectHost {
+    /// A record message (`new EEMRecord(kind, {values})`).
+    fn record(&mut self, kind: EEMessageID, values: &[ActionValue]) -> MessageRef;
+    /// The selection message for the units in `rectangle` (copied into it), of one type unless `unit_type` is 0. A
+    /// lasso too large for one message keeps the others in the action's `selection_tail`.
+    fn select_units(
+        &mut self,
+        action: &mut EeScreensGaFields,
+        rectangle: GeRectangle,
+        unit_type: i32,
+        kind: EEMessageID,
+        world: &mut World,
+    ) -> Option<MessageRef>;
+    /// The action by its queue handle (`EeScreensGaFields::data`'s owner) put in the UI thread's queue.
+    fn post(&mut self, action: usize);
+    fn mouse(&mut self) -> [f32; 2];
+    /// The unit under a screen point, referenced for the caller.
+    fn pick(&mut self, at: [f32; 2], prefer_resources: bool, world: &mut World) -> Option<UnitHandle>;
+    fn reference(&mut self, unit: UnitHandle, world: &mut World);
+    fn release(&mut self, unit: UnitHandle, world: &mut World);
+    /// The unit's saved id (0 for one that is gone).
+    fn unit_id(&mut self, unit: UnitHandle, world: &World) -> u32;
 }
 
-#[test]
-fn migration_keeps_slot_flags_and_compares_handles_even_for_an_empty_slot() {
-    use ee_sim::world::{player::Player, PlayerView};
-    assert_eq!(migration_fields(None, None), [0, 0, 0, 1]);
-    assert_eq!(migration_fields(None, Some(4)), [0, 0, 0, 0]);
-    let mut p = Player::default();
-    p.rts.mSlot = 0xfe;
-    p.fields.mBehindFirewall = true;
-    ee_sim::World::new().name_player(&mut p);
-    let view = PlayerView::from_player(&p);
-    assert_eq!(migration_fields(Some(view), Some(view.handle())), [0xfe, 1, 0, 1]);
+/// The orders of a right click and the mini map for the current player's selected group.
+pub trait OrderHost: SelectHost {
+    /// The message given as this machine's input (the message is the session's from here).
+    fn send(&mut self, message: MessageRef);
+    /// A message that will not be sent.
+    fn release_message(&mut self, message: MessageRef);
+    /// The current player's saved group 0x15 reset (`mSavedGroups.Reset(0x15, 1)`).
+    fn reset_saved_group(&mut self, world: &mut World);
+    /// The click's confirmation effect, shown to `player` only.
+    fn click_effect(
+        &mut self,
+        on: Option<UnitHandle>,
+        at: [f32; 3],
+        effect: EEGraphicEffectID,
+        player: u32,
+        world: &mut World,
+    );
+
+    fn player(&mut self, world: &World) -> Option<PlayerHandle>;
+    fn player_id(&mut self, world: &World) -> u32;
+    /// The current player's enemy, by player id.
+    fn is_enemy(&mut self, player: u32, world: &World) -> bool;
+
+    // the selected group
+    fn group_size(&mut self, world: &World) -> usize;
+    /// `EEUnitKindFlag`s of all its units.
+    fn group_kinds(&mut self, world: &World) -> u32;
+    fn group_count_of(&mut self, category: EEUnitCategory, world: &World) -> usize;
+    fn group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle>;
+    fn group_type_count(&mut self, unit_type: i64, world: &World) -> i64;
+    fn group_first_of(&mut self, category: EEUnitCategory, world: &World) -> Option<UnitHandle>;
+    fn group_first_with(&mut self, kind: EEUnitKindFlag, world: &World) -> Option<UnitHandle>;
+    fn group_contains(&mut self, unit: Option<UnitHandle>, world: &World) -> bool;
+    /// Whether all of it can enter a forest.
+    fn group_enters_forest(&mut self, world: &World) -> bool;
+    fn group_center(&mut self, world: &World) -> [f32; 2];
+    /// Its first unit's id (0 for an empty group).
+    fn group_first_id(&mut self, world: &World) -> u32;
+    fn first_selected(&mut self, world: &World) -> Option<UnitHandle>;
+
+    // a unit
+    fn world_unit(&mut self, id: i32, world: &World) -> Option<UnitHandle>;
+    fn unit_player(&mut self, unit: UnitHandle, world: &World) -> Option<PlayerHandle>;
+    fn unit_player_id(&mut self, unit: UnitHandle, world: &World) -> u32;
+    /// The unit as a complex unit (none for a tree or another plain resource).
+    fn complex_unit(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle>;
+    /// Whether it stands on the map.
+    fn on_tile(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn unit_tile_x(&mut self, unit: UnitHandle, world: &World) -> i32;
+    fn unit_tile_y(&mut self, unit: UnitHandle, world: &World) -> i32;
+    fn hit_points(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn max_hit_points(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn has_resource(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn resource_amount(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn is_animal_on_map(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_disabled(&mut self, unit: UnitHandle, world: &World) -> bool;
+    /// Disabled by a protection (it can still be clicked).
+    fn is_protected(&mut self, unit: UnitHandle, world: &World) -> bool;
+    /// Whether the unit's complex unit is built.
+    fn is_built(&mut self, unit: UnitHandle, world: &World) -> bool;
+    /// [`Self::is_built`] for a unit that is itself the complex unit.
+    fn is_complex_built(&mut self, unit: UnitHandle, world: &World) -> bool;
+    /// Whether the current player sees it now.
+    fn is_seen(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn footprint_visible(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn unit_tile(&mut self, unit: UnitHandle, world: &World) -> Option<TileKey>;
+    /// Its complex unit's place on the ground.
+    fn location(&mut self, unit: UnitHandle, world: &World) -> [f32; 2];
+    fn can_gather(&mut self, worker: UnitHandle, target: UnitHandle, world: &World) -> bool;
+    fn can_heal(&mut self, healer: Option<UnitHandle>, patient: Option<UnitHandle>, world: &World) -> bool;
+    /// The id of the farm's drop site when it has exactly one.
+    fn only_drop_site(&mut self, farm: Option<UnitHandle>, world: &World) -> Option<u32>;
+
+    // a unit's class
+    fn class(&mut self, unit: UnitHandle, world: &World) -> Option<UnitClassHandle>;
+    fn unit_type(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn category(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn family(&mut self, unit: UnitHandle, world: &World) -> i64;
+    fn animal_id(&mut self, unit: UnitHandle, world: &World) -> i32;
+    fn has_air_traffic(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn can_rally(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_tower(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_tree(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_land_building(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_drop_site(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_transport(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_air_base(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_medic(&mut self, unit: UnitHandle, world: &World) -> bool;
+    fn is_targetable(&mut self, unit: UnitHandle, world: &World) -> bool;
+
+    // the map
+    /// The unit or tile under a screen point; `water` lets a point on water count.
+    fn point_tile(&mut self, at: [f32; 2], water: bool, world: &World) -> PointedTile;
+    fn tile_visible(&mut self, tile: TileKey, world: &World) -> bool;
+    fn tile_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle>;
+    /// The units players remember on a tile in the fog: how many, who remembers one, and which unit it is.
+    fn remembered_count(&mut self, tile: TileKey, world: &World) -> usize;
+    fn remembered_by(&mut self, tile: TileKey, index: usize, world: &World) -> Option<PlayerHandle>;
+    fn remembered_unit(&mut self, tile: TileKey, index: usize, world: &World) -> Option<UnitHandle>;
+    fn valid_tile(&mut self, tile: [i32; 2], world: &World) -> bool;
+    fn mesh_z(&mut self, at: [f32; 2], world: &World) -> f32;
+    /// The tile's height, `None` off the map.
+    fn tile_height(&mut self, tile: [i32; 2], world: &World) -> Option<f32>;
+    fn closest_tile(&mut self, at: [f32; 2], world: &World) -> [i32; 2];
 }
 
-/// The ops whose field (i0) picks a case: their C++ key is `op << 8 | field`.
-const FIELD_OPS: [u32; 11] = [
-    EE_SCREENS_GA_OP_UNIT,
-    EE_SCREENS_GA_OP_CLASS,
-    EE_SCREENS_GA_OP_GROUP,
-    EE_SCREENS_GA_OP_PLAYER,
-    EE_SCREENS_GA_OP_TILE,
-    EE_SCREENS_GA_OP_MAP,
-    EE_SCREENS_GA_OP_TECH,
-    EE_SCREENS_GA_OP_CALAMITY,
-    EE_SCREENS_GA_OP_SCROLL,
-    EE_SCREENS_GA_OP_NET,
-    EE_SCREENS_GA_OP_EDITOR,
-];
+/// What a screen point is over.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PointedTile {
+    pub hit: bool,
+    pub tile: Option<TileKey>,
+    pub at: [i32; 2],
+}
 
-// ---- the cases the compound ones became (`op << 8 | 100..`) ----
-// the selected group's bounds into f0..f3 (the record's order: bottom, left, right, top)
-pub const EE_SCREENS_GAH_G_BOUNDS: u32 = EE_SCREENS_GA_OP_GROUP << 8 | 100;
-// the current player's next event source (whether there is one): its two longs into the slots from i1
-pub const EE_SCREENS_GAH_P_EVENT: u32 = EE_SCREENS_GA_OP_PLAYER << 8 | 100;
-// EEGetFirstSelectedUnit over the unit in i1 (in and out)
-pub const EE_SCREENS_GAH_FS_CALL: u32 = EE_SCREENS_GA_OP_FIRST_SELECTED << 8 | 101;
-// EEPointUnitOrTileXY at f0, f1, i0 over the tile, x and y in i1, i2, i3 (in and out)
-pub const EE_SCREENS_GAH_PT_CALL: u32 = EE_SCREENS_GA_OP_POINT_TILE << 8 | 103;
-// the farm's drop sites into the kept list (cleared, filled, its size, its first unit's id)
-pub const EE_SCREENS_GAH_FD_CLEAR: u32 = EE_SCREENS_GA_OP_FARM_DROP_SITES << 8 | 100;
-pub const EE_SCREENS_GAH_FD_FILL: u32 = EE_SCREENS_GA_OP_FARM_DROP_SITES << 8 | 101;
-pub const EE_SCREENS_GAH_FD_SIZE: u32 = EE_SCREENS_GA_OP_FARM_DROP_SITES << 8 | 102;
-pub const EE_SCREENS_GAH_FD_FIRST_ID: u32 = EE_SCREENS_GA_OP_FARM_DROP_SITES << 8 | 103;
-// the map: the closest tile to (f0, f1, f2) into the kept x and y;
-// the terrain mesh's left, right, front and back planes into f0..f5 (point, normal)
-pub const EE_SCREENS_GAH_M_CLOSEST: u32 = EE_SCREENS_GA_OP_MAP << 8 | 102;
-pub const EE_SCREENS_GAH_M_PLANE: u32 = EE_SCREENS_GA_OP_MAP << 8 | 103;
-// the effect created at (f0, f1, f2) on `p` (i0 the graphic effect) into the kept handle; the kept effect's owner i1
-pub const EE_SCREENS_GAH_FX_CREATE: u32 = EE_SCREENS_GA_OP_EFFECT << 8 | 100;
-pub const EE_SCREENS_GAH_FX_LOCAL: u32 = EE_SCREENS_GA_OP_EFFECT << 8 | 101;
-// the current player's technology i1's unit class (0 if none); a class's tile size
-pub const EE_SCREENS_GAH_K_CLASS: u32 = EE_SCREENS_GA_OP_TECH << 8 | 100;
-pub const EE_SCREENS_GAH_K_CLASS_TILE_SIZE: u32 = EE_SCREENS_GA_OP_TECH << 8 | 101;
-// the screen point (f0, f1) into the world (f3..f5); the world's transformation of f3..f5 into f0..f2
-pub const EE_SCREENS_GAH_A_SCREEN_TO_WORLD: u32 = EE_SCREENS_GA_OP_CALAMITY << 8 | 100;
-pub const EE_SCREENS_GAH_A_TRANSFORM: u32 = EE_SCREENS_GA_OP_CALAMITY << 8 | 101;
+/// Building, and casting a calamity.
+pub trait CalamityHost: OrderHost {
+    /// Whether the current player can produce the technology now.
+    fn can_produce(&mut self, technology: i32, world: &mut World) -> bool;
+    /// The tiles a side of the technology's unit class (`None`: it makes none).
+    fn tile_size(&mut self, technology: i32, world: &World) -> Option<i64>;
+    /// Whether the technology of the current player is one of this unit type's.
+    fn technology_has_type(&mut self, technology: i32, unit_type: i64, world: &World) -> bool;
+    fn world_point(&mut self, screen: [f32; 2], world: &World) -> [f32; 3];
+    /// The id of the unit the class would strike at the mouse (-1: none, or it strikes a place).
+    fn default_target(&mut self, class: Option<NonZeroUsize>, world: &mut World) -> i32;
+    fn show_order(&mut self, at: [f32; 2], unit: Option<UnitHandle>, world: &mut World);
+    /// Whether (nonzero) the caster can cast it there.
+    fn can_cast(&mut self, class: Option<NonZeroUsize>, cast: &CastAt, world: &World) -> i32;
+    fn active_group_size(&mut self, world: &World) -> usize;
+    fn active_group_unit(&mut self, index: usize, world: &World) -> Option<UnitHandle>;
+}
+
+/// A cast to check: who casts it, at which tile and point, onto which unit.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CastAt {
+    pub caster: UnitHandle,
+    pub tile: [i32; 2],
+    pub on_unit: bool,
+    pub target: Option<UnitHandle>,
+    pub point: [f32; 3],
+}
+
+/// The camera, the mini map and the scroll at the screen's edges.
+pub trait ViewHost: OrderHost {
+    fn change_view(&mut self, command: ViewCommand, world: &mut World);
+    fn camera_zoom(&mut self) -> f32;
+    /// The action's mini map click as a point of the map.
+    fn minimap_point(&mut self, action: &EeScreensGaFields, world: &World) -> [f32; 2];
+    fn has_map(&mut self, world: &World) -> bool;
+    /// The planes at the map's edges: front, back, left, right.
+    fn side_planes(&mut self, world: &World) -> [Ge3DPlane; 4];
+    /// The source tile of the current player's next event.
+    fn next_event(&mut self, world: &mut World) -> Option<[i32; 2]>;
+    /// Whether the unit's complex unit is inside another one, and which.
+    fn container(&mut self, unit: UnitHandle, world: &World) -> Option<UnitHandle>;
+    /// A complex unit's place in the world.
+    fn position(&mut self, unit: UnitHandle, world: &World) -> [f32; 3];
+    fn unit_tile_height(&mut self, unit: UnitHandle, world: &World) -> f32;
+
+    fn mouse_frozen(&mut self) -> bool;
+    fn scroll_speed(&mut self) -> f32;
+    fn scroll_edges(&mut self, action: &EeScreensGaFields) -> GeRectangle;
+    fn scroll_timer_running(&mut self, action: &EeScreensGaFields) -> bool;
+    /// The milliseconds since the last poll.
+    fn scroll_timer_poll(&mut self, action: &mut EeScreensGaFields) -> u32;
+    fn scroll_timer_start(&mut self, action: &mut EeScreensGaFields);
+    fn scroll_timer_stop(&mut self, action: &mut EeScreensGaFields);
+}
+
+/// The network session: joining and hosting, the pause, and the host migration.
+pub trait SessionHost {
+    /// The screen in front closed.
+    fn leave_screen(&mut self, world: &mut World);
+    /// A message box with the string; `restart_client`: closing it starts the client again.
+    fn show_string(&mut self, id: u32, restart_client: bool);
+    fn is_server(&mut self) -> bool;
+    fn boot_player(&mut self, slot: u8, booted: bool, exiting: bool);
+    /// Whether the physics has processed a command turn.
+    fn turns_processed(&mut self) -> bool;
+    fn user_paused(&mut self, world: &World) -> bool;
+    fn set_user_paused(&mut self, paused: bool, world: &World);
+
+    fn valid_name(&mut self, name: SessionName, text: &[u8]) -> bool;
+    fn has_session(&mut self) -> bool;
+    fn close_session(&mut self);
+    fn start_client(&mut self);
+    fn start_server(&mut self, name: &[u8], publish: bool);
+    fn is_published(&mut self) -> bool;
+    /// Both names of a game this machine hosts kept in the settings.
+    fn remember_host(&mut self, player: &[u8], game: &[u8]);
+    /// The player's name kept in the settings: as itself, or as the Sierra user id.
+    fn remember_player(&mut self, name: &[u8], as_sierra_id: bool);
+    /// The lobby's options from the last game's: multiplayer, no cheats.
+    fn reset_options(&mut self, world: &mut World);
+    /// Whether the client is connected to the game at `address`.
+    fn connect(&mut self, address: &[u8]) -> bool;
+    /// The connection request of `player` given as local input; `start`: announced first.
+    fn request_connection(&mut self, player: &[u8], start: bool);
+    fn detected_count(&mut self) -> u32;
+    fn detected_game(&mut self, index: u32) -> Option<DetectedGame>;
+    fn connect_detected(&mut self, game: &DetectedGame) -> bool;
+
+    /// The owed ticks run, the client marked as migrating.
+    fn begin_migration(&mut self);
+    fn has_left_game(&mut self) -> bool;
+    fn player_count(&mut self, world: &World) -> usize;
+    fn migration_player(&mut self, index: usize, world: &World) -> MigrationPlayer;
+    fn loading_saved_game(&mut self, world: &World) -> bool;
+    /// Every active group cleared, the current player's selection copied into its own, the fast selection reset.
+    fn clear_selections(&mut self, world: &mut World);
+    fn set_player_slot(&mut self, index: usize, slot: NESlot, world: &mut World);
+    fn player_name(&mut self, index: usize, world: &World) -> Vec<u8>;
+    fn new_host(&mut self, index: usize, world: &World) -> NewHost;
+    /// This machine takes over from the host that is gone.
+    fn become_host(&mut self, old_host: &[u8], world: &mut World);
+    /// The new server's wait for the `players` others (none: over at once).
+    fn wait_for_players(&mut self, players: u32, world: &World);
+    /// Whether the client is connected to the new host.
+    fn reconnect(&mut self, old_host: &[u8], host: &NewHost) -> bool;
+    fn request_reconnection(&mut self, world: &World);
+    fn clear_lag(&mut self, world: &World);
+}
+
+/// Whose name a join checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SessionName {
+    Player,
+    Game,
+}
+
+/// A game found on the network.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DetectedGame {
+    pub name: Vec<u8>,
+    pub service: Vec<u8>,
+    pub address: Vec<u8>,
+}
+
+/// The player who hosts after a migration: where the others connect, and the name they are told.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NewHost {
+    pub address: Vec<u8>,
+    pub name: Vec<u8>,
+}
+
+/// A player as the host migration sees it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MigrationPlayer {
+    /// `NESlot`'s values, or a client's slot.
+    pub slot: u8,
+    pub behind_firewall: bool,
+    pub human: bool,
+    pub current: bool,
+}
+
+/// The master and music volumes.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Volumes {
+    pub master: f32,
+    pub music: f32,
+}
+
+/// The scenario editor, the improvements and the saved games.
+pub trait EditorHost {
+    /// Whether the session's game is paused.
+    fn game_paused(&mut self) -> bool;
+    /// The server's game paused or resumed, and the UI told.
+    fn pause_server(&mut self, paused: bool);
+    /// The just-in-time manufacturing display refreshed.
+    fn update_manufacturing(&mut self);
+    /// Both volumes set to 0; what they were.
+    fn mute(&mut self) -> Volumes;
+    /// The volumes back, and the ticks owed meanwhile dropped.
+    fn unmute(&mut self, volumes: Volumes);
+
+    /// Whether the save is written.
+    fn save_game(&mut self, save: GameSave<'_>, world: &mut World) -> bool;
+    fn close_form(&mut self);
+    fn show_save_error(&mut self);
+    /// The scenario `file` of the editor's folder loaded, an error shown.
+    fn quick_load(&mut self, file: &[u8], world: &mut World);
+    /// The game saved into a new memory file, under the name `file`.
+    fn quick_save(&mut self, file: &[u8], world: &mut World) -> Option<FileHandle>;
+    /// That memory file written to `file` in the editor's folder.
+    fn write_quick_save(&mut self, saved: FileHandle, file: &[u8]);
+    fn delete_file(&mut self, file: FileHandle);
+
+    /// The held unit by its handle's id, unless it is gone.
+    fn held_unit(&mut self, id: u32, world: &World) -> Option<UnitHandle>;
+    /// The id that holds a unit (`EEUnitHandleID`).
+    fn unit_hold_id(&mut self, unit: UnitHandle, world: &World) -> u32;
+    fn improvement_level(&mut self, unit: UnitHandle, improvement: i32, world: &World) -> i32;
+    /// The improvement raised (or lowered) for the unit's owner, and the unit tab refreshed.
+    fn improve(&mut self, unit: UnitHandle, improvement: i32, lower: bool, world: &mut World);
+    fn button_sound(&mut self, sound: EESoundID);
+
+    /// The player's civilization file applied, its starting epochs loaded.
+    fn apply_civilization(&mut self, player: u32, world: &mut World);
+    fn reload_technologies(&mut self, player: u32, world: &mut World);
+    fn unload_epochs(&mut self, player: u32, world: &mut World);
+
+    /// The message of a selecting click or lasso applied to the editor's selection and released.
+    fn editor_click(&mut self, message: MessageRef, world: &mut World);
+    fn editor_lasso(&mut self, message: MessageRef, world: &mut World);
+    /// The editor's click at the mouse; the message that deselects, if it does.
+    fn deselect_at_mouse(&mut self, rotating: bool, world: &mut World) -> Option<MessageRef>;
+    /// The selected units in the rectangle deselected, then the action (by its queue handle) posted.
+    fn deselect_in(&mut self, rectangle: GeRectangle, action: usize, world: &mut World);
+    fn update_object_selection(&mut self, world: &mut World);
+    fn set_load_text(&mut self, text: &[u8]);
+    /// The editor's current tab resumed.
+    fn resume_tab(&mut self, world: &mut World);
+    fn run_paint(&mut self, paint: &PaintRef, world: &mut World);
+    /// The area (left, top, right, bottom) queued, if it changes anything.
+    fn paint_area(&mut self, paint: &PaintRef, area: [i32; 4], world: &mut World) -> bool;
+    fn free_paint(&mut self, paint: &PaintRef);
+    fn run_whole(&mut self, action: &SewActionRef, world: &mut World);
+    fn free_whole(&mut self, action: &SewActionRef, world: &mut World);
+    fn undo(&mut self, world: &mut World);
+    fn redo(&mut self, world: &mut World);
+}
+
+/// A saved game to write.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GameSave<'a> {
+    pub file: &'a [u8],
+    pub description: &'a [u8],
+    pub quiet: bool,
+}
+
+/// All of the game an action can reach.
+pub trait GaHost: CalamityHost + ViewHost + SessionHost + EditorHost {}
+impl<T: CalamityHost + ViewHost + SessionHost + EditorHost> GaHost for T {}
+
 /// The camera object must be focused in mode 3 and updated once before
 /// returning to mode 2. Switching back early loses the new target.
 #[derive(Debug, PartialEq)]
+#[cfg_attr(test, allow(dead_code))]
 pub(super) enum FollowStep {
     SetZoom(f32),
     SetMode(i32),
-    Focus(core::num::NonZeroUsize),
+    Focus(UnitHandle),
     MarkChanged,
     Update(f32),
 }
 
-pub(super) fn follow_steps(unit: core::num::NonZeroUsize) -> [FollowStep; 6] {
+pub(super) fn follow_steps(unit: UnitHandle) -> [FollowStep; 6] {
     use FollowStep::*;
     [SetZoom(0.0), SetMode(3), Focus(unit), MarkChanged, Update(0.0), SetMode(2)]
 }
 
-// the network's (only a LAN or WON game reaches these)
-/// The lobby's chat box (a `UITextLabel*`); `p` a chat box: `mText` appended, its scroll bar, its slider's maximum
-/// and current value, its starting display line set to i1.
-/// `gWonNet` set; its game list cleared; its room rejoined.
-pub const EE_SCREENS_GAH_N_LOBBY: u32 = EE_SCREENS_GA_OP_NET << 8 | 106;
-pub const EE_SCREENS_GAH_N_LOBBY_CLEAR: u32 = EE_SCREENS_GA_OP_NET << 8 | 107;
-pub const EE_SCREENS_GAH_N_LOBBY_REJOIN: u32 = EE_SCREENS_GA_OP_NET << 8 | 108;
-/// The string i1 into the kept message; the kept message shown (i2 set: closing it restarts the client).
-pub const EE_SCREENS_GAH_N_STRING: u32 = EE_SCREENS_GA_OP_NET << 8 | 109;
-pub const EE_SCREENS_GAH_N_SHOW: u32 = EE_SCREENS_GA_OP_NET << 8 | 110;
-/// The `EEServer` paused, unpaused; the UI told the pause (i1); `mUserPaused` = i1.
-pub const EE_SCREENS_GAH_N_PAUSE: u32 = EE_SCREENS_GA_OP_NET << 8 | 111;
-pub const EE_SCREENS_GAH_N_UNPAUSE: u32 = EE_SCREENS_GA_OP_NET << 8 | 112;
-pub const EE_SCREENS_GAH_N_POST_PAUSE: u32 = EE_SCREENS_GA_OP_NET << 8 | 113;
-pub const EE_SCREENS_GAH_N_SET_USER_PAUSED: u32 = EE_SCREENS_GA_OP_NET << 8 | 114;
-/// `gCommunications` deleted; cleared.
-pub const EE_SCREENS_GAH_N_DELETE: u32 = EE_SCREENS_GA_OP_NET << 8 | 115;
-pub const EE_SCREENS_GAH_N_CLEAR: u32 = EE_SCREENS_GA_OP_NET << 8 | 116;
-/// A new client; its threads started; a new server for `mGameName` (i1: published to WON); its threads started.
-pub const EE_SCREENS_GAH_N_NEW_CLIENT: u32 = EE_SCREENS_GA_OP_NET << 8 | 117;
-pub const EE_SCREENS_GAH_N_CLIENT_START: u32 = EE_SCREENS_GA_OP_NET << 8 | 118;
-pub const EE_SCREENS_GAH_N_NEW_SERVER: u32 = EE_SCREENS_GA_OP_NET << 8 | 119;
-pub const EE_SCREENS_GAH_N_SERVER_START: u32 = EE_SCREENS_GA_OP_NET << 8 | 120;
-/// `gPlayerName` = `mPlayerName`; the host game name setting = `mGameName`.
-pub const EE_SCREENS_GAH_N_PLAYER_NAME: u32 = EE_SCREENS_GA_OP_NET << 8 | 121;
-pub const EE_SCREENS_GAH_N_HOST_NAME: u32 = EE_SCREENS_GA_OP_NET << 8 | 122;
-/// The game options' write lock; the last game options copied; multiplayer; no cheats; the unlock.
-pub const EE_SCREENS_GAH_N_OPT_LOCK: u32 = EE_SCREENS_GA_OP_NET << 8 | 123;
-pub const EE_SCREENS_GAH_N_OPT_COPY: u32 = EE_SCREENS_GA_OP_NET << 8 | 124;
-pub const EE_SCREENS_GAH_N_OPT_MULTI: u32 = EE_SCREENS_GA_OP_NET << 8 | 125;
-pub const EE_SCREENS_GAH_N_OPT_NO_CHEATS: u32 = EE_SCREENS_GA_OP_NET << 8 | 126;
-pub const EE_SCREENS_GAH_N_OPT_UNLOCK: u32 = EE_SCREENS_GA_OP_NET << 8 | 127;
-/// `PlatSleep(i1)`; the string i1 into the kept format; the kept message printed from it with `mText`, with
-/// `mGameName`; the kept message as a chat log line.
-pub const EE_SCREENS_GAH_N_SLEEP: u32 = EE_SCREENS_GA_OP_NET << 8 | 128;
-pub const EE_SCREENS_GAH_N_FORMAT: u32 = EE_SCREENS_GA_OP_NET << 8 | 129;
-pub const EE_SCREENS_GAH_N_PRINT_TEXT: u32 = EE_SCREENS_GA_OP_NET << 8 | 130;
-pub const EE_SCREENS_GAH_N_PRINT_GAME: u32 = EE_SCREENS_GA_OP_NET << 8 | 131;
-pub const EE_SCREENS_GAH_N_CHAT_LOG: u32 = EE_SCREENS_GA_OP_NET << 8 | 132;
-/// The kept address = `mGameName`, = `mName`; `SearchForGame(false)`; `Connect(address, "EEService", "")`.
-pub const EE_SCREENS_GAH_N_ADDRESS_GAME: u32 = EE_SCREENS_GA_OP_NET << 8 | 133;
-pub const EE_SCREENS_GAH_N_ADDRESS_NAME: u32 = EE_SCREENS_GA_OP_NET << 8 | 134;
-pub const EE_SCREENS_GAH_N_SEARCH_OFF: u32 = EE_SCREENS_GA_OP_NET << 8 | 135;
-pub const EE_SCREENS_GAH_N_CONNECT: u32 = EE_SCREENS_GA_OP_NET << 8 | 136;
-/// The connection request (i1 the firewall flag); `p` (a message) sent as the start-connect message; `p` given as
-/// local user input.
-pub const EE_SCREENS_GAH_N_NEW_REQUEST: u32 = EE_SCREENS_GA_OP_NET << 8 | 137;
-pub const EE_SCREENS_GAH_N_SEND_START: u32 = EE_SCREENS_GA_OP_NET << 8 | 138;
-pub const EE_SCREENS_GAH_N_INPUT: u32 = EE_SCREENS_GA_OP_NET << 8 | 139;
-/// The Sierra user id setting = `mPlayerName`.
-pub const EE_SCREENS_GAH_N_SIERRA_ID: u32 = EE_SCREENS_GA_OP_NET << 8 | 143;
-/// The migration's begin: `mText`, `mGameName`, `mName` emptied; the owed ticks run; the client migrating.
-pub const EE_SCREENS_GAH_N_CLEAR_TEXT: u32 = EE_SCREENS_GA_OP_NET << 8 | 144;
-pub const EE_SCREENS_GAH_N_CLEAR_GAME_NAME: u32 = EE_SCREENS_GA_OP_NET << 8 | 145;
-pub const EE_SCREENS_GAH_N_CLEAR_NAME: u32 = EE_SCREENS_GA_OP_NET << 8 | 146;
-pub const EE_SCREENS_GAH_N_RUN_OWED: u32 = EE_SCREENS_GA_OP_NET << 8 | 147;
-pub const EE_SCREENS_GAH_N_CLIENT_MIGRATING: u32 = EE_SCREENS_GA_OP_NET << 8 | 148;
-/// Player i1's active group cleared; the current player's selection copied into its active group; the client's fast
-/// selection reset.
-pub const EE_SCREENS_GAH_N_ACTIVE_CLEAR: u32 = EE_SCREENS_GA_OP_NET << 8 | 153;
-pub const EE_SCREENS_GAH_N_COPY_SELECTION: u32 = EE_SCREENS_GA_OP_NET << 8 | 154;
-pub const EE_SCREENS_GAH_N_RESET_FAST: u32 = EE_SCREENS_GA_OP_NET << 8 | 155;
-/// `mText` = player i1's name; `mName` = its human name; `mGameName` = its name.
-pub const EE_SCREENS_GAH_N_KEEP_TEXT: u32 = EE_SCREENS_GA_OP_NET << 8 | 156;
-pub const EE_SCREENS_GAH_N_KEEP_HUMAN: u32 = EE_SCREENS_GA_OP_NET << 8 | 157;
-pub const EE_SCREENS_GAH_N_KEEP_GAME_NAME: u32 = EE_SCREENS_GA_OP_NET << 8 | 158;
-/// The CTs processed in the physics; the physics' current tick; the client's fast selection id.
-pub const EE_SCREENS_GAH_N_CTS: u32 = EE_SCREENS_GA_OP_NET << 8 | 159;
-pub const EE_SCREENS_GAH_N_CURRENT_TICK: u32 = EE_SCREENS_GA_OP_NET << 8 | 160;
-pub const EE_SCREENS_GAH_N_FAST_ID: u32 = EE_SCREENS_GA_OP_NET << 8 | 161;
-/// The promoted host: the "Migrated Server" (ticks i1, i2); the server messages cleared; a multiplayer session; the
-/// current player sent to the server's slot; its slot 0xfe; the fast selection id i1; migrating.
-pub const EE_SCREENS_GAH_N_NEW_MIGRATED: u32 = EE_SCREENS_GA_OP_NET << 8 | 162;
-pub const EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES: u32 = EE_SCREENS_GA_OP_NET << 8 | 163;
-pub const EE_SCREENS_GAH_N_MULTI_SESSION: u32 = EE_SCREENS_GA_OP_NET << 8 | 164;
-pub const EE_SCREENS_GAH_N_SEND_TO_SERVER: u32 = EE_SCREENS_GA_OP_NET << 8 | 165;
-pub const EE_SCREENS_GAH_N_SLOT_FE: u32 = EE_SCREENS_GA_OP_NET << 8 | 166;
-pub const EE_SCREENS_GAH_N_SERVER_FAST_ID: u32 = EE_SCREENS_GA_OP_NET << 8 | 167;
-pub const EE_SCREENS_GAH_N_SERVER_MIGRATING: u32 = EE_SCREENS_GA_OP_NET << 8 | 168;
-/// The server's reconnect wait timed out; its wait for i1 players started.
-pub const EE_SCREENS_GAH_N_WAIT_TIMED_OUT: u32 = EE_SCREENS_GA_OP_NET << 8 | 169;
-pub const EE_SCREENS_GAH_N_WAIT_START: u32 = EE_SCREENS_GA_OP_NET << 8 | 170;
-/// The last tick received -2; my send-to slot none; the reconnection request (the tick, the player).
-pub const EE_SCREENS_GAH_N_LAST_TICK: u32 = EE_SCREENS_GA_OP_NET << 8 | 171;
-pub const EE_SCREENS_GAH_N_MY_SLOT_NONE: u32 = EE_SCREENS_GA_OP_NET << 8 | 172;
-pub const EE_SCREENS_GAH_N_NEW_RECONNECT: u32 = EE_SCREENS_GA_OP_NET << 8 | 173;
-// the scenario editor's and the saved games'
-/// The improvement applied to the unit `p` (i1: lowered); its unit tab shown; the help string updated.
-pub const EE_SCREENS_GAH_E_APPLY_IMPROVEMENT: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 100;
-pub const EE_SCREENS_GAH_E_SHOW_UNIT: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 101;
-#[cfg(test)]
-pub const EE_SCREENS_GAH_E_HELP: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 102;
-/// Player list entry i1's civilization file applied; its start epoch posted (406).
-pub const EE_SCREENS_GAH_E_APPLY_CIV: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 103;
-pub const EE_SCREENS_GAH_E_POST406: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 104;
-/// The master volume, the music volume into f0; each set to f0; the physics' owed ticks cleared.
-pub const EE_SCREENS_GAH_E_MASTER: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 105;
-pub const EE_SCREENS_GAH_E_MUSIC: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 106;
-pub const EE_SCREENS_GAH_E_SET_MASTER: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 107;
-pub const EE_SCREENS_GAH_E_SET_MUSIC: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 108;
-pub const EE_SCREENS_GAH_E_NO_OWED: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 109;
-/// The synchronous server paused, unpaused.
-pub const EE_SCREENS_GAH_E_PAUSE: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 110;
-pub const EE_SCREENS_GAH_E_UNPAUSE: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 111;
-/// A new file spec; `p`'s volume the start-up volume; its directory data\Scenarios; its file `EEQuickSave<mName>`,
-/// `mFileName`; the saved game loaded from it (non-zero: failed); deleted.
-pub const EE_SCREENS_GAH_E_NEW_SPEC: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 112;
-pub const EE_SCREENS_GAH_E_SPEC_VOLUME: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 113;
-pub const EE_SCREENS_GAH_E_SPEC_DIRECTORY: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 114;
-pub const EE_SCREENS_GAH_E_SPEC_QUICK: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 115;
-pub const EE_SCREENS_GAH_E_SPEC_FILE_NAME: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 116;
-pub const EE_SCREENS_GAH_E_LOAD: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 117;
-pub const EE_SCREENS_GAH_E_DELETE_SPEC: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 118;
-/// A new memory file; `mFileName` the quick save's text name; the save written into `p`.
-pub const EE_SCREENS_GAH_E_NEW_MEMORY: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 119;
-pub const EE_SCREENS_GAH_E_TEXT_NAME: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 120;
-pub const EE_SCREENS_GAH_E_WRITE: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 121;
-/// The spec `p` created; opened for writing (1: opened); the memory file `p` saved into the spec i1; `p` closed.
-pub const EE_SCREENS_GAH_E_CREATE: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 122;
-pub const EE_SCREENS_GAH_E_OPEN: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 123;
-pub const EE_SCREENS_GAH_E_SAVE_INTO: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 124;
-pub const EE_SCREENS_GAH_E_CLOSE: u32 = EE_SCREENS_GA_OP_EDITOR << 8 | 125;
-
-// the original's string ids (ee/EEStringIDs.h; checked by game_actions_cpp_consts_tests.rs)
-pub const EE_SCREENS_GA_IDS_HOST_IS_GONE: i64 = 30608;
-pub const EE_SCREENS_GA_IDS_YOU_ARE_BEING_PROMOTED_TO_HOST: i64 = 30610;
-pub const EE_SCREENS_GA_IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST: i64 = 30611;
-
-/// The C++ cases (`ee_screenscpp_ga`): one statement each.
-pub trait GaCpp {
-    fn cpp(
-        &mut self,
-        key: u32,
-        r: &mut EeScreensGaFields,
-        p: usize,
-        i: &mut [i64; 8],
-        f: &mut [f32; 8],
-        sim_world: &mut ee_sim::World,
-    ) -> i64;
-    /// A file case (`EE_SCREENS_GAH_E_*` on a file): `other` is the second file (`_SAVE_INTO`'s destination).
-    fn file(
-        &mut self,
-        key: u32,
-        r: &mut EeScreensGaFields,
-        file: FileHandle,
-        other: FileHandle,
-        sim_world: &mut ee_sim::World,
-    ) -> i64;
-    /// A case that makes a file (`EE_SCREENS_GAH_E_NEW_SPEC`, `_NEW_MEMORY`).
-    fn new_file(&mut self, key: u32) -> FileHandle;
-}
-
-struct Run<'a, C: GaCpp> {
-    c: &'a mut C,
-    r: &'a mut EeScreensGaFields,
-}
-
-impl<C: GaCpp> Run<'_, C> {
-    /// A case over fresh arguments: its answer, i and f.
-    fn call(
-        &mut self,
-        key: u32,
-        p: usize,
-        args: &[i64],
-        fl: &[f32],
-        sim_world: &mut ee_sim::World,
-    ) -> (i64, [i64; 8], [f32; 8]) {
-        let mut i = [0i64; 8];
-        let mut f = [0f32; 8];
-        i[..args.len()].copy_from_slice(args);
-        f[..fl.len()].copy_from_slice(fl);
-        let ret = self.c.cpp(key, self.r, p, &mut i, &mut f, sim_world);
-        (ret, i, f)
-    }
-    /// A case on `p` with i1 = `a`: its answer.
-    fn k(&mut self, key: u32, p: usize, a: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.call(key, p, &[0, a], &[], sim_world).0
-    }
-    /// A case on `p` with i1, i2 = `a`, `b`: its answer.
-    fn k2(&mut self, key: u32, p: usize, a: i64, b: i64, sim_world: &mut ee_sim::World) -> i64 {
-        self.call(key, p, &[0, a, b], &[], sim_world).0
-    }
-    /// A case with no arguments: its answer.
-    fn net(&mut self, key: u32, sim_world: &mut ee_sim::World) -> i64 {
-        self.k(key, 0, 0, sim_world)
-    }
-    /// A case with f0 = `x`.
-    fn set_f(&mut self, key: u32, x: f32, sim_world: &mut ee_sim::World) {
-        self.call(key, 0, &[], &[x], sim_world);
-    }
-    /// The string `id` as the kept format, printed with `mText` (`game` false) or `mGameName`, as a chat log line.
-    fn chat_line(&mut self, id: i64, game: bool, sim_world: &mut ee_sim::World) {
-        self.k(EE_SCREENS_GAH_N_FORMAT, 0, id, sim_world);
-        self.net(if game { EE_SCREENS_GAH_N_PRINT_GAME } else { EE_SCREENS_GAH_N_PRINT_TEXT }, sim_world);
-        self.net(EE_SCREENS_GAH_N_CHAT_LOG, sim_world);
-    }
-    /// `gCommunications` deleted and cleared.
-    fn delete_comms(&mut self, sim_world: &mut ee_sim::World) {
-        self.net(EE_SCREENS_GAH_N_DELETE, sim_world);
-        self.net(EE_SCREENS_GAH_N_CLEAR, sim_world);
-    }
-    /// A new file spec in data\Scenarios named `EEQuickSave<mName>` (`quick`) or `mFileName`.
-    fn spec(&mut self, quick: bool, sim_world: &mut ee_sim::World) -> FileHandle {
-        let s = self.c.new_file(EE_SCREENS_GAH_E_NEW_SPEC);
-        self.on_file(EE_SCREENS_GAH_E_SPEC_VOLUME, s, sim_world);
-        self.on_file(EE_SCREENS_GAH_E_SPEC_DIRECTORY, s, sim_world);
-        self.on_file(if quick { EE_SCREENS_GAH_E_SPEC_QUICK } else { EE_SCREENS_GAH_E_SPEC_FILE_NAME }, s, sim_world);
-        s
-    }
-    /// A file case on `file`: its answer.
-    fn on_file(&mut self, key: u32, file: FileHandle, sim_world: &mut ee_sim::World) -> i64 {
-        self.c.file(key, self.r, file, FileHandle::NULL, sim_world)
+/// A player's part in the migration. An empty slot is the current player's when that one is empty too.
+pub(super) fn migration_player(player: Option<ee_sim::world::PlayerView<'_>>, current: Option<u64>) -> MigrationPlayer {
+    let current = player.map(|p| p.handle()) == current;
+    let Some(player) = player else { return MigrationPlayer { current, ..Default::default() } };
+    let p = player.player();
+    MigrationPlayer {
+        slot: p.rts.mSlot,
+        behind_firewall: p.fields.mBehindFirewall,
+        human: !p.objects.mHumanPlayer.is_null(),
+        current,
     }
 }
 
-/// Runs the host op `op` (`EE_SCREENS_GA_OP_*`, its field in i0) over the C++ cases as the C++ host's compound
-/// cases did; a one-statement case is passed on as is.
-pub fn ee_screens_gah_run<C: GaCpp>(
-    c: &mut C,
-    op: u32,
-    r: &mut EeScreensGaFields,
-    p: usize,
-    i: &mut [i64; 8],
-    f: &mut [f32; 8],
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    let mut h = Run { c, r };
-    let field = i[0];
-    let key = if FIELD_OPS.contains(&op) { op << 8 | field as u32 } else { op };
-    match (op, field) {
-        (EE_SCREENS_GA_OP_GROUP, EE_SCREENS_GA_G_CENTER) => {
-            // GERectangle::GetCenter over the bounds (the record's order: bottom, left, right, top)
-            let b = h.call(EE_SCREENS_GAH_G_BOUNDS, p, &[], &[], sim_world).2;
-            let (bottom, left, right, top) = (b[0], b[1], b[2], b[3]);
-            f[0] = (right - left) * 0.5 + left;
-            f[1] = (bottom - top) * 0.5 + top;
-            0
-        }
-        (EE_SCREENS_GA_OP_PLAYER, EE_SCREENS_GA_P_NEXT_EVENT) => {
-            // the source (an EETileLocation: two longs) comes back in the slots from i1
-            let (found, o, _) = h.call(EE_SCREENS_GAH_P_EVENT, 0, &[], &[], sim_world);
-            if found == 0 {
-                return 0;
+/// The units remembered on a tile, one for each player that does.
+pub(super) fn remembered(tile: TileKey, world: &World) -> Vec<DoppelgangerId> {
+    crate::gamecpp::map::tile_doppelgangers(tile.get(), world)
+}
+
+/// Who remembers it. Fog orders match the viewer: the remembered fish itself belongs to Gaia.
+pub(super) fn remembered_by(tile: TileKey, index: usize, world: &World) -> Option<PlayerHandle> {
+    let image = world.doppelganger(remembered(tile, world)[index])?;
+    PlayerHandle::from_raw(image.base.mPlayer.raw())
+}
+
+pub(super) fn remembered_unit(tile: TileKey, index: usize, world: &World) -> Option<UnitHandle> {
+    let image = world.doppelganger(remembered(tile, world)[index])?;
+    UnitHandle::from_raw(image.base.mUnit.raw())
+}
+
+/// The centre of a selection's bounds, in the record's order: bottom, left, right, top.
+pub(super) fn bounds_center([bottom, left, right, top]: [f32; 4]) -> [f32; 2] {
+    [(right - left) * 0.5 + left, (bottom - top) * 0.5 + top]
+}
+
+/// The first `%s` of a format string filled with a name, terminated for the chat log.
+pub(super) fn format_name(format: &[u8], name: &[u8]) -> Vec<u8> {
+    let mut out = match format.windows(2).position(|w| w == b"%s") {
+        Some(at) => [&format[..at], name, &format[at + 2..]].concat(),
+        None => format.to_vec(),
+    };
+    out.push(0);
+    out
+}
+
+/// Both volumes set to 0; what they were. (`true`: the music's, else the master volume.)
+pub(super) fn mute(volume: impl Fn(bool) -> f32, mut set: impl FnMut(bool, f32)) -> Volumes {
+    let volumes = Volumes { master: volume(false), music: volume(true) };
+    set(false, 0.0);
+    set(true, 0.0);
+    volumes
+}
+
+/// The memory file written to `spec`, behind its length; nothing when the file does not open.
+pub(super) fn write_memory_file(memory: FileHandle, mut spec: FileHandle) {
+    let _ = spec.create();
+    if spec.open(2).is_ok() {
+        memory.with(|source| {
+            if let Some(memory) = source.as_memory_mut() {
+                let _ = memory.state_mut().save_prefixed(&mut spec);
             }
-            i[..2].copy_from_slice(&o[1..3]);
-            1
-        }
-        (EE_SCREENS_GA_OP_FIRST_SELECTED, _) => {
-            // the unit is in and out (EEGetFirstSelectedUnit's reference)
-            let (found, o, _) = h.call(EE_SCREENS_GAH_FS_CALL, 0, &[0, i[0]], &[], sim_world);
-            i[0] = o[1];
-            found
-        }
-        (EE_SCREENS_GA_OP_POINT_TILE, _) => {
-            // the tile, x and y are in and out (EEPointUnitOrTileXY's references; x and y longs in their slots)
-            let (found, o, _) = h.call(EE_SCREENS_GAH_PT_CALL, 0, &[i[0], i[1], i[2], i[3]], &[f[0], f[1]], sim_world);
-            i[1] = o[1];
-            i[2] = i64::from(o[2] as i32);
-            i[3] = i64::from(o[3] as i32);
-            found
-        }
-        (EE_SCREENS_GA_OP_FARM_DROP_SITES, _) => {
-            h.net(EE_SCREENS_GAH_FD_CLEAR, sim_world);
-            h.net_on(EE_SCREENS_GAH_FD_FILL, p, sim_world);
-            let n = h.net(EE_SCREENS_GAH_FD_SIZE, sim_world);
-            if n == 1 {
-                i[0] = h.net(EE_SCREENS_GAH_FD_FIRST_ID, sim_world);
-            }
-            n
-        }
-        (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_CLOSEST) => {
-            // the closest tile's x and y start at 0 (they are in and out: longs in the slots i1 and i2)
-            let o = h.call(EE_SCREENS_GAH_M_CLOSEST, 0, &[], &[f[0], f[1], 0.0], sim_world).1;
-            i[0] = i64::from(o[1] as i32);
-            i[1] = i64::from(o[2] as i32);
-            0
-        }
-        (EE_SCREENS_GA_OP_MAP, EE_SCREENS_GA_M_PLANE) => {
-            // the left, right, front or back plane (any other i1: the back)
-            let which = if (0..3).contains(&i[1]) { i[1] } else { 3 };
-            let plane = h.call(EE_SCREENS_GAH_M_PLANE, 0, &[0, which], &[], sim_world).2;
-            f[..6].copy_from_slice(&plane[..6]);
-            0
-        }
-        (EE_SCREENS_GA_OP_EFFECT, _) => {
-            // the effect's handle (32 bits) comes back in i1 and goes to the next case in i2
-            let handle = h.call(EE_SCREENS_GAH_FX_CREATE, p, &[i[0]], &[f[0], f[1], f[2]], sim_world).1[1];
-            h.k2(EE_SCREENS_GAH_FX_LOCAL, 0, i[1], handle, sim_world);
-            0
-        }
-        (EE_SCREENS_GA_OP_TECH, EE_SCREENS_GA_K_TILE_SIZE) => {
-            let class = h.k(EE_SCREENS_GAH_K_CLASS, 0, i[1], sim_world);
-            if class != 0 {
-                h.net_on(EE_SCREENS_GAH_K_CLASS_TILE_SIZE, class as usize, sim_world)
-            } else {
-                -1
-            }
-        }
-        (EE_SCREENS_GA_OP_CALAMITY, EE_SCREENS_GA_A_WORLD_POINT) => {
-            let mut fl = [f[0], f[1], 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
-            h.c.cpp(EE_SCREENS_GAH_A_SCREEN_TO_WORLD, h.r, 0, &mut [0; 8], &mut fl, sim_world);
-            h.c.cpp(EE_SCREENS_GAH_A_TRANSFORM, h.r, 0, &mut [0; 8], &mut fl, sim_world);
-            f[..3].copy_from_slice(&fl[..3]);
-            0
-        }
-        (EE_SCREENS_GA_OP_SCROLL, EE_SCREENS_GA_S_EDGES) => {
-            // the edges in the record's order (bottom, left, right, top) as left, top, right, bottom
-            let e = h.call(key, 0, &[field], &[], sim_world).2;
-            f[..4].copy_from_slice(&[e[1], e[3], e[2], e[0]]);
-            0
-        }
-        (EE_SCREENS_GA_OP_NET, _) => net(&mut h, key, field, i, f, sim_world),
-        (EE_SCREENS_GA_OP_EDITOR, _) => editor(&mut h, key, field, p, i, f, sim_world),
-        _ => h.c.cpp(key, h.r, p, i, f, sim_world),
+        });
+        let _ = spec.close();
     }
 }
 
-impl<C: GaCpp> Run<'_, C> {
-    /// A case on `p` with no arguments: its answer.
-    fn net_on(&mut self, key: u32, p: usize, sim_world: &mut ee_sim::World) -> i64 {
-        self.k(key, p, 0, sim_world)
-    }
+/// What a client knows of the game, for the server that takes over from the lost host.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ClientState {
+    pub turns: u32,
+    pub tick: u32,
+    pub selection: u8,
 }
 
-/// The network's compound ops (only a LAN or WON game reaches them).
-fn net<C: GaCpp>(
-    h: &mut Run<'_, C>,
-    key: u32,
-    field: i64,
-    i: &mut [i64; 8],
-    f: &mut [f32; 8],
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    match field {
-        EE_SCREENS_GA_N_LOBBY_REJOIN => {
-            if h.net(EE_SCREENS_GAH_N_LOBBY, sim_world) != 0 {
-                h.net(EE_SCREENS_GAH_N_LOBBY_CLEAR, sim_world);
-                h.net(EE_SCREENS_GAH_N_LOBBY_REJOIN, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_GA_N_SHOW_STRING => {
-            h.k(EE_SCREENS_GAH_N_STRING, 0, i[1], sim_world);
-            h.k2(EE_SCREENS_GAH_N_SHOW, 0, 0, i[2], sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_USER_PAUSE => {
-            h.net(if i[1] != 0 { EE_SCREENS_GAH_N_PAUSE } else { EE_SCREENS_GAH_N_UNPAUSE }, sim_world);
-            h.k(EE_SCREENS_GAH_N_POST_PAUSE, 0, i[1], sim_world);
-            h.k(EE_SCREENS_GAH_N_SET_USER_PAUSED, 0, i[1], sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_DELETE_COMMS => {
-            h.delete_comms(sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_NEW_CLIENT => {
-            h.net(EE_SCREENS_GAH_N_NEW_CLIENT, sim_world);
-            h.net(EE_SCREENS_GAH_N_CLIENT_START, sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_NEW_SERVER => {
-            h.k(EE_SCREENS_GAH_N_NEW_SERVER, 0, i[1], sim_world);
-            h.net(EE_SCREENS_GAH_N_SERVER_START, sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_REMEMBER_HOST => {
-            h.net(EE_SCREENS_GAH_N_PLAYER_NAME, sim_world);
-            h.net(EE_SCREENS_GAH_N_HOST_NAME, sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_OPTIONS => {
-            for k in [
-                EE_SCREENS_GAH_N_OPT_LOCK,
-                EE_SCREENS_GAH_N_OPT_COPY,
-                EE_SCREENS_GAH_N_OPT_MULTI,
-                EE_SCREENS_GAH_N_OPT_NO_CHEATS,
-                EE_SCREENS_GAH_N_OPT_UNLOCK,
-            ] {
-                h.net(k, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_GA_N_CONNECT_ADDRESS | EE_SCREENS_GA_N_RECONNECT => {
-            if field == EE_SCREENS_GA_N_RECONNECT {
-                h.k(EE_SCREENS_GAH_N_SLEEP, 0, 7000, sim_world);
-                h.chat_line(EE_SCREENS_GA_IDS_HOST_IS_GONE, false, sim_world);
-                h.chat_line(EE_SCREENS_GA_IDS_ATTEMPTING_TO_CONNECT_TO_NEW_HOST, true, sim_world);
-                h.net(EE_SCREENS_GAH_N_ADDRESS_NAME, sim_world);
-            } else {
-                h.net(EE_SCREENS_GAH_N_ADDRESS_GAME, sim_world);
-            }
-            h.net(EE_SCREENS_GAH_N_SEARCH_OFF, sim_world);
-            h.net(EE_SCREENS_GAH_N_CONNECT, sim_world)
-        }
-        EE_SCREENS_GA_N_REQUEST => {
-            let message = h.k(EE_SCREENS_GAH_N_NEW_REQUEST, 0, i[1], sim_world) as usize;
-            if i[2] != 0 {
-                h.net_on(EE_SCREENS_GAH_N_SEND_START, message, sim_world);
-            }
-            h.net_on(EE_SCREENS_GAH_N_INPUT, message, sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_SET_NAME => {
-            h.net(if i[1] != 0 { EE_SCREENS_GAH_N_SIERRA_ID } else { EE_SCREENS_GAH_N_PLAYER_NAME }, sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_MIGRATE_BEGIN => {
-            for k in [
-                EE_SCREENS_GAH_N_CLEAR_TEXT,
-                EE_SCREENS_GAH_N_CLEAR_GAME_NAME,
-                EE_SCREENS_GAH_N_CLEAR_NAME,
-                EE_SCREENS_GAH_N_RUN_OWED,
-                EE_SCREENS_GAH_N_CLIENT_MIGRATING,
-            ] {
-                h.net(k, sim_world);
-            }
-            0
-        }
-        EE_SCREENS_GA_N_CLEAR_SELECTIONS => {
-            let players = h.net(EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_NUM_PLAYERS as u32, sim_world);
-            for k in 0..players {
-                h.k(EE_SCREENS_GAH_N_ACTIVE_CLEAR, 0, k, sim_world);
-            }
-            h.net(EE_SCREENS_GAH_N_COPY_SELECTION, sim_world);
-            h.net(EE_SCREENS_GAH_N_RESET_FAST, sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_KEEP_NAME => {
-            if i[2] == 0 {
-                h.k(EE_SCREENS_GAH_N_KEEP_TEXT, 0, i[1], sim_world);
-            } else {
-                h.k(EE_SCREENS_GAH_N_KEEP_HUMAN, 0, i[1], sim_world);
-                h.k(EE_SCREENS_GAH_N_KEEP_GAME_NAME, 0, i[1], sim_world);
-            }
-            0
-        }
-        EE_SCREENS_GA_N_PROMOTE => {
-            h.chat_line(EE_SCREENS_GA_IDS_HOST_IS_GONE, false, sim_world);
-            h.k(EE_SCREENS_GAH_N_STRING, 0, EE_SCREENS_GA_IDS_YOU_ARE_BEING_PROMOTED_TO_HOST, sim_world);
-            h.net(EE_SCREENS_GAH_N_CHAT_LOG, sim_world);
-            let tick = h.net(EE_SCREENS_GAH_N_CTS, sim_world);
-            let current = h.net(EE_SCREENS_GAH_N_CURRENT_TICK, sim_world);
-            let selection = h.net(EE_SCREENS_GAH_N_FAST_ID, sim_world);
-            h.delete_comms(sim_world);
-            h.k2(EE_SCREENS_GAH_N_NEW_MIGRATED, 0, tick, current, sim_world);
-            for k in [
-                EE_SCREENS_GAH_N_SERVER_START,
-                EE_SCREENS_GAH_N_CLEAR_SERVER_MESSAGES,
-                EE_SCREENS_GAH_N_MULTI_SESSION,
-                EE_SCREENS_GAH_N_SEND_TO_SERVER,
-                EE_SCREENS_GAH_N_SLOT_FE,
-            ] {
-                h.net(k, sim_world);
-            }
-            h.k(EE_SCREENS_GAH_N_SERVER_FAST_ID, 0, selection, sim_world);
-            h.net(EE_SCREENS_GAH_N_SERVER_MIGRATING, sim_world);
-            0
-        }
-        EE_SCREENS_GA_N_RECONNECT_WAIT => {
-            if i[1] == 0 {
-                h.net(EE_SCREENS_GAH_N_WAIT_TIMED_OUT, sim_world);
-            } else {
-                h.k(EE_SCREENS_GAH_N_WAIT_START, 0, i[1], sim_world);
-            }
-            0
-        }
-        EE_SCREENS_GA_N_RECONNECT_REQUEST => {
-            h.net(EE_SCREENS_GAH_N_LAST_TICK, sim_world);
-            h.net(EE_SCREENS_GAH_N_MY_SLOT_NONE, sim_world);
-            let message = h.net(EE_SCREENS_GAH_N_NEW_RECONNECT, sim_world) as usize;
-            h.net_on(EE_SCREENS_GAH_N_INPUT, message, sim_world);
-            0
-        }
-        _ => h.c.cpp(key, h.r, 0, i, f, sim_world),
-    }
+/// The steps of a client's promotion to host.
+pub(super) trait Promotion {
+    /// A chat log line: the string, with the name in it if it has a place for one.
+    fn chat_line(&mut self, string: u32, name: &[u8]);
+    fn client_state(&mut self) -> ClientState;
+    fn close_session(&mut self);
+    fn start_migrated_server(&mut self, state: ClientState);
 }
 
-/// The scenario editor's and the saved games' compound ops.
-fn editor<C: GaCpp>(
-    h: &mut Run<'_, C>,
-    key: u32,
-    field: i64,
-    p: usize,
-    i: &mut [i64; 8],
-    f: &mut [f32; 8],
-    sim_world: &mut ee_sim::World,
-) -> i64 {
-    match field {
-        EE_SCREENS_GA_E_APPLY_IMPROVEMENT => {
-            h.k(EE_SCREENS_GAH_E_APPLY_IMPROVEMENT, p, i[1], sim_world);
-            h.net_on(EE_SCREENS_GAH_E_SHOW_UNIT, p, sim_world);
-            #[cfg(test)]
-            h.net(EE_SCREENS_GAH_E_HELP, sim_world);
-            0
-        }
-        EE_SCREENS_GA_E_RESET_APPLY => {
-            h.k(EE_SCREENS_GAH_E_APPLY_CIV, 0, i[1], sim_world);
-            h.k(EE_SCREENS_GAH_E_POST406, 0, i[1], sim_world);
-            0
-        }
-        EE_SCREENS_GA_E_MUTE => {
-            let master = h.call(EE_SCREENS_GAH_E_MASTER, 0, &[], &[], sim_world).2[0];
-            let music = h.call(EE_SCREENS_GAH_E_MUSIC, 0, &[], &[], sim_world).2[0];
-            h.set_f(EE_SCREENS_GAH_E_SET_MASTER, 0.0, sim_world);
-            h.set_f(EE_SCREENS_GAH_E_SET_MUSIC, 0.0, sim_world);
-            f[0] = master;
-            f[1] = music;
-            0
-        }
-        EE_SCREENS_GA_E_UNMUTE => {
-            h.set_f(EE_SCREENS_GAH_E_SET_MASTER, f[0], sim_world);
-            h.set_f(EE_SCREENS_GAH_E_SET_MUSIC, f[1], sim_world);
-            h.net(EE_SCREENS_GAH_E_NO_OWED, sim_world);
-            0
-        }
-        EE_SCREENS_GA_E_SERVER_PAUSE => {
-            h.net(if i[1] != 0 { EE_SCREENS_GAH_E_PAUSE } else { EE_SCREENS_GAH_E_UNPAUSE }, sim_world);
-            h.k(EE_SCREENS_GAH_N_POST_PAUSE, 0, i[1], sim_world);
-            0
-        }
-        EE_SCREENS_GA_E_QUICK_LOAD => {
-            let spec = h.spec(true, sim_world);
-            if h.on_file(EE_SCREENS_GAH_E_LOAD, spec, sim_world) != 0 {
-                h.net(EE_SCREENS_GA_OP_EDITOR << 8 | EE_SCREENS_GA_E_SAVE_ERROR as u32, sim_world);
-            }
-            h.on_file(EE_SCREENS_GAH_E_DELETE_SPEC, spec, sim_world);
-            0
-        }
-        EE_SCREENS_GA_E_QUICK_SAVE => {
-            let file = h.c.new_file(EE_SCREENS_GAH_E_NEW_MEMORY);
-            h.net(EE_SCREENS_GAH_E_TEXT_NAME, sim_world);
-            h.on_file(EE_SCREENS_GAH_E_WRITE, file, sim_world);
-            h.r.mFile = (!file.is_null()).then_some(file);
-            0
-        }
-        EE_SCREENS_GA_E_QUICK_WRITE => {
-            let Some(file) = h.r.mFile else { return 0 };
-            let spec = h.spec(false, sim_world);
-            h.on_file(EE_SCREENS_GAH_E_CREATE, spec, sim_world);
-            if h.on_file(EE_SCREENS_GAH_E_OPEN, spec, sim_world) != 0 {
-                h.c.file(EE_SCREENS_GAH_E_SAVE_INTO, h.r, file, spec, sim_world);
-                h.on_file(EE_SCREENS_GAH_E_CLOSE, spec, sim_world);
-            }
-            h.on_file(EE_SCREENS_GAH_E_DELETE_SPEC, spec, sim_world);
-            0
-        }
-        _ => h.c.cpp(key, h.r, p, i, f, sim_world),
-    }
+/// The client's state is read before its session goes.
+pub(super) fn promote(host: &mut impl Promotion, old_host: &[u8]) {
+    host.chat_line(IDS_HOST_IS_GONE, old_host);
+    host.chat_line(IDS_YOU_ARE_BEING_PROMOTED_TO_HOST, b"");
+    let state = host.client_state();
+    host.close_session();
+    host.start_migrated_server(state);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// The C++ cases recorded (key, p, i1, i2) and answered by key; f answered by key too.
-    #[derive(Default)]
-    struct Fake {
-        log: Vec<(u32, usize, i64, i64)>,
-        answers: Vec<(u32, i64)>,
-        floats: Vec<(u32, [f32; 8])>,
-    }
-
-    impl GaCpp for Fake {
-        fn cpp(
-            &mut self,
-            key: u32,
-            _r: &mut EeScreensGaFields,
-            p: usize,
-            i: &mut [i64; 8],
-            f: &mut [f32; 8],
-            _sim_world: &mut ee_sim::World,
-        ) -> i64 {
-            self.log.push((key, p, i[1], i[2]));
-            if let Some((_, v)) = self.floats.iter().find(|(k, _)| *k == key) {
-                *f = *v;
-            }
-            self.answers.iter().find(|(k, _)| *k == key).map_or(0, |(_, v)| *v)
-        }
-        fn file(
-            &mut self,
-            key: u32,
-            r: &mut EeScreensGaFields,
-            file: FileHandle,
-            other: FileHandle,
-            sim_world: &mut ee_sim::World,
-        ) -> i64 {
-            let mut i = [0, other.raw() as i64, 0, 0, 0, 0, 0, 0];
-            self.cpp(key, r, file.raw(), &mut i, &mut [0.0; 8], sim_world)
-        }
-        fn new_file(&mut self, key: u32) -> FileHandle {
-            let sim_world = &mut ee_sim::World::new();
-            let r = self.cpp(
-                key,
-                &mut EeScreensGaFields::zeroed(ActionKind::Unbound),
-                0,
-                &mut [0; 8],
-                &mut [0.0; 8],
-                sim_world,
-            );
-            FileHandle::from_raw(r as usize)
-        }
-    }
-
-    fn run(
-        fake: &mut Fake,
-        op: u32,
-        p: usize,
-        i: &[i64],
-        f: &[f32],
-        sim_world: &mut ee_sim::World,
-    ) -> (i64, [i64; 8], [f32; 8]) {
-        let mut ii = [0i64; 8];
-        let mut ff = [0f32; 8];
-        ii[..i.len()].copy_from_slice(i);
-        ff[..f.len()].copy_from_slice(f);
-        let mut fields = EeScreensGaFields::zeroed(ActionKind::Unbound);
-        let ret = ee_screens_gah_run(fake, op, &mut fields, p, &mut ii, &mut ff, sim_world);
-        (ret, ii, ff)
-    }
-
-    fn keys(fake: &Fake) -> Vec<u32> {
-        fake.log.iter().map(|l| l.0).collect()
-    }
-
     #[test]
-    fn event_coordinates_keep_their_signs_in_independent_slots() {
-        let sim_world = &mut ee_sim::World::new();
-        struct Event;
-        impl GaCpp for Event {
-            fn cpp(
-                &mut self,
-                key: u32,
-                _: &mut EeScreensGaFields,
-                _: usize,
-                i: &mut [i64; 8],
-                _: &mut [f32; 8],
-                _sim_world: &mut ee_sim::World,
-            ) -> i64 {
-                assert_eq!(key, EE_SCREENS_GAH_P_EVENT);
-                i[1] = i64::from(i32::MIN);
-                i[2] = 42;
-                1
-            }
-            fn file(
-                &mut self,
-                _: u32,
-                _: &mut EeScreensGaFields,
-                _: FileHandle,
-                _: FileHandle,
-                _sim_world: &mut ee_sim::World,
-            ) -> i64 {
-                unreachable!()
-            }
-            fn new_file(&mut self, _: u32) -> FileHandle {
-                unreachable!()
-            }
-        }
-        let mut fields = EeScreensGaFields::zeroed(ActionKind::Unbound);
-        let mut args = [0; 8];
-        args[0] = EE_SCREENS_GA_P_NEXT_EVENT;
-        let found = ee_screens_gah_run(
-            &mut Event,
-            EE_SCREENS_GA_OP_PLAYER,
-            &mut fields,
-            0,
-            &mut args,
-            &mut [0.0; 8],
-            sim_world,
-        );
-        assert_eq!(found, 1);
-        assert_eq!(&args[..2], &[i64::from(i32::MIN), 42]);
-    }
-
-    #[test]
-    fn keys_are_op_and_field() {
-        let sim_world = &mut ee_sim::World::new();
-        assert_eq!(EE_SCREENS_GAH_N_LOBBY, 30 * 256 + 106);
-        assert_eq!(EE_SCREENS_GAH_E_CLOSE, 31 * 256 + 125);
-        let mut fake = Fake {
-            answers: vec![(12 << 8 | EE_SCREENS_GA_U_ID as u32, 77), (EE_SCREENS_GA_OP_POST, 5)],
-            ..Fake::default()
-        };
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_UNIT, 9, &[EE_SCREENS_GA_U_ID, 1], &[], sim_world).0, 77);
-        assert_eq!(fake.log[0], (12 << 8, 9, 1, 0));
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_POST, 0, &[3], &[], sim_world).0, 5);
-        assert_eq!(fake.log[1].0, EE_SCREENS_GA_OP_POST);
-    }
-
-    #[test]
-    fn group_center_is_the_bounds_center() {
-        let sim_world = &mut ee_sim::World::new();
-        // bottom 10, left 2, right 6, top 4
-        let mut fake = Fake {
-            floats: vec![(EE_SCREENS_GAH_G_BOUNDS, [10.0, 2.0, 6.0, 4.0, 0.0, 0.0, 0.0, 0.0])],
-            ..Fake::default()
-        };
-        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_GROUP, 0, &[EE_SCREENS_GA_G_CENTER], &[], sim_world);
-        assert_eq!((f[0], f[1]), (4.0, 7.0));
-    }
-
-    #[test]
-    fn scroll_edges_in_left_top_right_bottom() {
-        let sim_world = &mut ee_sim::World::new();
-        let key = EE_SCREENS_GA_OP_SCROLL << 8 | EE_SCREENS_GA_S_EDGES as u32;
-        let mut fake = Fake { floats: vec![(key, [4.0, 1.0, 3.0, 2.0, 0.0, 0.0, 0.0, 0.0])], ..Fake::default() };
-        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_SCROLL, 0, &[EE_SCREENS_GA_S_EDGES], &[], sim_world);
-        assert_eq!(&f[..4], &[1.0, 2.0, 3.0, 4.0]);
-    }
-
-    #[test]
-    fn tile_unit_at_forwards_the_index_in_one_call() {
-        let sim_world = &mut ee_sim::World::new();
-        let key = EE_SCREENS_GA_OP_TILE << 8 | EE_SCREENS_GA_T_UNIT_AT as u32;
-        let mut fake = Fake { answers: vec![(key, 9)], ..Fake::default() };
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[], sim_world).0, 9);
-        assert_eq!(fake.log, [(key, 1, 2, 0)]);
-        let mut empty = Fake::default();
-        assert_eq!(run(&mut empty, EE_SCREENS_GA_OP_TILE, 1, &[EE_SCREENS_GA_T_UNIT_AT, 2], &[], sim_world).0, 0);
-    }
-
-    #[test]
-    fn location_and_migration_snapshot_use_one_call_each() {
-        let sim_world = &mut ee_sim::World::new();
-        let location = EE_SCREENS_GA_OP_UNIT << 8 | EE_SCREENS_GA_U_LOCATION as u32;
-        let player = EE_SCREENS_GA_OP_NET << 8 | EE_SCREENS_GA_N_PLAYER as u32;
-        let mut fake = Fake { floats: vec![(location, [-1.25, 4.5, 0., 0., 0., 0., 0., 0.])], ..Fake::default() };
-        let (_, _, point) = run(&mut fake, EE_SCREENS_GA_OP_UNIT, 21, &[EE_SCREENS_GA_U_LOCATION, 0], &[], sim_world);
-        assert_eq!(point[..2], [-1.25, 4.5]);
-        run(&mut fake, EE_SCREENS_GA_OP_NET, 0, &[EE_SCREENS_GA_N_PLAYER, 7], &[], sim_world);
-        assert_eq!(fake.log, [(location, 21, 0, 0), (player, 0, 7, 0)]);
-    }
-
-    #[test]
-    fn map_tile_and_tech_tile_size_off_the_table() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut fake = Fake::default();
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_MAP, 0, &[EE_SCREENS_GA_M_TILE, 3, 4], &[], sim_world).0, 0);
-        assert_eq!(fake.log, [(EE_SCREENS_GA_OP_MAP << 8 | EE_SCREENS_GA_M_TILE as u32, 0, 3, 4)]);
-        let mut fake = Fake::default();
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_TILE_SIZE, 5], &[], sim_world).0, -1);
-        let mut fake = Fake {
-            answers: vec![(EE_SCREENS_GAH_K_CLASS, 40), (EE_SCREENS_GAH_K_CLASS_TILE_SIZE, 3)],
-            ..Fake::default()
-        };
-        assert_eq!(run(&mut fake, EE_SCREENS_GA_OP_TECH, 0, &[EE_SCREENS_GA_K_TILE_SIZE, 5], &[], sim_world).0, 3);
-        assert_eq!(fake.log[1], (EE_SCREENS_GAH_K_CLASS_TILE_SIZE, 40, 0, 0));
-    }
-
-    #[test]
-    fn point_tile_round_trips_its_kept_values() {
-        let sim_world = &mut ee_sim::World::new();
-        // the fake leaves the slots as they came: the tile, x and y go in and come back in one call
-        let mut fake = Fake { answers: vec![(EE_SCREENS_GAH_PT_CALL, 1)], ..Fake::default() };
-        let (ret, i, _) = run(&mut fake, EE_SCREENS_GA_OP_POINT_TILE, 0, &[1, 7, 2, -3], &[1.0, 2.0], sim_world);
-        assert_eq!((ret, i[1], i[2], i[3]), (1, 7, 2, -3));
-        assert_eq!(fake.log, [(EE_SCREENS_GAH_PT_CALL, 0, 7, 2)]);
-        // the first selected unit likewise
-        let mut fake = Fake { answers: vec![(EE_SCREENS_GAH_FS_CALL, 1)], ..Fake::default() };
-        let (ret, i, _) = run(&mut fake, EE_SCREENS_GA_OP_FIRST_SELECTED, 0, &[9], &[], sim_world);
-        assert_eq!((ret, i[0]), (1, 9));
-        assert_eq!(fake.log, [(EE_SCREENS_GAH_FS_CALL, 0, 9, 0)]);
+    fn migration_keeps_slot_flags_and_compares_handles_even_for_an_empty_slot() {
+        use ee_sim::world::{player::Player, PlayerView};
+        assert_eq!(migration_player(None, None), MigrationPlayer { current: true, ..Default::default() });
+        assert_eq!(migration_player(None, Some(4)), MigrationPlayer::default());
+        let mut p = Player::default();
+        p.rts.mSlot = 0xfe;
+        p.fields.mBehindFirewall = true;
+        World::new().name_player(&mut p);
+        let view = PlayerView::from_player(&p);
+        let expected = MigrationPlayer { slot: 0xfe, behind_firewall: true, human: false, current: true };
+        assert_eq!(migration_player(Some(view), Some(view.handle())), expected);
     }
 
     #[test]
     fn camera_follow_in_the_original_order() {
         use FollowStep::*;
-        let unit = core::num::NonZeroUsize::new(4).unwrap();
+        let unit = UnitHandle::from_raw(4).unwrap();
         assert_eq!(follow_steps(unit), [SetZoom(0.0), SetMode(3), Focus(unit), MarkChanged, Update(0.0), SetMode(2)]);
     }
 
     #[test]
-    fn promote_keeps_the_ticks_and_selection() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut fake = Fake {
-            answers: vec![
-                (EE_SCREENS_GAH_N_CTS, 11),
-                (EE_SCREENS_GAH_N_CURRENT_TICK, 22),
-                (EE_SCREENS_GAH_N_FAST_ID, 7),
-            ],
-            ..Fake::default()
-        };
-        run(&mut fake, EE_SCREENS_GA_OP_NET, 0, &[EE_SCREENS_GA_N_PROMOTE], &[], sim_world);
-        let k = keys(&fake);
-        let at = |key| k.iter().position(|v| *v == key).unwrap();
-        assert!(at(EE_SCREENS_GAH_N_FAST_ID) < at(EE_SCREENS_GAH_N_DELETE));
-        assert!(at(EE_SCREENS_GAH_N_DELETE) < at(EE_SCREENS_GAH_N_NEW_MIGRATED));
-        assert!(fake.log.contains(&(EE_SCREENS_GAH_N_NEW_MIGRATED, 0, 11, 22)));
-        assert!(fake.log.contains(&(EE_SCREENS_GAH_N_SERVER_FAST_ID, 0, 7, 0)));
-        assert_eq!(fake.log[0], (EE_SCREENS_GAH_N_FORMAT, 0, EE_SCREENS_GA_IDS_HOST_IS_GONE, 0));
+    fn group_center_is_the_bounds_center() {
+        // bottom 10, left 2, right 6, top 4
+        assert_eq!(bounds_center([10.0, 2.0, 6.0, 4.0]), [4.0, 7.0]);
     }
 
     #[test]
-    fn quick_write_saves_only_when_open() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut write = |fake: &mut Fake| {
-            let mut fields = EeScreensGaFields::zeroed(ActionKind::Unbound);
-            fields.mFile = Some(FileHandle::from_raw(70));
-            let mut i = [EE_SCREENS_GA_E_QUICK_WRITE, 0, 0, 0, 0, 0, 0, 0];
-            ee_screens_gah_run(fake, EE_SCREENS_GA_OP_EDITOR, &mut fields, 0, &mut i, &mut [0.0; 8], sim_world);
-        };
-        let mut fake = Fake { answers: vec![(EE_SCREENS_GAH_E_NEW_SPEC, 60)], ..Fake::default() };
-        write(&mut fake);
-        assert!(!keys(&fake).contains(&EE_SCREENS_GAH_E_SAVE_INTO));
-        assert_eq!(fake.log.last(), Some(&(EE_SCREENS_GAH_E_DELETE_SPEC, 60, 0, 0)));
-        let mut fake =
-            Fake { answers: vec![(EE_SCREENS_GAH_E_NEW_SPEC, 60), (EE_SCREENS_GAH_E_OPEN, 1)], ..Fake::default() };
-        write(&mut fake);
-        assert!(fake.log.contains(&(EE_SCREENS_GAH_E_SAVE_INTO, 70, 60, 0)));
-        assert!(fake.log.contains(&(EE_SCREENS_GAH_E_SPEC_FILE_NAME, 60, 0, 0)));
+    fn a_format_takes_the_name_once() {
+        assert_eq!(format_name(b"The host '%s' is gone! %s", b"A%sB"), b"The host 'A%sB' is gone! %s\0");
+        assert_eq!(format_name(b"100%", b"A"), b"100%\0");
+        assert_eq!(format_name(b"", b"A"), b"\0");
     }
 
     #[test]
     fn mute_answers_the_volumes() {
-        let sim_world = &mut ee_sim::World::new();
-        let mut fake = Fake {
-            floats: vec![(EE_SCREENS_GAH_E_MASTER, [0.5; 8]), (EE_SCREENS_GAH_E_MUSIC, [0.25; 8])],
-            ..Fake::default()
+        let mut set = Vec::new();
+        let volumes = mute(|music| if music { 0.25 } else { 0.5 }, |music, volume| set.push((music, volume)));
+        assert_eq!(volumes, Volumes { master: 0.5, music: 0.25 });
+        assert_eq!(set, [(false, 0.0), (true, 0.0)]);
+    }
+
+    #[test]
+    fn quick_write_saves_only_when_open() {
+        let folder = std::env::temp_dir().join(format!("ee_quick_write_{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let memory = crate::gamecpp::persistent::MemFile::new(0x40, 100).into_handle();
+        memory.write_text(b"game").unwrap();
+        let write = |path: &std::path::Path| {
+            let spec = crate::gamecpp::file_spec_new();
+            // (the game's form of the path: the POSIX layer maps it back)
+            let native = path.display().to_string();
+            let game = if cfg!(windows) { native } else { format!("C:{}", native.replace('/', "\\")) };
+            spec.with(|spec| spec.spec_mut().init_path(game.as_bytes(), b"", b""));
+            write_memory_file(memory, spec);
+            assert!(!spec.is_open());
+            crate::gamecpp::file_spec_delete(spec);
         };
-        let (_, _, f) = run(&mut fake, EE_SCREENS_GA_OP_EDITOR, 0, &[EE_SCREENS_GA_E_MUTE], &[], sim_world);
-        assert_eq!((f[0], f[1]), (0.5, 0.25));
-        assert_eq!(keys(&fake)[2..], [EE_SCREENS_GAH_E_SET_MASTER, EE_SCREENS_GAH_E_SET_MUSIC]);
+        write(&folder.join("no folder").join("quick.scn"));
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+        write(&folder.join("quick.scn"));
+        assert_eq!(std::fs::read(folder.join("quick.scn")).unwrap(), b"\x04\0\0\0game");
+        crate::gamecpp::file_spec_delete(memory);
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn promote_keeps_the_ticks_and_selection() {
+        #[derive(Default)]
+        struct Client {
+            closed: bool,
+            log: Vec<(u32, Vec<u8>)>,
+            server: Option<ClientState>,
+        }
+        impl Promotion for Client {
+            fn chat_line(&mut self, string: u32, name: &[u8]) {
+                self.log.push((string, name.to_vec()));
+            }
+            fn client_state(&mut self) -> ClientState {
+                assert!(!self.closed, "the session's state is read before it goes");
+                ClientState { turns: 11, tick: 22, selection: 7 }
+            }
+            fn close_session(&mut self) {
+                self.closed = true;
+            }
+            fn start_migrated_server(&mut self, state: ClientState) {
+                assert!(self.closed, "one session at a time");
+                self.server = Some(state);
+            }
+        }
+        let mut client = Client::default();
+        promote(&mut client, b"Anna");
+        let lines = [(IDS_HOST_IS_GONE, b"Anna".to_vec()), (IDS_YOU_ARE_BEING_PROMOTED_TO_HOST, Vec::new())];
+        assert_eq!(client.log, lines);
+        assert_eq!(client.server, Some(ClientState { turns: 11, tick: 22, selection: 7 }));
+    }
+
+    #[test]
+    fn fog_target_identifies_each_viewer_of_the_same_resource() {
+        use ee_sim::units::player_objects::{HumanPlayerHandle, UnitPtrHandle};
+
+        let mut world = World::new();
+        let mut map = Box::new(ee_sim::world::Map::new(1.0));
+        world.name_map(&mut map);
+        map.reserve_tiles(1);
+        let (index, key) = map.take_next_tile(0.0).unwrap();
+        let tile = map.tile_by_array_index_mut(index as usize).unwrap();
+        for viewer in [11, 22] {
+            let mut image = ee_sim::units::obj_fields::DoppelgangerObj::default();
+            image.base.mPlayer = HumanPlayerHandle::from_raw(viewer);
+            image.base.mUnit = UnitPtrHandle::from_raw(33);
+            tile.add_doppelganger(world.register_doppelganger(image));
+        }
+        world.install_map(map);
+
+        let tile = TileKey::new(key as usize).unwrap();
+        assert_eq!(remembered(tile, &world).len(), 2);
+        for (slot, viewer) in [(0, 11), (1, 22)] {
+            assert_eq!(remembered_by(tile, slot, &world), PlayerHandle::from_raw(viewer));
+            assert_eq!(remembered_unit(tile, slot, &world), UnitHandle::from_raw(33));
+        }
     }
 }

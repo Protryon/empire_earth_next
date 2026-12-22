@@ -1,6 +1,6 @@
 //! Timed gameplay chat. The main form decides which rows scroll and whether another
 //! line is needed. Each physical row owns its text, sender colour and expiry.
-use crate::hud::main_form::*;
+use crate::hud::main_form::{display_chat_line, ChatHost};
 use crate::iced_ui::hud::{CTL_CHAT_LINE_COUNT, CTL_CHAT_LINE_FIRST};
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -66,48 +66,39 @@ impl Display<'_> {
     }
 }
 
-impl FormHost for Display<'_> {
-    fn op(&mut self, op: u32, a: i64, _: i64, _: &mut EeScreensMainFormIo, _sim_world: &mut ee_sim::World) -> i64 {
-        let index = || slot(a as u32).expect("a chat control");
-        match op {
-            EE_SCREENS_MF_OP_MODE => i64::from(self.chat.lines[index()].expires > self.now),
-            EE_SCREENS_MF_OP_CHAT_COPY => {
-                let i = index();
-                self.chat.lines[i] = self.chat.lines[i + 1].clone();
-                0
-            }
-            EE_SCREENS_MF_OP_CHAT_DISPLAY => {
-                let cut = self.cut();
-                self.chat.lines[index()] = Line {
-                    name: self.line.name.clone(),
-                    text: self.line.text[..cut].trim_end_matches(['\r', '\n']).into(),
-                    color: self.line.color,
-                    expires: self.line.expires,
-                };
-                cut as i64
-            }
-            // Cut, length and rest all use the same UTF-8 byte offsets.
-            EE_SCREENS_MF_OP_CHAT_LENGTH => self.line.text.len() as i64,
-            EE_SCREENS_MF_OP_CHAT_REST => {
-                self.line.rest(a as usize);
-                0
-            }
-            _ => unreachable!(),
-        }
+fn index(control: u32) -> usize {
+    slot(control).expect("a chat control")
+}
+
+// Cut, length and rest all use the same UTF-8 byte offsets.
+impl ChatHost for Display<'_> {
+    fn line_used(&mut self, line: u32) -> bool {
+        self.chat.lines[index(line)].expires > self.now
     }
-    fn set_text(&mut self, _: &[u8]) {
-        unreachable!()
+    fn copy_next_line(&mut self, line: u32) {
+        let i = index(line);
+        self.chat.lines[i] = self.chat.lines[i + 1].clone();
     }
-    fn text(&mut self) -> Vec<u8> {
-        unreachable!()
+    fn show_on_line(&mut self, line: u32) -> usize {
+        let cut = self.cut();
+        self.chat.lines[index(line)] = Line {
+            name: self.line.name.clone(),
+            text: self.line.text[..cut].trim_end_matches(['\r', '\n']).into(),
+            color: self.line.color,
+            expires: self.line.expires,
+        };
+        cut
     }
-    fn preview_wall(&mut self, _: &[[i32; 2]], _sim_world: &mut ee_sim::World) {
-        unreachable!()
+    fn message_length(&mut self) -> usize {
+        self.line.text.len()
+    }
+    fn drop_shown(&mut self, shown: usize) {
+        self.line.rest(shown);
     }
 }
 
 #[cfg(not(test))]
-pub(crate) fn post(name: String, text: String, color: [f32; 3], duration_ms: u32, sim_world: &mut ee_sim::World) {
+pub(crate) fn post(name: String, text: String, color: [f32; 3], duration_ms: u32) {
     use crate::iced_ui::{mailbox::mailbox, toolkit_text::FontCache};
     let now = ee_base::plat_core::time::milliseconds64();
     let line = Line { name, text, color, expires: now.saturating_add(duration_ms.max(1) as u64) };
@@ -139,20 +130,15 @@ pub(crate) fn post(name: String, text: String, color: [f32; 3], duration_ms: u32
         let face = if sender { &bold } else { &font };
         face.as_ref().map_or_else(|| s.chars().count() as f32 * h / 100.0, |font| font.measure(s) as f32)
     };
-    mailbox(|m| {
-        display_chat_line(&mut Display { chat: &mut m.hud.chat, line, now, width, measure: &measure }, sim_world)
-    });
+    mailbox(|m| display_chat_line(&mut Display { chat: &mut m.hud.chat, line, now, width, measure: &measure }));
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn post(chat: &mut Chat, text: &str, now: u64, sim_world: &mut ee_sim::World) {
+    fn post(chat: &mut Chat, text: &str, now: u64) {
         let line = Line { name: "A".into(), text: text.into(), color: [1.0, 0.0, 0.0], expires: now + 5 };
-        display_chat_line(
-            &mut Display { chat, line, now, width: 6.0, measure: &|s, _| s.chars().count() as f32 },
-            sim_world,
-        );
+        display_chat_line(&mut Display { chat, line, now, width: 6.0, measure: &|s, _| s.chars().count() as f32 });
     }
     #[test]
     fn the_chat_rest_skips_one_line_break_and_empties_the_name() {
@@ -166,9 +152,8 @@ mod tests {
 
     #[test]
     fn name_only_on_first_line_and_utf8_wraps_at_spaces_and_newlines() {
-        let sim_world = &mut ee_sim::World::new();
         let mut chat = Chat::default();
-        post(&mut chat, "un élé\n猫", 1, sim_world);
+        post(&mut chat, "un élé\n猫", 1);
         assert_eq!(chat.lines[0].name, "A");
         assert_eq!(chat.lines[0].text, "un ");
         assert_eq!(chat.lines[1].text, "élé");
@@ -178,14 +163,13 @@ mod tests {
     }
     #[test]
     fn seven_rows_scroll_and_expire_without_resetting_their_deadlines() {
-        let sim_world = &mut ee_sim::World::new();
         let mut chat = Chat::default();
         for i in 0..8 {
-            post(&mut chat, &i.to_string(), 1, sim_world);
+            post(&mut chat, &i.to_string(), 1);
         }
         assert_eq!(chat.lines[0].text, "1");
         assert_eq!(chat.lines[6].text, "7");
-        post(&mut chat, "next", 6, sim_world);
+        post(&mut chat, "next", 6);
         assert_eq!(chat.lines[0].text, "next");
         assert_eq!(chat.lines[6].expires, 6);
     }

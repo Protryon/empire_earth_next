@@ -372,7 +372,7 @@ mod live {
             frame_format: load.frame_format,
             use_pack: load.use_pack,
         };
-        library.load_animated(name, stage, &request, crate::gamecpp::texture_manager::pack, |file| {
+        library.load_animated(name, stage, &request, crate::gamecpp::preferences::settings_texture_pack, |file| {
             let path = crate::gamecpp::startup::data_path();
             ee_render::openformats::find::find_texture_in_path(path.as_deref(), file.as_bytes()).ok()
         })

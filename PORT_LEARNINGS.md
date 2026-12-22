@@ -1978,6 +1978,10 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   field, default and dump key is generated from `tools/eedata/rules_schema.json` (`rulesgen.py`); C++ reads a binary
   snapshot after each change (`Refresh`). The dump formats `(long)float_bits` as signed like the Windows 32-bit `long`
   (gate pins it); Rust's `RuleNumber::constant` truncates as x86's `cvttss2si` does (INT_MIN out of range).
+- **The float sweep of `cppgate` tested nothing on Windows.** `Path.write_text` ended its lines with CR LF there, so the
+  gate read `1.5\r` and refused almost every one of the 12,074 numbers, and that is what the digest recorded. On Linux
+  the same check failed. The input is written with LF everywhere now, and the new digest's 12,038 plain decimals were
+  each compared with exact fractions (0 wrong). A digest only says "as before": look at what it covers when recording it.
 - **cppgate after the C++ compiler is gone** compares against the Python importer (independent) and against digests
   recorded from the C++ compiler (`tools/eedata/cppgate/golden_cpp.json`), which apply while the data's texts are the
   recorded ones. A data change requires re-recording against an independent reference, not the Rust compiler itself.
@@ -48668,3 +48672,37 @@ first, its stack walk can fault again before ASan can resolve the original acces
   while the server's tick holds that lock and can wait for the World to report laggers. The first frame with cliffs
   read the texture pack through the texture manager's lock, which a texture load holds while it waits for the
   graphics system.
+
+## GX lost its statistics and its presentation check (2026-12-22)
+
+- `EE_GX_STATS` and `EE_GX_CHECK_PRESENT`, named in older sections here, are gone: GX counted only clears and scenes since
+  the 3D draws moved to the renderer, and the CPU copy of the window's picture that the check compared with is gone too.
+  `EE_RENDER_STATS=<n>` logs the renderer's draws.
+
+## An epoch put in front of the others finds the rules that count epochs
+
+- `eedata.py extra --front-epoch` adds an epoch before the prehistoric age. A computer players' game on that data,
+  started one epoch later, must play tick for tick like the same game on the plain data. Whatever still uses an
+  epoch's number where it means a certain age shows up as a difference.
+- It found the random-map scripts' `$StartEpoch`, and the Age of AI's home guards, towers and prophets, which were sized
+  by the number (`view.epoch`) and now go by the age (`view.era`). Reading the code had missed all of them.
+- `ee_game::mods` runs before the first table is read, at the start of the network. The table reader's folder is not
+  set there yet, so `read_own_table` takes it as an argument.
+
+## State loaded "on first use" is loaded by whoever asks first (2026-12-22)
+
+- The mods loaded on the first call of `mods::active()`. The texture pack's log then began to ask it, from the
+  preferences, before the data path existed: no table could be read, and that failure was kept for the whole run.
+  `mods::start()` now loads them at one place (`update_data_paths`), and `active()` before that is "no mods".
+- Unit tests did not show it; the first run of the real program did.
+
+## A picture's frames end where the next file is missing
+
+- `x.png`, `x@1.png`, ... are found one by one over the search path. With a mod's folder in front, a mod's picture with
+  one frame took the game's later frames of the same name. The import writes an empty file after a picture's last
+  frame, and `find_texture` stops there.
+
+## A number that is none is equal to nothing
+
+- `bld_market_10` has four texture coordinates that are NaN. A model compared with its own copy by `==` differs then.
+  Compare such data by bits, or let NaN equal NaN (`ee_models::cem`).

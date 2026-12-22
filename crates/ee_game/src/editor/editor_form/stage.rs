@@ -18,7 +18,7 @@ pub(crate) trait EditorStage {
     fn set_game_view(&mut self, rectangle: [f32; 4]);
     /// The frame's passes over the view redone and the camera following nothing.
     fn restart_view(&mut self, camera: &CameraTargets);
-    /// The mini map's view rectangle refreshed (if there is one), then the mini map.
+    /// The mini map laid out again.
     fn refresh_minimap(&mut self, sim_world: &mut ee_sim::World);
     /// The camera in the player's preferred mode.
     fn restore_camera(&mut self, sim_world: &mut ee_sim::World);

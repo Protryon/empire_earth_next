@@ -9,35 +9,36 @@ use crate::world::outputs::Acquired;
 use crate::world::unit_class_fields::{GraphicEffectHandle, GraphicObjectHandle};
 
 // ---- the original's constants
-const UNIT_TYPE_SETTLEMENT: i64 = 0x2b;
-const UNIT_TYPE_TOWN_CENTER: i64 = 0x23;
-const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING: i64 = 0x2d6;
-const UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING: i64 = 0x2d9;
-const UNIT_TYPE_ARCH06_LONG_BOW_FLAMING: i64 = 0x2dd;
-const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN: i64 = 0xa;
-const UNIT_TYPE_ARCH05_COMPOSITE_BOW: i64 = 0xf;
-const UNIT_TYPE_ARCH06_LONG_BOW: i64 = 0x11;
-const UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER: i64 = 0x2e6;
-const UNIT_TYPE_INF06_LONG_SWORD_CRUSADER: i64 = 0x2e7;
-const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER: i64 = 0x2e8;
-const UNIT_TYPE_CAV06_KNIGHT_CRUSADER: i64 = 0x2e9;
-const UNIT_TYPE_INF04_SHORT_SWORD: i64 = 0x16;
-const UNIT_TYPE_INF06_LONG_SWORD: i64 = 0x17;
-const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY: i64 = 0x89;
-const UNIT_TYPE_CAV06_KNIGHT: i64 = 0x8b;
-const UNIT_TYPE_EMISSARY: i64 = 0x2d4;
-const UNIT_TYPE_PRIEST: i64 = 1;
-const UNIT_TYPE_PATH_POINT: i64 = 0xdf;
-const UNIT_TYPE_WALL_SPACE: i64 = 0x2fe;
-const UNIT_TYPE_GATE_PALISADES: i64 = 0x311;
-const UNIT_TYPE_ROBOTIC_FARM: i64 = 0x33a;
-const UNIT_TYPE_SPACE_FALLOW_FARM: i64 = 0x33b;
-const UNIT_TYPE_AIRPORT: i64 = 0x42;
-const UNIT_TYPE_FOUNDATION6X6: i64 = 0x168;
-const UNIT_TYPE_FOUNDATION_AIRPORT: i64 = 0x2cd;
-const UNIT_TYPE_FARM: i64 = 0x2a;
-const UNIT_TYPE_GRANARY: i64 = 0x34;
-const UNIT_TYPE_GRANARY_IMPROVED: i64 = 0x2ba;
+const UNIT_TYPE_SETTLEMENT: i64 = ee_data::known::unit::B_SETTLEMENT as i64;
+const UNIT_TYPE_TOWN_CENTER: i64 = ee_data::known::unit::B_TOWN_CENTER as i64;
+const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN_FLAMING: i64 = ee_data::known::unit::ARCH03_SIMPLE_BOWMAN_FLAMING as i64;
+const UNIT_TYPE_ARCH05_COMPOSITE_BOW_FLAMING: i64 = ee_data::known::unit::ARCH05_COMPOSITE_BOW_FLAMING as i64;
+const UNIT_TYPE_ARCH06_LONG_BOW_FLAMING: i64 = ee_data::known::unit::ARCH06_LONG_BOW_FLAMING as i64;
+const UNIT_TYPE_ARCH03_SIMPLE_BOWMAN: i64 = ee_data::known::unit::ARCH03_SIMPLE_BOWMAN as i64;
+const UNIT_TYPE_ARCH05_COMPOSITE_BOW: i64 = ee_data::known::unit::ARCH05_COMPOSITE_BOW as i64;
+const UNIT_TYPE_ARCH06_LONG_BOW: i64 = ee_data::known::unit::ARCH06_LONG_BOW as i64;
+const UNIT_TYPE_INF04_SHORT_SWORD_CRUSADER: i64 = ee_data::known::unit::INF04_SHORT_SWORD_CRUSADER as i64;
+const UNIT_TYPE_INF06_LONG_SWORD_CRUSADER: i64 = ee_data::known::unit::INF06_LONGSWORD_CRUSADER as i64;
+const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER: i64 =
+    ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY_CRUSADER as i64;
+const UNIT_TYPE_CAV06_KNIGHT_CRUSADER: i64 = ee_data::known::unit::CAV06_KNIGHT_CRUSADER as i64;
+const UNIT_TYPE_INF04_SHORT_SWORD: i64 = ee_data::known::unit::INF04_SHORT_SWORD as i64;
+const UNIT_TYPE_INF06_LONG_SWORD: i64 = ee_data::known::unit::INF06_LONGSWORD as i64;
+const UNIT_TYPE_CAV04_BRONZE_SPEAR_CAVALRY: i64 = ee_data::known::unit::CAV04_BRONZE_SPEAR_CAVALRY as i64;
+const UNIT_TYPE_CAV06_KNIGHT: i64 = ee_data::known::unit::CAV06_KNIGHT as i64;
+const UNIT_TYPE_EMISSARY: i64 = ee_data::known::unit::EMISSARY as i64;
+const UNIT_TYPE_PRIEST: i64 = ee_data::known::unit::PRIEST as i64;
+const UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
+const UNIT_TYPE_WALL_SPACE: i64 = ee_data::known::unit::B_WALL_SPACE as i64;
+const UNIT_TYPE_GATE_PALISADES: i64 = ee_data::known::unit::B_GATE_PALISADES as i64;
+const UNIT_TYPE_ROBOTIC_FARM: i64 = ee_data::known::unit::B_ROBOTIC_FARM as i64;
+const UNIT_TYPE_SPACE_FALLOW_FARM: i64 = ee_data::known::unit::SPACE_FALLOW_FARM as i64;
+const UNIT_TYPE_AIRPORT: i64 = ee_data::known::unit::B_AIRPORT as i64;
+const UNIT_TYPE_FOUNDATION6X6: i64 = ee_data::known::unit::FOUNDATION_6X6 as i64;
+const UNIT_TYPE_FOUNDATION_AIRPORT: i64 = ee_data::known::unit::FOUNDATION_AIRPORT as i64;
+const UNIT_TYPE_FARM: i64 = ee_data::known::unit::B_FARM as i64;
+const UNIT_TYPE_GRANARY: i64 = ee_data::known::unit::B_GRANARY as i64;
+const UNIT_TYPE_GRANARY_IMPROVED: i64 = ee_data::known::unit::B_GRANARY_IMPROVED as i64;
 const CIV_POWER_FLAMING_ARROWS: i64 = 0x26;
 const CIV_POWER_CRUSADERS: i64 = 0x29;
 const CIV_POWER_EMISSARIES: i64 = 0x2b;
@@ -57,15 +58,15 @@ const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 
 const MOVEMENT_AIR: i64 = 1;
-const TECH_WALL_SPACE: i64 = 15013;
-const TECH_GATE_SPACE: i64 = 15014;
+const TECH_WALL_SPACE: i64 = ee_data::known::tech::B_WALL_SPACE as i64;
+const TECH_GATE_SPACE: i64 = ee_data::known::tech::B_GATE_SPACE as i64;
 /// `kTechNone` (PlayEffect's none)
 /// the anti-air ammunition (`mAmmoType` 0x3c): its searches walk the unit list
 const AMMO_ANTI_AIR: i64 = 0x3c;
 /// the foundation upgrades of the sizes 1, 2 and 3-4 (`mUnitClassUpgrades[0x136 / 0x132 / 0x133]`)
-const FOUNDATION_1: i64 = 0x136;
-const FOUNDATION_2: i64 = 0x132;
-const FOUNDATION_3: i64 = 0x133;
+const FOUNDATION_1: i64 = ee_data::known::unit::FOUNDATION_1X1 as i64;
+const FOUNDATION_2: i64 = ee_data::known::unit::FOUNDATION_2X2 as i64;
+const FOUNDATION_3: i64 = ee_data::known::unit::FOUNDATION_3X3 as i64;
 
 pub(super) fn influence_rect(
     [bottom, left, right, top]: [i32; 4],
@@ -733,7 +734,7 @@ pub trait UbHost {
     fn read_site<R>(&self, read: impl FnOnce(&Self::Site) -> R, sim_world: &crate::World) -> R;
 
     fn utility_result(&self, unit: u64, sim_world: &crate::World) -> UtilityResult;
-    fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh);
+    fn refresh_health(&mut self, refresh: <Self::Site as SiteEdit>::Refresh, sim_world: &mut crate::World);
     fn deselect(&mut self, source: Placement, sim_world: &mut crate::World);
     fn update_group(
         &mut self,
@@ -1190,7 +1191,7 @@ fn replace<H: ConstructionHost + ?Sized>(
         sim_world,
     );
     if let Some(refresh) = refresh {
-        h.refresh_health(refresh);
+        h.refresh_health(refresh, sim_world);
     }
     let (old, first_part) = h.swap_queues(unit, new, None, sim_world);
     if replace_children && first_part {
@@ -1281,7 +1282,7 @@ fn initialize_site(
             sim_world,
         );
         match event {
-            FoundationEvent::Refresh(post) => h.refresh_health(post),
+            FoundationEvent::Refresh(post) => h.refresh_health(post, sim_world),
             FoundationEvent::AddUnseen => h.add_unseen(unit, sim_world),
             FoundationEvent::Ready(kind) => return kind,
         }
@@ -1656,7 +1657,7 @@ impl HealthBatch {
         let mut records = Game::for_owner(owner);
         loop {
             let pending = post.map(|post| {
-                post.ui.deliver();
+                post.ui.deliver(sim_world);
                 post.walk
             });
             post = records.records(
@@ -2087,8 +2088,8 @@ pub mod game {
             )
         }
 
-        fn refresh_health(&mut self, refresh: crate::world::ui_posts::IconRefresh) {
-            refresh.deliver();
+        fn refresh_health(&mut self, refresh: crate::world::ui_posts::IconRefresh, sim_world: &mut crate::World) {
+            refresh.deliver(sim_world);
         }
         fn deselect(&mut self, source: Placement, sim_world: &mut crate::World) {
             crate::units::selection::deselect_unit(

@@ -13,7 +13,7 @@ const ACTION_MOVE_TO_WAITING_AREA: i64 = 4023;
 const ACTION_MOVE_TO_RESOURCE: i64 = 8008;
 const ACTION_MOVE_TO_REPAIR_SITE: i64 = 8017;
 /// `kUnitTypeFarm`; `kUnitCategoryLandCitizen`, `kUnitCategoryNavalCitizen`
-pub(super) const UNIT_TYPE_FARM: i32 = 0x2a;
+pub(super) const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
 const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 /// the animal id of a class that is no animal (a mine's)
@@ -485,7 +485,7 @@ mod tests {
                 (&store as &dyn crate::world::game_hooks::GameWorld).update(|world| order.first(&store, &mines, world));
             crate::units::uu_direct::ai_random_shuffle(&mut mines, |lo, hi| expected.generate_int(lo, hi));
             assert_eq!(first, mines.first().copied());
-            assert_eq!(store.shared().random.seed(), expected.seed);
+            assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
         }
     }
 

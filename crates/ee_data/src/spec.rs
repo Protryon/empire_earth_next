@@ -61,7 +61,10 @@ pub struct Ref {
     pub field: &'static str,
     pub table: &'static str,
     pub none: &'static [i32],
+    /// The text `never` is the table's count: a place past every row's.
     pub never: bool,
+    /// The record counts the places from 1; 0, the text `none`, is no row.
+    pub from_one: bool,
 }
 
 /// A field that follows from the position (epochs.yaml): a * position + b where left out.

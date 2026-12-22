@@ -219,17 +219,17 @@ mod tests {
         let mut w = world();
         use crate::scenario::world_views::ScenarioContext;
         let empty = ScenarioContext::default();
-        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(9, 0, 0), sim_world)), 9);
-        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(0, 0x30, 0), sim_world)), -1);
-        let world = crate::World::new();
-        let scene = ScenarioContext { shared: Some(&world.shared), ..empty };
-        let reference = ee_base::random::RandomStream::default();
+        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(9, 0, 0), sim_world), sim_world), 9);
+        assert_eq!(empty.choose_class(ClassPick::filtered(&mut w, f(0, 0x30, 0), sim_world), sim_world), -1);
+        let shared = sim_world.shared.clone();
+        let scene = ScenarioContext { shared: Some(&shared), ..empty };
+        let mut reference = ee_base::random::RandomStream::default();
         for (family, choices) in [(0, vec![0, 1, 3, 5]), (0x75, vec![3, 5]), (6, vec![5])] {
             let pick = ClassPick::filtered(&mut w, f(0, family, 0), sim_world);
             let expected = choices[reference.generate_int(0, choices.len() as i32 - 1) as usize];
             assert_eq!(pick, ClassPick::Draw(choices));
-            assert_eq!(scene.choose_class(pick), expected);
-            assert_eq!(scene.seed(), reference.seed());
+            assert_eq!(scene.choose_class(pick, sim_world), expected);
+            assert_eq!(scene.seed(sim_world), reference.seed());
         }
     }
 }

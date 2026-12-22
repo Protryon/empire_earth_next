@@ -85,10 +85,10 @@ pub(super) fn quake_camera(
     shake: Option<[f32; 2]>,
     sim_world: &mut ee_sim::World,
 ) {
-    let target = crate::gamecpp::records::calamity_links(handle).mTargetLocation;
+    let target = super::records::calamity(handle, sim_world).links.mTargetLocation;
     let view = super::rast::game_viewport().camera_inverse.apply_point(target);
     let factor = epicenter_factor(view, volume, minimum, falloff);
-    crate::gamecpp::records::edit_calamity(handle, |r| r.fields.mEpicenterFactor = factor);
+    sim_world.active_casts.head_mut(handle).fields.mEpicenterFactor = factor;
     let Some([angle, base]) = shake.filter(|_| factor >= 0.11) else { return };
     let first = (|world: &mut ee_sim::World| {
         let index = ee_sim::world::WorldView::from_world(world)?.current_player_index();
@@ -100,11 +100,11 @@ pub(super) fn quake_camera(
     }
     let amplitude = base * factor;
     capture(cap::CAL_W_SHAKE, 0, 0, angle, amplitude);
-    let mut at = super::camera_io::location(sim_world);
+    let mut at = super::camera_io::location(_owner);
     at.x += um_cos(angle) * amplitude;
     at.y += um_cos(std::f32::consts::FRAC_PI_2 - angle) * amplitude;
     super::camera_io::set_location(&at, true, true, sim_world, _owner);
-    crate::gamecpp::records::edit_calamity(handle, |r| r.links.mShakeLocation = at);
+    sim_world.active_casts.head_mut(handle).links.mShakeLocation = at;
 }
 
 fn epicenter_factor(mut view: Ge3DPoint, volume: f32, minimum: f32, falloff: f32) -> f32 {

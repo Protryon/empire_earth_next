@@ -10,7 +10,6 @@ struct Surface {
     height: u32,
     bytes_per_row: u32,
     pixels: Vec<u8>,
-    no_alpha: bool,
     lock_fails: bool,
     locks: u32,
 }
@@ -25,7 +24,6 @@ impl Surface {
             height,
             bytes_per_row,
             pixels: vec![0; (bytes_per_row * height) as usize],
-            no_alpha: false,
             lock_fails: false,
             locks: 0,
         }
@@ -38,11 +36,6 @@ impl Surface {
     fn set_pixel32(&mut self, x: usize, y: usize, value: u32) {
         let at = self.at(x, y);
         self.pixels[at..at + 4].copy_from_slice(&value.to_le_bytes());
-    }
-
-    fn pixel32(&self, x: usize, y: usize) -> u32 {
-        let at = self.at(x, y);
-        u32::from_le_bytes(self.pixels[at..at + 4].try_into().unwrap())
     }
 }
 
@@ -58,9 +51,6 @@ impl SurfTarget for Surface {
     }
     fn pixel_height(&self) -> u32 {
         self.height
-    }
-    fn no_alpha(&self) -> bool {
-        self.no_alpha
     }
     fn with_pixels(&mut self, access: &mut dyn FnMut(&mut [u8], u32)) -> FileResult {
         if self.lock_fails {
@@ -79,7 +69,6 @@ struct File {
     opens: u32,
     closes: u32,
     written: Vec<u8>,
-    contents: Vec<u8>,
 }
 
 impl SurfFile for File {
@@ -100,20 +89,9 @@ impl SurfFile for File {
         self.closes += 1;
         Ok(())
     }
-    fn set_position(&mut self, _: i32, _: bool) -> FileResult {
-        Ok(())
-    }
     fn write(&mut self, data: &[u8]) -> FileResult {
         self.written.extend_from_slice(data);
         Ok(())
-    }
-    fn read(&mut self, out: &mut [u8]) -> FileResult<u32> {
-        let n = out.len().min(self.contents.len());
-        out[..n].copy_from_slice(&self.contents[..n]);
-        Ok(n as u32)
-    }
-    fn length(&self) -> FileResult<u32> {
-        Ok(self.contents.len() as u32)
     }
 }
 
@@ -144,6 +122,7 @@ fn a_bmp_is_bottom_up_bgr_with_two_trailing_bytes() {
 #[test]
 fn a_bmp_refuses_a_file_open_for_reading_and_stops_at_a_failed_lock() {
     let mut surface = Surface::new(2, 2, 16);
+    const K_FILE_ACCESS_READ: u32 = 1;
     let mut file = File { open: true, access: K_FILE_ACCESS_READ, ..File::default() };
     assert_eq!(save_surface(&mut surface, &mut file, ScreenshotFormat::Bmp), Err(FAILED));
     assert!(file.written.is_empty());
@@ -153,74 +132,6 @@ fn a_bmp_refuses_a_file_open_for_reading_and_stops_at_a_failed_lock() {
     assert_eq!(save_surface(&mut surface, &mut file, ScreenshotFormat::Bmp), Err(FAILED));
     assert_eq!(file.written.len(), 54);
     assert_eq!(file.closes, 1);
-}
-
-/// A PNG of stored deflate blocks.
-fn png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
-    fn crc(data: &[u8]) -> u32 {
-        let mut c = 0xffff_ffffu32;
-        for &b in data {
-            c ^= u32::from(b);
-            for _ in 0..8 {
-                c = (c >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(c & 1));
-            }
-        }
-        !c
-    }
-    fn chunk(out: &mut Vec<u8>, kind: &[u8], data: &[u8]) {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-        let mut body = kind.to_vec();
-        body.extend_from_slice(data);
-        out.extend_from_slice(&body);
-        out.extend_from_slice(&crc(&body).to_be_bytes());
-    }
-    let mut out = vec![0x89, b'P', b'N', b'G', 13, 10, 26, 10];
-    let mut ihdr = width.to_be_bytes().to_vec();
-    ihdr.extend_from_slice(&height.to_be_bytes());
-    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-    chunk(&mut out, b"IHDR", &ihdr);
-    let mut raw = Vec::new();
-    for row in rgba.chunks(width as usize * 4) {
-        raw.push(0);
-        raw.extend_from_slice(row);
-    }
-    let mut z = vec![0x78, 0x01, 1];
-    z.extend_from_slice(&(raw.len() as u16).to_le_bytes());
-    z.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());
-    z.extend_from_slice(&raw);
-    let (mut a, mut b) = (1u32, 0u32);
-    for &c in &raw {
-        a = (a + u32::from(c)) % 65521;
-        b = (b + a) % 65521;
-    }
-    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
-    chunk(&mut out, b"IDAT", &z);
-    chunk(&mut out, b"IEND", &[]);
-    out
-}
-
-#[test]
-fn a_png_lands_in_the_top_left_corner_and_a_larger_one_is_refused() {
-    let mut surface = Surface::new(3, 3, 32);
-    let mut file = File { contents: png(2, 1, &[10, 20, 30, 40, 50, 60, 70, 80]), ..File::default() };
-    assert_eq!(load_png(&mut surface, &mut file), Ok(()));
-    assert_eq!(surface.pixel32(0, 0), 0x280a_141e);
-    assert_eq!(surface.pixel32(1, 0), 0x5032_3c46);
-    assert_eq!(surface.pixel32(2, 0), 0);
-    assert_eq!((file.opens, file.closes, file.access), (1, 1, K_FILE_ACCESS_READ));
-
-    let mut surface = Surface::new(1, 1, 32);
-    let mut file = File { contents: png(2, 1, &[0; 8]), ..File::default() };
-    assert_eq!(load_png(&mut surface, &mut file), Err(FAILED));
-    assert_eq!(surface.locks, 0);
-
-    let mut file = File { contents: png(2, 1, &[0; 8]), ..File::default() };
-    assert_eq!(png_size(&mut file), Ok([2, 1]));
-    // an open file must be open for reading
-    let mut file = File { open: true, access: K_FILE_ACCESS_WRITE, contents: png(2, 1, &[0; 8]), ..File::default() };
-    assert_eq!(png_size(&mut file), Err(FAILED));
-    let mut file = File { contents: b"not a png".to_vec(), ..File::default() };
-    assert_eq!(png_size(&mut file), Err(FAILED));
 }
 
 fn close_to(got: u8, want: u8, tolerance: i32) -> bool {

@@ -22,8 +22,6 @@ const EFFECT_CLICK_UNIT: i64 = 0xd3;
 const SERVER_OPEN: i64 = 0;
 const SERVER_RUNNING: i64 = 3;
 const SERVER_PAUSED: i64 = 4;
-/// The video memory assumed at least (three buffers of 640 x 480 x 16 bits, about).
-const VIDEO_MEMORY_MINIMUM: u32 = 0x3e8000;
 
 /// `GEVideoMode`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -132,14 +130,6 @@ pub fn mode_listed(mode: &EeGamecppVideoMode, last: &EeGamecppVideoMode, support
         && (mode.bit_count != last.bit_count || mode.height != last.height || mode.width != last.width)
 }
 
-/// Whether three buffers of the mode fit the video memory (when it is known).
-pub fn mode_fits(mode: &EeGamecppVideoMode, memory: Option<u32>) -> bool {
-    match memory {
-        Some(m) => m >= (mode.bit_count / 8).wrapping_mul(mode.height).wrapping_mul(mode.width).wrapping_mul(3),
-        None => true,
-    }
-}
-
 /// A mode's name ("640 x 480 x 16 Bit").
 pub fn mode_name(mode: &EeGamecppVideoMode) -> String {
     format!("{} x {} x {} Bit", mode.width, mode.height, mode.bit_count)
@@ -180,7 +170,7 @@ pub fn display_clear() {
 }
 
 /// `EEEnumerateDisplayDevices`: every rasterizer that activates, its screens, and their 16-bit (and supported
-/// 32-bit) modes of at least 640 x 480 whose three buffers fit the video memory; nothing while one is active.
+/// 32-bit) modes of at least 640 x 480; nothing while one is active.
 pub fn enumerate_display_devices(graphics: &ee_render::renderer::system::Graphics) {
     let mut last = EeGamecppVideoMode {
         pixel_format: ee_render::gestate::PixelFormatId::A8R8G8B8,
@@ -202,13 +192,8 @@ pub fn enumerate_display_devices(graphics: &ee_render::renderer::system::Graphic
             let on_screen = super::rast::rast_of(rasterizer, j as u32);
             let (name, supports_32, modes) = super::gfxops_direct::dx7_screen_info(on_screen);
             let mut screen = DisplayScreen { name, modes: Vec::new(), index: j as u32 };
-            let memory = graphics.with_gx(|gx| on_screen.total_video_memory(gx));
-            let known = memory.is_some();
-            let memory = memory.unwrap_or(0).max(VIDEO_MEMORY_MINIMUM);
             for (k, mode) in modes {
-                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32)
-                    && mode_fits(&mode, known.then_some(memory))
-                {
+                if mode_listed(&mode, &last, mode.bit_count == 32 && supports_32) {
                     screen.modes.push(DisplayMode { name: mode_name(&mode).into_bytes(), mode, index: k });
                 }
                 last = mode;
@@ -501,9 +486,6 @@ mod tests {
         assert!(mode_listed(&mode(640, 480, 32), &none, true));
         assert!(!mode_listed(&mode(320, 240, 16), &none, false));
         assert!(!mode_listed(&mode(800, 600, 16), &mode(800, 600, 16), false));
-        assert!(mode_fits(&mode(800, 600, 16), Some(VIDEO_MEMORY_MINIMUM)));
-        assert!(!mode_fits(&mode(1600, 1200, 32), Some(VIDEO_MEMORY_MINIMUM)));
-        assert!(mode_fits(&mode(1600, 1200, 32), None));
         assert_eq!(mode_name(&mode(1024, 768, 32)), "1024 x 768 x 32 Bit");
         assert_eq!(std::mem::size_of::<EeGamecppVideoMode>(), 5 * std::mem::size_of::<u32>());
     }

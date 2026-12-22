@@ -39,7 +39,6 @@ impl Selection for AreaSite {
 pub struct EeCpPlaceCtx {
     /// Placement and trace work can continue after the controller borrow ends.
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
-    pub(crate) random: std::sync::Arc<ee_base::random::RandomStream>,
     pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
     pub player: u64,
@@ -55,7 +54,6 @@ use crate::astar::{cm_queries::CmArea, continent_grid::TilePoint, world_view::se
 struct Game<'a> {
     world: &'a mut crate::World,
     ctx: &'a EeCpPlaceCtx,
-    random: &'a ee_base::random::RandomStream,
     scopes: Vec<Option<pc::EeCpPlaceScope>>,
     /// The centres under construction, by the key each will be listed under.
     pending_centers: Vec<(crate::ids::CenterHandle, lists::CpCenter)>,
@@ -327,7 +325,7 @@ impl PlaceHost for Game<'_> {
     fn scope_close(&mut self, scope: u64) {
         let s = scope.checked_sub(1).and_then(|i| self.scopes.get_mut(i as usize)).and_then(Option::take);
         if let Some(s) = s {
-            s.finish_placement(None);
+            s.finish_placement(self.world);
         }
     }
     fn resolve(&mut self, id: u32) -> u64 {
@@ -495,7 +493,7 @@ impl PlaceHost for Game<'_> {
         AssessSite { player: crate::ai::CpHandle(self.ctx.player), tile, strict_class, access }.apply_in(self.world)
     }
     fn random(&mut self, max: i32) -> i32 {
-        self.random.generate_int(0, max)
+        self.world.draw_int(0, max)
     }
     fn sort_order(&mut self, keys: &[i64]) -> Vec<usize> {
         super::place_world::sort_order(keys).into_iter().map(|i| i as usize).collect()
@@ -644,7 +642,7 @@ impl Game<'_> {
 
 /// Searches and nested centre callbacks use the same player and world.
 fn game_in<'a>(world: &'a mut crate::World, ctx: &'a EeCpPlaceCtx) -> Game<'a> {
-    Game { world, ctx, random: &ctx.random, scopes: Vec::new(), pending_centers: Vec::new() }
+    Game { world, ctx, scopes: Vec::new(), pending_centers: Vec::new() }
 }
 
 /// Build replacement site lists without retaining a player borrow during
@@ -717,12 +715,7 @@ impl SiteSearch {
 
 /// Record the request, run the candidate search, and digest the resulting
 /// centres before returning to Lua. No game callbacks interrupt placement.
-pub(crate) fn search_site(
-    world: &mut crate::World,
-    me: u64,
-    request: pl::SiteRequest<'_>,
-    random: Option<&ee_base::random::RandomStream>,
-) -> EeCpPlaceResult {
+pub(crate) fn search_site(world: &mut crate::World, me: u64, request: pl::SiteRequest<'_>) -> EeCpPlaceResult {
     const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
     let player = world.player_by_handle(me).expect("registered player");
     let mut ctx = super::player_game::controller(world, player).expect("computer player");
@@ -743,9 +736,6 @@ pub(crate) fn search_site(
     }
     let found = search.map_or(EeCpPlaceResult::MISSING, |s| {
         let mut game = game_in(world, &ctx);
-        if let Some(random) = random {
-            game.random = random;
-        }
         pl::next_place_search(&mut game, &s.placement.rust, request, &s.area)
     });
     if let Some(mut note) = scope {
@@ -754,7 +744,7 @@ pub(crate) fn search_site(
         note.word(found.y as u32);
         note.word(found.gap as u32);
         note.record_centers_in(world, me);
-        note.finish_placement(None);
+        note.finish_placement(world);
     }
     found
 }
@@ -813,7 +803,7 @@ impl CenterReleases {
     ) -> Option<crate::units::FinalRelease> {
         let mut game = game_in(world, ctx);
         loop {
-            let (center, scope, clear) = if let Some((center, scope)) = self.pending.take() {
+            let (center, mut scope, clear) = if let Some((center, scope)) = self.pending.take() {
                 (center, scope, true)
             } else {
                 let center = self.remaining.next()?;
@@ -840,11 +830,13 @@ impl CenterReleases {
                 if clear {
                     record.main = lists::EE_CP_LISTS_NONE;
                 }
-                if let Some(mut s) = scope {
+                if let Some(s) = &mut scope {
                     s.center_state(record);
-                    s.finish_placement(None);
                 }
             });
+            if let Some(s) = scope {
+                s.finish_placement(game.world);
+            }
         }
     }
 }
@@ -870,7 +862,7 @@ pub(super) fn center_load_in(
         }
     });
     if let Some(scope) = scope {
-        scope.finish_placement(None);
+        scope.finish_placement(sim_world);
     }
     {
         let world = &mut *sim_world;
@@ -901,7 +893,7 @@ pub(super) fn center_save_at_in(
     let status = super::resource_center::save(f, &record);
     if let Some(mut scope) = scope {
         scope.word(status as u32);
-        scope.finish_placement(None);
+        scope.finish_placement(sim_world);
     }
     status
 }
@@ -947,7 +939,7 @@ pub(crate) fn strategy_center(world: &crate::World, player: u64, index: usize) -
     if let Some(mut s) = scope {
         s.word(tile[0] as u32);
         s.word(tile[1] as u32);
-        s.finish_placement(None);
+        s.finish_placement(world);
     }
     tile
 }

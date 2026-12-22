@@ -298,7 +298,11 @@ impl TriggerState {
             let animation_finished = u.complex.mIsAnimationPaused || {
                 let class = u.unit.mUnitClass.and_then(|id| world.class(id));
                 let handle = super::uu_body::linked_graphic(world, u, class).raw() as u64;
-                world.shared.graphics.fields(handle).is_some_and(|g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
+                world
+                    .shared
+                    .graphics
+                    .with_fields(handle, |g| g.mFrameCounts[u.complex.mAnimation as usize] == 1)
+                    .unwrap_or(false)
             };
             return Self { animation_finished, ..Default::default() };
         }
@@ -739,10 +743,10 @@ const GOAL_EXPLORE: u32 = 10;
 const GOAL_CAST_CALAMITY: u32 = 11;
 const FAMILY_BUILDING: u32 = 3;
 const TERRAIN_SPACE: i32 = 12;
-const UNIT_TYPE_CAPITOL: u32 = 0x29;
-const UNIT_TYPE_SPACE_TURRET: u32 = 0x302;
-const UNIT_TYPE_ORBITAL_SPACE_STATION: u32 = 0x31f;
-const UNIT_TYPE_SPACE_DOCK: u32 = 0x2d8;
+const UNIT_TYPE_CAPITOL: u32 = ee_data::known::unit::B_CAPITOL as u32;
+const UNIT_TYPE_SPACE_TURRET: u32 = ee_data::known::unit::B_SPACE_TURRET as u32;
+const UNIT_TYPE_ORBITAL_SPACE_STATION: u32 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as u32;
+const UNIT_TYPE_SPACE_DOCK: u32 = ee_data::known::unit::B_SPACE_DOCK as u32;
 /// the "no heading" marker of `mInitialContactHeading` (EEUnitAI.cpp `kUnitAINoHeading`)
 const NO_HEADING: f32 = -10000.0;
 /// `kUnitAIDiveDepth`: the bottom of space

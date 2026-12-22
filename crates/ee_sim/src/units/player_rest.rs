@@ -550,7 +550,7 @@ impl GameResult {
 }
 
 /// `kUnitTypeRoboticFarm`, the unit set of buildings whose footprint is never cleared
-const TYPE_ROBOTIC_FARM: i32 = 0x33a;
+const TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
 const SET_NO_FOOTPRINT: i64 = 0x4c;
 
 /// Keep the initial dimensions, occupant order and sorted ring across moves.
@@ -1037,7 +1037,7 @@ pub fn dead_unit_statistic(category: u64, family: u64, unit_type: u64, max_veloc
     const NAVAL_CITIZEN: u64 = 0x16;
     const FAMILY_HERO: u64 = 8;
     const FAMILY_ANIMAL: u64 = 0x11;
-    const TYPE_PATH_POINT: u64 = 0xdf;
+    const TYPE_PATH_POINT: u64 = ee_data::known::unit::PATHPOINT as u64;
     if category == RESOURCE || category == AMBIENT || family == FAMILY_ANIMAL || unit_type == TYPE_PATH_POINT {
         return 0;
     }

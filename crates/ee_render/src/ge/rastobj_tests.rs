@@ -55,7 +55,7 @@ fn a_rasterizer_starts_inactive_with_its_name() {
     let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
     calls();
     let r = rasterizer(0x10);
-    assert_eq!((r.culling(), r.screen_id(), r.is_activated()), (2, 1, false));
+    assert_eq!((r.screen_id(), r.is_activated()), (1, false));
     assert_eq!(r.name(), "name");
     drop(r);
     assert_eq!(calls(), []);
@@ -73,34 +73,15 @@ fn a_screen_record_starts_as_the_original_and_deactivate_releases_its_surfaces()
         r.screens.push(Box::new(EeGeRastScreen::new(crate::ge::cppobj::testing::screen())));
     }
     assert_eq!(std::ptr::from_ref(r.screen(0)), first);
-    r.screen_mut(1).set_state(EeGeRastState::WaitForVSync, 0);
-    assert!(!r.screen(1).wait_for_vsync);
     let s = r.screen_mut(0);
     assert_eq!(s.screen, screen);
-    assert!(s.wait_for_vsync && !s.is_screen_activated && !s.has_texture);
-    assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (1.0, 0.0, 1.0, 1.0));
+    assert!(s.wait_for_vsync && !s.is_screen_activated);
     assert_eq!(s.viewport, GeViewport::default());
     s.primary_surface = Some(crate::ge::cppobj::testing::surface());
     calls();
     r.deactivate(&mut crate::ge::cppobj::outer_gx());
     assert_eq!(calls(), [Call::SurfaceRelease]);
     assert_eq!(r.screen_count(), 0);
-}
-
-#[test]
-fn the_setters_record_each_state_and_the_fog_range_its_scale() {
-    let _lock = STATICS.lock().unwrap_or_else(|e| e.into_inner());
-    let mut r = rasterizer(0x10);
-    r.screens.push(Box::new(EeGeRastScreen::new(crate::ge::cppobj::testing::screen())));
-    r.screen_mut(0).set_state(EeGeRastState::ZCompare, 7);
-    r.screen_mut(0).set_state(EeGeRastState::FogDensity, 0.25f32.to_bits() as isize);
-    r.screen_mut(0).set_state(EeGeRastState::WaitForVSync, 0);
-    r.screen_mut(0).set_blending(5, 6);
-    r.screen_mut(0).set_fog_range(2.0, 6.0);
-    let s = r.screen(0);
-    assert_eq!((s.z_compare, s.blend_source, s.blend_destination), (7, 5, 6));
-    assert_eq!((s.fog.density, s.fog.start, s.fog.end, s.fog.scale), (0.25, 2.0, 6.0, 0.25));
-    assert!(!s.wait_for_vsync);
 }
 
 #[test]

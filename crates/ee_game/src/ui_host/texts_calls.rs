@@ -3,7 +3,6 @@
 //! `ee_screenscpp_tt_*` and `_tp_*` in `EEScreens.cpp`). `game_texts.rs` has round 7's; the dispatchers' adapter
 //! (`menus_ffi.rs` `Form`) asks [`text`] and [`put`] after it: with these the C++ hosts are gone.
 
-use crate::hud::main_game::EE_SCREENS_TEXT_MG_CHAT_LOG;
 use crate::lobby::lobby_form::{
     EE_SCREENS_TEXT_LE_ENGINE, EE_SCREENS_TEXT_LE_GENERATOR_DISPLAY, EE_SCREENS_TEXT_LE_GENERATOR_NAME,
     EE_SCREENS_TEXT_LE_MAP_TYPE, EE_SCREENS_TEXT_LE_SEND_MAP_TYPE,
@@ -221,10 +220,6 @@ pub(crate) fn put<C: Cpp + ?Sized>(
             c.tp_message(t, arg != 0);
             0
         }
-        EE_SCREENS_TEXT_MG_CHAT_LOG => {
-            c.tp_mg_chat_log(t);
-            0
-        }
         EE_SCREENS_TEXT_CH_CHAT => {
             c.tp_ch_chat(t);
             0
@@ -428,7 +423,6 @@ mod tests {
             EE_SCREENS_TEXT_CS_SCENARIO_NAME,
             EE_SCREENS_TEXT_QUESTION,
             EE_SCREENS_TEXT_MESSAGE,
-            EE_SCREENS_TEXT_MG_CHAT_LOG,
             EE_SCREENS_TEXT_CH_CHAT,
             EE_SCREENS_TEXT_CAMPAIGN_NAME,
             EE_SCREENS_TEXT_CAMPAIGN_DESCRIPTION,

@@ -11,6 +11,7 @@
 -- centres grouped), then every game second: the combat state, EnableManagers on its timer, FlagGroup on the
 -- expansion timer, the civilization manager (units, resources, builds, research, the epoch, the building counts,
 -- repairs, the garrisons, the houses), the standing army every 30 s.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local U = require("classic_lua.units")
@@ -265,9 +266,9 @@ end
 function M.init(view, memory)
     T.load(memory)
     memory.cp = {started = false, combat_state = 0, next_enable = 0, next_attack = 0, next_expansion = 0,
-                 attack_started = false, epoch = view.epoch}
-    -- the engine's reflexes for the units the script holds are off (the classic's own militia and flight are the
-    -- script's: ORIGIN); the naval flight stays the engine's
+                 attack_started = false, epoch = view.epoch, era = view.era}
+    -- Keep naval flight for units still on the engine's roster.
+    -- The script handles its own militia, danger zones and fishing boats.
     if ai.reflex ~= nil then
         ai.reflex{militia = false, danger = false}
     end
@@ -490,7 +491,7 @@ function M.step(view, memory)
         cp.next_expansion = view.time + T.expansion_timer(memory) * 1000
         R.update_groups(view, memory)
         choose_favorite_land(view, memory)
-        if view.epoch == 0 then
+        if view.era == ERA.prehistoric then
             require("classic_lua.spears").start(view, memory)
         end
         cp.started = true
@@ -545,11 +546,11 @@ function M.step(view, memory)
         ai.take(free)
     end
     if cp.epoch ~= view.epoch then
-        cp.epoch = view.epoch
+        cp.epoch, cp.era = view.epoch, view.era
         CIV.epoch_reached(view, memory)
         ARMY.epoch_reached(view, memory)   -- (EECPCombatManager::EpochReached: the WW1 groups)
         choose_favorite_land(view, memory)
-        if memory.spears and view.epoch == 1 then
+        if memory.spears and view.era == ERA.stone then
             require("classic_lua.spears").stone(view, memory)
         end
     end
@@ -577,7 +578,7 @@ function M.step(view, memory)
     return {}
 end
 
--- every 250 game ms: the hits on the citizens answered at once (the classic answers in DamageTaken); the events are
+-- every 250 game ms: hits on citizens and boats answered at once (the classic answers in DamageTaken); the events are
 -- kept for the step
 function M.micro(info, memory)
     if memory.t == nil then

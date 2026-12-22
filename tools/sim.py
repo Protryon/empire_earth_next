@@ -384,6 +384,8 @@ def main():
     ap.add_argument("--exe", type=pathlib.Path, default=DEFAULT_EXE)
     ap.add_argument("--ai-scripts", type=pathlib.Path, help="EE_AI_SCRIPTS: the next engine's scripts read from this "
                                                             "folder first (e.g. ai, the checkout's)")
+    ap.add_argument("--mods", type=pathlib.Path, help="a Mods folder for the run (docs/MODS.md): its mods that are on by "
+                                                      "default play; without it none do")
     ap.add_argument("--keep-stage", action="store_true",
                     help="keep a named --slot's stage after the run (by default it is deleted when the game exits: "
                          "the stages of the oracle's, captures' and saveload's per-run slots once filled the disk)")
@@ -398,6 +400,9 @@ def main():
     stage = prepare(a.data, a.slot, sets)
     cfg = stage / "config.yaml"
     cfg.unlink(missing_ok=True)   # a fresh config.yaml per run
+    shutil.rmtree(stage / "Mods", ignore_errors=True)
+    if a.mods:
+        shutil.copytree(a.mods, stage / "Mods")
     code = subprocess.run(command(a.exe, stage, args, cfg)).returncode
     # a named slot is one run's (sim_oracle, sim_capture, saveload name theirs per run and seed); its outputs (traces,
     # reports, captures, saves) are written outside it, so it goes with the run. "default" stays, as before.

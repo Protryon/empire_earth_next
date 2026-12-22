@@ -136,7 +136,7 @@ fn first_sighting(world: &mut World, player: u64) {
     if player == 0 {
         return;
     }
-    let editor = world.shared.editor.in_editor();
+    let editor = world.editor.active;
     let state = crate::world::WorldView::from_world(world);
     let flags = if world.shared.shutting_down() {
         EE_UNITS_STATS_SHUTDOWN
@@ -181,7 +181,7 @@ fn change_count(w: &mut World, tile: u64, player: u64, on: bool, track_first: bo
 
 pub(super) fn tile_at(world: &World, view: Option<WorldView<'_>>, [x, y]: [i32; 2]) -> u64 {
     let map = match view {
-        Some(view) => world.map_by_handle(view.rts().get().mMap as u64),
+        Some(view) => world.map_by_handle(view.map_handle().unwrap_or(0)),
         None => world.map(),
     };
     map.and_then(|m| m.tile(x.into(), y.into())).map_or(0, crate::world::Tile::as_handle)
@@ -311,7 +311,7 @@ impl MapPass {
     /// and the active grid stay valid for the full pass.
     pub fn run(self, w: &mut World, view: Option<WorldView<'_>>) {
         let Some(map) = w.map() else { return };
-        if view.is_some_and(|v| v.rts().get().mMap as u64 != map.as_handle()) {
+        if view.is_some_and(|v| v.map_handle().unwrap_or(0) != map.as_handle()) {
             return;
         }
         let size = map.size();

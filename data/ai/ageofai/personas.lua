@@ -170,7 +170,7 @@ local function persona_add(id, p)
         e.character = p.character      -- for voice.lua (upstream voice/prompt: who this is, in a few words)
     end
     if type(p.title) == "function" then
-        e.title = p.title               -- upstream's title => expression (the 1-based epoch)
+        e.title = p.title               -- upstream's title => expression (the era, from 1)
     end
     if type(p.civ) == "string" and p.civ ~= "" then
         e.civ = p.civ                   -- the civilization name shown for this AI (upstream persona.c civilization =>;
@@ -378,7 +378,7 @@ function M.step(memory, view)
         if ai ~= nil and ai.name ~= nil and e.name ~= nil then
             local shown = e.name
             if type(e.title) == "function" then
-                local t = e.title((view.epoch or 0) + 1, memory.persona.conquests or 0, memory.persona.conquered or 0)
+                local t = e.title((view.era or 0) + 1, memory.persona.conquests or 0, memory.persona.conquered or 0)
                 if type(t) == "string" and t ~= "" then
                     shown = t .. " " .. tostring(e.name)
                 end
@@ -406,7 +406,7 @@ function M.step(memory, view)
     end
     local e = M.get(id)
     if type(e.title) == "function" and ai ~= nil and ai.name ~= nil then
-        local t = e.title((view.epoch or 0) + 1, memory.persona.conquests or 0, memory.persona.conquered or 0)
+        local t = e.title((view.era or 0) + 1, memory.persona.conquests or 0, memory.persona.conquered or 0)
         if type(t) == "string" and t ~= "" then
             local shown = t .. " " .. tostring(e.name or id)
             if #shown > 40 then

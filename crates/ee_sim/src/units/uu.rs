@@ -32,14 +32,14 @@ use ee_base::math::um::{floor, um_arctan2};
 /// The unit types, categories, families, movement bits and terrains the bodies test (the C++ enums' values).
 /// cbindgen:ignore
 pub mod k {
-    pub const UU_TYPE_FARM: u32 = 0x2a;
-    pub const UU_TYPE_GRANARY: u32 = 0x34;
-    pub const UU_TYPE_AIRPORT: u32 = 0x42;
-    pub const UU_TYPE_PATH_POINT: u32 = 0xdf;
-    pub const UU_TYPE_AIRPORT_RUNWAY: u32 = 0xf0;
-    pub const UU_TYPE_WAYPOINT: u32 = 0x104;
-    pub const UU_TYPE_GRANARY_IMPROVED: u32 = 0x2ba;
-    pub const UU_TYPE_ROBOTIC_FARM: u32 = 0x33a;
+    pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
+    pub const UU_TYPE_GRANARY: u32 = ee_data::known::unit::B_GRANARY as u32;
+    pub const UU_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
+    pub const UU_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
+    pub const UU_TYPE_AIRPORT_RUNWAY: u32 = ee_data::known::unit::B_AIRPORT_RUNWAY as u32;
+    pub const UU_TYPE_WAYPOINT: u32 = ee_data::known::unit::WAYPOINT as u32;
+    pub const UU_TYPE_GRANARY_IMPROVED: u32 = ee_data::known::unit::B_GRANARY_IMPROVED as u32;
+    pub const UU_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
     pub const UU_CATEGORY_RESOURCE: u32 = 1;
     pub const UU_CATEGORY_LAND_CITIZEN: u32 = 6;
     pub const UU_CATEGORY_NAVAL_CITIZEN: u32 = 0x16;

@@ -11,7 +11,7 @@ use crate::combat::{ceil, damage, hit_factor, EeCombatDamageIn, DAMAGE_DIRECT, D
 use crate::ids::UnitClassHandle;
 use ee_base::math::um::lrintf;
 
-const TYPE_VOLCANO_PROJECTILE: u32 = 0x16f;
+const TYPE_VOLCANO_PROJECTILE: u32 = ee_data::known::unit::VOLCANO_PROJECTILE as u32;
 const CATEGORY_LAND: u32 = 5;
 const CATEGORY_LAND_CITIZEN: u32 = 6;
 const RESOURCE_FOOD: u32 = 2;
@@ -411,7 +411,11 @@ pub(super) fn hit_class(w: &crate::World, class: Option<UnitClassHandle>, unit: 
     let special = source
         .as_ref()
         .is_some_and(|u| u.class_in(w).is_some_and(|c| c.category() == 0x1f) && u.complex_fields().mIsSpecialAttack);
-    let (hit, splash) = hit_sources(class, launcher, special.then(|| w.unit_classes().handle_at(777)));
+    let (hit, splash) = hit_sources(
+        class,
+        launcher,
+        special.then(|| w.unit_classes().handle_at(ee_data::known::unit::CAPITAL_SHIP_SPECIAL_WEAPON as _)),
+    );
     let mut result = HitClass {
         dead_food_share: w.data.rules.combat.dead_food_share,
         shot_effect: w.unit_classes().by_handle(class).is_some_and(|c| !c.links.mShotEffect.is_null()),

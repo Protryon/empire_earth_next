@@ -25,17 +25,6 @@ pub(crate) fn desc(surface: SurfaceShell) -> SurfaceDescription {
     checked(surface).surface().desc
 }
 
-/// The surface locked (`lock`) or unlocked through the caller's GX.
-pub(crate) fn surface_lock(mut gx: &mut dyn Gx, surface: SurfaceShell, lock: bool) {
-    let surface = checked(surface);
-    let mut object = surface.surface();
-    if lock {
-        object.lock(&mut gx, &mut RawHost);
-    } else {
-        object.unlock(&mut gx, &mut RawHost);
-    }
-}
-
 /// Select an existing rasterizer screen without handing out a mutable reference
 /// to its whole state across subsequent graphics calls.
 pub(crate) fn rs(rasterizer: Option<RasterizerId>, screen: u32) -> crate::gamecpp::rast::Rast {
@@ -52,17 +41,6 @@ pub fn raster_restore_all(mut gx: &mut dyn Gx, rasterizer: Option<RasterizerId>,
 /// `GetSecondarySurface(inScreen)`.
 pub fn raster_secondary(rasterizer: Option<RasterizerId>, screen: u32) -> Option<SurfaceShell> {
     rs(rasterizer, screen).secondary_surface()
-}
-/// `SetWaitForVSync(inOn, inScreen)`.
-pub fn raster_vsync(rasterizer: Option<RasterizerId>, on: bool, screen: u32) {
-    rs(rasterizer, screen).set_wait_for_vsync(on);
-}
-/// `SetDisplayOverdrawMode` and `SetDisplayNoTextureMode`: empty in the renderer.
-pub fn raster_debug_mode(_rasterizer: Option<RasterizerId>, _on: bool, _screen: u32) {}
-/// `Clear(black, GetViewport(inScreen).GetViewRectangle(), inScreen)`.
-pub fn raster_clear_view(g: &mut ee_render::renderer::system::System, rasterizer: Option<RasterizerId>, screen: u32) {
-    let r = rs(rasterizer, screen).view_rectangle();
-    rs(rasterizer, screen).clear_black_on(&mut g.gx(), &r);
 }
 /// `BeginScene(inSurface, inScreen)`: the graphics' surface is always the screen's secondary one, its target.
 pub fn raster_begin(
@@ -109,11 +87,6 @@ pub fn raster_create_surface(
         .expect("screen initialized");
     (result, surface.map(HeldSurface::adopt))
 }
-/// The text lock of the graphics' surface released: the screen's secondary surface, which the graphics draw on.
-pub fn raster_text_unlock(rasterizer: Option<RasterizerId>, screen: u32) {
-    let surface = rs(rasterizer, screen).secondary_surface().expect("the screen's secondary surface");
-    checked(surface).surface().text_unlock();
-}
 /// `GetWidth()` (logical).
 pub fn surf_width(surface: SurfaceShell) -> u32 {
     checked(surface).logical_size(false)
@@ -126,9 +99,6 @@ pub fn surf_height(surface: SurfaceShell) -> u32 {
 pub(crate) fn surface_size(surface: SurfaceShell) -> [u32; 2] {
     let surface = checked(surface);
     [surface.logical_size(false), surface.logical_size(true)]
-}
-pub(crate) fn surf_pixels(graphics: &ee_render::renderer::system::Graphics, surface: SurfaceShell) -> Option<Vec<u32>> {
-    graphics.with_gx(|gx| checked(surface).surface().locked_pixels32(gx))
 }
 /// Copy the requested logical region between two live GE surfaces, through the caller's GX.
 pub fn surf_copy(
@@ -167,50 +137,6 @@ pub fn mouse_input_enter() {
 /// `gMouse->mInputLock->Leave()`.
 pub fn mouse_input_leave() {
     live_mouse_owner().expect("a live mouse").input.leave();
-}
-
-// ---- texture files (the texture manager's search path; FSFileSpec's members: its record, ee_base fs cppfile.rs)
-
-/// A file found on a texture path, released through the file system when dropped (disk files and archive
-/// members alike, including after a failed decode).
-pub struct TextureFile {
-    file: ee_base::fs::FileHandle,
-}
-
-impl TextureFile {
-    fn with_file<R>(&self, read: impl FnOnce(&mut ee_base::fs::GameFile) -> R) -> R {
-        self.file.with(read)
-    }
-}
-
-impl Drop for TextureFile {
-    fn drop(&mut self) {
-        self.file.free();
-    }
-}
-
-/// `inManager->FindFile(name)`: the file, or the lookup's error (3, not found, for a missing spec).
-pub fn find_in_manager(
-    manager: Option<ee_render::ge::cppobj::ManagerShell>,
-    name: &core::ffi::CStr,
-) -> Result<TextureFile, i32> {
-    let (status, spec) = crate::gamecpp::texture_manager::find_file(manager, name);
-    let file = TextureFile { file: spec };
-    match status {
-        0 if spec.is_null() => Err(3),
-        0 => Ok(file),
-        error => Err(error),
-    }
-}
-
-/// `inSurface->Load(*inFile, kImageFilePNG)`, locking through the caller's GX.
-pub fn surf_load_png(mut gx: &mut dyn Gx, surface: Option<SurfaceShell>, file: &TextureFile) -> i32 {
-    let Some(surface) = surface else { return 9 };
-    file.with_file(|f| {
-        ee_render::openformats::surface_file::load_surface_png(&mut gx, &mut checked(surface).surface(), f)
-            .err()
-            .unwrap_or(0)
-    })
 }
 
 /// The capture retains its surface until completion. Failed render requests

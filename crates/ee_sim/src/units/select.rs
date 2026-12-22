@@ -16,7 +16,7 @@ use crate::units::kinds::EE_OBJECT_COMPLEX_UNIT;
 use crate::units::store::{UnitView, EE_UNIT_COMPLEX_SELF};
 
 /// `kUnitTypePathPoint` (ee/EEUnitClassIDs.h)
-pub const EE_UNIT_TYPE_PATH_POINT: i64 = 0xdf;
+pub const EE_UNIT_TYPE_PATH_POINT: i64 = ee_data::known::unit::PATHPOINT as i64;
 
 /// The picked ids of `ids` for the player object `player` (the store records' `player`), in order.
 pub fn select_pick(view: &mut impl UnitView, player: u64, ids: &[u32], out: &mut Vec<u32>) {

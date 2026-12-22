@@ -16,7 +16,11 @@ pub fn is_turret_name(name: &[u8]) -> bool {
 }
 
 #[cfg(feature = "gltf")]
+pub mod cem;
+#[cfg(feature = "gltf")]
 mod document;
+#[cfg(feature = "gltf")]
+mod export;
 #[cfg(feature = "gltf")]
 mod import;
 #[cfg(feature = "gltf")]

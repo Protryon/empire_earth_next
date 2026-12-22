@@ -8,9 +8,9 @@
 #[cfg_attr(test, allow(dead_code))]
 mod k {
     pub(super) const MOVEMENT_SEA: u8 = 4;
-    pub(super) const TYPE_FISHING_BOAT_STONE: u32 = 0x6c;
-    pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = 0x6d;
-    pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = 0xd3;
+    pub(super) const TYPE_FISHING_BOAT_STONE: u32 = ee_data::known::unit::S02_FISHING_BOAT_STONE as u32;
+    pub(super) const TYPE_FISHING_BOAT_BRONZE: u32 = ee_data::known::unit::S04_FISHING_BOAT_BRONZE as u32;
+    pub(super) const TYPE_FISHING_BOAT_MODERN: u32 = ee_data::known::unit::S11_FISHING_BOAT_MODERN as u32;
     pub(super) const CATEGORY_SUBMERGED_NAVAL: u32 = 0xa;
     pub(super) const CATEGORY_SEA_ANIMAL: u32 = 0x1b;
     pub(super) const ACTION_INITIAL_ATTACK_STATE: i64 = 2016;
@@ -1496,19 +1496,21 @@ mod tests {
         let game: &dyn GameWorld = owner.as_ref();
         let session = game.inspect(|world| world.shared.clone());
 
-        session.random.set_trace_in(move |stream, _, world: &mut crate::World| {
-            stream.set_trace(None);
-            world.restore_gameplay_seed(73);
+        game.update(|world| {
+            world.observe_draws(|_, world| {
+                world.ignore_draws();
+                world.restore_gameplay_seed(73);
+            });
         });
-        let expected = ee_base::random::RandomStream::default();
+        let mut expected = ee_base::random::RandomStream::default();
         assert_eq!(game.update(|world| herd_draw(game, &session, world)), expected.generate());
         expected.set_seed(73);
         assert_eq!(game.update(|world| herd_draw(game, &session, world)), expected.generate());
+        assert_eq!(game.inspect(crate::World::gameplay_seed), expected.seed());
         game.update(|world| *world = crate::World::new());
         let seed = game.inspect(crate::World::gameplay_seed);
         assert_eq!(game.update(|world| herd_draw(game, &session, world)), 0.);
         assert_eq!(game.inspect(crate::World::gameplay_seed), seed);
-        assert_eq!(session.random.seed(), expected.seed());
     }
 
     #[test]
@@ -1519,10 +1521,10 @@ mod tests {
         let owner = Arc::new(TestOwner::default());
         let game: &dyn GameWorld = owner.as_ref();
         let initial = crate::World::new().shared.clone();
-        let (area, live) = game.update(|world| {
+        let area = game.update(|world| {
             let (_, town) = world.towns_mut().alloc_town(0);
             world.towns_mut().get_mut(town).unwrap().area.tiles.set.create(&[TilePoint { x: 4, y: 6 }]);
-            (town, world.shared.clone())
+            town
         });
         let sample = || {
             game.update(|sim_world| terrain_point(game, &initial, |_| ((), Some(TerrainTarget::Area(area))), sim_world))
@@ -1530,23 +1532,22 @@ mod tests {
         };
         let point = sample().unwrap();
         assert_eq!([point.mX, point.mY], [4, 6]);
-        let expected = ee_base::random::RandomStream::default();
-        assert_eq!(initial.random.seed(), expected.seed());
+        let mut expected = ee_base::random::RandomStream::default();
         for _ in 0..3 {
             expected.generate();
         }
-        assert_eq!(live.random.seed(), expected.seed());
+        assert_eq!(game.inspect(crate::World::gameplay_seed), expected.seed());
 
         let replacement = initial.clone();
-        live.random.set_trace_in(move |stream, _, world: &mut crate::World| {
-            stream.set_trace(None);
-            world.shared = replacement.clone();
+        game.update(|world| {
+            world.observe_draws(move |_, world| {
+                world.ignore_draws();
+                world.shared = replacement.clone();
+            });
         });
-        let seed = initial.random.seed();
         assert!(sample().is_none());
-        assert_eq!(game.inspect(crate::World::gameplay_seed), seed);
         expected.generate();
-        assert_eq!(live.random.seed(), expected.seed());
+        assert_eq!(game.inspect(crate::World::gameplay_seed), expected.seed());
     }
 
     #[test]
@@ -1609,10 +1610,10 @@ mod tests {
         let draws = Arc::new(AtomicUsize::new(0));
         let count = draws.clone();
 
-        session.random.set_trace_in(move |stream, _, world: &mut crate::World| {
+        let observer = move |_, world: &mut crate::World| {
             // On the last sparse-coordinate draw put the first corner on the map.
             if count.fetch_add(1, Relaxed) == 3 {
-                stream.set_trace(None);
+                world.ignore_draws();
                 let mut map = Box::new(crate::world::Map::new(1.0));
                 map.rts.mSize = 1;
                 map.reserve_tiles(1);
@@ -1621,7 +1622,8 @@ mod tests {
                 map.set_grid_slot(0, 0, Some(index));
                 world.install_map(map);
             }
-        });
+        };
+        owner.world.lock().unwrap().observe_draws(observer);
         assert_eq!(pick(), Some(EeHerdPoint::new(20, 0)));
         assert_eq!(draws.load(Relaxed), 4);
         assert_eq!(owner.reads.load(Relaxed), 0);
@@ -1952,7 +1954,7 @@ mod tests {
         let (members, slots) = quiet.apply_in(&mut w).break_value().unwrap();
         assert_eq!(members, vec![target]);
         assert_eq!(slots.len(), 1);
-        let expected = ee_base::random::RandomStream::default();
+        let mut expected = ee_base::random::RandomStream::default();
         expected.set_seed(seed);
         expected.generate();
         assert_eq!(w.gameplay_seed(), expected.seed());
@@ -1961,7 +1963,7 @@ mod tests {
         let deferred = stale.apply_in(&mut w).continue_value().unwrap();
         assert_eq!(w.gameplay_seed(), expected.seed());
         formation_dereference_in(&mut w, deferred.handle);
-        session.random.set_trace(Some(std::sync::Arc::new(|_, _| panic!("draw inside placement"))));
+        w.observe_draws(|_, _| panic!("draw inside placement"));
         for (plan, keep) in [(Formation::Surround { target }, false), (Formation::Chase { target_id: 7 }, true)] {
             w.unit_ids = crate::units::ffi::UnitIds::reload_fixture(&[(7, target)], false);
             let start = CirclePlacement::Start(plan, &[7], &session);

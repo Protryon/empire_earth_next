@@ -363,7 +363,7 @@ aircraft_fighters.attack]\n";
 #[test]
 fn builder_flow() {
     let sim_world = &mut ee_sim::World::new();
-    let camera = ee_sim::world::camera_targets::CameraTargets::default();
+    let camera = ee_render::camera::GameCamera::default();
     let mut h = Fake::new();
     // the creator over the civilization (no free camera: points)
     assert_eq!(create_civilization(&mut h, &camera, CIV, false, sim_world), 0);

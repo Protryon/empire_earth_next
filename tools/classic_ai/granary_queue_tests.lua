@@ -1,5 +1,7 @@
 -- Run from the repository root. An optional path selects another build.lua.
 -- Exercise the real build queue, Granary search and per-step site limit.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
@@ -50,8 +52,8 @@ function B.find_site(v, m, kind)
     for i = 1, earlier do R.find_site(kind, 0, 0, {}) end
 end
 local function start(n)
-    view = {time=4987331, town_x=52, town_y=24, epoch=3}
-    memory = {t={personality={claim_range=true}}}
+    view = {time=4987331, town_x=52, town_y=24, epoch=3, era=ERA.bronze}
+    memory = {t={epoch_count=ERA.space + 1, personality={claim_range=true}}}
     earlier, room, affordable = n, true, true
     B.queue(view, memory, C.barracks)
     B.queue(view, memory, C.granary)
@@ -117,7 +119,7 @@ assert(#memory.bm.q[1] == 5 and #memory.bm.q[3] == 1)
 -- The space opening still has the first turn, then the pending Granary.
 start(16)
 step()
-view.epoch, memory.t.space, memory.t.deathmatch = 14, true, true
+view.epoch, view.era, memory.t.space, memory.t.deathmatch = 14, ERA.space, true, true
 B.queue(view, memory, C.space_dock)
 assert(step() == 200 and started == C.space_dock)
 assert(step() == 100 and started == C.granary)

@@ -18,7 +18,7 @@ struct World {
     log: Vec<String>,
 }
 
-fn redraw(world: &mut World, _: Option<Arc<MiniMap>>, _: &mut crate::World) {
+fn redraw(world: &mut World, _: &mut crate::World) {
     world.log.push("redraw".into());
 }
 
@@ -87,7 +87,7 @@ impl Relations for World {
     fn reset_wonders(&mut self, other: u64) {
         self.log.push(format!("timers {other}"));
     }
-    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) -> Option<Arc<MiniMap>> {
+    fn store_stance(&mut self, target: usize, stance: u32, phase: StancePhase) {
         if matches!(phase, StancePhase::Finish {other} if other == self.current || self.current == 0) {
             self.log.push("visibility".into());
         }
@@ -99,7 +99,6 @@ impl Relations for World {
             self.share_bonus(true);
             self.share_bonus(false);
         }
-        None
     }
     fn share_sight(&mut self, enabled: bool) {
         self.saved.borrow_mut().mSharedLOS = enabled;
@@ -365,7 +364,7 @@ fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
             7,
             0,
             true,
-            |w, _, _sim_world| {
+            |w, _sim_world| {
                 assert_eq!(w.log.last().unwrap(), "share false");
                 w.other_stance = 0;
             },
@@ -373,7 +372,7 @@ fn team_change_rechecks_the_reciprocal_stance_after_redraw() {
         );
         assert!(matches!(change, Some(TeamChange::Ally(1, 2))));
         assert!(p
-            .change_stance(owner, [1, 2], 7, 0, true, |_, _, _| panic!("unchanged stance must not redraw"), sim_world)
+            .change_stance(owner, [1, 2], 7, 0, true, |_, _| panic!("unchanged stance must not redraw"), sim_world)
             .is_none());
     });
 }
@@ -450,13 +449,12 @@ fn reconciliation_and_departure_use_the_borrowed_roster_and_leave_other_seats_li
 }
 
 #[test]
-fn only_the_final_stance_supplies_its_sessions_redraw_target() {
+fn each_phase_stores_its_stance() {
     let mut w = crate::World::new();
     let player = w.register_unplaced_player(Box::new(crate::world::Player::new()));
-    assert!(publish_stance(&mut w, player, (2, 1), StancePhase::BeforeSight).is_none());
+    publish_stance(&mut w, player, (2, 1), StancePhase::BeforeSight);
     assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 1);
-    let map = publish_stance(&mut w, player, (2, 0), StancePhase::Finish { other: 7 }).unwrap();
-    assert!(Arc::ptr_eq(&map, &w.shared.minimap));
+    publish_stance(&mut w, player, (2, 0), StancePhase::Finish { other: 7 });
     assert_eq!(w.player_by_handle(player).unwrap().saved.mEnemies[2], 0);
 }
 

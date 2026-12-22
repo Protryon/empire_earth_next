@@ -7,8 +7,8 @@
 use crate::hud::main_form::HudUpdate;
 use crate::ui_host::game_cpp::Cpp;
 use crate::ui_runtime::game_event::EventKey;
+use crate::ui_runtime::ui_posts::UiPosts;
 use crate::ui_runtime::ui_thread::*;
-use ee_sim::world::ui_posts::UiPosts;
 
 /// The original's line of the capture event's check (`ESVERIFY_AT`).
 const CAPTURE_VERIFY_LINE: u32 = 1956;

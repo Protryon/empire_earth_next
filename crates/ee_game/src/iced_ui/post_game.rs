@@ -353,7 +353,7 @@ impl Texts {
         let misc_cols = std::array::from_fn(|i| read_str(host, MISC_COL_IDS[i], sim_world));
 
         let count = history.records.saturating_sub(1).min(MAX_PLAYERS as u32);
-        let mut first_epoch = 15u32;
+        let mut first_epoch = u32::MAX;
         let mut last_epoch = 0u32;
         let mut players = Vec::with_capacity(count as usize);
         for i in 1..=count {
@@ -377,8 +377,13 @@ impl Texts {
             last_epoch = 0;
         }
         let epoch_count = (last_epoch - first_epoch + 1).min(15);
-        let epoch_labels: Vec<String> =
-            (0..epoch_count).map(|i| read_str(host, IDS_EPOCH_FIRST + first_epoch + i, sim_world)).collect();
+        let epoch_labels: Vec<String> = (first_epoch..first_epoch + epoch_count)
+            .map(|place| match place {
+                // the strings hold fifteen numerals
+                0..15 => read_str(host, IDS_EPOCH_FIRST + place, sim_world),
+                _ => (place + 1).to_string(),
+            })
+            .collect();
 
         let graphs = HistoryGraphs::read(host, count);
         for (player, pts) in players.iter_mut().zip(graphs.epochs) {

@@ -150,29 +150,13 @@ impl hud::HudHost for LiveHudHost<'_> {
 #[cfg(not(test))]
 pub(super) fn live_minimap((fw, fh): (f32, f32), rect_w: f32, rect_h: f32) -> hud::MinimapSnapshot {
     let (w, h) = (fw.round().max(1.0) as u32, fh.round().max(1.0) as u32);
-    // GPU frames already receive their minimap pixels from the renderer.
-    let cpu = !crate::rts::frame::is_wgpu_engine();
-    let (point, snapshot) = crate::ui_runtime::ui_objects::manager()
-        .and_then(|manager| {
-            let session = &manager.session;
-            session.minimap.visit(|map| {
-                let point = crate::hud::mini_map::signal_point(map, session.camera.free());
-                let snapshot = cpu.then(|| crate::hud::mm_direct::minimap_snapshot(map, w, h, rect_w, rect_h));
-                (point, snapshot)
-            })
-        })
-        .unwrap_or_default();
-    // Release the map before acquiring the sprite lock.
+    let point = crate::ui_runtime::ui_objects::manager().and_then(|manager| {
+        let map = manager.owner.minimap.latest()?;
+        crate::hud::mini_map::signal_point(&map.map_to_pixel, map.flare, manager.session.camera.free())
+    });
     let flare = super::super::minimap_flare::current(point, w, h, rect_w, rect_h);
-    match snapshot {
-        Some((width, height, pixels, camera_lines)) => hud::MinimapSnapshot {
-            source: hud::MinimapSource::CpuPixels { width, height, pixels },
-            camera_lines,
-            show_camera_lines: true,
-            flare,
-        },
-        None => hud::MinimapSnapshot { flare, ..Default::default() },
-    }
+    // The renderer composites the pixels and the camera's outline.
+    hud::MinimapSnapshot { flare, ..Default::default() }
 }
 
 #[cfg(not(test))]
@@ -208,7 +192,7 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
         }
         hud::Action::SelectIdle { unit, shift } => {
             let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
-            crate::input::hot_keys_ffi::select_idle(manager.owner, unit, shift, &manager.session.camera, sim_world);
+            crate::input::hot_keys_ffi::select_idle(manager.owner, unit, shift, &manager.owner.camera, sim_world);
         }
         hud::Action::SavedGroup { group, click } => {
             let Some(saved) = mailbox(|m| m.hud.saved_groups.get(group as usize).copied()) else { return };
@@ -239,9 +223,10 @@ pub(crate) fn dispatch_hud_action(action: hud::Action, sim_world: &mut ee_sim::W
         hud::Action::Minimap { event, size_fraction, border } => {
             use crate::hud::mini_map_calls::{hud_target, HudTarget};
             let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return };
+            let map = manager.owner.minimap.latest();
             let Some(target) = hud_target(
                 &mut crate::ui_host::game_cpp::Ffi,
-                &manager.session.minimap,
+                map.as_ref().map(|map| &map.pixel_to_map),
                 event,
                 size_fraction,
                 border,

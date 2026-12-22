@@ -30,7 +30,9 @@ The cheats on a Lua seat:
 
 The engine's reflexes for this seat: the militia and the danger zones (EECPRMMilitia / EECPRMNoteDanger) skip the
 units a script holds, and every citizen of this seat is held, so militia.lua ports them (ai.reflex{militia = false,
-danger = false}); the naval flight stays the engine's (it does not skip held units).
+danger = false}). The engine's naval flight stays enabled for units on its roster. It skips detached boats.
+From Stone, militia.lua can move the script's attacked fishing boat toward an existing guard tower that
+outranges its attacker. econ.lua lets that move finish before assigning fish again.
 
 Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / NOT STARTED.
 
@@ -65,7 +67,11 @@ Per-file map (C++ file -> module). PORTED / PARTLY (what is missing) / ENGINE / 
                 nearest gatherer goes in so the rest is topped up at once - New, AI_RESEARCH 8.78; new citizens routed there
                 every 2 s, DEVIATION from UnitAdded's at once), QueueMoraleBuilding. DEVIATIONS: the morale effect's fill is not
                 readable (the town centre wants 2 houses in its 10-tile square, the capitol 4: the data's morale effects; a settlement none); GetFarmType's robotic farm (Nano) is not ported; the gate
-                chains' repair end is not ported.
+                chains' repair end is not ported. Classic buys range once three guard towers stand. From Copper
+                or minute 30, one finished tower suffices. Each five-second check uses the current class and
+                queued level. Placement uses the base class range to preserve overlapping fire.
+                The purchase carries over when the epoch upgrades the tower. The army's random improvements and
+                the research manager's technology requests are separate.
   EECPUnitManager.cpp
                 PORTED -> units.lua: the per-epoch request FIFOs, RequestUnits (a producer first: the cheapest
                 available producer class ordered), Update (the citizens up to GetWantedCitizens, 10 at a time, 5 on an

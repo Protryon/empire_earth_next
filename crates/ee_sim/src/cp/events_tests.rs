@@ -4,7 +4,7 @@ use super::events::*;
 use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
-use super::placement_tests::Fake;
+use super::placement_tests::{era, Fake};
 
 impl Fake {
     fn human_seats(&self) -> Vec<u64> {
@@ -201,18 +201,18 @@ fn civilizations_by_epoch() {
     assert_eq!(named_civilization("Byzantine Rome"), Some(b"Byzantine Rome".as_slice()));
     assert_eq!(named_civilization("byzantine rome"), Some(b"Byzantine Rome".as_slice()));
     assert_eq!(named_civilization("../Rome"), None);
-    assert_eq!(civilizations(0, false, false), vec![0, 1, 2, 3, 4, 5]);
-    assert_eq!(civilizations(0, true, false), vec![0, 3, 4, 5]);
-    assert_eq!(civilizations(8, false, false), vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
-    assert_eq!(civilizations(13, false, true), vec![12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
-    assert!(civilizations(15, false, false).is_empty());
-    let random = ee_base::random::RandomStream::default();
-    let expected = ee_base::random::RandomStream::default();
+    assert_eq!(civilizations(era(0), false, false), vec![0, 1, 2, 3, 4, 5]);
+    assert_eq!(civilizations(era(0), true, false), vec![0, 3, 4, 5]);
+    assert_eq!(civilizations(era(8), false, false), vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    assert_eq!(civilizations(era(13), false, true), vec![12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    assert!(civilizations(era(15), false, false).is_empty());
+    let mut world = crate::World::new();
+    let mut expected = ee_base::random::RandomStream::default();
     let file = CP_CIVILIZATIONS[expected.generate_int(0, 5) as usize].trim_end_matches('\0');
-    assert_eq!(choose_civilization(&random, 0, false, false), Some(file.as_bytes()));
-    assert_eq!(choose_civilization(&random, CP_TECH_NONE, false, false), None);
-    assert_eq!(choose_civilization(&random, 15, false, false), None);
-    assert_eq!(random.seed(), expected.seed());
+    assert_eq!(choose_civilization(&mut world, era(0), false, false), Some(file.as_bytes()));
+    assert_eq!(choose_civilization(&mut world, era(CP_TECH_NONE), false, false), None);
+    assert_eq!(choose_civilization(&mut world, era(15), false, false), None);
+    assert_eq!(world.gameplay_seed(), expected.seed());
     assert_eq!(CP_CIVILIZATIONS[21], "Japan\0");
 }
 
@@ -295,7 +295,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     store.node_data_mut(node).unwrap().fields.mID = 120;
     store.index_database_node(epoch, 0, node);
     store.finish_database(tree, 1);
-    store.tree_fields_mut(tree).mCurrentEpoch = CP_EPOCH_WW1;
+    store.tree_fields_mut(tree).mCurrentEpoch = 9;
     store.fields_mut(node).mIsObsolete = true;
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
@@ -330,7 +330,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     assert!(retirement_targets(&world, owner, 1).is_empty());
     world.player_mut(observer).unwrap().rts.mSaveVisMap = true;
     world.tech_mut().fields_mut(node).mIsObsolete = false;
-    world.tech_mut().fields_mut(node).mObsoleteEpoch = CP_EPOCH_WW1 + 1;
+    world.tech_mut().fields_mut(node).mObsoleteEpoch = 9 + 1;
     assert!(retirement_targets(&world, owner, 1).is_empty());
 }
 

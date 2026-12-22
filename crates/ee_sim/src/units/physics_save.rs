@@ -10,7 +10,7 @@
 use crate::netmsg::bodies::DaylightCommand;
 use crate::units::save_prim::SaveIo;
 use std::sync::{
-    atomic::{AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
     Arc,
 };
 
@@ -123,7 +123,8 @@ pub struct SessionClock {
     // Input has its own sequence so submission can never wait on a frame.
     daylight: AtomicU64,
     observation: arc_swap::ArcSwap<ClockState>,
-    published_time: Arc<ee_base::random::PublishedTime>,
+    /// A game's worker is registered and running.
+    published: AtomicBool,
     capture_step: Arc<AtomicU32>,
 }
 
@@ -174,6 +175,37 @@ impl ClockState {
     }
 }
 
+impl crate::world::view::ArenaView<'_> {
+    /// [`WorldView::physics`](crate::world::WorldView::physics) with the World at hand, which answers for its own
+    /// clock without the publication.
+    pub fn physics(&self) -> Option<EeUnitsPhysicsSaved> {
+        let world = self.world();
+        if self.observes_clock(&world.shared.clock) {
+            world.live_timing().map(|_| world.saved_physics())
+        } else {
+            self.header().physics()
+        }
+    }
+
+    /// One timing field, 0 without a live clock. The waiting daylight input changes none of them.
+    fn timing_field(&self, field: impl Fn(&EeUnitsPhysicsSaved) -> i32) -> i64 {
+        let world = self.world();
+        if self.observes_clock(&world.shared.clock) {
+            world.live_timing().map_or(0, |p| field(p).into())
+        } else {
+            self.header().physics().map_or(0, |p| field(&p).into())
+        }
+    }
+
+    pub fn game_time(&self) -> i64 {
+        self.timing_field(|p| p.mGameTime)
+    }
+
+    pub fn tick_ms(&self) -> i64 {
+        self.timing_field(|p| p.mTickTimeMs)
+    }
+}
+
 impl SessionClock {
     /// Wall-clock seconds between timer callbacks. The simulation can
     /// change its multiplier independently of the host timer.
@@ -210,14 +242,10 @@ impl SessionClock {
         self.presentation_ms.load(Ordering::Relaxed)
     }
 
-    pub(crate) fn published_time(&self) -> &Arc<ee_base::random::PublishedTime> {
-        &self.published_time
-    }
-
     /// Shutdown after the game has replaced the entire World and joined
     /// this worker. Only observers remain. The replacement owns its own clock.
     pub fn retire_detached(&self) {
-        self.published_time.retire();
+        self.published.store(false, Ordering::Release);
         let mut last = **self.observation.load();
         last.live = false;
         self.publish_step(&last);
@@ -246,7 +274,7 @@ impl SessionClock {
     }
 
     pub fn snapshot(&self) -> Option<EeUnitsPhysicsSaved> {
-        self.read_state(|state| (state.live && self.published_time.game_ms().is_some()).then_some(state.saved))
+        self.read_state(|state| (state.live && self.published.load(Ordering::Acquire)).then_some(state.saved))
     }
 
     #[cfg(test)]
@@ -286,6 +314,12 @@ impl crate::World {
     /// Include live inputs at this boundary without consuming them.
     pub fn saved_physics(&self) -> EeUnitsPhysicsSaved {
         self.sampled_timing().saved
+    }
+
+    /// What this World's own [`SessionClock::snapshot`] holds, read without the publication: every edit of the
+    /// timing publishes it before the borrow ends. The daylight input that still waits is not applied.
+    fn live_timing(&self) -> Option<&EeUnitsPhysicsSaved> {
+        (self.timing.live && self.shared.clock.published.load(Ordering::Acquire)).then_some(&self.timing.saved)
     }
 
     pub(crate) fn standalone_speed(&self) -> Option<f32> {
@@ -335,7 +369,7 @@ impl crate::World {
         let mut next = self.clock_spare.take().unwrap_or_default();
         *Arc::make_mut(&mut next) = self.timing;
         if self.timing.live {
-            clock.published_time.publish(self.timing.saved.mGameTime);
+            clock.published.store(true, Ordering::Release);
         }
         clock.publish_step(&self.timing);
         self.clock_spare = Some(clock.observation.swap(next));
@@ -458,10 +492,15 @@ impl crate::World {
         self.loaded_seed = seed;
     }
 
+    /// The time a random trace reports, while a worker is registered.
+    pub(crate) fn published_game_ms(&self) -> Option<i32> {
+        self.timing.live.then_some(self.timing.saved.mGameTime)
+    }
+
     pub fn retire_clock(&mut self) {
         self.loaded_seed = None;
         self.timing.live = false;
-        self.shared.clock.published_time.retire();
+        self.shared.clock.published.store(false, Ordering::Release);
         self.commit_timing();
     }
 
@@ -882,7 +921,7 @@ mod tests {
             world.fixups.restore_tick(7, 11);
             world.restorables.push(Restorable::Effects(12));
             world.set_loaded_seed(Some(77));
-            world.shared.random.set_seed(42);
+            world.restore_gameplay_seed(42);
         }
         failed.abandon_load();
         failed.restore_loaded_seed();

@@ -20,10 +20,10 @@ fn not_here() {
 fn the_hot_keys_and_chat() {
     let sim_world = &mut ee_sim::World::new();
     let mut f = Fake::default();
-    let camera = ee_sim::world::camera_targets::CameraTargets::default();
+    let camera = ee_render::camera::GameCamera::default();
     camera.set_following(true);
     center(&mut f, &camera, [0., 2., 3.], sim_world, crate::sim_world::cell());
-    assert_eq!(f.calls(), "camera_set_changed()\ncamera_set_location(0.0, 2.0, 3.0, false, true)\nmini_map_refresh()");
+    assert_eq!(f.calls(), "camera_set_changed()\ncamera_set_location(0.0, 2.0, 3.0, false, true)");
     assert!(!camera.following());
     let mut f = Fake::default();
     f.answer("hot_key_new", &[7]).answer("screen_event_new", &[8]);
@@ -109,7 +109,7 @@ fn diplomacy_controls_do_not_reach_toolkit_or_game_shims() {
     let mut f = Fake::default();
     // Former diplomacy paint, disable and number reads, then the tribute button text.
     for op in (0x273..=0x278).chain([0x12e]) {
-        assert_eq!(toolkit::op(None, op, 2, 3, sim_world), None);
+        assert_eq!(toolkit::op(op, 2, 3, sim_world), None);
         assert_eq!(run(&mut f, op, 2, 3, 1, 0, sim_world), None);
     }
     assert_eq!(game_texts::put(&mut f, FORM, 0x7d, 25, b"100", sim_world, crate::sim_world::cell()), None);

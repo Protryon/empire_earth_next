@@ -1777,7 +1777,7 @@ mod tests {
         let mut other = crate::World::new();
         first.set_ai_seed(0xf123_4567);
         other.set_ai_seed(42);
-        first.shared.random.set_seed(99);
+        first.restore_gameplay_seed(99);
         let mut lua = script(&first, 2);
         assert_eq!(lua.rng_state(), 0xf123_4567_0000_0002);
         assert_eq!(script(&first, 3).rng_state(), 0xf123_4567_0000_0003);
@@ -1786,7 +1786,7 @@ mod tests {
         let mut memory = Vec::new();
         assert!(lua.save_memory(&mut memory));
         let expected = lua.random();
-        assert_eq!(first.shared.random.seed(), 99);
+        assert_eq!(first.gameplay_seed(), 99);
 
         first.clear();
         assert_eq!(script(&first, 2).rng_state(), 2);

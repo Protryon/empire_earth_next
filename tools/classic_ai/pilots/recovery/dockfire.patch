@@ -1,0 +1,37 @@
+--- a/classic_lua/units.lua
++++ b/classic_lua/units.lua
+@@ -591,8 +591,34 @@
+ end
+
++local function dock_threat(memory, dock, class)
++    for _, id in ipairs(ai.seen{enemy=true, armed=true, near={dock.x, dock.y, 15}}) do
++        local u = R.unit(id)
++        if u and R.d2(u.x, u.y, dock.x, dock.y) * 10000 <= ((u.range or 0) + 300)^2
++            and ai.can_hurt(u.type, class) then return id end
++    end
++end
++
+ -- StartProduction: the request's units round robin at the least busy built producers (ai.train one at a time);
+ -- -> how many were started
+ local function start_production(view, memory, q, count)
+     local units = M.producers(view, q.class, true)
++    if q.class == T.fishing_boat_class(view.era) then
++        for i = #units, 1, -1 do
++            local dock = units[i]
++            local threat = dock_threat(memory, dock, q.class)
++            if threat then
++                q.unsafe = q.unsafe or {}
++                if not q.unsafe[dock.id] then
++                    q.unsafe[dock.id] = view.time
++                    print(string.format("classic_lua dock.wait dock=%d pos=%d,%d threat=%s class=%s n=%d",
++                        dock.id, dock.x, dock.y, threat, q.class, count))
++                end
++                table.remove(units, i)
++            elseif q.unsafe and q.unsafe[dock.id] then
++                print(string.format("classic_lua dock.reopen dock=%d ms=%d", dock.id, view.time - q.unsafe[dock.id]))
++                q.unsafe[dock.id] = nil
++            end
++        end
++    end
+     if #units == 0 then
+         return 0

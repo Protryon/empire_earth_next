@@ -22,6 +22,7 @@
 -- least); shooters within 6 tiles of each other are one target; the own soldiers within 24 tiles, nearest first,
 -- join until they are 1.5 x the enemy fighters seen within 10 tiles of the shooter (at most 60); short of that nobody
 -- goes. They are committed for 45 s (the force's orders leave them alone).
+local ERA = require("lib.era")
 local V = require("lib.view")
 local S = require("ageofai.settings")
 local AT = require("ageofai.attack")   -- [attack.c] the siege's target and firing position
@@ -49,7 +50,7 @@ end
 -- Siege
 
 function M.siege(view, mem, order, budget)
-    if not S.attack_siege or view.epoch < 3 or view.time - (mem.siege_t or 0) < 30000 then
+    if not S.attack_siege or view.era < ERA.bronze or view.time - (mem.siege_t or 0) < 30000 then
         return
     end
     mem.siege_t = view.time
@@ -618,7 +619,7 @@ end
 -- three times that of the enemies within 6 tiles of the target. The engine's own militia reflex (1.5 x, the towers
 -- counted) is off while this runs (ai.reflex{militia = false}); the citizens go back to work after 10 s.
 
-function M.militia(mem, events, now, epoch)
+function M.militia(mem, events, now, era)
     if not S.citizen_militia then
         return
     end
@@ -651,7 +652,7 @@ function M.militia(mem, events, now, epoch)
             targets[#targets + 1] = u
         end
     end
-    if (epoch or 0) <= 3 then
+    if (era or 0) <= ERA.bronze then
         local seen = {}
         for _, e in ipairs(events) do
             if e.kind == "attacked" and e.attacker ~= nil and not seen[e.attacker] then
@@ -709,9 +710,9 @@ end
 -- the tower. Once it is there the order ends and the assignment sends it back to work (the safety's released claims
 -- keep it off raided sites meanwhile). Citizens the militia sent at the enemy are left alone.
 
-function M.bait(mem, events, now, epoch, town_x, town_y)
+function M.bait(mem, events, now, era, town_x, town_y)
     mem.town_x, mem.town_y = town_x, town_y
-    if not S.tower_bait or (epoch or 0) > S.tower_bait_epoch then
+    if not S.tower_bait or (era or 0) > S.tower_bait_era then
         return
     end
     if mem.bait_t ~= nil and now - mem.bait_t < 2000 then
@@ -941,7 +942,7 @@ end
 
 -- the step's part: the fortress wanted, the quiet fortresses' unload, the reserve and the shelf
 function M.bunkers(view, mem, order, above, memory)
-    if not S.bunkers or view.epoch < 2 or view.town_x < 0 then
+    if not S.bunkers or view.era < ERA.copper or view.town_x < 0 then
         return
     end
     mem.bunker_wood = 0   -- [priority.c] the fortress row (bunker_reserve): the wood it cannot pay yet
@@ -972,9 +973,9 @@ function M.bunkers(view, mem, order, above, memory)
     if now - (mem.fort_t or 0) >= 60000 then
         mem.fort_t = now
         local air = false
-        if view.epoch >= 9 then
+        if view.era >= ERA.atomic_ww1 then
             for _, en in ipairs(view.enemies or {}) do
-                if (en.epoch or 0) >= 9 then
+                if (en.era or 0) >= ERA.atomic_ww1 then
                     air = true
                 end
             end

@@ -4,7 +4,6 @@
 
 use crate::dx7::api::Gx;
 use crate::dx7::surfobj::EeDx7Surface;
-use crate::ge::texobj_tex::EeGeTexture;
 use parking_lot::{Mutex, RawMutex};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -62,8 +61,6 @@ impl<T> Objects<T> {
 pub enum CountedKind {
     /// A test's object: its Rust object belongs to the test.
     Borrowed,
-    /// `GETexture`
-    Texture,
     /// `GESurface`
     Surface,
 }
@@ -71,7 +68,6 @@ pub enum CountedKind {
 enum CountedObject {
     #[cfg(test)]
     Borrowed(usize),
-    Texture(Arc<Mutex<EeGeTexture>>),
     Surface(Arc<Mutex<EeDx7Surface>>),
 }
 
@@ -80,7 +76,6 @@ impl CountedObject {
         match self {
             #[cfg(test)]
             Self::Borrowed(_) => false,
-            Self::Texture(t) => Arc::strong_count(t) > 1,
             Self::Surface(s) => Arc::strong_count(s) > 1,
         }
     }
@@ -88,7 +83,6 @@ impl CountedObject {
         match self {
             #[cfg(test)]
             Self::Borrowed(_) => {}
-            Self::Texture(t) => Arc::into_inner(t).expect("sole texture owner").into_inner().destroy(gx),
             Self::Surface(s) => Arc::into_inner(s).expect("sole surface owner").into_inner().delete(gx),
         }
     }
@@ -98,7 +92,6 @@ struct CppCounted {
     count: u32,
     object: Option<CountedObject>,
     kind: CountedKind,
-    logical_shift: u32,
 }
 
 static COUNTED: LazyLock<Mutex<HashMap<usize, CppCounted>>> = LazyLock::new(Default::default);
@@ -113,7 +106,7 @@ impl CppCounted {
 
     fn allocate(kind: CountedKind) -> Shared {
         let key = next_key();
-        COUNTED.lock().insert(key, Self { count: 1, object: None, kind, logical_shift: 0 });
+        COUNTED.lock().insert(key, Self { count: 1, object: None, kind });
         Shared(key)
     }
 }
@@ -124,7 +117,7 @@ pub fn outer_gx() -> crate::dx7::api::test_recorder::Recorder {
     crate::dx7::api::test_recorder::Recorder::default()
 }
 
-/// A counted texture or surface. A copy identifies the object without increasing its count.
+/// A counted surface. A copy identifies the object without increasing its count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Shared(usize);
 
@@ -165,53 +158,6 @@ impl Shared {
     }
 }
 
-/// A `GETexture*` a host holds: its [`Shared`] header and its texture.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TextureShell(Shared);
-
-impl TextureShell {
-    /// The reference-counted header.
-    pub fn shared(self) -> Shared {
-        self.0
-    }
-
-    pub fn get(self) -> Edit<EeGeTexture> {
-        self.0.update(|h| match &h.object {
-            Some(CountedObject::Texture(t)) => Edit(t.try_lock_arc().expect("texture already borrowed")),
-            _ => panic!("not a made texture"),
-        })
-    }
-
-    /// `texture->Dereference()`: the texture may delete itself, so no borrow outlives the call.
-    pub fn dereference(self, gx: &mut dyn Gx) {
-        let handles = self.get().handles();
-        handles.dereference(gx);
-    }
-}
-
-/// One reference held by a UI table or release queue. Return it with
-/// [`HeldTexture::dereference`] while GX is available.
-#[derive(Debug)]
-pub struct HeldTexture(TextureShell);
-
-impl HeldTexture {
-    /// `texture->Reference()`: one more reference to `texture`, held here.
-    pub fn reference(texture: TextureShell) -> Self {
-        texture.0.reference();
-        Self(texture)
-    }
-
-    /// The texture (live while the reference is held).
-    pub fn shell(&self) -> TextureShell {
-        self.0
-    }
-
-    /// `texture->Dereference()` (GETexture's own): the held reference given back.
-    pub fn dereference(self, gx: &mut dyn Gx) {
-        self.shell().dereference(gx);
-    }
-}
-
 // the game's seams log a surface by its shell
 impl ee_base::seam::FakeArg for SurfaceShell {}
 
@@ -237,7 +183,7 @@ impl HeldSurface {
     }
 }
 
-/// A `GESurface*` a host holds: its header, its logical shift and its Rust surface.
+/// A `GESurface*` a host holds: its header and its Rust surface.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SurfaceShell(Shared);
 
@@ -260,25 +206,9 @@ impl SurfaceShell {
         })
     }
 
-    /// `mLogicalShift`.
-    pub fn logical_shift(self) -> u32 {
-        self.0.update(|h| h.logical_shift)
-    }
-
-    /// `SetLogicalShift(shift)`.
-    pub fn set_logical_shift(self, shift: u32) {
-        self.0.update(|h| h.logical_shift = shift);
-    }
-
-    /// `GetWidth()` (`height` false) / `GetHeight()`: the logical size (no logical size set: the pixel size shifted).
+    /// `GetWidth()` (`height` false) / `GetHeight()`: a surface's size is its pixels'.
     pub fn logical_size(self, height: bool) -> u32 {
-        self.surface().logical_size(0, self.logical_shift(), height)
-    }
-
-    /// `mLogicalWidth`, `mLogicalHeight`, `mLogicalShift`: the logical members alone (the Rust surface is not read).
-    /// Nothing sets a logical width or height: both are 0.
-    pub fn logical_members(self) -> (u32, u32, u32) {
-        (0, 0, self.logical_shift())
+        self.surface().logical_size(0, 0, height)
     }
 
     /// `GetAllocatedSize()`.
@@ -299,20 +229,6 @@ impl SurfaceShell {
         let from = self.surface();
         let to = (target != self).then(|| target.surface());
         from.blit_to(&mut gx, &mut RawHost, to.as_deref().unwrap_or(&from), source, destination, false)
-    }
-
-    /// `CopyWithFilter(target, source, destination)`, through the caller's GX.
-    #[cfg(not(test))]
-    pub fn copy_with_filter(
-        self,
-        mut gx: &mut dyn crate::dx7::api::Gx,
-        target: SurfaceShell,
-        source: ee_base::math::types::GeRectangle,
-        destination: ee_base::math::types::GeRectangle,
-    ) {
-        use crate::dx7::gx::RawHost;
-        let mut to = (target != self).then(|| target.surface());
-        self.surface().filter_to(&mut gx, &mut RawHost, to.as_deref_mut(), source, destination);
     }
 }
 
@@ -346,29 +262,6 @@ impl WindowShell {
     }
 }
 
-#[cfg(not(test))]
-static MANAGERS: Objects<crate::ge::texobj::TextureManager> = Objects::new();
-
-#[cfg(not(test))]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ManagerShell(usize);
-
-#[cfg(not(test))]
-impl ManagerShell {
-    pub(super) fn new(value: crate::ge::texobj::TextureManager) -> Self {
-        Self(MANAGERS.insert(value))
-    }
-    pub(super) fn take(self) -> crate::ge::texobj::TextureManager {
-        MANAGERS.take(self.0)
-    }
-    pub fn handle(self) -> usize {
-        self.0
-    }
-    pub fn get(self) -> Edit<crate::ge::texobj::TextureManager> {
-        MANAGERS.edit(self.0)
-    }
-}
-
 static SCREENS: Objects<GameScreen> = Objects::new();
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -389,33 +282,11 @@ impl ScreenShell {
     }
 }
 
-/// The GE shells Rust allocates: textures, surfaces and screens.
+/// The GE shells Rust allocates: surfaces and screens.
 pub mod made {
     use super::*;
 
     // ---- Rust-allocated GE shells (Batch B: moved out of User Interface.cpp's C++ hosts) ----
-
-    /// `new GETexture(manager)`: a texture shell (one reference) over its object, served by the game's host; its
-    /// last reference destroys the object (the final release).
-    #[cfg(not(test))]
-    pub fn texture_make(manager: ManagerShell) -> TextureShell {
-        use crate::ge::texobj_tex::{EeGeTexture, GameTextureHost};
-        TextureShell(CppCounted::make(CountedKind::Texture, |owner| {
-            CountedObject::Texture(Arc::new(Mutex::new(*EeGeTexture::new(
-                &GameTextureHost,
-                TextureShell(owner),
-                manager,
-            ))))
-        }))
-    }
-
-    /// `new GETexture(surface, manager)`.
-    #[cfg(not(test))]
-    pub fn texture_make_on_surface(surface: SurfaceShell, manager: ManagerShell) -> TextureShell {
-        let texture = texture_make(manager);
-        texture.get().construct_on_surface(surface);
-        texture
-    }
 
     /// `new GESurface(gx_surface, desc, parent)`.
     pub fn surface_make(
@@ -499,12 +370,6 @@ pub mod testing {
     /// A screen for a test's fake host: a real screen record without its DX7 screen, kept for the test process.
     pub fn screen() -> ScreenShell {
         ScreenShell::new(GameScreen { rasterizer_index: 0, dx7: None })
-    }
-
-    /// A texture for a test's fake host: a real counted texture around `texture`, one reference (the fake world
-    /// counts the texture's references itself; its last one releases the shell's, destroying the texture).
-    pub fn texture(texture: Box<crate::ge::texobj_tex::EeGeTexture>) -> TextureShell {
-        TextureShell(CppCounted::make(CountedKind::Texture, |_| CountedObject::Texture(Arc::new(Mutex::new(*texture)))))
     }
 }
 

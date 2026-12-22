@@ -6,6 +6,7 @@
 //! `TileView`, `WorldView`), each bound to a [`WorldRead`] token. [`check`] is the TEST ONLY VWCK digest the C++
 //! compares with its own every tick.
 
+pub mod appended;
 pub mod camera_targets;
 pub mod check;
 /// The C++ classes the game core's records point to (opaque).
@@ -27,6 +28,7 @@ pub mod outputs;
 pub mod player;
 pub mod player_fields;
 pub mod preload;
+pub mod random;
 pub mod restore;
 pub mod state;
 pub mod stats_fields;

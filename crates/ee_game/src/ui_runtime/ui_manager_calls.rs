@@ -66,7 +66,7 @@ impl ManagerCall {
                 }
             }
             EE_SCREENS_UM_OP_EDITOR_ON => {
-                c.um_set_in_editor(self.manager);
+                c.um_set_in_editor(self.manager, sim_world);
                 c.um_clear_multiplayer();
             }
             EE_SCREENS_UM_OP_NEW_SERVER => {

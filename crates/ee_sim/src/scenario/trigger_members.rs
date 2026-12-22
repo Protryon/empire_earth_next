@@ -431,7 +431,7 @@ impl TriggerCheck {
                     chain.answer(&self.input.conditions, false);
                     continue;
                 };
-                let seed = scene.capturing().then(|| scene.seed());
+                let seed = scene.capturing().then(|| scene.seed(world));
                 let day = if test.kind == super::condition::EE_SCENARIO_CONDITION_GAME_ATTRIBUTE && test.uses_hour {
                     scene.time_of_day()
                 } else {
@@ -506,7 +506,7 @@ impl TriggerCheck {
             TriggerCall::Condition { id, seed, check } => {
                 self.answer(super::entry::game::resolve_condition(scene, id, seed, check, sim_world));
             }
-            TriggerCall::Draw(last) => self.chosen = scene.draw_in(0, last, sim_world),
+            TriggerCall::Draw(last) => self.chosen = scene.draw(0, last, sim_world),
         }
     }
 }

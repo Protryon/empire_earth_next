@@ -202,7 +202,7 @@ pub(crate) fn sight(
 pub fn compute_checksum(world: &mut crate::World) -> i32 {
     use crate::app::capture_record::{tag, Payload};
     let map = match crate::world::WorldView::from_world(world) {
-        Some(view) => world.map_by_handle(view.rts().get().mMap as u64),
+        Some(view) => world.map_by_handle(view.map_handle().unwrap_or(0)),
         None => world.map(),
     };
     let Some(map) = map else { return 0 };

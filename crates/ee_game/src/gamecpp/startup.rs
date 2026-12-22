@@ -213,18 +213,14 @@ fn screen() -> i64 {
 }
 
 /// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
-/// light at 0, colour keying, clockwise culling, lighting, (the start-up only: the projection mode), shading, no
+/// light at 0, colour keying, clockwise culling, lighting, shading, no
 /// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
 /// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
-/// fog type, the projection mode and the vsync.
-fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64, projection: bool) {
+/// vsync.
+fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64) {
     use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
     let r = super::rast::rast_on(screen as u32);
     let settings = super::records::settings_snapshot();
-    r.set_fog_type(0);
-    if projection {
-        r.set_projection_mode(1);
-    }
     r.set_wait_for_vsync(settings.mWaitForVSync);
     // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
     super::rast::scene(graphics, |s| {
@@ -321,12 +317,11 @@ pub fn initialize_services(
     initialized
 }
 
-/// EEInitializeGraphics: the texture and model managers, the screen at 640x480, the render states, the render
+/// EEInitializeGraphics: the screen at 640x480, the render states, the render
 /// objects and the layout font measurements. Register graphics shutdown.
 fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
     let graphics = world_cell.graphics();
-    super::texture_manager::start(graphics.clone());
-    verify(super::texture_manager::current().is_some(), 1332);
+    super::preferences::log_texture_resolution(super::records::with_settings(|s| s.mTextureResolution));
     set_video_mode(&graphics, [640, 480], sim_world);
     super::app_direct_ops::window_resize(640, 480, sim_world);
     let r = super::app_direct_ops::rast_activate_screen(
@@ -336,8 +331,8 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
         sim_world,
     );
     verify(r == KESE_OK, 1346);
-    set_game_view(&sim_world.shared.camera, START_VIEW);
-    render_states(&graphics, screen(), true);
+    set_game_view(&world_cell.camera, START_VIEW);
+    render_states(&graphics, screen());
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
     let heights = LayoutHeights::measure(platform_cell_height);
@@ -403,7 +398,6 @@ pub(crate) fn with_data_path<R>(read: impl FnOnce(&ee_base::fs::path_obj::FsPath
 }
 
 /// An update of the data search path (an archive added), seen by every manager sharing it; None without one.
-#[cfg_attr(test, allow(dead_code))] // the game's archive additions (app_direct_ops) are not built in tests
 pub(crate) fn with_data_path_mut<R>(update: impl FnOnce(&mut ee_base::fs::path_obj::FsPath) -> R) -> Option<R> {
     let path = data_path()?;
     let mut guard = path.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -434,9 +428,8 @@ fn sound_resolver(path: ee_base::fs::path_obj::SharedPath) -> SoundResolver {
     })
 }
 
-/// EESetDataPaths: the texture, model and sound managers pointed at the data search path.
+/// EESetDataPaths: the sound manager pointed at the data search path (the other loads read it each time).
 pub fn set_data_paths() {
-    super::app_direct::managers_set_path();
     if let Some(sm) = ee_audio::sound::managerobj::current() {
         sm.set_path(sound_path());
     }
@@ -459,6 +452,13 @@ pub fn update_data_paths(sim_world: &mut ee_sim::World) {
         file_archive::with(archive.0, |a| data.add_archive(a, true));
     }
     replace_data_path(Some(data.into_shared()));
+    // the mods read the game's own tables through the path; then their media go in front of it, the last mod's first
+    let media = crate::mods::start().media_directories();
+    with_data_path_mut(|path| {
+        for directory in &media {
+            path.add_startup_directory(directory, false);
+        }
+    });
 }
 
 /// Give up the game’s path reference once, even after a partial startup.
@@ -476,7 +476,7 @@ fn scaled_game_view(input: GeRectangle, width: f32, height: f32) -> GeRectangle 
 }
 
 /// EESetGameViewRectangle scales the 1600x1200 layout unless the camera is free.
-pub(crate) fn set_game_view(camera: &ee_sim::world::camera_targets::CameraTargets, input: GeRectangle) {
+pub(crate) fn set_game_view(camera: &ee_render::camera::GameCamera, input: GeRectangle) {
     let r = if camera.free() {
         input
     } else {
@@ -501,14 +501,14 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     super::app_direct_ops::new_graphics(owner, &shared);
     let graphics = crate::rts::graphics::GraphicsId::current();
     verify(graphics.is_some(), 2018);
-    super::app_direct_ops::new_data_preloading(owner, &shared, sim_world);
-    verify(shared.preload.current().is_some(), 2022);
+    super::app_direct_ops::new_data_preloading(owner, sim_world);
+    verify(owner.preload.current().is_some(), 2022);
     let timer = owner.game_timer.lock().unwrap().clone();
     let physics = crate::physics::new_physics(owner, graphics.map_or(0, |id| id.raw()), timer, sim_world);
     owner.install_physics(&physics);
     sim_world.publish_clock();
     physics.rts.mStartThreadMainLoop.get().expect("physics start event").set();
-    let preload = shared.preload.clone();
+    let preload = owner.preload.clone();
     register_shutdown(move |_| shut_down_workers(owner, &preload, physics));
     crate::sim_world::set_enforce_guard(owner, true);
 }
@@ -605,8 +605,9 @@ pub fn clear_game(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::W
     // The queue barrier below cannot wait on a second world writer.
     super::render_object::release_scene(owner, sim_world);
     super::render_to::post_queue_barrier_and_wait(crate::rts::graphics::GraphicsId::current());
-    let queue = owner.shared().preload.clone();
-    crate::preload::ee_preload_wait_for_queue(&queue);
+    // What this edit has asked of the loader goes ahead of the barrier.
+    (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
+    crate::preload::ee_preload_wait_for_queue(&owner.preload);
     if super::net::present() {
         super::comm_delete(true);
     }
@@ -655,11 +656,10 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
 }
 
 /// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
-/// destroyed, the render objects and the texture and model managers deleted.
+/// destroyed, the render objects deleted.
 pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_world: &mut ee_sim::World) {
     // a root someone still holds stays cached
     let _ = graphics.media().models.remove_all();
-    super::texture_manager::clear();
     super::app_direct_ops::screen_set_mode(
         graphics,
         screen() as u32,
@@ -671,7 +671,6 @@ pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_w
     super::app_direct_ops::delete_game_window(sim_world);
     ee_render::gfx::effect_batch::release_vertices();
     graphics.with_gx(|gx| super::rast::rast().deactivate(gx));
-    super::texture_manager::stop();
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
 }
@@ -694,7 +693,7 @@ fn shut_down_physics(quit_thread: impl FnOnce(), detach: impl FnOnce(), delete: 
 /// takes the writer (holding it there deadlocked Quit Game); the deletions then run under the writer.
 pub fn shut_down_workers(
     owner: &'static crate::sim_world::WorldCell,
-    preload: &ee_sim::world::preload::PreloadQueue,
+    preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
 ) {
     stop_physics_timer(owner);
@@ -716,7 +715,7 @@ pub fn shut_down_workers(
 /// [`shut_down_workers`]' deletions under the world writer, after the physics thread has quit.
 fn stop_workers(
     owner: &crate::sim_world::WorldCell,
-    preload: &ee_sim::world::preload::PreloadQueue,
+    preload: &crate::preload_queue::PreloadQueue,
     physics: std::sync::Arc<crate::physics::EePhysicsObject>,
     sim_world: &mut ee_sim::World,
 ) {
@@ -779,19 +778,16 @@ pub fn change_screen(
         crate::rts::graphics::set_surface_direct(graphics, surf);
     }
     let shared = sim_world.shared.clone();
-    let mut host = super::camera_io::CameraIoHost::new(shared.clone(), owner, &shared.camera);
+    let mut host = super::camera_io::CameraIoHost::new(shared.clone(), owner, &owner.camera);
     host.set_zoom(1., sim_world);
     host.set_changed();
-    set_game_view(&sim_world.shared.camera, START_VIEW);
-    render_states(&graphics, screen, false);
+    set_game_view(&owner.camera, START_VIEW);
+    render_states(&graphics, screen);
     let end = window_end(&origin);
     super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &end), sim_world);
     let end = window_end(&origin);
     super::rast_clear(&graphics, true, screen as u32, &window_rect(&origin, &end), sim_world);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
-    let r = i64::from(super::texture_manager::refresh());
-    verify(r == KESE_OK, 3070);
-    super::db_media::button_reload();
     fp::set_precision(precision);
     if fp::rounding() != 0 {
         fp::round_to_nearest();
@@ -1267,11 +1263,10 @@ fn load_database(
 ) {
     let publish_data = |sim_world: &mut ee_sim::World| {
         let data = std::sync::Arc::new(ee_data::tables::SimulationData::capture());
-        ({
-            let world = &mut *sim_world;
-            world.install_data(data)
-        });
+        cell.ui.set_chat_time(&data);
+        sim_world.install_data(data);
     };
+    super::db_text::report_mod_problems(sim_world);
     super::db_text::ee_gamecpp_db_load_rules(sim_world);
     let mut k = 0usize;
     for (load, line) in TABLES_1_PRE {
@@ -1320,7 +1315,7 @@ fn load_database(
     }
     load_table(k, |file, _| super::db_media::terrain_load(file, &cell.graphics().media().textures), 1030, sim_world);
     k += 1;
-    let r = i64::from(super::db_media::colors_load(&cell.graphics()));
+    let r = i64::from(super::db_media::colors_load());
     verify(r == KESE_OK, 0x40e);
     for (load, line) in TABLES_3 {
         load_table(k, |file, _| load(file), line, sim_world);
@@ -1332,7 +1327,7 @@ fn load_database(
     k += 3;
     load_table(
         k,
-        |f, _sim_world| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f),
+        |f, sim_world| super::calamity_objects::calamity_load_classes(cell, &shared.environment, f, sim_world),
         1090,
         sim_world,
     );
@@ -1438,7 +1433,7 @@ fn delete_game_objects(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_s
     super::delete_ui_manager(sim_world);
     super::mouse_delete();
     super::world::clear_g_world(owner, sim_world);
-    crate::rts::minimap::remove(&owner.shared().minimap);
+    crate::rts::minimap::remove(&owner.minimap, sim_world);
     crate::gamecpp::sim_calls::ae_clear(owner, false, sim_world);
     crate::gamecpp::sim_calls::game_state_clear(owner, sim_world);
 }
@@ -1463,8 +1458,7 @@ fn delete_database(
         let world = &mut *sim_world;
         ee_sim::combat::damage_table::DamageTables::default().apply_in(world)
     });
-    let calamities = &env.calamities;
-    if calamities.loaded() {
+    if sim_world.calamity_classes.loaded() {
         crate::gamecpp::calamity_objects::calamity_destroy_classes(cell, env, sim_world);
     }
     super::db_media::button_unload();
@@ -1572,7 +1566,7 @@ mod tests {
             row.record.fields.mKind = 7;
             table.push(row, &session.shared.collision);
         }
-        let handles: Vec<_> = table.indices().keys().copied().collect();
+        let handles: Vec<_> = table.handles().collect();
         drop(session.shared.graphics.replace(table, |_| {}));
         let input = [handles[1], 0, handles[0]];
         sort_effect_media(&other.shared, input);

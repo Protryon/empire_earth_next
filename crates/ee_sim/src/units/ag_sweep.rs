@@ -58,8 +58,8 @@ mod live {
     const ACTION_DISBAND: i64 = 7001;
     const ACTION_MOVE_TO_NEXT_PATROL_POINT: i64 = 8013;
     // ee/EEUnitClassIDs.h
-    const TYPE_AIRPORT: u64 = 0x42;
-    const TYPE_NAVY_YARD: u64 = 0x41;
+    const TYPE_AIRPORT: u64 = ee_data::known::unit::B_AIRPORT as u64;
+    const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
 
     enum SweepGoal {
         Ready(crate::ids::GoalId),

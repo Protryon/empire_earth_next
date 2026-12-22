@@ -41,6 +41,18 @@ pub enum Behavior {
     Aggressive,
 }
 
+impl Behavior {
+    /// The number units and messages carry.
+    pub fn number(self) -> u32 {
+        match self {
+            Self::Scout => 0,
+            Self::StandGround => 1,
+            Self::Guard => 2,
+            Self::Aggressive => 5,
+        }
+    }
+}
+
 /// A command whose current state has no button face.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MissingFace {
