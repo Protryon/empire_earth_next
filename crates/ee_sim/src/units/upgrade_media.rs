@@ -5,7 +5,7 @@
 //! the World until it is done, so no other thread can be inside a load: a second
 //! request can only come from a callback of the first.
 
-use crate::ids::UnitClassHandle;
+use crate::ids::{PlayerHandle, UnitClassHandle};
 use crate::world::environment::Environment;
 use crate::world::game_hooks::GameWorld;
 use crate::world::unit_class_fields::{ButtonHandle, GraphicObjectHandle};
@@ -697,9 +697,9 @@ impl UpgradeRequest {
             Order::UnloadCast { caster, index, buttons: has_buttons } => {
                 let player = crate::tech::calamity_record::media_player(world, caster);
                 if has_buttons {
-                    buttons = Some(Self::slot(player, index, Request::UnloadButtons));
+                    buttons = Some(Self::slot(PlayerHandle::opt_u64(player), index, Request::UnloadButtons));
                 }
-                let opened = MediaSource::Slot(index).bind(world, player);
+                let opened = MediaSource::Slot(index).bind(world, PlayerHandle::opt_u64(player));
                 (opened.session, Stage::Begin(Request::Unload))
             }
             Order::CastUnit { player, index } => {

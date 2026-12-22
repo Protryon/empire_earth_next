@@ -16,6 +16,7 @@ use super::place_host::{EeCpUnitInfo, PlaceHost, RectFilter, SiteSafety, Tile};
 use super::placement::{self as pl, EeCpPlaceResult, EeCpPlacement};
 use super::{player_game::Cp, Selection};
 use crate::astar::cm_query::PathRegion;
+use crate::ids::PlayerHandle;
 use crate::units::player::PlayerMutation;
 impl Selection for AreaSite {
     type Matched<'w> = (Tile, i32);
@@ -41,7 +42,7 @@ pub struct EeCpPlaceCtx {
     pub(crate) data: std::sync::Arc<ee_data::tables::SimulationData>,
     pub(crate) session: std::sync::Arc<crate::ai::Session>,
     /// the `EEComputerPlayer*` (its `EEPlayer*`: the first base)
-    pub player: u64,
+    pub player: PlayerHandle,
     /// `mPlayerID`
     pub player_id: u32,
     /// `EESimCaptureRecord::Active()`: the tile lists go through the noted entry points (their TEST ONLY notes)
@@ -70,7 +71,7 @@ impl Selection for Regions {
 }
 
 struct RecountMorale {
-    player: u64,
+    player: PlayerHandle,
     main: u64,
     anchor: Option<u64>,
 }
@@ -149,7 +150,7 @@ impl crate::units::player::PlayerMutation for AssessSite<'_> {
             let regions = Regions.select_in(world).expect("live continent manager");
             let reachable = if pathfinding && from != [-1, -1] {
                 let target = super::place_host::CitizenTarget::Site { tile: self.tile, land_mass: continent };
-                pw::citizen_connected(world, regions, self.player.0.raw_u64(), from, target)
+                pw::citizen_connected(world, regions, self.player.0, from, target)
             } else {
                 let [x, y] = self.tile;
                 regions.region_id_in(world, TilePoint { x, y }, PathRegion::LandMass) == continent
@@ -182,7 +183,7 @@ impl PlaceHost for Game<'_> {
     fn player_id(&mut self) -> u32 {
         self.ctx.player_id
     }
-    fn player_handle(&mut self) -> u64 {
+    fn player_handle(&mut self) -> PlayerHandle {
         self.ctx.player
     }
     fn layout(&mut self) -> Layout {
@@ -401,7 +402,7 @@ impl PlaceHost for Game<'_> {
             .read_in(self.world, |mut world, player| {
                 let [x, y] = tile;
                 if class == pl::names::CP_TYPE_SPACE_DOCK
-                    && !crate::units::uu_cloak::space_dock_site_open(&mut world, x, y, self.ctx.player)
+                    && !crate::units::uu_cloak::space_dock_site_open(&mut world, x, y, self.ctx.player.raw_u64())
                 {
                     return false;
                 }
@@ -487,21 +488,13 @@ impl PlaceHost for Game<'_> {
                             .then(|| crate::units::ucn_noted::facing_quarter_in(world, tile[0], tile[1]))
                         },
                     )?;
-                    crate::units::uu_ffi::block_takes_at(world, player, class, at, dimensions).then_some(tile)
+                    crate::units::uu_ffi::block_takes_at(world, player.raw_u64(), class, at, dimensions).then_some(tile)
                 })
             })
             .flatten()
     }
     fn site_safety(&mut self, tile: Tile, strict_class: Option<i32>, access: SiteAccess<'_>) -> SiteSafety {
-        AssessSite {
-            player: crate::ai::CpHandle(
-                crate::ids::PlayerHandle::from_u64(self.ctx.player).expect("registered player"),
-            ),
-            tile,
-            strict_class,
-            access,
-        }
-        .apply_in(self.world)
+        AssessSite { player: crate::ai::CpHandle(self.ctx.player), tile, strict_class, access }.apply_in(self.world)
     }
     fn random(&mut self, max: i32) -> i32 {
         self.world.draw_int(0, max)
@@ -571,7 +564,7 @@ impl PlaceHost for Game<'_> {
 
 impl PlayerHost for Game<'_> {
     fn with_fields<R>(&mut self, f: impl FnOnce(&mut EeCpFields) -> R) -> R {
-        crate::units::player::with_player_mut_in(self.world, self.ctx.player, |player| {
+        crate::units::player::with_player_mut_in(self.world, self.ctx.player.raw_u64(), |player| {
             f(&mut player.computer_mut().expect("computer player").fields)
         })
         .expect("registered player")
@@ -713,7 +706,7 @@ impl SiteSearch {
 
 /// Record the request, run the candidate search, and digest the resulting
 /// centres before returning to Lua. No game callbacks interrupt placement.
-pub(crate) fn search_site(world: &mut crate::World, me: u64, request: pl::SiteRequest<'_>) -> EeCpPlaceResult {
+pub(crate) fn search_site(world: &mut crate::World, me: PlayerHandle, request: pl::SiteRequest<'_>) -> EeCpPlaceResult {
     const PLCE_NEXT_PLACE_SEARCH: u32 = 47;
     let player = world.player_by_handle(me).expect("registered player");
     let mut ctx = super::player_game::controller(world, player).expect("computer player");
@@ -921,7 +914,7 @@ fn center_tile(world: &crate::World, center: &lists::CpCenter, noted: bool) -> O
 
 /// The strategy asks for a centre with a default output tile. PLCE records
 /// the original ids before any radius or block-ring utility capture.
-pub(crate) fn strategy_center(world: &crate::World, player: u64, index: usize) -> Tile {
+pub(crate) fn strategy_center(world: &crate::World, player: PlayerHandle, index: usize) -> Tile {
     let owner = world.player_by_handle(player).expect("registered computer player");
     let center = &owner.computer().expect("computer player").fields.lists().centers[index];
     let recording = &owner.ai_session().recording;
@@ -945,7 +938,7 @@ pub(super) fn group_resources(
     player: &crate::world::Player,
     capture: bool,
 ) -> Option<ev::Resources> {
-    let me = player.as_handle();
+    let me = player.handle();
     let layout = pw::layout_in(world, player);
     let grid = pw::Terrain::from_world(world);
     let resources = Owner::Slot(0)
