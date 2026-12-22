@@ -65,7 +65,7 @@ The four left are not unit classes. `ag.rs` and two in `commands.rs` carry the c
 
 ## Units: `UnitHandle`
 
-The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4fec742cd`). The form is the same for the rest of `ee_sim`:
+The path search (`astar/`) was the pilot for units (lane `rust-paths1`, base `d4fec742cd`). `combat/` followed. The form is the same for the rest of `ee_sim`:
 
 - `UnitHandle` where a unit is certain, `Option<UnitHandle>` where none is allowed. A handle can be stale: no number is issued twice, so a late handle finds nothing. `UnitId`, the arena's key, stays a different type.
 - The arena's lookups (`id_of_handle`, `get_by_handle`, `get_by_handle_mut`, `get2_by_handle_mut`) and `UnitView::from_world_handle` take `impl UnitHandleKey`: a `UnitHandle`, an `Option<UnitHandle>`, or still a `u64`.
@@ -79,7 +79,7 @@ To delete at the end:
 
 | What | Where | Goes when |
 | --- | --- | --- |
-| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0: `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
+| `impl UnitHandleKey for u64` | `ids.rs` | this count is 0 (3,968 now): `git grep -nP '\b(\w+_)?(unit\|target\|handle)s?\d?: *(u64\|usize)\b' -- crates/ee_sim/src/{units,combat,cp,scenario,tech,app,ai}` |
 
 The easiest way to find what still leans on it is to delete the impl and read the compiler's errors.
 

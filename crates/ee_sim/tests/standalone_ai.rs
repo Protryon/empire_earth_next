@@ -1406,7 +1406,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             let (tile, _) = map.take_next_tile(0.).unwrap();
             map.set_grid_slot(2, 2, Some(tile));
             map.init_unit_regions(3, 3);
-            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
             // An armed carcass still occupies the same region. When the live
             // enemy stops searching at 2000 ms the site must become available.
             let mut carcass = Box::new(Unit::new(true));
@@ -1419,7 +1419,7 @@ fn installed_enemy_near_respects_permission_diplomacy_health_and_search_timer() 
             carcass.unit.mHitPoints = 0;
             carcass.complex.mTargetSearchTimer = 0;
             let (_, dead) = world.units_mut().insert(carcass, false);
-            map.unit_regions_mut().unwrap().add(0, 0, dead);
+            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(dead));
             world.install_map(map);
             key
         });
@@ -2131,7 +2131,9 @@ fn installed_repair_heal_and_ground_attack_reach_the_registered_actors() {
             assert_eq!(world.groups().get(group).unwrap().units, [worker]);
             let goal = group_obj::goal_of(world, group);
             match world.goals().kind_state(goal).unwrap() {
-                GoalKind::Heal(heal) if width == 30 => assert_eq!(heal.target, target),
+                GoalKind::Heal(heal) if width == 30 => {
+                    assert_eq!(heal.target, ee_sim::ids::UnitHandle::from_u64(target))
+                }
                 GoalKind::AttackGround(attack) if width == 32 => {
                     let [x, y, _] = attack.target.map(f32::from_bits);
                     assert_eq!([x, y], [16.5, 15.5]);

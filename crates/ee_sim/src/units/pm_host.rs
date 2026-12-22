@@ -531,7 +531,13 @@ impl PmHost for Game<'_> {
             |source| {
                 let attack = source.stats().map_or(0., |s| s.mAttack);
                 let class = source.unit().and_then(|u| source.world.class(u.unit.mUnitClass?));
-                let amount = crate::combat::damage::trample_in(source.world, obj, other, class, attack)?;
+                let amount = crate::combat::damage::trample_in(
+                    source.world,
+                    crate::ids::UnitHandle::from_u64(obj),
+                    crate::ids::UnitHandle::from_u64(other),
+                    class,
+                    attack,
+                )?;
                 let player = source.view().and_then(|u| u.player_in(source.world)).map_or(0, |p| p.id());
                 Some((amount, player))
             },
@@ -695,7 +701,13 @@ impl FlightHost for Game<'_> {
         // `EECombatFindDropLocation(unit, NULL, p)`
         // SAFETY: the live unit; this side's point
         // SAFETY: live unit on the simulation thread
-        crate::combat::cg_query::find_drop_location_for(self.owner, obj, 0, &mut p, sim_world);
+        crate::combat::cg_query::find_drop_location_for(
+            self.owner,
+            crate::ids::UnitHandle::from_u64(obj),
+            None,
+            &mut p,
+            sim_world,
+        );
         p
     }
     fn update_tile(&mut self, obj: u64, m: &[f32; 16], sim_world: &mut crate::World) {

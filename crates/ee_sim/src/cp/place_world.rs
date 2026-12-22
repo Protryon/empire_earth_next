@@ -557,7 +557,7 @@ mod tests {
         unit.rts.mTileY = 2;
         unit.unit.mHitPoints = 1;
         let (key, handle) = w.units_mut().insert(unit, false);
-        map.unit_regions_mut().unwrap().add(0, 0, handle);
+        map.unit_regions_mut().unwrap().add(0, 0, crate::ids::UnitHandle::from_u64(handle));
         w.install_map(map);
         let (_, choke) = w.areas_mut().alloc(EeAStarCmTable::ChokePoints);
         objects::with_area_in(&mut w, choke, |area, tiles| {
@@ -627,7 +627,7 @@ mod tests {
             u.unit.mHitPoints = health;
             u.complex.mIsBuilt = built;
             let h = w.units_mut().insert(u, false).1;
-            map.unit_regions_mut().unwrap().footprint(x, 2, 2, h, true);
+            map.unit_regions_mut().unwrap().footprint(x, 2, 2, crate::ids::UnitHandle::from_u64(h), true);
             h
         };
         let unfinished = house(2, 3, false, 1);

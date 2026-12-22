@@ -2,7 +2,7 @@
 //! Queries return owned values so changes to units and scripted callbacks
 //! can run without retaining an arena borrow.
 
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::upgrade_media::Request as MediaRequest;
 use crate::units::uu_note::{Note, OpenNote};
 use crate::world::outputs::Acquired;
@@ -642,7 +642,7 @@ impl SiteData for crate::World {
     }
     fn attack_target(&self, goal: Option<GoalId>) -> u64 {
         let Some(crate::world::goal::GoalKind::AttackUnit(attack)) = self.goals().kind_state(goal) else { return 0 };
-        crate::units::rec::complex_handle_in(self, attack.target)
+        crate::units::rec::complex_handle_in(self, UnitHandle::opt_u64(attack.target))
     }
     fn conversion_source(&self, unit: u64, index: i64) -> (u64, Purchases, ClassSummary) {
         use crate::units::player::PlayerQuery;
@@ -2416,19 +2416,20 @@ pub mod game {
             return false;
         }
         use uu_line::LfHost;
-        let (_, drop, (arc, capture)) = crate::combat::cg_context::with_stored_query_for(owner, unit, None, |h| {
-            crate::combat::leaves::DropPlan::aim(
-                h,
-                unit,
-                target,
-                |world| {
-                    let stats =
-                        rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
-                    (uu_fill::ArcParameters::read(world, unit, stats), line.active_capture(world))
-                },
-                sim_world,
-            )
-        });
+        let (_, drop, (arc, capture)) =
+            crate::combat::cg_context::with_stored_query_for(owner, UnitHandle::from_u64(unit), None, |h| {
+                crate::combat::leaves::DropPlan::aim(
+                    h,
+                    UnitHandle::from_u64(unit),
+                    UnitHandle::from_u64(target),
+                    |world| {
+                        let stats =
+                            rec::unit_in(world, unit).map_or(0, |u| crate::ids::StatsHandle::opt_u64(u.unit.mStats));
+                        (uu_fill::ArcParameters::read(world, unit, stats), line.active_capture(world))
+                    },
+                    sim_world,
+                )
+            });
         // The live pitch recorder writes bytes only. No gameplay callback
         // intervenes between sampling the arc and using its wall flags.
         uu_fill::resolve_ballistic(line, arc.input(tag, drop), capture).0

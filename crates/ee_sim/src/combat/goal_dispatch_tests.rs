@@ -10,9 +10,9 @@ use crate::units::rust_goal::GoalAction;
 struct Log {
     session: std::sync::Arc<crate::world::game_hooks::TestOwner>,
     file: File<3>,
-    capture: Option<(u64, u64, GoalCapture)>,
-    step: Option<(CombatGoal, u64, Option<GoalId>, u64)>,
-    condition: Option<(CombatGoal, u64, u32, u64, Option<GoalId>)>,
+    capture: Option<(Option<UnitHandle>, Option<UnitHandle>, GoalCapture)>,
+    step: Option<(CombatGoal, Option<UnitHandle>, Option<GoalId>, Option<UnitHandle>)>,
+    condition: Option<(CombatGoal, Option<UnitHandle>, u32, Option<UnitHandle>, Option<GoalId>)>,
     id: u32,
     hp: i32,
 }
@@ -24,10 +24,10 @@ impl GoalHost for Log {
     fn file(&mut self) -> impl GoalFile + '_ {
         &mut self.file
     }
-    fn capture(&mut self, unit: u64, target: u64, sample: GoalCapture) {
+    fn capture(&mut self, unit: Option<UnitHandle>, target: Option<UnitHandle>, sample: GoalCapture) {
         self.capture = Some((unit, target, sample));
     }
-    fn step(&mut self, kind: CombatGoal, unit: u64, goal: Option<GoalId>, sim_world: &mut crate::World) {
+    fn step(&mut self, kind: CombatGoal, unit: Option<UnitHandle>, goal: Option<GoalId>, sim_world: &mut crate::World) {
         let target =
             crate::combat::goal_objects::read_goal(self.session(), goal, |state| state.target(kind, unit), sim_world);
         self.step = Some((kind, unit, goal, target));
@@ -35,7 +35,7 @@ impl GoalHost for Log {
     fn evaluate(
         &mut self,
         kind: CombatGoal,
-        unit: u64,
+        unit: Option<UnitHandle>,
         event: u32,
         goal: Option<GoalId>,
         sim_world: &mut crate::World,
@@ -46,10 +46,10 @@ impl GoalHost for Log {
         1
     }
 
-    fn text_id(&mut self, _: u64, _world: &crate::World) -> u32 {
+    fn text_id(&mut self, _: Option<UnitHandle>, _world: &crate::World) -> u32 {
         self.id
     }
-    fn text_health(&mut self, _: u64) -> i32 {
+    fn text_health(&mut self, _: Option<UnitHandle>) -> i32 {
         self.hp
     }
 }
@@ -143,7 +143,11 @@ fn the_ground_goal_through_the_dispatch() {
         );
         assert_eq!(
             h.capture,
-            Some((unit, 0, GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result, point: bits_of(p) }))
+            Some((
+                UnitHandle::from_u64(unit),
+                None,
+                GoalCapture::Suits { kind: GOAL_ATTACK_GROUND, result, point: bits_of(p) }
+            ))
         );
     }
     // the clone: a new goal object of the kind with the base goal's flag, the same target
@@ -178,7 +182,7 @@ fn the_attack_goal_through_the_dispatch() {
     let mut x = (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world));
     x.sidestep = 4;
-    x.target = 0x77;
+    x.target = UnitHandle::from_raw(0x77);
     (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| crate::combat::goal_attack::put(h.session.as_ref(), goal, x, sim_world));
     // SetPathAttempts(0) clears the sidestep count; another value keeps it
@@ -222,12 +226,12 @@ fn the_attack_goal_through_the_dispatch() {
         (h.session.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| attack_of_for(h.session.as_ref(), goal, sim_world))
             .attacker,
-        0x66
+        UnitHandle::from_raw(0x66)
     );
     // the step and the trigger test preserve the kind, the target and the goal
     (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
         .update(|sim_world| run(GoalAction::Step, GOAL_ATTACK_UNIT, goal, 0x66, 0, &mut h, &mut p, sim_world));
-    assert_eq!(h.step, Some((CombatGoal::AttackUnit, 0x66, goal, 0x77)));
+    assert_eq!(h.step, Some((CombatGoal::AttackUnit, UnitHandle::from_raw(0x66), goal, UnitHandle::from_raw(0x77))));
     assert_eq!(
         (h.session.clone().as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|sim_world| run(
@@ -243,7 +247,10 @@ fn the_attack_goal_through_the_dispatch() {
             .0,
         1
     );
-    assert_eq!(h.condition, Some((CombatGoal::AttackUnit, 0x66, 2013, 0x77, goal)));
+    assert_eq!(
+        h.condition,
+        Some((CombatGoal::AttackUnit, UnitHandle::from_raw(0x66), 2013, UnitHandle::from_raw(0x77), goal))
+    );
     // the debug line
     h.id = 0x0300_0042;
     h.hp = 25;
@@ -262,9 +269,9 @@ fn live_goal_diagnostics_preserve_unanswered_read_defaults() {
     let table = EeCombatGoalTable::default();
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(crate::World::new()));
     let mut host = TableHost(&table, &owner);
-    assert_eq!(host.text_id(0x100, &crate::World::new()), 0);
-    assert_eq!(host.text_tile(0x100), (0, 0));
-    assert_eq!(host.text_health(0x100), 0);
+    assert_eq!(host.text_id(UnitHandle::from_raw(0x100), &crate::World::new()), 0);
+    assert_eq!(host.text_tile(UnitHandle::from_raw(0x100)), (0, 0));
+    assert_eq!(host.text_health(UnitHandle::from_raw(0x100)), 0);
 }
 
 #[test]

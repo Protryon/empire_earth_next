@@ -1,7 +1,7 @@
 //! Resolve saved complex unit references in simulation order. World leases
 //! must end before a goal repair, media lookup or action can re-enter the game.
 
-use crate::ids::{BehaviorId, GoalId, UnitId};
+use crate::ids::{BehaviorId, GoalId, UnitHandle, UnitId};
 use crate::unit_ids::EEUnitGoalKind as Goal;
 use crate::units::dop_records::{RecordUpdate, UnitEdit};
 use crate::world::unit_fields::{EeUnitsComplexUnitFields, EeUnitsProductionEntry};
@@ -299,6 +299,7 @@ impl RecordUpdate for Repaired {
                     GoalKind::AttackUnit(a) => *a,
                     _ => Default::default(),
                 };
+                let unit = UnitHandle::from_u64(unit);
                 if attack.attacker != unit {
                     attack.attacker = unit;
                     world.goals_mut().set_kind_state(goal, GoalKind::AttackUnit(attack));

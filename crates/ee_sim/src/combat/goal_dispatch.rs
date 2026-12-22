@@ -8,7 +8,7 @@ use crate::combat::goal_objects::{
     goal_drop, ground_create, load_ground, read_goal, reserve_ground, save_ground, EeCombatGoalIo, EeCombatGoalTable,
     GoalCapture, GoalHost, TableHost, ACTION_CHECK_RANGE,
 };
-use crate::ids::GoalId;
+use crate::ids::{GoalId, UnitHandle};
 use crate::units::goal_obj::{GoalMutation, GoalRecord};
 use crate::units::rust_goal::GoalAction;
 
@@ -49,7 +49,7 @@ fn answer(record: GoalRecord<'_>, kind: u8, action: GoalAction) -> CombatAnswer 
     match action {
         GoalAction::Checksum => Number(checksum(record, kind)),
         GoalAction::Location => Point(match kind {
-            GOAL_HEAL_UNIT => (record.heal().target != 0).then(|| heal::current_location(record, [0; 3])),
+            GOAL_HEAL_UNIT => record.heal().target.is_some().then(|| heal::current_location(record, [0; 3])),
             GOAL_ATTACK_GROUND => Some(record.ground().target),
             _ => Some(record.attack().location),
         }),
@@ -95,7 +95,7 @@ fn needs_snapshot(kind: u8, op: GoalAction) -> bool {
 }
 
 impl CombatRead {
-    fn read(record: GoalRecord<'_>, kind: u8, op: GoalAction, unit: u64) -> Self {
+    fn read(record: GoalRecord<'_>, kind: u8, op: GoalAction, unit: Option<UnitHandle>) -> Self {
         Self(match op {
             _ if is_read(op) => Delivery::Answer(answer(record, kind, op)),
             GoalAction::Suits => {
@@ -103,10 +103,15 @@ impl CombatRead {
                     GOAL_HEAL_UNIT => {
                         let target = record.heal().target;
                         let recording = crate::units::uu_line::CombatCapture::new(&record.world.shared.recording);
-                        let (result, check) = crate::units::uu_fill::can_heal_in(record.world, unit, target, recording);
+                        let (result, check) = crate::units::uu_fill::can_heal_in(
+                            record.world,
+                            UnitHandle::opt_u64(unit),
+                            UnitHandle::opt_u64(target),
+                            recording,
+                        );
                         (result, check, target, [0; 3])
                     }
-                    GOAL_ATTACK_GROUND => (record.has_projectile(unit), None, 0, record.ground().target),
+                    GOAL_ATTACK_GROUND => (record.has_projectile(unit), None, None, record.ground().target),
                     _ => (record.suits(unit), None, record.attack().target, [0; 3]),
                 };
                 let capture = record.observe(unit, target, GoalCapture::Suits { kind, result, point });
@@ -153,7 +158,7 @@ impl CombatRead {
                 GoalAction::Save => return i64::from(save_ground(h, target)),
                 GoalAction::Load => return i64::from(load_ground(h, goal, target, sim_world)),
                 GoalAction::Destination => {
-                    let (out, capture) = reserve_ground(h, goal, a, target, sim_world);
+                    let (out, capture) = reserve_ground(h, goal, UnitHandle::from_u64(a), target, sim_world);
                     point[..3].copy_from_slice(&floats(out));
                     capture.commit(h);
                 }
@@ -214,7 +219,11 @@ pub(crate) fn prepare_read(
     if matches!(action, GoalAction::Save | GoalAction::Load) {
         return None;
     }
-    let actor = if matches!(action, GoalAction::Suits | GoalAction::Destination) { targets?.0 } else { 0 };
+    let actor = if matches!(action, GoalAction::Suits | GoalAction::Destination) {
+        UnitHandle::from_u64(targets?.0)
+    } else {
+        None
+    };
     Some(CombatRead::read(record, kind, action, actor))
 }
 
@@ -249,16 +258,16 @@ struct TextHost<'a, H: GoalHost + ?Sized> {
 }
 
 impl<H: GoalHost + ?Sized> TextHost<'_, H> {
-    fn id(&mut self, unit: u64, sim_world: &crate::World) -> u32 {
+    fn id(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> u32 {
         self.host.text_id(unit, sim_world)
     }
-    fn name(&mut self, unit: u64, sim_world: &crate::World) -> String {
+    fn name(&mut self, unit: Option<UnitHandle>, sim_world: &crate::World) -> String {
         self.host.description(unit, sim_world).0
     }
-    fn tile(&mut self, unit: u64) -> (i32, i32) {
+    fn tile(&mut self, unit: Option<UnitHandle>) -> (i32, i32) {
         self.host.text_tile(unit)
     }
-    fn hit_points(&mut self, unit: u64) -> i32 {
+    fn hit_points(&mut self, unit: Option<UnitHandle>) -> i32 {
         self.host.text_health(unit)
     }
 }
@@ -300,7 +309,7 @@ fn attack_text<H: GoalHost + ?Sized>(
             );
             let (id, name) = (h.id(a.attacker, sim_world), h.name(a.attacker, sim_world));
             append(h, &format!("EEUGAttackUnit::DumpOOSInformation - The attacking unit #{id:08x} is a {name}\n"));
-            let (id, name) = if a.target != 0 {
+            let (id, name) = if a.target.is_some() {
                 (h.id(a.target, sim_world), h.name(a.target, sim_world))
             } else {
                 (0xffff_ffff, "???".to_string())
@@ -317,14 +326,14 @@ fn attack_text<H: GoalHost + ?Sized>(
         }
         GoalAction::DebugLine => {
             append(h, "attack");
-            if a.target != 0 {
+            if a.target.is_some() {
                 let (id, hp) = (h.id(a.target, sim_world), h.hit_points(a.target));
                 append(h, &format!(" unit (uid {}, hp {}):", id & 0xff_ffff, hp));
             }
         }
         _ => {
             append(h, "Attack\n");
-            if a.target == 0 {
+            if a.target.is_none() {
                 return;
             }
             let (name, max) = h.host.description(a.target, sim_world);
@@ -355,7 +364,7 @@ fn heal_text<H: GoalHost + ?Sized>(
 ) {
     match op {
         GoalAction::Dump => {
-            let id = if x.target != 0 { h.id(x.target, sim_world) } else { 0xffff_ffff };
+            let id = if x.target.is_some() { h.id(x.target, sim_world) } else { 0xffff_ffff };
             append(
                 h,
                 &format!(
@@ -381,7 +390,7 @@ fn heal_text<H: GoalHost + ?Sized>(
                 h, "Heal
 ",
             );
-            if x.target == 0 {
+            if x.target.is_none() {
                 return;
             }
             let (name, max) = h.host.description(x.target, sim_world);
@@ -415,9 +424,10 @@ fn heal_body<H: GoalHost>(
     h: &mut H,
     sim_world: &mut crate::World,
 ) -> i64 {
+    let unit = UnitHandle::from_u64(a);
     match op {
         GoalAction::NewHeal => {
-            heal::create(h, goal, a, sim_world);
+            heal::create(h, goal, unit, sim_world);
             0
         }
         GoalAction::HealNewEmpty => {
@@ -425,22 +435,22 @@ fn heal_body<H: GoalHost>(
             0
         }
         GoalAction::Destination => {
-            *point = floats(heal::destination(h, goal, a, bits_of(*point), sim_world));
+            *point = floats(heal::destination(h, goal, unit, bits_of(*point), sim_world));
             0
         }
         GoalAction::StartAction => ACTION_TURN_TO_FACE_HEALEE,
         GoalAction::Step => {
-            h.step(CombatGoal::Heal, a, goal, sim_world);
+            h.step(CombatGoal::Heal, unit, goal, sim_world);
             0
         }
-        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, a, b as u32, goal, sim_world)),
+        GoalAction::Evaluate => i64::from(h.evaluate(CombatGoal::Heal, unit, b as u32, goal, sim_world)),
         GoalAction::Repair => i64::from(heal::repair(h, goal, sim_world)),
         GoalAction::ReplaceUnit => {
-            heal::replace_unit(h, goal, a, b, sim_world);
+            heal::replace_unit(h, goal, unit, UnitHandle::from_u64(b), sim_world);
             0
         }
         GoalAction::Work => {
-            heal::work(h, goal, a, sim_world);
+            heal::work(h, goal, unit, sim_world);
             0
         }
         // the start (empty), the owner, the path attempts, the base goal's empty slots
@@ -511,9 +521,11 @@ pub fn body<H: GoalHost>(
     text: &mut dyn FnMut(&str),
     sim_world: &mut crate::World,
 ) -> i64 {
+    // The operations on a unit name it in `a`, the others pass numbers.
+    let unit = UnitHandle::from_u64(a);
     // Direct kind calls have no prepared arena record.
     if needs_snapshot(kind, op) {
-        let plan = read_goal(h.session(), goal, |record| CombatRead::read(record, kind, op, a), sim_world);
+        let plan = read_goal(h.session(), goal, |record| CombatRead::read(record, kind, op, unit), sim_world);
         return plan.deliver(op, goal, (a, b), point, h, text, sim_world);
     }
     if kind == GOAL_HEAL_UNIT {
@@ -527,7 +539,7 @@ pub fn body<H: GoalHost>(
             0
         }
         GoalAction::NewAttack { convert } => {
-            attack::create(h, goal, a, b, convert, sim_world);
+            attack::create(h, goal, unit, UnitHandle::from_u64(b), convert, sim_world);
             0
         }
         GoalAction::AttackNewEmpty => {
@@ -535,7 +547,7 @@ pub fn body<H: GoalHost>(
             0
         }
         GoalAction::SetTarget => {
-            attack::set_target(h, goal, a, sim_world);
+            attack::set_target(h, goal, unit, sim_world);
             0
         }
         GoalAction::RetargetGate => {
@@ -551,7 +563,7 @@ pub fn body<H: GoalHost>(
             0
         }
         GoalAction::Destination => {
-            let (out, capture) = attack::destination(h, (goal, kind), a, bits_of(*point), sim_world);
+            let (out, capture) = attack::destination(h, (goal, kind), unit, bits_of(*point), sim_world);
             *point = floats(out);
             capture.commit(h);
             0
@@ -559,15 +571,15 @@ pub fn body<H: GoalHost>(
         GoalAction::StartAction => i64::from(ACTION_CHECK_RANGE),
         GoalAction::SetOwner => {
             if !ground {
-                attack::set_attacker(h.session(), goal, a, sim_world);
+                attack::set_attacker(h.session(), goal, unit, sim_world);
             }
             0
         }
         GoalAction::Step => {
-            h.step(combat_kind, a, goal, sim_world);
+            h.step(combat_kind, unit, goal, sim_world);
             0
         }
-        GoalAction::Evaluate => i64::from(h.evaluate(combat_kind, a, b as u32, goal, sim_world)),
+        GoalAction::Evaluate => i64::from(h.evaluate(combat_kind, unit, b as u32, goal, sim_world)),
         GoalAction::Repair => {
             if ground {
                 0
@@ -577,12 +589,12 @@ pub fn body<H: GoalHost>(
             }
         }
         GoalAction::Start => {
-            h.start_attack(a, sim_world);
+            h.start_attack(unit, sim_world);
             0
         }
         GoalAction::ReplaceUnit => {
             if !ground {
-                attack::replace_unit(h, goal, a, b, sim_world);
+                attack::replace_unit(h, goal, unit, UnitHandle::from_u64(b), sim_world);
             }
             0
         }

@@ -3361,7 +3361,8 @@ mod archive_tests {
                 unit.rts.mUnitID = 41;
                 let (_, patient) = world.units_mut().insert(unit, true);
                 let heal = EeCombatHealGoal {
-                    target: if target { patient } else { 0 },
+                    target: if target { crate::ids::UnitHandle::from_u64(patient) } else { None },
+                    saved: None,
                     elapsed: 640,
                     location: [3f32, 4., 5.].map(f32::to_bits),
                 };
@@ -3400,7 +3401,10 @@ mod archive_tests {
                 );
                 let (id, elapsed) = if target { (41, 640) } else { (0, 0) };
                 let location = if whole { heal.location } else { [0; 3] };
-                assert_eq!(state, EeCombatHealGoal { target: id, elapsed, location });
+                assert_eq!(
+                    state,
+                    EeCombatHealGoal { target: None, saved: std::num::NonZeroU32::new(id), elapsed, location }
+                );
             }
         }
     }

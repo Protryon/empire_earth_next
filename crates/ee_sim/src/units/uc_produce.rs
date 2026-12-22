@@ -3,7 +3,7 @@
 //! unit placed by the producer (a ship at its dock, by its queued goal's point), its yaw aligned, its cloak, and
 //! the producer's queued goals handed on (clones, build targets, garrisons, a location moved onto standable
 //! ground, a citizen's attack turned into gathering), the creation sound and effect.
-use crate::ids::{GoalId, UnitClassHandle};
+use crate::ids::{GoalId, UnitClassHandle, UnitHandle};
 use crate::units::{uc_body::*, unit_queries::UnitQueries};
 
 const UNIT_TYPE_CP_MISSILE_BASE: u32 = ee_data::known::unit::CP_MISSILE_BASE as u32;
@@ -159,7 +159,7 @@ impl Orientation {
         let Some(crate::world::GoalKind::AttackUnit(attack)) = world.goals().kind_state(first) else {
             return Self::None;
         };
-        let target = attack.target;
+        let target = UnitHandle::opt_u64(attack.target);
         if target == 0 {
             return Self::None;
         }
@@ -650,7 +650,7 @@ pub(crate) mod game {
             return None;
         }
         let crate::world::GoalKind::AttackUnit(attack) = order.kind? else { return None };
-        let target = attack.target;
+        let target = UnitHandle::opt_u64(attack.target);
         let record = rec::unit_in(world, target)?;
         let tile = (i64::from(record.rts.mTileX), i64::from(record.rts.mTileY));
         crate::units::eu_body::gather_class_in(world, (created, target), tile, (false, true))?;

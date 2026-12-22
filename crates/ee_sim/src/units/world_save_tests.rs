@@ -663,8 +663,8 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     tile.add_unit_raw(first);
     map.init_unit_regions(2, 1);
     let table = map.unit_regions_mut().unwrap();
-    table.add(0, 0, first);
-    table.add(0, 0, second);
+    table.add(0, 0, crate::ids::UnitHandle::from_u64(first));
+    table.add(0, 0, crate::ids::UnitHandle::from_u64(second));
     let saved = world.install_map(Box::new(map));
     let other = world.install_map(Box::new(Map::new(1.0)));
     restore_terrain(&mut world, saved, &[3, 3, 7, 4]);
@@ -685,7 +685,7 @@ fn tile_order_and_terrain_use_the_saved_grid_even_with_a_newer_map_installed() {
     assert!(Pending::RegionOrder(vec![(0, vec![12, 11]), (4, vec![]), (0, vec![11, 12])]).apply(&mut world).is_none());
     assert_eq!(
         world.map_by_handle(saved).unwrap().unit_regions_ref().unwrap().at(0).unwrap().as_slice(),
-        [second, first]
+        [second, first].map(crate::ids::UnitHandle::from_u64)
     );
     assert_eq!(TileLists::save(&world, saved), [(1, vec![12, 11])]);
     world.remove_map(other);

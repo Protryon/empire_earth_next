@@ -17,13 +17,13 @@ git grep -hP "$P" <commit> -- crates/ee_sim/src/astar | wc -l
 | Directory | All before | All now | Units before | Units now |
 | --- | ---: | ---: | ---: | ---: |
 | `astar` | 249 | 12 | 122 | 0 |
-| `combat` | 362 | 361 | 326 | 325 |
+| `combat` | 362 | 1 | 326 | 0 |
 | `formations` | 6 | 6 | 6 | 6 |
 | `geom` | 16 | 17 | 1 | 1 |
 | `rmap` | 9 | 9 | 2 | 2 |
 | `terrain` | 0 | 0 | 0 | 0 |
 
-What is left in `astar` is the keys of searches and requests, which are none of these objects, and two test helpers that make a handle from a number.
+The one left in `combat` is a test helper's player number. What is left in `astar` is the keys of searches and requests, which are none of these objects, and two test helpers that make a handle from a number.
 
 ## Done
 
@@ -31,7 +31,8 @@ What is left in `astar` is the keys of searches and requests, which are none of 
 
 2. The path search names areas by `AreaHandle`, `HerdHandle` and `TownHandle`, and by `AreaRef` where it can be any of the three. The tables, the neighbour lists and the graph search hold `Option<AreaHandle>`. The callers in `units/`, `cp/`, `scenario/` and `app/` convert in the call, except where a whole function only handles pathing areas (the storm's terrain, the terrain archive, the AI's area reader): those are typed.
 
+3. `combat/` names units by `UnitHandle`, players by `PlayerHandle` and upgrades by `StatsHandle`. `EeCombatHandle` (a `u64` that could be any of these) is gone. An attack or heal goal used to hold the saved ids of its units in the handle fields between the load and `RepairPointers`. The ids are now in a field of their own, `saved`, and the handles are `None` until the repair. Where a missing record and a record that names no unit are two different answers (`stored_complex`, the player of `is_seen_by`), the type is `Option<Option<_>>`. The callers in `units/`, `cp/`, `scenario/`, `tech/`, `ai/` and `ee_game` convert in the call.
+
 ## Next
 
-3. `combat/`. An attack or heal goal holds the saved ids of its units in the same fields between the load and `RepairPointers`: that needs a type of its own.
 4. `formations/`, `rmap/`, `geom/`.

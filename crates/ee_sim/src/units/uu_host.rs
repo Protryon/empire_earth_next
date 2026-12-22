@@ -352,7 +352,7 @@ impl super::uu_world::WorldSearch for super::uu_cases::View<'_> {
         let regions = map.unit_regions_ref().expect("published unit regions");
         super::uu_world::spacing_candidates([x, y], regions.size(), |rx, ry, units| {
             if let Some(region) = regions.region(rx as u32, ry as u32) {
-                units.extend_from_slice(region);
+                units.extend(region.iter().map(|&unit| crate::ids::UnitHandle::opt_u64(unit)));
             }
         })
     }

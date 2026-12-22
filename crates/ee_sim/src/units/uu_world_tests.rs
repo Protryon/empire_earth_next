@@ -665,7 +665,10 @@ fn a_building_registers_before_clearing_and_rechecks_later_tiles_after_a_kill() 
     unit.unit.mComplexUnit = Some(id);
     let fort_view = UuView(unit_record(&world, fort));
     let mut scan = BuildingClearance::begin(&mut world, fort_view, true).unwrap();
-    assert_eq!(world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(), &[fort]);
+    assert_eq!(
+        world.map().unwrap().unit_regions_ref().unwrap().region(1, 1).unwrap(),
+        &[crate::ids::UnitHandle::from_u64(fort)]
+    );
     assert_eq!(scan.next_removal(&mut world), Some(tree));
     assert_eq!(world.units().get(first).unwrap().unit.mResourceAmount, 0);
     let (_, same_tile) = plant(&mut world, 0, 0);

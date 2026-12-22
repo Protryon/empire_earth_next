@@ -1655,7 +1655,7 @@ mod tests {
             unit.unit.mHitPoints = hp;
             unit.unit.mUnitClass = Some(class);
             let (_, handle) = world.units_mut().insert(unit, false);
-            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            map.unit_regions_mut().unwrap().add(0, 0, crate::ids::UnitHandle::from_u64(handle));
             handle
         });
         world.install_map(map);

@@ -600,7 +600,13 @@ impl CameraHost for CameraIoHost<'_> {
         let current = super::records::PublishedWorld::from_world(sim_world).current() as u64;
         current != 0
             && owner != current
-            && !ee_sim::combat::cg_query::is_seen_by_for(self.owner, unit, current, true, sim_world)
+            && !ee_sim::combat::cg_query::is_seen_by_for(
+                self.owner,
+                ee_sim::ids::UnitHandle::from_u64(unit),
+                ee_sim::ids::PlayerHandle::from_u64(current),
+                true,
+                sim_world,
+            )
     }
     fn key_count(&mut self) -> usize {
         self.targets.keys().len()

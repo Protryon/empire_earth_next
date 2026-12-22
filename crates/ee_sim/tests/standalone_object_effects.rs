@@ -2654,7 +2654,7 @@ fn immediate_disease_casts_use_installed_area_tiles_and_object_buckets() {
             let handle = unit.as_handle();
             let map = world.map_mut().unwrap();
             map.init_unit_regions(1, 8);
-            map.unit_regions_mut().unwrap().add(0, 0, handle);
+            map.unit_regions_mut().unwrap().add(0, 0, ee_sim::ids::UnitHandle::from_u64(handle));
             let store = world.scenario_mut();
             let id = store.new_element(Areas);
             store.manager_mut(s.round.victory.manager).unwrap().lists.list_mut(Areas).push(id);
@@ -2961,7 +2961,7 @@ fn patrol_checkpoint(category: ee_sim::unit_ids::EEUnitCategory) {
             // restore the archive itself will populate the region index.
             map.init_unit_regions(2, 4);
             if let Some(ship) = ship {
-                map.unit_regions_mut().unwrap().add(0, 1, ship);
+                map.unit_regions_mut().unwrap().add(0, 1, ee_sim::ids::UnitHandle::from_u64(ship));
             }
             for x in 0..8 {
                 for y in 0..8 {

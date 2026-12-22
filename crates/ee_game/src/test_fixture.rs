@@ -162,7 +162,8 @@ pub fn fixture_direct(
             if c.h == 0 {
                 return Some(0);
             }
-            ee_sim::combat::goal_attack::attack_of_for(owner, GoalId::from_raw(c.h), sim_world).target as i64
+            let attack = ee_sim::combat::goal_attack::attack_of_for(owner, GoalId::from_raw(c.h), sim_world);
+            ee_sim::ids::UnitHandle::opt_raw(attack.target) as i64
         }
         Op::Chat => {
             gc::wstr::add_chat_text(b"TEST chat line: the chat display (EEUICChatLine)");

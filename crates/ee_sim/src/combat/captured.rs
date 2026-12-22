@@ -5,6 +5,7 @@
 use crate::app::capture;
 use crate::combat::geometry::EeCombatWeaponIn;
 use crate::combat::*;
+use crate::ids::{PlayerHandle, UnitHandle};
 
 /// Safe little-endian byte serialization for capture records (no raw-memory reinterpretation).
 pub trait CaptureBytes {
@@ -477,7 +478,7 @@ impl FormulaTrace {
 /// weapon-specific choice and can run while player slots are still staged.
 fn attack_pair<'w>(
     world: &'w crate::World,
-    source: u64,
+    source: Option<UnitHandle>,
     target: &crate::world::Unit,
     ammo: Option<i32>,
 ) -> Option<(i32, &'w crate::world::UnitClass, [u32; 2])> {
@@ -488,10 +489,10 @@ fn attack_pair<'w>(
         ammo.unwrap_or_else(|| source.and_then(|u| world.class(u.unit.mUnitClass?)).map_or(0, |c| c.fields.mAmmoType));
     let owner = |unit: &crate::world::Unit| {
         if ammo.is_some() {
-            UnitView::from_world_handle(world, unit.as_handle()).and_then(|u| u.player_in(world)).map_or(0, |p| p.id())
+            UnitView::from_world_handle(world, unit.key()).and_then(|u| u.player_in(world)).map_or(0, |p| p.id())
         } else {
-            let handle = crate::units::rec::player_handle_in(world, unit.rts.mPlayer);
-            world.player_by_handle(handle).map_or(0, |p| p.raw_id())
+            let player = unit.rts.mPlayer.and_then(|id| world.player_key(id));
+            world.player_by_handle(player).map_or(0, |p| p.raw_id())
         }
     };
     Some((kind, class, [source.map_or(0, owner), owner(target)]))
@@ -500,7 +501,7 @@ fn attack_pair<'w>(
 /// Sample the attack factor and weapon column from the same target class.
 pub(super) fn attack_factor_in(
     w: &crate::World,
-    source: u64,
+    source: Option<UnitHandle>,
     target: &crate::world::Unit,
     ammo: Option<i32>,
 ) -> Option<(EeCombatAttackFactorIn, i32)> {
@@ -511,18 +512,16 @@ pub(super) fn attack_factor_in(
         // installed match has its own roster and optional difficulty rules.
         let view = crate::world::WorldView::from_world(w);
         let [p, q] = if let Some(view) = &view {
-            players.map(|id| view.player(id as usize).map_or(0, |p| p.handle()))
+            players.map(|id| view.player(id as usize).map(|p| p.key()))
         } else if w.standalone_match() {
             players.map(|id| {
-                crate::ids::PlayerId::from_index(id as usize)
-                    .and_then(|seat| w.player(seat))
-                    .map_or(0, |p| p.as_handle())
+                crate::ids::PlayerId::from_index(id as usize).and_then(|seat| w.player(seat)).map(|p| p.handle())
             })
         } else {
-            [0; 2]
+            [None; 2]
         };
-        if p != 0 && q != 0 {
-            let human = |handle, id| {
+        if let (Some(p), Some(q)) = (p, q) {
+            let human = |handle: PlayerHandle, id| {
                 id != 0
                     && w.player_by_handle(handle)
                         .is_some_and(|p| p.kind.mKind == crate::units::player_kind::EeUnitsPlayerKindTag::Human)
@@ -532,7 +531,7 @@ pub(super) fn attack_factor_in(
                 None => w.standalone_options.as_ref().map(|options| options.mDifficulty),
             };
             // port: a hit between a human and a computer scales by the computer's own difficulty
-            let own = |handle| w.player_by_handle(handle).and_then(crate::cp::difficulty::own);
+            let own = |handle: PlayerHandle| w.player_by_handle(handle).and_then(crate::cp::difficulty::own);
             let difficulty = game.map(|game| {
                 crate::cp::difficulty::of_hit(
                     game as usize,
@@ -559,8 +558,8 @@ pub(super) fn attack_factor_in(
 #[cfg(not(test))]
 pub(crate) fn attack_factor_for(
     owner: &dyn crate::world::game_hooks::GameWorld,
-    source: u64,
-    target: u64,
+    source: Option<UnitHandle>,
+    target: Option<UnitHandle>,
     ammo: Option<i32>,
     sim_world: &crate::World,
 ) -> f32 {
@@ -637,7 +636,7 @@ mod tests {
         });
         let factor = |w: &crate::World, ammo| {
             let row = w.units().get_by_handle(target).unwrap();
-            attack_factor(&attack_factor_in(w, source, row, ammo).unwrap().0)
+            attack_factor(&attack_factor_in(w, UnitHandle::from_u64(source), row, ammo).unwrap().0)
         };
         assert_eq!(factor(&world, Some(0)), 0.);
         world.set_standalone_rate(1, 1.);
@@ -666,12 +665,12 @@ mod tests {
         unit.rts.mPlayer = Some(slot);
         let (_, handle) = world.units_mut().insert(unit, true);
         let row = world.units().get_by_handle(handle).unwrap();
-        let (kind, class, players) = attack_pair(&world, handle, row, None).unwrap();
+        let (kind, class, players) = attack_pair(&world, UnitHandle::from_u64(handle), row, None).unwrap();
         assert_eq!((kind, class.fields.mFamily, players), (7, 9, [5, 5]));
-        let (kind, _, players) = attack_pair(&world, 0, row, Some(-1)).unwrap();
+        let (kind, _, players) = attack_pair(&world, None, row, Some(-1)).unwrap();
         assert_eq!((kind, players), (-1, [0, 5]));
-        assert_eq!(attack_pair(&world, 0, row, None).unwrap().0, 0);
-        assert!(attack_pair(&world, handle, &Unit::new(true), None).is_none());
+        assert_eq!(attack_pair(&world, None, row, None).unwrap().0, 0);
+        assert!(attack_pair(&world, UnitHandle::from_u64(handle), &Unit::new(true), None).is_none());
     }
 
     #[test]
