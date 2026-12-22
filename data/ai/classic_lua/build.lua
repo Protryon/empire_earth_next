@@ -890,6 +890,54 @@ local function assign_builders(view, memory)
     end
 end
 
+-- A gatherer returning a load can join an unfinished drop site without
+-- an AI repair order. Workers standing on the footprint can then draw in
+-- more helpers for the rest of the game without setting "stalled".
+local function crowded_foundation(b, ids, targets)
+    local crew = {}
+    for k, worker in ipairs(ids) do
+        if targets[k] == b.id then crew[#crew + 1] = worker end
+    end
+    if #crew < 8 then return false end
+    local loc = ai.get(crew, {"action", "x", "y"})
+    local near = 0
+    for k = 1, #crew do
+        if loc.action[k] == "build" and d2(loc.x[k], loc.y[k], b.x, b.y) <= 9 then
+            near = near + 1
+        end
+    end
+    return near >= 8, near
+end
+
+-- Require a full minute with eight builders on site and no progress
+-- beyond the initial hit point. Leave normal construction and repairs
+-- alone. Canceling the foundation releases the workers' gather goals.
+local function check_storage(view, bm, ids, targets, done)
+    local waiting
+    for _, id in ipairs(ai.units{type = {C.settlement, C.town_center}, built = false}) do
+        local b = not done[id] and ai.unit(id)
+        if b and not b.pending and not b.built and b.hp == 1 then
+            local crowded, near = crowded_foundation(b, ids, targets)
+            if crowded then
+                local since = bm.blocked and bm.blocked[id] or view.time
+                if view.time - since < 60000 then
+                    waiting = waiting or {}
+                    waiting[id] = since
+                elseif ai.delete({id}) == "ok" then
+                    -- Reuse the existing ten-minute site exclusion. Let
+                    -- the economy choose the next drop beside its patch.
+                    local key = string.format("%s@%d,%d", b.type, b.x, b.y)
+                    bm.stalls = bm.stalls or {}
+                    bm.stalls[key] = {n = 2, t = view.time, class = b.type, x = b.x, y = b.y}
+                    print(string.format("classic_lua build.blocked id=%d class=%s x=%d y=%d near=%d ms=%d",
+                        id, b.type, b.x, b.y, near, view.time - since))
+                end
+            end
+        end
+    end
+    bm.blocked = waiting
+end
+
 -- Update: every 3 s the first buildable request of each epoch to the current one (up to 4 tried; one started),
 -- the builders every 2 minutes
 -- CancelStalledBuilds: a builder waiting for its foundation's site to clear while another unit holds it (the record's
@@ -904,6 +952,7 @@ local function cancel_stalled(view, memory)
     end
     local ids = ai.units{category = "citizen"}
     if #ids == 0 then
+        bm.blocked = nil
         return
     end
     local cols = ai.get(ids, {"stalled", "target"})
@@ -942,6 +991,7 @@ local function cancel_stalled(view, memory)
             end
         end
     end
+    check_storage(view, bm, ids, cols.target, done)
 end
 
 -- On a Space Age deathmatch opening, older requests can exhaust all
