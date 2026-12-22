@@ -518,36 +518,6 @@ recorded_calls! {
     fn cu_center_y() -> f32;
     fn cu_execute(ctl: usize, x: f32, y: f32, hit: bool, modifiers: u64, facing: bool, angle: f32, dragged: bool);
 
-    fn dlg_text_load(ids: u32);
-    fn dlg_button_set_text(button: usize);
-    fn dlg_rect_side(side: u32) -> f32;
-    fn dlg_show_button(button: usize);
-    fn dlg_button_text_color(button: usize);
-    fn dlg_button_text_transparent(button: usize);
-    fn dlg_window_width() -> f32;
-    fn dlg_window_height() -> f32;
-    fn dlg_layout_reset();
-    fn dlg_layout_left(v: f32);
-    fn dlg_layout_right(v: f32);
-    fn dlg_layout_top(v: f32);
-    fn dlg_layout_bottom(v: f32);
-    fn dlg_layout_calculate(width: f32, height: f32);
-    fn dlg_font16_height() -> f32;
-    fn dlg_font_create(height: i32);
-    fn dlg_font_release();
-    fn dlg_button_font(button: usize);
-    fn dlg_new_label(dialog: usize) -> usize;
-    fn dlg_new_edit(dialog: usize) -> usize;
-    fn dlg_new_button(dialog: usize, kind: u32, index: u32) -> usize;
-    fn dlg_edit_selected_color(edit: usize);
-    fn dlg_edit_bg_color(edit: usize);
-    fn dlg_edit_cursor_color(edit: usize);
-    fn dlg_float(index: u32) -> f32;
-    fn dlg_box_set_layout(dialog: usize);
-    fn dlg_new_background(dialog: usize) -> usize;
-    fn dlg_delete(control: usize);
-    fn dlg_scale_background(background: usize);
-    fn dlg_pressed(button: usize) -> bool;
 }
 
 /// The production screen host.
