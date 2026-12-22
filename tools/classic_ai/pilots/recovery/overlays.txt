@@ -168,3 +168,18 @@ covercrew - army@180185c136 civ@180185c136 +
 bankwatch - units@180185c136 +
 heldguard - units@180185c136 +
 backupgrain - build@ab0824fb50 econ@ab0824fb50
+byminute - units@180185c136 +
+onefromrate - units@180185c136 +
+duedate onefromrate +
+quietmetal - units@180185c136 +
+minuterest onefromrate +
+sync onefromrate +
+syncmean sync +
+keepmetal - units@180185c136 +
+syncmetal syncmean +
+syncanchor syncmean +
+pace syncanchor +
+paceguard pace +
+syncpay - units@180185c136 +
+standrate syncpay +
+firstdate syncpay +
