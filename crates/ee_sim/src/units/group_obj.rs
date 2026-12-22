@@ -2597,7 +2597,7 @@ const FIXED_GROUPS: usize = 2 + crate::units::player_objects::EE_UNITS_PLAYER_HO
 /// Freeze the selection, hot-key and running group order before validation.
 /// Removals and path movement can change the members still to be inspected.
 pub(super) struct GroupValidation {
-    fixed: Option<std::vec::IntoIter<GroupId>>,
+    fixed: std::iter::Flatten<std::array::IntoIter<Option<GroupId>, FIXED_GROUPS>>,
     running: std::vec::IntoIter<GroupId>,
     retry: Option<(GroupId, usize)>,
     button: Option<i32>,
@@ -2629,7 +2629,7 @@ impl GroupValidation {
         fixed[..2].copy_from_slice(&[slots.active, slots.selected]);
         fixed[2..].copy_from_slice(&slots.hot_keys);
         Self {
-            fixed: Some(fixed.into_iter().flatten().collect::<Vec<_>>().into_iter()),
+            fixed: fixed.into_iter().flatten(),
             running: records.player_groups(player, GroupList::Running).to_vec().into_iter(),
             retry: None,
             button: None,
@@ -2639,7 +2639,8 @@ impl GroupValidation {
 
     #[cfg(test)]
     pub(super) fn single(group: GroupId) -> Self {
-        Self { fixed: None, running: vec![group].into_iter(), retry: None, button: None, moved: None }
+        let fixed = [None; FIXED_GROUPS].into_iter().flatten();
+        Self { fixed, running: vec![group].into_iter(), retry: None, button: None, moved: None }
     }
 
     pub(super) fn advance(&mut self, world: &mut World) -> Option<GroupAction> {
@@ -2655,7 +2656,7 @@ impl GroupValidation {
                 if let Some(index) = self.button.take() {
                     return Some(GroupAction::Button(index));
                 }
-                (self.fixed.as_mut().and_then(Iterator::next).or_else(|| self.running.next())?, 0)
+                (self.fixed.next().or_else(|| self.running.next())?, 0)
             };
             let gr = group_in(world, group);
             let Some(action) = validation_in(world, gr, start) else { continue };
