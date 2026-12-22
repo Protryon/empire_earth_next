@@ -133,6 +133,19 @@ What differs, on purpose:
 - Frames that are not shown (a minimized window) wait for the GPU like the shown ones, two in flight; GX allowed eight
   submissions.
 
+Checked (d4fec742cd's build against the slice before its merges, 6150b8e871, under Xvfb with lavapipe):
+
+- Pictures, core set at the default size: all 27 frames within tolerance; one channel value in one frame differs by 1.
+- The render scale off and forced to 2, `stone` and `revealed`: all 17 frames within tolerance at each scale, largest
+  channel difference 7. The window must have the desktop's size (`--config display.window_width=1024 --config
+  display.window_height=768` on a 1024x768 screen), or the game draws unscaled whatever `EE_GX_RENDER_SCALE` says: the
+  first runs lacked that and proved nothing. The two scales differ from each other in 1.4 to 4.5% of the pixels.
+- A window resized to 800x600, 1200x900, 1000x500 and 1024x768: both builds stretch the game's picture over the window.
+- F9 twice in a live game, on the merge with be85afd5a3 (adcbc1dac8): each file has the picture shown at that moment, and
+  the game goes on.
+- Not checked: pictures of the merged code, F9 after the second merge, full screen (the test build is never full screen),
+  the 4x texture pack (not on the machine), Windows, macOS.
+
 ### Slice 4: the survivors move
 
 `ge/` and `geval/` are gone, so none of the three folders is left.
