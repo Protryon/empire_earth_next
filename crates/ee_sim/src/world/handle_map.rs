@@ -37,11 +37,15 @@ pub(crate) struct HandleMap<V>(HashMap<u64, V, BuildHasherDefault<HandleHasher>>
 
 impl<V> Default for HandleMap<V> {
     fn default() -> Self {
-        Self(HashMap::default())
+        Self::new()
     }
 }
 
 impl<V> HandleMap<V> {
+    pub const fn new() -> Self {
+        Self(HashMap::with_hasher(BuildHasherDefault::new()))
+    }
+
     #[inline]
     pub fn get(&self, handle: u64) -> Option<&V> {
         self.0.get(&handle)

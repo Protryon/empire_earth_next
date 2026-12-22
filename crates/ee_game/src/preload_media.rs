@@ -1574,12 +1574,12 @@ mod tests {
         skipped.record.fields.mMediaIndex = 0;
         table.push(skipped, &registry);
         assert_eq!(table.row_count(), 1);
-        assert!(table.indices().is_empty());
+        assert_eq!(table.handles().count(), 0);
         assert!(table.lookup(0).is_none());
         let mut owner = make();
         owner.record.fields.mMediaIndex = 7;
         table.push(owner, &registry);
-        let handle = *table.indices().keys().next().unwrap();
+        let handle = table.handles().next().unwrap();
         for _ in 0..32 {
             table.push(make(), &registry);
         }
