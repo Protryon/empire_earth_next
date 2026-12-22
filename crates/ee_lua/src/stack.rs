@@ -187,39 +187,48 @@ impl<'a> Context<'a> {
         /// values it pushed. It raises nothing, and grows the Lua stack as that walk does (4 slots a table).
         fn is_plain_data(idx: i32, max_depth: usize) -> bool [self.index(idx);] => |l| {
             let base = lua_gettop(l);
-            let mut open = Vec::new(); // the tables on the path and their slots
-            let mut value = lua_absindex(l, idx);
+            let root = lua_absindex(l, idx);
+            // the open tables: the outermost at `root`, each inner one above its key and its outer table's
+            let slot = |depth: usize| if depth == 1 { root } else { base + 2 * (depth as i32 - 1) };
+            let mut depth = 0;
+            let mut deepest = 0;
+            let mut value = root;
             let plain = loop {
                 match lua_type(l, value) {
                     LUA_TNIL | LUA_TBOOLEAN | LUA_TSTRING => {}
                     LUA_TNUMBER if lua_isinteger(l, value) != 0 => {}
                     LUA_TTABLE => {
-                        let table = lua_topointer(l, value);
-                        if open.len() >= max_depth
-                            || open.iter().any(|&(outer, _)| table == outer)
-                            || lua_checkstack(l, 4) == 0
-                            || lua_getmetatable(l, value) != 0
-                        {
+                        // a cycle ends here too: its path has no end
+                        if depth >= max_depth || lua_getmetatable(l, value) != 0 {
                             break false;
                         }
-                        open.push((table, lua_absindex(l, value)));
+                        depth += 1;
+                        if depth > deepest {
+                            if lua_checkstack(l, 4) == 0 {
+                                break false;
+                            }
+                            deepest = depth;
+                        }
                         lua_pushnil(l);
                         value = 0; // nothing above the key yet
                     }
                     _ => break false,
                 }
-                let Some(&(_, mut table)) = open.last() else { break true };
+                if depth == 0 {
+                    break true;
+                }
                 // pop the finished value, keep its key; leave each table that has no entry left
                 if value != 0 {
                     lua_settop(l, -2);
                 }
-                while lua_next(l, table) == 0 {
-                    open.pop();
-                    let Some(&(_, outer)) = open.last() else { break };
+                while lua_next(l, slot(depth)) == 0 {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
                     lua_settop(l, -2);
-                    table = outer;
                 }
-                if open.is_empty() {
+                if depth == 0 {
                     break true;
                 }
                 match lua_type(l, -2) {
