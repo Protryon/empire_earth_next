@@ -86,7 +86,7 @@ UI = the UI thread, G = the graphics thread, P = the physics thread, F = the fix
 | `RUNTIME` | `iced_ui/runtime.rs` | G (thread local) | - | stays |
 | `THEME`, `ONCE` | `iced_ui/theme.rs` | any | - | stay: set once |
 | `SENDER` | `rts/graphics.rs` | all | one post | stays until the renderer has an owner every caller can reach |
-| `RECORDS` | `rts/graphics.rs` | G, few reads by UI | nothing | owned by G's loop, what others read published |
+| `RECORDS` | `rts/graphics.rs` | G, few reads by UI | nothing | next: the graphics thread owns its state, the UI's new surface comes by message. Waits for rust-dx1-land and rust-ops2's screenshot flag, which change the same functions |
 | `REDRAW` | `rts/graphics.rs` | main, G | - | stays: one flag |
 | `ON_GRAPHICS_THREAD` | `rts/graphics.rs` | thread local | - | stays: guards a wait of G for itself |
 | `GRID_MODE` | `rts/render_objects.rs` | UI, G | - | stays: one flag from the editor to the renderer |
