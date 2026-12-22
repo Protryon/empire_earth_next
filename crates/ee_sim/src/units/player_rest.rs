@@ -1120,13 +1120,7 @@ mod clearance {
             .then_some(handle)
         }
         fn units_in_rectangle(&mut self, bounds: [f32; 4], units: &mut Vec<u64>) {
-            crate::units::uu_note::units_in_rectangle_in(
-                &mut crate::units::uu_cases::View(self),
-                &self.shared.recording,
-                bounds,
-                units,
-                &*self,
-            );
+            crate::units::uu_note::units_in_rectangle_in(&mut crate::units::uu_cases::View(self), bounds, units);
         }
         fn block_ring(&mut self, footprint: &Footprint, tiles: &mut Vec<[i32; 2]>) {
             let Footprint { x, y, size } = *footprint;

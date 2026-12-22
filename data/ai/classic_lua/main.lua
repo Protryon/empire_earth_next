@@ -473,6 +473,7 @@ end
 
 function M.step(view, memory)
     R.bind_classes(memory)
+    U.bind_tree(memory)
     R.begin_step(view)
     local cp = memory.cp
     local before = memory.t
@@ -585,6 +586,7 @@ function M.micro(info, memory)
         return nil
     end
     R.bind_classes(memory)
+    U.bind_tree(memory)
     memory.hits = memory.hits or {}
     local list = ai.events()
     local now = ai.time()

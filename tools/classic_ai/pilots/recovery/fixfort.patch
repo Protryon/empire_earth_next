@@ -1,0 +1,9 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -382,4 +382,6 @@
+ local function firing(view, memory, b)
+     if not b.attacker or view.era < ERA.copper then return end
++    if b.type == C.capitol or b.type == C.town_center or b.type == C.settlement or b.type == C.granary
++        or b.type:find("^b_guard_tower_") then return end
+     local a = ai.unit(b.attacker)
+     if not a or not a.player or a.player <= 0 or a.player == memory.me or (memory.allies or {})[a.player]

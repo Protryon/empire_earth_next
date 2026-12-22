@@ -1,0 +1,28 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -378,4 +378,14 @@
+
+ -- ---------------------------------------------------------------------------------------------------------------
++-- Recheck the visible attacker. A unit can have left the fight
++-- since its last hit on this building.
++local function firing(view, memory, b)
++    if not b.attacker or view.era < ERA.copper then return end
++    local a = ai.unit(b.attacker)
++    if not a or not a.player or a.player <= 0 or a.player == memory.me or (memory.allies or {})[a.player]
++        or a.inside or (a.hp or 0) <= 0 or a.action ~= "attack" then return end
++    if R.d2(a.x, a.y, b.x, b.y) * 10000 <= ((a.range or 0) + 300)^2 then return a end
++end
++
+ -- RepairBuildings: idle citizens to the buildings under 80% hit points (not farms), the nearest on the same land
+
+@@ -411,4 +421,10 @@
+         end
+         if best ~= nil then
++            local a = firing(view, memory, b)
++            if a then
++                print(string.format("classic_lua repair.fire worker=%d id=%d class=%s pos=%d,%d built=%d hp=%d"
++                    .. " attacker=%d enemy=%s from=%d,%d", best.id, b.id, b.type, b.x, b.y, b.built and 1 or 0,
++                    b.hp, a.id, a.type, best.x, best.y))
++            end
+             table.remove(workers, bk)
+             ai.repair({best.id}, b.id)

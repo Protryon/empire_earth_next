@@ -221,7 +221,7 @@ impl RoutePlan {
                     plan = Self::CircleSide(side);
                     continue;
                 }
-                Some(FollowUp::Dock(note)) => note.commit(),
+                Some(FollowUp::Dock(note)) => note.commit(sim_world),
                 Some(FollowUp::NewGoal(deck)) => super::cls_host::set_flight_goal(owner, unit, deck, false, sim_world),
                 Some(FollowUp::Fly(class, point)) => {
                     super::cls_carrier::CarrierHost::fly_to_goal(
@@ -359,13 +359,13 @@ impl MoveHost for ClsGame<'_> {
     }
     fn move_in_direction(
         &mut self,
-        recording: &crate::app::capture::Recording,
         x: f32,
         y: f32,
         direction: i32,
         distance: i32,
+        sim_world: &crate::World,
     ) -> [f32; 2] {
-        uu_ffi::move_in_direction(recording, x, y, direction, distance)
+        uu_ffi::move_in_direction(sim_world, x, y, direction, distance)
     }
     fn pursuer_of(&mut self, unit: u64, sim_world: &crate::World) -> u64 {
         crate::units::uu_search::game::pursuer_of_in(self.owner, unit, sim_world)

@@ -1,0 +1,20 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -892,5 +892,16 @@
+             print(string.format("classic_lua build.contested worker=%d class=%s pos=%d,%d attacker=%d enemy=%s"
+                 .. " from=%d,%d range=%d", w.id, class, x, y, enemy.id, enemy.type, enemy.x, enemy.y, enemy.range or 0))
+-            return false
++            local movable = class == C.hospital or class == C.university or class == C.temple
++                or class == C.barracks or class == C.archery_range or class == C.stable or class == C.siege_factory
++                or class == C.house
++            if not movable or req.x ~= 0 or req.y ~= 0 then return false end
++            local tx, ty = R.town(view)
++            if not tx then return false end
++            local hx, hy = R.find_site(class, tx, ty, {min = 3, max = 12, margin = true, safe = true})
++            if not hx or under_fire(view, class, hx, hy) then return false end
++            w = M.find_builder(memory, hx, hy, class)
++            if not w then return false end
++            x, y = hx, hy
++            print(string.format("classic_lua build.home worker=%d class=%s pos=%d,%d", w.id, class, x, y))
+         end
+         used(w.id)

@@ -216,7 +216,7 @@ impl PlaceHost for Game<'_> {
         Owner::Player(self.ctx.player).read_in(self.world, pw::owned_placements_in).unwrap_or_default()
     }
     fn units_of_type(&mut self, unit_type: i32, player_id: u32, units: &mut Vec<u64>) {
-        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units).record();
+        crate::units::uu_ffi::PlayerUnits::collect(self.world, unit_type, player_id as i32, units).record(self.world);
     }
     fn dock_inputs(&mut self, class: i32) -> Option<super::place_host::DockInputs> {
         use super::place_host::{existing_docks, DockInputs};
@@ -370,7 +370,7 @@ impl PlaceHost for Game<'_> {
                     .map(|(_, c)| c)
                     .or_else(|| player.computer()?.fields.lists().center(center))
                     .expect("live resource centre");
-                center_tile(world, record, self.capture().then_some(self.ctx.session.recording.as_ref()))
+                center_tile(world, record, self.capture())
             })
             .flatten()
     }
@@ -526,48 +526,35 @@ impl PlaceHost for Game<'_> {
     // the tile lists: the pure math, or the noted entry points (the same Rust) while the capture records
     fn square_ring_tiles(&mut self, t: Tile, radius: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring_tiles(&self.ctx.session.recording, t[0], t[1], radius);
+            return crate::units::uu_ffi::square_ring_tiles(self.world, t[0], t[1], radius);
         }
         crate::units::uu_tiles::square_ring_tiles(t[0], t[1], radius)
     }
     fn square_block_ring(&mut self, t: Tile, size: i32, tiles: &mut Vec<Tile>) {
-        super::resource_center::block_ring(
-            self.capture().then_some(self.ctx.session.recording.as_ref()),
-            t,
-            size,
-            tiles,
-        );
+        super::resource_center::block_ring(self.capture().then_some(&*self.world), t, size, tiles);
     }
     fn square_ring(&mut self, t: Tile, w: i32, h: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(&self.ctx.session.recording, t[0], t[1], w, h, false);
+            return crate::units::uu_ffi::square_ring(self.world, t[0], t[1], w, h, false);
         }
         crate::units::uu_tiles::square_ring(t[0], t[1], w, h)
     }
     fn side_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         if self.capture() {
-            return crate::units::uu_ffi::square_ring(&self.ctx.session.recording, t[0], t[1], size, size, true);
+            return crate::units::uu_ffi::square_ring(self.world, t[0], t[1], size, size, true);
         }
         crate::units::uu_tiles::square_ring(t[0], t[1], size, size)
     }
     fn corner_tiles(&mut self, t: Tile, size: i32) -> Vec<Tile> {
         let corners = super::place_host::corner_tiles_all(t[0], t[1], size);
         if self.capture() {
-            use crate::units::uu_note::{Note, Session};
-            let recording = &self.ctx.session.recording;
-            let n = Note::for_session(25, Some(Session::borrowed(recording)));
+            let n = crate::units::uu_note::Note::begin(self.world, 25);
             n.i(1).i(t[0].into()).i(t[1].into()).i(size.into()).t(&corners);
         }
         corners
     }
     fn tiles_in_radius(&mut self, t: Tile, radius: u32, inclusive: bool, tiles: &mut Vec<Tile>) {
-        super::resource_center::center_radius(
-            self.capture().then_some(self.ctx.session.recording.as_ref()),
-            t,
-            radius,
-            inclusive,
-            tiles,
-        );
+        super::resource_center::center_radius(self.capture().then_some(&*self.world), t, radius, inclusive, tiles);
     }
 }
 
@@ -663,7 +650,7 @@ pub(super) fn restored_sites(world: &crate::World, ctx: &EeCpPlaceCtx, center: T
             shore,
             |[x, y]| {
                 if ctx.capture {
-                    crate::units::uu_ffi::square_ring_tiles(&ctx.session.recording, x, y, 1)
+                    crate::units::uu_ffi::square_ring_tiles(world, x, y, 1)
                 } else {
                     crate::units::uu_tiles::square_ring_tiles(x, y, 1)
                 }
@@ -898,11 +885,7 @@ pub(super) fn center_save_at_in(
     status
 }
 
-fn center_tile(
-    world: &crate::World,
-    center: &lists::CpCenter,
-    recording: Option<&crate::app::capture::Recording>,
-) -> Option<Tile> {
+fn center_tile(world: &crate::World, center: &lists::CpCenter, noted: bool) -> Option<Tile> {
     let grid = pw::Terrain::from_world(world);
     super::resource_center::center_tile(
         &center.units,
@@ -921,7 +904,7 @@ fn center_tile(
             Some((unit.tile, unit.tile_size))
         },
         |t| grid.map.and_then(|m| pw::tile_in(m, t)).is_some_and(|tile| tile.units().is_empty()),
-        recording,
+        noted.then_some(world),
     )
 }
 
@@ -935,7 +918,7 @@ pub(crate) fn strategy_center(world: &crate::World, player: u64, index: usize) -
     if let Some(s) = &mut scope {
         s.center_state(center);
     }
-    let tile = center_tile(world, center, recording.active().then_some(recording.as_ref())).unwrap_or_default();
+    let tile = center_tile(world, center, recording.active()).unwrap_or_default();
     if let Some(mut s) = scope {
         s.word(tile[0] as u32);
         s.word(tile[1] as u32);
@@ -949,7 +932,6 @@ pub(crate) fn strategy_center(world: &crate::World, player: u64, index: usize) -
 pub(super) fn group_resources(
     world: &crate::World,
     player: &crate::world::Player,
-    recording: &crate::app::capture::Recording,
     capture: bool,
 ) -> Option<ev::Resources> {
     let me = player.as_handle();
@@ -965,7 +947,7 @@ pub(super) fn group_resources(
         // and its PathAreaAt captures. Only different regions need connectivity.
         let id = grid.path_region(&[town]);
         let tiles = if capture {
-            crate::units::uu_ffi::square_ring_tiles(recording, x, y, 1)
+            crate::units::uu_ffi::square_ring_tiles(world, x, y, 1)
         } else {
             crate::units::uu_tiles::square_ring_tiles(x, y, 1)
         };

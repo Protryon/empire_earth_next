@@ -264,7 +264,7 @@ struct ActionReads<'a> {
     #[cfg(not(test))]
     session: &'a crate::world::game_hooks::SharedWorld,
     #[cfg(not(test))]
-    capture: Option<&'a crate::app::capture::Recording>,
+    capture: bool,
 }
 
 impl ActionReads<'_> {
@@ -1182,7 +1182,7 @@ impl ActionSequence {
         host: ActionHost<'a>,
         #[cfg(not(test))] owner: &'a dyn crate::world::game_hooks::GameWorld,
         #[cfg(not(test))] session: &'a crate::world::game_hooks::SharedWorld,
-        #[cfg(not(test))] capture: Option<&'a crate::app::capture::Recording>,
+        #[cfg(not(test))] capture: bool,
         sim_world: &mut crate::World,
     ) {
         let mut reads = ActionReads {

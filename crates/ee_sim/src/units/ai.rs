@@ -99,7 +99,7 @@ impl UnitStep<'_> {
         }
         match note {
             AiNote::Condition { trigger, event } => {
-                self.world.shared.recording.unit_notes().state(STATE_CONDITION, self.id, &[trigger, event]);
+                self.world.unit_notes().state(STATE_CONDITION, self.id, &[trigger, event]);
             }
             AiNote::Step { id, before: [command, next, time], out } => {
                 let [final_command, final_next] = self
@@ -109,7 +109,7 @@ impl UnitStep<'_> {
                     .unwrap_or_default();
                 let words =
                     [command, next, time, out.path, out.action, out.first, out.second, final_command, final_next];
-                self.world.shared.recording.unit_notes().state(STATE_AI_STEP, id, &words);
+                self.world.unit_notes().state(STATE_AI_STEP, id, &words);
             }
         }
     }
@@ -510,7 +510,7 @@ mod tests {
         UnitStep::new(&mut world, handle, true).note_ai(step);
         expected.state(STATE_CONDITION, 0, &[3, 7]);
         expected.state(STATE_AI_STEP, 17, &[42, 100, 101, 4, 0, 1, u32::MAX, 0, 0]);
-        assert_eq!(world.shared.recording.unit_notes().commit(77), expected.commit(77));
+        assert_eq!(world.unit_notes().commit(77), expected.commit(77));
     }
 
     fn action(w: &mut crate::World, id: EEUnitActionID, triggers: Vec<Trigger>) -> u64 {
@@ -607,7 +607,7 @@ mod tests {
         expected.state(STATE_CONDITION, 17, &[10, 1]);
         expected.state(STATE_CONDITION, 17, &[11, 1]);
         expected.state(STATE_AI_STEP, 17, &[1000, 0, 0, 4, 0, 1, u32::MAX, 5000, 350]);
-        assert_eq!(w.shared.recording.unit_notes().commit(77), expected.commit(77));
+        assert_eq!(w.unit_notes().commit(77), expected.commit(77));
     }
 
     #[test]

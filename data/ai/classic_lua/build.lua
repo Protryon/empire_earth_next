@@ -315,7 +315,9 @@ local function centre_production_site(view, memory, c, class)
     if cx == nil then
         return nil
     end
-    return R.find_site(class, cx, cy, {min = 2, max = math.min(30, radius(memory) + 5), far = true, margin = true})
+    return R.find_site(class, cx, cy, {
+        min = 2, max = math.min(30, radius(memory) + 5), far = true, margin = true, safe = view.era >= ERA.copper,
+    })
 end
 
 -- the own towers of the epoch's class within a squared distance of a tile (HasTowerNear)
@@ -628,7 +630,9 @@ local function find_center_site(view, memory, class)
     end
     nearest_home_first(view, list)
     return R.scan_sites(memory, "centre_" .. class, list, function(c)
-        return R.find_site(class, c.x, c.y, {min = 2, max = math.min(30, radius(memory) + 5), margin = true})
+        return R.find_site(class, c.x, c.y, {
+            min = 2, max = math.min(30, radius(memory) + 5), margin = true, safe = view.era >= ERA.copper,
+        })
     end)
 end
 
@@ -651,7 +655,9 @@ local function find_production_site(view, memory, class)
     -- (the town centre's own centre when no centre has a drop site yet)
     local tx, ty = R.town(view)
     if tx ~= nil then
-        return R.find_site(class, tx, ty, {min = 2, max = math.min(30, radius(memory) + 5), far = true, margin = true})
+        return R.find_site(class, tx, ty, {
+            min = 2, max = math.min(30, radius(memory) + 5), far = true, margin = true, safe = view.era >= ERA.copper,
+        })
     end
     return nil
 end

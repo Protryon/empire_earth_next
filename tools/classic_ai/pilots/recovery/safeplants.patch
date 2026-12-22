@@ -1,0 +1,20 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -316,5 +316,7 @@
+         return nil
+     end
+-    return R.find_site(class, cx, cy, {min = 2, max = math.min(30, radius(memory) + 5), far = true, margin = true})
++    return R.find_site(class, cx, cy, {
++        min = 2, max = math.min(30, radius(memory) + 5), far = true, margin = true, safe = view.era >= ERA.copper,
++    })
+ end
+
+@@ -652,5 +654,7 @@
+     local tx, ty = R.town(view)
+     if tx ~= nil then
+-        return R.find_site(class, tx, ty, {min = 2, max = math.min(30, radius(memory) + 5), far = true, margin = true})
++        return R.find_site(class, tx, ty, {
++            min = 2, max = math.min(30, radius(memory) + 5), far = true, margin = true, safe = view.era >= ERA.copper,
++        })
+     end
+     return nil

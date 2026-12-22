@@ -29,13 +29,13 @@ impl<W: Deref<Target = crate::World>> CitizenRecords for Arena<W> {
             .is_some()
     }
     fn side_tiles(&mut self, x: i32, y: i32, size: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, size, size, true);
+        *tiles = uu_direct::square_ring(self.0.deref(), x, y, size, size, true);
     }
     fn ring_corners(&mut self, corners: i32, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
         *tiles = uu_direct::corners_in(&self.0, corners, [x, y], [width, height], false);
     }
     fn square_ring(&mut self, x: i32, y: i32, width: i32, height: i32, tiles: &mut Vec<CzTile>) {
-        *tiles = uu_direct::square_ring(&self.0.shared.recording, x, y, width, height, false);
+        *tiles = uu_direct::square_ring(self.0.deref(), x, y, width, height, false);
     }
     fn unit(&mut self, u: u64) -> EeUnitsCzUnit {
         unit_geom::geometry_in(&self.0, u, |w, v| Some(cz_unit_fields(w, v))).unwrap_or_default()

@@ -1,5 +1,16 @@
 # Classic AI campaign
 
+## Buildings under attack
+
+From Copper onward, Classic skips threatened sites as it searches
+for a place for a military producer, Temple, hospital or university.
+In [16 new pairs](CLASSIC_BUILDING_PRESSURE.md#fresh-placement-check-on-617632)
+it lost 9 new foundations near recent losses against 30 previously.
+Military losses fell from 2,978 to 2,720 with flat deposits. Two
+towns missed Bronze. Both ordered several Prophets in a single pass
+after losing their iron crew. The tests separate the building choice,
+repair orders, and what happened to those towns' savings.
+
 ## Guard towers
 
 The [tower range tests](CLASSIC_TOWER_RANGE.md) separate the cost of
