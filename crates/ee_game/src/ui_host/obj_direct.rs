@@ -36,7 +36,7 @@ pub(crate) fn game_window_height() -> u32 {
 }
 /// The game window's handle (0: none).
 pub(crate) fn game_window() -> usize {
-    crate::gamecpp::game_window().map_or(0, |window| window.handle())
+    crate::gamecpp::game_window().map_or(0, |window| window.key())
 }
 /// `gGameWindow != NULL`.
 pub(crate) fn ui_has_window() -> bool {
@@ -59,11 +59,6 @@ pub(crate) fn mf_mouse_x(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
 }
 pub(crate) fn mf_mouse_y(rec: &crate::hud::hud_direct::FormCallHead) -> f32 {
     crate::ui_runtime::uit_direct::sh_form_mouse(crate::ui_runtime::uit_direct::call_form(rec)).1
-}
-
-/// `gScreenIndex`.
-pub(crate) fn screen_index() -> u32 {
-    crate::gamecpp::global_objects::with_settings(|p| p.mScreenID as u32)
 }
 
 /// The facing arrow's texture (the constructor's `LoadTexture("textures\\Unit Facing Arrow", sCUDescription)`:
@@ -196,8 +191,6 @@ pub(crate) use round13::*;
 
 #[cfg(not(test))]
 mod round13 {
-    use super::*;
-
     use crate::ui_host::scratch::geometry;
 
     pub(crate) fn sh_line_start_x() -> f32 {
@@ -224,9 +217,10 @@ mod round13 {
     pub(crate) fn cur_shielded() -> bool {
         geometry::CURSOR_SHIELDED.get()
     }
-    /// `gRasterizer->GetViewport(gScreenIndex).GetViewRectangle().Contains(GE2DPoint(x, y))`.
+    /// Whether the frame's view rectangle contains the point (false while the display is closed).
     pub(crate) fn rasterizer_view_contains(x: f32, y: f32) -> bool {
-        let r = crate::gamecpp::rast::rast_on(screen_index()).view_rectangle();
+        let graphics = crate::rts::graphics::current_graphics();
+        let Some(r) = graphics.and_then(|g| g.settings().with_screen(|screen| screen.view)) else { return false };
         x >= r.left && x <= r.right && y >= r.top && y <= r.bottom
     }
     /// The same for `gMouse->mPosition`.

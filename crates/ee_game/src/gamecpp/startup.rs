@@ -14,7 +14,6 @@ use super::database;
 use crate::civilization::civ_manager_obj::CivFile;
 use ee_base::fs::FileHandle;
 use std::ffi::CStr;
-use std::sync::atomic::{AtomicI64, Ordering};
 
 use ee_base::math::types::GeRectangle;
 use ee_base::util::fp;
@@ -23,6 +22,7 @@ use ee_data::tables::{
     linked, DbAiTargeting, DbColor, DbGameVariant, DbStartingResources, DbTerrainType, DbToHit, DbUnitBehavior,
     DbUpgrade, EeDataCpBehavior, EeDataWorldEntry, SimulationData,
 };
+use ee_render::renderer::settings::VideoMode;
 
 /// `keseOK`.
 const KESE_OK: i64 = 0;
@@ -154,9 +154,6 @@ pub(crate) fn editor_font_height() -> f32 {
     HEIGHTS.lock().unwrap().editor as f32
 }
 
-/// The video mode index found at start-up, restored at shutdown (was Empire Earth.cpp's `sOriginalVideoMode`,
-/// 0x52a1a8).
-static ORIGINAL_VIDEO_MODE: AtomicI64 = AtomicI64::new(0);
 /// The start-up's user folders under the start-up directory (were Empire Earth.cpp's `kStartupFolders`): data, its
 /// campaigns, saved games and scenarios, Users and its default.
 const STARTUP_FOLDERS: [&CStr; 6] =
@@ -205,28 +202,14 @@ pub fn startup_strtoul(text: &[u8]) -> u32 {
     }
 }
 
-/// `GERectangle(origin, end)`: the top left and the bottom right corners.
-fn window_rect(origin: &[f32; 2], end: &[f32; 2]) -> GeRectangle {
-    GeRectangle { bottom: end[1], left: origin[0], right: end[0], top: origin[1] }
-}
-
 use super::gameops_direct::verify;
 
-fn screen() -> i64 {
-    super::rast::screen_index() as i64
-}
-
-/// The rasterizer's render states (EEInitializeGraphics, EEChangeGameScreen): fog off and black, white ambient
-/// light at 0, colour keying, clockwise culling, lighting, shading, no
-/// specular, no z-buffer, less-equal z, dithering, the anti-aliasing and the vsync of the preferences, alpha testing
-/// above 0, the water ripple: the 3D scene's draw state (the renderer's); the rasterizer's screen record keeps the
-/// vsync.
-fn render_states(graphics: &ee_render::renderer::system::Graphics, screen: i64) {
+/// The start-up's and a screen change's draw state of the 3D scene (EEInitializeGraphics, EEChangeGameScreen): fog off
+/// and black, white ambient light at 0, colour keying, clockwise culling, lighting, no specular, no z-buffer,
+/// less-equal z, alpha testing above 0, the water ripple; and the preferences' vertical sync.
+fn render_states(graphics: &ee_render::renderer::system::Graphics) {
     use ee_render::gestate::{CompareFunction, CullMode, ZBufferMode};
-    let r = super::rast::rast_on(screen as u32);
-    let settings = super::records::settings_snapshot();
-    r.set_wait_for_vsync(settings.mWaitForVSync);
-    // the 3D scene's draw state likewise (the renderer's: the 3D draws' setters and recorders)
+    graphics.settings().set_wait_for_vsync(super::records::with_settings(|s| s.mWaitForVSync));
     super::rast::scene(graphics, |s| {
         s.fog_state = 0;
         s.set_fog_color([0.0; 3]);
@@ -328,15 +311,9 @@ fn initialize_graphics(world_cell: &'static crate::sim_world::WorldCell, sim_wor
     super::preferences::log_texture_resolution(super::records::with_settings(|s| s.mTextureResolution));
     set_video_mode(&graphics, [640, 480], sim_world);
     super::app_direct_ops::window_resize(640, 480, sim_world);
-    let r = super::app_direct_ops::rast_activate_screen(
-        &graphics,
-        false,
-        ee_render::gestate::PixelFormatId::ZPrefer16,
-        sim_world,
-    );
-    verify(r == KESE_OK, 1346);
+    verify(make_frame(&graphics, false), 1346);
     set_game_view(&world_cell.camera, START_VIEW);
-    render_states(&graphics, screen());
+    render_states(&graphics);
     // the game's render objects (rts render_objects.rs: only the terrain's has state)
     crate::rts::render_objects::new_terrain();
     let heights = LayoutHeights::measure(platform_cell_height);
@@ -517,78 +494,40 @@ pub fn start_workers(owner: &'static crate::sim_world::WorldCell, sim_world: &mu
     crate::sim_world::set_enforce_guard(owner, true);
 }
 
-/// Select the preferred matching video mode, resize the window and clear both surfaces when switching.
+/// The frame for the game window's size, with the 3D world's depth buffer or without; false while the display is closed.
+fn make_frame(graphics: &ee_render::renderer::system::Graphics, depth: bool) -> bool {
+    let size = super::published_window_size().expect("the game window");
+    graphics.access(|g| g.make_frame(size, depth))
+}
+
+/// The game's resolution: the listed mode of its size and depth made the current one (full screen), the window
+/// resized.
 fn set_video_mode(
     graphics: &ee_render::renderer::system::Graphics,
     [width, height]: [u32; 2],
     sim_world: &mut ee_sim::World,
 ) {
-    let screen = screen() as u32;
     let bits = super::records::with_settings(|s| s.mGameBitDepth as u32);
-    let matches =
-        |mode: &ee_render::dx7::screen::VideoMode| (mode.mWidth, mode.mHeight, mode.mBitCount) == (width, height, bits);
-    if matches(&super::app_direct_ops::screen_mode(screen, None)) {
+    let matches = |mode: &VideoMode| (mode.size(), mode.bit_count) == ((width, height), bits);
+    let display = graphics.settings();
+    if display.with_screen(|screen| matches(&screen.current_mode())) == Some(true) {
         ee_base::error::debug_out(b"!::EESetVideoMode: Requested video mode is already active.\n");
         return;
     }
-    let choices = (0..super::app_direct_ops::screen_mode_count(screen)).filter_map(|index| {
-        let mode = super::app_direct_ops::screen_mode(screen, Some(index));
-        matches(&mode).then_some((index, mode.mRefreshRate))
-    });
-    let selected = preferred_mode(choices);
+    let selected = display
+        .with_screen(|screen| screen.modes.iter().position(matches).map(|index| (index, screen.modes[index])))
+        .flatten();
     verify(selected.is_some(), 2477);
-    let Some(index) = selected else { return };
-    super::app_direct_ops::screen_set_mode(graphics, screen as u32, index as u32);
-    super::app_direct_ops::window_resize(width as u32, height as u32, sim_world);
-    let point = super::app_direct_ops::window_client_origin(sim_world);
-    let origin = [point.x, point.y];
-    let end = [
-        origin[0] + super::gfxops_direct::window_size(false) as f32,
-        origin[1] + super::gfxops_direct::window_size(true) as f32,
-    ];
-    if super::rast::rast_on(screen as u32).primary_surface().is_some() {
-        super::rast_clear(graphics, false, screen as u32, &window_rect(&origin, &end), sim_world);
-    }
-    if super::rast::rast_on(screen as u32).secondary_surface().is_some() {
-        super::rast_clear(graphics, true, screen as u32, &window_rect(&origin, &end), sim_world);
-    }
-    let mode = super::app_direct_ops::screen_mode(screen as u32, Some(index));
+    let Some((index, mode)) = selected else { return };
+    display.set_mode(index);
+    super::app_direct_ops::window_resize(width, height, sim_world);
     ee_base::error::debug_out(video_mode_changed_text(&mode).as_bytes());
 }
 
-/// Retain the first match unless it is 60 Hz or faster. In that case
-/// prefer the lowest available rate strictly above 60 Hz.
-fn preferred_mode(modes: impl IntoIterator<Item = (u32, u32)>) -> Option<u32> {
-    let mut choices = modes.into_iter();
-    let first = choices.next()?;
-    Some(
-        choices
-            .fold(
-                first,
-                |current, next| {
-                    if next.1 > 60 && (current.1 == 60 || next.1 < current.1) {
-                        next
-                    } else {
-                        current
-                    }
-                },
-            )
-            .0,
-    )
-}
-
-#[test]
-fn refresh_selection_preserves_order_and_the_low_rate_exception() {
-    assert_eq!(preferred_mode([]), None);
-    assert_eq!(preferred_mode([(3, 60), (5, 120), (7, 75), (9, 75)]), Some(7));
-    assert_eq!(preferred_mode([(4, 50), (6, 90)]), Some(4));
-    assert_eq!(preferred_mode([(7, 75), (2, 60)]), Some(7));
-}
-
 /// Report resolution, bit depth and refresh rate in the original order.
-fn video_mode_changed_text(mode: &ee_render::dx7::screen::VideoMode) -> String {
-    let (width, height, refresh, bits) = (mode.mWidth, mode.mHeight, mode.mRefreshRate, mode.mBitCount);
-    format!("!::EESetVideoMode: Video mode changed to {width}x{height}x{bits} at {refresh}Hz.\n")
+fn video_mode_changed_text(mode: &VideoMode) -> String {
+    let VideoMode { width, height, refresh_rate, bit_count } = mode;
+    format!("!::EESetVideoMode: Video mode changed to {width}x{height}x{bit_count} at {refresh_rate}Hz.\n")
 }
 
 /// EEStopAllSounds: the music, the ambient sounds (disabled) and every one-shot sound stopped.
@@ -634,12 +573,7 @@ pub fn initialize_runtime(owner: &'static crate::sim_world::WorldCell, sim_world
 
 /// EEStartMenuScreen: the menus' screen after start-up (the port plays no intro movies).
 pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
-    let screen = screen();
-    let r = super::rast::rast_on(screen as u32);
-    owner.graphics().with_gx(|gx| {
-        r.clear_black_on(gx, &window_rect(&[0.0, 0.0], &[640.0, 480.0]));
-        r.show_scene_on(gx);
-    });
+    owner.graphics().access(|g| g.show()); // the start-up's black frame
     super::window_os_op(1);
     if let Some(m) = ee_base::input::system::mouse() {
         m.resume();
@@ -656,25 +590,17 @@ pub fn show_menu(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::Wo
     if let Some(k) = ee_base::input::system::keyboard() {
         k.suspend();
     }
-    r.set_wait_for_vsync(super::records::with_settings(|s| s.mWaitForVSync));
 }
 
-/// EEGraphicsShutdown: the models and textures released, font measurements cleared, the start-up video mode restored, the game window
+/// EEGraphicsShutdown: the models and textures released, the display closed, font measurements cleared, the game window
 /// destroyed, the render objects deleted.
 pub fn shutdown_graphics(graphics: &ee_render::renderer::system::Graphics, sim_world: &mut ee_sim::World) {
     // a root someone still holds stays cached
     let _ = graphics.media().models.remove_all();
-    super::app_direct_ops::screen_set_mode(
-        graphics,
-        screen() as u32,
-        ORIGINAL_VIDEO_MODE.load(Ordering::Relaxed) as u32,
-    );
-    super::app_direct_ops::screen_release_window(graphics, sim_world);
+    graphics.access(|g| g.close_display());
     *HEIGHTS.lock().unwrap() = LayoutHeights::default();
-    super::utilities::display_clear();
     super::app_direct_ops::delete_game_window(sim_world);
     ee_render::gfx::effect_batch::release_vertices();
-    graphics.with_gx(|gx| super::rast::rast().deactivate(gx));
     // (was `delete gModelManager`: its destructor's `RemoveAllModels`; the model cache is the renderer's)
     let _ = graphics.media().models.remove_all();
 }
@@ -737,59 +663,27 @@ fn stop_workers(
     crate::sim_world::set_enforce_guard(owner, false);
 }
 
-/// EEChangeGameScreen: the display made again at the new size (full screen or not): the rasterizer reactivated,
-/// the render states and the camera reset, the mouse bounds set, the textures, buttons and icons reloaded.
+/// EEChangeGameScreen: the display opened again at the new size, with the 3D world's depth buffer when `world` (the
+/// menus draw no 3D); the scene's draw state and the camera reset, the mouse bounds set.
 pub fn change_screen(
     owner: &crate::sim_world::WorldCell,
     [width, height]: [u32; 2],
-    full_screen: bool,
+    world: bool,
     sim_world: &mut ee_sim::World,
 ) {
-    let point = super::app_direct_ops::window_client_origin(sim_world);
-    let origin = [point.x, point.y];
-    let screen = screen();
-    let window_end = |o: &[f32; 2]| {
-        [o[0] + super::gfxops_direct::window_size(false) as f32, o[1] + super::gfxops_direct::window_size(true) as f32]
-    };
     let graphics = owner.graphics();
-    let old_end = window_end(&origin);
     let precision = fp::precision();
-    if super::rast::rast().is_activated() {
-        super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &old_end), sim_world);
-        super::rast_clear(&graphics, true, screen as u32, &window_rect(&origin, &old_end), sim_world);
-        super::app_direct_ops::screen_release_window(&graphics, sim_world);
-        ee_render::gfx::effect_batch::release_vertices();
-        graphics.with_gx(|gx| super::rast::rast().deactivate(gx));
-    }
-    let r = graphics.with_gx(|gx| super::rast::rast().activate(gx));
-    verify(r == KESE_OK, 2978);
-    let r = super::app_direct_ops::screen_capture(&graphics, sim_world);
-    verify(r == KESE_OK, 2987);
+    ee_render::gfx::effect_batch::release_vertices();
+    graphics.access(|g| g.close_display());
+    open_display(&graphics);
     set_video_mode(&graphics, [width, height], sim_world);
-    super::app_direct_ops::window_resize(width as u32, height as u32, sim_world);
-    let format = if (crate::gamecpp::records::with_settings(|s| s.mGameBitDepth) as i64) == 16 {
-        ee_render::gestate::PixelFormatId::ZPrefer16
-    } else {
-        ee_render::gestate::PixelFormatId::ZPrefer32
-    };
-    let r = super::app_direct_ops::rast_activate_screen(&graphics, full_screen, format, sim_world);
-    verify(r == KESE_OK, 3004);
-    #[cfg(not(test))]
-    if let Some(graphics) = crate::rts::graphics::GraphicsId::current() {
-        let sid = super::global_objects::with_settings(|p| p.mScreenID as u32);
-        let surf = super::rast::rast_on(sid).secondary_surface();
-        let surf = surf.map_or(0, ee_render::ge::cppobj::SurfaceShell::handle);
-        crate::rts::graphics::set_surface_direct(graphics, surf);
-    }
+    super::app_direct_ops::window_resize(width, height, sim_world);
+    verify(make_frame(&graphics, world), 3004);
     let mut host = super::camera_io::CameraIoHost::new(sim_world, owner, &owner.camera);
     host.set_zoom(1., sim_world);
     host.set_changed();
     set_game_view(&owner.camera, START_VIEW);
-    render_states(&graphics, screen);
-    let end = window_end(&origin);
-    super::rast_clear(&graphics, false, screen as u32, &window_rect(&origin, &end), sim_world);
-    let end = window_end(&origin);
-    super::rast_clear(&graphics, true, screen as u32, &window_rect(&origin, &end), sim_world);
+    render_states(&graphics);
     super::app_direct_ops::mouse_set_window_bounds(sim_world);
     fp::set_precision(precision);
     if fp::rounding() != 0 {
@@ -797,64 +691,42 @@ pub fn change_screen(
     }
 }
 
-/// The settings' `mGameBitDepth`, `mTextureBitDepth`.
-/// `gRasterizer = GERasterizer::GetRasterizer(index)`.
-fn select_rasterizer(index: usize) {
-    super::rast::select(ee_render::ge::rastobj::list::get(index));
+/// The display opened (the GPU started the first time), and the game window its window once there is one.
+fn open_display(graphics: &ee_render::renderer::system::Graphics) {
+    if !graphics.access(|g| g.open_display()) {
+        ee_base::error::verify("startup.rs", 0, "open_display() (a DX12, Vulkan or Metal adapter)");
+    }
+    attach_window(graphics);
 }
 
-/// `GERasterizer::GetRasterizerCount()`.
-fn rasterizer_count() -> i64 {
-    ee_render::ge::rastobj::list::count() as i64
+/// The frames go to the game window.
+fn attach_window(graphics: &ee_render::renderer::system::Graphics) {
+    let Some(window) = super::game_window().map(|window| window.get().os_window()) else { return };
+    let full_screen = super::records::with_settings(|s| s.mFullScreen);
+    graphics.access(|g| g.attach_window(window, full_screen));
 }
 
-/// EEInitializeDisplay: the graphics engine started, the preferred rasterizer picked, the screen, depths and
-/// resolution validated (800x600x16 as the fallback), the game window made and captured.
+/// EEInitializeDisplay: the fonts, the display opened, the depths and the resolution validated (800x600x16 as the
+/// fallback), the game window made.
 #[inline(never)]
 pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) -> bool {
     let graphics = owner.graphics();
-    let r = super::app_direct_ops::ge_initialize(&graphics, sim_world);
-    verify(r == KESE_OK, 3369);
-    super::utilities::enumerate_display_devices(&graphics);
-    let count = rasterizer_count() as u32;
-    let mut k: u32 = 0;
-    while k < count {
-        select_rasterizer(k as usize);
-        if super::app_direct_ops::rasterizer_is_preferred(sim_world) {
-            break;
-        }
-        k += 1;
+    if !ee_base::plat_ui::font::register_builtin_fonts() {
+        // the UI's text would fall back to another face, or have a height of 0
+        ee_base::error::verify("startup.rs", 0, "register_builtin_fonts() (the fonts built into the program)");
     }
-    if k < rasterizer_count() as u32 {
-        select_rasterizer(k as usize);
-    } else {
-        select_rasterizer(0);
-        super::app_direct_ops::pref_set_rasterizer_name(sim_world);
-    }
-    let r = graphics.with_gx(|gx| super::rast::rast().activate(gx));
-    verify(r == KESE_OK, 3402);
-    let screens = super::rast::rast().screen_count() as i64;
-    let screen_id = crate::gamecpp::records::with_settings_mut(|s| {
-        if screens <= s.mScreenID as i64 {
-            s.mScreenID = 0; // gScreenIndex = 0
-        }
-        s.mScreenID
-    });
-    super::rast::rast().set_screen_id(screen_id as u32);
-    // a depth is 32 or 16 (TEST ONLY: the test profile's build, the `test_profile` feature, accepts and stores 32
-    // where 16 is)
+    open_display(&graphics);
+    super::global_objects::set_rasterizer_name(super::utilities::RENDERER_NAME.as_bytes());
+    super::records::with_settings_mut(|s| s.mScreenID = 0); // the only display
+                                                            // a depth is 32 or 16 (TEST ONLY: the test profile's build, the `test_profile` feature, accepts and stores 32
+                                                            // where 16 is)
     const OTHER_DEPTH: i32 = if cfg!(feature = "test_profile") { 32 } else { 16 };
     let valid = |bits: i32| bits == 32 || bits == OTHER_DEPTH;
     let s = crate::gamecpp::records::settings_snapshot();
-    if !valid(s.mGameBitDepth)
-        || (s.mGameBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Display, s.mScreenID as u32))
-    {
+    if !valid(s.mGameBitDepth) {
         crate::gamecpp::records::with_settings_mut(|s| s.mGameBitDepth = OTHER_DEPTH);
     }
-    let s = crate::gamecpp::records::settings_snapshot();
-    if !valid(s.mTextureBitDepth)
-        || (s.mTextureBitDepth == 32 && !super::screen_supports_32(super::ColorTarget::Texture, s.mScreenID as u32))
-    {
+    if !valid(s.mTextureBitDepth) {
         crate::gamecpp::records::with_settings_mut(|s| s.mTextureBitDepth = OTHER_DEPTH);
     }
     // the game's resolution follows the UI scale (the display's logical size divided by it; windowed: of a window of
@@ -869,18 +741,10 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
     } else {
         super::app_direct_ops::game_size_from_preferences(sim_world);
     }
-    let modes = super::app_direct_ops::screen_mode_count(screen() as u32);
+    let modes = ee_render::renderer::settings::video_modes(&ee_render::renderer::modes::display_info());
     let (w, hgt, bits) =
-        super::records::with_settings(|s| (s.mGameWindowWidth, s.mGameWindowHeight, (s.mGameBitDepth as i64) as u32));
-    let mut index: u32 = 0;
-    while index < modes {
-        let mode = super::app_direct_ops::screen_mode(screen() as u32, Some(index));
-        if mode.mWidth == w && mode.mHeight == hgt && mode.mBitCount == bits {
-            break;
-        }
-        index += 1;
-    }
-    if modes <= index {
+        super::records::with_settings(|s| (s.mGameWindowWidth, s.mGameWindowHeight, s.mGameBitDepth as u32));
+    if !modes.iter().any(|mode| (mode.size(), mode.bit_count) == ((w, hgt), bits)) {
         super::records::with_settings_mut(|s| {
             // gGameWindowWidth = 800, gGameWindowHeight = 600
             s.mGameWindowWidth = 800;
@@ -890,8 +754,6 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
         });
     }
     super::preferences::save_g_prefs();
-    let desktop = super::app_direct_ops::screen_desktop_rect();
-    let origin = [desktop.left, desktop.top];
     let r = if !super::global_objects::with_settings(|p| p.mFullScreen) {
         // windowed: either the pinned client size (display.window_width/height) or 80% of the display
         let (ww, wh) = if let Some((pw, ph)) = pinned_window {
@@ -904,21 +766,19 @@ pub fn initialize_display(owner: &crate::sim_world::WorldCell, sim_world: &mut e
                 ((w * 4 / 5) as u32, (h * 4 / 5) as u32)
             }
         };
-        let r = super::app_direct_ops::create_game_window(origin[0], origin[1], ww, wh, 1, sim_world);
+        let r = super::app_direct_ops::create_game_window(0.0, 0.0, ww, wh, 1, sim_world);
         if r == KESE_OK {
             super::window_os_op(2);
         }
         r
     } else {
-        let (dw, dh) = ((desktop.right - desktop.left) as u32, (desktop.bottom - desktop.top) as u32);
-        super::app_direct_ops::create_game_window(origin[0], origin[1], dw, dh, 0, sim_world)
+        let (dw, dh) = ee_render::renderer::modes::desktop_size(&ee_render::renderer::modes::display_info());
+        super::app_direct_ops::create_game_window(0.0, 0.0, dw, dh, 0, sim_world)
     };
     verify(r == KESE_OK, 3523);
     // typed text always arrives (WM_CHAR did): the window's text input is on from the start
     super::window_os_op(3);
-    let r = super::app_direct_ops::screen_capture(&graphics, sim_world);
-    verify(r == KESE_OK, 3527);
-    ORIGINAL_VIDEO_MODE.store(super::app_direct_ops::screen_current_mode_index(), Ordering::Relaxed);
+    attach_window(&graphics);
     true
 }
 
@@ -1656,14 +1516,8 @@ mod tests {
 
     #[test]
     fn the_video_mode_line_is_size_by_bits_at_refresh() {
-        // wave 6 (4c8b3a8d4) printed mode.mRefreshRate (the refresh rate) as the depth and mode.mBitCount (the bits) as the Hz
-        let line = video_mode_changed_text(&ee_render::dx7::screen::VideoMode {
-            mWidth: 1024,
-            mHeight: 768,
-            mRefreshRate: 60,
-            mBitCount: 32,
-            mPixelFormat: ee_render::gestate::PixelFormatId::A8R8G8B8,
-        });
+        // wave 6 (4c8b3a8d4) printed the refresh rate as the depth and the bits as the Hz
+        let line = video_mode_changed_text(&VideoMode { width: 1024, height: 768, refresh_rate: 60, bit_count: 32 });
         assert_eq!(line, "!::EESetVideoMode: Video mode changed to 1024x768x32 at 60Hz.\n");
     }
 

@@ -9,8 +9,8 @@ use ee_sim::world::WorldView;
 use super::host::{self, Call, EeFixtureOp as Op};
 use super::text;
 
-// the renderer's TEST ONLY frame hook and read-back (ee_render gx ffi.rs)
-use ee_render::gx::ffi::{FrameImage, PresentedFrame};
+// the renderer's TEST ONLY frame hook and read-back
+use ee_render::renderer::settings::{FrameImage, PresentedFrame};
 
 static DIRECTORY: OnceLock<String> = OnceLock::new();
 

@@ -103,10 +103,6 @@ pub(crate) fn fpu_round_to_nearest() {
     ee_base::util::fp::round_to_nearest();
 }
 
-/// Refresh the stored client origin before a pointer update.
-pub(crate) fn game_window_client_origin(sim_world: &mut ee_sim::World) {
-    crate::gamecpp::app_direct_ops::window_client_origin(sim_world);
-}
 pub(crate) fn ui_minimize() {
     let window = crate::ui_host::obj_direct::game_window_os(crate::ui_host::obj_direct::game_window());
     if let Some(window) = GameWindow::from_raw(window) {

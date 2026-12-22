@@ -8,7 +8,7 @@
 //! its root's draw state's vertex edits show it), its root's draw state and the renderer entries its draws made.
 //!
 //! **Locks.** Acquire the model table before the draw map when both are needed.
-//! Release both before calling the collision store or GX. Loads have their own lock.
+//! Release both before calling the collision store or the graphics system. Loads have their own lock.
 
 use ee_sim::geom::model_library::{ModelLibrary, ModelReader, ModelTable as Table, ModelTree};
 use std::collections::BTreeMap;

@@ -109,3 +109,37 @@ Checked:
 - Left for slice 3, which deletes their files whole: the surface objects' colour key, text lock and restore. The golden
   replay of those objects keeps a digest for every step, made by the C++, so they cannot go one by one.
 - `CLAUDE.md` still names `EE_GX_STATS`; only the owner changes that file.
+
+### Slice 3: the frame target
+
+`dx7/` and `gx/` are gone, and the surface, screen, rasterizer and start-up objects of `ge/`.
+
+- `renderer/display.rs` owns the frame: a colour and a depth texture, the clears between the passes, the read-back.
+  `renderer/system.rs` joins it to the renderer and the presenter: `open_display`, `attach_window`, `make_frame`,
+  `begin_scene`, the draws, `show`, `close_display`.
+- `renderer/settings.rs` holds what other threads read (the modes, the frame's size, the view, the frame rate) behind its
+  own small lock. A reader no longer needs the graphics system. No other lock is taken under it.
+- `window.rs` has the game window, `openformats/screenshot.rs` the picture files, `renderer/filter.rs` and `modes.rs` the
+  MIP reduction and the video modes, moved with their golden files.
+- There are no surfaces to lose, restore, lock or count: the graphics thread's release queue and its restore path went
+  with them.
+
+What differs, on purpose:
+
+- The first frame after a change of screen shows the UI one frame earlier.
+- A screenshot in a 16-bit mode keeps 8 bits a channel; the 565 surface it came from is gone.
+- Frames that are not shown (a minimized window) wait for the GPU like the shown ones, two in flight; GX allowed eight
+  submissions.
+
+Checked (d4fec742cd's build against the slice before its merges, 6150b8e871, under Xvfb with lavapipe):
+
+- Pictures, core set at the default size: all 27 frames within tolerance; one channel value in one frame differs by 1.
+- The render scale off and forced to 2, `stone` and `revealed`: all 17 frames within tolerance at each scale, largest
+  channel difference 7. The window must have the desktop's size (`--config display.window_width=1024 --config
+  display.window_height=768` on a 1024x768 screen), or the game draws unscaled whatever `EE_GX_RENDER_SCALE` says: the
+  first runs lacked that and proved nothing. The two scales differ from each other in 1.4 to 4.5% of the pixels.
+- A window resized to 800x600, 1200x900, 1000x500 and 1024x768: both builds stretch the game's picture over the window.
+- F9 twice in a live game, on the merge with be85afd5a3 (adcbc1dac8): each file has the picture shown at that moment, and
+  the game goes on.
+- Not checked: pictures of the merged code, F9 after the second merge, full screen (the test build is never full screen),
+  the 4x texture pack (not on the machine), Windows, macOS.

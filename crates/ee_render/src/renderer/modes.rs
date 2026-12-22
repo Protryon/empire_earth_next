@@ -1,13 +1,19 @@
-//! The display modes GX lists, the game's resolution for a UI scale, the render scale: pure functions of the display's
-//! sizes (the platform layer's answers).
+//! The listed display modes, the game's resolution for a UI scale, the render scale: pure functions of the display's
+//! sizes (the platform layer's answers, [`display_info`]).
 
-use crate::gx::cformat;
+use crate::cformat;
 
 /// What `PlatWindowGetDisplayLogicalSize` and `PlatWindowGetDisplaySize` answered; the bad values fall back as in the C++.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct DisplayInfo {
     pub logical: Option<(i32, i32)>,
     pub pixels: Option<(i32, i32)>,
+}
+
+/// The primary display's sizes.
+pub fn display_info() -> DisplayInfo {
+    use ee_base::plat_winit::{primary_display_logical_size, primary_display_size};
+    DisplayInfo { logical: primary_display_logical_size(), pixels: primary_display_size() }
 }
 
 /// `LogicalDisplaySize`: the display's logical size or 1024x768.
@@ -55,7 +61,7 @@ pub fn game_size(info: &DisplayInfo, percent: u32, windowed: bool) -> (u32, u32)
     (out_width, out_height)
 }
 
-/// `GXRenderScale`, without the cached environment override (see `render_scale_override`).
+/// `GXRenderScale`, without the environment (the caller passes `EE_GX_RENDER_SCALE`).
 pub fn render_scale(
     mode_height: u32,
     display_height: Option<i32>,
@@ -82,7 +88,7 @@ pub fn render_scale(
     }
 }
 
-/// `GXDirectDraw::EnumDisplayModes`' size list.
+/// The sizes a display's modes have, in the settings' order.
 pub fn display_mode_sizes(info: &DisplayInfo) -> Vec<(u32, u32)> {
     const SIZES: [(u32, u32); 14] = [
         (640, 480),

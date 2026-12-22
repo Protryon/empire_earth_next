@@ -880,14 +880,6 @@ shims! {
     fn world_read_lock() = input_direct::world_read_lock;
     fn world_read_unlock() = input_direct::world_read_unlock;
     @sim_world: &mut ee_sim::World; fn mini_map_redraw_all() = crate::gamecpp::minimap::ee_gamecpp_minimap_redraw_all;
-    @sim_world: &mut ee_sim::World; fn game_window_client_origin() = tk_direct::game_window_client_origin;
-    fn rasterizer_screen_count() -> u32 = input_direct::rasterizer_screen_count;
-    @sim_world: &mut ee_sim::World; fn rasterizer_release_screen(owner: &crate::sim_world::WorldCell, index: u32) = ui15a_direct::rasterizer_release_screen;
-    fn delete_effect_batch_buffers() = ee_render::gfx::effect_batch::release_vertices;
-    fn rasterizer_deactivate(owner: &crate::sim_world::WorldCell) -> i32 = input_direct::rasterizer_deactivate;
-    fn verify_rasterizer_deactivated(result: i32) = ui15a_direct::verify_rasterizer_deactivated;
-    fn rasterizer_select(index: i32) = ui15a_direct::rasterizer_select;
-    fn gfx_post_set_rasterizer(screen: i32) = gfx_direct::post_set_rasterizer;
     fn menu_width() -> u32 = obj_direct::menu_width;
     fn menu_height() -> u32 = ui14a_direct::menu_height;
     fn manager_lock_for_copy() = uit_direct::manager_lock_for_copy;
@@ -1821,8 +1813,6 @@ shims! {
     fn uim_capture_post(capture: usize) = gfx_direct::capture_post;
     fn uim_capture_wait(capture: usize) = ui15a_direct::uim_capture_wait;
     fn uim_capture_event_free(capture: usize) = ui15a_direct::uim_capture_event_free;
-    fn uim_capture_width(capture: usize) -> i64 = ui15a_direct::uim_capture_width;
-    fn uim_capture_surface_release(capture: usize) = ui15a_direct::uim_capture_surface_release;
     fn uim_capture_delete(capture: usize) = ui_make::uim_capture_delete;
     fn uim_verify(line: u32) = ui15a_direct::uim_verify;
     fn uim_post_gfx_all() = gfx_direct::post_graphics_all;

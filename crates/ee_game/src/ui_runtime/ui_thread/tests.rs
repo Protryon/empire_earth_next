@@ -427,7 +427,7 @@ const RETIRED: [u32; 4] = [0x402, 0x431, 0x440, 0x441];
 /// 16 the redraw) as `take_capture` makes them now.
 fn capture_as_recorded(recorded: &[[i64; 5]], capture: i64, plain: bool) {
     let mut fake = crate::ui_host::game_cpp::Fake::default();
-    fake.answer("uim_capture_event", &[1]).answer("uim_capture_width", &[-1]);
+    fake.answer("uim_capture_event", &[1]);
     crate::ui_runtime::ui_message_calls::take_capture(&mut fake, capture as usize, plain);
     let calls = fake.calls();
     let made: Vec<[i64; 5]> = calls
