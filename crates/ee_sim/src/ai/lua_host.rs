@@ -1587,7 +1587,7 @@ mod tests {
                 l.owner().inspect(|_| visited = true);
             });
             assert!(visited);
-            assert!(token.view().is_none());
+            assert!(token.header().is_none());
         }
     }
 

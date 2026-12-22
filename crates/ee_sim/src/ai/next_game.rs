@@ -375,17 +375,17 @@ impl<'t> Seat<'t> {
     fn unit_seen(&self, u: &UnitView<'_>) -> bool {
         u.tile().is_some_and(|t| self.seen_for_strategy(&t))
     }
-    fn players(&self) -> u64 {
-        self.t.view().map_or(crate::ids::PlayerId::MAX_SLOTS as u64, |v| v.num_players())
+    fn players(&self, world: &crate::World) -> u64 {
+        self.t.view_in(world).map_or(crate::ids::PlayerId::MAX_SLOTS as u64, |v| v.num_players())
     }
     pub(super) fn game_time_in(&self, world: &crate::World) -> u32 {
-        self.t.view().map_or_else(|| world.saved_physics().mGameTime as u32, |v| v.game_time() as u32)
+        self.t.view_in(world).map_or_else(|| world.saved_physics().mGameTime as u32, |v| v.game_time() as u32)
     }
     fn player_in<'w>(&self, world: &'w crate::World, slot: u64) -> Option<PlayerView<'w>>
     where
         't: 'w,
     {
-        match self.t.view() {
+        match self.t.view_in(world) {
             Some(_) => WorldView::from_world(world)?.player(slot as usize),
             None => PlayerView::from_world(world, crate::ids::PlayerId::from_index(slot as usize)?),
         }
@@ -394,7 +394,7 @@ impl<'t> Seat<'t> {
     where
         't: 'w,
     {
-        match self.t.view() {
+        match self.t.view_in(world) {
             Some(_) => WorldView::from_world(world)?.map(),
             None => crate::world::MapView::from_world(world),
         }
@@ -526,7 +526,7 @@ fn site_blocked(world: &crate::World, g: &Seat<'_>, s: &NextState, u: &UnitView<
     if g.in_danger(x, y) {
         return (BLOCKED_DANGER, 0);
     }
-    for j in 0..g.players() {
+    for j in 0..g.players(world) {
         let Some(o) = g.player_in(world, j) else { continue };
         if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
             continue;
@@ -793,7 +793,7 @@ fn scan(world: &crate::World, g: &Seat<'_>, s: &mut NextState, now: i32) {
     let seen = |tile: crate::world::TileView<'_>| tile.visibility(me.id() as usize) > 1 || me.sees_all();
     s.scan_begin();
     let mut army = [(0i64, 0i64, 0 as i32); 64];
-    for p in 1..g.players().min(64) {
+    for p in 1..g.players(world).min(64) {
         let Some(o) = g.player_in(world, p) else { continue };
         if o.handle() == me.handle() || me.enemy(o.id() as usize) == 0 || o.observer() {
             continue;
@@ -1017,7 +1017,7 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
     let mut threats: BTreeMap<i32, Threat> = BTreeMap::new();
     let mut enemy_soldiers = Vec::new();
     let range = v.claim_range;
-    for p in 1..g.players().min(64) {
+    for p in 1..g.players(world).min(64) {
         let Some(o) = g.player_in(world, p) else { continue };
         if o.handle() == me.handle() || me.enemy(o.id() as usize) == 0 || o.observer() {
             continue;
@@ -1394,7 +1394,7 @@ enum ViewProgress {
 impl<'t> Strategy<'t> {
     pub(crate) fn new(scripts: ScriptInputs<'t>, me: CpHandle, world: &crate::World) -> Option<Self> {
         if matches!(scripts.source, VmSource::Game(_)) {
-            scripts.world.view()?;
+            scripts.world.view_in(world)?;
         }
         let id = PlayerView::from_world_handle(world, me.0)?.id();
         Some(Self {
@@ -1432,8 +1432,10 @@ impl<'t> Strategy<'t> {
             self.limit = Some(G::for_seat(self.token, me, world).expect("registered player").mining_limit());
         }
         if self.inputs.is_none() && std::mem::take(&mut self.begin) {
-            let now =
-                self.token.view().map_or_else(|| world.saved_physics().mGameTime as u32, |v| v.game_time() as u32);
+            let now = self
+                .token
+                .view_in(world)
+                .map_or_else(|| world.saved_physics().mGameTime as u32, |v| v.game_time() as u32);
             let zones = me.begin_strategy(world, time, now);
             let g = &G::for_seat(self.token, me, world).expect("registered player");
             if let Some(flight) = reflex::flight_in(world, g, zones) {
@@ -1496,7 +1498,7 @@ impl<'t> Strategy<'t> {
             v.era = store.era_number(current);
             v.epoch_count = store.epoch_count();
             let epochs = store.epoch_count();
-            if g.t.view().is_none() {
+            if g.t.header().is_none() {
                 self.epoch_end = world.standalone_options.as_ref().map_or_else(
                     || tree.and_then(|id| store.tree(id)).expect("admitted strategy tree").mEndEpoch,
                     |options| options.mEpochEnd,
@@ -1524,7 +1526,7 @@ impl<'t> Strategy<'t> {
             Continue(Step::Flee(_)) => unreachable!(),
             Continue(Step::Population { epochs }) => {
                 trace_incidents(sim_world, me, g.id(), v.time);
-                if let Some(view) = g.t.view() {
+                if let Some(view) = g.t.view_in(sim_world) {
                     self.epoch_end = view.game_options().get().mEpochEnd;
                 }
                 v.player = g.id() as i32;
@@ -2667,7 +2669,7 @@ pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [
     let admitted = match roster {
         crate::ai::MatchRoster::Published(_) => {
             let player = PlayerView::from_world_handle(world, me.0);
-            crate::world::view::WorldPublication::for_player(player).read().view().is_some()
+            crate::world::view::WorldPublication::for_player(player).view_in(world).is_some()
         }
         crate::ai::MatchRoster::Installed(_) => {
             roster.player(slot as usize).is_some_and(|p| p.handle() == me.0.raw_u64())
@@ -2691,7 +2693,7 @@ impl crate::units::player::PlayerMutation for SiteCheck<'_> {
         let Some(g) = actor.read_in(world) else { return BLOCKED_UNEXPLORED };
         // A micro-only installation can omit the danger lists. Never
         // send workers into a site whose safety cannot be established.
-        if g.t.view().is_none() && g.me.player().computer().is_none_or(|cp| cp.fields.mLists.is_none()) {
+        if g.t.header().is_none() && g.me.player().computer().is_none_or(|cp| cp.fields.mLists.is_none()) {
             return BLOCKED_UNEXPLORED;
         }
         match target {

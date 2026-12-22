@@ -314,7 +314,7 @@ impl Tick {
     }
 
     pub fn start<'a>(self, scripts: ScriptInputs<'a>) -> Run<'a> {
-        let installed = matches!(scripts.source, VmSource::Standalone(_)) && scripts.world.view().is_none();
+        let installed = matches!(scripts.source, VmSource::Standalone(_)) && scripts.world.header().is_none();
         Run {
             tick: self,
             scripts,
@@ -410,7 +410,7 @@ impl<'a> Run<'a> {
             self.pending,
             Some(Work::Start(_) | Work::Restore(..) | Work::Run(..) | Work::Player(TurnAction::Engine { .. }))
         ) && matches!(self.scripts.source, VmSource::Standalone(_))
-            && self.scripts.world.view().is_none()
+            && self.scripts.world.header().is_none()
         {
             self.scripts.installed_time = Some(world.saved_physics().mGameTime);
         }

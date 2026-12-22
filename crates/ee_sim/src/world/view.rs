@@ -167,6 +167,7 @@ impl WorldPublication {
     }
 
     /// Sample published records on the current thread without borrowing an arena.
+    #[cfg(test)]
     pub(crate) fn read(self) -> WorldRead<'static> {
         WorldRead { publication: self, handles: RecordRead::new(ReadSession::RecordsOnly) }
     }

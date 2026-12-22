@@ -636,7 +636,7 @@ impl Activity {
 impl Activity {
     pub(super) fn sample(world: &crate::World, player: &crate::world::Player, time: u32) -> Option<Self> {
         let player = PlayerView::from_player(player);
-        crate::world::view::WorldPublication::for_player(Some(player)).read().view()?;
+        crate::world::view::WorldPublication::for_player(Some(player)).view_in(world)?;
         let id = player.id();
         if id as usize >= MAX_TRACED {
             return None;

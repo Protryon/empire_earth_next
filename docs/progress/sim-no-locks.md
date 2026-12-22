@@ -114,7 +114,8 @@ outlive the lock. Each step lands on its own.
    are now. A debug build stops if the World belongs to another session than the header.
    `World::project_header` is the one way a scenario changes the records; the `OutputSink` no longer has a part in it.
 2. `units/`, `app/`, `netmsg/` (done): `WorldRead::view()` becomes `view_in(world)`.
-3. `ai/` and `netmsg/ai_units.rs`, after the player handles' slice there.
+3. `ai/` and `netmsg/ai_units.rs` (done): a script binding keeps the header and reads it in the World of each query. A
+   `WorldRead` keeps its publication until step 4, because the script's host is made from it.
 4. The records become fields, `view` and the two locks go, and `ee_game` publishes a copy for its readers with no World.
 5. The clock.
 
