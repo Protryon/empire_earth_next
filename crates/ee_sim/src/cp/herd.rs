@@ -380,6 +380,7 @@ impl Default for EeHerdFields {
 }
 
 /// A herd and its area share one entry in the world’s area table.
+#[derive(Debug)]
 pub struct EeCpHerdObj {
     pub area: crate::astar::objects::EeAStarAreaObj,
     pub herd: EeHerdFields,

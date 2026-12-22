@@ -31,67 +31,68 @@ pub enum AreaKind {
 }
 
 /// `EEAIArea`: the record, then `mTiles` (`U2DSparseArrayPointContainer`).
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarAreaObj {
     pub area: EeAStarAreaRecord,
     pub tiles: SparsePoints,
 }
 
 /// `EEAIContinent`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarContinentObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarContinentRecord,
 }
 
 /// `EEAIPathArea`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarPathAreaObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarPathAreaRecord,
 }
 
 /// `EEAIForest`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarForestObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarForestRecord,
 }
 
 /// `EEAIHill`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarHillObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarHillRecord,
 }
 
 /// `EEAIChokePoint`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarChokeObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarChokeRecord,
 }
 
 /// `EEAIRectangleArea`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarRectObj {
     pub base: EeAStarAreaObj,
     pub rec: EeAStarRectRecord,
 }
 
 /// `EEAIPathSector`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarSectorObj {
     pub rec: EeAStarSectorRecord,
 }
 
 /// `EEAIPathSubSector`: the record, then `mTiles`.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct EeAStarSubSectorObj {
     pub rec: EeAStarSubSectorRecord,
     pub tiles: SparsePoints,
 }
 
+#[derive(Debug)]
 pub(super) enum AreaPayload {
     Continent(Box<EeAStarContinentObj>),
     PathArea(Box<EeAStarPathAreaObj>),
@@ -157,15 +158,10 @@ impl AreaPayload {
 }
 
 /// An owned continent-manager area, sector, or sub-sector stored in [`AreaTable`].
+#[derive(Debug)]
 pub struct Area {
     payload: AreaPayload,
     handle: u64,
-}
-
-impl std::fmt::Debug for Area {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Area").field("kind", &self.kind()).field("handle", &self.handle).finish()
-    }
 }
 
 impl Area {
@@ -196,7 +192,7 @@ impl Area {
 /// Herds use a separate arena so continent-manager `AreaId` slot ordering (H2) is
 /// completely unaffected by herd allocation and deallocation. CP towns are stored in
 /// [`TownTable`] alongside [`AreaTable`] on [`World`](crate::world::World).
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct AreaTable {
     arena: Arena<AreaId, Area>,
     by_handle: BTreeMap<u64, AreaId>,
@@ -206,24 +202,12 @@ pub struct AreaTable {
     pub(crate) herd_keys: KeyIssuer<HerdHandle>,
 }
 
-impl std::fmt::Debug for AreaTable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AreaTable").field("areas", &self.arena.len()).field("herds", &self.herds.len()).finish()
-    }
-}
-
 /// Owned arena of CP towns (`EeCpTownObj`), stored in [`World`](crate::world::World).
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct TownTable {
     towns: Arena<AreaId, Box<EeCpTownObj>>,
     town_by_handle: BTreeMap<u64, AreaId>,
     pub(crate) keys: KeyIssuer<TownHandle>,
-}
-
-impl std::fmt::Debug for TownTable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("TownTable").field("towns", &self.towns.len()).finish()
-    }
 }
 
 impl TownTable {

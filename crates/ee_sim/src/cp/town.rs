@@ -107,6 +107,7 @@ impl Default for EeTownFields {
 }
 
 /// A town and its area share one entry in the world’s town store.
+#[derive(Debug)]
 pub struct EeCpTownObj {
     pub area: crate::astar::objects::EeAStarAreaObj,
     pub town: EeTownFields,

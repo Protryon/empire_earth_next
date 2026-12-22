@@ -10,6 +10,7 @@
 
 use crate::ai::lua_host::LuaHost;
 use crate::ai::next_save::{EeAiNextEvent, EeAiNextSpot, NextSave, OrderResult, PLAYERS, RESOURCES, RING};
+use crate::ai::reflex_times::ReflexTimes;
 
 /// `kNextThreatRange`: tiles: seen enemy soldiers this near a resource keep gatherers off it
 pub const THREAT_RANGE: i32 = 9;
@@ -82,14 +83,8 @@ pub(crate) struct Capabilities {
 /// a shared World borrow, so it is a cell. Resolve it again after any Lua
 /// call: the script can replace the strategy. Never run or drop an
 /// interpreter while editing its strategy. The box keeps moving a strategy cheap.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct LiveNext(Box<std::cell::RefCell<NextState>>);
-
-impl std::fmt::Debug for LiveNext {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("LiveNext").finish_non_exhaustive()
-    }
-}
 
 impl LiveNext {
     pub(super) fn apply<R>(&self, edit: impl FnOnce(&mut NextState) -> R) -> R {
@@ -121,6 +116,7 @@ impl LiveNext {
 }
 
 /// The record (`EECPNextState`).
+#[derive(Debug)]
 pub struct NextState {
     pub epoch: i32,
     pub epoch_start: u32,
@@ -146,6 +142,7 @@ pub struct NextState {
     pub forests_x: i32,
     pub forests_y: i32,
     pub forests_time: u32,
+    pub(crate) reflexes: ReflexTimes,
     /// the script's Lua state (`None` until the first step)
     pub lua: Option<LuaHost>,
     pub(crate) capabilities: Option<Capabilities>,
@@ -185,6 +182,7 @@ impl Default for NextState {
             threats_time: -1,
             home: Vec::new(),
             forests: Vec::new(),
+            reflexes: ReflexTimes::default(),
             forests_x: -1,
             forests_y: -1,
             forests_time: 0,
@@ -570,6 +568,16 @@ impl NextState {
         self.towers.iter().filter(|t| t.player == player).count() as i32
     }
 
+    /// TEST ONLY (EE_AI_RELOAD=1): keep only what a save holds of the script, as a load does: the next turn restores
+    /// it in a new host. False when the memory cannot be saved.
+    pub(super) fn park(&mut self, lua: &mut LuaHost) -> bool {
+        self.restore = lua.save_memory(&mut self.restore_bytes);
+        if !self.restore {
+            self.restore_bytes.clear();
+        }
+        self.restore
+    }
+
     /// The saved block's fields (`EECPNextEncodeState`; `memory` the Lua memory bytes)
     pub fn to_save(&self, memory: &[u8]) -> NextSave {
         let spots = |v: &[Spot]| {
@@ -601,6 +609,17 @@ impl NextState {
             towers: spots(&self.towers),
             threats: spots(&self.threats),
             threats_time: self.threats_time as i32,
+            home: self.home.clone(),
+            buildings: self
+                .seen
+                .iter()
+                .filter(|s| s.kind == SEEN_BUILDING)
+                .map(|s| EeAiNextSpot { player: s.player, x: s.x, y: s.y, time: 0, unit: s.unit })
+                .collect(),
+            forests_town: [self.forests_x, self.forests_y],
+            forests_time: self.forests_time,
+            forests: self.forests.clone(),
+            reflexes: [self.reflexes.militia, self.reflexes.naval],
             ..NextSave::default()
         };
         for i in 0..RESOURCES {
@@ -673,6 +692,17 @@ impl NextState {
         self.towers = spots(&v.towers);
         self.threats = spots(&v.threats);
         self.threats_time = v.threats_time as i32;
+        self.home = v.home;
+        self.seen = v
+            .buildings
+            .iter()
+            .map(|s| Seen { unit: s.unit, player: s.player, x: s.x, y: s.y, kind: SEEN_BUILDING, ..Default::default() })
+            .collect();
+        [self.forests_x, self.forests_y] = v.forests_town;
+        self.forests_time = v.forests_time;
+        self.forests = v.forests;
+        let [militia, naval] = v.reflexes;
+        self.reflexes = ReflexTimes { militia, naval };
         self.restore = !v.memory.is_empty();
         self.restore_bytes = v.memory;
     }
@@ -950,12 +980,21 @@ mod tests {
         s.event_add(1, 3, 4);
         s.spots.push(Spot { player: 2, x: 1, y: 2, time: 3, unit: 0 });
         s.threats.push(Spot { player: 2, x: 5, y: 6, time: 7, unit: 8 });
+        s.home = vec![31, 32];
+        s.seen.push(Seen { unit: 6, kind: SEEN_SOLDIER, ..Default::default() });
+        s.seen.push(Seen { unit: 7, player: 3, x: 20, y: 20, kind: SEEN_BUILDING, ..Default::default() });
+        (s.forests, s.forests_x, s.forests_y, s.forests_time) = (vec![2, 1], 30, 40, 5000);
+        assert!(!s.reflexes.too_soon(true, 6000, 4000));
         s.script = b"boom".to_vec();
         s.started = true;
         let b = crate::ai::next_save::encode(&s.to_save(b"mem"));
         let mut t = NextState::default();
         t.from_save(crate::ai::next_save::decode(&b, 200).unwrap());
         assert_eq!(crate::ai::next_save::encode(&t.to_save(&t.restore_bytes.clone())), b);
+        // what the bindings answer until the next scan
+        assert!(t.is_home(32) && t.tower_at(21, 21, 0, &mut |_| (3, Some(1))) == 7);
+        assert!(t.reflexes.too_soon(true, 9999, 4000) && !t.reflexes.too_soon(false, 9999, 4000));
+        assert_eq!((&t.forests, t.forests_x, t.forests_y, t.forests_time), (&vec![2, 1], 30, 40, 5000));
         assert!(t.restore && t.restore_bytes == b"mem" && t.events == s.events && t.army_x[0] == -1);
         assert_eq!(fnv32(b""), 2166136261);
     }
