@@ -1803,12 +1803,7 @@ impl FileIn for CFile {
         self.u32().map(f32::from_bits)
     }
     fn bytes(&mut self, len: usize) -> Result<Vec<u8>, i32> {
-        let mut b = vec![0u8; len];
-        match self.0.read_bytes(&mut b) {
-            Ok(n) if n == len => Ok(b),
-            Ok(_) => Err(1),
-            Err(e) => Err(e.code()),
-        }
+        super::cm_file::read_sized(&mut self.0, len).map_err(|e| e.code())?.ok_or(1)
     }
 }
 
