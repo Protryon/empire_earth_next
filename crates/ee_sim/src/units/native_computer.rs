@@ -137,7 +137,7 @@ impl NativeComputer {
         if objects.has_strategy() || objects.mUnitsState.is_some() {
             return Err("native controller requires a fresh seat");
         }
-        let handle = CpHandle::from(seat.as_handle());
+        let handle = CpHandle::from(seat.handle());
         if let Some(units) = &self.units {
             if !units_bind::units_load(world, handle, &units.save()) {
                 return Err("invalid native controller unit memory");

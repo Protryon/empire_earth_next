@@ -1,0 +1,14 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -426,7 +426,8 @@
+                     .. " attacker=%d enemy=%s from=%d,%d", best.id, b.id, b.type, b.x, b.y, b.built and 1 or 0,
+                     b.hp, a.id, a.type, best.x, best.y))
+-            end
+-            table.remove(workers, bk)
+-            ai.repair({best.id}, b.id)
++            else
++                table.remove(workers, bk)
++                ai.repair({best.id}, b.id)
++            end
+         end
+     end

@@ -16,14 +16,7 @@ pub(super) fn tiles(world: &World, step: &UnitSpell<'_>) -> Vec<[i32; 2]> {
     let radius = step.class.radius_tiles;
     let mut tiles = Vec::new();
     #[cfg(not(test))]
-    crate::units::uu_ffi::tiles_in_radius(
-        &world.shared.environment.calamities.recording,
-        floor(at.x),
-        floor(at.y),
-        radius,
-        true,
-        &mut tiles,
-    );
+    crate::units::uu_ffi::tiles_in_radius(world, floor(at.x), floor(at.y), radius, true, &mut tiles);
     #[cfg(test)]
     crate::units::uu_tiles::tiles_in_radius(floor(at.x), floor(at.y), radius, true, &mut tiles);
     let Some(map) = MapSource::Order.select(world) else { return Vec::new() };

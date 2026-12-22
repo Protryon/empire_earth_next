@@ -1,7 +1,7 @@
 //! Chat lines shared by the posting thread, the HUD and the saved-game log.
 #![cfg_attr(test, allow(dead_code))]
 
-use ee_sim::world::ui_posts::ChatMessage;
+use crate::ui_runtime::ui_posts::ChatMessage;
 use std::sync::Mutex;
 
 use crate::menu::chat_log::{ChatLog, ChatLogEntry};
@@ -88,9 +88,9 @@ pub(crate) fn post(colour: [f32; 3], name: &[u8], text: &[u8], duration: ChatDur
         // Resolve the display interval against the same session that receives the line.
         let time = match duration {
             ChatDuration::Fixed(time) => time,
-            ChatDuration::DisplayTimes(factor) => owner.session.ui.chat_time().wrapping_mul(factor),
+            ChatDuration::DisplayTimes(factor) => owner.owner.ui.chat_time().wrapping_mul(factor),
         };
-        owner.session.ui.post_chat(ChatMessage { colour, name, text, time, kind });
+        owner.owner.ui.post_chat(ChatMessage { colour, name, text, time, kind });
     }
 }
 

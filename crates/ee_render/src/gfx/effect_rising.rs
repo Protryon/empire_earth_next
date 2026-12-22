@@ -445,7 +445,9 @@ pub trait Effect3DHost {
     {
         unreachable!("farm operation requires a farm host")
     }
-    fn install_farm(&mut self, _volumes: Option<ee_sim::world::unit::ModelVolumes>) {}
+    fn install_farm(&mut self, _built: Option<ee_sim::world::unit::BuiltModel>) {}
+    /// The farm's geometry gone, and its mesh from the unit.
+    fn end_farm(&mut self) {}
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         *point
     }
@@ -529,7 +531,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         crate::gfx::effect_obj::a_queue(self.unit.token, self.call, index)
     }
     fn load_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_media(self.unit.token, self.call)
+        crate::gfx::effect_obj::a_media(self.unit.token, self.call, self.world)
     }
     fn model(&mut self) -> EeGfxModel {
         self.ask().model()
@@ -650,7 +652,7 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
         self.unit.with_views(self.world, |v| effect_views::unit_class_scale(v.world, v.source()))
     }
     fn reload_media(&mut self) -> i32 {
-        crate::gfx::effect_obj::a_reload_media(self.unit.token, self.call)
+        crate::gfx::effect_obj::a_reload_media(self.unit.token, self.call, self.world)
     }
     fn unit_raised_position(&mut self) -> Ge3DPoint {
         self.ask().unit_raised_position(self.world)
@@ -715,8 +717,13 @@ impl Effect3DHost for EeGfxEffect3DHost<'_> {
     ) -> R {
         f(&mut self.call.farm.borrow_mut(), self.unit.token.session)
     }
-    fn install_farm(&mut self, volumes: Option<ee_sim::world::unit::ModelVolumes>) {
-        ee_sim::geom::farm::install(self.call.owner, self.unit.handle, volumes, self.world);
+    fn install_farm(&mut self, built: Option<ee_sim::world::unit::BuiltModel>) {
+        ee_sim::geom::farm::install(self.call.owner, self.unit.handle, built, self.world);
+    }
+    fn end_farm(&mut self) {
+        if let Some(farm) = self.call.farm.borrow_mut().take() {
+            farm.end(self.unit.handle, self.world);
+        }
     }
     fn ground_point(&mut self, point: &Ge3DPoint) -> Ge3DPoint {
         (self.ground_point)(self.world, point)

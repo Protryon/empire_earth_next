@@ -35,8 +35,8 @@ pub const CATEGORY_AMBIENT: u32 = 0;
 pub const CATEGORY_LAND_CITIZEN: u32 = 6;
 pub const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 pub const FAMILY_AA_BUILDING: u32 = 0x2e;
-pub const TYPE_PATH_POINT: u32 = 0xdf;
-pub const TYPE_CP_ICBM: u32 = 0x2ee;
+pub const TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
+pub const TYPE_CP_ICBM: u32 = ee_data::known::unit::CP_ICBM as u32;
 
 /// A screen point's ray: its world points on the near and far clipping planes.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

@@ -291,7 +291,7 @@ pub fn ee_gamecpp_state_repair_restorables(owner: &crate::sim_world::WorldCell, 
                 super::weather::ee_gamecpp_env_repair(owner, m as P, sim_world);
             }
             Restorable::Calamities(helper) => {
-                super::persist_parts::pch_repair(owner, &shared, helper, sim_world);
+                super::persist_parts::pch_repair(owner, helper, sim_world);
             }
             Restorable::Doppelganger(r) => {
                 if let Some(repair) = r.deliver(owner, sim_world) {

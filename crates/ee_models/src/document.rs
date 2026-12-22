@@ -112,7 +112,7 @@ fn component_size(c: ComponentType) -> u64 {
     }
 }
 
-fn num_components(t: ValueType) -> u64 {
+pub(crate) fn num_components(t: ValueType) -> u64 {
     match t {
         ValueType::Vec2 => 2,
         ValueType::Vec3 => 3,

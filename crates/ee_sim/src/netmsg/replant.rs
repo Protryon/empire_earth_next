@@ -3,6 +3,7 @@
 //! sender address crosses that boundary.
 
 use super::{is_granary, Simulation, View};
+use crate::ids::PlayerHandle;
 #[cfg(test)]
 use crate::ids::SavedUnitId;
 use crate::units::uc_create::FarmPlot;
@@ -29,9 +30,9 @@ impl AcceptedReplant {
     fn resolve(self, world: &World) -> Option<ReplantOrders> {
         let selection = if self.target == u32::MAX {
             let player = super::accepted::sender(world, self.slot)?;
-            (player.as_handle(), player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
+            (Some(player.handle()), player.objects.mActiveGroup.map_or(0, crate::ids::GroupId::to_raw))
         } else {
-            (0, 0)
+            (None, 0)
         };
         ReplantOrders::start_in(world, self.target, selection)
     }
@@ -52,14 +53,14 @@ impl AcceptedReplant {
 /// Resolve the first action under the accepting read. Keep only the original
 /// count across replant callbacks, as they can change later group slots.
 pub(crate) struct ReplantOrders {
-    player: u64,
+    player: Option<PlayerHandle>,
     group: u64,
     first: Option<u64>,
     remaining: std::ops::Range<u32>,
 }
 
 impl ReplantOrders {
-    pub(crate) fn start_in(world: &World, target: u32, (player, group): (u64, u64)) -> Option<Self> {
+    pub(crate) fn start_in(world: &World, target: u32, (player, group): (Option<PlayerHandle>, u64)) -> Option<Self> {
         let mut view = View(world);
         if target != u32::MAX {
             let linked = super::accepted::linked_unit(world, target)?;
@@ -114,7 +115,7 @@ impl ReplantPass {
             Self::Selected(orders) => orders,
         };
         while let Some(farm) = orders.next_member(world) {
-            if let Some(plot) = FarmPlot::resolve(world, farm, orders.player) {
+            if let Some(plot) = FarmPlot::resolve(world, farm, PlayerHandle::opt_u64(orders.player)) {
                 return Some((orders, Some(plot)));
             }
         }
@@ -126,7 +127,7 @@ impl ReplantPass {
 #[cfg(not(test))]
 impl ReplantOrders {
     pub(super) fn approve(&self, world: &mut World, plot: FarmPlot) -> Option<FarmPlot> {
-        plot.approved(world, self.player).then_some(plot)
+        plot.approved(world, PlayerHandle::opt_u64(self.player)).then_some(plot)
     }
 
     pub(super) fn plant(
@@ -136,7 +137,7 @@ impl ReplantOrders {
         sim_world: &mut crate::World,
     ) -> Option<ReplantPass> {
         if let Some(plot) = plot {
-            crate::units::uc_create::game::replant(owner, plot, self.player, sim_world);
+            crate::units::uc_create::game::replant(owner, plot, PlayerHandle::opt_u64(self.player), sim_world);
         }
         // A refusal on one plot does not cancel later group members.
         if !self.remaining.is_empty() {
@@ -197,7 +198,7 @@ mod tests {
         let delayed = AcceptedReplant::new(0xff, id.raw());
         world.units_mut().get_by_handle_mut(farm).unwrap().rts.mPlayer = Some(current);
         let mut orders = delayed.resolve(&world).unwrap();
-        assert_eq!(orders.player, world.player_handle(current));
+        assert_eq!(orders.player, world.player_key(current));
         assert_eq!(orders.next_member(&world), Some(farm));
         assert!(orders.next_member(&world).is_none());
         assert!(world.take_outputs().is_none());
@@ -222,7 +223,7 @@ mod tests {
         world.player_mut(id).unwrap().objects.mActiveGroup = Some(group);
         assert!(AcceptedReplant::new(7, u32::MAX).resolve(&world).is_none());
         let mut orders = AcceptedReplant::new(8, u32::MAX).resolve(&world).unwrap();
-        assert_eq!(orders.player, world.player_handle(id));
+        assert_eq!(orders.player, world.player_key(id));
         assert_eq!(orders.next_member(&world), Some(a));
         let accepted = || ReplantPass::Accepted(AcceptedReplant::new(8, u32::MAX));
         let (_, missing) = accepted().advance(&world).unwrap();

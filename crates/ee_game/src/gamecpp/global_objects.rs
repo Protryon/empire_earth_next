@@ -114,6 +114,9 @@ pub const gU52A280: &[u8] = b"een1ve1s_";
 /// Version 291 retains the unit blocking a moving unit at save time.
 /// Version 292 preserves the sampled AI danger layers between scans.
 /// Version 293 preserves existing farm surfaces when the terrain changes.
+/// Version 294 holds the ids of the rows whose numbers the file uses.
+/// Version 295 retains whether a goal is inactive.
+/// Version 296 holds the units that a player's civilization has in the place of others.
 pub static kSaveGameMajorVersion: u32 = ee_sim::save_versions::CURRENT.0;
 /// See [`kSaveGameMajorVersion`].
 pub static kSaveGameMinorVersion: u32 = ee_sim::save_versions::CURRENT.1;
@@ -257,7 +260,7 @@ pub(crate) struct WorldM {
     reserved_chain_head: usize,
     pub(crate) mGameOptions: GameOptionsM,
     pub(crate) mLobbyOptions: GameOptionsM,
-    // Keep the original host layout. CameraTargets owns the live camera.
+    // Keep the original host layout. GameCamera owns the live camera.
     reserved_camera: core::mem::MaybeUninit<crate::app::camera::EeAppCameraFields>,
 }
 
@@ -498,11 +501,8 @@ impl<T> OwnedRecords<T> {
         Self(RwLock::new(BTreeMap::new()))
     }
     pub(super) fn insert(&self, value: T) -> usize {
-        self.insert_shared(Arc::new(RwLock::new(value)))
-    }
-    fn insert_shared(&self, value: Arc<RwLock<T>>) -> usize {
         let key = next_key();
-        self.0.write().insert(key, value);
+        self.0.write().insert(key, Arc::new(RwLock::new(value)));
         key
     }
     pub(super) fn remove(&self, key: usize) {
@@ -516,7 +516,6 @@ impl<T> OwnedRecords<T> {
         f(&mut self.get(key).write())
     }
 }
-pub(super) static CAPTURES: OwnedRecords<ee_sim::world::heads::CalamityHead> = OwnedRecords::new();
 pub(super) static CLASSES: OwnedRecords<ee_sim::tech::calamity_class::EeCalamityClassFields> = OwnedRecords::new();
 pub(super) static FUNCTORS: OwnedRecords<ee_sim::tech::contagion_functor::ContagionFunctor> = OwnedRecords::new();
 pub(super) static WIDE: OwnedRecords<WideText> = OwnedRecords::new();
@@ -591,9 +590,9 @@ static WORLD_FIELDS: RecordLock = RecordLock::new("the session's EEWorld record"
 /// Every `EEGameOptions` record: the session's game and lobby options, each game state's, the settings' last options and
 /// the screens' copies (one lock: an edit of one inside an access to another panics as well).
 static OPTIONS: RecordLock = RecordLock::new("the game options records", &OPTIONS_HELD);
-/// Every calamity record (`CalamityHead`), calamity class record (`EeCalamityClassFields`) and its contagion
-/// functor (`ContagionFunctor`).
-static CALAMITIES: RecordLock = RecordLock::new("the calamity records", &CALAMITIES_HELD);
+/// Every calamity class record (`EeCalamityClassFields`) and its contagion functor (`ContagionFunctor`). The casts
+/// themselves belong to the world (`active_casts`).
+static CALAMITIES: RecordLock = RecordLock::new("the calamity class records", &CALAMITIES_HELD);
 /// Every game state's record (`EeGameStateFields`: gGameState's and the ones the loaders and the lobby make).
 static STATES: RecordLock = RecordLock::new("the game state records", &STATES_HELD);
 /// Every environment manager's record (`EeEnvironmentFields`).
@@ -658,32 +657,6 @@ pub fn world_rts(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::rec
 /// A copy of the session's `EEWorld` record.
 pub fn world_fields(shared: &ee_sim::world::game_hooks::SharedWorld) -> ee_sim::records::EeWorldFields {
     with_world_fields(shared, |f| *f)
-}
-
-/// Published before the first presentation callback. The simulation owns
-/// retirement even if a pending order fails or a staged load is discarded.
-pub(crate) fn publish_cast(record: ee_sim::tech::calamity_record::SharedCast) -> (usize, fn(usize)) {
-    (CAPTURES.insert_shared(record), |key| CAPTURES.remove(key))
-}
-
-pub fn with_calamity<R>(c: usize, f: impl FnOnce(&ee_sim::world::heads::CalamityHead) -> R) -> R {
-    let _access = CALAMITIES.shared();
-    f(&CAPTURES.get(c).read_recursive())
-}
-
-pub fn edit_calamity<R>(c: usize, f: impl FnOnce(&mut ee_sim::world::heads::CalamityHead) -> R) -> R {
-    let _access = CALAMITIES.exclusive();
-    f(&mut CAPTURES.get(c).write())
-}
-
-/// A copy of the calamity's plain members.
-pub fn calamity_fields(c: usize) -> ee_sim::tech::calamity_record::EeCalamityFields {
-    with_calamity(c, |h| h.fields)
-}
-
-/// A copy of the calamity's links (units, class, sounds, effect handle, places).
-pub fn calamity_links(c: usize) -> ee_sim::tech::calamity_record::EeCalamityLinks {
-    with_calamity(c, |h| h.links)
 }
 
 /// A copy of the calamity class record at `kl`.
@@ -980,7 +953,7 @@ pub(crate) fn delete_game_options(key: usize) {
 pub(crate) const DEFAULT_RASTERIZER_NAME: &str = "Direct3D";
 
 #[cfg(not(test))]
-pub(crate) fn init_globals(camera: &ee_sim::world::camera_targets::CameraTargets, sim_world: &mut ee_sim::World) {
+pub(crate) fn init_globals(camera: &ee_render::camera::GameCamera, sim_world: &mut ee_sim::World) {
     let epochs = sim_world.tech().epoch_count();
     for key in [default_settings(), settings_addr()] {
         super::options::init(epochs, key + SET_OPTIONS);
@@ -1139,36 +1112,21 @@ mod tests {
     }
 
     #[test]
-    fn calamity_records_are_borrowed_one_writer_at_a_time() {
-        let c = CAPTURES.insert(ee_sim::world::heads::CalamityHead::empty());
+    fn calamity_classes_and_functors_are_borrowed_one_writer_at_a_time() {
         let kl = CLASSES.insert(Default::default());
-        edit_calamity(c, |h| h.links.mClass = kl as _);
         edit_calamity_class(kl, |k| k.mClassFlags = 5);
-        assert_eq!(calamity_links(c).mClass as usize, kl);
         assert_eq!(calamity_class(kl).mClassFlags, 5);
-        assert!(with_calamity(c, |a| with_calamity(c, |b| a.links.mClass == b.links.mClass)));
-        // one lock for the calamities and their classes: any access nested in a writer panics, a writer inside a reader too
-        assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| calamity_class(kl))).is_err());
-        assert!(std::panic::catch_unwind(|| with_calamity(c, |_| edit_calamity_class(kl, |_| ()))).is_err());
-        assert!(std::panic::catch_unwind(|| calamity_fields(0)).is_err());
-        assert!(panics(|| {
-            calamity_fields(7);
-        }));
-        assert!(panics(|| edit_calamity(7, |_| ())));
-        // the class's contagion functor is under the same lock
+        // the class's contagion functor is under the same lock: an access nested in a writer panics
         let fu = FUNCTORS.insert(Default::default());
         edit_contagion_functor(fu, |f| f.fields.mUpdates = 3);
         assert_eq!(contagion_functor(fu).fields.mUpdates, 3);
-        assert!(std::panic::catch_unwind(|| edit_calamity(c, |_| contagion_functor(fu))).is_err());
+        assert!(std::panic::catch_unwind(|| edit_calamity_class(kl, |_| contagion_functor(fu))).is_err());
+        assert!(std::panic::catch_unwind(|| calamity_class(0)).is_err());
         CALAMITIES_HELD.with(|held| assert_eq!(held.get(), 0));
         CLASSES.remove(kl);
         FUNCTORS.remove(fu);
-        CAPTURES.remove(c);
         assert!(panics(|| {
             calamity_class(kl);
-        }));
-        assert!(panics(|| {
-            calamity_fields(c);
         }));
     }
 
@@ -1255,7 +1213,7 @@ mod tests {
             assert!(*offset < *size * EE_GAME_STORAGE_FACTOR, "{name} exceeds {object}");
         }
 
-        assert_eq!(kSaveGameMinorVersion, 293);
+        assert_eq!(kSaveGameMinorVersion, 296);
     }
 
     type Layout = std::collections::HashMap<String, (u64, std::collections::HashMap<String, u64>)>;

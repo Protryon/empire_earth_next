@@ -770,10 +770,7 @@ pub(crate) fn activate_for_turn(
             DrainStep::Deliver => continue,
             DrainStep::Destroy(last) => destroy = Some(last),
             DrainStep::Draw(start, data) => {
-                let (value, notice) = store.inspect(|world| {
-                    std::ptr::eq(session, world.shared.as_ref()).then(|| session.random.begin_draw())
-                })?;
-                notice.deliver();
+                let value = store.update(|world| std::ptr::eq(session, world.shared.as_ref()).then(|| world.draw()))?;
                 let Phase::Start { resumed, .. } = &mut phase else { unreachable!() };
                 *resumed = Some((start, value, data));
             }
@@ -857,7 +854,7 @@ impl<'a> Lists<'a> {
     /// releasing the roster. Path points never step. Unassigned units may
     /// wait for deactivation only.
     pub(crate) fn queue_unit(&self, handle: u64, activate: bool) {
-        const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
+        const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
         self.with_lists(|lists, _, roster| {
             let Some(roster) = roster else { return };
             let Some(key) = roster.units.id_of_handle(handle) else { return };

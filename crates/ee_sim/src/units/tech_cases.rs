@@ -139,7 +139,7 @@ impl Completion {
                 let worker = ResearchOwner::read(world, unit)?;
                 let technology = rec::unit_in(world, building)
                     .and_then(|u| world.class(u.unit.mUnitClass?))
-                    .map(|c| c.fields.mTechnology as i32);
+                    .map(|c| world.technology_of(world.player_by_handle(worker.player), c));
                 (worker, technology, None, None)
             }
         };
@@ -318,17 +318,9 @@ impl CurrentResearch {
     }
 }
 
-use crate::world::preload::MediaPost;
+use crate::world::preload::{MediaPost, PreloadPost};
 
-/// Player and message are fixed before leaving a unit edit. Delivery
-/// can then wake the preloader without holding the simulation borrow.
-pub struct UnitPreload {
-    queue: std::sync::Arc<crate::world::preload::PreloadQueue>,
-    kind: MediaPost,
-    player: i32,
-    value: i32,
-}
-impl UnitPreload {
+impl PreloadPost {
     pub fn class(world: &crate::World, unit: u64, load: bool) -> Self {
         let class = world.units().get_by_handle(unit).and_then(|u| u.unit.mUnitClass).and_then(|id| world.class(id));
         Self::read(world, unit, MediaPost::class(load), class.map_or(0, |c| c.fields.mUnitType as i32))
@@ -341,15 +333,12 @@ impl UnitPreload {
             .and_then(|u| u.rts.mPlayer)
             .and_then(|id| crate::world::PlayerView::from_slot_in(world, id))
             .map_or(0, |p| p.player().raw_id() as i32);
-        Self { queue: world.shared.preload.clone(), kind, player, value }
-    }
-    pub fn post(self) {
-        self.queue.post_media(self.kind, self.player, self.value);
+        Self { kind, player, value }
     }
 }
 
 enum ResearchUnload {
-    Deferred(UnitPreload),
+    Deferred(PreloadPost),
     Immediate(to::MediaUnload, usize),
 }
 
@@ -374,7 +363,7 @@ enum ResearchStage {
 #[derive(Default)]
 struct ResearchCommit {
     non_wall: bool,
-    load: Option<UnitPreload>,
+    load: Option<PreloadPost>,
     /// The producer's goal once production ended; `Some(None)` when it had none.
     goal: Option<Option<crate::ids::GoalId>>,
     completion: Option<CompletionPlan>,
@@ -406,11 +395,11 @@ impl ResearchChange {
             let next = self.advance(super::step::UnitStep::for_tick(sim_world, unit), stage);
             stage = ResearchStage::Released;
             match next {
-                Continue(ResearchUnload::Deferred(post)) => post.post(),
+                Continue(ResearchUnload::Deferred(post)) => post.post(sim_world),
                 Continue(ResearchUnload::Immediate(media, player)) => media.apply(owner, player, sim_world),
                 Break(mut commit) => {
                     if let Some(load) = commit.load.take() {
-                        load.post();
+                        load.post(sim_world);
                         if matches!(self, Self::Replace { .. }) {
                             stage = ResearchStage::Loaded;
                             continue;
@@ -449,7 +438,7 @@ impl ResearchChange {
             if previous != NONE {
                 let current = step.release_current_hero();
                 if Query::WorldClearing.get(step.world, unit) == 0 {
-                    return Continue(ResearchUnload::Deferred(UnitPreload::read(
+                    return Continue(ResearchUnload::Deferred(PreloadPost::read(
                         step.world,
                         unit,
                         MediaPost::UnloadTechnology,
@@ -479,7 +468,7 @@ impl ResearchChange {
                 commit.completion = technology.and_then(|tech| Completion::Explicit(tech).plan(step.world, unit));
             }
             Self::Play(_) | Self::Replace { .. } if next != NONE => {
-                commit.load = Some(UnitPreload::read(step.world, unit, MediaPost::LoadTechnology, next));
+                commit.load = Some(PreloadPost::read(step.world, unit, MediaPost::LoadTechnology, next));
             }
             Self::Cancel => {
                 use super::uu_body::SiteData;
@@ -550,7 +539,7 @@ impl super::player::PlayerQuery for GateResearch {
     type Output = Option<TechNodeId>;
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         if matches!(self, Self::BeforePlacement)
-            && world.shared.editor.in_editor()
+            && world.editor.active
             && !crate::world::WorldView::from_world(world).is_some_and(|w| w.game_screen_active())
         {
             return None;
@@ -607,7 +596,7 @@ impl PlayerQuery for TechnologyCalamity {
     fn read(self, world: &crate::World, player: u64) -> Self::Output {
         let node = crate::tech::nodes::PlayerTechnology(self.0).read(world, player)?;
         let index = world.tech().node_data(node).map_or(0, |data| data.fields.mCalamity);
-        let class = world.shared.environment.calamities.class(crate::tech::calamity_class::ClassKey::Index(index));
+        let class = world.calamity_classes.class(crate::tech::calamity_class::ClassKey::Index(index));
         Some((index, class))
     }
 }
@@ -628,7 +617,8 @@ pub(crate) fn garrison_upgrade(world: &crate::World, unit: u64, technology: i32)
     let available = class_slot(world, upgrade)
         .flatten()
         .and_then(|handle| crate::world::ClassView::from_world_handle(world, handle))
-        .and_then(|class| owner.technology(world, class.technology() as i32))
+        .map(|class| world.technology_of(world.player_by_handle(owner.player), class.unit_class()))
+        .and_then(|technology| owner.technology(world, technology))
         .is_some_and(|id| world.tech().is_available(id));
     Some((upgrade, available))
 }
@@ -953,20 +943,18 @@ mod slot_tests {
         unit.rts.mPlayer = Some(player);
         unit.unit.mUnitClass = Some(class);
         let (_, handle) = world.units_mut().insert(unit, true);
-        let unload = UnitPreload::class(&world, handle, false);
+        let unload = PreloadPost::class(&world, handle, false);
         world.player_mut(player).unwrap().rts.mPlayerID = 12;
         world.class_mut(class).unwrap().fields.mUnitType = 42;
-        let load = UnitPreload::class(&world, handle, true);
+        let load = PreloadPost::class(&world, handle, true);
         assert!(matches!(unload.kind, MediaPost::UnloadClass));
         assert!(matches!(load.kind, MediaPost::LoadClass));
         assert_eq!((unload.player, unload.value), (7, 39));
         assert_eq!((load.player, load.value), (12, 42));
-        let session = std::sync::Arc::downgrade(&world.shared);
-        drop(world);
-        assert!(session.upgrade().is_none());
-        assert!(std::sync::Arc::ptr_eq(&unload.queue, &load.queue));
-        unload.post();
-        load.post();
+        unload.post(&mut world);
+        load.post(&mut world);
+        use crate::world::outputs::Output;
+        assert_eq!(world.take_outputs(), Some(vec![Output::Preload(unload), Output::Preload(load)]));
     }
 
     #[test]

@@ -362,7 +362,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
     super::app_direct_ops::w_delete_scenario(owner, sim_world);
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mScenarioManager = 0);
     ee_sim::app::teams_ffi::clear_in(sim_world);
-    if session.environment.calamities.loaded() {
+    if sim_world.calamity_classes.loaded() {
         super::calamity_objects::calamity_destroy_all(owner, &session.environment, sim_world);
     }
     let n = num_players(sim_world);
@@ -402,7 +402,7 @@ fn world_clear(owner: &crate::sim_world::WorldCell, w: P, sim_world: &mut ee_sim
         ui_post_update_background();
     }
     super::startup::stop_sounds();
-    crate::rts::minimap::remove(&session.minimap);
+    crate::rts::minimap::remove(&owner.minimap, sim_world);
     super::app_direct::path_manager_call(2, sim_world, owner);
     session.local_player_out.store(false, std::sync::atomic::Ordering::Release);
     reset_active(owner, ee_sim::app::active::ActiveReset::default(), sim_world);
@@ -586,7 +586,7 @@ pub fn set_stance(
         stance: stance as u32,
         map: map(sim_world) != 0,
     }
-    .apply_with_redraw(owner, |w| super::minimap::ee_gamecpp_minimap_redraw(w), sim_world);
+    .apply_with_redraw(owner, super::minimap::ee_gamecpp_minimap_redraw, sim_world);
 }
 
 /// EEWorld::RebuildTeams' stances after the teams: Gaia and every player at war with each other.
@@ -632,7 +632,7 @@ pub fn dump_media(
     crate::preload_media::dump_sounds(file);
     super::db_media::button_dump(file, sim_world);
     super::db_media::terrain_dump(file, sim_world);
-    super::app_direct::dump_textures_and_models(owner, file);
+    super::app_direct::dump_models(owner, file);
     if leaks {
         super::unit_complex_host::dump_unit_leaks(file, report.leaks);
         dump_file_bytes(file, b"REFERENCE COUNTED MEMORY LEAKS\n\n", sim_world);
@@ -686,7 +686,7 @@ fn notify_departure(owner: &crate::sim_world::WorldCell, pl: P, sim_world: &mut 
     }
 }
 
-pub(super) fn local_player_out(sim_world: &ee_sim::World) {
+pub(super) fn local_player_out(sim_world: &mut ee_sim::World) {
     super::minimap::ee_gamecpp_minimap_redraw(sim_world);
     sim_world.shared.local_player_out.store(true, std::sync::atomic::Ordering::Release);
 }
@@ -881,7 +881,7 @@ pub(crate) fn start_game(
     progress(18);
     super::app_direct::continents_clear(owner, map(sim_world), sim_world);
     progress(19);
-    super::app_direct_ops::w_create_minimap(&owner.shared().minimap, sim_world);
+    super::app_direct_ops::w_create_minimap(&owner.minimap, sim_world);
     progress(20);
     crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| {
         r.mUsingCarbon = crate::gamecpp::records::state_record(st).mUsingCarbon
@@ -932,7 +932,7 @@ pub(crate) fn start_game(
         r.mUnitImprovementsAllowed = state.mUnitImprovementsAllowed;
         r.mCheatsEnabled = options.mCheatCodes;
     });
-    let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera);
+    let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
     camera.reset_for_start(sim_world);
     if moved == true {
         let width = map_size(map(sim_world), sim_world);
@@ -996,13 +996,9 @@ pub(crate) fn start_game(
             )
         });
     }
-    super::minimap::ee_gamecpp_minimap_redraw_all(sim_world);
-    super::minimap::ee_gamecpp_minimap_redraw(sim_world);
-    super::minimap::ee_gamecpp_minimap_refresh(sim_world);
     sight_all(owner, true, sim_world);
     super::minimap::ee_gamecpp_minimap_redraw_all(sim_world);
     super::minimap::ee_gamecpp_minimap_redraw(sim_world);
-    super::minimap::ee_gamecpp_minimap_refresh(sim_world);
     progress(24);
     if let Some(block) = saved_regions {
         super::app_direct::continents_restore(owner, &block, sim_world); // port (0.263): the saved regions (it builds them itself if it cannot read them)
@@ -1042,11 +1038,10 @@ pub(crate) fn start_game(
     // Complete scene setup before releasing the startup writer. The LAN
     // load response can immediately take that writer and wait for a graphics
     // pause. A queued scene edit ahead of the pause would need the same writer.
-    super::render_object::initialise_scene(owner, &sim_world.shared.camera);
+    super::render_object::initialise_scene(owner, &owner.camera);
     let picker_guard = super::picker::lock_default();
     crate::gamecpp::sim_calls::picker_reset(owner);
     drop(picker_guard);
-    super::minimap::ee_gamecpp_minimap_refresh(sim_world);
     super::app_direct::path_manager_call(5, sim_world, owner);
     progress(27);
     for i in 1..num_players(sim_world) {
@@ -1055,7 +1050,7 @@ pub(crate) fn start_game(
             continue;
         }
         if let Some(cp) = ee_sim::ai::CpHandle::resolve(sim_world, pl as u64) {
-            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle(), sim_world);
+            ee_sim::cp::player_game::refresh_resource_centers_in(owner, cp.player_handle().raw_u64(), sim_world);
         } else {
             ee_sim::units::player_kind::refresh_town_groups_in(owner, pl as u64, sim_world);
         }
@@ -1168,6 +1163,22 @@ pub(crate) fn update_land_continents(_owner: &crate::sim_world::WorldCell, sim_w
 /// EEWorld::CreatePlayers: the game state's players installed (their pending units placed, tech trees, map
 /// restrictions and variant hit points applied, media loaded); a loaded game's pointers repaired and flagged computer
 /// players replaced.
+/// What the civilizations of the players have from the mods' traits, for the players that a saved game or a scenario
+/// brings: their units stay as they are.
+pub(crate) fn apply_standing_traits(owner: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World) {
+    if sim_world.data().civilizations.traits.is_empty() {
+        return;
+    }
+    #[cfg(not(test))]
+    for i in 1..super::state::players_len() {
+        if let Some(player) = ee_sim::ids::PlayerHandle::from_u64(super::state::player(i) as u64) {
+            ee_sim::tech::traits::apply(owner, player, false, sim_world);
+        }
+    }
+    #[cfg(test)]
+    let _ = owner;
+}
+
 fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_world: &mut ee_sim::World) {
     let loaded = crate::gamecpp::records::state_record(st).mIsLoadedGame;
     let major = crate::gamecpp::records::state_record(st).mMajorVersion as i64;
@@ -1257,6 +1268,8 @@ fn world_create_players(owner: &crate::sim_world::WorldCell, w: P, st: P, sim_wo
     ee_sim::units::placement::flush_in(owner, sim_world);
     if crate::gamecpp::records::state_record(st).mInScenarioEditor == true {
         world_add_computers(owner, w, st, sim_world);
+    } else {
+        apply_standing_traits(owner, sim_world);
     }
     let mut i: i64 = 0;
     while (i as usize) < super::state::loaded_len() {
@@ -1362,7 +1375,7 @@ pub fn reset(world: &crate::sim_world::WorldCell, sim_world: &mut ee_sim::World)
         crate::gamecpp::records::world_fields(&sim_world.shared).mCalamityHelper as P,
     );
     if let Some(env) = &owner {
-        if env.calamities.loaded() {
+        if sim_world.calamity_classes.loaded() {
             super::calamity_objects::calamity_destroy_all(world, env, sim_world);
         }
     }
@@ -1389,11 +1402,7 @@ fn world_notify_loaded(owner: &crate::sim_world::WorldCell, major: u32, minor: u
             } {
                 let unit = foundation.unload(owner, sim_world);
                 // Unloading may have changed both the owner and the class.
-                ({
-                    let world = &*sim_world;
-                    ee_sim::units::tech_cases::UnitPreload::class(world, unit, true)
-                })
-                .post();
+                ee_sim::world::preload::PreloadPost::class(sim_world, unit, true).post(sim_world);
             }
         }
     }
@@ -1498,7 +1507,6 @@ pub fn move_to_slot(
         // on a slot transfer; refresh the local player's UI directly.
         crate::gamecpp::records::with_world_fields_mut(&sim_world.shared, |r| r.mCurrentPlayer = index as i32);
         super::minimap::ee_gamecpp_minimap_redraw(sim_world);
-        super::minimap::ee_gamecpp_minimap_refresh(sim_world);
         ({
             let world = &mut *sim_world;
             pb::refresh_terrain_visibility(world, pl as u64);
@@ -1506,7 +1514,7 @@ pub fn move_to_slot(
             world.update_tech_interface(tree, true);
         });
         ui_post_update_background();
-        owner.shared().camera.set_following(false);
+        owner.camera.set_following(false);
     }
     super::records::with_player_mut(old, |p| p.rts.mSlot = own_slot, sim_world);
     let id = super::records::player_rts(pl, sim_world).mPlayerID as u8 as usize;

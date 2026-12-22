@@ -387,12 +387,10 @@ fn a_gate_part_s_lock_and_a_graphic_effect_s_kind_on_the_handles_the_run_answere
         linked: [u32::MAX; 3],
     })]);
     let row = records.id(0).unwrap();
-    records.retain(row.handle());
     assert_eq!(graphic_kind(records, row), GraphicKind::Weather);
     records.replace(Vec::new());
     assert_eq!(graphic_kind(records, row), GraphicKind::Single);
     assert_eq!(records.read(row.handle(), |r| r.fields.mKind), Some(0x3d));
-    records.release(row.handle());
     assert!(records.id(0).is_none());
 }
 
@@ -554,11 +552,10 @@ fn parent_pick_uses_its_scenario_list_and_player_bucket_together() {
     let lists = ScenarioLists::new(&current, Some(installed));
     let scene = fixture_scene(Some(view));
     let pick = |index| {
-        scene.choose_class(
-            fixture_scene(None)
-                .owner()
-                .update(|sim_world| scene.records(|records| records.class_pick(&lists, index, sim_world), sim_world)),
-        )
+        fixture_scene(None).owner().update(|sim_world| {
+            let pick = scene.records(|records| records.class_pick(&lists, index, sim_world), sim_world);
+            scene.choose_class(pick, sim_world)
+        })
     };
     assert_eq!(pick(0), 9); // parent missing from retained manager
     assert_eq!(read(ScenarioRead::ObjectExists(0)), Some(1));

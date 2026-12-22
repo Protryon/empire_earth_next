@@ -160,12 +160,12 @@ const CATEGORY_LAND_CITIZEN: u32 = 6;
 const CATEGORY_NAVAL_CITIZEN: u32 = 0x16;
 const CATEGORY_AIRPLANE: u32 = 3;
 const CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
-const TYPE_TOWN_CENTER: i32 = 0x23;
-const TYPE_CAPITOL: i32 = 0x29;
-const TYPE_GRANARY: i32 = 0x34;
-const TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
-const TYPE_SPACE_FIGHTER: i32 = 0x2f6;
-const TYPE_PLANETARY_FIGHTER: i32 = 0x330;
+const TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
+const TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
+const TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+const TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
+const TYPE_SPACE_FIGHTER: i32 = ee_data::known::unit::SP15_SPACE_FIGHTER;
+const TYPE_PLANETARY_FIGHTER: i32 = ee_data::known::unit::A_FIGHTER15_PLANETARY_FIGHTER;
 const FAMILY_AIRCRAFT: u32 = 5;
 const FAMILY_BOMBER: u32 = 0x14;
 const FAMILY_ATOMIC_BOMBER: u32 = 0x2a;
@@ -197,7 +197,7 @@ pub enum IdleUnit {
 
 impl IdleUnit {
     fn selection(self) -> UnitSelection {
-        const TYPE_CITIZEN: i32 = 0x20;
+        const TYPE_CITIZEN: i32 = ee_data::known::unit::CITIZEN;
         UnitSelection {
             unit_type: if self == Self::Citizen { TYPE_CITIZEN } else { 0 },
             idle_workers: self == Self::Citizen,

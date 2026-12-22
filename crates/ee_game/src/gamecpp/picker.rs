@@ -68,10 +68,11 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
     let n = k.count as usize;
     for e in &mut k.entries[..n] {
         e.collision_model = set_entry_model(owner, &mut e.model, None);
+        e.field = None;
     }
     k.count = 0;
     k.models = WeakCollisionStore::default();
-    k.viewport = owner.shared().camera.frame.snapshot();
+    k.viewport = owner.camera.frame.snapshot();
     k.orthographic = super::orthographic();
     k.show_hidden = super::global_objects::with_settings(|p| p.mL5BC);
 }
@@ -81,7 +82,7 @@ pub fn reset(owner: &crate::sim_world::WorldCell) {
 /// at its stats' scale.
 pub fn add_unit(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     unit: P,
     loc: &GeTransformation,
     pixel_size: f32,
@@ -105,7 +106,7 @@ pub fn add_unit(
             };
             let model = u.unit.mComplexUnit.and_then(|id| world.units().get(id)).map(|cx| {
                 let pm = &cx.physical_model;
-                (pm.model, pm.built_volumes, pm.collision_model, pm.scale, pm.frame)
+                (pm.model, pm.built.clone(), pm.collision_model, pm.scale, pm.frame)
             });
             let admitted = admits(&add);
             if admitted && index == 0 {
@@ -127,9 +128,10 @@ pub fn add_unit(
     }
     let entry = &mut picker.entries[index as usize];
     entry.unit_id = id;
-    if let Some((model, volumes, collision_model, scale, frame)) = model {
+    if let Some((model, built, collision_model, scale, frame)) = model {
         let _ = set_entry_model(owner, &mut entry.model, model);
-        entry.volumes = volumes;
+        entry.volumes = built.as_ref().map(|built| built.volumes);
+        entry.field = built.and_then(|built| built.mesh);
         entry.collision_model = collision_model;
         entry.scale = scale;
         entry.frame = frame;
@@ -142,6 +144,7 @@ pub fn add_unit(
             .and_then(|g| g.model(0));
         entry.collision_model = set_entry_model(owner, &mut entry.model, model);
         entry.volumes = None;
+        entry.field = None;
         let scale = scale.expect("live unit stats for picker scale");
         entry.location = *loc;
         entry.scale = scale;
@@ -325,7 +328,7 @@ fn find_unit(
         viewport: k.viewport,
         orthographic: k.orthographic,
         show_hidden: k.show_hidden != 0,
-        free_camera: owner.shared().camera.free(),
+        free_camera: owner.camera.free(),
         window_width: super::global_objects::with_settings(|p| p.mGameWindowWidth),
     };
     let (mut host, entries) = k.walk(sim_world.shared.models.clone());
@@ -343,6 +346,7 @@ fn unit_picker() -> MutexGuard<'static, PickerFields> {
                 location: GeTransformation::IDENTITY,
                 model: None,
                 volumes: None,
+                field: None,
                 collision_model: CollisionModelId::NULL,
                 scale: 1.0,
                 frame: 0,

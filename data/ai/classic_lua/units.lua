@@ -3,6 +3,7 @@
 -- reserve and the personality's rules the classic checks before it pays). require("classic_lua.units").
 --
 -- Memory (memory.um): req[epoch + 1] = {{class = name, n = count}, ...}; waiting[class] = count.
+local ERA = require("lib.era")
 local T = require("classic_lua.tune")
 local R = require("classic_lua.resource")
 local C = T.C
@@ -15,7 +16,7 @@ function M.state(memory)
     local um = memory.um
     if um == nil then
         um = {req = {}, waiting = {}, enabled = false}
-        for e = 1, 15 do
+        for e = 1, memory.t.epoch_count do
             um.req[e] = {}
         end
         memory.um = um
@@ -25,21 +26,71 @@ end
 
 -- ---------------------------------------------------------------------------------------------------------------
 -- the tech tree as the classic reads it (EETechTreeNode): a class -> its tech's epoch, producers and cost; a tech id ->
--- its record. Rebuilt every epoch (ai.techs; the availability changes); not saved
+-- its record. Rebuilt every epoch and every 30 s (ai.techs; the availability changes). The scripts decide on this copy,
+-- so memory.tree keeps what can change in it (the flags and the price): a reload reads the same copy until its turn to
+-- be rebuilt, not a newer one.
 
+local TREE_MS = 30000
+local FLAGS = {"researched", "available", "obsolete", "producible", "affordable"}
 local sTree = {epoch = -1}
+local sMemory = nil
+
+function M.bind_tree(memory)
+    sMemory = memory
+end
+
+local function pack_tech(t)
+    local flags = 0
+    for i, name in ipairs(FLAGS) do
+        if t[name] then flags = flags | 1 << (i - 1) end
+    end
+    local out = {t.id, flags, t.obsolete_epoch or -1}
+    for _, r in ipairs(RES) do out[#out + 1] = t.cost[r] or 0 end
+    return table.concat(out, ",")
+end
+
+-- false when the copy is not of this list of techs (the tables changed since the save)
+local function unpack_techs(list, saved)
+    local rows = {}
+    for row in saved:gmatch("[^;]+") do
+        local v = {}
+        for n in row:gmatch("[^,]+") do v[#v + 1] = math.tointeger(tonumber(n)) end
+        rows[#rows + 1] = v
+    end
+    if #rows ~= #list then return false end
+    for i, t in ipairs(list) do
+        if rows[i][1] ~= t.id then return false end
+    end
+    for i, t in ipairs(list) do
+        local v = rows[i]
+        for k, name in ipairs(FLAGS) do t[name] = v[2] & 1 << (k - 1) ~= 0 end
+        t.obsolete_epoch = v[3]
+        for k, r in ipairs(RES) do t.cost[r] = v[3 + k] end
+    end
+    return true
+end
 
 function M.tree(view)
-    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= 30000 then
+    if sTree.epoch ~= view.epoch or sTree.time == nil or view.time - sTree.time >= TREE_MS then
         local before = ai.used()
-        local byClass, byId, list = {}, {}, ai.techs{epoch = 14}
+        local byClass, byId, list = {}, {}, ai.techs{epoch = view.epoch_count - 1}
+        local time = view.time
+        local saved = sMemory and sMemory.tree
+        if sTree.time == nil and saved and saved.epoch == view.epoch and view.time - saved.time < TREE_MS
+                and unpack_techs(list, saved.techs) then
+            time = saved.time
+        elseif sMemory then
+            local rows = {}
+            for i, t in ipairs(list) do rows[i] = pack_tech(t) end
+            sMemory.tree = {epoch = view.epoch, time = time, techs = table.concat(rows, ";")}
+        end
         for _, t in ipairs(list) do
             byId[t.id] = t
             if t.makes ~= nil and byClass[t.makes] == nil then
                 byClass[t.makes] = t
             end
         end
-        sTree = {epoch = view.epoch, time = view.time, byClass = byClass, byId = byId, list = list,
+        sTree = {epoch = view.epoch, time = time, built = view.time, byClass = byClass, byId = byId, list = list,
                  work = ai.used() - before}
     end
     return sTree
@@ -48,7 +99,7 @@ end
 -- A reload rebuilds the tree in a different step. Charging those reads to
 -- the group scheduler can drop an order and change the next group cursor.
 function M.tree_work(view)
-    return sTree.time == view.time and sTree.work or 0
+    return sTree.built == view.time and sTree.work or 0
 end
 
 function M.class_tech(view, class)
@@ -118,7 +169,7 @@ function M.military(view, memory, requests)
         + #ai.units{category = "air"}
     if requests then
         local um = M.state(memory)
-        for e = 1, 15 do
+        for e = 1, #um.req do
             for _, q in ipairs(um.req[e]) do
                 if M.is_military_class(q.class) then
                     n = n + q.n
@@ -165,7 +216,7 @@ end
 -- IsRequested: any epoch's list holds the class
 function M.is_requested(memory, class)
     local um = M.state(memory)
-    for e = 1, 15 do
+    for e = 1, #um.req do
         for _, q in ipairs(um.req[e]) do
             if q.class == class then
                 return true
@@ -342,13 +393,13 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     if memory.spears then
         -- Bank food for Stone earlier, then grow while saving for Copper.
         local opening = require("classic_lua.spears")
-        if view.epoch == 0 then
+        if view.era == ERA.prehistoric then
             threshold = opening.free_workers(view, memory)
-        elseif view.epoch == 1 then
+        elseif view.era == ERA.stone then
             if opening.save_wood(view, memory, class) then return false end
             if opening.first_boats(view, class) then return true end
             threshold = 75
-        elseif view.epoch == 2 and opening.save_materials(view, memory, class, cost, n) then
+        elseif view.era == ERA.copper and opening.save_materials(view, memory, class, cost, n) then
             return false
         end
     end
@@ -361,11 +412,11 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
     -- food: the stock pays them whatever the epoch's reserve holds (with the whole advance kept once it is ordered, a
     -- Large Islands town with a dock had no boat all game)
     if (memory.t.island or memory.t.planets)
-        and (class == C.granary or class == C.farm or class == T.fishing_boat_class(view.epoch)) then
+        and (class == C.granary or class == C.farm or class == T.fishing_boat_class(view.era)) then
         return true
     end
     -- military.prehistoric_army: the Prehistoric army cap unless a stronger enemy army is near
-    local cap = view.epoch <= 0 and (memory.t.personality.prehistoric_army or 0) or 0
+    local cap = view.era <= ERA.prehistoric and (memory.t.personality.prehistoric_army or 0) or 0
     if cap > 0 and class ~= nil and M.is_military_class(class) and count_soldiers(view) >= cap
         and not M.army_threat(view, memory) then
         return false
@@ -389,7 +440,7 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
         -- If the iron crew leaves while saving for Copper, keep paying
         -- for immediate defenders and workers. Only use the surplus to
         -- prepay a line of recruits. Spearmen need both food and iron.
-        local hold = memory.spears and view.epoch == 1 and share == 1000
+        local hold = memory.spears and view.era == ERA.stone and share == 1000
             and (reserved.iron or 0) > view.stock.iron and #rm.lists.iron == 0
             and (citizen or class and R.class_of(class).category == "soldier")
         if hold then
@@ -403,7 +454,7 @@ function M.can_afford(view, memory, cost, n, class, is_epoch)
                 if (reserved[r] or 0) > view.stock[r] and #rm.lists[r] == 0 then
                     -- Report the first check per step that can dip into Bronze
                     -- savings. Only the command receipt proves a purchase.
-                    if view.epoch == 2 and not citizen and share == 1000 and memory.civ and memory.civ.advancing
+                    if view.era == ERA.copper and not citizen and share == 1000 and memory.civ and memory.civ.advancing
                         and (r == "iron" or r == "gold") then
                         R.memo("reserve_release", function()
                             local spent = draws_on(view.stock, cost, n, reserved, share)
@@ -543,7 +594,7 @@ end
 function M.cancel_request(memory, class, n)
     local um = M.state(memory)
     local left = n
-    for e = 1, 15 do
+    for e = 1, #um.req do
         local list = um.req[e]
         local k = 1
         while left > 0 and k <= #list do
@@ -581,7 +632,7 @@ end
 
 function M.has_later_requests(view, memory)
     local um = M.state(memory)
-    for e = view.epoch + 2, 15 do
+    for e = view.epoch + 2, #um.req do
         if #um.req[e] > 0 then
             return true
         end

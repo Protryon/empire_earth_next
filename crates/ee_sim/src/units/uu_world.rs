@@ -47,12 +47,12 @@ pub enum WallPlacement<'a> {
 /// The values the bodies test (the C++ enums').
 /// cbindgen:ignore
 pub mod k2 {
-    pub const UU_TYPE_FARM: u32 = 0x2a;
-    pub const UU_TYPE_TOWN_CENTER: i32 = 0x23;
-    pub const UU_TYPE_CAPITOL: i32 = 0x29;
-    pub const UU_TYPE_SETTLEMENT: i32 = 0x2b;
-    pub const UU_TYPE_GRANARY: i32 = 0x34;
-    pub const UU_TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
+    pub const UU_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
+    pub const UU_TYPE_TOWN_CENTER: i32 = ee_data::known::unit::B_TOWN_CENTER;
+    pub const UU_TYPE_CAPITOL: i32 = ee_data::known::unit::B_CAPITOL;
+    pub const UU_TYPE_SETTLEMENT: i32 = ee_data::known::unit::B_SETTLEMENT;
+    pub const UU_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+    pub const UU_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
     pub const UU_CATEGORY_NAVAL_BUILDING: u32 = 0x15;
     pub const UU_CATEGORY_SPACE_BUILDING: u32 = 0x20;
     pub const UU_CATEGORY_GATE: u32 = 0x19;
@@ -827,7 +827,7 @@ impl SiteClearance {
 pub struct WallCrew {
     pub(super) group: u64,
     pub(super) count: i32,
-    pub(super) _note: Option<super::uu_note::Note<'static>>,
+    pub(super) note: super::uu_note::OpenNote,
 }
 
 impl WallCrew {
@@ -868,6 +868,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64], si
     );
     let units = crew.count;
     if units <= 0 || n == 0 {
+        drop(crew.note.resume(sim_world));
         return;
     }
     let spacing = if units > 1 { ceil((n - 2) as f32 / (units - 1) as f32) } else { 0 };
@@ -926,6 +927,7 @@ pub fn build_wall<H: UuWorld + ?Sized>(h: &mut H, group: u64, pieces: &[u64], si
     for (_, u) in restart {
         h.restart_idle(u, sim_world);
     }
+    drop(crew.note.resume(sim_world));
 }
 
 /// `EEShapeWall` (0x24e647): the piece's frame set and facing for its corner (`EEOrientWallPiece`).
@@ -1118,7 +1120,7 @@ pub(super) fn editor_can_place<R: WorldSearch>(
     sim_world: &crate::World,
 ) -> bool {
     let PlacementSite { position: [x, y], unit_type, class: c, map, tile } = site;
-    if unit_type != 0x167 {
+    if unit_type as i32 != ee_data::known::unit::X_CAMERA_OBJECT {
         if tile == 0 {
             return false;
         }
@@ -1419,13 +1421,17 @@ pub struct SoundProjection {
 
 /// Use the frame's inverse transform and scales, but the live game
 /// clipping plane, projection mode and camera zoom.
-pub fn project_sound(camera: &crate::world::camera_targets::CameraTargets, at: [f32; 3]) -> SoundProjection {
-    let frame = camera.frame.snapshot();
-    let point = frame.camera_inverse.apply_point(vec3(at));
-    let (y_clip, orthographic) = camera.clipping_and_mode();
-    let (p, depth) = frame.normalize_camera_point(point, !orthographic);
+pub fn project_sound(view: &crate::world::camera_targets::CameraView, at: [f32; 3]) -> SoundProjection {
+    let point = view.frame.camera_inverse.apply_point(vec3(at));
+    let (game, orthographic) = &view.game;
+    let (p, depth) = view.frame.normalize_camera_point(point, !orthographic);
     let scale = if depth != 0.0 { 1.0 / depth } else { 1.0 };
-    SoundProjection { screen: [p.x * scale, p.y * scale, p.z * scale], depth, y_clip, zoom: camera.zoom() }
+    SoundProjection {
+        screen: [p.x * scale, p.y * scale, p.z * scale],
+        depth,
+        y_clip: game.y_clipping_plane,
+        zoom: view.zoom,
+    }
 }
 
 /// Project only sources on a tile the player can see.
@@ -1519,13 +1525,12 @@ pub trait DepositReader: PlacementReader {
 pub struct Deposit<T> {
     pub(super) effect: Option<T>,
     credit: DepositCredit,
-    stream: Option<super::notes::NoteStream<128>>,
 }
 
 impl<T> Deposit<T> {
     /// Record the credit after the bonus effect, before changing player stock.
-    pub(super) fn record(self) -> DepositCredit {
-        super::uu_note::event(self.stream, [self.credit.amount, i32::from(self.credit.near), 3]);
+    pub(super) fn record(self, world: &crate::World) -> DepositCredit {
+        super::uu_note::event(world, [self.credit.amount, i32::from(self.credit.near), 3]);
         self.credit
     }
 }
@@ -1533,7 +1538,6 @@ impl<T> Deposit<T> {
 pub struct DepositSite {
     pub factor: f32,
     pub unit: super::uu::EeUnitsUuUnit,
-    pub stream: Option<super::notes::NoteStream<128>>,
 }
 
 #[derive(Clone, Copy)]
@@ -1577,7 +1581,7 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
     let kind = load.resource_type();
     // The original CanTake query was pure and its answer was discarded.
     let carried = load.resource_amount();
-    let DepositSite { factor, unit: c, stream } = h.deposit_site(container, sim_world);
+    let DepositSite { factor, unit: c } = h.deposit_site(container, sim_world);
     let mut amount = lrintf(factor * carried as f32);
     let mut near = false;
     let mut bonus = 0.0f32;
@@ -1646,14 +1650,20 @@ pub fn deposit_load<H: DepositReader + ?Sized>(
         UU_RESOURCE_IRON => 0xb,
         _ => 0,
     };
-    Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect, stream }
+    Deposit { credit: DepositCredit { amount, carried, near, bonus, series }, effect }
 }
 
 #[cfg(test)]
-pub fn apply_deposit<H: UuWorld + ?Sized>(h: &mut H, unit: u64, container: u64, deposit: Deposit<H::DepositTarget>) {
+pub fn apply_deposit<H: UuWorld + ?Sized>(
+    h: &mut H,
+    unit: u64,
+    container: u64,
+    deposit: Deposit<H::DepositTarget>,
+    sim_world: &crate::World,
+) {
     let mut deposit = deposit;
     if let Some(target) = deposit.effect.take() {
         h.deposit_effect(target);
     }
-    h.credit_deposit(container, unit, deposit.record());
+    h.credit_deposit(container, unit, deposit.record(sim_world));
 }

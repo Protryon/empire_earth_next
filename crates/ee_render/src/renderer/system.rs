@@ -119,7 +119,7 @@ pub(crate) fn present(system: &mut System, request: &PresentRequest) {
     if let Some(p) = &mut presenter.profile {
         p.stats.prepare += p.lap();
     }
-    let shown = presenter.present(
+    presenter.present(
         gpu,
         &Present {
             window: frame.window,
@@ -131,7 +131,6 @@ pub(crate) fn present(system: &mut System, request: &PresentRequest) {
             frame_limit: frame.frame_limit,
         },
     );
-    display.gx.presented(shown);
 }
 
 /// A line in the game's log (the debugger's output): the renderer's stats.

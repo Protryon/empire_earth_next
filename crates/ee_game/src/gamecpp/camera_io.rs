@@ -7,7 +7,7 @@
 //! compares CAMU).
 #![allow(clippy::not_unsafe_ptr_arg_deref, clippy::missing_safety_doc)]
 
-use ee_sim::world::camera_targets::CameraTargets;
+use ee_render::camera::GameCamera;
 
 use ee_base::math::types::{Ge3DLine, Ge3DPoint, GeTransformation};
 use ee_render::gfx::camera::EeGfxEdgePlanes;
@@ -24,8 +24,8 @@ use super::P;
 /// The tile coordinate of a unit off the map.
 const OFF_MAP: i32 = -10000;
 
-fn publish(fields: &EeAppCameraFields, targets: &CameraTargets) {
-    targets.publish(ee_sim::world::camera_targets::CameraSnapshot {
+fn publish(fields: &EeAppCameraFields, targets: &GameCamera) {
+    targets.publish(ee_render::camera::CameraSnapshot {
         focus: camera::location(fields, fields.mFraction),
         end_focus: fields.mEndFocus,
         zoom: fields.mZoom,
@@ -34,7 +34,7 @@ fn publish(fields: &EeAppCameraFields, targets: &CameraTargets) {
 }
 
 #[cfg(not(test))]
-pub(super) fn initialize(targets: &CameraTargets) {
+pub(super) fn initialize(targets: &GameCamera) {
     let rec = EeAppCameraFields::default();
     targets.edit_fields(|fields| *fields = rec);
     publish(&rec, targets);
@@ -47,20 +47,20 @@ mod scenario;
 
 #[cfg(not(test))]
 pub(super) struct ScenarioCamera<'a> {
-    session: ee_sim::scenario::entry::ScenarioSession<'a>,
+    owner: &'a crate::sim_world::WorldCell,
 }
 
 /// The camera is unavailable until its game record has been constructed.
 #[cfg(not(test))]
-pub(super) fn scenario_controls(session: ee_sim::scenario::entry::ScenarioSession<'_>) -> Option<ScenarioCamera<'_>> {
-    session.shared.camera.snapshot()?;
-    Some(ScenarioCamera { session })
+pub(super) fn scenario_controls(owner: &crate::sim_world::WorldCell) -> Option<ScenarioCamera<'_>> {
+    owner.camera.snapshot()?;
+    Some(ScenarioCamera { owner })
 }
 
 #[cfg(not(test))]
 impl ScenarioCamera<'_> {
     fn apply(&self, command: scenario::Command<'_>, sim_world: &mut ee_sim::World) {
-        scenario_camera(self.session, command, sim_world);
+        scenario_camera(self.owner, command, sim_world);
     }
 
     pub(super) fn save_camera(&self, manager: ee_sim::ids::ScenarioManagerId, sim_world: &mut ee_sim::World) {
@@ -75,11 +75,11 @@ impl ScenarioCamera<'_> {
         self.apply(scenario::Command::SetMode(0), sim_world);
     }
     pub(super) fn zoom(&self) -> f32 {
-        self.session.shared.camera.zoom()
+        self.owner.camera.zoom()
     }
     pub(super) fn path_progress(&self) -> (u32, u32) {
-        let count = self.session.shared.camera.keys().len() as u32;
-        (count, edit_target_fields(&self.session.shared.camera, |f| f.mPathIndex as u32))
+        let count = self.owner.camera.keys().len() as u32;
+        (count, edit_target_fields(&self.owner.camera, |f| f.mPathIndex as u32))
     }
     pub(super) fn reset_path(&self, sim_world: &mut ee_sim::World) {
         self.apply(scenario::Command::ResetPath, sim_world);
@@ -98,31 +98,26 @@ impl ScenarioCamera<'_> {
 /// Individual UI commands enter here. Physics and multi-stage updates
 /// reuse their session's targets through the entire operation.
 fn with_camera<R>(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     body: impl FnOnce(&mut EeAppCameraFields, &mut CameraIoHost<'_>) -> R,
 ) -> R {
-    CameraIoHost::new(shared.clone(), owner, &shared.camera).apply(body)
+    CameraIoHost::new(shared, owner, &owner.camera).apply(body)
 }
 
 /// Apply one scenario command to the live camera.
 #[cfg(not(test))]
-fn scenario_camera(
-    scope: ee_sim::scenario::entry::ScenarioSession<'_>,
-    command: scenario::Command<'_>,
-    sim_world: &mut ee_sim::World,
-) {
+fn scenario_camera(owner: &crate::sim_world::WorldCell, command: scenario::Command<'_>, sim_world: &mut ee_sim::World) {
     use scenario::Command as Cmd;
-    let owner = scope.owner;
-    let session = scope.shared;
-    let mut host = CameraIoHost::new(sim_world.shared.clone(), owner, &session.camera);
+    let camera = &owner.camera;
+    let mut host = CameraIoHost::new(sim_world.shared.clone(), owner, camera);
     match command {
         Cmd::SetOffset(pt) => host.apply(|c, h| camera::set_offset(c, h, *pt, true, sim_world)),
         Cmd::SetLocation(pt) => host.apply(|c, h| camera::set_location(c, h, *pt, true, false, sim_world)),
         Cmd::SetViewTurn(t) => host.apply(|c, h| camera::set_view_turn(c, h, t, true, sim_world)),
         Cmd::SetOffsetTurn(t) => host.apply(|c, h| camera::set_offset_turn(c, h, t, true, sim_world)),
-        Cmd::GetMode(out) => *out = edit_target_fields(&session.camera, |f| f.mMode),
-        Cmd::GetZoom(out) => *out = session.camera.zoom(),
+        Cmd::GetMode(out) => *out = edit_target_fields(camera, |f| f.mMode),
+        Cmd::GetZoom(out) => *out = camera.zoom(),
         Cmd::GetOffset(pt) => *pt = host.edit(|c| camera::offset(c, c.mFraction)),
         Cmd::GetLocation(pt) => *pt = host.edit(|c| camera::location(c, c.mFraction)),
         Cmd::GetViewTurn(t) => *t = host.edit(|c| camera::view_turn(c, c.mFraction)),
@@ -133,18 +128,18 @@ fn scenario_camera(
         Cmd::TurnReset => host.edit(|f| f.mTurnYaw = 0.),
         Cmd::SetMode(mode) => host.set_mode(mode, sim_world),
         Cmd::SetChanged => host.edit(camera::set_changed),
-        Cmd::Update => super::camera_host::update(owner, session, 0., sim_world),
+        Cmd::Update => super::camera_host::update(owner, &owner.shared(), 0., sim_world),
         Cmd::SetZoom(level) => host.apply(|c, h| camera::set_zoom(c, h, level, sim_world)),
     }
 }
 
-fn sync_target_fields(targets: &CameraTargets, f: &mut EeAppCameraFields) {
+fn sync_target_fields(targets: &GameCamera, f: &mut EeAppCameraFields) {
     if targets.take_target_reset() {
         camera::reset_target(f);
     }
 }
 
-fn edit_target_fields<R>(targets: &CameraTargets, body: impl FnOnce(&mut EeAppCameraFields) -> R) -> R {
+fn edit_target_fields<R>(targets: &GameCamera, body: impl FnOnce(&mut EeAppCameraFields) -> R) -> R {
     targets.edit_fields(|f| {
         sync_target_fields(targets, f);
         body(f)
@@ -153,14 +148,14 @@ fn edit_target_fields<R>(targets: &CameraTargets, body: impl FnOnce(&mut EeAppCa
 
 /// Field-only operations consume pending resets but do not republish the
 /// camera. Keep the record borrow scoped and free of host callbacks.
-fn edit_fields<R>(sim_world: &ee_sim::World, body: impl FnOnce(&mut EeAppCameraFields) -> R) -> R {
-    edit_target_fields(&sim_world.shared.camera, body)
+fn edit_fields<R>(owner: &crate::sim_world::WorldCell, body: impl FnOnce(&mut EeAppCameraFields) -> R) -> R {
+    edit_target_fields(&owner.camera, body)
 }
 
 /// Resolve a followed unit using the same live-unit policy as the camera.
 pub(crate) fn unit(
     _owner: &crate::sim_world::WorldCell,
-    targets: &CameraTargets,
+    targets: &GameCamera,
     slot: u32,
     sim_world: &ee_sim::World,
 ) -> P {
@@ -177,12 +172,12 @@ pub(crate) fn unit(
 // ---- the world's camera by path (were the hosts' `gWorld.mCameraControl.X()` cases)
 
 /// `StartPath`.
-pub fn start_path(sim_world: &mut ee_sim::World, owner: &dyn ee_sim::world::game_hooks::GameWorld) {
+pub fn start_path(sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     with_camera(owner, sim_world.shared.clone(), |c, h| camera::start_path(c, h, sim_world));
 }
 
 /// `MoveTo`.
-pub fn move_to(m: &EeAppCameraMove, sim_world: &mut ee_sim::World, owner: &dyn ee_sim::world::game_hooks::GameWorld) {
+pub fn move_to(m: &EeAppCameraMove, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     with_camera(owner, sim_world.shared.clone(), |c, h| camera::move_to(c, h, m, sim_world));
 }
 
@@ -191,7 +186,7 @@ pub fn set_view_turn(
     t: &GeTransformation,
     immediate: bool,
     sim_world: &mut ee_sim::World,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
 ) {
     with_camera(owner, sim_world.shared.clone(), |c, h| camera::set_view_turn(c, h, t, immediate, sim_world));
 }
@@ -201,7 +196,7 @@ pub fn set_offset_turn(
     t: &GeTransformation,
     immediate: bool,
     sim_world: &mut ee_sim::World,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
 ) {
     with_camera(owner, sim_world.shared.clone(), |c, h| camera::set_offset_turn(c, h, t, immediate, sim_world));
 }
@@ -211,7 +206,7 @@ pub fn set_offset_turn(
 pub(super) fn unit_turn(
     unit: usize,
     sim_world: &ee_sim::World,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
 ) -> GeTransformation {
     let id = if unit == 0 {
         EE_APP_CAMERA_NO_UNIT
@@ -222,23 +217,23 @@ pub(super) fn unit_turn(
 }
 
 /// `SetChanged`.
-pub fn set_changed(sim_world: &ee_sim::World) {
-    edit_fields(sim_world, camera::set_changed);
+pub fn set_changed(owner: &crate::sim_world::WorldCell) {
+    edit_fields(owner, camera::set_changed);
 }
 
 /// `SetZoom` (`ResetZoom` is `set_zoom(1.0)`).
-pub fn set_zoom(zoom: f32, sim_world: &mut ee_sim::World, owner: &dyn ee_sim::world::game_hooks::GameWorld) {
+pub fn set_zoom(zoom: f32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     with_camera(owner, sim_world.shared.clone(), |c, h| camera::set_zoom(c, h, zoom, sim_world));
 }
 
 /// `SetMode`.
-pub fn set_mode(mode: i32, sim_world: &mut ee_sim::World, owner: &dyn ee_sim::world::game_hooks::GameWorld) {
+pub fn set_mode(mode: i32, sim_world: &mut ee_sim::World, owner: &crate::sim_world::WorldCell) {
     with_camera(owner, sim_world.shared.clone(), |c, h| camera::set_mode(c, h, mode, sim_world));
 }
 
 /// `GetLocation(mFraction, out)`.
-pub fn location(sim_world: &ee_sim::World) -> Ge3DPoint {
-    edit_fields(sim_world, |f| camera::location(f, f.mFraction))
+pub fn location(owner: &crate::sim_world::WorldCell) -> Ge3DPoint {
+    edit_fields(owner, |f| camera::location(f, f.mFraction))
 }
 
 /// `SetLocation`.
@@ -247,7 +242,7 @@ pub fn set_location(
     immediate: bool,
     follow_terrain: bool,
     sim_world: &mut ee_sim::World,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
 ) {
     with_camera(owner, sim_world.shared.clone(), |c, h| {
         camera::set_location(c, h, *location, immediate, follow_terrain, sim_world)
@@ -275,8 +270,7 @@ pub fn follow(
 ) {
     let owner = world_cell;
     let id = unit_id(owner, unit, sim_world);
-    let shared = owner.shared();
-    CameraIoHost::new(sim_world.shared.clone(), owner, &shared.camera)
+    CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
         .apply(|c, h| camera::follow(c, h, id, flag, duration, yaw, pitch, sim_world));
 }
 
@@ -284,7 +278,7 @@ pub fn follow(
 /// release a unit, so resolve B again afterwards before clearing it.
 pub(crate) fn swap_unit(
     owner: &crate::sim_world::WorldCell,
-    targets: &CameraTargets,
+    targets: &GameCamera,
     old: P,
     new: P,
     sim_world: &mut ee_sim::World,
@@ -321,8 +315,8 @@ pub(crate) fn swap_unit(
 // ---- the screens' camera calls (were EEScreens.cpp's, EEUIFMainGame.cpp's and EEUserInterface.cpp's shims)
 
 /// `SetChanged`.
-pub fn ee_screenscpp_camera_set_changed(sim_world: &ee_sim::World) {
-    set_changed(sim_world);
+pub fn ee_screenscpp_camera_set_changed(owner: &crate::sim_world::WorldCell) {
+    set_changed(owner);
 }
 
 /// `SetLocation((x, y, z), flag1, flag2)`.
@@ -333,7 +327,7 @@ pub fn ee_screenscpp_camera_set_location(
     immediate: bool,
     follow_terrain: bool,
     sim_world: &mut ee_sim::World,
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
 ) {
     set_location(&Ge3DPoint::new(x, y, z), immediate, follow_terrain, sim_world, owner);
 }
@@ -376,7 +370,7 @@ pub(crate) struct CameraIoHost<'a> {
     shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
     map: P,
     owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
-    targets: &'a CameraTargets,
+    targets: &'a GameCamera,
     #[cfg(test)]
     #[allow(clippy::type_complexity)]
     refs: Option<&'a dyn Fn(bool, u32, usize, &mut ee_sim::World)>,
@@ -386,7 +380,7 @@ impl<'a> CameraIoHost<'a> {
     pub(crate) fn new(
         shared: std::sync::Arc<ee_sim::world::game_hooks::SharedWorld>,
         owner: &'a dyn ee_sim::world::game_hooks::GameWorld,
-        targets: &'a CameraTargets,
+        targets: &'a GameCamera,
     ) -> Self {
         Self {
             map: super::records::world_rts(&shared).mMap as P,
@@ -678,9 +672,9 @@ impl CameraHost for CameraIoHost<'_> {
 
 /// Append to the path unless the running camera has locked it.
 #[cfg(not(test))]
-pub(super) fn add_key(key: EeAppCameraKey, sim_world: &ee_sim::World) {
-    if !edit_fields(sim_world, |f| f.mLocked) {
-        sim_world.shared.camera.keys().push(key);
+pub(super) fn add_key(owner: &crate::sim_world::WorldCell, key: EeAppCameraKey) {
+    if !edit_fields(owner, |f| f.mLocked) {
+        owner.camera.keys().push(key);
     }
 }
 
@@ -751,8 +745,8 @@ mod reading_tests {
     fn release_resets_only_the_owning_camera_once() {
         let world_a = TestOwner::new(ee_sim::World::new());
         let world_b = TestOwner::new(ee_sim::World::new());
-        let targets = CameraTargets::default();
-        let other = CameraTargets::default();
+        let targets = GameCamera::default();
+        let other = GameCamera::default();
         let mut first = CameraIoHost::new(world_a.shared(), &world_a, &targets);
         let second = CameraIoHost::new(world_b.shared(), &world_b, &other);
         first.set_unit(EE_APP_CAMERA_UNIT_B, 73);
@@ -818,11 +812,13 @@ mod reading_tests {
                     unit.unit.mStats = ee_sim::ids::StatsHandle::from_u64(stats_handle);
                     unit.physical_model.scale = 1.0;
                     unit.physical_model.location.m[0][3] = pos_x;
-                    unit.physical_model.built_volumes = Some(ee_sim::world::unit::ModelVolumes {
-                        collision_model: ee_sim::geom::collision::CollisionModelId::NULL,
-                        center: Ge3DPoint::new(0.0, 0.0, 0.0),
-                        radius: 1.0,
-                        bbox: ee_base::math::types::GeBoundingBox { height: 4.0, ..Default::default() },
+                    unit.physical_model.built = Some(ee_sim::world::unit::BuiltModel {
+                        volumes: ee_sim::world::unit::ModelVolumes {
+                            center: Ge3DPoint::new(0.0, 0.0, 0.0),
+                            radius: 1.0,
+                            bbox: ee_base::math::types::GeBoundingBox { height: 4.0, ..Default::default() },
+                        },
+                        mesh: Default::default(),
                     });
                     let (uid, handle) = w.units_mut().insert(unit, false);
                     w.units_mut().get_mut(uid).unwrap().unit.mComplexUnit = Some(uid);
@@ -847,8 +843,10 @@ mod reading_tests {
         let first_shared = first_world.shared();
         let second_shared = second_world.shared();
 
-        let mut first_host = CameraIoHost::new(first_world.shared(), &first_world, &first_shared.camera);
-        let mut second_host = CameraIoHost::new(second_world.shared(), &second_world, &second_shared.camera);
+        let first_camera = GameCamera::new(first_shared.camera.clone());
+        let second_camera = GameCamera::new(second_shared.camera.clone());
+        let mut first_host = CameraIoHost::new(first_world.shared(), &first_world, &first_camera);
+        let mut second_host = CameraIoHost::new(second_world.shared(), &second_world, &second_camera);
 
         // Identical unit IDs resolve independently in each owner.
         assert_eq!(
@@ -891,7 +889,7 @@ mod reading_tests {
                     shared: first_shared.clone(),
                     map: 0,
                     owner: first_owner,
-                    targets: &first_shared.camera,
+                    targets: &first_camera,
                     refs: None,
                 };
                 // Re-entering clear_unit_a during dereference must not release shared_id twice.
@@ -903,7 +901,7 @@ mod reading_tests {
             shared: first_shared.clone(),
             map: 0,
             owner: first_owner,
-            targets: &first_shared.camera,
+            targets: &first_camera,
             refs: Some(&callback),
         };
 
@@ -950,8 +948,8 @@ mod reading_tests {
 
     #[test]
     fn camera_readings_change_only_after_publication() {
-        let other = CameraTargets::default();
-        let targets = ee_sim::world::camera_targets::CameraTargets::default();
+        let other = GameCamera::default();
+        let targets = GameCamera::default();
         assert_eq!(targets.zoom(), 0.0);
         assert!(targets.snapshot().is_none());
         let mut camera = EeAppCameraFields::default();

@@ -8,11 +8,7 @@
 use ee_base::ustring::ByteText;
 use ee_sim::ids::{GroupId, PlayerId, UnitId};
 
-use crate::ui_runtime::world_form;
-
-use crate::hud::main_form::*;
 use crate::hud::status_box::IconCount;
-
 // ------------------------------------------------------------------------------------------------ the strings
 
 /// `UResourceFile::GetString(id, out)`'s text: the language string `(uint16_t)id`, cut to 4,499 bytes; `None`
@@ -109,156 +105,11 @@ impl<'a> FormCallHead<'a> {
     }
 }
 
-/// Form actions on the call's text, HUD model and language strings.
-pub(crate) fn main_form(
-    call: &mut FormCallHead,
-    op: u32,
-    a: i64,
-    b: i64,
-    io: &mut EeScreensMainFormIo,
-    sim_world: &mut ee_sim::World,
-) -> Option<i64> {
-    let form = call.o.mForm;
-    Some(match op {
-        // ---- the viewport's view rectangle: only the original's replay reads it, before any viewport exists
-        #[cfg(test)]
-        EE_SCREENS_MF_OP_VIEW_RECT => {
-            io.f[..4].fill(0.0);
-            0
-        }
-        // ---- the chat log's entries (EEUIECLEFormManager::GetEntryCount: chat_log_ffi.rs; absent from a test build)
-        #[cfg(not(test))]
-        EE_SCREENS_MF_OP_LOG_ENTRIES => crate::menu::chat_log_ffi::ee_screens_chat_log_count() as i64,
-        EE_SCREENS_MF_OP_TEXT_STRING => {
-            call.text.assign_bytes(resource_string(a)?);
-            0
-        }
-        #[cfg(not(test))]
-        EE_SCREENS_MF_OP_CHAT_SHADOW => {
-            crate::iced_ui::hud_model::set_chat_offset(b as i32);
-            1
-        }
-        // ---- the labels
-        EE_SCREENS_MF_OP_LABEL_INT => crate::iced_ui::hud_model::resource_count(a as u32) as i64,
-        EE_SCREENS_MF_OP_LABEL_SET_LONG => {
-            crate::iced_ui::hud_model::record_label(a as u32, (b as i32).to_string().as_bytes());
-            0
-        }
-        EE_SCREENS_MF_OP_LABEL_DIFFERS => crate::iced_ui::hud_model::label_changed(a as u32, call.text.bytes()) as i64,
-        EE_SCREENS_MF_OP_LABEL_SET_TEXT => {
-            crate::iced_ui::hud_model::record_label(a as u32, call.text.bytes());
-            0
-        }
-        EE_SCREENS_MF_OP_STATUS_TEXT => {
-            crate::iced_ui::hud_model::record_label(EE_SCREENS_MF_CTL_TITLE as u32, call.text.bytes());
-            0
-        }
-        // ---- the dialog message's scrolling text and portrait
-        EE_SCREENS_MF_OP_INFO_HAS_TEXT => {
-            (form != 0 && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_MESSAGE as u32)) as i64
-        }
-        EE_SCREENS_MF_OP_INFO_HAS_PORTRAIT => {
-            (form != 0 && crate::iced_ui::hud_model::has_control(EE_SCREENS_MF_CTL_DIALOG_PORTRAIT as u32)) as i64
-        }
-        EE_SCREENS_MF_OP_INFO_SCROLL => {
-            crate::iced_ui::hud_model::dialog::start(a as u32, b as u32);
-            0
-        }
-        EE_SCREENS_MF_OP_INFO_RECT => {
-            let r = crate::iced_ui::hud_model::dialog::rect();
-            io.f[0] = r[3];
-            io.f[1] = r[1];
-            0
-        }
-        EE_SCREENS_MF_OP_INFO_STOP => {
-            crate::iced_ui::hud_model::dialog::stop();
-            0
-        }
-        EE_SCREENS_MF_OP_INFO_PAUSE => {
-            crate::iced_ui::hud_model::dialog::set_paused(a != 0);
-            0
-        }
-        // ---- the form
-        EE_SCREENS_MF_OP_MOUSE_CAPTURED | crate::input::mouse_modes::EE_SCREENS_MF_OP_MD_CAPTURED => {
-            i64::from(crate::iced_ui::hud_model::world_capture())
-        }
-        #[cfg(test)]
-        EE_SCREENS_MF_OP_ADD_DIRTY => 0,
-        EE_SCREENS_MF_OP_ENTITY_GROUP => {
-            crate::iced_ui::hud_model::record_group(a as u32, b != 0);
-            0
-        }
-        EE_SCREENS_MF_OP_HOT_KEY_GROUP => {
-            #[cfg(not(test))]
-            crate::input::hud_shortcuts::live::Shortcuts::for_owner(form).enable(a as usize, b != 0);
-            0
-        }
-        EE_SCREENS_MF_OP_FORCE_UI_UPDATE => {
-            crate::ui_runtime::world_stack::request_input_update();
-            0
-        }
-        EE_SCREENS_MF_OP_BACKGROUND => {
-            crate::iced_ui::hud_model::record_background(a as u32, b != 0);
-            0
-        }
-        EE_SCREENS_MF_OP_ALL_DIRTY | EE_SCREENS_MF_OP_REDRAW_ALL => {
-            crate::frame::request_redraw();
-            0
-        }
-        EE_SCREENS_MF_OP_FORM_VISIBLE => {
-            crate::ui_runtime::world_stack::is_visible(crate::ui_runtime::world_form::FormKey::from_word(form)) as i64
-        }
-        EE_SCREENS_MF_OP_BASE_COPY_DATA => 0,
-        #[cfg(not(test))]
-        EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE && crate::iced_ui::hud_model::world_capture() => {
-            if crate::iced_ui::hud_model::world_selection().active() {
-                crate::ui_host::ui14a_direct::update_selection(
-                    call.owner.or(call.scope.owner).expect("captured selection world"),
-                    form,
-                    false,
-                    sim_world,
-                );
-            } else {
-                crate::ui_host::ui14a_direct::update_command(
-                    call.owner.or(call.scope.owner).expect("command session"),
-                    form,
-                    None,
-                    sim_world,
-                );
-            }
-            0
-        }
-        #[cfg(not(test))]
-        EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_MOUSE => {
-            crate::input::camera_ffi::pointer(crate::input::camera::View::Game, sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_BASE if a == EE_SCREENS_MF_BASE_UPDATE_KEYBOARD => {
-            #[cfg(not(test))]
-            crate::input::hud_shortcuts::live::Owner::Hud(crate::input::hud_shortcuts::live::Shortcuts::for_owner(
-                form,
-            ))
-            .dispatch(sim_world);
-            0
-        }
-        EE_SCREENS_MF_OP_BASE => {
-            #[cfg(not(test))]
-            if matches!(a, EE_SCREENS_MF_BASE_CLOSE | EE_SCREENS_MF_BASE_DEACTIVATE) {
-                crate::ui_host::ui14a_direct::cancel_selection();
-                crate::ui_host::ui14a_direct::cancel_command();
-            }
-            if let Some(state) = world_form::get_by_key(form) {
-                match a {
-                    EE_SCREENS_MF_BASE_ACTIVATE => state.activate(),
-                    EE_SCREENS_MF_BASE_OPEN => state.open(),
-                    EE_SCREENS_MF_BASE_CLOSE | EE_SCREENS_MF_BASE_DEACTIVATE => {}
-                    _ => return None,
-                }
-            }
-            0
-        }
-        _ => return None,
-    })
+/// The held text = the string `id`, kept as it was when there is none.
+pub(crate) fn hold_string(call: &mut FormCallHead, id: i64) {
+    if let Some(text) = resource_string(id) {
+        call.text.assign_bytes(text);
+    }
 }
 
 // --------------------------------------------------------------------------------------------- the status box
@@ -311,31 +162,18 @@ impl BoxCallHead {
 
 // ---------------------------------------------------------------------------------- the main game form's events
 
-/// The main game form's events' ops of the screens' host (`EEScreensMainGameCall`, main_game.rs
-/// `EE_SCREENS_GAME_MG_*`) on the form's record (`EeScreensMainFormFields`) and its controls: `form` the event's
-/// form (the main game form).
-pub(crate) fn main_game(form: usize, op: u32, a: u32, sim_world: &ee_sim::World) -> Option<u32> {
-    use crate::hud::main_game::*;
-    let field = |f: &mut dyn FnMut(&mut crate::hud::main_form_fields::EeScreensMainFormFields) -> u32| {
-        crate::hud::main_form_fields::with_fields(form, f)
-    };
-    match op {
-        EE_SCREENS_GAME_MG_UI_STATE => field(&mut |r| r.mUIState as u32),
-        EE_SCREENS_GAME_MG_CURSOR_LOCK => field(&mut |r| {
-            r.mIsCursorLocked = a != 0;
-            0
-        }),
-        EE_SCREENS_GAME_MG_CURRENT_GROUP => field(&mut |r| {
-            r.mCurrentGroup = a as u32;
-            0
-        }),
-        EE_SCREENS_GAME_MG_DIALOG_SHOWN => {
-            let shown = crate::iced_ui::hud_model::dialog::shown();
-            // SAFETY: the UI thread holds the world over its events
-            Some((shown || ee_sim::world::WorldView::from_world(sim_world).is_some_and(|w| w.in_cinematic())) as u32)
-        }
-        _ => None,
-    }
+// The main game form's record (`main_form_fields`), `form` the event's. Without the record nothing is read or written.
+
+pub(crate) fn ui_state(form: usize) -> i32 {
+    crate::hud::main_form_fields::with_fields(form, |r| r.mUIState).unwrap_or(0)
+}
+
+pub(crate) fn lock_cursor(form: usize, locked: bool) {
+    crate::hud::main_form_fields::with_fields(form, |r| r.mIsCursorLocked = locked);
+}
+
+pub(crate) fn set_current_group(form: usize, group: u32) {
+    crate::hud::main_form_fields::with_fields(form, |r| r.mCurrentGroup = group);
 }
 
 // ------------------------------------------------------------------------------------------------ the cursor
@@ -372,93 +210,6 @@ impl<'a> EeScreensCursorRead<'a> {
     pub(crate) fn empty(_token: &'a ee_sim::world::WorldRead<'a>) -> Self {
         Self { owner: None, player: None, group: None, first: None, target: None }
     }
-}
-
-/// Read cursor facts for the first selected unit, target, group member `a`
-/// or cargo slot `b`. Spatial queries write to `f`.
-pub(crate) fn cursor(
-    read: &EeScreensCursorRead,
-    op: u32,
-    a: u32,
-    b: u32,
-    f: &mut [f32; 3],
-    sim_world: &ee_sim::World,
-) -> Option<i32> {
-    use crate::input::cursor::*;
-    use ee_sim::world::{PlayerView, UnitView};
-    let members = read.members(sim_world);
-    let player = read.player_handle(sim_world);
-    let first = read.first_handle(sim_world);
-    let unit = |handle| UnitView::from_world_handle(sim_world, handle);
-    let selected = || unit(*members.get(a as usize)?);
-    let cargo = || selected()?.complex_unit()?.cargo(b as usize);
-    let target = || unit(read.target_handle(sim_world) as u64);
-    let class_flag = |u: Option<UnitView<'_>>, k: fn(&ee_sim::world::ClassView<'_>) -> bool| {
-        u.and_then(|u| u.class()).is_some_and(|c| k(&c)) as i32
-    };
-    let attack =
-        |u: Option<UnitView<'_>>| u.and_then(|u| u.stats()).is_some_and(|s| s.upgrade().fields.mAttack > 0.0) as i32;
-    let kind_flags =
-        |u: Option<UnitView<'_>>| u.and_then(|u| u.class()).map_or(0, |c| c.unit_class().fields.mKindFlags);
-    let position = |u: Option<UnitView<'_>>, f: &mut [f32; 3]| {
-        *f = u.map_or([0.0; 3], |u| u.location());
-        0
-    };
-    let min_range = |u: Option<UnitView<'_>>, f: &mut [f32; 3]| {
-        f[0] = u.and_then(|u| u.class()).map_or(0.0, |c| c.unit_class().fields.mMinRange);
-        0
-    };
-    Some(match op {
-        EE_SCREENS_CURSOR_OP_FIRST => match unit(first) {
-            None => 0,
-            Some(u) if u.hit_points() > 0 => 1,
-            Some(_) => 2,
-        },
-        EE_SCREENS_CURSOR_OP_FIRST_MEDIC => class_flag(unit(first), |c| c.unit_class().fields.mIsMedic),
-        EE_SCREENS_CURSOR_OP_T_KIND => kind_flags(target()),
-        EE_SCREENS_CURSOR_OP_T_OWNER => {
-            let owner = target().and_then(|u| u.player());
-            if owner.as_ref().map_or(0, |p| p.handle()) == player {
-                0
-            } else {
-                let me = { PlayerView::from_world_handle(sim_world, player) };
-                let id = owner.map_or(0, |p| p.id()) as usize;
-                if me.is_some_and(|p| p.enemy(id) != 0) {
-                    1
-                } else {
-                    2
-                }
-            }
-        }
-        EE_SCREENS_CURSOR_OP_T_HP => target().map_or(0, |u| u.hit_points() as i32 as i32),
-        EE_SCREENS_CURSOR_OP_T_MAX_HP => {
-            target().and_then(|u| u.stats()).map_or(0, |s| s.max_hit_points() as i32 as i32)
-        }
-        EE_SCREENS_CURSOR_OP_T_ATTACK => attack(target()),
-        EE_SCREENS_CURSOR_OP_T_TYPE => target().and_then(|u| u.class()).map_or(0, |c| c.unit_type() as i32),
-        EE_SCREENS_CURSOR_OP_T_TOWER => class_flag(target(), |c| c.unit_class().fields.mIsTower),
-        EE_SCREENS_CURSOR_OP_T_CATEGORY => target().and_then(|u| u.class()).map_or(0, |c| c.category() as i32),
-        EE_SCREENS_CURSOR_OP_T_ENTERABLE => {
-            target().is_some_and(|u| u.has_tile_node() && u.complex_unit().is_some_and(|c| c.is_built())) as i32
-        }
-        EE_SCREENS_CURSOR_OP_T_COMPLEX => target().is_some_and(|u| u.complex_unit_handle() != 0) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_COUNT => members.len() as i32,
-        EE_SCREENS_CURSOR_OP_SEL_KIND => kind_flags(selected()),
-        EE_SCREENS_CURSOR_OP_SEL_ATTACK => attack(selected()),
-        EE_SCREENS_CURSOR_OP_SEL_BUILT => {
-            selected().and_then(|u| u.complex_unit()).is_some_and(|c| c.is_built()) as i32
-        }
-        EE_SCREENS_CURSOR_OP_SEL_ON_MAP => selected().is_some_and(|u| u.has_tile_node()) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_CARGO => selected().and_then(|u| u.complex_unit()).map_or(0, |c| c.cargo_len() as i32),
-        EE_SCREENS_CURSOR_OP_SEL_TYPE => selected().and_then(|u| u.class()).map_or(0, |c| c.unit_type() as i32),
-        EE_SCREENS_CURSOR_OP_SEL_COMPLEX => selected().is_some_and(|u| u.complex_unit_handle() != 0) as i32,
-        EE_SCREENS_CURSOR_OP_SEL_POSITION => position(selected().and_then(|u| u.complex_unit()), f),
-        EE_SCREENS_CURSOR_OP_SEL_MIN_RANGE => min_range(selected(), f),
-        EE_SCREENS_CURSOR_OP_CARGO_ATTACK => attack(cargo()),
-        EE_SCREENS_CURSOR_OP_CARGO_POSITION => position(cargo(), f),
-        EE_SCREENS_CURSOR_OP_CARGO_MIN_RANGE => min_range(cargo(), f),
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

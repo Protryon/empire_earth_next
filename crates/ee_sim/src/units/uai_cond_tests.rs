@@ -350,12 +350,11 @@ fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
     u.complex.mCollisionResolutionCount = 2000.5;
     u.complex.mActiveGoal = Some(goal);
     u.complex.mBlockingUnit = Some(id);
-    let stream = world.shared.random.clone();
-    stream.set_seed(7);
+    world.restore_gameplay_seed(7);
     let blocked = TestOwner(std::sync::Mutex::new(world));
     assert!((&blocked as &dyn crate::world::game_hooks::GameWorld).update(|world| obstacle(&blocked, unit, world)));
-    assert_eq!(stream.seed(), 7);
     let mut world = blocked.0.into_inner().unwrap();
+    assert_eq!(world.gameplay_seed(), 7);
     world.units_mut().get_mut(id).unwrap().complex.mBlockingUnit = None;
     world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = None;
     assert!(UnitStep::for_tick(&mut world, unit).finish_obstacle_wait(Some(goal), 1.0));
@@ -366,27 +365,19 @@ fn obstacle_wait_rounds_motion_and_keeps_the_original_goal() {
     world.units_mut().get_mut(id).unwrap().complex.mActiveGoal = Some(goal);
     // The original melee attack expires below 2501. A fresh no-goal wait
     // would require at least 3000, even on the lowest draw.
-    let owner = std::sync::Arc::new(crate::world::game_hooks::WorldStore::new(world));
-
-    let before = std::sync::Arc::strong_count(&stream);
-    stream.set_trace_in(move |stream, _, world: &mut crate::World| {
-        stream.set_trace(None);
-        {
-            let world = &mut *world;
-            {
-                assert_eq!(std::sync::Arc::strong_count(&world.shared.random), before);
-                let u = world.units_mut().get_mut(id).unwrap();
-                u.complex.mCollisionResolutionCount = 2600.;
-                u.complex.mActiveGoal = None;
-            }
-        };
+    world.observe_draws(move |_, world| {
+        world.ignore_draws();
+        let u = world.units_mut().get_mut(id).unwrap();
+        u.complex.mCollisionResolutionCount = 2600.;
+        u.complex.mActiveGoal = None;
     });
+    let owner = std::sync::Arc::new(crate::world::game_hooks::WorldStore::new(world));
     assert!((owner.as_ref() as &dyn crate::world::game_hooks::GameWorld).update(|world| obstacle(
         owner.as_ref(),
         unit,
         world
     )));
-    assert_eq!(stream.seed(), ee_base::random::URandom::new(7).next_in_series());
+    assert_eq!(owner.inspect(|w| w.gameplay_seed()), ee_base::random::URandom::new(7).next_in_series());
     assert_eq!(owner.inspect(|w| w.units().get(id).unwrap().complex.mCollisionResolutionCount), 0.);
 }
 

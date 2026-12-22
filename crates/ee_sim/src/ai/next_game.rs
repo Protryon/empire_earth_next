@@ -98,9 +98,6 @@ pub fn engine_ai_in(
     me: CpHandle,
     sim_world: &crate::World,
 ) -> Vec<u8> {
-    if me.is_null() {
-        return Vec::new();
-    }
     LiveNext::existing_in(sim_world, me).map(|state| state.apply(|s| s.ai.clone())).unwrap_or_default()
 }
 
@@ -196,17 +193,17 @@ const CAT_HERO: u64 = 0x17;
 const FAMILY_ANIMAL: u64 = 0x11;
 const FAMILY_FISH: u64 = 0x12;
 const MOVEMENT_SEA: u8 = 4;
-const TYPE_TOWN_CENTER: u64 = 0x23;
-const TYPE_DOCK: u64 = 0x24;
-const TYPE_CAPITOL: u64 = 0x29;
-const TYPE_FARM: u64 = 0x2a;
-const TYPE_SETTLEMENT: u64 = 0x2b;
-const TYPE_GRANARY: u64 = 0x34;
-const TYPE_FORAGE_BUSH: u64 = 0x37;
-const TYPE_NAVY_YARD: u64 = 0x41;
-const TYPE_MECH_ZEUS: u64 = 0xc2;
-const TYPE_FISH: u64 = 0x13b;
-const TYPE_ROBOTIC_FARM: u64 = 0x33a;
+const TYPE_TOWN_CENTER: u64 = ee_data::known::unit::B_TOWN_CENTER as u64;
+const TYPE_DOCK: u64 = ee_data::known::unit::B_DOCK as u64;
+const TYPE_CAPITOL: u64 = ee_data::known::unit::B_CAPITOL as u64;
+const TYPE_FARM: u64 = ee_data::known::unit::B_FARM as u64;
+const TYPE_SETTLEMENT: u64 = ee_data::known::unit::B_SETTLEMENT as u64;
+const TYPE_GRANARY: u64 = ee_data::known::unit::B_GRANARY as u64;
+const TYPE_FORAGE_BUSH: u64 = ee_data::known::unit::RES_FORAGE_BUSH as u64;
+const TYPE_NAVY_YARD: u64 = ee_data::known::unit::B_NAVY_YARD as u64;
+const TYPE_MECH_ZEUS: u64 = ee_data::known::unit::X_MECH_ZEUS_PROTOTYPE as u64;
+const TYPE_FISH: u64 = ee_data::known::unit::RES_FISH as u64;
+const TYPE_ROBOTIC_FARM: u64 = ee_data::known::unit::B_ROBOTIC_FARM as u64;
 const TECH_NONE: i64 = 100000;
 const GOAL_LOCATION: u8 = 1;
 const GOAL_ATTACK_UNIT: u8 = 2;
@@ -534,7 +531,7 @@ fn site_blocked(world: &crate::World, g: &Seat<'_>, s: &NextState, u: &UnitView<
         if g.is_me(&o) || o.enemy(g.me.id() as usize) != 0 {
             continue;
         }
-        let Some((px, py)) = next_host::area_hull(world, o.handle(), [x, y]) else {
+        let Some((px, py)) = next_host::area_hull(world, o.key(), [x, y]) else {
             continue;
         };
         let dx = px.wrapping_sub(x) as i64;
@@ -1071,9 +1068,11 @@ fn roster(world: &crate::World, g: &Seat<'_>, town: Option<(i32, i32)>, s: &mut 
             s.seen_army[p as usize] = seen;
             s.seen_strength[p as usize] = seen_strength;
         }
+        let epoch = o.tech_tree_in(world).map_or(0, |tree| tree.current_epoch() as i32);
         v.enemies.push(Enemy {
             player: p as i32,
-            epoch: o.tech_tree_in(world).map_or(0, |tree| tree.current_epoch() as i32),
+            epoch,
+            era: world.tech().era_number(epoch),
             seen_army: s.seen_army[p as usize],
             seen_strength: s.seen_strength[p as usize],
             last_seen: s.last_seen[p as usize] as i32,
@@ -1189,7 +1188,7 @@ impl ViewInputs {
                 }
                 site.room = (site.capacity - site.workers).max(0);
             } else {
-                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0, k);
+                let t = crate::cp::place_game::strategy_center(world, g.me_handle.0.raw_u64(), k);
                 site.x = t[0];
                 site.y = t[1];
             }
@@ -1280,7 +1279,7 @@ impl ViewInputs {
         let first = first.and_then(price);
         let second = second.and_then(price);
         let mut candidates = Vec::new();
-        for (c, node) in available_units(world, tr) {
+        for (c, node) in world.available_units(player, tr) {
             let Some(class) = crate::ai::names_db::class_at(world, c) else { continue };
             let Some(data) = store.node_data(node) else { continue };
             let cf = &class.unit_class().fields;
@@ -1494,6 +1493,8 @@ impl<'t> Strategy<'t> {
             v.income = std::array::from_fn(|i| s.income_last(i));
             v.income_total = s.income_total;
             v.epoch = current;
+            v.era = store.era_number(current);
+            v.epoch_count = store.epoch_count();
             let epochs = store.epoch_count();
             if g.t.view().is_none() {
                 self.epoch_end = world.standalone_options.as_ref().map_or_else(
@@ -2050,8 +2051,7 @@ fn new_host(session: &Arc<Session>, seed: u64, me: CpHandle, scripts: Option<Scr
         }),
         check_memory: true,
         world: scripts.map(|s| (s.world.publication(), s.source.binding())),
-        open: scripts.map(|_| crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn),
-        open_player: scripts.map(|_| me).unwrap_or_default(),
+        open: scripts.map(|_| (crate::ai::units_bind::ee_ai_units_open as lua_host::OpenFn, me)),
     };
     LuaHost::new(config)
 }
@@ -2189,29 +2189,6 @@ fn run_orders(store: &WorldStore, session: &Session, me: CpHandle, orders: &Valu
             edit_state(store, me, |s| s.results.extend(results));
         }
     }
-}
-
-/// The classes `tree` can make now with the node that makes each, by class. A class's node is the one the tree has
-/// for its technology. The walk starts from the nodes: few of them pass, and a class is only looked at then.
-fn available_units(world: &crate::World, tree: crate::ids::TechTreeId) -> Vec<(i32, crate::ids::TechNodeId)> {
-    let store = world.tech();
-    let mut units = Vec::new();
-    for &epoch in store.tree_fields(tree).epochs() {
-        let nodes = store.lists(epoch).into_iter().flat_map(|lists| lists.nodes.values());
-        for &node in std::iter::once(&epoch).chain(nodes) {
-            let Some(data) = store.node_data(node).map(|d| &d.fields).filter(|d| d.mMakesUnit) else { continue };
-            if !store.is_available(node) || store.is_obsolete(node) {
-                continue;
-            }
-            let class = crate::ai::names_db::class_at(world, data.mUnitClass);
-            if class.is_some_and(|c| store.tree_get(tree, c.technology() as i32) == Some(node)) {
-                units.push((data.mUnitClass, node));
-            }
-        }
-    }
-    units.sort_by_key(|&(class, _)| class);
-    units.dedup();
-    units
 }
 
 /// Owned inputs for one strategy step. A VM can invoke arbitrary bindings
@@ -2572,7 +2549,7 @@ pub(crate) fn detach_native_strategies(world: &mut crate::World) -> Vec<super::u
     let seats: Vec<_> = world
         .players()
         .filter(|(_, seat)| seat.computer().is_some_and(|cp| cp.objects.has_strategy()))
-        .map(|(_, seat)| CpHandle::from(seat.as_handle()))
+        .map(|(_, seat)| CpHandle(seat.handle()))
         .collect();
     seats.into_iter().filter_map(|seat| Retirement::Reset.detach(seat, world)).collect()
 }
@@ -2669,7 +2646,9 @@ pub(crate) fn next_site_threat(world: &mut crate::World, me: CpHandle, [x, y]: [
             let player = PlayerView::from_world_handle(world, me.0);
             crate::world::view::WorldPublication::for_player(player).read().view().is_some()
         }
-        crate::ai::MatchRoster::Installed(_) => roster.player(slot as usize).is_some_and(|p| p.handle() == me.0),
+        crate::ai::MatchRoster::Installed(_) => {
+            roster.player(slot as usize).is_some_and(|p| p.handle() == me.0.raw_u64())
+        }
     };
     admitted && state.apply(|s| site_threat(world, s, x, y, false).0 != 0)
 }

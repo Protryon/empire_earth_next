@@ -18,10 +18,10 @@ const A_SELECT_NEW_TARGET: u32 = 14000;
 const A_HEAL_UNIT: u32 = 16001;
 pub(super) const GOAL_ATTACK_UNIT: i32 = 2;
 const GOAL_ATTACK_GROUND: i32 = 3;
-const TYPE_PARACHUTE_BOMB: i32 = 0xd5;
-pub(super) const TYPE_FLAMING_ARROW: i32 = 0x2d5;
-const TYPE_ICBM: i32 = 0x2ee;
-pub(super) const TYPE_BOMB_FOR_SAS: i32 = 0x305;
+const TYPE_PARACHUTE_BOMB: i32 = ee_data::known::unit::PARACHUTE_BOMB;
+pub(super) const TYPE_FLAMING_ARROW: i32 = ee_data::known::unit::FLAMING_ARROW;
+const TYPE_ICBM: i32 = ee_data::known::unit::CP_ICBM;
+pub(super) const TYPE_BOMB_FOR_SAS: i32 = ee_data::known::unit::BOMB_FOR_SAS_EXPLOSIVE_EXPERT;
 const OFF_MAP: i32 = -10000;
 
 /// The draw is made once, before looking up the power's current chance.
@@ -376,8 +376,8 @@ pub(crate) mod game {
                     (EE_COMBAT_SO_PROJECTILE_ACTION, projectile_action(&mut shot, self.start, sim_world))
                 }
             };
-            let recording = if outer { entry.capture.as_deref() } else { None };
-            finish(&shot, end, recording, func, self.before, sim_world);
+            let recording = (outer && entry.capture).then(|| sim_world.shared.recording.clone());
+            finish(&shot, end, recording.as_deref(), func, self.before, sim_world);
         }
     }
 

@@ -83,7 +83,7 @@ impl Session {
     // One remote sender, no client-side preview or competing network thread.
     fn execute(&mut self, frame: Framing, kind: u8, fast: u8, mut fields: Fields, list: &[u8]) {
         use SelectionStep::*;
-        let sender = self.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().as_handle());
+        let sender = self.store.inspect(|world| world.player(PlayerId::new(1).unwrap()).unwrap().handle());
         let mut sequence = FastSelection::new(frame, kind, fast, true, false);
         let mut locked = false;
         while let Some(step) = sequence.next_step() {

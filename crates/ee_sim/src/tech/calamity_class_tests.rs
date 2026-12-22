@@ -361,7 +361,7 @@ fn the_media_steps_keep_each_class_order() {
     let snapshot =
         |kind| ClassSnapshot { kind, effects: [1, 2, 3, 4], sounds: [5, 6], unit_class: 7, ..Default::default() };
     let assets = |kind| snapshot(kind).assets().collect::<Vec<_>>();
-    let release = |kind| snapshot(kind).releases().collect::<Vec<_>>();
+    let release = |kind| snapshot(kind).releases();
     assert_eq!(assets(kind::EARTHQUAKE), [Effect(2), Effect(1), Sound(5)]);
     assert_eq!(assets(kind::MORALE), [Effect(1), Sound(5), Sound(6)]);
     assert_eq!(assets(kind::TELEPORT), [Effect(2), Effect(1), Sound(5), Sound(6)]);
@@ -369,17 +369,11 @@ fn the_media_steps_keep_each_class_order() {
     assert_eq!(assets(kind::METEOR_STORM), [Sound(5), Unit(7)]);
     assert_eq!(assets(kind::VOLCANO), [Effect(1), Effect(2), Effect(3), Effect(4), Sound(5), Unit(7), Buttons(7)]);
     assert!(assets(kind::LINE_OF_SIGHT).is_empty());
-    assert!(release(kind::METEOR_STORM).is_empty());
-    assert_eq!(release(kind::HURRICANE), [Release::Effect(2), Release::Effect(3), Release::Effect(1)]);
-    assert_eq!(
-        release(kind::VOLCANO),
-        [Release::Sample(5), Release::Effect(1), Release::Effect(2), Release::Effect(3), Release::Effect(4)]
-    );
-    assert_eq!(release(kind::FIRE), [Release::Functor, Release::Effect(1), Release::Effect(2)]);
-    assert_eq!(
-        release(kind::AE_MIND_CONTROL),
-        [Release::Effect(2), Release::Effect(1), Release::Effect(3), Release::Functor]
-    );
+    assert_eq!(release(kind::METEOR_STORM), None);
+    assert_eq!(release(kind::HURRICANE), None);
+    assert_eq!(release(kind::VOLCANO), Some(Release::Sample(5)));
+    assert_eq!(release(kind::FIRE), Some(Release::Functor));
+    assert_eq!(release(kind::AE_MIND_CONTROL), Some(Release::Functor));
 }
 
 #[test]

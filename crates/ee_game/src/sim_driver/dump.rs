@@ -316,9 +316,9 @@ fn unit_hex(u: &ee_sim::world::unit::Unit, complex: bool) -> String {
             model.collision_model.generation,
             model.scale,
             model.frame,
-            u8::from(model.built_volumes.is_some())
+            u8::from(model.built.is_some())
         );
-        if let Some(v) = model.built_volumes {
+        if let Some(v) = model.built_volumes() {
             for point in [v.center, v.bbox.bottom_left_front, v.bbox.top_right_back] {
                 put!(point.x, point.y, point.z);
             }
@@ -538,9 +538,15 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
             let Some(queue) = unit.owned_goal_queue(q) else { continue };
             for &goal in &queue.goals {
                 let (kind, sum) = ee_sim::units::goal_obj::checksum_entry(world, goal);
-                s.push_str(&format!(" g{q}:k{kind}:{}", x8(i64::from(sum))));
+                let attempts = ee_sim::units::goal_obj::goal_path_attempts_in(world, goal);
+                s.push_str(&format!(" g{q}:k{kind}:{}:a{attempts}", x8(i64::from(sum))));
             }
         }
+        // the current goal decides when the unit gives up on its path
+        let current = unit.complex.mGoalState;
+        let attempts = ee_sim::units::goal_obj::goal_path_attempts_in(world, current);
+        let kind = world.goals().get(current).map_or(-1, |goal| i32::from(goal.kind));
+        s.push_str(&format!(" current:k{kind}:a{attempts}"));
     })(sim_world);
     // what the raw bytes hold only as pointers: the contacts, the last attacker, the area effects
     s.push_str("\n  refs contacts=");
@@ -587,7 +593,7 @@ fn dump_unit(o: &mut Out, owner: &crate::sim_world::WorldCell, u: usize, sim_wor
 
 /// the active calamities, in order: their checksum's fields (EECalamity::GetOutOfSynchChecksum) and their units
 fn dump_calamities(world: &ee_sim::World) -> String {
-    let db = &world.shared.environment.calamities;
+    let db = &world.calamity_classes;
     let mut text = String::new();
     if !db.loaded() {
         return text;

@@ -63,7 +63,7 @@ fn a_retained_effect_manager_cannot_extend_the_worker_clock_lifetime() {
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 42, ..Default::default() });
     let manager =
         EeGfxEffectManager::new(&obj::tests::MockUnits, Default::default(), world.shared.effect_resources().clone());
-    assert!(manager.session().collision.shares_storage(&world.shared.collision));
+    assert!(std::sync::Arc::ptr_eq(&manager.session().graphics, &world.shared.graphics));
     // Constructors can sample during staging. Each sample is a copy.
     let sample = manager.session().clock.effect_tick().unwrap();
     world.install_legacy_physics(EeUnitsPhysicsSaved { mGameTime: 56, ..Default::default() });
@@ -96,12 +96,12 @@ fn entry_points_register_effects_that_the_queue_or_their_step_ends() {
     assert!(std::sync::Arc::ptr_eq(session.effect_resources(), &m.session()));
     assert_eq!(std::sync::Arc::strong_count(&session), baseline);
     // a kind the unit entry does not make: refused, nothing made
-    token.graphic(g.id()).set_kind(ee_sim::world::graphic_effects::GraphicKind(0x50));
+    token.graphic(g.id()).lend_kind(Some(ee_sim::world::graphic_effects::GraphicKind(0x50)));
     let args = EeGfxEffectArgs { graphic_effect: g.id(), ..EeGfxEffectArgs::default() };
     assert_eq!(m.create_in(token, &args, None, sim_world), (10, None));
     assert_eq!(m.count(false), 0);
     // the explosion (4) on no unit: made, set up and registered under handles 1 and 2, newest first
-    token.graphic(g.id()).set_kind(ee_sim::world::graphic_effects::GraphicKind(4));
+    token.graphic(g.id()).lend_kind(Some(ee_sim::world::graphic_effects::GraphicKind(4)));
     assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(1)));
     assert_eq!(m.create_in(token, &args, None, sim_world), (0, Some(2)));
     let (first, second) = (m.find(1).unwrap(), m.find(2).unwrap());

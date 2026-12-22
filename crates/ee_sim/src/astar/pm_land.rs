@@ -63,6 +63,13 @@ impl FileIn for Reader<'_> {
     }
 }
 
+/// Use the path manager's record layout inside a length-delimited world block.
+pub(crate) fn write_native(out: &mut Vec<u8>, write: impl FnOnce(&mut dyn FileOut)) {
+    let mut file = Bytes(std::mem::take(out));
+    write(&mut file);
+    *out = file.0;
+}
+
 /// Share the checked little-endian reader with native world-chunk records.
 /// Commit the caller's cursor only after the whole record was decoded.
 pub(crate) fn read_native<T>(

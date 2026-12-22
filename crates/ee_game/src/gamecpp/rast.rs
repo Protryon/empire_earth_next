@@ -3,15 +3,12 @@
 //! `SetFog`, `SetLighting`, `SetZBuffer`, ..., `ClearZBuffer`, `Clear`, `GetFog`) are calls of those objects'
 //! functions here. [`rast`] asks the host once for the current rasterizer's two objects and the screen
 //! (`gRasterizer`, `gScreenIndex`); each method is the member's one statement. Only a game with a window draws (the
-//! tour). The textures' stage setters and `Reference` likewise (`tex_*`), and the
-//! terrain render state's reads.
+//! tour).
 
 use ee_base::math::types::GeRectangle;
-use ee_render::dx7::gx::SystemGx;
 use ee_render::dx7::rastobj::EeDx7Rasterizer;
 use ee_render::ge::cppobj;
-use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRastState, EeGeRasterizer, RasterizerId, RasterizerRecord};
-pub(crate) use ee_render::ge::texobj_tex::StageSetting;
+use ee_render::ge::rastobj::{EeGeRastScreen, EeGeRasterizer, RasterizerId, RasterizerRecord};
 use ee_render::geval::viewport::GeViewport;
 use ee_render::renderer::scene_state::SceneState;
 use ee_render::renderer::terrain_state::TerrainRender;
@@ -77,9 +74,6 @@ impl Rast {
     fn read_screen<T: Copy>(self, field: fn(&EeGeRastScreen) -> T) -> T {
         self.with_base(|base| field(base.screen(self.screen)))
     }
-    fn set_screen_state(self, state: EeGeRastState, value: isize) {
-        self.with_base(|base| base.screen_mut(self.screen).set_state(state, value));
-    }
     #[cfg(not(test))]
     pub(crate) fn frames_per_second(self) -> f32 {
         self.read_screen(|state| state.frames_per_second)
@@ -96,17 +90,9 @@ impl Rast {
     pub(crate) fn secondary_surface(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.secondary_surface)
     }
-    /// `SetFogType` (only recorded in the screen's state).
-    pub(crate) fn set_fog_type(self, kind: u32) {
-        self.set_screen_state(EeGeRastState::FogType, kind as isize)
-    }
-    /// `SetProjectionMode` (only recorded in the screen's state).
-    pub(crate) fn set_projection_mode(self, mode: u32) {
-        self.set_screen_state(EeGeRastState::ProjectionMode, mode as isize)
-    }
     /// `SetWaitForVSync` (only recorded in the screen's state).
     pub(crate) fn set_wait_for_vsync(self, state: bool) {
-        self.set_screen_state(EeGeRastState::WaitForVSync, state as isize)
+        self.with_base(|base| base.screen_mut(self.screen).wait_for_vsync = state)
     }
     /// `ShowScene` on the GX of a caller that holds the graphics system.
     pub(crate) fn show_scene_on(self, gx: &mut impl ee_render::dx7::api::Gx) -> i32 {
@@ -165,10 +151,6 @@ impl Rast {
     pub(crate) fn render_target(self) -> Option<cppobj::SurfaceShell> {
         self.read_screen(|state| state.render_target)
     }
-    /// `GetTotalVideoMemory(screen)`: the bytes, None when the card's memory cannot be read.
-    pub(crate) fn total_video_memory(self, gx: &mut SystemGx<'_>) -> Option<u32> {
-        self.with_dx7(|d| d.total_video_memory(gx, self.screen).ok())
-    }
     /// `SetScreenID`.
     pub(crate) fn set_screen_id(self, id: u32) {
         self.with_base(|base| base.set_screen_id(id));
@@ -181,10 +163,6 @@ impl Rast {
     /// `Clear(GEColor(0, 0, 0), rectangle)` on the GX of a caller that holds the graphics system.
     pub(crate) fn clear_black_on(self, gx: &mut impl ee_render::dx7::api::Gx, rectangle: &GeRectangle) {
         self.with_dx7(|d| d.clear(gx, clear_rect(rectangle), [0.0, 0.0, 0.0], self.screen));
-    }
-    /// `GetCanModulateTextureAlpha` (the card flags' first).
-    pub(crate) fn can_modulate_alpha(self) -> bool {
-        self.with_dx7(|d| d.can_modulate_texture_alpha(self.screen))
     }
     /// `SetViewport(viewport)` in the graphics system the caller holds (the raster table's replay).
     pub(crate) fn set_viewport_in(self, g: &mut ee_render::renderer::system::System, viewport: &GeViewport) {
@@ -263,18 +241,8 @@ pub(crate) fn clear_rect(r: &GeRectangle) -> [f32; 4] {
 
 /// Publish the game viewport immediately after each change. The frame
 /// viewport is separate and can have a different projection while drawing.
-pub(crate) fn publish_projection(camera: &ee_sim::world::camera_targets::CameraTargets, viewport: &GeViewport) {
+pub(crate) fn publish_projection(camera: &ee_render::camera::GameCamera, viewport: &GeViewport) {
     camera.set_projection(*viewport, super::orthographic());
-}
-
-// ---- a texture's stage (GETexture's inline setters over its Rust object; the stage argument is unused)
-
-/// `texture->SetStage...(value, -1)` for each setting, in order.
-pub(crate) fn set_texture_stages(texture: cppobj::TextureShell, settings: &[StageSetting]) {
-    let mut texture = texture.get();
-    for &setting in settings {
-        texture.set_stage(setting);
-    }
 }
 
 /// The active and staged maps can coexist. Their drawing resources belong

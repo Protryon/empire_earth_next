@@ -283,11 +283,13 @@ pub(crate) fn up_unit_type(unit: usize, sim_world: &ee_sim::World) -> i64 {
 pub(crate) fn up_class_exists(unit_type: i64, sim_world: &ee_sim::World) -> bool {
     r::uc_at_in(sim_world, unit_type as i32 as usize) != 0
 }
-/// `gUnitClassTable[unit_type]->GetTechnology()`.
+/// `gUnitClassTable[unit_type]->GetTechnology()`, or the current player's technology of the unit that this one
+/// replaces.
 pub(crate) fn up_class_technology(unit_type: i64, sim_world: &ee_sim::World) -> i64 {
+    let player = sim_world.player_by_handle(crate::gamecpp::map::local_player(sim_world) as u64);
     crate::gamecpp::records::with_class(
         r::uc_at_in(sim_world, unit_type as i32 as usize),
-        |rec| rec.fields.mTechnology,
+        |rec| sim_world.technology_of(player, rec),
         sim_world,
     ) as i64
 }
@@ -860,22 +862,13 @@ pub(crate) fn mf_can_produce(rec: &mut FormCallHead, technology: i64, sim_world:
     rec.text.with_wide(|text| can_produce(owner, technology as i32, class, 1, Some(text), sim_world)) as i64
 }
 /// `calamity->GetCost()` (an `EECalamityClass*`).
-pub(crate) fn sbt_calamity_cost(calamity: usize) -> i64 {
-    crate::ui_runtime::ui_objects::ui()
-        .and_then(|ui| {
-            crate::gamecpp::calamity_objects::calamity_class_fields(&ui.session.environment.calamities, calamity as u64)
-        })
+pub(crate) fn sbt_calamity_cost(calamity: usize, sim_world: &ee_sim::World) -> i64 {
+    crate::gamecpp::calamity_objects::calamity_class_fields(&sim_world.calamity_classes, calamity as u64)
         .map_or(0, |class| class.mCost as i64)
 }
-pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead) -> i64 {
+pub(crate) fn mf_calamity_target_kind(rec: &FormCallHead, sim_world: &ee_sim::World) -> i64 {
     let Some(calamity) = rec.o.mCalamity else { return 0 };
-    crate::ui_runtime::ui_objects::ui()
-        .and_then(|ui| {
-            crate::gamecpp::calamity_objects::calamity_class_fields(
-                &ui.session.environment.calamities,
-                calamity.get() as u64,
-            )
-        })
+    crate::gamecpp::calamity_objects::calamity_class_fields(&sim_world.calamity_classes, calamity.get() as u64)
         .map_or(0, |class| ee_sim::tech::calamity_class::target_kind(class.mClassEnum as i32) as i32 as i64)
 }
 pub(crate) fn sbt_trade_price(resource: i64, buy: bool, sim_world: &ee_sim::World) -> i64 {
@@ -979,16 +972,8 @@ pub(crate) fn mf_media_get(rec: &mut FormCallHead, media: i64) {
     rec.o.mMedia = media
 }
 /// `mOldMedia = EEMedia::Get(mForm->mMediaID)`.
-pub(crate) fn mf_media_old_load(rec: &mut FormCallHead, sim_world: &mut ee_sim::World) {
-    use crate::hud::main_form::{EE_SCREENS_MF_FIELD_MEDIA_ID, EE_SCREENS_MF_OP_FIELD};
-    let id = main_form_ffi::op(
-        rec,
-        EE_SCREENS_MF_OP_FIELD,
-        EE_SCREENS_MF_FIELD_MEDIA_ID,
-        0,
-        &mut Default::default(),
-        sim_world,
-    );
+pub(crate) fn mf_media_old_load(rec: &mut FormCallHead) {
+    let id = rec.with_fields(|fields| fields.mMediaID).unwrap_or(0);
     let media = media_row(id as u32);
     rec.o.mOldMedia = media
 }
@@ -1146,23 +1131,23 @@ pub(crate) fn build_at(rec: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_si
     rec.run_action(|o| &mut o.mBuild, |a| a.build(x, y, sim_world));
 }
 pub(crate) fn md_calamity_check(rec: &FormCallHead, x: f32, y: f32, sim_world: &mut ee_sim::World) -> i64 {
-    rec.run_action(|o| &mut o.mCalamity, |a| a.check((x, y), sim_world)).unwrap_or_default() as i64
+    rec.run_action(|o| &mut o.mCalamity, |a| a.check([x, y], sim_world)).unwrap_or_default() as i64
 }
 /// `mCalamity->Cast(mForm->GetMouseLocation())`.
 pub(crate) fn mf_calamity_cast(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
     let at = crate::ui_runtime::uit_direct::sh_form_mouse(form(rec));
-    rec.run_action(|o| &mut o.mCalamity, |a| a.cast(at, sim_world));
+    rec.run_action(|o| &mut o.mCalamity, |a| a.cast(at.into(), sim_world));
 }
 /// `mScroll->Update(gMouse->mPosition)`, from CopyData on the graphics thread: the scroll is shared with the UI thread
 /// that makes it and sets its edges (a reference of its own, so neither waits on the other's slot).
-pub(crate) fn mf_scroll(rec: &FormCallHead, sim_world: &mut ee_sim::World) {
+pub(crate) fn mf_scroll(rec: &FormCallHead, _sim_world: &mut ee_sim::World) {
     let p = crate::rts::mouse::position();
     let Some(scroll) = crate::hud::main_form_fields::with_scroll(form(rec), |slot| slot.share()) else { return };
     if scroll.handle() == 0 {
         return;
     }
     let mut world = CommandContext::new(rec.scope);
-    Ga::new(&mut scroll.fields(), &mut world).scroll_update((p.x, p.y), sim_world);
+    Ga::new(&mut scroll.fields(), &mut world).scroll_update([p.x, p.y]);
 }
 /// Each trigger selection transfers a separate action to the queue. Reentrant
 /// gestures cannot overwrite the coordinates of a previously posted action.
@@ -1235,7 +1220,7 @@ pub(crate) fn cancel_command() {
 pub(crate) fn update_command(
     owner: &'static crate::sim_world::WorldCell,
     form: usize,
-    begin: Option<&std::sync::Arc<ee_sim::world::camera_targets::CameraTargets>>,
+    begin: Option<&std::sync::Arc<ee_render::camera::GameCamera>>,
     sim_world: &mut ee_sim::World,
 ) {
     use crate::hud::hud_views;
@@ -1280,6 +1265,7 @@ pub(crate) fn update_command(
                 drag = Gesture::new(
                     CTL_COMMAND_UNITS,
                     obj_direct::view_rect(),
+                    #[cfg(not(test))]
                     camera,
                     #[cfg(not(test))]
                     owner.graphics(),

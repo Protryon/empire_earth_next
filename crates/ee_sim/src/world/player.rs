@@ -22,7 +22,7 @@ pub struct ComputerPlayer {
     pub objects: EeCpObjects,
     /// Lobby choice consumed on the first AI turn. Saves already carry
     /// the resulting civilization and purchased upgrades.
-    pub starting_civilization: Option<&'static [u8]>,
+    pub starting_civilization: Option<crate::cp::events::CivilizationFile>,
 }
 
 impl ComputerPlayer {
@@ -127,6 +127,12 @@ impl Player {
     pub fn as_handle(&self) -> u64 {
         debug_assert!(self.key.is_some(), "a player has no handle before a world registers it");
         PlayerHandle::opt_u64(self.key)
+    }
+
+    /// The handle the player got when a world took it in. No later player in its slot has the same.
+    #[inline]
+    pub fn handle(&self) -> PlayerHandle {
+        self.key.expect("a player has no handle before a world takes it in")
     }
 
     /// Raw `mPlayerID` value.

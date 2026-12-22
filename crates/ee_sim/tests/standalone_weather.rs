@@ -12,6 +12,14 @@ mod climate;
 use climate::install_terrain;
 use ee_sim::World;
 
+fn seed(store: &WorldStore) -> u32 {
+    store.inspect(|world| world.gameplay_seed())
+}
+
+fn reseed(store: &WorldStore, seed: u32) {
+    store.update(|world| world.restore_gameplay_seed(seed));
+}
+
 fn set_weather(store: &WorldStore, enabled: bool) -> Option<ee_sim::world::environment::WeatherProjection> {
     store
         .update(|w| w.storms.set_weather(enabled))
@@ -38,7 +46,6 @@ impl Session {
                 manager,
                 time,
                 &shared.recording,
-                &shared.random,
                 schedule,
                 sim_world,
             )
@@ -69,10 +76,10 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
         world.storms.install_manager(1);
         world.storms.add_state(1, 11, snow);
     });
-    a.random.set_seed(17);
+    reseed(&live.store, 17);
     let before = live.advance(1, 50, &mut schedule);
     assert!(!before[0].moved);
-    assert_eq!(a.random.seed(), 17);
+    assert_eq!(seed(&live.store), 17);
     assert_eq!(schedule.wind, 1.25e-6 + 1e-8);
     assert_eq!(schedule.next_step, 200);
 
@@ -141,7 +148,7 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
         assert!(storms.in_snow([4, 4]));
         assert!(!storms.in_snow([8, 4]));
     });
-    b.random.set_seed(a.random.seed());
+    reseed(&loaded.store, seed(&live.store));
     let mut reference = URandom::new(17);
     let stay = reference.generate_range(15000., 45000.);
     let deadline = 200 + (1.5 * stay).round_ties_even() as u32;
@@ -170,7 +177,7 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
         assert_eq!(schedule, resumed);
         for store in [&live.store, &loaded.store] {
             store.inspect(|world| {
-                assert_eq!(world.shared.random.seed(), reference.seed);
+                assert_eq!(world.gameplay_seed(), reference.seed);
                 assert_eq!(world.storms.in_snow([8, 4]), state != 6);
                 assert!(!world.storms.in_snow([1, 4]));
             });
@@ -185,8 +192,7 @@ fn staged_snow_replays_movement_linger_and_expiry_without_a_renderer() {
 #[test]
 fn reverse_sweep_releases_snow_before_the_rain_probe_and_wind_draw() {
     let session = Session::new();
-    let shared = session.store.shared();
-    shared.random.set_seed(1);
+    reseed(&session.store, 1);
     let mut rain = StormState { fields: new_fields(STORM_RAIN), ..Default::default() };
     rain.fields.mState = 7;
     rain.fields.mNextMoveTime = 1000;
@@ -222,7 +228,7 @@ fn reverse_sweep_releases_snow_before_the_rain_probe_and_wind_draw() {
     reference.generate();
     let target = reference.generate_range(1.25e-6, 1.4285714e-6);
     assert_eq!(schedule.target, target);
-    assert_eq!(shared.random.seed(), reference.seed);
+    assert_eq!(seed(&session.store), reference.seed);
     assert_eq!((schedule.state, schedule.next_step), (0, 200));
     assert!(session.store.update(World::take_outputs).is_none());
 }
@@ -250,7 +256,7 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
             ..world.shared.clock.saved()
         })
     });
-    shared.random.set_seed(17);
+    reseed(&session.store, 17);
     let mut draws = URandom::new(17);
     let mut schedule = StormSchedule { next_step: 1000, interval: 1000, max_storms: 0, ..Default::default() };
     let mut yaw = 0.;
@@ -265,7 +271,7 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
         yaw = weather.yaw;
         draws.generate(); // Tick random.
         draws.generate(); // Wind direction.
-        assert_eq!(shared.random.seed(), draws.seed);
+        assert_eq!(seed(&session.store), draws.seed);
         let due = matches!(time, 1000 | 2500);
         assert_eq!(weather.environment_ms, due.then_some(time));
         assert!(session.store.inspect(|world| world.storms.in_snow([2, 2])));
@@ -283,7 +289,7 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
             }
             // Drop the projection without applying any visual effects.
         }
-        assert_eq!(shared.random.seed(), draws.seed);
+        assert_eq!(seed(&session.store), draws.seed);
         let state = session.store.inspect(|world| {
             assert_eq!(world.storms.in_snow([2, 2]), time < 2500);
             world.storms.storm_state(3, 22).map(|snow| snow.fields.mState)
@@ -314,7 +320,6 @@ fn enabled_manager_advances_before_paths_without_consuming_visuals() {
 #[test]
 fn disabling_weather_retires_only_installed_storms_and_blocks_scheduling() {
     let scene = Session::new();
-    let shared = scene.store.shared();
     assert!(set_weather(&scene.store, true).is_none());
     scene.store.update(|world| {
         world.storms.install_manager(1);
@@ -333,9 +338,9 @@ fn disabling_weather_retires_only_installed_storms_and_blocks_scheduling() {
     assert_eq!(scene.store.inspect(|world| world.storms.storm_handles(2)), [21]);
     assert!(set_weather(&scene.store, false).is_none());
     let mut schedule = StormSchedule { interval: 100, max_storms: 1, ..Default::default() };
-    shared.random.set_seed(17);
+    reseed(&scene.store, 17);
     assert!(scene.advance(1, 50, &mut schedule).is_empty());
-    assert_eq!(shared.random.seed(), 17);
+    assert_eq!(seed(&scene.store), 17);
     assert_eq!(schedule.next_step, 0);
     let change = set_weather(&scene.store, true).unwrap();
     assert!(change.enabled && change.removed.is_empty());
@@ -389,8 +394,7 @@ fn run_search(kind: StormKind, staged: bool) -> SearchRun {
     let session = Session::new();
     let owner = &session.store;
     let terrain = install_terrain(owner);
-    let shared = owner.shared();
-    shared.random.set_seed(27);
+    reseed(owner, 27);
     let storm = if staged {
         let handle = owner.update(|sim_world| {
             StormState::spawn_standalone(owner, 1, kind, PlayerId::new(1).unwrap(), &terrain, sim_world)
@@ -402,17 +406,10 @@ fn run_search(kind: StormKind, staged: bool) -> SearchRun {
         let kind = kind as i32;
         let climate = kind.into();
         let route = owner.update(|sim_world| {
-            StormRoute::choose_standalone(
-                owner,
-                climate,
-                &shared.random,
-                PlayerId::new(1).unwrap(),
-                &terrain,
-                sim_world,
-            )
+            StormRoute::choose_standalone(owner, climate, PlayerId::new(1).unwrap(), &terrain, sim_world)
         });
         assert_eq!(route, StormRoute { start: [2, 6], goal: [10, 6] });
-        let footprint = owner.update(|sim_world| route.footprint(owner, climate, &shared.random, sim_world));
+        let footprint = owner.update(|sim_world| route.footprint(owner, climate, sim_world));
         assert_eq!(footprint.handle, 1);
         assert!(footprint.tiles.len() > 1);
         assert!(footprint.tiles.iter().all(|[x, y]| (0..12).contains(x) && (0..12).contains(y)));
@@ -438,7 +435,7 @@ fn run_search(kind: StormKind, staged: bool) -> SearchRun {
     assert!(moved[0].moved);
     let state = &moved[0].state;
     assert_ne!(state.tiles, original);
-    SearchRun { original, moved: state.tiles.clone(), seed: shared.random.seed() }
+    SearchRun { original, moved: state.tiles.clone(), seed: seed(owner) }
 }
 
 #[test]
@@ -454,9 +451,7 @@ fn loading_a_pending_storm_reissues_the_route_in_the_receiving_world() {
     install_terrain(&source.store);
     let route = StormRoute { start: [2, 6], goal: [10, 6] };
     let mut storm = StormState { fields: new_fields(STORM_RAIN), route, ..Default::default() };
-    let visited = source.store.update(|sim_world| {
-        route.footprint(&source.store, STORM_RAIN.into(), &source.store.shared().random, sim_world)
-    });
+    let visited = source.store.update(|sim_world| route.footprint(&source.store, STORM_RAIN.into(), sim_world));
     source.store.update(|sim_world| storm.begin(&source.store, visited.tiles, sim_world));
     let mut geometry = MemoryBuffer::new(128, true, 1);
     assert_eq!(save_footprint(&mut FileFieldIo(&mut geometry), &storm.tiles, storm.center), 0);
@@ -557,8 +552,7 @@ mod offline_weather {
 
         fn start_at(time: f32, ticks: u32) -> Self {
             let store = Arc::new(WorldStore::new(World::new()));
-            let shared = store.shared();
-            shared.random.set_seed(27);
+            reseed(&store, 27);
             store.update(|world| {
                 world.install_legacy_physics(EeUnitsPhysicsSaved {
                     mGameClock: time,
@@ -596,13 +590,13 @@ mod offline_weather {
             let target = store.shared();
             let saved = self.store.shared().clock.saved();
             store.update(|world| world.install_legacy_physics(saved));
-            target.random.set_seed(self.store.shared().random.seed());
+            reseed(&store, seed(&self.store));
             let climate = Climate::install(&store, Some(&bytes)).unwrap();
             if saved.mTickTime == 500. {
                 store.update(|world| world.set_standalone_rate(3, 1.5));
             }
             assert_eq!(target.clock.saved(), saved);
-            assert_eq!(target.random.seed(), self.store.shared().random.seed());
+            assert_eq!(seed(&store), seed(&self.store));
             assert_eq!(climate.save(&store).unwrap(), bytes);
             Self { store, climate, time_of_day: self.time_of_day, yaw: self.yaw }
         }
@@ -630,7 +624,10 @@ mod offline_weather {
             }
         }
         assert_eq!(live.observation(), resumed.observation());
-        assert_eq!(live.store.shared().random.seed(), resumed.store.shared().random.seed());
+        assert_eq!(
+            live.store.inspect(|world| world.gameplay_seed()),
+            resumed.store.inspect(|world| world.gameplay_seed())
+        );
     }
 
     #[test]
@@ -693,7 +690,7 @@ mod offline_weather {
             let a = live.store.shared();
             let b = replay.store.shared();
             assert_eq!(a.clock.saved(), b.clock.saved());
-            assert_eq!(a.random.seed(), b.random.seed());
+            assert_eq!(seed(&live.store), seed(&replay.store));
             assert_eq!(live.store.update(World::take_outputs), replay.store.update(World::take_outputs));
             // First after request completion, then after a move on a non-due tick.
             if tick == 2 || tick == 6 {
@@ -711,9 +708,7 @@ mod offline_weather {
 
 fn next_effect(store: &WorldStore) -> u32 {
     store.update(|sim_world| {
-        StormRoute { start: [2, 6], goal: [10, 6] }
-            .footprint(store, STORM_RAIN.into(), &store.shared().random, sim_world)
-            .handle
+        StormRoute { start: [2, 6], goal: [10, 6] }.footprint(store, STORM_RAIN.into(), sim_world).handle
     })
 }
 
@@ -804,7 +799,7 @@ fn turn_rejects_a_different_storm_cap_before_changing_the_clock_or_rng() {
     install_terrain(&live.store);
     live.store.update(World::start_offline_projectiles);
     let _ = live.store.update(World::take_outputs);
-    live.store.shared().random.set_seed(438);
+    live.store.update(|world| world.restore_gameplay_seed(438));
     live.store.update(|world| {
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 12, ..world.shared.clock.saved() })
     });
@@ -919,13 +914,13 @@ fn native_weather_binds_effect_footprints_by_id_before_starting_paths() {
             .store
             .update(|sim_world| StormSchedule::restore_native(&session.store, 7, true, 4, bytes, geometry, sim_world))
     };
-    session.store.shared().random.set_seed(0x87ae);
+    session.store.update(|world| world.restore_gameplay_seed(0x87ae));
     assert!(load(data, &footprints[..1]).is_err());
     assert!(load(&data[..data.len() - 1], &footprints).is_err());
     assert!(session.store.inspect(|w| w.storms.enabled_manager()).is_none());
     let mut restored = load(data, &footprints).unwrap();
     assert!(load(data, &footprints).is_err());
-    assert_eq!(session.store.shared().random.seed(), 0x87ae);
+    assert_eq!(session.store.inspect(|world| world.gameplay_seed()), 0x87ae);
     assert_eq!((restored.max_storms, restored.next_step, restored.interval), (4, 7001, 550));
     for shape in &footprints {
         let state = session.store.inspect(|w| w.storms.storm_state(7, shape.effect as usize)).unwrap();
@@ -951,8 +946,7 @@ fn invalid_checkpoint_never_installs_partial_storms() {
     let bytes = schedule.checkpoint(&origin.store, 7).unwrap();
     origin.store.update(|world| world.storms.add_state(7, 11, state));
     assert!(schedule.checkpoint(&origin.store, 7).is_err());
-    let dest = target.store.shared();
-    dest.random.set_seed(37);
+    reseed(&target.store, 37);
     let mut bad_flag = bytes.clone();
     bad_flag[0] = 2;
     let mut path = bytes.clone();
@@ -968,7 +962,7 @@ fn invalid_checkpoint_never_installs_partial_storms() {
             sim_world
         )
         .is_err()));
-        assert_eq!(dest.random.seed(), 37);
+        assert_eq!(seed(&target.store), 37);
         assert!(target.store.inspect(|world| world.storms.enabled_manager()).is_none());
         assert!(target.store.inspect(|world| world.storms.storm_state(4, 11)).is_none());
     }
@@ -1014,7 +1008,6 @@ fn advance_paths(session: &Session) {
 #[test]
 fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     let live = extended_route(false);
-    let shared = live.store.shared();
     live.store.update(|world| world.storms.install_manager(1));
     let mut schedule = StormSchedule::default();
     for (effect, kind) in [(33, STORM_RAIN), (22, STORM_SNOW)] {
@@ -1042,8 +1035,7 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
     assert!(changed.store.inspect(|world| world.storms.enabled_manager()).is_none());
 
     let restored = extended_route(false);
-    let other = restored.store.shared();
-    other.random.set_seed(shared.random.seed());
+    reseed(&restored.store, seed(&live.store));
     let mut invalid = bytes.clone();
     let at = invalid.len() - 4;
     invalid[at..].copy_from_slice(&499i32.to_le_bytes());
@@ -1073,7 +1065,7 @@ fn partially_expanded_storms_resume_the_shared_graph_budget_in_queue_order() {
             assert_eq!(original.state.path, replay.state.path);
             assert_eq!(original.state.request == 0, replay.state.request == 0);
         }
-        assert_eq!(shared.random.seed(), other.random.seed());
+        assert_eq!(seed(&live.store), seed(&restored.store));
         if a.iter().all(|entry| entry.state.request == 0) {
             done = true;
             break;
@@ -1188,19 +1180,17 @@ fn match_archive_resumes_rain_and_snow_during_search_and_after_motion() {
     let seat = Seat::human(PlayerId::new(1).unwrap());
     let roster = Roster { seats: vec![seat], teams: vec![] };
     live.update(|world| roster.install(world)).unwrap();
-    let session = live.shared();
     live.update(|world| {
         world.set_standalone_rate(1, 1.);
         world.install_legacy_physics(EeUnitsPhysicsSaved { mTicksToProcess: 96, ..world.shared.clock.saved() })
     });
-    session.random.set_seed(27);
+    reseed(&live, 27);
     live.update(|world| world.storms.install_manager(1));
     // Keep both storms above the 45-tile dissipation threshold so each
     // follows the long route across several 15-second movement deadlines.
     for kind in [STORM_RAIN, STORM_SNOW] {
         let route = StormRoute { start: [0, 0], goal: [11, 11] };
-        let handle =
-            live.update(|sim_world| route.footprint(live.as_ref(), kind.into(), &session.random, sim_world).handle);
+        let handle = live.update(|sim_world| route.footprint(live.as_ref(), kind.into(), sim_world).handle);
         let mut state = StormState { fields: new_fields(kind), route, ..Default::default() };
         live.update(|sim_world| {
             state.begin(live.as_ref(), (0..7).flat_map(|x| (0..7).map(move |y| [x, y])).collect(), sim_world)
@@ -1272,7 +1262,6 @@ fn first_native_tick_always_turns_the_wind_but_only_enabled_due_weather_rolls() 
     for (enabled, deadline, due) in [(false, 0, false), (true, 1501, false), (true, 1500, true)] {
         let session = Session::new();
         install_terrain(&session.store);
-        let shared = session.store.shared();
         session.store.update(|world| {
             world.install_legacy_physics(EeUnitsPhysicsSaved {
                 mGameClock: 1000.,
@@ -1293,7 +1282,7 @@ fn first_native_tick_always_turns_the_wind_but_only_enabled_due_weather_rolls() 
         }
         .save_weather_fields(&mut file)
         .unwrap();
-        shared.random.set_seed(8);
+        reseed(&session.store, 8);
         let schedule = session.store.update(|sim_world| {
             StormSchedule::restore_native(&session.store, 1, enabled, 3, file.contents(), &[], sim_world).unwrap()
         });
@@ -1310,7 +1299,7 @@ fn first_native_tick_always_turns_the_wind_but_only_enabled_due_weather_rolls() 
         assert_eq!(weather.yaw, yaw);
         assert_eq!(weather.daylight, Some(0.5 + (0.125 + 0.5 * 0.0016666667)));
         assert_eq!(weather.environment_ms, due.then_some(1500));
-        assert_eq!(shared.random.seed(), expected.seed);
+        assert_eq!(seed(&session.store), expected.seed);
         let (_paths, update) = session.store.update(|sim_world| storms.advance_storms(sim_world));
         assert_eq!(update.is_some(), due);
         if let Some(update) = update {
@@ -1319,6 +1308,6 @@ fn first_native_tick_always_turns_the_wind_but_only_enabled_due_weather_rolls() 
             assert_eq!(update.schedule.target, expected.generate_range(1.25e-6, 1.4285714e-6));
             assert_eq!(update.schedule.next_step, 4500);
         }
-        assert_eq!(shared.random.seed(), expected.seed);
+        assert_eq!(seed(&session.store), expected.seed);
     }
 }

@@ -5,6 +5,7 @@
 
 #![allow(clippy::unnecessary_cast)] // c_long is i32 on Windows, i64 on LP64
 
+use crate::ids::PlayerHandle;
 use crate::units::rust_goal::GoalAction;
 
 use super::more::EeAiUnitsTuning;
@@ -35,7 +36,7 @@ pub(super) fn can_place(
     y: i32,
     sim_world: &crate::World,
 ) -> bool {
-    crate::units::uu_ffi::can_build_at(owner, me.0, ty, [x, y], true, sim_world)
+    crate::units::uu_ffi::can_build_at(owner, me.0.raw_u64(), ty, [x, y], true, sim_world)
 }
 
 /// Map dimensions come from the continent manager. Its previous dimensions
@@ -50,13 +51,13 @@ pub(super) fn map_size(world: &crate::World, has_map: bool) -> (i32, i32) {
 pub(super) fn wall_line(
     owner: &dyn crate::world::game_hooks::GameWorld,
     [from, to]: [[i32; 2]; 2],
-    recording: &std::sync::Arc<crate::app::capture::Recording>,
+    world: &crate::World,
 ) -> Vec<(i32, i32)> {
-    let n = crate::units::uu_note::Note::for_session(37, Some(crate::units::uu_note::Session::borrowed(recording)));
+    let n = crate::units::uu_note::Note::begin(world, 37);
     n.i(from[0].into()).i(from[1].into()).i(to[0].into()).i(to[1].into());
     let tiles = crate::units::uu::wall_line(
         &mut crate::units::uu_host::Session(owner),
-        &crate::units::uu_line::CombatCapture::new(recording),
+        &crate::units::uu_line::CombatCapture::new(&world.shared.recording),
         from,
         to,
     );
@@ -70,7 +71,7 @@ pub(super) fn wall_line(
 pub(super) fn facts(
     state: StateRef,
     seat: &CommandSeat<'_>,
-    gaia: u64,
+    gaia: Option<PlayerHandle>,
     own_id: Option<i32>,
     handle: u64,
     f: &mut EeAiUnitsFacts,
@@ -163,6 +164,9 @@ pub(super) fn tuning(
     t.all_managers = options.mResources == 5;
     t.epoch_start = options.mEpochStart;
     t.epoch_end = options.mEpochEnd;
+    t.era_start = w.tech().era_number(options.mEpochStart);
+    t.era_end = w.tech().era_number(options.mEpochEnd);
+    t.epoch_count = w.tech().epoch_count();
     t.space = map.is_some_and(|m| m.terrain.is_space_map());
     let kind = map.map_or(0, |m| m.fields.mMapCharacteristics);
 
@@ -230,37 +234,34 @@ pub(super) fn tuning(
 pub(super) fn wall_blocked(me: CpHandle, state: StateRef, published: u64, sim_world: &crate::World) -> bool {
     // Keep the noted ring queries outside the state borrow. The original
     // line stays in the script for the own-wall exception below.
-    let (recording, mut all) = state.read_in(
-        |w, st| (w.shared.recording.clone(), st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>()),
-        sim_world,
-    );
+    let mut all = state.read_in(|_, st| st.tiles.iter().map(|&(x, y)| [x, y]).collect::<Vec<_>>(), sim_world);
     for i in 0..all.len() {
         let p = all[i];
         for radius in 1..=2 {
-            all.extend(crate::units::uu_ffi::square_ring_tiles(&recording, p[0], p[1], radius));
+            all.extend(crate::units::uu_ffi::square_ring_tiles(sim_world, p[0], p[1], radius));
         }
     }
     // U2DPoint's order: lower y first, then larger x
     all.sort_by(|a, b| a[1].cmp(&b[1]).then(b[0].cmp(&a[0])));
     all.dedup();
-    let ((units, blocked), session) = state.read_in(
+    let (units, blocked) = state.read_in(
         |world, st| {
             let result = crate::ai::wall_scan::scan(world, published, &all, |v, class| {
                 if !class.land_building() {
                     return None;
                 }
                 let (x, y) = v.tile_xy();
-                let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me.0)
+                let own_wall = v.player_in(world).is_some_and(|p| p.handle() == me.0.raw_u64())
                     && class.wall()
                     && class.category() != k::CATEGORY_GATE
                     && st.tiles.contains(&(x as i32, y as i32));
                 (!own_wall).then_some(())
             });
-            (result, crate::units::uu_note::Session::from_world(world))
+            result
         },
         sim_world,
     );
-    let n = crate::units::uu_note::Note::for_session(42, Some(session));
+    let n = crate::units::uu_note::Note::begin(sim_world, 42);
     n.t(&all).ids(std::iter::empty());
     n.i(i64::from(units.len() as i32)).ids(units.into_iter());
     blocked.is_some()
@@ -271,12 +272,11 @@ pub(super) fn gate_side(world: &crate::World, player: CpHandle, published: u64, 
     let (units, candidate) = crate::ai::wall_scan::scan(world, published, &[[x, y]], |u, class| {
         (class.wall()
             && u.hit_points() > 0
-            && u.player_in(world)?.handle() == player.0
+            && u.player_in(world)?.handle() == player.0.raw_u64()
             && u.complex_unit_in(world)?.is_built())
         .then(|| (u.tile_xy(), class.unit_type() as u32))
     });
-    let session = crate::units::uu_note::Session::from_world(world);
-    let n = crate::units::uu_note::Note::for_session(41, Some(session));
+    let n = crate::units::uu_note::Note::begin(world, 41);
     n.i(x as i64).i(y as i64);
     n.i(i64::from(units.len() as i32)).ids(units.into_iter());
     drop(n);

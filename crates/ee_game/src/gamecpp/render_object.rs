@@ -77,9 +77,9 @@ fn music_follows_battle() -> bool {
 }
 
 /// `kUnitTypeRoboticFarm`, `kUnitTypeSpaceTurret`, `kUnitTypeOrbitalSpaceStation` (static_asserted by the C++).
-const RO_TYPE_ROBOTIC_FARM: u32 = 0x33a;
-const RO_TYPE_SPACE_TURRET: i64 = 0x302;
-const RO_TYPE_ORBITAL_STATION: i64 = 0x31f;
+const RO_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
+const RO_TYPE_SPACE_TURRET: i64 = ee_data::known::unit::B_SPACE_TURRET as i64;
+const RO_TYPE_ORBITAL_STATION: i64 = ee_data::known::unit::W_ORBITAL_SPACE_STATION as i64;
 /// How far above the ground space turrets and orbital stations are drawn.
 const SPACE_TURRET_HEIGHT: f32 = 0.7;
 const SPACE_STATION_HEIGHT: f32 = 1.5;
@@ -141,7 +141,7 @@ pub(crate) fn orthographic() -> bool {
 /// `gUnitPicker.AddUnit(unit, transformation, pixel size)`.
 fn picker_add(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     unit: P,
     t: &GeTransformation,
     size: f32,
@@ -197,7 +197,7 @@ fn model_in_view(
 
 /// EEInitialiseScene: the light and the time-of-day colour, the fade and letterbox, the scene's flags, the effect
 /// queues, the render units' bars, once per scene, and the shared bitmap.
-pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_sim::world::camera_targets::CameraTargets) {
+pub fn initialise_scene(owner: &crate::sim_world::WorldCell, camera: &ee_render::camera::GameCamera) {
     let scene = session_scene(owner);
     if scene.started() {
         return;
@@ -321,7 +321,7 @@ pub fn restart_frame_clocks(system: &mut ee_render::renderer::system::System, no
 pub fn frame_clocks_and_camera(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
     let time_of_day = crate::gamecpp::records::world_fields(&sim_world.shared).mTimeOfDay;
@@ -448,7 +448,7 @@ pub fn frame_clocks_and_camera(
 pub fn terrain_setup(
     g: &mut ee_render::renderer::system::System,
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     sim_world: &mut ee_sim::World,
 ) {
     let scene = scene_of(g);
@@ -808,7 +808,7 @@ fn ground_z(sim_world: &ee_sim::World, point: [f32; 3]) -> f32 {
 fn fill_frame(
     scene: &GameScene,
     sim_world: &ee_sim::World,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     info: &FrameInfo,
 ) -> EeGfxFillFrame {
     let picked = with_pools(|p| p.picked.clone());
@@ -834,7 +834,7 @@ fn fill_frame(
 /// A unit's opacity this frame and whether it is drawn translucent (EERenderObject::GetUnitOpacity, the C++'s).
 fn unit_opacity(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     candidate: &DrawnUnit,
     sim_world: &ee_sim::World,
 ) -> ee_render::gfx::fill::UnitOpacity {
@@ -846,7 +846,7 @@ fn unit_opacity(
 /// the world read for both pools. Each pool has its own drawing and picker order.
 fn fill_live(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     candidate: &DrawnUnit,
     info: &mut FrameInfo,
     sim_world: &ee_sim::World,
@@ -991,7 +991,7 @@ fn tile_has_tree(tile: P, sim_world: &ee_sim::World) -> bool {
 #[allow(clippy::too_many_arguments)]
 fn fill_doppelganger_object(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     image: &dop::Image,
     x: i32,
     y: i32,
@@ -1068,7 +1068,7 @@ fn fill_doppelganger_object(
 #[allow(clippy::too_many_arguments)]
 fn fill_doppelganger_unit(
     owner: &crate::sim_world::WorldCell,
-    camera: &ee_sim::world::camera_targets::CameraTargets,
+    camera: &ee_render::camera::GameCamera,
     image: &dop::Image,
     layer: Layer,
     x: i32,
@@ -1350,7 +1350,7 @@ fn drawn_unit(
                     scale: pm.scale,
                     frame: pm.frame,
                 };
-                (placed, pm.built_volumes)
+                (placed, pm.built_volumes())
             });
             Some((u.unit_id()?, u.handle() as P, facts, complex, physical))
         },
@@ -1381,7 +1381,7 @@ pub fn fill_render_lists(
     }
     let scene = scene_of(g);
     scene.clocks(|c| c.sway.tick(time));
-    let camera = &session.camera;
+    let camera = &owner.camera;
     terrain_setup(g, owner, camera, sim_world);
     unload_render_objects();
     unload_render_units();

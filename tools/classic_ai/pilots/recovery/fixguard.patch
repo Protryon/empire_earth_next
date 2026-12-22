@@ -1,0 +1,22 @@
+--- a/classic_lua/civ.lua
++++ b/classic_lua/civ.lua
+@@ -385,4 +385,18 @@
+     if not a or not a.player or a.player <= 0 or a.player == memory.me or (memory.allies or {})[a.player]
+         or a.inside or (a.hp or 0) <= 0 or a.action ~= "attack" then return end
+-    if R.d2(a.x, a.y, b.x, b.y) * 10000 <= ((a.range or 0) + 300)^2 then return a end
++    if R.d2(a.x, a.y, b.x, b.y) * 10000 > ((a.range or 0) + 300)^2 then return end
++    -- Keep repairs going while soldiers are fighting beside the
++    -- building or a friendly tower can shoot back.
++    for _, id in ipairs(ai.units{category = "soldier", near = {b.x, b.y, 8}}) do
++        local u = R.unit(id)
++        if u and not u.inside and (u.hp or 0) > 0 and (u.attack or 0) > 0
++            and u.action == "attack" and ai.can_hurt(u.type, a.type) then return end
++    end
++    for _, id in ipairs(ai.units{category = "building", built = true, near = {a.x, a.y, 12}}) do
++        local u = R.unit(id)
++        if u and (u.hp or 0) > 0 and (u.attack or 0) > 0
++            and R.d2(u.x, u.y, a.x, a.y) * 10000 <= (u.range or 0)^2
++            and ai.can_hurt(u.type, a.type) then return end
++    end
++    return a
+ end

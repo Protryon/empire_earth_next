@@ -112,8 +112,8 @@ pub struct Config {
     /// Only gameplay scripts install world bindings. Save checks and
     /// standalone replay interpreters never inherit another state's world.
     pub(crate) world: Option<(crate::world::view::WorldPublication, BindingOwner)>,
-    pub(crate) open: Option<OpenFn>,
-    pub(crate) open_player: super::CpHandle,
+    /// The seat's own bindings, and the seat they act for.
+    pub(crate) open: Option<(OpenFn, super::CpHandle)>,
 }
 
 /// The read token and owner are borrowed together by each unit binding.
@@ -924,8 +924,7 @@ fn setup(l: LuaCtx<'_>) {
     l.set_field(-2, c"random");
     l.push_cfunction(Function::new::<HostCb<CB_KEYS>>());
     l.set_field(-2, c"keys");
-    let (open_fn, player) = with_host(l, |h| (h.config.open, h.config.open_player));
-    if let Some(open) = open_fn {
+    if let Some((open, player)) = with_host(l, |h| h.config.open) {
         open(l, player);
     }
     l.set_field(1, c"ai");
@@ -1074,7 +1073,7 @@ impl LuaHost {
         let host = self.host();
         std::sync::Weak::ptr_eq(original, &std::sync::Arc::downgrade(store))
             && std::sync::Arc::ptr_eq(&host.config.session, world.ai_session())
-            && host.config.open_player == player
+            && host.config.open.is_some_and(|(_, seat)| seat == player)
             && token.matches_world(world)
     }
 
@@ -1454,7 +1453,6 @@ pub(super) fn replay(run: impl FnOnce(LuaCtx<'_>, &LuaHost)) -> String {
         write: None,
         check_memory: false,
         open: None,
-        open_player: Default::default(),
     });
     assert!(host.is_open());
     run(host.ctx(), &host);
@@ -1525,6 +1523,10 @@ mod tests {
         l.set_field(-2, c"used");
     }
 
+    fn opened(open: OpenFn) -> Option<(OpenFn, crate::ai::CpHandle)> {
+        Some((open, crate::ai::CpHandle(crate::ids::PlayerHandle::fixture(1))))
+    }
+
     fn config(seed: u64) -> Config {
         Config {
             session: Default::default(),
@@ -1535,8 +1537,7 @@ mod tests {
             read: None,
             write: None,
             check_memory: false,
-            open: Some(open_test),
-            open_player: Default::default(),
+            open: opened(open_test),
         }
     }
 
@@ -1598,7 +1599,7 @@ mod tests {
         let store = Arc::new(WorldStore::default());
         let weak = Arc::downgrade(&store);
         let mut gameplay = config(12);
-        gameplay.open = Some(|l, _| {
+        gameplay.open = opened(|l, _| {
             l.push_cfunction(Function::new::<TestCb<2>>());
             l.set_field(-2, c"seed");
         });
@@ -1777,7 +1778,7 @@ mod tests {
         let mut other = crate::World::new();
         first.set_ai_seed(0xf123_4567);
         other.set_ai_seed(42);
-        first.shared.random.set_seed(99);
+        first.restore_gameplay_seed(99);
         let mut lua = script(&first, 2);
         assert_eq!(lua.rng_state(), 0xf123_4567_0000_0002);
         assert_eq!(script(&first, 3).rng_state(), 0xf123_4567_0000_0003);
@@ -1786,7 +1787,7 @@ mod tests {
         let mut memory = Vec::new();
         assert!(lua.save_memory(&mut memory));
         let expected = lua.random();
-        assert_eq!(first.shared.random.seed(), 99);
+        assert_eq!(first.gameplay_seed(), 99);
 
         first.clear();
         assert_eq!(script(&first, 2).rng_state(), 2);
@@ -1867,7 +1868,7 @@ mod tests {
     #[test]
     fn failed_setup_releases_the_state_once() {
         let mut settings = config(5);
-        settings.open = Some(|ctx, _| {
+        settings.open = opened(|ctx, _| {
             ctx.error_msg(c"setup failed");
         });
         let host = LuaHost::new(settings);
@@ -1991,8 +1992,7 @@ mod tests {
                         check_memory: num(4) != 0,
                         read: if flags & 2 != 0 { None } else { Some(make_reader(folder.to_path_buf())) },
                         write: if flags & 4 != 0 { None } else { Some(printed.writer()) },
-                        open: if flags & 1 != 0 { Some(open_test) } else { None },
-                        open_player: Default::default(),
+                        open: if flags & 1 != 0 { opened(open_test) } else { None },
                     };
                     let host = LuaHost::new(config);
                     out.push(format!("new {} open={}", &l[4..], host.is_open() as i32));

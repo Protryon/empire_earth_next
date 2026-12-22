@@ -15,6 +15,7 @@ use std::io::Write;
 use ee_data::content::{text_extension, Content};
 use ee_data::dump::dump_table;
 use ee_data::spec::find_table;
+use ee_data::text::Failure;
 
 use ee_base::fs::path_obj::new_memory_file;
 use ee_base::fs::FileHandle;
@@ -106,14 +107,24 @@ const DX_FILE: &CStr = c"C:\\EEX\\Empire Earth\\Database\\EEDataTextFile.cpp";
 /// The verification's line (the C++ case's `__LINE__`).
 const DX_LINE: u32 = 96;
 
-/// The content's reader: a table's text through the current path and folder.
+/// The content's reader: a table's text as the mods left it, else the game's own.
 fn read_text_table(table: &str) -> Option<Vec<u8>> {
+    crate::mods::table(table).or_else(|| read_own_table(&TEXT_DIRECTORY.with_borrow(Clone::clone), table))
+}
+
+/// A table's text through the current path, in `directory`, without the mods.
+pub(crate) fn read_own_table(directory: &[u8], table: &str) -> Option<Vec<u8>> {
     let table = table.as_bytes();
     let extension = text_extension(table)?;
-    let mut name = TEXT_DIRECTORY.with_borrow(Clone::clone);
+    let mut name = directory.to_vec();
     name.extend_from_slice(table);
     name.extend_from_slice(extension.as_bytes());
-    let found = super::startup::with_data_path(|path| path.find_owned(&name))?.ok()?;
+    read_data_file(&name)
+}
+
+/// A file through the current path.
+pub(crate) fn read_data_file(name: &[u8]) -> Option<Vec<u8>> {
+    let found = super::startup::with_data_path(|path| path.find_owned(name))?.ok()?;
     let spec = found.into_handle();
     let data = read_whole_file(spec);
     file_delete(spec);
@@ -228,6 +239,21 @@ pub(crate) fn find_in_data_path(name: &CStr, file: &mut FileHandle, sim_world: &
     DX_OK
 }
 
+/// The eras of the epochs, by their ids: the tech tree has been compiled on this thread.
+pub(crate) fn eras() -> ee_data::era::Eras {
+    with_content(br"db\", |content| {
+        let index = content.ids("epochs").unwrap_or_default();
+        ee_data::era::Eras::of_ids(index.ids.values().map(|id| &id[..]))
+    })
+}
+
+/// The rows whose numbers saved games and scenarios hold.
+pub(crate) fn saved_rows() -> ee_data::saved_rows::Rows {
+    let mut rows = with_content(br"db\", |content| ee_data::saved_rows::Rows::of(content).unwrap_or_default());
+    rows.mods.clone_from(&crate::mods::active().simulation);
+    rows
+}
+
 /// Both tables have now been compiled on this thread. Use the same Content
 /// indexes that resolved their cross-references, without a world borrow.
 pub(super) fn capture_ai_names(session: &ee_sim::ai::Session) {
@@ -259,7 +285,11 @@ pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Resul
         m.extend_from_slice(b": not a db table with a text form");
         return failed(&m, sim_world);
     };
-    let compiled = with_content(&directory, |c| c.compile(t));
+    let compiled = with_content(&directory, |c| {
+        let bytes = c.compile(t)?;
+        ee_data::known::check(t.name, &*c.ids(t.name)?).map_err(|e| Failure::new(e.into_bytes()))?;
+        Ok::<_, Failure>(bytes)
+    });
     let data = match compiled {
         Ok(bytes) => bytes,
         Err(err) => {
@@ -271,6 +301,18 @@ pub(crate) fn compile_table(name: &[u8], sim_world: &mut ee_sim::World) -> Resul
     };
     dump_content(&stem, &data);
     Ok(data)
+}
+
+/// Tells the player which mods are on and do not run: the game goes on without them.
+pub(crate) fn report_mod_problems(sim_world: &mut ee_sim::World) {
+    let mods = crate::mods::active();
+    if !mods.simulation.is_empty() {
+        ee_base::error::debug_out(format!("mods: {}\n", mods.simulation.join(", ")).as_bytes());
+    }
+    if !mods.problems.is_empty() {
+        let text = mods.problems.join("\n");
+        super::message_show(c"Empire Earth: mods", &c_text(text.as_bytes()), DX_MESSAGE_ERROR, sim_world);
+    }
 }
 
 /// EELoadRules: the rules documents (next to the db tables, db\combat.yaml ...) read into the game's rules through

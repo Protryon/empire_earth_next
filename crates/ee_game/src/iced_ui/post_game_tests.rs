@@ -666,8 +666,7 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
     use ee_sim::units::player_kind::EeUnitsPlayerKindTag::{Computer, Human};
 
     let mut arena = ee_sim::World::new();
-    let random = arena.shared.random.clone();
-    random.set_seed(11);
+    arena.restore_gameplay_seed(11);
     arena.install_legacy_physics(ee_sim::units::physics_save::EeUnitsPhysicsSaved {
         mGameTime: 10_000,
         ..arena.shared.clock.saved()
@@ -693,8 +692,8 @@ fn negative_military_score_renders_signed_without_bar_or_gold_star() {
         default_name: Some(b"Computer"),
         recording: Default::default(),
     };
-    let sheet = ScoreSheet::capture(&arena, &players, settings, &random);
-    let scores = sheet.calculate();
+    let sheet = ScoreSheet::capture(&arena, &players, settings);
+    let scores = sheet.calculate(&mut arena);
     let history =
         scores.publish(&mut arena, &players, ArchiveSettings { teams: [0; 16], recording: Default::default() });
     let stats_history = StatsHistory {

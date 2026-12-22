@@ -59,7 +59,7 @@ impl GeStart for GameStart<'_> {
             let owner = crate::ge::rastobj::RasterizerId::of(record).address();
             (
                 EeGeRasterizer::new(&GameRasterizerHost, owner, "Direct3D Hardware TnL"),
-                crate::dx7::rastobj::EeDx7Rasterizer::create(owner, true),
+                crate::dx7::rastobj::EeDx7Rasterizer::create(owner),
             )
         });
         record

@@ -85,6 +85,7 @@ pub(crate) fn apply_civilization_file(
             if let Some(capture) = purchase.capture() {
                 crate::civilization::civ_capture::manager(&mut io, capture);
             }
+            let purchase = if io.civf_in_scenario_editor() { purchase.without_traits() } else { purchase };
             purchase.finish(sim_world);
             0
         }
@@ -114,7 +115,7 @@ pub(crate) fn apply_player_civilization(
 /// `EEProcessTimerExpired`.
 pub fn ee_screens_cb_timer_expired(sim_world: &mut ee_sim::World) -> i32 {
     let Some(manager) = crate::ui_runtime::ui_objects::manager() else { return 0 };
-    civ_whole::process_timer_expired(&mut Host::for_owner(manager.owner), &manager.session.camera, sim_world)
+    civ_whole::process_timer_expired(&mut Host::for_owner(manager.owner), &manager.owner.camera, sim_world)
 }
 
 /// The builder's host outside a game session (nothing it does here purchases upgrades).

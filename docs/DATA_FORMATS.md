@@ -121,34 +121,25 @@ Not loaded although they are present or referenced:
   means the original is used, with no error. config.yaml `graphics: texture_resolution` (0, 2 or 4; the settings' video
   tab "Textures: Original / 2x Upscale / 4x Upscale") picks the set: 0 loads only `Data\Textures`; 4 loads
   `textures-4x\<name>` when it is on the path, else `textures\<name>`; 2 loads the same pack file with one more MIP
-  level dropped, so the GPU surface is half its size (a 2x2 box filter, `DX7Surface::CopyWithFilter`). The texture
-  quality setting ("MIP Levels to Drop") stacks on top. Every texture the texture manager loads may come from the
-  pack: world skins, terrain and effects, UI pieces, buttons and background tiles
-  (`GETextureDescription::mUseTexturePack`, true by default; the right drag's facing arrow too, whose zeroed
-  description had kept it out). So do the pictures read around the manager: the mouse pointers
+  level dropped, so the GPU texture is half its size (a 2x2 box filter, `renderer/textures.rs`). The texture
+  quality setting ("MIP Levels to Drop") stacks on top. Every texture the renderer's library loads may come from the
+  pack (`TextureRequest::use_pack`): world skins, terrain and effects. So do the pictures read around the library: the mouse pointers
   (`RTSMouse::LoadPointer`) and the mini map's flare (`preferences::pack_texture_png`), every iced screen's and the
   HUD's pieces (`theme::texture`), and the editor's terrain previews (halved by their logical size, so the pack's
   file keeps its detail). Pictures read as data (`textures\ColorPalette`, `WaterPalette`, `Volcano`) never do.
-  They are read around the texture manager, and the pack lookup also refuses them by name. The few `textures\`
+  They are read around the library, and the pack lookup also refuses them by name. The few `textures\`
   pictures the pack does not hold on purpose (the palettes, `white_*` fills, `dither`, `DottedLine`, `AreaEffect`,
   `CircleAreaEffect`, `UnitSelection`, `sfx_black`, a few `fx_*`) load the original. A test keeps it so
-  (`gamecpp/texture_pack_scan_tests.rs`): every source line that can read a `textures\` file past the manager (a
+  (`gamecpp/texture_pack_scan_tests.rs`): every source line that can read a `textures\` file past the library (a
   `Data/Textures/` path, a PNG decode, a search-path read, a `textures\` literal given to the renderer's name cache,
   a load with the pack off) is listed there with its reason, and a new one fails until it goes through the pack.
-  A pack surface has two sizes. Its **logical** size is the original's (`GESurface::GetWidth`/`GetHeight`,
-  `GETexture::GetWidth`, ...), and every layout, source rectangle, sprite cell, hot spot and UV the game computes uses
-  it, so the 2D code is unchanged. Its **pixel** size is 4x (2x at resolution 2): `GESurface::GetPixelWidth`/
-  `GetPixelHeight`, `GetLogicalShift`. The conversion happens at the bottom. `DX7Surface::CopyTo`, `CopyWithFilter` and
-  `Clear` scale logical rectangles to each surface's pixels, and `Lock`/`GetBytesPerRow` address pixels.
-  `GETexture::GetNumMipLevelsToDrop` stays the caller's drop, because the 2D code rebuilds the original size as
-  `GetWidth() << drop`. A pack texture always gets MIP levels, and a "no MIP filter" stage becomes point MIP
-  filtering, so art drawn smaller than its pixels (most UI at window size) is minified from a box-filtered level,
-  not point-sampled from the big one. Grid backgrounds keep their clamp addressing (no seams).
+  The game sees the original's name and load; only the renderer's texture is 4x its size (2x at resolution 2). A
+  picture the game measures itself (a pointer, a preview) is measured in the original's pixels. A pack texture bigger
+  than its original always gets MIP levels (`TexturePack::load_plan`).
   The cache is keyed by name, so a texture's first load decides the file for every user of that name.
   The setting applies to textures loaded after it changes. Textures already cached keep theirs until they are
-  released, so the settings screen says to restart. `GETextureManager::SetTexturePack`, `EESetTextureResolution`
-  (EEPreferences.cpp). `EE_TEXTURE_PACK_LOG=1` prints every pack texture the GE manager loads with both sizes, and
-  every texture read that bypassed the pack: `texture pack: <loader> read textures\<name> although the pack has
+  released, so the settings screen says to restart. `EE_TEXTURE_PACK_LOG=1` prints every texture read that bypassed
+  the pack: `texture pack: <loader> read textures\<name> although the pack has
   textures-4x\<name>` (a read of an original the pack holds while the pack is on: the search path's reads, the
   renderer's and the sky's fallbacks, the iced screens' `theme::texture`; `renderer::texture_pack_log`, once per
   line). `EE_TEXTURE_PACK_LOG=all` also logs every such read, pack or original. The lines go to the game's log.
@@ -2556,13 +2547,14 @@ the game's `EEDataText::Content`):
 Runtime ids: an epoch's tech id is its position (0..count - 1, as the original's 0..14); techs keep their mID, and
 a tech's epoch is the block it was loaded in (`EETechTreeEpochOf`), no longer `id / 1000 - 1`: an epoch inserted in
 the middle moves the later epochs up one place and keeps every tech's id, so the code's tech constants (`kTech*`)
-keep working. References to a tech may name an epoch (`mPrerequisite1: bronze_age`); tech and unit epoch fields
-(`mEpoch`, `mObsoleteEpoch`) reference epochs, `never` is the epoch count (the original's 15). The code's epoch
-constants (`kTechEpochBronze` ...) are the vanilla positions: an inserted epoch shifts what the code's remaining
-per-epoch rules (the AI's tables) mean for the epochs after it; the epoch media are data (8.8).
+keep working. References to a tech may name an epoch (`mPrerequisite1: bronze_age`). A tech's `mEpoch` and
+`mObsoleteEpoch` reference epochs; `never` is the epoch count (the original's 15). A unit's `mEpoch` (dbobjects) names its
+own epoch, `none` for no epoch; the record counts from 1. The per-epoch rules in the code and the AI scripts go by
+era (`ee_data::era`, `data/ai/lib/era.lua`): the last epoch up to a place that they know by id, so an inserted epoch
+plays as the one before it and moves no rule. The epoch media are data (8.8).
 
 `eedata.py doc epochs TEXTDIR [OUT.md]` writes a readable table of it (the tables are the source of truth);
-`eedata.py extra --epoch` inserts a 16th epoch for the tests.
+`eedata.py extra --epoch` inserts a 16th epoch for the tests, `--front-epoch` puts one before all others.
 
 ### 8.8 The rules documents (format 3)
 

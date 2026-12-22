@@ -1,6 +1,7 @@
 //! AI commands use game messages or an immediate stance update. Keep values on the stack so a Lua
 //! budget error never skips a destructor.
 
+use crate::ids::PlayerHandle;
 use crate::message_ids::EEMessageID;
 use crate::netmsg::bodies::Record;
 
@@ -30,12 +31,12 @@ pub(super) enum Execution {
 pub(super) struct CommandSlot<'t> {
     /// Resolve the sender from the published roster, even while loading.
     pub roster: Option<crate::world::WorldView<'t>>,
-    pub player: u64,
+    pub player: PlayerHandle,
 }
 
 pub(super) struct RestoreSlot {
     saved: Option<(crate::ids::PlayerId, u8)>,
-    selection: Option<u64>,
+    selection: Option<PlayerHandle>,
 }
 
 pub(super) enum CommandStep {
@@ -43,13 +44,13 @@ pub(super) enum CommandStep {
     Complete(Option<crate::ids::GroupId>),
     /// Release the world before an order can reenter. Keep the resolved sender
     /// and restore any temporary slot only after dispatch returns.
-    Dispatch { sender: Option<u64>, restore: Option<RestoreSlot> },
+    Dispatch { sender: Option<PlayerHandle>, restore: Option<RestoreSlot> },
 }
 
 impl<'t> CommandSlot<'t> {
     pub(super) fn begin(self, world: &mut crate::World, mode: Execution, record: &Record<'_>) -> CommandStep {
         let restore = (mode != Execution::AsIs).then(|| {
-            let saved = world.player_id_of_addr(self.player as usize).and_then(|id| {
+            let saved = world.player_id_of_addr(self.player).and_then(|id| {
                 let p = world.player_mut(id)?;
                 Some((id, std::mem::replace(&mut p.rts.mSlot, BORROWED_SLOT)))
             });
@@ -61,9 +62,9 @@ impl<'t> CommandSlot<'t> {
                 slot,
                 (1..header.num_players())
                     .filter_map(|i| header.in_arena(world).player(i as usize))
-                    .map(|p| (p.handle(), p.slot())),
+                    .map(|p| (p.key(), p.slot())),
             ),
-            None => crate::netmsg::bodies::command_sender(world, slot).map(|p| p.as_handle()),
+            None => crate::netmsg::bodies::command_sender(world, slot).map(|p| p.handle()),
         };
         let rejected = matches!(mode, Execution::Selection | Execution::BorrowedChecked) && sender != Some(self.player);
         if rejected || record.apply_local(world, sender) {
@@ -142,7 +143,7 @@ mod tests {
         let mut world = crate::World::new();
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 5;
-        let player = world.name_player(&mut p);
+        let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut p)).unwrap();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
         // An empty published roster takes precedence over installed players.
@@ -183,12 +184,12 @@ mod tests {
         let mut p = Box::new(crate::world::Player::new());
         p.rts.mSlot = 7;
         p.objects.mActiveGroup = Some(group);
-        let player = world.name_player(&mut p);
+        let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut p)).unwrap();
         let id = crate::ids::PlayerId::new(1).unwrap();
         world.set_player(id, p);
         let mut published = crate::world::view_tests::FakeWorld::default();
         published.rts.mNumPlayers = 2;
-        published.rts.mPlayers[1] = player as usize;
+        published.rts.mPlayers[1] = player.raw();
         let roster = Some(crate::world::WorldView::fixture(&published));
         let order = message(EEMessageID::kMessageLockUnlock, Execution::Selection, &[Value::I(1)]);
         let CommandStep::Complete(Some(active)) = start(CommandSlot { roster, player }, &mut world, &order) else {
@@ -207,7 +208,7 @@ mod tests {
         buyer.saved.mResourceCaps[2] = 0;
         buyer.saved.mResourceCaps[5] = 10_000;
         buyer.saved.mResourceTrade[0] = 0;
-        let player = world.name_player(&mut buyer);
+        let player = crate::ids::PlayerHandle::from_u64(world.name_player(&mut buyer)).unwrap();
         let id = crate::ids::PlayerId::new(2).unwrap();
         world.set_player(id, buyer);
         let mut competitor = Box::new(crate::world::Player::new());
@@ -217,7 +218,7 @@ mod tests {
         let rival = crate::ids::PlayerId::new(1).unwrap();
         published.rts.mPlayers[1] = world.name_player(&mut competitor) as usize;
         world.set_player(rival, competitor);
-        published.rts.mPlayers[2] = player as usize;
+        published.rts.mPlayers[2] = player.raw();
         let order = message(
             EEMessageID::kMessageExchangeResources,
             Execution::BorrowedChecked,

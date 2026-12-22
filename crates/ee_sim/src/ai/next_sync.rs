@@ -161,7 +161,7 @@ fn sync_dump_uses_rts_slot_order_and_computer_only_fields() {
     published.rts.mPlayers[2] = b as usize;
     published.rts.mPlayers[3] = published.rts.mPlayers[0];
     let view = crate::world::WorldView::fixture(&published).in_arena(&world);
-    assert_eq!(computer_players(Some(view)), [super::CpHandle(a)]);
+    assert_eq!(computer_players(Some(view)), [super::CpHandle(crate::ids::PlayerHandle::from_u64(a).unwrap())]);
     assert!(computer_players(None).is_empty());
     let slots: Vec<_> = view.published_players().map(|p| p.handle()).collect();
     assert_eq!(slots, [a, b]);

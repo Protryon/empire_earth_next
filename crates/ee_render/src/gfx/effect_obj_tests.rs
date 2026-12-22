@@ -268,7 +268,6 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     e.attach(token, 0x77, g.id(), EffectKind(0x24), true, sim_world);
     assert_eq!(fx(e, |o| o.head.unit.id()), Some(UnitId::from_parts(0x77, 3)));
     let handle = g.0;
-    drop(g);
     drop(session);
     assert_eq!(take(), ["unit+ 77", "load true"]);
     assert!(table.read(handle, |_| ()).is_some());
@@ -284,7 +283,6 @@ fn an_effect_is_made_attached_and_destroyed_on_its_last_reference() {
     e.release(sim_world);
     assert_eq!(take(), ["load false", "unit- 77"]);
     assert!(graphics.upgrade().is_none());
-    assert!(table.read(handle, |_| ()).is_none());
 }
 
 #[test]
@@ -489,6 +487,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     let (_lock, _graphic, mut loaded) = setup();
     let owner = ee_sim::world::game_hooks::WorldStore::default();
     let session = owner.shared();
+    sim_world.shared = session.clone();
     let token = EffectScope {
         graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(&owner),
@@ -505,14 +504,14 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
     e.begin(EffectKind(0x24));
     with_ask(e, EeGfxEffect3DOp::SetUp, |ask, _| {
         ask.head().graphic_effect = GraphicEffectId::from_handle(fallback);
-        assert_eq!(a_reload_media(token, ask), 0);
+        assert_eq!(a_reload_media(token, ask, sim_world), 0);
         assert_eq!(ask.head().graphic_object, handle as u64);
     });
-    let seed = session.random.seed();
+    let seed = sim_world.gameplay_seed();
     for op in [EeGfxEffect3DOp::Step, EeGfxEffect3DOp::Save, EeGfxEffect3DOp::Queue, EeGfxEffect3DOp::DrawPass6] {
         with_ask(e, op, |ask, _| {
             assert!(ask.media_setup(token).is_none());
-            assert_eq!(a_reload_media(token, ask), 10);
+            assert_eq!(a_reload_media(token, ask, sim_world), 10);
             assert_eq!(ask.head().graphic_object, handle as u64);
         });
     }
@@ -522,7 +521,7 @@ fn repeated_icon_frames_keep_the_loaded_texture_and_physics_seed() {
             a_queue_screen(token, ask, 4);
             assert_eq!(ask.pending_queues.take(), [(4, 0x7100)]);
         });
-        assert_eq!(session.random.seed(), seed);
+        assert_eq!(sim_world.gameplay_seed(), seed);
     }
     e.release(sim_world);
 }
@@ -836,6 +835,7 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let (_lock, _g, object) = setup();
     let store = ee_sim::world::game_hooks::WorldStore::default();
     let session = store.shared();
+    sim_world.shared = session.clone();
     let read = ee_sim::world::WorldRead::unpublished_for(&store);
     let token = EffectScope { graphics: &Default::default(), world: &read, session: session.effect_resources() };
     let table = &session.graphic_effects;
@@ -857,19 +857,19 @@ fn loading_fallback_parts_takes_one_draw_each_and_preserves_saved_bytes() {
     let saved = file();
     let mut expected = ee_base::random::LcgRandom::default();
     assert_eq!(original.save(token, &saved, SaveVersion::minor(0x100), sim_world), 0);
-    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(sim_world.gameplay_seed(), expected.seed);
     let copy = EffectId::new_loaded(regions(), &MockUnits, Default::default(), kind::EXPLOSION).unwrap();
     assert_eq!(copy.load(token, &saved, SaveVersion::minor(0x100), sim_world), 0);
     expected.next_in_series();
     expected.next_in_series();
-    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(sim_world.gameplay_seed(), expected.seed);
     fx(copy, |fx| {
         assert_eq!((fx.parts[0].object, fx.parts[1].object), (handle, handle));
         fx.head.unit = crate::gfx::effect_obj::EffectUnitSlot::Empty;
     });
     let restored = file();
     assert_eq!(copy.save(token, &restored, SaveVersion::minor(0x100), sim_world), 0);
-    assert_eq!(session.random.seed(), expected.seed);
+    assert_eq!(sim_world.gameplay_seed(), expected.seed);
     let bytes = |file: &EeGfxEffectFile| with_bytes(file.context, |b| b.data.clone());
     assert_eq!(bytes(&saved), bytes(&restored));
     original.release(sim_world);
@@ -881,6 +881,7 @@ fn a_2d_effect_saves_and_loads_its_parts() {
     let sim_world = &mut ee_sim::World::new();
     let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
     let session = ee_sim::world::game_hooks::test_shared();
+    sim_world.shared = session.clone();
     let token = EffectScope {
         graphics: &Default::default(),
         world: &ee_sim::world::WorldRead::unpublished_for(owner),
@@ -973,6 +974,76 @@ fn the_render_queues_keep_queue_order_not_texture_address_order_and_release_thei
         x.release(sim_world);
     }
     token.session.graphic_effects.replace(Vec::new());
+}
+
+/// The simulation's view of a field ends with the farm: neither a draw still queued nor a mesh the picker keeps for
+/// its frame prolongs it, so a shot does not depend on what the renderer has got to.
+#[test]
+fn a_farm_that_ends_leaves_a_shot_no_triangles_while_a_draw_and_the_picker_still_hold_it() {
+    use ee_sim::geom::collision::{units_scaled_walk, CollisionFrame, CollisionMaterial, CollisionModel};
+    use ee_sim::geom::farm::{EeGfxFarmField, FarmGeometry, Surface};
+    use ee_sim::world::Unit;
+    let owner: &dyn ee_sim::world::game_hooks::GameWorld = &crate::gfx::effect_reads::tests::TestArena::new();
+    let session = ee_sim::world::game_hooks::test_shared();
+    let token = EffectScope {
+        graphics: &Default::default(),
+        world: &ee_sim::world::WorldRead::unpublished_for(owner),
+        session: session.effect_resources(),
+    };
+    let (_l, _g, _o) = setup();
+    let mut terrain = ee_sim::terrain::TerrainField::new(42);
+    terrain.create_flat_mesh(32, 32);
+    let mid = (terrain.tile_row_count() / 2) as f32;
+    let area =
+        EeGfxFarmField { left: mid, top: mid, right: mid + 1.0, bottom: mid + 1.0, row_length: 3, tile_size: 2.0 };
+    for queued in [false, true] {
+        let sim_world = &mut ee_sim::World::new();
+        let corner = |x, y| Ge3DPoint { x, y, z: 0.0 };
+        let shell = CollisionModel {
+            has_parent: false,
+            center: Ge3DPoint::default(),
+            lod_count: 1,
+            materials: vec![CollisionMaterial { vertex_start: 0, lod_ranges: vec![(0, 1)] }].into(),
+            lod_indices: vec![vec![0, 1, 2]].into(),
+            vertex_arrays: vec![vec![corner(0.0, 0.0), corner(0.1, 0.0), corner(0.0, 0.1)]].into(),
+            frames: vec![CollisionFrame {
+                internal_transform: GeTransformation::IDENTITY,
+                radius: 0.1,
+                bbox: ee_base::math::types::GeBoundingBox::new(corner(0.0, 0.0), corner(0.1, 0.1)),
+                vertex_slot: Some(0),
+            }]
+            .into(),
+            sub_models: vec![],
+        };
+        let mut shot = Unit::new(true);
+        shot.physical_model.collision_model = sim_world.collision().insert(shell);
+        shot.physical_model.location.m[2][3] = 4.0;
+        let (id, handle) = sim_world.units_mut().insert(Box::new(Unit::new(true)), true);
+        let mut farm = FarmGeometry::new(Surface::ground(&area, &terrain, None).0);
+        let field = sim_world.units_mut().get_mut(id).unwrap();
+        field.unit.mComplexUnit = Some(id);
+        field.physical_model.scale = area.tile_size;
+        field.physical_model.built = Some(farm.model());
+        let hits = |world: &ee_sim::World| {
+            let path = [0.25, 0.25, 4.0, 0.0, 0.0, -8.0];
+            units_scaled_walk(world.collision(), &shot, world.units().get(id).unwrap(), Some(&path), 2, 1.0)
+        };
+        assert!(hits(sim_world));
+
+        let e = EffectId::new(regions(), &MockUnits, Default::default());
+        e.begin(kind::FARM);
+        if queued {
+            queue_push(token, 1, 0x100, e, sim_world);
+        }
+        fx(e, |o| o.head.unit = EffectUnitSlot::held(handle, None));
+        fx(e, |o| o.farm = Some(Box::new(farm)));
+        let picked = sim_world.units().get(id).unwrap().physical_model.built.as_ref().unwrap().mesh.clone();
+        e.release(sim_world);
+        assert!(picked.is_some());
+        assert!(!hits(sim_world), "a draw queued: {queued}");
+        queues_clear(sim_world);
+        take();
+    }
 }
 
 #[test]

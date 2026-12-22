@@ -1978,6 +1978,10 @@ run time), the others are Windows CRT behaviour the POSIX layer did not provide 
   field, default and dump key is generated from `tools/eedata/rules_schema.json` (`rulesgen.py`); C++ reads a binary
   snapshot after each change (`Refresh`). The dump formats `(long)float_bits` as signed like the Windows 32-bit `long`
   (gate pins it); Rust's `RuleNumber::constant` truncates as x86's `cvttss2si` does (INT_MIN out of range).
+- **The float sweep of `cppgate` tested nothing on Windows.** `Path.write_text` ended its lines with CR LF there, so the
+  gate read `1.5\r` and refused almost every one of the 12,074 numbers, and that is what the digest recorded. On Linux
+  the same check failed. The input is written with LF everywhere now, and the new digest's 12,038 plain decimals were
+  each compared with exact fractions (0 wrong). A digest only says "as before": look at what it covers when recording it.
 - **cppgate after the C++ compiler is gone** compares against the Python importer (independent) and against digests
   recorded from the C++ compiler (`tools/eedata/cppgate/golden_cpp.json`), which apply while the data's texts are the
   recorded ones. A data change requires re-recording against an independent reference, not the Rust compiler itself.
@@ -48668,3 +48672,70 @@ first, its stack walk can fault again before ASan can resolve the original acces
   while the server's tick holds that lock and can wait for the World to report laggers. The first frame with cliffs
   read the texture pack through the texture manager's lock, which a texture load holds while it waits for the
   graphics system.
+
+## GX lost its statistics and its presentation check (2026-12-22)
+
+- `EE_GX_STATS` and `EE_GX_CHECK_PRESENT`, named in older sections here, are gone: GX counted only clears and scenes since
+  the 3D draws moved to the renderer, and the CPU copy of the window's picture that the check compared with is gone too.
+  `EE_RENDER_STATS=<n>` logs the renderer's draws.
+
+## An epoch put in front of the others finds the rules that count epochs
+
+- `eedata.py extra --front-epoch` adds an epoch before the prehistoric age. A computer players' game on that data,
+  started one epoch later, must play tick for tick like the same game on the plain data. Whatever still uses an
+  epoch's number where it means a certain age shows up as a difference.
+- It found the random-map scripts' `$StartEpoch`, and the Age of AI's home guards, towers and prophets, which were sized
+  by the number (`view.epoch`) and now go by the age (`view.era`). Reading the code had missed all of them.
+- `ee_game::mods` runs before the first table is read, at the start of the network. The table reader's folder is not
+  set there yet, so `read_own_table` takes it as an argument.
+
+## State loaded "on first use" is loaded by whoever asks first (2026-12-22)
+
+- The mods loaded on the first call of `mods::active()`. The texture pack's log then began to ask it, from the
+  preferences, before the data path existed: no table could be read, and that failure was kept for the whole run.
+  `mods::start()` now loads them at one place (`update_data_paths`), and `active()` before that is "no mods".
+- Unit tests did not show it; the first run of the real program did.
+
+## A picture's frames end where the next file is missing
+
+- `x.png`, `x@1.png`, ... are found one by one over the search path. With a mod's folder in front, a mod's picture with
+  one frame took the game's later frames of the same name. The import writes an empty file after a picture's last
+  frame, and `find_texture` stops there.
+
+## A number that is none is equal to nothing
+
+- `bld_market_10` has four texture coordinates that are NaN. A model compared with its own copy by `==` differs then.
+  Compare such data by bits, or let NaN equal NaN (`ee_models::cem`).
+
+## A copy that a script refreshes by the clock belongs in the save (2026-12-22)
+
+- `mediterranean-easy` seed 2 saved at 1350 s parted one tick after the load: Classic (`classic_lua/units.lua`) decides
+  on a copy of the tech tree it rebuilds every 30 s and did not save. The game that played on still read its old copy,
+  the loaded one a new copy with the dock researched, and bought a war raft at once. `memory.tree` keeps the copy's
+  flags and prices now; the game that plays on is unchanged.
+- "It is only a cache" holds only if a rebuild gives what the cache held. Anything rebuilt by time is state.
+- How it was found: `EE-SIM --dump-tick` of both games named the player, prints in the script (`sim.py --ai-scripts`,
+  no build) named the value.
+
+## A goal that has given up is not a goal in progress (2026-12-22)
+
+- `late` seed 2 saved at 1900 s parted one tick after the load. A gather goal whose path ended away from its target is
+  marked inactive, and its citizen goes idle at the next AI step. The save left the mark out and a loaded goal started
+  as active, so the citizen went on gathering. Save version 0.295 holds the mark (`GoalBase::inactive`).
+- A flag that lives for one step still matters when the save falls on that step. When a new goal field is set after
+  the goal is made, it belongs in `base_save`, or needs a reason why not.
+
+## A unit's own technology is not always the one that makes it (2026-12-22)
+
+- A mod's trait can put a unit in the place of another: the old unit's technology then makes the new unit. Code that
+  went from a class to `mTechnology` to the player's tree found the new unit's own technology, which is hidden. The
+  computer players lost the unit from their list without any error, and four whole games looked healthy.
+- Ask `World::technology_of(player, class)` whenever the answer is about what a player can make. The class's own
+  `mTechnology` is right only for the technology's kind and price.
+- What showed it was a test mod that replaces a unit the computers train in every game, not the mod that was the goal:
+  its units are rare enough that none in four games proved nothing.
+
+## A new string without a key takes a game string's number (2026-12-22)
+
+- Strings are found by key, and a mod's new ones get numbers after the last keyed one. Four of the game's own strings
+  had no key, so a mod's first strings would have replaced them. Every string has a key now.

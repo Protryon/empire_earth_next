@@ -12,7 +12,7 @@ pub enum LoadSource {
 }
 
 /// File version written by both the game and scenario capture serializers.
-pub const CURRENT: (u32, u32) = (0, 293);
+pub const CURRENT: (u32, u32) = (0, 296);
 
 /// port: from 0.254 a save holds the running game's own values where the original wrote others or nothing, so a game
 /// loaded from it plays on as the game that was saved ("load equals continue", docs/RUST_PLAN.md R5a.2). It was 0.253
@@ -213,6 +213,21 @@ pub fn EESaveHasFarmHeights(major: u32, minor: u32) -> bool {
     major > 0 || minor >= 293
 }
 
+/// Version 294 holds the ids of the rows whose numbers the file uses (ee_data::saved_rows), after the header's checksum.
+pub fn EESaveHasRows(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 294
+}
+
+/// A gather goal whose path ended away from its target is inactive, and its citizen goes idle at the next step.
+pub fn EESaveHasInactiveGoals(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 295
+}
+
+/// Version 296 holds the units that a player's civilization has in the place of others.
+pub fn EESaveHasReplacedUnits(major: u32, minor: u32) -> bool {
+    major > 0 || minor >= 296
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -259,6 +274,9 @@ mod tests {
         assert!(!EESaveHasPushImmunity(0, 287) && EESaveHasPushImmunity(0, 288) && EESaveHasPushImmunity(1, 0));
         assert!(!EESaveHasFarmSway(0, 288) && EESaveHasFarmSway(0, 289) && EESaveHasFarmSway(1, 0));
         assert!(!EESaveHasDangerLayers(0, 291) && EESaveHasDangerLayers(0, 292) && EESaveHasDangerLayers(1, 0));
+        assert!(!EESaveHasInactiveGoals(0, 294) && EESaveHasInactiveGoals(0, 295) && EESaveHasInactiveGoals(1, 0));
+        assert!(!EESaveHasReplacedUnits(0, 295) && EESaveHasReplacedUnits(0, 296) && EESaveHasReplacedUnits(1, 0));
+        assert!(!EESaveHasRows(0, 293) && EESaveHasRows(0, 294) && EESaveHasRows(1, 0));
         assert!(!EESaveHasFarmHeights(0, 292) && EESaveHasFarmHeights(0, 293) && EESaveHasFarmHeights(1, 0));
         assert!(!EESaveHasBlockingUnit(0, 290) && EESaveHasBlockingUnit(0, 291) && EESaveHasBlockingUnit(1, 0));
         assert!(

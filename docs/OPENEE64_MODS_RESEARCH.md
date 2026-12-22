@@ -17,7 +17,8 @@ commits behind it, and file references below are to `rust`. Related: [MODDING_PL
 - **The public example mods use no game events.** They change tables, epochs, texts, civilizations and traits. A first
   version that runs them needs no hooks in the simulation, except what traits need.
 - **Out of reach or not wanted:** native modules and function overrides, joining retail games, `ee.ui` as it stands.
-- **Epochs are still positions** in our code and the AIs' scripts, which a mod that adds one breaks (section 5.1).
+- **Epochs were positions** in our code and the AIs' scripts, which a mod that adds one broke. They go by id now
+  (section 5.1).
 
 ## 2. What the framework is
 
@@ -66,7 +67,7 @@ runs, and that the rows, fields, epochs and string keys it names exist.
 **Since then, with `ee_mods` itself (stage 1):** all four run, and their merged tables compile to the rows the scripts
 left and load with the rules documents. `--skip-unsupported` was on: Extended Ages and Extra Animals need nothing it
 skips, NeoEE skips `ee.store` and `ee.on`, Civilization Units its civilizations and traits. Extended Ages gives 17
-epochs, two of them in the middle. None of this was played: the game does not load mods yet.
+epochs, two of them in the middle.
 
 ## 4. Proposed design
 
@@ -99,8 +100,9 @@ registrations, but not file contents. The new lobby's `Identity.mods` field is a
 **Saves.** They store integer ids, so a save made with other tables is not protected. Record the ordered mod list, and
 refuse or warn on a difference.
 
-**Media.** Convert at install time with `tools/eemodel` (`.cem` to glTF, `.sst` to PNG), so that the game still reads
-only open formats.
+**Media.** Mods for this game bring glTF and PNG. OpenEE64's bring `.cem` and `.sst`: the game imports those into its own
+glTF and PNG files at its start (`ee_mods::media`), because players have no Python for `tools/eemodel`. The readers for
+play still know only open formats.
 
 ## 5. Plan
 
@@ -109,30 +111,29 @@ Each stage is useful alone. Stop after any of them.
 | Stage | Delivers | Runs | Done when |
 |---|---|---|---|
 | 1 (done) | `ee_mods`: `mod.ini`, order, table scripts, epochs, texts; a command-line tool, no game | Extended Ages, Extra Animals, NeoEE's tables (offline) | Merged tables compile; every table written again gives the same bytes |
-| 2a | Epochs by id in the code, the data and the AIs' scripts (5.1) | - | No behaviour changes without mods; an AI game with an epoch added at the front plays like one without |
-| 2b | Stage 1 in the game; a hash of the merged data in the join check; the mod list in saves | Extended Ages | Gates pass with no mods; EE-SIM is reproducible with the mod; a LAN join with other mods is refused |
-| 3 | Media overlay and import | Extra Animals | The new animals appear in the editor and behave |
-| 4 | Tags, traits, upgrade lines, added civilizations | Civilization Units | Units are replaced, also after save and load |
+| 2a (done) | Epochs by id in the code, the data and the AIs' scripts (5.1) | - | No behaviour changes without mods; an AI game with an epoch added at the front plays like one without |
+| 2b (done) | Stage 1 in the game; a hash of the merged data in the join check; the mod list in saves | Extended Ages | Gates pass with no mods; EE-SIM is reproducible with the mod; a LAN join with other mods is refused (still to be played; the sum is tested) |
+| 3 (done) | Media overlay and import: glTF and PNG, and the original forms | Extra Animals | The new animals appear in the editor and behave |
+| 4 (done) | Tags, traits, upgrade lines, added civilizations | Civilization Units | Units are replaced, also after save and load |
 | 5 | The 31 simulation events and `ee.properties` | Script mods | The same seed gives the same trace on Windows, Linux and macOS |
 | 6 | The Mods screen in iced, mod settings | - | Parity rules do not apply: it is a new screen |
 | 7 | *The Art of Conquest* as a mod that is on by default (5.2) | - | The base tables with the mod equal today's `data/db` |
 
 ### 5.1 Epochs by id
 
-Epochs have ids in the data, and `ee_mods` renumbers every reference when their order changes. What still goes by
-position, and is wrong by one after an added epoch:
+Epochs have ids in the data, and `ee_mods` renumbers every reference when their order changes. A number is only a
+place in the loaded list, so no rule may compare it with a fixed one:
 
-- **Constants in the code**, among them `CP_EPOCH_*` (`ee_sim/src/cp/events.rs`), `EPOCH_ATOMIC_WW1`
-  (`astar/modifiers.rs`), `TECH_EPOCH_COPPER` (`units/ucp_people.rs`) and `FX_EPOCH_ATOMIC_WW2`
-  (`ee_game/src/gamecpp/effect_host.rs`). Each should be the place of a named epoch, looked up once when the tables load.
-- **The AIs' Lua**: `view.epoch >= FARM_EPOCH` with `FARM_EPOCH = 2`, and plain numbers. The scripts need the places by
-  name (`epochs.copper_age`).
-- **`mEpoch` in `dbobjects.csv` counts from 1**, so its text names the epoch after the unit's own: the Imperial
-  Battleship says `industrial_age`. The column should name the unit's own epoch, and `none`.
-- **`dbmusic`'s 14 flags** cannot say a later epoch. `epochs.yaml`'s `music` lists can; the code should read those.
-- **Saves and scenarios** hold an epoch's number. With mods they need the id, or the mod list of 2b.
+- **The code** asks for the era: `world.tech().era(epoch)` gives an `ee_data::era::Era`, the last epoch up to that place
+  that the code knows by its id. An epoch a mod adds plays as the one before it.
+- **The AIs' Lua** compares `view.era` with a name of `lib/era.lua` (`view.era >= ERA.copper`). `view.epoch` stays the
+  place, for the next epoch, the last one and lists with an entry an epoch (`view.epoch_count`).
+- **`mEpoch` in `dbobjects.csv`** names the unit's own epoch, or `none`. It named the epoch after until 2026-12-22.
+- **`dbmusic`'s 14 flags** are not read; the songs come from `epochs.yaml`'s `music` lists.
+- **Saves and scenarios** hold numbers, and the id of each (`ee_data::saved_rows`, save version 294): one that names a
+  row the game lacks, or has at another number, is refused.
 
-The list comes from a search, not a full audit: 2a starts with one.
+Units and technologies the code names are in one list, `ee_data::known`, checked against the tables at load.
 
 ### 5.2 The Art of Conquest as a mod
 

@@ -16,10 +16,10 @@ impl Lines {
             self.0.entry(line).or_default().push(unit);
         }
     }
-    pub(super) fn draw(self, rng: &ee_base::random::RandomStream) -> u32 {
-        let index = rng.generate_int(0, self.0.len() as i32 - 1);
+    pub(super) fn draw(self, world: &mut crate::World) -> u32 {
+        let index = world.draw_int(0, self.0.len() as i32 - 1);
         let line = self.0.into_values().nth(index as usize).expect("selected line");
-        let at = rng.generate_int(0, line.len() as i32 - 1);
+        let at = world.draw_int(0, line.len() as i32 - 1);
         line[at as usize] as u32
     }
 }
@@ -68,12 +68,12 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
         if domain_kind != kind {
             continue;
         }
-        let Some(node) = tech.tree_get(tree, f.mTechnology) else { continue };
+        let Some(node) = tech.tree_get(tree, w.technology_of(Some(player), class)) else { continue };
         let first = tech.node_data(node).map_or(0, |data| data.unit_class(0));
         let builder = usize::try_from(first)
             .ok()
             .and_then(|index| w.unit_classes().at(index))
-            .and_then(|b| tech.tree_get(tree, b.fields.mTechnology))
+            .and_then(|b| tech.tree_get(tree, w.technology_of(Some(player), b)))
             .map(|id| tech.is_obsolete(id) || tech.fields(id).mScenEditorObsoleted);
         let eligible = ops::is_favorite(&facts, domain, |set| {
             let set = set as i32 as usize;
@@ -99,7 +99,7 @@ fn screen(w: &crate::World, player: &crate::world::Player, domain_kind: i32) -> 
             if let Some(mut note) = scope {
                 note.word(first as u32);
                 note.word(count as u32);
-                note.finish_placement(None);
+                note.finish_placement(w);
             }
             if count <= 0 {
                 continue;
@@ -132,10 +132,10 @@ impl Favorites {
             let owner = world.player_by_handle(player).expect("registered player");
             let fields = &owner.computer().expect("computer player").fields;
             let (current, default) = match domain {
-                LAND => (fields.mFavoriteLandType, 20),
-                SEA => (fields.mFavoriteSeaType, 242),
-                AIR => (fields.mFavoriteAirType, 72),
-                _ => (fields.mFavoriteSpaceType, 730),
+                LAND => (fields.mFavoriteLandType, ee_data::known::unit::INF01_CLUBMAN as _),
+                SEA => (fields.mFavoriteSeaType, ee_data::known::unit::S02_STONE_FRIGATE_WAR_RAFT as _),
+                AIR => (fields.mFavoriteAirType, ee_data::known::unit::A_FIGHTER10_SOPWITH_CAMEL_F_1 as _),
+                _ => (fields.mFavoriteSpaceType, ee_data::known::unit::SP15_CAPITAL_SHIP as _),
             };
             if selected.is_none() {
                 if self.restore && super::place_world::SiteClass(current as i32).select_in(world).is_some() {
@@ -173,13 +173,13 @@ mod tests {
             lines.add(kind, unit);
         }
         assert_eq!(lines.0, BTreeMap::from([(2, vec![41]), (5, vec![40, 42])]));
-        let rng = ee_base::random::RandomStream::default();
+        let mut world = crate::World::new();
         let mut expected = ee_base::random::LcgRandom { seed: 31, ..Default::default() };
-        rng.set_seed(31);
+        world.restore_gameplay_seed(31);
         let index = expected.generate_int(0, 1);
         let at = expected.generate_int(0, index);
-        assert_eq!(lines.draw(&rng), if index == 0 { 41 } else { 40 + 2 * at as u32 });
-        assert_eq!(rng.seed(), expected.seed);
+        assert_eq!(lines.draw(&mut world), if index == 0 { 41 } else { 40 + 2 * at as u32 });
+        assert_eq!(world.gameplay_seed(), expected.seed);
     }
 
     #[test]

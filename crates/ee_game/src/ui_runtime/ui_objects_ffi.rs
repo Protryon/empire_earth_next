@@ -16,7 +16,7 @@ pub fn ee_screens_ui_construct(
     rec.mMessageQueueDone = Some(Box::new(Event::new(true)));
     let posts = rec.posts.clone();
     UI.register(rec);
-    session.ui.register(&posts);
+    owner.ui.register(&posts);
 }
 
 pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut ee_sim::World) {
@@ -24,7 +24,7 @@ pub fn ee_screens_ui_destroy(rec: &EeScreensUserInterfaceFields, sim_world: &mut
         crate::commands::runtime::clear(queue, sim_world);
     }
     if let Some(owner) = UI.matching(rec) {
-        owner.session.ui.unregister(&owner.posts);
+        owner.owner.ui.unregister(&owner.posts);
     }
     UI.forget(rec);
 }
@@ -61,10 +61,10 @@ pub fn ee_screens_ui_set_load_progress(rec: &EeScreensUserInterfaceFields, fract
 }
 
 /// `EEUIManager`'s constructor's stores (`EE_SCREENS_UM_OP_FORMS`), on the registered record.
-pub(crate) fn manager_forms() {
+pub(crate) fn manager_forms(sim_world: &mut ee_sim::World) {
     if let Some(m) = ui_objects::manager() {
         let main_game = world_stack::form_by_id(crate::iced_ui::FORM_MAIN_GAME);
-        ui_objects::set_forms(&m, main_game);
+        ui_objects::set_forms(&m, main_game, sim_world);
     }
 }
 
@@ -174,12 +174,6 @@ pub(crate) fn ui_message(
             game.post_load(false, false);
             0
         }
-        EE_SCREENS_UI_OP_LOAD_SAVED_GAME => {
-            if let Some(file) = owner.take_saved_game() {
-                load_saved_game(game, ee_base::fs::FileHandle::own(file), sim_world);
-            }
-            0
-        }
         EE_SCREENS_UI_OP_SAVE_AND_TEST => {
             save_and_test_scenario(game, sim_world);
             0
@@ -188,24 +182,8 @@ pub(crate) fn ui_message(
             test_scenario(game, sim_world);
             0
         }
-        EE_SCREENS_UI_OP_CLOSE_EDITOR => {
-            close_scenario_editor(game, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_ENTER_EDITOR => {
-            enter_editor_request(game, a != 0, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_CANCEL_GAME => {
-            cancel_game(game, sim_world);
-            0
-        }
         EE_SCREENS_UI_OP_LOAD_FROM_EDITOR => {
             start_loading_from_editor(game, sim_world);
-            0
-        }
-        EE_SCREENS_UI_OP_RESTART => {
-            restart_game(game, sim_world);
             0
         }
         EE_SCREENS_UI_OP_CIV_BUILDER => {
@@ -299,8 +277,11 @@ pub(crate) fn open_main_game() {
     UiSignal::OpenForm(ui_objects::main_game_form()).post();
 }
 
+pub(crate) fn open_civ_builder() {
+    UiSignal::GameCivilizationBuilder.post();
+}
+
 pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
-    use crate::hud::main_game::*;
     use crate::menu::{chat::*, main_game_options::*, save_load::*, scenario_screens::*};
     use crate::menu::{settings_form::*, splash::*};
     Some(match op {
@@ -320,12 +301,6 @@ pub(crate) fn screens(op: u32, a: u32, b: u32) -> Option<u32> {
             UiSignal::Restart.post();
             0
         }
-        EE_SCREENS_GAME_MG_CIV_BUILDER => {
-            UiSignal::GameCivilizationBuilder.post();
-            0
-        }
-        // (the main game form's empty FnE123D)
-        EE_SCREENS_GAME_MG_REFRESH_FORM => 0,
         EE_SCREENS_OP_SLEEP => {
             ee_base::plat_core::time::sleep(a);
             0

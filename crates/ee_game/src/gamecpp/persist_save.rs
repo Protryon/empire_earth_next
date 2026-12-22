@@ -32,6 +32,7 @@ pub(super) const PS_IDS_NOT_VALID_MULTIPLAYER_SCENARIO: i64 = 10040;
 pub(super) const PS_IDS_ERROR_CREATING_FILE: i64 = 10049;
 pub(super) const PS_IDS_ERROR_SAVING_FILE: i64 = 10050;
 pub(super) const PS_IDS_INVALID_FILE_NAME: i64 = 10068;
+pub(super) const PS_IDS_FILE_NEEDS_OTHER_CONTENT: i64 = ee_base::string_ids::IDS_FILE_NEEDS_OTHER_CONTENT as i64;
 pub(super) const PS_KEESL_SAVE_GAME_INVALID: i64 = 0x1bf1;
 
 /// The chunk tags (ee/EEPersistentTag.h): `kPersistentChecksum` .. `kPersistentCalamities`.
@@ -80,14 +81,14 @@ pub(crate) fn build_chunks(owner: &crate::sim_world::WorldCell, sim_world: &ee_s
     list.push(super::persistent::new_seed(ui.seed()));
     list.push(ObjectKind::Map.borrowed(ui.owner, super::map::map_in(sim_world)));
     list.push(super::persistent::new_camera(
-        super::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.session.camera).location(),
+        super::camera_io::CameraIoHost::new(sim_world.shared.clone(), ui.owner, &ui.owner.camera).location(),
     ));
     let fields = crate::gamecpp::records::world_fields(&sim_world.shared);
     list.push(ObjectKind::Scenario.borrowed(ui.owner, fields.mScenarioManager as P));
     list.push(ObjectKind::Effects.borrowed(ui.owner, fields.mEffectManager as P));
     list.push(ObjectKind::Environment.borrowed(ui.owner, fields.mEnvironmentManager as P));
     list.push(super::persist_parts::new_players(Some(ui.owner)));
-    list.push(super::persistent::new_world(Some((ui.owner, &ui.session.camera, sim_world))));
+    list.push(super::persistent::new_world(Some((ui.owner, &ui.owner.camera, sim_world))));
     list.push(super::persistent::new_multiplayer(owner.try_physics()));
     list.push(super::persist_parts::save_calamities(ui.owner));
     list
@@ -120,6 +121,7 @@ fn fill_header(name: &[u8], header: &super::persist_parts::Header, list: &[P], s
         f.mMinorVersion = minor() as u32;
         f.mPlayerNames.assign_bytes(&player_names_text(&names));
         f.mDate.assign_bytes(&date);
+        f.mRows = sim_world.tech().rows().clone();
         f.mChunkTypes.clear();
         f.mChunkTypes.extend(list.iter().map(|&item| super::persistent::tag_of(item)));
     });
@@ -571,8 +573,9 @@ fn reload_saved_game(
         if crate::ui_runtime::ui_objects::editor_form().is_some() {
             super::ui_editor_clear_selection(sim_world);
         }
-        let queue = owner.shared().preload.clone();
-        crate::preload::ee_preload_wait_for_queue(&queue);
+        // What this edit has asked of the loader goes ahead of the barrier.
+        (owner as &dyn ee_sim::world::game_hooks::GameWorld).flush_outputs_in(sim_world);
+        crate::preload::ee_preload_wait_for_queue(&owner.preload);
         super::world::clear_g_world(owner, sim_world);
         super::world::start_game(owner, state, launch, sim_world);
         super::state::reset(state);
@@ -698,9 +701,12 @@ pub(crate) fn check_saved_options(saved: Roster, current: Roster, mut all_found:
     none
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 enum SaveError {
     Open,
+    /// The mods the file was made with that do not run now; without any, the rows it names that this game does not
+    /// have, or has at another number.
+    OtherContent(Vec<String>),
     Incompatible,
     InvalidTag,
     MissingData,
@@ -711,7 +717,14 @@ enum SaveError {
 pub(crate) fn validate(file: FileHandle, message: P, sim_world: &ee_sim::World) -> bool {
     super::wstr::assign(message, b"");
     let Err(error) = validate_file(file, sim_world) else { return true };
-    let resource = match error {
+    let resource = match &error {
+        SaveError::OtherContent(ids) => {
+            super::wstr::resource(message, PS_IDS_FILE_NEEDS_OTHER_CONTENT);
+            let text = String::from_utf8_lossy(&super::wstr::bytes(message)).replace("%s", &id_list(ids));
+            super::wstr::assign(message, text.as_bytes());
+            ee_base::error::debug_out(format!("EE load failure: {text}\n").as_bytes());
+            return false;
+        }
         SaveError::Open => PS_IDS_FILE_COULDNT_BE_OPENED,
         SaveError::Incompatible => PS_IDS_SAVE_GAME_INCOMPATIBLE,
         SaveError::InvalidTag => PS_IDS_SAVE_GAME_INVALID_DATA,
@@ -731,6 +744,21 @@ pub(crate) fn validate(file: FileHandle, message: P, sim_world: &ee_sim::World) 
     false
 }
 
+/// The rows a file names that the loaded tables lack or have at another number: its numbers would mean other things.
+fn misplaced_rows(header: &super::persist_parts::Header, sim_world: &ee_sim::World) -> Vec<String> {
+    header.read(|f| f.mRows.misplaced(sim_world.tech().rows()).into_iter().map(str::to_string).collect())
+}
+
+/// The first ids and how many more there are.
+fn id_list(ids: &[String]) -> String {
+    let shown = ids.len().min(5);
+    let mut text = ids[..shown].join(", ");
+    if ids.len() > shown {
+        text += &format!(" (+{})", ids.len() - shown);
+    }
+    text
+}
+
 fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), SaveError> {
     Pf(file).close();
     if Pf(file).open(PS_READ) != PF_OK {
@@ -744,6 +772,13 @@ fn validate_file(file: FileHandle, sim_world: &ee_sim::World) -> Result<(), Save
     let (hmaj, hmin) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
     if hmaj > major() as u32 || hmin > minor() as u32 {
         return Err(SaveError::Incompatible);
+    }
+    let misplaced = misplaced_rows(&header, sim_world);
+    if !misplaced.is_empty() {
+        let running = &sim_world.tech().rows().mods;
+        let mods: Vec<String> =
+            header.read(|f| f.mRows.mods.iter().filter(|m| !running.contains(m)).cloned().collect());
+        return Err(SaveError::OtherContent(if mods.is_empty() { misplaced } else { mods }));
     }
     let tags = header.tags();
     validate_tags(&tags)?;
@@ -825,7 +860,9 @@ fn load_game(
     if crate::ui_runtime::ui_objects::in_scenario_editor() {
         crate::gamecpp::records::edit_state(st, |r| r.mInScenarioEditor = true);
     }
-    if super::persist_parts::load_save_header(&header, memory, sim_world) == PF_OK {
+    if super::persist_parts::load_save_header(&header, memory, sim_world) == PF_OK
+        && misplaced_rows(&header, sim_world).is_empty()
+    {
         // SAFETY: the header's versions
         let (hmaj, hmin) = header.read(|f| (f.mMajorVersion, f.mMinorVersion));
         crate::gamecpp::records::edit_state(st, |r| r.mMajorVersion = hmaj as i32);
@@ -1199,6 +1236,37 @@ mod tests {
         assert_eq!(player_names_text(&[]), b"");
         let space = [long("a", 254), b" ".to_vec()].concat();
         assert_eq!(player_names_text(&[long("a", 254), vec![], b"b".to_vec()]), space);
+    }
+
+    #[test]
+    fn a_file_with_rows_the_game_lacks_names_them() {
+        use super::super::persist_parts::{load_save_header, save_header, Header};
+        let rows = |text| ee_data::saved_rows::Rows::from_text(text).unwrap();
+        let mut world = ee_sim::World::new();
+        world.tech_mut().set_rows(rows("dbobjects\n 32 citizen\n 900 bear\n"));
+        let round_trip = |minor| {
+            let header = Header::new(&world);
+            header.edit(|f| {
+                (f.mMajorVersion, f.mMinorVersion) = (0, minor);
+                f.mRows = world.tech().rows().clone();
+            });
+            let mut memory = super::super::persistent::MemFile::new(1000, 1);
+            assert_eq!(i64::from(save_header(&header, memory.handle())), PF_OK);
+            memory.with_state(|file| file.set_position(0, 0)).unwrap();
+            let loaded = Header::new(&world);
+            assert_eq!(load_save_header(&loaded, &mut memory, &world), PF_OK);
+            loaded
+        };
+        let loaded = round_trip(minor() as u32);
+        loaded.read(|f| assert_eq!(f.mRows, *world.tech().rows()));
+        assert!(misplaced_rows(&loaded, &world).is_empty());
+        // (an older file holds no ids: it loads as it did)
+        let old = round_trip(293);
+        world.tech_mut().set_rows(rows("dbobjects\n 32 citizen\n"));
+        assert_eq!(misplaced_rows(&loaded, &world), ["bear"]);
+        assert!(misplaced_rows(&old, &world).is_empty());
+        let many: Vec<String> = ["a", "b", "c", "d", "e", "f", "g"].map(str::to_string).to_vec();
+        assert_eq!((id_list(&many[..2]), id_list(&many)), ("a, b".into(), "a, b, c, d, e (+2)".into()));
     }
 
     #[test]

@@ -25,7 +25,7 @@ impl farm::FarmTerrain for Slope {
 struct Host {
     calls: Vec<String>,
     farm: Option<Box<ee_sim::geom::farm::FarmGeometry>>,
-    installed: Option<ee_sim::world::unit::ModelVolumes>,
+    installed: Option<ee_sim::world::unit::BuiltModel>,
     session: std::sync::Arc<ee_sim::world::game_hooks::EffectResources>,
     unit: EeGfxFarmUnit,
     drop_site: Option<(i32, i32)>,
@@ -122,9 +122,22 @@ impl Effect3DHost for Host {
     ) -> R {
         f(&mut self.farm, &self.session)
     }
-    fn install_farm(&mut self, volumes: Option<ee_sim::world::unit::ModelVolumes>) {
-        self.installed = volumes;
-        self.calls.push(format!("scaled {:?}", volumes.map(|v| v.radius)));
+    fn install_farm(&mut self, built: Option<ee_sim::world::unit::BuiltModel>) {
+        self.calls.push(format!("scaled {:?}", built.as_ref().map(|b| b.volumes.radius)));
+        self.installed = built;
+    }
+    fn end_farm(&mut self) {
+        if self.farm.take().is_some() {
+            self.installed.as_mut().into_iter().for_each(|built| built.mesh = None);
+        }
+    }
+}
+
+impl Host {
+    /// The field the farm's unit holds.
+    fn field(&self) -> std::sync::Arc<farm::FieldMesh> {
+        let built = self.installed.as_ref().expect("collision must be installed before the first tick");
+        built.mesh.clone().expect("a live farm keeps its mesh")
     }
 }
 
@@ -262,14 +275,12 @@ fn a_built_farm_grows_and_sways_its_crops() {
     // the tops (the first row of each pair) move, the feet stay
     assert_ne!(moved[0], after[0]);
     assert_eq!(moved[3], after[3]);
-    let store = &h.session.collision;
-    let root = h.farm.as_mut().unwrap().volumes(store).collision_model;
-    let child = store.with_model(root, |model| model.sub_models[0]).unwrap();
-    store.with_model(child, |model| assert_eq!(model.vertex_arrays[0], moved)).unwrap();
+    let mesh = h.field();
+    assert_eq!(mesh.crops.vertex_arrays[0], moved);
     // LogRaster records Bounds without executing it. Check the submitted
     // vertices directly and the radius of this flat unit square.
     let ground = &x.model(r.farm.ground).points;
-    store.with_model(root, |model| assert_eq!(&model.vertex_arrays[0], ground)).unwrap();
+    assert_eq!(&mesh.ground.vertex_arrays[0], ground);
     let radius = ee_base::math::um::sqrt(0.5);
     assert_eq!(h.calls.last().unwrap(), &format!("scaled {:?}", Some(radius)));
 }
@@ -345,10 +356,7 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
         assert_eq!(x.drawn(op.draws(), |l| effect3d(op, r, &g, h, l)), OK);
     }
     fn points(r: &EeGfxEffectRecord, h: &Host, x: &LogRaster) -> Vec<Ge3DPoint> {
-        let store = &h.session.collision;
-        let root = h.installed.expect("collision must be installed before the first tick").collision_model;
-        let child = store.with_model(root, |m| m.sub_models[0]).unwrap();
-        let collision = store.with_model(child, |m| m.vertex_arrays[0].clone()).unwrap();
+        let collision = h.field().crops.vertex_arrays[0].clone();
         assert_eq!(collision, x.model(x.sub(r.farm.ground, 0)).points);
         collision
     }
@@ -382,15 +390,14 @@ fn reloaded_crops_match_collision_and_draw_before_and_after_the_next_step() {
 #[test]
 fn repaired_farms_keep_their_own_heights_when_adjacent_terrain_changes() {
     fn models(h: &Host) -> [Vec<Ge3DPoint>; 2] {
-        let store = &h.session.collision;
-        let ground = h.installed.unwrap().collision_model;
-        let crops = store.with_model(ground, |m| m.sub_models[0]).unwrap();
-        [ground, crops].map(|id| store.with_model(id, |m| m.vertex_arrays[0].clone()).unwrap())
+        let field = h.field();
+        [&field.ground, &field.crops].map(|m| m.vertex_arrays[0].clone())
     }
     for built in [false, true] {
         let (mut r, mut h, mut x) = made();
         h.terrain.0 = 0.125;
         assert_eq!(call(EeGfxEffect3DOp::Rebuild, &mut r, &mut h, &mut x), OK);
+        assert!(h.installed.as_ref().is_none_or(|built| built.mesh.is_none()), "no field until the next step");
         // Ground and crops can be built at different times.
         h.terrain.0 = 0.25;
         h.unit.built = built;

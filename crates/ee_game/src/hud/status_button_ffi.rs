@@ -6,18 +6,13 @@ use ee_sim::World;
 use super::command_panel::EE_SCREENS_BUTTON_ICON_NONE;
 use super::hud_direct::FormCallHead;
 use super::hud_views as views;
-use super::main_form::{
-    EeScreensMainFormIo, EE_SCREENS_MF_FIELD_CURSOR_LOCKED, EE_SCREENS_MF_OP_CHAT_LOG_ERROR,
-    EE_SCREENS_MF_OP_MAIN_BACKGROUND, EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, EE_SCREENS_MF_OP_PLAY_SOUND,
-    EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, EE_SCREENS_MF_OP_RESOURCE, EE_SCREENS_MF_OP_SET_FIELD,
-    EE_SCREENS_MF_OP_TEXT_STRING,
-};
-use super::main_form_ffi;
+use super::main_form::{self, FormHost, EE_SCREENS_MF_STATE_FLARE, EE_SCREENS_MF_STATE_PATROL};
+use super::main_form_calls::Host;
 use super::status_button::*;
 use super::status_button_calls as calls;
 use crate::iced_ui::hud::CommandFace;
 use crate::iced_ui::hud_model;
-use crate::input::mouse_modes::{EE_SCREENS_MF_OP_MD_FIRST, EE_SCREENS_MF_OP_MD_POINTER, EE_SCREENS_MF_OP_MD_UI_STATE};
+use crate::input::mouse_modes::MouseHost;
 use crate::sim_world::WorldScope;
 use crate::ui_host::game_cpp::{Cpp, Ffi};
 use crate::ui_host::{tk_direct, ui14a_direct as game, ui15a_direct};
@@ -30,10 +25,10 @@ struct LiveHost<'a, 'scope> {
     face: CommandFace,
 }
 
-impl LiveHost<'_, '_> {
-    /// One of the form's own calls.
-    fn form(&mut self, op: u32, a: i64, b: i64, world: &mut World) -> i64 {
-        main_form_ffi::op(self.call, op, a, b, &mut EeScreensMainFormIo::default(), world)
+impl<'scope> LiveHost<'_, 'scope> {
+    /// The form that owns the button, over the same call.
+    fn form<R>(&mut self, act: impl FnOnce(&mut Host<'_, 'scope, Ffi>) -> R) -> R {
+        act(&mut Host { c: &mut Ffi, rec: self.call })
     }
     fn research(&self) -> Option<Research> {
         match self.target {
@@ -44,11 +39,6 @@ impl LiveHost<'_, '_> {
     fn node(&self, world: &World) -> Option<usize> {
         let research = self.research()?;
         Some(game::research_node(self.call, research.technology, world))
-    }
-    fn start(&mut self, mode: u32, world: &mut World) {
-        if let Some(research) = self.research() {
-            main_form_ffi::ee_screens_main_form_start(self.call, mode, research.technology.into(), world);
-        }
     }
     fn hot_key_name(&mut self, key: Option<crate::input::hotkeyobj::HotKey>) -> Option<Vec<u8>> {
         ui15a_direct::sbt_hot_key_name(self.call, key?);
@@ -96,12 +86,12 @@ impl ButtonHost for LiveHost<'_, '_> {
         if calamity == 0 {
             0
         } else {
-            game::sbt_calamity_cost(calamity)
+            game::sbt_calamity_cost(calamity, world)
         }
     }
-    fn calamity_cost(&mut self, calamity: u32) -> i32 {
-        let class = Ffi.sbt_calamity_class(calamity.into());
-        Ffi.sbt_calamity_cost(class) as i32
+    fn calamity_cost(&mut self, calamity: u32, world: &World) -> i32 {
+        let class = Ffi.sbt_calamity_class(calamity.into(), world);
+        Ffi.sbt_calamity_cost(class, world) as i32
     }
 
     fn class_present(&mut self, class: i64, world: &World) -> bool {
@@ -157,8 +147,7 @@ impl ButtonHost for LiveHost<'_, '_> {
         Ffi.sbt_in_fanatic_set(self.call, unit_type, world)
     }
     fn find_transport(&mut self, world: &mut World) -> bool {
-        // (the answer's second bit: a unit is held)
-        self.form(EE_SCREENS_MF_OP_MD_FIRST, 0, 0, world) & 1 != 0
+        self.form(|form| form.hold_first(world).found)
     }
     fn transport_category(&mut self, world: &World) -> i64 {
         Ffi.sbt_first_category(self.call, world)
@@ -187,7 +176,7 @@ impl ButtonHost for LiveHost<'_, '_> {
     }
     fn resource(&mut self, resource: i64, world: &mut World) -> i64 {
         // (the form counts the resources from the second)
-        self.form(EE_SCREENS_MF_OP_RESOURCE, resource - 2, 0, world)
+        self.form(|form| form.resource(resource - 2, world)).into()
     }
     fn trade_price(&mut self, trade: Trade, world: &World) -> i64 {
         Ffi.sbt_trade_price(trade.resource, trade.sell, world)
@@ -238,59 +227,67 @@ impl ButtonHost for LiveHost<'_, '_> {
             }
         }
     }
-    fn play_sound(&mut self, sound: i64, world: &mut World) {
-        self.form(EE_SCREENS_MF_OP_PLAY_SOUND, sound, 0, world);
+    fn play_sound(&mut self, sound: i64, _: &mut World) {
+        self.form(|form| form.play_sound(sound));
     }
-    fn show_panel(&mut self, group: i64, background: i64, shown: bool, world: &mut World) {
-        self.form(EE_SCREENS_MF_OP_MAIN_ENTITY_GROUP, group, shown.into(), world);
-        self.form(EE_SCREENS_MF_OP_MAIN_BACKGROUND, background, shown.into(), world);
+    fn show_panel(&mut self, group: i64, background: i64, shown: bool, _: &mut World) {
+        self.form(|form| {
+            form.enable_main_entity_group(group, shown);
+            form.show_main_background(background as u32, shown);
+        });
     }
     fn refill_main_group(&mut self, flag: bool) {
         calls::refill_main_group(&mut Ffi, flag);
     }
-    fn refresh_group(&mut self, world: &mut World) {
-        self.form(EE_SCREENS_MF_OP_REFRESH_MAIN_FORM, 0, 0, world);
+    fn refresh_group(&mut self, _: &mut World) {
+        self.form(|form| form.refresh_main_form());
     }
-    fn lock_cursor(&mut self, world: &mut World) {
-        self.form(EE_SCREENS_MF_OP_SET_FIELD, EE_SCREENS_MF_FIELD_CURSOR_LOCKED, 1, world);
+    fn lock_cursor(&mut self, _: &mut World) {
+        self.form(|form| form.set_cursor_locked(true));
     }
-    fn set_pointer(&mut self, pointer: i64, world: &mut World) {
-        self.form(EE_SCREENS_MF_OP_MD_POINTER, pointer, 0, world);
+    fn set_pointer(&mut self, pointer: i64, _: &mut World) {
+        self.form(|form| form.set_pointer(pointer as i32));
     }
     fn set_ui_state(&mut self, state: i64, world: &mut World) {
-        self.form(EE_SCREENS_MF_OP_MD_UI_STATE, state, 0, world);
+        self.form(|form| form.switch_ui_state(state, world));
     }
     fn show_cancel(&mut self) {
         hud_model::record_visible(crate::iced_ui::hud::CTL_CANCEL_UI_MODE, true);
     }
     fn start_patrol(&mut self, world: &mut World) {
-        main_form_ffi::ee_screens_main_form_start(self.call, 4, 0, world);
+        self.form(|form| main_form::start_targeting(form, EE_SCREENS_MF_STATE_PATROL, world));
     }
     fn start_flare(&mut self, world: &mut World) {
-        main_form_ffi::ee_screens_main_form_start(self.call, 3, 0, world);
+        self.form(|form| main_form::start_targeting(form, EE_SCREENS_MF_STATE_FLARE, world));
     }
     fn start_wall(&mut self, world: &mut World) {
-        self.start(1, world);
+        if let Some(r) = self.research() {
+            self.form(|form| main_form::start_wall(form, r.technology.into(), world));
+        }
     }
     fn start_gate(&mut self, world: &mut World) {
-        self.start(0, world);
+        if let Some(r) = self.research() {
+            self.form(|form| main_form::start_gate(form, r.technology.into(), world));
+        }
     }
     fn start_calamity(&mut self, world: &mut World) {
-        self.start(2, world);
+        if let Some(r) = self.research() {
+            self.form(|form| main_form::start_calamity(form, r.technology.into(), world));
+        }
     }
     fn build_unit(&mut self, world: &mut World) {
         if let Some(r) = self.research() {
-            main_form_ffi::ee_screens_main_form_build_unit(self.call, r.unit_id.into(), r.technology.into(), world);
+            self.form(|form| main_form::build_unit(form, r.unit_id.into(), r.technology.into(), world));
         }
     }
     fn chat_string(&mut self, string: i64) {
         calls::chat_string(&mut Ffi, string);
     }
-    fn set_reason(&mut self, string: i64, world: &mut World) {
-        self.form(EE_SCREENS_MF_OP_TEXT_STRING, string, 0, world);
+    fn set_reason(&mut self, string: i64, _: &mut World) {
+        self.form(|form| form.hold_string(string));
     }
-    fn chat_reason(&mut self, world: &mut World) {
-        self.form(EE_SCREENS_MF_OP_CHAT_LOG_ERROR, 0, 0, world);
+    fn chat_reason(&mut self, _: &mut World) {
+        self.form(|form| form.log_held_text());
     }
 
     fn queued_count(&mut self) -> i64 {

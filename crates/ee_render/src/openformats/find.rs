@@ -6,7 +6,7 @@
 
 use crate::openformats::gltf_to_model;
 use ee_base::fs::path_obj::{FoundFile, FsPath};
-use ee_base::png::{png_to_texture, PngTexture};
+use ee_base::png::{png_to_picture, png_to_texture, Failure, PngTexture};
 use ee_data::tables::EE_DATA_GRAPHIC_STATES;
 use ee_sim::geom::graphic::GraphicGeometry;
 use ee_sim::geom::model_info::ModelInfo;
@@ -175,8 +175,9 @@ impl<H: OpenFormatHost> GraphicDefinitions<H> {
     }
 }
 
-/// A texture on the path: `<name>.png` and its further frames `<name>@1.png`, ... (up to the first missing one),
-/// decoded. A frame that does not decode is reported under the first file's name.
+/// A texture on the path: `<name>.png` and its further frames `<name>@1.png`, ... (up to the first that is
+/// missing or empty: a mod's picture ends its frames with an empty file, so that those of a longer one behind it on
+/// the path do not follow), decoded. A frame that does not decode is reported under the first file's name.
 pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> Result<PngTexture, FindError> {
     let mut first = name.to_vec();
     first.extend_from_slice(b".png");
@@ -185,11 +186,31 @@ pub fn find_texture<H: OpenFormatHost>(host: &H, name: &[u8]) -> Result<PngTextu
     for i in 1u32.. {
         let mut file = name.to_vec();
         file.extend_from_slice(format!("@{i}.png").as_bytes());
-        let Some(frame) = host.read(&file) else { break };
+        let Some(frame) = host.read(&file).filter(|f| !f.is_empty()) else { break };
         frames.push(frame);
     }
     let slices: Vec<&[u8]> = frames.iter().map(|f| f.as_slice()).collect();
     png_to_texture(&slices).map_err(|f| FindError::Invalid { file: first, problem: f.0 })
+}
+
+/// The picture `name` read as data (the colour palette, the volcano: never the texture pack's): `side` x `side` pixels,
+/// 0xAARRGGBB, top row first; a smaller picture in the top left corner over zeros, a larger one refused.
+pub fn find_data_picture<H: OpenFormatHost>(host: &H, name: &[u8], side: usize) -> Result<Vec<u32>, FindError> {
+    let data = host.read(name).ok_or(FindError::NotFound)?;
+    let invalid = |problem: Failure| FindError::Invalid { file: name.to_vec(), problem: problem.0 };
+    let picture = png_to_picture(&data).map_err(invalid)?;
+    let (width, height) = (picture.width as usize, picture.height as usize);
+    if width > side || height > side {
+        return Err(invalid(Failure(format!("{width} x {height} pixels, more than {side} x {side}").into_bytes())));
+    }
+    let mut pixels = vec![0; side * side];
+    let rows = picture.bgra.as_chunks::<4>().0.chunks_exact(width.max(1));
+    for (to, from) in pixels.chunks_exact_mut(side).zip(rows) {
+        for (to, &bgra) in to.iter_mut().zip(from) {
+            *to = u32::from_le_bytes(bgra);
+        }
+    }
+    Ok(pixels)
 }
 
 /// A file that does not decode stops the game with `<file>: <problem>` (`ESVerify`); the result is passed on.

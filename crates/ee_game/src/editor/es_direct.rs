@@ -273,10 +273,6 @@ pub fn physics_post(message: u32, owner: &crate::sim_world::WorldCell) {
     crate::gamecpp::msg_direct::physics_post(owner, message);
 }
 
-pub fn rc_mip_filter(mode: u32) {
-    crate::gamecpp::texture_manager::update_mip_filter(mode);
-}
-
 // ---- the communications (`gCommunications`: its members are ee_net's, NESynchronousCommunications.h)
 
 use crate::gamecpp::net;

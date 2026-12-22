@@ -1,5 +1,7 @@
 -- Run with Lua from the repo root. Exercise the real site search
 -- and food demand with fixed map, unit and price data.
+package.path = "data/ai/?.lua;" .. package.path
+local ERA = require("lib.era")
 local root = "data/ai/classic_lua/"
 local T = dofile(root .. "tune.lua")
 package.loaded["classic_lua.tune"] = T
@@ -8,8 +10,8 @@ package.loaded["classic_lua.resource"] = R
 local B = dofile((arg[1] or root) .. "/build.lua")
 local C = T.C
 
-local view = {time=60000, town_x=50, town_y=50, epoch=2}
-local memory = {t={personality={claim_range=true}}}
+local view = {time=60000, town_x=50, town_y=50, epoch=2, era=ERA.copper}
+local memory = {t={epoch_count=ERA.space + 1, personality={claim_range=true}}}
 local rm = R.state(memory)
 local calls, answers
 ai = {}

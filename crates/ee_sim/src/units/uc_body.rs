@@ -712,7 +712,6 @@ pub(super) fn launch_tile_in(world: &crate::World, tile: [i32; 2], point: [f32; 
 
 /// Snapshot the physical frame only on ticks requiring a visibility test.
 struct SoundView {
-    camera: std::sync::Arc<crate::world::camera_targets::CameraTargets>,
     models: crate::geom::model_library::ModelReader,
     location: ee_base::math::types::GeTransformation,
     scale: f32,
@@ -724,25 +723,23 @@ struct SoundView {
 impl SoundView {
     fn read(world: &crate::World, model: &crate::world::UnitPhysicalModel) -> Self {
         Self {
-            camera: world.shared.camera.clone(),
             models: world.shared.models.clone(),
             location: model.location,
             scale: model.scale,
             model: model.model,
             frame: model.frame,
-            built: model.built_volumes,
+            built: model.built_volumes(),
         }
     }
 
-    fn visible(&self) -> bool {
+    fn visible(&self, (viewport, ortho): &(crate::geom::viewport::GeViewport, bool)) -> bool {
         use crate::geom::visibility::{frame_visible, volumes_visible};
-        let (viewport, ortho) = self.camera.projection();
         match &self.built {
-            Some(volumes) => volumes_visible(&self.location, self.scale, volumes, &viewport, ortho),
+            Some(volumes) => volumes_visible(&self.location, self.scale, volumes, viewport, *ortho),
             None => self
                 .model
                 .and_then(|id| self.models.info(id))
-                .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, &viewport, ortho)),
+                .is_some_and(|info| frame_visible(&self.location, self.scale, &info, self.frame, viewport, *ortho)),
         }
     }
 }
@@ -760,14 +757,14 @@ fn refresh_phase(id: u32, tick: u32) -> bool {
 
 fn scheduled_sound(world: &crate::World, unit: UnitRef) -> Option<u64> {
     let u = unit.get_in(world.units())?;
-    let current = u.complex.mSound?;
+    let current = u.complex.mSound.filter(|_| !world.shared.sounds.unheard())?;
     let tick = world.simulation_clock().map_or(0, |p| p.mNumTicksDone);
     if !refresh_phase(u.rts.mUnitID, tick) {
         return None;
     }
     let audio = super::audio::UnitAudio::of_sound(world, Some(current));
     let sample = audio.sample()?;
-    if !refresh_due(u.rts.mUnitID, tick, || SoundView::read(world, &u.physical_model).visible()) {
+    if !refresh_due(u.rts.mUnitID, tick, || SoundView::read(world, &u.physical_model).visible(&world.camera.game)) {
         return None;
     }
     let class = u.unit.mUnitClass.and_then(|id| world.class(id));
@@ -2159,7 +2156,7 @@ pub(crate) mod game {
                         sim_world,
                     );
                     if let Some((panel, resource)) = refresh {
-                        panel.deliver();
+                        panel.deliver(sim_world);
                         if resource {
                             self.edit_unit(unit, UnitEdit::ResourceFrom(class), sim_world);
                         }
@@ -2412,7 +2409,7 @@ pub(crate) mod game {
                         call.invoke_in(self.records.owner, (unit, 0), sim_world);
                     }
                     HealingPause::Record(formula) => pass.calculate(unit, formula),
-                    HealingPause::Refresh(panel) => panel.deliver(),
+                    HealingPause::Refresh(panel) => panel.deliver(sim_world),
                 }
             }
         }

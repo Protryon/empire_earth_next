@@ -4,7 +4,7 @@ use super::events::*;
 use super::fields::EeCpFields;
 use super::place_host::{CitizenTarget, EeCpUnitInfo, PlaceHost, Tile, CP_NO_TILE};
 use super::placement::{CP_MAP_ISLANDS, CP_MAP_PLANETS, CP_RESOURCE_GOLD};
-use super::placement_tests::Fake;
+use super::placement_tests::{era, Fake};
 
 impl Fake {
     fn human_seats(&self) -> Vec<u64> {
@@ -198,22 +198,41 @@ fn resource_scan_preserves_deposit_order_and_skips_unneeded_path_lookups() {
 
 #[test]
 fn civilizations_by_epoch() {
-    assert_eq!(named_civilization("Byzantine Rome"), Some(b"Byzantine Rome".as_slice()));
-    assert_eq!(named_civilization("byzantine rome"), Some(b"Byzantine Rome".as_slice()));
-    assert_eq!(named_civilization("../Rome"), None);
-    assert_eq!(civilizations(0, false, false), vec![0, 1, 2, 3, 4, 5]);
-    assert_eq!(civilizations(0, true, false), vec![0, 3, 4, 5]);
-    assert_eq!(civilizations(8, false, false), vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
-    assert_eq!(civilizations(13, false, true), vec![12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
-    assert!(civilizations(15, false, false).is_empty());
-    let random = ee_base::random::RandomStream::default();
-    let expected = ee_base::random::RandomStream::default();
+    let mods = ee_data::traits::CivilizationMods::default();
+    assert_eq!(named_civilization("Byzantine Rome", &mods), Some(b"Byzantine Rome".into()));
+    assert_eq!(named_civilization("byzantine rome", &mods), Some(b"Byzantine Rome".into()));
+    assert_eq!(named_civilization("../Rome", &mods), None);
+    assert_eq!(civilizations(era(0), false, false), vec![0, 1, 2, 3, 4, 5]);
+    assert_eq!(civilizations(era(0), true, false), vec![0, 3, 4, 5]);
+    assert_eq!(civilizations(era(8), false, false), vec![6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17]);
+    assert_eq!(civilizations(era(13), false, true), vec![12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+    assert!(civilizations(era(15), false, false).is_empty());
+    let mut world = crate::World::new();
+    let mut expected = ee_base::random::RandomStream::default();
     let file = CP_CIVILIZATIONS[expected.generate_int(0, 5) as usize].trim_end_matches('\0');
-    assert_eq!(choose_civilization(&random, 0, false, false), Some(file.as_bytes()));
-    assert_eq!(choose_civilization(&random, CP_TECH_NONE, false, false), None);
-    assert_eq!(choose_civilization(&random, 15, false, false), None);
-    assert_eq!(random.seed(), expected.seed());
+    assert_eq!(choose_civilization(&mut world, 0, false, false), Some(file.as_bytes().into()));
+    assert_eq!(choose_civilization(&mut world, CP_TECH_NONE, false, false), None);
+    assert_eq!(choose_civilization(&mut world, 15, false, false), None);
+    assert_eq!(world.gameplay_seed(), expected.seed());
     assert_eq!(CP_CIVILIZATIONS[21], "Japan\0");
+}
+
+#[test]
+fn a_computer_may_have_a_mod_s_civilization_in_its_epochs() {
+    use ee_data::traits::{CivilizationMods, DeclaredCivilization};
+    let moors = DeclaredCivilization { file: "moors".into(), computers: Some((4, 7)), ..Default::default() };
+    let hidden = DeclaredCivilization { file: "hidden".into(), computers: None, ..Default::default() };
+    let mods = CivilizationMods { declared: vec![hidden, moors], ..Default::default() };
+    assert_eq!(named_civilization("Moors", &mods), Some(b"moors".into()));
+    let mut world = crate::World::new();
+    world.install_data(ee_data::tables::SimulationData { civilizations: mods.into(), ..Default::default() }.into());
+    let mut drawn = |epoch| -> std::collections::BTreeSet<_> {
+        (0..400).filter_map(|_| choose_civilization(&mut world, epoch, false, false)).collect()
+    };
+    let (in_them, before) = (drawn(5), drawn(3));
+    assert!(in_them.contains(&b"moors"[..]) && in_them.len() == civilizations(era(5), false, false).len() + 1);
+    assert_eq!(before.len(), civilizations(era(3), false, false).len());
+    assert!(!in_them.contains(&b"hidden"[..]) && !before.contains(&b"moors"[..]));
 }
 
 #[test]
@@ -295,7 +314,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     store.node_data_mut(node).unwrap().fields.mID = 120;
     store.index_database_node(epoch, 0, node);
     store.finish_database(tree, 1);
-    store.tree_fields_mut(tree).mCurrentEpoch = CP_EPOCH_WW1;
+    store.tree_fields_mut(tree).mCurrentEpoch = 9;
     store.fields_mut(node).mIsObsolete = true;
     let class = ClassId::new(1);
     let mut row = UnitClass::new();
@@ -330,7 +349,7 @@ fn retirement_checks_installed_difficulty_obsolescence_and_human_visibility() {
     assert!(retirement_targets(&world, owner, 1).is_empty());
     world.player_mut(observer).unwrap().rts.mSaveVisMap = true;
     world.tech_mut().fields_mut(node).mIsObsolete = false;
-    world.tech_mut().fields_mut(node).mObsoleteEpoch = CP_EPOCH_WW1 + 1;
+    world.tech_mut().fields_mut(node).mObsoleteEpoch = 9 + 1;
     assert!(retirement_targets(&world, owner, 1).is_empty());
 }
 

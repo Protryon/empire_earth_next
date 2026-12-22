@@ -1,0 +1,11 @@
+--- a/classic_lua/build.lua
++++ b/classic_lua/build.lua
+@@ -629,5 +629,7 @@
+     nearest_home_first(view, list)
+     return R.scan_sites(memory, "centre_" .. class, list, function(c)
+-        return R.find_site(class, c.x, c.y, {min = 2, max = math.min(30, radius(memory) + 5), margin = true})
++        return R.find_site(class, c.x, c.y, {
++            min = 2, max = math.min(30, radius(memory) + 5), margin = true, safe = view.era >= ERA.copper,
++        })
+     end)
+ end

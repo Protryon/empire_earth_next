@@ -85,13 +85,18 @@ impl FsPath {
     /// Search a single startup-relative directory. The path owns the copied
     /// directory, so callers can use it without retaining a file spec.
     pub fn startup_directory_path(subdirectory: &[u8]) -> Self {
+        let mut path = Self::default();
+        path.add_startup_directory(subdirectory, true);
+        path
+    }
+
+    /// Adds a startup-relative directory, last or first.
+    pub fn add_startup_directory(&mut self, subdirectory: &[u8], append: bool) {
         let mut dir = TempSpec::startup();
         let mut bytes = dir.0.directory.bytes().to_vec();
         bytes.extend_from_slice(subdirectory);
         dir.0.directory.assign_bytes(&bytes);
-        let mut path = Self::default();
-        path.add_directory(&dir.0, true);
-        path
+        self.add_directory(&dir.0, append);
     }
 
     /// `AddArchive(inArchive, inAppend)`: every archive closed, a copy added last (`append`) or first, every archive

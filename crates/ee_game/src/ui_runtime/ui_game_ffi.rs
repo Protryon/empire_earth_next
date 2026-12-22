@@ -7,10 +7,13 @@ pub(super) struct GameHost<'a>(pub(super) &'a crate::ui_runtime::ui_objects::EeS
 
 impl ui_game::GameLoader for GameHost<'_> {
     fn post_load(&mut self, skip_media: bool, clear_world: bool) {
-        self.0.session.preload.load_game(skip_media, clear_world);
+        self.0.owner.preload.load_game(skip_media, clear_world);
     }
     fn file_op(&mut self, op: u32, file: ee_base::fs::FileHandle, b: i64, sim_world: &mut ee_sim::World) -> i64 {
         crate::ui_runtime::ui_game_calls::file_op(&mut crate::ui_host::game_cpp::Ffi, op, file, b, sim_world)
+    }
+    fn take_saved_game(&mut self) -> Option<ee_base::fs::FileHandle> {
+        self.0.take_saved_game().map(ee_base::fs::FileHandle::own)
     }
 }
 
@@ -18,14 +21,14 @@ impl ui_game::CivilizationBuilder for GameHost<'_> {
     fn edit_civilization(&mut self, sim_world: &mut ee_sim::World) {
         crate::civilization::civ_whole::edit_civilization(
             &mut crate::civilization::civ_whole_ffi::Host::for_owner(self.0.owner),
-            &self.0.session.camera,
+            &self.0.owner.camera,
             sim_world,
         );
     }
     fn create_civilization(&mut self, civ: usize, reload: bool, sim_world: &mut ee_sim::World) {
         crate::civilization::civ_whole::create_civilization(
             &mut crate::civilization::civ_whole_ffi::Host::for_owner(self.0.owner),
-            &self.0.session.camera,
+            &self.0.owner.camera,
             civ,
             reload,
             sim_world,
@@ -47,7 +50,23 @@ impl ui_game::UiQueue for GameHost<'_> {
                 0
             }
             ui_game::QueueOp::SimRun => crate::ui_host::ui15a_direct::ug_sim_run() as i64,
-            _ => crate::ui_runtime::ui_objects_ffi::queue_op(self.0, op as u32, a).expect("queue operation"),
+            ui_game::QueueOp::OwedTicks => {
+                self.0.owner.physics().run_owed_ticks();
+                0
+            }
+            ui_game::QueueOp::UnloadMedia => {
+                crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
+                0
+            }
+            ui_game::QueueOp::WaitPreload => {
+                crate::preload::ee_preload_wait_for_queue(&self.0.owner.preload);
+                0
+            }
+            _ => crate::ui_runtime::ui_objects_ffi::queue_op(self.0, op as u32, a)
+                .or_else(|| {
+                    crate::ui_runtime::ui_game_calls::queue_op(&mut crate::ui_host::game_cpp::Ffi, op, a, self.0.owner)
+                })
+                .expect("queue operation"),
         }
     }
     fn update_camera(&mut self, seconds: f32, sim_world: &mut ee_sim::World) {
@@ -65,59 +84,11 @@ impl ui_game::UiQueue for GameHost<'_> {
         crate::ui_host::ui_calls_ffi::ee_screens_ui_update_interface(self.0.owner, &self.0.session, sim_world);
     }
 
-    fn dispatch_queued(&mut self, owner: &crate::sim_world::WorldCell, message: ee_base::ts::Posted) {
-        use crate::ui_host::game_cpp::{Cpp, Ffi};
-
-        // These messages join workers. The last physics tick, incoming
-        // network messages and queued media loads all need the world writer.
-        let editor = match message.message {
-            0x410 => true,
-            0x412 => false,
-            // The editor loads its scenario over a test game. The sender already posted the physics' stop. Each tick,
-            // the last one and the ones still owed, takes the world for itself.
-            0x411 if message.first != 0 => {
-                while Ffi.ug_timer_running(owner) {
-                    Ffi.sleep(1);
-                }
-                self.0.owner.physics().run_owed_ticks();
-                return owner.command(|world| self.dispatch(message, world));
-            }
-            _ => return owner.command(|world| self.dispatch(message, world)),
-        };
+    fn begin_message(&mut self) {
         self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
-        let c = &mut Ffi;
-        let lost = !editor && c.ug_has_communications() && c.ug_is_client() && c.ug_server_lost_after_loading();
-        crate::ui_host::ui_calls::pause_graphics(c);
-        if editor {
-            crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
-        }
-        c.ug_physics_post(ui_game::PHYSICS_STOP as u64, owner);
-        while c.ug_timer_running(owner) {
-            c.sleep(1);
-        }
-        if !editor {
-            crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
-        }
-        if c.communications() != 0 {
-            c.delete_communications();
-            c.new_client(self.0.owner);
-            c.client_start_threads();
-        }
-        // Drain between edits. Releasing only the writer inside a live
-        // world borrow lets another writer block on the borrowed store.
-        let exit = owner.command(|world| {
-            let exit = if editor { ui_game::MapExit::Editor } else { ui_game::MapExit::game(self, lost, world) };
-            exit.release(self, world)
-        });
-        crate::preload::ee_preload_wait_for_queue(&self.0.session.preload);
-        owner.command(|world| {
-            self.op(ui_game::EE_SCREENS_UG_OP_WORLD_LOCK, 1, 0, 0, world);
-            exit.finish(self, world);
-        });
     }
 
     fn dispatch(&mut self, message: ee_base::ts::Posted, sim_world: &mut ee_sim::World) {
-        self.0.session.clock.set_presentation_ms(ee_base::time::current_time());
         crate::ui_runtime::ui_thread_ffi::ee_screens_ui_message(self.0, message, sim_world);
     }
 
@@ -142,14 +113,6 @@ impl UiHost for GameHost<'_> {
             if let Some(cp) = crate::hud::hud_views::computer_player(a as u32, sim_world) {
                 ee_sim::cp::player_game::refresh_resource_centers_in(self.0.owner, cp, sim_world);
             }
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_UNLOAD_MEDIA {
-            crate::gamecpp::startup::unload_media(&self.0.owner.graphics());
-            return 0;
-        }
-        if op == ui_game::EE_SCREENS_UG_OP_WAIT_PRELOAD {
-            crate::preload::ee_preload_wait_for_queue(&self.0.session.preload);
             return 0;
         }
         if op == ui_game::EE_SCREENS_UG_OP_MAX_PLAYERS {

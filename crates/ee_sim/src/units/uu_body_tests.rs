@@ -117,7 +117,7 @@ impl ConstructionHost for Mock {
     ) -> Conversion {
         let plan = self.read_site(|site| ConversionPlan::read(site, unit, player_index), sim_world);
         let needs_draw = plan.needs_draw();
-        plan.begin(player_index, conversion, |upgrades| {
+        plan.begin(player_index, conversion, sim_world, |upgrades, _| {
             assert_eq!(needs_draw, upgrades.len() > 1);
             self.shuffled.push(upgrades.to_vec());
             upgrades.reverse();
@@ -195,10 +195,7 @@ impl SiteData for Mock {
         Some(AdaptationSource { purchases: self.purchases(self.placement(unit).player), power_count: 3, category: 5 })
     }
     fn utility_input(&self, unit: u64) -> UtilityInput {
-        UtilityInput {
-            session: crate::units::uu_note::Session::from_world(&self.world),
-            id: if unit == 0 { -2 } else { unit as i64 },
-        }
+        UtilityInput { id: if unit == 0 { -2 } else { unit as i64 } }
     }
     fn class_summary(&self, handle: Option<UnitClassHandle>) -> ClassSummary {
         self.classes.get(&handle).copied().unwrap_or(ClassSummary { handle, ..Default::default() })
@@ -346,7 +343,7 @@ impl UbHost for Mock {
     fn create_damage_effect(&mut self, unit: u64, effect: GraphicEffectHandle, _sim_world: &mut crate::World) {
         self.effects.push((unit, effect))
     }
-    fn refresh_health(&mut self, (unit, next): (u64, u64)) {
+    fn refresh_health(&mut self, (unit, next): (u64, u64), _: &mut crate::World) {
         self.placements.entry(unit).or_default().next = next;
     }
     fn deselect(&mut self, _source: Placement, _sim_world: &mut crate::World) {}
@@ -691,7 +688,6 @@ fn tile_update_writes_a_snapped_model_before_movement_and_uses_the_live_waypoint
     world.class_mut(class).unwrap().fields.mDomains = 0;
     assert_eq!(TileUpdate::flight_waypoint(&world, unit), None);
     update.capture_result(&world, unit);
-    drop(update);
 
     // The nearest tile is already occupied by this unit. The pose still
     // changes, but no second movement or collision callbacks are needed.
@@ -825,7 +821,7 @@ fn health_walk_scales_live_then_pending_and_skips_dead_foundation_and_other_type
     // Re-resolve the tail after the notification, without walking live links again.
     let post = HealthUpgrade {
         walk: HealthWalk { player, unit_type: 3, ratio: 2., previous: head, pending: Some(4) },
-        ui: world.shared.ui.icon_refresh(),
+        ui: crate::world::ui_posts::IconRefresh::new(),
     };
     let owner = crate::world::game_hooks::TestOwner(std::sync::Mutex::new(world));
     (&owner as &dyn crate::world::game_hooks::GameWorld).update(|sim_world| post.apply(&owner, sim_world));

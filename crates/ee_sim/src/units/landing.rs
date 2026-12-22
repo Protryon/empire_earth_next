@@ -195,18 +195,17 @@ impl Altitude {
 /// Keep the heading and jitter UUTL records in order around the draw.
 fn heading(
     owner: &dyn GameWorld,
-    recording: &crate::app::capture::Recording,
     wait: PendingDraw,
     from: [f32; 3],
     to: [f32; 3],
     sim_world: &mut crate::World,
 ) -> Option<f32> {
-    use super::uu_note::{Note, Session};
-    let angle = super::uu_note::heading_between(recording, from, to);
-    let note = Note::for_session(48, Some(Session::borrowed(recording)));
+    let angle = super::uu_note::heading_between(sim_world, from, to);
+    let note = super::uu_note::Note::begin(sim_world, 48);
     note.f(angle).f(-20.).f(20.);
+    let note = note.pause();
     let angle = super::uu::jitter(owner, wait, angle, -20., 20., sim_world)?;
-    note.f(angle);
+    note.resume(sim_world).f(angle);
     Some(angle)
 }
 
@@ -219,7 +218,7 @@ pub fn random_point_ahead_in(
     sim_world: &mut crate::World,
 ) -> bool {
     *out = [0.; 2];
-    let Some((goal, position, tile, recording, wait)) = crate::units::unit_geom::geometry_for(
+    let Some((goal, position, tile, wait)) = crate::units::unit_geom::geometry_for(
         owner,
         unit,
         |world, u| {
@@ -228,20 +227,14 @@ pub fn random_point_ahead_in(
                 .prepare(Some(handle), super::rust_goal::GoalAction::Location)
                 .2;
             let (x, y) = u.tile_xy();
-            Some((
-                goal,
-                crate::units::unit_geom::position(u),
-                (x as i32, y as i32),
-                world.shared.recording.clone(),
-                world.defer_gameplay_draw(),
-            ))
+            Some((goal, crate::units::unit_geom::position(u), (x as i32, y as i32), world.defer_gameplay_draw()))
         },
         sim_world,
     ) else {
         return false;
     };
     let location = goal.point_for_owner(owner, [0.; 3], sim_world);
-    let Some(angle) = heading(owner, &recording, wait, location, position, sim_world) else { return false };
+    let Some(angle) = heading(owner, wait, location, position, sim_world) else { return false };
     let Some((found, point)) = Search::new(angle, position, tile).run(owner, sim_world) else { return false };
     *out = point;
     found
@@ -360,20 +353,18 @@ mod tests {
         grid.width = 64;
         grid.height = 64;
         world.restore_gameplay_seed(8000);
-        let random = world.shared.random.clone();
-        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
-
-        random.set_trace_in(move |stream, _, world: &mut crate::World| {
-            stream.set_trace(None);
+        world.observe_draws(|_, world| {
+            world.ignore_draws();
             world.restore_gameplay_seed(1);
         });
+        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
         let mut expected = ee_base::random::URandom::new(1);
         let result = (owner.as_ref() as &dyn crate::world::game_hooks::GameWorld)
             .update(|world| Search::new(0., [59., 1.5, 0.], (59, 1)).run(owner.as_ref(), world))
             .unwrap();
         assert!(result.0);
         assert_eq!(result.1[0], 59. + radius(expected.generate()));
-        assert_eq!(random.seed(), expected.seed);
+        assert_eq!(owner.0.lock().unwrap().gameplay_seed(), expected.seed);
     }
 
     #[test]

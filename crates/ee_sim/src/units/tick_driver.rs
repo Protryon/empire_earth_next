@@ -28,7 +28,6 @@ pub struct TickDriver<'a> {
     civilization_enabled: bool,
     data: Arc<SimulationData>,
     clock: &'a super::physics_save::SessionClock,
-    random: &'a ee_base::random::RandomStream,
     recording: &'a crate::app::capture::Recording,
     calamities: &'a Arc<crate::tech::calamity_record::Calamities>,
 }
@@ -223,7 +222,6 @@ impl<'a> TickDriver<'a> {
                 civilization_enabled,
                 data,
                 clock: &session.clock,
-                random: &session.random,
                 recording: &session.recording,
                 calamities: &session.environment.calamities,
             },
@@ -335,10 +333,7 @@ impl<'a> WeatherStep<'a> {
         sample.and_then(|mut sample| {
             if sample.wind.is_none() {
                 let session = self.tick.owner.tick_session()?;
-                let (draw, notice) = store.inspect(|world| {
-                    std::ptr::eq(world.shared.as_ref(), session).then(|| session.random.begin_draw())
-                })?;
-                notice.deliver();
+                let draw = store.update(|world| std::ptr::eq(world.shared.as_ref(), session).then(|| world.draw()))?;
                 if !store.inspect(|world| std::ptr::eq(world.shared.as_ref(), session)) {
                     return None;
                 }
@@ -394,7 +389,6 @@ impl<'a> StormStep<'a> {
                 manager,
                 time,
                 tick.recording,
-                tick.random,
                 &mut schedule,
                 sim_world,
             );
@@ -514,7 +508,7 @@ impl<'a> PlayerUpdate<'a> {
         }
         // Only the capture footer needs the post-callback tick count.
         let result = if self.tick.recording.active() {
-            updates.finish(self.tick.clock.saved().mNumTicksDone)
+            updates.finish(self.tick.clock.saved().mNumTicksDone, sim_world)
         } else {
             drop(updates);
             Ok(())

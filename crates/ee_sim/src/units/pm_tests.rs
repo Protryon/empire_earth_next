@@ -204,7 +204,7 @@ impl PmHost for World {
     fn noting(&mut self) -> bool {
         true
     }
-    fn note(&mut self, kind: u32, id: u32, words: &[u32]) {
+    fn note(&mut self, kind: u32, id: u32, words: &[u32], _: &crate::World) {
         self.notes.push((kind, id, words.len()));
     }
     fn view(&mut self, obj: u64) -> EeUnitsPmUnit {
@@ -519,10 +519,10 @@ fn live_motion_reads_the_owner() {
     let roll = UnitStep::new(&mut world, handle, false).level_roll(0.25, tick.tick_seconds);
     assert_eq!(roll, crate::units::motion::roll_decay(0.25, tick.tick_seconds));
     assert_eq!(world.units().get(id).unwrap().complex.mRoll, roll);
-    let seed = world.shared.random.seed();
+    let seed = world.gameplay_seed();
     let (input, _) = UnitStep::new(&mut world, handle, false).push_motion(PushLimit::Maximum, &tick);
     assert_eq!(input.max_velocity, 0.);
-    assert_eq!(world.shared.random.seed(), seed);
+    assert_eq!(world.gameplay_seed(), seed);
 }
 
 #[test]
@@ -900,8 +900,8 @@ fn a_collapsing_building_draws_twice_and_sinks() {
     world.set_standalone_rate(40, 1.);
     let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
     world.units_mut().get_mut(id).unwrap().physical_model.location = at(7.5, 8.5, 0.2, 0.);
-    let expected = ee_base::random::RandomStream::default();
-    expected.set_seed(world.shared.random.seed());
+    let mut expected = ee_base::random::RandomStream::default();
+    expected.set_seed(world.gameplay_seed());
     let StepStart::Collapse(part) = StepStart::prepare(UnitStep::for_tick(&mut world, handle), Kind::Building, 2)
     else {
         panic!("expected collapse")
@@ -929,17 +929,14 @@ fn collapse_observer_can_reset_the_second_draw_or_cancel_on_session_replacement(
         let (id, handle) = world.units_mut().insert(Box::new(crate::world::Unit::new(true)), false);
         world.units_mut().get_mut(id).unwrap().physical_model.location = at(7.5, 8.5, 0.2, 0.);
         world.restore_gameplay_seed(1);
-        let random = world.shared.random.clone();
-        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
-
-        random.set_trace_in(move |stream, _, world: &mut crate::World| {
-            stream.set_trace(None);
-
+        world.observe_draws(move |_, world| {
+            world.ignore_draws();
             if replace {
                 *world = crate::World::new();
             }
             world.restore_gameplay_seed(8000);
         });
+        let owner = Arc::new(crate::world::game_hooks::TestOwner(Mutex::new(world)));
         let part = {
             let mut world = owner.0.lock().unwrap();
             let step = UnitStep::for_tick(&mut world, handle);
@@ -1425,7 +1422,7 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     let (tile, _) = map.take_next_tile(0.).unwrap();
     map.set_grid_slot(5, 0, Some(tile));
     world.install_map(map);
-    let seed = world.shared.random.seed();
+    let seed = world.gameplay_seed();
     let mut step = UnitStep::new(&mut world, object, false);
     assert_eq!(step.orient_on_deck(orientation), Some(receiver));
     step.drop_path();
@@ -1433,7 +1430,7 @@ fn boarding_reads_live_carrier_motion_and_applies_the_orientation_to_the_plane()
     crate::units::cls_move::RouteEdit::Flight { from: None, to, snap: true }.install(&mut step);
     let plane = world.units().get(pid).unwrap();
     assert_eq!(plane.waypoints.as_deref().unwrap().locations()[0][0], 5.);
-    assert_eq!(world.shared.random.seed(), seed);
+    assert_eq!(world.gameplay_seed(), seed);
     assert_eq!(world.units().get(pid).unwrap().complex.mOrientation.yaw, 0.5);
 }
 

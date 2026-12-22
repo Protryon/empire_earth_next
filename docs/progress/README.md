@@ -15,11 +15,14 @@ See [../PORTING.md](../PORTING.md) for how rounds work.
 | [game-leaves.md](game-leaves.md) | Game core lane |
 | [r6-won-internet-code.md](r6-won-internet-code.md) | WON lane (one paragraph per round) |
 | [deps.md](deps.md) | Dependencies lane (MODERNIZATION_PLAN) |
+| [sim-models-no-locks.md](sim-models-no-locks.md) | The last locks of `ee_sim`: the models loaded on demand |
 | [fuzzing.md](fuzzing.md) | Fuzzing our parsers (MODERNIZATION_PLAN H15): how to run it, the open findings, the sessions |
 | [headers.md](headers.md) | The records pass and its recipe ("How to add a record") |
+| [typed-operations.md](typed-operations.md) | Numbered host operations replaced by methods in the civilization builder, the editor and the HUD: what is done, what remains |
 | [crate-restructure.md](crate-restructure.md) | The nine-crate layout |
 | [sim-no-locks.md](sim-no-locks.md) | No locks in `ee_sim`: each lock, who touches it, its replacement, what remains |
 | [render-r4-handoff.md](render-r4-handoff.md) | Render R4 lanes: state at handoff, open work, how batches were run (start here) |
+| [rust-dx1.md](rust-dx1.md) | Retiring `dx7/`, `gx/` and `ge/`: the survey, the slices |
 | [renderer-simplification-plan.md](renderer-simplification-plan.md) | Idiomatic renderer: design notes and every R4 round |
 
 ## Finished steps and retired lanes

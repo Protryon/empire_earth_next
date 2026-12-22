@@ -239,7 +239,7 @@ impl Session {
         world.set_player(seat, player);
         let first = u64::from(serial) + 1;
         let classes = (first..).zip(header.spells.iter()).map(|(handle, row)| Some(ClassSnapshot::read(handle, row)));
-        world.shared.environment.calamities.replace_classes(classes.collect());
+        world.calamity_classes.replace_classes(classes.collect());
         Self { store: WorldStore::new(world), ids, _header: header }
     }
 
@@ -320,7 +320,7 @@ fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
     use ee_sim::world::heads::CalamityHead;
 
     let db = session.store.shared().environment.calamities.clone();
-    let class = db.class(ClassKey::Index(class)).unwrap();
+    let class = session.store.inspect(|world| world.calamity_classes.class(ClassKey::Index(class))).unwrap();
 
     let mut head = CalamityHead::empty();
     head.fields.mInitialized = true;
@@ -338,10 +338,8 @@ fn restore_cast(session: &Session, class: u32, age: f32, flags: [bool; 2]) {
     if head.fields.mHasTargetUnit {
         head.fields.mTargetUnitID = PART;
     }
-    let staged = db.stage_restore(head, (0, 30));
-    let mut repaired = session
-        .store
-        .update(|sim_world| RepairedCasts::repair(&session.store, &session.store.shared(), vec![staged], sim_world));
+    let staged = session.store.inspect(|world| world.calamity_classes.stage_restore(head, (0, 30)));
+    let mut repaired = session.store.update(|sim_world| RepairedCasts::repair(&session.store, vec![staged], sim_world));
     let original = repaired.handles()[0] as usize;
     assert_ne!(original, 0);
     session.store.update(|sim_world| repaired.install(&session.store, &db, sim_world));
@@ -375,14 +373,14 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
     let shared = owner.shared();
     let db = &shared.environment.calamities;
     let class = ClassSnapshot { handle: 117, kind: METEOR_STORM, unit_class: 0, ..Default::default() };
-    db.replace_classes(vec![Some(class)]);
+    owner.update(|world| world.calamity_classes.replace_classes(vec![Some(class)]));
     let saved = |source, destination| {
         let mut head = CalamityHead::empty();
         head.links.mClass = class.handle as usize;
         head.fields.mOriginatingUnitID = source;
         head.fields.mHasTargetUnit = true;
         head.fields.mTargetUnitID = destination;
-        db.stage_restore(head, (0, 30))
+        owner.inspect(|world| world.calamity_classes.stage_restore(head, (0, 30)))
     };
     // The same bucket in another seat cannot satisfy a missing unit.
     let slots = vec![
@@ -392,7 +390,7 @@ fn repair_keeps_file_slots_and_releases_both_sides_of_failed_pairs_without_a_hea
         saved(CASTER, 0x0200_0002),
         saved(u32::MAX, TARGET),
     ];
-    let mut repaired = owner.update(|sim_world| RepairedCasts::repair(&owner, &shared, slots, sim_world));
+    let mut repaired = owner.update(|sim_world| RepairedCasts::repair(&owner, slots, sim_world));
     let ids = repaired.handles();
     assert_eq!(ids.iter().map(|&id| id != 0).collect::<Vec<_>>(), [false, true, false, false, true]);
     let state = || {
@@ -431,7 +429,7 @@ fn clearing_a_match_discards_unexpired_orders_before_reusing_the_arena() {
     let mut tick = CalamityTick::begin(&db, 16.);
     session.store.update(World::clear);
     assert_eq!(session.store.inspect(|w| w.active_casts.active_count()), 0);
-    assert_eq!(db.class_count(), 1);
+    assert_eq!(session.store.inspect(|world| world.calamity_classes.class_count()), 1);
     session.store.update(|sim_world| tick.advance(&session.store, sim_world));
     session.store.inspect(|world| assert_eq!(world.unit_count(), 0));
 }
@@ -628,9 +626,7 @@ fn portable_morale_orders_resume_on_different_units_and_classes_at_the_same_tick
     destination.store.update(|world| pending.restore(world)).unwrap();
     let handles = |s: &Session| s.store.inspect(|w| s.ids.map(|id| w.units().handle_of(id).unwrap()));
     assert!(handles(&source).into_iter().zip(handles(&destination)).all(|(a, b)| a != b));
-    let class = |s: &Session| {
-        s.store.inspect(|w| w.shared.environment.calamities.class(ClassKey::Index(POSITIVE)).unwrap().handle)
-    };
+    let class = |s: &Session| s.store.inspect(|w| w.calamity_classes.class(ClassKey::Index(POSITIVE)).unwrap().handle);
     assert_ne!(class(&source), class(&destination));
     assert_eq!(save(&destination), bytes);
     for (elapsed, morale, active) in [(1., [0, 1], 2), (1., [1, 1], 2), (3., [1, 0], 1), (4., [0, 0], 0)] {
@@ -1358,7 +1354,7 @@ fn clearing_a_burning_target_discards_the_helper_and_undelivered_effect() {
         assert_eq!(world.unit_count(), 0);
         assert!(world.take_outputs().is_none());
     });
-    assert_eq!(db.class_count(), 1);
+    assert_eq!(session.store.inspect(|world| world.calamity_classes.class_count()), 1);
 }
 
 #[test]
@@ -1386,7 +1382,7 @@ impl Session {
     }
 
     fn cast_disaster(&self) {
-        self.store.shared().random.set_seed(123);
+        self.store.update(|world| world.restore_gameplay_seed(123));
         let order = CastOrder { class: 0, caster: CASTER, player: 1, target: CastTarget::Location(6, 7) };
         let admission = self.store.update(|world| order.issue(world));
         assert!(self.store.update(|sim_world| admission.finish(&self.store, sim_world)));
@@ -1402,7 +1398,7 @@ impl Session {
             assert_eq!(db.is_active(kind), active);
             assert_eq!(db.active_count(), usize::from(active));
             assert_eq!(world.units().holders(self.ids[0]), Some(1 + u32::from(active)));
-            assert_eq!(world.shared.random.seed(), expected.seed);
+            assert_eq!(world.gameplay_seed(), expected.seed);
         });
     }
 }
@@ -1529,7 +1525,7 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
     live.advance_casts(5.);
     let bytes = save(&live);
     let (replay, _) = hurricane_fixture(false);
-    replay.store.shared().random.set_seed(live.store.shared().random.seed());
+    replay.store.update(|world| world.restore_gameplay_seed(live.store.inspect(|world| world.gameplay_seed())));
     let saved = CalamityCheckpoint::decode(&bytes).unwrap();
     replay.store.update(|world| saved.restore(world)).unwrap();
     assert_eq!(save(&replay), bytes);
@@ -1581,7 +1577,7 @@ fn restored_hurricane_places_one_storm_and_releases_it_at_the_original_deadline(
                 assert_eq!(world.units().holders(session.ids[0]), Some(1 + u32::from(active)));
                 let storm = world.units().get(key).unwrap();
                 assert_eq!(storm.unit.mHitPoints, if active { 70 } else { 0 });
-                (world.unit_count(), world.units().holders(key), world.shared.random.seed())
+                (world.unit_count(), world.units().holders(key), world.gameplay_seed())
             })
         });
         assert_eq!(state[0], state[1]);
@@ -1778,14 +1774,15 @@ fn restored_assets_are_synchronous_and_use_the_casters_current_player_on_release
     };
     let phase = session.store.defer_outputs().unwrap();
     let db = &shared.environment.calamities;
-    db.replace_classes(vec![Some(class)]);
+    support_session::update(&session, |world| world.calamity_classes.replace_classes(vec![Some(class)]));
     let mut head = CalamityHead::empty();
     head.fields.mOriginatingUnitID = CASTER;
     head.fields.mHasTargetUnit = true;
     head.fields.mTargetUnitID = TARGET;
     head.links.mClass = class.handle as usize;
     let mut repaired = support_session::update(&session, |sim_world| {
-        RepairedCasts::repair(&session, &shared, vec![db.stage_restore(head, (0, 30))], sim_world)
+        let staged = sim_world.calamity_classes.stage_restore(head, (0, 30));
+        RepairedCasts::repair(&session, vec![staged], sim_world)
     });
     let handle = repaired.handles()[0] as usize;
     assert_ne!(handle, 0);

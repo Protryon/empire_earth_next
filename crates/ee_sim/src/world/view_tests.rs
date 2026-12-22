@@ -756,7 +756,7 @@ fn typed_from_world_views_and_no_raw_unit_fallback() {
     assert!(t.with_unit(orphan_handle, |_| ()).is_none());
     assert!(UnitView::from_world_handle(&world, orphan_handle).is_none());
     assert!(ClassView::from_world_handle(&world, Some(crate::ids::UnitClassHandle::fixture(0xdead_beef))).is_none());
-    assert!(PlayerView::from_world_handle(&world, 0xdead_beef).is_none());
+    assert!(PlayerView::from_world_handle(&world, crate::ids::PlayerHandle::fixture(0xdead_beef)).is_none());
     assert!(TileView::from_world_handle(&world, 0xdead_beef).is_none());
     assert!(MapView::from_world_handle(&world, 0xdead_beef).is_none());
 }
@@ -868,9 +868,9 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     second.published_rts = Some(WorldView::fixture(&b).fixture_records());
     let handle = first.register_unplaced_player(Box::new(crate::world::Player::new_computer()));
     let player = crate::ai::CpHandle::resolve(&first, handle).unwrap();
-    assert_eq!(player.player_handle(), handle);
+    assert_eq!(player.player_handle().raw_u64(), handle);
     assert!(crate::ai::CpHandle::resolve(&second, handle).is_none());
-    assert!(crate::ai::CpHandle::resolve(&first, 0).is_none());
+    assert!(crate::ai::CpHandle::resolve(&first, None).is_none());
     let plain = first.register_unplaced_player(Box::new(crate::world::Player::new()));
     assert!(crate::ai::CpHandle::resolve(&first, plain).is_none());
     let read = |world: &crate::World, cp: crate::ai::CpHandle| {
@@ -889,7 +889,7 @@ fn ai_reads_follow_the_staged_and_installed_player_across_owners() {
     second.set_player(slot, first.take_player(slot).unwrap());
     assert_eq!(read(&second, player), Some(8));
     assert_eq!(read(&first, player), None);
-    assert_eq!(read(&first, crate::ai::CpHandle::default()), None);
+    assert_eq!(read(&first, crate::ai::CpHandle(crate::ids::PlayerHandle::fixture(0xdead_beef))), None);
 }
 
 #[test]
@@ -914,7 +914,7 @@ fn simultaneous_world_views_keep_their_own_records_and_options() {
 fn player_view_validates_staged_slots_before_install() {
     let mut world = crate::World::new();
     let slot = crate::ids::PlayerId::new(1).unwrap();
-    world.stage_player(slot, 1);
+    world.stage_player(slot, crate::ids::PlayerHandle::fixture(1));
     assert!(PlayerView::from_slot_in(&world, slot).is_none());
     let addr = world.register_unplaced_player(Box::new(crate::world::player::Player::new()));
     world.stage_player(slot, addr as usize);
@@ -1116,7 +1116,7 @@ fn a_script_command_draws_on_its_world_without_tick_authority() {
     let shared = store.shared();
     let mut expected = ee_base::random::LcgRandom::default();
     assert_eq!(owner.update(|world| owner.draw_after_delivery(&shared, world)), Some(expected.generate()));
-    assert_eq!(shared.random.seed(), expected.seed);
+    assert_eq!(store.inspect(|world| world.gameplay_seed()), expected.seed);
     owner.update(|w| w.set_ai_seed(73));
     assert_eq!(owner.inspect(|w| w.ai_game_seed), 73);
     drop(store);

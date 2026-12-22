@@ -1,0 +1,111 @@
+# rust-dx1: retiring `dx7/`, `gx/` and `ge/`
+
+Lane `rust-dx1`, base `183c9ea6aa`. It finishes "Delete the retired emulation layers" (step 5 of R4) of
+[renderer-simplification-plan.md](renderer-simplification-plan.md). R0-R3 and R4.1-R4.5 are done: every 3D pass, the
+world's 2D and the pointer are drawn by `renderer/`, the models and textures they use are the renderer's, and the
+graphics system is an object (`renderer::system::System`), not a global. What is left of the three layers draws
+nothing: it owns the textures the passes draw into, puts them on the window, and keeps records nobody reads.
+
+## Survey (at the base)
+
+Size: `wc -l crates/ee_render/src/{dx7,gx,ge}/*.rs` = 20,858 lines, tests included (`dx7` 7,159, `gx` 6,110, `ge` 7,589).
+
+### What the layers still do that `renderer/` does not
+
+| Need | Where it is | Who needs it |
+|---|---|---|
+| The frame's colour and depth textures, at the mode's size x the render scale | `dx7::raster` activation, `gx::directdraw::create_surface` (`render_scale`) | every pass |
+| Clear colour and depth, inside the view | `dx7::raster::clear`, `clear_z`, `gx::device` | `rts/graphics.rs`, `change_screen` |
+| Put the frame on the window: v-sync, frame limit, gamma, overlay | `show_scene` -> `gx::gx` `flip`/`blt` -> `renderer::present` | the frame, the iced overlay |
+| Read the frame back | `gx::gx::read_frame`, a surface lock | the capture hook, screenshots, `render_to` |
+| Modes, the game's size, the window | `gx::modes`, `dx7::screen`, `dx7::scrobj`, `ge::smallobj` | the settings, the start-up, `window_pump` |
+| Frames a second | `raster::update_frame_stats` | the HUD's frame rate text |
+| `--no-render` (`EE_GX_NULL3D`): 3D only in key frames | `gx::device` | the AI gates |
+| Two pictures read as data (`ColorPalette.png`, `Volcano.png`) | SystemMemory surfaces, locked | `db_media`, `effect_host` |
+| `strtoul`, `atof`, `%g` | `gx::cformat` | the EE-SIM options, the editor; nothing graphical |
+
+EE-SIM has no null device of its own: it runs the same start-up on the same GX (hence the Vulkan adapter it needs),
+with a window that is never shown, and `next_frame` never draws.
+
+### What they do that nothing uses
+
+- **The GE texture manager and `GETexture`** (`ge/texobj.rs`, `texobj_tex.rs`, `texture.rs`, most of `managers.rs`).
+  Its only loader is `db_media::button_load_texture`, and nothing ever reads a button's texture: the HUD's icons are
+  iced's (`iced_ui/hud.rs`). It decodes the PNG and uploads it under the graphics lock, from the physics thread too.
+- `dx7::raster::Flavor::Hal` and the card quirks: only `Tnl` is made. Direct3D's device list has one entry, always.
+- About 30 render states of `EeGeRastScreen`, written and never read (the scene's are `renderer::scene_state`).
+- GX text (`cfg(test)`), the surfaces' text locks, colour keys, partial blits to the window (`window_image`): the
+  save-under pointer and the old UI's 2D draws needed them.
+
+### What stays, elsewhere
+
+- The bilinear reduction (`dx7::filter`) builds the renderer's MIP levels, so the 4x textures' pixels depend on it bit
+  for bit. It moves beside `renderer/textures.rs`, unchanged. The pack's rules (which file, how many levels dropped, the
+  logical size) are already `renderer::texture_files`; `ge::texobj_tex` called them, it did not own them.
+- `gx::modes`, `gx::cformat`, the log, `DisplaySettings`, `ge::smallobj` (the published window size), `ge::light`,
+  `ge::model_geom`, `ge::pixel`: live code in the wrong folder.
+- `golden_math.txt` checks `ee_base::math`, which the simulation uses: its test moves, it does not go.
+- `gestate.rs` (typed enums) is outside the three folders and in use all over `gfx/`.
+
+## Slices
+
+Each deletes something. The order goes from what has no reader to what every frame needs.
+
+1. **The texture manager** (done, below). `GETexture`, `GETextureManager`, their shells, the button textures. The two
+   data pictures become decoded pixels, without a surface or the graphics lock.
+2. **The dead paths**: `Flavor::Hal`, quirks and device list, the unread render states, GX text, text locks, colour
+   keys, window blits.
+3. **A frame target in `renderer/`**: colour, depth, clear, present, read-back; the screenshots and `render_to` read
+   it. Deletes the surfaces, the rasterizer and screen objects (`dx7/`), `ge::{cppobj,rastobj,startup}`, most of `gx/`.
+4. **The survivors move** to where they belong and the three folders go.
+
+Not in the lane: `gfx/`, except where it calls the three.
+
+## Done
+
+### Slice 1: the texture manager
+
+`wc -l` over the three folders: 20,858 -> 16,641. `git diff --shortstat` of the slice: 219 insertions, 26,088 deletions
+(20,856 of them the two golden traces of the C++ manager, whose subject is gone).
+
+- Gone: `ge/{texobj,texobj_tex,texture,managers}.rs`, the texture shells of `ge/cppobj.rs`, `ee_game`'s
+  `gamecpp/texture_manager.rs`, the settings' "MIP filter" call that told only this manager, the PNG loading of
+  `openformats/surface_file.rs` (only screenshots are left there).
+- A button no longer decodes and uploads a picture nobody draws. Its `load_media` only counts its uses, for the debug
+  media dump. The rest of that chain (`ee_sim`'s `upgrade_media.rs`, `uc_media.rs`, `node_media.rs`) feeds nothing else
+  and can go with `units/`.
+- `ColorPalette.png` and `Volcano.png` are decoded by `openformats::find::find_data_picture`. Building a volcano during a
+  cast no longer locks the graphics system.
+- The pack (which file, how many MIP levels dropped) was already `renderer::texture_files`; its tests and
+  `gamecpp/texture_pack_scan_tests.rs` stay. The settings no longer keep a second copy of the pack's state.
+- The debug media dump lost its "Texture Manager - Current Loaded Files" section.
+
+Checked:
+
+- Pictures: `tools/render_compare.py run --set core` under Xvfb with lavapipe, the base's build against the slice's
+  (before the merge of origin/rust at `2e1867c3c2`): all 27 frames of the 6 sessions 0.0000% different, largest channel
+  difference 7. The base against itself: 21 frames, 0.0000%, largest 8 (its editor session timed out on a busy machine).
+- `lobby::shell::tests` has a race that is older than this lane: `a_run_ends_once_and_a_launch_returns_once` and
+  `dialogs_are_answered_by_their_own_kind` both `reset()` the process-wide shell. The two alone, on 2 threads, failed
+  220 runs of 400; on 1 thread, none.
+- After the merge of origin/rust: `cargo check` and clippy over the workspace, rustfmt, the library tests of `ee_game` (2,405)
+  and `ee_render` (836) pass. The merged build's pictures: all 27 frames 0.0000%, largest
+  channel difference 7. Its editor session needed four tries ("no frame presented within 15 s" on a busy machine, as the
+  base's had).
+- Not checked: the 4x texture pack (not on the machine), Windows, macOS.
+
+### Slice 2: the dead paths
+
+`wc -l` over the three folders: 16,639 -> 15,268. Nothing here was reachable in a game.
+
+- GX: text (built only for its tests), colour keys and the premultiplied blend, partial blits to the window and the CPU
+  copy of the window's picture, `EE_GX_STATS`, `EE_GX_CHECK_PRESENT`, the golden files no test read. A whole frame
+  blitted to the primary surface still becomes a present, as before.
+- The rasterizer: `Flavor::Hal`, the card quirks (alpha modulation is always there), the device identifier, and the
+  video-memory query. That one always answered 512 MB, so the settings never left a mode out because of it.
+- `EeGeRastScreen`: the 20 or so states that were written and never read. `wait_for_vsync` stays.
+- `ee_game`: the graphics messages 0x40b, 0x40e and 0x40f (vsync, overdraw, no textures), which nothing sent.
+- `ge::pixel`: storing a frame into a locked surface (nobody called it).
+- Left for slice 3, which deletes their files whole: the surface objects' colour key, text lock and restore. The golden
+  replay of those objects keeps a digest for every step, made by the C++, so they cannot go one by one.
+- `CLAUDE.md` still names `EE_GX_STATS`; only the owner changes that file.

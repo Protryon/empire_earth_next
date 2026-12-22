@@ -30,12 +30,7 @@ enum Edit {
 }
 
 impl Edit {
-    fn apply(
-        self,
-        action: &mut ActionReads<'_>,
-        #[cfg(not(test))] step: &mut crate::units::step::UnitStep<'_>,
-        #[cfg(test)] sim_world: &mut crate::World,
-    ) {
+    fn apply(self, action: &mut ActionReads<'_>, step: &mut crate::units::step::UnitStep<'_>) {
         match self {
             Store(edit, tag, value) => {
                 #[cfg(not(test))]
@@ -43,16 +38,16 @@ impl Edit {
                 #[cfg(test)]
                 {
                     let _ = edit;
-                    action.note(tag, value, 0);
+                    action.note(tag, value, 0, step.world);
                 }
             }
             Self::QueueDeath => {
-                action.note(ActionNote::KillUnitAndParts, 0, 0);
+                action.note(ActionNote::KillUnitAndParts, 0, 0, step.world);
                 #[cfg(not(test))]
                 super::compound::kill_chain(step);
             }
             Self::GateSound => {
-                action.note(ActionNote::GateSound, 0, 0);
+                action.note(ActionNote::GateSound, 0, 0, step.world);
                 #[cfg(not(test))]
                 {
                     use crate::units::{audio, cu_records::RecordQuery, unit_queries::DispatchClass};
@@ -69,7 +64,7 @@ impl Edit {
             Self::DeathSound => {
                 #[cfg(test)]
                 if action.host.death_sound() {
-                    action.note(ActionNote::DeathSound, 0, 0);
+                    action.note(ActionNote::DeathSound, 0, 0, step.world);
                 }
                 #[cfg(not(test))]
                 {
@@ -77,7 +72,7 @@ impl Edit {
                     let world = &mut *step.world;
                     let cue = audio::UnitCue::Death.resolve(world, step.handle);
                     if cue.handle != 0 {
-                        action.note(ActionNote::DeathSound, 0, 0);
+                        action.note(ActionNote::DeathSound, 0, 0, world);
                         let params =
                             crate::units::uck_dispatch::SoundClass(DispatchClass::Given(action.host.class), cue.handle)
                                 .resolve(world, step.handle);
@@ -88,7 +83,7 @@ impl Edit {
             Self::DeathEffect => {
                 #[cfg(test)]
                 if action.host.death_effect() {
-                    action.note(ActionNote::DeathEffect, 0, 0);
+                    action.note(ActionNote::DeathEffect, 0, 0, step.world);
                 }
                 #[cfg(not(test))]
                 {
@@ -104,7 +99,7 @@ impl Edit {
                         return;
                     };
                     // A dispatched class can outlive the unit. Retain the attempted effect note.
-                    action.note(ActionNote::DeathEffect, 0, 0);
+                    action.note(ActionNote::DeathEffect, 0, 0, w);
                     if crate::world::UnitView::from_world_handle(w, unit).is_some_and(|u| u.is_complex()) {
                         w.emit_effect(EffectRequest {
                             graphic_effect: effect.raw() as u64,
@@ -114,12 +109,12 @@ impl Edit {
                 }
             }
             Self::Advance => {
-                action.note(ActionNote::UnitNextWaypoint, 0, 0);
+                action.note(ActionNote::UnitNextWaypoint, 0, 0, step.world);
                 #[cfg(not(test))]
                 step.next_flight_waypoint();
             }
             Self::Check => {
-                action.note(ActionNote::FlyCheckPath, 0, 0);
+                action.note(ActionNote::FlyCheckPath, 0, 0, step.world);
                 #[cfg(not(test))]
                 step.fly_check_path();
             }
@@ -129,7 +124,7 @@ impl Edit {
                 #[cfg(test)]
                 {
                     let _ = hold;
-                    action.note(ActionNote::DropPath, 0, 0);
+                    action.note(ActionNote::DropPath, 0, 0, step.world);
                 }
             }
             Self::Circle => {
@@ -143,8 +138,8 @@ impl Edit {
                     step.finish_path(None);
                 }
                 #[cfg(test)]
-                if action.host.waypoints(sim_world) > 0 {
-                    action.note(ActionNote::DropPath, 0, 0);
+                if action.host.waypoints(step.world) > 0 {
+                    action.note(ActionNote::DropPath, 0, 0, step.world);
                 }
             }
         }
@@ -168,7 +163,7 @@ impl ActionReads<'_> {
         );
         #[cfg(test)]
         for edit in edits {
-            edit.apply(self, sim_world);
+            edit.apply(self, &mut crate::units::step::UnitStep::new(sim_world, 0, false));
         }
     }
     fn store(&mut self, edit: PendingStore, tag: ActionNote, value: i64, sim_world: &mut crate::World) {
@@ -295,17 +290,17 @@ impl ActionReads<'_> {
         self.stores([physics_action(6), Edit::QueueDeath], sim_world);
     }
     pub(super) fn herd_attack_back(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::HerdAttackBack, 0, 0);
+        self.note(ActionNote::HerdAttackBack, 0, 0, sim_world);
         #[cfg(not(test))]
         crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, true, sim_world);
     }
     pub(super) fn herd_unit_hit(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::HerdUnitHit, 0, 0);
+        self.note(ActionNote::HerdUnitHit, 0, 0, sim_world);
         #[cfg(not(test))]
         crate::cp::herd_game::unit_herd_act_in(self.owner, self.host.unit, false, sim_world);
     }
     pub(super) fn cancel_paths(&mut self, sim_world: &mut crate::World) {
-        self.note(ActionNote::CancelPaths, 0, 0);
+        self.note(ActionNote::CancelPaths, 0, 0, sim_world);
         #[cfg(not(test))]
         crate::units::waypoints::cancel_paths(self.owner, self.host.unit, sim_world);
     }

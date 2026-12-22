@@ -52,7 +52,7 @@ const EE_GFX_MARKER_CATEGORY_AIRPLANE: u32 = 3;
 const EE_GFX_MARKER_CATEGORY_NAVAL_BUILDING: u32 = 0x15;
 const EE_GFX_MARKER_CATEGORY_SPACE_BUILDING: u32 = 0x20;
 const EE_GFX_MARKER_CATEGORY_PLANET_SPACESHIP: u32 = 0x22;
-const EE_GFX_MARKER_TYPE_AIRPORT: u32 = 0x42;
+const EE_GFX_MARKER_TYPE_AIRPORT: u32 = ee_data::known::unit::B_AIRPORT as u32;
 /// The goal kinds `Rebuild` tells apart (`EEUnitGoal.h`'s `kGoalLocation` 1, `kGoalAttackUnit` 2,
 /// `kGoalLoadGarrison` 12); any other is `Other`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -299,7 +299,8 @@ impl EeGfxGoalMarkers {
 
     /// `TrimGoals`: the markers past `count` destroyed from the end.
     fn trim<H: GoalHost>(&mut self, h: &mut H, player: u32, marker: MarkerType, count: u32) {
-        let list = self.list(player, marker);
+        // Most players never have a marker: look without making their lists.
+        let Some(list) = self.goals.get_mut(&player).and_then(|kinds| kinds.get_mut(&marker)) else { return };
         while list.len() as u32 > count {
             let m = list.pop().expect("a marker");
             h.destroy(m.effect);
@@ -619,8 +620,8 @@ mod tests {
             w.log,
             ["destroy 3", "destroy 4", "line 1 (1.0, 1.0, 0.5) (5.0, 6.0, 0.0)", "icon 2 (5.0, 6.0, 0.0)"]
         );
-        // the other players' lists exist and are empty
-        assert_eq!(m.goals.keys().copied().collect::<Vec<_>>(), [0, 1, 2]);
+        // the other players have no lists
+        assert_eq!(m.goals.keys().copied().collect::<Vec<_>>(), [1]);
         w.log.clear();
         m.clear(&mut w);
         assert_eq!(w.log, ["destroy 1", "destroy 2"]);

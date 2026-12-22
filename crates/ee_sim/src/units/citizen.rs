@@ -7,12 +7,12 @@ use crate::ids::GoalId;
 /// The tile pairs the unit utilities return (`U2DPoint<long>`).
 pub type CzTile = [i32; 2];
 
-const UNIT_TYPE_FARM: u32 = 0x2a;
-const UNIT_TYPE_ROBOTIC_FARM: u32 = 0x33a;
-const UNIT_TYPE_PATH_POINT: u32 = 0xdf;
-const UNIT_TYPE_RES_FORAGE_BUSH: u32 = 0x37;
-const UNIT_TYPE_DOCK: u32 = 0x24;
-const UNIT_TYPE_NAVY_YARD: u32 = 0x41;
+const UNIT_TYPE_FARM: u32 = ee_data::known::unit::B_FARM as u32;
+const UNIT_TYPE_ROBOTIC_FARM: u32 = ee_data::known::unit::B_ROBOTIC_FARM as u32;
+const UNIT_TYPE_PATH_POINT: u32 = ee_data::known::unit::PATHPOINT as u32;
+const UNIT_TYPE_RES_FORAGE_BUSH: u32 = ee_data::known::unit::RES_FORAGE_BUSH as u32;
+const UNIT_TYPE_DOCK: u32 = ee_data::known::unit::B_DOCK as u32;
+const UNIT_TYPE_NAVY_YARD: u32 = ee_data::known::unit::B_NAVY_YARD as u32;
 const CATEGORY_AMBIENT: u32 = 0;
 const CATEGORY_LAND_CITIZEN: u32 = 6;
 const CATEGORY_NAVAL: u32 = 4;

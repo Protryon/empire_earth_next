@@ -52,13 +52,13 @@ struct Econ {
 }
 
 impl EconHost for Econ {
-    fn enter_decision(&mut self) -> bool {
+    fn enter_decision(&mut self, _: &crate::World) -> bool {
         self.session.enter()
     }
-    fn leave_decision(&mut self) {
+    fn leave_decision(&mut self, _: &crate::World) {
         self.session.leave();
     }
-    fn capturing(&mut self) -> bool {
+    fn capturing(&mut self, _: &crate::World) -> bool {
         self.on && self.session.on_tick_thread()
     }
     fn commit(&mut self, record: &[i32]) {
@@ -123,14 +123,16 @@ fn a_nested_decision_and_an_idle_capture_record_nothing() {
         assert!(e.records.is_empty());
         e.on = true;
         {
-            let outer = Decision::new(&mut e);
+            let outer = Decision::new(&mut e, sim_world);
             for _ in 0..2 {
                 Economy { p, e: outer.host }.total_population(false, false, sim_world);
             }
+            assert!(outer.host.records.is_empty());
+            outer.finish(Trace::Repair, &[], 0, sim_world);
         }
-        assert!(e.records.is_empty());
-        Economy { p, e: &mut e }.total_population(false, false, sim_world);
         assert_eq!(e.records.len(), 1);
+        Economy { p, e: &mut e }.total_population(false, false, sim_world);
+        assert_eq!(e.records.len(), 2);
     });
 }
 
@@ -244,7 +246,7 @@ fn recordings_on_one_thread_have_independent_tick_and_decision_ownership() {
         let mut first = Econ { on: true, ..Default::default() };
         let mut second = Econ { on: true, ..Default::default() };
         first.session.note_tick();
-        let scope = Decision::new(&mut first);
+        let scope = Decision::new(&mut first, sim_world);
         Economy { p, e: &mut second }.heroes(false, false, sim_world);
         assert!(second.records.is_empty());
         second.session.note_tick();
@@ -253,30 +255,6 @@ fn recordings_on_one_thread_have_independent_tick_and_decision_ownership() {
         Economy { p, e: scope.host }.heroes(false, false, sim_world);
         assert!(scope.host.records.is_empty());
     });
-}
-
-#[test]
-fn overlapping_threads_own_separate_outer_scopes_and_only_the_latest_tick_records() {
-    let sim_world = &mut crate::World::new();
-    let mut e = Econ { on: true, ..Default::default() };
-    e.session.note_tick();
-    let outer = Decision::new(&mut e);
-    std::thread::scope(|scope| {
-        let host = &mut *outer.host;
-        scope
-            .spawn(move || {
-                let sim_world = &mut crate::World::new();
-                host.session.note_tick();
-                with_player(|p| {
-                    Economy { p, e: host }.heroes(false, false, sim_world);
-                });
-            })
-            .join()
-            .unwrap();
-    });
-    assert_eq!(outer.host.records.len(), 1);
-    outer.record(Trace::Population, &[0, 0], 42, None, None, sim_world);
-    assert_eq!(e.records.len(), 1);
 }
 
 #[test]

@@ -7,6 +7,8 @@ use super::store;
 use super::tree::{class_cost_factor, class_costs};
 use crate::ids::{TechNodeId, TechTreeId};
 use crate::world::unit_class_fields::ButtonHandle;
+use ee_data::era::{Era, Eras};
+use ee_data::saved_rows::Rows;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -21,11 +23,19 @@ pub(super) struct EpochCatalog {
     pub(super) count: i32,
     node_epochs: BTreeMap<i32, i32>,
     titles: Arc<Vec<i32>>,
+    eras: Eras,
+    rows: Arc<Rows>,
 }
 
 impl Default for EpochCatalog {
     fn default() -> Self {
-        Self { count: EE_TECH_DEFAULT_EPOCH_COUNT, node_epochs: BTreeMap::new(), titles: Arc::default() }
+        Self {
+            count: EE_TECH_DEFAULT_EPOCH_COUNT,
+            node_epochs: BTreeMap::new(),
+            titles: Arc::default(),
+            eras: Eras::default(),
+            rows: Arc::default(),
+        }
     }
 }
 
@@ -101,6 +111,31 @@ impl store::TechStore {
     /// Count from this database, which can differ from an individual tree's list length.
     pub fn epoch_count(&self) -> i32 {
         self.epochs.count
+    }
+
+    /// The era of an epoch's place (`None`: no such epoch): what a rule about an epoch asks.
+    pub fn era(&self, epoch: i32) -> Option<Era> {
+        self.epochs.eras.at(epoch)
+    }
+
+    /// The era as the computer players' scripts have it (lib/era.lua). What is no epoch, such as the random choice of
+    /// the game options, keeps its number.
+    pub fn era_number(&self, epoch: i32) -> i32 {
+        self.era(epoch).map_or(epoch, |era| era as i32)
+    }
+
+    /// The eras of the loaded epochs, by their ids.
+    pub fn set_eras(&mut self, eras: Eras) {
+        self.epochs.eras = eras;
+    }
+
+    /// The rows of the loaded tables, for the files that hold their numbers.
+    pub fn rows(&self) -> &Arc<Rows> {
+        &self.epochs.rows
+    }
+
+    pub fn set_rows(&mut self, rows: Rows) {
+        self.epochs.rows = Arc::new(rows);
     }
 
     /// `EEIsEpochID` in this database: an epoch's id is its position.

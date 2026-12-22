@@ -176,7 +176,8 @@ pub(super) fn duration(world: &crate::World, index: u32, second: bool) -> i32 {
 pub(in crate::units) enum Advance {
     Missing,
     Empty,
-    Started(Option<std::sync::Arc<crate::world::ui_posts::UiPosts>>),
+    /// The local player's group panel refreshes.
+    Started,
 }
 
 impl PlayerEdit<'_> {
@@ -262,11 +263,10 @@ impl PlayerEdit<'_> {
         let Some(offer) = order.read(world, player).filter(Offer::can_improve) else { return Advance::Missing };
         let time = if fields.mInstantBuild { 1. } else { duration(world, index, offer.improvement.level != 1) as f32 };
         world.player_by_handle_mut(player).unwrap().fields.mQueued.entry(unit_type).0 = time;
-        Advance::Started(if CurrentPlayer.read(world, player) == Some(player) {
-            GroupRefresh.read(world, player)
-        } else {
-            None
-        })
+        if CurrentPlayer.read(world, player) == Some(player) {
+            crate::world::ui_posts::UiPost::RefreshGroup.queue(world);
+        }
+        Advance::Started
     }
 
     pub(super) fn change_level(&mut self, order: Order, delta: i32) -> Option<(i32, i32)> {
@@ -417,7 +417,7 @@ impl<H: PlayerHost + ?Sized> Player<'_, H> {
                     }
                 }
                 Some(LevelNotice::Selected(ui)) => {
-                    ui.deliver();
+                    ui.deliver(sim_world);
                 }
             }
         }

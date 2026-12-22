@@ -178,7 +178,7 @@ fn object_order<H: EffectHost>(
         return Next::Move;
     }
     if ta > TASK_CALAMITY_BASE {
-        if h.task_calamity_target(super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE))
+        if h.task_calamity_target(super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE), sim_world)
             != Some(EE_CALAMITY_TARGET_UNIT)
         {
             return Next::Done;
@@ -366,8 +366,10 @@ pub fn task_units_to_area<H: EffectHost>(h: &mut H, e: &EeScenarioEffectFields, 
                     );
                 }
                 _ if ta > TASK_CALAMITY_BASE => {
-                    if h.task_calamity_target(super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE))
-                        == Some(EE_CALAMITY_TARGET_LOCATION)
+                    if h.task_calamity_target(
+                        super::calamity_effects::CalamityIndex(ta - TASK_CALAMITY_BASE),
+                        sim_world,
+                    ) == Some(EE_CALAMITY_TARGET_LOCATION)
                     {
                         cast_group(h, p, TaskTarget::Tile(ix, iy), sim_world);
                     }

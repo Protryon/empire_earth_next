@@ -44,10 +44,10 @@ const TRIGGER_GOAL_IS_BUILD: i64 = 4031;
 const TRIGGER_CANNOT_AFFORD_REPAIR: i64 = 4036;
 const TRIGGER_REPAIR_IS_SPECIAL_UNIT: i64 = 4037;
 
-const UNIT_TYPE_FARM: i32 = 0x2a;
-const UNIT_TYPE_GRANARY: i32 = 0x34;
-const UNIT_TYPE_GRANARY_IMPROVED: i32 = 0x2ba;
-const UNIT_TYPE_ROBOTIC_FARM: i32 = 0x33a;
+const UNIT_TYPE_FARM: i32 = ee_data::known::unit::B_FARM;
+const UNIT_TYPE_GRANARY: i32 = ee_data::known::unit::B_GRANARY;
+const UNIT_TYPE_GRANARY_IMPROVED: i32 = ee_data::known::unit::B_GRANARY_IMPROVED;
+const UNIT_TYPE_ROBOTIC_FARM: i32 = ee_data::known::unit::B_ROBOTIC_FARM;
 const CATEGORY_LAND_CITIZEN: i32 = 6;
 const CATEGORY_NAVAL_CITIZEN: i32 = 0x16;
 const CATEGORY_MINING_BUILDING: i32 = 0x18;
@@ -596,7 +596,7 @@ impl BuildingCheck {
         let mut parts = FinishParts { outer, goal, current: Some(outer) };
         while let Some(next) = (&mut parts).commit_for(host.world_owner(), sim_world) {
             match next {
-                PartCallback::Selected(ui) => ui.deliver(),
+                PartCallback::Selected(ui) => ui.deliver(sim_world),
                 PartCallback::Gather => host.start_action(outer, ACTION_GATHER_RESOURCE, sim_world),
             }
         }
@@ -781,7 +781,8 @@ impl Construction for crate::World {
         if resource == 7 {
             return refund.destination(self);
         }
-        let pricing = crate::tech::pricing::PreparedCost::in_world(self, refund.node, 0x20);
+        let pricing =
+            crate::tech::pricing::PreparedCost::in_world(self, refund.node, ee_data::known::unit::CITIZEN as _);
         let computer =
             self.player_by_handle(player).and_then(|p| p.computer.as_deref()).map(|cp| cp.fields.cost_scale());
         BuildAction::Price(RefundPrice { refund, resource, pricing, computer })
@@ -878,9 +879,16 @@ impl Construction for crate::World {
         {
             let slot = super::rec::unit_in(self, target).and_then(|u| u.rts.mPlayer);
             let player = super::rec::player_handle_in(self, slot);
-            let technology =
-                super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c).map_or(0, |c| c.fields.mTechnology);
-            super::player_kind::can_produce_in(self, player, (technology, 0x20, 1), true, 3, None)
+            let technology = super::rec::unit_and_class_in(self, outer).and_then(|(_, c)| c);
+            let technology = technology.map_or(0, |c| self.technology_of(self.player_by_handle(player), c));
+            super::player_kind::can_produce_in(
+                self,
+                player,
+                (technology, ee_data::known::unit::CITIZEN as _, 1),
+                true,
+                3,
+                None,
+            )
         }
         #[cfg(test)]
         {
@@ -1464,7 +1472,7 @@ impl WorkPause {
         let receipt = self.receipt;
         let next = match self.effect {
             WorkEffect::Selection(ui, next) => {
-                ui.deliver();
+                ui.deliver(sim_world);
                 next
             }
             #[cfg(not(test))]

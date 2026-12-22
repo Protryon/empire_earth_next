@@ -25,6 +25,7 @@ use super::P;
 use ee_base::math::types::Ge3DPoint;
 use ee_net::net::ffi_comms::EeNetCommsField;
 use ee_net::net::ffi_server::EeNetSvSet;
+use ee_sim::ids::PlayerHandle;
 use ee_sim::netmsg::bodies::*;
 
 use ee_sim::units::{group_host as gh, group_obj, selection};
@@ -266,7 +267,7 @@ pub(crate) fn civ_upgrades_requested(
 /// With the flag set, the graphics thread restarted and waited for; otherwise paused, the game (or scenario editor)
 /// screen shown and the server answered with a load-main-screen response.
 fn load_main_screen(
-    owner: &dyn ee_sim::world::game_hooks::GameWorld,
+    owner: &crate::sim_world::WorldCell,
     m: P,
     session: &ee_sim::world::game_hooks::SharedWorld,
     sim_world: &mut ee_sim::World,
@@ -351,7 +352,7 @@ fn load_or_save_game(m: P, sim_world: &mut ee_sim::World, world_cell: &'static c
 }
 
 /// The sender's cheat unit class changed: the old class's data unloaded for every player and the new one preloaded.
-fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld, sim_world: &mut ee_sim::World) {
+fn load_unit_data(m: P, sim_world: &mut ee_sim::World) {
     let pl = sender(m, sim_world);
     let class = get_i32(m, 1) as u32;
     if super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world) != class {
@@ -361,11 +362,12 @@ fn load_unit_data(m: P, shared: &ee_sim::world::game_hooks::SharedWorld, sim_wor
             }
             let players = super::records::PublishedWorld::from_world(sim_world);
             for i in 1..players.count {
-                shared.preload.post_media(
-                    ee_sim::world::preload::MediaPost::class(load),
-                    super::records::player_rts(players.at(i64::from(i)), sim_world).mPlayerID as i32,
-                    hack as i32,
-                );
+                ee_sim::world::preload::PreloadPost {
+                    kind: ee_sim::world::preload::MediaPost::class(load),
+                    player: super::records::player_rts(players.at(i64::from(i)), sim_world).mPlayerID as i32,
+                    value: hack as i32,
+                }
+                .post(sim_world);
             }
         };
         preload(false, super::records::with_player(pl, |p| p.fields.mHackUnitClass, sim_world), sim_world);
@@ -444,10 +446,9 @@ pub(super) fn apply_selection(
         if unit != 0 {
             if center_camera {
                 let location = crate::gamecpp::gameops_direct::unit_position(unit, sim_world);
-                let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &shared.camera);
+                let mut camera = super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera);
                 camera.set_changed();
                 camera.set_location(location, false, true, sim_world);
-                super::minimap::ee_gamecpp_minimap_refresh(sim_world);
                 shared.camera.set_following(false);
             }
             // The UI and camera callbacks may have changed the selection.
@@ -532,7 +533,7 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         }
         let cp = ee_sim::ai::CpHandle::for_player(seat)?;
         let old = ee_sim::ai::next_game::engine_ai_of(seat);
-        ee_sim::cp::difficulty::set_in(world, cp.player_handle(), Some(difficulty));
+        ee_sim::cp::difficulty::set_in(world, cp.player_handle().raw_u64(), Some(difficulty));
         Some((cp, name_id, old))
     })(sim_world) else {
         return;
@@ -555,9 +556,9 @@ fn computer_ai(owner: &crate::sim_world::WorldCell, m: P, sim_world: &mut ee_sim
         res(&s, id);
         wstr::bytes(s.0)
     };
-    let civilization = crate::civilization::profile::Text::Civilization.read(player, sim_world);
+    let civilization = crate::civilization::profile::Text::Civilization.read(player.raw_u64(), sim_world);
     let player_name =
-        if civilization.is_empty() { crate::gamecpp::player_name(player as P, sim_world) } else { civilization };
+        if civilization.is_empty() { crate::gamecpp::player_name(player.raw(), sim_world) } else { civilization };
     let difficulty_name = string(i64::from(difficulty_id));
     let text = WStr::new();
     if switched {
@@ -621,7 +622,7 @@ pub fn msg_body(
         GameMessage::CivUpgradesRequested => civ_upgrades_requested(owner, m, sim_world),
         GameMessage::LoadMainScreen => load_main_screen(owner, m, shared, sim_world),
         GameMessage::LoadOrSaveGame => load_or_save_game(m, sim_world, owner),
-        GameMessage::LoadUnitData => load_unit_data(m, shared, sim_world),
+        GameMessage::LoadUnitData => load_unit_data(m, sim_world),
         GameMessage::MigrationSlotInfo => migration_slot_info(owner, m, sim_world),
         GameMessage::SendFlare => send_flare(owner, m, sim_world),
         GameMessage::StartLoading => {
@@ -696,7 +697,7 @@ pub fn msg_world_act(
             md::ui_set_load_percent(player as i32, percent as u32);
         }
         WorldCommand::Zoom { zoom } => {
-            super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &shared.camera)
+            super::camera_io::CameraIoHost::new(sim_world.shared.clone(), owner, &owner.camera)
                 .set_zoom(zoom, sim_world);
         }
         WorldCommand::RecordFrames { slow } => {
@@ -791,7 +792,7 @@ pub fn msg_world_act(
             let text = super::mrecord::string(m);
             crate::game_log::ee_game_log_chat(
                 shared,
-                super::records::player_rts(sender as P, sim_world).mPlayerID as u32,
+                super::records::player_rts(sender, sim_world).mPlayerID as u32,
                 &text,
             );
         }
@@ -806,7 +807,7 @@ pub fn msg_world_act(
             }
             let mut line = wstr::bytes(kind.0);
             line.extend_from_slice(&super::mrecord::string(m));
-            wstr::add_chat_player_line(sender as P, &line, sim_world);
+            wstr::add_chat_player_line(sender.raw(), &line, sim_world);
             let sound = if sender != local {
                 crate::gamecpp::gameops_direct::sound_object_get(SOUND_INCOMING_CHAT as u32)
             } else {
@@ -826,10 +827,12 @@ pub fn msg_world_act(
             let text = WStr::new();
             res(&you, if viewer == 1 { IDS_YOU_TRIBUTE } else { IDS_TRIBUTES_YOU });
             if viewer == 1 {
-                let (you, to) = (wstr::bytes(you.0), crate::gamecpp::player_name(to_player as P, sim_world));
+                let (you, to) =
+                    (wstr::bytes(you.0), crate::gamecpp::player_name(PlayerHandle::opt_raw(to_player), sim_world));
                 format_into(text.0, b"%s %s ", &[&you, &to]);
             } else {
-                let (from, you) = (crate::gamecpp::player_name(from as P, sim_world), wstr::bytes(you.0));
+                let (from, you) =
+                    (crate::gamecpp::player_name(PlayerHandle::opt_raw(from), sim_world), wstr::bytes(you.0));
                 format_into(text.0, b"%s %s ", &[&from, &you]);
             }
             for resource in order {
@@ -843,14 +846,18 @@ pub fn msg_world_act(
                 wstr::append(text.0, &wstr::bytes(name.0));
                 wstr::append(text.0, b" ");
             }
-            wstr::add_chat_player_line(from as P, &wstr::bytes(text.0), sim_world);
+            wstr::add_chat_player_line(PlayerHandle::opt_raw(from), &wstr::bytes(text.0), sim_world);
         }
         WorldCommand::ResignText { player } => {
             // "<name> has resigned" for the others
             let text = new_str();
             let format = new_str();
             res(&format, IDS_PLAYER_HAS_RESIGNED_FROM_GAME);
-            format_into(text.0, &wstr::bytes(format.0), &[&crate::gamecpp::player_name(player as P, sim_world)]);
+            format_into(
+                text.0,
+                &wstr::bytes(format.0),
+                &[&crate::gamecpp::player_name(PlayerHandle::opt_raw(player), sim_world)],
+            );
             chat_game_line(text.0);
         }
     }
@@ -959,8 +966,11 @@ mod tests {
         let shared = owner.shared();
         let ui = crate::ui_runtime::ui_objects::construct(owner, None, 5, Default::default(), shared.clone());
         let other = crate::sim_world::WorldCell::isolated();
+        let seed = |cell: &crate::sim_world::WorldCell| {
+            (cell as &dyn ee_sim::world::game_hooks::GameWorld).inspect(|world| world.gameplay_seed())
+        };
         assert!(owner.update(std::panic::Location::caller(), |w| apply_start_seed(owner, &shared, Some(&ui), 0, w)));
-        assert_eq!((shared.random.seed(), ui.seed()), (0, 0));
+        assert_eq!((seed(owner), ui.seed()), (0, 0));
         assert!(other.update(std::panic::Location::caller(), |w| apply_start_seed(
             &other,
             &other.shared(),
@@ -968,12 +978,12 @@ mod tests {
             u32::MAX,
             w
         )));
-        assert_eq!(other.shared().random.seed(), u32::MAX);
+        assert_eq!(seed(&other), u32::MAX);
         assert!(!other.update(std::panic::Location::caller(), |w| apply_start_seed(&other, &shared, Some(&ui), 31, w)));
-        assert_eq!((shared.random.seed(), ui.seed()), (0, 0));
+        assert_eq!((seed(owner), ui.seed()), (0, 0));
         assert!(owner.update(std::panic::Location::caller(), |w| apply_start_seed(owner, &shared, None, 17, w)));
-        assert_eq!(shared.random.seed(), 17);
-        assert_eq!(other.shared().random.seed(), u32::MAX);
+        assert_eq!(seed(owner), 17);
+        assert_eq!(seed(&other), u32::MAX);
     }
 
     #[test]

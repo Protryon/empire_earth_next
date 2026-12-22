@@ -13,7 +13,7 @@ use std::collections::HashMap;
 /// generation before holders of the old unit release their references.
 #[derive(Debug, Default)]
 pub(crate) struct UnitIds {
-    live: HashMap<u32, UnitHandle>,
+    live: HashMap<u32, UnitHandle, std::hash::BuildHasherDefault<crate::world::handle_map::HandleHasher>>,
     shadowed: Vec<(u32, UnitHandle)>,
     dying: Vec<(u32, UnitHandle)>,
     clearing: bool,

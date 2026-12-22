@@ -12,11 +12,10 @@
 use crate::astar::goals::{View, TERRAIN_CLIFF, TERRAIN_DEEP_WATER, TERRAIN_SPACE};
 use crate::astar::storage::AStarRect;
 use crate::ids::UnitId;
+use ee_data::era::Era;
 
 /// `EEMap.h`'s shallow water terrain.
 pub(crate) const TERRAIN_SHALLOW_WATER: i32 = 10;
-/// `kTechEpochAtomicWW1`: from this epoch a walker keeps two tiles from blockers.
-pub(crate) const EPOCH_ATOMIC_WW1: i32 = 9;
 
 /// `EEAIAStarView::ArePassableExcept`'s skip (`kSkipNone`, `kSkipWalls`, `kSkipTrees`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,7 +37,7 @@ pub trait ModView: View {
     fn step_blocker(&mut self, walker: Option<UnitId>, sea: bool, x: i32, y: i32) -> bool;
     /// `GetUnitRegionState`: -1 no region, 0 empty, 1 with units
     fn unit_region_state(&mut self, x: i32, y: i32) -> i32;
-    fn epoch(&mut self, walker: Option<UnitId>) -> i32;
+    fn era(&mut self, walker: Option<UnitId>) -> Option<Era>;
     fn is_alone(&mut self, walker: Option<UnitId>) -> bool;
     fn water_state(&mut self, walker: Option<UnitId>) -> i32;
     fn is_sea_going(&mut self, walker: Option<UnitId>) -> bool;
@@ -81,8 +80,8 @@ pub struct EeAStarStepGoal {
 }
 
 /// 0x40f53b (`EEAIPathGoalModifierBase::GetStepCost`): a sea (`sea`) or space walker's step cost: 10/14, x5 onto a
-/// blocker, +6 for a turn, x2 per blocked tile within 1 (2 from epoch 9 when unbounded; x3 at far corners) when
-/// avoiding units, plus the slope or x2 in a narrow passage for a ranked walker.
+/// blocker, +6 for a turn, x2 per blocked tile within 1 (2 from the first atomic age when unbounded; x3 at far corners)
+/// when avoiding units, plus the slope or x2 in a narrow passage for a ranked walker.
 #[allow(clippy::too_many_arguments)]
 pub fn step_cost<V: ModView + ?Sized>(
     view: &mut V,
@@ -112,7 +111,7 @@ pub fn step_cost<V: ModView + ?Sized>(
     }
 
     if goal.avoid_units {
-        if view.epoch(walker) >= EPOCH_ATOMIC_WW1 && !goal.is_bounded {
+        if view.era(walker) >= Some(Era::AtomicWw1) && !goal.is_bounded {
             margin = 2;
         }
         let empty = view.unit_region_state(x, y) == 0

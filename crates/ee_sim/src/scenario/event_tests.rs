@@ -104,10 +104,10 @@ impl EventEffects for Fake {
     ) {
         self.media.push((upgrade, slot, value.get()))
     }
-    fn refresh_group(&mut self, group: usize) {
+    fn refresh_group(&mut self, group: usize, _: &mut crate::World) {
         self.groups.push(group)
     }
-    fn background(&mut self) {}
+    fn background(&mut self, _: &mut crate::World) {}
     fn swap_graphic(
         &mut self,
         _progress: AnimationProgress,
@@ -181,7 +181,7 @@ impl EventRoster for Fake {
     fn button_asset(&self, _index: u32) -> Option<NonZeroUsize> {
         NonZeroUsize::new(self.button)
     }
-    fn attribute_classes(&self, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
+    fn attribute_classes(&self, _: u64, e: &EeScenarioEvEffect) -> Vec<Option<UnitClassHandle>> {
         if e.mUnitClass != -1 {
             vec![Some(CLASS)]
         } else {
@@ -555,15 +555,12 @@ fn tree_events_resolve_staged_players_and_reject_stale_units() {
     assert!(pending.first.1.is_none());
     let session = Arc::downgrade(&world.shared);
     assert!(Arc::ptr_eq(&pending.recording, &world.shared.recording));
-    let ui = Arc::new(crate::world::ui_posts::UiPosts::default());
-    world.shared.ui.register(&ui);
     assert!(pending.publication.read().view().is_none());
     world.units_mut().remove(id);
     world.units_mut().insert(Box::new(crate::world::unit::Unit::new(false)), false);
     assert_eq!(PendingEvent::prepare(&mut world, tree, 12, 17, Some(id)).actor.unit, 0);
     drop(world);
     assert!(session.upgrade().is_none());
-    assert!(Arc::ptr_eq(&pending.ui.current().unwrap(), &ui));
 }
 
 #[test]
@@ -1178,7 +1175,7 @@ fn class_edit_records_both_upgrade_snapshots_from_the_staged_player() {
     player.objects.upgrades = vec![stats];
     let player = world.register_unplaced_player(player);
     let effect = EeScenarioEvEffect { mUnitClass: 0, mOffset: 3., ..effect(2, 1) };
-    assert_eq!(world.attribute_classes(&effect), [Some(handle)]);
+    assert_eq!(world.attribute_classes(0, &effect), [Some(handle)]);
     let mut record = Record::for_recording(tag(b"EVAT"), Default::default());
     let mut result = 0;
     let values = EeTechEffectValues { value: 0., offset: effect.mOffset, factor: 0. };

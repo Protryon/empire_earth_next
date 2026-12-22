@@ -31,8 +31,8 @@ const TRIGGER_ENEMY_UNIT_UNDETECTABLE: i64 = 2059;
 /// range alone (0x17); the two calamities cast at the caster (0x77c, 0x1b6c)
 const SET_RANGE_PLUS_WEAPON: i64 = 0x91;
 const CALAMITY_WEAPON_RANGE: i64 = 0x17;
-const TECH_AT_SOURCE_A: i32 = 0x77c;
-const TECH_AT_SOURCE_B: i32 = 0x1b6c;
+const TECH_AT_SOURCE_A: i32 = ee_data::known::tech::TELEPORT;
+const TECH_AT_SOURCE_B: i32 = ee_data::known::tech::CONQUISTADORS_SPELL;
 /// a tile off the map (`mTileX` of a removed unit)
 const TILE_NONE: i64 = -10000;
 

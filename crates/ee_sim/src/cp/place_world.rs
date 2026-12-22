@@ -275,7 +275,7 @@ pub(super) fn houses_in_rect(
     let keep = |handle| {
         crate::world::UnitView::from_world_handle(world, handle).is_some_and(|u| {
             u.player_in(world).map_or(0, |p| p.handle()) == player
-                && u.class_in(world).is_some_and(|c| c.unit_type() == 0x25)
+                && u.class_in(world).is_some_and(|c| c.unit_type() as i32 == ee_data::known::unit::B_HOUSE)
                 && (include_built || !u.is_built())
                 && u.hit_points() > 0
         })
@@ -301,7 +301,9 @@ pub(super) fn layout_in(world: &crate::World, player: &crate::world::Player) -> 
     let cp = player.computer().expect("computer player");
     Layout {
         has_gaia: world.player(crate::ids::PlayerId::new(0).unwrap()).is_some(),
-        epoch: player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch as i32),
+        era: world
+            .tech()
+            .era(player.objects.mTechnologies.and_then(|id| world.tech().tree(id)).map_or(0, |t| t.mCurrentEpoch)),
         drop_off_distance: cp.fields.mDropOffDistance as i32,
         tower_spacing: cp.fields.mTowerSpacing,
         center: cp.objects.placement.as_ref().map(|p| p.town),

@@ -1,10 +1,10 @@
 //! Runs a Mods folder over the game's tables, without the game: what each mod did, and whether the merged tables load.
 //!
 //!   ee_mods <Mods folder> [--db data/db] [--strings data/lang/en/strings.csv] [--only FOLDER]... [--out DIR]
-//!           [--skip-unsupported]
+//!           [--media DIR] [--skip-unsupported]
 //!
-//! `--only` runs just the named mods (else those that are on), `--out` writes the merged tables, and
-//! `--skip-unsupported` goes on past what this game has not yet: for trying a mod's tables, not for play. The exit
+//! `--only` runs just the named mods (else those that are on), `--out` writes the merged tables,
+//! `--media` imports the mods' models, pictures and sounds into a folder, and `--skip-unsupported` goes on past what this game has not yet: for trying a mod's tables, not for play. The exit
 //! code is 0 when every mod that should run did and the merged tables load.
 
 use ee_data::content::Content;
@@ -23,6 +23,7 @@ struct Command {
     strings: PathBuf,
     only: Vec<String>,
     out: Option<PathBuf>,
+    media: Option<PathBuf>,
     skip_unsupported: bool,
 }
 
@@ -34,6 +35,7 @@ fn command() -> Option<Command> {
         strings: "data/lang/en/strings.csv".into(),
         only: Vec::new(),
         out: None,
+        media: None,
         skip_unsupported: false,
     };
     while let Some(arg) = args.next() {
@@ -42,6 +44,7 @@ fn command() -> Option<Command> {
             "--strings" => c.strings = args.next()?.into(),
             "--only" => c.only.push(args.next()?),
             "--out" => c.out = Some(args.next()?.into()),
+            "--media" => c.media = Some(args.next()?.into()),
             "--skip-unsupported" => c.skip_unsupported = true,
             _ => return None,
         }
@@ -73,7 +76,7 @@ fn main() -> ExitCode {
     let Some(c) = command() else {
         eprintln!(
             "usage: ee_mods <Mods folder> [--db DIR] [--strings CSV] [--only FOLDER]... [--out DIR] \
-             [--skip-unsupported]"
+             [--media DIR] [--skip-unsupported]"
         );
         return ExitCode::from(2);
     };
@@ -86,6 +89,7 @@ fn main() -> ExitCode {
         order: Vec::new(),
         language: strings::ENGLISH,
         game_text: Rc::new(move |id| texts.get(&id).cloned()),
+        media: c.media.clone(),
         skip_unsupported: c.skip_unsupported,
     };
     if !c.only.is_empty() {
@@ -101,6 +105,13 @@ fn main() -> ExitCode {
     };
     for line in &loaded.log {
         println!("{line}");
+    }
+    for t in &loaded.civilizations.traits {
+        let (units, looks) = (t.replacements.len(), t.looks.len());
+        println!("trait {} for {}: {units} unit(s) replaced, {looks} look(s)", t.name, t.tags.join(", "));
+    }
+    for d in &loaded.civilizations.declared {
+        println!("civilization {}, computers {:?}:\n{}", d.file, d.computers, String::from_utf8_lossy(&d.text));
     }
     if let Some(out) = &c.out {
         for (name, text) in loaded.texts.iter() {
